@@ -158,7 +158,7 @@ fn helper_panel_a_child_shown_in_a_window_is_not_closed() {
     assert!(log.contains("pane.close"), "{log}");
     let (closed, counts) = closes(act(1, PanelAct::CloseAllOfParent));
     assert_eq!(closed.iter().map(|c| c.0).collect::<Vec<_>>(), [4, 3], "all but the one in a window");
-    assert_eq!(counts, (2, 1));
+    assert_eq!(counts, (2, 0), "the one in a window is not asked to close");
 }
 
 /// One window holding `sids`, as the core saves it.

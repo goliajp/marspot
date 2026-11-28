@@ -143,7 +143,7 @@ STEPS=(
   key:ctrl-c key:ctrl-l key:alt-b key:alt-f esc key:f5 key:up key:down key:left key:right
   type:a
   # 2. each panel by its chord, each over the one before
-  key:cmd-, key:cmd-shift-l key:cmd-shift-p key:cmd-shift-c key:cmd-/
+  key:cmd-, key:cmd-shift-l key:cmd-shift-p key:cmd-shift-c key:cmd-shift-h key:cmd-/
   # 3. pane commands and plain keys under a panel
   key:cmd-v key:cmd-2 key:cmd-] key:cmd-[ key:cmd-b key:cmd-t type:z key:ctrl-c key:f5
   # 2. closed by its own chord, by Cmd-W, by Esc
@@ -173,6 +173,8 @@ PANEL_OPEN process
 PANEL_CLOSE process replaced
 PANEL_OPEN accounts
 PANEL_CLOSE accounts replaced
+PANEL_OPEN helpers
+PANEL_CLOSE helpers replaced
 PANEL_OPEN shortcuts
 PANEL_CLOSE shortcuts toggle
 PANEL_OPEN settings
@@ -240,7 +242,7 @@ events="$(command_events)"
 echo "==> command events, in order:"
 printf '%s\n' "$events" | sed 's/^/    /'
 
-for kind in settings layout process accounts shortcuts; do
+for kind in settings layout process accounts helpers shortcuts; do
   printf '%s\n' "$events" | grep -q "^PANEL_OPEN $kind\$" \
     || fail "the $kind panel never opened by its chord"
 done
@@ -301,7 +303,7 @@ MENU=(
   # the script starts with the menu bar, well before the panes are up
   'wait:8000'
   # each panel over the one before, the last closed by its own item
-  'Settings' 'Layout' 'Processes' 'Accounts' 'Shortcuts' 'Shortcuts'
+  'Settings' 'Layout' 'Processes' 'Accounts' 'Helpers' 'Shortcuts' 'Shortcuts'
   'Settings' 'ClosePanel'
   # focus: the second pane, round the end, back, the first
   'FocusPane(1)' 'NextPane' 'PrevPane' 'FocusPane(0)'
@@ -322,6 +324,8 @@ PANEL_OPEN process
 PANEL_CLOSE process replaced
 PANEL_OPEN accounts
 PANEL_CLOSE accounts replaced
+PANEL_OPEN helpers
+PANEL_CLOSE helpers replaced
 PANEL_OPEN shortcuts
 PANEL_CLOSE shortcuts toggle
 PANEL_OPEN settings
