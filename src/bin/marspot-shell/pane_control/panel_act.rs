@@ -148,13 +148,15 @@ fn close(conn: &mut Conn, ctx: &Ctx, sid: u64) -> Result<(), Reject> {
 }
 
 /// The shadow panes below `top`, the deepest first: one closed before
-/// those below it would have them end on their own, unrecorded.
+/// those below it would have them end on their own, unrecorded.  A
+/// child shown in a window keeps its parent but is not on the panel,
+/// and only the user closes it there, so it is not one of them.
 fn under(obs: &Observation, top: u64) -> Vec<u64> {
     let parent_of = parent_in(obs);
     let mut found: Vec<(usize, u64)> = obs
         .live()
         .map(|s| s.entry.id)
-        .filter(|sid| *sid != top && shadow_tree::is_under(&parent_of, *sid, top))
+        .filter(|sid| *sid != top && shadow_tree::is_under(&parent_of, *sid, top) && !super::panes::in_window(*sid))
         .map(|sid| (shadow_tree::root_and_depth(&parent_of, sid).1, sid))
         .collect();
     found.sort_by_key(|(depth, sid)| (std::cmp::Reverse(*depth), *sid));
