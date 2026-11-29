@@ -63,6 +63,10 @@ mod menu_tests;
 mod switch_tests;
 #[cfg(test)]
 mod first_frame_tests;
+#[cfg(test)]
+mod standin_support_tests;
+#[cfg(test)]
+mod quit_first_l3_tests;
 pub(crate) use update::{install as install_cli, installed_cli, path_with_local_bin, tail};
 
 use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION};

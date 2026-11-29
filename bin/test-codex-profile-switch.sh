@@ -5,7 +5,8 @@
 # The pieces were covered — the menu is built and read back by unit
 # tests, the op runner by its own with a fake host — but the chain had
 # never run: a real pty, a real process the plugin recognises as codex,
-# a real SIGTERM, and a resume line typed back into the same shell.
+# its quit keys (a SIGINT here: the stand-in is not raw), and a resume
+# line typed back into the same shell.
 # What the handoff said about it was "命令形状正确, 端到端未证".
 #
 # codex itself is not in the chain, and neither is its app-server
