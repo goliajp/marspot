@@ -14,7 +14,7 @@
 //! spent: `last` (the default, also any unknown word) only when no other
 //! account has plan allowance left; `hold` never; `free` without limit.
 
-use super::Settings;
+use super::{AgentAllocation, Settings};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SchedProfile {
@@ -82,17 +82,28 @@ impl SchedCredits {
 const OVERRIDES_CAP: usize = 32;
 
 /// `sched.profile`, and the numeric `sched.*` overrides in file order.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SchedSettings {
     pub profile: SchedProfile,
     pub credits: SchedCredits,
+    /// `codex.allocation`: whether a codex pane the shared allocation
+    /// would move is switched (`live`), only recorded as it would be
+    /// (`dryrun`, the default) or neither (`off`).
+    pub codex: AgentAllocation,
     pub overrides: Vec<(String, f64)>,
+}
+
+impl Default for SchedSettings {
+    fn default() -> Self {
+        Self { profile: SchedProfile::default(), credits: SchedCredits::default(), codex: AgentAllocation::DryRun, overrides: Vec::new() }
+    }
 }
 
 pub(super) fn value_of(s: &Settings, key: &str) -> Option<String> {
     match key {
         "sched.profile" => Some(s.sched.profile.as_str().to_string()),
         "sched.credits" => Some(s.sched.credits.as_str().to_string()),
+        "codex.allocation" => Some(s.sched.codex.as_str().to_string()),
         _ => None,
     }
 }
@@ -106,6 +117,10 @@ pub(super) fn parse_key(s: &mut Settings, key: &str, v: &str) -> bool {
     }
     if key == "sched.credits" {
         s.sched.credits = SchedCredits::parse(v);
+        return true;
+    }
+    if key == "codex.allocation" {
+        s.sched.codex = AgentAllocation::parse(v);
         return true;
     }
     let Some(name) = key.strip_prefix("sched.") else { return false };
@@ -166,5 +181,20 @@ mod tests {
         }
         assert_eq!(value_of(&parse("sched.credits = hold\n"), "sched.credits"), "hold");
         assert!(render(&Settings::default(), "").contains("sched.credits = last\n"));
+    }
+
+    /// Codex's automatic switch is rehearsed unless the file says
+    /// `live` or `off`, and a rewrite keeps the word.
+    #[test]
+    fn codex_allocation_is_a_dry_run_unless_written_live_or_off() {
+        assert_eq!(Settings::default().sched.codex, AgentAllocation::DryRun);
+        for (word, want) in [("live", AgentAllocation::Live), ("DryRun", AgentAllocation::DryRun), ("off", AgentAllocation::Off), ("on", AgentAllocation::Off)] {
+            let body = format!("codex.allocation = {word}\n");
+            let s = parse(&body);
+            assert_eq!(s.sched.codex, want, "{word}");
+            assert!(s.sched.overrides.is_empty(), "not a numeric override");
+            assert_eq!(parse(&render(&s, &body)).sched.codex, want, "{word} after a rewrite");
+        }
+        assert_eq!(value_of(&parse("codex.allocation = live\n"), "codex.allocation"), "live");
     }
 }
