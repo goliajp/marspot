@@ -292,7 +292,7 @@ done
 grep -q '^id=claude-opus-5-5$' "$RECORD" 2>/dev/null \
   || fail "the hook left no record of the model ($(tr '\n' '|' < "$RECORD" 2>/dev/null))"
 ok "the hook recorded the model as claude names it"
-wait_for "badge.changed.*sid=$SID badge=\"P1@opus-5-5.+medium\"" 30 \
+wait_for "badge.changed.*sid=$SID badge=\"P1@opus5\.5.+medium\"" 30 \
   || fail "the badge never showed the pane's model and effort"
 ok "the scan read the same model and effort"
 

@@ -192,3 +192,67 @@ fn sidebar_kept_ring_shows_at_1x_and_2x() {
         assert!(plain.windows(2).all(|p| !differs(p[0], p[1])), "{scale}x: no ring where nothing is marked: {plain:?}");
     }
 }
+
+/// A helper's row names its model by the short label and still has
+/// room for its task: at both display scales the row of
+/// `fable5.2 · sort the…` draws `fable5.2` exactly as a row of that
+/// name alone does, and goes on drawing past it.
+#[test]
+fn sidebar_helper_row_shows_its_short_model_whole_at_1x_and_2x() {
+    use crate::ui::components::sidebar::Sidebar;
+    use crate::ui::{truncate_for_sidebar, MAX_SIDEBAR_LABEL_CHARS};
+    use marspot_term::agent::{short_label, AgentKind};
+    use marspot_term::layout::Rect;
+    use SessionState::Idle;
+    use SidebarTree::{LastChild, Parent};
+    let Ok(mut renderer) = crate::render_metal::MetalRenderer::new_headless() else {
+        eprintln!("SKIPPED: no Metal device");
+        return;
+    };
+    let model = short_label(AgentKind::Claude, "claude-fable-5-2");
+    let with_task = truncate_for_sidebar(&format!("{model} \u{b7} sort the inbox"), MAX_SIDEBAR_LABEL_CHARS);
+    assert!(with_task.starts_with("fable5.2 \u{b7} sort"), "{with_task}");
+    let old = truncate_for_sidebar("claude fable-5-2 \u{b7} sort the inbox", MAX_SIDEBAR_LABEL_CHARS);
+    assert!(!old.contains("fable-5-2"), "the long form lost its own model: {old}");
+    let (with_task, alone): (&'static str, &'static str) = (with_task.leak(), model.leak());
+    for scale in [1.0, 2.0] {
+        let (rgba, (w, _), rects) = density_kit::at_scale(scale, || {
+            ROWS.with(|r| {
+                *r.borrow_mut() = Some(vec![
+                    row("devops", Idle, 5528, Parent, false),
+                    row(with_task, Idle, 7001, LastChild, false),
+                    row("lab", Idle, 2210, Parent, false),
+                    row(alone, Idle, 7001, LastChild, false),
+                ])
+            });
+            let mut wr = crate::render_metal::WindowRender::new();
+            let panes = [pane("devops", "", Idle), pane("lab", "", Idle)];
+            let (rgba, size, l) = super::scene_rgba(&mut renderer, &mut wr, None, (1600, 1000), (2, 1), &panes, 0, |_, _, _| {})
+                .expect("a frame");
+            let column = Sidebar {
+                rect: Rect { x: 0.0, y_top: l.top_inset, w: l.sidebar_w, h: l.window_h - l.top_inset },
+                top_pad: l.sidebar_top_pad_phys,
+            };
+            (rgba, size, [column.row_rect(1), column.row_rect(3)])
+        });
+        let px = |x: usize, y: usize| -> [i32; 3] {
+            let i = (y * w as usize + x) * 4;
+            [rgba[i] as i32, rgba[i + 1] as i32, rgba[i + 2] as i32]
+        };
+        let (a, b) = (rects[0], rects[1]);
+        let (y0, h) = (a.y_top as usize, a.h as usize);
+        let dy = (b.y_top - a.y_top) as usize;
+        let bg = px(a.x as usize + 1, y0 + 1);
+        let inked = |x: usize, dy: usize| (y0..y0 + h).any(|y| (0..3).map(|c| (px(x, y + dy)[c] - bg[c]).abs()).sum::<i32>() > 60);
+        let xs = a.x as usize..(a.x + a.w) as usize;
+        // from the left the two rows are one picture up to where the task
+        // starts: tree line, dot and the whole model name
+        let first = xs.clone().find(|&x| inked(x, dy)).expect("the row is drawn");
+        let diverge = xs.clone().find(|&x| (y0..y0 + h).any(|y| px(x, y) != px(x, y + dy))).expect("the rows differ");
+        let name_ink = (first..diverge).filter(|&x| inked(x, dy)).count();
+        assert!(name_ink as f64 >= 30.0 * scale, "{scale}x: {name_ink} px of ink before the rows differ, want the model's name");
+        let span = (diverge..(diverge + (24.0 * scale) as usize).min(xs.end)).collect::<Vec<_>>();
+        assert!(span.iter().all(|&x| !inked(x, dy)), "{scale}x: the name alone has ended where the rows part, at x {diverge}");
+        assert!(span.iter().any(|&x| inked(x, 0)), "{scale}x: the row with a task draws on past the model, at x {diverge}");
+    }
+}

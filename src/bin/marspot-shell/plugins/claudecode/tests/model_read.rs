@@ -28,7 +28,7 @@ fn a_status_line_payload_yields_the_session_and_its_model() {
     // The same payload states the effort, and the badge draws
     // both halves.
     assert_eq!(badge.effort.as_deref(), Some("high"));
-    assert_eq!(badge.render(), "opus-5\u{b7}high");
+    assert_eq!(badge.render(), "opus5\u{b7}high");
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn a_model_record_without_an_effort_line_still_reads() {
     fs::write(push.join(name), "opus-5\n/some/path.jsonl\nxhigh\n").unwrap();
     assert_eq!(
         pushed_model(&jsonl).map(|(b, _)| b.render()).as_deref(),
-        Some("opus-5\u{b7}xhigh")
+        Some("opus5\u{b7}xhigh")
     );
 }
 

@@ -122,9 +122,13 @@ pub(super) fn live_claude() -> pidtree::ProcId {
     pidtree::proc_id(c.id() as i32).unwrap()
 }
 
-/// Badges compare as what they would be drawn as.
+/// What was read of a badge, in the form the plugin compares models
+/// in (`opus-5·high`); `render` draws it by its short name.
 pub(super) fn rendered(b: Option<ModelBadge>) -> Option<String> {
-    b.map(|b| b.render())
+    b.map(|b| match b.effort {
+        Some(e) => format!("{}\u{b7}{e}", b.model),
+        None => b.model,
+    })
 }
 
 /// Minimal `PaneSessionHost` for driving a PaneSession directly.

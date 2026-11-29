@@ -160,7 +160,7 @@ fn fold_side(st: &RecordFold, sink: &Sink, ids: &[&String]) -> String {
 }
 
 fn family(raw: &str) -> Option<String> {
-    Model::new(short_model(raw).split('-').next().unwrap_or_default()).map(|m| m.as_str().to_string())
+    Model::new(&short_model(raw)).map(|m| m.as_str().to_string())
 }
 
 fn row_tokens(t: &marspot_agent::types::Tokens) -> RowTokens {

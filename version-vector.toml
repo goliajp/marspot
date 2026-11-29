@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1037"  # a helper takes only mode flags known to keep it at or below its parent, notices go in its own class, a wait is told as permission only at a real prompt
-core    = "0.12.838"  # dev-seams feature: a key press and release into a restored window whose slots are still starting
-session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)
+shell   = "0.7.1039"  # badges, helper titles and strip rows name a model by its short label
+core    = "0.12.840"  # tests only: a helper sidebar row draws its short model whole at 1x and 2x
+session = "0.11.505"  # marspot-term: short_label (not used by session)

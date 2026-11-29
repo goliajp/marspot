@@ -1,6 +1,6 @@
-//! What the helper panel shows under each helper's name: its agent, its
-//! model and the first line of its task.  Derived from the table once
-//! per change of it.
+//! What the helper panel and the sidebar show for each helper: the
+//! short name of its model and the first line of its task.  Derived
+//! from the table once per change of it or of a model its pane runs.
 //!
 //! A helper's title covers its plugin's only while it is in no window,
 //! whose child it is or not.  The
@@ -10,14 +10,18 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use marspot_term::agent::short_label;
+
 use super::table::{Helper, Table};
 use super::SHARED;
+use crate::agentsvc::looks;
 use crate::pane_decls::PaneDecls;
 
 type Titles = Arc<Vec<(u64, String)>>;
 
-/// The table the titles were last made from, and the titles.
-static LAST: Mutex<Option<(Arc<Table>, Titles)>> = Mutex::new(None);
+/// The table and the generation of running models the titles were last
+/// made from, and the titles.
+static LAST: Mutex<Option<(Arc<Table>, u64, Titles)>> = Mutex::new(None);
 /// What each pane's plugin last titled it; one gone from the shell's
 /// titles is dropped.
 static PLUGINS: Mutex<Option<HashMap<u64, String>>> = Mutex::new(None);
@@ -65,24 +69,27 @@ fn declare_in(
 /// Each helper's title.  None while there has been no helpers table.
 fn titles() -> Option<Titles> {
     let table = SHARED.get()?.table();
+    let generation = looks::generation();
     let mut last = LAST.lock().unwrap_or_else(|p| p.into_inner());
-    if let Some((of, titles)) = last.as_ref()
+    if let Some((of, at, titles)) = last.as_ref()
         && Arc::ptr_eq(of, &table)
+        && *at == generation
     {
         return Some(Arc::clone(titles));
     }
-    let titles: Titles = Arc::new(table.map.values().map(|h| (h.sid, title(h))).collect());
-    *last = Some((table, Arc::clone(&titles)));
+    let titles: Titles = Arc::new(
+        table.map.values().map(|h| (h.sid, title(h, looks::running_model(h.started.agent, h.sid)))).collect(),
+    );
+    *last = Some((table, generation, Arc::clone(&titles)));
     Some(titles)
 }
 
-fn title(h: &Helper) -> String {
+/// `running`: the model its pane runs as its plugin read it, which
+/// says more than the model it was started with (`opus` or `default`)
+/// and follows a switch made in the pane.
+fn title(h: &Helper, running: Option<String>) -> String {
     let s = &h.started;
-    let mut out = s.agent.as_str().to_string();
-    if s.model != "default" {
-        out.push(' ');
-        out.push_str(&s.model);
-    }
+    let mut out = short_label(s.agent, running.as_deref().unwrap_or(&s.model));
     if !s.task_line.is_empty() {
         out.push_str(" · ");
         out.push_str(&s.task_line);
@@ -131,7 +138,7 @@ mod tests {
     }
 
     #[test]
-    fn helper_panel_title_names_agent_model_and_task() {
+    fn helper_panel_title_names_its_short_model_and_task() {
         let mut h = Helper::new(
             7,
             Started {
@@ -154,10 +161,16 @@ mod tests {
             },
             0,
         );
-        assert_eq!(title(&h), "codex · review the parser");
-        h.started.model = "gpt-6".into();
-        assert_eq!(title(&h), "codex gpt-6 · review the parser");
+        assert_eq!(title(&h, None), "codex · review the parser", "nothing known: the agent");
+        h.started.model = "gpt-6-astra".into();
+        assert_eq!(title(&h, None), "gpt6a · review the parser");
         h.started.task_line.clear();
-        assert_eq!(title(&h), "codex gpt-6");
+        assert_eq!(title(&h, None), "gpt6a");
+        h.started.agent = AgentKind::Claude;
+        h.started.model = "opus".into();
+        assert_eq!(title(&h, None), "opus", "an alias nothing resolved");
+        assert_eq!(title(&h, Some("opus-5-5".into())), "opus5.5", "the model its pane runs");
+        h.started.model = "claude-fable-5-2".into();
+        assert_eq!(title(&h, None), "fable5.2");
     }
 }
