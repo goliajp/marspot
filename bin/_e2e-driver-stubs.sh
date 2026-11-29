@@ -50,7 +50,8 @@ setup() {
   local S="$T/$1" R="$T/$1/home/work/$NAME"
   mkdir -p "$S/root/bin" "$S/stubs" "$S/tmp" "$R/bin"
   cp "$ROOT/bin/test-e2e-remote.sh" "$ROOT/bin/_e2e-remote-lib.sh" "$ROOT/bin/_e2e-suites.sh" \
-    "$ROOT/bin/_e2e-host-share.sh" "$ROOT/bin/_lock-mark.sh" "$ROOT/bin/_git-sha.sh" "$S/root/bin/"
+    "$ROOT/bin/_e2e-host-share.sh" "$ROOT/bin/_lock-mark.sh" "$ROOT/bin/_git-sha.sh" \
+    "$ROOT/bin/_e2e-lock-kind.sh" "$ROOT/bin/_e2e-attempt.sh" "$S/root/bin/"
   : >"$S/root/bin/test-first.sh"
   [[ $1 != malformed ]] || echo '# e2e-dock-tiles-max: x' >"$S/root/bin/test-first.sh"
   : >"$S/root/bin/test-second.sh"
@@ -59,7 +60,7 @@ setup() {
   git -C "$S/root" -c user.name=t -c user.email=t@localhost commit -qm t
 
   cp "$ROOT/bin/_bounded.sh" "$ROOT/bin/_e2e-own-jobs.py" "$ROOT/bin/_e2e-old-runs.sh" "$R/bin/"
-  if [[ $1 == left || $1 == old || $1 == own-* ]]; then
+  if [[ $1 == left || $1 == old || $1 == own-* || $1 == lock-* ]]; then
     printf '#!/bin/bash\nexit 0\n' >"$R/bin/test-first.sh"
   else
     printf '#!/bin/bash\necho $$ >"%s/suite.pid"\nexec sleep 60\n' "$S" >"$R/bin/test-first.sh"
@@ -76,6 +77,14 @@ setup() {
 echo "suite-clean \$1 held=\${STUB_LOCK_HELD:-0}" >>"$S/events"
 $slow
 [[ \$1 == check ]] || exit 0
+# \$S/clean.N: what the Nth check finds, its last line clean=RC
+n=\$(( \$(cat "$S/clean.n" 2>/dev/null || echo 0) + 1 ))
+echo \$n >"$S/clean.n"
+if [[ -f "$S/clean.\$n" ]]; then
+  # the suite's status is 0 unless the file says otherwise
+  { grep -q '^suite_rc=' "$S/clean.\$n" || echo suite_rc=0; cat "$S/clean.\$n"; } >"\$3"
+  exit "\$(sed -n 's/^clean=//p' "$S/clean.\$n")"
+fi
 printf 'suite_rc=0\n$found\n' >"\$3"
 exit $found_rc
 EOF
@@ -97,7 +106,7 @@ case "\$cmd" in
     echo '1) "Dock" ASN:0x0-0x1:'
     echo '    bundle path="/System/Library/CoreServices/Dock.app"'
     exit 0 ;;
-  *bench-lock*bin/test-first.sh*)
+  *bench-lock*bin/test-*.sh*)
     exec env HOME="$S/home" E2E_BENCH_LOCK="$S/stubs/bench-lock" E2E_LOCK_LOG="$S/lock.log" perl -e 'setpgrp(0, 0); exec @ARGV or die' bash -c "\$cmd" ;;
   *"kill -TERM -- -"*)
     exec bash -c "\$cmd" ;;
@@ -128,12 +137,16 @@ fi
 echo \$\$ >"$S/bench-lock.pid"
 trap 'exit 143' TERM INT HUP
 $held
-trap 'echo "bench-lock released" >>"$S/events"' EXIT
+mode=\$1
 shift
+opts=""
 while [[ \$1 == --* ]]; do
-  case \$1 in --brief) shift ;; *) shift 2 ;; esac
+  case \$1 in --brief) opts+=" \$1"; shift ;; *) opts+=" \$1 \$2"; shift 2 ;; esac
 done
-echo "bench-lock holding" >>"$S/events"
+# \$S/refuse.MODE: a hold of that mode is not got within its --max-wait
+[[ -e "$S/refuse.\$mode" ]] && { echo "bench-lock gave up \$mode\$opts" >>"$S/events"; exit 75; }
+trap 'echo "bench-lock released" >>"$S/events"' EXIT
+echo "bench-lock holding \$mode nested=\${STUB_LOCK_HELD:-0}\$opts" >>"$S/events"
 STUB_LOCK_HELD=1 "\$@"
 exit \$?
 EOF
