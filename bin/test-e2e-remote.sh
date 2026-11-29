@@ -37,10 +37,12 @@
 #                           measurement waits for; a measuring suite takes
 #                           `bench`, and `E2E_LOCK=bench` takes it for
 #                           every suite and builds inside that hold.  A
-#                           suite whose check in its gui hold could not be
-#                           read runs once more alone under `bench`; one
-#                           that gets no such hold in time is UNDECIDED
-#                           (bin/_e2e-lock-kind.sh)
+#                           passing suite whose check in its gui hold
+#                           could not be read runs once more alone under
+#                           `bench`, its result added to the local record
+#                           of isolated reruns; one that gets no such hold
+#                           in time is UNDECIDED, and needing a fourth in
+#                           one run fails it (bin/_e2e-lock-kind.sh)
 #   - not beside our own  : a suite starts only while no other job of
 #                           ours holds the host's lock (run_held), waited
 #                           for up to E2E_MAX_WAIT; the Dock may hold as
@@ -234,6 +236,7 @@ fwd+=" E2E_COMMIT=$commit MARSPOT_GIT_SHA=$commit"
 
 rc=0
 unmeasured=0
+reruns=0
 results=()
 i=0
 for suite in "${SUITES[@]}"; do
@@ -245,10 +248,7 @@ for suite in "${SUITES[@]}"; do
   rerun=0
   start=$(date +%s)
   run_suite "$suite" "/tmp/msp-e2e-$RUN_ID-$i" "${MOST[i - 1]}"
-  if wants_rerun "$suite" "$lock" "$left_rc" "$left_ls"; then
-    start=$(date +%s)
-    rerun_alone "$suite" "/tmp/msp-e2e-$RUN_ID-${i}r" "${MOST[i - 1]}"
-  fi
+  rerun_if_wanted "$suite" "/tmp/msp-e2e-$RUN_ID-${i}r" "${MOST[i - 1]}" || break
   if (( suite_rc == OWN_JOB_RC )); then
     echo "FAIL: $suite not started: a job of ours held $HOST's lock for ${MAX_WAIT}s; starting no other suite" >&2
     results+=("FAIL  $suite  (not started: a job of ours held $HOST's lock)")
@@ -257,13 +257,8 @@ for suite in "${SUITES[@]}"; do
     break
   fi
   secs=$(( $(date +%s) - start ))
-  if (( rerun && suite_rc == 75 )); then
-    # neither clean nor left: taken again in the next round
-    echo "==> UNDECIDED  $suite: its solo rerun got no bench hold of $HOST within 1800s"
-    results+=("UNDECIDED  $suite  (first run unreadable; the solo rerun got no bench hold)")
-    drop_sandbox "$current_sd"
-    current_sd=""
-    unmeasured=1
+  if (( rerun )) && never_held "$suite_rc" "$left_ls"; then
+    undecided "$suite"
     continue
   fi
   # a suite that records readings leaves them in the remote tree, which
@@ -277,7 +272,7 @@ for suite in "${SUITES[@]}"; do
     scp -q "${SSH_CLEANUP[@]}" "${HOST}:${REMOTE_DIR}/bench/results/active-*.json" "$ROOT/bench/results/" </dev/null || true
   fi
   record_result
-  (( rerun )) && results[${#results[@]} - 1]+="  (solo rerun under bench: the first run was unreadable)"
+  (( ! rerun )) || rerun_verdict "$suite"
   current_sd=""
   if (( left_rc != 0 )) && ! stopped_from_outside "$suite_rc"; then
     echo "==> $suite $left_why; starting no other suite" >&2

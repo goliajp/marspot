@@ -107,13 +107,24 @@ rerun_lock() {
   lock="bench --max-wait 1800 $(suite_until "$1" 0 "isolated rerun")"
 }
 
-# wants_rerun SUITE LOCK LEFT_RC LEFT_LS: the first run was under gui and
+# wants_rerun SUITE LOCK SUITE_RC LEFT_RC LEFT_LS: the first run was
+# under gui, the suite itself passed (a failed suite stays failed), and
 # its check inside the hold ran but could not be read (clean=2; not a
 # check that never ran), or SUITE is named in E2E_EXCLUSIVE and the check
 # saw another job's app come up in its window, which a shared window
 # reports only as info
 wants_rerun() {
-  [[ $2 == gui\ * ]] || return 1
-  [[ $3 -eq 5 && $4 =~ (^|$'\n')clean=2($'\n'|$) ]] && return 0
-  [[ " ${E2E_EXCLUSIVE:-} " == *" $1 "* && $3 -eq 0 && $4 =~ (^|$'\n')info:\ foreign\ app ]]
+  [[ $2 == gui\ * && $3 -eq 0 ]] || return 1
+  [[ $4 -eq 5 && $5 =~ (^|$'\n')clean=2($'\n'|$) ]] && return 0
+  [[ " ${E2E_EXCLUSIVE:-} " == *" $1 "* && $4 -eq 0 && $5 =~ (^|$'\n')info:\ foreign\ app ]]
 }
+
+# never_held SUITE_RC LEFT_LS: bench-lock gave up (75) before running the
+# command, so the hold wrote no result file: neither a clean= nor a
+# suite_rc= line.  A suite that got the hold and exited 75 itself has both
+never_held() {
+  [[ $1 -eq 75 && ! $2 =~ (^|$'\n')(clean|suite_rc)= ]]
+}
+
+# at most this many solo reruns in one run; needing one more stops it
+RERUN_CAP=3

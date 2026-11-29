@@ -81,7 +81,8 @@ $slow
 n=\$(( \$(cat "$S/clean.n" 2>/dev/null || echo 0) + 1 ))
 echo \$n >"$S/clean.n"
 if [[ -f "$S/clean.\$n" ]]; then
-  { echo suite_rc=0; cat "$S/clean.\$n"; } >"\$3"
+  # the suite's status is 0 unless the file says otherwise
+  { grep -q '^suite_rc=' "$S/clean.\$n" || echo suite_rc=0; cat "$S/clean.\$n"; } >"\$3"
   exit "\$(sed -n 's/^clean=//p' "$S/clean.\$n")"
 fi
 printf 'suite_rc=0\n$found\n' >"\$3"
@@ -105,7 +106,7 @@ case "\$cmd" in
     echo '1) "Dock" ASN:0x0-0x1:'
     echo '    bundle path="/System/Library/CoreServices/Dock.app"'
     exit 0 ;;
-  *bench-lock*bin/test-first.sh*|*bench-lock*bin/test-second.sh*)
+  *bench-lock*bin/test-*.sh*)
     exec env HOME="$S/home" E2E_BENCH_LOCK="$S/stubs/bench-lock" E2E_LOCK_LOG="$S/lock.log" perl -e 'setpgrp(0, 0); exec @ARGV or die' bash -c "\$cmd" ;;
   *"kill -TERM -- -"*)
     exec bash -c "\$cmd" ;;

@@ -272,7 +272,7 @@ record_result() {
     case $suite_rc in
       0) why="passed" ;;
       124) why="timed out after ${SUITE_TIMEOUT}s" ;;
-      75) why="could not get the host's lock within ${MAX_WAIT}s" ;;
+      75) never_held 75 "$left_ls" && why="could not get the host's lock within ${MAX_WAIT}s" || why="exit 75" ;;
       *) why="exit $suite_rc" ;;
     esac
     if is_measurement "$suite"; then
