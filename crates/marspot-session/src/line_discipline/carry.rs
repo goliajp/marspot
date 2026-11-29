@@ -43,6 +43,11 @@ impl LineGuard {
     pub fn pending(&self) -> bool {
         self.owed.is_some()
     }
+
+    #[cfg(test)]
+    pub fn job_seen(&self) -> Option<libc::pid_t> {
+        self.job.as_ref().map(|j| j.leader)
+    }
 }
 
 impl Carried {

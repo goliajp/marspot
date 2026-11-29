@@ -21,6 +21,12 @@ impl LocalSession {
         self.line.adopt(c);
     }
 
+    /// The foreground job the line guard has seen, if any.
+    #[cfg(test)]
+    pub(crate) fn line_job_seen(&self) -> Option<libc::pid_t> {
+        self.line.job_seen()
+    }
+
     /// Before an execv: let nothing in flight die with this image.
     ///
     /// The reader stops between two reads and everything it queued is
