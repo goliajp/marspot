@@ -53,17 +53,24 @@ impl Piece {
 /// rotating pair's files, then the segments in the order of their use.
 /// Concatenated, the pieces are the retained byte stream.
 pub fn pieces(dir: &Path) -> io::Result<Vec<Piece>> {
+    Ok(pieces_ending(dir)?.0)
+}
+
+/// [`pieces`], and where in the whole stream the last of them ends.
+fn pieces_ending(dir: &Path) -> io::Result<(Vec<Piece>, u64)> {
     // Newest first, each taken only where the stream it holds ends
     // where the next one's begins: a segment the writer has let go of
     // and not yet deleted holds older bytes that no longer join on.
     let mut segs = Vec::new();
     let mut joins_at: Option<u64> = None;
+    let mut stream_end = None;
     for seg in segment::list_for_reading(dir, STEM, Kind::Bytelog, 0)?.used.into_iter().rev() {
         let to = written_end(&seg);
         let end = seg.hdr.base + (to - HEADER_BYTES);
         if joins_at.is_some_and(|at| at != end) {
             break;
         }
+        stream_end.get_or_insert(end);
         joins_at = Some(seg.hdr.base);
         let file = std::sync::Arc::try_unwrap(seg.file).map_err(|_| io::Error::other("a segment shared"))?;
         segs.push(Piece { file, from: HEADER_BYTES, to, serial: Some(seg.hdr.serial) });
@@ -85,7 +92,7 @@ pub fn pieces(dir: &Path) -> io::Result<Vec<Piece>> {
         out.clear();
     }
     out.extend(segs.into_iter().rev());
-    Ok(out)
+    Ok((out, stream_end.unwrap_or(legacy_len)))
 }
 
 /// How many bytes the session in `dir` has logged: where the newest
@@ -126,15 +133,45 @@ fn tail_once(pieces: &[Piece], n: u64) -> io::Result<Vec<u8>> {
         return Err(io::Error::from(io::ErrorKind::NotFound));
     }
     let total: u64 = pieces.iter().map(Piece::len).sum();
-    let mut skip = total.saturating_sub(n);
-    let mut out = Vec::with_capacity((total - skip) as usize);
+    let skip = total.saturating_sub(n);
+    read_span(pieces, skip, total - skip)
+}
+
+/// Bytes `from..to` of the whole stream the session in `dir` logged,
+/// counted as [`stream_len`] counts: a read that starts where a caller
+/// saw the stream stand, not wherever the end has moved to since.
+/// `to` past what is logged is cut there; bytes before what the log
+/// still holds are `NotFound`.
+pub fn span(dir: &Path, from: u64, to: u64) -> io::Result<Vec<u8>> {
+    let mut last = Err(io::Error::from(io::ErrorKind::NotFound));
+    for _ in 0..3 {
+        let (pieces, end) = pieces_ending(dir)?;
+        let total: u64 = pieces.iter().map(Piece::len).sum();
+        let Some(skip) = total.checked_sub(end.saturating_sub(from)) else {
+            return Err(io::Error::from(io::ErrorKind::NotFound));
+        };
+        last = read_span(&pieces, skip, to.min(end).saturating_sub(from));
+        if last.is_ok() {
+            break;
+        }
+    }
+    last
+}
+
+/// `n` bytes of the pieces, after the first `skip`.
+fn read_span(pieces: &[Piece], mut skip: u64, n: u64) -> io::Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(n as usize);
     for p in pieces {
+        if out.len() as u64 == n {
+            break;
+        }
         if skip >= p.len() {
             skip -= p.len();
             continue;
         }
+        let take = (p.len() - skip).min(n - out.len() as u64);
         let start = out.len();
-        out.resize(start + (p.len() - skip) as usize, 0);
+        out.resize(start + take as usize, 0);
         p.read(skip, &mut out[start..])?;
         skip = 0;
     }

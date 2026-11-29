@@ -36,7 +36,7 @@ use crate::paths::sessions_dir;
 use crate::segment::{self, HEADER_BYTES, Header, Kind, Pending, Seg};
 
 mod read;
-pub use read::{Piece, pieces, replay, stream_len, tail};
+pub use read::{Piece, pieces, replay, span, stream_len, tail};
 
 /// Bytes of a full segment.  Two of them are the budget.
 pub const BYTELOG_SEGMENT_BYTES: u64 = 50 * 1024 * 1024;
