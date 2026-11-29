@@ -223,47 +223,7 @@ impl ShellApp {
         }
         self.flush_pane_decls();
 
-        // Drain cc inject-input requests onto the active core's
-        // control socket as InjectInput frames; L2 routes by
-        // session_id to the L3 owning that pane.
-        while let Ok(req) = self.inject_input_rx.try_recv() {
-            self.pane_status.poke();
-            if let Some(conn) = self.active.as_ref() {
-                match req.what {
-                    plugins::host::InjectWhat::Input(bytes) => conn.send(
-                        MsgType::InjectInput,
-                        &marspot::shell_proto::encode_inject_input(
-                            req.session_id,
-                            &bytes,
-                        ),
-                    ),
-                    plugins::host::InjectWhat::HoldGrid(on) => conn.send(
-                        MsgType::PaneHoldGrid,
-                        &marspot::shell_proto::encode_pane_hold_grid(
-                            req.session_id,
-                            on,
-                        ),
-                    ),
-                    plugins::host::InjectWhat::Paste(text) => conn.send(
-                        MsgType::PaneInjectPaste,
-                        &marspot::shell_proto::encode_pane_inject_paste(
-                            req.session_id,
-                            &text,
-                        ),
-                    ),
-                    plugins::host::InjectWhat::Program { paste, bytes } => conn.send(
-                        MsgType::ProgramInput,
-                        &marspot::shell_proto::encode_program_input(req.session_id, paste, &bytes),
-                    ),
-                    plugins::host::InjectWhat::ResetMouseReporting => conn.send(
-                        MsgType::PaneResetMouseReporting,
-                        &marspot::shell_proto::encode_pane_reset_mouse_reporting(
-                            req.session_id,
-                        ),
-                    ),
-                };
-            }
-        }
+        self.drain_inject_input();
 
         // 0a. Were *we* running?  See `witness_stall`.
         self.witness_stall(Instant::now());

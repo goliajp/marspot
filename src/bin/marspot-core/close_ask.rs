@@ -42,7 +42,7 @@ impl CoreApp {
         }
         let mut children: Vec<u64> =
             self.pane_control.shadows.family.parents.iter().filter(|(_, p)| **p == sid).map(|(c, _)| *c).collect();
-        // one stat, and a read without the lock only when it changed
+        // two stats (the rows and the pending binds), and a read without the lock only when one changed
         marspot_term::kept_panes::refresh();
         let kept = marspot_term::kept_panes::known(sid);
         if children.is_empty() && !kept {

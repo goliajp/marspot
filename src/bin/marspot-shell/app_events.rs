@@ -10,30 +10,7 @@ impl MarspotApp for ShellApp {
         let w_px = w_phys.max(64.0) as usize;
         let h_px = h_phys.max(64.0) as usize;
 
-        // RFC-001 plugin bootstrap: register first-party plugins,
-        // run init then start.  Plugins are passive until the core
-        // has booted + sessions attached, so start is fine right
-        // here — plugin tick is what drives per-pane work later.
-        if self.plugin_registry.is_empty() {
-            self.plugin_registry
-                .register(Box::new(plugins::claudecode::ClaudecodePlugin::new()));
-            // RFC-008 — the same pane affordances for the OpenAI CLI and
-            // for Google's.  A pane runs one agent at a time, and each
-            // plugin claims only the sessions whose process tree it
-            // recognises, so all can be registered unconditionally.
-            self.plugin_registry.register(Box::new(plugins::codex::CodexPlugin::new()));
-            self.plugin_registry.register(Box::new(plugins::gemini::GeminiPlugin::new()));
-            self.plugin_registry.register(Box::new(plugins::kimi::KimiPlugin::new()));
-            // Codex panes as messaging peers of Claude Code sessions.
-            self.plugin_registry.register(Box::new(plugins::peerbus::PeerbusPlugin::new()));
-            self.plugin_registry.register(Box::new(plugins::helpers::HelpersPlugin::new()));
-            // The account usage feed, when no external collector writes one.
-            self.plugin_registry.register(Box::new(plugins::usage::UsagePlugin::new()));
-            self.plugin_registry.register(Box::new(plugins::kept::KeptPlugin::new()));
-            self.plugin_registry.register(Box::new(plugins::zombie::ZombiePlugin::new()));
-            self.plugin_registry.init_all_with(&self.plugin_host);
-            self.plugin_registry.start_all_with(&self.plugin_host);
-        }
+        self.start_plugins();
 
         let pair = match SurfacePair::create(w_px, h_px) {
             Ok(p) => p,

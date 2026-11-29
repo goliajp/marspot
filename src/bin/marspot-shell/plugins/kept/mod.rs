@@ -294,4 +294,7 @@ impl KeptPlugin {
 mod tests;
 
 #[cfg(test)]
+mod bind_tests;
+
+#[cfg(test)]
 mod l3_tests;
