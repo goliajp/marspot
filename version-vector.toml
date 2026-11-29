@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1031"  # the keeper looks again when the observer sees the panes change, so a program brought to the front of a kept pane marks it at once
-core    = "0.12.835"  # the kept-pane look before a close is described as the two stats it is
+core    = "0.12.836"  # a key into a slot still starting, dormant or failed reaches nobody instead of panicking the core
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

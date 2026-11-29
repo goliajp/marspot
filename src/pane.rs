@@ -88,34 +88,12 @@ pub enum PaneBackend {
 }
 
 impl PaneBackend {
-    /// In-process terminal — **only** the local/shelld backends.  An L3
-    /// pane has no `Terminal` in this address space (it lives in the
-    /// session process); read its grid + modes via `grid()` /
-    /// `cursor_visible()` / `cursor_key_application_mode()` /
-    /// `bracketed_paste_mode()` instead.  Calling this on an L3 backend
-    /// is a bug and panics.
-    pub fn terminal(&self) -> &Terminal {
-        match self {
-            PaneBackend::Local(s) => s.terminal(),
-            PaneBackend::L3(_) | PaneBackend::Vacant(_) | PaneBackend::Web(_) => {
-                unreachable!("L3/Vacant/Web pane has no in-process Terminal")
-            }
-        }
-    }
-
-    pub fn terminal_mut(&mut self) -> &mut Terminal {
-        match self {
-            PaneBackend::Local(s) => &mut s.terminal,
-            PaneBackend::L3(_) | PaneBackend::Vacant(_) | PaneBackend::Web(_) => {
-                unreachable!("L3/Vacant/Web pane has no in-process Terminal")
-            }
-        }
-    }
-
-    /// The in-process terminal when this backend has one.  An L3
-    /// pane's terminal lives in its session process, so any sweep
-    /// that runs over ALL panes has to ask this way rather than
-    /// `terminal()`, which panics by design.
+    /// The in-process terminal, which only a local backend has: an L3
+    /// pane's lives in its session process, and a vacant or web pane
+    /// has none.  Read grid and modes through `grid()` /
+    /// `cursor_visible()` / … for every backend; there is no accessor
+    /// that assumes a local one, since a key aimed at a slot still
+    /// assembling used to take the core down through it.
     pub fn terminal_opt(&self) -> Option<&Terminal> {
         match self {
             PaneBackend::Local(s) => Some(s.terminal()),
@@ -1188,7 +1166,7 @@ impl Pane {
         // arrow keys encode correctly for TUI apps in application
         // cursor key mode, and Cmd-V paste is wrapped in `\e[200~ /
         // \e[201~` when the app has opted in.
-        let modes = self.session.terminal().input_modes();
+        let Some(modes) = self.session.terminal_opt().map(Terminal::input_modes) else { return false };
         let Some(bytes) =
             key_event_to_bytes(event, mods, modes, crate::input::read_clipboard_text)
         else {
