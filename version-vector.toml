@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1000"  # a container helper on a model filled in for it falls back to the ordinary pick where that model fits no account
-core    = "0.12.829"  # a pane the core finds in a window is recycled whatever close was asked; helper panel row Close closes a child in a window
-session = "0.11.503"  # the line guard repairs on past a program that puts back the damaged settings it saved
+shell   = "0.7.1006"  # a failed live switch of the allocation is recorded as failed, waits the cool-down, and is given up after 3 in a row
+core    = "0.12.830"  # marspot-term: settings carry codex.allocation (off | dryrun | live, default dryrun)
+session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

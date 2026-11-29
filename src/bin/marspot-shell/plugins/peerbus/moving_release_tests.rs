@@ -137,6 +137,25 @@ fn the_wait_for_the_old_home_starts_when_the_tui_is_gone() {
 }
 
 #[test]
+fn a_pane_unbound_before_the_op_says_the_tui_is_gone_still_gets_its_wait() {
+    let mut r = rig();
+    let job = released(&mut r);
+    r.w.on_move(Ask::Submitted { sid: SID, codex: r.codex });
+    // the op ends the TUI, the old home lets go at once, and the refresh
+    // that sees it unbinds the pane before the op's word comes
+    end_tui(&mut r);
+    r.daemon.state.lock().unwrap().threads.clear();
+    let b = r.w.bindings.remove(&SID).unwrap();
+    r.w.unbind(SID, b);
+    assert!(!r.w.moving(SID), "the mark went with the binding");
+    terminated(&mut r);
+    assert!(r.w.moves.releases[&SID].until.is_some(), "the clock runs all the same");
+    look(&mut r);
+    assert_eq!(job.poll(), Some(Ok(())), "the switch goes on, not at the deadline");
+    assert!(r.w.moves.releases.is_empty());
+}
+
+#[test]
 fn a_switch_op_waiting_its_turn_keeps_the_mark() {
     let mut r = rig();
     let job = released(&mut r);

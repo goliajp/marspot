@@ -21,6 +21,8 @@ mod alloc_per_point;
 mod alloc_rebuild;
 mod alloc_rollout;
 mod alloc_wallet;
+mod auto_switch;
+mod auto_switch_wire;
 mod credit_lots;
 mod credit_scan;
 mod credit_scan_progress;
@@ -38,6 +40,7 @@ mod cold_record;
 mod credits;
 mod cold_restore;
 mod declare;
+mod detect;
 pub(in crate::plugins) mod pane;
 pub(in crate::plugins) mod context;
 mod hand_off;
@@ -54,6 +57,7 @@ mod stop_paying_tests;
 #[cfg(test)]
 mod stop_paying_retry_tests;
 mod switch;
+mod switch_words;
 mod update;
 #[cfg(test)]
 mod front_tests;
@@ -78,30 +82,8 @@ use pane::{home_from, profile_from, PaneCodex};
 use rollout::{codex_home, read_model_and_effort, RolloutIndex};
 
 pub(crate) use {pane::{argv_thread_id, home_of, profile_dirs}, rollout::newest_rollout_for_cwd};
-
-/// Is this descendant the `codex` CLI?
-///
-/// Same argv[0] approach `looks_like_claudecode` needs: a released
-/// codex renames its process, so `comm` is not dependable.  The
-/// basename must match exactly — `codex-code-mode-host` is a CHILD
-/// helper codex spawns, and treating it as the agent would bind a
-/// pane to the wrong pid and badge it twice.
-pub fn looks_like_codex(d: &pidtree::ProcRow) -> bool {
-    let Some(line) = pidtree::proc_cmdline(d.pid) else {
-        return false;
-    };
-    let Some(argv0) = line.split(' ').next() else {
-        return false;
-    };
-    argv0.rsplit('/').next().unwrap_or(argv0) == "codex"
-}
-
-/// The codex a pane is running, by the rule in
-/// [`Session::agent`](crate::observe::Session::agent): the program in
-/// front of the pane, and nothing a program there started.
-pub(crate) fn pane_codex(s: &crate::observe::Session) -> Option<&crate::observe::Proc> {
-    s.agent(|p| p.name() == "codex")
-}
+pub use detect::looks_like_codex;
+pub(crate) use detect::pane_codex;
 
 pub struct CodexPlugin {
     initialised: bool,
@@ -120,6 +102,7 @@ pub struct CodexPlugin {
     switches: switch::Switches,
     paying: stop_paying::StopPaying,
     alloc: alloc_wire::AllocPass,
+    auto: auto_switch_wire::AutoSwitch,
     /// The codex processes seen in front of panes, for `launch.observed`.
     seen: crate::plugins::launches::Seen,
     cold: cold_restore::Cold,
@@ -139,6 +122,7 @@ impl CodexPlugin {
             switches: Default::default(),
             paying: Default::default(),
             alloc: Default::default(),
+            auto: Default::default(),
             seen: Default::default(),
             cold: Default::default(),
         }
@@ -368,6 +352,8 @@ impl Plugin for CodexPlugin {
         self.refresh_stale(host, &codex_panes);
         let credit = self.alloc.run(host, &alloc_seen, &obs);
         self.stop_paying(host, credit, |sid, codex| views.get(&sid).filter(|v| v.codex == codex).map(|v| v.idle));
+        let wants = self.alloc.take_wants();
+        self.auto_switch(host, wants, crate::plugins::claudecode::rooms::unix_now());
         super::helpers::used::look_at_codex();
     }
 }

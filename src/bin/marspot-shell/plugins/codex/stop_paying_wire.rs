@@ -12,7 +12,7 @@ use super::credits::Credit;
 use super::pane::PaneCodex;
 use super::stop_paying::{COOL_DOWN, Mover, need, say};
 use super::stop_paying_timed::{Due, notice_body, tell};
-use super::switch::{Switches, movable_argv};
+use super::switch::{By, Switches, movable_argv};
 use crate::plugins::PluginHost;
 
 impl CodexPlugin {
@@ -61,7 +61,7 @@ impl CodexPlugin {
             };
             log.push(("quota.stop_paying.switch", format!("sid={} from=P{} to=P{} running={running}", o.sid, o.from, o.to)));
             let dir = super::profile_dirs().into_iter().find(|(n, _)| *n == o.to).map(|(_, d)| d);
-            if !dir.is_some_and(|dir| self.begin_switch(o.sid, codex, o.to, dir, true)) {
+            if !dir.is_some_and(|dir| self.begin_switch(o.sid, codex, o.to, dir, By::Credits)) {
                 self.paying.undo(o.sid, &mut log, "cannot_begin");
             }
         }

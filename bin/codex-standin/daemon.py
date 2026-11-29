@@ -16,6 +16,9 @@ import wsrpc
 
 # a managed daemon nobody has talked to for this long goes away
 IDLE_EXIT_S = 600
+# codex lets a thread nobody is subscribed to go about a minute later;
+# shorter here, and long enough that a client leaving is seen first
+UNLOAD_AFTER_S = 5
 SANDBOX = {"danger-full-access": "dangerFullAccess", "workspace-write": "workspaceWrite", "read-only": "readOnly"}
 
 
@@ -27,6 +30,8 @@ class Daemon:
         self.managed = managed
         self.mu = threading.RLock()
         self.threads = {}
+        # per thread, kept by this home's daemon only, as codex keeps it
+        self.goals = {}
         self.conns = set()
         self.last_seen = time.time()
 
@@ -82,9 +87,23 @@ class Daemon:
         with self.mu:
             self.conns.discard(c)
             self.last_seen = time.time()
+            had = [t for t in self.threads.values() if c in t.subs]
             for t in self.threads.values():
                 t.subs.discard(c)
         c.close()
+        # a client gone is an unsubscribe: once the last one has gone the
+        # thread is let go, a little later, as codex lets it go a minute later
+        for t in had:
+            threading.Timer(UNLOAD_AFTER_S, self.unload_idle, (t,)).start()
+
+    def unload_idle(self, t):
+        with self.mu:
+            gone = self.threads.get(t.id) is t and not t.subs and not t.running
+            if gone:
+                del self.threads[t.id]
+        if gone:
+            t.unload()
+            self.broadcast("thread/status/changed", {"threadId": t.id, "status": {"type": "notLoaded"}})
 
     def _answer(self, c, m):
         method, p = m["method"], m.get("params") or {}
@@ -149,9 +168,14 @@ class Daemon:
             self.loaded(tid).inject(p.get("items") or [])
             return {}
         if method == "thread/goal/get":
-            return {"goal": None}
+            with self.mu:
+                return {"goal": self.goals.get(tid)}
         if method == "thread/goal/set":
-            return {}
+            goal = {"threadId": tid, "objective": p.get("objective", ""), "status": "active",
+                    "createdAt": int(time.time()), "tokensUsed": 0, "timeUsedSeconds": 0}
+            with self.mu:
+                self.goals[tid] = goal
+            return {"goal": goal}
         if method == "thread/turns/list":
             t = self.loaded(tid)
             if not t.materialized():

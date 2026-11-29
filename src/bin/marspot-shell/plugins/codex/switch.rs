@@ -15,9 +15,11 @@ use std::time::{Duration, Instant};
 use marspot::pidtree::ProcId;
 use marspot::ui::strings::{t, Msg};
 
-use super::pane::{is_thread_id, profile_switch_op, resume_op, Carry, PaneCodex, RELEASED};
-use super::{last_model, update, CodexPlugin};
-use crate::plugins::peerbus::moving::{self, Ask, Held, Verdict};
+use super::pane::{profile_switch_op, resume_op, Carry, PaneCodex, RELEASED};
+use super::switch_words::hint_of;
+pub(super) use super::switch_words::{held_word, movable_argv};
+use super::{last_model, CodexPlugin};
+use crate::plugins::peerbus::moving::{self, Ask, Verdict};
 use crate::plugins::{pidtree, pty_op, LogLevel, PluginHost};
 
 /// How long a reason not to switch stays beside the badge.
@@ -31,8 +33,17 @@ pub(super) struct Move {
     /// Its op has been submitted.
     started: bool,
     back: Option<Back>,
-    /// Ordered by the credits rule, not picked from the menu.
-    auto: bool,
+    by: By,
+}
+
+/// Who asked for a switch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum By {
+    Menu,
+    /// The credits rule, timed: it goes whatever the session is doing.
+    Credits,
+    /// The shared allocation, live.
+    Plan,
 }
 
 /// Where a switch came from, to go back to when the old home kept the
@@ -56,36 +67,6 @@ pub(super) struct Switches {
     ended: Arc<Mutex<Vec<(u64, bool)>>>,
     /// When each pane's last switch began, kept while the pane is.
     begun: HashMap<u64, Instant>,
-}
-
-/// `codex` or `codex resume <id>`, either with `-m <model>`: a command
-/// line the resume line can stand in for.
-pub(super) fn movable_argv(argv: &[String]) -> bool {
-    let resumes = argv.get(1).is_some_and(|a| a == "resume");
-    update::plain_argv(argv) && (!resumes || argv.get(2).is_some_and(|id| is_thread_id(id)))
-}
-
-fn hint_of(h: Held) -> Msg {
-    match h {
-        Held::Busy => Msg::BadgeCodexTurnRunning,
-        Held::ChildRunning => Msg::BadgeCodexAgentRunning,
-        Held::Queued => Msg::BadgeCodexQueued,
-        Held::Moving => Msg::BadgeCodexSwitching,
-        Held::NotBound => Msg::BadgeCodexNotTracked,
-        Held::Unknown => Msg::BadgeCodexStateUnknown,
-    }
-}
-
-/// Why peerbus held a move, as the credits rule logs it.
-fn held_word(h: Held) -> &'static str {
-    match h {
-        Held::Busy => "busy",
-        Held::ChildRunning => "sub_agent",
-        Held::Queued => "queued",
-        Held::Moving => "switching",
-        Held::NotBound => "not_bound",
-        Held::Unknown => "state_unknown",
-    }
 }
 
 impl Switches {
@@ -123,19 +104,28 @@ impl CodexPlugin {
             host.log(LogLevel::Warn, "switch.thread_unknown", &format!("pane {sid}: thread not known; not switching to P{profile}"));
             return self.hint(host, sid, Msg::BadgeCodexThreadUnknown);
         }
-        if !self.begin_switch(sid, pane.codex, profile, dir, false) {
+        if !self.begin_switch(sid, pane.codex, profile, dir, By::Menu) {
             self.hint(host, sid, Msg::BadgeCodexStateUnknown);
         }
     }
 
     /// Ask peerbus whether pane `sid` may move to `profile`; false when
     /// there is no worker to ask.
-    pub(super) fn begin_switch(&mut self, sid: u64, codex: ProcId, profile: u8, dir: PathBuf, auto: bool) -> bool {
-        if !moving::ask(Ask::Begin { sid, codex, timed: auto }) {
+    pub(super) fn begin_switch(&mut self, sid: u64, codex: ProcId, profile: u8, dir: PathBuf, by: By) -> bool {
+        if !moving::ask(Ask::Begin { sid, codex, timed: by == By::Credits }) {
             return false;
         }
-        self.switches.moves.insert(sid, Move { codex, profile, dir, started: false, back: None, auto });
+        self.switches.moves.insert(sid, Move { codex, profile, dir, started: false, back: None, by });
         true
+    }
+
+    /// A switch that got its go did not happen, for `why`.
+    fn switch_failed(&mut self, host: &dyn PluginHost, sid: u64, by: By, why: &'static str) {
+        match by {
+            By::Menu => {}
+            By::Credits => self.paying.switch_failed(host, sid, why),
+            By::Plan => self.auto_failed(host, sid, why),
+        }
     }
 
     /// Act on what peerbus decided, and forget switches that are over.
@@ -151,13 +141,19 @@ impl CodexPlugin {
                 }
                 (Some(false), Verdict::Held(h)) => {
                     // a move nobody asked for leaves the badge alone
-                    if self.switches.moves.remove(&sid).is_some_and(|m| m.auto) {
-                        self.paying.refused(host, sid, held_word(h));
-                    } else {
-                        self.hint(host, sid, hint_of(h));
+                    match self.switches.moves.remove(&sid).map(|m| m.by) {
+                        Some(By::Credits) => self.paying.refused(host, sid, held_word(h)),
+                        Some(By::Plan) => self.auto_held(host, sid, held_word(h)),
+                        _ => self.hint(host, sid, hint_of(h)),
                     }
                 }
-                (Some(false), Verdict::Go { thread, home, released }) => self.start_switch(host, sid, &thread, &home, released.0),
+                (Some(false), Verdict::Go { thread, home, released }) => {
+                    self.start_switch(host, sid, &thread, &home, released.0);
+                    // recorded once its op is in, so one that failed to start is recorded as failed
+                    if self.switches.moves.get(&sid).is_some_and(|m| m.by == By::Plan && m.started) {
+                        self.auto_went(host, sid);
+                    }
+                }
             }
         }
         let ended = std::mem::take(&mut *self.switches.ended.lock().unwrap());
@@ -187,12 +183,12 @@ impl CodexPlugin {
 
     fn start_switch(&mut self, host: &dyn PluginHost, sid: u64, thread: &str, home: &Path, released: Arc<pty_op::Job>) {
         let Some(m) = self.switches.moves.get(&sid) else { return };
-        let (codex, auto) = (m.codex, m.auto);
+        let (codex, by) = (m.codex, m.by);
         let Some(pane) = self.panes.get(&sid).filter(|p| p.codex == codex).cloned() else {
             host.log(LogLevel::Info, "switch.no_pane", &format!("pane {sid}: its codex went before the switch began"));
             self.switches.moves.remove(&sid);
             moving::ask(Ask::End { sid, codex });
-            return;
+            return self.switch_failed(host, sid, by, "switch_failed");
         };
         let cwd = pidtree::proc_cwd(codex.pid).map(|c| c.to_string_lossy().into_owned());
         let held = pty_op::Job::new();
@@ -207,9 +203,7 @@ impl CodexPlugin {
             host.log(LogLevel::Warn, "switch.no_command", &format!("pane {sid}: cannot build the resume line"));
             self.switches.moves.remove(&sid);
             moving::ask(Ask::End { sid, codex });
-            if auto {
-                self.paying.switch_failed(host, sid, "switch_failed");
-            }
+            self.switch_failed(host, sid, by, "switch_failed");
             return;
         };
         let to = m.dir.display().to_string();
@@ -228,9 +222,7 @@ impl CodexPlugin {
             host.log(LogLevel::Warn, "cycle.submit_failed", &format!("shelld_session={sid}: {e}"));
             self.switches.moves.remove(&sid);
             moving::ask(Ask::End { sid, codex });
-            if auto {
-                self.paying.switch_failed(host, sid, "switch_failed");
-            }
+            self.switch_failed(host, sid, by, "switch_failed");
             return;
         }
         self.switches.begun.insert(sid, Instant::now());
@@ -244,9 +236,7 @@ impl CodexPlugin {
     /// back where the session still is, with the composer the switch took.
     fn switch_back(&mut self, host: &dyn PluginHost, sid: u64, m: Move) {
         self.hint(host, sid, Msg::BadgeCodexStillLoaded);
-        if m.auto {
-            self.paying.switch_failed(host, sid, "still_loaded");
-        }
+        self.switch_failed(host, sid, m.by, "still_loaded");
         let Some(Back { pane, home, thread, cwd, held }) = m.back else { return };
         let model = last_model::thread_model(&home, &thread);
         log_model(host, sid, &model);

@@ -22,6 +22,11 @@ pub(crate) use super::moving_release::{Released, RELEASE_WAIT};
 use super::moving_release::Release;
 #[path = "moving_timed.rs"]
 mod timed;
+#[path = "moving_carry.rs"]
+mod carry;
+pub(crate) use carry::probes;
+#[cfg(test)]
+pub(crate) use carry::post as post_probe;
 #[cfg(test)]
 pub(crate) use timed::Listener;
 use super::worker::{Binding, Event, Worker};
@@ -40,6 +45,9 @@ pub(crate) enum Ask {
     Submitted { sid: u64, codex: ProcId },
     /// The op has ended the TUI: the wait for the old home starts now.
     Terminated { sid: u64, codex: ProcId },
+    /// Would `Begin` let the pane's session move?  Answered through
+    /// `probes`; nothing is marked or unsubscribed.
+    Probe { sid: u64, codex: ProcId },
 }
 
 /// Why a session may not move now.
@@ -86,7 +94,7 @@ pub(crate) fn connect(tx: Option<SyncSender<Event>>) {
 pub(crate) fn ask(a: Ask) -> bool {
     let tx = ASKS.lock().unwrap();
     let Some(tx) = tx.as_ref() else { return false };
-    if let Ask::Begin { .. } = a {
+    if let Ask::Begin { .. } | Ask::Probe { .. } = a {
         return tx.try_send(Event::Move(a)).is_ok();
     }
     let mut q = LATER.lock().unwrap();
@@ -125,7 +133,8 @@ pub(super) struct Mark {
 #[derive(Default)]
 pub(crate) struct Moves {
     pub(super) marked: HashMap<u64, Mark>,
-    go_on: HashMap<u64, (ProcId, Instant)>,
+    /// With the objective of the goal the old home had on the session.
+    go_on: HashMap<u64, (ProcId, Instant, Option<String>)>,
     pub(super) releases: HashMap<u64, Release>,
 }
 
@@ -158,6 +167,11 @@ impl Worker {
             Ask::End { sid, codex } => self.end_move(sid, codex),
             Ask::Submitted { sid, codex } => self.release_submitted(sid, codex),
             Ask::Terminated { sid, codex } => self.release_clock(sid, codex),
+            Ask::Probe { sid, codex } => {
+                let h = self.probe(sid, codex);
+                lx_info!("peerbus.move.probe", &format!("{h:?}"), sid = sid);
+                carry::post(sid, codex, h);
+            }
         }
     }
 
@@ -199,14 +213,17 @@ impl Worker {
             self.moves.marked.remove(&sid);
             return Verdict::Held(h);
         }
+        // read while still subscribed: after the unsubscribe the daemon
+        // may unload the thread and its goal with it
+        let goal = self.goal_of(sid, &home, &thread);
         // the daemon unloads a session only once nobody is subscribed
         // to it, so this goes now, not when the binding does
         self.unsubscribe(&home, &thread);
         if let Some(b) = self.bindings.get_mut(&sid) {
             b.stop_hearing();
         }
-        self.moves.go_on.insert(sid, (codex, Instant::now()));
-        let released = self.watch_release(sid, &home, &thread);
+        self.moves.go_on.insert(sid, (codex, Instant::now(), goal));
+        let released = self.watch_release(sid, codex, &home, &thread);
         Verdict::Go { thread, home, released: Released(released) }
     }
 
@@ -260,13 +277,17 @@ impl Worker {
     /// A new process in a pane that moved has bound: tell the session
     /// it may go on, the sentence the move took the place of.
     pub(super) fn moved_in(&mut self, sid: u64, codex: ProcId) {
-        self.moves.go_on.retain(|_, (_, at)| at.elapsed() < GO_ON_WITHIN);
-        if !self.moves.go_on.get(&sid).is_some_and(|(old, _)| *old != codex) {
+        self.moves.go_on.retain(|_, (_, at, _)| at.elapsed() < GO_ON_WITHIN);
+        if !self.moves.go_on.get(&sid).is_some_and(|(old, _, _)| *old != codex) {
             return;
         }
-        self.moves.go_on.remove(&sid);
+        let goal = self.moves.go_on.remove(&sid).and_then(|(_, _, g)| g);
         let Some(b) = self.bindings.get(&sid) else { return };
         let (home, thread) = (b.home.clone(), b.thread.clone());
+        // before the go-on: the goal does not follow the session to a new home
+        if let Some(objective) = goal {
+            self.set_goal(sid, &home, &thread, &objective);
+        }
         let word = crate::plugins::handoff::resume_word();
         let (r, via) = self.hand_over(&home, &thread, word, None, marspot_peer::rand::uuid_v4());
         match r {

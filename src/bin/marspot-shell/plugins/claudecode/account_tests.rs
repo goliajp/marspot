@@ -195,3 +195,68 @@ fn grants_keep_what_each_brings_back_and_unread_resets_stay_none() {
     let none = vec![AccountResets { agent: AGENT.into(), profile: 1, name: "Claude 1".into(), resets: Resets::none(NOW, "devops_feed") }];
     assert_eq!(grants(&none, 1), Some(Vec::new()), "read with none is not unread");
 }
+
+/// What the planner made of `accounts` under each profile, as text: the
+/// class plan's inputs and the pane plan of one full search, for three
+/// panes on the Fable-short P3 and one on P1.
+fn summaries(accounts: &[AccountIn], name: &str) -> Vec<String> {
+    use crate::plugins::allocation::Class;
+    use crate::plugins::claudecode::allocation_adapter::{Allocation, events_dir};
+    use crate::plugins::claudecode::allocation_inputs::{PaneIn, Snapshot};
+    use crate::plugins::claudecode::allocation_level1::ClassPlan;
+    use crate::plugins::claudecode::allocation_level2_input::{build, digest};
+    use crate::plugins::claudecode::allocation_view::View;
+    use marspot_agent::sched::forecast::{self, Facts};
+    use marspot_agent::sched::level2::standing::Standing;
+    use marspot_agent::sched::level2::{Input, Limits, pass};
+
+    let root = std::env::temp_dir().join(format!("marspot-account-summary-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let pane = |sid: u64, profile: u8| PaneIn { sid, profile, class: Class::Plain, marked_at: None, refused_at: None, resting: true, helper: false, out: false, transcript: None };
+    let panes = vec![pane(441, 3), pane(481, 3), pane(430, 3), pane(402, 1)];
+    let live: Vec<u64> = panes.iter().map(|p| p.sid).collect();
+    let snap = Snapshot { now: NOW, feed_at: Some(AT), accounts: accounts.to_vec(), panes, live: live.clone() };
+    let rates = [(0.0, 0.006), (0.0, 0.004), (0.0, 0.003), (0.0, 0.002)];
+    let view = View::from_rates(&snap, &rates, 0.0);
+    let mut facts = Facts::default();
+    for (sid, (_, b)) in live.iter().zip(rates) {
+        for k in 1..=10 {
+            facts.used(NOW - k * 3600, *sid, Class::Plain, b);
+        }
+    }
+    let fc = forecast::build(&facts, NOW, &live);
+    let a = Allocation::new(events_dir(&root));
+    let mut cp = ClassPlan::default();
+    cp.scan(&snap.accounts, &view, Some(&fc), 0.0, NOW);
+    let class = cp.last().expect("a class plan");
+    let out = [Limits::STEADY, Limits::BALANCED, Limits::FULL]
+        .into_iter()
+        .map(|lim| {
+            let b = build(&a, &snap, &view, Some(&fc), class, &Standing::default(), &lim, None);
+            let input = Input { accounts: &b.accounts, panes: &b.panes, young: b.young, window_full: KAPPA_FABLE, pi: b.pi, fleet_left: b.fleet_left, notices_left: lim.notices_per_hour, stale_feed: b.stale_feed, limits: lim };
+            let r = pass::full(&mut Standing::default(), &input, digest(&b), NOW);
+            format!("{:?}\n{:?}", class.0, r.plan)
+        })
+        .collect();
+    let _ = std::fs::remove_dir_all(&root);
+    out
+}
+
+#[test]
+fn the_planners_summaries_from_the_account_are_byte_for_byte_the_ones_before_under_each_profile() {
+    let mut before_in = Vec::new();
+    let mut after_in = Vec::new();
+    for n in 0..6 {
+        let (a, credits) = row(n);
+        let p = n as u8 + 1;
+        before_in.extend(before(p, &a, Vec::new(), NOW));
+        after_in.extend(account_in(&account(p, &a, credits.as_ref(), None, KAPPA_FABLE, NOW), NOW));
+    }
+    assert_eq!(before_in.len(), 5, "every row with a week reading is a target");
+    let (was, now) = (summaries(&before_in, "before"), summaries(&after_in, "after"));
+    assert_eq!(was.len(), 3);
+    for (i, (w, n)) in was.iter().zip(&now).enumerate() {
+        assert_eq!(w.as_bytes(), n.as_bytes(), "profile {i}");
+    }
+    assert!(was[0].contains("switches"), "a plan was made: {}", was[0]);
+}

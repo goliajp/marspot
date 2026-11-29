@@ -7,6 +7,7 @@
 //! has a newer reading for than the feed is judged by that reading.
 
 use super::alloc::{AccountIn, CodexAlloc, HeadsUp, Log, PaneIn, Snapshot, WEEK_S, class_of};
+use super::auto_switch::Want;
 use crate::plugins::allocation::choose::{HELPER_LAST_H, MUST_LAST_H, Mover, loads_of};
 use crate::plugins::allocation::notice::{Stranded, stranded};
 use crate::plugins::allocation::plan::{Plan, plan};
@@ -104,16 +105,21 @@ pub(super) fn decide(a: &mut CodexAlloc, snap: &Snapshot, log: &mut Log) -> Vec<
     a.band_moves.retain(|t| s.now - t < 3600);
     let mut moves = Vec::new();
     let mut tell = Vec::new();
+    let mut wanting = Vec::new();
     for i in 0..s.panes.len() {
         let inputs = inputs(a, &s, i);
         let to = inputs.as_ref().and_then(|x| x.decide(&s.plan));
         if let Some(x) = &inputs {
             a.sched.decide("codex", s.panes[i].p.sid, x, Rule::Bands, to, s.now);
         }
+        if let Some((t, why)) = to {
+            wanting.push(Want { sid: s.panes[i].p.sid, from: s.panes[i].p.profile, to: t, why: why.word() });
+        }
         moves.push(to.map(|(t, why)| format!("{}→P{t}({})", s.panes[i].p.sid, why.word())));
         note_move(a, &s, i, to, inputs.as_ref(), log);
         tell.extend(heads_up(a, &s, i, log));
     }
+    a.wanting = Some(wanting);
     let line: Vec<String> = moves.into_iter().flatten().collect();
     let line = if line.is_empty() { "no pane would move".to_string() } else { line.join(" ") };
     if a.said.as_deref() != Some(line.as_str()) {

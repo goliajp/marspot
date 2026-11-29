@@ -31,6 +31,10 @@ pub(in crate::plugins) struct State {
     pub turns: Vec<(String, String)>,
     /// The thread of every `turn/interrupt`, in order.
     pub interrupted: Vec<String>,
+    /// `thread/goal/get`'s `goal` for each thread that has one.
+    pub goals: Vec<(String, Value)>,
+    /// The thread and objective of every `thread/goal/set`, in order.
+    pub goals_set: Vec<(String, String)>,
 }
 
 pub(in crate::plugins) struct Daemon {
@@ -122,8 +126,13 @@ fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<
             s.interrupted.push(id);
             Ok(obj([]))
         }
-        "thread/unsubscribe" | "thread/queue/add" | "turn/steer" | "thread/goal/set" => Ok(obj([])),
-        "thread/goal/get" => Ok(obj([("goal", Value::Null)])),
+        "thread/unsubscribe" | "thread/queue/add" | "turn/steer" => Ok(obj([])),
+        "thread/goal/set" => {
+            let objective = params.and_then(|p| p.str_at("objective")).unwrap_or_default().to_string();
+            s.goals_set.push((id, objective));
+            Ok(obj([]))
+        }
+        "thread/goal/get" => Ok(obj([("goal", s.goals.iter().find(|(t, _)| *t == id).map_or(Value::Null, |(_, g)| g.clone()))])),
         "thread/turns/list" => {
             let running = s.turns.iter().filter(|(t, _)| *t == id).map(|(_, turn)| obj([("id", Value::from(turn.as_str())), ("status", Value::from("inProgress"))]));
             Ok(obj([("data", Value::Arr(running.collect()))]))

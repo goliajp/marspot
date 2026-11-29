@@ -159,6 +159,23 @@ impl AllocPass {
         }
     }
 
+    /// The moves the allocation decided since the last call, if it decided.
+    pub(super) fn take_wants(&mut self) -> Option<Vec<super::auto_switch::Want>> {
+        match &mut self.core {
+            Core::Ready(a) => a.wanting.take(),
+            _ => None,
+        }
+    }
+
+    /// A fact of the automatic switch, kept with the allocation's own.
+    pub(super) fn record(&mut self, at: i64, sid: u64, from: u8, kind: &str, detail: String) -> super::alloc::Log {
+        let mut log = Vec::new();
+        if let Core::Ready(a) = &mut self.core {
+            a.event(at, sid, kind, Some(from), crate::plugins::allocation::Class::Plain, detail, &mut log);
+        }
+        log
+    }
+
     #[cfg(test)]
     pub(super) fn ready(&mut self) -> bool {
         self.core(crate::plugins::claudecode::rooms::unix_now()).is_some()

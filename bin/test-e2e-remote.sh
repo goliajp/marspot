@@ -90,6 +90,7 @@ DEFAULT_SUITES=(
   test-codex-refresh.sh
   test-codex-refresh-real.sh
   test-codex-follow.sh
+  test-codex-auto-switch.sh
   test-agent-handoff.sh
   test-peerbus.sh
   test-kimi.sh
