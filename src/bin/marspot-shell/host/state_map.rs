@@ -21,6 +21,8 @@
 //! on the state root.
 
 pub(crate) mod pattern;
+mod query;
+pub(crate) use query::*;
 #[cfg(test)]
 mod source_scan;
 #[cfg(test)]
@@ -141,6 +143,9 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("pane-codes.lock", Runtime, "marspot_term::pane_code", "lock", true),
     e("pane-names", Draft, "marspot_term::pane_names (L1 pane.name; L2 draws it)", "256 rows", true),
     e("pane-names.lock", Runtime, "marspot_term::pane_names", "lock", true),
+    e("kept-panes.tsv", UserConfig, "marspot_term::kept_panes (L1 pane.keep and pane.close, the keeper; L2 a close the user answered)", "16 rows", true),
+    e("kept-panes.lock", Runtime, "marspot_term::kept_panes", "lock", true),
+    e("kept-panes-pending.tsv", Draft, "the keeper (binds of reopened kept panes not written yet); L2 reads it", "16 rows", true),
     e("pane-state-clock.tsv", Draft, "L1 pane_status", "one row per pane", true),
     e("autorun.tsv", UserConfig, "L1 cli_socket (autorun switch)", "one row per directory", true),
     e("system-theme", Derived, "marspot_term::system_theme (L1)", "one word", true),
@@ -272,41 +277,3 @@ pub(crate) const ROTATED: &[(&str, &[&str])] = &[
     ("zombie/dryrun.log", &["zombie/dryrun.log.1"]),
     ("logs/marspot.log", &["logs/marspot.<n>.log", "logs/marspot.<n>.log.gz"]),
 ];
-
-/// The row of the file at `path`, relative to the state root.
-pub(crate) fn lookup(path: &str) -> Option<&'static Entry> {
-    STATE_MAP.iter().find(|e| pattern::matches(e.path, path))
-}
-
-/// Whether some row puts files under the directory `dir`.  The rows
-/// that match at any depth are left out: they would vouch for every
-/// directory.
-pub(crate) fn has_dir(dir: &str) -> bool {
-    STATE_MAP.iter().filter(|e| !e.path.starts_with("**")).any(|e| pattern::is_dir_of(e.path, dir))
-}
-
-/// Whether `path` names a registered file or a directory files are
-/// registered under.
-pub(crate) fn is_registered(path: &str) -> bool {
-    lookup(path).is_some_and(|e| !e.path.starts_with("**")) || has_dir(path)
-}
-
-/// The rows a path today's source builds may fall under.  Not the
-/// catch-alls, which would vouch for anything; not what only older
-/// builds left; not a whole tree that belongs to another program (a
-/// helper agent's home): a path marspot builds there is a file marspot
-/// uses and needs a row of its own.
-pub(crate) fn source_rows() -> impl Iterator<Item = &'static Entry> {
-    STATE_MAP.iter().filter(|e| !e.path.starts_with("**") && e.writer != LEFT_BEHIND && !(e.kind == External && e.path.ends_with("/**")))
-}
-
-/// Whether today's code may write the file `path`: some row of
-/// [`source_rows`] is its row.
-pub(crate) fn source_may_write(path: &str) -> bool {
-    source_rows().any(|e| pattern::matches(e.path, path))
-}
-
-/// Whether today's code may put files under the directory `dir`.
-pub(crate) fn source_may_write_under(dir: &str) -> bool {
-    source_rows().any(|e| pattern::is_dir_of(e.path, dir))
-}
