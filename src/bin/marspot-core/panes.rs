@@ -8,6 +8,12 @@
 use super::*;
 
 impl CoreApp {
+    /// Total panes across every window — what the diagnostics mean by
+    /// "how big is this session".
+    pub(super) fn total_panes(&self) -> usize {
+        self.windows.iter().map(|w| w.panes.len()).sum()
+    }
+
     /// Every pane: those in windows, then the shadows.
     pub(super) fn panes_mut(&mut self) -> impl Iterator<Item = &mut Pane> {
         self.windows

@@ -84,6 +84,13 @@ latency-trace = []
 # end-to-end update tests build with it.
 test-update-key = ["marspot-term/test-update-key"]
 
+# Fault seams the end-to-end suites arm through the environment, such as
+# a key delivered into a window whose slots are still starting.  Without
+# the feature the seams are not in the binary at all.
+#
+#     cargo build --release --features dev-seams
+dev-seams = []
+
 [dependencies]
 # The zero-GUI terminal engine (parser/grid/terminal/pty/shelld/...).
 # Extracted (target #4) so a light, Metal-free per-session process (L3)

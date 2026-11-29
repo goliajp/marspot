@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# e2e-dock-tiles-max: 2  the shell's tile 1 + the next one (a relaunch, the core swap, the silent update) while the Dock still holds the last 1; it opens no other program
+# e2e-dock-tiles-max: 2  only the close phase runs as the regular app: its tile 1 + the next phase's launch while the Dock still holds it 1; it opens no other program
+# e2e-features: dev-seams
 #
 # RFC-005 — end-to-end check that marspot really runs more than one window.
 #
@@ -25,6 +26,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/bin/_dev-sandbox.sh"
+# accessory but in the close phase: a regular image that replaces itself leaves its Dock tile
+dev_no_dock
 
 RUNLOG="$(dev_run_log test-multi-window)"
 APPLOG="$MARSPOT_STATE_DIR/logs/marspot.log"
@@ -42,6 +45,8 @@ fail() {
 }
 
 cleanup() { dev_kill_shell_core; }; trap cleanup EXIT
+# shellcheck source=bin/_multi-window-lit.sh
+source "$ROOT/bin/_multi-window-lit.sh"
 
 if [[ ! -x "$SHELL_BIN" || ! -x "$CORE_BIN" || ! -x "$SESSION_BIN" ]]; then
   echo "==> building release binaries"
@@ -98,15 +103,6 @@ MARSPOT_SESSION_BIN="$SESSION_BIN" MARSPOT_CORE_BIN="$CORE_BIN" \
   nohup "$SHELL_BIN" >"$RUNLOG" 2>&1 < /dev/null & dev_record_pid $!
 disown
 
-wait_for() { # tag, seconds
-  local tag="$1" secs="$2" i
-  for (( i = 0; i < secs * 10; i++ )); do
-    grep -q "$tag" "$APPLOG" 2>/dev/null && return 0
-    sleep 0.1
-  done
-  return 1
-}
-
 wait_for WINDOW_RESTORE_REQUESTED 20 \
   || fail "core never asked for the saved windows (state file not read as v2?)"
 wait_for WINDOW_RESTORE 20 || fail "L1 never acted on the restore request"
@@ -130,13 +126,13 @@ opened=$(grep -o 'WINDOW_OPENED' "$APPLOG" | wc -l | tr -d ' ')
 # carries the surface it painted into, so this pins that regression.
 painted=$(grep 'WINDOW_FIRST_FRAME' "$APPLOG" | grep -o 'window_id=[0-9]*' | sort -u)
 n_painted=$(printf '%s' "$painted" | grep -c 'window_id=')
-ids=$(grep 'WINDOW_FIRST_FRAME' "$APPLOG" | grep -o 'surface_id=[0-9]*' | sort -u \
-  | wc -l | tr -d ' ')
+ids=$(grep 'WINDOW_FIRST_FRAME' "$APPLOG" | grep -o 'surface_id=[0-9]*' | sort -u | wc -l | tr -d ' ')
 echo "==> windows that painted: $(echo $painted | tr '\n' ' ') (distinct surfaces: $ids)"
 (( n_painted >= 2 )) \
   || fail "only $n_painted window(s) ever painted a frame — the other is frozen"
 (( ids >= 2 )) \
   || fail "both windows painted into the same surface — they share a pair"
+lit_since 0 "restore" 2
 
 # --- 2b. the present side, not just the paint side --------------------
 # 2026-07-28: a window can pass every assertion above and still be
@@ -249,6 +245,7 @@ painted=$(grep 'WINDOW_FIRST_FRAME' "$APPLOG" | grep -o 'window_id=[0-9]*' | sor
 n_painted=$(printf '%s' "$painted" | grep -c 'window_id=')
 echo "==> windows that painted: $(echo $painted | tr '\n' ' ')"
 (( n_painted >= 2 )) || fail "the fresh window never painted ($n_painted painted)"
+lit_since 0 "Cmd-N" 2
 grep -q 'WINDOW_PRESENTER_READY' "$APPLOG" \
   || fail "the Cmd-N window has no presenter — it is a black rectangle"
 grep -q 'shell.surface_ready.no_presenter' "$APPLOG" \
@@ -306,7 +303,7 @@ rm -f "$APPLOG" "$MARSPOT_STATE_DIR/shell-state.bin" \
       "$MARSPOT_STATE_DIR/window-state.bin"
 : > "$RUNLOG"
 
-MARSPOT_SESSION_BIN="$SESSION_BIN" MARSPOT_CORE_BIN="$CORE_BIN" \
+MARSPOT_SESSION_BIN="$SESSION_BIN" MARSPOT_CORE_BIN="$CORE_BIN" MARSPOT_TEST_NO_DOCK=0 \
   MARSPOT_DEV_EXTRA_WINDOWS=1 MARSPOT_DEV_CLOSE_EXTRA=1 \
   nohup "$SHELL_BIN" >"$RUNLOG" 2>&1 < /dev/null & dev_record_pid $!
 disown
@@ -323,6 +320,7 @@ grep -q 'PANIC' "$APPLOG" && fail "a panic was logged while closing the window"
 opened_after=$(grep -c 'WINDOW_CLOSED' "$APPLOG")
 (( opened_after >= 1 )) || fail "no WINDOW_CLOSED recorded"
 echo "==> shell survived the close (pid $SHELL_PID still up)"
+lit_since 0 "after a close" 1
 
 # --- 6. a core swap with two windows open -----------------------------
 # The riskiest thing about multi-window: a replacement core learns
@@ -368,6 +366,7 @@ n_repainted=$(printf '%s' "$repainted" | grep -c 'window_id=')
 echo "==> windows painting under the new core: $(echo $repainted | tr '\n' ' ')"
 (( n_repainted >= 2 )) \
   || fail "only $n_repainted window(s) painted after the swap — the rest are frozen"
+lit_since "$mark" "core swap" 2
 
 # The replacement core re-reads the same saved file; honouring its
 # restore requests would stack a second copy of every window.
@@ -434,8 +433,8 @@ after7 | grep -q 'WINDOW_REANNOUNCED' \
 repainted=$(after7 | grep 'WINDOW_FIRST_FRAME' | grep -o 'window_id=[0-9]*' | sort -u)
 n_repainted=$(printf '%s' "$repainted" | grep -c 'window_id=')
 echo "==> windows painting under the swapped core: $(echo $repainted | tr '\n' ' ')"
-(( n_repainted >= 2 )) \
-  || fail "only $n_repainted window(s) painted after UPDATE_SWAP"
+(( n_repainted >= 2 )) || fail "only $n_repainted window(s) painted after UPDATE_SWAP"
+lit_since "$mark" "silent update" 2
 if after7 | grep -q 'WINDOW_RESTORE\b'; then
   fail "the swapped-in core re-restored windows that were already open"
 fi
@@ -475,11 +474,11 @@ source "$ROOT/bin/_multi-window-drag.sh"
 source "$ROOT/bin/_multi-window-restart.sh"
 
 echo
-printf '  %s\n' "${RESTART_SUMMARY[@]}"
+printf '  %s\n' "${LIT_SUMMARY[@]}"
 echo "PASS — restore path: two windows, own surface pairs, layout survived;"
 echo "       Cmd-N path: fresh 1x1 window painted without narrowing the file;"
 echo "       core swap:  both windows re-announced and painting, no duplicates;"
 echo "       update:     UPDATE_SWAP with two windows — both back, none doubled;"
 echo "       drag:       split leaves a placeholder, last-out closes, drag-out births a window;"
-echo "       restart:    three windows at 1x and 2x, core killed after and before first frames"
-echo "                   and across a shell self-update — every window re-announced and painted."
+echo "       restart:    three windows at 1x and 2x, core killed after and before first frames,"
+echo "                   a key into a starting slot across a shell self-update — none black."

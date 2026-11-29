@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(feature = "dev-seams")]
+mod dev_key_pending;
+
 impl CoreApp {
     /// Take on a window the shell has just opened (or re-announced
     /// after a core swap).
@@ -169,6 +172,8 @@ impl CoreApp {
             slots = win!(self, wi).panes.len(),
             windows = self.windows.len()
         );
+        #[cfg(feature = "dev-seams")]
+        self.dev_key_into_pending(wi);
     }
 
     /// A restore worker landed.  Swap the placeholders for the real
@@ -229,13 +234,6 @@ impl CoreApp {
                 .position(|p| p.shelld_session_id() == Some(sid))
                 .map(|pi| (wi, pi))
         })
-    }
-
-    /// Total panes across every window — what the diagnostics mean by
-    /// "how big is this session", now that panes live in more than one
-    /// window.
-    pub(super) fn total_panes(&self) -> usize {
-        self.windows.iter().map(|w| w.panes.len()).sum()
     }
 
     /// Repaint the window whose pane carries this session id.
