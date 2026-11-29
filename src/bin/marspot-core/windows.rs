@@ -450,3 +450,25 @@ impl CoreApp {
         }
     }
 }
+
+impl WindowState {
+    /// The focused pane.
+    ///
+    /// Indexing rather than `get`: every mutation of `panes` clamps
+    /// `focused_idx`, so out of range is a bug worth hearing about.
+    /// This exists because `windows[k].panes[windows[k].focused_idx]`
+    /// is a borrow conflict — the index read and the element borrow
+    /// both go through `windows`.  Reading the index into the
+    /// method's own frame first is the fix, and it reads better at
+    /// the call site.
+    #[inline]
+    pub(super) fn focused_pane_mut(&mut self) -> &mut Pane {
+        let i = self.focused_idx;
+        &mut self.panes[i]
+    }
+
+    /// As above, while the pane list may be empty or shrinking.
+    pub(super) fn try_focused_pane(&self) -> Option<&Pane> {
+        self.panes.get(self.focused_idx)
+    }
+}
