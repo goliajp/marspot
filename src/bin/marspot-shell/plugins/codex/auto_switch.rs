@@ -2,7 +2,8 @@
 //! now, as one line that reads back to the same answer.
 //!
 //! A pane may go when the badge menu's own switch would take it: no
-//! switch of it under way and none begun within the cool-down, a command
+//! switch of it under way and none begun within the cool-down, no move
+//! the credits rule has already told the session of, a command
 //! line the resume can stand in for, a thread peerbus knows, the two
 //! homes sharing one `thread-writer-locks` directory (otherwise both
 //! daemons could load the thread at once), and peerbus finding the
@@ -11,7 +12,7 @@
 //! pass.
 //!
 //! The line is `key=value` words: `to=P<n> why=<word> mode=<dryrun|live>
-//! thread= argv= switching= cool_down= locks=` (each `0` or `1`),
+//! thread= argv= switching= cool_down= told= locks=` (each `0` or `1`),
 //! `held=` (`-` when peerbus let it go, `?` when it was not asked, else
 //! its reason) and `decision=` (`switch` or `held:<reason>`).
 
@@ -42,6 +43,8 @@ pub(super) struct Checks {
     pub argv: bool,
     pub switching: bool,
     pub cool_down: bool,
+    /// The credits rule told the session it moves within the minute.
+    pub told: bool,
     pub locks: bool,
     pub peer: Peer,
 }
@@ -56,6 +59,8 @@ pub(super) fn local(c: &Checks) -> Option<&'static str> {
         Some("switching")
     } else if c.cool_down {
         Some("cool_down")
+    } else if c.told {
+        Some("stop_paying_told")
     } else if !c.argv {
         Some("custom_command")
     } else if !c.thread {
@@ -98,13 +103,14 @@ pub(super) fn record(w: &Want, mode: &str, c: &Checks, d: Result<(), &'static st
         Peer::Held(h) => h,
     };
     format!(
-        "to=P{} why={} mode={mode} thread={} argv={} switching={} cool_down={} locks={} held={held} decision={}",
+        "to=P{} why={} mode={mode} thread={} argv={} switching={} cool_down={} told={} locks={} held={held} decision={}",
         w.to,
         w.why,
         bit(c.thread),
         bit(c.argv),
         bit(c.switching),
         bit(c.cool_down),
+        bit(c.told),
         bit(c.locks),
         decision_word(d)
     )
@@ -126,7 +132,15 @@ pub(super) fn replay(line: &str) -> Option<(String, String)> {
         "-" => Peer::Free,
         h => Peer::Held(HELD.into_iter().find(|x| *x == h)?),
     };
-    let c = Checks { thread: flag("thread")?, argv: flag("argv")?, switching: flag("switching")?, cool_down: flag("cool_down")?, locks: flag("locks")?, peer };
+    let c = Checks {
+        thread: flag("thread")?,
+        argv: flag("argv")?,
+        switching: flag("switching")?,
+        cool_down: flag("cool_down")?,
+        told: flag("told")?,
+        locks: flag("locks")?,
+        peer,
+    };
     Some((word("decision")?.to_string(), decision_word(decide(&c)?)))
 }
 

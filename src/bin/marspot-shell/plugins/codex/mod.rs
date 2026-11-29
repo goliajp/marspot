@@ -40,6 +40,7 @@ mod cold_record;
 mod credits;
 mod cold_restore;
 mod declare;
+mod detect;
 pub(in crate::plugins) mod pane;
 pub(in crate::plugins) mod context;
 mod hand_off;
@@ -56,6 +57,7 @@ mod stop_paying_tests;
 #[cfg(test)]
 mod stop_paying_retry_tests;
 mod switch;
+mod switch_words;
 mod update;
 #[cfg(test)]
 mod front_tests;
@@ -80,30 +82,8 @@ use pane::{home_from, profile_from, PaneCodex};
 use rollout::{codex_home, read_model_and_effort, RolloutIndex};
 
 pub(crate) use {pane::{argv_thread_id, home_of, profile_dirs}, rollout::newest_rollout_for_cwd};
-
-/// Is this descendant the `codex` CLI?
-///
-/// Same argv[0] approach `looks_like_claudecode` needs: a released
-/// codex renames its process, so `comm` is not dependable.  The
-/// basename must match exactly — `codex-code-mode-host` is a CHILD
-/// helper codex spawns, and treating it as the agent would bind a
-/// pane to the wrong pid and badge it twice.
-pub fn looks_like_codex(d: &pidtree::ProcRow) -> bool {
-    let Some(line) = pidtree::proc_cmdline(d.pid) else {
-        return false;
-    };
-    let Some(argv0) = line.split(' ').next() else {
-        return false;
-    };
-    argv0.rsplit('/').next().unwrap_or(argv0) == "codex"
-}
-
-/// The codex a pane is running, by the rule in
-/// [`Session::agent`](crate::observe::Session::agent): the program in
-/// front of the pane, and nothing a program there started.
-pub(crate) fn pane_codex(s: &crate::observe::Session) -> Option<&crate::observe::Proc> {
-    s.agent(|p| p.name() == "codex")
-}
+pub use detect::looks_like_codex;
+pub(crate) use detect::pane_codex;
 
 pub struct CodexPlugin {
     initialised: bool,

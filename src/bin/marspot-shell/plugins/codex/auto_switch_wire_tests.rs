@@ -4,7 +4,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use super::super::auto_switch::{Want, replay};
 use super::super::pane::PaneCodex;
@@ -27,6 +28,8 @@ const WANT: Want = Want { sid: SID, from: 2, to: 1, why: "out" };
 struct Host {
     logs: Mutex<Vec<(String, String)>>,
     submitted: Mutex<Vec<&'static str>>,
+    /// Every op is refused, as a pane gone from under its op would be.
+    refuse: AtomicBool,
 }
 
 impl PluginHost for Host {
@@ -37,12 +40,20 @@ impl PluginHost for Host {
         self.logs.lock().unwrap().push((t.to_string(), m.to_string()));
     }
     fn submit_pty_op_at(&self, _sid: u64, op: pty_op::PtyOp, _start_at: usize) -> Result<(), PluginError> {
+        if self.refuse.load(Ordering::Relaxed) {
+            return Err(PluginError::Other("refused here".into()));
+        }
         self.submitted.lock().unwrap().push(op.name);
         Ok(())
     }
 }
 
 impl Host {
+    /// The messages logged under `tag` since the last `said`.
+    fn logged(&self, tag: &str) -> Vec<String> {
+        self.logs.lock().unwrap().iter().filter(|(t, _)| t == tag).map(|(_, m)| m.clone()).collect()
+    }
+
     /// The lines said since the last call, the pane prefix cut off.
     fn said(&self) -> Vec<String> {
         let prefix = format!("sid={SID} from=P2 ");
@@ -117,7 +128,7 @@ fn codex_auto_switch_rehearses_by_default_and_switches_nothing() {
     assert_eq!(w.asks.next(), Some(Ask::Probe { sid: SID, codex: CODEX }), "peerbus is asked, not told to move");
     moving::post_probe(SID, CODEX, None);
     let said = w.pass(None, NOW + 1);
-    assert_eq!(said, ["to=P1 why=out mode=dryrun thread=1 argv=1 switching=0 cool_down=0 locks=1 held=- decision=switch"]);
+    assert_eq!(said, ["to=P1 why=out mode=dryrun thread=1 argv=1 switching=0 cool_down=0 told=0 locks=1 held=- decision=switch"]);
     replays(&said);
     assert_eq!(w.asks.next(), None, "no move asked for");
     assert!(w.host.submitted.lock().unwrap().is_empty(), "no op");
@@ -182,7 +193,7 @@ fn codex_auto_switch_live_uses_the_menus_switch() {
     moving::post(SID, CODEX, Verdict::Held(Held::Queued));
     w.plugin.follow_switches(&w.host);
     let held = w.host.said();
-    assert_eq!(held, ["to=P1 why=out mode=live thread=1 argv=1 switching=0 cool_down=0 locks=1 held=queued decision=held:queued"]);
+    assert_eq!(held, ["to=P1 why=out mode=live thread=1 argv=1 switching=0 cool_down=0 told=0 locks=1 held=queued decision=held:queued"]);
     assert_eq!(w.plugin.hint_for(SID), None, "a move nobody picked leaves the badge alone");
     w.pass(None, NOW + RECHECK_S);
     assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }), "asked again a minute later");
@@ -190,11 +201,86 @@ fn codex_auto_switch_live_uses_the_menus_switch() {
     moving::post(SID, CODEX, Verdict::Go { thread: THREAD.into(), home: old, released: Released(pty_op::Job::new()) });
     w.plugin.follow_switches(&w.host);
     let went = w.host.said();
-    assert_eq!(went, ["to=P1 why=out mode=live thread=1 argv=1 switching=0 cool_down=0 locks=1 held=- decision=switch"]);
+    assert_eq!(went, ["to=P1 why=out mode=live thread=1 argv=1 switching=0 cool_down=0 told=0 locks=1 held=- decision=switch"]);
     assert_eq!(*w.host.submitted.lock().unwrap(), ["codex.profile_switch"], "the menu's own switch op");
     replays(&[held, went].concat());
     // a switch under way: the next look says so and asks nothing
     w.plugin.auto.pending.clear();
     let said = w.pass(Some(vec![WANT]), NOW + 2 * RECHECK_S);
     assert!(said[0].ends_with("held=? decision=held:switching"), "{said:?}");
+}
+
+fn go(w: &World) -> Verdict {
+    Verdict::Go { thread: THREAD.into(), home: w.home.path().join(".codex-profile-2"), released: Released(pty_op::Job::new()) }
+}
+
+fn set_mode(mode: AgentAllocation) {
+    let mut s = Settings::default();
+    s.sched.codex = mode;
+    marspot::settings::set_for_test(s);
+}
+
+#[test]
+fn codex_auto_switch_records_a_probe_under_the_mode_it_was_sent_in() {
+    let mut w = world(AgentAllocation::DryRun, &["codex"], true, true);
+    w.pass(Some(vec![WANT]), NOW);
+    assert_eq!(w.asks.next(), Some(Ask::Probe { sid: SID, codex: CODEX }));
+    // turned live while peerbus answers: its answer is still a rehearsal's
+    set_mode(AgentAllocation::Live);
+    moving::post_probe(SID, CODEX, None);
+    let said = w.pass(None, NOW + 1);
+    assert_eq!(said, ["to=P1 why=out mode=dryrun thread=1 argv=1 switching=0 cool_down=0 told=0 locks=1 held=- decision=switch"]);
+    assert_eq!(w.asks.next(), None, "no switch asked for");
+    assert!(w.host.submitted.lock().unwrap().is_empty());
+}
+
+#[test]
+fn codex_auto_switch_tries_a_failed_live_switch_again_a_minute_later() {
+    let mut w = world(AgentAllocation::Live, &["codex"], true, true);
+    w.host.refuse.store(true, Ordering::Relaxed);
+    w.pass(Some(vec![WANT]), NOW);
+    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
+    moving::post(SID, CODEX, go(&w));
+    w.plugin.follow_switches(&w.host);
+    assert_eq!(w.host.logged("codex.auto_switch.failed"), ["sid=487 why=switch_failed"]);
+    let first = w.host.said();
+    assert!(first.len() == 1 && first[0].ends_with("decision=switch"), "{first:?}");
+    while w.asks.next().is_some() {}
+    w.host.refuse.store(false, Ordering::Relaxed);
+    assert!(w.pass(None, NOW + RECHECK_S - 1).is_empty() && w.asks.next().is_none(), "not within the minute");
+    w.pass(None, NOW + RECHECK_S);
+    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }), "asked again");
+    moving::post(SID, CODEX, go(&w));
+    w.plugin.follow_switches(&w.host);
+    assert_eq!(w.host.said(), first, "the second try is said too");
+    assert_eq!(*w.host.submitted.lock().unwrap(), ["codex.profile_switch"]);
+}
+
+#[test]
+fn codex_auto_switch_hears_of_a_switch_whose_codex_went_before_it_began() {
+    let mut w = world(AgentAllocation::Live, &["codex"], true, true);
+    w.pass(Some(vec![WANT]), NOW);
+    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
+    w.plugin.panes.remove(&SID);
+    moving::post(SID, CODEX, go(&w));
+    w.plugin.follow_switches(&w.host);
+    assert_eq!(w.host.logged("switch.no_pane").len(), 1);
+    assert_eq!(w.host.logged("codex.auto_switch.failed"), ["sid=487 why=switch_failed"]);
+    assert!(w.host.submitted.lock().unwrap().is_empty());
+}
+
+#[test]
+fn codex_auto_switch_leaves_a_pane_the_credits_rule_has_told_it_moves() {
+    use super::super::stop_paying::Order;
+    let mut w = world(AgentAllocation::Live, &["codex"], true, true);
+    let order = Order { sid: SID, from: 2, to: 3, before: None, plan_left_to: 0.5 };
+    w.plugin.paying.told(order, NOW, Some(CODEX), Arc::new(AtomicBool::new(true)), &mut Vec::new());
+    let said = w.pass(Some(vec![WANT]), NOW);
+    assert_eq!(said, ["to=P1 why=out mode=live thread=1 argv=1 switching=0 cool_down=0 told=1 locks=1 held=? decision=held:stop_paying_told"]);
+    replays(&said);
+    assert_eq!(w.asks.next(), None, "neither peerbus nor the switch is asked");
+    // the credits rule's move is over: the allocation's goes on
+    w.plugin.paying.waiting.clear();
+    w.pass(None, NOW + RECHECK_S);
+    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
 }

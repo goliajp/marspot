@@ -1,16 +1,17 @@
 use super::*;
 use marspot_term::test_env::TempDir;
 
-const FREE: Checks = Checks { thread: true, argv: true, switching: false, cool_down: false, locks: true, peer: Peer::Free };
+const FREE: Checks = Checks { thread: true, argv: true, switching: false, cool_down: false, told: false, locks: true, peer: Peer::Free };
 const W: Want = Want { sid: 487, from: 2, to: 1, why: "out" };
 
 #[test]
 fn codex_auto_switch_refuses_for_each_reason_and_says_which() {
     // (checks, decision): a local refusal wins over whatever peerbus said
-    let table: [(Checks, Option<Result<(), &str>>); 12] = [
+    let table: [(Checks, Option<Result<(), &str>>); 13] = [
         (FREE, Some(Ok(()))),
         (Checks { switching: true, cool_down: true, ..FREE }, Some(Err("switching"))),
-        (Checks { cool_down: true, argv: false, ..FREE }, Some(Err("cool_down"))),
+        (Checks { cool_down: true, told: true, ..FREE }, Some(Err("cool_down"))),
+        (Checks { told: true, argv: false, ..FREE }, Some(Err("stop_paying_told"))),
         (Checks { argv: false, thread: false, ..FREE }, Some(Err("custom_command"))),
         (Checks { thread: false, locks: false, ..FREE }, Some(Err("thread_unknown"))),
         (Checks { locks: false, peer: Peer::Held("busy"), ..FREE }, Some(Err("locks_not_shared"))),
@@ -33,6 +34,7 @@ fn codex_auto_switch_records_replay_to_the_same_decision() {
         FREE,
         Checks { switching: true, ..FREE },
         Checks { cool_down: true, ..FREE },
+        Checks { told: true, peer: Peer::Unasked, ..FREE },
         Checks { argv: false, peer: Peer::Unasked, ..FREE },
         Checks { thread: false, peer: Peer::Unasked, ..FREE },
         Checks { locks: false, peer: Peer::Unasked, ..FREE },
@@ -53,7 +55,7 @@ fn codex_auto_switch_records_replay_to_the_same_decision() {
     }
     assert!(n >= 10, "ten records at least");
     let line = record(&W, "dryrun", &FREE, Ok(()));
-    assert_eq!(line, "to=P1 why=out mode=dryrun thread=1 argv=1 switching=0 cool_down=0 locks=1 held=- decision=switch");
+    assert_eq!(line, "to=P1 why=out mode=dryrun thread=1 argv=1 switching=0 cool_down=0 told=0 locks=1 held=- decision=switch");
     // a record whose checks were changed reads back to another decision
     let (written, again) = replay(&line.replace("held=-", "held=queued")).unwrap();
     assert_eq!((written.as_str(), again.as_str()), ("switch", "held:queued"));

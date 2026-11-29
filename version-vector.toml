@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1004"  # a switch carries only an active goal, read before the unsubscribe; its release wait starts when the pane unbound first
+shell   = "0.7.1005"  # the allocation records a probe under its own mode, retries a failed live switch, leaves a pane the credits rule told
 core    = "0.12.830"  # marspot-term: settings carry codex.allocation (off | dryrun | live, default dryrun)
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

@@ -4,8 +4,9 @@
 //! switch is asked for and peerbus's answer recorded as `auto_switch`.
 //!
 //! A move is looked at when the allocation first wants it, and again a
-//! minute after a refusal for as long as the allocation still wants it;
-//! one that was switched, or would have been, is left alone after.  A
+//! minute after a refusal, or after a live switch that went and failed,
+//! for as long as the allocation still wants it; one that was switched,
+//! or would have been, is left alone after.  A
 //! refusal said once stays unsaid until the answer changes.
 
 use std::collections::HashMap;
@@ -30,9 +31,10 @@ const ANSWER_S: i64 = 300;
 enum Stage {
     /// To be looked at from this time.
     Due(i64),
-    /// Peerbus asked whether it may go, at this time.
+    /// Peerbus asked whether it may go, at this time; only under dryrun,
+    /// which its answer is recorded under whatever the setting is now.
     Probing(i64),
-    /// The switch asked for, at this time.
+    /// The switch asked for, at this time; only under live.
     Begun(i64),
     Done,
 }
@@ -90,6 +92,7 @@ impl AutoSwitch {
 struct Said {
     sid: u64,
     from: u8,
+    mode: AgentAllocation,
     line: String,
 }
 
@@ -113,12 +116,12 @@ impl CodexPlugin {
             let Some(p) = self.auto.pending.get_mut(&sid).filter(|p| p.codex == codex && matches!(p.stage, Stage::Probing(_))) else { continue };
             let Some(mut c) = p.checks else { continue };
             c.peer = h.map_or(Peer::Free, |h| Peer::Held(held_word(h)));
-            said.extend(settle(p, mode, c, now));
+            said.extend(settle(p, AgentAllocation::DryRun, c, now));
         }
         for sid in self.auto.due(now) {
             said.extend(self.look(sid, mode, now));
         }
-        self.say_auto(host, mode, said, now);
+        self.say_auto(host, said, now);
     }
 
     /// What the local checks say of pane `sid`'s move, and peerbus asked
@@ -134,6 +137,7 @@ impl CodexPlugin {
             argv: self.panes.get(&sid).and_then(|p| p.argv.as_deref()).is_some_and(movable_argv),
             switching: self.switches.moving(sid),
             cool_down: self.switches.began_within(sid, COOL_DOWN),
+            told: self.paying.waiting.iter().any(|t| t.order.sid == sid),
             locks: dir(w.from).zip(to.as_ref()).is_some_and(|(f, t)| locks_shared(&f, t)),
             peer: Peer::Unasked,
         };
@@ -167,18 +171,23 @@ impl CodexPlugin {
         let Some(mut c) = p.checks else { return };
         c.peer = peer;
         let said = settle(p, AgentAllocation::Live, c, now);
-        self.say_auto(host, AgentAllocation::Live, said.into_iter().collect(), now);
+        self.say_auto(host, said.into_iter().collect(), now);
     }
 
     /// A switch that went did not happen: the pane stays, and the move is
-    /// not tried again until the allocation wants it anew.
+    /// looked at again a minute later while the allocation still wants
+    /// it, its next answer said even when it is the same.
     pub(super) fn auto_failed(&mut self, host: &dyn PluginHost, sid: u64, why: &'static str) {
         host.log(LogLevel::Warn, "codex.auto_switch.failed", &format!("sid={sid} why={why}"));
+        if let Some(p) = self.auto.pending.get_mut(&sid) {
+            p.stage = Stage::Due(self.auto.last_now + RECHECK_S);
+            p.said = None;
+        }
     }
 
-    fn say_auto(&mut self, host: &dyn PluginHost, mode: AgentAllocation, said: Vec<Said>, now: i64) {
-        let kind = if mode == AgentAllocation::Live { "auto_switch" } else { "would_switch" };
+    fn say_auto(&mut self, host: &dyn PluginHost, said: Vec<Said>, now: i64) {
         for s in said {
+            let kind = if s.mode == AgentAllocation::Live { "auto_switch" } else { "would_switch" };
             host.log(LogLevel::Info, "codex.auto_switch", &format!("sid={} from=P{} {}", s.sid, s.from, s.line));
             for (tag, line) in self.alloc.record(now, s.sid, s.from, kind, s.line) {
                 host.log(LogLevel::Warn, tag, &line);
@@ -200,7 +209,7 @@ fn settle(p: &mut Pending, mode: AgentAllocation, c: Checks, now: i64) -> Option
         return None;
     }
     p.said = key;
-    Some(Said { sid: p.want.sid, from: p.want.from, line })
+    Some(Said { sid: p.want.sid, from: p.want.from, mode, line })
 }
 
 #[cfg(test)]

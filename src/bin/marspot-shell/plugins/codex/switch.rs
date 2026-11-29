@@ -15,9 +15,11 @@ use std::time::{Duration, Instant};
 use marspot::pidtree::ProcId;
 use marspot::ui::strings::{t, Msg};
 
-use super::pane::{is_thread_id, profile_switch_op, resume_op, Carry, PaneCodex, RELEASED};
-use super::{last_model, update, CodexPlugin};
-use crate::plugins::peerbus::moving::{self, Ask, Held, Verdict};
+use super::pane::{profile_switch_op, resume_op, Carry, PaneCodex, RELEASED};
+use super::switch_words::hint_of;
+pub(super) use super::switch_words::{held_word, movable_argv};
+use super::{last_model, CodexPlugin};
+use crate::plugins::peerbus::moving::{self, Ask, Verdict};
 use crate::plugins::{pidtree, pty_op, LogLevel, PluginHost};
 
 /// How long a reason not to switch stays beside the badge.
@@ -65,36 +67,6 @@ pub(super) struct Switches {
     ended: Arc<Mutex<Vec<(u64, bool)>>>,
     /// When each pane's last switch began, kept while the pane is.
     begun: HashMap<u64, Instant>,
-}
-
-/// `codex` or `codex resume <id>`, either with `-m <model>`: a command
-/// line the resume line can stand in for.
-pub(super) fn movable_argv(argv: &[String]) -> bool {
-    let resumes = argv.get(1).is_some_and(|a| a == "resume");
-    update::plain_argv(argv) && (!resumes || argv.get(2).is_some_and(|id| is_thread_id(id)))
-}
-
-fn hint_of(h: Held) -> Msg {
-    match h {
-        Held::Busy => Msg::BadgeCodexTurnRunning,
-        Held::ChildRunning => Msg::BadgeCodexAgentRunning,
-        Held::Queued => Msg::BadgeCodexQueued,
-        Held::Moving => Msg::BadgeCodexSwitching,
-        Held::NotBound => Msg::BadgeCodexNotTracked,
-        Held::Unknown => Msg::BadgeCodexStateUnknown,
-    }
-}
-
-/// Why peerbus held a move, as the credits rule logs it.
-pub(super) fn held_word(h: Held) -> &'static str {
-    match h {
-        Held::Busy => "busy",
-        Held::ChildRunning => "sub_agent",
-        Held::Queued => "queued",
-        Held::Moving => "switching",
-        Held::NotBound => "not_bound",
-        Held::Unknown => "state_unknown",
-    }
 }
 
 impl Switches {
@@ -215,7 +187,7 @@ impl CodexPlugin {
             host.log(LogLevel::Info, "switch.no_pane", &format!("pane {sid}: its codex went before the switch began"));
             self.switches.moves.remove(&sid);
             moving::ask(Ask::End { sid, codex });
-            return;
+            return self.switch_failed(host, sid, by, "switch_failed");
         };
         let cwd = pidtree::proc_cwd(codex.pid).map(|c| c.to_string_lossy().into_owned());
         let held = pty_op::Job::new();
