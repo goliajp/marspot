@@ -83,6 +83,9 @@ EOF
   cat >"$S/stubs/ssh" <<EOF
 #!/bin/bash
 printf '%s\n' "\$*" >>"$S/ssh.log"
+# the far side keeps its own clock: a stand-in for this machine's leaves PATH
+studio="$S/studio:"
+PATH="\${PATH//"\$studio"/}"
 cmd="\${!#}"
 cmd="\${cmd//\/tmp\//$S/tmp/}"
 cmd="\${cmd//\/usr\/local\/bin\/bench-lock/$S/stubs/bench-lock}"
