@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # e2e-dock-tiles-max: 2  the tile of the opening after a quit goes in while the Dock still holds the quit one's, which goes 0.5 s after the quit; it opens no other program
+# e2e-alone: keeps the Dock tile of a regular app and reads the runner's Dock and app records, so no other job may share the host
 #
 # Quit the app, open it again: it opens, every time, however soon.
 #
