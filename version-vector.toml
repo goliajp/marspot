@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1008"  # marspot-peer run line: Fable limit always labelled fable, shown as ? where unread, no stop-at part without a stop
-core    = "0.12.830"  # marspot-term: settings carry codex.allocation (off | dryrun | live, default dryrun)
+shell   = "0.7.1009"  # pidtree::NODEV: a process with no controlling terminal is told by NODEV, not 0
+core    = "0.12.831"  # pidtree::NODEV: a process with no controlling terminal is told by NODEV, not 0
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

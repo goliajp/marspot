@@ -53,8 +53,8 @@ pub struct ProcRow {
     /// `pbi_pgid` — this process's own process-group id.  A job's
     /// top-level process is the group leader, i.e. `pgid == pid`.
     pub pgid: i32,
-    /// `e_tdev` — device number of the controlling terminal, 0 when the
-    /// process has none.  Every process in one pane's PTY shares this,
+    /// `e_tdev` — device number of the controlling terminal, [`NODEV`]
+    /// when the process has none.  Every process in one pane's PTY shares this,
     /// so it identifies "which pane is this".
     pub tty_dev: u32,
     /// `e_tpgid` — the **foreground** process group of this process's
@@ -155,6 +155,10 @@ fn list_all_procs_inner() -> Option<Vec<ProcRow>> {
     }
     Some(out)
 }
+
+/// The kernel's `e_tdev` for a process with no controlling terminal:
+/// `NODEV`, `(dev_t)-1` in `<sys/param.h>`, as the unsigned field holds it.
+pub const NODEV: u32 = u32::MAX;
 
 /// One process's row, without the table walk — a single
 /// `proc_pidinfo(PROC_PIDTBSDINFO)`.  None when the pid is gone or the
@@ -272,7 +276,7 @@ pub fn classify_pane(
     children: &[ProcRow],
 ) -> crate::pane_state::Generic {
     use crate::pane_state::Generic;
-    if shell.tty_dev == 0 || shell.tty_fg_pgid <= 0 {
+    if shell.tty_dev == NODEV || shell.tty_fg_pgid <= 0 {
         return Generic::Unknown;
     }
     if shell.tty_fg_pgid != shell.pgid {
@@ -626,10 +630,42 @@ mod tests {
     /// a pane is safe to touch must not read any of these as idle.
     #[test]
     fn classify_unknown_covers_the_no_information_cases() {
-        let no_tty = row(500, 400, "zsh", 500, 0, 0, 1000, libc::SSLEEP);
+        let no_tty = row(500, 400, "zsh", 500, NODEV, 0, 1000, libc::SSLEEP);
         assert_eq!(classify_pane(&no_tty, None, &[]), Generic::Unknown);
         let no_fg = row(500, 400, "zsh", 500, TTY_A, -1, 1000, libc::SSLEEP);
         assert_eq!(classify_pane(&no_fg, None, &[]), Generic::Unknown);
+    }
+
+    /// A process in a session of its own has no controlling terminal,
+    /// which the kernel reports as NODEV, not 0, and the pane reads as
+    /// Unknown.
+    #[test]
+    fn a_setsid_process_has_no_tty() {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = std::process::Command::new("/bin/sleep");
+        cmd.arg("30").stdin(std::process::Stdio::null());
+        // SAFETY: setsid is async-signal-safe
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        let mut child = cmd.spawn().unwrap();
+        let pid = child.id() as i32;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut r = proc_row(pid);
+        while !r.as_ref().is_some_and(|r| r.comm == "sleep") && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            r = proc_row(pid);
+        }
+        let observed = observe_pane(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+        let r = r.expect("no row for the child");
+        assert_eq!(r.comm, "sleep");
+        assert_eq!(r.tty_dev, NODEV, "a new session has no controlling terminal");
+        assert_eq!(observed, Generic::Unknown);
     }
 
     /// The syscall wrapper agrees with the kernel about this very
@@ -642,7 +678,7 @@ mod tests {
         let me = std::process::id() as i32;
         let r = proc_row(me).expect("proc_row None for self");
         let observed = observe_pane(me);
-        if r.tty_dev == 0 || r.tty_fg_pgid <= 0 {
+        if r.tty_dev == NODEV || r.tty_fg_pgid <= 0 {
             assert_eq!(observed, Generic::Unknown);
         } else if r.tty_fg_pgid == r.pgid {
             assert!(matches!(
