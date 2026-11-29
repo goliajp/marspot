@@ -26,10 +26,10 @@ impl CoreApp {
             Some(Spot::Row(i)) => {
                 // the row in view goes back to the pane itself: under
                 // Claude's own list the strip may draw no `main`
-                let helper = self.pane_control.strips.of(host).and_then(|r| h.sid_at(r, i));
+                let helper = h.sid_at(i);
                 let peeked = win!(self, wi).panes[idx].peeked();
                 if let Some(helper) = helper {
-                    self.view_helper(host, Some(helper).filter(|s| peeked != Some(*s)));
+                    self.reach_listed(wi, host, Some(helper).filter(|s| peeked != Some(*s)));
                 }
             }
             Some(Spot::More) => self.open_helpers(wi, host),
@@ -45,13 +45,27 @@ impl CoreApp {
         self.leave_strip_keys();
         let helper = match selected {
             Pick::Main => None,
-            Pick::Row(i) => self.pane_control.strips.of(at.host).and_then(|r| self.strips.hosts.get(&at.host)?.sid_at(r, i)),
+            Pick::Row(i) => self.strips.hosts.get(&at.host).and_then(|h| h.sid_at(i)),
         };
         let to = helper.filter(|s| *s != at.shown);
         if to.is_some() || at.shown != at.host {
-            self.view_helper(at.host, to);
+            let wi = self.slot_showing(at.shown).map_or(self.key_window, |(wi, _)| wi);
+            self.reach_listed(wi, at.host, to);
         }
         true
+    }
+
+    /// A pane listed under `host`, reached from window `wi`: one shown
+    /// in a window, or in a slot of one, is reached there, as from the
+    /// sidebar; one in no window is viewed in `host`'s place.  None:
+    /// `host` itself again.
+    pub(in super::super) fn reach_listed(&mut self, wi: usize, host: u64, sid: Option<u64>) {
+        match sid {
+            Some(sid) if self.find_window_pane_by_sid(sid).is_some() => self.reach_pane(wi, sid),
+            _ => {
+                self.view_helper(host, sid);
+            }
+        }
     }
 
     /// Stop a helper, as the helper panel's button does.

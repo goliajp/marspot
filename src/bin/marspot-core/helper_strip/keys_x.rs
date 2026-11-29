@@ -8,26 +8,27 @@ use super::*;
 use marspot::shell_proto::{encode_strip_keys, StripKeys};
 
 impl CoreApp {
-    /// `x` on a helper at work stops it; on one that is not, clears its
+    /// `x` on a helper at work stops it; on one that is not, and on any
+    /// pane shown in a window (which only its window closes), clears its
     /// row.  On the row of what is viewed it is a key like any other.
     pub(super) fn strip_x(&mut self, wi: usize, at: At, selected: Pick, event: &MarspotKeyEvent) -> bool {
         let Pick::Row(i) = selected else {
             self.leave_strip_keys();
             return false;
         };
-        let record = self.pane_control.strips.of(at.host);
-        let host = self.strips.hosts.get_mut(&at.host);
-        let found = record.zip(host).and_then(|(r, h)| h.sid_at(r, i).zip(h.state_at(r, i)));
+        let host = self.strips.hosts.get(&at.host);
+        let found = host.and_then(|h| h.sid_at(i).zip(h.state_at(i)));
         let Some((sid, state)) = found.filter(|f| f.0 != at.shown) else {
             self.leave_strip_keys();
             return false;
         };
         self.pane_control.shadows.peeks.held.swallowed(&event.logical);
-        if matches!(state, State::Running | State::Awaiting | State::Asked | State::Idle) {
+        let windowed = self.find_window_pane_by_sid(sid).is_some();
+        if !windowed && matches!(state, State::Running | State::Awaiting | State::Asked | State::Idle) {
             lx_event!("HELPER_STRIP_STOP", "x in the strip stops a helper", session = sid);
             self.stop_helper(sid);
-        } else if let Some(host) = self.strips.hosts.get_mut(&at.host) {
-            host.hide(sid);
+        } else {
+            self.dismiss_row(sid);
             if let Some(f) = self.strips.keys.focus.as_mut() {
                 f.selected = Pick::Row(i.saturating_sub(1));
             }
@@ -40,9 +41,8 @@ impl CoreApp {
     /// Whether `x` does something on the row selected in `f`.
     fn x_acts(&self, f: &Focus) -> bool {
         let Pick::Row(i) = f.selected else { return false };
-        let record = self.pane_control.strips.of(f.at.host);
         let host = self.strips.hosts.get(&f.at.host);
-        record.zip(host).and_then(|(r, h)| h.sid_at(r, i)).is_some_and(|sid| sid != f.at.shown)
+        host.and_then(|h| h.sid_at(i)).is_some_and(|sid| sid != f.at.shown)
     }
 
     /// Tells the shell, when it changes, which window lets its `x`

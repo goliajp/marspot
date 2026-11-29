@@ -62,6 +62,8 @@ fn a_terminal_that_shrinks_takes_it_along_at_once() {
 fn the_loop_wakes_for_it() {
     let sb = Sandbox::new();
     let (mut app, sid) = app_with_strip(&sb, 4);
+    // the setting taken in: its turn lays every window out again
+    app.strips_tick();
     assert_eq!(app.strips_wait(Instant::now()), None);
     let seq = app.windows[0].panes[0].grid_seq();
     let full = screen(b"\x1b[10;1Hx");

@@ -269,7 +269,7 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::ProfileRow { n, current: false } => write!(out, "   profile {n}"),
         Arg::HandOffTo(target) => write!(out, "hand off to {target}"),
         Arg::SwitchToProfile(n) => write!(out, "switch to P{n}"),
-        Arg::Helpers(n) => write!(out, "Helpers {n}"),
+        Arg::Helpers(n) => write!(out, "Helpers {}", crate::ui::components::title_helpers::Shown(n)),
         Arg::HelpersOf(n) => write!(out, "helpers ({n})…"),
         Arg::ChildOf(code) => write!(out, " (child of #{code:04})"),
         Arg::MoreChildren(n) => write!(out, "…and {n} more"),

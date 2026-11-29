@@ -157,13 +157,13 @@ fn helpers_are_listed_and_the_pane_resized_once_a_step() {
     assert_eq!(resizes(&app), []);
     let sid = app.windows[0].panes[0].shelld_session_id().unwrap();
     say(&mut app, sid, vec![row(3, true)]);
-    assert_eq!((given(&app), resizes(&app)), (0, vec![]), "its session is not there yet");
+    assert_eq!((given(&app), resizes(&app)), (0, vec![]), "no pane under it: nothing is listed");
     say(&mut app, sid, vec![gone(3, true)]);
-    assert_eq!(resizes(&app), [], "one that was listed is not ready by going");
+    assert_eq!((given(&app), resizes(&app)), (3, vec![(c.cols, c.rows - 3)]), "a helper of the batch, gone");
     say(&mut app, sid, vec![gone(3, true), gone(4, true)]);
-    assert_eq!((given(&app), resizes(&app)), (3, vec![(c.cols, c.rows - 3)]));
+    assert_eq!((given(&app), resizes(&app)), (4, vec![(c.cols, c.rows - 4)]));
     say(&mut app, sid, vec![gone(4, true), gone(5, true)]);
-    assert_eq!(resizes(&app), [(c.cols, c.rows - 4)]);
+    assert_eq!(resizes(&app), []);
     say(&mut app, sid, vec![gone(4, false), gone(5, false)]);
     app.rebuild_layout(0);
     assert_eq!(resizes(&app), [], "ended ones keep their rows");
@@ -231,32 +231,27 @@ fn a_session_left_short_by_an_earlier_core_is_not_resized() {
         let (pane, s) = Session::of(c.cols, c.rows - short);
         let mut app = app_in(sb.dir(), vec![win(1, vec![pane])]);
         app.strips.on = true;
+        let sid = reg::allocate_next_session_id().unwrap();
         if helper {
-            let sid = reg::allocate_next_session_id().unwrap();
             app.shadows.push(Pane::new_vacant(sid, 80, 24));
             app.pane_control.shadows.family.adopted(sid, s.sid);
         }
         app.rebuild_layout(0);
-        (app, s)
+        (app, s, sid)
     };
-    let (mut app, mut s) = start(4, true);
+    let (mut app, mut s, helper) = start(4, true);
     assert_eq!((given(&app), s.resizes(&app.windows[0].panes[0])), (4, vec![]));
+    say(&mut app, s.sid, vec![row(helper, true), gone(5, false)]);
     frame(&mut app, &mut s, b"$ ");
-    assert!(app.strips.view(Some(s.sid)).is_none(), "blank until the shell has spoken");
-    say(&mut app, s.sid, vec![gone(4, true), gone(5, false)]);
+    assert!(app.strips.view(Some(s.sid)).is_some(), "its pane is listed from the parents, before the shell has told all");
     app.pane_control.strips.take(HelperStrip::all_told());
     app.strips_tick();
-    assert_eq!(s.resizes(&app.windows[0].panes[0]), [], "what it said fits");
-    frame(&mut app, &mut s, b"$ ");
-    assert!(app.strips.view(Some(s.sid)).is_some());
+    assert_eq!(s.resizes(&app.windows[0].panes[0]), [], "what it lists fits");
 
-    let (mut app, mut s) = start(4, true);
+    let (mut app, mut s, _) = start(4, true);
     app.pane_control.strips.take(HelperStrip::all_told());
     app.strips_tick();
-    assert_eq!(given(&app), 4);
-    std::thread::sleep(Duration::from_millis(3_010));
-    app.strips_tick();
-    assert_eq!((given(&app), s.resizes(&app.windows[0].panes[0])), (0, vec![(c.cols, c.rows)]), "it has none");
+    assert_eq!((given(&app), s.resizes(&app.windows[0].panes[0])), (3, vec![(c.cols, c.rows - 3)]), "its one pane's rows");
 
     for (short, helper, rows) in [(4, false, 0), (1, true, 1), (2, true, 2), (9, true, 0), (8, false, 8)] {
         assert_eq!(given(&start(short, helper).0), rows, "{short} short, helpers: {helper}");
@@ -283,8 +278,8 @@ fn a_shell_that_never_says_all_is_told_is_waited_for_five_seconds_from_the_cores
     assert!(wait <= Duration::from_secs(1), "a second is left of the five: {wait:?}");
     std::thread::sleep(Duration::from_millis(1_010));
     app.strips_tick();
-    let wait = app.strips_wait(Instant::now()).unwrap();
-    assert!(wait <= Duration::from_secs(3) && wait > Duration::from_secs(2), "then as if it had none: {wait:?}");
+    assert_eq!(given(&app), 3, "then the rows of the one pane under it, as the parents say");
+    assert_eq!(app.strips_wait(Instant::now()), None, "and nothing is owed");
 }
 
 #[test]
@@ -326,29 +321,6 @@ fn rows_go_on_from_claudes_own_list() {
 }
 
 #[test]
-fn a_cleared_row_is_hidden_for_its_batch_only() {
-    let mut h = host::Host::default();
-    let record_of = |batch| HelperStrip { batch, rows: vec![gone(1, true), gone(2, true)], ..HelperStrip::empty(9) };
-    let (one, two) = (record_of(1), record_of(2));
-    let mut out = [NO_ROW; HELPER_STRIP_ROWS];
-    h.heard(&one);
-    h.hide(1);
-    assert_eq!(h.rows(&one, 0, &mut out), 1);
-    assert_eq!(out[0].name, "codex 0002");
-    h.hide(2);
-    assert_eq!(h.said(Some(&one), true, false), height::Said::Cleared);
-    for sid in 10..60 {
-        h.hide(sid);
-    }
-    h.heard(&one);
-    let mut out = [NO_ROW; HELPER_STRIP_ROWS];
-    assert_eq!(h.rows(&one, 0, &mut out), 0);
-    h.heard(&two);
-    let mut out = [NO_ROW; HELPER_STRIP_ROWS];
-    assert_eq!(h.rows(&two, 0, &mut out), 2, "a new batch");
-}
-
-#[test]
 fn a_shadow_has_its_panes_size_and_one_given_a_size_keeps_it() {
     let sb = Sandbox::new();
     let (mut app, s) = app(&sb);
@@ -357,10 +329,14 @@ fn a_shadow_has_its_panes_size_and_one_given_a_size_keeps_it() {
     let (a, mut sa) = Session::of(80, 24);
     let (b, mut sb2) = Session::of(80, 24);
     app.shadows.extend([a, b]);
+    for h in [sa.sid, sb2.sid] {
+        app.pane_control.shadows.family.adopted(h, s.sid);
+    }
+    app.shadows_changed();
     app.strips.sized(sb2.sid);
     say(&mut app, s.sid, vec![row(sa.sid, true), row(sb2.sid, true)]);
     let c = app.windows[0].layout.cells[0];
-    assert_eq!(c.strip_rows, 4, "both are ready");
+    assert_eq!(c.strip_rows, 4, "both are listed");
     let asked = |app: &CoreApp, sa: &mut Session, sb2: &mut Session| (sa.resizes(&app.shadows[0]), sb2.resizes(&app.shadows[1]));
     assert_eq!(asked(&app, &mut sa, &mut sb2), (vec![], vec![]), "not before the pane's size has settled");
     assert!(app.strips_wait(Instant::now()).is_some_and(|w| w <= Duration::from_millis(500)));

@@ -135,11 +135,8 @@ impl CoreApp {
             cell_h,
         );
         let (cols, rows) = (probe.cells[0].cols, probe.cells[0].rows);
-        let placeholders: Vec<Pane> = record
-            .panes
-            .iter()
-            .map(|p| Pane::new_pending(p.sid, cols, rows))
-            .collect();
+        let placeholders: Vec<Pane> =
+            record.panes.iter().map(|p| Pane::new_pending(p.sid, cols, rows)).collect();
         // A record with no panes would leave an empty window, which
         // several paths index into; one placeholder is the floor.
         let placeholders = if placeholders.is_empty() {
@@ -160,6 +157,7 @@ impl CoreApp {
         w.frame_index = slot;
         w.render.mark_bg_clear_required();
         self.windows.push(w);
+        self.pane_control.shadows.family.counted = false;
         let wi = self.windows.len() - 1;
         self.key_window = wi;
         self.rebuild_layout(wi);

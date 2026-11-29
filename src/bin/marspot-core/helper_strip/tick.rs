@@ -5,7 +5,7 @@
 use super::height::{Height, Said, Sight};
 use super::host::Host;
 use super::*;
-use marspot::shell_proto::{HelperStrip, StripAgent};
+use marspot::shell_proto::StripAgent;
 
 /// How long after its start a core waits to be told of helpers: a shell
 /// from before the message that there are no more says nothing.
@@ -41,22 +41,6 @@ impl Strips {
         self.told
     }
 
-    /// Take in the records that came since the last look, if any did.
-    fn hear(&mut self, records: &Records) -> bool {
-        if std::mem::replace(&mut self.heard, records.changes()) == records.changes() {
-            return false;
-        }
-        for r in records.all() {
-            if let Some(h) = self.hosts.get_mut(&r.root_sid) {
-                h.heard(r);
-            } else if !r.is_empty() {
-                let mut h = Host::default();
-                h.heard(r);
-                self.hosts.insert(r.root_sid, h);
-            }
-        }
-        true
-    }
 }
 
 impl CoreApp {
@@ -79,10 +63,12 @@ impl CoreApp {
             self.strips.all_told(&self.pane_control.strips, now);
             self.strip_keys_tick(now);
         }
-        if !on || (self.strips.hosts.is_empty() && self.strips.heard == self.pane_control.strips.changes()) {
+        self.counts_follow();
+        let made_of = self.strips_made_of();
+        if !on || (self.strips.hosts.is_empty() && self.strips.heard == made_of) {
             return;
         }
-        if self.strips.hear(&self.pane_control.strips) {
+        if self.strips_fresh() {
             for w in self.windows.iter_mut().filter(|w| w.panes.iter().any(|p| p.shelld_session_id().is_some_and(|sid| self.strips.drawn(sid)))) {
                 w.needs_render = true;
             }
@@ -107,8 +93,12 @@ impl CoreApp {
     /// back, or gets one anew.
     fn turn_strips(&mut self, on: bool) {
         self.strips.on = on;
-        self.strips.heard = 0;
+        self.strips.heard = (u64::MAX, u64::MAX);
         if on {
+            // every pane is met, so that each top pane gets its strip
+            for wi in 0..self.windows.len() {
+                self.rebuild_layout(wi);
+            }
             return;
         }
         self.leave_strip_keys();
@@ -123,9 +113,10 @@ impl CoreApp {
     }
 
     /// Whether the pane of `sid` has Claude drawing on its main screen.
-    pub(super) fn strip_inline(&self, sid: u64, pane: Option<&Pane>, record: Option<&HelperStrip>) -> bool {
-        let claude = match record.filter(|r| !r.is_empty()) {
-            Some(r) => r.parent_agent == StripAgent::Claude,
+    /// `agent`: the one the shell says is there, if it said.
+    pub(super) fn strip_inline(&self, sid: u64, pane: Option<&Pane>, agent: Option<StripAgent>) -> bool {
+        let claude = match agent {
+            Some(a) => a == StripAgent::Claude,
             None => self.pane_agent_tui.get(&sid) == Some(&true),
         };
         claude && pane.is_some_and(|p| !p.session().l3_alt_screen_active())
@@ -148,17 +139,16 @@ impl CoreApp {
         let waits = self.strips.waiting && !told;
         let mut due = self.strips.born.filter(|_| waits).map(|t| t + TOLD_WITHIN);
         let mut resized = Vec::new();
+        let counted = self.pane_control.shadows.family.counted();
         strips.retain(|&sid, host| {
-            let record = self.pane_control.strips.of(sid);
             let at = self.find_window_pane_by_sid(sid);
             let pane = at.map(|(wi, i)| &self.windows[wi].panes[i]);
-            host.see(|helper| self.shadows.iter().any(|p| p.is_l3() && p.shelld_session_id() == Some(helper)));
-            if let Some((p, r)) = pane.filter(|p| p.peek.is_none()).zip(record) {
-                host.glance(r.parent_agent, p.session().grid(), (sid, p.grid_seq()), p.view_offset() != 0, now);
+            if let Some(p) = pane.filter(|p| p.peek.is_none() && host.listed() > 0) {
+                host.glance(p.session().grid(), (sid, p.grid_seq()), p.view_offset() != 0, now);
             }
             host.merge.settle(now);
-            let inline = self.strip_inline(sid, pane, record);
-            let sight = self.strip_sight(sid, host.said(record, told, inline), inline, now);
+            let inline = self.strip_inline(sid, pane, host.agent);
+            let sight = self.strip_sight(sid, host.said(counted, told, inline), inline, now);
             let before = host.height.rows();
             if let Some(rows) = host.height.step(&sight) {
                 lx_event!("HELPER_STRIP_HEIGHT", "a pane's helper strip takes other rows", session = sid, from = before, to = rows);
@@ -166,8 +156,7 @@ impl CoreApp {
             }
             earlier(&mut due, host.height.due(&sight));
             earlier(&mut due, host.merge.due());
-            let ticks = record.is_some_and(|r| host.ticking(r));
-            host.ticks = ticks;
+            host.ticks = host.ticking();
             host.height.rows() > 0 || sight.said != Said::Nothing
         });
         self.strips.hosts = strips;
@@ -202,10 +191,10 @@ impl CoreApp {
                 earlier(&mut due, Some(since + SETTLED));
                 continue;
             }
-            let Some(record) = self.pane_control.strips.of(sid) else { continue };
             // a plain shadow pane keeps the size it was opened with
-            for r in record.rows.iter().filter(|r| !r.plain && !self.strips.sized.contains(&r.sid)) {
-                if let Some(p) = self.shadows.iter_mut().find(|p| p.is_l3() && p.shelld_session_id() == Some(r.sid)) {
+            let sized = &self.strips.sized;
+            for h in host.helpers().filter(|h| !sized.contains(h)) {
+                if let Some(p) = self.shadows.iter_mut().find(|p| p.is_l3() && p.shelld_session_id() == Some(h)) {
                     p.resize(size.0, size.1);
                 }
             }
@@ -268,7 +257,12 @@ impl CoreApp {
         }
         for (pane, cell) in self.windows[wi].panes.iter().zip(&layout.cells) {
             let Some(sid) = pane.session().l3_session_id() else { continue };
-            if self.strips.met.insert(sid) && !self.strips.hosts.contains_key(&sid) {
+            let first_look = self.strips.met.insert(sid);
+            if first_look {
+                // a pane's strip is worked out once its pane has been met
+                self.strips.heard = (u64::MAX, u64::MAX);
+            }
+            if first_look && !self.strips.hosts.contains_key(&sid) {
                 let record = self.pane_control.strips.of(sid).filter(|r| !r.is_empty());
                 let g = pane.session().grid();
                 let short = cell.rows.saturating_sub(g.rows());
@@ -277,11 +271,7 @@ impl CoreApp {
                 let waiting = record.is_some() || (!self.strips.told && fresh);
                 if g.cols() == cell.cols && Height::could_be(short) && waiting && (known || short == MAX_ROWS) {
                     lx_event!("HELPER_STRIP_FOUND", "a session is as short of rows as a helper strip leaves one", session = sid, rows = short);
-                    let mut host = Host::found(short);
-                    if let Some(r) = record {
-                        host.heard(r);
-                    }
-                    self.strips.hosts.insert(sid, host);
+                    self.strips.hosts.insert(sid, Host::found(short));
                     self.strips.set_rows(sid, short);
                     self.strips.waiting = true;
                 }

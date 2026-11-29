@@ -5,6 +5,7 @@
 use std::fmt;
 
 use super::{Arg, Lang, Msg};
+use crate::ui::components::title_helpers::Shown;
 
 pub(super) static LANG: Lang = Lang { text, write };
 
@@ -242,7 +243,7 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::ProfileRow { n, current: false } => write!(out, "   账户 {n}"),
         Arg::HandOffTo(target) => write!(out, "交接给 {target}"),
         Arg::SwitchToProfile(n) => write!(out, "切换到 P{n}"),
-        Arg::Helpers(n) => write!(out, "帮手 {n}"),
+        Arg::Helpers(n) => write!(out, "帮手 {}", Shown(n)),
         Arg::HelpersOf(n) => write!(out, "帮手（{n}）…"),
         Arg::ChildOf(code) => write!(out, "（#{code:04} 的子窗格）"),
         Arg::MoreChildren(n) => write!(out, "…另外 {n} 个"),

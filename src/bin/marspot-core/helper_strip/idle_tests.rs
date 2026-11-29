@@ -16,11 +16,11 @@ fn a_batch_heard_of_all_idle_takes_rows_and_one_all_ended_does_not() {
     let mut h = Host::default();
     let idle = record(vec![gone(1, false), gone(2, false)]);
     h.heard(&idle);
-    assert_eq!(h.said(Some(&idle), true, false), Said::Rows { works: false, need: 4 });
+    assert_eq!(h.said(true, true, false), Said::Rows { works: false, need: 4 });
     let mut h = Host::default();
     let exited = record([1, 2].map(|sid| StripRow { state: StripState::Exited, ..gone(sid, false) }).into());
     h.heard(&exited);
-    assert_eq!(h.said(Some(&exited), true, false), Said::Rows { works: false, need: 0 }, "they go in a moment");
+    assert_eq!(h.said(true, true, false), Said::Rows { works: false, need: 0 }, "they go in a moment");
 }
 
 #[test]

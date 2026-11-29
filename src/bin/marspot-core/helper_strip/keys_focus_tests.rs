@@ -98,6 +98,9 @@ fn helper_strip_a_row_selected_past_the_rows_left_is_the_last_of_them() {
     let (mut app, s, helpers) = under_claude(&sb, 2, &claude_screen(60, "", ""));
     take(&mut app);
     press(&mut app, DOWN);
+    // the second helper's pane ends
+    app.shadows.remove(1);
+    app.pane_control.shadows.family.forget(helpers[1].sid);
     say(&mut app, s.sid, vec![super::host_tests::row(helpers[0].sid, true)]);
     assert!(has_keys(&app));
     press(&mut app, ENTER);

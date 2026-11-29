@@ -1,6 +1,7 @@
 //! What the strip under a pane lists: one record for each pane with
 //! helpers or other shadow panes below it, at whatever depth, for the
-//! core to draw.  The title's `+N` is counted from the same records.
+//! core to describe its rows with.  Which panes are listed, and the
+//! title's `+N`, the core takes from its own record of parents.
 //!
 //! Composed on the main loop when what it is made of changed, and sent
 //! only when a record differs from what the core has.  How long a

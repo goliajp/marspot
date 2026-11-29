@@ -34,10 +34,9 @@ impl CoreApp {
         let (wi, i) = self.find_window_pane_by_sid(root)?;
         let c = self.windows[wi].layout.cells.get(i)?;
         let total = c.rows + c.strip_rows;
-        let record = self.pane_control.strips.of(root);
         let host = self.strips.hosts.get(&root);
-        let listed = record.map_or(0, |r| r.rows.iter().filter(|r| host.is_none_or(|h| h.shows(r.sid))).count());
-        let inline = self.strip_inline(root, Some(&self.windows[wi].panes[i]), record);
+        let listed = host.map_or(self.pane_control.shadows.family.count(root) as usize, |h| h.listed());
+        let inline = self.strip_inline(root, Some(&self.windows[wi].panes[i]), host.and_then(|h| h.agent));
         let to_come = rows_for(listed + more, host.is_some_and(|h| h.merge.merged()), inline);
         // on the main screen the strip does not give rows back
         let to_come = if inline { to_come.max(c.strip_rows) } else { to_come };

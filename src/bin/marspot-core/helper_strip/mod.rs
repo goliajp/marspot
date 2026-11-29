@@ -22,6 +22,7 @@ mod height;
 mod host;
 mod keys;
 mod keys_x;
+mod members;
 mod native_list;
 mod press;
 mod probe;
@@ -46,8 +47,11 @@ pub(super) struct Strips {
     on: bool,
     /// The panes with helpers, or with the rows helpers had.
     hosts: std::collections::HashMap<u64, host::Host>,
-    /// Which records are taken in.
-    heard: u64,
+    /// What the counts were last followed from, and each window's of them.
+    counted_from: (u64, u64),
+    counts_shown: Vec<(u32, u64)>,
+    /// What the hosts' rows were last worked out from.
+    heard: (u64, u64),
     /// Whether the shell has told of every pane there is to tell of,
     /// and whether a pane it found waits for that.
     told: bool,
@@ -145,14 +149,14 @@ struct Under<'a> {
     selected: Option<Pick>,
 }
 
-/// Write what `record` says at `ms` into `strip`, if it lists anything.
+/// Write what `host` lists at `ms` into `strip`, if it lists anything.
 /// Nothing is allocated.
-fn list_into(strip: &mut Strip, host: &mut host::Host, record: &marspot::shell_proto::HelperStrip, under: Under, ms: u64) -> bool {
-    let (theme, native) = host.look(record.parent_agent, under.screen, under.of, under.scrolled);
+fn list_into(strip: &mut Strip, host: &mut host::Host, under: Under, ms: u64) -> bool {
+    let (theme, native) = host.look(under.screen, under.of, under.scrolled);
     let native = native.filter(|_| !under.viewing);
-    let viewed = if under.viewing { host.index_of(record, under.of.0).map_or(Pick::Main, Pick::Row) } else { Pick::Main };
+    let viewed = if under.viewing { host.index_of(under.of.0).map_or(Pick::Main, Pick::Row) } else { Pick::Main };
     let mut rows = [NO_ROW; HELPER_STRIP_ROWS];
-    let n = host.rows(record, ms, &mut rows);
+    let n = host.rows(ms, &mut rows);
     let selected = under.selected.map(|p| match p {
         Pick::Row(i) => Pick::Row(i.min(n.saturating_sub(1))),
         Pick::Main if native.is_some() => Pick::Row(0),
@@ -180,6 +184,7 @@ impl CoreApp {
 
     /// Work out where the strips of window `wi` are drawn this frame.
     pub(super) fn place_strips(&mut self, wi: usize) {
+        self.strips_fresh();
         if self.strips.is_empty() {
             return;
         }
@@ -199,13 +204,9 @@ impl CoreApp {
                 dev::fill(strip, screen);
             } else if let Some(host) = strips.hosts.get_mut(&sid) {
                 let scrolled = pane.view_offset() != 0;
-                let Some(record) = self.pane_control.strips.of(sid).filter(|r| !r.is_empty()) else {
-                    strip.hide();
-                    continue;
-                };
                 let of = (pane.shelld_session_id().unwrap_or(sid), pane.grid_seq());
                 let selected = strips.keys.selected(w.window_id, sid);
-                if !list_into(strip, host, record, Under { screen, of, scrolled, viewing, selected }, ms) {
+                if !list_into(strip, host, Under { screen, of, scrolled, viewing, selected }, ms) {
                     strip.hide();
                     continue;
                 }

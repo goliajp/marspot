@@ -210,7 +210,8 @@ fn helper_panel_move_to_a_window_needs_no_answer_from_its_session() {
     app.reconnecting.insert(b);
     app.set_pane_title(b, "codex · a task".into());
     app.open_helpers(0, psid);
-    press(&mut app, Ask::Move(0));
+    // the panel lists the one shown in the window too, first
+    press(&mut app, Ask::Move(1));
     assert!(app.find_window_pane_by_sid(b).is_some(), "moved while it is being reattached");
     assert_eq!(marspot_term::session_registry::read_session_entry(a).unwrap().shadow_of, psid, "still the parent's child");
     drive(&mut app, &rx);

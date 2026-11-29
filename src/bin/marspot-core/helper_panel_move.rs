@@ -22,6 +22,19 @@ pub(super) fn deny_watched(path: &Path) -> Vec<PathBuf> {
 }
 
 impl CoreApp {
+    /// Where it is shown, or in its parent's place, with the panel out
+    /// of the way.
+    pub(super) fn view_from_panel(&mut self, wi: usize, sid: u64) {
+        let shown = self.find_window_pane_by_sid(sid).is_some();
+        if shown {
+            self.reach_pane(wi, sid);
+        }
+        if shown || self.view_helper(self.pane_control.shadows.family.root(sid), Some(sid)) {
+            let change = win!(self, wi).panels.close(CloseBy::Replaced);
+            self.apply_surface_change(wi, change);
+        }
+    }
+
     /// Into the window of its parent.
     pub(super) fn move_helper_to_window(&mut self, sid: u64, parent: u64) {
         if self.pane_control.shadows.family.unmoved.remove(&sid) {

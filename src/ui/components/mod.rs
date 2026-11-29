@@ -20,7 +20,7 @@ pub mod settings_modal;
 pub mod settings_view;
 pub mod settings_rows;
 pub mod helpers_view;
-pub(crate) mod title_helpers;
+pub mod title_helpers;
 pub mod shortcuts_panel;
 pub mod shortcuts_view;
 pub mod scroll_view;

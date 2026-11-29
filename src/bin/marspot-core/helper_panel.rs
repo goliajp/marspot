@@ -1,9 +1,9 @@
 //! The helper panel, and what the chrome says about shadow panes: the
 //! `+N` after a pane's title and the sidebar's count.
 //!
-//! The sidebar's is derived from whose child each pane is, shown or not
-//! (`helper_family.rs`), the `+N` from the strips' records
-//! (`helper_strip/count.rs`).  The counts are worked out when the
+//! Both are derived from whose child each pane is, shown or not
+//! (`helper_family.rs`), less the rows the user cleared
+//! (`helper_strip/count.rs`).  The parents are taken again when the
 //! shadows or a parent change, the panel's rows when the shadows, a
 //! title or the deny list do, and how long a pane has run when the
 //! panel is drawn.  Nothing here wakes the loop by itself.
@@ -21,10 +21,13 @@ use marspot::ui::components::helpers_view::{self, Ask, Control, HelperGroup, Hel
 
 use super::*;
 
+#[path = "helper_dismissed.rs"]
+mod dismissed;
 #[path = "helper_family.rs"]
 mod family;
 #[path = "helper_panel_move.rs"]
 mod moves;
+pub(super) use dismissed::Dismissed;
 pub(super) use family::Family;
 
 /// The badge menu's row that opens the panel: the core's own, outside
@@ -79,6 +82,7 @@ impl CoreApp {
         if let Some(record) = self.pane_control.shadows.family.take_record(&hidden) {
             super::shadow_boot::write_hidden_record(&record);
         }
+        self.pane_control.shadows.family.dismissed.write_if_changed();
         for w in &mut self.windows {
             w.needs_render = true;
         }
@@ -95,12 +99,17 @@ impl CoreApp {
         }
     }
 
-    /// Once per loop turn: the counts at boot, and a deny list that
-    /// changed under an open panel.
+    /// Once per loop turn: the parents at boot, the cleared rows as the
+    /// shell's runs go on, and a deny list that changed under an open
+    /// panel.
     pub(super) fn helper_panel_tick(&mut self) {
         if !self.pane_control.shadows.family.counted {
             self.shadows_changed();
         }
+        let (records, windows, shadows) = (&self.pane_control.strips, &self.windows, &self.shadows);
+        let live = |sid| windows.iter().flat_map(|w| &w.panes).chain(shadows).any(|p| p.shelld_session_id() == Some(sid));
+        self.pane_control.shadows.family.follow_runs(|sid| records.described(sid), live, records.all_told());
+        self.pane_control.shadows.family.dismissed.write_if_changed();
         if DENY_CHANGED.swap(false, Ordering::AcqRel) {
             self.helper_rows_changed();
         }
@@ -129,14 +138,15 @@ impl CoreApp {
 
     /// The sessions with shadow panes, the one `of` alone when it is
     /// not 0, each with its rows.
-    fn helper_groups(&self, of: u64) -> Vec<HelperGroup> {
+    pub(super) fn helper_groups(&self, of: u64) -> Vec<HelperGroup> {
         let fam = &self.pane_control.shadows.family;
         let mut deny = marspot::control_deny::DenyList::at(marspot::control_deny::path());
-        let roots = fam.counts.iter().map(|c| c.0).filter(|r| of == 0 || *r == of);
+        let roots = fam.roots().into_iter().filter(|r| of == 0 || *r == of);
         roots
             .map(|root| {
                 let cwd = shell_of(root).1;
-                let rows = self.shadows.iter().filter_map(Pane::shelld_session_id).filter(|sid| fam.root(*sid) == root);
+                // every pane under it, as its strip and the sidebar list them
+                let rows = fam.children(root).into_iter();
                 HelperGroup {
                     parent: root,
                     name: full_name(root, &cwd),
@@ -219,7 +229,7 @@ impl CoreApp {
         self.renderer.set_helpers_panel(panel);
         let panes = win!(self, wi).panes.iter();
         wr.set_helpers(
-            self.shadows.len() as u32,
+            self.helpers_counted(),
             panes.map(|p| p.shelld_session_id().filter(|sid| !self.strips.drawn(*sid)).map_or(0, |sid| self.shadows_counted(sid))),
         );
     }
@@ -265,15 +275,6 @@ impl CoreApp {
         let Some(sid) = sid else { return };
         lx_event!("HELPER_PANEL_ASKED", "the user pressed a button of the helper panel", session = sid, act = format!("{act:?}"));
         self.pending_to_shell.push((MsgType::HelperPanelAct, encode_helper_panel_act(&HelperPanelAct { sid, act, want, parent: 0 })));
-    }
-
-    /// In its parent's place, with the panel out of the way.
-    fn view_from_panel(&mut self, wi: usize, sid: u64) {
-        let host = self.pane_control.shadows.family.root(sid);
-        if self.view_helper(host, Some(sid)) {
-            let change = win!(self, wi).panels.close(CloseBy::Replaced);
-            self.apply_surface_change(wi, change);
-        }
     }
 
     /// A row of a badge's menu was picked: the core's own, or one whose
