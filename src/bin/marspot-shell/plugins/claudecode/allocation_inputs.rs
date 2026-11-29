@@ -16,10 +16,13 @@ use std::time::SystemTime;
 
 use super::fable_need::{self, MARK_FOR, Marks};
 use super::quota::{self, Room};
-use super::{BindMeta, CcActivity, ScanResult, SessionInfo, rooms};
-use crate::agentsvc::sched::supply;
+use super::{BindMeta, CcActivity, ScanResult, SessionInfo, account, rooms};
 use crate::plugins::allocation::{Class, KAPPA_FABLE, Load, Quant};
 use marspot_agent::sched::reset::{Supply, with_supply};
+use marspot_agent::types::account::{Account, Scope, Span, Window};
+
+/// A week with no renewal read is ranked a whole week ahead.
+const WEEK_S: i64 = 7 * 86_400;
 
 /// A reading older than this is extrapolated and ranked after fresh ones.
 pub(super) const STALE_ACCOUNT_S: i64 = 30 * 60;
@@ -99,34 +102,38 @@ pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>
 }
 
 /// Each numbered profile's account as the feed reads it, `profiles`
-/// pairing each with its address.
+/// pairing each with its address: the planner's input made from the
+/// account model's reading.  The planner reads no balance, so no
+/// wallet is read here.
 pub(super) fn accounts_of(profiles: &[(u8, Option<String>)], usage: &marspot::cc_usage::CcUsage, now: i64) -> Vec<AccountIn> {
     let resets = marspot::agent_resets::read(now);
     profiles
         .iter()
         .filter_map(|(p, mail)| {
             let a = usage.accounts.iter().find(|a| Some(&a.email) == mail.as_ref())?;
-            let fable_reset = a.model_limits.iter().find(|m| quota::same_model("fable", &m.label.to_ascii_lowercase())).and_then(|m| m.reset);
-            let mut ac = account_in(*p, &rooms::room_of(a, now), fable_reset.filter(|r| *r > now))?;
-            ac.supply = supply::of_account(&resets, "claude", *p, None, now);
-            Some(ac)
+            account_in(&account::account(*p, a, None, account::grants(&resets, *p), KAPPA_FABLE, now), now)
         })
         .collect()
 }
 
-fn account_in(profile: u8, room: &Room, fable_renews: Option<i64>) -> Option<AccountIn> {
-    let Room::Known { util_7d: Some(w), reset_7d, models, measured_at, .. } = room else { return None };
-    let fable_used = models.iter().find(|(l, _)| quota::same_model("fable", l)).and_then(|(_, u)| *u);
+/// The planner's view of account `a`: none without a week reading; a
+/// Fable cap listed with no reading leaves the account no target for
+/// Fable.
+pub(super) fn account_in(a: &Account, now: i64) -> Option<AccountIn> {
+    let week = a.window(Span::Week, &Scope::All)?;
+    let fable = |w: &&Window| matches!(&w.scope, Scope::Model(l) if quota::same_model(fable_need::FABLE, l));
+    let cap = a.windows.iter().find(fable);
+    let week_renews = week.renews_at.unwrap_or(now + WEEK_S);
     Some(AccountIn {
-        profile,
-        week_used: *w,
-        fable_used,
-        fable_known: room.known_for(Some(fable_need::FABLE)),
-        week_renews: *reset_7d,
-        fable_renews: fable_renews.unwrap_or(*reset_7d),
-        open: !room.refused_for(None),
-        measured_at: *measured_at,
-        supply: Vec::new(),
+        profile: a.profile,
+        week_used: week.used?,
+        fable_used: cap.and_then(|w| w.used),
+        fable_known: !a.windows.iter().filter(fable).any(|w| w.used.is_none()),
+        week_renews,
+        fable_renews: cap.and_then(|w| w.renews_at).unwrap_or(week_renews),
+        open: a.refusing != Some(true),
+        measured_at: week.observed_at,
+        supply: a.supply(None, now),
     })
 }
 

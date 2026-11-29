@@ -35,6 +35,34 @@ pub(super) fn rooms_for(
 }
 
 pub(in crate::plugins) fn room_of(a: &CcAccount, now: i64) -> Room {
+    room_from(reading(a, now))
+}
+
+/// The room a reading holds.
+pub(super) fn room_from(r: Reading) -> Room {
+    Room::Known {
+        status: r.status,
+        util_5h: r.util_5h,
+        util_7d: r.util_7d,
+        reset_7d: r.reset_7d,
+        models: r.models,
+        models_measured_at: r.models_measured_at,
+        measured_at: r.measured_at,
+    }
+}
+
+/// What a row says as of `now`, field for field as its room holds it.
+pub(super) struct Reading {
+    pub status: String,
+    pub util_5h: Option<f64>,
+    pub util_7d: Option<f64>,
+    pub reset_7d: i64,
+    pub models: Vec<(String, Option<f64>)>,
+    pub models_measured_at: i64,
+    pub measured_at: i64,
+}
+
+pub(super) fn reading(a: &CcAccount, now: i64) -> Reading {
     let renewed = |reset: i64| reset > 0 && reset <= now;
     // no reading stays none; a reading whose window has ended since
     // is a limit with nothing used
@@ -67,7 +95,7 @@ pub(in crate::plugins) fn room_of(a: &CcAccount, now: i64) -> Room {
     } else {
         a.status.clone()
     };
-    Room::Known {
+    Reading {
         status,
         util_5h,
         util_7d,

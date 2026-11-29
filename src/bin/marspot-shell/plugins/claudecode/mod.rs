@@ -63,6 +63,7 @@ pub(crate) mod allocation_events;
 mod allocation_exec;
 mod allocation_forecast;
 mod allocation_hours;
+mod account;
 mod allocation_inputs;
 mod allocation_level1;
 pub(in crate::plugins) mod allocation_level2;

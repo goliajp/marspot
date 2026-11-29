@@ -115,8 +115,13 @@ fn profile_of(name: &str) -> Option<u8> {
 }
 
 /// The rows of a kimi feed's text.
+#[cfg(test)]
 pub(super) fn parse(body: &str) -> Extras {
-    let Ok(v) = json::parse(body) else { return Extras::new() };
+    json::parse(body).map(|v| rows(&v)).unwrap_or_default()
+}
+
+/// The rows of a parsed kimi feed.
+fn rows(v: &Value) -> Extras {
     let num = |row: &Value, key: &str| match row.get(key) {
         Some(Value::Num(n)) if n.is_finite() => Some(*n),
         _ => None,
@@ -145,7 +150,16 @@ pub(super) fn parse(body: &str) -> Extras {
 
 /// The kimi feed as the collector last wrote it.  Reads a file.
 pub(super) fn read() -> Extras {
-    std::fs::read_to_string(marspot::kimi_usage::own_feed_path()).map(|t| parse(&t)).unwrap_or_default()
+    read_dated().0
+}
+
+/// The same, with when the feed was written; `None` without a feed or
+/// a time in it.
+pub(super) fn read_dated() -> (Extras, Option<i64>) {
+    let text = std::fs::read_to_string(marspot::kimi_usage::own_feed_path()).unwrap_or_default();
+    let Ok(v) = json::parse(&text) else { return (Extras::new(), None) };
+    let at = v.str_at("generated_at").and_then(|t| marspot::cc_usage::parse_iso_utc(t.to_string()));
+    (rows(&v), at)
 }
 
 /// Shut each account of `rooms` that `extras` says takes nothing, the

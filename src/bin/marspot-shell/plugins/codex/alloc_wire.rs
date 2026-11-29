@@ -14,6 +14,7 @@ use std::sync::atomic::AtomicBool;
 
 use marspot_peer::registry::Agent;
 
+use super::account;
 use super::alloc::{AccountIn, CodexAlloc, PaneIn, Snapshot, events_dir};
 use super::alloc_rollout::rollout_of_thread;
 use super::alloc_decide::pane_rate;
@@ -193,8 +194,14 @@ impl AllocPass {
         use marspot::cc_usage as usage;
         let body = usage::authoritative_body(&usage::codex_feed_path(), &usage::own_codex_feed_path(), now);
         self.balances = body.as_deref().and_then(feed_balances);
-        let read = codex_accounts(&numbers, body.as_deref().and_then(usage::parse_codex), now);
+        let parsed = body.as_deref().and_then(usage::parse_codex);
+        let rows = parsed.as_ref().map(|u| u.accounts.clone()).unwrap_or_default();
+        let read = codex_accounts(&numbers, parsed, now);
         let resets = marspot::agent_resets::read(now);
+        let grants: Vec<_> = numbers.iter().map(|n| (*n, account::grants(&resets, *n))).collect();
+        let refused: Vec<(u8, bool)> = read.rooms.iter().map(|(n, room)| (*n, room.refused_for(None))).collect();
+        let read_all = account::Read { numbers: &numbers, rows: &rows, feed_at: read.feed_at, body: body.as_deref(), refused: &refused, grants: &grants };
+        let model = account::accounts(&read_all, now);
         let feed_at = (read.feed_at > 0).then_some(read.feed_at);
         let accounts: Vec<AccountIn> = read
             .rooms
@@ -202,7 +209,7 @@ impl AllocPass {
             .filter_map(|(n, room)| {
                 let spark_at = read.resets.iter().find(|(m, _)| m == n).and_then(|(_, r)| r.models.iter().find(|(l, _)| l == "spark").map(|(_, at)| *at));
                 let mut ac = account_in(*n, room, spark_at)?;
-                ac.supply = crate::agentsvc::sched::supply::of_account(&resets, "codex", *n, Some(CREDIT_USABLE_BELOW_LEFT), now);
+                ac.supply = model.iter().find(|a| a.profile == *n).map_or_else(Vec::new, |a| a.supply(Some(CREDIT_USABLE_BELOW_LEFT), now));
                 Some(ac)
             })
             .collect();
