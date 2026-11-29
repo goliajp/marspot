@@ -1,6 +1,6 @@
 //! Shadow panes no helper runs in (`pane.open` in the shadows): each is
-//! listed under its top pane as a helper is, so that every shadow pane
-//! the title counts has a row to look at it from.  A row says what is
+//! described under its top pane as a helper is, so that the row the
+//! core lists for it says what it is.  A row says what is
 //! in front of the pane, what it is titled and how it is; no figures,
 //! as nothing times it.
 
