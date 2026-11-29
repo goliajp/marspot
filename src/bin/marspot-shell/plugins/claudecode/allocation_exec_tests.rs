@@ -207,9 +207,7 @@ fn allocation_exec_with_switching_not_live_neither_advances_nor_orders() {
 #[test]
 fn allocation_exec_c_switches_only_unattended_panes_up_to_the_profiles_fleet_day() {
     let r = root("scope");
-    let mut a = Allocation::new(events_dir(&r));
-    let mut x = exec_at(&r, at(Step::C), Step::E);
-    let mut log = Vec::new();
+    let (mut a, mut x, mut log) = (Allocation::new(events_dir(&r)), exec_at(&r, at(Step::C), Step::E), Vec::new());
     scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
     // someone is at the pane: at C nothing is switched
     assert!(scan(&mut x, &mut a, &snap(NOW + 10, &[(441, 3, true)]), &quiet(true), &[watch()], &mut log).is_empty());
@@ -222,7 +220,7 @@ fn allocation_exec_c_switches_only_unattended_panes_up_to_the_profiles_fleet_day
     let holds: HashMap<u64, Hold> = sids.iter().map(|s| (*s, hold(false, false))).collect();
     let ws: Vec<Watch> = sids.iter().map(|s| watch_of(*s)).collect();
     for (lim, n) in [(Limits::BALANCED, 5), (Limits { fleet_per_day: 4, ..Limits::BALANCED }, 4)] {
-        let (mut y, mut b) = (exec_at(&r, at(Step::C), Step::E), Allocation::new(events_dir(&root(&format!("scope{n}")))));
+        let (mut y, mut b) = (exec_at(&r, at(Step::C), Step::E), Allocation::new(events_dir(&r.join(format!("cap{n}")))));
         let sc = Scan { watches: &ws, lim: &lim, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
         y.step(&mut b, &snap(NOW + 60, &panes), &holds, &sc, &mut log);
         assert_eq!(y.step(&mut b, &snap(NOW + 130, &panes), &holds, &sc, &mut log).len(), n);
