@@ -470,9 +470,16 @@ echo "==> all $total panes in both windows moved to the staged session build, on
 # shellcheck source=bin/_multi-window-drag.sh
 source "$ROOT/bin/_multi-window-drag.sh"
 
+# --- 9. three windows, a core lost before their first frames ---------
+# shellcheck source=bin/_multi-window-restart.sh
+source "$ROOT/bin/_multi-window-restart.sh"
+
 echo
+printf '  %s\n' "${RESTART_SUMMARY[@]}"
 echo "PASS — restore path: two windows, own surface pairs, layout survived;"
 echo "       Cmd-N path: fresh 1x1 window painted without narrowing the file;"
 echo "       core swap:  both windows re-announced and painting, no duplicates;"
 echo "       update:     UPDATE_SWAP with two windows — both back, none doubled;"
-echo "       drag:       split leaves a placeholder, last-out closes, drag-out births a window."
+echo "       drag:       split leaves a placeholder, last-out closes, drag-out births a window;"
+echo "       restart:    three windows at 1x and 2x, core killed after and before first frames"
+echo "                   and across a shell self-update — every window re-announced and painted."

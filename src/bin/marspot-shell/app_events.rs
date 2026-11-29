@@ -396,6 +396,7 @@ impl MarspotApp for ShellApp {
             window_id = window_id,
             windows = self.windows.len()
         );
+        self.dev_kill_core_if_armed(window_id);
     }
 
     fn quit_requested(&mut self, ctx: &MarspotAppCtx) {
