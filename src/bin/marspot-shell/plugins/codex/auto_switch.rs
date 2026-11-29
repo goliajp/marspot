@@ -14,7 +14,9 @@
 //! The line is `key=value` words: `to=P<n> why=<word> mode=<dryrun|live>
 //! thread= argv= switching= cool_down= told= locks=` (each `0` or `1`),
 //! `held=` (`-` when peerbus let it go, `?` when it was not asked, else
-//! its reason) and `decision=` (`switch` or `held:<reason>`).
+//! its reason) and `decision=` (`switch`, `held:<reason>`, or
+//! `failed:<reason>` for a live switch that went and then did not happen,
+//! which reads back as the switch it tried).
 
 use std::path::Path;
 
@@ -97,6 +99,15 @@ fn bit(b: bool) -> u8 {
 
 /// The line for want `w` decided `d` from `c`.
 pub(super) fn record(w: &Want, mode: &str, c: &Checks, d: Result<(), &'static str>) -> String {
+    line(w, mode, c, &decision_word(d))
+}
+
+/// The line for want `w`'s live switch, let go from `c`, that failed for `why`.
+pub(super) fn record_failed(w: &Want, c: &Checks, why: &str) -> String {
+    line(w, "live", c, &format!("failed:{why}"))
+}
+
+fn line(w: &Want, mode: &str, c: &Checks, decision: &str) -> String {
     let held = match c.peer {
         Peer::Unasked => "?",
         Peer::Free => "-",
@@ -112,7 +123,7 @@ pub(super) fn record(w: &Want, mode: &str, c: &Checks, d: Result<(), &'static st
         bit(c.cool_down),
         bit(c.told),
         bit(c.locks),
-        decision_word(d)
+        decision
     )
 }
 
@@ -141,7 +152,9 @@ pub(super) fn replay(line: &str) -> Option<(String, String)> {
         locks: flag("locks")?,
         peer,
     };
-    Some((word("decision")?.to_string(), decision_word(decide(&c)?)))
+    let written = word("decision")?;
+    let written = if written.starts_with("failed:") { "switch" } else { written };
+    Some((written.to_string(), decision_word(decide(&c)?)))
 }
 
 /// Both homes keep their thread locks in one directory: the same one

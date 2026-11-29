@@ -235,41 +235,6 @@ fn codex_auto_switch_records_a_probe_under_the_mode_it_was_sent_in() {
 }
 
 #[test]
-fn codex_auto_switch_tries_a_failed_live_switch_again_a_minute_later() {
-    let mut w = world(AgentAllocation::Live, &["codex"], true, true);
-    w.host.refuse.store(true, Ordering::Relaxed);
-    w.pass(Some(vec![WANT]), NOW);
-    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
-    moving::post(SID, CODEX, go(&w));
-    w.plugin.follow_switches(&w.host);
-    assert_eq!(w.host.logged("codex.auto_switch.failed"), ["sid=487 why=switch_failed"]);
-    let first = w.host.said();
-    assert!(first.len() == 1 && first[0].ends_with("decision=switch"), "{first:?}");
-    while w.asks.next().is_some() {}
-    w.host.refuse.store(false, Ordering::Relaxed);
-    assert!(w.pass(None, NOW + RECHECK_S - 1).is_empty() && w.asks.next().is_none(), "not within the minute");
-    w.pass(None, NOW + RECHECK_S);
-    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }), "asked again");
-    moving::post(SID, CODEX, go(&w));
-    w.plugin.follow_switches(&w.host);
-    assert_eq!(w.host.said(), first, "the second try is said too");
-    assert_eq!(*w.host.submitted.lock().unwrap(), ["codex.profile_switch"]);
-}
-
-#[test]
-fn codex_auto_switch_hears_of_a_switch_whose_codex_went_before_it_began() {
-    let mut w = world(AgentAllocation::Live, &["codex"], true, true);
-    w.pass(Some(vec![WANT]), NOW);
-    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
-    w.plugin.panes.remove(&SID);
-    moving::post(SID, CODEX, go(&w));
-    w.plugin.follow_switches(&w.host);
-    assert_eq!(w.host.logged("switch.no_pane").len(), 1);
-    assert_eq!(w.host.logged("codex.auto_switch.failed"), ["sid=487 why=switch_failed"]);
-    assert!(w.host.submitted.lock().unwrap().is_empty());
-}
-
-#[test]
 fn codex_auto_switch_leaves_a_pane_the_credits_rule_has_told_it_moves() {
     use super::super::stop_paying::Order;
     let mut w = world(AgentAllocation::Live, &["codex"], true, true);
@@ -284,3 +249,6 @@ fn codex_auto_switch_leaves_a_pane_the_credits_rule_has_told_it_moves() {
     w.pass(None, NOW + RECHECK_S);
     assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
 }
+
+#[path = "auto_switch_fail_tests.rs"]
+mod fail;

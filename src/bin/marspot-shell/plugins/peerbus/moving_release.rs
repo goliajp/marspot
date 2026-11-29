@@ -45,6 +45,8 @@ impl std::fmt::Debug for Released {
 }
 
 pub(super) struct Release {
+    /// The codex whose switch this is.
+    pub codex: ProcId,
     pub home: PathBuf,
     pub thread: String,
     pub job: Arc<Job>,
@@ -72,9 +74,10 @@ impl Worker {
     /// Start watching `home` for letting go of `thread`; the job is
     /// finished when it has, or failed at the deadline.  No clock runs
     /// until the switch op says the TUI is gone.
-    pub(super) fn watch_release(&mut self, sid: u64, home: &Path, thread: &str) -> Arc<Job> {
+    pub(super) fn watch_release(&mut self, sid: u64, codex: ProcId, home: &Path, thread: &str) -> Arc<Job> {
         let job = Job::noted(t(Msg::BadgeCodexWaitingRelease));
         let r = Release {
+            codex,
             home: home.to_path_buf(),
             thread: thread.to_string(),
             job: Arc::clone(&job),
@@ -89,13 +92,12 @@ impl Worker {
         job
     }
 
-    /// The release of `sid`'s move by `codex`, unless another move is
-    /// marked.  No mark at all is still this move's: the old home can let
-    /// go of the thread before the op ends the TUI, and the refresh that
-    /// sees it unbinds the pane and takes the mark with it.
+    /// The release of `sid`'s move by `codex`, whether or not the pane
+    /// is still marked: the old home can let go of the thread before the
+    /// op ends the TUI, and the refresh that sees it unbinds the pane and
+    /// takes the mark with it.
     fn release_of(&mut self, sid: u64, codex: ProcId) -> Option<&mut Release> {
-        let ours = self.moves.marked.get(&sid).is_none_or(|m| m.codex == codex);
-        self.moves.releases.get_mut(&sid).filter(|_| ours)
+        self.moves.releases.get_mut(&sid).filter(|r| r.codex == codex)
     }
 
     pub(super) fn release_submitted(&mut self, sid: u64, codex: ProcId) {

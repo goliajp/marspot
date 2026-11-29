@@ -4,10 +4,14 @@
 //! switch is asked for and peerbus's answer recorded as `auto_switch`.
 //!
 //! A move is looked at when the allocation first wants it, and again a
-//! minute after a refusal, or after a live switch that went and failed,
-//! for as long as the allocation still wants it; one that was switched,
-//! or would have been, is left alone after.  A
+//! minute after a refusal for as long as the allocation still wants it;
+//! one that was switched, or would have been, is left alone after.  A
 //! refusal said once stays unsaid until the answer changes.
+//!
+//! A live switch that went and then did not happen is recorded as
+//! failed and tried again only after the switch's cool-down; after
+//! `MAX_FAILURES` in a row the pane is left where it is until the
+//! allocation wants another move of it.
 
 use std::collections::HashMap;
 
@@ -15,7 +19,7 @@ use marspot::pidtree::ProcId;
 use marspot::settings::AgentAllocation;
 
 use super::CodexPlugin;
-use super::auto_switch::{Checks, Peer, Want, decide, local, locks_shared, record};
+use super::auto_switch::{Checks, Peer, Want, decide, local, locks_shared, record, record_failed};
 use super::stop_paying::COOL_DOWN;
 use super::switch::{By, held_word, movable_argv};
 use crate::plugins::peerbus::moving::{self, Ask};
@@ -27,12 +31,16 @@ pub(super) const RECHECK_S: i64 = 60;
 /// How long an ask may go unanswered before it is asked again.
 const ANSWER_S: i64 = 300;
 
+/// Failed live switches in a row after which a move is no longer tried.
+pub(super) const MAX_FAILURES: u8 = 3;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Stage {
     /// To be looked at from this time.
     Due(i64),
     /// Peerbus asked whether it may go, at this time; only under dryrun,
-    /// which its answer is recorded under whatever the setting is now.
+    /// and its answer is recorded as dryrun even if the setting has
+    /// turned live since.
     Probing(i64),
     /// The switch asked for, at this time; only under live.
     Begun(i64),
@@ -46,6 +54,8 @@ struct Pending {
     stage: Stage,
     checks: Option<Checks>,
     said: Option<String>,
+    /// Live switches of this move that went and failed, in a row.
+    failures: u8,
 }
 
 /// The moves being looked at, one per pane.
@@ -67,7 +77,7 @@ impl AutoSwitch {
                 continue;
             }
             if let Some(codex) = codex_of(w.sid) {
-                self.pending.insert(w.sid, Pending { want: *w, codex, stage: Stage::Due(now), checks: None, said: None });
+                self.pending.insert(w.sid, Pending { want: *w, codex, stage: Stage::Due(now), checks: None, said: None, failures: 0 });
             }
         }
     }
@@ -174,15 +184,27 @@ impl CodexPlugin {
         self.say_auto(host, said.into_iter().collect(), now);
     }
 
-    /// A switch that went did not happen: the pane stays, and the move is
-    /// looked at again a minute later while the allocation still wants
-    /// it, its next answer said even when it is the same.
+    /// A switch that went did not happen: the pane stays, the failure is
+    /// recorded, and the move is looked at again after the cool-down
+    /// while the allocation still wants it, its next answer said even
+    /// when it is the same; after `MAX_FAILURES` in a row it is not.
     pub(super) fn auto_failed(&mut self, host: &dyn PluginHost, sid: u64, why: &'static str) {
         host.log(LogLevel::Warn, "codex.auto_switch.failed", &format!("sid={sid} why={why}"));
-        if let Some(p) = self.auto.pending.get_mut(&sid) {
-            p.stage = Stage::Due(self.auto.last_now + RECHECK_S);
-            p.said = None;
+        let now = self.auto.last_now;
+        let Some(p) = self.auto.pending.get_mut(&sid) else { return };
+        p.failures = p.failures.saturating_add(1);
+        let gave_up = p.failures >= MAX_FAILURES;
+        p.stage = if gave_up { Stage::Done } else { Stage::Due(now + COOL_DOWN.as_secs() as i64) };
+        p.said = None;
+        if gave_up {
+            host.log(LogLevel::Warn, "codex.auto_switch.gave_up", &format!("sid={sid} to=P{} failures={}", p.want.to, p.failures));
         }
+        // a switch fails only after peerbus let it go, recorded or not
+        let Some(mut c) = p.checks else { return };
+        c.peer = Peer::Free;
+        p.checks = Some(c);
+        let said = Said { sid, from: p.want.from, mode: AgentAllocation::Live, line: record_failed(&p.want, &c, why) };
+        self.say_auto(host, vec![said], now);
     }
 
     fn say_auto(&mut self, host: &dyn PluginHost, said: Vec<Said>, now: i64) {

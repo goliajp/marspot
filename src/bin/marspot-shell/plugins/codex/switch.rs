@@ -148,10 +148,11 @@ impl CodexPlugin {
                     }
                 }
                 (Some(false), Verdict::Go { thread, home, released }) => {
-                    if self.switches.moves.get(&sid).is_some_and(|m| m.by == By::Plan) {
+                    self.start_switch(host, sid, &thread, &home, released.0);
+                    // recorded once its op is in, so one that failed to start is recorded as failed
+                    if self.switches.moves.get(&sid).is_some_and(|m| m.by == By::Plan && m.started) {
                         self.auto_went(host, sid);
                     }
-                    self.start_switch(host, sid, &thread, &home, released.0)
                 }
             }
         }

@@ -223,7 +223,7 @@ impl Worker {
             b.stop_hearing();
         }
         self.moves.go_on.insert(sid, (codex, Instant::now(), goal));
-        let released = self.watch_release(sid, &home, &thread);
+        let released = self.watch_release(sid, codex, &home, &thread);
         Verdict::Go { thread, home, released: Released(released) }
     }
 
