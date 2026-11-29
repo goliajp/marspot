@@ -58,14 +58,25 @@ impl Drop for Sandbox {
 #[test]
 fn run_passes_the_commands_exit_status_and_sets_the_account() {
     let sb = Sandbox::new();
-    let asked = sb.answer(r#"{"ok":true,"result":{"profile":4,"dir":"/h/.claude-profile-4","unset":"CLAUDE_CONFIG_DIR","env":[{"name":"CLAUDE_CONFIG_DIR","value":"/h/.claude-profile-4"}],"stop_at":95}}"#);
-    let out = sb.run(&["--agent", "claude", "--model", "claude-fable-5-2", "--batch", "exp1", "--", "sh", "-c", "echo \"$CLAUDE_CONFIG_DIR\"; exit 7"]);
+    let asked = sb.answer(r#"{"ok":true,"result":{"profile":4,"dir":"/h/.claude-profile-4","unset":"CLAUDE_CONFIG_DIR","env":[{"name":"CLAUDE_CONFIG_DIR","value":"/h/.claude-profile-4"}],"stop_at":95,"week_used":5,"model_limit":{"label":"fable","used":3}}}"#);
+    let out = sb.run(&["--agent", "claude", "--model", "claude-fable-5-2", "--batch", "exp1", "--", "sh", "-c", "echo \"$CLAUDE_CONFIG_DIR\"; echo err >&2; exit 7"]);
     assert_eq!(out.status.code(), Some(7), "{}", String::from_utf8_lossy(&out.stderr));
     assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "/h/.claude-profile-4");
+    // one line, before the command's own stderr
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "marspot-peer: claude-fable-5-2 → P4 (fable 3%, 7d 5%, stop-at 95%, batch exp1)\nerr\n");
     let line = asked.recv().unwrap();
     for part in [r#""op":"account.pick""#, r#""model":"claude-fable-5-2""#, r#""batch":"exp1""#, r#""ppid":"#] {
         assert!(line.contains(part), "{part}: {line}");
     }
+}
+
+#[test]
+fn run_quiet_prints_nothing_of_its_own() {
+    let sb = Sandbox::new();
+    let _asked = sb.answer(r#"{"ok":true,"result":{"profile":2,"dir":"/h/.claude-profile-2","unset":"CLAUDE_CONFIG_DIR","env":[],"week_used":40}}"#);
+    let out = sb.run(&["--agent", "claude", "--model", "opus", "--quiet", "--", "sh", "-c", "echo err >&2"]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "err\n");
 }
 
 #[test]
