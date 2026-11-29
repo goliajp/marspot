@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.976"  # marspot-peer in claude's process group no longer counts as work in flight
+shell   = "0.7.977"  # at step c the executor switches up to the profile's fleet switches a day, not four
 core    = "0.12.825"  # marspot-term: the bytelog tail is read through the shared span reader
 session = "0.11.501"  # marspot-term: settings carry sched.credits (not used by session)

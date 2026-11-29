@@ -13,7 +13,7 @@
 //! - `B`: the executor's dry run, as at shadow and `A`.  Entered once
 //!   `A` is live.
 //! - `C`: the executor switches unattended panes, at most
-//!   `UNATTENDED_PER_DAY` a day.  Entered once `DRY_RECORDS` rehearsed
+//!   the profile's fleet switches a day.  Entered once `DRY_RECORDS` rehearsed
 //!   switches in a row, written at shadow, `A` or `B`, replayed to the
 //!   decision recorded with them, `DRY_NOTICES` of them switches after a
 //!   notice; a record that does not replay starts the count again.
