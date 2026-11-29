@@ -292,3 +292,21 @@ fn container_codex_default_home_is_an_account() {
     drop(env);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// On the default home, with no numbered accounts, a helper keeps the
+/// stop it asks for.
+#[test]
+fn container_codex_default_home_keeps_the_helpers_stop() {
+    let dir = temp("container-codex-default-stop");
+    account(&dir.join(".codex"));
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("HOME", dir.display().to_string());
+    let until = || std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let pick = |stop_at| login::pick(AgentKind::Codex, None, None, Want { stop_at, ..Want::new(0.5, true) }, 30, until());
+    let (a, _, own) = pick(Some(0.6)).unwrap_or_else(|r| panic!("{}", r.message));
+    assert_eq!((a.n, own), (0, Some(0.6)));
+    let (_, _, none) = pick(None).unwrap_or_else(|r| panic!("{}", r.message));
+    assert_eq!(none, None);
+    drop(env);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

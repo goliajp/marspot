@@ -119,7 +119,8 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, wan
     homes.retain(|(n, _)| left.iter().any(|(m, l)| m == n && lasts(*l, budget_min)));
     let (account, stop_at) = match homes.first() {
         None => return Err(none()),
-        Some((n, home)) if asked.is_some() || *n == 0 => (Account { n: *n, home: home.clone() }, asked.and(want.stop_at)),
+        // the default home has no reading the planner weighs: only the helper's own stop
+        Some((n, home)) if asked.is_some() || *n == 0 => (Account { n: *n, home: home.clone() }, want.stop_at),
         Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model, want) {
             Pick::Account(a) => (Account { n: a.number, home: a.dir }, a.stop_at),
             Pick::NoAccount(r) => {
