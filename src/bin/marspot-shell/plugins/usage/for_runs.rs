@@ -93,6 +93,7 @@ pub(crate) fn pick(a: &AccountPickArgs) -> Result<Value, Reject> {
             if let Some(m) = moved {
                 v.set("moved_from", i64::from(m).into());
             }
+            set_readings(&mut v, &acct.readings);
             Ok(v)
         }
         Pick::NoAccount(r) => {
@@ -103,9 +104,42 @@ pub(crate) fn pick(a: &AccountPickArgs) -> Result<Value, Reject> {
     }
 }
 
+/// The readings the pick had of the account, in percent used, on the
+/// answer: `week_used`, and `model_limit` (`label`, `used`) where the
+/// model has a limit of its own; each left out where it was not read.
+fn set_readings(v: &mut Value, r: &for_helpers::readings::Readings) {
+    let pct = |x: f64| -> Value { ((x * 100.0).round() as i64).into() };
+    if let Some(w) = r.week {
+        v.set("week_used", pct(w));
+    }
+    if let Some((label, used)) = &r.cap {
+        let mut limit = obj([("label", label.as_str().into())]);
+        if let Some(u) = used {
+            limit.set("used", pct(*u));
+        }
+        v.set("model_limit", limit);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The answer carries what was read and leaves out what was not.
+    #[test]
+    fn runs_answer_carries_the_readings_in_percent() {
+        use for_helpers::readings::Readings;
+        let answer = |r: Readings| {
+            let mut v = obj([("profile", 1i64.into())]);
+            set_readings(&mut v, &r);
+            v.to_json()
+        };
+        let all = answer(Readings { cap: Some(("fable".into(), Some(0.034))), week: Some(0.05) });
+        assert!(all.contains(r#""week_used":5"#) && all.contains(r#""model_limit":{"label":"fable","used":3}"#), "{all}");
+        let unread = answer(Readings { cap: Some(("fable".into(), None)), week: None });
+        assert!(!unread.contains("week_used") && unread.contains(r#""model_limit":{"label":"fable"}"#), "{unread}");
+        assert!(!answer(Readings::default()).contains("model_limit"));
+    }
 
     /// A parent's runs are one batch for ten minutes after the last; a
     /// named batch for a day; the oldest is forgotten past the cap.

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1006"  # a failed live switch of the allocation is recorded as failed, waits the cool-down, and is given up after 3 in a row
+shell   = "0.7.1007"  # marspot-peer run prints one line naming the account it landed on and its readings; --quiet drops it
 core    = "0.12.830"  # marspot-term: settings carry codex.allocation (off | dryrun | live, default dryrun)
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

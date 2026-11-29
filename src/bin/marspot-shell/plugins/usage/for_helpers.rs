@@ -8,8 +8,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use marspot::cc_usage::CxAccount;
-
 use crate::plugins::allocation::choose::{HELPER_LAST_H, Mover};
 use crate::plugins::allocation::helper::{Placement, Scene, place_by};
 use crate::agentsvc::sched::Made;
@@ -18,7 +16,6 @@ use crate::plugins::allocation::{Class, RHO0, waste};
 use crate::plugins::claudecode::quota::helper_pick::{self, Accounts, Placed, Pool};
 use crate::plugins::claudecode::quota::Room;
 use crate::plugins::claudecode::rooms::unix_now;
-use crate::plugins::claudecode::seen::Resets;
 use crate::plugins::handoff::{self, Agent};
 
 #[path = "for_helpers_text.rs"]
@@ -28,6 +25,11 @@ use text::recoveries;
 #[path = "for_helpers_gate.rs"]
 mod gate;
 pub(in crate::plugins) use gate::{HELPER_HOURS, Want, reading_now};
+#[path = "for_helpers_codex.rs"]
+mod codex;
+pub(in crate::plugins) use codex::codex_accounts;
+#[path = "for_helpers_readings.rs"]
+pub(in crate::plugins) mod readings;
 
 /// The account a helper is started on.
 #[derive(Debug, Clone, PartialEq)]
@@ -41,6 +43,8 @@ pub(in crate::plugins) struct HelperAccount {
     /// The reading of its model it stops at there; `None` where its
     /// model is not weighed by what it can still use.
     pub stop_at: Option<f64>,
+    /// What the feed read of it when it was picked.
+    pub readings: readings::Readings,
 }
 
 pub(in crate::plugins) use super::claude::Login;
@@ -180,7 +184,8 @@ pub(in crate::plugins) fn choose(
         Some(n) => {
             placed.note(n, class, now);
             let dir = homes.iter().find(|(h, _)| *h == n).map(|(_, d)| d.clone()).unwrap_or_default();
-            Pick::Account(HelperAccount { stop_at: gate.as_ref().and_then(|g| g.stop_at(n)), ..account(agent, n, dir) })
+            let readings = readings::of(agent, accounts.rooms.iter().find(|(h, _)| *h == n).map(|(_, r)| r), model);
+            Pick::Account(HelperAccount { stop_at: gate.as_ref().and_then(|g| g.stop_at(n)), readings, ..account(agent, n, dir) })
         }
         None if gate.is_some() => Pick::NoAccount(gate.as_ref().map(|g| g.recoveries(accounts, model, want, now)).unwrap_or_default()),
         None => Pick::NoAccount(recoveries(accounts, model, now)),
@@ -256,7 +261,7 @@ pub(in crate::plugins) fn account(agent: Agent, number: u8, dir: PathBuf) -> Hel
         Some(d) if !default => vec![(var, d.to_string())],
         _ => Vec::new(),
     };
-    HelperAccount { number, dir, env, stop_at: None }
+    HelperAccount { number, dir, env, stop_at: None, readings: Default::default() }
 }
 
 /// No profile of `agent` exists: its own default home, which is where
@@ -267,7 +272,7 @@ fn default_home(agent: Agent) -> Pick {
         Agent::Codex => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".codex"),
         Agent::Gemini | Agent::Kimi => return Pick::NoAccount(Vec::new()),
     };
-    Pick::Account(HelperAccount { number: 0, dir, env: Vec::new(), stop_at: None })
+    Pick::Account(HelperAccount { number: 0, dir, env: Vec::new(), stop_at: None, readings: Default::default() })
 }
 
 static GEMINI_NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -290,66 +295,6 @@ pub(in crate::plugins) fn feed_model(agent: Agent, model: Option<&str>) -> Optio
         Agent::Claude => m.strip_prefix("claude-").unwrap_or(&m).to_string(),
         _ => m,
     })
-}
-
-/// The Codex profiles `numbers` by the Codex feed.  Its account-wide
-/// weekly is the week; each other bucket is a model's own cap, with
-/// the five-hour bucket, which meters Spark alone, folded into Spark's.
-pub(in crate::plugins) fn codex_accounts(numbers: &[u8], usage: Option<marspot::cc_usage::CodexUsage>, now: i64) -> Accounts {
-    let feed_at = usage.as_ref().map_or(0, |u| u.generated_at);
-    let rows = usage.map(|u| u.accounts).unwrap_or_default();
-    let named = |n: u8| if n == 0 { "Codex".to_string() } else { format!("Codex {n}") };
-    let mut accounts = Accounts { feed_at, ..Accounts::default() };
-    for &n in numbers {
-        let row = rows.iter().find(|a| a.name == named(n));
-        accounts.rooms.push((n, row.map_or(Room::Unknown, |a| codex_room(a, feed_at, now))));
-        accounts.resets.push((n, row.map(codex_resets).unwrap_or_default()));
-    }
-    accounts
-}
-
-fn codex_room(a: &CxAccount, measured_at: i64, now: i64) -> Room {
-    let window = |label: &str| a.windows.iter().find(|w| w.label == label);
-    let live = |w: &marspot::cc_usage::CcWindow| if w.reset.is_some_and(|r| r > 0 && r <= now) { Some(0.0) } else { w.util };
-    let week = window("astra");
-    let five = window("5h").and_then(live);
-    let models = a
-        .windows
-        .iter()
-        .filter(|w| w.label != "astra" && w.label != "5h")
-        .map(|w| {
-            let util = live(w);
-            let util = if w.label == "spark" { five.map_or(util, |f| Some(util.map_or(f, |u| u.max(f)))) } else { util };
-            (w.label.clone(), util)
-        })
-        .collect();
-    Room::Known {
-        status: a.status.clone(),
-        util_5h: None,
-        util_7d: week.and_then(live),
-        reset_7d: week.and_then(|w| w.reset).filter(|r| *r > now).unwrap_or(now + 7 * 86_400),
-        models,
-        models_measured_at: measured_at,
-        measured_at,
-    }
-}
-
-fn codex_resets(a: &CxAccount) -> Resets {
-    let window = |label: &str| a.windows.iter().find(|w| w.label == label);
-    // Spark's cap is whichever of its two windows is fuller
-    let five = window("5h");
-    let spark_by_five = |w: &marspot::cc_usage::CcWindow| five.is_some_and(|f| f.util.unwrap_or(0.0) >= w.util.unwrap_or(0.0));
-    let models = a
-        .windows
-        .iter()
-        .filter(|w| w.label != "astra" && w.label != "5h")
-        .filter_map(|w| {
-            let by = if w.label == "spark" && spark_by_five(w) { five? } else { w };
-            Some((w.label.clone(), by.reset?))
-        })
-        .collect();
-    let reset = |label: &str| window(label).and_then(|w| w.reset).unwrap_or(0);
-    Resets { five_hour: 0, week: reset("astra"), models }
 }
 
 #[cfg(test)]

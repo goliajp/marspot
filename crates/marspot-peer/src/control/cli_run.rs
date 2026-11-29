@@ -19,12 +19,15 @@ use super::{ErrorCode, Op, Request, Response};
 use crate::json::Value;
 
 pub const USAGE: &str = "usage:
-  marspot-peer run --agent claude|codex --model MODEL [--stop-at PERCENT] [--batch NAME] -- COMMAND...
+  marspot-peer run --agent claude|codex --model MODEL [--stop-at PERCENT] [--batch NAME] [--quiet] -- COMMAND...
     runs COMMAND on an account that has MODEL left after its own panes, with CLAUDE_CONFIG_DIR
     (claude) or CODEX_HOME (codex) set to it; name the same model in COMMAND.  The model is never
     replaced.  Runs of one --batch (without it: of one parent process within ten minutes) stay on
     one account while it can take them.  --stop-at: no run starts on an account whose MODEL
     reading is there (95 at most; by default what the account's other panes leave).
+    Before COMMAND starts, one line on stderr names the account and its readings
+    (MODEL against its own limit where it has one, the week, the stop in force); --quiet
+    leaves it out.
     Exit status: COMMAND's own; 75 when no account takes MODEL now, with each account's reason";
 
 /// The exit code when no account can take the model now (`EX_TEMPFAIL`).
@@ -32,14 +35,15 @@ pub const NO_ACCOUNT: u8 = 75;
 
 pub fn main(args: &[String]) -> u8 {
     match parse(args) {
-        Ok((pick, command)) => run(pick, &command),
+        Ok((pick, command, quiet)) => run(pick, &command, quiet),
         Err(stop) => cli_args::report(stop, "marspot-peer run", USAGE, 2),
     }
 }
 
-/// The request and the command the arguments ask for.
-pub fn parse(args: &[String]) -> Result<(AccountPickArgs, Vec<String>), Stop> {
-    let spec = Spec { flags: &[], values: &["--agent", "--model", "--stop-at", "--batch"], whole_after: None, text_after: None };
+/// The request, the command the arguments ask for, and whether the
+/// line saying where it landed is left out.
+pub fn parse(args: &[String]) -> Result<(AccountPickArgs, Vec<String>, bool), Stop> {
+    let spec = Spec { flags: &["--quiet"], values: &["--agent", "--model", "--stop-at", "--batch"], whole_after: None, text_after: None };
     let a = cli_args::split(args, &spec)?;
     if let Some(w) = a.pos.first() {
         return Err(format!("{w:?}: the command goes after --").into());
@@ -58,12 +62,13 @@ pub fn parse(args: &[String]) -> Result<(AccountPickArgs, Vec<String>), Stop> {
         return Err("--stop-at is a percentage from 1 to 100".into());
     }
     let ppid = Some(std::os::unix::process::parent_id());
-    Ok((AccountPickArgs { agent, model, stop_at, batch: a.value("--batch"), ppid }, command))
+    Ok((AccountPickArgs { agent, model, stop_at, batch: a.value("--batch"), ppid }, command, a.flag("--quiet")))
 }
 
 /// Ask for the account, then become `command` on it; the exit code when
 /// it does not run.
-fn run(pick: AccountPickArgs, command: &[String]) -> u8 {
+fn run(pick: AccountPickArgs, command: &[String], quiet: bool) -> u8 {
+    let (model, batch) = (pick.model.clone(), pick.batch.clone());
     let req = Request { op: Op::AccountPick(pick), caller_thread: None };
     let v = match client::call(&req) {
         Ok(Response::Ok(v)) => v,
@@ -80,12 +85,29 @@ fn run(pick: AccountPickArgs, command: &[String]) -> u8 {
             return 1;
         }
     };
-    if let Some(m) = v.get("moved_from").and_then(Value::i64) {
-        eprintln!("marspot-peer run: the batch's account P{m} cannot take this run; it goes to P{}", v.get("profile").and_then(Value::i64).unwrap_or(0));
+    if !quiet {
+        eprintln!("{}", landed_line(&model, &v, batch.as_deref()));
     }
     let err = command_for(&v, command).exec();
     eprintln!("marspot-peer run: {}: {err}", command[0]);
     127
+}
+
+/// The line naming where a run of `model` landed, by the answer `v`:
+/// `marspot-peer: MODEL → Pn (LIMIT u%, 7d w%, stop-at s%[, batch B][, moved from Pm …])`,
+/// the model's own limit only where it has one, `?` for what was not read.
+pub fn landed_line(model: &str, v: &Value, batch: Option<&str>) -> String {
+    let pct = |x: Option<i64>| x.map_or("?".to_string(), |p| format!("{p}%"));
+    let mut parts = Vec::new();
+    if let Some(limit) = v.get("model_limit") {
+        parts.push(format!("{} {}", limit.str_at("label").unwrap_or("?"), pct(limit.get("used").and_then(Value::i64))));
+    }
+    parts.push(format!("7d {}", pct(v.get("week_used").and_then(Value::i64))));
+    parts.push(format!("stop-at {}", pct(v.get("stop_at").and_then(Value::i64))));
+    parts.extend(batch.map(|b| format!("batch {b}")));
+    parts.extend(v.get("moved_from").and_then(Value::i64).map(|m| format!("moved from P{m}, which cannot take it")));
+    let profile = v.get("profile").and_then(Value::i64).map_or("P?".to_string(), |n| format!("P{n}"));
+    format!("marspot-peer: {model} → {profile} ({})", parts.join(", "))
 }
 
 /// `command` with the environment the answer `v` gives: the account's
@@ -104,3 +126,7 @@ pub fn command_for(v: &Value, command: &[String]) -> Command {
     }
     c
 }
+
+#[cfg(test)]
+#[path = "cli_run_tests.rs"]
+mod tests;
