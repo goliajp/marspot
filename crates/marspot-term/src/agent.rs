@@ -7,6 +7,12 @@
 
 use crate::shell_proto::StripAgent;
 
+mod short_label;
+#[cfg(test)]
+mod short_label_tests;
+
+pub use short_label::{short_label, SHORT_LABEL_MAX};
+
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum AgentKind {
