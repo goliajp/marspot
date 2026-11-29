@@ -252,6 +252,7 @@ fn with_input(read: &Read, panes: &[P], now: i64, bias: [f64; 2], factor: f64, (
                 restricted: p.restricted,
                 speed: sp[k],
                 high: [sp[k][0] * 2.5, sp[k][1] * 1.5],
+                low: [sp[k][0] * 0.3, sp[k][1] * 0.6],
                 rewrite: super::loop_price::cost(pricing, if p.restricted { crate::quota::Class::Restricted } else { crate::quota::Class::Plain }, p.ctx),
                 lost_work: 0.0,
                 clean_per_h: RESTS[k],

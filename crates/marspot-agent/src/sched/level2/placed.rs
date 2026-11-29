@@ -4,6 +4,7 @@
 //! are read after a pane moved on or off it, so they come out bit for
 //! bit as summing every pane at every step would.
 
+use super::objective::speeds_at;
 use super::{Input, Pane, Sched};
 
 pub(super) struct Placed {
@@ -34,7 +35,7 @@ impl Placed {
     }
 
     fn speeds(&self, p: &Pane) -> [f64; 2] {
-        if self.band == 0 { p.speed } else { p.high }
+        speeds_at(p, self.band)
     }
 
     pub fn reset(&mut self, input: &Input, on: &[Option<usize>], scheds: &[Sched], band: usize) {
@@ -137,6 +138,11 @@ impl Placed {
             self.lost_stale = false;
         }
         self.lost
+    }
+
+    /// Both speeds of the attended panes on no account, summed.
+    pub fn lost_attended(&self, input: &Input) -> f64 {
+        self.off.iter().filter(|&&k| input.panes[k].attended).map(|&k| self.speeds(&input.panes[k])).map(|s| s[0] + s[1]).sum()
     }
 
     fn sum(&mut self, input: &Input, j: usize) {

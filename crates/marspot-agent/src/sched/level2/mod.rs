@@ -32,7 +32,9 @@ pub mod guard;
 pub mod ladder;
 pub mod limits;
 pub mod line;
+mod mode;
 mod moves;
+pub mod objective;
 pub mod pass;
 mod placed;
 mod planned;
@@ -47,6 +49,7 @@ mod window;
 
 pub use grid::Grid;
 pub use limits::{FableGuard, Limits, Profile};
+pub use mode::Mode;
 pub use planned::planned_speed;
 pub use tally::{Stage, Tally};
 pub use window::Kind;
@@ -125,9 +128,10 @@ pub struct Pane {
     pub on: u8,
     /// It needs the restricted window.
     pub restricted: bool,
-    /// `[restricted, plain]` level and high band, weeks an hour.
+    /// `[restricted, plain]` level, high band and low band, weeks an hour.
     pub speed: [f64; 2],
     pub high: [f64; 2],
+    pub low: [f64; 2],
     /// What a switch rewrites, weeks; 0 when the cache has expired.
     pub rewrite: f64,
     /// What a notice-switch throws away of live background work, weeks.
@@ -195,25 +199,6 @@ pub struct Switch {
     pub carried: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    /// Every movable pane's choices enumerated jointly.
-    Exact,
-    /// The active panes' choices enumerated jointly, the others kept.
-    Active,
-    Search,
-}
-
-impl Mode {
-    pub fn word(self) -> &'static str {
-        match self {
-            Mode::Exact => "exact",
-            Mode::Active => "active",
-            Mode::Search => "search",
-        }
-    }
-}
-
 /// The plan of one pass.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
@@ -239,6 +224,8 @@ pub struct Plan {
     pub tally: Tally,
     pub charge: f64,
     pub cuts: Vec<f64>,
+    /// The objective J of the plan, worked out alongside; it decides nothing.
+    pub j: objective::J,
 }
 
 /// The plan for `input`, starting from `start` (the standing plan's
@@ -294,6 +281,7 @@ impl Sched {
 #[cfg(test)] mod loop_rest;
 #[cfg(test)] mod loop_tests;
 #[cfg(test)] mod loop_world;
+#[cfg(test)] mod objective_tests;
 #[cfg(test)] mod oracle_tests;
 #[cfg(test)] mod replay_world;
 #[cfg(test)] mod rows_tests;

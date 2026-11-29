@@ -70,6 +70,8 @@ fn allocation_level2_logs_a_plan_records_its_fact_and_writes_the_status() {
     assert!(line.starts_with("trigger=first mode="), "{line}");
     assert!(line.contains(">P7@"), "a pane leaves P3 for P7: {line}");
     assert!(line.len() < 400, "{} bytes", line.len());
+    let j = log.iter().find(|l| l.0 == "sched.plan.j").map(|l| l.1.clone()).unwrap_or_else(|| panic!("no objective line: {log:?}"));
+    assert!(j.starts_with("plan=") && j.contains(" money=") && j.contains(" J=") && j.contains(" Jg="), "{j}");
     let facts = a.events.read_since(NOW - 10, NOW + 10);
     let plan = facts.iter().find(|e| e.kind == "plan").expect("a plan fact");
     assert_eq!(plan.sid, 0);

@@ -206,6 +206,7 @@ impl PanePlan {
                     today: &today,
                 };
                 log.push(("sched.plan", r.plan.line(input, &said)));
+                log.push(("sched.plan.j", r.plan.j_line(self.standing.id)));
                 let structure: Vec<String> = structure_of(&r.plan).iter().take(64).map(|(sid, to, o)| format!("{sid}>P{to}#{o}")).collect();
                 let detail = format!("id={:016x} prev={prev:016x} digest={d:016x} trigger={why} {} structure={}", self.standing.id, input.limits.words(), if structure.is_empty() { "-".into() } else { structure.join(",") });
                 a.event(now, 0, "plan", None, Class::Plain, detail, log);

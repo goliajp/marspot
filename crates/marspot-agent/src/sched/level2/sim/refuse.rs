@@ -1,6 +1,7 @@
 //! Refusals inside a run: who is refused at a moment and where each
 //! refused pane goes.
 
+use super::super::objective::speeds_at;
 use super::super::{FableGuard, STALL_REFUSAL_H};
 use super::{Ctx, Sim, Totals};
 use crate::quota::EPS;
@@ -53,6 +54,10 @@ impl Sim {
             let attended = p.attended && c.input.limits.fable != FableGuard::Price;
             t.refused += p.rewrite + c.input.limits.refusal_extra + if attended { ATTENDED_REFUSAL } else { 0.0 };
             t.eff += STALL_REFUSAL_H;
+            let sp = speeds_at(p, band);
+            self.j.refused_rw += p.rewrite;
+            self.j.refused_speed += sp[0] + sp[1];
+            self.j.refused_att += u16::from(p.attended);
             if self.refused.len() < 256 {
                 self.refused.push((k, at));
             }
@@ -98,7 +103,7 @@ impl Sim {
         let p = &c.input.panes[k];
         let keep = !p.attended && c.input.limits.fable != FableGuard::Price;
         let held = |j: usize| keep && self.at.panes[j].iter().any(|&o| c.input.panes[o].attended);
-        let s = if band == 0 { p.speed } else { p.high };
+        let s = speeds_at(p, band);
         let lasts = |j: usize| {
             let [a, b] = self.load[j];
             let mut h = self.r[j] / (a + b + s[0] + s[1]).max(1e-12);
