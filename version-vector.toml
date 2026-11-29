@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1033"  # dev seam: kill the core as a window past the boot one opens, before it can draw there
+shell   = "0.7.1034"  # a new core is told a window's newest size: the pair still waiting for a first frame before the live one
 core    = "0.12.837"  # the pointer leaving a window clears its hover and logs once, not on every move outside it
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

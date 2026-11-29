@@ -166,12 +166,12 @@ impl ShellWindow {
         }
     }
 
-    /// The pixel size a core taking this window on is told: its live
-    /// pair's, else that of the pair still waiting for a first frame,
-    /// else the view's as last attached or saved.  A window the old
-    /// core never drew in has only the waiting pair.
+    /// The pixel size a core taking this window on is told: that of the
+    /// pair still waiting for a first frame, else the live pair's, else
+    /// the view's as last attached or saved.  The waiting pair is always
+    /// the newer: made by a resize the old core died before drawing.
     pub(super) fn known_px(&self, scale: f64) -> Option<(usize, usize)> {
-        let pair = self.surfaces.as_ref().or(self.pending_surfaces.as_ref());
+        let pair = self.pending_surfaces.as_ref().or(self.surfaces.as_ref());
         pair.map(|p| (p.width(), p.height()))
             .or_else(|| self.last_attached.map(|g| (g.w_px, g.h_px)))
             .or_else(|| self.last_saved_window.map(|(_, _, w, h, _)| ((w * scale) as usize, (h * scale) as usize)))

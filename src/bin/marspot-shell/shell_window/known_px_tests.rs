@@ -15,11 +15,16 @@ fn a_window_never_drawn_in_is_sized_from_its_waiting_pair() {
     assert_eq!(w.known_px(2.0), Some((640, 400)));
 }
 
+/// A resize made a new pair and the core died before drawing in it:
+/// the new core must start at the new size, or nothing tells it until
+/// the next resize.
 #[test]
-fn the_live_pair_comes_first() {
+fn the_waiting_pair_comes_before_the_live_one() {
     let mut w = window();
     w.surfaces = Some(SurfacePair::create(800, 600).expect("pair"));
     w.pending_surfaces = Some(SurfacePair::create(640, 400).expect("pair"));
+    assert_eq!(w.known_px(2.0), Some((640, 400)));
+    w.pending_surfaces = None;
     assert_eq!(w.known_px(2.0), Some((800, 600)));
 }
 
