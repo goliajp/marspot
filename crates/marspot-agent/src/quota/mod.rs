@@ -64,12 +64,12 @@ mod split_tests;
 
 /// The share of a Claude week a full Fable window is worth.
 ///
-/// A regression over 32 account-days (2026-11-17 to 11-24) of each
-/// day's week rise on its Fable rise plus its non-Fable dollars; left
-/// one day out at a time it stays within 0.512 to 0.537.  The plain
-/// ratio of the two rises reads higher (about 0.57), because it counts
-/// the same day's Opus use as Fable's.
-pub const KAPPA_FABLE: f64 = 0.528;
+/// Fable's cap is half the week, and Fable use counts against both: x
+/// points of Fable work raise the week by x and the Fable reading by
+/// 2x, so an account used only for Fable ends at half its week with the
+/// Fable window full.  A Fable reading of `u` leaves `KAPPA_FABLE * (1 -
+/// u)` of the week usable for Fable, never more than the week has left.
+pub const KAPPA_FABLE: f64 = 0.5;
 
 /// A pane's speed when nothing has been measured: 0.67 points an hour,
 /// the control plane's use per busy pane over 2026-11-21 to 11-24.

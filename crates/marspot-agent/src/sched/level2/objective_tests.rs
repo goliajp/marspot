@@ -36,16 +36,16 @@ fn sched_level2_objective_with_no_fable_demand() {
     //     lapses whole, 0.1 in each.  0.3 x 0.352 + 0.4 x 0.28 + 0.3 x 0.22
     //     = 0.2836
     // (e) A1 is left 0.2 x 1 + 0.3 x 0.5 = 0.35.  A2 renews to 1 and
-    //     0.528 and runs 12 h more: week 0.952 / 0.88 / 0.82, all of the
-    //     window usable, 0.528 x 0.5 + (week - 0.528) x 0.25 = 0.37 /
-    //     0.352 / 0.337.  -(0.3 x 0.72 + 0.4 x 0.702 + 0.3 x 0.687)
-    //     = -0.7029
+    //     0.5 and runs 12 h more: week 0.952 / 0.88 / 0.82, all of the
+    //     window usable, 0.5 x 0.5 + (week - 0.5) x 0.25 = 0.363 /
+    //     0.345 / 0.33.  -(0.3 x 0.713 + 0.4 x 0.695 + 0.3 x 0.68)
+    //     = -0.6959
     // nobody waits, is refused or switches
     let a = [priced(acct(1, 0.5, 0.2, 100.0), [1.0, 0.5]), priced(acct(2, 0.3, 0.1, 12.0), [0.5, 0.25])];
     let mut p = [pane(10, 2, false, 0.0, 0.01)];
     p[0].low = [0.0, 0.004];
     let pl = evaluate(&input(&a, &p), &[Sched::STAY]);
-    terms(&pl.j, [0.2836, 0.0, 0.0, 0.0, -0.7029, 0.0, 0.0]);
+    terms(&pl.j, [0.2836, 0.0, 0.0, 0.0, -0.6959, 0.0, 0.0]);
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn sched_level2_objective_with_one_account() {
 #[test]
 fn sched_level2_objective_with_a_window_renewal_alone_and_beta_two() {
     // A1: week 0.5, renews past the horizon; window 0.1, renews alone at
-    // 6 h to 0.528; prices (1, 0.5).  One restricted pane on A1 at 0.005:
+    // 6 h to 0.5; prices (1, 0.5).  One restricted pane on A1 at 0.005:
     // low 0.002, high 0.0075.
     // at 6 h the window lapses: low 0.088, level 0.07, high 0.055; the
     //     week is 0.488 / 0.47 / 0.455 and nothing of it lapses.

@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) const KAPPA: f64 = 0.528;
+pub(super) const KAPPA: f64 = crate::quota::KAPPA_FABLE;
 
 pub(super) fn q(id: u8, r: f64, f: f64, t: f64) -> Quant {
     Quant { id, r, f, t, tf: t, open: true, stale: false }
@@ -53,7 +53,7 @@ fn sched_level1_pi_is_a_half_until_eight_buckets_then_their_share() {
     let a = [q(1, 1.0, KAPPA, 100.0), q(2, 1.0, KAPPA, 150.0)];
     let mut w = world(&a, [0.002, 0.0], 0.002);
     assert_eq!(plan(&w).pi, 0.5, "no buckets yet");
-    // supply over the week: 1.056 now plus a renewed window at 100 h and
+    // supply over the week: 2 * KAPPA now plus a renewed window at 100 h and
     // at 150 h, so about 0.01 an hour goes short; two of eight buckets do
     let buckets = [0.001, 0.002, 0.003, 0.002, 0.03, 0.04, 0.001, 0.002];
     w.buckets = &buckets;
@@ -152,12 +152,12 @@ fn sched_level1_a_window_renewing_before_the_week_cuts_phi_there() {
     assert_eq!(p.tf_early, 1);
     assert!(p.line(&[1]).contains(" tf_early=1 "), "{}", p.line(&[1]));
     // 0.1 before the window renews, nothing until the week does, then
-    // the renewed window's 0.528 against 0.68 asked
-    assert!((p.served[0] - 0.628).abs() < 1e-9, "{:?}", p.served);
+    // the renewed window's KAPPA against 0.68 asked
+    assert!((p.served[0] - (0.1 + KAPPA)).abs() < 1e-9, "{:?}", p.served);
     assert!(p.unserved_until(0, 10.0) < 1e-12);
     // the same account with both renewals at 100 h serves its whole 0.3 first
     a[0].tf = 100.0;
     let same = plan(&world(&a, [0.01, 0.0], 0.01));
     assert_eq!(same.tf_early, 0);
-    assert!((same.served[0] - 0.828).abs() < 1e-9, "{:?}", same.served);
+    assert!((same.served[0] - (0.3 + KAPPA)).abs() < 1e-9, "{:?}", same.served);
 }

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.978"  # the level-2 plan works out the objective J over the forecast's three demand quantiles and logs it, deciding nothing
+shell   = "0.7.979"  # the fable sub-quota is half the week: KAPPA_FABLE 0.5
 core    = "0.12.825"  # marspot-term: the bytelog tail is read through the shared span reader
 session = "0.11.501"  # marspot-term: settings carry sched.credits (not used by session)

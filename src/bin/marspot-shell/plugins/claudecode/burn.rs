@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use marspot::cc_usage::{CcAccount, CcUsage};
 
 use crate::plugins::LogLevel;
+use crate::plugins::allocation::KAPPA_FABLE;
 
 use super::heads_up::nearly_out;
 use super::quota::{same_model, Room, FIVE_HOUR_SPENT};
@@ -25,10 +26,6 @@ pub(super) const LOOKBACK_S: i64 = 90 * 60;
 pub(super) const MIN_SPAN_S: i64 = 30 * 60;
 /// An account that cannot last this long at its speed is running short.
 pub(super) const SHORT_H: f64 = 2.0;
-/// Fable's cap as a share of the week: one point of Fable is this many
-/// points of the week. Regressed over 32 account-days of the week's
-/// rise on Fable's and on other models' use.
-pub(super) const KAPPA: f64 = 0.528;
 const MAX_SAMPLES: usize = 512;
 /// A reading this much below the one before is a drop, not noise.
 const DROP: f64 = 0.005;
@@ -209,7 +206,7 @@ impl Outlook<'_> {
             for (label, u) in models {
                 let Some(u) = u.filter(|_| same_model(&want, label)) else { continue };
                 let cap = a.model_limits.iter().find(|x| x.label.eq_ignore_ascii_case(label));
-                let speed = self.speeds.per_hour(&a.email, label).or(unknown.map(|u| u.fable / KAPPA)).map(|s| s + added.fable / KAPPA);
+                let speed = self.speeds.per_hour(&a.email, label).or(unknown.map(|u| u.fable / KAPPA_FABLE)).map(|s| s + added.fable / KAPPA_FABLE);
                 window(1.0 - u, cap.and_then(|c| c.reset), speed);
             }
         }

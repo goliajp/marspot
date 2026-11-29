@@ -34,7 +34,7 @@ fn quota_fable_speed_where_none_is_measured_counts_only_the_fable_panes() {
     let plan_opus = plan(&speeds, &rooms, std::slice::from_ref(&a), &profiles, &opus, &HashMap::new(), NOW);
     let h = plan_opus.lasts(1, Some("fable-5"), RHO0);
     // the week: 0.8 / (10 + 1) panes' 0.006 is twelve hours; Fable on its
-    // own would be 0.1 * 0.528 / 0.006, near nine
+    // own would be 0.1 * KAPPA_FABLE / 0.006, over eight
     assert!(h > TARGET_H, "{h}");
 
     let fable: Vec<Taking> = (0..10).map(|sid| (sid, 1u8, Some("fable-5"))).collect();

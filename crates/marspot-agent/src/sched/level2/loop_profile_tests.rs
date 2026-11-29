@@ -9,8 +9,8 @@ use super::loop_world::{Policy, Week, run, run_priced, run_with};
 
 /// The digests of `RUNS` with the planner under balanced and full,
 /// recorded; steady's is `loop_digest_tests::RECORDED`.
-const BALANCED: u64 = 0x091a_0d70_0af8_b166;
-const FULL: u64 = 0xa033_7505_8fc4_13c0;
+const BALANCED: u64 = 0x2e22_2cc4_c95a_f3d7;
+const FULL: u64 = 0x5b12_8157_0a5a_5395;
 
 fn weeks(from: u64, to: u64, policy: Policy, lim: Limits) -> Vec<Week> {
     std::thread::scope(|s| {

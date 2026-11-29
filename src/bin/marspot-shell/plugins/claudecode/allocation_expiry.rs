@@ -83,14 +83,15 @@ mod tests {
         let mut e = Expiry::default();
         assert_eq!(e.note(&acc(0.50, Some(0.0), 1_000_000)), None, "the first reading only starts the cycle");
         assert_eq!(e.note(&acc(0.90, Some(0.10), 1_000_000)), None);
-        // P3 of 2026-11-27: spent with Fable at 18%
+        // P3 of 2026-11-27: spent with Fable at 18%, so half of the 82%
+        // of the window left lapses, all of it taken by other models
         let spent = e.note(&acc(1.0, Some(0.18), 1_000_100)).unwrap();
-        assert!(spent.starts_with("why=spent week_left=0.0 fable_lapsed=43.3 plain_in_phi=43.3 "), "{spent}");
+        assert!(spent.starts_with("why=spent week_left=0.0 fable_lapsed=41.0 plain_in_phi=41.0 "), "{spent}");
         assert_eq!(e.note(&acc(1.0, Some(0.18), 1_000_100)), None, "spent is said once");
         let renewed = e.note(&acc(0.0, Some(0.0), 1_604_800)).unwrap();
-        assert!(renewed.starts_with("why=renewed week_left=0.0 fable_lapsed=43.3 "), "{renewed}");
+        assert!(renewed.starts_with("why=renewed week_left=0.0 fable_lapsed=41.0 "), "{renewed}");
         assert_eq!(e.note(&acc(0.6, Some(0.95), 1_604_800)), None);
         let left = e.note(&acc(0.0, Some(0.0), 2_209_600)).unwrap();
-        assert!(left.starts_with("why=renewed week_left=40.0 fable_lapsed=2.6 plain_in_phi=0.0 "), "{left}");
+        assert!(left.starts_with("why=renewed week_left=40.0 fable_lapsed=2.5 plain_in_phi=0.0 "), "{left}");
     }
 }
