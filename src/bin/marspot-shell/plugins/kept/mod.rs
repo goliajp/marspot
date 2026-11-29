@@ -81,6 +81,10 @@ pub struct KeptPlugin {
     open: HashSet<u64>,
     /// The pane.keep change count last acted on.
     changes: u64,
+    /// The observer's count of walks that found the panes changed, as
+    /// of the last pass: a program coming to the front of a kept pane
+    /// is a reason to look again before any deadline.
+    walks: u64,
     /// Panes the keeper opened in this process.
     opened_here: HashSet<u64>,
     /// Panes the keeper is done starting an agent in, in this process:
@@ -110,6 +114,7 @@ impl Default for KeptPlugin {
             read_at: None,
             open: HashSet::new(),
             changes: crate::pane_control::ops_keep::changes(),
+            walks: crate::observe::changes(),
             opened_here: HashSet::new(),
             started: HashSet::new(),
             left: HashSet::new(),
@@ -210,10 +215,14 @@ impl Plugin for KeptPlugin {
     }
 
     /// Asleep while nothing is kept, or every kept pane runs its agent or is the person's (a pane's
-    /// program ending or its session coming back wakes it).  News or a pane.keep is due on the
-    /// cadence, a moment the registry keeps: one read afresh on every ask is never reached.
+    /// program ending or its session coming back wakes it).  News, a pane.keep, or panes the observer
+    /// saw change while any pane is kept, is due on the cadence, a moment the registry keeps: one
+    /// read afresh on every ask is never reached.
     fn tick_due(&self) -> TickDue {
-        if self.io.as_ref().is_some_and(Io::news) || crate::pane_control::ops_keep::changes() != self.changes {
+        if self.io.as_ref().is_some_and(Io::news)
+            || crate::pane_control::ops_keep::changes() != self.changes
+            || (!self.rows.is_empty() && crate::observe::changes() != self.walks)
+        {
             return TickDue::Cadence;
         }
         self.next.map_or(TickDue::Event, TickDue::At)
@@ -240,6 +249,7 @@ impl KeptPlugin {
     /// A tick: what the keeper's thread found, then one pass.
     fn look(&mut self, host: &dyn PluginHost, obs: &Observation) {
         let Some(io) = &self.io else { return };
+        self.walks = crate::observe::changes();
         io.take_news();
         io.reread(false);
         let changes = crate::pane_control::ops_keep::changes();
