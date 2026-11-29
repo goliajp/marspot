@@ -123,7 +123,7 @@ impl HelperService for Service {
             return Err(Reject::new(ErrorCode::BadRequest, format!("{cwd} is not a directory")));
         }
         let mode = launch::mode_of(a.mode.as_deref());
-        let boxed = (a.isolation == Isolation::Container).then(|| container::check(a, &cwd)).transpose()?;
+        let boxed = (a.isolation == Isolation::Container).then(|| container::check(a, named, &cwd)).transpose()?;
         let (account, stop_at) = match &boxed {
             Some(b) => (b.account.clone(), None),
             None => launch::pick_account(a.agent, a.profile, a.model.as_deref(), launch::want_of(a, named))?,

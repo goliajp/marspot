@@ -42,7 +42,7 @@ fn renewing(week_used: f64, hours: f64) -> Room {
 
 /// `choose` on `a` read as the core reads rooms, with `placed`.
 fn pick(agent: Agent, homes: &[(u8, PathBuf)], a: &Accounts, model: Option<&str>, placed: &mut Placed, now: i64) -> Pick {
-    choose(agent, homes, a, &rooms_scene(&a.rooms, &a.resets, model, now), model, &Want::default(), placed, now, None)
+    choose(agent, homes, a, &rooms_scene(&a.rooms, &a.resets, model, now), model, &Want::new(super::HELPER_HOURS, true), placed, now, None)
 }
 
 fn number(p: &Pick) -> u8 {

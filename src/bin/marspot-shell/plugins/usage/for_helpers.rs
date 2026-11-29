@@ -27,7 +27,7 @@ pub(in crate::plugins) use text::{earliest_text, no_account_text, recoveries_tex
 use text::recoveries;
 #[path = "for_helpers_gate.rs"]
 mod gate;
-pub(in crate::plugins) use gate::{Want, reading_now};
+pub(in crate::plugins) use gate::{HELPER_HOURS, Want, reading_now};
 
 /// The account a helper is started on.
 #[derive(Debug, Clone, PartialEq)]
@@ -236,7 +236,7 @@ pub(in crate::plugins) fn claude_all_refused(model: Option<&str>) -> Option<Vec<
     let (accounts, usage) = helper_pick::claude_accounts(&numbers, now);
     let scene = helper_pick::claude_scene(&numbers, &accounts.rooms, usage.as_ref(), now);
     let model = feed_model(Agent::Claude, model);
-    match choose(Agent::Claude, &homes, &accounts, &scene, model.as_deref(), &Want::default(), &mut Placed::default(), now, None) {
+    match choose(Agent::Claude, &homes, &accounts, &scene, model.as_deref(), &Want::new(HELPER_HOURS, true), &mut Placed::default(), now, None) {
         Pick::NoAccount(r) => Some(r),
         Pick::Account(_) => None,
     }

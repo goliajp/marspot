@@ -98,8 +98,10 @@ fn read(agent: AgentKind, home: &Path, within: Duration) -> Option<Login> {
 }
 
 /// The account for a helper of `agent` (claude or codex) of `budget_min`
-/// on `model`, and its login.
-pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, budget_min: u32, until: Instant) -> Result<(Account, Login), Reject> {
+/// on `model`, and its login.  `named`: the caller named the model; one
+/// filled in for it gives way to the ordinary pick where no account can
+/// take it.
+pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, named: bool, budget_min: u32, until: Instant) -> Result<(Account, Login), Reject> {
     let name = agent.as_str();
     let mut homes = homes(agent);
     if let Some(n) = asked {
@@ -119,7 +121,7 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, bud
     let account = match homes.first() {
         None => return Err(none()),
         Some((n, home)) if asked.is_some() || *n == 0 => Account { n: *n, home: home.clone() },
-        Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model, for_helpers::Want { hours: f64::from(budget_min) / 60.0, ..Default::default() }) {
+        Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model, for_helpers::Want::new(f64::from(budget_min) / 60.0, named)) {
             Pick::Account(a) => Account { n: a.number, home: a.dir },
             Pick::NoAccount(r) => {
                 let what = model.unwrap_or("the default model");

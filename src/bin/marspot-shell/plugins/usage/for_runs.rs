@@ -73,7 +73,7 @@ pub(crate) fn pick(a: &AccountPickArgs) -> Result<Value, Reject> {
     let agent = if a.agent == "codex" { Agent::Codex } else { Agent::Claude };
     let stop_at = a.stop_at.map(|p| f64::from(p.min(95)) / 100.0);
     let (picked, prefer) = in_batch(&BATCH, batch_key(a).as_deref(), now_ms(), |prefer| {
-        for_helpers::pick_account(agent, Some(&a.model), Want { hours: RUN_H, stop_at, prefer, ..Want::default() })
+        for_helpers::pick_account(agent, Some(&a.model), Want { stop_at, prefer, ..Want::new(RUN_H, true) })
     });
     match picked {
         Pick::Account(acct) => {

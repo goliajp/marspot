@@ -62,7 +62,7 @@ pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&s
 /// its stop where it names one (95% at most), and whether its caller
 /// named the model (`named`) or it was filled in for it.
 pub(super) fn want_of(a: &HelperStartArgs, named: bool) -> Want {
-    Want { hours: f64::from(a.budget_minutes) / 60.0, stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), named, ..Want::default() }
+    Want { stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), ..Want::new(f64::from(a.budget_minutes) / 60.0, named) }
 }
 
 /// The call with a model filled in, when it asked for none and the

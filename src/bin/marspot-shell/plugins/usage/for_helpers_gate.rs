@@ -34,12 +34,16 @@ pub(in crate::plugins) struct Want {
     pub named: bool,
 }
 
-impl Default for Want {
-    fn default() -> Self {
-        let hours = f64::from(marspot_peer::control::request::helper::DEFAULT_BUDGET_MIN) / 60.0;
-        Want { hours, stop_at: None, prefer: None, claimable: Vec::new(), named: true }
+impl Want {
+    /// `hours` of work on a model the caller `named` or one filled in
+    /// for it; no stop, no batch.
+    pub fn new(hours: f64, named: bool) -> Want {
+        Want { hours, stop_at: None, prefer: None, claimable: Vec::new(), named }
     }
 }
+
+/// A helper's default budget, hours.
+pub(in crate::plugins) const HELPER_HOURS: f64 = marspot_peer::control::request::helper::DEFAULT_BUDGET_MIN as f64 / 60.0;
 
 /// Every account judged, and the scene with only those that fit.
 #[derive(Debug)]
