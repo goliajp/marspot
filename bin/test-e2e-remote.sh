@@ -121,9 +121,24 @@ REMOTE_PIDF="/tmp/marspot-e2e-$RUN_ID.pgid"
 LOCK_LOCAL="/tmp/marspot-e2e-remote.$REMOTE_NAME.lock.d"
 
 SUITES=("$@")
-(( ${#SUITES[@]} )) || SUITES=("${DEFAULT_SUITES[@]}")
+DEFAULT_RUN=0
+(( ${#SUITES[@]} )) || { SUITES=("${DEFAULT_SUITES[@]}"); DEFAULT_RUN=1; }
 # shellcheck source=bin/_e2e-suites.sh
 source "$ROOT/bin/_e2e-suites.sh"
+# The suites that must have the host to themselves are left out of the
+# default run unless E2E_EXCLUSIVE names them: run beside another job
+# their reading of the Dock cannot be judged.
+if (( DEFAULT_RUN )); then
+  KEPT=()
+  for suite in "${SUITES[@]}"; do
+    if runs_alone "$ROOT/bin/$suite" && [[ " ${E2E_EXCLUSIVE:-} " != *" $suite "* ]]; then
+      echo "==> $suite runs alone (E2E_EXCLUSIVE=\"$suite\" bin/test-e2e-remote.sh $suite); left out of the default run" >&2
+    else
+      KEPT+=("$suite")
+    fi
+  done
+  SUITES=("${KEPT[@]}")
+fi
 # shellcheck source=bin/_lock-mark.sh
 source "$ROOT/bin/_lock-mark.sh"
 # a hold's note in `bench-lock status`: ours, lasting E2E_UNTIL or its limit

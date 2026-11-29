@@ -47,6 +47,14 @@ keeps_dock_tile() {
   esac
 }
 
+# runs_alone FILE: the suite in FILE carries the line
+#   # e2e-alone: why
+# and runs only with the host to itself (E2E_EXCLUSIVE), never in the
+# default run beside other jobs.
+runs_alone() {
+  grep -qE '^# e2e-alone: [^[:space:]]' "${1:?suite file}"
+}
+
 # dock_tiles_max FILE: the most tiles of its own the Dock may hold at once
 # while the suite in FILE runs, from its one line
 #   # e2e-dock-tiles-max: N  why N
