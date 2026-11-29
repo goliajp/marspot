@@ -174,8 +174,15 @@ pub(crate) fn with_zsh(sandbox: &mut marspot_term::test_env::StateSandbox) -> Se
     let shell = marspot_term::test_env::shell_without_rc_files(sandbox.dir.path(), "/bin/zsh");
     sandbox.env.set("SHELL", &shell);
     let s = Session::spawn(bin(), COLS, ROWS);
-    wait(10.0, "the shell's prompt", || s.try_screen_and_cursor(COLS, ROWS).is_some_and(|(_, (c, _))| c > 0));
+    wait_for_zle(&s);
     s
+}
+
+/// Until zle is reading keys.  The prompt alone is not enough: zle turns
+/// bracketed paste on in a write of its own after drawing it, so a
+/// position taken at the prompt can still have output coming.
+pub(crate) fn wait_for_zle(s: &Session) {
+    wait(10.0, "zle to read keys", || s.reader.read_settled(&mut Vec::new(), &mut Vec::new()).is_some_and(|f| f.bracketed_paste()));
 }
 
 pub(crate) fn bin() -> &'static Path {
