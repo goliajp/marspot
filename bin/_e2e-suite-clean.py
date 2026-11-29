@@ -308,9 +308,9 @@ def check(d, before, lrc, lout, me, most, prefixes):
     n = lambda k: len(c[k]) if k in c else "?"
     print("after:  fg=%s persistent=%s recent=%s" % (c.get("fg", "?"), n("persistent"), n("recent")))
     under = lambda p: any(strip(p).startswith(x) for x in prefixes)
-    fg.check(b, c, recs, read(d, "ps.txt"), me, lambda p: under(p) or ours(p), left, unread)
-    tiles_check(b, c, left, unread)
     kind, why = window(d, b, me)
+    fg.check(b, c, recs, read(d, "ps.txt"), me, lambda p: under(p) or ours(p), kind, left, wide, unread)
+    tiles_check(b, c, left, unread)
     fg_same = "fg_set" in b and "fg_set" in c and json.loads(b["fg_set"]) == c["fg_set"]
     dock.probe_check(d, b, read, kind, fg_same, left, unread)
     dock.log_check(d, b, read, most, kind, left, unread)
