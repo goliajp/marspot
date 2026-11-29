@@ -89,9 +89,12 @@ impl Worker {
         job
     }
 
-    /// The release of `sid`'s move by `codex`, if that is the move marked.
+    /// The release of `sid`'s move by `codex`, unless another move is
+    /// marked.  No mark at all is still this move's: the old home can let
+    /// go of the thread before the op ends the TUI, and the refresh that
+    /// sees it unbinds the pane and takes the mark with it.
     fn release_of(&mut self, sid: u64, codex: ProcId) -> Option<&mut Release> {
-        let ours = self.moves.marked.get(&sid).is_some_and(|m| m.codex == codex);
+        let ours = self.moves.marked.get(&sid).is_none_or(|m| m.codex == codex);
         self.moves.releases.get_mut(&sid).filter(|_| ours)
     }
 

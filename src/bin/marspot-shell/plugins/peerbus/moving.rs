@@ -213,13 +213,15 @@ impl Worker {
             self.moves.marked.remove(&sid);
             return Verdict::Held(h);
         }
+        // read while still subscribed: after the unsubscribe the daemon
+        // may unload the thread and its goal with it
+        let goal = self.goal_of(sid, &home, &thread);
         // the daemon unloads a session only once nobody is subscribed
         // to it, so this goes now, not when the binding does
         self.unsubscribe(&home, &thread);
         if let Some(b) = self.bindings.get_mut(&sid) {
             b.stop_hearing();
         }
-        let goal = self.goal_of(sid, &home, &thread);
         self.moves.go_on.insert(sid, (codex, Instant::now(), goal));
         let released = self.watch_release(sid, &home, &thread);
         Verdict::Go { thread, home, released: Released(released) }

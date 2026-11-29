@@ -32,9 +32,12 @@ pub(crate) fn post(sid: u64, codex: ProcId, h: Option<Held>) {
     q.push((sid, codex, h));
 }
 
-/// The objective of a goal answer, `None` for no goal.
+/// The objective of a goal answer, `None` for no goal or one that is not
+/// active: a set goal is active in the new home, and a paused or done one
+/// would start turns there that it never started in the old.
 pub(in crate::plugins::peerbus) fn objective(r: &Value) -> Option<String> {
-    r.get("goal").and_then(|g| g.str_at("objective")).filter(|o| !o.is_empty()).map(str::to_string)
+    let g = r.get("goal").filter(|g| g.str_at("status") == Some("active"))?;
+    g.str_at("objective").filter(|o| !o.is_empty()).map(str::to_string)
 }
 
 impl Worker {
@@ -84,7 +87,12 @@ mod tests {
         let r = parse(r#"{"goal":{"objective":"ship the parser","status":"active","tokensUsed":12}}"#).unwrap();
         assert_eq!(objective(&r).as_deref(), Some("ship the parser"));
         assert_eq!(objective(&parse(r#"{"goal":null}"#).unwrap()), None);
-        assert_eq!(objective(&parse(r#"{"goal":{"objective":""}}"#).unwrap()), None);
+        assert_eq!(objective(&parse(r#"{"goal":{"objective":"","status":"active"}}"#).unwrap()), None);
         assert_eq!(objective(&parse(r#"{}"#).unwrap()), None);
+        for s in ["paused", "complete", "budgetLimited", ""] {
+            let r = parse(&format!(r#"{{"goal":{{"objective":"ship","status":"{s}"}}}}"#)).unwrap();
+            assert_eq!(objective(&r), None, "{s}");
+        }
+        assert_eq!(objective(&parse(r#"{"goal":{"objective":"ship"}}"#).unwrap()), None, "no status");
     }
 }

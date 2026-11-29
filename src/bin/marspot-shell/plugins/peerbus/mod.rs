@@ -44,6 +44,8 @@ mod madcawl_host_tests;
 mod madcawl_host_proc;
 mod mcp_servers;
 pub(crate) mod moving;
+#[cfg(test)]
+mod moving_carry_tests;
 mod moving_checks;
 mod moving_release;
 #[cfg(test)]
