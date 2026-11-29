@@ -50,6 +50,7 @@ impl Request {
                 put(&mut a, "cols", o.cols as i64);
                 put(&mut a, "rows", o.rows as i64);
                 put_opt(&mut a, "command", &o.command);
+                put_opt(&mut a, "name", &o.name);
             }
             Op::Send(s) => {
                 put(&mut a, "target", s.target.as_str());
@@ -95,6 +96,10 @@ impl Request {
                 put(&mut a, "parent", parent.as_deref().map_or(Value::Null, Value::from));
             }
             Op::Close { target } => put(&mut a, "target", target.as_str()),
+            Op::Name { target, name } => {
+                put(&mut a, "target", target.as_str());
+                put(&mut a, "name", name.as_deref().unwrap_or(""));
+            }
             Op::Audit { limit } => put(&mut a, "limit", *limit as i64),
         }
         let mut top = vec![("v".to_string(), Value::from(VERSION)), ("op".to_string(), self.op.name().into())];

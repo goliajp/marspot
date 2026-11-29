@@ -55,11 +55,26 @@ fn pane_control_limits_are_clamped() {
 }
 
 #[test]
+fn pane_control_a_pane_name_is_checked_where_it_comes_in() {
+    let r = parse(r#"{"op":"pane.name","args":{"target":"spg","name":"cto"}}"#).unwrap();
+    assert_eq!(r.op, Op::Name { target: "spg".into(), name: Some("cto".into()) });
+    assert!(!r.op.is_read_only() && r.op.name() == "pane.name");
+    let cleared = parse(r#"{"op":"pane.name","args":{"target":"spg","name":""}}"#).unwrap();
+    assert_eq!(cleared.op, Op::Name { target: "spg".into(), name: None });
+    for bad in [r#"{"op":"pane.name","args":{"target":"spg"}}"#, r#"{"op":"pane.name","args":{"target":"spg","name":"codex"}}"#, r#"{"op":"pane.name","args":{"target":"spg","name":"a b"}}"#] {
+        assert_eq!(code_of(bad), ErrorCode::BadRequest, "{bad}");
+    }
+    assert_eq!(code_of(r#"{"op":"pane.open","args":{"name":"99"}}"#), ErrorCode::BadRequest);
+    let Op::Open(o) = parse(r#"{"op":"pane.open","args":{"name":"cto"}}"#).unwrap().op else { panic!() };
+    assert_eq!(o.name.as_deref(), Some("cto"));
+}
+
+#[test]
 fn pane_control_every_request_round_trips() {
     let reqs = [
         Op::List,
-        Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: false, parent: Some("self".into()), cols: 90, rows: 30, command: Some("ls".into()) }),
-        Op::Open(OpenArgs { cwd: None, shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None }),
+        Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: false, parent: Some("self".into()), cols: 90, rows: 30, command: Some("ls".into()), name: None }),
+        Op::Open(OpenArgs { cwd: None, shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None, name: None }),
         Op::Send(SendArgs { target: "spg#1".into(), input: Input::Text { text: "a\nb".into(), enter: false }, force: true }),
         Op::Send(SendArgs { target: "1".into(), input: Input::Keys(vec!["ctrl-c".into(), "up".into()]), force: false }),
         Op::Send(SendArgs { target: "1".into(), input: Input::Bytes(vec![0, 27, 255]), force: false }),
@@ -72,6 +87,8 @@ fn pane_control_every_request_round_trips() {
         Op::Parent { target: "x".into(), parent: Some("y".into()) },
         Op::Parent { target: "x".into(), parent: None },
         Op::Close { target: "x".into() },
+        Op::Name { target: "x".into(), name: Some("cto".into()) },
+        Op::Name { target: "x".into(), name: None },
         Op::Audit { limit: 7 },
         Op::HelperList { all: true },
         Op::HelperStop(HelperStop::All),

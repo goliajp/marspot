@@ -88,7 +88,7 @@ impl Drop for Panes {
 }
 
 fn open(new_window: bool, parent: Option<String>, command: Option<String>) -> Result<String, String> {
-    let a = OpenArgs { cwd: std::env::var("HOME").ok(), shadow: !new_window, new_window, parent, cols: 120, rows: 40, command };
+    let a = OpenArgs { cwd: std::env::var("HOME").ok(), shadow: !new_window, new_window, parent, cols: 120, rows: 40, command, name: None };
     let v = ask(Op::Open(a))?;
     v.get("id").and_then(Value::i64).map(|n| n.to_string()).ok_or_else(|| "the pane was opened with no id".into())
 }

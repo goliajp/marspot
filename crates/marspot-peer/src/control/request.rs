@@ -32,6 +32,8 @@ pub enum Op {
     /// where it is shown.
     Parent { target: String, parent: Option<String> },
     Close { target: String },
+    /// Name `target` (`None`: by its directory again).
+    Name { target: String, name: Option<String> },
     Audit { limit: u32 },
     HelperStart(HelperStartArgs),
     /// `all`: every helper, not only the caller's.
@@ -54,6 +56,8 @@ pub struct OpenArgs {
     pub cols: u16,
     pub rows: u16,
     pub command: Option<String>,
+    /// The name it is given as it opens.
+    pub name: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +147,7 @@ impl Op {
             Op::Place { .. } => "pane.place",
             Op::Parent { .. } => "pane.parent",
             Op::Close { .. } => "pane.close",
+            Op::Name { .. } => "pane.name",
             Op::Audit { .. } => "pane.audit",
             Op::HelperStart(_) => "helper.start",
             Op::HelperList { .. } => "helper.list",
@@ -252,6 +257,7 @@ pub fn parse(line: &str) -> Result<Request, Reject> {
         },
         "pane.parent" => Op::Parent { target: a.target()?, parent: a.str("parent")? },
         "pane.close" => Op::Close { target: a.target()? },
+        "pane.name" => pane::name(&a)?,
         "pane.audit" => Op::Audit { limit: a.uint("limit")?.map_or(50, |n| n.clamp(1, 1000) as u32) },
         "helper.start" => Op::HelperStart(helper::start(&a)?),
         "helper.list" => Op::HelperList { all: a.bool("all", false)? },
@@ -273,6 +279,9 @@ pub fn parse(line: &str) -> Result<Request, Reject> {
 #[path = "request_args.rs"]
 mod args;
 use args::{input, open, run_command, wait};
+
+#[path = "request_pane.rs"]
+mod pane;
 
 #[path = "request_helper.rs"]
 pub mod helper;

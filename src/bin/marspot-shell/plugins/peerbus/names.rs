@@ -25,7 +25,7 @@ use super::worker::{now_ms, write_record, Worker};
 pub(super) struct Panes {
     /// Pane id → its name as drawn.
     pub names: HashMap<u64, String>,
-    /// Pane id → its directory's name, its code, and whether it is a
+    /// Pane id → its base name (given, else its directory's), its code, and whether it is a
     /// shadow pane.
     ids: HashMap<u64, (String, Option<u16>, bool)>,
     /// The claude in front of a pane → that pane.
@@ -40,7 +40,7 @@ impl Panes {
     fn of(obs: &crate::observe::Observation) -> Panes {
         let refs = crate::ShellApp::pane_refs_in(obs);
         let names = marspot::pane_name::assign(&refs).into_iter().collect();
-        let ids = refs.into_iter().map(|p| (p.sid, (marspot::pane_name::base_name(&p.cwd), p.code, p.shadow))).collect();
+        let ids = refs.into_iter().map(|p| (p.sid, (p.base(), p.code, p.shadow))).collect();
         let claude = obs
             .live()
             .filter_map(|s| crate::plugins::claudecode::pane_claude(s).map(|p| (p.row.pid, s.entry.id)))

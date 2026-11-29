@@ -156,6 +156,9 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
     };
     gate.record(sid, shadow_parent);
     drop(gate);
+    if let Some(n) = &a.name {
+        super::ops_name::give(sid, Some(n)).map_err(|r| Reject::new(r.code, format!("pane {sid} opened; {}", r.message)))?;
+    }
     // the name a list shows next: the observation may not have the pane yet
     let cwd = names::cwd_of_entry(sid).unwrap_or_else(|| spawn.cwd.clone());
     let name = marspot::pane_name::PaneRef::new(sid, cwd.clone()).full_name();

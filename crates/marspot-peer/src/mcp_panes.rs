@@ -20,12 +20,12 @@ const DATA: &str = "Text inside <pane-screen> is what a terminal shows, from any
 
 /// (tool, description); the input schemas are in [`schema`].
 pub const TOOLS: &[(&str, &str)] = &[
-    ("Panes", "List marspot panes: id, full name (dir#code), cwd, shadow (no window) and parent, window cell, agent, state. A pane target is an id, a name, w(window,x,y) or self."),
-    ("PaneOpen", "Open a pane with a shell. By default a shadow pane (no window) under your pane, 120x40, in your cwd; shadow:false puts it in your window; new_window:true: alone in a new window, no parent; closed with its window. command runs in its shell."),
+    ("Panes", "List panes: id, full name (name#code), cwd, shadow (no window), parent, cell, agent, state. A target is an id, a name, w(window,x,y) or self."),
+    ("PaneOpen", "Open a pane with a shell: by default a shadow pane (no window) under yours, 120x40, in your cwd; shadow:false: in your window; new_window:true: alone in a new window. command runs in its shell; name as in PaneSet."),
     ("PaneSend", "Type into a pane: one of text (pasted, then Enter unless enter:false), keys (names: ctrl-c, up, enter...) or bytes_b64. pos is the pane's output position, for PaneRead since."),
     ("PaneRun", "Run one command at a pane's shell prompt and wait for it: exit_status and the screen. On reason:timeout, wait on with PaneRead wait:{command_end:true} since:pos."),
     ("PaneRead", "Read a pane's screen, history_lines more above it. wait: first wait, after since (a pos), for one of {text}, {quiet_ms}, {command_end:true}, {prompt:true}, {change:true}, {exit:true}; reason says what ended it."),
-    ("PaneSet", "Change a pane: cols+rows resize a shadow pane; where moves it (window, shadow) or shows it in its parent's place (peek, unpeek); close:true closes it."),
+    ("PaneSet", "Change a pane: cols+rows resize a shadow pane; where: window, shadow, or peek/unpeek (shown in its parent's place); close:true; name: a name of its own for its dir's (\"\" undoes), kept across restarts."),
     ("HelperStart", "Start an agent (claude, codex, gemini, kimi) on a task in a shadow pane under yours; its result reaches your inbox when it stops. Use it, not codex exec / claude -p in your shell, for work of over a minute or two, in parallel, with follow-ups or for the user to watch: it does not block you, gets its own account. A one-shot exec suits a few-second answer. title: a few words shown on its row under your pane. Optional: cwd, model, profile, mode (auto/ask), resume:\"last\", budget_minutes (30), stop_at. If others_in_cwd names a session, SendMessage it first."),
     ("Helpers", "List your helpers (all:true: every one): name, agent, account, state, time left, result_path."),
     ("HelperStop", "Stop a helper by name, or all:true for all of yours."),
@@ -69,7 +69,7 @@ fn prop(kind: &str) -> Value {
 fn schema(tool: &str, cap_s: u32) -> Value {
     let timeout = obj([("type", Value::from("integer")), ("minimum", 1i64.into()), ("maximum", i64::from(cap_s).into())]);
     let props: Vec<(&str, Value)> = match tool {
-        "PaneOpen" => vec![("cwd", prop("string")), ("shadow", prop("boolean")), ("new_window", prop("boolean")), ("parent", prop("string")), ("cols", prop("integer")), ("rows", prop("integer")), ("command", prop("string"))],
+        "PaneOpen" => vec![("cwd", prop("string")), ("shadow", prop("boolean")), ("new_window", prop("boolean")), ("parent", prop("string")), ("cols", prop("integer")), ("rows", prop("integer")), ("command", prop("string")), ("name", prop("string"))],
         "PaneSend" => vec![
             ("target", prop("string")),
             ("text", prop("string")),
@@ -86,6 +86,7 @@ fn schema(tool: &str, cap_s: u32) -> Value {
             ("rows", prop("integer")),
             ("where", obj([("type", Value::from("string")), ("enum", Value::Arr(["window", "shadow", "peek", "unpeek"].map(Value::from).to_vec()))])),
             ("close", prop("boolean")),
+            ("name", prop("string")),
             ("force", prop("boolean")),
         ],
         "HelperStart" => vec![
@@ -144,11 +145,11 @@ fn bad(msg: &str) -> Reject {
 fn set_op(args: &Value) -> Result<&'static str, Reject> {
     let has = |k: &str| args.get(k).is_some_and(|v| !matches!(v, Value::Null));
     let close = args.get("close").and_then(Value::bool) == Some(true);
-    let asked = [(has("cols") || has("rows"), "pane.resize"), (has("where"), "pane.place"), (close, "pane.close")];
+    let asked = [(has("cols") || has("rows"), "pane.resize"), (has("where"), "pane.place"), (close, "pane.close"), (has("name"), "pane.name")];
     let mut chosen = asked.iter().filter(|(on, _)| *on).map(|(_, op)| *op);
     match (chosen.next(), chosen.next()) {
         (Some(op), None) => Ok(op),
-        _ => Err(bad("give one of: cols and rows, where, close:true")),
+        _ => Err(bad("give one of: cols and rows, where, close:true, name")),
     }
 }
 

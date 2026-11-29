@@ -1,7 +1,8 @@
 //! What a pane is called, and how to say which one you mean.
 //!
-//! Panes are not named by anyone.  A pane's base name is its working
-//! directory's last component, and every pane has a four-digit code
+//! A pane's base name is the name it was given over the control socket
+//! (`marspot_term::pane_names`), else its working directory's last
+//! component, and every pane has a four-digit code
 //! that stays with it for life (`marspot_term::pane_code`); together
 //! they are its full name, `spg#3381`.
 //!
@@ -27,27 +28,34 @@ pub struct PaneRef {
     /// A shadow pane: not drawn in any window, usually a helper in its
     /// parent's directory.
     pub shadow: bool,
+    /// The name it was given, if any; its directory names it otherwise.
+    pub name: Option<String>,
 }
 
 impl PaneRef {
     pub fn new(sid: u64, cwd: impl Into<String>) -> Self {
-        Self { sid, cwd: cwd.into(), code: marspot_term::pane_code::code_for(sid).ok(), shadow: false }
+        Self { sid, cwd: cwd.into(), code: marspot_term::pane_code::code_for(sid).ok(), shadow: false, name: marspot_term::pane_names::name_of(sid) }
     }
 
     /// As `new`, with the code only if already known: touches no file.
     pub fn known(sid: u64, cwd: impl Into<String>) -> Self {
-        Self { sid, cwd: cwd.into(), code: marspot_term::pane_code::known(sid), shadow: false }
+        Self { sid, cwd: cwd.into(), code: marspot_term::pane_code::known(sid), shadow: false, name: marspot_term::pane_names::known(sid) }
     }
 
     pub fn with_shadow(self, shadow: bool) -> Self {
         Self { shadow, ..self }
     }
 
+    /// The name it was given, else its directory's.
+    pub fn base(&self) -> String {
+        self.name.clone().unwrap_or_else(|| base_name(&self.cwd))
+    }
+
     /// `base#code`.
     pub fn full_name(&self) -> String {
         match self.code {
-            Some(code) => format!("{}#{code}", base_name(&self.cwd)),
-            None => base_name(&self.cwd),
+            Some(code) => format!("{}#{code}", self.base()),
+            None => self.base(),
         }
     }
 }
@@ -58,7 +66,7 @@ impl PaneRef {
 /// asking whether a base is shared: a helper opened in its parent's
 /// directory must not turn the parent's `spg` into `spg#3381`.
 pub fn assign(panes: &[PaneRef]) -> Vec<(u64, String)> {
-    let bases: Vec<String> = panes.iter().map(|p| base_name(&p.cwd)).collect();
+    let bases: Vec<String> = panes.iter().map(PaneRef::base).collect();
     let shown = |base: &String| panes.iter().zip(&bases).filter(|(p, b)| !p.shadow && *b == base).count();
     panes
         .iter()
@@ -85,7 +93,7 @@ pub fn base_name(cwd: &str) -> String {
 /// the candidates by full name.  Guessing is never an option here; the
 /// cost of guessing wrong is text typed into someone else's session.
 pub fn resolve(target: &str, panes: &[PaneRef], kind_of: impl Fn(u16) -> Option<String>) -> Result<u64, String> {
-    let bases: Vec<String> = panes.iter().map(|p| base_name(&p.cwd)).collect();
+    let bases: Vec<String> = panes.iter().map(PaneRef::base).collect();
     let kinds: Vec<Option<String>> = panes.iter().map(|p| p.code.and_then(&kind_of)).collect();
     let targets: Vec<Target> = (0..panes.len()).map(|i| Target { base: &bases[i], code: panes[i].code, kind: kinds[i].as_deref(), shadow: panes[i].shadow }).collect();
     match marspot_peer::resolve::resolve(target, &targets) {
@@ -99,7 +107,7 @@ mod tests {
     use super::*;
 
     fn pane(sid: u64, cwd: &str, code: u16) -> PaneRef {
-        PaneRef { sid, cwd: cwd.into(), code: Some(code), shadow: false }
+        PaneRef { sid, cwd: cwd.into(), code: Some(code), shadow: false, name: None }
     }
 
     fn name_of(panes: &[PaneRef], sid: u64) -> String {
@@ -233,7 +241,59 @@ mod tests {
         assert_eq!(base_name("/"), "?");
         assert_eq!(base_name(""), "?");
         assert_eq!(base_name("/w/c#-notes"), "c--notes");
-        let uncoded = PaneRef { sid: 1, cwd: "/w/spg".into(), code: None, shadow: false };
+        let uncoded = PaneRef { sid: 1, cwd: "/w/spg".into(), code: None, shadow: false, name: None };
         assert_eq!(uncoded.full_name(), "spg");
+    }
+
+    fn named(sid: u64, cwd: &str, code: u16, name: &str) -> PaneRef {
+        PaneRef { name: Some(name.into()), ..pane(sid, cwd, code) }
+    }
+
+    #[test]
+    fn a_given_name_stands_in_for_the_directory() {
+        let ps = vec![named(10, "/w/roles/cto", 4145, "chief"), pane(11, "/w/chief", 2000), pane(12, "/w/marspot", 3000)];
+        assert_eq!(name_of(&ps, 10), "chief#4145");
+        assert_eq!(name_of(&ps, 11), "chief#2000", "a pane named after another's directory shares its base");
+        assert_eq!(name_of(&ps, 12), "marspot");
+        let e = resolve("chief", &ps, no_agents).unwrap_err();
+        assert!(e.contains("chief#2000") && e.contains("chief#4145"), "{e}");
+        assert_eq!(resolve("chief#4145", &ps, no_agents), Ok(10));
+        assert!(resolve("cto", &ps, no_agents).is_err(), "the directory no longer names it");
+        let alone = vec![named(10, "/w/roles/cto", 4145, "chief"), pane(12, "/w/marspot", 3000)];
+        assert_eq!(name_of(&alone, 10), "chief");
+        let claude = |code: u16| (code == 4145).then(|| "claude".to_string());
+        assert_eq!(resolve("claude:chief", &alone, claude), Ok(10));
+    }
+
+    #[test]
+    fn two_panes_given_one_name_both_show_their_codes() {
+        let ps = vec![named(1, "/a", 1111, "cto"), named(2, "/b", 2222, "cto")];
+        assert_eq!((name_of(&ps, 1), name_of(&ps, 2)), ("cto#1111".to_string(), "cto#2222".to_string()));
+        let e = resolve("cto", &ps, no_agents).unwrap_err();
+        assert!(e.contains("cto#1111") && e.contains("cto#2222"), "{e}");
+        assert_eq!(resolve("cto#2222", &ps, no_agents), Ok(2));
+    }
+
+    /// A core of a build before names, or one that cannot read a row,
+    /// draws the directory's name; the full name it shows still reaches
+    /// the pane through a shell that knows the name, by its code.
+    #[test]
+    fn a_core_that_cannot_read_a_name_shows_the_directory_and_its_name_still_reaches_the_pane() {
+        let _sandbox = marspot_term::test_env::sandbox_state_dir();
+        marspot_term::pane_names::set(41, Some("cto")).unwrap();
+        let file = marspot_term::paths::state_root().join("pane-names");
+        let mut text = std::fs::read_to_string(&file).unwrap();
+        text.push_str("42\ta name of a later build\n");
+        std::fs::write(&file, text).unwrap();
+        marspot_term::pane_names::refresh();
+        let new = vec![PaneRef::new(41, "/w/roles/x"), PaneRef::new(42, "/w/fin")];
+        assert_eq!((new[0].base(), new[1].base()), ("cto".into(), "fin".into()), "a row this build cannot read names nothing");
+        // a core without names builds its panes from the directory alone
+        let old: Vec<PaneRef> = new.iter().map(|p| PaneRef { name: None, ..p.clone() }).collect();
+        let shown = name_of(&old, 41);
+        assert_eq!(shown, "x", "the old core draws the directory");
+        let code = new[0].code.expect("a code");
+        assert_eq!(resolve(&format!("x#{code}"), &new, no_agents), Ok(41), "x#{code} as the old core shows it");
+        assert_eq!(resolve("cto", &new, no_agents), Ok(41));
     }
 }

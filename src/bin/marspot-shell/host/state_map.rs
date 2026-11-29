@@ -139,6 +139,8 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("pane-codes", Draft, "marspot_term::pane_code", "one row per pane", true),
     // every binary that hands out pane codes takes it
     e("pane-codes.lock", Runtime, "marspot_term::pane_code", "lock", true),
+    e("pane-names", Draft, "marspot_term::pane_names (L1 pane.name; L2 draws it)", "256 rows", true),
+    e("pane-names.lock", Runtime, "marspot_term::pane_names", "lock", true),
     e("pane-state-clock.tsv", Draft, "L1 pane_status", "one row per pane", true),
     e("autorun.tsv", UserConfig, "L1 cli_socket (autorun switch)", "one row per directory", true),
     e("system-theme", Derived, "marspot_term::system_theme (L1)", "one word", true),

@@ -14,7 +14,7 @@ use super::super::{MainCmd, ops_pane};
 use super::{ctx, entry, hub_at, temp};
 
 fn new_window() -> OpenArgs {
-    OpenArgs { cwd: None, shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None }
+    OpenArgs { cwd: None, shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None, name: None }
 }
 
 #[test]

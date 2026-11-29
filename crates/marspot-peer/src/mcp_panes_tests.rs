@@ -65,6 +65,8 @@ fn mcp_pane_args_pass_through_unchanged() {
         ("PaneSet", "pane.resize", r#"{"target":"spg","cols":100,"rows":30}"#),
         ("PaneSet", "pane.place", r#"{"target":"spg","where":"peek"}"#),
         ("PaneSet", "pane.close", r#"{"target":"spg","close":true}"#),
+        ("PaneSet", "pane.name", r#"{"target":"spg","name":"cto"}"#),
+        ("PaneSet", "pane.name", r#"{"target":"spg","name":""}"#),
     ];
     for (tool, op, a) in cases {
         assert_eq!(request_for(tool, &args(a), Some("th-1"), 295).unwrap(), direct(op, Some("th-1"), a), "{tool} {a}");

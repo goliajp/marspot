@@ -104,7 +104,7 @@ fn pane_control_parent_of_a_new_pane_under_a_child_is_its_top() {
     let (hub, rx) = hub_at(&temp("parent-open"));
     let asked: Asked = Mutex::new(Vec::new());
     let from_child = ctx(CallerKey::Pane(3), family(), Config::default());
-    let open = OpenArgs { cwd: Some("/w".into()), shadow: true, new_window: false, parent: None, cols: 80, rows: 24, command: None };
+    let open = OpenArgs { cwd: Some("/w".into()), shadow: true, new_window: false, parent: None, cols: 80, rows: 24, command: None, name: None };
     with_core(&hub, rx, &asked, || {
         let mut conn = Conn::new(&hub, Peer::default(), None);
         ops_pane::open(&mut conn, &from_child, &open).expect("opened");

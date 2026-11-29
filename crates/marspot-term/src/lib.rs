@@ -84,6 +84,7 @@ pub mod owner;
 pub mod palette;
 pub mod paste;
 pub mod pane_code;
+pub mod pane_names;
 pub mod paths;
 pub mod host_load;
 pub mod exec_contract;

@@ -15,6 +15,7 @@ pub(super) fn open(a: &Args) -> Result<Op, Reject> {
         cols: a.size("cols", 120)?,
         rows: a.size("rows", 40)?,
         command: a.str("command")?,
+        name: a.str("name")?.map(super::pane::checked).transpose()?,
     };
     if new_window && (o.shadow || o.parent.is_some()) {
         return Err(bad("a pane in a new window is not a shadow and has no `parent`"));

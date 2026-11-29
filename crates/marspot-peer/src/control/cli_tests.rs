@@ -8,15 +8,27 @@ fn p(args: &str) -> Result<Op, crate::control::cli_args::Stop> {
 }
 
 #[test]
+fn pane_control_cli_names_a_pane_and_refuses_a_bad_name() {
+    assert_eq!(p("set spg --name cto"), Ok(Op::Name { target: "spg".into(), name: Some("cto".into()) }));
+    assert_eq!(parse(&["set".into(), "spg".into(), "--name".into(), String::new()]), Ok(Op::Name { target: "spg".into(), name: None }));
+    assert!(p("set spg --name claude").is_err());
+    assert!(p("set spg --name a#1").is_err());
+    assert!(p("set spg").is_err(), "a name is needed");
+    let Ok(Op::Open(o)) = p("open --visible --name cto") else { panic!() };
+    assert_eq!(o.name.as_deref(), Some("cto"));
+    assert!(p("open --name 1234").is_err());
+}
+
+#[test]
 fn pane_control_cli_reads_every_subcommand() {
     assert_eq!(p("list"), Ok(Op::List));
     assert_eq!(
         p("open --visible --cwd /w --size 80x24 -- make -j 4"),
-        Ok(Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: false, parent: None, cols: 80, rows: 24, command: Some("make -j 4".into()) }))
+        Ok(Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: false, parent: None, cols: 80, rows: 24, command: Some("make -j 4".into()), name: None }))
     );
     assert_eq!(
         p("open --new-window --cwd /w"),
-        Ok(Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None }))
+        Ok(Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None, name: None }))
     );
     assert_eq!(
         p("send spg --no-enter hello there"),
