@@ -18,6 +18,7 @@
 //! moved.
 
 use super::ctx::Ctx;
+use super::objective::{Run, speeds_at};
 use super::placed::Placed;
 use super::window::kind;
 use super::{H2, Sched, Totals};
@@ -54,12 +55,14 @@ pub(super) struct Sim {
     /// restricted window left, plain use so far.
     pub trace: Vec<[f64; 3]>,
     pub runs: usize,
+    /// The last run's sums toward the objective J.
+    pub j: Run,
 }
 
 impl Sim {
     pub fn new(c: &Ctx) -> Sim {
         let n = c.input.accounts.len();
-        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], load: vec![[0.0; 2]; n], known: vec![DIRTY; n], at: Placed::new(n), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0 }
+        Sim { r: vec![0.0; n], f: vec![0.0; n], plain: vec![0.0; n], renewed: vec![false; n], load: vec![[0.0; 2]; n], known: vec![DIRTY; n], at: Placed::new(n), due: Vec::new(), open_to: [Vec::new(), Vec::new()], empty: vec![None; n], refused: Vec::new(), trace: Vec::new(), runs: 0, j: Run::default() }
     }
 
     fn reset(&mut self, c: &Ctx, scheds: &[Sched], band: usize) {
@@ -74,6 +77,7 @@ impl Sim {
         self.known.iter_mut().for_each(|k| *k = DIRTY);
         self.refused.clear();
         self.trace.clear();
+        self.j = Run::default();
     }
 
     fn phi(&self, j: usize) -> f64 {
@@ -116,7 +120,7 @@ impl Sim {
         self.load.iter_mut().for_each(|l| *l = [0.0; 2]);
         for (k, p) in c.input.panes.iter().enumerate() {
             let Some(j) = self.at.on[k] else { continue };
-            let s = if band == 0 { p.speed } else { p.high };
+            let s = speeds_at(p, band);
             if self.phi(j) > EPS {
                 self.load[j][0] += s[0];
                 self.load[j][1] += s[1];
@@ -137,7 +141,8 @@ impl Sim {
         }
     }
 
-    /// Runs `scheds` at the level (`band` 0) or the high band (1).
+    /// Runs `scheds` at the level (`band` 0), the high band (1) or the low
+    /// band (2, `objective::LOW`).
     pub fn run(&mut self, c: &Ctx, scheds: &[Sched], band: usize) -> Totals {
         self.runs += 1;
         self.reset(c, scheds, band);
@@ -169,6 +174,7 @@ impl Sim {
                 }
                 self.consume(dt);
                 t.unserved += self.unserved(c) * dt;
+                self.j.waited_att += self.at.lost_attended(c.input) * dt;
                 at += dt;
             }
         }
@@ -180,10 +186,13 @@ impl Sim {
         for j in 0..self.r.len() {
             if c.grid.renews[j] == Some(s) && !self.renewed[j] {
                 t.lapsed += self.r[j].max(0.0);
+                self.j.lapsed_w += self.r[j].max(0.0);
+                self.j.lapsed_v += self.f[j].max(0.0);
                 self.r[j] = 1.0;
                 self.f[j] = c.input.window_full;
                 self.renewed[j] = true;
             } else if c.grid.renews_f[j] == Some(s) && !self.renewed[j] {
+                self.j.lapsed_v += self.f[j].max(0.0);
                 self.f[j] = c.input.window_full;
             }
         }
@@ -203,6 +212,10 @@ impl Sim {
             }
             t.eff += kd.stall();
             t.switches += 1;
+            self.j.switch_rw += p.rewrite;
+            self.j.switch_speed += p.speed[0] + p.speed[1];
+            self.j.switch_lost += p.lost_work;
+            self.j.switches += 1;
             self.place(c, k, Some(to));
         }
     }
@@ -238,6 +251,7 @@ impl Sim {
             t.left_value += phi * a.price[0] + (self.r[j] - phi).max(0.0) * a.price[1];
             t.reserve_taken += (self.plain[j] - a.spare).max(0.0);
         }
+        self.j.left_value = t.left_value;
         t.money = t.lapsed + t.lapse_after + c.input.pi * t.reserve_taken + t.rewrites + t.lost_work + t.refused - t.left_value;
     }
 }

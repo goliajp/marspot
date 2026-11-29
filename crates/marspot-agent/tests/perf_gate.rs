@@ -151,7 +151,7 @@ fn plan_world(accounts: u8, panes: u64) -> (Vec<level2::Account>, Vec<level2::Pa
                 on: (k % u64::from(accounts)) as u8 + 1,
                 restricted,
                 speed: [a, b],
-                high: [a * 2.5, b * 1.5],
+                high: [a * 2.5, b * 1.5], low: [a * 0.3, b * 0.6],
                 rewrite: 0.001,
                 lost_work: 0.0,
                 clean_per_h: 2.0,
@@ -257,14 +257,27 @@ fn sched_plan_release_perf_gate() {
     for lim in PROFILES {
         let i = profile_input(&a, &p, lim);
         let mut times = Vec::new();
+        let mut last = None;
         for _ in 0..40 {
             let t0 = OnCore::now();
-            black_box(level2::plan(black_box(&i), None));
+            last = Some(black_box(level2::plan(black_box(&i), None)));
             times.push(t0.elapsed());
         }
         let full = p95(times.split_off(5));
         let name = lim.profile.word();
         println!("sched plan release P95 per full search {full:?} ({name}), budget {PLAN_RELEASE_BUDGET:?}");
+        // the objective's three runs on the plan found: a search works it
+        // out once, on its result; costing every one of its simulations in
+        // three scenarios would add two runs to each
+        let pl = last.expect("a plan");
+        let mut three = Vec::new();
+        for _ in 0..40 {
+            let t0 = OnCore::now();
+            black_box(level2::objective::of_scheds(black_box(&i), &pl.scheds));
+            three.push(t0.elapsed());
+        }
+        let three = p95(three.split_off(5));
+        println!("sched plan release objective over three scenarios {three:?} ({name}): one more run per search {:?}; three scenarios at each of {} simulations would add {:?}", three / 3, pl.sims, three * 2 * pl.sims as u32 / 3);
         within_release(&format!("sched plan release {name}"), full, PLAN_RELEASE_BUDGET);
     }
 }

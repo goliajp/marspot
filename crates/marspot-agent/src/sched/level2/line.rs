@@ -9,7 +9,8 @@
 //! the counts against the limits, refusals, and what today's rule
 //! would do with the same panes (`today=`), so the two can be read
 //! side by side.  It fits the log's line limit; the rest is in the
-//! status file.
+//! status file.  `sched.plan.j` follows it with the objective J and its
+//! terms, which decide nothing yet.
 
 use std::fmt::Write;
 
@@ -99,6 +100,13 @@ impl Plan {
         );
         let _ = write!(out, " prof={}", input.limits.profile.word());
         out
+    }
+
+    /// `sched.plan.j`: the objective J and its terms beside the money that
+    /// decided the plan, value left included, for plan `id`.
+    pub fn j_line(&self, id: u64) -> String {
+        let j = &self.j;
+        format!("plan={:08x} money={} J={} Ja={} Jb={} Jc={} Jd={} Je={} Jf={} Jg={}", id as u32, pts(self.totals.money), pts(j.total), pts(j.a), pts(j.b), pts(j.c), pts(j.d), pts(j.e), pts(j.f), pts(j.g))
     }
 
     /// `sched.plan.kept`.

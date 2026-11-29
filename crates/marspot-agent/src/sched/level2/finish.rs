@@ -2,6 +2,7 @@
 //! kind and gain, when each account empties at the level and at the
 //! high band, and the refusals the plan still foresees.
 
+use super::objective::{J, LOW, Params};
 use super::search::Eval;
 use super::tally::Stage;
 use super::window::{dead_by_gain, kind_of_window};
@@ -14,12 +15,8 @@ use super::{H2, Mode, Pane, Plan, Sched, Switch, Totals};
 /// before it opens.  Such a switch is marked `carried`: its gain is the
 /// one stored, not this pass's.
 pub(super) fn plan(e: &mut Eval, best: &[Sched], mode: Mode, active: usize, charge: f64, idle: Totals, kept: &[(u64, u8, f64, f64)]) -> Plan {
-    e.sim.run(&e.ctx, best, 1);
-    let high: Vec<Option<f64>> = e.sim.empty.clone();
-    let totals_level = e.sim.run(&e.ctx, best, 0);
-    let level: Vec<Option<f64>> = e.sim.empty.clone();
+    let (totals_level, empty, refusals, j) = runs(e, best);
     let (input, g) = (e.input(), e.grid());
-    let refusals = e.sim.refused.iter().map(|&(p, at)| (input.panes[p].sid, at)).collect();
     let mut switches = Vec::new();
     for (p, s) in best.iter().enumerate() {
         let pane = &input.panes[p];
@@ -80,8 +77,21 @@ pub(super) fn plan(e: &mut Eval, best: &[Sched], mode: Mode, active: usize, char
         }
     }
     e.mark(Stage::Finish);
-    let empty = level.into_iter().zip(high).map(|(l, h)| [l, h]).collect();
-    Plan { mode, switches, scheds: best.to_vec(), deadline: e.ctx.deadline.clone(), totals: totals_level, idle, empty, refusals, active, sims: e.sim.runs, tally: e.tally, charge, cuts: e.grid().cuts.clone() }
+    Plan { mode, switches, scheds: best.to_vec(), deadline: e.ctx.deadline.clone(), totals: totals_level, idle, empty, refusals, active, sims: e.sim.runs, tally: e.tally, charge, cuts: e.grid().cuts.clone(), j }
+}
+
+/// The plan's runs at the high band, the level and the low band: the
+/// level's totals, when each account empties at the level and at the
+/// high band, the level's refusals, and J.
+fn runs(e: &mut Eval, best: &[Sched]) -> (Totals, Vec<[Option<f64>; 2]>, Vec<(u64, f64)>, J) {
+    e.sim.run(&e.ctx, best, 1);
+    let (high, j_high) = (e.sim.empty.clone(), e.sim.j);
+    let totals = e.sim.run(&e.ctx, best, 0);
+    let empty = e.sim.empty.iter().zip(high).map(|(&l, h)| [l, h]).collect();
+    let (input, j_level) = (e.input(), e.sim.j);
+    let refusals = e.sim.refused.iter().map(|&(p, at)| (input.panes[p].sid, at)).collect();
+    e.sim.run(&e.ctx, best, LOW);
+    (totals, empty, refusals, J::of(&Params::of(input.limits.profile), [&e.sim.j, &j_level, &j_high]))
 }
 
 /// What the plan saves by switch `h` of pane `p` and those after it:

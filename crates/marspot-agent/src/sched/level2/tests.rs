@@ -8,7 +8,8 @@ pub(crate) fn acct(id: u8, r: f64, f: f64, t: f64) -> Account {
     Account { q: Quant { id, r, f, t, tf: t, open: true, stale: false }, spare: (r - f.min(r)).max(0.0), price: [1.0, 1.0] }
 }
 
-/// A pane of `restricted` class on `on` at `(a, b)`, high band × 1.5.
+/// A pane of `restricted` class on `on` at `(a, b)`, high band × 1.5,
+/// low band × (0.3, 0.6).
 pub(crate) fn pane(sid: u64, on: u8, restricted: bool, a: f64, b: f64) -> Pane {
     Pane {
         sid,
@@ -16,6 +17,7 @@ pub(crate) fn pane(sid: u64, on: u8, restricted: bool, a: f64, b: f64) -> Pane {
         restricted,
         speed: [a, b],
         high: [a * 1.5, b * 1.5],
+        low: [a * 0.3, b * 0.6],
         rewrite: 0.001,
         lost_work: 0.0,
         clean_per_h: 4.0,
