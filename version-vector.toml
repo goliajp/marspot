@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1039"  # badges, helper titles and strip rows name a model by its short label
-core    = "0.12.839"  # marspot-term: short_label (not used by core)
+core    = "0.12.840"  # tests only: a helper sidebar row draws its short model whole at 1x and 2x
 session = "0.11.505"  # marspot-term: short_label (not used by session)
