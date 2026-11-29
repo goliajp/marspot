@@ -207,7 +207,7 @@ impl ShellApp {
         // showing the old core's last frame until the new core's first.
         // Any further window announces itself to the fresh core with a
         // `SurfaceAttachWindow` frame.
-        let Some((w_px, h_px)) = self.windows[0].surfaces.as_ref().map(|s| (s.width(), s.height())) else {
+        let Some((w_px, h_px)) = self.windows.first().and_then(|w| w.known_px(ctx.scale())) else {
             lx_warn!("shell.apply_update.no_surface", "no displayed surface to swap onto");
             return false;
         };
@@ -258,7 +258,7 @@ impl ShellApp {
                 return false;
             }
         };
-        self.announce_windows_to_new_core(ctx);
+        self.announce_windows_to_new_core(ctx, 0);
         // Commit the update — drop the rollback target.
         match self.binaries.finalize_stable() {
             Ok(()) => sup_log::log("UPDATE_STABLE", "single-core swap; prev/ deleted"),
@@ -371,44 +371,46 @@ impl ShellApp {
             return;
         }
         let Some(wi) = self.window_index(ctx.window_id()) else { return };
-        if let Some(s) = self.windows[wi].surfaces.as_ref() {
-            let w_px = s.width();
-            let h_px = s.height();
-            let scale = ctx.scale();
-            // A fresh core knows nothing about the panes, so the memo of
-            // what each pane has already been told has to go with the old
-            // one -- see `ShellPluginHost::declared`.
-            self.plugin_host.forget_declarations();
-            // The new core is started on a pair of its own.  The one on
-            // the window is being read by the window server and keeps
-            // showing the old core's last frame until the new core's
-            // first: no black flash on a live crash, and nothing ever
-            // painted into a surface that is on the screen.
-            let (f, b) = match self.fresh_pending_pair(wi, w_px, h_px) {
-                Ok(ids) => ids,
-                Err(e) => {
-                    lx_error!("shell.restart_handshake.pair_create_failed", &e);
-                    return;
-                }
-            };
-            self.active = self.spawn_core(f, b, w_px, h_px, scale);
-            if self.active.is_some() {
-                self.record_core_boot();
-                self.announce_windows_to_new_core(ctx);
-                // A core from before frames were announced as they
-                // finish says nothing of the pair it was started on
-                // until it is attached; one that does announce them
-                // takes the same pair again as no change.
-                self.send_surface_attach(
-                    ctx.window_id(),
-                    f,
-                    b,
-                    w_px as f64,
-                    h_px as f64,
-                    scale,
-                    ctx.traffic_lights_right_phys(),
-                );
+        let scale = ctx.scale();
+        // the boot window may not have been drawn in yet either: its
+        // waiting pair has the size
+        let Some((w_px, h_px)) = self.windows[wi].known_px(scale) else {
+            lx_error!("shell.restart.no_size", "no size known for the window a new core boots on", window_id = ctx.window_id());
+            return;
+        };
+        // A fresh core knows nothing about the panes, so the memo of
+        // what each pane has already been told has to go with the old
+        // one -- see `ShellPluginHost::declared`.
+        self.plugin_host.forget_declarations();
+        // The new core is started on a pair of its own.  The one on
+        // the window is being read by the window server and keeps
+        // showing the old core's last frame until the new core's
+        // first: no black flash on a live crash, and nothing ever
+        // painted into a surface that is on the screen.
+        let (f, b) = match self.fresh_pending_pair(wi, w_px, h_px) {
+            Ok(ids) => ids,
+            Err(e) => {
+                lx_error!("shell.restart_handshake.pair_create_failed", &e);
+                return;
             }
+        };
+        self.active = self.spawn_core(f, b, w_px, h_px, scale);
+        if self.active.is_some() {
+            self.record_core_boot();
+            self.announce_windows_to_new_core(ctx, wi);
+            // A core from before frames were announced as they
+            // finish says nothing of the pair it was started on
+            // until it is attached; one that does announce them
+            // takes the same pair again as no change.
+            self.send_surface_attach(
+                ctx.window_id(),
+                f,
+                b,
+                w_px as f64,
+                h_px as f64,
+                scale,
+                ctx.traffic_lights_right_phys(),
+            );
         }
     }
 }

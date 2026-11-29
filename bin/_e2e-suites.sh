@@ -84,3 +84,11 @@ dock_tiles_max() {
   fi
   echo "${BASH_REMATCH[1]}"
 }
+
+# suite_features FILE: the cargo features the suite in FILE needs built
+# in, from its line
+#   # e2e-features: a,b
+# or nothing.  The run builds once, with every suite's features.
+suite_features() {
+  sed -n 's/^# e2e-features: \([a-z0-9,-]*\)$/\1/p' "${1:?suite file}" | head -1
+}

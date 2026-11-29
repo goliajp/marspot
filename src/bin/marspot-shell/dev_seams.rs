@@ -28,6 +28,30 @@ impl ShellApp {
         marspot::app::perform_close(window_id);
     }
 
+    /// Dev seam (`MARSPOT_DEV_KILL_CORE_ON_OPEN`, a file path): once
+    /// that file exists, the next window opened past the boot one has
+    /// the core killed under it before the core can draw in it, which
+    /// leaves the window with only a waiting pair.  The file is
+    /// removed, so each arming kills once.
+    pub(super) fn dev_kill_core_if_armed(&mut self, window_id: u32) {
+        if window_id == marspot::shell_proto::FIRST_WINDOW_ID {
+            return;
+        }
+        let Some(path) = std::env::var_os("MARSPOT_DEV_KILL_CORE_ON_OPEN") else { return };
+        if std::fs::remove_file(&path).is_err() {
+            return;
+        }
+        let Some(child) = self.active.as_mut().and_then(|c| c.child.as_mut()) else { return };
+        let pid = child.id();
+        let _ = child.kill();
+        lx_event!(
+            "DEV_KILL_CORE_ON_OPEN",
+            "killed the core before it drew in a window just opened (dev seam)",
+            window_id = window_id,
+            pid = pid
+        );
+    }
+
     /// Dev seam (`MARSPOT_DEV_CLOSE_SEQUENCE`): work through the list,
     /// one red button every couple of seconds, starting once every
     /// window named in it has painted.  The last entry is the last

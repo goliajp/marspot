@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[cfg(feature = "dev-seams")]
+mod dev_key_pending;
+
 impl CoreApp {
     /// Take on a window the shell has just opened (or re-announced
     /// after a core swap).
@@ -169,6 +172,8 @@ impl CoreApp {
             slots = win!(self, wi).panes.len(),
             windows = self.windows.len()
         );
+        #[cfg(feature = "dev-seams")]
+        self.dev_key_into_pending(wi);
     }
 
     /// A restore worker landed.  Swap the placeholders for the real
@@ -229,13 +234,6 @@ impl CoreApp {
                 .position(|p| p.shelld_session_id() == Some(sid))
                 .map(|pi| (wi, pi))
         })
-    }
-
-    /// Total panes across every window — what the diagnostics mean by
-    /// "how big is this session", now that panes live in more than one
-    /// window.
-    pub(super) fn total_panes(&self) -> usize {
-        self.windows.iter().map(|w| w.panes.len()).sum()
     }
 
     /// Repaint the window whose pane carries this session id.
@@ -448,5 +446,27 @@ impl CoreApp {
             self.rebuild_layout(wi);
             win!(self, wi).needs_render = true;
         }
+    }
+}
+
+impl WindowState {
+    /// The focused pane.
+    ///
+    /// Indexing rather than `get`: every mutation of `panes` clamps
+    /// `focused_idx`, so out of range is a bug worth hearing about.
+    /// This exists because `windows[k].panes[windows[k].focused_idx]`
+    /// is a borrow conflict — the index read and the element borrow
+    /// both go through `windows`.  Reading the index into the
+    /// method's own frame first is the fix, and it reads better at
+    /// the call site.
+    #[inline]
+    pub(super) fn focused_pane_mut(&mut self) -> &mut Pane {
+        let i = self.focused_idx;
+        &mut self.panes[i]
+    }
+
+    /// As above, while the pane list may be empty or shrinking.
+    pub(super) fn try_focused_pane(&self) -> Option<&Pane> {
+        self.panes.get(self.focused_idx)
     }
 }

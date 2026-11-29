@@ -1,6 +1,7 @@
 //! A key on its way to the session a slot shows.
 
 use marspot::input::KeyState;
+use marspot::pane::PaneBackend;
 
 use super::held_keys::Went;
 use super::*;
@@ -67,10 +68,12 @@ impl CoreApp {
         if event.state == KeyState::Pressed && self.key_revives(wi) {
             return;
         }
-        match self.focused_shown(wi).map(Pane::is_l3) {
-            Some(true) => self.key_to_session(wi, event, modifiers),
-            Some(false) => self.key_to_terminal(wi, event, modifiers),
-            None => {}
+        // a slot still assembling, put to sleep or failed has nobody to
+        // hear a key: only a press reviving it (above) reaches anything
+        match self.focused_shown(wi).map(Pane::session) {
+            Some(PaneBackend::L3(_)) => self.key_to_session(wi, event, modifiers),
+            Some(PaneBackend::Local(_)) => self.key_to_terminal(wi, event, modifiers),
+            Some(PaneBackend::Vacant(_) | PaneBackend::Web(_)) | None => {}
         }
     }
 
@@ -159,7 +162,7 @@ impl CoreApp {
     /// A pane whose terminal is in this process.
     fn key_to_terminal(&mut self, wi: usize, event: &MarspotKeyEvent, modifiers: Modifiers) {
         let Some(pane) = self.focused_shown_mut(wi) else { return };
-        let modes = pane.session().terminal().input_modes();
+        let Some(modes) = pane.session().terminal_opt().map(|t| t.input_modes()) else { return };
         let Some(bytes) = key_event_to_bytes(event, modifiers, modes, marspot::input::read_clipboard_text) else {
             return;
         };
@@ -176,9 +179,11 @@ impl CoreApp {
         // literally into the grid.  Skip the whole run when it
         // starts with ESC.
         let mut predicted = false;
-        if !bytes.starts_with(&[0x1b]) {
+        if !bytes.starts_with(&[0x1b])
+            && let Some(term) = session.terminal_mut_opt()
+        {
             for &b in bytes.as_ref() {
-                predicted |= session.terminal_mut().predict_byte(b);
+                predicted |= term.predict_byte(b);
             }
         }
         // Typing into the PTY clears any text selection.
@@ -197,3 +202,7 @@ impl CoreApp {
 #[cfg(test)]
 #[path = "key_alloc_tests.rs"]
 mod alloc_tests;
+
+#[cfg(test)]
+#[path = "key_vacant_tests.rs"]
+mod vacant_tests;

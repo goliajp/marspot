@@ -87,13 +87,14 @@ impl CoreApp {
     /// A move to a point outside the window is the pointer leaving it:
     /// nothing in the window is under it any more.  `mouseMoved:` stops
     /// at the window's edge, so without this the last control the
-    /// pointer crossed stayed lit.
+    /// pointer crossed stayed lit.  True for every move outside.
     pub(super) fn pointer_left(&mut self, wi: usize, x_phys: f64, y_phys: f64) -> bool {
-        let w = &win!(self, wi);
-        if (0.0..w.w_phys).contains(&x_phys) && (0.0..w.h_phys).contains(&y_phys) {
-            return false;
+        match win!(self, wi).pointer_to(x_phys, y_phys) {
+            Crossing::Inside => return false,
+            Crossing::StillOutside => return true,
+            Crossing::Left => {}
         }
-        let id = w.window_id;
+        let id = win!(self, wi).window_id;
         let [chrome, panel, menu] = self.clear_hover(wi);
         lx_event!(
             "POINTER_LEFT",
@@ -104,6 +105,27 @@ impl CoreApp {
             menu = menu as u32
         );
         true
+    }
+}
+
+/// Where a move took the pointer, against where the last one left it.
+#[derive(Debug, PartialEq)]
+pub(super) enum Crossing {
+    Inside,
+    /// Out of the window from inside it.
+    Left,
+    /// Out again: the key window hears every move, wherever it is.
+    StillOutside,
+}
+
+impl WindowState {
+    fn pointer_to(&mut self, x_phys: f64, y_phys: f64) -> Crossing {
+        let inside = (0.0..self.w_phys).contains(&x_phys) && (0.0..self.h_phys).contains(&y_phys);
+        match (std::mem::replace(&mut self.pointer_inside, inside), inside) {
+            (_, true) => Crossing::Inside,
+            (true, false) => Crossing::Left,
+            (false, false) => Crossing::StillOutside,
+        }
     }
 }
 
@@ -175,4 +197,39 @@ mod tests {
             assert_eq!(app.clear_hover(0), [false; 3], "nothing is left to clear");
         }
     }
+
+    /// The key window hears every move outside it, and each one used to
+    /// clear the window again and log `POINTER_LEFT`.
+    #[test]
+    fn leaving_the_window_is_one_crossing_however_many_moves_follow() {
+        let mut w = win(1, Vec::new());
+        let mut crossings = Vec::new();
+        for (x, y) in [(10.0, 10.0), (-1.0, 10.0), (-5.0, 10.0), (900.0, 700.0), (10.0, 10.0), (20.0, 20.0), (10.0, -1.0), (-9.0, -9.0)] {
+            crossings.push(w.pointer_to(x, y));
+        }
+        use Crossing::*;
+        assert_eq!(crossings, [Inside, Left, StillOutside, StillOutside, Inside, Inside, Left, StillOutside]);
+    }
+
+    #[test]
+    fn a_window_never_entered_is_not_left() {
+        let mut w = win(1, Vec::new());
+        assert_eq!(w.pointer_to(-1.0, -1.0), Crossing::StillOutside);
+    }
+
+    #[test]
+    fn moves_after_the_leaving_cost_no_frame() {
+        let sandbox = sandbox_state_dir();
+        let mut app = app(&sandbox);
+        let (x, y) = centre(app.windows[0].layout.settings_button_rect);
+        app.mouse_moved(0, x, y);
+        app.mouse_moved(0, OUTSIDE.0, OUTSIDE.1);
+        assert!(!app.windows[0].render.chrome_pointer_leave(), "the leaving cleared the button");
+        app.windows[0].needs_render = false;
+        for i in 0..10 {
+            assert!(app.pointer_left(0, OUTSIDE.0 - i as f64, OUTSIDE.1), "a move outside is still outside");
+        }
+        assert!(!app.windows[0].needs_render);
+    }
 }
+

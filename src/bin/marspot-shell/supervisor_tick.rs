@@ -20,6 +20,9 @@ impl ShellApp {
         // first: a control socket connection is asleep on each of these
         self.drain_pane_control();
         inherited::reap_pending();
+        if self.active.as_ref().is_some_and(|c| c.hello_acked) && self.windows.iter().any(|w| w.announce_owed) {
+            self.announce_owed_windows(ctx, false);
+        }
         // Plugin tick — at the supervisor cadence (1 s pump plus knocks, see
         // `user_event`), each plugin further gated by its own tick_interval_ms.
         // last_plugin_tick is reserved for a supervisor-level throttle; the registry gates.
