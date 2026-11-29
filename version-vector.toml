@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.984"  # planned switches are timed restarts; a refused pane is the refusal path's
-core    = "0.12.827"  # settings text: each planned switch is told a minute ahead
+core    = "0.12.828"  # the profile row's cost line fits its card again in english
 session = "0.11.501"  # marspot-term: settings carry sched.credits (not used by session)

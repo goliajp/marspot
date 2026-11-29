@@ -47,7 +47,7 @@ fn text(m: Msg) -> &'static str {
             "/model asks again before it is sent; a change nobody confirmed is put back"
         }
         Msg::CostClaudeCodeSchedProfile => {
-            "goes live in checked steps; each switch is told a minute ahead and rereads the chat; freer switches more and wastes less Fable"
+            "checked steps; a switch comes a minute after its notice; freer wastes less Fable"
         }
         Msg::CostCodexSchedCredits => "last resort moves a pane off a used-up week to an account with plan left, a minute after telling it; the others move nothing yet",
         Msg::CostWheelSpeed => "faster gets there in fewer flicks and overshoots in one",
