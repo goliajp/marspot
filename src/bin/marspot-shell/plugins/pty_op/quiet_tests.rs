@@ -328,29 +328,11 @@ fn a_first_frame_that_goes_quiet_is_done_and_the_run_goes_on() {
     assert_eq!(*state.sent.lock().unwrap(), vec![b"x".to_vec()]);
 }
 
-#[test]
-fn the_nearer_condition_is_named() {
-    let base = quiet::Missed {
-        drawn: 400_000,
-        floor: 2048,
-        quiet: Duration::from_millis(100),
-        still: Duration::from_millis(1_500),
-        grew: Some(40_000),
-        boxed: Some(true),
-        or_composer: true,
-    };
-    let text = base.to_string();
-    assert!(text.contains("closest=composer (33856B over the trickle allowance)"), "{text}");
-    let unboxed = quiet::Missed { drawn: 600, grew: Some(1_000), boxed: Some(false), ..base }.to_string();
-    assert!(unboxed.contains("closest=composer (no input box on screen)"), "{unboxed}");
-    let short = quiet::Missed { drawn: 600, grew: None, boxed: Some(false), ..base }.to_string();
-    assert!(short.contains("closest=quiet (1448B short of the floor)"), "{short}");
-    let plain = quiet::Missed { or_composer: false, ..base }.to_string();
-    assert!(plain.contains("closest=quiet (1400ms short of still)"), "{plain}");
-}
-
 #[path = "quiet_pty_tests.rs"]
 mod quiet_pty_tests;
+
+#[path = "quiet_tick_tests.rs"]
+mod quiet_tick_tests;
 
 #[path = "handoff_late_tests.rs"]
 mod handoff_late_tests;

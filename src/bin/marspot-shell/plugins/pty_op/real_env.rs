@@ -87,6 +87,12 @@ impl OpEnv for RealEnv {
     fn pane_screen(&self, sid: u64) -> Option<String> {
         marspot::pane_read::screen(sid, 0).ok()
     }
+    fn pane_screen_of_span(&self, sid: u64, from: u64, to: u64) -> Option<String> {
+        let entry = marspot_term::session_registry::read_session_entry(sid).ok()?;
+        let dir = marspot_term::paths::sessions_dir().join(sid.to_string());
+        let bytes = marspot_term::bytelog::span(&dir, from, to).ok()?;
+        Some(screen_of(&bytes, entry.cols, entry.rows))
+    }
     fn pane_unsent(&self, sid: u64) -> Option<String> {
         marspot::pane_read::composer(sid).ok()?
     }
@@ -94,6 +100,22 @@ impl OpEnv for RealEnv {
     fn last_input(&self, sid: u64) -> Option<SystemTime> {
         crate::pane_control::hub()?.last_input(sid)
     }
+}
+
+/// `bytes` drawn on a blank terminal of this size, as text, one row
+/// a line. Clusters are left as their first codepoint: the box is
+/// found by its rules and prompt glyph.
+pub(super) fn screen_of(bytes: &[u8], cols: u16, rows: u16) -> String {
+    let mut term = marspot_term::terminal::Terminal::new(cols.max(1), rows.max(1));
+    term.feed(bytes);
+    let grid = term.grid();
+    let mut out = String::with_capacity((grid.cols() as usize + 1) * grid.rows() as usize);
+    for row in 0..grid.rows() {
+        // NUL is a wide glyph's trailing half
+        out.extend((0..grid.cols()).map(|c| grid.cell(c, row).ch).filter(|&ch| ch != '\0'));
+        out.push('\n');
+    }
+    out
 }
 
 #[cfg(test)]

@@ -5,16 +5,39 @@ use std::time::Duration;
 
 use super::{LogLevel, OpOutcome, OpRunner, PaneSessionHost, Step, StepKind};
 
-/// How often an `or_composer` wait samples the output counter, and at
-/// most how often it looks at the pane's frame.
-const SAMPLE_EVERY: Duration = Duration::from_millis(500);
+mod missed;
+pub(super) use missed::Missed;
+
+/// How often a wait with a floor or `or_composer` samples the output
+/// counter, and at most how often it looks at the pane's frame.
+pub(super) const SAMPLE_EVERY: Duration = Duration::from_millis(500);
 
 /// Output an agent's spinner may produce and still count as still.
 /// Measured on a working claude: 1.1-1.9 KB per 1.5 s, with one 5 KB
 /// burst; a resumed conversation repainting is tens of KB at a time.
 pub(super) const TRICKLE_BYTES_PER_SEC: u64 = 4 * 1024;
 
-/// Samples an `or_composer` wait keeps: enough to span its window.
+/// Output past the floor that still counts as still, over the whole
+/// `still` window: a busy agent's status line ticking. Pane 482
+/// (2026-11-28) kept the quiet timer from ever running out with 35 B
+/// per 1.5 s, an elapsed-time counter redrawn in place for 30 s. One
+/// status line rewritten whole is under 256 B at 200 columns with its
+/// colours; the spinner animating is 1.1 KB and up over the same
+/// window, and any full-screen repaint is kilobytes.
+pub(super) const STATUS_TICK_BYTES: u64 = 256;
+
+/// How long the last byte must be past before a status line ticking
+/// counts: a 30 B clear-screen right before a 20 KB frame is not one.
+/// Samples are this far from a once-a-second tick at least every
+/// other time.
+const TICK_PAUSE: Duration = Duration::from_millis(SAMPLE_EVERY.as_millis() as u64 / 2);
+
+/// Most output since the line a held pane's screen is rebuilt from to
+/// look for an input box: a new conversation's first screen is a few
+/// KB.
+const HELD_REPLAY_MAX: u64 = 64 * 1024;
+
+/// Samples a wait keeps: enough to span its window.
 const SAMPLES_KEPT: usize = 8;
 
 /// Is an agent's input box drawn on this screen?
@@ -47,6 +70,22 @@ fn types_into_pane(kind: &StepKind) -> bool {
 }
 
 impl Step {
+    /// Require this much output before the quiet counts — see
+    /// [`StepKind::AwaitQuiet`].
+    pub fn after_bytes(mut self, n: u64) -> Self {
+        if let StepKind::AwaitQuiet { min_bytes, .. } = &mut self.kind {
+            *min_bytes = n;
+        }
+        self
+    }
+    /// Also finish when an agent's input box is on screen — see
+    /// [`StepKind::AwaitQuiet`].
+    pub fn or_composer(mut self) -> Self {
+        if let StepKind::AwaitQuiet { or_composer, .. } = &mut self.kind {
+            *or_composer = true;
+        }
+        self
+    }
     /// A deadline passing on a program that has drawn at least the
     /// floor is not a failure: the program is up and still drawing.
     /// The run goes on without the steps that type into the pane and
@@ -56,89 +95,6 @@ impl Step {
             *or_drawn_late = true;
         }
         self
-    }
-}
-
-/// What the two ways an `AwaitQuiet` can finish saw when it gave up.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Missed {
-    pub drawn: u64,
-    pub floor: u64,
-    pub quiet: Duration,
-    pub still: Duration,
-    /// Output over the last `still`, once the samples reach that far.
-    pub grew: Option<u64>,
-    /// `None`: the screen could not be read.
-    pub boxed: Option<bool>,
-    pub or_composer: bool,
-}
-
-impl Missed {
-    fn allowance(&self) -> u64 {
-        TRICKLE_BYTES_PER_SEC * self.still.as_millis() as u64 / 1000
-    }
-
-    /// How far each condition got, from 0 to 1, and the nearer one.
-    fn nearest(&self) -> (&'static str, String) {
-        let ratio = |a: f64, b: f64| if b <= 0.0 { 1.0 } else { (a / b).min(1.0) };
-        let quiet = if self.drawn < self.floor {
-            0.5 * ratio(self.drawn as f64, self.floor as f64)
-        } else {
-            0.5 + 0.5 * ratio(self.quiet.as_millis() as f64, self.still.as_millis() as f64)
-        };
-        let quiet_why = if self.drawn < self.floor {
-            format!("{}B short of the floor", self.floor - self.drawn)
-        } else {
-            format!("{}ms short of still", self.still.saturating_sub(self.quiet).as_millis())
-        };
-        if !self.or_composer {
-            return ("quiet", quiet_why);
-        }
-        let allowance = self.allowance();
-        let trickle = match self.grew {
-            Some(g) if g <= allowance => 1.0,
-            Some(g) => ratio(allowance as f64, g as f64),
-            None => 0.0,
-        };
-        let boxed = self.boxed == Some(true);
-        let composer = 0.5 * trickle + if boxed { 0.5 } else { 0.0 };
-        if composer <= quiet {
-            return ("quiet", quiet_why);
-        }
-        let mut why = Vec::new();
-        match self.grew {
-            Some(g) if g > allowance => why.push(format!("{}B over the trickle allowance", g - allowance)),
-            None => why.push("no full window sampled".to_string()),
-            _ => {}
-        }
-        if !boxed {
-            why.push("no input box on screen".to_string());
-        }
-        ("composer", why.join(", "))
-    }
-}
-
-impl std::fmt::Display for Missed {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let grew = self.grew.map_or("?".to_string(), |g| format!("{g}B"));
-        let boxed = match self.boxed {
-            Some(true) => "yes",
-            Some(false) => "no",
-            None => "unread",
-        };
-        let (nearest, why) = self.nearest();
-        write!(
-            f,
-            "drew={}B floor={}B quiet={}ms/{}ms grew={grew}/{}B over the last {}ms input_box={boxed} \
-             or_composer={} closest={nearest} ({why})",
-            self.drawn,
-            self.floor,
-            self.quiet.as_millis(),
-            self.still.as_millis(),
-            self.allowance(),
-            self.still.as_millis(),
-            self.or_composer,
-        )
     }
 }
 
@@ -158,13 +114,39 @@ impl OpRunner {
         // reckoning, and the floor is then unreachable. The quiet itself
         // is still measured from the last byte, which is the thing it is
         // about.
-        let from = self.sent_len.unwrap_or(self.entered_len).min(self.entered_len);
-        let drawn = self.seen_len.saturating_sub(from);
+        let drawn = self.seen_len.saturating_sub(self.line_start());
         // `drew` is this step having seen the stream move. A program
         // that was already finished moves it no more, so what counts is
         // that the line produced bytes at all -- and the floor is what
         // says how many.
         (len, drawn, self.drew || drawn > 0, quiet)
+    }
+
+    fn line_start(&self) -> u64 {
+        self.sent_len.unwrap_or(self.entered_len).min(self.entered_len)
+    }
+
+    /// Is an input box on the pane's screen; `None` = could not tell.
+    ///
+    /// A held pane's published frame is the picture from before the
+    /// run -- often the leaving agent's own box -- so its screen is
+    /// rebuilt from the output since the line instead, when that is
+    /// short enough to replay.
+    ///
+    /// `len` is the output counter as this tick read it: the replay
+    /// runs from the line to there, so bytes arriving meanwhile can
+    /// neither shift its start into an escape sequence nor stretch it.
+    fn box_on_screen(&self, sid: u64, len: u64) -> Option<bool> {
+        let screen = if self.op.hold_screen {
+            let from = self.line_start();
+            if len.saturating_sub(from) > HELD_REPLAY_MAX {
+                return None;
+            }
+            self.env.pane_screen_of_span(sid, from, len)
+        } else {
+            self.env.pane_screen(sid)
+        };
+        screen.map(|s| composer_on_screen(&s))
     }
 
     /// One tick of an `AwaitQuiet`; `true` = the pane has finished drawing.
@@ -179,11 +161,25 @@ impl OpRunner {
         let sid = host.shelld_session_id();
         let (len, drawn, painted, quiet) = self.quiet_inputs(sid);
         let done = painted && drawn >= min_bytes && quiet >= still;
-        if !done && or_composer && painted && self.sample(len) {
+        if !done && (or_composer || min_bytes > 0) && painted && self.sample(len) {
+            let grew = self.grown_over(still, len);
+            // a tick is a write followed by a pause; without the pause
+            // the small write may be the start of a repaint
+            let paused = quiet >= TICK_PAUSE;
+            if let Some(g) =
+                grew.filter(|&g| paused && min_bytes > 0 && drawn >= min_bytes && g <= STATUS_TICK_BYTES)
+            {
+                let msg = format!(
+                    "sid={sid} step={label} drew={drawn}B floor={min_bytes}B, \
+                     {g}B in the last {}ms: a status line ticking",
+                    still.as_millis()
+                );
+                host.log(LogLevel::Info, &format!("{}.quiet", self.op.name), &msg);
+                return true;
+            }
             let allowance = TRICKLE_BYTES_PER_SEC * still.as_millis() as u64 / 1000;
-            let trickle = self.grown_over(still, len).filter(|&g| g <= allowance);
-            if let Some(grew) = trickle
-                && self.env.pane_screen(sid).is_some_and(|s| composer_on_screen(&s))
+            if let Some(grew) = grew.filter(|&g| or_composer && g <= allowance)
+                && self.box_on_screen(sid, len) == Some(true)
             {
                 let msg = format!(
                     "sid={sid} step={label} drew={drawn}B floor={min_bytes}B, \
@@ -224,7 +220,7 @@ impl OpRunner {
             quiet,
             still,
             grew: self.grown_over(still, len),
-            boxed: self.env.pane_screen(sid).map(|s| composer_on_screen(&s)),
+            boxed: self.box_on_screen(sid, len),
             or_composer,
         };
         if or_drawn_late && painted && drawn >= min_bytes {
@@ -289,7 +285,7 @@ impl OpRunner {
     }
 
     /// Output over the last `window`, once the samples reach that far.
-    fn grown_over(&self, window: Duration, len: u64) -> Option<u64> {
+    pub(super) fn grown_over(&self, window: Duration, len: u64) -> Option<u64> {
         let now = self.env.now();
         self.samples
             .iter()
