@@ -27,6 +27,8 @@ class Daemon:
         self.managed = managed
         self.mu = threading.RLock()
         self.threads = {}
+        # per thread, kept by this home's daemon only, as codex keeps it
+        self.goals = {}
         self.conns = set()
         self.last_seen = time.time()
 
@@ -149,9 +151,14 @@ class Daemon:
             self.loaded(tid).inject(p.get("items") or [])
             return {}
         if method == "thread/goal/get":
-            return {"goal": None}
+            with self.mu:
+                return {"goal": self.goals.get(tid)}
         if method == "thread/goal/set":
-            return {}
+            goal = {"threadId": tid, "objective": p.get("objective", ""), "status": "active",
+                    "createdAt": int(time.time()), "tokensUsed": 0, "timeUsedSeconds": 0}
+            with self.mu:
+                self.goals[tid] = goal
+            return {"goal": goal}
         if method == "thread/turns/list":
             t = self.loaded(tid)
             if not t.materialized():

@@ -21,6 +21,8 @@ mod alloc_per_point;
 mod alloc_rebuild;
 mod alloc_rollout;
 mod alloc_wallet;
+mod auto_switch;
+mod auto_switch_wire;
 mod credit_lots;
 mod credit_scan;
 mod credit_scan_progress;
@@ -120,6 +122,7 @@ pub struct CodexPlugin {
     switches: switch::Switches,
     paying: stop_paying::StopPaying,
     alloc: alloc_wire::AllocPass,
+    auto: auto_switch_wire::AutoSwitch,
     /// The codex processes seen in front of panes, for `launch.observed`.
     seen: crate::plugins::launches::Seen,
     cold: cold_restore::Cold,
@@ -139,6 +142,7 @@ impl CodexPlugin {
             switches: Default::default(),
             paying: Default::default(),
             alloc: Default::default(),
+            auto: Default::default(),
             seen: Default::default(),
             cold: Default::default(),
         }
@@ -368,6 +372,8 @@ impl Plugin for CodexPlugin {
         self.refresh_stale(host, &codex_panes);
         let credit = self.alloc.run(host, &alloc_seen, &obs);
         self.stop_paying(host, credit, |sid, codex| views.get(&sid).filter(|v| v.codex == codex).map(|v| v.idle));
+        let wants = self.alloc.take_wants();
+        self.auto_switch(host, wants, crate::plugins::claudecode::rooms::unix_now());
         super::helpers::used::look_at_codex();
     }
 }

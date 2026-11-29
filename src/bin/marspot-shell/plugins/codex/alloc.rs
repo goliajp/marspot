@@ -114,14 +114,15 @@ pub(super) struct CodexAlloc {
     /// Per pane, kept like `told`: a pane back after a scan away reads
     /// its tail again and must know the refusals in it.
     pub(super) refusals: HashMap<u64, Refusals>,
-    /// What the last decision was made from; an unchanged one is not
-    /// decided again.
+    /// What the last decision was made from; an unchanged one is not decided again.
     pub(super) decided: Option<u64>,
     pub(super) sched: crate::agentsvc::sched::Shadow,
     /// Each account's paid balance as the rollouts read it.
     pub(super) wallets: super::alloc_wallet::Wallets,
     /// Each account's credits balance as the stop-paying rule reads it.
     pub(super) credit_seen: super::credits::Wallets,
+    /// Every move the last decision would make, until taken.
+    pub(super) wanting: Option<Vec<super::auto_switch::Want>>,
 }
 
 pub(super) type Log = Vec<(&'static str, String)>;
@@ -132,10 +133,7 @@ pub(super) fn events_dir(state_root: &Path) -> PathBuf {
 }
 
 pub(super) fn class_word(c: Class) -> &'static str {
-    match c {
-        Class::Plain => "plain",
-        Class::Restricted => "spark",
-    }
+    if c == Class::Restricted { "spark" } else { "plain" }
 }
 
 pub(super) fn class_of_word(w: &str) -> Class {
@@ -165,6 +163,7 @@ impl CodexAlloc {
             decided: None,
             sched: Default::default(),
             credit_seen: Default::default(),
+            wanting: None,
         }
     }
 
