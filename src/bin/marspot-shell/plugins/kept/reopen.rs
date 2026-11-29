@@ -6,7 +6,6 @@ use std::time::Instant;
 use marspot_term::kept_panes::Kept;
 
 use super::{ident, KeptPlugin, Tries, LIVE_WAIT, OPEN_AGAIN, OPEN_GRACE, OPEN_TRIES};
-use crate::plugins::cold_restore as cold;
 use crate::plugins::{LogLevel, PluginHost};
 
 impl KeptPlugin {
@@ -15,6 +14,9 @@ impl KeptPlugin {
     pub(super) fn take_found(&mut self, host: &dyn PluginHost, now: Instant) {
         let Some(io) = &self.io else { return };
         let f = io.found();
+        if let Some(t) = f.touched {
+            self.touched = t;
+        }
         for (id, out) in f.opened {
             match out {
                 Ok(sid) => {
@@ -38,11 +40,12 @@ impl KeptPlugin {
         // a pane opened again whose bind is not written yet stands for its row
         self.rows = f.rows;
         for r in self.rows.iter_mut() {
-            if let Some(sid) = f.pending.get(&ident(r)).filter(|s| cold::pane_open(**s)) {
+            if let Some(sid) = f.pending.get(&ident(r)).filter(|s| f.open.contains(*s)) {
                 r.sid = Some(*sid);
             }
         }
         self.read_at = f.read_at;
+        self.open = f.open;
     }
 
     /// Open the kept pane `k` again once it has been gone `OPEN_GRACE`;

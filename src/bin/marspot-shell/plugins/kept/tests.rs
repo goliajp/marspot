@@ -192,7 +192,10 @@ fn a_pane_opened_again_is_bound_to_its_own_row_of_two_alike() {
     kept_panes::keep(bare(92)).unwrap();
     let mut p = plugin(&w.host);
     p.io.as_ref().unwrap().settle();
-    // the second row's pane comes back as 900, then the first row's as 901
+    // the second row's pane comes back as 900, then the first row's as
+    // 901; the core has made their sessions when an open returns
+    session_dir(900);
+    session_dir(901);
     let io = p.io.as_ref().unwrap();
     assert!(io.open(Ident::Sid(92), &bare(92), Arc::new(|_, _| Ok(900))));
     io.settle();
@@ -203,8 +206,6 @@ fn a_pane_opened_again_is_bound_to_its_own_row_of_two_alike() {
     let sids: Vec<_> = kept_panes::read().iter().map(|k| k.sid).collect();
     assert_eq!(sids, vec![Some(901), Some(900)]);
     // each opened once: no row is left to open again
-    session_dir(900);
-    session_dir(901);
     settled(&mut p, &w.host, &obs(&[900, 901]));
     assert!(p.opened_here.contains(&900) && p.opened_here.contains(&901));
     assert!(p.gone.is_empty(), "{:?}", p.gone);
@@ -235,6 +236,55 @@ fn a_pane_opened_again_whose_bind_fails_stands_for_its_row_until_the_bind_is_wri
     until("the bind to be written", || (kept_panes::read()[0].sid == Some(950)).then_some(()));
     settled(&mut p, &w.host, &obs(&[950]));
     assert!(p.io.as_ref().unwrap().found().pending.is_empty());
+}
+
+#[test]
+fn closing_a_pane_opened_again_while_its_bind_is_pending_takes_its_row_away_and_it_is_not_opened_again() {
+    let w = world("kept-closepending");
+    kept_panes::keep(kimi_row(Some(96))).unwrap();
+    let mut p = plugin(&w.host);
+    p.io.as_ref().unwrap().settle();
+    let lock = marspot_term::paths::state_root().join("kept-panes.lock");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    session_dir(960);
+    let io = p.io.as_ref().unwrap();
+    assert!(io.open(Ident::Sid(96), &kimi_row(Some(96)), Arc::new(|_, _| Ok(960))));
+    io.settle();
+    assert_eq!(kept_panes::read_pending(), vec![(kimi_row(Some(96)), 960)], "the pending bind is on file");
+    kept_panes::refresh();
+    assert!(kept_panes::known(960), "so the core asks before closing the new pane");
+    settled(&mut p, &w.host, &obs(&[960]));
+    assert!(p.open.contains(&960), "the keeper's thread says the new pane is open");
+    // the pane is closed; whether its bind got written
+    // first or not, the row it was opened for goes
+    std::fs::remove_dir(&lock).unwrap();
+    assert!(kept_panes::forget_sid(960).unwrap(), "what a close over the socket or in the app does");
+    assert!(kept_panes::read().is_empty(), "{:?}", kept_panes::read());
+    std::fs::remove_dir_all(marspot_term::session_registry::session_dir(960)).unwrap();
+    until("the pending bind to be dropped", || {
+        settled(&mut p, &w.host, &obs(&[]));
+        (p.io.as_ref().unwrap().found().pending.is_empty() && kept_panes::read_pending().is_empty()).then_some(())
+    });
+    p.gone.values_mut().for_each(|t| *t = Instant::now() - OPEN_GRACE * 2);
+    settled(&mut p, &w.host, &obs(&[]));
+    assert!(p.rows.is_empty() && p.gone.is_empty(), "nothing is left to open: {:?}", p.rows);
+    assert_eq!(logged(&w.host, "open"), 0);
+}
+
+#[test]
+fn binds_a_shell_process_left_pending_are_taken_over_by_the_next() {
+    let w = world("kept-pendingnext");
+    kept_panes::keep(kimi_row(Some(97))).unwrap();
+    session_dir(970);
+    kept_panes::write_pending(&[(kimi_row(Some(97)), 970)]).unwrap();
+    let mut p = plugin(&w.host);
+    until("the bind to be written", || (kept_panes::read()[0].sid == Some(970)).then_some(()));
+    until("the pending list to be cleared", || {
+        settled(&mut p, &w.host, &obs(&[970]));
+        kept_panes::read_pending().is_empty().then_some(())
+    });
+    assert_eq!(logged(&w.host, "open"), 0);
 }
 
 #[test]

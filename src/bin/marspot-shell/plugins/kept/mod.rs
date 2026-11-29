@@ -8,8 +8,10 @@
 //! pace (`cold_restore::Pace`).  Nothing here runs on a clock of its
 //! own: a pass is due at a computed moment, when the panes change, when
 //! the keeper's thread (`io`) has news, or when a pane.keep changed the
-//! kept panes.  The tick touches no file.
+//! kept panes.  The tick touches no file: what the files and the
+//! session directories say comes from the keeper's thread.
 
+mod bind;
 mod decide;
 mod io;
 mod line;
@@ -75,6 +77,8 @@ pub struct KeptPlugin {
     /// the pane opened for it.
     rows: Vec<Kept>,
     read_at: Option<Instant>,
+    /// The kept panes still open, as the keeper's thread last looked.
+    open: HashSet<u64>,
     /// The pane.keep change count last acted on.
     changes: u64,
     /// Panes the keeper opened in this process.
@@ -104,6 +108,7 @@ impl Default for KeptPlugin {
             opener: io::real_opener(),
             rows: Vec::new(),
             read_at: None,
+            open: HashSet::new(),
             changes: crate::pane_control::ops_keep::changes(),
             opened_here: HashSet::new(),
             started: HashSet::new(),
@@ -133,7 +138,7 @@ impl KeptPlugin {
     }
 
     fn seen(&mut self, obs: &Observation, k: &Kept) -> Seen {
-        let Some(sid) = k.sid.filter(|s| cold::pane_open(*s)) else { return Seen::default() };
+        let Some(sid) = k.sid.filter(|s| self.open.contains(s)) else { return Seen::default() };
         let Some(s) = obs.session(sid).filter(|s| s.live) else { return Seen { open: true, ..Seen::default() } };
         let Some(shell) = s.shell else { return Seen { open: true, ..Seen::default() } };
         let from = cold::started(shell);
@@ -219,8 +224,8 @@ impl Plugin for KeptPlugin {
     }
 
     fn init(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
-        self.touched = Touched::load(host.state_dir()?);
-        let io = Io::start()?;
+        // the keeper's thread loads touched.tsv before its first read
+        let io = Io::start(host.state_dir()?)?;
         io.reread(true);
         self.io = Some(io);
         Ok(())

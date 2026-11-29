@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1023"  # marspot-term: a close over the socket of a pane opened again for a kept row whose bind is pending takes the row away
+shell   = "0.7.1024"  # the keeper: which kept panes are open and touched.tsv come from its thread; pending binds are on file and taken over by the next shell
 core    = "0.12.834"  # a pane opened again for a kept row whose bind is pending asks before it closes, as a kept pane does
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)
