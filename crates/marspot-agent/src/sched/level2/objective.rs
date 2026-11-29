@@ -131,7 +131,7 @@ pub struct J {
 
 impl J {
     /// From the runs of one plan at the low band, the level and the
-    /// high band.  A run spends no paid balance (Claude's accounts refuse
+    /// high band.  A run spends no paid balance (the accounts it plans refuse
     /// once the week is spent) and takes no claim (claims are level 1's),
     /// so `d` and `g` are nothing yet.
     pub fn of(w: &Params, runs: [&Run; 3]) -> J {
