@@ -6,7 +6,11 @@ use super::Recovery;
 pub(in crate::plugins) fn recoveries_text(r: &[Recovery]) -> String {
     let one = |x: &Recovery| {
         let name = if x.number == 0 { "default".to_string() } else { format!("P{}", x.number) };
-        x.at.map_or_else(|| format!("{name} at an unknown time"), |t| format!("{name} at {}", super::super::feed::iso_utc(t)))
+        let when = x.at.map_or_else(|| format!("{name} at an unknown time"), |t| format!("{name} at {}", super::super::feed::iso_utc(t)));
+        match &x.why {
+            Some(why) => format!("{when} ({why})"),
+            None => when,
+        }
     };
     r.iter().map(one).collect::<Vec<_>>().join(", ")
 }

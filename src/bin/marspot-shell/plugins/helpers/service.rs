@@ -120,9 +120,10 @@ impl HelperService for Service {
         }
         let mode = launch::mode_of(a.mode.as_deref());
         let boxed = (a.isolation == Isolation::Container).then(|| container::check(a, &cwd)).transpose()?;
-        let account = match &boxed {
-            Some(b) => b.account.clone(),
-            None => launch::pick_account(a.agent, a.profile, a.model.as_deref())?,
+        let want = crate::plugins::usage::for_helpers::Want { hours: f64::from(a.budget_minutes) / 60.0, ..Default::default() };
+        let (account, _stop_at) = match &boxed {
+            Some(b) => (b.account.clone(), None),
+            None => launch::pick_account(a.agent, a.profile, a.model.as_deref(), want)?,
         };
         if a.profile.is_some() {
             launch::note_asked(a.agent, account.n, a.model.as_deref());

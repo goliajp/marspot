@@ -1,0 +1,93 @@
+use std::path::PathBuf;
+
+use super::super::{Pick, Recovery, choose};
+use super::*;
+use crate::plugins::claudecode::quota::Room;
+use crate::plugins::claudecode::quota::helper_pick::{Placed, rooms_scene};
+
+const NOW: i64 = 1_795_000_000;
+const FABLE: Option<&str> = Some("fable-5-2");
+
+fn room(week: f64, fable: f64, status: &str, age_s: i64) -> Room {
+    Room::Known {
+        status: status.into(),
+        util_5h: Some(0.1),
+        util_7d: Some(week),
+        reset_7d: NOW + 86_400,
+        models: vec![("fable".into(), Some(fable))],
+        models_measured_at: NOW - age_s,
+        measured_at: NOW - age_s,
+    }
+}
+
+fn accounts(rooms: Vec<(u8, Room)>) -> Accounts {
+    let resets = rooms.iter().map(|(n, _)| (*n, Resets { five_hour: NOW + 600, week: NOW + 86_400, models: vec![("fable".into(), NOW + 3600)] })).collect();
+    Accounts { rooms, resets, feed_at: NOW - 60 }
+}
+
+fn homes(n: u8) -> Vec<(u8, PathBuf)> {
+    (1..=n).map(|i| (i, PathBuf::from(format!("/h/.claude-profile-{i}")))).collect()
+}
+
+fn pick(a: &Accounts, want: &Want, placed: &mut Placed) -> Pick {
+    choose(Agent::Claude, &homes(a.rooms.len() as u8), a, &rooms_scene(&a.rooms, &a.resets, FABLE, NOW), FABLE, want, placed, NOW, None)
+}
+
+fn number(p: &Pick) -> u8 {
+    match p {
+        Pick::Account(a) => a.number,
+        Pick::NoAccount(r) => panic!("no account: {r:?}"),
+    }
+}
+
+/// A Fable helper goes only where Fable is left by `min((1 − Fable)/2,
+/// 1 − week)`: an account with most of its week but no Fable, or a
+/// rejected one, or one read 20 minutes ago, is passed over.
+#[test]
+fn helpers_fable_goes_where_fable_is_left() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let a = accounts(vec![
+        (1, room(0.1, 0.99, "allowed", 60)),
+        (2, room(0.2, 0.1, "rejected", 60)),
+        (3, room(0.6, 0.2, "allowed", 20 * 60)),
+        (4, room(0.7, 0.3, "allowed", 60)),
+    ]);
+    let p = pick(&a, &Want::default(), &mut Placed::default());
+    assert_eq!(number(&p), 4);
+    let Pick::Account(acct) = p else { unreachable!() };
+    assert_eq!(acct.stop_at, Some(allowance::STOP_MOST), "no pane uses P4: the highest stop");
+}
+
+/// Two helpers asked for at once, on accounts with room for only one:
+/// the second sees the first counted and is turned away, with each
+/// account's reason, the time it takes work again and a reset a person
+/// could claim.
+#[test]
+fn helpers_two_at_once_never_share_room_for_one() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    // P1's Fable is at 94% against a 95% stop: half a point left, one
+    // helper's half hour is a third of a point
+    let a = accounts(vec![(1, room(0.3, 0.94, "allowed", 60)), (2, room(0.2, 0.1, "rejected", 60))]);
+    let mut want = Want::default();
+    let mut placed = Placed::default();
+    assert_eq!(number(&pick(&a, &want, &mut placed)), 1);
+    want.claimable = vec![(2, "claude_fable".into())];
+    let Pick::NoAccount(r) = pick(&a, &want, &mut placed) else { panic!("the second helper fit too") };
+    assert_eq!(r.len(), 2);
+    assert!(matches!(&r[0], Recovery { number: 1, why: Some(w), .. } if w.contains("left after the panes there")), "{r:?}");
+    let Recovery { number: 2, why: Some(w), .. } = &r[1] else { panic!("{r:?}") };
+    assert!(w.contains("refuses work now (rejected)") && w.contains("claimable claude_fable reset"), "{w}");
+}
+
+/// An asked stop is kept (never above 95%), and an account whose
+/// reading has reached it takes no more.
+#[test]
+fn helpers_an_account_at_the_asked_stop_takes_nothing() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let a = accounts(vec![(1, room(0.3, 0.6, "allowed", 60)), (2, room(0.3, 0.2, "allowed", 60))]);
+    let want = Want { stop_at: Some(0.5), ..Want::default() };
+    let p = pick(&a, &want, &mut Placed::default());
+    assert_eq!(number(&p), 2);
+    let Pick::Account(acct) = p else { unreachable!() };
+    assert_eq!(acct.stop_at, Some(0.5));
+}

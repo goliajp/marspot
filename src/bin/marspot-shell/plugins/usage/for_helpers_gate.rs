@@ -1,0 +1,158 @@
+//! The accounts that can take a helper or a batch command on a named
+//! model, before the allocation's rule weighs them: what that model can
+//! still use there, after what the panes already there are expected to
+//! use while it runs, and its reading against its stop
+//! (`quota::allowance`).  An account that cannot is taken out of the
+//! scene, with the reason kept for the answer when none can.
+
+use std::path::PathBuf;
+
+use crate::plugins::allocation::allowance::{self, Ask, Around, Fit, Out};
+use crate::plugins::allocation::helper::Scene;
+use crate::plugins::allocation::{Class, KAPPA_FABLE, Load, RHO0};
+use crate::plugins::claudecode::quota::helper_pick::{Accounts, recovers_at};
+use crate::plugins::claudecode::seen::Resets;
+use crate::plugins::handoff::Agent;
+
+use super::Recovery;
+
+/// What the work asks of an account besides its model.
+#[derive(Debug, Clone, PartialEq)]
+pub(in crate::plugins) struct Want {
+    /// How long it is expected to run, hours.
+    pub hours: f64,
+    /// The reading it stops at, as asked; `None` for each account's default.
+    pub stop_at: Option<f64>,
+    /// The account the rest of its batch went to.
+    pub prefer: Option<u8>,
+    /// Resets a person could claim, per account, by kind: said where no
+    /// account takes the work, never claimed here.
+    pub claimable: Vec<(u8, String)>,
+}
+
+impl Default for Want {
+    fn default() -> Self {
+        let hours = f64::from(marspot_peer::control::request::helper::DEFAULT_BUDGET_MIN) / 60.0;
+        Want { hours, stop_at: None, prefer: None, claimable: Vec::new() }
+    }
+}
+
+/// Every account judged, and the scene with only those that fit.
+#[derive(Debug)]
+pub(super) struct Gate {
+    pub fits: Vec<(u8, Fit)>,
+    pub outs: Vec<(u8, Out)>,
+    pub scene: Scene,
+}
+
+/// Whether `model` is weighed by what it can still use: a named model,
+/// with a feed to read it from.
+pub(super) fn applies(agent: Agent, accounts: &Accounts, model: Option<&str>) -> bool {
+    model.is_some() && accounts.feed_at > 0 && agent != Agent::Gemini
+}
+
+/// The share of a week a full cap of `model` is worth on `agent`.
+fn kappa_of(agent: Agent, model: Option<&str>) -> f64 {
+    if agent == Agent::Claude && crate::plugins::claudecode::quota::helper_pick::claude_class(model) == Class::Restricted { KAPPA_FABLE } else { 1.0 }
+}
+
+/// What else uses account `n`: the panes `scene` shows there, and the
+/// helpers `placed` there that it does not show yet.
+fn around(n: u8, accounts: &Accounts, scene: &Scene, placed: &[(u8, Class, u32)], model: Option<&str>, now: i64) -> Around {
+    let hours = |at: i64| ((at - now) as f64 / 3600.0).max(0.0);
+    let mut a = match scene.accounts.iter().position(|q| q.id == n) {
+        Some(i) => Around { load: scene.loads.get(i).copied().unwrap_or_default(), week_h: scene.accounts[i].t, cap_h: scene.accounts[i].tf },
+        None => {
+            let room = accounts.rooms.iter().find(|(h, _)| *h == n).map(|(_, r)| r);
+            let week_h = room.map_or(0.0, |r| hours(r.reset_7d().min(now + 7 * 86_400)));
+            let none = Resets::default();
+            let resets = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
+            let cap = model.and_then(|m| resets.models.iter().find(|(l, _)| crate::plugins::allocation::room::same_model(m, l))).map(|(_, at)| *at);
+            Around { load: Load::default(), week_h, cap_h: cap.filter(|at| *at > now).map_or(week_h, hours) }
+        }
+    };
+    for (_, class, k) in placed.iter().filter(|(id, _, _)| *id == n) {
+        a.load.add(*class, RHO0 * f64::from(*k));
+    }
+    a
+}
+
+/// Judge every account of `homes` for work on `model` at `rate`.
+#[allow(clippy::too_many_arguments)] // one judgment, each input a separate reading
+pub(super) fn judge(agent: Agent, homes: &[(u8, PathBuf)], accounts: &Accounts, scene: &Scene, model: Option<&str>, rate: f64, placed: &[(u8, Class, u32)], want: &Want, now: i64) -> Gate {
+    let ask = Ask { model, kappa: kappa_of(agent, model), rate, hours: want.hours, stop_at: want.stop_at };
+    let (mut fits, mut outs) = (Vec::new(), Vec::new());
+    for (n, room) in accounts.rooms.iter().filter(|(n, _)| homes.iter().any(|(h, _)| h == n)) {
+        match allowance::judge(room, &around(*n, accounts, scene, placed, model, now), &ask, now) {
+            Ok(f) => fits.push((*n, f)),
+            Err(o) => outs.push((*n, o)),
+        }
+    }
+    let keep: Vec<bool> = scene.accounts.iter().map(|q| fits.iter().any(|(n, _)| *n == q.id)).collect();
+    let mut kept = scene.clone();
+    kept.accounts = scene.accounts.iter().zip(&keep).filter(|(_, k)| **k).map(|(q, _)| q.clone()).collect();
+    kept.loads = scene.loads.iter().zip(&keep).filter(|(_, k)| **k).map(|(l, _)| *l).collect();
+    let line = |v: &[(u8, String)]| v.iter().map(|(n, w)| format!("P{n} {w}")).collect::<Vec<_>>().join(", ");
+    let fit_words: Vec<(u8, String)> = fits.iter().map(|(n, f)| (*n, format!("at {:.0}% stop {:.0}%", f.reading * 100.0, f.stop_at * 100.0))).collect();
+    let out_words: Vec<(u8, String)> = outs.iter().map(|(n, o)| (*n, o.why(model.unwrap_or("default")))).collect();
+    marspot::lx_info!("helpers.allowance", &format!("{} {}: fit [{}] out [{}]", agent.key(), model.unwrap_or("-"), line(&fit_words), line(&out_words)));
+    Gate { fits, outs, scene: kept }
+}
+
+impl Gate {
+    pub fn fits(&self, n: u8) -> bool {
+        self.fits.iter().any(|(m, _)| *m == n)
+    }
+
+    pub fn stop_at(&self, n: u8) -> Option<f64> {
+        self.fits.iter().find(|(m, _)| *m == n).map(|(_, f)| f.stop_at)
+    }
+
+    /// The account the rest of the batch is on, while it still fits.
+    pub fn preferred(&self, want: &Want) -> Option<u8> {
+        want.prefer.filter(|n| self.fits(*n))
+    }
+
+    /// Where the rule finds none: the fit with the most to spare.
+    pub fn best(&self) -> Option<u8> {
+        self.fits.iter().max_by(|a, b| a.1.spare.total_cmp(&b.1.spare).then(b.0.cmp(&a.0))).map(|(n, _)| *n)
+    }
+
+    /// Each account and when it takes the work again, with why it does
+    /// not now and the resets a person could claim there.
+    pub fn recoveries(&self, accounts: &Accounts, model: Option<&str>, want: &Want, now: i64) -> Vec<Recovery> {
+        let none = Resets::default();
+        let name = model.unwrap_or("the default model");
+        let at = |n: u8| {
+            let room = accounts.rooms.iter().find(|(h, _)| *h == n).map(|(_, r)| r)?;
+            let r = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
+            recovers_at(room, r, model, now)
+        };
+        self.outs
+            .iter()
+            .map(|(n, o)| {
+                let kinds: Vec<&str> = want.claimable.iter().filter(|(m, _)| m == n).map(|(_, k)| k.as_str()).collect();
+                let mut why = o.why(name);
+                if !kinds.is_empty() {
+                    why.push_str(&format!("; P{n} has a claimable {} reset, which only a person claims", kinds.join("/")));
+                }
+                Recovery { number: *n, at: at(*n), why: Some(why) }
+            })
+            .collect()
+    }
+}
+
+/// The resets of `agent`'s accounts a person could claim now, by kind.
+pub(super) fn claimable(agent: Agent, now: i64) -> Vec<(u8, String)> {
+    let mut out = Vec::new();
+    for a in marspot::agent_resets::read(now).into_iter().filter(|a| a.agent == agent.key()) {
+        for g in a.resets.grants.iter().filter(|g| g.left.is_some_and(|l| l > 0) && g.usable_now != Some(false)) {
+            out.push((a.profile, g.kind.clone()));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "for_helpers_gate_tests.rs"]
+mod tests;

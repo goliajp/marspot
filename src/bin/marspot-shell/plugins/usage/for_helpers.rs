@@ -24,6 +24,9 @@ use crate::plugins::handoff::{self, Agent};
 #[path = "for_helpers_text.rs"]
 mod text;
 pub(in crate::plugins) use text::{earliest_text, recoveries_text};
+#[path = "for_helpers_gate.rs"]
+mod gate;
+pub(in crate::plugins) use gate::Want;
 
 /// The account a helper is started on.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,6 +37,9 @@ pub(in crate::plugins) struct HelperAccount {
     /// What to set in the helper's environment to run on it; empty for
     /// the default home.
     pub env: Vec<(&'static str, String)>,
+    /// The reading of its model it stops at there; `None` where its
+    /// model is not weighed by what it can still use.
+    pub stop_at: Option<f64>,
 }
 
 pub(in crate::plugins) use super::claude::Login;
@@ -50,6 +56,8 @@ pub(in crate::plugins) struct Recovery {
     pub number: u8,
     /// Unix seconds; `None` when the feed does not say.
     pub at: Option<i64>,
+    /// Why it does not take it now, where that was weighed.
+    pub why: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -62,12 +70,12 @@ pub(in crate::plugins) enum Pick {
 /// Pick an account for a helper of `agent` on `model` (as the agent
 /// names it; `None` for its default), and count the helper as placed
 /// there until the feed is next written.
-pub(in crate::plugins) fn pick_account(agent: Agent, model: Option<&str>) -> Pick {
-    pick_among(agent, handoff::profiles(agent), model)
+pub(in crate::plugins) fn pick_account(agent: Agent, model: Option<&str>, want: Want) -> Pick {
+    pick_among(agent, handoff::profiles(agent), model, want)
 }
 
 /// [`pick_account`] among `homes` only.
-pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, model: Option<&str>) -> Pick {
+pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, model: Option<&str>, mut want: Want) -> Pick {
     let now = unix_now();
     if homes.is_empty() && matches!(agent, Agent::Claude | Agent::Codex) {
         return default_home(agent);
@@ -93,9 +101,14 @@ pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, mo
             (Pool::Codex, a, scene)
         }
     };
+    if gate::applies(agent, &accounts, model) {
+        want.claimable = gate::claimable(agent, now);
+    }
     // only Claude's choices are logged: `alloc_events` is Claude's
     let events = (agent == Agent::Claude).then(helper_pick::events_dir);
-    helper_pick::placed(pool, |placed| choose(agent, &homes, &accounts, &scene, model, placed, now, events.as_deref()))
+    // the tally's lock is held through the whole choice: starts at the
+    // same moment are weighed one after another, each seeing the last
+    helper_pick::placed(pool, |placed| choose(agent, &homes, &accounts, &scene, model, &want, placed, now, events.as_deref()))
 }
 
 /// The pick among `homes` by what `accounts` says and what the core
@@ -109,6 +122,10 @@ pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, mo
 /// a pane that had to move, is started where it would go: a new helper
 /// asked for now is not turned away for a shortfall that may never
 /// come.  Its line, `held_back_start`, keeps what it cost.
+///
+/// A named model is weighed first by what it can still use on each
+/// account (`gate`): only the accounts that can take it go to the rule,
+/// and the account the rest of its batch is on is kept while it can.
 #[allow(clippy::too_many_arguments)] // one choice, each input a separate reading
 pub(in crate::plugins) fn choose(
     agent: Agent,
@@ -116,6 +133,7 @@ pub(in crate::plugins) fn choose(
     accounts: &Accounts,
     scene: &Scene,
     model: Option<&str>,
+    want: &Want,
     placed: &mut Placed,
     now: i64,
     events: Option<&Path>,
@@ -137,29 +155,42 @@ pub(in crate::plugins) fn choose(
         Some(n)
     };
     let rate = if (agent, class) == (Agent::Claude, Class::Restricted) { RHO0 * helper_pick::fable_model().map_or(1.0, |(_, k)| k) } else { RHO0 };
-    let to = match place_by(scene, Mover { class, rate, tokens: None, fable: None }, None, &placed.counts(), rule) {
-        Placement::To(n, inputs) => chosen("placed", n, &inputs),
-        // only the bands, which no Claude helper is placed by, hold one back
-        Placement::HeldBack(n, inputs) => chosen("held_back_start", n, &inputs),
-        Placement::Nowhere => helper_pick::unread_pick(&accounts.rooms, None, model, placed),
+    let gate = gate::applies(agent, accounts, model).then(|| gate::judge(agent, homes, accounts, scene, model, rate, &placed.counts(), want, now));
+    let scene = gate.as_ref().map_or(scene, |g| &g.scene);
+    let to = match gate.as_ref().and_then(|g| g.preferred(want)) {
+        Some(n) => Some(n),
+        None => match place_by(scene, Mover { class, rate, tokens: None, fable: None }, None, &placed.counts(), rule) {
+            Placement::To(n, inputs) => chosen("placed", n, &inputs),
+            // only the bands, which no Claude helper is placed by, hold one back
+            Placement::HeldBack(n, inputs) => chosen("held_back_start", n, &inputs),
+            Placement::Nowhere => match &gate {
+                Some(g) => g.best(),
+                None => helper_pick::unread_pick(&accounts.rooms, None, model, placed),
+            },
+        },
     };
-    let open = |n: &u8| homes.iter().any(|(h, _)| h == n) && accounts.rooms.iter().any(|(h, r)| h == n && !r.refused_for(model));
+    let fits = |n: &u8| gate.as_ref().is_none_or(|g| g.fits(*n));
+    let open = |n: &u8| homes.iter().any(|(h, _)| h == n) && accounts.rooms.iter().any(|(h, r)| h == n && !r.refused_for(model)) && fits(n);
     let to = (agent == Agent::Claude && events.is_some()).then(|| crate::plugins::claudecode::allocation_route::shadow_helper(class, rate, to, now)).flatten().filter(open).inspect(|n| crate::plugins::claudecode::allocation_route::used(*n, now)).or(to);
     match to {
         Some(n) => {
             placed.note(n, class, now);
             let dir = homes.iter().find(|(h, _)| *h == n).map(|(_, d)| d.clone()).unwrap_or_default();
-            Pick::Account(account(agent, n, dir))
+            Pick::Account(HelperAccount { stop_at: gate.as_ref().and_then(|g| g.stop_at(n)), ..account(agent, n, dir) })
         }
-        None => {
-            let none = Resets::default();
-            let at = |n: u8, room: &Room| {
-                let r = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
-                helper_pick::recovers_at(room, r, model, now)
-            };
-            Pick::NoAccount(accounts.rooms.iter().map(|(n, room)| Recovery { number: *n, at: at(*n, room) }).collect())
-        }
+        None if gate.is_some() => Pick::NoAccount(gate.as_ref().map(|g| g.recoveries(accounts, model, want, now)).unwrap_or_default()),
+        None => Pick::NoAccount(recoveries(accounts, model, now)),
     }
+}
+
+/// When each account of `accounts` takes a helper on `model` again.
+fn recoveries(accounts: &Accounts, model: Option<&str>, now: i64) -> Vec<Recovery> {
+    let none = Resets::default();
+    let at = |n: u8, room: &Room| {
+        let r = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
+        helper_pick::recovers_at(room, r, model, now)
+    };
+    accounts.rooms.iter().map(|(n, room)| Recovery { number: *n, at: at(*n, room), why: None }).collect()
 }
 
 /// The model a Claude helper started with none asked for runs: the
@@ -211,7 +242,7 @@ pub(in crate::plugins) fn claude_all_refused(model: Option<&str>) -> Option<Vec<
     let (accounts, usage) = helper_pick::claude_accounts(&numbers, now);
     let scene = helper_pick::claude_scene(&numbers, &accounts.rooms, usage.as_ref(), now);
     let model = feed_model(Agent::Claude, model);
-    match choose(Agent::Claude, &homes, &accounts, &scene, model.as_deref(), &mut Placed::default(), now, None) {
+    match choose(Agent::Claude, &homes, &accounts, &scene, model.as_deref(), &Want::default(), &mut Placed::default(), now, None) {
         Pick::NoAccount(r) => Some(r),
         Pick::Account(_) => None,
     }
@@ -231,7 +262,7 @@ pub(in crate::plugins) fn account(agent: Agent, number: u8, dir: PathBuf) -> Hel
         Some(d) if !default => vec![(var, d.to_string())],
         _ => Vec::new(),
     };
-    HelperAccount { number, dir, env }
+    HelperAccount { number, dir, env, stop_at: None }
 }
 
 /// No profile of `agent` exists: its own default home, which is where
@@ -242,7 +273,7 @@ fn default_home(agent: Agent) -> Pick {
         Agent::Codex => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".codex"),
         Agent::Gemini | Agent::Kimi => return Pick::NoAccount(Vec::new()),
     };
-    Pick::Account(HelperAccount { number: 0, dir, env: Vec::new() })
+    Pick::Account(HelperAccount { number: 0, dir, env: Vec::new(), stop_at: None })
 }
 
 static GEMINI_NEXT: AtomicUsize = AtomicUsize::new(0);

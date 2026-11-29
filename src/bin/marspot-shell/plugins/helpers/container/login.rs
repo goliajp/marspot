@@ -119,7 +119,7 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, bud
     let account = match homes.first() {
         None => return Err(none()),
         Some((n, home)) if asked.is_some() || *n == 0 => Account { n: *n, home: home.clone() },
-        Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model) {
+        Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model, for_helpers::Want { hours: f64::from(budget_min) / 60.0, ..Default::default() }) {
             Pick::Account(a) => Account { n: a.number, home: a.dir },
             Pick::NoAccount(r) => {
                 let what = model.unwrap_or("the default model");

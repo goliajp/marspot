@@ -112,7 +112,7 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>) -> 
     let n = if asked.is_some() {
         first.n
     } else {
-        match for_helpers::pick_among(agent_of(agent), usable.iter().map(|(a, _)| (a.n, a.home.clone())).collect(), model) {
+        match for_helpers::pick_among(agent_of(agent), usable.iter().map(|(a, _)| (a.n, a.home.clone())).collect(), model, for_helpers::Want::default()) {
             Pick::Account(a) => a.number,
             Pick::NoAccount(r) => {
                 let (what, when) = (model.unwrap_or("the default model"), for_helpers::recoveries_text(&r));
