@@ -8,6 +8,14 @@
 #           inside the host's lock runs before bench-lock lets go.
 #   sync  : during the copy to the host.  The copy's whole process group
 #           (the sync tool and what it started) is stopped.
+#   lockwait: while the suite waits for the host's lock.  No state dir is
+#           left on the far side.
+#
+# A passing suite leaves none of its paths, and what earlier runs of ours
+# left in the far side's /tmp is said as left: lines, other names not,
+# nor a run still going or a path changed within the cutoff, taken on the
+# far side's clock (old); a path removed while it looks is passed over
+# (vanished).
 #
 # and, not told to stop, that a suite whose check inside the lock finds
 # something left fails, prints what was found and starts no other suite
@@ -114,6 +122,75 @@ check "what was left is printed" grep -q 'left: record: Foreground pid=1' "$S/dr
 check "the suite failed for it" grep -q 'FAIL: test-first.sh: passed, but left something' "$S/driver.log"
 check "the second suite was never started" bash -c "! grep -q 'test-second.sh' '$S/ssh.log'"
 ((failed > before_left)) && dump left
+
+echo "lockwait: TERM while the suite waits for the host's lock"
+before_lw=$failed
+setup lockwait
+run_until_term lockwait lockwait.pid
+S="$T/lockwait"
+check "exit 130 (got $rc)" test "$rc" -eq 130
+check "the suite was never started" test ! -e "$S/suite.pid"
+check "no state dir was left" bash -c "! ls -d '$S'/tmp/msp-e2e-* 2>/dev/null"
+((failed > before_lw)) && dump lockwait
+
+echo "old: the suite passes; earlier runs of ours left paths behind"
+before_old=$failed
+setup old
+S="$T/old"
+# seconds ago, as touch -t takes it
+ago() { date -r $(($(date +%s) - $1)) +%Y%m%d%H%M.%S; }
+mkdir -p "$S/tmp/msp-e2e-1-1/logs" "$S/tmp/msp-e2e-x" "$S/tmp/other-project-1" \
+  "$S/tmp/msp-e2e-3-1" "$S/tmp/msp-e2e-4-1" "$S/tmp/msp-e2e-6-1" "$S/tmp/msp-e2e-7-1"
+: >"$S/tmp/msp-e2e-1-1.clean"
+: >"$S/tmp/msp-e2e-2-14.before"
+: >"$S/tmp/msp-e2e-3-live"
+touch -t 202611290100 "$S/tmp/msp-e2e-1-1" "$S/tmp/msp-e2e-1-1.clean" "$S/tmp/msp-e2e-2-14.before" \
+  "$S/tmp/msp-e2e-x" "$S/tmp/other-project-1" "$S/tmp/msp-e2e-3-1" "$S/tmp/msp-e2e-3-live" "$S/tmp/msp-e2e-4-1"
+# run 3 still has a command on the far side; run 4's group is gone
+perl -e 'setpgrp(0, 0); exec "sleep", 60' &
+disown
+echo $! >"$S/live.pid"
+until [[ $(ps -o pgid= -p "$(cat "$S/live.pid")" | tr -d ' ') == "$(cat "$S/live.pid")" ]]; do sleep 0.1; done
+cp "$S/live.pid" "$S/tmp/marspot-e2e-3.pgid"
+perl -e 'setpgrp(0, 0)' &
+echo $! >"$S/tmp/marspot-e2e-4.pgid"
+wait $!
+# this machine's clock is two hours behind the far side's; with the
+# default waits (3600 + 900 s) the cutoff is 4500 s before the run began
+mkdir -p "$S/studio"
+printf '#!/bin/bash\n[[ $1 == +%%s ]] && { echo $(($(/bin/date +%%s) - 7200)); exit; }\nexec /bin/date "$@"\n' \
+  >"$S/studio/date"
+chmod +x "$S/studio/date"
+touch -t "$(ago 5400)" "$S/tmp/msp-e2e-6-1"
+touch -t "$(ago 3000)" "$S/tmp/msp-e2e-7-1"
+rc=0
+PATH="$S/studio:$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" timeout 60 \
+  "$S/root/bin/test-e2e-remote.sh" test-first.sh >"$S/driver.log" 2>&1 || rc=$?
+check "exit 0 (got $rc)" test "$rc" -eq 0
+check "the suite passed" grep -q '==> PASS .* test-first.sh' "$S/driver.log"
+check "each earlier run's path is said as left:" bash -c \
+  "for p in msp-e2e-1-1 msp-e2e-1-1.clean msp-e2e-2-14.before msp-e2e-4-1 msp-e2e-6-1; do grep -q \"left: earlier e2e run's .*$S/tmp/\$p \" '$S/driver.log' || exit 1; done"
+check "a live run's paths and one changed within the cutoff are not named" \
+  bash -c "! grep -E 'msp-e2e-(3-1|3-live|7-1) ' '$S/driver.log'"
+check "nothing else is named" test "$(grep -c "left: earlier" "$S/driver.log")" -eq 5
+check "the passed suite left nothing of its own" bash -c \
+  "! ls -d '$S'/tmp/msp-e2e-* | grep -vE '/msp-e2e-(1-1|1-1\.clean|2-14\.before|x|3-1|3-live|4-1|6-1|7-1)$'"
+((failed > before_old)) && dump old
+
+echo "vanished: a path removed between the listing and its stat is passed over"
+before_van=$failed
+V="$T/vanished"
+mkdir -p "$V/tmp/msp-e2e-8-1" "$V/tmp/msp-e2e-9-1" "$V/bin"
+touch -t 202611290100 "$V/tmp/msp-e2e-8-1" "$V/tmp/msp-e2e-9-1"
+printf '#!/bin/bash\np=${!#}\n[[ $p == */msp-e2e-8-1 ]] && rm -rf "${p:?}"\nexec /usr/bin/stat "$@"\n' >"$V/bin/stat"
+chmod +x "$V/bin/stat"
+rc=0
+PATH="$V/bin:$PATH" "$ROOT/bin/_e2e-old-runs.sh" "$V/tmp" 5 60 >"$V/out" 2>&1 || rc=$?
+check "exit 1, the other path listed (got $rc)" test "$rc" -eq 1
+check "only the path still there is named, and no error" \
+  bash -c "test \"\$(cat '$V/out')\" = \"\$(grep '^left: .*/msp-e2e-9-1 ' '$V/out')\" && test -n \"\$(cat '$V/out')\""
+check "the stand-in removed it" test ! -e "$V/tmp/msp-e2e-8-1"
+((failed > before_van)) && cat "$V/out"
 
 echo "sync: TERM while the tree is copied to the host"
 before_sync=$failed

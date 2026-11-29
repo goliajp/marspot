@@ -110,3 +110,19 @@ expect() {
     failed=1
   fi
 }
+
+# one regular app as lsappinfo lists it, and a case with it added during the suite
+app() { # name, bundle id, pid, path ("" lists none)
+  printf '9) "%s" ASN:0x0-0x1009:\n' "$1"
+  [[ -z $4 ]] || printf '    bundle path="%s"\n    executable path="%s/Contents/MacOS/%s"\n' "$4" "$4" "$1"
+  printf '    bundleID="%s"\n    pid = %s token=[sess=1] type="Foreground" flavor=3\n' "$2" "$3"
+}
+PS=$'1 0\n4000 1\n4001 4000\n4002 4001\n5555 1\n5556 1'
+MADPDF=(MadPDF jp.golia.madpdf 5555 /Applications/MadPDF.app)
+REPORTER=("Problem Reporter" com.apple.problemreporter 5556 "/System/Library/CoreServices/Problem Reporter.app")
+fgcase() { # name, then app's arguments; shared unless the name ends in -alone
+  base "$1"
+  printf '%s\n' "$PS" >"$T/$1/in/ps.txt"
+  [[ $1 == *-alone ]] || printf '%s\n%s\n' "$ME" "$SOMEONE" >"$T/$1/in/status.txt"
+  { printf '%s\n' "$DOCK"; app "${@:2}"; } >"$T/$1/in/lsappinfo.txt"
+}
