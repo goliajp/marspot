@@ -149,6 +149,7 @@ mod tests {
                 title: String::new(),
                 conv: None,
                 root: None,
+                stop_at: None,
             },
             0,
         );

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.993"  # a helper on a named model goes only to an account with that model left after its panes, fresh and not refused
+shell   = "0.7.994"  # a helper stops once its model reads its stop_at on its account; the default stop leaves the account's panes what they need
 core    = "0.12.829"  # a pane the core finds in a window is recycled whatever close was asked; helper panel row Close closes a child in a window
 session = "0.11.503"  # the line guard repairs on past a program that puts back the damaged settings it saved

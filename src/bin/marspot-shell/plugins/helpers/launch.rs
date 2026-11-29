@@ -58,6 +58,12 @@ pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&s
     }
 }
 
+/// What helper `a` asks of its account besides its model: its budget,
+/// and its stop where it names one (95% at most).
+pub(super) fn want_of(a: &HelperStartArgs) -> Want {
+    Want { hours: f64::from(a.budget_minutes) / 60.0, stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), ..Want::default() }
+}
+
 /// The refusal for work on `model` that no account of `agent` takes.
 pub(super) fn no_account(agent: &str, model: Option<&str>, r: &[for_helpers::Recovery]) -> Reject {
     let model = model.unwrap_or("the default model");
@@ -257,6 +263,7 @@ mod default_model_tests {
             budget_minutes: 30,
             name: None,
             title: None,
+            stop_at: None,
         }
     }
 

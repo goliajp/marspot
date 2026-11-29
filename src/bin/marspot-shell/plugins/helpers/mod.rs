@@ -55,6 +55,7 @@ mod service;
 mod settle;
 mod started;
 mod stop_all;
+mod stop_at;
 pub(crate) mod strip;
 mod table;
 mod tell;
@@ -184,6 +185,11 @@ struct State {
     used: HashMap<u64, strip::used::Known>,
     /// When the table was taken from the log (ms after the epoch).
     began_ms: u64,
+    /// When the readings of the helpers with a stop were last looked
+    /// at (ms after the epoch), and why each one at its stop was
+    /// stopped, until its notice says so (`stop_at`).
+    stop_at_last: u64,
+    stop_at_why: HashMap<u64, String>,
 }
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();

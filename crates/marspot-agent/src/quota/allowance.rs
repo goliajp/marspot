@@ -132,6 +132,14 @@ pub fn reading(room: &Room, model: Option<&str>, kappa: f64) -> Option<f64> {
     left(room, model, kappa).map(|(l, full)| (1.0 - l / full).clamp(0.0, 1.0))
 }
 
+/// [`reading`], where it was taken within [`STALE_S`] of `now`.
+pub fn fresh_reading(room: &Room, model: Option<&str>, kappa: f64, now: i64) -> Option<f64> {
+    let Room::Known { measured_at, models_measured_at, .. } = room else { return None };
+    let capped = cap_of(room, model).is_some();
+    let age = now - if capped { (*measured_at).min(*models_measured_at) } else { *measured_at };
+    (age <= STALE_S).then(|| reading(room, model, kappa)).flatten()
+}
+
 /// The stop that leaves the panes of `around` what they use until the
 /// binding window renews, between [`STOP_LEAST`] and [`STOP_MOST`]; the
 /// highest where no pane uses the account.
@@ -149,9 +157,9 @@ pub fn judge(room: &Room, around: &Around, ask: &Ask, now: i64) -> Result<Fit, O
     }
     let (left, full) = left(room, ask.model, ask.kappa).ok_or(Out::Unread)?;
     let capped = cap_of(room, ask.model).is_some();
-    let measured = if capped { (*measured_at).min(*models_measured_at) } else { *measured_at };
-    if now - measured > STALE_S {
-        return Err(Out::Stale(now - measured));
+    let age = now - if capped { (*measured_at).min(*models_measured_at) } else { *measured_at };
+    if age > STALE_S {
+        return Err(Out::Stale(age));
     }
     let reading = (1.0 - left / full).clamp(0.0, 1.0);
     let stop_at = ask.stop_at.unwrap_or_else(|| default_stop(around, capped, full)).min(STOP_MOST);

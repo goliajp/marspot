@@ -47,6 +47,9 @@ pub struct HelperStartArgs {
     pub name: Option<String>,
     /// A few words on the task, shown under the caller's pane.
     pub title: Option<String>,
+    /// The reading of its model, in percent, at which it is stopped;
+    /// none for what the account's other panes leave it.
+    pub stop_at: Option<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +83,11 @@ pub(super) fn start(a: &Args) -> Result<HelperStartArgs, Reject> {
         Some(Value::Str(s)) => Some(s.trim_start_matches(['P', 'p']).parse::<u8>().map_err(|_| bad("`profile` is a profile number"))?),
         Some(_) => return Err(bad("`profile` is a profile number")),
     };
+    let stop_at = match a.uint("stop_at")? {
+        None => None,
+        Some(p @ 1..=100) => Some(p as u8),
+        Some(_) => return Err(bad("`stop_at` is a percentage from 1 to 100")),
+    };
     let budget_minutes = a.uint("budget_minutes")?.map_or(DEFAULT_BUDGET_MIN, |m| m.clamp(1, MAX_BUDGET_MIN as u64) as u32);
     Ok(HelperStartArgs {
         agent,
@@ -94,6 +102,7 @@ pub(super) fn start(a: &Args) -> Result<HelperStartArgs, Reject> {
         budget_minutes,
         name: a.str("name")?.filter(|n| !n.trim().is_empty()),
         title: a.str("title")?.filter(|t| !t.trim().is_empty()),
+        stop_at,
     })
 }
 
@@ -129,6 +138,9 @@ pub(super) fn start_json(h: &HelperStartArgs) -> Vec<(String, Value)> {
         kv.push(("resume".into(), "last".into()));
     }
     kv.push(("budget_minutes".into(), i64::from(h.budget_minutes).into()));
+    if let Some(p) = h.stop_at {
+        kv.push(("stop_at".into(), i64::from(p).into()));
+    }
     kv
 }
 

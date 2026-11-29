@@ -143,6 +143,8 @@ pub(super) enum Event {
     /// It is under this pane now.
     Rooted(u64),
     BudgetExpired,
+    /// Stopped at its usage limit (`stop_at`).
+    LimitReached,
     /// `exited`: its session was gone; nobody closed it.
     Stopped { exited: bool },
     /// Everything the events before a rotation said, in one line.
@@ -177,6 +179,7 @@ impl Event {
             Event::TurnEnded => "turn_ended",
             Event::Rooted(_) => "rooted",
             Event::BudgetExpired => "budget_expired",
+            Event::LimitReached => "limit_reached",
             Event::Stopped { .. } => "stopped",
             Event::Carried(_) => "carried",
             Event::Lost(_) => "lost",
@@ -278,7 +281,7 @@ impl Table {
             Event::TurnBegan => h.clock.begin(at_ms),
             Event::TurnEnded => h.clock.end(at_ms),
             Event::Rooted(r) => h.root = Some(*r),
-            Event::BudgetExpired | Event::Started(_) | Event::Carried(_) | Event::Stopped { .. } | Event::Lost(_) | Event::LostTold { .. } => {}
+            Event::BudgetExpired | Event::LimitReached | Event::Started(_) | Event::Carried(_) | Event::Stopped { .. } | Event::Lost(_) | Event::LostTold { .. } => {}
         }
     }
 

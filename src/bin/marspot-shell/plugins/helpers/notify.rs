@@ -34,12 +34,14 @@ pub(super) enum Stop {
     Exited,
     /// Its time ran out.
     Budget,
+    /// Its model's reading on its account got to its stop.
+    AtLimit,
 }
 
 impl Stop {
     /// Whether the helper is closed with this notice.
     pub fn is_last(self) -> bool {
-        matches!(self, Stop::Exited | Stop::Budget)
+        matches!(self, Stop::Exited | Stop::Budget | Stop::AtLimit)
     }
 }
 
@@ -189,6 +191,7 @@ pub(super) fn text(name: &str, h: &Helper, stop: Stop, result_path: &Path, resul
         Stop::Blocked => "stopped at a prompt that needs an answer: answer it with PaneSend, or stop it with HelperStop.".to_string(),
         Stop::Exited => "exited back to its shell (not installed, not logged in, a bad argument, or a crash); its pane was closed.".to_string(),
         Stop::Budget => format!("ran out of its {}-minute budget; its pane was closed.", h.started.budget_min),
+        Stop::AtLimit => "was stopped at its usage limit; its pane was closed.".to_string(),
     };
     let mut out = format!("{NOTICE_HEAD} {who} {what}");
     if h.suppressed > 0 {

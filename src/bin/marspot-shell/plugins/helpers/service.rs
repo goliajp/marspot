@@ -120,10 +120,9 @@ impl HelperService for Service {
         }
         let mode = launch::mode_of(a.mode.as_deref());
         let boxed = (a.isolation == Isolation::Container).then(|| container::check(a, &cwd)).transpose()?;
-        let want = crate::plugins::usage::for_helpers::Want { hours: f64::from(a.budget_minutes) / 60.0, ..Default::default() };
-        let (account, _stop_at) = match &boxed {
+        let (account, stop_at) = match &boxed {
             Some(b) => (b.account.clone(), None),
-            None => launch::pick_account(a.agent, a.profile, a.model.as_deref(), want)?,
+            None => launch::pick_account(a.agent, a.profile, a.model.as_deref(), launch::want_of(a))?,
         };
         if a.profile.is_some() {
             launch::note_asked(a.agent, account.n, a.model.as_deref());
@@ -157,6 +156,7 @@ impl HelperService for Service {
             title: a.title.as_deref().map(first_line).unwrap_or_default(),
             conv: crate::plugins::peerbus::conversation_of(parent).map(|c| c.id),
             root: Some(self.0.root_over(parent)),
+            stop_at: stop_at.map(|s| (s * 100.0).round() as u8),
         };
         // written before anything runs in the pane: a shell started over
         // between the two would otherwise find an agent nobody accounts for
@@ -189,6 +189,9 @@ impl HelperService for Service {
             ("result_path", self.0.result_path(sid).display().to_string().into()),
             ("others_in_cwd", Value::Arr(others_in(&cwd, &[parent_name, name]))),
         ]);
+        if let Some(p) = stop_at {
+            v.set("stop_at", ((p * 100.0).round() as i64).into());
+        }
         if let Some(n) = note {
             v.set("note", n.into());
         }

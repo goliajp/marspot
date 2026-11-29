@@ -153,6 +153,22 @@ pub(super) fn claimable(agent: Agent, now: i64) -> Vec<(u8, String)> {
     out
 }
 
+/// The reading of `model` (as the agent names it) on account `n` of
+/// `agent` now, as a stop is compared with; None where the feed has no
+/// fresh reading of it.  Reads the feed.
+pub(in crate::plugins) fn reading_now(agent: Agent, n: u8, model: &str) -> Option<f64> {
+    let model = super::feed_model(agent, Some(model))?;
+    let now = crate::plugins::claudecode::rooms::unix_now();
+    let accounts = match agent {
+        Agent::Claude => crate::plugins::claudecode::quota::helper_pick::claude_accounts(&[n], now).0,
+        Agent::Codex => super::codex_accounts(&[n], marspot::cc_usage::read_codex(), now),
+        Agent::Kimi => crate::plugins::kimi::accounts::accounts_now(&[n], now),
+        Agent::Gemini => return None,
+    };
+    let (_, room) = accounts.rooms.into_iter().find(|(h, _)| *h == n)?;
+    allowance::fresh_reading(&room, Some(&model), kappa_of(agent, Some(&model)), now)
+}
+
 #[cfg(test)]
 #[path = "for_helpers_gate_tests.rs"]
 mod tests;

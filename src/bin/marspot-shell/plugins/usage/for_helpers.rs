@@ -26,7 +26,7 @@ mod text;
 pub(in crate::plugins) use text::{earliest_text, recoveries_text};
 #[path = "for_helpers_gate.rs"]
 mod gate;
-pub(in crate::plugins) use gate::Want;
+pub(in crate::plugins) use gate::{Want, reading_now};
 
 /// The account a helper is started on.
 #[derive(Debug, Clone, PartialEq)]

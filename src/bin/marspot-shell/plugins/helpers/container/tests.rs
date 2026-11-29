@@ -25,6 +25,7 @@ pub(super) fn args(agent: AgentKind) -> HelperStartArgs {
         budget_minutes: 30,
         name: None,
         title: None,
+        stop_at: None,
     }
 }
 

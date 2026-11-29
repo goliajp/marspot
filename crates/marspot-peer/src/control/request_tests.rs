@@ -89,11 +89,22 @@ fn pane_control_every_request_round_trips() {
             budget_minutes: 45,
             name: Some("reviewer".into()),
             title: Some("review the parser".into()),
+            stop_at: Some(80),
         }),
     ];
     for op in reqs {
         let r = Request { op, caller_thread: Some("th".into()) };
         assert_eq!(parse(&r.to_json()).unwrap(), r);
+    }
+}
+
+#[test]
+fn pane_control_a_helper_stop_is_a_percentage() {
+    let start = |extra: &str| parse(&format!(r#"{{"op":"helper.start","args":{{"agent":"claude","task":"t"{extra}}}}}"#));
+    assert!(matches!(start("").unwrap().op, Op::HelperStart(HelperStartArgs { stop_at: None, .. })));
+    assert!(matches!(start(r#","stop_at":90"#).unwrap().op, Op::HelperStart(HelperStartArgs { stop_at: Some(90), .. })));
+    for bad in [r#","stop_at":0"#, r#","stop_at":101"#, r#","stop_at":"x""#] {
+        assert_eq!(start(bad).unwrap_err().code, ErrorCode::BadRequest, "{bad}");
     }
 }
 
