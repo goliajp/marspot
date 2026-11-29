@@ -594,6 +594,15 @@ mod tests {
             self.line.enter_stalls = stall;
         }
 
+        /// Look at nothing for this long after Enter, output still read;
+        /// `None` also ends a blind spell under way.
+        pub(crate) fn enter_blind(&mut self, blind: Option<Duration>) {
+            self.line.enter_blind = blind;
+            if blind.is_none() {
+                self.line.blind_until = None;
+            }
+        }
+
         /// The tty's input, output and local flags.
         pub(crate) fn pty_flags(&self) -> (libc::tcflag_t, libc::tcflag_t, libc::tcflag_t) {
             let mut t: libc::termios = unsafe { std::mem::zeroed() };

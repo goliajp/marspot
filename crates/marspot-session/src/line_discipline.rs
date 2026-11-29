@@ -36,9 +36,12 @@
 //! to its next command -- recognisable because the shell's copy has
 //! `ICANON` on, which a raw-mode program's never has. If that command
 //! was still running once the flags were in place, the shell copies
-//! them when it ends and the repair is over; put back to a command that
-//! had already exited, they came after the shell's copy was taken. A
-//! job that is already in raw mode when first seen is never touched.
+//! them when it ends and the repair is over -- unless it ends with the
+//! flags it was handed missing gone again: it saved the settings before
+//! they were put back, wrote those back on its way out, and the shell
+//! copied that. Put back to a command that had already exited, they
+//! came after the shell's copy was taken. A job that is already in raw
+//! mode when first seen is never touched.
 //!
 //! A command can come and go between two looks, so the repair cannot
 //! wait to see a job. What the shell's copy holds shows on the terminal
@@ -90,12 +93,14 @@ use std::os::fd::RawFd;
 use std::time::{Duration, Instant};
 
 pub use carry::Carried;
+pub use output::with_carriage_returns;
 use exits::Ending;
 use flags::{ALL, Flags, OUTPUT};
 
 mod carry;
 mod exits;
 mod flags;
+mod output;
 
 /// How long the loop looks every millisecond after Enter, and after the
 /// shell read the line. zsh applies its copy of the settings about 0.4 ms
@@ -127,6 +132,10 @@ struct Job {
     /// It had the terminal with everything owed in place while it was
     /// still running, so the shell copies good settings when it ends.
     healed: bool,
+    /// What is owed that it was handed without. A program that saved its
+    /// settings before they were put back writes those back on its way
+    /// out, and the shell copies them.
+    lacked: Flags,
 }
 
 /// How far the line entered at the prompt has been followed while a
@@ -160,6 +169,12 @@ pub struct LineGuard {
     /// machine too busy to run this thread until the command started.
     #[cfg(test)]
     pub(crate) enter_stalls: Option<Duration>,
+    /// How long after Enter nothing is looked at while output is still
+    /// read: a loop too busy to look again before the command started.
+    #[cfg(test)]
+    pub(crate) enter_blind: Option<Duration>,
+    #[cfg(test)]
+    pub(crate) blind_until: Option<Instant>,
 }
 
 impl LineGuard {
@@ -189,6 +204,17 @@ impl LineGuard {
             }
         }
         self.entered = Some(Entered::Waiting { since: at, read: false });
+        #[cfg(test)]
+        if let Some(blind) = self.enter_blind {
+            self.blind_until = Some(at + blind);
+            return;
+        }
+        self.watch_enter(master, shell_pgrp, owed, at);
+    }
+
+    /// For a moment after Enter: the job that came to the front, or the
+    /// shell's copy of the settings applied again.
+    fn watch_enter(&mut self, master: RawFd, shell_pgrp: libc::pid_t, owed: Flags, at: Instant) {
         while at.elapsed() < ENTER_WATCH {
             // SAFETY: tcgetpgrp on the pty master this session owns.
             let front = unsafe { libc::tcgetpgrp(master) };
@@ -217,25 +243,6 @@ impl LineGuard {
         }
     }
 
-    /// Whether output read now may have been written without the output
-    /// processing that is owed, and is to get it here: flags are owed,
-    /// and no program that chose raw mode has the terminal.
-    pub fn output_is_raw(&self, master: RawFd, shell_pgrp: libc::pid_t) -> bool {
-        if self.owed.is_none_or(|owed| owed.output == 0) {
-            return false;
-        }
-        // SAFETY: tcgetpgrp on the pty master this session owns.
-        let front = || unsafe { libc::tcgetpgrp(master) };
-        let job = front();
-        if job <= 0 || job == shell_pgrp {
-            return true;
-        }
-        let canon = termios(master).is_none_or(|t| t.c_lflag & libc::ICANON != 0);
-        // a group with nobody left in it chooses nothing: what it wrote
-        // is put right whatever the terminal was in when it wrote it
-        !chose_raw(job, canon, exits::not_execed(job), front()) || exits::ended(job)
-    }
-
     /// How soon the session loop should look again.
     pub fn poll_every(&self) -> Option<Duration> {
         self.wants_look().then_some(HOT_POLL)
@@ -251,6 +258,11 @@ impl LineGuard {
     pub fn look(&mut self, master: RawFd, shell_pgrp: libc::pid_t, session_id: u64, delivered: bool) {
         let at = Instant::now();
         self.undelivered = !delivered;
+        #[cfg(test)]
+        if self.blind_until.is_some_and(|t| at < t) {
+            self.look_owed = true;
+            return;
+        }
         let hot = self.hot_until.is_some_and(|t| at < t);
         if !hot && self.last_look.is_some_and(|t| at.duration_since(t) < LOOK_EVERY) {
             self.look_owed = true;
@@ -268,20 +280,58 @@ impl LineGuard {
         self.saw(master, front, shell_pgrp, session_id, at);
     }
 
+    /// `front` came to the front: watch its end, note the owed flags it lacked.
+    fn job_started(&mut self, master: RawFd, front: libc::pid_t, shell_pgrp: libc::pid_t) {
+        let watched = self.exits.watch(front);
+        let lacked = self.owed.and_then(|o| termios(master).map(|t| o.missing_from(Flags::of(&t))));
+        let lacked = lacked.unwrap_or_default();
+        // the shell copies the settings once the job has ended:
+        // what was put back after that it never saw
+        let healed = self.owed.is_some_and(|owed| hand_over(master, shell_pgrp, front, owed))
+            && watched
+            && self.exits.ending_of(front) == Ending::Unknown;
+        self.job = Some(Job { leader: front, healed, lacked });
+        self.hot_until = None;
+        // the job's end settles the line from here
+        self.entered = None;
+    }
+
+    /// `job` ended with the terminal at `now`: the repair ends unless it put
+    /// back what it lacked; one starts if it damaged the kept settings.
+    fn job_ended(&mut self, job: Job, now: Flags, session_id: u64) {
+        let ending = self.exits.ending_of(job.leader);
+        let put_back_again = self.owed.is_some_and(|o| !o.and(job.lacked).missing_from(now).is_empty());
+        if job.healed && !put_back_again {
+            self.end_repair();
+        }
+        let (None, Some(kept)) = (self.owed, self.kept) else { return };
+        let owed = match ending {
+            Ending::Clean | Ending::Unknown => Flags::default(),
+            Ending::Signalled => kept.and(ALL),
+            Ending::Failed => kept.and(OUTPUT),
+        };
+        let lost = owed.missing_from(now);
+        if lost.is_empty() {
+            return;
+        }
+        self.owed = Some(owed);
+        self.repairs += 1;
+        marspot_term::lx_info!(
+            "l3.tty_repair",
+            "the foreground program ended without putting the terminal's \
+             settings back; restoring them",
+            session_id = session_id,
+            ending = format!("{ending:?}"),
+            oflag_lost = format!("{:#x}", lost.output),
+            lflag_lost = format!("{:#x}", lost.local)
+        );
+    }
+
     /// `front` is the terminal's foreground group at `at`.
     fn saw(&mut self, master: RawFd, front: libc::pid_t, shell_pgrp: libc::pid_t, session_id: u64, at: Instant) {
         if front != shell_pgrp {
             if self.job.as_ref().is_none_or(|j| j.leader != front) {
-                let watched = self.exits.watch(front);
-                // the shell copies the settings once the job has ended:
-                // what was put back after that it never saw
-                let healed = self.owed.is_some_and(|owed| hand_over(master, shell_pgrp, front, owed))
-                    && watched
-                    && self.exits.ending_of(front) == Ending::Unknown;
-                self.job = Some(Job { leader: front, healed });
-                self.hot_until = None;
-                // the job's end settles the line from here
-                self.entered = None;
+                self.job_started(master, front, shell_pgrp);
             }
             return;
         }
@@ -293,33 +343,7 @@ impl LineGuard {
         let Some(t) = termios(master) else { return };
         let now = Flags::of(&t);
         if let Some(job) = job {
-            let ending = self.exits.ending_of(job.leader);
-            if job.healed {
-                self.end_repair();
-            }
-            if self.owed.is_none()
-                && let Some(kept) = self.kept
-            {
-                let owed = match ending {
-                    Ending::Clean | Ending::Unknown => Flags::default(),
-                    Ending::Signalled => kept.and(ALL),
-                    Ending::Failed => kept.and(OUTPUT),
-                };
-                let lost = owed.missing_from(now);
-                if !lost.is_empty() {
-                    self.owed = Some(owed);
-                    self.repairs += 1;
-                    marspot_term::lx_info!(
-                        "l3.tty_repair",
-                        "the foreground program ended without putting the terminal's \
-                         settings back; restoring them",
-                        session_id = session_id,
-                        ending = format!("{ending:?}"),
-                        oflag_lost = format!("{:#x}", lost.output),
-                        lflag_lost = format!("{:#x}", lost.local)
-                    );
-                }
-            }
+            self.job_ended(job, now, session_id);
         }
         let canon = t.c_lflag & libc::ICANON != 0;
         if let Some(owed) = self.owed {
@@ -361,19 +385,6 @@ impl LineGuard {
     }
 }
 
-/// Whether the job seen in front has the terminal in a raw mode of its
-/// own choosing: not canonical, past its exec, and still in front once
-/// the settings had been read.
-///
-/// Who is in front and what the settings are take two calls.  A command
-/// that ended between them left its name on the first and the shell's
-/// line editor -- never canonical -- on the second, which read as a
-/// program that had asked for raw mode: its output, written under the
-/// damaged settings, was passed on without its carriage returns.
-fn chose_raw(job: libc::pid_t, canon: bool, unstarted: bool, front_after: libc::pid_t) -> bool {
-    !canon && !unstarted && front_after == job
-}
-
 /// A job has just been seen in front while flags are owed. True when it
 /// has the terminal with all of them: either they were already there,
 /// or the terminal is as the shell left it for a command and they are
@@ -386,19 +397,6 @@ fn hand_over(master: RawFd, shell_pgrp: libc::pid_t, front: libc::pid_t, owed: F
     }
     let unstarted = exits::not_execed(front);
     put_back(master, shell_pgrp, owed, unstarted).is_some_and(|canon| canon || unstarted)
-}
-
-/// `bytes` as the terminal's output processing would have passed them
-/// on: a carriage return before each line feed that has none.
-pub fn with_carriage_returns(bytes: Vec<u8>) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len() + bytes.len() / 8);
-    for (i, &b) in bytes.iter().enumerate() {
-        if b == b'\n' && (i == 0 || bytes[i - 1] != b'\r') {
-            out.push(b'\r');
-        }
-        out.push(b);
-    }
-    out
 }
 
 /// Puts `owed` back, and says whether the terminal was canonical when
@@ -626,10 +624,10 @@ mod tests {
     #[test]
     fn a_job_that_ended_between_the_two_reads_did_not_choose_raw_mode() {
         let (job, shell) = (4242, 4000);
-        assert!(super::chose_raw(job, false, false, job), "raw, exec'd, still in front");
-        assert!(!super::chose_raw(job, false, false, shell), "the editor's settings under the job's name");
-        assert!(!super::chose_raw(job, true, false, job), "canonical is the shell's hand-over");
-        assert!(!super::chose_raw(job, false, true, job), "not exec'd: raw is the shell's doing");
+        assert!(super::output::chose_raw(job, false, false, job), "raw, exec'd, still in front");
+        assert!(!super::output::chose_raw(job, false, false, shell), "the editor's settings under the job's name");
+        assert!(!super::output::chose_raw(job, true, false, job), "canonical is the shell's hand-over");
+        assert!(!super::output::chose_raw(job, false, true, job), "not exec'd: raw is the shell's doing");
     }
 
     /// The report: codex killed by SIGTERM, `ls` staircasing afterwards.
