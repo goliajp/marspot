@@ -204,7 +204,7 @@ for (( i = 0; i < 10; i++ )); do
   for (( j = 0; j < 15; j++ )); do [[ -f "$MARK" ]] && break 2; sleep 0.2; done
 done
 [[ -f "$MARK" ]] || fail "the pane's shell never ran anything typed into it"
-send_once "cd $SB/proj && kimi --yolo"
+send_once "cd $SB/proj && kimi --auto"
 wait_for "kimi.*sid=$P1 pid=[0-9]+ home=$HOME/.kimi-code session=none" 60 || fail "the kimi pane was not recognised"
 wait_for "sid=$P1 badge=\"kimi\"" 10 || fail "no bare badge for a kimi whose arguments are gone"
 ok "the pane is recognised as kimi before it has a session"
@@ -229,7 +229,7 @@ PY
 }
 for (( i = 0; i < 60; i++ )); do [[ "$(record status)" == idle ]] && break; sleep 0.5; done
 [[ "$(record status)" == idle ]] || fail "the kimi record never said idle (status: $(record status))"
-[[ "$(record marspotPermissionClass)" == bypass ]] || fail "a kimi started with --yolo should be the bypass class"
+[[ "$(record marspotPermissionClass)" == bypass ]] || fail "a kimi started with --auto, which never asks, should be the bypass class"
 SOCK="$(record messagingSocketPath)"
 [[ -S "$SOCK" ]] || fail "the kimi record names no inbox socket"
 ok "the session has a record with a status and an inbox"

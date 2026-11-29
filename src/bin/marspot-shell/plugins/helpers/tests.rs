@@ -199,7 +199,7 @@ fn helpers_run_script_per_agent() {
     let dir = Path::new("/st/helpers/42");
     let task = dir.join("task.md");
     let acct = launch::test_account("/Users/x/.codex-profile-2");
-    let flags = launch::mode_flags(AgentKind::Codex, "auto", dir).unwrap();
+    let flags = launch::mode_flags(AgentKind::Codex, "auto", dir, None).unwrap();
     let codex = launch::run_script(AgentKind::Codex, &acct, Some("gpt-5"), &flags, true, &task).unwrap();
     assert_eq!(
         codex,
@@ -220,17 +220,17 @@ fn helpers_run_script_per_agent() {
         assert!(launch::tool_flags(agent, mode, &home).is_empty(), "{mode}");
     }
     std::fs::remove_dir_all(&home).unwrap();
-    let g = launch::mode_flags(AgentKind::Gemini, "auto", dir).unwrap();
+    let g = launch::mode_flags(AgentKind::Gemini, "auto", dir, None).unwrap();
     let gem = launch::run_script(AgentKind::Gemini, &launch::test_account("/Users/x/.gemini-profile-1"), None, &g, false, &task).unwrap();
     assert!(gem.contains("GEMINI_CLI_NO_RELAUNCH='true'") && gem.contains("--approval-mode yolo --skip-trust --include-directories /st/helpers/42 -i \"$(cat"), "{gem}");
-    let k = launch::mode_flags(AgentKind::Kimi, "ask", dir).unwrap();
+    let k = launch::mode_flags(AgentKind::Kimi, "ask", dir, None).unwrap();
     let kimi = launch::run_script(AgentKind::Kimi, &launch::test_account("/Users/x/.kimi-code-profile-2"), None, &k, false, &task).unwrap();
     assert!(kimi.contains("KIMI_CODE_TRUST_WORKSPACE='1'") && !kimi.contains("cat '"), "{kimi}");
-    let c = launch::mode_flags(AgentKind::Claude, "auto", dir).unwrap();
+    let c = launch::mode_flags(AgentKind::Claude, "auto", dir, None).unwrap();
     let claude = launch::run_script(AgentKind::Claude, &launch::test_account("/Users/x/.claude-profile-3"), Some("opus"), &c, false, &task).unwrap();
     assert!(claude.contains("--model opus --permission-mode bypassPermissions -- \"$(cat '/st/helpers/42/task.md')\""), "{claude}");
-    assert!(launch::mode_flags(AgentKind::Codex, "-s don't", dir).is_err());
-    assert_eq!(launch::mode_flags(AgentKind::Kimi, "--yolo", dir).unwrap(), vec!["--yolo".to_string()]);
+    assert!(launch::mode_flags(AgentKind::Codex, "-s don't", dir, None).is_err());
+    assert_eq!(launch::mode_flags(AgentKind::Kimi, "--yolo", dir, None).unwrap(), vec!["--yolo".to_string()]);
     assert_eq!(launch::settings_mode("a = 1\nhelpers.mode = \"ask\" # tighter\n").as_deref(), Some("ask"));
     assert_eq!(launch::settings_mode("helpers_mode=auto").as_deref(), Some("auto"));
     assert_eq!(launch::settings_mode("x=1"), None);
@@ -238,8 +238,8 @@ fn helpers_run_script_per_agent() {
     assert!(text.starts_with("Task from spg#1, delegated through marspot.") && text.ends_with("-rf everything\n") && text.contains("to spg#1 with SendMessage"));
     let held = launch::task_text("spg#1", "/w", 30, &dir.join("result.md"), "x", true);
     assert!(held.contains("write it there") && held.contains("Do not use SendMessage"));
-    assert!(launch::by_result("claude", AgentKind::Codex, "auto") && launch::by_result("claude", AgentKind::Claude, "ask"));
-    assert!(!launch::by_result("claude", AgentKind::Claude, "auto") && !launch::by_result("codex", AgentKind::Codex, "auto"));
+    assert!(launch::by_result("claude", AgentKind::Codex, "auto", None) && launch::by_result("claude", AgentKind::Claude, "ask", None));
+    assert!(!launch::by_result("claude", AgentKind::Claude, "auto", None) && !launch::by_result("codex", AgentKind::Codex, "auto", None));
 }
 
 pub(super) fn no_panes() -> crate::observe::Observation {

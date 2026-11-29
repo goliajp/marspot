@@ -219,13 +219,13 @@ send_once() { # pane, text: retried only while refused, which queues nothing
   fail "--send to pane $1 was refused 40 times"
 }
 
-records() { # name<TAB>codex pid<TAB>thread<TAB>socket, one per bound Codex pane
+records() { # name<TAB>codex pid<TAB>thread<TAB>socket<TAB>class, one per bound Codex pane
   python3 - "$REGISTRY" <<'PY'
 import glob, json, os, sys
 for p in sorted(glob.glob(os.path.join(sys.argv[1], "*.json"))):
     r = json.load(open(p))
     if r.get("marspotOwner"):
-        print("\t".join(str(r.get(k, "")) for k in ("name", "marspotAgentPid", "sessionId", "messagingSocketPath")))
+        print("\t".join(str(r.get(k, "")) for k in ("name", "marspotAgentPid", "sessionId", "messagingSocketPath", "marspotPermissionClass")))
 PY
 }
 name_of_pid() { # pid → name<TAB>status, from any record

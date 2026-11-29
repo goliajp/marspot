@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1034"  # a new core is told a window's newest size: the pair still waiting for a first frame before the live one
+shell   = "0.7.1035"  # a codex helper in mode auto runs and reports bypass when its parent does; kimi reads auto as bypass, yolo as prompting
 core    = "0.12.838"  # dev-seams feature: a key press and release into a restored window whose slots are still starting
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

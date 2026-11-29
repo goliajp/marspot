@@ -1,11 +1,11 @@
 # Sourced by test-peerbus.sh, with a Codex in pane $P1 and pane $P2 at its
-# shell.  The parent is started in pane $P2 without permission prompts, a
-# class the helper is not in: the two take each other's messages all the
-# same, and nobody else of that class is heard by the helper.
-#
-# A helper as marspot starts it (`-a never -s workspace-write`, no
-# override that would take it off its home's app-server), whose model
-# calls SendMessage at once: sooner than marspot can have bound it.
+# shell.  The parent is started in pane $P2 without permission prompts,
+# and a helper in mode auto of such a parent runs as it does
+# (`-a never -s danger-full-access`, no override that would take it off
+# its home's app-server): it is reported in the bypass class, its
+# messages carry `from-mode="bypass"`, and a session of that class is
+# heard by it like any peer.  Its model calls SendMessage at once: sooner
+# than marspot can have bound it.
 
 # read by the running app-server when the helper's thread starts
 python3 - "$HOME/.codex/config.toml" <<'PY'
@@ -37,20 +37,23 @@ fi
 [[ -n "$HREC" ]] || fail "no record is called $HNAME: $(records)"
 grep -qF "from-name=\\\"$HNAME\\\"" "$SB/model-requests.log" || fail "the message does not carry the helper's name $HNAME"
 ok "a Codex helper's SendMessage, made as it started, reached its parent from $HNAME"
+grep -q -- "-a never -s danger-full-access" "$MARSPOT_STATE_DIR/helpers/$HSID/run.sh" 2>/dev/null \
+  || fail "the helper of a bypass parent does not run in full access: $(cat "$MARSPOT_STATE_DIR"/helpers/"$HSID"/run.sh 2>&1)"
+[[ "$(cut -f5 <<<"$HREC")" == bypass ]] || fail "the helper of a bypass parent is not reported as bypass: $HREC"
+grep -qF "from-name=\\\"$HNAME\\\" from-mode=\\\"bypass\\\"" "$SB/model-requests.log" \
+  || fail "the helper's message does not carry from-mode=bypass"
+ok "the helper of a bypass parent runs in full access and is reported, and heard, as bypass"
 
 mcp_send "$(cut -f3 <<<"$RP")" "$HNAME" PEERBUS-TO-HELPER >/dev/null || fail "the parent could not send to $HNAME"
 for (( i = 0; i < 60; i++ )); do (( $(seen "$HSID" PEERBUS-TO-HELPER) > 0 )) && break; sleep 0.5; done
 (( $(seen "$HSID" PEERBUS-TO-HELPER) > 0 )) || fail "the parent's reply never showed in the helper's pane: $("$SHELL_BIN" --read "$HSID" 2>&1 | tail -20)"
 ok "the parent's reply reached the helper's inbox"
 
-# pane $P1's Codex, in the parent's class, has nothing to do with it
-refusals() { grep -c 'peerbus.refused' "$APPLOG"; }
-BEFORE="$(refusals)"
+# pane $P1's Codex is in the class the helper now shares with its parent
 mcp_send "$(cut -f3 <<<"$R1B")" "$HNAME" PEERBUS-STRANGER >/dev/null || fail "pane $P1 could not hand its message to the helper's inbox"
-for (( i = 0; i < 40; i++ )); do (( $(refusals) > BEFORE )) && break; sleep 0.5; done
-(( $(refusals) > BEFORE )) || fail "a message of another class from a session that is not the parent was not refused"
-(( $(seen "$HSID" PEERBUS-STRANGER) == 0 )) || fail "a refused message showed in the helper's pane"
-ok "another session of the parent's class is still refused by the helper"
+for (( i = 0; i < 60; i++ )); do (( $(seen "$HSID" PEERBUS-STRANGER) > 0 )) && break; sleep 0.5; done
+(( $(seen "$HSID" PEERBUS-STRANGER) > 0 )) || fail "a message from another session of the helper's class never showed in its pane"
+ok "another session of the helper's class is heard by it"
 
 helper stop "$HNAME" >/dev/null || fail "the helper was not stopped"
 HSOCK="$(cut -f4 <<<"$HREC")"

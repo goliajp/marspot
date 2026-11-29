@@ -190,7 +190,7 @@ fn helpers_account_change_is_where_it_runs_now() {
 fn helpers_command_line_words_and_claude_dirs() {
     let dir = Path::new("/st/helpers/42");
     let task = dir.join("task.md");
-    let flags = launch::mode_flags(AgentKind::Codex, "-s danger;rm *", dir).unwrap();
+    let flags = launch::mode_flags(AgentKind::Codex, "-s danger;rm *", dir, None).unwrap();
     let line = launch::run_script(AgentKind::Codex, &launch::test_account("/Users/x/.codex-profile-2"), Some("gpt 5"), &flags, false, &task).unwrap();
     assert!(line.contains(" -m 'gpt 5' -s 'danger;rm' '*' --add-dir /st/helpers/42 "), "{line}");
     assert_eq!(launch::claude_project_dir("/Users/x/my.repo_v2/a b"), "-Users-x-my-repo-v2-a-b");

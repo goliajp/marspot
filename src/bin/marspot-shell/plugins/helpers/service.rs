@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use marspot_peer::control::{AgentKind, ErrorCode, HelperStartArgs, HelperStop, Isolation, Reject, sha256};
+use marspot_peer::envelope::Mode;
 use marspot_peer::json::{Value, obj};
 
 use super::table::{Event, Helper, Started};
@@ -67,14 +68,14 @@ pub(super) fn first_line(task: &str) -> String {
 
 impl Service {
     /// Write the task and the script; the result file's path.
-    fn write_files(&self, sid: u64, a: &HelperStartArgs, (parent, caller): (&str, &str), cwd: &str, account: &launch::Account, mode: &str, resume: bool) -> Result<(), Reject> {
+    fn write_files(&self, sid: u64, a: &HelperStartArgs, (parent, caller, class): (&str, &str, Option<Mode>), cwd: &str, account: &launch::Account, mode: &str, resume: bool) -> Result<(), Reject> {
         let dir = self.0.dir_of(sid);
         std::fs::create_dir_all(&dir).map_err(internal)?;
         let (task_file, result) = (dir.join("task.md"), dir.join("result.md"));
-        let mut flags = launch::mode_flags(a.agent, mode, &dir)?;
+        let mut flags = launch::mode_flags(a.agent, mode, &dir, class)?;
         flags.extend(launch::tool_flags(a.agent, mode, &account.home));
         let script = launch::run_script(a.agent, account, a.model.as_deref(), &flags, resume, &task_file)?;
-        std::fs::write(&task_file, launch::task_text(parent, cwd, a.budget_minutes, &result, &a.task, launch::by_result(caller, a.agent, mode))).map_err(internal)?;
+        std::fs::write(&task_file, launch::task_text(parent, cwd, a.budget_minutes, &result, &a.task, launch::by_result(caller, a.agent, mode, class))).map_err(internal)?;
         std::fs::write(dir.join("run.sh"), &script).map_err(internal)?;
         if let Some(l) = script.lines().nth(1).and_then(|line| crate::plugins::launches::Launch::of_line("helper", sid, line)) {
             crate::plugins::launches::announce(&l);
@@ -144,6 +145,7 @@ impl HelperService for Service {
         let a = late.as_ref().unwrap_or(a);
         let parent_name = port.full_name(parent);
         let caller = caller_kind::of(port);
+        let class = port.front_of(parent).as_ref().and_then(launch::parent_class::of_front);
         let (sid, name) = port.open_shadow(parent, &cwd)?;
         let started = Started {
             parent,
@@ -167,7 +169,7 @@ impl HelperService for Service {
         self.0.record(sid, Event::started(started));
         let written = match &boxed {
             Some(b) => container::begin(&self.0, sid, a, &parent_name, &mode, b),
-            None => self.write_files(sid, a, (&parent_name, caller), &cwd, &account, &mode, resume),
+            None => self.write_files(sid, a, (&parent_name, caller, class), &cwd, &account, &mode, resume),
         };
         if let Err(r) = written {
             return Err(self.abandon(port, sid, r));
