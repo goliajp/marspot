@@ -25,7 +25,6 @@ fn changed() {
 
 /// How many changes to the kept panes were made over the socket in this
 /// process; a new count is a reason to read them again.
-#[cfg_attr(not(test), allow(dead_code))] // read by the keeper plugin
 pub(crate) fn changes() -> u64 {
     CHANGES.load(Ordering::Relaxed)
 }
@@ -119,7 +118,6 @@ fn answer(sid: u64, k: &Kept, name: &str, kept: bool) -> Value {
 
 /// Open a top pane in `cwd` named `name`, for a kept pane that is gone;
 /// its session id.  Waits for the core: never on the main thread.
-#[allow(dead_code)] // called by the keeper plugin
 pub(crate) fn open_kept(cwd: &str, name: Option<&str>) -> Result<u64, Reject> {
     let h = hub().ok_or_else(|| Reject::new(ErrorCode::Unknown, "the control socket is not up yet"))?;
     let mut conn = Conn::new(h, Peer::default(), None);

@@ -193,6 +193,13 @@ impl Pace {
         self.0.lock().unwrap().claimed.contains(&sid)
     }
 
+    /// When the stagger after the last start ends; None when no start
+    /// is being held for it.
+    pub(crate) fn stagger_ends(&self) -> Option<Instant> {
+        let p = self.0.lock().unwrap();
+        p.last_start.map(|t| t + STAGGER).filter(|t| *t > Instant::now())
+    }
+
     pub(crate) fn note_start(&self) {
         let mut p = self.0.lock().unwrap();
         p.started += 1;

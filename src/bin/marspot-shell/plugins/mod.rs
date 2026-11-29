@@ -27,7 +27,6 @@
 //! plugin whose MAJOR != host MAJOR.  New methods land as default-impl
 //! `trait Plugin` items; MAJOR bumps reserved for breaking signatures.
 
-use std::fmt;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -43,6 +42,7 @@ pub mod claudecode;
 pub mod codex;
 pub mod gemini;
 pub mod helpers;
+pub mod kept;
 pub mod kimi;
 pub(crate) mod cold_restore;
 pub(crate) mod cold_resume;
@@ -59,6 +59,8 @@ pub mod pty_command;
 pub mod skills;
 mod session_answers;
 pub use session_answers::{EndReason, KeyHandling};
+mod error;
+pub use error::PluginError;
 mod hook_run;
 use hook_run::{run_hook, run_hook_ret, run_hook_void};
 mod ticks;
@@ -106,27 +108,6 @@ pub struct PluginMetadata {
     /// 100 ms minimum to keep idle CPU bounded; plugins wanting faster
     /// should subscribe to events instead.
     pub tick_interval_ms: u32,
-}
-
-#[derive(Debug)]
-pub enum PluginError {
-    Other(String),
-    IoError(std::io::Error),
-}
-
-impl fmt::Display for PluginError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            PluginError::Other(s) => write!(f, "{}", s),
-            PluginError::IoError(e) => write!(f, "io: {}", e),
-        }
-    }
-}
-
-impl From<std::io::Error> for PluginError {
-    fn from(e: std::io::Error) -> Self {
-        PluginError::IoError(e)
-    }
 }
 
 /// What `PluginHost::pane_status` answers with.
