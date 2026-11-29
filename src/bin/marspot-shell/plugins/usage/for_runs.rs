@@ -53,22 +53,30 @@ fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
+/// `pick` with the account batch `key` is on, and that account
+/// remembered for it when `pick` gives one; with the account it had.
+/// The lock is held throughout: two runs of one batch at once land on
+/// one account, the second seeing where the first went.
+fn in_batch(batches: &Mutex<Option<Batches>>, key: Option<&str>, now: u64, pick: impl FnOnce(Option<u8>) -> Pick) -> (Pick, Option<u8>) {
+    let mut guard = batches.lock().unwrap_or_else(|p| p.into_inner());
+    let b = guard.get_or_insert_with(Batches::default);
+    let prefer = key.and_then(|k| b.get(k, now));
+    let picked = pick(prefer);
+    if let (Some(k), Pick::Account(acct)) = (key, &picked) {
+        b.put(k.to_string(), acct.number, now);
+    }
+    (picked, prefer)
+}
+
 /// The answer to `account.pick`.
 pub(crate) fn pick(a: &AccountPickArgs) -> Result<Value, Reject> {
     let agent = if a.agent == "codex" { Agent::Codex } else { Agent::Claude };
-    let key = batch_key(a);
-    let now = now_ms();
-    let batches = |f: &mut dyn FnMut(&mut Batches)| f(BATCH.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(Batches::default));
-    let mut prefer = None;
-    if let Some(k) = &key {
-        batches(&mut |b| prefer = b.get(k, now));
-    }
-    let want = Want { hours: RUN_H, stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), prefer, ..Want::default() };
-    match for_helpers::pick_account(agent, Some(&a.model), want) {
+    let stop_at = a.stop_at.map(|p| f64::from(p.min(95)) / 100.0);
+    let (picked, prefer) = in_batch(&BATCH, batch_key(a).as_deref(), now_ms(), |prefer| {
+        for_helpers::pick_account(agent, Some(&a.model), Want { hours: RUN_H, stop_at, prefer, ..Want::default() })
+    });
+    match picked {
         Pick::Account(acct) => {
-            if let Some(k) = key {
-                batches(&mut |b| b.put(k.clone(), acct.number, now));
-            }
             let moved = prefer.filter(|p| *p != acct.number);
             let var = if agent == Agent::Codex { "CODEX_HOME" } else { "CLAUDE_CONFIG_DIR" };
             let env: Vec<Value> = acct.env.iter().map(|(k, v)| obj([("name", (*k).into()), ("value", v.as_str().into())])).collect();
@@ -118,5 +126,32 @@ mod tests {
         assert_eq!(batch_key(&named(Some("exp"), Some(9))).as_deref(), Some("batch:exp"));
         assert_eq!(batch_key(&named(None, Some(9))).as_deref(), Some("ppid:9"));
         assert_eq!(batch_key(&named(None, None)), None);
+    }
+
+    /// Two runs of one batch picked at the same moment land on one
+    /// account: the second waits for the first and is offered its account.
+    #[test]
+    fn runs_of_one_batch_at_once_land_on_one_account() {
+        let batches: Mutex<Option<Batches>> = Mutex::new(None);
+        let next = std::sync::atomic::AtomicU8::new(1);
+        let picked: Vec<u8> = std::thread::scope(|s| {
+            let one = || {
+                s.spawn(|| {
+                    let (p, _) = in_batch(&batches, Some("batch:x"), 0, |prefer| {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        let n = prefer.unwrap_or_else(|| next.fetch_add(1, std::sync::atomic::Ordering::SeqCst));
+                        Pick::Account(for_helpers::account(Agent::Claude, n, format!("/h/.claude-profile-{n}").into()))
+                    });
+                    match p {
+                        Pick::Account(a) => a.number,
+                        Pick::NoAccount(_) => 0,
+                    }
+                })
+            };
+            let (a, b) = (one(), one());
+            vec![a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(picked, vec![picked[0]; 2], "{picked:?}");
+        assert_eq!(next.load(std::sync::atomic::Ordering::SeqCst), 2, "the second run was not offered the first's account");
     }
 }
