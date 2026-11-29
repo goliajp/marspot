@@ -99,9 +99,11 @@ fn helper_strip_the_title_counts_the_open_panes_the_strip_lists() {
     let (mut app, s, p) = with_plain(&sb);
     let gone = StripRow { gone: true, state: StripState::Exited, ..row(77, false) };
     say(&mut app, s.sid, vec![plain(p.sid), row(78, true), gone]);
-    assert_eq!(app.shadows_counted(s.sid), 2, "a row whose pane is gone is no shadow pane");
+    assert_eq!(app.shadows_counted(s.sid), 1, "a row of no pane under it, or of one gone, is not counted");
+    let listed: Vec<u64> = (0..3).filter_map(|i| app.strips.hosts[&s.sid].sid_at(i)).collect();
+    assert_eq!(listed, [p.sid, 77], "the row of one gone is listed, the row of no pane under it is not");
     say(&mut app, s.sid, vec![]);
     app.pane_control.strips.take(HelperStrip::all_told());
-    assert_eq!(app.shadows_counted(s.sid), 0, "the shell lists none: none is counted, whatever the core has");
+    assert_eq!(app.shadows_counted(s.sid), 1, "the shell lists none: the pane under it is counted and listed still");
     assert_eq!(app.shadows_counted(s.sid + 1), 0);
 }

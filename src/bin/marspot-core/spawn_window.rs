@@ -91,6 +91,7 @@ impl CoreApp {
         // a brand-new window has never been painted
         w.render.mark_bg_clear_required();
         self.windows.push(w);
+        self.pane_control.shadows.family.counted = false;
         let wi = self.windows.len() - 1;
         // a freshly opened window takes the keyboard focus; every other
         // window keeps pumping, painting and persisting as before

@@ -18,9 +18,33 @@ pub(crate) struct Fit {
     pub mark: Option<(f64, f64)>,
 }
 
-/// How many characters `+n` is.
+/// Set in a count the chrome shows when a cap cut it: it is written
+/// `n+`, so what is shown is never less than there is without saying so.
+pub const COUNT_MORE: u32 = 1 << 31;
+
+/// A count as the chrome writes it: `n`, or `n+` with [`COUNT_MORE`].
+pub struct Shown(pub u32);
+
+impl std::fmt::Display for Shown {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0 & !COUNT_MORE)?;
+        if self.0 & COUNT_MORE != 0 {
+            f.write_str("+")?;
+        }
+        Ok(())
+    }
+}
+
+/// The count `text` says, as [`Shown`] wrote it; 0 when it says none.
+pub(crate) fn read_count(text: &str) -> u32 {
+    let (digits, more) = text.strip_suffix('+').map_or((text, 0), |d| (d, COUNT_MORE));
+    digits.parse::<u32>().map_or(0, |n| n | more)
+}
+
+/// How many characters `+n` is, `+n+` when cut.
 fn mark_cells(n: u32) -> usize {
-    2 + n.checked_ilog10().unwrap_or(0) as usize
+    let more = usize::from(n & COUNT_MORE != 0);
+    2 + more + (n & !COUNT_MORE).checked_ilog10().unwrap_or(0) as usize
 }
 
 /// Fit `title` and the mark for `n` in the strip from `x`, `w` wide,
@@ -134,5 +158,13 @@ mod tests {
         m.keep_titles(2, |i| ["a", "b"][i]);
         assert_eq!((m.count(1), m.count(7), m.title(1)), (2, 0, "b"));
         assert!(m.set([0, 0].into_iter()));
+    }
+
+    #[test]
+    fn helper_panel_a_count_cut_by_the_cap_says_so() {
+        let cut = 24 | COUNT_MORE;
+        assert_eq!((Shown(cut).to_string(), Shown(7).to_string()), ("24+".to_string(), "7".to_string()));
+        assert_eq!((read_count("24+"), read_count("7"), read_count("")), (cut, 7, 0));
+        assert_eq!(at("spg", "", cut, 400.0).mark, Some((104.0 + 4.0 * W, 4.0 * W)), "`+24+`");
     }
 }

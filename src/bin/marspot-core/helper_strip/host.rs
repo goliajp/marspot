@@ -1,5 +1,12 @@
-//! A pane with helpers: how many rows its strip has, and what is
-//! listed in it.
+//! A pane with panes under it: how many rows its strip has, and what
+//! is listed in it.
+//!
+//! What is listed is worked out from state alone, whenever that state
+//! changes: every pane under it as the core's record of parents says,
+//! described by the shell's row for it where the shell has one, and
+//! the rows the shell keeps of helpers whose panes are gone (or ended
+//! here, before the shell says so), but the rows the user cleared.  How
+//! a pane came to be under it plays no part.
 
 use super::compose::{Arrow, Drawn, Row, State};
 use super::height::{rows_for, Height, Merge, Said};
@@ -8,28 +15,33 @@ use super::theme::Theme;
 use marspot::shell_proto::{HelperStrip, StripAgent, StripRow, StripState, HELPER_STRIP_ROWS};
 use marspot_term::grid::Grid;
 
-/// A helper that is listed.
-#[derive(Default)]
+/// What a strip lists.
+#[derive(Default, PartialEq)]
 struct Listed {
-    sid: u64,
-    /// What it is called in the list.
-    label: String,
-    /// Its session was seen ready, or it had ended when first heard of.
-    ready: bool,
+    /// In the order the shell gave, the panes it has not told of last.
+    rows: Vec<StripRow>,
+    /// What each is called in the list.
+    labels: Vec<String>,
+    /// How many of them are panes.
+    panes: usize,
+    /// The shell listed some, and the user cleared every one.
+    cleared: bool,
 }
 
 #[derive(Default)]
 pub(super) struct Host {
     pub height: Height,
     batch: u64,
-    /// One of the batch was seen at work or not yet ended.  A batch
-    /// first heard of with all its rows ended takes no rows: they go in
-    /// a moment.
+    /// One of the batch was seen at work or not yet ended, or a pane is
+    /// listed.  A batch first heard of with all its rows ended takes no
+    /// rows: they go in a moment.
     alive: bool,
-    /// Those of the record, in its order.
-    listed: Vec<Listed>,
-    /// Those of the batch the user cleared.
-    hidden: Vec<u64>,
+    listed: Listed,
+    /// The agent in its pane, as the shell says; None: it has not.
+    pub agent: Option<StripAgent>,
+    /// A session an earlier core left short of rows: its height holds
+    /// until the shell has told what it lists.
+    pub found: bool,
     look: Look,
     /// Whether the agent's own list is there, as the height takes it.
     pub merge: Merge,
@@ -42,6 +54,20 @@ pub(super) struct Host {
     pub cells: Option<(u16, u16)>,
     /// The strip last written to the log (dev seam).
     pub dumped: u64,
+}
+
+/// What a strip's rows are made of: the panes under it, the shell's
+/// record of it, the shell's row of a pane in another record (one moved
+/// under it from elsewhere), a row for a pane the shell has said
+/// nothing of yet, the panes whose rows the user cleared and the panes
+/// that ended here.
+pub(super) struct Sources<'a, 'r> {
+    pub panes: &'a [u64],
+    pub record: Option<&'r HelperStrip>,
+    pub others: &'a dyn Fn(u64) -> Option<&'r StripRow>,
+    pub bare: &'a dyn Fn(u64) -> StripRow,
+    pub dismissed: &'a dyn Fn(u64) -> bool,
+    pub ended: &'a dyn Fn(u64) -> bool,
 }
 
 /// What an agent's screen says of how to draw.
@@ -68,77 +94,98 @@ fn state(r: &StripRow) -> State {
 
 impl Host {
     pub(super) fn found(rows: u16) -> Self {
-        Self { height: Height::found(rows), ..Self::default() }
+        Self { height: Height::found(rows), found: true, ..Self::default() }
     }
 
-    /// Take in a record that may differ from the last.
-    pub(super) fn heard(&mut self, record: &HelperStrip) {
-        if record.batch != self.batch {
-            self.batch = record.batch;
+    /// Work the rows out again.  Every pane under it is listed but one
+    /// the user cleared; a row of the shell's for a pane that is not
+    /// under it only when its pane is gone: the shell says so, or the
+    /// helper's pane ended here.  Past the cap, rows of panes gone go
+    /// first.  Whether what is listed changed.
+    pub(super) fn relist(&mut self, src: &Sources<'_, '_>) -> bool {
+        if let Some(r) = src.record.filter(|r| r.batch != self.batch) {
+            self.batch = r.batch;
             self.alive = false;
-            self.hidden.clear();
         }
-        // an idle helper can stay listed for hours, so a core that starts
-        // meanwhile sees only idle rows of the batch
-        self.alive |= record.rows.iter().any(|r| r.running_since_ms.is_some() || !matches!(state(r), State::Done | State::Stopped));
-        let old = std::mem::take(&mut self.listed);
-        let twice = |r: &StripRow| record.rows.iter().filter(|o| o.name == r.name).count() > 1;
-        self.listed = record
-            .rows
+        let mut rows: Vec<StripRow> = Vec::new();
+        for r in src.record.map_or(&[][..], |r| &r.rows[..]) {
+            let pane = src.panes.contains(&r.sid);
+            let gone = !pane && (r.gone || (!r.plain && (src.ended)(r.sid)));
+            // a record is another process's word: a pane is listed once
+            if (pane || gone) && !(src.dismissed)(r.sid) && !rows.iter().any(|o| o.sid == r.sid) {
+                rows.push(StripRow { gone: !pane, ..r.clone() });
+            }
+        }
+        for &sid in src.panes {
+            if !rows.iter().any(|r| r.sid == sid) && !(src.dismissed)(sid) {
+                rows.push((src.others)(sid).map_or_else(|| (src.bare)(sid), |r| StripRow { gone: false, ..r.clone() }));
+            }
+        }
+        while rows.len() > HELPER_STRIP_ROWS
+            && let Some((i, _)) = rows.iter().enumerate().filter(|(_, r)| r.gone).min_by_key(|(_, r)| r.ended_ms)
+        {
+            rows.remove(i);
+        }
+        rows.truncate(HELPER_STRIP_ROWS);
+        self.alive |= !src.panes.is_empty()
+            || rows.iter().any(|r| r.running_since_ms.is_some() || !matches!(state(r), State::Done | State::Stopped));
+        let twice = |r: &StripRow| rows.iter().filter(|o| o.name == r.name).count() > 1;
+        let labels = rows
             .iter()
-            .map(|r| Listed {
-                sid: r.sid,
-                label: match r.number {
-                    Some(n) if twice(r) => format!("{} {n:04}", r.name),
-                    _ => r.name.clone(),
-                },
-                ready: old.iter().find(|o| o.sid == r.sid).map_or(r.gone, |o| o.ready),
+            .map(|r| match r.number {
+                Some(n) if twice(r) => format!("{} {n:04}", r.name),
+                _ => r.name.clone(),
             })
             .collect();
+        let cleared = rows.is_empty() && src.record.is_some_and(|r| !r.is_empty());
+        let panes = rows.iter().filter(|r| !r.gone).count();
+        self.agent = src.record.filter(|r| !r.is_empty()).map(|r| r.parent_agent);
+        let listed = Listed { rows, labels, panes, cleared };
+        let changed = listed != self.listed;
+        self.listed = listed;
+        changed
     }
 
-    /// Clear a row: it is listed no more in this batch.
-    pub(super) fn hide(&mut self, sid: u64) {
-        if !self.hidden.contains(&sid) && self.hidden.len() < HELPER_STRIP_ROWS {
-            self.hidden.push(sid);
+    /// Relist from `record` alone, no pane being under it.
+    #[cfg(test)]
+    pub(super) fn heard(&mut self, record: &HelperStrip) {
+        let bare = |sid| StripRow { sid, ..record.rows[0].clone() };
+        self.relist(&Sources { panes: &[], record: Some(record), others: &|_| None, bare: &bare, dismissed: &|_| false, ended: &|_| false });
+    }
+
+    /// How many of its rows are panes: what the title's `+N` says.
+    #[cfg(test)]
+    pub(super) fn panes(&self) -> usize {
+        self.listed.panes
+    }
+
+    /// How many rows it lists, panes and helpers gone.
+    pub(super) fn listed(&self) -> usize {
+        self.listed.rows.len()
+    }
+
+    /// What its rows come to; `counted`: the panes' parents are known;
+    /// `told`: the shell said what it lists; `inline`: the agent draws
+    /// on its main screen.
+    pub(super) fn said(&self, counted: bool, told: bool, inline: bool) -> Said {
+        if !counted || (self.found && !told) {
+            return Said::Unknown;
         }
-    }
-
-    pub(super) fn shows(&self, sid: u64) -> bool {
-        !self.hidden.contains(&sid)
-    }
-
-    /// Note which helpers' sessions are ready.
-    pub(super) fn see(&mut self, ready: impl Fn(u64) -> bool) {
-        for l in self.listed.iter_mut().filter(|l| !l.ready) {
-            l.ready = ready(l.sid);
+        let l = &self.listed;
+        if l.rows.is_empty() {
+            return if l.cleared { Said::Cleared } else { Said::Nothing };
         }
+        let works = l.rows.iter().any(|r| r.running_since_ms.is_some());
+        let n = if self.alive { l.rows.len() } else { l.panes };
+        Said::Rows { works, need: rows_for(n, self.merge.merged(), inline) }
     }
 
-    /// What `record` comes to; `told`: that there is none means there
-    /// are no helpers; `inline`: the agent draws on its main screen.
-    pub(super) fn said(&self, record: Option<&HelperStrip>, told: bool, inline: bool) -> Said {
-        let Some(record) = record else {
-            return if told { Said::Nothing } else { Said::Unknown };
-        };
-        let mut rows = record.rows.iter().filter(|r| self.shows(r.sid)).peekable();
-        if record.is_empty() {
-            return Said::Nothing;
-        }
-        if rows.peek().is_none() {
-            return Said::Cleared;
-        }
-        let works = rows.any(|r| r.running_since_ms.is_some());
-        let ready = self.listed.iter().filter(|l| l.ready && self.shows(l.sid)).count();
-        Said::Rows { works, need: if self.alive { rows_for(ready, self.merge.merged(), inline) } else { 0 } }
-    }
-
-    /// The rows to list at `now_ms`, with the panes they are of.
-    pub(super) fn rows<'a>(&'a self, record: &'a HelperStrip, now_ms: u64, out: &mut [Row<'a>; HELPER_STRIP_ROWS]) -> usize {
-        let mut n = 0;
-        for (r, l) in record.rows.iter().zip(&self.listed).filter(|(r, _)| self.shows(r.sid)) {
-            out[n] = Row {
-                name: &l.label,
+    /// The rows to list at `now_ms`.
+    pub(super) fn rows<'a>(&'a self, now_ms: u64, out: &mut [Row<'a>; HELPER_STRIP_ROWS]) -> usize {
+        let l = &self.listed;
+        for (i, (r, label)) in l.rows.iter().zip(&l.labels).enumerate() {
+            out[i] = Row {
+                name: label,
                 named: false,
                 task: &r.task,
                 state: state(r),
@@ -146,43 +193,50 @@ impl Host {
                 tokens: r.tokens,
                 arrow: if r.had_tool { Arrow::Down } else { Arrow::Up },
             };
-            n += 1;
-            if n == out.len() {
-                break;
-            }
         }
-        n
+        l.rows.len()
     }
 
-    /// The helper listed `i`th of those `rows` lists.
-    pub(super) fn sid_at(&self, record: &HelperStrip, i: usize) -> Option<u64> {
-        record.rows.iter().filter(|r| self.shows(r.sid)).nth(i).map(|r| r.sid)
+    /// The pane listed `i`th.
+    pub(super) fn sid_at(&self, i: usize) -> Option<u64> {
+        self.listed.rows.get(i).map(|r| r.sid)
     }
 
-    /// How the helper listed `i`th is.
-    pub(super) fn state_at(&self, record: &HelperStrip, i: usize) -> Option<State> {
-        record.rows.iter().filter(|r| self.shows(r.sid)).nth(i).map(state)
+    /// How the one listed `i`th is.
+    pub(super) fn state_at(&self, i: usize) -> Option<State> {
+        self.listed.rows.get(i).map(state)
     }
 
-    /// How many rows `record` lists.
-    pub(super) fn shown_rows(&self, record: &HelperStrip) -> usize {
-        record.rows.iter().filter(|r| self.shows(r.sid)).take(HELPER_STRIP_ROWS).count()
+    /// Where pane `sid` is listed.
+    pub(super) fn index_of(&self, sid: u64) -> Option<usize> {
+        self.listed.rows.iter().position(|r| r.sid == sid)
     }
 
-    /// Where helper `sid` is listed of those `rows` lists.
-    pub(super) fn index_of(&self, record: &HelperStrip, sid: u64) -> Option<usize> {
-        record.rows.iter().filter(|r| self.shows(r.sid)).take(HELPER_STRIP_ROWS).position(|r| r.sid == sid)
+    /// The agent the shell says pane `sid`, listed here, runs.
+    pub(super) fn agent_of(&self, sid: u64) -> Option<StripAgent> {
+        self.listed.rows.iter().find(|r| r.sid == sid).map(|r| r.agent)
     }
 
-    /// Whether what `record` lists changes by the second.
-    pub(super) fn ticking(&self, record: &HelperStrip) -> bool {
-        record.rows.iter().any(|r| self.shows(r.sid) && r.running_since_ms.is_some() && state(r) == State::Running)
+    /// The panes it lists that helpers run in.
+    pub(super) fn helpers(&self) -> impl Iterator<Item = u64> + '_ {
+        self.listed.rows.iter().filter(|r| !r.plain && !r.gone).map(|r| r.sid)
+    }
+
+    /// Whether what it lists changes by the second.
+    /// Whether the agent's own list was seen on its screen.
+    #[cfg(test)]
+    pub(super) fn native_seen(&self) -> bool {
+        self.look.native.is_some() || self.merge.merged()
+    }
+
+    pub(super) fn ticking(&self) -> bool {
+        self.listed.rows.iter().any(|r| r.running_since_ms.is_some() && state(r) == State::Running)
     }
 
     /// Look at the screen of the pane: whether the agent's own list is
     /// on it.  Once per frame of it, as for drawing.
-    pub(super) fn glance(&mut self, agent: StripAgent, screen: &Grid, of: (u64, u64), scrolled: bool, now: std::time::Instant) {
-        let native = self.look(agent, screen, of, scrolled).1;
+    pub(super) fn glance(&mut self, screen: &Grid, of: (u64, u64), scrolled: bool, now: std::time::Instant) {
+        let native = self.look(screen, of, scrolled).1;
         if !scrolled {
             self.merge.saw(native.is_some(), now);
         }
@@ -192,10 +246,10 @@ impl Host {
     /// The theme to draw in and the columns of the agent's own list,
     /// read from its screen once per frame of it.  A screen that shows
     /// its history says neither.
-    pub(super) fn look(&mut self, agent: StripAgent, screen: &Grid, of: (u64, u64), scrolled: bool) -> (&'static Theme, Option<Columns>) {
+    pub(super) fn look(&mut self, screen: &Grid, of: (u64, u64), scrolled: bool) -> (&'static Theme, Option<Columns>) {
         if self.look.of != Some(of) && !scrolled {
             self.look.of = Some(of);
-            let claude = agent == StripAgent::Claude;
+            let claude = self.agent == Some(StripAgent::Claude);
             self.look.native = claude.then(|| native_list::find(screen)).flatten().and_then(|n| n.columns);
             if claude && let Some(t) = Theme::of_screen(screen) {
                 self.look.theme = Some(t);

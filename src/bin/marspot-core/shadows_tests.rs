@@ -46,6 +46,7 @@ pub(crate) fn drive(app: &mut CoreApp, rx: &Receiver<CoreEvent>) {
             CoreEvent::L3SpawnFinished(sid, o) => app.adopt_spawn_outcome(sid, o),
             CoreEvent::L3Says(sid, f) => app.session_says(sid, &f),
             CoreEvent::PaneReport(sid, f) => app.report_to_shell(sid, f),
+            CoreEvent::WindowRestoreFinished(win, panes) => app.adopt_restored_panes(win, panes.0),
             _ => {}
         }
     }
@@ -106,7 +107,7 @@ pub(crate) fn open_shadow_idle(app: &mut CoreApp, rx: &Receiver<CoreEvent>, req_
     shadow_opened(app, rx, req_id)
 }
 
-fn shadow_opened(app: &mut CoreApp, rx: &Receiver<CoreEvent>, req_id: u32) -> u64 {
+pub(crate) fn shadow_opened(app: &mut CoreApp, rx: &Receiver<CoreEvent>, req_id: u32) -> u64 {
     let mut spawned = None;
     wait_for("the shadow pane's spawn was answered", || {
         drive(app, rx);

@@ -161,7 +161,7 @@ fn describe(ui: &mut Ui<'_>, s: &TitleStrips<'_>, marks: &Marks) {
                     text.push(BADGE_MARK);
                     if n > 0 {
                         // writing to a String cannot fail
-                        let _ = write!(text, "{n}");
+                        let _ = write!(text, "{}", title_helpers::Shown(n));
                     }
                 });
             }
@@ -182,7 +182,7 @@ fn describe(ui: &mut Ui<'_>, s: &TitleStrips<'_>, marks: &Marks) {
 pub(crate) fn paint(p: &mut ViewPainter<'_>, rect: Rect, label: &str, data: [u32; 2], in_use: bool) {
     let (rest, count) = label.rsplit_once(BADGE_MARK).unwrap_or((label, ""));
     let (title, badge) = rest.rsplit_once(BADGE_MARK).unwrap_or((rest, ""));
-    let n = count.parse().unwrap_or(0);
+    let n = title_helpers::read_count(count);
     let (padding, gutter) = (f32::from_bits(data[0]), f32::from_bits(data[1]));
     let (cell_w, cell_h, ascent) = (p.cell_w, p.cell_h, p.ascent);
     let title_h = rect.h as f32;

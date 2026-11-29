@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.981"  # level 1 solves three demand scenarios and logs their unserved demand, lapse and prices
-core    = "0.12.825"  # marspot-term: the bytelog tail is read through the shared span reader
+core    = "0.12.826"  # the strip, the +N and the sidebar list the panes the parents put under a pane; cleared rows are kept with them
 session = "0.11.501"  # marspot-term: settings carry sched.credits (not used by session)

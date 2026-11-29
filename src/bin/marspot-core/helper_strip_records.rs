@@ -55,6 +55,17 @@ impl Records {
         self.list.iter()
     }
 
+    /// The run of pane `sid` as a record describes it, 0: none does.
+    pub(super) fn run_of(&self, sid: u64) -> u64 {
+        self.described(sid).unwrap_or(0)
+    }
+
+    /// The run of pane `sid` as a record describes it; None: no record
+    /// has a row of it.
+    pub(super) fn described(&self, sid: u64) -> Option<u64> {
+        self.list.iter().flat_map(|r| &r.rows).find(|r| r.sid == sid).map(|r| r.started_ms)
+    }
+
     /// How many were taken.
     pub(super) fn changes(&self) -> u64 {
         self.changes

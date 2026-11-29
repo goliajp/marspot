@@ -14,6 +14,8 @@ fn helper_strip_a_helper_is_sized_for_the_strip_it_will_be_listed_in() {
     assert_eq!(app.helper_size(s.sid), Some((c.cols, total - 3)), "a blank row, main and its own");
     let (a, mut sa) = Session::of(c.cols, total - 3);
     app.shadows.push(a);
+    app.pane_control.shadows.family.adopted(sa.sid, s.sid);
+    app.shadows_changed();
     say(&mut app, s.sid, vec![row(sa.sid, true)]);
     assert_eq!(given(&app), 3);
     assert_eq!(app.helper_size(s.sid), Some((c.cols, total - 4)), "and the next one's row");

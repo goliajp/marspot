@@ -113,11 +113,8 @@ impl CoreApp {
 
     /// The agent in front of `at`, as the shell says.
     fn agent_at(&self, at: At) -> StripAgent {
-        let Some(record) = self.pane_control.strips.of(at.host) else { return StripAgent::Other };
-        match record.rows.iter().find(|r| r.sid == at.shown) {
-            Some(r) => r.agent,
-            None => record.parent_agent,
-        }
+        let Some(host) = self.strips.hosts.get(&at.host) else { return StripAgent::Other };
+        host.agent_of(at.shown).or(host.agent).unwrap_or(StripAgent::Other)
     }
 
     /// A key for the focused slot of window `wi`: whether the strip took
@@ -272,8 +269,7 @@ impl CoreApp {
     /// pane's place under a strip that has rows only.
     pub(super) fn strip_rows_at(&self, at: At) -> Option<(usize, bool)> {
         let host = self.strips.hosts.get(&at.host)?;
-        let record = self.pane_control.strips.of(at.host)?;
-        let rows = host.shown_rows(record);
+        let rows = host.listed();
         (rows > 0).then_some((rows, host.drawn.has_main() || at.shown != at.host))
     }
 

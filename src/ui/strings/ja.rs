@@ -5,6 +5,7 @@
 use std::fmt;
 
 use super::{Arg, Lang, Msg};
+use crate::ui::components::title_helpers::Shown;
 
 pub(super) static LANG: Lang = Lang { text, write };
 
@@ -257,7 +258,7 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::ProfileRow { n, current: false } => write!(out, "   アカウント{n}"),
         Arg::HandOffTo(target) => write!(out, "{target}に引き継ぐ"),
         Arg::SwitchToProfile(n) => write!(out, "P{n}に切り替える"),
-        Arg::Helpers(n) => write!(out, "ヘルパー（{n}）"),
+        Arg::Helpers(n) => write!(out, "ヘルパー（{}）", Shown(n)),
         Arg::HelpersOf(n) => write!(out, "ヘルパー（{n}）…"),
         Arg::ChildOf(code) => write!(out, "（#{code:04} の子ペイン）"),
         Arg::MoreChildren(n) => write!(out, "…ほか {n} 件"),
