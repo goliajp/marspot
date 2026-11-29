@@ -12,6 +12,15 @@ use super::LocalSession;
 const HANDOFF_INPUT_WAIT: Duration = Duration::from_millis(200);
 
 impl LocalSession {
+    /// What the line guard knows, for the next image.
+    pub fn line_carried(&self) -> crate::line_discipline::Carried {
+        self.line.carried()
+    }
+
+    pub fn adopt_line(&mut self, c: crate::line_discipline::Carried) {
+        self.line.adopt(c);
+    }
+
     /// Before an execv: let nothing in flight die with this image.
     ///
     /// The reader stops between two reads and everything it queued is

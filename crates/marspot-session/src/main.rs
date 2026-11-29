@@ -483,11 +483,9 @@ fn main() {
         // RFC-003 §6 Amendment 16 — two boot modes:
         //   * Resume: env `MARSPOT_L3_HANDOFF_MANIFEST=<path>` set →
         //             we're the post-execv image of a self-update.
-        //             Read manifest, adopt master_fd + listen_fd from
-        //             the pre-execv image's fd table (which survived
-        //             via clear-CLOEXEC), apply Terminal snapshot,
-        //             continue running.  Same PID, same shell child,
-        //             zero perception by the user.
+        //             Read manifest, adopt master_fd + listen_fd (kept
+        //             open across execv), apply Terminal snapshot,
+        //             continue running; same PID, same shell child.
         //   * Cold:   plain fresh forkpty + shell + bind UDS listener.
         let local = if let Some(h) = try_resume_handoff() {
             resumed = true;
@@ -540,13 +538,14 @@ fn main() {
             );
             crate::exec_arrival::check_resume(arrival.as_ref(), &h, id);
             execv_swap::nudge_after_resume(h.master_fd);
-            let local = LocalSession::from_handoff(
+            let mut local = LocalSession::from_handoff(
                 id, h.master_fd, h.child_pid, h.cols, h.rows, terminal, h.marks.pos, wake,
             )
             .unwrap_or_else(|e| {
                 lx_error!("l3.execv.from_handoff_failed", &format!("{e}"));
                 std::process::exit(1);
             });
+            local.adopt_line(h.line);
             // Adopt inherited UDS listener fd; no rebind, entry.toml
             // already has our (preserved) PID.
             match uds_server::SessionListener::from_handoff(
