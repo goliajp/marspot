@@ -73,6 +73,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("shell-state.bin", Draft, "L2 marspot::state (layout)", "one record per window", true),
     e("window-state.bin", Draft, "L2 marspot::state (geometry)", "one record per window", true),
     e("hidden-panes", Draft, "L2 shadow_boot (the panes in no window)", "one row per pane", true),
+    e("dismissed-rows", Draft, "L2 helper_dismissed (the strip rows the user cleared)", "64 rows", true),
     e("sessions/.next_id", Draft, "marspot_term::session_registry", "one number", true),
     e("sessions/<id>/entry.toml", Draft, "L3, L2 (session_registry::entry)", "one per pane", true),
     // L2 of any build connects to the L3 that bound it
@@ -235,7 +236,6 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("sched/gate.txt", Draft, "claudecode allocation_exec (go-live ladder)", "fixed", true),
     // the temporary half of every atomic replace
     e("**/*.tmp", Runtime, "the writer of the file it replaces", "one per file", false),
-    // the dev sandbox's own files
     // the dev scripts' files are no build's
     e("dev.pids", Runtime, "bin/_dev-sandbox.sh", "one line per process", false),
     e("*.run.log", Runtime, "bin/_dev-sandbox.sh", "one per script run", false),

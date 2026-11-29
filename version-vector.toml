@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.982"  # the strip records describe rows; the core lists panes from its own record of parents
+shell   = "0.7.983"  # the state map knows the strip rows the core keeps cleared
 core    = "0.12.826"  # the strip, the +N and the sidebar list the panes the parents put under a pane; cleared rows are kept with them
 session = "0.11.501"  # marspot-term: settings carry sched.credits (not used by session)
