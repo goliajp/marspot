@@ -21,6 +21,10 @@ pub(crate) struct ThreadView {
     /// prompt waiting.  Only known for a thread this worker subscribed
     /// to; an unsubscribed one hears no status and reads as not idle.
     pub idle: bool,
+    /// The daemon said a turn started and has not said it ended, on a
+    /// thread the worker still hears turn events for.  Never a turn whose
+    /// end it can no longer hear: see `Binding::stop_hearing`.
+    pub turn_running: bool,
     /// How its last turns ended, as the daemon said.
     pub ends: TurnEnds,
 }
@@ -36,6 +40,18 @@ pub(crate) fn publish_threads(views: HashMap<u64, ThreadView>) {
     THREADS.publish(views);
 }
 
+impl super::worker::Binding {
+    /// Turn events for this thread stop reaching the worker (it
+    /// unsubscribed, or the daemon connection closed).  The turn it last
+    /// heard start is dropped with them: its `turn/completed` would never
+    /// arrive, and a switch reading it would count a pane at its prompt
+    /// as busy for good.
+    pub(super) fn stop_hearing(&mut self) {
+        self.subscribed = false;
+        self.active_turn = None;
+    }
+}
+
 impl Worker {
     /// What other plugins may read of the bindings: see `ThreadView`.
     pub(super) fn publish(&self) {
@@ -44,7 +60,7 @@ impl Worker {
             .iter()
             .map(|(sid, b)| {
                 let idle = b.subscribed && b.record.status == Status::Idle && b.active_turn.is_none();
-                (*sid, ThreadView { codex: b.codex, home: b.home.clone(), thread: b.thread.clone(), idle, ends: b.replies.ends.clone() })
+                (*sid, ThreadView { codex: b.codex, home: b.home.clone(), thread: b.thread.clone(), idle, turn_running: b.active_turn.is_some(), ends: b.replies.ends.clone() })
             })
             .collect();
         publish_threads(views);

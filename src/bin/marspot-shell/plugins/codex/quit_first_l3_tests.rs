@@ -50,11 +50,23 @@ fn draft_shown(sid: u64, what: &str) {
 
 #[test]
 fn a_refresh_ends_codex_with_its_own_quit_and_carries_the_draft() {
+    refresh_carrying_the_draft(false, "path=quit keys=sent exit=0");
+}
+
+#[test]
+fn a_refresh_mid_turn_signals_codex_without_the_keys_and_carries_the_draft() {
+    // the stand-in exits 143 on SIGTERM, and 0 on the keys
+    refresh_carrying_the_draft(true, "path=signal keys=skipped reason=busy signal=sigterm exit=143");
+}
+
+/// A refresh of a stand-in holding a draft, with peerbus saying a turn
+/// runs or not; its `ended` line must hold `want`.
+fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     if std::env::var_os("MARSPOT_PTY_INTEGRATION").is_none() {
         eprintln!("SKIPPED: needs real session processes — set MARSPOT_PTY_INTEGRATION=1 (bin/test.sh does)");
         return;
     }
-    let root = Root(PathBuf::from(format!("/tmp/mscq-{}", std::process::id())));
+    let root = Root(PathBuf::from(format!("/tmp/mscq-{}-{}", std::process::id(), u8::from(turn_running))));
     let _ = fs::remove_dir_all(&root.0);
     let (bin, home, state, work) = (root.0.join("bin"), root.0.join("home"), root.0.join("state"), root.0.join("work"));
     let account = home.join(".codex-profile-1");
@@ -68,7 +80,7 @@ fn a_refresh_ends_codex_with_its_own_quit_and_carries_the_draft() {
     write_rollout(&account, thread, &work);
     let shell = marspot_term::test_env::shell_without_rc_files(&root.0, "/bin/zsh");
     let path = format!("{}:/usr/bin:/bin", bin.display());
-    let sid = u64::from(std::process::id()) * 100_000 + 7;
+    let sid = u64::from(std::process::id()) * 100_000 + 7 + u64::from(turn_running);
     let l3 = spawn_l3(sid, &shell, &path, &[]);
     let shell_pid = until("the shell", || shell_of(sid));
     let io: Arc<dyn PtyIo> = Arc::new(Proxy::of(&l3));
@@ -79,6 +91,8 @@ fn a_refresh_ends_codex_with_its_own_quit_and_carries_the_draft() {
     io.send(sid, b"half a sentence").unwrap();
     draft_shown(sid, "the draft in its input box");
 
+    let view = crate::plugins::peerbus::ThreadView { codex: old, home: account.clone(), thread: thread.into(), idle: !turn_running, turn_running, ends: Default::default() };
+    crate::plugins::peerbus::publish_threads([(sid, view)].into());
     let pane = PaneCodex { codex: old, shell_pid: shell_pid.pid, profile: Some(1), argv: None };
     let release = super::update::Release::parse("0.172.0").unwrap();
     let mut op = refresh_op(&pane, &account, thread, Some(work.display().to_string()), release).expect("op builds");
@@ -102,7 +116,7 @@ fn a_refresh_ends_codex_with_its_own_quit_and_carries_the_draft() {
     run.on_end(&host, EndReason::PluginRequested);
     let lines = host.lines.lock().unwrap().clone();
     let ended = lines.iter().find(|l| l.starts_with("codex.refresh.ended")).unwrap_or_else(|| panic!("{lines:#?}"));
-    assert!(ended.contains("path=quit exit=0"), "codex ended itself, cleanly: {ended}");
+    assert!(ended.contains(want), "{want}: {ended}");
     assert_eq!(out.lock().unwrap().clone(), Some(OpOutcome::Done), "{lines:#?}");
 
     let new = until("the resumed stand-in", || codex_in(sid).filter(|c| *c != old));
