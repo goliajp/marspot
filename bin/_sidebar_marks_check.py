@@ -18,8 +18,9 @@ import zlib
 # spec::chrome, in points: the dot, the hollow dot and the ring's width
 DOT, HOLLOW, RING, PAD_X = 4.0, 6.0, 1.0, 6.0
 KEPT = HOLLOW + 4 * RING
-# a pixel this far from grey is part of a mark
-SAT = 30
+# a pixel this far from grey is part of a mark; the selected row's fill
+# is a tint short of it
+SAT = 60
 
 
 def load(path):
@@ -94,36 +95,38 @@ def describe(comp, lit, rows):
     }
 
 
-def near(a, want, scale):
+def near(a, want, unit):
     # a fractional edge spreads a mark by up to a pixel on each side
-    return abs(a - want * scale) <= 2
+    return abs(a - want * unit) <= 2
 
 
-def kind_of(marks, scale):
+def kind_of(marks, unit):
     """dot, hollow, kept, or None; outermost mark first."""
     marks = sorted(marks, key=lambda m: -m["w"])
     if len(marks) == 1:
         m = marks[0]
-        if not m["hole"] and near(m["w"], DOT, scale) and near(m["h"], DOT, scale):
+        if not m["hole"] and near(m["w"], DOT, unit) and near(m["h"], DOT, unit):
             return "dot"
-        if m["hole"] and near(m["w"], HOLLOW, scale) and near(m["h"], HOLLOW, scale):
+        if m["hole"] and near(m["w"], HOLLOW, unit) and near(m["h"], HOLLOW, unit):
             return "hollow"
     if len(marks) == 2:
         ring, dot = marks
-        if ring["hole"] and near(ring["w"], KEPT, scale) and near(ring["h"], KEPT, scale) \
-                and not dot["hole"] and near(dot["w"], DOT, scale):
+        if ring["hole"] and near(ring["w"], KEPT, unit) and near(ring["h"], KEPT, unit) \
+                and not dot["hole"] and near(dot["w"], DOT, unit):
             return "kept"
     return None
 
 
 def main():
     path, scale, kinds = sys.argv[1], float(sys.argv[2]), sys.argv[3].split(",")
+    # a point of the interface is two window units (ui::px_per_pt)
+    unit = 2 * scale
     w, h, rows = load(path)
     # the names start past the dot and its gap; the kept ring ends at
     # PAD_X + DOT / 2 + KEPT / 2
-    x_max = int((PAD_X + DOT / 2 + KEPT / 2 + 1) * scale) + 1
+    x_max = int((PAD_X + DOT / 2 + KEPT / 2 + 1) * unit) + 1
     comps, lit = components(w, h, rows, x_max)
-    marks = [describe(c, lit, rows) for c in comps if len(c) >= scale * scale]
+    marks = [describe(c, lit, rows) for c in comps if len(c) >= unit * unit]
     groups = []
     for m in sorted(marks, key=lambda m: m["centre"][1]):
         for g in groups:
@@ -136,7 +139,7 @@ def main():
     seen = []
     rings = {}
     for i, g in enumerate(groups):
-        k = kind_of(g, scale)
+        k = kind_of(g, unit)
         seen.append(k or "?")
         outer = max(g, key=lambda m: m["w"])
         if k in ("hollow", "kept"):
@@ -151,7 +154,7 @@ def main():
         a, b = rings["kept"], rings["hollow"]
         dist = sum(abs(a["color"][i] - b["color"][i]) for i in range(3))
         grow = a["w"] - b["w"]
-        ok = dist >= 60 and grow >= 2 * RING * scale
+        ok = dist >= 60 and grow >= 2 * RING * unit
         print(f"{'ok' if ok else 'FAIL'} {scale:g}x: kept ring {a['w']}px wide band {a['band']} rgb {a['color']}; "
               f"hollow ring {b['w']}px wide band {b['band']} rgb {b['color']}; colour distance {dist}, {grow}px wider")
         return 0 if ok else 1
