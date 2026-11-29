@@ -52,6 +52,7 @@ fn closes_seeing(
     let mut c = ctx(CallerKey::External, entries, Config::default());
     c.view = view;
     let (tx, stop) = std::sync::mpsc::channel::<()>();
+    let all = what.act == PanelAct::CloseAllOfParent;
     let out = std::thread::scope(|s| {
         let hub = &hub;
         let core = s.spawn(move || {
@@ -60,8 +61,8 @@ fn closes_seeing(
                 if let Ok(MainCmd::Send { msg, payload, .. }) = rx.recv_timeout(Duration::from_millis(20)) {
                     assert_eq!(msg, MsgType::PaneRetire);
                     let m = decode_pane_retire(&payload).unwrap();
-                    assert!(m.shadow_only, "the panel closes only what is still a shadow pane");
-                    if windowed.contains(&m.sid) {
+                    assert_eq!(m.shadow_only, all, "close-all closes only what is still a shadow pane; a row's close, its pane");
+                    if m.shadow_only && windowed.contains(&m.sid) {
                         let done = PaneDone { req_id: m.req_id, code: DoneCode::Other, text: IN_A_WINDOW_TEXT.into() };
                         hub.links.route(MsgType::PaneDone, &encode_pane_done(&done).unwrap());
                         continue;
@@ -146,19 +147,21 @@ fn helper_panel_a_pane_in_a_window_is_not_closed() {
     assert!(log.contains("pane.close"), "{log}");
 }
 
-/// A child shown in a window keeps its parent: the layout the core
-/// saves, not whose child it is, says it is in a window.
+/// A child shown in a window keeps its parent and its row: the layout
+/// the core saves, not whose child it is, says it is in a window.
+/// Close-all leaves it to its window; its own row's Close closes it.
 #[test]
-fn helper_panel_a_child_shown_in_a_window_is_not_closed() {
+fn helper_panel_a_child_shown_in_a_window_is_closed_by_its_row_alone() {
     let sandbox = marspot_term::test_env::sandbox_state_dir();
     live_entries(&sandbox, &[1, 2, 3, 4]);
     in_layout(&[1, 2]);
-    let (closed, counts, log) = closes_seeing(act(2, PanelAct::CloseHelper), |c| c.obs.clone(), "refused: in a window", &[]);
-    assert_eq!((closed.len(), counts), (0, (0, 1)));
-    assert!(log.contains("pane.close"), "{log}");
     let (closed, counts) = closes(act(1, PanelAct::CloseAllOfParent));
     assert_eq!(closed.iter().map(|c| c.0).collect::<Vec<_>>(), [4, 3], "all but the one in a window");
     assert_eq!(counts, (2, 0), "the one in a window is not asked to close");
+    let (closed, counts, log) = closes_seeing(act(2, PanelAct::CloseHelper), |c| c.obs.clone(), "pane.close", &[2]);
+    assert_eq!(closed, [(2, RetireMode::Recycle)], "closed where it is shown, kept as any pane of a window");
+    assert_eq!(counts, (1, 0));
+    assert!(!log.contains("refused"), "{log}");
 }
 
 /// One window holding `sids`, as the core saves it.
