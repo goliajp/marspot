@@ -4,6 +4,33 @@ Notable changes for people using Marspot.
 
 Per-layer version numbers live in `version-vector.toml`.
 
+## 0.21.0
+
+- A planned account switch is now a timed restart: the session gets a
+  note in its inbox, and a minute later the pane switches, resuming the
+  same conversation on the new account with what you had typed kept.
+  It no longer waits for the session to fall quiet. If you are typing in
+  that pane, the switch waits until a few seconds after your last key,
+  at most a minute more. The same holds for a pane moved because its
+  account refused it, and for a Codex pane moved off paid credits.
+- The account planner climbs towards switching panes by itself on
+  evidence that comes up whether or not accounts are short, and steps
+  back on its own if a switch goes wrong.
+- A pane's title count (+N), the rows under the pane, the sidebar tree
+  and the helper panel now always agree: a pane made another's child
+  through "Belongs to…" shows its row under the parent wherever it is
+  displayed, and a count cut at 24 reads "24+". A row you clear stays
+  cleared after a restart or an update.
+- Claude panes whose only background process is Marspot's own helper
+  service are no longer treated as busy.
+- Gemini keeps installing and updating when the newest release ships no
+  build for this Mac, from the newest release that has one, and never
+  goes back to an older version.
+- A switched pane whose program redraws a status line every second is
+  recognised as ready within about a second and a half.
+- The planner now models Claude's Fable allowance as half of the weekly
+  allowance, with Fable use counting toward both, as Claude does.
+
 ## 0.20.0
 
 - The sidebar lists each pane's children under it, with a short code
