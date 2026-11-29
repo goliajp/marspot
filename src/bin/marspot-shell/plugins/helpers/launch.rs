@@ -16,7 +16,7 @@ use crate::plugins::handoff::{self, Agent};
 use crate::plugins::pty_command::quotable;
 use crate::plugins::claudecode::quota::helper_pick::{self, Pool};
 use crate::plugins::claudecode::rooms::unix_now;
-use crate::plugins::usage::for_helpers::{self, Pick};
+use crate::plugins::usage::for_helpers::{self, Pick, Want};
 
 pub(super) fn agent_of(k: AgentKind) -> Agent {
     match k {
@@ -41,23 +41,28 @@ impl Account {
 }
 
 /// The account a helper runs on: `asked` when given, else the one the
-/// allocation's rule for helpers picks for `model`.  Reads profiles and usage feeds from disk:
-/// not for the shell's main loop.
-pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&str>) -> Result<Account, Reject> {
+/// allocation's rule for helpers picks for `model`, for work as `want`
+/// says; with the reading of the model it stops at there, where it is
+/// weighed.  Reads profiles and usage feeds from disk: not for the
+/// shell's main loop.
+pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want) -> Result<(Account, Option<f64>), Reject> {
     if let Some(n) = asked {
         let found = handoff::profiles(agent_of(agent)).into_iter().find(|(p, _)| *p == n);
         return found
-            .map(|(n, home)| Account { n, home })
+            .map(|(n, home)| (Account { n, home }, want.stop_at))
             .ok_or_else(|| Reject::new(ErrorCode::NoAccount, format!("{} has no account P{n} on this machine", agent.as_str())));
     }
-    match for_helpers::pick_account(agent_of(agent), model) {
-        Pick::Account(a) => Ok(Account { n: a.number, home: a.dir }),
-        Pick::NoAccount(r) if r.is_empty() => Err(Reject::new(ErrorCode::NoAccount, format!("{} has no account on this machine", agent.as_str()))),
-        Pick::NoAccount(r) => Err(Reject::new(
-            ErrorCode::NoAccount,
-            format!("every {} account refuses {}; they take work again: {}", agent.as_str(), model.unwrap_or("the default model"), for_helpers::recoveries_text(&r)),
-        )),
+    match for_helpers::pick_account(agent_of(agent), model, want) {
+        Pick::Account(a) => Ok((Account { n: a.number, home: a.dir }, a.stop_at)),
+        Pick::NoAccount(r) => Err(Reject::new(ErrorCode::NoAccount, for_helpers::no_account_text(agent.as_str(), model, &r))),
     }
+}
+
+/// What helper `a` asks of its account besides its model: its budget,
+/// its stop where it names one (95% at most), and whether its caller
+/// named the model (`named`) or it was filled in for it.
+pub(super) fn want_of(a: &HelperStartArgs, named: bool) -> Want {
+    Want { stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), ..Want::new(f64::from(a.budget_minutes) / 60.0, named) }
 }
 
 /// The call with a model filled in, when it asked for none and the
@@ -246,6 +251,7 @@ mod default_model_tests {
             budget_minutes: 30,
             name: None,
             title: None,
+            stop_at: None,
         }
     }
 

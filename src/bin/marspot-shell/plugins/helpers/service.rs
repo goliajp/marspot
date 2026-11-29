@@ -103,6 +103,10 @@ impl Service {
 
 impl HelperService for Service {
     fn start(&self, port: &mut Port, a: &HelperStartArgs) -> Result<Value, Reject> {
+        // a model filled in below (Fable by default, the parent's) gives
+        // way to the ordinary pick where it fits no account; one asked for
+        // is never given up
+        let named = a.model.is_some();
         let defaulted = launch::with_default_model(a);
         // the allocation said a plain model costs less: the parent's
         // Fable or 1M context is not inherited past that
@@ -119,10 +123,10 @@ impl HelperService for Service {
             return Err(Reject::new(ErrorCode::BadRequest, format!("{cwd} is not a directory")));
         }
         let mode = launch::mode_of(a.mode.as_deref());
-        let boxed = (a.isolation == Isolation::Container).then(|| container::check(a, &cwd)).transpose()?;
-        let account = match &boxed {
-            Some(b) => b.account.clone(),
-            None => launch::pick_account(a.agent, a.profile, a.model.as_deref())?,
+        let boxed = (a.isolation == Isolation::Container).then(|| container::check(a, named, &cwd)).transpose()?;
+        let (account, stop_at) = match &boxed {
+            Some(b) => (b.account.clone(), None),
+            None => launch::pick_account(a.agent, a.profile, a.model.as_deref(), launch::want_of(a, named))?,
         };
         if a.profile.is_some() {
             launch::note_asked(a.agent, account.n, a.model.as_deref());
@@ -156,6 +160,7 @@ impl HelperService for Service {
             title: a.title.as_deref().map(first_line).unwrap_or_default(),
             conv: crate::plugins::peerbus::conversation_of(parent).map(|c| c.id),
             root: Some(self.0.root_over(parent)),
+            stop_at: stop_at.map(|s| (s * 100.0).round() as u8),
         };
         // written before anything runs in the pane: a shell started over
         // between the two would otherwise find an agent nobody accounts for
@@ -188,6 +193,9 @@ impl HelperService for Service {
             ("result_path", self.0.result_path(sid).display().to_string().into()),
             ("others_in_cwd", Value::Arr(others_in(&cwd, &[parent_name, name]))),
         ]);
+        if let Some(p) = stop_at {
+            v.set("stop_at", ((p * 100.0).round() as i64).into());
+        }
         if let Some(n) = note {
             v.set("note", n.into());
         }

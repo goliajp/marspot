@@ -32,7 +32,8 @@ pub(super) fn sleep_for(s: &Shared) -> Option<Duration> {
     let now = records::now_ms();
     let st = s.lock();
     let next = next_ms(&s.table(), &st.closing, &st.close_retry, &st.no_agent, now);
-    let next = next.into_iter().chain(st.undelivered.next_retry_ms()).chain(st.undelivered.next_give_up_ms()).min();
+    let limit = super::stop_at::next_ms(&s.table(), &st.closing, st.stop_at_last);
+    let next = next.into_iter().chain(st.undelivered.next_retry_ms()).chain(st.undelivered.next_give_up_ms()).chain(limit).min();
     drop(st);
     next.map(|ms| Duration::from_millis(ms.saturating_sub(now)))
 }
@@ -57,6 +58,10 @@ pub(super) fn due_jobs(s: &Arc<Shared>, epoch: u64, now_ms: u64, no_agent: impl 
             // one undelivered goes first: another would start its wait over
             jobs.push(Job::Release { sid: h.sid });
         }
+    }
+    if super::stop_at::next_ms(&t, &st.closing, st.stop_at_last).is_some_and(|at| at <= now_ms) {
+        st.stop_at_last = now_ms;
+        jobs.push(Job::StopAt);
     }
     let again: Vec<u64> = st.close_retry.iter().filter(|(_, (at, _))| *at <= now_ms).map(|(sid, _)| *sid).collect();
     for sid in again {

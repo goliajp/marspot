@@ -57,7 +57,7 @@ pub(in crate::plugins) fn helper_pick(homes: &[(u8, PathBuf)], model: Option<&st
             None => take_turns(Agent::Gemini, homes),
         },
         HelperChoice::TakeTurns => take_turns(Agent::Gemini, homes),
-        HelperChoice::Nowhere(back) => Pick::NoAccount(back.into_iter().map(|(number, at)| Recovery { number, at: Some(at) }).collect()),
+        HelperChoice::Nowhere(back) => Pick::NoAccount(back.into_iter().map(|(number, at)| Recovery { number, at: Some(at), why: None, stale: false }).collect()),
     }
 }
 

@@ -172,6 +172,7 @@ pub(super) fn parse(l: &str) -> Option<(u64, u64, Event)> {
         "turn_ended" => Event::TurnEnded,
         "rooted" => Event::Rooted(get("root")?.parse().ok()?),
         "budget_expired" => Event::BudgetExpired,
+        "limit_reached" => Event::LimitReached,
         "stopped" => Event::Stopped { exited: get("exited").as_deref() == Some("true") },
         "carried" => Event::Carried(Box::new(carried_of(sid, &get)?)),
         "lost" => Event::Lost(Box::new(super::lost::Lost::of(&get)?)),

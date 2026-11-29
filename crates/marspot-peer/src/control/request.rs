@@ -40,6 +40,8 @@ pub enum Op {
     ProcStop(ProcStopArgs),
     ResetClaim(ResetClaimArgs),
     ResetStatus,
+    /// The account a command on a model runs on (`marspot-peer run`).
+    AccountPick(AccountPickArgs),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,6 +150,7 @@ impl Op {
             Op::ProcStop(_) => "proc.stop",
             Op::ResetClaim(_) => "reset.claim",
             Op::ResetStatus => "reset.status",
+            Op::AccountPick(_) => "account.pick",
         }
     }
 
@@ -256,6 +259,7 @@ pub fn parse(line: &str) -> Result<Request, Reject> {
         "proc.stop" => Op::ProcStop(proc::stop(&a)?),
         "reset.claim" => Op::ResetClaim(reset::claim(&a)?),
         "reset.status" => Op::ResetStatus,
+        "account.pick" => Op::AccountPick(run::pick(&a)?),
         other => return Err(bad(format!("unknown op `{other}`"))),
     };
     if let Op::Resize { cols, rows, .. } = &op
@@ -281,6 +285,10 @@ pub use proc::ProcStopArgs;
 #[path = "request_reset.rs"]
 pub mod reset;
 pub use reset::ResetClaimArgs;
+
+#[path = "request_run.rs"]
+pub mod run;
+pub use run::AccountPickArgs;
 
 #[path = "request_json.rs"]
 mod encode;

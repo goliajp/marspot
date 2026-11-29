@@ -13,7 +13,7 @@ use super::super::super::rooms::unix_now;
 use super::*;
 use crate::plugins::allocation::replay::Rule;
 use crate::plugins::handoff::Agent;
-use crate::plugins::usage::for_helpers::{Pick, choose};
+use crate::plugins::usage::for_helpers::{HELPER_HOURS, Pick, Want, choose};
 
 /// One feed row: status, week used, Fable used, hours to renewal.
 type Row = (&'static str, f64, f64, f64);
@@ -76,7 +76,7 @@ fn publish(tag: &str, at: i64, panes: &[(PaneIn, (f64, f64))]) {
 fn start(homes: &[(u8, PathBuf)], placed: &mut Placed, now: i64, events: &Path) -> Pick {
     let (accounts, usage) = claude_accounts(&[1, 2], now);
     let scene = claude_scene(&[1, 2], &accounts.rooms, usage.as_ref(), now);
-    choose(Agent::Claude, homes, &accounts, &scene, None, placed, now, Some(events))
+    choose(Agent::Claude, homes, &accounts, &scene, None, &Want::new(HELPER_HOURS, true), placed, now, Some(events))
 }
 
 fn number(p: &Pick) -> u8 {

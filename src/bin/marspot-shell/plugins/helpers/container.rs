@@ -61,6 +61,8 @@ mod tests_away;
 mod tests_codex;
 #[cfg(test)]
 mod tests_gone;
+#[cfg(test)]
+mod tests_model;
 
 pub(super) use cleanup::{remove_later, sweep};
 pub(super) use expired::{at_stop, restart};
@@ -87,7 +89,7 @@ pub(super) struct Ready {
 }
 
 /// What has to be so before a pane is opened for it.
-pub(super) fn check(a: &HelperStartArgs, cwd: &str) -> Result<Ready, Reject> {
+pub(super) fn check(a: &HelperStartArgs, named: bool, cwd: &str) -> Result<Ready, Reject> {
     if a.resume_last {
         let why = "a helper in a container cannot go on with a conversation of the host; leave `resume` out, or use isolation host";
         return Err(Reject::new(ErrorCode::NotSupported, why));
@@ -98,11 +100,11 @@ pub(super) fn check(a: &HelperStartArgs, cwd: &str) -> Result<Ready, Reject> {
     let docker = docker::up(until)?;
     let (account, login, binds) = match a.agent {
         AgentKind::Claude | AgentKind::Codex => {
-            let (account, login) = login::pick(a.agent, a.profile, a.model.as_deref(), a.budget_minutes, until)?;
+            let (account, login) = login::pick(a.agent, a.profile, a.model.as_deref(), named, a.budget_minutes, until)?;
             (account, Some(login), Vec::new())
         }
         agent => {
-            let (account, binds) = creds::pick(agent, a.profile, a.model.as_deref())?;
+            let (account, binds) = creds::pick(agent, a.profile, a.model.as_deref(), named)?;
             (account, None, binds)
         }
     };

@@ -16,6 +16,7 @@
 //! nothing is reserved for that model and `Φ` only says whether a pane
 //! may go there.
 
+pub mod allowance;
 mod clock;
 pub mod choose;
 pub mod helper;

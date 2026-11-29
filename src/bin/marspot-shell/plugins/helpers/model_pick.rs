@@ -111,6 +111,7 @@ mod tests {
             budget_minutes: 30,
             name: None,
             title: None,
+            stop_at: None,
         }
     }
 

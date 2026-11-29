@@ -27,6 +27,10 @@ pub(super) struct Started {
     /// The pane at the top of its chain of parents; None: an older
     /// build started it.
     pub root: Option<u64>,
+    /// The reading of its model on its account, in percent, at which
+    /// it is stopped; None: never for that (an older build, a container,
+    /// a model not weighed by what it can still use).
+    pub stop_at: Option<u8>,
 }
 
 impl Started {
@@ -54,6 +58,7 @@ impl Started {
         v.extend(Some(self.title.clone()).filter(|t| !t.is_empty()).map(|t| ("title", t)));
         v.extend(self.conv.clone().map(|c| ("conv", c)));
         v.extend(self.root.map(|r| ("root", r.to_string())));
+        v.extend(self.stop_at.map(|p| ("stop_at", p.to_string())));
         v
     }
 
@@ -74,6 +79,7 @@ impl Started {
             title: get("title").unwrap_or_default(),
             conv: get("conv"),
             root: get("root").and_then(|r| r.parse().ok()),
+            stop_at: get("stop_at").and_then(|p| p.parse().ok()),
         })
     }
 }

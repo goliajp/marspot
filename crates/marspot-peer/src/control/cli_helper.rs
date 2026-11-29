@@ -10,7 +10,10 @@ use crate::json::Value;
 pub const USAGE: &str = "usage:
   marspot-peer helper start --agent claude|codex|gemini|kimi [--parent PANE] [--model M] [--cwd DIR]
                             [--profile N] [--mode auto|ask|FLAGS] [--resume] [--budget MINUTES]
-                            [--name LABEL] [--title WORDS] [--container] <task... | - | -- TASK...>
+                            [--name LABEL] [--title WORDS] [--stop-at PERCENT] [--container]
+                            <task... | - | -- TASK...>
+                            (--stop-at: stopped once its model's reading on its account gets there;
+                             95 at most, by default what the account's other panes leave)
   marspot-peer helper list [--all]
   marspot-peer helper stop <NAME | --all>
 any of them takes --json for the answer as the app sent it, and -h / --help for this;
@@ -36,7 +39,7 @@ pub fn parse_cmd(args: &[String]) -> Result<(Op, bool), Stop> {
         "list" | "stop" => Spec::flags(&["--json", "--all"]),
         "start" => Spec {
             flags: &["--json", "--container", "--resume"],
-            values: &["--agent", "--parent", "--model", "--cwd", "--mode", "--name", "--title", "--profile", "--budget"],
+            values: &["--agent", "--parent", "--model", "--cwd", "--mode", "--name", "--title", "--profile", "--budget", "--stop-at"],
             // options stop at the task's first word
             whole_after: Some(1),
             text_after: None,
@@ -61,6 +64,10 @@ fn start(a: &Args) -> Result<HelperStartArgs, Stop> {
     let agent = AgentKind::parse(&agent).ok_or_else(|| format!("{agent:?}: one of claude, codex, gemini, kimi"))?;
     let profile = number(a.value("--profile"), "--profile")?;
     let budget_minutes = number(a.value("--budget"), "--budget")?.unwrap_or(DEFAULT_BUDGET_MIN);
+    let stop_at: Option<u8> = number(a.value("--stop-at"), "--stop-at")?;
+    if stop_at.is_some_and(|p| !(1..=100).contains(&p)) {
+        return Err("--stop-at is a percentage from 1 to 100".into());
+    }
     let isolation = if a.flag("--container") { Isolation::Container } else { Isolation::Host };
     if a.words().is_empty() {
         return Err("the task is missing".into());
@@ -79,6 +86,7 @@ fn start(a: &Args) -> Result<HelperStartArgs, Stop> {
         budget_minutes,
         name: a.value("--name"),
         title: a.value("--title"),
+        stop_at,
     })
 }
 
@@ -103,6 +111,9 @@ pub(super) fn print(op: &Op, v: &Value) {
                 s(v, "mode"),
                 s(v, "state")
             );
+            if let Some(p) = v.get("stop_at").and_then(Value::i64) {
+                println!("stops at {p}% of its model on that account");
+            }
             if let Some(n) = v.str_at("note") {
                 println!("note: {n}");
             }

@@ -37,6 +37,8 @@ pub(super) enum Job {
     Gone { sid: u64 },
     /// Look at how large the codex helpers' contexts are.
     Contexts,
+    /// Look at the readings of the helpers with a stop.
+    StopAt,
     /// Write down what the main loop saw at `at_ms`.
     Fact { sid: u64, at_ms: u64, ev: Box<Event> },
     /// Try an undelivered notice again.
@@ -56,7 +58,7 @@ impl Job {
     /// The helper it is about; 0 for none.
     pub fn sid(&self) -> u64 {
         match self {
-            Job::Wake | Job::Contexts => 0,
+            Job::Wake | Job::Contexts | Job::StopAt => 0,
             Job::Stopped { sid, .. } | Job::StillBlocked { sid } | Job::Release { sid } | Job::Close { sid, .. } | Job::Gone { sid } | Job::Fact { sid, .. } | Job::Redeliver { sid } | Job::Retell { sid } | Job::ReadPrompt { sid, .. } | Job::Lose { sid } | Job::TellLost { sid } => *sid,
         }
     }
@@ -70,6 +72,7 @@ impl Job {
             Job::Close { .. } => "close",
             Job::Gone { .. } => "gone",
             Job::Contexts => "contexts",
+            Job::StopAt => "stop_at",
             Job::Fact { .. } => "fact",
             Job::Redeliver { .. } => "redeliver",
             Job::Retell { .. } => "retell",
@@ -183,6 +186,11 @@ fn handle(s: &Arc<Shared>, job: Job) {
             }
         }
         Job::Contexts => s.look_at_contexts(&crate::plugins::peerbus::threads()),
+        Job::StopAt => {
+            for j in super::stop_at::check(s) {
+                handle(s, j);
+            }
+        }
         Job::Fact { sid, at_ms, ev } => {
             if s.table().map.contains_key(&sid) {
                 s.record_seen(sid, at_ms, *ev);

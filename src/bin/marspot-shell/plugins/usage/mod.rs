@@ -28,6 +28,7 @@ mod samples;
 mod sha256;
 pub(in crate::plugins) mod wallets;
 pub(in crate::plugins) mod for_helpers;
+pub(crate) mod for_runs;
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};

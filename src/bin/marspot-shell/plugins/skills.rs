@@ -328,9 +328,11 @@ mod tests {
     #[test]
     fn skills_marspot_helpers_triggers_and_names_real_arguments() {
         let text = text_of("marspot-helpers", "SKILL.md");
-        assert!(text.len() <= 4096, "{} bytes", text.len());
+        // read whole into an agent's context whenever a trigger matches
+        assert!(text.len() <= 5632, "{} bytes", text.len());
         let description = text.lines().find(|l| l.starts_with("description: ")).expect("a description");
-        for phrase in ["Use before running `codex exec`", "gemini -p", "use codex / gemini / kimi / another claude", "have codex draw", "in parallel", "ask another agent", "用 codex"] {
+        let triggers = ["Use before running `codex exec`", "gemini -p", "use codex / gemini / kimi / another claude", "have codex draw", "in parallel", "ask another agent", "用 codex"];
+        for phrase in triggers.into_iter().chain(["run this with fable", "needs opus", "用 fable 跑", "需要 opus", "这个模型额度用完了", "marspot-peer run"]) {
             assert!(description.contains(phrase), "{phrase}");
         }
         let usage = marspot_peer::control::cli_helper::USAGE;
@@ -338,14 +340,18 @@ mod tests {
             assert!(text.contains(&format!("marspot-peer helper {sub}")), "{sub}");
             assert!(usage.contains(&format!("marspot-peer helper {sub}")), "{sub}");
         }
-        for flag in ["--model", "--cwd", "--profile", "--mode", "--resume", "--budget", "--name", "--container"] {
+        for flag in ["--model", "--cwd", "--profile", "--mode", "--resume", "--budget", "--name", "--container", "--stop-at"] {
             assert!(text.contains(flag) && usage.contains(flag), "{flag}");
+        }
+        let run = marspot_peer::control::cli_run::USAGE;
+        for part in ["marspot-peer run --agent claude|codex --model M", "--stop-at", "--batch"] {
+            assert!(text.contains(part) && run.replace("MODEL", "M").contains(part), "{part}");
         }
         for tool in ["HelperStart", "Helpers", "HelperStop"] {
             assert!(text.contains(tool), "{tool}");
             assert!(marspot_peer::mcp_panes::TOOLS.iter().any(|(n, _)| *n == tool), "{tool}");
         }
-        for arg in ["agent", "task", "cwd", "model", "profile", "mode", "resume", "budget_minutes", "name", "isolation"] {
+        for arg in ["agent", "task", "cwd", "model", "profile", "mode", "resume", "budget_minutes", "name", "isolation", "stop_at"] {
             assert!(text.contains(&format!("`{arg}")), "{arg}");
         }
         // the answer fields it tells the caller to read

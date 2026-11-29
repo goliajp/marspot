@@ -34,6 +34,7 @@ pub(super) fn started(parent: u64, caller: &str, agent: AgentKind) -> Started {
         title: String::new(),
         conv: None,
         root: None,
+        stop_at: None,
     }
 }
 
@@ -79,6 +80,7 @@ fn helpers_every_event_reads_back_from_its_line() {
         Event::TurnEnded,
         Event::Rooted(9),
         Event::BudgetExpired,
+        Event::LimitReached,
         Event::Stopped { exited: false },
         Event::Stopped { exited: true },
         Event::Carried(Box::new(h.clone())),

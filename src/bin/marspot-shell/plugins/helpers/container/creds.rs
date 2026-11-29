@@ -91,8 +91,8 @@ pub(super) fn of(agent: AgentKind, home: &Path) -> Result<Vec<Bind>, Reject> {
 }
 
 /// The account for a gemini or kimi helper among those whose login can
-/// be mounted, and that login.
-pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>) -> Result<(Account, Vec<Bind>), Reject> {
+/// be mounted, and that login; `named` as for [`super::login::pick`].
+pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, named: bool) -> Result<(Account, Vec<Bind>), Reject> {
     let mut homes = handoff::profiles(agent_of(agent));
     let mut why = none(match asked {
         Some(n) => format!("{} has no account P{n} on this machine", agent.as_str()),
@@ -112,7 +112,7 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>) -> 
     let n = if asked.is_some() {
         first.n
     } else {
-        match for_helpers::pick_among(agent_of(agent), usable.iter().map(|(a, _)| (a.n, a.home.clone())).collect(), model) {
+        match for_helpers::pick_among(agent_of(agent), usable.iter().map(|(a, _)| (a.n, a.home.clone())).collect(), model, for_helpers::Want::new(for_helpers::HELPER_HOURS, named)) {
             Pick::Account(a) => a.number,
             Pick::NoAccount(r) => {
                 let (what, when) = (model.unwrap_or("the default model"), for_helpers::recoveries_text(&r));

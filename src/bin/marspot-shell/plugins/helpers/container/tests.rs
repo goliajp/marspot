@@ -25,6 +25,7 @@ pub(super) fn args(agent: AgentKind) -> HelperStartArgs {
         budget_minutes: 30,
         name: None,
         title: None,
+        stop_at: None,
     }
 }
 
@@ -175,7 +176,7 @@ fn container_refuses_what_cannot_go_on_the_line() {
     assert!(write_files(&dir, 41, &args(AgentKind::Claude), "p", "-c 'x", &r).is_err());
     let mut a = args(AgentKind::Claude);
     a.resume_last = true;
-    assert!(check(&a, "/w").is_err_and(|e| e.code == ErrorCode::NotSupported));
+    assert!(check(&a, true, "/w").is_err_and(|e| e.code == ErrorCode::NotSupported));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
