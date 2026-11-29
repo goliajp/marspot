@@ -30,9 +30,14 @@ Per-layer version numbers live in `version-vector.toml`.
 - When a helper is lost to a restart, or closed because its parent pane
   had no agent for ten minutes, the session that started it is told,
   with whatever result it had written.
-- A Codex account switch no longer types the quit keys when Codex is not
-  in its own screen (they would have been a signal) or is in the middle
-  of a turn; it signals Codex directly instead.
+- After Codex quits, or after a Codex account switch, what Codex printed
+  on its way out and the next command's output start at the left edge
+  again, also on a busy machine, where a program restoring settings it
+  had saved earlier used to bring the stepped lines back.
+- A Codex account switch or refresh first asks Codex to quit with its
+  own keys and waits up to ten seconds before signalling it. It no
+  longer types those keys when Codex is not reading them raw or is in
+  the middle of a turn; it signals Codex directly instead.
 - Codex panes can be moved between accounts automatically; for now this
   only records what it would do (`codex.allocation = dryrun`).
 - The account planner no longer sends a pane a switch notice for a move
