@@ -200,7 +200,7 @@ fn settings_asked_for_before_an_update_stay_after_a_switch() {
     run(&mut s, "");
     before(&mut s, &d);
     update(&mut s, &d);
-    switch(&mut s, &d, true);
+    switch(&mut s, &d, false);
     assert!(!quit(&mut s, &d), "not stacked:\n{}", screen(&s));
     assert!(!handed_processing(&s), "it was handed what was asked for:\n{}", screen(&s));
     assert_eq!(s.line_repairs(), (0, false));
