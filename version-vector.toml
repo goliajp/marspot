@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.979"  # the fable sub-quota is half the week: KAPPA_FABLE 0.5
+shell   = "0.7.980"  # the level-2 objective names no agent in its comments
 core    = "0.12.825"  # marspot-term: the bytelog tail is read through the shared span reader
 session = "0.11.501"  # marspot-term: settings carry sched.credits (not used by session)
