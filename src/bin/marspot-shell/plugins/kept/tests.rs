@@ -173,9 +173,9 @@ fn a_gone_kept_pane_that_cannot_be_opened_is_tried_less_often_then_left_until_a_
     settled(&mut p, &w.host, &obs(&[]));
     assert_eq!(p.next, None, "given up: nothing due until an event");
     assert_eq!(p.tick_due(), TickDue::Event);
-    // a pane.keep is such an event: the tick is due at once and tries again
+    // a pane.keep is such an event: the tick is due on its cadence and tries again
     p.changes = p.changes.wrapping_add(1);
-    assert!(matches!(p.tick_due(), TickDue::At(t) if t <= Instant::now()));
+    assert_eq!(p.tick_due(), TickDue::Cadence);
     settled(&mut p, &w.host, &obs(&[]));
     assert!(p.tries.is_empty());
     until("the open to be tried after the keep", || {
