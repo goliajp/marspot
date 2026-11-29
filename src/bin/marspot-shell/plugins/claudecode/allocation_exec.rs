@@ -3,12 +3,14 @@
 //!
 //! Each scan it watches every committed switch whose window is open at
 //! its pane's turn boundaries and asks the stopping rule
-//! (`sched::level2::exec`) what to do.  Before step B it does nothing.
-//! At B (the dry run) each answer is written once as a `would_switch`,
-//! `would_notify` or `would_cancel` fact with what decided it, read back
-//! from the event log and decided again from that record alone; the
-//! ladder counts the rehearsed switches whose record replays to the
-//! decision written in it.  A would-be notice is taken as sent while
+//! (`sched::level2::exec`) what to do.  Below step C (the dry run, at
+//! shadow, A and B alike) each answer is written once as a
+//! `would_switch`, `would_notify` or `would_cancel` fact with what
+//! decided it, read back from the event log and decided again from that
+//! record alone; the ladder counts the rehearsed switches whose record
+//! replays to the decision written in it toward C, and each as routing
+//! evidence toward A.  The routing table's decisions are judged for A
+//! once their outcome window is over (`evidence`).  A would-be notice is taken as sent while
 //! rehearsing, so the switch after it is rehearsed too; none of these
 //! is carried into a live step.  From C it acts: a switch is handed to
 //! the main thread as an order (at C only for panes nobody is at, at
@@ -32,6 +34,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
+use marspot_agent::sched::level2::evidence::Pending as Held;
 use marspot_agent::sched::level2::exec::{self, Boundary, Watched};
 use marspot_agent::sched::level2::exec_gate::Done;
 use marspot_agent::sched::level2::ladder::{Change, LADDER_MAX, Ladder, Step};
@@ -44,10 +47,14 @@ use super::allocation_route;
 
 #[path = "allocation_exec_act.rs"]
 mod act;
+#[path = "allocation_exec_evidence.rs"]
+mod evidence;
 #[path = "allocation_exec_follow.rs"]
 mod follow;
 #[path = "allocation_exec_say.rs"]
 pub(super) mod say;
+#[path = "allocation_exec_written.rs"]
+mod written;
 
 pub(in crate::plugins::claudecode) use follow::started;
 
@@ -122,8 +129,8 @@ pub(super) struct Exec {
     top: Step,
     rest_from: HashMap<u64, i64>,
     noticed: HashMap<u64, Noticed>,
-    /// Dry-run records written: pane, target, decision.
-    written: VecDeque<(u64, u8, String)>,
+    /// Dry-run records written in the last day.
+    written: written::Written,
     done: VecDeque<Done>,
     /// Notices sent: when, whether answered, the pane.
     notices: VecDeque<(i64, bool, u64)>,
@@ -132,6 +139,10 @@ pub(super) struct Exec {
     landing: Vec<(Order, follow::Started)>,
     /// Panes whose switch was called off this scan: the plan pins them.
     pub cancelled: Vec<u64>,
+    /// Routing decisions waiting for their outcome window, and how many
+    /// the last scan dropped for want of room.
+    held: Held,
+    dropped: usize,
 }
 
 impl Exec {
@@ -154,10 +165,11 @@ impl Exec {
             start.push(("sched.gate.capped", format!("max={}", LADDER_MAX.word())));
         }
         start.insert(0, ("sched.gate", ladder.words()));
+        let held = Held::with_counted(text.as_deref().unwrap_or_default());
         let saved = text.unwrap_or_default();
         let (noticed, rest_from) = (HashMap::new(), HashMap::new());
         let said = (ladder.words(), 0);
-        Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, rest_from, noticed, written: VecDeque::new(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new() }
+        Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, rest_from, noticed, written: written::Written::default(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), held, dropped: 0 }
     }
 
     fn changed(&mut self, c: Option<Change>, log: &mut Vec<(&'static str, String)>) {
@@ -174,12 +186,9 @@ impl Exec {
         if self.setting_live { self.top } else { self.ladder.step.min(self.top) }
     }
 
-    /// Placements and refusals since the last scan, counted by the ladder.
+    /// Routing evidence and refusals since the last scan, counted by the ladder.
     fn count_routes(&mut self, a: &Allocation, snap: &Snapshot, refused: &[u64], log: &mut Vec<(&'static str, String)>) {
-        for bad in allocation_route::take_noted() {
-            let c = self.ladder.routed(bad, snap.now, self.max());
-            self.changed(c, log);
-        }
+        self.count_evidence(snap, log);
         allocation_route::set_live(self.setting_live && self.ladder.routes_live());
         let placed = allocation_route::live_placed(snap.now);
         for sid in refused {
@@ -207,6 +216,7 @@ impl Exec {
         let before = self.ladder.step;
         self.setting_live = s.setting_live;
         log.append(&mut self.start);
+        self.written.seed(a, now);
         self.cancelled.clear();
         self.take_reset(s.reset, now, log);
         self.count_routes(a, snap, s.refused, log);

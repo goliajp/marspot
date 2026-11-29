@@ -21,13 +21,16 @@ impl Ladder {
     /// The step and every count, one line.
     pub fn words(&self) -> String {
         format!(
-            "step={} since={} rolled={} route={}/{} bad={} placed_refused={} dry={}/{} notices={}/{} mismatch={} done={} refusals_before={} attended_wait={}",
+            "step={} since={} rolled={} route={}/{} bad={} ev_placed={} ev_dry={} ev_probe={} placed_refused={} dry={}/{} notices={}/{} mismatch={} done={} refusals_before={} attended_wait={}",
             self.step.word(),
             self.since,
             rolled_word(self.rolled),
             self.route_run,
             ROUTE_RECORDS,
             self.route_bad,
+            self.ev_placed,
+            self.ev_dry,
+            self.ev_probe,
             self.placed_refused.len(),
             self.dry,
             DRY_RECORDS,
@@ -44,13 +47,16 @@ impl Ladder {
     pub fn encode(&self) -> String {
         let refused: Vec<String> = self.placed_refused.iter().map(i64::to_string).collect();
         format!(
-            "step={}\nsince={}\na_at={}\nrolled={}\nroute_run={}\nroute_bad={}\nplaced_refused={}\ndry={}\ndry_notices={}\ndry_mismatch={}\ndone={}\nrefusals_before={}\nattended_wait={}\nreset_at={}\n",
+            "step={}\nsince={}\na_at={}\nrolled={}\nroute_run={}\nroute_bad={}\nev_placed={}\nev_dry={}\nev_probe={}\nplaced_refused={}\ndry={}\ndry_notices={}\ndry_mismatch={}\ndone={}\nrefusals_before={}\nattended_wait={}\nreset_at={}\n",
             self.step.word(),
             self.since,
             self.a_at.map_or("-".to_string(), |a| a.to_string()),
             rolled_word(self.rolled),
             self.route_run,
             self.route_bad,
+            self.ev_placed,
+            self.ev_dry,
+            self.ev_probe,
             if refused.is_empty() { "-".into() } else { refused.join(",") },
             self.dry,
             self.dry_notices,
@@ -63,10 +69,12 @@ impl Ladder {
     }
 
     /// `encode`'s text back; `None` when any line is missing or wrong.
-    /// `reset_at` came later: a file without it was never reset.
+    /// `reset_at` and the `ev_*` counters came later: a file without
+    /// them was never reset and counted no evidence by source.
     pub fn decode(text: &str) -> Option<Ladder> {
         let get = |k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.strip_prefix('='));
         let num = |k: &str| get(k)?.parse::<u32>().ok();
+        let later = |k: &str| get(k).map_or(Some(0), |v| v.parse::<u32>().ok());
         let rolled = match get("rolled")? {
             "-" => None,
             w => {
@@ -88,6 +96,9 @@ impl Ladder {
             rolled,
             route_run: num("route_run")?,
             route_bad: num("route_bad")?,
+            ev_placed: later("ev_placed")?,
+            ev_dry: later("ev_dry")?,
+            ev_probe: later("ev_probe")?,
             placed_refused: refused,
             dry: num("dry")?,
             dry_notices: num("dry_notices")?,

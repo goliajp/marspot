@@ -22,6 +22,7 @@
 
 mod ctx;
 mod exact;
+pub mod evidence;
 pub mod exec;
 pub mod exec_gate;
 mod finish;

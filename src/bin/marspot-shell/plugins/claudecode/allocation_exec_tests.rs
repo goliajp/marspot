@@ -10,6 +10,8 @@ use crate::plugins::allocation::Class;
 
 #[path = "allocation_exec_rollback_tests.rs"]
 mod rollback;
+#[path = "allocation_exec_restart_tests.rs"]
+mod restart;
 
 const NOW: i64 = 1_795_716_000;
 
@@ -78,7 +80,7 @@ fn events(a: &Allocation, kind: &str) -> Vec<super::super::allocation_events::Ev
 }
 
 #[test]
-fn allocation_exec_shadow_and_a_do_nothing_and_the_dry_run_records_and_replays() {
+fn allocation_exec_shadow_a_and_b_rehearse_order_nothing_and_count_for_a_and_c() {
     let r = root("dry");
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, Ladder::default(), LADDER_MAX);
@@ -86,16 +88,8 @@ fn allocation_exec_shadow_and_a_do_nothing_and_the_dry_run_records_and_replays()
     let resting = snap(NOW, &[(441, 3, true)]);
     assert!(scan(&mut x, &mut a, &resting, &quiet(false), &[watch()], &mut log).is_empty());
     assert!(log.iter().any(|(t, l)| *t == "sched.gate" && l.starts_with("step=shadow ")), "{log:?}");
-    // at A the table places, the executor neither records nor orders
-    x.ladder = at(Step::A);
-    x.top = Step::A;
-    for t in [1, 600, 4 * 3600] {
-        assert!(scan(&mut x, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log).is_empty(), "a issues no order");
-    }
-    assert!(a.events.read_since(NOW - 10, NOW + 5 * 3600).iter().all(|e| !e.kind.starts_with("would_")), "neither shadow nor a writes a record");
-    x.ladder = at(Step::B);
     // ten seconds into the rest: a short boundary, since a clean rest
-    // before the deadline is unlikely at 0.09 an hour
+    // before the deadline is unlikely at 0.09 an hour; shadow rehearses it
     for t in [1, 10, 20] {
         assert!(scan(&mut x, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log).is_empty(), "a dry run orders nothing");
     }
@@ -103,10 +97,54 @@ fn allocation_exec_shadow_and_a_do_nothing_and_the_dry_run_records_and_replays()
     assert_eq!(rec.len(), 1, "one record per decision: {rec:?}");
     assert!(rec[0].kind == "would_switch" && rec[0].detail.starts_with("to=P7 decided=switch:short "), "{rec:?}");
     assert_eq!(exec::replay(&rec[0].detail), Some(true));
-    assert_eq!((x.ladder.dry, x.ladder.dry_mismatch), (1, 0));
+    assert_eq!((x.ladder.dry, x.ladder.dry_mismatch, x.ladder.route_run, x.ladder.ev_dry), (1, 0, 1, 1), "one count toward c and one toward a");
+    assert!(log.iter().any(|(t, l)| *t == "sched.gate.evidence" && l.starts_with("kind=dry verdict=good why=clean run=1/20 sid=441 to=P7 ")), "{log:?}");
     // the ladder is kept across a restart
-    let again = Exec::load(&r, NOW);
+    let mut again = Exec::load(&r, NOW);
     assert_eq!(again.ladder, x.ladder);
+    // and the same committed switch, still watched after the restart, is
+    // neither written nor counted again
+    let mut a = Allocation::new(events_dir(&r));
+    for t in [30, 40] {
+        assert!(scan(&mut again, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log).is_empty());
+    }
+    let rec: Vec<_> = a.events.read_since(NOW - 10, NOW + 700).into_iter().filter(|e| e.kind.starts_with("would_")).collect();
+    assert_eq!(rec.len(), 1, "{rec:?}");
+    assert_eq!((again.ladder.dry, again.ladder.route_run, again.ladder.ev_dry), (1, 1, 1));
+    let _ = fs::remove_dir_all(&r);
+    // at A and B the table places and the executor still only rehearses
+    for step in [Step::A, Step::B] {
+        let r = root(&format!("dry-{}", step.word()));
+        let mut a = Allocation::new(events_dir(&r));
+        let mut y = exec_at(&r, at(step), LADDER_MAX);
+        for t in [1, 10, 20] {
+            assert!(scan(&mut y, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log).is_empty(), "{step:?} orders nothing");
+        }
+        assert_eq!(y.ladder.dry, 1, "{step:?}");
+        let _ = fs::remove_dir_all(&r);
+    }
+}
+
+#[test]
+fn allocation_exec_judges_a_held_decision_from_the_readings_after_it() {
+    use marspot_agent::sched::level2::evidence::{Added, Decision, Source};
+    let r = root("held");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, Ladder { route_run: 5, ..Ladder::default() }, LADDER_MAX);
+    let mut log = Vec::new();
+    // the table put pane 441 on P3 where today's rule chose P7
+    let d = Decision { kind: Source::Refused, at: NOW, sid: Some(441), class: Class::Plain, table: 3, today: Some(7), wrong: false };
+    assert_eq!(x.held.add(d, None), Added::Held);
+    let mut spent = snap(NOW + 600, &[]);
+    spent.accounts[0].week_used = 1.0;
+    spent.accounts[0].measured_at = NOW + 590;
+    scan(&mut x, &mut a, &spent, &quiet(false), &[], &mut log);
+    assert_eq!((x.ladder.route_run, x.held.len()), (5, 1), "held for its hour");
+    scan(&mut x, &mut a, &snap(NOW + 3600, &[]), &quiet(false), &[], &mut log);
+    assert!(x.held.is_empty());
+    assert_eq!((x.ladder.route_run, x.ladder.route_bad), (0, 1));
+    let line = log.iter().find(|(t, _)| *t == "sched.gate.evidence").map(|(_, l)| l.as_str());
+    assert_eq!(line, Some(format!("kind=refused verdict=bad why=held_less run=0/20 sid=441 table=P3 today=P7 at={NOW}").as_str()));
     let _ = fs::remove_dir_all(&r);
 }
 
