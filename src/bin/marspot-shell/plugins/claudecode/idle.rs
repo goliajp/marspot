@@ -66,10 +66,10 @@ pub(super) const CPU_BASELINE_WINDOW: Duration = Duration::from_secs(60);
 pub(super) const KILL_GRACE: Duration = Duration::from_secs(15);
 
 /// Processes a resting claude keeps around, measured on this host:
-/// an MCP server per session (`smix-mcp`), a language server it
-/// started (`rust-analyzer` and its proc-macro helper, `sourcekit-lsp`,
-/// `clangd`), and
-/// `caffeinate` (short-lived, respawned).  None of them is work.
+/// an MCP server per session (`smix-mcp`, and `marspot-peer`, the one
+/// marspot injects), a language server it started (`rust-analyzer` and
+/// its proc-macro helper, `sourcekit-lsp`, `clangd`), and `caffeinate`
+/// (short-lived, respawned).  None of them is work.
 ///
 /// Anything else under claude IS work: a background task, a watcher,
 /// a dev server, a `tail -f` a monitor is following.  Measured on a
@@ -83,11 +83,12 @@ pub(super) const KILL_GRACE: Duration = Duration::from_secs(15);
 /// opposite default would silently kill somebody's build.
 pub(crate) fn is_resting_helper(row: &pidtree::ProcRow, has_children: bool) -> bool {
     let name = row.comm.as_str();
-    if name.contains("-mcp") || name.starts_with("mcp-") {
+    // the `marspot-peer mcp` claude starts shares its process group; a cli
+    // call the Bash tool exec'd in place of its shell leads its own group
+    if name.contains("-mcp") || name.starts_with("mcp-") || (name == "marspot-peer" && row.pgid != row.pid) {
         return true;
     }
-    // language servers live as long as the session: the editor tooling
-    // claude starts for code intelligence, not a task of anyone's
+    // language servers claude starts live as long as the session: no task
     if name.starts_with("rust-analyzer")
         || name.ends_with("-language-server")
         || name.ends_with("-lsp")
@@ -108,8 +109,6 @@ pub(crate) fn is_resting_helper(row: &pidtree::ProcRow, has_children: bool) -> b
 
 /// Does this session have work of its own running?  The names of the
 /// processes under `claude_pid` that are; none means no.
-///
-/// Cheap: lookups in the observation's indexed table.
 pub(super) fn work_in_flight(claude_pid: i32, table: &pidtree::ProcTable) -> Vec<String> {
     let descendants = table.descendants(claude_pid);
     let has_children = |pid: i32| table.children(pid).next().is_some();
