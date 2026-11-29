@@ -39,8 +39,8 @@ pub(crate) fn register(s: Box<dyn HelperService>) {
 }
 
 /// [`HelperService::stop_sid`] as `ctx` asks it.
-pub(super) fn stop_sid(conn: &mut Conn, ctx: &Ctx, sid: u64) -> Option<Result<(), Reject>> {
-    SERVICE.get()?.stop_sid(&mut Port { conn, ctx, shadow_only: true }, sid)
+pub(super) fn stop_sid(conn: &mut Conn, ctx: &Ctx, sid: u64, shadow_only: bool) -> Option<Result<(), Reject>> {
+    SERVICE.get()?.stop_sid(&mut Port { conn, ctx, shadow_only }, sid)
 }
 
 pub(super) fn serve(conn: &mut Conn, ctx: &Ctx, op: &Op) -> Result<Value, Reject> {
@@ -171,7 +171,8 @@ impl Port<'_, '_> {
         })
     }
 
-    /// Close shadow pane `sid` for good: its directory goes too.
+    /// Close pane `sid`; a hidden one goes for good, its directory too,
+    /// and one the core finds in a window is recycled as any pane there.
     pub fn close(&mut self, sid: u64) -> Result<(), Reject> {
         self.conn.need_caps(CAP_SHADOWS)?;
         let shadow_only = self.shadow_only;

@@ -298,6 +298,10 @@ rm -f "$APPLOG" "$MARSPOT_STATE_DIR"/control-deny.tsv
 # the +N after a title is drawn only while no strip of helpers is: the
 # shadow panes get rows in the strip, so the strip is turned off here
 printf 'appearance.helper_strip = false\n' > "$MARSPOT_STATE_DIR/settings.toml"
+# three shadow panes of one pane, listed by id: the first row's pane is
+# moved to the window and keeps its row, so the first Close is on it and
+# closes it there; close-all then closes the two still hidden and would
+# leave a child shown in a window alone
 HELPER_STEPS=(
   wait:9000
   click:helpers-mark wait:1000
@@ -327,10 +331,14 @@ grep -q $'\tDEV_PANELS_REJECTED\t' "$APPLOG" && fail "the helper panel's script 
 grep -q $'\tDEV_PANELS_STEP_FAILED\t' "$APPLOG" && fail "a step of the helper panel's script had nowhere to go"
 
 acted="$(grep -a $'\tHELPER_PANEL_ACT\t' "$APPLOG" | grep -oE $'\t(act|done|failed)=[^\t]*' | tr -d '\t' | paste -sd' ' -)"
-[[ "$acted" == "act=ToggleCwdControl done=1 failed=0 act=CloseHelper done=1 failed=0 act=CloseAllOfParent done=1 failed=0" ]] \
+[[ "$acted" == "act=ToggleCwdControl done=1 failed=0 act=CloseHelper done=1 failed=0 act=CloseAllOfParent done=2 failed=0" ]] \
   || fail "the shell did for the panel's buttons: [$acted]"
 (( $(grep -ac $'\tPANE_PLACED\t' "$APPLOG") == 1 )) || fail "one shadow pane should have moved to the window"
-(( $(grep -ac $'\tSHADOW_RETIRED\t' "$APPLOG") == 2 )) || fail "two shadow panes should have been closed"
+moved="$(grep -a $'\tPANE_PLACED\t' "$APPLOG" | grep -oE $'\tsession=[0-9]+' | cut -d= -f2)"
+closed_one="$(grep -a $'\tHELPER_PANEL_ASKED\t' "$APPLOG" | grep -a $'\tact=CloseHelper' | grep -oE $'\tsession=[0-9]+' | cut -d= -f2)"
+[[ -n "$moved" && "$closed_one" == "$moved" ]] || fail "the first Close should be on the moved pane's row [$moved] -- it was on [$closed_one]"
+grep -a $'\tPANE_RECYCLED\t' "$APPLOG" | grep -qE $'\tsession='"$moved"$'(\t|$)' || fail "the pane moved to the window should have been closed there"
+(( $(grep -ac $'\tSHADOW_RETIRED\t' "$APPLOG") == 2 )) || fail "the two hidden shadow panes should have been closed"
 (( $(grep -c . "$MARSPOT_STATE_DIR/control-deny.tsv") == 1 )) || fail "the deny list should hold one directory"
 grep -q '"op":"control.deny"' "$MARSPOT_STATE_DIR/control-audit.log" || fail "the deny is not in the audit log"
 grep -q '"caller":"user".*"op":"pane.close"' "$MARSPOT_STATE_DIR/control-audit.log" || fail "the closes are not in the audit log"

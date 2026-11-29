@@ -229,11 +229,14 @@ impl CoreApp {
     /// `PaneRetire`: the existing close; `Recycle` keeps the session's
     /// directory in the recycle dir instead of deleting it.  One asked
     /// only of a shadow pane is refused once the pane is in a window: the
-    /// move may have come in after it was asked.
+    /// move may have come in after it was asked.  A pane found in a
+    /// window is recycled whatever was asked, as any pane there: the
+    /// shell chose `Delete` from what it saw before the move.
     fn retire_pane(&mut self, m: PaneRetire) -> Route {
         let PaneRetire { req_id, sid, mode, shadow_only } = m;
-        let recycle = mode == RetireMode::Recycle;
-        if shadow_only && self.find_window_pane_by_sid(sid).is_some() {
+        let in_window = self.find_window_pane_by_sid(sid).is_some();
+        let recycle = mode == RetireMode::Recycle || in_window;
+        if shadow_only && in_window {
             lx_event!("SHADOW_RETIRE_REFUSED", "a close asked of a shadow pane found it in a window", session = sid);
             return self.answer(MsgType::PaneRetire, req_id, sid, DoneCode::Other, IN_A_WINDOW_TEXT);
         }

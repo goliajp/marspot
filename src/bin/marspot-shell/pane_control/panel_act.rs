@@ -1,7 +1,13 @@
 //! What the user asked for on a window's helper panel
-//! (`HelperPanelAct`): close a shadow pane, close every shadow pane of
+//! (`HelperPanelAct`): close a child pane, close every shadow pane of
 //! a session, deny or allow its directory to control panes; and from a
 //! pane's menu, make it the child of another pane or a top pane.
+//!
+//! The panel lists every child of a pane, shown in a window or not, and
+//! each row's Close works on its pane: pressed on one row, it closes
+//! that pane wherever it is shown, as asked.  Close-all closes shadow
+//! panes only: a child shown in a window is left to its window, and so
+//! is one moved to a window before its close is read.
 //!
 //! Done on a thread of its own, one at a time: a close waits for the
 //! core, whose frames the thread that reads these must keep reading.
@@ -90,7 +96,7 @@ pub(super) fn run(conn: &mut Conn, ctx: &Ctx, act: HelperPanelAct, deny: &std::p
     let mut counts = (0, 0);
     let top = (act.act == PanelAct::CloseAllOfParent).then_some(act.sid);
     for sid in sids {
-        let out = still_to_close(conn, ctx, sid, top).and_then(|()| close(conn, ctx, sid));
+        let out = still_to_close(conn, ctx, sid, top).and_then(|()| close(conn, ctx, sid, top.is_some()));
         match out {
             Ok(()) => counts.0 += 1,
             Err(r) => {
@@ -102,9 +108,9 @@ pub(super) fn run(conn: &mut Conn, ctx: &Ctx, act: HelperPanelAct, deny: &std::p
     counts
 }
 
-/// The panes were listed a while ago: one that has gone to a window
-/// meanwhile, one that is a child no longer, or one moved to another
-/// pane when all of `top`'s are closed, is no longer one the user meant.
+/// The panes were listed a while ago: one that is a child no longer,
+/// or, when all of `top`'s are closed, one gone to a window or moved to
+/// another pane meanwhile, is no longer one the user meant.
 ///
 /// A child keeps its parent in a window, so being in one is read from
 /// the layout the core saves.  Whose child it is is read from its
@@ -115,10 +121,10 @@ fn still_to_close(conn: &Conn, ctx: &Ctx, sid: u64, top: Option<u64>) -> Result<
     let obs = ctx.view_now();
     let parent = marspot_term::session_registry::read_session_entry(sid).ok().map(|e| e.shadow_of);
     let below = |top| shadow_tree::is_under(&parent_now(&obs, sid, parent), sid, top) && shadow_tree::is_under(&parent_in(&obs), sid, top);
-    let why = if super::panes::in_window(sid) {
-        "refused: in a window"
-    } else if parent.or_else(|| obs.session(sid).map(|s| s.entry.shadow_of)) == Some(0) {
+    let why = if parent.or_else(|| obs.session(sid).map(|s| s.entry.shadow_of)) == Some(0) {
         "refused: no longer a child pane"
+    } else if top.is_some() && super::panes::in_window(sid) {
+        "refused: in a window"
     } else if top.is_some_and(|top| !below(top)) {
         "refused: no longer below that pane"
     } else {
@@ -138,19 +144,20 @@ fn parent_now(obs: &Observation, sid: u64, entry: Option<u64>) -> impl Fn(u64) -
     move |s| if s == sid { entry.unwrap_or_else(|| view(s)) } else { view(s) }
 }
 
-/// A helper is stopped, which its plugin writes down; any other shadow
-/// pane is closed as `pane.close` closes it.
-fn close(conn: &mut Conn, ctx: &Ctx, sid: u64) -> Result<(), Reject> {
-    match helpers_port::stop_sid(conn, ctx, sid) {
+/// A helper is stopped, which its plugin writes down; any other pane
+/// is closed as `pane.close` closes it.  `shadow_only`: the core
+/// refuses the close once the pane is in a window.
+fn close(conn: &mut Conn, ctx: &Ctx, sid: u64, shadow_only: bool) -> Result<(), Reject> {
+    match helpers_port::stop_sid(conn, ctx, sid, shadow_only) {
         Some(out) => out,
-        None => ops_pane::close_shadow(conn, ctx, sid).map(drop),
+        None => ops_pane::close_child(conn, ctx, sid, shadow_only).map(drop),
     }
 }
 
 /// The shadow panes below `top`, the deepest first: one closed before
 /// those below it would have them end on their own, unrecorded.  A
-/// child shown in a window keeps its parent but is not on the panel,
-/// and only the user closes it there, so it is not one of them.
+/// child shown in a window keeps its parent and its row, but only that
+/// row's Close or its window closes it, so it is not one of them.
 fn under(obs: &Observation, top: u64) -> Vec<u64> {
     let parent_of = parent_in(obs);
     let mut found: Vec<(usize, u64)> = obs

@@ -191,10 +191,10 @@ pub(super) fn close(conn: &mut Conn, ctx: &Ctx, t: &str) -> Result<Value, Reject
     close_as(conn, ctx, target(ctx, t)?, false)
 }
 
-/// [`close`] of a pane asked for as a shadow pane: refused by the core
-/// if it is in a window by the time it reads this.
-pub(super) fn close_shadow(conn: &mut Conn, ctx: &Ctx, sid: u64) -> Result<Value, Reject> {
-    close_as(conn, ctx, target(ctx, &sid.to_string())?, true)
+/// [`close`] of a child pane by its id; with `shadow_only`, refused by
+/// the core if it is in a window by the time it reads this.
+pub(super) fn close_child(conn: &mut Conn, ctx: &Ctx, sid: u64, shadow_only: bool) -> Result<Value, Reject> {
+    close_as(conn, ctx, target(ctx, &sid.to_string())?, shadow_only)
 }
 
 fn close_as(conn: &mut Conn, ctx: &Ctx, sid: u64, shadow_only: bool) -> Result<Value, Reject> {

@@ -1,7 +1,7 @@
 //! The helper panel in the core, against real `marspot-session`
 //! processes.
 
-use super::super::shadows::tests::{app_with_parent, drive, open_shadow, sandbox, wait_done, wait_for};
+use super::super::shadows::tests::{app_with_parent, drive, open_shadow, reaped, sandbox, wait_done, wait_for};
 use super::*;
 use marspot::shell_proto::{decode_helper_panel_act, encode_pane_retire, PaneRetire, RetireMode};
 
@@ -217,8 +217,9 @@ fn helper_panel_move_to_a_window_needs_no_answer_from_its_session() {
     drive(&mut app, &rx);
 }
 
-/// A close the panel asked of a shadow pane that the core reads after
-/// the pane went to a window is refused, and the pane stays there.
+/// A close the panel's close-all asked of a shadow pane that the core
+/// reads after the pane went to a window is refused, and the pane stays
+/// there; its row's Close closes it there.
 #[test]
 fn helper_panel_close_of_a_pane_moved_to_a_window_meanwhile_is_refused() {
     let sb = sandbox();
@@ -243,6 +244,22 @@ fn helper_panel_close_of_a_pane_moved_to_a_window_meanwhile_is_refused() {
     app.route_pane_control(retire(10, b));
     assert_eq!(wait_done(&mut app, &rx, 10).code, marspot::shell_proto::DoneCode::Ok, "a shadow pane is closed");
     assert!(app.shadow_index(b).is_none());
+
+    // its row stays, and its Close asks for that pane, which the shell
+    // closes with a close not limited to shadow panes; asked as a hidden
+    // pane's close (a helper's, or one the shell saw before the move),
+    // it is still recycled as any pane in a window
+    acts(&mut app);
+    press(&mut app, Ask::Close(0));
+    assert_eq!(acts(&mut app), [(a, PanelAct::CloseHelper, CwdControl::Flip)]);
+    let pid = session_registry::read_session_entry(a).unwrap().pid;
+    let m = PaneRetire { req_id: 11, sid: a, mode: RetireMode::Delete, shadow_only: false };
+    app.route_pane_control(Frame::new(MsgType::PaneRetire, encode_pane_retire(&m)));
+    assert_eq!(wait_done(&mut app, &rx, 11).code, marspot::shell_proto::DoneCode::Ok);
+    assert!(app.find_window_pane_by_sid(a).is_none(), "closed in its window");
+    wait_for("the session's process ended", || reaped(pid));
+    let kept: Vec<String> = std::fs::read_dir(sb.dir().join("retired")).into_iter().flatten().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    assert!(kept.iter().any(|n| n.starts_with(&format!("{a}-"))), "kept in the recycle dir: {kept:?}");
 }
 
 /// A deny list that is a symlink is watched where the link leads now,
