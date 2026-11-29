@@ -92,6 +92,24 @@ printf '%s\n%s\n' "${DOCK//type=\"Foreground\"/type=\"BackgroundOnly\"}" "${MARS
   >"$T/foreground-swap/in/lsappinfo.txt"
 expect foreground-swap 1 "left: foreground apps changed: added ['/tmp/msp-e2e-1-1-lander/Marspot.app'], gone ['com.apple.finder']"
 
+# another project's app opened beside the suite: outside our paths, not under the lock holder (4000)
+app() { # name, bundle id, pid, path ("" lists none)
+  printf '9) "%s" ASN:0x0-0x1009:\n' "$1"
+  [[ -z $4 ]] || printf '    bundle path="%s"\n    executable path="%s/Contents/MacOS/%s"\n' "$4" "$4" "$1"
+  printf '    bundleID="%s"\n    pid = %s token=[sess=1] type="Foreground" flavor=3\n' "$2" "$3"
+}
+PS=$'1 0\n4000 1\n4001 4000\n4002 4001\n5555 1'
+for c in foreign-app tree-app pathless-app treeless-app; do base $c; printf '%s\n' "$PS" >"$T/$c/in/ps.txt"; done
+{ printf '%s\n' "$DOCK"; app MadPDF jp.golia.madpdf 5555 /Applications/MadPDF.app; } >"$T/foreign-app/in/lsappinfo.txt"
+expect foreign-app 0 "info: foreign app jp.golia.madpdf /Applications/MadPDF.app"
+{ printf '%s\n' "$DOCK"; app Other com.x.other 4002 /Applications/Other.app; } >"$T/tree-app/in/lsappinfo.txt"
+expect tree-app 1 "left: foreground apps changed: added ['com.x.other'], gone []"
+{ printf '%s\n' "$DOCK"; app MadPDF jp.golia.madpdf 5555 ""; } >"$T/pathless-app/in/lsappinfo.txt"
+expect pathless-app 2 "unread: foreground app added, its path not listed: jp.golia.madpdf pid=5555"
+cp "$T/foreign-app/in/lsappinfo.txt" "$T/treeless-app/in/lsappinfo.txt"
+rm "$T/treeless-app/in/ps.txt"
+expect treeless-app 2 "unread: foreground app added, whose cannot be told (process tree not read): jp.golia.madpdf"
+
 base tcc
 printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_OURS" >"$T/tcc/in/tcc.ndjson"
 expect tcc 1 "left: tcc: kTCCServiceAppleEvents $BUILD $OTHER /System/Library"

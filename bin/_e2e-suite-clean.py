@@ -9,6 +9,7 @@ import collections, json, os, re, sys, urllib.parse
 # no __pycache__ next to the scripts, in this tree or a runner's copy
 sys.dont_write_bytecode = True
 import _e2e_dock as dock  # noqa: E402
+import _e2e_fg as fg  # noqa: E402
 
 DOCK_APP = "/System/Library/CoreServices/Dock.app"
 
@@ -306,14 +307,8 @@ def check(d, before, lrc, lout, me, most, prefixes):
     print("before: fg=%s persistent=%s recent=%s start=%s" % tuple(b.get(k, "?") for k in ("fg", "persistent", "recent", "start")))
     n = lambda k: len(c[k]) if k in c else "?"
     print("after:  fg=%s persistent=%s recent=%s" % (c.get("fg", "?"), n("persistent"), n("recent")))
-    if "fg_set" not in b:
-        unread.append("foreground apps not read before the suite")
-    elif "fg_set" in c:
-        was, now = collections.Counter(json.loads(b["fg_set"])), collections.Counter(c["fg_set"])
-        if was != now:
-            left.append("foreground apps changed: added %s, gone %s" % (
-                sorted((now - was).elements()), sorted((was - now).elements())))
     under = lambda p: any(strip(p).startswith(x) for x in prefixes)
+    fg.check(b, c, recs, read(d, "ps.txt"), me, lambda p: under(p) or ours(p), left, unread)
     tiles_check(b, c, left, unread)
     kind, why = window(d, b, me)
     fg_same = "fg_set" in b and "fg_set" in c and json.loads(b["fg_set"]) == c["fg_set"]
