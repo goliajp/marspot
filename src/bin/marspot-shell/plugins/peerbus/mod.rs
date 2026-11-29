@@ -13,6 +13,7 @@
 //! The main thread only says which panes run Codex, Gemini or Kimi; everything that
 //! touches a socket, a file or a daemon happens on the worker thread.
 
+pub(crate) mod argv_class;
 mod bind;
 mod bind_settled;
 pub(crate) mod claude_mcp;

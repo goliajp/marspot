@@ -38,8 +38,8 @@ HelperStart {agent: "codex", title: "review parser", task: "…"}
 `agent` and `task` are required; give a `title` too (a few words shown on
 its row under your pane). Optional: `cwd` (default: your pane's),
 `model`, `profile` (account number; default: any), `mode` (`auto`,
-the default, runs without permission prompts; `ask` keeps them; anything else
-is passed to the agent's command line as it is), `resume: "last"` (go on with
+the default, asks for permission as your pane does, never less; `ask` asks;
+flags pass only if known to keep it at or below your pane's class), `resume: "last"` (go on with
 the newest conversation in `cwd`), `budget_minutes` (default 30, at most 360;
 the helper is closed when it runs out), `name`,
 `isolation: "container"` (a Linux container that sees only `cwd`).
@@ -52,7 +52,7 @@ marspot-peer helper start --agent codex [--cwd DIR] [--model M] [--profile N]
     [--title WORDS] [--container] <task... | ->  # - reads the task from stdin
 ```
 
-The answer gives the helper's `name`, account, model and `result_path`
+The answer gives the helper's `name`, account, model, `class` and `result_path`
 (printed only with `--json`). If it lists
 `others_in_cwd`, another session works in that directory: message it first,
 and start a helper there only if you still need one.
@@ -88,7 +88,7 @@ when no stop is in force); `--quiet` drops it.
 ## Getting the result
 
 The helper is told to write its final result to `result_path`. When it stops
-(done and waiting, stuck at a prompt, exited, or out of time), a notice with
+(done and waiting, stuck at a permission prompt, exited, or out of time), a notice with
 that result and the end of its screen arrives in your inbox, marked as an
 automatic notice. You do not need to poll. A session with no inbox (a plain
 shell) waits with `marspot-peer pane read NAME --wait-quiet 60000 --timeout 110`,

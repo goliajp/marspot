@@ -64,8 +64,8 @@ fn helpers_a_notice_reaches_a_caller_in_a_shadow_pane_its_name_misses() {
         let not_pane_agent = obs.session(1).unwrap().agent(|p| p.name() == "claude").is_none();
         // a session elsewhere is no candidate
         let entries = vec![record(claude, &socket), record(1, "/tmp/elsewhere.sock")];
-        let sent = notify::deliver_among(&entries, &[], (1, "shot#4113"), "[marspot helper notice] done", &obs);
-        let missed = notify::deliver_among(&entries[1..], &[], (1, "shot#4113"), "x", &obs);
+        let sent = notify::deliver_among(&entries, &[], (1, "shot#4113"), ("[marspot helper notice] done", Some(marspot_peer::envelope::Mode::Prompting)), &obs);
+        let missed = notify::deliver_among(&entries[1..], &[], (1, "shot#4113"), ("x", None), &obs);
         (not_pane_agent, sent, missed)
     });
     let line = outcome.as_ref().filter(|o| o.1.is_ok()).map(|_| {
@@ -84,7 +84,8 @@ fn helpers_a_notice_reaches_a_caller_in_a_shadow_pane_its_name_misses() {
     let (not_pane_agent, sent, missed) = outcome.expect("no claude in the pane");
     assert!(not_pane_agent, "claude is not the program in front");
     assert_eq!(sent, Ok(()));
-    assert!(line.is_some_and(|l| l.contains("[marspot helper notice] done")));
+    // in the helper's class, not marspot's
+    assert!(line.is_some_and(|l| l.contains("[marspot helper notice] done") && l.contains("from-mode=\\\"prompting\\\"")));
     assert!(missed.unwrap_err().starts_with("no pane is named \"shot#4113\""), "no session of its own: the name's answer");
 }
 

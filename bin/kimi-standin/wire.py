@@ -80,7 +80,7 @@ class Session:
             self.dir, self.id, self.fresh = directory, os.path.basename(directory), False
         self.path = os.path.join(self.dir, "agents", "main", "wire.jsonl")
 
-    def open(self, alias, effort, yolo, servers):
+    def open(self, alias, effort, mode, servers):
         """Create the session, or reopen it, writing what the recorded
         kimi writes when it binds one."""
         os.makedirs(os.path.dirname(self.path), exist_ok=True)
@@ -99,8 +99,8 @@ class Session:
         self.write(self.tpl.make("changeNotifier.snapshot",
                                  workspacePrimaryByWorkspace={workspace_of(self.cwd): self.cwd}))
         self.write(self.tpl.make("profile.bind", modelAlias=alias, thinkingEffort=effort))
-        if yolo:
-            self.write(self.tpl.make("permission.set_mode", mode="yolo"))
+        if mode:
+            self.write(self.tpl.make("permission.set_mode", mode=mode))
 
     def write(self, record):
         text = json.dumps(record, separators=(",", ":"), ensure_ascii=False)

@@ -109,7 +109,7 @@ fn record_for(p: &Peer, at: Endpoint, name: String, class: Mode, owner: &str, no
 /// command line can turn approvals off for a whole session; the
 /// settings file cannot.  A session switched to it from inside keeps
 /// reading as prompting, which errs toward refusing a message.
-fn class_of(argv: &[String]) -> Mode {
+pub(super) fn class_of(argv: &[String]) -> Mode {
     let mut it = argv.iter().skip(1).map(String::as_str);
     while let Some(arg) = it.next() {
         let yolo = match arg {

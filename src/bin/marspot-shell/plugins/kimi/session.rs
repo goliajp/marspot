@@ -258,8 +258,8 @@ pub(super) fn facts_in(text: &str) -> Option<Facts> {
         } else if let Some(v) = typed(line, "interaction.resolved") {
             asked.retain(|id| Some(id.as_str()) != v.str_at("id"));
         } else if let Some(v) = typed(line, "permission.set_mode") {
-            // `auto` still stops for some approvals; only `yolo` never asks
-            class = if v.str_at("mode") == Some("yolo") { Mode::Bypass } else { Mode::Prompting };
+            // `yolo` ("ask when needed") still asks before a risky command; `auto` never asks
+            class = if v.str_at("mode") == Some("auto") { Mode::Bypass } else { Mode::Prompting };
         }
     }
     let status = match status? {
@@ -392,7 +392,9 @@ mod tests {
         assert_eq!(all.thinking.as_deref(), Some("on"), "what the requests were sent with");
         assert_eq!(all.failure, None);
         assert_eq!(all.ended, Some(1), "the second turn is the last that ended");
-        assert_eq!(all.class, Mode::Bypass, "the last record switched the session to yolo");
+        assert_eq!(all.class, Mode::Prompting, "the last record switched the session to yolo, which still asks");
+        let never = format!("{CANCELLED_THEN_COMPLETED}{{\"type\":\"permission.set_mode\",\"agentId\":\"main\",\"mode\":\"auto\",\"time\":1}}\n");
+        assert_eq!(facts_in(&never).expect("facts").class, Mode::Bypass, "auto never asks");
 
         let first_prompt = upto(CANCELLED_THEN_COMPLETED, r#""type":"turn.prompt""#);
         let f = facts_in(&first_prompt).expect("facts");

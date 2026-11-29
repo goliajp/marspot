@@ -69,7 +69,7 @@ class App:
     def bind(self):
         s = self.session
         s.alias = self.alias
-        s.open(self.alias, "on", self.opts["yolo"], [(x.name, x.tools) for x in self.servers])
+        s.open(self.alias, "on", self.opts["mode"], [(x.name, x.tools) for x in self.servers])
 
     def submit(self, text):
         if text in ("/exit", "/quit"):

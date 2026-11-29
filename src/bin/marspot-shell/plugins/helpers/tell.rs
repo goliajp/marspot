@@ -46,7 +46,7 @@ pub(super) fn tell(s: &Arc<Shared>, h: &Helper, stop: Stop) {
     if let Some(r) = result.as_deref() {
         events.push(Event::ResultDelivered { sha: notify::sha(r) });
     }
-    send(s, sid, Notice { parent: h.started.parent, body, events, ..Notice::default() });
+    send(s, sid, Notice { parent: h.started.parent, body, events, class: h.started.class, ..Notice::default() });
     if over.is_some_and(|o| o.renewed) {
         super::container::restart(s, sid, h.started.agent, h.account.clone());
     }
@@ -78,7 +78,7 @@ pub(super) fn retell(s: &Arc<Shared>, sid: u64, obs: &Observation) {
     let note = notify::refused_note(&h, stop);
     let body = notify::text(&full_name(sid, obs), &h, stop, &path, Some(&result), None, note.as_deref());
     let events = vec![Event::ResultDelivered { sha: notify::sha(&result) }];
-    let n = Notice { parent: h.started.parent, body, events, ..Notice::default() };
+    let n = Notice { parent: h.started.parent, body, events, class: h.started.class, ..Notice::default() };
     marspot::lx_info!("helpers.job", &format!("sid={sid} retell"));
     if super::tick::shell_in_front(obs, n.parent) {
         let front = front_of(obs, n.parent);

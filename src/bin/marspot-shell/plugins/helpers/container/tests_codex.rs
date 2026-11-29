@@ -241,8 +241,7 @@ fn container_codex_stopped_helper_is_not_started_again() {
 #[test]
 fn container_codex_ask_and_own_flags_run_without_its_sandbox() {
     let (dir, run) = written(AgentKind::Codex, "ask");
-    assert!(run.contains(" codex -m 'a-model' '-s' 'danger-full-access' \"$(cat "), "{run}");
-    assert!(!run.contains("'-a'"), "it asks as codex does by default: {run}");
+    assert!(run.contains(" codex -m 'a-model' '-a' 'on-request' '-s' 'danger-full-access' \"$(cat "), "it asks, whatever the account's config says: {run}");
     std::fs::remove_dir_all(&dir).unwrap();
     let (dir, run) = written(AgentKind::Codex, "-c model_verbosity=low");
     assert!(run.contains(" '-c' 'model_verbosity=low' '-s' 'danger-full-access' "), "{run}");

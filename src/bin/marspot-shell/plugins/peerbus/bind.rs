@@ -733,5 +733,12 @@ mod tests {
         assert_eq!(argv_override(&a("codex --sandbox=workspace-write")).sandbox.as_deref(), Some("workspace-write"));
         assert!(argv_override(&a("codex -p work")).opaque);
         assert_eq!(argv_override(&a("codex resume 01a1")), ArgvOverride::default());
+        // the two ways a helper in mode auto starts, read back
+        let class = |s: &str| {
+            let o = argv_override(&a(s));
+            class_of(o.approval.map(Value::from).as_ref(), o.sandbox.map(Value::from).as_ref())
+        };
+        assert_eq!(class("codex -a never -s danger-full-access --add-dir /h"), Mode::Bypass);
+        assert_eq!(class("codex -a never -s workspace-write --add-dir /h"), Mode::Prompting);
     }
 }

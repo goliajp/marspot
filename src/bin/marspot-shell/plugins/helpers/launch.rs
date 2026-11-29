@@ -18,6 +18,12 @@ use crate::plugins::claudecode::quota::helper_pick::{self, Pool};
 use crate::plugins::claudecode::rooms::unix_now;
 use crate::plugins::usage::for_helpers::{self, Pick, Want};
 
+#[path = "parent_class.rs"]
+pub(super) mod parent_class;
+#[path = "modes.rs"]
+pub(super) mod modes;
+pub(super) use modes::by_result;
+
 pub(super) fn agent_of(k: AgentKind) -> Agent {
     match k {
         AgentKind::Claude => Agent::Claude,
@@ -110,28 +116,23 @@ pub(super) fn settings_mode(body: &str) -> Option<String> {
     .filter(|v| !v.is_empty())
 }
 
-/// The flags a mode adds for `agent`; `dir` is the helper's directory,
-/// which holds the result file and has to be writable to it.
-pub(super) fn mode_flags(agent: AgentKind, mode: &str, dir: &Path) -> Result<Vec<String>, Reject> {
+/// The flags a mode adds for `agent` under a parent of class `parent`
+/// (see [`modes`]); `dir` is the helper's directory, which holds the
+/// result file and has to be writable to it.
+#[cfg(test)]
+pub(super) fn mode_flags(agent: AgentKind, mode: &str, dir: &Path, parent: Option<marspot_peer::envelope::Mode>) -> Result<Vec<String>, Reject> {
+    Ok(with_dir(agent, modes::own_flags(agent, mode, parent)?.0, dir))
+}
+
+/// `own`, the permission flags, with those that open `dir` to `agent`.
+pub(super) fn with_dir(agent: AgentKind, mut own: Vec<String>, dir: &Path) -> Vec<String> {
     let d = dir.to_string_lossy().into_owned();
-    let mut f: Vec<String> = match (agent, mode) {
-        (AgentKind::Claude, "auto") => vec!["--permission-mode".into(), "bypassPermissions".into()],
-        (AgentKind::Codex, "auto") => vec!["-a".into(), "never".into(), "-s".into(), "workspace-write".into()],
-        (AgentKind::Gemini, "auto") => vec!["--approval-mode".into(), "yolo".into()],
-        (AgentKind::Kimi, "auto") => vec!["--auto".into()],
-        (_, "ask") => Vec::new(),
-        (_, custom) => custom.split_whitespace().map(String::from).collect(),
-    };
     match agent {
-        AgentKind::Codex => f.extend(["--add-dir".into(), d]),
-        AgentKind::Gemini => f.extend(["--skip-trust".into(), "--include-directories".into(), d]),
+        AgentKind::Codex => own.extend(["--add-dir".into(), d]),
+        AgentKind::Gemini => own.extend(["--skip-trust".into(), "--include-directories".into(), d]),
         AgentKind::Claude | AgentKind::Kimi => {}
     }
-    // each goes on the line as one word, quoted unless a plain token
-    if f.iter().any(|a| a.contains(['\'', '\n', '\r'])) {
-        return Err(Reject::new(ErrorCode::BadRequest, "a mode flag holds a quote or a line break"));
-    }
-    Ok(f)
+    own
 }
 
 /// The arguments, for `mode`, that let `agent` under `home` use marspot's
@@ -142,14 +143,6 @@ pub(super) fn tool_flags(agent: AgentKind, mode: &str, home: &Path) -> Vec<Strin
         (AgentKind::Codex, "auto") => crate::plugins::peerbus::codex_approval::approved_args(home),
         _ => Vec::new(),
     }
-}
-
-/// Whether `mode` asked for claude's bypass of permissions.
-pub(super) fn asks_bypass(mode: &str) -> bool {
-    let words: Vec<&str> = mode.split_whitespace().collect();
-    mode == "auto"
-        || words.iter().any(|w| matches!(*w, "--dangerously-skip-permissions" | "--permission-mode=bypassPermissions"))
-        || words.windows(2).any(|w| w == ["--permission-mode", "bypassPermissions"])
 }
 
 /// The line typed into the pane of the helper whose directory is `dir`.
@@ -194,13 +187,6 @@ pub(super) fn task_text(parent: &str, cwd: &str, budget_min: u32, result: &Path,
          The task:\n\n{task}\n",
         result.display()
     )
-}
-
-/// Whether a helper's message would be held: Claude Code asks its user
-/// before it takes one from a session of another permission class, and
-/// the question stops the parent.
-pub(super) fn by_result(caller: &str, agent: AgentKind, mode: &str) -> bool {
-    caller == "claude" && (agent != AgentKind::Claude || mode != "auto")
 }
 
 /// The script a helper's pane runs: the agent under its account, with

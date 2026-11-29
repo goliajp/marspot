@@ -4,7 +4,7 @@ the real one on a runner.  Started by the compiled `kimi`
 (bin/codex-standin/launcher.c built with this file), which stays the
 process a pane shows: the kernel's name for it is `kimi`.
 
-  kimi [--yolo] [-m alias]           the TUI, on a new session
+  kimi [--yolo|--auto] [-m alias]    the TUI, on a new session
   kimi --session <id> | -r <id>      the TUI on that session
   kimi -c | --continue               the TUI on the newest session here
   kimi doctor                        checks config.toml and mcp.json
@@ -25,11 +25,13 @@ sys.dont_write_bytecode = True
 
 
 def parse(argv, version):
-    o = {"yolo": False, "model": None, "resume": None, "version": version}
+    o = {"mode": None, "model": None, "resume": None, "version": version}
     it = iter(argv)
     for a in it:
         if a in ("--yolo", "-y", "--yes"):
-            o["yolo"] = True
+            o["mode"] = "yolo"
+        elif a == "--auto":
+            o["mode"] = "auto"
         elif a in ("-m", "--model"):
             o["model"] = next(it, None)
         elif a in ("--session", "-S", "-r", "--resume"):

@@ -12,12 +12,9 @@
 
 use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use marspot_peer::envelope::{self, Header, Mode};
-use marspot_peer::frame::{self, Priority};
 use marspot_term::lx_info;
 
 use super::quota::{self, Room};
@@ -197,21 +194,9 @@ pub(super) fn after_warned_move(work_ended: bool) -> String {
     if work_ended { format!("{word}。{ENDED_WORK}") } else { word.to_string() }
 }
 
-/// The socket name marspot's own messages say they are from.
-pub(in crate::plugins) const SENDER: &str = "marspot-quota.sock";
-
-/// The frame for `inbox`, from marspot.
-///
-/// marspot acts for the person without asking first, which is what
-/// `bypass` names, and the sessions it serves run the same way. The
-/// reply address sits beside the inbox and nothing listens on it; the
-/// message asks for no reply.
-pub(in crate::plugins) fn frame_line(inbox: &str, body: &str) -> String {
-    let dir = Path::new(inbox).parent().map(|d| d.display().to_string()).unwrap_or_default();
-    let from = format!("uds:{dir}/{SENDER}");
-    let header = Header { from: from.clone(), from_name: Some("marspot".into()), from_mode: Some(Mode::Bypass) };
-    frame::user_line(&envelope::encode(&header, body), &from, Priority::Next, &marspot_peer::rand::uuid_v4())
-}
+#[path = "heads_up_frame.rs"]
+mod frame_out;
+pub(in crate::plugins) use frame_out::{SENDER, frame_line, frame_line_from};
 
 /// The inbox of the claude with this pid, from the sessions registry.
 pub(in crate::plugins) fn inbox_of(claude_pid: i32) -> Option<String> {
@@ -250,6 +235,8 @@ pub(in crate::plugins) fn send_to(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use marspot_peer::envelope::{self, Mode};
+    use marspot_peer::frame::{self, Priority};
     use std::io::{BufRead, BufReader};
     use std::os::unix::net::UnixListener;
 

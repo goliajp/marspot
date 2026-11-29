@@ -32,7 +32,7 @@ mod others;
 mod pane;
 mod peer;
 mod quota;
-mod screen;
+pub(in crate::plugins) mod screen;
 mod session;
 mod session_files;
 mod see;
