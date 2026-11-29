@@ -382,6 +382,7 @@ mod tests {
     mod activity;
     mod scan_pass;
     mod idle_rules;
+    mod idle_peer_mcp;
     mod dormant_records;
     mod reclaim_runs;
     mod reclaim_first_frame;
