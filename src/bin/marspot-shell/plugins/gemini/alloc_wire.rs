@@ -228,6 +228,11 @@ impl GeminiPlugin {
             }
         });
         super::alloc_helper::publish(core.refusals(), snap.panes.iter().map(|p| p.profile).collect());
+        let accounts = super::account::accounts(&snap.homes, &core.refused, now);
+        if accounts != core.accounts {
+            log.extend(accounts.iter().map(|a| ("gemini.accounts", a.to_string())));
+            core.accounts = accounts;
+        }
         if mode == AgentAllocation::Live {
             for m in moves {
                 if self.alloc.moved_at.contains_key(&m.sid) || !self.still_clear(m.sid, written.get(&m.sid).copied().flatten(), now) {

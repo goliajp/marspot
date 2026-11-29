@@ -88,6 +88,8 @@ pub(super) struct GeminiAlloc {
     would: HashMap<u64, u8>,
     stuck: HashSet<u64>,
     sched: crate::agentsvc::sched::Shadow,
+    /// The accounts in the account model, as last logged.
+    pub(super) accounts: Vec<marspot_agent::types::account::Account>,
 }
 
 pub(super) fn events_dir(state_root: &Path) -> PathBuf {
@@ -116,7 +118,7 @@ pub(super) fn quants(refused: &HashMap<(u8, Scope), Refused>, ids: &[u8], model:
 
 impl GeminiAlloc {
     pub(super) fn new(dir: PathBuf) -> Self {
-        GeminiAlloc { events: EventLog::for_agent(dir.clone(), "gemini"), dir, rebuilt: false, refused: HashMap::new(), would: HashMap::new(), stuck: HashSet::new(), sched: Default::default() }
+        GeminiAlloc { events: EventLog::for_agent(dir.clone(), "gemini"), dir, rebuilt: false, refused: HashMap::new(), would: HashMap::new(), stuck: HashSet::new(), sched: Default::default(), accounts: Vec::new() }
     }
 
     /// The refusals kept in the last two days' rows, so a restart neither

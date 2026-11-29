@@ -21,6 +21,7 @@
 //! shared allocation (`alloc`) only when `gemini.allocation` says so;
 //! off, the default, leaves every pane where it is.
 
+mod account;
 mod alloc;
 mod alloc_helper;
 mod alloc_wire;

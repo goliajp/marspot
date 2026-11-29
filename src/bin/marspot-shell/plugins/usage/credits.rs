@@ -102,19 +102,8 @@ pub(super) fn read_wallet_fields(v: &Value, c: &mut Credits) {
     c.observed_at = v.get("observed_at").and_then(Value::i64);
     c.spending = v.get("spending").and_then(Value::bool);
     (c.spent_24h, c.rate_per_h) = (num(v, "spent_24h"), num(v, "rate_per_h"));
-    c.lots = present("lots").map(|l| {
-        let lot = |x: &Value| {
-            let seen_by = x.str_at("seen_by").map(str::to_string);
-            Some(Lot { amount: num(x, "amount")?, expires_at: x.get("expires_at")?.i64()?, bound: x.str_at("bound")?.to_string(), seen_by })
-        };
-        l.arr().iter().filter_map(lot).collect()
-    });
-    c.cap = present("cap").map(|x| Cap {
-        reached: x.get("reached").and_then(Value::bool),
-        limit: num(x, "limit"),
-        remaining_percent: num(x, "remaining_percent"),
-        reached_type: x.str_at("reached_type").map(str::to_string),
-    });
+    c.lots = present("lots").map(|l| l.arr().iter().filter_map(Lot::of_feed).collect());
+    c.cap = present("cap").map(Cap::of_feed);
     c.drops = present("unexplained_drops").map(|d| d.arr().iter().filter_map(|x| Some((x.get("at")?.i64()?, num(x, "amount")?))).collect());
 }
 

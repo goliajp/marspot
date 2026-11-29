@@ -5,6 +5,7 @@
 //! table and the reply memory it holds are fixed in size, so one fold
 //! per session costs the same however long the session ran.
 
+pub mod account;
 pub mod record;
 pub mod replies;
 pub mod reset;

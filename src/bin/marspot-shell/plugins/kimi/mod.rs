@@ -10,6 +10,7 @@
 //! session's record.  A record that cannot be read leaves the pane
 //! with its bare badge and no report.
 
+mod account;
 pub(in crate::plugins) mod accounts;
 mod alloc;
 #[cfg(test)]

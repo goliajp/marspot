@@ -14,6 +14,7 @@
 //! established.  Guessing at it would put a plugin in a position to
 //! kill the user's agent mid-task.
 
+mod account;
 mod alloc;
 mod alloc_decide;
 mod alloc_per_point;

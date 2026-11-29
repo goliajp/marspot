@@ -72,6 +72,8 @@ pub(super) struct Balance {
     pub(super) alloc: Option<KimiAlloc>,
     /// The accounts last logged as shut by the month or paid use.
     pub(super) shut_said: Vec<(u8, extra::Shut)>,
+    /// The feed's accounts in the account model, as last logged.
+    accounts: Vec<marspot_agent::types::account::Account>,
 }
 
 impl Balance {
@@ -107,7 +109,17 @@ impl Balance {
         self.read_at = Some(Instant::now());
         self.usage = marspot::kimi_usage::read();
         self.targets = handoff::profiles(handoff::Agent::Kimi);
-        self.extras = if mode == AgentAllocation::Off { Extras::new() } else { extra::read() };
+        let (extras, feed_at) = if mode == AgentAllocation::Off { (Extras::new(), None) } else { extra::read_dated() };
+        if let Some(feed_at) = feed_at {
+            let accounts = super::account::accounts(&extras, feed_at, at);
+            if accounts != self.accounts {
+                for a in &accounts {
+                    marspot::lx_info!("kimi.accounts", &a.to_string());
+                }
+                self.accounts = accounts;
+            }
+        }
+        self.extras = extras;
         self.paying.carry(&mut self.extras, at);
     }
 

@@ -46,6 +46,35 @@ impl Cap {
     }
 }
 
+/// A number in a feed object; `None` for anything else.
+pub(crate) fn feed_num(v: &Value, key: &str) -> Option<f64> {
+    match v.get(key) {
+        Some(Value::Num(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+impl Cap {
+    /// A `cap` object of a usage feed's `credits`.
+    pub fn of_feed(x: &Value) -> Cap {
+        Cap {
+            reached: x.get("reached").and_then(Value::bool),
+            limit: feed_num(x, "limit"),
+            remaining_percent: feed_num(x, "remaining_percent"),
+            reached_type: x.str_at("reached_type").map(str::to_string),
+        }
+    }
+}
+
+impl Lot {
+    /// One entry of a usage feed's `lots`; `None` when it lacks a field
+    /// every lot has.
+    pub fn of_feed(x: &Value) -> Option<Lot> {
+        let seen_by = x.str_at("seen_by").map(str::to_string);
+        Some(Lot { amount: feed_num(x, "amount")?, expires_at: x.get("expires_at")?.i64()?, bound: x.str_at("bound")?.to_string(), seen_by })
+    }
+}
+
 /// A batch of credits and when it ends at the latest: the balance an
 /// account was first seen with, ending `bound` = `latest` (the grant
 /// was no later than that sighting, so its true end may be sooner).
