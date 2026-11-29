@@ -71,6 +71,8 @@ fn kv(ev: &Event) -> Vec<(&'static str, String)> {
         Event::Rooted(r) => vec![("root", r.to_string())],
         Event::Stopped { exited: true } => vec![("exited", "true".into())],
         Event::NoticeSuppressed { blocked: true } => vec![("stop", "blocked".into())],
+        Event::Lost(l) => l.kv(),
+        Event::LostTold { how } => vec![("how", how.clone())],
         Event::Carried(h) => {
             let mut v = Started::kv(&h.started);
             let list = |n: &[u64]| n.iter().map(u64::to_string).collect::<Vec<_>>().join(",");
@@ -172,6 +174,8 @@ pub(super) fn parse(l: &str) -> Option<(u64, u64, Event)> {
         "budget_expired" => Event::BudgetExpired,
         "stopped" => Event::Stopped { exited: get("exited").as_deref() == Some("true") },
         "carried" => Event::Carried(Box::new(carried_of(sid, &get)?)),
+        "lost" => Event::Lost(Box::new(super::lost::Lost::of(&get)?)),
+        "lost_told" => Event::LostTold { how: get("how").unwrap_or_default() },
         _ => return None,
     };
     Some((at, sid, ev))
@@ -250,7 +254,7 @@ fn append_to(path: &Path, mut body: String) -> std::io::Result<()> {
 
 /// Append `ev`, rotating first when the file would pass `rotate_at`:
 /// the new file opens with a `carried` line per helper in `table` (the
-/// table before `ev` applies).
+/// table before `ev` applies) and a `lost` line per loss not yet told.
 pub(super) fn append(path: &Path, rotate_at: u64, table: &Table, sid: u64, at_ms: u64, ev: &Event) {
     let now = now_ms();
     let mut body = line(now, at_ms, sid, ev);
@@ -258,6 +262,7 @@ pub(super) fn append(path: &Path, rotate_at: u64, table: &Table, sid: u64, at_ms
     if std::fs::metadata(path).is_ok_and(|m| m.len() + body.len() as u64 > rotate_at) {
         crate::pane_control::audit_log::rotate(path);
         let mut carried: String = table.map.values().map(|h| line(now, now, h.sid, &Event::Carried(Box::new(h.clone()))) + "\n").collect();
+        carried.extend(table.lost.iter().map(|(sid, l)| line(now, now, *sid, &Event::Lost(Box::new(l.clone()))) + "\n"));
         carried.push_str(&body);
         body = carried;
     }

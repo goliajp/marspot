@@ -9,6 +9,7 @@ use super::Shared;
 use super::table::Event;
 use super::work::Job;
 use crate::observe::Observation;
+use crate::pane_control::names::full_name_or_entry as full_name;
 
 /// The shadow panes running now.
 pub(super) fn live_shadows() -> HashSet<u64> {
@@ -38,9 +39,21 @@ pub(super) fn rebuild(s: &Arc<Shared>, live: impl FnOnce() -> HashSet<u64>) -> u
     let sids: Vec<u64> = s.table().map.keys().copied().collect();
     let live = live();
     let carried = sids.iter().filter(|sid| live.contains(sid)).count();
+    let (boot, now) = (super::lost::boot_ms(), super::records::now_ms());
+    let obs = crate::observe::shared().fresh(crate::observe::INTERVAL);
     for sid in sids.into_iter().filter(|sid| !live.contains(sid)) {
-        // gone while no shell ran: nobody stopped it
+        // gone while no shell ran: nobody stopped it, nobody told of it
+        if let Some(h) = s.table().map.get(&sid).cloned() {
+            let (why, at) = super::lost::at_start(&h, boot, now);
+            super::lost::note(s, &h, full_name(sid, &obs), why, at);
+        }
         s.record(sid, Event::Stopped { exited: true });
+    }
+    super::lost::expire(s, now);
+    for sid in s.table().lost.keys() {
+        if !s.queue(Job::TellLost { sid: *sid }) {
+            marspot::lx_warn!("helpers.not_queued", &format!("sid={sid} tell_lost"));
+        }
     }
     if known {
         s.sweep_dirs_where(|sid| !live.contains(&sid));

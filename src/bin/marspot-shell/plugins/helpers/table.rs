@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use marspot::pidtree::ProcId;
 
+pub(super) use super::lost::{self, Lost};
 pub(super) use super::started::Started;
 use super::strip::clock::Clock;
 use super::turn::turn_reported;
@@ -146,6 +147,10 @@ pub(super) enum Event {
     Stopped { exited: bool },
     /// Everything the events before a rotation said, in one line.
     Carried(Box<Helper>),
+    /// It went without a word to its parent, which is to be told.
+    Lost(Box<Lost>),
+    /// The parent was told of its loss, or will not be; `how` says which.
+    LostTold { how: String },
 }
 
 impl Event {
@@ -174,6 +179,8 @@ impl Event {
             Event::BudgetExpired => "budget_expired",
             Event::Stopped { .. } => "stopped",
             Event::Carried(_) => "carried",
+            Event::Lost(_) => "lost",
+            Event::LostTold { .. } => "lost_told",
         }
     }
 }
@@ -181,6 +188,9 @@ impl Event {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Table {
     pub map: BTreeMap<u64, Helper>,
+    /// Losses not yet told, at most [`lost::CAP`]: past it the one seen
+    /// first goes.
+    pub lost: BTreeMap<u64, Lost>,
 }
 
 impl Table {
@@ -199,6 +209,20 @@ impl Table {
             }
             Event::Stopped { .. } => {
                 self.map.remove(&sid);
+                return;
+            }
+            Event::Lost(l) => {
+                if self.lost.len() >= lost::CAP && !self.lost.contains_key(&sid) {
+                    let first = self.lost.iter().min_by_key(|(_, l)| l.noted_ms).map(|(k, _)| *k);
+                    if let Some(k) = first {
+                        self.lost.remove(&k);
+                    }
+                }
+                self.lost.insert(sid, (**l).clone());
+                return;
+            }
+            Event::LostTold { .. } => {
+                self.lost.remove(&sid);
                 return;
             }
             _ => {}
@@ -254,7 +278,7 @@ impl Table {
             Event::TurnBegan => h.clock.begin(at_ms),
             Event::TurnEnded => h.clock.end(at_ms),
             Event::Rooted(r) => h.root = Some(*r),
-            Event::BudgetExpired | Event::Started(_) | Event::Carried(_) | Event::Stopped { .. } => {}
+            Event::BudgetExpired | Event::Started(_) | Event::Carried(_) | Event::Stopped { .. } | Event::Lost(_) | Event::LostTold { .. } => {}
         }
     }
 

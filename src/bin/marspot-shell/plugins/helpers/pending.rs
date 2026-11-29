@@ -55,6 +55,9 @@ pub(super) struct Notice {
     pub slow: usize,
     /// When it was first refused (ms after the epoch).
     pub first_failed_ms: Option<u64>,
+    /// A notice of a lost helper (`lost`): it waits for an agent in its
+    /// parent pane until then, however often it is refused.
+    pub keep_until: Option<u64>,
 }
 
 /// Whether `err` from a delivery means the pane's agent has no inbox
@@ -97,7 +100,12 @@ impl Notice {
 
     /// When it is given up; None before it was refused.
     pub fn give_up_ms(&self) -> Option<u64> {
-        self.first_failed_ms.map(|t| t + GIVE_UP_MS)
+        self.keep_until.or(self.first_failed_ms.map(|t| t + GIVE_UP_MS))
+    }
+
+    /// Whether it has been tried enough; a lost helper's never is.
+    pub fn spent(&self) -> bool {
+        self.tries >= TRIES && self.keep_until.is_none()
     }
 
     /// Whether nothing will try it again with this program in front.
@@ -138,7 +146,7 @@ impl Undelivered {
     /// [`Self::keep`], with the notice put out to make room for it, of
     /// the helper it is for: past [`CAP`], the most tried one goes.
     pub fn keep_evicting(&mut self, sid: u64, n: Notice) -> (bool, Option<(u64, Notice)>) {
-        if n.tries >= TRIES {
+        if n.spent() {
             self.map.remove(&sid);
             return (false, None);
         }

@@ -33,7 +33,8 @@ impl Shared {
     /// line could not be written, or not be read back.
     pub(super) fn dir_is_over(&self, sid: u64, gone: impl FnOnce(u64) -> bool) -> bool {
         let st = self.lock();
-        if st.table.map.contains_key(&sid) {
+        // a lost helper's result goes with the notice of its loss
+        if st.table.map.contains_key(&sid) || st.table.lost.contains_key(&sid) {
             return false;
         }
         let stopped = st.stopped.contains(&sid);

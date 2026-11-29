@@ -83,7 +83,7 @@ pub(super) fn due_jobs(s: &Arc<Shared>, epoch: u64, now_ms: u64, no_agent: impl 
         for h in t.under(parent).filter(|h| h.started.agent_caller()) {
             if st.closing.insert(h.sid) {
                 marspot::lx_event!("HELPER_RECLAIMED", "the parent pane had no agent for 10 minutes", sid = h.sid, parent = parent);
-                jobs.push(Job::Close { sid: h.sid, tell: None });
+                jobs.push(Job::Lose { sid: h.sid });
             }
         }
     }
