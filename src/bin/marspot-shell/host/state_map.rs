@@ -190,6 +190,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("plugins/codex/credit_scan.tsv", Derived, "codex credit_lots (rollout scan progress)", "one row per profile", true),
     e("plugins/codex/wallet_periods.tsv", Draft, "codex alloc_per_point", "one row per account", true),
     e("plugins/gemini/alloc_events/<date>.tsv", Fact, "gemini alloc (claudecode allocation_events)", "15 days", true),
+    e("plugins/kept/touched.tsv", Draft, "kept (shells typed into)", "16 rows", true),
     e("plugins/kimi/alloc_events/<date>.tsv", Fact, "kimi alloc (claudecode allocation_events)", "15 days", true),
     e("plugins/claudecode/refused.tsv", Derived, "claudecode switching (accounts)", "one row per account", true),
     e("plugins/claudecode/heads_up.tsv", Draft, "claudecode switching", "one row per pane", true),
