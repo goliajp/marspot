@@ -26,6 +26,7 @@ mod pane;
 mod peer;
 mod quota;
 mod session;
+mod wake;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -39,7 +40,7 @@ use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_AP
 use crate::observe::Proc;
 use crate::plugins::beside::{self, Beside};
 use crate::plugins::helpers::used;
-use crate::plugins::{handoff, pidtree, pty_op};
+use crate::plugins::{handoff, pidtree};
 use crate::host::published::Published;
 use marspot::ui::strings::{self, Arg};
 
@@ -175,7 +176,15 @@ pub struct KimiPlugin {
     /// A tick has run since the last kimi went: what it published is
     /// what a tick with no kimi publishes.
     looked: bool,
+    cold: crate::plugins::cold_resume::Cold,
 }
+
+const COLD: crate::plugins::cold_resume::Kind = crate::plugins::cold_resume::Kind {
+    agent: crate::plugins::handoff::Agent::Kimi,
+    op_name: "kimi.cold_restore",
+    looks_like: looks_like_kimi,
+    in_pane: |s| s.descendants.iter().any(is_kimi),
+};
 
 /// What kimi keeps sessions apart by.
 fn place(home: &Path, cwd: &str) -> String {
@@ -195,6 +204,7 @@ impl KimiPlugin {
             balance: balance::Balance::default(),
             beside: Beside::default(),
             looked: false,
+            cold: crate::plugins::cold_resume::Cold::new(COLD),
         }
     }
 
@@ -233,45 +243,6 @@ impl KimiPlugin {
         }
         Some(sid)
     }
-
-    /// Type the wake line into every idle pane that has mail and has
-    /// not been woken for it.
-    ///
-    /// Only where the session's record says idle, which rules out a
-    /// turn and a pending approval, and the screen shows kimi's input
-    /// box with nothing typed in it, which rules out a dialog and the
-    /// person's own half-written line.  Once per inbox: a pane stays
-    /// marked until its mail has been taken, so a hook that does not
-    /// run is not typed at again.
-    fn wake(&mut self, host: &dyn PluginHost) {
-        for (sid, pane) in &self.panes {
-            let idle = pane.facts.as_ref().is_some_and(|f| f.status == Status::Idle);
-            if !idle || !crate::plugins::peerbus::kimi_mail_waiting(*sid) {
-                self.woken.remove(sid);
-                continue;
-            }
-            if self.woken.contains(sid) || !matches!(marspot::pane_read::composer_box_now(*sid), Ok(Some(typed)) if typed.is_empty()) {
-                continue;
-            }
-            match host.submit_pty_op(*sid, wake_op()) {
-                Ok(()) => {
-                    self.woken.insert(*sid);
-                    host.log(LogLevel::Info, "wake", &format!("sid={sid}: mail is waiting for an idle session"));
-                }
-                Err(e) => host.log(LogLevel::Warn, "wake.submit_failed", &format!("sid={sid}: {e}")),
-            }
-        }
-        self.woken.retain(|sid| self.panes.contains_key(sid));
-    }
-}
-
-/// The wake line typed and sent.  In two writes with a pause between:
-/// a line that arrives together with its return reads as pasted text.
-fn wake_op() -> pty_op::PtyOp {
-    pty_op::PtyOp::new("kimi.wake")
-        .step(pty_op::Step::send(peer::WAKE_LINE.as_bytes().to_vec()).named("type"))
-        .step(pty_op::Step::settle(Duration::from_millis(300)).named("type_settle"))
-        .step(pty_op::Step::send(b"\r".to_vec()).named("submit"))
 }
 
 /// One log line for a pane whose kimi changed session or state.
@@ -313,6 +284,7 @@ impl Plugin for KimiPlugin {
 
     fn init(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
         self.balance.load(host);
+        self.cold.load(host);
         self.initialised = true;
         Ok(())
     }
@@ -355,11 +327,8 @@ impl Plugin for KimiPlugin {
         if !self.initialised {
             return super::TickDue::Event;
         }
-        let none = self.looked
-            && self.last_badge.is_empty()
-            && self.panes.is_empty()
-            && self.woken.is_empty()
-            && !crate::observe::shared().latest().table.rows().iter().any(looks_like_kimi);
+        let obs = crate::observe::shared().latest();
+        let none = self.looked && self.last_badge.is_empty() && self.panes.is_empty() && self.woken.is_empty() && !obs.table.rows().iter().any(looks_like_kimi) && !self.cold.pending(&obs);
         if none { super::TickDue::Event } else { super::TickDue::Cadence }
     }
 
@@ -415,6 +384,7 @@ impl Plugin for KimiPlugin {
         peer::publish(peers);
         self.keep_on_usable_accounts(host);
         self.wake(host);
+        self.cold_tick(host, &obs);
 
         // kimi left these panes: clear the badge this plugin set, and
         // only that one — another plugin may own the pane now.

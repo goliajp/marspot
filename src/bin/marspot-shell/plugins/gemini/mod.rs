@@ -35,9 +35,11 @@ mod quota;
 mod screen;
 mod session;
 mod session_files;
+mod see;
+mod cold;
 
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::path::PathBuf;
+use std::time::SystemTime;
 
 use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION};
 use crate::observe::Proc;
@@ -45,7 +47,7 @@ use crate::plugins::{handoff, pidtree};
 use marspot::ui::strings::{self, Arg};
 
 use badge::{badge_text, publish_badge};
-use pane::{argv_facts, profile_of, profile_switch_op, root_from, ArgvFacts, PaneGemini};
+use pane::{profile_of, profile_switch_op, ArgvFacts, PaneGemini};
 use session::{Asker, SessionIndex};
 
 pub(in crate::plugins) use alloc_helper::helper_pick;
@@ -134,7 +136,15 @@ pub struct GeminiPlugin {
     /// publishes is what a tick with no gemini publishes.
     looked: bool,
     alloc: alloc_wire::AllocPass,
+    cold: crate::plugins::cold_resume::Cold,
 }
+
+const COLD: crate::plugins::cold_resume::Kind = crate::plugins::cold_resume::Kind {
+    agent: handoff::Agent::Gemini,
+    op_name: "gemini.cold_restore",
+    looks_like: looks_like_gemini,
+    in_pane: |s| s.descendants.iter().any(is_gemini),
+};
 
 impl GeminiPlugin {
     pub fn new() -> Self {
@@ -147,45 +157,8 @@ impl GeminiPlugin {
             starts: model::Starts::default(),
             looked: false,
             alloc: alloc_wire::AllocPass::default(),
+            cold: crate::plugins::cold_resume::Cold::new(COLD),
         }
-    }
-
-    fn see(&mut self, s: &crate::observe::Session, user_home: &Path) -> Option<Seen> {
-        let shell_pid = s.entry.shell_child_pid;
-        if shell_pid <= 0 {
-            return None;
-        }
-        let (outer, worker) = agent_in(s)?;
-        // one read per process: its environment does not change
-        let root = root_from(self.env.value(&outer.row, "GEMINI_CLI_HOME"), user_home);
-        let cwd = pidtree::proc_cwd(outer.row.pid);
-        let args = argv_facts(outer.argv.as_deref().unwrap_or_default());
-        let started = SystemTime::UNIX_EPOCH + Duration::from_micros(outer.row.start_us);
-        if !self.starts.has(outer.row.id()) {
-            let mut env = |key: &'static str| self.env.value(&outer.row, key);
-            let (system_settings, system_defaults) =
-                model::system_paths(env("GEMINI_CLI_SYSTEM_SETTINGS_PATH"), env("GEMINI_CLI_SYSTEM_DEFAULTS_PATH"));
-            let launch = model::Launch {
-                flag: args.model.clone(),
-                env: env("GEMINI_MODEL"),
-                root: root.clone(),
-                cwd: cwd.clone(),
-                started,
-                system_settings,
-                system_defaults,
-            };
-            self.starts.resolve(outer.row.id(), launch);
-        }
-        Some(Seen {
-            sid: s.entry.id,
-            shell_pid,
-            gemini: outer.row.id(),
-            worker,
-            started,
-            root,
-            cwd: cwd.map(|c| c.to_string_lossy().into_owned()),
-            args,
-        })
     }
 }
 
@@ -206,7 +179,8 @@ impl Plugin for GeminiPlugin {
         }
     }
 
-    fn init(&mut self, _host: &dyn PluginHost) -> Result<(), PluginError> {
+    fn init(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
+        self.cold.load(host);
         self.initialised = true;
         Ok(())
     }
@@ -292,10 +266,8 @@ impl Plugin for GeminiPlugin {
         if !self.initialised {
             return super::TickDue::Event;
         }
-        let none = self.looked
-            && self.last_badge.is_empty()
-            && self.panes.is_empty()
-            && !crate::observe::shared().latest().sessions.iter().any(|s| agent_in(s).is_some());
+        let obs = crate::observe::shared().latest();
+        let none = self.looked && self.last_badge.is_empty() && self.panes.is_empty() && !obs.sessions.iter().any(|s| agent_in(s).is_some()) && !self.cold.pending(&obs);
         if none { super::TickDue::Event } else { super::TickDue::Cadence }
     }
 
@@ -377,6 +349,7 @@ impl Plugin for GeminiPlugin {
             );
         }
         peer::publish(peers);
+        self.cold_tick(host, &obs);
         self.allocate(host, mode, gather.seen, crate::plugins::claudecode::rooms::unix_now());
         // gemini left these panes: clear the badge this plugin set, and
         // only that one — another plugin may own the pane now.

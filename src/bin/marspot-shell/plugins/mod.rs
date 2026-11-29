@@ -46,6 +46,7 @@ pub mod gemini;
 pub mod helpers;
 pub mod kimi;
 pub(crate) mod cold_restore;
+pub(crate) mod cold_resume;
 #[cfg(test)]
 pub(crate) mod l3_support_tests;
 pub(crate) mod launches;
@@ -64,8 +65,7 @@ pub(crate) mod zombie;
 #[cfg(test)]
 mod agent_front_tests;
 pub use ticks::TickDue;
-// pidtree lives in the marspot lib so L2 shares the libproc walker; re-exported
-// under the old path so L1 plugin code keeps `crate::plugins::pidtree::…`
+// pidtree lives in the marspot lib so L2 shares it; re-exported under the old path
 pub use marspot::pidtree;
 
 /// Packed `MAJOR:MINOR` u32.  v0.1.0 ⇒ `0x0001_0001` (MAJOR=1, MINOR=1).
@@ -93,8 +93,7 @@ pub const PLUGIN_API_VERSION: u32 = 0x0001_0001;
 // 100ms keeps the "plugin can't stall the L1 event loop" property
 // (event loop targets one tick / vsync = 16ms; 100ms hooks still
 // pre-empt a frame, just not three) while giving filesystem-walk hooks
-// real headroom.  If a hook regularly burns this, switch to event
-// subscription per the original comment.
+// real headroom; a hook that regularly burns this subscribes to events.
 pub const HOOK_BUDGET: Duration = Duration::from_millis(100);
 const BUDGET_OVERSHOOT_LIMIT: u32 = 3;
 

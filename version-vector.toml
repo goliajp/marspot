@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1014"  # pane.name: a pane takes a name of its own over the control socket, kept in pane-names
+shell   = "0.7.1015"  # gemini and kimi panes get their last session back after a restart, as codex and claude do
 core    = "0.12.832"  # a pane given a name over the control socket is drawn under that name
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)
