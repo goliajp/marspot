@@ -123,7 +123,7 @@ check "how long one has run goes on ($a, $b)" test "$a" != "$b"
 n=$(sizes)
 H3=$(started claude "Write the notes. FAKE-TOKENS FAKE-WORK=$SB/end3 FAKE-EXIT") || die "no third helper"
 check "a third: one more row" one_resize_to "$n" $(( FULL - 5 )) 30
-check "the tokens of one that says" wait_strip 30 '◯ claude' '↓ 115.3k tokens'
+check "the tokens of one that says" wait_strip 30 'Write the notes' '↓ 115.3k tokens'
 
 echo "════ 3. one ends ════"
 n=$(sizes)
