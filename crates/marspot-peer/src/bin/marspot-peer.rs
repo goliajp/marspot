@@ -50,6 +50,7 @@ fn main() -> ExitCode {
         Top::Control("pane", rest) => return ExitCode::from(marspot_peer::control::cli::main(&rest)),
         Top::Control("helper", rest) => return ExitCode::from(marspot_peer::control::cli_helper::main(&rest)),
         Top::Control("reset", rest) => return ExitCode::from(marspot_peer::control::cli_reset::main(&rest)),
+        Top::Control("run", rest) => return ExitCode::from(marspot_peer::control::cli_run::main(&rest)),
         Top::Control(_, rest) => return ExitCode::from(marspot_peer::control::cli_proc::main(&rest)),
         Top::List => list(),
         Top::Whoami => whoami(),

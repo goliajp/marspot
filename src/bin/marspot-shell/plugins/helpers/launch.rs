@@ -54,7 +54,7 @@ pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&s
     }
     match for_helpers::pick_account(agent_of(agent), model, want) {
         Pick::Account(a) => Ok((Account { n: a.number, home: a.dir }, a.stop_at)),
-        Pick::NoAccount(r) => Err(no_account(agent.as_str(), model, &r)),
+        Pick::NoAccount(r) => Err(Reject::new(ErrorCode::NoAccount, for_helpers::no_account_text(agent.as_str(), model, &r))),
     }
 }
 
@@ -62,19 +62,6 @@ pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&s
 /// and its stop where it names one (95% at most).
 pub(super) fn want_of(a: &HelperStartArgs) -> Want {
     Want { hours: f64::from(a.budget_minutes) / 60.0, stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), ..Want::default() }
-}
-
-/// The refusal for work on `model` that no account of `agent` takes.
-pub(super) fn no_account(agent: &str, model: Option<&str>, r: &[for_helpers::Recovery]) -> Reject {
-    let model = model.unwrap_or("the default model");
-    let text = match r {
-        [] => format!("{agent} has no account on this machine"),
-        _ if r.iter().any(|x| x.why.is_some()) => {
-            format!("no {agent} account can take {model} now, and no other model is used instead; each takes work again: {}", for_helpers::recoveries_text(r))
-        }
-        _ => format!("every {agent} account refuses {model}; they take work again: {}", for_helpers::recoveries_text(r)),
-    };
-    Reject::new(ErrorCode::NoAccount, text)
 }
 
 /// The call with a model filled in, when it asked for none and the

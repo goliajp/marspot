@@ -23,7 +23,7 @@ use crate::plugins::handoff::{self, Agent};
 
 #[path = "for_helpers_text.rs"]
 mod text;
-pub(in crate::plugins) use text::{earliest_text, recoveries_text};
+pub(in crate::plugins) use text::{earliest_text, no_account_text, recoveries_text};
 #[path = "for_helpers_gate.rs"]
 mod gate;
 pub(in crate::plugins) use gate::{Want, reading_now};

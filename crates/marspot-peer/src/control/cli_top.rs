@@ -17,6 +17,7 @@ pub const USAGE: &str = "usage:
   marspot-peer helper ...  (see `marspot-peer helper --help`)
   marspot-peer procs ...   (see `marspot-peer procs --help`)
   marspot-peer reset ...   (see `marspot-peer reset --help`)
+  marspot-peer run ...     (see `marspot-peer run --help`)
 any of them takes -h / --help for its usage";
 
 /// The exit code of a usage mistake outside `pane`, `helper` and `procs`
@@ -49,6 +50,7 @@ pub fn parse(args: &[String]) -> Result<Top, Stop> {
         "helper" => return control("helper"),
         "procs" => return control("procs"),
         "reset" => return control("reset"),
+        "run" => return control("run"),
         // options go before the name; after it every word is text
         "send" => Spec { flags: &["--now"], values: &["--from"], whole_after: None, text_after: Some(1) },
         "mcp" => return mcp(rest),

@@ -102,6 +102,7 @@ pub(super) fn run(conn: &mut Conn, ctx: &Ctx, op: &Op) -> Result<Value, Reject> 
         Op::ProcStop(a) => super::ops_proc::stop(conn, ctx, a),
         Op::ResetClaim(a) => Ok(crate::agentsvc::accounts::reset::from_socket(a)),
         Op::ResetStatus => Ok(crate::agentsvc::accounts::reset::status()),
+        Op::AccountPick(a) => crate::plugins::usage::for_runs::pick(a),
     }
 }
 
@@ -123,6 +124,7 @@ fn static_name(op: &Op) -> &'static str {
         Op::ProcStop(_) => "proc.stop",
         Op::ResetClaim(_) => "reset.claim",
         Op::ResetStatus => "reset.status",
+        Op::AccountPick(_) => "account.pick",
     }
 }
 

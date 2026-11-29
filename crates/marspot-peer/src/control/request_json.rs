@@ -39,6 +39,7 @@ impl Request {
             Op::ProcStop(p) => a = super::proc::stop_json(p),
             Op::ResetClaim(c) => a = super::reset::claim_json(c),
             Op::ResetStatus => {}
+            Op::AccountPick(p) => a = super::run::pick_json(p),
             Op::Open(o) => {
                 put_opt(&mut a, "cwd", &o.cwd);
                 put(&mut a, "shadow", o.shadow);

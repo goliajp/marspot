@@ -91,3 +91,19 @@ fn helpers_an_account_at_the_asked_stop_takes_nothing() {
     let Pick::Account(acct) = p else { unreachable!() };
     assert_eq!(acct.stop_at, Some(0.5));
 }
+
+/// The runs of one batch stay on the account the batch is on while it
+/// can take them, whichever the rule would rank first, and leave it
+/// once it cannot.
+#[test]
+fn runs_of_one_batch_stay_on_one_account_while_it_can_take_them() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let a = accounts(vec![(1, room(0.5, 0.3, "allowed", 60)), (2, room(0.3, 0.2, "allowed", 60))]);
+    for n in [1, 2] {
+        let want = Want { prefer: Some(n), ..Want::default() };
+        assert_eq!(number(&pick(&a, &want, &mut Placed::default())), n);
+    }
+    let spent = accounts(vec![(1, room(0.5, 0.97, "allowed", 60)), (2, room(0.3, 0.2, "allowed", 60))]);
+    let want = Want { prefer: Some(1), ..Want::default() };
+    assert_eq!(number(&pick(&spent, &want, &mut Placed::default())), 2);
+}
