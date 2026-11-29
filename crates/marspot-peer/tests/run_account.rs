@@ -93,7 +93,15 @@ fn run_without_an_account_exits_75_with_the_reason_and_runs_nothing() {
 #[test]
 fn run_refuses_a_line_it_cannot_send_before_asking() {
     let sb = Sandbox::new();
-    for args in [&["--agent", "gemini", "--model", "m", "--", "true"][..], &["--agent", "claude", "--", "true"], &["--agent", "claude", "--model", "m"], &["--agent", "claude", "--model", "m", "--stop-at", "0", "--", "true"]] {
+    let long = "m".repeat(129);
+    for args in [
+        &["--agent", "gemini", "--model", "m", "--", "true"][..],
+        &["--agent", "claude", "--", "true"],
+        &["--agent", "claude", "--model", "m"],
+        &["--agent", "claude", "--model", "m", "--stop-at", "0", "--", "true"],
+        &["--agent", "claude", "--model", "fable 5", "--", "true"],
+        &["--agent", "claude", "--model", &long, "--", "true"],
+    ] {
         assert_eq!(sb.run(args).status.code(), Some(2), "{args:?}");
     }
 }

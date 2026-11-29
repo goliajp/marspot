@@ -14,7 +14,7 @@ use std::process::Command;
 
 use super::cli_args::{self, Spec, Stop};
 use super::client::{self, CallError};
-use super::request::run::AccountPickArgs;
+use super::request::run::{self, AccountPickArgs};
 use super::{ErrorCode, Op, Request, Response};
 use crate::json::Value;
 
@@ -50,6 +50,9 @@ pub fn parse(args: &[String]) -> Result<(AccountPickArgs, Vec<String>), Stop> {
         return Err(format!("{agent:?}: --agent is claude or codex").into());
     }
     let model = a.value("--model").filter(|m| !m.is_empty()).ok_or("--model is required")?;
+    if !run::model_ok(&model) {
+        return Err(format!("{model:?}: --model {}", run::MODEL_RULE).into());
+    }
     let stop_at: Option<u8> = super::cli::number(a.value("--stop-at"), "--stop-at")?;
     if stop_at.is_some_and(|p| !(1..=100).contains(&p)) {
         return Err("--stop-at is a percentage from 1 to 100".into());

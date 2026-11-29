@@ -24,14 +24,22 @@ pub struct AccountPickArgs {
     pub ppid: Option<u32>,
 }
 
+/// What a model name may be, as words after the name of the field.
+pub const MODEL_RULE: &str = "is at most 128 letters, digits and - . _ [ ]";
+
+/// Whether `m` is a model name a request may carry.
+pub fn model_ok(m: &str) -> bool {
+    !m.is_empty() && m.len() <= 128 && m.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '[' | ']'))
+}
+
 pub(super) fn pick(a: &Args) -> Result<AccountPickArgs, Reject> {
     let agent = a.str("agent")?.ok_or_else(|| bad("`agent` is required: claude or codex"))?;
     if !matches!(agent.as_str(), "claude" | "codex") {
         return Err(bad("`agent` is claude or codex"));
     }
     let model = a.str("model")?.filter(|m| !m.trim().is_empty()).ok_or_else(|| bad("`model` is required"))?;
-    if model.len() > 128 || !model.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '[' | ']')) {
-        return Err(bad("`model` is at most 128 letters, digits and - . _ [ ]"));
+    if !model_ok(&model) {
+        return Err(bad(format!("`model` {MODEL_RULE}")));
     }
     let stop_at = match a.uint("stop_at")? {
         None => None,
