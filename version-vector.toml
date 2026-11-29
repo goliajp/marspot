@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1039"  # badges, helper titles and strip rows name a model by its short label
-core    = "0.12.840"  # tests only: a helper sidebar row draws its short model whole at 1x and 2x
-session = "0.11.505"  # marspot-term: short_label (not used by session)
+shell   = "0.7.1040"  # marspot-term: short_label drops release-stage words (gem3f, not gem3fp)
+core    = "0.12.841"  # marspot-term: short_label drops release-stage words (tests only in core)
+session = "0.11.506"  # marspot-term: short_label drops release-stage words (not used by session)

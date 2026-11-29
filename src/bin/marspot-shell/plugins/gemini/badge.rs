@@ -2,7 +2,7 @@
 
 use super::super::{LogLevel, PluginHost};
 
-/// `P2@gem3pp` — the shape the claude and codex badges use, so the
+/// `P2@gem3p` — the shape the claude and codex badges use, so the
 /// three read as one system.  gemini has no effort setting to show.
 /// A routed `model` (`Auto→gemini-3-flash-preview`) is named by the
 /// model the router picked; with none known the badge still says which
@@ -48,7 +48,7 @@ mod tests {
     #[test]
     fn the_badge_leads_with_the_profile_and_names_the_model() {
         assert_eq!(badge_text(Some(2), Some("gemini-3-pro")), "P2@gem3p");
-        assert_eq!(badge_text(Some(1), Some("Auto→gemini-3-flash-preview")), "P1@gem3fp");
+        assert_eq!(badge_text(Some(1), Some("Auto→gemini-3-flash-preview")), "P1@gem3f", "auto shows only the routed model");
         assert_eq!(badge_text(None, Some("Auto (Gemini 2.5)→gemini-2.5-pro")), "gem2.5p");
         assert_eq!(badge_text(None, Some("flash")), "flash");
         assert_eq!(badge_text(Some(1), None), "P1@gemini");

@@ -4,8 +4,10 @@
 //! The family keeps its word (`opus`, `gpt`, `gem`), its version is
 //! joined with dots (`opus5.5`, `gem2.5`), and each word after the
 //! version is cut to its first letter (`gpt5.5c` for codex, `gem2.5fl`
-//! for flash-lite).  The agent's name appears only when there is no
-//! model to name.
+//! for flash-lite).  Release-stage words (`preview`, `exp`, `latest`)
+//! and build numbers after them are dropped, so a preview reads like
+//! its stable model (`gem3f`).  The agent's name appears only when there
+//! is no model to name.
 
 use super::AgentKind;
 
@@ -13,6 +15,8 @@ use super::AgentKind;
 pub const SHORT_LABEL_MAX: usize = 9;
 
 const CLAUDE_FAMILIES: [&str; 4] = ["opus", "sonnet", "haiku", "fable"];
+
+const RELEASE_STAGES: [&str; 4] = ["preview", "exp", "experimental", "latest"];
 
 /// `model_id` is what is known of the model: an id
 /// (`claude-opus-5-5-20261001`, `gpt-5.5-codex`, `models/gemini-2.5-pro`),
@@ -24,7 +28,8 @@ pub fn short_label(agent: AgentKind, model_id: &str) -> String {
     if cleaned.is_empty() || cleaned == "default" {
         return agent.as_str().to_string();
     }
-    let words: Vec<&str> = cleaned.split(['-', '_']).filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> =
+        cleaned.split(['-', '_']).filter(|w| !w.is_empty() && !RELEASE_STAGES.contains(w)).collect();
     let label = named(&words).unwrap_or(cleaned);
     capped(label)
 }
@@ -77,7 +82,8 @@ fn named(words: &[&str]) -> Option<String> {
 
 /// `head`, then the version words joined with dots, then the first
 /// letter of each word after them.  Words of four or more digits are
-/// dates (`0905`), not versions, and are dropped.
+/// dates (`0905`), not versions, and are dropped; so is any number
+/// after the first variant word, a build (`pro-002`) or a date part.
 fn family(head: &str, rest: &[&str]) -> String {
     let mut out = head.to_string();
     let mut i = 0;
