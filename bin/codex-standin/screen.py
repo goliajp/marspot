@@ -141,7 +141,11 @@ class Screen:
         if self.working:
             at(rows - 6, "\x1b[1m\x1b[38;2;128;128;128;49m•\x1b[22m \x1b[2m\x1b[39;49mWorking (0s • \x1b[22m\x1b[1mesc\x1b[22m\x1b[2m to interrupt)")
         box = self.draft if self.draft else "\x1b[2mAsk Codex to do anything"
-        at(rows - 3, "\x1b[1m›\x1b[22m " + box)
+        # the box is shaded, as Codex shades it, one row above and below
+        shade = "\x1b[48;2;31;32;33m\x1b[K"
+        at(rows - 4, shade)
+        at(rows - 3, shade + "\x1b[1m›\x1b[22m " + box)
+        at(rows - 2, shade)
         at(rows - 1, "  \x1b[38;2;246;226;183;49m%s default\x1b[39;49m · \x1b[38;2;171;223;167;49m%s" % (self.model, self.cwd))
         at(rows, "  \x1b[1m←\x1b[22m for agents · \x1b[1m?\x1b[22m for shortcuts")
         out.append("\x1b[%d;%dH\x1b[?25h\x1b[?2026l" % (max(1, rows - 3), 3 + len(self.draft)))

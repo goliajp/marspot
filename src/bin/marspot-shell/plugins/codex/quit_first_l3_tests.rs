@@ -1,0 +1,114 @@
+//! A refresh against a real session process and the codex stand-in:
+//! codex is ended by its own quit keys, exits 0, and its unsent draft
+//! comes back in the codex that resumes the thread.
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use super::pane::{refresh_op, PaneCodex};
+use super::standin_support_tests::{build_standin, codex_in, shell_of, stop_daemon, write_rollout};
+use crate::plugins::l3_support_tests::{spawn_l3, until, Proxy, Root};
+use crate::plugins::pty_op::{OpOutcome, OpRunner, PtyIo, RealEnv, StepKind};
+use crate::plugins::{EndReason, LogLevel, PaneSession, PaneSessionHost};
+use marspot_term::test_env::EnvGuard;
+
+/// The pane the run is on, recording what it logs.
+struct Pane {
+    sid: u64,
+    ended: Mutex<bool>,
+    lines: Mutex<Vec<String>>,
+}
+
+impl PaneSessionHost for Pane {
+    fn shelld_session_id(&self) -> u64 {
+        self.sid
+    }
+    fn end(&self) {
+        *self.ended.lock().unwrap() = true;
+    }
+    fn set_badge(&self, _: &str) {}
+    fn log(&self, _: LogLevel, tag: &str, msg: &str) {
+        self.lines.lock().unwrap().push(format!("{tag} {msg}"));
+    }
+}
+
+/// Wait for the draft in pane `sid`'s input box, saying what the box
+/// and the screen held if it does not come.
+fn draft_shown(sid: u64, what: &str) {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let got = marspot::pane_read::composer(sid).ok().flatten();
+        if got.as_deref() == Some("half a sentence") {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{what}: the box held {got:?}; the screen:\n{}", marspot::pane_read::screen(sid, 0).unwrap_or_default());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[test]
+fn a_refresh_ends_codex_with_its_own_quit_and_carries_the_draft() {
+    if std::env::var_os("MARSPOT_PTY_INTEGRATION").is_none() {
+        eprintln!("SKIPPED: needs real session processes — set MARSPOT_PTY_INTEGRATION=1 (bin/test.sh does)");
+        return;
+    }
+    let root = Root(PathBuf::from(format!("/tmp/mscq-{}", std::process::id())));
+    let _ = fs::remove_dir_all(&root.0);
+    let (bin, home, state, work) = (root.0.join("bin"), root.0.join("home"), root.0.join("state"), root.0.join("work"));
+    let account = home.join(".codex-profile-1");
+    for d in [&bin, &account, &state, &work] {
+        fs::create_dir_all(d).unwrap();
+    }
+    let mut env = EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", &state).set("HOME", &home);
+    build_standin(&bin.join("codex"));
+    let thread = "01a133f4-8e7b-7331-9630-9c40ff4b4680";
+    write_rollout(&account, thread, &work);
+    let shell = marspot_term::test_env::shell_without_rc_files(&root.0, "/bin/zsh");
+    let path = format!("{}:/usr/bin:/bin", bin.display());
+    let sid = u64::from(std::process::id()) * 100_000 + 7;
+    let l3 = spawn_l3(sid, &shell, &path, &[]);
+    let shell_pid = until("the shell", || shell_of(sid));
+    let io: Arc<dyn PtyIo> = Arc::new(Proxy::of(&l3));
+    let line = format!("cd '{}' && CODEX_HOME='{}' codex resume {thread}\r", work.display(), account.display());
+    io.send(sid, line.as_bytes()).unwrap();
+    let old = until("the stand-in in front", || codex_in(sid));
+    until("its input box", || marspot::pane_read::screen(sid, 0).ok().filter(|s| s.contains("Ask Codex to do anything")));
+    io.send(sid, b"half a sentence").unwrap();
+    draft_shown(sid, "the draft in its input box");
+
+    let pane = PaneCodex { codex: old, shell_pid: shell_pid.pid, profile: Some(1), argv: None };
+    let release = super::update::Release::parse("0.172.0").unwrap();
+    let mut op = refresh_op(&pane, &account, thread, Some(work.display().to_string()), release).expect("op builds");
+    // the stand-in's whole screen is under a thousand bytes, short of the
+    // floor a real codex frame clears
+    for s in op.steps.iter_mut().filter(|s| s.label == "first_frame") {
+        if let StepKind::AwaitQuiet { min_bytes, .. } = &mut s.kind {
+            *min_bytes = 0;
+        }
+    }
+    let out = Arc::new(Mutex::new(None));
+    let sink = Arc::clone(&out);
+    let mut run = OpRunner::new(op, Box::new(RealEnv::new(Arc::clone(&io))))
+        .on_finish(move |_, o| *sink.lock().unwrap() = Some(o.clone()));
+    let host = Pane { sid, ended: Mutex::new(false), lines: Mutex::default() };
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !*host.ended.lock().unwrap() && Instant::now() < deadline {
+        run.on_tick(&host);
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    run.on_end(&host, EndReason::PluginRequested);
+    let lines = host.lines.lock().unwrap().clone();
+    let ended = lines.iter().find(|l| l.starts_with("codex.refresh.ended")).unwrap_or_else(|| panic!("{lines:#?}"));
+    assert!(ended.contains("path=quit exit=0"), "codex ended itself, cleanly: {ended}");
+    assert_eq!(out.lock().unwrap().clone(), Some(OpOutcome::Done), "{lines:#?}");
+
+    let new = until("the resumed stand-in", || codex_in(sid).filter(|c| *c != old));
+    draft_shown(sid, "the draft back in its input box");
+    unsafe { libc::kill(new.pid, libc::SIGTERM) };
+    until("the resumed stand-in to be gone", || codex_in(sid).is_none().then_some(()));
+    stop_daemon(&account, &root.0);
+    drop(l3);
+}

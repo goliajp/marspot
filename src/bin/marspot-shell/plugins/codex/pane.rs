@@ -175,7 +175,11 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
     }
     op = op
         .step(pty_op::Step::settle(Duration::from_millis(250)).named("hold_settle"))
-        .step(pty_op::Step::terminate(pane.codex, libc::SIGTERM).escalate_after(Duration::from_secs(3), libc::SIGKILL));
+        .step(
+            pty_op::Step::terminate(pane.codex, libc::SIGTERM)
+                .escalate_after(Duration::from_secs(3), libc::SIGKILL)
+                .quit_first(pane.shell_pid, QUIT_KEYS.to_vec(), QUIT_WAIT),
+        );
     if let Some((gone, job)) = carry.release {
         // the worker decides at its own deadline, counted from the call;
         // this one only backs it up
@@ -198,6 +202,20 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
             .step(pty_op::Step::restore_composer(carry.held)),
     )
 }
+
+/// What codex is told before it is signalled: Ctrl-C, twice, in one
+/// write.  On an idle codex the first clears a draft (already captured)
+/// or quits, and the second quits; codex then restores the terminal and
+/// exits 0, where SIGTERM leaves it exiting 1 with the terminal raw.
+/// One write, so both are read while codex still has the terminal raw:
+/// a second Ctrl-C arriving once it has put the terminal back would be
+/// a SIGINT to it.  Ctrl-C rather than `/quit`: typed text can land in
+/// a draft the capture misread and be submitted, or its Enter approve
+/// on an approval prompt, where Ctrl-C cancels the request.  A codex in the middle
+/// of a turn asks what to do with the turn instead of quitting; the
+/// second Ctrl-C dismisses that, and the signal follows the wait.
+const QUIT_KEYS: &[u8] = b"\x03\x03";
+const QUIT_WAIT: Duration = Duration::from_secs(10);
 
 /// The steps of a switch that start and await the old home's release.
 pub(super) const RELEASE_CLOCK: &str = "release_clock";
@@ -264,17 +282,23 @@ mod profile_menu_tests {
     }
 
     #[test]
-    fn codex_is_signalled_not_typed_at() {
-        // A `/quit` typed through the PTY echoes into the grid; a
-        // signal does not.  Same rule the claudecode plugin follows.
+    fn codex_is_told_to_quit_before_it_is_signalled() {
+        // codex ending itself puts the terminal back; a signal leaves it
+        // exiting 1 with the terminal raw
         let op = profile_switch_op(&pane(1), 2, Path::new("/Users/x/.codex-profile-2"), THREAD, None, switching()).expect("op builds");
-        assert!(
-            op.steps.iter().any(|s| matches!(
-                &s.kind,
-                super::pty_op::StepKind::Terminate { target, .. } if target.pid == 4242
-            )),
-            "the running codex must be signalled"
-        );
+        let quit = op.steps.iter().find_map(|s| match &s.kind {
+            super::pty_op::StepKind::Terminate { target, signal, escalate, quit } if target.pid == 4242 => {
+                assert_eq!((*signal, *escalate), (libc::SIGTERM, Some((std::time::Duration::from_secs(3), libc::SIGKILL))));
+                assert!(s.timeout.is_some_and(|t| t >= super::QUIT_WAIT + std::time::Duration::from_secs(3)), "{:?}", s.timeout);
+                quit.clone()
+            }
+            _ => None,
+        });
+        let quit = quit.expect("the running codex is asked to quit, then signalled");
+        assert_eq!((quit.shell, quit.keys.as_slice(), quit.wait), (4200, &b"\x03\x03"[..], std::time::Duration::from_secs(10)));
+        let kinds: Vec<&str> = op.steps.iter().map(|s| s.label).collect();
+        let at = |l: &str| kinds.iter().position(|k| *k == l).unwrap();
+        assert!(at("capture_composer") < at("terminate"), "the draft is read before the keys clear it: {kinds:?}");
     }
 
     #[test]

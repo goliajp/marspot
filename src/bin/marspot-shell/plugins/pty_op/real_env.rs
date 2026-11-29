@@ -100,6 +100,9 @@ impl OpEnv for RealEnv {
     fn last_input(&self, sid: u64) -> Option<SystemTime> {
         crate::pane_control::hub()?.last_input(sid)
     }
+    fn watch_exit(&self, id: ProcId) -> Option<super::exit_watch::ExitWatch> {
+        super::exit_watch::ExitWatch::new(id)
+    }
 }
 
 /// `bytes` drawn on a blank terminal of this size, as text, one row

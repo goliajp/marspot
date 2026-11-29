@@ -103,6 +103,10 @@ pub trait OpEnv: Send {
     fn last_input(&self, _sid: u64) -> Option<SystemTime> {
         None
     }
+    /// How `id` ends, once it has; None where that cannot be watched.
+    fn watch_exit(&self, _id: ProcId) -> Option<exit_watch::ExitWatch> {
+        None
+    }
 }
 
 /// Is `needle` anywhere in `haystack`?
@@ -127,7 +131,8 @@ pub enum StepKind {
     /// used them together.
     /// Named by `ProcId`, so a pid recycled since the decision is never
     /// signalled: the step then ends as already gone.
-    Terminate { target: ProcId, signal: i32, escalate: Option<(Duration, i32)>, sent: bool },
+    /// With `quit`, the program is asked to end itself first (`terminate.rs`).
+    Terminate { target: ProcId, signal: i32, escalate: Option<(Duration, i32)>, quit: Option<QuitFirst> },
     /// Wait for the program in front of `under`'s terminal to match:
     /// the program started at the shell's prompt, not one that some
     /// other program in the pane started.
@@ -385,7 +390,7 @@ impl Step {
     /// Signal `target` and wait for it to leave the process table.
     pub fn terminate(target: ProcId, signal: i32) -> Self {
         Self {
-            kind: StepKind::Terminate { target, signal, escalate: None, sent: false },
+            kind: StepKind::Terminate { target, signal, escalate: None, quit: None },
             timeout: Some(Duration::from_secs(10)),
             proceed_on_timeout: false,
             at_shell: None,
@@ -824,6 +829,7 @@ pub struct OpRunner {
     badge_at: SystemTime,
     /// When an `AwaitUser` step was moved on.
     woken_at: Option<SystemTime>,
+    ending: Option<terminate::Ending>,
     on_finish: Option<Box<dyn FnMut(&dyn PaneSessionHost, &OpOutcome) + Send>>,
 }
 
@@ -852,6 +858,7 @@ impl OpRunner {
             started: false,
             badge_at: SystemTime::UNIX_EPOCH,
             woken_at: None,
+            ending: None,
             on_finish: None,
         }
     }
@@ -955,39 +962,7 @@ impl OpRunner {
         }
         match step.kind {
             StepKind::Settle => elapsed >= step.timeout.unwrap_or_default(),
-            StepKind::Terminate { target, signal, escalate, sent } => {
-                let due = if sent { escalate.filter(|(after, _)| elapsed >= *after) } else { Some((Duration::ZERO, signal)) };
-                if let Some(StepKind::Terminate { sent, .. }) = self.op.steps.get_mut(self.at).map(|s| &mut s.kind) {
-                    *sent = true;
-                }
-                // re-verified on every send: the escalation can come seconds after the decision
-                let gone = match due.map(|(_, sig)| self.env.signal(target, sig)) {
-                    Some(Err(SignalError::Gone)) => {
-                        let msg = format!("pid {} is already gone", target.pid);
-                        host.log(LogLevel::Info, &format!("{}.already_gone", self.op.name), &msg);
-                        true
-                    }
-                    Some(Err(e)) => {
-                        let err = format!("pid {}: {e}", target.pid);
-                        self.finish(host, OpOutcome::Failed { step: self.at, label: step.label, err });
-                        return true;
-                    }
-                    _ => !self.env.pid_alive(target),
-                };
-                if gone {
-                    // We took it down, so we own what it left switched
-                    // on.  Mouse reporting is the one mode that outlives
-                    // its program here: a signal produces no bytes, so
-                    // the `CSI ? 1002 l` a clean exit would have sent
-                    // never happens, and whatever the pane falls back to
-                    // — usually a shell prompt — inherits a terminal
-                    // that encodes each scroll as `CSI < 64;x;y M` and
-                    // types it in (2026-09-01).
-                    let _ = self.env.io().reset_mouse_reporting(sid);
-                    return true;
-                }
-                false
-            }
+            StepKind::Terminate { .. } => self.run_terminate(host, &step, elapsed),
             StepKind::AwaitProcess { under, matching } => {
                 self.awaited = self.env.find_in_front(under, matching);
                 self.awaited.is_some()
@@ -1671,7 +1646,10 @@ pub use job::Job;
 mod quiet;
 #[cfg(test)]
 use quiet::composer_on_screen;
+mod exit_watch;
 mod real_env;
+mod terminate;
+pub use terminate::QuitFirst;
 mod typing;
 mod wake;
 pub use typing::{Origin, PtyIo, Typed};
@@ -1692,6 +1670,8 @@ mod never_ran_tests;
 pub(in crate::plugins) mod tests;
 #[cfg(test)]
 mod job_tests;
+#[cfg(test)]
+mod quit_first_l3_tests;
 
 #[cfg(test)]
 mod submit_deadline_tests;

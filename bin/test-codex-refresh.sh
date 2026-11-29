@@ -3,8 +3,9 @@
 # A pane running an older codex than the one installed is moved onto
 # the installed one, end to end: a real pty, a real process the plugin
 # recognises as codex, its executable inside an older release
-# directory, a SIGTERM, and a `codex resume <thread>` typed back into the
-# same shell that starts the current release.
+# directory, its quit keys (a SIGINT here: the stand-in is not raw),
+# and a `codex resume <thread>` typed back into the same shell that
+# starts the current release.
 #
 # codex itself is not in the chain, as in test-codex-profile-switch.sh:
 # a stand-in records how it was started.  With no codex daemon there is
