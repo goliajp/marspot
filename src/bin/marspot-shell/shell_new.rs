@@ -164,23 +164,31 @@ impl ShellApp {
         if !self.plugin_registry.is_empty() {
             return;
         }
-        self.plugin_registry
-            .register(Box::new(plugins::claudecode::ClaudecodePlugin::new()));
-        // RFC-008 — the same pane affordances for the OpenAI CLI and
-        // for Google's.  A pane runs one agent at a time, and each
-        // plugin claims only the sessions whose process tree it
-        // recognises, so all can be registered unconditionally.
-        self.plugin_registry.register(Box::new(plugins::codex::CodexPlugin::new()));
-        self.plugin_registry.register(Box::new(plugins::gemini::GeminiPlugin::new()));
-        self.plugin_registry.register(Box::new(plugins::kimi::KimiPlugin::new()));
-        // Codex panes as messaging peers of Claude Code sessions.
-        self.plugin_registry.register(Box::new(plugins::peerbus::PeerbusPlugin::new()));
-        self.plugin_registry.register(Box::new(plugins::helpers::HelpersPlugin::new()));
-        // The account usage feed, when no external collector writes one.
-        self.plugin_registry.register(Box::new(plugins::usage::UsagePlugin::new()));
-        self.plugin_registry.register(Box::new(plugins::kept::KeptPlugin::new()));
-        self.plugin_registry.register(Box::new(plugins::zombie::ZombiePlugin::new()));
+        for p in first_party_plugins() {
+            self.plugin_registry.register(p);
+        }
         self.plugin_registry.init_all_with(&self.plugin_host);
         self.plugin_registry.start_all_with(&self.plugin_host);
     }
+}
+
+/// The plugins the shell runs, in the order they are registered.
+pub(super) fn first_party_plugins() -> Vec<Box<dyn plugins::Plugin>> {
+    vec![
+        Box::new(plugins::claudecode::ClaudecodePlugin::new()),
+        // The same pane affordances for the OpenAI CLI and
+        // for Google's.  A pane runs one agent at a time, and each
+        // plugin claims only the sessions whose process tree it
+        // recognises, so all can be registered unconditionally.
+        Box::new(plugins::codex::CodexPlugin::new()),
+        Box::new(plugins::gemini::GeminiPlugin::new()),
+        Box::new(plugins::kimi::KimiPlugin::new()),
+        // Codex panes as messaging peers of Claude Code sessions.
+        Box::new(plugins::peerbus::PeerbusPlugin::new()),
+        Box::new(plugins::helpers::HelpersPlugin::new()),
+        // The account usage feed, when no external collector writes one.
+        Box::new(plugins::usage::UsagePlugin::new()),
+        Box::new(plugins::kept::KeptPlugin::new()),
+        Box::new(plugins::zombie::ZombiePlugin::new()),
+    ]
 }

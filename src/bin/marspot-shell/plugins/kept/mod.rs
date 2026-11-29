@@ -209,12 +209,12 @@ impl Plugin for KeptPlugin {
         PluginMetadata { name: "kept", api_version: PLUGIN_API_VERSION, tick_interval_ms: 2000 }
     }
 
-    /// Asleep while nothing is kept, or every kept pane runs its agent
-    /// or is the person's: a pane's program ending or its session
-    /// coming back changes what the observer sees, and that wakes it.
+    /// Asleep while nothing is kept, or every kept pane runs its agent or is the person's (a pane's
+    /// program ending or its session coming back wakes it).  News or a pane.keep is due on the
+    /// cadence, a moment the registry keeps: one read afresh on every ask is never reached.
     fn tick_due(&self) -> TickDue {
         if self.io.as_ref().is_some_and(Io::news) || crate::pane_control::ops_keep::changes() != self.changes {
-            return TickDue::At(Instant::now());
+            return TickDue::Cadence;
         }
         self.next.map_or(TickDue::Event, TickDue::At)
     }

@@ -58,6 +58,13 @@ use marspot::pane_state::PaneStatus;
 
 use super::{ShellInbox, SupervisorState};
 
+#[path = "pump_signal.rs"]
+mod signal;
+use signal::knock_on_signal;
+#[path = "pump_clock.rs"]
+mod clock;
+use clock::{run, same_effect};
+
 /// How long after the last knock the clock may rest.
 const REST_AFTER: Duration = Duration::from_secs(5);
 /// Dev variables that leave the clock free to rest: the sandbox marker, set for every sandbox run, and seams only the core reads.
@@ -93,6 +100,8 @@ static DOOR: OnceLock<EventProxy> = OnceLock::new();
 /// which acts on it is not left to a clock that may be at rest.  Does
 /// nothing before the clock is started.
 pub(crate) fn knock() {
+    #[cfg(test)]
+    idle_tests::WAKES.note(false);
     if let Some(p) = DOOR.get() {
         p.wake();
     }
@@ -177,7 +186,10 @@ impl Pump {
     }
 
     /// Tell the clock what to do next.  It is woken for any change of
-    /// plan; an unchanged plan costs nothing.
+    /// plan; an unchanged plan costs nothing, and so does a moment
+    /// already past in place of another already past: the clock fires
+    /// for the first and then keeps its beat, so a pass that keeps
+    /// finding something due "now" gets one pass a beat, not a loop.
     fn plan(&mut self, plan: Plan) {
         let resting = plan == Plan::Rest;
         self.rested = resting;
@@ -186,7 +198,7 @@ impl Pump {
             Plan::At(t) => Some(t),
         };
         let mut g = self.shared.plan.lock().unwrap_or_else(PoisonError::into_inner);
-        if g.0 == plan {
+        if same_effect(g.0, plan, Instant::now()) {
             return;
         }
         if (g.0 == Plan::Rest) != resting {
@@ -210,38 +222,32 @@ impl Pump {
         self.next_beat = Some(next);
         next
     }
-}
 
-/// The clock's thread.  Once a planned tick has fired it goes on
-/// ticking once a beat until the plan changes, as the clock did before
-/// it had plans: a main thread that never settles still gets its passes.
-fn run(shared: &Shared, wake: &EventProxy, beat: Duration) {
-    let mut fired: Option<(u64, Instant)> = None;
-    let mut g = shared.plan.lock().unwrap_or_else(PoisonError::into_inner);
-    loop {
-        let (plan, seen) = *g;
-        let target = match plan {
-            Plan::Rest => None,
-            Plan::At(t) => Some(fired.filter(|(s, _)| *s == seen).map_or(t, |(_, next)| next)),
-        };
-        let Some(target) = target else {
-            g = shared.changed.wait_while(g, |s| s.1 == seen).unwrap_or_else(PoisonError::into_inner);
-            continue;
-        };
-        let now = Instant::now();
-        if now < target {
-            g = shared
-                .changed
-                .wait_timeout_while(g, target - now, |s| s.1 == seen)
-                .unwrap_or_else(PoisonError::into_inner)
-                .0;
-            continue;
+    /// After a pass: rest, or plan the next one.  `empty`: every pane
+    /// has settled on an idle shell; `due`: the soonest of what the next
+    /// pass is for, None when nothing is waited for.
+    fn settle(&mut self, now: Instant, knocked: bool, empty: bool, due: Option<Instant>) {
+        if knocked {
+            self.last_knock = now;
         }
-        drop(g);
-        shared.ticked.store(true, Ordering::Release);
-        wake.wake();
-        fired = Some((seen, now + beat));
-        g = shared.plan.lock().unwrap_or_else(PoisonError::into_inner);
+        let grace_ends = self.last_knock + REST_AFTER;
+        let rest = !knocked && empty && !self.never_rests && now >= grace_ends;
+        // awake, the observer keeps to its interval with no reader
+        if self.observer_awake != Some(!rest) {
+            self.observer_awake = Some(!rest);
+            crate::observe::keep_walking(!rest);
+        }
+        if rest {
+            return self.plan(Plan::Rest);
+        }
+        let at = match due {
+            Some(t) if !self.never_rests => {
+                self.next_beat = None;
+                if empty { t.min(grace_ends) } else { t }
+            }
+            _ => self.beat_at(now),
+        };
+        self.plan(Plan::At(at));
     }
 }
 
@@ -251,43 +257,6 @@ impl Drop for Pump {
     fn drop(&mut self) {
         self.plan(Plan::Rest);
     }
-}
-
-/// Wake the main thread when `sig` is sent to this process.  The handler
-/// already installed for it still runs; this only makes the pass that
-/// reads its flag happen now.
-fn knock_on_signal(sig: libc::c_int, proxy: EventProxy) -> bool {
-    // SAFETY: kqueue returns a new descriptor or -1.
-    let kq = unsafe { libc::kqueue() };
-    if kq < 0 {
-        return false;
-    }
-    // SAFETY: an all-zero kevent is a valid value.
-    let mut ev: libc::kevent = unsafe { std::mem::zeroed() };
-    ev.ident = sig as libc::uintptr_t;
-    ev.filter = libc::EVFILT_SIGNAL;
-    ev.flags = libc::EV_ADD;
-    // SAFETY: `kq` is ours; one change read from `ev`, no events asked for.
-    let armed = unsafe {
-        libc::fcntl(kq, libc::F_SETFD, libc::FD_CLOEXEC);
-        libc::kevent(kq, &ev, 1, std::ptr::null_mut(), 0, std::ptr::null()) == 0
-    };
-    armed
-        && std::thread::Builder::new()
-            .name("l1-signal-knock".into())
-            .spawn(move || loop {
-                // SAFETY: an all-zero kevent is a valid value.
-                let mut got: libc::kevent = unsafe { std::mem::zeroed() };
-                // SAFETY: room for the one event asked for; no timeout.
-                let n = unsafe { libc::kevent(kq, std::ptr::null(), 0, &mut got, 1, std::ptr::null()) };
-                if n < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-                    return;
-                }
-                // the handler may run a moment after this is queued: the
-                // knock keeps the clock at a second, which reads the flag
-                proxy.wake();
-            })
-            .is_ok()
 }
 
 impl super::ShellApp {
@@ -317,28 +286,9 @@ impl super::ShellApp {
             && !panes.is_empty()
             && panes.values().all(|(status, _, quiet)| *quiet && *status == PaneStatus::Empty);
         let due = if settled { self.next_due() } else { None };
-        let Some(p) = self.pump.as_mut() else { return };
-        if knocked {
-            p.last_knock = now;
+        if let Some(p) = self.pump.as_mut() {
+            p.settle(now, knocked, empty, due);
         }
-        let grace_ends = p.last_knock + REST_AFTER;
-        let rest = !knocked && empty && !p.never_rests && now >= grace_ends;
-        // awake, the observer keeps to its interval with no reader
-        if p.observer_awake != Some(!rest) {
-            p.observer_awake = Some(!rest);
-            crate::observe::keep_walking(!rest);
-        }
-        if rest {
-            return p.plan(Plan::Rest);
-        }
-        let at = match due {
-            Some(t) if !p.never_rests => {
-                p.next_beat = None;
-                if empty { t.min(grace_ends) } else { t }
-            }
-            _ => p.beat_at(now),
-        };
-        p.plan(Plan::At(at));
     }
 
     /// Whether the clock has rested since this was last asked: a long
@@ -411,6 +361,10 @@ impl super::ShellApp {
 }
 
 #[cfg(test)]
+#[path = "pump_idle_tests.rs"]
+mod idle_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -465,6 +419,25 @@ mod tests {
         p.plan(Plan::At(asked + Duration::from_millis(300)));
         assert!(ticks(&p, Duration::from_millis(700)), "the later plan was not kept");
         assert!(asked.elapsed() < Duration::from_millis(700));
+    }
+
+    /// A plan for a moment already past fires once; another past
+    /// moment planned after it is the same plan and neither wakes the
+    /// clock nor fires it again before its beat.
+    #[test]
+    fn a_past_moment_planned_again_and_again_fires_once() {
+        let mut p = Pump::start_with(EventProxy::new(), Duration::from_secs(3600));
+        p.plan(Plan::At(Instant::now() - Duration::from_millis(1)));
+        assert!(ticks(&p, Duration::from_secs(2)), "a past moment fires");
+        let changes = p.shared.plan.lock().unwrap().1;
+        for _ in 0..200 {
+            p.plan(Plan::At(Instant::now()));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(p.shared.plan.lock().unwrap().1, changes, "a past moment for a past moment is no change");
+        assert!(!ticks(&p, Duration::from_millis(300)), "fired again before its beat");
+        p.plan(Plan::At(Instant::now() + Duration::from_millis(100)));
+        assert!(ticks(&p, Duration::from_secs(2)), "a moment to come is still kept");
     }
 
     /// At rest a touch asks for a pass; awake it only leaves its mark.

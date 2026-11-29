@@ -51,9 +51,12 @@ impl PluginRegistry {
         if !self.started {
             return;
         }
-        let now = Instant::now();
         for slot in self.slots.iter_mut() {
-            if slot.due().is_none_or(|t| now < t) {
+            // the clock is read after the plugin says when it is due: a
+            // plugin due at the moment it is asked is due, not a moment late
+            let Some(due) = slot.due() else { continue };
+            let now = Instant::now();
+            if now < due {
                 continue;
             }
             slot.last_tick = now;
@@ -133,5 +136,32 @@ mod tests {
         r.slots[0].last_tick = Instant::now() - Duration::from_secs(3);
         r.tick_all(&ShellPluginHost::new());
         assert_eq!(ticks.load(Ordering::Relaxed), 1, "on its cadence again, and its interval has passed");
+    }
+
+    /// A plugin that says it is due the moment it is asked is ticked,
+    /// and is then due no sooner than its interval.
+    #[test]
+    fn a_plugin_due_whenever_it_is_asked_is_ticked_and_then_waits_its_interval() {
+        struct Now(Arc<AtomicU32>);
+        impl Plugin for Now {
+            fn metadata(&self) -> PluginMetadata {
+                PluginMetadata { name: "now", api_version: PLUGIN_API_VERSION, tick_interval_ms: 2000 }
+            }
+            fn tick(&mut self, _host: &dyn PluginHost) {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+            fn tick_due(&self) -> TickDue {
+                TickDue::At(Instant::now())
+            }
+        }
+        let ticks = Arc::new(AtomicU32::new(0));
+        let mut r = PluginRegistry::new();
+        r.register(Box::new(Now(Arc::clone(&ticks))));
+        r.started = true;
+        r.slots[0].last_tick = Instant::now() - Duration::from_secs(3);
+        r.tick_all(&ShellPluginHost::new());
+        assert_eq!(ticks.load(Ordering::Relaxed), 1);
+        let next = r.next_due().expect("due on its cadence");
+        assert!(next > Instant::now() + Duration::from_secs(1), "due again an interval after the tick");
     }
 }
