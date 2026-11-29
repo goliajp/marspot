@@ -40,6 +40,7 @@ fn with_hooked_zsh(sandbox: &mut StateSandbox) -> Session {
     sandbox.env.set("SHELL", &script);
     let s = Session::spawn(bin(), COLS, ROWS);
     wait(10.0, "the prompt", || prompts(&s) >= 1);
+    crate::pane_link::wait_for_zle(&s);
     s
 }
 
