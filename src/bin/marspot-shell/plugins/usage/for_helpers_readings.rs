@@ -17,19 +17,21 @@ pub(in crate::plugins) struct Readings {
     pub week: Option<f64>,
 }
 
+/// The feed's label for the Fable limit.
+const FABLE: &str = "fable";
+
 /// The readings of `room` for work on `model` (as the feed labels models,
-/// `None` for the account's default) of `agent`.
+/// `None` for the account's default) of `agent`.  A Fable model always
+/// has its limit, labelled as the feed labels it, read or not.
 pub(in crate::plugins) fn of(agent: Agent, room: Option<&Room>, model: Option<&str>) -> Readings {
+    let fable = agent == Agent::Claude && helper_pick::claude_class(model) == Class::Restricted;
+    let fable_unread = || fable.then(|| (FABLE.to_string(), None));
     match room {
         Some(Room::Known { util_7d, models, .. }) => {
             let cap = model.and_then(|m| models.iter().find(|(label, _)| same_model(m, label))).cloned();
-            Readings { cap, week: *util_7d }
+            Readings { cap: cap.or_else(fable_unread), week: *util_7d }
         }
-        // unread: a Fable model still has a limit of its own, only its reading is unknown
-        _ => {
-            let fable = agent == Agent::Claude && helper_pick::claude_class(model) == Class::Restricted;
-            Readings { cap: model.filter(|_| fable).map(|m| (m.to_string(), None)), week: None }
-        }
+        _ => Readings { cap: fable_unread(), week: None },
     }
 }
 
@@ -39,7 +41,7 @@ mod tests {
 
     /// The model's own limit by the feed's label where it lists one,
     /// none for a model it does not; an unread account reads as unknown,
-    /// with a Fable model's limit still there.
+    /// with a Fable model's limit still there under the feed's label.
     #[test]
     fn runs_line_readings_name_the_models_own_limit_only_where_it_has_one() {
         let room = Room::Known {
@@ -56,7 +58,16 @@ mod tests {
         assert_eq!(known(Some("opus-4-7")), Readings { cap: None, week: Some(0.05) });
         assert_eq!(known(None), Readings { cap: None, week: Some(0.05) });
         assert_eq!(of(Agent::Codex, Some(&room), Some("spark")), Readings { cap: Some(("spark".into(), None)), week: Some(0.05) });
-        assert_eq!(of(Agent::Claude, Some(&Room::Unknown), Some("fable-5-2")), Readings { cap: Some(("fable-5-2".into(), None)), week: None });
+        assert_eq!(of(Agent::Claude, Some(&Room::Unknown), Some("fable-5-2")), Readings { cap: Some(("fable".into(), None)), week: None });
+        let mut no_fable_entry = room.clone();
+        if let Room::Known { models, .. } = &mut no_fable_entry {
+            models.retain(|(label, _)| label != "fable");
+        }
+        assert_eq!(
+            of(Agent::Claude, Some(&no_fable_entry), Some("fable-5-2")),
+            Readings { cap: Some(("fable".into(), None)), week: Some(0.05) },
+            "a read account whose feed lists no Fable limit still shows it, unread"
+        );
         assert_eq!(of(Agent::Claude, None, Some("opus-4-7")), Readings::default());
         assert_eq!(of(Agent::Codex, None, Some("spark")), Readings::default());
     }
