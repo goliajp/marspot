@@ -28,6 +28,5 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.984"  # planned switches are timed restarts; a refused pane is the refusal path's
-core    = "0.12.828"  # the profile row's cost line fits its card again in english
+shell   = "0.7.985"  # where new work goes is priced and logged; each planned switch logs its change of J
 session = "0.11.501"  # marspot-term: settings carry sched.credits (not used by session)

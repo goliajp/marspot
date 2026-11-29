@@ -4,11 +4,11 @@ use crate::sched::level2::{Sched, evaluate, plan};
 
 fn helper(class: Class) -> Newcomer {
     let rate = crate::quota::RHO0;
-    Newcomer { class, rate, high: rate * 1.5, life_h: 0.25 }
+    Newcomer { class, rate, high: rate * 1.5, life_h: 0.25, share: None }
 }
 
 fn long(class: Class, rate: f64) -> Newcomer {
-    Newcomer { class, rate, high: rate * 1.5, life_h: H2 }
+    Newcomer { class, rate, high: rate * 1.5, life_h: H2, share: None }
 }
 
 #[test]
@@ -129,7 +129,7 @@ fn sched_route_a_moving_pane_is_not_placed_on_the_account_it_leaves() {
     let a = [acct(2, 0.2, 0.0, 10.0), acct(4, 0.6, 0.0, 120.0)];
     let i = input(&a, &[]);
     let mut r = Routing::of(&i, &plan(&i, None));
-    let m = Newcomer { class: Class::Plain, rate: 0.004, high: 0.006, life_h: H2 };
+    let m = Newcomer { class: Class::Plain, rate: 0.004, high: 0.006, life_h: H2, share: None };
     assert_eq!(r.clone().place(&m, None).map(|x| x.to), Some(2), "P2 renews inside the day");
     let q = r.place(&m, Some(2)).expect("P4 holds it");
     assert_eq!(q.to, 4);

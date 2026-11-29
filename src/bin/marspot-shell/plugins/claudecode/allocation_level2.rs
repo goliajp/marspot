@@ -27,7 +27,7 @@ use marspot_agent::sched::level1::Level1;
 use marspot_agent::sched::level2::line::Said;
 use marspot_agent::sched::level2::standing::{Standing, Verdict, structure_of};
 use marspot_agent::sched::level2::trigger::{Now, Triggers};
-use marspot_agent::sched::level2::{Input, Limits, Plan, pass};
+use marspot_agent::sched::level2::{Input, Limits, Plan, pass, why};
 
 use super::allocation_adapter::Allocation;
 use super::allocation_inputs::Snapshot;
@@ -48,6 +48,8 @@ const DAY_S: i64 = 86_400;
 const KEPT_EVERY_S: i64 = 3600;
 const REFUSALS_CAP: usize = 64;
 const KEPT_CAP: usize = 64;
+/// Switches whose change of J a plan logs at most.
+const WHY_SAID: usize = 16;
 
 pub(super) struct PanePlan {
     standing: Standing,
@@ -173,7 +175,7 @@ impl PanePlan {
         }
         self.run.waits = marspot_agent::sched::level2::guard::waits(&input);
         if let Some(r) = &done {
-            allocation_route::rebuild(&input, &r.plan, forecast, due.is_some().then(|| allocation_route::others_now(now)), now);
+            allocation_route::rebuild(&input, &r.plan, class.1.scen.as_ref(), forecast, due.is_some().then(|| allocation_route::others_now(now)), now);
         }
         self.route_shadow(view, due.is_some(), now, &mut log);
         if due.is_some() {
@@ -214,6 +216,8 @@ impl PanePlan {
                 };
                 log.push(("sched.plan", r.plan.line(input, &said)));
                 log.push(("sched.plan.j", r.plan.j_line(self.standing.id)));
+                // each switch's change of J, which the money and stall hours still overrule
+                log.extend(why::reasons(input, &r.plan).iter().take(WHY_SAID).map(|w| ("sched.plan.why", w.line(self.standing.id))));
                 let structure: Vec<String> = structure_of(&r.plan).iter().take(64).map(|(sid, to, o)| format!("{sid}>P{to}#{o}")).collect();
                 let detail = format!("id={:016x} prev={prev:016x} digest={d:016x} trigger={why} {} structure={}", self.standing.id, input.limits.words(), if structure.is_empty() { "-".into() } else { structure.join(",") });
                 a.event(now, 0, "plan", None, Class::Plain, detail, log);

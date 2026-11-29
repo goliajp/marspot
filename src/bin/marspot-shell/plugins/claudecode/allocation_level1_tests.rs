@@ -96,16 +96,16 @@ fn allocation_level1_every_line_for_16_accounts_fits_under_the_loggers_cap() {
     let w = World { accounts: &acc, window_full: KAPPA_FABLE, demand: [0.2, 0.4], prudent: 0.2, buckets: &[], offers: &[], closures: &[], last_pi: None };
     let ids: Vec<u8> = acc.iter().map(|q| q.id).collect();
     let plan = level1::plan_in(&w, Band::DEFAULT);
-    let scen = plan.scen.as_ref().expect("asked for").line(&ids);
-    let lines = [plan.line(), plan.acct_line(&ids), plan.price_line(&ids), scen];
+    let sc = plan.scen.as_ref().expect("asked for");
+    let lines = [plan.line(), plan.acct_line(&ids), plan.price_line(&ids), sc.line(&ids), sc.now_line(&ids)];
     for (tag, line) in TAGS.into_iter().zip(&lines) {
         fits(tag, line);
     }
-    assert!(lines[1].contains(",99:") && lines[2].contains(",99:") && lines[3].contains(",hi:u") && lines[3].contains(",99:"), "{lines:?}");
+    assert!(lines[1].contains(",99:") && lines[2].contains(",99:") && lines[3].contains(",hi:u") && lines[3].contains(",99:") && lines[4].contains(",99:"), "{lines:?}");
     // every amount at its widest, 9999.9 points (9999.99 on the class line),
     // four claims (the most swept), every price present at its largest
-    let wide = level1::Scenario { demand: [0.0; 2], served: [0.0; 2], unserved: [99.999; 2], renewal_lapse: [99.999; 2], held: [99.999; 2], price: vec![Some([2.0; 2]); 16], claims: 0 };
-    let scen = level1::Scenarios { each: [wide.clone(), wide.clone(), wide], price: vec![Some([2.0; 2]); 16], unserved_min: 99.999 };
+    let wide = level1::Scenario { demand: [0.0; 2], served: [0.0; 2], unserved: [99.999; 2], renewal_lapse: [99.999; 2], held: [99.999; 2], price: vec![Some([2.0; 2]); 16], now_price: vec![Some([2.0; 2]); 16], claims: 0 };
+    let scen = level1::Scenarios { each: [wide.clone(), wide.clone(), wide], price: vec![Some([2.0; 2]); 16], now_price: vec![Some([2.0; 2]); 16], unserved_min: 99.999 };
     let claim = level1::Claim { account: 99, offer: 99, at_h: 168.0, value: 99.999 };
     let money = level1::Money { lapsed: 99.999, reserve_taken: 99.999, offers_lost: 99.999, total: 99.999 };
     let widest = Level1 {
@@ -122,7 +122,7 @@ fn allocation_level1_every_line_for_16_accounts_fits_under_the_loggers_cap() {
         tf_early: 16,
         scen: None,
     };
-    let lines = [widest.line(), widest.acct_line(&ids), widest.price_line(&ids), scen.line(&ids)];
+    let lines = [widest.line(), widest.acct_line(&ids), widest.price_line(&ids), scen.line(&ids), scen.now_line(&ids)];
     for (tag, line) in TAGS.into_iter().zip(&lines) {
         fits(tag, line);
         assert!(!line.contains("…"), "{line}");

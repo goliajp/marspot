@@ -98,6 +98,12 @@ impl Scenarios {
         s.push_str(&price_list(ids, &self.price));
         s
     }
+
+    /// `sched.level1.nprice`: per account `id:` the weighted price of
+    /// drawing a point now, `Phi` and `N`.
+    pub fn now_line(&self, ids: &[u8]) -> String {
+        format!("nprice={}", price_list(ids, &self.now_price))
+    }
 }
 
 #[cfg(test)]

@@ -281,4 +281,6 @@ mod oracle_tests;
 #[cfg(test)]
 mod scen_tests;
 #[cfg(test)]
+pub(crate) mod snapshot_tests;
+#[cfg(test)]
 mod tests;

@@ -62,7 +62,7 @@ fn sched_gap_strict_keeps_other_models_off_what_only_fable_can_use() {
     i.pi = i.limits.pi(0.5);
     assert_eq!(guard::waits(&i), vec![6, 7, 8], "the unattended Opus panes wait, the attended one does not");
     let mut r = Routing::of(&i, &plan(&i, None));
-    let m = Newcomer { class: crate::quota::Class::Plain, rate: 0.004, high: 0.006, life_h: H2 };
+    let m = Newcomer { class: crate::quota::Class::Plain, rate: 0.004, high: 0.006, life_h: H2, share: None };
     assert!(r.kept_off_all(m.class), "protection leaves it no account with other-model week");
     assert_eq!(r.clone().place_refused(&m, 4, 8, Some(1)), RefusedTo::Wait, "a refused unattended one waits");
     assert_eq!(r.place(&m, None), None, "nothing lent to other models");

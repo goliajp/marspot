@@ -1,7 +1,8 @@
 //! The objective J: one number in points over the pane horizon, the
 //! expectation over three demand scenarios of lapsed quota (the
 //! restricted window weighted by `beta`), attended waiting (`eta`),
-//! refusals, paid balance (`gamma`) less what is left at the end at
+//! refusals (each one also `kappa0`: it moves the session as a switch
+//! does), paid balance (`gamma`) less what is left at the end at
 //! level 1's prices, plus each planned switch (`lambda` times its rewrite
 //! and interruption, and `kappa0`) and each claim taken (`eps`).
 //!
@@ -82,6 +83,12 @@ impl Params {
     }
 }
 
+impl Default for Params {
+    fn default() -> Params {
+        Params::of(Profile::default())
+    }
+}
+
 /// A pane's two speeds in a run's band.
 #[inline]
 pub fn speeds_at(p: &Pane, band: usize) -> [f64; 2] {
@@ -105,6 +112,8 @@ pub struct Run {
     pub refused_rw: f64,
     pub refused_speed: f64,
     pub refused_att: u16,
+    /// Refusals: each moves the session as a switch does.
+    pub refused_n: u16,
     /// What is left at the end, at level 1's prices.
     pub left_value: f64,
     /// At planned switches: rewrites, the panes' level speeds, the
@@ -139,7 +148,9 @@ impl J {
         for (q, r) in Q.iter().zip(runs) {
             j.a += q * (r.lapsed_w + w.beta * r.lapsed_v);
             j.b += q * w.eta * r.waited_att;
-            j.c += q * (w.lambda * r.refused_rw + w.tau_ref_h * r.refused_speed + w.rho_att * f64::from(r.refused_att));
+            // a refusal is a switch at a moment nobody chose: it pays the
+            // switch's own disturbance besides its rewrite and stall
+            j.c += q * (w.lambda * r.refused_rw + w.tau_ref_h * r.refused_speed + w.rho_att * f64::from(r.refused_att) + w.kappa0 * f64::from(r.refused_n));
             j.e -= q * r.left_value;
         }
         let m = runs[1];

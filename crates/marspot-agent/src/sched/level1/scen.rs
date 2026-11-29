@@ -74,6 +74,11 @@ pub struct Scenario {
     /// end of the pane horizon cuts the weighted unserved demand by this
     /// many points.
     pub price: Vec<Option<[f64; 2]>>,
+    /// Per open account `[Phi, N]`: one more point now, usable until the
+    /// account renews, cuts the weighted unserved demand by this many
+    /// points.  What drawing a point of the account now costs: nothing
+    /// in a scenario where the account would lapse it unused.
+    pub now_price: Vec<Option<[f64; 2]>>,
     pub claims: usize,
 }
 
@@ -96,6 +101,8 @@ pub struct Scenarios {
     pub each: [Scenario; 3],
     /// Per open account, the scenarios' prices weighted by `Q`.
     pub price: Vec<Option<[f64; 2]>>,
+    /// The same of `Scenario::now_price`.
+    pub now_price: Vec<Option<[f64; 2]>>,
     /// The expected least weighted unserved demand, weeks: what no plan
     /// can serve in each scenario, weighted by `Q`.  Not a bound of the
     /// pane schedule's cost.
@@ -118,6 +125,7 @@ pub fn scenario(w: &World, demand: [f64; 2]) -> Scenario {
         renewal_lapse,
         held,
         price: prices(&w, &chosen.items, served, [1.0 + BETA, 1.0]),
+        now_price: now_prices(&w, &chosen.items, served, [1.0 + BETA, 1.0]),
         claims: chosen.claims.len(),
     }
 }
@@ -125,15 +133,15 @@ pub fn scenario(w: &World, demand: [f64; 2]) -> Scenario {
 /// The three scenarios of `w`, the low and high demand being `w`'s times `band`.
 pub fn scenarios(w: &World, band: Band) -> Scenarios {
     let each = band.demand(w.demand).map(|d| scenario(w, d));
-    let price = (0..w.accounts.len())
-        .map(|a| {
-            each[1].price[a].map(|_| {
-                [0, 1].map(|k| Q.iter().zip(&each).map(|(q, s)| q * s.price[a].map_or(0.0, |p| p[k])).sum())
-            })
-        })
-        .collect();
+    let price = weighted(&each, |s| &s.price);
+    let now_price = weighted(&each, |s| &s.now_price);
     let unserved_min = Q.iter().zip(&each).map(|(q, s)| q * s.weighted_unserved()).sum();
-    Scenarios { each, price, unserved_min }
+    Scenarios { each, price, now_price, unserved_min }
+}
+
+/// Per open account, the prices `of` each scenario weighted by `Q`.
+fn weighted(each: &[Scenario; 3], of: impl Fn(&Scenario) -> &Vec<Option<[f64; 2]>>) -> Vec<Option<[f64; 2]>> {
+    (0..of(&each[1]).len()).map(|a| of(&each[1])[a].map(|_| [0, 1].map(|k| Q.iter().zip(each).map(|(q, s)| q * of(s)[a].map_or(0.0, |p| p[k])).sum()))).collect()
 }
 
 /// `[week, restricted window]` lapsing inside the class horizon in `s`,
@@ -173,6 +181,30 @@ pub(super) fn prices(w: &World, items: &[Item], base: [f64; 2], wt: [f64; 2]) ->
                     let to = if t > H2 { t } else { t + 168.0 };
                     let mut more = items.to_vec();
                     more.push(Item::new(a, restricted, t > H2, H2, to, POINT));
+                    let s = solve(w, more).served();
+                    ((wt[0] * s[0] + wt[1] * s[1] - total) / POINT).max(0.0)
+                })
+            })
+        })
+        .collect()
+}
+
+/// Per open account, what one more point now, usable by every class
+/// until the restricted window or the week renews, and usable by the
+/// plain class only until the week renews, adds to the demand served,
+/// each class weighted by `wt`, in points per point.
+fn now_prices(w: &World, items: &[Item], base: [f64; 2], wt: [f64; 2]) -> Vec<Option<[f64; 2]>> {
+    let total = wt[0] * base[0] + wt[1] * base[1];
+    w.accounts
+        .iter()
+        .enumerate()
+        .map(|(a, q)| {
+            q.open.then(|| {
+                [true, false].map(|restricted| {
+                    let t = q.t.max(0.0);
+                    let to = if restricted { t.min(q.tf.max(0.0)) } else { t };
+                    let mut more = items.to_vec();
+                    more.push(Item::new(a, restricted, true, 0.0, to, POINT));
                     let s = solve(w, more).served();
                     ((wt[0] * s[0] + wt[1] * s[1] - total) / POINT).max(0.0)
                 })

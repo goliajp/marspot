@@ -46,6 +46,7 @@ mod tally;
 pub mod standing;
 pub mod trigger;
 mod window;
+pub mod why;
 
 pub use grid::Grid;
 pub use limits::{FableGuard, Limits, Profile};

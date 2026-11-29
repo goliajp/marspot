@@ -21,6 +21,11 @@
 //! ladder at once, once per order of the table's accounts, while it has
 //! an account whose week is all Fable-usable to pick wrongly.
 //!
+//! Each placement line and probe also names the account where the
+//! newcomer costs least at level 1's prices (`priced=`), with the probe's
+//! cost per account in points (`cost=`): the pick that is to replace the
+//! table's order, said beside it until then.
+//!
 //! While the fleet is short the table still places, on today's rule's
 //! account when protection allows it, else where the newcomer costs
 //! least, and the placement line says `short=1`.  A plain newcomer placed
@@ -28,6 +33,7 @@
 //! nothing else says `fable_only=1`; it is never counted as wrong.
 
 use marspot_agent::sched::forecast::Forecast;
+use marspot_agent::sched::level1::Scenarios;
 use marspot_agent::sched::level2::evidence::{Decision, Source};
 use marspot_agent::sched::level2::route::{Newcomer, OTHERS_CAP, Placed, RefusedTo, Routing};
 use marspot_agent::sched::level2::{H2, Input, Plan};
@@ -72,12 +78,16 @@ struct Route {
 
 static ROUTE: Published<Route> = Published::new();
 
-/// A pass's table from its plan, with the placements still kept and
-/// the other agents' line: `others` when read on this pass (a full
-/// search reads their feeds), else the last one read.
-pub(super) fn rebuild(input: &Input, plan: &Plan, forecast: Option<&Forecast>, others: Option<Vec<(&'static str, f64)>>, now: i64) {
+/// A pass's table from its plan, priced by level 1's demand scenarios
+/// (`scen`), with the placements still kept and the other agents' line:
+/// `others` when read on this pass (a full search reads their feeds),
+/// else the last one read.
+pub(super) fn rebuild(input: &Input, plan: &Plan, scen: Option<&Scenarios>, forecast: Option<&Forecast>, others: Option<Vec<(&'static str, f64)>>, now: i64) {
     let life = forecast.and_then(|f| f.helpers.iter().find(|h| h.agent == "claude")).map_or(HELPER_LIFE_H, |h| f64::from(h.p75_s) / 3600.0);
     let mut table = Routing::of(input, plan);
+    if let Some(s) = scen {
+        table = table.priced(&s.now_price, &s.price);
+    }
     ROUTE.update(|r| {
         r.kept.retain(|(at, _, m)| now - at < KEEP_S.min((m.life_h * 3600.0) as i64));
         for (_, to, m) in &r.kept {
@@ -117,12 +127,13 @@ fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option
         if !r.built {
             return ("table=-".into(), Pick::None);
         }
-        let m = Newcomer { class, rate, high: rate * high_of(class), life_h: life_h.unwrap_or(r.helper_life_h) };
+        let m = Newcomer { class, rate, high: rate * high_of(class), life_h: life_h.unwrap_or(r.helper_life_h), share: None };
+        let priced = format!(" priced={}", acct_word(r.table.priced_pick(&m, from)));
         let placed: Option<Placed> = match (refused, from) {
             (Some(sid), Some(f)) => match r.table.place_refused(&m, f, sid, today) {
                 RefusedTo::To(p) => Some(p),
                 RefusedTo::Nowhere => None,
-                RefusedTo::Wait => return ("table=- wait=1".into(), Pick::Wait),
+                RefusedTo::Wait => return (format!("table=- wait=1{priced}"), Pick::Wait),
             },
             _ => r.table.place_or(&m, from, today),
         };
@@ -138,9 +149,9 @@ fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option
                     r.decided.push(Decision { kind, at: now, sid, class, table: p.to, today, wrong: wrong(class, &p) });
                 }
                 let pick = if p.short && Some(p.to) == today { Pick::None } else { Pick::To(p.to) };
-                (placed_words(&p), pick)
+                (placed_words(&p) + &priced, pick)
             }
-            None => ("table=-".into(), Pick::None),
+            None => (format!("table=-{priced}"), Pick::None),
         }
     })
 }
@@ -169,40 +180,6 @@ impl Pick {
     fn to(self) -> Option<u8> {
         if let Pick::To(t) = self { Some(t) } else { None }
     }
-}
-
-/// One probe newcomer of each class placed through the table as a
-/// helper would be, at the default rate and the helper life; the table
-/// and its kept placements are left as they were.  Run once per full
-/// plan pass, so the ladder's count does not wait on the person starting
-/// work.  Only a plain probe can go wrong (a Fable newcomer may use any
-/// account), and only when the table has an account whose week is all
-/// Fable-usable for it to wrongly pick, room left or not: it is noted
-/// whenever the table placed it, short or not, and it went wrong when it
-/// landed on such an account while another was left.  The same order of
-/// accounts is noted once, so a quiet fleet, or rooms that only shrink,
-/// do not count one decision twenty times.  The lines for
-/// `sched.route.shadow`.
-pub(super) fn probe() -> Vec<String> {
-    ROUTE.update(|r| {
-        if !r.built {
-            return Vec::new();
-        }
-        let order = r.table.order_ids();
-        let mut lines = Vec::new();
-        for class in [Class::Plain, Class::Restricted] {
-            let m = Newcomer { class, rate: RHO0, high: RHO0 * high_of(class), life_h: r.helper_life_h };
-            let p = r.table.clone().place(&m, None);
-            let counts = class == Class::Plain && p.is_some() && r.table.fable_only_room() && r.probed != order && r.noted.len() < NOTED_CAP;
-            if let Some(p) = p.filter(|_| counts) {
-                r.noted.push(wrong(class, &p));
-                r.probed.clone_from(&order);
-            }
-            let placed = p.as_ref().map_or_else(|| "table=-".into(), placed_words);
-            lines.push(format!("kind=probe class={} {placed} fable_only_room={} counted={}", class_word(class), u8::from(r.table.fable_only_room()), u8::from(counts)));
-        }
-        lines
-    })
 }
 
 /// The ladder's say on whether the table places live work.
@@ -255,7 +232,8 @@ fn class_word(class: Class) -> &'static str {
     if class == Class::Restricted { "fable" } else { "plain" }
 }
 
-fn today(to: Option<u8>) -> String {
+/// An account as `P<id>`, `-` for none.
+fn acct_word(to: Option<u8>) -> String {
     to.map_or("-".into(), |t| format!("P{t}"))
 }
 
@@ -271,12 +249,12 @@ pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>,
         if !r.built {
             return "-";
         }
-        let m = Newcomer { class, rate, high: rate * high_of(class), life_h: r.helper_life_h };
+        let m = Newcomer { class, rate, high: rate * high_of(class), life_h: r.helper_life_h, share: None };
         r.table.agent_for(&m).unwrap_or("claude")
     });
     let (placed, picked) = place(Source::Helper, None, class, rate, None, None, to, now);
     let others: Vec<String> = others.iter().map(|(a, l)| format!("{a}={:.1}", 100.0 * l)).collect();
-    let line = format!("kind=helper class={} today={} {placed} agent={agent} others={}", class_word(class), today(to), if others.is_empty() { "-".into() } else { others.join(",") });
+    let line = format!("kind=helper class={} today={} {placed} agent={agent} others={}", class_word(class), acct_word(to), if others.is_empty() { "-".into() } else { others.join(",") });
     marspot::lx_info!("sched.route.shadow", &line);
     live_pick(picked).to()
 }
@@ -288,12 +266,15 @@ pub(super) fn shadow_pane(kind: &str, sid: u64, class: Class, rate: f64, from: O
     let rate = if rate > 0.0 { rate } else { RHO0 };
     let source = Source::of(kind).unwrap_or(Source::Pane);
     let (placed, picked) = place(source, Some(sid), class, rate, Some(H2), from, to, now);
-    let line = format!("kind={kind} sid={sid} class={} today={} {placed}", class_word(class), today(to));
+    let line = format!("kind={kind} sid={sid} class={} today={} {placed}", class_word(class), acct_word(to));
     (line, if from.is_some() { live_pick(picked) } else { Pick::None })
 }
 
 #[path = "allocation_route_others.rs"]
 mod others;
+#[path = "allocation_route_probe.rs"]
+mod probe;
+pub(super) use probe::probe;
 pub(super) use others::others_now;
 
 #[cfg(test)]
