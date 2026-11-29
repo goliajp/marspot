@@ -257,7 +257,8 @@ pub(super) fn hold(s: &Shared, sid: u64, n: Notice) -> bool {
     let (kept, evicted) = s.lock().undelivered.keep_evicting(sid, n);
     // one put out is not tried again: its stop is a fact now
     if let Some((old, mut o)) = evicted {
-        marspot::lx_warn!("helpers.notice_dropped", &format!("sid={old}: put out for sid={sid}, past the cap"));
+        let why = if old == sid { "every loss held gives up later".to_string() } else { format!("put out for sid={sid}") };
+        marspot::lx_warn!("helpers.notice_dropped", &format!("sid={old}: {why}, past the cap"));
         record_stop(s, old, &mut o);
         if o.keep_until.is_some() {
             super::lost::done(s, old, "dropped");

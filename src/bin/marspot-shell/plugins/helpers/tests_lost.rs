@@ -19,7 +19,6 @@ fn loss(parent: u64, noted_ms: u64) -> Lost {
         agent: AgentKind::Codex,
         title: "fix the\tlexer".into(),
         result: PathBuf::from("/x/7/result.md"),
-        told_sha: String::new(),
         why: Why::MachineRestart,
         lost_ms: 1_000,
         noted_ms,
@@ -136,7 +135,8 @@ fn helpers_a_lost_notice_waits_for_an_agent_until_its_pane_is_closed() {
 
 /// A parent with no agent for ten minutes loses the helper an agent
 /// started: closed, written down as lost, its notice kept for the
-/// parent's next agent.
+/// parent's next agent with the result the close left in place, and
+/// still true once delivered and the directory gone.
 #[test]
 fn helpers_a_parent_with_no_agent_loses_its_helper_with_a_notice_kept() {
     let _state = marspot_term::test_env::sandbox_state_dir();
@@ -146,6 +146,8 @@ fn helpers_a_parent_with_no_agent_loses_its_helper_with_a_notice_kept() {
     let (parent, sid) = (u64::MAX - 20, u64::MAX - 21);
     std::fs::create_dir_all(marspot_term::session_registry::session_dir(parent)).unwrap();
     feed(&s, sid, vec![Event::started(started(parent, "claude", AgentKind::Codex)), Event::TaskDelivered]);
+    std::fs::create_dir_all(s.dir_of(sid)).unwrap();
+    std::fs::write(s.result_path(sid), "found 3 of 4").unwrap();
     let now = records::now_ms();
     s.lock().no_agent.insert(parent, now - 11 * 60_000);
     let jobs = timers::due_jobs(&s, s.epoch(), now, |_| true);
@@ -154,20 +156,21 @@ fn helpers_a_parent_with_no_agent_loses_its_helper_with_a_notice_kept() {
     let t = s.table();
     assert!(t.map.is_empty());
     assert_eq!(t.lost[&sid].why, Why::NoAgent);
-    let st = s.lock();
-    let n = st.undelivered.get(sid).expect("kept for the next agent");
-    assert!(n.keep_until.is_some() && n.body.contains("no agent for 10 minutes"), "{}", n.body);
-    drop(st);
+    assert!(s.result_path(sid).exists(), "the sweep after the close keeps a lost helper's result");
+    let n = s.lock().undelivered.take(sid).expect("kept for the next agent");
+    assert!(n.keep_until.is_some() && n.body.contains("no agent for 10 minutes") && n.body.contains("found 3 of 4"), "{}", n.body);
+    lost::delivered(&s, sid, true);
+    assert!(!s.dir_of(sid).exists() && s.table().lost.is_empty(), "its directory went with the delivery");
+    assert!(!n.body.contains(&s.result_path(sid).display().to_string()), "no path to a file that is gone: {}", n.body);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The result file goes once the loss is told, so the notice carries
+/// the text itself, even of a result that reached the parent before.
 #[test]
-fn helpers_a_loss_names_a_result_that_reached_the_parent_and_pastes_one_that_did_not() {
-    let l = Lost { told_sha: super::notify::sha("done 41"), ..loss(3, 0) };
-    let t = lost::text(&l, Some("done 41"));
-    assert!(t.contains("reached you before") && t.contains("/x/7/result.md") && !t.contains("done 41"), "{t}");
-    let t = lost::text(&l, Some("done 42, more"));
-    assert!(t.contains("done 42, more") && t.contains("/x/7/result.md"), "{t}");
+fn helpers_a_loss_pastes_its_result_and_names_no_file() {
+    let t = lost::text(&loss(3, 0), Some("done 41"));
+    assert!(t.contains("done 41") && !t.contains("/x/7/result.md"), "{t}");
 }
 
 /// A parent pane with a session directory, at `noted_ms` of the loss of
@@ -234,6 +237,8 @@ fn helpers_a_loss_notice_never_makes_way_for_an_ordinary_one() {
     assert_eq!(out.map(|o| o.0), Some(107), "the most tried ordinary one");
     let (_, out) = u.keep_evicting(600, n(1, Some(9_000)));
     assert_eq!(out.map(|o| o.0), Some(0), "the loss given up soonest");
+    let (kept, out) = u.keep_evicting(700, n(1, Some(10)));
+    assert!(!kept && out.map(|o| o.0) == Some(700) && !u.holds(700), "a loss given up sooner than every one held is the one put out");
     assert!((1..super::pending::CAP as u64).all(|sid| u.holds(sid)));
 }
 

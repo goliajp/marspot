@@ -57,9 +57,6 @@ pub(super) struct Lost {
     pub agent: AgentKind,
     pub title: String,
     pub result: PathBuf,
-    /// The digest of the result a delivered notice last carried; empty:
-    /// none did.
-    pub told_sha: String,
     pub why: Why,
     /// When it went, as near as is known (ms after the epoch).
     pub lost_ms: u64,
@@ -75,7 +72,6 @@ impl Lost {
             ("agent", self.agent.as_str().into()),
             ("title", self.title.clone()),
             ("result", self.result.display().to_string()),
-            ("told_sha", self.told_sha.clone()),
             ("why", self.why.as_str().into()),
             ("lost_ms", self.lost_ms.to_string()),
             ("noted_ms", self.noted_ms.to_string()),
@@ -89,7 +85,6 @@ impl Lost {
             agent: AgentKind::parse(&get("agent")?)?,
             title: get("title").unwrap_or_default(),
             result: PathBuf::from(get("result")?),
-            told_sha: get("told_sha").unwrap_or_default(),
             why: Why::parse(&get("why")?)?,
             lost_ms: get("lost_ms")?.parse().ok()?,
             noted_ms: get("noted_ms")?.parse().ok()?,
@@ -122,22 +117,22 @@ pub(super) fn note(s: &Shared, h: &Helper, name: String, why: Why, lost_ms: u64)
     if !h.started.agent_caller() {
         return;
     }
-    let l = Lost { parent: h.started.parent, name, agent: h.started.agent, title: h.started.title.clone(), result: s.result_path(h.sid), told_sha: h.result_sha.clone(), why, lost_ms, noted_ms: records::now_ms() };
+    let l = Lost { parent: h.started.parent, name, agent: h.started.agent, title: h.started.title.clone(), result: s.result_path(h.sid), why, lost_ms, noted_ms: records::now_ms() };
     s.record(h.sid, Event::Lost(Box::new(l)));
 }
 
 /// Close helper `sid`, whose parent pane has had no agent, and tell the
 /// parent once it has one.  Its name is taken before its pane goes.  A
 /// pane still there after the close stays a helper, nothing is told,
-/// and the close comes back as this job.
+/// and the close comes back as this job.  The loss is written down
+/// before the stop, so the sweep after the stop keeps its result.
 pub(super) fn lose(s: &Arc<Shared>, sid: u64) {
     let Some(h) = s.table().map.get(&sid).cloned() else { return };
     let name = full_name(sid, &crate::observe::shared().fresh(crate::observe::INTERVAL));
     s.lock().losing.insert(sid);
-    if !super::close::close(s, sid) {
+    if !super::close::close_then(s, sid, || note(s, &h, name, Why::NoAgent, records::now_ms())) {
         return;
     }
-    note(s, &h, name, Why::NoAgent, records::now_ms());
     tell(s, sid);
 }
 
@@ -204,18 +199,15 @@ pub(super) fn text(l: &Lost, result: Option<&str>) -> String {
         Why::NoAgent => format!("was closed at {}: your pane had had no agent for 10 minutes.", when(l.lost_ms)),
     };
     let mut out = format!("{NOTICE_HEAD} Helper \"{name}\" ({}{titled}) {what}\n", l.agent.as_str());
-    let path = l.result.display();
+    // pasted even when it reached the parent before: the file goes once
+    // this notice is delivered
     match result {
-        // a result that reached the parent is not pasted again
-        Some(r) if !l.told_sha.is_empty() && notify::sha(r) == l.told_sha => {
-            out.push_str(&format!("Its result reached you before and is unchanged; it is in {path}.\n"));
-        }
         Some(r) => {
-            out.push_str(&format!("Its result file ({path}) as it was left:\n"));
+            out.push_str("Its result file as it was left:\n");
             out.push_str(&marspot_peer::control::screen::wrap_result(&name, r));
             out.push('\n');
         }
-        None => out.push_str(&format!("It had written no result ({path}).\n")),
+        None => out.push_str("It had written no result.\n"),
     }
     out.push_str("Its pane is closed. To go on, start a new helper with HelperStart (resume: \"last\" continues the agent's last conversation in that directory).\n");
     out.push_str(marspot_peer::notice::TRAILER);

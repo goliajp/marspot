@@ -146,9 +146,10 @@ impl Undelivered {
 
     /// [`Self::keep`], with the notice put out to make room for it, of
     /// the helper it is for: past [`CAP`] of its kind, the most tried
-    /// other notice goes, or the loss that is given up soonest.  A
-    /// loss, which waits a day and is tried at each new program in
-    /// front, never makes way for another notice.
+    /// other notice goes, or the loss that is given up soonest, which is
+    /// `n` itself when it gives up sooner than every one held.  A loss,
+    /// which waits a day and is tried at each new program in front,
+    /// never makes way for another notice.
     pub fn keep_evicting(&mut self, sid: u64, n: Notice) -> (bool, Option<(u64, Notice)>) {
         if n.spent() {
             self.map.remove(&sid);
@@ -159,6 +160,10 @@ impl Undelivered {
         let mut evicted = None;
         if kind.clone().count() >= CAP {
             let out = if loss { kind.min_by_key(|(_, o)| o.keep_until) } else { kind.max_by_key(|(_, o)| o.tries) };
+            if loss && out.is_some_and(|(_, o)| n.keep_until < o.keep_until) {
+                self.map.remove(&sid);
+                return (false, Some((sid, n)));
+            }
             let out = out.map(|(k, _)| *k);
             evicted = out.and_then(|k| Some((k, self.map.remove(&k)?)));
         }

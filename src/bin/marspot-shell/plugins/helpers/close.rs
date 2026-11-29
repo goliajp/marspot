@@ -20,6 +20,12 @@ const CLOSE_RETRY_MAX: Duration = Duration::from_secs(600);
 /// pane still there when that runs out, or when the close fails, stays
 /// a helper and is tried again later.
 pub(super) fn close(s: &Arc<Shared>, sid: u64) -> bool {
+    close_then(s, sid, || {})
+}
+
+/// [`close`], with `closed` run once the pane went and before its stop
+/// is written down.
+pub(super) fn close_then(s: &Arc<Shared>, sid: u64, closed: impl FnOnce()) -> bool {
     let epoch = s.epoch();
     let until = Instant::now() + Duration::from_secs(60);
     let failed = loop {
@@ -38,6 +44,7 @@ pub(super) fn close(s: &Arc<Shared>, sid: u64) -> bool {
         retry_close_later(s, sid, &why);
         return false;
     }
+    closed();
     s.record(sid, Event::Stopped { exited: false });
     s.sweep_dirs();
     true
