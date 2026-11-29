@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.987"  # a codex switch asks codex to quit with Ctrl-C before it signals it, and logs how it ended
+shell   = "0.7.988"  # the codex quit keys are skipped while the terminal would turn them into SIGINT or a turn runs
 core    = "0.12.829"  # a pane the core finds in a window is recycled whatever close was asked; helper panel row Close closes a child in a window
 session = "0.11.503"  # the line guard repairs on past a program that puts back the damaged settings it saved

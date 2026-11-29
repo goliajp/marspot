@@ -5,6 +5,13 @@
 //! it; one ended by a signal may leave it raw, and one that catches the
 //! signal and exits non-zero does the same.  So the quit is asked for
 //! first, and the signal is what happens when it does not take.
+//!
+//! The keys are only typed at a program that reads them as keys: with
+//! the terminal's ISIG on, the line discipline turns a Ctrl-C into a
+//! SIGINT to the whole foreground group instead (a program still
+//! starting, already exiting, or one that has handed the terminal to an
+//! editor).  And not at a program its script knows to be busy, where
+//! they end nothing and only spend the wait.
 
 use std::time::Duration;
 
@@ -13,6 +20,10 @@ use marspot::pidtree::{ProcId, SignalError};
 use super::exit_watch::{self, ExitWatch};
 use super::{front, OpOutcome, OpRunner, Step, StepKind, Typed};
 use crate::plugins::{LogLevel, PaneSessionHost};
+
+/// Whether pane `sid`'s program `target` is busy with work the quit keys
+/// would not end.
+pub type BusyFn = fn(sid: u64, target: ProcId) -> bool;
 
 /// Keys that make a program end itself, typed before any signal.
 #[derive(Clone, Debug)]
@@ -23,6 +34,8 @@ pub struct QuitFirst {
     pub keys: Vec<u8>,
     /// How long the program has to exit before the signal goes.
     pub wait: Duration,
+    /// Asked right before the keys; busy means the signal goes at once.
+    pub busy: Option<BusyFn>,
 }
 
 impl Step {
@@ -30,19 +43,37 @@ impl Step {
     /// signal and its escalation follow only if it is still there.
     pub fn quit_first(mut self, shell: i32, keys: Vec<u8>, wait: Duration) -> Self {
         if let StepKind::Terminate { quit, .. } = &mut self.kind {
-            *quit = Some(QuitFirst { shell, keys, wait });
+            *quit = Some(QuitFirst { shell, keys, wait, busy: None });
             self.timeout = self.timeout.map(|t| t + wait);
+        }
+        self
+    }
+
+    /// Skip the quit keys when `busy` says so at the moment they would go.
+    pub fn quit_unless_busy(mut self, busy: BusyFn) -> Self {
+        if let StepKind::Terminate { quit: Some(q), .. } = &mut self.kind {
+            q.busy = Some(busy);
         }
         self
     }
 }
 
+/// What became of the quit keys.
+enum Asked {
+    /// Typed, this long after the step began.
+    Typed(Duration),
+    /// Not typed, on purpose: `isig`, `tty_unknown` or `busy`.
+    Skipped(&'static str),
+    /// Not typed: the program was not the one holding the terminal.
+    NotInFront(String),
+    /// The script named no keys.
+    NoKeys,
+}
+
 /// How far the terminate step at `step` has got.
 pub(super) struct Ending {
     step: usize,
-    /// When the quit keys went out, from the step's start; why they did
-    /// not when the script asked for them.
-    asked: Result<Duration, String>,
+    asked: Asked,
     /// When the signal went out; and whether the escalation has.
     signalled: Option<Duration>,
     escalated: bool,
@@ -74,8 +105,8 @@ impl OpRunner {
         if !matches!(&self.ending, Some(e) if e.step == self.at) {
             let watch = self.env.watch_exit(target);
             let asked = match quit {
-                Some(q) => self.ask_to_quit(host, target, q).map(|()| elapsed),
-                None => Err(String::new()),
+                Some(q) => self.ask_to_quit(host, target, q, elapsed),
+                None => Asked::NoKeys,
             };
             self.ending = Some(Ending { step: self.at, asked, signalled: None, escalated: false, watch, gone_at: None });
         }
@@ -87,7 +118,7 @@ impl OpRunner {
         // re-verified on every send: the escalation can come seconds after the decision
         let due = match e.signalled {
             None => match &e.asked {
-                Ok(at) if elapsed < *at + wait => None,
+                Asked::Typed(at) if elapsed < *at + wait => None,
                 _ => Some(signal),
             },
             Some(at) if !e.escalated => escalate.filter(|(after, _)| elapsed >= at + *after).map(|(_, s)| s),
@@ -136,31 +167,54 @@ impl OpRunner {
         true
     }
 
-    /// Type the quit keys if the program is the one holding the shell's
-    /// terminal; why not otherwise.
-    fn ask_to_quit(&self, host: &dyn PaneSessionHost, target: ProcId, q: &QuitFirst) -> Result<(), String> {
+    /// Type the quit keys if the program holds the shell's terminal,
+    /// reads them as keys and is not busy; say what was done.
+    fn ask_to_quit(&self, host: &dyn PaneSessionHost, target: ProcId, q: &QuitFirst, elapsed: Duration) -> Asked {
         match self.env.front(q.shell) {
             front::Front::Program { pid, .. } if pid == target.pid && self.env.pid_alive(target) => {}
-            other => return Err(format!("{other:?}").replace(' ', "_")),
+            other => return Asked::NotInFront(format!("{other:?}").replace(' ', "_")),
         }
-        self.type_into(host, Typed::Bytes(&q.keys))
+        let sid = host.shelld_session_id();
+        let flags = front::local_flags(q.shell);
+        let skip = if q.busy.is_some_and(|busy| busy(sid, target)) {
+            Some("busy")
+        } else {
+            match flags {
+                None => Some("tty_unknown"),
+                Some(f) if f & libc::ISIG != 0 => Some("isig"),
+                Some(_) => None,
+            }
+        };
+        if let Some(why) = skip {
+            let lflag = flags.map_or_else(|| "unknown".into(), |f| format!("{f:#x}"));
+            host.log(LogLevel::Info, &format!("{}.quit_skipped", self.op.name), &format!("pane {sid} pid {} reason={why} lflag={lflag}", target.pid));
+            return Asked::Skipped(why);
+        }
+        match self.type_into(host, Typed::Bytes(&q.keys)) {
+            Ok(()) => Asked::Typed(elapsed),
+            Err(why) => Asked::NotInFront(why.replace(' ', "_")),
+        }
     }
 
     /// The program is gone: say how, and drop what it left switched on.
     fn ended(&mut self, host: &dyn PaneSessionHost, signal: i32, escalate: Option<(Duration, i32)>, elapsed: Duration) {
         let sid = host.shelld_session_id();
         let Some(e) = self.ending.as_mut() else { return };
-        let path = match (&e.asked, e.signalled, e.escalated) {
-            (_, Some(_), true) => signal_word(escalate.map_or(signal, |(_, s)| s)),
-            (_, Some(_), false) => signal_word(signal),
-            (Ok(_), None, _) => "quit".into(),
-            (Err(_), None, _) => "gone".into(),
+        let sent = match (e.signalled, e.escalated) {
+            (Some(_), true) => Some(signal_word(escalate.map_or(signal, |(_, s)| s))),
+            (Some(_), false) => Some(signal_word(signal)),
+            (None, _) => None,
+        };
+        let path = match (&e.asked, sent) {
+            (Asked::Skipped(why), Some(sig)) => format!("signal reason={why} signal={sig}"),
+            (Asked::Skipped(why), None) => format!("gone reason={why}"),
+            (_, Some(sig)) => sig,
+            (Asked::Typed(_), None) => "quit".into(),
+            (_, None) => "gone".into(),
         };
         let status = exit_watch::describe(e.watch.as_mut().and_then(ExitWatch::status));
         let mut line = format!("pane {sid} path={path} exit={status} after_ms={}", elapsed.as_millis());
-        if let Err(why) = &e.asked
-            && !why.is_empty()
-        {
+        if let Asked::NotInFront(why) = &e.asked {
             line.push_str(&format!(" quit_not_typed={why}"));
         }
         e.watch = None;

@@ -21,6 +21,9 @@ pub(crate) struct ThreadView {
     /// prompt waiting.  Only known for a thread this worker subscribed
     /// to; an unsubscribed one hears no status and reads as not idle.
     pub idle: bool,
+    /// The daemon said a turn started and has not said it ended.  Kept
+    /// as last heard once the worker unsubscribes, as a switch does.
+    pub turn_running: bool,
     /// How its last turns ended, as the daemon said.
     pub ends: TurnEnds,
 }
@@ -44,7 +47,7 @@ impl Worker {
             .iter()
             .map(|(sid, b)| {
                 let idle = b.subscribed && b.record.status == Status::Idle && b.active_turn.is_none();
-                (*sid, ThreadView { codex: b.codex, home: b.home.clone(), thread: b.thread.clone(), idle, ends: b.replies.ends.clone() })
+                (*sid, ThreadView { codex: b.codex, home: b.home.clone(), thread: b.thread.clone(), idle, turn_running: b.active_turn.is_some(), ends: b.replies.ends.clone() })
             })
             .collect();
         publish_threads(views);

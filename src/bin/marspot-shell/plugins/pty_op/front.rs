@@ -79,6 +79,43 @@ pub fn program_in_front(shell: i32, pred: fn(&pidtree::ProcRow) -> bool) -> Opti
     None
 }
 
+/// The local-mode flags (`c_lflag`) of `shell`'s terminal now; None when
+/// the shell is gone, has no terminal, or its settings cannot be read.
+///
+/// Read through the terminal's own device, opened so it becomes nobody's
+/// controlling terminal: the session process holds the other end, and
+/// asking it would be a round trip for one word.
+pub fn local_flags(shell: i32) -> Option<libc::tcflag_t> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    unsafe extern "C" {
+        // the thread-safe form; `devname` answers into a shared buffer
+        fn devname_r(dev: libc::dev_t, kind: libc::mode_t, buf: *mut libc::c_char, len: libc::c_int) -> *mut libc::c_char;
+    }
+    let dev = pidtree::proc_row(shell)?.tty_dev;
+    if dev == 0 {
+        return None;
+    }
+    let mut buf = [0 as libc::c_char; 64];
+    // SAFETY: the buffer is writable for the length given
+    let name = unsafe { devname_r(dev as libc::dev_t, libc::S_IFCHR, buf.as_mut_ptr(), buf.len() as libc::c_int) };
+    if name.is_null() {
+        return None;
+    }
+    // SAFETY: non-null, so a NUL-terminated name in `buf` or a constant of devname_r's
+    let name = unsafe { std::ffi::CStr::from_ptr(name) }.to_str().ok()?;
+    let tty = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK)
+        .open(format!("/dev/{name}"))
+        .ok()?;
+    // SAFETY: an all-zero termios is a valid value for tcgetattr to fill
+    let mut t: libc::termios = unsafe { std::mem::zeroed() };
+    // SAFETY: tcgetattr on a descriptor of that terminal, open until the end of this function
+    (unsafe { libc::tcgetattr(tty.as_raw_fd(), &mut t) } == 0).then_some(t.c_lflag)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -167,5 +204,20 @@ pub(crate) mod tests {
     #[test]
     fn a_gone_shell_holds_nothing() {
         assert!(matches!(of(i32::MAX), Front::Unknown(_)));
+        assert_eq!(local_flags(i32::MAX), None);
+    }
+
+    #[test]
+    fn the_terminal_flags_are_read_as_its_program_set_them() {
+        let (mut sh, mut m) = shell_on_a_pty();
+        let pid = sh.id() as i32;
+        let isig = |want: bool| wait_for(|| local_flags(pid).is_some_and(|f| (f & libc::ISIG != 0) == want));
+        let on = isig(true);
+        std::io::Write::write_all(&mut m, b"stty -isig; /bin/sleep 30\n").unwrap();
+        let off = isig(false);
+        let _ = sh.kill();
+        let _ = sh.wait();
+        assert!(on, "a fresh terminal turns ^C into a signal");
+        assert!(off, "`stty -isig` is seen");
     }
 }

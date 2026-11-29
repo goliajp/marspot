@@ -178,7 +178,8 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
         .step(
             pty_op::Step::terminate(pane.codex, libc::SIGTERM)
                 .escalate_after(Duration::from_secs(3), libc::SIGKILL)
-                .quit_first(pane.shell_pid, QUIT_KEYS.to_vec(), QUIT_WAIT),
+                .quit_first(pane.shell_pid, QUIT_KEYS.to_vec(), QUIT_WAIT)
+                .quit_unless_busy(turn_running),
         );
     if let Some((gone, job)) = carry.release {
         // the worker decides at its own deadline, counted from the call;
@@ -216,6 +217,13 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
 /// second Ctrl-C dismisses that, and the signal follows the wait.
 const QUIT_KEYS: &[u8] = b"\x03\x03";
 const QUIT_WAIT: Duration = Duration::from_secs(10);
+
+/// A turn is running on pane `sid`'s thread, as peerbus last heard: the
+/// keys would only bring up codex's "task is still running" choice, so
+/// the signal goes without the wait.
+pub(super) fn turn_running(sid: u64, codex: pidtree::ProcId) -> bool {
+    crate::plugins::peerbus::threads().get(&sid).is_some_and(|v| v.codex == codex && v.turn_running)
+}
 
 /// The steps of a switch that start and await the old home's release.
 pub(super) const RELEASE_CLOCK: &str = "release_clock";
@@ -296,6 +304,12 @@ mod profile_menu_tests {
         });
         let quit = quit.expect("the running codex is asked to quit, then signalled");
         assert_eq!((quit.shell, quit.keys.as_slice(), quit.wait), (4200, &b"\x03\x03"[..], std::time::Duration::from_secs(10)));
+        let busy = quit.busy.expect("a running turn skips the keys");
+        let view = |turn_running: bool| crate::plugins::peerbus::ThreadView { codex: pane(1).codex, home: "/h".into(), thread: THREAD.into(), idle: !turn_running, turn_running, ends: Default::default() };
+        crate::plugins::peerbus::publish_threads([(7, view(true))].into());
+        assert!(busy(7, pane(1).codex) && !busy(8, pane(1).codex), "the pane's own thread, by session");
+        crate::plugins::peerbus::publish_threads([(7, view(false))].into());
+        assert!(!busy(7, pane(1).codex));
         let kinds: Vec<&str> = op.steps.iter().map(|s| s.label).collect();
         let at = |l: &str| kinds.iter().position(|k| *k == l).unwrap();
         assert!(at("capture_composer") < at("terminate"), "the draft is read before the keys clear it: {kinds:?}");

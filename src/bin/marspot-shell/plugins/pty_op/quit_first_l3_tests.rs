@@ -1,13 +1,15 @@
 //! A terminate step with a quit, against real session processes and a
-//! raw-mode stand-in at the shell's prompt: one that ends on the keys,
-//! one that ignores them and dies on the signal, and one that ignores
-//! both and is killed.
+//! stand-in at the shell's prompt: one that ends on the keys, one that
+//! ignores them and dies on the signal, one that ignores both and is
+//! killed; and the keys left out for a terminal that would turn them
+//! into SIGINT, or a program said to be busy.
 
 use std::fs;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use super::terminate::BusyFn;
 use super::{front, OpEnv, OpOutcome, OpRunner, PtyIo, PtyOp, RealEnv, Step};
 use crate::plugins::l3_support_tests::{spawn_l3, until, Proxy, Root};
 use crate::plugins::{EndReason, LogLevel, PaneSession, PaneSessionHost};
@@ -16,12 +18,15 @@ use marspot_term::test_env::EnvGuard;
 /// The terminal raw, as a full-screen program keeps it, so Ctrl-C is a
 /// byte it reads and not a signal.  `quits` ends on two of them;
 /// `stubborn` ignores them; `deaf` ignores them and SIGTERM too.
+/// `cooked` keeps ISIG on, so a Ctrl-C reaches it as SIGINT, and exits
+/// 7 on one.
 const STANDIN: &str = r#"#!/usr/bin/perl
 my $mode = shift;
 my $saved = `stty -g`;
 chomp $saved;
-system("stty raw -echo");
+system($mode eq 'cooked' ? "stty -icanon -echo" : "stty raw -echo");
 $SIG{TERM} = 'IGNORE' if $mode eq 'deaf';
+$SIG{INT} = sub { system("stty $saved"); exit 7 } if $mode eq 'cooked';
 $| = 1;
 print "STANDIN-READY\r\n";
 my $n = 0;
@@ -55,7 +60,7 @@ impl PaneSessionHost for Pane {
 
 /// The stand-in in `mode` taken down by a quit-first terminate; its
 /// `ended` line and the run's outcome.
-fn take_down(mode: &str, n: u64, wait: Duration) -> Option<(String, Option<OpOutcome>)> {
+fn take_down(mode: &str, n: u64, wait: Duration, busy: Option<BusyFn>) -> Option<(String, Option<OpOutcome>)> {
     if std::env::var_os("MARSPOT_PTY_INTEGRATION").is_none() {
         eprintln!("SKIPPED: needs real session processes — set MARSPOT_PTY_INTEGRATION=1 (bin/test.sh does)");
         return None;
@@ -77,17 +82,19 @@ fn take_down(mode: &str, n: u64, wait: Duration) -> Option<(String, Option<OpOut
     let io: Arc<dyn PtyIo> = Arc::new(Proxy::of(&l3));
     io.send(sid, format!("{} {mode}\r", script.display()).as_bytes()).unwrap();
     let env = RealEnv::new(Arc::clone(&io));
-    until("the stand-in to be raw", || {
+    until("the stand-in to have set its terminal", || {
         let tail = env.output_tail(sid, 64 * 1024);
-        tail.windows(15).any(|w| w == b"STANDIN-READY\r\n").then_some(())
+        tail.windows(13).any(|w| w == b"STANDIN-READY").then_some(())
     });
     let target = until("the stand-in in front", || front::program_in_front(shell_pid, |_| true));
 
-    let op = PtyOp::new("test.quit").step(
-        Step::terminate(target, libc::SIGTERM)
-            .escalate_after(Duration::from_millis(500), libc::SIGKILL)
-            .quit_first(shell_pid, b"\x03\x03".to_vec(), wait),
-    );
+    let step = Step::terminate(target, libc::SIGTERM)
+        .escalate_after(Duration::from_millis(500), libc::SIGKILL)
+        .quit_first(shell_pid, b"\x03\x03".to_vec(), wait);
+    let op = PtyOp::new("test.quit").step(match busy {
+        Some(b) => step.quit_unless_busy(b),
+        None => step,
+    });
     let out = Arc::new(Mutex::new(None));
     let sink = Arc::clone(&out);
     let mut run = OpRunner::new(op, Box::new(env)).on_finish(move |_, o| *sink.lock().unwrap() = Some(o.clone()));
@@ -116,7 +123,7 @@ fn ms(line: &str, field: &str) -> u64 {
 fn a_program_that_ends_on_the_keys_is_not_signalled() {
     // a long wait: on a loaded runner the stand-in may take a while to
     // read the keys, and the signal must not win the race
-    let Some((ended, outcome)) = take_down("quits", 1, Duration::from_secs(3)) else { return };
+    let Some((ended, outcome)) = take_down("quits", 1, Duration::from_secs(3), None) else { return };
     assert_eq!(outcome, Some(OpOutcome::Done));
     assert!(ended.contains("path=quit exit=0"), "{ended}");
     assert!(ms(&ended, "after_ms=") < 3000, "inside the wait: {ended}");
@@ -124,7 +131,7 @@ fn a_program_that_ends_on_the_keys_is_not_signalled() {
 
 #[test]
 fn a_program_that_ignores_the_keys_gets_the_signal_after_the_wait() {
-    let Some((ended, outcome)) = take_down("stubborn", 2, Duration::from_millis(400)) else { return };
+    let Some((ended, outcome)) = take_down("stubborn", 2, Duration::from_millis(400), None) else { return };
     assert_eq!(outcome, Some(OpOutcome::Done));
     assert!(ended.contains("path=sigterm exit=signal:15"), "{ended}");
     assert!(ms(&ended, "after_ms=") >= 400, "not before the wait was out: {ended}");
@@ -132,8 +139,35 @@ fn a_program_that_ignores_the_keys_gets_the_signal_after_the_wait() {
 
 #[test]
 fn a_program_that_ignores_the_keys_and_the_signal_is_killed() {
-    let Some((ended, outcome)) = take_down("deaf", 3, Duration::from_millis(400)) else { return };
+    let Some((ended, outcome)) = take_down("deaf", 3, Duration::from_millis(400), None) else { return };
     assert_eq!(outcome, Some(OpOutcome::Done));
     assert!(ended.contains("path=sigkill exit=signal:9"), "{ended}");
     assert!(ms(&ended, "after_ms=") >= 900, "the escalation counts from the signal: {ended}");
+}
+
+#[test]
+fn a_terminal_that_turns_the_keys_into_sigint_gets_the_signal_instead() {
+    // typed, the keys would be a SIGINT the stand-in exits 7 on
+    let Some((ended, outcome)) = take_down("cooked", 4, Duration::from_secs(3), None) else { return };
+    assert_eq!(outcome, Some(OpOutcome::Done));
+    assert!(ended.contains("path=signal reason=isig signal=sigterm exit=signal:15"), "{ended}");
+    assert!(ms(&ended, "after_ms=") < 3000, "without the wait: {ended}");
+}
+
+#[test]
+fn a_busy_program_gets_the_signal_without_the_keys() {
+    // typed, the keys would end it with exit 0
+    let busy: BusyFn = |_, _| true;
+    let Some((ended, outcome)) = take_down("quits", 5, Duration::from_secs(3), Some(busy)) else { return };
+    assert_eq!(outcome, Some(OpOutcome::Done));
+    assert!(ended.contains("path=signal reason=busy signal=sigterm exit=signal:15"), "{ended}");
+    assert!(ms(&ended, "after_ms=") < 3000, "without the wait: {ended}");
+}
+
+#[test]
+fn a_program_not_busy_is_still_asked_to_quit() {
+    let idle: BusyFn = |_, _| false;
+    let Some((ended, outcome)) = take_down("quits", 6, Duration::from_secs(3), Some(idle)) else { return };
+    assert_eq!(outcome, Some(OpOutcome::Done));
+    assert!(ended.contains("path=quit exit=0"), "{ended}");
 }
