@@ -21,20 +21,26 @@
 #   E2E_FEATURES=latency-trace bin/test-e2e-remote.sh measure-latency.sh
 #   REMOTE_NAME=my-tree bin/test-e2e-remote.sh     # a remote tree of its own
 #   E2E_EXCLUSIVE="test-session-ownership.sh" bin/test-e2e-remote.sh test-session-ownership.sh
-#                                                  # built under the shared hold, then
-#                                                  # run under the exclusive one
+#                                                  # one of the suites that must have the
+#                                                  # Dock to themselves: run under gui, and
+#                                                  # again alone under bench when another
+#                                                  # job's window showed up in its own
 #
 # The update suites sign their feed with a key generated for the run;
 # the build they test accepts it only with the `test-update-key` feature
 # on and a state dir set.
 #
 # Contract:
-#   - shares the host     : every suite holds the host's bench lock,
-#                           shared (`heavy`), so a measurement waits for
-#                           it; a measuring suite (is_measurement) takes
-#                           it exclusively, and `E2E_LOCK=bench` takes it
-#                           exclusively for every suite and builds inside
-#                           that hold
+#   - shares the host     : the build holds the host's bench lock shared
+#                           (`heavy`); each window suite takes `gui`, one
+#                           at a time per host beside heavy jobs, which a
+#                           measurement waits for; a measuring suite takes
+#                           `bench`, and `E2E_LOCK=bench` takes it for
+#                           every suite and builds inside that hold.  A
+#                           suite whose check in its gui hold could not be
+#                           read runs once more alone under `bench`; one
+#                           that gets no such hold in time is UNDECIDED
+#                           (bin/_e2e-lock-kind.sh)
 #   - not beside our own  : a suite starts only while no other job of
 #                           ours holds the host's lock (run_held), waited
 #                           for up to E2E_MAX_WAIT; the Dock may hold as
@@ -53,8 +59,9 @@
 #   - honest              : exits 1 when any suite failed; 3 when none
 #                           failed but a measuring suite was read next
 #                           to other work or never got the exclusive
-#                           lock, which is neither a pass nor a
-#                           regression: take it again on a quiet host
+#                           lock, or a solo rerun is UNDECIDED, which is
+#                           neither a pass nor a regression: take it again
+#                           on a quiet host
 set -euo pipefail
 
 DEFAULT_SUITES=(
@@ -144,7 +151,8 @@ if (( DEFAULT_RUN )); then
 fi
 # shellcheck source=bin/_lock-mark.sh
 source "$ROOT/bin/_lock-mark.sh"
-# a hold's note in `bench-lock status`: ours, lasting E2E_UNTIL or its limit
+# the build's note in `bench-lock status`: ours, lasting E2E_UNTIL or its
+# limit (a suite's is suite_until's)
 until_for() { lock_until "${E2E_UNTIL:-$1}" e2e "$REMOTE_NAME"; }
 MOST=() # each suite's Dock tile maximum, read only here, before the copy
 for suite in "${SUITES[@]}"; do
@@ -166,6 +174,10 @@ echo "$$" > "$LOCK_LOCAL/pid"
 source "$ROOT/bin/_e2e-remote-lib.sh"
 # shellcheck source=bin/_e2e-host-share.sh
 source "$ROOT/bin/_e2e-host-share.sh"
+# shellcheck source=bin/_e2e-lock-kind.sh
+source "$ROOT/bin/_e2e-lock-kind.sh"
+# shellcheck source=bin/_e2e-attempt.sh
+source "$ROOT/bin/_e2e-attempt.sh"
 
 # Told to stop (Ctrl-C, a TERM, the terminal or ssh going away): stop
 # the suite running now, clean its sandbox, and start no other.
@@ -228,39 +240,15 @@ for suite in "${SUITES[@]}"; do
   i=$((i + 1))
   echo
   echo "════ $suite on $HOST ════"
-  if [[ ${E2E_LOCK:-heavy} == bench ]]; then
-    lock="bench --max-wait $MAX_WAIT $(until_for $((BUILD_TIMEOUT + SUITE_TIMEOUT)))"
-    run="bin/_build_then.sh $BUILD_TIMEOUT $SUITE_TIMEOUT ${E2E_FEATURES:--} $suite"
-  elif is_measurement "$suite" || [[ " ${E2E_EXCLUSIVE:-} " == *" $suite "* ]]; then
-    # built above already; a reading taken next to other heavy work
-    # would only ever come back busy, and a suite named in E2E_EXCLUSIVE
-    # needs a Dock no other job of the host's lock shares
-    lock="bench --max-wait $MAX_WAIT $(until_for "$SUITE_TIMEOUT")"
-    run="bin/_bounded.sh $SUITE_TIMEOUT bin/$suite"
-  else
-    lock="heavy --max-wait $MAX_WAIT $(until_for "$SUITE_TIMEOUT")"
-    run="bin/_bounded.sh $SUITE_TIMEOUT bin/$suite"
-  fi
-  # Short: the session sockets live under it and sun_path is 104 bytes.
-  current_sd="/tmp/msp-e2e-$RUN_ID-$i"
-  # the suite's scratch goes under the same prefix (dev_tmp), which is
-  # all check_leftovers looks at besides the remote tree
-  suite_env=" E2E_TMP=$current_sd-"
-  # A window suite serves the recorded toolbar icons instead of starting
-  # a drawer (one app registration less per launch); a measurement reads
-  # the app as it ships.
-  if [[ $suite == test-* ]] && ! is_measurement "$suite"; then
-    suite_env+=" MARSPOT_TEST_ICON_MASKS=\$PWD/tests/fixtures/appkit/icon-masks.bin"
-  fi
-  keeps_dock_tile "$suite" || suite_env+=" MARSPOT_TEST_NO_DOCK=1"
-  # a measure-active run that timed out can leave iTerm2 up: quit it and
-  # SIGTERM the pids the run wrote down (a no-op when it cleaned up)
-  pre_clean=""
-  [[ $suite == measure-active.sh ]] && pre_clean="bin/_active_iterm.sh close $current_sd/iterm.pids; "
+  # gui, or bench for a measurement (bin/_e2e-lock-kind.sh)
+  suite_lock "$suite"
+  rerun=0
   start=$(date +%s)
-  # the suite, its cleanup and the leftover check, all in one hold, taken
-  # only while no other job of ours holds the lock (sets suite_rc)
-  run_held "$(locked_cmd "$current_sd" "$lock" "$run" "$pre_clean" "$suite_env$fwd" "${MOST[i - 1]}")"
+  run_suite "$suite" "/tmp/msp-e2e-$RUN_ID-$i" "${MOST[i - 1]}"
+  if wants_rerun "$suite" "$lock" "$left_rc" "$left_ls"; then
+    start=$(date +%s)
+    rerun_alone "$suite" "/tmp/msp-e2e-$RUN_ID-${i}r" "${MOST[i - 1]}"
+  fi
   if (( suite_rc == OWN_JOB_RC )); then
     echo "FAIL: $suite not started: a job of ours held $HOST's lock for ${MAX_WAIT}s; starting no other suite" >&2
     results+=("FAIL  $suite  (not started: a job of ours held $HOST's lock)")
@@ -269,31 +257,14 @@ for suite in "${SUITES[@]}"; do
     break
   fi
   secs=$(( $(date +%s) - start ))
-  # for a stopped run, which skipped both inside the hold
-  if [[ $suite == measure-active.sh ]]; then
-    remote_gui "cd ~/$REMOTE_DIR && bin/_active_iterm.sh close $current_sd/iterm.pids" || true
-  fi
-  reap_sandbox "$current_sd"
-  # nothing a suite opened may outlive it: the check made inside the hold
-  left_rc=0
-  left_ls="$(read_clean "$current_sd")" || left_rc=$?
-  # the suite's own status, where the hold's command gave the check's
-  if [[ $left_ls =~ (^|$'\n')suite_rc=([0-9]+) ]]; then
-    suite_rc=${BASH_REMATCH[2]}
-  fi
-  left_why=""
-  # the Dock's lines are shown on a pass too: what a suite did to it is read here and nowhere else
-  (( left_rc != 0 )) || grep -E '^dock' <<<"$left_ls" | sed 's/^/    /' || true
-  if (( left_rc != 0 )); then
-    echo "  runner after $suite:"
-    printf '%s\n' "$left_ls" | sed 's/^/    /'
-    case $left_rc in
-      4) left_why="left something on $HOST (Dock tile, app record or TCC request)" ;;
-      *) left_why="what $HOST has left could not be read" ;;
-    esac
-    # never restarted from here: the runner's console is devops's to restore
-    [[ $left_ls != *$'\n'restore:* ]] \
-      || echo "==> the Dock on $HOST keeps a tile $suite left; ask devops to run: devops console restore $HOST" >&2
+  if (( rerun && suite_rc == 75 )); then
+    # neither clean nor left: taken again in the next round
+    echo "==> UNDECIDED  $suite: its solo rerun got no bench hold of $HOST within 1800s"
+    results+=("UNDECIDED  $suite  (first run unreadable; the solo rerun got no bench hold)")
+    drop_sandbox "$current_sd"
+    current_sd=""
+    unmeasured=1
+    continue
   fi
   # a suite that records readings leaves them in the remote tree, which
   # nothing else copies back
@@ -306,6 +277,7 @@ for suite in "${SUITES[@]}"; do
     scp -q "${SSH_CLEANUP[@]}" "${HOST}:${REMOTE_DIR}/bench/results/active-*.json" "$ROOT/bench/results/" </dev/null || true
   fi
   record_result
+  (( rerun )) && results[${#results[@]} - 1]+="  (solo rerun under bench: the first run was unreadable)"
   current_sd=""
   if (( left_rc != 0 )) && ! stopped_from_outside "$suite_rc"; then
     echo "==> $suite $left_why; starting no other suite" >&2
