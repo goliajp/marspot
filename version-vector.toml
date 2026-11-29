@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1020"  # the state table lists plugins/kept/touched.tsv
+shell   = "0.7.1021"  # a kept pane can be opened again from the shell's own threads; pane.keep knocks on the loop
 core    = "0.12.833"  # a kept pane asks once before it closes and, closed, is kept no longer; the sidebar rings a kept pane whose agent does not run
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

@@ -33,15 +33,19 @@ fn pane_control_a_kept_pane_is_written_listed_and_taken_out() {
     assert_eq!(no_agent.code, ErrorCode::BadRequest, "no agent runs there and none was named");
 
     ops_name::set(&mut conn, &c, "self", Some("finance")).unwrap();
+    let before = ops_keep::changes();
     let v = ops_keep::keep(&mut conn, &c, &args("self", false, Some(AgentKind::Codex))).unwrap();
+    assert!(ops_keep::changes() > before, "a keep is a change the keeper is woken for");
     assert_eq!((v.str_at("agent"), v.str_at("cwd")), (Some("codex"), Some("/w/roles/finance")));
     let rows = marspot_term::kept_panes::read();
     assert_eq!(rows.len(), 1);
     assert_eq!((rows[0].name.as_deref(), rows[0].sid, rows[0].model.as_deref()), (Some("finance"), Some(5201), Some("gpt-5.5")));
     assert_eq!(kept_in_list(&ops_read::list(&conn, &c), 5201), Some(true));
 
+    let before = ops_keep::changes();
     ops_keep::keep(&mut conn, &c, &args("5201", true, None)).unwrap();
     assert!(marspot_term::kept_panes::read().is_empty());
+    assert!(ops_keep::changes() > before, "and so is taking it out");
     assert_eq!(kept_in_list(&ops_read::list(&conn, &c), 5201), Some(false));
     assert_eq!(ops_keep::keep(&mut conn, &c, &args("5201", true, None)).unwrap_err().code, ErrorCode::NoSuchPane);
 

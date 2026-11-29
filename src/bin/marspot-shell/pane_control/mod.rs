@@ -36,7 +36,7 @@ mod limits;
 pub(crate) mod mainloop;
 pub(crate) mod names;
 mod ops_input;
-mod ops_keep;
+pub(crate) mod ops_keep;
 mod ops_name;
 mod ops_pane;
 mod ops_parent;
