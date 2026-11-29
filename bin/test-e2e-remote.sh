@@ -70,6 +70,7 @@ DEFAULT_SUITES=(
   test-all-shells-exit.sh
   test-multi-window.sh
   test-panel-behaviour.sh
+  test-sidebar-marks.sh
   test-pane-new-window.sh
   test-commands.sh
   test-theme-switch.sh
