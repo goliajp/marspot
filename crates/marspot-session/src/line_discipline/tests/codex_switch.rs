@@ -105,7 +105,13 @@ fn update(s: &mut LocalSession, d: &Dir) {
 
 /// The switch, then the program's farewell, then a command at the
 /// prompt after it: all from column 0.
-fn switched(id: u64, updated: bool, stall: bool) {
+///
+/// `busy`: the session reads output but looks at nothing for a while
+/// after Enter, and the program has saved what it was handed and gone
+/// raw before the first look. Holding the session's thread up instead
+/// holds the command up too: zsh hands its copy over with `TCSADRAIN`,
+/// which waits for the echo of the line to be read.
+fn switched(id: u64, updated: bool, busy: bool) {
     let _env = test_pane_env("/bin/zsh");
     let d = dir(id);
     let mut s = shell(id);
@@ -113,16 +119,22 @@ fn switched(id: u64, updated: bool, stall: bool) {
     if updated {
         update(&mut s, &d);
     }
-    if stall {
-        s.enter_stalls(Some(Duration::from_millis(150)));
+    if busy {
+        // long enough for a loaded runner to start the program and let it
+        // save its settings before the session's first look
+        s.enter_blind(Some(Duration::from_secs(2)));
     }
     switch(&mut s, &d);
-    s.enter_stalls(None);
+    s.enter_blind(None);
     let ok = quit(&mut s, &d);
     assert!(ok, "stacked, repairs {:?}:\n{}", s.line_repairs(), screen(&s));
-    assert!(handed_processing(&s), "it was handed output processing:\n{}", screen(&s));
+    assert_eq!(handed_processing(&s), !busy, "handed output processing unless it looked first:\n{}", screen(&s));
     s.write(b"/usr/bin/printf 'one\\ntwo\\n'\r").unwrap();
     assert!(pump_until(&mut s, |s| stacked(s, "one", "two") && at_prompt(s)), "the next command too:\n{}", screen(&s));
+    if busy {
+        // zsh copied what the program put back: the repair outlasts it
+        commands_until_the_repair_is_over(&mut s);
+    }
     assert_eq!(s.line_repairs(), (1, false));
 }
 
@@ -165,4 +177,51 @@ fn settings_asked_for_before_an_update_stay_after_a_switch() {
     assert!(!quit(&mut s, &d), "not stacked:\n{}", screen(&s));
     assert!(!handed_processing(&s), "it was handed what was asked for:\n{}", screen(&s));
     assert_eq!(s.line_repairs(), (0, false));
+}
+
+/// Saves the settings it was handed, then waits for `go` next to it;
+/// says whether output processing was on by then, puts back what it
+/// saved and prints three bare lines.
+const SAVES_FIRST: &str = r#"s=$(stty -g)
+printf '%s\n' "$s" > "$1/saved"
+while [ ! -e "$1/go" ]; do sleep 0.05; done
+if stty -a | grep -q -- -opost; then h=0; else h=1; fi
+stty "$s"
+printf 'HELD-OPOST-%s\r\n' "$h"
+printf 'bye1\nbye2\nbye3\n'
+"#;
+
+/// A program that saved the damaged settings before the session got to
+/// look -- a machine too busy to run the session until then -- is
+/// repaired while it runs, and puts back what it saved on its way out.
+/// zsh copies that when it ends: the repair goes on past it, and the
+/// command after it prints from column 0.
+#[test]
+fn a_program_that_saved_the_settings_before_the_repair_does_not_end_it() {
+    let _env = test_pane_env("/bin/zsh");
+    let d = dir(0xFC);
+    std::fs::write(d.0.join("saves.sh"), SAVES_FIRST).unwrap();
+    let mut s = shell(0xFC);
+    before(&mut s, &d);
+    std::fs::write(d.0.join("a-go"), b"").unwrap();
+    let shell = s.tty().1;
+    // SAFETY: tcgetpgrp on this test's own pty master.
+    let in_front = |s: &LocalSession| unsafe { libc::tcgetpgrp(s.tty().0) } == shell;
+    assert!(pump_until(&mut s, |s| in_front(s) && s.line_repairs().1), "the shell is back:\n{}", screen(&s));
+    s.enter_blind(Some(Duration::from_secs(2)));
+    s.write(format!("sh {0}/saves.sh {0}\r", d.0.display()).as_bytes()).unwrap();
+    let saved = d.0.join("saved");
+    assert!(pump_until(&mut s, |_| std::fs::read_to_string(&saved).is_ok_and(|t| t.ends_with('\n'))));
+    let text = std::fs::read_to_string(&saved).unwrap();
+    let oflag = text.split(':').find_map(|f| f.strip_prefix("oflag="));
+    let oflag = oflag.and_then(|h| libc::tcflag_t::from_str_radix(h, 16).ok());
+    assert_eq!(oflag.map(|o| o & libc::OPOST), Some(0), "it saved the damaged settings: {text}");
+    pump_for(&mut s, Duration::from_millis(400));
+    s.enter_blind(None);
+    assert!(quit(&mut s, &d), "stacked, repairs {:?}:\n{}", s.line_repairs(), screen(&s));
+    assert!(rows(&s).iter().any(|r| r.trim() == "HELD-OPOST-1"), "it was repaired while it ran:\n{}", screen(&s));
+    s.write(b"/usr/bin/printf 'one\\ntwo\\n'\r").unwrap();
+    assert!(pump_until(&mut s, |s| stacked(s, "one", "two") && at_prompt(s)), "the next command too:\n{}", screen(&s));
+    commands_until_the_repair_is_over(&mut s);
+    assert_eq!(s.line_repairs(), (1, false));
 }
