@@ -4,6 +4,45 @@ Notable changes for people using Marspot.
 
 Per-layer version numbers live in `version-vector.toml`.
 
+## 0.22.0
+
+- A helper started on a named model goes to an account that still has
+  that model left, after what the account's own panes will use; a
+  session on Opus can hand Fable work to a helper this way. A named
+  model is never swapped for another; a model filled in for you falls
+  back to the usual choice when no account has it. A helper can be given
+  a stop (`stop_at`), and by default stops before it eats into what the
+  account's other panes need.
+- `marspot-peer run --agent claude|codex --model M -- <command>` runs a
+  non-interactive command on an account that has that model left, keeps
+  one batch on one account, prints one line on stderr naming where it
+  landed (`--quiet` turns it off), exits 75 with the reason when no
+  account can take it, and otherwise passes the command's exit status
+  through.
+- A pane can be given a name of its own (`marspot-peer pane set PANE
+  --name NAME`, or when opening it), which other sessions can address it
+  by and which survives updates and restarts.
+- A pane can be kept (`marspot-peer pane keep PANE`): Marspot opens it
+  again in the same directory with the same agent when it is gone, asks
+  once before you close it, and marks it in the sidebar when its agent
+  is not running. Gemini and Kimi panes now get their last conversation
+  back after a restart, as Claude and Codex panes do.
+- When a helper is lost to a restart, or closed because its parent pane
+  had no agent for ten minutes, the session that started it is told,
+  with whatever result it had written.
+- After Codex quits, or after a Codex account switch, what Codex printed
+  on its way out and the next command's output start at the left edge
+  again, also on a busy machine, where a program restoring settings it
+  had saved earlier used to bring the stepped lines back.
+- A Codex account switch or refresh first asks Codex to quit with its
+  own keys and waits up to ten seconds before signalling it. It no
+  longer types those keys when Codex is not reading them raw or is in
+  the middle of a turn; it signals Codex directly instead.
+- Codex panes can be moved between accounts automatically; for now this
+  only records what it would do (`codex.allocation = dryrun`).
+- The account planner no longer sends a pane a switch notice for a move
+  it then postpones.
+
 ## 0.21.0
 
 - A planned account switch is now a timed restart: the session gets a
