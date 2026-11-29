@@ -583,6 +583,12 @@ mod tests {
             (self.pty.raw_master(), self.shell_pgrp())
         }
 
+        /// What a fresh image knows of the line after a swap, before
+        /// the manifest is read: nothing.
+        pub(crate) fn forget_line(&mut self) {
+            self.line = Default::default();
+        }
+
         /// Hold Enter up for this long before the line guard looks.
         pub(crate) fn enter_stalls(&mut self, stall: Option<Duration>) {
             self.line.enter_stalls = stall;

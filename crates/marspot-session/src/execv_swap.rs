@@ -83,6 +83,7 @@ pub(crate) fn do_l3_execv_swap(
     shadow: crate::shadow::ShadowCfg,
 ) -> std::io::Result<()> {
     let started = Instant::now();
+    let line = local.line_carried();
     let (master_fd, child_pid, terminal, cols, rows) = local.extract_for_handoff();
 
     // v5 LIVE snapshot (RFC-004 C.1 amendment): the TUI on this PTY
@@ -120,7 +121,7 @@ pub(crate) fn do_l3_execv_swap(
     let lock_fd = listener.dir_lock_fd();
     let manifest_path = handoff_manifest_path();
     let handoff = L3Handoff {
-        master_fd, child_pid, listen_fd, cols, rows, control_stream_fd, marks, shadow, socket,
+        master_fd, child_pid, listen_fd, cols, rows, control_stream_fd, marks, shadow, socket, line,
     };
     write_handoff_manifest(&handoff, &manifest_path)?;
 

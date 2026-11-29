@@ -30,4 +30,4 @@
 
 shell   = "0.7.986"  # the helper panel's Close on a row closes that pane, shown in a window or not
 core    = "0.12.829"  # a pane the core finds in a window is recycled whatever close was asked; helper panel row Close closes a child in a window
-session = "0.11.501"  # marspot-term: settings carry sched.credits (not used by session)
+session = "0.11.502"  # the line guard carries the flags it kept and owes across an update

@@ -61,6 +61,9 @@ pub(crate) struct L3Handoff {
     /// The socket the first image bound, which the last one removes and
     /// no other; not in a manifest from an image before it: none.
     pub(crate) socket: Option<crate::own_socket::SocketId>,
+    /// What the line guard knew; not in a manifest from an image
+    /// before it: nothing.
+    pub(crate) line: crate::line_discipline::Carried,
 }
 
 pub(crate) fn handoff_manifest_path() -> std::path::PathBuf {
@@ -99,6 +102,7 @@ pub(crate) fn write_handoff_manifest(h: &L3Handoff, path: &std::path::Path) -> s
     if let Some(s) = h.socket {
         body.push_str(&format!("socket_dev={}\nsocket_ino={}\n", s.dev, s.ino));
     }
+    h.line.write(&mut body);
     let tmp = path.with_extension("tsv.tmp");
     std::fs::write(&tmp, body)?;
     std::fs::rename(&tmp, path)?;
@@ -166,6 +170,7 @@ pub(crate) fn read_handoff_manifest(path: &std::path::Path) -> std::io::Result<L
         marks,
         shadow,
         socket,
+        line: crate::line_discipline::Carried::read(&fields),
     })
 }
 
@@ -233,6 +238,7 @@ mod tests {
             marks: crate::pane_ctl::Marks { pos: 123_456, ends: LatestEnds { any: Some((120_000, Some(1))), run: Some((110_000, Some(7))), hook: Some((120_000, Some(1))) }, input_start: Some(119_000) },
             shadow: crate::shadow::ShadowCfg::default(),
             socket: None,
+            line: Default::default(),
         }
     }
 

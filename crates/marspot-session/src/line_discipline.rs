@@ -10,10 +10,11 @@
 //! puts `ICANON` and `ECHO` back.
 //!
 //! The session sees the tty from the master side, when it looks: on
-//! output, and every millisecond for a moment after Enter. It keeps the flags the terminal had while the
-//! shell was last in front, and learns how each foreground job ended
-//! from kqueue (`NOTE_EXITSTATUS`, for the job's group leader). When
-//! the shell is back in front with flags missing:
+//! output, and every millisecond for a moment after Enter. It keeps the
+//! flags the terminal had while the shell was last in front, across
+//! updates too (`carry`), and learns how each foreground job ended from
+//! kqueue (`NOTE_EXITSTATUS`, for the job's group leader). When the
+//! shell is back in front with flags missing:
 //!
 //! - the leader exited 0: the change was asked for (`stty -opost`), and
 //!   is left alone;
@@ -88,9 +89,11 @@
 use std::os::fd::RawFd;
 use std::time::{Duration, Instant};
 
+pub use carry::Carried;
 use exits::Ending;
 use flags::{ALL, Flags, OUTPUT};
 
+mod carry;
 mod exits;
 mod flags;
 
@@ -243,16 +246,6 @@ impl LineGuard {
         self.look_owed
             || self.hot_until.is_some_and(|t| Instant::now() < t)
             || matches!(self.entered, Some(Entered::Waiting { since, .. }) if since.elapsed() < WAIT_POLL_FOR)
-    }
-
-    #[cfg(test)]
-    pub fn repairs(&self) -> u64 {
-        self.repairs
-    }
-
-    #[cfg(test)]
-    pub fn pending(&self) -> bool {
-        self.owed.is_some()
     }
 
     pub fn look(&mut self, master: RawFd, shell_pgrp: libc::pid_t, session_id: u64, delivered: bool) {
@@ -762,6 +755,7 @@ mod tests {
     }
 
     mod codex_exit;
+    mod codex_switch;
     mod measure;
 
     mod unseen {
