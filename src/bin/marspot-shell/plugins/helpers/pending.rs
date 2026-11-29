@@ -59,6 +59,8 @@ pub(super) struct Notice {
     /// A notice of a lost helper (`lost`): it waits for an agent in its
     /// parent pane until then, however often it is refused.
     pub keep_until: Option<u64>,
+    /// The class of the helper it is about, which it is sent from.
+    pub class: Option<marspot_peer::envelope::Mode>,
 }
 
 /// Whether `err` from a delivery means the pane's agent has no inbox

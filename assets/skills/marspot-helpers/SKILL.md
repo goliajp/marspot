@@ -39,7 +39,7 @@ HelperStart {agent: "codex", title: "review parser", task: "…"}
 its row under your pane). Optional: `cwd` (default: your pane's),
 `model`, `profile` (account number; default: any), `mode` (`auto`,
 the default, asks for permission as your pane does, never less; `ask` asks;
-flags go to its command line, refused if they ask less than your pane), `resume: "last"` (go on with
+flags pass only if known to keep it at or below your pane's class), `resume: "last"` (go on with
 the newest conversation in `cwd`), `budget_minutes` (default 30, at most 360;
 the helper is closed when it runs out), `name`,
 `isolation: "container"` (a Linux container that sees only `cwd`).

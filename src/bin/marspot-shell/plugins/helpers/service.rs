@@ -132,7 +132,7 @@ impl HelperService for Service {
         let a = late.as_ref().unwrap_or(a);
         let parent_name = port.full_name(parent);
         let caller = caller_kind::of(port);
-        let parent_class = port.front_of(parent).as_ref().and_then(launch::parent_class::of_front);
+        let parent_class = port.front_of(parent).as_ref().and_then(|f| launch::parent_class::of_front(f, parent));
         // refused here, before a pane opens, when above the parent's class
         let (mode, own, class) = launch::modes::resolve(a.agent, mode, parent_class, boxed.is_some())?;
         let (sid, name) = port.open_shadow(parent, &cwd)?;
@@ -152,6 +152,7 @@ impl HelperService for Service {
             conv: crate::plugins::peerbus::conversation_of(parent).map(|c| c.id),
             root: Some(self.0.root_over(parent)),
             stop_at: stop_at.map(|s| (s * 100.0).round() as u8),
+            class,
         };
         // written before anything runs in the pane: a shell started over
         // between the two would otherwise find an agent nobody accounts for

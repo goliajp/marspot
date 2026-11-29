@@ -190,9 +190,10 @@ fn helpers_account_change_is_where_it_runs_now() {
 fn helpers_command_line_words_and_claude_dirs() {
     let dir = Path::new("/st/helpers/42");
     let task = dir.join("task.md");
-    let flags = launch::mode_flags(AgentKind::Codex, "-s danger;rm *", dir, None).unwrap();
+    assert!(launch::mode_flags(AgentKind::Codex, "-s danger;rm *", dir, None).is_err(), "no such sandbox");
+    let flags = launch::mode_flags(AgentKind::Codex, "--add-dir /w;rm", dir, None).unwrap();
     let line = launch::run_script(AgentKind::Codex, &launch::test_account("/Users/x/.codex-profile-2"), Some("gpt 5"), &flags, false, &task).unwrap();
-    assert!(line.contains(" -m 'gpt 5' -s 'danger;rm' '*' -a on-request --add-dir /st/helpers/42 "), "{line}");
+    assert!(line.contains(" -m 'gpt 5' --add-dir '/w;rm' -a on-request -s workspace-write --add-dir /st/helpers/42 "), "{line}");
     assert_eq!(launch::claude_project_dir("/Users/x/my.repo_v2/a b"), "-Users-x-my-repo-v2-a-b");
     assert_eq!(launch::claude_project_dir("/private/tmp/claude-501/-Users-x"), "-private-tmp-claude-501--Users-x");
 }

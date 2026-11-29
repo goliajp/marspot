@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use marspot_peer::control::AgentKind;
+use marspot_peer::envelope::Mode;
 
 use super::pending::Notice;
 use super::table::{Event, Helper};
@@ -62,11 +63,13 @@ pub(super) struct Lost {
     pub lost_ms: u64,
     /// When marspot saw it (ms after the epoch).
     pub noted_ms: u64,
+    /// Its permission class, as it started; None: not known.
+    pub class: Option<Mode>,
 }
 
 impl Lost {
     pub fn kv(&self) -> Vec<(&'static str, String)> {
-        vec![
+        let mut v = vec![
             ("parent", self.parent.to_string()),
             ("name", self.name.clone()),
             ("agent", self.agent.as_str().into()),
@@ -75,7 +78,9 @@ impl Lost {
             ("why", self.why.as_str().into()),
             ("lost_ms", self.lost_ms.to_string()),
             ("noted_ms", self.noted_ms.to_string()),
-        ]
+        ];
+        v.extend(self.class.map(|c| ("class", c.as_str().to_string())));
+        v
     }
 
     pub fn of(get: &dyn Fn(&str) -> Option<String>) -> Option<Lost> {
@@ -88,6 +93,7 @@ impl Lost {
             why: Why::parse(&get("why")?)?,
             lost_ms: get("lost_ms")?.parse().ok()?,
             noted_ms: get("noted_ms")?.parse().ok()?,
+            class: get("class").as_deref().and_then(Mode::parse),
         })
     }
 }
@@ -117,7 +123,7 @@ pub(super) fn note(s: &Shared, h: &Helper, name: String, why: Why, lost_ms: u64)
     if !h.started.agent_caller() {
         return;
     }
-    let l = Lost { parent: h.started.parent, name, agent: h.started.agent, title: h.started.title.clone(), result: s.result_path(h.sid), why, lost_ms, noted_ms: records::now_ms() };
+    let l = Lost { parent: h.started.parent, name, agent: h.started.agent, title: h.started.title.clone(), result: s.result_path(h.sid), why, lost_ms, noted_ms: records::now_ms(), class: h.started.class };
     s.record(h.sid, Event::Lost(Box::new(l)));
 }
 
@@ -146,7 +152,7 @@ pub(super) fn tell(s: &Arc<Shared>, sid: u64) {
     }
     let result = notify::read_result(&l.result);
     let body = text(&l, result.as_deref());
-    send(s, sid, Notice { parent: l.parent, body, keep_until: Some(l.noted_ms + KEEP_MS), ..Notice::default() });
+    send(s, sid, Notice { parent: l.parent, body, class: l.class, keep_until: Some(l.noted_ms + KEEP_MS), ..Notice::default() });
 }
 
 /// The notice of lost helper `sid` went, or will not: written down,

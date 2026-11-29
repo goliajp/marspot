@@ -35,6 +35,7 @@ pub(super) fn started(parent: u64, caller: &str, agent: AgentKind) -> Started {
         conv: None,
         root: None,
         stop_at: None,
+        class: Some(marspot_peer::envelope::Mode::Prompting),
     }
 }
 
@@ -230,7 +231,9 @@ fn helpers_run_script_per_agent() {
     let claude = launch::run_script(AgentKind::Claude, &launch::test_account("/Users/x/.claude-profile-3"), Some("opus"), &c, false, &task).unwrap();
     assert!(claude.contains("--model opus --permission-mode default -- \"$(cat '/st/helpers/42/task.md')\""), "{claude}");
     assert!(launch::mode_flags(AgentKind::Codex, "-s don't", dir, None).is_err());
-    assert_eq!(launch::mode_flags(AgentKind::Kimi, "--yolo", dir, None).unwrap(), vec!["--yolo".to_string()]);
+    let bypass = Some(marspot_peer::envelope::Mode::Bypass);
+    assert_eq!(launch::mode_flags(AgentKind::Kimi, "--yolo", dir, bypass).unwrap(), vec!["--yolo".to_string()]);
+    assert!(launch::mode_flags(AgentKind::Kimi, "--yolo", dir, None).is_err(), "it asks less than kimi's default");
     assert_eq!(launch::settings_mode("a = 1\nhelpers.mode = \"ask\" # tighter\n").as_deref(), Some("ask"));
     assert_eq!(launch::settings_mode("helpers_mode=auto").as_deref(), Some("auto"));
     assert_eq!(launch::settings_mode("x=1"), None);

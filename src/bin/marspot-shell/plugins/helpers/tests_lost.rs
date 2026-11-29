@@ -22,6 +22,7 @@ fn loss(parent: u64, noted_ms: u64) -> Lost {
         why: Why::MachineRestart,
         lost_ms: 1_000,
         noted_ms,
+        class: Some(marspot_peer::envelope::Mode::Prompting),
     }
 }
 

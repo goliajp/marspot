@@ -77,7 +77,7 @@ fn mode_flags(agent: AgentKind, mode: &str) -> Result<Vec<String>, Reject> {
         (AgentKind::Gemini, "auto") => vec!["--approval-mode", "yolo"],
         (AgentKind::Kimi, "auto") => vec!["--auto"],
         (AgentKind::Codex, "auto") => vec!["-a", "never", "-s", FULL],
-        (AgentKind::Codex, "ask") => vec!["-s", FULL],
+        (AgentKind::Codex, "ask") => vec!["-a", "on-request", "-s", FULL],
         (AgentKind::Codex, custom) => codex_custom(custom)?,
         (_, "ask") => Vec::new(),
         (_, custom) => custom.split_whitespace().collect(),

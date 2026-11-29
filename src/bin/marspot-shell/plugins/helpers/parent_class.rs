@@ -14,11 +14,12 @@ use crate::observe::Proc;
 /// writes the mode with every prompt, so the last is near the end.
 const TAIL_BYTES: u64 = 256 * 1024;
 
-/// The class of `front`, the program in front of the parent pane.  A
+/// The class of `front`, the program in front of parent pane `sid`.  A
 /// Codex, Gemini or Kimi session's comes from the record marspot keeps
-/// for it; a claude session's from its transcript, where claude writes
-/// the mode it runs in, switches included.
-pub(in crate::plugins::helpers) fn of_front(front: &Proc) -> Option<Mode> {
+/// for it.  A claude session's is the lower of what its transcript and
+/// its screen say: claude writes a switch of mode to its transcript only
+/// with the next prompt, while its status line shows it at once.
+pub(in crate::plugins::helpers) fn of_front(front: &Proc, sid: u64) -> Option<Mode> {
     let pid = front.row.pid;
     for dir in registry::default_dirs() {
         for e in registry::list_live(&dir) {
@@ -27,7 +28,9 @@ pub(in crate::plugins::helpers) fn of_front(front: &Proc) -> Option<Mode> {
             }
             if !e.ours && e.pid == pid && front.name() == "claude" {
                 // the registry's config dir, where its transcripts are
-                return claude_class(dir.parent()?, e.session_id.as_deref()?);
+                let written = claude_class(dir.parent()?, e.session_id.as_deref()?);
+                let shown = marspot::pane_read::screen(sid, 0).ok().as_deref().and_then(claude_mode_shown);
+                return lower(written, shown);
             }
         }
     }
@@ -54,6 +57,30 @@ pub(super) fn claude_mode_in(tail: &str) -> Option<Mode> {
     Some(if mode == "bypassPermissions" { Mode::Bypass } else { Mode::Prompting })
 }
 
+/// The class claude's status line on `screen` shows: `⏵⏵ bypass
+/// permissions on` is the bypass class, any other mode it names (auto,
+/// manual, accept edits, plan) the prompting one.  None when no status
+/// line is among the last rows, as under a dialog.
+pub(super) fn claude_mode_shown(screen: &str) -> Option<Mode> {
+    const ROWS: usize = 8;
+    let rows = screen.lines().rev().filter(|r| !r.trim().is_empty()).take(ROWS);
+    rows.map(str::trim).find_map(|r| {
+        let mode = r.strip_prefix("⏵⏵ ").or_else(|| r.strip_prefix("⏸ "))?;
+        let named = mode.split(" · ").next()?.split(" (").next()?;
+        named.ends_with(" on").then(|| if named == "bypass permissions on" { Mode::Bypass } else { Mode::Prompting })
+    })
+}
+
+/// The lower of two readings of a class: bypass only when both say so;
+/// one that cannot be read counts as lowest of all.
+pub(super) fn lower(a: Option<Mode>, b: Option<Mode>) -> Option<Mode> {
+    match (a, b) {
+        (Some(Mode::Prompting), _) | (_, Some(Mode::Prompting)) => Some(Mode::Prompting),
+        (Some(Mode::Bypass), Some(Mode::Bypass)) => Some(Mode::Bypass),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +96,31 @@ mod tests {
         // quoted inside a message, the field is escaped
         let quoted = "{\"type\":\"user\",\"text\":\"\\\"permissionMode\\\":\\\"bypassPermissions\\\"\"}\n";
         assert_eq!(claude_mode_in(&(line("default") + quoted)), Some(Mode::Prompting));
+    }
+
+    /// Status lines as claude draws them; a switch shows there at once.
+    #[test]
+    fn helpers_parent_class_from_claudes_status_line() {
+        let screen = |status: &str| format!("● Done.\n\n{}\n❯ \n{}\n  {status}\n", "─".repeat(40), "─".repeat(40));
+        assert_eq!(claude_mode_shown(&screen("⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt · ← 2 agents")), Some(Mode::Bypass));
+        for other in ["⏵⏵ auto mode on (shift+tab to cycle)", "⏸ manual mode on · esc to interrupt", "⏵⏵ accept edits on (shift+tab to cycle)", "⏸ plan mode on (shift+tab to cycle)"] {
+            assert_eq!(claude_mode_shown(&screen(other)), Some(Mode::Prompting), "{other}");
+        }
+        assert_eq!(claude_mode_shown("● Done.\n❯ 1. Yes\n  2. No\n"), None, "no status line");
+        // the words in the transcript above are not its status line
+        let quoted = format!("  ⏵⏵ bypass permissions on (shift+tab to cycle)\n{}", "text\n".repeat(10));
+        assert_eq!(claude_mode_shown(&quoted), None);
+    }
+
+    /// The transcript says bypass; a switch since shows only on screen.
+    #[test]
+    fn helpers_parent_class_takes_the_lower_reading() {
+        use Mode::{Bypass, Prompting};
+        assert_eq!(lower(Some(Bypass), Some(Bypass)), Some(Bypass));
+        assert_eq!(lower(Some(Bypass), Some(Prompting)), Some(Prompting), "switched down mid-turn");
+        assert_eq!(lower(Some(Prompting), Some(Bypass)), Some(Prompting));
+        assert_eq!(lower(Some(Bypass), None), None, "screen unread");
+        assert_eq!(lower(None, Some(Bypass)), None);
+        assert_eq!(lower(None, Some(Prompting)), Some(Prompting));
     }
 }

@@ -2,6 +2,7 @@
 //! runs, and how that is written on a record line and read back.
 
 use marspot_peer::control::{AgentKind, Isolation};
+use marspot_peer::envelope::Mode;
 
 /// What `started` records: everything decided before the agent runs.
 #[derive(Clone, Debug, PartialEq)]
@@ -31,6 +32,9 @@ pub(super) struct Started {
     /// it is stopped; None: never for that (an older build, a container,
     /// a model not weighed by what it can still use).
     pub stop_at: Option<u8>,
+    /// The permission class its flags run it in; None: one they leave
+    /// to a config marspot cannot read, or an older build started it.
+    pub class: Option<Mode>,
 }
 
 impl Started {
@@ -59,6 +63,7 @@ impl Started {
         v.extend(self.conv.clone().map(|c| ("conv", c)));
         v.extend(self.root.map(|r| ("root", r.to_string())));
         v.extend(self.stop_at.map(|p| ("stop_at", p.to_string())));
+        v.extend(self.class.map(|c| ("class", c.as_str().to_string())));
         v
     }
 
@@ -80,6 +85,7 @@ impl Started {
             conv: get("conv"),
             root: get("root").and_then(|r| r.parse().ok()),
             stop_at: get("stop_at").and_then(|p| p.parse().ok()),
+            class: get("class").as_deref().and_then(Mode::parse),
         })
     }
 }

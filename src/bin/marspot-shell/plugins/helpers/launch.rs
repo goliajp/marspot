@@ -145,14 +145,6 @@ pub(super) fn tool_flags(agent: AgentKind, mode: &str, home: &Path) -> Vec<Strin
     }
 }
 
-/// Whether `mode` asked for claude's bypass of permissions.
-pub(super) fn asks_bypass(mode: &str) -> bool {
-    let words: Vec<&str> = mode.split_whitespace().collect();
-    mode == "auto"
-        || words.iter().any(|w| matches!(*w, "--dangerously-skip-permissions" | "--permission-mode=bypassPermissions"))
-        || words.windows(2).any(|w| w == ["--permission-mode", "bypassPermissions"])
-}
-
 /// The line typed into the pane of the helper whose directory is `dir`.
 pub(super) fn start_line(dir: &Path) -> String {
     format!("sh '{}'", dir.join("run.sh").display())

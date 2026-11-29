@@ -16,10 +16,10 @@ pub(crate) fn codex(argv: &[String]) -> Option<Mode> {
     Some(super::bind::class_of(o.approval.map(Value::from).as_ref(), o.sandbox.map(Value::from).as_ref()))
 }
 
-/// Whether a codex command line says its approvals and its sandbox.
-pub(crate) fn codex_says(argv: &[String]) -> (bool, bool) {
+/// The approvals and the sandbox a codex command line says.
+pub(crate) fn codex_said(argv: &[String]) -> (Option<String>, Option<String>) {
     let o = super::bind::argv_override(argv);
-    (o.approval.is_some(), o.sandbox.is_some())
+    (o.approval, o.sandbox)
 }
 
 /// A gemini command line's class.

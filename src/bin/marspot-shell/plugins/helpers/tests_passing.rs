@@ -9,7 +9,7 @@ use super::first_screens::First;
 use super::launch;
 use super::notify::{self, Stop, Verdict};
 use super::passing::{Keys, drawn, take_enter};
-use super::table::Event;
+use super::table::{Event, Started};
 use super::tests::{feed, shared_at, started, temp};
 use super::work::Job;
 
@@ -18,12 +18,16 @@ pub(super) fn dialog(ask: Ask, cursor: usize, dir: &str) -> Dialog {
     Dialog { ask, options: ["No, exit", "maybe", "Yes, I accept"].map(String::from).to_vec(), cursor, yes: 2, dirs }
 }
 
-/// A helper on disk as `mode` started it, in `dir`.
+/// A helper on disk as `mode` started it, in `dir`; in mode `auto`, as
+/// under a parent of the bypass class.
 pub(super) fn helper(tag: &str, agent: AgentKind, mode: &str) -> (PathBuf, Arc<Shared>, First) {
     let dir = temp(tag);
     let (s, _rx) = shared_at(&dir);
     let mut st = started(10, "shell", agent);
     st.mode = mode.into();
+    if mode == "auto" {
+        st.class = Some(marspot_peer::envelope::Mode::Bypass);
+    }
     feed(&s, 1, vec![Event::started(st), Event::TaskDelivered]);
     std::fs::create_dir_all(s.dir_of(1)).unwrap();
     let f = First { epoch: s.epoch(), s: Arc::clone(&s), sid: 1, agent };
@@ -116,20 +120,19 @@ fn helpers_the_watch_judges_codex_only_once_it_drew() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// claude's question about running without permission prompts is said
+/// yes to only for a helper started in the bypass class: one in mode
+/// auto under a parent that asks is not.
 #[test]
-fn helpers_bypass_is_accepted_only_when_asked_for() {
-    for (mode, ok) in [
-        ("auto", true),
-        ("--dangerously-skip-permissions", true),
-        ("--verbose --permission-mode bypassPermissions", true),
-        ("--permission-mode=bypassPermissions", true),
-        ("ask", false),
-        ("--permission-mode plan", false),
-        ("--permission-mode acceptEdits bypassPermissions", false),
-        ("automatic", false),
-    ] {
-        let (dir, _s, f) = helper("bypass", Claude, mode);
-        assert_eq!(f.refusal(&dialog(Ask::Bypass, 0, "")).is_none(), ok, "{mode}");
+fn helpers_bypass_is_accepted_only_in_the_bypass_class() {
+    use marspot_peer::envelope::Mode;
+    for (class, ok) in [(Some(Mode::Bypass), true), (Some(Mode::Prompting), false), (None, false)] {
+        let dir = temp("bypass");
+        let (s, _rx) = shared_at(&dir);
+        feed(&s, 1, vec![Event::started(Started { class, ..started(10, "shell", Claude) }), Event::TaskDelivered]);
+        std::fs::create_dir_all(s.dir_of(1)).unwrap();
+        let f = First { epoch: s.epoch(), s: Arc::clone(&s), sid: 1, agent: Claude };
+        assert_eq!(f.refusal(&dialog(Ask::Bypass, 0, "")).is_none(), ok, "{class:?}");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -13,6 +13,9 @@ use marspot_peer::envelope::Mode;
 
 use crate::plugins::peerbus::argv_class;
 
+#[path = "allow.rs"]
+mod allow;
+
 /// The highest class a helper of a parent of class `parent` runs in.
 pub(in crate::plugins::helpers) fn cap(parent: Option<Mode>) -> Mode {
     parent.unwrap_or(Mode::Prompting)
@@ -46,29 +49,44 @@ pub(in crate::plugins::helpers) fn resolve(agent: AgentKind, mode: String, paren
 }
 
 /// The permission flags of `mode` for `agent` on the host under a parent
-/// of class `parent`, and the class they run it in (None: a profile or
-/// config they select decides).  Refused when that would be above the
-/// parent's class.
+/// of class `parent`, and the class they run it in.  Refused when that
+/// would be above the parent's class, or when a flag given is not known
+/// to keep it at or below (see [`allow`]).
 pub(in crate::plugins::helpers) fn own_flags(agent: AgentKind, mode: &str, parent: Option<Mode>) -> Result<(Vec<String>, Option<Mode>), Reject> {
     let cap = cap(parent);
     let owned = |f: &[&str]| f.iter().map(|w| (*w).to_string()).collect::<Vec<_>>();
     let words = match mode {
         "auto" => owned(class_flags(agent, cap)),
         "ask" => owned(class_flags(agent, Mode::Prompting)),
-        custom => complete(agent, custom.split_whitespace().map(String::from).collect(), cap),
+        custom => {
+            let words = given(custom)?;
+            allow::check(agent, &words, parent, false)?;
+            complete(agent, words, cap)
+        }
     };
-    if words.iter().any(|a| a.contains(['\'', '\n', '\r'])) {
-        return Err(Reject::new(ErrorCode::BadRequest, "a mode flag holds a quote or a line break"));
+    if agent == AgentKind::Codex {
+        let (approval, sandbox) = argv_class::codex_said(&argv("codex", &words));
+        allow::codex_matched(approval.as_deref(), sandbox.as_deref())?;
     }
     let class = class_of(agent, &words);
     if cap != Mode::Bypass && class != Some(Mode::Prompting) {
-        return Err(raise(agent, mode, parent));
+        return Err(allow::raise(agent, &format!("mode {mode:?}"), parent));
     }
     Ok((words, class))
 }
 
+/// The words of flags given as the mode.
+fn given(custom: &str) -> Result<Vec<String>, Reject> {
+    let words: Vec<String> = custom.split_whitespace().map(String::from).collect();
+    if words.iter().any(|a| a.contains(['\'', '\n', '\r'])) {
+        return Err(Reject::new(ErrorCode::BadRequest, "a mode flag holds a quote or a line break"));
+    }
+    Ok(words)
+}
+
 /// Flags given as the mode, with what they leave unsaid about permission
-/// filled in with the flags of class `cap`.
+/// filled in with the flags of class `cap`.  codex without approvals
+/// runs only with no sandbox: a sandbox given keeps its approvals on.
 fn complete(agent: AgentKind, mut words: Vec<String>, cap: Mode) -> Vec<String> {
     let has = |w: &[String], f: &dyn Fn(&str) -> bool| w.iter().any(|x| f(x));
     let fill: Vec<&str> = match agent {
@@ -77,13 +95,14 @@ fn complete(agent: AgentKind, mut words: Vec<String>, cap: Mode) -> Vec<String> 
             if has(&words, &said) { Vec::new() } else { class_flags(agent, cap).to_vec() }
         }
         AgentKind::Codex => {
-            let (approval, sandbox) = argv_class::codex_says(&argv("codex", &words));
+            let (approval, sandbox) = argv_class::codex_said(&argv("codex", &words));
             let f = class_flags(agent, cap);
             let mut out = Vec::new();
-            if !approval {
-                out.extend(&f[..2]);
+            if approval.is_none() {
+                let boxed = sandbox.as_deref().is_some_and(|s| s != allow::FULL);
+                out.extend(if boxed { &["-a", "on-request"][..] } else { &f[..2] });
             }
-            if !sandbox {
+            if sandbox.is_none() {
                 out.extend(&f[2..]);
             }
             out
@@ -93,7 +112,7 @@ fn complete(agent: AgentKind, mut words: Vec<String>, cap: Mode) -> Vec<String> 
             if has(&words, &said) { Vec::new() } else { class_flags(agent, cap).to_vec() }
         }
         AgentKind::Kimi => {
-            let said = |w: &str| matches!(w, "--auto" | "--yolo" | "-y");
+            let said = |w: &str| matches!(w, "--auto" | "--yolo" | "-y" | "--yes");
             if has(&words, &said) { Vec::new() } else { class_flags(agent, cap).to_vec() }
         }
     };
@@ -123,44 +142,35 @@ fn argv(program: &str, words: &[String]) -> Vec<String> {
 
 /// The mode a helper in a container is started in, under a parent of
 /// class `parent`, and its class: the container is its sandbox, so codex
-/// there always has full access and only its approvals tell the class.
+/// there always has full access and only its approvals tell the class,
+/// `never` the bypass class and any that asks the prompting one.
 pub(in crate::plugins::helpers) fn contained(agent: AgentKind, mode: &str, parent: Option<Mode>) -> Result<(String, Option<Mode>), Reject> {
     let cap = cap(parent);
     let (mode, class) = match mode {
         "auto" if cap == Mode::Bypass => ("auto".to_string(), Some(Mode::Bypass)),
         "auto" | "ask" => ("ask".to_string(), Some(Mode::Prompting)),
         custom => {
-            let words: Vec<String> = custom.split_whitespace().map(String::from).collect();
-            let class = match agent {
-                AgentKind::Codex => {
-                    let mut full = words.clone();
-                    full.extend(["-s".into(), "danger-full-access".into()]);
-                    argv_class::codex(&argv("codex", &full))
-                }
-                _ => class_of(agent, &words),
+            let mut words = given(custom)?;
+            allow::check(agent, &words, parent, true)?;
+            let class = if agent == AgentKind::Codex {
+                let (approval, _) = argv_class::codex_said(&argv("codex", &words));
+                let approval = approval.unwrap_or_else(|| {
+                    let a = if cap == Mode::Bypass { "never" } else { "on-request" };
+                    words.extend(["-a".to_string(), a.to_string()]);
+                    a.to_string()
+                });
+                Some(if approval == "never" { Mode::Bypass } else { Mode::Prompting })
+            } else {
+                words = complete(agent, words, cap);
+                class_of(agent, &words)
             };
-            (custom.to_string(), class)
+            (words.join(" "), class)
         }
     };
     if cap != Mode::Bypass && class != Some(Mode::Prompting) {
-        return Err(raise(agent, &mode, parent));
+        return Err(allow::raise(agent, &format!("mode {mode:?}"), parent));
     }
     Ok((mode, class))
-}
-
-fn raise(agent: AgentKind, mode: &str, parent: Option<Mode>) -> Reject {
-    let parent = match parent {
-        Some(_) => "asks for permission",
-        None => "runs in a permission class marspot cannot read",
-    };
-    Reject::new(
-        ErrorCode::BadRequest,
-        format!(
-            "mode {mode:?} would run the {} helper with fewer permission prompts than its parent pane, which {parent}: a helper never runs \
-             with more permission than the pane that started it; leave mode out to follow the parent, or use ask",
-            agent.as_str()
-        ),
-    )
 }
 
 /// Whether questions of a helper of class `class` go by the result file

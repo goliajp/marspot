@@ -69,7 +69,7 @@ impl First {
     /// it is given besides), or take a mode it did not ask for.
     pub(super) fn refusal(&self, d: &Dialog) -> Option<&'static str> {
         if d.ask == Ask::Bypass {
-            let asked = self.s.table().map.get(&self.sid).is_some_and(|h| launch::asks_bypass(&h.started.mode));
+            let asked = self.s.table().map.get(&self.sid).is_some_and(|h| h.started.class == Some(marspot_peer::envelope::Mode::Bypass));
             return (!asked).then_some("left, bypass was not asked for");
         }
         let own = self.s.dir_of(self.sid);

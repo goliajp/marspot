@@ -175,7 +175,7 @@ fn handle(s: &Arc<Shared>, job: Job) {
                 && let (Some(why), Some(h)) = (tell, h)
             {
                 let text = format!("{NOTICE_HEAD} Helper \"{}\" {why} {}", notify::shown(&name), marspot_peer::notice::TRAILER);
-                send(s, sid, Notice { parent: h.started.parent, body: text, ..Notice::default() });
+                send(s, sid, Notice { parent: h.started.parent, body: text, class: h.started.class, ..Notice::default() });
             }
         }
         Job::Gone { sid } => {
@@ -221,7 +221,7 @@ pub(super) fn send(s: &Shared, sid: u64, mut n: Notice) {
     let obs = give_up::look();
     let parent = full_name(n.parent, &obs);
     n.tries += 1;
-    match notify::deliver(n.parent, &parent, &n.body, &obs) {
+    match notify::deliver(n.parent, &parent, (&n.body, n.class), &obs) {
         Ok(()) => {
             marspot::lx_info!("helpers.notice", &format!("sid={sid}: delivered"));
             if s.table().map.contains_key(&sid) {

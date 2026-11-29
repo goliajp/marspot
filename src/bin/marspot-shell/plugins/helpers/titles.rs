@@ -150,6 +150,7 @@ mod tests {
                 conv: None,
                 root: None,
                 stop_at: None,
+                class: None,
             },
             0,
         );

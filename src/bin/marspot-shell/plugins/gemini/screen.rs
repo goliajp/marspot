@@ -48,7 +48,7 @@ fn bottom(screen: &str) -> impl Iterator<Item = &str> {
 }
 
 /// gemini asks whether a tool may run: its approval list is up.
-pub(super) fn asks_approval(screen: &str) -> bool {
+pub(in crate::plugins) fn asks_approval(screen: &str) -> bool {
     const ROWS: [&str; 4] = ["Allow once", "Allow for this session", "No, suggest changes", "Waiting for user confirmation"];
     bottom(screen).any(|r| ROWS.iter().any(|w| r.contains(w)))
 }

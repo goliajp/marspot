@@ -11,6 +11,7 @@
 use std::path::Path;
 
 use marspot_peer::control::{AgentKind, screen, sha256};
+use marspot_peer::envelope::Mode;
 use marspot_peer::panes::Pane;
 use marspot_peer::registry::Entry;
 
@@ -126,7 +127,7 @@ pub(super) fn same_prompt(told: &str, screen: &str) -> bool {
 }
 
 /// How codex's approval prompt begins; it draws no rule above it.
-const CODEX_ASKS: &str = "Would you like to ";
+pub(super) const CODEX_ASKS: &str = "Would you like to ";
 
 /// The prompt at the bottom of `screen`: from below the last rule among
 /// the [`SCREEN_LINES`] rows that end at its last choice down to that
@@ -193,7 +194,12 @@ pub(super) fn text(name: &str, h: &Helper, stop: Stop, result_path: &Path, resul
         Stop::Budget => format!("ran out of its {}-minute budget; its pane was closed.", h.started.budget_min),
         Stop::AtLimit => "was stopped at its usage limit; its pane was closed.".to_string(),
     };
-    let lead = if stop == Stop::Blocked { format!("{} ", waiting_line(name)) } else { String::new() };
+    let lead = if stop == Stop::Blocked {
+        let permission = screen_text.is_some_and(|s| permission::asks(h.started.agent, s));
+        format!("{} ", waiting_line(name, permission))
+    } else {
+        String::new()
+    };
     let mut out = format!("{NOTICE_HEAD} {lead}{who} {what}");
     if h.suppressed > 0 {
         out.push_str(&format!(" It also stopped {} more time(s) that were not told one by one.", h.suppressed));
@@ -230,31 +236,39 @@ pub(super) fn text(name: &str, h: &Helper, stop: Stop, result_path: &Path, resul
 }
 
 /// What a notice of a stop at a prompt says first, for the helper whose
-/// full name is `name`: a pane name ends in `#<code>`.
-pub(super) fn waiting_line(name: &str) -> String {
+/// full name is `name`: a pane name ends in `#<code>`.  `permission`:
+/// its screen shows its agent's own permission prompt; any other stop
+/// that needs an answer is told as waiting for input.
+pub(super) fn waiting_line(name: &str, permission: bool) -> String {
     let code = name.rsplit_once('#').map_or(name, |(_, c)| c);
-    format!("helper #{code} is waiting for a permission answer in its pane.")
+    let what = if permission { "a permission answer" } else { "input" };
+    format!("helper #{code} is waiting for {what} in its pane.")
 }
 
-/// Put `body` into the inbox of pane `parent`, called `name` now; a
-/// pane the names miss is looked into as `obs` shows it.
-pub(super) fn deliver(parent: u64, name: &str, body: &str, obs: &crate::observe::Observation) -> Result<(), String> {
+/// Put `body` into the inbox of pane `parent`, called `name` now, sent
+/// in `class`, the helper's own: a helper's words reach its parent as
+/// they would from the helper, never in marspot's class.  A pane the
+/// names miss is looked into as `obs` shows it.
+pub(super) fn deliver(parent: u64, name: &str, (body, class): (&str, Option<Mode>), obs: &crate::observe::Observation) -> Result<(), String> {
     let entries = marspot_peer::peers::live_entries();
     let panes = marspot_peer::panes::live(&entries);
-    deliver_among(&entries, &panes, (parent, name), body, obs)
+    deliver_among(&entries, &panes, (parent, name), (body, class), obs)
 }
 
 /// [`deliver`], with the sessions and pane names given.
-pub(super) fn deliver_among(entries: &[Entry], panes: &[Pane], (parent, name): (u64, &str), body: &str, obs: &crate::observe::Observation) -> Result<(), String> {
+pub(super) fn deliver_among(entries: &[Entry], panes: &[Pane], (parent, name): (u64, &str), (body, class): (&str, Option<Mode>), obs: &crate::observe::Observation) -> Result<(), String> {
     let socket = match marspot_peer::peers::resolve(entries, panes, name) {
         Ok(r) => r.socket,
         Err(e) if e.starts_with(marspot_peer::resolve::NO_PANE_NAMED) => super::inbox_of::in_pane(entries, obs, parent).ok_or(e)?,
         Err(e) => return Err(e),
     };
-    let line = crate::plugins::claudecode::heads_up::frame_line(&socket, body);
+    let line = crate::plugins::claudecode::heads_up::frame_line_from(&socket, body, class);
     marspot_peer::inbox::write(&socket, &line)
 }
 
 #[cfg(test)]
 #[path = "tests_prompt.rs"]
 mod tests;
+
+#[path = "permission.rs"]
+mod permission;
