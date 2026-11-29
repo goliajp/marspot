@@ -8,6 +8,11 @@
 //! `name<TAB>cwd<TAB>agent<TAB>profile<TAB>model<TAB>sid`, an empty
 //! column for what is not set.  It is what the user set, replaced whole
 //! under `kept-panes.lock`; a row that does not read is skipped.
+//!
+//! `kept-panes-pending.tsv`: a pane opened again for a row whose new
+//! session could not be written into the rows yet (the lock was held),
+//! as `sid<TAB>` and the row.  That pane is kept as the row is: a close
+//! of it asks first and takes the row away.
 
 use std::fs;
 use std::io;
@@ -143,26 +148,73 @@ fn put(rows: &mut Vec<Kept>, k: Kept) -> io::Result<()> {
     Ok(())
 }
 
-/// Take away the row of the pane running as session `sid`; whether
-/// there was one.  The file is not touched when there is none.
+/// Take away the row of the pane running as session `sid`, also when
+/// that pane was opened again for the row and its bind is not written
+/// yet; whether there was one.  The file is not touched when there is
+/// none.
 pub fn forget_sid(sid: u64) -> io::Result<bool> {
-    if !read().iter().any(|r| r.sid == Some(sid)) {
+    let opened_for: Vec<Kept> = read_pending().into_iter().filter(|(_, s)| *s == sid).map(|(k, _)| k).collect();
+    let hit = |r: &Kept| r.sid == Some(sid) || opened_for.iter().any(|p| same_row(p, r));
+    if !read().iter().any(hit) {
         return Ok(false);
     }
     SIDS.lock().unwrap().take();
     update(|rows| {
         let before = rows.len();
-        rows.retain(|r| r.sid != Some(sid));
+        rows.retain(|r| !hit(r));
         let gone = rows.len() != before;
         Ok((gone, gone))
     })
 }
 
+/// Whether `a` and `b` are one row: the same session, or for a row
+/// written with none the same name, directory and agent.
+pub fn same_row(a: &Kept, b: &Kept) -> bool {
+    match a.sid {
+        Some(s) => b.sid == Some(s),
+        None => b.sid.is_none() && a.name == b.name && a.cwd == b.cwd && a.agent == b.agent,
+    }
+}
+
+fn pending_file() -> PathBuf {
+    crate::paths::state_root().join("kept-panes-pending.tsv")
+}
+
+/// The panes opened again for a row whose bind is not written yet: the
+/// row as `kept-panes.tsv` has it, and the new pane's session.  Only
+/// the keeper writes it, whole; an empty list removes the file.
+pub fn write_pending(binds: &[(Kept, u64)]) -> io::Result<()> {
+    let path = pending_file();
+    if binds.is_empty() {
+        return match fs::remove_file(&path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    let text: String = binds.iter().take(CAP).map(|(k, s)| format!("{s}\t{}", encode(std::slice::from_ref(k)))).collect();
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, &path)
+}
+
+pub fn read_pending() -> Vec<(Kept, u64)> {
+    let text = fs::read_to_string(pending_file()).unwrap_or_default();
+    let mut out = Vec::new();
+    for line in text.lines().take(CAP) {
+        let Some((sid, row)) = line.split_once('\t') else { continue };
+        let (Ok(sid), Some(k)) = (sid.parse(), decode(row).pop()) else { continue };
+        out.push((k, sid));
+    }
+    out
+}
+
 type Sig = (SystemTime, u64, u64);
 
 /// The kept sessions as this process last read them, for a look that
-/// touches no file (the core, deciding whether a close asks first).
-static SIDS: Mutex<Option<(PathBuf, Option<Sig>, Vec<u64>)>> = Mutex::new(None);
+/// touches no file (the core, deciding whether a close asks first):
+/// the file, the two files' signatures, the sessions.
+type Sids = (PathBuf, [Option<Sig>; 2], Vec<u64>);
+static SIDS: Mutex<Option<Sids>> = Mutex::new(None);
 
 fn sig_of(path: &Path) -> Option<Sig> {
     use std::os::unix::fs::MetadataExt;
@@ -170,16 +222,19 @@ fn sig_of(path: &Path) -> Option<Sig> {
     Some((m.modified().ok()?, m.len(), m.ino()))
 }
 
-/// Read the file again if it changed since it was last read; true when
-/// the kept sessions changed.  One `stat` when it did not.
+/// Read the files again if they changed since they were last read;
+/// true when the kept sessions changed.  Two `stat`s when they did not.
+/// A pane opened again for a row whose bind is not written is kept.
 pub fn refresh() -> bool {
     let path = file();
-    let sig = sig_of(&path);
+    let sig = [sig_of(&path), sig_of(&pending_file())];
     let mut t = SIDS.lock().unwrap();
     if t.as_ref().is_some_and(|(p, s, _)| *p == path && *s == sig) {
         return false;
     }
-    let sids: Vec<u64> = read_in(&path).iter().filter_map(|k| k.sid).collect();
+    let rows = read_in(&path);
+    let mut sids: Vec<u64> = rows.iter().filter_map(|k| k.sid).collect();
+    sids.extend(read_pending().into_iter().filter(|(k, _)| rows.iter().any(|r| same_row(k, r))).map(|(_, s)| s));
     let changed = t.as_ref().is_none_or(|(_, _, was)| *was != sids);
     *t = Some((path, sig, sids));
     changed
@@ -265,6 +320,27 @@ mod tests {
         put_in(bare(20)).unwrap();
         put_in(bare(21)).unwrap();
         assert_eq!(read_in(&path).len(), 3);
+    }
+
+    #[test]
+    fn a_pane_opened_again_whose_bind_is_pending_is_kept_and_closing_it_takes_the_row_away() {
+        let _sandbox = crate::test_env::sandbox_state_dir();
+        keep(kept("cto", 61)).unwrap();
+        keep(kept("cfo", 62)).unwrap();
+        let bare = Kept { name: None, cwd: "/w/x".into(), agent: "kimi".into(), profile: None, model: None, sid: None };
+        keep(bare.clone()).unwrap();
+        write_pending(&[(kept("cto", 61), 610), (bare, 630)]).unwrap();
+        assert_eq!(read_pending().iter().map(|(_, s)| *s).collect::<Vec<_>>(), vec![610, 630]);
+        refresh();
+        assert!(known(610) && known(630) && known(62));
+        assert!(!forget_sid(611).unwrap(), "no row for a pane opened for nothing");
+        assert!(forget_sid(610).unwrap(), "the row the pane was opened for goes");
+        assert!(forget_sid(630).unwrap(), "also a row written with no session");
+        assert_eq!(read().iter().map(|r| r.sid).collect::<Vec<_>>(), vec![Some(62)]);
+        refresh();
+        assert!(!known(610), "a pending pane whose row is gone is not kept");
+        write_pending(&[]).unwrap();
+        assert!(read_pending().is_empty() && !pending_file().exists());
     }
 
     #[test]

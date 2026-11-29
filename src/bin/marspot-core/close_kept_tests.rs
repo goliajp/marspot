@@ -47,6 +47,21 @@ fn closing_a_kept_pane_asks_once_and_closed_it_is_kept_no_longer() {
 }
 
 #[test]
+fn a_pane_opened_again_for_a_kept_row_whose_bind_is_pending_asks_and_closed_takes_the_row_away() {
+    let sb = Sandbox::new();
+    let mut app = app_of(&sb, &[1, 2]);
+    keep(7);
+    let row = kept_panes::read().remove(0);
+    // the shell opened pane 2 for the row of the gone pane 7 and could not write that yet
+    kept_panes::write_pending(&[(row, 2)]).unwrap();
+    app.close_row(0, 1);
+    assert!(app.notices.close.as_ref().is_some_and(|a| a.kept), "asked first, as for a kept pane");
+    press(&mut app, LogicalKey::Named(NamedKey::Enter));
+    assert_eq!(app.find_window_pane_by_sid(2), None);
+    assert!(wait_until_not_kept(7), "the row it was opened for goes: {:?}", kept_sids());
+}
+
+#[test]
 fn a_kept_pane_closed_by_its_shell_ending_or_a_failed_start_stays_kept() {
     let sb = Sandbox::new();
     let mut app = app_of(&sb, &[1, 2, 3]);
