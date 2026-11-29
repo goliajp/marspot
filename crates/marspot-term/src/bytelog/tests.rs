@@ -284,3 +284,23 @@ fn the_length_and_the_tail_follow_the_writing() {
     assert_eq!(tail(&dir, 5000).unwrap(), all[all.len() - 5000..]);
     assert_eq!(stream_len(&sandbox.path().join("none")).unwrap_err().kind(), io::ErrorKind::NotFound);
 }
+
+/// A span is read by where the stream stood, across segments and after
+/// the oldest bytes have rotated away; bytes no longer kept are not
+/// made up from others.
+#[test]
+fn a_span_reads_the_bytes_at_those_places_in_the_stream() {
+    let sandbox = crate::test_env::sandbox_state_dir();
+    let dir = sandbox.path().join("log");
+    let mut log = small(&dir);
+    let total = 6 * FULL as usize + 77;
+    let all = counted(0, total);
+    for chunk in all.chunks(1000) {
+        log.append(chunk).unwrap();
+    }
+    log.flush();
+    let (from, to) = (total - FULL as usize / 2 - 300, total - 100);
+    assert_eq!(span(&dir, from as u64, to as u64).unwrap(), all[from..to]);
+    assert_eq!(span(&dir, from as u64, u64::MAX).unwrap(), all[from..], "the end is cut where the log stands");
+    assert_eq!(span(&dir, 0, 10).unwrap_err().kind(), io::ErrorKind::NotFound, "rotated away");
+}

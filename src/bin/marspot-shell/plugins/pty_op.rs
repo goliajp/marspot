@@ -75,6 +75,11 @@ pub trait OpEnv: Send {
     /// The pane's screen as text, the way `--read` shows it: the frame
     /// the session publishes, copied once.
     fn pane_screen(&self, sid: u64) -> Option<String>;
+    /// The screen the pane's output `from..to` draws on a blank
+    /// terminal of its size: what a held pane would show.
+    fn pane_screen_of_span(&self, _sid: u64, _from: u64, _to: u64) -> Option<String> {
+        None
+    }
     /// What sits typed and unsent in the pane's input box, read off
     /// the grid so the program's own suggestion and the messages
     /// already sent are not taken for it.
@@ -176,14 +181,18 @@ pub enum StepKind {
     /// screen it just cleared: **the black flash**.  A first frame is
     /// tens of kilobytes; startup noise is a few hundred bytes.
     ///
+    /// Past a floor, a status line ticking ([`quiet::STATUS_TICK_BYTES`]
+    /// over `still`) counts as still: a busy agent's elapsed-time
+    /// counter never lets the pane go silent.
+    ///
     /// `or_composer` is for an agent that may start working straight
     /// away: its spinner animates several times a second (about 1 KB
-    /// per second, measured) and the pane never goes still. With it,
-    /// "still" means no more than a spinner's trickle over `still`
-    /// ([`quiet::TRICKLE_BYTES_PER_SEC`]), and it counts only while an input
-    /// box is on screen, whatever the byte floor: a new conversation's
-    /// first screen is a few hundred bytes. The trickle bound keeps a
-    /// resume still repainting from counting; the box, a loading spinner.
+    /// per second, measured). With it, "still" means no more than a
+    /// spinner's trickle over `still` ([`quiet::TRICKLE_BYTES_PER_SEC`])
+    /// while an input box is on screen, whatever the byte floor: a new
+    /// conversation's first screen is a few hundred bytes. The trickle
+    /// bound keeps a resume still repainting from counting; the box, a
+    /// loading spinner.
     ///
     /// `or_drawn_late`: see [`Step::or_drawn_late`].
     AwaitQuiet { still: Duration, min_bytes: u64, or_composer: bool, or_drawn_late: bool },
@@ -527,22 +536,6 @@ impl Step {
             at_shell: None,
             label: "await_quiet",
         }
-    }
-    /// Require this much output before the quiet counts — see
-    /// [`StepKind::AwaitQuiet`].
-    pub fn after_bytes(mut self, n: u64) -> Self {
-        if let StepKind::AwaitQuiet { min_bytes, .. } = &mut self.kind {
-            *min_bytes = n;
-        }
-        self
-    }
-    /// Also finish when an agent's input box is on screen — see
-    /// [`StepKind::AwaitQuiet`].
-    pub fn or_composer(mut self) -> Self {
-        if let StepKind::AwaitQuiet { or_composer, .. } = &mut self.kind {
-            *or_composer = true;
-        }
-        self
     }
     /// Treat this step's deadline as "long enough" rather than as a
     /// failure: when it passes, move on.  Only for waits that sharpen
