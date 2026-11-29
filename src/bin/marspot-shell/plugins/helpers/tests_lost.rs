@@ -19,6 +19,7 @@ fn loss(parent: u64, noted_ms: u64) -> Lost {
         agent: AgentKind::Codex,
         title: "fix the\tlexer".into(),
         result: PathBuf::from("/x/7/result.md"),
+        told_sha: String::new(),
         why: Why::MachineRestart,
         lost_ms: 1_000,
         noted_ms,
@@ -157,6 +158,102 @@ fn helpers_a_parent_with_no_agent_loses_its_helper_with_a_notice_kept() {
     let n = st.undelivered.get(sid).expect("kept for the next agent");
     assert!(n.keep_until.is_some() && n.body.contains("no agent for 10 minutes"), "{}", n.body);
     drop(st);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn helpers_a_loss_names_a_result_that_reached_the_parent_and_pastes_one_that_did_not() {
+    let l = Lost { told_sha: super::notify::sha("done 41"), ..loss(3, 0) };
+    let t = lost::text(&l, Some("done 41"));
+    assert!(t.contains("reached you before") && t.contains("/x/7/result.md") && !t.contains("done 41"), "{t}");
+    let t = lost::text(&l, Some("done 42, more"));
+    assert!(t.contains("done 42, more") && t.contains("/x/7/result.md"), "{t}");
+}
+
+/// A parent pane with a session directory, at `noted_ms` of the loss of
+/// helper `sid`, written down.
+fn lost_under(s: &Shared, sid: u64, parent: u64, noted_ms: u64) {
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(parent)).unwrap();
+    s.record(sid, Event::Lost(Box::new(loss(parent, noted_ms))));
+}
+
+/// An ordinary notice of the helper held for its parent makes way for
+/// the loss, which carries the result; a loss held already is kept.
+#[test]
+fn helpers_a_loss_replaces_an_ordinary_notice_held_for_the_helper() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let dir = temp("lostheld");
+    let (s, _rx) = shared_at(&dir);
+    let parent = u64::MAX - 30;
+    lost_under(&s, 1, parent, records::now_ms());
+    s.lock().undelivered.keep(1, Notice { parent, body: "ordinary result".into(), tries: 2, ..Notice::default() });
+    lost::tell(&s, 1);
+    let held = s.lock().undelivered.get(1).cloned().expect("kept for the next agent");
+    assert!(held.keep_until.is_some() && held.body.contains("is gone"), "{}", held.body);
+    s.lock().undelivered.keep(1, Notice { body: "first loss".into(), ..held });
+    lost::tell(&s, 1);
+    assert_eq!(s.lock().undelivered.get(1).map(|n| n.body.clone()), Some("first loss".into()), "not sent twice");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A close that fails leaves the helper a helper and tells nothing; its
+/// retry is a loss again, which tells once the close goes.
+#[test]
+fn helpers_a_loss_is_told_only_once_its_close_went() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let dir = temp("lostclose");
+    let (s, _rx) = shared_at(&dir);
+    let (parent, sid) = (u64::MAX - 40, u64::MAX - 41);
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(parent)).unwrap();
+    feed(&s, sid, vec![Event::started(started(parent, "claude", AgentKind::Codex)), Event::TaskDelivered]);
+    // put away: a close that fails then may leave the helper running
+    s.park();
+    lost::lose(&s, sid);
+    assert!(s.table().map.contains_key(&sid) && s.table().lost.is_empty() && !s.lock().undelivered.holds(sid));
+    let (tx, _rx2) = std::sync::mpsc::sync_channel(64);
+    s.arm(tx);
+    let jobs = timers::due_jobs(&s, s.epoch(), records::now_ms(), |_| false);
+    assert!(matches!(jobs.as_slice(), [Job::Lose { sid: x }] if *x == sid), "{:?}", jobs.iter().map(Job::name).collect::<Vec<_>>());
+    lost::lose(&s, sid);
+    assert!(s.table().map.is_empty() && s.table().lost.contains_key(&sid) && s.lock().undelivered.holds(sid));
+    assert!(!s.lock().losing.contains(&sid));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Past the cap a new notice puts out one of its own kind: an ordinary
+/// one the most tried ordinary one, a loss the loss given up soonest.
+#[test]
+fn helpers_a_loss_notice_never_makes_way_for_an_ordinary_one() {
+    let mut u = super::pending::Undelivered::default();
+    let n = |tries: u32, keep: Option<u64>| Notice { parent: 3, tries, keep_until: keep, ..Notice::default() };
+    for sid in 0..super::pending::CAP as u64 {
+        assert!(u.keep(sid, n(1, Some(1_000 + sid))));
+        assert!(u.keep(100 + sid, n(1 + (sid == 7) as u32, None)));
+    }
+    let (_, out) = u.keep_evicting(500, n(1, None));
+    assert_eq!(out.map(|o| o.0), Some(107), "the most tried ordinary one");
+    let (_, out) = u.keep_evicting(600, n(1, Some(9_000)));
+    assert_eq!(out.map(|o| o.0), Some(0), "the loss given up soonest");
+    assert!((1..super::pending::CAP as u64).all(|sid| u.holds(sid)));
+}
+
+/// A loss past its day is written down as expired when another notice
+/// is delivered or given up, not only at a start; its held notice goes.
+#[test]
+fn helpers_a_loss_past_its_day_expires_at_a_delivery() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let dir = temp("lostexpire");
+    let (s, _rx) = shared_at(&dir);
+    let now = records::now_ms();
+    lost_under(&s, 1, u64::MAX - 50, now - KEEP_MS - 1);
+    lost_under(&s, 2, u64::MAX - 50, now);
+    s.lock().undelivered.keep(1, Notice { parent: u64::MAX - 50, keep_until: Some(now - 1), ..Notice::default() });
+    lost::delivered(&s, 9, false);
+    assert_eq!(s.table().lost.keys().copied().collect::<Vec<_>>(), vec![2]);
+    assert!(!s.lock().undelivered.holds(1));
+    assert_eq!(lines(&s, "lost_told"), 1);
+    lost::done(&s, 2, "given_up");
+    assert!(s.table().lost.is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

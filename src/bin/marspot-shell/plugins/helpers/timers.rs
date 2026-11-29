@@ -64,7 +64,7 @@ pub(super) fn due_jobs(s: &Arc<Shared>, epoch: u64, now_ms: u64, no_agent: impl 
         if let Some(r) = st.close_retry.get_mut(&sid) {
             r.0 = u64::MAX;
         }
-        jobs.push(Job::Close { sid, tell: None });
+        jobs.push(if st.losing.contains(&sid) { Job::Lose { sid } } else { Job::Close { sid, tell: None } });
     }
     jobs.extend(st.undelivered.retries_due(now_ms).into_iter().map(|sid| Job::Redeliver { sid }));
     let expired: Vec<u64> = st.no_agent.iter().filter(|(_, since)| now_ms >= **since + NO_AGENT_FOR.as_millis() as u64).map(|(p, _)| *p).collect();

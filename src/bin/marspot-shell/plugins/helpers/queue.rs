@@ -84,4 +84,15 @@ impl Shared {
             marspot::lx_warn!("helpers.not_queued", &format!("sid={sid} {name}"));
         }
     }
+
+    /// The app was put away: stop the worker and the watchers.
+    pub(super) fn park(&self) {
+        let mut st = self.lock();
+        self.parked.store(true, Ordering::Release);
+        self.epoch.fetch_add(1, Ordering::AcqRel);
+        st.watchers.clear();
+        st.names.clear();
+        drop(st);
+        self.wake();
+    }
 }

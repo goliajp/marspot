@@ -7,7 +7,6 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 
-
 use super::close::close;
 use super::notify::{self, Stop, Verdict};
 use super::pending::{Notice, front_of};
@@ -222,9 +221,7 @@ pub(super) fn send(s: &Shared, sid: u64, mut n: Notice) {
                     s.record(sid, ev);
                 }
             }
-            if n.keep_until.is_some() {
-                super::lost::done(s, sid, "delivered");
-            }
+            super::lost::delivered(s, sid, n.keep_until.is_some());
         }
         Err(e) => not_delivered(s, sid, n, &e, &obs, records::now_ms()),
     }

@@ -20,7 +20,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
@@ -141,6 +141,9 @@ struct State {
     /// Closes that failed with the pane still there: when to try again
     /// (ms after the epoch) and how many tries went.
     close_retry: HashMap<u64, (u64, u32)>,
+    /// Of those, the ones closed for a parent with no agent: told as lost
+    /// once the close goes.
+    losing: HashSet<u64>,
     /// Parent panes seen with no agent, since when (ms after the epoch).
     no_agent: HashMap<u64, u64>,
     /// The last turn's end that was told of each claude helper
@@ -263,6 +266,7 @@ impl Shared {
             st.answered.remove(&sid);
             st.closing.remove(&sid);
             st.close_retry.remove(&sid);
+            st.losing.remove(&sid);
             st.turn_told.remove(&sid);
             st.child_gone.remove(&sid);
             if let Some(p) = parent.filter(|p| st.table.map.contains_key(p)) {
@@ -296,16 +300,5 @@ impl Shared {
         if self.table().map.get(&sid).is_some_and(|h| h.noticed) {
             self.record(sid, Event::InputSeen);
         }
-    }
-
-    /// The app was put away: stop the worker and the watchers.
-    fn park(&self) {
-        let mut st = self.lock();
-        self.parked.store(true, Ordering::Release);
-        self.epoch.fetch_add(1, Ordering::AcqRel);
-        st.watchers.clear();
-        st.names.clear();
-        drop(st);
-        self.wake();
     }
 }

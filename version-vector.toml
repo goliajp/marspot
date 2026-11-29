@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.990"  # a helper lost to a restart, or closed for a parent with no agent, is told to its starter once an agent there can take it
+shell   = "0.7.991"  # a lost helper's notice replaces one held for it, goes only once its close went, is never put out for another, and names a result already delivered by its path
 core    = "0.12.829"  # a pane the core finds in a window is recycled whatever close was asked; helper panel row Close closes a child in a window
 session = "0.11.503"  # the line guard repairs on past a program that puts back the damaged settings it saved

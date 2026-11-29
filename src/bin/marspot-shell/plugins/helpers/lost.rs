@@ -57,6 +57,9 @@ pub(super) struct Lost {
     pub agent: AgentKind,
     pub title: String,
     pub result: PathBuf,
+    /// The digest of the result a delivered notice last carried; empty:
+    /// none did.
+    pub told_sha: String,
     pub why: Why,
     /// When it went, as near as is known (ms after the epoch).
     pub lost_ms: u64,
@@ -72,6 +75,7 @@ impl Lost {
             ("agent", self.agent.as_str().into()),
             ("title", self.title.clone()),
             ("result", self.result.display().to_string()),
+            ("told_sha", self.told_sha.clone()),
             ("why", self.why.as_str().into()),
             ("lost_ms", self.lost_ms.to_string()),
             ("noted_ms", self.noted_ms.to_string()),
@@ -85,6 +89,7 @@ impl Lost {
             agent: AgentKind::parse(&get("agent")?)?,
             title: get("title").unwrap_or_default(),
             result: PathBuf::from(get("result")?),
+            told_sha: get("told_sha").unwrap_or_default(),
             why: Why::parse(&get("why")?)?,
             lost_ms: get("lost_ms")?.parse().ok()?,
             noted_ms: get("noted_ms")?.parse().ok()?,
@@ -117,24 +122,31 @@ pub(super) fn note(s: &Shared, h: &Helper, name: String, why: Why, lost_ms: u64)
     if !h.started.agent_caller() {
         return;
     }
-    let l = Lost { parent: h.started.parent, name, agent: h.started.agent, title: h.started.title.clone(), result: s.result_path(h.sid), why, lost_ms, noted_ms: records::now_ms() };
+    let l = Lost { parent: h.started.parent, name, agent: h.started.agent, title: h.started.title.clone(), result: s.result_path(h.sid), told_sha: h.result_sha.clone(), why, lost_ms, noted_ms: records::now_ms() };
     s.record(h.sid, Event::Lost(Box::new(l)));
 }
 
 /// Close helper `sid`, whose parent pane has had no agent, and tell the
-/// parent once it has one.  Its name is taken before its pane goes.
+/// parent once it has one.  Its name is taken before its pane goes.  A
+/// pane still there after the close stays a helper, nothing is told,
+/// and the close comes back as this job.
 pub(super) fn lose(s: &Arc<Shared>, sid: u64) {
     let Some(h) = s.table().map.get(&sid).cloned() else { return };
     let name = full_name(sid, &crate::observe::shared().fresh(crate::observe::INTERVAL));
+    s.lock().losing.insert(sid);
+    if !super::close::close(s, sid) {
+        return;
+    }
     note(s, &h, name, Why::NoAgent, records::now_ms());
-    super::close::close(s, sid);
     tell(s, sid);
 }
 
-/// Send the notice of lost helper `sid`, unless one waits already.
+/// Send the notice of lost helper `sid`, unless one waits already.  An
+/// ordinary notice of it held for its parent is replaced: this one
+/// carries its result.
 pub(super) fn tell(s: &Arc<Shared>, sid: u64) {
     let Some(l) = s.table().lost.get(&sid).cloned() else { return };
-    if s.lock().undelivered.holds(sid) {
+    if s.lock().undelivered.get(sid).is_some_and(|n| n.keep_until.is_some()) {
         return;
     }
     let result = notify::read_result(&l.result);
@@ -143,8 +155,22 @@ pub(super) fn tell(s: &Arc<Shared>, sid: u64) {
 }
 
 /// The notice of lost helper `sid` went, or will not: written down,
-/// and its directory may go.
+/// and its directory may go; losses past their time go with it.
 pub(super) fn done(s: &Shared, sid: u64, how: &str) {
+    told(s, sid, how);
+    expire(s, records::now_ms());
+}
+
+/// A notice of helper `sid` was delivered; `loss`: the one of its loss.
+pub(super) fn delivered(s: &Shared, sid: u64, loss: bool) {
+    if loss {
+        done(s, sid, "delivered");
+    } else {
+        expire(s, records::now_ms());
+    }
+}
+
+fn told(s: &Shared, sid: u64, how: &str) {
     if s.table().lost.contains_key(&sid) {
         marspot::lx_info!("helpers.lost_told", &format!("sid={sid} {how}"));
         s.record(sid, Event::LostTold { how: how.to_string() });
@@ -152,11 +178,14 @@ pub(super) fn done(s: &Shared, sid: u64, how: &str) {
     }
 }
 
-/// Losses written longer ago than [`KEEP_MS`] at `now_ms` are not told.
+/// Losses written longer ago than [`KEEP_MS`] at `now_ms` are not told,
+/// and a notice of one still held goes.  Run at a start and wherever a
+/// notice is delivered or given up: no clock of its own.
 pub(super) fn expire(s: &Shared, now_ms: u64) {
     let old: Vec<u64> = s.table().lost.iter().filter(|(_, l)| l.noted_ms + KEEP_MS <= now_ms).map(|(sid, _)| *sid).collect();
     for sid in old {
-        done(s, sid, "expired");
+        s.lock().undelivered.superseded(sid);
+        told(s, sid, "expired");
     }
 }
 
@@ -175,13 +204,18 @@ pub(super) fn text(l: &Lost, result: Option<&str>) -> String {
         Why::NoAgent => format!("was closed at {}: your pane had had no agent for 10 minutes.", when(l.lost_ms)),
     };
     let mut out = format!("{NOTICE_HEAD} Helper \"{name}\" ({}{titled}) {what}\n", l.agent.as_str());
+    let path = l.result.display();
     match result {
+        // a result that reached the parent is not pasted again
+        Some(r) if !l.told_sha.is_empty() && notify::sha(r) == l.told_sha => {
+            out.push_str(&format!("Its result reached you before and is unchanged; it is in {path}.\n"));
+        }
         Some(r) => {
-            out.push_str("Its result file as it was left:\n");
+            out.push_str(&format!("Its result file ({path}) as it was left:\n"));
             out.push_str(&marspot_peer::control::screen::wrap_result(&name, r));
             out.push('\n');
         }
-        None => out.push_str("It had written no result.\n"),
+        None => out.push_str(&format!("It had written no result ({path}).\n")),
     }
     out.push_str("Its pane is closed. To go on, start a new helper with HelperStart (resume: \"last\" continues the agent's last conversation in that directory).\n");
     out.push_str(marspot_peer::notice::TRAILER);
