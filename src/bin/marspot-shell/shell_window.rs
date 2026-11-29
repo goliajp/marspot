@@ -95,6 +95,8 @@ pub(super) struct ShellWindow {
     /// the log says how many arrived without saying it 144 times a
     /// second.
     pub(super) skipped_resizes: u32,
+    /// A core that took over has not been told of this window yet.
+    pub(super) announce_owed: bool,
 }
 
 /// What a `SurfaceAttach` told the core about a window.
@@ -160,6 +162,21 @@ impl ShellWindow {
             last_saved_window: None,
             last_attached: None,
             skipped_resizes: 0,
+            announce_owed: false,
         }
     }
+
+    /// The pixel size a core taking this window on is told: its live
+    /// pair's, else that of the pair still waiting for a first frame,
+    /// else the view's as last attached or saved.  A window the old
+    /// core never drew in has only the waiting pair.
+    pub(super) fn known_px(&self, scale: f64) -> Option<(usize, usize)> {
+        let pair = self.surfaces.as_ref().or(self.pending_surfaces.as_ref());
+        pair.map(|p| (p.width(), p.height()))
+            .or_else(|| self.last_attached.map(|g| (g.w_px, g.h_px)))
+            .or_else(|| self.last_saved_window.map(|(_, _, w, h, _)| ((w * scale) as usize, (h * scale) as usize)))
+    }
 }
+
+#[cfg(test)]
+mod known_px_tests;

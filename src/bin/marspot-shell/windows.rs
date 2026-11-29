@@ -139,8 +139,8 @@ impl ShellApp {
         marspot::app::open_window(window_id, &attrs);
     }
 
-    /// Announce every window past the boot one to a core that has just
-    /// been spawned.
+    /// Announce every window but the boot one, `boot`, to a core that
+    /// has just been spawned.
     ///
     /// A core learns about the boot window from the env pair it is
     /// spawned with, and about later windows from the
@@ -150,30 +150,55 @@ impl ShellApp {
     /// painting-less forever while its panes were adopted as orphans
     /// into the first one.  Replaying the attaches is what makes a core
     /// swap invisible with more than one window open.
-    pub(super) fn announce_windows_to_new_core(&mut self, ctx: &MarspotAppCtx) {
+    pub(super) fn announce_windows_to_new_core(&mut self, ctx: &MarspotAppCtx, boot: usize) {
+        for (i, w) in self.windows.iter_mut().enumerate() {
+            w.announce_owed = i != boot;
+        }
+        self.announce_owed_windows(ctx, true);
+        for w in self.windows.iter().filter(|w| w.minimized) {
+            self.send(MsgType::WindowMinimized, marspot::shell_proto::encode_window_minimized(w.window_id, true));
+        }
+    }
+
+    /// Tell the core of each window it is still owed.  One that cannot
+    /// be told yet stays owed: the next supervisor pass, or the window's
+    /// next resize, tells it.  `first` is the replay itself, the only
+    /// pass that warns.
+    pub(super) fn announce_owed_windows(&mut self, ctx: &MarspotAppCtx, first: bool) {
         let scale = ctx.scale();
         let lights = ctx.traffic_lights_right_phys();
-        for i in 1..self.windows.len() {
-            let Some(s) = self.windows[i].surfaces.as_ref() else { continue };
-            let (w_px, h_px) = (s.width(), s.height());
+        for i in 0..self.windows.len() {
+            if !self.windows[i].announce_owed {
+                continue;
+            }
+            let window_id = self.windows[i].window_id;
             // a pair of its own, as for the first window: the one on
             // the screen is not the new core's to paint
-            let Ok((f, b)) = self.fresh_pending_pair(i, w_px, h_px) else { continue };
-            let (w, h) = (w_px as f64, h_px as f64);
-            // Replay into a fresh core: `ctx` names one window, and
-            // its cluster measurement stands in for the rest.  Every
-            // window's next resize / attach carries its own.
-            self.send_surface_attach(
-                self.windows[i].window_id, f, b, w, h, scale, lights,
-            );
+            let pair = self.windows[i]
+                .known_px(scale)
+                .ok_or_else(|| "no size known".to_string())
+                .and_then(|(w, h)| self.fresh_pending_pair(i, w, h).map(|ids| (ids, w, h)));
+            let ((f, b), w_px, h_px) = match pair {
+                Ok(p) => p,
+                Err(e) => {
+                    if first {
+                        lx_warn!("shell.reannounce.owed", &e, window_id = window_id);
+                    }
+                    continue;
+                }
+            };
+            self.windows[i].announce_owed = false;
+            // `ctx` names one window, and its cluster measurement
+            // stands in for the rest until each one's next resize
+            self.send_surface_attach(window_id, f, b, w_px as f64, h_px as f64, scale, lights);
             lx_event!(
                 "WINDOW_REANNOUNCED",
                 "replayed a window's surface pair into the new core",
-                window_id = self.windows[i].window_id
+                window_id = window_id,
+                w_px = w_px as u64,
+                h_px = h_px as u64,
+                late = (!first) as u32
             );
-        }
-        for w in self.windows.iter().filter(|w| w.minimized) {
-            self.send(MsgType::WindowMinimized, marspot::shell_proto::encode_window_minimized(w.window_id, true));
         }
     }
 

@@ -214,7 +214,9 @@ impl MarspotApp for ShellApp {
         // pointed at a surface the core had only just started painting.
         // That last one is a window flickering between two states, and
         // it was reported as exactly that.
-        let work = resize_work(self.windows[wi].last_attached, &geom);
+        // a window a new core has not been told of yet is told now
+        let owed = self.windows[wi].announce_owed;
+        let work = if owed { ResizeWork::Attach } else { resize_work(self.windows[wi].last_attached, &geom) };
         if work != ResizeWork::Attach {
             self.windows[wi].skipped_resizes += 1;
             if self.windows[wi].skipped_resizes == 1 {
@@ -258,6 +260,7 @@ impl MarspotApp for ShellApp {
         match self.fresh_pending_pair(wi, w_px, h_px) {
             Ok((f, b)) => {
                 self.windows[wi].last_attached = Some(geom);
+                self.windows[wi].announce_owed = false;
                 lx_info!(
                     "shell.resize.attached",
                     "new pair for a window whose pixels moved",

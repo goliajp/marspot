@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1031"  # the keeper looks again when the observer sees the panes change, so a program brought to the front of a kept pane marks it at once
+shell   = "0.7.1032"  # a new core is told of every window, one never drawn in sized from its waiting pair, and one not told yet is told on the next pass
 core    = "0.12.836"  # a key into a slot still starting, dormant or failed reaches nobody instead of panicking the core
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)
