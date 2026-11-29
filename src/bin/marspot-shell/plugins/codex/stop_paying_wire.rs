@@ -1,5 +1,6 @@
 //! The credits rule over the plugin's panes: what each needs of a
-//! target, whether it may switch now, and starting the switches ordered.
+//! target, whether it may switch, telling the sessions of the moves
+//! ordered and starting each a minute later.
 
 use std::collections::HashMap;
 
@@ -10,7 +11,7 @@ use super::alloc_decide::plain_rate;
 use super::credits::Credit;
 use super::pane::PaneCodex;
 use super::stop_paying::{COOL_DOWN, Mover, need, say};
-use super::stop_paying_screen::Looks;
+use super::stop_paying_timed::{Due, notice_body, tell};
 use super::switch::{Switches, movable_argv};
 use crate::plugins::PluginHost;
 
@@ -25,26 +26,42 @@ impl CodexPlugin {
         let mut log = Vec::new();
         self.paying.follow_afters(&accts, now, &mut log);
         self.paying.forget(|sid| self.panes.contains_key(&sid), now);
+        self.paying.forget_waiting(|sid| self.panes.contains_key(&sid));
         let mut sids: Vec<(u64, u8)> = self.panes.iter().filter_map(|(sid, p)| Some((*sid, p.profile?))).collect();
         sids.sort_unstable();
         let mut orders = Vec::new();
-        let looks = self.paying.looks;
         for (sid, from) in sids {
             // a pane the allocation has not measured is taken at its default
             let rate = rates.get(&sid).copied().unwrap_or_else(plain_rate);
             let m = Mover { sid, from, need: need(stay_h, rate) };
             let (switches, panes) = (&self.switches, &self.panes);
-            let ready = || auto_ready(host, switches, &looks, &bound, panes, sid);
+            let ready = || auto_ready(switches, &bound, panes, sid);
             orders.extend(self.paying.decide(mode, &accts, now, m, ready, &mut log));
         }
         for o in orders {
-            let dir = super::profile_dirs().into_iter().find(|(n, _)| *n == o.to).map(|(_, d)| d);
             let codex = self.panes.get(&o.sid).map(|p| p.codex);
-            let begun = match (dir, codex) {
-                (Some(dir), Some(codex)) => self.begin_switch(o.sid, codex, o.to, dir, true),
-                _ => false,
+            // a pane without a codex to tell is never told: its move is called off at the deadline
+            let delivered = codex.map_or_else(Default::default, |c| tell(o.sid, o.from, notice_body(o.from, o.to), c.pid));
+            self.paying.told(o, now, codex, delivered, &mut log);
+        }
+        let typed_at = crate::plugins::cold_restore::hub_last_typed;
+        let on = |sid| self.panes.get(&sid).and_then(|p| Some((p.profile?, p.codex)));
+        for d in self.paying.due(now, typed_at, on) {
+            let (o, codex) = match d {
+                Due::Go(o, codex) => (o, codex),
+                Due::Off(o, why) => {
+                    log.push(("quota.stop_paying.cancelled", format!("sid={} from=P{} to=P{} why={why}", o.sid, o.from, o.to)));
+                    self.paying.undo(o.sid, &mut log, why);
+                    continue;
+                }
             };
-            if !begun {
+            let running = match bound(o.sid, codex) {
+                Some(idle) => format!("turn={}", u8::from(!idle)),
+                None => "turn=-".to_string(),
+            };
+            log.push(("quota.stop_paying.switch", format!("sid={} from=P{} to=P{} running={running}", o.sid, o.from, o.to)));
+            let dir = super::profile_dirs().into_iter().find(|(n, _)| *n == o.to).map(|(_, d)| d);
+            if !dir.is_some_and(|dir| self.begin_switch(o.sid, codex, o.to, dir, true)) {
                 self.paying.undo(o.sid, &mut log, "cannot_begin");
             }
         }
@@ -52,12 +69,11 @@ impl CodexPlugin {
     }
 }
 
-/// Why pane `sid` may not be switched now by the rule, if it may not:
-/// the menu switch's checks, an empty input box, and the cool-down.
+/// Why pane `sid` may not be switched by the rule, if it may not: the
+/// cool-down, a command line the resume cannot stand in for, and a
+/// thread peerbus does not know.  Whether it is busy does not matter.
 fn auto_ready(
-    host: &dyn PluginHost,
     switches: &Switches,
-    looks: &Looks,
     bound: &impl Fn(u64, ProcId) -> Option<bool>,
     panes: &HashMap<u64, PaneCodex>,
     sid: u64,
@@ -72,16 +88,5 @@ fn auto_ready(
     if !pane.argv.as_deref().is_some_and(movable_argv) {
         return Err("custom_command");
     }
-    match bound(sid, pane.codex) {
-        None => return Err("thread_unknown"),
-        Some(false) => return Err("busy"),
-        Some(true) => {}
-    }
-    if !looks.settled(host, sid) {
-        return Err("terminal_busy");
-    }
-    if !looks.input_empty(sid) {
-        return Err("input_not_empty");
-    }
-    Ok(())
+    bound(sid, pane.codex).map(|_| ()).ok_or("thread_unknown")
 }

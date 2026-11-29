@@ -27,6 +27,10 @@ pub(in crate::plugins) struct State {
     pub refused: Vec<&'static str>,
     /// How long each answer takes.
     pub delay: std::time::Duration,
+    /// The turn in progress of a thread, as `thread/turns/list` gives it.
+    pub turns: Vec<(String, String)>,
+    /// The thread of every `turn/interrupt`, in order.
+    pub interrupted: Vec<String>,
 }
 
 pub(in crate::plugins) struct Daemon {
@@ -114,9 +118,16 @@ fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<
         }
         "thread/read" => s.threads.iter().find(|(i, _)| *i == id).map(|(_, t)| obj([("thread", t.clone())])).ok_or("not loaded".into()),
         "thread/resume" => Ok(obj([("approvalPolicy", Value::from("never")), ("sandbox", obj([("type", Value::from("dangerFullAccess"))]))])),
-        "thread/unsubscribe" | "thread/queue/add" | "turn/steer" | "thread/goal/set" | "turn/interrupt" => Ok(obj([])),
+        "turn/interrupt" => {
+            s.interrupted.push(id);
+            Ok(obj([]))
+        }
+        "thread/unsubscribe" | "thread/queue/add" | "turn/steer" | "thread/goal/set" => Ok(obj([])),
         "thread/goal/get" => Ok(obj([("goal", Value::Null)])),
-        "thread/turns/list" => Ok(obj([("data", Value::Arr(Vec::new()))])),
+        "thread/turns/list" => {
+            let running = s.turns.iter().filter(|(t, _)| *t == id).map(|(_, turn)| obj([("id", Value::from(turn.as_str())), ("status", Value::from("inProgress"))]));
+            Ok(obj([("data", Value::Arr(running.collect()))]))
+        }
         _ => Err(format!("{method}: not served here")),
     }
 }

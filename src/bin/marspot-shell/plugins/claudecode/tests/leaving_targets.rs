@@ -87,7 +87,7 @@ fn quota_a_refused_pane_prefers_an_account_that_is_not_running_short() {
             rising.push((p3.as_str(), 0.06));
         }
         measured(&mut result, &rising);
-        sweep(&mut plugin, &host, &mut result);
+        sweep_after_notice(&mut plugin, &host, &mut result);
         assert_eq!(targets(&host), vec![(311, to)], "{tag}: {:?}", host.logged.lock().unwrap());
     }
 }
@@ -105,7 +105,7 @@ fn rebalance_panes_leaving_in_one_pass_do_not_all_land_on_an_account_that_cannot
     let (mut plugin, mut result) = panes_on(&home, tag, &host, 1, &[(321, 900.0, false), (322, 500.0, false), (323, 100.0, false)]);
     let p1 = mail(tag, 1);
     measured(&mut result, &[(p1.as_str(), 0.06)]);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     let to: Vec<u8> = targets(&host).iter().map(|(_, p)| *p).collect();
     assert_eq!(moved(&host), vec![321, 322], "the slowest stays");
     let mut sorted = to.clone();

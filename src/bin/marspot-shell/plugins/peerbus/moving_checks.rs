@@ -77,7 +77,7 @@ impl Worker {
 
     /// Each loaded thread with its parent and status.  One that cannot
     /// be read fails the whole answer: it may be a child at work.
-    fn loaded_states(&mut self, home: &Path) -> Result<Vec<Loaded>, RpcError> {
+    pub(super) fn loaded_states(&mut self, home: &Path) -> Result<Vec<Loaded>, RpcError> {
         let ids = self.loaded_ids(home)?;
         let mut out = Vec::new();
         for id in ids {
@@ -114,6 +114,11 @@ impl Worker {
 /// thread with no status is counted as working: not knowing is no
 /// reason to move.
 pub(super) fn running_descendant(loaded: &[Loaded], root: &str) -> bool {
+    !working_descendants(loaded, root).is_empty()
+}
+
+/// The threads started by `root`, or by one of those, still at work.
+pub(super) fn working_descendants<'a>(loaded: &'a [Loaded], root: &str) -> Vec<&'a str> {
     let mut family: HashSet<&str> = HashSet::from([root]);
     // each pass adds a generation; there are no more than threads
     for _ in 0..loaded.len() {
@@ -130,7 +135,9 @@ pub(super) fn running_descendant(loaded: &[Loaded], root: &str) -> bool {
     loaded
         .iter()
         .filter(|t| t.id != root && family.contains(t.id.as_str()))
-        .any(|t| !matches!(t.status.as_deref(), Some("idle" | "notLoaded" | "systemError")))
+        .filter(|t| !matches!(t.status.as_deref(), Some("idle" | "notLoaded" | "systemError")))
+        .map(|t| t.id.as_str())
+        .collect()
 }
 
 /// Messages waiting in `home`'s queue for `thread`.

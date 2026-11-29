@@ -66,8 +66,8 @@ fn moved(host: &FakeHost, sid: u64) -> Vec<String> {
 fn a_resting_pane_leaves_an_account_another_pane_was_refused_by() {
     rebalance(marspot::settings::Rebalance::Off);
     let (_home, host, mut plugin, mut result) = two_on_p1("rf", AFTER, "");
-    sweep(&mut plugin, &host, &mut result);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     let to = moved(&host, 96);
     assert_eq!(to.len(), 1, "the resting pane moves without being spoken to: {to:?}");
     assert!(to[0].contains(".claude-profile-2"), "{to:?}");
@@ -78,7 +78,7 @@ fn a_resting_pane_leaves_an_account_another_pane_was_refused_by() {
 fn a_refusal_older_than_the_feed_moves_nobody() {
     rebalance(marspot::settings::Rebalance::Off);
     let (_home, host, mut plugin, mut result) = two_on_p1("ro", BEFORE, "");
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert!(host.sent.lock().unwrap().is_empty(), "the feed measured after it and is believed");
 }
 
@@ -86,7 +86,7 @@ fn a_refusal_older_than_the_feed_moves_nobody() {
 fn a_refusal_naming_another_model_leaves_this_one_alone() {
     rebalance(marspot::settings::Rebalance::Off);
     let (_home, host, mut plugin, mut result) = two_on_p1("rm", AFTER, "fable");
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert!(moved(&host, 96).is_empty(), "a Fable cap says nothing about Opus");
 }
 

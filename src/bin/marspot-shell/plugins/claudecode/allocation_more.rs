@@ -52,6 +52,8 @@ pub(super) struct Hold {
     pub helpers: bool,
     pub focus: bool,
     pub claude_pid: i32,
+    /// The pane's last input a person or a peer typed, unix seconds.
+    pub typed_at: Option<i64>,
 }
 
 #[derive(Debug, Default)]

@@ -4,6 +4,7 @@ mod carried;
 mod claude;
 mod codex;
 mod codex_stop;
+pub(crate) use codex_stop::running_turn;
 mod gemini;
 mod kimi;
 pub(crate) mod launch_line;

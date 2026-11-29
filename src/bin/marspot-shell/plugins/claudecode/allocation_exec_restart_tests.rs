@@ -1,10 +1,111 @@
-//! What the executor keeps across a restart: a rehearsed notice known
-//! only from its record still leads to its switch, and a refusal counted
-//! as evidence is not counted again.
+//! What the executor keeps across a restart: a notice known only from
+//! the event log still leads to its switch at the first deadline, with
+//! no second notice, live or rehearsed; and a refusal counted as
+//! evidence is not counted again.
 
 use marspot_agent::sched::level2::evidence::{Added, Decision, Source};
+use marspot_agent::sched::level2::exec_gate::NOTICE_ANSWER_S;
 
 use super::*;
+
+/// An executor at C that told 441 at `NOW` it moves to P7, and, when
+/// `delivered`, saw the inbox take it on its next scan; then a restart.
+fn told_then_restarted(name: &str, delivered: bool) -> (PathBuf, Exec, Vec<(&'static str, String)>) {
+    let r = root(name);
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    let sc = Scan { watches: &[watch()], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+    x.step(&mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &sc, &mut log);
+    if delivered {
+        deliver(&x);
+    }
+    x.step(&mut a, &snap(NOW + 5, &[(441, 3, true)]), &quiet(false), &sc, &mut log);
+    x.save(1, &mut log);
+    // the restart forgets the notice; only the facts are left, and the
+    // pass that rebuilds the plan has not run: the executor starts with
+    // no switch to watch, as `ExecRun::new` does
+    (r.clone(), Exec::load(&r, NOW + 30), log)
+}
+
+#[test]
+fn allocation_exec_a_notice_sent_before_a_restart_switches_at_its_deadline_without_a_second() {
+    let (r, mut y, mut log) = told_then_restarted("told-restart", true);
+    let mut a = Allocation::new(events_dir(&r));
+    assert_eq!(events(&a, "delivered").len(), 1, "the delivery is a fact of its own");
+    assert!(scan(&mut y, &mut a, &snap(NOW + 30, &[(441, 3, true)]), &quiet(false), &[], &mut log).is_empty());
+    assert!(events(&a, "switch").is_empty(), "the notice keeps its switch without the plan: {:?}", events(&a, "switch"));
+    assert_eq!(events(&a, "told").len(), 1, "no second notice");
+    assert_eq!(y.told_until(), vec![(441, 7, NOW + NOTICE_S + TYPED_MAX_S)], "the plan is told not to miss it");
+    let o = scan(&mut y, &mut a, &snap(NOW + NOTICE_S, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+    assert_eq!(o, vec![order(NOW)], "at the original deadline");
+    assert!(y.ladder.rolled.is_none());
+    // a notice a switch fact already followed is not read back
+    let mut z = Exec::load(&r, NOW + 90);
+    let mut a = Allocation::new(events_dir(&r));
+    scan(&mut z, &mut a, &snap(NOW + 90, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+    assert!(z.noticed.is_empty());
+    let _ = fs::remove_dir_all(&r);
+}
+
+#[test]
+fn allocation_exec_a_notice_read_back_is_carried_by_the_rebuilt_plans_open_window_to_the_same_account() {
+    let (r, mut y, mut log) = told_then_restarted("told-replanned", true);
+    let mut a = Allocation::new(events_dir(&r));
+    // the rebuilt plan has the pane's open window to P7, and a later one
+    let later = Watch { w: Watched { open_at: NOW + 3600, ..watch().w }, to: 5, ..watch() };
+    assert!(scan(&mut y, &mut a, &snap(NOW + 30, &[(441, 3, true)]), &quiet(false), &[later, watch()], &mut log).is_empty());
+    assert!(events(&a, "switch").is_empty() && events(&a, "told").len() == 1, "kept, no second notice");
+    let o = scan(&mut y, &mut a, &snap(NOW + NOTICE_S, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    assert_eq!(o, vec![order(NOW)], "at the original deadline");
+    let _ = fs::remove_dir_all(&r);
+}
+
+#[test]
+fn allocation_exec_a_notice_read_back_is_called_off_when_the_rebuilt_plans_window_is_not_open_yet() {
+    let (r, mut y, mut log) = told_then_restarted("told-later", true);
+    let mut a = Allocation::new(events_dir(&r));
+    let later = Watch { w: Watched { open_at: NOW + 3600, ..watch().w }, ..watch() };
+    for t in [30, NOTICE_S, NOTICE_S + 10] {
+        assert!(scan(&mut y, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[later], &mut log).is_empty());
+    }
+    let sw = events(&a, "switch");
+    assert!(sw.len() == 1 && sw[0].detail == "to=P7 cancelled why=no_longer_planned told=1", "{sw:?}");
+    assert!(y.noticed.is_empty() && y.notices.iter().all(|n| n.1), "answered: condition 5 does not fire");
+    // nothing rolls back once the answer window is over either
+    scan(&mut y, &mut a, &snap(NOW + 30 + NOTICE_ANSWER_S, &[(441, 3, true)]), &quiet(false), &[later], &mut log);
+    assert!(y.ladder.rolled.is_none());
+    let _ = fs::remove_dir_all(&r);
+}
+
+#[test]
+fn allocation_exec_a_notice_not_delivered_before_a_restart_is_called_off_at_its_deadline() {
+    let (r, mut y, mut log) = told_then_restarted("undelivered-restart", false);
+    let mut a = Allocation::new(events_dir(&r));
+    assert!(events(&a, "delivered").is_empty());
+    let sc = Scan { watches: &[], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+    assert!(y.step(&mut a, &snap(NOW + 30, &[(441, 3, true)]), &quiet(false), &sc, &mut log).is_empty());
+    assert!(y.step(&mut a, &snap(NOW + NOTICE_S, &[(441, 3, true)]), &quiet(false), &sc, &mut log).is_empty(), "no switch without a delivered notice");
+    assert!(events(&a, "switch").iter().any(|e| e.detail == "to=P7 cancelled why=undelivered told=0"), "the session never heard it: {:?}", events(&a, "switch"));
+    assert!(y.ladder.rolled.is_none());
+    let _ = fs::remove_dir_all(&r);
+}
+
+#[test]
+fn allocation_exec_a_notice_the_plan_dropped_is_written_off_and_not_read_back() {
+    let r = root("dropped-restart");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    scan(&mut x, &mut a, &snap(NOW + 10, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+    assert!(events(&a, "switch").iter().any(|e| e.detail == "to=P7 cancelled why=no_longer_planned told=1"), "{:?}", events(&a, "switch"));
+    let mut y = Exec::load(&r, NOW + 20);
+    let mut a = Allocation::new(events_dir(&r));
+    scan(&mut y, &mut a, &snap(NOW + 20, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+    assert!(y.noticed.is_empty(), "a cancelled notice is not live after a start");
+    let _ = fs::remove_dir_all(&r);
+}
 
 #[test]
 fn allocation_exec_a_notice_rehearsed_before_a_restart_leads_to_one_rehearsed_switch() {
@@ -12,19 +113,18 @@ fn allocation_exec_a_notice_rehearsed_before_a_restart_leads_to_one_rehearsed_sw
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, at(Step::B), LADDER_MAX);
     let mut log = Vec::new();
-    scan(&mut x, &mut a, &snap(NOW + 5, &[(441, 3, true)]), &working(), &[busy_watch()], &mut log);
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, false)]), &working(), &[watch()], &mut log);
     assert_eq!(events(&a, "would_notify").len(), 1);
-    // the restart forgets the notice; only its record in the event log is left
     let mut y = Exec::load(&r, NOW + 6);
     assert_eq!(y.ladder.step, Step::B);
     let mut a = Allocation::new(events_dir(&r));
-    for t in [600, 610, 620, 900] {
-        assert!(scan(&mut y, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[busy_watch()], &mut log).is_empty());
+    for t in [30, NOTICE_S, NOTICE_S + 10, 900] {
+        assert!(scan(&mut y, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log).is_empty());
     }
     assert_eq!(events(&a, "would_notify").len(), 1, "the notice is not written again");
     let sw = events(&a, "would_switch");
-    assert!(sw.len() == 1 && sw[0].detail.contains("decided=switch:drain"), "{sw:?}");
-    assert_eq!((y.ladder.dry, y.ladder.dry_notices), (1, 1), "the switch after the notice counts once toward c");
+    assert!(sw.len() == 1 && sw[0].at == NOW + NOTICE_S && sw[0].detail.contains("decided=switch"), "{sw:?}");
+    assert_eq!((y.ladder.dry, y.ladder.dry_notices), (1, 1), "the pair counts once toward c");
     let _ = fs::remove_dir_all(&r);
 }
 

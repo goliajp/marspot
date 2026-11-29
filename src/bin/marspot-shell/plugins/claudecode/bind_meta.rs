@@ -16,15 +16,13 @@ pub(super) struct SessionInfo {
 }
 
 /// What has been spent on one stranded pane.
-#[derive(Clone, Copy)]
+#[derive(Clone, Default)]
 pub(super) struct Stranding {
     /// Moves made while this pane has been continuously refused.
     pub(super) moves: u8,
     /// Where the last one was aimed, so a move that has not taken
     /// effect yet is not made twice.
     pub(super) last_target: Option<u8>,
-    /// When the pane was first seen stuck on an account that is out.
-    pub(super) since: Instant,
     /// The reason for holding last said.  A hold is a steady state,
     /// and the sweep runs every two seconds: said every pass, one held
     /// pane wrote 170 identical lines (2026-09-29, sid 430).  Said only
@@ -32,12 +30,16 @@ pub(super) struct Stranding {
     /// showed what kept it there (2026-10-08).  So: again whenever it
     /// changes.
     pub(super) hold_said: Option<&'static str>,
-}
-
-impl Default for Stranding {
-    fn default() -> Self {
-        Self { moves: 0, last_target: None, since: Instant::now(), hold_said: None }
-    }
+    /// The move it was told of, and when (unix seconds): it is made a
+    /// minute later (`refused_timed`).
+    pub(super) told: Option<(u8, i64)>,
+    /// The inbox took that notice.
+    pub(super) delivered: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// When a notice the inbox never took, or a switch that failed to
+    /// start twice, called a move off.
+    pub(super) called_off_at: Option<i64>,
+    /// Starts of the told move's switch that failed.
+    pub(super) switch_failed: u8,
 }
 
 #[derive(Clone, Debug)]

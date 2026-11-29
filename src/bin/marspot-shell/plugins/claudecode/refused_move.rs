@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use super::{best_profile, Refusal, Room};
+use super::{best_profile, Room};
 
 /// Everything the decision depends on.
 ///
@@ -15,27 +15,11 @@ pub(in crate::plugins) struct Situation<'a> {
     pub rooms: &'a [(u8, Room)],
     /// The profile the pane is on — the one that just refused it.
     pub current: u8,
-    /// A tool is executing on this machine right now.  Not "the agent
-    /// is busy" — an agent stranded on an account that refuses it is
-    /// not busy, it is stuck, and waiting for it to finish waits
-    /// forever.  This is the narrower thing: a command of the user's
-    /// is running, and killing the process would take it with it.
-    pub tool_executing: bool,
-    /// claude has a process of its own running under it that is not a
-    /// resting helper -- a background job, a watcher -- or the scan
-    /// could not tell.  A move kills it too.
-    pub work_running: bool,
     /// Moves already made while this pane has been continuously
     /// refused.
     pub moves_this_episode: u8,
     /// Since the last move, if there was one.
     pub since_last_move: Option<Duration>,
-    /// How long this pane has been stuck on an account that is out.
-    pub stranded_for: Option<Duration>,
-    /// The session was told, while this account could still answer,
-    /// that it was about to run out, and it had the last of the
-    /// account to bring its work to a point it can be stopped at.
-    pub warned: bool,
     /// Where the last move was aimed, if there was one.  A pane is
     /// bound to a profile by the scan, which happens after the
     /// process it names exists — so between the move and the binding
@@ -50,10 +34,6 @@ pub(in crate::plugins) struct Situation<'a> {
     /// both the account and the model have room. For every other pane
     /// this is `None` and nothing about the decision changes.
     pub needs_model: Option<&'a str>,
-    /// The newest thing a background agent of this session reported is
-    /// that the API refused it for quota, under the claude on this
-    /// account.
-    pub background_refused: Option<&'a Refusal>,
 }
 
 /// What to do with a pane its account has refused.
@@ -70,21 +50,6 @@ pub(in crate::plugins) enum Move {
 pub(in crate::plugins) const MOVES_PER_EPISODE: u8 = 2;
 /// And then it waits.
 pub(in crate::plugins) const MOVE_COOLDOWN: Duration = Duration::from_secs(600);
-/// How long "a tool is running here", or work of claude's own in the
-/// background, is allowed to hold a pane.
-///
-/// The hold exists to protect a command of the user's from being
-/// killed with the process.  It is not meant to cover a CLI that has
-/// parked itself until its window reopens, which reads the same from
-/// the transcript — and did, for nine hours and 170 log lines
-/// (2026-09-29, sid 430).  Past this, the pane moves.
-///
-/// Five minutes, not ten: the account cannot answer whatever the work
-/// comes back with, so a longer wait buys a finished command whose
-/// result nobody reads, at the price of a pane standing still.  What
-/// it costs is a foreground command between five and ten minutes long
-/// cut off; the moved session is asked to carry on and runs it again.
-pub(in crate::plugins) const TOOL_HOLD_MAX: Duration = Duration::from_secs(300);
 
 /// Why a refused pane waits where it is, or `None` when it may move
 /// now: only where it goes is left to choose.
@@ -92,46 +57,10 @@ pub(in crate::plugins) const TOOL_HOLD_MAX: Duration = Duration::from_secs(300);
 /// Mechanical on purpose: no clock of its own, no filesystem, no
 /// side effect.  The caller gathers, this decides, the caller acts.
 pub(in crate::plugins) fn hold_for(s: &Situation) -> Option<Move> {
-    // Moving kills the process, and a command running under it goes
-    // with it.  That one waits; it will finish, and the next pass will
-    // move the pane.
+    // A command in the foreground or work in the background used to
+    // hold the pane here, at most five minutes.  The move is now told a
+    // minute ahead and made then whatever runs (`refused_timed`).
     //
-    // Work in the background is held for the same while and no longer.
-    // It used to hold the pane for as long as it ran, and a session
-    // keeps such things for hours -- a loop polling for a file, a
-    // watchdog -- so a pane whose account had run out sat on it, idle,
-    // until someone moved it by hand (pane 482, 2026-10-17).  The
-    // account cannot answer whatever that work comes back with.
-    //
-    // A session that was told in time has already done what the wait
-    // was for, so its background work no longer holds it: the account
-    // cannot answer anything that work comes back with, and the pane
-    // only stands still. A command in the foreground still does, until
-    // it ends -- cut off halfway it can leave a write half done.
-    //
-    // Nor does background work the account has stopped answering. An
-    // agent in the background needs the account for every step, and
-    // one that has just been refused on a model this account is out
-    // for is the evidence that such work is failing, not running: the
-    // processes still under claude belong to agents about to meet the
-    // same refusal, each failure waking a conversation that cannot
-    // answer either (four panes, 2026-11-11, two to five minutes
-    // each). An agent refused on a model the account still serves is
-    // not that evidence, and no report of a refusal is no evidence.
-    let work_stuck = s.background_refused.is_some_and(|r| {
-        let model = (!r.model.is_empty()).then_some(r.model.as_str());
-        s.rooms.iter().any(|(p, room)| *p == s.current && room.refused_for(model))
-    });
-    let work_holds = s.work_running && !s.warned && !work_stuck;
-    if (s.tool_executing || work_holds)
-        && s.stranded_for.map(|d| d < TOOL_HOLD_MAX).unwrap_or(true)
-    {
-        return Some(Move::Hold(if s.tool_executing {
-            "a tool is running here"
-        } else {
-            "work is in flight here"
-        }));
-    }
     // A move already made and not yet visible.  The pane is rebound by
     // the scan, and the scan can only bind it once the new process is
     // there — until then it still reads as sitting on the account it

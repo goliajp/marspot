@@ -131,7 +131,7 @@ impl CodexPlugin {
     /// Ask peerbus whether pane `sid` may move to `profile`; false when
     /// there is no worker to ask.
     pub(super) fn begin_switch(&mut self, sid: u64, codex: ProcId, profile: u8, dir: PathBuf, auto: bool) -> bool {
-        if !moving::ask(Ask::Begin { sid, codex }) {
+        if !moving::ask(Ask::Begin { sid, codex, timed: auto }) {
             return false;
         }
         self.switches.moves.insert(sid, Move { codex, profile, dir, started: false, back: None, auto });

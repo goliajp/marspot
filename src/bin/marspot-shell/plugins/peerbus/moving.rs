@@ -20,13 +20,19 @@ use marspot_term::{lx_info, lx_warn};
 pub(crate) use super::moving_release::test_turn;
 pub(crate) use super::moving_release::{Released, RELEASE_WAIT};
 use super::moving_release::Release;
+#[path = "moving_timed.rs"]
+mod timed;
+#[cfg(test)]
+pub(crate) use timed::Listener;
 use super::worker::{Binding, Event, Worker};
 
 /// What the codex plugin asks of the worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Ask {
-    /// May the pane's session move?  Marked moving when it may.
-    Begin { sid: u64, codex: ProcId },
+    /// May the pane's session move?  Marked moving when it may.  A timed
+    /// move (one its session was told of a minute before) goes whatever
+    /// the session is doing: its running turn is interrupted.
+    Begin { sid: u64, codex: ProcId, timed: bool },
     /// The move did not happen; the old process may still be there.
     End { sid: u64, codex: ProcId },
     /// The switch op is submitted: it ends with an end or with the
@@ -93,33 +99,6 @@ pub(crate) fn ask(a: Ask) -> bool {
     true
 }
 
-/// A stand-in for the worker, for tests on the asking side: takes
-/// asks and answers none.
-#[cfg(test)]
-pub(crate) struct Listener(std::sync::mpsc::Receiver<Event>);
-
-#[cfg(test)]
-impl Listener {
-    pub(crate) fn connect() -> Listener {
-        let (tx, rx) = std::sync::mpsc::sync_channel(8);
-        connect(Some(tx));
-        verdicts();
-        LATER.lock().unwrap().clear();
-        Listener(rx)
-    }
-
-    /// The next ask, if one came.
-    pub(crate) fn next(&self) -> Option<Ask> {
-        while let Ok(e) = self.0.try_recv() {
-            if let Event::Move(a) = e {
-                return Some(a);
-            }
-        }
-        let mut q = LATER.lock().unwrap();
-        (!q.is_empty()).then(|| q.remove(0))
-    }
-}
-
 /// Every verdict reached since the last call.
 pub(crate) fn verdicts() -> Vec<(u64, ProcId, Verdict)> {
     std::mem::take(&mut *VERDICTS.lock().unwrap())
@@ -171,8 +150,8 @@ fn alive(id: ProcId) -> bool {
 impl Worker {
     pub(super) fn on_move(&mut self, a: Ask) {
         match a {
-            Ask::Begin { sid, codex } => {
-                let v = self.begin_move(sid, codex);
+            Ask::Begin { sid, codex, timed } => {
+                let v = self.begin_move(sid, codex, timed);
                 lx_info!("peerbus.move", &format!("{v:?}"), sid = sid);
                 post(sid, codex, v);
             }
@@ -204,18 +183,19 @@ impl Worker {
         }
     }
 
-    fn begin_move(&mut self, sid: u64, codex: ProcId) -> Verdict {
+    fn begin_move(&mut self, sid: u64, codex: ProcId, timed: bool) -> Verdict {
         let Some(b) = self.bindings.get(&sid).filter(|b| b.codex == codex) else {
             return Verdict::Held(Held::NotBound);
         };
         if self.moves.marked.contains_key(&sid) {
             return Verdict::Held(Held::Moving);
         }
-        let (home, thread, turn, subscribed) = (b.home.clone(), b.thread.clone(), b.active_turn.is_some(), b.subscribed);
+        let (home, thread, turn, subscribed) = (b.home.clone(), b.thread.clone(), b.active_turn.clone(), b.subscribed);
         // marked before the checks: nothing is queued between them and the move
         self.moves.marked.insert(sid, Mark { codex, at: Instant::now(), resubscribe: subscribed });
-        let held = if turn { Some(Held::Busy) } else { self.why_held(&home, &thread) };
-        if let Some(h) = held {
+        if timed {
+            self.interrupt(sid, &home, &thread, turn.as_deref());
+        } else if let Some(h) = if turn.is_some() { Some(Held::Busy) } else { self.why_held(&home, &thread) } {
             self.moves.marked.remove(&sid);
             return Verdict::Held(h);
         }

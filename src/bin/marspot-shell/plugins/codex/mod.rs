@@ -47,7 +47,7 @@ mod refresh;
 pub(crate) mod reset_claim;
 mod rollout;
 mod stop_paying;
-mod stop_paying_screen;
+mod stop_paying_timed;
 mod stop_paying_wire;
 #[cfg(test)]
 mod stop_paying_tests;

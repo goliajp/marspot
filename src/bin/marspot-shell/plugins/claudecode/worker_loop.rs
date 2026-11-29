@@ -41,6 +41,7 @@ pub(super) fn worker_main(
         let mut lines = allocation.observe(&snap);
         let held = holds(&result, focus);
         lines.extend(allocation.record_more(&snap, &held));
+        super::allocation_exec::publish_open(&allocation, &snap, &held);
         for (tag, line) in lines {
             marspot::lx_info!(&*format!("plugin.claudecode.{tag}"), &line);
         }
@@ -77,7 +78,8 @@ pub(super) fn worker_main(
 pub(super) fn holds(result: &ScanResult, focus: Option<u64>) -> HashMap<u64, Hold> {
     let hold = |sid: u64, m: &BindMeta| {
         let vetoes = result.new_vetoes.get(&sid).copied();
-        Hold { child: vetoes.map(|v| v.0), timer: vetoes.map(|v| v.1), helpers: result.helpers.sits_out(sid), focus: focus == Some(sid), claude_pid: m.claude.pid }
+        let typed_at = crate::plugins::cold_restore::hub_last_typed(sid);
+        Hold { child: vetoes.map(|v| v.0), timer: vetoes.map(|v| v.1), helpers: result.helpers.sits_out(sid), focus: focus == Some(sid), claude_pid: m.claude.pid, typed_at }
     };
     result.new_meta.iter().map(|(sid, m)| (*sid, hold(*sid, m))).collect()
 }

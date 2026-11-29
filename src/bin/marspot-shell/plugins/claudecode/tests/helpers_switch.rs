@@ -51,7 +51,7 @@ fn helpers_refused_on_their_account_go_where_the_allocation_has_a_gap() {
     // 77 and 78 are helpers of 50; 79 is an ordinary pane
     result.helpers = HelperRoles::of([(50, 0), (77, 50), (78, 50), (79, 0)]);
     drain_account_changes();
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
 
     let mut moved: Vec<u64> = host.submitted.lock().unwrap().iter().map(|(sid, _)| *sid).collect();
     moved.sort();

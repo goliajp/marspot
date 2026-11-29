@@ -104,7 +104,11 @@ pub(super) fn bind_as(w: &mut Worker, sid: u64, thread: &str, home: &Path, cwd: 
 
 impl Rig {
     pub(super) fn verdict(&mut self) -> Verdict {
-        self.w.on_move(Ask::Begin { sid: SID, codex: self.codex });
+        self.verdict_of(false)
+    }
+
+    pub(super) fn verdict_of(&mut self, timed: bool) -> Verdict {
+        self.w.on_move(Ask::Begin { sid: SID, codex: self.codex, timed });
         let mut v = moving::verdicts();
         assert_eq!(v.len(), 1, "{v:?}");
         let (sid, codex, verdict) = v.remove(0);
@@ -202,6 +206,25 @@ fn a_session_at_work_does_not_move() {
     // not marked: mail still goes in
     assert_eq!(r.message("m4"), None);
     assert_eq!(r.daemon.asked("thread/queue/add"), 1);
+}
+
+#[test]
+fn a_timed_move_goes_over_a_turn_and_interrupts_it() {
+    let mut r = rig();
+    r.daemon.state.lock().unwrap().threads[0].1 = thread(&r.cwd, None, "active");
+    r.w.bindings.get_mut(&SID).unwrap().active_turn = Some("turn-1".into());
+    // a sub-agent at work, its own sub-agent at work, and one at rest
+    let (c, g, idle) = ("01a133f4-0000-7331-9630-9c40ff4b467f", "01a133f4-0001-7331-9630-9c40ff4b467f", "01a133f4-0002-7331-9630-9c40ff4b467f");
+    {
+        let mut s = r.daemon.state.lock().unwrap();
+        s.threads.push((c.into(), thread(&r.cwd, Some(T), "active")));
+        s.threads.push((g.into(), thread(&r.cwd, Some(c), "active")));
+        s.threads.push((idle.into(), thread(&r.cwd, Some(T), "idle")));
+        s.turns = vec![(c.into(), "turn-c".into()), (g.into(), "turn-g".into())];
+    }
+    assert!(matches!(r.verdict_of(true), Verdict::Go { .. }), "told a minute before, it goes");
+    assert_eq!(r.daemon.state.lock().unwrap().interrupted, [T, c, g], "the turn and every sub-agent at work, which would spend on the old account");
+    assert_eq!(r.daemon.asked("thread/unsubscribe"), 1);
 }
 
 #[test]

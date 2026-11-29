@@ -234,13 +234,13 @@ impl Hub {
 
     /// When pane `sid` last had input that this process saw.
     pub(crate) fn last_input(&self, sid: u64) -> Option<SystemTime> {
-        self.typed.last_input(sid, self.key_at())
+        self.typed.last_input(sid, self.key_at(), false)
     }
 
-    /// Something was written into pane `sid` through this socket, or the
-    /// core says the user put something into it other than by a key.
+    /// Something was written into pane `sid` through this socket; what
+    /// the core tells of a person is `user_input`.
     fn input_sent(&self, sid: u64) {
-        self.typed.sent(sid, SystemTime::now());
+        self.typed.sent(sid, SystemTime::now(), false);
     }
 
     /// A new core said hello: until it says what it does, it does nothing.
@@ -342,7 +342,7 @@ impl Hub {
         }
         if msg == MsgType::PaneUserInput {
             if let Ok(sid) = marspot::shell_proto::decode_pane_user_input(payload) {
-                self.input_sent(sid);
+                self.user_input(sid);
             }
             return true;
         }

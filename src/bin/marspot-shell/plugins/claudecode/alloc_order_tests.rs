@@ -17,23 +17,21 @@ fn resting() -> Pane {
 }
 
 #[test]
-fn alloc_order_each_change_since_the_scan_holds_the_order() {
-    assert_eq!(order_veto(&resting(), Kind::Clean, false), None);
-    let cases = [
-        (Pane { move_in_flight: true, ..resting() }, Veto::MoveOnItsWay),
-        (Pane { awaiting_user: false, ..resting() }, Veto::Working),
-        (Pane { user_here: true, ..resting() }, Veto::UserHere),
-        (Pane { work_in_flight: true, ..resting() }, Veto::WorkInFlight),
-        (Pane { own_timer: true, ..resting() }, Veto::OwnTimer),
-        (Pane { host_load: Some(99.0), ..resting() }, Veto::Overloaded),
-    ];
-    for (pane, want) in cases {
-        assert_eq!(order_veto(&pane, Kind::Short, false), Some(want));
+fn alloc_order_only_a_move_on_its_way_or_a_refusal_holds_a_timed_order() {
+    assert_eq!(order_veto(&resting(), false), None);
+    assert_eq!(order_veto(&Pane { move_in_flight: true, ..resting() }, false), Some(Veto::MoveOnItsWay));
+    assert_eq!(order_veto(&resting(), true), Some(Veto::RefusedThere));
+    // the session was told a minute before: nothing it is doing holds the switch
+    for pane in [
+        Pane { awaiting_user: false, ..resting() },
+        Pane { user_here: true, ..resting() },
+        Pane { work_in_flight: true, ..resting() },
+        Pane { own_timer: true, ..resting() },
+        Pane { host_load: Some(99.0), ..resting() },
+        Pane { helper_bound: true, ..resting() },
+    ] {
+        assert_eq!(order_veto(&pane, false), None, "{pane:?}");
     }
-    assert_eq!(order_veto(&resting(), Kind::Clean, true), Some(Veto::RefusedThere));
-    // a switch after a notice may end the work it warned of
-    assert_eq!(order_veto(&Pane { work_in_flight: true, ..resting() }, Kind::Drain, false), None);
-    assert_eq!(order_veto(&Pane { work_in_flight: true, ..resting() }, Kind::Notice, false), None);
 }
 
 #[test]

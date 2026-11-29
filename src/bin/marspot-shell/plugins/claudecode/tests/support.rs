@@ -459,20 +459,6 @@ pub(super) fn scan_of(sid: u64, activity: CcActivity) -> ScanResult {
     result
 }
 
-/// The sweep on a scan that bound what `plugin.last_meta` holds:
-/// the sweep reads the scan's bindings, these tests set the plugin's.
-pub(super) fn sweep(plugin: &mut ClaudecodePlugin, host: &FakeHost, scan: &mut ScanResult) {
-    for (sid, m) in &plugin.last_meta {
-        scan.new_meta.insert(*sid, m.clone());
-    }
-    // what the worker reads alongside the bindings
-    (scan.usage, scan.choices) = quota_inputs(&scan.new_meta);
-    plugin.sweep_unusable_profiles(host, scan);
-}
-
-pub(super) fn stranded_plugin(meta: BindMeta, sid: u64) -> ClaudecodePlugin {
-    let mut plugin = ClaudecodePlugin::new();
-    plugin.shelld = Some(Arc::new(ShelldClient::new(None)));
-    plugin.last_meta.insert(sid, meta);
-    plugin
-}
+#[path = "support_sweep.rs"]
+mod sweep_support;
+pub(super) use sweep_support::*;

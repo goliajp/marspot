@@ -120,6 +120,17 @@ impl Standing {
         }
     }
 
+    /// The first switch of pane `sid` to `to` is not missed before
+    /// `until`: the executor told its session of it, and the switch comes
+    /// a fixed time after that notice whatever the window said.  Every
+    /// pass works the windows out again, so the executor says it again
+    /// after each pass.
+    pub fn hold_until(&mut self, sid: u64, to: u8, until: i64) {
+        for s in self.switches.iter_mut().filter(|s| s.sid == sid && s.to == to && s.order == 0) {
+            s.dead_at = s.dead_at.max(until);
+        }
+    }
+
     pub fn committed(&self, now: i64) -> impl Iterator<Item = &Planned> {
         self.switches.iter().filter(move |s| s.open_at <= now)
     }
@@ -238,5 +249,30 @@ impl Standing {
             .take(SWITCHES_CAP)
             .map(|s| Planned { sid: s.sid, from: s.from, to: s.to, order: s.order, open_at: at(s.t_open), dead_at: at(s.t_dead), gain: s.gain, gain_eff: s.gain_eff })
             .collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{acct, input, pane};
+    use super::super::{exec, pass};
+    use super::*;
+
+    #[test]
+    fn sched_level2_a_told_switch_is_not_missed_before_the_notice_runs_out() {
+        let mut a = [acct(1, 0.4, 0.4, 100.0), acct(2, 0.6, 0.0, 120.0)];
+        a[0].spare = 0.0;
+        let p = [pane(10, 1, false, 0.0, 0.004)];
+        let mut st = Standing::default();
+        pass::full(&mut st, &input(&a, &p), 1, 1000);
+        let to = st.committed(1000).next().expect("committed").to;
+        // a window that closes as it opens
+        st.switches[0].dead_at = st.switches[0].open_at;
+        let mut untold = st.clone();
+        st.hold_until(10, to, 1000 + exec::NOTICE_S + exec::TYPED_MAX_S);
+        let at = 1000 + exec::NOTICE_S;
+        assert!(pass::retime(&mut untold, &input(&a, &p), at).is_some_and(|r| r.ended.missed == vec![10]));
+        let r = pass::retime(&mut st, &input(&a, &p), at).expect("the structure holds");
+        assert!(r.ended.missed.is_empty() && r.plan.switches.iter().any(|s| s.sid == 10 && s.to == to), "{:?}", r.ended);
     }
 }

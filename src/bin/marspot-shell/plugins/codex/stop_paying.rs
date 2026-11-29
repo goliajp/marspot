@@ -1,15 +1,15 @@
 //! `sched.credits = last`: a codex pane on an account whose week is used
-//! up moves to an account that still has plan allowance, at its next
-//! clean idle boundary.
+//! up moves to an account that still has plan allowance, told a minute
+//! ahead (`stop_paying_timed`).
 //!
 //! Codex spends paid credits only once an account's week is used up, and
 //! from then on on every turn; so a pane leaves as soon as its account's
 //! week is used up and the account has credits (`exhausted`), or its
 //! balance is seen falling (`paying`).  It moves through the badge menu's
-//! own switch, so only when that switch would be allowed: the thread is
-//! idle with no sub-agent at work and no mail queued (peerbus decides),
-//! the terminal is quiet, the input box is empty, and the pane has not
-//! switched within `COOL_DOWN`.  Never mid-turn.  The target is the open
+//! own switch, timed: the thread must be known to peerbus and the pane
+//! not have switched within `COOL_DOWN`, but a turn, sub-agents, queued
+//! mail, an approval prompt or text in the input box no longer hold it;
+//! the input box is carried over as the menu switch carries it.  The target is the open
 //! account with a fresh reading and the most allowance left, as long as
 //! that allowance covers the scheduling profile's minimum stay at the
 //! pane's rate; an account that is itself paying or used up is none.  A
@@ -24,7 +24,7 @@ use std::time::Duration;
 use marspot::settings::SchedCredits;
 
 use super::credits::{Acct, SPENT};
-use super::stop_paying_screen::Looks;
+use super::stop_paying_timed::Waiting;
 use crate::plugins::{LogLevel, PluginHost};
 
 /// Moves ordered across all panes in any hour, at most.
@@ -85,7 +85,8 @@ pub(super) struct StopPaying {
     /// Per pane whose ordered move did not start, when and why.
     backoff: HashMap<u64, (i64, &'static str)>,
     afters: VecDeque<After>,
-    pub(super) looks: Looks,
+    /// Ordered moves whose session was told, waiting for their minute.
+    pub(super) waiting: Vec<Waiting>,
     /// The time of the latest decision, which a refusal arriving between
     /// passes is dated by.
     last_now: i64,

@@ -1,6 +1,7 @@
 use super::super::allocation_adapter::events_dir;
 use super::super::allocation_inputs::{AccountIn, PaneIn};
 use super::super::allocation_level1::ClassPlan;
+use super::super::allocation_more::Hold;
 use super::*;
 use marspot_agent::sched::forecast::{self, Facts};
 use std::fs;
@@ -174,5 +175,35 @@ fn allocation_level2_plans_a_pane_idle_for_three_hours_at_the_bottom_of_its_band
     let p = b.panes.iter().find(|p| p.sid == 441).expect("441 planned");
     assert!(p.speed[1] > 0.0 && (p.speed[1] - fp.day[1] * fc.pane_band[1].lo).abs() < 1e-15, "{} against a level of {}", p.speed[1], fp.day[1]);
     assert!(b.outside.contains(&441));
+    let _ = fs::remove_dir_all(&r);
+}
+
+/// A notice to P5 that the executor sent and saw delivered just before a
+/// restart, while the plan rebuilt after it sends the pane elsewhere:
+/// the first full pass, then the executor, as the worker runs them.
+#[test]
+fn allocation_level2_a_notice_read_back_after_a_restart_is_called_off_when_the_rebuilt_plan_moves_the_pane_elsewhere() {
+    use marspot_agent::sched::level2::ladder::{Ladder, Step};
+    let r = root("readback");
+    let gate = r.join("sched").join("gate.txt");
+    fs::create_dir_all(gate.parent().unwrap()).unwrap();
+    fs::write(&gate, Ladder { step: Step::C, ..Ladder::default() }.encode()).unwrap();
+    let mut a = Allocation::new(events_dir(&r));
+    let (snap, view, fc) = scene();
+    let mut cp = ClassPlan::default();
+    cp.scan(&snap.accounts, &view, Some(&fc), 0.0, NOW);
+    let mut pp = PanePlan::new(&r);
+    pp.scan(&mut a, &snap, &view, Some(&fc), cp.last());
+    let w = *pp.run.watch.first().unwrap_or_else(|| panic!("the plan holds no switch: {:?}", pp.run.watch));
+    assert_ne!(w.to, 5);
+    let mut log = Vec::new();
+    a.event(NOW - 20, w.sid, "told", Some(w.from), Class::Plain, "to=P5 switch_in_s=60".into(), &mut log);
+    a.event(NOW - 18, w.sid, "delivered", Some(w.from), Class::Plain, format!("to=P5 told_at={}", NOW - 20), &mut log);
+    let holds: HashMap<u64, Hold> = snap.panes.iter().map(|p| (p.sid, Hold::default())).collect();
+    let (orders, live, _) = pp.execute(&mut a, &snap, &holds, true, None);
+    assert!(live && orders.is_empty());
+    let sw: Vec<_> = a.events.read_since(NOW - 30, NOW + 10).into_iter().filter(|e| e.kind == "switch" && e.sid == w.sid).collect();
+    assert!(sw.iter().any(|e| e.detail == "to=P5 cancelled why=no_longer_planned told=1"), "{sw:?}");
+    assert!(pp.run.exec.told_until().iter().all(|t| t.1 != 5), "nothing waits on the P5 notice");
     let _ = fs::remove_dir_all(&r);
 }

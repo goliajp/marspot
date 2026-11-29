@@ -275,15 +275,15 @@ fn judge(h: &Held) -> Option<Verdict> {
 }
 
 /// A rehearsed record as evidence: `switch` it decided a switch, `same`
-/// it replays to its decision, `clean` its boundary had no turn running
-/// and no background work without a notice.  `None` for a record that
-/// replays and is no switch: it says nothing either way.
-pub fn rehearsal(switch: bool, same: bool, clean: bool) -> Option<Verdict> {
-    match (same, switch, clean) {
+/// it replays to its decision, `delivered` a rehearsed notice went out
+/// `NOTICE_S` before it (older logs say `clean` / `unclean`).  `None` for
+/// a record that replays and is no switch: it says nothing either way.
+pub fn rehearsal(switch: bool, same: bool, delivered: bool) -> Option<Verdict> {
+    match (same, switch, delivered) {
         (false, _, _) => Some(Verdict::bad("mismatch")),
         (true, false, _) => None,
-        (true, true, false) => Some(Verdict::bad("unclean")),
-        (true, true, true) => Some(Verdict::good("clean")),
+        (true, true, false) => Some(Verdict::bad("undelivered")),
+        (true, true, true) => Some(Verdict::good("delivered")),
     }
 }
 
