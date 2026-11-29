@@ -161,6 +161,8 @@ for suite in "${SUITES[@]}"; do
   [[ -f "$ROOT/bin/$suite" ]] || { echo "no such suite: bin/$suite" >&2; exit 2; }
   most="$(dock_tiles_max "$ROOT/bin/$suite")" || { echo "refusing to run bin/$suite" >&2; exit 2; }
   MOST+=("$most")
+  more="$(suite_features "$ROOT/bin/$suite")"
+  [[ -z $more ]] || E2E_FEATURES="${E2E_FEATURES:+$E2E_FEATURES,}$more"
 done
 
 if ! mkdir "$LOCK_LOCAL" 2>/dev/null; then
