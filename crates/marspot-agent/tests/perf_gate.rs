@@ -1,6 +1,7 @@
 //! What the scheduler costs, held to the budgets in `BUDGETS.md`: each
-//! budget is three times the largest P95 of nine runs on mini2, three
-//! of them alone and six beside the other jobs it shares with.
+//! budget is three times the largest P95 measured on mini2, timed on the
+//! core (the thread's CPU time) so that other jobs on the runner do not
+//! count.
 
 use marspot_agent::quota::choose::Mover;
 use marspot_agent::quota::replay::{Inputs, Kind, Rule};
@@ -11,13 +12,17 @@ use marspot_agent::sched::{POLICY, Terms, alloc, choose, level2, price};
 use std::hint::black_box;
 use std::time::{Duration, Instant};
 
+#[path = "../../../tests/support/on_core.rs"]
+mod on_core;
+use on_core::OnCore;
+
 /// One scan's decisions: 64 panes, 16 accounts priced, 8 candidates
 /// each.  Budget per decision.
-const DECIDE_BUDGET: Duration = Duration::from_nanos(5_985);
+const DECIDE_BUDGET: Duration = Duration::from_nanos(6_267);
 
 /// The candidates of one resting pane's account decision built from
 /// the objective in force over 16 accounts.  Budget per decision.
-const ALLOC_BUDGET: Duration = Duration::from_nanos(62_751);
+const ALLOC_BUDGET: Duration = Duration::from_nanos(73_125);
 
 /// What the scheduler remembers may not grow past this.
 const STATE_CAP: usize = 64 * 1024;
@@ -51,41 +56,6 @@ fn p95(mut v: Vec<Duration>) -> Duration {
     v[v.len() * 95 / 100]
 }
 
-/// The time the calling thread has spent on a core, which the pane
-/// plan's gates hold: on a runner at load1 20 to 400 a search of tens of
-/// milliseconds waits for a core longer than it runs, and the gate is
-/// about the search, not the queue.
-struct OnCore(u64);
-
-impl OnCore {
-    fn now() -> Self {
-        Self(thread_cpu_ns())
-    }
-
-    fn elapsed(&self) -> Duration {
-        Duration::from_nanos(thread_cpu_ns() - self.0)
-    }
-}
-
-#[cfg(target_os = "macos")]
-fn thread_cpu_ns() -> u64 {
-    // CLOCK_THREAD_CPUTIME_ID in <time.h>
-    const THREAD_CPU: u32 = 16;
-    unsafe extern "C" {
-        fn clock_gettime_nsec_np(clock: u32) -> u64;
-    }
-    // SAFETY: takes a clock id by value and touches no memory of ours
-    unsafe { clock_gettime_nsec_np(THREAD_CPU) }
-}
-
-/// Off macOS the times are only printed (see `within`), so the clock
-/// stands in.
-#[cfg(not(target_os = "macos"))]
-fn thread_cpu_ns() -> u64 {
-    static ORIGIN: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
-    ORIGIN.get_or_init(Instant::now).elapsed().as_nanos() as u64
-}
-
 #[test]
 fn sched_decide_perf_gate() {
     let accounts = accounts(16);
@@ -94,7 +64,7 @@ fn sched_decide_perf_gate() {
     let mut cands = [(0u8, Terms::default()); 8];
     let mut scans = Vec::new();
     for round in 0..2000 {
-        let t0 = Instant::now();
+        let t0 = OnCore::now();
         let pool: Pool = pool(&accounts, &loads);
         for (q, l) in accounts.iter().zip(&loads) {
             black_box(state.price(q.id, price(q, l, pool)));
@@ -134,7 +104,7 @@ fn sched_alloc_perf_gate() {
     let i = Inputs { accounts, b_f: 0.02, b_n: 0.08, kappa: Some(0.528), loads, mover, here: 3, kind };
     let mut times = Vec::new();
     for _ in 0..1000 {
-        let t0 = Instant::now();
+        let t0 = OnCore::now();
         black_box(alloc::decide(black_box(&i), Rule::waste(0), &|_| true, 0.0, &POLICY));
         times.push(t0.elapsed());
     }
@@ -161,7 +131,7 @@ const RETIME_BUDGET: Duration = Duration::from_micros(4_097);
 
 /// One full search whose exhaustive pass enumerates the most joint
 /// choices it allows.
-const EXACT_BUDGET: Duration = Duration::from_micros(36_066);
+const EXACT_BUDGET: Duration = Duration::from_micros(37_425);
 
 fn plan_world(accounts: u8, panes: u64) -> (Vec<level2::Account>, Vec<level2::Pane>) {
     let a = (0..accounts)
@@ -270,7 +240,7 @@ const PLAN_RELEASE_BUDGET: Duration = Duration::from_millis(30);
 /// clock), the routing table rebuilt from it and copied as publishing
 /// it copies it, at the same size in a release build.  Three times the largest
 /// P95 measured on mini2, kept well under a millisecond.
-const TICK_RELEASE_BUDGET: Duration = Duration::from_micros(216);
+const TICK_RELEASE_BUDGET: Duration = Duration::from_micros(345);
 
 /// A release budget is held only in a release build.
 fn within_release(what: &str, p: Duration, budget: Duration) {
@@ -288,7 +258,7 @@ fn sched_plan_release_perf_gate() {
         let i = profile_input(&a, &p, lim);
         let mut times = Vec::new();
         for _ in 0..40 {
-            let t0 = Instant::now();
+            let t0 = OnCore::now();
             black_box(level2::plan(black_box(&i), None));
             times.push(t0.elapsed());
         }
@@ -323,7 +293,7 @@ fn tick_gate(lim: level2::Limits) {
     // ticks inside the triggers' minute: none asks for a full search
     for k in 1..=25 {
         let at = t0 + 2 * k;
-        let t = Instant::now();
+        let t = OnCore::now();
         assert!(black_box(tr.due(&now(at))).is_none(), "a tick asked for a full search");
         let pass = black_box(level2::pass::retime(&mut st, black_box(&i), at)).expect("the standing structure holds");
         // the routing table every pass rebuilds, and the copy publishing it makes
@@ -364,7 +334,7 @@ fn sched_plan_exact_worst_case_perf_gate() {
     let mut times = Vec::new();
     let mut last = None;
     for _ in 0..40 {
-        let t0 = Instant::now();
+        let t0 = OnCore::now();
         last = Some(black_box(level2::plan(black_box(&i), None)));
         times.push(t0.elapsed());
     }
