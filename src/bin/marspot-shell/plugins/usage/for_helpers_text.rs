@@ -1,6 +1,19 @@
 //! When the accounts that refuse a helper take work again, as text.
 
 use super::Recovery;
+use crate::plugins::claudecode::quota::Room;
+use crate::plugins::claudecode::quota::helper_pick::{self, Accounts};
+use crate::plugins::claudecode::seen::Resets;
+
+/// When each account of `accounts` takes a helper on `model` again.
+pub(super) fn recoveries(accounts: &Accounts, model: Option<&str>, now: i64) -> Vec<Recovery> {
+    let none = Resets::default();
+    let at = |n: u8, room: &Room| {
+        let r = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
+        helper_pick::recovers_at(room, r, model, now)
+    };
+    accounts.rooms.iter().map(|(n, room)| Recovery { number: *n, at: at(*n, room), why: None, stale: false }).collect()
+}
 
 /// `P1 at 2026-11-23T14:00:00+00:00, P2 at an unknown time`.
 pub(in crate::plugins) fn recoveries_text(r: &[Recovery]) -> String {
@@ -21,6 +34,9 @@ pub(in crate::plugins) fn no_account_text(agent: &str, model: Option<&str>, r: &
     let model = model.unwrap_or("the default model");
     match r {
         [] => format!("{agent} has no account on this machine"),
+        _ if r.iter().all(|x| x.stale) => {
+            format!("no {agent} account can take {model} now: every account was skipped, {}; each takes work again: {}", super::gate::stale_words(), recoveries_text(r))
+        }
         _ if r.iter().any(|x| x.why.is_some()) => {
             format!("no {agent} account can take {model} now, and no other model is used instead; each takes work again: {}", recoveries_text(r))
         }

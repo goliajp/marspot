@@ -103,6 +103,10 @@ impl Service {
 
 impl HelperService for Service {
     fn start(&self, port: &mut Port, a: &HelperStartArgs) -> Result<Value, Reject> {
+        // a model filled in below (Fable by default, the parent's) gives
+        // way to the ordinary pick where it fits no account; one asked for
+        // is never given up
+        let named = a.model.is_some();
         let defaulted = launch::with_default_model(a);
         // the allocation said a plain model costs less: the parent's
         // Fable or 1M context is not inherited past that
@@ -122,7 +126,7 @@ impl HelperService for Service {
         let boxed = (a.isolation == Isolation::Container).then(|| container::check(a, &cwd)).transpose()?;
         let (account, stop_at) = match &boxed {
             Some(b) => (b.account.clone(), None),
-            None => launch::pick_account(a.agent, a.profile, a.model.as_deref(), launch::want_of(a))?,
+            None => launch::pick_account(a.agent, a.profile, a.model.as_deref(), launch::want_of(a, named))?,
         };
         if a.profile.is_some() {
             launch::note_asked(a.agent, account.n, a.model.as_deref());

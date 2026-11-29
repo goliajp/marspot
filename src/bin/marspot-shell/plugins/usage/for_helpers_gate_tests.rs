@@ -107,3 +107,33 @@ fn runs_of_one_batch_stay_on_one_account_while_it_can_take_them() {
     let want = Want { prefer: Some(1), ..Want::default() };
     assert_eq!(number(&pick(&spent, &want, &mut Placed::default())), 2);
 }
+
+/// Fable filled in for a helper that asked for no model gives way to
+/// the ordinary pick where no account has Fable left; a Fable the
+/// caller named is never given up.
+#[test]
+fn helpers_a_filled_in_fable_falls_back_where_none_is_left() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let a = accounts(vec![(1, room(0.3, 0.99, "allowed", 60)), (2, room(0.2, 0.98, "allowed", 60))]);
+    let named = pick(&a, &Want::default(), &mut Placed::default());
+    assert!(matches!(&named, Pick::NoAccount(r) if r.iter().all(|x| x.why.is_some())), "{named:?}");
+    let filled = pick(&a, &Want { named: false, ..Want::default() }, &mut Placed::default());
+    let Pick::Account(acct) = filled else { panic!("the filled-in model did not fall back: {filled:?}") };
+    assert!([1, 2].contains(&acct.number));
+    assert_eq!(acct.stop_at, None, "the ordinary pick weighs no stop");
+}
+
+/// Every account read more than 15 minutes ago: the refusal says the
+/// readings are too old, not that the model is spent.
+#[test]
+fn helpers_every_account_stale_says_so() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let a = accounts(vec![(1, room(0.1, 0.1, "allowed", 20 * 60)), (2, room(0.2, 0.2, "allowed", 30 * 60))]);
+    let Pick::NoAccount(r) = pick(&a, &Want::default(), &mut Placed::default()) else { panic!("a stale account was taken") };
+    assert!(r.len() == 2 && r.iter().all(|x| x.stale), "{r:?}");
+    let text = super::super::no_account_text("claude", FABLE, &r);
+    assert!(text.contains("every account was skipped, usage readings older than 15 min"), "{text}");
+    let one_short = accounts(vec![(1, room(0.1, 0.1, "allowed", 20 * 60)), (2, room(0.2, 0.99, "allowed", 60))]);
+    let Pick::NoAccount(r) = pick(&one_short, &Want::default(), &mut Placed::default()) else { panic!("an account was taken") };
+    assert!(!super::super::no_account_text("claude", FABLE, &r).contains("older than"), "{r:?}");
+}

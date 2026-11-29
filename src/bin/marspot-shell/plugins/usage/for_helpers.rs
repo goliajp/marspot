@@ -24,6 +24,7 @@ use crate::plugins::handoff::{self, Agent};
 #[path = "for_helpers_text.rs"]
 mod text;
 pub(in crate::plugins) use text::{earliest_text, no_account_text, recoveries_text};
+use text::recoveries;
 #[path = "for_helpers_gate.rs"]
 mod gate;
 pub(in crate::plugins) use gate::{Want, reading_now};
@@ -58,6 +59,8 @@ pub(in crate::plugins) struct Recovery {
     pub at: Option<i64>,
     /// Why it does not take it now, where that was weighed.
     pub why: Option<String>,
+    /// Passed over only because its usage reading is too old to weigh.
+    pub stale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -156,6 +159,7 @@ pub(in crate::plugins) fn choose(
     };
     let rate = if (agent, class) == (Agent::Claude, Class::Restricted) { RHO0 * helper_pick::fable_model().map_or(1.0, |(_, k)| k) } else { RHO0 };
     let gate = gate::applies(agent, accounts, model).then(|| gate::judge(agent, homes, accounts, scene, model, rate, &placed.counts(), want, now));
+    let gate = gate.filter(|g| want.named || g.any_fits(agent, model));
     let scene = gate.as_ref().map_or(scene, |g| &g.scene);
     let to = match gate.as_ref().and_then(|g| g.preferred(want)) {
         Some(n) => Some(n),
@@ -181,16 +185,6 @@ pub(in crate::plugins) fn choose(
         None if gate.is_some() => Pick::NoAccount(gate.as_ref().map(|g| g.recoveries(accounts, model, want, now)).unwrap_or_default()),
         None => Pick::NoAccount(recoveries(accounts, model, now)),
     }
-}
-
-/// When each account of `accounts` takes a helper on `model` again.
-fn recoveries(accounts: &Accounts, model: Option<&str>, now: i64) -> Vec<Recovery> {
-    let none = Resets::default();
-    let at = |n: u8, room: &Room| {
-        let r = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
-        helper_pick::recovers_at(room, r, model, now)
-    };
-    accounts.rooms.iter().map(|(n, room)| Recovery { number: *n, at: at(*n, room), why: None }).collect()
 }
 
 /// The model a Claude helper started with none asked for runs: the

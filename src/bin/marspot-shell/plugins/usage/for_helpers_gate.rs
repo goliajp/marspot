@@ -28,12 +28,16 @@ pub(in crate::plugins) struct Want {
     /// Resets a person could claim, per account, by kind: said where no
     /// account takes the work, never claimed here.
     pub claimable: Vec<(u8, String)>,
+    /// The model was named by the caller, so it is never given up for
+    /// want of an account; one filled in for it gives way to the
+    /// ordinary pick where no account can take it.
+    pub named: bool,
 }
 
 impl Default for Want {
     fn default() -> Self {
         let hours = f64::from(marspot_peer::control::request::helper::DEFAULT_BUDGET_MIN) / 60.0;
-        Want { hours, stop_at: None, prefer: None, claimable: Vec::new() }
+        Want { hours, stop_at: None, prefer: None, claimable: Vec::new(), named: true }
     }
 }
 
@@ -96,10 +100,27 @@ pub(super) fn judge(agent: Agent, homes: &[(u8, PathBuf)], accounts: &Accounts, 
     let fit_words: Vec<(u8, String)> = fits.iter().map(|(n, f)| (*n, format!("at {:.0}% stop {:.0}%", f.reading * 100.0, f.stop_at * 100.0))).collect();
     let out_words: Vec<(u8, String)> = outs.iter().map(|(n, o)| (*n, o.why(model.unwrap_or("default")))).collect();
     marspot::lx_info!("helpers.allowance", &format!("{} {}: fit [{}] out [{}]", agent.key(), model.unwrap_or("-"), line(&fit_words), line(&out_words)));
+    if fits.is_empty() && !outs.is_empty() && outs.iter().all(|(_, o)| matches!(o, Out::Stale(_))) {
+        marspot::lx_warn!("helpers.allowance", &format!("{} {}: every account skipped, {}", agent.key(), model.unwrap_or("-"), stale_words()));
+    }
     Gate { fits, outs, scene: kept }
 }
 
+/// What every account being stale means, as words.
+pub(super) fn stale_words() -> String {
+    format!("usage readings older than {} min", allowance::STALE_S / 60)
+}
+
 impl Gate {
+    /// Whether any account takes the work; where none does, says so in
+    /// the log with the ordinary pick taken instead.
+    pub fn any_fits(&self, agent: Agent, model: Option<&str>) -> bool {
+        if self.fits.is_empty() {
+            marspot::lx_info!("helpers.allowance", &format!("{} {}: filled in, not asked for, and no account can take it; the ordinary pick instead", agent.key(), model.unwrap_or("-")));
+        }
+        !self.fits.is_empty()
+    }
+
     pub fn fits(&self, n: u8) -> bool {
         self.fits.iter().any(|(m, _)| *m == n)
     }
@@ -136,7 +157,7 @@ impl Gate {
                 if !kinds.is_empty() {
                     why.push_str(&format!("; P{n} has a claimable {} reset, which only a person claims", kinds.join("/")));
                 }
-                Recovery { number: *n, at: at(*n), why: Some(why) }
+                Recovery { number: *n, at: at(*n), why: Some(why), stale: matches!(o, Out::Stale(_)) }
             })
             .collect()
     }
