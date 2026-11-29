@@ -8,7 +8,8 @@
 # For each scale: a sandbox of one window of a 2 by 1 grid with three
 # panes (sessions 11, 12 and 13; the third is past the grid, so not
 # shown), drawn at that scale whatever the runner's screen is
-# (MARSPOT_DEV_BACKING_SCALE).  kept-panes.tsv keeps pane 11 with codex
+# (MARSPOT_DEV_BACKING_SCALE), its sidebar opened by the menu bar's item
+# (MARSPOT_DEV_MENU).  kept-panes.tsv keeps pane 11 with codex
 # on account 99, which no machine has, so the keeper can never start an
 # agent there; every pane's shell runs a stand-in program in front (a
 # loop printing a line twice a second), so the keeper leaves pane 11 to
@@ -36,7 +37,24 @@ DIRS="$MARSPOT_STATE_DIR/panes"
 fail() {
   echo "FAIL: $*"
   grep -aE $'\t(PANE_KEPT_MARK|WINDOW_FIRST_FRAME|kept[.a-z_]*|plugin.kept[.a-z_]*)\t' "$APPLOG" 2>/dev/null | tail -12 | cut -c1-300 | sed 's/^/    /'
+  pane_trees
   exit 1
+}
+
+# each pane's shell and what runs under it, with the terminal's
+# foreground group: the keeper marks a pane whose front job is not its agent
+pane_trees() {
+  local f pid kid
+  for f in "$MARSPOT_STATE_DIR"/sessions/*/entry.toml; do
+    [[ -f $f ]] || continue
+    pid=$(sed -n 's/^shell_child_pid = //p' "$f")
+    echo "    ${f%/entry.toml}: shell $pid"
+    [[ -n $pid ]] || continue
+    ps -o pid=,ppid=,pgid=,tpgid=,stat=,command= -p "$pid" 2>/dev/null | sed 's/^/      /'
+    for kid in $(pgrep -P "$pid" 2>/dev/null); do
+      ps -o pid=,ppid=,pgid=,tpgid=,stat=,command= -p "$kid" 2>/dev/null | sed 's/^/      /'
+    done
+  done
 }
 trap dev_kill_shell_core EXIT
 
@@ -89,12 +107,14 @@ one_scale() {
   mkdir -p "$MARSPOT_STATE_DIR/logs"
   write_state
   env SHELL="$PANE_SH" MARSPOT_SESSION_BIN="$BIN/marspot-session" MARSPOT_CORE_BIN="$BIN/marspot-core" \
-    MARSPOT_DEV_BACKING_SCALE="$scale" MARSPOT_LOG=debug \
+    MARSPOT_DEV_BACKING_SCALE="$scale" MARSPOT_LOG=debug MARSPOT_DEV_MENU='wait:3000;ToggleSidebar' \
     nohup "$BIN/marspot-shell" >"$RUNLOG" 2>&1 < /dev/null &
   dev_record_pid $!
   disown
 
   wait_line $'\tWINDOW_FIRST_FRAME\t' 60 || fail "${scale}x: the window was never drawn"
+  # the sidebar starts collapsed: the menu bar's item opens it
+  wait_line $'\tDEV_MENU_DONE\t' 60 || fail "${scale}x: the sidebar was never opened"
   wait_line $'\tPANE_KEPT_MARK\t.*[[:space:]]session=11[[:space:]].*marked=1' 60 || fail "${scale}x: kept pane 11 was never marked"
   grep -aqE $'\tPANE_KEPT_MARK\t.*[[:space:]]session=1[23]([[:space:]]|$)' "$APPLOG" && fail "${scale}x: a pane that is not kept was marked"
   # frames after the mark go to both buffers: the panes print twice a second
