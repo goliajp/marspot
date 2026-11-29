@@ -159,13 +159,15 @@ impl Exec {
         }
     }
 
-    /// A session told of a switch the plan no longer holds (one read back
-    /// after a start keeps it, and one the refusal path holds is left to
-    /// it), whose pane left the account it was to leave, or whose deadline
-    /// and typing grace passed while the usage feed was out, is told to
-    /// carry on.
+    /// A session told of a switch the plan no longer holds or no longer
+    /// holds open (one read back after a start keeps it, and one the
+    /// refusal path holds is left to it), whose pane left the account it
+    /// was to leave, or whose deadline and typing grace passed while the
+    /// usage feed was out, is told to carry on.
     pub(super) fn answer_gone(&mut self, a: &mut Allocation, watches: &[Watch], holds: &HashMap<u64, Hold>, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
-        let planned = |sid: u64, n: &Noticed| n.kept || watches.iter().any(|w| w.sid == sid && w.to == n.to);
+        // a window moved past now is never watched until it opens again,
+        // so the switch its notice promised would not come in its minute
+        let planned = |sid: u64, n: &Noticed| n.kept || watches.iter().any(|w| w.sid == sid && w.to == n.to && w.w.open_at <= snap.now);
         // without the usage feed no pane is listed, which says nothing of where they are
         let still_on = |sid: u64, n: &Noticed| snap.feed_at.is_none() || snap.panes.iter().any(|p| p.sid == sid && p.profile == n.from);
         // a pane the refusal path holds is left to it: it takes the notice over
