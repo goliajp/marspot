@@ -9,20 +9,20 @@ use std::sync::Arc;
 use crate::observe::Observation;
 use marspot::pidtree::ProcId;
 
-pub(super) fn now() -> Arc<Observation> {
+pub(crate) fn now() -> Arc<Observation> {
     crate::observe::shared().fresh(crate::observe::NOW)
 }
 
-pub(super) fn shell_of(sid: u64) -> Option<ProcId> {
+pub(crate) fn shell_of(sid: u64) -> Option<ProcId> {
     now().session(sid).and_then(|s| s.shell)
 }
 
-pub(super) fn codex_in(sid: u64) -> Option<ProcId> {
+pub(crate) fn codex_in(sid: u64) -> Option<ProcId> {
     now().session(sid)?.find("codex").map(|p| p.row.id())
 }
 
 /// The compiled stand-in `codex` (bin/codex-standin/launcher.c) at `out`.
-pub(super) fn build_standin(out: &Path) {
+pub(crate) fn build_standin(out: &Path) {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bin/codex-standin");
     let py = std::process::Command::new("/bin/sh").args(["-c", "command -v python3"]).output().unwrap();
     let py = String::from_utf8(py.stdout).unwrap().trim().to_string();
@@ -40,7 +40,7 @@ pub(super) fn build_standin(out: &Path) {
 }
 
 /// The thread's rollout, as codex writes its first line.
-pub(super) fn write_rollout(home: &Path, thread: &str, cwd: &Path) {
+pub(crate) fn write_rollout(home: &Path, thread: &str, cwd: &Path) {
     let dir = home.join("sessions/2026/11/28");
     fs::create_dir_all(&dir).unwrap();
     let meta = format!(
@@ -52,7 +52,7 @@ pub(super) fn write_rollout(home: &Path, thread: &str, cwd: &Path) {
 
 /// End the app-server the stand-in started for `home`, by its pid file,
 /// when it is ours.
-pub(super) fn stop_daemon(home: &Path, root: &Path) {
+pub(crate) fn stop_daemon(home: &Path, root: &Path) {
     let Ok(text) = fs::read_to_string(home.join("app-server-daemon/daemon.pid")) else { return };
     let Some(pid) = text.split(['{', ':', ',']).nth(2).and_then(|p| p.trim().parse::<i32>().ok()) else { return };
     if crate::plugins::pidtree::proc_cmdline(pid).is_some_and(|c| root.file_name().and_then(|n| n.to_str()).is_some_and(|n| c.contains(n))) {

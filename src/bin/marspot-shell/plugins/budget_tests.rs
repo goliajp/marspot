@@ -1,6 +1,7 @@
 //! The hook budget: what strikes a plugin and what does not.
 
 use super::*;
+use super::hook_run::{check_budget, thread_cpu_now};
 
 /// A hook that is slow on the clock but used no CPU was waiting,
 /// not working. Striking it would disable a plugin over somebody

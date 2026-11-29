@@ -84,6 +84,17 @@ impl TypedIn {
 }
 
 impl super::Hub {
+    /// When pane `sid` last had input that this process saw.
+    pub(crate) fn last_input(&self, sid: u64) -> Option<SystemTime> {
+        self.typed.last_input(sid, self.key_at(), false)
+    }
+
+    /// Something was written into pane `sid` through this socket; what
+    /// the core tells of a person is `user_input`.
+    pub(super) fn input_sent(&self, sid: u64) {
+        self.typed.sent(sid, SystemTime::now(), false);
+    }
+
     /// When a person last put something into pane `sid`: a key while it
     /// had the keyboard, or what the core told of.
     pub(crate) fn last_typed(&self, sid: u64) -> Option<SystemTime> {

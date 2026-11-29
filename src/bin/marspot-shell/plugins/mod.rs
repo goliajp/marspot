@@ -27,13 +27,11 @@
 //! plugin whose MAJOR != host MAJOR.  New methods land as default-impl
 //! `trait Plugin` items; MAJOR bumps reserved for breaking signatures.
 
-use std::fmt;
-use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use marspot::shell_proto::WireKeyEvent;
-use marspot::{lx_debug, lx_error, lx_event, lx_warn};
+use marspot::lx_event;
 
 pub mod agents;
 pub(crate) mod allocation;
@@ -44,8 +42,10 @@ pub mod claudecode;
 pub mod codex;
 pub mod gemini;
 pub mod helpers;
+pub mod kept;
 pub mod kimi;
 pub(crate) mod cold_restore;
+pub(crate) mod cold_resume;
 #[cfg(test)]
 pub(crate) mod l3_support_tests;
 pub(crate) mod launches;
@@ -59,13 +59,16 @@ pub mod pty_command;
 pub mod skills;
 mod session_answers;
 pub use session_answers::{EndReason, KeyHandling};
+mod error;
+pub use error::PluginError;
+mod hook_run;
+use hook_run::{run_hook, run_hook_ret, run_hook_void};
 mod ticks;
 pub(crate) mod zombie;
 #[cfg(test)]
 mod agent_front_tests;
 pub use ticks::TickDue;
-// pidtree lives in the marspot lib so L2 shares the libproc walker; re-exported
-// under the old path so L1 plugin code keeps `crate::plugins::pidtree::…`
+// pidtree lives in the marspot lib so L2 shares it; re-exported under the old path
 pub use marspot::pidtree;
 
 /// Packed `MAJOR:MINOR` u32.  v0.1.0 ⇒ `0x0001_0001` (MAJOR=1, MINOR=1).
@@ -93,8 +96,7 @@ pub const PLUGIN_API_VERSION: u32 = 0x0001_0001;
 // 100ms keeps the "plugin can't stall the L1 event loop" property
 // (event loop targets one tick / vsync = 16ms; 100ms hooks still
 // pre-empt a frame, just not three) while giving filesystem-walk hooks
-// real headroom.  If a hook regularly burns this, switch to event
-// subscription per the original comment.
+// real headroom; a hook that regularly burns this subscribes to events.
 pub const HOOK_BUDGET: Duration = Duration::from_millis(100);
 const BUDGET_OVERSHOOT_LIMIT: u32 = 3;
 
@@ -106,27 +108,6 @@ pub struct PluginMetadata {
     /// 100 ms minimum to keep idle CPU bounded; plugins wanting faster
     /// should subscribe to events instead.
     pub tick_interval_ms: u32,
-}
-
-#[derive(Debug)]
-pub enum PluginError {
-    Other(String),
-    IoError(std::io::Error),
-}
-
-impl fmt::Display for PluginError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            PluginError::Other(s) => write!(f, "{}", s),
-            PluginError::IoError(e) => write!(f, "io: {}", e),
-        }
-    }
-}
-
-impl From<std::io::Error> for PluginError {
-    fn from(e: std::io::Error) -> Self {
-        PluginError::IoError(e)
-    }
 }
 
 /// What `PluginHost::pane_status` answers with.
@@ -718,163 +699,6 @@ impl PluginRegistry {
 impl Default for PluginRegistry {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-/// Run a Result-returning hook with budget tracking + panic catch.
-/// On panic / Err / overshoot: log + (eventually) disable.
-fn run_hook<F>(slot: &mut Slot, tag: &'static str, f: F)
-where
-    F: FnOnce(&mut Box<dyn Plugin>) -> Result<(), PluginError>,
-{
-    let t0 = Instant::now();
-    let cpu0 = thread_cpu_now();
-    let result = std::panic::catch_unwind(AssertUnwindSafe(|| f(&mut slot.plugin)));
-    let dur = t0.elapsed();
-    let cpu = thread_cpu_now().saturating_sub(cpu0);
-    match result {
-        Ok(Ok(())) => {
-            check_budget(slot, tag, dur, cpu);
-        }
-        Ok(Err(e)) => {
-            lx_warn!(
-                "plugin.hook_err",
-                "plugin hook returned error",
-                name = slot.metadata.name,
-                hook = tag,
-                error = format!("{}", e)
-            );
-            slot.enabled = false;
-        }
-        Err(_panic) => {
-            lx_error!(
-                "plugin.panic",
-                "plugin panicked — disabling",
-                name = slot.metadata.name,
-                hook = tag
-            );
-            slot.enabled = false;
-        }
-    }
-}
-
-/// Same as `run_hook_void` but for value-returning hooks
-/// (pane_badge_menu).  A panic disables the plugin and yields `None`.
-fn run_hook_ret<T, F>(slot: &mut Slot, tag: &'static str, f: F) -> Option<T>
-where
-    F: FnOnce(&mut Box<dyn Plugin>) -> T,
-{
-    let t0 = Instant::now();
-    let cpu0 = thread_cpu_now();
-    let result = std::panic::catch_unwind(AssertUnwindSafe(|| f(&mut slot.plugin)));
-    let dur = t0.elapsed();
-    let cpu = thread_cpu_now().saturating_sub(cpu0);
-    match result {
-        Ok(v) => {
-            check_budget(slot, tag, dur, cpu);
-            Some(v)
-        }
-        Err(_panic) => {
-            lx_error!(
-                "plugin.panic",
-                "plugin panicked — disabling",
-                name = slot.metadata.name,
-                hook = tag
-            );
-            slot.enabled = false;
-            None
-        }
-    }
-}
-
-/// Same as `run_hook` but for `()`-returning hooks (tick/stop).
-fn run_hook_void<F>(slot: &mut Slot, tag: &'static str, f: F)
-where
-    F: FnOnce(&mut Box<dyn Plugin>),
-{
-    let t0 = Instant::now();
-    let cpu0 = thread_cpu_now();
-    let result = std::panic::catch_unwind(AssertUnwindSafe(|| f(&mut slot.plugin)));
-    let dur = t0.elapsed();
-    let cpu = thread_cpu_now().saturating_sub(cpu0);
-    match result {
-        Ok(()) => {
-            check_budget(slot, tag, dur, cpu);
-        }
-        Err(_panic) => {
-            lx_error!(
-                "plugin.panic",
-                "plugin panicked — disabling",
-                name = slot.metadata.name,
-                hook = tag
-            );
-            slot.enabled = false;
-        }
-    }
-}
-
-/// CPU this thread has actually burned, as opposed to wall-clock.
-///
-/// The budget exists to catch a hook that hogs the thread the window
-/// is drawn on. Wall-clock cannot tell that from a hook that was
-/// descheduled while something else had the machine -- and on a busy
-/// host it reads the second as the first. Two consecutive "slow"
-/// ticks were recorded on 2026-09-30 at 17:26:00 and 17:26:02, both
-/// around 70 ms, with nothing logged between them and a build running
-/// on the same machine. One more and the plugin that reclaims panes
-/// and switches accounts would have disabled itself over somebody
-/// else's load.
-///
-/// So the strike is decided on CPU time and the log still reports the
-/// wall-clock, because the wall-clock is what the user felt.
-fn thread_cpu_now() -> Duration {
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: `ts` is a valid, correctly-aligned timespec we own, and
-    // the clock id is a constant this platform defines.
-    let ok = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) } == 0;
-    if ok {
-        Duration::new(ts.tv_sec as u64, ts.tv_nsec as u32)
-    } else {
-        // No clock: fall back to charging nothing, which cannot
-        // disable a plugin. A missing clock is not a plugin's fault.
-        Duration::ZERO
-    }
-}
-
-fn check_budget(slot: &mut Slot, tag: &'static str, dur: Duration, cpu: Duration) {
-    if cpu > HOOK_BUDGET {
-        slot.consecutive_overshoots += 1;
-        lx_warn!(
-            "plugin.budget_overshoot",
-            "plugin hook exceeded budget",
-            name = slot.metadata.name,
-            hook = tag,
-            dur_us = dur.as_micros() as u64,
-            cpu_us = cpu.as_micros() as u64,
-            budget_us = HOOK_BUDGET.as_micros() as u64,
-            count = slot.consecutive_overshoots
-        );
-        if slot.consecutive_overshoots >= BUDGET_OVERSHOOT_LIMIT {
-            lx_event!(
-                "plugin.disabled",
-                "plugin auto-disabled — budget overshoot limit reached",
-                name = slot.metadata.name,
-                limit = BUDGET_OVERSHOOT_LIMIT
-            );
-            slot.enabled = false;
-        }
-    } else {
-        // Clean run resets the counter — we only care about runaway
-        // sustained overshoots, not the occasional GC pause.
-        slot.consecutive_overshoots = 0;
-        lx_debug!(
-            "plugin.hook_dur",
-            "plugin hook finished",
-            name = slot.metadata.name,
-            hook = tag,
-            dur_us = dur.as_micros() as u64,
-            cpu_us = cpu.as_micros() as u64
-        );
     }
 }
 

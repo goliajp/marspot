@@ -644,6 +644,9 @@ pub enum MsgType {
     PaneUserInput = 153,
     /// L2 → L1: the pointer's shape over a web pane; see `caret_pointer`.
     PointerShape = 154,
+    /// L1 → L2: a kept pane is marked, or no longer, as its agent not
+    /// running; see `pane_look`.
+    PaneKept = 155,
     // ── error (200..=255) ──
     Error = 200,
 }
@@ -760,6 +763,7 @@ impl MsgType {
             152 => MsgType::KeyboardPane,
             153 => MsgType::PaneUserInput,
             154 => MsgType::PointerShape,
+            155 => MsgType::PaneKept,
             200 => MsgType::Error,
             _ => return None,
         })
@@ -796,6 +800,8 @@ mod window_frames;
 pub use window_frames::*;
 mod pane_focus;
 pub use pane_focus::*;
+mod pane_look;
+pub use pane_look::*;
 mod pointer;
 pub use pointer::{PointerInput, PointerKind, decode_pane_pointer_input, encode_pane_pointer_input};
 
@@ -1297,45 +1303,6 @@ pub fn decode_pane_title(payload: &[u8]) -> io::Result<(u64, String)> {
     }
     let title = String::from_utf8_lossy(&payload[10..10 + n]).into_owned();
     Ok((session_id, title))
-}
-
-/// PaneRecede payload: `session_id u64 LE, level u32 LE`.
-pub fn encode_pane_recede(session_id: u64, level: u32) -> Vec<u8> {
-    let mut v = Vec::with_capacity(12);
-    v.extend_from_slice(&session_id.to_le_bytes());
-    v.extend_from_slice(&level.to_le_bytes());
-    v
-}
-
-pub fn decode_pane_recede(payload: &[u8]) -> io::Result<(u64, u32)> {
-    if payload.len() < 12 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "PaneRecede payload too short",
-        ));
-    }
-    let sid = u64::from_le_bytes(payload[0..8].try_into().unwrap());
-    let level = u32::from_le_bytes(payload[8..12].try_into().unwrap());
-    Ok((sid, level))
-}
-
-/// PaneHoldGrid payload: `session_id u64 LE, on u8` (1 = hold).
-pub fn encode_pane_hold_grid(session_id: u64, on: bool) -> Vec<u8> {
-    let mut v = Vec::with_capacity(9);
-    v.extend_from_slice(&session_id.to_le_bytes());
-    v.push(on as u8);
-    v
-}
-
-pub fn decode_pane_hold_grid(payload: &[u8]) -> io::Result<(u64, bool)> {
-    if payload.len() < 9 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "PaneHoldGrid payload too short",
-        ));
-    }
-    let sid = u64::from_le_bytes(payload[0..8].try_into().unwrap());
-    Ok((sid, payload[8] != 0))
 }
 
 /// PaneResetAttrs payload: `session_id u64 LE`.

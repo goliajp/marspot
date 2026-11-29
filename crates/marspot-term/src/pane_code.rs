@@ -58,7 +58,7 @@ fn code_in(path: &Path, sid: u64, grace: Duration, live: impl FnOnce() -> Vec<u6
     }
     // a file of its own: the table is replaced by rename, and a lock
     // on the replaced file would guard nothing
-    let _lock = lock(&path.with_extension("lock"))?;
+    let _lock = lock_file(&path.with_extension("lock"))?;
     let mut rows = read(path);
     if let Some(code) = known(&rows) {
         return Ok(code);
@@ -110,7 +110,8 @@ fn pick(used: &[u16], rand: u64) -> Option<u16> {
     taken.iter().enumerate().filter(|(_, t)| !**t).nth(nth).map(|(i, _)| FIRST + i as u16)
 }
 
-fn lock(path: &Path) -> io::Result<File> {
+/// An exclusive lock on `path`, waited for at most `LOCK_TIMEOUT`.
+pub(crate) fn lock_file(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new().create(true).truncate(false).write(true).open(path)?;
     let deadline = Instant::now() + LOCK_TIMEOUT;
     loop {
@@ -123,7 +124,7 @@ fn lock(path: &Path) -> io::Result<File> {
             return Err(err);
         }
         if Instant::now() >= deadline {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "the pane-codes lock is held"));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, format!("{} is held", path.display())));
         }
         std::thread::sleep(Duration::from_millis(2));
     }

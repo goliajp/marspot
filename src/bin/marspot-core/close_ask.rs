@@ -1,5 +1,6 @@
 //! Asked before a pane with child panes closes: the children end with
-//! it, so the question names them.  It stands in the window the close
+//! it, so the question names them.  A kept pane asks too: closing it
+//! stops keeping it, which the answer does off the main thread.  It stands in the window the close
 //! was asked from, over the pane when that window shows it and over
 //! the pane in use there when it does not.  Enter or its first button
 //! closes the pane; Esc, its second button or a press anywhere else
@@ -28,31 +29,40 @@ pub(crate) struct CloseAsk {
     pub(crate) text: String,
     /// The button the pointer is on: 0 closes, 1 does not.
     pub(crate) hover: Option<u8>,
+    /// The pane is kept: a close stops keeping it.
+    pub(crate) kept: bool,
 }
 
 impl CoreApp {
     /// Pane `sid` is to close from window `wi`: true when it has child
-    /// panes and the question went up instead.
+    /// panes or is kept, and the question went up instead.
     pub(crate) fn close_asked(&mut self, wi: usize, sid: u64) -> bool {
         if !self.pane_control.shadows.family.counted() {
             self.shadows_changed();
         }
         let mut children: Vec<u64> =
             self.pane_control.shadows.family.parents.iter().filter(|(_, p)| **p == sid).map(|(c, _)| *c).collect();
-        if children.is_empty() {
+        // one stat, and a read without the lock only when it changed
+        marspot_term::kept_panes::refresh();
+        let kept = marspot_term::kept_panes::known(sid);
+        if children.is_empty() && !kept {
             return false;
         }
         let Some(over) = self.ask_place(wi, sid) else {
             // a window that shows no pane has nowhere to ask; the close
             // does not happen unasked, and the notice says why
-            lx_warn!("CLOSE_ASK_NOWHERE", "a pane with child panes was to close from a window that shows no pane",
-                session = sid);
+            lx_warn!("CLOSE_ASK_NOWHERE", "a pane that asks before it closes was to close from a window that shows no pane",
+                session = sid, kept = kept as u32);
             self.show_notice(t(Msg::CloseAskNowhere).to_string());
             return true;
         };
         children.sort_unstable();
         let names = self.pane_names();
-        let mut body = t(Msg::CloseChildrenAsk).to_string();
+        let mut body = if kept { t(Msg::CloseKeptAsk).to_string() } else { String::new() };
+        if !children.is_empty() {
+            body.push_str(if kept { "\n" } else { "" });
+            body.push_str(t(Msg::CloseChildrenAsk));
+        }
         for c in children.iter().take(NAMED_CAP) {
             body.push('\n');
             body.push_str(&self.coded_name(*c, &names));
@@ -61,12 +71,13 @@ impl CoreApp {
             body.push('\n');
             body.push_str(&strings::text(Arg::MoreChildren(children.len() - NAMED_CAP)));
         }
-        let text = pane_notice::ask_text(&body, t(Msg::CloseChildrenConfirm), t(Msg::CloseChildrenCancel));
+        let go = if children.is_empty() { t(Msg::MenuClosePane) } else { t(Msg::CloseChildrenConfirm) };
+        let text = pane_notice::ask_text(&body, go, t(Msg::CloseChildrenCancel));
         let window = win!(self, wi).window_id;
-        self.notices.close = Some(CloseAsk { sid, over, window, text, hover: None });
+        self.notices.close = Some(CloseAsk { sid, over, window, text, hover: None, kept });
         win!(self, wi).needs_render = true;
-        lx_event!("CLOSE_ASKED", "asked before closing a pane with child panes", session = sid,
-            children = children.len() as u32, window = window);
+        lx_event!("CLOSE_ASKED", "asked before closing a pane with child panes or a kept pane", session = sid,
+            children = children.len() as u32, kept = kept as u32, window = window);
         true
     }
 
@@ -124,9 +135,12 @@ impl CoreApp {
     fn close_answered(&mut self, go: bool) {
         let Some(ask) = self.notices.close.take() else { return };
         self.windows.iter_mut().for_each(|w| w.needs_render = true);
-        lx_event!("CLOSE_ANSWERED", "the question before closing a pane with child panes was answered",
-            session = ask.sid, close = go as u32);
+        lx_event!("CLOSE_ANSWERED", "the question before closing a pane was answered",
+            session = ask.sid, close = go as u32, kept = ask.kept as u32);
         if go {
+            if ask.kept {
+                forget_kept(ask.sid);
+            }
             self.close_anywhere(ask.sid, false);
         }
     }
@@ -203,6 +217,23 @@ impl CoreApp {
     }
 }
 
+/// Stop keeping pane `sid`, on a thread of its own: the file's lock may
+/// be held for a moment by the shell.  The shell opens a kept pane that
+/// is gone only after a grace that outlasts this.
+fn forget_kept(sid: u64) {
+    let spawned = std::thread::Builder::new().name("kept-forget".into()).spawn(move || match marspot_term::kept_panes::forget_sid(sid) {
+        Ok(gone) => lx_event!("CLOSE_KEPT_FORGOTTEN", "a kept pane the user closed is kept no longer", session = sid, was_kept = gone as u32),
+        Err(e) => lx_warn!("CLOSE_KEPT_NOT_FORGOTTEN", &format!("{e}"), session = sid),
+    });
+    if let Err(e) = spawned {
+        lx_warn!("CLOSE_KEPT_NOT_FORGOTTEN", &format!("no thread: {e}"), session = sid);
+    }
+}
+
 #[cfg(test)]
 #[path = "close_ask_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "close_kept_tests.rs"]
+mod kept_tests;

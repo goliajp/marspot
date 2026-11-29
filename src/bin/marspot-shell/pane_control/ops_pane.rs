@@ -156,6 +156,9 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
     };
     gate.record(sid, shadow_parent);
     drop(gate);
+    if let Some(n) = &a.name {
+        super::ops_name::give(sid, Some(n)).map_err(|r| Reject::new(r.code, format!("pane {sid} opened; {}", r.message)))?;
+    }
     // the name a list shows next: the observation may not have the pane yet
     let cwd = names::cwd_of_entry(sid).unwrap_or_else(|| spawn.cwd.clone());
     let name = marspot::pane_name::PaneRef::new(sid, cwd.clone()).full_name();
@@ -188,7 +191,7 @@ fn type_once_at_prompt(conn: &mut Conn, ctx: &Ctx, sid: u64, cmd: &str) {
 }
 
 pub(super) fn close(conn: &mut Conn, ctx: &Ctx, t: &str) -> Result<Value, Reject> {
-    close_as(conn, ctx, target(ctx, t)?, false)
+    target(ctx, t).and_then(|sid| close_as(conn, ctx, sid, false).inspect(|_| super::ops_keep::closed(sid)))
 }
 
 /// [`close`] of a child pane by its id; with `shadow_only`, refused by

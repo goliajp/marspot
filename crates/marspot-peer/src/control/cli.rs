@@ -12,7 +12,7 @@ use super::{Input, Op, OpenArgs, ReadArgs, Request, Response, RunArgs, SendArgs,
 
 pub const USAGE: &str = "usage:
   marspot-peer pane list
-  marspot-peer pane open [--visible | --new-window] [--parent PANE] [--cwd DIR] [--size 120x40] [-- COMMAND...]
+  marspot-peer pane open [--visible | --new-window] [--parent PANE] [--cwd DIR] [--size 120x40] [--name NAME] [-- COMMAND...]
                          (--new-window: alone in a new window, no parent; closing it closes the window)
   marspot-peer pane send PANE [--no-enter] [--force] <text... | - | -- TEXT...>
   marspot-peer pane keys PANE [--force] KEY...
@@ -23,6 +23,12 @@ pub const USAGE: &str = "usage:
   marspot-peer pane place PANE [--force] window|shadow|peek|unpeek   (peek: shown in its parent's place)
   marspot-peer pane parent PANE PARENT|--top   (the child of PARENT, or a top pane; where it is shown stays)
   marspot-peer pane close PANE
+  marspot-peer pane set PANE --name NAME   (a name of its own: letters, digits, . _ -, at most 32;
+                                           --name '' names it by its directory again)
+  marspot-peer pane keep PANE [--agent claude|codex|gemini|kimi] [--model M] [--profile N]
+                         (opened again in its directory and its agent started when it is gone;
+                         the agent it runs now unless --agent; closing the pane stops keeping it)
+  marspot-peer pane keep --off PANE
   marspot-peer pane audit [-n N]
 any of them takes --json for the answer as the app sent it, and -h / --help for this;
 words after the first word of a text, task or command are taken as they are;
@@ -102,11 +108,13 @@ pub fn parse_cmd(args: &[String]) -> Result<(Op, bool), Stop> {
     let Some((sub, rest)) = args.split_first() else { return Err(Stop::Usage(String::new())) };
     let spec = match sub.as_str() {
         "list" | "resize" | "close" => Spec::flags(&["--json"]),
-        "open" => Spec { flags: &["--json", "--visible", "--new-window"], values: &["--parent", "--cwd", "--size"], whole_after: None, text_after: None },
+        "open" => Spec { flags: &["--json", "--visible", "--new-window"], values: &["--parent", "--cwd", "--size", "--name"], whole_after: None, text_after: None },
         // options stop at the text's first word: agents send any text
         "send" => Spec { flags: &["--json", "--no-enter", "--force"], values: &[], whole_after: Some(2), text_after: None },
         "keys" | "place" => Spec::flags(&["--json", "--force"]),
         "parent" => Spec::flags(&["--json", "--top"]),
+        "keep" => Spec { flags: &["--json", "--off"], values: &["--agent", "--model", "--profile"], whole_after: None, text_after: None },
+        "set" => Spec { flags: &["--json"], values: &["--name"], whole_after: None, text_after: None },
         // options stop at the command's first word: the rest is the command's own
         "run" => Spec { flags: &["--json", "--force"], values: &["--timeout"], whole_after: Some(2), text_after: None },
         "read" => Spec {
@@ -138,7 +146,8 @@ fn op(sub: &str, a: &Args) -> Result<Op, Stop> {
                 return Err("--new-window takes neither --visible nor --parent".into());
             }
             let shadow = !new_window && !a.flag("--visible");
-            Op::Open(OpenArgs { cwd: a.value("--cwd"), shadow, new_window, parent: a.value("--parent"), cols, rows, command })
+            let name = a.value("--name").map(checked_name).transpose()?;
+            Op::Open(OpenArgs { cwd: a.value("--cwd"), shadow, new_window, parent: a.value("--parent"), cols, rows, command, name })
         }
         "send" if words.len() >= 2 => {
             let text = text_or_stdin(&a.after_first())?;
@@ -180,10 +189,21 @@ fn op(sub: &str, a: &Args) -> Result<Op, Stop> {
             [target] => Op::Close { target: target.clone() },
             _ => return Err(Stop::Usage(String::new())),
         },
+        "keep" => super::cli_keep::op(a)?,
+        "set" => match (&words[..], a.value("--name")) {
+            ([target], Some(n)) if n.is_empty() => Op::Name { target: target.clone(), name: None },
+            ([target], Some(n)) => Op::Name { target: target.clone(), name: Some(checked_name(n)?) },
+            _ => return Err(Stop::Usage(String::new())),
+        },
         "audit" if words.is_empty() => Op::Audit { limit: number(a.value("-n"), "-n")?.unwrap_or(50) },
         _ => return Err(Stop::Usage(String::new())),
     };
     Ok(op)
+}
+
+fn checked_name(n: String) -> Result<String, Stop> {
+    marspot_term::pane_names::check(&n).map_err(Stop::Usage)?;
+    Ok(n)
 }
 
 fn read_op(a: &Args) -> Result<Op, Stop> {

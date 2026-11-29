@@ -4,6 +4,7 @@
 //! sessions are shadow panes.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::SystemTime;
 
 use marspot_term::session_registry::SessionEntry;
@@ -56,4 +57,19 @@ fn fresh_cells() -> std::sync::MutexGuard<'static, Cells> {
         c.cells = super::names::layout_cells();
     }
     c
+}
+
+impl super::Hub {
+    /// Which entries of the saved layout are windows open now.
+    pub(super) fn open_windows(&self) -> Arc<Vec<usize>> {
+        Arc::clone(&self.open_windows.read().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    pub(crate) fn publish_open_windows(&self, mut open: Vec<usize>) {
+        open.sort_unstable();
+        let mut cur = self.open_windows.write().unwrap_or_else(|p| p.into_inner());
+        if **cur != open {
+            *cur = Arc::new(open);
+        }
+    }
 }

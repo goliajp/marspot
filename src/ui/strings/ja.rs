@@ -125,7 +125,8 @@ fn text(m: Msg) -> &'static str {
         Msg::CloseChildrenAsk => "このペインを閉じると、次の子ペインも終了します：",
         Msg::CloseChildrenConfirm => "すべて閉じる",
         Msg::CloseChildrenCancel => "キャンセル",
-        Msg::CloseAskNowhere => "このペインには子ペインがあるため閉じる前に確認しますが、このウィンドウには確認を表示できるペインがありません。ペインを表示しているウィンドウから閉じてください",
+        Msg::CloseAskNowhere => "このペインは閉じる前に確認しますが、このウィンドウには確認を表示できるペインがありません。ペインを表示しているウィンドウから閉じてください",
+        Msg::CloseKeptAsk => "このペインは常に開いておく設定です。閉じるとその設定が解除され、エージェントも再起動されません",
 
         Msg::LinkCopyUuid => "UUIDをコピー",
         Msg::LinkOpenUrl => "URLを開く",

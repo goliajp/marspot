@@ -1,7 +1,6 @@
 //! Every string a user reads, in one place.
 //!
-//! v1 is a commercial product for a Japanese company, so the text has to
-//! be translatable, by a translator handed this catalogue.
+//! The text has to be translatable, by a translator handed this catalogue.
 //!
 //! ## Why a `match` and not a table
 //!
@@ -173,11 +172,12 @@ pub enum Msg {
     MenuMakeTopLevel,
     MenuReplaceWith,
     MenuNewShell,
-    // Asked before closing a pane with child panes
+    // Asked before closing a pane with child panes, or a kept pane
     CloseChildrenAsk,
     CloseChildrenConfirm,
     CloseChildrenCancel,
     CloseAskNowhere,
+    CloseKeptAsk,
     // The menu on a link in a pane
     LinkCopyUuid,
     LinkOpenUrl,

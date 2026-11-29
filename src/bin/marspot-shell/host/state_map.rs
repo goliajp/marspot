@@ -21,6 +21,8 @@
 //! on the state root.
 
 pub(crate) mod pattern;
+mod query;
+pub(crate) use query::*;
 #[cfg(test)]
 mod source_scan;
 #[cfg(test)]
@@ -139,6 +141,11 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("pane-codes", Draft, "marspot_term::pane_code", "one row per pane", true),
     // every binary that hands out pane codes takes it
     e("pane-codes.lock", Runtime, "marspot_term::pane_code", "lock", true),
+    e("pane-names", Draft, "marspot_term::pane_names (L1 pane.name; L2 draws it)", "256 rows", true),
+    e("pane-names.lock", Runtime, "marspot_term::pane_names", "lock", true),
+    e("kept-panes.tsv", UserConfig, "marspot_term::kept_panes (L1 pane.keep and pane.close, the keeper; L2 a close the user answered)", "16 rows", true),
+    e("kept-panes.lock", Runtime, "marspot_term::kept_panes", "lock", true),
+    e("kept-panes-pending.tsv", Draft, "the keeper (binds of reopened kept panes not written yet); L2 reads it", "16 rows", true),
     e("pane-state-clock.tsv", Draft, "L1 pane_status", "one row per pane", true),
     e("autorun.tsv", UserConfig, "L1 cli_socket (autorun switch)", "one row per directory", true),
     e("system-theme", Derived, "marspot_term::system_theme (L1)", "one word", true),
@@ -183,12 +190,15 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("plugins/codex/credit_scan.tsv", Derived, "codex credit_lots (rollout scan progress)", "one row per profile", true),
     e("plugins/codex/wallet_periods.tsv", Draft, "codex alloc_per_point", "one row per account", true),
     e("plugins/gemini/alloc_events/<date>.tsv", Fact, "gemini alloc (claudecode allocation_events)", "15 days", true),
+    e("plugins/kept/touched.tsv", Draft, "kept (shells typed into)", "16 rows", true),
     e("plugins/kimi/alloc_events/<date>.tsv", Fact, "kimi alloc (claudecode allocation_events)", "15 days", true),
     e("plugins/claudecode/refused.tsv", Derived, "claudecode switching (accounts)", "one row per account", true),
     e("plugins/claudecode/heads_up.tsv", Draft, "claudecode switching", "one row per pane", true),
     e("plugins/claudecode/dormant.tsv", Draft, "claudecode dormant", "one row per pane", true),
     e("plugins/claudecode/last_bound.tsv", Draft, "claudecode cold_restore", "128 rows", true),
     e("plugins/codex/last_bound.tsv", Draft, "codex cold_restore", "128 rows", true),
+    e("plugins/gemini/last_bound.tsv", Draft, "gemini cold_resume", "128 rows", true),
+    e("plugins/kimi/last_bound.tsv", Draft, "kimi cold_resume", "128 rows", true),
     e("plugins/claudecode/fable_need.tsv", Draft, "claudecode fable_need", "one row per session", true),
     e("plugins/claudecode/usage_trend.tsv", Derived, "claudecode burn", "one row per account", true),
     e("plugins/claudecode/model/<sid>", Derived, "marspot-shell --cc-statusline (claude's hook)", "3 days", true),
@@ -268,41 +278,3 @@ pub(crate) const ROTATED: &[(&str, &[&str])] = &[
     ("zombie/dryrun.log", &["zombie/dryrun.log.1"]),
     ("logs/marspot.log", &["logs/marspot.<n>.log", "logs/marspot.<n>.log.gz"]),
 ];
-
-/// The row of the file at `path`, relative to the state root.
-pub(crate) fn lookup(path: &str) -> Option<&'static Entry> {
-    STATE_MAP.iter().find(|e| pattern::matches(e.path, path))
-}
-
-/// Whether some row puts files under the directory `dir`.  The rows
-/// that match at any depth are left out: they would vouch for every
-/// directory.
-pub(crate) fn has_dir(dir: &str) -> bool {
-    STATE_MAP.iter().filter(|e| !e.path.starts_with("**")).any(|e| pattern::is_dir_of(e.path, dir))
-}
-
-/// Whether `path` names a registered file or a directory files are
-/// registered under.
-pub(crate) fn is_registered(path: &str) -> bool {
-    lookup(path).is_some_and(|e| !e.path.starts_with("**")) || has_dir(path)
-}
-
-/// The rows a path today's source builds may fall under.  Not the
-/// catch-alls, which would vouch for anything; not what only older
-/// builds left; not a whole tree that belongs to another program (a
-/// helper agent's home): a path marspot builds there is a file marspot
-/// uses and needs a row of its own.
-pub(crate) fn source_rows() -> impl Iterator<Item = &'static Entry> {
-    STATE_MAP.iter().filter(|e| !e.path.starts_with("**") && e.writer != LEFT_BEHIND && !(e.kind == External && e.path.ends_with("/**")))
-}
-
-/// Whether today's code may write the file `path`: some row of
-/// [`source_rows`] is its row.
-pub(crate) fn source_may_write(path: &str) -> bool {
-    source_rows().any(|e| pattern::matches(e.path, path))
-}
-
-/// Whether today's code may put files under the directory `dir`.
-pub(crate) fn source_may_write_under(dir: &str) -> bool {
-    source_rows().any(|e| pattern::is_dir_of(e.path, dir))
-}

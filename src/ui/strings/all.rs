@@ -112,6 +112,7 @@ pub const ALL: &[Msg] = &[
     Msg::CloseChildrenConfirm,
     Msg::CloseChildrenCancel,
     Msg::CloseAskNowhere,
+    Msg::CloseKeptAsk,
     Msg::LinkCopyUuid,
     Msg::LinkOpenUrl,
     Msg::LinkCopyUrl,

@@ -12,6 +12,7 @@ pub trait Rows {
     fn code(&self, i: usize) -> Option<u16>;
     fn tree(&self, i: usize) -> SidebarTree;
     fn hollow(&self, i: usize) -> bool;
+    fn kept_idle(&self, i: usize) -> bool;
 }
 
 impl Rows for &[SidebarEntry<'_>] {
@@ -32,6 +33,9 @@ impl Rows for &[SidebarEntry<'_>] {
     }
     fn hollow(&self, i: usize) -> bool {
         self[i].hollow
+    }
+    fn kept_idle(&self, i: usize) -> bool {
+        self[i].kept_idle
     }
 }
 
@@ -62,6 +66,9 @@ impl Rows for Blank {
         SidebarTree::Top
     }
     fn hollow(&self, _: usize) -> bool {
+        false
+    }
+    fn kept_idle(&self, _: usize) -> bool {
         false
     }
 }

@@ -32,6 +32,9 @@ pub enum Op {
     /// where it is shown.
     Parent { target: String, parent: Option<String> },
     Close { target: String },
+    /// Name `target` (`None`: by its directory again).
+    Name { target: String, name: Option<String> },
+    Keep(KeepArgs),
     Audit { limit: u32 },
     HelperStart(HelperStartArgs),
     /// `all`: every helper, not only the caller's.
@@ -42,18 +45,6 @@ pub enum Op {
     ResetStatus,
     /// The account a command on a model runs on (`marspot-peer run`).
     AccountPick(AccountPickArgs),
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct OpenArgs {
-    pub cwd: Option<String>,
-    pub shadow: bool,
-    /// In a new window of its own, with no parent.
-    pub new_window: bool,
-    pub parent: Option<String>,
-    pub cols: u16,
-    pub rows: u16,
-    pub command: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -143,6 +134,8 @@ impl Op {
             Op::Place { .. } => "pane.place",
             Op::Parent { .. } => "pane.parent",
             Op::Close { .. } => "pane.close",
+            Op::Name { .. } => "pane.name",
+            Op::Keep(_) => "pane.keep",
             Op::Audit { .. } => "pane.audit",
             Op::HelperStart(_) => "helper.start",
             Op::HelperList { .. } => "helper.list",
@@ -252,6 +245,8 @@ pub fn parse(line: &str) -> Result<Request, Reject> {
         },
         "pane.parent" => Op::Parent { target: a.target()?, parent: a.str("parent")? },
         "pane.close" => Op::Close { target: a.target()? },
+        "pane.name" => pane::name(&a)?,
+        "pane.keep" => pane::keep(&a)?,
         "pane.audit" => Op::Audit { limit: a.uint("limit")?.map_or(50, |n| n.clamp(1, 1000) as u32) },
         "helper.start" => Op::HelperStart(helper::start(&a)?),
         "helper.list" => Op::HelperList { all: a.bool("all", false)? },
@@ -273,6 +268,10 @@ pub fn parse(line: &str) -> Result<Request, Reject> {
 #[path = "request_args.rs"]
 mod args;
 use args::{input, open, run_command, wait};
+
+#[path = "request_pane.rs"]
+mod pane;
+pub use pane::{KeepArgs, OpenArgs};
 
 #[path = "request_helper.rs"]
 pub mod helper;

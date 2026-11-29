@@ -53,6 +53,7 @@ pub(crate) fn reason_of(op_name: &'static str) -> &'static str {
         "profile_cycle" | "profile_switch" | "switch_back" => "cycle",
         "reclaim" => "reclaim",
         "cold_restore" => "cold_restore",
+        "keep_open" => "keep_open",
         "switch" => "handoff",
         "refresh" => "refresh",
         _ => op_name,

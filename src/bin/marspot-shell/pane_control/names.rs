@@ -138,7 +138,7 @@ pub fn pane_at_cell(w: usize, x: usize, y: usize) -> Result<u64, String> {
 pub fn resolve_name_in(target: &str, panes: &[marspot::pane_name::PaneRef]) -> Result<u64, (bool, String)> {
     let table = marspot_peer::panes::live(&marspot_peer::peers::live_entries());
     let agent_of = |code| table.iter().filter(|p| p.has_inbox()).find(|p| p.code == Some(code)).and_then(|p| p.agent.clone());
-    let bases: Vec<String> = panes.iter().map(|p| marspot::pane_name::base_name(&p.cwd)).collect();
+    let bases: Vec<String> = panes.iter().map(marspot::pane_name::PaneRef::base).collect();
     let kinds: Vec<Option<String>> = panes.iter().map(|p| p.code.and_then(agent_of)).collect();
     let targets: Vec<marspot_peer::resolve::Target> = (0..panes.len())
         .map(|i| marspot_peer::resolve::Target { base: &bases[i], code: panes[i].code, kind: kinds[i].as_deref(), shadow: panes[i].shadow })

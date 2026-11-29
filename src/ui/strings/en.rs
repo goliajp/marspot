@@ -1,5 +1,4 @@
-//! English. The source language: these are the sentences the product was
-//! written in, and a translation is checked against them.
+//! English, the source language: a translation is checked against it.
 
 use std::fmt;
 
@@ -132,7 +131,8 @@ fn text(m: Msg) -> &'static str {
         Msg::CloseChildrenAsk => "Closing this pane also ends these child panes:",
         Msg::CloseChildrenConfirm => "Close All",
         Msg::CloseChildrenCancel => "Cancel",
-        Msg::CloseAskNowhere => "This pane has child panes, so closing it asks first, but no pane in this window can show the question. Close it from a window that shows a pane",
+        Msg::CloseAskNowhere => "Closing this pane asks first, but no pane in this window can show the question. Close it from a window that shows a pane",
+        Msg::CloseKeptAsk => "This pane is kept open: closing it stops keeping it, and its agent is not started in it again",
 
         Msg::LinkCopyUuid => "Copy UUID",
         Msg::LinkOpenUrl => "Open URL",

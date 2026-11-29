@@ -1,0 +1,64 @@
+//! `pane.name`: a pane named over the socket answers to that name, two
+//! panes of one name are both told apart by code, and the name is kept
+//! in the file a restarted shell reads.
+
+use marspot_peer::control::ErrorCode;
+use marspot_peer::json::Value;
+use marspot_term::session_registry::{SessionEntry, write_session_entry};
+
+use super::super::caller::{CallerKey, Peer};
+use super::super::config::Config;
+use super::super::conn::Conn;
+use super::super::{names, ops_name, ops_read};
+use super::{ctx, entry, hub_at, temp};
+
+fn live(sid: u64, cwd: &str) -> SessionEntry {
+    let e = SessionEntry { pid: std::process::id() as i32, ..entry(sid, cwd) };
+    write_session_entry(&e).unwrap();
+    e
+}
+
+fn listed_name(list: &Value, sid: u64) -> Option<String> {
+    let row = list.get("panes")?.arr().iter().find(|p| p.get("id").and_then(Value::i64) == Some(sid as i64))?;
+    row.str_at("name").map(String::from)
+}
+
+#[test]
+fn pane_control_a_named_pane_answers_to_its_name_and_keeps_it() {
+    let _sandbox = marspot_term::test_env::sandbox_state_dir();
+    let (hub, _rx) = hub_at(&temp("name"));
+    // both in a window: a shadow pane answers only to its full name
+    let panes = [5101, 5102].map(|sid| marspot::state::SavedPane { sid, ..Default::default() }).to_vec();
+    let win = marspot::state::SavedWindowLayout { grid_cols: 2, grid_rows: 1, focused_idx: 0, panes };
+    marspot::state::write(&marspot::state::SavedState { windows: vec![win], key_window: 0 }).unwrap();
+    let (a, b) = (live(5101, "/w/roles/cto"), live(5102, "/w/marspot"));
+    let c = ctx(CallerKey::Pane(5101), vec![a, b], Config::default());
+    let mut conn = Conn::new(&hub, Peer::default(), None);
+    let code = marspot_term::pane_code::code_for(5101).unwrap();
+
+    let v = ops_name::set(&mut conn, &c, "self", Some("chief")).unwrap();
+    assert_eq!(v.str_at("was"), Some(format!("cto#{code}").as_str()));
+    assert_eq!(v.str_at("name"), Some(format!("chief#{code}").as_str()));
+    assert_eq!(v.str_at("shown"), Some("chief"), "no other pane is called chief");
+    assert_eq!(names::resolve_coded("chief", &c.obs).unwrap(), 5101);
+    assert_eq!(names::resolve_coded(&format!("chief#{code}"), &c.obs).unwrap(), 5101);
+    assert_eq!(names::resolve_coded("cto", &c.obs).unwrap_err().code, ErrorCode::NoSuchPane);
+    assert_eq!(listed_name(&ops_read::list(&conn, &c), 5101), Some(format!("chief#{code}")));
+
+    // a second pane given the same name: both are shown with their codes
+    ops_name::set(&mut conn, &c, "5102", Some("chief")).unwrap();
+    let e = names::resolve_coded("chief", &c.obs).unwrap_err();
+    assert_eq!(e.code, ErrorCode::AmbiguousPane);
+    assert_eq!(e.candidates.len(), 2, "{e:?}");
+    let shown = marspot::pane_name::assign(&names::pane_refs_in(&c.obs));
+    assert!(shown.iter().all(|(_, n)| n.starts_with("chief#")), "{shown:?}");
+
+    // what a restarted shell reads
+    let file = std::fs::read_to_string(marspot_term::paths::state_root().join("pane-names")).unwrap();
+    assert_eq!(file, "5101\tchief\n5102\tchief\n");
+
+    ops_name::set(&mut conn, &c, "5102", None).unwrap();
+    assert_eq!(names::resolve_coded("chief", &c.obs).unwrap(), 5101);
+    assert_eq!(names::resolve_coded("marspot", &c.obs).unwrap(), 5102, "named by its directory again");
+    assert_eq!(ops_name::set(&mut conn, &c, "nobody-here", Some("x")).unwrap_err().code, ErrorCode::NoSuchPane);
+}
