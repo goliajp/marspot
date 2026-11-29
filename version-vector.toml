@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1025"  # the keeper puts a pane opened again on file as pending before it tries the bind, so a close in that wait is not undone
-core    = "0.12.834"  # a pane opened again for a kept row whose bind is pending asks before it closes, as a kept pane does
+core    = "0.12.835"  # the kept-pane look before a close is described as the two stats it is
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)
