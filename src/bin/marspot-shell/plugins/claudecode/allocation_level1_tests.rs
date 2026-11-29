@@ -42,6 +42,7 @@ fn allocation_level1_inputs_read_accounts_without_resets_and_round_the_scan_rate
     // no forecast: the reserve at the level; the readings' slope floors Fable
     assert_eq!(i.prudent, i.demand[0]);
     assert!(i.buckets.is_empty());
+    assert_eq!(i.band, Band::DEFAULT);
     let i = inputs(&a, &v, None, 0.02, NOW);
     assert_eq!(i.demand[0], 0.02);
 }
@@ -50,17 +51,80 @@ fn allocation_level1_inputs_read_accounts_without_resets_and_round_the_scan_rate
 fn allocation_level1_is_worked_out_when_its_inputs_change_and_logged_when_its_line_does() {
     let mut a = vec![account(3, 0.93, Vec::new()), account(7, 0.5, Vec::new())];
     let mut p = ClassPlan::default();
-    let line = p.scan(&a, &view(&a, 0.012, 0.03), None, 0.0, NOW).expect("the first plan is logged");
-    assert!(line.starts_with("served=") && line.contains(" P3=") && line.contains(" P7="), "{line}");
+    let first = p.scan(&a, &view(&a, 0.012, 0.03), None, 0.0, NOW);
+    let tags: Vec<&str> = first.iter().map(|l| l.0).collect();
+    assert_eq!(tags, TAGS, "the first plan logs every line");
+    let (line, acct, price, scen) = (&first[0].1, &first[1].1, &first[2].1, &first[3].1);
+    assert!(line.starts_with("served=") && !line.contains(" P3=") && !line.contains("scen="), "{line}");
+    assert!(acct.starts_with("acct=3:") && acct.contains(",7:"), "{acct}");
+    assert!(price.starts_with("price=3:") && price.contains(",7:"), "{price}");
+    assert!(scen.starts_with("scen=lo:") && scen.contains(" unserved_min=") && scen.contains(" qprice=3:"), "{scen}");
     // the same inputs a scan later: nothing worked out, nothing logged
-    assert_eq!(p.scan(&a, &view(&a, 0.012, 0.03), None, 0.0, NOW + 2), None);
+    assert!(p.scan(&a, &view(&a, 0.012, 0.03), None, 0.0, NOW + 2).is_empty());
     // scan rates that round the same: nothing
-    assert_eq!(p.scan(&a, &view(&a, 0.0121, 0.0301), None, 0.0, NOW + 4), None);
+    assert!(p.scan(&a, &view(&a, 0.0121, 0.0301), None, 0.0, NOW + 4).is_empty());
     // a new reading: a new plan and a new line
     a[0].week_used = 0.95;
     a[0].measured_at = NOW;
-    let again = p.scan(&a, &view(&a, 0.012, 0.03), None, 0.0, NOW + 6).expect("a new reading changes the line");
-    assert_ne!(again, line);
+    let again = p.scan(&a, &view(&a, 0.012, 0.03), None, 0.0, NOW + 6);
+    assert_eq!(again.first().map(|l| l.0), Some("sched.level1"), "a new reading changes the line");
+    assert_ne!(&again[0].1, line);
     // no account, no plan
-    assert_eq!(ClassPlan::default().scan(&[], &view(&[], 0.01, 0.01), None, 0.0, NOW), None);
+    assert!(ClassPlan::default().scan(&[], &view(&[], 0.01, 0.01), None, 0.0, NOW).is_empty());
+}
+
+/// What the logger puts before the text of a line tagged `tag`, at its
+/// longest: time, ms, level, component, pid, thread, tag, tabs, newline.
+fn prefix_max(tag: &str) -> usize {
+    24 + 13 + 5 + 5 + 5 + 12 + tag.len() + 8
+}
+const LOGX_MAX_LINE: usize = 480;
+
+fn fits(tag: &str, line: &str) {
+    assert!(prefix_max(tag) + line.len() <= LOGX_MAX_LINE, "{tag}: {} bytes: {line}", line.len());
+}
+
+#[test]
+fn allocation_level1_every_line_for_16_accounts_fits_under_the_loggers_cap() {
+    // half renew inside the day, nothing used: much held; demand far above supply: much unserved
+    let acc: Vec<Quant> = (84..=99u8)
+        .map(|i| {
+            let t = if i % 2 == 0 { f64::from(i - 80) } else { 100.0 + f64::from(i - 80) };
+            Quant { id: i, r: 0.9, f: 0.5, t, tf: t, open: true, stale: false }
+        })
+        .collect();
+    let w = World { accounts: &acc, window_full: KAPPA_FABLE, demand: [0.2, 0.4], prudent: 0.2, buckets: &[], offers: &[], closures: &[], last_pi: None };
+    let ids: Vec<u8> = acc.iter().map(|q| q.id).collect();
+    let plan = level1::plan_in(&w, Band::DEFAULT);
+    let scen = plan.scen.as_ref().expect("asked for").line(&ids);
+    let lines = [plan.line(), plan.acct_line(&ids), plan.price_line(&ids), scen];
+    for (tag, line) in TAGS.into_iter().zip(&lines) {
+        fits(tag, line);
+    }
+    assert!(lines[1].contains(",99:") && lines[2].contains(",99:") && lines[3].contains(",hi:u") && lines[3].contains(",99:"), "{lines:?}");
+    // every amount at its widest, 9999.9 points (9999.99 on the class line),
+    // four claims (the most swept), every price present at its largest
+    let wide = level1::Scenario { demand: [0.0; 2], served: [0.0; 2], unserved: [99.999; 2], renewal_lapse: [99.999; 2], held: [99.999; 2], price: vec![Some([2.0; 2]); 16], claims: 0 };
+    let scen = level1::Scenarios { each: [wide.clone(), wide.clone(), wide], price: vec![Some([2.0; 2]); 16], unserved_min: 99.999 };
+    let claim = level1::Claim { account: 99, offer: 99, at_h: 168.0, value: 99.999 };
+    let money = level1::Money { lapsed: 99.999, reserve_taken: 99.999, offers_lost: 99.999, total: 99.999 };
+    let widest = Level1 {
+        cuts: vec![0.0, 1.0],
+        reserve: vec![99.999; 16],
+        spare: vec![99.999; 16],
+        unserved: [vec![99.999], vec![99.999]],
+        served: [99.999; 2],
+        pi: 1.0,
+        price: vec![Some([1.0; 2]); 16],
+        money,
+        claims: vec![claim; 4],
+        combos: 16,
+        tf_early: 16,
+        scen: None,
+    };
+    let lines = [widest.line(), widest.acct_line(&ids), widest.price_line(&ids), scen.line(&ids)];
+    for (tag, line) in TAGS.into_iter().zip(&lines) {
+        fits(tag, line);
+        assert!(!line.contains("…"), "{line}");
+    }
 }

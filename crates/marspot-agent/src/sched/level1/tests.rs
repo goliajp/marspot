@@ -120,10 +120,15 @@ fn sched_level1_the_bound_prices_reserve_taken_by_pi() {
 fn sched_level1_line_has_every_part_in_points() {
     let a = [q(3, 0.07, 0.07, 58.0), q(7, 0.5, 0.0, 105.0)];
     let p = plan(&world(&a, [0.002, 0.03], 0.0339));
-    let l = p.line(&[3, 7]);
-    for part in ["served=", " unserved_h2=", " unserved=", " pi=", " bound=", " lapsed=", " reserve_taken=", " offers_lost=", " combos=1", " claims=-", " P3=7.00/", " P7=0.00/50.00/"] {
+    let l = p.line();
+    for part in ["served=", " unserved_h2=", " unserved=", " pi=", " bound=", " lapsed=", " reserve_taken=", " offers_lost=", " combos=1", " claims=-"] {
         assert!(l.contains(part), "{part} missing: {l}");
     }
+    assert!(!l.contains(" P3="), "per account on its own lines: {l}");
+    let acct = p.acct_line(&[3, 7]);
+    assert!(acct.starts_with("acct=3:7.0/") && acct.contains(",7:0.0/50.0"), "{acct}");
+    let price = p.price_line(&[3, 7]);
+    assert!(price.starts_with("price=3:") && price.contains(",7:"), "{price}");
 }
 
 /// The cost of one plan at 16 accounts with four resets, reported; it
@@ -150,7 +155,7 @@ fn sched_level1_a_window_renewing_before_the_week_cuts_phi_there() {
     a[0].tf = 10.0;
     let p = plan(&world(&a, [0.01, 0.0], 0.01));
     assert_eq!(p.tf_early, 1);
-    assert!(p.line(&[1]).contains(" tf_early=1 "), "{}", p.line(&[1]));
+    assert!(p.line().contains(" tf_early=1 "), "{}", p.line());
     // 0.1 before the window renews, nothing until the week does, then
     // the renewed window's KAPPA against 0.68 asked
     assert!((p.served[0] - (0.1 + KAPPA)).abs() < 1e-9, "{:?}", p.served);

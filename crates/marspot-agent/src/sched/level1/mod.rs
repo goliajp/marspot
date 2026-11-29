@@ -22,6 +22,7 @@ mod flow;
 mod items;
 mod line;
 mod offers;
+mod scen;
 
 use flow::Flow;
 use items::{Grid, Item, items_of};
@@ -29,6 +30,9 @@ use items::{Grid, Item, items_of};
 use crate::quota::{EPS, Quant};
 use crate::sched::price::held;
 use crate::sched::reset::Supply;
+
+use scen::prices;
+pub use scen::{BETA, Band, Q, Scenario, Scenarios, scenario, scenarios};
 
 /// The class horizon and the pane horizon, hours.
 pub const H1: f64 = 168.0;
@@ -115,6 +119,8 @@ pub struct Level1 {
     /// Accounts whose restricted window renews before their week: their
     /// `Phi` is cut at that renewal.
     pub tf_early: usize,
+    /// The plan per demand scenario, when asked for (`plan_in`).
+    pub scen: Option<Scenarios>,
 }
 
 struct Solved {
@@ -159,6 +165,10 @@ fn restricted_only(g: &Grid, rate: f64) -> Flow {
 /// `items` with each `Phi` item before its renewal split into what the
 /// prudent restricted demand takes of it and the rest.
 fn split_reserve(w: &World, items: Vec<Item>) -> Vec<Item> {
+    // no reserve: what the split below leaves, without solving for it
+    if w.prudent <= 0.0 {
+        return items.into_iter().filter(|it| !(it.restricted && it.pre) || it.amount > EPS).collect();
+    }
     let g = Grid::new(items, w.closures, &ids(w));
     let f = restricted_only(&g, w.prudent);
     let mut out = Vec::with_capacity(g.items.len() + w.accounts.len());
@@ -217,7 +227,7 @@ pub fn plan(w: &World) -> Level1 {
     let fresh = pi_fresh(w, &s, chosen.items.clone());
     let pi = held(fresh, w.last_pi);
     money.total = money.lapsed + pi * money.reserve_taken + money.offers_lost;
-    let price = prices(w, &chosen.items, s.served());
+    let price = prices(w, &chosen.items, s.served(), [1.0, 1.0]);
     Level1 {
         cuts: s.grid.cuts.clone(),
         reserve,
@@ -230,7 +240,14 @@ pub fn plan(w: &World) -> Level1 {
         claims: chosen.claims,
         combos: chosen.combos,
         tf_early: w.accounts.iter().filter(|q| q.tf.max(0.0) < q.t.max(0.0) - 1e-9).count(),
+        scen: None,
     }
+}
+
+/// The class plan of `w` with its plan per demand scenario, the low and
+/// high demand being `w`'s times `band`.
+pub fn plan_in(w: &World, band: Band) -> Level1 {
+    Level1 { scen: Some(scenarios(w, band)), ..plan(w) }
 }
 
 /// `pi` before its hysteresis: 1 when the restricted demand goes short
@@ -257,31 +274,11 @@ fn pi_fresh(w: &World, s: &Solved, items: Vec<Item>) -> f64 {
     n as f64 / w.buckets.len() as f64
 }
 
-/// Per open account, what one more point at the end of the pane horizon
-/// adds to the demand served, in points per point.
-fn prices(w: &World, items: &[Item], base: [f64; 2]) -> Vec<Option<[f64; 2]>> {
-    let total = base[0] + base[1];
-    w.accounts
-        .iter()
-        .enumerate()
-        .map(|(a, q)| {
-            q.open.then(|| {
-                [true, false].map(|restricted| {
-                    let t = q.t.max(0.0);
-                    let to = if t > H2 { t } else { t + 168.0 };
-                    let mut more = items.to_vec();
-                    more.push(Item::new(a, restricted, t > H2, H2, to, POINT));
-                    let s = solve(w, more).served();
-                    ((s[0] + s[1] - total) / POINT).max(0.0)
-                })
-            })
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod grid_tests;
 #[cfg(test)]
 mod oracle_tests;
+#[cfg(test)]
+mod scen_tests;
 #[cfg(test)]
 mod tests;

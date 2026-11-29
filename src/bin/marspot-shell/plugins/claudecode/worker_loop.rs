@@ -47,10 +47,10 @@ pub(super) fn worker_main(
         if let Some(line) = forecast.scan(&allocation.events, &snap.live, now) {
             marspot::lx_info!("sched.forecast", &line);
         }
-        if let Some(view) = allocation.view.as_ref()
-            && let Some(line) = class_plan.scan(&snap.accounts, view, forecast.last(), allocation.slope_f(), now)
-        {
-            marspot::lx_info!("sched.level1", &line);
+        if let Some(view) = allocation.view.as_ref() {
+            for (tag, line) in class_plan.scan(&snap.accounts, view, forecast.last(), allocation.slope_f(), now) {
+                marspot::lx_info!(tag, &line);
+            }
         }
         if let Some(view) = allocation.view.take() {
             pane_plan.focus = focus;

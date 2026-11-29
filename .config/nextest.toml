@@ -44,7 +44,7 @@ leak-timeout = { period = "5s", result = "fail" }
 # for one of them at a time.  Each takes a few seconds at most, so the
 # suite pays for it in tens of seconds.
 [[profile.default.overrides]]
-filter = 'test(b1_perf_1mb_first_64_hits_under_20ms) + test(b3_perf_1mb_first_64_hits_under_50ms) + test(the_blank_test_is_cheap_on_a_screen_with_content) + test(watch_pending_text_keeps_the_parse_within_five_percent) + binary(perf_gate) + (package(marspot-session) & test(/^local_session::direct::tests::/))'
+filter = 'test(b1_perf_1mb_first_64_hits_under_20ms) + test(b3_perf_1mb_first_64_hits_under_50ms) + test(the_blank_test_is_cheap_on_a_screen_with_content) + test(watch_pending_text_keeps_the_parse_within_five_percent) + binary(perf_gate) + binary(level1_perf_gate) + (package(marspot-session) & test(/^local_session::direct::tests::/))'
 threads-required = "num-cpus"
 
 # The one test that runs cargo: it builds the session out of a copy
