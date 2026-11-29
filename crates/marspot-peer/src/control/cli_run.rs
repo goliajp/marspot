@@ -94,8 +94,9 @@ fn run(pick: AccountPickArgs, command: &[String], quiet: bool) -> u8 {
 }
 
 /// The line naming where a run of `model` landed, by the answer `v`:
-/// `marspot-peer: MODEL → Pn (LIMIT u%, 7d w%, stop-at s%[, batch B][, moved from Pm …])`,
-/// the model's own limit only where it has one, `?` for what was not read.
+/// `marspot-peer: MODEL → Pn (LIMIT u%, 7d w%[, stop-at s%][, batch B][, moved from Pm …])`,
+/// the model's own limit only where it has one, the stop only where one
+/// is in force, `?` for a reading not taken.
 pub fn landed_line(model: &str, v: &Value, batch: Option<&str>) -> String {
     let pct = |x: Option<i64>| x.map_or("?".to_string(), |p| format!("{p}%"));
     let mut parts = Vec::new();
@@ -103,7 +104,7 @@ pub fn landed_line(model: &str, v: &Value, batch: Option<&str>) -> String {
         parts.push(format!("{} {}", limit.str_at("label").unwrap_or("?"), pct(limit.get("used").and_then(Value::i64))));
     }
     parts.push(format!("7d {}", pct(v.get("week_used").and_then(Value::i64))));
-    parts.push(format!("stop-at {}", pct(v.get("stop_at").and_then(Value::i64))));
+    parts.extend(v.get("stop_at").and_then(Value::i64).map(|s| format!("stop-at {s}%")));
     parts.extend(batch.map(|b| format!("batch {b}")));
     parts.extend(v.get("moved_from").and_then(Value::i64).map(|m| format!("moved from P{m}, which cannot take it")));
     let profile = v.get("profile").and_then(Value::i64).map_or("P?".to_string(), |n| format!("P{n}"));

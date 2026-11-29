@@ -82,6 +82,8 @@ pub(super) struct Ready {
     docker: PathBuf,
     pub image_there: bool,
     pub account: Account,
+    /// The reading of its model it stops at on `account`.
+    pub stop_at: Option<f64>,
     login: Option<login::Login>,
     binds: Vec<creds::Bind>,
     /// The working directory's real path.
@@ -98,18 +100,19 @@ pub(super) fn check(a: &HelperStartArgs, named: bool, cwd: &str) -> Result<Ready
     let cwd = guard::cwd(Path::new(cwd))?;
     script::mountable(&cwd)?;
     let docker = docker::up(until)?;
-    let (account, login, binds) = match a.agent {
+    let want = launch::want_of(a, named);
+    let (account, login, binds, stop_at) = match a.agent {
         AgentKind::Claude | AgentKind::Codex => {
-            let (account, login) = login::pick(a.agent, a.profile, a.model.as_deref(), named, a.budget_minutes, until)?;
-            (account, Some(login), Vec::new())
+            let (account, login, stop_at) = login::pick(a.agent, a.profile, a.model.as_deref(), want, a.budget_minutes, until)?;
+            (account, Some(login), Vec::new(), stop_at)
         }
         agent => {
-            let (account, binds) = creds::pick(agent, a.profile, a.model.as_deref(), named)?;
-            (account, None, binds)
+            let (account, binds, stop_at) = creds::pick(agent, a.profile, a.model.as_deref(), want)?;
+            (account, None, binds, stop_at)
         }
     };
     let image_there = image::present(&docker, until)?;
-    Ok(Ready { image_there, docker, account, login, binds, cwd })
+    Ok(Ready { image_there, docker, account, stop_at, login, binds, cwd })
 }
 
 /// Get helper `sid`'s files ready; from here on it may have a container.

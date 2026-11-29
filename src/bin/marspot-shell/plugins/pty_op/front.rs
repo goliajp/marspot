@@ -45,7 +45,7 @@ pub fn of(shell: i32) -> Front {
         return Front::Unknown(format!("the shell (pid {shell}) is gone"));
     };
     let fg = sh.tty_fg_pgid;
-    if sh.tty_dev == 0 || fg <= 0 {
+    if sh.tty_dev == pidtree::NODEV || fg <= 0 {
         return Front::Unknown("the terminal has no foreground group".into());
     }
     if fg == sh.pgid {
@@ -79,10 +79,6 @@ pub fn program_in_front(shell: i32, pred: fn(&pidtree::ProcRow) -> bool) -> Opti
     None
 }
 
-/// The kernel's `e_tdev` for a process with no controlling terminal:
-/// `NODEV`, `(dev_t)-1` in `<sys/param.h>`, as the unsigned field holds it.
-const NODEV: u32 = u32::MAX;
-
 /// The local-mode flags (`c_lflag`) of `shell`'s terminal now; None when
 /// the shell is gone, has no terminal, or its settings cannot be read.
 ///
@@ -98,7 +94,7 @@ pub fn local_flags(shell: i32) -> Option<libc::tcflag_t> {
         fn devname_r(dev: libc::dev_t, kind: libc::mode_t, buf: *mut libc::c_char, len: libc::c_int) -> *mut libc::c_char;
     }
     let dev = pidtree::proc_row(shell)?.tty_dev;
-    if dev == NODEV {
+    if dev == pidtree::NODEV {
         return None;
     }
     let mut buf = [0 as libc::c_char; 64];
@@ -243,7 +239,7 @@ pub(crate) mod tests {
         let flags = local_flags(pid);
         let _ = child.kill();
         let _ = child.wait();
-        assert_eq!(dev, Some(Some(NODEV)), "a new session has no controlling terminal");
+        assert_eq!(dev, Some(Some(pidtree::NODEV)), "a new session has no controlling terminal");
         assert_eq!(flags, None);
     }
 }

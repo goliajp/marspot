@@ -82,7 +82,8 @@ e.g. `claude -p --model M …`) and exits with COMMAND's status; 75 with the
 reasons on stderr when no account can take M. Runs of one `--batch` (or of
 one parent process within ten minutes) stay on one account while it can.
 First it prints one stderr line, e.g. `marspot-peer: claude-fable-5-2 → P1
-(fable 3%, 7d 5%, stop-at 70%, batch b)` (`?`: not read); `--quiet` drops it.
+(fable 3%, 7d 5%, stop-at 70%, batch b)` (`?`: not read; no `stop-at`
+when no stop is in force); `--quiet` drops it.
 
 ## Getting the result
 

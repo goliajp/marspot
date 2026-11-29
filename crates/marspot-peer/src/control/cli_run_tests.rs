@@ -5,7 +5,8 @@ fn answer(json: &str) -> Value {
 }
 
 /// Every form of the line: the model's own limit only where it has one,
-/// `?` for each reading not taken, the batch and a move where there.
+/// `?` for each reading not taken, the stop, the batch and a move only
+/// where there.
 #[test]
 fn run_line_names_the_account_and_its_readings() {
     let full = answer(r#"{"profile":1,"model_limit":{"label":"fable","used":3},"week_used":5,"stop_at":70}"#);
@@ -17,7 +18,7 @@ fn run_line_names_the_account_and_its_readings() {
     let no_limit = answer(r#"{"profile":2,"week_used":40,"stop_at":95}"#);
     assert_eq!(landed_line("opus", &no_limit, None), "marspot-peer: opus → P2 (7d 40%, stop-at 95%)");
     let unread = answer(r#"{"profile":3,"model_limit":{"label":"fable"}}"#);
-    assert_eq!(landed_line("claude-fable-5-2", &unread, Some("b")), "marspot-peer: claude-fable-5-2 → P3 (fable ?, 7d ?, stop-at ?, batch b)");
+    assert_eq!(landed_line("claude-fable-5-2", &unread, Some("b")), "marspot-peer: claude-fable-5-2 → P3 (fable ?, 7d ?, batch b)");
     let moved = answer(r#"{"profile":4,"week_used":1,"stop_at":60,"moved_from":2}"#);
     assert_eq!(
         landed_line("gpt-5.5", &moved, Some("x")),

@@ -14,7 +14,7 @@ use marspot_peer::control::{AgentKind, ErrorCode, Reject};
 use super::super::launch::{Account, agent_of};
 use super::{codex_auth, records};
 use crate::plugins::handoff;
-use crate::plugins::usage::for_helpers::{self, Pick};
+use crate::plugins::usage::for_helpers::{self, Pick, Want};
 
 pub(super) use crate::plugins::usage::for_helpers::Login as ClaudeLogin;
 
@@ -98,10 +98,9 @@ fn read(agent: AgentKind, home: &Path, within: Duration) -> Option<Login> {
 }
 
 /// The account for a helper of `agent` (claude or codex) of `budget_min`
-/// on `model`, and its login.  `named`: the caller named the model; one
-/// filled in for it gives way to the ordinary pick where no account can
-/// take it.
-pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, named: bool, budget_min: u32, until: Instant) -> Result<(Account, Login), Reject> {
+/// on `model`, its login, and the reading it stops at there, chosen as a
+/// host helper's is by `want`.
+pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want, budget_min: u32, until: Instant) -> Result<(Account, Login, Option<f64>), Reject> {
     let name = agent.as_str();
     let mut homes = homes(agent);
     if let Some(n) = asked {
@@ -118,11 +117,12 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, nam
     let left: Left = logins.iter().map(|(n, l)| (*n, l.as_ref().and_then(|l| left_s(l.expires_at(), now, cap())))).collect();
     let none = || Reject::new(ErrorCode::NoAccount, none_text(agent, &left, budget_min) + late);
     homes.retain(|(n, _)| left.iter().any(|(m, l)| m == n && lasts(*l, budget_min)));
-    let account = match homes.first() {
+    let (account, stop_at) = match homes.first() {
         None => return Err(none()),
-        Some((n, home)) if asked.is_some() || *n == 0 => Account { n: *n, home: home.clone() },
-        Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model, for_helpers::Want::new(f64::from(budget_min) / 60.0, named)) {
-            Pick::Account(a) => Account { n: a.number, home: a.dir },
+        // the default home has no reading the planner weighs: only the helper's own stop
+        Some((n, home)) if asked.is_some() || *n == 0 => (Account { n: *n, home: home.clone() }, want.stop_at),
+        Some(_) => match for_helpers::pick_among(agent_of(agent), homes, model, want) {
+            Pick::Account(a) => (Account { n: a.number, home: a.dir }, a.stop_at),
             Pick::NoAccount(r) => {
                 let what = model.unwrap_or("the default model");
                 let when = for_helpers::recoveries_text(&r);
@@ -131,7 +131,7 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, nam
         },
     };
     let at = logins.iter().position(|(n, _)| *n == account.n).ok_or_else(none)?;
-    logins.swap_remove(at).1.map(|l| (account, l)).ok_or_else(none)
+    logins.swap_remove(at).1.map(|l| (account, l, stop_at)).ok_or_else(none)
 }
 
 /// The login of the account a helper of `agent` recorded as `label` is
