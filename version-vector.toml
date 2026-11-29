@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1026"  # plugin start-up, the inject-input drain and the pane-decls tests move out of three files that had grown
+shell   = "0.7.1027"  # an idle test drives the clock and the first-party plugins for 20 s and counts the passes and the cpu
 core    = "0.12.835"  # the kept-pane look before a close is described as the two stats it is
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)
