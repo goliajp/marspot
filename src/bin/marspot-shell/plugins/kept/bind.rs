@@ -56,6 +56,16 @@ impl Binds {
         self.retries.iter().map(|(id, r)| (id.clone(), r.sid)).collect()
     }
 
+    /// A pane opened again for `row` as `sid`: on file as pending before
+    /// the bind is tried, so a close of the new pane while the bind waits
+    /// for the lock asks first and takes the row away.  Whether the rows
+    /// file was written.
+    pub(super) fn opened(&mut self, row: Kept, sid: u64) -> bool {
+        self.retries.insert(ident(&row), Retry { sid, row: row.clone(), next: Instant::now(), wait: Duration::ZERO });
+        self.write();
+        self.bind_now(row, sid)
+    }
+
     /// Write pane `sid` into `row`; on failure it is kept for the next
     /// try.  Whether the file was written.
     pub(super) fn bind_now(&mut self, row: Kept, sid: u64) -> bool {
@@ -67,7 +77,7 @@ impl Binds {
                 found
             }
             Err(e) => {
-                let wait = self.retries.get(&id).map_or(BIND_RETRY, |r| (r.wait * 2).min(BIND_RETRY_MAX));
+                let wait = self.retries.get(&id).map_or(BIND_RETRY, |r| (r.wait * 2).clamp(BIND_RETRY, BIND_RETRY_MAX));
                 lx_warn!("kept.bind_failed", &format!("pane {sid} for {id:?}: {e}; tried again in {}s", wait.as_secs()));
                 self.retries.insert(id, Retry { sid, row, next: Instant::now() + wait, wait });
                 false

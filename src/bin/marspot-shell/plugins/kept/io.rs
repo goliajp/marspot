@@ -207,7 +207,7 @@ fn run(s: &Shared, dir: PathBuf) {
         if let Some(o) = open {
             let out = (o.opener)(&o.row.cwd, o.row.name.as_deref());
             if let Ok(sid) = out {
-                wrote |= binds.bind_now(o.row, sid);
+                wrote |= binds.opened(o.row, sid);
             }
             s.found.lock().unwrap().opened.push((o.id, out));
             s.todo.lock().unwrap().opening = false;

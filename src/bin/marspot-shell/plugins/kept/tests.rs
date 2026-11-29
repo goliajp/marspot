@@ -14,13 +14,13 @@ use crate::observe::Session;
 use crate::plugins::l3_support_tests::{NoPane, OpsHost, until};
 
 /// One shell for the whole test process, started 5 s before it was first asked for.
-fn young_shell() -> ProcId {
+pub(super) fn young_shell() -> ProcId {
     static AT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     let us = *AT.get_or_init(|| (SystemTime::now() - Duration::from_secs(5)).duration_since(SystemTime::UNIX_EPOCH).unwrap().as_micros() as u64);
     ProcId { pid: 4242, start_us: us }
 }
 
-fn obs(sids: &[u64]) -> Observation {
+pub(super) fn obs(sids: &[u64]) -> Observation {
     let session = |sid: u64| -> Session {
         let mut s = crate::observe::tests::session_with(Vec::new(), 0);
         s.entry.id = sid;
@@ -30,17 +30,17 @@ fn obs(sids: &[u64]) -> Observation {
     Observation { at: Instant::now(), table: ProcTable::from_rows(Vec::new()), sessions: sids.iter().map(|s| session(*s)).collect() }
 }
 
-fn kimi_row(sid: Option<u64>) -> Kept {
+pub(super) fn kimi_row(sid: Option<u64>) -> Kept {
     Kept { name: Some("legal".into()), cwd: "/w/roles/legal".into(), agent: "kimi".into(), profile: Some(3), model: Some("kimi-code/k3".into()), sid }
 }
 
-struct World {
+pub(super) struct World {
     _env: EnvGuard,
     dir: TempDir,
-    host: OpsHost,
+    pub(super) host: OpsHost,
 }
 
-fn world(tag: &str) -> World {
+pub(super) fn world(tag: &str) -> World {
     let dir = TempDir::new(tag);
     let mut env = EnvGuard::new();
     env.set("MARSPOT_STATE_DIR", dir.join("state")).set("HOME", dir.join("home"));
@@ -49,23 +49,23 @@ fn world(tag: &str) -> World {
     World { _env: env, dir, host }
 }
 
-fn plugin(host: &OpsHost) -> KeptPlugin {
+pub(super) fn plugin(host: &OpsHost) -> KeptPlugin {
     let mut p = KeptPlugin { pace: Pace::own(), ..KeptPlugin::new() };
     p.init(host).unwrap();
     p
 }
 
 /// A tick once the keeper's thread has done what it was asked.
-fn settled(p: &mut KeptPlugin, host: &OpsHost, o: &Observation) {
+pub(super) fn settled(p: &mut KeptPlugin, host: &OpsHost, o: &Observation) {
     p.io.as_ref().unwrap().settle();
     p.look(host, o);
 }
 
-fn session_dir(sid: u64) {
+pub(super) fn session_dir(sid: u64) {
     std::fs::create_dir_all(marspot_term::session_registry::session_dir(sid)).unwrap();
 }
 
-fn logged(host: &OpsHost, tag: &str) -> usize {
+pub(super) fn logged(host: &OpsHost, tag: &str) -> usize {
     host.logged.lock().unwrap().iter().filter(|(e, _)| e == tag).count()
 }
 
@@ -236,55 +236,6 @@ fn a_pane_opened_again_whose_bind_fails_stands_for_its_row_until_the_bind_is_wri
     until("the bind to be written", || (kept_panes::read()[0].sid == Some(950)).then_some(()));
     settled(&mut p, &w.host, &obs(&[950]));
     assert!(p.io.as_ref().unwrap().found().pending.is_empty());
-}
-
-#[test]
-fn closing_a_pane_opened_again_while_its_bind_is_pending_takes_its_row_away_and_it_is_not_opened_again() {
-    let w = world("kept-closepending");
-    kept_panes::keep(kimi_row(Some(96))).unwrap();
-    let mut p = plugin(&w.host);
-    p.io.as_ref().unwrap().settle();
-    let lock = marspot_term::paths::state_root().join("kept-panes.lock");
-    std::fs::remove_file(&lock).unwrap();
-    std::fs::create_dir(&lock).unwrap();
-    session_dir(960);
-    let io = p.io.as_ref().unwrap();
-    assert!(io.open(Ident::Sid(96), &kimi_row(Some(96)), Arc::new(|_, _| Ok(960))));
-    io.settle();
-    assert_eq!(kept_panes::read_pending(), vec![(kimi_row(Some(96)), 960)], "the pending bind is on file");
-    kept_panes::refresh();
-    assert!(kept_panes::known(960), "so the core asks before closing the new pane");
-    settled(&mut p, &w.host, &obs(&[960]));
-    assert!(p.open.contains(&960), "the keeper's thread says the new pane is open");
-    // the pane is closed; whether its bind got written
-    // first or not, the row it was opened for goes
-    std::fs::remove_dir(&lock).unwrap();
-    assert!(kept_panes::forget_sid(960).unwrap(), "what a close over the socket or in the app does");
-    assert!(kept_panes::read().is_empty(), "{:?}", kept_panes::read());
-    std::fs::remove_dir_all(marspot_term::session_registry::session_dir(960)).unwrap();
-    until("the pending bind to be dropped", || {
-        settled(&mut p, &w.host, &obs(&[]));
-        (p.io.as_ref().unwrap().found().pending.is_empty() && kept_panes::read_pending().is_empty()).then_some(())
-    });
-    p.gone.values_mut().for_each(|t| *t = Instant::now() - OPEN_GRACE * 2);
-    settled(&mut p, &w.host, &obs(&[]));
-    assert!(p.rows.is_empty() && p.gone.is_empty(), "nothing is left to open: {:?}", p.rows);
-    assert_eq!(logged(&w.host, "open"), 0);
-}
-
-#[test]
-fn binds_a_shell_process_left_pending_are_taken_over_by_the_next() {
-    let w = world("kept-pendingnext");
-    kept_panes::keep(kimi_row(Some(97))).unwrap();
-    session_dir(970);
-    kept_panes::write_pending(&[(kimi_row(Some(97)), 970)]).unwrap();
-    let mut p = plugin(&w.host);
-    until("the bind to be written", || (kept_panes::read()[0].sid == Some(970)).then_some(()));
-    until("the pending list to be cleared", || {
-        settled(&mut p, &w.host, &obs(&[970]));
-        kept_panes::read_pending().is_empty().then_some(())
-    });
-    assert_eq!(logged(&w.host, "open"), 0);
 }
 
 #[test]
