@@ -58,25 +58,26 @@ setup() {
   git -C "$S/root" add -A
   git -C "$S/root" -c user.name=t -c user.email=t@localhost commit -qm t
 
-  cp "$ROOT/bin/_bounded.sh" "$ROOT/bin/_e2e-own-jobs.py" "$R/bin/"
-  if [[ $1 == left || $1 == own-* ]]; then
+  cp "$ROOT/bin/_bounded.sh" "$ROOT/bin/_e2e-own-jobs.py" "$ROOT/bin/_e2e-old-runs.sh" "$R/bin/"
+  if [[ $1 == left || $1 == old || $1 == own-* ]]; then
     printf '#!/bin/bash\nexit 0\n' >"$R/bin/test-first.sh"
   else
     printf '#!/bin/bash\necho $$ >"%s/suite.pid"\nexec sleep 60\n' "$S" >"$R/bin/test-first.sh"
   fi
   printf '#!/bin/bash\necho "kill-sandbox held=${STUB_LOCK_HELD:-0} $*" >>"%s/events"\n' "$S" \
     >"$R/bin/kill-sandbox-marspot.sh"
-  # the check finds a record left behind; in "snap" the snapshot takes
-  # long enough to be stopped in
-  local slow=""
+  # the check finds a record left behind (in "old", nothing); in "snap"
+  # the snapshot takes long enough to be stopped in
+  local slow="" found='left: record: Foreground pid=1 /tmp/msp-e2e-x/Marspot.app\nclean=1' found_rc=1
   [[ $1 == snap ]] && slow="[[ \$1 == snap ]] && { echo \$\$ >\"$S/snap.pid\"; exec sleep 30; }"
+  [[ $1 == old ]] && { found='clean=0'; found_rc=0; }
   cat >"$R/bin/_e2e-suite-clean.sh" <<EOF
 #!/bin/bash
 echo "suite-clean \$1 held=\${STUB_LOCK_HELD:-0}" >>"$S/events"
 $slow
 [[ \$1 == check ]] || exit 0
-printf 'suite_rc=0\nleft: record: Foreground pid=1 /tmp/msp-e2e-x/Marspot.app\nclean=1\n' >"\$3"
-exit 1
+printf 'suite_rc=0\n$found\n' >"\$3"
+exit $found_rc
 EOF
 
   cat >"$S/stubs/ssh" <<EOF
@@ -101,9 +102,15 @@ case "\$cmd" in
     exec env HOME="$S/home" bash -c "\$cmd" ;;
   *_e2e-own-jobs.py)
     exec env HOME="$S/home" E2E_BENCH_LOCK="$S/stubs/bench-lock" E2E_LOCK_LOG="$S/lock.log" bash -c "\$cmd" ;;
+  # the removal of a suite's sandbox, and the listing of earlier runs'
+  *"sh -c 'rm -rf "*|*_e2e-old-runs.sh*)
+    exec env HOME="$S/home" bash -c "\$cmd" ;;
 esac
 exit 0
 EOF
+  # in "lockwait" the lock is never got: another job holds it all along
+  local held=""
+  [[ $1 == lockwait ]] && held="echo \$\$ >\"$S/lockwait.pid\"; sleep 30 & wait; exit 143"
   cat >"$S/stubs/bench-lock" <<EOF
 #!/bin/bash
 if [[ \$1 == status ]]; then
@@ -117,6 +124,7 @@ fi
 # like the real one: a signal is acted on once the command returns
 echo \$\$ >"$S/bench-lock.pid"
 trap 'exit 143' TERM INT HUP
+$held
 trap 'echo "bench-lock released" >>"$S/events"' EXIT
 shift
 while [[ \$1 == --* ]]; do

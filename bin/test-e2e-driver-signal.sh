@@ -8,6 +8,12 @@
 #           inside the host's lock runs before bench-lock lets go.
 #   sync  : during the copy to the host.  The copy's whole process group
 #           (the sync tool and what it started) is stopped.
+#   lockwait: while the suite waits for the host's lock.  No state dir is
+#           left on the far side.
+#
+# A passing suite leaves none of its paths, and what earlier runs of ours
+# left in the far side's /tmp is said as left: lines, other names not
+# (old).
 #
 # and, not told to stop, that a suite whose check inside the lock finds
 # something left fails, prints what was found and starts no other suite
@@ -114,6 +120,37 @@ check "what was left is printed" grep -q 'left: record: Foreground pid=1' "$S/dr
 check "the suite failed for it" grep -q 'FAIL: test-first.sh: passed, but left something' "$S/driver.log"
 check "the second suite was never started" bash -c "! grep -q 'test-second.sh' '$S/ssh.log'"
 ((failed > before_left)) && dump left
+
+echo "lockwait: TERM while the suite waits for the host's lock"
+before_lw=$failed
+setup lockwait
+run_until_term lockwait lockwait.pid
+S="$T/lockwait"
+check "exit 130 (got $rc)" test "$rc" -eq 130
+check "the suite was never started" test ! -e "$S/suite.pid"
+check "no state dir was left" bash -c "! ls -d '$S'/tmp/msp-e2e-* 2>/dev/null"
+((failed > before_lw)) && dump lockwait
+
+echo "old: the suite passes; earlier runs of ours left paths behind"
+before_old=$failed
+setup old
+S="$T/old"
+mkdir -p "$S/tmp/msp-e2e-1-1/logs" "$S/tmp/msp-e2e-x" "$S/tmp/other-project-1"
+: >"$S/tmp/msp-e2e-1-1.clean"
+: >"$S/tmp/msp-e2e-2-14.before"
+touch -t 202611290100 "$S/tmp/msp-e2e-1-1" "$S/tmp/msp-e2e-1-1.clean" "$S/tmp/msp-e2e-2-14.before" \
+  "$S/tmp/msp-e2e-x" "$S/tmp/other-project-1"
+rc=0
+PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" timeout 60 \
+  "$S/root/bin/test-e2e-remote.sh" test-first.sh >"$S/driver.log" 2>&1 || rc=$?
+check "exit 0 (got $rc)" test "$rc" -eq 0
+check "the suite passed" grep -q '==> PASS .* test-first.sh' "$S/driver.log"
+check "each earlier run's path is said as left:" bash -c \
+  "for p in msp-e2e-1-1 msp-e2e-1-1.clean msp-e2e-2-14.before; do grep -q \"left: earlier e2e run's .*$S/tmp/\$p \" '$S/driver.log' || exit 1; done"
+check "nothing else is named" test "$(grep -c "left: earlier" "$S/driver.log")" -eq 3
+check "the passed suite left nothing of its own" bash -c \
+  "! ls -d '$S'/tmp/msp-e2e-* | grep -vE '/msp-e2e-(1-1|1-1\.clean|2-14\.before|x)$'"
+((failed > before_old)) && dump old
 
 echo "sync: TERM while the tree is copied to the host"
 before_sync=$failed

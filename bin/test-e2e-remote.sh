@@ -116,6 +116,7 @@ SUITE_TIMEOUT="${E2E_SUITE_TIMEOUT:-900}"
 BUILD_TIMEOUT="${E2E_BUILD_TIMEOUT:-1800}"
 MAX_WAIT="${E2E_MAX_WAIT:-3600}"
 RUN_ID="$(date +%H%M%S)$$"
+RUN_START="$(date +%s)"
 # Names the remote process group of whatever is running right now, so
 # an interrupted run can stop exactly that and nothing else.
 REMOTE_PIDF="/tmp/marspot-e2e-$RUN_ID.pgid"
@@ -317,6 +318,7 @@ for suite in "${SUITES[@]}"; do
   fi
 done
 drop_run_files
+note_old_runs
 
 echo
 echo "════ summary ($HOST) ════"
