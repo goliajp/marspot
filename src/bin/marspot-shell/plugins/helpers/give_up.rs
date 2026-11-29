@@ -13,14 +13,18 @@ use crate::observe::Observation;
 pub(super) fn reason(n: &Notice, obs: &Observation, now_ms: u64) -> Option<String> {
     // an observation with no sessions at all is the one a put-away
     // observer serves, and says nothing of the parent
-    let gone = match obs.session(n.parent) {
-        Some(x) => !x.live,
-        None => !obs.sessions.is_empty(),
+    let gone = match (n.keep_until, obs.session(n.parent)) {
+        (Some(_), _) => super::lost::parent_closed(n.parent),
+        (None, Some(x)) => !x.live,
+        (None, None) => !obs.sessions.is_empty(),
     };
     if gone {
         return Some("its parent pane is gone".into());
     }
     let waited = n.give_up_ms().filter(|at| *at <= now_ms)?;
+    if n.keep_until.is_some() {
+        return Some(format!("its parent pane had no agent to take it until {waited}"));
+    }
     Some(format!("not delivered in the {} minutes since its first refusal at {}", GIVE_UP_MS / 60_000, waited - GIVE_UP_MS))
 }
 
@@ -29,6 +33,9 @@ pub(super) fn reason(n: &Notice, obs: &Observation, now_ms: u64) -> Option<Strin
 pub(super) fn give_up(s: &Shared, sid: u64, mut n: Notice, why: String, e: &str) {
     s.lock().undelivered.superseded(sid);
     record_stop(s, sid, &mut n);
+    if n.keep_until.is_some() {
+        super::lost::done(s, sid, "given_up");
+    }
     marspot::lx_warn!("helpers.notice_given_up", &format!("sid={sid} parent={}: {why}, after {} tries; last: {e}", n.parent, n.tries));
     s.strip_changed();
 }

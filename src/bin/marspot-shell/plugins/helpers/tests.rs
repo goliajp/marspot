@@ -269,7 +269,7 @@ fn helpers_reclaim_only_what_an_agent_started_once_its_parent_has_none() {
     let closed: Vec<u64> = timers::due_jobs(&s, s.epoch(), now + wait, |_| true)
         .into_iter()
         .filter_map(|j| match j {
-            Job::Close { sid, .. } => Some(sid),
+            Job::Lose { sid } => Some(sid),
             _ => None,
         })
         .collect();

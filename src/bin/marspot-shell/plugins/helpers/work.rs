@@ -7,11 +7,13 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
 
-
 use super::close::close;
 use super::notify::{self, Stop, Verdict};
 use super::pending::{Notice, front_of};
 use super::give_up::{self, record_stop};
+pub(super) use super::blocked::still_blocked;
+#[cfg(test)]
+pub(super) use super::blocked::unread;
 use super::table::Event;
 use super::{Shared, records};
 use crate::observe::Observation;
@@ -44,6 +46,10 @@ pub(super) enum Job {
     /// Read whether a claude helper's screen shows a prompt, at the tool
     /// call recorded at `since`.
     ReadPrompt { sid: u64, since: u64 },
+    /// Close a helper whose parent pane has had no agent, and tell of it.
+    Lose { sid: u64 },
+    /// Tell of a loss written before.
+    TellLost { sid: u64 },
 }
 
 impl Job {
@@ -51,7 +57,7 @@ impl Job {
     pub fn sid(&self) -> u64 {
         match self {
             Job::Wake | Job::Contexts => 0,
-            Job::Stopped { sid, .. } | Job::StillBlocked { sid } | Job::Release { sid } | Job::Close { sid, .. } | Job::Gone { sid } | Job::Fact { sid, .. } | Job::Redeliver { sid } | Job::Retell { sid } | Job::ReadPrompt { sid, .. } => *sid,
+            Job::Stopped { sid, .. } | Job::StillBlocked { sid } | Job::Release { sid } | Job::Close { sid, .. } | Job::Gone { sid } | Job::Fact { sid, .. } | Job::Redeliver { sid } | Job::Retell { sid } | Job::ReadPrompt { sid, .. } | Job::Lose { sid } | Job::TellLost { sid } => *sid,
         }
     }
 
@@ -68,6 +74,8 @@ impl Job {
             Job::Redeliver { .. } => "redeliver",
             Job::Retell { .. } => "retell",
             Job::ReadPrompt { .. } => "read_prompt",
+            Job::Lose { .. } => "lose",
+            Job::TellLost { .. } => "tell_lost",
         }
     }
 }
@@ -181,6 +189,8 @@ fn handle(s: &Arc<Shared>, job: Job) {
             }
         }
         Job::ReadPrompt { sid, since } => s.read_prompt(sid, since),
+        Job::Lose { sid } => super::lost::lose(s, sid),
+        Job::TellLost { sid } => super::lost::tell(s, sid),
         Job::Retell { sid } => super::tell::retell(s, sid, &crate::observe::shared().fresh(crate::observe::INTERVAL)),
         Job::Redeliver { sid } => {
             let n = s.lock().undelivered.take(sid);
@@ -211,6 +221,7 @@ pub(super) fn send(s: &Shared, sid: u64, mut n: Notice) {
                     s.record(sid, ev);
                 }
             }
+            super::lost::delivered(s, sid, n.keep_until.is_some());
         }
         Err(e) => not_delivered(s, sid, n, &e, &obs, records::now_ms()),
     }
@@ -246,8 +257,12 @@ pub(super) fn hold(s: &Shared, sid: u64, n: Notice) -> bool {
     let (kept, evicted) = s.lock().undelivered.keep_evicting(sid, n);
     // one put out is not tried again: its stop is a fact now
     if let Some((old, mut o)) = evicted {
-        marspot::lx_warn!("helpers.notice_dropped", &format!("sid={old}: put out for sid={sid}, past the cap"));
+        let why = if old == sid { "every loss held gives up later".to_string() } else { format!("put out for sid={sid}") };
+        marspot::lx_warn!("helpers.notice_dropped", &format!("sid={old}: {why}, past the cap"));
         record_stop(s, old, &mut o);
+        if o.keep_until.is_some() {
+            super::lost::done(s, old, "dropped");
+        }
     }
     s.strip_changed();
     if let Some(h) = crate::pane_control::hub() {
@@ -258,7 +273,7 @@ pub(super) fn hold(s: &Shared, sid: u64, n: Notice) -> bool {
     kept
 }
 
-fn stopped(s: &Arc<Shared>, sid: u64, stop: Stop, by_screen: bool) {
+pub(super) fn stopped(s: &Arc<Shared>, sid: u64, stop: Stop, by_screen: bool) {
     stopped_at(s, sid, stop, by_screen, || super::tell::screen_of(sid));
 }
 
@@ -281,32 +296,4 @@ pub(super) fn stopped_at(s: &Arc<Shared>, sid: u64, stop: Stop, by_screen: bool,
     if stop.is_last() {
         close(s, sid);
     }
-}
-
-/// Helper `sid`, told of at a prompt before the shell started, is at one
-/// with `screen`: told when that is known to be another.  A screen that
-/// could not be read says nothing: the next look at the prompt reads it
-/// again.
-pub(super) fn still_blocked(s: &Arc<Shared>, sid: u64, screen: Option<String>) {
-    let Some(h) = s.table().map.get(&sid).cloned() else { return };
-    let Some(screen) = screen else {
-        if unread(s, sid, records::now_ms()) {
-            marspot::lx_info!("helpers.job", &format!("sid={sid} still_blocked: screen not read, looked at again"));
-        }
-        return;
-    };
-    s.lock().prompt_unread.remove(&sid);
-    let same = notify::same_prompt(&h.blocked_prompt, &screen);
-    marspot::lx_info!("helpers.job", &format!("sid={sid} still_blocked same={same}"));
-    if !same {
-        stopped(s, sid, Stop::Blocked, false);
-    }
-}
-
-/// Helper `sid`'s screen could not be read at its prompt at `now_ms`:
-/// asked about again a while later, while it is a helper.  Whether it
-/// was read the last time.
-pub(super) fn unread(s: &Shared, sid: u64, now_ms: u64) -> bool {
-    let mut st = s.lock();
-    st.table.map.contains_key(&sid) && st.prompt_unread.insert(sid, now_ms + super::turn::REREAD_MS).is_none()
 }

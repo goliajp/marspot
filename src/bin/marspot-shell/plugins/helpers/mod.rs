@@ -20,15 +20,15 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use crate::host::published::Published;
-use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION, TickDue};
 
 mod asking;
+mod blocked;
 mod caller_kind;
 mod close;
 mod container;
@@ -38,12 +38,14 @@ mod first_screens;
 mod give_up;
 mod inbox_of;
 mod launch;
+mod lost;
 mod model_pick;
 mod names;
 mod notify;
 mod pair;
 mod passing;
 mod pending;
+mod plugin;
 mod queue;
 mod rebuild;
 mod records;
@@ -72,6 +74,8 @@ mod tests_notice;
 #[cfg(test)]
 mod tests_restart;
 #[cfg(test)]
+mod tests_lost;
+#[cfg(test)]
 mod tests_away;
 #[cfg(test)]
 mod tests_trust;
@@ -94,6 +98,7 @@ pub(in crate::plugins) use strip::used;
 pub(in crate::plugins) use pair::{Moved, is_pair, leaving, moved};
 pub(in crate::plugins) use names::record_written;
 use table::{Event, Table};
+pub use plugin::HelpersPlugin;
 
 /// A parent pane with no agent this long loses the helpers an agent
 /// started under it.
@@ -136,6 +141,9 @@ struct State {
     /// Closes that failed with the pane still there: when to try again
     /// (ms after the epoch) and how many tries went.
     close_retry: HashMap<u64, (u64, u32)>,
+    /// Of those, the ones closed for a parent with no agent: told as lost
+    /// once the close goes.
+    losing: HashSet<u64>,
     /// Parent panes seen with no agent, since when (ms after the epoch).
     no_agent: HashMap<u64, u64>,
     /// The last turn's end that was told of each claude helper
@@ -258,6 +266,7 @@ impl Shared {
             st.answered.remove(&sid);
             st.closing.remove(&sid);
             st.close_retry.remove(&sid);
+            st.losing.remove(&sid);
             st.turn_told.remove(&sid);
             st.child_gone.remove(&sid);
             if let Some(p) = parent.filter(|p| st.table.map.contains_key(p)) {
@@ -291,81 +300,5 @@ impl Shared {
         if self.table().map.get(&sid).is_some_and(|h| h.noticed) {
             self.record(sid, Event::InputSeen);
         }
-    }
-
-    /// The app was put away: stop the worker and the watchers.
-    fn park(&self) {
-        let mut st = self.lock();
-        self.parked.store(true, Ordering::Release);
-        self.epoch.fetch_add(1, Ordering::AcqRel);
-        st.watchers.clear();
-        st.names.clear();
-        drop(st);
-        self.wake();
-    }
-}
-
-pub struct HelpersPlugin {
-    /// Claude and kimi helpers: where their turn is, since their last stop.
-    in_turn: HashMap<u64, turn::Turn>,
-    /// Parents no tick watches, as none would close their helpers.
-    parked_parents: tick::Parked,
-}
-
-impl HelpersPlugin {
-    pub fn new() -> Self {
-        Self { in_turn: HashMap::new(), parked_parents: tick::Parked::default() }
-    }
-}
-
-impl Default for HelpersPlugin {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Plugin for HelpersPlugin {
-    fn metadata(&self) -> PluginMetadata {
-        PluginMetadata { name: "helpers", api_version: PLUGIN_API_VERSION, tick_interval_ms: 1000 }
-    }
-
-    fn start(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
-        let s = Arc::clone(shared());
-        self.parked_parents = tick::Parked::default();
-        let w = Arc::clone(&s);
-        super::claudecode::with_helpers::on_account_changed(Arc::new(move || w.wake()));
-        let n = rebuild::begin(&s, rebuild::live_shadows).map_err(|e| PluginError::Other(format!("helpers worker: {e}")))?;
-        self.in_turn = turn::turns_at_start(&s.table());
-        s.publish_turns(&self.in_turn);
-        // after the table: a rebuild closes what it finds half started
-        crate::pane_control::helpers_port::register(Box::new(service::Service(Arc::clone(&s))));
-        host.log(LogLevel::Info, "start", &format!("{n} helpers carried over"));
-        Ok(())
-    }
-
-    fn tick(&mut self, host: &dyn PluginHost) {
-        tick::tick(shared(), host, &mut self.in_turn, &mut self.parked_parents);
-    }
-
-    /// Worked out each time asked: an event (a helper started, a result
-    /// written, a program left a pane) changes it with no tick between.
-    fn tick_due(&self) -> TickDue {
-        let obs = crate::observe::shared().latest();
-        let st = shared().lock();
-        let no_agent = st.no_agent.keys().copied().collect();
-        let over = st.batches.next_ms(&st.table);
-        let (retry, closing) = (st.undelivered.waiting_on(&obs), st.closing.clone());
-        // u64::MAX: the read again is queued, nothing to wait for
-        let reread = st.prompt_unread.values().copied().filter(|at| *at != u64::MAX).min();
-        drop(st);
-        let (t, now) = (shared().table(), records::now_ms());
-        let due = tick::due(&t, &no_agent, &self.parked_parents, &obs, retry, now);
-        let at = |ms: Option<u64>| ms.map_or(TickDue::Event, |at| tick::at(at, now));
-        let timed = tick::sooner(at(over), at(reread));
-        tick::sooner(tick::sooner(due, timed), tick::gone_due(&t, &closing, &obs, now))
-    }
-
-    fn stop(&mut self, _host: &dyn PluginHost) {
-        shared().park();
     }
 }

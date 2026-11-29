@@ -28,7 +28,8 @@ use crate::observe::Observation;
 
 /// Deliveries of one notice, the first included.
 pub(super) const TRIES: u32 = 5;
-/// Notices kept at once; a helper has at most one.
+/// Notices of each kind kept at once, a lost helper's and the others;
+/// a helper has at most one.
 pub(super) const CAP: usize = 32;
 const SETTLE_STEP_MS: u64 = 2_000;
 const SETTLE_FOR_MS: u64 = 30_000;
@@ -55,6 +56,9 @@ pub(super) struct Notice {
     pub slow: usize,
     /// When it was first refused (ms after the epoch).
     pub first_failed_ms: Option<u64>,
+    /// A notice of a lost helper (`lost`): it waits for an agent in its
+    /// parent pane until then, however often it is refused.
+    pub keep_until: Option<u64>,
 }
 
 /// Whether `err` from a delivery means the pane's agent has no inbox
@@ -97,7 +101,12 @@ impl Notice {
 
     /// When it is given up; None before it was refused.
     pub fn give_up_ms(&self) -> Option<u64> {
-        self.first_failed_ms.map(|t| t + GIVE_UP_MS)
+        self.keep_until.or(self.first_failed_ms.map(|t| t + GIVE_UP_MS))
+    }
+
+    /// Whether it has been tried enough; a lost helper's never is.
+    pub fn spent(&self) -> bool {
+        self.tries >= TRIES && self.keep_until.is_none()
     }
 
     /// Whether nothing will try it again with this program in front.
@@ -136,16 +145,27 @@ impl Undelivered {
     }
 
     /// [`Self::keep`], with the notice put out to make room for it, of
-    /// the helper it is for: past [`CAP`], the most tried one goes.
+    /// the helper it is for: past [`CAP`] of its kind, the most tried
+    /// other notice goes, or the loss that is given up soonest, which is
+    /// `n` itself when it gives up sooner than every one held.  A loss,
+    /// which waits a day and is tried at each new program in front,
+    /// never makes way for another notice.
     pub fn keep_evicting(&mut self, sid: u64, n: Notice) -> (bool, Option<(u64, Notice)>) {
-        if n.tries >= TRIES {
+        if n.spent() {
             self.map.remove(&sid);
             return (false, None);
         }
+        let loss = n.keep_until.is_some();
+        let kind = self.map.iter().filter(|(k, o)| **k != sid && o.keep_until.is_some() == loss);
         let mut evicted = None;
-        if self.map.len() >= CAP && !self.map.contains_key(&sid) {
-            let most_tried = self.map.iter().max_by_key(|(_, n)| n.tries).map(|(k, _)| *k);
-            evicted = most_tried.and_then(|k| Some((k, self.map.remove(&k)?)));
+        if kind.clone().count() >= CAP {
+            let out = if loss { kind.min_by_key(|(_, o)| o.keep_until) } else { kind.max_by_key(|(_, o)| o.tries) };
+            if loss && out.is_some_and(|(_, o)| n.keep_until < o.keep_until) {
+                self.map.remove(&sid);
+                return (false, Some((sid, n)));
+            }
+            let out = out.map(|(k, _)| *k);
+            evicted = out.and_then(|k| Some((k, self.map.remove(&k)?)));
         }
         self.map.insert(sid, n);
         (true, evicted)
