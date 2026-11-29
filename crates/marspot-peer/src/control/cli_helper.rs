@@ -102,13 +102,14 @@ pub(super) fn print(op: &Op, v: &Value) {
     match op {
         Op::HelperStart(_) => {
             println!(
-                "started {} (id {}): {} on {}, model {}, mode {}, {}",
+                "started {} (id {}): {} on {}, model {}, mode {} ({}), {}",
                 s(v, "name"),
                 v.get("id").and_then(Value::i64).unwrap_or(0),
                 s(v, "agent"),
                 s(v, "account"),
                 s(v, "model"),
                 s(v, "mode"),
+                s(v, "class"),
                 s(v, "state")
             );
             if let Some(p) = v.get("stop_at").and_then(Value::i64) {

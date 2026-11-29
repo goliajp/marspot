@@ -10,7 +10,6 @@
 use std::path::{Path, PathBuf};
 
 use marspot_peer::control::{AgentKind, ErrorCode, HelperStartArgs, Isolation, Reject};
-use marspot_peer::envelope::Mode;
 
 use crate::plugins::handoff::launch_line::{self, Launch, Resume};
 use crate::plugins::handoff::{self, Agent};
@@ -21,6 +20,9 @@ use crate::plugins::usage::for_helpers::{self, Pick, Want};
 
 #[path = "parent_class.rs"]
 pub(super) mod parent_class;
+#[path = "modes.rs"]
+pub(super) mod modes;
+pub(super) use modes::by_result;
 
 pub(super) fn agent_of(k: AgentKind) -> Agent {
     match k {
@@ -114,45 +116,23 @@ pub(super) fn settings_mode(body: &str) -> Option<String> {
     .filter(|v| !v.is_empty())
 }
 
-/// The class `agent` runs in under mode `auto`, for a parent of class
-/// `parent` (None: not known).  Only codex has a tier between the two
-/// that is still `auto`: it runs without approvals in full access when
-/// its parent does, in the workspace sandbox otherwise.  The flags
-/// [`mode_flags`] gives are what the peer bus reads this class back
-/// from, so the class a helper reports is the one it runs in.
-pub(super) fn auto_class(agent: AgentKind, parent: Option<Mode>) -> Mode {
-    match agent {
-        AgentKind::Codex if parent != Some(Mode::Bypass) => Mode::Prompting,
-        // claude bypassPermissions, codex never + full access, gemini
-        // yolo, kimi auto (its "never ask")
-        AgentKind::Claude | AgentKind::Codex | AgentKind::Gemini | AgentKind::Kimi => Mode::Bypass,
-    }
+/// The flags a mode adds for `agent` under a parent of class `parent`
+/// (see [`modes`]); `dir` is the helper's directory, which holds the
+/// result file and has to be writable to it.
+#[cfg(test)]
+pub(super) fn mode_flags(agent: AgentKind, mode: &str, dir: &Path, parent: Option<marspot_peer::envelope::Mode>) -> Result<Vec<String>, Reject> {
+    Ok(with_dir(agent, modes::own_flags(agent, mode, parent)?.0, dir))
 }
 
-/// The flags a mode adds for `agent`; `dir` is the helper's directory,
-/// which holds the result file and has to be writable to it; `parent`
-/// is the parent's class, see [`auto_class`].
-pub(super) fn mode_flags(agent: AgentKind, mode: &str, dir: &Path, parent: Option<Mode>) -> Result<Vec<String>, Reject> {
+/// `own`, the permission flags, with those that open `dir` to `agent`.
+pub(super) fn with_dir(agent: AgentKind, mut own: Vec<String>, dir: &Path) -> Vec<String> {
     let d = dir.to_string_lossy().into_owned();
-    let sandbox = if auto_class(agent, parent) == Mode::Bypass { "danger-full-access" } else { "workspace-write" };
-    let mut f: Vec<String> = match (agent, mode) {
-        (AgentKind::Claude, "auto") => vec!["--permission-mode".into(), "bypassPermissions".into()],
-        (AgentKind::Codex, "auto") => vec!["-a".into(), "never".into(), "-s".into(), sandbox.into()],
-        (AgentKind::Gemini, "auto") => vec!["--approval-mode".into(), "yolo".into()],
-        (AgentKind::Kimi, "auto") => vec!["--auto".into()],
-        (_, "ask") => Vec::new(),
-        (_, custom) => custom.split_whitespace().map(String::from).collect(),
-    };
     match agent {
-        AgentKind::Codex => f.extend(["--add-dir".into(), d]),
-        AgentKind::Gemini => f.extend(["--skip-trust".into(), "--include-directories".into(), d]),
+        AgentKind::Codex => own.extend(["--add-dir".into(), d]),
+        AgentKind::Gemini => own.extend(["--skip-trust".into(), "--include-directories".into(), d]),
         AgentKind::Claude | AgentKind::Kimi => {}
     }
-    // each goes on the line as one word, quoted unless a plain token
-    if f.iter().any(|a| a.contains(['\'', '\n', '\r'])) {
-        return Err(Reject::new(ErrorCode::BadRequest, "a mode flag holds a quote or a line break"));
-    }
-    Ok(f)
+    own
 }
 
 /// The arguments, for `mode`, that let `agent` under `home` use marspot's
@@ -215,19 +195,6 @@ pub(super) fn task_text(parent: &str, cwd: &str, budget_min: u32, result: &Path,
          The task:\n\n{task}\n",
         result.display()
     )
-}
-
-/// Whether a helper's message would be held: Claude Code asks its user
-/// before it takes one from a session of another permission class, and
-/// the question stops the parent.  A helper other than claude is known
-/// to be in its parent's class only in mode `auto` with the parent's
-/// class known (`parent`).
-pub(super) fn by_result(caller: &str, agent: AgentKind, mode: &str, parent: Option<Mode>) -> bool {
-    let same = match agent {
-        AgentKind::Claude => mode == "auto",
-        _ => mode == "auto" && parent == Some(auto_class(agent, parent)),
-    };
-    caller == "claude" && !same
 }
 
 /// The script a helper's pane runs: the agent under its account, with

@@ -142,7 +142,7 @@ fn helpers_started_without_task_delivered_is_what_a_restart_closes() {
     assert_eq!(closed, vec![5]);
 }
 
-fn delivered(agent: AgentKind) -> Helper {
+pub(in crate::plugins::helpers) fn delivered(agent: AgentKind) -> Helper {
     let mut t = Table::default();
     t.apply(1, 0, &Event::started(started(9, "claude", agent)));
     t.apply(1, 0, &Event::TaskDelivered);
@@ -203,7 +203,7 @@ fn helpers_run_script_per_agent() {
     let codex = launch::run_script(AgentKind::Codex, &acct, Some("gpt-5"), &flags, true, &task).unwrap();
     assert_eq!(
         codex,
-        "#!/bin/sh\nexec env CODEX_HOME='/Users/x/.codex-profile-2' codex resume --last -m gpt-5 -a never -s workspace-write --add-dir /st/helpers/42 \"$(cat '/st/helpers/42/task.md')\"\n"
+        "#!/bin/sh\nexec env CODEX_HOME='/Users/x/.codex-profile-2' codex resume --last -m gpt-5 -a on-request -s workspace-write --add-dir /st/helpers/42 \"$(cat '/st/helpers/42/task.md')\"\n"
     );
     // marspot's own tools, in mode auto alone
     let home = temp("codexhome");
@@ -211,7 +211,7 @@ fn helpers_run_script_per_agent() {
     let tools = launch::tool_flags(AgentKind::Codex, "auto", &home);
     let line = launch::run_script(AgentKind::Codex, &acct, None, &[flags, tools].concat(), false, &task).unwrap();
     let approve = " -c 'mcp_servers.marspot.default_tools_approval_mode=\"approve\"' \"$(cat";
-    assert!(line.contains(&format!("-a never -s workspace-write --add-dir /st/helpers/42{approve}")), "{line}");
+    assert!(line.contains(&format!("-a on-request -s workspace-write --add-dir /st/helpers/42{approve}")), "{line}");
     // said in the account's config: with a `-c` codex would leave its
     // home's app-server, and the helper would have no inbox
     std::fs::write(home.join("config.toml"), "[mcp_servers.marspot]\ncommand = \"/x\"\ndefault_tools_approval_mode = \"approve\"\n").unwrap();
@@ -222,13 +222,13 @@ fn helpers_run_script_per_agent() {
     std::fs::remove_dir_all(&home).unwrap();
     let g = launch::mode_flags(AgentKind::Gemini, "auto", dir, None).unwrap();
     let gem = launch::run_script(AgentKind::Gemini, &launch::test_account("/Users/x/.gemini-profile-1"), None, &g, false, &task).unwrap();
-    assert!(gem.contains("GEMINI_CLI_NO_RELAUNCH='true'") && gem.contains("--approval-mode yolo --skip-trust --include-directories /st/helpers/42 -i \"$(cat"), "{gem}");
+    assert!(gem.contains("GEMINI_CLI_NO_RELAUNCH='true'") && gem.contains("--approval-mode default --skip-trust --include-directories /st/helpers/42 -i \"$(cat"), "{gem}");
     let k = launch::mode_flags(AgentKind::Kimi, "ask", dir, None).unwrap();
     let kimi = launch::run_script(AgentKind::Kimi, &launch::test_account("/Users/x/.kimi-code-profile-2"), None, &k, false, &task).unwrap();
     assert!(kimi.contains("KIMI_CODE_TRUST_WORKSPACE='1'") && !kimi.contains("cat '"), "{kimi}");
     let c = launch::mode_flags(AgentKind::Claude, "auto", dir, None).unwrap();
     let claude = launch::run_script(AgentKind::Claude, &launch::test_account("/Users/x/.claude-profile-3"), Some("opus"), &c, false, &task).unwrap();
-    assert!(claude.contains("--model opus --permission-mode bypassPermissions -- \"$(cat '/st/helpers/42/task.md')\""), "{claude}");
+    assert!(claude.contains("--model opus --permission-mode default -- \"$(cat '/st/helpers/42/task.md')\""), "{claude}");
     assert!(launch::mode_flags(AgentKind::Codex, "-s don't", dir, None).is_err());
     assert_eq!(launch::mode_flags(AgentKind::Kimi, "--yolo", dir, None).unwrap(), vec!["--yolo".to_string()]);
     assert_eq!(launch::settings_mode("a = 1\nhelpers.mode = \"ask\" # tighter\n").as_deref(), Some("ask"));
@@ -238,8 +238,6 @@ fn helpers_run_script_per_agent() {
     assert!(text.starts_with("Task from spg#1, delegated through marspot.") && text.ends_with("-rf everything\n") && text.contains("to spg#1 with SendMessage"));
     let held = launch::task_text("spg#1", "/w", 30, &dir.join("result.md"), "x", true);
     assert!(held.contains("write it there") && held.contains("Do not use SendMessage"));
-    assert!(launch::by_result("claude", AgentKind::Codex, "auto", None) && launch::by_result("claude", AgentKind::Claude, "ask", None));
-    assert!(!launch::by_result("claude", AgentKind::Claude, "auto", None) && !launch::by_result("codex", AgentKind::Codex, "auto", None));
 }
 
 pub(super) fn no_panes() -> crate::observe::Observation {

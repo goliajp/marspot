@@ -66,3 +66,26 @@ for (( i = 0; i < 40; i++ )); do record_of_pane "$P2" >/dev/null || break; sleep
 record_of_pane "$P2" >/dev/null && fail "the parent's record stayed after it quit"
 rm -f "$SB/ready-$P2"
 shell_ready "$P2"
+
+# a parent at its shell has no class marspot can read: its helpers ask,
+# and a mode that would not is refused before any pane opens
+if REFUSED="$(helper start --json --agent codex --parent "$P2" --cwd "$SB/proj" --budget 10 --mode "--yolo" "Say hello" 2>&1)"; then
+  fail "a helper above its parent's class was started: $REFUSED"
+fi
+grep -qF "never runs with more permission than the pane that started it" <<<"$REFUSED" \
+  || fail "the refusal does not say why: $REFUSED"
+HJSON="$(helper start --json --agent codex --parent "$P2" --cwd "$SB/proj" --budget 10 "Say hello")"
+HSID="$(helper_field id <<<"$HJSON")"; HNAME="$(helper_field name <<<"$HJSON")"
+[[ -n "$HSID" && "$(helper_field class <<<"$HJSON")" == prompting ]] || fail "the helper of a parent at its shell did not start as prompting: $HJSON"
+grep -q -- "-a on-request -s workspace-write" "$MARSPOT_STATE_DIR/helpers/$HSID/run.sh" 2>/dev/null \
+  || fail "the helper of a parent at its shell does not ask: $(cat "$MARSPOT_STATE_DIR"/helpers/"$HSID"/run.sh 2>&1)"
+for (( i = 0; i < 60; i++ )); do
+  HREC="$(records | awk -F'\t' -v n="$HNAME" '$1 == n')"
+  [[ -n "$HREC" ]] && break
+  sleep 0.5
+done
+[[ "$(cut -f5 <<<"$HREC")" == prompting ]] || fail "the helper of a parent at its shell is not reported as prompting: $HREC"
+helper stop "$HNAME" >/dev/null || fail "the second helper was not stopped"
+HSOCK="$(cut -f4 <<<"$HREC")"
+for (( i = 0; i < 40; i++ )); do records | grep -qF "$HSOCK" || break; sleep 0.5; done
+ok "a helper of a parent whose class is unknown asks and is reported as prompting; one above that is refused"

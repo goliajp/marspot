@@ -193,7 +193,8 @@ pub(super) fn text(name: &str, h: &Helper, stop: Stop, result_path: &Path, resul
         Stop::Budget => format!("ran out of its {}-minute budget; its pane was closed.", h.started.budget_min),
         Stop::AtLimit => "was stopped at its usage limit; its pane was closed.".to_string(),
     };
-    let mut out = format!("{NOTICE_HEAD} {who} {what}");
+    let lead = if stop == Stop::Blocked { format!("{} ", waiting_line(name)) } else { String::new() };
+    let mut out = format!("{NOTICE_HEAD} {lead}{who} {what}");
     if h.suppressed > 0 {
         out.push_str(&format!(" It also stopped {} more time(s) that were not told one by one.", h.suppressed));
     }
@@ -226,6 +227,13 @@ pub(super) fn text(name: &str, h: &Helper, stop: Stop, result_path: &Path, resul
     }
     out.push_str(marspot_peer::notice::TRAILER);
     out
+}
+
+/// What a notice of a stop at a prompt says first, for the helper whose
+/// full name is `name`: a pane name ends in `#<code>`.
+pub(super) fn waiting_line(name: &str) -> String {
+    let code = name.rsplit_once('#').map_or(name, |(_, c)| c);
+    format!("helper #{code} is waiting for a permission answer in its pane.")
 }
 
 /// Put `body` into the inbox of pane `parent`, called `name` now; a

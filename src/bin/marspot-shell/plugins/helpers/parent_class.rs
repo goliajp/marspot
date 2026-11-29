@@ -70,36 +70,4 @@ mod tests {
         let quoted = "{\"type\":\"user\",\"text\":\"\\\"permissionMode\\\":\\\"bypassPermissions\\\"\"}\n";
         assert_eq!(claude_mode_in(&(line("default") + quoted)), Some(Mode::Prompting));
     }
-
-    /// Mode `auto` per agent and parent class: the flags the helper runs
-    /// with, the class it is reported in, and whether its questions go
-    /// by the result file to a claude parent.
-    #[test]
-    fn helpers_auto_mode_follows_the_parent_class() {
-        use super::super::{auto_class, by_result, mode_flags};
-        use marspot_peer::control::AgentKind::{Codex, Gemini, Kimi};
-        let dir = Path::new("/st/helpers/7");
-        let own = |agent, parent| {
-            let f = mode_flags(agent, "auto", dir, parent).unwrap();
-            // the mode's own words, before the directory ones
-            f.into_iter().take_while(|w| w != "--add-dir" && w != "--skip-trust").collect::<Vec<_>>().join(" ")
-        };
-        for parent in [Some(Mode::Prompting), None] {
-            assert_eq!(own(Codex, parent), "-a never -s workspace-write", "{parent:?}");
-            assert_eq!(auto_class(Codex, parent), Mode::Prompting);
-        }
-        assert_eq!(own(Codex, Some(Mode::Bypass)), "-a never -s danger-full-access");
-        assert_eq!(auto_class(Codex, Some(Mode::Bypass)), Mode::Bypass);
-        for parent in [Some(Mode::Bypass), Some(Mode::Prompting), None] {
-            assert_eq!((own(Gemini, parent).as_str(), auto_class(Gemini, parent)), ("--approval-mode yolo", Mode::Bypass));
-            assert_eq!((own(Kimi, parent).as_str(), auto_class(Kimi, parent)), ("--auto", Mode::Bypass));
-        }
-        // the result file only where the classes differ or are not known
-        for agent in [Codex, Gemini, Kimi] {
-            assert!(!by_result("claude", agent, "auto", Some(Mode::Bypass)), "{agent:?}");
-            assert!(by_result("claude", agent, "auto", None) && by_result("claude", agent, "ask", Some(Mode::Bypass)));
-        }
-        assert!(!by_result("claude", Codex, "auto", Some(Mode::Prompting)), "both prompt");
-        assert!(by_result("claude", Gemini, "auto", Some(Mode::Prompting)) && by_result("claude", Kimi, "auto", Some(Mode::Prompting)));
-    }
 }

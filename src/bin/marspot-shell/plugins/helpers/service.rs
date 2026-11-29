@@ -16,27 +16,14 @@ use crate::pane_control::helpers_port::{HelperService, Port};
 /// How long a new pane's shell may take to show its prompt.
 const PROMPT_WITHIN: Duration = Duration::from_secs(10);
 
+#[path = "others.rs"]
+mod others;
+use others::others_in;
+
 pub(super) struct Service(pub Arc<Shared>);
 
 fn internal(e: impl std::fmt::Display) -> Reject {
     Reject::new(ErrorCode::Internal, e.to_string())
-}
-
-/// Agent sessions already in `cwd`, by full name, but `skip`.
-fn others_in(cwd: &str, skip: &[String]) -> Vec<Value> {
-    let entries = marspot_peer::peers::live_entries();
-    let panes = marspot_peer::panes::live(&entries);
-    let mut out: Vec<String> = Vec::new();
-    for e in entries.iter().filter(|e| e.cwd.as_deref() == Some(cwd)) {
-        let name = match marspot_peer::panes::of_pid(&panes, e.pid) {
-            Some(p) => p.base.as_ref().zip(p.code).map_or_else(|| p.name.clone(), |(b, c)| format!("{b}#{c}")),
-            None => e.name.clone().unwrap_or_default(),
-        };
-        if !name.is_empty() && !skip.contains(&name) && !out.contains(&name) {
-            out.push(name);
-        }
-    }
-    out.into_iter().map(Value::from).collect()
 }
 
 /// How long pane `sid` has printed nothing, by when its byte log was
@@ -68,14 +55,14 @@ pub(super) fn first_line(task: &str) -> String {
 
 impl Service {
     /// Write the task and the script; the result file's path.
-    fn write_files(&self, sid: u64, a: &HelperStartArgs, (parent, caller, class): (&str, &str, Option<Mode>), cwd: &str, account: &launch::Account, mode: &str, resume: bool) -> Result<(), Reject> {
+    fn write_files(&self, sid: u64, a: &HelperStartArgs, (parent, by_result): (&str, bool), cwd: &str, account: &launch::Account, (mode, own): (&str, &[String]), resume: bool) -> Result<(), Reject> {
         let dir = self.0.dir_of(sid);
         std::fs::create_dir_all(&dir).map_err(internal)?;
         let (task_file, result) = (dir.join("task.md"), dir.join("result.md"));
-        let mut flags = launch::mode_flags(a.agent, mode, &dir, class)?;
+        let mut flags = launch::with_dir(a.agent, own.to_vec(), &dir);
         flags.extend(launch::tool_flags(a.agent, mode, &account.home));
         let script = launch::run_script(a.agent, account, a.model.as_deref(), &flags, resume, &task_file)?;
-        std::fs::write(&task_file, launch::task_text(parent, cwd, a.budget_minutes, &result, &a.task, launch::by_result(caller, a.agent, mode, class))).map_err(internal)?;
+        std::fs::write(&task_file, launch::task_text(parent, cwd, a.budget_minutes, &result, &a.task, by_result)).map_err(internal)?;
         std::fs::write(dir.join("run.sh"), &script).map_err(internal)?;
         if let Some(l) = script.lines().nth(1).and_then(|line| crate::plugins::launches::Launch::of_line("helper", sid, line)) {
             crate::plugins::launches::announce(&l);
@@ -145,7 +132,9 @@ impl HelperService for Service {
         let a = late.as_ref().unwrap_or(a);
         let parent_name = port.full_name(parent);
         let caller = caller_kind::of(port);
-        let class = port.front_of(parent).as_ref().and_then(launch::parent_class::of_front);
+        let parent_class = port.front_of(parent).as_ref().and_then(launch::parent_class::of_front);
+        // refused here, before a pane opens, when above the parent's class
+        let (mode, own, class) = launch::modes::resolve(a.agent, mode, parent_class, boxed.is_some())?;
         let (sid, name) = port.open_shadow(parent, &cwd)?;
         let started = Started {
             parent,
@@ -169,7 +158,7 @@ impl HelperService for Service {
         self.0.record(sid, Event::started(started));
         let written = match &boxed {
             Some(b) => container::begin(&self.0, sid, a, &parent_name, &mode, b),
-            None => self.write_files(sid, a, (&parent_name, caller, class), &cwd, &account, &mode, resume),
+            None => self.write_files(sid, a, (&parent_name, launch::by_result(caller, class, parent_class)), &cwd, &account, (&mode, &own), resume),
         };
         if let Err(r) = written {
             return Err(self.abandon(port, sid, r));
@@ -182,7 +171,8 @@ impl HelperService for Service {
             return Err(self.abandon(port, sid, r));
         }
         self.0.watch_result(sid);
-        port.audit("helper.start", sid, &format!("{} {} mode={mode} {}", a.agent.as_str(), account.label(), first_line(&a.task)), "started");
+        let class_word = class.map_or("unknown", Mode::as_str);
+        port.audit("helper.start", sid, &format!("{} {} mode={mode} class={class_word} {}", a.agent.as_str(), account.label(), first_line(&a.task)), "started");
         let mut v = obj([
             ("name", name.clone().into()),
             ("id", (sid as i64).into()),
@@ -191,6 +181,7 @@ impl HelperService for Service {
             ("account", account.label().into()),
             ("model", a.model.clone().unwrap_or_else(|| "default".into()).into()),
             ("mode", mode.into()),
+            ("class", class_word.into()),
             ("isolation", a.isolation.as_str().into()),
             ("result_path", self.0.result_path(sid).display().to_string().into()),
             ("others_in_cwd", Value::Arr(others_in(&cwd, &[parent_name, name]))),
