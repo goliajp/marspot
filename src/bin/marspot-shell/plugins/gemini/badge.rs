@@ -2,15 +2,17 @@
 
 use super::super::{LogLevel, PluginHost};
 
-/// `P2@gemini-3-pro-preview` — the shape the claude and codex badges
-/// use, so the three read as one system.  gemini has no effort setting
-/// to show.  `model` is already worded for the badge; with none known
-/// the badge still says which agent and which account the pane is on.
+/// `P2@gem3pp` — the shape the claude and codex badges use, so the
+/// three read as one system.  gemini has no effort setting to show.
+/// A routed `model` (`Auto→gemini-3-flash-preview`) is named by the
+/// model the router picked; with none known the badge still says which
+/// agent and which account the pane is on.
 pub(super) fn badge_text(profile: Option<u8>, model: Option<&str>) -> String {
-    let what = model.unwrap_or("gemini");
+    let picked = model.map(|m| m.rsplit('\u{2192}').next().unwrap_or(m));
+    let what = marspot_term::agent::short_label(marspot_term::agent::AgentKind::Gemini, picked.unwrap_or_default());
     match profile {
         Some(p) => format!("P{p}@{what}"),
-        None => what.to_string(),
+        None => what,
     }
 }
 
@@ -45,8 +47,9 @@ mod tests {
 
     #[test]
     fn the_badge_leads_with_the_profile_and_names_the_model() {
-        assert_eq!(badge_text(Some(2), Some("gemini-3-pro")), "P2@gemini-3-pro");
-        assert_eq!(badge_text(Some(1), Some("Auto→gemini-3-flash-preview")), "P1@Auto→gemini-3-flash-preview");
+        assert_eq!(badge_text(Some(2), Some("gemini-3-pro")), "P2@gem3p");
+        assert_eq!(badge_text(Some(1), Some("Auto→gemini-3-flash-preview")), "P1@gem3fp");
+        assert_eq!(badge_text(None, Some("Auto (Gemini 2.5)→gemini-2.5-pro")), "gem2.5p");
         assert_eq!(badge_text(None, Some("flash")), "flash");
         assert_eq!(badge_text(Some(1), None), "P1@gemini");
         assert_eq!(badge_text(None, None), "gemini");

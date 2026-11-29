@@ -3,4 +3,5 @@
 
 pub(crate) mod accounts;
 pub(crate) mod install;
+pub(crate) mod looks;
 pub(crate) mod sched;

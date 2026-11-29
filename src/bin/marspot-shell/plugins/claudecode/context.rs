@@ -19,17 +19,17 @@ fn counted(usage: &Value) -> Option<(u64, u64)> {
     Some((sent, n("output_tokens").unwrap_or(0)))
 }
 
-/// The family of a claude model, as its badge starts: `opus` of
-/// `claude-opus-4-8`.
-fn family(raw: &str) -> Option<Model> {
-    Model::new(short_model(raw).split('-').next().unwrap_or_default())
+/// A claude model in the form this plugin compares models in:
+/// `opus-4-8` of `claude-opus-4-8`.
+fn model_of(raw: &str) -> Option<Model> {
+    Model::new(&short_model(raw))
 }
 
 /// The context of the response a record is of, and the model that gave
 /// it.  One whose usage gives nothing sent may say it by iteration.
 fn response_of(line: &str) -> (Option<u64>, Option<Model>) {
     let Ok(v) = json::parse(line) else { return (None, None) };
-    (tokens_of(&v), v.at(&["message", "model"]).and_then(Value::str).and_then(family))
+    (tokens_of(&v), v.at(&["message", "model"]).and_then(Value::str).and_then(model_of))
 }
 
 fn tokens_of(v: &Value) -> Option<u64> {
@@ -139,19 +139,19 @@ mod tests {
     }
 
     #[test]
-    fn claudecode_context_names_the_model_of_the_last_response_by_its_family() {
+    fn claudecode_context_names_the_model_of_the_last_response() {
         let by = |id: &str| SAID.replace(r#""message":{"id":"m1","#, &format!(r#""message":{{"id":"m1","model":"{id}","#));
         let model = |lines: &[&str]| used_in(&lines.join("\n"), true).model.map(|m| m.as_str().to_string());
-        assert_eq!(model(&[&by("claude-sonnet-5"), &by("claude-opus-4-8")]), Some("opus".into()), "the last response's");
-        assert_eq!(model(&[&by("claude-haiku-4-5-20251001"), REFUSED]), Some("haiku".into()), "an error names no model");
-        assert_eq!(model(&[&by("claude-fable-5"), USER]), Some("fable".into()));
+        assert_eq!(model(&[&by("claude-sonnet-5"), &by("claude-opus-4-8")]), Some("opus-4-8".into()), "the last response's");
+        assert_eq!(model(&[&by("claude-haiku-4-5-20251001"), REFUSED]), Some("haiku-4-5".into()), "an error names no model");
+        assert_eq!(model(&[&by("claude-fable-5"), USER]), Some("fable-5".into()));
         assert_eq!(model(&[SAID]), None, "a record that names none");
         let p = std::env::temp_dir().join(format!("marspot-context-model-{}.jsonl", std::process::id()));
         let long = by("claude-opus-4-8").replace(r#""text":"x""#, &format!(r#""text":"{}""#, "x".repeat(100 * 1024)));
         std::fs::write(&p, format!("{}\n{long}\n", by("claude-sonnet-5"))).unwrap();
         let len = std::fs::metadata(&p).unwrap().len();
         let tail = "x".repeat(10);
-        assert_eq!(used_of_tail(&p, &tail, len, 1024).model.map(|m| m.as_str().to_string()), Some("opus".into()), "past a long last record");
+        assert_eq!(used_of_tail(&p, &tail, len, 1024).model.map(|m| m.as_str().to_string()), Some("opus-4-8".into()), "past a long last record");
         std::fs::remove_file(&p).unwrap();
     }
 

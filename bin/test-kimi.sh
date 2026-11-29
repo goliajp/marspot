@@ -215,7 +215,7 @@ send_once "SLOW say hi"
 wait_for "sid=$P1 pid=[0-9]+ .*session=session_[0-9a-f-]+ .*status=busy" 60 || fail "the submitted prompt never read as busy"
 ok "the pane is bound to its session and reads as busy"
 wait_for "sid=$P1 pid=[0-9]+ .*session=session_.*status=idle" 60 || fail "the ended turn never read as idle"
-wait_for "sid=$P1 badge=\"mock-model·on\"" 20 || fail "the badge does not show the model and effort the request was sent with"
+wait_for "sid=$P1 badge=\"mock-mod…·on\"" 20 || fail "the badge does not show the model and effort the request was sent with"
 ok "the turn's end reads as idle, and the badge shows mock-model·on"
 
 record() { # field → its value in the kimi pane's record

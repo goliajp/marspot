@@ -271,6 +271,7 @@ impl Plugin for CodexPlugin {
         let mut alloc_seen = Vec::new();
         let mut threads_bound = Vec::new();
         let mut with_codex = std::collections::HashSet::new();
+        let mut running = Vec::new();
         let views = crate::plugins::peerbus::threads();
 
         // Sessions come from the registry, not from pane indices: a
@@ -312,6 +313,9 @@ impl Plugin for CodexPlugin {
             let home_set = codex_env.as_ref().is_some_and(Option::is_some);
             let profile = codex_env.and_then(profile_from);
             let text = self.hinted(sid, badge_text(profile, model.as_deref(), effort.as_deref()));
+            if codex.is_some() && let Some(m) = &model {
+                running.push((sid, m.clone()));
+            }
             if let Some(p) = codex {
                 with_codex.insert(sid);
                 // the thread by peerbus's binding of this very process,
@@ -347,6 +351,7 @@ impl Plugin for CodexPlugin {
             }
             declare::declare(host, &mut self.last_badge, sid, has_codex, &text);
         }
+        crate::agentsvc::looks::running_models(marspot_term::agent::AgentKind::Codex, running.iter().map(|(sid, m)| (*sid, m.as_str())));
         self.cold_tick(host, &obs, &threads_bound, &with_codex);
         self.seen.end_pass(live);
         self.refresh_stale(host, &codex_panes);

@@ -8,7 +8,8 @@ use super::super::{LogLevel, PluginHost};
 /// levels, `off`.  What is not known is left out, and with no model
 /// known the badge still says which agent and which account.
 pub(super) fn badge_text(profile: Option<u8>, model: Option<&str>, thinking: Option<&str>) -> String {
-    let what = match (model, thinking) {
+    let short = model.map(|m| marspot_term::agent::short_label(marspot_term::agent::AgentKind::Kimi, m));
+    let what = match (short.as_deref(), thinking) {
         (Some(m), Some(t)) => format!("{m}·{t}"),
         (Some(m), None) => m.to_string(),
         (None, Some(t)) => format!("kimi·{t}"),
@@ -47,7 +48,7 @@ mod tests {
     fn the_badge_leads_with_the_profile_and_names_the_model() {
         assert_eq!(badge_text(Some(2), Some("k3"), Some("high")), "P2@k3·high");
         assert_eq!(badge_text(None, Some("k3"), None), "k3");
-        assert_eq!(badge_text(None, Some("kimi-for-coding-highspeed"), Some("on")), "kimi-for-coding-highspeed·on");
+        assert_eq!(badge_text(None, Some("kimi-for-coding-highspeed"), Some("on")), "kimih·on");
         assert_eq!(badge_text(Some(1), None, None), "P1@kimi");
         assert_eq!(badge_text(None, None, Some("off")), "kimi·off");
         assert_eq!(badge_text(None, None, None), "kimi");

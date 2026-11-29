@@ -211,6 +211,10 @@ impl Plugin for ClaudecodePlugin {
             self.last_mapping = result.new_mapping;
             self.last_meta = result.new_meta;
             self.publish_views(host);
+            crate::agentsvc::looks::running_models(
+                marspot_term::agent::AgentKind::Claude,
+                result.new_models.iter().map(|(sid, m)| (*sid, m.as_str())),
+            );
             self.last_model = result.new_models;
             self.last_vetoes = result.new_vetoes;
         }

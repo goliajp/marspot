@@ -10,6 +10,9 @@ use std::path::PathBuf;
 
 use super::*;
 
+mod badge;
+pub(super) use badge::{short_effort, ModelBadge};
+
 /// How much of the session jsonl tail to search for the active
 /// model.  Single records (big tool_results) can run tens of KB, so
 /// the window must comfortably span several of them.
@@ -173,54 +176,6 @@ pub(super) fn short_model(raw: &str) -> String {
     }
     out.trim_matches('-').to_string()
 }
-
-/// What the badge says about a pane's claude, past the profile tag.
-///
-/// The two travel together because every source that names one names
-/// the other in the same breath — the status line's payload, the
-/// assistant record, the startup banner's `Fable 5 with high effort`
-/// — and splitting them would mean each source answering half a
-/// question twice.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ModelBadge {
-    pub(super) model: String,
-    /// `None` where the source did not say: a model with no effort
-    /// setting at all, or a claude too old to report one.  Rendered
-    /// as absence rather than as a guess.
-    pub(super) effort: Option<String>,
-}
-
-impl ModelBadge {
-    pub(super) fn new(model: String, effort: Option<String>) -> Self {
-        Self { model, effort }
-    }
-
-    /// `opus-5` / `opus-5·high`.
-    ///
-    /// The interpunct is claude's own separator on the banner line it
-    /// reads this off (`Fable 5 with high effort · Claude Max`), so
-    /// the badge and the screen it describes are punctuated alike.
-    pub(super) fn render(&self) -> String {
-        match &self.effort {
-            Some(e) => format!("{}\u{b7}{e}", self.model),
-            None => self.model.clone(),
-        }
-    }
-}
-
-/// Normalise an effort level (`high`, `xhigh`, `medium`, …).
-///
-/// Same shape as `short_model` and for the same reason: anything that
-/// is not a plain ASCII word is prose we grabbed by accident, and the
-/// badge is better off saying nothing than saying that.
-pub(super) fn short_effort(raw: &str) -> Option<String> {
-    let t = raw.trim();
-    if t.is_empty() || t.len() > 8 || !t.chars().all(|c| c.is_ascii_alphabetic()) {
-        return None;
-    }
-    Some(t.to_ascii_lowercase())
-}
-
 
 /// The model claude last reported for this session through its
 /// status-line hook, or None when the hook is not installed or has

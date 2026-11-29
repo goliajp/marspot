@@ -30,7 +30,7 @@
 #      views, x stops a helper, and keys the strip takes never reach
 #      the program while others do;
 #  10. two claude helpers given a name and a title: each row names the
-#      agent and the model its transcript says answered, says the title,
+#      model its transcript says answered by its short name, says the title,
 #      then `idle` once its turn ended or `awaiting approval`; the strip
 #      is as high as the rows it draws, alone and under Claude's own
 #      list, with no blank row under them; idle and awaiting approval
@@ -273,8 +273,8 @@ start_app MARSPOT_LOG=debug
 start_parent FAKE_ALT=1 FAKE_OWN_LIST="$OWN"
 EVENTS=$(grep -c '' "$SD/helpers/events.log" 2>/dev/null || true)
 EVENTS=${EVENTS:-0}
-HAIKU='◯ claude haiku {2,}sort the inbox {2,}'
-SONNET='◯ claude sonnet {2,}review the parser {2,}'
+HAIKU='◯ haiku4\.5 {2,}sort the inbox {2,}'
+SONNET='◯ sonnet4\.6 {2,}review the parser {2,}'
 n=$(sizes)
 A=$(started claude "You are working in the mailrs repo. FAKE-MODEL=claude-haiku-4-5-20251001 FAKE-IDLE=$SB/idle10" \
   --model opus --name mailrs-inbox --title "sort the inbox") || die "no first helper"
@@ -283,7 +283,7 @@ n=$(sizes)
 B=$(started claude "You are working in the parser. FAKE-MODEL=claude-sonnet-4-6 FAKE-APPROVE=$SB/ask10" \
   --model haiku --name reviewer --title "review the parser") || die "no second helper"
 check "the second: one more row, in one resize" one_resize_to "$n" $(( FULL - 4 )) 30
-check "the name column: the agent and the model its transcript says answered" wait_strip 30 'claude haiku' 'claude sonnet'
+check "the name column: the short name of the model its transcript says answered" wait_strip 30 'haiku4.5' 'sonnet4.6'
 check "then the title, a column gap from the name" wait_row_is 10 "$HAIKU"
 check "for each" row_is "$SONNET"
 check "not the name it was given, nor its task" bash -c '! grep -qE "mailrs-inbox|reviewer|You are working" <<<"$1"' _ "$(strip_now)"

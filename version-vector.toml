@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1038"  # marspot-term: short_label, one short name for a model
+shell   = "0.7.1039"  # badges, helper titles and strip rows name a model by its short label
 core    = "0.12.839"  # marspot-term: short_label (not used by core)
 session = "0.11.505"  # marspot-term: short_label (not used by session)

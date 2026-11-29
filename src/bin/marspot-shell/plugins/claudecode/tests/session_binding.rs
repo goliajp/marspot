@@ -381,7 +381,7 @@ fn the_hooks_record_is_found_by_which_claude_asked_for_it() {
 
     let got = pushed_session_for_pid(4242).expect("the claude that ran the hook");
     assert_eq!(got.0, "u-mine");
-    assert_eq!(got.2.render(), "opus-5\u{b7}high");
+    assert_eq!(got.2.render(), "opus5\u{b7}high");
     assert_eq!(got.1, PathBuf::from("/t/u-mine.jsonl"));
 
     assert!(

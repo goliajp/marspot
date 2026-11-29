@@ -87,11 +87,10 @@ fn plain(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
 
-/// What a row calls a helper: its agent and the model in use, so that it
-/// never reads as one of the agent's own subagents.
+/// What a row calls a helper: the short name of the model in use, the
+/// agent's name while no model is known.
 fn name_of(agent: AgentKind, model: &str) -> String {
-    let short = model.strip_prefix(agent.as_str()).and_then(|m| m.strip_prefix('-')).unwrap_or(model);
-    if short.is_empty() { agent.as_str().to_string() } else { format!("{} {short}", agent.as_str()) }
+    marspot_term::agent::short_label(agent, model)
 }
 
 /// What a row says the helper does: the caller's title for it, else
@@ -102,11 +101,16 @@ fn summary_of(h: &Helper) -> String {
 }
 
 pub(super) fn row(h: &Helper, state: StripState, number: Option<u16>, used: Used) -> StripRow {
-    // the model its records name, else the one it was started with
+    // the model its records name, else the one its pane's plugin reads,
+    // else the one it was started with
+    let running = || crate::agentsvc::looks::running_model(h.started.agent, h.sid);
     let model = match used.model {
         Some(m) => m.as_str().to_string(),
-        None if h.started.model == "default" => String::new(),
-        None => plain(&h.started.model),
+        None => match running() {
+            Some(m) => plain(&m),
+            None if h.started.model == "default" => String::new(),
+            None => plain(&h.started.model),
+        },
     };
     StripRow {
         sid: h.sid,

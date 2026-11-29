@@ -9,7 +9,7 @@ use super::helper_strip_tests::{begin, dir_gone, panes, strips};
 use super::*;
 
 #[test]
-fn a_row_names_agent_and_model_and_has_a_plain_task() {
+fn a_row_names_its_short_model_and_has_a_plain_task() {
     let d = temp("strip-row");
     let (s, _rx) = shared_at(&d);
     let mut st = started(10, "claude", AgentKind::Claude);
@@ -17,7 +17,7 @@ fn a_row_names_agent_and_model_and_has_a_plain_task() {
     feed(&s, 1, vec![Event::started(st), Event::TaskDelivered]);
     let got = strips(&s, &mut Memory::default(), &panes(&[(10, 0), (1, 10)]));
     let r = &got[0].rows[0];
-    assert_eq!((r.name.as_str(), r.model.as_str(), r.task.as_str()), ("claude opus", "opus", "看the [31mparser"));
+    assert_eq!((r.name.as_str(), r.model.as_str(), r.task.as_str()), ("opus", "opus", "看the [31mparser"));
     assert_eq!((r.agent, r.ended_ms, r.tokens), (StripAgent::Claude, None, None));
     begin(&s, 2, 10, AgentKind::Codex);
     let got = strips(&s, &mut Memory::default(), &panes(&[(10, 0), (1, 10), (2, 10)]));
@@ -34,7 +34,7 @@ fn a_row_names_agent_and_model_and_has_a_plain_task() {
     let rows: Vec<(&str, &str)> = got[0].rows.iter().map(|r| (r.name.as_str(), r.task.as_str())).collect();
     assert_eq!(
         rows,
-        [("claude opus", "看the [31mparser"), ("codex", "reviewthe \\ parser"), ("claude haiku", "parser"), ("codex gpt-6", "review the lexer")]
+        [("opus", "看the [31mparser"), ("codex", "reviewthe \\ parser"), ("haiku", "parser"), ("gpt6", "review the lexer")]
     );
     dir_gone(&d);
 }
@@ -52,12 +52,12 @@ fn a_row_names_the_model_its_records_say_answered_and_cuts_a_given_name() {
     let obs = panes(&[(10, 0), (1, 10), (2, 10)]);
     let name = |s: &Shared| strips(s, &mut Memory::default(), &obs)[0].rows[0].name.clone();
     assert_eq!(name(&s), "claude", "default: the agent alone, until a record names one");
-    s.used(1, "c", used::Used { model: used::Model::new("sonnet"), ..used::Used::default() });
-    assert_eq!(name(&s), "claude sonnet");
+    s.used(1, "c", used::Used { model: used::Model::new("sonnet-5-5"), ..used::Used::default() });
+    assert_eq!(name(&s), "sonnet5.5");
     s.used(1, "c", used::Used { tokens: Some(5), ..used::Used::default() });
-    assert_eq!(name(&s), "claude sonnet", "a read that names none keeps it");
+    assert_eq!(name(&s), "sonnet5.5", "a read that names none keeps it");
     let got = strips(&s, &mut Memory::default(), &obs);
-    assert_eq!(got[0].rows[0].model, "sonnet");
+    assert_eq!(got[0].rows[0].model, "sonnet-5-5");
     assert_eq!(got[0].rows[0].task, "first line", "a given name's first line");
     assert_eq!(got[0].rows[1].task.chars().count(), 120, "and no more than a title has");
     dir_gone(&d);
