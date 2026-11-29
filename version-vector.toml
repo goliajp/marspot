@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1028"  # a plugin due at the moment it is asked is ticked: the registry reads the clock after the plugin answers
+shell   = "0.7.1029"  # the clock fires once for a moment already past; another past moment planned after it changes nothing
 core    = "0.12.835"  # the kept-pane look before a close is described as the two stats it is
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)
