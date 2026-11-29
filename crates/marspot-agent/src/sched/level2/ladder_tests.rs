@@ -53,7 +53,7 @@ fn sched_ladder_a_needs_twenty_placements_in_a_row_with_none_wrong() {
     }
     assert_eq!(l.step, Step::Shadow);
     assert_eq!(l.routed(false, 40, Step::E), Some(Change { from: Step::Shadow, to: Step::A, why: None }));
-    assert!(l.routes_live() && l.executes().is_none() && !l.dry_run());
+    assert!(l.routes_live() && l.executes().is_none() && l.dry_run(), "a still rehearses");
     assert_eq!((l.a_at, l.route_bad), (Some(40), 1));
 }
 

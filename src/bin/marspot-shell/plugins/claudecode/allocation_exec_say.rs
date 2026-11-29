@@ -68,7 +68,7 @@ impl super::Exec {
             log.push(("sched.gate", words.clone()));
             self.said = (words, full);
         }
-        let text = self.ladder.encode();
+        let text = self.ladder.encode() + &self.held.counted_line();
         if text == self.saved {
             return;
         }

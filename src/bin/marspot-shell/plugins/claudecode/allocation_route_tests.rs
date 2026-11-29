@@ -20,7 +20,7 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     let i = input(&a);
     rebuild(&i, &plan(&i, None), None, None, now);
     assert_eq!(line().as_deref(), Some("fable=- plain=P2=0.5,P4=60.0 others=-"));
-    let placed: Vec<String> = (0..6).map(|_| place(Class::Plain, RHO0, None, None, None, None, now).0).collect();
+    let placed: Vec<String> = (0..6).map(|_| place(Source::Helper, None, Class::Plain, RHO0, None, None, None, now).0).collect();
     assert!(placed[0].starts_with("table=P2 ") && placed[4].starts_with("table=P4 "), "{placed:?}");
     // the next pass sees none of them yet: their use stays taken out
     rebuild(&i, &plan(&i, None), None, None, now + 2);
@@ -33,9 +33,12 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     let (moved, live) = shadow_pane("badge", 7, Class::Plain, 0.004, Some(2), Some(4), later);
     assert!(moved.starts_with("kind=badge sid=7 class=plain today=P4 table=P4 "), "{moved}");
     assert_eq!(live, Pick::None, "the table is not live");
-    // every placement was noted for the ladder, none of them wrong
-    assert_eq!(take_noted(), vec![false; 7]);
-    assert!(take_noted().is_empty());
+    // every placement was handed to the ladder as a decision, none wrong
+    let d = take_decided();
+    assert_eq!(d.iter().map(|d| d.wrong).collect::<Vec<_>>(), vec![false; 7]);
+    assert_eq!((d[0].kind, d[0].sid, d[0].today), (Source::Helper, None, None));
+    assert_eq!((d[6].kind, d[6].sid, d[6].table, d[6].today, d[6].at), (Source::Badge, Some(7), 4, Some(4), later));
+    assert!(take_decided().is_empty() && take_noted().is_empty());
     // live: a moving pane goes where the table says; only a placement the
     // caller acts on is kept for the ladder's check of refusals after it
     set_live(true);
@@ -46,7 +49,7 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     assert_eq!(live_placed(later + 1), vec![(later + 1, 4)]);
     assert!(live_placed(later + 3700).is_empty());
     set_live(false);
-    take_noted();
+    take_decided();
     // a clicked pane is in the plan's input already: the next table does
     // not take its use out a second time
     rebuild(&i, &plan(&i, None), None, None, later + 2);
@@ -90,8 +93,8 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     let s = [acct(6, 0.05, 100.0)];
     let i = input(&s);
     rebuild(&i, &plan(&i, None), None, None, later + 200);
-    assert_eq!(place(Class::Plain, 0.01, Some(H2), None, None, None, later + 200).0, "table=P6 room=5.00>-19.00 short=1");
-    assert_eq!(take_noted(), vec![false], "a short placement counts for the ladder");
+    assert_eq!(place(Source::Pane, Some(12), Class::Plain, 0.01, Some(H2), None, None, later + 200).0, "table=P6 room=5.00>-19.00 short=1");
+    assert_eq!(take_decided().iter().map(|d| (d.table, d.wrong)).collect::<Vec<_>>(), vec![(6, false)], "a short placement is a decision for the ladder");
     rebuild(&i, &plan(&i, None), None, None, later + 202);
     assert_eq!(line().as_deref(), Some("fable=- plain=P6=-19.0 others=codex=16.0"), "the kept placement stays out, shown below zero");
     let probes = probe();
@@ -112,6 +115,8 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     let (_, pick) = shadow_pane("badge", 9, Class::Plain, 0.01, Some(8), None, later + 300);
     assert_eq!(pick, Pick::To(9));
     set_live(false);
+    let d = take_decided();
+    assert!(d.iter().all(|d| d.kind != Source::Refused || d.table == 8), "a refused pane with no table pick is no decision: {d:?}");
     take_noted();
     // protection with only a Fable-only account: other models keep working
     // there, and that placement is never counted as wrong

@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use marspot_agent::sched::level2::evidence::{self, Source};
 use marspot_agent::sched::level2::exec::{self, Boundary, Watched, Would};
 use marspot_agent::sched::level2::exec_gate::UNATTENDED_PER_DAY;
 use marspot_agent::sched::level2::ladder::Scope;
@@ -18,7 +19,8 @@ impl Exec {
     /// Writes the record once, reads it back from the event log and
     /// decides again from it alone.  Only a rehearsed switch counts
     /// toward `C`; a record of any kind that does not replay starts the
-    /// count again.
+    /// count again.  For `A` a replayed switch at a clean boundary is good
+    /// evidence and a record that does not replay bad.
     #[allow(clippy::too_many_arguments)] // one decision and what it was made from
     pub(super) fn rehearse(&mut self, a: &mut Allocation, p: &PaneIn, w: &Watch, watched: &Watched, b: &Boundary, would: Would, lim: &Limits, log: &mut Vec<(&'static str, String)>) {
         let kind = match would {
@@ -27,20 +29,24 @@ impl Exec {
             Would::Notify(_) => "would_notify",
             Would::Cancel => "would_cancel",
         };
-        let word = would.word();
-        if self.written.iter().any(|(sid, to, wd)| *sid == w.sid && *to == w.to && *wd == word) {
+        if let Some(at) = self.written.check((w.sid, w.from, w.to, kind), b.at) {
+            // after a restart the notice is known only from its record:
+            // without it the switch after it would never be rehearsed
+            if kind == "would_notify" && !self.noticed.get(&w.sid).is_some_and(|n| n.to == w.to) {
+                self.noticed.insert(w.sid, Noticed { to: w.to, at, sent: false });
+            }
             return;
         }
-        if self.written.len() >= CAP {
-            self.written.pop_front();
-        }
-        self.written.push_back((w.sid, w.to, word));
         let head = format!("to=P{} ", w.to);
         a.event(b.at, w.sid, kind, Some(p.profile), p.class, format!("{head}{}", exec::record(watched, b, lim, would)), log);
         let kept = a.events.read_since(b.at, b.at).into_iter().rev().find(|e| e.sid == w.sid && e.kind == kind && e.detail.starts_with(&head));
         let same = kept.and_then(|e| exec::replay(&e.detail)) == Some(true);
         if !same {
             log.push(("sched.exec.replay_mismatch", format!("sid={} {kind}", w.sid)));
+        }
+        let clean = !b.turn_running && (!b.live || watched.noticed_at.is_some());
+        if let Some(v) = evidence::rehearsal(matches!(would, Would::Switch(_)), same, clean) {
+            self.judged(Source::Dry, v, &format!("sid={} to=P{} decided={}", w.sid, w.to, would.word().replace(' ', ":")), b.at, log);
         }
         match would {
             Would::Switch(k) => self.ladder.dry_record(same, k.notice()),
@@ -160,13 +166,9 @@ impl Exec {
         }
         for sid in s.waits {
             let Some(p) = snap.panes.iter().find(|p| p.sid == *sid) else { continue };
-            if self.written.iter().any(|(x, to, wd)| x == sid && *to == p.profile && wd == "wait") {
+            if self.written.check((*sid, p.profile, p.profile, "would_wait"), snap.now).is_some() {
                 continue;
             }
-            if self.written.len() >= CAP {
-                self.written.pop_front();
-            }
-            self.written.push_back((*sid, p.profile, "wait".into()));
             let (_, attended) = self.boundary(a, p, holds.get(sid).copied().unwrap_or_default(), snap.now);
             a.event(snap.now, *sid, "would_wait", Some(p.profile), p.class, format!("attended={}", u8::from(attended)), log);
             if attended {

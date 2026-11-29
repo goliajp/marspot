@@ -2,7 +2,9 @@
 //! where new work is placed (a helper started on Claude, a pane that
 //! appears, a refused pane, a badge click), each placement logged as
 //! `sched.route.shadow` next to the account today's rule chose.  Each
-//! placement is also noted for the go-live ladder, with whether it put
+//! placement the table picks an account for, short fleet or not, is
+//! handed to the go-live ladder as a decision to judge once its outcome
+//! window has passed (`evidence`), with today's pick and whether it put
 //! an other-model newcomer on an account holding only Fable-usable
 //! quota.  Once the ladder has the table live (step A), helpers, refused
 //! panes and badge clicks go where it says; a pane that appears was
@@ -16,8 +18,8 @@
 //!
 //! Each full pass also places one probe newcomer of each class without
 //! keeping it (`probe`); a plain probe the table placed is noted for the
-//! ladder like a real placement, once per order of the table's accounts,
-//! while it has an account whose week is all Fable-usable to pick wrongly.
+//! ladder at once, once per order of the table's accounts, while it has
+//! an account whose week is all Fable-usable to pick wrongly.
 //!
 //! While the fleet is short the table still places, on today's rule's
 //! account when protection allows it, else where the newcomer costs
@@ -26,6 +28,7 @@
 //! nothing else says `fable_only=1`; it is never counted as wrong.
 
 use marspot_agent::sched::forecast::Forecast;
+use marspot_agent::sched::level2::evidence::{Decision, Source};
 use marspot_agent::sched::level2::route::{Newcomer, OTHERS_CAP, Placed, RefusedTo, Routing};
 use marspot_agent::sched::level2::{H2, Input, Plan};
 
@@ -57,8 +60,10 @@ struct Route {
     built: bool,
     /// The ladder has the table place live work.
     live: bool,
-    /// Placements not yet counted by the ladder: whether each went wrong.
+    /// Probes not yet counted by the ladder: whether each went wrong.
     noted: Vec<bool>,
+    /// Routing decisions not yet handed to the ladder.
+    decided: Vec<Decision>,
     /// Live placements of the last hour: when, and the account.
     live_placed: Vec<(i64, u8)>,
     /// The table's account order when a probe was last noted.
@@ -105,7 +110,9 @@ pub(super) fn line() -> Option<String> {
 /// placement on today's account is today's rule's pick, so the caller
 /// gets no pick for it and the ladder's check of refusals after live
 /// placements does not count it.
-fn place(class: Class, rate: f64, life_h: Option<f64>, from: Option<u8>, refused: Option<u64>, today: Option<u8>, now: i64) -> (String, Pick) {
+#[allow(clippy::too_many_arguments)] // one newcomer and both rules' say on it
+fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option<f64>, from: Option<u8>, today: Option<u8>, now: i64) -> (String, Pick) {
+    let refused = sid.filter(|_| kind == Source::Refused);
     ROUTE.update(|r| {
         if !r.built {
             return ("table=-".into(), Pick::None);
@@ -127,8 +134,8 @@ fn place(class: Class, rate: f64, life_h: Option<f64>, from: Option<u8>, refused
                     }
                     r.kept.push((now, p.to, m));
                 }
-                if r.noted.len() < NOTED_CAP {
-                    r.noted.push(wrong(class, &p));
+                if r.decided.len() < NOTED_CAP {
+                    r.decided.push(Decision { kind, at: now, sid, class, table: p.to, today, wrong: wrong(class, &p) });
                 }
                 let pick = if p.short && Some(p.to) == today { Pick::None } else { Pick::To(p.to) };
                 (placed_words(&p), pick)
@@ -207,10 +214,15 @@ fn live() -> bool {
     ROUTE.get().is_some_and(|r| r.live)
 }
 
-/// The placements noted since the last call, oldest first: whether each
+/// The probes noted since the last call, oldest first: whether each
 /// went wrong.
 pub(super) fn take_noted() -> Vec<bool> {
     ROUTE.update(|r| std::mem::take(&mut r.noted))
+}
+
+/// The routing decisions made since the last call, oldest first.
+pub(super) fn take_decided() -> Vec<Decision> {
+    ROUTE.update(|r| std::mem::take(&mut r.decided))
 }
 
 /// The live placements of the last hour: when, and the account.
@@ -247,24 +259,6 @@ fn today(to: Option<u8>) -> String {
     to.map_or("-".into(), |t| format!("P{t}"))
 }
 
-/// The other agents with accounts here, each with what its best open,
-/// freshly read account has left of its week, weeks.  Reads their feeds.
-pub(super) fn others_now(now: i64) -> Vec<(&'static str, f64)> {
-    use crate::plugins::handoff::{Agent, profiles};
-    use crate::plugins::claudecode::quota::helper_pick::{Accounts, rooms_scene};
-    let best = |a: &Accounts| rooms_scene(&a.rooms, &a.resets, None, now).accounts.iter().filter(|q| q.open && !q.stale).map(|q| q.r).fold(0.0, f64::max);
-    let numbers = |agent| profiles(agent).iter().map(|(n, _)| *n).collect::<Vec<u8>>();
-    let (codex, kimi) = (numbers(Agent::Codex), numbers(Agent::Kimi));
-    let mut v = Vec::new();
-    if !codex.is_empty() {
-        v.push(("codex", best(&crate::plugins::usage::for_helpers::codex_accounts(&codex, marspot::cc_usage::read_codex(), now))));
-    }
-    if !kimi.is_empty() {
-        v.push(("kimi", best(&crate::plugins::kimi::accounts::accounts_now(&kimi, now))));
-    }
-    v
-}
-
 /// A Claude helper today's rule would start on `to`, with the other
 /// agents' line; the table's account when the table is live.  Reads the
 /// other agents' feeds: off the shell's main loop.
@@ -280,7 +274,7 @@ pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>,
         let m = Newcomer { class, rate, high: rate * high_of(class), life_h: r.helper_life_h };
         r.table.agent_for(&m).unwrap_or("claude")
     });
-    let (placed, picked) = place(class, rate, None, None, None, to, now);
+    let (placed, picked) = place(Source::Helper, None, class, rate, None, None, to, now);
     let others: Vec<String> = others.iter().map(|(a, l)| format!("{a}={:.1}", 100.0 * l)).collect();
     let line = format!("kind=helper class={} today={} {placed} agent={agent} others={}", class_word(class), today(to), if others.is_empty() { "-".into() } else { others.join(",") });
     marspot::lx_info!("sched.route.shadow", &line);
@@ -292,11 +286,15 @@ pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>,
 /// pick when the table is live and the pane moves.
 pub(super) fn shadow_pane(kind: &str, sid: u64, class: Class, rate: f64, from: Option<u8>, to: Option<u8>, now: i64) -> (String, Pick) {
     let rate = if rate > 0.0 { rate } else { RHO0 };
-    let refused = (kind == "refused").then_some(sid);
-    let (placed, picked) = place(class, rate, Some(H2), from, refused, to, now);
+    let source = Source::of(kind).unwrap_or(Source::Pane);
+    let (placed, picked) = place(source, Some(sid), class, rate, Some(H2), from, to, now);
     let line = format!("kind={kind} sid={sid} class={} today={} {placed}", class_word(class), today(to));
     (line, if from.is_some() { live_pick(picked) } else { Pick::None })
 }
+
+#[path = "allocation_route_others.rs"]
+mod others;
+pub(super) use others::others_now;
 
 #[cfg(test)]
 #[path = "allocation_route_tests.rs"]

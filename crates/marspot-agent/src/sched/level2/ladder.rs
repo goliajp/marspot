@@ -1,20 +1,22 @@
 //! The steps by which the planner goes live, each entered on counted
 //! events, never on time served alone:
 //!
-//! - `Shadow`: the routing table and the executor only write records.
+//! - `Shadow`: the routing table writes records and the executor
+//!   rehearses (the dry run, as at `B`).
 //! - `A`: the routing table places helpers, refused panes and badge
-//!   clicks.  Entered once `ROUTE_RECORDS` shadow placements in a row
-//!   put no other-model newcomer on an account with nothing but
-//!   Fable-usable quota left.  Within a day of going live, two panes it
-//!   placed refused within an hour of their placement send the ladder
-//!   back to `Shadow`.
-//! - `B`: the executor's dry run, writing what it would switch and
-//!   notify.  Entered once `A` is live.
+//!   clicks.  Entered once `ROUTE_RECORDS` pieces of routing evidence in
+//!   a row were good (`evidence`): real routing decisions judged once
+//!   their outcome window passed, rehearsed switches that would have
+//!   been clean, and the plan's probes; a bad one starts the run again.
+//!   Within a day of going live, two panes it placed refused within an
+//!   hour of their placement send the ladder back to `Shadow`.
+//! - `B`: the executor's dry run, as at shadow and `A`.  Entered once
+//!   `A` is live.
 //! - `C`: the executor switches unattended panes, at most
 //!   `UNATTENDED_PER_DAY` a day.  Entered once `DRY_RECORDS` rehearsed
-//!   switches in a row replayed to the decision recorded with them,
-//!   `DRY_NOTICES` of them switches after a notice; a record that does
-//!   not replay starts the count again.
+//!   switches in a row, written at shadow, `A` or `B`, replayed to the
+//!   decision recorded with them, `DRY_NOTICES` of them switches after a
+//!   notice; a record that does not replay starts the count again.
 //! - `D`: every pane, within the profile's limits.  Entered after
 //!   `UNATTENDED_DONE` switches at `C` with no rollback.
 //! - `E`: the live plan protects what only Fable can use.  Entered after
@@ -35,7 +37,7 @@ mod text;
 
 /// The highest step this build enters: all five, each rollback armed.
 pub const LADDER_MAX: Step = Step::E;
-/// Shadow placements in a row that `A` needs.
+/// Good pieces of routing evidence in a row that `A` needs.
 pub const ROUTE_RECORDS: u32 = 20;
 /// `A`'s rollback counts refusals in its first day, of panes placed
 /// within this long before, seconds.
@@ -125,10 +127,14 @@ pub struct Ladder {
     pub a_at: Option<i64>,
     /// The step rolled back from and why; no advance while set.
     pub rolled: Option<(Step, Why)>,
-    /// Shadow placements since the last one that went wrong, and those
-    /// that did.
+    /// Good routing evidence since the last bad piece, and the bad ones.
     pub route_run: u32,
     pub route_bad: u32,
+    /// Good evidence by source since the last reset: judged routing
+    /// decisions, rehearsed switches, probes.
+    pub ev_placed: u32,
+    pub ev_dry: u32,
+    pub ev_probe: u32,
     /// Refusals of panes `A` placed, in its first day.
     pub placed_refused: Vec<i64>,
     /// Rehearsed switches in a row that replayed to their recorded
@@ -165,9 +171,8 @@ impl Ladder {
         Some(Change { from, to, why })
     }
 
-    /// A shadow placement; `bad`: it put an other-model newcomer on an
-    /// account with nothing but Fable-usable quota left.  Advances no
-    /// higher than `max`.
+    /// A piece of routing evidence, `bad` or good.  Advances no higher
+    /// than `max`.
     pub fn routed(&mut self, bad: bool, now: i64, max: Step) -> Option<Change> {
         self.route_bad += u32::from(bad);
         self.route_run = if bad { 0 } else { self.route_run.saturating_add(1) };
@@ -194,8 +199,9 @@ impl Ladder {
     /// A rehearsed switch; `same`: decided again from its record alone,
     /// it gave the decision recorded with it; `notice`: a switch after a
     /// notice.  A record that does not replay starts the count again.
+    /// Rehearsals at shadow, `A` and `B` all count: they are one dry run.
     pub fn dry_record(&mut self, same: bool, notice: bool) {
-        if self.step != Step::B {
+        if !self.dry_run() {
             return;
         }
         if same {
@@ -265,8 +271,9 @@ impl Ladder {
         }
     }
 
+    /// The executor rehearses: every step below `C`.
     pub fn dry_run(&self) -> bool {
-        self.step == Step::B
+        self.step <= Step::B
     }
 
     pub fn protects(&self) -> bool {
