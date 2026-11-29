@@ -195,8 +195,9 @@ stopped_from_outside() {
 # the hold, another job of ours holding the lock beside it stops the
 # command with OWN_JOB_RC before anything runs (bin/_e2e-host-share.sh).
 # The state dir is created
-# first so the sandbox helpers find it and give its sessions ids of their
-# own (see dev_seed_session_base).  What the suite left running is
+# inside the hold, before the snapshot, so the sandbox helpers find it and
+# give its sessions ids of their own (see dev_seed_session_base), and a run
+# stopped while it waited for the lock leaves none behind.  What the suite left running is
 # stopped before the lock is let go, so nothing it opened outlives the
 # hold; the reap after it is for a stopped run.  Still inside the hold,
 # bin/_e2e-suite-clean.sh compares the runner with what it was before the
@@ -211,10 +212,11 @@ stopped_from_outside() {
 # so the cleanup cannot die of SIGPIPE.
 locked_cmd() {
   local sd=$1 lock=$2 run=$3 pre=$4 env=$5 most=$6
-  printf '%s' "cd ~/$REMOTE_DIR && sd=$sd && rm -rf \"\${sd:?}\" \"\${sd:?}\".before \"\${sd:?}\".clean && mkdir -p $sd && \
+  printf '%s' "cd ~/$REMOTE_DIR && sd=$sd && rm -rf \"\${sd:?}\" \"\${sd:?}\".before \"\${sd:?}\".clean && \
     env MARSPOT_STATE_DIR=$sd$env /usr/local/bin/bench-lock $lock \
     sh -c 'stopped=; trap \"stopped=1; exec >/dev/null 2>&1\" TERM INT HUP; \
     bin/_bounded.sh 30 /usr/bin/python3 bin/_e2e-own-jobs.py --self \$PPID || { [ -n \"\$stopped\" ] && exit 143; exit $OWN_JOB_RC; }; \
+    mkdir -p $sd; \
     bin/_bounded.sh 60 bin/_e2e-suite-clean.sh snap $sd.before --lock-pid \$PPID --live /tmp/msp-e2e-$RUN_ID-live --probe /tmp/msp-e2e-$RUN_ID-dockprobe; \
     if [ -z \"\$stopped\" ]; then $run; rc=\$?; else rc=143; fi; $pre\
     bin/_bounded.sh 30 bin/kill-sandbox-marspot.sh --state-dir $sd; \
@@ -228,6 +230,20 @@ locked_cmd() {
 # and its Dock probe.
 drop_run_files() {
   ssh "${SSH_CLEANUP[@]}" "$HOST" "rm -rf /tmp/msp-e2e-${RUN_ID:?}-live /tmp/msp-e2e-${RUN_ID:?}-dockprobe" </dev/null || true
+}
+
+# After the last suite: what earlier runs of ours left in the runner's
+# /tmp (bin/_e2e-old-runs.sh), said as left: lines.  A kept state dir is
+# kept for someone to read, so it does not fail this run.  A path counts
+# only if untouched since before this run started, less the longest a
+# suite of a run beside it may wait and run; that is sent as an age, as
+# the runner's clock need not agree with this one.
+note_old_runs() {
+  local out age=$(($(date +%s) - RUN_START + MAX_WAIT + SUITE_TIMEOUT))
+  out="$(ssh "${SSH_CLEANUP[@]}" "$HOST" \
+    "cd ~/$REMOTE_DIR && bin/_bounded.sh 20 bin/_e2e-old-runs.sh /tmp/ $RUN_ID $age" </dev/null 2>&1)" && return 0
+  echo "==> $HOST still has what earlier window runs of ours left; delete it once read:"
+  printf '%s\n' "$out" | sed 's/^/    /'
 }
 
 # One suite's verdict from suite_rc and left_rc (with left_why): appended

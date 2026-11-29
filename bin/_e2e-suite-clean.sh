@@ -26,7 +26,10 @@
 #         declares: bin/_e2e-suites.sh), from its insert indexes in the
 #         suite against the probe's before it
 #       - the Foreground count is what BEFORE says, and no kept or recent
-#         tile was added (nor a kept one gone)
+#         tile was added (nor a kept one gone); only in a shared window, a
+#         regular app added outside the PREFIXes, marspot and system paths
+#         and not under the lock holder's process tree is another job's,
+#         shown as `info: foreign app`
 #       - lsappinfo lists no marspot executable or bundle that was not
 #         there before (or --known)
 #       - bin/_ls-leftovers.sh finds nothing under the PREFIXes
@@ -45,7 +48,7 @@
 #
 # E2E_CLEAN_INPUTS=DIR reads saved inputs from DIR instead of the live
 # sources (lsappinfo.txt, probe-start.txt, probe-end.txt, persistent.txt, recent.txt, dock.log,
-# tcc.ndjson, status.txt, lock.log, probe-dock.log, probe-tcc.ndjson; a
+# tcc.ndjson, status.txt, lock.log, ps.txt, probe-dock.log, probe-tcc.ndjson; a
 # missing file is a source that could not be read).
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -110,6 +113,7 @@ end_probe() {
 }
 grab_state() {
   grab lsappinfo.txt /usr/bin/lsappinfo list
+  grab ps.txt /bin/ps -Ao pid=,ppid=
   grab persistent.txt dock_key persistent-apps
   grab recent.txt dock_key recent-apps
 }

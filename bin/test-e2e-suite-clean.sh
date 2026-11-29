@@ -92,6 +92,30 @@ printf '%s\n%s\n' "${DOCK//type=\"Foreground\"/type=\"BackgroundOnly\"}" "${MARS
   >"$T/foreground-swap/in/lsappinfo.txt"
 expect foreground-swap 1 "left: foreground apps changed: added ['/tmp/msp-e2e-1-1-lander/Marspot.app'], gone ['com.apple.finder']"
 
+# an app added beside the suite: MadPDF (5555) is outside our paths and not under the lock holder (4000);
+# only next to another holder (5000) can it be another job's
+fgcase foreign-app "${MADPDF[@]}"
+expect foreign-app 0 "window: shared-window" "info: foreign app jp.golia.madpdf /Applications/MadPDF.app"
+fgcase foreign-app-alone "${MADPDF[@]}"
+expect foreign-app-alone 1 "window: alone" "left: foreground apps changed: added ['jp.golia.madpdf'], gone []"
+fgcase system-app "${REPORTER[@]}"
+expect system-app 2 "unread: foreground system app added in a shared window, not told apart from ours: com.apple.problemreporter /System/Library/CoreServices/Problem Reporter.app"
+fgcase system-app-alone "${REPORTER[@]}"
+expect system-app-alone 1 "left: foreground apps changed: added ['com.apple.problemreporter'], gone []"
+fgcase tree-app Other com.x.other 4002 /Applications/Other.app
+expect tree-app 1 "left: foreground apps changed: added ['com.x.other'], gone []"
+fgcase pathless-app MadPDF jp.golia.madpdf 5555 ""
+expect pathless-app 2 "unread: foreground app added, its path not listed: jp.golia.madpdf pid=5555"
+fgcase pathless-app-alone MadPDF jp.golia.madpdf 5555 ""
+expect pathless-app-alone 1 "left: foreground apps changed: added ['jp.golia.madpdf'], gone []"
+fgcase treeless-app "${MADPDF[@]}"
+rm "$T/treeless-app/in/ps.txt"
+expect treeless-app 2 "unread: foreground app added, whose cannot be told (process tree not read): jp.golia.madpdf"
+fgcase unknown-window-app "${MADPDF[@]}"
+rm "$T/unknown-window-app/in/status.txt"
+expect unknown-window-app 2 "window: unknown (lock status at check unread)" \
+  "unread: foreground app added, whose cannot be told (window unknown): jp.golia.madpdf /Applications/MadPDF.app"
+
 base tcc
 printf '%s\n%s\n{"count":4,"finished":1}\n' "$TCC_OTHER" "$TCC_OURS" >"$T/tcc/in/tcc.ndjson"
 expect tcc 1 "left: tcc: kTCCServiceAppleEvents $BUILD $OTHER /System/Library"
