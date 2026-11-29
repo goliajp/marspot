@@ -207,3 +207,24 @@ fn allocation_exec_a_notice_called_off_at_c_is_answered_and_rolls_nothing_back()
         let _ = fs::remove_dir_all(&d);
     }
 }
+
+#[test]
+fn allocation_exec_a_notice_whose_window_the_next_pass_moves_on_is_called_off() {
+    // the pass that told 441 pinned it, and the next pass re-timed its
+    // switch to the pin's end: nothing watches it inside the minute
+    let r = root("moved-on");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    deliver(&x);
+    assert_eq!(events(&a, "told").len(), 1);
+    let later = Watch { w: Watched { open_at: NOW + 3600, ..watch().w }, ..watch() };
+    for t in [32, NOTICE_S + 4, NOTICE_S + 39, NOTICE_ANSWER_S + 1] {
+        assert!(scan(&mut x, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[later], &mut log).is_empty(), "at {t}");
+    }
+    assert_eq!(cancels(&a, "no_longer_planned"), 1, "{:?}", events(&a, "switch"));
+    assert!(x.noticed.is_empty() && x.notices.iter().all(|n| n.1));
+    assert_eq!((x.ladder.step, x.ladder.rolled), (Step::C, None), "answered, not unanswered: {log:?}");
+    let _ = fs::remove_dir_all(&r);
+}

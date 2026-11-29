@@ -207,3 +207,36 @@ fn allocation_level2_a_notice_read_back_after_a_restart_is_called_off_when_the_r
     assert!(pp.run.exec.told_until().iter().all(|t| t.1 != 5), "nothing waits on the P5 notice");
     let _ = fs::remove_dir_all(&r);
 }
+
+/// The pass that ends a committed switch pins its pane, yet plans the
+/// pane again from an input built before the pin: a switch to another
+/// account opening at once, which the next pass moves past the pin.  The
+/// executor is handed no window for that pane, so no session is told of
+/// a switch that would not come in its minute.
+#[test]
+fn allocation_level2_a_pane_whose_switch_the_pass_ended_is_not_watched() {
+    use marspot_agent::quota::Quant;
+    use marspot_agent::sched::level2::exec::Deadlines;
+    use marspot_agent::sched::level2::{self as l2, Account, Pane};
+    let acct = |id: u8, r: f64, f: f64, t: f64, open: bool| Account { q: Quant { id, r, f, t, tf: t, open, stale: false }, spare: (r - f.min(r)).max(0.0), price: [1.0, 1.0] };
+    let pane = Pane { sid: 10, on: 1, restricted: false, speed: [0.0, 0.004], high: [0.0, 0.006], low: [0.0, 0.0024], rewrite: 0.001, lost_work: 0.0, clean_per_h: 4.0, long_background: false, earliest_h: 0.0, left: None, barred: 0, switches_left: 6, disturb_left: 4, attended: false };
+    let input = |accounts| Input { accounts, panes: std::slice::from_ref(&pane), young: [0.0; 2], window_full: marspot_agent::quota::KAPPA_FABLE, pi: 0.5, fleet_left: l2::FLEET_PER_DAY, notices_left: l2::NOTICES_PER_HOUR, stale_feed: false, limits: Limits::STEADY };
+    let mut a = [acct(1, 0.4, 0.4, 100.0, true), acct(2, 0.6, 0.0, 120.0, true), acct(3, 0.6, 0.0, 120.0, false)];
+    a[0].spare = 0.0;
+    // then P2 closes and P3 opens: the switch to P2 is ended
+    let mut b = a.clone();
+    b[1].q.open = false;
+    b[2].q.open = true;
+    let mut st = Standing::default();
+    l2::pass::full(&mut st, &input(&a), 1, NOW);
+    assert_eq!(st.committed(NOW).map(|s| s.to).collect::<Vec<_>>(), vec![2]);
+    let a = b;
+    let at = NOW + 100;
+    let r = l2::pass::full(&mut st, &input(&a), 2, at);
+    assert_eq!(r.ended.cancelled, vec![(10, "target fails a filter")]);
+    assert!(st.pinned_h(10, at).is_some());
+    assert!(r.plan.switches.iter().any(|s| s.sid == 10 && s.order == 0 && s.t_open == 0.0), "the pass plans 10 again at once: {:?}", r.plan.switches);
+    let mut log = Vec::new();
+    let w = super::watches(&r.plan, &input(&a), &r.ended, at, &mut Deadlines::default(), &mut log);
+    assert!(w.iter().all(|w| w.sid != 10), "{w:?}");
+}
