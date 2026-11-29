@@ -125,7 +125,7 @@ impl HelperService for Service {
         let mode = launch::mode_of(a.mode.as_deref());
         let boxed = (a.isolation == Isolation::Container).then(|| container::check(a, named, &cwd)).transpose()?;
         let (account, stop_at) = match &boxed {
-            Some(b) => (b.account.clone(), None),
+            Some(b) => (b.account.clone(), b.stop_at),
             None => launch::pick_account(a.agent, a.profile, a.model.as_deref(), launch::want_of(a, named))?,
         };
         if a.profile.is_some() {

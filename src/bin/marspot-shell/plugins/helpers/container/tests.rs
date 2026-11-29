@@ -34,6 +34,7 @@ pub(super) fn ready(agent: AgentKind, home: &Path) -> Ready {
         docker: PathBuf::from("/usr/local/bin/docker"),
         image_there: true,
         account: Account { n: 2, home: home.into() },
+        stop_at: None,
         binds: creds::of(agent, home).unwrap(),
         cwd: "/Users/someone/proj".into(),
         login: match agent {

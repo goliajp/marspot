@@ -91,8 +91,9 @@ pub(super) fn of(agent: AgentKind, home: &Path) -> Result<Vec<Bind>, Reject> {
 }
 
 /// The account for a gemini or kimi helper among those whose login can
-/// be mounted, and that login; `named` as for [`super::login::pick`].
-pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, named: bool) -> Result<(Account, Vec<Bind>), Reject> {
+/// be mounted, that login, and the reading it stops at there; `want` as
+/// for [`super::login::pick`], over a helper's default budget.
+pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: for_helpers::Want) -> Result<(Account, Vec<Bind>, Option<f64>), Reject> {
     let mut homes = handoff::profiles(agent_of(agent));
     let mut why = none(match asked {
         Some(n) => format!("{} has no account P{n} on this machine", agent.as_str()),
@@ -109,16 +110,17 @@ pub(super) fn pick(agent: AgentKind, asked: Option<u8>, model: Option<&str>, nam
         }
     }
     let Some((first, _)) = usable.first() else { return Err(why) };
-    let n = if asked.is_some() {
-        first.n
+    let (n, stop_at) = if asked.is_some() {
+        (first.n, want.stop_at)
     } else {
-        match for_helpers::pick_among(agent_of(agent), usable.iter().map(|(a, _)| (a.n, a.home.clone())).collect(), model, for_helpers::Want::new(for_helpers::HELPER_HOURS, named)) {
-            Pick::Account(a) => a.number,
+        let want = for_helpers::Want { hours: for_helpers::HELPER_HOURS, ..want };
+        match for_helpers::pick_among(agent_of(agent), usable.iter().map(|(a, _)| (a.n, a.home.clone())).collect(), model, want) {
+            Pick::Account(a) => (a.number, a.stop_at),
             Pick::NoAccount(r) => {
                 let (what, when) = (model.unwrap_or("the default model"), for_helpers::recoveries_text(&r));
                 return Err(none(format!("every {} account with a login refuses {what}; they take work again: {when}", agent.as_str())));
             }
         }
     };
-    usable.into_iter().find(|(a, _)| a.n == n).ok_or(why)
+    usable.into_iter().find(|(a, _)| a.n == n).map(|(a, b)| (a, b, stop_at)).ok_or(why)
 }

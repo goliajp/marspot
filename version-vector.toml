@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1009"  # pidtree::NODEV: a process with no controlling terminal is told by NODEV, not 0
+shell   = "0.7.1010"  # a container helper gets the stop on its model's reading a host helper would
 core    = "0.12.831"  # pidtree::NODEV: a process with no controlling terminal is told by NODEV, not 0
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

@@ -9,6 +9,7 @@ use super::super::notify::Stop;
 use super::super::table::Event;
 use super::super::tests::{shared_at, temp};
 use super::tests::{boxed, written};
+use crate::plugins::usage::for_helpers::Want;
 use super::*;
 
 const ACCESS_SIG: &str = "ACCESS-SIG-0123";
@@ -284,7 +285,7 @@ fn container_codex_default_home_is_an_account() {
     let mut env = marspot_term::test_env::EnvGuard::new();
     env.set("HOME", dir.display().to_string());
     let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let (a, l) = login::pick(AgentKind::Codex, None, None, true, 30, until).unwrap_or_else(|r| panic!("{}", r.message));
+    let (a, l, _) = login::pick(AgentKind::Codex, None, None, Want::new(0.5, true), 30, until).unwrap_or_else(|r| panic!("{}", r.message));
     assert_eq!((a.n, a.home.clone()), (0, dir.join(".codex")));
     assert!(l.expires_at().is_some());
     assert!(login::of_label(AgentKind::Codex, &a.label()).is_some(), "found again by its label");
