@@ -1,7 +1,10 @@
 //! The planner's class plan over Claude's accounts, in shadow: worked
 //! out when its inputs change (an account's reading or stored resets,
 //! the hourly forecast) and logged as `sched.level1` when the line
-//! changes.  Nothing decides by it yet.
+//! changes; per account reserve/spare (`sched.level1.acct`), prices
+//! (`sched.level1.price`) and the demand scenarios (`sched.level1.scen`)
+//! each on their own line, logged when it changes.  Nothing decides by
+//! it yet.
 //!
 //! Demand is the forecast's 24-hour fleet level per class, Fable's
 //! floored by the readings' slope; before the forecast has a level, the
@@ -9,13 +12,14 @@
 //! plan is not worked out again at every scan.  The reserve is taken at
 //! the forecast's highest six-hour Fable bucket, never below the level.
 //! No Claude account reports a five-hour reading, so no account is
-//! closed for an interval.
+//! closed for an interval.  The low and high scenarios are the level
+//! times the forecast's fleet band, its default before a forecast.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
 use marspot_agent::sched::forecast::Forecast;
-use marspot_agent::sched::level1::{self, Level1, Offer, World};
+use marspot_agent::sched::level1::{self, Band, Level1, Offer, World};
 
 use super::allocation_inputs::AccountIn;
 use super::allocation_view::View;
@@ -24,10 +28,15 @@ use crate::plugins::allocation::{KAPPA_FABLE, Quant};
 /// A fallback rate is rounded to this, weeks an hour.
 const ROUND: f64 = 0.001;
 
+/// The plan's lines: the class plan, per account reserve/spare and
+/// prices, the demand scenarios.
+pub(super) const TAGS: [&str; 4] = ["sched.level1", "sched.level1.acct", "sched.level1.price", "sched.level1.scen"];
+
 #[derive(Default)]
 pub(super) struct ClassPlan {
     key: Option<u64>,
-    said: String,
+    /// The last line logged under each of `TAGS`.
+    said: [String; 4],
     last_pi: Option<f64>,
     /// The inputs and the plan last worked out, for level 2.
     last: Option<(Inputs, Level1)>,
@@ -41,6 +50,7 @@ pub(super) struct Inputs {
     pub demand: [f64; 2],
     pub prudent: f64,
     pub buckets: Vec<f64>,
+    pub band: Band,
 }
 
 /// The inputs from the scan's accounts and view, the forecast last
@@ -56,6 +66,7 @@ pub(super) fn inputs(accounts: &[AccountIn], view: &View, forecast: Option<&Fore
         demand,
         prudent: a_hi.max(demand[0]),
         buckets: forecast.map(|f| f.fleet[0].buckets.clone()).unwrap_or_default(),
+        band: forecast.map_or(Band::DEFAULT, |f| Band { lo: f.fleet.each_ref().map(|c| c.band.lo), hi: f.fleet.each_ref().map(|c| c.band.hi) }),
     }
 }
 
@@ -78,12 +89,13 @@ impl ClassPlan {
         self.last.as_ref()
     }
 
-    /// One scan: the line when the inputs changed and the plan's line with them.
-    pub(super) fn scan(&mut self, accounts: &[AccountIn], view: &View, forecast: Option<&Forecast>, slope_f: f64, now: i64) -> Option<String> {
+    /// One scan: when the inputs changed, each of the plan's two lines
+    /// (tag, text) that changed with them.
+    pub(super) fn scan(&mut self, accounts: &[AccountIn], view: &View, forecast: Option<&Forecast>, slope_f: f64, now: i64) -> Vec<(&'static str, String)> {
         let i = inputs(accounts, view, forecast, slope_f, now);
         let key = key(accounts, forecast, &i);
         if i.accounts.is_empty() || self.key == Some(key) {
-            return None;
+            return Vec::new();
         }
         self.key = Some(key);
         let w = World {
@@ -96,15 +108,19 @@ impl ClassPlan {
             closures: &[],
             last_pi: self.last_pi,
         };
-        let plan = level1::plan(&w);
+        let plan = level1::plan_in(&w, i.band);
         self.last_pi = Some(plan.pi);
         let ids: Vec<u8> = i.accounts.iter().map(|q| q.id).collect();
-        let line = plan.line(&ids);
+        let lines = [plan.line(), plan.acct_line(&ids), plan.price_line(&ids), plan.scen.as_ref().map_or_else(String::new, |s| s.line(&ids))];
         self.last = Some((i, plan));
-        (line != self.said).then(|| {
-            self.said = line.clone();
-            line
-        })
+        let mut out = Vec::new();
+        for ((tag, line), said) in TAGS.into_iter().zip(lines).zip(&mut self.said) {
+            if line != *said {
+                *said = line.clone();
+                out.push((tag, line));
+            }
+        }
+        out
     }
 }
 

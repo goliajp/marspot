@@ -10,7 +10,7 @@ use super::tests::{KAPPA, Rng, q, random_accounts, world};
 use super::*;
 
 /// A residual graph with edge lists.
-struct Net {
+pub(super) struct Net {
     head: Vec<Vec<usize>>,
     to: Vec<usize>,
     cap: Vec<f64>,
@@ -65,7 +65,7 @@ impl Net {
 
 /// `(restricted served, plain served)` at the optimum; `closed(account,
 /// hour)` closes an account.
-fn optimum(accounts: &[Quant], demand: [f64; 2], step: f64, closed: &dyn Fn(usize, f64) -> bool) -> (f64, f64) {
+pub(super) fn optimum(accounts: &[Quant], demand: [f64; 2], step: f64, closed: &dyn Fn(usize, f64) -> bool) -> (f64, f64) {
     // supply: (account, restricted, from, to, amount)
     let mut items = Vec::new();
     for (a, x) in accounts.iter().enumerate() {

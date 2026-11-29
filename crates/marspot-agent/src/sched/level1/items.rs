@@ -35,9 +35,10 @@ impl Item {
         Item { acct, restricted, reserve: false, pre, from, to, amount }
     }
 
-    /// Lapses inside the horizon if left.
+    /// Lapses inside the horizon if left.  Renewed supply never does: an
+    /// account renewed by now gets a week from now, to the horizon's end.
     pub(super) fn lapses(&self) -> bool {
-        self.to <= H1
+        self.pre && self.to <= H1
     }
 }
 
