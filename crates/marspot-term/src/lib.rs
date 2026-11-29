@@ -78,6 +78,7 @@ pub mod grid_shm;
 pub mod input_core;
 pub mod key_text;
 pub mod language;
+pub mod kept_panes;
 pub mod layout;
 pub mod parser;
 pub mod owner;

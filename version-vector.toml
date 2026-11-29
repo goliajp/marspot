@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1016"  # the state table's lookups move to a file of their own; it lists the kept panes' files
+shell   = "0.7.1017"  # pane.keep: a pane is put in kept-panes.tsv or taken out; pane.close of a kept pane takes it out
 core    = "0.12.832"  # a pane given a name over the control socket is drawn under that name
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)

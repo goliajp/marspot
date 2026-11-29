@@ -48,6 +48,8 @@ pub fn print(op: &Op, v: &Value) {
             }
         }
         Op::Resize { .. } | Op::Place { .. } | Op::Parent { .. } | Op::Close { .. } => println!("ok"),
+        Op::Keep(k) if k.off => println!("{} is kept no longer", s(v, "name")),
+        Op::Keep(_) => println!("{} is kept: {} in {}", s(v, "name"), s(v, "agent"), s(v, "cwd")),
         Op::Name { .. } => println!("{} is now {} (id {})", s(v, "was"), s(v, "name"), n(v, "id")),
         Op::HelperStart(_) | Op::HelperList { .. } | Op::HelperStop(_) => super::cli_helper::print(op, v),
         Op::ProcStop(_) => super::cli_proc::print(v),
@@ -59,7 +61,7 @@ fn list(v: &Value) {
     println!("{:>6}  {:<24}  {:<12}  {:<10}  {:<7}  directory", "id", "name", "state", "where", "agent");
     for p in v.get("panes").map(Value::arr).unwrap_or(&[]) {
         let mut state = s(p, "state").to_string();
-        for flag in ["detached", "dormant", "shadow"] {
+        for flag in ["detached", "dormant", "shadow", "kept"] {
             if p.get(flag).and_then(Value::bool) == Some(true) {
                 state = format!("{state},{flag}");
             }

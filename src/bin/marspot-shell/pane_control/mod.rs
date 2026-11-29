@@ -36,6 +36,7 @@ mod limits;
 pub(crate) mod mainloop;
 pub(crate) mod names;
 mod ops_input;
+mod ops_keep;
 mod ops_name;
 mod ops_pane;
 mod ops_parent;
@@ -245,18 +246,6 @@ impl Hub {
 
     pub(crate) fn reload_config(&self) {
         *self.config.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(config::Config::load());
-    }
-
-    fn open_windows(&self) -> Arc<Vec<usize>> {
-        Arc::clone(&self.open_windows.read().unwrap_or_else(|p| p.into_inner()))
-    }
-
-    pub(crate) fn publish_open_windows(&self, mut open: Vec<usize>) {
-        open.sort_unstable();
-        let mut cur = self.open_windows.write().unwrap_or_else(|p| p.into_inner());
-        if **cur != open {
-            *cur = Arc::new(open);
-        }
     }
 
     pub(crate) fn publish_panes(&self, views: panes::PaneViews) {

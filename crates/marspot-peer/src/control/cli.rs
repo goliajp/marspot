@@ -25,6 +25,10 @@ pub const USAGE: &str = "usage:
   marspot-peer pane close PANE
   marspot-peer pane set PANE --name NAME   (a name of its own: letters, digits, . _ -, at most 32;
                                            --name '' names it by its directory again)
+  marspot-peer pane keep PANE [--agent claude|codex|gemini|kimi] [--model M] [--profile N]
+                         (opened again in its directory and its agent started when it is gone;
+                         the agent it runs now unless --agent; closing the pane stops keeping it)
+  marspot-peer pane keep --off PANE
   marspot-peer pane audit [-n N]
 any of them takes --json for the answer as the app sent it, and -h / --help for this;
 words after the first word of a text, task or command are taken as they are;
@@ -109,6 +113,7 @@ pub fn parse_cmd(args: &[String]) -> Result<(Op, bool), Stop> {
         "send" => Spec { flags: &["--json", "--no-enter", "--force"], values: &[], whole_after: Some(2), text_after: None },
         "keys" | "place" => Spec::flags(&["--json", "--force"]),
         "parent" => Spec::flags(&["--json", "--top"]),
+        "keep" => Spec { flags: &["--json", "--off"], values: &["--agent", "--model", "--profile"], whole_after: None, text_after: None },
         "set" => Spec { flags: &["--json"], values: &["--name"], whole_after: None, text_after: None },
         // options stop at the command's first word: the rest is the command's own
         "run" => Spec { flags: &["--json", "--force"], values: &["--timeout"], whole_after: Some(2), text_after: None },
@@ -184,6 +189,7 @@ fn op(sub: &str, a: &Args) -> Result<Op, Stop> {
             [target] => Op::Close { target: target.clone() },
             _ => return Err(Stop::Usage(String::new())),
         },
+        "keep" => super::cli_keep::op(a)?,
         "set" => match (&words[..], a.value("--name")) {
             ([target], Some(n)) if n.is_empty() => Op::Name { target: target.clone(), name: None },
             ([target], Some(n)) => Op::Name { target: target.clone(), name: Some(checked_name(n)?) },

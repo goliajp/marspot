@@ -191,7 +191,7 @@ fn type_once_at_prompt(conn: &mut Conn, ctx: &Ctx, sid: u64, cmd: &str) {
 }
 
 pub(super) fn close(conn: &mut Conn, ctx: &Ctx, t: &str) -> Result<Value, Reject> {
-    close_as(conn, ctx, target(ctx, t)?, false)
+    target(ctx, t).and_then(|sid| close_as(conn, ctx, sid, false).inspect(|_| super::ops_keep::closed(sid)))
 }
 
 /// [`close`] of a child pane by its id; with `shadow_only`, refused by

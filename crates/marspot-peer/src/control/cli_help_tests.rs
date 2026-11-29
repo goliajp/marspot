@@ -41,6 +41,7 @@ const LINES: &[&str] = &[
     "pane parent spg",
     "pane close spg",
     "pane set spg",
+    "pane keep spg",
     "pane audit",
     "helper",
     "helper start --agent codex",

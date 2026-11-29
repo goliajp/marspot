@@ -28,6 +28,7 @@ pub(super) fn list(conn: &Conn, ctx: &Ctx) -> Value {
     let cells = panes::cells();
     let open = conn.hub.open_windows();
     let table = marspot_peer::panes::live(&marspot_peer::peers::live_entries());
+    let kept: std::collections::HashSet<u64> = marspot_term::kept_panes::read().iter().filter_map(|k| k.sid).collect();
     let agent_of = |code: Option<u16>| {
         table.iter().find(|p| p.code.is_some() && p.code == code).and_then(|p| p.agent.clone()).map_or(Value::Null, Value::from)
     };
@@ -51,6 +52,7 @@ pub(super) fn list(conn: &Conn, ctx: &Ctx) -> Value {
             ("state", view.map_or("unknown", |v| v.state.as_str()).into()),
             ("dormant", view.is_some_and(|v| v.dormant).into()),
             ("busy", view.and_then(|v| v.busy).map_or(Value::Null, Value::from)),
+            ("kept", kept.contains(&sid).into()),
         ])
     };
     let live: std::collections::HashSet<u64> = ctx.obs.live().map(|s| s.entry.id).collect();

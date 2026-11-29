@@ -89,6 +89,8 @@ fn pane_control_every_request_round_trips() {
         Op::Close { target: "x".into() },
         Op::Name { target: "x".into(), name: Some("cto".into()) },
         Op::Name { target: "x".into(), name: None },
+        Op::Keep(KeepArgs { target: "x".into(), off: false, agent: Some(AgentKind::Kimi), profile: Some(2), model: Some("kimi-code/k3".into()) }),
+        Op::Keep(KeepArgs { target: "x".into(), off: true, agent: None, profile: None, model: None }),
         Op::Audit { limit: 7 },
         Op::HelperList { all: true },
         Op::HelperStop(HelperStop::All),

@@ -20,6 +20,20 @@ fn pane_control_cli_names_a_pane_and_refuses_a_bad_name() {
 }
 
 #[test]
+fn pane_control_cli_keeps_a_pane_and_stops_keeping_it() {
+    use crate::control::{AgentKind, KeepArgs};
+    assert_eq!(
+        p("keep cto --agent claude --model claude-fable-5-2 --profile 3"),
+        Ok(Op::Keep(KeepArgs { target: "cto".into(), off: false, agent: Some(AgentKind::Claude), profile: Some(3), model: Some("claude-fable-5-2".into()) }))
+    );
+    assert_eq!(p("keep --off cto"), Ok(Op::Keep(KeepArgs { target: "cto".into(), off: true, agent: None, profile: None, model: None })));
+    assert!(p("keep --off cto --agent codex").is_err());
+    assert!(p("keep cto --agent vim").is_err());
+    assert!(p("keep cto --profile 999").is_err());
+    assert!(p("keep").is_err());
+}
+
+#[test]
 fn pane_control_cli_reads_every_subcommand() {
     assert_eq!(p("list"), Ok(Op::List));
     assert_eq!(

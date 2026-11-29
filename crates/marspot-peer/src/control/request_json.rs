@@ -96,6 +96,7 @@ impl Request {
                 put(&mut a, "parent", parent.as_deref().map_or(Value::Null, Value::from));
             }
             Op::Close { target } => put(&mut a, "target", target.as_str()),
+            Op::Keep(k) => a = super::pane::keep_json(k),
             Op::Name { target, name } => {
                 put(&mut a, "target", target.as_str());
                 put(&mut a, "name", name.as_deref().unwrap_or(""));
