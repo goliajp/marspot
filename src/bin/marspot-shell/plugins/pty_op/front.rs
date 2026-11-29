@@ -79,6 +79,10 @@ pub fn program_in_front(shell: i32, pred: fn(&pidtree::ProcRow) -> bool) -> Opti
     None
 }
 
+/// The kernel's `e_tdev` for a process with no controlling terminal:
+/// `NODEV`, `(dev_t)-1` in `<sys/param.h>`, as the unsigned field holds it.
+const NODEV: u32 = u32::MAX;
+
 /// The local-mode flags (`c_lflag`) of `shell`'s terminal now; None when
 /// the shell is gone, has no terminal, or its settings cannot be read.
 ///
@@ -94,7 +98,7 @@ pub fn local_flags(shell: i32) -> Option<libc::tcflag_t> {
         fn devname_r(dev: libc::dev_t, kind: libc::mode_t, buf: *mut libc::c_char, len: libc::c_int) -> *mut libc::c_char;
     }
     let dev = pidtree::proc_row(shell)?.tty_dev;
-    if dev == 0 {
+    if dev == NODEV {
         return None;
     }
     let mut buf = [0 as libc::c_char; 64];
@@ -219,5 +223,27 @@ pub(crate) mod tests {
         let _ = sh.wait();
         assert!(on, "a fresh terminal turns ^C into a signal");
         assert!(off, "`stty -isig` is seen");
+    }
+
+    #[test]
+    fn a_process_with_no_terminal_reads_as_unknown() {
+        use std::os::unix::process::CommandExt;
+        let mut cmd = std::process::Command::new("/bin/sleep");
+        cmd.arg("30").stdin(std::process::Stdio::null());
+        // SAFETY: setsid is async-signal-safe
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setsid();
+                Ok(())
+            });
+        }
+        let mut child = cmd.spawn().unwrap();
+        let pid = child.id() as i32;
+        let dev = wait_for(|| pidtree::proc_row(pid).is_some_and(|r| r.comm == "sleep")).then(|| pidtree::proc_row(pid).map(|r| r.tty_dev));
+        let flags = local_flags(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(dev, Some(Some(NODEV)), "a new session has no controlling terminal");
+        assert_eq!(flags, None);
     }
 }

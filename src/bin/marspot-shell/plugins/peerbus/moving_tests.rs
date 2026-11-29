@@ -271,3 +271,6 @@ fn a_grandchild_at_work_holds_the_move_and_a_stranger_does_not() {
     loaded.push(t("Y", Some("T"), None));
     assert!(running_descendant(&loaded, "T"), "a child with no status counts as working");
 }
+
+#[path = "turn_heard_tests.rs"]
+mod turn_heard_tests;

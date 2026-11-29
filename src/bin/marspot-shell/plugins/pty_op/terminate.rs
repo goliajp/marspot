@@ -187,9 +187,15 @@ impl OpRunner {
         };
         if let Some(why) = skip {
             let lflag = flags.map_or_else(|| "unknown".into(), |f| format!("{f:#x}"));
-            host.log(LogLevel::Info, &format!("{}.quit_skipped", self.op.name), &format!("pane {sid} pid {} reason={why} lflag={lflag}", target.pid));
+            let msg = format!("pane {sid} pid {} keys=skipped reason={why} lflag={lflag}", target.pid);
+            host.log(LogLevel::Info, &format!("{}.quit_skipped", self.op.name), &msg);
             return Asked::Skipped(why);
         }
+        // the flags are read here and the keys meet the line discipline
+        // only after the trip through the session process; a program that
+        // turns ISIG back on in between (codex starting to exit) gets them
+        // as a SIGINT.  Nothing on this side can close that window, and
+        // the signal path still follows if the program outlives it
         match self.type_into(host, Typed::Bytes(&q.keys)) {
             Ok(()) => Asked::Typed(elapsed),
             Err(why) => Asked::NotInFront(why.replace(' ', "_")),
@@ -205,18 +211,19 @@ impl OpRunner {
             (Some(_), false) => Some(signal_word(signal)),
             (None, _) => None,
         };
+        let keys = match &e.asked {
+            Asked::Typed(_) => "keys=sent".to_string(),
+            Asked::Skipped(why) => format!("keys=skipped reason={why}"),
+            Asked::NotInFront(why) => format!("keys=not_typed reason={why}"),
+            Asked::NoKeys => "keys=none".to_string(),
+        };
         let path = match (&e.asked, sent) {
-            (Asked::Skipped(why), Some(sig)) => format!("signal reason={why} signal={sig}"),
-            (Asked::Skipped(why), None) => format!("gone reason={why}"),
-            (_, Some(sig)) => sig,
-            (Asked::Typed(_), None) => "quit".into(),
-            (_, None) => "gone".into(),
+            (_, Some(sig)) => format!("signal {keys} signal={sig}"),
+            (Asked::Typed(_), None) => format!("quit {keys}"),
+            (_, None) => format!("gone {keys}"),
         };
         let status = exit_watch::describe(e.watch.as_mut().and_then(ExitWatch::status));
-        let mut line = format!("pane {sid} path={path} exit={status} after_ms={}", elapsed.as_millis());
-        if let Asked::NotInFront(why) = &e.asked {
-            line.push_str(&format!(" quit_not_typed={why}"));
-        }
+        let line = format!("pane {sid} path={path} exit={status} after_ms={}", elapsed.as_millis());
         e.watch = None;
         host.log(LogLevel::Info, &format!("{}.ended", self.op.name), &line);
         // We took it down, so we own what it left switched on.  Mouse

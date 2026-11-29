@@ -50,13 +50,13 @@ fn draft_shown(sid: u64, what: &str) {
 
 #[test]
 fn a_refresh_ends_codex_with_its_own_quit_and_carries_the_draft() {
-    refresh_carrying_the_draft(false, "path=quit exit=0");
+    refresh_carrying_the_draft(false, "path=quit keys=sent exit=0");
 }
 
 #[test]
 fn a_refresh_mid_turn_signals_codex_without_the_keys_and_carries_the_draft() {
     // the stand-in exits 143 on SIGTERM, and 0 on the keys
-    refresh_carrying_the_draft(true, "path=signal reason=busy signal=sigterm exit=143");
+    refresh_carrying_the_draft(true, "path=signal keys=skipped reason=busy signal=sigterm exit=143");
 }
 
 /// A refresh of a stand-in holding a draft, with peerbus saying a turn

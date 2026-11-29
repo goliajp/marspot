@@ -203,7 +203,7 @@ impl Worker {
         // to it, so this goes now, not when the binding does
         self.unsubscribe(&home, &thread);
         if let Some(b) = self.bindings.get_mut(&sid) {
-            b.subscribed = false;
+            b.stop_hearing();
         }
         self.moves.go_on.insert(sid, (codex, Instant::now()));
         let released = self.watch_release(sid, &home, &thread);

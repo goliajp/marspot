@@ -221,7 +221,7 @@ const QUIT_WAIT: Duration = Duration::from_secs(10);
 /// A turn is running on pane `sid`'s thread, as peerbus last heard: the
 /// keys would only bring up codex's "task is still running" choice, so
 /// the signal goes without the wait.
-pub(super) fn turn_running(sid: u64, codex: pidtree::ProcId) -> bool {
+pub(in crate::plugins) fn turn_running(sid: u64, codex: pidtree::ProcId) -> bool {
     crate::plugins::peerbus::threads().get(&sid).is_some_and(|v| v.codex == codex && v.turn_running)
 }
 
