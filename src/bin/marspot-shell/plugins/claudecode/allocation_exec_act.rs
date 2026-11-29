@@ -6,7 +6,6 @@ use std::collections::HashMap;
 
 use marspot_agent::sched::level2::evidence::{self, Source};
 use marspot_agent::sched::level2::exec::{self, Boundary, Watched, Would};
-use marspot_agent::sched::level2::exec_gate::UNATTENDED_PER_DAY;
 use marspot_agent::sched::level2::ladder::Scope;
 use marspot_agent::sched::level2::{FableGuard, Limits};
 
@@ -65,11 +64,11 @@ impl Exec {
     }
 
     #[allow(clippy::too_many_arguments)] // one decision and what it acts on
-    pub(super) fn act(&mut self, a: &mut Allocation, p: &PaneIn, w: &Watch, b: &Boundary, attended: bool, hold: Hold, would: Would, log: &mut Vec<(&'static str, String)>) -> Option<Order> {
+    pub(super) fn act(&mut self, a: &mut Allocation, p: &PaneIn, w: &Watch, b: &Boundary, attended: bool, hold: Hold, would: Would, day_cap: usize, log: &mut Vec<(&'static str, String)>) -> Option<Order> {
         let now = b.at;
         if self.ladder.executes() == Some(Scope::Unattended) {
             let today = self.done.iter().filter(|d| now - d.at < DAY_S).count() + self.pending.len() + self.landing.len();
-            if attended || today >= UNATTENDED_PER_DAY as usize {
+            if attended || today >= day_cap {
                 // a session already told is told the switch is not coming
                 if self.noticed.get(&w.sid).is_some_and(|n| n.sent) {
                     let why = if attended { "attended" } else { "day_cap" };

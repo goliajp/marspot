@@ -14,7 +14,7 @@
 //! rehearsing, so the switch after it is rehearsed too; none of these
 //! is carried into a live step.  From C it acts: a switch is handed to
 //! the main thread as an order (at C only for panes nobody is at, at
-//! most four a day), a notice or a word to carry on goes to the
+//! most the profile's fleet switches a day), a notice or a word to carry on goes to the
 //! session's inbox, and every switch and notice is checked against the
 //! five rollback conditions.  At E, under strict protection, the waits
 //! the plan would impose are rehearsed, and one that would hold an
@@ -268,7 +268,7 @@ impl Exec {
             let would = exec::decide(&watched, &b, s.lim);
             if dry {
                 self.rehearse(a, p, w, &watched, &b, would, s.lim, log);
-            } else if let Some(o) = self.act(a, p, w, &b, attended, hold, would, log) {
+            } else if let Some(o) = self.act(a, p, w, &b, attended, hold, would, s.lim.fleet_per_day, log) {
                 orders.push(o);
             }
         }

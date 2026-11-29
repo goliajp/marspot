@@ -5,9 +5,9 @@
 /// Would-switch records the dry run needs, and how many of them notices.
 pub const DRY_RECORDS: u32 = 10;
 pub const DRY_NOTICES: u32 = 3;
-/// Switches a day while only unattended panes are switched, and how
-/// many done without a rollback open every pane.
-pub const UNATTENDED_PER_DAY: u32 = 4;
+/// Switches done without a rollback while only unattended panes are
+/// switched (as many a day as the profile lets the fleet) that open
+/// every pane.
 pub const UNATTENDED_DONE: u32 = 8;
 /// A switched pane works again within this, seconds.
 pub const RESUME_S: i64 = 120;

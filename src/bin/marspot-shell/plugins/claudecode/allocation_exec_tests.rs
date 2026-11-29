@@ -205,26 +205,26 @@ fn allocation_exec_with_switching_not_live_neither_advances_nor_orders() {
 }
 
 #[test]
-fn allocation_exec_c_switches_only_unattended_panes_and_four_a_day() {
+fn allocation_exec_c_switches_only_unattended_panes_up_to_the_profiles_fleet_day() {
     let r = root("scope");
-    let mut a = Allocation::new(events_dir(&r));
-    let mut x = exec_at(&r, at(Step::C), Step::E);
-    let mut log = Vec::new();
+    let (mut a, mut x, mut log) = (Allocation::new(events_dir(&r)), exec_at(&r, at(Step::C), Step::E), Vec::new());
     scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
     // someone is at the pane: at C nothing is switched
     assert!(scan(&mut x, &mut a, &snap(NOW + 10, &[(441, 3, true)]), &quiet(true), &[watch()], &mut log).is_empty());
     // at D it would be, were the user not in it; at C it is once they left
     let o = scan(&mut x, &mut a, &snap(NOW + 20, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
     assert_eq!(o, vec![Order { sid: 441, from: 3, to: 7, kind: Kind::Short, noticed: false }]);
-    // five resting panes, four orders
-    let mut y = exec_at(&r, at(Step::C), Step::E);
+    // five resting panes: five orders under balanced, four where the fleet takes four a day
     let sids = [1u64, 2, 3, 4, 5];
     let panes: Vec<(u64, u8, bool)> = sids.iter().map(|s| (*s, 3, true)).collect();
     let holds: HashMap<u64, Hold> = sids.iter().map(|s| (*s, hold(false, false))).collect();
     let ws: Vec<Watch> = sids.iter().map(|s| watch_of(*s)).collect();
-    scan(&mut y, &mut a, &snap(NOW + 60, &panes), &holds, &ws, &mut log);
-    let o = scan(&mut y, &mut a, &snap(NOW + 130, &panes), &holds, &ws, &mut log);
-    assert_eq!(o.len(), 4, "{o:?}");
+    for (lim, n) in [(Limits::BALANCED, 5), (Limits { fleet_per_day: 4, ..Limits::BALANCED }, 4)] {
+        let (mut y, mut b) = (exec_at(&r, at(Step::C), Step::E), Allocation::new(events_dir(&r.join(format!("cap{n}")))));
+        let sc = Scan { watches: &ws, lim: &lim, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+        y.step(&mut b, &snap(NOW + 60, &panes), &holds, &sc, &mut log);
+        assert_eq!(y.step(&mut b, &snap(NOW + 130, &panes), &holds, &sc, &mut log).len(), n);
+    }
     let _ = fs::remove_dir_all(&r);
 }
 
