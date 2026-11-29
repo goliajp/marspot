@@ -56,8 +56,12 @@ pub(super) struct PanePlan {
     calib: Calib,
     calib_q: Vec<Quant>,
     calib_asked: Vec<f64>,
-    /// Refusals of the last day: when, and whether the plan foresaw it.
-    refusals: VecDeque<(i64, bool)>,
+    /// Refusals of the last day: when, whether the plan foresaw it, and
+    /// the pane.
+    refusals: VecDeque<(i64, bool, u64)>,
+    /// When a refused pane's switch came after its refusal, a notice
+    /// already running: foreseen, but late.
+    late: VecDeque<i64>,
     refused_seen: HashMap<u64, i64>,
     /// Panes the last plan foresaw a refusal or held a switch for.
     foreseen: Vec<u64>,
@@ -87,6 +91,7 @@ impl PanePlan {
             calib_q: Vec::new(),
             calib_asked: Vec::new(),
             refusals: VecDeque::new(),
+            late: VecDeque::new(),
             refused_seen: HashMap::new(),
             foreseen: Vec::new(),
             kept_said: HashMap::new(),
@@ -193,8 +198,9 @@ impl PanePlan {
             Some(Verdict::Adopted { changed }) if *changed > 0 || prev == 0 => {
                 let today = today(a, view);
                 let lim: &Limits = &input.limits;
-                self.refusals.retain(|(at, _)| now - at < DAY_S);
+                self.refusals.retain(|(at, _, _)| now - at < DAY_S);
                 let fore = self.refusals.iter().filter(|x| x.1).count();
+                self.late.retain(|at| now - at < DAY_S);
                 let said = Said {
                     trigger: why,
                     id: self.standing.id,
@@ -203,6 +209,7 @@ impl PanePlan {
                     fleet: (lim.fleet_per_day - b.fleet_left.min(lim.fleet_per_day), lim.fleet_per_day),
                     notices: (0, lim.notices_per_hour),
                     refusals: (fore, self.refusals.len() - fore),
+                    late: self.late.len(),
                     today: &today,
                 };
                 log.push(("sched.plan", r.plan.line(input, &said)));

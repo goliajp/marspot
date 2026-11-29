@@ -108,8 +108,6 @@ pub(in crate::plugins) fn best_profile(rooms: &[(u8, Room)], current: u8, model:
 #[path = "refused_move.rs"]
 mod refused_move;
 pub(in crate::plugins) use refused_move::{hold_for, next_move, Move, Situation};
-#[cfg(test)]
-pub(in crate::plugins) use refused_move::TOOL_HOLD_MAX;
 
 #[cfg(test)]
 mod tests {
@@ -143,10 +141,6 @@ mod tests {
         let r = vec![(1, logged_out), (5, fable_spent_but_open(5_000))];
         let s = Situation { current: 4, needs_model: Some("opus-5-5"), ..situation(&r) };
         assert_eq!(next_move(&s), Move::To(5), "not P1, whose renewal is nearer");
-    }
-
-    fn fable_refusal(at: i64) -> Refusal {
-        Refusal { at, model: "fable".into(), logged_out: false, window: Window::Week }
     }
 
     /// An account can be at 7% of its week and still be shut out of
@@ -280,71 +274,23 @@ mod tests {
             needs_model: None,
             rooms,
             current: 1,
-            tool_executing: false,
-            work_running: false,
             moves_this_episode: 0,
             since_last_move: None,
             last_target: None,
-            stranded_for: None,
-            warned: false,
-            background_refused: None,
         }
     }
 
-    /// Background agents hold a refused pane only while they can get
-    /// an answer from its account.
+    /// Nothing that runs in a refused pane holds it any more: the move
+    /// is told a minute ahead (`refused_timed`).  Fable left nowhere
+    /// still keeps a Fable pane where it is.
     #[test]
-    fn background_work_the_account_refuses_does_not_hold_the_pane() {
+    fn nothing_running_holds_a_refused_pane_only_where_it_can_go_counts() {
         let out_of_fable = room(0.10, 0.50, 100, &[("fable", 1.0)]);
         let r = vec![(1, out_of_fable.clone()), (2, room(0.10, 0.20, 900, &[("fable", 0.2)]))];
-        let fable = Refusal { model: "fable-5-2".into(), ..fable_refusal(2_000) };
-        let opus = Refusal { model: "opus-5-5".into(), ..fable_refusal(2_000) };
-        let busy = || Situation { needs_model: Some("fable-5-2"), work_running: true, ..situation(&r) };
-
-        // an agent was refused Fable, and this account is out of Fable
-        let s = Situation { background_refused: Some(&fable), ..busy() };
-        assert_eq!(next_move(&s), Move::To(2));
-
-        // no agent reported a refusal: the work is taken to be running
-        assert_eq!(next_move(&busy()), Move::Hold("work is in flight here"));
-
-        // refused on a model this account still serves: other agents
-        // there can go on
-        let s = Situation { background_refused: Some(&opus), ..busy() };
-        assert_eq!(next_move(&s), Move::Hold("work is in flight here"));
-
-        // a refusal that names no model is about the account's own
-        // windows, which here have room
-        let unnamed = Refusal { model: String::new(), ..fable_refusal(2_000) };
-        let s = Situation { background_refused: Some(&unnamed), ..busy() };
-        assert_eq!(next_move(&s), Move::Hold("work is in flight here"));
-
-        // a command in the foreground holds the pane whatever its agents met
-        let s = Situation { tool_executing: true, background_refused: Some(&fable), ..busy() };
-        assert_eq!(next_move(&s), Move::Hold("a tool is running here"));
-
-        // nowhere with Fable left: it stays, for the reason it always did
+        let fable = || Situation { needs_model: Some("fable-5-2"), ..situation(&r) };
+        assert_eq!(next_move(&fable()), Move::To(2));
         let shut = vec![(1, out_of_fable.clone()), (2, out_of_fable)];
-        let s = Situation { rooms: &shut, background_refused: Some(&fable), ..busy() };
-        assert_eq!(next_move(&s), Move::Hold("every account is out"));
-    }
-
-    /// An account one step from full is not out: a pane there with
-    /// work in the background is held, whatever an agent reported.
-    #[test]
-    fn a_nearly_spent_account_still_holds_a_pane_for_its_background_work() {
-        let r = vec![
-            (1, room(0.10, 0.99, 100, &[("fable", 0.99)])),
-            (2, room(0.10, 0.20, 900, &[("fable", 0.2)])),
-        ];
-        let fable = Refusal { model: "fable-5-2".into(), ..fable_refusal(2_000) };
-        let s = Situation {
-            needs_model: Some("fable-5-2"),
-            work_running: true,
-            background_refused: Some(&fable),
-            ..situation(&r)
-        };
-        assert_eq!(next_move(&s), Move::Hold("work is in flight here"));
+        assert_eq!(next_move(&Situation { rooms: &shut, ..fable() }), Move::Hold("every account is out"));
     }
 
     /// The whole policy, as a table.
@@ -354,45 +300,6 @@ mod tests {
 
         // Nearest renewal wins, not most left.
         assert_eq!(next_move(&situation(&r)), Move::To(3));
-
-        // Not while it is in the middle of something.
-        let s = Situation { tool_executing: true, ..situation(&r) };
-        assert_eq!(next_move(&s), Move::Hold("a tool is running here"));
-
-        // Nor while something of its own runs in the background -- for
-        // the same while, and then it goes: a loop polling for a file
-        // held a spent pane for half an hour.
-        let s = Situation { work_running: true, ..situation(&r) };
-        assert_eq!(next_move(&s), Move::Hold("work is in flight here"));
-        let s = Situation {
-            work_running: true,
-            stranded_for: Some(Duration::from_secs(299)),
-            ..situation(&r)
-        };
-        assert_eq!(next_move(&s), Move::Hold("work is in flight here"), "just under five minutes");
-        let s = Situation {
-            work_running: true,
-            stranded_for: Some(Duration::from_secs(301)),
-            ..situation(&r)
-        };
-        assert_eq!(next_move(&s), Move::To(3), "past five minutes");
-
-        // Told in time, it does not wait on its background work at all;
-        // a command in the foreground still holds it until it ends.
-        let s = Situation { work_running: true, warned: true, ..situation(&r) };
-        assert_eq!(next_move(&s), Move::To(3), "warned: background work does not hold");
-        let s = Situation { tool_executing: true, work_running: true, warned: true, ..situation(&r) };
-        assert_eq!(next_move(&s), Move::Hold("a tool is running here"));
-
-        // But that hold is not forever.  A CLI parked until its window
-        // reopens reads exactly like a running tool, and held one pane
-        // for nine hours before this bound existed.
-        let s = Situation {
-            tool_executing: true,
-            stranded_for: Some(Duration::from_secs(301)),
-            ..situation(&r)
-        };
-        assert_eq!(next_move(&s), Move::To(3));
 
         // A move already made, and the pane is not there yet: wait
         // for it to land rather than start a second resume on top of

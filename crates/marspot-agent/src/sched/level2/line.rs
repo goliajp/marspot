@@ -39,6 +39,9 @@ pub struct Said<'a> {
     pub notices: (usize, usize),
     /// Refusals in the last day the plan foresaw and did not.
     pub refusals: (usize, usize),
+    /// Of the foreseen, those whose switch came after the refusal: the
+    /// third number of `refusals_24h`.
+    pub late: usize,
     /// Today's rule's would-be moves: pane, account.
     pub today: &'a [(u64, u8)],
 }
@@ -84,13 +87,14 @@ impl Plan {
         let agree = s.today.iter().filter(|(sid, to)| self.switches.iter().any(|w| w.sid == *sid && w.order == 0 && w.to == *to)).count();
         let _ = write!(
             out,
-            " fleet={}/{} notices_h={}/{} refusals_24h={}/{} foreseen={} today={} agree={agree}/{} active={} sims={} charge={}",
+            " fleet={}/{} notices_h={}/{} refusals_24h={}/{}/{} foreseen={} today={} agree={agree}/{} active={} sims={} charge={}",
             s.fleet.0,
             s.fleet.1,
             s.notices.0,
             s.notices.1,
             s.refusals.0,
             s.refusals.1,
+            s.late,
             self.refusals.len(),
             if today.is_empty() { "-".to_string() } else { today.join(",") },
             s.today.len(),

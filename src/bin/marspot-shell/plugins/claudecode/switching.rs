@@ -7,6 +7,8 @@ use super::fable_need::Judged;
 
 #[path = "refused_choice.rs"]
 pub(super) mod refused_choice;
+#[path = "refused_timed.rs"]
+mod refused_timed;
 #[path = "switching_persist.rs"]
 mod persist;
 
@@ -47,12 +49,6 @@ impl ClaudecodePlugin {
         // about a profile: a pane pinned to a model can be shut out of
         // an account whose week is fine, and a pane that has just been
         // refused knows something the feed has not collected yet.
-        let is_out = |profile: u8, model: Option<&str>, refusal: Option<&quota::Refusal>| -> bool {
-            rooms
-                .iter()
-                .find(|(p, _)| *p == profile)
-                .is_some_and(|(_, r)| r.refused_for_now(model, refusal))
-        };
         // However the pane got where it is -- by hand, by a move, or
         // started there -- one rule: what it is running against what its
         // profile has left for that model.
@@ -64,14 +60,7 @@ impl ClaudecodePlugin {
         // Judged as Fable, its background agents' refusal of Fable
         // under this claude is its own: the account may read Unknown,
         // and then only a refusal says it is out.
-        let out_for = |sid: u64, meta: &BindMeta, model: Option<&str>| -> bool {
-            let agent = result
-                .agent_refused
-                .get(&sid)
-                .filter(|r| quota::needs_fable(model) && quota::needs_fable(Some(&r.model)));
-            is_out(meta.profile_num, model, meta.refused_at.as_ref())
-                || agent.is_some_and(|r| is_out(meta.profile_num, model, Some(r)))
-        };
+        let out_for = |sid: u64, meta: &BindMeta, model: Option<&str>| allocation_inputs::out_of(&rooms, meta, model, result.agent_refused.get(&sid));
         // Forget what was tried for a pane that is out of trouble —
         // but not for one that is merely between bindings.  A cycle
         // kills the CLI and the scan cannot bind the pane again until
@@ -82,14 +71,9 @@ impl ClaudecodePlugin {
         // 2026-09-29: three cycles in 40 seconds).
         self.fable_need.retain(&result.sessions_seen, rooms::unix_now());
         let marks = &self.fable_need;
-        self.stranded.retain(|sid, _| {
-            if !result.sessions_seen.contains(sid) {
-                return false;
-            }
-            match result.new_meta.get(sid) {
-                Some(m) => out_for(*sid, m, judged(*sid, marks.marked(*sid))),
-                None => true,
-            }
+        self.stranded.retain(|sid, t| {
+            let Some(m) = result.new_meta.get(sid) else { return result.sessions_seen.contains(sid) };
+            result.sessions_seen.contains(sid) && (out_for(*sid, m, judged(*sid, marks.marked(*sid))) || refused_timed::released(host, t, *sid, m))
         });
         let mut plan = self.plan_pass(result, &rooms, usage, judged, out_for);
         self.say_short(host, &plan);
@@ -179,6 +163,7 @@ impl ClaudecodePlugin {
             let model = as_judged.map(str::to_string);
             self.move_off_refused(host, sid, &mut plan, &mut view, meta, result, choice, Judged { model, for_fable });
         }
+        allocation_exec::refusing(self.stranded.iter().filter(|(_, t)| t.told.is_some()).map(|(sid, _)| *sid));
         self.persist_heads_up(host);
         self.persist_fable_need(host);
     }
@@ -216,86 +201,94 @@ impl ClaudecodePlugin {
         choice: CliChoice,
         judged: Judged,
     ) {
-        // One question, answered from structure: is a command of the
-        // user's running here now — then leave the pane alone until it
-        // ends, because moving kills the process and the command.
-        //
-        // There used to be a second question — was this pane working,
-        // so should it be told to carry on.  It is gone: the sentence
-        // goes to every pane that is moved.  The reading
-        // was wrong half the time in the direction that costs the
-        // most: of six panes moved in silence on 2026-09-30, three had
-        // a turn killed mid-flight by the very refusal that triggered
-        // the move.  They look idle because they are: the CLI printed
-        // its error, closed the turn, and the transcript's last record
-        // is a finished one.  Nothing in the structure separates
-        // "finished" from "cut off" after the fact.
-        //
-        // To a pane that was idle it costs one line: it asks the
-        // session to continue *if* something was interrupted.
-        let tool_executing = matches!(result.new_activity.get(&sid), Some(CcActivity::ToolPending { executing: true }));
         let needs_model = judged.room_model(plan.rooms(), meta.profile_num, result.new_models.get(&sid));
-        // The idle policy's rule too: a process of its own under claude
-        // (unknown counts as one) is work a move would kill.
-        let work_running = result.new_vetoes.get(&sid).is_none_or(|v| v.0);
-        let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(meta.profile_num));
         let helper = result.helpers.is_helper(sid);
         let class = allocation_view::class_of_judged(needs_model.as_deref());
         let from = meta.profile_num;
-        let r = refused_choice::Refused { sid, meta: &meta, needs_model: needs_model.as_deref(), class, helper, tool_executing, work_running, warned };
-        let (decision, inputs) = self.refused_choice(plan, view, result, &r);
-        match decision {
+        let r = refused_choice::Refused { sid, meta: &meta, needs_model: needs_model.as_deref(), class, helper };
+        let (decision, inputs) = self.refused_choice(plan, view, &r);
+        let gone = |to: u8| plan.rooms().iter().find(|(n, _)| *n == to).is_none_or(|(_, room)| room.refused_for(needs_model.as_deref()));
+        let tally = self.stranded.entry(sid).or_default();
+        let target = match refused_timed::steer(host, tally, sid, from, meta.refused_at.as_ref().map(|x| x.at), decision, gone) {
             quota::Move::Hold(why) => {
-                let tally = self.stranded.entry(sid).or_default();
+                refused_timed::held(host, tally, sid, &meta, why);
                 if tally.hold_said != Some(why) {
                     tally.hold_said = Some(why);
                     let (event, line) = judged.hold_line(sid, meta.profile_num, why);
                     host.log(LogLevel::Info, event, &line);
                 }
+                return;
             }
-            quota::Move::To(target) => {
-                let fable_word = judged.for_fable.then(|| self.fable_need.word(sid, meta.profile_num, target)).flatten();
-                let told_fable = fable_word.is_some();
-                // told once per refusal: moved again with nothing new
-                // refused, it goes for what the feed reads
-                let because = match (judged.for_fable, told_fable) {
-                    (true, true) => ": it was refused Fable",
-                    (true, false) => ": the usage feed shows its Fable spent",
-                    (false, _) => "",
-                };
-                host.log(LogLevel::Info, "quota.moving", &format!("sid={sid} P{from} → P{target}{because}"));
-                // the move ends what runs under claude; the session is
-                // told, or it waits on background shells that are gone.
-                // A pane moved for the Fable it was refused hears which
-                // request to start again, whatever else it was told
-                let word = match (fable_word, warned, work_running) {
-                    (Some(said), _, true) => heads_up::after_ended_work(&said),
-                    (Some(said), _, false) => said,
-                    (None, true, _) => heads_up::after_warned_move(work_running),
-                    (None, false, true) => heads_up::after_ended_work(&resume_word()),
-                    (None, false, false) => resume_word(),
-                };
-                if self.start_profile_cycle_to(host, sid, meta, target, Some(word), choice) {
-                    if told_fable {
-                        self.fable_need.told(sid);
-                    }
-                    self.moved_at.insert(sid, Instant::now());
-                    plan.place(target, needs_model.as_deref(), plan.speed_of(sid));
-                    // a helper is counted where it went by the helpers' tally
-                    if !helper {
-                        view.placed(sid, target);
-                    }
-                    self.record_moved(host, sid, from, target, class, if helper { "helper" } else { "out" }, inputs.as_ref(), None);
-                    let tally = self.stranded.entry(sid).or_default();
-                    tally.moves += 1;
-                    tally.last_target = Some(target);
-                    if helper {
-                        let at = rooms::unix_now();
-                        with_helpers::account_changed(with_helpers::AccountChanged { sid, agent: "claude", from, to: target, at });
-                    }
-                }
+            quota::Move::To(target) => target,
+        };
+        match refused_timed::go(host, tally, sid, from, target, meta.claude.pid) {
+            refused_timed::Go::Now => {}
+            refused_timed::Go::Not => return,
+            refused_timed::Go::Told => {
+                // told and on its way: the choices after it count it there
+                plan.place(target, needs_model.as_deref(), plan.speed_of(sid));
+                if !helper { view.placed(sid, target) }
+                return;
             }
         }
+        let (word, told_fable) = self.refused_move_word(host, sid, from, target, result, &judged);
+        if !self.start_profile_cycle_to(host, sid, meta.clone(), target, Some(word), choice) {
+            refused_timed::failed(host, self.stranded.entry(sid).or_default(), sid, &meta);
+            return;
+        }
+        if told_fable {
+            self.fable_need.told(sid);
+        }
+        self.moved_at.insert(sid, Instant::now());
+        plan.place(target, needs_model.as_deref(), plan.speed_of(sid));
+        // a helper is counted where it went by the helpers' tally
+        if !helper {
+            view.placed(sid, target);
+        }
+        self.record_moved(host, sid, from, target, class, if helper { "helper" } else { "out" }, inputs.as_ref(), None);
+        let tally = self.stranded.entry(sid).or_default();
+        tally.moves += 1;
+        tally.last_target = Some(target);
+        (tally.told, tally.switch_failed) = (None, 0);
+        if helper {
+            let at = rooms::unix_now();
+            with_helpers::account_changed(with_helpers::AccountChanged { sid, agent: "claude", from, to: target, at });
+        }
+    }
+
+    /// The `quota.moving` line of a refused pane's move from `from` to
+    /// `target`, logged with what runs, and the word typed after it; true
+    /// when that word answers the Fable it was refused.
+    fn refused_move_word(&mut self, host: &dyn PluginHost, sid: u64, from: u8, target: u8, result: &ScanResult, judged: &Judged) -> (String, bool) {
+        // what runs is only logged, as the cost of the move a minute after its notice
+        let tool_executing = matches!(result.new_activity.get(&sid), Some(CcActivity::ToolPending { executing: true }));
+        // a process of its own under claude (unknown counts as one) ends with the move
+        let work_running = result.new_vetoes.get(&sid).is_none_or(|v| v.0);
+        let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));
+        let fable_word = judged.for_fable.then(|| self.fable_need.word(sid, from, target)).flatten();
+        let told_fable = fable_word.is_some();
+        // told once per refusal: moved again with nothing new
+        // refused, it goes for what the feed reads
+        let because = match (judged.for_fable, told_fable) {
+            (true, true) => ": it was refused Fable",
+            (true, false) => ": the usage feed shows its Fable spent",
+            (false, _) => "",
+        };
+        let turn = !matches!(result.new_activity.get(&sid), Some(CcActivity::AwaitingUser));
+        let running = refused_timed::running_word(tool_executing, work_running, turn, result.helpers.has_helpers(sid), sid);
+        host.log(LogLevel::Info, "quota.moving", &format!("sid={sid} P{from} → P{target}{because} {running}"));
+        // the move ends what runs under claude; the session is
+        // told, or it waits on background shells that are gone.
+        // A pane moved for the Fable it was refused hears which
+        // request to start again, whatever else it was told
+        let word = match (fable_word, warned, work_running) {
+            (Some(said), _, true) => heads_up::after_ended_work(&said),
+            (Some(said), _, false) => said,
+            (None, true, _) => heads_up::after_warned_move(work_running),
+            (None, false, true) => heads_up::after_ended_work(&resume_word()),
+            (None, false, false) => resume_word(),
+        };
+        (word, told_fable)
     }
 
     /// A resting-pane move aimed at a profile the pane is not bound to

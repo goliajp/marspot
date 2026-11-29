@@ -7,7 +7,7 @@ use super::*;
 const H: i64 = 3600;
 
 fn ok(sid: u64, at: i64) -> Done {
-    Done { sid, at, resumed_at: Some(at + 30), turn_running: false, live_unnoticed: false }
+    Done { sid, at, resumed_at: Some(at + 30), noticed_at: Some(at - 60) }
 }
 
 /// A ladder walked to `to` on passing streams, at `t` seconds.
@@ -161,7 +161,7 @@ fn sched_ladder_each_rollback_at_c_d_and_e_goes_back_to_the_dry_run_for_good() {
     let cases: [(Vec<Done>, Vec<(i64, bool)>, u32, Rollback); 5] = [
         (vec![Done { resumed_at: None, ..ok(1, now - RESUME_S - 1) }], vec![], 0, Rollback::NoResume),
         (vec![ok(1, 0), ok(1, H)], vec![], 0, Rollback::TwiceInStay),
-        (vec![Done { live_unnoticed: true, ..ok(1, 0) }], vec![], 0, Rollback::Unsafe),
+        (vec![Done { noticed_at: None, ..ok(1, 0) }], vec![], 0, Rollback::Unsafe),
         (vec![ok(1, 0)], vec![], 2, Rollback::Refusals),
         (vec![ok(1, 0)], vec![(0, false)], 0, Rollback::Unanswered),
     ];
@@ -181,9 +181,9 @@ fn sched_ladder_each_rollback_at_c_d_and_e_goes_back_to_the_dry_run_for_good() {
             assert_eq!((l.step, l.rolled, l.dry, l.reset_at), (Step::B, None, 0, now + 100));
         }
     }
-    // a turn running at the switch is unsafe too
+    // a notice delivered less than a minute before the switch is unsafe too
     let mut l = walked(Step::C);
-    let c = l.check(&[Done { turn_running: true, ..ok(1, 0) }], stay, &[], 0, 100).unwrap();
+    let c = l.check(&[Done { noticed_at: Some(-59), ..ok(1, 0) }], stay, &[], 0, 100).unwrap();
     assert_eq!(c.why, Some(Why::Exec(Rollback::Unsafe)));
     // before C nothing is checked
     let mut l = walked(Step::B);

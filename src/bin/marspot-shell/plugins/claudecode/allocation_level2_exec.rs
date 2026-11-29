@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use marspot_agent::sched::calib::Closed;
-use marspot_agent::sched::level2::exec::{Deadlines, Watched};
+use marspot_agent::sched::level2::exec::{Deadlines, NOTICE_S, TYPED_MAX_S, Watched};
 use marspot_agent::sched::level2::{FableGuard, Input, Limits, Plan};
 
 use super::super::allocation_adapter::Allocation;
@@ -50,13 +50,29 @@ impl PanePlan {
     pub(in crate::plugins::claudecode) fn execute(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, setting_live: bool, reset: Option<i64>) -> (Vec<Order>, bool, Vec<(&'static str, String)>) {
         let mut log = Vec::new();
         let now = snap.now;
-        let unforeseen = self.refusals.iter().filter(|(at, foreseen)| !foreseen && now - at < DAY_S).count() as u32;
+        let unforeseen = self.refusals.iter().filter(|(at, foreseen, _)| !foreseen && now - at < DAY_S).count() as u32;
         let refused = std::mem::take(&mut self.run.refused_now);
         let r = &mut self.run;
         let scan = Scan { watches: &r.watch, lim: &r.limits, unforeseen, refused: &refused, waits: &r.waits, setting_live, reset, full: self.full };
         let orders = r.exec.step(a, snap, holds, &scan, &mut log);
         for sid in &self.run.exec.cancelled {
             self.standing.pin(*sid, now);
+        }
+        // `late` is a share of the foreseen refusals: as recorded at the
+        // refusal, not by a plan made after it
+        let foreseen = |sid: &u64| self.refusals.iter().rev().find(|r| r.2 == *sid).is_some_and(|r| r.1);
+        for _ in self.run.exec.handed.now.iter().filter(|sid| foreseen(sid)) {
+            if self.late.len() >= REFUSALS_CAP {
+                self.late.pop_front();
+            }
+            self.late.push_back(now);
+        }
+        // a switch is made a fixed time after its notice, which a window
+        // shorter than that would call missed first; only one that will be made
+        let live = self.run.exec.live();
+        let soon = self.run.watch.iter().filter(|w| live && w.w.open_at > now).map(|w| (w.sid, w.to, w.w.open_at + NOTICE_S + TYPED_MAX_S));
+        for (sid, to, until) in self.run.exec.told_until().into_iter().chain(soon) {
+            self.standing.hold_until(sid, to, until);
         }
         (orders, self.run.exec.live(), log)
     }
@@ -78,7 +94,7 @@ impl PanePlan {
             if self.refusals.len() >= REFUSALS_CAP {
                 self.refusals.pop_front();
             }
-            self.refusals.push_back((snap.now, self.foreseen.contains(&p.sid)));
+            self.refusals.push_back((snap.now, self.foreseen.contains(&p.sid), p.sid));
         }
         self.refused_seen.retain(|sid, _| snap.live.contains(sid));
         any

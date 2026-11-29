@@ -1,10 +1,12 @@
 use std::fs;
+use std::sync::atomic::Ordering;
 
 use marspot_agent::sched::level2::Limits;
+use marspot_agent::sched::level2::exec::{NOTICE_S, TYPED_MAX_S, TYPED_QUIET_S};
 use marspot_agent::sched::level2::ladder::{Step, Why};
 
 use super::super::allocation_adapter::events_dir;
-use super::super::allocation_inputs::AccountIn;
+use super::super::allocation_inputs::{AccountIn, PaneIn};
 use super::*;
 use crate::plugins::allocation::Class;
 
@@ -12,6 +14,8 @@ use crate::plugins::allocation::Class;
 mod rollback;
 #[path = "allocation_exec_restart_tests.rs"]
 mod restart;
+#[path = "allocation_exec_timed_tests.rs"]
+mod timed_tests;
 
 const NOW: i64 = 1_795_716_000;
 
@@ -32,34 +36,15 @@ fn watch_of(sid: u64) -> Watch {
     Watch { sid, from: 3, to: 7, w }
 }
 
-fn watch() -> Watch {
-    watch_of(441)
-}
+fn watch() -> Watch { watch_of(441) }
 
-/// A pane with long background work that a switch now would end, its
-/// deadline so near that the drain notice goes at `NOW + 5`.
-fn busy_watch() -> Watch {
-    let mut w = watch();
-    w.w.long_background = true;
-    w.w.dead_at = NOW + 5 + exec::NOTICE_S + i64::from(Limits::BALANCED.notice_wait_min) * 60;
-    w
-}
+fn hold(focus: bool, child: bool) -> Hold { Hold { child: Some(child), timer: Some(false), helpers: false, focus, claude_pid: 0, typed_at: None } }
 
-fn hold(focus: bool, child: bool) -> Hold {
-    Hold { child: Some(child), timer: Some(false), helpers: false, focus, claude_pid: 0 }
-}
+fn quiet(focus: bool) -> HashMap<u64, Hold> { HashMap::from([(441, hold(focus, false))]) }
 
-fn quiet(focus: bool) -> HashMap<u64, Hold> {
-    HashMap::from([(441, hold(focus, false))])
-}
+fn working() -> HashMap<u64, Hold> { HashMap::from([(441, Hold { helpers: true, ..hold(false, true) })]) }
 
-fn working() -> HashMap<u64, Hold> {
-    HashMap::from([(441, hold(false, true))])
-}
-
-fn at(step: Step) -> Ladder {
-    Ladder { step, ..Ladder::default() }
-}
+fn at(step: Step) -> Ladder { Ladder { step, ..Ladder::default() } }
 
 /// An executor whose ladder may go as high as `top`, with `ladder`.
 fn exec_at(r: &Path, ladder: Ladder, top: Step) -> Exec {
@@ -69,58 +54,67 @@ fn exec_at(r: &Path, ladder: Ladder, top: Step) -> Exec {
     x
 }
 
-/// One scan under balanced with switching live.
+/// The inbox took every notice sent so far (a test pane has no inbox).
+fn deliver(x: &Exec) {
+    for n in x.noticed.values() {
+        n.delivered.store(true, Ordering::Relaxed);
+    }
+}
+
+/// One scan under balanced with switching live; every notice it sends
+/// is delivered.
 fn scan(x: &mut Exec, a: &mut Allocation, s: &Snapshot, holds: &HashMap<u64, Hold>, w: &[Watch], log: &mut Vec<(&'static str, String)>) -> Vec<Order> {
     let sc = Scan { watches: w, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
-    x.step(a, s, holds, &sc, log)
+    let o = x.step(a, s, holds, &sc, log);
+    deliver(x);
+    o
 }
 
 fn events(a: &Allocation, kind: &str) -> Vec<super::super::allocation_events::Event> {
     a.events.read_since(NOW - 10, NOW + 7 * 86_400).into_iter().filter(|e| e.kind == kind).collect()
 }
 
+fn order(noticed_at: i64) -> Order { Order { sid: 441, from: 3, to: 7, noticed_at: Some(noticed_at) } }
+
 #[test]
-fn allocation_exec_shadow_a_and_b_rehearse_order_nothing_and_count_for_a_and_c() {
+fn allocation_exec_shadow_a_and_b_rehearse_a_notice_then_a_switch_and_count_the_pair() {
     let r = root("dry");
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, Ladder::default(), LADDER_MAX);
     let mut log = Vec::new();
-    let resting = snap(NOW, &[(441, 3, true)]);
-    assert!(scan(&mut x, &mut a, &resting, &quiet(false), &[watch()], &mut log).is_empty());
+    assert!(scan(&mut x, &mut a, &snap(NOW, &[(441, 3, false)]), &working(), &[watch()], &mut log).is_empty());
     assert!(log.iter().any(|(t, l)| *t == "sched.gate" && l.starts_with("step=shadow ")), "{log:?}");
-    // ten seconds into the rest: a short boundary, since a clean rest
-    // before the deadline is unlikely at 0.09 an hour; shadow rehearses it
-    for t in [1, 10, 20] {
-        assert!(scan(&mut x, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log).is_empty(), "a dry run orders nothing");
+    for t in [1, 30, NOTICE_S, NOTICE_S + 10] {
+        assert!(scan(&mut x, &mut a, &snap(NOW + t, &[(441, 3, false)]), &working(), &[watch()], &mut log).is_empty(), "a dry run orders nothing");
     }
     let rec: Vec<_> = a.events.read_since(NOW - 10, NOW + 100).into_iter().filter(|e| e.kind.starts_with("would_")).collect();
-    assert_eq!(rec.len(), 1, "one record per decision: {rec:?}");
-    assert!(rec[0].kind == "would_switch" && rec[0].detail.starts_with("to=P7 decided=switch:short "), "{rec:?}");
-    assert_eq!(exec::replay(&rec[0].detail), Some(true));
-    assert_eq!((x.ladder.dry, x.ladder.dry_mismatch, x.ladder.route_run, x.ladder.ev_dry), (1, 0, 1, 1), "one count toward c and one toward a");
-    assert!(log.iter().any(|(t, l)| *t == "sched.gate.evidence" && l.starts_with("kind=dry verdict=good why=clean run=1/20 sid=441 to=P7 ")), "{log:?}");
-    // the ladder is kept across a restart
+    assert_eq!(rec.len(), 2, "one record per decision: {rec:?}");
+    assert!(rec[0].kind == "would_notify" && rec[0].at == NOW && rec[0].detail.starts_with("to=P7 decided=notify "), "{rec:?}");
+    // the switch a minute after the notice, over a turn, work and helpers
+    assert!(rec[1].kind == "would_switch" && rec[1].at == NOW + NOTICE_S && rec[1].detail.starts_with("to=P7 decided=switch "), "{rec:?}");
+    assert!(rec[1].detail.ends_with(" running=tasks=0/oldest_s=-/child=1/helpers=1/turn=1"), "{rec:?}");
+    assert!(rec.iter().all(|e| exec::replay(&e.detail) == Some(true)));
+    assert_eq!((x.ladder.dry, x.ladder.dry_notices, x.ladder.dry_mismatch, x.ladder.route_run, x.ladder.ev_dry), (1, 1, 0, 1, 1), "the pair counts once toward c and once toward a");
+    assert!(log.iter().any(|(t, l)| *t == "sched.gate.evidence" && l.starts_with("kind=dry verdict=good why=delivered run=1/20 sid=441 to=P7 decided=switch")), "{log:?}");
+    // the ladder is kept across a restart, and the same switch, still
+    // watched, is neither written nor counted again
     let mut again = Exec::load(&r, NOW);
     assert_eq!(again.ladder, x.ladder);
-    // and the same committed switch, still watched after the restart, is
-    // neither written nor counted again
     let mut a = Allocation::new(events_dir(&r));
-    for t in [30, 40] {
+    for t in [NOTICE_S + 30, NOTICE_S + 40] {
         assert!(scan(&mut again, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log).is_empty());
     }
-    let rec: Vec<_> = a.events.read_since(NOW - 10, NOW + 700).into_iter().filter(|e| e.kind.starts_with("would_")).collect();
-    assert_eq!(rec.len(), 1, "{rec:?}");
+    assert_eq!(a.events.read_since(NOW - 10, NOW + 700).into_iter().filter(|e| e.kind.starts_with("would_")).count(), 2);
     assert_eq!((again.ladder.dry, again.ladder.route_run, again.ladder.ev_dry), (1, 1, 1));
     let _ = fs::remove_dir_all(&r);
-    // at A and B the table places and the executor still only rehearses
     for step in [Step::A, Step::B] {
         let r = root(&format!("dry-{}", step.word()));
         let mut a = Allocation::new(events_dir(&r));
         let mut y = exec_at(&r, at(step), LADDER_MAX);
-        for t in [1, 10, 20] {
+        for t in [0, 10, NOTICE_S] {
             assert!(scan(&mut y, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log).is_empty(), "{step:?} orders nothing");
         }
-        assert_eq!(y.ladder.dry, 1, "{step:?}");
+        assert_eq!((y.ladder.dry, y.ladder.dry_notices), (1, 1), "{step:?}");
         let _ = fs::remove_dir_all(&r);
     }
 }
@@ -149,33 +143,29 @@ fn allocation_exec_judges_a_held_decision_from_the_readings_after_it() {
 }
 
 #[test]
-fn allocation_exec_counts_only_rehearsed_switches_and_opens_c_up_to_its_cap() {
+fn allocation_exec_opens_c_on_enough_pairs_up_to_its_cap() {
     let r = root("count");
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, at(Step::B), LADDER_MAX);
     let mut log = Vec::new();
-    // a pane at work with long background work: a drain notice, then
-    // the switch at the first boundary with nothing live
-    scan(&mut x, &mut a, &snap(NOW + 5, &[(441, 3, true)]), &working(), &[busy_watch()], &mut log);
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, false)]), &working(), &[watch()], &mut log);
     assert_eq!(events(&a, "would_notify").len(), 1);
-    assert_eq!((x.ladder.dry, x.ladder.dry_notices), (0, 0), "a notice is not a switch");
-    scan(&mut x, &mut a, &snap(NOW + 600, &[(441, 3, true)]), &quiet(false), &[busy_watch()], &mut log);
-    let sw = events(&a, "would_switch");
-    assert!(sw.len() == 1 && sw[0].detail.contains("decided=switch:drain"), "{sw:?}");
+    assert_eq!((x.ladder.dry, x.ladder.dry_notices), (0, 0), "a notice alone is not a pair");
+    scan(&mut x, &mut a, &snap(NOW + NOTICE_S - 1, &[(441, 3, false)]), &working(), &[watch()], &mut log);
+    assert!(events(&a, "would_switch").is_empty(), "inside the minute");
+    scan(&mut x, &mut a, &snap(NOW + NOTICE_S, &[(441, 3, false)]), &working(), &[watch()], &mut log);
     assert_eq!((x.ladder.dry, x.ladder.dry_notices), (1, 1));
-    // enough records do not open c above a cap at b
+    // enough pairs do not open c above a cap at b
     x.ladder.dry = 20;
-    x.ladder.dry_notices = 5;
+    x.ladder.dry_notices = 20;
     x.top = Step::B;
     scan(&mut x, &mut a, &snap(NOW + 700, &[]), &quiet(false), &[], &mut log);
     assert_eq!(x.ladder.step, Step::B);
-    // this build's cap opens c, logged with its counters
     x.top = LADDER_MAX;
     log.clear();
     scan(&mut x, &mut a, &snap(NOW + 710, &[]), &quiet(false), &[], &mut log);
     assert_eq!(x.ladder.step, Step::C);
     assert!(log.iter().any(|(t, l)| *t == "sched.gate.advance" && l.starts_with("step=c from=b ")), "{log:?}");
-    // a kept ladder at any step loads as kept
     x.ladder = at(Step::E);
     x.save(1, &mut log);
     let held = Exec::load(&r, NOW);
@@ -197,9 +187,11 @@ fn allocation_exec_with_switching_not_live_neither_advances_nor_orders() {
     assert_eq!(x.ladder.step, Step::A, "no advance while switching is off");
     x.ladder = at(Step::C);
     let o = x.step(&mut a, &snap(NOW + 4 * 3600, &[(441, 3, true)]), &quiet(false), &off(&[watch()]), &mut log);
-    assert!(o.is_empty() && !x.live(), "no order and today's rule keeps its moves");
-    let o = scan(&mut x, &mut a, &snap(NOW + 4 * 3600 + 10, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
-    assert_eq!(o.len(), 1);
+    assert!(o.is_empty() && !x.live() && events(&a, "told").is_empty(), "no notice, no order, and today's rule keeps its moves");
+    scan(&mut x, &mut a, &snap(NOW + 4 * 3600 + 10, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    assert_eq!(events(&a, "told").len(), 1);
+    let o = scan(&mut x, &mut a, &snap(NOW + 4 * 3600 + 10 + NOTICE_S, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    assert_eq!(o, vec![order(NOW + 4 * 3600 + 10)]);
     assert!(x.live());
     let _ = fs::remove_dir_all(&r);
 }
@@ -207,14 +199,17 @@ fn allocation_exec_with_switching_not_live_neither_advances_nor_orders() {
 #[test]
 fn allocation_exec_c_switches_only_unattended_panes_up_to_the_profiles_fleet_day() {
     let r = root("scope");
-    let (mut a, mut x, mut log) = (Allocation::new(events_dir(&r)), exec_at(&r, at(Step::C), Step::E), Vec::new());
-    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
-    // someone is at the pane: at C nothing is switched
-    assert!(scan(&mut x, &mut a, &snap(NOW + 10, &[(441, 3, true)]), &quiet(true), &[watch()], &mut log).is_empty());
-    // at D it would be, were the user not in it; at C it is once they left
-    let o = scan(&mut x, &mut a, &snap(NOW + 20, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
-    assert_eq!(o, vec![Order { sid: 441, from: 3, to: 7, kind: Kind::Short, noticed: false }]);
-    // five resting panes: five orders under balanced, four where the fleet takes four a day
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    // someone is at the pane: at C it is not even told
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(true), &[watch()], &mut log);
+    assert!(events(&a, "told").is_empty());
+    scan(&mut x, &mut a, &snap(NOW + 10, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    let o = scan(&mut x, &mut a, &snap(NOW + 10 + NOTICE_S, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    assert_eq!(o, vec![order(NOW + 10)]);
+    // five panes: five notices and orders under balanced, four where the
+    // fleet takes four a day, the fifth not even told
     let sids = [1u64, 2, 3, 4, 5];
     let panes: Vec<(u64, u8, bool)> = sids.iter().map(|s| (*s, 3, true)).collect();
     let holds: HashMap<u64, Hold> = sids.iter().map(|s| (*s, hold(false, false))).collect();
@@ -223,7 +218,9 @@ fn allocation_exec_c_switches_only_unattended_panes_up_to_the_profiles_fleet_day
         let (mut y, mut b) = (exec_at(&r, at(Step::C), Step::E), Allocation::new(events_dir(&r.join(format!("cap{n}")))));
         let sc = Scan { watches: &ws, lim: &lim, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
         y.step(&mut b, &snap(NOW + 60, &panes), &holds, &sc, &mut log);
-        assert_eq!(y.step(&mut b, &snap(NOW + 130, &panes), &holds, &sc, &mut log).len(), n);
+        assert_eq!(events(&b, "told").len(), n);
+        deliver(&y);
+        assert_eq!(y.step(&mut b, &snap(NOW + 60 + NOTICE_S, &panes), &holds, &sc, &mut log).len(), n);
     }
     let _ = fs::remove_dir_all(&r);
 }
@@ -232,17 +229,20 @@ fn allocation_exec_c_switches_only_unattended_panes_up_to_the_profiles_fleet_day
 fn allocation_exec_a_notice_rehearsed_at_b_is_not_taken_for_one_sent_at_c() {
     let r = root("leftover");
     let mut a = Allocation::new(events_dir(&r));
-    let mut x = exec_at(&r, Ladder { dry: 9, dry_notices: 3, ..at(Step::B) }, Step::E);
+    let mut x = exec_at(&r, Ladder { dry: 9, dry_notices: 9, ..at(Step::B) }, Step::E);
     let mut log = Vec::new();
-    scan(&mut x, &mut a, &snap(NOW + 5, &[(441, 3, true)]), &working(), &[busy_watch()], &mut log);
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &working(), &[watch()], &mut log);
     assert!(x.noticed.get(&441).is_some_and(|n| !n.sent), "rehearsed only");
-    // a tenth replayed switch elsewhere opens c
+    // a tenth pair elsewhere opens c
     x.ladder.dry = 10;
-    let o = scan(&mut x, &mut a, &snap(NOW + 600, &[(441, 3, true)]), &working(), &[busy_watch()], &mut log);
+    x.ladder.dry_notices = 10;
+    let o = scan(&mut x, &mut a, &snap(NOW + NOTICE_S, &[(441, 3, true)]), &working(), &[watch()], &mut log);
     assert_eq!(x.ladder.step, Step::C);
     assert!(o.is_empty(), "no switch on a notice never sent: {o:?}");
-    assert!(x.noticed.get(&441).is_some_and(|n| n.sent), "the notice is sent now");
+    assert!(x.noticed.get(&441).is_some_and(|n| n.sent && n.at == NOW + NOTICE_S), "the notice is sent now");
     assert_eq!(events(&a, "told").len(), 1);
+    let o = scan(&mut x, &mut a, &snap(NOW + 2 * NOTICE_S, &[(441, 3, true)]), &working(), &[watch()], &mut log);
+    assert_eq!(o, vec![order(NOW + NOTICE_S)]);
     let _ = fs::remove_dir_all(&r);
 }
 
@@ -276,10 +276,9 @@ fn allocation_exec_an_unreadable_gate_holds_until_reset_and_strict_waits_are_reh
 }
 
 #[test]
-fn allocation_exec_notice_texts_name_both_accounts() {
-    let n = say::notice_body(3, 7, Kind::Notice);
-    assert!(n.contains("P3") && n.contains("P7") && n.contains("5 分钟"), "{n}");
-    assert!(say::notice_body(3, 7, Kind::Drain).contains("不要启动新的"));
+fn allocation_exec_notice_texts_name_both_accounts_and_the_minute() {
+    let n = say::notice_body(3, 7);
+    assert!(n.contains("P3") && n.contains("P7") && n.contains("60 秒") && n.contains("保存进度"), "{n}");
     assert!(say::after_switch(3, 7).contains("P7"));
     assert!(!say::carry_on_body().is_empty());
 }

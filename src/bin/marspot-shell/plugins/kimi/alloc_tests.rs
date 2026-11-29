@@ -49,15 +49,10 @@ fn situation(rooms: &[(u8, Room)], current: u8) -> Situation<'_> {
     Situation {
         rooms,
         current,
-        tool_executing: false,
-        work_running: false,
         moves_this_episode: 0,
         since_last_move: None,
-        stranded_for: None,
-        warned: false,
         last_target: None,
         needs_model: None,
-        background_refused: None,
     }
 }
 

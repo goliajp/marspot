@@ -53,7 +53,7 @@ fn view(plugin: &ClaudecodePlugin, r: &mut ScanResult) -> View {
 
 /// A sweep, then the looks the same tick publishes.
 fn tick(plugin: &mut ClaudecodePlugin, host: &FakeHost, result: &mut ScanResult) {
-    sweep(plugin, host, result);
+    sweep_after_notice(plugin, host, result);
     plugin.publish_looks(host, result);
 }
 
@@ -81,7 +81,7 @@ fn helpers_switch_a_helper_is_not_held_back_for_fable_either() {
     let v = view(&plugin, &mut result);
     let rooms = rooms::rooms_for(&[1, 2], &marspot::cc_usage::read().unwrap().accounts, |p| Some(format!("hbh{p}@example")), rooms::unix_now());
     assert_eq!(v.must_move(&rooms, 77, 1, crate::plugins::allocation::Class::Plain).0, Move::To(2));
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "{:?}", host.logged.lock().unwrap());
 }
 
@@ -93,7 +93,7 @@ fn helpers_switch_a_reset_claim_s_pane_is_never_moved() {
     let (_home, host, mut plugin, mut result) = scene("hbr", 76);
     result.helpers = HelperRoles::of_with_claims([(50, 0), (76, 50)], &[], &[50]);
     view(&plugin, &mut result);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert!(host.submitted.lock().unwrap().is_empty(), "{:?}", host.logged.lock().unwrap());
     assert!(host.sent.lock().unwrap().is_empty());
     assert!(!host.logged.lock().unwrap().iter().any(|(e, l)| e.starts_with("quota.") && l.starts_with("sid=76 ")), "{:?}", host.logged.lock().unwrap());
@@ -129,7 +129,7 @@ fn helpers_switch_a_helper_goes_where_the_allocation_sends_it() {
     assert_eq!(v.must_move(&rooms, 78, 1, crate::plugins::allocation::Class::Plain).0, Move::To(3), "the scene: the allocation sends a plain pane to P3");
 
     result.helpers = HelperRoles::of([(50, 0), (78, 50)]);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     let sent = host.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1, "{:?}", host.logged.lock().unwrap());
     assert!(sent[0].1.contains(".claude-profile-3"), "the allocation's choice: {:?}", sent[0].1);

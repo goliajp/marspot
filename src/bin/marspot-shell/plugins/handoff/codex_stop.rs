@@ -68,7 +68,7 @@ fn goal_is_active(answer: &Value) -> bool {
 }
 
 /// `thread/turns/list`'s answer, newest first: the turn in progress.
-fn running_turn(answer: &Value) -> Option<String> {
+pub(crate) fn running_turn(answer: &Value) -> Option<String> {
     let newest = answer.get("data")?.arr().first()?;
     (newest.str_at("status") == Some("inProgress")).then(|| newest.str_at("id").map(str::to_string))?
 }

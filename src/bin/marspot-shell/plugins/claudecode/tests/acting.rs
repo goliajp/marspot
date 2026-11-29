@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "taking_over.rs"]
+mod taking_over;
+
 /// A claude that replaced the one the cycle took down must not get the
 /// resume line typed into its prompt: the cycle checks right before it
 /// types, as the reclaim does.
@@ -28,56 +31,98 @@ fn a_cycle_checks_for_a_claude_right_before_typing() {
     assert_eq!(op.steps[resume].at_shell, Some(4200));
 }
 
-/// The automatic move waits while claude has work of its own running,
-/// whatever the transcript says, and goes once it has none -- or once
-/// the pane has been stranded for as long as a running tool may hold
-/// it: work in the background can outlive any wait.
+/// The automatic move is a timed restart: the first sweep tells the
+/// session it moves in a minute and moves nothing, whatever runs; a
+/// minute later it moves, with work in flight, a tool running or the
+/// process tree unread, and what ran is on the move's line.
 #[test]
-fn a_quota_move_waits_for_work_in_flight() {
+fn a_quota_move_is_told_a_minute_ahead_and_made_whatever_runs() {
     let home = quota_home("inflight");
     let host = FakeHost::new(home.join("state"));
     let sid = 77u64;
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-77"), sid);
-
-    let mut busy = scan_of(sid, CcActivity::AwaitingUser);
+    let mut busy = scan_of(sid, CcActivity::ToolPending { executing: true });
     busy.new_vetoes.insert(sid, (true, false));
     sweep(&mut plugin, &host, &mut busy);
-    assert!(host.submitted.lock().unwrap().is_empty(), "work in flight: not moved");
-    assert_eq!(plugin.stranded.get(&sid).and_then(|s| s.hold_said), Some("work is in flight here"));
-
-    let mut unknown = scan_of(sid, CcActivity::AwaitingUser);
-    unknown.new_vetoes.clear();
-    sweep(&mut plugin, &host, &mut unknown);
-    assert!(host.submitted.lock().unwrap().is_empty(), "not known to be idle: not moved");
-
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
-    assert_eq!(host.submitted.lock().unwrap().len(), 1, "nothing in flight: it moves");
+    assert!(host.submitted.lock().unwrap().is_empty(), "told, not moved yet");
+    let told = plugin.stranded.get(&sid).and_then(|s| s.told);
+    assert!(told.is_some_and(|(to, _)| to == 2), "{told:?}");
+    assert!(host.logged.lock().unwrap().iter().any(|(e, l)| e == "quota.moving.told" && l.contains("P1 → P2 in 60s")));
+    // inside the minute nothing happens and nothing is told again
+    sweep(&mut plugin, &host, &mut busy);
+    assert!(host.submitted.lock().unwrap().is_empty());
+    assert_eq!(plugin.stranded.get(&sid).and_then(|s| s.told), told);
+    pass_notice(&mut plugin);
+    sweep(&mut plugin, &host, &mut busy);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "a minute later it moves, work and tool or not");
+    let moving = host.logged.lock().unwrap().iter().find(|(e, _)| e == "quota.moving").map(|(_, l)| l.clone());
+    assert!(moving.as_deref().is_some_and(|l| l.contains("running=tool=1/work=1/turn=1/helpers=0/tasks=")), "{moving:?}");
+    assert_eq!(plugin.stranded.get(&sid).and_then(|s| s.told), None);
 }
 
+/// A told move whose switch fails to start keeps its notice for one more
+/// try, and is then called off; it is never told again in between.
 #[test]
-fn work_in_the_background_holds_a_spent_pane_only_for_a_while() {
-    let home = quota_home("inflight-bound");
+fn a_quota_move_whose_switch_fails_is_tried_once_more_then_called_off() {
+    let home = quota_home("switch-failed");
+    let host = FakeHost::new(home.join("state"));
+    let sid = 79u64;
+    let mut plugin = stranded_plugin(pane_on_p1(&home, "u-79"), sid);
+    let mut scan = scan_of(sid, CcActivity::AwaitingUser);
+    sweep(&mut plugin, &host, &mut scan);
+    pass_notice(&mut plugin);
+    let told = plugin.stranded.get(&sid).and_then(|s| s.told);
+    // no client to hand the cycle to: the start fails
+    plugin.shelld = None;
+    sweep(&mut plugin, &host, &mut scan);
+    assert_eq!(plugin.stranded.get(&sid).and_then(|s| s.told), told, "the notice stands for one more try");
+    let said = |tag: &str| host.logged.lock().unwrap().iter().filter(|(e, l)| e == tag && l.contains(&format!("sid={sid} "))).count();
+    assert_eq!(said("quota.moving.cancelled"), 0);
+    sweep(&mut plugin, &host, &mut scan);
+    assert!(host.submitted.lock().unwrap().is_empty());
+    assert_eq!(plugin.stranded.get(&sid).and_then(|s| s.told), None);
+    let off = host.logged.lock().unwrap().iter().any(|(e, l)| e == "quota.moving.cancelled" && l.contains("why=switch_failed told=1"));
+    assert!(off, "called off with a word to carry on");
+    assert_eq!(said("quota.moving.told"), 1, "not told again in between");
+    // and not told again on the passes right after: a start that keeps
+    // failing is told every few minutes, not on every pass
+    for _ in 0..3 {
+        sweep(&mut plugin, &host, &mut scan);
+    }
+    assert_eq!(said("quota.moving.told"), 1, "no notice right after the call-off");
+    for tally in plugin.stranded.values_mut() {
+        tally.called_off_at = tally.called_off_at.map(|at| at - 300);
+    }
+    sweep(&mut plugin, &host, &mut scan);
+    assert_eq!(said("quota.moving.told"), 2, "told again once the wait is over");
+    assert_eq!(plugin.stranded.get(&sid).map(|s| s.switch_failed), Some(0));
+}
+
+/// A refusal move whose notice the inbox never took is called off at
+/// its deadline, and no other notice goes out for a while.
+#[test]
+fn a_quota_move_whose_notice_was_not_delivered_is_called_off() {
+    let home = quota_home("undelivered");
     let host = FakeHost::new(home.join("state"));
     let sid = 78u64;
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-78"), sid);
-
-    let mut busy = scan_of(sid, CcActivity::AwaitingUser);
-    busy.new_vetoes.insert(sid, (true, false));
-    sweep(&mut plugin, &host, &mut busy);
-    assert!(host.submitted.lock().unwrap().is_empty(), "held at first");
-
-    let tally = plugin.stranded.get_mut(&sid).expect("stranded");
-    tally.since = std::time::Instant::now() - quota::TOOL_HOLD_MAX - std::time::Duration::from_secs(1);
-    let mut still_busy = scan_of(sid, CcActivity::AwaitingUser);
-    still_busy.new_vetoes.insert(sid, (true, false));
-    sweep(&mut plugin, &host, &mut still_busy);
-    assert_eq!(host.submitted.lock().unwrap().len(), 1, "past the bound it moves, work or not");
+    let mut scan = scan_of(sid, CcActivity::AwaitingUser);
+    sweep(&mut plugin, &host, &mut scan);
+    for tally in plugin.stranded.values_mut() {
+        tally.told = tally.told.map(|(to, at)| (to, at - marspot_agent::sched::level2::exec::NOTICE_S));
+    }
+    sweep(&mut plugin, &host, &mut scan);
+    assert!(host.submitted.lock().unwrap().is_empty(), "no move without a delivered notice");
+    let said = |tag: &str| host.logged.lock().unwrap().iter().filter(|(e, l)| e == tag && l.contains(&format!("sid={sid} "))).count();
+    assert_eq!(said("quota.moving.cancelled"), 1);
+    sweep(&mut plugin, &host, &mut scan);
+    assert_eq!(said("quota.moving.told"), 1, "not told again at once");
 }
 
-/// Background agents the account has stopped answering do not hold the
-/// pane: it moves at once, and the session hears what the move ended.
+/// Background agents the account has stopped answering: the session
+/// hears what the move ended.
 #[test]
-fn a_quota_move_does_not_wait_for_agents_the_account_refuses() {
+fn a_quota_move_tells_the_session_its_agents_were_ended() {
     let home = quota_home("agents-refused");
     let host = FakeHost::new(home.join("state"));
     let sid = 80u64;
@@ -88,18 +133,11 @@ fn a_quota_move_does_not_wait_for_agents_the_account_refuses() {
         logged_out: false,
         window: quota::Window::Week,
     };
-
-    let mut busy = scan_of(sid, CcActivity::AwaitingUser);
-    busy.new_vetoes.insert(sid, (true, false));
-    sweep(&mut plugin, &host, &mut busy);
-    assert!(host.submitted.lock().unwrap().is_empty(), "no agent reported a refusal: held");
-    assert_eq!(plugin.stranded.get(&sid).and_then(|s| s.hold_said), Some("work is in flight here"));
-
     let mut failing = scan_of(sid, CcActivity::AwaitingUser);
     failing.new_vetoes.insert(sid, (true, false));
     failing.agent_refused.insert(sid, refusal("opus-5-5"));
-    sweep(&mut plugin, &host, &mut failing);
-    assert_eq!(host.submitted.lock().unwrap().len(), 1, "its agents are being refused: it moves");
+    sweep_after_notice(&mut plugin, &host, &mut failing);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "it moves a minute after its notice");
     let sent = host.sent.lock().unwrap().clone();
     assert!(sent[0].1.contains(".claude-profile-2"), "{:?}", sent[0].1);
     assert!(sent[0].1.contains(&resume_word()), "{:?}", sent[0].1);

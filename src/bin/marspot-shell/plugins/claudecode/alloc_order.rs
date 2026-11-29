@@ -1,15 +1,12 @@
 //! The planner's orders, carried out by the main thread, and the one
 //! way a live executor changes today's rule.
 //!
-//! An order is made only while switching is set to live, and only if
-//! the pane has not changed since the scan: it works again, the user
-//! came to it, a move is on its way, a clean switch now finds work
-//! running, it waits on its own timer, the machine is overloaded, or
-//! the target refused it.  The pane's state at the start is reported
-//! back to the executor, which judges the switch by it.
+//! An order is a timed restart whose notice went out a minute before:
+//! it is made while switching is set to live, whatever runs in the
+//! pane, unless a move is already on its way or the target refused the
+//! pane since the scan.  Its start is reported back to the executor.
 
 use marspot::settings::Rebalance;
-use marspot_agent::sched::level2::Kind;
 
 use super::allocation_exec;
 use super::allocation_view::View;
@@ -17,20 +14,11 @@ use super::rebalance::{Pane, Veto};
 use super::*;
 
 /// What holds an order back, given the pane as the main thread reads
-/// it now; `refused`: the target refused the pane since the feed.
-pub(super) fn order_veto(pane: &Pane, kind: Kind, refused: bool) -> Option<Veto> {
-    let clean = matches!(kind, Kind::Clean | Kind::Short);
-    [
-        (pane.move_in_flight, Veto::MoveOnItsWay),
-        (!pane.awaiting_user, Veto::Working),
-        (pane.user_here, Veto::UserHere),
-        (clean && pane.work_in_flight, Veto::WorkInFlight),
-        (pane.own_timer, Veto::OwnTimer),
-        (pane.host_load.is_some_and(|l| l > marspot::host_load::BUSY), Veto::Overloaded),
-        (refused, Veto::RefusedThere),
-    ]
-    .into_iter()
-    .find_map(|(on, v)| on.then_some(v))
+/// it now; `refused`: the target refused the pane since the feed.  A
+/// turn, background work, a timer, the user's presence and the
+/// machine's load do not: the session was told a minute before.
+pub(super) fn order_veto(pane: &Pane, refused: bool) -> Option<Veto> {
+    [(pane.move_in_flight, Veto::MoveOnItsWay), (refused, Veto::RefusedThere)].into_iter().find_map(|(on, v)| on.then_some(v))
 }
 
 /// Today's rule still moves panes to save lapsing quota: the planner's
@@ -52,20 +40,16 @@ impl ClaudecodePlugin {
         let status = host.pane_status(o.sid).ok().flatten();
         let pane = self.resting(status.as_ref(), o.sid, meta, result, in_flight, None);
         let refused = plan.rooms().iter().find(|(n, _)| *n == o.to).is_none_or(|(_, r)| r.refused_for(model));
-        let line = format!("sid={} P{from} → P{} kind={}", o.sid, o.to, o.kind.word());
-        if let Some(v) = order_veto(&pane, o.kind, refused) {
+        let line = format!("sid={} P{from} → P{} timed", o.sid, o.to);
+        if let Some(v) = order_veto(&pane, refused) {
             host.log(LogLevel::Info, "sched.switch.held", &format!("{line}: {}", v.phrase()));
             return false;
         }
-        // the transcript is a second witness of a running turn: the veto
-        // reads the screen, and a switch the transcript saw mid-turn
-        // rolls the executor back
-        let turn = !matches!(result.new_activity.get(&o.sid), Some(CcActivity::AwaitingUser));
         let at = rooms::unix_now();
         if !self.start_profile_cycle_to(host, o.sid, meta.clone(), o.to, Some(allocation_exec::say::after_switch(from, o.to)), choice.clone()) {
             return false;
         }
-        allocation_exec::started(o.sid, at, turn, pane.work_in_flight);
+        allocation_exec::started(o.sid, at);
         host.log(LogLevel::Info, "sched.switch.done", &line);
         self.rebalanced.insert(o.sid, (Instant::now(), o.to));
         plan.place(o.to, model, plan.speed_of(o.sid));

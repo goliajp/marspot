@@ -1,6 +1,7 @@
-//! Each rollback condition met by the executor itself, from the switches
-//! it ordered and the starts the main thread reported, and the calls-off
-//! that answer a notice so that no rollback follows.
+//! Each rollback condition met by the executor itself, from the notices
+//! it sent, the switches it ordered and the starts the main thread
+//! reported, and the calls-off that answer a notice so that no rollback
+//! follows.
 
 use marspot_agent::sched::level2::exec_gate::{NOTICE_ANSWER_S, RESUME_S, Rollback};
 
@@ -18,14 +19,15 @@ fn rolled(x: &Exec) -> Option<Rollback> {
     }
 }
 
-/// An executor at C that ordered 441 from P3 to P7 at `NOW + 20`.
+/// An executor at C that told 441 at `NOW` and ordered it from P3 to P7
+/// at `NOW + NOTICE_S`.
 fn ordered(name: &str) -> (PathBuf, Allocation, Exec, Vec<(&'static str, String)>) {
     let r = root(name);
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, at(Step::C), Step::E);
     let mut log = Vec::new();
     scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
-    let o = scan(&mut x, &mut a, &snap(NOW + 20, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    let o = scan(&mut x, &mut a, &snap(NOW + NOTICE_S, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
     assert_eq!(o.len(), 1);
     (r, a, x, log)
 }
@@ -33,42 +35,45 @@ fn ordered(name: &str) -> (PathBuf, Allocation, Exec, Vec<(&'static str, String)
 #[test]
 fn allocation_exec_rolls_back_when_a_switched_pane_does_not_come_back() {
     let (r, mut a, mut x, mut log) = ordered("noresume");
-    started(441, NOW + 22, false, false);
-    scan(&mut x, &mut a, &snap(NOW + 25, &[]), &quiet(false), &[], &mut log);
+    started(441, NOW + NOTICE_S + 2);
+    scan(&mut x, &mut a, &snap(NOW + NOTICE_S + 5, &[]), &quiet(false), &[], &mut log);
     assert_eq!(x.ladder.step, Step::C, "still inside its two minutes");
-    scan(&mut x, &mut a, &snap(NOW + 23 + RESUME_S, &[]), &quiet(false), &[], &mut log);
+    scan(&mut x, &mut a, &snap(NOW + NOTICE_S + 3 + RESUME_S, &[]), &quiet(false), &[], &mut log);
     assert_eq!(rolled(&x), Some(Rollback::NoResume));
+    assert_eq!(x.ladder.done, 0, "a switch whose pane did not come back is no evidence");
     assert!(log.iter().any(|(t, l)| *t == "sched.exec.rollback" && l.starts_with("reason=no_resume from=c to=b")), "{log:?}");
-    assert!(!x.live());
     let _ = fs::remove_dir_all(&r);
 }
 
 #[test]
 fn allocation_exec_rolls_back_on_a_second_switch_inside_the_stay() {
     let (r, mut a, mut x, mut log) = ordered("twice");
-    started(441, NOW + 22, false, false);
-    scan(&mut x, &mut a, &snap(NOW + 25, &[(441, 7, true)]), &quiet(false), &[], &mut log);
+    started(441, NOW + NOTICE_S + 2);
+    scan(&mut x, &mut a, &snap(NOW + NOTICE_S + 5, &[(441, 7, true)]), &quiet(false), &[], &mut log);
     assert_eq!((x.ladder.step, x.ladder.done), (Step::C, 1));
     let back = Watch { from: 7, to: 3, ..watch() };
-    let o = scan(&mut x, &mut a, &snap(NOW + 3600, &[(441, 7, true)]), &quiet(false), &[back], &mut log);
+    scan(&mut x, &mut a, &snap(NOW + 3600, &[(441, 7, true)]), &quiet(false), &[back], &mut log);
+    let o = scan(&mut x, &mut a, &snap(NOW + 3600 + NOTICE_S, &[(441, 7, true)]), &quiet(false), &[back], &mut log);
     assert_eq!(o.len(), 1, "{o:?}");
-    started(441, NOW + 3601, false, false);
-    scan(&mut x, &mut a, &snap(NOW + 3610, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+    started(441, NOW + 3601 + NOTICE_S);
+    scan(&mut x, &mut a, &snap(NOW + 3610 + NOTICE_S, &[(441, 3, true)]), &quiet(false), &[], &mut log);
     assert_eq!(rolled(&x), Some(Rollback::TwiceInStay));
     let _ = fs::remove_dir_all(&r);
 }
 
 #[test]
-fn allocation_exec_rolls_back_when_the_start_found_a_turn_running() {
+fn allocation_exec_rolls_back_on_a_switch_without_a_delivered_notice_a_minute_before() {
     let (r, mut a, mut x, mut log) = ordered("unsafe");
-    // what the main thread read at the start decides, not the scan's
-    started(441, NOW + 22, true, false);
-    scan(&mut x, &mut a, &snap(NOW + 25, &[(441, 7, true)]), &quiet(false), &[], &mut log);
+    // an order whose notice the executor never saw delivered
+    x.pending[0].order.noticed_at = None;
+    started(441, NOW + NOTICE_S + 2);
+    scan(&mut x, &mut a, &snap(NOW + NOTICE_S + 5, &[(441, 7, true)]), &quiet(false), &[], &mut log);
     assert_eq!(rolled(&x), Some(Rollback::Unsafe));
-    // work under the agent with no notice sent is unsafe too
+    // and one delivered less than a minute before the start
     let (r2, mut a2, mut y, mut log2) = ordered("unsafe2");
-    started(441, NOW + 22, false, true);
-    scan(&mut y, &mut a2, &snap(NOW + 25, &[(441, 7, true)]), &quiet(false), &[], &mut log2);
+    y.pending[0].order.noticed_at = Some(NOW + 10);
+    started(441, NOW + NOTICE_S + 2);
+    scan(&mut y, &mut a2, &snap(NOW + NOTICE_S + 5, &[(441, 7, true)]), &quiet(false), &[], &mut log2);
     assert_eq!(rolled(&y), Some(Rollback::Unsafe));
     let _ = fs::remove_dir_all(&r);
     let _ = fs::remove_dir_all(&r2);
@@ -88,50 +93,117 @@ fn allocation_exec_rolls_back_on_more_unforeseen_refusals_than_before() {
     let _ = fs::remove_dir_all(&r);
 }
 
-/// An executor at C that sent 441 a drain notice at `NOW + 5`.
-fn noticed(name: &str) -> (PathBuf, Allocation, Exec, Vec<(&'static str, String)>) {
-    let r = root(name);
+#[test]
+fn allocation_exec_rolls_back_on_a_notice_followed_by_no_switch_or_cancel() {
+    let r = root("unanswered");
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, at(Step::C), Step::E);
     let mut log = Vec::new();
-    scan(&mut x, &mut a, &snap(NOW + 5, &[(441, 3, true)]), &working(), &[busy_watch()], &mut log);
-    assert_eq!(events(&a, "told").len(), 1);
-    (r, a, x, log)
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    // the executor has no room for another order, so neither switches nor cancels
+    let fill = |i: u64| Pending { order: Order { sid: 1000 + i, from: 3, to: 7, noticed_at: None }, at: NOW + NOTICE_ANSWER_S + 10 };
+    x.pending = (0..CAP as u64).map(fill).collect();
+    scan(&mut x, &mut a, &snap(NOW + NOTICE_ANSWER_S, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    assert_eq!(x.ladder.step, Step::C, "still inside the minute and the typing grace");
+    scan(&mut x, &mut a, &snap(NOW + NOTICE_ANSWER_S + 1, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    assert_eq!(rolled(&x), Some(Rollback::Unanswered));
+    assert!(log.iter().any(|(t, l)| *t == "sched.switch.cancelled" && l.contains("why=rolled_back")), "the session hears to carry on: {log:?}");
+    let _ = fs::remove_dir_all(&r);
+}
+
+fn cancels(a: &Allocation, why: &str) -> usize {
+    events(a, "switch").iter().filter(|e| e.detail == format!("to=P7 cancelled why={why} told=1") || e.detail == format!("to=P7 cancelled why={why} told=0")).count()
 }
 
 #[test]
-fn allocation_exec_rolls_back_on_a_notice_left_unanswered() {
-    let (r, mut a, mut x, mut log) = noticed("unanswered");
-    // the pane keeps working: no boundary, no switch, no word
-    for t in [600, 1200, 5 + NOTICE_ANSWER_S - 1] {
-        scan(&mut x, &mut a, &snap(NOW + t, &[(441, 3, false)]), &working(), &[busy_watch()], &mut log);
+fn allocation_exec_switching_set_off_inside_the_minute_answers_the_notice() {
+    let r = root("set-off");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    let w = [watch()];
+    let off = Scan { watches: &w, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: false, reset: None, full: 0 };
+    for t in [30, NOTICE_ANSWER_S + 1, 3 * NOTICE_ANSWER_S] {
+        assert!(x.step(&mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &off, &mut log).is_empty());
     }
-    assert_eq!(x.ladder.step, Step::C);
-    scan(&mut x, &mut a, &snap(NOW + 6 + NOTICE_ANSWER_S, &[(441, 3, false)]), &working(), &[busy_watch()], &mut log);
-    assert_eq!(rolled(&x), Some(Rollback::Unanswered));
-    assert!(log.iter().any(|(t, l)| *t == "sched.switch.cancelled" && l.contains("why=rolled_back")), "the session hears to carry on: {log:?}");
+    assert_eq!(cancels(&a, "set_off"), 1, "{:?}", events(&a, "switch"));
+    assert!(x.noticed.is_empty() && x.notices.iter().all(|n| n.1));
+    assert_eq!((x.ladder.step, x.ladder.rolled), (Step::C, None), "answered, not unanswered");
+    let _ = fs::remove_dir_all(&r);
+}
+
+#[test]
+fn allocation_exec_a_feed_out_past_the_deadline_cancels_the_switch_and_rolls_nothing_back() {
+    let r = root("feed-gap");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    let gap = |t: i64| Snapshot { feed_at: None, panes: Vec::new(), ..snap(t, &[]) };
+    for t in [NOTICE_S, NOTICE_ANSWER_S - 1] {
+        assert!(scan(&mut x, &mut a, &gap(NOW + t), &quiet(false), &[watch()], &mut log).is_empty());
+        assert_eq!(cancels(&a, "feed_gap"), 0, "the switch may still come while the typing grace runs");
+    }
+    scan(&mut x, &mut a, &gap(NOW + NOTICE_ANSWER_S), &quiet(false), &[watch()], &mut log);
+    assert_eq!(cancels(&a, "feed_gap"), 1);
+    scan(&mut x, &mut a, &gap(NOW + 3 * NOTICE_ANSWER_S), &quiet(false), &[watch()], &mut log);
+    assert_eq!((x.ladder.step, x.ladder.rolled), (Step::C, None));
+    let _ = fs::remove_dir_all(&r);
+}
+
+#[test]
+fn allocation_exec_a_retargeted_notice_that_meets_typing_rolls_nothing_back() {
+    let r = root("retarget");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    let eight = Watch { to: 8, ..watch() };
+    let typed = |t: i64| HashMap::from([(441, Hold { typed_at: Some(t), ..hold(false, false) })]);
+    scan(&mut x, &mut a, &snap(NOW + 30, &[(441, 3, true)]), &quiet(false), &[eight], &mut log);
+    assert_eq!(cancels(&a, "retargeted"), 1, "{:?}", events(&a, "switch"));
+    assert_eq!(events(&a, "told").len(), 2, "told again, of P8");
+    // typing holds the new switch to its last minute
+    let mut orders = Vec::new();
+    for t in (30 + NOTICE_S..=30 + NOTICE_S + TYPED_MAX_S).step_by(10) {
+        orders = scan(&mut x, &mut a, &snap(NOW + t, &[(441, 3, true)]), &typed(NOW + t), &[eight], &mut log);
+        assert!(x.ladder.rolled.is_none(), "at {t}");
+    }
+    assert_eq!(orders, vec![Order { sid: 441, from: 3, to: 8, noticed_at: Some(NOW + 30) }]);
     let _ = fs::remove_dir_all(&r);
 }
 
 #[test]
 fn allocation_exec_a_notice_called_off_at_c_is_answered_and_rolls_nothing_back() {
     // the user came to the pane after the notice
-    let (r, mut a, mut x, mut log) = noticed("attended");
-    let focus = HashMap::from([(441, hold(true, true))]);
-    scan(&mut x, &mut a, &snap(NOW + 600, &[(441, 3, true)]), &focus, &[busy_watch()], &mut log);
+    let r = root("attended");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    scan(&mut x, &mut a, &snap(NOW + 30, &[(441, 3, true)]), &quiet(true), &[watch()], &mut log);
     assert!(x.cancelled.contains(&441));
     assert!(events(&a, "switch").iter().any(|e| e.detail.contains("cancelled why=attended told=1")), "{:?}", events(&a, "switch"));
-    scan(&mut x, &mut a, &snap(NOW + 6 + NOTICE_ANSWER_S, &[(441, 3, true)]), &focus, &[busy_watch()], &mut log);
+    scan(&mut x, &mut a, &snap(NOW + 1 + NOTICE_ANSWER_S, &[(441, 3, true)]), &quiet(true), &[watch()], &mut log);
     assert_eq!((x.ladder.step, x.ladder.rolled), (Step::C, None));
-    // the main thread declined the order that followed a notice
-    let (r2, mut a2, mut y, mut log2) = noticed("declined");
-    let o = scan(&mut y, &mut a2, &snap(NOW + 600, &[(441, 3, true)]), &quiet(false), &[busy_watch()], &mut log2);
-    assert_eq!(o, vec![Order { sid: 441, from: 3, to: 7, kind: Kind::Drain, noticed: true }]);
-    scan(&mut y, &mut a2, &snap(NOW + 700, &[(441, 3, true)]), &quiet(false), &[], &mut log2);
+    // the pane left P3 some other way inside the minute
+    let r3 = root("moved");
+    let mut a3 = Allocation::new(events_dir(&r3));
+    let mut z = exec_at(&r3, at(Step::C), Step::E);
+    scan(&mut z, &mut a3, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    scan(&mut z, &mut a3, &snap(NOW + 20, &[(441, 8, true)]), &quiet(false), &[watch()], &mut log);
+    assert!(log.iter().any(|(t, l)| *t == "sched.switch.cancelled" && l.contains("why=moved_elsewhere")), "{log:?}");
+    scan(&mut z, &mut a3, &snap(NOW + 1 + NOTICE_ANSWER_S, &[(441, 8, true)]), &quiet(false), &[], &mut log);
+    assert_eq!(z.ladder.rolled, None);
+    // the main thread declined the order: a minute later the session hears to carry on
+    let (r2, mut a2, mut y, mut log2) = ordered("declined");
+    scan(&mut y, &mut a2, &snap(NOW + 2 * NOTICE_S + 1, &[(441, 3, true)]), &quiet(false), &[], &mut log2);
     assert!(y.cancelled.contains(&441));
     assert!(log2.iter().any(|(t, l)| *t == "sched.switch.cancelled" && l.contains("why=declined")), "{log2:?}");
-    scan(&mut y, &mut a2, &snap(NOW + 6 + NOTICE_ANSWER_S, &[(441, 3, true)]), &quiet(false), &[], &mut log2);
+    scan(&mut y, &mut a2, &snap(NOW + 1 + 3 * NOTICE_ANSWER_S, &[(441, 3, true)]), &quiet(false), &[], &mut log2);
     assert_eq!((y.ladder.step, y.ladder.rolled), (Step::C, None));
-    let _ = fs::remove_dir_all(&r);
-    let _ = fs::remove_dir_all(&r2);
+    for d in [r, r2, r3] {
+        let _ = fs::remove_dir_all(&d);
+    }
 }

@@ -6,19 +6,23 @@
 //! - `A`: the routing table places helpers, refused panes and badge
 //!   clicks.  Entered once `ROUTE_RECORDS` pieces of routing evidence in
 //!   a row were good (`evidence`): real routing decisions judged once
-//!   their outcome window passed, rehearsed switches that would have
-//!   been clean, and the plan's probes; a bad one starts the run again.
+//!   their outcome window passed, rehearsed switches that followed a
+//!   rehearsed notice by `exec::NOTICE_S`, and the plan's probes; a bad
+//!   one starts the run again.
 //!   Within a day of going live, two panes it placed refused within an
 //!   hour of their placement send the ladder back to `Shadow`.
 //! - `B`: the executor's dry run, as at shadow and `A`.  Entered once
 //!   `A` is live.
 //! - `C`: the executor switches unattended panes, at most
-//!   the profile's fleet switches a day.  Entered once `DRY_RECORDS` rehearsed
-//!   switches in a row, written at shadow, `A` or `B`, replayed to the
-//!   decision recorded with them, `DRY_NOTICES` of them switches after a
-//!   notice; a record that does not replay starts the count again.
+//!   the profile's fleet switches a day.  Entered once `DRY_RECORDS`
+//!   rehearsed notices in a row, written at shadow, `A` or `B`, were each
+//!   followed `exec::NOTICE_S` later by a rehearsed switch whose record
+//!   replayed to the decision written in it; `DRY_NOTICES` counts the
+//!   same pairs.  A record that does not replay starts the count again.
 //! - `D`: every pane, within the profile's limits.  Entered after
-//!   `UNATTENDED_DONE` switches at `C` with no rollback.
+//!   `UNATTENDED_DONE` switches at `C` with no rollback, each counted
+//!   once its notice was delivered and the pane worked again on its
+//!   target within `exec_gate::RESUME_S`.
 //! - `E`: the live plan protects what only Fable can use.  Entered after
 //!   a day at `D`.  Making unattended panes wait stays a rehearsal; one
 //!   that would make an attended pane wait is recorded.
@@ -137,9 +141,9 @@ pub struct Ladder {
     pub ev_probe: u32,
     /// Refusals of panes `A` placed, in its first day.
     pub placed_refused: Vec<i64>,
-    /// Rehearsed switches in a row that replayed to their recorded
-    /// decision, those after a notice among them, and the records that
-    /// did not replay.
+    /// Rehearsed notice-then-switch pairs in a row whose switch replayed
+    /// to its recorded decision, the pairs again (every switch follows a
+    /// notice), and the records that did not replay.
     pub dry: u32,
     pub dry_notices: u32,
     pub dry_mismatch: u32,
@@ -197,8 +201,8 @@ impl Ladder {
     }
 
     /// A rehearsed switch; `same`: decided again from its record alone,
-    /// it gave the decision recorded with it; `notice`: a switch after a
-    /// notice.  A record that does not replay starts the count again.
+    /// it gave the decision recorded with it; `notice`: it followed a
+    /// rehearsed notice by the notice's minute.  A record that does not replay starts the count again.
     /// Rehearsals at shadow, `A` and `B` all count: they are one dry run.
     pub fn dry_record(&mut self, same: bool, notice: bool) {
         if !self.dry_run() {
@@ -214,7 +218,8 @@ impl Ladder {
         }
     }
 
-    /// A switch the executor made live.
+    /// A switch the executor made live whose notice was delivered and
+    /// whose pane works again on its target.
     pub fn switched(&mut self, now: i64, max: Step) -> Option<Change> {
         self.executes()?;
         self.done += 1;

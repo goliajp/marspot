@@ -14,23 +14,23 @@ fn a_pane_is_not_moved_until_its_model_is_confirmed() {
 
     let mut unknown = scan_of(sid, CcActivity::AwaitingUser);
     unknown.new_models.clear();
-    sweep(&mut plugin, &host, &mut unknown);
+    sweep_after_notice(&mut plugin, &host, &mut unknown);
     assert!(host.submitted.lock().unwrap().is_empty(), "model not known");
     assert!(plugin.stranded.is_empty(), "not even judged: it takes no part");
 
     fs::write(model_push_dir().join("u-81"), "opus-5-5\n/t/x.jsonl\n\npids=1\nid=claude-opus-5-5\n")
         .unwrap();
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     assert!(host.submitted.lock().unwrap().is_empty(), "effort not known");
     assert!(plugin.stranded.is_empty(), "not judged either");
 
     let mut other = scan_of(sid, CcActivity::AwaitingUser);
     other.new_models.insert(sid, "fable-5-1".into());
-    sweep(&mut plugin, &host, &mut other);
+    sweep_after_notice(&mut plugin, &host, &mut other);
     assert!(host.submitted.lock().unwrap().is_empty(), "the record names another model");
 
     fs::remove_file(model_push_dir().join("u-81")).unwrap();
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     assert!(host.submitted.lock().unwrap().is_empty(), "no record to start the new claude from");
 
     fs::write(
@@ -38,7 +38,7 @@ fn a_pane_is_not_moved_until_its_model_is_confirmed() {
         "opus-5-5\n/t/x.jsonl\nmedium\npids=1\nid=claude-opus-5-5\n",
     )
     .unwrap();
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     let handed = host.submitted.lock().unwrap().clone();
     assert_eq!(handed.len(), 1, "both reads agree: it moves");
     let sent = host.sent.lock().unwrap().clone();
@@ -65,7 +65,7 @@ fn a_profile_a_pane_could_not_log_in_to_is_no_destination() {
     result.new_vetoes.insert(79, (false, false));
     result.new_models.insert(79, "opus-5-5".into());
 
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(plugin.refused.logged_out.get(&2), Some(&1_000));
     assert!(host.submitted.lock().unwrap().is_empty(), "P1 is spent and P2 cannot log in");
     assert_eq!(plugin.stranded.get(&79).and_then(|s| s.hold_said), Some("every account is out"));
@@ -92,10 +92,13 @@ fn a_new_reason_for_holding_is_said_again() {
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-80"), sid);
     let said = |p: &ClaudecodePlugin| p.stranded.get(&sid).and_then(|s| s.hold_said);
 
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::ToolPending { executing: true }));
-    assert_eq!(said(&plugin), Some("a tool is running here"));
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    // a running tool no longer holds a refused pane: the reason is the accounts
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::ToolPending { executing: true }));
     assert_eq!(said(&plugin), Some("every account is out"));
+    plugin.stranded.get_mut(&sid).unwrap().moves = u8::MAX;
+    plugin.moved_at.insert(sid, Instant::now());
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    assert_eq!(said(&plugin), Some("cooling down"));
     assert!(host.submitted.lock().unwrap().is_empty());
 }
 
@@ -115,7 +118,7 @@ fn a_pane_on_a_spent_account_is_handed_to_the_host_as_a_switch() {
     // which is also what a turn the account just killed looks
     // like, so it is spoken to all the same.
     let mut result = scan_of(sid, CcActivity::AwaitingUser);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
 
     let handed = host.submitted.lock().unwrap().clone();
     assert_eq!(handed.len(), 1, "one switch for one stranded pane: {handed:?}");
@@ -134,16 +137,16 @@ fn a_pane_on_a_spent_account_is_handed_to_the_host_as_a_switch() {
     // The next pass comes round before the resume has finished, so
     // the pane still reads as being on P1.  It is not moved a
     // second time on top of the first.
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "one move per stranding");
 
     // And not even when the pane is briefly unbound in between —
     // which is what the cycle itself causes, and where the tally
     // used to be thrown away (pane 442, 2026-09-29).
     plugin.last_meta.remove(&sid);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     plugin.last_meta.insert(sid, pane_on_p1(&home, "u-77"));
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(
         host.submitted.lock().unwrap().len(),
         1,
@@ -162,7 +165,7 @@ fn a_pane_that_was_working_is_told_to_carry_on() {
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-78"), sid);
     // A turn was being produced when the account stopped answering.
     let mut result = scan_of(sid, CcActivity::Working);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
 
     let handed = host.submitted.lock().unwrap().clone();
     assert_eq!(handed.len(), 1);
@@ -214,13 +217,13 @@ fn a_switch_by_hand_follows_the_same_rule() {
 
     // Landed on P1, which has no room for it: it moves on, to P2.
     plugin.last_meta.insert(sid, on(1));
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(switches(&host), 2, "unusable is unusable, however it got there");
 
     // On P2, which has room, nothing happens however often it looks.
     plugin.last_meta.insert(sid, on(2));
-    sweep(&mut plugin, &host, &mut result);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(switches(&host), 2, "usable: left alone");
 }
 
@@ -236,7 +239,7 @@ fn a_pane_with_no_session_to_resume_is_not_counted_as_moved() {
     let sid = 79u64;
     let mut plugin = stranded_plugin(pane_on_p1(&home, ""), sid);
     let mut result = scan_of(sid, CcActivity::Working);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert!(host.submitted.lock().unwrap().is_empty(), "nothing to hand over");
     assert_eq!(
         plugin.stranded.get(&sid).map_or(0, |s| s.moves),
@@ -246,6 +249,6 @@ fn a_pane_with_no_session_to_resume_is_not_counted_as_moved() {
 
     // Once the scan learns the session's name, the move happens.
     plugin.last_meta.insert(sid, pane_on_p1(&home, "u-79"));
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(host.submitted.lock().unwrap().len(), 1);
 }

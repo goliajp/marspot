@@ -58,10 +58,10 @@ fn a_told_pane_stays_until_its_account_refuses_and_is_then_moved_and_told_to_go_
     let mut result = scan_of(sid, CcActivity::Working);
     result.new_vetoes.insert(sid, (true, false));
 
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     delivered(&plugin, sid);
     for _ in 0..3 {
-        sweep(&mut plugin, &host, &mut result);
+        sweep_after_notice(&mut plugin, &host, &mut result);
     }
     assert!(host.submitted.lock().unwrap().is_empty(), "working on an account that still answers: not moved");
     assert!(!plugin.rebalance_said.contains_key(&sid), "the one pane on it stays to use what is left");
@@ -69,7 +69,7 @@ fn a_told_pane_stays_until_its_account_refuses_and_is_then_moved_and_told_to_go_
     assert!(logged.iter().any(|(e, l)| e == "quota.short" && l.contains("sid=95 stays")), "{logged:?}");
 
     feed(&home, "kw", ("rejected", 1.0));
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "refused: moved at once, background work and all");
     let sent = host.sent.lock().unwrap().clone();
     assert!(sent[0].1.contains(".claude-profile-2"), "{:?}", sent[0].1);
@@ -103,7 +103,7 @@ fn a_told_pane_that_stopped_is_told_to_go_on_after_any_move() {
         scan.pane_tokens.extend([(sid, 900.0), (slower, 100.0)]);
         scan
     };
-    sweep(&mut plugin, &host, &mut two(CcActivity::Working));
+    sweep_after_notice(&mut plugin, &host, &mut two(CcActivity::Working));
     delivered(&plugin, sid);
     assert!(host.submitted.lock().unwrap().is_empty());
 
@@ -116,7 +116,7 @@ fn a_told_pane_that_stopped_is_told_to_go_on_after_any_move() {
             quiescent: true,
         },
     );
-    sweep(&mut plugin, &host, &mut two(CcActivity::AwaitingUser));
+    sweep_after_notice(&mut plugin, &host, &mut two(CcActivity::AwaitingUser));
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved off the account that is running out");
     assert_eq!(host.submitted.lock().unwrap()[0].0, sid, "the faster pane leaves");
     let sent = host.sent.lock().unwrap().clone();
@@ -136,11 +136,11 @@ fn a_told_pane_that_stopped_is_told_to_go_on_when_its_account_refuses() {
     let sid = 98u64;
     confirmed("u-98");
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-98"), sid);
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::Working));
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::Working));
     delivered(&plugin, sid);
 
     feed(&home, "kr", ("rejected", 1.0));
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     assert_eq!(host.submitted.lock().unwrap().len(), 1);
     let sent = host.sent.lock().unwrap().clone();
     assert_told_to_go_on(&sent[0].1, false);
@@ -161,7 +161,7 @@ fn a_told_pane_switched_by_hand_is_told_to_go_on() {
     let sid = 99u64;
     confirmed("u-99");
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-99"), sid);
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::Working));
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::Working));
     delivered(&plugin, sid);
     assert!(host.submitted.lock().unwrap().is_empty());
 

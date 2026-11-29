@@ -59,6 +59,13 @@ pub(crate) fn hub_last_input(sid: u64) -> Option<SystemTime> {
     crate::pane_control::hub()?.last_input(sid)
 }
 
+/// When a person last put something into pane `sid`, unix seconds: a key
+/// or what the core told of, not a send through the control socket.
+pub(crate) fn hub_last_typed(sid: u64) -> Option<i64> {
+    let at = crate::pane_control::hub()?.last_typed(sid)?;
+    at.duration_since(SystemTime::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64)
+}
+
 /// A pane's row: which pane, and the shell its agent last ran under.
 pub(crate) trait ColdRow {
     fn sid(&self) -> u64;

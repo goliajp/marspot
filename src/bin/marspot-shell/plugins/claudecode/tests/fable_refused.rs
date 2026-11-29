@@ -105,10 +105,10 @@ fn an_opus_session_refused_fable_moves_to_an_account_with_fable_and_is_told_to_s
     let sid = 82u64;
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-82"), sid);
 
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     assert!(host.submitted.lock().unwrap().is_empty(), "an Opus pane on P1 has room");
 
-    sweep(&mut plugin, &host, &mut agent_refused_fable(sid));
+    sweep_after_notice(&mut plugin, &host, &mut agent_refused_fable(sid));
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved on the pass that read the refusal");
     let sent = host.sent.lock().unwrap().clone();
     assert!(sent[0].1.contains(".claude-profile-2"), "to P2, which has Fable: {:?}", sent[0].1);
@@ -178,7 +178,7 @@ fn with_fable_spent_everywhere_a_refused_pane_stays_and_says_so_once() {
 
     let mut refused = agent_refused_fable(sid);
     for _ in 0..3 {
-        sweep(&mut plugin, &host, &mut refused);
+        sweep_after_notice(&mut plugin, &host, &mut refused);
     }
     assert!(host.submitted.lock().unwrap().is_empty(), "not moved");
     let lines = lines_about(&host, sid);
@@ -201,7 +201,7 @@ fn a_fable_move_that_ends_background_work_says_both() {
 
     let mut refused = agent_refused_fable(sid);
     refused.new_vetoes.insert(sid, (true, false));
-    sweep(&mut plugin, &host, &mut refused);
+    sweep_after_notice(&mut plugin, &host, &mut refused);
     let sent = host.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1, "{sent:?}");
     assert_eq!(plugin.fable_need.word(sid, 1, 2), None, "told once");
@@ -231,7 +231,7 @@ fn an_agent_refusal_moves_a_marked_pane_off_an_account_the_feed_does_not_know() 
     let sid = 86u64;
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-86"), sid);
 
-    sweep(&mut plugin, &host, &mut agent_refused_fable(sid));
+    sweep_after_notice(&mut plugin, &host, &mut agent_refused_fable(sid));
     let sent = host.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1, "{:?}", lines_about(&host, sid));
     assert!(sent[0].1.contains(".claude-profile-2"), "{:?}", sent[0].1);
@@ -248,7 +248,7 @@ fn a_fable_mark_survives_the_shell_restarting() {
     let host = FakeHost::new(home.join("state"));
     let sid = 87u64;
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-87"), sid);
-    sweep(&mut plugin, &host, &mut agent_refused_fable(sid));
+    sweep_after_notice(&mut plugin, &host, &mut agent_refused_fable(sid));
     assert!(plugin.fable_need.marked(sid));
 
     let mut again = stranded_plugin(pane_on_p1(&home, "u-87"), sid);
@@ -275,10 +275,25 @@ fn a_marked_pane_moved_again_for_the_feed_does_not_say_it_was_refused() {
     plugin.fable_need.note(sid, &Ask { at: now() - 600, agent: None }, now() - 600);
     plugin.fable_need.told(sid);
 
-    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     let lines = lines_about(&host, sid);
     let moving: Vec<_> = lines.iter().filter(|(e, _)| e == "quota.moving").collect();
     assert_eq!(moving.len(), 1, "{lines:?}");
     assert!(moving[0].1.contains("usage feed shows its Fable spent"), "{lines:?}");
     assert!(!moving[0].1.contains("refused"), "{lines:?}");
+}
+
+/// The executor reads a pane out as the refusal path does (`out_of`).
+#[test]
+fn the_executor_reads_a_pane_whose_agents_were_refused_fable_as_out_only_when_judged_fable() {
+    let home = quota_home("fable-out");
+    feed(&home, "fable-out", 0.5, 0.1);
+    let sid = 84u64;
+    let mut result = agent_refused_fable(sid);
+    result.new_meta.insert(sid, pane_on_p1(&home, "u-84"));
+    (result.usage, result.choices) = quota_inputs(&result.new_meta);
+    let snap = |marks: &HashMap<u64, i64>| super::super::allocation_inputs::snapshot(&result, &HashMap::new(), marks, now());
+    let out = |marks: &HashMap<u64, i64>| snap(marks).panes.iter().find(|p| p.sid == sid).map(|p| p.out);
+    assert_eq!(out(&HashMap::from([(sid, now())])), Some(true), "marked as needing Fable");
+    assert_eq!(out(&HashMap::new()), Some(false), "an Opus pane with room on P1");
 }

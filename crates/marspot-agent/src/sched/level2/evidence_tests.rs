@@ -161,10 +161,10 @@ fn sched_evidence_pending_decisions_are_capped() {
 
 #[test]
 fn sched_evidence_rehearsals_at_shadow_count_for_a_and_carry_to_c() {
-    assert_eq!(rehearsal(true, true, true), Some(Verdict { bad: false, why: "clean" }));
+    assert_eq!(rehearsal(true, true, true), Some(Verdict { bad: false, why: "delivered" }));
     assert_eq!(rehearsal(false, true, true), None, "a notice that replays says nothing for a");
     assert_eq!(rehearsal(false, false, true).map(|v| v.bad), Some(true));
-    assert_eq!(rehearsal(true, true, false).map(|v| v.why), Some("unclean"));
+    assert_eq!(rehearsal(true, true, false).map(|v| v.why), Some("undelivered"));
     let mut l = Ladder::default();
     assert!(l.dry_run(), "shadow rehearses");
     for k in 0..ROUTE_RECORDS {

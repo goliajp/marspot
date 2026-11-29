@@ -51,7 +51,6 @@ const LANDING: Duration = Duration::from_secs(180);
 
 /// What has been done for a pane while its account has been out.
 struct Tally {
-    since: Instant,
     moves: u8,
     moved: Option<(Instant, u8)>,
     hold_said: Option<&'static str>,
@@ -205,19 +204,14 @@ impl KimiPlugin {
         if pane.session.is_none() || !(failed || status == Some(Status::Idle)) {
             return;
         }
-        let tally = b.tallies.entry(sid).or_insert_with(|| Tally { since: Instant::now(), moves: 0, moved: None, hold_said: None });
+        let tally = b.tallies.entry(sid).or_insert_with(|| Tally { moves: 0, moved: None, hold_said: None });
         let decision = next_move(&Situation {
             rooms: &rooms,
             current,
             needs_model: None,
-            tool_executing: false,
-            work_running: false,
             moves_this_episode: tally.moves,
             last_target: on_its_way(tally),
-            stranded_for: Some(tally.since.elapsed()),
             since_last_move: tally.moved.map(|(at, _)| at.elapsed()),
-            warned: false,
-            background_refused: None,
         });
         // a helper goes by the rule for helpers, as when it was started
         let feed_at = b.usage.as_ref().map_or(0, |u| u.generated_at);

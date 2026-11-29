@@ -56,11 +56,11 @@ fn a_busy_pane_is_told_once_when_its_account_is_one_step_from_out() {
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-90"), sid);
     let mut result = scan_of(sid, CcActivity::Working);
 
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     let told = plugin.heads_up.get(&sid).expect("told");
     assert_eq!((told.profile, told.week), (1, 4102444800));
     let first = Arc::as_ptr(&told.delivered);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(Arc::as_ptr(&plugin.heads_up[&sid].delivered), first, "once, not every pass");
     assert!(host.submitted.lock().unwrap().is_empty(), "telling it moves nothing");
 }
@@ -80,21 +80,21 @@ fn a_pane_is_told_once_per_running_low_not_once_per_read() {
     confirmed("u-97");
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-97"), sid);
     let mut result = scan_of(sid, CcActivity::Working);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     // held, so the allocator cannot hand its address to the next telling
     let first_told = Arc::clone(&plugin.heads_up.get(&sid).expect("told").delivered);
     let first = Arc::as_ptr(&first_told);
 
     feed_renewing(&home, "h1", ("allowed", 0.99), 4102444799, ("allowed", 0.2));
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(Arc::as_ptr(&plugin.heads_up[&sid].delivered), first, "a second earlier is the same week");
 
     feed_renewing(&home, "h1", ("allowed", 0.30), 4102444799, ("allowed", 0.2));
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert!(!plugin.heads_up.contains_key(&sid), "the account came back");
 
     feed(&home, "h1", ("allowed", 0.99), ("allowed", 0.2));
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     let again = plugin.heads_up.get(&sid).expect("told again when it runs low again");
     assert_ne!(Arc::as_ptr(&again.delivered), first);
 }
@@ -110,24 +110,24 @@ fn a_resting_pane_or_one_with_nowhere_to_go_is_not_told() {
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-91"), sid);
     resting(&host, sid);
     let mut result = scan_of(sid, CcActivity::AwaitingUser);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert!(plugin.heads_up.is_empty(), "moving a resting pane ends nothing");
 
     // busy, but every other account is out: there is no move to warn of
     feed(&home, "hr", ("allowed", 0.99), ("rejected", 1.0));
     let mut result = scan_of(sid, CcActivity::Working);
     host.status.lock().unwrap().clear();
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert!(plugin.heads_up.is_empty());
 
     // and an account with more than the last step left is not news
     feed(&home, "hr", ("allowed", 0.98), ("allowed", 0.2));
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert!(plugin.heads_up.is_empty());
 }
 
 #[test]
-fn a_pane_told_in_time_leaves_at_once_and_hears_its_background_work_ended() {
+fn a_refused_pane_leaves_over_its_background_work_and_hears_it_ended() {
     off();
     let home = quota_home("ht");
     feed(&home, "ht", ("rejected", 1.0), ("allowed", 0.2));
@@ -138,11 +138,27 @@ fn a_pane_told_in_time_leaves_at_once_and_hears_its_background_work_ended() {
     let mut result = scan_of(sid, CcActivity::AwaitingUser);
     result.new_vetoes.insert(sid, (true, false));
 
-    // not told: the background work holds it, as before
-    sweep(&mut plugin, &host, &mut result);
-    assert!(host.submitted.lock().unwrap().is_empty(), "held for its background work");
+    // not told of the quota: the background work no longer holds it,
+    // the move comes a minute after its notice and says what it ended
+    sweep_after_notice(&mut plugin, &host, &mut result);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved over its background work");
+    let sent = host.sent.lock().unwrap().clone();
+    assert!(sent[0].1.contains(".claude-profile-2"), "{:?}", sent[0].1);
+    assert!(sent[0].1.contains("后台任务"), "told its background work was ended: {:?}", sent[0].1);
+    assert!(host.logged.lock().unwrap().iter().any(|(e, l)| e == "quota.moving" && l.contains("/work=1/")), "{:?}", host.logged.lock().unwrap());
+}
 
-    // told, and the inbox took it: it goes now
+#[test]
+fn a_pane_told_in_time_hears_the_warned_word_after_its_move() {
+    off();
+    let home = quota_home("hw");
+    feed(&home, "hw", ("rejected", 1.0), ("allowed", 0.2));
+    let host = FakeHost::new(home.join("state"));
+    let sid = 93u64;
+    confirmed("u-93");
+    let mut plugin = stranded_plugin(pane_on_p1(&home, "u-93"), sid);
+    let mut result = scan_of(sid, CcActivity::AwaitingUser);
+    result.new_vetoes.insert(sid, (true, false));
     plugin.heads_up.insert(
         sid,
         super::heads_up::Sent {
@@ -151,12 +167,10 @@ fn a_pane_told_in_time_leaves_at_once_and_hears_its_background_work_ended() {
             delivered: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         },
     );
-    sweep(&mut plugin, &host, &mut result);
-    assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved without the wait");
+    sweep_after_notice(&mut plugin, &host, &mut result);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1);
     let sent = host.sent.lock().unwrap().clone();
-    assert!(sent[0].1.contains(".claude-profile-2"), "{:?}", sent[0].1);
     assert!(sent[0].1.contains(&super::heads_up::after_warned_move(true)), "{:?}", sent[0].1);
-    assert!(sent[0].1.contains("后台任务"), "told its background work was ended: {:?}", sent[0].1);
 }
 
 #[test]
@@ -169,7 +183,7 @@ fn a_move_with_nothing_running_says_only_the_usual_sentence() {
     confirmed("u-93");
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-93"), sid);
     let mut result = scan_of(sid, CcActivity::AwaitingUser);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     let sent = host.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
     assert!(sent[0].1.contains(&resume_word()));
@@ -186,7 +200,7 @@ fn who_was_told_is_still_known_after_the_shell_restarts() {
     confirmed("u-94");
     let mut plugin = stranded_plugin(pane_on_p1(&home, "u-94"), sid);
     let mut result = scan_of(sid, CcActivity::Working);
-    sweep(&mut plugin, &host, &mut result);
+    sweep_after_notice(&mut plugin, &host, &mut result);
     assert!(plugin.heads_up.contains_key(&sid));
 
     // a new process, as after a silent update: read back, not told again

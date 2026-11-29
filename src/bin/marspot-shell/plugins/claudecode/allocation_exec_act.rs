@@ -3,115 +3,148 @@
 //! session told of a switch that is not coming.
 
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
 use marspot_agent::sched::level2::evidence::{self, Source};
-use marspot_agent::sched::level2::exec::{self, Boundary, Watched, Would};
+use marspot_agent::sched::level2::exec::{self, At, NOTICE_S, Watched, Would};
+use marspot_agent::sched::level2::exec_gate::NOTICE_ANSWER_S;
 use marspot_agent::sched::level2::ladder::Scope;
-use marspot_agent::sched::level2::{FableGuard, Limits};
+use marspot_agent::sched::level2::FableGuard;
 
 use super::super::allocation_adapter::Allocation;
 use super::super::allocation_inputs::{PaneIn, Snapshot};
-use super::super::allocation_more::Hold;
-use super::{CAP, DAY_S, Exec, Noticed, Order, Pending, Scan, Watch, say};
+use super::super::allocation_more::{Hold, attended};
+use super::{CAP, DAY_S, Exec, Noticed, Order, Pending, Scan, Watch, handed, say};
 
 impl Exec {
     /// Writes the record once, reads it back from the event log and
-    /// decides again from it alone.  Only a rehearsed switch counts
-    /// toward `C`; a record of any kind that does not replay starts the
-    /// count again.  For `A` a replayed switch at a clean boundary is good
-    /// evidence and a record that does not replay bad.
+    /// decides again from it alone.  A rehearsed switch counts toward
+    /// `C`, and as good evidence for `A`, when it replays and follows a
+    /// rehearsed notice by the notice's minute; a record of either kind
+    /// that does not replay starts the count again and is bad evidence.
     #[allow(clippy::too_many_arguments)] // one decision and what it was made from
-    pub(super) fn rehearse(&mut self, a: &mut Allocation, p: &PaneIn, w: &Watch, watched: &Watched, b: &Boundary, would: Would, lim: &Limits, log: &mut Vec<(&'static str, String)>) {
+    pub(super) fn rehearse(&mut self, a: &mut Allocation, p: &PaneIn, w: &Watch, watched: &Watched, b: &At, would: Would, running: &str, log: &mut Vec<(&'static str, String)>) {
         let kind = match would {
             Would::Wait => return,
-            Would::Switch(_) => "would_switch",
-            Would::Notify(_) => "would_notify",
-            Would::Cancel => "would_cancel",
+            Would::Switch => "would_switch",
+            Would::Notify => "would_notify",
         };
         if let Some(at) = self.written.check((w.sid, w.from, w.to, kind), b.at) {
             // after a restart the notice is known only from its record:
             // without it the switch after it would never be rehearsed
             if kind == "would_notify" && !self.noticed.get(&w.sid).is_some_and(|n| n.to == w.to) {
-                self.noticed.insert(w.sid, Noticed { to: w.to, at, sent: false });
+                self.noticed.insert(w.sid, Noticed::new(w.from, w.to, at, false));
             }
             return;
         }
         let head = format!("to=P{} ", w.to);
-        a.event(b.at, w.sid, kind, Some(p.profile), p.class, format!("{head}{}", exec::record(watched, b, lim, would)), log);
+        a.event(b.at, w.sid, kind, Some(p.profile), p.class, format!("{head}{} running={running}", exec::record(watched, b, would)), log);
         let kept = a.events.read_since(b.at, b.at).into_iter().rev().find(|e| e.sid == w.sid && e.kind == kind && e.detail.starts_with(&head));
         let same = kept.and_then(|e| exec::replay(&e.detail)) == Some(true);
         if !same {
             log.push(("sched.exec.replay_mismatch", format!("sid={} {kind}", w.sid)));
         }
-        let clean = !b.turn_running && (!b.live || watched.noticed_at.is_some());
-        if let Some(v) = evidence::rehearsal(matches!(would, Would::Switch(_)), same, clean) {
-            self.judged(Source::Dry, v, &format!("sid={} to=P{} decided={}", w.sid, w.to, would.word().replace(' ', ":")), b.at, log);
+        let paired = watched.noticed_at.is_some_and(|n| b.at - n >= NOTICE_S);
+        if let Some(v) = evidence::rehearsal(would == Would::Switch, same, paired) {
+            self.judged(Source::Dry, v, &format!("sid={} to=P{} decided={}", w.sid, w.to, would.word()), b.at, log);
         }
         match would {
-            Would::Switch(k) => self.ladder.dry_record(same, k.notice()),
+            Would::Switch => {
+                self.ladder.dry_record(same, paired);
+                self.noticed.remove(&w.sid);
+            }
             _ if !same => self.ladder.dry_record(false, false),
             _ => {}
         }
-        match would {
-            Would::Notify(_) => {
-                self.noticed.insert(w.sid, Noticed { to: w.to, at: b.at, sent: false });
-            }
-            Would::Switch(_) | Would::Cancel => {
-                self.noticed.remove(&w.sid);
-            }
-            Would::Wait => {}
+        if would == Would::Notify {
+            self.noticed.insert(w.sid, Noticed::new(w.from, w.to, b.at, false));
         }
     }
 
+    /// Switches made, ordered, on their way or held by a notice today,
+    /// other than `sid`'s.
+    fn today(&self, sid: u64, now: i64) -> usize {
+        let held = self.noticed.iter().filter(|(s, n)| **s != sid && n.sent).count();
+        self.done.iter().filter(|d| now - d.at < DAY_S).count() + self.pending.len() + self.landing.len() + held
+    }
+
     #[allow(clippy::too_many_arguments)] // one decision and what it acts on
-    pub(super) fn act(&mut self, a: &mut Allocation, p: &PaneIn, w: &Watch, b: &Boundary, attended: bool, hold: Hold, would: Would, day_cap: usize, log: &mut Vec<(&'static str, String)>) -> Option<Order> {
-        let now = b.at;
+    pub(super) fn act(&mut self, a: &mut Allocation, p: &PaneIn, w: &Watch, now: i64, attended: bool, hold: Hold, would: Would, day_cap: usize, running: &str, log: &mut Vec<(&'static str, String)>) -> Option<Order> {
+        // taken over since the last scan: the refusal path's, never ordered or told again
+        if handed::is_handed(w.sid) {
+            return None;
+        }
+        let told = self.noticed.get(&w.sid).filter(|n| n.sent && n.to == w.to).map(|n| (n.at, n.delivered.load(Ordering::Relaxed)));
         if self.ladder.executes() == Some(Scope::Unattended) {
-            let today = self.done.iter().filter(|d| now - d.at < DAY_S).count() + self.pending.len() + self.landing.len();
-            if attended || today >= day_cap {
+            if attended {
                 // a session already told is told the switch is not coming
-                if self.noticed.get(&w.sid).is_some_and(|n| n.sent) {
-                    let why = if attended { "attended" } else { "day_cap" };
-                    self.call_off(a, p, w.to, hold.claude_pid, why, now, log);
+                if told.is_some() {
+                    self.call_off(a, p, w.to, hold.claude_pid, "attended", now, log);
                 }
+                return None;
+            }
+            // a notice holds its place in the day
+            if told.is_none() && self.today(w.sid, now) >= day_cap {
                 return None;
             }
         }
         match would {
             Would::Wait => None,
-            Would::Switch(kind) => {
-                let noticed = self.noticed.remove(&w.sid).is_some_and(|n| n.sent);
-                let order = Order { sid: w.sid, from: w.from, to: w.to, kind, noticed };
+            Would::Switch => {
+                let Some((at, true)) = told else {
+                    self.call_off(a, p, w.to, hold.claude_pid, "undelivered", now, log);
+                    return None;
+                };
                 if self.pending.len() >= CAP {
                     return None;
                 }
+                self.noticed.remove(&w.sid);
+                self.answered(w.sid);
+                let order = Order { sid: w.sid, from: w.from, to: w.to, noticed_at: Some(at) };
                 self.pending.push(Pending { order, at: now });
-                a.event(now, w.sid, "switch", Some(p.profile), p.class, format!("to=P{} kind={} ordered", w.to, kind.word()), log);
-                log.push(("sched.switch.order", format!("sid={} P{} → P{} kind={}", w.sid, w.from, w.to, kind.word())));
+                a.event(now, w.sid, "switch", Some(p.profile), p.class, format!("to=P{} ordered noticed_s={} running={running}", w.to, now - at), log);
+                log.push(("sched.switch.order", format!("sid={} P{} → P{} noticed_s={} running={running}", w.sid, w.from, w.to, now - at)));
                 Some(order)
             }
-            Would::Notify(kind) => {
-                say::notice(w.sid, hold.claude_pid, w.from, w.to, kind);
-                self.noticed.insert(w.sid, Noticed { to: w.to, at: now, sent: true });
-                if self.notices.len() >= CAP {
-                    self.notices.pop_front();
-                }
-                self.notices.push_back((now, false, w.sid));
-                a.event(now, w.sid, "told", Some(p.profile), p.class, format!("to=P{} kind={}", w.to, kind.word()), log);
-                None
-            }
-            Would::Cancel => {
-                self.call_off(a, p, w.to, hold.claude_pid, "background_work", now, log);
+            Would::Notify => {
+                self.notify(a, p, w, now, hold.claude_pid, log);
                 None
             }
         }
+    }
+
+    /// The session is told it moves in `NOTICE_S`; a notice of another
+    /// target it had is answered by this one.
+    fn notify(&mut self, a: &mut Allocation, p: &PaneIn, w: &Watch, now: i64, claude_pid: i32, log: &mut Vec<(&'static str, String)>) {
+        if let Some(was) = self.noticed.get(&w.sid).filter(|n| n.sent && n.to != w.to).map(|n| n.to) {
+            if !handed::untell(w.sid) {
+                return;
+            }
+            self.answered(w.sid);
+            a.event(now, w.sid, "switch", Some(p.profile), p.class, format!("to=P{was} cancelled why=retargeted told=1"), log);
+            log.push(("sched.switch.cancelled", format!("sid={} to=P{was} why=retargeted told=1", w.sid)));
+        }
+        let n = Noticed::new(w.from, w.to, now, true);
+        say::notice(w.sid, claude_pid, w.from, w.to, Arc::clone(&n.delivered));
+        handed::tell(handed::Told { sid: w.sid, from: w.from, to: w.to, at: now, delivered: Arc::clone(&n.delivered) });
+        self.noticed.insert(w.sid, n);
+        if self.notices.len() >= CAP {
+            self.notices.pop_front();
+        }
+        self.notices.push_back((now, false, w.sid));
+        a.event(now, w.sid, "told", Some(p.profile), p.class, format!("to=P{} switch_in_s={NOTICE_S}", w.to), log);
     }
 
     /// A switch the session may have been told of is called off: it is
     /// told to carry on, its notice is answered and the plan pins it.
     #[allow(clippy::too_many_arguments)] // the pane, the switch and why
     pub(super) fn call_off(&mut self, a: &mut Allocation, p: &PaneIn, to: u8, claude_pid: i32, why: &str, now: i64, log: &mut Vec<(&'static str, String)>) {
-        let told = self.noticed.remove(&p.sid).is_some_and(|n| n.sent);
+        if !handed::untell(p.sid) {
+            return;
+        }
+        // a notice the inbox never took is called off in silence
+        let told = self.noticed.remove(&p.sid).is_some_and(|n| n.heard());
         if told {
             say::carry_on(p.sid, claude_pid, p.profile);
         }
@@ -126,33 +159,61 @@ impl Exec {
         }
     }
 
-    /// A session told of a switch the plan no longer holds is told to
+    /// A session told of a switch the plan no longer holds (one read back
+    /// after a start keeps it, and one the refusal path holds is left to
+    /// it), whose pane left the account it was to leave, or whose deadline
+    /// and typing grace passed while the usage feed was out, is told to
     /// carry on.
-    pub(super) fn answer_gone(&mut self, watches: &[Watch], holds: &HashMap<u64, Hold>, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
-        let gone: Vec<(u64, Noticed)> = self.noticed.iter().filter(|(sid, n)| !watches.iter().any(|w| w.sid == **sid && w.to == n.to)).map(|(s, n)| (*s, *n)).collect();
-        for (sid, n) in gone {
+    pub(super) fn answer_gone(&mut self, a: &mut Allocation, watches: &[Watch], holds: &HashMap<u64, Hold>, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
+        let planned = |sid: u64, n: &Noticed| n.kept || watches.iter().any(|w| w.sid == sid && w.to == n.to);
+        // without the usage feed no pane is listed, which says nothing of where they are
+        let still_on = |sid: u64, n: &Noticed| snap.feed_at.is_none() || snap.panes.iter().any(|p| p.sid == sid && p.profile == n.from);
+        // a pane the refusal path holds is left to it: it takes the notice over
+        let refusals = |sid: u64| snap.panes.iter().any(|p| p.sid == sid && handed::refusals(p));
+        let late = |n: &Noticed| snap.feed_at.is_none() && snap.now - n.at >= NOTICE_ANSWER_S;
+        let mut gone: Vec<(u64, Noticed, &str)> = self
+            .noticed
+            .iter()
+            .filter_map(|(sid, n)| match (planned(*sid, n), still_on(*sid, n)) {
+                (_, false) => Some((*sid, n.clone(), "moved_elsewhere")),
+                (false, true) if !refusals(*sid) => Some((*sid, n.clone(), "no_longer_planned")),
+                _ if late(n) => Some((*sid, n.clone(), "feed_gap")),
+                _ => None,
+            })
+            .collect();
+        gone.sort_unstable_by_key(|g| g.0);
+        for (sid, n, why) in gone.into_iter().filter(|g| handed::untell(g.0)) {
             self.noticed.remove(&sid);
             if n.sent {
-                self.tell_carry_on(sid, n.to, holds, snap, "no_longer_planned", log);
+                self.tell_carry_on(a, sid, (n.from, n.to), holds, snap, why, n.heard(), log);
             }
         }
     }
 
     /// Every session told of a switch is told to carry on: the executor
     /// stopped acting.
-    pub(super) fn answer_all(&mut self, holds: &HashMap<u64, Hold>, snap: &Snapshot, why: &str, log: &mut Vec<(&'static str, String)>) {
-        let told: Vec<(u64, u8)> = self.noticed.iter().filter(|(_, n)| n.sent).map(|(s, n)| (*s, n.to)).collect();
-        self.noticed.clear();
-        for (sid, to) in told {
-            self.tell_carry_on(sid, to, holds, snap, why, log);
+    pub(super) fn answer_all(&mut self, a: &mut Allocation, holds: &HashMap<u64, Hold>, snap: &Snapshot, why: &str, log: &mut Vec<(&'static str, String)>) {
+        // one the refusal path took over stays for its next scan
+        let mut told: Vec<(u64, u8, u8, bool)> = self.noticed.iter().filter(|(s, n)| n.sent && handed::untell(**s)).map(|(s, n)| (*s, n.from, n.to, n.heard())).collect();
+        told.sort_unstable();
+        self.noticed.retain(|s, n| n.sent && told.iter().all(|t| t.0 != *s));
+        for (sid, from, to, heard) in told {
+            self.tell_carry_on(a, sid, (from, to), holds, snap, why, heard, log);
         }
     }
 
-    pub(super) fn tell_carry_on(&mut self, sid: u64, to: u8, holds: &HashMap<u64, Hold>, snap: &Snapshot, why: &str, log: &mut Vec<(&'static str, String)>) {
-        if let (Some(h), Some(p)) = (holds.get(&sid), snap.panes.iter().find(|p| p.sid == sid)) {
-            say::carry_on(sid, h.claude_pid, p.profile);
-            log.push(("sched.switch.cancelled", format!("sid={sid} to=P{to} why={why} told=1")));
-        }
+    /// The switch of `sid` from `ft.0` to `ft.1` is called off after its
+    /// notice: the session is told to carry on, and a `switch` fact says
+    /// so, so that a start does not read the notice back as live.
+    #[allow(clippy::too_many_arguments)] // the pane, the switch and why
+    pub(super) fn tell_carry_on(&mut self, a: &mut Allocation, sid: u64, ft: (u8, u8), holds: &HashMap<u64, Hold>, snap: &Snapshot, why: &str, heard: bool, log: &mut Vec<(&'static str, String)>) {
+        let (from, to) = ft;
+        let pane = snap.panes.iter().find(|p| p.sid == sid);
+        // a session that never received the notice is not told anything
+        let told = heard && holds.get(&sid).map(|h| say::carry_on(sid, h.claude_pid, pane.map_or(from, |p| p.profile))).is_some();
+        let class = pane.map_or(crate::plugins::allocation::Class::Plain, |p| p.class);
+        a.event(snap.now, sid, "switch", Some(pane.map_or(from, |p| p.profile)), class, format!("to=P{to} cancelled why={why} told={}", u8::from(told)), log);
+        log.push(("sched.switch.cancelled", format!("sid={sid} to=P{to} why={why} told={}", u8::from(told))));
         self.answered(sid);
     }
 
@@ -168,7 +229,7 @@ impl Exec {
             if self.written.check((*sid, p.profile, p.profile, "would_wait"), snap.now).is_some() {
                 continue;
             }
-            let (_, attended) = self.boundary(a, p, holds.get(sid).copied().unwrap_or_default(), snap.now);
+            let (_, attended) = moment(a, p, holds.get(sid).copied().unwrap_or_default(), snap.now);
             a.event(snap.now, *sid, "would_wait", Some(p.profile), p.class, format!("attended={}", u8::from(attended)), log);
             if attended {
                 self.ladder.waited_attended();
@@ -176,4 +237,10 @@ impl Exec {
             }
         }
     }
+}
+
+/// Now, the pane's last keystroke, and whether someone is with it.
+pub(super) fn moment(a: &Allocation, p: &PaneIn, hold: Hold, now: i64) -> (At, bool) {
+    let open = p.transcript.as_deref().map(|t| a.open_of(t, hold.child.unwrap_or(true), now)).unwrap_or_default();
+    (At { at: now, typed_at: hold.typed_at }, attended(hold.focus, open.prompt_at, now))
 }

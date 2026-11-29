@@ -14,14 +14,9 @@ fn situation(rooms: &[(u8, Room)]) -> Situation<'_> {
         needs_model: None,
         rooms,
         current: 1,
-        tool_executing: false,
-        work_running: false,
         moves_this_episode: 0,
         since_last_move: None,
         last_target: None,
-        stranded_for: None,
-        warned: false,
-        background_refused: None,
     }
 }
 

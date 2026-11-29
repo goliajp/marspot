@@ -102,7 +102,7 @@ impl World {
     /// Pick P2, be told to go, and return the switch op's end hook.
     fn switched(&mut self) -> pty_op::OnEnd {
         self.pick_p2();
-        assert_eq!(self.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX }));
+        assert_eq!(self.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
         moving::post(SID, CODEX, go(self.old_home()));
         self.plugin.follow_switches(&self.host);
         assert_eq!(self.asks.next(), Some(Ask::Submitted { sid: SID, codex: CODEX }), "the mark lasts while the op waits its turn");
@@ -143,7 +143,7 @@ fn a_session_peerbus_holds_is_not_switched_and_says_why() {
     ] {
         let mut w = world(&["codex"], true);
         w.pick_p2();
-        assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX }), "peerbus was asked");
+        assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }), "peerbus was asked");
         moving::post(SID, CODEX, Verdict::Held(held));
         w.plugin.follow_switches(&w.host);
         assert_eq!(w.host.names(), Vec::<&str>::new(), "{held:?}: no op");

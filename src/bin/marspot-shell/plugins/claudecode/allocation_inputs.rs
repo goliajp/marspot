@@ -145,7 +145,7 @@ fn pane_in(sid: u64, m: &BindMeta, result: &ScanResult, seen: &HashMap<PathBuf, 
     let marked = marked_at.is_some();
     let class = if marked || quota::needs_fable(model) { Class::Restricted } else { Class::Plain };
     let judged = if class == Class::Restricted { Some("fable") } else { model };
-    let out = rooms.iter().find(|(p, _)| *p == m.profile_num).is_some_and(|(_, r)| r.refused_for_now(judged, m.refused_at.as_ref()));
+    let out = out_of(rooms, m, judged, result.agent_refused.get(&sid));
     Some(PaneIn {
         sid,
         profile: m.profile_num,
@@ -157,6 +157,16 @@ fn pane_in(sid: u64, m: &BindMeta, result: &ScanResult, seen: &HashMap<PathBuf, 
         out,
         transcript: seen.values().find(|s| s.session_id == m.uuid).map(|s| s.jsonl_path.clone()),
     })
+}
+
+/// Whether the pane bound by `m`, judged as `model`, is out: its account
+/// cannot answer it now, or, judged as Fable, its background agents were
+/// refused Fable (`agent`).  One definition for the refusal path and the
+/// executor, so that a pane is never both's.
+pub(super) fn out_of(rooms: &[(u8, Room)], m: &BindMeta, model: Option<&str>, agent: Option<&quota::Refusal>) -> bool {
+    let out = |r: Option<&quota::Refusal>| rooms.iter().find(|(p, _)| *p == m.profile_num).is_some_and(|(_, room)| room.refused_for_now(model, r));
+    let agent = agent.filter(|r| quota::needs_fable(model) && quota::needs_fable(Some(&r.model)));
+    out(m.refused_at.as_ref()) || agent.is_some_and(|r| out(Some(r)))
 }
 
 /// The time in a fact's `at=<unix>` detail.

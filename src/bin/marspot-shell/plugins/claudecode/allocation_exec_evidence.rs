@@ -10,15 +10,32 @@ use marspot_agent::quota::EPS;
 use marspot_agent::sched::level2::evidence::{self, Added, Reading, Refusal, Source, Verdict};
 use marspot_agent::sched::level2::ladder::ROUTE_RECORDS;
 
+use super::super::allocation_adapter::Allocation;
 use super::super::allocation_inputs::Snapshot;
 use super::super::allocation_route;
-use super::Exec;
+use super::{BIND_S, Exec};
 
 fn today_word(t: Option<u8>) -> String {
     t.map_or("-".into(), |t| format!("P{t}"))
 }
 
 impl Exec {
+    /// Routing evidence and refusals since the last scan, counted by the ladder.
+    pub(super) fn count_routes(&mut self, a: &Allocation, snap: &Snapshot, refused: &[u64], log: &mut Vec<(&'static str, String)>) {
+        self.count_evidence(snap, log);
+        allocation_route::set_live(self.setting_live && self.ladder.routes_live());
+        let placed = allocation_route::live_placed(snap.now);
+        for sid in refused {
+            let Some(p) = snap.panes.iter().find(|p| p.sid == *sid) else { continue };
+            let bound = a.last.get(sid).and_then(|l| l.bound_at);
+            let hit = placed.iter().find(|(at, to)| *to == p.profile && bound.is_some_and(|b| b >= *at && b - at <= BIND_S));
+            if let Some((at, _)) = hit {
+                let c = self.ladder.placed_refused(*at, snap.now);
+                self.changed(c, log);
+            }
+        }
+    }
+
     /// One judged piece, counted and logged.
     pub(super) fn judged(&mut self, kind: Source, v: Verdict, detail: &str, now: i64, log: &mut Vec<(&'static str, String)>) {
         let c = self.ladder.evidence(kind, v, now, self.max());

@@ -226,7 +226,7 @@ fn account_in(profile: u8, room: &Room, spark_at: Option<i64>) -> Option<Account
 }
 
 /// The inbox the peerbus relays to this codex.
-fn inbox_of(codex_pid: i32) -> Option<String> {
+pub(super) fn inbox_of(codex_pid: i32) -> Option<String> {
     let ours = |e: &marspot_peer::registry::Entry| e.ours && e.agent == Some(Agent::Codex) && e.agent_pid == Some(codex_pid);
     marspot_peer::peers::live_entries().into_iter().find(ours)?.socket
 }

@@ -1,7 +1,7 @@
 //! The credits rule when a move does not happen, when a week is used up
 //! before any credits are seen spent, and when a target is too short;
 //! and the rule over a plugin: peerbus's verdict, the switch it starts,
-//! the settings file, and what the pane's screen shows.
+//! the settings file, and the minute between a move's notice and its start.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ use std::time::Duration;
 use super::credits::Acct;
 use super::pane::PaneCodex;
 use super::stop_paying::{need, target, Log, Mover, StopPaying, MIN_LEFT, MOVES_PER_HOUR, RETRY_S};
-use super::stop_paying_screen::asks_approval;
+use marspot_agent::sched::level2::exec::NOTICE_S;
 use super::stop_paying_tests::{acct, credit, fleet, mv, ok, H, LAST, NOW};
 use super::CodexPlugin;
 use crate::plugins::peerbus::moving::{self, Ask, Held, Listener, Released, Verdict};
@@ -25,6 +25,13 @@ use marspot_term::test_env::{EnvGuard, TempDir};
 /// What peerbus knows of a pane's thread, as the plugin's pass reads it.
 fn bound(sid: u64, codex: ProcId) -> Option<bool> {
     crate::plugins::peerbus::threads().get(&sid).filter(|v| v.codex == codex).map(|v| v.idle)
+}
+
+/// The inbox took every notice sent so far (a test codex has no inbox).
+fn deliver(p: &CodexPlugin) {
+    for w in &p.paying.waiting {
+        w.delivered.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 fn held_lines(log: &Log) -> Vec<&str> {
@@ -100,7 +107,10 @@ fn a_switch_whose_submit_fails_is_logged_and_not_ordered_again_that_week() {
     let (mut p, asks) = plugin(&home);
     let host = Host { refuse: true, ..Default::default() };
     p.stop_paying(&host, credit(NOW), bound);
-    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX }));
+    deliver(&p);
+    assert_eq!(asks.next(), None, "told first");
+    p.stop_paying(&host, credit(NOW + NOTICE_S), bound);
+    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: true }));
     let old = home.path().join(".codex-profile-2");
     moving::post(SID, CODEX, Verdict::Go { thread: THREAD.into(), home: old, released: Released(pty_op::Job::new()) });
     p.follow_switches(&host);
@@ -144,12 +154,10 @@ const SID: u64 = 487;
 const CODEX: ProcId = ProcId { pid: i32::MAX, start_us: 1 };
 const THREAD: &str = "01a133f4-8e7b-7331-9630-9c40ff4b467f";
 
-/// A codex pane on profile 2, bound idle to its thread, with an empty
-/// input box, and a worker that takes asks without answering them.
+/// A codex pane on profile 2, bound idle to its thread, and a worker
+/// that takes asks without answering them.
 fn plugin(home: &TempDir) -> (CodexPlugin, Listener) {
     let mut p = CodexPlugin::new();
-    p.paying.looks.screen = |_| None;
-    p.paying.looks.composer = |_| Some(String::new());
     p.panes.insert(SID, PaneCodex { codex: CODEX, shell_pid: i32::MAX, profile: Some(2), argv: Some(vec!["codex".into()]) });
     let home2 = home.path().join(".codex-profile-2");
     publish_threads(HashMap::from([(SID, ThreadView { codex: CODEX, home: home2, thread: THREAD.into(), idle: true, ends: Default::default() })]));
@@ -174,15 +182,20 @@ fn a_held_switch_leaves_the_badge_alone_and_may_be_ordered_again_then_goes() {
     let (mut p, asks) = plugin(&home);
     let host = Host::default();
     p.stop_paying(&host, credit(NOW), bound);
-    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX }), "the menu switch's own check");
-    moving::post(SID, CODEX, Verdict::Held(Held::ChildRunning));
+    deliver(&p);
+    assert_eq!(asks.next(), None, "told first");
+    p.stop_paying(&host, credit(NOW + NOTICE_S), bound);
+    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: true }), "the menu switch's own check, timed");
+    moving::post(SID, CODEX, Verdict::Held(Held::NotBound));
     p.follow_switches(&host);
     assert_eq!(p.hint_for(SID), None, "no badge hint for a move nobody asked for");
-    assert!(host.logs.lock().unwrap().iter().any(|(t, m)| t == "quota.stop_paying.held" && m == "sid=487 from=P2 why=sub_agent"));
-    p.stop_paying(&host, credit(NOW + 60), bound);
+    assert!(host.logs.lock().unwrap().iter().any(|(t, m)| t == "quota.stop_paying.held" && m == "sid=487 from=P2 why=not_bound"));
+    p.stop_paying(&host, credit(NOW + NOTICE_S + 60), bound);
     assert_eq!(asks.next(), None, "not asked again within RETRY_S");
-    p.stop_paying(&host, credit(NOW + RETRY_S), bound);
-    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX }), "ordered again");
+    p.stop_paying(&host, credit(NOW + NOTICE_S + RETRY_S), bound);
+    deliver(&p);
+    p.stop_paying(&host, credit(NOW + 2 * NOTICE_S + RETRY_S), bound);
+    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: true }), "ordered again, told again");
     let old = home.path().join(".codex-profile-2");
     moving::post(SID, CODEX, Verdict::Go { thread: THREAD.into(), home: old, released: Released(pty_op::Job::new()) });
     p.follow_switches(&host);
@@ -204,34 +217,43 @@ fn hold_in_the_settings_file_keeps_the_pane_where_it_is() {
     marspot::settings::set_for_test(Settings::default());
 }
 
+/// A busy thread is told and switched a minute later: a turn running
+/// in it does not hold the move, and peerbus is asked for a timed one.
 #[test]
-fn a_pane_with_text_in_its_input_box_is_not_switched() {
+fn a_busy_codex_is_told_and_switched_a_minute_later() {
     let _turn = moving::test_turn();
     let (home, _env) = sandbox();
     marspot::settings::set_for_test(Settings::default());
     let (mut p, asks) = plugin(&home);
-    p.paying.looks.composer = |_| Some("half a sentence".into());
+    let home2 = home.path().join(".codex-profile-2");
+    publish_threads(HashMap::from([(SID, ThreadView { codex: CODEX, home: home2, thread: THREAD.into(), idle: false, ends: Default::default() })]));
     let host = Host::default();
     p.stop_paying(&host, credit(NOW), bound);
+    deliver(&p);
     assert_eq!(asks.next(), None);
-    assert!(host.logs.lock().unwrap().iter().any(|(_, m)| m == "sid=487 from=P2 why=input_not_empty"));
+    assert!(host.logs.lock().unwrap().iter().any(|(t, m)| t == "quota.stop_paying.told" && m == "sid=487 from=P2 to=P1 in 60s"));
+    p.stop_paying(&host, credit(NOW + NOTICE_S - 1), bound);
+    assert_eq!(asks.next(), None, "inside the minute");
+    p.stop_paying(&host, credit(NOW + NOTICE_S), bound);
+    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: true }));
+    assert_eq!(host.logs.lock().unwrap().iter().filter(|(t, _)| t == "quota.stop_paying").count(), 1, "the caps count the order once");
 }
 
-/// codex 0.172's approval prompt, at the bottom of its screen.
-const ASKING: &str = "• Running make\n\n  Would you like to run the following command?\n\n  $ make\n\n› 1. Yes, proceed (y)\n  2. No (esc)\n";
-
+/// A notice the inbox never took calls the move off at the deadline:
+/// nothing is asked of peerbus, and the place in the hour is given back.
 #[test]
-fn a_codex_waiting_on_an_approval_is_not_switched() {
+fn a_move_whose_notice_was_not_delivered_is_called_off() {
     let _turn = moving::test_turn();
     let (home, _env) = sandbox();
     marspot::settings::set_for_test(Settings::default());
     let (mut p, asks) = plugin(&home);
-    p.paying.looks.screen = |_| Some(ASKING.into());
     let host = Host::default();
     p.stop_paying(&host, credit(NOW), bound);
-    assert_eq!(asks.next(), None);
-    assert!(host.logs.lock().unwrap().iter().any(|(_, m)| m == "sid=487 from=P2 why=terminal_busy"));
-    assert!(!asks_approval("  Would you like to know more? I asked earlier.\n› "), "no question at the row's end");
+    p.stop_paying(&host, credit(NOW + NOTICE_S), bound);
+    assert_eq!(asks.next(), None, "no switch without a delivered notice");
+    let logs = host.logs.lock().unwrap();
+    assert!(logs.iter().any(|(t, m)| t == "quota.stop_paying.cancelled" && m == "sid=487 from=P2 to=P1 why=undelivered"), "{logs:?}");
+    assert!(logs.iter().any(|(t, m)| t == "quota.stop_paying.held" && m == "sid=487 from=P2 why=undelivered"));
 }
 
 #[test]
@@ -243,6 +265,7 @@ fn a_thread_peerbus_does_not_know_is_held_as_unknown() {
     publish_threads(HashMap::new());
     let host = Host::default();
     p.stop_paying(&host, credit(NOW), bound);
+    deliver(&p);
     assert_eq!(asks.next(), None, "the switch refuses an unknown thread; the rule does not ask");
     assert!(host.logs.lock().unwrap().iter().any(|(t, m)| t == "quota.stop_paying.held" && m == "sid=487 from=P2 why=thread_unknown"));
 }

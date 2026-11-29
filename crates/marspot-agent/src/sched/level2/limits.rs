@@ -63,7 +63,9 @@ pub struct Limits {
     pub notices_per_hour: usize,
     pub notice_gap_h: f64,
     pub notices_per_day: u8,
-    /// Longest wait for a turn boundary after a notice, minutes.
+    /// Longest wait for a turn boundary after a notice, minutes.  Unused
+    /// since planned switches are timed restarts: still read, digested
+    /// and replayed, so old settings and replays keep their meaning.
     pub notice_wait_min: u16,
     /// What a planned switch is charged for the disturbance, beyond its
     /// rewrite.
@@ -78,7 +80,8 @@ pub struct Limits {
     pub pi_full: bool,
     pub fable: FableGuard,
     /// Working panes may be noticed and switched at a boundary, not only
-    /// to avert a refusal within two hours.
+    /// to avert a refusal within two hours.  Unused by the executor, as
+    /// `notice_wait_min`: every planned switch is noticed a minute ahead.
     pub notice_working: bool,
 }
 

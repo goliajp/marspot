@@ -9,7 +9,8 @@
 //! prudent rate.  Background work is not modelled: nothing is lost by a
 //! switch after a notice, and no pane holds long background work.
 
-use super::super::exec::{self, Boundary, Watched, Would};
+use super::super::exec::Watched;
+use super::super::exec::boundary::{self as exec, Boundary, Would};
 use super::super::loop_price::{self, MEASURED, Pricing};
 use super::fx::Bound;
 use super::super::route::{Newcomer, RefusedTo, Routing};

@@ -68,14 +68,9 @@ fn fable_on_p4(rooms: &[(u8, Room)]) -> Move {
         rooms,
         current: 4,
         needs_model: Some("fable-5-2"),
-        tool_executing: false,
-        work_running: false,
         moves_this_episode: 0,
         last_target: None,
-        stranded_for: None,
         since_last_move: None,
-        warned: false,
-        background_refused: None,
     })
 }
 

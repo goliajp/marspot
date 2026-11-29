@@ -47,7 +47,7 @@ fn sched_level2_a_herd_leaves_spread_over_targets_before_the_account_empties() {
     }
     // the line fits the log's limit with the timestamp and tag in front
     let today: Vec<(u64, u8)> = (100..107).map(|s| (s, 2)).collect();
-    let said = line::Said { trigger: "refusal", id: u64::MAX, prev: u64::MAX, bound: 0.123, fleet: (8, 8), notices: (4, 4), refusals: (12, 13), today: &today };
+    let said = line::Said { trigger: "refusal", id: u64::MAX, prev: u64::MAX, bound: 0.123, fleet: (8, 8), notices: (4, 4), refusals: (12, 13), late: 2, today: &today };
     let l = plan.line(&i, &said);
     assert!(l.len() <= 400, "{} bytes: {l}", l.len());
     let mut to: Vec<u8> = plan.switches.iter().map(|s| s.to).collect();

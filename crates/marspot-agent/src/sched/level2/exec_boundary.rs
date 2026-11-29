@@ -1,0 +1,100 @@
+//! The stopping rule the executor followed before planned switches
+//! became timed restarts: cheapest kind first, never inside a turn or
+//! with the user at the pane.  The replay of recorded boundaries still
+//! models switch timing with it; nothing live reads it.
+//!
+//! 1. A clean rest (nothing live, a minute of quiet): switch.
+//! 2. A short boundary (nothing live, five seconds): switch once the
+//!    chance of a clean rest before the deadline is under `SHORT_CHANCE`.
+//! 3. Otherwise a notice, timed so the notice's five minutes and the
+//!    profile's longest wait for a boundary end at the deadline; after
+//!    it the switch is taken at the first boundary with nothing live, or
+//!    over background work once the wait is over if the work is worth
+//!    less than the gain, else cancelled.
+
+use super::super::{Kind, Limits};
+use super::Watched;
+
+/// A clean boundary this long is a clean rest, and this long a short one, seconds.
+pub const CLEAN_S: i64 = 60;
+pub const SHORT_S: i64 = 5;
+/// A short boundary is taken when a clean rest before the deadline is
+/// less likely than this.
+pub const SHORT_CHANCE: f64 = 0.8;
+/// The notice says the switch comes in this many seconds.
+pub const NOTICE_S: i64 = 300;
+
+/// What the pane is doing at a boundary.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Boundary {
+    pub at: i64,
+    pub turn_running: bool,
+    /// Background tasks or a process under the agent are live.
+    pub live: bool,
+    /// The user is at the pane (focus, a key in ten minutes, text in the box).
+    pub user: bool,
+    /// Seconds the boundary has been quiet.
+    pub quiet_s: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Would {
+    Wait,
+    Switch(Kind),
+    Notify(Kind),
+    /// The background work is worth more than the switch: tell the
+    /// session to continue.
+    Cancel,
+}
+
+impl Would {
+    pub fn word(self) -> String {
+        match self {
+            Would::Wait => "wait".into(),
+            Would::Switch(k) => format!("switch kind={}", k.word()),
+            Would::Notify(k) => format!("notify kind={}", k.word()),
+            Would::Cancel => "cancel".into(),
+        }
+    }
+}
+
+/// The chance of a clean rest within `s` seconds at `per_h` an hour.
+fn clean_chance(per_h: f64, s: i64) -> f64 {
+    1.0 - crate::detmath::exp(-per_h * s.max(0) as f64 / 3600.0)
+}
+
+pub fn decide(w: &Watched, b: &Boundary, lim: &Limits) -> Would {
+    if b.at < w.open_at || b.turn_running || b.user {
+        return Would::Wait;
+    }
+    let wait_s = i64::from(lim.notice_wait_min) * 60;
+    if let Some(at) = w.noticed_at {
+        return after_notice(w, b, lim, at, wait_s);
+    }
+    if !b.live && b.quiet_s >= CLEAN_S {
+        return Would::Switch(Kind::Clean);
+    }
+    if !b.live && b.quiet_s >= SHORT_S && clean_chance(w.clean_per_h, w.dead_at - b.at) < SHORT_CHANCE {
+        return Would::Switch(Kind::Short);
+    }
+    if !lim.notice_working && !w.exempt || b.at < w.dead_at - NOTICE_S - wait_s {
+        return Would::Wait;
+    }
+    Would::Notify(if w.long_background { Kind::Drain } else { Kind::Notice })
+}
+
+fn after_notice(w: &Watched, b: &Boundary, lim: &Limits, at: i64, wait_s: i64) -> Would {
+    let kind = if w.long_background { Kind::Drain } else { Kind::Notice };
+    if !b.live {
+        return Would::Switch(kind);
+    }
+    let over = at + NOTICE_S + if kind == Kind::Drain || !lim.notice_working { wait_s } else { 0 };
+    if b.at < over {
+        return Would::Wait;
+    }
+    if !lim.notice_working || w.lost_work >= w.gain { Would::Cancel } else { Would::Switch(kind) }
+}
+
+#[cfg(test)]
+#[path = "exec_boundary_tests.rs"]
+mod tests;
