@@ -6,6 +6,7 @@ use std::path::Path;
 
 use marspot_agent::sched::calib::Closed;
 use marspot_agent::sched::level2::exec::{Deadlines, NOTICE_S, TYPED_MAX_S, Watched};
+use marspot_agent::sched::level2::standing::Ended;
 use marspot_agent::sched::level2::{FableGuard, Input, Limits, Plan};
 
 use super::super::allocation_adapter::Allocation;
@@ -104,13 +105,18 @@ impl PanePlan {
 /// The committed first switches of `plan` that the executor watches, in
 /// absolute time, with what each pane's input says of it and each
 /// committed one's deadline held; a stale held deadline dropped is logged.
-pub(super) fn watches(plan: &Plan, input: &Input, now: i64, deadlines: &mut Deadlines, log: &mut Vec<(&'static str, String)>) -> Vec<Watch> {
+/// A pane whose switch the same pass `ended` is pinned by it after its
+/// input was built: a switch the pass still plans for it is moved past
+/// the pin by the next pass, so none is watched now and no session is
+/// told of a switch that would not come in its minute.
+pub(super) fn watches(plan: &Plan, input: &Input, ended: &Ended, now: i64, deadlines: &mut Deadlines, log: &mut Vec<(&'static str, String)>) -> Vec<Watch> {
     let wait_s = i64::from(input.limits.notice_wait_min) * 60;
     let at = |h: f64| now + (h * 3600.0) as i64;
+    let pinned = |sid: u64| ended.cancelled.iter().any(|c| c.0 == sid) || ended.missed.contains(&sid);
     let v = plan
         .switches
         .iter()
-        .filter(|s| s.order == 0)
+        .filter(|s| s.order == 0 && !pinned(s.sid))
         .filter_map(|s| {
             let p = input.panes.iter().find(|p| p.sid == s.sid && p.on == s.from)?;
             let w = Watched { open_at: at(s.t_open), dead_at: at(s.t_dead), exempt: s.exempt, clean_per_h: p.clean_per_h, long_background: p.long_background, lost_work: p.lost_work, gain: s.gain, noticed_at: None };

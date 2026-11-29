@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1011"  # a container helper on the default home keeps its own stop
+shell   = "0.7.1012"  # the executor watches no switch for a pane the same plan pass ended and pinned
 core    = "0.12.831"  # pidtree::NODEV: a process with no controlling terminal is told by NODEV, not 0
 session = "0.11.504"  # marspot-term: settings carry codex.allocation (not used by session)
