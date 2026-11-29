@@ -11,7 +11,9 @@ fn q(id: u8, r: f64, f: f64, t: f64, open: bool) -> Quant {
 }
 
 /// The accounts of 2026-11-26T18:27:31Z, whose plan line the logger
-/// cut after P7, so P8 never appeared.
+/// cut after P7, so P8 never appeared.  The Fable values are the ones
+/// read that day, when a Fable cap was scaled by 0.528; they are kept as
+/// recorded, since the test checks how the line is written.
 fn accounts_1126() -> Vec<Quant> {
     vec![
         q(1, 0.0, 0.0264, 8.6, true),

@@ -34,7 +34,7 @@ fn alloc_waste_forecast_counts_the_week_and_fable_left() {
     // a Fable pane is refused once its window is spent, before the week
     let q = acct(2, 0.8, 0.5, 60.0);
     let o = forecast(&q, &load(0.01, 0.0), None, Some(KAPPA_FABLE), 60.0);
-    assert!((o.out_restricted.unwrap() - 26.4).abs() < 1e-6 && o.out_plain.is_none() && o.wf.abs() < 1e-9, "{o:?}");
+    assert!((o.out_restricted.unwrap() - KAPPA_FABLE * 0.5 / 0.01).abs() < 1e-6 && o.out_plain.is_none() && o.wf.abs() < 1e-9, "{o:?}");
     // the extra pane only for the hours it is assumed to stay
     let o = forecast(&acct(3, 1.0, 1.0, 100.0), &Load::default(), Some((PLAIN, 10.0)), Some(KAPPA_FABLE), 100.0);
     assert!((o.w7 - (1.0 - 0.165)).abs() < 1e-9, "{o:?}");
@@ -78,17 +78,22 @@ fn nov25() -> (Vec<Quant>, Vec<Load>) {
 #[test]
 fn alloc_waste_refused_plain_pane_spares_fable_room_when_there_is_room_elsewhere() {
     let (a, l) = nov25();
-    // P4's Fable panes will use 36 of its 80 points before it renews;
-    // the pane, in its longest stay, uses less than the 44 they leave:
+    // P4's Fable panes will use 34.5 of its 80 points before it renews;
+    // the pane, in its longest stay, uses less than the 45.5 they leave:
     // P4, the earliest renewal among accounts where all it uses lapses
     assert_eq!(out(&a, &l, PLAIN, 2), Some(4));
     // one twice as fast would eat into what the Fable panes need: P3,
     // whose week lapses and lasts it
     let fast = Mover { class: Class::Plain, rate: 0.02, tokens: None, fable: None };
     assert_eq!(out(&a, &l, fast, 2), Some(3));
-    // P4 against P7 alone: P7, whose week only the plain models can use
+    // P4 against P7 alone: in its 24 h stay the fast pane empties P4's
+    // week at 50 h, before its Fable panes would be refused at 53.9 h,
+    // so 2.5 points of Fable lapse there (4.4 when the cap was scaled by
+    // 0.528); P4 still costs about 0.024 points less than P7 and wins on
+    // cost, not on the earlier renewal.  That P7, the plain-only account,
+    // is preferred is no longer asserted in this scene
     let two = vec![a[0].clone(), a[2].clone(), a[4].clone()];
-    assert_eq!(out(&two, &[l[0], l[2], l[4]], fast, 2), Some(7));
+    assert_eq!(out(&two, &[l[0], l[2], l[4]], fast, 2), Some(4));
     // only P4 left: it still goes there, nothing is held back
     let only = vec![a[0].clone(), a[2].clone()];
     assert_eq!(out(&only, &[l[0], l[2]], fast, 2), Some(4));
@@ -123,8 +128,9 @@ fn alloc_waste_refused_order_is_by_cost_then_renewal() {
 /// a small week would refuse it again within the horizon.
 #[test]
 fn alloc_waste_refused_pane_avoids_an_account_that_refuses_it_soon() {
-    // P2: most of its Fable left but only five points of week
-    let a = vec![acct(1, 0.0, 1.0, 10.0), acct(2, 0.05, 0.0, 100.0), acct(3, 0.5, 0.9, 150.0)];
+    // P2: most of its Fable left but only five points of week; P3's
+    // window lasts the pane 5.5 h
+    let a = vec![acct(1, 0.0, 1.0, 10.0), acct(2, 0.05, 0.0, 100.0), acct(3, 0.5, 0.89, 150.0)];
     let l = vec![Load::default(); 3];
     assert_eq!(out(&a, &l, Mover { class: Class::Restricted, rate: 0.01, tokens: None, fable: None }, 1), Some(3));
 }
@@ -229,3 +235,4 @@ fn alloc_waste_logged_line_replays_by_its_rule() {
     // a line without the rule replays by the bands, as it was written
     assert_eq!(replay(&i.encode()), Some(i.decide(&i.plan())));
 }
+

@@ -36,7 +36,7 @@ const EXPECTED: [(&str, [Option<bool>; CONDITIONS]); 11] = [
 #[test]
 fn allocation_sim_step4_gate() {
     let gate = step4_gate();
-    eprintln!("conditions: 1 refusals <= old/3 | 2 unmet <= old at 0.136 pts a move | 3 waste <= 0.01 | 4 every pane <= 6 resting moves | 5 Fable unmet <= old");
+    eprintln!("conditions: 1 refusals <= old | 2 unmet <= old at 0.136 pts a move | 3 waste <= 0.01 | 4 every pane <= 6 resting moves | 5 Fable unmet <= old (x1.05 at wrong speeds)");
     for r in &gate.rows {
         eprintln!("{}", line(r));
     }

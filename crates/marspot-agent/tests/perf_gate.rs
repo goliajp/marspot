@@ -5,7 +5,7 @@
 
 use marspot_agent::quota::choose::Mover;
 use marspot_agent::quota::replay::{Inputs, Kind, Rule};
-use marspot_agent::quota::{Class, Load, Quant};
+use marspot_agent::quota::{Class, KAPPA_FABLE, Load, Quant};
 use marspot_agent::sched::price::{Pool, pool};
 use marspot_agent::sched::state::State;
 use marspot_agent::sched::{POLICY, Terms, alloc, choose, level2, price};
@@ -101,7 +101,7 @@ fn sched_alloc_perf_gate() {
         moves_week: 0,
     };
     let mover = Mover { class: Class::Restricted, rate: 0.004, tokens: Some(300_000), fable: None };
-    let i = Inputs { accounts, b_f: 0.02, b_n: 0.08, kappa: Some(0.528), loads, mover, here: 3, kind };
+    let i = Inputs { accounts, b_f: 0.02, b_n: 0.08, kappa: Some(KAPPA_FABLE), loads, mover, here: 3, kind };
     let mut times = Vec::new();
     for _ in 0..1000 {
         let t0 = OnCore::now();
@@ -169,7 +169,7 @@ fn plan_world(accounts: u8, panes: u64) -> (Vec<level2::Account>, Vec<level2::Pa
 }
 
 fn plan_input<'a>(a: &'a [level2::Account], p: &'a [level2::Pane]) -> level2::Input<'a> {
-    level2::Input { accounts: a, panes: p, young: [0.001, 0.003], window_full: 0.528, pi: 0.5, fleet_left: 8, notices_left: 4, stale_feed: false, limits: level2::Limits::STEADY }
+    level2::Input { accounts: a, panes: p, young: [0.001, 0.003], window_full: KAPPA_FABLE, pi: 0.5, fleet_left: 8, notices_left: 4, stale_feed: false, limits: level2::Limits::STEADY }
 }
 
 /// The same under each profile, its own fleet and notice counts.

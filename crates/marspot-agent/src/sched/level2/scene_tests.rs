@@ -2,7 +2,7 @@
 //! the records hold for it: what each profile plans for the panes on
 //! an account whose other-model room is gone.
 
-use super::tests::{acct, input, pane};
+use super::tests::{KAPPA, acct, input, pane};
 use super::*;
 
 /// 11-27 12:10: P8 at 64% of its week and 28% of Fable, renewing in five
@@ -10,7 +10,7 @@ use super::*;
 /// 488 runs Opus at about 1.3 points an hour with background agents that
 /// never rest; 428 is a Fable session whose agents run Opus; 442 Fable.
 fn scene() -> (Vec<Account>, Vec<Pane>) {
-    let a = vec![acct(8, 0.36, 0.38, 122.0), acct(1, 1.0, 0.528, 168.0), acct(6, 1.0, 0.528, 166.0)];
+    let a = vec![acct(8, 0.36, KAPPA * 0.72, 122.0), acct(1, 1.0, KAPPA, 168.0), acct(6, 1.0, KAPPA, 166.0)];
     let busy = |p: Pane| Pane { long_background: true, clean_per_h: 0.09, lost_work: 0.002, ..p };
     let p = vec![busy(pane(488, 8, false, 0.0, 0.013)), busy(pane(428, 8, true, 0.0106, 0.0079)), pane(442, 8, true, 0.003, 0.0)];
     (a, p)

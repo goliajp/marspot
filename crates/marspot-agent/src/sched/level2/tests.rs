@@ -2,7 +2,7 @@ use super::standing::{Standing, Verdict, plan_id};
 use super::*;
 use crate::quota::Quant;
 
-pub(crate) const KAPPA: f64 = 0.528;
+pub(crate) const KAPPA: f64 = crate::quota::KAPPA_FABLE;
 
 pub(crate) fn acct(id: u8, r: f64, f: f64, t: f64) -> Account {
     Account { q: Quant { id, r, f, t, tf: t, open: true, stale: false }, spare: (r - f.min(r)).max(0.0), price: [1.0, 1.0] }
