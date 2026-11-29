@@ -29,7 +29,10 @@
 //! The other agents have a line each with what their best account has
 //! left; a request that leaves the agent open goes where the most is
 //! left for its use.
+//! Beside that order, `price` works out where a newcomer costs least;
+//! that pick is only said, next to the table's, until it replaces it.
 
+use super::objective::Params;
 use super::{H2, Input, Plan};
 use crate::quota::{Class, EPS};
 
@@ -45,6 +48,8 @@ pub const UNATTENDED_CAP: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Room {
     id: u8,
+    /// Its index in the plan's accounts.
+    j: usize,
     /// Week, restricted window and plain spare left after the plan, weeks.
     week: f64,
     window: f64,
@@ -60,6 +65,9 @@ struct Room {
     load: f64,
     /// What each class could use before the plan: restricted, plain.
     cap: [f64; 2],
+    /// Level 1's prices `[Phi, N]` of a point now and at the horizon's end.
+    now: [f64; 2],
+    end: [f64; 2],
 }
 
 impl Room {
@@ -94,6 +102,8 @@ pub struct Newcomer {
     /// Its expected life, hours: a helper's measured remaining life, or
     /// `H2` for a pane.
     pub life_h: f64,
+    /// Its Fable share for the priced pick; `None` for its class's.
+    pub share: Option<f64>,
 }
 
 impl Newcomer {
@@ -127,6 +137,11 @@ pub struct Routing {
     /// nobody is at, and the panes the plan knows nobody is at.
     keep_attended: bool,
     unattended: Vec<u64>,
+    /// The Fable share of the plan's panes' use, `[Fable main, other main]`.
+    share: [f64; 2],
+    params: Params,
+    /// No switch is planned this long after a move, hours.
+    dwell_h: f64,
 }
 
 /// Where a placement went, and its entry's room before and after, weeks
@@ -190,6 +205,7 @@ impl Routing {
                 let all = use_[j][0] + use_[j][1];
                 Room {
                     id: a.q.id,
+                    j,
                     week: a.q.r - all,
                     window: a.q.phi() - use_[j][0],
                     plain: a.spare - use_[j][1],
@@ -199,19 +215,16 @@ impl Routing {
                     tf: a.q.tf,
                     load: load[j],
                     cap: [a.q.phi(), a.spare.min(a.q.r).max(0.0)],
+                    now: [0.0; 2],
+                    end: [0.0; 2],
                 }
             })
             .collect();
         let protect = input.limits.fable != super::FableGuard::Price && input.pi > 0.0;
         let keep_attended = input.limits.fable != super::FableGuard::Price;
         let unattended = input.panes.iter().filter(|p| !p.attended).map(|p| p.sid).take(UNATTENDED_CAP).collect();
-        Routing { rooms, others: Vec::new(), lasts_h: input.limits.lasts_h, protect, keep_attended, unattended }
-    }
-
-    /// The other agents' lines, at most `OTHERS_CAP`.
-    pub fn with_others(mut self, others: &[(&'static str, f64)]) -> Routing {
-        self.others = others.iter().take(OTHERS_CAP).copied().collect();
-        self
+        let share = price::fleet_share(input);
+        Routing { rooms, others: Vec::new(), lasts_h: input.limits.lasts_h, protect, keep_attended, unattended, share, params: Params::of(input.limits.profile), dwell_h: input.limits.dwell_h }
     }
 
     /// The accounts in the order a newcomer of `class` tries them.
@@ -273,21 +286,12 @@ impl Routing {
         r.load += m.rate;
         Some(Placed { to, before, after: r.room(m.class), plain_only: r.plain_only, short: false, fable_only: false })
     }
-
-    /// The other agent a request that leaves it open goes to, or `None`
-    /// for the agent this table plans, which keeps it while its first
-    /// entry that holds `m` has the most left.  Otherwise the other agent
-    /// with the most among those whose best account holds `m` for its
-    /// lifetime.  Another agent's renewal is not read, so its room must
-    /// hold `m`'s whole use (and, for a long-lived one, six hours at its
-    /// high band).
-    pub fn agent_for(&self, m: &Newcomer) -> Option<&'static str> {
-        let own = self.order(m.class).into_iter().filter_map(|id| self.rooms.iter().find(|r| r.id == id)).find(|r| r.left(m.class) >= m.needs(r.renews(m.class), self.lasts_h) - EPS).map_or(0.0, |r| r.left(m.class));
-        let need = m.needs(f64::INFINITY, self.lasts_h);
-        self.others.iter().filter(|o| o.1 >= need - EPS && o.1 > own + EPS).max_by(|a, b| a.1.total_cmp(&b.1)).map(|o| o.0)
-    }
 }
 
+#[path = "route_agents.rs"]
+mod agents;
+#[path = "route_price.rs"]
+mod price;
 #[path = "route_short.rs"]
 mod short;
 

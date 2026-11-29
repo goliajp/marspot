@@ -29,14 +29,14 @@ use crate::plugins::allocation::{KAPPA_FABLE, Quant};
 const ROUND: f64 = 0.001;
 
 /// The plan's lines: the class plan, per account reserve/spare and
-/// prices, the demand scenarios.
-pub(super) const TAGS: [&str; 4] = ["sched.level1", "sched.level1.acct", "sched.level1.price", "sched.level1.scen"];
+/// prices, the demand scenarios and the price of drawing a point now.
+pub(super) const TAGS: [&str; 5] = ["sched.level1", "sched.level1.acct", "sched.level1.price", "sched.level1.scen", "sched.level1.nprice"];
 
 #[derive(Default)]
 pub(super) struct ClassPlan {
     key: Option<u64>,
     /// The last line logged under each of `TAGS`.
-    said: [String; 4],
+    said: [String; 5],
     last_pi: Option<f64>,
     /// The inputs and the plan last worked out, for level 2.
     last: Option<(Inputs, Level1)>,
@@ -111,7 +111,8 @@ impl ClassPlan {
         let plan = level1::plan_in(&w, i.band);
         self.last_pi = Some(plan.pi);
         let ids: Vec<u8> = i.accounts.iter().map(|q| q.id).collect();
-        let lines = [plan.line(), plan.acct_line(&ids), plan.price_line(&ids), plan.scen.as_ref().map_or_else(String::new, |s| s.line(&ids))];
+        let scen = |f: fn(&level1::Scenarios, &[u8]) -> String| plan.scen.as_ref().map_or_else(String::new, |s| f(s, &ids));
+        let lines = [plan.line(), plan.acct_line(&ids), plan.price_line(&ids), scen(level1::Scenarios::line), scen(level1::Scenarios::now_line)];
         self.last = Some((i, plan));
         let mut out = Vec::new();
         for ((tag, line), said) in TAGS.into_iter().zip(lines).zip(&mut self.said) {

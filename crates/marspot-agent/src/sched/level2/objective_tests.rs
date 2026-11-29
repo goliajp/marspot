@@ -1,9 +1,9 @@
 //! The objective J worked out by hand on small extreme worlds, term by
 //! term, under the steady weights: lambda 4, kappa0 1 point, beta 1,
-//! eta 1, an attended refusal 2 points, a refusal's stall 0.25 h and a
-//! switch's 0.05 h.  Scenarios low / level / high at 0.3 / 0.4 / 0.3;
-//! each pane's low band is set by hand, the test panes' high band is the
-//! level times 1.5.  Amounts in weeks (0.01 is a point), speeds in weeks
+//! eta 1, an attended refusal 2 points and every refusal kappa0, a
+//! refusal's stall 0.25 h and a switch's 0.05 h.  Scenarios low /
+//! level / high at 0.3 / 0.4 / 0.3; each pane's low band is set by hand,
+//! the test panes' high band is the level times 1.5.  Amounts in weeks (0.01 is a point), speeds in weeks
 //! an hour; every pane rewrites 0.001 at a switch.
 
 use super::objective::{J, Params};
@@ -58,8 +58,8 @@ fn sched_level2_objective_with_only_fable_demand() {
     //     account serves its class, so it waits 4 h: 0.02 waited.
     // high: the window empties at 13.33 h, it waits 10.67 h: 0.08.
     // (b) 0.4 x 0.02 + 0.3 x 0.08 = 0.032
-    // (c) a refusal: 4 x 0.001 + 0.25 x speed + 0.02: level 0.02525, high
-    //     0.025875; 0.4 x 0.02525 + 0.3 x 0.025875 = 0.0178625
+    // (c) a refusal: 4 x 0.001 + 0.25 x speed + 0.02 + 0.01: level 0.03525,
+    //     high 0.035875; 0.4 x 0.03525 + 0.3 x 0.035875 = 0.0248625
     // (e) A2 is left 0.3 of plain only, 0.15.  A1 low: window 0.004 of a
     //     week 0.304, 0.004 + 0.3 x 0.5 = 0.154; level and high: week 0.3,
     //     window spent, 0.15.  -(0.3 x 0.304 + 0.4 x 0.3 + 0.3 x 0.3)
@@ -69,7 +69,7 @@ fn sched_level2_objective_with_only_fable_demand() {
     p[0].attended = true;
     p[0].low = [0.004, 0.0];
     let pl = evaluate(&input(&a, &p), &[Sched::STAY]);
-    terms(&pl.j, [0.0, 0.032, 0.0178625, 0.0, -0.3012, 0.0, 0.0]);
+    terms(&pl.j, [0.0, 0.032, 0.0248625, 0.0, -0.3012, 0.0, 0.0]);
 }
 
 #[test]
@@ -98,9 +98,9 @@ fn sched_level2_objective_with_demand_far_above_supply() {
     // (f) 4 x (0.001 + 0.05 x 0.01 + 0.002) + 0.01 = 0.024
     // In every scenario A2 empties (low 6 h, level 3 h, high 2 h), the pane
     // is refused onto A1, A1 empties and it is refused again, onto nothing.
-    // (c) two refusals of 4 x 0.001 + 0.25 x speed: low 0.0105, level
-    //     0.013, high 0.0155; 0.3 x 0.0105 + 0.4 x 0.013 + 0.3 x 0.0155
-    //     = 0.013
+    // (c) two refusals of 4 x 0.001 + 0.25 x speed + 0.01: low 0.0305,
+    //     level 0.033, high 0.0355; 0.3 x 0.0305 + 0.4 x 0.033 + 0.3 x
+    //     0.0355 = 0.033
     // nothing is left, nothing lapses, nobody attended waits
     let a = [acct(1, 0.02, 0.0, 100.0), acct(2, 0.03, 0.0, 100.0)];
     let mut p = [pane(10, 1, false, 0.0, 0.01)];
@@ -109,15 +109,15 @@ fn sched_level2_objective_with_demand_far_above_supply() {
     let i = input(&a, &p);
     let pl = evaluate(&i, &[Sched::one(1, 0)]);
     assert_eq!(pl.totals.refusals, 2);
-    terms(&pl.j, [0.0, 0.0, 0.013, 0.0, 0.0, 0.024, 0.0]);
+    terms(&pl.j, [0.0, 0.0, 0.033, 0.0, 0.0, 0.024, 0.0]);
     assert_eq!(objective::of_scheds(&i, &[Sched::one(1, 0)]), pl.j);
     // balanced weighs the same switch at lambda 2 and kappa0 0.3 points:
     // 2 x 0.0035 + 0.003 = 0.01; its refusals 2 x 0.001 + 0.25 x speed
-    // each: 0.3 x 0.0065 + 0.4 x 0.009 + 0.3 x 0.0115 = 0.009
+    // + 0.003 each: 0.3 x 0.0125 + 0.4 x 0.015 + 0.3 x 0.0175 = 0.015
     let b = Input { limits: Limits::BALANCED, ..i.clone() };
     assert_eq!(Params::of(b.limits.profile), Params::BALANCED);
     let pl = evaluate(&b, &[Sched::one(1, 0)]);
-    terms(&pl.j, [0.0, 0.0, 0.009, 0.0, 0.0, 0.01, 0.0]);
+    terms(&pl.j, [0.0, 0.0, 0.015, 0.0, 0.0, 0.01, 0.0]);
 }
 
 #[test]
@@ -133,9 +133,9 @@ fn sched_level2_objective_with_one_account() {
     //     restricted pane waits 17.33 h, 0.052; the plain one is refused
     //     at 8.89 h.
     // (b) 0.4 x 0.028 + 0.3 x 0.052 = 0.0268
-    // (c) level 0.004 + 0.25 x 0.002 + 0.02 + 0.004 + 0.25 x 0.003 = 0.02925,
-    //     high 0.004 + 0.00075 + 0.02 + 0.004 + 0.001125 = 0.029875;
-    //     0.4 x 0.02925 + 0.3 x 0.029875 = 0.0206625
+    // (c) level 0.004 + 0.25 x 0.002 + 0.02 + 0.004 + 0.25 x 0.003 + 2 x
+    //     0.01 = 0.04925, high 0.004 + 0.00075 + 0.02 + 0.004 + 0.001125 +
+    //     0.02 = 0.049875; 0.4 x 0.04925 + 0.3 x 0.049875 = 0.0346625
     // (e) low 0.008 x 1 + 0.004 x 0.5 = 0.01; -(0.3 x 0.01) = -0.003
     let a = [priced(acct(1, 0.06, 0.02, 100.0), [1.0, 0.5])];
     let mut p = [pane(10, 1, true, 0.002, 0.0), pane(11, 1, false, 0.0, 0.003)];
@@ -144,7 +144,7 @@ fn sched_level2_objective_with_one_account() {
     p[1].low = [0.0, 0.0015];
     let pl = evaluate(&input(&a, &p), &[Sched::STAY; 2]);
     assert!(pl.switches.is_empty());
-    terms(&pl.j, [0.0, 0.0268, 0.0206625, 0.0, -0.003, 0.0, 0.0]);
+    terms(&pl.j, [0.0, 0.0268, 0.0346625, 0.0, -0.003, 0.0, 0.0]);
 }
 
 #[test]

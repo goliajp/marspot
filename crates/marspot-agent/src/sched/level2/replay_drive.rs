@@ -88,7 +88,8 @@ impl W<'_> {
         let demand = [panes.iter().map(|p| p.speed[0]).sum::<f64>() + young[0], panes.iter().map(|p| p.speed[1]).sum::<f64>() + young[1]];
         let buckets: Vec<f64> = self.hours_r.chunks_exact(6).map(|c| c.iter().sum::<f64>() / 6.0).collect();
         let prudent = buckets.iter().copied().fold(demand[0], f64::max);
-        let l1 = level1::plan(&World { accounts: &quants, window_full: KAPPA_FABLE, demand, prudent, buckets: &buckets, offers: &[], closures: &[], last_pi: None });
+        let world = World { accounts: &quants, window_full: KAPPA_FABLE, demand, prudent, buckets: &buckets, offers: &[], closures: &[], last_pi: None };
+        let l1 = level1::plan(&world);
         for (a, s) in self.accs.iter_mut().zip(&l1.spare) {
             a.spare = *s;
         }
@@ -117,7 +118,13 @@ impl W<'_> {
             self.deadlines.passed();
             return;
         };
-        self.table = Some(Routing::of(&input, &r.plan));
+        let table = Routing::of(&input, &r.plan);
+        self.table = Some(if self.priced {
+            let scen = level1::scenarios(&world, level1::Band::DEFAULT);
+            table.priced(&scen.now_price, &scen.price)
+        } else {
+            table
+        });
         let at = |h: f64| now + (h * 3600.0) as i64;
         for s in r.plan.switches.iter().filter(|s| s.order == 0) {
             let Some(p) = panes.iter().find(|p| p.sid == s.sid && p.on == s.from) else { continue };
@@ -182,8 +189,12 @@ impl W<'_> {
 
     /// Where the routing table places a pane opened now.
     pub(super) fn place_new(&mut self, class: Class, today: u8) -> Option<u8> {
-        let m = Newcomer { class, rate: RHO0, high: RHO0 * high_of(class), life_h: H2 };
-        let to = self.table.as_mut()?.place_or(&m, None, Some(today))?.to;
+        let m = Newcomer { class, rate: RHO0, high: RHO0 * high_of(class), life_h: H2, share: None };
+        let t = self.table.as_mut()?;
+        let to = match t.priced_pick(&m, None).filter(|_| self.priced) {
+            Some(to) => t.take(to, &m)?.to,
+            None => t.place_or(&m, None, Some(today))?.to,
+        };
         self.open(to).then_some(to)
     }
 
@@ -194,8 +205,12 @@ impl W<'_> {
         let p = &self.panes[&sid];
         let (on, class) = (p.on, p.class);
         let rate = if sp[0] + sp[1] > 0.0 { sp[0] + sp[1] } else { RHO0 };
-        let m = Newcomer { class, rate, high: rate * high_of(class), life_h: H2 };
+        let share = (sp[0] + sp[1] > 0.0).then(|| sp[0] / (sp[0] + sp[1]));
+        let m = Newcomer { class, rate, high: rate * high_of(class), life_h: H2, share };
         let today = self.today_out(now, sid, rate, sp[0]);
+        if let Some(to) = self.table.as_mut().filter(|_| self.priced).and_then(|t| t.priced_pick(&m, Some(on)).and_then(|to| t.take(to, &m))) {
+            return self.open(to.to).then_some(to.to);
+        }
         match self.table.as_mut().map(|t| t.place_refused(&m, on, sid, today)) {
             Some(RefusedTo::To(x)) if self.open(x.to) => Some(x.to),
             Some(RefusedTo::Wait) => None,

@@ -140,16 +140,28 @@ pub(super) struct W<'a> {
     pub hold: bool,
     /// The use being served is a Fable pane's unavoidable other-model use.
     pub stuck: bool,
+    /// New and refused panes go where the table's priced pick says.
+    pub priced: bool,
 }
 
 pub(super) fn run(fx: &Fx, mode: Mode) -> Out {
     run_holding(fx, mode, false)
 }
 
+/// `run`, new and refused panes placed by price.
+#[cfg(test)]
+pub(super) fn run_priced(fx: &Fx, mode: Mode) -> Out {
+    run_with(fx, mode, false, true)
+}
+
 /// `run`, with strict protection's waits made, not only rehearsed.
 pub(super) fn run_holding(fx: &Fx, mode: Mode, hold: bool) -> Out {
+    run_with(fx, mode, hold, false)
+}
+
+fn run_with(fx: &Fx, mode: Mode, hold: bool, priced: bool) -> Out {
     let accs = fx.start.iter().map(|&(id, r, f, renew, renew_f)| Acc { q: Quant { id, r, f, t: 0.0, tf: 0.0, open: true, stale: false }, renew, renew_f, taken: 0.0, taken_reserve: 0.0, spare: 0.0 }).collect();
-    let mut w = W { fx, mode, accs, panes: BTreeMap::new(), out: Out::default(), st: Standing::default(), tr: Triggers::default(), ended: false, refused: false, table: None, watch: Vec::new(), deadlines: Default::default(), notices: Vec::new(), hours_r: Vec::new(), waits: Vec::new(), hold, stuck: false };
+    let mut w = W { fx, mode, accs, panes: BTreeMap::new(), out: Out::default(), st: Standing::default(), tr: Triggers::default(), ended: false, refused: false, table: None, watch: Vec::new(), deadlines: Default::default(), notices: Vec::new(), hours_r: Vec::new(), waits: Vec::new(), hold, stuck: false, priced };
     let mut next = 0;
     for k in 0..fx.len / fx.step {
         let now = fx.t0 + k * fx.step;

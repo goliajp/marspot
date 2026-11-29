@@ -231,3 +231,17 @@ fn sched_replay_full_lapses_under_ten() {
     assert!(s.lapsed <= 10.0, "{:.1} Fable points lapsed in all", s.lapsed);
     assert!(s.lapsed_reserve <= 10.0, "{:.1} Fable points lapsed for want of what other models took", s.lapsed_reserve);
 }
+
+/// The routing table's priced pick placing new and refused panes, each
+/// profile against today's rule: reported, held to no bar yet.
+#[test]
+#[ignore = "a report: three replays of the records"]
+fn sched_replay_priced_placement_report() {
+    let fx = fixture();
+    report(&fx, "today", &today(&fx));
+    for lim in [Limits::STEADY, Limits::BALANCED, Limits::FULL] {
+        let o = super::run_priced(&fx, Mode::Planner(lim));
+        report(&fx, &format!("{} priced", lim.profile.word()), &sum(&fx, &o));
+        detail(&o);
+    }
+}
