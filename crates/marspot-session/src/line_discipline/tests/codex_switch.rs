@@ -14,10 +14,12 @@ impl Drop for Dir {
     }
 }
 
-/// The program after the switch, run from a file: says whether it was
-/// handed output processing, stays raw until `go` appears next to it,
-/// then puts back what it was handed and prints three bare lines.
-const AFTER: &str = r#"s=$(stty -g)
+/// The program after the switch, run from a file: once `look` appears
+/// next to it, says whether it was handed output processing, stays raw
+/// until `go` appears, then puts back what it was handed and prints
+/// three bare lines.
+const AFTER: &str = r#"while [ ! -e "$1/look" ]; do sleep 0.05; done
+s=$(stty -g)
 if stty -a | grep -q -- -opost; then h=0; else h=1; fi
 stty raw -echo
 printf 'TUI\r\n'
@@ -49,7 +51,13 @@ fn before(s: &mut LocalSession, d: &Dir) {
 /// What the switch does: the program in front is ended, the line is
 /// cleared with Ctrl-C once the shell is in front, and the next
 /// program's line is typed at the fresh prompt.
-fn switch(s: &mut LocalSession, d: &Dir) {
+///
+/// `seen`: the next program saves its settings only once the session
+/// has seen it in front. Otherwise it goes on at once, and which comes
+/// first is up to the scheduler: from the shell's hand-over to the
+/// program's `stty -g` is a few milliseconds, and a loaded runner can
+/// keep the session from looking for longer than that.
+fn switch(s: &mut LocalSession, d: &Dir, seen: bool) {
     std::fs::write(d.0.join("a-go"), b"").unwrap();
     let shell = s.tty().1;
     // SAFETY: tcgetpgrp on this test's own pty master.
@@ -59,7 +67,17 @@ fn switch(s: &mut LocalSession, d: &Dir) {
     pump_for(s, Duration::from_millis(300));
     let at = d.0.display();
     let line = format!("printf '\\033[H\\033[2J'; ( cd '{at}' && exec sh ./after.sh '{at}' )\r");
+    if !seen {
+        std::fs::write(d.0.join("look"), b"").unwrap();
+    }
     s.write(line.as_bytes()).unwrap();
+    if seen {
+        // SAFETY: tcgetpgrp on this test's own pty master.
+        let front = |s: &LocalSession| unsafe { libc::tcgetpgrp(s.tty().0) };
+        let looked = |s: &LocalSession| front(s) != shell && s.line_job_seen() == Some(front(s));
+        assert!(pump_until(s, looked), "the session saw the next program:\n{}", screen(s));
+        std::fs::write(d.0.join("look"), b"").unwrap();
+    }
     assert!(pump_until(s, |s| rows(s).iter().any(|r| r.trim() == "TUI")), "the next program drew:\n{}", screen(s));
     // a long session in it
     pump_for(s, Duration::from_millis(1000));
@@ -106,9 +124,10 @@ fn update(s: &mut LocalSession, d: &Dir) {
 /// The switch, then the program's farewell, then a command at the
 /// prompt after it: all from column 0.
 ///
-/// `busy`: the session reads output but looks at nothing for a while
-/// after Enter, and the program has saved what it was handed and gone
-/// raw before the first look. Holding the session's thread up instead
+/// Without `busy` the session has seen the program before it saves
+/// what it was handed. With it, the session reads output but looks at
+/// nothing for a while after Enter, and the program has saved what it
+/// was handed and gone raw before the first look. Holding the session's thread up instead
 /// holds the command up too: zsh hands its copy over with `TCSADRAIN`,
 /// which waits for the echo of the line to be read.
 fn switched(id: u64, updated: bool, busy: bool) {
@@ -124,7 +143,7 @@ fn switched(id: u64, updated: bool, busy: bool) {
         // save its settings before the session's first look
         s.enter_blind(Some(Duration::from_secs(2)));
     }
-    switch(&mut s, &d);
+    switch(&mut s, &d, !busy);
     s.enter_blind(None);
     let ok = quit(&mut s, &d);
     assert!(ok, "stacked, repairs {:?}:\n{}", s.line_repairs(), screen(&s));
@@ -158,6 +177,14 @@ fn the_program_after_a_switch_that_followed_an_update_prints_its_farewell_stacke
     switched(0xFA, true, false);
 }
 
+/// The same after an update, with the program saving the settings
+/// before the session looks: the farewell and the commands after it
+/// are put right all the same.
+#[test]
+fn the_program_after_a_switch_that_followed_an_update_on_a_busy_machine_prints_its_farewell_stacked() {
+    switched(0xFD, true, true);
+}
+
 /// `stty -opost` asked for before the update is what is carried: the
 /// failed program owes nothing back, and the farewell's line feeds stay
 /// bare.
@@ -173,7 +200,7 @@ fn settings_asked_for_before_an_update_stay_after_a_switch() {
     run(&mut s, "");
     before(&mut s, &d);
     update(&mut s, &d);
-    switch(&mut s, &d);
+    switch(&mut s, &d, true);
     assert!(!quit(&mut s, &d), "not stacked:\n{}", screen(&s));
     assert!(!handed_processing(&s), "it was handed what was asked for:\n{}", screen(&s));
     assert_eq!(s.line_repairs(), (0, false));
