@@ -9,16 +9,27 @@
 //! That file is also what says the gemini on this machine is marspot's
 //! to replace: one that came from npm or brew has no tag, and is never
 //! touched.
+//!
+//! Not every release carries those builds (v0.71.1 shipped only a
+//! bundle for Node); then the highest release that does is the one to
+//! have, see `pick`.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use marspot_peer::json::{self, Value};
+use marspot_peer::json::Value;
 
 use super::{fetch, run, scratch, version, Places};
 
+mod pick;
+pub(super) use pick::Held;
+
 const LATEST: &str = "https://api.github.com/repos/google-gemini/gemini-cli/releases/latest";
+/// The most recent releases, newest first; asked only when the latest
+/// has no build for this machine.  Daily nightlies and weekly previews
+/// fill a short page within days.
+const RECENT: &str = "https://api.github.com/repos/google-gemini/gemini-cli/releases?per_page=100";
 /// Where a release's own files are served from; an asset that points
 /// anywhere else is not downloaded.
 const DOWNLOADS: &str = "https://github.com/google-gemini/gemini-cli/releases/download/";
@@ -40,13 +51,23 @@ pub(super) fn asset_name(arch: &str) -> Option<&'static str> {
 
 /// The tag and the download of `asset` out of GitHub's description of
 /// a release.
-pub(super) fn release_asset(body: &str, asset: &str) -> Result<Release, String> {
-    let v = json::parse(body).map_err(|e| format!("release: {e}"))?;
-    // the tag ends up in a file and a log line
-    let tag = v
-        .str_at("tag_name")
+#[cfg(test)]
+fn release_asset(body: &str, asset: &str) -> Result<Release, String> {
+    release_from(&marspot_peer::json::parse(body).map_err(|e| format!("release: {e}"))?, asset)
+}
+
+// the tag ends up in a file and a log line
+fn usable_tag(v: &Value) -> Option<&str> {
+    v.str_at("tag_name")
         .filter(|t| !t.is_empty() && t.len() <= 128 && t.chars().all(|c| c.is_ascii_alphanumeric() || "._-+".contains(c)))
-        .ok_or("release: no usable tag_name")?;
+}
+
+fn has_asset(v: &Value, asset: &str) -> bool {
+    v.get("assets").map_or(&[][..], Value::arr).iter().any(|a| a.str_at("name") == Some(asset))
+}
+
+fn release_from(v: &Value, asset: &str) -> Result<Release, String> {
+    let tag = usable_tag(v).ok_or("release: no usable tag_name")?;
     let url = v
         .get("assets")
         .map_or(&[][..], Value::arr)
@@ -54,7 +75,9 @@ pub(super) fn release_asset(body: &str, asset: &str) -> Result<Release, String> 
         .find(|a| a.str_at("name") == Some(asset))
         .and_then(|a| a.str_at("browser_download_url"))
         .ok_or_else(|| format!("release {tag} has no {asset}"))?;
-    if !url.starts_with(DOWNLOADS) {
+    // the download must be this release's own, or the tag recorded
+    // would not say what was installed
+    if url.strip_prefix(DOWNLOADS).and_then(|rest| rest.strip_prefix(tag)) != Some(format!("/{asset}").as_str()) {
         return Err(format!("release {tag}: {asset} is served from somewhere else"));
     }
     Ok(Release { tag: tag.to_string(), url: url.to_string() })
@@ -77,29 +100,34 @@ pub(super) fn recorded_tag(state: &Path) -> Option<String> {
 
 /// Install or update when there is something to do; the version
 /// installed, or None when there was not.
-pub(super) fn step(at: &Places, present: bool) -> Result<Option<String>, String> {
+pub(super) fn step(at: &Places, present: bool, held: &mut Held) -> Result<Option<String>, String> {
     let ours = recorded_tag(&at.state);
     // somebody else's gemini: not even the release is looked up
     if present && ours.is_none() {
         return Ok(None);
     }
     let asset = asset_name(std::env::consts::ARCH).ok_or("no gemini build for this machine")?;
+    let latest = github(LATEST)?;
+    let Some(pick) = pick::decide(&latest, || github(RECENT), asset, present, ours.as_deref(), held)? else {
+        return Ok(None);
+    };
+    let version = install(&pick.release.url, &at.home)?;
+    let file = tag_file(&at.state);
+    std::fs::create_dir_all(at.state.join("agents"))
+        .and_then(|()| std::fs::write(&file, format!("{}\n", pick.release.tag)))
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    held.installed(&pick);
+    Ok(Some(version))
+}
+
+fn github(url: &str) -> Result<String, String> {
     let body = run(
         Command::new("/usr/bin/curl")
             .args(["-fsSL", "--max-time", "60", "-H", "accept: application/vnd.github+json", "-H", "user-agent: marspot"])
-            .arg(LATEST),
+            .arg(url),
         "curl",
     )?;
-    let release = release_asset(&String::from_utf8_lossy(&body), asset)?;
-    if !should_install(present, ours.as_deref(), &release.tag) {
-        return Ok(None);
-    }
-    let version = install(&release.url, &at.home)?;
-    let file = tag_file(&at.state);
-    std::fs::create_dir_all(at.state.join("agents"))
-        .and_then(|()| std::fs::write(&file, format!("{}\n", release.tag)))
-        .map_err(|e| format!("{}: {e}", file.display()))?;
-    Ok(Some(version))
+    Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
 fn install(url: &str, home: &Path) -> Result<String, String> {
@@ -195,6 +223,8 @@ mod tests {
         assert!(release_asset(&RELEASE.replace("v0.67.0-nightly.20261109.a1b2c3d\",", "../../x\","), asset).is_err());
         let elsewhere = RELEASE.replace("https://github.com/google-gemini/", "https://example.com/google-gemini/");
         assert!(release_asset(&elsewhere, asset).unwrap_err().contains("somewhere else"));
+        let other_tag = RELEASE.replace("download/v0.67.0-nightly.20261109.a1b2c3d/", "download/v0.60.0/");
+        assert!(release_asset(&other_tag, asset).unwrap_err().contains("somewhere else"));
     }
 
     #[test]

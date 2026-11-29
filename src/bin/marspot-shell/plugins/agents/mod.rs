@@ -188,9 +188,9 @@ pub(crate) fn missing(at: &Places) -> Vec<Cli> {
     Cli::ALL.into_iter().filter(|c| !present(*c, at)).collect()
 }
 
-/// When each CLI's install last failed.
+/// When each CLI's install last failed; the latest gemini found without a build here.
 #[derive(Default)]
-pub(crate) struct Failures(HashMap<Cli, Instant>);
+pub(crate) struct Failures(HashMap<Cli, Instant>, gemini::Held);
 
 impl Failures {
     pub(crate) fn due(&self, cli: Cli, now: Instant) -> bool {
@@ -230,7 +230,7 @@ fn pass_at(at: &Places, answers: &marspot::settings::InstallConsents, fixtures: 
             (Cli::Claude, None) if absent => install_claude(&at.home),
             (Cli::Codex, None) if absent => codex::install_cli(&at.codex_home)
                 .map(|()| codex::installed_cli(&at.codex_home).map(|r| r.to_string()).unwrap_or_default()),
-            (Cli::Gemini, None) => match gemini::step(at, !absent) {
+            (Cli::Gemini, None) => match gemini::step(at, !absent, &mut failed.1) {
                 Ok(Some(version)) => Ok(version),
                 Ok(None) => continue,
                 Err(e) => Err(e),
