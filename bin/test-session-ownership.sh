@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # e2e-dock-tiles-max: 4  opened from outside the sessions' coalition: the killed shell's tile the Dock still holds 1 + the instance LaunchServices starts outside the coalition 1 + the shell it hands over to 1 + ownprobe, opened as a regular app in pane 1 by check_stranger 1
+# e2e-alone: keeps the Dock tile of a regular app and reads the runner's Dock and app records, so no other job may share the host
 #
 # Every session is in a coalition the app answers for, in every state
 # the app can be in.
