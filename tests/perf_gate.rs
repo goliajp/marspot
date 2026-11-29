@@ -1,13 +1,19 @@
-//! Cost gates: the time hot or recurring work takes.  Each budget is 3x
-//! the P95 measured on the reference machine (mini2, Apple silicon Mac
-//! mini, debug test build; a ratio the optimiser changes has a release
-//! multiple of its own) and is widened only after measuring again.
+//! Cost gates: the time hot or recurring work takes, on the core (the
+//! thread's CPU time, so other jobs on a shared runner do not count).
+//! Each budget is 3x the P95 measured on the reference machine (mini2,
+//! Apple silicon Mac mini, debug test build; a ratio the optimiser
+//! changes has a release multiple of its own) and is widened only after
+//! measuring again.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
+
+#[path = "support/on_core.rs"]
+mod on_core;
+use on_core::OnCore;
 
 use marspot::pidtree::{self, ProcId, ProcRow, ProcTable};
 use marspot::zombie::check::{PaneIn, Scene, Watch};
@@ -16,9 +22,11 @@ use marspot::zombie::probe::Live;
 
 /// One zombie-watch check over 50 claude panes with 10 tasks each and a
 /// 200 MB transcript each, every task long silent so that every check
-/// samples every task's CPU.  P95 2.31 to 5.80 ms over nine runs on mini2
-/// 2026-11-28, load1 4.9 to 6.9 from other jobs (11.5 ms on mini 2026-11-26).
-const ZOMBIE_CHECK_P95_BUDGET: Duration = Duration::from_micros(17_401);
+/// samples every task's CPU.  On the core: P95 2.33 to 7.49 ms over six
+/// runs on mini2 2026-11-29 at load1 7 to 14, four alone and two beside
+/// the other gates.  By the clock before: 2.31 to 5.80 ms over nine runs
+/// on mini2 2026-11-28 (11.5 ms on mini 2026-11-26).
+const ZOMBIE_CHECK_P95_BUDGET: Duration = Duration::from_micros(22_469);
 /// One check of four panes whose transcripts each grew by [`APPENDED`]
 /// since the last check, all of it read and folded, as a multiple of the
 /// floor: reading the same appended bytes once and counting their lines,
@@ -29,13 +37,15 @@ const ZOMBIE_CHECK_P95_BUDGET: Duration = Duration::from_micros(17_401);
 /// It does not hold across build profiles: the optimiser makes the floor,
 /// a plain scan for line ends, about 25 times faster and the check's
 /// parse about 5 times, so a release build reads about five times the
-/// debug ratio and has its own multiple.  Debug: P95/floor 1.85 to 1.92
-/// over four runs on mini2 2026-11-28 (P95 138 to 149 ms, floor p50 74
-/// to 77 ms; 1.52 to 1.85 on mini 2026-11-26).  Release: 9.07 to 12.30
-/// over ten runs on mini2 2026-11-28 at load1 2 to 150 (P95 27 to 43
-/// ms, floor p50 2.9 to 3.7 ms).  A check that re-read a whole 200 MB
+/// debug ratio and has its own multiple.  Debug, both on the core:
+/// P95/floor 1.54 to 2.05 over six runs on mini2 2026-11-29 at load1 7
+/// to 14 (P95 143 to 234 ms, floor p50 75 to 138 ms); by the clock
+/// before, 1.85 to 1.92 on mini2 2026-11-28.  Release, by the clock and
+/// not measured again on the core: 9.07 to 12.30 over ten runs on mini2
+/// 2026-11-28 at load1 2 to 150 (P95 27 to 43 ms, floor p50 2.9 to 3.7
+/// ms).  A check that re-read a whole 200 MB
 /// transcript would read over thirty times the bytes appended.
-const ZOMBIE_APPENDED_P95_FLOOR_MULTIPLE: f64 = if cfg!(debug_assertions) { 5.8 } else { 36.9 };
+const ZOMBIE_APPENDED_P95_FLOOR_MULTIPLE: f64 = if cfg!(debug_assertions) { 6.15 } else { 36.9 };
 const APPENDED_PANES: usize = 4;
 const APPENDED: usize = 6 << 20;
 const APPENDED_CHECKS: u64 = 20;
@@ -141,7 +151,7 @@ fn zombie_check_perf_gate() {
     let mut times = Vec::new();
     let mut hits = 0;
     for i in 0..100u64 {
-        let t0 = Instant::now();
+        let t0 = OnCore::now();
         for (f, a) in files.iter_mut().zip(&agents) {
             f.refresh(a.start_unix);
         }
@@ -219,7 +229,7 @@ fn zombie_check_perf_gate_with_megabytes_appended_between_checks() {
         for p in 0..APPENDED_PANES {
             OpenOptions::new().append(true).open(dir.join(format!("u{p}.jsonl"))).unwrap().write_all(chunk.as_bytes()).unwrap();
         }
-        let t0 = Instant::now();
+        let t0 = OnCore::now();
         for (f, a) in files.iter_mut().zip(&agents) {
             f.refresh(a.start_unix);
         }
@@ -227,7 +237,7 @@ fn zombie_check_perf_gate_with_megabytes_appended_between_checks() {
         let scene = Scene { now: now + i * 300, table: &table, panes, outside: Vec::new(), uid: 501, tmpdir: None, helper: &helper };
         watch.hits(&scene, &mut probe);
         times.push(t0.elapsed());
-        let t1 = Instant::now();
+        let t1 = OnCore::now();
         std::hint::black_box(floor_read(&dir, &mut marks));
         floors.push(t1.elapsed());
     }
