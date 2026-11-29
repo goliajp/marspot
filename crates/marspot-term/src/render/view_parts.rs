@@ -123,12 +123,14 @@ pub struct SidebarEntry<'a> {
     pub hollow: bool,
     /// The row of the pane in use.  With none so marked, no row is lit.
     pub selected: bool,
+    /// A kept pane whose agent does not run: its dot is ringed.
+    pub kept_idle: bool,
 }
 
 impl<'a> SidebarEntry<'a> {
     /// The row of a pane with no parent, on screen.
     pub fn top(label: &'a str, state: SessionState, code: Option<u16>) -> Self {
-        Self { label, state, code, tree: SidebarTree::Top, hollow: false, selected: false }
+        Self { label, state, code, tree: SidebarTree::Top, hollow: false, selected: false, kept_idle: false }
     }
 }
 

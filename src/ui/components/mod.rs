@@ -37,6 +37,7 @@ pub mod grid_seams;
 pub mod grid;
 pub mod grid_item;
 pub mod sidebar;
+mod sidebar_dot;
 pub mod sidebar_view;
 pub mod title_strip_view;
 #[cfg(test)]

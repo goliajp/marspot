@@ -12,7 +12,7 @@ use marspot_term::layout::Rect;
 use marspot_term::render::SidebarTree;
 use marspot_term::session::SessionState;
 
-use crate::ui::components::controls;
+use crate::ui::components::{controls, sidebar_dot};
 use crate::ui::components::panel_palette as palette;
 use crate::ui::core::ViewPainter;
 use crate::ui::system::macos::icons::{self, Symbol};
@@ -132,6 +132,7 @@ pub(crate) struct RowLook {
     pub state: SessionState,
     pub tree: SidebarTree,
     pub hollow: bool,
+    pub kept_idle: bool,
     pub selected: bool,
     pub hovered: bool,
 }
@@ -148,11 +149,14 @@ pub(crate) fn paint_row(p: &mut ViewPainter, rect: Rect, code: Option<u16>, name
     }
     let dot = status_dot(rect, look.tree);
     if look.tree.is_child() {
-        paint_tree_line(p, rect, dot, look.tree == SidebarTree::LastChild);
+        sidebar_dot::paint_tree_line(p, rect, dot, look.tree == SidebarTree::LastChild);
     }
     let grey = look.tree == SidebarTree::Parent;
     if !grey {
-        paint_dot(p, dot, look.state, look.hollow);
+        sidebar_dot::paint_dot(p, dot, look.state, look.hollow);
+        if look.kept_idle {
+            sidebar_dot::paint_kept_ring(p, dot);
+        }
     }
     let mut label_x = dot.x + dot.w + chrome::px(chrome::SIDEBAR_DOT_GAP);
     let baseline = (rect.y_top + (rect.h - p.cell_h as f64) * 0.5) as f32 + p.ascent;
@@ -169,38 +173,6 @@ pub(crate) fn paint_row(p: &mut ViewPainter, rect: Rect, code: Option<u16>, name
         palette::chrome_fg()
     };
     p.text(label_x as f32, baseline, name, fg);
-}
-
-/// The dot in its state's colour: filled for a pane shown, a wider
-/// ring for one that is not.
-fn paint_dot(p: &mut ViewPainter, dot: Rect, state: SessionState, hollow: bool) {
-    let color = match state {
-        SessionState::Active => palette::ok(),
-        SessionState::Idle => palette::chrome_icon(),
-        SessionState::Exited => palette::danger(),
-    };
-    let radius = (chrome::px(chrome::SIDEBAR_DOT) * 0.5) as f32;
-    if hollow {
-        let ring = chrome::px(chrome::SIDEBAR_DOT_RING) as f32;
-        let grow = chrome::px(chrome::SIDEBAR_DOT_HOLLOW - chrome::SIDEBAR_DOT) * 0.5;
-        let r = Rect { x: dot.x - grow, y_top: dot.y_top - grow, w: dot.w + 2.0 * grow, h: dot.h + 2.0 * grow };
-        p.fill_rounded_rect(r, palette::none(), (r.w * 0.5) as f32, (color, ring));
-    } else {
-        p.fill_rounded_rect(dot, color, radius, (palette::none(), 0.0));
-    }
-}
-
-/// A child's `├` or `└`: down from the row's top under its parent's
-/// dot, to the row's middle for the last child and through the row for
-/// the others, then across to just short of the child's dot.
-fn paint_tree_line(p: &mut ViewPainter, row: Rect, dot: Rect, last: bool) {
-    let t = chrome::px(chrome::SIDEBAR_TREE_LINE);
-    let x = row.x + chrome::px(chrome::SIDEBAR_PAD_X) + (chrome::px(chrome::SIDEBAR_DOT) - t) * 0.5;
-    let mid = (row.y_top + (row.h - t) * 0.5).round();
-    let down = if last { mid + t - row.y_top } else { row.h };
-    p.fill_rect(Rect { x: x.round(), y_top: row.y_top, w: t, h: down }, palette::separator());
-    let across = (dot.x - chrome::px(chrome::SIDEBAR_TREE_GAP) - x).max(0.0);
-    p.fill_rect(Rect { x: x.round(), y_top: mid, w: across, h: t }, palette::separator());
 }
 
 /// The row at the column's bottom: opaque, so a row the column is too

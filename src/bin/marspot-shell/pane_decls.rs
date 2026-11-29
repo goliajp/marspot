@@ -18,6 +18,8 @@ pub struct PaneLook {
     pub badges: PaneDecls<String>,
     pub titles: PaneDecls<String>,
     pub strips: PaneDecls<HelperStrip>,
+    /// Kept panes marked as their agent not running.
+    pub kept: PaneDecls<bool>,
     /// Everything there is to say of helpers was declared at least once.
     pub strips_known: bool,
     /// The current core was told that it has all of it.
@@ -31,6 +33,7 @@ impl PaneLook {
             badges: PaneDecls::new(),
             titles: PaneDecls::new(),
             strips: PaneDecls::new(),
+            kept: PaneDecls::new(),
             strips_known: false,
             all_told: false,
         }
@@ -41,6 +44,7 @@ impl PaneLook {
         self.badges.core_replaced();
         self.titles.core_replaced();
         self.strips.core_replaced();
+        self.kept.core_replaced();
         self.all_told = false;
     }
 
@@ -49,6 +53,7 @@ impl PaneLook {
         self.badges.retain(&keep);
         self.titles.retain(&keep);
         self.strips.retain(&keep);
+        self.kept.retain(&keep);
     }
 
     /// Frame everything the current core, which does what `caps` says,
@@ -64,6 +69,7 @@ impl PaneLook {
         self.recede.flush(|sid, level| {
             send(MsgType::PaneRecede, shell_proto::encode_pane_recede(sid, *level))
         });
+        self.kept.flush(|sid, on| send(MsgType::PaneKept, shell_proto::encode_pane_kept(sid, *on)));
         if caps & CAP_HELPER_STRIP != 0 {
             self.strips.flush(|_, strip| {
                 send_strip(&mut send, strip)

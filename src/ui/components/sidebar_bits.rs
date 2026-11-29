@@ -22,6 +22,8 @@ pub(super) const HAS_CODE: u32 = 1 << 16;
 pub(super) const HOLLOW: u32 = 1 << 17;
 /// `data[1]` of a row, from this bit up: where it sits in the tree.
 pub(super) const TREE_SHIFT: u32 = 18;
+/// `data[1]` of a row: a kept pane whose agent does not run.
+pub(super) const KEPT_IDLE: u32 = 1 << 20;
 
 pub(super) fn tree_bits(t: SidebarTree) -> u32 {
     match t {

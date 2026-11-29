@@ -6,6 +6,8 @@ use super::*;
 pub(crate) mod labels;
 #[path = "sidebar_tree.rs"]
 pub(crate) mod sidebar_tree;
+#[path = "kept_marks.rs"]
+mod kept_marks;
 
 impl CoreApp {
     /// Where the renderer's last IOSurface frame spent its time —
@@ -227,6 +229,7 @@ impl CoreApp {
                 code: *code,
                 tree: row.tree,
                 hollow: row.hollow,
+                kept_idle: self.row_kept_marked(wi, row),
                 selected: i == focused_row,
             })
             .collect();

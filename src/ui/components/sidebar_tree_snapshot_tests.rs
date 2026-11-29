@@ -147,3 +147,48 @@ fn sidebar_hollow_dot_shows_a_clear_hole_at_1x() {
         assert!(bright, "row {i}: the ring ({ring}) is near as bright as the dot ({}) on {}", lum(solid), lum(bg));
     }
 }
+
+/// A kept pane whose agent does not run has a ring round its dot, at
+/// both display scales, as thick as the scale says; a row like it
+/// without the mark has none there.
+#[test]
+fn sidebar_kept_ring_shows_at_1x_and_2x() {
+    use crate::ui::components::sidebar::{status_dot, Sidebar};
+    use crate::ui::components::sidebar_dot::kept_ring;
+    use marspot_term::layout::Rect;
+    let Ok(mut renderer) = crate::render_metal::MetalRenderer::new_headless() else {
+        eprintln!("SKIPPED: no Metal device");
+        return;
+    };
+    for scale in [1.0, 2.0] {
+        let (rgba, (w, _), rings) = density_kit::at_scale(scale, || {
+            let mut rows = undrawn_rows();
+            rows[3].kept_idle = true;
+            ROWS.with(|r| *r.borrow_mut() = Some(rows));
+            let mut wr = crate::render_metal::WindowRender::new();
+            let (rgba, size, l) = super::scene_rgba(&mut renderer, &mut wr, None, (1600, 1000), (4, 1), &undrawn_panes(), 0, |_, _, _| {})
+                .expect("a frame");
+            let column = Sidebar {
+                rect: Rect { x: 0.0, y_top: l.top_inset, w: l.sidebar_w, h: l.window_h - l.top_inset },
+                top_pad: l.sidebar_top_pad_phys,
+            };
+            // alt (row 3) is marked; devops (row 1) is idle and solid as alt is
+            let rings = [3, 1].map(|i| kept_ring(status_dot(column.row_rect(i), SidebarTree::Top)));
+            (rgba, size, rings)
+        });
+        let at = |x: f64, y: f64| -> [i32; 3] {
+            let i = ((y as usize) * w as usize + x as usize) * 4;
+            [rgba[i] as i32, rgba[i + 1] as i32, rgba[i + 2] as i32]
+        };
+        let differs = |a: [i32; 3], b: [i32; 3]| (0..3).map(|c| (a[c] - b[c]).abs()).sum::<i32>() > 60;
+        // across the ring's left side, through its middle
+        let band = |r: Rect| -> Vec<[i32; 3]> {
+            let y = r.y_top + r.h * 0.5;
+            (0..(3.0 * scale) as i32).map(|dx| at(r.x + dx as f64, y)).collect()
+        };
+        let (kept, plain) = (band(rings[0]), band(rings[1]));
+        let lit = kept.iter().zip(&plain).filter(|(k, p)| differs(**k, **p)).count();
+        assert!(lit >= scale as usize, "{scale}x: {lit} px of ring across its side, want {scale} or more: {kept:?} vs {plain:?}");
+        assert!(plain.windows(2).all(|p| !differs(p[0], p[1])), "{scale}x: no ring where nothing is marked: {plain:?}");
+    }
+}

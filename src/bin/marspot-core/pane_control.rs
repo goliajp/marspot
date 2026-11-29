@@ -35,6 +35,8 @@ pub(super) struct PaneControl {
     caps_sent: bool,
     pub(super) shadows: super::shadows::Shadows,
     pub(super) strips: super::helper_strip_records::Records,
+    /// Kept panes whose agent does not run, as L1 marks them.
+    pub(super) kept_marks: std::collections::HashSet<u64>,
     /// Dev seam only (`MARSPOT_DEV_PANE_CONTROL`): when to play one
     /// `PaneType` and one `PaneWatch` for the first session pane.
     dev_at: Option<Instant>,
@@ -104,6 +106,9 @@ fn code_name(code: DoneCode) -> &'static str {
 impl CoreApp {
     /// L1 asked to type into, or watch, session `sid`.
     pub(super) fn route_pane_control(&mut self, f: Frame) -> Route {
+        if f.msg_type == MsgType::PaneKept {
+            return self.kept_marked(&f.payload);
+        }
         if f.msg_type == MsgType::StripKeys {
             self.shell_takes_strip_x(&f.payload);
             return Route::Unanswerable;

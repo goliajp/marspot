@@ -73,7 +73,7 @@ impl SidebarFrame<'_> {
             self.rows.label(i).hash(&mut h);
             state_bits(self.rows.state(i)).hash(&mut h);
             self.rows.code(i).hash(&mut h);
-            (self.rows.tree(i), self.rows.hollow(i)).hash(&mut h);
+            (self.rows.tree(i), self.rows.hollow(i), self.rows.kept_idle(i)).hash(&mut h);
         }
         (self.selected, helpers).hash(&mut h);
         (self.quiet, self.cell_w.to_bits()).hash(&mut h);
@@ -181,7 +181,7 @@ fn describe_rows(ui: &mut Ui<'_>, f: &SidebarFrame<'_>, column: &Sidebar, bottom
             let (code, tree) = (f.rows.code(i), f.rows.tree(i));
             let name = sidebar::clip_chars(f.rows.label(i), sidebar::name_room(rect, close, code.is_some(), tree, f.cell_w));
             let state = selected | quiet | can_close | state_bits(f.rows.state(i)) << STATE_SHIFT;
-            let hollow = if f.rows.hollow(i) { HOLLOW } else { 0 };
+            let hollow = if f.rows.hollow(i) { HOLLOW } else { 0 } | if f.rows.kept_idle(i) { KEPT_IDLE } else { 0 };
             let look = code.map_or(0, |c| HAS_CODE | u32::from(c)) | hollow | tree_bits(tree) << TREE_SHIFT;
             let row = ui
                 .leaf(preset::SIDEBAR_ROW, Length::Px(rect.w), Length::Px(rect.h))
@@ -222,6 +222,7 @@ pub(crate) fn paint_row(p: &mut ViewPainter<'_>, rect: Rect, close: Option<Rect>
         state: state_of((data[0] >> STATE_SHIFT) & 3),
         tree: tree_of(data[1] >> TREE_SHIFT),
         hollow: data[1] & HOLLOW != 0,
+        kept_idle: data[1] & KEPT_IDLE != 0,
         selected,
         hovered,
     };
