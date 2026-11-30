@@ -187,7 +187,7 @@ fn the_gate_judges_lines_dated_by_reply_time_only() {
     let (mut day, mut r7, mut r8) = (ev(T, 7, toks(0)) + &ev(T, 8, toks(0)), String::new(), String::new());
     for k in 0..6 {
         let at = T + k * 3600 + 3480;
-        let (o7, o8) = (1000 * (k as u64 + 1), 1000 * (k as u64 + 1) + 7);
+        let (o7, o8) = (1_000_000 * (k as u64 + 1), 1_000_000 * (k as u64 + 1) + 7);
         day += &ev(at + 240, 7, format!("cell={} {}", at - at % 300, toks(o7)));
         day += &ev(at + 240, 8, toks(o8));
         r7 += &reply(s7, k, at, o7);
