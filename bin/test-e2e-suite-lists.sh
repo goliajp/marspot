@@ -25,6 +25,7 @@
 # twice in one, and an exclusion with no reason.
 #   bin/test-e2e-suite-lists.sh            # the repository's bin/
 #   BIN=<dir> bin/test-e2e-suite-lists.sh  # another directory of suites
+# The recogniser itself: bin/test-e2e-suite-lists-fixture.sh.
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
