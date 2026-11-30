@@ -77,9 +77,10 @@ HOLD="+2m"
 [[ ${FRESH_VENDOR:-0} != 1 ]] || HOLD="+$(((WAIT + 600 + 59) / 60))m"
 
 rj_begin "$TOOLS"
-rj_ssh "mkdir -p $TOOLS"
-scp -q "$DMG" "$HOST:$TOOLS/marspot.dmg"
-scp -q "${RJ_TOOLS[@]/#/$BIN/}" "$BIN/_fresh-install-runner.sh" "$BIN/_tcc-prompts.sh" "$HOST:$TOOLS/"
+rj_ssh "mkdir -p $TOOLS" || { rj_drop; exit 1; }
+scp -q "$DMG" "$HOST:$TOOLS/marspot.dmg" || { rj_drop; exit 1; }
+scp -q "${RJ_TOOLS[@]/#/$BIN/}" "$BIN/_fresh-install-runner.sh" "$BIN/_tcc-prompts.sh" "$HOST:$TOOLS/" \
+  || { rj_drop; exit 1; }
 
 if ! rj_wait_own "$MAX_WAIT"; then
   echo "NOT STARTED: a job of ours held $HOST's lock for ${MAX_WAIT}s; nothing was run" >&2

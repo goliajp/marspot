@@ -17,6 +17,14 @@
 #   stop        : TERM while the job holds the lock: its whole process
 #                 group on the runner is stopped, nothing of it stays, exit
 #                 130
+#   nolock      : the lock not had within E2E_MAX_WAIT (bench-lock exits
+#                 75, the runner's side never runs): the release update's
+#                 directory with the older image goes too
+#   prep        : a copy to the runner fails: exit 1, nothing of the run
+#                 stays
+#   overtime    : a job still running when its follow runs out is ended
+#                 as a stop ends it: 124, its group gone, its directory
+#                 gone once it has ended
 #
 # Runs on this machine in about half a minute and reaches no runner: ssh
 # and scp are stand-ins that run the runner's commands here with /tmp/
@@ -58,6 +66,7 @@ exec bash -c "\$cmd"
 EOF
   cat >"$S/stubs/scp" <<EOF
 #!/bin/bash
+[[ -e "$S/scp-fail" ]] && exit 1
 args=()
 for a; do [[ \$a == -q ]] || args+=("\$a"); done
 dest="\${args[\${#args[@]}-1]#*:}"
@@ -82,6 +91,7 @@ opts=""
 while [[ \$1 == --* ]]; do opts+=" \$1 \$2"; shift 2; done
 echo "bench-lock \$mode\$opts" >>"$S/events"
 echo "command \$*" >>"$S/events"
+[[ -e "$S/rc75" ]] && exit 75
 if [[ -e "$S/hang" ]]; then
   trap 'echo "bench-lock stopped" >>"$S/events"; exit 143' TERM
   sleep 60 &
@@ -179,6 +189,45 @@ check "nothing of the job's group still runs" not pgrep -g "${pg:-0}"
 check "what the lock's command started is gone" not kill -0 "$(cat "$S/hang.pid")" 2>/dev/null
 check "the job's directory went" nojob stop
 ((failed > before_case)) && dump stop
+
+echo "nolock: the lock not had in time"
+before_case=$failed
+setup nolock
+S="$T/nolock"
+: >"$S/rc75"
+drive nolock test-release-update.sh "$S/Marspot.dmg" "$S/rel"
+check "exit 75 (got $rc)" test "$rc" -eq 75
+check "no directory of the run is left, the older image's neither" bash -c "! ls -d '$S'/tmp/marspot-* 2>/dev/null"
+((failed > before_case)) && dump nolock
+
+echo "prep: a copy to the runner fails"
+before_case=$failed
+setup prep
+S="$T/prep"
+: >"$S/scp-fail"
+drive prep test-release-update.sh "$S/Marspot.dmg" "$S/rel"
+check "exit 1 (got $rc)" test "$rc" -eq 1
+check "no directory of the run is left" bash -c "! ls -d '$S'/tmp/marspot-* 2>/dev/null"
+check "the lock was never asked for" not grep -qs bench-lock "$S/events"
+((failed > before_case)) && dump prep
+
+echo "overtime: the job outlives its follow"
+before_case=$failed
+setup overtime
+S="$T/overtime"
+J="$S/tmp/marspot-overtime-job"
+mkdir -p "$J"
+cp "$ROOT/bin/_runner-job-run.sh" "$J/"
+rc=0
+PATH="$S/stubs:$PATH" HOST=stub.invalid timeout 90 bash -c '
+  source "$1/bin/_runner-job.sh"
+  rj_begin /tmp/marspot-overtime-job
+  runner_job 3 /bin/sleep 60' _ "$ROOT" >"$S/driver.log" 2>&1 || rc=$?
+check "124 (got $rc)" test "$rc" -eq 124
+check "it says it ends the job" grep -q "ending the job's process group on stub.invalid" "$S/driver.log"
+check "the job's directory went once it ended" test ! -e "$J"
+check "no sleep of the job is left" not pgrep -f "^/bin/sleep 60$"
+((failed > before_case)) && dump overtime
 
 ((failed)) && exit 1
 echo "PASS: test-solo-runs"

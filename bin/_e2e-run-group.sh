@@ -36,9 +36,10 @@ run_as_group() {
       run_group_pass
     fi
   done
-  wait "$child" || rc=$?
-  # what of the group outlived its leader
+  # what of the group outlived its leader, as soon as the leader is
+  # gone (a group's id is not handed out again while a member is left)
   kill -TERM -- "-$child" 2>/dev/null || true
+  wait "$child" || rc=$?
   exit "$rc"
 }
 

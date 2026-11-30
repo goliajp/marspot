@@ -63,11 +63,11 @@ done
 TAG="$(sed -n 's/.*"tag_name": *"\(.*\)".*/\1/p' "$REL/feed.json")"
 
 rj_begin "$TOOLS" "$REMOTE"
-rj_ssh "mkdir -p $REMOTE/serve $TOOLS"
-scp -q "$DMG" "$HOST:$REMOTE/old.dmg"
-scp -q "$REL/$TAR" "$REL/$TAR.sig" "$HOST:$REMOTE/serve/"
+rj_ssh "mkdir -p $REMOTE/serve $TOOLS" || { rj_drop; exit 1; }
+scp -q "$DMG" "$HOST:$REMOTE/old.dmg" || { rj_drop; exit 1; }
+scp -q "$REL/$TAR" "$REL/$TAR.sig" "$HOST:$REMOTE/serve/" || { rj_drop; exit 1; }
 scp -q "${RJ_TOOLS[@]/#/$BIN/}" "$BIN/_release-update-runner.sh" "$BIN/_release-update-windows.sh" \
-  "$BIN/_surface-png.py" "$HOST:$TOOLS/"
+  "$BIN/_surface-png.py" "$HOST:$TOOLS/" || { rj_drop; exit 1; }
 
 if ! rj_wait_own "$MAX_WAIT"; then
   echo "NOT STARTED: a job of ours held $HOST's lock for ${MAX_WAIT}s; nothing was run" >&2

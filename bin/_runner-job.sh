@@ -28,6 +28,7 @@ RJ_ALSO=()
 RJ_STARTED=0
 RJ_OFF=0
 RJ_SLEEP=""
+RJ_ENDED=0
 
 # rj_ssh CMD: CMD on the runner, bounded; the runner's login shell is zsh
 rj_ssh() { ssh -n "${RJ_SSH[@]}" "$HOST" "$1"; }
@@ -74,10 +75,12 @@ rj_wait_own() {
 }
 
 # rj_follow SECS: the job's output from where it was last read, every five
-# seconds, until it ends (its status) or SECS pass (124)
+# seconds, until it ends (its status, RJ_ENDED=1) or SECS pass (124,
+# RJ_ENDED=0)
 rj_follow() {
   local end=$((SECONDS + $1)) out rc
   out="$(mktemp)"
+  RJ_ENDED=0
   while :; do
     # the status first: when it is there, the log after it is whole
     if rj_ssh "printf '%s\n' \"\$(cat $RJ_DIR/job.rc 2>/dev/null)\"; tail -c +$((RJ_OFF + 1)) $RJ_DIR/job.log 2>/dev/null" \
@@ -88,6 +91,7 @@ rj_follow() {
       RJ_OFF=$((RJ_OFF + $(wc -c <"$out.log")))
       if [[ $rc =~ ^[0-9]+$ ]]; then
         rm -f "${out:?}" "${out:?}.log"
+        RJ_ENDED=1
         return "$rc"
       fi
     fi
@@ -100,14 +104,31 @@ rj_follow() {
   done
 }
 
+# the job's group told to stop, while the job has not ended and its group
+# still has its leader (a group gone may be another one's id by now);
+# then its cleanup's output for up to 120 s.  DIR and the PATHs go once
+# the job is seen to have ended: its cleanup runs the scripts in DIR, and
+# the runner's side never started when the lock was not had in time.
+# Otherwise both stay, said
+rj_end_job() {
+  rj_ssh "test ! -e $RJ_DIR/job.rc && pg=\$(cat $RJ_DIR/job.pgid 2>/dev/null) \
+    && [ \"\$(ps -o pgid= -p \$pg | tr -d ' ')\" = \"\$pg\" ] && kill -TERM -- -\$pg" >/dev/null 2>&1 || true
+  rj_follow 120 || true
+  if ((RJ_ENDED)); then
+    rj_drop
+  else
+    echo "==> the job on $HOST did not end within 120 s of being told to; $RJ_DIR left there"
+    RJ_DIR=""
+    trap - INT TERM HUP
+  fi
+}
+
 rj_stop() {
   trap '' INT TERM HUP
   [[ -z $RJ_SLEEP ]] || kill "$RJ_SLEEP" 2>/dev/null
   if [[ -n $RJ_DIR ]] && ((RJ_STARTED)); then
     echo "==> stopped; ending the job's process group on $HOST"
-    rj_ssh "pg=\$(cat $RJ_DIR/job.pgid 2>/dev/null) && kill -TERM -- -\$pg" || true
-    rj_follow 120 || true
-    rj_rm "$RJ_DIR"
+    rj_end_job
   elif [[ -n $RJ_DIR ]]; then
     echo "==> stopped before the job started"
     rj_drop
@@ -116,8 +137,8 @@ rj_stop() {
 }
 
 # CMD: words for the runner's shell, quoted as they are to be read there.
-# Its exit status, or 124 when it did not end in time (then left running,
-# and DIR with it)
+# Its exit status, or 124 when it did not end in time (then stopped as a
+# stop would, rj_end_job)
 runner_job() {
   local secs=$1 rc=0
   shift
@@ -130,8 +151,12 @@ runner_job() {
     return 1
   }
   rj_follow "$secs" || rc=$?
-  ((rc == 124)) || rj_rm "$RJ_DIR"
-  RJ_DIR=""
-  trap - INT TERM HUP
+  if ((RJ_ENDED)); then
+    rj_drop
+  else
+    trap '' INT TERM HUP
+    echo "==> ending the job's process group on $HOST"
+    rj_end_job
+  fi
   return "$rc"
 }
