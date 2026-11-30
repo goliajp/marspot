@@ -43,8 +43,8 @@ pub fn summary(r: &Report) -> String {
         gate::TOTAL_MAX * 100.0
     ));
     s.push_str(&compared("  judged pane-hours", &g.judged));
-    s.push_str(&compared("  older lines (dated by write), as written, not judged", &g.older));
-    s.push_str(&compared("  older lines, estimated by the replies' own hours, not judged", &g.older_estimated));
+    s.push_str(&compared("  pane-hours before reply-time lines (dated by write), as written, not judged", &g.older));
+    s.push_str(&compared("  the same, simulated as dated by the replies' own times, not judged", &g.older_simulated));
     s.push_str(&compared("report only: event log vs alloc_hours, fleet per hour", &r.vs_hours));
     let c = &r.codex;
     s.push_str(&format!(

@@ -201,7 +201,7 @@ fn the_gate_judges_lines_dated_by_reply_time_only() {
     assert_eq!((g.judged.hours, g.judged.within), (4, 4), "pane 7's hours inside its run: {:?}", g.judged.rows);
     assert!(crate::gate::passes(&g.judged));
     assert_eq!((g.older.hours, g.older.within), (4, 0), "written two minutes late, every hour is off: {:?}", g.older.rows);
-    assert_eq!((g.older_estimated.hours, g.older_estimated.within), (4, 4), "{:?}", g.older_estimated.rows);
+    assert_eq!((g.older_simulated.hours, g.older_simulated.within), (4, 4), "{:?}", g.older_simulated.rows);
     let trace = fs::read_to_string(base.join("out/trace/20261127.tsv")).unwrap();
     assert!(trace.contains(&format!("{}\tuse\tagent=claude sid=7 ", T + 3480 - 180)), "pane 7's use is in its replies' cell:\n{trace}");
     fs::remove_dir_all(&base).unwrap();

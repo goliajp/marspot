@@ -63,6 +63,8 @@ struct LogSide {
     pane_hours: PaneHours,
     /// Pane-hours holding a line without `cell=`.
     older: BTreeSet<(String, i64)>,
+    /// When the first line with `cell=` was written.
+    first_cell: Option<i64>,
     hours: Hours,
     sessions: BTreeMap<String, String>,
     codex_used: Vec<Used>,
@@ -83,8 +85,9 @@ impl LogSide {
         }
         let cell = get(e.detail, "cell").and_then(|v| v.parse::<i64>().ok());
         let hour = reconcile::hour_of(cell.unwrap_or(e.at));
-        if cell.is_none() {
-            self.older.insert((e.sid.to_string(), hour));
+        match cell {
+            None => _ = self.older.insert((e.sid.to_string(), hour)),
+            Some(_) => _ = self.first_cell.get_or_insert(e.at),
         }
         if let Some((pts, _)) = claude_points(e.detail) {
             *self.pane_hours.entry((e.sid.to_string(), hour)).or_default() += pts;
@@ -257,7 +260,7 @@ pub fn run(cfg: &Config) -> io::Result<Report> {
     rep.vs_hours = reconcile::compare(&side.hours, &hours, (from, last));
     let (found, lines) = crate::panes::matches(&side.claude_used, &recs.replies);
     rep.pane_lines = lines;
-    rep.gate = crate::gate::judge(&found, &side.pane_hours, &recs.points, &side.older, &recs.replies);
+    rep.gate = crate::gate::judge(&found, &side.pane_hours, &recs.points, &side.older, side.first_cell, &recs.replies);
     write_check(&cfg.out, cfg.now, &rep)?;
     projects.save()?;
     rep.deleted = raw::bound(&cfg.out, cfg.cap)?;

@@ -55,17 +55,21 @@ pub struct Lines {
     pub fewer_made_up: usize,
 }
 
-/// A pane line a session's replies matched: the span (lo, at], the
-/// model and the session.
+/// A pane line set against a session: the span (lo, at], the model,
+/// the session and the line's points.  `exact`: the session's replies
+/// in the span sum to the line; otherwise the session is the one the
+/// pane's last exact line had.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hit {
     pub at: i64,
     pub lo: i64,
     pub model: String,
     pub session: String,
+    pub pts: f64,
+    pub exact: bool,
 }
 
-/// Per pane, the lines a session matched, in time order.
+/// Per pane, its lines set against a session, in time order.
 pub type Found = BTreeMap<String, Vec<Hit>>;
 
 /// The replies of one session on `model` in (lo, hi].
@@ -89,12 +93,16 @@ pub fn matches(used: &PaneUsed, replies: &Replies) -> (Found, Lines) {
             }
             let Some(lo) = prev.filter(|_| *t != Tokens::default()) else { continue };
             n.lines += 1;
+            let pts = marspot_agent::prices::weeks(model, t) * 100.0;
+            let hit = |session: &str, exact| Hit { at: *at, lo, model: model.clone(), session: session.to_string(), pts, exact };
             if let Some((s, _)) = replies.iter().find(|(_, r)| sum(r, model, lo, *at) == *t) {
                 n.matched += 1;
-                out.entry(sid.clone()).or_default().push(Hit { at: *at, lo, model: model.clone(), session: s.clone() });
+                out.entry(sid.clone()).or_default().push(hit(s, true));
                 continue;
             }
-            let Some(r) = out.get(sid).and_then(|m| m.last()).and_then(|h| replies.get(&h.session)) else { continue };
+            let Some(session) = out.get(sid).and_then(|m| m.last()).map(|h| h.session.clone()) else { continue };
+            out.entry(sid.clone()).or_default().push(hit(&session, false));
+            let Some(r) = replies.get(&session) else { continue };
             let (got, want) = (total(t), total(&sum(r, model, lo, *at)));
             if got < want {
                 n.fewer += 1;
@@ -113,12 +121,13 @@ pub fn matches(used: &PaneUsed, replies: &Replies) -> (Found, Lines) {
 /// Points per (pane or session, hour start).
 pub type PaneHours = BTreeMap<(String, i64), f64>;
 
-/// The hours strictly inside each run of matches of one session on one
-/// pane that `keep` takes, compared: the pane's points in the log
-/// against the session's in the records.
+/// The hours strictly inside each run of exact matches of one session
+/// on one pane that `keep` takes, compared: the pane's points in the
+/// log against the session's in the records.
 pub fn compare_runs(found: &Found, log: &PaneHours, records: &PaneHours, keep: &dyn Fn(&str, i64) -> bool) -> Compared {
     let mut all = Compared::default();
     for (sid, m) in found {
+        let m: Vec<&Hit> = m.iter().filter(|h| h.exact).collect();
         let mut i = 0;
         while i < m.len() {
             let j = m[i..].iter().position(|x| x.session != m[i].session).map_or(m.len(), |k| i + k);
