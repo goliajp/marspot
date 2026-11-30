@@ -92,7 +92,7 @@ test_run_mark() {
   TEST_RUN_MARSPOT="$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')"
   export TEST_RUN_MARSPOT
   TEST_RUN_STATE=$1
-  trap 'test_run_reap "$TEST_RUN_MARSPOT"; [[ -z $TEST_RUN_STATE ]] || rm -rf "$TEST_RUN_STATE"' EXIT
+  trap 'test_run_reap "$TEST_RUN_MARSPOT"; [[ -z $TEST_RUN_STATE ]] || rm -rf "${TEST_RUN_STATE:?}"' EXIT
   trap 'exit 129' HUP
   trap 'exit 130' INT
   trap 'exit 143' TERM

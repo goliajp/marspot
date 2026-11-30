@@ -33,7 +33,14 @@ failed=0
 cleanup() {
   local p
   for p in ${STARTED[@]+"${STARTED[@]}"} $(cat "$T"/*/*.pid 2>/dev/null); do
+    ispid "$p" || continue
     kill -KILL "$p" 2>/dev/null || true
+  done
+  # the stand-in test's /bin/sleep outlives the run when only the run's
+  # group is told to stop, and its environment cannot be read
+  for p in $(cat "$T"/*/test.pgid 2>/dev/null); do
+    ispid "$p" && ((p > 1)) || continue
+    kill -KILL -- "-$p" 2>/dev/null || true
   done
   rm -rf "${T:?}"
 }
@@ -44,8 +51,10 @@ check() {
   shift
   if "$@"; then echo "  ok: $what"; else echo "  FAIL: $what"; failed=1; fi
 }
-alive() { kill -0 "$1" 2>/dev/null; }
-gone() { ! alive "$1"; }
+# a pid file holding -1 or 0 would turn `kill` on every process of the user
+ispid() { [[ $1 =~ ^[1-9][0-9]*$ ]]; }
+alive() { ispid "$1" && kill -0 "$1" 2>/dev/null; }
+gone() { ispid "$1" && ! kill -0 "$1" 2>/dev/null; }
 waitfor() {
   local i
   for ((i = 0; i < 100; i++)); do [[ -s $1 ]] && return 0; sleep 0.1; done
@@ -82,6 +91,7 @@ int main(int argc, char **argv) {
         note(argv[2], "respawn.pid", getpid());
         sigwait(&hup, &sig);
         pid_t late = fork();
+        if (late < 0) _exit(1);
         if (late == 0) {
             sigprocmask(SIG_UNBLOCK, &hup, 0);
             setsid();
@@ -100,6 +110,7 @@ int main(int argc, char **argv) {
     setsid();
     if (argc > 2 && strcmp(argv[1], "daemon") == 0) {
         pid_t c = fork();
+        if (c < 0) _exit(1);
         if (c == 0) {
             execl("/bin/sleep", "sleep", "300", (char *)0);
             _exit(127);
