@@ -55,7 +55,7 @@ fn no_devops_lines() {
 }
 
 fn pane(sid: u64, profile: u8, class: Class) -> PaneIn {
-    PaneIn { sid, profile, class, marked_at: None, refused_at: None, resting: false, helper: false, out: false, transcript: None }
+    PaneIn { sid, profile, class, marked_at: None, refused_at: None, resting: false, helper: false, out: false, transcript: None, session: None, cwd: None }
 }
 
 fn helper(sid: u64, profile: u8) -> PaneIn {

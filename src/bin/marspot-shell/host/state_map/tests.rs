@@ -232,3 +232,11 @@ fn directories_are_known_by_the_files_under_them() {
     assert!(is_registered("zombie/told.tsv") && is_registered("plugins/claudecode/model"));
     assert!(!is_registered("anything.tmp"), "the catch-all rows vouch for no path the source names");
 }
+
+#[test]
+fn rows_outside_the_state_root_are_no_state_root_path() {
+    for row in OUTSIDE {
+        assert!(row.path.starts_with("<out>/"), "{}", row.path);
+        assert!(lookup(row.path).is_none_or(|e| e.path == "**/*.tmp"), "{} also matches a state-root row", row.path);
+    }
+}

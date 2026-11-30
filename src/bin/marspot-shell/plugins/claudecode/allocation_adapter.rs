@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
-use super::allocation_events::{DAY, Event, EventLog, KEEP_DAYS, Tail};
+use super::allocation_events::{DAY, Event, EventLog, KEEP_DAYS, Tail, bind_words};
 use super::allocation_inputs::{PaneIn, Snapshot, at_of};
 use super::allocation_prices::{Tokens, class_of, weeks};
 use super::allocation_usage::Readers;
@@ -39,6 +39,9 @@ pub(super) struct Last {
     pub refused_at: Option<i64>,
     pub marked_at: Option<i64>,
     pub would: Option<u8>,
+    /// The accounts a would-move of this stretch on `profile` went to,
+    /// one bit per profile number below 64.
+    pub would_seen: u64,
     /// When its resting would-moves were written in the last week,
     /// oldest first; no more than the weekly limit are needed.
     pub rest_moves: VecDeque<i64>,
@@ -50,6 +53,18 @@ impl Last {
             self.rest_moves.pop_front();
         }
         self.rest_moves.push_back(at);
+    }
+
+    /// Whether a would-move to `to` is news: a new target, and not one
+    /// already written since the pane bound.  A dry run's target can
+    /// flap between two near-equal accounts every few seconds; each is
+    /// written and counted once a stretch.
+    pub(super) fn would_news(&mut self, to: u8) -> bool {
+        let bit = 1u64.checked_shl(u32::from(to)).filter(|_| to < 64).unwrap_or(0);
+        let news = self.would != Some(to) && (bit == 0 || self.would_seen & bit == 0);
+        self.would = Some(to);
+        self.would_seen |= bit;
+        news
     }
 }
 
@@ -167,6 +182,15 @@ impl Allocation {
         self.write(ev, log);
     }
 
+    /// One `attend` line a pane for the hour that ended, once one has:
+    /// how many keys went to it and how long it held the keyboard.
+    pub(super) fn attended(&mut self, now: i64, log: &mut Vec<(&'static str, String)>) {
+        for a in crate::pane_control::attend::take_hour(now) {
+            let detail = format!("hour={} keys={} focus_s={}", a.hour, a.keys, a.focus_s);
+            self.write(Event { at: now, sid: a.sid, kind: "attend".into(), profile: None, class: "-".into(), detail }, log);
+        }
+    }
+
     fn forget_gone(&mut self, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
         let gone: Vec<u64> = self.last.keys().copied().filter(|sid| !snap.live.contains(sid)).collect();
         for sid in gone {
@@ -187,7 +211,8 @@ impl Allocation {
         let mut next = last.clone();
         if last.profile != Some(p.profile) {
             let from = last.profile.map_or_else(String::new, |f| format!("from P{f}"));
-            self.event(now, p.sid, "bound", Some(p.profile), p.class, from, log);
+            let detail = format!("{from}{}", bind_words(p.session.as_deref(), p.cwd.as_deref()));
+            self.event(now, p.sid, "bound", Some(p.profile), p.class, detail.trim_start().to_string(), log);
             if last.profile.is_some() {
                 self.switch.bound(p.sid, now);
             }
@@ -195,6 +220,7 @@ impl Allocation {
             next.profile = Some(p.profile);
             next.bound_at = Some(now);
             next.would = None;
+            next.would_seen = 0;
             self.used.entry(p.sid).or_default().watched(now);
         }
         if last.resting != Some(p.resting) {
@@ -253,8 +279,9 @@ impl Allocation {
         self.rebuilt = true;
         let events = self.events.read_since(now - KEEP_DAYS * DAY, now);
         for e in &events {
-            // a new helper's lines, written before it has a pane
-            if e.sid == 0 {
+            // a new helper's lines, written before it has a pane, and
+            // the hours of panes that may run no claude
+            if e.sid == 0 || e.kind == "attend" {
                 continue;
             }
             if e.kind == "bound" && e.profile.is_none() {
@@ -271,6 +298,7 @@ impl Allocation {
                     l.profile = e.profile;
                     l.bound_at = Some(e.at);
                     l.would = None;
+                    l.would_seen = 0;
                 }
                 "switch_cost" => {
                     if let Some(got) = Sample::parse(e.at, &e.detail) {
@@ -280,7 +308,11 @@ impl Allocation {
                 "rest" | "busy" => l.resting = Some(e.kind == "rest"),
                 "refused" => l.refused_at = at_of(&e.detail),
                 "marked" => l.marked_at = at_of(&e.detail),
-                "would_move" => l.would = e.detail.split(' ').find_map(|w| w.strip_prefix("to=P")).and_then(|p| p.parse().ok()),
+                "would_move" => {
+                    if let Some(to) = e.detail.split(' ').find_map(|w| w.strip_prefix("to=P")).and_then(|p| p.parse().ok()) {
+                        l.would_news(to);
+                    }
+                }
                 "used" if e.at > now - WINDOW_S => {
                     let model = e.detail.split(' ').find_map(|w| w.strip_prefix("model="));
                     if let (Some(m), Some(t)) = (model, Tokens::parse(&e.detail)) {

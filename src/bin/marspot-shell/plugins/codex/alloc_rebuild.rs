@@ -96,7 +96,9 @@ impl CodexAlloc {
                     l.profile = e.profile;
                     l.bound_at = Some(e.at);
                     l.would = None;
+                    l.session = word("session").map(str::to_string);
                 }
+                "session" => l.session = word("session").map(str::to_string),
                 "rest" | "busy" => l.resting = Some(e.kind == "rest"),
                 "refused" => {
                     if let Some(at) = word("at").and_then(|a| a.parse().ok()) {

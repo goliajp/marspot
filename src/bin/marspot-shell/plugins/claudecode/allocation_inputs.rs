@@ -76,6 +76,9 @@ pub(super) struct PaneIn {
     /// Its account cannot answer it now.
     pub out: bool,
     pub transcript: Option<PathBuf>,
+    /// The session id and working directory it was bound with.
+    pub session: Option<String>,
+    pub cwd: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -156,6 +159,8 @@ fn pane_in(sid: u64, m: &BindMeta, result: &ScanResult, seen: &HashMap<PathBuf, 
         helper: result.helpers.is_helper(sid),
         out,
         transcript: seen.values().find(|s| s.session_id == m.uuid).map(|s| s.jsonl_path.clone()),
+        session: Some(m.uuid.clone()).filter(|u| !u.is_empty()),
+        cwd: m.project_dir.clone(),
     })
 }
 

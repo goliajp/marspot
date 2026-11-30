@@ -263,6 +263,19 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("**/.DS_Store", External, "Finder", "one per directory", false),
 ];
 
+/// Files a development tool of this repository keeps outside the state
+/// root, under the directory it is given (`<out>`).  No build of the app
+/// writes or reads them; the rows say what they are and how far they
+/// grow.  `sched-sim collect` copies the day files above before they are
+/// deleted and derives the scheduler simulation's trace from them.
+#[allow(dead_code)] // a table to read; only its test uses it
+pub(crate) const OUTSIDE: &[Entry] = &[
+    e("<out>/raw/<date>/**", Fact, "sched-sim collect (copies of alloc_events, usage samples, resets, claims, alloc_hours, credit lots)", "200 MiB for all of <out>, oldest day deleted first", false),
+    e("<out>/trace/<date>.tsv", Derived, "sched-sim collect (times and counts only)", "one file a day, in the 200 MiB", false),
+    e("<out>/check/<date>.tsv", Derived, "sched-sim collect (self-checks)", "one file a day, in the 200 MiB", false),
+    e("<out>/projects.tsv", Draft, "sched-sim collect (project numbers and their paths)", "one row per project", false),
+];
+
 /// The fact rows the run audit does not hold to "only appended": files
 /// consumed (taken whole, removed, a new one started later), and
 /// `per_point.tsv`, cut to its newest lines when it outgrows its cap.

@@ -28,7 +28,7 @@ fn account(profile: u8) -> AccountIn {
 }
 
 fn pane(sid: u64, profile: u8, resting: bool) -> PaneIn {
-    PaneIn { sid, profile, class: Class::Plain, marked_at: None, refused_at: None, resting, helper: false, out: false, transcript: None }
+    PaneIn { sid, profile, class: Class::Plain, marked_at: None, refused_at: None, resting, helper: false, out: false, transcript: None, session: None, cwd: None }
 }
 
 fn snap(now: i64, panes: Vec<PaneIn>, live: Vec<u64>) -> Snapshot {
@@ -280,5 +280,70 @@ fn allocation_restart_skips_the_lines_of_new_helpers() {
     let mut a = Allocation::new(d.clone());
     a.rebuild(NOW);
     assert!(a.last.is_empty(), "{:?}", a.last);
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// A dry run's target flapping between two near-equal accounts is one
+/// line for each a stretch, also after a restart; a bind starts over.
+#[test]
+fn allocation_would_move_flapping_is_written_once_per_target() {
+    let mut l = Last::default();
+    let news: Vec<bool> = [1, 6, 1, 6, 1, 7, 6].into_iter().map(|t| l.would_news(t)).collect();
+    assert_eq!(news, [true, true, false, false, false, true, false]);
+    assert!(!l.would_news(6), "the same target again is no news");
+    let d = dir("flap");
+    let mut log = EventLog::new(d.clone());
+    let at = |at, kind: &str, detail: &str| Event { at, sid: 4, kind: kind.into(), profile: Some(2), class: "plain".into(), detail: detail.into() };
+    log.append(&at(NOW - 300, "bound", "")).unwrap();
+    log.append(&at(NOW - 200, "would_move", "to=P1 why=waste")).unwrap();
+    log.append(&at(NOW - 100, "would_move", "to=P6 why=waste")).unwrap();
+    let mut a = Allocation::new(d.clone());
+    a.rebuild(NOW);
+    let l = a.last.get_mut(&4).unwrap();
+    assert!(!l.would_news(1), "read back: P1 was written this stretch");
+    assert!(l.would_news(3));
+    log.append(&at(NOW + 1, "bound", "from P2")).unwrap();
+    let mut b = Allocation::new(d.clone());
+    b.rebuild(NOW + 2);
+    assert!(b.last.get_mut(&4).unwrap().would_news(1), "a bind starts a new stretch");
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// A `bound` line names the session and working directory the pane was
+/// bound with, so its use can be matched to its records later.
+#[test]
+fn allocation_bound_names_session_and_cwd() {
+    let d = dir("boundwords");
+    let mut a = Allocation::new(d.clone());
+    let p = PaneIn { session: Some("u-1".into()), cwd: Some("/w/my proj".into()), ..pane(1, 1, false) };
+    a.observe(&snap(NOW, vec![p.clone()], vec![1]));
+    let moved = PaneIn { profile: 2, ..p };
+    a.observe(&snap(NOW + 2, vec![moved], vec![1]));
+    let bound: Vec<String> = lines(&d).into_iter().filter(|l| l.split('\t').nth(3) == Some("bound")).map(|l| l.split('\t').nth(6).unwrap_or("").to_string()).collect();
+    assert_eq!(bound, ["session=u-1 cwd=/w/my%20proj", "from P1 session=u-1 cwd=/w/my%20proj"]);
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// An ended hour's key counts become one `attend` line a pane, and a
+/// restart does not take them for a pane it knew.
+#[test]
+fn allocation_attend_lines_are_written_and_not_read_back_as_panes() {
+    use crate::pane_control::attend;
+    let d = dir("attend");
+    let mut a = Allocation::new(d.clone());
+    let mut log = Vec::new();
+    a.attended(NOW, &mut log);
+    attend::focus_moved(9);
+    attend::key_pressed();
+    attend::focus_moved(0);
+    a.attended(NOW + 3600, &mut log);
+    let got: Vec<String> = lines(&d).into_iter().filter(|l| l.split('\t').nth(3) == Some("attend")).collect();
+    assert_eq!(got.len(), 1, "{got:?}");
+    let f: Vec<&str> = got[0].split('\t').collect();
+    assert_eq!((f[2], f[4]), ("9", "-"));
+    assert!(f[6].starts_with(&format!("hour={} keys=1 focus_s=", NOW - NOW.rem_euclid(3600))), "{}", f[6]);
+    let mut b = Allocation::new(d.clone());
+    b.rebuild(NOW + 3601);
+    assert!(!b.last.contains_key(&9));
     fs::remove_dir_all(&d).unwrap();
 }

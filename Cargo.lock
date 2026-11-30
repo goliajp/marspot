@@ -220,6 +220,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "marspot-sched-sim"
+version = "0.1.0"
+dependencies = [
+ "marspot-adapters",
+ "marspot-agent",
+ "marspot-json",
+ "marspot-sort",
+]
+
+[[package]]
 name = "marspot-session"
 version = "0.2.12"
 dependencies = [

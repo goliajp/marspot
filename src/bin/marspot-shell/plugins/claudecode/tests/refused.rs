@@ -124,6 +124,8 @@ fn an_account_that_refused_a_pane_is_no_destination() {
         helper: false,
         out: true,
         transcript: None,
+        session: None,
+        cwd: None,
     };
     let snap = super::super::allocation_inputs::Snapshot {
         now: 1_793_836_800,

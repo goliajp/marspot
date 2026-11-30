@@ -102,9 +102,11 @@ pub(in crate::plugins) fn fable_model() -> Option<(String, f64)> {
 
 /// A line in `alloc_events` for where a new Claude helper was started:
 /// `kind` on `to`, with every input that chose it.  The helper has no
-/// pane yet, so its session is 0.
-pub(in crate::plugins) fn record_new(dir: &Path, at: i64, kind: &str, to: u8, inputs: &Inputs) {
-    let detail = format!("{}{}", inputs.encode(), Rule::waste(0).words());
+/// pane yet, so its session is 0; the working directory it was asked
+/// for, where given, ends the line.  Its pane's `bound` line later
+/// names the session.
+pub(in crate::plugins) fn record_new(dir: &Path, at: i64, kind: &str, to: u8, inputs: &Inputs, cwd: Option<&str>) {
+    let detail = format!("{}{}{}", inputs.encode(), Rule::waste(0).words(), super::super::allocation_events::bind_words(None, cwd));
     let ev = Event { at, sid: 0, kind: kind.into(), profile: Some(to), class: class_word(inputs.mover.class).into(), detail };
     if let Err(e) = EventLog::new(dir.to_path_buf()).append(&ev) {
         marspot::lx_warn!("alloc.events_failed", &format!("{kind} P{to}: {e}"));

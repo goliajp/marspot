@@ -184,9 +184,16 @@ fn loads(s: &Scene, skip: Option<usize>) -> Vec<Load> {
 fn note_move(a: &mut Allocation, s: &Scene, i: usize, to: Option<(u8, Why)>, inputs: Option<&Inputs>, log: &mut Vec<(&'static str, String)>) {
     let x = &s.panes[i];
     let sid = x.p.sid;
-    let was = a.last.get(&sid).and_then(|l| l.would);
+    // the target stands until the pane binds: a pane going busy, or U
+    // jittering it out of a move, and back is the same would-move,
+    // written and counted once
+    let news = match (to, a.last.get_mut(&sid)) {
+        (Some((t, _)), Some(l)) => l.would_news(t),
+        (Some(_), None) => true,
+        (None, _) => false,
+    };
     if let (Some((t, why)), Some(inputs)) = (to, inputs)
-        && was != Some(t)
+        && news
     {
         let detail = format!("to=P{t} why={} {}{}", why.word(), inputs.encode(), s.view.rule.words());
         a.event(s.now, sid, "would_move", Some(x.p.profile), x.p.class, detail, log);
@@ -195,12 +202,6 @@ fn note_move(a: &mut Allocation, s: &Scene, i: usize, to: Option<(u8, Why)>, inp
         if !a.live {
             a.count_move(s.now, sid, why);
         }
-    }
-    // the target stands until the pane binds or another account is
-    // chosen: a pane going busy, or U jittering it out of a move, and
-    // back is the same would-move, written and counted once
-    if let (Some((t, _)), Some(l)) = (to, a.last.get_mut(&sid)) {
-        l.would = Some(t);
     }
     let stuck = if x.p.out && to.is_none() { stranded(&s.accounts, x.p.class) } else { None };
     if let Some(st) = a.told.tell(sid, stuck) {

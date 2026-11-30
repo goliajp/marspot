@@ -10,6 +10,7 @@
 //! adapters, leaving only what every agent shares.
 
 pub mod detmath;
+pub mod prices;
 pub mod quota;
 pub mod sched;
 pub mod types;

@@ -20,7 +20,7 @@ use super::alloc_rollout::{CxTokens, Note, Tails};
 use crate::plugins::allocation::Class;
 use crate::plugins::allocation::notice::Told;
 use crate::plugins::allocation::speed::PaneUse;
-use crate::plugins::claudecode::allocation_events::{DAY, Event, EventLog};
+use crate::plugins::claudecode::allocation_events::{DAY, Event, EventLog, bind_words};
 use crate::plugins::peerbus::TurnEnds;
 
 /// A pane's use is written at most this often.
@@ -93,6 +93,17 @@ pub(super) struct Last {
     pub done_at: Option<i64>,
     pub would: Option<u8>,
     pub rest_moves: VecDeque<i64>,
+    /// The session its rollout is of, as last written.
+    pub session: Option<String>,
+    /// The model its rollout last named.
+    pub model: Option<String>,
+}
+
+/// The session id in a rollout's name, `rollout-<time>-<id>.jsonl`.
+pub(super) fn session_of(rollout: &Path) -> Option<String> {
+    let stem = rollout.file_stem()?.to_str()?;
+    let id = stem.get(stem.len().checked_sub(36)?..)?;
+    (id.len() == 36 && id.bytes().filter(|b| *b == b'-').count() == 4).then(|| id.to_string())
 }
 
 pub(super) struct CodexAlloc {
@@ -215,14 +226,21 @@ impl CodexAlloc {
         let last = self.last.get(&p.sid).cloned().unwrap_or_default();
         let mut next = last.clone();
         let class = class_of(p);
+        let session = p.rollout.as_deref().and_then(session_of);
         if last.profile != Some(p.profile) {
             let from = last.profile.map_or_else(String::new, |f| format!("from P{f}"));
-            self.event(now, p.sid, "bound", Some(p.profile), class, from, log);
+            let detail = format!("{from}{}", bind_words(session.as_deref(), None));
+            self.event(now, p.sid, "bound", Some(p.profile), class, detail.trim_start().to_string(), log);
+            next.session = session.clone();
             next.left = last.profile.map(|f| (f, now));
             next.profile = Some(p.profile);
             next.bound_at = Some(now);
             next.would = None;
             self.used.entry(p.sid).or_default().watched(now);
+        } else if session.is_some() && session != last.session {
+            // the account a session runs on, from the moment it is known
+            self.event(now, p.sid, "session", Some(p.profile), class, bind_words(session.as_deref(), None).trim_start().to_string(), log);
+            next.session = session;
         }
         if last.resting != Some(p.idle) {
             let kind = if p.idle { "rest" } else { "busy" };
@@ -278,7 +296,10 @@ impl CodexAlloc {
                     self.credit_reading(p.profile, at, balance);
                     self.wallets.seen(super::alloc_wallet::Seen { at, sid: p.sid, profile: p.profile, class: class_word(class), week, balance, cap, tokens });
                 }
-                Note::Model { model } => self.wallets.model(p.sid, model),
+                Note::Model { model } => {
+                    self.last.entry(p.sid).or_default().model = Some(model.clone());
+                    self.wallets.model(p.sid, model);
+                }
                 // what a first look finds was used before this pane was watched
                 Note::Used { at, tokens } if !first && at >= p.started_at => {
                     self.pending.entry(p.sid).or_insert((now, CxTokens::default())).1.add(&tokens);
@@ -292,7 +313,8 @@ impl CodexAlloc {
         }
         let (_, t) = std::mem::replace(pend, (now, CxTokens::default()));
         if t != CxTokens::default() {
-            self.event(now, p.sid, "used", Some(p.profile), class, t.words(), log);
+            let model = self.last.get(&p.sid).and_then(|l| l.model.as_deref()).map_or_else(String::new, |m| format!("model={} ", super::super::claudecode::allocation_events::word(m)));
+            self.event(now, p.sid, "used", Some(p.profile), class, format!("{model}{}", t.words()), log);
             self.used.entry(p.sid).or_default().add(now, class, t.weeks());
         }
         if let Some(u) = self.used.get_mut(&p.sid) {

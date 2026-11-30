@@ -49,6 +49,33 @@ impl Event {
     }
 }
 
+/// `v` as one word of a detail: `%`, space, tab and newline written
+/// `%25`, `%20`, `%09`, `%0A`, so a path splits into no second word.
+pub(in crate::plugins) fn word(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    for c in v.chars() {
+        match c {
+            '%' => out.push_str("%25"),
+            ' ' => out.push_str("%20"),
+            '\t' => out.push_str("%09"),
+            '\n' => out.push_str("%0A"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// ` session=<id> cwd=<dir>` for the parts known, each a [`word`].
+pub(in crate::plugins) fn bind_words(session: Option<&str>, cwd: Option<&str>) -> String {
+    let mut out = String::new();
+    for (k, v) in [("session", session), ("cwd", cwd)] {
+        if let Some(v) = v.filter(|v| !v.is_empty()) {
+            out.push_str(&format!(" {k}={}", word(v)));
+        }
+    }
+    out
+}
+
 /// The directory of day files.
 #[derive(Debug)]
 pub(in crate::plugins) struct EventLog {
@@ -220,6 +247,12 @@ mod tests {
         assert_eq!(back.detail, "a b", "a tab in the detail cannot split the line");
         assert_eq!(Event { detail: "a\tb".into(), ..back }, e);
         assert_eq!(Event::parse("x\tclaude\t1\tbound\t3\tplain\t"), None);
+    }
+
+    #[test]
+    fn allocation_events_bind_words_keep_a_path_one_word() {
+        assert_eq!(bind_words(Some("u-1"), Some("/a b/100%\tc")), " session=u-1 cwd=/a%20b/100%25%09c");
+        assert_eq!(bind_words(None, Some("")), "");
     }
 
     #[test]
