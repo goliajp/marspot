@@ -1,5 +1,5 @@
 //! The planner in a closed loop against today's rule, on the same draws,
-//! in the base world (an attended pane, codex beside the fleet), each
+//! in the base world (an attended pane, credits beside the fleet), each
 //! week's money printed in its parts (rewrites of switches, rewrites at
 //! refusals, week lapsed) with the refusals and switches, the restricted
 //! panes' in brackets.  Money is the measure in J's terms

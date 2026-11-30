@@ -275,7 +275,7 @@ impl Sched {
 
 #[cfg(test)] mod cases_tests;
 #[cfg(test)] mod gap_tests;
-#[cfg(test)] mod loop_codex;
+#[cfg(test)] mod loop_credits;
 #[cfg(test)] mod loop_digest_tests;
 #[cfg(test)] mod loop_gauge;
 #[cfg(test)] mod loop_kinds;

@@ -14,7 +14,7 @@ const POLICIES: [(&str, Policy); 2] = [("today", Policy::Today { bias: 1.0 }), (
 
 fn row(world: &str, seed: u64, policy: &str, w: &Week) -> String {
     let pts = [
-        w.money, w.lapsed, w.fable_lapsed, w.lapse_w, w.lapse_w_charged, w.lapse_f_charged, w.unmet, w.unmet_att, w.refusal_rw, w.switch_rw, w.credits, w.codex_unmet, w.total,
+        w.money, w.lapsed, w.fable_lapsed, w.lapse_w, w.lapse_w_charged, w.lapse_f_charged, w.unmet, w.unmet_att, w.refusal_rw, w.switch_rw, w.credits, w.credits_unmet, w.total,
     ];
     let pts: Vec<String> = pts.iter().map(|x| format!("{:.6}", 100.0 * x)).collect();
     format!("TERMS,{world},{seed},{policy},{},{},{},{},{}", pts.join(","), w.refusals, w.refusals_r, w.switches, w.switches_r)
@@ -23,7 +23,7 @@ fn row(world: &str, seed: u64, policy: &str, w: &Week) -> String {
 #[test]
 #[ignore = "320 two-week runs: a few minutes in a debug build; run with --run-ignored"]
 fn sched_level2_closed_loop_terms_report() {
-    println!("TERMS,world,seed,policy,money_old,lapsed_old,fable_lapsed,lapse_w,lapse_w_charged,lapse_f_charged,unmet,unmet_att,refusal_rw,switch_rw,credits,codex_unmet,total,refusals,refusals_r,switches,switches_r");
+    println!("TERMS,world,seed,policy,money_old,lapsed_old,fable_lapsed,lapse_w,lapse_w_charged,lapse_f_charged,unmet,unmet_att,refusal_rw,switch_rw,credits,credits_unmet,total,refusals,refusals_r,switches,switches_r");
     let seeds: Vec<u64> = (1000..1020).chain(7000..7020).collect();
     for world in [World::OLD, World::BASE, World::PURE, World::SLACK] {
         let rows: Vec<String> = std::thread::scope(|s| {

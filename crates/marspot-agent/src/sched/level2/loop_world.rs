@@ -19,9 +19,9 @@
 //! demand went unmet anywhere in the week before it.  The measure in J's
 //! terms (`Week::total`, `loop_gauge`) charges a lapse only against
 //! demand its own account could have served, and adds the use attended
-//! panes waited for and the codex credits paid.  The world (`loop_kinds`)
+//! panes waited for and the credits paid.  The world (`loop_kinds`)
 //! says which panes need the Fable window, how the hours are scaled, and
-//! whether a pane is attended and codex runs beside; `OLD` is the loop
+//! whether a pane is attended and an agent paid from credits runs beside; `OLD` is the loop
 //! its digests were recorded on.  Each run is two weeks and only the second is counted: a single
 //! week from a cold start leaves the quota still on the accounts at its
 //! end uncounted, and a policy that lapses less at the renewals but
@@ -36,7 +36,7 @@
 //! out and both read the accounts as the shell does then.
 
 use super::loop_plan::{Driver, Feed, Read};
-use super::loop_codex::Codex;
+use super::loop_credits::Credits;
 use super::loop_gauge::Gauge;
 use super::loop_kinds::{Desk, Kind, World};
 use super::loop_rest::{refuse, rest};
@@ -93,14 +93,14 @@ pub(super) struct Week {
     pub steps: usize,
     /// The measure in J's terms (`loop_gauge`): the week left at the
     /// counted renewals, the week and the Fable window lapsing that short
-    /// demand could have used, the use attended panes waited for, codex
-    /// credits paid and codex use unserved, and the total.
+    /// demand could have used, the use attended panes waited for, the
+    /// credits paid and the credit-paid agent's use unserved, and the total.
     pub lapse_w: f64,
     pub lapse_w_charged: f64,
     pub lapse_f_charged: f64,
     pub unmet_att: f64,
     pub credits: f64,
-    pub codex_unmet: f64,
+    pub credits_unmet: f64,
     pub total: f64,
 }
 
@@ -187,10 +187,10 @@ fn panes(ctx: &[u64], world: World) -> Vec<P> {
     panes
 }
 
-/// What runs beside the fleet: the attended pane, codex, the gauge.
+/// What runs beside the fleet: the attended pane, credits, the gauge.
 struct Side {
     desk: Option<Desk>,
-    codex: Option<Codex>,
+    credits: Option<Credits>,
     gauge: Gauge,
 }
 
@@ -209,7 +209,7 @@ pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: 
     drv.pricing = pricing;
     let mut feed = Feed::new(seed);
     let steps = (2 * WEEK / STEP) as usize;
-    let mut side = Side { desk: world.attended.then(|| Desk::new(seed)), codex: world.codex.then(|| Codex::new(seed)), gauge: Gauge::new(steps) };
+    let mut side = Side { desk: world.attended.then(|| Desk::new(seed)), credits: world.credits.then(|| Credits::new(seed)), gauge: Gauge::new(steps) };
     // the last moment demand went unmet; a renewal lapses as waste when
     // demand went unmet in the week before it
     let mut last_unmet: Option<i64> = None;
@@ -245,10 +245,10 @@ pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: 
             last_unmet = Some(now);
         }
         side.gauge.served(short);
-        if let Some(c) = &mut side.codex {
+        if let Some(c) = &mut side.credits {
             let (paid, unmet) = c.step(now, demand[1], STEP);
             w.credits += paid;
-            w.codex_unmet += unmet;
+            w.credits_unmet += unmet;
         }
         for k in 0..panes.len() {
             if panes[k].stalled {

@@ -1,10 +1,10 @@
 //! The closed loop's worlds: which panes need the restricted window
 //! and how much of their use is the plain class, how the recorded fleet
-//! hours are scaled, whether someone attends a pane, whether codex
+//! hours are scaled, whether someone attends a pane, whether credits
 //! accounts with credits run beside the fleet.
 //!
 //! `OLD` is the loop as its digests were recorded.  `BASE` adds an
-//! attended pane and the codex accounts.  `PURE` makes the two largest
+//! attended pane and the credits accounts.  `PURE` makes the two largest
 //! panes Fable-only (their plain share dropped), two more mixed, and
 //! doubles the restricted hours, so the Fable window is the scarce one.
 //! `SLACK` is `PURE` with half the plain hours: accounts come to a
@@ -29,7 +29,7 @@ pub(super) struct World {
     /// The recorded hours times these, `[restricted, plain]`.
     pub scale: [f64; 2],
     pub attended: bool,
-    pub codex: bool,
+    pub credits: bool,
 }
 
 use Kind::{Fable, Mixed, Plain};
@@ -38,8 +38,8 @@ const MIXED_TWO: [Kind; 8] = [Mixed, Mixed, Plain, Plain, Plain, Plain, Plain, P
 const FABLE_TWO: [Kind; 8] = [Fable, Fable, Mixed, Mixed, Plain, Plain, Plain, Plain];
 
 impl World {
-    pub const OLD: World = World { name: "old", kinds: MIXED_TWO, scale: [1.0, 1.0], attended: false, codex: false };
-    pub const BASE: World = World { name: "base", attended: true, codex: true, ..World::OLD };
+    pub const OLD: World = World { name: "old", kinds: MIXED_TWO, scale: [1.0, 1.0], attended: false, credits: false };
+    pub const BASE: World = World { name: "base", attended: true, credits: true, ..World::OLD };
     pub const PURE: World = World { name: "pure", kinds: FABLE_TWO, scale: [2.0, 1.0], ..World::BASE };
     pub const SLACK: World = World { name: "slack", scale: [2.0, 0.5], ..World::PURE };
 }
