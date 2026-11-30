@@ -44,9 +44,17 @@ unset MARSPOT_SESSION_ID
 # /tmp/marspot-test-state was shared by consecutive runs and by
 # worktrees, so one run's leftovers were the next one's input.  A
 # directory the caller passes in is used as given and left alone.
+#
+# Processes the run leaves behind (a session process a killed test never
+# stopped, a daemon in a session of its own) are ended first, by the
+# run's mark in their environment (bin/_test-run-reap.sh).
+# shellcheck source=bin/_test-run-reap.sh
+source "$ROOT/bin/_test-run-reap.sh"
 if [[ -z ${MARSPOT_STATE_DIR:-} ]]; then
   MARSPOT_STATE_DIR="$(mktemp -d /tmp/marspot-test-state.XXXXXX)"
-  trap 'rm -rf "$MARSPOT_STATE_DIR"' EXIT
+  test_run_mark "$MARSPOT_STATE_DIR"
+else
+  test_run_mark ""
 fi
 export MARSPOT_STATE_DIR
 # 2026-07-28 事故:nextest 默认并发 = 核数(此机 14),811 个测试里
