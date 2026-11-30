@@ -1,13 +1,13 @@
 //! The day budget of an event log directory.
 //!
 //! A day's file holds at most `SOFT` bytes of everything.  Past it the
-//! kinds in `DROPPABLE` (records of what a dry run would do, and the
-//! plan digest, which no restart and no collector reads to rebuild a
-//! live decision) are no longer written that day; every other kind is
-//! a fact some reader rebuilds from and goes on up to `HARD`, past which
-//! nothing is written; a kind dropped once is dropped for the rest of
-//! that day.  A kind's first drop of a day appends one
-//! `dropped` line, `kind=<k> lines=<n> bytes=<n>` with fixed-width
+//! kinds in `DROPPABLE` (the plan digest and the dry-run record of a
+//! refused new pane, which nothing reads back; `would_move` is not one:
+//! a dry run rebuilds its move caps from it) are no longer written that
+//! day; every other kind is a fact some reader rebuilds from and goes
+//! on up to `HARD`, past which nothing is written; a kind dropped once
+//! is dropped for the rest of that day.  A kind's first drop of a day
+//! appends one `dropped` line, `kind=<k> lines=<n> bytes=<n>` with fixed-width
 //! digits, and each later drop of it raises the counts in that line in
 //! place, so the counts are on disk at every drop.
 //!
@@ -19,7 +19,7 @@
 //! deletes the day files older than `KEEP_DAYS`.
 
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Seek, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -31,7 +31,7 @@ pub(super) const SOFT: u64 = 1 << 20;
 /// Bytes of a day past which nothing is written.
 pub(super) const HARD: u64 = 4 << 20;
 /// The kinds dropped past `SOFT`.
-pub(super) const DROPPABLE: [&str; 3] = ["plan", "would_move", "would_refuse_new"];
+pub(super) const DROPPABLE: [&str; 2] = ["plan", "would_refuse_new"];
 
 /// The kind of the counter line.
 pub(in crate::plugins) const DROPPED: &str = "dropped";
@@ -96,7 +96,8 @@ pub(super) fn append(dir: &Path, day: &str, at: i64, agent: &str, kind: &str, li
             l.extend_from_slice(&counts);
             l.push(b'\n');
             f.write_all(&l)?;
-            k.count_at = Some(len + head.len() as u64);
+            // an append lands at the end whoever wrote last, so the offset is read back
+            k.count_at = Some(f.stream_position()? - 1 - COUNTS_LEN as u64);
         }
     }
     Ok(false)
@@ -176,7 +177,7 @@ fn counter(line: &[u8]) -> Option<(Kind, usize)> {
         return None;
     }
     let at = line.len().checked_sub(1 + COUNTS_LEN)?;
-    if !line[..at].ends_with("lines=") {
+    if !line.get(..at)?.ends_with("lines=") {
         return None;
     }
     let k = Kind { name: name.to_string(), dropped_lines: lines_word.parse().ok()?, dropped_bytes: bytes_word.parse().ok()?, count_at: None };

@@ -40,19 +40,19 @@ fn allocation_budget_drops_the_noisy_kind_keeps_facts_and_counts_once() {
     let path = d.join(format!("{}.tsv", ymd(NOW)));
     let mut log = EventLog::new(d.clone());
     let big = 64 * 1024;
-    while day_len(&d) + line_len("claude", "would_move", big) <= SOFT {
-        assert!(log.append(&ev(NOW, "would_move", big)).unwrap());
+    while day_len(&d) + line_len("claude", "would_refuse_new", big) <= SOFT {
+        assert!(log.append(&ev(NOW, "would_refuse_new", big)).unwrap());
     }
     let before = day_len(&d);
-    assert!(!log.append(&ev(NOW, "would_move", big)).unwrap(), "past the soft budget a would_move is dropped");
+    assert!(!log.append(&ev(NOW, "would_refuse_new", big)).unwrap(), "past the soft budget a would_refuse_new is dropped");
     assert!(!log.append(&ev(NOW, "plan", big)).unwrap());
     assert!(log.append(&ev(NOW, "used", big)).unwrap(), "a fact is kept past the soft budget");
     assert!(log.append(&ev(NOW, "bound", 10)).unwrap());
-    assert!(!log.append(&ev(NOW, "would_move", 10)).unwrap(), "a short line of a dropped kind stays out the rest of the day");
+    assert!(!log.append(&ev(NOW, "would_refuse_new", 10)).unwrap(), "a short line of a dropped kind stays out the rest of the day");
     let mut got = dropped_in(&path);
     got.sort();
-    let (wm, wm_small) = (line_len("claude", "would_move", big), line_len("claude", "would_move", 10));
-    assert_eq!(got, vec![("plan".to_string(), 1, line_len("claude", "plan", big)), ("would_move".to_string(), 2, wm + wm_small)]);
+    let (wm, wm_small) = (line_len("claude", "would_refuse_new", big), line_len("claude", "would_refuse_new", 10));
+    assert_eq!(got, vec![("plan".to_string(), 1, line_len("claude", "plan", big)), ("would_refuse_new".to_string(), 2, wm + wm_small)]);
     assert_eq!(counter_lines(&d).len(), 2, "one counter line per dropped kind");
     let counters: u64 = counter_lines(&d).iter().map(|l| l.len() as u64 + 1).sum();
     let facts = line_len("claude", "used", big) + line_len("claude", "bound", 10);
@@ -61,9 +61,9 @@ fn allocation_budget_drops_the_noisy_kind_keeps_facts_and_counts_once() {
     // a new process: the counts come back from the file and the same line is raised
     forget();
     let mut again = EventLog::new(d.clone());
-    assert!(!again.append(&ev(NOW + 1, "would_move", 10)).unwrap());
-    let got: Vec<_> = dropped_in(&path).into_iter().filter(|k| k.0 == "would_move").collect();
-    assert_eq!(got, vec![("would_move".to_string(), 3, wm + 2 * wm_small)]);
+    assert!(!again.append(&ev(NOW + 1, "would_refuse_new", 10)).unwrap());
+    let got: Vec<_> = dropped_in(&path).into_iter().filter(|k| k.0 == "would_refuse_new").collect();
+    assert_eq!(got, vec![("would_refuse_new".to_string(), 3, wm + 2 * wm_small)]);
     assert_eq!(counter_lines(&d).len(), 2, "no second counter line after the restart");
 
     // readers see the facts, never the counter lines
