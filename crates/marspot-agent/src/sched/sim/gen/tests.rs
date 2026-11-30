@@ -20,8 +20,8 @@ fn trace(n: u64, born: u64, hours: i64) -> String {
     let mut l: Vec<(i64, String)> = Vec::new();
     let mut add = |o: Out| l.push(o.done());
     for (a, r) in [("P1", MON + 50 * H), ("P2", MON + 100 * H)] {
-        add(Out::new(MON, "acct").kv("agent", "claude").kv("acct", a).kv("week_renews", r).kv("fable_renews", r));
-        add(Out::new(MON, "read").kv("agent", "claude").kv("sid", 0).kv("acct", a).kv("week", 0.25).kv("fable", 0.5).kv("week_renews", r).kv("fable_renews", r));
+        add(Out::new(MON, "acct").kv("agent", "alpha").kv("acct", a).kv("week_renews", r).kv("fable_renews", r));
+        add(Out::new(MON, "read").kv("agent", "alpha").kv("sid", 0).kv("acct", a).kv("week", 0.25).kv("fable", 0.5).kv("week_renews", r).kv("fable_renews", r));
     }
     let end = MON + hours * H;
     let last = n + born;
@@ -29,7 +29,7 @@ fn trace(n: u64, born: u64, hours: i64) -> String {
         let born = if k < n { MON } else { MON + (10 + 7 * k as i64) * H };
         // with no later panes, the panes open at the start stay open
         let death = if k + 1 == last || last == n { end } else { born + 20 * H };
-        let base = |at: i64, kind: &str| Out::new(at, kind).kv("agent", "claude").kv("sid", 100 + k);
+        let base = |at: i64, kind: &str| Out::new(at, kind).kv("agent", "alpha").kv("sid", 100 + k);
         add(base(born, "pane").kv("acct", "P1").kv("class", "plain").kv("proj", "proj-01"));
         let mut t = born + 240;
         while t + 60 < death.min(end) {
@@ -46,9 +46,9 @@ fn trace(n: u64, born: u64, hours: i64) -> String {
         add(base(born + 600, "boundary").kv("user", u8::from(k == 0)));
     }
     for (at, before, after) in [(MON + 2 * H, 1000, 100), (MON + 4 * H, 1300, 200)] {
-        l.push(Out::new(at, "compacted").kv("agent", "claude").kv("sid", 100).kv("before", before).kv("after", after).done());
+        l.push(Out::new(at, "compacted").kv("agent", "alpha").kv("sid", 100).kv("before", before).kv("after", after).done());
     }
-    l.push(Out::new(MON + H, "helper").kv("id", 900).kv("state", "started").kv("parent", 100).kv("agent", "codex").kv("model", "m1").done());
+    l.push(Out::new(MON + H, "helper").kv("id", 900).kv("state", "started").kv("parent", 100).kv("agent", "beta").kv("model", "m1").done());
     l.push(Out::new(MON + H + 120, "helper").kv("id", 900).kv("state", "stopped").done());
     marspot_sort::by_key(&mut l, |x| x.0);
     l.into_iter().map(|x| x.1).collect()
@@ -56,9 +56,9 @@ fn trace(n: u64, born: u64, hours: i64) -> String {
 
 #[test]
 fn sim_lines_read_back_what_was_written() {
-    let (at, text) = Out::new(42, "use").kv("agent", "claude").kv("pts", "0.5000").done();
+    let (at, text) = Out::new(42, "use").kv("agent", "alpha").kv("pts", "0.5000").done();
     let r = Rec::parse(&text).unwrap();
-    assert_eq!((at, r.at, r.kind, r.get("agent"), r.num("pts")), (42, 42, "use", Some("claude"), Some(0.5)));
+    assert_eq!((at, r.at, r.kind, r.get("agent"), r.num("pts")), (42, 42, "use", Some("alpha"), Some(0.5)));
     assert!(Rec::parse("x\tuse\t").is_none());
 }
 
@@ -94,7 +94,7 @@ fn sim_thin_cells_take_their_day_part_by_hours_watched() {
 fn sim_use_without_a_turn_goes_to_the_busy_hour_before() {
     let text = trace(1, 3, 48);
     let recs = records(&text);
-    let mut p = panes(&recs).remove(&("claude".into(), "100".into())).unwrap();
+    let mut p = panes(&recs).remove(&("alpha".into(), "100".into())).unwrap();
     let total: f64 = p.used.values().map(|u| u[0] + u[1]).sum();
     let hour = p.busy.keys().copied().last().unwrap();
     p.used.insert(hour + 5 * H, [0.0, 1.0, 0.0]);
@@ -106,12 +106,12 @@ fn sim_use_without_a_turn_goes_to_the_busy_hour_before() {
 
 #[test]
 fn sim_an_empty_project_is_unknown_and_keeps_the_known_one() {
-    let line = |at: i64, sid: u64, proj: &str| Out::new(at, "pane").kv("agent", "claude").kv("sid", sid).kv("proj", proj).done().1;
+    let line = |at: i64, sid: u64, proj: &str| Out::new(at, "pane").kv("agent", "alpha").kv("sid", sid).kv("proj", proj).done().1;
     let text = [line(MON, 1, "proj-01"), line(MON + 60, 1, ""), line(MON, 2, "")].concat();
     let recs = records(&text);
     let ps = panes(&recs);
-    assert_eq!(ps[&("claude".to_string(), "1".to_string())].proj.as_deref(), Some("proj-01"));
-    assert_eq!(ps[&("claude".to_string(), "2".to_string())].proj, None);
+    assert_eq!(ps[&("alpha".to_string(), "1".to_string())].proj.as_deref(), Some("proj-01"));
+    assert_eq!(ps[&("alpha".to_string(), "2".to_string())].proj, None);
 }
 
 #[test]
@@ -119,17 +119,17 @@ fn sim_fit_reads_panes_turns_use_attendance_helpers_and_accounts() {
     let fit = fit(&trace(2, 3, 72)).unwrap();
     assert_eq!(fit.groups.len(), 1);
     let g = &fit.groups[0];
-    assert_eq!((g.agent.as_str(), g.proj.as_str(), g.initial_left.len()), ("claude", "proj-01", 2));
+    assert_eq!((g.agent.as_str(), g.proj.as_str(), g.initial_left.len()), ("alpha", "proj-01", 2));
     assert_eq!(g.initial_left, vec![Some(20.0 * H as f64); 2]);
     assert_eq!(g.lives.values(), &[20.0 * H as f64; 2]);
     assert_eq!((g.turns.quantile(0.5), g.rests.quantile(0.5)), (Some(60.0), Some(240.0)));
-    let Usage::Points { rate, phi } = &g.usage else { panic!("claude panes have points") };
+    let Usage::Points { rate, phi } = &g.usage else { panic!("alpha panes have points") };
     assert_eq!(phi.values(), &[0.0, 0.0, 0.5, 0.5, 0.5]);
     assert!((rate[0].quantile(0.5).unwrap() - 1.0).abs() < 1e-6);
     assert!(!fit.attend_lines);
     assert!(g.attend.iter().any(|a| *a > 0.0));
     assert_eq!((g.compact_before.len(), g.ctx_growth.len()), (2, 1));
-    assert_eq!(g.helper_models, vec![("codex".to_string(), "m1".to_string())]);
+    assert_eq!(g.helper_models, vec![("beta".to_string(), "m1".to_string())]);
     assert_eq!(g.helper_lives.values(), &[120.0]);
     assert_eq!(fit.accounts.len(), 2);
     assert_eq!((fit.accounts[1].week, fit.accounts[1].fable), (Some(0.25), Some(0.5)));

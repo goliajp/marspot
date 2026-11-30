@@ -90,7 +90,7 @@ fn accounts(fit: &Fit, run: &mut Run<'_>) {
     }
 }
 
-/// The Claude project whose busy-hour points have the median mean.
+/// The points-metered project whose busy-hour points have the median mean.
 pub fn median_group(fit: &Fit) -> Option<&Group> {
     let mut v: Vec<(f64, &Group)> = fit
         .groups

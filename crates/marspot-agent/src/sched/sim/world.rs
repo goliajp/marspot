@@ -23,10 +23,10 @@ pub struct Load {
     pub use_scale: f64,
     /// Fable use times this, on top of `use_scale`.
     pub fable_scale: f64,
-    /// Every Claude pane's Fable share, in place of the drawn one.
+    /// Every points-metered pane's Fable share, in place of the drawn one.
     pub phi: Option<f64>,
     /// From this day on (0 is the first) one more project runs, a copy of
-    /// the Claude project whose busy-hour use has the median mean.
+    /// the points-metered project whose busy-hour use has the median mean.
     pub new_project_day: Option<u32>,
     /// Weekly growth of all use, `g`; `None` keeps the fit's.
     pub growth: Option<f64>,
@@ -39,7 +39,7 @@ pub struct View {
 }
 
 /// Accounts lost for good: at a random time on `day` (0 is the first),
-/// `accounts` Claude accounts drawn at random stop serving.
+/// `accounts` accounts of the points-metered agent drawn at random stop serving.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Loss {
     pub day: u32,

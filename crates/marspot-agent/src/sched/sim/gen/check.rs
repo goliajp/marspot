@@ -1,5 +1,5 @@
 //! The generated load set against the trace it was fitted from: over
-//! the same span, the fleet's Claude points per hour and the turn and
+//! the same span, the fleet's points per hour and the turn and
 //! rest lengths, at the 10th, 50th and 90th percentiles, measured the
 //! same way on both (the generated lines are read back as a trace).
 
@@ -36,12 +36,12 @@ pub struct Row {
 pub fn measures(text: &str, start: i64, end: i64) -> [Vec<f64>; 3] {
     let recs = records(text);
     let mut hours: BTreeMap<i64, f64> = (hour_of(start)..end).step_by(HOUR as usize).map(|h| (h, 0.0)).collect();
-    for r in recs.iter().filter(|r| r.kind == "use" && r.get("agent") == Some("claude")) {
+    for r in recs.iter().filter(|r| r.kind == "use" && r.get("pts").is_some()) {
         if let Some(h) = hours.get_mut(&hour_of(r.at)) {
             *h += r.num("pts").unwrap_or(0.0);
         }
     }
-    let (turns, rests) = turn_rest(&recs, "claude");
+    let (turns, rests) = turn_rest(&recs);
     [hours.into_values().collect(), turns, rests]
 }
 
@@ -79,7 +79,7 @@ pub fn check(text: &str, fit: &Fit, world: &World, seeds: u64) -> Vec<Row> {
 
 /// The rows as a table, then `PASS` or `FAIL`.
 pub fn table(rows: &[Row]) -> String {
-    let mut s = String::from("# fleet_pts_per_hour counts Claude panes only: Codex use is recorded in tokens, not points\n");
+    let mut s = String::from("# fleet_pts_per_hour counts the panes metered in points only: token-metered use has no points\n");
     s.push_str("measure\tq\treplay\tgenerated\tdiff\tallowed\tresult\n");
     for r in rows {
         let diff = if r.recorded != 0.0 { (r.generated - r.recorded) / r.recorded * 100.0 } else { 0.0 };
