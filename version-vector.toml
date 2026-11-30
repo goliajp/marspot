@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1089"  # the shell assembles its clock-driven planner inputs with drive::clock's windows
+shell   = "0.7.1090"  # the replay's pass without a plan clears its watches
 core    = "0.12.853"  # usage feeds, process tree and reset claims sort through marspot-sort (smaller binary)
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

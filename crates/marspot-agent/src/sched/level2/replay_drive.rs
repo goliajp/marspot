@@ -107,7 +107,11 @@ impl W<'_> {
         let ran = self.planner.pass(&Obs { now, input: &input, refused: self.refused, offers: 0, outside: &[], digest: Some(now as u64) });
         self.refused = false;
         self.out.full += usize::from(ran.due.is_some());
-        let Some(r) = &ran.done else { return };
+        let Some(r) = &ran.done else {
+            self.watch.clear();
+            self.planner.deadlines.passed();
+            return;
+        };
         // unlike the shell, the replay's executor also watches a pane whose
         // switch this pass ended: the records' bars were set that way
         let watch = watches(&r.plan, &input, &Ended::default(), now, WATCH_CAP, &mut self.planner.deadlines, &mut Vec::new());
