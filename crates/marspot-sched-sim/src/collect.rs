@@ -65,7 +65,10 @@ struct LogSide {
     older: BTreeSet<(String, i64)>,
     /// When the first line with `cell=` was written.
     first_cell: Option<i64>,
+    /// Points per hour of the replies' own times (as `pane_hours`).
     hours: Hours,
+    /// Points per hour of the lines' writes, the hours `alloc_hours` keeps.
+    written: Hours,
     sessions: BTreeMap<String, String>,
     codex_used: Vec<Used>,
     claude_used: crate::panes::PaneUsed,
@@ -92,6 +95,7 @@ impl LogSide {
         if let Some((pts, _)) = claude_points(e.detail) {
             *self.pane_hours.entry((e.sid.to_string(), hour)).or_default() += pts;
             *self.hours.entry(hour).or_default() += pts;
+            *self.written.entry(reconcile::hour_of(e.at)).or_default() += pts;
         }
     }
 }
@@ -257,7 +261,7 @@ pub fn run(cfg: &Config) -> io::Result<Report> {
     });
     rep.vs_records = reconcile::compare(&side.hours, &rec_hours, (from, last));
     let hours = fleet_hours(&cfg.out);
-    rep.vs_hours = reconcile::compare(&side.hours, &hours, (from, last));
+    rep.vs_hours = reconcile::compare(&side.written, &hours, (from, last));
     let (found, lines) = crate::panes::matches(&side.claude_used, &recs.replies);
     rep.pane_lines = lines;
     rep.gate = crate::gate::judge(&found, &side.pane_hours, &recs.points, &side.older, side.first_cell, &recs.replies);
