@@ -1,6 +1,6 @@
 //! What a person sets for the ladder in the settings file, applied on
-//! each scan before anything else: the cap `sched.ladder_max`, a
-//! rollback `sched.gate_rollback`, then a reset `sched.gate_reset`.
+//! each scan before anything else: a rollback `sched.gate_rollback`,
+//! the cap `sched.ladder_max`, then a reset `sched.gate_reset`.
 //!
 //! The cap holds a ladder above it at it and lets none climb past it;
 //! each change is logged once as `sched.gate.capped max=<step>
@@ -46,20 +46,22 @@ impl Person {
 }
 
 impl Exec {
-    /// The cap, a rollback and a reset, in that order: a reset stamped
-    /// after a rollback read on the same scan releases it.
+    /// A rollback, the cap and a reset, in that order: a ladder rolled
+    /// back from c or above tells its sessions before a cap could hold it
+    /// at b, and a reset stamped after a rollback read on the same scan
+    /// releases it.
     pub(super) fn take_person(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, p: &Person, log: &mut Vec<(&'static str, String)>) {
-        let held = self.ladder.cap(self.top.min(p.cap));
-        if p.cap != self.capped {
-            self.capped = p.cap;
-            log.push(("sched.gate.capped", format!("max={} by=setting held={} {}", self.top.min(p.cap).word(), u8::from(held), self.ladder.words())));
-        }
         if let Some((stamp, word)) = p.rollback {
             let c = self.ladder.manual(stamp, word, snap.now);
             if c.is_some_and(|c| c.from >= Step::C) {
                 self.answer_all(a, holds, snap, "rolled_back", log);
             }
             self.changed(c, log);
+        }
+        let held = self.ladder.cap(self.top.min(p.cap));
+        if p.cap != self.capped {
+            self.capped = p.cap;
+            log.push(("sched.gate.capped", format!("max={} by=setting held={} {}", self.top.min(p.cap).word(), u8::from(held), self.ladder.words())));
         }
         self.take_reset(p.reset, snap.now, log);
     }

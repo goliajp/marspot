@@ -53,6 +53,26 @@ fn allocation_exec_a_persons_rollback_at_d_takes_the_ladder_to_b_and_no_switch_f
 }
 
 #[test]
+fn allocation_exec_a_persons_rollback_and_cap_together_at_d_roll_back_from_d() {
+    let r = root("manual-capped");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, Ladder { since: NOW, ..at(Step::D) }, Step::E);
+    let mut log = Vec::new();
+    with(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), Person::default(), &mut log);
+    assert_eq!(events(&a, "told").len(), 1, "live at d: the session is told");
+    log.clear();
+    let o = with(&mut x, &mut a, &snap(NOW + NOTICE_S, &[(441, 3, true)]), Person { cap: Step::B, ..rollback(NOW + 30) }, &mut log);
+    assert!(o.is_empty(), "no switch after the rollback: {o:?}");
+    let line = log.iter().find(|(t, _)| *t == "sched.exec.rollback").map(|l| l.1.clone()).unwrap_or_default();
+    assert!(line.starts_with("reason=manual:hold_at_b from=d to=b step=b "), "{log:?}");
+    assert!(log.iter().any(|(t, l)| *t == "sched.switch.cancelled" && l.contains("why=rolled_back")), "{log:?}");
+    assert!(log.iter().any(|(t, l)| *t == "sched.gate.capped" && l.contains("held=0")), "the rollback already took it to b: {log:?}");
+    assert!(!log.iter().any(|(_, l)| l.contains("why=not_live")), "{log:?}");
+    assert_eq!((x.ladder.step, x.ladder.rollback_at), (Step::B, NOW + 30));
+    let _ = fs::remove_dir_all(&r);
+}
+
+#[test]
 fn allocation_exec_a_persons_cap_holds_a_live_ladder_and_is_logged_once() {
     let r = root("capped");
     let mut a = Allocation::new(events_dir(&r));
