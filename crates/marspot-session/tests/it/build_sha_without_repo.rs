@@ -22,7 +22,7 @@ use crate::support::{COLS, ROWS, Session};
 const PASSED: &str = "0123456789abcdef0123456789abcdef01234567-dirty";
 const NAMED: &str = "01234567-dirty";
 
-const CRATES: [&str; 3] = ["marspot-term", "marspot-linkify", "marspot-session"];
+const CRATES: [&str; 4] = ["marspot-term", "marspot-linkify", "marspot-sort", "marspot-session"];
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
