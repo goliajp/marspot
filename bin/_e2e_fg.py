@@ -8,6 +8,9 @@
 # as info).  A system app (/System/ or com.apple.) the suite may have brought
 # up under launchd is never another job's: in a shared window it is not read,
 # like an app with no path listed, an unread tree or an unknown window.
+# An app gone during the suite was running before it started, so it is under no
+# process of the suite: only its name (bundle id, else path) can make it ours.
+# One not ours is someone else's quitting, in any window, and only shown as info.
 import collections, json
 
 
@@ -64,5 +67,9 @@ def check(b, c, recs, ps, me, mine, kind, left, wide, unread):
             unread.append("foreground system app added in a shared window, not told apart from ours: %s %s" % (i, path))
         else:
             wide.append("foreign app %s %s" % (i, path))
-    if kept or gone:
-        left.append("foreground apps changed: added %s, gone %s" % (kept, gone))
+    lost = [i for i in gone if mine(i)]
+    for i in gone:
+        if i not in lost:
+            print("info: foreground app gone, not ours: %s" % i)
+    if kept or lost:
+        left.append("foreground apps changed: added %s, gone %s" % (kept, lost))

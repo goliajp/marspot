@@ -90,7 +90,15 @@ expect foreground 1 "left: foreground apps changed: added ['/tmp/msp-e2e-1-1-lan
 base foreground-swap
 printf '%s\n%s\n' "${DOCK//type=\"Foreground\"/type=\"BackgroundOnly\"}" "${MARSPOT//BackgroundOnly/Foreground}" \
   >"$T/foreground-swap/in/lsappinfo.txt"
-expect foreground-swap 1 "left: foreground apps changed: added ['/tmp/msp-e2e-1-1-lander/Marspot.app'], gone ['com.apple.finder']"
+expect foreground-swap 1 "left: foreground apps changed: added ['/tmp/msp-e2e-1-1-lander/Marspot.app'], gone []" \
+  "info: foreground app gone, not ours: com.apple.finder"
+# gone during the suite: ours by its name is left; another's quitting is info, alone or shared
+base gone-ours && echo 'fg_set=["com.apple.finder", "com.goliajp.marspot"]' >>"$T/gone-ours/before"
+expect gone-ours 1 "left: foreground apps changed: added [], gone ['com.goliajp.marspot']"
+for c in gone-foreign-alone gone-foreign; do base $c && echo 'fg_set=["com.apple.finder", "jp.golia.madpdf"]' >>"$T/$c/before"; done
+printf '%s\n%s\n' "$ME" "$SOMEONE" >"$T/gone-foreign/in/status.txt"
+expect gone-foreign-alone 0 "window: alone" "info: foreground app gone, not ours: jp.golia.madpdf"
+expect gone-foreign 0 "window: shared-window" "info: foreground app gone, not ours: jp.golia.madpdf"
 
 # an app added beside the suite: MadPDF (5555) is outside our paths and not under the lock holder (4000);
 # only next to another holder (5000) can it be another job's
