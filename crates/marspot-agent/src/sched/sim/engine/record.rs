@@ -62,16 +62,33 @@ pub struct Record {
 
 impl Run<'_> {
     pub(super) fn seed_record(&mut self) {
+        for (k, p) in self.cfg.script.panes.iter().enumerate() {
+            if let Some(first) = self.cfg.script.states.get(&p.sid).and_then(|v| v.first()) {
+                self.st.q.push(first.0, Ev::State(k, 0));
+            }
+        }
         for (i, m) in self.cfg.moves.iter().enumerate() {
             self.st.q.push(m.0, Ev::Moved(i));
         }
         for (i, at) in self.cfg.probes.iter().enumerate() {
             self.st.q.push(*at, Ev::Probe(i));
         }
+        for (i, x) in self.cfg.rebinds.iter().enumerate() {
+            self.st.q.push(x.0, Ev::Rebind(i));
+        }
+        for (i, x) in self.cfg.feeds.iter().enumerate() {
+            self.st.q.push(x.0, Ev::Feed(i));
+        }
         for (i, x) in self.cfg.sets.iter().enumerate() {
             self.st.q.push(x.0, Ev::Set(i));
         }
         self.rec.out = vec![[false; 2]; self.st.windowed.len()];
+        if let Some(sh) = self.cfg.shadow {
+            for (t, _) in &sh.looks {
+                self.st.q.push(*t, Ev::Look);
+            }
+            self.drv.shadow = Some(sh.clone());
+        }
         if let Some(b) = self.cfg.before {
             self.st.day_moves = b.day.clone();
             self.drv.seed_today(&b.day, &b.band);
@@ -115,7 +132,47 @@ impl Run<'_> {
         p.left = Some((p.on, t));
         p.on = to;
         p.bound_at = Some(t);
+        // beside the record a resting move of its counts as the rule's own
+        if self.cfg.shadow.is_some_and(|sh| sh.resting_move(t, sid)) {
+            p.rest_moves.push(t);
+            p.rebalanced_at = Some(t);
+        }
         self.drv.log.push((t, "sim.actual", format!("sid={sid} to={to}")));
+    }
+
+    /// Whether pane `k` rests at its birth at `t`: as its last state row
+    /// up to `t` says, else as a pane with none (resting).
+    pub(super) fn rests_at(&self, k: usize, t: i64) -> bool {
+        let Some(v) = self.cfg.script.states.get(&self.cfg.script.panes[k].sid) else { return true };
+        v.iter().rev().find(|x| x.0 <= t).is_none_or(|x| x.1)
+    }
+
+    /// Pane `k`'s state row `i`: it rests or goes busy, as the shell had it.
+    pub(super) fn state(&mut self, k: usize, i: usize) {
+        let v = &self.cfg.script.states[&self.cfg.script.panes[k].sid];
+        if self.st.panes[k].alive {
+            self.st.panes[k].resting = v[i].1;
+        }
+        if let Some(n) = v.get(i + 1) {
+            self.st.q.push(n.0, Ev::State(k, i + 1));
+        }
+    }
+
+    /// A pane bound again after the shell started anew: what it had
+    /// measured of it and where it came from are gone, as in the shell.
+    pub(super) fn rebind(&mut self, i: usize, t: i64) {
+        let Some(k) = self.st.ix(self.cfg.rebinds[i].1) else { return };
+        let p = &mut self.st.panes[k];
+        if !p.alive {
+            return;
+        }
+        p.used = PaneUse::default();
+        p.used.watched(t);
+        p.bound_at = Some(t);
+        p.left = None;
+        let class = if p.fable_main { Class::Restricted } else { Class::Plain };
+        let (f, n, known) = default_rate(class);
+        p.speed = (f * self.cfg.bias, n * self.cfg.bias, known);
     }
 
     /// An account as recorded after a reset.
@@ -149,9 +206,10 @@ impl Run<'_> {
         let mut feed = self.drv.seen.feed.clone();
         if feed.quants.is_empty() {
             feed.quants = st.windowed.iter().map(|a| a.read(t, [0.0; 2])).collect();
+            feed.exact = st.windowed.iter().map(|a| a.read_exact(t, [0.0; 2])).collect();
             feed.at = t;
         }
-        let scene = obs::scene(st, &feed, t, false);
+        let scene = obs::scene(st, &feed, t, false, self.drv.seen.slope_f());
         let p = &st.panes[k];
         let class = if p.fable_main { Class::Restricted } else { Class::Plain };
         let (f, n, _) = default_rate(class);

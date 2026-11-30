@@ -9,6 +9,10 @@ use crate::sched::switch_cost::Sample;
 
 pub const WEEK_S: i64 = 7 * 24 * 3600;
 
+/// Panes numbered from here are an account's use from outside the
+/// machine: they load the account, and no policy sees or moves them.
+pub const OUTSIDE_SID: u64 = 1 << 40;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quota {
     /// A week and a restricted model's window inside it.
@@ -103,6 +107,11 @@ pub struct Script {
     /// `[child, timer, helpers, focus]` (a child or a timer not read
     /// counts as one, as the shell counts it).
     pub desks: BTreeMap<u64, Vec<(i64, [bool; 4])>>,
+    /// Where the record says when each pane rested and went busy, by
+    /// pane: when, resting.  A pane with none rests between its turns.
+    pub states: BTreeMap<u64, Vec<(i64, bool)>>,
+    /// The panes that are helpers another pane started.
+    pub helpers: std::collections::BTreeSet<u64>,
 }
 
 impl Script {

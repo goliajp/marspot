@@ -17,7 +17,7 @@ use crate::sched::sim::trace::{acct, get};
 pub const HALF_LIFE_H: f64 = 48.0;
 
 /// A pane from outside is this plus its account.
-pub const SID: u64 = 1 << 40;
+pub const SID: u64 = crate::sched::sim::script::OUTSIDE_SID;
 
 const CELL_S: i64 = 300;
 

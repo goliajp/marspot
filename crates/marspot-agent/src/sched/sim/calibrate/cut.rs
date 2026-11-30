@@ -4,7 +4,8 @@
 //!
 //! The run starts at the first reading (or `from`, if later), each
 //! account as that reading says.  A pane open then is born at that
-//! moment on the account the record has it on; after it, wherever a
+//! moment on the account the record has it on, resting or busy and held
+//! at the desk as its last rows before it said; after it, wherever a
 //! row of the pane names another account (its `pane`, `turn`,
 //! `boundary`, `move` or `refused` rows; `use` rows are stamped at the
 //! start of their five minutes and are not read for this), the record
@@ -27,11 +28,20 @@ pub struct Cut {
     pub to: i64,
     /// Recorded moves, simulated seconds: when, pane, account.
     pub moves: Vec<(i64, u64, u8)>,
+    /// Each pane's binding after the shell started anew (it let go of
+    /// every pane at once): when, pane.
+    pub rebinds: Vec<(i64, u64)>,
+    /// Of `moves`, those no `move` row made: a pane bound again where it
+    /// was not when the shell started anew, a person's own move.
+    pub external: Vec<(i64, u64, u8)>,
     /// Each account after a reset, simulated seconds: when, account,
     /// week and window left (weeks).
     pub sets: Vec<(i64, u8, f64, f64)>,
     /// Reading moments, simulated seconds, ascending.
     pub probes: Vec<i64>,
+    /// When the shell's feed brought the readings: the row's moment and
+    /// the moment measured, simulated seconds, ascending.
+    pub feeds: Vec<(i64, i64)>,
     pub readings: Vec<Reading>,
     pub breaks: Vec<(i64, u8, Break, Reading)>,
     /// Reading rows that repeated one.
@@ -70,6 +80,12 @@ fn classes<'a>(rows: &[(i64, &str, &'a str)], agent: &str) -> BTreeMap<u64, &'a 
     by
 }
 
+/// Pane `sid`'s last row of `kind` before `t0`.
+fn last_before<'a>(all: &[(i64, &str, &'a str)], agent: &str, sid: u64, kind: &str, t0: i64) -> Option<&'a str> {
+    let sid = sid.to_string();
+    all.iter().rev().filter(|r| r.0 < t0 && r.1 == kind && get(r.2, "agent") == Some(agent) && get(r.2, "sid") == Some(sid.as_str())).map(|r| r.2).next()
+}
+
 /// `text` cut to [first reading or `from`, `to`].
 pub fn cut(text: &str, from: Option<i64>, to: Option<i64>) -> Result<Cut, String> {
     let all = trace::rows(text);
@@ -92,6 +108,16 @@ pub fn cut(text: &str, from: Option<i64>, to: Option<i64>) -> Result<Cut, String
             let c = class.get(sid).copied().unwrap_or("plain");
             text.push_str(&format!("{t0}\tpane\tagent={agent} sid={sid} acct=P{on} class={c}\n"));
             open.push(*sid);
+            // and resting or busy, held at the desk or not, as its last rows said
+            for kind in ["turn", "boundary"] {
+                if let Some(r) = last_before(&all, &agent, *sid, kind, t0) {
+                    text.push_str(&format!("{t0}\t{kind}\t{r}\n"));
+                }
+            }
+            let id = sid.to_string();
+            if let Some(r) = all.iter().rev().find(|r| r.0 < t0 && r.1 == "helper" && get(r.2, "id") == Some(id.as_str()) && get(r.2, "state") == Some("started")) {
+                text.push_str(&format!("{t0}\thelper\t{}\n", r.2));
+            }
         }
     }
     for &(t, kind, kv) in &all {
@@ -108,11 +134,16 @@ pub fn cut(text: &str, from: Option<i64>, to: Option<i64>) -> Result<Cut, String
     let mut script = script;
     renewed_at(&mut script, &breaks, origin);
     let moves = moves(&lines, t0, t1, origin);
+    let external = external(&all, &agent, &moves, origin);
+    let rebinds = rebinds(&all, &agent, (t0, t1), origin);
     let sets = breaks.iter().filter(|b| b.2 != Break::Renewal).map(|b| (b.0 - origin, b.1, 1.0 - b.3.week, KAPPA * (1.0 - b.3.fable))).collect();
     let mut probes: Vec<i64> = rs.iter().map(|r| (r.at - origin).max(0)).collect();
     probes.dedup();
+    let mut feeds: Vec<(i64, i64)> = rs.iter().map(|r| ((r.row - origin).max(0), (r.at - origin).max(0))).collect();
+    marspot_sort::all(&mut feeds);
+    feeds.dedup_by_key(|f| f.0);
     let before = super::before::before(&all, &agent, &open, &lines, t0, origin);
-    Ok(Cut { script, origin, from: t0, to: t1, moves, sets, probes, readings: rs, breaks, dropped, agent, before })
+    Ok(Cut { script, origin, from: t0, to: t1, moves, external, rebinds, sets, probes, feeds, readings: rs, breaks, dropped, agent, before })
 }
 
 /// Each renewal where the readings saw it: the moment a reading named
@@ -141,4 +172,45 @@ fn moves(lines: &BTreeMap<u64, Vec<(i64, u8)>>, t0: i64, t1: i64, origin: i64) -
     }
     marspot_sort::by_key(&mut out, |m| (m.0, m.1));
     out
+}
+
+/// A row naming an account this close to a pane's `move` row is that move.
+const MOVE_SLACK_S: i64 = 120;
+
+/// Of `moves`, those with no `move` row of the pane close by.
+fn external(all: &[(i64, &str, &str)], agent: &str, moves: &[(i64, u64, u8)], origin: i64) -> Vec<(i64, u64, u8)> {
+    let mut rows: Vec<(u64, i64)> = all.iter().filter(|r| r.1 == "move" && get(r.2, "agent") == Some(agent)).filter_map(|r| Some((get(r.2, "sid")?.parse().ok()?, r.0 - origin))).collect();
+    rows.sort_unstable();
+    moves
+        .iter()
+        .filter(|m| {
+            let i = rows.partition_point(|r| *r < (m.1, m.0 - MOVE_SLACK_S));
+            rows.get(i).is_none_or(|r| r.0 != m.1 || r.1 > m.0 + MOVE_SLACK_S)
+        })
+        .copied()
+        .collect()
+}
+
+/// Panes the shell lets go of in one second, at least: it started anew.
+const RESTART_PANES: usize = 3;
+
+/// Each pane's first binding after the shell started anew in [t0, t1],
+/// simulated seconds.
+fn rebinds(all: &[(i64, &str, &str)], agent: &str, (t0, t1): (i64, i64), origin: i64) -> Vec<(i64, u64)> {
+    let pane = |r: &&(i64, &str, &str)| r.1 == "pane" && get(r.2, "agent") == Some(agent) && r.0 >= t0 && r.0 <= t1;
+    let mut ends: BTreeMap<i64, Vec<u64>> = BTreeMap::new();
+    for r in all.iter().filter(pane).filter(|r| get(r.2, "end") == Some("1")) {
+        ends.entry(r.0).or_default().extend(get(r.2, "sid").and_then(|x| x.parse::<u64>().ok()));
+    }
+    let mut back = Vec::new();
+    for (t, sids) in ends.into_iter().filter(|e| e.1.len() >= RESTART_PANES) {
+        for sid in sids {
+            let s = sid.to_string();
+            if let Some(r) = all.iter().filter(pane).find(|r| r.0 > t && get(r.2, "end").is_none() && get(r.2, "sid") == Some(s.as_str())) {
+                back.push((r.0 - origin, sid));
+            }
+        }
+    }
+    back.sort_unstable();
+    back
 }

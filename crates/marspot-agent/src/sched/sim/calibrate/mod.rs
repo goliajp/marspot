@@ -6,11 +6,13 @@
 //! the span the readings cover and sets each account's use between
 //! breaks against the readings.  C2 runs today's rule over the span it
 //! decided alone (from the first reading to the executor's first
-//! switch) and sets its moves against the recorded ones, its readings
-//! against C1's bars.  Both are provisional until every account has
-//! renewed twice inside the data.
+//! switch), given the moves it did not make (a pane bound anew where
+//! it was not, a person's own move), and sets its moves against the
+//! recorded ones, its readings against C1's bars.  Both are
+//! provisional until every account has renewed twice inside the data.
 
 pub mod before;
+pub mod beside;
 pub mod compare;
 pub mod cut;
 pub mod external;
@@ -79,11 +81,12 @@ pub fn run(c: &Cut, policy: Kind, actual: bool) -> Outcome {
     let mut cfg = Config::new(&c.script, policy, "calibrate", 0);
     cfg.warmup = 0;
     cfg.probes = &c.probes;
+    cfg.feeds = &c.feeds;
+    cfg.rebinds = &c.rebinds;
     cfg.sets = &c.sets;
     cfg.before = Some(&c.before);
-    if actual {
-        cfg.moves = &c.moves;
-    }
+    // today's rule's own moves are the run's to make; the others it is given
+    cfg.moves = if actual { &c.moves } else { &c.external };
     super::run(&cfg)
 }
 
@@ -145,14 +148,16 @@ pub fn calibrate(text: &str, to: Option<i64>) -> Result<Calibration, String> {
     let external = ids.iter().map(|id| (*id, est.last.get(id).copied(), given.get(id).copied().unwrap_or(0.0))).collect();
     let renewals = readings::renewals(&whole.breaks, ids);
     let c2 = match to.or_else(|| executor_from(&all)).filter(|t| *t > whole.from) {
-        Some(t1) => Some((t1, c2(text, &all, t1)?)),
+        Some(t1) => Some((t1, c2(text, &all, t1, &est)?)),
         None => None,
     };
     Ok(Calibration { span, dropped: whole.dropped, resets, renewals, c1, c1_ext, external, c2 })
 }
 
-fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64) -> Result<C2, String> {
-    let c = cut::cut(text, None, Some(t1))?;
+fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64, est: &external::Estimates) -> Result<C2, String> {
+    let mut c = cut::cut(text, None, Some(t1))?;
+    // the accounts carry their use from outside as in C1 judged with it
+    external::add(&mut c.script, est, c.origin);
     let o = run(&c, Kind::Today, false);
     let span = (c.from, c.to);
     let readings = c1(&c, &o, &refusals(all, &c.agent, span));

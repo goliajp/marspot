@@ -4,6 +4,9 @@
 //!
 //! `sched-sim calibrate <trace> [--to <unix>]`: C1 and C2 (`calibrate`).
 //!
+//! `sched-sim rules <events> [--from <unix>] [--to <unix>]`: today's rule
+//! as built now on the inputs the shell logged with its decisions (`rules`).
+//!
 //! `sched-sim collect --out <dir> [--state <dir>] [--claude <dir>]…
 //! [--codex <dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]`
 //!
@@ -31,6 +34,7 @@ mod projects;
 mod raw;
 mod reconcile;
 mod records;
+mod rules;
 mod run;
 mod side;
 mod summary;
@@ -45,7 +49,8 @@ const CAP_MB: u64 = 200;
 fn usage() -> ! {
     eprintln!("usage: sched-sim fit|gen|gen-check <trace> ...");
     eprintln!("usage: sched-sim calibrate <trace> [--to <unix>]");
-    eprintln!("usage: sched-sim run --policy today|planner (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--dense]");
+    eprintln!("usage: sched-sim rules <events> [--from <unix>] [--to <unix>]");
+    eprintln!("usage: sched-sim run --policy today|planner (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense]");
     eprintln!("usage: sched-sim collect --out <dir> [--state <dir>] [--claude <projects dir>]... [--codex <sessions dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]");
     std::process::exit(2)
 }
@@ -99,6 +104,13 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("sched-sim calibrate: {e}");
+                std::process::exit(2);
+            }
+        },
+        Some("rules") => match rules::cmd(&args[1..]) {
+            Ok(s) => return print!("{s}"),
+            Err(e) => {
+                eprintln!("sched-sim rules: {e}");
                 std::process::exit(2);
             }
         },

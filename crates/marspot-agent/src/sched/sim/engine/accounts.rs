@@ -33,6 +33,7 @@ impl Run<'_> {
         }
         Ev::Reset(i) => self.reset(i, t),
         Ev::Read => self.read_accounts(t),
+        Ev::Feed(i) => self.feed(t, self.cfg.feeds[i].1),
         Ev::Lose => {
             for j in 0..st.windowed.len() {
                 if self.lost.contains(&st.windowed[j].id) {
@@ -64,7 +65,8 @@ impl Run<'_> {
     }
 
     /// The accounts read with this reading's error, unless the feed is
-    /// out; the panes' speeds are measured either way.
+    /// out or comes at the record's moments (`Ev::Feed`); the panes'
+    /// speeds are measured either way.
     fn read_accounts(&mut self, t: i64) {
         let st = &mut self.st;
         st.q.push(t + self.cfg.read_s, Ev::Read);
@@ -92,17 +94,45 @@ impl Run<'_> {
             self.drv.seen.hour(t, &self.cfg.script.hours, &live);
             self.drv.split[0] += t0.elapsed().as_secs_f64();
         }
-        let err: Vec<[f64; 2]> = st.windowed.iter().map(|_| [0, 1].map(|_| READ_ERR * (2.0 * self.read.uniform() - 1.0))).collect();
-        if t < self.feed_out_until {
-            return;
+        if self.cfg.feeds.is_empty() {
+            let err = self.errs();
+            if t < self.feed_out_until {
+                return;
+            }
+            self.set_feed(t, &err);
+            if self.feed.uniform() < OUT_PER_H * self.cfg.read_s as f64 / 3600.0 {
+                self.feed_out_until = t + (OUT_S[0] + (OUT_S[1] - OUT_S[0]) * self.feed.uniform()) as i64;
+            }
         }
-        self.drv.seen.feed.quants = st.windowed.iter().zip(&err).map(|(a, e)| a.read(t, *e)).collect();
-        self.drv.seen.feed.at = t;
+        credited_spent(&mut self.st);
+    }
+
+    /// Each account's reading error, drawn.
+    fn errs(&mut self) -> Vec<[f64; 2]> {
+        self.st.windowed.iter().map(|_| [0, 1].map(|_| READ_ERR * (2.0 * self.read.uniform() - 1.0))).collect()
+    }
+
+    /// The feed brings the accounts as they are now, measured at `at`.
+    fn set_feed(&mut self, at: i64, err: &[[f64; 2]]) {
+        self.drv.seen.feed.quants = self.st.windowed.iter().zip(err).map(|(a, e)| a.read(at, *e)).collect();
+        self.drv.seen.feed.exact = self.st.windowed.iter().zip(err).map(|(a, e)| a.read_exact(at, *e)).collect();
+        self.drv.seen.feed.at = at;
         self.drv.seen.note_trends();
-        if self.feed.uniform() < OUT_PER_H * self.cfg.read_s as f64 / 3600.0 {
-            self.feed_out_until = t + (OUT_S[0] + (OUT_S[1] - OUT_S[0]) * self.feed.uniform()) as i64;
+    }
+
+    /// The feed brings the accounts as the record has it, measured at `at`:
+    /// beside the record, the readings themselves.
+    fn feed(&mut self, t: i64, at: i64) {
+        let err = self.errs();
+        match self.cfg.shadow {
+            Some(sh) => {
+                self.drv.seen.feed.quants = sh.quants(t, at, self.st.windowed.iter().map(|a| a.id));
+                self.drv.seen.feed.exact = self.drv.seen.feed.quants.clone();
+                self.drv.seen.feed.at = at;
+                self.drv.seen.note_trends();
+            }
+            None => self.set_feed(at, &err),
         }
-        credited_spent(st);
     }
 }
 

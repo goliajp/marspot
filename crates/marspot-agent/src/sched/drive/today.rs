@@ -182,6 +182,11 @@ pub struct Today {
     pub band: Vec<i64>,
     /// The next moment a limit the last pass met runs out.
     next: Option<i64>,
+    /// Keep each pane's decision of the next pass in `decided`.
+    pub keep: bool,
+    /// The last pass's decision of each pane, when `keep`: pane, what it
+    /// read, the rule, where it goes.
+    pub decided: Vec<(u64, Option<crate::quota::replay::Inputs>, Rule, Option<(u8, Why)>)>,
 }
 
 impl Today {
@@ -226,7 +231,11 @@ impl Policy for Today {
         let mut decided = Vec::with_capacity(s.panes.len());
         for i in 0..s.panes.len() {
             s.band_last_hour = self.band.len();
-            decided.push(s.decide(i, self.day.len()).to);
+            let d = s.decide(i, self.day.len());
+            if self.keep {
+                self.decided.push((s.panes[i].sid, d.inputs, d.rule, d.to));
+            }
+            decided.push(d.to);
         }
         let moves = match &scene.desk {
             Some(desk) => {
