@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1087"  # today's rule scene and pane decisions come from the shared driver
+shell   = "0.7.1088"  # level 2's pane inputs are assembled in the shared driver
 core    = "0.12.853"  # usage feeds, process tree and reset claims sort through marspot-sort (smaller binary)
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

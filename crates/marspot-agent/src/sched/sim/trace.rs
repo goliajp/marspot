@@ -92,7 +92,7 @@ pub fn read(text: &str) -> Result<Script, String> {
         let pend = p.end.map_or(end, |e| (e - start).max(turns.last().map_or(0, |t| t.until)));
         out.push(PaneScript { sid, quota: Quota::Window, on, fable_main, born: (born - start).min(turns.first().map_or(i64::MAX, |t| t.at)), end: pend.min(end), ctx: p.ctx.unwrap_or(200_000), ctx_per_week: 1e7, turns });
     }
-    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets: Vec::new(), samples, hours };
+    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets: Vec::new(), samples, hours, origin: start };
     s.check()?;
     Ok(s)
 }

@@ -13,6 +13,7 @@
 //! the time in, and asks `due` when it next has to.
 
 pub mod classes;
+pub mod input;
 pub mod notices;
 pub mod planner;
 pub mod refusals;

@@ -26,7 +26,7 @@ fn world(accts: &[A], panes: &[P], hours: i64) -> Script {
             PaneScript { sid: k as u64 + 1, quota: Quota::Window, on: p.0, fable_main: p.1, born: 0, end, ctx: 200_000, ctx_per_week: 0.0, turns }
         })
         .collect();
-    Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![fleet; hours as usize] }
+    Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![fleet; hours as usize], origin: 0 }
 }
 
 fn go(s: &Script, policy: Kind) -> Outcome {
@@ -111,10 +111,14 @@ fn sched_sim_small_world_one_account_never_switches() {
 /// The model places three new panes by their Fable share; the simulator
 /// has no placement (each pane is born where its script says), so here
 /// each starts on the wrong account and the policy may move it.  The
-/// Fable pane, refused on the account with no Fable window, goes to the
-/// one with only Fable left, and the mixed pane to the one with both;
-/// the plain pane stays where it was born, which is what the model asks
-/// when demand is far below supply (no switch is worth its cost).
+/// mixed pane goes to the account with both, and the plain pane stays
+/// where it was born, which is what the model asks when demand is far
+/// below supply (no switch is worth its cost).  The model sends the
+/// Fable pane to the account with only Fable left; here it is refused on
+/// the account with no Fable window at its first turn, while younger
+/// than the half hour a pane needs to be planned at pane level (as in
+/// the shell), and goes where today's rule's `Out` sends it: the account
+/// with both.
 #[test]
 fn sched_sim_small_world_three_panes_sit_by_their_fable_share() {
     // pure Fable on the no-other account, mixed on the both, other on the
@@ -122,7 +126,8 @@ fn sched_sim_small_world_three_panes_sit_by_their_fable_share() {
     let s = world(&[(1, KAPPA, KAPPA, 100), (2, 1.0, KAPPA, 100), (3, 0.5, 0.0, 100)], &[(3, true, [0.004, 0.0], false), (1, false, [0.002, 0.002], false), (2, false, [0.0, 0.004], false)], 24);
     let o = go(&s, Kind::Planner);
     let at: Vec<(u64, u8)> = (1..=3).map(|sid| (sid, switched_to(&o).iter().rev().find(|x| x.0 == sid).map_or([3, 1, 2][sid as usize - 1], |x| x.1))).collect();
-    assert_eq!(at, vec![(1, 1), (2, 2), (3, 2)], "{:?}", switched_to(&o));
+    assert_eq!(at, vec![(1, 2), (2, 2), (3, 2)], "{:?}", switched_to(&o));
+    assert!(o.log.iter().any(|l| l.1 == "sim.switch" && l.2 == "sid=1 to=2 why=out"), "{:?}", o.log);
 }
 
 /// The model keeps the last Fable pane on its account to the deadline

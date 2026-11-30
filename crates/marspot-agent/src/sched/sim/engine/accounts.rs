@@ -72,6 +72,7 @@ impl Run<'_> {
             for (c, class) in [Class::Restricted, Class::Plain].into_iter().enumerate() {
                 if p.unwritten[c] > 0.0 {
                     p.used.add(t, class, p.unwritten[c]);
+                    self.drv.seen.used(t, p.sid, class, p.unwritten[c]);
                 }
             }
             p.unwritten = [0.0; 2];
@@ -80,12 +81,16 @@ impl Run<'_> {
             let (f, n, known) = p.used.rate_or_default(t, class);
             p.speed = (f * self.cfg.bias, n * self.cfg.bias, known);
         }
+        if t.rem_euclid(3600) == 0 {
+            let live: Vec<u64> = st.panes.iter().filter(|p| p.alive && p.quota == Quota::Window).map(|p| p.sid).collect();
+            self.drv.seen.hour(t, &self.cfg.script.hours, &live);
+        }
         let err: Vec<[f64; 2]> = st.windowed.iter().map(|_| [0, 1].map(|_| READ_ERR * (2.0 * self.read.uniform() - 1.0))).collect();
         if t < self.feed_out_until {
             return;
         }
-        self.drv.feed.quants = st.windowed.iter().zip(&err).map(|(a, e)| a.read(t, *e)).collect();
-        self.drv.feed.at = t;
+        self.drv.seen.feed.quants = st.windowed.iter().zip(&err).map(|(a, e)| a.read(t, *e)).collect();
+        self.drv.seen.feed.at = t;
         if self.feed.uniform() < OUT_PER_H * self.cfg.read_s as f64 / 3600.0 {
             self.feed_out_until = t + (OUT_S[0] + (OUT_S[1] - OUT_S[0]) * self.feed.uniform()) as i64;
         }

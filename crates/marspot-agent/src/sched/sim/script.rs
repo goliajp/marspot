@@ -93,6 +93,9 @@ pub struct Script {
     /// The fleet's recorded hours, `[restricted, plain]` weeks an hour:
     /// level 1's buckets.
     pub hours: Vec<[f64; 2]>,
+    /// The unix second simulated second 0 is: the hour of the day and
+    /// of the week the forecast reads.
+    pub origin: i64,
 }
 
 impl Script {

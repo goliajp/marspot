@@ -8,7 +8,7 @@
 //! pass then still watches it, else it is off.  A pane refused under the
 //! planner goes where today's rule's `Out` says, as in the shell.
 
-use super::obs::{self, Feed};
+use super::obs::{self, Seen};
 use super::script::Script;
 use super::state::{Ev, State};
 use crate::quota::replay::Why;
@@ -51,8 +51,7 @@ pub struct Driver {
     today: Today,
     planner: Planner,
     pub limits: Limits,
-    buckets: Vec<f64>,
-    pub feed: Feed,
+    pub seen: Seen,
     watch: Vec<Watch>,
     /// What the policy logged, with when: the digest reads it.
     pub log: Vec<(i64, &'static str, String)>,
@@ -68,10 +67,10 @@ pub struct Driver {
 
 impl Driver {
     pub fn new(kind: Kind, limits: Limits, s: &Script) -> Driver {
-        let buckets = s.hours.chunks_exact(6).map(|c| c.iter().map(|h| h[0]).sum::<f64>() / 6.0).collect();
+        let seen = Seen { origin: s.origin, ..Seen::default() };
         let mut planner = Planner::default();
         planner.cadence = Cadence::Triggers;
-        Driver { kind, today: Today::default(), planner, limits, buckets, feed: Feed::default(), watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, cal: None }
+        Driver { kind, today: Today::default(), planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, cal: None }
     }
 
     pub fn due(&self) -> Option<i64> {
@@ -91,8 +90,8 @@ impl Driver {
         let t0 = std::time::Instant::now();
         let mut g = (last.div_euclid(TICK_S) + 1) * TICK_S;
         while g < t {
-            let q = self.feed.quants(g);
-            if let (_, Some(l)) = self.planner.calibrate(g, &q, &asked, self.feed.stale(g)) {
+            let q = self.seen.feed.quants(g);
+            if let (_, Some(l)) = self.planner.calibrate(g, &q, &asked, self.seen.feed.stale(g)) {
                 self.log.push((g, "sched.calib", l));
             }
             g += TICK_S;
@@ -117,7 +116,7 @@ impl Driver {
         }
         let mut acts = Vec::new();
         let ix = |st: &State, sid: u64| st.panes.iter().position(|p| p.sid == sid);
-        let scene = obs::scene(st, &self.feed, now, self.kind == Kind::Today);
+        let scene = obs::scene(st, &self.seen.feed, now, self.kind == Kind::Today);
         let dummy = Input { accounts: &[], panes: &[], young: [0.0; 2], window_full: 0.0, pi: 0.0, fleet_left: 0, notices_left: 0, stale_feed: false, limits: self.limits };
         let o = Obs { now, input: &dummy, refused, offers: 0, outside: &[], digest: None, today: Some(&scene) };
         let mut out = Actions::default();
@@ -137,7 +136,7 @@ impl Driver {
     }
 
     fn plan(&mut self, st: &State, now: i64, refused: bool, rewrite: &impl Fn(usize) -> f64, acts: &mut Vec<Act>) {
-        let mut b = obs::built(st, &self.feed, now, &self.limits, &self.buckets, rewrite);
+        let Some(mut b) = obs::built(st, &mut self.seen, now, &self.limits, &self.planner.standing, rewrite) else { return };
         let quants: Vec<_> = b.accounts.iter().map(|x| x.q.clone()).collect();
         let asked: Vec<f64> = quants.iter().map(|q| b.panes.iter().filter(|p| p.on == q.id).map(|p| p.speed[0] + p.speed[1]).sum::<f64>()).collect();
         let (f, line) = self.planner.calibrate(now, &quants, &asked, b.stale_feed);
@@ -146,10 +145,10 @@ impl Driver {
         }
         planner::scale(&mut b.panes, f);
         self.cal = Some((now, asked));
-        let input = b.input(self.limits);
+        let input = obs::input(&b, self.limits);
         let told = st.panes.iter().filter_map(|p| p.notice.map(|(to, at, _)| (p.sid, to, until(at))));
         self.planner.hold(&holds(told, &self.watch, true, now));
-        let o = Obs { now, input: &input, refused, offers: 0, outside: &[], digest: None, today: None };
+        let o = Obs { now, input: &input, refused, offers: 0, outside: &b.outside, digest: None, today: None };
         let mut out = Actions::default();
         self.planner.step(&o, &mut out);
         self.searches += u64::from(out.searched);

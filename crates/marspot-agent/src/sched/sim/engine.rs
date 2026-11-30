@@ -145,6 +145,7 @@ impl Run<'_> {
                 p.resting = true;
                 p.bound_at = Some(t);
                 p.used.watched(t);
+                self.drv.seen.seen(t, p.sid);
             }
             Ev::End(k) => {
                 let p = &mut st.panes[k];

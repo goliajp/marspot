@@ -7,12 +7,16 @@
 //! decided, unless a moment the policy named in `due` has come.
 
 use super::acct::KAPPA;
-use super::script::{Quota, WEEK_S};
+use super::script::Quota;
 use super::state::State;
 use crate::quota::{Class, Quant};
+use crate::sched::drive::classes::{Classes, Inputs};
+use crate::sched::drive::input::{self, Built, Row, Scan};
 use crate::sched::drive::today;
-use crate::sched::level1::{self, World};
-use crate::sched::level2::{Account, Input, Limits, Pane, planned_speed};
+use crate::sched::forecast::{self, Facts, Forecast};
+use crate::sched::level1::Level1;
+use crate::sched::level2::standing::Standing;
+use crate::sched::level2::{Input, Limits};
 
 /// The usage feed as the policies see it.
 #[derive(Clone, Debug, Default)]
@@ -26,19 +30,20 @@ pub struct Feed {
 /// reading older than this is marked stale.
 pub const STALE_FEED_S: i64 = 15 * 60;
 const STALE_ACCOUNT_S: i64 = 30 * 60;
-/// The pane band the shell uses without a forecast: `[restricted, plain]`.
-const BAND_LO: [f64; 2] = [0.3, 0.6];
-const BAND_HI: [f64; 2] = [2.5, 1.5];
 
 impl Feed {
     pub fn stale(&self, now: i64) -> bool {
         now - self.at > STALE_FEED_S
     }
 
+    pub fn accounts_stale(&self, now: i64) -> bool {
+        now - self.at > STALE_ACCOUNT_S
+    }
+
     /// The accounts as read at `now`: the clocks of an old reading run on.
     pub fn quants(&self, now: i64) -> Vec<Quant> {
         let age = now - self.at;
-        if age <= STALE_ACCOUNT_S {
+        if !self.accounts_stale(now) {
             return self.quants.clone();
         }
         let h = age as f64 / 3600.0;
@@ -81,57 +86,93 @@ pub fn scene(st: &State, feed: &Feed, now: i64, rest: bool) -> today::Scene {
     today::Scene::new(now, feed.quants(now), today::demand(&rates, 0.0), panes, feed.stale(now), 0)
 }
 
-/// What the planner reads at `now`, built and handed to `f` with the
-/// speeds asked of each account for the calibration.
-pub struct Built {
-    pub accounts: Vec<Account>,
-    pub panes: Vec<Pane>,
-    pub pi: f64,
-    pub fleet_left: usize,
-    pub stale_feed: bool,
+/// What the planner reads besides the state, kept as the shell keeps
+/// it: the facts the forecast is built from, the forecast built at the
+/// first reading of each hour, the class plan worked out again only
+/// when the readings, the forecast or the demand changed.
+#[derive(Default)]
+pub struct Seen {
+    pub feed: Feed,
+    pub facts: Facts,
+    pub forecast: Option<Forecast>,
+    pub classes: Classes,
+    /// The unix second simulated second 0 is.
+    pub origin: i64,
 }
 
-pub fn built(st: &State, feed: &Feed, now: i64, lim: &Limits, buckets: &[f64], rewrite: impl Fn(usize) -> f64) -> Built {
-    let q = feed.quants(now);
+impl Seen {
+    /// A pane's use since the last reading, written at reading `t`.
+    pub fn used(&mut self, t: i64, sid: u64, class: Class, weeks: f64) {
+        self.facts.used(self.origin + t, sid, class, weeks);
+    }
+
+    pub fn seen(&mut self, t: i64, sid: u64) {
+        self.facts.seen(self.origin + t, sid);
+    }
+
+    /// At the first reading of an hour the forecast is built again from
+    /// the facts and the fleet's hours so far, `[restricted, plain]`.
+    pub fn hour(&mut self, t: i64, hours: &[[f64; 2]], live: &[u64]) {
+        let now = self.origin + t;
+        self.facts.prune(now);
+        let done = (t.div_euclid(3600).max(0) as usize).min(hours.len());
+        self.facts.set_hours(hours[..done].iter().enumerate().map(|(h, x)| (self.origin + h as i64 * 3600, Some(*x))));
+        self.forecast = Some(forecast::build(&self.facts, now, live));
+    }
+
+    /// The class plan at `now` on the accounts as read and the speeds
+    /// `scan` per class.
+    fn classes(&mut self, now: i64, scan: [f64; 2]) -> Option<&(Inputs, Level1)> {
+        let q = self.feed.quants(now);
+        let i = Inputs::new(q, Vec::new(), scan, self.forecast.as_ref(), 0.0);
+        let mut h = Fnv64::default();
+        h.eat(&self.feed.at.to_le_bytes());
+        h.eat(&self.forecast.as_ref().map_or(i64::MIN, |f| f.at).to_le_bytes());
+        i.demand.iter().for_each(|d| h.eat(&d.to_bits().to_le_bytes()));
+        self.classes.step(h.0, i);
+        self.classes.last()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Fnv64(u64);
+
+impl Default for Fnv64 {
+    fn default() -> Self {
+        Fnv64(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Fnv64 {
+    fn eat(&mut self, b: &[u8]) {
+        b.iter().for_each(|x| self.0 = (self.0 ^ u64::from(*x)).wrapping_mul(0x0100_0000_01b3));
+    }
+}
+
+/// What the planner reads at `now`: the shell's level-2 inputs
+/// (`drive::input`) from the windowed panes as the last reading
+/// measured them.
+pub fn built(st: &State, seen: &mut Seen, now: i64, lim: &Limits, standing: &Standing, rewrite: impl Fn(usize) -> f64) -> Option<Built> {
     let ks: Vec<usize> = window_panes(st).collect();
-    let sp: Vec<[f64; 2]> = ks.iter().map(|k| st.panes[*k].speed).map(|(f, n, _)| [0, 1].map(|c| planned_speed([f, n][c], [f, n][c], BAND_LO[c], BAND_HI[c]))).collect();
-    let demand = [sp.iter().map(|x| x[0]).sum(), sp.iter().map(|x| x[1]).sum()];
-    let a_hi = buckets.iter().copied().fold(0.0, f64::max);
-    let l1 = level1::plan(&World { accounts: &q, window_full: KAPPA, demand, prudent: a_hi.max(demand[0]), buckets, offers: &[], closures: &[], last_pi: None });
-    let accounts = q.iter().enumerate().map(|(j, x)| Account { q: x.clone(), spare: l1.spare[j], price: l1.price[j].unwrap_or([0.0; 2]) }).collect();
-    let panes = ks
+    let scan = [ks.iter().map(|k| st.panes[*k].speed.0).sum(), ks.iter().map(|k| st.panes[*k].speed.1).sum()];
+    let stale_feed = seen.feed.stale(now);
+    let forecast = seen.forecast.clone();
+    let (ci, l1) = seen.classes(now, scan)?;
+    let rows: Vec<Row> = ks
         .iter()
-        .zip(&sp)
-        .map(|(&k, s)| {
+        .map(|&k| {
             let p = &st.panes[k];
-            let since = p.planned.last().map_or(f64::INFINITY, |t| (now - t) as f64 / 3600.0);
-            let restricted = p.fable_main || p.speed.0 > crate::quota::rest::RESTRICTED_USER;
-            Pane {
-                sid: p.sid,
-                on: p.on,
-                restricted,
-                speed: *s,
-                high: [s[0] * BAND_HI[0], s[1] * BAND_HI[1]],
-                low: [s[0] * BAND_LO[0], s[1] * BAND_LO[1]],
-                rewrite: rewrite(k),
-                lost_work: 0.0,
-                clean_per_h: 0.0,
-                long_background: false,
-                earliest_h: (lim.dwell_h - since).max(0.0),
-                left: p.left.map(|(id, at)| (id, lim.dwell_h - (now - at) as f64 / 3600.0)),
-                barred: 0,
-                switches_left: lim.switches_left(p.planned.iter().filter(|t| now - **t < WEEK_S).count(), p.planned.iter().filter(|t| now - **t < 86_400).count()),
-                disturb_left: 4,
-                attended: p.attended,
-            }
+            let (f, n, _) = p.speed;
+            let reported = if p.fable_main { Class::Restricted } else { Class::Plain };
+            Row { sid: p.sid, on: p.on, class: today::class_of(reported, f), rate: f + n, restricted: f, bound_at: p.bound_at, left: p.left, moved: input::moved(p.rest_moves.iter().chain(&p.planned), now), rewrite: rewrite(k), attended: p.attended }
         })
         .collect();
     let day = ks.iter().flat_map(|k| st.panes[*k].planned.iter()).filter(|at| now - **at < 86_400).count();
-    Built { accounts, panes, pi: lim.pi(l1.pi), fleet_left: lim.fleet_per_day.saturating_sub(day), stale_feed: feed.stale(now) }
+    let scan = Scan { now, forecast: forecast.as_ref(), accounts: &ci.accounts, level1: l1, standing, limits: lim, moved_today: day, stale_feed };
+    Some(input::build(&scan, &rows))
 }
 
-impl Built {
-    pub fn input(&self, lim: Limits) -> Input<'_> {
-        Input { accounts: &self.accounts, panes: &self.panes, young: [0.0; 2], window_full: KAPPA, pi: self.pi, fleet_left: self.fleet_left, notices_left: lim.notices_per_hour, stale_feed: self.stale_feed, limits: lim }
-    }
+/// The pass's input over `b`.
+pub fn input(b: &Built, lim: Limits) -> Input<'_> {
+    Input { accounts: &b.accounts, panes: &b.panes, young: b.young, window_full: KAPPA, pi: b.pi, fleet_left: b.fleet_left, notices_left: lim.notices_per_hour, stale_feed: b.stale_feed, limits: lim }
 }
