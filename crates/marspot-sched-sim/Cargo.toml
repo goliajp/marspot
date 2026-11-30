@@ -14,7 +14,7 @@ name = "sched-sim"
 path = "src/main.rs"
 
 [dependencies]
-marspot-agent = { path = "../marspot-agent" }
+marspot-agent = { path = "../marspot-agent", features = ["sim"] }
 marspot-adapters = { path = "../marspot-adapters" }
 marspot-json = { path = "../marspot-json" }
 marspot-sort = { path = "../marspot-sort" }

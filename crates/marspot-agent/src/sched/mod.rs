@@ -23,6 +23,8 @@ pub mod level1;
 pub mod level2;
 pub mod price;
 pub mod reset;
+#[cfg(feature = "sim")]
+pub mod sim;
 pub mod state;
 pub mod switch_cost;
 
