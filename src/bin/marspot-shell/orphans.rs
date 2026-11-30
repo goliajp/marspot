@@ -200,7 +200,7 @@ mod tests {
         .into_iter()
         .map(|id| id.pid)
         .collect();
-        got.sort_unstable();
+        marspot_sort::all(&mut got);
         got
     }
 

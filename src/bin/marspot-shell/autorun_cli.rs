@@ -16,7 +16,7 @@ impl ShellApp {
                 return Ok("autorun is off everywhere".into());
             }
             let mut on: Vec<&String> = self.autorun_panes.iter().collect();
-            on.sort();
+            marspot_sort::all(&mut on);
             return Ok(on
                 .iter()
                 .map(|cwd| format!("{cwd}\n"))

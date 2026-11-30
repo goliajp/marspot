@@ -50,7 +50,7 @@ pub(super) fn sources(root: &Path) -> Vec<(String, String)> {
             walk(&src, &mut out);
         }
     }
-    out.sort();
+    marspot_sort::all(&mut out);
     out
 }
 

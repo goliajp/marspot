@@ -114,6 +114,11 @@ marspot-peer = { path = "crates/marspot-peer" }
 # messaging crate.
 marspot-json = { path = "crates/marspot-json" }
 
+# A stable sort compiled once instead of once per comparison closure
+# (std sorts are a few kilobytes per call site).  In-tree, ours, zero
+# deps.
+marspot-sort = { path = "crates/marspot-sort" }
+
 # What every agent shares, as pure code (account choice and its
 # simulator).  In-tree, ours, no deps beyond marspot-term.  Only the
 # shell names it.

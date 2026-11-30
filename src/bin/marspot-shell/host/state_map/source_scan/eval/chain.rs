@@ -63,7 +63,7 @@ impl Scan<'_> {
             None => all.iter().filter(|(f, _)| f == file).map(|(_, v)| v.clone()).collect(),
         };
         let mut vals = if here.is_empty() { all.iter().map(|(_, v)| v.clone()).collect() } else { here };
-        vals.sort();
+        marspot_sort::all(&mut vals);
         vals.dedup();
         Some(vals)
     }

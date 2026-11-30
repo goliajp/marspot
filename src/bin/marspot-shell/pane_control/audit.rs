@@ -139,7 +139,7 @@ impl Merger {
         let mut out = Vec::new();
         let due: Vec<_> = self.open.iter().filter(|(_, g)| now >= g.rec.at_ms + MERGE_MS).map(|(k, _)| k.clone()).collect();
         let mut groups: Vec<Group> = due.into_iter().filter_map(|k| self.open.remove(&k)).collect();
-        groups.sort_by_key(|g| g.first_ms);
+        marspot_sort::by_key(&mut groups, |g| g.first_ms);
         out.extend(groups.iter().map(|g| line(g, utc)));
         let closed: Vec<_> = self.refused.iter().filter(|(_, r)| now >= r.window_ms + REJECT_EVERY_MS).map(|(k, _)| k.clone()).collect();
         for k in closed {

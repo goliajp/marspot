@@ -176,6 +176,7 @@ dependencies = [
  "marspot-agent",
  "marspot-json",
  "marspot-peer",
+ "marspot-sort",
  "marspot-term",
  "objc2",
  "objc2-app-kit",
