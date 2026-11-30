@@ -17,12 +17,14 @@ pub const STALE_FEED_S: i64 = 15 * 60;
 
 /// A move made for the reason `word` (a `moved` line's `why=`) counts
 /// against the fleet's switches of the day.  The day's cap is about what
-/// the owner lives through, so every switch the scheduler makes counts,
-/// whatever made it: today's rule, leaving early, a refused pane's or a
-/// helper's move, the executor's switch.  A person's own move by the
-/// badge (`badge`) does not.
+/// the owner lives through, so every switch the scheduler chooses counts:
+/// today's rule, leaving early, a helper's move, the executor's switch.
+/// A move off an account that is out (`out`) is forced, not chosen, and
+/// does not: counted, a morning of refusals used up the day's allowance
+/// and left a renewing account's quota to lapse.  A person's own move by
+/// the badge (`badge`) does not count either.
 pub fn counts_today(word: &str) -> bool {
-    word != "badge"
+    word != "badge" && word != "out"
 }
 
 /// The moment `at` counts inside a window of `span` seconds at `now`.
@@ -58,9 +60,10 @@ mod tests {
     #[test]
     fn sched_drive_clock_every_switch_the_scheduler_makes_counts_against_the_day() {
         for why in crate::quota::replay::Why::ALL {
-            assert!(counts_today(why.word()), "{why:?}");
+            assert_eq!(counts_today(why.word()), why.resting(), "{why:?}");
         }
         assert!(counts_today("helper"));
+        assert!(!counts_today("out"), "a forced move off an account that is out");
         assert!(!counts_today("badge"), "a person's own move");
     }
 

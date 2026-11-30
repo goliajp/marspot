@@ -17,8 +17,9 @@ fn counts(a: &Allocation) -> (usize, usize) {
     (a.band_moves.len(), a.last.get(&1).map_or(0, |l| l.rest_moves.len()))
 }
 
-/// Live, every switch made counts against the fleet's day, whatever made
-/// it; a person's own by the badge does not.
+/// Live, every switch the scheduler chooses counts against the fleet's
+/// day; a forced move off an out account and a person's own by the badge
+/// do not.
 #[test]
 fn allocation_caps_every_switch_made_counts_against_the_day() {
     let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-day-{}", std::process::id()));
@@ -30,7 +31,7 @@ fn allocation_caps_every_switch_made_counts_against_the_day() {
     let mut a = Allocation::new(dir.clone());
     a.set_live(true, NOW);
     a.rebuild(NOW);
-    assert_eq!(a.day_moves.len(), 6);
+    assert_eq!(a.day_moves.len(), 5);
     fs::remove_dir_all(&dir).unwrap();
 }
 
