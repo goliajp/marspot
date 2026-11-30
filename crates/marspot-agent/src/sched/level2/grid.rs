@@ -54,6 +54,10 @@ pub struct Grid {
     /// one point of reading error at its high-band load; the horizon for
     /// the others.
     pub dead: Vec<f64>,
+    /// Per account that renews inside the horizon and lasts it, when it
+    /// would empty past the horizon (`Ctx::deadlines`): it falls with the
+    /// clock and enters the horizon at `H2`.
+    pub beyond: Vec<Option<f64>>,
     /// Per account, the high-band load of the panes on it now; per pane,
     /// its own high-band load.
     load: Vec<f64>,
@@ -78,7 +82,7 @@ impl Grid {
     /// account that empties inside the horizon averts the refusal.
     pub fn new(input: &Input) -> Grid {
         let base = Grid::build(input, &[]);
-        let deadline = Ctx::deadlines(input, &base);
+        let (deadline, beyond) = Ctx::deadlines(input, &base);
         let dead: Vec<f64> = deadline.iter().enumerate().map(|(j, d)| if *d < H2 { dead_by_exhaustion(*d, base.load[j]) } else { H2 }).collect();
         let late: Vec<Option<f64>> = dead.iter().map(|t| (*t < H2 && *t > 0.0).then_some(*t)).collect();
         let mut g = if late.iter().all(Option::is_none) {
@@ -89,7 +93,7 @@ impl Grid {
             g.late = late.iter().map(|t| t.and_then(|t| cut_at(&g.cuts, t))).collect();
             g
         };
-        (g.deadline, g.dead) = (deadline, dead);
+        (g.deadline, g.dead, g.beyond) = (deadline, dead, beyond);
         g.keepers_wait();
         g
     }
@@ -166,8 +170,9 @@ impl Grid {
         let late = vec![None; input.accounts.len()];
         let deadline = vec![H2; input.accounts.len()];
         let dead = deadline.clone();
+        let beyond = vec![None; input.accounts.len()];
         let targets = vec![OnceCell::new(); input.panes.len()];
-        Grid { cuts, on, first, renews, renews_f, keeper, late, deadline, dead, load, pane_high, level_load, pane_level, targets }
+        Grid { cuts, on, first, renews, renews_f, keeper, late, deadline, dead, beyond, load, pane_high, level_load, pane_level, targets }
     }
 
     /// The earliest cut from which pane `p` joining account `k` uses up
@@ -227,6 +232,7 @@ impl Grid {
 
 #[path = "order.rs"]
 mod order;
+pub use order::OrderScratch;
 
 /// When a pane using `h` weeks an hour joining account `k` uses up what
 /// the panes there leave at its renewal inside the horizon, just by then

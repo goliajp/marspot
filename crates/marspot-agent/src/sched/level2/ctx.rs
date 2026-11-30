@@ -30,13 +30,18 @@ impl<'a, 'b> Ctx<'a, 'b> {
     }
 
     /// When each account empties at the high band if nobody moves,
-    /// capped at the horizon.  Cut points do not change a run in which
+    /// capped at the horizon; and, for one that renews inside the horizon
+    /// and lasts it, when it would empty past the horizon at the loads
+    /// the horizon ends with.  Cut points do not change a run in which
     /// nobody moves, so any grid of the same input gives the same.
-    pub fn deadlines(input: &'a Input<'b>, grid: &'a Grid) -> Vec<f64> {
+    pub fn deadlines(input: &'a Input<'b>, grid: &'a Grid) -> (Vec<f64>, Vec<Option<f64>>) {
         let c = Ctx::new(input, grid);
         let mut s = Sim::new(&c);
         let stay = vec![Sched::STAY; input.panes.len()];
         s.run(&c, &stay, 1);
-        s.empty.iter().map(|e| e.unwrap_or(H2)).collect()
+        let capped = s.empty.iter().map(|e| e.unwrap_or(H2)).collect();
+        let renews = |t: f64| t > 0.0 && t < H2;
+        let beyond = (0..input.accounts.len()).map(|j| (s.empty[j].is_none() && (renews(input.accounts[j].q.t) || renews(input.accounts[j].q.tf))).then(|| s.lasts_after(&c, j)).flatten().map(|h| H2 + h)).collect();
+        (capped, beyond)
     }
 }

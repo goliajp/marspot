@@ -16,7 +16,7 @@ use crate::sched::level2::exec::Deadlines;
 use crate::sched::level2::pass::{self, Pass};
 use crate::sched::level2::standing::{Ended, Standing};
 use crate::sched::level2::trigger::{Now, Triggers, Why};
-use crate::sched::level2::{Input, Pane};
+use crate::sched::level2::{Grid, Input, OrderScratch, Pane};
 
 use super::watch::{Watch, calib_line, digest, watches};
 use super::{Actions, Obs, Policy};
@@ -45,9 +45,14 @@ pub struct Planner {
     /// The last pass, and what each account read at it, by id.
     pub(super) at: i64,
     read: Vec<(u8, f64)>,
-    /// The first moment after the last pass at which, with only the
-    /// clock moving, the standing plan's holding could change.
+    /// Each pass works out the moment the grid's order next changes, for
+    /// `due`: a caller that passes only at events and at `due` sets it;
+    /// the shell, scanning every two seconds, does not read `due`.
+    pub predict: bool,
+    /// With `predict`, the first moment after the last pass at which,
+    /// with only the clock moving, the standing plan's holding could change.
     unheld_at: Option<i64>,
+    order: OrderScratch,
     /// The executor's wait for a notice's answer, seconds.
     wait_s: i64,
 }
@@ -80,12 +85,27 @@ impl Planner {
 
     /// One pass on `obs`.
     pub fn pass(&mut self, obs: &Obs) -> Ran {
-        let ran = self.run(obs);
-        if self.cadence == Cadence::Triggers {
-            let i = obs.input;
-            self.unheld_at = pass::order_change(&self.standing, i, obs.now);
-            self.wait_s = i64::from(i.limits.notice_wait_min) * 60;
+        let (i, now) = (obs.input, obs.now);
+        self.standing.inertia = Some(i.limits.inertia);
+        self.at = now;
+        self.read = i.accounts.iter().map(|x| (x.q.id, x.q.r)).collect();
+        if self.cadence == Cadence::Hourly {
+            return self.hourly(obs);
         }
+        // the grid depends on the input alone: the pass and the order
+        // change read the same one
+        let g = Grid::new(i);
+        let ran = self.run(obs, &g);
+        self.unheld_at = if !self.predict {
+            None
+        // a plan that does not hold on the input it was passed on is searched
+        // again by the next pass, whenever that comes
+        } else if self.standing.schedules(i, &g, now).is_none() {
+            Some(now + 1)
+        } else {
+            pass::order_change(&g, &self.standing, i, now, &mut self.order)
+        };
+        self.wait_s = i64::from(i.limits.notice_wait_min) * 60;
         ran
     }
 
@@ -94,21 +114,20 @@ impl Planner {
         self.ended_last = true;
     }
 
-    fn run(&mut self, obs: &Obs) -> Ran {
-        let (i, now) = (obs.input, obs.now);
-        self.standing.inertia = Some(i.limits.inertia);
+    fn hourly(&mut self, obs: &Obs) -> Ran {
         let prev = self.standing.id;
-        self.at = now;
-        self.read = i.accounts.iter().map(|x| (x.q.id, x.q.r)).collect();
-        let d = || obs.digest.unwrap_or_else(|| digest(i));
-        if self.cadence == Cadence::Hourly {
-            if !self.wants(now, obs.refused) {
-                return Ran { due: None, prev, done: None };
-            }
-            self.planned_once = true;
-            let r = pass::full(&mut self.standing, i, d(), now);
-            return Ran { due: Some(Why::First), prev, done: Some(r) };
+        if !self.wants(obs.now, obs.refused) {
+            return Ran { due: None, prev, done: None };
         }
+        self.planned_once = true;
+        let r = pass::full(&mut self.standing, obs.input, obs.digest.unwrap_or_else(|| digest(obs.input)), obs.now);
+        Ran { due: Some(Why::First), prev, done: Some(r) }
+    }
+
+    fn run(&mut self, obs: &Obs, g: &Grid) -> Ran {
+        let (i, now) = (obs.input, obs.now);
+        let prev = self.standing.id;
+        let d = || obs.digest.unwrap_or_else(|| digest(i));
         let quants: Vec<_> = i.accounts.iter().map(|x| x.q.clone()).collect();
         let high: Vec<f64> = i.accounts.iter().map(|x| i.panes.iter().filter(|p| p.on == x.q.id).map(|p| p.high[0] + p.high[1]).sum()).collect();
         let mut counted: Vec<u64> = i.panes.iter().map(|p| p.sid).collect();
@@ -117,7 +136,7 @@ impl Planner {
         let mut due = self.triggers.due(&n);
         let mut before = Ended::default();
         if due.is_none() {
-            match pass::retimed(&mut self.standing, i, now) {
+            match pass::retimed_on(g, &mut self.standing, i, now) {
                 Ok(r) => {
                     self.ended_last = !r.ended.cancelled.is_empty() || !r.ended.missed.is_empty();
                     return Ran { due, prev, done: Some(r) };
@@ -126,7 +145,7 @@ impl Planner {
                 Err(ended) => (due, before) = (Some(Why::Unheld), ended),
             }
         }
-        let mut r = pass::full(&mut self.standing, i, d(), now);
+        let mut r = pass::full_on(g, &mut self.standing, i, d(), now);
         self.triggers.searched(&n, &r.plan.empty.iter().map(|e| e[1]).collect::<Vec<_>>(), r.plan.cuts.get(1).copied().unwrap_or(1.0));
         before.cancelled.append(&mut r.ended.cancelled);
         before.missed.append(&mut r.ended.missed);
@@ -180,11 +199,12 @@ impl Policy for Planner {
     /// plan with nothing else changed: the pass right after one that
     /// ended a committed switch, a committed switch's window opening or
     /// closing, the moment the grid's order changes and the standing plan
-    /// may stop holding (`pass::order_change`), a held deadline going
-    /// stale, the triggers' own moments (`Triggers::wakes`); the next hour
-    /// for the hourly planner.  A caller that passes at events and at
-    /// these moments searches at the same moments, logs the same lines
-    /// and watches the same switches as one passing every few seconds.
+    /// may stop holding (`pass::order_change`, only with `predict`), a
+    /// held deadline going stale, the triggers' own moments
+    /// (`Triggers::wakes`); the next hour for the hourly planner.  A
+    /// caller that sets `predict` and passes at events and at these
+    /// moments searches at the same moments, logs the same lines and
+    /// watches the same switches as one passing every few seconds.
     fn due(&self) -> Option<i64> {
         if self.cadence == Cadence::Hourly {
             return Some(self.at - self.at.rem_euclid(3600) + 3600);

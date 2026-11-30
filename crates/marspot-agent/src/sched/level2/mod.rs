@@ -48,7 +48,7 @@ pub mod trigger;
 mod window;
 pub mod why;
 
-pub use grid::Grid;
+pub use grid::{Grid, OrderScratch};
 pub use limits::{FableGuard, Limits, Profile};
 pub use mode::Mode;
 pub use planned::planned_speed;

@@ -10,7 +10,7 @@
 use std::hash::{Hash, Hasher};
 
 use super::standing::{Ended, Standing, Verdict};
-use super::grid::Grid;
+use super::grid::{Grid, OrderScratch};
 use super::{Input, Plan, evaluate, plan, search};
 
 pub struct Pass {
@@ -24,22 +24,26 @@ pub struct Pass {
 /// re-time (`retime`), a switch whose window is not open keeps its gain
 /// when it averts a refusal; a full search weighs the structure by every
 /// gain worked out afresh.
-fn timed(standing: &mut Standing, input: &Input, now: i64, retime: bool) -> (Option<Plan>, Ended) {
-    let g = Grid::new(input);
+fn timed(standing: &mut Standing, input: &Input, g: &Grid, now: i64, retime: bool) -> (Option<Plan>, Ended) {
     let kept: Vec<(u64, u8, f64, f64)> = if retime { standing.switches.iter().filter(|s| s.open_at > now).map(|s| (s.sid, s.order, s.gain, s.gain_eff)).collect() } else { Vec::new() };
-    let first = standing.schedules(input, &g, now).map(|s| search::evaluate_on(input, &g, &s, &kept));
+    let first = standing.schedules(input, g, now).map(|s| search::evaluate_on(input, g, &s, &kept));
     let ended = standing.end(first.as_ref(), input, now);
     if ended.cancelled.is_empty() && ended.missed.is_empty() && first.is_some() {
         return (first, ended);
     }
-    let again = standing.schedules(input, &g, now).map(|s| search::evaluate_on(input, &g, &s, &kept));
+    let again = standing.schedules(input, g, now).map(|s| search::evaluate_on(input, g, &s, &kept));
     (again, ended)
 }
 
 /// A full search from the standing plan; committed switches are kept
 /// as they stand.
 pub fn full(standing: &mut Standing, input: &Input, digest: u64, now: i64) -> Pass {
-    let (timed, ended) = timed(standing, input, now, false);
+    full_on(&Grid::new(input), standing, input, digest, now)
+}
+
+/// As `full`, on the grid `g` of `input` already worked out.
+pub fn full_on(g: &Grid, standing: &mut Standing, input: &Input, digest: u64, now: i64) -> Pass {
+    let (timed, ended) = timed(standing, input, g, now, false);
     let mut cand = plan(input, timed.as_ref().map(|t| t.scheds.as_slice()));
     if let Some(t) = &timed {
         let committed: Vec<u64> = standing.committed(now).map(|s| s.sid).collect();
@@ -75,7 +79,12 @@ pub fn retime(standing: &mut Standing, input: &Input, now: i64) -> Option<Pass> 
 /// The standing structure re-timed, or, when it no longer holds, the
 /// switches the attempt ended: a full search that follows reports them.
 pub fn retimed(standing: &mut Standing, input: &Input, now: i64) -> Result<Pass, Ended> {
-    let (timed, ended) = timed(standing, input, now, true);
+    retimed_on(&Grid::new(input), standing, input, now)
+}
+
+/// As `retimed`, on the grid `g` of `input` already worked out.
+pub fn retimed_on(g: &Grid, standing: &mut Standing, input: &Input, now: i64) -> Result<Pass, Ended> {
+    let (timed, ended) = timed(standing, input, g, now, true);
     let Some(plan) = timed else { return Err(ended) };
     let still = still(input);
     if standing.anchored == Some(still) {
@@ -88,9 +97,10 @@ pub fn retimed(standing: &mut Standing, input: &Input, now: i64) -> Result<Pass,
 }
 
 /// The first moment after `now` at which, with only the clock moving,
-/// whether the standing plan holds on `input` could change.
-pub fn order_change(standing: &Standing, input: &Input, now: i64) -> Option<i64> {
-    Grid::new(input).next_order_change(input, standing, now)
+/// whether the standing plan holds on `input` could change; `g` is the
+/// grid of `input` the pass worked on.
+pub fn order_change(g: &Grid, standing: &Standing, input: &Input, now: i64, scratch: &mut OrderScratch) -> Option<i64> {
+    g.next_order_change(input, standing, now, scratch)
 }
 
 /// A digest of every input that does not move with the clock: hours to
