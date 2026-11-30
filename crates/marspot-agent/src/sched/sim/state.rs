@@ -81,6 +81,10 @@ pub struct Pane {
     pub stall_until: i64,
     pub refused_at: Option<i64>,
     pub used: PaneUse,
+    /// Use since the last reading, `[restricted, plain]`: written into
+    /// `used` at each reading, one amount a class, as the shell writes a
+    /// pane's use every five minutes.
+    pub unwritten: [f64; 2],
     /// Its measured speeds `(restricted, plain, known)` as of the last reading.
     pub speed: (f64, f64, bool),
     pub bound_at: Option<i64>,
@@ -133,6 +137,7 @@ impl State {
                 stall_until: 0,
                 refused_at: None,
                 used: PaneUse::default(),
+                unwritten: [0.0; 2],
                 speed: (0.0, 0.0, false),
                 bound_at: None,
                 left: None,

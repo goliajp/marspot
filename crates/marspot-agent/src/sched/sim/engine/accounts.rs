@@ -69,6 +69,13 @@ impl Run<'_> {
         let st = &mut self.st;
         st.q.push(t + self.cfg.read_s, Ev::Read);
         for p in st.panes.iter_mut() {
+            for (c, class) in [Class::Restricted, Class::Plain].into_iter().enumerate() {
+                if p.unwritten[c] > 0.0 {
+                    p.used.add(t, class, p.unwritten[c]);
+                }
+            }
+            p.unwritten = [0.0; 2];
+            p.used.prune(t);
             let class = if p.fable_main { Class::Restricted } else { Class::Plain };
             let (f, n, known) = p.used.rate_or_default(t, class);
             p.speed = (f * self.cfg.bias, n * self.cfg.bias, known);

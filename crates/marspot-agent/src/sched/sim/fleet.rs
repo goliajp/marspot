@@ -104,8 +104,8 @@ pub fn advance(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
         let Some(j) = st.windowed_ix(p.on) else { continue };
         let d = split(rate, p.fable_main, st.windowed[j].phi()).map(|x| x * dt_h * give[j]);
         let p = &mut st.panes[k];
-        p.used.add(t1, crate::quota::Class::Restricted, d[0]);
-        p.used.add(t1, crate::quota::Class::Plain, d[1]);
+        p.unwritten[0] += d[0];
+        p.unwritten[1] += d[1];
         if d[0] + d[1] > EPS {
             p.last_reply = Some(t1);
             let grown = p.ctx + ((d[0] + d[1]) * p.ctx_per_week) as u64;

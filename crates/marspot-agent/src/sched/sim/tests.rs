@@ -4,7 +4,7 @@ use super::*;
 /// every machine.  It changes with the policies and is then recorded
 /// again; a machine that reads another has a decision resting on its
 /// platform.
-const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x737e_ba1b_153a_25d8), ("short", Kind::Planner, 7, 1, 0x97d4_18f9_bf8d_9012)];
+const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x128d_b91c_2856_127a), ("short", Kind::Planner, 7, 1, 0x57d7_ad4b_0709_6687)];
 
 fn short_run(world: &str, policy: Kind, seed: u64, hours: i64, dense: bool) -> Outcome {
     let w = [synth::SHORT, synth::OLD].into_iter().find(|w| w.name == world).expect("a world");
