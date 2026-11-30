@@ -30,7 +30,7 @@ impl Empirical {
         (!self.0.is_empty()).then(|| self.0[s.below(self.0.len())])
     }
 
-    /// The `q` quantile by the nearest rank below.
+    /// The `q` quantile, linear between the two nearest ranks.
     pub fn quantile(&self, q: f64) -> Option<f64> {
         quantile(&self.0, q)
     }
@@ -51,7 +51,6 @@ pub fn quantile(v: &[f64], q: f64) -> Option<f64> {
 pub const HOURS_OF_WEEK: usize = 168;
 /// A day is cut in this many parts of equal length.
 pub const DAY_PARTS: usize = 4;
-/// A cell with fewer events than this takes the rate of a wider cell.
 /// A cell watched for fewer hours than this (fewer than this many
 /// weeks) takes the rate of a wider cell.  Thinness is by hours watched,
 /// not by events: choosing by events would keep the busy cells' own
