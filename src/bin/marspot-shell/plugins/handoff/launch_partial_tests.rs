@@ -19,6 +19,12 @@ fn until(what: &str, end: Instant, done: impl Fn() -> bool) {
     }
 }
 
+/// Whether a start of pane `sid`'s claude is taken as marspot's own;
+/// None while the table is not in memory.
+fn started_for(sid: u64) -> Option<bool> {
+    now(|t| t.started.contains_key(&(sid, Agent::Claude.key())))
+}
+
 fn argv(words: &[String]) -> Vec<String> {
     std::iter::once("claude".to_string()).chain(words.iter().cloned()).collect()
 }
@@ -44,7 +50,7 @@ fn a_start_that_went_on_before_its_look_finished_leaves_the_record_alone() {
     let (job, _) = job_of(&later_op(58));
     until("never offered a line", end, || job.partial().is_some());
     // what the run does past its wait: type what it has
-    let (line, typed) = job.settle().unwrap_err().expect("an offer");
+    let Err(Some((line, typed))) = job.settle() else { panic!("an offer") };
     assert_eq!(line, "claude --add-dir /w/lib\r");
     typed();
     note(&claude_at(58, 4, argv(&w("--add-dir /w/lib"))), Agent::Claude, front);
@@ -90,13 +96,18 @@ fn a_start_typed_without_flags_for_a_line_too_long_leaves_the_record_alone() {
 
     until("the queued look never finished", end, || queued.text().is_some());
     assert_eq!(queued.text().unwrap(), "claude\r", "too long: typed without its flags");
+    assert_eq!(started_for(59), Some(false), "not taken as marspot's own until typed");
+    let (_, typed) = queued.settle().ok().expect("the look's line");
+    typed.expect("what to run once typed")();
+    assert_eq!(started_for(59), Some(true));
     note(&claude_at(59, 6, argv(&[])), Agent::Claude, front);
     assert_eq!(of(59, Agent::Claude), long, "the start without flags was marspot's");
 }
 
 /// The run of a start goes on past its look's wait, but the shell is
 /// not at its prompt and nothing is typed: the record is not told of a
-/// start, and the look finishing later still writes the line.
+/// start, and the look finishing later neither writes the line nor
+/// records a start.
 #[test]
 fn a_start_refused_by_the_shell_check_leaves_the_record_and_the_look_alone() {
     let dir = TempDir::new("flags-refused");
@@ -131,8 +142,8 @@ fn a_start_refused_by_the_shell_check_leaves_the_record_and_the_look_alone() {
 
     drop(hold);
     until("the look never ended", end, || super::check::tests::running().is_empty());
-    let want = String::from_utf8(append(PtyCommand::new("claude"), &flags).to_bytes().unwrap()).unwrap();
-    assert_eq!(job.text().as_deref(), Some(want.as_str()), "the look's line still counts");
+    assert_eq!(job.text(), None, "the refused run ended its job: the look's line does not count");
+    assert_eq!(started_for(60), Some(false), "no start recorded for a line never typed");
     assert!(!std::fs::read_to_string(&file).unwrap_or_default().contains("\tleft\t"));
     assert_eq!(of(60, Agent::Claude), flags);
 }

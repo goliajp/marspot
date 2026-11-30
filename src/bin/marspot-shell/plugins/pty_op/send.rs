@@ -7,20 +7,21 @@ use crate::plugins::{LogLevel, PaneSessionHost};
 impl OpRunner {
     pub(super) fn send_job(&mut self, host: &dyn PaneSessionHost, step: &Step, job: &Job, unready: Vec<u8>) -> bool {
         let (bytes, on_typed) = match job.settle() {
-            Ok(text) => return self.send(host, step, text.into_bytes()),
-            Err(Some((text, on_typed))) => (text.into_bytes(), Some(on_typed)),
-            Err(None) => (unready, None),
+            Ok((text, on_typed)) => (text.into_bytes(), on_typed),
+            Err(offer) => {
+                let sid = host.shelld_session_id();
+                let why = format!("pane {sid}: the line was not made in time; typing it with what was ready");
+                host.log(LogLevel::Warn, &format!("{}.line_unready", self.op.name), &why);
+                match offer {
+                    Some((text, on_typed)) => (text.into_bytes(), Some(on_typed)),
+                    None => (unready, None),
+                }
+            }
         };
-        let sid = host.shelld_session_id();
-        let why = format!("pane {sid}: the line was not made in time; typing it with what was ready");
-        host.log(LogLevel::Warn, &format!("{}.line_unready", self.op.name), &why);
         match self.write(host, bytes) {
             Ok(()) => on_typed.into_iter().for_each(|f| f()),
-            // nothing typed: the work may still say what the line is
-            Err(err) => {
-                job.unsettle();
-                self.finish(host, OpOutcome::Failed { step: self.at, label: step.label, err });
-            }
+            // settled stays settled: nothing typed, nothing recorded
+            Err(err) => self.finish(host, OpOutcome::Failed { step: self.at, label: step.label, err }),
         }
         true
     }

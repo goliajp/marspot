@@ -160,12 +160,9 @@ fn run(sid: u64, agent: Agent) {
                 offer(sid, agent, r);
             });
         }
-        let Some((typed, more)) = finish(key, &words) else { return };
-        // a start whose run went on before the look finished has been
-        // taken as marspot's own already, with the line it typed
-        if let Some(typed) = typed {
-            on_typed(from, sid, agent, Some(&record), typed)();
-        }
+        // a start is taken as marspot's own by the run that writes its
+        // line, never here: the line may still be refused
+        let Some(more) = finish(key, from, agent, &record, &words) else { return };
         if !more {
             return;
         }
@@ -173,27 +170,23 @@ fn run(sid: u64, agent: Agent) {
 }
 
 /// Finish the waiters of the look done for `key` with `words`, and go
-/// on to the next look queued: the flags the last line that counted
-/// holds, and whether a look is next.
-fn finish(key: Key, words: &[String]) -> Option<(Option<Vec<String>>, bool)> {
+/// on to the next look queued: whether a look is next.
+fn finish(key: Key, from: u64, agent: Agent, record: &[String], words: &[String]) -> Option<bool> {
     let mut all = looks();
     let map = all.as_mut()?;
     let r = map.get_mut(&key)?;
-    let mut typed = None;
     for w in r.now.waiters.drain(..) {
         let (line, holds) = fit(key.0, &w.line, words);
-        if w.job.finish(Ok(Some(line))) {
-            typed = Some(holds);
-        }
+        w.job.finish_typed(line, on_typed(from, key.0, agent, Some(record), holds));
     }
     if r.queued.is_empty() {
         map.remove(&key);
-        return Some((typed, false));
+        return Some(false);
     }
     r.now = r.queued.remove(0);
     r.record = None;
     r.found.clear();
-    Some((typed, true))
+    Some(true)
 }
 
 #[cfg(test)]
