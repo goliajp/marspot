@@ -74,7 +74,7 @@ fn rebalance_dryrun_writes_the_plan_move_with_its_inputs_and_live_moves() {
     plugin.host_load = || None;
     host.status.lock().unwrap().insert(
         sid,
-        crate::plugins::PaneStatusView { status: marspot::pane_state::PaneStatus::AwaitingUser, held: Duration::from_secs(600), quiescent: true },
+        crate::plugins::PaneStatusView { status: marspot_agent::state::PaneStatus::AwaitingUser, held: Duration::from_secs(600), quiescent: true },
     );
     let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
     let result = scan(&plugin, sid, &mut alloc);
@@ -141,7 +141,7 @@ fn rebalance_waiting_line_follows_the_reason_and_the_rest_gets_one_boundary_line
     beside.uuid = "u-80".into();
     plugin.last_meta.insert(BESIDE, beside);
     let status = |s| crate::plugins::PaneStatusView { status: s, held: Duration::from_secs(600), quiescent: true };
-    host.status.lock().unwrap().insert(sid, status(marspot::pane_state::PaneStatus::AwaitingUser));
+    host.status.lock().unwrap().insert(sid, status(marspot_agent::state::PaneStatus::AwaitingUser));
     let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
     let result = scan(&plugin, sid, &mut alloc);
     marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() });
@@ -161,7 +161,7 @@ fn rebalance_waiting_line_follows_the_reason_and_the_rest_gets_one_boundary_line
     assert!(host.submitted.lock().unwrap().is_empty());
     assert!(lines("rebalance.boundary").is_empty(), "the rest goes on");
 
-    host.status.lock().unwrap().insert(sid, status(marspot::pane_state::PaneStatus::Unknown));
+    host.status.lock().unwrap().insert(sid, status(marspot_agent::state::PaneStatus::Unknown));
     plugin.sweep_unusable_profiles(&host, &result);
     let boundary = lines("rebalance.boundary");
     assert_eq!(boundary.len(), 1, "{boundary:?}");
@@ -189,7 +189,7 @@ fn rebalance_one_switch_left_is_one_switch_made_between_a_timed_order_and_a_rest
     plugin.host_load = || None;
     host.status.lock().unwrap().insert(
         sid,
-        crate::plugins::PaneStatusView { status: marspot::pane_state::PaneStatus::AwaitingUser, held: Duration::from_secs(600), quiescent: true },
+        crate::plugins::PaneStatusView { status: marspot_agent::state::PaneStatus::AwaitingUser, held: Duration::from_secs(600), quiescent: true },
     );
     let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
     let mut result = scan(&plugin, sid, &mut alloc);

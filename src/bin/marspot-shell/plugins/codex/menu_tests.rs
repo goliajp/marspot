@@ -11,7 +11,7 @@ use super::pane::PaneCodex;
 use super::CodexPlugin;
 use crate::plugins::handoff::{self, Agent};
 use crate::plugins::{pty_op, LogLevel, PaneStatusView, Plugin, PluginError, PluginHost};
-use marspot::pane_state::{BusyKind, PaneStatus};
+use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot_proc::ProcId;
 use marspot_term::test_env::{EnvGuard, TempDir};
 

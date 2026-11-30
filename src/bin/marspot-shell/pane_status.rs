@@ -1,6 +1,6 @@
 //! Per-pane state machines, swept in L1.
 //!
-//! The machine itself is `marspot::pane_state` (states, transition
+//! The machine itself is `marspot_agent::state` (states, transition
 //! rules, hysteresis — all pure and unit-tested); this module owns one
 //! instance per session and feeds it.  Splitting them that way is what
 //! makes the transition table testable without processes, ttys, or a
@@ -8,7 +8,7 @@
 //!
 //! Each sweep builds one [`Observation`] per pane from two sources:
 //!
-//! - the **kernel half** via `pidtree::observe_pane` — who owns the
+//! - the **kernel half** via `kernel::observe_pane` — who owns the
 //!   tty, and what jobs the shell is still holding (suspended or
 //!   backgrounded).  No shell cooperation, 2 syscalls for a quiet pane.
 //! - the **plugin half** — whatever a plugin last reported for that
@@ -24,8 +24,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use marspot::pane_state::{Activity, Change, Generic, Observation, PaneMachine, PaneStatus};
-use marspot_proc as pidtree;
+use marspot_agent::state::{Activity, Change, Generic, Observation, PaneMachine, PaneStatus};
 
 /// The shortest time between two sweeps.  Rides `poll_supervisor`,
 /// and a sweep runs only when one is due (`due`): at this interval while
@@ -43,6 +42,7 @@ pub const SWEEP_INTERVAL: Duration = Duration::from_secs(1);
 pub const OUTPUT_REPORTED_EVERY: Duration = Duration::from_secs(1);
 
 mod due;
+pub(crate) mod kernel;
 
 /// How long a bound program must sit finished before its pane starts
 /// to recede.
@@ -360,7 +360,7 @@ impl PaneStateTracker {
         let panes: Vec<(u64, i32)> =
             obs.sessions.iter().map(|s| (s.entry.id, s.entry.shell_child_pid)).collect();
         // a shell pid of 0 or 1 is an entry without one, not launchd
-        let probe = |pid: i32| if pid > 1 { pidtree::observe_pane(pid) } else { Generic::Unknown };
+        let probe = |pid: i32| if pid > 1 { kernel::observe_pane(pid) } else { Generic::Unknown };
         let changes = self.sweep_with(panes, now, probe);
         // Write only when something moved: in steady state this is a
         // sweep that touches no disk at all, which is what lets it run
@@ -435,7 +435,7 @@ impl PaneStateTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use marspot::pane_state::{BusyKind, CONFIRM_TICKS};
+    use marspot_agent::state::{BusyKind, CONFIRM_TICKS};
 
     fn fg() -> Generic {
         Generic::Foreground { pgid: 600, leader: None }

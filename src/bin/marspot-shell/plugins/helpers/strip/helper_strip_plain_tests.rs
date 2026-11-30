@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use marspot::pane_state::{BusyKind, PaneStatus};
+use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot_proc::ProcTable;
 use marspot::shell_proto::{HelperStrip, StripAgent, StripState};
 use marspot_peer::control::AgentKind;

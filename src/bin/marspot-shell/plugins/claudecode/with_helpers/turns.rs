@@ -112,8 +112,8 @@ fn asking(line: &str) -> Look {
 
 /// `look` as the scan that found it knows the pane's claude: a tool call
 /// a process under claude runs is not asking.
-pub(in crate::plugins) fn unless_running(look: Look, activity: Option<&marspot::pane_state::Activity>) -> Look {
-    let parked = matches!(activity, Some(marspot::pane_state::Activity::ToolPending { executing: false }));
+pub(in crate::plugins) fn unless_running(look: Look, activity: Option<&marspot_agent::state::Activity>) -> Look {
+    let parked = matches!(activity, Some(marspot_agent::state::Activity::ToolPending { executing: false }));
     match look {
         Look::Asking { since, .. } if !parked => Look::Running { since },
         _ => look,
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn helpers_a_tool_call_with_no_result_is_asking_unless_a_process_runs_it() {
-        use marspot::pane_state::Activity;
+        use marspot_agent::state::Activity;
         let call = TOOL.replace(r#""type":"assistant"}"#, r#""type":"assistant","timestamp":"2026-11-23T15:14:57.635Z"}"#);
         let asking = Some(Look::Asking { since: AT, question: false });
         assert_eq!(of(&[ASKED, &call]), asking);

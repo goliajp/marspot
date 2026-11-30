@@ -98,7 +98,7 @@ impl ClaudecodePlugin {
         let decided = view.rest.get(&sid).filter(|(_, why, _)| matches!(why, Why::Plan | Why::UOut | Why::Rescue) || (*why == Why::Waste && waste)).cloned();
         let transcript_rests = matches!(result.new_activity.get(&sid), Some(CcActivity::AwaitingUser));
         let status = host.pane_status(sid).ok().flatten();
-        let rest = status.as_ref().filter(|v| matches!(v.status, marspot::pane_state::PaneStatus::AwaitingUser)).map(|v| v.held);
+        let rest = status.as_ref().filter(|v| matches!(v.status, marspot_agent::state::PaneStatus::AwaitingUser)).map(|v| v.held);
         match &decided {
             Some((to, why, _)) => self.boundaries.stand(sid, Target { from, to: *to, word: why.word() }),
             None if transcript_rests => self.boundaries.drop_target(sid),

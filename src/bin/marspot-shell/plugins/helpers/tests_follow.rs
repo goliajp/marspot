@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use marspot::pane_state::{BusyKind, PaneStatus};
+use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot_peer::control::AgentKind;
 
 use super::table::{Event, Helper};

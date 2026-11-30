@@ -1,42 +1,8 @@
-//! The kernel's view of one pane: who owns its tty and what else its
-//! shell is holding.
+//! The kernel half of a pane's state: the process table's view of one
+//! pane, in the pane state machine's alphabet.
 
-use crate::{NODEV, ProcRow, child_pids, proc_row};
-
-
-/// The kernel's view of a pane, from the tty's foreground process
-/// group and the shell's own children.  Total: every pane maps to
-/// exactly one variant.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Generic {
-    /// The shell owns the tty and has no jobs at all.  Nothing of the
-    /// user's is alive in this pane.
-    Idle,
-    /// The shell owns the tty, but jobs exist off the foreground —
-    /// suspended (`^Z`) or backgrounded (`cmd &`).
-    ///
-    /// This variant is the reason the machine exists: the old model
-    /// reported this pane as "at a prompt", i.e. indistinguishable
-    /// from `Idle`, so a pane with a suspended claude in it looked
-    /// safe to reclaim.
-    PromptWithJobs { stopped: u16, running: u16 },
-    /// A job owns the tty.
-    Foreground { pgid: i32, leader: Option<JobLeader> },
-    /// No information: the shell pid is gone, has no controlling
-    /// terminal, or the tty reports no foreground group.
-    Unknown,
-}
-
-impl Generic {
-    pub fn label(&self) -> &'static str {
-        match self {
-            Generic::Idle => "idle",
-            Generic::PromptWithJobs { .. } => "prompt_with_jobs",
-            Generic::Foreground { .. } => "foreground",
-            Generic::Unknown => "unknown",
-        }
-    }
-}
+use marspot_agent::state::{Generic, JobLeader};
+use marspot_proc::{NODEV, ProcRow, child_pids, proc_row};
 
 /// The kernel half of a pane's state: who owns the tty, and what else
 /// the shell is holding.
@@ -48,7 +14,7 @@ impl Generic {
 /// This replaces `pane_foreground`, which could not tell an empty pane
 /// from one with a suspended job in it — both looked like "at a
 /// prompt".
-pub fn observe_pane(shell_pid: i32) -> Generic {
+pub(crate) fn observe_pane(shell_pid: i32) -> Generic {
     let Some(shell) = proc_row(shell_pid) else {
         return Generic::Unknown;
     };
@@ -70,7 +36,7 @@ pub fn observe_pane(shell_pid: i32) -> Generic {
 /// so every branch is testable without arranging real jobs on a real
 /// tty (which is exactly what "a pane with a suspended job" is
 /// awkward to arrange in a unit test).
-pub fn classify_pane(
+pub(crate) fn classify_pane(
     shell: &ProcRow,
     fg_leader: Option<&ProcRow>,
     children: &[ProcRow],
@@ -116,22 +82,6 @@ pub fn classify_pane(
     }
 }
 
-/// The process at the head of a foreground job — what the user
-/// launched (`claude`, `vim`, `cargo`, `ssh`), not whatever it has
-/// since forked underneath.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct JobLeader {
-    pub pid: i32,
-    /// `pbi_comm`, i.e. the first 16 bytes of the **executable file's**
-    /// name.  A coarse label, NOT the program identity: probed against
-    /// the 10 live claude panes on this host, every one reports
-    /// `2.1.220` (claude execs a version-named file), not `claude`.  A
-    /// caller that needs to know *which program* this is must read
-    /// `proc_cmdline(pid)` — which is what the claudecode plugin's own
-    /// `looks_like_claudecode` already does.
-    pub comm: String,
-    /// Start time, unix seconds.  Against the observation time this
-    /// gives "how long has this job held the pane" with no history
-    /// kept anywhere.
-    pub start_unix: u64,
-}
+#[cfg(test)]
+#[path = "kernel_tests.rs"]
+mod tests;

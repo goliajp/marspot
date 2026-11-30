@@ -54,7 +54,7 @@ impl ClaudecodePlugin {
             .iter()
             .map(|(sid, m)| {
                 let view = host.pane_status(*sid).ok().flatten();
-                let waiting = view.filter(|v| v.quiescent && matches!(v.status, marspot::pane_state::PaneStatus::AwaitingUser));
+                let waiting = view.filter(|v| v.quiescent && matches!(v.status, marspot_agent::state::PaneStatus::AwaitingUser));
                 PaneReach {
                     sid: *sid,
                     claude_pid: m.claude.pid,

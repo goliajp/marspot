@@ -32,7 +32,7 @@ impl CodexPlugin {
             // a pane's terminal is quiet when its status has settled back
             // from `Output` to the plain foreground job, and for how long
             let quiet_for = match host.pane_status(*sid) {
-                Ok(Some(v)) if v.status == marspot::pane_state::PaneStatus::Busy(marspot::pane_state::BusyKind::ForegroundJob) => v.held,
+                Ok(Some(v)) if v.status == marspot_agent::state::PaneStatus::Busy(marspot_agent::state::BusyKind::ForegroundJob) => v.held,
                 _ => std::time::Duration::ZERO,
             };
             let evidence = update::Evidence {

@@ -114,11 +114,11 @@ pub struct PluginMetadata {
 ///
 /// `quiescent` is the decision surface and the only field a policy
 /// should branch on: it means the machine has held a quiet state long
-/// enough to be believed (see `pane_state::CONFIRM_TICKS`).  `status`
+/// enough to be believed (see `marspot_agent::state::CONFIRM_TICKS`).  `status`
 /// and `held` are for display and logs.
 #[derive(Clone, Debug)]
 pub struct PaneStatusView {
-    pub status: marspot::pane_state::PaneStatus,
+    pub status: marspot_agent::state::PaneStatus,
     pub held: Duration,
     pub quiescent: bool,
 }
@@ -156,7 +156,7 @@ pub trait PluginHost: Send + Sync {
     fn report_pane_activity(
         &self,
         _shelld_session_id: u64,
-        _activity: marspot::pane_state::Activity,
+        _activity: marspot_agent::state::Activity,
     ) -> Result<(), PluginError> {
         Ok(())
     }

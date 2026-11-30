@@ -49,16 +49,16 @@ fn an_unbound_pane_reports_dormant_only_when_something_is_parked() {
     assert_eq!(activity_for_unbound(7, &[]), CcActivity::Absent);
     // …and the composed state keeps the two apart.
     assert!(
-        marspot::pane_state::compose(
-            &marspot::pane_state::Generic::Idle,
+        marspot_agent::state::compose(
+            &marspot_agent::state::Generic::Idle,
             CcActivity::Dormant,
             true,
         )
         .owes_restore()
     );
     assert!(
-        !marspot::pane_state::compose(
-            &marspot::pane_state::Generic::Idle,
+        !marspot_agent::state::compose(
+            &marspot_agent::state::Generic::Idle,
             CcActivity::Absent,
             true,
         )

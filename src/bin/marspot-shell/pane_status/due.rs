@@ -13,7 +13,7 @@
 
 use std::time::Instant;
 
-use marspot::pane_state::{BusyKind, PaneMachine, PaneStatus};
+use marspot_agent::state::{BusyKind, PaneMachine, PaneStatus};
 
 use super::{OUTPUT_REPORTED_EVERY, PTY_QUIET_AFTER, PaneStateTracker, RESTING_AFTER, SWEEP_INTERVAL};
 
@@ -101,7 +101,7 @@ impl PaneStateTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use marspot::pane_state::{Activity, Generic};
+    use marspot_agent::state::{Activity, Generic};
     use std::sync::Mutex;
     use std::time::Duration;
 

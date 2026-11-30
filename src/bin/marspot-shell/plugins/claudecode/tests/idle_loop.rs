@@ -211,18 +211,18 @@ fn the_whole_idle_loop_runs_on_a_pty_this_test_owns() {
     let claude_pid = scan.new_meta[&1].claude.pid;
     assert_eq!(
         scan.new_activity.get(&1),
-        Some(&marspot::pane_state::Activity::AwaitingUser),
+        Some(&marspot_agent::state::Activity::AwaitingUser),
         "a finished turn reads as awaiting the user"
     );
 
     // The real state machine, fed the real kernel observation.
-    let mut machine = marspot::pane_state::PaneMachine::new(std::time::Instant::now());
+    let mut machine = marspot_agent::state::PaneMachine::new(std::time::Instant::now());
     let base = std::time::Instant::now();
-    for i in 1..=marspot::pane_state::CONFIRM_TICKS {
+    for i in 1..=marspot_agent::state::CONFIRM_TICKS {
         machine.observe(
-            marspot::pane_state::Observation {
-                generic: pidtree::observe_pane(shell_pid),
-                activity: marspot::pane_state::Activity::AwaitingUser,
+            marspot_agent::state::Observation {
+                generic: crate::pane_status::kernel::observe_pane(shell_pid),
+                activity: marspot_agent::state::Activity::AwaitingUser,
                 pty_quiet: true,
             },
             base + Duration::from_secs(i as u64),
@@ -372,8 +372,8 @@ fn the_whole_idle_loop_runs_on_a_pty_this_test_owns() {
     poll_until("the shell to take the tty back", || {
         drain_pty(master);
         matches!(
-            pidtree::observe_pane(shell_pid),
-            marspot::pane_state::Generic::Idle
+            crate::pane_status::kernel::observe_pane(shell_pid),
+            marspot_agent::state::Generic::Idle
         )
     });
 

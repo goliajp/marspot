@@ -69,7 +69,7 @@ impl ClaudecodePlugin {
                 quiescent: view.quiescent,
                 awaiting_user: matches!(
                     view.status,
-                    marspot::pane_state::PaneStatus::AwaitingUser
+                    marspot_agent::state::PaneStatus::AwaitingUser
                 ),
                 held: view.held,
                 idle_for: result

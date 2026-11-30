@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use marspot::pane_state::{BusyKind, PaneStatus};
+use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot_peer::control::AgentKind::{Claude, Codex, Gemini};
 
 use super::dialogs::{Ask, Dialog, Look, Press, look};

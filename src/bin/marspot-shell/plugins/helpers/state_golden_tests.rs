@@ -8,8 +8,10 @@
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
-use marspot::pane_state::{Activity, Generic, Observation, PaneMachine, compose};
-use marspot_proc::{JobLeader, NODEV, ProcRow, ProcTable, classify_pane};
+use marspot_agent::state::{Activity, Generic, JobLeader, Observation, PaneMachine, compose};
+use marspot_proc::{NODEV, ProcRow, ProcTable};
+
+use crate::pane_status::kernel::classify_pane;
 use marspot_peer::control::AgentKind;
 
 use super::launch::parent_class::{claude_mode_in, claude_mode_shown, lower};

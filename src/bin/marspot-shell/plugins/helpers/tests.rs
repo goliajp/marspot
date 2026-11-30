@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use marspot::pane_state::PaneStatus;
+use marspot_agent::state::PaneStatus;
 use marspot_peer::control::{AgentKind, Isolation};
 
 use super::notify::{self, Stop, Verdict};
@@ -307,7 +307,7 @@ fn helpers_turn_end_of_a_claude_helper_is_one_stop() {
     let mut in_turn = HashMap::new();
     tick::tick(&s, &host_with(&[(1, PaneStatus::AwaitingUser)]), &mut in_turn, &mut tick::Parked::default());
     assert!(rx.try_iter().all(|j| !matches!(j, Job::Stopped { .. })), "no turn seen yet");
-    tick::tick(&s, &host_with(&[(1, PaneStatus::Busy(marspot::pane_state::BusyKind::ForegroundJob))]), &mut in_turn, &mut tick::Parked::default());
+    tick::tick(&s, &host_with(&[(1, PaneStatus::Busy(marspot_agent::state::BusyKind::ForegroundJob))]), &mut in_turn, &mut tick::Parked::default());
     for _ in 0..3 {
         tick::tick(&s, &host_with(&[(1, PaneStatus::AwaitingUser)]), &mut in_turn, &mut tick::Parked::default());
     }

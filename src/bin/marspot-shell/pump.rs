@@ -54,7 +54,7 @@ use std::time::{Duration, Instant};
 
 use marspot::app::EventProxy;
 use marspot::fs_watch::Watcher;
-use marspot::pane_state::PaneStatus;
+use marspot_agent::state::PaneStatus;
 
 use super::{ShellInbox, SupervisorState};
 
