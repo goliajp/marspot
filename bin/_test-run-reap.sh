@@ -31,11 +31,13 @@ test_run_pass() {
   local entry="TEST_RUN_MARSPOT=$1" secs=${TEST_RUN_REAP_SECS:-5} pids=() ids=() p i left list
   # the listing's own processes carry the entry too; they have exited
   # once the substitution returns, so only live pids are kept
-  if ! list="$(python3 -I "$TEST_RUN_PIDS_PY" "$entry")"; then
-    echo "test.sh: run $1: could not list the run's processes; nothing ended" >&2
-    PASS_ENDED=0
+  local rc=0
+  list="$(python3 -I "$TEST_RUN_PIDS_PY" "$entry")" || rc=$?
+  # a listing that fails part way still names what it found; one that
+  # names nothing and failed is said, so it is not read as a clean run
+  if ((rc)) && [[ -z $list ]]; then
+    echo "test.sh: run $1: could not list the run's processes (rc=$rc)" >&2
     PASS_FAILED=1
-    return 0
   fi
   for p in $list; do
     [[ $p != "$$" ]] || continue
