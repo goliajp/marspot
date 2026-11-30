@@ -30,4 +30,4 @@
 
 shell   = "0.7.1067"  # a test: focus time stops when the core says keys go to no pane
 core    = "0.12.846"  # a test: the shell's Focus(false) takes the keyboard from every pane
-session = "0.11.508"  # marspot-term lists MARSPOT_ATTEND for shell image execs (not used by session)
+session = "0.11.509"  # line discipline tests order every step by handshake (test-only changes in session files)

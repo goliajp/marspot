@@ -37,6 +37,8 @@ mod handoff;
 mod position;
 mod pty_chunk;
 mod pump;
+#[cfg(test)]
+mod line_seams;
 use pty_chunk::PtyWriter;
 pub(crate) use pty_chunk::Written;
 pub(crate) use pump::Pace;
@@ -570,46 +572,6 @@ mod tests {
     use std::sync::mpsc::{self, TryRecvError};
     use std::thread;
     use std::time::{Duration, Instant};
-
-    /// What the `line_discipline` tests read off a pane.
-    impl LocalSession {
-        /// Repairs started so far, and whether one is pending.
-        pub(crate) fn line_repairs(&self) -> (u64, bool) {
-            (self.line.repairs(), self.line.pending())
-        }
-
-        /// The pty's master side and the shell's pid.
-        pub(crate) fn tty(&self) -> (std::os::fd::RawFd, libc::pid_t) {
-            (self.pty.raw_master(), self.shell_pgrp())
-        }
-
-        /// What a fresh image knows of the line after a swap, before
-        /// the manifest is read: nothing.
-        pub(crate) fn forget_line(&mut self) {
-            self.line = Default::default();
-        }
-
-        /// Hold Enter up for this long before the line guard looks.
-        pub(crate) fn enter_stalls(&mut self, stall: Option<Duration>) {
-            self.line.enter_stalls = stall;
-        }
-
-        /// Look at nothing for this long after Enter, output still read;
-        /// `None` also ends a blind spell under way.
-        pub(crate) fn enter_blind(&mut self, blind: Option<Duration>) {
-            self.line.enter_blind = blind;
-            if blind.is_none() {
-                self.line.blind_until = None;
-            }
-        }
-
-        /// The tty's input, output and local flags.
-        pub(crate) fn pty_flags(&self) -> (libc::tcflag_t, libc::tcflag_t, libc::tcflag_t) {
-            let mut t: libc::termios = unsafe { std::mem::zeroed() };
-            unsafe { libc::tcgetattr(self.pty.raw_master(), &mut t) };
-            (t.c_iflag, t.c_oflag, t.c_lflag)
-        }
-    }
 
     /// A held pane keeps its picture while its PTY keeps talking.
     ///

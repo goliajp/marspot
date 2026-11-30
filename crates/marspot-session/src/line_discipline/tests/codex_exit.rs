@@ -4,21 +4,35 @@
 
 use super::*;
 
-/// Saves the settings, goes raw and draws, puts the saved settings back
-/// and prints three lines with bare line feeds. `hold` is how long it
-/// stays drawn; `first` runs before anything, standing for settings it
-/// was handed. It says `HANDED-RAW` when what it put back has no output
+/// Saves the settings, goes raw and draws, and once `go` is opened
+/// puts the saved settings back and prints three lines with bare line
+/// feeds. `first` runs before anything, standing for settings it was
+/// handed. It says `HANDED-RAW` when what it put back has no output
 /// processing.
-fn quit_after(first: &str, hold: &str) -> String {
+fn quit_after(first: &str, gate: &Gate) -> String {
     format!(
-        "sh -c '{first} s=$(stty -g); stty raw -echo; printf \"TUI\\r\\n\"; sleep {hold}; stty $s; \
-         stty -a | grep -q -- -opost && printf \"HANDED-RAW\\r\\n\"; printf \"bye1\\nbye2\\nbye3\\n\"; exit 0'"
+        "sh -c '{first} s=$(stty -g); stty raw -echo; printf \"TUI\\r\\n\"; {}; stty $s; \
+         stty -a | grep -q -- -opost && printf \"HANDED-RAW\\r\\n\"; printf \"bye1\\nbye2\\nbye3\\n\"; exit 0'",
+        gate.wait("go")
     )
 }
 
+fn drew(s: &LocalSession) -> bool {
+    rows(s).iter().any(|r| r.trim() == "TUI")
+}
+
+/// The program has drawn and the session has seen it in front, as a
+/// long session in it would: then it is told to quit.
+fn quit_once_seen(s: &mut LocalSession, gate: &Gate) {
+    assert!(pump_until(s, |s| drew(s) && job_seen(s)), "it drew and the session saw it:\n{}", screen(s));
+    gate.open("go");
+}
+
 /// The three lines on three rows from column 0, and the prompt after.
-fn farewell_stacked(s: &mut LocalSession, line: &str) -> bool {
-    s.write(format!("{line}\r").as_bytes()).unwrap();
+fn farewell_stacked(s: &mut LocalSession, first: &str) -> bool {
+    let gate = Gate::new();
+    s.write(format!("{}\r", quit_after(first, &gate)).as_bytes()).unwrap();
+    quit_once_seen(s, &gate);
     farewell_seen_stacked(s)
 }
 
@@ -39,7 +53,7 @@ fn handed_raw(s: &LocalSession) -> bool {
 fn a_program_that_restores_before_its_farewell_prints_it_stacked() {
     let _env = test_pane_env("/bin/zsh");
     let mut s = shell(0xF0);
-    assert!(farewell_stacked(&mut s, &quit_after("", "0.3")), "stacked:\n{}", screen(&s));
+    assert!(farewell_stacked(&mut s, ""), "stacked:\n{}", screen(&s));
 }
 
 /// zsh's prompt after a killed raw-mode program, and the next command is
@@ -51,7 +65,7 @@ fn a_program_started_after_a_kill_prints_its_farewell_stacked() {
     let mut s = shell(0xF1);
     let pid = raw_program(&mut s);
     kill_and_wait(&mut s, pid, libc::SIGTERM, true);
-    let ok = farewell_stacked(&mut s, &quit_after("", "0.3"));
+    let ok = farewell_stacked(&mut s, "");
     assert!(ok, "stacked, repairs {:?}:\n{}", s.line_repairs(), screen(&s));
 }
 
@@ -65,14 +79,17 @@ fn a_program_started_after_a_kill_prints_its_farewell_stacked() {
 fn a_program_handed_unprocessed_settings_while_they_are_owed_prints_its_farewell_stacked() {
     let _env = test_pane_env("/bin/zsh");
     let mut s = shell_holding_the_raw_settings(0xF2);
-    // no look until it has saved its settings and drawn, however long a
-    // loaded runner takes to get there: a look between its `stty -opost`
-    // and its save puts the owed flags back and it saves processed ones
-    s.enter_blind(Some(Duration::from_secs(10)));
-    s.write(format!("{}\r", quit_after("stty -opost;", "0.5")).as_bytes()).unwrap();
-    let drawn = pump_until(&mut s, |s| rows(s).iter().any(|r| r.trim() == "TUI"));
-    s.enter_blind(None);
+    let gate = Gate::new();
+    // no look until it has saved its settings and drawn: a look between
+    // its `stty -opost` and its save puts the owed flags back and it
+    // saves processed ones
+    s.blind(true);
+    s.write(format!("{}\r", quit_after("stty -opost;", &gate)).as_bytes()).unwrap();
+    let drawn = pump_until(&mut s, drew);
+    s.blind(false);
     assert!(drawn, "it drew:\n{}", screen(&s));
+    // seen in raw mode after its exec, it is left alone from here
+    quit_once_seen(&mut s, &gate);
     let ok = farewell_seen_stacked(&mut s);
     assert!(handed_raw(&s), "it put back settings without output processing:\n{}", screen(&s));
     assert!(ok, "stacked, repairs {:?}:\n{}", s.line_repairs(), screen(&s));
@@ -86,7 +103,7 @@ fn a_farewell_under_settings_asked_for_keeps_its_line_feeds_bare() {
     let _env = test_pane_env("/bin/zsh");
     let mut s = shell(0xF3);
     run(&mut s, "stty -opost");
-    assert!(!farewell_stacked(&mut s, &quit_after("", "0.3")), "not stacked:\n{}", screen(&s));
+    assert!(!farewell_stacked(&mut s, ""), "not stacked:\n{}", screen(&s));
     assert!(handed_raw(&s), "it put back settings without output processing:\n{}", screen(&s));
     let stepped = rows(&s).windows(2).any(|w| w[0].trim_end().ends_with("bye1") && w[1].trim() == "bye2" && w[1].starts_with("    "));
     assert!(stepped, "the line feed moved down and nothing else:\n{}", screen(&s));
