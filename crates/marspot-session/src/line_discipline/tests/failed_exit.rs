@@ -56,7 +56,13 @@ fn a_failed_exit_under_bash_does_not_leave_the_next_command_staircasing() {
     // not permitted" on the prompt's row first: its child and it both
     // set the job's group, and the loser of that race says so
     let first = |s: &LocalSession| under(s, "$ one", "two") || stacked(s, "one", "two");
-    s.write(b"/usr/bin/printf 'one\\ntwo\\n'\r").unwrap();
+    // the command's own process waits, before its exec, until the
+    // session has seen it: between bash's fork and the exec is a few
+    // milliseconds, and a slow session looks later than that
+    let fifo = gate.fifo("one");
+    s.write(format!("( read go < {}; exec /usr/bin/printf 'one\\ntwo\\n' )\r", fifo.display()).as_bytes()).unwrap();
+    assert!(pump_until(&mut s, job_seen), "the session saw the command before its exec:\n{}", screen(&s));
+    gate.release(&fifo);
     assert!(pump_until(&mut s, |s| first(s) && at_prompt(s)), "the first command:\n{}", screen(&s));
     s.write(b"/usr/bin/printf 'three\\nfour\\n'\r").unwrap();
     let later = |s: &LocalSession| under(s, "$ three", "four") || stacked(s, "three", "four");
