@@ -33,9 +33,13 @@ lock_until() {
 #   marspot:bench:fast, :full, :lanes, :size-tables
 #                                    bin/bench-remote.sh by tier
 #   marspot:bench:terminal-refresh   the bench host's daily refresh
+#   marspot:bench:brew-upgrade       its terminal casks' upgrade first
 #   marspot:measure:multi, :others   bin/remote-measure-*.sh
 #   marspot:e2e:build                bin/test-e2e-remote.sh's release build
 #   marspot:e2e:SUITE                a window suite, SUITE without .sh
+#   marspot:e2e:bench-SUITE          a suite whose bench hold builds first
+#                                    (the bench host's measuring run,
+#                                    E2E_LOCK=bench)
 #   marspot:e2e:isolated-SUITE       its solo rerun under bench
 #   marspot:release:update-test      bin/test-release-update.sh
 #   marspot:release:fresh-install    bin/test-fresh-install.sh

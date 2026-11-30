@@ -65,19 +65,15 @@ HOST="${HOST:-$(marspot_host bench "$REMOTE_NAME")}"
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
 REMOTE_DIR="work/$REMOTE_NAME"
-LOCK_LOCAL="/tmp/marspot-remote-measure.lock.d"
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="$ROOT/bench/remote-runs/measure-$TS"
 
 # ---- local lock ------------------------------------------------------
-if ! mkdir "$LOCK_LOCAL" 2>/dev/null; then
-  if [[ -f "$LOCK_LOCAL/pid" ]] && kill -0 "$(cat "$LOCK_LOCAL/pid")" 2>/dev/null; then
-    echo "remote-measure-others already running locally (pid $(cat "$LOCK_LOCAL/pid"))" >&2
-    exit 1
-  fi
-  rm -rf "$LOCK_LOCAL" && mkdir "$LOCK_LOCAL"
-fi
-echo "$$" > "$LOCK_LOCAL/pid"
+# the copy's, shared with every other job in it (bin/_copy-lock.sh)
+copy_lock_take "$LOCK_LOCAL" remote-measure-others || exit 1
 
 cleanup() {
   local rc=$?

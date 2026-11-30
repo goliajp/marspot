@@ -11,51 +11,47 @@
 # unless the program lives under ~/work/bench-marspot/ and the bench lock
 # is held from there, and runs no heavy job.  So a measuring run there:
 #   - uses the copy bin/bench-remote.sh keeps (E2E_BENCH_COPY, by default
-#     bench-marspot) and its local lock, so the two never sync over each
-#     other; a run that finds the other one going waits for it
+#     bench-marspot) and that copy's local lock (bin/_copy-lock.sh), so
+#     no two jobs sync over each other; a run that finds another one
+#     going waits for it
 #   - builds inside each suite's bench hold (E2E_LOCK=bench), never heavy
 #   - launches copies of the binaries under run/<run-id>/ in that copy,
 #     made inside the hold and deleted before it is let go
 #     (bin/_build_then.sh, bench_run_begin in bin/_lib.sh)
-# A run given HOST does none of this: everything goes to that host.
+# HOST names the window suites' host only: a measurement goes to the
+# bench host whatever HOST says, and a bench host that is the window host
+# is refused rather than held for the length of a reading.
 
-# measure_split: with no HOST given, takes the measuring suites out of
-# SUITES into MEASURE_SUITES.  When only measuring suites were asked for,
-# this run becomes the measuring run itself (measure_run=1) instead.
+# measure_split: takes the measuring suites out of SUITES into
+# MEASURE_SUITES.  When only measuring suites were asked for, this run
+# becomes the measuring run itself (measure_run=1) instead, on the bench
+# host; it exits 2 when that host is the window host
 measure_split() {
-  local s rest=()
+  local s rest=() window
   MEASURE_SUITES=()
   measure_run=0
-  [[ -z ${HOST:-} ]] || return 0
   for s in "${SUITES[@]}"; do
     if is_measurement "$s"; then MEASURE_SUITES+=("$s"); else rest+=("$s"); fi
   done
   ((${#MEASURE_SUITES[@]})) || return 0
   if ((${#rest[@]})); then
     SUITES=("${rest[@]}")
+    [[ -z ${HOST:-} ]] || echo "==> HOST=$HOST is for the window suites; ${MEASURE_SUITES[*]} go to the bench host" >&2
     return 0
   fi
   measure_run=1
   MEASURE_SUITES=()
   REMOTE_NAME="${E2E_BENCH_COPY:-bench-marspot}"
   E2E_LOCK=bench
+  [[ -z ${HOST:-} ]] || echo "==> HOST=$HOST is for the window suites; the measuring suites go to the bench host" >&2
   # shellcheck source=bin/_lib.sh
   HOST="$(source "$ROOT/bin/_lib.sh" && marspot_host bench "$REMOTE_NAME")"
-}
-
-# measure_lock_wait LOCK_DIR: in the measuring run, waits up to MAX_WAIT
-# while the bench copy's local lock is held by a live process
-measure_lock_wait() {
-  local waited=0 pid
-  ((measure_run)) || return 0
-  while [[ -d $1 ]]; do
-    pid="$(cat "$1/pid" 2>/dev/null || true)"
-    [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null || return 0
-    ((waited < MAX_WAIT)) || return 0
-    ((waited % 300)) || echo "==> the bench copy $REMOTE_NAME is in use here (pid $pid); waiting" >&2
-    sleep 30
-    waited=$((waited + 30))
-  done
+  # shellcheck source=bin/_lib.sh
+  window="$(source "$ROOT/bin/_lib.sh" && marspot_host_named gui)"
+  if [[ $HOST == "$window" ]]; then
+    echo "refusing: the bench host $HOST is the window host; a measurement holds bench for its whole reading" >&2
+    exit 2
+  fi
 }
 
 # measure_part: runs MEASURE_SUITES as a measuring run of their own, a
@@ -67,7 +63,7 @@ measure_part() {
   ((${#MEASURE_SUITES[@]})) || return 0
   echo
   echo "==> the measuring suites (${MEASURE_SUITES[*]}) go to the bench host"
-  "$ROOT/bin/test-e2e-remote.sh" "${MEASURE_SUITES[@]}" || mrc=$?
+  env -u HOST "$ROOT/bin/test-e2e-remote.sh" "${MEASURE_SUITES[@]}" || mrc=$?
   for c in "$rc" "$mrc"; do
     ((c == 0 || c == 3 || c == 76)) || { rc=$c; return 0; }
   done

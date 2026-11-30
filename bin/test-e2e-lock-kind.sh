@@ -3,11 +3,13 @@
 # window suite of bin/test-e2e-remote.sh takes, and what it says of itself:
 #
 #   kind      : a window suite takes gui, the ones named in E2E_EXCLUSIVE
-#               too; a measurement and E2E_LOCK=bench take bench; the
+#               too; E2E_LOCK=bench takes bench, a measurement only in the
+#               bench host's measuring run (refused elsewhere); the
 #               --until reads "+Nm marspot-job e2e SUITE", N the suite's
 #               expected minutes (its limit when it has no reading), or
 #               E2E_UNTIL; every default suite has a reading; the key is
-#               marspot:e2e:SUITE, marspot:e2e:isolated-SUITE for the solo
+#               marspot:e2e:SUITE, marspot:e2e:bench-SUITE for a hold that
+#               builds first, marspot:e2e:isolated-SUITE for the solo
 #               rerun, marspot:e2e:build for the build
 #   rerun     : which first runs are run again alone: a passing suite's
 #               unreadable check in a gui hold, or a foreign app in an
@@ -66,9 +68,13 @@ kind test-shell-core.sh 'gui --max-wait 3600 --until +3m\ marspot-job\ e2e\ test
 kind test-session-ownership.sh 'gui --max-wait 3600 --until +4m\ marspot-job\ e2e\ test-session-ownership.sh --key marspot:e2e:test-session-ownership' \
   'bin/_bounded.sh 900 bin/test-session-ownership.sh' E2E_EXCLUSIVE=test-session-ownership.sh
 kind test-reopen-after-quit.sh 'gui --max-wait 3600 --until +13m\ marspot-job\ e2e\ test-reopen-after-quit.sh --key marspot:e2e:test-reopen-after-quit' 'bin/_bounded.sh 900'
-kind test-idle-wakeups.sh 'bench --max-wait 3600 --until +14m\ marspot-job\ e2e\ test-idle-wakeups.sh --key marspot:e2e:test-idle-wakeups' 'bin/_bounded.sh 900'
+kind test-idle-wakeups.sh 'bench --max-wait 3600 --until +44m\ marspot-job\ e2e\ test-idle-wakeups.sh --key marspot:e2e:bench-test-idle-wakeups' \
+  'bin/_build_then.sh 1800 900 - test-idle-wakeups.sh' E2E_LOCK=bench measure_run=1
+check "a measurement outside the bench host's measuring run is refused" \
+  bash -c "! (source '$ROOT/bin/_e2e-suites.sh'; source '$ROOT/bin/_lock-mark.sh'; source '$ROOT/bin/_e2e-lock-kind.sh'
+    MAX_WAIT=1 BUILD_TIMEOUT=1 SUITE_TIMEOUT=1 E2E_LOCK=bench; suite_lock test-awake-cost.sh) 2>/dev/null"
 kind test-first.sh 'gui --max-wait 3600 --until +15m\ marspot-job\ e2e\ test-first.sh --key marspot:e2e:test-first' 'bin/_bounded.sh 900'
-kind test-shell-core.sh 'bench --max-wait 3600 --until +33m\ marspot-job\ e2e\ test-shell-core.sh --key marspot:e2e:test-shell-core' \
+kind test-shell-core.sh 'bench --max-wait 3600 --until +33m\ marspot-job\ e2e\ test-shell-core.sh --key marspot:e2e:bench-test-shell-core' \
   'bin/_build_then.sh 1800 900 - test-shell-core.sh' E2E_LOCK=bench
 kind test-shell-core.sh 'gui --max-wait 3600 --until +40m\ marspot-job\ e2e\ test-shell-core.sh --key marspot:e2e:test-shell-core' 'bin/_bounded.sh' E2E_UNTIL=+40m
 rerun_lock test-reseat-bound.sh

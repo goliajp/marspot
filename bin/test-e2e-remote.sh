@@ -35,7 +35,8 @@
 #                           (`heavy`); each window suite takes `gui`, one
 #                           at a time per host beside heavy jobs, which a
 #                           measurement waits for; a measuring suite takes
-#                           `bench`, and `E2E_LOCK=bench` takes it for
+#                           `bench` on the bench host only, whatever HOST
+#                           says, and `E2E_LOCK=bench` takes it for
 #                           every suite and builds inside that hold.  A
 #                           passing suite whose check in its gui hold
 #                           could not be read runs once more alone under
@@ -133,17 +134,16 @@ for suite in "${SUITES[@]}"; do
   [[ -z $more ]] || E2E_FEATURES="${E2E_FEATURES:+$E2E_FEATURES,}$more"
 done
 
-# the bench copy is bin/bench-remote.sh's too, and so is its local lock
-((measure_run)) && LOCK_LOCAL="/tmp/marspot-bench-remote.$REMOTE_NAME.lock.d"
-measure_lock_wait "$LOCK_LOCAL"
-if ! mkdir "$LOCK_LOCAL" 2>/dev/null; then
-  if [[ -f "$LOCK_LOCAL/pid" ]] && kill -0 "$(cat "$LOCK_LOCAL/pid")" 2>/dev/null; then
-    echo "test-e2e-remote already running locally (pid $(cat "$LOCK_LOCAL/pid"))" >&2
-    exit 1
-  fi
-  rm -rf "$LOCK_LOCAL" && mkdir "$LOCK_LOCAL"
+# the bench copy is shared with every other job in it, and so is its
+# local lock, which a measuring run waits for (bin/_copy-lock.sh)
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+lock_wait=0
+if ((measure_run)); then
+  LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
+  lock_wait=$MAX_WAIT
 fi
-echo "$$" > "$LOCK_LOCAL/pid"
+copy_lock_take "$LOCK_LOCAL" test-e2e-remote "$lock_wait" || exit 1
 run_group_note "$LOCK_LOCAL"
 
 # shellcheck source=bin/_e2e-remote-lib.sh

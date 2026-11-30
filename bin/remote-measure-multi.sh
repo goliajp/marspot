@@ -44,6 +44,14 @@ done
 source "$ROOT/bin/_console.sh"
 console_check "the ssh login on $HOST" ssh -o ConnectTimeout=5 "$HOST" "$CONSOLE_LIST" || exit 1
 
+# the copy's local lock, shared with every other job in it
+# (bin/_copy-lock.sh)
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
+copy_lock_take "$LOCK_LOCAL" remote-measure-multi || exit 1
+trap 'rm -rf "$LOCK_LOCAL"' EXIT
+
 GIT_SHA="$("$ROOT/bin/_git-sha.sh")"
 remote_sync "$HOST" --name "$REMOTE_NAME"
 # read again after the sync: a checkout that moved in between is dirty

@@ -67,23 +67,18 @@ HOST="${HOST:-$(marspot_host bench "$REMOTE_NAME")}"
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
 REMOTE_DIR="work/$REMOTE_NAME"
-# one run per remote copy: two copies do not share a build tree
-LOCK_LOCAL="/tmp/marspot-bench-remote.$REMOTE_NAME.lock.d"
+# one job per remote copy, shared with every other job in it
+# (bin/_copy-lock.sh)
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 REMOTE_PIDF="/tmp/marspot-bench-remote-$TS-$$.pgid"
 TIMEOUT="${MARSPOT_BENCH_TIMEOUT:-5400}"
 OUT_DIR="$ROOT/bench/remote-runs/$TS"
 
 # ---- local lock ------------------------------------------------------
-if ! mkdir "$LOCK_LOCAL" 2>/dev/null; then
-  if [[ -f "$LOCK_LOCAL/pid" ]] && kill -0 "$(cat "$LOCK_LOCAL/pid")" 2>/dev/null; then
-    echo "bench-remote already running locally (pid $(cat "$LOCK_LOCAL/pid"))" >&2
-    exit 1
-  fi
-  echo "==> breaking stale local lock"
-  rm -rf "$LOCK_LOCAL" && mkdir "$LOCK_LOCAL"
-fi
-echo "$$" > "$LOCK_LOCAL/pid"
+copy_lock_take "$LOCK_LOCAL" bench-remote || exit 1
 printf '%s\t%s\n' "$TS" "$HOST" > "$LOCK_LOCAL/info"
 
 # ---- cleanup ---------------------------------------------------------

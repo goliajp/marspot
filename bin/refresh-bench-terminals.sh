@@ -52,6 +52,14 @@ if ! command -v jq >/dev/null 2>&1; then
   exit 2
 fi
 
+# the receiver runs in the bench copy: no job of this checkout syncs into
+# it meanwhile (bin/_copy-lock.sh); let go before bench-remote takes it
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+LOCK_LOCAL="$(bench_copy_lock bench-marspot)"
+copy_lock_take "$LOCK_LOCAL" refresh-bench-terminals || exit 1
+trap 'rm -rf "$LOCK_LOCAL"' EXIT
+
 # ---- trigger -------------------------------------------------------
 echo "==> triggering LaunchAgent on $HOST"
 ssh "$HOST" '
@@ -78,6 +86,8 @@ if ! ssh -o ConnectTimeout=5 "$HOST" '[[ -f ~/.marspot-bench-trigger/done ]]' 2>
   echo "==> timed out — bench host may be stuck. Check ~/.marspot-bench-trigger/receiver.log on $HOST" >&2
   exit 3
 fi
+rm -rf "$LOCK_LOCAL"
+trap - EXIT
 
 # ---- fetch + validate ----------------------------------------------
 echo "==> fetching result + log to $OUT_DIR"

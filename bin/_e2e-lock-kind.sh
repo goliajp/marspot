@@ -11,8 +11,9 @@
 #           E2E_EXCLUSIVE still needs a Dock nobody else opens windows
 #           on: when its in-hold check could not be read (clean=2) it is
 #           run once more alone, under bench (rerun_lock)
-#   bench : a measuring suite, the solo rerun, and every suite under
-#           E2E_LOCK=bench (built inside that hold)
+#   bench : a measuring suite, only in the bench host's measuring run
+#           (refused anywhere else), the solo rerun, and every suite
+#           under E2E_LOCK=bench (built inside that hold)
 #   heavy : only the build, which test-e2e-remote.sh takes itself
 #
 # Every hold is taken by its own ssh login, never inside another: bench
@@ -94,21 +95,22 @@ suite_until() {
 }
 
 # suite_lock SUITE: sets lock (bench-lock's mode and options) and run
-# (the command in the hold) for SUITE's first run; the key is the
-# suite's, marspot:e2e:SUITE
+# (the command in the hold) for SUITE's first run.  The key is the
+# suite's, marspot:e2e:SUITE, or marspot:e2e:bench-SUITE for a hold that
+# builds before it runs the suite.  A measuring suite outside the bench
+# host's measuring run (bin/_e2e-measure-host.sh) is refused, exit 2: it
+# would hold bench on a window host for the length of its reading
 suite_lock() {
-  local key
-  key="$(lock_key e2e "${1%.sh}")"
   run="bin/_bounded.sh $SUITE_TIMEOUT bin/$1"
+  if is_measurement "$1" && ((!${measure_run:-0})); then
+    echo "refusing to run $1 outside the bench host's measuring run" >&2
+    return 2
+  fi
   if [[ ${E2E_LOCK:-} == bench ]]; then
-    lock="bench --max-wait $MAX_WAIT $(suite_until "$1" "$BUILD_TIMEOUT") $key"
+    lock="bench --max-wait $MAX_WAIT $(suite_until "$1" "$BUILD_TIMEOUT") $(lock_key e2e "bench-${1%.sh}")"
     run="bin/_build_then.sh $BUILD_TIMEOUT $SUITE_TIMEOUT ${E2E_FEATURES:--} $1"
-  elif is_measurement "$1"; then
-    # built already; a reading taken next to other heavy work would only
-    # ever come back busy
-    lock="bench --max-wait $MAX_WAIT $(suite_until "$1") $key"
   else
-    lock="gui --max-wait $MAX_WAIT $(suite_until "$1") $key"
+    lock="gui --max-wait $MAX_WAIT $(suite_until "$1") $(lock_key e2e "${1%.sh}")"
   fi
 }
 
