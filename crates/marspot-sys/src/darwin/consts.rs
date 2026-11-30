@@ -93,6 +93,7 @@ pub const EVFILT_USER: i16 = -10;
 pub const EV_ADD: u16 = 0x1;
 pub const EV_ONESHOT: u16 = 0x10;
 pub const EV_CLEAR: u16 = 0x20;
+pub const EV_DELETE: u16 = 0x2;
 pub const NOTE_DELETE: u32 = 0x1;
 pub const NOTE_WRITE: u32 = 0x2;
 pub const NOTE_EXTEND: u32 = 0x4;
@@ -111,6 +112,7 @@ pub const RUSAGE_INFO_V4: c_int = 4;
 
 pub const CTL_KERN: c_int = 1;
 pub const KERN_ARGMAX: c_int = 8;
+pub const KERN_PROCARGS2: c_int = 49;
 pub const KERN_PROC: c_int = 14;
 pub const KERN_PROC_ALL: c_int = 0;
 

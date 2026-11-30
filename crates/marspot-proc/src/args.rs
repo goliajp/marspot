@@ -66,7 +66,6 @@ pub fn release_room() {
 /// Run `f` over `pid`'s raw `KERN_PROCARGS2` block, in a per-thread
 /// room that is mapped once and reused.
 fn with_procargs<T>(pid: i32, f: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
-    const KERN_PROCARGS2: marspot_sys::c_int = 49;
     let cap = argmax()?;
     ROOM.with(|cell| {
         let mut room = cell.borrow_mut();
@@ -74,7 +73,7 @@ fn with_procargs<T>(pid: i32, f: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
             *room = Some(Room::map(cap)?);
         }
         let room = room.as_ref()?;
-        let mut mib = [marspot_sys::CTL_KERN, KERN_PROCARGS2, pid];
+        let mut mib = [marspot_sys::CTL_KERN, marspot_sys::KERN_PROCARGS2, pid];
         let mut got: marspot_sys::size_t = room.len;
         // SAFETY: the kernel writes at most `got` bytes into the room.
         let r = unsafe {
