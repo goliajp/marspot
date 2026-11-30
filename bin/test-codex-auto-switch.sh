@@ -213,8 +213,13 @@ ok "the pane runs codex on P2, bound to thread $T"
 
 # a turn, so the thread is on disk and can be resumed in another home
 send_once "AUTO-SWITCH-MARK say something"
-for (( i = 0; i < 60; i++ )); do (( $(seen AUTO-SWITCH-MARK) > 0 )) && break; sleep 0.5; done
-(( $(seen AUTO-SWITCH-MARK) > 0 )) || fail "the prompt never showed"
+# the pasted draft shows the mark too, until enter clears it; only once the
+# model has the turn is the draft gone, so a sighting after that is the transcript
+for (( i = 0; i < 60; i++ )); do grep -qF AUTO-SWITCH-MARK "$SB/model-requests.log" 2>/dev/null && break; sleep 0.5; done
+grep -qF AUTO-SWITCH-MARK "$SB/model-requests.log" || fail "the prompt never reached the model"
+shown=0
+for (( i = 0; i < 60; i++ )); do (( $(seen AUTO-SWITCH-MARK) > 0 )) && { shown=1; break; }; sleep 0.5; done
+(( shown )) || fail "the prompt never showed"
 out="$(rpc "$H2" thread/goal/set "{\"threadId\":\"$T\",\"objective\":\"$GOAL\"}")" || fail "no goal set in P2's home: $out"
 got="$(rpc "$H2" thread/goal/get "{\"threadId\":\"$T\"}" | field 'r["result"]["goal"]["objective"]')"
 [[ "$got" == "$GOAL" ]] || fail "P2's home reads the goal as $got"

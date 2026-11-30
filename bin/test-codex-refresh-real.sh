@@ -196,9 +196,14 @@ ok "both panes run codex $OLD, each bound to its thread"
 for sid in "$P1" "$P2"; do
   send_once "$sid" "REFRESH-MARK-$sid say something"
 done
+# the pasted draft shows the mark too, until enter clears it; only once the
+# model has the turn is the draft gone, so a sighting after that is the transcript
 for sid in "$P1" "$P2"; do
-  for (( i = 0; i < 60; i++ )); do (( $(seen "$sid" "REFRESH-MARK-$sid") > 0 )) && break; sleep 0.5; done
-  (( $(seen "$sid" "REFRESH-MARK-$sid") > 0 )) || fail "pane $sid's prompt never showed"
+  for (( i = 0; i < 60; i++ )); do grep -qF "REFRESH-MARK-$sid" "$SB/model-requests.log" 2>/dev/null && break; sleep 0.5; done
+  grep -qF "REFRESH-MARK-$sid" "$SB/model-requests.log" || fail "pane $sid's prompt never reached the model"
+  shown=0
+  for (( i = 0; i < 60; i++ )); do (( $(seen "$sid" "REFRESH-MARK-$sid") > 0 )) && { shown=1; break; }; sleep 0.5; done
+  (( shown )) || fail "pane $sid's prompt never showed"
 done
 ok "each pane ran a turn"
 
