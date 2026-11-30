@@ -85,9 +85,12 @@ IDLE_SHELL="${IDLE_SHELL:-/bin/sh}"
 
 RUNLOG="$(dev_run_log measure-idle)"
 APPLOG="$MARSPOT_STATE_DIR/logs/marspot.log"
-SHELL_BIN="$ROOT/target/release/marspot-shell"
-CORE_BIN="$ROOT/target/release/marspot-core"
-SESSION_BIN="$ROOT/target/release/marspot-session"
+SHELL_BIN="$DEV_TARGET/marspot-shell"
+CORE_BIN="$DEV_TARGET/marspot-core"
+SESSION_BIN="$DEV_TARGET/marspot-session"
+# what the app's processes are run as, for the counters
+BIN_RE="$ROOT/target/(debug|release)"
+[[ -z ${MARSPOT_BENCH_BIN_DIR:-} ]] || BIN_RE="$MARSPOT_BENCH_BIN_DIR"
 
 fail() {
   echo "FAIL: $*"
@@ -154,7 +157,7 @@ sleep "$SETTLE"
 if [[ -n ${IDLE_READINGS:-} ]]; then
   "$ROOT/bin/_idle_wakeups.py" --label "marspot-dev $N panes${IDLE_SHADOWS:+ + $IDLE_SHADOWS shadow panes}${IDLE_WINDOW_STATE:+, window $IDLE_WINDOW_STATE}" --window "$WINDOW" \
     --readings "$IDLE_READINGS" ${IDLE_WAKEUP_BUDGET:+--budget "$IDLE_WAKEUP_BUDGET"} ${IDLE_JSON:+--json "$IDLE_JSON"} \
-    --pattern "$ROOT/target/(debug|release)/marspot(-shell|-core|-session)?( |\$)"
+    --pattern "$BIN_RE/marspot(-shell|-core|-session)?( |\$)"
   rc=$?
   echo "    lock: $(/usr/local/bin/bench-lock status 2>/dev/null | grep -c waiting) waiting"
   if [[ -n ${IDLE_RESIDENT:-} ]]; then
@@ -168,11 +171,11 @@ if [[ -n ${IDLE_READINGS:-} ]]; then
     sleep "${IDLE_RESIDENT_SETTLE:-20}"
     "$ROOT/bin/_idle_wakeups.py" --label "marspot-dev quit, $N sessions kept, the shell alone" --window "$WINDOW" \
       --readings "$IDLE_READINGS" --budget "${IDLE_RESIDENT_BUDGET:-0.4}" \
-      --pattern "$ROOT/target/(debug|release)/marspot-shell( |\$)"
+      --pattern "$BIN_RE/marspot-shell( |\$)"
     rc=$(both "$rc" $?)
     "$ROOT/bin/_idle_wakeups.py" --label "marspot-dev quit, $N sessions kept, shell and sessions" --window "$WINDOW" \
       --readings "$IDLE_READINGS" ${IDLE_WAKEUP_BUDGET:+--budget "$IDLE_WAKEUP_BUDGET"} \
-      --pattern "$ROOT/target/(debug|release)/marspot(-shell|-core|-session)?( |\$)"
+      --pattern "$BIN_RE/marspot(-shell|-core|-session)?( |\$)"
     rc=$(both "$rc" $?)
     # the kernel's own figure, the one Activity Monitor shows
     kib="$(python3 -c 'import ctypes, sys

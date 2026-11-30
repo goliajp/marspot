@@ -65,9 +65,9 @@ ITERM_PIDS="$MARSPOT_STATE_DIR/iterm.pids"
 # one frame for both: AppKit's bottom-left origin for marspot, iTerm2's
 # top-left bounds are derived from the screen height
 FX=40 FY=200 FW=1000 FH=1400
-SHELL_BIN="$ROOT/target/release/marspot-shell"
-CORE_BIN="$ROOT/target/release/marspot-core"
-SESSION_BIN="$ROOT/target/release/marspot-session"
+SHELL_BIN="$DEV_TARGET/marspot-shell"
+CORE_BIN="$DEV_TARGET/marspot-core"
+SESSION_BIN="$DEV_TARGET/marspot-session"
 ITERM_PATTERN='(iTerm\.app/Contents/|Application Support/iTerm2/[i]TermServer)'
 
 (( WINDOW > 0 && WINDOW % 64 == 0 )) || { echo "FAIL: ACTIVE_WINDOW=$WINDOW is not a multiple of 64"; exit 2; }

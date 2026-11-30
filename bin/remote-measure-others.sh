@@ -65,19 +65,15 @@ HOST="${HOST:-$(marspot_host bench "$REMOTE_NAME")}"
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
 REMOTE_DIR="work/$REMOTE_NAME"
-LOCK_LOCAL="/tmp/marspot-remote-measure.lock.d"
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 OUT_DIR="$ROOT/bench/remote-runs/measure-$TS"
 
 # ---- local lock ------------------------------------------------------
-if ! mkdir "$LOCK_LOCAL" 2>/dev/null; then
-  if [[ -f "$LOCK_LOCAL/pid" ]] && kill -0 "$(cat "$LOCK_LOCAL/pid")" 2>/dev/null; then
-    echo "remote-measure-others already running locally (pid $(cat "$LOCK_LOCAL/pid"))" >&2
-    exit 1
-  fi
-  rm -rf "$LOCK_LOCAL" && mkdir "$LOCK_LOCAL"
-fi
-echo "$$" > "$LOCK_LOCAL/pid"
+# the copy's, shared with every other job in it (bin/_copy-lock.sh)
+copy_lock_take "$LOCK_LOCAL" remote-measure-others || exit 1
 
 cleanup() {
   local rc=$?
@@ -140,7 +136,7 @@ if [[ -z "${REMOTE_MEAS_JSON:-}" ]]; then
   [[ -z "${MEASURE_WARP_VIA:-}" ]] || FWD+="export MEASURE_WARP_VIA=$(printf '%q' "$MEASURE_WARP_VIA"); "
   INNER="source ~/.cargo/env; cd ~/$REMOTE_DIR && export CARGO_TARGET_DIR=\$HOME/$REMOTE_DIR/target; $FWD
     /usr/local/bin/bench-lock bench --max-wait ${MARSPOT_BENCH_MAX_WAIT:-1200} \
-      $(lock_until "${MARSPOT_MEASURE_TIMEOUT:-3000}" measure-others "$REMOTE_NAME") \
+      $(lock_until "${MARSPOT_MEASURE_TIMEOUT:-3000}" measure-others "$REMOTE_NAME") $(lock_key measure others) \
       env MARSPOT_BENCH_LOCKED=1 caffeinate -dims bin/_bounded.sh ${MARSPOT_MEASURE_TIMEOUT:-3000} sh -c \
       'cargo build --release --bin marspot-shell --bin marspot-core --bin marspot-session >&2 \
         && exec bash bin/_remote-measure-others-runner.sh'"

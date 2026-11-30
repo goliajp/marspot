@@ -25,7 +25,7 @@ trap 'exit 1' HUP INT TERM
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/bin/_dev-sandbox.sh"
 
-BIN="$ROOT/target/release"
+BIN="$DEV_TARGET"
 APPLOG="$MARSPOT_STATE_DIR/logs/marspot.log"
 RUNLOG="$(dev_run_log test-presenting-footprint)"
 # 27 MiB measured presenting and at rest (2026-11-14, M4 Pro)

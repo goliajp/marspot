@@ -90,7 +90,7 @@ excluded_reason() {
 # failing, 3 a host too busy to read.
 is_measurement() {
   [[ $1 == test-idle-wakeups.sh || $1 == measure-idle-marspot.sh || $1 == test-awake-cost.sh \
-    || $1 == measure-active.sh ]]
+    || $1 == measure-active.sh || $1 == test-presenting-footprint.sh ]]
 }
 
 # Exit 3 from these means a measurement in them was read on a busy host

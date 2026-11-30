@@ -19,10 +19,24 @@ build_secs=$1 suite_secs=$2 features=$3 suite=$4
 bin/_bounded.sh "$build_secs" sh -c "cargo build --release ${features:+--features $features} \
   --bin marspot-shell --bin marspot-core --bin marspot-session && cargo build --release -p marspot-peer" 2>&1 | tail -2
 [[ ${PIPESTATUS[0]} == 0 ]] || { echo "FAIL: release build" >&2; exit 1; }
+bins=target/release
+# E2E_BENCH_RUN (the bench host): the suite launches copies under the
+# bench copy's run/<run-id>/, the only programs that host lets open a
+# window, and only while this hold lasts; the dir goes before the hold
+# is let go, also when the run is stopped
+if [[ ${E2E_BENCH_RUN:-} == 1 ]]; then
+  # shellcheck source=bin/_lib.sh
+  source "$ROOT/bin/_lib.sh"
+  trap 'exit 143' TERM INT HUP
+  trap bench_run_end EXIT
+  bench_run_begin
+  bins=$MARSPOT_BENCH_BIN_DIR
+  echo "==> the suite launches the copies in $MARSPOT_BENCH_RUN_DIR"
+fi
 # macOS assesses a freshly built executable on its first exec; pay that
 # before the suite's stopwatch starts.
 for b in marspot-shell marspot-core marspot-session; do
-  MARSPOT_NO_REDIRECT=1 "target/release/$b" --version >/dev/null 2>&1
+  MARSPOT_NO_REDIRECT=1 "$bins/$b" --version >/dev/null 2>&1
 done
 bin/_bounded.sh "$suite_secs" "bin/$suite"
 status=$?

@@ -12,6 +12,14 @@
 #
 # Call it once per run and keep the answer: the sync, the run and the
 # fetch-back have to reach the same machine, and a second pick may not.
+#
+# The pick never waits in the control plane's line (no --wait; that wait
+# is what `remote-sync auto --pick` does, for up to 30 minutes, and no
+# script of ours uses it) and is cut at 10 s.  It runs before the sync,
+# outside every job's own limit: a job's limit (bin/_bounded.sh on the
+# runner) and its --max-wait for the lock start only once the job is on
+# the runner, so no time spent choosing the runner is taken from them.
+# The queueing happens at the runner's bench lock instead.
 _MARSPOT_HOST_FALLBACK_test=mini2
 _MARSPOT_HOST_FALLBACK_gui=mini2
 _MARSPOT_HOST_FALLBACK_bench=mini3

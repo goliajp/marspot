@@ -80,6 +80,8 @@ source "$ROOT/bin/_lib.sh"
 # checkouts do not wait for each other; the copy is a full build tree on
 # both runners and is forgotten with `remote-sync <host> --name <it> --forget`
 NAME="${CI_REMOTE_NAME:-ci-marspot}"
+# picked before TIMEOUT starts, which counts only each job on its runner
+# (bin/_host.sh)
 MAC="${MAC:-$(marspot_host test "$NAME")}"
 LINUX="${LINUX:-lx64}"
 TIMEOUT="${CI_JOB_TIMEOUT:-3600}"
@@ -190,10 +192,10 @@ if (( clean )) && [[ "$GIT_SHA" == *-dirty ]]; then moved=1; clean=0; fi
 
 echo "==> macOS job on $MAC, Linux job on $LINUX"
 run_job "$MAC" mac 'export PATH=$HOME/.cargo/bin:/usr/local/bin:$PATH' \
-  "/usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(lock_until "$TIMEOUT" ci "$NAME")" > "$LOGS/mac.log" 2>&1 &
+  "/usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(lock_until "$TIMEOUT" ci "$NAME") $(lock_key ci remote-mac)" > "$LOGS/mac.log" 2>&1 &
 mac=$!
 run_job "$LINUX" linux 'source ~/.cargo/env' \
-  "/usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(lock_until "$TIMEOUT" ci "$NAME") nice -n 19" > "$LOGS/linux.log" 2>&1 &
+  "/usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(lock_until "$TIMEOUT" ci "$NAME") $(lock_key ci remote-linux) nice -n 19" > "$LOGS/linux.log" 2>&1 &
 linux=$!
 
 rc=0

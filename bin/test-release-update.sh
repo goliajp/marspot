@@ -77,7 +77,7 @@ if ! rj_wait_own "$MAX_WAIT"; then
 fi
 rc=0
 runner_job $((MAX_WAIT + 900)) /usr/local/bin/bench-lock gui --max-wait "$MAX_WAIT" \
-  "$(lock_until "$HOLD" release-update "$RUN_ID")" \
+  "$(lock_until "$HOLD" release-update "$RUN_ID")" $(lock_key release update-test) \
   /bin/bash "$TOOLS/_release-update-runner.sh" "$TOOLS" "$REMOTE" "$TAG" "$TAR" "$WINDOWS" "$GRID" || rc=$?
 ((rc != 76)) || echo "NOT STARTED: a job of ours took $HOST's lock beside this one; nothing was run" >&2
 exit "$rc"
