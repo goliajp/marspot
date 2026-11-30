@@ -40,6 +40,10 @@ pub struct Terms {
     pub credits_lapsed: f64,
     pub credited_unmet: f64,
     pub total: f64,
+    /// Not terms of J, and not in the digest: the weeks the windowed
+    /// accounts served, and the hours windowed panes were open.
+    pub used: f64,
+    pub pane_h: f64,
 }
 
 pub struct Price {
@@ -65,6 +69,14 @@ impl Price {
     fn at(&mut self, t: i64) -> &mut Terms {
         let k = week(t).min(self.weeks.len() - 1);
         &mut self.weeks[k]
+    }
+
+    /// What the windowed accounts served from `now` on, and the pane
+    /// hours open.
+    pub fn load(&mut self, now: i64, served: f64, pane_h: f64) {
+        let w = self.at(now);
+        w.used += served;
+        w.pane_h += pane_h;
     }
 
     /// The rewrite of switching `p` at `now`, weeks.

@@ -146,6 +146,8 @@ fn add(a: &mut Terms, b: &Terms) {
     a.credits_lapsed += b.credits_lapsed;
     a.credited_unmet += b.credited_unmet;
     a.total += b.total;
+    a.used += b.used;
+    a.pane_h += b.pane_h;
 }
 
 fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -> Outcome {

@@ -5,7 +5,7 @@
 //! reads them (an `acct` row alone names an account full) and renew at
 //! every renewal moment their readings name.  Each windowed pane is born
 //! on the account of its first `pane` row, or, where no row names one
-//! (generated lines), on the accounts in turn by pane number, and ends
+//! (generated lines), on account 0, which the run places at birth, and ends
 //! at its `end=1` row; its five-minute `use` cells are its turns, cut
 //! where a `turn state=rest` row says it rested; after a `boundary` row
 //! with `user=1` or `focus=1` it is attended until the next one says
@@ -72,14 +72,10 @@ pub fn read(text: &str) -> Result<Script, String> {
         .collect::<Vec<_>>();
     let mut hours = vec![[0.0f64; 2]; (end / 3600 + 1) as usize];
     let mut out = Vec::new();
-    let mut turn = 0;
     for (sid, p) in panes {
-        let Some((born, mut on, fable_main)) = p.born else { continue };
-        if on == 0 && !windowed.is_empty() {
-            on = windowed[turn % windowed.len()].id;
-            turn += 1;
-        }
-        if !windowed.iter().any(|a| a.id == on) {
+        // a pane no row places (generated lines) is placed by the run at birth
+        let Some((born, on, fable_main)) = p.born else { continue };
+        if on != 0 && !windowed.iter().any(|a| a.id == on) {
             continue;
         }
         let turns = turns(&p, start);

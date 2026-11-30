@@ -51,7 +51,8 @@ pub struct Turn {
 pub struct PaneScript {
     pub sid: u64,
     pub quota: Quota,
-    /// The account it is born on.
+    /// The account it is born on; 0: placed at birth as a new pane is
+    /// (`drive::today::Scene::place_new`), the same for every policy.
     pub on: u8,
     /// Its main model is Fable: refused where the window is spent;
     /// otherwise its Fable share falls to other models there.

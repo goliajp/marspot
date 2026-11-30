@@ -105,7 +105,7 @@ pub fn run(a: &Args) -> Result<String, String> {
     let o = sim::run(&cfg);
     let secs = t0.elapsed().as_secs_f64();
     let mut s = format!("policy={} world={name} seed={} weeks={} counted={} profile={}\n", a.policy.name(), a.seed, script.end as f64 / 604_800.0, o.weeks.len(), a.profile.word());
-    s.push_str("week\tlapse_w\tlapse_f\tlapse_w_chg\tlapse_f_chg\tunmet\tunmet_att\trefusals\trefusal_pts\tswitches\tswitch_pts\tcredits_pts\ttotal_pts\n");
+    s.push_str("week\tlapse_w\tlapse_f\tlapse_w_chg\tlapse_f_chg\tunmet\tunmet_att\trefusals\trefusal_pts\tswitches\tswitch_pts\tcredits_pts\ttotal_pts\tused_pts\tpanes\n");
     for (k, w) in o.weeks.iter().enumerate() {
         s.push_str(&row(&(k + warmup).to_string(), w));
     }
@@ -123,7 +123,7 @@ pub fn run(a: &Args) -> Result<String, String> {
 fn row(k: &str, w: &Terms) -> String {
     let p = |x: f64| format!("{:.3}", 100.0 * x);
     format!(
-        "{k}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        "{k}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{:.1}\n",
         p(w.lapse_w),
         p(w.lapse_f),
         p(w.lapse_w_charged),
@@ -135,6 +135,8 @@ fn row(k: &str, w: &Terms) -> String {
         w.switches,
         p(w.switch_cost),
         p(w.credits),
-        p(w.total)
+        p(w.total),
+        p(w.used),
+        w.pane_h / 168.0
     )
 }

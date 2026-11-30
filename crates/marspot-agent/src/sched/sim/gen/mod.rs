@@ -17,6 +17,7 @@ pub mod emit;
 pub mod fit;
 pub mod fit_more;
 pub mod generate;
+pub mod life;
 pub mod line;
 pub mod panes;
 pub mod rng;

@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 use super::line::{Rec, records};
 use super::panes::{HOUR, Pane, SNAPSHOT, busy_hours, panes};
+use super::life::Lives;
 use super::sample::{Empirical, HOURS_OF_WEEK, Rates, hour_of_week};
 
 /// How a group's panes use their accounts in a busy hour.
@@ -29,8 +30,9 @@ pub struct Group {
     pub initial_left: Vec<Option<f64>>,
     /// New panes per hour, by hour of the week.
     pub births: Rates,
-    /// Lifetimes of panes born and closed inside the trace, seconds.
-    pub lives: Empirical,
+    /// Pane lifetimes, the panes still open at the end counted as
+    /// lower bounds; a group with no pane ended takes its agent's.
+    pub lives: Lives,
     pub turns: Empirical,
     pub rests: Empirical,
     pub usage: Usage,
@@ -92,7 +94,11 @@ pub fn fit(text: &str) -> Option<Fit> {
     for p in all.values() {
         by_group.entry((p.agent.clone(), p.proj.clone().unwrap_or_else(|| "-".into()))).or_default().push(p);
     }
-    let mut groups: Vec<Group> = by_group.into_iter().map(|((agent, proj), ps)| group(agent, proj, &ps, (start, end), attend_lines)).collect();
+    let mut groups: Vec<Group> = by_group.iter().map(|((agent, proj), ps)| group(agent.clone(), proj.clone(), ps, (start, end), attend_lines)).collect();
+    for g in groups.iter_mut().filter(|g| g.lives.ended() == 0) {
+        let all: Vec<(f64, bool)> = by_group.iter().filter(|(k, _)| k.0 == g.agent).flat_map(|(_, ps)| lives(ps, start, end)).collect();
+        g.lives = Lives::fit(&all);
+    }
     super::fit_more::helpers(&recs, &all, &mut groups);
     Some(Fit { start, end, groups, accounts: super::fit_more::accounts(&recs), growth: 0.0, attend_lines })
 }
@@ -100,7 +106,6 @@ pub fn fit(text: &str) -> Option<Fit> {
 fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), attend_lines: bool) -> Group {
     let born = |p: &&&Pane| p.first > start + SNAPSHOT;
     let initial_left = ps.iter().filter(|p| !born(p)).map(|p| p.ended(end).map(|e| (e - start) as f64)).collect();
-    let lives = ps.iter().filter(born).filter_map(|p| p.ended(end).map(|e| (e - p.first) as f64)).collect();
     let mut events = [0.0; HOURS_OF_WEEK];
     for p in ps.iter().filter(born) {
         events[hour_of_week(p.first)] += 1.0;
@@ -111,7 +116,7 @@ fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), at
     Group {
         initial_left,
         births: Rates::fit(&events, &watched(start, end)),
-        lives: Empirical::new(lives),
+        lives: Lives::fit(&lives(ps, start, end)),
         turns: Empirical::new(ps.iter().flat_map(|p| p.turns.iter().map(|(a, b)| (b - a) as f64)).collect()),
         rests: Empirical::new(ps.iter().flat_map(|p| p.rests.iter().copied()).collect()),
         usage,
@@ -126,6 +131,20 @@ fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), at
         agent,
         proj,
     }
+}
+
+/// Each pane's time seen and whether it ended: from its birth, or from
+/// the trace's start for a pane already open then.
+fn lives(ps: &[&Pane], start: i64, end: i64) -> Vec<(f64, bool)> {
+    ps.iter()
+        .map(|p| {
+            let from = if p.first > start + SNAPSHOT { p.first } else { start };
+            match p.ended(end) {
+                Some(e) => ((e - from) as f64, true),
+                None => ((end - from) as f64, false),
+            }
+        })
+        .collect()
 }
 
 /// Hours of each hour of the week inside [start, end).

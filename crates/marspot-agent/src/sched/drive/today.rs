@@ -140,6 +140,14 @@ impl Scene {
         Some(base(self.loads(None), kind))
     }
 
+    /// Where a pane not yet on any account goes: the order of a pane that
+    /// has to move, from nowhere (`Kind::New`), with the must-move horizon,
+    /// under the waste rule; `None` when no account takes it.
+    pub fn place_new(&self, mover: Mover, moves_day: usize) -> Option<u8> {
+        let inputs = Inputs { accounts: self.accounts.clone(), b_f: self.b_f, b_n: self.b_n, kappa: Some(KAPPA_FABLE), loads: self.loads(None), mover, here: 0, kind: Kind::New { horizon_h: MUST_LAST_H } };
+        inputs.decide_by(&self.plan, Rule::waste(moves_day)).map(|x| x.0)
+    }
+
     /// The decision about pane `i` with `moves_day` resting moves already
     /// counted today; a resting move is where the panes judged after it
     /// see it.

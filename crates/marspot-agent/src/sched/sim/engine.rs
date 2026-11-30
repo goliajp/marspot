@@ -6,6 +6,7 @@
 //! one second.
 
 use super::fleet::{self, asked};
+use super::obs;
 use super::policy::{self, Act, Driver};
 use super::price::Price;
 use super::r#gen::rng::Stream;
@@ -16,7 +17,8 @@ mod accounts;
 use crate::quota::Class;
 use crate::quota::replay::Why;
 use crate::quota::speed::default_rate;
-use crate::sched::drive::clock;
+use crate::quota::choose::Mover;
+use crate::sched::drive::{clock, today};
 
 /// The dense driver's tick, and the grid a sparse wake is rounded up to.
 pub const TICK_S: i64 = 2;
@@ -179,6 +181,9 @@ impl Run<'_> {
     }
 
     fn born(&mut self, k: usize, t: i64) {
+        if self.cfg.script.panes[k].on == 0 {
+            self.place(k, t);
+        }
         let st = &mut self.st;
         let p = &mut st.panes[k];
         p.alive = true;
@@ -194,6 +199,29 @@ impl Run<'_> {
         }
         self.drv.seen.seen(t, p.sid);
         st.born(k);
+    }
+
+    /// A new pane's account: where today's rule places a pane from
+    /// nowhere, on the accounts as last read (as the script starts them
+    /// before the first reading); with no account taking it, the one with
+    /// the most week left.
+    fn place(&mut self, k: usize, t: i64) {
+        let st = &mut self.st;
+        let mut feed = self.drv.seen.feed.clone();
+        if feed.quants.is_empty() {
+            feed.quants = st.windowed.iter().map(|a| a.read(t, [0.0; 2])).collect();
+            feed.at = t;
+        }
+        let scene = obs::scene(st, &feed, t, false);
+        let p = &st.panes[k];
+        let class = if p.fable_main { Class::Restricted } else { Class::Plain };
+        let (f, n, _) = default_rate(class);
+        let mover = Mover { class: today::class_of(class, f), rate: f + n, tokens: Some(p.ctx), fable: Some(f) };
+        let day = st.day_moves.iter().filter(|at| clock::within(t, **at, clock::DAY_S)).count();
+        let best = || st.windowed.iter().filter(|a| !a.lost).max_by(|a, b| a.w.total_cmp(&b.w).then(b.id.cmp(&a.id))).map(|a| a.id);
+        if let Some(to) = scene.place_new(mover, day).or_else(best) {
+            st.panes[k].on = to;
+        }
     }
 
     fn start_turn(&mut self, k: usize, i: usize, t: i64) {

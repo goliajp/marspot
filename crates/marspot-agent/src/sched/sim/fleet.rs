@@ -121,9 +121,14 @@ pub fn advance(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
             short_att += (rate[0] + rate[1]) * dt_h * (1.0 - give[j]);
         }
     }
+    let mut served = 0.0;
     for (j, a) in st.windowed.iter_mut().enumerate() {
+        let w = a.w;
         a.take(draw[j][0] * dt_h * give[j], draw[j][1] * dt_h * give[j]);
+        served += w - a.w;
     }
+    let open = st.live.iter().filter(|k| st.panes[**k].quota == Quota::Window).count();
+    price.load(st.now, served, open as f64 * dt_h);
     price.short(st.now, t1, short, short_att);
     st.now = t1;
 }
