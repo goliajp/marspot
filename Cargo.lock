@@ -156,9 +156,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
 
 [[package]]
+name = "madcawl-compositor"
+version = "0.0.1"
+source = "git+https://github.com/goliajp/madcawl?rev=0f37da4dff4d0fa5c4c73042d22e04badd62ed5e#0f37da4dff4d0fa5c4c73042d22e04badd62ed5e"
+dependencies = [
+ "madcawl-wire",
+]
+
+[[package]]
 name = "madcawl-wire"
 version = "0.0.1"
-source = "git+https://github.com/goliajp/madcawl?rev=69e2425c48ad79528f5ad7204ad463f3a2f4037e#69e2425c48ad79528f5ad7204ad463f3a2f4037e"
+source = "git+https://github.com/goliajp/madcawl?rev=0f37da4dff4d0fa5c4c73042d22e04badd62ed5e#0f37da4dff4d0fa5c4c73042d22e04badd62ed5e"
 
 [[package]]
 name = "marspot"
@@ -171,6 +179,7 @@ dependencies = [
  "foreign-types",
  "golia-ui-core",
  "libc",
+ "madcawl-compositor",
  "madcawl-wire",
  "marspot-adapters",
  "marspot-agent",

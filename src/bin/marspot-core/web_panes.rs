@@ -1,5 +1,5 @@
 //! Web panes in the core: opening one (the sandbox's dev seam for now),
-//! taking what its connection thread published, handing its picture to
+//! taking what the compositor thread published, handing its picture to
 //! the frame and telling it when that frame has finished.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,7 +92,7 @@ impl CoreApp {
         true
     }
 
-    /// The connection thread of web pane `id` published something.
+    /// The compositor thread published something for web pane `id`.
     pub(super) fn web_pane_note(&mut self, id: u64) {
         for w in self.windows.iter_mut() {
             for p in w.panes.iter_mut() {

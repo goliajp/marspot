@@ -133,7 +133,14 @@ marspot-agent = { path = "crates/marspot-agent" }
 # must decode the same bytes, so a second copy written here would be a
 # second implementation of one trust boundary.  Pinned to a commit so a
 # clean checkout builds the same thing.
-madcawl-wire = { version = "0.0.1", git = "https://github.com/goliajp/madcawl", rev = "69e2425c48ad79528f5ad7204ad463f3a2f4037e" }
+madcawl-wire = { version = "0.0.1", git = "https://github.com/goliajp/madcawl", rev = "0f37da4dff4d0fa5c4c73042d22e04badd62ed5e" }
+# madcawl's compositor: a checked display list from shared memory drawn
+# into a Metal texture, through the Objective-C runtime with no crate in
+# between.  It is the other half of the display list format above, and
+# the checks it makes before drawing are the trust boundary to a page's
+# content process; a second compositor written here would be a second
+# implementation of that boundary.  Same commit as madcawl-wire.
+madcawl-compositor = { version = "0.0.1", git = "https://github.com/goliajp/madcawl", rev = "0f37da4dff4d0fa5c4c73042d22e04badd62ed5e" }
 libc = "0.2"
 objc2 = "0.6"
 # 0.3 framework crates dropped the "all" feature — the defaults now

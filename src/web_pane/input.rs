@@ -1,5 +1,5 @@
 //! What the person does to a web pane, on its way from the main thread
-//! to the connection thread, and what the page says back.  The main
+//! to the compositor thread, and what the page says back.  The main
 //! thread queues input and wakes the thread; the queue is bounded, a
 //! scroll joins the scroll before it and a pointer move replaces the
 //! move before it, so a fast wheel or a busy pointer cannot grow it.
@@ -67,7 +67,7 @@ pub struct KeyOut {
     pub repeat: bool,
 }
 
-/// One thing for the connection thread to send.
+/// One thing for the compositor thread to send.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Out {
     /// Hundredths of a CSS px, and when the first wheel event in it came
