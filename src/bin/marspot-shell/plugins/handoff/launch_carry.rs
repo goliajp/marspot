@@ -5,15 +5,23 @@
 //! Looking for a file can block (a network volume), so on the main
 //! thread the line goes into the run with a placeholder where the flags
 //! go, and the run's first step waits for a thread that looks for the
-//! files and writes the line.
+//! files and writes the line (`launch_check.rs`).  Past [`LOOK_WAIT`]
+//! the run goes on with the flags that need no look and the files found
+//! so far; a line too long to type is never started.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
-use super::io::{loaded, off_main, on_main, persist, spawn};
+use super::check;
+use super::io::{loaded, off_main, on_main, persist};
 use super::{Agent, now, of, of_now, started};
 use crate::plugins::handoff::launch_line;
-use crate::plugins::pty_op::{Job, PtyCommand, PtyOp, Step, StepKind};
+use crate::plugins::pty_op::{Job, MAX_PAYLOAD, PtyCommand, PtyOp, Step, StepKind};
+
+/// How long a start waits for its files to be looked for; under the
+/// wait step's own 30 s, which would fail the run.
+const LOOK_WAIT: Duration = Duration::from_secs(25);
 
 /// Where the flags go on a line not written yet; a plain word, so it
 /// is typed as it is.
@@ -68,14 +76,14 @@ fn resolve(from: u64, sid: u64, agent: Agent, cwd: Option<&str>) -> Vec<String> 
     words
 }
 
-fn names_file(flag: &str, value: &str) -> bool {
+pub(super) fn names_file(flag: &str, value: &str) -> bool {
     matches!(flag, "--append-system-prompt-file" | "--system-prompt-file") || (flag == "--mcp-config" && !value.trim_start().starts_with('{'))
 }
 
 /// Whether the file `flag value` names is gone; false for a flag that
 /// names none, or a relative path with no directory to look in.  May
 /// block.
-fn gone(sid: u64, flag: &str, value: &str, cwd: Option<&str>) -> bool {
+pub(super) fn gone(sid: u64, flag: &str, value: &str, cwd: Option<&str>) -> bool {
     let path = match (Path::new(value).is_absolute(), cwd) {
         (true, _) => Some(PathBuf::from(value)),
         (false, Some(d)) => Some(Path::new(d).join(value)),
@@ -118,6 +126,30 @@ fn rendered(words: &[String]) -> String {
     line.strip_prefix('x').and_then(|l| l.strip_suffix('\r')).unwrap_or_default().to_string()
 }
 
+fn mark() -> String {
+    format!(" {MARK}")
+}
+
+/// `line` with `words` where its placeholder is.
+pub(super) fn with(line: &str, words: &[String]) -> String {
+    line.replacen(&mark(), &rendered(words), 1)
+}
+
+/// As [`with`], or without any flags when that is too long to type.
+pub(super) fn fit(sid: u64, line: &str, words: &[String]) -> String {
+    let full = with(line, words);
+    if full.len() <= MAX_PAYLOAD {
+        return full;
+    }
+    marspot::lx_warn!("launch_flags.too_long", &format!("pane {sid}: the line with its flags is {} B, over {MAX_PAYLOAD} B; started without them", full.len()));
+    with(line, &[])
+}
+
+/// The pairs of `words` that name no file to look for.
+pub(super) fn no_look(words: &[String]) -> Vec<String> {
+    words.chunks(2).filter(|p| !names_file(&p[0], p.get(1).map_or("", String::as_str))).flatten().cloned().collect()
+}
+
 impl Carry {
     /// The words to put where the flags go: the flags, or the
     /// placeholder [`Carry::op`] replaces.
@@ -130,28 +162,40 @@ impl Carry {
     }
 
     /// `op`, whose line holds the placeholder when the flags are not
-    /// known yet, made to wait first for the line with them in.
-    pub(crate) fn op(self, mut op: PtyOp) -> PtyOp {
-        if self.words.is_some() {
-            return op;
+    /// known yet, made to wait first for the line with them in.  None
+    /// when a line it types is too long, or a placeholder is wanted and
+    /// none of its lines holds one: decided before anything runs, so a
+    /// running agent is never stopped for a start that cannot be typed.
+    pub(crate) fn op(self, mut op: PtyOp) -> Option<PtyOp> {
+        let longest = op.steps.iter().filter_map(|s| match &s.kind {
+            StepKind::Send(b) => Some(b.len()),
+            _ => None,
+        });
+        if let Some(n) = longest.max().filter(|n| *n > MAX_PAYLOAD) {
+            marspot::lx_warn!("launch_flags.too_long", &format!("pane {}: a line of {n} B, over {MAX_PAYLOAD} B; {} not started", self.sid, op.name));
+            return None;
         }
-        let mark = format!(" {MARK}");
-        let Some((i, line)) = op.steps.iter().enumerate().find_map(|(i, s)| match &s.kind {
+        if self.words.is_some() {
+            return Some(op);
+        }
+        let mark = mark();
+        let (i, line) = op.steps.iter().enumerate().find_map(|(i, s)| match &s.kind {
             StepKind::Send(b) => String::from_utf8(b.clone()).ok().filter(|l| l.contains(&mark)).map(|l| (i, l)),
             _ => None,
-        }) else {
-            return op;
-        };
-        let job = Job::new();
-        op.steps[i].kind = StepKind::SendJob { job: Arc::clone(&job), unready: line.replacen(&mark, "", 1).into_bytes() };
+        })?;
+        // the record in memory bounds every line the look can write
+        let record = of_now(self.from, self.agent);
+        if let Some(n) = record.as_deref().map(|r| with(&line, r).len()).filter(|n| *n > MAX_PAYLOAD) {
+            marspot::lx_warn!("launch_flags.too_long", &format!("pane {}: the line with its flags is {n} B, over {MAX_PAYLOAD} B; {} not started", self.sid, op.name));
+            return None;
+        }
+        let unready = fit(self.sid, &line, &record.as_deref().map(no_look).unwrap_or_default());
+        let job = Job::until(Instant::now() + LOOK_WAIT);
+        op.steps[i].kind = StepKind::SendJob { job: Arc::clone(&job), unready: unready.into_bytes() };
         op.steps.insert(0, Step::await_job(Arc::clone(&job)).named("carried_flags"));
         let Carry { from, sid, agent, cwd, .. } = self;
-        let look = move || {
-            let words = resolve(from, sid, agent, cwd.as_deref());
-            job.finish(Ok(Some(line.replacen(&mark, &rendered(&words), 1))));
-        };
-        spawn(look);
-        op
+        check::look(from, sid, agent, cwd, job, line);
+        Some(op)
     }
 }
 

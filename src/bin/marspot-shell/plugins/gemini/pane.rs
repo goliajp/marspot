@@ -218,7 +218,7 @@ pub(super) fn profile_switch_op(
         .in_dir(pane.cwd.clone())
         .clear_screen_first(true)
         .to_bytes()?;
-    Some(flags.op(
+    flags.op(
         pty_op::PtyOp::new("gemini.profile_switch")
             .hold_screen(true)
             .badge(format!("→ P{profile}"))
@@ -232,7 +232,7 @@ pub(super) fn profile_switch_op(
                 pty_op::Step::await_process(pane.shell_pid, looks_like_gemini)
                     .timeout(Duration::from_secs(20)),
             ),
-    ))
+    )
 }
 
 #[cfg(test)]

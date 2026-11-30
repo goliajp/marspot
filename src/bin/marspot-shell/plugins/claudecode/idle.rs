@@ -418,7 +418,7 @@ pub(super) fn reclaim_op(
     if let Some(id) = claude {
         op = op.step(pty_op::Step::terminate(id, libc::SIGTERM).escalate_after(Duration::from_secs(3), libc::SIGKILL));
     }
-    Some(flags.op(
+    flags.op(
         op.step(pty_op::Step::await_user().named(RECLAIM_PARK_LABEL))
             // Between parking and the user coming back, the session can
             // return by other means — a second wake armed on the same
@@ -442,7 +442,7 @@ pub(super) fn reclaim_op(
             )
             // Their sentence back where they left it.
             .step(pty_op::Step::restore_composer(held)),
-    ))
+    )
 }
 
 /// How much output counts as "it has drawn its first frame".

@@ -205,7 +205,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
         }
         None => Ok(()),
     });
-    Some(flags.op(
+    flags.op(
         PtyOp::new("handoff.switch")
             .hold_screen(true)
             .badge(format!("→ {}", target_name(to, to_profile)))
@@ -252,7 +252,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
             // The handover has gone; their half-written line comes
             // back to the new agent's composer, unsent.
             .step(Step::restore_composer(held)),
-    ))
+    )
 }
 
 #[cfg(test)]

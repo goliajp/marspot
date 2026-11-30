@@ -190,7 +190,7 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
         let wait = crate::plugins::peerbus::moving::RELEASE_WAIT + Duration::from_secs(10);
         op = op.step(pty_op::Step::call(gone).named(RELEASE_CLOCK)).step(pty_op::Step::await_job(job).timeout(wait).named(RELEASED));
     }
-    Some(flags.op(
+    flags.op(
         op.shell_line(pane.shell_pid, line, "resume")
             .step(
                 pty_op::Step::await_quiet(Duration::from_millis(1500))
@@ -204,7 +204,7 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
             )
             .step(pty_op::Step::await_process(pane.shell_pid, looks_like_codex).timeout(Duration::from_secs(5)))
             .step(pty_op::Step::restore_composer(carry.held)),
-    ))
+    )
 }
 
 /// What codex is told before it is signalled: Ctrl-C, twice, in one

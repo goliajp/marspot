@@ -42,7 +42,7 @@ pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot::pidtree::ProcId) -> O
     let launch = Launch { resume: Resume::New, model: model.as_deref(), flags: &words };
     let line = launch_line::agent_command(agent, Path::new(&home), &launch)?.in_dir(Some(k.cwd.clone())).to_bytes()?;
     let (pid, from, looks) = (shell.pid, cold::started(shell), looks_like(agent));
-    Some(flags.op(
+    flags.op(
         pty_op::PtyOp::new("kept.keep_open")
             .step(pty_op::Step::stop_if_process(pid, looks))
             .step(pty_op::Step::await_shell(pid).timeout(Duration::from_secs(5)))
@@ -50,5 +50,5 @@ pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot::pidtree::ProcId) -> O
             .step(pty_op::Step::untouched(from, SystemTime::now() + Duration::from_secs(60)))
             .step(pty_op::Step::send(line).named("start").at_shell(pid))
             .step(pty_op::Step::await_process(pid, looks).timeout(Duration::from_secs(30))),
-    ))
+    )
 }

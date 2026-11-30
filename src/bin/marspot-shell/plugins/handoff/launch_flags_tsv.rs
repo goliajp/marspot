@@ -90,7 +90,7 @@ pub(crate) fn decode(text: &str) -> Vec<Row> {
             "left" => {
                 // only pairs the row above holds, taken out of it whole
                 if let Some(r) = rows.iter_mut().rev().find(|r| r.sid == sid && r.agent == agent)
-                    && words.len() % 2 == 0
+                    && words.len().is_multiple_of(2)
                     && minus(&r.words, &words).len() + words.len() == r.words.len()
                 {
                     r.left_out = words;

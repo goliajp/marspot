@@ -37,6 +37,8 @@ mod tsv;
 pub(crate) use tsv::{decode, encode, minus};
 #[path = "launch_carry.rs"]
 mod carry;
+#[path = "launch_check.rs"]
+mod check;
 pub(crate) use carry::{for_pane, for_start};
 
 /// Rows kept at most: well above the session cap times the agents.

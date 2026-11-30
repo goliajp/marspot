@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1043"  # carried launch flags: a kept pane opened again keeps them as its own; a start without a gone file is remembered across an execv
+shell   = "0.7.1044"  # carried launch flags: a hung file check delays only the file flags, one check per pane, a line too long is never started
 core    = "0.12.841"  # marspot-term: short_label drops release-stage words (tests only in core)
 session = "0.11.506"  # marspot-term: short_label drops release-stage words (not used by session)

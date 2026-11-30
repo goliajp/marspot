@@ -10,9 +10,9 @@ impl OpRunner {
             Some(text) => self.send(host, step, text.into_bytes()),
             None => {
                 let sid = host.shelld_session_id();
-                let why = format!("pane {sid}: the line was not made in time; typing it without what it waited on");
+                let why = format!("pane {sid}: the line was not made in time; typing it with what was ready");
                 host.log(LogLevel::Warn, &format!("{}.line_unready", self.op.name), &why);
-                self.send(host, step, unready)
+                self.send(host, step, job.partial().map_or(unready, String::into_bytes))
             }
         }
     }

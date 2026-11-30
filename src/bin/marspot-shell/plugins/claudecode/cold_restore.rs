@@ -261,7 +261,7 @@ pub(super) fn cold_restore_op(sid: u64, uuid: &str, config_dir: Option<&str>, sh
     let pid = shell.pid;
     let claude = || pty_op::Step::stop_if_process(pid, looks_like_claudecode);
     let from = record::started(shell);
-    Some(flags.op(
+    flags.op(
         pty_op::PtyOp::new(OP_NAME)
             .hold_screen(true)
             .step(claude())
@@ -278,5 +278,5 @@ pub(super) fn cold_restore_op(sid: u64, uuid: &str, config_dir: Option<&str>, sh
                     .or_composer()
                     .named("first_frame"),
             ),
-    ))
+    )
 }

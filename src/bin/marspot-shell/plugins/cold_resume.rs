@@ -245,7 +245,7 @@ pub(crate) fn restore_op(kind: Kind, row: &LastSession, shell: ProcId) -> Option
     let line = launch_line::agent_command(kind.agent, Path::new(&row.home), &launch)?.in_dir(row.cwd.clone()).clear_screen_first(true).to_bytes()?;
     let (pid, looks) = (shell.pid, kind.looks_like);
     let from = cold::started(shell);
-    Some(flags.op(
+    flags.op(
         pty_op::PtyOp::new(kind.op_name)
             .hold_screen(true)
             .step(pty_op::Step::stop_if_process(pid, looks))
@@ -256,7 +256,7 @@ pub(crate) fn restore_op(kind: Kind, row: &LastSession, shell: ProcId) -> Option
             .step(pty_op::Step::await_process(pid, looks).timeout(Duration::from_secs(20)))
             .step(pty_op::Step::watch_process(pid, looks))
             .step(pty_op::Step::await_quiet(Duration::from_millis(1500)).after_bytes(2048).timeout(Duration::from_secs(30)).or_drawn_late().named("first_frame")),
-    ))
+    )
 }
 
 #[cfg(test)]

@@ -14,12 +14,21 @@ pub(crate) fn on_main() -> bool {
 
 /// Run `f` here, or on a thread of its own when this is the main thread.
 pub(crate) fn off_main(f: impl FnOnce() + Send + 'static) {
-    if on_main() { spawn(f) } else { f() }
+    if on_main() {
+        spawn(f);
+    } else {
+        f();
+    }
 }
 
-pub(crate) fn spawn(f: impl FnOnce() + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new().name("l1-launch-flags".into()).spawn(f) {
-        marspot::lx_warn!("launch_flags.no_thread", &e.to_string());
+/// Whether the thread started.
+pub(crate) fn spawn(f: impl FnOnce() + Send + 'static) -> bool {
+    match std::thread::Builder::new().name("l1-launch-flags".into()).spawn(f) {
+        Ok(_) => true,
+        Err(e) => {
+            marspot::lx_warn!("launch_flags.no_thread", &e.to_string());
+            false
+        }
     }
 }
 

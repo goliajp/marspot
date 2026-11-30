@@ -240,7 +240,7 @@ pub(super) fn cold_restore_op(row: &LastThread, model: Option<&str>, shell: Proc
     let pid = shell.pid;
     let codex = || pty_op::Step::stop_if_process(pid, looks_like_codex);
     let from = cold::started(shell);
-    Some(flags.op(
+    flags.op(
         pty_op::PtyOp::new(OP_NAME)
             .hold_screen(true)
             .step(codex())
@@ -259,7 +259,7 @@ pub(super) fn cold_restore_op(row: &LastThread, model: Option<&str>, shell: Proc
                     .or_drawn_late()
                     .named("first_frame"),
             ),
-    ))
+    )
 }
 
 #[cfg(test)]

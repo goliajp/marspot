@@ -160,7 +160,7 @@ pub(super) fn profile_cycle_op(
                 .named("stop_background"),
         );
     }
-    Some(flags.op(
+    flags.op(
         // Same guard as the reclaim's: a claude that replaced the one
         // taken down would get the resume line typed into its prompt.
         op.shell_line_unless(shell_pid, line, "resume", pty_op::Step::stop_if_process(shell_pid, looks_like_claudecode))
@@ -218,7 +218,7 @@ pub(super) fn profile_cycle_op(
             // the run ends there -- a pane with someone mid-thought in
             // it does not also need to be told the quota came back.
             .step(pty_op::Step::restore_composer(held)),
-    ))
+    )
 }
 
 /// Build the badge right-click menu rows: one "switch to Px" per

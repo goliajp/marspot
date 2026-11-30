@@ -11,7 +11,7 @@ use marspot_term::test_env::{EnvGuard, TempDir};
 use super::carry::{Carry, MARK, append};
 use super::*;
 use crate::observe::tests::{entry, row};
-use crate::plugins::pty_op::{PtyCommand, PtyOp, Step, StepKind};
+use crate::plugins::pty_op::{Job, PtyCommand, PtyOp, Step, StepKind};
 
 fn w(s: &str) -> Vec<String> {
     s.split_whitespace().map(String::from).collect()
@@ -164,7 +164,7 @@ fn a_start_built_on_the_main_thread_waits_for_the_file_check() {
     let carry = Carry::later(53, Agent::Claude, None);
     assert_eq!(carry.words(), [MARK]);
     let line = carry.append(PtyCommand::new("claude").arg("--resume").arg("u-1")).to_bytes().unwrap();
-    let op = carry.op(PtyOp::new("t.start").step(Step::settle(Duration::from_millis(1)).named("before")).shell_line(4200, line, "start"));
+    let op = carry.op(PtyOp::new("t.start").step(Step::settle(Duration::from_millis(1)).named("before")).shell_line(4200, line, "start")).expect("an op");
     assert_eq!(op.steps[0].label, "carried_flags");
     let StepKind::AwaitJob(waited) = &op.steps[0].kind else { panic!("the first step waits") };
     let at = op.index_of("start").unwrap();
@@ -178,4 +178,89 @@ fn a_start_built_on_the_main_thread_waits_for_the_file_check() {
     }
     let want = append(PtyCommand::new("claude").arg("--resume").arg("u-1"), &["--append-system-prompt-file".into(), role.display().to_string()]).to_bytes().unwrap();
     assert_eq!(job.text().unwrap().into_bytes(), want, "the file that is there, not {gone}");
+}
+
+/// The line `cmd` and its flags type, as a start built on the main
+/// thread writes it with the placeholder, and its run.
+fn later_op(sid: u64) -> PtyOp {
+    let carry = Carry::later(sid, Agent::Claude, None);
+    let line = carry.append(PtyCommand::new("claude")).to_bytes().unwrap();
+    carry.op(PtyOp::new("t.start").shell_line(4200, line, "start")).expect("an op")
+}
+
+fn job_of(op: &PtyOp) -> (Arc<Job>, String) {
+    let StepKind::SendJob { job, unready } = &op.steps[op.index_of("start").unwrap()].kind else { panic!("the line is the job's") };
+    (Arc::clone(job), String::from_utf8(unready.clone()).unwrap())
+}
+
+/// A look for files that hangs (a dead network volume) is one thread
+/// for the pane: a second start waits on it.  Each start is offered its
+/// line with the flags that need no look while the file is not looked
+/// for, and gets the whole line once the look is done.
+#[test]
+fn one_look_for_files_runs_per_pane_and_a_start_waiting_on_it_has_the_other_flags() {
+    let dir = TempDir::new("flags-one-look");
+    let mut env = EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", dir.join("state"));
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(55)).unwrap();
+    let role = dir.join("role.md");
+    std::fs::write(&role, "x").unwrap();
+    let flags = vec!["--append-system-prompt-file".to_string(), role.display().to_string(), "--add-dir".into(), "/w/lib".into()];
+    give(55, Agent::Claude, flags.clone());
+
+    let hold = super::check::tests::HOLD.lock().unwrap();
+    let (a, b) = (later_op(55), later_op(55));
+    assert_eq!(super::check::tests::running(), vec![(55, 2)], "one look, two starts waiting on it");
+    let ((ja, unready), (jb, _)) = (job_of(&a), job_of(&b));
+    assert_eq!(unready, "claude --add-dir /w/lib\r", "past the wait: only the file not looked for is out");
+    let end = Instant::now() + Duration::from_secs(10);
+    while ja.partial().is_none() {
+        assert!(Instant::now() < end, "never offered a line");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(ja.partial().unwrap(), "claude --add-dir /w/lib\r");
+    assert!(ja.poll().is_none() && jb.poll().is_none(), "the look hangs");
+    drop(hold);
+
+    let want = String::from_utf8(append(PtyCommand::new("claude"), &flags).to_bytes().unwrap()).unwrap();
+    for j in [&ja, &jb] {
+        while j.text().is_none() {
+            assert!(Instant::now() < end, "the look never finished");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(j.text().unwrap(), want);
+    }
+    while !super::check::tests::running().is_empty() {
+        assert!(Instant::now() < end, "the look never ended");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// A start whose line would be over what one write may type is not
+/// made at all, also when `$'...'` makes a control character four
+/// bytes; nor is one wanting a placeholder that its run has nowhere.
+#[test]
+fn a_start_too_long_to_type_or_without_its_placeholder_is_not_made() {
+    let dir = TempDir::new("flags-too-long");
+    let mut env = EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", dir.join("state"));
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(56)).unwrap();
+    let start = |sid| {
+        let carry = for_start(Some(sid), Agent::Claude, None);
+        let line = carry.append(PtyCommand::new("claude")).to_bytes().unwrap();
+        carry.op(PtyOp::new("t.start").shell_line(4200, line, "start"))
+    };
+    give(56, Agent::Claude, vec!["--append-system-prompt".into(), "x".repeat(30_000)]);
+    assert!(start(56).is_some(), "30 KB fits");
+    give(56, Agent::Claude, vec!["--append-system-prompt".into(), "\u{1}".repeat(20_000)]);
+    assert!(start(56).is_none(), "20 000 control characters are 80 KB typed");
+
+    let role = dir.join("role.md").display().to_string();
+    give(56, Agent::Claude, vec!["--append-system-prompt-file".into(), role, "--append-system-prompt".into(), "y".repeat(70_000)]);
+    let carry = Carry::later(56, Agent::Claude, None);
+    let line = carry.append(PtyCommand::new("claude")).to_bytes().unwrap();
+    assert!(carry.op(PtyOp::new("t.start").shell_line(4200, line, "start")).is_none(), "the record bounds the line");
+
+    let carry = Carry::later(56, Agent::Claude, None);
+    assert!(carry.op(PtyOp::new("t.start").shell_line(4200, b"claude\r".to_vec(), "start")).is_none(), "no placeholder to fill");
 }
