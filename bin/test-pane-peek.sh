@@ -102,6 +102,9 @@ STEPS=(
   until:go-panel click:helpers-mark wait:800 click:helpers-view
 )
 SCRIPT="$(IFS=';'; echo "${STEPS[*]}")"
+# the strip of helpers under the parent would take rows and give them
+# back as helpers come and go, a SIGWINCH each: viewing alone is judged here
+printf 'appearance.helper_strip = false\n' > "$SD/settings.toml"
 env SHELL=/bin/zsh MARSPOT_SESSION_BIN="$BIN/marspot-session" MARSPOT_DEV_PANELS="$SCRIPT" \
   nohup "$CLI" > "$(dev_run_log pane-peek)" 2>&1 < /dev/null &
 dev_record_pid $!
