@@ -8,13 +8,15 @@
 //! and the standing plan re-timed otherwise, the switches the executor
 //! watches.  `classes` is level 1 as a pass drives it.  `notices` is what
 //! the plan has to know of the executor's notices.  `refusals` keeps the
-//! refusals a plan is judged by.  Nothing here reads a file, starts a thread or keeps a clock: a caller passes
+//! refusals a plan is judged by.  `today` is today's rule as a pass
+//! drives it.  Nothing here reads a file, starts a thread or keeps a clock: a caller passes
 //! the time in, and asks `due` when it next has to.
 
 pub mod classes;
 pub mod notices;
 pub mod planner;
 pub mod refusals;
+pub mod today;
 pub mod watch;
 
 pub use planner::{Cadence, Planner, Ran};
@@ -36,6 +38,8 @@ pub struct Obs<'a> {
     pub outside: &'a [u64],
     /// The digest a full search records; `None`: the digest of `input`.
     pub digest: Option<u64>,
+    /// The scene today's rule reads; the planner reads `input`.
+    pub today: Option<&'a today::Scene>,
 }
 
 /// What one pass decided.
@@ -47,6 +51,8 @@ pub struct Actions {
     pub log: Vec<(&'static str, String)>,
     /// The pass ran a full search.
     pub searched: bool,
+    /// Panes to move now: pane, account, why (today's rule).
+    pub moves: Vec<(u64, u8, crate::quota::replay::Why)>,
 }
 
 /// A scheduling policy as a pass drives it.

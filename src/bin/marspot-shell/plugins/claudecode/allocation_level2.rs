@@ -115,7 +115,7 @@ impl PanePlan {
         let mut b = build(a, snap, view, forecast, class, &self.drive.standing, &limits, self.focus);
         self.calibrate(&mut b, now, &mut log);
         let input = Input { accounts: &b.accounts, panes: &b.panes, young: b.young, window_full: KAPPA_FABLE, pi: b.pi, fleet_left: b.fleet_left, notices_left: limits.notices_per_hour, stale_feed: b.stale_feed, limits };
-        let obs = Obs { now, input: &input, refused, offers: offers_digest(&class.0), outside: &b.outside, digest: None };
+        let obs = Obs { now, input: &input, refused, offers: offers_digest(&class.0), outside: &b.outside, digest: None, today: None };
         #[cfg(test)]
         if let Some(f) = self.frames.as_mut() {
             f.push(due_tests::Frame::of(&obs));

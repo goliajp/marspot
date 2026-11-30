@@ -161,7 +161,7 @@ pub(super) fn step(pl: &mut Planner, (lim, pricing): (super::Limits, super::loop
     }
     let b = if shell { [bias, short] } else { [bias, bias] };
     with_input(read, panes, now, b, f, (lim, pricing), |i, outside| {
-        let obs = Obs { now, input: i, refused, offers: 0, outside, digest: Some(now as u64) };
+        let obs = Obs { now, input: i, refused, offers: 0, outside, digest: Some(now as u64), today: None };
         drive::Policy::step(pl, &obs, &mut Actions::default());
     });
 }
