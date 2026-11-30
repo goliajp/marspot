@@ -116,7 +116,7 @@ impl Driver {
             // while the feed stays as stale as it was, a check only adds
             // to the window's ask
             let stale = self.seen.feed.stale(g);
-            if self.cal_stale != Some(stale) || !self.planner.accrue(g, &asked) {
+            if self.cal_stale != Some(stale) || !self.planner.accrue(g, &quants, &asked) {
                 if let (_, Some(l)) = self.planner.calibrate(g, &quants, &asked, stale) {
                     self.log.push((g, "sched.calib", l));
                 }
