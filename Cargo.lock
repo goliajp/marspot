@@ -170,7 +170,7 @@ source = "git+https://github.com/goliajp/madcawl?rev=0f37da4dff4d0fa5c4c73042d22
 
 [[package]]
 name = "marspot"
-version = "0.22.1"
+version = "0.22.2"
 dependencies = [
  "block2",
  "core-foundation",
