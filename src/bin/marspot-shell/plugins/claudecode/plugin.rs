@@ -96,6 +96,7 @@ impl Plugin for ClaudecodePlugin {
         if !self.initialised {
             return;
         }
+        crate::plugins::handoff::launch_flags::note(&crate::observe::shared().latest(), crate::plugins::handoff::Agent::Claude, super::pane_claude);
         // Where a tick's time went, so an overshoot names its own
         // cause.  33 of them in one day, up to 1.6 s, with nothing
         // logged around them (2026-09-27) — this hook runs on the

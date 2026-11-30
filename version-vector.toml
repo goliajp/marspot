@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1040"  # marspot-term: short_label drops release-stage words (gem3f, not gem3fp)
+shell   = "0.7.1041"  # an agent's prompt, MCP and directory flags are passed again on every restart marspot does in its pane
 core    = "0.12.841"  # marspot-term: short_label drops release-stage words (tests only in core)
 session = "0.11.506"  # marspot-term: short_label drops release-stage words (not used by session)

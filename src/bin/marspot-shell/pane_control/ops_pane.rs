@@ -115,6 +115,7 @@ pub(super) fn open_within(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Dura
 
 fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: bool) -> Result<Value, Reject> {
     let asked = open_parent(ctx, a)?;
+    let flags = super::ops_keep::flags::on_open(a)?;
     conn.need_caps(CAP_SHADOWS)?;
     if a.new_window {
         conn.need_caps(CAP_NEW_WINDOW)?;
@@ -156,6 +157,7 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
     };
     gate.record(sid, shadow_parent);
     drop(gate);
+    super::ops_keep::flags::opened(sid, flags);
     if let Some(n) = &a.name {
         super::ops_name::give(sid, Some(n)).map_err(|r| Reject::new(r.code, format!("pane {sid} opened; {}", r.message)))?;
     }

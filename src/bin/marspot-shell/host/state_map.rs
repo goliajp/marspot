@@ -146,6 +146,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("kept-panes.tsv", UserConfig, "marspot_term::kept_panes (L1 pane.keep and pane.close, the keeper; L2 a close the user answered)", "16 rows", true),
     e("kept-panes.lock", Runtime, "marspot_term::kept_panes", "lock", true),
     e("kept-panes-pending.tsv", Draft, "the keeper (binds of reopened kept panes not written yet); L2 reads it", "16 rows", true),
+    e("pane-flags.tsv", Draft, "L1 handoff::launch_flags (the flags an agent is started again with, per pane: read from its argv or given by pane.keep and pane.open)", "256 rows", true),
     e("pane-state-clock.tsv", Draft, "L1 pane_status", "one row per pane", true),
     e("autorun.tsv", UserConfig, "L1 cli_socket (autorun switch)", "one row per directory", true),
     e("system-theme", Derived, "marspot_term::system_theme (L1)", "one word", true),

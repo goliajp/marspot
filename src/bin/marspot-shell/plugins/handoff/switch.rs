@@ -69,10 +69,16 @@ fn resumable(ledger: &Ledger, to: Agent, to_home: &Path, shell_cwd: Option<&str>
 
 /// The line that starts `to`.  `gemini_model` is what the gemini
 /// session being resumed was set to when the pane left it.
+#[cfg(test)]
 fn command(to: Agent, to_home: &Path, resume: Option<&str>, gemini_model: Option<&str>) -> Option<Vec<u8>> {
+    command_with(to, to_home, resume, gemini_model, &[])
+}
+
+/// As [`command`], with the flags the pane keeps for `to`.
+fn command_with(to: Agent, to_home: &Path, resume: Option<&str>, gemini_model: Option<&str>, flags: &[String]) -> Option<Vec<u8>> {
     let resume = resume.map_or(launch_line::Resume::New, launch_line::Resume::Id);
     let model = launch_line::model_for(to, to_home, resume, gemini_model);
-    let l = launch_line::Launch { resume, model: model.as_deref(), flags: &[] };
+    let l = launch_line::Launch { resume, model: model.as_deref(), flags };
     launch_line::agent_command(to, to_home, &l)?.clear_screen_first(true).to_bytes()
 }
 
@@ -160,7 +166,8 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
     let resume = resumable(&ledger, to, &to_home, shell_cwd);
     let gemini_model =
         resume.as_deref().filter(|_| to == Agent::Gemini).and_then(|id| carried::gemini_model(&dir, sid, id));
-    let line = command(to, &to_home, resume.as_deref(), gemini_model.as_deref())?;
+    let flags = super::launch_flags::for_start(Some(sid), to, leaving.cwd.as_deref());
+    let line = command_with(to, &to_home, resume.as_deref(), gemini_model.as_deref(), &flags)?;
 
     // What the person was typing, carried across the switch.
 

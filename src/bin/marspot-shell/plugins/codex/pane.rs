@@ -168,6 +168,7 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
     if let Some(m) = &carry.model {
         cmd = cmd.arg("-m").arg(m.clone());
     }
+    let cmd = crate::plugins::handoff::launch_flags::add_for_shell(cmd, pane.shell_pid, crate::plugins::handoff::Agent::Codex, cwd.as_deref());
     let line = cmd.in_dir(cwd).clear_screen_first(true).to_bytes()?;
     let mut op = pty_op::PtyOp::new(name).hold_screen(true).badge(badge);
     if !carry.taken {

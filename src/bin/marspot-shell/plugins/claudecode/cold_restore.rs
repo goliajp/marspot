@@ -256,7 +256,7 @@ pub(super) fn cold_restore_op(uuid: &str, config_dir: Option<&str>, shell: pidtr
     if let Some(effort) = &choice.effort {
         cmd = cmd.arg("--effort").arg(effort.clone());
     }
-    let line = cmd.to_bytes()?;
+    let line = crate::plugins::handoff::launch_flags::add_for_shell(cmd, shell.pid, crate::plugins::handoff::Agent::Claude, project_dir).to_bytes()?;
     let pid = shell.pid;
     let claude = || pty_op::Step::stop_if_process(pid, looks_like_claudecode);
     let from = record::started(shell);

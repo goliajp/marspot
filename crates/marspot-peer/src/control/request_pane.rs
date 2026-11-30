@@ -16,6 +16,39 @@ pub struct OpenArgs {
     pub command: Option<String>,
     /// The name it is given as it opens.
     pub name: Option<String>,
+    /// The agent `flags` are for: the one marspot starts in this pane
+    /// again (an account switch, a restore) gets them.  None with flags:
+    /// the agent `command` starts.
+    pub agent: Option<super::AgentKind>,
+    pub flags: Vec<String>,
+}
+
+/// Most words of a pane's launch flags.
+pub const MAX_FLAG_WORDS: usize = 32;
+/// Longest one of them: a whole appended system prompt fits.
+pub const MAX_FLAG_BYTES: usize = 16 * 1024;
+
+/// `flags`: an array of words, each one line with no tab.  The shell
+/// decides which flags are allowed.
+pub(super) fn flags(a: &Args) -> Result<Option<Vec<String>>, Reject> {
+    let Some(v) = a.0.get("flags").filter(|v| !matches!(v, crate::json::Value::Null)) else { return Ok(None) };
+    let words: Vec<String> = v.arr().iter().filter_map(crate::json::Value::str).map(String::from).collect();
+    if !matches!(v, crate::json::Value::Arr(_)) || words.len() != v.arr().len() {
+        return Err(bad("`flags` is an array of strings: the agent's flags and their values, one word each"));
+    }
+    flags_ok(&words).map_err(bad)?;
+    Ok(Some(words))
+}
+
+/// Whether `words` can be a pane's launch flags; the reason when not.
+pub fn flags_ok(words: &[String]) -> Result<(), String> {
+    if words.len() > MAX_FLAG_WORDS {
+        return Err(format!("at most {MAX_FLAG_WORDS} words of flags"));
+    }
+    if words.iter().any(|w| w.is_empty() || w.len() > MAX_FLAG_BYTES || w.contains(['\t', '\n', '\r', '\0'])) {
+        return Err(format!("each flag word is 1 to {MAX_FLAG_BYTES} bytes on one line, with no tab"));
+    }
+    Ok(())
 }
 
 /// `name` checked as a pane name.
@@ -45,13 +78,20 @@ pub struct KeepArgs {
     /// None: picked as for a helper.
     pub profile: Option<u8>,
     pub model: Option<String>,
+    /// The flags its agent is started with when the pane is opened
+    /// again; None: those it runs with now.
+    pub flags: Option<Vec<String>>,
+}
+
+pub(super) fn agent(a: &Args) -> Result<Option<super::AgentKind>, Reject> {
+    match a.str("agent")? {
+        None => Ok(None),
+        Some(s) => Ok(Some(super::AgentKind::parse(&s).ok_or_else(|| bad("`agent` is one of claude, codex, gemini, kimi"))?)),
+    }
 }
 
 pub(super) fn keep(a: &Args) -> Result<Op, Reject> {
-    let agent = match a.str("agent")? {
-        None => None,
-        Some(s) => Some(super::AgentKind::parse(&s).ok_or_else(|| bad("`agent` is one of claude, codex, gemini, kimi"))?),
-    };
+    let agent = agent(a)?;
     let profile = match a.uint("profile")? {
         None => None,
         Some(n @ 0..=255) => Some(n as u8),
@@ -62,10 +102,11 @@ pub(super) fn keep(a: &Args) -> Result<Op, Reject> {
         return Err(bad("`model` is one word of letters, digits and - . _ / [ ]"));
     }
     let off = a.bool("off", false)?;
-    if off && (agent.is_some() || profile.is_some() || model.is_some()) {
-        return Err(bad("`off` takes no agent, profile or model"));
+    let flags = flags(a)?;
+    if off && (agent.is_some() || profile.is_some() || model.is_some() || flags.is_some()) {
+        return Err(bad("`off` takes no agent, profile, model or flags"));
     }
-    Ok(Op::Keep(KeepArgs { target: a.target()?, off, agent, profile, model }))
+    Ok(Op::Keep(KeepArgs { target: a.target()?, off, agent, profile, model, flags }))
 }
 
 pub(super) fn keep_json(k: &KeepArgs) -> Vec<(String, crate::json::Value)> {
@@ -79,5 +120,12 @@ pub(super) fn keep_json(k: &KeepArgs) -> Vec<(String, crate::json::Value)> {
     if let Some(m) = &k.model {
         v.push(("model".into(), m.as_str().into()));
     }
+    if let Some(f) = &k.flags {
+        v.push(("flags".into(), flags_json(f)));
+    }
     v
+}
+
+pub(super) fn flags_json(words: &[String]) -> crate::json::Value {
+    crate::json::Value::Arr(words.iter().map(|w| w.as_str().into()).collect())
 }

@@ -16,7 +16,12 @@ pub(super) fn open(a: &Args) -> Result<Op, Reject> {
         rows: a.size("rows", 40)?,
         command: a.str("command")?,
         name: a.str("name")?.map(super::pane::checked).transpose()?,
+        agent: super::pane::agent(a)?,
+        flags: super::pane::flags(a)?.unwrap_or_default(),
     };
+    if o.agent.is_some() && o.flags.is_empty() {
+        return Err(bad("`agent` goes with `flags`: the agent they are for"));
+    }
     if new_window && (o.shadow || o.parent.is_some()) {
         return Err(bad("a pane in a new window is not a shadow and has no `parent`"));
     }

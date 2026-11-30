@@ -7,6 +7,7 @@ mod codex_stop;
 pub(crate) use codex_stop::running_turn;
 mod gemini;
 mod kimi;
+pub(crate) mod launch_flags;
 pub(crate) mod launch_line;
 pub(crate) mod history;
 pub(crate) use marspot_peer::json;

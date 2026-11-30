@@ -21,7 +21,7 @@ use crate::plugins::usage::for_helpers::{self, Pick, Want};
 #[path = "parent_class.rs"]
 pub(super) mod parent_class;
 #[path = "modes.rs"]
-pub(super) mod modes;
+pub(crate) mod modes;
 pub(super) use modes::by_result;
 
 pub(super) fn agent_of(k: AgentKind) -> Agent {

@@ -37,7 +37,8 @@ pub(super) fn start_op(k: &Kept, shell: marspot::pidtree::ProcId) -> Option<pty_
         },
     };
     let model = k.model.clone().or_else(|| launch_line::model_for(agent, &home, Resume::New, None));
-    let launch = Launch { resume: Resume::New, model: model.as_deref(), flags: &[] };
+    let flags = handoff::launch_flags::for_start(k.sid, agent, Some(&k.cwd));
+    let launch = Launch { resume: Resume::New, model: model.as_deref(), flags: &flags };
     let line = launch_line::agent_command(agent, Path::new(&home), &launch)?.in_dir(Some(k.cwd.clone())).to_bytes()?;
     let (pid, from, looks) = (shell.pid, cold::started(shell), looks_like(agent));
     Some(

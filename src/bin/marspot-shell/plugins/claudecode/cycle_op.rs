@@ -109,6 +109,7 @@ pub(super) fn profile_cycle_op(
     if let Some(effort) = &choice.effort {
         cmd = cmd.arg("--effort").arg(effort.clone());
     }
+    cmd = crate::plugins::handoff::launch_flags::add_for_shell(cmd, shell_pid, crate::plugins::handoff::Agent::Claude, project_dir);
     // The sentence goes in as claude's own argument, not as typing.
     //
     // It used to be pasted into the composer and followed by a

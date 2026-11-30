@@ -386,7 +386,7 @@ pub(super) fn reclaim_op(
     if let Some(effort) = &choice.effort {
         cmd = cmd.arg("--effort").arg(effort.clone());
     }
-    let line = cmd.to_bytes()?;
+    let line = crate::plugins::handoff::launch_flags::add_for_shell(cmd, shell_pid, crate::plugins::handoff::Agent::Claude, project_dir).to_bytes()?;
     // Reclaiming parks claude and brings it back later. Anything the
     // person had typed and not sent lives in the process being parked,
     // so it is read now and handed back when the new one has painted.
