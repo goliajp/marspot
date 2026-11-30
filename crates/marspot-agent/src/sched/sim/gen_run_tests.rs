@@ -56,8 +56,8 @@ fn sched_sim_a_generated_world_reads_back_as_a_script() {
     let s = script(w, Some(&made_up_fit()), 1, 1).unwrap();
     assert_eq!(s.windowed.iter().map(|a| a.id).collect::<Vec<_>>(), vec![1, 2]);
     assert!(s.panes.len() >= 4);
-    // generated pane lines name no account: the panes take them in turn
-    assert!(s.panes.iter().any(|p| p.on == 1) && s.panes.iter().any(|p| p.on == 2));
+    // generated pane lines name no account: a run places each at birth
+    assert!(s.panes.iter().all(|p| p.on == 0));
     assert!(s.panes.iter().any(|p| p.turns.iter().any(|t| t.attended)), "attend lines reach the turns");
     assert!(script(w, None, 1, 1).is_err(), "a generated world needs a fit");
     assert!(!script(world("old").unwrap(), None, 1, 1).unwrap().panes.is_empty());
