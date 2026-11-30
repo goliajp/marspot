@@ -75,7 +75,8 @@ expected_secs() {
     # wait for the lock included as above
     test-helper-strip.sh) echo 455 ;;
     test-pane-control.sh) echo 55 ;;
-    test-pane-peek.sh) echo 56 ;;
+    # its gui hold in bench-lock's log, one passing run of 2026-11-30
+    test-pane-peek.sh) echo 49 ;;
     test-agent-control.sh) echo 507 ;;
     test-codex-thread-locks.sh) echo 71 ;;
   esac
