@@ -60,8 +60,14 @@ pub fn full(standing: &mut Standing, input: &Input, digest: u64, now: i64) -> Pa
 /// The standing structure re-timed; `None` when it no longer holds and
 /// a full search is due.
 pub fn retime(standing: &mut Standing, input: &Input, now: i64) -> Option<Pass> {
+    retimed(standing, input, now).ok()
+}
+
+/// The standing structure re-timed, or, when it no longer holds, the
+/// switches the attempt ended: a full search that follows reports them.
+pub fn retimed(standing: &mut Standing, input: &Input, now: i64) -> Result<Pass, Ended> {
     let (timed, ended) = timed(standing, input, now, true);
-    let plan = timed?;
+    let Some(plan) = timed else { return Err(ended) };
     standing.retime(&plan, now);
-    Some(Pass { plan, verdict: None, ended })
+    Ok(Pass { plan, verdict: None, ended })
 }

@@ -3,17 +3,18 @@
 //! Each pass checks the pane speeds against what the accounts read
 //! (`calibrate`, the factor in force scales the speeds the caller hands
 //! in), then runs a full search or re-times the standing plan (`pass`):
-//! as the live scheduler does, a full search when a trigger is due
-//! (`Cadence::Triggers`), or a full search on the hour, after a refusal
-//! and on the first pass (`Cadence::Hourly`, the closed loop's plain
-//! planner).  The switches the executor watches and the committed
-//! switches a pass ended come out as log lines and watches.
+//! as the live scheduler does, a full search when a trigger is due or
+//! the standing structure no longer holds (`Cadence::Triggers`), or a
+//! full search on the hour, after a refusal and on the first pass
+//! (`Cadence::Hourly`, the closed loop's plain planner).  The switches
+//! the executor watches and the committed switches a pass ended come
+//! out as log lines and watches.
 
 use crate::quota::Quant;
 use crate::sched::calib::Calib;
 use crate::sched::level2::exec::Deadlines;
 use crate::sched::level2::pass::{self, Pass};
-use crate::sched::level2::standing::Standing;
+use crate::sched::level2::standing::{Ended, Standing};
 use crate::sched::level2::trigger::{Now, Triggers, Why};
 use crate::sched::level2::{Input, Pane};
 
@@ -47,7 +48,7 @@ pub struct Planner {
 }
 
 /// One pass: why it searched, if it did, the standing plan's id before
-/// it, and what it planned (`None`: nothing to re-time).
+/// it, and what it planned (`None`: the hourly planner had nothing to do).
 pub struct Ran {
     pub due: Option<Why>,
     pub prev: u64,
@@ -93,17 +94,25 @@ impl Planner {
         let mut counted: Vec<u64> = i.panes.iter().map(|p| p.sid).collect();
         marspot_sort::all(&mut counted);
         let n = Now { at: now, accounts: &quants, high: &high, counted: &counted, offers: obs.offers, refused: obs.refused, ended: self.ended_last, outside: obs.outside };
-        let due = self.triggers.due(&n);
-        let done = match due {
-            Some(_) => {
-                let r = pass::full(&mut self.standing, i, d(), now);
-                self.triggers.searched(&n, &r.plan.empty.iter().map(|e| e[1]).collect::<Vec<_>>(), r.plan.cuts.get(1).copied().unwrap_or(1.0));
-                Some(r)
+        let mut due = self.triggers.due(&n);
+        let mut before = Ended::default();
+        if due.is_none() {
+            match pass::retimed(&mut self.standing, i, now) {
+                Ok(r) => {
+                    self.ended_last = !r.ended.cancelled.is_empty() || !r.ended.missed.is_empty();
+                    return Ran { due, prev, done: Some(r) };
+                }
+                // searched now: without a plan the executor watches nothing
+                Err(ended) => (due, before) = (Some(Why::Unheld), ended),
             }
-            None => pass::retime(&mut self.standing, i, now),
-        };
-        self.ended_last = done.as_ref().is_some_and(|r| !r.ended.cancelled.is_empty() || !r.ended.missed.is_empty());
-        Ran { due, prev, done }
+        }
+        let mut r = pass::full(&mut self.standing, i, d(), now);
+        self.triggers.searched(&n, &r.plan.empty.iter().map(|e| e[1]).collect::<Vec<_>>(), r.plan.cuts.get(1).copied().unwrap_or(1.0));
+        before.cancelled.append(&mut r.ended.cancelled);
+        before.missed.append(&mut r.ended.missed);
+        r.ended = before;
+        self.ended_last = !r.ended.cancelled.is_empty() || !r.ended.missed.is_empty();
+        Ran { due, prev, done: Some(r) }
     }
 
     /// The switches the executor watches after `ran`; deadlines that
@@ -153,7 +162,10 @@ impl Policy for Planner {
     /// closing, the triggers' own moments (`Triggers::wakes`); the next
     /// hour for the hourly planner.  A caller that passes at events and
     /// at these moments searches at the same moments and logs the same
-    /// lines as one passing every few seconds; its watch list may differ.
+    /// lines as one passing every few seconds, except where the standing
+    /// structure stops holding as the grid moves with the clock: no
+    /// moment here names that, and the next pass searches; its watch
+    /// list may differ.
     fn due(&self) -> Option<i64> {
         if self.cadence == Cadence::Hourly {
             return Some(self.at - self.at.rem_euclid(3600) + 3600);

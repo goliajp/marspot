@@ -35,3 +35,29 @@ fn sched_drive_hourly_planner_plans_first_on_the_hour_and_after_a_refusal() {
     assert!(t.wants(1800, false), "as the shell drives it, every pass");
     assert_eq!(t.due(), None, "no committed switch to wake for");
 }
+
+#[test]
+fn sched_drive_a_standing_structure_that_stops_holding_is_searched_in_the_same_pass() {
+    use crate::sched::level2::tests::{acct, input, pane};
+    use crate::sched::level2::{Account, Pane};
+    use crate::sched::level2::trigger::Why;
+    let a = [acct(1, 0.02, 0.0, 100.0), acct(2, 0.6, 0.0, 120.0)];
+    let mut p = [pane(10, 1, false, 0.0, 0.006), pane(11, 1, false, 0.0, 0.002), pane(12, 1, false, 0.0, 0.004)];
+    let now = 1_800_000_000;
+    fn at(planner: &mut Planner, a: &[Account], p: &[Pane], now: i64) -> Ran {
+        planner.pass(&Obs { now, input: &input(a, p), refused: false, offers: 0, outside: &[], digest: Some(1) })
+    }
+    let mut planner = Planner::default();
+    let first = at(&mut planner, &a, &p, now);
+    assert_eq!(first.due, Some(Why::First));
+    let s = planner.standing.switches.first().copied().expect("the plan moves a pane");
+    assert!(s.order == 0 && s.open_at > now + 10, "{s:?}");
+    // the pane left its account on its own inside the minute: no trigger
+    // is due, and the standing structure no longer holds
+    let k = p.iter().position(|x| x.sid == s.sid).expect("the pane");
+    p[k].on = 2;
+    let ran = at(&mut planner, &a, &p, now + 10);
+    assert_eq!(ran.due, Some(Why::Unheld));
+    assert!(ran.done.is_some(), "a full search ran");
+    assert!(!planner.standing.switches.iter().any(|x| x.sid == s.sid && x.from == 1), "{:?}", planner.standing.switches);
+}

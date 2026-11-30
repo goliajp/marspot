@@ -1,7 +1,13 @@
 //! The planner as the made-up day drives it, passed every two seconds
-//! as the shell's scan does and passed only at the day's scans and at
-//! the moments `due` names: both search at the same moments and log the
-//! same lines.
+//! as the shell's scan does and passed only at the day's scans, at the
+//! moments `due` names and at the ticks the standing structure stopped
+//! holding: both search at the same moments and log the same lines.
+//!
+//! The structure stops holding as the grid moves with the clock (a
+//! keeper's latest moment leaving the horizon, a switch no longer in
+//! time), at a tick no moment of `due` names; the pass that finds it
+//! searches at once.  The shell passes every two seconds and finds it
+//! within one; the sparse driver takes those ticks from the dense one.
 //!
 //! The day's scans (a minute apart) are the events.  Between two of
 //! them the planner's input moves only with the clock: hours to a
@@ -10,20 +16,24 @@
 //! clock as well, and each re-time rounds them again and carries the
 //! last pass's gains: the switches watched depend on how often the plan
 //! was re-timed.  At the sparse driver's passes the two watch lists
-//! differ, by count, in the number of switches (the structure stopped
-//! holding at a tick no moment names), in a switch's exemption, by a
-//! second in a moment, and in a carried gain; those counts are recorded.
+//! differ, by count, in the number of switches, in a switch's
+//! exemption, by a second in a moment, and in a carried gain; those
+//! counts are recorded.
 
 use std::collections::HashMap;
 
-use marspot_agent::sched::drive::{Actions, Obs, Planner, Policy, Watch};
+use marspot_agent::sched::drive::{Obs, Planner, Policy, Watch};
+use marspot_agent::sched::level2::trigger::Why;
 use marspot_agent::sched::level2::{Account, Input, Limits, Pane};
 
 /// The shell's scan interval, seconds.
 const TICK_S: i64 = 2;
 /// The watch lists' differences at the sparse driver's passes, recorded:
-/// switches, exemption, a moment, a gain.
-const WATCH_DIFFERS: [usize; 4] = [1, 1, 153, 105];
+/// switches, exemption, a moment, a gain.  No pass differs in its
+/// switches: a structure that stops holding is searched in the pass that
+/// finds it, by both drivers at the same tick, so neither is left
+/// watching nothing while the other watches a plan.
+const WATCH_DIFFERS: [usize; 4] = [0, 1, 220, 0];
 
 /// What one scan handed the planner, owned.
 pub(super) struct Frame {
@@ -73,6 +83,8 @@ struct Driven {
     planner: Planner,
     said: Vec<Said>,
     watched: HashMap<i64, Vec<Watch>>,
+    /// The passes that searched because the standing structure stopped holding.
+    unheld: Vec<i64>,
 }
 
 impl Driven {
@@ -80,12 +92,18 @@ impl Driven {
         let (accounts, panes) = f.moved(t);
         let input = Input { accounts: &accounts, panes: &panes, young: f.young, window_full: f.window_full, pi: f.pi, fleet_left: f.fleet_left, notices_left: f.notices_left, stale_feed: f.stale_feed, limits: f.limits };
         let obs = Obs { now: t, input: &input, refused: f.refused && t == f.at, offers: f.offers, outside: &f.outside, digest: None };
-        let mut a = Actions::default();
-        self.planner.step(&obs, &mut a);
-        if a.searched || !a.log.is_empty() {
-            self.said.push((t, a.searched, a.log));
+        // the pass as `Policy::step` runs it, with the reason it searched
+        let ran = self.planner.pass(&obs);
+        let mut log = Vec::new();
+        let watch = self.planner.watch(&ran, &input, t, &mut log);
+        Planner::ended_lines(&ran, &mut log);
+        if ran.due == Some(Why::Unheld) {
+            self.unheld.push(t);
         }
-        self.watched.insert(t, a.watch);
+        if ran.due.is_some() || !log.is_empty() {
+            self.said.push((t, ran.due.is_some(), log));
+        }
+        self.watched.insert(t, watch);
     }
 }
 
@@ -95,9 +113,9 @@ fn frame_at(frames: &[Frame], t: i64) -> &Frame {
     &frames[k - 1]
 }
 
-/// Passes at the scans and at the first tick on or after each moment
-/// `due` names, as the shell would see it.
-fn sparse(frames: &[Frame], start: i64, end: i64) -> Driven {
+/// Passes at the scans, at the first tick on or after each moment `due`
+/// names, as the shell would see it, and at the ticks in `unheld`.
+fn sparse(frames: &[Frame], start: i64, end: i64, unheld: &[i64]) -> Driven {
     let mut d = Driven::default();
     let (mut t, mut k) = (start, 0);
     while t <= end {
@@ -106,7 +124,8 @@ fn sparse(frames: &[Frame], start: i64, end: i64) -> Driven {
             k += 1;
         }
         let due = d.planner.due().map(|x| start + (x - start + TICK_S - 1).div_euclid(TICK_S) * TICK_S);
-        t = frames.get(k).map(|f| f.at).into_iter().chain(due).min().unwrap_or(end + 1);
+        let held = unheld.iter().copied().find(|u| *u > t);
+        t = frames.get(k).map(|f| f.at).into_iter().chain(due).chain(held).min().unwrap_or(end + 1);
     }
     d
 }
@@ -146,10 +165,10 @@ fn allocation_fixture_day_passed_at_events_and_due_searches_and_logs_as_every_tw
     for t in (start..=end).step_by(TICK_S as usize) {
         every.pass(frame_at(&frames, t), t);
     }
-    let sparse = sparse(&frames, start, end);
+    let sparse = sparse(&frames, start, end, &every.unheld);
     let searched = |d: &Driven| d.said.iter().filter(|s| s.1).count();
     let differs = watch_differs(&every, &sparse);
-    println!("every {TICK_S} s: {} passes, {} searches; at events and due: {} passes, {} searches; {} passes searched or logged; watch lists differ {differs:?}", every.watched.len(), searched(&every), sparse.watched.len(), searched(&sparse), sparse.said.len());
+    println!("every {TICK_S} s: {} passes, {} searches; at events and due: {} passes, {} searches; {} passes searched or logged, {} because the structure stopped holding; watch lists differ {differs:?}", every.watched.len(), searched(&every), sparse.watched.len(), searched(&sparse), sparse.said.len(), every.unheld.len());
     let first = every.said.iter().zip(&sparse.said).position(|(a, b)| a != b);
     assert!(first.is_none() && every.said.len() == sparse.said.len(), "first difference at {first:?}: every {:?} / sparse {:?}", first.map(|k| &every.said[k]), first.and_then(|k| sparse.said.get(k)));
     assert!(sparse.watched.len() * 4 < every.watched.len(), "due skips most ticks");
