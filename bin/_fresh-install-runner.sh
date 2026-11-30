@@ -26,9 +26,12 @@ TCC_PROMPTS="$TOOLS/_tcc-prompts.sh"
 fail=0
 unmeasured=0
 check() { if "${@:2}"; then echo "  ok    $1"; else echo "  FAIL  $1"; fail=1; fi; }
+# the paths reach awk through its environment, not its arguments, and
+# only " HOME=" with a blank before it is a match: neither the awk nor
+# its own environment ("OURS_HOME=...") is then taken for one of the run's
 ours() {
-  ps -axww -E -o pid=,command= | awk -v home="HOME=$FRESH" -v fresh="$FRESH/" -v real="$REAL/" \
-    'index($0, home) || index($2, fresh) == 1 || index($2, real) == 1'
+  ps -axww -E -o pid=,command= | OURS_HOME="$FRESH" OURS_FRESH="$FRESH/" OURS_REAL="$REAL/" awk \
+    'index($0 " ", " HOME=" ENVIRON["OURS_HOME"] " ") || index($2, ENVIRON["OURS_FRESH"]) == 1 || index($2, ENVIRON["OURS_REAL"]) == 1'
 }
 
 # by the registry: launchd starts a pane's shell, so it is not its session's child
@@ -171,7 +174,7 @@ echo "$SHELL_PID" > "$FRESH/roots"
 echo "==> before anyone answers"
 # the installer's first pass is 15 s after launch; every missing CLI is
 # asked about in it, and nothing is fetched
-asked() { [ "$(grep -c INSTALL_ASK_SHOWN "$LOG" 2>/dev/null)" -ge 1 ]; }
+asked() { grep -q INSTALL_ASK_SHOWN "$LOG" 2>/dev/null; }
 deadline=$(( $(date +%s) + 120 ))
 until asked || [ "$(date +%s)" -ge "$deadline" ] || ! kill -0 $SHELL_PID 2>/dev/null; do sleep 2; done
 sleep 10

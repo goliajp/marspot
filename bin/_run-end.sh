@@ -22,11 +22,14 @@ run_alone() {
 # lists now) stopped, waited for, bounded; what still runs after that, and
 # what carries the run's marks by then, in $TOOLS/alive
 run_stop() {
-  local p rec="$*"
+  local p c rec="$*"
   for p in $(ours | awk '{print $1}'); do rec+=" $p"; done
   # shellcheck disable=SC2086 # pids
   { "$TOOLS/_stop-pids.sh" 20 $rec
-    for p in $(ours | awk '{print $1}'); do echo "$p $(ps -o comm= -p "$p")"; done; } | sort -u >"$TOOLS/alive"
+    for p in $(ours | awk '{print $1}'); do
+      # gone since it was listed: nothing to say
+      c=$(ps -o comm= -p "$p") && echo "$p $c"
+    done; } | sort -u >"$TOOLS/alive"
 }
 
 # run_verdict RC PREFIX...: after the run's directories were unregistered
