@@ -198,3 +198,12 @@ fn sim_check_passes_on_its_own_trace_and_fails_on_a_doubled_one() {
     assert!(rows.iter().any(|r| r.what == "fleet_pts_per_hour" && !r.pass));
     assert!(table(&rows).ends_with("FAIL\n"));
 }
+
+#[test]
+fn sim_check_allows_a_duration_two_seconds_and_fleet_points_only_their_share() {
+    use super::check::allowed;
+    assert_eq!(allowed("turn_s", 8.0), 2.0);
+    assert_eq!(allowed("rest_s", 100.0), 15.0);
+    assert_eq!(allowed("fleet_pts_per_hour", 8.0), 8.0 * 0.15);
+    assert_eq!(allowed("fleet_pts_per_hour", 0.0), 0.0);
+}

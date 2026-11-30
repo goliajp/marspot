@@ -14,23 +14,20 @@ use crate::sched::sim::world::World;
 
 /// Within this share of the recorded quantile is a pass.
 pub const TOLERANCE: f64 = 0.15;
-/// Quantiles both under this are equal (points or seconds).
-pub const FLOOR: f64 = 0.01;
 pub const QUANTILES: [f64; 3] = [0.1, 0.5, 0.9];
-/// A generated quantile equal to a recorded one this near in rank also
-/// passes.  Times are recorded in whole seconds, most two apart, so a
-/// quantile on the edge of a step jumps a whole step (15% of a 12-second
-/// rest is under two seconds) on the smallest change of the share below.
-pub const RANK_SLACK: f64 = 0.005;
+/// A duration also passes this many seconds away: lengths are recorded
+/// in whole seconds, so on a short turn or rest one step of a quantile
+/// is more than 15% of it.
+pub const DURATION_STEP_S: f64 = 2.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Row {
     pub what: &'static str,
-    /// The recorded quantiles at `q` less and more `RANK_SLACK`.
-    pub band: (f64, f64),
     pub q: f64,
     pub recorded: f64,
     pub generated: f64,
+    /// The largest difference that passes.
+    pub allowed: f64,
     pub pass: bool,
 }
 
@@ -48,10 +45,11 @@ pub fn measures(text: &str, start: i64, end: i64) -> [Vec<f64>; 3] {
     [hours.into_values().collect(), turns, rests]
 }
 
-/// Within `TOLERANCE` of the recorded quantile, or inside `band`.
-pub fn pass(recorded: f64, generated: f64, band: (f64, f64)) -> bool {
-    let near = (recorded.abs() < FLOOR && generated.abs() < FLOOR) || (generated - recorded).abs() <= TOLERANCE * recorded.abs();
-    near || (band.0 <= generated && generated <= band.1)
+/// The difference from `recorded` that still passes: `TOLERANCE` of it,
+/// and for durations at least `DURATION_STEP_S`.
+pub fn allowed(what: &str, recorded: f64) -> f64 {
+    let share = TOLERANCE * recorded.abs();
+    if what == "fleet_pts_per_hour" { share } else { share.max(DURATION_STEP_S) }
 }
 
 /// The check over `seeds` seeds of `world`, pooled.
@@ -71,9 +69,9 @@ pub fn check(text: &str, fit: &Fit, world: &World, seeds: u64) -> Vec<Row> {
             marspot_sort::by(v, |a, b| a.total_cmp(b));
         }
         for q in QUANTILES {
-            let at = |q: f64| quantile(&want[k], q).unwrap_or(0.0);
-            let (r, g, band) = (at(q), quantile(&got[k], q).unwrap_or(0.0), (at(q - RANK_SLACK), at(q + RANK_SLACK)));
-            rows.push(Row { what, band, q, recorded: r, generated: g, pass: pass(r, g, band) });
+            let (r, g) = (quantile(&want[k], q).unwrap_or(0.0), quantile(&got[k], q).unwrap_or(0.0));
+            let allowed = allowed(what, r);
+            rows.push(Row { what, q, recorded: r, generated: g, allowed, pass: (g - r).abs() <= allowed });
         }
     }
     rows
@@ -81,15 +79,12 @@ pub fn check(text: &str, fit: &Fit, world: &World, seeds: u64) -> Vec<Row> {
 
 /// The rows as a table, then `PASS` or `FAIL`.
 pub fn table(rows: &[Row]) -> String {
-    let mut s = String::from("measure\tq\treplay\tgenerated\tdiff\tband\tresult\n");
+    let mut s = String::from("# fleet_pts_per_hour counts Claude panes only: Codex use is recorded in tokens, not points\n");
+    s.push_str("measure\tq\treplay\tgenerated\tdiff\tallowed\tresult\n");
     for r in rows {
         let diff = if r.recorded != 0.0 { (r.generated - r.recorded) / r.recorded * 100.0 } else { 0.0 };
-        let pass = match (r.pass, (r.generated - r.recorded).abs() <= TOLERANCE * r.recorded.abs()) {
-            (false, _) => "FAIL",
-            (true, false) if r.recorded.abs() >= FLOOR => "pass(band)",
-            _ => "pass",
-        };
-        s.push_str(&format!("{}\tp{:.0}\t{:.4}\t{:.4}\t{:+.1}%\t{:.4}..{:.4}\t{pass}\n", r.what, r.q * 100.0, r.recorded, r.generated, diff, r.band.0, r.band.1));
+        let pass = if r.pass { "pass" } else { "FAIL" };
+        s.push_str(&format!("{}\tp{:.0}\t{:.4}\t{:.4}\t{:+.1}%\t±{:.4}\t{pass}\n", r.what, r.q * 100.0, r.recorded, r.generated, diff, r.allowed));
     }
     s.push_str(if rows.iter().all(|r| r.pass) { "PASS\n" } else { "FAIL\n" });
     s
