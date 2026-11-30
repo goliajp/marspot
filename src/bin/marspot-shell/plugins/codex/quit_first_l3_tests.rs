@@ -108,9 +108,22 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     let mut run = OpRunner::new(op, Box::new(RealEnv::new(Arc::clone(&io))))
         .on_finish(move |_, o| *sink.lock().unwrap() = Some(o.clone()));
     let host = Pane { sid, ended: Mutex::new(false), lines: Mutex::default() };
+    // with no floor, a quiet spell before the resumed stand-in drew would
+    // pass for its first frame: that step is ticked only once the new
+    // stand-in is in front with its input box up
+    let at_first_frame = |h: &Pane| {
+        let lines = h.lines.lock().unwrap();
+        lines.iter().rev().find(|l| l.starts_with("codex.refresh.step ")).is_some_and(|l| l.ends_with(" first_frame"))
+    };
+    let drawn = || {
+        codex_in(sid).is_some_and(|c| c != old)
+            && marspot::pane_read::screen(sid, 0).is_ok_and(|s| s.contains("Ask Codex to do anything"))
+    };
     let deadline = Instant::now() + Duration::from_secs(60);
     while !*host.ended.lock().unwrap() && Instant::now() < deadline {
-        run.on_tick(&host);
+        if !at_first_frame(&host) || drawn() {
+            run.on_tick(&host);
+        }
         std::thread::sleep(Duration::from_millis(16));
     }
     run.on_end(&host, EndReason::PluginRequested);

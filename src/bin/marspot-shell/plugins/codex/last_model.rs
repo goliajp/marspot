@@ -75,7 +75,8 @@ mod tests {
         let thread = "01a133f4-8e7b-7331-9630-9c40ff4b467f";
         let own = day.join(format!("rollout-2026-11-27T01-00-00-{thread}.jsonl"));
         std::fs::write(&own, format!("{turn}\n")).unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        let earlier = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+        std::fs::File::options().write(true).open(&own).unwrap().set_modified(earlier).unwrap();
         std::fs::write(&p, format!("{turn}\n{pick}\n")).unwrap();
         assert_eq!(thread_model(home.path(), thread).as_deref(), Some("gpt-5.5"));
         assert_eq!(thread_model(home.path(), "0000").as_deref(), Some("gpt-5.5-mini"), "no rollout: the account's");
