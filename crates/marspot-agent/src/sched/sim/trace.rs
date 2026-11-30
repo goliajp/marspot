@@ -36,28 +36,34 @@ struct PaneRows {
     ctx: Option<u64>,
 }
 
-fn get<'a>(kv: &'a str, k: &str) -> Option<&'a str> {
+/// The value of key `k` in a row's `k=v` words.
+pub fn get<'a>(kv: &'a str, k: &str) -> Option<&'a str> {
     kv.split(' ').find_map(|w| w.strip_prefix(k)?.strip_prefix('='))
 }
 
-fn acct(kv: &str) -> Option<u8> {
+/// The account a row names (`acct=P<n>`).
+pub fn acct(kv: &str) -> Option<u8> {
     get(kv, "acct")?.strip_prefix('P')?.parse().ok()
 }
 
 /// The agent whose use is counted in points.
-fn points_agent<'a>(rows: &[(i64, &str, &'a str)]) -> Option<&'a str> {
+pub fn points_agent<'a>(rows: &[(i64, &str, &'a str)]) -> Option<&'a str> {
     rows.iter().find(|r| r.1 == "use" && get(r.2, "pts").is_some()).and_then(|r| get(r.2, "agent"))
 }
 
-/// The script of `text`, its times from the trace's first whole hour.
-pub fn read(text: &str) -> Result<Script, String> {
-    let rows: Vec<(i64, &str, &str)> = text
-        .lines()
+/// A trace's rows: unix second, kind, the `k=v` words.
+pub fn rows(text: &str) -> Vec<(i64, &str, &str)> {
+    text.lines()
         .filter_map(|l| {
             let mut it = l.splitn(3, '\t');
             Some((it.next()?.parse().ok()?, it.next()?, it.next().unwrap_or("")))
         })
-        .collect();
+        .collect()
+}
+
+/// The script of `text`, its times from the trace's first whole hour.
+pub fn read(text: &str) -> Result<Script, String> {
+    let rows = rows(text);
     let first = rows.iter().map(|r| r.0).min().ok_or("an empty trace")?;
     let last = rows.iter().map(|r| r.0).max().unwrap_or(first);
     let start = first - first.rem_euclid(3600);
