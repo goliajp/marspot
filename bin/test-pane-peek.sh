@@ -7,14 +7,17 @@
 # script says so (`until:<file>`).
 #
 #   1. Viewing gives the shadow the parent's size and types into the
-#      shadow; the parent is not resized and gets no SIGWINCH.
+#      shadow; the parent is not resized and gets no SIGWINCH.  The
+#      helper strip is on: each helper that comes or goes is exactly
+#      one SIGWINCH of the parent's, and only those are let through.
 #   2. Cmd-W leaves the view and closes nothing; the parent is at the
 #      scroll position it was left at, with its half-typed line.
 #   3. A view whose shell ends keeps its last frame: a key does nothing,
 #      Enter leaves, and neither reaches the parent.
 #   4. `place unpeek` leaves; a viewed pane is not resized by request; a
 #      pane below no window is refused.
-#   5. The helper panel's "View here" button.
+#   5. The helper panel's "View here" button, with the strip turned off
+#      (the title's +N that opens the panel is drawn only then).
 #   6. After a restart of the core the parent shows itself.
 #   7. In a window with one pane (no title strip) the header names the
 #      helper while it is viewed and stops when the view is left, and
@@ -146,17 +149,33 @@ open_helper() { # name: prints the new shadow pane's id
   echo "$id"
 }
 events() { count "$SD" "$1"; }
+winches() { cat "$SD/winch-host" 2>/dev/null | wc -l; }
+told() { tail -1 "$SD/winch-host" 2>/dev/null; }
+# the helper strip (on by default) takes rows from the parent while it has
+# helpers and gives them back when it has none, a SIGWINCH each: wait for
+# the parent to be told SIZE, check it was its only SIGWINCH since WINCH0
+settled() { # size, what changed
+  for (( i = 0; i < 100; i++ )); do [[ $(told) == "$1" ]] && break; sleep 0.1; done
+  check "the strip settled after $2: the parent was told $1" test "$(told)" = "$1"
+  sleep 1; local n; n=$(winches)
+  check "and that was its only SIGWINCH since the last count ($((n - WINCH0)) since)" test $((n - WINCH0)) -eq 1
+  WINCH0=$n
+}
+host_size() { pc run "$HOST" --timeout 10 "stty size > $SD/host-size" >/dev/null; cat "$SD/host-size"; }
 
 named "$HOST" host
 pc run "$HOST" --timeout 10 'for i in {1..200}; do print line-$i; done' >/dev/null || die "the parent printed nothing"
+FULL=$(host_size)
+WINCH0=$(winches)
 H1=$(open_helper h1)
 [[ -n $H1 ]] || die "no shadow pane"
-HOST_SIZE=$(pc run "$HOST" --timeout 10 "stty size > $SD/host-size" >/dev/null; cat "$SD/host-size")
-echo "==> parent $HOST ($HOST_SIZE), other $OTHER, shadow $H1"
-go half
-for (( i = 0; i < 50; i++ )); do shows "$SD" "$HOST" "% mark" && break; sleep 0.2; done
+for (( i = 0; i < 100; i++ )); do HOST_SIZE=$(told); [[ -n $HOST_SIZE && $HOST_SIZE != "$FULL" ]] && break; sleep 0.1; done
+echo "==> parent $HOST ($FULL alone, $HOST_SIZE with a helper), other $OTHER, shadow $H1"
+check "the helper strip took rows from the parent ($FULL -> $HOST_SIZE)" test -n "$HOST_SIZE" -a "$HOST_SIZE" != "$FULL"
+settled "$HOST_SIZE" "the first helper came"
+check "and the parent has that size" test "$(host_size)" = "$HOST_SIZE"
+go half; for (( i = 0; i < 50; i++ )); do shows "$SD" "$HOST" "% mark" && break; sleep 0.2; done
 sleep 1.5
-WINCH0=$(cat "$SD/winch-host" 2>/dev/null | wc -l)
 
 echo "════ 1. viewing ════"
 check "place peek" pc place "$H1" peek
@@ -181,6 +200,7 @@ go finish
 check "the line half typed before the view runs on Enter" appears "$SD/marked-host" 20
 check "in the parent's own size" test "$(cat "$SD/marked-host" 2>/dev/null)" = "$HOST_SIZE"
 
+check "the parent got no SIGWINCH in viewing and leaving" test "$(winches)" = "$WINCH0"
 echo "════ 3. a view that ends ════"
 rm -f "$SD/marked-host"
 check "place peek again" pc place "$H1" peek
@@ -193,9 +213,11 @@ check "Enter left it" wait_count "$SD" PEEK_LEFT "$left" 10
 # a leaked x would have run `xmark`; a leaked Enter would have run nothing and passed unseen, so the line is looked at too
 check "the next keys are the parent's, with nothing before them" appears "$SD/marked-host" 20
 check "the key typed at the last frame reached nobody" lacks "$SD" "$HOST" "xmark"
+settled "$FULL" "the only helper ended"
 
 echo "════ 4. place unpeek, and what is refused ════"
 H2=$(open_helper h2)
+settled "$HOST_SIZE" "a helper came again"
 check "place peek" pc place "$H2" peek
 shown=$(last_of PEEK_SHOWN session)
 check "the second shadow pane is shown" test "$shown" = "$H2"
@@ -206,13 +228,17 @@ check "a window's pane is not viewed in place" bash -c "$(printf '%q' "$PEER") p
 check "peek by the parent's name leaves any view of it" pc place "$HOST" unpeek
 
 echo "════ 5. the panel's button ════"
+strip() { printf 'appearance.helper_strip = %s\n' "$1" > "$SD/settings.toml.new" && mv "$SD/settings.toml.new" "$SD/settings.toml"; }
+check "the parent got no SIGWINCH in place unpeek and the refusals" test "$(winches)" = "$WINCH0"
+strip false && settled "$FULL" "the strip was turned off"
 shown=$(events PEEK_SHOWN)
 go panel
 check "View here shows the shadow pane" wait_count "$SD" PEEK_SHOWN "$shown" 20
 check "which is the one in the row" test "$(last_of PEEK_SHOWN session)" = "$H2"
 check "every step of the script had somewhere to go" bash -c "! grep -qa $'\tDEV_PANELS_\\(STEP_FAILED\\|REJECTED\\)\t' $(printf '%q' "$LOG")"
 
-check "the parent got no SIGWINCH in all of it" test "$(cat "$SD/winch-host" 2>/dev/null | wc -l)" = "$WINCH0"
+check "the parent got no SIGWINCH since the strip was turned off" test "$(winches)" = "$WINCH0"
+strip true && settled "$HOST_SIZE" "the strip was turned on again"
 
 echo "════ 6. a core restart ════"
 rm -f "$SD"/go-*

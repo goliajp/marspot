@@ -27,6 +27,7 @@
 #
 # Runs on this machine in seconds with the stand-ins of
 # bin/_e2e-driver-stubs.sh; reaches no runner and launches nothing.
+# e2e-no-window: reads the lock choice and suite lists of bin/test-e2e-remote.sh; launches nothing
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -72,9 +73,7 @@ rerun_lock test-reseat-bound.sh
 echo "  test-reseat-bound.sh solo rerun: $lock  [$run]"
 check "the solo rerun is bench, 1800 s, its note says so" \
   test "$lock" = 'bench --max-wait 1800 --until +2m\ marspot-job\ isolated\ rerun\ test-reseat-bound.sh'
-defaults=()
-while IFS= read -r s; do defaults+=("$s"); done \
-  < <(sed -n '/^DEFAULT_SUITES=(/,/^)/p' "$ROOT/bin/test-e2e-remote.sh" | grep -oE 'test-[a-z0-9-]+\.sh')
+defaults=("${DEFAULT_SUITES[@]}")
 missing=""
 for s in "${defaults[@]}"; do [[ -n $(expected_secs "$s") ]] || missing+=" $s"; done
 check "every one of the ${#defaults[@]} default suites has a reading${missing:+ (missing:$missing)}" test -z "$missing"

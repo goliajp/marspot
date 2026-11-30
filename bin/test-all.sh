@@ -10,10 +10,9 @@
 #   bin/test-all.sh          # every suite test-e2e-remote runs by default
 #   bin/test-all.sh --soak   # …plus a 60 s run of soak-shell-core.sh
 #
-# Not run from here: test-real-update.sh, test-negative-update.sh and
-# test-adversarial-update.sh sign a feed with the private update key,
-# which stays on the developer's machine, and they open windows, which
-# must not happen there.  They are run by hand until that is settled.
+# Not run from here: the window suites bin/_e2e-suites.sh lists in
+# E2E_EXCLUDED, each with the reason it is left out; run them by naming
+# them to bin/test-e2e-remote.sh.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -28,11 +27,8 @@ done
 if (( ${#suites[@]} == 0 )); then
   exec "$ROOT/bin/test-e2e-remote.sh"
 fi
-# The default set first, then the extras.  Reading the default from the
-# runner keeps one list.
-default_suites() {
-  sed -n '/^DEFAULT_SUITES=(/,/^)/p' "$ROOT/bin/test-e2e-remote.sh" | sed '1d;$d' | tr -d ' '
-}
-all=()
-while IFS= read -r s; do [[ -n $s ]] && all+=("$s"); done < <(default_suites)
+# The default set first, then the extras
+# shellcheck source=bin/_e2e-suites.sh
+source "$ROOT/bin/_e2e-suites.sh"
+all=("${DEFAULT_SUITES[@]}")
 E2E_ENV="DURATION_S=60 SAMPLE_S=15" exec "$ROOT/bin/test-e2e-remote.sh" "${all[@]}" "${suites[@]}"

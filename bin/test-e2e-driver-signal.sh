@@ -29,6 +29,7 @@
 # group of its own as sshd would, with the "remote" tree under a scratch
 # HOME and /tmp/ moved into the scratch directory; every other remote
 # call is only written down.  Nothing is built and no app is launched.
+# e2e-no-window: drives bin/test-e2e-remote.sh against local stand-ins of ssh and bench-lock; builds and launches nothing
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

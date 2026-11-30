@@ -20,9 +20,12 @@
 #               the driver waits again and then stops
 #   malformed : a suite whose declaration is malformed is refused before
 #               anything is copied
+#   lists     : a window suite in neither list of bin/_e2e-suites.sh
+#               stops the driver before anything is copied
 #
 # Runs on this machine in seconds with the stand-ins of
 # bin/_e2e-driver-stubs.sh; reaches no runner and launches nothing.
+# e2e-no-window: drives bin/test-e2e-remote.sh against local stand-ins of ssh and bench-lock; builds and launches nothing
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -161,6 +164,17 @@ check "exit 2 (got $rc)" test "$rc" -eq 2
 check "it says what is malformed" grep -q "test-first.sh: malformed: '# e2e-dock-tiles-max: x'" "$S/driver.log"
 check "nothing was copied" test ! -e "$S/synced"
 ((failed > before_case)) && dump malformed
+
+echo "lists: a window suite in neither list"
+before_case=$failed
+setup lists
+S="$T/lists"
+printf "#!/bin/bash\ntouch %s/synced\n" "$S" >"$S/stubs/remote-sync"
+run_driver lists
+check "exit 2 (got $rc)" test "$rc" -eq 2
+check "it says which suite" grep -q "test-new.sh is a window suite in neither" "$S/driver.log"
+check "nothing was copied" test ! -e "$S/synced"
+((failed > before_case)) && dump lists
 
 ((failed)) && exit 1
 echo "PASS: test-e2e-own-jobs"
