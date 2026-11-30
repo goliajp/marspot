@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1091"  # due() names exemptions, kinds and deadlines entering the horizon, worked out on the pass's grid
+shell   = "0.7.1092"  # a planned return to a renewing account holds from its renewal
 core    = "0.12.853"  # usage feeds, process tree and reset claims sort through marspot-sort (smaller binary)
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

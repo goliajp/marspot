@@ -24,7 +24,13 @@ use super::tests::KAPPA;
 use super::*;
 use crate::quota::Quant;
 use crate::sched::drive::{self, Actions, Cadence, Obs, Planner};
+use crate::sched::drive::frames::Frame;
 use crate::sched::level1::{self, World};
+
+std::thread_local! {
+    /// While `Some`, every reading's input as the planner was handed it.
+    pub(super) static FRAMES: std::cell::RefCell<Option<Vec<Frame>>> = const { std::cell::RefCell::new(None) };
+}
 
 /// What the policies read of the accounts: each one's week and
 /// restricted window, with this reading's error, or while the feed is
@@ -162,6 +168,7 @@ pub(super) fn step(pl: &mut Planner, (lim, pricing): (super::Limits, super::loop
     let b = if shell { [bias, short] } else { [bias, bias] };
     with_input(read, panes, now, b, f, (lim, pricing), |i, outside| {
         let obs = Obs { now, input: i, refused, offers: 0, outside, digest: Some(now as u64) };
+        FRAMES.with(|f| f.borrow_mut().as_mut().map(|v| v.push(Frame::of(&obs))));
         drive::Policy::step(pl, &obs, &mut Actions::default());
     });
 }

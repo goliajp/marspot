@@ -150,10 +150,14 @@ impl Standing {
             let j = input.accounts.iter().position(|a| a.q.id == s.to)?;
             let open_h = ((s.open_at - now) as f64 / 3600.0).max(0.0);
             let at = if s.order == 0 {
-                if input.panes[p].on != s.from || !g.admits(input, p, j) {
+                let at = g.cuts.iter().position(|c| *c >= open_h - SECOND_H).unwrap_or(0).max(g.first[p]);
+                // a return to an account renewing inside the horizon is
+                // admitted from its renewal, as the search proposed it
+                let renewed = g.renews[j].is_some_and(|r| at >= r) && g.admits_after_renewal(input, p, j);
+                if input.panes[p].on != s.from || !(g.admits(input, p, j) || renewed) {
                     return None;
                 }
-                g.cuts.iter().position(|c| *c >= open_h - SECOND_H).unwrap_or(0).max(g.first[p])
+                at
             } else {
                 // the rounding tolerance is for the stored window only:
                 // the dwell after the first switch is exact
