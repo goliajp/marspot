@@ -7,7 +7,7 @@
 //! decided, unless a moment the policy named in `due` has come.
 
 use super::acct::KAPPA;
-use super::script::{Agent, WEEK_S};
+use super::script::{Quota, WEEK_S};
 use super::state::State;
 use crate::quota::{Class, Quant};
 use crate::sched::drive::today;
@@ -46,15 +46,15 @@ impl Feed {
     }
 }
 
-/// The Claude panes a policy plans, by index into the state.
-pub fn claude_panes(st: &State) -> impl Iterator<Item = usize> + '_ {
-    (0..st.panes.len()).filter(|k| st.panes[*k].alive && st.panes[*k].agent == Agent::Claude)
+/// The windowed panes a policy plans, by index into the state.
+pub fn window_panes(st: &State) -> impl Iterator<Item = usize> + '_ {
+    (0..st.panes.len()).filter(|k| st.panes[*k].alive && st.panes[*k].quota == Quota::Window)
 }
 
 /// Today's rule's scene; `rest`: resting panes count as resting (not
 /// when the planner only asks where a refused pane goes).
 pub fn scene(st: &State, feed: &Feed, now: i64, rest: bool) -> today::Scene {
-    let panes: Vec<today::Pane> = claude_panes(st)
+    let panes: Vec<today::Pane> = window_panes(st)
         .map(|k| {
             let p = &st.panes[k];
             let (f, n, known) = p.speed;
@@ -93,7 +93,7 @@ pub struct Built {
 
 pub fn built(st: &State, feed: &Feed, now: i64, lim: &Limits, buckets: &[f64], rewrite: impl Fn(usize) -> f64) -> Built {
     let q = feed.quants(now);
-    let ks: Vec<usize> = claude_panes(st).collect();
+    let ks: Vec<usize> = window_panes(st).collect();
     let sp: Vec<[f64; 2]> = ks.iter().map(|k| st.panes[*k].speed).map(|(f, n, _)| [0, 1].map(|c| planned_speed([f, n][c], [f, n][c], BAND_LO[c], BAND_HI[c]))).collect();
     let demand = [sp.iter().map(|x| x[0]).sum(), sp.iter().map(|x| x[1]).sum()];
     let a_hi = buckets.iter().copied().fold(0.0, f64::max);

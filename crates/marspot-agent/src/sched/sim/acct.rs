@@ -1,16 +1,16 @@
 //! The accounts' quota as the simulator keeps it, in weeks (`0.01` is
 //! a point).
 //!
-//! A Claude account has its week `w` and its Fable window `v` (the
+//! A windowed account has its week `w` and its Fable window `v` (the
 //! window's share left times κ): other models take only from `w`, Fable
 //! takes the same amount from both, so Fable alone ends at the week half
 //! spent and the window spent.  A renewal sets `w = 1`, `v = κ`; what
-//! was left lapses.  `claude_full` does the same; `claude_fable` fills
+//! was left lapses.  A full reset does the same; a window reset fills
 //! the window and gives back `θ` of the week used.
 //!
-//! A Codex account has its week and credit lots: once the week is spent
+//! A credited account has its week and credit lots: once the week is spent
 //! use is paid from the lots, a week at `χ` credits a point, earliest
-//! expiry first; a lot lapses at its expiry.  `codex_full` fills the week
+//! expiry first; a lot lapses at its expiry.  A full reset fills the week
 //! and moves the renewal to a week after the claim.
 
 use crate::quota::{KAPPA_FABLE, Quant};
@@ -18,12 +18,12 @@ use crate::quota::{KAPPA_FABLE, Quant};
 pub const KAPPA: f64 = KAPPA_FABLE;
 /// Credits a point, observed once.
 pub const CHI: f64 = 209.0;
-/// Of the week used, what a `claude_fable` reset gives back.
+/// Of the week used, what a window reset gives back.
 pub const THETA: f64 = 0.5;
 const EPS: f64 = 1e-12;
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Claude {
+pub struct Windowed {
     pub id: u8,
     pub w: f64,
     pub v: f64,
@@ -38,7 +38,7 @@ pub struct Left {
     pub v: f64,
 }
 
-impl Claude {
+impl Windowed {
     /// What the Fable model can still use.
     pub fn phi(&self) -> f64 {
         self.v.min(self.w).max(0.0)
@@ -91,7 +91,7 @@ impl Claude {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Codex {
+pub struct Credited {
     pub id: u8,
     pub w: f64,
     pub renew: i64,
@@ -100,7 +100,7 @@ pub struct Codex {
     pub chi: f64,
 }
 
-impl Codex {
+impl Credited {
     /// Take `x` weeks at `now`: from the week, then from the lots.
     /// Returns the credits paid and the weeks left unserved.
     pub fn take(&mut self, x: f64, now: i64) -> (f64, f64) {
@@ -132,7 +132,7 @@ impl Codex {
         left
     }
 
-    /// `codex_full` claimed at `now`.
+    /// A full reset claimed at `now`.
     pub fn reset_full(&mut self, now: i64, week_s: i64) {
         self.w = 1.0;
         self.renew = now + week_s;

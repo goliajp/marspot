@@ -58,6 +58,9 @@ pub struct Driver {
     pub log: Vec<(i64, &'static str, String)>,
     pub passes: u64,
     pub searches: u64,
+    /// Wall time spent in the policy's passes and calibration, seconds:
+    /// a run's time less this is the simulator's own.
+    pub spent: f64,
     /// The calibration's last observation and the speeds asked of each
     /// account then.
     cal: Option<(i64, Vec<f64>)>,
@@ -68,7 +71,7 @@ impl Driver {
         let buckets = s.hours.chunks_exact(6).map(|c| c.iter().map(|h| h[0]).sum::<f64>() / 6.0).collect();
         let mut planner = Planner::default();
         planner.cadence = Cadence::Triggers;
-        Driver { kind, today: Today::default(), planner, limits, buckets, feed: Feed::default(), watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, cal: None }
+        Driver { kind, today: Today::default(), planner, limits, buckets, feed: Feed::default(), watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, cal: None }
     }
 
     pub fn due(&self) -> Option<i64> {
@@ -85,6 +88,7 @@ impl Driver {
     /// takes effect.
     pub fn catch_up(&mut self, t: i64) {
         let Some((last, asked)) = self.cal.take() else { return };
+        let t0 = std::time::Instant::now();
         let mut g = (last.div_euclid(TICK_S) + 1) * TICK_S;
         while g < t {
             let q = self.feed.quants(g);
@@ -94,10 +98,18 @@ impl Driver {
             g += TICK_S;
         }
         self.cal = Some((last.max(g - TICK_S), asked));
+        self.spent += t0.elapsed().as_secs_f64();
     }
 
     /// One pass at `now`: what the policy decides, not yet carried out.
     pub fn pass(&mut self, st: &mut State, now: i64, rewrite: impl Fn(usize) -> f64) -> Vec<Act> {
+        let t0 = std::time::Instant::now();
+        let acts = self.decide(st, now, rewrite);
+        self.spent += t0.elapsed().as_secs_f64();
+        acts
+    }
+
+    fn decide(&mut self, st: &mut State, now: i64, rewrite: impl Fn(usize) -> f64) -> Vec<Act> {
         self.passes += 1;
         let refused = !st.refused.is_empty();
         for (sid, at) in st.refused.drain(..) {

@@ -10,7 +10,7 @@
 //! `drive::Policy`, the same code the shell drives (`policy`, `obs`).
 //! A pass is also run where the policy's `due` names a moment, or every
 //! two seconds in the dense mode the tests compare it with.  `acct` is
-//! the quota of a Claude and a Codex account, `price` the run in J's
+//! the quota of a windowed and a credited account, `price` the run in J's
 //! terms settled week by week, `matching` the flow that charges a lapse
 //! only against demand its own account could have served.
 //!
@@ -55,7 +55,7 @@ pub struct Config<'a> {
     pub shares: Option<[Shares; 4]>,
     /// A refused pane stalls this long, seconds.
     pub tau_ref_s: i64,
-    /// Of the week used, what a `claude_fable` reset gives back.
+    /// Of the week used, what a window reset gives back.
     pub theta: f64,
     /// How often the accounts are read, seconds.
     pub read_s: i64,
@@ -80,6 +80,8 @@ pub struct Outcome {
     pub passes: u64,
     pub searches: u64,
     pub events: u64,
+    /// Wall seconds in the policy's passes (not part of the digest).
+    pub policy_s: f64,
 }
 
 struct Fnv(u64);
@@ -92,7 +94,7 @@ impl Fnv {
     }
 
     fn terms(&mut self, t: &Terms) {
-        let f = [t.lapse_w, t.lapse_f, t.lapse_w_charged, t.lapse_f_charged, t.unmet, t.unmet_att, t.refusal_cost, t.switch_cost, t.credits, t.credits_lapsed, t.codex_unmet, t.total];
+        let f = [t.lapse_w, t.lapse_f, t.lapse_w_charged, t.lapse_f_charged, t.unmet, t.unmet_att, t.refusal_cost, t.switch_cost, t.credits, t.credits_lapsed, t.credited_unmet, t.total];
         for x in f {
             self.eat(&x.to_bits().to_le_bytes());
         }
@@ -114,7 +116,7 @@ fn add(a: &mut Terms, b: &Terms) {
     a.switch_cost += b.switch_cost;
     a.credits += b.credits;
     a.credits_lapsed += b.credits_lapsed;
-    a.codex_unmet += b.codex_unmet;
+    a.credited_unmet += b.credited_unmet;
     a.total += b.total;
 }
 
@@ -131,7 +133,7 @@ fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -
         h.eat(tag.as_bytes());
         h.eat(line.as_bytes());
     }
-    Outcome { weeks, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events }
+    Outcome { weeks, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent }
 }
 
 /// One run of `cfg`.

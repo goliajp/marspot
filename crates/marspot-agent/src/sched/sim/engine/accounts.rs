@@ -1,8 +1,8 @@
-//! The accounts' events: renewals, Codex lots, resets, readings.
+//! The accounts' events: renewals, credit lots, resets, readings.
 
 use super::Run;
 use crate::quota::Class;
-use crate::sched::sim::script::{Agent, ResetKind, WEEK_S};
+use crate::sched::sim::script::{Quota, ResetKind, WEEK_S};
 use crate::sched::sim::state::Ev;
 
 /// Feed outages: how often one starts an hour, how long one lasts.
@@ -16,19 +16,19 @@ impl Run<'_> {
         let st = &mut self.st;
         match ev {
         Ev::Renew(j) => {
-            let left = st.claude[j].renew();
+            let left = st.windowed[j].renew();
             st.out_at[j] = None;
             self.price.renew(j, t, left);
             let next = st.renewals[j].pop().unwrap_or(t + WEEK_S);
-            st.claude[j].renew = next;
+            st.windowed[j].renew = next;
             st.q.push(next, Ev::Renew(j));
         }
-        Ev::RenewCodex(j) => {
-            st.codex[j].renew(WEEK_S);
-            st.q.push(st.codex[j].renew, Ev::RenewCodex(j));
+        Ev::RenewCredited(j) => {
+            st.credited[j].renew(WEEK_S);
+            st.q.push(st.credited[j].renew, Ev::RenewCredited(j));
         }
         Ev::Lot(j) => {
-            let lost = st.codex[j].expire(t);
+            let lost = st.credited[j].expire(t);
             self.price.credits_lapsed(t, lost);
         }
         Ev::Reset(i) => self.reset(i, t),
@@ -41,15 +41,15 @@ impl Run<'_> {
         let x = self.cfg.script.resets[i];
         self.st.out_at.iter_mut().for_each(|o| *o = None);
         match x.kind {
-            ResetKind::ClaudeFull => self.st.claude_ix(x.acct).into_iter().for_each(|j| self.st.claude[j].reset_full()),
-            ResetKind::ClaudeFable => {
+            ResetKind::Full => self.st.windowed_ix(x.acct).into_iter().for_each(|j| self.st.windowed[j].reset_full()),
+            ResetKind::Window => {
                 let theta = self.cfg.theta;
-                self.st.claude_ix(x.acct).into_iter().for_each(|j| self.st.claude[j].reset_fable(theta));
+                self.st.windowed_ix(x.acct).into_iter().for_each(|j| self.st.windowed[j].reset_fable(theta));
             }
-            ResetKind::CodexFull => {
-                if let Some(j) = self.st.codex.iter().position(|a| a.id == x.acct) {
-                    self.st.codex[j].reset_full(t, WEEK_S);
-                    self.st.q.push(self.st.codex[j].renew, Ev::RenewCodex(j));
+            ResetKind::CreditFull => {
+                if let Some(j) = self.st.credited.iter().position(|a| a.id == x.acct) {
+                    self.st.credited[j].reset_full(t, WEEK_S);
+                    self.st.q.push(self.st.credited[j].renew, Ev::RenewCredited(j));
                 }
             }
         }
@@ -64,24 +64,24 @@ impl Run<'_> {
             let class = if p.fable_main { Class::Restricted } else { Class::Plain };
             p.speed = p.used.rate_or_default(t, class);
         }
-        let err: Vec<[f64; 2]> = st.claude.iter().map(|_| [0, 1].map(|_| READ_ERR * (2.0 * self.read.unit() - 1.0))).collect();
+        let err: Vec<[f64; 2]> = st.windowed.iter().map(|_| [0, 1].map(|_| READ_ERR * (2.0 * self.read.unit() - 1.0))).collect();
         if t < self.feed_out_until {
             return;
         }
-        self.drv.feed.quants = st.claude.iter().zip(&err).map(|(a, e)| a.read(t, *e)).collect();
+        self.drv.feed.quants = st.windowed.iter().zip(&err).map(|(a, e)| a.read(t, *e)).collect();
         self.drv.feed.at = t;
         if self.feed.unit() < OUT_PER_H * self.cfg.read_s as f64 / 3600.0 {
             self.feed_out_until = t + (OUT_S[0] + (OUT_S[1] - OUT_S[0]) * self.feed.unit()) as i64;
         }
-        // a Codex pane whose week is spent goes to the other account while
+        // a credited pane whose week is spent goes to the other account while
         // that one has week; it stays and pays otherwise, under every policy
         for k in 0..st.panes.len() {
             let p = &st.panes[k];
-            let Some(j) = st.codex.iter().position(|a| a.id == p.on) else { continue };
-            if p.agent != Agent::Codex || st.codex[j].w > 0.0 {
+            let Some(j) = st.credited.iter().position(|a| a.id == p.on) else { continue };
+            if p.quota != Quota::Credits || st.credited[j].w > 0.0 {
                 continue;
             }
-            if let Some(o) = st.codex.iter().find(|a| a.w > 0.0) {
+            if let Some(o) = st.credited.iter().find(|a| a.w > 0.0) {
                 st.panes[k].on = o.id;
             }
         }

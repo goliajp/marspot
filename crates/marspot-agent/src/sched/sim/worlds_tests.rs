@@ -3,7 +3,7 @@
 //! model's for both, under the planner where it is the planner's.
 
 use super::acct::KAPPA;
-use super::script::{Agent, ClaudeInit, CodexInit, PaneScript, Script, Turn};
+use super::script::{Quota, WindowInit, CreditInit, PaneScript, Script, Turn};
 use super::*;
 
 const H: i64 = 3600;
@@ -17,16 +17,16 @@ type P = (u8, bool, [f64; 2], bool);
 fn world(accts: &[A], panes: &[P], hours: i64) -> Script {
     let end = hours * H;
     let fleet = [panes.iter().map(|p| p.2[0]).sum(), panes.iter().map(|p| p.2[1]).sum()];
-    let claude = accts.iter().map(|a| ClaudeInit { id: a.0, w: a.1, v: a.2, renew: vec![a.3 * H] }).collect();
+    let windowed = accts.iter().map(|a| WindowInit { id: a.0, w: a.1, v: a.2, renew: vec![a.3 * H] }).collect();
     let panes = panes
         .iter()
         .enumerate()
         .map(|(k, p)| {
             let turns = (0..hours).map(|h| Turn { at: h * H + 300 + 60 * k as i64, until: h * H + 3300 + 60 * k as i64, rate: p.2, attended: p.3, rest: false }).filter(|t| t.until < end).collect();
-            PaneScript { sid: k as u64 + 1, agent: Agent::Claude, on: p.0, fable_main: p.1, born: 0, end, ctx: 200_000, ctx_per_week: 0.0, turns }
+            PaneScript { sid: k as u64 + 1, quota: Quota::Window, on: p.0, fable_main: p.1, born: 0, end, ctx: 200_000, ctx_per_week: 0.0, turns }
         })
         .collect();
-    Script { end, claude, codex: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![fleet; hours as usize] }
+    Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![fleet; hours as usize] }
 }
 
 fn go(s: &Script, policy: Kind) -> Outcome {
@@ -137,11 +137,11 @@ fn sched_sim_small_world_the_last_fable_pane_stays_until_its_deadline_unrefused(
 }
 
 #[test]
-fn sched_sim_small_world_codex_moves_off_a_spent_week_and_pays_almost_nothing() {
+fn sched_sim_small_world_credits_move_off_a_spent_week_and_pays_almost_nothing() {
     let mut s = world(&[(1, 1.0, KAPPA, 100)], &[], 24);
-    s.codex = vec![CodexInit { id: 1, w: 0.0, renew: 100 * H, lots: vec![(1e5, 1000 * H)] }, CodexInit { id: 2, w: 0.9, renew: 100 * H, lots: vec![(1e5, 1000 * H)] }];
+    s.credited = vec![CreditInit { id: 1, w: 0.0, renew: 100 * H, lots: vec![(1e5, 1000 * H)] }, CreditInit { id: 2, w: 0.9, renew: 100 * H, lots: vec![(1e5, 1000 * H)] }];
     let turns = (0..24).map(|h| Turn { at: h * H, until: (h + 1) * H, rate: [0.0, 0.01], attended: false, rest: false }).collect();
-    s.panes.push(PaneScript { sid: 50, agent: Agent::Codex, on: 1, fable_main: false, born: 0, end: 24 * H, ctx: 0, ctx_per_week: 0.0, turns });
+    s.panes.push(PaneScript { sid: 50, quota: Quota::Credits, on: 1, fable_main: false, born: 0, end: 24 * H, ctx: 0, ctx_per_week: 0.0, turns });
     for o in both(&s) {
         assert!(o.sum.credits < 0.001, "at most one reading's use paid: {:?}", o.sum);
     }

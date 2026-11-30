@@ -37,7 +37,7 @@ pub fn run(cfg: &Config) -> Outcome {
     let mut r = Run {
         cfg,
         st: State::new(s),
-        price: Price::new(cfg.params, shares, s.claude.len(), s.end),
+        price: Price::new(cfg.params, shares, s.windowed.len(), s.end),
         drv: Driver::new(cfg.policy, cfg.limits, s),
         read: Stream::new(cfg.world, cfg.seed, "read"),
         feed: Stream::new(cfg.world, cfg.seed, "feed"),
@@ -69,11 +69,11 @@ impl Run<'_> {
             }
             q.push(p.end, Ev::End(k));
         }
-        for (j, a) in self.st.claude.iter().enumerate() {
+        for (j, a) in self.st.windowed.iter().enumerate() {
             q.push(a.renew, Ev::Renew(j));
         }
-        for (j, a) in self.st.codex.iter().enumerate() {
-            q.push(a.renew, Ev::RenewCodex(j));
+        for (j, a) in self.st.credited.iter().enumerate() {
+            q.push(a.renew, Ev::RenewCredited(j));
             for lot in &a.lots {
                 q.push(lot.1, Ev::Lot(j));
             }
@@ -117,7 +117,7 @@ impl Run<'_> {
     /// The fleet after an event or an action: window-outs, refusals, run-outs.
     fn after(&mut self, t: i64) {
         let s = self.cfg.script;
-        for (j, a) in self.st.claude.iter().enumerate() {
+        for (j, a) in self.st.windowed.iter().enumerate() {
             if a.phi() <= 1e-12 {
                 self.price.window_out(j, t);
             }
@@ -154,7 +154,7 @@ impl Run<'_> {
                     None => st.panes[k].resting = true,
                 }
             }
-            Ev::Renew(_) | Ev::RenewCodex(_) | Ev::Lot(_) | Ev::Reset(_) | Ev::Read => self.accounts(t, ev),
+            Ev::Renew(_) | Ev::RenewCredited(_) | Ev::Lot(_) | Ev::Reset(_) | Ev::Read => self.accounts(t, ev),
             Ev::Notice(k, g) => {
                 if st.panes[k].notice.is_some_and(|n| n.2 == g) {
                     let to = self.drv.noticed(&self.st, k);

@@ -8,7 +8,7 @@
 //! and it is refused only where the week is spent.
 
 use super::price::Price;
-use super::script::{Agent, Script};
+use super::script::{Quota, Script};
 use super::state::{Ev, State};
 
 const EPS: f64 = 1e-12;
@@ -31,17 +31,17 @@ fn served_now(st: &State, k: usize) -> bool {
     !p.blocked && st.now >= p.stall_until
 }
 
-/// What pane `k` draws from its Claude account `a`: its Fable share
+/// What pane `k` draws from its windowed account `a`: its Fable share
 /// falls to other models where the window is spent.
 fn split(rate: [f64; 2], fable_main: bool, phi: f64) -> [f64; 2] {
     if !fable_main && phi <= EPS { [0.0, rate[0] + rate[1]] } else { rate }
 }
 
-/// What each Claude account is asked for an hour, `[Fable, other]`,
+/// What each windowed account is asked for an hour, `[Fable, other]`,
 /// with the use stalled or blocked panes go short of over `dt_h` and of
-/// it the attended panes'; Codex panes take theirs as they go.
+/// it the attended panes'; credited panes take theirs as they go.
 fn draws(st: &mut State, s: &Script, dt_h: f64, price: &mut Price) -> (Vec<[f64; 2]>, [f64; 2], f64) {
-    let mut draw = vec![[0.0f64; 2]; st.claude.len()];
+    let mut draw = vec![[0.0f64; 2]; st.windowed.len()];
     let mut short = [0.0f64; 2];
     let mut short_att = 0.0;
     for k in 0..st.panes.len() {
@@ -50,9 +50,9 @@ fn draws(st: &mut State, s: &Script, dt_h: f64, price: &mut Price) -> (Vec<[f64;
             continue;
         }
         let p = &st.panes[k];
-        if p.agent == Agent::Codex {
-            let Some(j) = st.codex.iter().position(|a| a.id == p.on) else { continue };
-            let (paid, unserved) = st.codex[j].take((rate[0] + rate[1]) * dt_h, st.now);
+        if p.quota == Quota::Credits {
+            let Some(j) = st.credited.iter().position(|a| a.id == p.on) else { continue };
+            let (paid, unserved) = st.credited[j].take((rate[0] + rate[1]) * dt_h, st.now);
             price.credits(st.now, paid, unserved);
             continue;
         }
@@ -64,8 +64,8 @@ fn draws(st: &mut State, s: &Script, dt_h: f64, price: &mut Price) -> (Vec<[f64;
             }
             continue;
         }
-        let Some(j) = st.claude_ix(p.on) else { continue };
-        let d = split(rate, p.fable_main, st.claude[j].phi());
+        let Some(j) = st.windowed_ix(p.on) else { continue };
+        let d = split(rate, p.fable_main, st.windowed[j].phi());
         draw[j][0] += d[0];
         draw[j][1] += d[1];
     }
@@ -81,8 +81,8 @@ pub fn advance(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
     let (draw, mut short, mut short_att) = draws(st, s, dt_h, price);
     // what each account gives, in proportion when it gives out inside the
     // interval (only ever its last second, which the run-out event rounds up)
-    let mut give = vec![1.0f64; st.claude.len()];
-    for (j, a) in st.claude.iter().enumerate() {
+    let mut give = vec![1.0f64; st.windowed.len()];
+    for (j, a) in st.windowed.iter().enumerate() {
         let (f, n) = (draw[j][0] * dt_h, draw[j][1] * dt_h);
         let mut g: f64 = 1.0;
         if f > EPS {
@@ -98,11 +98,11 @@ pub fn advance(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
     for k in 0..st.panes.len() {
         let rate = asked(st, s, k);
         let p = &st.panes[k];
-        if p.agent != Agent::Claude || rate[0] + rate[1] <= 0.0 || !served_now(st, k) {
+        if p.quota != Quota::Window || rate[0] + rate[1] <= 0.0 || !served_now(st, k) {
             continue;
         }
-        let Some(j) = st.claude_ix(p.on) else { continue };
-        let d = split(rate, p.fable_main, st.claude[j].phi()).map(|x| x * dt_h * give[j]);
+        let Some(j) = st.windowed_ix(p.on) else { continue };
+        let d = split(rate, p.fable_main, st.windowed[j].phi()).map(|x| x * dt_h * give[j]);
         let p = &mut st.panes[k];
         p.used.add(t1, crate::quota::Class::Restricted, d[0]);
         p.used.add(t1, crate::quota::Class::Plain, d[1]);
@@ -115,16 +115,16 @@ pub fn advance(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
             short_att += (rate[0] + rate[1]) * dt_h * (1.0 - give[j]);
         }
     }
-    for (j, a) in st.claude.iter_mut().enumerate() {
+    for (j, a) in st.windowed.iter_mut().enumerate() {
         a.take(draw[j][0] * dt_h * give[j], draw[j][1] * dt_h * give[j]);
     }
     price.short(st.now, t1, short, short_att);
     st.now = t1;
 }
 
-/// Whether Claude account `j` can answer pane `k` now.
+/// Whether windowed account `j` can answer pane `k` now.
 fn answers(st: &State, s: &Script, k: usize, j: usize) -> bool {
-    let a = &st.claude[j];
+    let a = &st.windowed[j];
     let rate = s.panes[k].turns.get(st.panes[k].turn.unwrap_or(usize::MAX)).map_or([0.0, 1.0], |t| t.rate);
     if st.panes[k].fable_main && rate[0] > 0.0 { a.phi() > EPS } else { a.w > EPS }
 }
@@ -136,10 +136,10 @@ pub fn refusals(st: &mut State, s: &Script, tau_s: i64, price: &mut Price) {
     let now = st.now;
     for k in 0..st.panes.len() {
         let p = &st.panes[k];
-        if p.agent != Agent::Claude || !p.alive {
+        if p.quota != Quota::Window || !p.alive {
             continue;
         }
-        let Some(j) = st.claude_ix(p.on) else { continue };
+        let Some(j) = st.windowed_ix(p.on) else { continue };
         let ok = answers(st, s, k, j);
         let busy = p.turn.is_some();
         let p = &mut st.panes[k];
@@ -157,23 +157,23 @@ pub fn refusals(st: &mut State, s: &Script, tau_s: i64, price: &mut Price) {
     }
 }
 
-/// Each Claude account's run-out at the speeds now, as an event; while
+/// Each windowed account's run-out at the speeds now, as an event; while
 /// the speeds hold, the moment worked out when they began stands, so
 /// rounding up at each event does not push it on.
 pub fn schedule_out(st: &mut State, s: &Script) {
-    let mut draw = vec![[0.0f64; 2]; st.claude.len()];
+    let mut draw = vec![[0.0f64; 2]; st.windowed.len()];
     for k in 0..st.panes.len() {
         let p = &st.panes[k];
-        if p.agent != Agent::Claude || !served_now(st, k) {
+        if p.quota != Quota::Window || !served_now(st, k) {
             continue;
         }
-        let Some(j) = st.claude_ix(p.on) else { continue };
-        let d = split(asked(st, s, k), p.fable_main, st.claude[j].phi());
+        let Some(j) = st.windowed_ix(p.on) else { continue };
+        let d = split(asked(st, s, k), p.fable_main, st.windowed[j].phi());
         draw[j][0] += d[0];
         draw[j][1] += d[1];
     }
     for (j, d) in draw.iter().enumerate() {
-        let at = st.claude[j].runs_out_in(d[0], d[1]).map(|secs| st.now + (secs.ceil() as i64).max(1));
+        let at = st.windowed[j].runs_out_in(d[0], d[1]).map(|secs| st.now + (secs.ceil() as i64).max(1));
         if st.out_at[j].is_some_and(|(was, t)| was == *d && t > st.now) {
             continue;
         }

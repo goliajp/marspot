@@ -4,8 +4,8 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use super::acct::{Claude, Codex};
-use super::script::{Agent, Script};
+use super::acct::{Windowed, Credited};
+use super::script::{Quota, Script};
 use crate::quota::speed::PaneUse;
 
 /// An event, ordered by `(time, seq)`; at the same second every event
@@ -18,12 +18,12 @@ pub enum Ev {
     TurnEnd(usize),
     Born(usize),
     End(usize),
-    /// A Claude account renews (index); a Codex account renews.
+    /// A windowed account renews (index); a credited account renews.
     Renew(usize),
-    RenewCodex(usize),
-    /// A Claude account runs out (index, generation).
+    RenewCredited(usize),
+    /// A windowed account runs out (index, generation).
     Out(usize, u64),
-    /// A Codex lot expires.
+    /// A credited lot expires.
     Lot(usize),
     /// The accounts are read.
     Read,
@@ -60,7 +60,7 @@ impl Queue {
 #[derive(Clone, Debug)]
 pub struct Pane {
     pub sid: u64,
-    pub agent: Agent,
+    pub quota: Quota,
     /// The account it is on, by id.
     pub on: u8,
     pub fable_main: bool,
@@ -92,12 +92,12 @@ pub struct Pane {
 
 pub struct State {
     pub now: i64,
-    pub claude: Vec<Claude>,
-    pub codex: Vec<Codex>,
+    pub windowed: Vec<Windowed>,
+    pub credited: Vec<Credited>,
     pub panes: Vec<Pane>,
-    /// Renewals still to come per Claude account, ascending.
+    /// Renewals still to come per windowed account, ascending.
     pub renewals: Vec<Vec<i64>>,
-    /// Each Claude account's run-out generation, and the speeds and the
+    /// Each windowed account's run-out generation, and the speeds and the
     /// moment it was worked out at.
     pub out_gen: Vec<u64>,
     pub out_at: Vec<Option<([f64; 2], i64)>>,
@@ -109,14 +109,14 @@ pub struct State {
 
 impl State {
     pub fn new(s: &Script) -> State {
-        let claude = s.claude.iter().map(|a| Claude { id: a.id, w: a.w, v: a.v, renew: a.renew.first().copied().unwrap_or(i64::MAX) }).collect();
-        let codex = s.codex.iter().map(|a| Codex { id: a.id, w: a.w, renew: a.renew, lots: a.lots.clone(), chi: super::acct::CHI }).collect();
+        let windowed = s.windowed.iter().map(|a| Windowed { id: a.id, w: a.w, v: a.v, renew: a.renew.first().copied().unwrap_or(i64::MAX) }).collect();
+        let credited = s.credited.iter().map(|a| Credited { id: a.id, w: a.w, renew: a.renew, lots: a.lots.clone(), chi: super::acct::CHI }).collect();
         let panes = s
             .panes
             .iter()
             .map(|p| Pane {
                 sid: p.sid,
-                agent: p.agent,
+                quota: p.quota,
                 on: p.on,
                 fable_main: p.fable_main,
                 alive: false,
@@ -139,11 +139,11 @@ impl State {
                 notice: None,
             })
             .collect();
-        let renewals = s.claude.iter().map(|a| a.renew.iter().skip(1).rev().copied().collect()).collect();
-        State { now: 0, claude, codex, panes, renewals, out_gen: vec![0; s.claude.len()], out_at: vec![None; s.claude.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0 }
+        let renewals = s.windowed.iter().map(|a| a.renew.iter().skip(1).rev().copied().collect()).collect();
+        State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0 }
     }
 
-    pub fn claude_ix(&self, id: u8) -> Option<usize> {
-        self.claude.iter().position(|a| a.id == id)
+    pub fn windowed_ix(&self, id: u8) -> Option<usize> {
+        self.windowed.iter().position(|a| a.id == id)
     }
 }

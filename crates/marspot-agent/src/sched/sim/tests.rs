@@ -81,28 +81,28 @@ fn sched_sim_a_lapse_is_charged_no_more_than_lapsed_or_short_over_weeks() {
 }
 
 const TRACE: &str = "\
-3600\tacct\tagent=claude acct=P1 week_renews=90000 fable_renews=90000
-3610\tread\tagent=claude sid=0 acct=P1 week=0.5 fable=0.8 week_renews=90000 fable_renews=90000 open=1 measured_at=3600
-3610\tread\tagent=claude sid=0 acct=P2 week=1 fable=1 week_renews=200000 fable_renews=200000 open=1 measured_at=3600
-3620\tpane\tagent=claude sid=7 acct=P1 class=fable
-3900\tuse\tagent=claude sid=7 acct=P1 class=fable pts=0.5
-3900\tuse\tagent=claude sid=7 acct=P1 class=other pts=0.25
-4000\tturn\tagent=claude sid=7 acct=P1 state=rest
-4200\tuse\tagent=claude sid=7 acct=P1 class=other pts=1
-4300\tboundary\tagent=claude sid=7 acct=P1 tasks=0 oldest_s=- helpers=0 child=1 timer=0 user=1 focus=0 tokens=50000
-4800\tuse\tagent=claude sid=7 acct=P1 class=other pts=1
-5000\tswitch_cost\tagent=claude sid=7 acct=P2 ctx=1000 rw=900 rw1h=900 regen=1 hit=1/10
-9000\tpane\tagent=claude sid=7 class=fable end=1
-9000\tuse\tagent=codex sid=9 acct=P1 model=- in=10 cached=0 out=1
+3600\tacct\tagent=windowed acct=P1 week_renews=90000 fable_renews=90000
+3610\tread\tagent=windowed sid=0 acct=P1 week=0.5 fable=0.8 week_renews=90000 fable_renews=90000 open=1 measured_at=3600
+3610\tread\tagent=windowed sid=0 acct=P2 week=1 fable=1 week_renews=200000 fable_renews=200000 open=1 measured_at=3600
+3620\tpane\tagent=windowed sid=7 acct=P1 class=fable
+3900\tuse\tagent=windowed sid=7 acct=P1 class=fable pts=0.5
+3900\tuse\tagent=windowed sid=7 acct=P1 class=other pts=0.25
+4000\tturn\tagent=windowed sid=7 acct=P1 state=rest
+4200\tuse\tagent=windowed sid=7 acct=P1 class=other pts=1
+4300\tboundary\tagent=windowed sid=7 acct=P1 tasks=0 oldest_s=- helpers=0 child=1 timer=0 user=1 focus=0 tokens=50000
+4800\tuse\tagent=windowed sid=7 acct=P1 class=other pts=1
+5000\tswitch_cost\tagent=windowed sid=7 acct=P2 ctx=1000 rw=900 rw1h=900 regen=1 hit=1/10
+9000\tpane\tagent=windowed sid=7 class=fable end=1
+9000\tuse\tagent=credited sid=9 acct=P1 model=- in=10 cached=0 out=1
 ";
 
 #[test]
 fn sched_sim_trace_reads_accounts_panes_turns_and_samples() {
-    let s = trace::read(TRACE).expect("a script");
-    assert_eq!(s.claude.len(), 2);
-    assert_eq!((s.claude[0].w, s.claude[0].v), (0.5, 0.4));
-    assert_eq!(s.claude[0].renew, vec![90000 - 3600]);
-    assert_eq!(s.panes.len(), 1, "the Codex pane is left out");
+    let s = trace::read(TRACE, "windowed").expect("a script");
+    assert_eq!(s.windowed.len(), 2);
+    assert_eq!((s.windowed[0].w, s.windowed[0].v), (0.5, 0.4));
+    assert_eq!(s.windowed[0].renew, vec![90000 - 3600]);
+    assert_eq!(s.panes.len(), 1, "the Credited pane is left out");
     let p = &s.panes[0];
     assert!(p.fable_main && p.on == 1 && p.born == 20 && p.end == 9000 - 3600 && p.ctx == 50000);
     let t: Vec<(i64, i64, bool, bool)> = p.turns.iter().map(|t| (t.at, t.until, t.attended, t.rest)).collect();

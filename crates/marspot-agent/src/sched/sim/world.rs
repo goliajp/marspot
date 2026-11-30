@@ -11,7 +11,7 @@
 
 use super::acct::{CHI, KAPPA};
 use super::rng::Stream;
-use super::script::{Agent, ClaudeInit, CodexInit, PaneScript, Script, Turn, WEEK_S};
+use super::script::{Quota, WindowInit, CreditInit, PaneScript, Script, Turn, WEEK_S};
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/forecast_facts_20261126.tsv");
 
@@ -42,7 +42,7 @@ const FABLE_TWO: [Kind; 8] = [Fable, Fable, Mixed, Mixed, Plain, Plain, Plain, P
 /// panes of 2026-11-24 to 11-26.
 const RESTS: [f64; 8] = [19.7, 14.3, 11.2, 9.3, 6.6, 3.9, 2.4, 1.9];
 const SHARE: [f64; 8] = [0.2, 0.17, 0.15, 0.13, 0.11, 0.1, 0.08, 0.06];
-const CODEX_SHARE: [f64; 2] = [0.16, 0.12];
+const CREDITED_SHARE: [f64; 2] = [0.16, 0.12];
 const REST_S: f64 = 60.0;
 const AT_DESK: f64 = 0.5;
 
@@ -90,27 +90,27 @@ pub fn generate(w: &World, seed: u64, weeks: usize) -> Script {
             };
             let mut turns = Stream::new(w.name, seed, &format!("turns{k}"));
             let tl = timeline(&mut turns, RESTS[k], end, |h| (rate(h), at_desk[h] == Some(k)));
-            PaneScript { sid: k as u64 + 1, agent: Agent::Claude, on: k as u8 + 1, fable_main: w.kinds[k] == Fable, born: 0, end, ctx: (30_000.0 + 570_000.0 * ctx.unit()) as u64, ctx_per_week: 1e7, turns: tl }
+            PaneScript { sid: k as u64 + 1, quota: Quota::Window, on: k as u8 + 1, fable_main: w.kinds[k] == Fable, born: 0, end, ctx: (30_000.0 + 570_000.0 * ctx.unit()) as u64, ctx_per_week: 1e7, turns: tl }
         })
         .collect();
     let mut acc = Stream::new(w.name, seed, "accounts");
-    let claude = (0..8u8)
+    let windowed = (0..8u8)
         .map(|k| {
             let w0 = 0.3 + 0.7 * acc.unit();
             let first = (5 + 21 * i64::from(k)) * 3600;
-            ClaudeInit { id: k + 1, w: w0, v: KAPPA * (0.2 + 0.8 * acc.unit()), renew: (0..=weeks as i64).map(|i| first + i * WEEK_S).collect() }
+            WindowInit { id: k + 1, w: w0, v: KAPPA * (0.2 + 0.8 * acc.unit()), renew: (0..=weeks as i64).map(|i| first + i * WEEK_S).collect() }
         })
         .collect();
-    let mut codex = Vec::new();
+    let mut credited = Vec::new();
     if w.credits {
         let balance = 0.15 * 100.0 * CHI;
-        codex = [40, 110].iter().enumerate().map(|(j, h)| CodexInit { id: j as u8 + 1, w: 0.3 + 0.7 * acc.unit(), renew: h * 3600, lots: vec![(balance, end + WEEK_S)] }).collect();
-        for (j, share) in CODEX_SHARE.iter().enumerate() {
+        credited = [40, 110].iter().enumerate().map(|(j, h)| CreditInit { id: j as u8 + 1, w: 0.3 + 0.7 * acc.unit(), renew: h * 3600, lots: vec![(balance, end + WEEK_S)] }).collect();
+        for (j, share) in CREDITED_SHARE.iter().enumerate() {
             let turns = (0..n_h).map(|h| Turn { at: h as i64 * 3600, until: (h as i64 + 1) * 3600, rate: [0.0, fleet[h][1] * share], attended: false, rest: false }).collect();
-            panes.push(PaneScript { sid: 100 + j as u64, agent: Agent::Codex, on: j as u8 + 1, fable_main: false, born: 0, end, ctx: 100_000, ctx_per_week: 0.0, turns });
+            panes.push(PaneScript { sid: 100 + j as u64, quota: Quota::Credits, on: j as u8 + 1, fable_main: false, born: 0, end, ctx: 100_000, ctx_per_week: 0.0, turns });
         }
     }
-    Script { end, claude, codex, panes, resets: Vec::new(), samples: Vec::new(), hours }
+    Script { end, windowed, credited, panes, resets: Vec::new(), samples: Vec::new(), hours }
 }
 
 fn desk_hour(rng: &mut Stream, on: bool) -> Option<usize> {

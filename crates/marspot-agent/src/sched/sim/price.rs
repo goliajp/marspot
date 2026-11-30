@@ -37,7 +37,7 @@ pub struct Terms {
     pub switch_cost: f64,
     pub credits: f64,
     pub credits_lapsed: f64,
-    pub codex_unmet: f64,
+    pub credited_unmet: f64,
     pub total: f64,
 }
 
@@ -47,7 +47,7 @@ pub struct Price {
     pub weeks: Vec<Terms>,
     short: Vec<[f64; 2]>,
     lapses: Vec<(usize, bool, Lapse)>,
-    /// Per Claude account: the bin its period began, the bin its window ran out.
+    /// Per windowed account: the bin its period began, the bin its window ran out.
     start: Vec<usize>,
     phi_out: Vec<Option<usize>>,
 }
@@ -98,7 +98,7 @@ impl Price {
     pub fn credits(&mut self, now: i64, paid: f64, unserved: f64) {
         let t = self.at(now);
         t.credits += paid / 100.0 / CHI;
-        t.codex_unmet += unserved;
+        t.credited_unmet += unserved;
     }
 
     pub fn credits_lapsed(&mut self, now: i64, lost: f64) {
@@ -128,14 +128,14 @@ impl Price {
         }
     }
 
-    /// Claude account `j`'s Fable window ran out at `now`.
+    /// The windowed account `j`'s Fable window ran out at `now`.
     pub fn window_out(&mut self, j: usize, now: i64) {
         if self.phi_out[j].is_none() {
             self.phi_out[j] = Some((now / BIN_S) as usize);
         }
     }
 
-    /// Claude account `j` renewed at `now` with `left` behind.
+    /// The windowed account `j` renewed at `now` with `left` behind.
     pub fn renew(&mut self, j: usize, now: i64, left: Left) {
         let s = (now / BIN_S) as usize;
         let k = week(now);

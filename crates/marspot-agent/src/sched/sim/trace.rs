@@ -1,20 +1,20 @@
 //! Replay: a collected trace (`unix\tkind\tk=v…` rows) as a script.
 //!
-//! The Claude accounts start as their first reading after the trace's
+//! The windowed accounts start as their first reading after the trace's
 //! first hour reads them and renew at every renewal moment their
-//! readings name.  Each Claude pane is born on the account of its first
+//! readings name.  Each windowed pane is born on the account of its first
 //! `pane` row and ends at its `end=1` row; its five-minute `use` cells
 //! are its turns, cut where a `turn state=rest` row says it rested;
 //! after a `boundary` row with `user=1` or `focus=1` it is attended until
 //! the next one says otherwise.  `switch_cost` rows are the rewrite
 //! samples.  Where a pane sits afterwards is the policy's, so `move`
-//! rows are not read.  Codex use is recorded in tokens with no price,
-//! so Codex panes are left out.
+//! rows are not read.  Use on a credited account is recorded in tokens, with no price,
+//! so panes on credited accounts are left out.
 
 use std::collections::BTreeMap;
 
 use super::acct::KAPPA;
-use super::script::{Agent, ClaudeInit, PaneScript, Script, Turn};
+use super::script::{Quota, WindowInit, PaneScript, Script, Turn};
 use crate::sched::switch_cost::Sample;
 
 const CELL_S: i64 = 300;
@@ -38,7 +38,7 @@ fn acct(kv: &str) -> Option<u8> {
 }
 
 /// The script of `text`, its times from the trace's first whole hour.
-pub fn read(text: &str) -> Result<Script, String> {
+pub fn read(text: &str, agent: &str) -> Result<Script, String> {
     let rows: Vec<(i64, &str, &str)> = text
         .lines()
         .filter_map(|l| {
@@ -49,21 +49,21 @@ pub fn read(text: &str) -> Result<Script, String> {
     let first = rows.iter().map(|r| r.0).min().ok_or("an empty trace")?;
     let last = rows.iter().map(|r| r.0).max().unwrap_or(first);
     let start = first - first.rem_euclid(3600);
-    let Folded { reads, panes, samples } = fold(&rows, start);
+    let Folded { reads, panes, samples } = fold(&rows, start, agent);
     let end = last + CELL_S - start;
-    let claude = reads
+    let windowed = reads
         .into_iter()
         .map(|(id, (wv, mut renew))| {
             renew.sort_unstable();
             let (w, v) = wv.unwrap_or((1.0, KAPPA));
-            ClaudeInit { id, w, v, renew: renew.into_iter().map(|r| r - start).collect() }
+            WindowInit { id, w, v, renew: renew.into_iter().map(|r| r - start).collect() }
         })
         .collect::<Vec<_>>();
     let mut hours = vec![[0.0f64; 2]; (end / 3600 + 1) as usize];
     let mut out = Vec::new();
     for (sid, p) in panes {
         let Some((born, on, fable_main)) = p.born else { continue };
-        if !claude.iter().any(|a| a.id == on) {
+        if !windowed.iter().any(|a| a.id == on) {
             continue;
         }
         let turns = turns(&p, start);
@@ -74,9 +74,9 @@ pub fn read(text: &str) -> Result<Script, String> {
             hours[h][1] += t.rate[1] * share;
         }
         let pend = p.end.map_or(end, |e| (e - start).max(turns.last().map_or(0, |t| t.until)));
-        out.push(PaneScript { sid, agent: Agent::Claude, on, fable_main, born: (born - start).min(turns.first().map_or(i64::MAX, |t| t.at)), end: pend.min(end), ctx: p.ctx.unwrap_or(200_000), ctx_per_week: 1e7, turns });
+        out.push(PaneScript { sid, quota: Quota::Window, on, fable_main, born: (born - start).min(turns.first().map_or(i64::MAX, |t| t.at)), end: pend.min(end), ctx: p.ctx.unwrap_or(200_000), ctx_per_week: 1e7, turns });
     }
-    let s = Script { end, claude, codex: Vec::new(), panes: out, resets: Vec::new(), samples, hours };
+    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets: Vec::new(), samples, hours };
     s.check()?;
     Ok(s)
 }
@@ -90,19 +90,19 @@ struct Folded {
     samples: Vec<Sample>,
 }
 
-fn fold(rows: &[(i64, &str, &str)], start: i64) -> Folded {
+fn fold(rows: &[(i64, &str, &str)], start: i64, agent: &str) -> Folded {
     let mut f = Folded::default();
     let (reads, panes, samples) = (&mut f.reads, &mut f.panes, &mut f.samples);
     for &(t, kind, kv) in rows {
-        let claude = get(kv, "agent") == Some("claude");
+        let windowed = get(kv, "agent") == Some(agent);
         let sid = || get(kv, "sid").and_then(|x| x.parse::<u64>().ok());
         match kind {
-            "read" if claude => {
+            "read" if windowed => {
                 if let Some(id) = acct(kv) {
                     reading(reads.entry(id).or_default(), kv, start);
                 }
             }
-            "pane" if claude => {
+            "pane" if windowed => {
                 let Some(sid) = sid() else { continue };
                 let p = panes.entry(sid).or_default();
                 if get(kv, "end") == Some("1") {
@@ -113,17 +113,17 @@ fn fold(rows: &[(i64, &str, &str)], start: i64) -> Folded {
                     p.born = Some((t, id, get(kv, "class") == Some("fable")));
                 }
             }
-            "use" if claude => {
+            "use" if windowed => {
                 if let Some(sid) = sid() {
                     cell(panes.entry(sid).or_default(), t, kv);
                 }
             }
-            "turn" if claude && get(kv, "state") == Some("rest") => {
+            "turn" if windowed && get(kv, "state") == Some("rest") => {
                 if let Some(sid) = sid() {
                     panes.entry(sid).or_default().rests.push(t);
                 }
             }
-            "boundary" if claude => {
+            "boundary" if windowed => {
                 let Some(sid) = sid() else { continue };
                 let p = panes.entry(sid).or_default();
                 p.attend.push((t, get(kv, "user") == Some("1") || get(kv, "focus") == Some("1")));

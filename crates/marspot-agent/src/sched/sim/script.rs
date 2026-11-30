@@ -8,14 +8,16 @@ use crate::sched::switch_cost::Sample;
 pub const WEEK_S: i64 = 7 * 24 * 3600;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Agent {
-    Claude,
-    Codex,
+pub enum Quota {
+    /// A week and a restricted model's window inside it.
+    Window,
+    /// A week, and credits paid once it is spent.
+    Credits,
 }
 
-/// A Claude account at the start: week, window (weeks), renewals.
+/// A windowed account at the start: week, window (weeks), renewals.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ClaudeInit {
+pub struct WindowInit {
     pub id: u8,
     pub w: f64,
     pub v: f64,
@@ -25,7 +27,7 @@ pub struct ClaudeInit {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct CodexInit {
+pub struct CreditInit {
     pub id: u8,
     pub w: f64,
     pub renew: i64,
@@ -48,7 +50,7 @@ pub struct Turn {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PaneScript {
     pub sid: u64,
-    pub agent: Agent,
+    pub quota: Quota,
     /// The account it is born on.
     pub on: u8,
     /// Its main model is Fable: refused where the window is spent;
@@ -65,9 +67,9 @@ pub struct PaneScript {
 /// A reset handed out: account, kind, when it may be claimed until.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ResetKind {
-    ClaudeFull,
-    ClaudeFable,
-    CodexFull,
+    Full,
+    Window,
+    CreditFull,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,8 +84,8 @@ pub struct Reset {
 pub struct Script {
     /// Simulated seconds the run lasts.
     pub end: i64,
-    pub claude: Vec<ClaudeInit>,
-    pub codex: Vec<CodexInit>,
+    pub windowed: Vec<WindowInit>,
+    pub credited: Vec<CreditInit>,
     pub panes: Vec<PaneScript>,
     pub resets: Vec<Reset>,
     /// Switch-cost samples the rewrite is fitted from.

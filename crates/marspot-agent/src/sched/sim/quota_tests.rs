@@ -1,5 +1,5 @@
-use super::acct::{Claude, Codex, KAPPA};
-use super::script::{Agent, ClaudeInit, PaneScript, Script, Turn};
+use super::acct::{Windowed, Credited, KAPPA};
+use super::script::{Quota, WindowInit, PaneScript, Script, Turn};
 use super::*;
 
 fn close(a: f64, b: f64, what: &str) {
@@ -8,7 +8,7 @@ fn close(a: f64, b: f64, what: &str) {
 
 #[test]
 fn sched_sim_quota_fable_alone_ends_at_half_the_week_and_the_whole_window() {
-    let mut a = Claude { id: 1, w: 1.0, v: KAPPA, renew: 0 };
+    let mut a = Windowed { id: 1, w: 1.0, v: KAPPA, renew: 0 };
     for _ in 0..500 {
         a.take(0.001, 0.0);
     }
@@ -22,7 +22,7 @@ fn sched_sim_quota_fable_alone_ends_at_half_the_week_and_the_whole_window() {
 
 #[test]
 fn sched_sim_quota_resets() {
-    let mut a = Claude { id: 1, w: 0.2, v: 0.0, renew: 0 };
+    let mut a = Windowed { id: 1, w: 0.2, v: 0.0, renew: 0 };
     a.reset_fable(0.5);
     close(a.v, KAPPA, "the window filled");
     close(a.w, 0.6, "half the week used given back");
@@ -35,8 +35,8 @@ fn sched_sim_quota_resets() {
 }
 
 #[test]
-fn sched_sim_quota_codex_pays_from_lots_by_expiry_and_lots_lapse() {
-    let mut c = Codex { id: 1, w: 0.01, renew: 0, lots: vec![(100.0, 50), (1000.0, 500)], chi: 209.0 };
+fn sched_sim_quota_credits_pay_from_lots_by_expiry_and_lots_lapse() {
+    let mut c = Credited { id: 1, w: 0.01, renew: 0, lots: vec![(100.0, 50), (1000.0, 500)], chi: 209.0 };
     let (paid, short) = c.take(0.02, 10);
     close(paid, 209.0, "a point beyond the week at 209 credits");
     close(short, 0.0, "the lots pay it");
@@ -51,10 +51,10 @@ fn sched_sim_quota_codex_pays_from_lots_by_expiry_and_lots_lapse() {
 /// Two accounts, one pane busy from the start at `rate`.
 fn one(fable_main: bool, rate: [f64; 2], acct: (f64, f64)) -> Script {
     let end = 6 * 3600;
-    let claude = vec![ClaudeInit { id: 1, w: acct.0, v: acct.1, renew: vec![30 * 24 * 3600] }, ClaudeInit { id: 2, w: 1.0, v: KAPPA, renew: vec![30 * 24 * 3600] }];
+    let windowed = vec![WindowInit { id: 1, w: acct.0, v: acct.1, renew: vec![30 * 24 * 3600] }, WindowInit { id: 2, w: 1.0, v: KAPPA, renew: vec![30 * 24 * 3600] }];
     let turns = vec![Turn { at: 1, until: end - 1, rate, attended: false, rest: false }];
-    let panes = vec![PaneScript { sid: 1, agent: Agent::Claude, on: 1, fable_main, born: 0, end, ctx: 100_000, ctx_per_week: 0.0, turns }];
-    Script { end, claude, codex: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![[0.0; 2]; 6] }
+    let panes = vec![PaneScript { sid: 1, quota: Quota::Window, on: 1, fable_main, born: 0, end, ctx: 100_000, ctx_per_week: 0.0, turns }];
+    Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![[0.0; 2]; 6] }
 }
 
 fn ran(s: &Script) -> Outcome {
