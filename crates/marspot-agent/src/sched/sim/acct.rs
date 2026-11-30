@@ -118,6 +118,7 @@ impl Credited {
         self.w -= week;
         let mut need = (x - week) * 100.0 * self.chi;
         let mut paid = 0.0;
+        marspot_sort::by_key(&mut self.lots, |l| l.1);
         for lot in self.lots.iter_mut().filter(|l| l.1 > now) {
             let c = need.min(lot.0);
             lot.0 -= c;

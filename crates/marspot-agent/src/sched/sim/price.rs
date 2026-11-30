@@ -1,11 +1,12 @@
 //! A run priced in J's terms, settled week by week.
 //!
 //! (a) the week and the Fable window lapsing at renewals, each charged
-//! only against short demand its own account could have served (the
-//! largest flow over the whole run, so a unit of short demand is charged
-//! once, `matching`), the Fable lapse times β; (b) η times the use
-//! attended panes waited for; (c) each refusal at `λ·c_sw + τ_ref·d +
-//! ρ_att·att`; (d) γ times the credits paid, as weeks; (f) each switch
+//! only against short demand its own account could have served (one
+//! largest flow over the whole run and both kinds of lapse, so a unit of
+//! short demand is charged once, `matching`), the Fable lapse times β;
+//! (b) η times the use attended panes waited for, not counting a
+//! refused pane's stall, which (c) prices; (c) each refusal at
+//! `λ·c_sw + τ_ref·d + ρ_att·att + κ0`; (d) γ times the credits paid, as weeks; (f) each switch
 //! at `λ·(c_sw + b) + κ0`, `b` the stall to resume and the turn cut off.
 //! `c_sw` is the rewrite of the pane's context while its cache lives
 //! (an hour after its last reply), at the fitted shares.  The weeks
@@ -79,7 +80,7 @@ impl Price {
 
     pub fn refusal(&mut self, now: i64, p: &Pane, rate: [f64; 2]) {
         let q = self.params;
-        let c = q.lambda * self.rewrite(p, now) + q.tau_ref_h * (rate[0] + rate[1]) + if p.attended { q.rho_att } else { 0.0 };
+        let c = q.lambda * self.rewrite(p, now) + q.tau_ref_h * (rate[0] + rate[1]) + if p.attended { q.rho_att } else { 0.0 } + q.kappa0;
         let t = self.at(now);
         t.refusals += 1;
         t.refusal_cost += c;
@@ -151,13 +152,10 @@ impl Price {
     /// The charged lapses by week, and each week's total.
     pub fn finish(&mut self) {
         let last = self.weeks.len() - 1;
-        let (w, f): (Vec<&(usize, bool, Lapse)>, Vec<_>) = self.lapses.iter().partition(|x| !x.1);
-        for (set, fable) in [(w, false), (f, true)] {
-            let l: Vec<Lapse> = set.iter().map(|x| x.2).collect();
-            for (x, got) in set.iter().zip(matched_each(&self.short, &l)) {
-                let t = &mut self.weeks[x.0.min(last)];
-                if fable { t.lapse_f_charged += got } else { t.lapse_w_charged += got }
-            }
+        let l: Vec<Lapse> = self.lapses.iter().map(|x| x.2).collect();
+        for (x, got) in self.lapses.iter().zip(matched_each(&self.short, &l)) {
+            let t = &mut self.weeks[x.0.min(last)];
+            if x.1 { t.lapse_f_charged += got } else { t.lapse_w_charged += got }
         }
         let q = self.params;
         for t in &mut self.weeks {

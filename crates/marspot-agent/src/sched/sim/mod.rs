@@ -171,6 +171,8 @@ mod quota_tests;
 #[cfg(test)]
 mod gen_run_tests;
 #[cfg(test)]
+mod price_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod worlds_tests;

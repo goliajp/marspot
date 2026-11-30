@@ -56,6 +56,10 @@ fn draws(st: &mut State, s: &Script, dt_h: f64, price: &mut Price) -> (Vec<[f64;
             price.credits(st.now, paid, unserved);
             continue;
         }
+        if st.now < p.stall_until {
+            // a refused pane's stall is the refusal's price, not a wait
+            continue;
+        }
         if !served_now(st, k) {
             short[0] += rate[0] * dt_h;
             short[1] += rate[1] * dt_h;
