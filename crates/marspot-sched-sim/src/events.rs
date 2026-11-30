@@ -2,7 +2,8 @@
 //!
 //! Each kind keeps only the keys listed for it; a working directory
 //! becomes a project number; `used` lines are summed into five-minute
-//! cells and priced in points with the shell's own table; renewals are
+//! cells (of the replies' own times when the line names its `cell`) and
+//! priced in points with the shell's own table; renewals are
 //! read off the jumps of each account's `week_renews` and
 //! `fable_renews`.
 
@@ -101,7 +102,10 @@ impl Fold {
     }
 
     fn used(&mut self, e: &Event<'_>) {
-        let cell = e.at - e.at.rem_euclid(CELL);
+        // a newer line names the cell of its replies' own times; an older
+        // one is put in the cell it was written in
+        let at = get(e.detail, "cell").and_then(|v| v.parse::<i64>().ok()).unwrap_or(e.at);
+        let cell = at - at.rem_euclid(CELL);
         let n = |k: &str| get(e.detail, k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
         let (add, class) = if e.agent == "claude" {
             match claude_points(e.detail) {

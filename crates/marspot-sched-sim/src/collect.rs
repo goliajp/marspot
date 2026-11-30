@@ -2,14 +2,17 @@
 //! every kept day, run the self-checks, and keep the whole under its
 //! cap.  Everything it writes is under `out`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use marspot_agent::types::Tokens;
+
 use crate::codex::{self, Used};
 use crate::events::{Fold, claude_points, parse};
+use crate::panes::PaneHours;
 use crate::projects::Projects;
 use crate::reconcile::{self, Compared, Hours};
 use crate::words::{Line, Trace, day_start, get, ymd};
@@ -35,7 +38,7 @@ pub struct Report {
     pub records: (usize, u64, bool),
     pub vs_records: Compared,
     pub vs_hours: Compared,
-    pub per_pane: Compared,
+    pub gate: crate::gate::Gate,
     pub pane_lines: crate::panes::Lines,
     pub codex: CodexCheck,
     pub deleted: Vec<String>,
@@ -55,12 +58,47 @@ pub struct CodexCheck {
 /// hour, and each pane's session.
 #[derive(Default)]
 struct LogSide {
-    pane_hours: BTreeMap<(String, i64), f64>,
+    /// Points per pane and hour of the replies' own times where a line
+    /// says them (`cell=`), else of the line's write.
+    pane_hours: PaneHours,
+    /// Pane-hours holding a line without `cell=`.
+    older: BTreeSet<(String, i64)>,
     hours: Hours,
     sessions: BTreeMap<String, String>,
     codex_used: Vec<Used>,
     claude_used: crate::panes::PaneUsed,
     codex_sessions: Vec<(i64, String, String)>,
+}
+
+impl LogSide {
+    fn claude_used(&mut self, e: &crate::events::Event<'_>) {
+        let n = |k: &str| get(e.detail, k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let t = Tokens { input: n("in"), cache_5m: n("cc5m"), cache_1h: n("cc1h"), cache_read: n("cr"), output: n("out") };
+        let model = get(e.detail, "model").unwrap_or("").to_string();
+        let rows = self.claude_used.entry(e.sid.to_string()).or_default();
+        // one write's cells of one model are one span of replies
+        match rows.last_mut() {
+            Some((at, m, sum)) if *at == e.at && *m == model => add(sum, &t),
+            _ => rows.push((e.at, model, t)),
+        }
+        let cell = get(e.detail, "cell").and_then(|v| v.parse::<i64>().ok());
+        let hour = reconcile::hour_of(cell.unwrap_or(e.at));
+        if cell.is_none() {
+            self.older.insert((e.sid.to_string(), hour));
+        }
+        if let Some((pts, _)) = claude_points(e.detail) {
+            *self.pane_hours.entry((e.sid.to_string(), hour)).or_default() += pts;
+            *self.hours.entry(hour).or_default() += pts;
+        }
+    }
+}
+
+fn add(a: &mut Tokens, b: &Tokens) {
+    a.input += b.input;
+    a.cache_5m += b.cache_5m;
+    a.cache_1h += b.cache_1h;
+    a.cache_read += b.cache_read;
+    a.output += b.output;
 }
 
 fn log_side(out: &Path) -> LogSide {
@@ -71,16 +109,7 @@ fn log_side(out: &Path) -> LogSide {
             for e in text.lines().filter_map(parse).filter(|e| e.agent == agent) {
                 let session = get(e.detail, "session").map(str::to_string);
                 match (agent, e.kind) {
-                    ("claude", "used") => {
-                        let n = |k: &str| get(e.detail, k).and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
-                        let t = marspot_agent::types::Tokens { input: n("in"), cache_5m: n("cc5m"), cache_1h: n("cc1h"), cache_read: n("cr"), output: n("out") };
-                        let model = get(e.detail, "model").unwrap_or("").to_string();
-                        s.claude_used.entry(e.sid.to_string()).or_default().push((e.at, model, t));
-                        if let Some((pts, _)) = claude_points(e.detail) {
-                            *s.pane_hours.entry((e.sid.to_string(), reconcile::hour_of(e.at))).or_default() += pts;
-                            *s.hours.entry(reconcile::hour_of(e.at)).or_default() += pts;
-                        }
-                    }
+                    ("claude", "used") => s.claude_used(&e),
                     ("claude", "bound") => {
                         if let Some(session) = session {
                             s.sessions.insert(e.sid.to_string(), session);
@@ -228,7 +257,7 @@ pub fn run(cfg: &Config) -> io::Result<Report> {
     rep.vs_hours = reconcile::compare(&side.hours, &hours, (from, last));
     let (found, lines) = crate::panes::matches(&side.claude_used, &recs.replies);
     rep.pane_lines = lines;
-    rep.per_pane = crate::panes::compare_runs(&found, &side.pane_hours, &recs.points);
+    rep.gate = crate::gate::judge(&found, &side.pane_hours, &recs.points, &side.older, &recs.replies);
     write_check(&cfg.out, cfg.now, &rep)?;
     projects.save()?;
     rep.deleted = raw::bound(&cfg.out, cfg.cap)?;

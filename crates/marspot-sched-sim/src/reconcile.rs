@@ -5,8 +5,8 @@
 //!    points Claude's own records give for the same hour.  The records
 //!    are summed over every session, the log only over panes the shell
 //!    watched, so an hour can differ by sessions run outside a pane.
-//!    Per pane and hour, `panes` does the same for the sessions it can
-//!    put on a pane.
+//!    A report line, not a gate: per pane and hour, `gate` does the
+//!    same for the sessions `panes` can put on a pane.
 //! 2. Each hour, the log's points against `alloc_hours`, which the shell
 //!    sums from the same lines once the hour ends.
 

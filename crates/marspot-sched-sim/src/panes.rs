@@ -30,9 +30,8 @@ fn add(a: &mut Tokens, b: &Tokens) {
 
 /// The replies of one session on `model` in (lo, hi], summed.
 fn sum(replies: &[(i64, ModelId, Tokens)], model: &str, lo: i64, hi: i64) -> Tokens {
-    let start = replies.partition_point(|r| r.0 <= lo);
     let mut t = Tokens::default();
-    for r in replies[start..].iter().take_while(|r| r.0 <= hi).filter(|r| r.1.as_str() == model) {
+    for r in span(replies, model, lo, hi) {
         add(&mut t, &r.2);
     }
     t
@@ -56,10 +55,30 @@ pub struct Lines {
     pub fewer_made_up: usize,
 }
 
-/// Per pane, the times of its lines a session matched, and the session.
-pub fn matches(used: &PaneUsed, replies: &Replies) -> (BTreeMap<String, Vec<(i64, String)>>, Lines) {
+/// A pane line a session's replies matched: the span (lo, at], the
+/// model and the session.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    pub at: i64,
+    pub lo: i64,
+    pub model: String,
+    pub session: String,
+}
+
+/// Per pane, the lines a session matched, in time order.
+pub type Found = BTreeMap<String, Vec<Hit>>;
+
+/// The replies of one session on `model` in (lo, hi].
+pub fn span<'a>(replies: &'a [(i64, ModelId, Tokens)], model: &'a str, lo: i64, hi: i64) -> impl Iterator<Item = &'a (i64, ModelId, Tokens)> {
+    let start = replies.partition_point(|r| r.0 <= lo);
+    replies[start..].iter().take_while(move |r| r.0 <= hi).filter(move |r| r.1.as_str() == model)
+}
+
+/// Per pane, the lines a session matched.  A pane's lines of one write
+/// and model come as one entry: `used` sums them first.
+pub fn matches(used: &PaneUsed, replies: &Replies) -> (Found, Lines) {
     let mut n = Lines::default();
-    let mut out: BTreeMap<String, Vec<(i64, String)>> = BTreeMap::new();
+    let mut out = Found::new();
     for (sid, rows) in used {
         let mut prev: Option<i64> = None;
         let mut last_at = i64::MIN;
@@ -72,10 +91,10 @@ pub fn matches(used: &PaneUsed, replies: &Replies) -> (BTreeMap<String, Vec<(i64
             n.lines += 1;
             if let Some((s, _)) = replies.iter().find(|(_, r)| sum(r, model, lo, *at) == *t) {
                 n.matched += 1;
-                out.entry(sid.clone()).or_default().push((*at, s.clone()));
+                out.entry(sid.clone()).or_default().push(Hit { at: *at, lo, model: model.clone(), session: s.clone() });
                 continue;
             }
-            let Some(r) = out.get(sid).and_then(|m| m.last()).and_then(|(_, s)| replies.get(s)) else { continue };
+            let Some(r) = out.get(sid).and_then(|m| m.last()).and_then(|h| replies.get(&h.session)) else { continue };
             let (got, want) = (total(t), total(&sum(r, model, lo, *at)));
             if got < want {
                 n.fewer += 1;
@@ -91,19 +110,23 @@ pub fn matches(used: &PaneUsed, replies: &Replies) -> (BTreeMap<String, Vec<(i64
     (out, n)
 }
 
+/// Points per (pane or session, hour start).
+pub type PaneHours = BTreeMap<(String, i64), f64>;
+
 /// The hours strictly inside each run of matches of one session on one
-/// pane, compared: the pane's points in the log against the session's
-/// in the records.
-pub fn compare_runs(found: &BTreeMap<String, Vec<(i64, String)>>, log: &BTreeMap<(String, i64), f64>, records: &BTreeMap<(String, i64), f64>) -> Compared {
+/// pane that `keep` takes, compared: the pane's points in the log
+/// against the session's in the records.
+pub fn compare_runs(found: &Found, log: &PaneHours, records: &PaneHours, keep: &dyn Fn(&str, i64) -> bool) -> Compared {
     let mut all = Compared::default();
     for (sid, m) in found {
         let mut i = 0;
         while i < m.len() {
-            let j = m[i..].iter().position(|x| x.1 != m[i].1).map_or(m.len(), |k| i + k);
-            let (first, last, session) = (hour_of(m[i].0) + 3600, hour_of(m[j - 1].0) - 3600, &m[i].1);
+            let j = m[i..].iter().position(|x| x.session != m[i].session).map_or(m.len(), |k| i + k);
+            let (first, last, session) = (hour_of(m[i].at) + 3600, hour_of(m[j - 1].at) - 3600, &m[i].session);
             if first <= last {
-                let a: Hours = (first..=last).step_by(3600).filter_map(|h| Some((h, *log.get(&(sid.clone(), h))?))).collect();
-                let b: Hours = (first..=last).step_by(3600).filter_map(|h| Some((h, *records.get(&(session.clone(), h))?))).collect();
+                let hours = || (first..=last).step_by(3600).filter(|h| keep(sid, *h));
+                let a: Hours = hours().filter_map(|h| Some((h, *log.get(&(sid.clone(), h))?))).collect();
+                let b: Hours = hours().filter_map(|h| Some((h, *records.get(&(session.clone(), h))?))).collect();
                 let c = compare(&a, &b, (first, last));
                 all.hours += c.hours;
                 all.within += c.within;
