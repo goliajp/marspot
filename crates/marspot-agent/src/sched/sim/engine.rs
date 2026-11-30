@@ -145,22 +145,7 @@ impl Run<'_> {
         let s = self.cfg.script;
         let st = &mut self.st;
         match ev {
-            Ev::Born(k) => {
-                let p = &mut st.panes[k];
-                p.alive = true;
-                p.resting = true;
-                p.bound_at = Some(t);
-                p.used.watched(t);
-                // a reading measures only live panes: one born after the
-                // first reading starts at what that reading would say of it
-                if st.read_once {
-                    let class = if p.fable_main { Class::Restricted } else { Class::Plain };
-                    let (f, n, known) = default_rate(class);
-                    p.speed = (f * self.cfg.bias, n * self.cfg.bias, known);
-                }
-                self.drv.seen.seen(t, p.sid);
-                st.born(k);
-            }
+            Ev::Born(k) => self.born(k, t),
             Ev::End(k) => {
                 let p = &mut st.panes[k];
                 (p.alive, p.turn, p.resting) = (false, None, false);
@@ -191,6 +176,24 @@ impl Run<'_> {
             }
             Ev::Out(..) | Ev::Stall(_) | Ev::Wake | Ev::Tick => {}
         }
+    }
+
+    fn born(&mut self, k: usize, t: i64) {
+        let st = &mut self.st;
+        let p = &mut st.panes[k];
+        p.alive = true;
+        p.resting = true;
+        p.bound_at = Some(t);
+        p.used.watched(t);
+        // a reading measures only live panes: one born after the
+        // first reading starts at what that reading would say of it
+        if st.read_once {
+            let class = if p.fable_main { Class::Restricted } else { Class::Plain };
+            let (f, n, known) = default_rate(class);
+            p.speed = (f * self.cfg.bias, n * self.cfg.bias, known);
+        }
+        self.drv.seen.seen(t, p.sid);
+        st.born(k);
     }
 
     fn start_turn(&mut self, k: usize, i: usize, t: i64) {

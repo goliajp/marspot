@@ -108,61 +108,56 @@ struct Folded {
 
 fn fold(rows: &[(i64, &str, &str)], start: i64, agent: &str) -> Folded {
     let mut f = Folded::default();
-    let (reads, panes, samples) = (&mut f.reads, &mut f.panes, &mut f.samples);
     for &(t, kind, kv) in rows {
-        let windowed = get(kv, "agent") == Some(agent);
-        let sid = || get(kv, "sid").and_then(|x| x.parse::<u64>().ok());
-        match kind {
-            "acct" if windowed => {
-                if let Some(id) = acct(kv) {
-                    renewal(reads.entry(id).or_default(), kv, start);
-                }
-            }
-            "attend" if windowed => {
-                if let (Some(sid), Some(h)) = (sid(), get(kv, "hour").and_then(|x| x.parse().ok())) {
-                    panes.entry(sid).or_default().hours_at.push(h);
-                }
-            }
-            "read" if windowed => {
-                if let Some(id) = acct(kv) {
-                    reading(reads.entry(id).or_default(), kv, start);
-                }
-            }
-            "pane" if windowed => {
-                let Some(sid) = sid() else { continue };
-                let p = panes.entry(sid).or_default();
-                if get(kv, "end") == Some("1") {
-                    p.end = Some(t);
-                } else if p.born.is_none() {
-                    p.born = Some((t, acct(kv).unwrap_or(0), get(kv, "class") == Some("fable")));
-                }
-            }
-            "use" if windowed => {
-                if let Some(sid) = sid() {
-                    cell(panes.entry(sid).or_default(), t, kv);
-                }
-            }
-            "turn" if windowed && get(kv, "state") == Some("rest") => {
-                if let Some(sid) = sid() {
-                    panes.entry(sid).or_default().rests.push(t);
-                }
-            }
-            "boundary" if windowed => {
-                let Some(sid) = sid() else { continue };
-                let p = panes.entry(sid).or_default();
-                p.attend.push((t, get(kv, "user") == Some("1") || get(kv, "focus") == Some("1")));
-                if p.ctx.is_none() {
-                    p.ctx = get(kv, "tokens").and_then(|x| x.parse().ok());
-                }
-            }
-            "switch_cost" => {
-                let detail = kv.split_once(' ').map_or(kv, |x| x.1);
-                samples.extend(Sample::parse(t, detail));
-            }
-            _ => {}
+        if kind == "switch_cost" {
+            let detail = kv.split_once(' ').map_or(kv, |x| x.1);
+            f.samples.extend(Sample::parse(t, detail));
+        } else if get(kv, "agent") == Some(agent) {
+            f.row(t, kind, kv, start);
         }
     }
     f
+}
+
+impl Folded {
+    /// One row of the windowed agent.
+    fn row(&mut self, t: i64, kind: &str, kv: &str, start: i64) {
+        match kind {
+            "acct" => {
+                if let Some(id) = acct(kv) {
+                    renewal(self.reads.entry(id).or_default(), kv, start);
+                }
+            }
+            "read" => {
+                if let Some(id) = acct(kv) {
+                    reading(self.reads.entry(id).or_default(), kv, start);
+                }
+            }
+            _ => {
+                if let Some(sid) = get(kv, "sid").and_then(|x| x.parse::<u64>().ok()) {
+                    pane_row(self.panes.entry(sid).or_default(), t, kind, kv);
+                }
+            }
+        }
+    }
+}
+
+/// One row of a pane of the windowed agent.
+fn pane_row(p: &mut PaneRows, t: i64, kind: &str, kv: &str) {
+    match kind {
+        "attend" => p.hours_at.extend(get(kv, "hour").and_then(|x| x.parse::<i64>().ok())),
+        "pane" if get(kv, "end") == Some("1") => p.end = Some(t),
+        "pane" if p.born.is_none() => p.born = Some((t, acct(kv).unwrap_or(0), get(kv, "class") == Some("fable"))),
+        "use" => cell(p, t, kv),
+        "turn" if get(kv, "state") == Some("rest") => p.rests.push(t),
+        "boundary" => {
+            p.attend.push((t, get(kv, "user") == Some("1") || get(kv, "focus") == Some("1")));
+            if p.ctx.is_none() {
+                p.ctx = get(kv, "tokens").and_then(|x| x.parse().ok());
+            }
+        }
+        _ => {}
+    }
 }
 
 /// An account's first week and window, and each renewal it names.
