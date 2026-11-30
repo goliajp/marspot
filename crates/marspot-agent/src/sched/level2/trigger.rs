@@ -138,4 +138,32 @@ impl Triggers {
         let next_cut_s = n.at + (next_cut_h * 3600.0).round().max(1.0) as i64;
         self.last = Some(Seen { at: n.at, accounts, counted: n.counted.to_vec(), offers: n.offers, next_cut_s });
     }
+
+    /// The moments after the last full search at which a pass would find
+    /// one due with nothing else changed, given what each account reads
+    /// now (`r`, by id): the end of the minute after it (a reason seen
+    /// inside it waits for that), a renewal, a reading falling behind its
+    /// band, a speed outside its band for half an hour, the next segment
+    /// boundary.  A moment may come early, never late: one worked out in
+    /// floating point is given with the second after it.
+    pub fn wakes(&self, r: &[(u8, f64)]) -> Vec<i64> {
+        let Some(last) = &self.last else { return Vec::new() };
+        let mut v = vec![last.at + EVERY_S, last.next_cut_s];
+        let mut after = |h: f64| {
+            let t = last.at + (h * 3600.0).floor() as i64;
+            v.extend([t, t + 1]);
+        };
+        for a in &last.accounts {
+            if a.3 > 0.0 {
+                after(a.3);
+            }
+            if let Some(now_r) = r.iter().find(|x| x.0 == a.0).map(|x| x.1)
+                && a.4 > 0.0
+            {
+                after(((a.1 - READING_ERR - now_r) / a.4).max(0.0));
+            }
+        }
+        v.extend(self.outside.iter().filter(|o| !o.2).map(|o| o.1 + OUTSIDE_S));
+        v.into_iter().map(|t| t.max(last.at + EVERY_S)).collect()
+    }
 }

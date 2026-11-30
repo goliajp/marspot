@@ -23,6 +23,7 @@ use super::super::allocation_level1::ClassPlan;
 use super::super::allocation_more::Hold;
 use super::super::allocation_prices::{Tokens, weeks};
 use super::PanePlan;
+use super::due_tests::Frame;
 use crate::plugins::allocation::Class;
 
 /// The made-up day's seed and first second (2026-12-01T00:00Z).
@@ -142,8 +143,19 @@ fn files(dir: &Path, root: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Every line the path logs and every order, a scan at a time, then every file under the state root.
 fn run(fixture: &str, live: bool) -> String {
+    run_with(fixture, live, false).0
+}
+
+/// The made-up day in shadow, with what each scan handed the planner.
+pub(super) fn run_framed() -> (String, Vec<Frame>) {
+    run_with(&super::fixture_gen::day(SEED, START), false, true)
+}
+
+/// Every line the path logs and every order, a scan at a time, then
+/// every file under the state root; with `framed`, the planner's input
+/// of each scan.
+fn run_with(fixture: &str, live: bool, framed: bool) -> (String, Vec<Frame>) {
     let root = std::env::temp_dir().join(format!("marspot-sched-fixture-{}-{}", if live { "live" } else { "shadow" }, std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let (state, tx) = (root.join("state"), root.join("tx"));
@@ -159,6 +171,7 @@ fn run(fixture: &str, live: bool) -> String {
     let mut fc = Forecasting::new(&state);
     let mut cp = ClassPlan::default();
     let mut pp = PanePlan::new(&state);
+    pp.frames = framed.then(Vec::new);
     let mut w = World::default();
     let (mut next, mut out) = (0, String::new());
     let mut now = start;
@@ -201,7 +214,7 @@ fn run(fixture: &str, live: bool) -> String {
         out.push_str(&fs::read_to_string(state.join(&n)).unwrap_or_else(|_| "(binary)\n".into()));
     }
     let _ = fs::remove_dir_all(&root);
-    out
+    (out, pp.frames.take().unwrap_or_default())
 }
 
 fn fnv(s: &str) -> u64 {

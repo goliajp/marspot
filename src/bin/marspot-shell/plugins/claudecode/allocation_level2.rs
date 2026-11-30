@@ -65,6 +65,8 @@ pub(super) struct PanePlan {
     pub full: usize,
     /// The pane in focus as of this scan: attended.
     pub focus: Option<u64>,
+    #[cfg(test)]
+    frames: Option<Vec<due_tests::Frame>>,
 }
 
 impl PanePlan {
@@ -82,6 +84,8 @@ impl PanePlan {
             passes: 0,
             full: 0,
             focus: None,
+            #[cfg(test)]
+            frames: None,
         }
     }
 
@@ -112,6 +116,10 @@ impl PanePlan {
         self.calibrate(&mut b, now, &mut log);
         let input = Input { accounts: &b.accounts, panes: &b.panes, young: b.young, window_full: KAPPA_FABLE, pi: b.pi, fleet_left: b.fleet_left, notices_left: limits.notices_per_hour, stale_feed: b.stale_feed, limits };
         let obs = Obs { now, input: &input, refused, offers: offers_digest(&class.0), outside: &b.outside, digest: None };
+        #[cfg(test)]
+        if let Some(f) = self.frames.as_mut() {
+            f.push(due_tests::Frame::of(&obs));
+        }
         let ran = self.drive.pass(&obs);
         if let (Some(why), Some(r)) = (ran.due, ran.done.as_ref()) {
             self.full += 1;
@@ -227,3 +235,7 @@ mod fixture_gen;
 #[cfg(test)]
 #[path = "allocation_fixture_tests.rs"]
 mod fixture_tests;
+
+#[cfg(test)]
+#[path = "allocation_fixture_due_tests.rs"]
+mod due_tests;

@@ -41,8 +41,9 @@ pub struct Planner {
     /// The last pass ended a committed switch.
     ended_last: bool,
     pub(super) planned_once: bool,
-    /// The last pass.
+    /// The last pass, and what each account read at it, by id.
     pub(super) at: i64,
+    read: Vec<(u8, f64)>,
 }
 
 /// One pass: why it searched, if it did, the standing plan's id before
@@ -77,6 +78,7 @@ impl Planner {
         self.standing.inertia = Some(i.limits.inertia);
         let prev = self.standing.id;
         self.at = now;
+        self.read = i.accounts.iter().map(|x| (x.q.id, x.q.r)).collect();
         let d = || obs.digest.unwrap_or_else(|| digest(i));
         if self.cadence == Cadence::Hourly {
             if !self.wants(now, obs.refused) {
@@ -145,14 +147,22 @@ impl Policy for Planner {
         Self::ended_lines(&ran, &mut out.log);
     }
 
-    /// The earliest committed switch's window opening or closing after
-    /// the last pass, or the next hour for the hourly planner.  The
-    /// triggers' own moments (a segment boundary, a speed outside its
-    /// band for half an hour) are not counted yet.
+    /// The next moment a pass would do more than re-time the standing
+    /// plan with nothing else changed: the pass right after one that
+    /// ended a committed switch, a committed switch's window opening or
+    /// closing, the triggers' own moments (`Triggers::wakes`); the next
+    /// hour for the hourly planner.  A caller that passes at events and
+    /// at these moments decides what one passing every few seconds does.
     fn due(&self) -> Option<i64> {
-        match self.cadence {
-            Cadence::Hourly => Some(self.at - self.at.rem_euclid(3600) + 3600),
-            Cadence::Triggers => self.standing.switches.iter().flat_map(|s| [s.open_at, s.dead_at]).filter(|t| *t > self.at).min(),
+        if self.cadence == Cadence::Hourly {
+            return Some(self.at - self.at.rem_euclid(3600) + 3600);
         }
+        if self.ended_last {
+            return Some(self.at + 1);
+        }
+        // a deadline the last pass re-timed to its own moment is missed by the next
+        let dead = self.standing.switches.iter().filter(|s| s.dead_at >= self.at).map(|s| s.dead_at.max(self.at + 1));
+        let switches = self.standing.switches.iter().map(|s| s.open_at).chain(dead);
+        switches.chain(self.triggers.wakes(&self.read)).filter(|t| *t > self.at).min()
     }
 }
