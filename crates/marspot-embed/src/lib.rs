@@ -1,15 +1,140 @@
 //! Hosting agent sessions inside another process, without the marspot
-//! app.  Nothing here yet: the crate exists so its dependency closure is
-//! fixed and checked before the first line of it is written.
+//! app.
+//!
+//! Each hosted session is a `marspot-session` process this library
+//! starts and attaches to, under the host's own state root: when the
+//! host exits or is killed the session goes on, and the next `open`
+//! attaches to it again; when the machine restarted, `open` starts the
+//! process again under the same number and resumes the agent's
+//! conversation.  The host learns what happened from a bounded event
+//! queue it reads when it likes; the library never calls into it.
+//!
+//! Its whole link closure is in-tree: a host may itself refuse
+//! third-party code, so this crate brings none.
 
-// the crates this library is built from, named so the closure is the
-// one the dependency gate checks
-use marspot_adapters as _;
-use marspot_agent as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::thread::JoinHandle;
+
+mod accounts;
+mod claude;
+mod control;
+mod error;
+mod events;
+mod helper_types;
+mod helpers;
+mod inner;
+mod kq;
+mod l3;
+mod meta;
+mod open;
+mod peer;
+mod root;
+mod sessions;
+mod slow;
+mod swap;
+mod types;
+mod watch;
+
+pub use error::{CapSource, Error, LimitKind, Refusal};
+pub use events::Events;
+pub use helper_types::{EndWhy, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
+pub use types::{
+    AccountChoice, Agent, Class, Event, HostName, Limits, Prompt, PromptId, PromptKind, Reason, Restore, SessionBinary,
+    SessionId, SessionInfo, SessionName, SessionSpec, State, Ticket, When,
+};
+
+use inner::Inner;
+
+// named so the closure the dependency gate checks stays the one the
+// library is built from
 use marspot_json as _;
 use marspot_linkify as _;
-use marspot_peer as _;
-use marspot_proc as _;
 use marspot_sort as _;
-use marspot_sys as _;
-use marspot_term as _;
+
+pub struct Config {
+    /// chosen by the host; its peerbus name
+    pub host: HostName,
+    /// this host's own root, never the app's
+    pub state_root: PathBuf,
+    /// `None`: the shared default
+    pub accounts_root: Option<PathBuf>,
+    pub session_binary: SessionBinary,
+    pub limits: Limits,
+}
+
+/// An open state root.  `Send + Sync`: every method may be called from
+/// any thread.  Dropping it is `close`.
+pub struct Embed {
+    inner: Arc<Inner>,
+    threads: Vec<JoinHandle<()>>,
+    peer: peer::Peer,
+    _lock: std::fs::File,
+}
+
+/// The socket the agents of hosted sessions reach the host through.
+pub(crate) fn control_path(root: &root::Root) -> PathBuf {
+    root.path().join("control.sock")
+}
+
+impl Embed {
+    /// Take the state root (`Error::Busy` when another process holds
+    /// it), attach to every session whose process still runs, and start
+    /// again, one after another, every resident one whose process is
+    /// gone.  Does file I/O and may wait a few seconds per session that
+    /// is attached.
+    pub fn open(cfg: Config) -> Result<Embed, Error> {
+        open::open(cfg)
+    }
+
+    pub fn events(&self) -> &Events {
+        &self.inner.events
+    }
+
+    /// Let go of the sessions without ending them: they keep running and
+    /// the next `open` attaches to them.
+    pub fn close(mut self) -> Result<(), Error> {
+        self.shut();
+        Ok(())
+    }
+
+    fn shut(&mut self) {
+        self.inner.stop.store(true, Ordering::Release);
+        self.inner.kq.wake();
+        peer::unregister(&self.peer);
+        control::unbind(&self.inner);
+        self.inner.slow.lock().unwrap_or_else(|e| e.into_inner()).take();
+        for t in self.threads.drain(..) {
+            let _ = t.join();
+        }
+        self.inner.table().sessions.clear();
+    }
+
+    pub(crate) fn assemble(inner: Inner, lock: std::fs::File) -> Result<Embed, Error> {
+        let (peer, listener) = peer::register(&inner)?;
+        let controls = control::bind(&inner)?;
+        let inner = Arc::new(inner);
+        let (tx, rx) = std::sync::mpsc::sync_channel(64);
+        *inner.slow.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        let w = Arc::clone(&inner);
+        let s = Arc::clone(&inner);
+        let i = Arc::clone(&inner);
+        let c = Arc::clone(&inner);
+        let threads = vec![
+            std::thread::Builder::new().name("embed-control".into()).spawn(move || control::serve(c, controls)).expect("start embed-control"),
+            std::thread::Builder::new().name("embed-inbox".into()).spawn(move || peer::serve(i, listener)).expect("start embed-inbox"),
+            std::thread::Builder::new().name("embed-watch".into()).spawn(move || watch::run(w)).expect("start embed-watch"),
+            std::thread::Builder::new().name("embed-slow".into()).spawn(move || slow::run(s, rx)).expect("start embed-slow"),
+        ];
+        Ok(Embed { inner, threads, peer, _lock: lock })
+    }
+}
+
+impl Drop for Embed {
+    fn drop(&mut self) {
+        if !self.threads.is_empty() {
+            self.shut();
+        }
+    }
+}

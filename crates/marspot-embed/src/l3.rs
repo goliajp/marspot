@@ -1,0 +1,151 @@
+//! Starting, finding and talking to a session's `marspot-session`
+//! process: the same exec and handshake the app's core uses, under the
+//! host's state root.
+
+use std::io;
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::net::UnixStream;
+use std::os::unix::process::CommandExt;
+use std::path::Path;
+use std::process::{Child, Command};
+use std::time::{Duration, Instant};
+
+use marspot_term::exec_contract::{ExecKind, sweep_env};
+use marspot_term::grid_shm::{self, SessionRegions};
+use marspot_term::session_registry::{SessionEntry, entry_is_live_with, parse_session_entry_text};
+use marspot_term::shell_proto::{Frame, MsgType, encode_inject_input};
+
+use crate::root::Root;
+
+const COLS: u16 = 120;
+const ROWS: u16 = 40;
+const SHM_TARGET_FD: RawFd = 4;
+/// What a booting session may take to register and answer: it may be
+/// applying a large saved screen first.
+const BOOT: Duration = Duration::from_secs(10);
+
+pub(crate) struct Spawned {
+    pub child: Child,
+    pub control: UnixStream,
+    pub entry: SessionEntry,
+}
+
+pub(crate) fn regions(root: &Root, id: u64) -> SessionRegions {
+    SessionRegions::new(grid_shm::session_shm_name_in(root.path(), id), id, true)
+}
+
+/// Start session `id`'s process from `bin`, in `cwd`, and attach.
+pub(crate) fn spawn(root: &Root, bin: &Path, id: u64, cwd: &Path) -> io::Result<Spawned> {
+    let regions = regions(root, id);
+    let region = regions.create(COLS, ROWS)?;
+    let raw = region.as_raw_fd();
+    // SAFETY: a flag change on a descriptor this function owns.
+    unsafe { marspot_sys::fcntl(raw, marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC) };
+    let mut cmd = Command::new(bin);
+    cmd.env("MARSPOT_STATE_DIR", root.path())
+        .env(grid_shm::ENV_SHM_FD, SHM_TARGET_FD.to_string())
+        .env("MARSPOT_SESSION_ID", id.to_string())
+        .env("MARSPOT_SHM_NAME", regions.grid_name().to_string_lossy().as_ref())
+        .env("MARSPOT_INITIAL_CWD", cwd)
+        .env_remove("MARSPOT_SHADOW_OF")
+        .env_remove("MARSPOT_SHADOW_IDLE_S");
+    sweep_env(ExecKind::SessionSpawn, &mut cmd);
+    let limit = marspot_term::inherited_fds::close_limit();
+    // SAFETY: between fork and exec only dup2, fcntl and close run.
+    unsafe {
+        cmd.pre_exec(move || {
+            if raw != SHM_TARGET_FD && marspot_sys::dup2(raw, SHM_TARGET_FD) < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let fl = marspot_sys::fcntl(SHM_TARGET_FD, marspot_sys::F_GETFD);
+            marspot_sys::fcntl(SHM_TARGET_FD, marspot_sys::F_SETFD, fl & !marspot_sys::FD_CLOEXEC);
+            marspot_term::inherited_fds::close_inherited(limit, &[SHM_TARGET_FD]);
+            Ok(())
+        });
+    }
+    let mut child = cmd.spawn()?;
+    drop(region);
+    match wait_registered(root, id, child.id() as i32).and_then(|e| Ok((connect(&e.socket, Instant::now() + BOOT)?, e))) {
+        Ok((control, entry)) => Ok(Spawned { child, control, entry }),
+        Err(e) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            Err(e)
+        }
+    }
+}
+
+/// The entry session `id`'s new process `pid` writes, once it has.
+fn wait_registered(root: &Root, id: u64, pid: i32) -> io::Result<SessionEntry> {
+    let deadline = Instant::now() + BOOT;
+    loop {
+        if let Some(e) = read_entry(root, id).filter(|e| e.pid == pid) {
+            return Ok(e);
+        }
+        if Instant::now() >= deadline {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, format!("session {id} never registered")));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Connect and handshake, retrying the shapes a booting or updating
+/// session shows until `deadline`.
+fn connect(sock: &Path, deadline: Instant) -> io::Result<UnixStream> {
+    loop {
+        match marspot_term::uds_session_client::connect_with_handshake_by(sock, deadline) {
+            Ok(s) => return Ok(s),
+            Err(e) if Instant::now() >= deadline => return Err(e),
+            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+pub(crate) fn read_entry(root: &Root, id: u64) -> Option<SessionEntry> {
+    parse_session_entry_text(&std::fs::read_to_string(root.entry(id)).ok()?).ok()
+}
+
+/// Session `id`'s process, when the entry names one that is running
+/// now and is a session process that started before the entry was
+/// written.
+pub(crate) fn live_entry(root: &Root, id: u64) -> Option<SessionEntry> {
+    let e = read_entry(root, id)?;
+    let m = std::fs::metadata(root.entry(id)).ok()?;
+    let written_us = (m.mtime() as u64).saturating_mul(1_000_000) + (m.mtime_nsec() as u64) / 1000;
+    let start = marspot_term::platform::pid_start_us(e.pid)?;
+    entry_is_live_with(&e, written_us, start).then_some(e)
+}
+
+/// Attach to a session process that is running.
+pub(crate) fn attach(e: &SessionEntry) -> io::Result<UnixStream> {
+    connect(&e.socket, Instant::now() + Duration::from_secs(5))
+}
+
+/// Bytes into the session's terminal, verbatim: only the launch command
+/// goes this way, never a message to the agent.
+pub(crate) fn type_bytes(mut s: &UnixStream, id: u64, bytes: &[u8]) -> io::Result<()> {
+    Frame::new(MsgType::InjectInput, encode_inject_input(id, bytes)).write_to(&mut s).map(drop)
+}
+
+/// Ask the session to move to the image in its root's `current/`.
+pub(crate) fn ask_update(mut s: &UnixStream) -> io::Result<()> {
+    Frame::new(MsgType::SessionUpdate, Vec::new()).write_to(&mut s).map(drop)
+}
+
+/// Wait until the session's terminal has shown something (its shell's
+/// prompt) before a command is typed into it, up to `limit`.
+pub(crate) fn wait_drawn(root: &Root, id: u64, limit: Duration) {
+    let regions = regions(root, id);
+    let deadline = Instant::now() + limit;
+    while Instant::now() < deadline {
+        let drawn = grid_shm::peek_frame(&regions)
+            .ok()
+            .flatten()
+            .is_some_and(|f| f.cells.iter().any(|c| c.ch != ' ' && c.ch != '\0'));
+        if drawn {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}

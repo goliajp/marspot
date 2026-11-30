@@ -1,0 +1,72 @@
+//! The types of helpers: hosted sessions that work one task, write
+//! their result to a file and end.
+
+use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
+
+use crate::types::{AccountChoice, Agent, Class, Prompt, SessionId};
+
+/// A helper's own session number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct HelperId(pub u64);
+
+/// What a helper hangs under: the host itself, or one of its sessions,
+/// whose end ends the helper too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Parent {
+    Host,
+    Session(SessionId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HelperSpec {
+    pub parent: Parent,
+    pub agent: Agent,
+    /// always named by the host; never picked by the library
+    pub model: String,
+    pub account: AccountChoice,
+    /// written to `task.md`
+    pub task: String,
+    pub cwd: PathBuf,
+    /// `None`: the parent's, capped
+    pub class: Option<Class>,
+    pub stop_at: Option<u8>,
+    pub resume: Option<String>,
+    pub title: Option<String>,
+    pub budget: Option<Duration>,
+    /// echoed unchanged in `HelperState` and `HelperEnded`
+    pub tag: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HelperState {
+    Queued,
+    Starting,
+    Working,
+    AwaitingApproval(Prompt),
+    AwaitingInput,
+    Ended,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EndWhy {
+    Done,
+    Stopped,
+    StopAt { reading: u8 },
+    ParentEnded,
+    Idle,
+    AgentExited { code: Option<i32> },
+    Lost,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HelperInfo {
+    pub id: HelperId,
+    pub parent: Parent,
+    pub agent: Agent,
+    pub model: Option<String>,
+    pub account: Option<u8>,
+    pub state: HelperState,
+    pub started_at: SystemTime,
+    pub first_line: Option<String>,
+}

@@ -1,0 +1,109 @@
+//! `Embed::open`: take the root, find the sessions on it, attach to the
+//! ones still running and start the resident ones that are not.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicU64};
+
+use crate::accounts::Interim;
+use crate::error::Error;
+use crate::events::Events;
+use crate::inner::{Inner, Job, Live, Table};
+use crate::kq::Kq;
+use crate::meta::Meta;
+use crate::root::{self, Root};
+use crate::types::{Event, Restore, SessionBinary, SessionId, State};
+use crate::{Config, Embed};
+
+pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
+    let root = Root::new(cfg.state_root)?;
+    let lock = root::lock(&root)?;
+    root::write_owner(&root)?;
+    let bin = session_binary(&cfg.session_binary);
+    link_current(&root, &bin)?;
+    let inner = Inner {
+        host: cfg.host,
+        root,
+        bin,
+        limits: cfg.limits.capped(),
+        accounts: Box::new(Interim),
+        events: Events::new()?,
+        kq: Kq::new()?,
+        table: Mutex::new(Table::default()),
+        stop: AtomicBool::new(false),
+        tickets: AtomicU64::new(0),
+        slow: Mutex::new(None),
+    };
+    let _ = cfg.accounts_root;
+    let lost = attach_all(&inner);
+    {
+        let mut t = inner.table();
+        let image = crate::watch::image_of(&inner);
+        t.image = image;
+        for live in t.sessions.values_mut() {
+            live.asked_image = image;
+        }
+        t.image_watch = inner.bin.parent().and_then(|d| inner.kq.watch_path(d).ok());
+        t.exe_watch = std::env::current_exe().ok().and_then(|p| inner.kq.watch_path(&p).ok());
+    }
+    let embed = Embed::assemble(inner, lock)?;
+    for id in lost {
+        embed.inner.queue(Job::Restore(id));
+    }
+    Ok(embed)
+}
+
+/// The installed app's session binary, or the one the host named.
+fn session_binary(b: &SessionBinary) -> PathBuf {
+    match b {
+        SessionBinary::Fixed(p) => p.clone(),
+        SessionBinary::FollowApp => marspot_term::paths::default_state_root().join("binaries/current/marspot-session"),
+    }
+}
+
+/// A session moves to `binaries/current/` of its own root on an
+/// update, so that name leads to the binary the host follows.
+fn link_current(root: &Root, bin: &Path) -> std::io::Result<()> {
+    let link = root.current_session_bin();
+    if std::fs::read_link(&link).is_ok_and(|to| to == bin) {
+        return Ok(());
+    }
+    std::fs::create_dir_all(link.parent().expect("a parent"))?;
+    let tmp = link.with_extension("link");
+    let _ = std::fs::remove_file(&tmp);
+    std::os::unix::fs::symlink(bin, &tmp)?;
+    std::fs::rename(&tmp, &link)
+}
+
+/// Attach to each recorded session whose process runs; returns the
+/// resident ones to start again.  One that is neither is forgotten.
+fn attach_all(inner: &Inner) -> Vec<u64> {
+    let mut lost = Vec::new();
+    for meta in crate::meta::all(&inner.root) {
+        let id = meta.id.0;
+        match attach(inner, meta.clone()) {
+            Ok(()) => continue,
+            Err(_) if meta.resident => lost.push(id),
+            Err(_) => {
+                let _ = std::fs::remove_file(inner.root.record(id));
+                inner.emit(Event::SessionState { s: meta.id, state: State::Gone, tag: None });
+            }
+        }
+    }
+    lost
+}
+
+fn attach(inner: &Inner, meta: Meta) -> std::io::Result<()> {
+    let id = meta.id.0;
+    let entry = crate::l3::live_entry(&inner.root, id)
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "the session's process is gone"))?;
+    let control = crate::l3::attach(&entry)?;
+    let mut live = Live::new(meta, entry.pid, None, control, entry.build);
+    inner.arm(&mut live);
+    let mut t = inner.table();
+    live.state = crate::claude::state(&live.meta, &mut t.prompts);
+    inner.emit(Event::SessionRestored { s: SessionId(id), how: Restore::Reattached });
+    inner.state_event(SessionId(id), &live);
+    t.sessions.insert(id, live);
+    Ok(())
+}
