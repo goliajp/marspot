@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034 # its variables are for the tests that source it
 #
 # The inputs and the verdict of bin/_e2e-suite-clean.sh's tests
-# (test-e2e-suite-clean.sh, test-e2e-suite-clean-dock.sh): sourced after
+# (test-e2e-suite-clean.sh, test-e2e-suite-clean-dock.sh, test-lsregister.sh): sourced after
 # ROOT, T (a scratch directory) and failed=0 are set.  The log lines are
 # in the formats the Dock, loginwindow and tccd print on macOS 26 and 27
 # (paths not ours replaced).
@@ -83,6 +83,7 @@ base() {
   printf 'probe_dock_pid=726\nprobe_index=37\n' >>"$d/before"
   probed 37 >"$d/in/probe-end.txt"
   printf '%s\n' "$DOCK" >"$d/in/lsappinfo.txt"
+  printf '%s\n' /System/Library/CoreServices/Finder.app /private/tmp/other-project-1/X.app >"$d/in/lsreg.txt"
   tiles A B >"$d/in/persistent.txt"
   tiles C >"$d/in/recent.txt"
   { echo "$HEADER"; opened "$APP_URL" 00.996; launch 01.000; remove 05.000; } >"$d/in/dock.log"

@@ -85,6 +85,7 @@ check "the suite's sandbox was reaped" grep -qE 'kill-sandbox-marspot.sh --state
 check "the suite was stopped" gone "$(cat "$S/suite.pid")"
 check "the sandbox was cleaned inside the lock" grep -q 'kill-sandbox held=1' "$S/events"
 check "bench-lock let go only after that cleanup" before "$S/events" 'kill-sandbox held=1' 'bench-lock released'
+check "a stopped run still unregisters the sandbox's bundles in the lock" before "$S/events" 'lsregister held=1 drop' 'bench-lock released'
 check "the before snapshot was taken inside the lock" grep -q 'suite-clean snap held=1' "$S/events"
 check "the stopped run skipped the check" bash -c "! grep -q 'suite-clean check' '$S/events'"
 check "the local lock was removed" test ! -e "$LOCK"
@@ -119,6 +120,10 @@ PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" timeout 60 \
 check "exit 1 (got $rc)" test "$rc" -eq 1
 check "the check ran inside the lock, after the cleanup" before "$S/events" 'kill-sandbox held=1' 'suite-clean check held=1'
 check "bench-lock let go only after the check" before "$S/events" 'suite-clean check held=1' 'bench-lock released'
+check "the sandbox's bundles were unregistered inside the lock, after the stop" \
+  before "$S/events" 'kill-sandbox held=1' 'lsregister held=1 drop .*/tmp/msp-e2e-[0-9]*-1$'
+check "and before the check" before "$S/events" 'lsregister held=1 drop' 'suite-clean check held=1'
+check "the check is told what the stop found still running" grep -qE -- '--alive(\\)? [^ ]*/tmp/msp-e2e-[0-9]+-1\.alive' "$S/ssh.log"
 check "what was left is printed" grep -q 'left: record: Foreground pid=1' "$S/driver.log"
 check "the suite failed for it" grep -q 'FAIL: test-first.sh: passed, but left something' "$S/driver.log"
 check "the second suite was never started" bash -c "! grep -q 'test-second.sh' '$S/ssh.log'"

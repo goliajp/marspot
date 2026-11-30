@@ -4,12 +4,15 @@
 # snap prints the before state as key=value lines; check prints the raw
 # counts, what was found and last clean=0|1|2 (also the exit status).
 # CLEAN_KNOWN holds PID:PATH records listed before the run, one per line.
-import collections, json, os, re, sys, urllib.parse
+import collections, json, os, re, sys
 
 # no __pycache__ next to the scripts, in this tree or a runner's copy
 sys.dont_write_bytecode = True
 import _e2e_dock as dock  # noqa: E402
 import _e2e_fg as fg  # noqa: E402
+import _e2e_lsreg as lsreg  # noqa: E402
+import _e2e_tcc as tcc  # noqa: E402
+from _e2e_tiles import ident, strip, tile_entries  # noqa: E402
 
 DOCK_APP = "/System/Library/CoreServices/Dock.app"
 
@@ -17,10 +20,6 @@ DOCK_APP = "/System/Library/CoreServices/Dock.app"
 def read(d, n):
     p = os.path.join(d, n)
     return open(p, errors="replace").read() if os.path.exists(p) else None
-
-
-def strip(p):
-    return p[len("/private"):] if p.startswith("/private/") else p
 
 
 def records(text):
@@ -57,24 +56,6 @@ def key(r):
     return "%s:%s" % (r["pid"], r["paths"][0] if r["paths"] else "")
 
 
-def tile_entries(text):
-    """the Dock's tiles as [path, bundle id, label]"""
-    out = []
-    for chunk in text.split('"tile-data"')[1:]:
-        f = []
-        for k in ("_CFURLString", "bundle-identifier", "file-label"):
-            m = re.search(r'"%s" = (?:"((?:[^"\\]|\\.)*)"|([^;\s]*));' % k, chunk)
-            f.append((m.group(1) or m.group(2) or "") if m else "")
-        if f[0].startswith("file://"):
-            f[0] = strip(urllib.parse.unquote(f[0][len("file://"):]))
-        out.append(f)
-    return out
-
-
-def ident(e):
-    return e[0] or e[1] or "label " + e[2]
-
-
 def state(d):
     """the counts read now and the records, or None for the list when it is not the console login's;
     the kept and recent tiles as lists"""
@@ -97,52 +78,6 @@ def state(d):
             c[k] = tile_entries(t)
     return c, recs, why
 
-
-def tcc_requests(text):
-    """one record per CTX line (a msgID can be reused): every service, CTX preflight value,
-    RESULT and desired_auth seen, so two requests folded together never pass as one preflight;
-    a prompt line without a msgID is kept under its own key"""
-    reqs, seen = {}, {}
-    for n, line in enumerate((text or "").splitlines()):
-        try:
-            msg = json.loads(line).get("eventMessage", "")
-        except (ValueError, AttributeError):
-            continue
-        m = re.search(r"msgID=([^,]+)", msg)
-        if not m and not msg.startswith("AUTHREQ_PROMPTING"):
-            continue
-        # a client may reuse a msgID for its next request: each CTX line starts a new one, and
-        # the lines after it attach to the newest
-        key = m.group(1) if m else "!prompt-%d" % n
-        if msg.startswith("AUTHREQ_CTX") and key in seen:
-            seen[key] += 1
-        seen.setdefault(key, 0)
-        key = "%s#%d" % (key, seen[key])
-        r = reqs.setdefault(key, {"svcs": set(), "paths": [], "ctx": [], "prompt": False, "desired": set(), "results": 0})
-        r["svcs"].update(re.findall(r"\bservice=(\w+)", msg))
-        if msg.startswith("AUTHREQ_CTX"):
-            r["ctx"].append(re.findall(r", preflight=(\w+),", msg))
-        if msg.startswith("AUTHREQ_PROMPTING"):
-            r["prompt"] = True
-        if msg.startswith("AUTHREQ_RESULT"):
-            r["results"] += 1
-        r["desired"].update(int(a) for a in re.findall(r"\bdesired_auth=(\d+)", msg))
-        # responsible, accessing and requesting each name a binary_path
-        for p in re.findall(r"(?:binary|responsible)_path=([^,}]+)", msg):
-            if strip(p) not in r["paths"]:
-                r["paths"].append(strip(p))
-    for k, r in reqs.items():
-        r["svc"] = ",".join(sorted(r["svcs"])) or "?"
-        # interleaved requests under one msgID may leave a CTX without its own paths: it takes
-        # every path seen under that msgID, so a request of ours is never dropped as not ours
-        for o, q in reqs.items():
-            if o != k and o.split("#")[0] == k.split("#")[0]:
-                r["paths"] += [p for p in q["paths"] if p not in r["paths"]]
-    return reqs
-
-
-QUIET_SERVICES = {"kTCCServiceListenEvent", "kTCCServiceScreenCapture"}
-SYSPOLICYD = "/usr/libexec/syspolicyd"
 
 # seconds before the snap in which our own take of the lock may be logged
 LOOKBACK = 5
@@ -180,7 +115,7 @@ def snap(d, me):
             out.append("self_cmd=" + own)
     if read(d, "probe-dock.log") is not None or read(d, "probe-tcc.ndjson") is not None:
         out.append("dock_live=%d" % bool(dock.tile_lines(read(d, "probe-dock.log"))))
-        out.append("tcc_live=%d" % bool(tcc_requests(read(d, "probe-tcc.ndjson"))))
+        out.append("tcc_live=%d" % bool(tcc.tcc_requests(read(d, "probe-tcc.ndjson"))))
     print("\n".join(out))
 
 
@@ -254,45 +189,6 @@ def tiles_check(b, c, left, unread):
                 print("dock: " + line)
 
 
-def tcc_check(d, b, under, left, wide, unread):
-    tcc = read(d, "tcc.ndjson")
-    if tcc is None or '"finished"' not in tcc:
-        unread.append("tcc log: log show did not finish")
-        return
-    reqs = tcc_requests(tcc)
-    if not reqs and b.get("tcc_live") != "1":
-        unread.append("tcc log: no request in the suite nor in the 24 h probe (predicate or format dead)")
-        return
-    mine = [r for k, r in reqs.items() if k.startswith("!") or any(ours(p) for p in r["paths"])]
-    quiet = [r for r in mine if quiet_preflight(r, under)]
-    count = lambda svc: sum(1 for r in quiet if r["svcs"] == {svc})
-    print("tcc: requests=%d ours=%d listen_event_preflights=%d screen_capture_preflights=%d"
-          " developer_tool_preflights=%d" % (len(reqs), len(mine), count("kTCCServiceListenEvent"),
-          count("kTCCServiceScreenCapture"), count("kTCCServiceDeveloperTool")))
-    for r in mine:
-        line = "tcc: %s %s" % (r["svc"], " ".join(r["paths"]))
-        if r in quiet:
-            print("info: " + line + " (preflight, no prompt)")
-            continue
-        (left if r["prompt"] or any(under(p) for p in r["paths"]) else wide).append(line)
-
-
-def quiet_preflight(r, under):
-    """the input-monitoring and screen-recording preflights AppKit and the window server make
-    (the latter before the shell captures its own window), and Gatekeeper's developer-tool
-    preflight when a binary of this run first runs: they ask, never prompt and
-    record nothing; any other request is a finding"""
-    if not (len(r["svcs"]) == 1 and r["ctx"] == [["yes"]] and r["results"] == 1
-            and not r["prompt"] and r["desired"] == {0}):
-        return False
-    if r["svcs"] <= QUIET_SERVICES:
-        return True
-    # a binary under this run's scratch prefix or this run's remote copy, which Gatekeeper
-    # checks the first time it runs
-    return (r["svcs"] == {"kTCCServiceDeveloperTool"} and SYSPOLICYD in r["paths"]
-            and any(under(p) for p in r["paths"] if p != SYSPOLICYD))
-
-
 def check(d, before, lrc, lout, me, most, prefixes):
     left, unread, wide = [], [], []
     pairs = [l.split("=", 1) for l in open(before).read().splitlines() if "=" in l] if os.path.exists(before) else []
@@ -323,7 +219,9 @@ def check(d, before, lrc, lout, me, most, prefixes):
         left += ["leftover: " + l for l in lout.splitlines()]
     elif lrc != 0:
         unread.append("leftovers: " + (lout.strip() or "exit %d" % lrc))
-    tcc_check(d, b, under, left, wide, unread)
+    tcc.check(read(d, "tcc.ndjson"), b, under, ours, left, wide, unread)
+    lsreg.check(read(d, "lsreg.txt"), prefixes, left, unread)
+    lsreg.alive(read(d, "alive.txt"), left, unread)
     if kind == "shared":
         print("window: shared-window (%s); only this run's paths are judged" % "; ".join(why))
         print("".join("info: %s\n" % l for l in wide), end="")

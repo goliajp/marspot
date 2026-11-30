@@ -103,7 +103,7 @@ reap_sandbox() {
 # when no scratch matches
 drop_sandbox() {
   ssh "${SSH_CLEANUP[@]}" "$HOST" \
-    "sh -c 'rm -rf \"\${1:?}\" \"\${1:?}\"-* \"\${1:?}\".before \"\${1:?}\".clean' _ ${1:?}" </dev/null || true
+    "sh -c 'rm -rf \"\${1:?}\" \"\${1:?}\"-* \"\${1:?}\".before \"\${1:?}\".clean \"\${1:?}\".alive' _ ${1:?}" </dev/null || true
 }
 
 # What bin/_e2e-suite-clean.sh found inside the suite's hold, read from
@@ -199,7 +199,10 @@ stopped_from_outside() {
 # give its sessions ids of their own (see dev_seed_session_base), and a run
 # stopped while it waited for the lock leaves none behind.  What the suite left running is
 # stopped before the lock is let go, so nothing it opened outlives the
-# hold; the reap after it is for a stopped run.  Still inside the hold,
+# hold (what still runs after the stop's bounded wait is in STATE_DIR.alive,
+# for the check), and every bundle under the state dir and its scratch is
+# unregistered from LaunchServices (bin/_lsregister.sh) before anything
+# deletes them; the reap after it is for a stopped run.  Still inside the hold,
 # bin/_e2e-suite-clean.sh compares the runner with what it was before the
 # suite (Dock tiles, app records, TCC requests; $PPID is bench-lock, this
 # suite's holder) and writes STATE_DIR.clean; the command then gives 4
@@ -212,17 +215,18 @@ stopped_from_outside() {
 # so the cleanup cannot die of SIGPIPE.
 locked_cmd() {
   local sd=$1 lock=$2 run=$3 pre=$4 env=$5 most=$6
-  printf '%s' "cd ~/$REMOTE_DIR && sd=$sd && rm -rf \"\${sd:?}\" \"\${sd:?}\".before \"\${sd:?}\".clean && \
+  printf '%s' "cd ~/$REMOTE_DIR && sd=$sd && rm -rf \"\${sd:?}\" \"\${sd:?}\".before \"\${sd:?}\".clean \"\${sd:?}\".alive && \
     env MARSPOT_STATE_DIR=$sd$env /usr/local/bin/bench-lock $lock \
     sh -c 'stopped=; trap \"stopped=1; exec >/dev/null 2>&1\" TERM INT HUP; \
     bin/_bounded.sh 30 /usr/bin/python3 bin/_e2e-own-jobs.py --self \$PPID || { [ -n \"\$stopped\" ] && exit 143; exit $OWN_JOB_RC; }; \
     mkdir -p $sd; \
     bin/_bounded.sh 60 bin/_e2e-suite-clean.sh snap $sd.before --lock-pid \$PPID --live /tmp/msp-e2e-$RUN_ID-live --probe /tmp/msp-e2e-$RUN_ID-dockprobe; \
     if [ -z \"\$stopped\" ]; then $run; rc=\$?; else rc=143; fi; $pre\
-    bin/_bounded.sh 30 bin/kill-sandbox-marspot.sh --state-dir $sd; \
+    bin/_bounded.sh 30 bin/kill-sandbox-marspot.sh --state-dir $sd 2>$sd.alive || echo kill_rc=\$? >>$sd.alive; \
+    bin/_bounded.sh 60 bin/_lsregister.sh drop $sd >/dev/null; \
     [ -n \"\$stopped\" ] && exit \$rc; \
     bin/_bounded.sh 150 bin/_e2e-suite-clean.sh check $sd.before $sd.clean --probe /tmp/msp-e2e-$RUN_ID-dockprobe \
-      --dock-max $most --suite-rc \$rc --lock-pid \$PPID$KNOWN_ARGS \$HOME/$REMOTE_DIR/ /tmp/msp-e2e-$RUN_ID- >/dev/null; \
+      --dock-max $most --suite-rc \$rc --lock-pid \$PPID --alive $sd.alive$KNOWN_ARGS \$HOME/$REMOTE_DIR/ /tmp/msp-e2e-$RUN_ID- >/dev/null; \
     case \$? in 0) exit \$rc ;; 1) exit 4 ;; *) exit 5 ;; esac'"
 }
 

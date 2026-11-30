@@ -13,7 +13,7 @@
 #       time, written to BEFORE.  Also proves the Dock and tccd log
 #       queries still match anything (24 h back); a positive answer is
 #       kept in CACHE for the rest of the run.
-#   check BEFORE RESULT [--suite-rc N] [--lock-pid N] [--probe DIR] [--dock-max N] [--known PID:PATH]... PREFIX...
+#   check BEFORE RESULT [--suite-rc N] [--lock-pid N] [--probe DIR] [--dock-max N] [--alive FILE] [--known PID:PATH]... PREFIX...
 #       after the suite, with records given up to ten seconds to go:
 #       - the Dock probe, run again, lands where it did before under the
 #         same Dock process: a larger index is a tile the suite left, also
@@ -34,6 +34,10 @@
 #         there before (or --known)
 #       - bin/_ls-leftovers.sh finds nothing under the PREFIXes
 #       - tccd logged no request from a marspot build or msp- scratch
+#       - LaunchServices has no bundle registered under our /tmp prefixes
+#         (marspot-, msp-e2e) or the PREFIXes (bin/_e2e_lsreg.py)
+#       - no pid that FILE (the stop's stderr, bin/kill-sandbox-marspot.sh)
+#         names as still running after its wait is running now
 #       When another job held the lock at any time in the suite, only the
 #       conditions on this run's PREFIXes (and marspot names) are judged;
 #       the rest is shown.  When the lock status or log could not be read
@@ -48,8 +52,9 @@
 #
 # E2E_CLEAN_INPUTS=DIR reads saved inputs from DIR instead of the live
 # sources (lsappinfo.txt, probe-start.txt, probe-end.txt, persistent.txt, recent.txt, dock.log,
-# tcc.ndjson, status.txt, lock.log, ps.txt, probe-dock.log, probe-tcc.ndjson; a
-# missing file is a source that could not be read).
+# tcc.ndjson, status.txt, lock.log, ps.txt, probe-dock.log, probe-tcc.ndjson, lsreg.txt,
+# alive.txt; a missing file is a source that could not be read, alive.txt
+# one that was not asked for).
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 mode=${1:?usage: snap BEFORE ... | check BEFORE RESULT ...}
@@ -117,6 +122,17 @@ grab_state() {
   grab persistent.txt dock_key persistent-apps
   grab recent.txt dock_key recent-apps
 }
+# the pids the stop named as still running after its wait that still are,
+# as "pid command"; a stop that did not finish is said as unread
+alive_now() {
+  local p
+  for p in $(sed -n 's/.*still running after KILL://p' "$1"); do
+    kill -0 "$p" 2>/dev/null && echo "$p $(ps -o comm= -p "$p")"
+  done
+  # 1 is the pids above; 124 its time limit
+  sed -n -e '/^kill_rc=1$/d' -e 's/^kill_rc=\(.*\)$/unread: the stop of the sandbox exited \1/p' "$1"
+  return 0
+}
 grab_lock() {
   grab status.txt /usr/local/bin/bench-lock status
   grab lock.log lock_lines
@@ -159,6 +175,7 @@ shift 3
 suite_rc=""
 known=""
 most=2
+alive=""
 kargs=()
 while [[ $# -ge 2 ]]; do
   case $1 in
@@ -167,6 +184,7 @@ while [[ $# -ge 2 ]]; do
     --probe) probe_dir=$2 ;;
     --dock-max) most=$2 ;;
     --known) kargs+=(--known "$2"); known+="$2"$'\n' ;;
+    --alive) alive=$2 ;;
     *) break ;;
   esac
   shift 2
@@ -180,6 +198,10 @@ start="$(sed -n 's/^start=//p' "$before" 2>/dev/null)"
 start_epoch="$(sed -n 's/^start_epoch=//p' "$before" 2>/dev/null)"
 
 grab_lock
+# shellcheck source=bin/_lsregister.sh
+source "$here/_lsregister.sh"
+grab lsreg.txt ls_dump
+[[ -z $alive ]] || grab alive.txt alive_now "$alive"
 # first: the probe's record then has the ten seconds below to go too
 grab probe-end.txt end_probe
 deadline=$((SECONDS + 10))

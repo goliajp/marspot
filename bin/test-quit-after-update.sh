@@ -61,7 +61,8 @@ SHELL_BIN="$ROOT/target/release/marspot-shell"
 SB="$(mktemp -d "$(dev_tmp msp-qau).XXXXXX")"
 APP="$SB/Marspot.app"
 BID="com.goliajp.marspot.e2e-quit-after-update"
-LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+# shellcheck source=bin/_lsregister.sh
+source "$ROOT/bin/_lsregister.sh"
 ROUNDS="${QAU_ROUNDS:-30}"
 BUSY="${QAU_BUSY:-0}"
 BUSY_SECS="${QAU_BUSY_SECS:-900}"
