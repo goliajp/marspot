@@ -129,11 +129,10 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     let lines = host.lines.lock().unwrap().clone();
     let ended = lines.iter().find(|l| l.starts_with("codex.refresh.ended")).unwrap_or_else(|| panic!("{lines:#?}"));
     assert!(ended.contains(want), "{want}: {ended}");
-    assert_eq!(out.lock().unwrap().clone(), Some(OpOutcome::Done), "{lines:#?}");
     // taken by the product's own floor and quiet, not by running out
     let frame = lines.iter().find(|l| l.starts_with("codex.refresh.quiet ") && l.contains("step=first_frame"));
-    eprintln!("{frame:?}");
-    assert!(frame.is_some(), "{lines:#?}");
+    assert!(frame.is_some(), "no first_frame quiet line: the stand-in's first frame may be under the 2048-byte floor, lengthen write_long_turn\n{lines:#?}");
+    assert_eq!(out.lock().unwrap().clone(), Some(OpOutcome::Done), "{lines:#?}");
 
     let new = waited("the resumed stand-in", || codex_in(sid).filter(|c| *c != old));
     draft_shown(sid, "the draft back in its input box");
