@@ -6,6 +6,7 @@ mod support;
 mod build_sha_without_repo;
 mod clusters_across_update;
 mod close_dir;
+mod embed_owner;
 mod control_fd_across_update;
 mod exec_contract_across_update;
 mod flood_frames;

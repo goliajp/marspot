@@ -29,8 +29,22 @@ pub const RESIDENT_STARTED: &str = "started";
 /// because a shell outside the sessions' coalition asked for one in it.
 pub const HEIR_ENV: &str = "MARSPOT_HEIR_OF";
 
+/// What kind of process answers for the sessions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// The app's shell.  When it dies a session starts another.
+    #[default]
+    Shell,
+    /// A process that hosts sessions with the app's library and no
+    /// app: it is not a member of the sessions' coalition and is never
+    /// started by a session.  Its sessions only wait for it to attach
+    /// again.
+    Embed,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
+    pub kind: Kind,
     pub pid: i32,
     /// Unknown when the system would not say.
     pub coalition: Option<u64>,
@@ -109,11 +123,20 @@ pub fn shell_to_start(recorded: &Path) -> PathBuf {
 }
 
 impl Record {
+    /// The record of a host process `pid` running `exe`.  It names no
+    /// coalition, so a session too old to know the kind finds no shell
+    /// of its coalition gone and starts nothing either.
+    pub fn embed(pid: i32, exe: PathBuf) -> Record {
+        Record { kind: Kind::Embed, pid, coalition: None, exe, heir_in: None, heir_resident: false, heir_env: Vec::new() }
+    }
+
     pub fn encode(&self) -> String {
         let num = |v: Option<u64>| v.map_or_else(String::new, |c| c.to_string());
         let env: String = self.heir_env.iter().map(|(k, v)| format!("heir_env.{k}={v}\n")).collect();
+        // a shell's record reads as it always has
+        let kind = if self.kind == Kind::Embed { "kind=embed\n" } else { "" };
         format!(
-            "pid={}\ncoalition={}\nheir_in={}\nheir_resident={}\n{env}exe={}\n",
+            "{kind}pid={}\ncoalition={}\nheir_in={}\nheir_resident={}\n{env}exe={}\n",
             self.pid,
             num(self.coalition),
             num(self.heir_in),
@@ -123,14 +146,22 @@ impl Record {
     }
 
     /// `None` for text that is not a whole record: a reader can catch
-    /// the file between its truncation and its write.
+    /// the file between its truncation and its write.  A kind this
+    /// build does not know is no record either: nothing is started for
+    /// a process it cannot tell apart.
     pub fn parse(text: &str) -> Option<Record> {
         let field = |name: &str| text.lines().find_map(|l| l.strip_prefix(name)?.strip_prefix('='));
         let exe = field("exe")?;
         if exe.is_empty() || !text.ends_with('\n') {
             return None;
         }
+        let kind = match field("kind") {
+            None => Kind::Shell,
+            Some("embed") => Kind::Embed,
+            Some(_) => return None,
+        };
         Some(Record {
+            kind,
             pid: field("pid")?.parse().ok()?,
             coalition: field("coalition")?.parse().ok(),
             heir_in: field("heir_in")?.parse().ok(),
@@ -157,21 +188,26 @@ impl Record {
         std::fs::File::create(path)?.write_all(self.encode().as_bytes())
     }
 
-    /// Whether the process named is still there and still a shell: a
-    /// pid outlives its process in a file.
+    /// Whether the process named is still there and still runs what
+    /// the record says (the shell, or the host's executable): a pid
+    /// outlives its process in a file.
     pub fn alive(&self) -> bool {
+        let name = match self.kind {
+            Kind::Shell => Some("marspot-shell".to_string()),
+            Kind::Embed => self.exe.file_name().map(|n| n.to_string_lossy().into_owned()),
+        };
         // SAFETY: signal 0 only asks whether the pid exists.
-        self.pid > 0
-            && unsafe { libc::kill(self.pid, 0) } == 0
-            && crate::platform::pid_exe_name(self.pid).as_deref() == Some("marspot-shell")
+        self.pid > 0 && unsafe { libc::kill(self.pid, 0) } == 0 && name.is_some() && crate::platform::pid_exe_name(self.pid) == name
     }
 }
 
 /// The owner of the coalition `coalition`, for a log line: the shell on
-/// record when it is alive and in that coalition.
+/// record when it is alive and in that coalition, or the host on record
+/// when it is alive, wherever it runs.
 pub fn owner_of(coalition: Option<u64>, record: Option<&Record>) -> Option<i32> {
     let r = record?;
-    (coalition.is_some() && r.coalition == coalition && r.alive()).then_some(r.pid)
+    let ours = r.kind == Kind::Embed || (coalition.is_some() && r.coalition == coalition);
+    (ours && r.alive()).then_some(r.pid)
 }
 
 #[cfg(test)]
@@ -180,6 +216,7 @@ mod tests {
 
     fn sample() -> Record {
         Record {
+            kind: Kind::Shell,
             pid: 4242,
             coalition: Some(7239),
             exe: "/A B/Marspot.app/Contents/MacOS/marspot-shell".into(),
@@ -209,6 +246,33 @@ mod tests {
         // as written by a shell from before an heir was handed anything
         let old = Record::parse("pid=1\ncoalition=2\nheir_in=2\nheir_resident=0\nexe=/x/marspot-shell\n").unwrap();
         assert_eq!(old.heir_env, vec![]);
+    }
+
+    #[test]
+    fn a_host_record_reads_back_and_a_shell_record_is_unchanged() {
+        let host = Record::embed(77, "/opt/host/bin/hostd".into());
+        assert_eq!(Record::parse(&host.encode()), Some(host.clone()));
+        assert!(host.encode().starts_with("kind=embed\n"));
+        assert_eq!(host.coalition, None, "a session that does not know the kind starts nothing for it");
+        assert!(!sample().encode().contains("kind="), "a shell's record is what older readers know");
+        let future = format!("kind=other\n{}", sample().encode());
+        assert_eq!(Record::parse(&future), None, "a kind this build does not know");
+    }
+
+    /// A host is the owner wherever it runs, while it runs what it named.
+    #[test]
+    fn owner_embed_a_live_host_owns_its_sessions_in_any_coalition() {
+        let me = std::process::id() as i32;
+        let exe = crate::platform::pid_exe_path(me).unwrap();
+        let host = Record::embed(me, exe);
+        assert!(host.alive());
+        assert_eq!(owner_of(Some(1), Some(&host)), Some(me));
+        assert_eq!(owner_of(None, Some(&host)), Some(me));
+        let other = Record::embed(me, "/opt/host/bin/not-this-one".into());
+        assert!(!other.alive(), "the pid runs something else now");
+        let mut shell = sample();
+        shell.pid = me;
+        assert!(!shell.alive(), "this test is no shell");
     }
 
     #[test]

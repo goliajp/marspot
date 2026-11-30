@@ -68,6 +68,7 @@ fn note_bundle(exe: &std::path::Path) {
 
 fn record(heir_in: Option<u64>, heir_resident: bool) -> Record {
     Record {
+        kind: owner::Kind::Shell,
         pid: std::process::id() as i32,
         coalition: own_coalition(),
         exe: successor_exe(),

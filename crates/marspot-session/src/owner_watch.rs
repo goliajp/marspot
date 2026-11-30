@@ -10,7 +10,9 @@
 //! successor, one of them starts a shell with no window to answer for
 //! them all until the user opens the app again.  The same is done on
 //! request for a shell that came up outside: it asks for an heir in the
-//! sessions' coalition and leaves.
+//! sessions' coalition and leaves.  A record of kind `embed` names a
+//! host process instead, which no session can start: its sessions
+//! report whether it is alive and wait for it to attach again.
 //!
 //! Nothing here runs on a timer or on a thread of its own: the record
 //! and the shell's pid are two more things the session's file watcher
@@ -152,6 +154,14 @@ mod macos {
                 return;
             };
             let watching = |pid: i32| watcher.is_none_or(|w| w.watch_pid(pid).is_ok());
+            if r.kind == owner::Kind::Embed {
+                // a host is outside the coalition: no session can start
+                // one, so its sessions only wait for it to attach again
+                let alive = r.alive() && (self.watched == Some(r.pid) || watching(r.pid));
+                self.watched = alive.then_some(r.pid);
+                self.say(alive.then_some(r.pid));
+                return;
+            }
             if r.alive() && (self.watched == Some(r.pid) || watching(r.pid)) {
                 if self.watched != Some(r.pid) {
                     self.watched = Some(r.pid);
