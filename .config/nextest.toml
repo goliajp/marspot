@@ -56,6 +56,14 @@ threads-required = "num-cpus"
 filter = 'package(marspot-session) & test(=build_sha_without_repo::a_session_built_without_a_repository_names_the_passed_commit)'
 slow-timeout = { period = "60s", terminate-after = 5 }
 
+# The closed loop's term report, run by hand: 320 two-week runs, a
+# world at a time on a thread each, take two to four minutes in a debug
+# build with the runner to itself.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(=sched::level2::loop_terms_tests::sched_level2_closed_loop_terms_report)'
+slow-timeout = { period = "60s", terminate-after = 15 }
+threads-required = "num-cpus"
+
 # The pane plan's closed-loop weeks run a week to a thread and take half
 # a minute in a debug build on an idle runner; beside the rest of the
 # suite they can pass a minute without hanging.
