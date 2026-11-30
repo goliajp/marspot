@@ -9,7 +9,7 @@ use super::*;
 /// is refused Fable, trimmed to the fields read.
 const AGENT_REFUSED_FABLE: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-22T19:03:43.402Z","sessionId":"0a1b2c3d","content":"<task-notification>\n<task-id>a0000000000000001</task-id>\n<status>failed</status>\n<summary>Agent \"Build summary: the release log\" failed: Agent terminated early due to an API error: You've hit your Fable limit · resets Nov 27 at 2pm (Asia/Tokyo) (error type rate_limit, HTTP 429, request id req_test1, model sent to the API: claude-fable-5-2)</summary>\n</task-notification>"}"#;
 
-/// The session's own request refused, as written on 2026-11-14
+/// The session's own request refused, in the shape the CLI writes it
 /// (trimmed).
 const SESSION_REFUSED_FABLE: &str = concat!(
     r#"{"parentUuid":"p","isSidechain":false,"type":"assistant","timestamp":"2026-11-14T00:50:01.266Z","#,
