@@ -19,9 +19,6 @@
 # unregistered path is then taken out of it and written to FILE.u (tests).
 
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
-# where our runs put sandboxes on a runner: fresh installs and release
-# updates (marspot-), window suites (msp-e2e-)
-LS_OUR_TMP=(/tmp/marspot- /tmp/msp-e2e)
 
 # every registered bundle's path, one per line; the Bundle table alone is
 # half of a full dump and has every app
