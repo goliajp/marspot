@@ -19,5 +19,10 @@ marspot-json = { path = "../marspot-json" }
 # comparison closure; std-only.
 marspot-sort = { path = "../marspot-sort" }
 
+[features]
+# the scheduler simulation (engine, worlds, generated load); a
+# development tool's code, never built into the app
+sim = []
+
 [lints]
 workspace = true

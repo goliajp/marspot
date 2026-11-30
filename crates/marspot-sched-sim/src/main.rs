@@ -3,6 +3,12 @@
 //! `sched-sim collect --out <dir> [--state <dir>] [--claude <dir>]…
 //! [--codex <dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]`
 //!
+//! `sched-sim fit <trace>`, `sched-sim gen <trace> [--world W] [--seed N]
+//! [--weeks N]`, `sched-sim gen-check <trace> [--seeds N] [--world W]`:
+//! the load model fitted from a trace (a file or a directory of day
+//! files), a world drawn from it, and the generated load set against
+//! the trace at its quantiles.
+//!
 //! Copies the day files the app keeps for fifteen days, writes one
 //! trace file a day of times and counts (no prompt, answer or task
 //! text, and project numbers instead of paths), and checks the event
@@ -13,6 +19,7 @@ mod codex;
 mod collect;
 mod events;
 mod gate;
+mod genload;
 mod panes;
 mod projects;
 mod raw;
@@ -29,6 +36,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const CAP_MB: u64 = 200;
 
 fn usage() -> ! {
+    eprintln!("usage: sched-sim fit|gen|gen-check <trace> ...");
     eprintln!("usage: sched-sim collect --out <dir> [--state <dir>] [--claude <projects dir>]... [--codex <sessions dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]");
     std::process::exit(2)
 }
@@ -71,8 +79,12 @@ fn config(args: &[String]) -> collect::Config {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) != Some("collect") {
-        usage();
+    match args.first().map(String::as_str) {
+        Some("collect") => {}
+        Some("fit") => return genload::fit_cmd(&args[1..]),
+        Some("gen") => return genload::gen_cmd(&args[1..]),
+        Some("gen-check") => std::process::exit(i32::from(!genload::check_cmd(&args[1..]))),
+        _ => usage(),
     }
     let cfg = config(&args[1..]);
     let rep = match collect::run(&cfg) {
