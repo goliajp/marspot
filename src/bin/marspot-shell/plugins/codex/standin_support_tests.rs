@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::observe::Observation;
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 pub(crate) fn now() -> Arc<Observation> {
     crate::observe::shared().fresh(crate::observe::NOW)

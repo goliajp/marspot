@@ -14,7 +14,7 @@ const CODEX: i32 = 4300;
 fn refresh(frame: Frame) -> Ran {
     let pane = PaneCodex {
         sid: 0,
-        codex: marspot::pidtree::ProcId { pid: 4242, start_us: 0 },
+        codex: marspot_proc::ProcId { pid: 4242, start_us: 0 },
         shell_pid: SHELL,
         profile: Some(1),
         argv: None,
@@ -71,7 +71,7 @@ fn cold_restore(frame: Frame) -> Ran {
         home: "/Users/x/.codex-profile-2".into(),
         cwd: None,
         model: Some("gpt-5.5".into()),
-        shell: marspot::pidtree::ProcId { pid: SHELL, start_us: 0 },
+        shell: marspot_proc::ProcId { pid: SHELL, start_us: 0 },
     };
     let op = super::cold_restore::cold_restore_op(&row, row.model.as_deref(), row.shell).expect("op builds");
     run_resume(op, CODEX, frame)

@@ -14,7 +14,7 @@ use super::RECHECK_S;
 use crate::plugins::peerbus::moving::{self, Ask, Held, Listener, Released, Verdict};
 use crate::plugins::peerbus::{publish_threads, ThreadView};
 use crate::plugins::{pty_op, LogLevel, PluginError, PluginHost};
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot::settings::{AgentAllocation, Settings};
 use marspot_term::test_env::{EnvGuard, TempDir};
 

@@ -17,7 +17,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
-use marspot::pidtree::{self, ProcId, ProcRow, SignalError};
+use marspot_proc::{self as pidtree, ProcId, ProcRow, SignalError};
 
 use super::attrib::{Attributor, Known, Owner};
 use crate::observe::Observation;

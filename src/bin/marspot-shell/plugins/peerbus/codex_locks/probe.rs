@@ -12,7 +12,7 @@ pub(super) fn daemon_pid(home: &Path) -> Option<i32> {
     let text = std::fs::read_to_string(home.join(PID_FILE)).ok()?;
     let v = marspot_peer::json::parse(&text).ok()?;
     let pid = i32::try_from(v.get("pid")?.i64()?).ok()?;
-    let row = marspot::pidtree::proc_row(pid)?;
+    let row = marspot_proc::proc_row(pid)?;
     match v.at(&["processIdentity", "startSeconds"]).and_then(|s| s.i64()) {
         Some(start) if (start - row.start_unix as i64).abs() > 1 => None,
         _ => Some(pid),
@@ -46,14 +46,14 @@ pub(super) fn running_under(home: &Path) -> Option<String> {
     let me = std::process::id() as i32;
     let default = std::env::var_os("HOME").map(|h| Path::new(&h).join(".codex"));
     let is_default = default.is_some_and(|d| super::same(&d, home));
-    let found = marspot::pidtree::list_all_procs().into_iter().find(|p| {
+    let found = marspot_proc::list_all_procs().into_iter().find(|p| {
         p.pid != me
-            && match marspot::pidtree::proc_env_value(p.pid, "CODEX_HOME") {
+            && match marspot_proc::proc_env_value(p.pid, "CODEX_HOME") {
                 Some(v) => super::same(Path::new(&v), home),
                 None => is_default && p.comm == "codex",
             }
     });
-    marspot::pidtree::release_room();
+    marspot_proc::release_room();
     found.map(|p| format!("{} (pid {}) runs under it", p.comm, p.pid))
 }
 

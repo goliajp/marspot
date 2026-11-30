@@ -196,7 +196,7 @@ mod tests {
                 (e, true)
             })
             .collect();
-        Observation::from_parts(at, marspot::pidtree::ProcTable::from_rows(Vec::new()), entries, |_| None)
+        Observation::from_parts(at, marspot_proc::ProcTable::from_rows(Vec::new()), entries, |_| None)
     }
 
     #[test]

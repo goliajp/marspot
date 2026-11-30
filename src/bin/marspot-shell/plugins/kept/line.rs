@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use marspot::pidtree::ProcRow;
+use marspot_proc::ProcRow;
 use marspot_term::kept_panes::Kept;
 
 use crate::plugins::cold_restore as cold;
@@ -27,7 +27,7 @@ pub(super) fn looks_like(a: Agent) -> fn(&ProcRow) -> bool {
 }
 
 /// Type `k`'s agent at the pane's idle shell, on its account and model.
-pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot::pidtree::ProcId) -> Option<pty_op::PtyOp> {
+pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Option<pty_op::PtyOp> {
     let agent = agent_of(&k.agent)?;
     let home = match k.profile {
         Some(n) => handoff::profiles(agent).into_iter().find(|(p, _)| *p == n)?.1,

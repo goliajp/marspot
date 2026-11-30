@@ -11,7 +11,7 @@
 
 use std::path::Path;
 
-use marspot::pidtree::{self, ProcId, ProcTable};
+use marspot_proc::{self as pidtree, ProcId, ProcTable};
 use marspot_peer::json;
 
 use crate::plugins::beside::{Beside, Kinds};

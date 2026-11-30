@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 use super::cold_record::{self as record, LastThread};
 use super::{last_model, looks_like_codex, CodexPlugin};

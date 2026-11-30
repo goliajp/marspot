@@ -32,7 +32,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::pidtree::JobLeader;
+pub use marspot_proc::Generic;
 
 /// How many consecutive agreeing observations are needed before the
 /// machine will commit to a quiet state.  At the shell's 1 s sweep
@@ -41,29 +41,6 @@ use crate::pidtree::JobLeader;
 /// Transitions *out* of quiet are never delayed — see
 /// [`PaneMachine::observe`].
 pub const CONFIRM_TICKS: u32 = 3;
-
-/// The kernel's view of a pane, from the tty's foreground process
-/// group and the shell's own children.  Total: every pane maps to
-/// exactly one variant.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Generic {
-    /// The shell owns the tty and has no jobs at all.  Nothing of the
-    /// user's is alive in this pane.
-    Idle,
-    /// The shell owns the tty, but jobs exist off the foreground —
-    /// suspended (`^Z`) or backgrounded (`cmd &`).
-    ///
-    /// This variant is the reason the machine exists: the old model
-    /// reported this pane as "at a prompt", i.e. indistinguishable
-    /// from `Idle`, so a pane with a suspended claude in it looked
-    /// safe to reclaim.
-    PromptWithJobs { stopped: u16, running: u16 },
-    /// A job owns the tty.
-    Foreground { pgid: i32, leader: Option<JobLeader> },
-    /// No information: the shell pid is gone, has no controlling
-    /// terminal, or the tty reports no foreground group.
-    Unknown,
-}
 
 /// A plugin's view of the program it understands, reported per pane.
 /// Modelled on claudecode, which is the only reporter today; the
@@ -205,17 +182,6 @@ impl BusyKind {
             BusyKind::ToolExecuting => "tool_executing",
             BusyKind::Output => "output",
             BusyKind::ToolAwaitingApproval => "tool_awaiting_approval",
-        }
-    }
-}
-
-impl Generic {
-    fn label(&self) -> &'static str {
-        match self {
-            Generic::Idle => "idle",
-            Generic::PromptWithJobs { .. } => "prompt_with_jobs",
-            Generic::Foreground { .. } => "foreground",
-            Generic::Unknown => "unknown",
         }
     }
 }

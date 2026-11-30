@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::{self, ProcId};
+use marspot_proc::{self as pidtree, ProcId};
 use marspot_peer::envelope::Mode;
 use marspot_peer::registry::{Agent, Record, Status};
 

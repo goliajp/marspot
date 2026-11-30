@@ -3,7 +3,7 @@
 //! the monitor lists the ones still running as the last entry of its
 //! panes, for a person to end.  Nothing here ends them on its own.
 
-use marspot::pidtree::{ProcNode, ProcRow};
+use marspot_proc::{ProcNode, ProcRow};
 use marspot::zombie::orphans;
 
 /// The trees of what closed panes left, from the record on disk; None
@@ -25,7 +25,7 @@ pub(super) fn left_in(body: &str, all: &[ProcRow]) -> Option<Vec<(String, ProcNo
         if row.start_us != o.id.start_us || out.iter().any(|(_, t): &(String, ProcNode)| t.pid == o.id.pid) {
             continue;
         }
-        let Some(tree) = marspot::pidtree::tree_rooted_at(row.pid, all) else { continue };
+        let Some(tree) = marspot_proc::tree_rooted_at(row.pid, all) else { continue };
         let pane = if o.name.is_empty() { format!("sid {}", o.sid) } else { o.name };
         out.push((format!("{pane} · {}", row.comm), tree));
     }

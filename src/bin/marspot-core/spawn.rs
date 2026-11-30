@@ -219,7 +219,7 @@ fn spawn_l3_with_cwd(
 pub(super) fn live_cwd_of(session_id: u64) -> String {
     marspot_term::session_registry::read_session_entry(session_id)
         .ok()
-        .and_then(|e| marspot::pidtree::proc_cwd(e.shell_child_pid))
+        .and_then(|e| marspot_proc::proc_cwd(e.shell_child_pid))
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_default()
 }

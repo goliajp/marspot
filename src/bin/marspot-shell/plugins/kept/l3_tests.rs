@@ -74,7 +74,7 @@ fn a_kept_pane_whose_session_is_gone_comes_back_running_its_agent() {
     assert_eq!(kept_panes::read()[0].sid, Some(new_sid), "the row follows the pane");
     let argv = until("the stand-in's command line", || crate::plugins::pidtree::proc_cmdline(started.pid));
     assert!(argv.contains(&format!("codex -m gpt-5.5 --add-dir {}", work.display())), "the gone pane's flags: {argv}");
-    let codex_home = marspot::pidtree::proc_env_value(started.pid, "CODEX_HOME");
+    let codex_home = marspot_proc::proc_env_value(started.pid, "CODEX_HOME");
     assert_eq!(codex_home.as_deref(), Some(account.to_str().unwrap()), "on its account");
     let cwd = crate::plugins::pidtree::proc_cwd(started.pid).map(|c| fs::canonicalize(c).unwrap());
     assert_eq!(cwd, Some(fs::canonicalize(&work).unwrap()), "in its directory");

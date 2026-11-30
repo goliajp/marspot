@@ -15,7 +15,7 @@ use std::time::{Duration, Instant, SystemTime};
 mod on_core;
 use on_core::OnCore;
 
-use marspot::pidtree::{self, ProcId, ProcRow, ProcTable};
+use marspot_proc::{self as pidtree, ProcId, ProcRow, ProcTable};
 use marspot::zombie::check::{PaneIn, Scene, Watch};
 use marspot::zombie::files::PaneFiles;
 use marspot::zombie::probe::Live;

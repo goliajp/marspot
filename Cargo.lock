@@ -185,6 +185,7 @@ dependencies = [
  "marspot-agent",
  "marspot-json",
  "marspot-peer",
+ "marspot-proc",
  "marspot-sort",
  "marspot-term",
  "objc2",
@@ -225,6 +226,15 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "marspot-json",
+ "marspot-term",
+]
+
+[[package]]
+name = "marspot-proc"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "marspot-sort",
  "marspot-term",
 ]
 

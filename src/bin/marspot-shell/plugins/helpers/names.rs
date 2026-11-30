@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_term::fs_watch::Watcher;
 
 use super::{Shared, pair};
@@ -119,7 +119,7 @@ fn sync_watch(s: &Arc<Shared>) {
         }
     };
     // one that exited already is not waited on: the look below sees it
-    let gone = heirs.iter().any(|h| marspot::pidtree::proc_id(h.pid) != Some(*h) || w.watch_pid(h.pid).is_err());
+    let gone = heirs.iter().any(|h| marspot_proc::proc_id(h.pid) != Some(*h) || w.watch_pid(h.pid).is_err());
     let mut st = s.lock();
     st.names.watch = Some(Watch { files, pids, w });
     st.names.due |= gone;
@@ -134,7 +134,7 @@ pub(super) fn on_change(s: &Arc<Shared>) {
     // armed before the look: a record written after it is an event
     sync_watch(s);
     let (dirs, _) = dirs(s);
-    look(s, &|p: ProcId| marspot::pidtree::proc_id(p.pid) == Some(p), |heir| conversation_of_agent(&dirs, heir));
+    look(s, &|p: ProcId| marspot_proc::proc_id(p.pid) == Some(p), |heir| conversation_of_agent(&dirs, heir));
     sync_watch(s);
 }
 

@@ -28,7 +28,7 @@ pub(in crate::plugins::helpers) fn of_front(front: &Proc, sid: u64) -> Option<Mo
 /// until its relay notices, and would still name the class it ran in.
 fn of_front_in(dirs: &[PathBuf], front: &Proc, sid: u64) -> Option<Mode> {
     let pid = front.row.pid;
-    if marspot::pidtree::proc_row(pid).is_none_or(|now| now.start_us != front.row.start_us) {
+    if marspot_proc::proc_row(pid).is_none_or(|now| now.start_us != front.row.start_us) {
         return None;
     }
     for dir in dirs {
@@ -130,7 +130,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("marspot-parent-class-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut agent = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
-        let front = Proc { row: marspot::pidtree::proc_row(agent.id() as i32).unwrap(), argv: None };
+        let front = Proc { row: marspot_proc::proc_row(agent.id() as i32).unwrap(), argv: None };
         let me = std::process::id() as i32;
         let rec = Record {
             pid: me,

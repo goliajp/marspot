@@ -15,7 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 
-use crate::pidtree::{ProcTable, Zombie};
+use marspot_proc::{ProcTable, Zombie};
 
 use super::super::check::{OutsideIn, PaneIn, Scene, Watch};
 use super::super::rules::{self, Rule};

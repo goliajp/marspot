@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use marspot::pidtree::{self, ProcId, SignalError};
+use marspot_proc::{self as pidtree, ProcId, SignalError};
 
 use super::{OpEnv, PtyIo};
 

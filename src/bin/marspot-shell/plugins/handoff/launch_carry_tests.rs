@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::ProcTable;
+use marspot_proc::ProcTable;
 use marspot_term::test_env::{EnvGuard, TempDir};
 
 use super::carry::{Carry, MARK, append};

@@ -68,8 +68,8 @@ pub(crate) mod zombie;
 #[cfg(test)]
 mod agent_front_tests;
 pub use ticks::TickDue;
-// pidtree lives in the marspot lib so L2 shares it; re-exported under the old path
-pub use marspot::pidtree;
+// the process facts live in marspot-proc so L2 shares them; named here under the old path
+pub use marspot_proc as pidtree;
 
 /// Packed `MAJOR:MINOR` u32.  v0.1.0 ⇒ `0x0001_0001` (MAJOR=1, MINOR=1).
 /// Bump MINOR for additive default-impl methods; bump MAJOR only for

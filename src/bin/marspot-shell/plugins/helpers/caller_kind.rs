@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use marspot::pidtree::{self, ProcRow};
+use marspot_proc::{self as pidtree, ProcRow};
 
 use crate::observe::Proc;
 use crate::pane_control::helpers_port::Port;

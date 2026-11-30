@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use crate::pidtree::{ProcRow, ProcTable};
+use marspot_proc::{ProcRow, ProcTable};
 
 use super::super::records::{Rec, ToolUse};
 use super::super::rules::HOUR;

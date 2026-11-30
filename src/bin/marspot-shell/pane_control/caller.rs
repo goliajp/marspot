@@ -13,7 +13,7 @@ use std::collections::HashMap;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 
-use marspot::pidtree::ProcRow;
+use marspot_proc::ProcRow;
 
 use super::super::observe::Observation;
 
@@ -89,7 +89,7 @@ pub(super) fn by_ancestry(
 
 /// `pid` as it is now, or as `obs` last saw it.
 pub(super) fn row_of(pid: i32, obs: &Observation) -> Option<ProcRow> {
-    marspot::pidtree::proc_row(pid).or_else(|| obs.table.get(pid).cloned())
+    marspot_proc::proc_row(pid).or_else(|| obs.table.get(pid).cloned())
 }
 
 /// `pid` and its ancestors up to `shell`, which is the last of them.

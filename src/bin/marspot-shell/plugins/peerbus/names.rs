@@ -204,9 +204,9 @@ mod tests {
         let look = || {
             crate::observe::Observation::from_parts(
                 std::time::Instant::now(),
-                marspot::pidtree::ProcTable::take(),
+                marspot_proc::ProcTable::take(),
                 vec![(crate::observe::tests::entry(1, 1, shell), true)],
-                |r| marspot::pidtree::proc_argv(r.pid).map(std::sync::Arc::<[String]>::from),
+                |r| marspot_proc::proc_argv(r.pid).map(std::sync::Arc::<[String]>::from),
             )
         };
         let claudes = |obs: &crate::observe::Observation| -> Vec<i32> {
@@ -221,7 +221,7 @@ mod tests {
         let _ = sh.kill();
         let _ = sh.wait();
         for pid in started {
-            let _ = marspot::pidtree::kill_pid(pid, libc::SIGKILL);
+            let _ = marspot_proc::kill_pid(pid, libc::SIGKILL);
         }
         assert!(ready, "the claude in front never showed up with a claude under it");
         let named: Vec<Option<u64>> = both.iter().map(|&pid| panes.pane_of(pid)).collect();

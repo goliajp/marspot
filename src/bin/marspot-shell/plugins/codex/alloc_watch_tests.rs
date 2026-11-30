@@ -10,7 +10,7 @@ use super::alloc::{CodexAlloc, Snapshot};
 use super::alloc_rollout::{made_at, rollout_of_thread};
 use super::alloc_tests::{H, NOW, START, accounts, append, refused_line, rows, snap, tokens_line, turn, world};
 use super::alloc_wire::{Seen, cwd_rollout};
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_term::test_env::TempDir;
 
 fn plans(log: &[(&'static str, String)]) -> Vec<String> {

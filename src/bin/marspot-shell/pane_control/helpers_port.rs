@@ -7,7 +7,7 @@
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::ProcRow;
+use marspot_proc::ProcRow;
 use marspot::shell_proto::{CAP_HELPER_STRIP, CAP_SHADOWS, MsgType, PaneRetire, PaneType, RetireMode, WatchBody, WatchKind, WatchReason, encode_pane_retire};
 use marspot_peer::control::{ErrorCode, HelperStartArgs, HelperStop, Op, OpenArgs, Reject};
 use marspot_peer::json::Value;

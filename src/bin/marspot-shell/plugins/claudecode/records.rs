@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use marspot::pidtree::{self, ProcId};
+use marspot_proc::{self as pidtree, ProcId};
 
 use super::{json_string_field, looks_like_claudecode};
 

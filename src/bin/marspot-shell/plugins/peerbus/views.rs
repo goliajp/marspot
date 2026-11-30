@@ -14,7 +14,7 @@ use super::worker::Worker;
 /// the codex plugin restarts a pane's TUI onto the same thread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ThreadView {
-    pub codex: marspot::pidtree::ProcId,
+    pub codex: marspot_proc::ProcId,
     pub home: PathBuf,
     pub thread: String,
     /// The daemon says the thread is idle, with no turn running and no

@@ -9,7 +9,7 @@
 use super::*;
 use crate::plugins::pty_op::{OpEnv, OpRunner, PtyIo};
 use crate::plugins::{LogLevel, PaneSession, PaneSessionHost};
-use marspot::pidtree::{self, ProcId, SignalError};
+use marspot_proc::{self as pidtree, ProcId, SignalError};
 use marspot_term::pty::{Pty, PtyConfig, TerminalSize};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};

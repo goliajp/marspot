@@ -2,7 +2,7 @@
 //! that a move between agents and a cold restore start the agent with
 //! them.
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_peer::control::AgentKind;
 use marspot_term::test_env::{EnvGuard, TempDir, sandbox_state_dir};
 

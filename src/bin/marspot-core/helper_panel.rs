@@ -63,7 +63,7 @@ fn now_unix() -> u64 {
 fn shell_of(sid: u64) -> (Option<i32>, String) {
     let Ok(e) = session_registry::read_session_entry(sid) else { return (None, String::new()) };
     let pid = (e.shell_child_pid > 1).then_some(e.shell_child_pid);
-    let cwd = pid.and_then(marspot::pidtree::pane_cwd).map_or(e.cwd, |p| p.to_string_lossy().into_owned());
+    let cwd = pid.and_then(marspot_proc::pane_cwd).map_or(e.cwd, |p| p.to_string_lossy().into_owned());
     (pid, cwd)
 }
 
@@ -168,7 +168,7 @@ impl CoreApp {
             parent: self.pane_control.shadows.family.parents.get(&sid).copied().unwrap_or(0),
             name: full_name(sid, &cwd),
             doing: self.doing(sid, self.pane_titles.get(&sid).cloned().unwrap_or(cwd)),
-            started_unix: pid.and_then(marspot::pidtree::proc_row).map(|r| r.start_us / 1_000_000),
+            started_unix: pid.and_then(marspot_proc::proc_row).map(|r| r.start_us / 1_000_000),
         }
     }
 

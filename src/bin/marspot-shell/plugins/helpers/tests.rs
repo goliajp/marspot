@@ -71,7 +71,7 @@ fn helpers_every_event_reads_back_from_its_line() {
         Event::IdleNoticed,
         Event::BlockedNoticed { prompt: String::new() },
         Event::BlockedNoticed { prompt: "ab".into() },
-        Event::ParentAgent(marspot::pidtree::ProcId { pid: 5, start_us: 6 }),
+        Event::ParentAgent(marspot_proc::ProcId { pid: 5, start_us: 6 }),
         Event::ConversationChanged("c".into()),
         Event::ExitedNoticed,
         Event::NoticeSuppressed { blocked: false },
@@ -244,7 +244,7 @@ fn helpers_run_script_per_agent() {
 }
 
 pub(super) fn no_panes() -> crate::observe::Observation {
-    crate::observe::Observation::from_parts(std::time::Instant::now(), marspot::pidtree::ProcTable::from_rows(Vec::new()), Vec::new(), |_| None)
+    crate::observe::Observation::from_parts(std::time::Instant::now(), marspot_proc::ProcTable::from_rows(Vec::new()), Vec::new(), |_| None)
 }
 
 pub(super) fn host_with(status: &[(u64, PaneStatus)]) -> ShellPluginHost {

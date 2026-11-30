@@ -14,7 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use crate::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 use super::tail::{Line, Tail};
 use super::transcript::{ClaudeLog, MainLog, SubLog, SubMeta, Tasks};

@@ -12,7 +12,7 @@ use super::CodexPlugin;
 use crate::plugins::handoff::{self, Agent};
 use crate::plugins::{pty_op, LogLevel, PaneStatusView, Plugin, PluginError, PluginHost};
 use marspot::pane_state::{BusyKind, PaneStatus};
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_term::test_env::{EnvGuard, TempDir};
 
 #[derive(Default)]

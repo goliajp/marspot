@@ -15,7 +15,7 @@
 
 use std::time::Duration;
 
-use marspot::pidtree::{ProcId, SignalError};
+use marspot_proc::{ProcId, SignalError};
 
 use super::exit_watch::{self, ExitWatch};
 use super::{front, OpOutcome, OpRunner, Step, StepKind, Typed};

@@ -71,7 +71,7 @@ fn a_restarted_session_gets_its_codex_thread_back_under_the_home_it_ran_on() {
     });
     let argv = until("the stand-in's command line", || crate::plugins::pidtree::proc_cmdline(restored.pid).filter(|c| c.contains(thread)));
     assert!(argv.contains(&format!("codex resume {thread} -m gpt-5.5")), "{argv}");
-    let codex_home = marspot::pidtree::proc_env_value(restored.pid, "CODEX_HOME");
+    let codex_home = marspot_proc::proc_env_value(restored.pid, "CODEX_HOME");
     assert_eq!(codex_home.as_deref(), Some(account.to_str().unwrap()), "the home it ran under");
     let cwd = crate::plugins::pidtree::proc_cwd(restored.pid).map(|c| fs::canonicalize(c).unwrap());
     assert_eq!(cwd, Some(fs::canonicalize(&work).unwrap()), "in the directory it ran in");

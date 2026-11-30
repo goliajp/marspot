@@ -5,7 +5,7 @@
 
 use marspot_term::session_registry::{SessionEntry, entry_is_live, read_session_entry};
 
-use crate::pidtree::{self, ProcId, SignalError};
+use marspot_proc::{self as pidtree, ProcId, SignalError};
 
 /// Send `sig` to the L3 that wrote `entry`, and to nothing else.
 /// `Err(Gone)` when the entry's pid is no longer that L3.

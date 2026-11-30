@@ -114,8 +114,8 @@ mod tests {
     use std::process::{Child, Command};
     use std::time::{Duration, Instant};
 
-    fn sleeper() -> crate::test_env::ChildGuard {
-        crate::test_env::ChildGuard::new(
+    fn sleeper() -> marspot_term::test_env::ChildGuard {
+        marspot_term::test_env::ChildGuard::new(
             Command::new("/bin/sleep")
                 .arg("30")
                 .spawn()

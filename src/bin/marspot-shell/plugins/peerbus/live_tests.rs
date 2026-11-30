@@ -17,7 +17,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::mpsc::{channel, sync_channel};
 use std::time::{Duration, Instant};
 
-use marspot::pidtree;
+use marspot_proc as pidtree;
 use marspot_peer::envelope::{self, Header, Mode};
 use marspot_peer::frame::{self, Inbound, Priority};
 use marspot_peer::registry;

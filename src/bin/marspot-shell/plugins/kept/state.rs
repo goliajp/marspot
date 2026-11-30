@@ -15,7 +15,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 use crate::pane_decls::PaneDecls;
 

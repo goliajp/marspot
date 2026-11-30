@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use marspot::pidtree::{ProcId, ProcRow};
+use marspot_proc::{ProcId, ProcRow};
 use marspot::zombie::check::{OutsideIn, Scene, Watch};
 use marspot::zombie::orphans::{self, Orphan};
 use marspot::zombie::probe::Probe;

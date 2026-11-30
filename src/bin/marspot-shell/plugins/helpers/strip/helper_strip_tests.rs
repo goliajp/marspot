@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use marspot::pidtree::ProcTable;
+use marspot_proc::ProcTable;
 use marspot::shell_proto::StripState;
 use marspot_peer::control::AgentKind;
 

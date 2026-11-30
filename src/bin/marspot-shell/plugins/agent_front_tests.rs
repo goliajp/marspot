@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use crate::observe::{Observation, Proc, Session};
 use crate::plugins::pty_op::front::tests::{shell_on_a_pty, wait_for};
-use marspot::pidtree::{self, ProcTable};
+use marspot_proc::{self as pidtree, ProcTable};
 
 fn look(shell: i32) -> Observation {
     Observation::from_parts(

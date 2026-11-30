@@ -84,7 +84,7 @@ fn entry(id: u64, cwd: &str) -> SessionEntry {
 fn ctx(caller: CallerKey, sessions: Vec<SessionEntry>, cfg: Config) -> Ctx {
     let obs = crate::observe::Observation::from_parts(
         Instant::now(),
-        marspot::pidtree::ProcTable::from_rows(Vec::new()),
+        marspot_proc::ProcTable::from_rows(Vec::new()),
         sessions.into_iter().map(|e| (e, true)).collect(),
         |_| None,
     );

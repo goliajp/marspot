@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use crate::observe::{Observation, Session};
 use crate::plugins::pty_op::front::tests::{shell_on_a_pty, wait_for};
-use marspot::pidtree::{self, ProcTable};
+use marspot_proc::{self as pidtree, ProcTable};
 
 /// Pane 1 as the observer would see it now, its shell `shell`.
 fn look(shell: i32) -> Observation {

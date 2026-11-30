@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
-use marspot::pidtree::{ProcId, proc_id};
+use marspot_proc::{ProcId, proc_id};
 use marspot_peer::control::AgentKind;
 
 use super::on_change;

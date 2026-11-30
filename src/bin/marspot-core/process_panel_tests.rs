@@ -1,7 +1,7 @@
 use std::process::{Child, Command};
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::{self, ProcId, ProcRow, SignalError};
+use marspot_proc::{self as pidtree, ProcId, ProcRow, SignalError};
 use marspot::zombie::orphans::{self, Orphan};
 
 use super::super::process_orphans::left_in;

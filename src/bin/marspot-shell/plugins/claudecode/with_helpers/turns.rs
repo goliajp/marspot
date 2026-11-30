@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use marspot::pidtree::ProcTable;
+use marspot_proc::ProcTable;
 
 use super::super::transcript::{is_bookkeeping_record, record_type, top_level_str};
 

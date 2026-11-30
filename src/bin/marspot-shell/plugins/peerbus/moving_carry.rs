@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::Mutex;
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_peer::json::{Value, obj};
 use marspot_term::{lx_info, lx_warn};
 

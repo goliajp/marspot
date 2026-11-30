@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use marspot::pane_state::{Activity, Change, Generic, Observation, PaneMachine, PaneStatus};
-use marspot::pidtree;
+use marspot_proc as pidtree;
 
 /// The shortest time between two sweeps.  Rides `poll_supervisor`,
 /// and a sweep runs only when one is due (`due`): at this interval while

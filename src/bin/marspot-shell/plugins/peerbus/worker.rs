@@ -17,7 +17,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::{sync::mpsc::{Receiver, RecvTimeoutError, SyncSender}, time::{Duration, Instant}};
 
-use marspot::pidtree;
+use marspot_proc as pidtree;
 use marspot_peer::envelope::Mode;
 use marspot_peer::frame::{IdleState, Priority, Receipt, UserFrame};
 use marspot_peer::{json::Value, registry::{self, Record, Status}};

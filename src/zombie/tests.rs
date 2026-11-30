@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use crate::pidtree::ProcRow;
+use marspot_proc::ProcRow;
 
 use super::probe::Probe;
 

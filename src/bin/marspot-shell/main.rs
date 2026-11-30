@@ -477,7 +477,7 @@ Usage:\n\
     // host's processes, the megabyte the quit read their arguments into
     drop(updater);
     observe::put_away();
-    marspot::pidtree::release_room();
+    marspot_proc::release_room();
     if resident::staying() {
         resident::run_in_place();
     }

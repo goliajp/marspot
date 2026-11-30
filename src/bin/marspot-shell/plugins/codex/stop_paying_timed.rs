@@ -15,7 +15,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_agent::sched::level2::exec::{self, At, NOTICE_S, Watched, Would};
 
 use super::stop_paying::{Log, Order, StopPaying};

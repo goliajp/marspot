@@ -9,7 +9,7 @@
 
 use std::path::{Path, PathBuf};
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_peer::frame::UserFrame;
 use marspot_peer::peers;
 use marspot_peer::registry::{self, Entry};
@@ -162,7 +162,7 @@ mod tests {
     #[test]
     fn the_conversation_of_an_agent_is_its_own_records() {
         let dir = temp_dir("own");
-        let me = marspot::pidtree::proc_id(std::process::id() as i32).unwrap();
+        let me = marspot_proc::proc_id(std::process::id() as i32).unwrap();
         let relay = std::os::unix::process::parent_id() as i32;
         assert_eq!(record_files(&dir, me), vec![registry::record_path(&dir, me.pid)]);
         assert_eq!(conversation_of_agent(std::slice::from_ref(&dir), me), None);
@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(record_files(&dir, me), vec![registry::record_path(&dir, me.pid), registry::record_path(&dir, relay)]);
         let found = conversation_of_agent(std::slice::from_ref(&dir), me);
         assert_eq!(found, Some(Conversation { agent: me, id: "thread-1".into() }));
-        let other = marspot::pidtree::ProcId { pid: relay, start_us: 0 };
+        let other = marspot_proc::ProcId { pid: relay, start_us: 0 };
         assert_eq!(conversation_of_agent(std::slice::from_ref(&dir), other), None, "a relay is no agent");
         // the table outlives the test: what it filed goes with it
         super::super::records::unfile(&r);
@@ -186,8 +186,8 @@ mod tests {
         let dir = temp_dir("reused");
         // not this process: the table is the whole test binary's, and the
         // test above files a record under this pid
-        let me = marspot::pidtree::proc_id(std::process::id() as i32).unwrap();
-        let agent = marspot::pidtree::ProcId { pid: i32::MAX - 7, start_us: me.start_us };
+        let me = marspot_proc::proc_id(std::process::id() as i32).unwrap();
+        let agent = marspot_proc::ProcId { pid: i32::MAX - 7, start_us: me.start_us };
         let relay = std::os::unix::process::parent_id() as i32;
         let earlier = (agent.start_us / 1000) as i64 - 1;
         let r = ours(relay, agent.pid, earlier);

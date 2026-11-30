@@ -1,7 +1,7 @@
 //! A pane's row: what goes on the resume line, written to and read
 //! from `last_bound.tsv`.
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 use super::{Bound, LastSession, ROWS_CAP};
 use crate::plugins::pty_op;

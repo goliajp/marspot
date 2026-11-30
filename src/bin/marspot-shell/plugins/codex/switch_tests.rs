@@ -13,7 +13,7 @@ use crate::plugins::peerbus::moving::{self, Ask, Held, Listener, Released, Verdi
 use crate::plugins::peerbus::{publish_threads, ThreadView};
 use crate::plugins::{pty_op, LogLevel, PaneStatusView, Plugin, PluginError, PluginHost};
 use marspot::pane_state::{BusyKind, PaneStatus};
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot::ui::strings::Msg;
 use marspot_term::test_env::{EnvGuard, TempDir};
 

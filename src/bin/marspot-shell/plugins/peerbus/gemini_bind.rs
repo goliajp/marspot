@@ -27,7 +27,7 @@
 
 use std::{collections::HashSet, path::{Path, PathBuf}, time::Instant};
 
-use marspot::pidtree;
+use marspot_proc as pidtree;
 use marspot_peer::envelope::Mode;
 use marspot_peer::frame::{DropReason, Receipt, UserFrame};
 use marspot_peer::registry::{self, Agent, Record, Status};

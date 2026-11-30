@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use marspot::pidtree::{ProcId, ProcRow, ProcTable};
+use marspot_proc::{ProcId, ProcRow, ProcTable};
 
 /// Which processes are one agent's, asked once per process image:
 /// telling takes the command line, and the name the kernel keeps for

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use marspot::fs_watch::Watcher;
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_term::{lx_info, lx_warn};
 
 /// A codex release, `major.minor.patch`.

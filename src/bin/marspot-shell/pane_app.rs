@@ -102,7 +102,7 @@ fn pane_of(pid: i32) -> Option<u64> {
         if let Some(s) = shells().find(|s| s.entry.shell_child_pid == at) {
             return Some(s.entry.id);
         }
-        at = marspot::pidtree::proc_row(at)?.ppid;
+        at = marspot_proc::proc_row(at)?.ppid;
         if at <= 1 {
             break;
         }

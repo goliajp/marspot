@@ -49,8 +49,8 @@ fn helpers_a_notice_reaches_a_caller_in_a_shadow_pane_its_name_misses() {
     let look = || {
         let mut entry = crate::observe::tests::entry(1, 1, shell);
         entry.shadow_of = 488;
-        Observation::from_parts(std::time::Instant::now(), marspot::pidtree::ProcTable::take(), vec![(entry, true)], |r| {
-            marspot::pidtree::proc_argv(r.pid).map(std::sync::Arc::<[String]>::from)
+        Observation::from_parts(std::time::Instant::now(), marspot_proc::ProcTable::take(), vec![(entry, true)], |r| {
+            marspot_proc::proc_argv(r.pid).map(std::sync::Arc::<[String]>::from)
         })
     };
     let claude_of = |obs: &Observation| obs.session(1)?.find("claude").map(|p| p.row.pid);
@@ -77,7 +77,7 @@ fn helpers_a_notice_reaches_a_caller_in_a_shadow_pane_its_name_misses() {
     let _ = sh.kill();
     let _ = sh.wait();
     for pid in started_procs {
-        let _ = marspot::pidtree::kill_pid(pid, libc::SIGKILL);
+        let _ = marspot_proc::kill_pid(pid, libc::SIGKILL);
     }
     let _ = std::fs::remove_file(&socket);
     assert!(ready, "the wrapper and its claude never showed up");
@@ -143,8 +143,8 @@ fn helpers_a_notice_to_a_gone_parent_is_given_up_at_once() {
 /// Pane 1 as it is now, its shell being `shell`.
 fn look(shell: i32) -> Observation {
     let entry = crate::observe::tests::entry(1, 1, shell);
-    Observation::from_parts(std::time::Instant::now(), marspot::pidtree::ProcTable::take(), vec![(entry, true)], |r| {
-        marspot::pidtree::proc_argv(r.pid).map(std::sync::Arc::<[String]>::from)
+    Observation::from_parts(std::time::Instant::now(), marspot_proc::ProcTable::take(), vec![(entry, true)], |r| {
+        marspot_proc::proc_argv(r.pid).map(std::sync::Arc::<[String]>::from)
     })
 }
 
@@ -165,7 +165,7 @@ fn end(mut sh: std::process::Child, obs: &Observation) {
     let _ = sh.kill();
     let _ = sh.wait();
     for p in obs.session(1).map(|x| x.descendants.as_slice()).unwrap_or_default() {
-        let _ = marspot::pidtree::kill_pid(p.row.pid, libc::SIGKILL);
+        let _ = marspot_proc::kill_pid(p.row.pid, libc::SIGKILL);
     }
 }
 

@@ -278,7 +278,7 @@ mod tests {
         use std::os::unix::process::CommandExt;
         // `; :` keeps sh from exec'ing sleep in its own place, so the
         // sleep is a child of the shell and only the group takes it
-        let child = crate::test_env::ChildGuard::group(
+        let child = marspot_term::test_env::ChildGuard::group(
             std::process::Command::new("/bin/sh")
                 .args(["-c", "sleep 30; :", "", "x"])
                 .process_group(0)
@@ -305,7 +305,7 @@ mod tests {
         // whether or not the guard kills the group.
         let mut sleeps = Vec::new();
         while sleeps.is_empty() && Instant::now() < deadline {
-            sleeps = crate::pidtree::child_pids(pid);
+            sleeps = crate::child_pids(pid);
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(child);

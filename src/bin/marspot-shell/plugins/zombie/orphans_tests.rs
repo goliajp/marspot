@@ -7,7 +7,7 @@ use crate::plugins::zombie::attrib::tests::{Real, known, observe};
 
 const NOW: u64 = 1_800_000_000;
 
-fn scene<'a>(table: &'a marspot::pidtree::ProcTable, outside: Vec<OutsideIn<'a>>) -> Scene<'a> {
+fn scene<'a>(table: &'a marspot_proc::ProcTable, outside: Vec<OutsideIn<'a>>) -> Scene<'a> {
     Scene { now: NOW, table, panes: Vec::new(), outside, uid: 501, tmpdir: None, helper: &|_, _| false }
 }
 

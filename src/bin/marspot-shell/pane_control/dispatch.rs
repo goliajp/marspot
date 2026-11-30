@@ -181,7 +181,7 @@ fn with_unlisted(n: &str, ctx: &Ctx, found: Result<u64, Reject>) -> Result<u64, 
 }
 
 pub(super) fn alive(sid: u64) -> bool {
-    marspot_term::session_registry::read_session_entry(sid).is_ok_and(|e| e.pid > 1 && marspot::pidtree::pid_is_alive(e.pid))
+    marspot_term::session_registry::read_session_entry(sid).is_ok_and(|e| e.pid > 1 && marspot_proc::pid_is_alive(e.pid))
 }
 
 /// The user typed into `sid` in the last second while it had the focus.

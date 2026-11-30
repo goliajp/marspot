@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_peer::control::AgentKind;
 
 use super::{Move, Moved, note_move, pair_in, write_moves};

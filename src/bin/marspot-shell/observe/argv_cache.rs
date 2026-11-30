@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use marspot::pidtree::{self, ProcId, ProcRow, ProcTable};
+use marspot_proc::{self as pidtree, ProcId, ProcRow, ProcTable};
 
 /// argv per process image.
 ///

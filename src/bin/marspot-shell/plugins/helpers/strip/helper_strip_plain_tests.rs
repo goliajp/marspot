@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use marspot::pane_state::{BusyKind, PaneStatus};
-use marspot::pidtree::ProcTable;
+use marspot_proc::ProcTable;
 use marspot::shell_proto::{HelperStrip, StripAgent, StripState};
 use marspot_peer::control::AgentKind;
 
@@ -28,7 +28,7 @@ fn with_shadow(front: &str) -> Arc<Observation> {
     shadow.shadow_of = 10;
     shadow.cwd = "/work/madpdf".into();
     let rows = vec![row(50, 1, "zsh"), sh, prog];
-    let argv = |r: &marspot::pidtree::ProcRow| Some(Arc::from([r.comm.clone()]));
+    let argv = |r: &marspot_proc::ProcRow| Some(Arc::from([r.comm.clone()]));
     Arc::new(Observation::from_parts(Instant::now(), ProcTable::from_rows(rows), vec![(entry(10, 1, 50), true), (shadow, true)], argv))
 }
 

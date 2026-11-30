@@ -11,7 +11,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 /// The most lines the record holds; the newest are kept.
 pub const MAX_ROWS: usize = 512;

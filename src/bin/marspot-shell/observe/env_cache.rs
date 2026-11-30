@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use marspot::pidtree::{self, ProcId, ProcRow};
+use marspot_proc::{self as pidtree, ProcId, ProcRow};
 
 use super::Observation;
 

@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::{ProcId, ProcNode};
+use marspot_proc::{ProcId, ProcNode};
 
 /// F3+1 — open process-tree panel state.  Holds per-pane trees +
 /// a last-refresh timestamp so the main loop can decide when to
