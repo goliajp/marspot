@@ -11,9 +11,9 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use super::carry::{fit, gone, names_file};
-use super::io::{loaded, persist, spawn};
-use super::{Agent, ROWS_CAP, of, started};
+use super::carry::{fit, gone, names_file, on_typed};
+use super::io::spawn;
+use super::{Agent, ROWS_CAP, of};
 use crate::plugins::pty_op::Job;
 
 /// Starts waiting on one look at most; the oldest goes on with what it
@@ -76,11 +76,18 @@ fn so_far(r: &Running) -> Option<Vec<String>> {
     Some(kept.flat_map(|(_, p)| p.iter().cloned()).collect())
 }
 
-fn offer(sid: u64, r: &Running) {
-    if let Some(words) = so_far(r) {
-        for w in &r.now.waiters {
-            w.job.offer(fit(sid, &w.line, &words));
-        }
+/// Offer waiter `w` its line with what the look has come to, typed as
+/// marspot's own start if its run goes on without the rest.
+fn offer_to(sid: u64, agent: Agent, r: &Running, w: &Waiter) {
+    if let (Some(words), Some(record)) = (so_far(r), r.record.as_deref()) {
+        let (line, typed) = fit(sid, &w.line, &words);
+        w.job.offer(line, on_typed(r.now.from, sid, agent, record, typed));
+    }
+}
+
+fn offer(sid: u64, agent: Agent, r: &Running) {
+    for w in &r.now.waiters {
+        offer_to(sid, agent, r, w);
     }
 }
 
@@ -93,9 +100,7 @@ pub(super) fn look(from: u64, sid: u64, agent: Agent, cwd: Option<String>, job: 
     let map = all.get_or_insert_with(HashMap::new);
     if let Some(r) = map.get_mut(&key) {
         if r.now.from == from && r.now.cwd == cwd {
-            if let Some(words) = so_far(r) {
-                w.job.offer(fit(sid, &w.line, &words));
-            }
+            offer_to(sid, agent, r, &w);
             push(&mut r.now.waiters, w);
         } else if let Some(q) = r.queued.iter_mut().find(|q| q.from == from && q.cwd == cwd) {
             push(&mut q.waiters, w);
@@ -139,37 +144,56 @@ fn run(sid: u64, agent: Agent) {
         with(&mut |r| {
             r.record = Some(record.clone());
             r.found = vec![None; record.len().div_ceil(2)];
-            offer(sid, r);
+            offer(sid, agent, r);
         });
-        let (mut words, mut left) = (Vec::new(), Vec::new());
+        let mut words = Vec::new();
         for (i, pair) in record.chunks(2).enumerate() {
             let [flag, value] = pair else { continue };
             #[cfg(test)]
             drop(tests::HOLD.lock().unwrap_or_else(|p| p.into_inner()));
             let g = gone(sid, flag, value, cwd.as_deref());
-            (if g { &mut left } else { &mut words }).extend([flag.clone(), value.clone()]);
+            if !g {
+                words.extend([flag.clone(), value.clone()]);
+            }
             with(&mut |r| {
                 r.found[i] = Some(g);
-                offer(sid, r);
+                offer(sid, agent, r);
             });
         }
-        if loaded(|t| started(t, from, sid, agent, words.clone(), left)) {
-            persist(sid);
+        let Some((typed, more)) = finish(key, &words) else { return };
+        // a start whose run went on before the look finished has been
+        // taken as marspot's own already, with the line it typed
+        if let Some(typed) = typed {
+            on_typed(from, sid, agent, &record, typed)();
         }
-        let mut all = looks();
-        let Some(map) = all.as_mut() else { return };
-        let Some(r) = map.get_mut(&key) else { return };
-        for w in r.now.waiters.drain(..) {
-            w.job.finish(Ok(Some(fit(sid, &w.line, &words))));
-        }
-        if r.queued.is_empty() {
-            map.remove(&key);
+        if !more {
             return;
         }
-        r.now = r.queued.remove(0);
-        r.record = None;
-        r.found.clear();
     }
+}
+
+/// Finish the waiters of the look done for `key` with `words`, and go
+/// on to the next look queued: the flags the last line that counted
+/// holds, and whether a look is next.
+fn finish(key: Key, words: &[String]) -> Option<(Option<Vec<String>>, bool)> {
+    let mut all = looks();
+    let map = all.as_mut()?;
+    let r = map.get_mut(&key)?;
+    let mut typed = None;
+    for w in r.now.waiters.drain(..) {
+        let (line, holds) = fit(key.0, &w.line, words);
+        if w.job.finish(Ok(Some(line))) {
+            typed = Some(holds);
+        }
+    }
+    if r.queued.is_empty() {
+        map.remove(&key);
+        return Some((typed, false));
+    }
+    r.now = r.queued.remove(0);
+    r.record = None;
+    r.found.clear();
+    Some((typed, true))
 }
 
 #[cfg(test)]

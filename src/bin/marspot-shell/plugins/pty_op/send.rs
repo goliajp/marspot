@@ -6,13 +6,13 @@ use crate::plugins::{LogLevel, PaneSessionHost};
 
 impl OpRunner {
     pub(super) fn send_job(&mut self, host: &dyn PaneSessionHost, step: &Step, job: &Job, unready: Vec<u8>) -> bool {
-        match job.text() {
-            Some(text) => self.send(host, step, text.into_bytes()),
-            None => {
+        match job.settle() {
+            Ok(text) => self.send(host, step, text.into_bytes()),
+            Err(partial) => {
                 let sid = host.shelld_session_id();
                 let why = format!("pane {sid}: the line was not made in time; typing it with what was ready");
                 host.log(LogLevel::Warn, &format!("{}.line_unready", self.op.name), &why);
-                self.send(host, step, job.partial().map_or(unready, String::into_bytes))
+                self.send(host, step, partial.map_or(unready, String::into_bytes))
             }
         }
     }

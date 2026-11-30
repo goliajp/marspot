@@ -7,20 +7,21 @@
 //! go, and the run's first step waits for a thread that looks for the
 //! files and writes the line (`launch_check.rs`).  Past [`LOOK_WAIT`]
 //! the run goes on with the flags that need no look and the files found
-//! so far; a line too long to type is never started.
+//! so far, taken as marspot's own start; a line too long to type is
+//! never started.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::check;
 use super::io::{loaded, off_main, on_main, persist};
-use super::{Agent, now, of, of_now, started};
+use super::{Agent, apply, minus, now, of, of_now, started};
 use crate::plugins::handoff::launch_line;
-use crate::plugins::pty_op::{Job, MAX_PAYLOAD, PtyCommand, PtyOp, Step, StepKind};
+use crate::plugins::pty_op::{Job, MAX_PAYLOAD, OnTyped, PtyCommand, PtyOp, Step, StepKind};
 
-/// How long a start waits for its files to be looked for; under the
-/// wait step's own 30 s, which would fail the run.
+/// How long a start waits, on its run's clock, for its files to be
+/// looked for.
 const LOOK_WAIT: Duration = Duration::from_secs(25);
 
 /// Where the flags go on a line not written yet; a plain word, so it
@@ -135,14 +136,23 @@ pub(super) fn with(line: &str, words: &[String]) -> String {
     line.replacen(&mark(), &rendered(words), 1)
 }
 
-/// As [`with`], or without any flags when that is too long to type.
-pub(super) fn fit(sid: u64, line: &str, words: &[String]) -> String {
+/// As [`with`], or without any flags when that is too long to type;
+/// with the flags it holds.
+pub(super) fn fit(sid: u64, line: &str, words: &[String]) -> (String, Vec<String>) {
     let full = with(line, words);
     if full.len() <= MAX_PAYLOAD {
-        return full;
+        return (full, words.to_vec());
     }
     marspot::lx_warn!("launch_flags.too_long", &format!("pane {sid}: the line with its flags is {} B, over {MAX_PAYLOAD} B; started without them", full.len()));
-    with(line, &[])
+    (with(line, &[]), Vec::new())
+}
+
+/// What to do once a line with `typed` of pane `from`'s `record` is
+/// typed for pane `sid`'s `agent`: take it as marspot's own start, the
+/// rest of `record` left out, so its argv does not change the row.
+pub(super) fn on_typed(from: u64, sid: u64, agent: Agent, record: &[String], typed: Vec<String>) -> OnTyped {
+    let left = minus(record, &typed);
+    Box::new(move || apply(move |t| started(t, from, sid, agent, typed, left).then_some(sid)))
 }
 
 /// The pairs of `words` that name no file to look for.
@@ -189,10 +199,12 @@ impl Carry {
             marspot::lx_warn!("launch_flags.too_long", &format!("pane {}: the line with its flags is {n} B, over {MAX_PAYLOAD} B; {} not started", self.sid, op.name));
             return None;
         }
-        let unready = fit(self.sid, &line, &record.as_deref().map(no_look).unwrap_or_default());
-        let job = Job::until(Instant::now() + LOOK_WAIT);
+        let record = record.unwrap_or_default();
+        let (unready, typed) = fit(self.sid, &line, &no_look(&record));
+        let job = Job::new();
+        job.offer(unready.clone(), on_typed(self.from, self.sid, self.agent, &record, typed));
         op.steps[i].kind = StepKind::SendJob { job: Arc::clone(&job), unready: unready.into_bytes() };
-        op.steps.insert(0, Step::await_job(Arc::clone(&job)).named("carried_flags"));
+        op.steps.insert(0, Step::await_work(Arc::clone(&job), LOOK_WAIT).named("carried_flags"));
         let Carry { from, sid, agent, cwd, .. } = self;
         check::look(from, sid, agent, cwd, job, line);
         Some(op)

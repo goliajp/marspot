@@ -12,7 +12,8 @@
 //! seen argv with none of the flags does not wipe a given row, since a
 //! wrapper may start the agent without them showing, and an agent that
 //! marspot started with fewer flags than the row holds (a file that was
-//! gone) leaves the row as it is.
+//! gone or not looked for in time, a line too long) leaves the row as
+//! it is.
 //!
 //! The file `pane-flags.tsv` in the state root (`launch_flags_tsv.rs`)
 //! holds the rows.  Only the shell writes it, whole; the main thread
@@ -60,8 +61,8 @@ pub(crate) struct Row {
     /// `flag value` pairs.
     pub(crate) words: Vec<String>,
     /// The pairs of `words` marspot's latest start of this agent left
-    /// out for a file that was gone: an argv without just these is that
-    /// start's, also after a restart of the shell.
+    /// out: an argv without just these is that start's, also after a
+    /// restart of the shell.
     pub(crate) left_out: Vec<String>,
 }
 
@@ -273,3 +274,6 @@ mod tests;
 #[cfg(test)]
 #[path = "launch_carry_tests.rs"]
 mod carry_tests;
+#[cfg(test)]
+#[path = "launch_partial_tests.rs"]
+mod partial_tests;

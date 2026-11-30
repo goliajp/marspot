@@ -436,10 +436,6 @@ impl Step {
             label: "await_process",
         }
     }
-    pub fn await_job(job: Arc<Job>) -> Self {
-        Self { kind: StepKind::AwaitJob(job), timeout: Some(Duration::from_secs(30)), proceed_on_timeout: false, at_shell: None,
-            label: "await_job" }
-    }
     /// Give back what `capture_composer` took, and stop if there was
     /// anything to give back.
     pub fn restore_composer(job: Arc<Job>) -> Self {
@@ -1554,7 +1550,8 @@ impl PaneSession for OpRunner {
                         // One that has drawn nothing gets the longer
                         // wait, and then it is a failure rather than
                         // a thing to type at.
-                        if drawn == 0 {
+                        // a wait on marspot's own work is not one on the program
+                        if drawn == 0 && !matches!(step.kind, StepKind::AwaitJob(_)) {
                             if elapsed < limit * LATE_EMPTY_GRACE {
                                 return;
                             }
@@ -1618,7 +1615,7 @@ impl PaneSession for OpRunner {
 
 pub mod front;
 mod job;
-pub use job::Job;
+pub use job::{Job, OnTyped};
 mod send;
 mod quiet;
 #[cfg(test)]

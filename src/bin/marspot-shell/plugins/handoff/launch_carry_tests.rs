@@ -13,12 +13,12 @@ use super::*;
 use crate::observe::tests::{entry, row};
 use crate::plugins::pty_op::{Job, PtyCommand, PtyOp, Step, StepKind};
 
-fn w(s: &str) -> Vec<String> {
+pub(super) fn w(s: &str) -> Vec<String> {
     s.split_whitespace().map(String::from).collect()
 }
 
 /// Pane `sid` with its shell (pid 2) running claude as `pid` with `argv`.
-fn claude_at(sid: u64, pid: i32, argv: Vec<String>) -> Observation {
+pub(super) fn claude_at(sid: u64, pid: i32, argv: Vec<String>) -> Observation {
     let argv: Arc<[String]> = argv.into();
     Observation::from_parts(
         Instant::now(),
@@ -28,7 +28,7 @@ fn claude_at(sid: u64, pid: i32, argv: Vec<String>) -> Observation {
     )
 }
 
-fn front(s: &Session) -> Option<&Proc> {
+pub(super) fn front(s: &Session) -> Option<&Proc> {
     s.descendants.iter().find(|p| p.row.comm == "claude")
 }
 
@@ -213,13 +213,13 @@ fn changes_before_the_table_loads_apply_in_order() {
 
 /// The line `cmd` and its flags type, as a start built on the main
 /// thread writes it with the placeholder, and its run.
-fn later_op(sid: u64) -> PtyOp {
+pub(super) fn later_op(sid: u64) -> PtyOp {
     let carry = Carry::later(sid, Agent::Claude, None);
     let line = carry.append(PtyCommand::new("claude")).to_bytes().unwrap();
     carry.op(PtyOp::new("t.start").shell_line(4200, line, "start")).expect("an op")
 }
 
-fn job_of(op: &PtyOp) -> (Arc<Job>, String) {
+pub(super) fn job_of(op: &PtyOp) -> (Arc<Job>, String) {
     let StepKind::SendJob { job, unready } = &op.steps[op.index_of("start").unwrap()].kind else { panic!("the line is the job's") };
     (Arc::clone(job), String::from_utf8(unready.clone()).unwrap())
 }
