@@ -114,7 +114,7 @@ chmod +x "$RECORDER"
 # never the program's, so it could not show a leak.
 STEPS=(
   wait:3000
-  button:settings pointer-exit move:close pointer-exit pointer-exit click:close
+  button:settings pointer-exit move:close pointer-exit pointer-exit move:outside pointer-exit click:close
   button:layout esc
   button:process shift-click:outside
   button:accounts key:cmd-w
@@ -250,7 +250,9 @@ printf '%s\n' "$events" | grep -A2 '^MOVE layout' | tail -1 | grep -q '^OPEN lay
 
 # --- what the pointer lit goes dark when it leaves the window ----------
 # Left from the toolbar button it had pressed, then from the panel's
-# close button, then from nowhere: chrome, panel, context menu.
+# close button, then from a pane where nothing is lit: chrome, panel,
+# context menu.  The second of two exits in a row is a move that stays
+# outside and logs nothing, so there are three lines, not four.
 left="$(grep $'\tPOINTER_LEFT\t' "$APPLOG" | sed -E 's/.*chrome=([01]).*panel=([01]).*menu=([01]).*/\1 \2 \3/')"
 [[ "$left" == $'1 0 0\n0 1 0\n0 0 0' ]] \
   || fail "leaving the window cleared (chrome panel menu): $(printf '%s' "$left" | tr '\n' ';') -- want 1 0 0;0 1 0;0 0 0"
