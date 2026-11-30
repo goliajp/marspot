@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1103"  # the day's switches left are handed over with a scan and every switch of a pass draws on them
+shell   = "0.7.1104"  # comments and test fixtures state their points without dated readings from the logs
 core    = "0.12.857"  # a web pane texture a frame may still sample is not drawn into
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

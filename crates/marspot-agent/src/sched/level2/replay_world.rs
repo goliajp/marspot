@@ -1,5 +1,5 @@
-//! The recorded panes of 2026-11-24 20:00Z to 11-28 07:30Z (`replay_fx`)
-//! on the recorded accounts, in five-minute steps.
+//! The fixture's panes (`replay_fx`) on its accounts, in five-minute
+//! steps.
 //!
 //! - `Actual`: every pane where it really was; a refused pane waits for
 //!   the move that really happened.

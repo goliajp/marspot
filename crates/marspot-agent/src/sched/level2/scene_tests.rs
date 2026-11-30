@@ -1,11 +1,11 @@
-//! The P8 scene of 2026-11-27, rebuilt from the readings and the use
-//! the records hold for it: what each profile plans for the panes on
-//! an account whose other-model room is gone.
+//! A P8 scene built from account readings and pane use: what each
+//! profile plans for the panes on an account whose other-model room is
+//! gone.
 
 use super::tests::{KAPPA, acct, input, pane};
 use super::*;
 
-/// 11-27 12:10: P8 at 64% of its week and 28% of Fable, renewing in five
+/// P8 at 64% of its week and 28% of Fable, renewing in five
 /// days, so all 36 points left are Fable-usable; P1 and P6 renewed full.
 /// 488 runs Opus at about 1.3 points an hour with background agents that
 /// never rest; 428 is a Fable session whose agents run Opus; 442 Fable.

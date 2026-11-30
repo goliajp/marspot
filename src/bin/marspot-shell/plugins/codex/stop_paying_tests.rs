@@ -12,7 +12,7 @@ pub(super) const NOW: i64 = 1_796_100_000;
 pub(super) const H: i64 = 3600;
 pub(super) const LAST: SchedCredits = SchedCredits::Last;
 
-/// Codex 2 as it was on 11-29: week used up, balance falling; Codex 1
+/// Codex 2 with its week used up, balance falling; Codex 1
 /// with 91% of its week left.
 pub(super) fn fleet() -> Vec<Acct> {
     vec![acct(1, 0.09, false), acct(2, 1.0, true)]
@@ -38,7 +38,7 @@ fn tags(log: &Log) -> Vec<&'static str> {
     log.iter().map(|(t, _)| *t).collect()
 }
 
-/// The token_count line a codex 0.172 rollout writes, as on 11-28.
+/// The token_count line a codex 0.172 rollout writes.
 fn token_count(balance: &str, used_percent: f64) -> String {
     format!(
         r#"{{"timestamp":"2026-11-28T13:33:06.355Z","type":"event_msg","payload":{{"type":"token_count","info":null,"rate_limits":{{"limit_id":"codex","primary":{{"used_percent":{used_percent},"window_minutes":10080,"resets_at":1796309547}},"secondary":null,"credits":{{"has_credits":true,"unlimited":false,"balance":"{balance}"}},"individual_limit":null,"spend_control_reached":null,"plan_type":"pro","rate_limit_reached_type":null}}}}}}"#

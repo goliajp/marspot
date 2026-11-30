@@ -14,7 +14,7 @@
 //! come from a stream of their own, so `Fixed` runs draw what they drew
 //! before.  The growth and the compaction are assumptions; `MEASURED`
 //! is this machine's fit (`switch_cost_report`, 27 switches matched in
-//! seven days of transcripts, 2026-11-28).
+//! seven days of transcripts).
 
 use super::oracle_tests::Rng;
 use crate::quota::Class;

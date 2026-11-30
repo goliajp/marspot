@@ -1,6 +1,6 @@
 //! What the Claude CLI shows around `/limit-reset`, read against the
-//! account's real cached flags (Claude Code 2.1.332, P3, 2026-11-27)
-//! and the one line the CLI was seen to print; and that a claim of any
+//! cached flags as an account of Claude Code 2.1.332 keeps them and the
+//! one line the CLI was seen to print; and that a claim of any
 //! kind but the session reset types nothing.
 
 use std::time::{Duration, Instant};

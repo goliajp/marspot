@@ -45,8 +45,8 @@ fn plugin_with(rows: Vec<LastBound>) -> ClaudecodePlugin {
     plugin
 }
 
-/// The 2026-11-28 case: after the restart pane 483 sat at an empty
-/// shell.  Its session comes back on the account and model it ran on.
+/// After a restart a pane sat at an empty shell.  Its session comes back
+/// on the account and model it ran on.
 #[test]
 fn a_new_shell_gets_its_claude_back_on_the_account_it_ran_on() {
     let home = TestHome::new("cold-same");

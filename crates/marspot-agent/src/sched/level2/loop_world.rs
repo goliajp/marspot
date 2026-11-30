@@ -50,8 +50,8 @@ use crate::quota::{Class, Quant};
 const FIXTURE: &str = include_str!("../../../tests/fixtures/forecast_facts_20261126.tsv");
 pub(super) const STEP: i64 = 300;
 pub(super) const WEEK: i64 = 7 * 24 * 3600;
-/// Transcript rests of a minute or more per busy hour, the eight
-/// largest panes of 2026-11-24 to 11-26.
+/// Transcript rests of a minute or more per busy hour, of eight panes
+/// from the largest down.
 pub(super) const RESTS: [f64; 8] = [19.7, 14.3, 11.2, 9.3, 6.6, 3.9, 2.4, 1.9];
 /// Each pane's share of the fleet's plain and restricted use.
 pub(super) const SHARE: [f64; 8] = [0.2, 0.17, 0.15, 0.13, 0.11, 0.1, 0.08, 0.06];

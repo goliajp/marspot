@@ -10,9 +10,9 @@ use marspot_agent::types::reset::Supply;
 const NOW: i64 = 1_795_910_400;
 const AT: i64 = 1_795_910_124;
 
-/// Three rows of the devops Claude feed of 2026-11-28 23:55 UTC as
-/// read, addresses replaced; then rows made for what that reading did
-/// not show: a balance of 0, renewals that have passed, a Fable cap
+/// Three rows in the shape the devops Claude feed writes, addresses made
+/// up; then rows for what such a reading does not show: a balance of 0,
+/// renewals that have passed, a Fable cap
 /// listed with no reading.
 const FEED: &str = r#"{"generated_at":"2026-11-28T23:55:31.506698+00:00","accounts":[
 {"name":"Claude 1","email":"one@example.jp","status":"allowed","utilization_5h":null,"utilization_7d":0.8,"reset_5h":null,"reset_7d":1796353199,"model_limits":[{"label":"Fable","utilization":0.44,"reset":1796353199,"window_minutes":10080,"severity":"normal","is_active":false}],"credits":{"enabled":false,"unlimited":null,"balance":null,"used":0.0,"limit":null,"utilization":0.0,"disabled_reason":"user_disabled","resets_available":null,"resets_expire_at":null,"cap":null,"unit":null,"observed_at":1795910124,"spend":null,"spending":null,"spent_24h":null,"rate_per_h":null,"lots":null,"expiry_source":null,"unexplained_drops":null},"tier":"default_claude_max_20x","collected_at":"2026-11-28T23:55:24.684429+00:00"},

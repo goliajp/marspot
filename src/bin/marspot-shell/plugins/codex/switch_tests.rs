@@ -177,9 +177,9 @@ fn a_custom_command_line_is_not_switched() {
     }
 }
 
-/// Pane 487 on 2026-11-28: peerbus had not bound the pane, and the
-/// pick typed a fresh codex under the other account with a summary
-/// pasted in, leaving the real conversation behind.
+/// Peerbus had not bound a pane, and the pick typed a fresh codex under
+/// the other account with a summary pasted in, leaving the real
+/// conversation behind.
 #[test]
 fn a_thread_peerbus_does_not_know_is_refused_never_handed_off() {
     for (quiet, argv) in [

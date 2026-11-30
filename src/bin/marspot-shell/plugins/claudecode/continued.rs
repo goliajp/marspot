@@ -3,11 +3,10 @@
 //! Sending a conversation to the background, or forking it, ends the
 //! old session's transcript with a `continued-in` record naming the
 //! session that carries it on. The old id still resumes -- into the
-//! conversation as it stood at that moment. On 2026-11-21 a pane whose
-//! conversation had gone to a background session the evening before
-//! was moved to another account by its old id, and a day of work
-//! vanished from the pane: still on disk, in the session it had
-//! continued in.
+//! conversation as it stood at that moment. A pane whose conversation
+//! had gone to a background session the evening before was once moved
+//! to another account by its old id, and a day of work vanished from the
+//! pane: still on disk, in the session it had continued in.
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -66,7 +65,7 @@ mod tests {
         format!("{{\"parentUuid\":null,\"type\":\"{kind}\",\"message\":{{}},\"sessionId\":\"{sid}\"}}\n")
     }
 
-    /// The end of the old transcript as the CLI wrote it on 2026-11-20.
+    /// The end of the old transcript as the CLI writes it.
     fn sent_on(sid: &str, to: &str) -> String {
         format!(
             "{}{{\"type\":\"continued-in\",\"timestamp\":\"2026-11-20T15:00:36.946Z\",\"sessionId\":\"{sid}\",\"continuedInSessionId\":\"{to}\"}}\n\

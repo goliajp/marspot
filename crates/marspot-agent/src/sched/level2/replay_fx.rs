@@ -1,7 +1,7 @@
-//! The recorded facts of 2026-11-24 20:00Z to 11-28 07:30Z, as the
-//! replay of each profile reads them: the accounts at the start, every
-//! pane's binds, rests and use, the turn boundaries recorded from
-//! 11-26 21:45Z on, and the refusals today's rule moved panes for.
+//! The facts of three and a half days, as the replay of each profile
+//! reads them: the accounts at the start, every pane's binds, rests and
+//! use, the turn boundaries of the last part of the span, and the
+//! refusals today's rule moved panes for.
 //!
 //! The fixture was cut from the event log: use is each reply's tokens
 //! at the price table, five-minute steps; a boundary's quiet is the

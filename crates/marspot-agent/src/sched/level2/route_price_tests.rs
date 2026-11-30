@@ -8,7 +8,7 @@ fn newcomer(class: Class, share: f64) -> Newcomer {
     Newcomer { class, rate: RHO0, high: RHO0 * 1.5, life_h: H2, share: Some(share) }
 }
 
-/// The table at the readings of 2026-11-29 12:18, priced by level 1's
+/// A table of account readings, priced by level 1's
 /// three scenarios there: the plan's panes leave P1 its 50 points of
 /// each kind, P4 12.1 of its 23, and overrun P5 and P7.
 fn snapshot(limits: Limits) -> Routing {
@@ -28,7 +28,7 @@ fn snapshot(limits: Limits) -> Routing {
 /// two price the same, 0.70, and P1 wins on room: P4's 12.1 points do not
 /// last the newcomer's day, P1's 50 do.
 #[test]
-fn sched_route_snapshot_20261129_places_by_price() {
+fn sched_route_snapshot_places_by_price() {
     for lim in [Limits::STEADY, Limits::BALANCED] {
         let r = snapshot(lim);
         assert_eq!(r.priced_pick(&newcomer(Class::Restricted, 1.0), None), Some(1));
@@ -37,7 +37,7 @@ fn sched_route_snapshot_20261129_places_by_price() {
     }
 }
 
-/// 2026-11-26 06:20, P6 spent: P3 has 50 points left, all Fable-usable,
+/// P6 spent: P3 has 50 points left, all Fable-usable,
 /// P7 43 of other-model room only, P8 98 with about 47 of it; Fable is
 /// short, so a window point is priced above a week point.  None of the
 /// five Opus panes the refusal sends out goes to P3, with protection or

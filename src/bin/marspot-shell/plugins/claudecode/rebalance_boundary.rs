@@ -4,9 +4,9 @@
 //! A rest is one stretch in which the pane state machine has the pane
 //! waiting for the user.  The waiting line says what held a pane when
 //! its target or the reason changed; it cannot say what held it through
-//! a given rest, and a rest is when a resting move can happen.  On
-//! 2026-11-26 a pane rested 68 times for 90 s or longer with a move
-//! standing and was never moved, and the log could not say why.
+//! a given rest, and a rest is when a resting move can happen.  A
+//! pane could rest dozens of times for 90 s or longer in a day with a
+//! move standing and never be moved, and the log could not say why.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};

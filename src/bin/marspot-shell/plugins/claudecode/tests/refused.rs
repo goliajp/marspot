@@ -170,7 +170,7 @@ fn agent_notice(at: &str, status: &str, summary: &str) -> String {
     )
 }
 
-const AGENT_REFUSED: &str = r#"Agent \"Fable: C7/C8 PE spec route\" failed: Agent terminated early due to an API error: You've reached your Fable limit. Run /usage-credits to continue or switch models with /model. (error type rate_limit, HTTP 429, request id req_011Cgw3k, model sent to the API: claude-fable-5-2)"#;
+const AGENT_REFUSED: &str = r#"Agent \"Fable: write the parser spec\" failed: Agent terminated early due to an API error: You've reached your Fable limit. Run /usage-credits to continue or switch models with /model. (error type rate_limit, HTTP 429, request id req_test2, model sent to the API: claude-fable-5-2)"#;
 
 #[test]
 fn an_agent_the_api_refused_is_read_from_the_notice_of_its_failure() {

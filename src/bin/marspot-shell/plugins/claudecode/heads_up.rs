@@ -124,10 +124,10 @@ impl Ledger {
 /// Said to a session whose account is nearly out. It arrives while
 /// the session is working, so it asks for no stop and no reply.
 ///
-/// It must not read as a reason to wrap up. On 2026-11-22 the earlier
-/// wording asked for the step in hand to be brought to a point where it
-/// could be interrupted, and for no long background work to be started.
-/// All five panes told at 15:00:38 ended their turn within half a
+/// It must not read as a reason to wrap up. An earlier wording asked
+/// for the step in hand to be brought to a point where it could be
+/// interrupted, and for no long background work to be started. All
+/// five panes told at once ended their turn within half a
 /// minute, saying they could now be interrupted; one had its subagent
 /// stop as well. Four sat still until the person typed "carry on", on
 /// an account that went on answering for nine more minutes.
@@ -323,7 +323,7 @@ mod tests {
         assert!(said.contains("随时"), "a switch may come at any moment: {said}");
         assert!(said.contains("被打断"), "be ready to be interrupted: {said}");
         assert!(said.contains("不要因为这条提醒停下"), "{said}");
-        // the words that made five sessions stop on 2026-11-22
+        // the words that made five sessions stop
         for wrap_up in ["做到可以中断的状态", "不要再启动", "停在"] {
             assert!(!said.contains(wrap_up), "{wrap_up:?} in {said}");
         }

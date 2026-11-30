@@ -1,7 +1,7 @@
 use crate::sched::level2::tests::{acct, input, pane};
 use crate::sched::level2::{Grid, Limits, guard, plan};
 
-/// P3 of 2026-11-26: 50 points left, all of it Fable-usable; P8 with
+/// P3 with 50 points left, all of it Fable-usable; P8 with
 /// other-model room.  Under balanced, with Fable short, an Opus pane
 /// that leaves a spent account goes to P8, not P3; under steady P3 is a
 /// target as before.

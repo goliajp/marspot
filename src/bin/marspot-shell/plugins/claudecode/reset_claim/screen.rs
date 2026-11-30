@@ -8,7 +8,7 @@ use marspot_peer::json::{self, Value};
 use crate::agentsvc::accounts::reset::Res;
 
 /// What the CLI printed on an account not at its five-hour limit
-/// (Claude Code 2.1.332, 2026-11-26).
+/// (Claude Code 2.1.332).
 pub(super) const NOT_AVAILABLE: &str = "A 5-hour limit reset isn't available right now.";
 
 /// The command as typed, and as the CLI echoes it above its output.

@@ -1,8 +1,8 @@
 //! The closed loop's synthetic load: the `old` world's script, and the
 //! small made-up worlds the tests run.
 //!
-//! Demand is drawn hour by hour from the recorded fleet hours (11-24 to
-//! 11-26) and split over the panes by their shares; each pane works in
+//! Demand is drawn hour by hour from the fixture's fleet hours and split
+//! over the panes by their shares; each pane works in
 //! turns whose count per busy hour is its measured rest rate, with rests
 //! of about a minute; someone is at the desk half the hours, attending
 //! one pane picked by share.  Accounts start part spent and renew a week
@@ -42,8 +42,8 @@ pub struct Synth {
 use Kind::{Fable, Mixed, Plain};
 
 const MIXED_TWO: [Kind; 8] = [Mixed, Mixed, Plain, Plain, Plain, Plain, Plain, Plain];
-/// Turns per busy hour and share of the fleet's use, the eight largest
-/// panes of 2026-11-24 to 11-26.
+/// Turns per busy hour and share of the fleet's use, of eight panes
+/// from the largest down.
 const RESTS: [f64; 8] = [19.7, 14.3, 11.2, 9.3, 6.6, 3.9, 2.4, 1.9];
 const SHARE: [f64; 8] = [0.2, 0.17, 0.15, 0.13, 0.11, 0.1, 0.08, 0.06];
 const CREDITED_SHARE: [f64; 2] = [0.16, 0.12];
