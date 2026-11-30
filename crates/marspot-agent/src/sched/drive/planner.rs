@@ -152,7 +152,8 @@ impl Policy for Planner {
     /// ended a committed switch, a committed switch's window opening or
     /// closing, the triggers' own moments (`Triggers::wakes`); the next
     /// hour for the hourly planner.  A caller that passes at events and
-    /// at these moments decides what one passing every few seconds does.
+    /// at these moments searches at the same moments and logs the same
+    /// lines as one passing every few seconds; its watch list may differ.
     fn due(&self) -> Option<i64> {
         if self.cadence == Cadence::Hourly {
             return Some(self.at - self.at.rem_euclid(3600) + 3600);
