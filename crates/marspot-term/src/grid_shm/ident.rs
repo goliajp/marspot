@@ -131,7 +131,7 @@ pub(super) fn open_owned(
     owner: Identity,
 ) -> io::Result<(OwnedFd, *mut u8)> {
     for retried in [false, true] {
-        let fd = unsafe { libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_RDWR, 0o600) };
+        let fd = unsafe { marspot_sys::shm_open(name.as_ptr(), marspot_sys::O_CREAT | marspot_sys::O_RDWR, 0o600) };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -140,23 +140,23 @@ pub(super) fn open_owned(
         // macOS refuses to resize a shared memory object once it has a
         // size, so a region from a previous image is taken as it is
         if size == 0 {
-            if unsafe { libc::ftruncate(fd.as_raw_fd(), capacity as libc::off_t) } != 0 {
+            if unsafe { marspot_sys::ftruncate(fd.as_raw_fd(), capacity as marspot_sys::off_t) } != 0 {
                 return Err(io::Error::last_os_error());
             }
         } else if size != capacity {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "side region of another size"));
         }
         let base = unsafe {
-            libc::mmap(
+            marspot_sys::mmap(
                 std::ptr::null_mut(),
                 capacity,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_SHARED,
+                marspot_sys::PROT_READ | marspot_sys::PROT_WRITE,
+                marspot_sys::MAP_SHARED,
                 fd.as_raw_fd(),
                 0,
             )
         };
-        if base == libc::MAP_FAILED {
+        if base == marspot_sys::MAP_FAILED {
             return Err(io::Error::last_os_error());
         }
         let base = base as *mut u8;
@@ -165,11 +165,11 @@ pub(super) fn open_owned(
             unsafe { stamp(at, owner, 0) };
             return Ok((fd, base));
         }
-        unsafe { libc::munmap(base as *mut libc::c_void, capacity) };
+        unsafe { marspot_sys::munmap(base as *mut marspot_sys::c_void, capacity) };
         if retried {
             break;
         }
-        unsafe { libc::shm_unlink(name.as_ptr()) };
+        unsafe { marspot_sys::shm_unlink(name.as_ptr()) };
     }
     Err(io::Error::new(io::ErrorKind::AlreadyExists, "another session keeps taking this name"))
 }
@@ -177,7 +177,7 @@ pub(super) fn open_owned(
 /// Map the side region `name` of `capacity` bytes read-only.
 /// `NotFound` when there is none.
 pub(super) fn map_readonly(name: &CStr, capacity: usize) -> io::Result<*const u8> {
-    let fd = unsafe { libc::shm_open(name.as_ptr(), libc::O_RDONLY, 0) };
+    let fd = unsafe { marspot_sys::shm_open(name.as_ptr(), marspot_sys::O_RDONLY, 0) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -186,17 +186,17 @@ pub(super) fn map_readonly(name: &CStr, capacity: usize) -> io::Result<*const u8
         return Err(io::Error::new(io::ErrorKind::InvalidData, "side region of another size"));
     }
     let base = unsafe {
-        libc::mmap(std::ptr::null_mut(), capacity, libc::PROT_READ, libc::MAP_SHARED, fd.as_raw_fd(), 0)
+        marspot_sys::mmap(std::ptr::null_mut(), capacity, marspot_sys::PROT_READ, marspot_sys::MAP_SHARED, fd.as_raw_fd(), 0)
     };
-    if base == libc::MAP_FAILED {
+    if base == marspot_sys::MAP_FAILED {
         return Err(io::Error::last_os_error());
     }
     Ok(base as *const u8)
 }
 
 fn size_of(fd: &OwnedFd) -> io::Result<usize> {
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } != 0 {
+    let mut st: marspot_sys::stat = unsafe { std::mem::zeroed() };
+    if unsafe { marspot_sys::fstat(fd.as_raw_fd(), &mut st) } != 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(st.st_size as usize)
@@ -290,7 +290,7 @@ impl SessionRegions {
             let Some(name) = self.side_name(side) else { continue };
             let Ok(base) = map_readonly(&name, capacity) else { continue };
             let found = unsafe { read(base.add(capacity - BYTES)) };
-            unsafe { libc::munmap(base as *mut libc::c_void, capacity) };
+            unsafe { marspot_sys::munmap(base as *mut marspot_sys::c_void, capacity) };
             if found == Some(self.owner) {
                 super::region::delete_region(&name);
             }

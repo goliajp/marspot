@@ -1,0 +1,21 @@
+[package]
+name = "marspot-sys"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# The operating-system boundary of the zero-GUI crates, bound by hand
+# with `unsafe extern "C"`: exactly the system calls, constants and
+# structs marspot-term and marspot-peer call, under the names the C
+# headers use.  No dependencies.
+
+[dependencies]
+
+[dev-dependencies]
+# The reference the layout tests compare every struct and constant
+# against.  Test code only; nothing this crate builds links it.
+libc = "0.2"
+
+[lints]
+workspace = true

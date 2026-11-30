@@ -140,7 +140,7 @@ pub(crate) fn lock_file(path: &Path) -> io::Result<File> {
     let deadline = Instant::now() + LOCK_TIMEOUT;
     loop {
         // SAFETY: `file` is an open descriptor; the lock goes when it closes
-        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+        if unsafe { marspot_sys::flock(file.as_raw_fd(), marspot_sys::LOCK_EX | marspot_sys::LOCK_NB) } == 0 {
             return Ok(file);
         }
         let err = io::Error::last_os_error();
@@ -158,7 +158,7 @@ fn entropy() -> u64 {
     let mut b = [0u8; 8];
     // SAFETY: a valid 8-byte buffer; getentropy only fails for a bad
     // pointer or more than 256 bytes
-    let rc = unsafe { libc::getentropy(b.as_mut_ptr().cast(), b.len()) };
+    let rc = unsafe { marspot_sys::getentropy(b.as_mut_ptr().cast(), b.len()) };
     assert_eq!(rc, 0, "getentropy failed");
     u64::from_ne_bytes(b)
 }

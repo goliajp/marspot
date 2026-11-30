@@ -40,27 +40,27 @@ fn create(cols: u16, rows: u16, name: &CStr, owner: Option<Identity>) -> io::Res
     // dims are resident.
     let len = region_bytes();
     let fd = unsafe {
-        libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_RDWR, 0o600)
+        marspot_sys::shm_open(name.as_ptr(), marspot_sys::O_CREAT | marspot_sys::O_EXCL | marspot_sys::O_RDWR, 0o600)
     };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-    if unsafe { libc::ftruncate(fd.as_raw_fd(), len as libc::off_t) } != 0 {
+    if unsafe { marspot_sys::ftruncate(fd.as_raw_fd(), len as marspot_sys::off_t) } != 0 {
         return Err(io::Error::last_os_error());
     }
     // ftruncate zero-fills, so seq starts at 0: even, never published
     let base = unsafe {
-        libc::mmap(
+        marspot_sys::mmap(
             std::ptr::null_mut(),
             len,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_SHARED,
+            marspot_sys::PROT_READ | marspot_sys::PROT_WRITE,
+            marspot_sys::MAP_SHARED,
             fd.as_raw_fd(),
             0,
         )
     };
-    if base == libc::MAP_FAILED {
+    if base == marspot_sys::MAP_FAILED {
         return Err(io::Error::last_os_error());
     }
     unsafe {
@@ -73,7 +73,7 @@ fn create(cols: u16, rows: u16, name: &CStr, owner: Option<Identity>) -> io::Res
         if let Some(owner) = owner {
             ident::stamp((base as *mut u8).add(capacity_bytes()), owner, ident::new_serial());
         }
-        libc::munmap(base, len);
+        marspot_sys::munmap(base, len);
     }
     Ok(fd)
 }
@@ -91,7 +91,7 @@ pub fn create_region_named(
     name: &CStr,
     owner: Identity,
 ) -> io::Result<OwnedFd> {
-    unsafe { libc::shm_unlink(name.as_ptr()) };
+    unsafe { marspot_sys::shm_unlink(name.as_ptr()) };
     create(cols, rows, name, Some(owner))
 }
 
@@ -105,14 +105,14 @@ pub fn create_region_named(
 pub fn create_region(cols: u16, rows: u16) -> io::Result<OwnedFd> {
     let name = next_shm_name();
     let fd = create(cols, rows, &name, None);
-    unsafe { libc::shm_unlink(name.as_ptr()) };
+    unsafe { marspot_sys::shm_unlink(name.as_ptr()) };
     fd
 }
 
 /// Open an existing region by name, read-write so the caller can map
 /// it as either end.
 pub fn open_region(name: &CStr) -> io::Result<OwnedFd> {
-    let fd = unsafe { libc::shm_open(name.as_ptr(), libc::O_RDWR, 0) };
+    let fd = unsafe { marspot_sys::shm_open(name.as_ptr(), marspot_sys::O_RDWR, 0) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -122,7 +122,7 @@ pub fn open_region(name: &CStr) -> io::Result<OwnedFd> {
 /// Best-effort `shm_unlink` of a region by name, so the kernel frees
 /// the memory once every holder has closed it.
 pub fn delete_region(name: &CStr) {
-    unsafe { libc::shm_unlink(name.as_ptr()) };
+    unsafe { marspot_sys::shm_unlink(name.as_ptr()) };
 }
 
 /// A mapped grid region.
@@ -145,8 +145,8 @@ pub(super) fn mapping_len(fd: RawFd) -> io::Result<usize> {
 }
 
 fn size_of_region(fd: RawFd) -> io::Result<usize> {
-    let mut st: libc::stat = unsafe { std::mem::zeroed() };
-    if unsafe { libc::fstat(fd, &mut st) } != 0 {
+    let mut st: marspot_sys::stat = unsafe { std::mem::zeroed() };
+    if unsafe { marspot_sys::fstat(fd, &mut st) } != 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(st.st_size as usize)
@@ -171,21 +171,21 @@ pub(super) fn attach_and_maybe_upgrade(fd: RawFd) -> io::Result<Mapped> {
     }
     let want_size = capacity_bytes();
     // without the full capacity the wrap flags cannot be written
-    if cur_size < want_size && unsafe { libc::ftruncate(fd, want_size as libc::off_t) } != 0 {
+    if cur_size < want_size && unsafe { marspot_sys::ftruncate(fd, want_size as marspot_sys::off_t) } != 0 {
         return Err(io::Error::last_os_error());
     }
     let len = mapping_len(fd)?;
     let base = unsafe {
-        libc::mmap(
+        marspot_sys::mmap(
             std::ptr::null_mut(),
             len,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_SHARED,
+            marspot_sys::PROT_READ | marspot_sys::PROT_WRITE,
+            marspot_sys::MAP_SHARED,
             fd,
             0,
         )
     };
-    if base == libc::MAP_FAILED {
+    if base == marspot_sys::MAP_FAILED {
         return Err(io::Error::last_os_error());
     }
     let base = base as *mut u8;
@@ -201,7 +201,7 @@ pub(super) fn attach_and_maybe_upgrade(fd: RawFd) -> io::Result<Mapped> {
     let bad = magic != MAGIC || !layout_ok || region_len(cols as u16, rows as u16) > capacity_bytes();
     if bad {
         unsafe {
-            libc::munmap(base as *mut libc::c_void, len);
+            marspot_sys::munmap(base as *mut marspot_sys::c_void, len);
         }
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -227,19 +227,19 @@ pub(super) fn attach_and_maybe_upgrade(fd: RawFd) -> io::Result<Mapped> {
 /// Whose region the one under `name` says it is, when there is one
 /// and it says.
 pub(super) fn identity_under(name: &CStr) -> Option<Identity> {
-    let fd = unsafe { libc::shm_open(name.as_ptr(), libc::O_RDONLY, 0) };
+    let fd = unsafe { marspot_sys::shm_open(name.as_ptr(), marspot_sys::O_RDONLY, 0) };
     if fd < 0 {
         return None;
     }
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     let len = mapping_len(fd.as_raw_fd()).ok()?;
     let base =
-        unsafe { libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, fd.as_raw_fd(), 0) };
-    if base == libc::MAP_FAILED {
+        unsafe { marspot_sys::mmap(std::ptr::null_mut(), len, marspot_sys::PROT_READ, marspot_sys::MAP_SHARED, fd.as_raw_fd(), 0) };
+    if base == marspot_sys::MAP_FAILED {
         return None;
     }
     let found = ident_at(base as *mut u8, len).and_then(|at| unsafe { ident::read(at) });
-    unsafe { libc::munmap(base, len) };
+    unsafe { marspot_sys::munmap(base, len) };
     found
 }
 

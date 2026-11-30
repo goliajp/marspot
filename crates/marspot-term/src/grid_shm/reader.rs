@@ -264,7 +264,7 @@ impl Drop for GridShmReader {
     fn drop(&mut self) {
         if !self.base.is_null() {
             unsafe {
-                libc::munmap(self.base as *mut libc::c_void, self.len);
+                marspot_sys::munmap(self.base as *mut marspot_sys::c_void, self.len);
             }
         }
     }

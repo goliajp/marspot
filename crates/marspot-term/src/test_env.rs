@@ -249,9 +249,9 @@ impl std::ops::DerefMut for ChildGuard {
 
 impl Drop for ChildGuard {
     fn drop(&mut self) {
-        let pid = self.child.id() as libc::pid_t;
+        let pid = self.child.id() as marspot_sys::pid_t;
         if self.group && unreaped(pid) {
-            unsafe { libc::killpg(pid, libc::SIGKILL) };
+            unsafe { marspot_sys::killpg(pid, marspot_sys::SIGKILL) };
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
@@ -260,14 +260,14 @@ impl Drop for ChildGuard {
 
 /// True while `pid` is our child and has not been reaped: alive, or a
 /// zombie whose id the kernel still holds.
-fn unreaped(pid: libc::pid_t) -> bool {
-    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+fn unreaped(pid: marspot_sys::pid_t) -> bool {
+    let mut info: marspot_sys::siginfo_t = unsafe { std::mem::zeroed() };
     let r = unsafe {
-        libc::waitid(
-            libc::P_PID,
-            pid as libc::id_t,
+        marspot_sys::waitid(
+            marspot_sys::P_PID,
+            pid as marspot_sys::id_t,
             &mut info,
-            libc::WEXITED | libc::WNOWAIT | libc::WNOHANG,
+            marspot_sys::WEXITED | marspot_sys::WNOWAIT | marspot_sys::WNOHANG,
         )
     };
     r == 0
@@ -357,11 +357,11 @@ mod tests {
         std::io::BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
-        let grandchild: libc::pid_t = line.trim().parse().unwrap();
+        let grandchild: marspot_sys::pid_t = line.trim().parse().unwrap();
         drop(child);
-        let gone = wait_until(|| unsafe { libc::kill(grandchild, 0) } != 0);
+        let gone = wait_until(|| unsafe { marspot_sys::kill(grandchild, 0) } != 0);
         if !gone {
-            unsafe { libc::kill(grandchild, libc::SIGKILL) };
+            unsafe { marspot_sys::kill(grandchild, marspot_sys::SIGKILL) };
         }
         assert!(gone, "the script's child {grandchild} outlived the guard");
     }
@@ -399,7 +399,7 @@ mod tests {
                 .expect("spawn the shell");
                 unsafe {
                     let fd = pty.raw_master();
-                    libc::fcntl(fd, libc::F_SETFL, libc::fcntl(fd, libc::F_GETFL) | libc::O_NONBLOCK);
+                    marspot_sys::fcntl(fd, marspot_sys::F_SETFL, marspot_sys::fcntl(fd, marspot_sys::F_GETFL) | marspot_sys::O_NONBLOCK);
                 }
                 pty.write(b"exit\r").unwrap();
                 let pid = pty.child_pid();
@@ -414,7 +414,7 @@ mod tests {
                         tail.drain(..excess);
                     }
                     let mut st = 0;
-                    let reaped = unsafe { libc::waitpid(pid, &mut st, libc::WNOHANG) };
+                    let reaped = unsafe { marspot_sys::waitpid(pid, &mut st, marspot_sys::WNOHANG) };
                     reaped != 0
                 });
                 assert!(exited, "{shell} did not exit; it last showed:\n{}", String::from_utf8_lossy(&tail).escape_debug());

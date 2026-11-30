@@ -9,7 +9,7 @@ use super::*;
 use crate::grid::{Cell, CellAttrs, Color, Grid, PackedCell, PackedStyle};
 
 fn dup_fd(fd: RawFd) -> RawFd {
-    let d = unsafe { libc::dup(fd) };
+    let d = unsafe { marspot_sys::dup(fd) };
     assert!(d >= 0, "dup failed");
     d
 }

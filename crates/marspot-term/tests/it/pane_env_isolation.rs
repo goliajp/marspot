@@ -42,8 +42,8 @@ fn env_seen_by_a_pane(strip: Vec<String>) -> String {
     .expect("spawn");
     unsafe {
         let fd = pty.raw_master();
-        let fl = libc::fcntl(fd, libc::F_GETFL);
-        libc::fcntl(fd, libc::F_SETFL, fl | libc::O_NONBLOCK);
+        let fl = marspot_sys::fcntl(fd, marspot_sys::F_GETFL);
+        marspot_sys::fcntl(fd, marspot_sys::F_SETFL, fl | marspot_sys::O_NONBLOCK);
     }
     let mut out = String::new();
     let mut buf = [0u8; 8192];

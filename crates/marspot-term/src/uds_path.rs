@@ -92,34 +92,34 @@ mod long {
             // SAFETY: buf is 256 plain bytes, and len <= 255 was checked above
             let raw = unsafe { std::slice::from_raw_parts_mut(a.buf.as_mut_ptr().cast::<u8>(), 256) };
             raw[0] = a.len as u8;
-            raw[1] = libc::AF_UNIX as u8;
+            raw[1] = marspot_sys::AF_UNIX as u8;
             raw[2..2 + bytes.len()].copy_from_slice(bytes);
             Ok(a)
         }
 
-        fn ptr(&self) -> *const libc::sockaddr {
+        fn ptr(&self) -> *const marspot_sys::sockaddr {
             self.buf.as_ptr().cast()
         }
     }
 
     fn socket() -> io::Result<OwnedFd> {
         // SAFETY: plain socket(2); the fd is owned from here on
-        let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+        let fd = unsafe { marspot_sys::socket(marspot_sys::AF_UNIX, marspot_sys::SOCK_STREAM, 0) };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: fd was just opened and is owned by nothing else
         let fd = unsafe { OwnedFd::from_raw_fd(fd) };
-        let one: libc::c_int = 1;
+        let one: marspot_sys::c_int = 1;
         // SAFETY: fcntl and setsockopt on the fd opened above, with a live c_int
         let ok = unsafe {
-            libc::fcntl(fd.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) == 0
-                && libc::setsockopt(
+            marspot_sys::fcntl(fd.as_raw_fd(), marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC) == 0
+                && marspot_sys::setsockopt(
                     fd.as_raw_fd(),
-                    libc::SOL_SOCKET,
-                    libc::SO_NOSIGPIPE,
+                    marspot_sys::SOL_SOCKET,
+                    marspot_sys::SO_NOSIGPIPE,
                     (&raw const one).cast(),
-                    size_of::<libc::c_int>() as libc::socklen_t,
+                    size_of::<marspot_sys::c_int>() as marspot_sys::socklen_t,
                 ) == 0
         };
         if !ok {
@@ -133,8 +133,8 @@ mod long {
         let fd = socket()?;
         // SAFETY: addr holds addr.len initialised bytes of a sockaddr_un
         let ok = unsafe {
-            libc::bind(fd.as_raw_fd(), addr.ptr(), addr.len as libc::socklen_t) == 0
-                && libc::listen(fd.as_raw_fd(), libc::SOMAXCONN) == 0
+            marspot_sys::bind(fd.as_raw_fd(), addr.ptr(), addr.len as marspot_sys::socklen_t) == 0
+                && marspot_sys::listen(fd.as_raw_fd(), marspot_sys::SOMAXCONN) == 0
         };
         if !ok {
             return Err(io::Error::last_os_error());
@@ -146,7 +146,7 @@ mod long {
         let addr = Addr::new(path)?;
         let fd = socket()?;
         // SAFETY: addr holds addr.len initialised bytes of a sockaddr_un
-        if unsafe { libc::connect(fd.as_raw_fd(), addr.ptr(), addr.len as libc::socklen_t) } != 0 {
+        if unsafe { marspot_sys::connect(fd.as_raw_fd(), addr.ptr(), addr.len as marspot_sys::socklen_t) } != 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(UnixStream::from(fd))

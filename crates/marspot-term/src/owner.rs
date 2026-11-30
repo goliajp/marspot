@@ -197,7 +197,10 @@ impl Record {
             Kind::Embed => self.exe.file_name().map(|n| n.to_string_lossy().into_owned()),
         };
         // SAFETY: signal 0 only asks whether the pid exists.
-        self.pid > 0 && unsafe { libc::kill(self.pid, 0) } == 0 && name.is_some() && crate::platform::pid_exe_name(self.pid) == name
+        self.pid > 0
+            && unsafe { marspot_sys::kill(self.pid, 0) } == 0
+            && name.is_some()
+            && crate::platform::pid_exe_name(self.pid) == name
     }
 }
 

@@ -43,16 +43,16 @@ struct ReadOnly {
 
 impl ReadOnly {
     fn of(regions: &SessionRegions) -> io::Result<Self> {
-        let fd = unsafe { libc::shm_open(regions.grid_name().as_ptr(), libc::O_RDONLY, 0) };
+        let fd = unsafe { marspot_sys::shm_open(regions.grid_name().as_ptr(), marspot_sys::O_RDONLY, 0) };
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
         let fd = unsafe { OwnedFd::from_raw_fd(fd) };
         let len = region::mapping_len(fd.as_raw_fd())?;
         let base = unsafe {
-            libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ, libc::MAP_SHARED, fd.as_raw_fd(), 0)
+            marspot_sys::mmap(std::ptr::null_mut(), len, marspot_sys::PROT_READ, marspot_sys::MAP_SHARED, fd.as_raw_fd(), 0)
         };
-        if base == libc::MAP_FAILED {
+        if base == marspot_sys::MAP_FAILED {
             return Err(io::Error::last_os_error());
         }
         let map = Self { base: base as *const u8, len };
@@ -64,7 +64,7 @@ impl ReadOnly {
 
 impl Drop for ReadOnly {
     fn drop(&mut self) {
-        unsafe { libc::munmap(self.base as *mut libc::c_void, self.len) };
+        unsafe { marspot_sys::munmap(self.base as *mut marspot_sys::c_void, self.len) };
     }
 }
 

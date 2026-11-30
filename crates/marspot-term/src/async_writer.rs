@@ -492,7 +492,7 @@ mod tests {
         const CAP: usize = 256 * 1024;
         let path = tmp("handoff-retry");
         let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-        assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0, "a pipe to write into");
+        assert_eq!(unsafe { marspot_sys::mkfifo(c_path.as_ptr(), 0o600) }, 0, "a pipe to write into");
         let pipe = std::fs::OpenOptions::new().read(true).write(true).open(&path).unwrap();
         let mut reader = std::fs::File::open(&path).unwrap();
         let (asked_tx, asked) = std::sync::mpsc::channel();

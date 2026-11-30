@@ -37,7 +37,7 @@ fn child(stage: &str, kind: ExecKind) -> Command {
 fn leaky() -> std::fs::File {
     let f = std::fs::File::open("/dev/null").unwrap();
     // SAFETY: fcntl on a descriptor of ours
-    unsafe { libc::fcntl(f.as_raw_fd(), libc::F_SETFD, 0) };
+    unsafe { marspot_sys::fcntl(f.as_raw_fd(), marspot_sys::F_SETFD, 0) };
     f
 }
 
@@ -77,7 +77,7 @@ fn exec_contract_the_command_sweep_takes_a_descriptor_out_of_the_way() {
     let leak = leaky();
     // above the numbers any kind carries, so that no list keeps it
     // SAFETY: fcntl on a descriptor of ours; F_DUPFD leaves the flag clear
-    let high = unsafe { libc::fcntl(leak.as_raw_fd(), libc::F_DUPFD, 50) };
+    let high = unsafe { marspot_sys::fcntl(leak.as_raw_fd(), marspot_sys::F_DUPFD, 50) };
     assert!(high >= 50 && open_without_cloexec().contains(&high), "{high}");
     let mut c = child("verify", ExecKind::SessionSpawn);
     prepare_command_exec(ExecKind::SessionSpawn, &mut c, &[]);

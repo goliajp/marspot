@@ -76,16 +76,16 @@ mod tests {
             .as_secs() as i64;
         let target = now - secs_ago;
         let tvs = [
-            libc::timeval {
-                tv_sec: target as libc::time_t,
+            marspot_sys::timeval {
+                tv_sec: target as marspot_sys::time_t,
                 tv_usec: 0,
             },
-            libc::timeval {
-                tv_sec: target as libc::time_t,
+            marspot_sys::timeval {
+                tv_sec: target as marspot_sys::time_t,
                 tv_usec: 0,
             },
         ];
-        let r = unsafe { libc::utimes(cstr.as_ptr(), tvs.as_ptr()) };
+        let r = unsafe { marspot_sys::utimes(cstr.as_ptr(), tvs.as_ptr()) };
         assert_eq!(r, 0, "utimes failed");
     }
 

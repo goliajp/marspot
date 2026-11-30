@@ -46,7 +46,7 @@ jobs:
           - os: ubuntu-26.04
             name: Linux x86_64 (core)
             # Everything else is macOS-only today.
-            scope: -p marspot-term -p marspot-linkify -p marspot-agent
+            scope: -p marspot-term -p marspot-sys -p marspot-linkify -p marspot-agent
             nextest: linux
             full: false
     runs-on: ${{ matrix.os }}

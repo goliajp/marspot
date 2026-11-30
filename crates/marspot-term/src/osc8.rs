@@ -49,7 +49,7 @@ fn host_is_local(host: &str) -> bool {
     }
     let mut buf = [0u8; 256];
     // SAFETY: the buffer is writable for its length
-    if unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) } != 0 {
+    if unsafe { marspot_sys::gethostname(buf.as_mut_ptr().cast(), buf.len()) } != 0 {
         return false;
     }
     let len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
@@ -127,7 +127,7 @@ mod tests {
             assert!(!uri_allowed(remote), "{remote}");
         }
         let mut buf = [0u8; 256];
-        assert_eq!(unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len()) }, 0);
+        assert_eq!(unsafe { marspot_sys::gethostname(buf.as_mut_ptr().cast(), buf.len()) }, 0);
         let len = buf.iter().position(|&b| b == 0).unwrap();
         let ours = std::str::from_utf8(&buf[..len]).unwrap();
         assert!(uri_allowed(&format!("file://{ours}/tmp/a")), "{ours}");

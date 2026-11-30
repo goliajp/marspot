@@ -290,7 +290,7 @@ fn thread_token() -> usize {
     // On macOS pthread_self() returns a stable, opaque pointer per
     // thread; surfacing the low bits is enough to disambiguate threads
     // in one process's log and costs zero syscalls.
-    unsafe { libc::pthread_self() as usize }
+    unsafe { marspot_sys::pthread_self() as usize }
 }
 
 /// Self-built ISO-8601 in UTC with ms precision. No chrono dep for one

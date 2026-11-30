@@ -86,8 +86,8 @@ pub fn open_without_cloexec() -> Vec<RawFd> {
         .filter(|&fd: &RawFd| {
             fd >= 3 && {
                 // SAFETY: F_GETFD on a number; a closed one answers -1
-                let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-                flags >= 0 && flags & libc::FD_CLOEXEC == 0
+                let flags = unsafe { marspot_sys::fcntl(fd, marspot_sys::F_GETFD) };
+                flags >= 0 && flags & marspot_sys::FD_CLOEXEC == 0
             }
         })
         .collect();
@@ -101,8 +101,8 @@ pub fn sweep_fds(keep: &[RawFd]) {
         if !keep.contains(&fd) {
             // SAFETY: fcntl on a descriptor this process holds
             unsafe {
-                let flags = libc::fcntl(fd, libc::F_GETFD);
-                libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC);
+                let flags = marspot_sys::fcntl(fd, marspot_sys::F_GETFD);
+                marspot_sys::fcntl(fd, marspot_sys::F_SETFD, flags | marspot_sys::FD_CLOEXEC);
             }
         }
     }

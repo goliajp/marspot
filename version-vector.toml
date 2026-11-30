@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1115"  # its owner record names its kind (shell); marspot-term knows the embed kind
-core    = "0.12.861"  # marspot-term knows the owner kind embed (not used by core)
-session = "0.11.516"  # a session starts no shell for a host owner (kind embed) and waits for it to attach
+shell   = "0.7.1116"  # marspot-term and marspot-peer call the system through marspot-sys; owner records name their kind
+core    = "0.12.862"  # marspot-term calls the system through marspot-sys
+session = "0.11.517"  # marspot-term calls the system through marspot-sys; a host owner starts no shell
