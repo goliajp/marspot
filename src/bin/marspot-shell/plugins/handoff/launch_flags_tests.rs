@@ -94,7 +94,7 @@ fn rows_read_back_and_old_or_broken_ones_give_no_flags() {
     assert!(!put(&mut rows, 7, Agent::Claude, Source::Seen, Vec::new()), "a wrapper may hide what was given");
     assert!(put(&mut rows, 12, Agent::Codex, Source::Seen, Vec::new()), "the codex now runs without it");
     assert!(put(&mut rows, 7, Agent::Claude, Source::Seen, w("--add-dir /w/x")), "seen with flags of its own");
-    assert_eq!(rows, vec![Row { sid: 7, agent: Agent::Claude, source: Source::Seen, words: w("--add-dir /w/x") }]);
+    assert_eq!(rows, vec![Row { sid: 7, agent: Agent::Claude, source: Source::Seen, words: w("--add-dir /w/x"), left_out: Vec::new() }]);
 
     // kept panes written before there were flags read as they did
     std::fs::write(marspot_term::paths::state_root().join("kept-panes.tsv"), "cto\t/w/cto\tclaude\t2\tclaude-fable-5-2\t7\n").unwrap();

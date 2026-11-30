@@ -1,0 +1,112 @@
+//! `pane-flags.tsv`: one line per pane and agent,
+//! `sid<TAB>agent<TAB>given|seen<TAB>flag<TAB>value...`, and after it,
+//! when marspot's latest start of that agent left flags out for a file
+//! that was gone, `sid<TAB>agent<TAB>left<TAB>flag<TAB>value...`.  Each
+//! word has `\`, tab, newline and return escaped.  A line that does not
+//! read is skipped, so a shell from before `left` lines reads the rest.
+
+use super::{Agent, ROWS_CAP, Row, Source, allow, kind};
+
+fn agent_of(key: &str) -> Option<Agent> {
+    [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Kimi].into_iter().find(|a| a.key() == key)
+}
+
+fn escape(w: &str) -> String {
+    let mut s = String::with_capacity(w.len());
+    for ch in w.chars() {
+        match ch {
+            '\\' => s.push_str("\\\\"),
+            '\t' => s.push_str("\\t"),
+            '\n' => s.push_str("\\n"),
+            '\r' => s.push_str("\\r"),
+            c => s.push(c),
+        }
+    }
+    s
+}
+
+fn unescape(w: &str) -> String {
+    let mut s = String::with_capacity(w.len());
+    let mut it = w.chars();
+    while let Some(ch) = it.next() {
+        if ch != '\\' {
+            s.push(ch);
+            continue;
+        }
+        match it.next() {
+            Some('t') => s.push('\t'),
+            Some('n') => s.push('\n'),
+            Some('r') => s.push('\r'),
+            Some(c) => s.push(c),
+            None => s.push('\\'),
+        }
+    }
+    s
+}
+
+fn line(s: &mut String, r: &Row, source: &str, words: &[String]) {
+    s.push_str(&format!("{}\t{}\t{source}", r.sid, r.agent.key()));
+    for w in words {
+        s.push('\t');
+        s.push_str(&escape(w));
+    }
+    s.push('\n');
+}
+
+pub(crate) fn encode(rows: &[Row]) -> String {
+    let mut s = String::new();
+    for r in rows {
+        line(&mut s, r, if r.source == Source::Given { "given" } else { "seen" }, &r.words);
+        if !r.left_out.is_empty() {
+            line(&mut s, r, "left", &r.left_out);
+        }
+    }
+    s
+}
+
+/// `words` without the pairs of `left`, each taken out once.
+pub(crate) fn minus(words: &[String], left: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = words.to_vec();
+    for pair in left.chunks(2) {
+        if let Some(i) = (0..out.len() / 2).map(|i| i * 2).find(|&i| out[i..i + 2] == *pair) {
+            out.drain(i..i + 2);
+        }
+    }
+    out
+}
+
+/// The rows of `text`; of two rows for one pane and agent, the later.
+pub(crate) fn decode(text: &str) -> Vec<Row> {
+    let mut rows: Vec<Row> = Vec::new();
+    for line in text.lines() {
+        let f: Vec<&str> = line.split('\t').collect();
+        let (Some(Ok(sid)), Some(agent), Some(source)) = (f.first().map(|s| s.parse::<u64>()), f.get(1).and_then(|a| agent_of(a)), f.get(2)) else {
+            continue;
+        };
+        let words: Vec<String> = f[3..].iter().map(|w| unescape(w)).collect();
+        let source = match *source {
+            "given" => Source::Given,
+            "seen" => Source::Seen,
+            "left" => {
+                // only pairs the row above holds, taken out of it whole
+                if let Some(r) = rows.iter_mut().rev().find(|r| r.sid == sid && r.agent == agent)
+                    && words.len() % 2 == 0
+                    && minus(&r.words, &words).len() + words.len() == r.words.len()
+                {
+                    r.left_out = words;
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        // what reads back is only what would be kept from it now
+        if words.is_empty() || allow::carried(kind(agent), &words) != words {
+            continue;
+        }
+        rows.retain(|r| !(r.sid == sid && r.agent == agent));
+        rows.push(Row { sid, agent, source, words, left_out: Vec::new() });
+    }
+    let over = rows.len().saturating_sub(ROWS_CAP);
+    rows.drain(..over);
+    rows
+}

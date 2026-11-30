@@ -65,6 +65,55 @@ fn a_flag_left_out_for_a_missing_file_stays_on_record_and_comes_back_with_the_fi
     assert_eq!(of(51, Agent::Claude), w("--add-dir /w/other"), "started by the person, not by marspot");
 }
 
+/// A shell that took over by self-execv knows nothing of the start the
+/// one before it made, and reads the running claude's argv afresh: the
+/// flag that start left out for a gone file stays on record.
+#[test]
+fn a_flag_left_out_for_a_missing_file_stays_on_record_across_a_new_shell_process() {
+    let dir = TempDir::new("flags-missing-execv");
+    let mut env = EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", dir.join("state"));
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(54)).unwrap();
+    let role = dir.join("role.md").display().to_string();
+    let flags = vec!["--append-system-prompt-file".to_string(), role.clone(), "--add-dir".into(), "/w/lib".into()];
+    let argv = |words: &[String]| std::iter::once("claude".to_string()).chain(words.iter().cloned()).collect::<Vec<_>>();
+    give(54, Agent::Claude, flags.clone());
+    let first = for_start(Some(54), Agent::Claude, None).words();
+    assert_eq!(first, w("--add-dir /w/lib"));
+    let text = std::fs::read_to_string(dir.join("state").join(FILE)).unwrap();
+    assert!(text.contains(&format!("54\tclaude\tleft\t--append-system-prompt-file\t{role}\n")), "{text}");
+
+    // what a new shell process starts with: nothing in memory
+    *TABLE.lock().unwrap() = None;
+    *READ_FROM.lock().unwrap() = None;
+    note(&claude_at(54, 5, argv(&first)), Agent::Claude, front);
+    assert_eq!(of(54, Agent::Claude), flags, "the start before the execv leaves the record alone");
+    std::fs::write(&role, "x").unwrap();
+    assert_eq!(for_start(Some(54), Agent::Claude, None).words(), flags, "and the file comes back with it");
+    let text = std::fs::read_to_string(dir.join("state").join(FILE)).unwrap();
+    assert!(!text.contains("\tleft\t"), "nothing left out now: {text}");
+}
+
+/// A kept pane opened again as another pane: the start in the new pane
+/// takes the gone pane's flags, the new pane keeps them as its own once
+/// its claude runs, and they outlive the gone pane's row.
+#[test]
+fn a_kept_pane_opened_again_as_another_pane_keeps_its_flags_as_its_own() {
+    let dir = TempDir::new("flags-reopened");
+    let mut env = EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", dir.join("state"));
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(77)).unwrap();
+    let flags = w("--append-system-prompt be-brief --add-dir /w/lib");
+    give(76, Agent::Claude, flags.clone());
+    assert_eq!(for_pane(76, 77, Agent::Claude, None).words(), flags);
+    let argv = std::iter::once("claude".to_string()).chain(flags.iter().cloned()).collect();
+    note(&claude_at(77, 8, argv), Agent::Claude, front);
+    assert_eq!(of(77, Agent::Claude), flags, "the new pane's own");
+    assert!(of(76, Agent::Claude).is_empty(), "the gone pane's row is gone");
+    let text = std::fs::read_to_string(dir.join("state").join(FILE)).unwrap();
+    assert!(text.starts_with("77\tclaude\tgiven\t"), "{text}");
+}
+
 /// A multi-line prompt, a tab, a single quote and a backslash are kept
 /// whole in the file and on the line, and never fail the line.
 #[test]
@@ -80,7 +129,7 @@ fn a_value_with_a_newline_a_tab_or_a_quote_is_kept_whole_and_typed_whole() {
         "/Users/x/Dora's notes".to_string(),
     ];
     assert_eq!(allow::carried_given(kind(Agent::Claude), &words).unwrap(), words, "not refused");
-    let rows = vec![Row { sid: 52, agent: Agent::Claude, source: Source::Given, words: words.clone() }];
+    let rows = vec![Row { sid: 52, agent: Agent::Claude, source: Source::Given, words: words.clone(), left_out: Vec::new() }];
     let text = encode(&rows);
     assert_eq!(text.lines().count(), 1, "one line: {text:?}");
     assert_eq!(text.split('\t').count(), 7, "one field per word: {text:?}");

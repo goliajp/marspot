@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::io::{loaded, on_main, spawn};
+use super::io::{loaded, off_main, on_main, persist, spawn};
 use super::{Agent, now, of, of_now, started};
 use crate::plugins::handoff::launch_line;
 use crate::plugins::pty_op::{Job, PtyCommand, PtyOp, Step, StepKind};
@@ -53,14 +53,18 @@ fn known(from: u64, sid: u64, agent: Agent) -> Option<Vec<String>> {
     if words.chunks(2).any(|p| names_file(&p[0], p.get(1).map_or("", String::as_str))) {
         return None;
     }
-    now(|t| started(t, sid, agent, words.clone()));
+    if now(|t| started(t, from, sid, agent, words.clone(), Vec::new())) == Some(true) {
+        off_main(move || persist(sid));
+    }
     Some(words)
 }
 
 /// May block.
 fn resolve(from: u64, sid: u64, agent: Agent, cwd: Option<&str>) -> Vec<String> {
-    let words = present(sid, &of(from, agent), cwd);
-    loaded(|t| started(t, sid, agent, words.clone()));
+    let (words, left) = split(sid, &of(from, agent), cwd);
+    if loaded(|t| started(t, from, sid, agent, words.clone(), left)) {
+        persist(sid);
+    }
     words
 }
 
@@ -68,23 +72,38 @@ fn names_file(flag: &str, value: &str) -> bool {
     matches!(flag, "--append-system-prompt-file" | "--system-prompt-file") || (flag == "--mcp-config" && !value.trim_start().starts_with('{'))
 }
 
-/// `words` without the file flags whose file is not there.  May block.
-pub(crate) fn present(sid: u64, words: &[String], cwd: Option<&str>) -> Vec<String> {
-    let mut out = Vec::new();
+/// Whether the file `flag value` names is gone; false for a flag that
+/// names none, or a relative path with no directory to look in.  May
+/// block.
+fn gone(sid: u64, flag: &str, value: &str, cwd: Option<&str>) -> bool {
+    let path = match (Path::new(value).is_absolute(), cwd) {
+        (true, _) => Some(PathBuf::from(value)),
+        (false, Some(d)) => Some(Path::new(d).join(value)),
+        (false, None) => None,
+    };
+    let gone = names_file(flag, value) && path.is_some_and(|p| !p.exists());
+    if gone {
+        marspot::lx_warn!("launch_flags.file_missing", &format!("pane {sid}: {flag} {value} is not there; started without it"));
+    }
+    gone
+}
+
+/// `words` split into the pairs to start with and those whose file is
+/// gone.  May block.
+pub(crate) fn split(sid: u64, words: &[String], cwd: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let (mut kept, mut left) = (Vec::new(), Vec::new());
     for pair in words.chunks(2) {
         let [flag, value] = pair else { continue };
-        let path = match (Path::new(value).is_absolute(), cwd) {
-            (true, _) => Some(PathBuf::from(value)),
-            (false, Some(d)) => Some(Path::new(d).join(value)),
-            (false, None) => None,
-        };
-        if names_file(flag, value) && path.is_some_and(|p| !p.exists()) {
-            marspot::lx_warn!("launch_flags.file_missing", &format!("pane {sid}: {flag} {value} is not there; started without it"));
-            continue;
-        }
-        out.extend([flag.clone(), value.clone()]);
+        let to = if gone(sid, flag, value, cwd) { &mut left } else { &mut kept };
+        to.extend([flag.clone(), value.clone()]);
     }
-    out
+    (kept, left)
+}
+
+#[cfg(test)]
+/// `words` without the file flags whose file is not there.  May block.
+pub(crate) fn present(sid: u64, words: &[String], cwd: Option<&str>) -> Vec<String> {
+    split(sid, words, cwd).0
 }
 
 /// `cmd` with `words` after it, each one word.
