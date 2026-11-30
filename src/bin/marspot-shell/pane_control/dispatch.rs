@@ -150,18 +150,34 @@ pub(super) fn target(ctx: &Ctx, t: &str) -> Result<u64, Reject> {
     let sid = if t.trim() == "self" {
         ctx.caller.sid().ok_or_else(|| Reject::new(ErrorCode::NoSuchPane, "`self`: the caller is not in a pane"))?
     } else {
-        match names::resolve_coded(t, &ctx.obs) {
-            Ok(sid) => sid,
-            Err(r) => match names::parse_target(t) {
-                Ok(names::Target::Id(sid)) if r.code == ErrorCode::NoSuchPane && alive(sid) => sid,
-                _ => return Err(r),
-            },
+        let found = names::resolve_coded(t, &ctx.obs);
+        match (found, names::parse_target(t)) {
+            (Err(r), Ok(names::Target::Id(sid))) if r.code == ErrorCode::NoSuchPane && alive(sid) => sid,
+            (found, Ok(names::Target::Name(n))) => with_unlisted(&n, ctx, found)?,
+            (found, _) => found?,
         }
     };
     if !alive(sid) {
         return Err(Reject::new(ErrorCode::NoSuchPane, format!("pane {sid} has ended")));
     }
     Ok(sid)
+}
+
+/// What a name found, with the live panes named `n` of their own that
+/// the observation is too old to list: a name of several panes, listed or
+/// not, is ambiguous.
+fn with_unlisted(n: &str, ctx: &Ctx, found: Result<u64, Reject>) -> Result<u64, Reject> {
+    let late = names::named_unlisted(n, |s| ctx.obs.session(s).is_some(), alive);
+    let all: Vec<u64> = match (found, &late[..]) {
+        (found, []) => return found,
+        (Ok(sid), _) => std::iter::once(sid).chain(late).collect(),
+        (Err(r), [sid]) if r.code == ErrorCode::NoSuchPane => return Ok(*sid),
+        (Err(r), _) if r.code == ErrorCode::NoSuchPane => late,
+        (Err(r), _) => return Err(r),
+    };
+    let mut r = Reject::new(ErrorCode::AmbiguousPane, format!("{} panes are named {n:?}; say which by name#code", all.len()));
+    r.candidates = all.iter().map(|s| names::full_name_or_entry(*s, &ctx.obs)).collect();
+    Err(r)
 }
 
 pub(super) fn alive(sid: u64) -> bool {

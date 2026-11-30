@@ -132,6 +132,14 @@ pub fn pane_at_cell(w: usize, x: usize, y: usize) -> Result<u64, String> {
     }
 }
 
+/// The live panes named `name` of their own that are not `listed`:
+/// opened after the observation was taken.  `alive`: the session runs.
+pub fn named_unlisted(name: &str, listed: impl Fn(u64) -> bool, alive: impl Fn(u64) -> bool) -> Vec<u64> {
+    let mut sids = marspot_term::pane_names::sids_named(name);
+    sids.retain(|s| !listed(*s) && alive(*s));
+    sids
+}
+
 /// Which pane a name means, in the forms agents use between
 /// themselves; `Err((unknown, text))`, `unknown` when no pane fits at
 /// all rather than several.
@@ -141,7 +149,9 @@ pub fn resolve_name_in(target: &str, panes: &[marspot::pane_name::PaneRef]) -> R
     let bases: Vec<String> = panes.iter().map(marspot::pane_name::PaneRef::base).collect();
     let kinds: Vec<Option<String>> = panes.iter().map(|p| p.code.and_then(agent_of)).collect();
     let targets: Vec<marspot_peer::resolve::Target> = (0..panes.len())
-        .map(|i| marspot_peer::resolve::Target { base: &bases[i], code: panes[i].code, kind: kinds[i].as_deref(), shadow: panes[i].shadow })
+        // a shadow pane given a name of its own answers to it: only a base
+        // taken from its directory would mean the pane it helps
+        .map(|i| marspot_peer::resolve::Target { base: &bases[i], code: panes[i].code, kind: kinds[i].as_deref(), shadow: panes[i].shadow && panes[i].name.is_none() })
         .collect();
     match marspot_peer::resolve::resolve(target, &targets) {
         Ok(hit) => Ok(panes[hit.index].sid),
