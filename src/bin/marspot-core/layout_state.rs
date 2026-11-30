@@ -234,7 +234,7 @@ impl CoreApp {
             // other window.
             .chain(self.saved_windows.iter().cloned())
             .collect();
-        slots.sort_by_key(|(slot, _)| *slot);
+        marspot_sort::by_key(&mut slots, |(slot, _)| *slot);
         // `key_window` indexes the live list; the saved list is the
         // merged one, so translate through the slot.
         let key_slot = self

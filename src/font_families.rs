@@ -109,7 +109,7 @@ pub fn list_installed() -> Vec<String> {
         .map(|d| d.family_name())
         .filter(|n| !n.is_empty() && !n.starts_with('.'))
         .collect();
-    names.sort_by_key(|n| n.to_lowercase());
+    marspot_sort::by_key(&mut names, |n| n.to_lowercase());
     names.dedup();
     names
 }

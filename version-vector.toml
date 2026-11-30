@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1075"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)
-core    = "0.12.851"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)
+core    = "0.12.852"  # font list, saved window layout and boot session ids sort through marspot-sort (smaller binary)
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

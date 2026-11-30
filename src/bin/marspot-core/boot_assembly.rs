@@ -32,7 +32,7 @@ fn slot_specs<'a>(
             .collect(),
         None => {
             let mut ids: Vec<u64> = registered.copied().collect();
-            ids.sort();
+            marspot_sort::all(&mut ids);
             ids.resize(n_sessions, 0);
             let fresh = |sid| SlotSpec { sid, cwd: String::new(), dormant: false };
             ids.into_iter().map(fresh).collect()
