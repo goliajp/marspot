@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 use super::{Obs, Planner, Policy, Watch};
 use crate::sched::level2::trigger::Why;
-use crate::sched::level2::{Account, H2, Input, Limits, Pane, pass};
+use crate::sched::level2::{Account, H2, Input, Limits, Pane, gone, pass};
 
 /// What one event handed the planner, owned.
 #[derive(Clone, Debug)]
@@ -38,18 +38,7 @@ impl Frame {
 
     /// The event's input as at `t`, only the clock moved.
     pub fn moved(&self, t: i64) -> (Vec<Account>, Vec<Pane>) {
-        let dh = (t - self.at) as f64 / 3600.0;
-        let mut accounts = self.accounts.clone();
-        for a in &mut accounts {
-            a.q.t = (a.q.t - dh).max(0.0);
-            a.q.tf = (a.q.tf - dh).max(0.0);
-        }
-        let mut panes = self.panes.clone();
-        for p in &mut panes {
-            p.earliest_h = (p.earliest_h - dh).max(0.0);
-            p.left = p.left.map(|(id, h)| (id, (h - dh).max(0.0)));
-        }
-        (accounts, panes)
+        gone::moved(&self.accounts, &self.panes, (t - self.at) as f64 / 3600.0)
     }
 }
 

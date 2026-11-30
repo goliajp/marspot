@@ -27,6 +27,7 @@ pub mod exec;
 pub mod exec_gate;
 mod finish;
 mod fit;
+pub mod gone;
 mod grid;
 pub mod guard;
 pub mod ladder;

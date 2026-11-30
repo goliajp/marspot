@@ -16,13 +16,15 @@ use crate::sched::level2::exec::Deadlines;
 use crate::sched::level2::pass::{self, Pass};
 use crate::sched::level2::standing::{Ended, Standing};
 use crate::sched::level2::trigger::{Now, Triggers, Why};
-use crate::sched::level2::{Grid, Input, OrderScratch, Pane};
+use crate::sched::level2::{Grid, Input, OrderScratch, Pane, gone};
 
 use super::watch::{Watch, calib_line, digest, watches};
 use super::{Actions, Obs, Policy};
 
 /// The executor watches at most this many switches.
 pub const WATCH_CAP: usize = 64;
+/// The longest span a committed switch's gain is followed over, seconds.
+const GONE_SPAN_S: i64 = 6 * 3600;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Cadence {
@@ -50,7 +52,8 @@ pub struct Planner {
     /// the shell, scanning every two seconds, does not read `due`.
     pub predict: bool,
     /// With `predict`, the first moment after the last pass at which,
-    /// with only the clock moving, the standing plan's holding could change.
+    /// with only the clock moving, the standing plan's holding could change
+    /// or a committed switch's gain cross a bar it is held to.
     unheld_at: Option<i64>,
     order: OrderScratch,
     /// The executor's wait for a notice's answer, seconds.
@@ -112,6 +115,13 @@ impl Planner {
             pass::order_change(&g, &self.standing, i, now, &mut self.order)
         };
         self.wait_s = i64::from(i.limits.notice_wait_min) * 60;
+        if self.predict && self.unheld_at != Some(now + 1) {
+            // a committed switch's gain moving with the clock alone, up to
+            // the next moment anything else asks for a pass
+            let until = self.due().unwrap_or(now + GONE_SPAN_S).min(now + GONE_SPAN_S);
+            let gone = gone::crossing(&self.standing, i, now, until);
+            self.unheld_at = self.unheld_at.into_iter().chain(gone).min();
+        }
         ran
     }
 
@@ -205,7 +215,8 @@ impl Policy for Planner {
     /// plan with nothing else changed: the pass right after one that
     /// ended a committed switch, a committed switch's window opening or
     /// closing, the moment the grid's order changes and the standing plan
-    /// may stop holding (`pass::order_change`, only with `predict`), a
+    /// may stop holding (`pass::order_change`, only with `predict`) or a
+    /// committed switch's gain may be gone (`gone::crossing`, likewise), a
     /// held deadline going stale, the triggers' own moments
     /// (`Triggers::wakes`); the next hour for the hourly planner.  A
     /// caller that sets `predict` and passes at events and at these
