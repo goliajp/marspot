@@ -61,27 +61,24 @@ source "$ROOT/bin/_lib.sh"
 # shellcheck source=bin/_lock-mark.sh
 source "$ROOT/bin/_lock-mark.sh"
 REMOTE_NAME="${REMOTE_NAME:-bench-marspot}"
+# picked before TIMEOUT starts, which counts only the run on the runner
+# (bin/_host.sh)
 HOST="${HOST:-$(marspot_host bench "$REMOTE_NAME")}"
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
 REMOTE_DIR="work/$REMOTE_NAME"
-# one run per remote copy: two copies do not share a build tree
-LOCK_LOCAL="/tmp/marspot-bench-remote.$REMOTE_NAME.lock.d"
+# one job per remote copy, shared with every other job in it
+# (bin/_copy-lock.sh)
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 REMOTE_PIDF="/tmp/marspot-bench-remote-$TS-$$.pgid"
 TIMEOUT="${MARSPOT_BENCH_TIMEOUT:-5400}"
 OUT_DIR="$ROOT/bench/remote-runs/$TS"
 
 # ---- local lock ------------------------------------------------------
-if ! mkdir "$LOCK_LOCAL" 2>/dev/null; then
-  if [[ -f "$LOCK_LOCAL/pid" ]] && kill -0 "$(cat "$LOCK_LOCAL/pid")" 2>/dev/null; then
-    echo "bench-remote already running locally (pid $(cat "$LOCK_LOCAL/pid"))" >&2
-    exit 1
-  fi
-  echo "==> breaking stale local lock"
-  rm -rf "$LOCK_LOCAL" && mkdir "$LOCK_LOCAL"
-fi
-echo "$$" > "$LOCK_LOCAL/pid"
+copy_lock_take "$LOCK_LOCAL" bench-remote || exit 1
 printf '%s\t%s\n' "$TS" "$HOST" > "$LOCK_LOCAL/info"
 
 # ---- cleanup ---------------------------------------------------------
@@ -203,12 +200,12 @@ MAX_WAIT="${MARSPOT_BENCH_MAX_WAIT:-1200}"
 # bench lock: a fat-LTO build next to another session's measurement would
 # spoil it, and that host has no other work to share a heavy hold with.
 case " $* " in
-  *" --size-tables "*) BENCH_UNTIL_DEFAULT="+40m"; BENCH_KIND=size-tables ;;
-  *" --full "*) BENCH_UNTIL_DEFAULT="+20m"; BENCH_KIND=full-bench ;;
-  *" --lanes="*) BENCH_UNTIL_DEFAULT="+15m"; BENCH_KIND=bench-lanes ;;
-  *) BENCH_UNTIL_DEFAULT="+10m"; BENCH_KIND=bench ;;
+  *" --size-tables "*) BENCH_UNTIL_DEFAULT="+40m"; BENCH_KIND=size-tables; KEY=size-tables ;;
+  *" --full "*) BENCH_UNTIL_DEFAULT="+20m"; BENCH_KIND=full-bench; KEY=full ;;
+  *" --lanes="*) BENCH_UNTIL_DEFAULT="+15m"; BENCH_KIND=bench-lanes; KEY=lanes ;;
+  *) BENCH_UNTIL_DEFAULT="+10m"; BENCH_KIND=bench; KEY=fast ;;
 esac
-UNTIL=" $(lock_until "${MARSPOT_BENCH_UNTIL:-$BENCH_UNTIL_DEFAULT}" "$BENCH_KIND" "$REMOTE_NAME")"
+UNTIL=" $(lock_until "${MARSPOT_BENCH_UNTIL:-$BENCH_UNTIL_DEFAULT}" "$BENCH_KIND" "$REMOTE_NAME") $(lock_key bench "$KEY")"
 # MARSPOT_BENCH_LOCKED tells the run it holds the lock, which is what
 # lets it remove run dirs an earlier killed run left (bin/_lib.sh)
 LOCK_CMD="/usr/local/bin/bench-lock bench --max-wait $MAX_WAIT$UNTIL env MARSPOT_BENCH_LOCKED=1"

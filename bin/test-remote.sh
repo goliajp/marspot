@@ -50,6 +50,8 @@ source "$ROOT/bin/_lib.sh"
 # shellcheck source=bin/_lock-mark.sh
 source "$ROOT/bin/_lock-mark.sh"
 REMOTE_NAME="${REMOTE_NAME:-test-marspot}"
+# picked before TIMEOUT starts, which counts only the run on the runner
+# (bin/_host.sh)
 HOST="${HOST:-$(marspot_host test "$REMOTE_NAME")}"
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
@@ -88,6 +90,13 @@ GIT_SHA="$("$ROOT/bin/_git-sha.sh" "$GIT_SHA")"
 
 args=""
 for a in "$@"; do args+=" $(printf '%q' "$a")"; done
+if (($#)); then
+  KEY="$(lock_key test filtered)"
+elif [[ $REMOTE_NAME == test-marspot ]]; then
+  KEY="$(lock_key gate test-sh)"
+else
+  KEY="$(lock_key test full)"
+fi
 
 echo "==> bin/test.sh on $HOST"
 set +e
@@ -126,7 +135,7 @@ ssh "$HOST" "echo \$\$ > $REMOTE_PIDF; cd ~/$REMOTE_DIR && \
   ${MARSPOT_TEST_JOBS:+MARSPOT_TEST_JOBS=$(printf '%q' "$MARSPOT_TEST_JOBS")} \
   ${MARSPOT_FONT_SNAPSHOT:+MARSPOT_FONT_SNAPSHOT=$(printf '%q' "$MARSPOT_FONT_SNAPSHOT")} \
   MARSPOT_GIT_SHA=$GIT_SHA \
-  /usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(lock_until "$TIMEOUT" test "$REMOTE_NAME") bin/_bounded.sh $TIMEOUT \
+  /usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(lock_until "$TIMEOUT" test "$REMOTE_NAME") $KEY bin/_bounded.sh $TIMEOUT \
   sh -c 'MARSPOT_TEST_JOBS=\${MARSPOT_TEST_JOBS:-\$(bin/_runner-jobs.sh)} exec bin/test.sh \"\$@\"' sh$args; \
   rc=\$?; rm -f $REMOTE_PIDF; exit \$rc" </dev/null
 rc=$?

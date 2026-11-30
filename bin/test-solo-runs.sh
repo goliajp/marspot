@@ -4,10 +4,12 @@
 # own outside the window suites, as far as the runner's lock goes:
 #
 #   fresh-lock  : the run on the runner holds gui, its --until
-#                 "+2m marspot-job fresh-install RUN"; nothing holds heavy;
+#                 "+2m marspot-job fresh-install RUN", its key
+#                 marspot:release:fresh-install; nothing holds heavy;
 #                 the job's directory goes when it ends
 #   relupd-lock : the same for a release update with WINDOWS=3,
-#                 "+2m marspot-job release-update RUN", the windows passed on
+#                 "+2m marspot-job release-update RUN", key
+#                 marspot:release:update-test, the windows passed on
 #   own-before  : a job of ours holds the lock all along: after E2E_MAX_WAIT
 #                 it stops, exit 76, NOT STARTED, never asking for the lock,
 #                 its directories gone
@@ -122,7 +124,7 @@ setup fresh-lock
 S="$T/fresh-lock"
 drive fresh-lock test-fresh-install.sh "$S/Marspot.dmg"
 check "exit 0 (got $rc)" test "$rc" -eq 0
-check "gui, its note says how long and whose" grep -qE '^bench-lock gui --max-wait 2 --until \+2m marspot-job fresh-install fresh-[0-9]+-[0-9]+$' "$S/events"
+check "gui, its note says how long and whose" grep -qE '^bench-lock gui --max-wait 2 --until \+2m marspot-job fresh-install fresh-[0-9]+-[0-9]+ --key marspot:release:fresh-install$' "$S/events"
 check "no heavy hold" not grep -q 'bench-lock heavy' "$S/events"
 check "the runner's side runs in the hold" grep -q '^command /bin/bash .*-job/_fresh-install-runner.sh ' "$S/events"
 check "the job's directory went" nojob fresh-lock
@@ -134,7 +136,7 @@ setup relupd-lock
 S="$T/relupd-lock"
 WINDOWS=3 drive relupd-lock test-release-update.sh "$S/Marspot.dmg" "$S/rel"
 check "exit 0 (got $rc)" test "$rc" -eq 0
-check "gui, its note says how long and whose" grep -qE '^bench-lock gui --max-wait 2 --until \+2m marspot-job release-update relupd-[0-9]+-[0-9]+$' "$S/events"
+check "gui, its note says how long and whose" grep -qE '^bench-lock gui --max-wait 2 --until \+2m marspot-job release-update relupd-[0-9]+-[0-9]+ --key marspot:release:update-test$' "$S/events"
 check "no heavy hold" not grep -q 'bench-lock heavy' "$S/events"
 check "the windows are passed on" grep -qE '^command /bin/bash .*_release-update-runner.sh .* v9.9.9 marspot-aarch64-apple-darwin.tar.gz 3 1x1$' "$S/events"
 check "the job's directory went" nojob relupd-lock

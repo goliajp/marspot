@@ -44,6 +44,14 @@ done
 source "$ROOT/bin/_console.sh"
 console_check "the ssh login on $HOST" ssh -o ConnectTimeout=5 "$HOST" "$CONSOLE_LIST" || exit 1
 
+# the copy's local lock, shared with every other job in it
+# (bin/_copy-lock.sh)
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
+copy_lock_take "$LOCK_LOCAL" remote-measure-multi || exit 1
+trap 'rm -rf "${LOCK_LOCAL:?}"' EXIT
+
 GIT_SHA="$("$ROOT/bin/_git-sha.sh")"
 remote_sync "$HOST" --name "$REMOTE_NAME"
 # read again after the sync: a checkout that moved in between is dirty
@@ -59,7 +67,7 @@ for n in "$@"; do
   done
   INNER="source ~/.cargo/env; cd ~/$REMOTE_DIR && export CARGO_TARGET_DIR=\$HOME/$REMOTE_DIR/target; $FWD
     /usr/local/bin/bench-lock bench --max-wait ${MARSPOT_BENCH_MAX_WAIT:-1200} \
-      $(lock_until "${MARSPOT_MEASURE_TIMEOUT:-1500}" measure-multi "$REMOTE_NAME") \
+      $(lock_until "${MARSPOT_MEASURE_TIMEOUT:-1500}" measure-multi "$REMOTE_NAME") $(lock_key measure multi) \
       env MARSPOT_BENCH_LOCKED=1 caffeinate -dims bin/_bounded.sh ${MARSPOT_MEASURE_TIMEOUT:-1500} sh -c \
       'cargo build --release --bin marspot-shell --bin marspot-core --bin marspot-session >&2 \
         && exec bash bin/_remote-measure-multi-runner.sh'"

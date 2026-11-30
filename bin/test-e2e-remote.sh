@@ -35,7 +35,8 @@
 #                           (`heavy`); each window suite takes `gui`, one
 #                           at a time per host beside heavy jobs, which a
 #                           measurement waits for; a measuring suite takes
-#                           `bench`, and `E2E_LOCK=bench` takes it for
+#                           `bench` on the bench host only, whatever HOST
+#                           says, and `E2E_LOCK=bench` takes it for
 #                           every suite and builds inside that hold.  A
 #                           passing suite whose check in its gui hold
 #                           could not be read runs once more alone under
@@ -80,22 +81,6 @@ BIN="$ROOT/bin" "$ROOT/bin/test-e2e-suite-lists.sh" >&2 \
   || { echo "bin/test-e2e-suite-lists.sh failed; nothing was started" >&2; exit 2; }
 # shellcheck source=bin/_e2e-suites.sh
 source "$ROOT/bin/_e2e-suites.sh"
-REMOTE_NAME="${REMOTE_NAME:-e2e-marspot}"
-HOST="${HOST:-$(source "$ROOT/bin/_lib.sh" && marspot_host gui "$REMOTE_NAME")}"
-# remote-sync always lands in ~/work/<name>, so that is where the
-# run has to look.
-REMOTE_DIR="work/$REMOTE_NAME"
-SUITE_TIMEOUT="${E2E_SUITE_TIMEOUT:-900}"
-BUILD_TIMEOUT="${E2E_BUILD_TIMEOUT:-1800}"
-MAX_WAIT="${E2E_MAX_WAIT:-3600}"
-RUN_ID="$(date +%H%M%S)$$"
-RUN_START="$(date +%s)"
-# Names the remote process group of whatever is running right now, so
-# an interrupted run can stop exactly that and nothing else.
-REMOTE_PIDF="/tmp/marspot-e2e-$RUN_ID.pgid"
-# one run per remote copy: two runs would sync over each other's tree
-LOCK_LOCAL="/tmp/marspot-e2e-remote.$REMOTE_NAME.lock.d"
-
 SUITES=("$@")
 DEFAULT_RUN=0
 (( ${#SUITES[@]} )) || { SUITES=("${DEFAULT_SUITES[@]}"); DEFAULT_RUN=1; }
@@ -113,6 +98,28 @@ if (( DEFAULT_RUN )); then
   done
   SUITES=("${KEPT[@]}")
 fi
+REMOTE_NAME="${REMOTE_NAME:-e2e-marspot}"
+# the measuring suites go to the bench host (bin/_e2e-measure-host.sh)
+# shellcheck source=bin/_e2e-measure-host.sh
+source "$ROOT/bin/_e2e-measure-host.sh"
+measure_split
+# picked before any of the limits below starts; they count only what runs
+# on the runner (bin/_host.sh)
+HOST="${HOST:-$(source "$ROOT/bin/_lib.sh" && marspot_host gui "$REMOTE_NAME")}"
+# remote-sync always lands in ~/work/<name>, so that is where the
+# run has to look.
+REMOTE_DIR="work/$REMOTE_NAME"
+SUITE_TIMEOUT="${E2E_SUITE_TIMEOUT:-900}"
+BUILD_TIMEOUT="${E2E_BUILD_TIMEOUT:-1800}"
+MAX_WAIT="${E2E_MAX_WAIT:-3600}"
+RUN_ID="$(date +%H%M%S)$$"
+RUN_START="$(date +%s)"
+# Names the remote process group of whatever is running right now, so
+# an interrupted run can stop exactly that and nothing else.
+REMOTE_PIDF="/tmp/marspot-e2e-$RUN_ID.pgid"
+# one run per remote copy: two runs would sync over each other's tree
+LOCK_LOCAL="/tmp/marspot-e2e-remote.$REMOTE_NAME.lock.d"
+
 # shellcheck source=bin/_lock-mark.sh
 source "$ROOT/bin/_lock-mark.sh"
 # the build's note in `bench-lock status`: ours, lasting E2E_UNTIL or its
@@ -127,14 +134,16 @@ for suite in "${SUITES[@]}"; do
   [[ -z $more ]] || E2E_FEATURES="${E2E_FEATURES:+$E2E_FEATURES,}$more"
 done
 
-if ! mkdir "$LOCK_LOCAL" 2>/dev/null; then
-  if [[ -f "$LOCK_LOCAL/pid" ]] && kill -0 "$(cat "$LOCK_LOCAL/pid")" 2>/dev/null; then
-    echo "test-e2e-remote already running locally (pid $(cat "$LOCK_LOCAL/pid"))" >&2
-    exit 1
-  fi
-  rm -rf "$LOCK_LOCAL" && mkdir "$LOCK_LOCAL"
+# the bench copy is shared with every other job in it, and so is its
+# local lock, which a measuring run waits for (bin/_copy-lock.sh)
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+lock_wait=0
+if ((measure_run)); then
+  LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
+  lock_wait=$MAX_WAIT
 fi
-echo "$$" > "$LOCK_LOCAL/pid"
+copy_lock_take "$LOCK_LOCAL" test-e2e-remote "$lock_wait" || exit 1
 run_group_note "$LOCK_LOCAL"
 
 # shellcheck source=bin/_e2e-remote-lib.sh
@@ -177,7 +186,7 @@ commit="$("$ROOT/bin/_git-sha.sh" "$commit")"
 if [[ ${E2E_LOCK:-heavy} != bench ]]; then
   echo "==> building release on $HOST"
   remote_tracked "source ~/.cargo/env && cd ~/$REMOTE_DIR && export MARSPOT_GIT_SHA=$commit && \
-    /usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(until_for "$BUILD_TIMEOUT") bin/_bounded.sh $BUILD_TIMEOUT \
+    /usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(until_for "$BUILD_TIMEOUT") $(lock_key e2e build) bin/_bounded.sh $BUILD_TIMEOUT \
     sh -c 'cargo build --release ${E2E_FEATURES:+--features $E2E_FEATURES} --bin marspot-shell --bin marspot-core --bin marspot-session \
       && cargo build --release -p marspot-peer'" \
     >"$LOCK_LOCAL/build.log" 2>&1 || { tail -5 "$LOCK_LOCAL/build.log"; echo "FAIL: release build on $HOST" >&2; exit 1; }
@@ -201,6 +210,9 @@ fwd=""
 while IFS= read -r kv; do fwd+=" $(printf '%q' "$kv")"; done < <(env | grep -E '^IDLE_[A-Z_]+=' || true)
 for kv in ${E2E_ENV:-}; do fwd+=" $(printf '%q' "$kv")"; done
 fwd+=" E2E_COMMIT=$commit MARSPOT_GIT_SHA=$commit"
+# a measuring run launches copies under the bench copy's run/<run-id>/,
+# made inside the exclusive hold (bin/_build_then.sh)
+((measure_run)) && fwd+=" E2E_BENCH_RUN=1 MARSPOT_BENCH_LOCKED=1"
 
 rc=0
 unmeasured=0
@@ -246,4 +258,5 @@ echo "════ summary ($HOST) ════"
 printf '  %s\n' "${results[@]}"
 (( rc == 0 && not_started )) && rc=$OWN_JOB_RC
 (( rc == 0 && unmeasured )) && rc=3
+measure_part
 exit $rc

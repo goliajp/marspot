@@ -91,7 +91,7 @@ if ! rj_wait_own "$MAX_WAIT"; then
 fi
 rc=0
 runner_job $((MAX_WAIT + WAIT + 900)) /usr/local/bin/bench-lock gui --max-wait "$MAX_WAIT" \
-  "$(lock_until "$HOLD" fresh-install "$RUN_ID")" \
+  "$(lock_until "$HOLD" fresh-install "$RUN_ID")" $(lock_key release fresh-install) \
   /bin/bash "$TOOLS/_fresh-install-runner.sh" "$TOOLS" "$TOOLS/marspot.dmg" "$RUN_ID" "$WAIT" "${FRESH_VENDOR:-0}" \
   ${FRESH_ENV:+"$(printf '%q' "$FRESH_ENV")"} || rc=$?
 ((rc != 76)) || echo "NOT STARTED: a job of ours took $HOST's lock beside this one; nothing was run" >&2
