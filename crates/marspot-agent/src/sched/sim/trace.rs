@@ -34,6 +34,7 @@ struct PaneRows {
     /// Hours someone was at it, by their first second.
     hours_at: Vec<i64>,
     ctx: Option<u64>,
+    desk: Vec<(i64, [bool; 4])>,
 }
 
 /// The value of key `k` in a row's `k=v` words.
@@ -80,6 +81,7 @@ pub fn read(text: &str) -> Result<Script, String> {
         .collect::<Vec<_>>();
     let mut hours = vec![[0.0f64; 2]; (end / 3600 + 1) as usize];
     let mut out = Vec::new();
+    let mut desks = BTreeMap::new();
     for (sid, p) in panes {
         // a pane no row places (generated lines) is placed by the run at birth
         let Some((born, on, fable_main)) = p.born else { continue };
@@ -87,6 +89,7 @@ pub fn read(text: &str) -> Result<Script, String> {
             continue;
         }
         let turns = turns(&p, start);
+        desks.insert(sid, p.desk.iter().map(|(t, d)| (t - start, *d)).collect());
         for t in &turns {
             let h = (t.at / 3600) as usize;
             let share = (t.until - t.at) as f64 / 3600.0;
@@ -96,7 +99,7 @@ pub fn read(text: &str) -> Result<Script, String> {
         let pend = p.end.map_or(end, |e| (e - start).max(turns.last().map_or(0, |t| t.until)));
         out.push(PaneScript { sid, quota: Quota::Window, on, fable_main, born: (born - start).min(turns.first().map_or(i64::MAX, |t| t.at)), end: pend.min(end), ctx: p.ctx.unwrap_or(200_000), ctx_per_week: 1e7, turns });
     }
-    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets: Vec::new(), samples, hours, origin: start };
+    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets: Vec::new(), samples, hours, origin: start, desks };
     s.check()?;
     Ok(s)
 }
@@ -156,6 +159,8 @@ fn pane_row(p: &mut PaneRows, t: i64, kind: &str, kv: &str) {
         "use" => cell(p, t, kv),
         "turn" if get(kv, "state") == Some("rest") => p.rests.push(t),
         "boundary" => {
+            let held = |k: &str| get(kv, k) != Some("0");
+            p.desk.push((t, [held("child"), held("timer"), get(kv, "helpers") == Some("1"), get(kv, "focus") == Some("1")]));
             p.attend.push((t, get(kv, "user") == Some("1") || get(kv, "focus") == Some("1")));
             if p.ctx.is_none() {
                 p.ctx = get(kv, "tokens").and_then(|x| x.parse().ok());

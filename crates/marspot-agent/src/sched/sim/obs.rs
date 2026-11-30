@@ -13,6 +13,7 @@ use crate::quota::{Class, Quant};
 use crate::sched::drive::classes::{Classes, Inputs};
 use crate::sched::drive::clock;
 use crate::sched::drive::input::{self, Built, Row, Scan};
+use crate::sched::drive::burn::Trends;
 use crate::sched::drive::today;
 use crate::sched::forecast::{self, Facts, Forecast};
 use crate::sched::level1::Level1;
@@ -99,12 +100,20 @@ pub struct Seen {
     pub classes: Classes,
     /// The unix second simulated second 0 is.
     pub origin: i64,
+    /// The readings' speeds, as the shell keeps them.
+    pub trends: Trends,
     /// What the class plan was last asked on: the reading's and the
     /// forecast's moments, the speeds.
     read: Option<(i64, i64, [u64; 2])>,
 }
 
 impl Seen {
+    /// The feed was read: its rows go into the speeds.
+    pub fn note_trends(&mut self) {
+        let rows = super::desk::usages(&self.feed, self.origin);
+        self.trends.note(&rows, self.origin + self.feed.at);
+    }
+
     /// A pane's use since the last reading, written at reading `t`.
     pub fn used(&mut self, t: i64, sid: u64, class: Class, weeks: f64) {
         self.facts.used(self.origin + t, sid, class, weeks);

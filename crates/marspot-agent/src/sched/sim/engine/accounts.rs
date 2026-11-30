@@ -98,6 +98,7 @@ impl Run<'_> {
         }
         self.drv.seen.feed.quants = st.windowed.iter().zip(&err).map(|(a, e)| a.read(t, *e)).collect();
         self.drv.seen.feed.at = t;
+        self.drv.seen.note_trends();
         if self.feed.uniform() < OUT_PER_H * self.cfg.read_s as f64 / 3600.0 {
             self.feed_out_until = t + (OUT_S[0] + (OUT_S[1] - OUT_S[0]) * self.feed.uniform()) as i64;
         }

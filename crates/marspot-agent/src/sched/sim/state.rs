@@ -101,6 +101,8 @@ pub struct Pane {
     pub planned: Vec<i64>,
     /// A notice running: to, told at, generation.
     pub notice: Option<(u8, i64, u64)>,
+    /// When a policy last moved it while it could answer.
+    pub rebalanced_at: Option<i64>,
 }
 
 pub struct State {
@@ -166,6 +168,7 @@ impl State {
                 rest_moves: Vec::new(),
                 planned: Vec::new(),
                 notice: None,
+                rebalanced_at: None,
             })
             .collect();
         let renewals = s.windowed.iter().map(|a| a.renew.iter().skip(1).rev().copied().collect()).collect();

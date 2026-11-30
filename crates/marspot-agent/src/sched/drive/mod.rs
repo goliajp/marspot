@@ -12,7 +12,8 @@
 //! drives it.  `input` assembles level 2's input from a scan's pane
 //! rows.  `burn` is how fast each account's windows fill and how long
 //! one lasts at that speed; `leave` who leaves an account running short
-//! and where to; `gate` what holds a resting move or a timed order back.
+//! and where to; `gate` what holds a resting move or a timed order back;
+//! `sweep` what the main thread carries out of one scan's decisions.
 //! `clock` holds the windows the shell assembles the planner's
 //! input with and when that input next flips with the clock alone.
 //! `frames` drives the planner over recorded inputs every few seconds
@@ -30,6 +31,7 @@ pub mod leave;
 pub mod notices;
 pub mod planner;
 pub mod refusals;
+pub mod sweep;
 pub mod today;
 pub mod watch;
 

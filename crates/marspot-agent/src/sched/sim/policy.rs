@@ -20,6 +20,7 @@ use crate::sched::drive::{Actions, Cadence, Obs, Planner, Policy, Watch, planner
 use crate::sched::level2::exec::{self, At, NOTICE_S, Would};
 use crate::sched::level2::{Input, Limits};
 
+use super::desk::{self, Desks};
 use super::engine::TICK_S;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,6 +78,8 @@ pub struct Driver {
     /// Whether the feed was stale at the last check `catch_up` made;
     /// `None` after a pass's own check.
     cal_stale: Option<bool>,
+    /// Each pane's boundary rows, for today's rule's desk.
+    desks: Desks,
 }
 
 impl Driver {
@@ -87,7 +90,8 @@ impl Driver {
         let mut planner = Planner::default();
         planner.cadence = Cadence::Triggers;
         planner.predict = !dense;
-        Driver { kind, today: Today::default(), planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None }
+        let desks = if kind == Kind::Today { s.desks.clone() } else { Desks::default() };
+        Driver { kind, today: Today::default(), desks, planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None }
     }
 
     /// The next moment a pass has to run though nothing happened: the
@@ -95,7 +99,7 @@ impl Driver {
     /// inputs flips with the clock alone (`drive::clock`).
     pub fn due(&self, st: &State, now: i64) -> Option<i64> {
         match self.kind {
-            Kind::Today => self.today.due(),
+            Kind::Today => self.today.due().into_iter().chain(desk::next_change(st, &self.desks, now)).min(),
             Kind::Actual => None,
             Kind::Planner => {
                 let panes = || obs::window_panes(st).map(|k| &st.panes[k]);
@@ -175,7 +179,10 @@ impl Driver {
             return acts;
         }
         let t0 = std::time::Instant::now();
-        let scene = obs::scene(st, &self.seen.feed, now, self.kind == Kind::Today);
+        let mut scene = obs::scene(st, &self.seen.feed, now, self.kind == Kind::Today);
+        if self.kind == Kind::Today {
+            scene.desk = Some(desk::desk(st, &self.desks, &self.seen, now));
+        }
         let dummy = Input { accounts: &[], panes: &[], young: [0.0; 2], window_full: 0.0, pi: 0.0, fleet_left: 0, notices_left: 0, stale_feed: false, limits: self.limits };
         let o = Obs { now, input: &dummy, refused, offers: 0, outside: &[], digest: None, today: Some(&scene) };
         let mut out = Actions::default();

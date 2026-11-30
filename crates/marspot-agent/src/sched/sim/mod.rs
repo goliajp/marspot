@@ -21,6 +21,7 @@
 
 pub mod acct;
 pub mod calibrate;
+pub mod desk;
 pub mod engine;
 pub mod fleet;
 pub mod r#gen;

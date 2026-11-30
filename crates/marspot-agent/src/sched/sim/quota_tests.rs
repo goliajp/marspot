@@ -54,7 +54,7 @@ fn one(fable_main: bool, rate: [f64; 2], acct: (f64, f64)) -> Script {
     let windowed = vec![WindowInit { id: 1, w: acct.0, v: acct.1, renew: vec![30 * 24 * 3600] }, WindowInit { id: 2, w: 1.0, v: KAPPA, renew: vec![30 * 24 * 3600] }];
     let turns = vec![Turn { at: 1, until: end - 1, rate, attended: false, rest: false }];
     let panes = vec![PaneScript { sid: 1, quota: Quota::Window, on: 1, fable_main, born: 0, end, ctx: 100_000, ctx_per_week: 0.0, turns }];
-    Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![[0.0; 2]; 6], origin: 0 }
+    Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![[0.0; 2]; 6], origin: 0, desks: Default::default() }
 }
 
 fn ran(s: &Script) -> Outcome {

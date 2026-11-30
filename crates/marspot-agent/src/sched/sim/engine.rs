@@ -283,6 +283,9 @@ impl Run<'_> {
             self.st.day_moves.push(t);
         }
         let p = &mut self.st.panes[k];
+        if why != Why::Out {
+            p.rebalanced_at = Some(t);
+        }
         match why {
             Why::Plan => p.planned.push(t),
             Why::Out => {}

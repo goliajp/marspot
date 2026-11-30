@@ -114,7 +114,7 @@ pub fn generate(w: &Synth, seed: u64, weeks: usize) -> Script {
             panes.push(PaneScript { sid: 100 + j as u64, quota: Quota::Credits, on: j as u8 + 1, fable_main: false, born: 0, end, ctx: 100_000, ctx_per_week: 0.0, turns });
         }
     }
-    Script { end, windowed, credited, panes, resets: Vec::new(), samples: Vec::new(), hours, origin: 0 }
+    Script { end, windowed, credited, panes, resets: Vec::new(), samples: Vec::new(), hours, origin: 0, desks: Default::default() }
 }
 
 fn desk_hour(rng: &mut Stream, on: bool) -> Option<usize> {

@@ -3,6 +3,8 @@
 //! ended).  A world's generator and the trace reader both write one;
 //! where each pane sits is the policy's, never the script's.
 
+use std::collections::BTreeMap;
+
 use crate::sched::switch_cost::Sample;
 
 pub const WEEK_S: i64 = 7 * 24 * 3600;
@@ -97,6 +99,10 @@ pub struct Script {
     /// The unix second simulated second 0 is: the hour of the day and
     /// of the week the forecast reads.
     pub origin: i64,
+    /// What each pane's boundary rows said of it, by pane: when, and
+    /// `[child, timer, helpers, focus]` (a child or a timer not read
+    /// counts as one, as the shell counts it).
+    pub desks: BTreeMap<u64, Vec<(i64, [bool; 4])>>,
 }
 
 impl Script {
