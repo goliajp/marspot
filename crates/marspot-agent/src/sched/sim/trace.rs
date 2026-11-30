@@ -132,7 +132,8 @@ impl Folded {
                 }
             }
             _ => {
-                if let Some(sid) = get(kv, "sid").and_then(|x| x.parse::<u64>().ok()) {
+                // pane 0 is no pane: an account's row, or a helper placed
+                if let Some(sid) = get(kv, "sid").and_then(|x| x.parse::<u64>().ok()).filter(|s| *s != 0) {
                     pane_row(self.panes.entry(sid).or_default(), t, kind, kv);
                 }
             }
