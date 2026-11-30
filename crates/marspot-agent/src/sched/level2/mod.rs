@@ -275,11 +275,17 @@ impl Sched {
 
 #[cfg(test)] mod cases_tests;
 #[cfg(test)] mod gap_tests;
+#[cfg(test)] mod loop_codex;
 #[cfg(test)] mod loop_digest_tests;
+#[cfg(test)] mod loop_gauge;
+#[cfg(test)] mod loop_kinds;
+#[cfg(test)] mod loop_match;
 #[cfg(test)] mod loop_plan;
 #[cfg(test)] mod loop_price;
 #[cfg(test)] mod loop_profile_tests;
 #[cfg(test)] mod loop_rest;
+#[cfg(test)] mod loop_serve;
+#[cfg(test)] mod loop_terms_tests;
 #[cfg(test)] mod loop_tests;
 #[cfg(test)] mod loop_world;
 #[cfg(test)] mod objective_tests;

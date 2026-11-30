@@ -14,9 +14,15 @@
 //!   re-timed.  At a rest a standing switch whose window is open is
 //!   taken; a refused pane goes where the objective says, as today.
 //!
-//! Money realised: every rewrite paid (switches and refusals), plus the
-//! week lapsing at a renewal while demand went unmet in the week before
-//! it.  Each run is two weeks and only the second is counted: a single
+//! Money realised, the old measure (`Week::money`): every rewrite paid
+//! (switches and refusals), plus the week lapsing at a renewal while
+//! demand went unmet anywhere in the week before it.  The measure in J's
+//! terms (`Week::total`, `loop_gauge`) charges a lapse only against
+//! demand its own account could have served, and adds the use attended
+//! panes waited for and the codex credits paid.  The world (`loop_kinds`)
+//! says which panes need the Fable window, how the hours are scaled, and
+//! whether a pane is attended and codex runs beside; `OLD` is the loop
+//! its digests were recorded on.  Each run is two weeks and only the second is counted: a single
 //! week from a cold start leaves the quota still on the accounts at its
 //! end uncounted, and a policy that lapses less at the renewals but
 //! leaves more at the end looked dearer than one that did the reverse.
@@ -30,7 +36,11 @@
 //! out and both read the accounts as the shell does then.
 
 use super::loop_plan::{Driver, Feed, Read};
+use super::loop_codex::Codex;
+use super::loop_gauge::Gauge;
+use super::loop_kinds::{Desk, Kind, World};
 use super::loop_rest::{refuse, rest};
+use super::loop_serve::{renewals, serve};
 use super::loop_price::{self, Pricing};
 use super::oracle_tests::Rng;
 use super::tests::KAPPA;
@@ -38,13 +48,13 @@ use crate::quota::speed::PaneUse;
 use crate::quota::{Class, Quant};
 
 const FIXTURE: &str = include_str!("../../../tests/fixtures/forecast_facts_20261126.tsv");
-const STEP: i64 = 300;
+pub(super) const STEP: i64 = 300;
 pub(super) const WEEK: i64 = 7 * 24 * 3600;
 /// Transcript rests of a minute or more per busy hour, the eight
 /// largest panes of 2026-11-24 to 11-26.
 pub(super) const RESTS: [f64; 8] = [19.7, 14.3, 11.2, 9.3, 6.6, 3.9, 2.4, 1.9];
 /// Each pane's share of the fleet's plain and restricted use.
-const SHARE: [f64; 8] = [0.2, 0.17, 0.15, 0.13, 0.11, 0.1, 0.08, 0.06];
+pub(super) const SHARE: [f64; 8] = [0.2, 0.17, 0.15, 0.13, 0.11, 0.1, 0.08, 0.06];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Policy {
@@ -81,6 +91,17 @@ pub(super) struct Week {
     pub long_switches: usize,
     pub long_steps: usize,
     pub steps: usize,
+    /// The measure in J's terms (`loop_gauge`): the week left at the
+    /// counted renewals, the week and the Fable window lapsing that short
+    /// demand could have used, the use attended panes waited for, codex
+    /// credits paid and codex use unserved, and the total.
+    pub lapse_w: f64,
+    pub lapse_w_charged: f64,
+    pub lapse_f_charged: f64,
+    pub unmet_att: f64,
+    pub credits: f64,
+    pub codex_unmet: f64,
+    pub total: f64,
 }
 
 /// The fleet hours recorded, `[restricted, plain]` weeks an hour.
@@ -94,7 +115,11 @@ pub(super) fn hours() -> Vec<[f64; 2]> {
 pub(super) struct P {
     pub on: u8,
     pub restricted: bool,
-    used: PaneUse,
+    /// It uses the restricted window only.
+    pub fable_only: bool,
+    /// Someone attends it this hour.
+    pub attended: bool,
+    pub(super) used: PaneUse,
     pub(super) stalled: bool,
     pub planned: Vec<i64>,
     pub(super) moved_at: Option<i64>,
@@ -123,27 +148,68 @@ pub(super) fn run_with(seed: u64, policy: Policy, lim: super::Limits) -> Week {
 
 /// The same run with switches priced by `pricing`.
 pub(super) fn run_priced(seed: u64, policy: Policy, lim: super::Limits, pricing: Pricing) -> Week {
-    let mut rng = Rng(seed);
-    let mut noise = Rng(seed ^ 0x5DEE_CE66_D1CE_4E5B);
-    let mut err = vec![[0.0; 2]; 8];
-    let hours = hours();
-    let mut acc: Vec<(Quant, i64)> = (0..8u8)
+    run_world(seed, policy, lim, pricing, World::OLD)
+}
+
+/// A run in `world`, steady limits, fixed prices.
+pub(super) fn run_in(seed: u64, policy: Policy, world: World) -> Week {
+    run_world(seed, policy, super::Limits::STEADY, Pricing::Fixed, world)
+}
+
+fn accounts(rng: &mut Rng) -> Vec<(Quant, i64)> {
+    (0..8u8)
         .map(|k| {
             let r = 0.3 + 0.7 * rng.next();
             let renew = (5 + 21 * i64::from(k)) * 3600;
             (Quant { id: k + 1, r, f: KAPPA * (0.2 + 0.8 * rng.next()), t: 0.0, tf: 0.0, open: true, stale: false }, renew)
         })
+        .collect()
+}
+
+fn panes(ctx: &[u64], world: World) -> Vec<P> {
+    let mut panes: Vec<P> = (0..8)
+        .map(|k| P {
+            on: 1 + (k % 8) as u8,
+            restricted: world.kinds[k] != Kind::Plain,
+            fable_only: world.kinds[k] == Kind::Fable,
+            attended: false,
+            used: PaneUse::default(),
+            stalled: false,
+            planned: Vec::new(),
+            moved_at: None,
+            left: None,
+            ctx: ctx[k],
+        })
         .collect();
-    let ctx = loop_price::starts(seed, 8, pricing);
-    let mut panes: Vec<P> = (0..8).map(|k| P { on: 1 + (k % 8) as u8, restricted: k < 2, used: PaneUse::default(), stalled: false, planned: Vec::new(), moved_at: None, left: None, ctx: ctx[k] }).collect();
     for p in &mut panes {
         p.used.watched(-6 * 3600);
     }
+    panes
+}
+
+/// What runs beside the fleet: the attended pane, codex, the gauge.
+struct Side {
+    desk: Option<Desk>,
+    codex: Option<Codex>,
+    gauge: Gauge,
+}
+
+/// The run in `world`: see the module's text.
+pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: Pricing, world: World) -> Week {
+    let mut rng = Rng(seed);
+    let mut noise = Rng(seed ^ 0x5DEE_CE66_D1CE_4E5B);
+    let mut err = vec![[0.0; 2]; 8];
+    let hours = hours();
+    let mut acc = accounts(&mut rng);
+    let ctx = loop_price::starts(seed, 8, pricing);
+    let mut panes = panes(&ctx, world);
     let mut w = Week::default();
     let mut drv = Driver::default();
     drv.lim = lim;
     drv.pricing = pricing;
     let mut feed = Feed::new(seed);
+    let steps = (2 * WEEK / STEP) as usize;
+    let mut side = Side { desk: world.attended.then(|| Desk::new(seed)), codex: world.codex.then(|| Codex::new(seed)), gauge: Gauge::new(steps) };
     // the last moment demand went unmet; a renewal lapses as waste when
     // demand went unmet in the week before it
     let mut last_unmet: Option<i64> = None;
@@ -155,22 +221,15 @@ pub(super) fn run_priced(seed: u64, policy: Policy, lim: super::Limits, pricing:
         }
         if now % 3600 == 0 {
             demand = hours[rng.below(hours.len())];
-        }
-        for (q, renew) in &mut acc {
-            q.t = (*renew - now) as f64 / 3600.0;
-            q.tf = q.t;
-            if now >= *renew {
-                let unmet_week = last_unmet.is_some_and(|t| t > now - WEEK);
-                if unmet_week {
-                    w.money += q.r.max(0.0);
-                    w.lapsed += q.r.max(0.0);
+            if let Some(d) = &mut side.desk {
+                let at = d.hour(&SHARE);
+                for (k, p) in panes.iter_mut().enumerate() {
+                    p.attended = at == Some(k);
                 }
-                w.fable_lapsed += q.f.max(0.0).min(q.r.max(0.0));
-                q.r = 1.0;
-                q.f = KAPPA;
-                *renew += WEEK;
             }
         }
+        renewals(&mut acc, now, last_unmet, &mut side.gauge, &mut w);
+        side.gauge.watch(&acc);
         for e in &mut err {
             *e = [READ_ERR * (2.0 * noise.next() - 1.0), READ_ERR * (2.0 * noise.next() - 1.0)];
         }
@@ -181,37 +240,15 @@ pub(super) fn run_priced(seed: u64, policy: Policy, lim: super::Limits, pricing:
                 rest(&Read { acc: &acc, err: &err, feed: &feed, now }, &mut panes, k, now, policy, &drv, &mut w);
             }
         }
-        let mut refused = false;
-        for (k, p) in panes.iter_mut().enumerate() {
-            let class = if p.restricted { 0 } else { 1 };
-            // the restricted use is the two restricted panes', by their shares
-            let a = if p.restricted { demand[0] * SHARE[k] / (SHARE[0] + SHARE[1]) } else { 0.0 };
-            let b = demand[1] * SHARE[k];
-            let (a, b) = (a * STEP as f64 / 3600.0, b * STEP as f64 / 3600.0);
-            let (q, _) = acc.iter_mut().find(|x| x.0.id == p.on).expect("its account");
-            let served_a = a.min(q.f.max(0.0)).min(q.r.max(0.0));
-            q.r -= served_a;
-            q.f -= served_a;
-            let served_b = b.min(q.r.max(0.0));
-            q.r -= served_b;
-            p.used.add(now, Class::Restricted, served_a);
-            p.used.add(now, Class::Plain, served_b);
-            p.ctx = loop_price::grown(p.ctx, served_a + served_b, pricing);
-            w.steps += 1;
-            w.long_steps += usize::from(p.ctx >= loop_price::LONG);
-            let short = (if class == 0 { a - served_a } else { 0.0 }) + b - served_b;
-            if short > 1e-12 {
-                w.unmet += short;
-                last_unmet = Some(now);
-                if !p.stalled {
-                    p.stalled = true;
-                    w.refusals += 1;
-                    w.refusals_r += usize::from(p.restricted);
-                    refused = true;
-                }
-            } else {
-                p.stalled = false;
-            }
+        let (refused, short) = serve(&mut acc, &mut panes, [demand[0] * world.scale[0], demand[1] * world.scale[1]], now, pricing, &mut w);
+        if short[0] + short[1] > 1e-12 {
+            last_unmet = Some(now);
+        }
+        side.gauge.served(short);
+        if let Some(c) = &mut side.codex {
+            let (paid, unmet) = c.step(now, demand[1], STEP);
+            w.credits += paid;
+            w.codex_unmet += unmet;
         }
         for k in 0..panes.len() {
             if panes[k].stalled {
@@ -222,6 +259,7 @@ pub(super) fn run_priced(seed: u64, policy: Policy, lim: super::Limits, pricing:
             drv.step(policy, &Read { acc: &acc, err: &err, feed: &feed, now }, &panes, now, true);
         }
     }
+    side.gauge.finish(&mut w);
     w
 }
 
