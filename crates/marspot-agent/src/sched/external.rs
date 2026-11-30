@@ -14,6 +14,10 @@
 //! out for that window; a span across a renewal or a reset is not
 //! given at all.  The estimate is what the sums say, below zero too:
 //! readings are rounded, so a short history can come out negative.
+//!
+//! Known bias: only the week and Fable windows are read.  A span in
+//! which the five-hour window was at its limit is not left out, so the
+//! meter standing still there reads as less outside use than there was.
 
 use std::collections::BTreeMap;
 
