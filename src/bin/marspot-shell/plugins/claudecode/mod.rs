@@ -58,6 +58,7 @@ mod cycle_op;
 mod plugin;
 mod bind_meta;
 mod allocation_adapter;
+mod allocation_budget;
 mod allocation_decide;
 pub(crate) mod allocation_events;
 mod allocation_exec;
