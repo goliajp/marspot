@@ -129,7 +129,8 @@ check "the tokens of one that says" wait_strip 30 'Write the notes' '↓ 115.3k 
 echo "════ 3. one ends ════"
 n=$(sizes)
 touch "$SB/end1"
-check "its row goes a moment after its end, in one resize" one_resize_to "$n" $(( FULL - 4 )) 10
+# a codex helper's exit is judged once its screen was still for 15 s; its row goes 3 s after that
+check "its row goes a moment after its exit is seen, in one resize" one_resize_to "$n" $(( FULL - 4 )) 30
 check "the others are still listed" strip_has 'Read the log' 'Write the notes'
 
 echo "════ 4. swaps ════"
