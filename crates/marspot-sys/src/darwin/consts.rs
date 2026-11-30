@@ -51,6 +51,8 @@ pub const SOCK_STREAM: c_int = 1;
 pub const SOL_SOCKET: c_int = 0xffff;
 pub const SO_NOSIGPIPE: c_int = 0x1022;
 pub const SOMAXCONN: c_int = 128;
+pub const SOL_LOCAL: c_int = 0;
+pub const LOCAL_PEERPID: c_int = 2;
 
 pub const POLLIN: c_short = 0x1;
 pub const POLLERR: c_short = 0x8;
