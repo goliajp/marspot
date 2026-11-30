@@ -30,6 +30,7 @@ pub mod obs;
 pub mod policy;
 pub mod price;
 pub mod script;
+pub mod shadow;
 pub mod state;
 pub mod synth;
 pub mod trace;
@@ -76,12 +77,21 @@ pub struct Config<'a> {
     pub sets: &'a [(i64, u8, f64, f64)],
     /// What the record says came before the run.
     pub before: Option<&'a engine::Before>,
+    /// When the shell's feed brought the accounts, as the record has it:
+    /// the row's moment and the moment measured.  None: every `read_s`,
+    /// with outages drawn at random.
+    pub feeds: &'a [(i64, i64)],
+    /// Each pane's binding after the shell started anew (when, pane):
+    /// what the shell had measured of it is gone.
+    pub rebinds: &'a [(i64, u64)],
+    /// Today's rule decides beside the record's moves and acts on nothing.
+    pub shadow: Option<&'a shadow::Shadow>,
 }
 
 impl<'a> Config<'a> {
     pub fn new(script: &'a Script, policy: Kind, world: &'a str, seed: u64) -> Config<'a> {
         let params = Params::STEADY;
-        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None }
+        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None }
     }
 
     /// A run of world `w`: its name keys the streams, its view and its
@@ -190,6 +200,8 @@ mod quota_tests;
 mod gen_run_tests;
 #[cfg(test)]
 mod price_tests;
+#[cfg(test)]
+mod replay_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

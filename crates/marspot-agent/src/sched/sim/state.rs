@@ -39,6 +39,16 @@ pub enum Ev {
     /// An account is set as recorded after a reset (index into the
     /// run's sets).
     Set(usize),
+    /// A pane is bound after the shell started anew (index into the
+    /// run's rebinds).
+    Rebind(usize),
+    /// The feed brings the accounts as recorded (index into the run's feeds).
+    Feed(usize),
+    /// A pass at a moment the shell logged a decision (`Config::shadow`).
+    Look,
+    /// A pane rests or goes busy as the record says (pane index, index
+    /// into its `Script::states`).
+    State(usize, usize),
     /// A pass the policy asked for, and the dense driver's tick.
     Wake,
     Tick,
@@ -55,7 +65,7 @@ pub struct Queue {
 impl Queue {
     pub fn push(&mut self, at: i64, ev: Ev) {
         self.seq += 1;
-        let late = u8::from(matches!(ev, Ev::Wake | Ev::Tick | Ev::Probe(_)));
+        let late = u8::from(matches!(ev, Ev::Wake | Ev::Tick | Ev::Probe(_) | Ev::Look));
         self.heap.push(Reverse((at, late, self.seq, ev)));
     }
 
@@ -73,6 +83,8 @@ pub struct Pane {
     /// The account it is on, by id.
     pub on: u8,
     pub fable_main: bool,
+    /// Another pane started it.
+    pub helper: bool,
     pub alive: bool,
     /// The turn it is in, if busy, and where the next one is.
     pub turn: Option<usize>,
@@ -149,6 +161,7 @@ impl State {
                 quota: p.quota,
                 on: p.on,
                 fable_main: p.fable_main,
+                helper: s.helpers.contains(&p.sid),
                 alive: false,
                 turn: None,
                 next: 0,

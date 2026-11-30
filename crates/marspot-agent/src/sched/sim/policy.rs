@@ -55,7 +55,7 @@ pub enum Act {
 
 pub struct Driver {
     pub kind: Kind,
-    today: Today,
+    pub(super) today: Today,
     planner: Planner,
     pub limits: Limits,
     pub seen: Seen,
@@ -80,6 +80,8 @@ pub struct Driver {
     cal_stale: Option<bool>,
     /// Each pane's boundary rows, for today's rule's desk.
     desks: Desks,
+    /// Deciding beside the record without acting (`shadow`).
+    pub(super) shadow: Option<super::shadow::Shadow>,
 }
 
 impl Driver {
@@ -91,7 +93,7 @@ impl Driver {
         planner.cadence = Cadence::Triggers;
         planner.predict = !dense;
         let desks = if kind == Kind::Today { s.desks.clone() } else { Desks::default() };
-        Driver { kind, today: Today::default(), desks, planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None }
+        Driver { kind, today: Today::default(), desks, planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None, shadow: None }
     }
 
     /// The next moment a pass has to run though nothing happened: the
@@ -179,13 +181,17 @@ impl Driver {
             return acts;
         }
         let t0 = std::time::Instant::now();
-        let mut scene = obs::scene(st, &self.seen.feed, now, self.kind == Kind::Today);
+        let mut scene = obs::scene(st, &self.seen.feed, now, self.kind == Kind::Today, self.seen.slope_f());
         if self.kind == Kind::Today {
             scene.desk = Some(desk::desk(st, &self.desks, &self.seen, now));
         }
         let dummy = Input { accounts: &[], panes: &[], young: [0.0; 2], window_full: 0.0, pi: 0.0, fleet_left: 0, notices_left: 0, stale_feed: false, limits: self.limits };
         let o = Obs { now, input: &dummy, refused, offers: 0, outside: &[], digest: None, today: Some(&scene) };
         let mut out = Actions::default();
+        if self.shadow.is_some() {
+            self.shadow_step(&o, now);
+            return acts;
+        }
         match self.kind {
             Kind::Today => self.today.step(&o, &mut out),
             // a refused pane goes where today's rule's `Out` says; nothing rests in this scene

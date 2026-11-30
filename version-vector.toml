@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1118"  # a host owner record carries its start time and is judged by start and path
+shell   = "0.7.1119"  # today's rule can keep each pane's decision of a pass for the simulator
 core    = "0.12.864"  # a host owner record carries its start time (not used by core)
 session = "0.11.518"  # a host owner is judged alive by pid, start time and executable path

@@ -9,7 +9,11 @@
 use super::acct::KAPPA;
 use super::script::Quota;
 use super::state::State;
+use crate::quota::speed::Slope;
 use crate::quota::{Class, Quant};
+
+/// The window the Fable readings' slope is taken over, seconds.
+const SLOPE_F_S: i64 = 6 * 3600;
 use crate::sched::drive::classes::{Classes, Inputs};
 use crate::sched::drive::clock;
 use crate::sched::drive::input::{self, Built, Row, Scan};
@@ -23,9 +27,11 @@ use crate::sched::level2::{Input, Limits};
 /// The usage feed as the policies see it.
 #[derive(Clone, Debug, Default)]
 pub struct Feed {
-    /// The last reading, and when it was taken.
+    /// The last reading as the shell's feed gives it, and when it was taken.
     pub quants: Vec<Quant>,
     pub at: i64,
+    /// The same reading as the planner is given it (`Windowed::read_exact`).
+    pub exact: Vec<Quant>,
 }
 
 /// The shell's limits: a feed older than this is stale, an account
@@ -42,25 +48,36 @@ impl Feed {
         now - self.at > STALE_ACCOUNT_S
     }
 
-    /// The accounts as read at `now`: the clocks of an old reading run on.
+    /// The accounts as the planner reads them at `now`: the clocks of an
+    /// old reading run on.  Whether the shell's planner reads them as today's
+    /// rule does (`quants_now`) is not settled.
     pub fn quants(&self, now: i64) -> Vec<Quant> {
         let age = now - self.at;
         if !self.accounts_stale(now) {
-            return self.quants.clone();
+            return self.exact.clone();
         }
         let h = age as f64 / 3600.0;
-        self.quants.iter().map(|q| Quant { t: q.t - h, tf: q.tf - h, stale: true, ..q.clone() }).collect()
+        self.exact.iter().map(|q| Quant { t: q.t - h, tf: q.tf - h, stale: true, ..q.clone() }).collect()
+    }
+
+    /// The accounts as today's rule reads them at `now`: their clocks run
+    /// on from the reading, as the shell counts each renewal from its scan.
+    pub fn quants_now(&self, now: i64) -> Vec<Quant> {
+        let h = (now - self.at) as f64 / 3600.0;
+        let stale = self.accounts_stale(now);
+        self.quants.iter().map(|q| Quant { t: q.t - h, tf: q.tf - h, stale: q.stale || stale, ..q.clone() }).collect()
     }
 }
 
 /// The windowed panes a policy plans, by index into the state.
 pub fn window_panes(st: &State) -> impl Iterator<Item = usize> + '_ {
-    st.live.iter().copied().filter(|k| st.panes[*k].quota == Quota::Window)
+    st.live.iter().copied().filter(|k| st.panes[*k].quota == Quota::Window && st.panes[*k].sid < super::script::OUTSIDE_SID)
 }
 
 /// Today's rule's scene; `rest`: resting panes count as resting (not
-/// when the planner only asks where a refused pane goes).
-pub fn scene(st: &State, feed: &Feed, now: i64, rest: bool) -> today::Scene {
+/// when the planner only asks where a refused pane goes); `slope_f`: the
+/// Fable use the readings show, weeks an hour.
+pub fn scene(st: &State, feed: &Feed, now: i64, rest: bool, slope_f: f64) -> today::Scene {
     let panes: Vec<today::Pane> = window_panes(st)
         .map(|k| {
             let p = &st.panes[k];
@@ -75,7 +92,7 @@ pub fn scene(st: &State, feed: &Feed, now: i64, rest: bool) -> today::Scene {
                 known,
                 tokens: Some(p.ctx),
                 out: p.blocked,
-                helper: false,
+                helper: p.helper,
                 resting: rest && p.resting,
                 marked: false,
                 bound_at: p.bound_at,
@@ -85,7 +102,7 @@ pub fn scene(st: &State, feed: &Feed, now: i64, rest: bool) -> today::Scene {
         })
         .collect();
     let rates: Vec<(f64, f64)> = panes.iter().map(|x| (x.f, x.n)).collect();
-    today::Scene::new(now, feed.quants(now), today::demand(&rates, 0.0), panes, feed.stale(now), 0)
+    today::Scene::new(now, feed.quants_now(now), today::demand(&rates, slope_f), panes, feed.stale(now), 0)
 }
 
 /// What the planner reads besides the state, kept as the shell keeps
@@ -102,6 +119,9 @@ pub struct Seen {
     pub origin: i64,
     /// The readings' speeds, as the shell keeps them.
     pub trends: Trends,
+    /// Each account's Fable readings over six hours, as today's rule
+    /// reads the fleet's Fable use from them.
+    pub slopes: std::collections::BTreeMap<u8, Slope>,
     /// What the class plan was last asked on: the reading's and the
     /// forecast's moments, the speeds.
     read: Option<(i64, i64, [u64; 2])>,
@@ -112,6 +132,14 @@ impl Seen {
     pub fn note_trends(&mut self) {
         let rows = super::desk::usages(&self.feed, self.origin);
         self.trends.note(&rows, self.origin + self.feed.at);
+        for q in &self.feed.quants {
+            self.slopes.entry(q.id).or_default().note(self.origin + self.feed.at, 1.0 - q.f / KAPPA, SLOPE_F_S);
+        }
+    }
+
+    /// The fleet's Fable use the readings show, weeks an hour.
+    pub fn slope_f(&self) -> f64 {
+        self.slopes.values().filter_map(Slope::rate).map(|r| r.max(0.0) * KAPPA).sum()
     }
 
     /// A pane's use since the last reading, written at reading `t`.

@@ -9,7 +9,10 @@
 //! at its `end=1` row; its five-minute `use` cells are its turns, cut
 //! where a `turn state=rest` row says it rested; after a `boundary` row
 //! with `user=1` or `focus=1` it is attended until the next one says
-//! otherwise, and through every hour an `attend` row names.  `switch_cost` rows are the rewrite
+//! otherwise, and through every hour an `attend` row names.  Its `turn`
+//! rows are the shell's own resting and busy: where a pane has them it
+//! rests as they say, not between its cells.  A `helper` row that
+//! starts one marks its pane a helper, on Fable when its model is.  `switch_cost` rows are the rewrite
 //! samples.  Where a pane sits afterwards is the policy's, so `move`
 //! rows are not read.  Use on a credited account is recorded in tokens, with no price,
 //! so panes on credited accounts are left out.
@@ -35,6 +38,10 @@ struct PaneRows {
     hours_at: Vec<i64>,
     ctx: Option<u64>,
     desk: Vec<(i64, [bool; 4])>,
+    /// Each `turn` row: when, and whether the pane went to rest.
+    states: Vec<(i64, bool)>,
+    /// Started as a helper; with Fable as its model.
+    helper: Option<bool>,
 }
 
 /// The value of key `k` in a row's `k=v` words.
@@ -82,14 +89,24 @@ pub fn read(text: &str) -> Result<Script, String> {
     let mut hours = vec![[0.0f64; 2]; (end / 3600 + 1) as usize];
     let mut out = Vec::new();
     let mut desks = BTreeMap::new();
+    let mut states = BTreeMap::new();
+    let mut helpers = std::collections::BTreeSet::new();
     for (sid, p) in panes {
         // a pane no row places (generated lines) is placed by the run at birth
         let Some((born, on, fable_main)) = p.born else { continue };
+        // a helper's model is the one it was started with
+        let fable_main = fable_main || p.helper == Some(true);
+        if p.helper.is_some() {
+            helpers.insert(sid);
+        }
         if on != 0 && !windowed.iter().any(|a| a.id == on) {
             continue;
         }
         let turns = turns(&p, start);
         desks.insert(sid, p.desk.iter().map(|(t, d)| (t - start, *d)).collect());
+        if !p.states.is_empty() {
+            states.insert(sid, p.states.iter().map(|(t, r)| (t - start, *r)).collect());
+        }
         for t in &turns {
             let h = (t.at / 3600) as usize;
             let share = (t.until - t.at) as f64 / 3600.0;
@@ -99,7 +116,7 @@ pub fn read(text: &str) -> Result<Script, String> {
         let pend = p.end.map_or(end, |e| (e - start).max(turns.last().map_or(0, |t| t.until)));
         out.push(PaneScript { sid, quota: Quota::Window, on, fable_main, born: (born - start).min(turns.first().map_or(i64::MAX, |t| t.at)), end: pend.min(end), ctx: p.ctx.unwrap_or(200_000), ctx_per_week: 1e7, turns });
     }
-    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets: Vec::new(), samples, hours, origin: start, desks };
+    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets: Vec::new(), samples, hours, origin: start, desks, states, helpers };
     s.check()?;
     Ok(s)
 }
@@ -140,6 +157,11 @@ impl Folded {
                     reading(self.reads.entry(id).or_default(), kv, start);
                 }
             }
+            "helper" if get(kv, "state") == Some("started") => {
+                if let Some(id) = get(kv, "id").and_then(|x| x.parse::<u64>().ok()) {
+                    self.panes.entry(id).or_default().helper = Some(get(kv, "model").is_some_and(|m| m.contains("fable")));
+                }
+            }
             _ => {
                 // pane 0 is no pane: an account's row, or a helper placed
                 if let Some(sid) = get(kv, "sid").and_then(|x| x.parse::<u64>().ok()).filter(|s| *s != 0) {
@@ -157,7 +179,13 @@ fn pane_row(p: &mut PaneRows, t: i64, kind: &str, kv: &str) {
         "pane" if get(kv, "end") == Some("1") => p.end = Some(t),
         "pane" if p.born.is_none() => p.born = Some((t, acct(kv).unwrap_or(0), get(kv, "class") == Some("fable"))),
         "use" => cell(p, t, kv),
-        "turn" if get(kv, "state") == Some("rest") => p.rests.push(t),
+        "turn" => {
+            let rest = get(kv, "state") == Some("rest");
+            if rest {
+                p.rests.push(t);
+            }
+            p.states.push((t, rest));
+        }
         "boundary" => {
             let held = |k: &str| get(kv, k) != Some("0");
             p.desk.push((t, [held("child"), held("timer"), get(kv, "helpers") == Some("1"), get(kv, "focus") == Some("1")]));

@@ -114,10 +114,10 @@ impl Run<'_> {
         if let Ev::Probe(_) = ev {
             return self.probe(t);
         }
-        if matches!(ev, Ev::Wake | Ev::Tick) {
+        if matches!(ev, Ev::Wake | Ev::Tick | Ev::Look) {
             if ev == Ev::Tick {
                 self.st.q.push(t + TICK_S, Ev::Tick);
-            } else if self.wake != Some(t) {
+            } else if ev == Ev::Wake && self.wake != Some(t) {
                 return;
             }
             if self.last_pass != Some(t) {
@@ -157,6 +157,7 @@ impl Run<'_> {
         let st = &mut self.st;
         match ev {
             Ev::Born(k) => self.born(k, t),
+            Ev::State(k, i) => self.state(k, i),
             Ev::End(k) => {
                 let p = &mut st.panes[k];
                 (p.alive, p.turn, p.resting) = (false, None, false);
@@ -166,16 +167,18 @@ impl Run<'_> {
             Ev::TurnEnd(k) => {
                 let Some(cur) = st.panes[k].turn else { return };
                 st.panes[k].turn = None;
+                // a pane the record has rest rows for rests only as they say
+                let rests = !s.states.contains_key(&s.panes[k].sid);
                 match s.panes[k].turns.get(cur + 1) {
                     Some(n) if n.at == t && !n.rest => self.start_turn(k, cur + 1, t),
                     Some(n) => {
-                        st.panes[k].resting = true;
+                        st.panes[k].resting |= rests;
                         st.q.push(n.at, Ev::Turn(k, cur + 1));
                     }
-                    None => st.panes[k].resting = true,
+                    None => st.panes[k].resting |= rests,
                 }
             }
-            Ev::Renew(_) | Ev::RenewCredited(_) | Ev::Lot(_) | Ev::Reset(_) | Ev::Read | Ev::Lose => self.accounts(t, ev),
+            Ev::Renew(_) | Ev::RenewCredited(_) | Ev::Lot(_) | Ev::Reset(_) | Ev::Read | Ev::Feed(_) | Ev::Lose => self.accounts(t, ev),
             Ev::Notice(k, g) => {
                 if st.panes[k].notice.is_some_and(|n| n.2 == g) {
                     let to = self.drv.noticed(&self.st, k);
@@ -187,7 +190,8 @@ impl Run<'_> {
             }
             Ev::Moved(i) => self.moved(i, t),
             Ev::Set(i) => self.set(i),
-            Ev::Out(..) | Ev::Stall(_) | Ev::Wake | Ev::Tick | Ev::Probe(_) => {}
+            Ev::Rebind(i) => self.rebind(i, t),
+            Ev::Out(..) | Ev::Stall(_) | Ev::Wake | Ev::Tick | Ev::Probe(_) | Ev::Look => {}
         }
     }
 
@@ -195,10 +199,10 @@ impl Run<'_> {
         if self.cfg.script.panes[k].on == 0 {
             self.place(k, t);
         }
+        let rests = self.rests_at(k, t);
         let st = &mut self.st;
         let p = &mut st.panes[k];
-        p.alive = true;
-        p.resting = true;
+        (p.alive, p.resting) = (true, rests);
         p.bound_at = Some(t);
         p.used.watched(t);
         // a reading measures only live panes: one born after the
@@ -217,7 +221,7 @@ impl Run<'_> {
         let s = self.cfg.script;
         let p = &mut self.st.panes[k];
         let turn = s.panes[k].turns[i];
-        (p.turn, p.resting, p.attended) = (Some(i), false, turn.attended);
+        (p.turn, p.resting, p.attended) = (Some(i), s.states.contains_key(&p.sid) && p.resting, turn.attended);
         self.st.q.push(turn.until.max(t + 1), Ev::TurnEnd(k));
     }
 
