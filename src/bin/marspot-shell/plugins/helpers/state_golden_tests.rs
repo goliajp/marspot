@@ -12,11 +12,12 @@ use marspot_agent::state::{Activity, Generic, JobLeader, Observation, PaneMachin
 use marspot_proc::{NODEV, ProcRow, ProcTable};
 
 use crate::pane_status::kernel::classify_pane;
+use marspot_adapters::claude::activity::activity_of;
+use marspot_adapters::claude::permission::{mode_in as claude_mode_in, mode_shown as claude_mode_shown};
+use marspot_agent::types::class::lower;
 use marspot_peer::control::AgentKind;
 
-use super::launch::parent_class::{claude_mode_in, claude_mode_shown, lower};
 use super::notify::permission::asks;
-use crate::plugins::claudecode::transcript::activity_of;
 use crate::plugins::claudecode::with_helpers::turns::young_child;
 
 const RECORDED: &str = include_str!("state_golden.txt");
@@ -203,7 +204,7 @@ fn class_lines(out: &mut String) {
     for (name, s) in shown {
         let _ = writeln!(out, "mode_shown {name} => {:?}", claude_mode_shown(&s));
     }
-    use marspot_peer::envelope::Mode::{Bypass, Prompting};
+    use marspot_agent::types::Class::{Bypass, Prompting};
     for a in [Some(Bypass), Some(Prompting), None] {
         for b in [Some(Bypass), Some(Prompting), None] {
             let _ = writeln!(out, "lower {a:?} {b:?} => {:?}", lower(a, b));

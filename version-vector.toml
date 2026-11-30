@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1113"  # the pane state machine comes from marspot-agent
+shell   = "0.7.1114"  # claude's approval and class readings come from marspot-adapters
 core    = "0.12.860"  # the lib no longer carries the pane state machine (not used by core)
 session = "0.11.515"  # marspot-term lists the front socket for shell image execs (not used by session)

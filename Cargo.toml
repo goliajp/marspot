@@ -130,6 +130,11 @@ marspot-proc = { path = "crates/marspot-proc" }
 # simulator).  In-tree, ours, no deps beyond marspot-term.  Only the
 # shell names it.
 marspot-agent = { path = "crates/marspot-agent" }
+# What is particular to each agent CLI, as pure code (what a session
+# record says the session is doing, an agent's permission prompt and
+# class).  In-tree, ours, no deps beyond marspot-agent and marspot-json.
+# Only the shell names it.
+marspot-adapters = { path = "crates/marspot-adapters" }
 # The wire contract between marspot and madcawl, the browser engine
 # that draws web panes: the frame format, the host connection's and the
 # display channel's frames, version ranges, the shared-memory surface
@@ -169,9 +174,6 @@ png = "0.18"
 # The same engine, with the counting allocator the zero-allocation tests
 # of the shell and the core install.  Not in any shipped build.
 marspot-term = { path = "crates/marspot-term", features = ["alloc-count"] }
-# The per-agent record folds, compared in the shell's tests with the
-# readers they will replace.  Not linked into any shipped binary yet.
-marspot-adapters = { path = "crates/marspot-adapters" }
 
 [profile.release]
 # Fat LTO matters now that we split into a lib + multiple bins: the

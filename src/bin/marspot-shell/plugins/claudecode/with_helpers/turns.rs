@@ -140,7 +140,7 @@ pub(super) fn ms_of(iso: &str) -> Option<u64> {
 pub(in crate::plugins) fn young_child(transcript: &Path, claude: i32, table: &ProcTable) -> bool {
     let written = std::fs::metadata(transcript).and_then(|m| m.modified()).ok();
     let written = written.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-    table.descendants(claude).iter().any(|d| d.start_unix >= written)
+    marspot_adapters::claude::activity::young_child(written, table.descendants(claude).iter().map(|d| d.start_unix))
 }
 
 #[cfg(test)]

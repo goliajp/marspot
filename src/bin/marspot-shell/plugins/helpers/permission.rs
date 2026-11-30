@@ -7,24 +7,20 @@
 
 use marspot_peer::control::AgentKind;
 
-use super::{CODEX_ASKS, choices_at_bottom, prompt_of};
+use marspot_adapters::{claude, codex};
+
+use super::{choices_at_bottom, prompt_of};
 
 /// Whether `screen`, the bottom of a helper's screen, is `agent`'s
 /// permission prompt.
 pub(in crate::plugins::helpers) fn asks(agent: AgentKind, screen: &str) -> bool {
     let screen = crate::pane_control::run_trailer::drop_status_lines(screen);
     match agent {
-        AgentKind::Claude => choices_at_bottom(&screen) && claude_asks(&prompt_of(&screen)),
-        AgentKind::Codex => choices_at_bottom(&screen) && prompt_of(&screen).trim_start().starts_with(CODEX_ASKS),
+        AgentKind::Claude => choices_at_bottom(&screen) && claude::permission::asks(&prompt_of(&screen)),
+        AgentKind::Codex => choices_at_bottom(&screen) && codex::asks(&prompt_of(&screen)),
         AgentKind::Gemini => crate::plugins::gemini::screen::asks_approval(&screen),
         AgentKind::Kimi => false,
     }
-}
-
-fn claude_asks(prompt: &str) -> bool {
-    let bare = |r: &str| r.trim_matches(|c: char| c.is_whitespace() || matches!(c, '│' | '❯' | '›' | '>')).to_string();
-    let rows: Vec<String> = prompt.lines().map(bare).collect();
-    rows.iter().any(|r| r.starts_with("Do you want to ") && r.ends_with('?')) && rows.iter().any(|r| r == "1. Yes")
 }
 
 #[cfg(test)]

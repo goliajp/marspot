@@ -404,9 +404,8 @@ mod tests {
 
     use marspot_term::test_env::{sandbox_state_dir, ChildGuard, EnvGuard, TempDir};
 
-    use super::transcript::{
-        activity_from_last_record, is_bookkeeping_record, record_type, top_level_str,
-    };
+    use marspot_adapters::claude::activity::activity_from_last_record;
+    use super::transcript::{is_bookkeeping_record, record_type, top_level_str};
 
     use std::io::Write;
     use std::path::Path;
