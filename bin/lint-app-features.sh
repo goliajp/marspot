@@ -17,7 +17,7 @@ cd "$ROOT"
 
 # the marspot-agent features one selection turns on, one per line
 features() {
-  cargo tree -e features,normal,build -i marspot-agent --prefix none "$@" \
+  cargo tree --locked -e features,normal,build -i marspot-agent --prefix none "$@" \
     | sed -n 's/^marspot-agent feature "\([^"]*\)".*/\1/p' | sort -u
 }
 
