@@ -339,6 +339,7 @@ impl Plugin for GeminiPlugin {
             self.panes.insert(
                 s.sid,
                 PaneGemini {
+                    sid: s.sid,
                     worker: s.worker,
                     shell_pid: s.shell_pid,
                     root: s.root.clone(),

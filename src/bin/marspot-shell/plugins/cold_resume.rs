@@ -240,11 +240,12 @@ impl Cold {
 /// picture until the agent has drawn; the codex restore's steps.
 pub(crate) fn restore_op(kind: Kind, row: &LastSession, shell: ProcId) -> Option<pty_op::PtyOp> {
     let flags = handoff::launch_flags::for_start(Some(row.sid), kind.agent, row.cwd.as_deref());
-    let launch = Launch { resume: Resume::Id(&row.session), model: row.model.as_deref(), flags: &flags };
+    let words = flags.words();
+    let launch = Launch { resume: Resume::Id(&row.session), model: row.model.as_deref(), flags: &words };
     let line = launch_line::agent_command(kind.agent, Path::new(&row.home), &launch)?.in_dir(row.cwd.clone()).clear_screen_first(true).to_bytes()?;
     let (pid, looks) = (shell.pid, kind.looks_like);
     let from = cold::started(shell);
-    Some(
+    Some(flags.op(
         pty_op::PtyOp::new(kind.op_name)
             .hold_screen(true)
             .step(pty_op::Step::stop_if_process(pid, looks))
@@ -255,7 +256,7 @@ pub(crate) fn restore_op(kind: Kind, row: &LastSession, shell: ProcId) -> Option
             .step(pty_op::Step::await_process(pid, looks).timeout(Duration::from_secs(20)))
             .step(pty_op::Step::watch_process(pid, looks))
             .step(pty_op::Step::await_quiet(Duration::from_millis(1500)).after_bytes(2048).timeout(Duration::from_secs(30)).or_drawn_late().named("first_frame")),
-    )
+    ))
 }
 
 #[cfg(test)]

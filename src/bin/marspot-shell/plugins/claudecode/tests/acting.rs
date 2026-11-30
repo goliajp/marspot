@@ -11,7 +11,7 @@ mod taking_over;
 /// types, as the reclaim does.
 #[test]
 fn a_cycle_checks_for_a_claude_right_before_typing() {
-    let op = profile_cycle_op(Some(&resume_word()), "u-1", true, 4, fid(4242), Some(fid(5151)), 4200, None, &known())
+    let op = profile_cycle_op(Some(&resume_word()), "u-1", true, 4, fid(4242), Some(fid(5151)), 4200, None, &known(), 0)
         .expect("cycle");
     let labels: Vec<&str> = op.steps.iter().map(|s| s.label).collect();
     let stop = labels.iter().position(|l| *l == "stop_background").expect("stop step");

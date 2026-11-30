@@ -13,6 +13,7 @@ const CODEX: i32 = 4300;
 
 fn refresh(frame: Frame) -> Ran {
     let pane = PaneCodex {
+        sid: 0,
         codex: marspot::pidtree::ProcId { pid: 4242, start_us: 0 },
         shell_pid: SHELL,
         profile: Some(1),

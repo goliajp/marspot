@@ -359,3 +359,32 @@ fn nothing_is_pasted_once_the_awaited_program_has_exited() {
     let after = shell.text()[mark..].to_string();
     assert!(!after.contains("PASTED-INTO-SHELL"), "the paste reached the shell: {after:?}");
 }
+
+/// A text argument holding a newline, a tab, a single quote, a
+/// backslash and a `$` reaches the program exactly as given, typed into
+/// zsh and into bash at their prompts.
+#[test]
+fn a_text_argument_reaches_the_program_whole_in_zsh_and_bash() {
+    let value = "line one\nline\ttwo: it's \\ $HOME `x`";
+    for (program, args) in [("/bin/zsh", &["-f", "-i"][..]), ("/bin/bash", &["--norc", "--noprofile", "-i"][..])] {
+        let tmp = marspot_term::test_env::sandbox_state_dir();
+        let out = tmp.path().join("argv.txt");
+        let shell = Shell::spawn(program, args, tmp.path());
+        shell.type_in(b"PS1='P> '; echo READY\r");
+        shell.wait_for(0, "READY");
+        let line = PtyCommand::new("/bin/sh")
+            .arg("-c")
+            .text_arg("printf %s \"$1\" > \"$2\"")
+            .arg("x")
+            .text_arg(value)
+            .text_arg(out.display().to_string())
+            .to_bytes()
+            .expect("a line");
+        shell.type_in(&line);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while std::fs::read_to_string(&out).map_or(true, |t| t != value) {
+            assert!(Instant::now() < deadline, "{program}: never wrote {value:?}; output:\n{}", shell.text());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}

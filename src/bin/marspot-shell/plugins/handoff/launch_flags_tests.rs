@@ -7,6 +7,7 @@ use marspot_peer::control::AgentKind;
 use marspot_term::test_env::{EnvGuard, TempDir, sandbox_state_dir};
 
 use super::*;
+use super::carry::present;
 use crate::plugins::handoff::{Leaving, switch_op};
 use crate::plugins::pty_op::{PtyOp, StepKind};
 

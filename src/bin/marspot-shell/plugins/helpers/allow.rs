@@ -167,11 +167,7 @@ pub(crate) fn carried_given(agent: AgentKind, words: &[String]) -> Result<Vec<St
             }
         }
     }
-    let kept = carried(agent, words);
-    if kept.iter().any(|w| w.contains(['\t', '\n', '\r'])) {
-        return Err("a flag's value is one line with no tab in it".into());
-    }
-    Ok(kept)
+    Ok(carried(agent, words))
 }
 
 /// The flags marspot keeps for `agent`, for a refusal.

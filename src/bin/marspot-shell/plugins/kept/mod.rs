@@ -193,7 +193,7 @@ impl KeptPlugin {
             }
         }
         self.started.insert(sid);
-        let Some(op) = start_op(k, shell) else {
+        let Some(op) = start_op(k, sid, shell) else {
             host.log(LogLevel::Warn, "no_line", &format!("pane {sid}: {} cannot be started (no account, or a line that cannot be quoted)", k.agent));
             return None;
         };

@@ -28,8 +28,8 @@ pub const MAX_FLAG_WORDS: usize = 32;
 /// Longest one of them: a whole appended system prompt fits.
 pub const MAX_FLAG_BYTES: usize = 16 * 1024;
 
-/// `flags`: an array of words, each one line with no tab.  The shell
-/// decides which flags are allowed.
+/// `flags`: an array of words, each taken whole (a prompt of several
+/// lines is one word).  The shell decides which flags are allowed.
 pub(super) fn flags(a: &Args) -> Result<Option<Vec<String>>, Reject> {
     let Some(v) = a.0.get("flags").filter(|v| !matches!(v, crate::json::Value::Null)) else { return Ok(None) };
     let words: Vec<String> = v.arr().iter().filter_map(crate::json::Value::str).map(String::from).collect();
@@ -45,8 +45,9 @@ pub fn flags_ok(words: &[String]) -> Result<(), String> {
     if words.len() > MAX_FLAG_WORDS {
         return Err(format!("at most {MAX_FLAG_WORDS} words of flags"));
     }
-    if words.iter().any(|w| w.is_empty() || w.len() > MAX_FLAG_BYTES || w.contains(['\t', '\n', '\r', '\0'])) {
-        return Err(format!("each flag word is 1 to {MAX_FLAG_BYTES} bytes on one line, with no tab"));
+    // an argv word cannot hold a NUL
+    if words.iter().any(|w| w.is_empty() || w.len() > MAX_FLAG_BYTES || w.contains('\0')) {
+        return Err(format!("each flag word is 1 to {MAX_FLAG_BYTES} bytes, with no NUL"));
     }
     Ok(())
 }

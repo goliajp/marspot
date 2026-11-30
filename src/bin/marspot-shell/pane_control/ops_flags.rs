@@ -16,9 +16,11 @@ fn agent_of(k: AgentKind) -> Agent {
     }
 }
 
-/// `words` checked as `agent`'s flags: what is kept of them.
+/// `words` checked as `agent`'s flags: what is kept of them, without
+/// the MCP config marspot adds to every claude it starts itself.
 pub(crate) fn checked(agent: Agent, words: &[String]) -> Result<Vec<String>, Reject> {
-    allow::carried_given(launch_flags::kind(agent), words).map_err(|e| Reject::new(ErrorCode::BadRequest, e))
+    let kept = allow::carried_given(launch_flags::kind(agent), words).map_err(|e| Reject::new(ErrorCode::BadRequest, e))?;
+    Ok(launch_flags::own_dropped(agent, &kept))
 }
 
 /// The flags `a` gives the pane it opens, and the agent they are for:

@@ -62,6 +62,7 @@ fn types_into_pane(kind: &StepKind) -> bool {
     matches!(
         kind,
         StepKind::Send(_)
+            | StepKind::SendJob { .. }
             | StepKind::Paste(_)
             | StepKind::PasteJob(_)
             | StepKind::RestoreComposer(_)

@@ -400,6 +400,7 @@ mod tests {
     mod fable_refused;
     mod boundary_holds;
     mod cold_restores;
+    mod carried_flags;
     mod support;
     use support::*;
 

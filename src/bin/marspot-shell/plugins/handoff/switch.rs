@@ -167,7 +167,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
     let gemini_model =
         resume.as_deref().filter(|_| to == Agent::Gemini).and_then(|id| carried::gemini_model(&dir, sid, id));
     let flags = super::launch_flags::for_start(Some(sid), to, leaving.cwd.as_deref());
-    let line = command_with(to, &to_home, resume.as_deref(), gemini_model.as_deref(), &flags)?;
+    let line = command_with(to, &to_home, resume.as_deref(), gemini_model.as_deref(), &flags.words())?;
 
     // What the person was typing, carried across the switch.
 
@@ -205,7 +205,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
         }
         None => Ok(()),
     });
-    Some(
+    Some(flags.op(
         PtyOp::new("handoff.switch")
             .hold_screen(true)
             .badge(format!("→ {}", target_name(to, to_profile)))
@@ -252,7 +252,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
             // The handover has gone; their half-written line comes
             // back to the new agent's composer, unsent.
             .step(Step::restore_composer(held)),
-    )
+    ))
 }
 
 #[cfg(test)]

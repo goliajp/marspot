@@ -10,25 +10,33 @@
 //! was read from the argv of the agent running in the pane, `given`
 //! when it came over the control socket (`pane.keep`, `pane.open`); a
 //! seen argv with none of the flags does not wipe a given row, since a
-//! wrapper may start the agent without them showing.
+//! wrapper may start the agent without them showing, and an agent that
+//! marspot started with fewer flags than the row holds (a file that was
+//! gone) leaves the row as it is.
 //!
 //! The file `pane-flags.tsv` in the state root, one row per pane and
-//! agent: `sid<TAB>agent<TAB>given|seen<TAB>flag<TAB>value...`, the
-//! words verbatim.  Only the shell writes it, whole; a line that does
-//! not read is skipped.
+//! agent: `sid<TAB>agent<TAB>given|seen<TAB>flag<TAB>value...`, each
+//! word with `\`, tab, newline and return escaped.  Only the shell
+//! writes it, whole; a line that does not read is skipped.  The main
+//! thread never reads or writes it (`launch_flags_io.rs`).
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use marspot::pidtree::ProcId;
 use marspot_peer::control::AgentKind;
 
-use super::launch_line;
 use super::transcript::Agent;
 use crate::observe::{Observation, Proc, Session};
 use crate::plugins::helpers::allow;
-use crate::plugins::pty_op::PtyCommand;
+
+#[path = "launch_flags_io.rs"]
+mod io;
+pub(crate) use io::of;
+#[path = "launch_carry.rs"]
+mod carry;
+pub(crate) use carry::{for_pane, for_start};
 
 /// Rows kept at most: well above the session cap times the agents.
 pub(crate) const ROWS_CAP: usize = 256;
@@ -50,15 +58,19 @@ pub(crate) struct Row {
     pub(crate) words: Vec<String>,
 }
 
-struct Table {
+pub(crate) struct Table {
     path: PathBuf,
     rows: Vec<Row>,
-    /// The agent process each pane's row was last read from, so an
-    /// argv is parsed once per process.
-    read_from: HashMap<(u64, &'static str), ProcId>,
+    /// The flags marspot's own latest start of each pane's agent was
+    /// given, until the observer sees the process it started.
+    started: HashMap<(u64, &'static str), Vec<String>>,
 }
 
 static TABLE: Mutex<Option<Table>> = Mutex::new(None);
+
+/// The agent process each pane's argv was last read from, so an argv
+/// is read once per process; only the observing tick touches it.
+static READ_FROM: Mutex<Option<HashMap<(u64, &'static str), ProcId>>> = Mutex::new(None);
 
 pub(crate) fn kind(a: Agent) -> AgentKind {
     match a {
@@ -73,6 +85,39 @@ fn agent_of(key: &str) -> Option<Agent> {
     [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Kimi].into_iter().find(|a| a.key() == key)
 }
 
+fn escape(w: &str) -> String {
+    let mut s = String::with_capacity(w.len());
+    for ch in w.chars() {
+        match ch {
+            '\\' => s.push_str("\\\\"),
+            '\t' => s.push_str("\\t"),
+            '\n' => s.push_str("\\n"),
+            '\r' => s.push_str("\\r"),
+            c => s.push(c),
+        }
+    }
+    s
+}
+
+fn unescape(w: &str) -> String {
+    let mut s = String::with_capacity(w.len());
+    let mut it = w.chars();
+    while let Some(ch) = it.next() {
+        if ch != '\\' {
+            s.push(ch);
+            continue;
+        }
+        match it.next() {
+            Some('t') => s.push('\t'),
+            Some('n') => s.push('\n'),
+            Some('r') => s.push('\r'),
+            Some(c) => s.push(c),
+            None => s.push('\\'),
+        }
+    }
+    s
+}
+
 pub(crate) fn encode(rows: &[Row]) -> String {
     let mut s = String::new();
     for r in rows {
@@ -80,7 +125,7 @@ pub(crate) fn encode(rows: &[Row]) -> String {
         s.push_str(&format!("{}\t{}\t{source}", r.sid, r.agent.key()));
         for w in &r.words {
             s.push('\t');
-            s.push_str(w);
+            s.push_str(&escape(w));
         }
         s.push('\n');
     }
@@ -100,7 +145,7 @@ pub(crate) fn decode(text: &str) -> Vec<Row> {
             "seen" => Source::Seen,
             _ => continue,
         };
-        let words: Vec<String> = f[3..].iter().map(|w| w.to_string()).collect();
+        let words: Vec<String> = f[3..].iter().map(|w| unescape(w)).collect();
         // what reads back is only what would be kept from it now
         if words.is_empty() || allow::carried(kind(agent), &words) != words {
             continue;
@@ -117,37 +162,55 @@ fn file() -> PathBuf {
     marspot_term::paths::state_root().join(FILE)
 }
 
-fn with<T>(f: impl FnOnce(&mut Table) -> T) -> T {
-    let path = file();
-    let mut t = TABLE.lock().unwrap_or_else(|p| p.into_inner());
-    if t.as_ref().is_none_or(|t| t.path != path) {
-        let rows = decode(&std::fs::read_to_string(&path).unwrap_or_default());
-        *t = Some(Table { path, rows, read_from: HashMap::new() });
-    }
-    f(t.as_mut().expect("loaded above"))
+fn table() -> MutexGuard<'static, Option<Table>> {
+    TABLE.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-/// Write the rows, those of panes that are gone dropped first; `keep`:
-/// a pane whose session directory may not be there yet.
-fn persist(t: &mut Table, keep: u64) {
-    if let Some(dir) = t.path.parent() {
-        let mut live = marspot_term::session_registry::list_session_dir_ids();
-        // a kept pane that is gone is opened again with its flags
-        live.extend(marspot_term::kept_panes::read().into_iter().filter_map(|k| k.sid));
-        t.rows.retain(|r| r.sid == keep || live.contains(&r.sid));
-        let over = t.rows.len().saturating_sub(ROWS_CAP);
-        t.rows.drain(..over);
-        let tmp = t.path.with_extension("tmp");
-        let written = std::fs::create_dir_all(dir).and_then(|()| std::fs::write(&tmp, encode(&t.rows))).and_then(|()| std::fs::rename(&tmp, &t.path));
-        if let Err(e) = written {
-            marspot::lx_warn!("launch_flags.not_written", &format!("{}: {e}", t.path.display()));
+/// Run `f` on the table, which returns the pane to keep when it changed
+/// a row; in memory when the table is loaded, else where a read may
+/// block.  The write goes off the main thread.
+fn apply(f: impl FnOnce(&mut Table) -> Option<u64> + Send + 'static) {
+    let path = file();
+    let mut t = table();
+    if let Some(table) = t.as_mut().filter(|t| t.path == path) {
+        let keep = f(table);
+        drop(t);
+        if let Some(keep) = keep {
+            io::off_main(move || io::persist(keep));
         }
+        return;
     }
+    drop(t);
+    io::off_main(move || {
+        if let Some(keep) = io::loaded(f) {
+            io::persist(keep);
+        }
+    });
+}
+
+/// `f` on the table if it is in memory; never waits on a disk.
+fn now<T>(f: impl FnOnce(&mut Table) -> T) -> Option<T> {
+    let path = file();
+    let mut t = table();
+    t.as_mut().filter(|t| t.path == path).map(f)
+}
+
+/// Pane `sid`'s flags for `agent` if the table is in memory.
+pub(crate) fn of_now(sid: u64, agent: Agent) -> Option<Vec<String>> {
+    now(|t| t.rows.iter().find(|r| r.sid == sid && r.agent == agent).map(|r| r.words.clone()).unwrap_or_default())
+}
+
+/// Remember that marspot is starting pane `sid`'s `agent` with `words`.
+pub(super) fn started(t: &mut Table, sid: u64, agent: Agent, words: Vec<String>) {
+    if t.started.len() >= ROWS_CAP {
+        t.started.clear();
+    }
+    t.started.insert((sid, agent.key()), words);
 }
 
 /// Put `words` in as pane `sid`'s row for `agent`; none takes it away.
 /// True when anything changed.
-fn put(rows: &mut Vec<Row>, sid: u64, agent: Agent, source: Source, words: Vec<String>) -> bool {
+pub(crate) fn put(rows: &mut Vec<Row>, sid: u64, agent: Agent, source: Source, words: Vec<String>) -> bool {
     let at = rows.iter().position(|r| r.sid == sid && r.agent == agent);
     match (at, words.is_empty()) {
         (Some(i), _) if rows[i].source == Source::Given && source == Source::Seen && words.is_empty() => false,
@@ -168,64 +231,65 @@ fn put(rows: &mut Vec<Row>, sid: u64, agent: Agent, source: Source, words: Vec<S
     }
 }
 
-/// The flags pane `sid` keeps for `agent`.
-pub(crate) fn of(sid: u64, agent: Agent) -> Vec<String> {
-    with(|t| t.rows.iter().find(|r| r.sid == sid && r.agent == agent).map(|r| r.words.clone()).unwrap_or_default())
+/// `words` read off the argv of a new agent process in pane `sid`: the
+/// one marspot started with what it gave it leaves the row alone.
+pub(crate) fn seen(t: &mut Table, sid: u64, agent: Agent, words: Vec<String>) -> bool {
+    if t.started.remove(&(sid, agent.key())).is_some_and(|s| s == words) {
+        return false;
+    }
+    put(&mut t.rows, sid, agent, Source::Seen, words)
 }
 
 /// The flags given for pane `sid`'s `agent` over the control socket,
 /// already checked by `allow::carried_given`; none takes them away.
 pub(crate) fn give(sid: u64, agent: Agent, words: Vec<String>) {
-    with(|t| {
-        if put(&mut t.rows, sid, agent, Source::Given, words) {
-            persist(t, sid);
-        }
-    });
+    apply(move |t| put(&mut t.rows, sid, agent, Source::Given, words).then_some(sid));
 }
 
 /// A pane opened again as `to` for the kept pane `from`: its flags go
 /// with it.
 pub(crate) fn moved(from: u64, to: u64) {
-    with(|t| {
-        let mine: Vec<Row> = t.rows.iter().filter(|r| r.sid == from).map(|r| Row { sid: to, ..r.clone() }).collect();
+    apply(move |t| {
+        let mine: Vec<Row> = t.rows.iter().filter(|r| r.sid == from).cloned().collect();
         let mut changed = false;
         for r in mine {
             changed |= put(&mut t.rows, to, r.agent, r.source, r.words);
         }
-        if changed {
-            persist(t, to);
-        }
+        changed.then_some(to)
     });
 }
 
 /// Read the flags of every pane's `agent` (`front`: the pane's agent
 /// process, as its plugin binds it) off its argv, once per process.
+/// Allocates nothing while no pane has a new one.
 pub(crate) fn note<'a>(obs: &'a Observation, agent: Agent, front: impl Fn(&'a Session) -> Option<&'a Proc>) {
-    let mut seen: Vec<(u64, ProcId, &'a [String])> = Vec::new();
-    for s in obs.live() {
-        if let Some(argv) = front(s).and_then(|p| Some((p.row.id(), p.argv.as_deref()?))) {
-            seen.push((s.entry.id, argv.0, argv.1));
-        }
-    }
-    if seen.is_empty() {
-        return;
-    }
-    with(|t| {
-        let mut changed = None;
-        for (sid, proc, argv) in seen {
-            if t.read_from.insert((sid, agent.key()), proc) == Some(proc) {
+    let mut new: Option<Vec<(u64, Vec<String>)>> = None;
+    {
+        let mut read = READ_FROM.lock().unwrap_or_else(|p| p.into_inner());
+        let read = read.get_or_insert_with(HashMap::new);
+        for s in obs.live() {
+            let Some(p) = front(s) else { continue };
+            let Some(argv) = p.argv.as_deref() else { continue };
+            let id = p.row.id();
+            if read.get(&(s.entry.id, agent.key())) == Some(&id) {
                 continue;
             }
-            if put(&mut t.rows, sid, agent, Source::Seen, own_dropped(agent, argv.get(1..).unwrap_or_default())) {
+            if read.len() >= ROWS_CAP {
+                read.clear();
+            }
+            read.insert((s.entry.id, agent.key()), id);
+            new.get_or_insert_with(Vec::new).push((s.entry.id, own_dropped(agent, argv.get(1..).unwrap_or_default())));
+        }
+    }
+    let Some(new) = new else { return };
+    apply(move |t| {
+        let mut changed = None;
+        for (sid, words) in new {
+            if seen(t, sid, agent, words) {
                 changed = Some(sid);
             }
         }
-        if t.read_from.len() > ROWS_CAP {
-            t.read_from.clear();
-        }
-        if let Some(sid) = changed {
-            persist(t, sid);
-        }
+        changed
     });
 }
 
@@ -245,54 +309,9 @@ pub(crate) fn own_dropped(agent: Agent, words: &[String]) -> Vec<String> {
     kept
 }
 
-/// The flags to start pane `sid`'s `agent` with, run in `cwd`: a flag
-/// naming a file that is not there is left out of this start with a
-/// warning, and stays on record.
-pub(crate) fn for_start(sid: Option<u64>, agent: Agent, cwd: Option<&str>) -> Vec<String> {
-    let Some(sid) = sid else { return Vec::new() };
-    present(sid, &of(sid, agent), cwd)
-}
-
-/// As [`for_start`], for the pane whose shell is `shell_pid`, as the
-/// observer last saw it.
-pub(crate) fn for_shell(shell_pid: i32, agent: Agent, cwd: Option<&str>) -> Vec<String> {
-    if with(|t| t.rows.iter().all(|r| r.agent != agent)) {
-        return Vec::new();
-    }
-    let obs = crate::observe::shared().latest();
-    let sid = obs.sessions.iter().find(|s| s.shell.is_some_and(|p| p.pid == shell_pid)).map(|s| s.entry.id);
-    for_start(sid, agent, cwd)
-}
-
-pub(crate) fn present(sid: u64, words: &[String], cwd: Option<&str>) -> Vec<String> {
-    let mut out = Vec::new();
-    for pair in words.chunks(2) {
-        let [flag, value] = pair else { continue };
-        let is_file = matches!(flag.as_str(), "--append-system-prompt-file" | "--system-prompt-file") || (flag == "--mcp-config" && !value.trim_start().starts_with('{'));
-        let path = match (Path::new(value).is_absolute(), cwd) {
-            (true, _) => Some(PathBuf::from(value)),
-            (false, Some(d)) => Some(Path::new(d).join(value)),
-            (false, None) => None,
-        };
-        if is_file && path.is_some_and(|p| !p.exists()) {
-            marspot::lx_warn!("launch_flags.file_missing", &format!("pane {sid}: {flag} {value} is not there; started without it"));
-            continue;
-        }
-        out.extend([flag.clone(), value.clone()]);
-    }
-    out
-}
-
-/// `cmd` with the flags of [`for_shell`] after it.
-pub(crate) fn add_for_shell(cmd: PtyCommand, shell_pid: i32, agent: Agent, cwd: Option<&str>) -> PtyCommand {
-    append(cmd, &for_shell(shell_pid, agent, cwd))
-}
-
-/// `cmd` with `words` after it, each one word.
-pub(crate) fn append(cmd: PtyCommand, words: &[String]) -> PtyCommand {
-    words.iter().fold(cmd, |c, w| launch_line::word(c, w))
-}
-
 #[cfg(test)]
 #[path = "launch_flags_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "launch_carry_tests.rs"]
+mod carry_tests;

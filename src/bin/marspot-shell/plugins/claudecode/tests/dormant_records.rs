@@ -218,7 +218,7 @@ fn a_dormant_record_remembers_the_model_and_effort() {
 #[test]
 fn a_reclaimed_pane_wakes_on_the_model_it_was_on() {
     let choice = CliChoice { model: Some("claude-fable-5-1[1m]".into()), effort: Some("high".into()) };
-    let op = reclaim_op("u-1", None, Some(fid(4242)), 4200, None, &choice).expect("script");
+    let op = reclaim_op("u-1", None, Some(fid(4242)), 4200, None, &choice, 0).expect("script");
     let line = op
         .steps
         .iter()

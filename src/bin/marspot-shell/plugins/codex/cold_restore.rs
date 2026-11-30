@@ -236,11 +236,11 @@ pub(super) fn cold_restore_op(row: &LastThread, model: Option<&str>, shell: Proc
         cmd = cmd.arg("-m").arg(m);
     }
     let flags = crate::plugins::handoff::launch_flags::for_start(Some(row.sid), crate::plugins::handoff::Agent::Codex, row.cwd.as_deref());
-    let line = crate::plugins::handoff::launch_flags::append(cmd, &flags).in_dir(row.cwd.clone()).clear_screen_first(true).to_bytes()?;
+    let line = flags.append(cmd).in_dir(row.cwd.clone()).clear_screen_first(true).to_bytes()?;
     let pid = shell.pid;
     let codex = || pty_op::Step::stop_if_process(pid, looks_like_codex);
     let from = cold::started(shell);
-    Some(
+    Some(flags.op(
         pty_op::PtyOp::new(OP_NAME)
             .hold_screen(true)
             .step(codex())
@@ -259,7 +259,7 @@ pub(super) fn cold_restore_op(row: &LastThread, model: Option<&str>, shell: Proc
                     .or_drawn_late()
                     .named("first_frame"),
             ),
-    )
+    ))
 }
 
 #[cfg(test)]

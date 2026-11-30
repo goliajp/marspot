@@ -362,6 +362,7 @@ pub(super) fn reclaim_op(
     project_dir: Option<&str>,
     // the model and effort it was running with
     choice: &CliChoice,
+    sid: u64,
 ) -> Option<pty_op::PtyOp> {
     // Same rule as `profile_cycle_op`: a session we cannot name cannot
     // be brought back, and taking claude down without a resume line
@@ -386,7 +387,8 @@ pub(super) fn reclaim_op(
     if let Some(effort) = &choice.effort {
         cmd = cmd.arg("--effort").arg(effort.clone());
     }
-    let line = crate::plugins::handoff::launch_flags::add_for_shell(cmd, shell_pid, crate::plugins::handoff::Agent::Claude, project_dir).to_bytes()?;
+    let flags = crate::plugins::handoff::launch_flags::for_start(Some(sid), crate::plugins::handoff::Agent::Claude, project_dir);
+    let line = flags.append(cmd).to_bytes()?;
     // Reclaiming parks claude and brings it back later. Anything the
     // person had typed and not sent lives in the process being parked,
     // so it is read now and handed back when the new one has painted.
@@ -416,7 +418,7 @@ pub(super) fn reclaim_op(
     if let Some(id) = claude {
         op = op.step(pty_op::Step::terminate(id, libc::SIGTERM).escalate_after(Duration::from_secs(3), libc::SIGKILL));
     }
-    Some(
+    Some(flags.op(
         op.step(pty_op::Step::await_user().named(RECLAIM_PARK_LABEL))
             // Between parking and the user coming back, the session can
             // return by other means — a second wake armed on the same
@@ -440,7 +442,7 @@ pub(super) fn reclaim_op(
             )
             // Their sentence back where they left it.
             .step(pty_op::Step::restore_composer(held)),
-    )
+    ))
 }
 
 /// How much output counts as "it has drawn its first frame".
@@ -481,7 +483,7 @@ mod park_label_tests {
     #[test]
     fn the_park_step_answers_to_its_name() {
         let known = CliChoice { model: Some("claude-opus-5-5".into()), effort: None };
-        let op = reclaim_op("aaaa-bbbb", None, None, 1234, None, &known).expect("a script");
+        let op = reclaim_op("aaaa-bbbb", None, None, 1234, None, &known, 0).expect("a script");
         let at = op.index_of(RECLAIM_PARK_LABEL).expect("the park step is named");
         assert!(at > 0, "the park is not the first step; it follows the teardown");
         assert_eq!(op.index_of("no-such-step"), None, "and the lookup can fail");

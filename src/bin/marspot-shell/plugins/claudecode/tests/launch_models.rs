@@ -89,7 +89,7 @@ fn a_dormant_row_without_a_model_wakes_on_a_named_one() {
     record("u7", "/t/u7.jsonl", "claude-opus-5-5");
     let back = dormant_choice(&host, &row(CliChoice { model: None, effort: Some("high".into()) }));
     assert_eq!(back, CliChoice { model: Some("claude-opus-5-5".into()), effort: Some("high".into()) }, "the session's");
-    let op = reclaim_op("u7", Some(p2), None, 4200, None, &back).expect("a wake line");
+    let op = reclaim_op("u7", Some(p2), None, 4200, None, &back, 0).expect("a wake line");
     let line: String = op
         .steps
         .iter()

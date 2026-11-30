@@ -79,6 +79,12 @@ fn pane_control_a_keep_takes_its_agent_s_flags_and_refuses_a_permission_flag() {
     assert_eq!(shown, ["--append-system-prompt-file", "/p/cto.md", "--add-dir", "/w/a", "--add-dir", "/w/b"]);
     assert_eq!(launch_flags::of(5401, Agent::Claude), words("--append-system-prompt-file /p/cto.md --add-dir /w/a --add-dir /w/b"));
     assert!(launch_flags::of(5401, Agent::Codex).is_empty());
+    // the MCP config marspot adds to every claude it starts is its own
+    let own = _sandbox.path().join("claude-mcp.json").display().to_string();
+    let v = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..with(AgentKind::Claude, &format!("--mcp-config {own} --add-dir /w/c")) }).unwrap();
+    let shown: Vec<&str> = v.get("flags").unwrap().arr().iter().filter_map(Value::str).collect();
+    assert_eq!(shown, ["--add-dir", "/w/c"]);
+    assert_eq!(launch_flags::of(5401, Agent::Claude), words("--add-dir /w/c"));
 }
 
 #[test]

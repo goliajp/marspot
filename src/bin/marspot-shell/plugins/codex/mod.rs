@@ -341,6 +341,7 @@ impl Plugin for CodexPlugin {
                 self.panes.insert(
                     sid,
                     PaneCodex {
+                        sid,
                         codex: id,
                         shell_pid: shell,
                         profile,

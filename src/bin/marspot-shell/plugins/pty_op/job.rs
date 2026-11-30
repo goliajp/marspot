@@ -30,7 +30,7 @@ impl Job {
     pub(crate) fn poll(&self) -> Option<Result<(), String>> {
         self.result.lock().unwrap().as_ref().map(|r| r.as_ref().map(|_| ()).map_err(Clone::clone))
     }
-    pub(super) fn text(&self) -> Option<String> {
+    pub(crate) fn text(&self) -> Option<String> {
         self.result.lock().unwrap().as_ref().and_then(|r| r.as_ref().ok().cloned().flatten())
     }
     pub(super) fn note(&self) -> Option<&str> {

@@ -93,6 +93,7 @@ fn pane_control_every_request_round_trips() {
         Op::Keep(KeepArgs { flags: None, target: "x".into(), off: false, agent: Some(AgentKind::Kimi), profile: Some(2), model: Some("kimi-code/k3".into()) }),
         Op::Keep(KeepArgs { flags: None, target: "x".into(), off: true, agent: None, profile: None, model: None }),
         Op::Keep(KeepArgs { flags: Some(vec!["--append-system-prompt-file".into(), "/p/x.md".into()]), target: "x".into(), off: false, agent: None, profile: None, model: None }),
+        Op::Keep(KeepArgs { flags: Some(vec!["--append-system-prompt".into(), "be brief.\n\tit's \\ fine".into()]), target: "x".into(), off: false, agent: None, profile: None, model: None }),
         Op::Audit { limit: 7 },
         Op::HelperList { all: true },
         Op::HelperStop(HelperStop::All),

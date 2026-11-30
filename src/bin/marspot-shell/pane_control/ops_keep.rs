@@ -67,12 +67,13 @@ pub(super) fn keep(conn: &mut Conn, ctx: &Ctx, a: &KeepArgs) -> Result<Value, Re
     });
     audit(conn, ctx, "pane.keep", sid, Some(row.agent.as_bytes().to_vec()), false, out.as_ref().map_or_else(|r| r.code.as_str(), |_| "kept"));
     out?;
-    if let Some(words) = given {
-        crate::plugins::handoff::launch_flags::give(sid, kind, words);
+    if let Some(words) = &given {
+        crate::plugins::handoff::launch_flags::give(sid, kind, words.clone());
     }
     changed();
     let mut v = answer(sid, &row, &names::full_name_or_entry(sid, &ctx.obs), true);
-    let flags = crate::plugins::handoff::launch_flags::of(sid, kind);
+    // what was given, or what the pane keeps if the table is in memory
+    let flags = given.or_else(|| crate::plugins::handoff::launch_flags::of_now(sid, kind)).unwrap_or_default();
     v.set("flags", Value::Arr(flags.into_iter().map(Value::from).collect()));
     Ok(v)
 }

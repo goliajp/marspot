@@ -167,6 +167,8 @@ pub enum StepKind {
     Untouched { since: SystemTime, until: SystemTime },
     /// Type bytes into the pane's PTY, verbatim.
     Send(Vec<u8>),
+    /// [`StepKind::Send`] of the text a job made (`send.rs`).
+    SendJob { job: Arc<Job>, unready: Vec<u8> },
     /// Deliver text as a paste — mode-aware, and safe for text with
     /// newlines in it.  This is the one that carries a message to
     /// whatever is running in the pane.
@@ -1118,34 +1120,8 @@ impl OpRunner {
                 self.deliver(host, step.label, &text);
                 true
             }
-            StepKind::Send(bytes) => {
-                if bytes.len() > MAX_PAYLOAD {
-                    self.finish(
-                        host,
-                        OpOutcome::Failed {
-                            step: self.at,
-                            label: step.label,
-                            err: format!("{} B exceeds the {MAX_PAYLOAD} B cap", bytes.len()),
-                        },
-                    );
-                    return true;
-                }
-                // Where to start reading for what the line produces.
-                // Taken here rather than when a later step first runs,
-                // because a program that starts quickly can take the
-                // terminal in the gap between the two -- and a step
-                // that only looks at bytes written after itself then
-                // sees nothing and concludes the pane never drew.
-                // Measured end to end: the stand-in painted at :31 and
-                // `await_tui_ready` began at :32, waited thirty
-                // seconds and gave up on a pane that was already
-                // showing a full screen.
-                self.sent_len = Some(self.env.output_len(sid));
-                if let Err(err) = self.type_into(host, Typed::Bytes(&bytes)) {
-                    self.finish(host, OpOutcome::Failed { step: self.at, label: step.label, err });
-                }
-                true
-            }
+            StepKind::Send(ref bytes) => self.send(host, &step, bytes.clone()),
+            StepKind::SendJob { ref job, ref unready } => self.send_job(host, &step, job, unready.clone()),
             StepKind::AwaitTuiReady { from_len } => {
                 let now = self.env.output_len(sid);
                 let base = match from_len {
@@ -1643,6 +1619,7 @@ impl PaneSession for OpRunner {
 pub mod front;
 mod job;
 pub use job::Job;
+mod send;
 mod quiet;
 #[cfg(test)]
 use quiet::composer_on_screen;

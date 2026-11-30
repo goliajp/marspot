@@ -93,7 +93,7 @@ fn world(mode: AgentAllocation, argv: &[&str], bound: bool, shared: bool) -> Wor
     marspot::settings::set_for_test(s);
     let mut plugin = CodexPlugin::new();
     let argv = Some(argv.iter().map(|a| a.to_string()).collect());
-    plugin.panes.insert(SID, PaneCodex { codex: CODEX, shell_pid: i32::MAX, profile: Some(2), argv });
+    plugin.panes.insert(SID, PaneCodex { sid: SID, codex: CODEX, shell_pid: i32::MAX, profile: Some(2), argv });
     let mut views = HashMap::new();
     if bound {
         let h = home.path().join(".codex-profile-2");

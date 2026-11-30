@@ -86,6 +86,7 @@ pub struct PtyCommand {
 enum Arg {
     Bare(String),
     Quoted(String),
+    Text(String),
 }
 
 impl PtyCommand {
@@ -115,6 +116,15 @@ impl PtyCommand {
     /// narrower proof.
     pub fn quoted_arg(mut self, a: impl Into<String>) -> Self {
         self.args.push(Arg::Quoted(a.into()));
+        self
+    }
+
+    /// An argument taken whole whatever it holds: single-quoted, a
+    /// single quote in it written `'\''`; one with a newline, a tab or
+    /// another control character in `$'…'`, so the shell's line editor
+    /// is never typed a return or a completion key.
+    pub fn text_arg(mut self, a: impl Into<String>) -> Self {
+        self.args.push(Arg::Text(a.into()));
         self
     }
 
@@ -215,6 +225,10 @@ impl PtyCommand {
                     line.push_str(q);
                     line.push('\'');
                 }
+                Arg::Text(t) => {
+                    line.push(' ');
+                    text(&mut line, t);
+                }
             }
         }
         if self.dir.is_some() {
@@ -223,6 +237,32 @@ impl PtyCommand {
         line.push('\r');
         Some(line.into_bytes())
     }
+}
+
+fn text(line: &mut String, t: &str) {
+    if !t.chars().any(char::is_control) {
+        line.push('\'');
+        line.push_str(&t.replace('\'', "'\\''"));
+        line.push('\'');
+        return;
+    }
+    line.push_str("$'");
+    for ch in t.chars() {
+        match ch {
+            '\\' => line.push_str("\\\\"),
+            '\'' => line.push_str("\\'"),
+            '\n' => line.push_str("\\n"),
+            '\t' => line.push_str("\\t"),
+            '\r' => line.push_str("\\r"),
+            c if c.is_control() => {
+                for b in c.encode_utf8(&mut [0; 4]).bytes() {
+                    line.push_str(&format!("\\x{b:02x}"));
+                }
+            }
+            c => line.push(c),
+        }
+    }
+    line.push('\'');
 }
 
 /// A value that survives being wrapped in single quotes.
