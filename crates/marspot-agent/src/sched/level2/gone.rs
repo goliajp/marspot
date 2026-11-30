@@ -65,7 +65,14 @@ pub fn crossing(standing: &Standing, input: &Input, now: i64, until: i64) -> Opt
     }
     let half = span / 2;
     // a window the pass placed at its own moment opened after the pass
-    // ended what it had to: the next pass ends it if it has to
+    // ended what it had to: the next pass ends it if it has to.  That
+    // pass, unless a search is due, works out the same plan as here
+    // (`pass::timed`, same kept switches) and `Standing::end` cancels
+    // with the same `gone`, so each pass asked for a second later ends a
+    // switch.  A search in between (no kept switches) may keep one; the
+    // pass after it is a re-time again, as searches come no oftener than
+    // `trigger::EVERY_S` but on a refusal or a closed account, so passes
+    // a second apart end within the committed switches' count
     let Some(a) = gains_at(standing, input, now, 0, &sids).filter(|a| !a.iter().any(|x| gone(x.0, x.1, x.2))) else {
         return Some(now + 1);
     };
