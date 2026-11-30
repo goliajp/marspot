@@ -16,7 +16,7 @@ use super::allocation_budget;
 /// Days of files kept, today included.
 pub(in crate::plugins) const KEEP_DAYS: i64 = 15;
 
-pub(in crate::plugins) const DAY: i64 = 86_400;
+pub(in crate::plugins) const DAY: i64 = marspot_agent::sched::drive::clock::DAY_S;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(in crate::plugins) struct Event {

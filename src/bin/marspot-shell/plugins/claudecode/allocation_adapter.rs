@@ -72,7 +72,7 @@ impl Last {
 }
 
 /// The span the resting-move limit counts over.
-pub(super) const WEEK_S: i64 = 7 * DAY;
+pub(super) const WEEK_S: i64 = marspot_agent::sched::drive::clock::WEEK_S;
 
 /// Use read, not yet written: since when, and tokens per model and reply-time cell.
 type Pending = (i64, Vec<(String, i64, Tokens)>);
