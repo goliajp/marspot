@@ -17,8 +17,9 @@ fn counts(a: &Allocation) -> (usize, usize) {
     (a.band_moves.len(), a.last.get(&1).map_or(0, |l| l.rest_moves.len()))
 }
 
-/// Live, every switch made counts against the fleet's day, whatever made
-/// it; a person's own by the badge does not.
+/// Live, every switch the scheduler chooses counts against the fleet's
+/// day; a forced move off an out account and a person's own by the badge
+/// do not.
 #[test]
 fn allocation_caps_every_switch_made_counts_against_the_day() {
     let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-day-{}", std::process::id()));
@@ -30,7 +31,7 @@ fn allocation_caps_every_switch_made_counts_against_the_day() {
     let mut a = Allocation::new(dir.clone());
     a.set_live(true, NOW);
     a.rebuild(NOW);
-    assert_eq!(a.day_moves.len(), 6);
+    assert_eq!(a.day_moves.len(), 5);
     fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -68,5 +69,27 @@ fn allocation_caps_count_would_moves_in_a_dry_run_and_moves_made_live() {
     again.set_live(true, NOW + 30);
     again.rebuild(NOW + 30);
     assert_eq!(counts(&again), (1, 2));
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Eight forced moves off accounts that ran out earlier in the day leave
+/// the day's allowance for a move that saves lapsing quota untouched.
+#[test]
+fn allocation_caps_a_morning_of_out_moves_leaves_room_for_a_waste_move() {
+    let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-out-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let mut main = EventLog::new(dir.clone());
+    for k in 0..8 {
+        main.append(&ev(NOW - 30_000 + k, "moved", "from=P1 why=out")).unwrap();
+    }
+    for k in 0..4 {
+        main.append(&ev(NOW - 20_000 + k, "moved", "from=P3 why=waste here=3")).unwrap();
+    }
+    let mut a = Allocation::new(dir.clone());
+    a.set_live(true, NOW);
+    a.rebuild(NOW);
+    assert_eq!(a.day_moves.len(), 4, "only the chosen moves count");
+    let (_, left) = a.hand_over(None, &[], 16);
+    assert!(left.rest_ok(), "a waste move still fits the day: {left:?}");
     fs::remove_dir_all(&dir).unwrap();
 }

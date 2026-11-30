@@ -7,16 +7,18 @@ Per-layer version numbers live in `version-vector.toml`.
 ## 0.22.2
 
 - The limit on how many times a day Marspot moves your Claude panes
-  between accounts now counts every move it makes: moves to save quota
-  that would lapse, moves off an account that is running short or has
-  stopped answering, a helper's move and a planned switch. Before, only
-  the first kind counted, so a day could hold more moves than the limit
-  says. When one move of the day is left and several are due at once,
-  for example a planned switch and a move to save quota, Marspot now
-  makes one of them and the others wait for the next day; before, it
-  could make two. A move you make yourself with the badge still does not
-  count, and neither does a move Marspot holds back, for example while
-  you are working in that pane.
+  between accounts now counts every move it chooses to make: moves to
+  save quota that would lapse, moves off an account that is running
+  short, a helper's move and a planned switch. Before, only the first
+  kind counted, so a day could hold more moves than the limit says.
+  When one move of the day is left and several are due at once, for
+  example a planned switch and a move to save quota, Marspot now makes
+  one of them and the others wait for the next day; before, it could
+  make two. A move off an account that has stopped answering is forced
+  and does not count, so a morning of such moves no longer stops Marspot
+  from using an account's quota before it renews. A move you make
+  yourself with the badge does not count either, nor does a move
+  Marspot holds back, for example while you are working in that pane.
 - Marspot counts all of a Claude pane's usage again while the pane waits
   for its background agents. A session that wrote nothing for a while
   could drop out of the files Marspot read, and the usage its agents
