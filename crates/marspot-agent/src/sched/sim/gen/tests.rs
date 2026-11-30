@@ -150,6 +150,25 @@ fn sim_generate_is_the_same_for_the_same_world_and_seed() {
 }
 
 #[test]
+fn sim_attendance_draws_move_no_other_line_and_growth_compounds_weekly() {
+    let fit1 = fit(&trace(2, 3, 72)).unwrap();
+    let base = world("base").unwrap();
+    let mut fit2 = fit1.clone();
+    fit2.groups[0].attend = [1.0; 24];
+    let not_attend = |f: &Fit| generate(f, base, 5, 2).into_iter().filter(|l| !l.1.contains("\tattend\t")).collect::<Vec<_>>();
+    assert_eq!(not_attend(&fit1), not_attend(&fit2));
+    let mut grown = fit1.clone();
+    grown.growth = 0.5;
+    let week_pts = |f: &Fit, w: i64| {
+        let text: String = generate(f, base, 5, 2).into_iter().map(|l| l.1).collect();
+        let lo = f.start + w * 7 * 24 * H;
+        records(&text).iter().filter(|r| r.kind == "use" && r.at >= lo && r.at < lo + 7 * 24 * H).map(|r| r.num("pts").unwrap()).sum::<f64>()
+    };
+    assert!((week_pts(&grown, 0) - week_pts(&fit1, 0)).abs() < 1e-3);
+    assert!((week_pts(&grown, 1) - 1.5 * week_pts(&fit1, 1)).abs() < 1e-2 * week_pts(&fit1, 1));
+}
+
+#[test]
 fn sim_generated_lines_are_a_trace_the_fit_reads() {
     let fit1 = fit(&trace(2, 3, 72)).unwrap();
     let text: String = generate(&fit1, world("base").unwrap(), 1, 3).into_iter().map(|l| l.1).collect();

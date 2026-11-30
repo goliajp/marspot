@@ -9,6 +9,7 @@ use super::fit_more::hour_of_day;
 use super::line::Out;
 use super::panes::{HOUR, hour_of};
 use super::rng::Stream;
+use crate::detmath;
 use crate::sched::sim::world::Load;
 
 pub const WEEK: i64 = 7 * 86_400;
@@ -25,13 +26,15 @@ pub struct Run<'a> {
     pub out: Vec<(i64, String)>,
 }
 
-/// A pane to make: its number, birth, lifetime, and whether it was open
-/// before the run started (its first rest is then partly over).
+/// A pane to make: its number, birth, lifetime, whether it was open
+/// before the run started (its first rest is then partly over), and the
+/// stream its attendance is drawn from, apart from its load's.
 pub struct Spawn {
     pub sid: u64,
     pub born: i64,
     pub life: f64,
     pub initial: bool,
+    pub attend: Stream,
 }
 
 impl Run<'_> {
@@ -43,7 +46,7 @@ impl Run<'_> {
         Out::new(at, kind).kv("agent", &g.agent).kv("sid", sid)
     }
 
-    pub fn pane(&mut self, g: &Group, s: &mut Stream, sp: &Spawn) {
+    pub fn pane(&mut self, g: &Group, s: &mut Stream, sp: &mut Spawn) {
         let death = (sp.born + sp.life as i64).min(self.end);
         let phi = match &g.usage {
             Usage::Points { phi, .. } => self.load.phi.or_else(|| phi.draw(s)).unwrap_or(0.0),
@@ -59,7 +62,7 @@ impl Run<'_> {
             }
         }
         self.usage(g, s, sp.sid, phi, &turns);
-        self.attend(g, s, sp.sid, sp.born, death);
+        self.attend(g, &mut sp.attend, sp.sid, sp.born, death);
         if g.agent == "claude" {
             self.context(g, s, sp.sid, &turns);
         }
@@ -84,7 +87,8 @@ impl Run<'_> {
             *hours.entry(hour_of(*c)).or_default() += secs;
         }
         for (h, busy) in hours {
-            let grow = (1.0 + self.growth).powi(((h - self.start) / WEEK) as i32) * self.load.use_scale;
+            let weeks = ((h - self.start) / WEEK) as f64;
+            let grow = detmath::exp(weeks * detmath::ln(1.0 + self.growth)) * self.load.use_scale;
             let hour = draw_hour(&g.usage, s, phi).map(|x| x.map(|v| v * grow));
             let Some(hour) = hour else { continue };
             for (c, secs) in cells.range(h..h + HOUR) {

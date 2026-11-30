@@ -45,9 +45,10 @@ fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: 
     let name = |what: &str, k: usize| format!("pane/{}/{}/{what}{k}", g.agent, g.proj);
     for (k, left) in g.initial_left.iter().enumerate() {
         let mut s = Stream::new(world, seed, &name("i", k));
+        let attend = Stream::new(world, seed, &format!("attend/{}", name("i", k)));
         // still open when the trace ended: open past the run's end
         let life = left.unwrap_or(span + g.lives.draw(&mut s).unwrap_or(0.0) + 1.0);
-        run.pane(g, &mut s, &Spawn { sid: sid0 + k as u64, born: from, life, initial: true });
+        run.pane(g, &mut s, &mut Spawn { sid: sid0 + k as u64, born: from, life, initial: true, attend });
     }
     let mut births = Stream::new(world, seed, &format!("births/{}/{}", g.agent, g.proj));
     let mut k = 0;
@@ -56,11 +57,12 @@ fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: 
         if births.chance(g.births.at(t), STEP as f64) {
             let born = t + (births.uniform() * STEP as f64) as i64;
             let mut s = Stream::new(world, seed, &name("b", k));
+            let attend = Stream::new(world, seed, &format!("attend/{}", name("b", k)));
             let life = g.lives.draw(&mut s).unwrap_or(span + 1.0);
             let sid = sid0 + (g.initial_left.len() + k) as u64;
             k += 1;
             if born < run.end && sid < sid0 + SID_GROUP {
-                run.pane(g, &mut s, &Spawn { sid, born, life, initial: false });
+                run.pane(g, &mut s, &mut Spawn { sid, born, life, initial: false, attend });
             }
         }
         t += STEP;
