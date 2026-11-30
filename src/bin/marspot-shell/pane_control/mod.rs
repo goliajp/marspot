@@ -22,6 +22,7 @@ use std::time::{Duration, Instant, SystemTime};
 use marspot::shell_proto::MsgType;
 use marspot_peer::control::Reject;
 
+pub(crate) mod attend;
 mod audit;
 pub(crate) mod audit_log;
 pub(crate) mod caller;
@@ -125,8 +126,10 @@ pub(crate) struct Hub {
 static HUB: OnceLock<Hub> = OnceLock::new();
 
 /// A key went to the core: the user is typing in the focused pane.  A
-/// relaxed store of a clock reading, the one thing the key path pays.
+/// relaxed add and a relaxed store of a clock reading are all the key
+/// path pays.
 pub(crate) fn key_pressed() {
+    attend::key_pressed();
     if let Some(h) = HUB.get() {
         h.key_pressed();
     }
@@ -225,6 +228,7 @@ impl Hub {
 
     fn keys_go_to(&self, sid: u64) {
         self.typed.focused(sid, self.key_at(), SystemTime::now());
+        attend::focus_moved(sid);
         self.focus.store(sid, Ordering::Relaxed);
     }
 
