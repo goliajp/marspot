@@ -41,6 +41,7 @@ pub struct Report {
     pub gate: crate::gate::Gate,
     pub pane_lines: crate::panes::Lines,
     pub codex: CodexCheck,
+    pub helpers: crate::helper_use::Found,
     pub deleted: Vec<String>,
 }
 
@@ -70,6 +71,8 @@ struct LogSide {
     /// Points per hour of the lines' writes, the hours `alloc_hours` keeps.
     written: Hours,
     sessions: BTreeMap<String, String>,
+    /// Every (pane, session) a Claude pane line named.
+    bound: BTreeSet<(String, String)>,
     codex_used: Vec<Used>,
     claude_used: crate::panes::PaneUsed,
     codex_sessions: Vec<(i64, String, String)>,
@@ -117,8 +120,9 @@ fn log_side(out: &Path) -> LogSide {
                 let session = get(e.detail, "session").map(str::to_string);
                 match (agent, e.kind) {
                     ("claude", "used") => s.claude_used(&e),
-                    ("claude", "bound") => {
+                    ("claude", "bound" | "session") => {
                         if let Some(session) = session {
+                            s.bound.insert((e.sid.to_string(), session.clone()));
                             s.sessions.insert(e.sid.to_string(), session);
                         }
                     }
@@ -243,13 +247,18 @@ pub fn run(cfg: &Config) -> io::Result<Report> {
             fold.file(&p, &mut projects, &mut trace);
         }
     }
-    fold.flush(&mut trace);
     side_facts(cfg, from, &mut trace);
     let side = log_side(&cfg.out);
     rep.codex = codex_facts(cfg, &side, from, &mut trace);
     let files = records::files(&cfg.claude, from);
     let recs = records::read(&files, from, cfg.threads, started + cfg.limit);
     rep.records = (recs.files, recs.bytes, recs.cut);
+    let (found, lines) = crate::panes::matches(&side.claude_used, &recs.replies);
+    // a pane's session is the one its line names or the one its use matched
+    let mut bound = side.bound.clone();
+    bound.extend(found.iter().flat_map(|(sid, hits)| hits.iter().filter(|h| h.exact).map(|h| (sid.clone(), h.session.clone()))));
+    rep.helpers = crate::helper_use::apply(&cfg.state, from, &bound, &recs.replies, &mut fold.cells);
+    fold.flush(&mut trace);
     for r in &recs.refusals {
         trace.add(Line::new(r.at, "refused").kv("src", "records").kv("agent", "claude").kv("session", &r.session).kv("limit", &r.limit));
     }
@@ -262,7 +271,6 @@ pub fn run(cfg: &Config) -> io::Result<Report> {
     rep.vs_records = reconcile::compare(&side.hours, &rec_hours, (from, last));
     let hours = fleet_hours(&cfg.out);
     rep.vs_hours = reconcile::compare(&side.written, &hours, (from, last));
-    let (found, lines) = crate::panes::matches(&side.claude_used, &recs.replies);
     rep.pane_lines = lines;
     rep.gate = crate::gate::judge(&found, &side.pane_hours, &recs.points, &side.older, side.first_cell, &recs.replies);
     write_check(&cfg.out, cfg.now, &rep)?;

@@ -25,6 +25,7 @@ mod collect;
 mod events;
 mod gate;
 mod genload;
+mod helper_use;
 mod panes;
 mod projects;
 mod raw;
