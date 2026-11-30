@@ -75,6 +75,24 @@ fn an_older_core_is_followed_by_pane_focused_and_a_new_core_starts_from_none() {
     assert!(hub.last_input(5).is_some(), "until it does, PaneFocused is followed again");
 }
 
+/// The hour's focus time is the pane's only while the core says keys go
+/// to it: the core says none when the app resigns active.
+#[test]
+fn focus_time_stops_when_the_core_says_keys_go_to_no_pane() {
+    use crate::pane_control::attend;
+    let (hub, _rx) = hub_at(&temp("keyboard-attend"));
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64;
+    assert!(attend::take_hour(now).is_empty(), "names the hour");
+    assert!(hub.take_core_frame(MsgType::KeyboardPane, &encode_keyboard_pane(Some(4))));
+    crate::pane_control::key_pressed();
+    std::thread::sleep(Duration::from_millis(1100));
+    assert!(hub.take_core_frame(MsgType::KeyboardPane, &encode_keyboard_pane(None)));
+    crate::pane_control::key_pressed();
+    std::thread::sleep(Duration::from_millis(1100));
+    let got: Vec<(u64, u64, u64)> = attend::take_hour(now + 3600).iter().map(|a| (a.sid, a.keys, a.focus_s)).collect();
+    assert_eq!(got, [(4, 1, 1)], "a second of focus and one key; nothing after the app resigned");
+}
+
 /// A file dropped on a pane, or the mouse reported to its program, is
 /// that pane's input, wherever the keyboard is.
 #[test]
