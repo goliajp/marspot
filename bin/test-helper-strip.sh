@@ -15,7 +15,8 @@
 #   2. a second helper takes one more row, in one resize, and both are
 #      listed with their names, what they do, how long they have run and
 #      the tokens of one that says; the figures go on by the second;
-#   3. one helper ending resizes nothing;
+#   3. one helper ending gives its row back a moment later, in one
+#      resize;
 #   4. a swap of the core and one of the shell resize nothing, and the
 #      list is there again;
 #   5. the last two stopped: in view for a while longer, and not drawn
@@ -128,8 +129,7 @@ check "the tokens of one that says" wait_strip 30 'Write the notes' '↓ 115.3k 
 echo "════ 3. one ends ════"
 n=$(sizes)
 touch "$SB/end1"
-sleep 25
-check "nothing is resized" test "$(sizes)" = "$n"
+check "its row goes a moment after its end, in one resize" one_resize_to "$n" $(( FULL - 4 )) 10
 check "the others are still listed" strip_has 'Read the log' 'Write the notes'
 
 echo "════ 4. swaps ════"
@@ -158,7 +158,7 @@ sleep 6
 check "the third stops" quiet hc stop "$H3"
 sleep 2
 n=$(sizes)
-check "still there with one at work" test "$(rows_now)" = $(( FULL - 5 ))
+check "still there with one at work" test "$(rows_now)" = $(( FULL - 4 ))
 check "and the second" quiet hc stop "$H2"
 wait_strip 20 'stopped · ' || true
 check "the stopped one is in view" strip_has 'stopped · '
