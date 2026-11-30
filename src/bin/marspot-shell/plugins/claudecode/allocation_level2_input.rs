@@ -16,8 +16,6 @@
 //! length.  The dwell runs from the pane's last change of account,
 //! whoever made it; a pin from the standing plan comes on top.
 
-use std::hash::{Hash, Hasher};
-
 use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level1::{H2, Level1};
 use marspot_agent::sched::level2::standing::Standing;
@@ -120,18 +118,4 @@ pub(super) fn build(a: &Allocation, snap: &Snapshot, view: &View, forecast: Opti
 fn attended(a: &Allocation, snap: &Snapshot, sid: u64, focus: bool, now: i64) -> bool {
     let t = snap.panes.iter().find(|p| p.sid == sid).and_then(|p| p.transcript.as_deref());
     super::allocation_more::attended(focus, t.and_then(|t| a.open_of(t, false, now).prompt_at), now)
-}
-
-/// A digest of what the plan read, in tenths of a point and minutes.
-pub(super) fn digest(b: &Built) -> u64 {
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    let q = |x: f64| (x * 1e3).round() as i64;
-    for a in &b.accounts {
-        (a.q.id, q(a.q.r), q(a.q.f), (a.q.t * 60.0) as i64, a.q.open, q(a.spare)).hash(&mut h);
-    }
-    for p in &b.panes {
-        (p.sid, p.on, q(p.speed[0] * 100.0), q(p.speed[1] * 100.0)).hash(&mut h);
-    }
-    (q(b.young[0] * 100.0), q(b.young[1] * 100.0), q(b.pi)).hash(&mut h);
-    h.finish()
 }

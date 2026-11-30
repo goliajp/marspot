@@ -1,0 +1,58 @@
+//! How a scheduler pass is driven: what one pass reads (`Obs`), what it
+//! decides (`Actions`), and the policies that decide it.  The live
+//! scheduler and the closed loop both drive the planner through this
+//! module, so a change to how a pass runs reaches both.
+//!
+//! `planner` is the level-2 planner as a pass drives it: the speeds
+//! checked against the readings, a full search when a trigger is due
+//! and the standing plan re-timed otherwise, the switches the executor
+//! watches.  `refusals` keeps the refusals a plan is judged by.  Nothing
+//! here reads a file, starts a thread or keeps a clock: a caller passes
+//! the time in, and asks `due` when it next has to.
+
+pub mod planner;
+pub mod refusals;
+pub mod watch;
+
+pub use planner::{Cadence, Planner, Ran};
+pub use refusals::Refusals;
+pub use watch::{Watch, calib_line, digest, watches};
+
+use super::level2::Input;
+
+/// What one pass reads.
+pub struct Obs<'a> {
+    pub now: i64,
+    /// The planner's input, the speeds already scaled by the factor in force.
+    pub input: &'a Input<'a>,
+    /// A pane was refused since the last pass.
+    pub refused: bool,
+    /// A digest of what level 1 is offered.
+    pub offers: u64,
+    /// Panes whose three-hour speed is outside their band.
+    pub outside: &'a [u64],
+    /// The digest a full search records; `None`: the digest of `input`.
+    pub digest: Option<u64>,
+}
+
+/// What one pass decided.
+#[derive(Default)]
+pub struct Actions {
+    /// The committed first switches the executor watches.
+    pub watch: Vec<Watch>,
+    /// Log lines, `(tag, line)`.
+    pub log: Vec<(&'static str, String)>,
+    /// The pass ran a full search.
+    pub searched: bool,
+}
+
+/// A scheduling policy as a pass drives it.
+pub trait Policy {
+    /// One pass at `obs.now`.
+    fn step(&mut self, obs: &Obs<'_>, out: &mut Actions);
+    /// The next moment the policy needs a pass even if nothing happens.
+    fn due(&self) -> Option<i64>;
+}
+
+#[cfg(test)]
+mod tests;

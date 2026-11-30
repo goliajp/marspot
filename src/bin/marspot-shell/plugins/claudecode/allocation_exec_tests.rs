@@ -2,7 +2,7 @@ use std::fs;
 use std::sync::atomic::Ordering;
 
 use marspot_agent::sched::level2::Limits;
-use marspot_agent::sched::level2::exec::{NOTICE_S, TYPED_MAX_S, TYPED_QUIET_S};
+use marspot_agent::sched::level2::exec::{NOTICE_S, TYPED_MAX_S, TYPED_QUIET_S, Watched};
 use marspot_agent::sched::level2::ladder::{Step, Why};
 
 use super::super::allocation_adapter::events_dir;
