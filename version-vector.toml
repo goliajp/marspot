@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1074"  # marspot-term: log rotation and the exec fd listing sort through marspot-sort (smaller binary)
-core    = "0.12.850"  # marspot-term: log rotation and the exec fd listing sort through marspot-sort (smaller binary)
-session = "0.11.513"  # marspot-term: log rotation and the exec fd listing sort through marspot-sort (smaller binary)
+shell   = "0.7.1075"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)
+core    = "0.12.851"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)
+session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)
