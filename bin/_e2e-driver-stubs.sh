@@ -55,6 +55,13 @@ setup() {
   : >"$S/root/bin/test-first.sh"
   [[ $1 != malformed ]] || echo '# e2e-dock-tiles-max: x' >"$S/root/bin/test-first.sh"
   : >"$S/root/bin/test-second.sh"
+  # the real lists check would see every listed suite missing from this copy
+  if [[ $1 == lists ]]; then
+    printf '#!/bin/bash\necho "FAIL: test-new.sh is a window suite in neither"\nexit 1\n'
+  else
+    printf '#!/bin/bash\nexit 0\n'
+  fi >"$S/root/bin/test-e2e-suite-lists.sh"
+  chmod +x "$S/root/bin/test-e2e-suite-lists.sh"
   git -C "$S/root" init -q
   git -C "$S/root" add -A
   git -C "$S/root" -c user.name=t -c user.email=t@localhost commit -qm t

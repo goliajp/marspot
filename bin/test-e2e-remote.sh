@@ -68,6 +68,9 @@ set -euo pipefail
 
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# a window suite in neither list stops the run before anything remote
+BIN="$ROOT/bin" "$ROOT/bin/test-e2e-suite-lists.sh" >&2 \
+  || { echo "bin/test-e2e-suite-lists.sh failed; nothing was started" >&2; exit 2; }
 # shellcheck source=bin/_e2e-suites.sh
 source "$ROOT/bin/_e2e-suites.sh"
 REMOTE_NAME="${REMOTE_NAME:-e2e-marspot}"
