@@ -9,13 +9,15 @@
 //! is the demand the planner plans on, derived from facts; `calib`
 //! checks the pane speeds against what the accounts read; `level1` is
 //! the class plan over the week ahead; `level2` is the pane schedule
-//! over the day ahead and the standing plan across passes.  Nothing
+//! over the day ahead and the standing plan across passes; `drive` is how
+//! a pass drives them, for the live scheduler and the closed loop alike.  Nothing
 //! here reads a file, starts a thread or knows which agent it serves.
 
 pub mod alloc;
 pub mod calib;
 pub mod choose;
 pub mod constrain;
+pub mod drive;
 pub mod forecast;
 pub mod level1;
 pub mod level2;

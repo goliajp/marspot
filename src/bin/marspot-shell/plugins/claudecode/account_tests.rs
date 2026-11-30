@@ -204,7 +204,7 @@ fn summaries(accounts: &[AccountIn], name: &str) -> Vec<String> {
     use crate::plugins::claudecode::allocation_adapter::{Allocation, events_dir};
     use crate::plugins::claudecode::allocation_inputs::{PaneIn, Snapshot};
     use crate::plugins::claudecode::allocation_level1::ClassPlan;
-    use crate::plugins::claudecode::allocation_level2_input::{build, digest};
+    use crate::plugins::claudecode::allocation_level2_input::build;
     use crate::plugins::claudecode::allocation_view::View;
     use marspot_agent::sched::forecast::{self, Facts};
     use marspot_agent::sched::level2::standing::Standing;
@@ -234,7 +234,7 @@ fn summaries(accounts: &[AccountIn], name: &str) -> Vec<String> {
         .map(|lim| {
             let b = build(&a, &snap, &view, Some(&fc), class, &Standing::default(), &lim, None);
             let input = Input { accounts: &b.accounts, panes: &b.panes, young: b.young, window_full: KAPPA_FABLE, pi: b.pi, fleet_left: b.fleet_left, notices_left: lim.notices_per_hour, stale_feed: b.stale_feed, limits: lim };
-            let r = pass::full(&mut Standing::default(), &input, digest(&b), NOW);
+            let r = pass::full(&mut Standing::default(), &input, marspot_agent::sched::drive::digest(&input), NOW);
             format!("{:?}\n{:?}", class.0, r.plan)
         })
         .collect();

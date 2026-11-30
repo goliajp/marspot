@@ -14,15 +14,16 @@
 //! band around their level are handed to the triggers as the shell
 //! hands them; no offers are modelled.  As in the shell, the speeds are
 //! checked against what the accounts read (`calib`) and scaled by the
-//! factor in force.  The feed goes out now and then, and the accounts
-//! are read then as the shell reads them (`Feed`).
+//! factor in force.  The planner is driven by the scheduler's own
+//! driver (`drive`), the one the shell drives it by.  The feed goes out
+//! now and then, and the accounts are read then as the shell reads them
+//! (`Feed`).
 
 use super::loop_world::{P, Policy, RESTS, WEEK, hours, speeds};
-use super::standing::Standing;
-use super::trigger::{Now, Triggers};
 use super::tests::KAPPA;
 use super::*;
 use crate::quota::Quant;
+use crate::sched::drive::{self, Actions, Cadence, Obs, Planner};
 use crate::sched::level1::{self, World};
 
 /// What the policies read of the accounts: each one's week and
@@ -142,63 +143,27 @@ fn buckets() -> Vec<f64> {
     hours().chunks_exact(6).map(|c| c.iter().map(|h| h[0]).sum::<f64>() / 6.0).collect()
 }
 
-/// The planner as the loop drives it: a full search on the hour and
-/// after a refusal, or as the shell drives it, at every reading a full
-/// search when a trigger says one is due, else the standing plan
-/// re-timed.
-#[derive(Default)]
-pub(super) struct Driver {
-    pub st: Standing,
-    tr: Triggers,
-    ended: bool,
-    planned_once: bool,
-    calib: crate::sched::calib::Calib,
-    pub lim: super::Limits,
-    pub pricing: super::loop_price::Pricing,
-}
-
-impl Driver {
-    /// A reading at `now`; `refused`: a pane was refused since the last.
-    pub(super) fn step(&mut self, policy: Policy, read: &Read, panes: &[P], now: i64, refused: bool) {
-        if let Policy::Planner { bias, short, .. } = policy {
-            let q = read.quants();
-            let sp = handed(panes, now, [bias, short]);
-            let asked: Vec<f64> = q.iter().map(|x| panes.iter().zip(&sp).filter(|(p, _)| p.on == x.id).map(|(_, s)| s[0] + s[1]).sum()).collect();
-            self.calib.observe(now, &q, &asked, read.stale_feed());
-        }
-        let f = self.calib.factor();
-        match policy {
-            Policy::Planner { bias, short, shell: true } => self.pass(read, panes, now, [bias, short], f, refused),
-            Policy::Planner { bias, shell: false, .. } if refused || now % 3600 == 0 || !self.planned_once => {
-                let lim = self.lim;
-                self.st.inertia = Some(lim.inertia);
-                with_input(read, panes, now, [bias, bias], f, (lim, self.pricing), |i, _| {
-                    pass::full(&mut self.st, i, now as u64, now);
-                });
-                self.planned_once = true;
-            }
-            _ => {}
-        }
+/// A reading at `now` under `policy`: the planner, through the
+/// scheduler's own driver, as the shell drives it (`shell`: at every
+/// reading a full search when a trigger says one is due, else the
+/// standing plan re-timed) or with a full search on the hour and after a
+/// refusal; `refused`: a pane was refused since the last reading.
+#[allow(clippy::too_many_arguments)] // the loop's state, one by one
+pub(super) fn step(pl: &mut Planner, (lim, pricing): (super::Limits, super::loop_price::Pricing), policy: Policy, read: &Read, panes: &[P], now: i64, refused: bool) {
+    let Policy::Planner { bias, short, shell } = policy else { return };
+    let q = read.quants();
+    let sp = handed(panes, now, [bias, short]);
+    let asked: Vec<f64> = q.iter().map(|x| panes.iter().zip(&sp).filter(|(p, _)| p.on == x.id).map(|(_, s)| s[0] + s[1]).sum()).collect();
+    let (f, _) = pl.calibrate(now, &q, &asked, read.stale_feed());
+    pl.cadence = if shell { Cadence::Triggers } else { Cadence::Hourly };
+    if !pl.wants(now, refused) {
+        return;
     }
-
-    fn pass(&mut self, read: &Read, panes: &[P], now: i64, bias: [f64; 2], f: f64, refused: bool) {
-        self.st.inertia = Some(self.lim.inertia);
-        with_input(read, panes, now, bias, f, (self.lim, self.pricing), |i, outside| {
-            let quants: Vec<_> = i.accounts.iter().map(|x| x.q.clone()).collect();
-            let high: Vec<f64> = i.accounts.iter().map(|x| i.panes.iter().filter(|p| p.on == x.q.id).map(|p| p.high[0] + p.high[1]).sum()).collect();
-            let counted: Vec<u64> = i.panes.iter().map(|p| p.sid).collect();
-            let n = Now { at: now, accounts: &quants, high: &high, counted: &counted, offers: 0, refused, ended: self.ended, outside };
-            let done = match self.tr.due(&n) {
-                Some(_) => {
-                    let r = pass::full(&mut self.st, i, now as u64, now);
-                    self.tr.searched(&n, &r.plan.empty.iter().map(|e| e[1]).collect::<Vec<_>>(), r.plan.cuts.get(1).copied().unwrap_or(1.0));
-                    Some(r)
-                }
-                None => pass::retime(&mut self.st, i, now),
-            };
-            self.ended = done.is_some_and(|r| !r.ended.cancelled.is_empty() || !r.ended.missed.is_empty());
-        });
-    }
+    let b = if shell { [bias, short] } else { [bias, bias] };
+    with_input(read, panes, now, b, f, (lim, pricing), |i, outside| {
+        let obs = Obs { now, input: i, refused, offers: 0, outside, digest: Some(now as u64) };
+        drive::Policy::step(pl, &obs, &mut Actions::default());
+    });
 }
 
 /// The pane band the shell uses without a forecast: `[restricted, plain]`.

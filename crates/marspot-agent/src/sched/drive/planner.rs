@@ -1,0 +1,169 @@
+//! The level-2 planner as a pass drives it.
+//!
+//! Each pass checks the pane speeds against what the accounts read
+//! (`calibrate`, the factor in force scales the speeds the caller hands
+//! in), then runs a full search or re-times the standing plan (`pass`):
+//! as the live scheduler does, a full search when a trigger is due
+//! (`Cadence::Triggers`), or a full search on the hour, after a refusal
+//! and on the first pass (`Cadence::Hourly`, the closed loop's plain
+//! planner).  The switches the executor watches and the committed
+//! switches a pass ended come out as log lines and watches.
+
+use crate::quota::Quant;
+use crate::sched::calib::Calib;
+use crate::sched::level2::exec::Deadlines;
+use crate::sched::level2::pass::{self, Pass};
+use crate::sched::level2::standing::Standing;
+use crate::sched::level2::trigger::{Now, Triggers, Why};
+use crate::sched::level2::{Input, Pane};
+
+use super::watch::{Watch, calib_line, digest, watches};
+use super::{Actions, Obs, Policy};
+
+/// The executor watches at most this many switches.
+pub const WATCH_CAP: usize = 64;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Cadence {
+    #[default]
+    Triggers,
+    Hourly,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Planner {
+    pub cadence: Cadence,
+    pub standing: Standing,
+    triggers: Triggers,
+    calib: Calib,
+    /// The committed switches' deadlines the executor holds.
+    pub deadlines: Deadlines,
+    /// The last pass ended a committed switch.
+    ended_last: bool,
+    pub(super) planned_once: bool,
+    /// The last pass, and what each account read at it, by id.
+    pub(super) at: i64,
+    read: Vec<(u8, f64)>,
+}
+
+/// One pass: why it searched, if it did, the standing plan's id before
+/// it, and what it planned (`None`: nothing to re-time).
+pub struct Ran {
+    pub due: Option<Why>,
+    pub prev: u64,
+    pub done: Option<Pass>,
+}
+
+impl Planner {
+    /// Checks the speeds asked of each account (`asked`, by `quants`'
+    /// order) against what the accounts read; the factor in force, and
+    /// the `sched.calib` line when a window closes with a ratio or while
+    /// a factor other than 1 is in force.
+    pub fn calibrate(&mut self, now: i64, quants: &[Quant], asked: &[f64], stale_feed: bool) -> (f64, Option<String>) {
+        let closed = self.calib.observe(now, quants, asked, stale_feed);
+        let f = self.calib.factor();
+        let line = (closed && (self.calib.closed.ratio.is_some() || f != 1.0)).then(|| calib_line(&self.calib.closed, f));
+        (f, line)
+    }
+
+    /// A pass at `now` has something to do: always as the shell drives
+    /// the planner; on the hour, after a refusal or the first time, hourly.
+    pub fn wants(&self, now: i64, refused: bool) -> bool {
+        self.cadence == Cadence::Triggers || refused || now % 3600 == 0 || !self.planned_once
+    }
+
+    /// One pass on `obs`.
+    pub fn pass(&mut self, obs: &Obs) -> Ran {
+        let (i, now) = (obs.input, obs.now);
+        self.standing.inertia = Some(i.limits.inertia);
+        let prev = self.standing.id;
+        self.at = now;
+        self.read = i.accounts.iter().map(|x| (x.q.id, x.q.r)).collect();
+        let d = || obs.digest.unwrap_or_else(|| digest(i));
+        if self.cadence == Cadence::Hourly {
+            if !self.wants(now, obs.refused) {
+                return Ran { due: None, prev, done: None };
+            }
+            self.planned_once = true;
+            let r = pass::full(&mut self.standing, i, d(), now);
+            return Ran { due: Some(Why::First), prev, done: Some(r) };
+        }
+        let quants: Vec<_> = i.accounts.iter().map(|x| x.q.clone()).collect();
+        let high: Vec<f64> = i.accounts.iter().map(|x| i.panes.iter().filter(|p| p.on == x.q.id).map(|p| p.high[0] + p.high[1]).sum()).collect();
+        let mut counted: Vec<u64> = i.panes.iter().map(|p| p.sid).collect();
+        marspot_sort::all(&mut counted);
+        let n = Now { at: now, accounts: &quants, high: &high, counted: &counted, offers: obs.offers, refused: obs.refused, ended: self.ended_last, outside: obs.outside };
+        let due = self.triggers.due(&n);
+        let done = match due {
+            Some(_) => {
+                let r = pass::full(&mut self.standing, i, d(), now);
+                self.triggers.searched(&n, &r.plan.empty.iter().map(|e| e[1]).collect::<Vec<_>>(), r.plan.cuts.get(1).copied().unwrap_or(1.0));
+                Some(r)
+            }
+            None => pass::retime(&mut self.standing, i, now),
+        };
+        self.ended_last = done.as_ref().is_some_and(|r| !r.ended.cancelled.is_empty() || !r.ended.missed.is_empty());
+        Ran { due, prev, done }
+    }
+
+    /// The switches the executor watches after `ran`; deadlines that
+    /// passed are dropped.
+    pub fn watch(&mut self, ran: &Ran, input: &Input, now: i64, log: &mut Vec<(&'static str, String)>) -> Vec<Watch> {
+        match &ran.done {
+            Some(r) => watches(&r.plan, input, &r.ended, now, WATCH_CAP, &mut self.deadlines, log),
+            None => {
+                self.deadlines.passed();
+                Vec::new()
+            }
+        }
+    }
+
+    /// The committed switches `ran` cancelled or found missed.
+    pub fn ended_lines(ran: &Ran, log: &mut Vec<(&'static str, String)>) {
+        let Some(r) = &ran.done else { return };
+        for (sid, why) in &r.ended.cancelled {
+            log.push(("sched.plan.ended", format!("sid={sid} cancelled why={}", why.replace(' ', "_"))));
+        }
+        for sid in &r.ended.missed {
+            log.push(("sched.plan.ended", format!("sid={sid} missed")));
+        }
+    }
+}
+
+/// Each pane's speeds scaled by the calibration factor `f`.
+pub fn scale(panes: &mut [Pane], f: f64) {
+    for p in panes {
+        p.speed = p.speed.map(|x| x * f);
+        p.high = p.high.map(|x| x * f);
+        p.lost_work *= f;
+    }
+}
+
+impl Policy for Planner {
+    fn step(&mut self, obs: &Obs<'_>, out: &mut Actions) {
+        let ran = self.pass(obs);
+        out.searched = ran.due.is_some();
+        out.watch = self.watch(&ran, obs.input, obs.now, &mut out.log);
+        Self::ended_lines(&ran, &mut out.log);
+    }
+
+    /// The next moment a pass would do more than re-time the standing
+    /// plan with nothing else changed: the pass right after one that
+    /// ended a committed switch, a committed switch's window opening or
+    /// closing, the triggers' own moments (`Triggers::wakes`); the next
+    /// hour for the hourly planner.  A caller that passes at events and
+    /// at these moments searches at the same moments and logs the same
+    /// lines as one passing every few seconds; its watch list may differ.
+    fn due(&self) -> Option<i64> {
+        if self.cadence == Cadence::Hourly {
+            return Some(self.at - self.at.rem_euclid(3600) + 3600);
+        }
+        if self.ended_last {
+            return Some(self.at + 1);
+        }
+        // a deadline the last pass re-timed to its own moment is missed by the next
+        let dead = self.standing.switches.iter().filter(|s| s.dead_at >= self.at).map(|s| s.dead_at.max(self.at + 1));
+        let switches = self.standing.switches.iter().map(|s| s.open_at).chain(dead);
+        switches.chain(self.triggers.wakes(&self.read)).filter(|t| *t > self.at).min()
+    }
+}

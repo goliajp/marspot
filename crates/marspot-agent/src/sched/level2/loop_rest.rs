@@ -1,9 +1,10 @@
 //! What happens to a pane of the closed loop at a rest and at a
 //! refusal, under each policy, and what each switch costs.
 
-use super::loop_plan::{Driver, Read};
+use super::loop_plan::Read;
 use super::loop_price::{self, Pricing};
 use super::loop_world::{P, Policy, WEEK, Week, speeds};
+use super::standing::Standing;
 use super::tests::KAPPA;
 use crate::quota::choose::{MUST_LAST_H, Mover};
 use crate::quota::replay::Kind as Decision;
@@ -60,8 +61,9 @@ pub(super) fn refuse(read: &Read, panes: &mut [P], k: usize, now: i64, pricing: 
     }
 }
 
-pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Policy, drv: &Driver, w: &mut Week) {
-    let (st, dwell_h) = (&drv.st, drv.lim.dwell_h);
+/// `st`: the planner's standing plan, `dwell_h` its stay.
+#[allow(clippy::too_many_arguments)] // the loop's state, one by one
+pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Policy, (st, dwell_h, pricing): (&Standing, f64, Pricing), w: &mut Week) {
     match policy {
         Policy::Today { bias } => {
             let q = read.quants();
@@ -83,7 +85,7 @@ pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Pol
             let day = panes.iter().flat_map(|x| x.planned.iter()).filter(|at| now - **at < 86_400).count();
             if let Some((to, _)) = waste::decide(&q, &l, mover(p, now, bias), p.on, Some(KAPPA), &kind, day, &PARAMS) {
                 panes[k].planned.push(now);
-                switch(panes, k, to, now, drv.pricing, w);
+                switch(panes, k, to, now, pricing, w);
             }
         }
         Policy::Planner { .. } => {
@@ -96,7 +98,7 @@ pub(super) fn rest(read: &Read, panes: &mut [P], k: usize, now: i64, policy: Pol
                 w.short_stay += 1;
             }
             panes[k].planned.push(now);
-            switch(panes, k, s.to, now, drv.pricing, w);
+            switch(panes, k, s.to, now, pricing, w);
         }
     }
 }

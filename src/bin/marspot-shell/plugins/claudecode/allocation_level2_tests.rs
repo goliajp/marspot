@@ -4,6 +4,7 @@ use super::super::allocation_level1::ClassPlan;
 use super::super::allocation_more::Hold;
 use super::*;
 use marspot_agent::sched::forecast::{self, Facts};
+use marspot_agent::sched::level2::standing::Standing;
 use std::fs;
 
 const NOW: i64 = 1_795_716_000;
@@ -237,6 +238,6 @@ fn allocation_level2_a_pane_whose_switch_the_pass_ended_is_not_watched() {
     assert!(st.pinned_h(10, at).is_some());
     assert!(r.plan.switches.iter().any(|s| s.sid == 10 && s.order == 0 && s.t_open == 0.0), "the pass plans 10 again at once: {:?}", r.plan.switches);
     let mut log = Vec::new();
-    let w = super::watches(&r.plan, &input(&a), &r.ended, at, &mut Deadlines::default(), &mut log);
+    let w = marspot_agent::sched::drive::watches(&r.plan, &input(&a), &r.ended, at, 64, &mut Deadlines::default(), &mut log);
     assert!(w.iter().all(|w| w.sid != 10), "{w:?}");
 }

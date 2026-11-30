@@ -35,7 +35,7 @@
 //! account with nothing left reads empty.  Now and then the feed goes
 //! out and both read the accounts as the shell does then.
 
-use super::loop_plan::{Driver, Feed, Read};
+use super::loop_plan::{Feed, Read, step as drive};
 use super::loop_credits::Credits;
 use super::loop_gauge::Gauge;
 use super::loop_kinds::{Desk, Kind, World};
@@ -204,9 +204,7 @@ pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: 
     let ctx = loop_price::starts(seed, 8, pricing);
     let mut panes = panes(&ctx, world);
     let mut w = Week::default();
-    let mut drv = Driver::default();
-    drv.lim = lim;
-    drv.pricing = pricing;
+    let mut planner = crate::sched::drive::Planner::default();
     let mut feed = Feed::new(seed);
     let steps = (2 * WEEK / STEP) as usize;
     let mut side = Side { desk: world.attended.then(|| Desk::new(seed)), credits: world.credits.then(|| Credits::new(seed)), gauge: Gauge::new(steps) };
@@ -234,10 +232,10 @@ pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: 
             *e = [READ_ERR * (2.0 * noise.next() - 1.0), READ_ERR * (2.0 * noise.next() - 1.0)];
         }
         feed.step(&acc, &err, &panes, now, STEP);
-        drv.step(policy, &Read { acc: &acc, err: &err, feed: &feed, now }, &panes, now, false);
+        drive(&mut planner, (lim, pricing), policy, &Read { acc: &acc, err: &err, feed: &feed, now }, &panes, now, false);
         for (k, rate) in RESTS.iter().enumerate().take(panes.len()) {
             if rng.next() < 1.0 - crate::detmath::exp(-rate / 12.0) {
-                rest(&Read { acc: &acc, err: &err, feed: &feed, now }, &mut panes, k, now, policy, &drv, &mut w);
+                rest(&Read { acc: &acc, err: &err, feed: &feed, now }, &mut panes, k, now, policy, (&planner.standing, lim.dwell_h, pricing), &mut w);
             }
         }
         let (refused, short) = serve(&mut acc, &mut panes, [demand[0] * world.scale[0], demand[1] * world.scale[1]], now, pricing, &mut w);
@@ -256,7 +254,7 @@ pub(super) fn run_world(seed: u64, policy: Policy, lim: super::Limits, pricing: 
             }
         }
         if refused {
-            drv.step(policy, &Read { acc: &acc, err: &err, feed: &feed, now }, &panes, now, true);
+            drive(&mut planner, (lim, pricing), policy, &Read { acc: &acc, err: &err, feed: &feed, now }, &panes, now, true);
         }
     }
     side.gauge.finish(&mut w);

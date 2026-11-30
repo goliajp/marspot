@@ -9,7 +9,7 @@
 //! A pane's use is written as the tokens each model used, never as
 //! weeks: a token's price is derived again on every read.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use super::allocation_events::{DAY, Event, EventLog, KEEP_DAYS, Tail, bind_words};
@@ -22,8 +22,7 @@ use crate::plugins::allocation::notice::Told;
 use crate::plugins::allocation::rest::MOVES_PER_WEEK;
 use crate::plugins::allocation::speed::{PaneUse, Slope, WINDOW_S};
 
-/// A pane's use is written at most this often, summed per model and
-/// cell.
+/// A pane's use is written at most this often, summed per model and cell.
 pub(super) const USED_EVERY_S: i64 = 300;
 
 /// (model, cell) sums remembered per pane between two writes.
@@ -44,8 +43,7 @@ pub(super) struct Last {
     pub refused_at: Option<i64>,
     pub marked_at: Option<i64>,
     pub would: Option<u8>,
-    /// The accounts a would-move of this stretch on `profile` went to,
-    /// one bit per profile number below 64.
+    /// The accounts a would-move of this stretch on `profile` went to, a bit per profile < 64.
     pub would_seen: u64,
     /// When its resting would-moves were written in the last week,
     /// oldest first; no more than the weekly limit are needed.
@@ -76,8 +74,7 @@ impl Last {
 /// The span the resting-move limit counts over.
 pub(super) const WEEK_S: i64 = 7 * DAY;
 
-/// Use read but not yet written: since when, and the tokens per model
-/// and cell of the replies' own times.
+/// Use read, not yet written: since when, and tokens per model and reply-time cell.
 type Pending = (i64, Vec<(String, i64, Tokens)>);
 
 pub(super) struct Allocation {
@@ -86,8 +83,8 @@ pub(super) struct Allocation {
     pub(super) used: HashMap<u64, PaneUse>,
     pending: HashMap<u64, Pending>,
     readers: Readers,
-    /// Per profile: the week's and Fable's readings.
-    pub(super) slopes: HashMap<u8, (Slope, Slope)>,
+    /// By profile, ordered: the Fable slope sums them, and a hash order changes its last bits.
+    pub(super) slopes: BTreeMap<u8, (Slope, Slope)>,
     pub(super) told: Told,
     /// Plan-following moves of the last hour, counted as `allocation_caps` says.
     pub(super) band_moves: VecDeque<i64>,
@@ -129,7 +126,7 @@ impl Allocation {
             used: HashMap::new(),
             pending: HashMap::new(),
             readers: Readers::default(),
-            slopes: HashMap::new(),
+            slopes: BTreeMap::new(),
             told: Told::default(),
             band_moves: VecDeque::new(),
             day_moves: VecDeque::new(),

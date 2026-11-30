@@ -51,7 +51,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
 use marspot_agent::sched::level2::evidence::Pending as Held;
-use marspot_agent::sched::level2::exec::{self, Watched};
+use marspot_agent::sched::level2::exec;
 use marspot_agent::sched::level2::exec_gate::Done;
 use marspot_agent::sched::level2::ladder::{Change, LADDER_MAX, Ladder, Step};
 use marspot_agent::sched::level2::Limits;
@@ -93,13 +93,7 @@ pub(super) const CAP: usize = 64;
 const DAY_S: i64 = 86_400;
 
 /// One committed switch whose window the last pass left open.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Watch {
-    pub sid: u64,
-    pub from: u8,
-    pub to: u8,
-    pub w: Watched,
-}
+pub(super) use marspot_agent::sched::drive::Watch;
 
 /// A switch for the main thread to make; `noticed_at`: when the notice
 /// the session received went out.
