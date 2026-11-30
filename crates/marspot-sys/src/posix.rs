@@ -74,6 +74,7 @@ unsafe extern "C" {
     pub fn pwritev(fd: c_int, iov: *const iovec, iovcnt: c_int, offset: off_t) -> ssize_t;
     pub fn close(fd: c_int) -> c_int;
     pub fn dup(fd: c_int) -> c_int;
+    pub fn dup2(src: c_int, dst: c_int) -> c_int;
     pub fn pipe(fds: *mut c_int) -> c_int;
     // variadic in C: the third argument goes where the ABI puts variadic
     // arguments (the stack on arm64 macOS), so these must stay variadic

@@ -60,6 +60,14 @@ pub fn session_shm_name(id: u64) -> CString {
     CString::new(format!("{GRID_PREFIX}{:08x}.{}", state_hash(), base36(id))).expect("no NUL")
 }
 
+/// [`session_shm_name`] for session `id` of the state directory `root`,
+/// for a process that hosts sessions of a directory other than its own.
+pub fn session_shm_name_in(root: &std::path::Path, id: u64) -> CString {
+    let resolved = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let hash = fnv1a(resolved.as_os_str().as_encoded_bytes());
+    CString::new(format!("{GRID_PREFIX}{hash:08x}.{}", base36(id))).expect("no NUL")
+}
+
 fn base36(mut n: u64) -> String {
     let mut digits = Vec::new();
     loop {
@@ -95,6 +103,15 @@ mod tests {
         assert!(name.as_bytes().len() <= 31, "{name:?}");
         assert_eq!(base36(35), "z");
         assert_eq!(base36(36), "10");
+    }
+
+    /// A host names a session's region the way the session's own
+    /// directory does.
+    #[test]
+    fn a_name_for_another_directory_is_the_one_that_directory_gives() {
+        let root = crate::paths::state_root();
+        std::fs::create_dir_all(&root).unwrap();
+        assert_eq!(session_shm_name_in(&root, 77), session_shm_name(77));
     }
 
     #[test]
