@@ -29,6 +29,10 @@ RJ_STARTED=0
 RJ_OFF=0
 RJ_SLEEP=""
 RJ_ENDED=0
+RJ_LEFT=0
+# runner_job's status for a job abandoned on the runner, its own so that
+# a caller tells it from a job's own 124
+RJ_ABANDONED=125
 
 # rj_ssh CMD: CMD on the runner, bounded; the runner's login shell is zsh
 rj_ssh() { ssh -n "${RJ_SSH[@]}" "$HOST" "$1"; }
@@ -106,21 +110,34 @@ rj_follow() {
 
 # the job's group told to stop, while the job has not ended and its group
 # still has its leader (a group gone may be another one's id by now);
-# then its cleanup's output for up to 120 s.  DIR and the PATHs go once
-# the job is seen to have ended: its cleanup runs the scripts in DIR, and
-# the runner's side never started when the lock was not had in time.
-# Otherwise both stay, said
+# then its cleanup's output for up to RJ_END_SECS (120).  DIR and the
+# PATHs go once the job is seen to have ended: its cleanup runs the
+# scripts in DIR, and the runner's side never started when the lock was
+# not had in time.  A job that does not end even then is abandoned:
+# DIR/abandoned lists DIR and the PATHs, which the runner's side removes
+# once it has written its status (removed here when it already has); what
+# is still there is said as left, RJ_LEFT=1
 rj_end_job() {
+  local p list
   rj_ssh "test ! -e $RJ_DIR/job.rc && pg=\$(cat $RJ_DIR/job.pgid 2>/dev/null) \
     && [ \"\$(ps -o pgid= -p \$pg | tr -d ' ')\" = \"\$pg\" ] && kill -TERM -- -\$pg" >/dev/null 2>&1 || true
-  rj_follow 120 || true
+  rj_follow "${RJ_END_SECS:-120}" || true
   if ((RJ_ENDED)); then
     rj_drop
-  else
-    echo "==> the job on $HOST did not end within 120 s of being told to; $RJ_DIR left there"
-    RJ_DIR=""
-    trap - INT TERM HUP
+    return
   fi
+  list="$RJ_DIR ${RJ_ALSO[*]-}"
+  # the marker before the status is read, the runner's side reads them the
+  # other way round: one of the two sees the other's
+  rj_ssh "for p in $list; do echo \$p; done >$RJ_DIR/abandoned.tmp && mv $RJ_DIR/abandoned.tmp $RJ_DIR/abandoned \
+    && if test -e $RJ_DIR/job.rc; then for p in $list; do rm -rf \"\${p:?}\"; done; fi" >/dev/null 2>&1 || true
+  echo "==> the job on $HOST did not end within ${RJ_END_SECS:-120} s of being told to; abandoned, it removes its directories if it ends"
+  for p in $list; do
+    rj_ssh "test -e $p" && echo "left: runner job dir $HOST:$p"
+  done
+  RJ_LEFT=1
+  RJ_DIR=""
+  trap - INT TERM HUP
 }
 
 rj_stop() {
@@ -138,7 +155,8 @@ rj_stop() {
 
 # CMD: words for the runner's shell, quoted as they are to be read there.
 # Its exit status, or 124 when it did not end in time (then stopped as a
-# stop would, rj_end_job)
+# stop would, rj_end_job), or RJ_ABANDONED when it did not end even then
+# and was left on the runner
 runner_job() {
   local secs=$1 rc=0
   shift
@@ -157,6 +175,7 @@ runner_job() {
     trap '' INT TERM HUP
     echo "==> ending the job's process group on $HOST"
     rj_end_job
+    ((RJ_LEFT == 0)) || rc=$RJ_ABANDONED
   fi
   return "$rc"
 }

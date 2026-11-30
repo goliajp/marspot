@@ -33,7 +33,8 @@
 #
 # Exit 0 every check passed; 1 one failed; 3 none failed but what the run
 # left could not be read; 76 not started, a job of ours held the lock;
-# 130 stopped.
+# 124 the job overran and was stopped; 125 it did not stop and was left
+# on the runner, said as left:; 130 stopped.
 set -euo pipefail
 
 DMG="${1:?usage: $0 <older Marspot.dmg> <rehearsal dir>}"

@@ -229,5 +229,26 @@ check "the job's directory went once it ended" test ! -e "$J"
 check "no sleep of the job is left" not pgrep -f "^/bin/sleep 60$"
 ((failed > before_case)) && dump overtime
 
+echo "abandoned: the job does not end when told to either"
+before_case=$failed
+setup abandoned
+S="$T/abandoned"
+J="$S/tmp/marspot-abandoned-job"
+A="$S/tmp/marspot-abandoned"
+mkdir -p "$J" "$A"
+cp "$ROOT/bin/_runner-job-run.sh" "$J/"
+rc=0
+PATH="$S/stubs:$PATH" HOST=stub.invalid RJ_END_SECS=2 timeout 90 bash -c '
+  source "$1/bin/_runner-job.sh"
+  rj_begin /tmp/marspot-abandoned-job /tmp/marspot-abandoned
+  runner_job 2 /bin/bash -c "\"trap \\\"\\\" TERM; sleep 12\""' _ "$ROOT" >"$S/driver.log" 2>&1 || rc=$?
+check "125, not 124 (got $rc)" test "$rc" -eq 125
+check "it says the job's directory is left" grep -qx "left: runner job dir stub.invalid:/tmp/marspot-abandoned-job" "$S/driver.log"
+check "and the other one" grep -qx "left: runner job dir stub.invalid:/tmp/marspot-abandoned" "$S/driver.log"
+check "the marker is there" test -f "$J/abandoned"
+for ((i = 0; i < 60; i++)); do [[ -e $J || -e $A ]] || break; sleep 0.5; done
+check "the job removed both once it ended" test ! -e "$J" -a ! -e "$A"
+((failed > before_case)) && dump abandoned
+
 ((failed)) && exit 1
 echo "PASS: test-solo-runs"

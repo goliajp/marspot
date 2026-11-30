@@ -27,6 +27,12 @@ case ${1:-} in
     # status (a trap, not an ignore, which CMD would inherit)
     trap ':' TERM INT HUP
     "$@"
-    echo $? >"$dir/job.rc.tmp" && mv "$dir/job.rc.tmp" "$dir/job.rc" ;;
+    echo $? >"$dir/job.rc.tmp" && mv "$dir/job.rc.tmp" "$dir/job.rc"
+    # left by the side that started it, which gave up waiting: nobody
+    # else removes what it lists (this directory first among them)
+    if [[ -f $dir/abandoned ]]; then
+      for p in $(cat "$dir/abandoned"); do rm -rf "${p:?}"; done
+      rm -rf "${dir:?}"
+    fi ;;
   *) echo "usage: $0 start CMD..." >&2; exit 2 ;;
 esac
