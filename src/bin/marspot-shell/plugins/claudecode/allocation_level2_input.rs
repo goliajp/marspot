@@ -5,6 +5,7 @@
 //! A switch costs what this machine measured a switch to cost
 //! (`allocation_switch_cost`), the typical one where no context was read.
 
+use marspot_agent::sched::drive::clock;
 use marspot_agent::sched::drive::input::{self, Row, Scan};
 use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level1::Level1;
@@ -15,7 +16,6 @@ pub(super) use marspot_agent::sched::drive::input::Built;
 
 use super::allocation_adapter::Allocation;
 use super::allocation_adapter::switch_cost::switch_weeks;
-use super::allocation_decide::STALE_FEED_S;
 use super::allocation_inputs::Snapshot;
 use super::allocation_level1::Inputs as ClassInputs;
 use super::allocation_view::View;
@@ -51,7 +51,7 @@ pub(super) fn build(a: &Allocation, snap: &Snapshot, view: &View, forecast: Opti
         standing,
         limits: lim,
         moved_today: a.day_moves.len() + a.day_pending.len(),
-        stale_feed: snap.feed_at.is_none_or(|f| now - f > STALE_FEED_S),
+        stale_feed: clock::stale(now, snap.feed_at),
     };
     input::build(&scan, &rows)
 }

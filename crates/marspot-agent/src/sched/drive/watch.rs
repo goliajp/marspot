@@ -8,6 +8,9 @@ use crate::sched::level2::exec::{Deadlines, Watched};
 use crate::sched::level2::standing::Ended;
 use crate::sched::level2::{Input, Plan};
 
+/// Float noise in hours times 3600, seconds.
+const AT_NOISE_S: f64 = 1e-6;
+
 /// One committed switch whose window the last pass left open.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Watch {
@@ -26,7 +29,11 @@ pub struct Watch {
 /// session is told of a switch that would not come in its minute.
 pub fn watches(plan: &Plan, input: &Input, ended: &Ended, now: i64, cap: usize, deadlines: &mut Deadlines, log: &mut Vec<(&'static str, String)>) -> Vec<Watch> {
     let wait_s = i64::from(input.limits.notice_wait_min) * 60;
-    let at = |h: f64| now + (h * 3600.0) as i64;
+    // a moment that falls on a whole second reads the same second
+    // whatever float noise the clock's move left in `h`: a held deadline
+    // is the least read over the passes and must not depend on how many
+    // passes read it
+    let at = |h: f64| now + (h * 3600.0 + AT_NOISE_S) as i64;
     let pinned = |sid: u64| ended.cancelled.iter().any(|c| c.0 == sid) || ended.missed.contains(&sid);
     let v = plan
         .switches

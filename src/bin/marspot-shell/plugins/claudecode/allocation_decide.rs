@@ -17,7 +17,7 @@ use marspot::agent::AgentKind;
 use marspot_agent::sched::drive::today;
 
 /// A feed older than this stops plan-following moves.
-pub(super) const STALE_FEED_S: i64 = 15 * 60;
+pub(super) const STALE_FEED_S: i64 = marspot_agent::sched::drive::clock::STALE_FEED_S;
 
 /// A pane whose need of Fable ended this recently is still kept off
 /// Fable-less accounts.

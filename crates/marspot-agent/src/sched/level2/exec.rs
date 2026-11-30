@@ -116,6 +116,11 @@ impl Deadlines {
         (w, stale)
     }
 
+    /// The deadlines held now.
+    pub fn held(&self) -> impl Iterator<Item = i64> + '_ {
+        self.held.iter().map(|h| h.3)
+    }
+
     /// The pass is over: what it did not hand over is forgotten.
     pub fn passed(&mut self) {
         std::mem::swap(&mut self.held, &mut self.next);

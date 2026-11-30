@@ -14,6 +14,7 @@
 //! length.  The dwell runs from the pane's last change of account,
 //! whoever made it; a pin from the standing plan comes on top.
 
+use super::clock::{self, DAY_S, WEEK_S};
 use crate::quota::{Class, Quant};
 use crate::sched::forecast::Forecast;
 use crate::sched::level1::{H2, Level1};
@@ -26,8 +27,6 @@ const LONG_BACKGROUND_S: u32 = 900;
 const DISTURB_PER_DAY: u8 = 4;
 /// Panes planned at pane level at most.
 pub const PANES_CAP: usize = 64;
-const WEEK_S: i64 = 7 * 86_400;
-const DAY_S: i64 = 86_400;
 
 /// One pane as the scan read it.
 pub struct Row {
@@ -74,7 +73,7 @@ pub struct Scan<'a> {
 
 /// Of moves made at `times`, those in the last week and the last day.
 pub fn moved<'a>(times: impl Iterator<Item = &'a i64> + Clone, now: i64) -> [usize; 2] {
-    [WEEK_S, DAY_S].map(|span| times.clone().filter(|t| now - **t < span).count())
+    [WEEK_S, DAY_S].map(|span| times.clone().filter(|t| clock::within(now, **t, span)).count())
 }
 
 pub fn build(s: &Scan, rows: &[Row]) -> Built {
