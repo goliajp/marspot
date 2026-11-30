@@ -2,9 +2,9 @@
 //! balance once the week is used up, a drop nothing explains otherwise,
 //! none for a balance that does not read, and none twice.
 //!
-//! `codex-credits-cross.jsonl` is the real record of one pane's account
-//! going from 99% to 100% of its week on 2026-11-27 and then spending:
-//! its `token_count` lines unchanged, a cut-down `turn_context` first.
+//! `codex-credits-cross.jsonl` is one pane's account going from 99% to
+//! 100% of its week and then spending, as a rollout writes it: its
+//! `token_count` lines, a cut-down `turn_context` first.
 
 use super::alloc::{CodexAlloc, PaneIn, Snapshot};
 use super::alloc_tests::{H, accounts, append, iso, rows, world};

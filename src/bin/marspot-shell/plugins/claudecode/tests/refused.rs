@@ -3,13 +3,13 @@
 
 use super::*;
 
-/// 2026-11-07 17:39 UTC, after the feed's last measurement.
+/// After the feed's last measurement.
 const AFTER: i64 = 1_794_073_148;
 /// Before it.
 const BEFORE: i64 = 1_790_000_000;
 
-/// P1 one step from full by the feed, P2 with room, both measured on
-/// 2026-11-06. P1's week renews a week earlier, so with nothing else known it is where a resting pane goes.
+/// P1 one step from full by the feed, P2 with room, both measured the
+/// day before. P1's week renews a week earlier, so with nothing else known it is where a resting pane goes.
 fn feed(home: &std::path::Path, tag: &str) {
     fs::write(
         usage_feed(home),
@@ -162,15 +162,15 @@ fn an_account_that_refused_a_pane_is_no_destination() {
     assert_eq!(target(&mut seen), Some(1));
 }
 
-/// The record the CLI queues when a background agent stops, as written
-/// on 2026-11-11 for an agent the API refused.
+/// The record the CLI queues when a background agent stops, in the
+/// shape it writes for an agent the API refused.
 fn agent_notice(at: &str, status: &str, summary: &str) -> String {
     format!(
-        r#"{{"type":"queue-operation","operation":"enqueue","timestamp":"{at}","sessionId":"a749de4e","content":"<task-notification>\n<task-id>a5b039824ccaa4b85</task-id>\n<tool-use-id>toolu_01Lg</tool-use-id>\n<output-file>/private/tmp/tasks/a5b0.output</output-file>\n<status>{status}</status>\n<summary>{summary}</summary>\n</task-notification>"}}"#
+        r#"{{"type":"queue-operation","operation":"enqueue","timestamp":"{at}","sessionId":"0f0e0d0c","content":"<task-notification>\n<task-id>a0000000000000002</task-id>\n<tool-use-id>toolu_test2</tool-use-id>\n<output-file>/private/tmp/tasks/a000.output</output-file>\n<status>{status}</status>\n<summary>{summary}</summary>\n</task-notification>"}}"#
     )
 }
 
-const AGENT_REFUSED: &str = r#"Agent \"Fable: C7/C8 PE spec route\" failed: Agent terminated early due to an API error: You've reached your Fable limit. Run /usage-credits to continue or switch models with /model. (error type rate_limit, HTTP 429, request id req_011Cgw3k, model sent to the API: claude-fable-5-2)"#;
+const AGENT_REFUSED: &str = r#"Agent \"Fable: write the parser spec\" failed: Agent terminated early due to an API error: You've reached your Fable limit. Run /usage-credits to continue or switch models with /model. (error type rate_limit, HTTP 429, request id req_test2, model sent to the API: claude-fable-5-2)"#;
 
 #[test]
 fn an_agent_the_api_refused_is_read_from_the_notice_of_its_failure() {

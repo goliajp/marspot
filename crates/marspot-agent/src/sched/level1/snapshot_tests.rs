@@ -1,4 +1,4 @@
-//! The class plan at the readings of 2026-11-29 12:18 (03:18 UTC): P1
+//! The class plan at one set of readings: P1
 //! 0% / 0% renewing in 120 h (W 100, V 50), P4 77% / 100% renewing in
 //! 131.7 h (W 23, V 0), P5 94% / 89% in 95 h, P7 18% / 19% in 49 h; P2,
 //! P3, P6 and P8 spent, renewing in 18, 2, 122 and 74 h.  Fleet demand
@@ -42,7 +42,7 @@ fn near(a: [f64; 2], b: [f64; 2]) -> bool {
 /// its 23 points are spent in every scenario at fleet level and its
 /// capacity costs what P1's does.
 #[test]
-fn sched_level1_snapshot_20261129_prices_tie_p1_and_p4_in_every_scenario() {
+fn sched_level1_snapshot_prices_tie_p1_and_p4_in_every_scenario() {
     let s = scenarios_now();
     let logged = [[0.0, 0.0], [412.7, 238.5], [1829.7, 615.2]];
     for (e, u) in s.each.iter().zip(logged) {

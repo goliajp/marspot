@@ -27,12 +27,12 @@ pub fn generate_span(fit: &Fit, world: &World, seed: u64, start: i64, end: i64) 
     let mut run = Run { load: &world.load, growth: world.load.growth.unwrap_or(fit.growth), start, end, out: Vec::new() };
     accounts(fit, &mut run);
     for (k, g) in fit.groups.iter().enumerate() {
-        spawn(&mut run, g, world.name, seed, SID_BASE + k as u64 * SID_GROUP, start);
+        spawn(&mut run, g, world.name, seed, SID_BASE + k as u64 * SID_GROUP, start, (fit.end - fit.start) as f64);
     }
     if let (Some(day), Some(g)) = (world.load.new_project_day, median_group(fit)) {
         let g = Group { proj: "new".into(), ..g.clone() };
         let from = start + i64::from(day) * DAY;
-        spawn(&mut run, &g, world.name, seed, SID_BASE + fit.groups.len() as u64 * SID_GROUP, from);
+        spawn(&mut run, &g, world.name, seed, SID_BASE + fit.groups.len() as u64 * SID_GROUP, from, (fit.end - fit.start) as f64);
     }
     let mut out = run.out;
     marspot_sort::by_key(&mut out, |l| l.0);
@@ -40,14 +40,14 @@ pub fn generate_span(fit: &Fit, world: &World, seed: u64, start: i64, end: i64) 
 }
 
 /// A group's panes: those open at `from`, then those born after it.
-fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: i64) {
+fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: i64, seen: f64) {
     let span = (run.end - from) as f64;
     let name = |what: &str, k: usize| format!("pane/{}/{}/{what}{k}", g.agent, g.proj);
     for (k, left) in g.initial_left.iter().enumerate() {
         let mut s = Stream::new(world, seed, &name("i", k));
         let attend = Stream::new(world, seed, &format!("attend/{}", name("i", k)));
-        // still open when the trace ended: open past the run's end
-        let life = left.unwrap_or(span + g.lives.draw(&mut s).unwrap_or(0.0) + 1.0);
+        // still open when the trace ended: a life longer than what was seen
+        let life = left.or_else(|| g.lives.draw_beyond(seen, &mut s)).unwrap_or(span + 1.0);
         run.pane(g, &mut s, &mut Spawn { sid: sid0 + k as u64, born: from, life, initial: true, attend });
     }
     let mut births = Stream::new(world, seed, &format!("births/{}/{}", g.agent, g.proj));

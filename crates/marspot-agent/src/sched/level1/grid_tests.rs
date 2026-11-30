@@ -83,7 +83,7 @@ fn sched_level1_equals_the_hour_grid_on_generated_worlds() {
     }
 }
 
-/// CA's case of 11-26 18:24: P3 with 7 points to renewal at 58 h; at the
+/// P3 with 7 points to renewal at 58 h; at the
 /// prudent rate all of P3's Phi is reserve and P3 has no spare.
 #[test]
 fn sched_level1_reserves_all_of_a_small_restricted_remainder() {

@@ -5,9 +5,9 @@
 //! of model, sends a request that the account answers from Fable's own
 //! cap. Nothing about the pane says so in advance; the refusal does.
 //! Rebalance had been moving such Opus panes onto accounts whose Fable
-//! was spent, to leave Fable to the panes that need it, and on
-//! 2026-11-22 a session on P6 had a background agent refused with
-//! "You've hit your Fable limit" and its work stopped there.
+//! was spent, to leave Fable to the panes that need it, and a session
+//! moved so had a background agent refused with "You've hit your Fable
+//! limit" and its work stopped there.
 //!
 //! Once refused, the session is judged as a Fable pane: it is moved at
 //! once to an account with Fable left, told what to start again, and
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn marks_survive_being_written_and_read() {
         let mut marks = Marks::default();
-        marks.note(7, &agent(r#"Design RFC: \"shadow\" subpanes"#), NOW);
+        marks.note(7, &agent(r#"Build summary: \"release\" log"#), NOW);
         marks.note(8, &Ask { at: NOW - 30, agent: None }, NOW);
         marks.note(9, &agent(""), NOW - 100);
         marks.told(7);

@@ -39,7 +39,7 @@ const PAYLOAD: &str = "\nPayload:\n";
 const PRICE: (f64, f64, f64) = (10.0, 1.0, 50.0);
 
 /// Dollars of use in a week of an account: sixteen dollars a point, as
-/// one account's ledger and its rollouts both gave for 2026-11-17 to 24.
+/// one account's ledger and its rollouts both gave for a week.
 const DOLLARS_PER_WEEK: f64 = 1600.0;
 
 /// The tokens of one or more replies.

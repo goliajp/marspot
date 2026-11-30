@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use super::alloc_wallet::Seen;
 
 /// Credits a point is taken to be worth until measured: one pane's
-/// week before and after its allowance ran out, 2026-11-27 to 28.
+/// week before and after its allowance ran out.
 pub(super) const DEFAULT_PER_POINT: f64 = 209.0;
 
 /// Weeks of one model a measured value needs.

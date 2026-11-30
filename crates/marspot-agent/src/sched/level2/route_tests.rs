@@ -136,7 +136,7 @@ fn sched_route_a_moving_pane_is_not_placed_on_the_account_it_leaves() {
     assert!((q.before - q.after - 0.004 * H2).abs() < 1e-9, "{q:?}");
 }
 
-/// 2026-11-26 06:20, P6 spent: P3 has 50 points left, all Fable-usable,
+/// P6 spent: P3 has 50 points left, all Fable-usable,
 /// P7 43 points of other-model room only, P8 98 with about 47 of it.
 /// Under balanced, with Fable short, the five Opus panes the refusal
 /// sends out go to P7 and P8 and none to P3; under steady P3 is last.

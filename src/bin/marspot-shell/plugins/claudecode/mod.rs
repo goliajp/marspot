@@ -1,14 +1,7 @@
-//! marspot-claudecode plugin — first marspot plugin.
-//!
-//! ## What it does (M2)
-//!
-//! Each tick (every 2 s), walks `~/.claude/projects/<encoded-cwd>/`
-//! and finds the newest `.jsonl` per project.  Parses the first line
-//! of each, extracts `sessionId`, and surfaces:
-//! - one `plugin.claudecode.session` INFO line per active session
-//!   (idempotent — only re-logs when sessionId or mtime changes)
-//! - a `plugin.claudecode.session_done` line when an assistant
-//!   message appears at the tail (for OS notification later)
+//! marspot-claudecode plugin.  Each tick (every 2 s) it walks
+//! `~/.claude/projects/<encoded-cwd>/` for the newest `.jsonl` per project
+//! and logs `plugin.claudecode.session` once per session change and
+//! `plugin.claudecode.session_done` when an assistant message ends it.
 
 mod idle;
 mod idle_rule;
@@ -60,6 +53,7 @@ mod bind_meta;
 mod allocation_adapter;
 mod allocation_budget;
 mod allocation_decide;
+mod allocation_handover;
 pub(crate) mod allocation_events;
 mod allocation_exec;
 mod allocation_forecast;
@@ -181,6 +175,8 @@ pub struct ClaudecodePlugin {
     alloc_view: Option<allocation_view::View>,
     /// Where moves made by the allocation's choice are written.
     alloc_moved: Option<allocation_events::EventLog>,
+    /// The switches the day leaves the pass under way (`ScanResult::day_left`).
+    day_left: marspot_agent::sched::drive::day::DayLeft,
 
     /// Panes whose claude has been reclaimed and that are waiting for a
     /// keypress.  Persisted (`dormant.tsv`) because an L1 self-execv
@@ -284,6 +280,7 @@ impl ClaudecodePlugin {
             fable_need: fable_need::Marks::default(),
             alloc_view: None,
             alloc_moved: None,
+            day_left: marspot_agent::sched::drive::day::DayLeft::NONE,
             dormant: Vec::new(),
             armed: std::collections::HashSet::new(),
             held: HashMap::new(),

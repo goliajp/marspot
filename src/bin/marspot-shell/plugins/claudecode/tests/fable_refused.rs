@@ -5,12 +5,11 @@
 use super::super::fable_need::Ask;
 use super::*;
 
-/// The notice the CLI queued on 2026-11-22 19:03:43 UTC when a
-/// background agent of an Opus session on P6 was refused Fable,
-/// trimmed to the fields read.
-const AGENT_REFUSED_FABLE: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-22T19:03:43.402Z","sessionId":"153c990a","content":"<task-notification>\n<task-id>abe43e308aaebff57</task-id>\n<status>failed</status>\n<summary>Agent \"Design RFC: agent control, shadow subpanes\" failed: Agent terminated early due to an API error: You've hit your Fable limit · resets Nov 27 at 2pm (Asia/Tokyo) (error type rate_limit, HTTP 429, request id req_011ChJVA, model sent to the API: claude-fable-5-2)</summary>\n</task-notification>"}"#;
+/// A notice the CLI queues when a background agent of an Opus session
+/// is refused Fable, trimmed to the fields read.
+const AGENT_REFUSED_FABLE: &str = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-11-22T19:03:43.402Z","sessionId":"0a1b2c3d","content":"<task-notification>\n<task-id>a0000000000000001</task-id>\n<status>failed</status>\n<summary>Agent \"Build summary: the release log\" failed: Agent terminated early due to an API error: You've hit your Fable limit · resets Nov 27 at 2pm (Asia/Tokyo) (error type rate_limit, HTTP 429, request id req_test1, model sent to the API: claude-fable-5-2)</summary>\n</task-notification>"}"#;
 
-/// The session's own request refused, as written on 2026-11-14
+/// The session's own request refused, in the shape the CLI writes it
 /// (trimmed).
 const SESSION_REFUSED_FABLE: &str = concat!(
     r#"{"parentUuid":"p","isSidechain":false,"type":"assistant","timestamp":"2026-11-14T00:50:01.266Z","#,
@@ -27,7 +26,7 @@ fn a_fable_refusal_is_read_from_the_agent_notice_and_from_the_session_itself() {
     assert!(told.own.is_none());
     assert_eq!(
         told.fable,
-        Some(Ask { at: 1_795_374_223, agent: Some("Design RFC: agent control, shadow subpanes".into()) })
+        Some(Ask { at: 1_795_374_223, agent: Some("Build summary: the release log".into()) })
     );
 
     // the session's own refusal is remembered per transcript
@@ -48,7 +47,7 @@ fn now() -> i64 {
     SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
 }
 
-/// Two accounts with room for Opus, both measured on 2026-11-20. P1's
+/// Two accounts with room for Opus, measured at the same time. P1's
 /// week renews first.
 fn feed(home: &std::path::Path, tag: &str, fable_p1: f64, fable_p2: f64) {
     fs::write(
@@ -84,7 +83,7 @@ fn agent_refused_fable(sid: u64) -> ScanResult {
         sid,
         quota::Refusal { at, model: "fable-5-2".into(), logged_out: false, window: quota::Window::Week },
     );
-    result.fable_refused.insert(sid, Ask { at, agent: Some("Design RFC".into()) });
+    result.fable_refused.insert(sid, Ask { at, agent: Some("Build summary".into()) });
     result
 }
 
@@ -113,7 +112,7 @@ fn an_opus_session_refused_fable_moves_to_an_account_with_fable_and_is_told_to_s
     let sent = host.sent.lock().unwrap().clone();
     assert!(sent[0].1.contains(".claude-profile-2"), "to P2, which has Fable: {:?}", sent[0].1);
     assert!(sent[0].1.contains("--model 'claude-opus-5-5'"), "on the model it was on: {:?}", sent[0].1);
-    assert!(sent[0].1.contains("Design RFC") && sent[0].1.contains("P2"), "{:?}", sent[0].1);
+    assert!(sent[0].1.contains("Build summary") && sent[0].1.contains("P2"), "{:?}", sent[0].1);
     assert!(sent[0].1.contains("重新启动这个子代理"), "{:?}", sent[0].1);
     assert!(!sent[0].1.contains(&resume_word()), "{:?}", sent[0].1);
     let lines = lines_about(&host, sid);
@@ -124,8 +123,8 @@ fn an_opus_session_refused_fable_moves_to_an_account_with_fable_and_is_told_to_s
     assert!(plugin.fable_need.marked(sid));
 }
 
-/// 2026-11-21/22: Opus panes moved P1 → P5 and P1 → P6 "to leave Fable
-/// to the panes that need it". A pane that has been refused Fable is
+/// Opus panes were moved off an account "to leave Fable to the panes
+/// that need it". A pane that has been refused Fable is
 /// one of those panes.
 #[test]
 fn a_pane_refused_fable_is_not_moved_off_to_leave_fable_to_others() {
@@ -208,7 +207,7 @@ fn a_fable_move_that_ends_background_work_says_both() {
     let said = &sent[0].1;
     assert!(said.contains("重新启动这个子代理"), "{said:?}");
     assert!(said.contains("后台任务和后台子代理已经被结束了"), "{said:?}");
-    assert!(said.find("Design RFC") < said.find("后台任务和后台子代理"), "{said:?}");
+    assert!(said.find("Build summary") < said.find("后台任务和后台子代理"), "{said:?}");
 }
 
 /// The feed has nothing on P1, so only the refusal can say it is out:

@@ -168,3 +168,55 @@ fn rebalance_waiting_line_follows_the_reason_and_the_rest_gets_one_boundary_line
     assert!(boundary[0].starts_with("sid=81 P2 → P1 (waste) rest_s="), "{boundary:?}");
     assert!(boundary[0].contains(" outcome=held why=overloaded seen=user_here@") && boundary[0].contains(",overloaded@"), "{boundary:?}");
 }
+
+/// One switch left to the day, a resting move and a planned switch of a
+/// pane numbered after it both due in one pass: the pass makes the
+/// resting move, and the timed order waits while the next scan, handed
+/// over with the day full, leaves none.
+#[test]
+fn rebalance_one_switch_left_is_one_switch_made_between_a_timed_order_and_a_resting_move() {
+    let home = quota_home("plan");
+    feed(&home);
+    let host = FakeHost::new(home.join("state"));
+    let sid = 81u64;
+    let mut on_p2 = pane_on_p1(&home, "u-81");
+    on_p2.profile_num = 2;
+    on_p2.config_dir = Some(home.join(".claude-profile-2").to_string_lossy().into_owned());
+    let mut plugin = stranded_plugin(on_p2.clone(), sid);
+    let mut beside = on_p2;
+    beside.uuid = "u-80".into();
+    plugin.last_meta.insert(BESIDE, beside);
+    plugin.host_load = || None;
+    host.status.lock().unwrap().insert(
+        sid,
+        crate::plugins::PaneStatusView { status: marspot::pane_state::PaneStatus::AwaitingUser, held: Duration::from_secs(600), quiescent: true },
+    );
+    let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
+    let mut result = scan(&plugin, sid, &mut alloc);
+    assert!(result.alloc.as_ref().unwrap().rest.contains_key(&sid), "the resting move is due");
+    // a pane the planner ordered off P2, numbered after the resting one
+    let timed = 90u64;
+    let mut meta = result.new_meta[&BESIDE].clone();
+    meta.uuid = "u-90".into();
+    result.choices.insert(timed, known());
+    result.new_meta.insert(timed, meta.clone());
+    plugin.last_meta.insert(timed, meta);
+    result.new_models.insert(timed, "opus-5-5".into());
+    result.sessions_seen.push(timed);
+    result.new_activity.insert(timed, CcActivity::Working);
+    result.plan_orders = vec![crate::plugins::claudecode::allocation_exec::Order { sid: timed, from: 2, to: 1, noticed_at: None }];
+    // both caps at eight, seven switches made today
+    result.day_left = marspot_agent::sched::drive::day::DayLeft::at(8, 8, 7);
+    marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() });
+
+    plugin.sweep_unusable_profiles(&host, &result);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "one switch: {:?}", host.logged.lock().unwrap());
+    assert_eq!(plugin.rebalanced.keys().copied().collect::<Vec<_>>(), vec![sid], "the resting move came first by pane number");
+    let held: Vec<String> = host.logged.lock().unwrap().iter().filter(|(e, _)| e == "sched.switch.held").map(|(_, l)| l.clone()).collect();
+    assert_eq!(held, ["sid=90 P2 → P1 timed: the day's switches are used up"], "{:?}", host.logged.lock().unwrap());
+
+    result.day_left = marspot_agent::sched::drive::day::DayLeft::NONE;
+    plugin.rebalanced.clear();
+    plugin.sweep_unusable_profiles(&host, &result);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "the day is full: the timed order waits for the next day");
+}

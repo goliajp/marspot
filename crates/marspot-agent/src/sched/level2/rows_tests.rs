@@ -1,15 +1,15 @@
-//! The logged decisions of 2026-11-26 18:00Z to 18:40Z, planned again.
+//! Forty minutes of logged decisions, planned again.
 //!
 //! Each row carries the accounts as read and each account's load; the
 //! panes on them are the ones measured over the three hours before
-//! 18:40Z (points an hour, restricted and plain): 428 on P3 at (0.21,
+//! the last row (points an hour, restricted and plain): 428 on P3 at (0.21,
 //! 0.82), 430 on P3 at (0, 0.33), 482 on P5 at (0.17, 1.26), 488 on P8
 //! at (0, 0.72), and on P7 0.18 of plain use from two panes.  The row's
 //! own pane runs at the row's rate, the other of 441 and 481 at its
 //! rate in its own latest row.  Level 1 plans at the row's fleet rates,
 //! with the reserve at 3.39 points an hour and the eight six-hour
-//! restricted buckets of 11-24 18:00Z to 11-26 18:00Z (fleet demand by
-//! six-hour bucket, points an hour).  No pane has a
+//! restricted buckets of the two days before (fleet demand by six-hour
+//! bucket, points an hour).  No pane has a
 //! boundary fact, so none is taken to rest cleanly; 441 has long
 //! background work.
 

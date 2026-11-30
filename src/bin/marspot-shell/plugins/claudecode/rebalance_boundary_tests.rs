@@ -6,9 +6,8 @@ fn s(n: u64) -> Duration {
     Duration::from_secs(n)
 }
 
-/// Pane 481 on 2026-11-26 from 18:30:47Z: resting 152 s with a move to
-/// P7 standing, first inside the minute's settle, then held by work in
-/// flight, then working again.
+/// A pane resting 152 s with a move to P7 standing, first inside the
+/// minute's settle, then held by work in flight, then working again.
 #[test]
 fn a_rest_held_throughout_writes_one_line_when_it_ends_naming_each_veto() {
     let mut b = Boundaries::default();

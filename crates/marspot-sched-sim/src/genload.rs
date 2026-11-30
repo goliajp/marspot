@@ -31,12 +31,13 @@ fn group_line(g: &Group) -> String {
     let births: f64 = g.births.0.iter().sum::<f64>() / 7.0;
     let attend = g.attend.iter().sum::<f64>() / 24.0;
     format!(
-        "{}\t{}\tinitial={} births/day={births:.2} lives n={} p50={}s turns n={} p50={}s rests n={} p50={}s busy_h={:.0} {usage} ctx_growth n={} compactions n={} attend_mean={attend:.3} helpers/busy-h={:.3} helper_lives n={}\n",
+        "{}\t{}\tinitial={} births/day={births:.2} lives n={} ended={} p50={}s turns n={} p50={}s rests n={} p50={}s busy_h={:.0} {usage} ctx_growth n={} compactions n={} attend_mean={attend:.3} helpers/busy-h={:.3} helper_lives n={}\n",
         g.agent,
         g.proj,
         g.initial_left.len(),
-        g.lives.len(),
-        n(g.lives.quantile(0.5)),
+        g.lives.seen(),
+        g.lives.ended(),
+        n(g.lives.median()),
         g.turns.len(),
         n(g.turns.quantile(0.5)),
         g.rests.len(),

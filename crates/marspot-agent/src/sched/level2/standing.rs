@@ -23,6 +23,7 @@
 //! inputs and the structure, so a replay from the first plan fact
 //! gives the same ids.
 
+use super::gone::gone;
 use super::grid::Grid;
 use super::search::NOISE;
 use super::{Input, MIN_GAIN, MIN_GAIN_EFF, Plan, Sched};
@@ -194,7 +195,7 @@ impl Standing {
             // and saves any stall: the refusal pays the same rewrite, so the
             // refusal's stall is all it saves, and a keeper's switch at its
             // account's latest moment saves no more than that
-            } else if gain.is_none_or(|(g, eff, averts)| !still_gains(g, eff) && !(averts && g >= -NOISE && eff > 0.0)) {
+            } else if gain.is_none_or(|(g, eff, averts)| gone(g, eff, averts)) {
                 Some("gain gone")
             } else {
                 None

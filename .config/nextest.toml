@@ -72,6 +72,12 @@ filter = 'package(marspot-agent) & test(=sched::level2::loop_terms_tests::sched_
 slow-timeout = { period = "60s", terminate-after = 15 }
 threads-required = "num-cpus"
 
+# The simulator's runs compare a run passed every two seconds with the
+# same run passed at events, in a debug build: tens of seconds each.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(/^sched::sim::/)'
+slow-timeout = { period = "30s", terminate-after = 4 }
+
 # The pane plan's closed-loop weeks run a week to a thread and take half
 # a minute in a debug build on an idle runner; beside the rest of the
 # suite they can pass a minute without hanging.
@@ -85,6 +91,13 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 # passed it on the GitHub macOS runner; four minutes still ends a hang.
 [[profile.default.overrides]]
 filter = 'package(marspot) & test(/due_tests::allocation_fixture_day_passed_at_events_and_due/)'
+slow-timeout = { period = "60s", terminate-after = 4 }
+
+# The same day scanned once in shadow and once live takes 50 s each in a
+# debug build with nothing else on the runner, and ran past its minute
+# beside the rest of the scheduler's tests; four minutes still ends a hang.
+[[profile.default.overrides]]
+filter = 'package(marspot) & test(/fixture_tests::allocation_fixture_day_(in_shadow|live)_logs_and_writes_what_was_recorded/)'
 slow-timeout = { period = "60s", terminate-after = 4 }
 
 # Each of the closed-loop tests in `loop_tests` starts a thread per week

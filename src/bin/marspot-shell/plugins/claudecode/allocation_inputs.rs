@@ -158,10 +158,33 @@ fn pane_in(sid: u64, m: &BindMeta, result: &ScanResult, seen: &HashMap<PathBuf, 
         resting: matches!(result.new_activity.get(&sid), Some(CcActivity::AwaitingUser)),
         helper: result.helpers.is_helper(sid),
         out,
-        transcript: seen.values().find(|s| s.session_id == m.uuid).map(|s| s.jsonl_path.clone()),
+        transcript: transcript_of(m, seen),
         session: Some(m.uuid.clone()).filter(|u| !u.is_empty()),
         cwd: m.project_dir.clone(),
     })
+}
+
+/// The session file of the pane bound by `m`.  `seen` keeps only a
+/// project's few newest files, and a session whose background agents
+/// write while it waits drops out of them; a pane given no transcript
+/// for a scan is read again from the file's end and loses what was
+/// written meanwhile, so the file is found by its own name then.
+fn transcript_of(m: &BindMeta, seen: &HashMap<PathBuf, SessionInfo>) -> Option<PathBuf> {
+    if let Some(s) = seen.values().find(|s| s.session_id == m.uuid) {
+        return Some(s.jsonl_path.clone());
+    }
+    // the id comes from another process and is joined into a path
+    if !super::argv::is_uuid(&m.uuid) {
+        return None;
+    }
+    // the CLI names a project's directory by its path with every UTF-16
+    // unit but an ASCII letter or digit made a dash (a character outside
+    // the BMP is two).  Not matched: a path whose name the CLI cuts and
+    // ends with a hash (very long ones); such a pane is found only while
+    // the scan lists its file
+    let project: String = m.project_dir.as_deref()?.chars().flat_map(|c| if c.is_ascii_alphanumeric() { std::iter::repeat_n(c, 1) } else { std::iter::repeat_n('-', c.len_utf16()) }).collect();
+    let path = PathBuf::from(m.config_dir.as_deref()?).join("projects").join(project).join(format!("{}.jsonl", m.uuid));
+    path.is_file().then_some(path)
 }
 
 /// Whether the pane bound by `m`, judged as `model`, is out: its account
@@ -203,3 +226,7 @@ impl MarksFile {
         &self.marks
     }
 }
+
+#[cfg(test)]
+#[path = "allocation_inputs_tests.rs"]
+mod tests;

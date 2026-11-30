@@ -68,6 +68,8 @@ pub(super) fn worker_main(
         }
         (result.plan_orders, result.plan_live) = (orders, live);
         result.alloc = allocation.view.take();
+        let fleet_cap = super::allocation_level2::limits::current().fleet_per_day;
+        (result.scan, result.day_left) = allocation.hand_over(result.alloc.as_ref(), &result.plan_orders, fleet_cap);
         if res_tx.send(result).is_err() {
             // Main side hung up; nothing left to do.
             break;

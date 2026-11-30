@@ -10,11 +10,10 @@ fn q(id: u8, r: f64, f: f64, t: f64, open: bool) -> Quant {
     Quant { id, r, f, t, tf: t, open, stale: false }
 }
 
-/// The accounts of 2026-11-26T18:27:31Z, whose plan line the logger
-/// cut after P7, so P8 never appeared.  The Fable values are the ones
-/// read that day, when a Fable cap was scaled by 0.528; they are kept as
-/// recorded, since the test checks how the line is written.
-fn accounts_1126() -> Vec<Quant> {
+/// Eight accounts whose plan line the logger once cut after P7, so P8
+/// never appeared.  Their Fable values are a Fable cap scaled by a factor
+/// below one; the test checks how the line is written.
+fn accounts_long() -> Vec<Quant> {
     vec![
         q(1, 0.0, 0.0264, 8.6, true),
         q(2, 0.0, 0.0, 74.6, true),
@@ -27,7 +26,7 @@ fn accounts_1126() -> Vec<Quant> {
     ]
 }
 
-fn table_1126() -> Vec<(Option<u8>, Class, f64)> {
+fn table_long() -> Vec<(Option<u8>, Class, f64)> {
     vec![
         (Some(3), Class::Restricted, 0.015),
         (Some(3), Class::Plain, 0.006),
@@ -42,10 +41,10 @@ fn table_1126() -> Vec<(Option<u8>, Class, f64)> {
 
 #[test]
 fn allocation_line_names_every_open_account_and_lists_the_others_out_with_their_renewal() {
-    let acc = accounts_1126();
+    let acc = accounts_long();
     let p = plan(&acc, 0.0096, 0.0446, Some(KAPPA_FABLE));
     let moves = vec![Some("481→P7(waste)".to_string()), None, Some("441→P5(waste)".to_string())];
-    let line = plan_line(&acc, &p, (0.0096, 0.0446), &table_1126(), true, &moves);
+    let line = plan_line(&acc, &p, (0.0096, 0.0446), &table_long(), true, &moves);
     assert!(line.len() <= PLAN_MAX, "{} bytes: {line}", line.len());
     assert!(line.starts_with("shortage A=1.0 B=4.5 week_supply=4.8 short_week=1 "), "{line}");
     for open in ["| P3 R6 Φ6 N0 T59 ", "| P5 R92 Φ47 N45 T152 ", "| P7 R20 Φ0 N20 T106 ", "| P8 R59 Φ45 N14 T131 "] {

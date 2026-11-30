@@ -104,7 +104,7 @@ impl W<'_> {
         let input = Input { accounts: &accounts, panes: &panes, young, window_full: KAPPA_FABLE, pi: lim.pi(l1.pi), fleet_left: lim.fleet_per_day.saturating_sub(day), notices_left: lim.notices_per_hour.saturating_sub(self.notices.len()), stale_feed: false, limits: plan_lim };
         self.waits = super::super::guard::waits(&input);
         // the pass as the shell's planner runs it
-        let ran = self.planner.pass(&Obs { now, input: &input, refused: self.refused, offers: 0, outside: &[], digest: Some(now as u64) });
+        let ran = self.planner.pass(&Obs { now, input: &input, refused: self.refused, offers: 0, outside: &[], digest: Some(now as u64), today: None });
         self.refused = false;
         self.out.full += usize::from(ran.due.is_some());
         let Some(r) = &ran.done else {

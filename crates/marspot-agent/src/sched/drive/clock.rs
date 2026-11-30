@@ -15,6 +15,16 @@ pub const ATTENDED_S: i64 = 3600;
 /// A feed older than this is stale, seconds.
 pub const STALE_FEED_S: i64 = 15 * 60;
 
+/// A move made for the reason `word` (a `moved` line's `why=`) counts
+/// against the fleet's switches of the day.  The day's cap is about what
+/// the owner lives through, so every switch the scheduler makes counts,
+/// whatever made it: today's rule, leaving early, a refused pane's or a
+/// helper's move, the executor's switch.  A person's own move by the
+/// badge (`badge`) does not.
+pub fn counts_today(word: &str) -> bool {
+    word != "badge"
+}
+
 /// The moment `at` counts inside a window of `span` seconds at `now`.
 pub fn within(now: i64, at: i64, span: i64) -> bool {
     now - at < span
@@ -45,6 +55,15 @@ mod tests {
 
     /// Each moment `next_flip` names is the first at which the inputs read
     /// otherwise than at `now`.
+    #[test]
+    fn sched_drive_clock_every_switch_the_scheduler_makes_counts_against_the_day() {
+        for why in crate::quota::replay::Why::ALL {
+            assert!(counts_today(why.word()), "{why:?}");
+        }
+        assert!(counts_today("helper"));
+        assert!(!counts_today("badge"), "a person's own move");
+    }
+
     #[test]
     fn sched_drive_clock_flips_are_where_the_inputs_first_read_otherwise() {
         let now = 1_000_000;

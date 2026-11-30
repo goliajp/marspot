@@ -130,11 +130,7 @@ impl Plugin for ClaudecodePlugin {
             }
         }
         if disconnected {
-            host.log(
-                LogLevel::Warn,
-                "worker.gone",
-                "scan worker channel closed; plugin idle until restart",
-            );
+            host.log(LogLevel::Warn, "worker.gone", "scan worker channel closed; plugin idle until restart");
             self.scan_res_rx = None;
             self.scan_req_tx = None;
             self.initialised = false;
@@ -195,6 +191,7 @@ impl Plugin for ClaudecodePlugin {
             // it compares were taken by the worker in the same pass
             // that produced these bindings.
             self.sweep_unusable_profiles(host, &result);
+            super::allocation_handover::swept(result.scan);
             t_sweep = t0.elapsed().as_micros();
             let t0 = std::time::Instant::now();
             self.run_idle_policy(host, &result);

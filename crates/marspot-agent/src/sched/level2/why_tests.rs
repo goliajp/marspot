@@ -2,7 +2,7 @@ use super::*;
 use crate::sched::level2::plan;
 use crate::sched::level2::tests::{acct, input, pane};
 
-/// 2026-11-29 12:18: P4 holds 23 points and renews in 132 h; four
+/// P4 holds 23 points and renews in 132 h; four
 /// attended other-model panes on it empty it within hours.  Under
 /// balanced every switch the plan makes off P4 avoids a refusal: it
 /// lowers J's refusal term by more than it costs, so J falls.

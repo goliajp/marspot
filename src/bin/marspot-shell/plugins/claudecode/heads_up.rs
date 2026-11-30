@@ -17,36 +17,15 @@ use std::sync::Arc;
 
 use marspot_term::lx_info;
 
-use super::quota::{self, Room};
+use super::quota::Room;
 
-/// What is left of the week, or of the pane's model cap, when the
-/// session is told. The feed counts in whole percent, so this is the
-/// last step before full.
-const LAST_OF_WEEK: f64 = 0.01;
-/// The same step before the five-hour window counts as spent.
-const LAST_OF_FIVE_HOURS: f64 = 1.0 - quota::FIVE_HOUR_SPENT + 0.01;
-/// The feed's figures are two-decimal fractions; `1.0 - 0.99` is a hair
-/// over `0.01`.
-const EPS: f64 = 1e-9;
 /// The feed gives a week's renewal to the second, and two reads of one
 /// week can differ by that second: 23:59:59 one time, 00:00:00 the
 /// next. Weeks renew seven days apart, so renewals within a day of each
 /// other are the same week.
 const SAME_WEEK: u64 = 86_400;
 
-/// Is this account, for a pane on `model`, one step from refusing it?
-pub(in crate::plugins) fn nearly_out(room: &Room, model: Option<&str>) -> bool {
-    if room.refused_for(model) {
-        return false;
-    }
-    match room {
-        Room::Known { .. } => {
-            let (week, five_hours) = room.headroom_for(model);
-            week.is_some_and(|w| w <= LAST_OF_WEEK + EPS) || five_hours <= LAST_OF_FIVE_HOURS + EPS
-        }
-        Room::Unknown => false,
-    }
-}
+pub(in crate::plugins) use marspot_agent::sched::drive::burn::nearly_out;
 
 /// One warning, for one pane, about one account's week.
 pub(in crate::plugins) struct Sent {
@@ -145,10 +124,10 @@ impl Ledger {
 /// Said to a session whose account is nearly out. It arrives while
 /// the session is working, so it asks for no stop and no reply.
 ///
-/// It must not read as a reason to wrap up. On 2026-11-22 the earlier
-/// wording asked for the step in hand to be brought to a point where it
-/// could be interrupted, and for no long background work to be started.
-/// All five panes told at 15:00:38 ended their turn within half a
+/// It must not read as a reason to wrap up. An earlier wording asked
+/// for the step in hand to be brought to a point where it could be
+/// interrupted, and for no long background work to be started. All
+/// five panes told at once ended their turn within half a
 /// minute, saying they could now be interrupted; one had its subagent
 /// stop as well. Four sat still until the person typed "carry on", on
 /// an account that went on answering for nine more minutes.
@@ -344,7 +323,7 @@ mod tests {
         assert!(said.contains("随时"), "a switch may come at any moment: {said}");
         assert!(said.contains("被打断"), "be ready to be interrupted: {said}");
         assert!(said.contains("不要因为这条提醒停下"), "{said}");
-        // the words that made five sessions stop on 2026-11-22
+        // the words that made five sessions stop
         for wrap_up in ["做到可以中断的状态", "不要再启动", "停在"] {
             assert!(!said.contains(wrap_up), "{wrap_up:?} in {said}");
         }

@@ -1,6 +1,6 @@
 //! The main thread's choices through the allocation core: a refused
 //! pane, a badge click, a pane leaving early.  These replace the old
-//! ranking's tests of 2026-11-05 and 11-20 (`better_home`,
+//! ranking's tests (`better_home`,
 //! `best_profile` for Claude).
 
 
@@ -44,9 +44,9 @@ fn scene(feed: Vec<CcAccount>, panes: Vec<PaneIn>) -> (View, Vec<(u8, Room)>) {
     (View::of_defaults(&snap), rooms)
 }
 
-/// The feed at 2026-11-20 05:05 UTC, cut to three accounts: P3's Fable
-/// is spent, its week at 99% and refusing.  A refused Opus pane on P8
-/// goes to P5, never to P3, though P3 renews first.
+/// Three accounts: P3's Fable is spent, its week at 99% and refusing.
+/// A refused Opus pane on P8 goes to P5, never to P3, though P3 renews
+/// first.
 #[test]
 fn allocation_view_refused_pane_never_goes_to_an_account_that_is_out() {
     let feed = vec![

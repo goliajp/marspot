@@ -7,7 +7,7 @@ fn window_reset(ends_h: Option<f64>) -> Supply {
     Supply { week: false, window: true, gives_back_week: true, week_cut: WeekCut::Nothing, moves_week: false, requires_limit: true, starts_h: 0.0, ends_h, left: 1, usable_below_left: None }
 }
 
-/// P3 of 11-24: restricted window spent, renewal two days away; a
+/// P3 with its restricted window spent, renewal two days away; a
 /// window reset that needs the limit is claimed when the window empties.
 #[test]
 fn sched_level1_a_window_reset_is_claimed_where_restricted_demand_waits() {

@@ -8,9 +8,11 @@
 //! counts are made again from the kept events, so a run switched to live
 //! does not start with its limits used by moves that never happened.
 
-use super::{Allocation, WEEK_S};
+use super::{Allocation, Last, WEEK_S};
 use super::super::allocation_events::{Event, Tail};
 use crate::plugins::allocation::replay::Why;
+use crate::plugins::allocation::rest::MOVES_PER_WEEK;
+use marspot_agent::sched::drive::clock;
 
 /// The span the hourly band counts over.
 const HOUR_S: i64 = 3600;
@@ -18,19 +20,43 @@ const HOUR_S: i64 = 3600;
 /// The span the daily budget counts over.
 const DAY_S: i64 = 24 * HOUR_S;
 
+impl Last {
+    pub(in super::super) fn rest_moved(&mut self, at: i64) {
+        while self.rest_moves.front().is_some_and(|t| at - t >= WEEK_S) || self.rest_moves.len() >= MOVES_PER_WEEK {
+            self.rest_moves.pop_front();
+        }
+        self.rest_moves.push_back(at);
+    }
+
+    /// Whether a would-move to `to` is news: a new target, and not one
+    /// already written since the pane bound.  A dry run's target can
+    /// flap between two near-equal accounts every few seconds; each is
+    /// written and counted once a stretch.
+    pub(in super::super) fn would_news(&mut self, to: u8) -> bool {
+        let bit = 1u64.checked_shl(u32::from(to)).filter(|_| to < 64).unwrap_or(0);
+        let news = self.would != Some(to) && (bit == 0 || self.would_seen & bit == 0);
+        self.would = Some(to);
+        self.would_seen |= bit;
+        news
+    }
+}
+
 /// The reason a `would_move` or `moved` line gives.
-fn why_of(detail: &str) -> Option<Why> {
-    detail.split(' ').find_map(|w| w.strip_prefix("why=")).and_then(Why::from_word)
+fn why_of(detail: &str) -> Option<&str> {
+    detail.split(' ').find_map(|w| w.strip_prefix("why="))
 }
 
 impl Allocation {
-    /// One move counted against the limits it falls under.
-    pub(in super::super) fn count_move(&mut self, at: i64, sid: u64, why: Why) {
+    /// One move made for the reason `word` counted against the limits it
+    /// falls under: the day's for every switch the scheduler makes, the
+    /// band's and the pane's week for today's rule's reasons.
+    pub(in super::super) fn count_move(&mut self, at: i64, sid: u64, word: &str) {
+        if clock::counts_today(word) {
+            self.day_moves.push_back(at);
+        }
+        let Some(why) = Why::from_word(word) else { return };
         if matches!(why, Why::Plan | Why::Rescue | Why::UOut | Why::Waste) {
             self.band_moves.push_back(at);
-        }
-        if why == Why::Waste {
-            self.day_moves.push_back(at);
         }
         if why.resting()
             && let Some(l) = self.last.get_mut(&sid)
@@ -44,8 +70,8 @@ impl Allocation {
     pub(in super::super) fn count_from(&mut self, events: &[Event], now: i64) {
         let kind = if self.live { "moved" } else { "would_move" };
         for e in events.iter().filter(|e| e.kind == kind && now - e.at < WEEK_S) {
-            let Some(why) = why_of(&e.detail) else { continue };
-            self.count_move(e.at, e.sid, why);
+            let Some(word) = why_of(&e.detail) else { continue };
+            self.count_move(e.at, e.sid, word);
         }
         self.band_moves.retain(|t| now - t < HOUR_S);
         self.day_moves.retain(|t| now - t < DAY_S);
@@ -76,14 +102,17 @@ impl Allocation {
 
     /// The moves the main thread made since the last scan, counted when live.
     pub(in super::super) fn count_made(&mut self, now: i64) {
+        // read before the lines: every line of a scan acted on is written by then
+        let swept = super::super::allocation_handover::last_swept();
         let fresh = self.events.read_new(&mut self.tail, now);
         if self.live {
             let made: Vec<Event> = fresh.into_iter().filter(|e| e.kind == "moved").collect();
             for e in &made {
-                self.day_pending.remove(&e.sid);
+                self.day_pending.made(e.sid);
             }
             self.count_from(&made, now);
         }
+        self.day_pending.settle(swept);
     }
 }
 

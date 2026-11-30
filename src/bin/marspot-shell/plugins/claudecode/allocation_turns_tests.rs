@@ -48,8 +48,8 @@ fn compact(s: u32, pre: u64) -> String {
     format!(r#"{{"type":"system","subtype":"compact_boundary","timestamp":"{}","compactMetadata":{{"trigger":"auto","preTokens":{pre}}}}}"#, ts(s))
 }
 
-/// Pane 481 on 2026-11-26: three shells a timed-out command moved to
-/// the background, never given an end notice, and an agent that ended.
+/// A pane with three shells a timed-out command moved to the
+/// background, never given an end notice, and an agent that ended.
 #[test]
 fn allocation_turns_count_a_shell_without_a_notice_only_while_a_process_runs_under_claude() {
     let d = dir("shells");

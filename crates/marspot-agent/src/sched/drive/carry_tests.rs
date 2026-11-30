@@ -13,7 +13,7 @@ const T0: i64 = 1_800_000_000;
 
 /// The scan at `at` of `a` and `p`.
 fn frame(at: i64, a: &[Account], p: &[Pane]) -> Frame {
-    Frame::of(&Obs { now: at, input: &input(a, p), refused: false, offers: 0, outside: &[], digest: None })
+    Frame::of(&Obs { now: at, input: &input(a, p), refused: false, offers: 0, outside: &[], digest: None, today: None })
 }
 
 /// `a` and `p` as at `dh` hours later, only the clock moved.
@@ -65,7 +65,7 @@ fn sched_drive_an_exemption_that_ends_between_events_is_seen_at_the_same_tick() 
 fn planned(r: f64, earliest: f64) -> Option<(Planner, Vec<Account>, Vec<Pane>, crate::sched::level2::standing::Planned)> {
     let (a, p) = fleet(r, earliest);
     let mut pl = Planner::default();
-    pl.pass(&Obs { now: T0, input: &input(&a, &p), refused: false, offers: 0, outside: &[], digest: Some(1) });
+    pl.pass(&Obs { now: T0, input: &input(&a, &p), refused: false, offers: 0, outside: &[], digest: Some(1), today: None });
     let s = pl.standing.switches.iter().copied().find(|s| s.sid == 10 && s.order == 0)?;
     Some((pl, a, p, s))
 }
@@ -80,7 +80,7 @@ fn kept_until_ended(r: f64, earliest: f64) -> Option<(bool, usize)> {
         t += 60;
         let before = *pl.standing.switches.iter().find(|x| x.sid == 10)?;
         let (a2, p2) = moved(&a, &p, (t - T0) as f64 / 3600.0);
-        let ran = pl.pass(&Obs { now: t, input: &input(&a2, &p2), refused: false, offers: 0, outside: &[], digest: Some(1) });
+        let ran = pl.pass(&Obs { now: t, input: &input(&a2, &p2), refused: false, offers: 0, outside: &[], digest: Some(1), today: None });
         if ran.done.as_ref().is_some_and(|d| d.ended.missed.contains(&10)) {
             assert!(before.dead_at <= t && before.dead_at > t - 60, "missed at {t}: {before:?}");
             return Some((true, arrived));
@@ -122,7 +122,7 @@ fn sched_drive_a_held_deadline_stays_until_the_windows_are_placed_again() {
     pl.standing.hold_until(10, s.to, until);
     let at = |pl: &mut Planner, p: &[Pane], t: i64| {
         let (a2, p2) = moved(&a, p, (t - T0) as f64 / 3600.0);
-        pl.pass(&Obs { now: t, input: &input(&a2, &p2), refused: false, offers: 0, outside: &[], digest: Some(1) });
+        pl.pass(&Obs { now: t, input: &input(&a2, &p2), refused: false, offers: 0, outside: &[], digest: Some(1), today: None });
         pl.standing.switches.iter().find(|x| x.sid == 10).map(|x| x.dead_at)
     };
     assert_eq!(at(&mut pl, &p, T0 + 60), Some(until), "a pass on inputs only the clock moved keeps it");

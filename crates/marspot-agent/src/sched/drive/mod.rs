@@ -8,19 +8,32 @@
 //! and the standing plan re-timed otherwise, the switches the executor
 //! watches.  `classes` is level 1 as a pass drives it.  `notices` is what
 //! the plan has to know of the executor's notices.  `refusals` keeps the
-//! refusals a plan is judged by.  `clock` holds the windows the shell
-//! assembles the planner's input with and when that input next flips
-//! with the clock alone.  `frames` drives the planner over recorded
-//! inputs every few seconds and only at events and `due`, to compare the
-//! two.  Nothing here reads a file, starts a thread or keeps a clock: a
-//! caller passes the time in, and asks `due` when it next has to.
+//! refusals a plan is judged by.  `today` is today's rule as a pass
+//! drives it.  `input` assembles level 2's input from a scan's pane
+//! rows.  `burn` is how fast each account's windows fill and how long
+//! one lasts at that speed; `leave` who leaves an account running short
+//! and where to; `gate` what holds a resting move or a timed order back;
+//! `day` the switches the day's caps leave one pass; `sweep` what the main thread carries out of one scan's decisions.
+//! `clock` holds the windows the shell assembles the planner's
+//! input with and when that input next flips with the clock alone.
+//! `frames` drives the planner over recorded inputs every few seconds
+//! and only at events and `due`, to compare the two.  Nothing here
+//! reads a file, starts a thread or keeps a clock: a caller passes the
+//! time in, and asks `due` when it next has to.
 
+pub mod burn;
 pub mod classes;
 pub mod clock;
+pub mod day;
 pub mod frames;
+pub mod gate;
+pub mod input;
+pub mod leave;
 pub mod notices;
 pub mod planner;
 pub mod refusals;
+pub mod sweep;
+pub mod today;
 pub mod watch;
 
 pub use planner::{Cadence, Planner, Ran};
@@ -42,6 +55,8 @@ pub struct Obs<'a> {
     pub outside: &'a [u64],
     /// The digest a full search records; `None`: the digest of `input`.
     pub digest: Option<u64>,
+    /// The scene today's rule reads; the planner reads `input`.
+    pub today: Option<&'a today::Scene>,
 }
 
 /// What one pass decided.
@@ -53,6 +68,8 @@ pub struct Actions {
     pub log: Vec<(&'static str, String)>,
     /// The pass ran a full search.
     pub searched: bool,
+    /// Panes to move now: pane, account, why (today's rule).
+    pub moves: Vec<(u64, u8, crate::quota::replay::Why)>,
 }
 
 /// A scheduling policy as a pass drives it.

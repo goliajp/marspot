@@ -1,11 +1,5 @@
 //! Leaving an account that cannot last two hours at the speed it is
-//! used: every resting pane on it goes to an account that lasts six
-//! hours with it, except the slowest, which stays to use what is left.
-//!
-//! Waiting for the refusal moved every pane at once: on 2026-11-24 at
-//! 03:20:53 seven panes left P3 in the same second, most of them in a
-//! turn. Sending every pane away early instead leaves the last of the
-//! account to lapse at its renewal with nobody on it.
+//! used, as `drive::leave` decides it, carried out here.
 //!
 //! This is a move a pane cannot do without, so it is not held by the
 //! half hour between ordinary moves, by their one per pass, nor by the
@@ -64,7 +58,8 @@ impl ClaudecodePlugin {
             .filter(|(sid, _, model)| !out_for(*sid, &result.new_meta[sid], *model))
             .collect();
         let now = rooms::unix_now();
-        plan(&result.speeds, rooms, &usage.accounts, &result.profiles, &taking, &result.pane_tokens, now)
+        let feed: Vec<super::burn::Usage> = usage.accounts.iter().map(super::burn::usage_of).collect();
+        plan(&result.speeds, rooms, &feed, &result.profiles, &taking, &result.pane_tokens, now)
     }
 
     /// One line when an account starts running short, and when the pane

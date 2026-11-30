@@ -145,8 +145,7 @@ impl crate::plugins::PaneSessionHost for FakePaneSessionHost {
     fn log(&self, _l: LogLevel, _t: &str, _m: &str) {}
 }
 
-/// A `PluginHost` that records what the plugin asked it to do.
-/// Only the methods the idle policy touches do anything.
+/// A `PluginHost` that records what the plugin asked it to do; only the methods the idle policy touches do anything.
 pub(super) struct FakeHost {
     pub(super) state_dir: PathBuf,
     pub(super) status: std::sync::Mutex<HashMap<u64, crate::plugins::PaneStatusView>>,
@@ -159,10 +158,9 @@ pub(super) struct FakeHost {
     /// too — a test that pumped a plugin-private queue would be
     /// testing a shape that no longer exists.
     pub(super) ops: std::sync::Mutex<pty_op::PtyOps>,
-    /// Every op handed over, as (session, step labels).  The queue
-    /// itself runs on wall-clock deadlines, so a test that wants to
-    /// know WHAT was asked for — rather than wait for it — reads
-    /// this.
+    /// Every op handed over, as (session, step labels).  The queue runs on
+    /// wall-clock deadlines, so a test that wants to know WHAT was asked
+    /// for — rather than wait for it — reads this.
     pub(super) submitted: std::sync::Mutex<Vec<(u64, Vec<&'static str>)>>,
     /// What each op would write into the pane, as (session, bytes
     /// of every `Send` step joined).  The sentence a moved pane is
@@ -334,6 +332,8 @@ pub(super) fn known() -> CliChoice {
     CliChoice { model: Some("claude-opus-5-5".into()), effort: Some("medium".into()) }
 }
 
+/// A scan handed over on a day with no switch made yet.
+pub(super) const FULL_DAY: marspot_agent::sched::drive::day::DayLeft = marspot_agent::sched::drive::day::DayLeft { fleet: 16, rest: 8 };
 pub(super) fn scan_with(sid: u64, claude_pid: i32, uuid: &str) -> ScanResult {
     if !uuid.is_empty() {
         record_known_model(uuid);
@@ -371,7 +371,7 @@ pub(super) fn scan_with(sid: u64, claude_pid: i32, uuid: &str) -> ScanResult {
         helpers: Default::default(),
         pane_tokens: HashMap::new(),
         speeds: Default::default(),
-        alloc: None, plan_orders: Vec::new(), plan_live: false,
+        alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0, day_left: FULL_DAY,
         scanned_at: SystemTime::now(),
         sessions_seen: vec![sid],
         log_lines: Vec::new(),
@@ -449,7 +449,7 @@ pub(super) fn scan_of(sid: u64, activity: CcActivity) -> ScanResult {
         helpers: Default::default(),
         pane_tokens: HashMap::new(),
         speeds: Default::default(),
-        alloc: None, plan_orders: Vec::new(), plan_live: false,
+        alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0, day_left: FULL_DAY,
         scanned_at: SystemTime::now(),
         sessions_seen: vec![sid],
         log_lines: Vec::new(),

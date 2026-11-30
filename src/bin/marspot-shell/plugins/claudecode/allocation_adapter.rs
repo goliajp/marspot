@@ -19,7 +19,6 @@ use super::allocation_usage::Readers;
 use marspot_agent::sched::switch_cost::Sample;
 use crate::plugins::allocation::Class;
 use crate::plugins::allocation::notice::Told;
-use crate::plugins::allocation::rest::MOVES_PER_WEEK;
 use crate::plugins::allocation::speed::{PaneUse, Slope, WINDOW_S};
 
 /// A pane's use is written at most this often, summed per model and cell.
@@ -50,27 +49,6 @@ pub(super) struct Last {
     pub rest_moves: VecDeque<i64>,
 }
 
-impl Last {
-    pub(super) fn rest_moved(&mut self, at: i64) {
-        while self.rest_moves.front().is_some_and(|t| at - t >= WEEK_S) || self.rest_moves.len() >= MOVES_PER_WEEK {
-            self.rest_moves.pop_front();
-        }
-        self.rest_moves.push_back(at);
-    }
-
-    /// Whether a would-move to `to` is news: a new target, and not one
-    /// already written since the pane bound.  A dry run's target can
-    /// flap between two near-equal accounts every few seconds; each is
-    /// written and counted once a stretch.
-    pub(super) fn would_news(&mut self, to: u8) -> bool {
-        let bit = 1u64.checked_shl(u32::from(to)).filter(|_| to < 64).unwrap_or(0);
-        let news = self.would != Some(to) && (bit == 0 || self.would_seen & bit == 0);
-        self.would = Some(to);
-        self.would_seen |= bit;
-        news
-    }
-}
-
 /// The span the resting-move limit counts over.
 pub(super) const WEEK_S: i64 = marspot_agent::sched::drive::clock::WEEK_S;
 
@@ -90,9 +68,9 @@ pub(super) struct Allocation {
     pub(super) band_moves: VecDeque<i64>,
     /// Resting moves of the last day, which the daily budget counts.
     pub(super) day_moves: VecDeque<i64>,
-    /// Live: resting moves the scans decided that no `moved` line has
-    /// answered yet, by pane, with when; the daily budget counts them.
-    pub(super) day_pending: HashMap<u64, i64>,
+    /// Live: switches handed to the main thread that no `moved` line has
+    /// answered and it has not yet acted on; the daily budget counts them.
+    pub(super) day_pending: super::allocation_handover::Handover,
     pub(super) said: HashMap<&'static str, String>,
     rebuilt: bool,
     /// `claudecode.rebalance` is `live`: moves made count, not would-moves.
@@ -130,7 +108,7 @@ impl Allocation {
             told: Told::default(),
             band_moves: VecDeque::new(),
             day_moves: VecDeque::new(),
-            day_pending: HashMap::new(),
+            day_pending: Default::default(),
             said: HashMap::new(),
             rebuilt: false,
             live: false,
@@ -197,13 +175,15 @@ impl Allocation {
     fn forget_gone(&mut self, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
         let gone: Vec<u64> = self.last.keys().copied().filter(|sid| !snap.live.contains(sid)).collect();
         for sid in gone {
+            let pend = self.pending.remove(&sid);
             if let Some(l) = self.last.remove(&sid)
-                && l.profile.is_some()
+                && let Some(profile) = l.profile
             {
+                // what was read since the last write is written, not lost with the pane
+                self.write_used(sid, profile, snap.now, pend.map(|p| p.1).unwrap_or_default(), log);
                 self.event(snap.now, sid, "bound", None, Class::Plain, "pane gone".into(), log);
             }
             self.used.remove(&sid);
-            self.pending.remove(&sid);
         }
         self.told.retain(|sid| snap.live.contains(&sid));
         self.switch.retain(|sid| snap.live.contains(&sid));
@@ -271,13 +251,17 @@ impl Allocation {
             return;
         }
         let (_, models) = std::mem::replace(pend, (now, Vec::new()));
-        for (model, cell, t) in models {
-            let class = class_of(&model);
-            self.event(now, p.sid, "used", Some(p.profile), class, format!("model={model} cell={cell} {}", t.words()), log);
-            self.used.entry(p.sid).or_default().add(now, class, weeks(&model, &t));
-        }
+        self.write_used(p.sid, p.profile, now, models, log);
         if let Some(u) = self.used.get_mut(&p.sid) {
             u.prune(now);
+        }
+    }
+
+    fn write_used(&mut self, sid: u64, profile: u8, now: i64, models: Vec<(String, i64, Tokens)>, log: &mut Vec<(&'static str, String)>) {
+        for (model, cell, t) in models {
+            let class = class_of(&model);
+            self.event(now, sid, "used", Some(profile), class, format!("model={model} cell={cell} {}", t.words()), log);
+            self.used.entry(sid).or_default().add(now, class, weeks(&model, &t));
         }
     }
 }

@@ -1,6 +1,5 @@
-//! Moving panes between accounts without being asked: off an account
-//! that has stopped answering, and, when resting, onto the quota that
-//! lapses first.
+//! Moving panes between accounts without being asked: off an account that
+//! has stopped answering, and, when resting, onto the quota lapsing first.
 
 use super::*;
 use super::fable_need::Judged;
@@ -32,6 +31,7 @@ impl ClaudecodePlugin {
         if std::env::var_os("HOME").is_none() {
             return;
         }
+        self.day_left = result.day_left;
         let Some(usage) = result.usage.as_ref() else {
             // No feed is not "all clear" — it is "no answer", and a
             // pane is not moved on no answer.

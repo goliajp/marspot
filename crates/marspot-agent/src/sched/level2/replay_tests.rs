@@ -1,6 +1,6 @@
-//! The recorded facts of 2026-11-25 05:00 to 11-28 16:30 JST replayed
-//! under each profile, against what today's rule did over the same
-//! hours: Fable lapsed, `Phi` other models took, switches, refusals.
+//! The fixture's facts replayed under each profile, against what
+//! today's rule did over the same hours: Fable lapsed, `Phi` other
+//! models took, switches, refusals.
 
 use std::collections::HashMap;
 

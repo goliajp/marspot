@@ -3,28 +3,23 @@
 //!
 //! An order is a timed restart whose notice went out a minute before:
 //! it is made while switching is set to live, whatever runs in the
-//! pane, unless a move is already on its way or the target refused the
-//! pane since the scan.  Its start is reported back to the executor.
+//! pane, unless a move is already on its way, the target refused the
+//! pane since the scan or the day's switches are used up.  Its start is
+//! reported back to the executor.
 
 use marspot::settings::Rebalance;
 
 use super::allocation_exec;
 use super::allocation_view::View;
-use super::rebalance::{Pane, Veto};
+use super::rebalance::Veto;
 use super::*;
 
-/// What holds an order back, given the pane as the main thread reads
-/// it now; `refused`: the target refused the pane since the feed.  A
-/// turn, background work, a timer, the user's presence and the
-/// machine's load do not: the session was told a minute before.
-pub(super) fn order_veto(pane: &Pane, refused: bool) -> Option<Veto> {
-    [(pane.move_in_flight, Veto::MoveOnItsWay), (refused, Veto::RefusedThere)].into_iter().find_map(|(on, v)| on.then_some(v))
-}
+pub(super) use marspot_agent::sched::drive::gate::order_veto;
 
 /// Today's rule still moves panes to save lapsing quota: the planner's
 /// executor is not acting, or switching is not set to live.
 pub(super) fn waste_is_today_s(plan_live: bool, mode: Rebalance) -> bool {
-    !(plan_live && mode == Rebalance::Live)
+    marspot_agent::sched::drive::gate::waste_is_today_s(plan_live, mode == Rebalance::Live)
 }
 
 impl ClaudecodePlugin {
@@ -41,7 +36,7 @@ impl ClaudecodePlugin {
         let pane = self.resting(status.as_ref(), o.sid, meta, result, in_flight, None);
         let refused = plan.rooms().iter().find(|(n, _)| *n == o.to).is_none_or(|(_, r)| r.refused_for(model));
         let line = format!("sid={} P{from} → P{} timed", o.sid, o.to);
-        if let Some(v) = order_veto(&pane, refused) {
+        if let Some(v) = order_veto(&pane, refused).or((!self.day_left.order_ok()).then_some(Veto::DayFull)) {
             host.log(LogLevel::Info, "sched.switch.held", &format!("{line}: {}", v.phrase()));
             return false;
         }

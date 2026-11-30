@@ -1,11 +1,9 @@
 //! One line per change in `alloc_events`, none without, across a restart.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::{fs, path::{Path, PathBuf}};
 
 use super::*;
-use crate::plugins::allocation::Class;
-use crate::plugins::allocation::replay::replay;
+use crate::plugins::allocation::{Class, replay::replay};
 use crate::plugins::claudecode::allocation_inputs::{AccountIn, MarksFile, PaneIn, Snapshot};
 use crate::plugins::claudecode::fable_need::{Ask, Marks};
 
@@ -353,3 +351,5 @@ fn allocation_attend_lines_are_written_and_not_read_back_as_panes() {
     assert!(!b.last.contains_key(&9));
     fs::remove_dir_all(&d).unwrap();
 }
+#[path = "allocation_adapter_gone_tests.rs"]
+mod gone;

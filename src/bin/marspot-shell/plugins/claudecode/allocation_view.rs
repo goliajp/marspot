@@ -68,10 +68,7 @@ impl View {
             .iter()
             .map(|ac| ac.quant(snap.now, panes.iter().filter(|r| r.1 == ac.profile).map(|r| r.3).sum()))
             .collect();
-        // every pane's restricted use, a plain pane's agents' too; the
-        // readings also see what nothing here measured
-        let b_f = rates.iter().map(|(f, _)| f).sum::<f64>().max(slope_f);
-        let b_n = rates.iter().map(|(_, n)| n).sum();
+        let (b_f, b_n) = marspot_agent::sched::drive::today::demand(rates, slope_f);
         let fable = snap.panes.iter().zip(rates).map(|(p, (f, _))| (p.sid, *f)).collect();
         View { accounts, b_f, b_n, panes, rest: HashMap::new(), rule: Rule::waste(0), tokens: HashMap::new(), fable }
     }

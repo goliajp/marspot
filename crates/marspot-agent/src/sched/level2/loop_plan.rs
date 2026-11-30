@@ -78,7 +78,7 @@ fn fresh(acc: &[(Quant, i64)], err: &[[f64; 2]]) -> Vec<Quant> {
 const STALE_FEED_S: i64 = 15 * 60;
 const STALE_ACCOUNT_S: i64 = 30 * 60;
 /// Feed outages: how often one starts, an hour, and how long one lasts,
-/// seconds.  The recorded decisions of 11-24 to 11-26 read no stale
+/// seconds.  Two days of recorded decisions read no stale
 /// account in 776 readings over 34 hours, which bounds the share of time
 /// with the feed out to a few percent: one outage in about four days,
 /// lasting from a reading missed to three hours (the length is not in
@@ -167,7 +167,7 @@ pub(super) fn step(pl: &mut Planner, (lim, pricing): (super::Limits, super::loop
     }
     let b = if shell { [bias, short] } else { [bias, bias] };
     with_input(read, panes, now, b, f, (lim, pricing), |i, outside| {
-        let obs = Obs { now, input: i, refused, offers: 0, outside, digest: Some(now as u64) };
+        let obs = Obs { now, input: i, refused, offers: 0, outside, digest: Some(now as u64), today: None };
         FRAMES.with(|f| f.borrow_mut().as_mut().map(|v| v.push(Frame::of(&obs))));
         drive::Policy::step(pl, &obs, &mut Actions::default());
     });

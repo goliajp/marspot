@@ -121,7 +121,10 @@ fn sim_fit_reads_panes_turns_use_attendance_helpers_and_accounts() {
     let g = &fit.groups[0];
     assert_eq!((g.agent.as_str(), g.proj.as_str(), g.initial_left.len()), ("alpha", "proj-01", 2));
     assert_eq!(g.initial_left, vec![Some(20.0 * H as f64); 2]);
-    assert_eq!(g.lives.values(), &[20.0 * H as f64; 2]);
+    // four of five lives end at 20 h; the last pane is open at the end
+    assert_eq!((g.lives.seen(), g.lives.ended()), (5, 4));
+    let steps = g.lives.steps();
+    assert!(steps.len() == 1 && steps[0].0 == 20.0 * H as f64 && (steps[0].1 - 0.2).abs() < 1e-12, "{steps:?}");
     assert_eq!((g.turns.quantile(0.5), g.rests.quantile(0.5)), (Some(60.0), Some(240.0)));
     let Usage::Points { rate, phi } = &g.usage else { panic!("alpha panes have points") };
     assert_eq!(phi.values(), &[0.0, 0.0, 0.5, 0.5, 0.5]);
