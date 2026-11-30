@@ -4,6 +4,35 @@ Notable changes for people using Marspot.
 
 Per-layer version numbers live in `version-vector.toml`.
 
+## 0.22.1
+
+- After Marspot updates itself with several windows open, every window
+  shows its panes again. A key pressed into a pane that was still
+  reconnecting could make Marspot's drawing process exit; it restarted,
+  but windows that had not drawn yet stayed black until Marspot was quit
+  and opened again. Such a key is now ignored, and a restarted drawing
+  process is given every window.
+- A helper never runs with more permission than the pane that started
+  it, for Claude, Codex, Gemini and Kimi alike. Under a pane that runs
+  without permission prompts a helper in mode auto does too; under any
+  other pane it asks. A mode or extra flag given to a helper may lower
+  its permission but never raise it above the parent pane's; a flag that
+  would, or one Marspot does not know, is refused with its name. A Codex
+  helper in a container follows the same rule. Replies from a helper
+  that runs like its parent pane are no longer held for confirmation by
+  Claude Code, and a stopped helper is reported as waiting for a
+  permission answer only when its screen shows one.
+- Kimi's `--auto` and `--yolo` were read the wrong way round: a Kimi
+  session started with `--auto` (never asks) is now treated as running
+  without prompts, and one started with `--yolo` (still asks before a
+  risky command) as prompting.
+- Badges, the sidebar, helper panel titles and the helper strip name a
+  model by one short label, such as opus5.5, fable5.2, gpt5.5c or
+  gem2.5fl, without release-stage words or build numbers; Gemini's Auto
+  shows the model it routed to.
+- Moving the pointer outside a window no longer writes a log line for
+  every move.
+
 ## 0.22.0
 
 - A helper started on a named model goes to an account that still has
