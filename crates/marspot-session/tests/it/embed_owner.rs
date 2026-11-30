@@ -34,18 +34,22 @@ fn typed(s: &Session, link: &UnixStream, word: &str) {
     });
 }
 
-/// The record names the session's own coalition, so only its kind
-/// keeps a session from starting a shell when the host is gone.
+/// The record names the session's own coalition (written by hand: a
+/// host's record as encoded never names one), so only its kind keeps
+/// a session from starting a shell when the host is gone.
 #[test]
 fn owner_embed_a_host_that_is_gone_gets_no_shell_started() {
     let mut sandbox = Sandbox::new();
     let state = sandbox.path().to_path_buf();
     let mut h = host();
     let pid = h.id() as i32;
-    let mut record = Record::embed(pid, "/bin/sleep".into());
-    record.coalition = marspot_term::platform::coalition_of(std::process::id() as i32);
+    let record = Record::embed(pid, Path::new("/bin/sleep"));
     assert_eq!(record.kind, Kind::Embed);
-    record.write().unwrap();
+    let coalition = marspot_term::platform::coalition_of(std::process::id() as i32);
+    let text = record.encode().replace("\ncoalition=\n", &format!("\ncoalition={}\n", coalition.map_or(String::new(), |c| c.to_string())));
+    std::fs::create_dir_all(owner::path().parent().unwrap()).unwrap();
+    std::fs::write(owner::path(), &text).unwrap();
+    assert_eq!(Record::read().unwrap().coalition, coalition);
 
     let mut s = start(&mut sandbox);
     wait_for(10, "the host to be said to answer", || said_owner(&state, &pid.to_string()).then_some(()));
@@ -70,7 +74,7 @@ fn owner_embed_a_host_attaches_again_after_it_was_gone() {
     let mut sandbox = Sandbox::new();
     let state = sandbox.path().to_path_buf();
     let mut first = host();
-    Record::embed(first.id() as i32, "/bin/sleep".into()).write().unwrap();
+    Record::embed(first.id() as i32, Path::new("/bin/sleep")).write().unwrap();
     let mut s = start(&mut sandbox);
     wait_for(10, "the first host to be said to answer", || said_owner(&state, &first.id().to_string()).then_some(()));
     typed(&s, &s.control, "one");
@@ -83,7 +87,7 @@ fn owner_embed_a_host_attaches_again_after_it_was_gone() {
 
     let mut second = host();
     let pid = second.id() as i32;
-    Record::embed(pid, "/bin/sleep".into()).write().unwrap();
+    Record::embed(pid, Path::new("/bin/sleep")).write().unwrap();
     wait_for(10, "the new host to be said to answer", || said_owner(&state, &pid.to_string()).then_some(()));
     let link = support::reattach(&session_socket_path(id()), 10).expect("the new host attaches");
     typed(&s, &link, "two");

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1117"  # marspot-proc calls the system through marspot-sys
-core    = "0.12.863"  # marspot-proc calls the system through marspot-sys
-session = "0.11.517"  # marspot-term calls the system through marspot-sys; a host owner starts no shell
+shell   = "0.7.1118"  # a host owner record carries its start time and is judged by start and path
+core    = "0.12.864"  # a host owner record carries its start time (not used by core)
+session = "0.11.518"  # a host owner is judged alive by pid, start time and executable path

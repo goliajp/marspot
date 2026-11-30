@@ -72,6 +72,7 @@ fn record(heir_in: Option<u64>, heir_resident: bool) -> Record {
         pid: std::process::id() as i32,
         coalition: own_coalition(),
         exe: successor_exe(),
+        start_us: None,
         heir_in,
         heir_resident,
         heir_env: Vec::new(),
