@@ -8,9 +8,13 @@
 //! shell a session started to answer for it lost every launch in the
 //! hundred milliseconds it took to register: the launch found the lock
 //! held, its connect was refused, and the app never came back.
+//!
+//! A holder that dies before it serves takes the queued requests with
+//! it; those launches have exited, and nothing brings the app forward
+//! for them.  Rare enough to accept: the next launch takes the lock.
 
 use std::io::Read;
-use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd};
+use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, RawFd};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -74,10 +78,20 @@ fn bind_at(path: &Path) -> std::io::Result<UnixListener> {
     marspot_term::uds_path::bind(path)
 }
 
-/// Right after the lock is taken: the listener the previous image of
-/// this process handed over, or a new one.
-pub(super) fn hold(path: &Path) {
-    let listener = match inherited(path) {
+/// The listener number the previous image of this process handed
+/// over, taken out of the environment.  Startup only: `hold_or_exit`
+/// calls it before any thread is spawned.
+pub(super) fn take_handed() -> Option<RawFd> {
+    let fd = std::env::var(FD_ENV).ok()?.parse().ok();
+    // SAFETY: the caller's: no other thread reads the environment yet
+    unsafe { std::env::remove_var(FD_ENV) };
+    fd
+}
+
+/// Right after the lock is taken: the listener `handed` over with the
+/// lock when it is the one at `path`, or a new one.
+pub(super) fn hold(path: &Path, handed: Option<RawFd>) {
+    let listener = match handed.and_then(|fd| inherited(fd, path)) {
         Some(l) => l,
         None => match bind_at(path) {
             Ok(l) => l,
@@ -90,14 +104,11 @@ pub(super) fn hold(path: &Path) {
     let _ = LISTENER.set(listener);
 }
 
-pub(super) fn inherited(path: &Path) -> Option<UnixListener> {
-    let fd: std::os::fd::RawFd = std::env::var(FD_ENV).ok()?.parse().ok()?;
-    // SAFETY: startup path in main(), before any thread is spawned.
-    unsafe { std::env::remove_var(FD_ENV) };
+fn inherited(fd: RawFd, path: &Path) -> Option<UnixListener> {
     // SAFETY: the number came from this process's previous image, which
     // left that descriptor open for this one.
     let listener = unsafe { UnixListener::from_raw_fd(fd) };
-    let same = listener.local_addr().ok().is_some_and(|a| a.as_pathname() == Some(path));
+    let same = listener.local_addr().ok().is_some_and(|a| a.as_pathname() == Some(path)) && listening(fd);
     if !same {
         // not the listener: whatever it is, it is not ours to close
         let _ = listener.into_raw_fd();
@@ -105,6 +116,22 @@ pub(super) fn inherited(path: &Path) -> Option<UnixListener> {
     }
     set_cloexec(fd, true);
     Some(listener)
+}
+
+/// Whether `fd` listens, made to when it was only bound: one bound to
+/// the path but not listening would refuse every launch.  macOS answers
+/// `SO_ACCEPTCONN` with ENOPROTOOPT, so it cannot be asked; `listen` on
+/// a listener only sets its backlog again and keeps what is queued, and
+/// fails on a connected socket or anything that is not a socket.
+fn listening(fd: RawFd) -> bool {
+    // SAFETY: listen on a descriptor this process holds
+    unsafe { libc::listen(fd, libc::SOMAXCONN) == 0 }
+}
+
+/// The listener this process holds, for a test to check what crossed.
+#[cfg(test)]
+pub(super) fn held() -> Option<&'static UnixListener> {
+    LISTENER.get()
 }
 
 /// For this process's own exec that carries the lock over.
@@ -129,7 +156,7 @@ pub(super) fn keep_here() {
 pub(crate) fn serve_front(wake: impl Fn() + Send + 'static) {
     if LISTENER.get().is_none() {
         // a shell started past the lock, which binds nothing until here
-        hold(&socket_path());
+        hold(&socket_path(), None);
     }
     let Some(listener) = LISTENER.get() else { return };
     let serve = move || serve_on(listener, |pid, seams| answer(pid, seams, &wake));
@@ -192,38 +219,4 @@ pub(crate) fn answer_front() {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::io::Write;
-
-    #[test]
-    fn a_launch_that_stands_aside_passes_on_its_pid_and_its_seams_only() {
-        let env = [("MARSPOT_DEV_CLOSE_SEQUENCE", "2,1"), ("HOME", "/Users/x"), ("MARSPOT_STATE_DIR", "/tmp/s")];
-        let text = request(77, env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-        assert_eq!(text, "77\nMARSPOT_DEV_CLOSE_SEQUENCE=2,1\n");
-        assert_eq!(parse_request(&text), Some((77, vec![("MARSPOT_DEV_CLOSE_SEQUENCE".into(), "2,1".into())])));
-        // a shell from before the seams were sent
-        assert_eq!(parse_request("77"), Some((77, vec![])));
-        assert_eq!(parse_request("HOME=/x\n"), None);
-    }
-
-    /// A launch that asks while the holder is still starting -- the
-    /// lock taken, nothing served yet -- is answered once it serves.
-    /// The launch has exited by then.
-    #[test]
-    fn a_request_made_before_the_holder_serves_is_answered_when_it_does() {
-        let dir = std::env::temp_dir().join(format!("marspot-front-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("front.sock");
-        let listener = bind_at(&path).unwrap();
-        {
-            let mut launch = marspot_term::uds_path::connect(&path).expect("the socket is there as soon as the lock is");
-            launch.write_all(request(4242, std::iter::empty()).as_bytes()).unwrap();
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || serve_on(&listener, |pid, _| tx.send(pid).unwrap()));
-        assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(4242));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;

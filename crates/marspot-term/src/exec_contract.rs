@@ -50,8 +50,8 @@ pub enum Carried {
 }
 
 /// What every image of the shell may hand the next one: the marks of
-/// why it replaced itself, the lock, what the window looked like and
-/// the hour's key counts so far.
+/// why it replaced itself, the lock and the front socket held with it,
+/// what the window looked like and the hour's key counts so far.
 const SHELL_IMAGE_VARS: &[&str] = &[
     "MARSPOT_ATTEND",
     "MARSPOT_SHELL_SELF_UPDATE",
@@ -60,6 +60,7 @@ const SHELL_IMAGE_VARS: &[&str] = &[
     "MARSPOT_AE_RETRIES",
     "MARSPOT_LS_PASS",
     "MARSPOT_SHELL_LOCK_FD",
+    "MARSPOT_SHELL_FRONT_FD",
     "MARSPOT_SHELL_LOOK",
     "MARSPOT_UPDATE_WAITING",
     "MARSPOT_DOCK_LEAVE_AT",
@@ -162,7 +163,9 @@ impl ExecKind {
     pub fn fds(self) -> &'static [Carried] {
         match self {
             ExecKind::ShellUpdate | ExecKind::ShellReplace | ExecKind::ShellRedirect => &[],
-            ExecKind::ShellIdentity | ExecKind::ShellResident => &[Carried::NumberIn("MARSPOT_SHELL_LOCK_FD")],
+            ExecKind::ShellIdentity | ExecKind::ShellResident => {
+                &[Carried::NumberIn("MARSPOT_SHELL_LOCK_FD"), Carried::NumberIn("MARSPOT_SHELL_FRONT_FD")]
+            }
             ExecKind::CoreSpawn => &[Carried::At(crate::shell_proto::DEFAULT_CONTROL_FD)],
             ExecKind::SessionSpawn => &[Carried::At(4)],
             ExecKind::SessionUpdate => &[
