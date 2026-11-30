@@ -10,6 +10,9 @@
 #           (the sync tool and what it started) is stopped.
 #   lockwait: while the suite waits for the host's lock.  No state dir is
 #           left on the far side.
+#   orphan: the script that started the run is killed alone, by its pid.
+#           The run, a group of its own (its id in the local lock), stops
+#           as if told to, and no process of that group is left.
 #
 # A passing suite leaves none of its paths, and what earlier runs of ours
 # left in the far side's /tmp is said as left: lines, other names not,
@@ -226,6 +229,31 @@ check "nothing was copied" test ! -e "$S/synced"
 check "no suite was started" bash -c "! grep -q bench-lock '$S/ssh.log'"
 check "the local lock was removed" test ! -e "$LOCK"
 ((failed > before_nc)) && dump noconsole
+
+echo "orphan: the script that started the run is killed by its pid alone"
+before_orphan=$failed
+setup orphan
+S="$T/orphan"
+# a script that runs several steps in a row, killed without stopping
+# what it started
+PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" \
+  bash -c '"$1" test-first.sh test-second.sh >"$2" 2>&1; echo next-step' _ \
+  "$S/root/bin/test-e2e-remote.sh" "$S/driver.log" &
+outer=$!
+for ((i = 0; i < 100; i++)); do [[ -f $S/suite.pid ]] && break; sleep 0.1; done
+pg="$(cat "$LOCK/pgid" 2>/dev/null || true)"
+check "the run wrote down its process group" test -n "$pg"
+check "a group of its own, not the starting script's" test "$pg" != "$(ps -o pgid= -p "$outer" | tr -d ' ')"
+kill -TERM "$outer"
+wait "$outer" 2>/dev/null || true
+for ((i = 0; i < 150; i++)); do pgrep -g "${pg:-0}" >/dev/null || break; sleep 0.1; done
+check "no process of the run's group is left" bash -c "! pgrep -g '${pg:-0}' >/dev/null"
+check "it said why it stopped" grep -q 'the script that started this run went away' "$S/driver.log"
+check "the remote process group was told to stop" grep -q 'kill -TERM -- -.*marspot-e2e-.*\.pgid' "$S/ssh.log"
+check "the suite was stopped" gone "$(cat "$S/suite.pid")"
+check "the second suite was never started" bash -c "! grep -q 'test-second.sh' '$S/ssh.log'"
+check "the local lock was removed" test ! -e "$LOCK"
+((failed > before_orphan)) && dump orphan
 
 if ((failed)); then
   exit 1

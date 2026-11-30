@@ -58,13 +58,20 @@
 #   - its own sandbox     : each suite gets a state dir of its own, and
 #                           the cleanup stops the processes recorded
 #                           there and nothing else on the host
-#   - honest              : exits 1 when any suite failed; 3 when none
+#   - one process group   : which a stop ends whole (bin/_e2e-run-group.sh)
+#   - honest              : exits 1 when any suite failed; 76 when none
+#                           failed but a suite never started, a job of ours
+#                           holding the lock for E2E_MAX_WAIT (no later
+#                           suite runs); 3 when none
 #                           failed but a measuring suite was read next
 #                           to other work or never got the exclusive
 #                           lock, or a solo rerun is UNDECIDED, which is
 #                           neither a pass nor a regression: take it again
 #                           on a quiet host
 set -euo pipefail
+# shellcheck source=bin/_e2e-run-group.sh
+source "$(dirname "$0")/_e2e-run-group.sh"
+run_as_group "$0" "$@"
 
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -128,6 +135,7 @@ if ! mkdir "$LOCK_LOCAL" 2>/dev/null; then
   rm -rf "$LOCK_LOCAL" && mkdir "$LOCK_LOCAL"
 fi
 echo "$$" > "$LOCK_LOCAL/pid"
+run_group_note "$LOCK_LOCAL"
 
 # shellcheck source=bin/_e2e-remote-lib.sh
 source "$ROOT/bin/_e2e-remote-lib.sh"
@@ -142,10 +150,13 @@ source "$ROOT/bin/_e2e-attempt.sh"
 # the suite running now, clean its sandbox, and start no other.
 current_sd=""
 interrupted() {
+  # a second signal does not start this again half way
+  trap : INT TERM HUP
   echo "==> interrupted; stopping the run on $HOST"
   stop_remote
   [[ -n $current_sd ]] && reap_sandbox "$current_sd"
   drop_run_files
+  run_group_end
   exit 130
 }
 trap interrupted INT TERM HUP
@@ -193,6 +204,7 @@ fwd+=" E2E_COMMIT=$commit MARSPOT_GIT_SHA=$commit"
 
 rc=0
 unmeasured=0
+not_started=0
 reruns=0
 results=()
 i=0
@@ -206,28 +218,13 @@ for suite in "${SUITES[@]}"; do
   start=$(date +%s)
   run_suite "$suite" "/tmp/msp-e2e-$RUN_ID-$i" "${MOST[i - 1]}"
   rerun_if_wanted "$suite" "/tmp/msp-e2e-$RUN_ID-${i}r" "${MOST[i - 1]}" || break
-  if (( suite_rc == OWN_JOB_RC )); then
-    echo "FAIL: $suite not started: a job of ours held $HOST's lock for ${MAX_WAIT}s; starting no other suite" >&2
-    results+=("FAIL  $suite  (not started: a job of ours held $HOST's lock)")
-    drop_sandbox "$current_sd"
-    rc=1
-    break
-  fi
+  (( suite_rc != OWN_JOB_RC )) || { not_started "$suite"; break; }
   secs=$(( $(date +%s) - start ))
   if (( rerun )) && never_held "$suite_rc" "$left_ls"; then
     undecided "$suite"
     continue
   fi
-  # a suite that records readings leaves them in the remote tree, which
-  # nothing else copies back
-  if [[ $suite == test-awake-cost.sh ]]; then
-    mkdir -p "$ROOT/bench/results"
-    scp -q "${SSH_CLEANUP[@]}" "${HOST}:${REMOTE_DIR}/bench/results/awake-cost-*.json" "$ROOT/bench/results/" </dev/null || true
-  fi
-  if [[ $suite == measure-active.sh ]]; then
-    mkdir -p "$ROOT/bench/results"
-    scp -q "${SSH_CLEANUP[@]}" "${HOST}:${REMOTE_DIR}/bench/results/active-*.json" "$ROOT/bench/results/" </dev/null || true
-  fi
+  fetch_readings "$suite"
   record_result
   (( ! rerun )) || rerun_verdict "$suite"
   current_sd=""
@@ -247,5 +244,6 @@ note_old_runs
 echo
 echo "════ summary ($HOST) ════"
 printf '  %s\n' "${results[@]}"
+(( rc == 0 && not_started )) && rc=$OWN_JOB_RC
 (( rc == 0 && unmeasured )) && rc=3
 exit $rc
