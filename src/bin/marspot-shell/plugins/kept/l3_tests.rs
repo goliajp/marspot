@@ -12,7 +12,7 @@ use marspot_term::kept_panes;
 use marspot_term::test_env::EnvGuard;
 
 use super::*;
-use crate::plugins::codex::standin_support_tests::{build_standin, codex_in, now, shell_of, stop_daemon};
+use crate::plugins::codex::standin_support_tests::{build_standin, codex_in, now, shell_of, Daemon};
 use crate::plugins::l3_support_tests::{spawn_l3, until, OpsHost, Proxy, Root};
 
 #[test]
@@ -28,6 +28,7 @@ fn a_kept_pane_whose_session_is_gone_comes_back_running_its_agent() {
     for d in [&bin, &account, &state, &work] {
         fs::create_dir_all(d).unwrap();
     }
+    let _daemon = Daemon::of(&account, &root.0);
     let mut env = EnvGuard::new();
     env.set("MARSPOT_STATE_DIR", &state).set("HOME", &home);
     crate::test_log::open();
@@ -98,6 +99,5 @@ fn a_kept_pane_whose_session_is_gone_comes_back_running_its_agent() {
 
     unsafe { libc::kill(started.pid, libc::SIGTERM) };
     until("the started codex to be gone", || codex_in(new_sid).is_none().then_some(()));
-    stop_daemon(&account, &root.0);
     drop(second);
 }

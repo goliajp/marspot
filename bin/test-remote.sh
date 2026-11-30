@@ -128,13 +128,19 @@ set +e
 # make a measurement -- which takes the same lock exclusively -- wait
 # for this to finish instead of reading a number taken while a test
 # suite had the cores.  See `bin/bench-remote.sh` for the other half.
+#
+# Told to stop, bin/test.sh first waits for nextest to end its tests
+# (up to ten seconds), then ends what the run left behind (five seconds
+# a pass, usually one pass): the group is given a minute before KILL
+# takes the script with its cleanup.
+#
 # The login shell's pid is the process group of the whole run; it stays
 # written down only while the run lasts, so the cleanup never signals a
 # group that has since been reused.
 ssh "$HOST" "echo \$\$ > $REMOTE_PIDF; cd ~/$REMOTE_DIR && \
   ${MARSPOT_TEST_JOBS:+MARSPOT_TEST_JOBS=$(printf '%q' "$MARSPOT_TEST_JOBS")} \
   ${MARSPOT_FONT_SNAPSHOT:+MARSPOT_FONT_SNAPSHOT=$(printf '%q' "$MARSPOT_FONT_SNAPSHOT")} \
-  MARSPOT_GIT_SHA=$GIT_SHA \
+  MARSPOT_GIT_SHA=$GIT_SHA BOUNDED_GRACE_SECS=60 \
   /usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(lock_until "$TIMEOUT" test "$REMOTE_NAME") $KEY bin/_bounded.sh $TIMEOUT \
   sh -c 'MARSPOT_TEST_JOBS=\${MARSPOT_TEST_JOBS:-\$(bin/_runner-jobs.sh)} exec bin/test.sh \"\$@\"' sh$args; \
   rc=\$?; rm -f $REMOTE_PIDF; exit \$rc" </dev/null

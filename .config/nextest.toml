@@ -64,6 +64,15 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 filter = 'package(marspot) & test(/^plugins::codex::quit_first_l3_tests::/)'
 slow-timeout = { period = "60s", terminate-after = 6 }
 
+# The cold restore against real session processes waits on the same
+# python stand-in (it compiles it, starts it and waits for its
+# app-server to load the thread), and was killed at the default minute
+# on a busy runner. A test killed on its limit runs no Drop, so what it
+# started outlives it until bin/test.sh ends the run's leftovers.
+[[profile.default.overrides]]
+filter = 'package(marspot) & test(/^plugins::codex::cold_restore::tests::cold_restore_l3::/)'
+slow-timeout = { period = "60s", terminate-after = 6 }
+
 # The closed loop's term report, run by hand: 320 two-week runs, a
 # world at a time on a thread each, take two to four minutes in a debug
 # build with the runner to itself.

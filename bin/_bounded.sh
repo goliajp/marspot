@@ -4,7 +4,8 @@
 #
 # macOS has no timeout(1).  CMD runs in a process group of its own, so
 # on timeout (or when this script is told to stop) the whole tree CMD
-# started goes with it: TERM, ten seconds, then KILL.  Exit status is
+# started goes with it: TERM, BOUNDED_GRACE_SECS (default ten) seconds,
+# then KILL.  Exit status is
 # CMD's, 124 on timeout, 143 when stopped by a signal.
 #
 # What CMD started in another process group or session (an L3 calls
@@ -23,7 +24,7 @@ set +m
 stop_group() {
   kill -TERM -- "-$child" 2>/dev/null || return 0
   local i
-  for ((i = 0; i < 20; i++)); do
+  for ((i = 0; i < ${BOUNDED_GRACE_SECS:-10} * 2; i++)); do
     kill -0 -- "-$child" 2>/dev/null || return 0
     sleep 0.5
   done
