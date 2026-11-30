@@ -142,7 +142,7 @@ fn write_all_at(file: &std::fs::File, held: &[std::io::IoSlice<'_>], at: u64, to
     use std::os::fd::AsRawFd;
     // SAFETY: `IoSlice` is guaranteed to be ABI-compatible with `iovec`,
     // and every slice outlives the call.
-    let n = unsafe { libc::pwritev(file.as_raw_fd(), held.as_ptr().cast(), held.len() as libc::c_int, at as libc::off_t) };
+    let n = unsafe { marspot_sys::pwritev(file.as_raw_fd(), held.as_ptr().cast(), held.len() as marspot_sys::c_int, at as marspot_sys::off_t) };
     let mut written = usize::try_from(n).unwrap_or(0);
     if written == total {
         return;

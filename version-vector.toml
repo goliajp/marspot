@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1110"  # a forced move off an out account does not use the day's allowance
-core    = "0.12.858"  # marspot-term lists the front socket for shell image execs (not used by core)
-session = "0.11.515"  # marspot-term lists the front socket for shell image execs (not used by session)
+shell   = "0.7.1111"  # marspot-term and marspot-peer call the system through marspot-sys
+core    = "0.12.859"  # marspot-term calls the system through marspot-sys
+session = "0.11.516"  # marspot-term calls the system through marspot-sys

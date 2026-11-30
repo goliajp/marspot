@@ -223,8 +223,8 @@ version = "0.1.0"
 name = "marspot-peer"
 version = "0.1.0"
 dependencies = [
- "libc",
  "marspot-json",
+ "marspot-sys",
  "marspot-term",
 ]
 
@@ -262,9 +262,9 @@ name = "marspot-term"
 version = "0.2.12"
 dependencies = [
  "flate2",
- "libc",
  "marspot-linkify",
  "marspot-sort",
+ "marspot-sys",
 ]
 
 [[package]]

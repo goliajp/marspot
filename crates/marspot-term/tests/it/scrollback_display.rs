@@ -22,7 +22,7 @@
 //! 3. `blanks_are_preserved_verbatim` — pushing a row of pure
 //!    whitespace produces a stored blank row (caller decides what to
 //!    store; storage doesn't second-guess).
-//! 4. `torn_write_recovery` — simulate `libc::execv` mid-write by
+//! 4. `torn_write_recovery` — simulate `marspot_sys::execv` mid-write by
 //!    `mem::forget`-ing the Terminal so BufWriters never flush.  The
 //!    consistency-repair scan at next open() must truncate any
 //!    orphaned idx tail and surface every row whose record on disk

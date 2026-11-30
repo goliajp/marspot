@@ -28,7 +28,7 @@
 /// to decline" -- a host that cannot be asked is not known to be busy.
 pub fn load1() -> Option<f64> {
     let mut avg = [0f64; 3];
-    let n = unsafe { libc::getloadavg(avg.as_mut_ptr(), 3) };
+    let n = unsafe { marspot_sys::getloadavg(avg.as_mut_ptr(), 3) };
     (n > 0).then_some(avg[0])
 }
 

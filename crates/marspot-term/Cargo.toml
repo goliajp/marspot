@@ -13,7 +13,9 @@ publish = false
 # links AppKit/Metal/CoreText, so a light per-session process (target
 # #4's L3) can link it at a ~3–5 MB resident floor.
 [dependencies]
-libc = "0.2"
+# The system calls, constants and structs, bound by hand.  In-tree,
+# ours, zero deps.
+marspot-sys = { path = "../marspot-sys" }
 # Stone: clickable-span detection (URL/path/email/IP/UUID).  Split
 # out per the hard-won-pieces rule; marspot-term only adapts Grid
 # into its CellSource.

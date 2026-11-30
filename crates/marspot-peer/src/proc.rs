@@ -10,22 +10,22 @@
 
 /// Whether a process with this pid exists and is ours to signal.
 pub fn alive(pid: i32) -> bool {
-    pid > 1 && unsafe { libc::kill(pid, 0) } == 0
+    pid > 1 && unsafe { marspot_sys::kill(pid, 0) } == 0
 }
 
 /// Start time, unix seconds.  None when the pid is gone.
 pub fn start_secs(pid: i32) -> Option<i64> {
-    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
-    let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    let mut info: marspot_sys::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<marspot_sys::proc_bsdinfo>() as marspot_sys::c_int;
+    let n = unsafe { marspot_sys::proc_pidinfo(pid, marspot_sys::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
     (n == size).then_some(info.pbi_start_tvsec as i64)
 }
 
 /// The parent of a live pid.
 pub fn ppid(pid: i32) -> Option<i32> {
-    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
-    let n = unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    let mut info: marspot_sys::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<marspot_sys::proc_bsdinfo>() as marspot_sys::c_int;
+    let n = unsafe { marspot_sys::proc_pidinfo(pid, marspot_sys::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
     (n == size).then_some(info.pbi_ppid as i32)
 }
 

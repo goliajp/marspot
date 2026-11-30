@@ -162,7 +162,7 @@ impl Record {
     pub fn alive(&self) -> bool {
         // SAFETY: signal 0 only asks whether the pid exists.
         self.pid > 0
-            && unsafe { libc::kill(self.pid, 0) } == 0
+            && unsafe { marspot_sys::kill(self.pid, 0) } == 0
             && crate::platform::pid_exe_name(self.pid).as_deref() == Some("marspot-shell")
     }
 }

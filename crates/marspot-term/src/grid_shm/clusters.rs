@@ -171,7 +171,7 @@ impl ClusterTableWriter {
 
 impl Drop for ClusterTableWriter {
     fn drop(&mut self) {
-        unsafe { libc::munmap(self.base as *mut libc::c_void, CAPACITY) };
+        unsafe { marspot_sys::munmap(self.base as *mut marspot_sys::c_void, CAPACITY) };
     }
 }
 
@@ -196,7 +196,7 @@ impl ClusterTableReader {
         let ok = magic == MAGIC && version == VERSION;
         let admitted = regions.admit(unsafe { ident::read(base.add(TABLE_END)) });
         if !ok || admitted.is_err() {
-            unsafe { libc::munmap(base as *mut libc::c_void, CAPACITY) };
+            unsafe { marspot_sys::munmap(base as *mut marspot_sys::c_void, CAPACITY) };
             admitted?;
             return Err(io::Error::new(io::ErrorKind::InvalidData, "not a cluster region this build reads"));
         }
@@ -253,7 +253,7 @@ unsafe fn read_table(base: *const u8, out: &mut ClusterTable) {
 
 impl Drop for ClusterTableReader {
     fn drop(&mut self) {
-        unsafe { libc::munmap(self.base as *mut libc::c_void, CAPACITY) };
+        unsafe { marspot_sys::munmap(self.base as *mut marspot_sys::c_void, CAPACITY) };
     }
 }
 
@@ -512,17 +512,17 @@ mod tests {
 
     /// A region as an L3 from before identities leaves it.
     fn unstamped_region(name: &CStr) {
-        let fd = unsafe { libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_RDWR, 0o600) };
+        let fd = unsafe { marspot_sys::shm_open(name.as_ptr(), marspot_sys::O_CREAT | marspot_sys::O_EXCL | marspot_sys::O_RDWR, 0o600) };
         assert!(fd >= 0, "{}", io::Error::last_os_error());
-        assert_eq!(unsafe { libc::ftruncate(fd, CAPACITY as libc::off_t) }, 0);
+        assert_eq!(unsafe { marspot_sys::ftruncate(fd, CAPACITY as marspot_sys::off_t) }, 0);
         let base = unsafe {
-            libc::mmap(std::ptr::null_mut(), CAPACITY, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_SHARED, fd, 0)
+            marspot_sys::mmap(std::ptr::null_mut(), CAPACITY, marspot_sys::PROT_READ | marspot_sys::PROT_WRITE, marspot_sys::MAP_SHARED, fd, 0)
         } as *mut u8;
         unsafe {
             put_u32(base, 0, MAGIC);
             put_u32(base, 4, VERSION);
-            libc::munmap(base as *mut libc::c_void, CAPACITY);
-            libc::close(fd);
+            marspot_sys::munmap(base as *mut marspot_sys::c_void, CAPACITY);
+            marspot_sys::close(fd);
         }
     }
 

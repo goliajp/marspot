@@ -14,8 +14,8 @@ use std::os::fd::RawFd;
 /// `getrlimit` is not on the list of calls a forked child may make in a
 /// multithreaded parent.
 pub fn close_limit() -> RawFd {
-    let mut r: libc::rlimit = unsafe { std::mem::zeroed() };
-    let cur = if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut r) } == 0 {
+    let mut r: marspot_sys::rlimit = unsafe { std::mem::zeroed() };
+    let cur = if unsafe { marspot_sys::getrlimit(marspot_sys::RLIMIT_NOFILE, &mut r) } == 0 {
         r.rlim_cur
     } else {
         0
@@ -42,9 +42,9 @@ pub unsafe fn close_inherited(limit: RawFd, keep: &[RawFd]) {
         if keep.contains(&fd) {
             continue;
         }
-        let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-        if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
-            unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) };
+        let flags = unsafe { marspot_sys::fcntl(fd, marspot_sys::F_GETFD) };
+        if flags >= 0 && flags & marspot_sys::FD_CLOEXEC == 0 {
+            unsafe { marspot_sys::fcntl(fd, marspot_sys::F_SETFD, flags | marspot_sys::FD_CLOEXEC) };
         }
     }
 }
@@ -77,8 +77,8 @@ mod tests {
         let f = std::fs::File::open("/dev/null").unwrap();
         let fd = f.as_raw_fd();
         unsafe {
-            let flags = libc::fcntl(fd, libc::F_GETFD);
-            libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
+            let flags = marspot_sys::fcntl(fd, marspot_sys::F_GETFD);
+            marspot_sys::fcntl(fd, marspot_sys::F_SETFD, flags & !marspot_sys::FD_CLOEXEC);
         }
         f
     }

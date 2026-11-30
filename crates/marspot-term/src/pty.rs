@@ -198,7 +198,7 @@ impl Pty {
                 Some((kept, ptrs))
             };
 
-        let winsize = libc::winsize {
+        let winsize = marspot_sys::winsize {
             ws_row: config.size.rows,
             ws_col: config.size.cols,
             ws_xpixel: config.size.pixel_width,
@@ -211,7 +211,7 @@ impl Pty {
         // controlling-terminal child.  We pass NULL for the slave name (we
         // don't need it back) and NULL termios (use defaults).
         let pid = unsafe {
-            libc::forkpty(
+            marspot_sys::forkpty(
                 &mut master_fd,
                 ptr::null_mut(),
                 ptr::null_mut(),
@@ -230,7 +230,7 @@ impl Pty {
             // forkpty put us.
             unsafe {
                 if let Some(ref c) = cwd_cstring {
-                    libc::chdir(c.as_ptr());
+                    marspot_sys::chdir(c.as_ptr());
                 }
                 // the shell needs its terminal and nothing else of ours
                 crate::inherited_fds::close_inherited(close_limit, &[]);
@@ -241,12 +241,12 @@ impl Pty {
                 // does what this process was started with: one that
                 // ignores SIGHUP (nohup, a background job) had a shell
                 // that cannot trap it and outlives its pane.
-                for sig in [libc::SIGPIPE, libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM] {
-                    libc::signal(sig, libc::SIG_DFL);
+                for sig in [marspot_sys::SIGPIPE, marspot_sys::SIGHUP, marspot_sys::SIGINT, marspot_sys::SIGQUIT, marspot_sys::SIGTERM] {
+                    marspot_sys::signal(sig, marspot_sys::SIG_DFL);
                 }
-                let mut none: libc::sigset_t = std::mem::zeroed();
-                libc::sigemptyset(&mut none);
-                libc::sigprocmask(libc::SIG_SETMASK, &none, ptr::null_mut());
+                let mut none: marspot_sys::sigset_t = std::mem::zeroed();
+                marspot_sys::sigemptyset(&mut none);
+                marspot_sys::sigprocmask(marspot_sys::SIG_SETMASK, &none, ptr::null_mut());
                 // Swap in the filtered env before exec.  The pointer
                 // store is async-signal-safe
                 // (no allocation, no locks) — this is why the array
@@ -260,9 +260,9 @@ impl Pty {
                 // execvp does PATH search for relative names (e.g. "tmux")
                 // while still matching execv's behaviour for absolute
                 // paths.  Strict execv would refuse "tmux" outright.
-                libc::execvp(program.as_ptr(), argv.as_ptr());
+                marspot_sys::execvp(program.as_ptr(), argv.as_ptr());
                 // execvp only returns on failure.
-                libc::_exit(127);
+                marspot_sys::_exit(127);
             }
         }
 
@@ -290,9 +290,9 @@ impl Pty {
     pub fn read_shared(&self, buf: &mut [u8]) -> io::Result<usize> {
         // SAFETY: master is a valid fd as long as `self` is alive (Drop closes it).
         let n = unsafe {
-            libc::read(
+            marspot_sys::read(
                 self.master,
-                buf.as_mut_ptr() as *mut libc::c_void,
+                buf.as_mut_ptr() as *mut marspot_sys::c_void,
                 buf.len(),
             )
         };
@@ -304,7 +304,7 @@ impl Pty {
 
     pub fn write_shared(&self, buf: &[u8]) -> io::Result<usize> {
         // SAFETY: master is a valid fd as long as `self` is alive.
-        let n = unsafe { libc::write(self.master, buf.as_ptr() as *const libc::c_void, buf.len()) };
+        let n = unsafe { marspot_sys::write(self.master, buf.as_ptr() as *const marspot_sys::c_void, buf.len()) };
         if n < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -314,7 +314,7 @@ impl Pty {
     /// Update the terminal's window size.  TIOCSWINSZ also delivers SIGWINCH
     /// to the foreground process group, so curses-style apps repaint.
     pub fn resize(&mut self, size: TerminalSize) -> io::Result<()> {
-        let ws = libc::winsize {
+        let ws = marspot_sys::winsize {
             ws_row: size.rows,
             ws_col: size.cols,
             ws_xpixel: size.pixel_width,
@@ -322,7 +322,7 @@ impl Pty {
         };
         // SAFETY: master is a valid fd; ioctl is async-signal-safe and the
         // pointer outlives the call.
-        let r = unsafe { libc::ioctl(self.master, libc::TIOCSWINSZ, &ws) };
+        let r = unsafe { marspot_sys::ioctl(self.master, marspot_sys::TIOCSWINSZ, &ws) };
         if r < 0 {
             return Err(io::Error::last_os_error());
         }
@@ -387,7 +387,7 @@ impl Drop for Pty {
     fn drop(&mut self) {
         if self.master >= 0 {
             unsafe {
-                libc::close(self.master);
+                marspot_sys::close(self.master);
             }
             self.master = -1;
         }
@@ -395,13 +395,13 @@ impl Drop for Pty {
             unsafe {
                 // Wake a stopped shell so the SIGHUP below is more than
                 // a queued signal on a process that will never run.
-                libc::kill(self.child, libc::SIGCONT);
-                libc::kill(self.child, libc::SIGHUP);
+                marspot_sys::kill(self.child, marspot_sys::SIGCONT);
+                marspot_sys::kill(self.child, marspot_sys::SIGHUP);
             }
             if !self.reap_within(std::time::Duration::from_millis(100)) {
                 unsafe {
-                    libc::kill(self.child, libc::SIGCONT);
-                    libc::kill(self.child, libc::SIGKILL);
+                    marspot_sys::kill(self.child, marspot_sys::SIGCONT);
+                    marspot_sys::kill(self.child, marspot_sys::SIGKILL);
                 }
                 // A SIGKILL'd process still has to be torn down by the
                 // kernel; give that a bounded moment, then move on.
@@ -419,7 +419,7 @@ impl Pty {
         let deadline = std::time::Instant::now() + budget;
         loop {
             let mut status: c_int = 0;
-            let r = unsafe { libc::waitpid(self.child, &mut status, libc::WNOHANG) };
+            let r = unsafe { marspot_sys::waitpid(self.child, &mut status, marspot_sys::WNOHANG) };
             if r > 0 {
                 return true;
             }
@@ -427,7 +427,7 @@ impl Pty {
             // or one already reaped.  it is gone when it no longer
             // takes a signal; pids are handed out in order, so the
             // number is not another process's within this budget
-            if r < 0 && unsafe { libc::kill(self.child, 0) } != 0 {
+            if r < 0 && unsafe { marspot_sys::kill(self.child, 0) } != 0 {
                 return true;
             }
             if std::time::Instant::now() >= deadline {
@@ -454,12 +454,12 @@ mod tests {
             if acc.windows(needle.len()).any(|w| w == needle) || Instant::now() >= deadline {
                 break;
             }
-            let mut pfd = libc::pollfd {
+            let mut pfd = marspot_sys::pollfd {
                 fd: pty.raw_master(),
-                events: libc::POLLIN,
+                events: marspot_sys::POLLIN,
                 revents: 0,
             };
-            let r = unsafe { libc::poll(&mut pfd, 1, 100) };
+            let r = unsafe { marspot_sys::poll(&mut pfd, 1, 100) };
             if r < 0 {
                 let err = io::Error::last_os_error();
                 if err.kind() == io::ErrorKind::Interrupted {
@@ -474,7 +474,7 @@ mod tests {
                 Ok(0) => break,
                 Ok(n) => acc.extend_from_slice(&buf[..n]),
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                Err(e) if e.raw_os_error() == Some(libc::EIO) => break,
+                Err(e) if e.raw_os_error() == Some(marspot_sys::EIO) => break,
                 Err(_) => break,
             }
         }
@@ -490,11 +490,11 @@ mod tests {
             .output()
             .unwrap();
         let pid: i32 = String::from_utf8_lossy(&out.stdout).trim().parse().unwrap();
-        assert_eq!(unsafe { libc::kill(pid, 0) }, 0, "the stand-in shell runs");
-        let master = unsafe { libc::open(c"/dev/null".as_ptr(), libc::O_RDWR) };
+        assert_eq!(unsafe { marspot_sys::kill(pid, 0) }, 0, "the stand-in shell runs");
+        let master = unsafe { marspot_sys::open(c"/dev/null".as_ptr(), marspot_sys::O_RDWR) };
         drop(Pty::from_raw_master(master, pid));
         let deadline = Instant::now() + Duration::from_secs(2);
-        while unsafe { libc::kill(pid, 0) } == 0 {
+        while unsafe { marspot_sys::kill(pid, 0) } == 0 {
             assert!(Instant::now() < deadline, "pid {pid} outlived its pane");
             std::thread::sleep(Duration::from_millis(10));
         }
@@ -506,15 +506,15 @@ mod tests {
     fn force_cleanup(pty: &mut Pty) {
         if pty.child > 0 {
             unsafe {
-                libc::kill(pty.child, libc::SIGKILL);
+                marspot_sys::kill(pty.child, marspot_sys::SIGKILL);
                 let mut status: c_int = 0;
-                libc::waitpid(pty.child, &mut status, 0);
+                marspot_sys::waitpid(pty.child, &mut status, 0);
             }
             pty.child = 0;
         }
         if pty.master >= 0 {
             unsafe {
-                libc::close(pty.master);
+                marspot_sys::close(pty.master);
             }
             pty.master = -1;
         }
@@ -532,12 +532,12 @@ mod tests {
                 break;
             }
             let remaining_ms = (deadline - now).as_millis().min(i32::MAX as u128) as i32;
-            let mut pfd = libc::pollfd {
+            let mut pfd = marspot_sys::pollfd {
                 fd: pty.raw_master(),
-                events: libc::POLLIN,
+                events: marspot_sys::POLLIN,
                 revents: 0,
             };
-            let r = unsafe { libc::poll(&mut pfd, 1, remaining_ms.max(1)) };
+            let r = unsafe { marspot_sys::poll(&mut pfd, 1, remaining_ms.max(1)) };
             if r < 0 {
                 let err = io::Error::last_os_error();
                 if err.kind() == io::ErrorKind::Interrupted {
@@ -554,7 +554,7 @@ mod tests {
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
                 // EIO is what macOS gives when the slave side is fully closed;
                 // treat it as EOF.
-                Err(e) if e.raw_os_error() == Some(libc::EIO) => break,
+                Err(e) if e.raw_os_error() == Some(marspot_sys::EIO) => break,
                 Err(_) => break,
             }
         }
@@ -592,8 +592,8 @@ mod tests {
         let leaked = std::fs::File::open("/dev/null").unwrap();
         let fd = leaked.as_raw_fd();
         unsafe {
-            let flags = libc::fcntl(fd, libc::F_GETFD);
-            libc::fcntl(fd, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
+            let flags = marspot_sys::fcntl(fd, marspot_sys::F_GETFD);
+            marspot_sys::fcntl(fd, marspot_sys::F_SETFD, flags & !marspot_sys::FD_CLOEXEC);
         }
         let mut pty = Pty::spawn(PtyConfig {
             program: "/bin/sh".into(),
@@ -717,7 +717,7 @@ mod tests {
 
         // kill -0 probes existence without signaling.  Returning 0 means the
         // process exists and we have permission to signal it.
-        let probe = unsafe { libc::kill(pid, 0) };
+        let probe = unsafe { marspot_sys::kill(pid, 0) };
         assert_eq!(
             probe,
             0,
@@ -732,9 +732,9 @@ mod tests {
 
     /// Read back the kernel's idea of the pty's winsize via the master fd —
     /// works on either side of the pty pair since they share the struct.
-    fn read_winsize(fd: RawFd) -> libc::winsize {
-        let mut ws: libc::winsize = unsafe { std::mem::zeroed() };
-        let r = unsafe { libc::ioctl(fd, libc::TIOCGWINSZ, &mut ws) };
+    fn read_winsize(fd: RawFd) -> marspot_sys::winsize {
+        let mut ws: marspot_sys::winsize = unsafe { std::mem::zeroed() };
+        let r = unsafe { marspot_sys::ioctl(fd, marspot_sys::TIOCGWINSZ, &mut ws) };
         assert_eq!(r, 0, "TIOCGWINSZ failed: {}", io::Error::last_os_error());
         ws
     }
@@ -874,7 +874,7 @@ mod tests {
         // returning -1 (with errno=ECHILD) means "no children" — the success
         // case.  Any positive return is an unreaped zombie.
         let mut status: c_int = 0;
-        let r = unsafe { libc::waitpid(-1, &mut status, libc::WNOHANG) };
+        let r = unsafe { marspot_sys::waitpid(-1, &mut status, marspot_sys::WNOHANG) };
         if r > 0 {
             panic!(
                 "found unreaped child pid={} after {} spawns",
@@ -956,8 +956,8 @@ mod tests {
         let shell = pty.child_pid();
         let master = pty.raw_master();
         unsafe {
-            let fl = libc::fcntl(master, libc::F_GETFL);
-            libc::fcntl(master, libc::F_SETFL, fl | libc::O_NONBLOCK);
+            let fl = marspot_sys::fcntl(master, marspot_sys::F_GETFL);
+            marspot_sys::fcntl(master, marspot_sys::F_SETFL, fl | marspot_sys::O_NONBLOCK);
         }
         // Wait for a state change on the tty's foreground group, so the
         // job is really running before it is suspended (and really
@@ -967,7 +967,7 @@ mod tests {
             let mut buf = [0u8; 4096];
             loop {
                 while unsafe {
-                    libc::read(master, buf.as_mut_ptr() as *mut libc::c_void, buf.len())
+                    marspot_sys::read(master, buf.as_mut_ptr() as *mut marspot_sys::c_void, buf.len())
                 } > 0
                 {}
                 if crate::platform::testing::has_foreground_job(shell)
@@ -995,8 +995,8 @@ mod tests {
         // The shell is gone; the orphaned job is not this test's to
         // keep alive either.
         std::thread::sleep(Duration::from_millis(100));
-        assert_ne!(unsafe { libc::kill(shell, 0) }, 0, "shell should be gone");
-        unsafe { libc::kill(-shell, libc::SIGKILL) };
+        assert_ne!(unsafe { marspot_sys::kill(shell, 0) }, 0, "shell should be gone");
+        unsafe { marspot_sys::kill(-shell, marspot_sys::SIGKILL) };
     }
 
     #[test]
@@ -1019,13 +1019,13 @@ mod tests {
 
             // Pre-condition: child is alive and fd is valid.
             assert_eq!(
-                unsafe { libc::kill(pid, 0) },
+                unsafe { marspot_sys::kill(pid, 0) },
                 0,
                 "child {} should be alive",
                 pid
             );
             assert_ne!(
-                unsafe { libc::fcntl(master_fd, libc::F_GETFD) },
+                unsafe { marspot_sys::fcntl(master_fd, marspot_sys::F_GETFD) },
                 -1,
                 "fd should be open"
             );
@@ -1036,23 +1036,23 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50));
 
         // Child must be gone.
-        let probe = unsafe { libc::kill(pid, 0) };
+        let probe = unsafe { marspot_sys::kill(pid, 0) };
         let err = io::Error::last_os_error();
         assert_eq!(probe, -1, "child {} should be reaped", pid);
         assert_eq!(
             err.raw_os_error(),
-            Some(libc::ESRCH),
+            Some(marspot_sys::ESRCH),
             "expected ESRCH after Drop, got {:?}",
             err
         );
 
         // Master fd must be closed.
-        let r = unsafe { libc::fcntl(master_fd, libc::F_GETFD) };
+        let r = unsafe { marspot_sys::fcntl(master_fd, marspot_sys::F_GETFD) };
         let fd_err = io::Error::last_os_error();
         assert_eq!(r, -1, "master fd should be closed");
         assert_eq!(
             fd_err.raw_os_error(),
-            Some(libc::EBADF),
+            Some(marspot_sys::EBADF),
             "expected EBADF on closed fd, got {:?}",
             fd_err
         );
@@ -1079,13 +1079,13 @@ mod tests {
         // the load-bearing invariant for execv handoff.
         assert!(child_pid > 0);
         assert_eq!(
-            unsafe { libc::kill(child_pid, 0) },
+            unsafe { marspot_sys::kill(child_pid, 0) },
             0,
             "child {} should still be alive after into_raw_parts",
             child_pid
         );
         assert_ne!(
-            unsafe { libc::fcntl(master_fd, libc::F_GETFD) },
+            unsafe { marspot_sys::fcntl(master_fd, marspot_sys::F_GETFD) },
             -1,
             "master fd should still be open after into_raw_parts"
         );
@@ -1129,7 +1129,7 @@ mod tests {
         let mut buf = [0u8; 16];
         match pty.read(&mut buf) {
             Ok(0) => {}
-            Err(e) if e.raw_os_error() == Some(libc::EIO) => {}
+            Err(e) if e.raw_os_error() == Some(marspot_sys::EIO) => {}
             other => panic!("expected EOF/EIO after child exit, got {:?}", other),
         }
     }

@@ -142,7 +142,7 @@ fn external_send_reaches_claude_and_codex_panes_as_external() {
         let dir = std::path::Path::new(reply).parent().unwrap();
         assert!(reply.contains("/marspot-external-") && reply.ends_with(".sock") && reply.len() < 104 && !reply.starts_with("/tmp/"), "{to}: {reply}");
         let meta = std::fs::metadata(dir).unwrap();
-        assert_eq!((meta.mode() & 0o777, meta.uid()), (0o700, unsafe { libc::getuid() }), "{to}: {}", dir.display());
+        assert_eq!((meta.mode() & 0o777, meta.uid()), (0o700, unsafe { marspot_sys::getuid() }), "{to}: {}", dir.display());
         assert_eq!(h.body, "runner report", "{to}");
     }
 }

@@ -332,15 +332,15 @@ impl Session {
         // the reader thread (closed when it exits); the write end is
         // owned by `Session` and closed in `Drop` after `join`.
         let mut pipe_fds: [c_int; 2] = [-1, -1];
-        if unsafe { libc::pipe(pipe_fds.as_mut_ptr()) } < 0 {
+        if unsafe { marspot_sys::pipe(pipe_fds.as_mut_ptr()) } < 0 {
             return Err(io::Error::last_os_error());
         }
         let (shutdown_r, shutdown_w) = (pipe_fds[0], pipe_fds[1]);
         // FD_CLOEXEC so a forked child doesn't accidentally inherit
         // these and keep them alive past Drop's close().
         unsafe {
-            libc::fcntl(shutdown_r, libc::F_SETFD, libc::FD_CLOEXEC);
-            libc::fcntl(shutdown_w, libc::F_SETFD, libc::FD_CLOEXEC);
+            marspot_sys::fcntl(shutdown_r, marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC);
+            marspot_sys::fcntl(shutdown_w, marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC);
         }
         let reader_handle = spawn_reader(pty.raw_master(), shutdown_r, tx, exited.clone(), wake);
         Ok(Self {
@@ -564,18 +564,18 @@ where
                 // `shutdown_fd` to break us out and lets us join
                 // before the master fd closes.
                 let mut pfds = [
-                    libc::pollfd {
+                    marspot_sys::pollfd {
                         fd: master_fd,
-                        events: libc::POLLIN,
+                        events: marspot_sys::POLLIN,
                         revents: 0,
                     },
-                    libc::pollfd {
+                    marspot_sys::pollfd {
                         fd: shutdown_fd,
-                        events: libc::POLLIN,
+                        events: marspot_sys::POLLIN,
                         revents: 0,
                     },
                 ];
-                let r = unsafe { libc::poll(pfds.as_mut_ptr(), 2, -1) };
+                let r = unsafe { marspot_sys::poll(pfds.as_mut_ptr(), 2, -1) };
                 if exited.load(Ordering::Acquire) {
                     break;
                 }
@@ -586,7 +586,7 @@ where
                     }
                     break;
                 }
-                if pfds[1].revents & (libc::POLLIN | libc::POLLHUP | libc::POLLERR | libc::POLLNVAL)
+                if pfds[1].revents & (marspot_sys::POLLIN | marspot_sys::POLLHUP | marspot_sys::POLLERR | marspot_sys::POLLNVAL)
                     != 0
                 {
                     // Shutdown signaled; exit before touching
@@ -595,10 +595,10 @@ where
                     break;
                 }
                 let master_re = pfds[0].revents;
-                if master_re & libc::POLLIN == 0 {
+                if master_re & marspot_sys::POLLIN == 0 {
                     // POLLHUP / POLLERR / POLLNVAL without data —
                     // child exited or fd closed externally.
-                    if master_re & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+                    if master_re & (marspot_sys::POLLHUP | marspot_sys::POLLERR | marspot_sys::POLLNVAL) != 0 {
                         exited.store(true, Ordering::Release);
                         wake();
                     }
@@ -606,7 +606,7 @@ where
                 }
 
                 let n = unsafe {
-                    libc::read(master_fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len())
+                    marspot_sys::read(master_fd, buf.as_mut_ptr() as *mut marspot_sys::c_void, buf.len())
                 };
                 #[cfg(feature = "bench-pty")]
                 {
@@ -647,12 +647,12 @@ where
                 const BRIDGE_THRESHOLD: usize = 1024;
                 let mut spins: u32 = 0;
                 while total < buf.len() {
-                    let mut pfd = libc::pollfd {
+                    let mut pfd = marspot_sys::pollfd {
                         fd: master_fd,
-                        events: libc::POLLIN,
+                        events: marspot_sys::POLLIN,
                         revents: 0,
                     };
-                    let ready = unsafe { libc::poll(&mut pfd, 1, 0) };
+                    let ready = unsafe { marspot_sys::poll(&mut pfd, 1, 0) };
                     if ready <= 0 {
                         if total >= BRIDGE_THRESHOLD && spins < bridge_spin_max {
                             spins += 1;
@@ -663,9 +663,9 @@ where
                     }
                     spins = 0;
                     let n2 = unsafe {
-                        libc::read(
+                        marspot_sys::read(
                             master_fd,
-                            buf.as_mut_ptr().add(total) as *mut libc::c_void,
+                            buf.as_mut_ptr().add(total) as *mut marspot_sys::c_void,
                             buf.len() - total,
                         )
                     };
@@ -690,7 +690,7 @@ where
             }
             // Reader owns the read end of the shutdown pipe; close on
             // exit so the kernel can reclaim it.
-            unsafe { libc::close(shutdown_fd) };
+            unsafe { marspot_sys::close(shutdown_fd) };
         })
         .expect("spawn pty reader thread")
 }
@@ -701,7 +701,7 @@ impl Drop for Session {
         // unblocks; the pipe write is what makes poll unblock without
         // touching master_fd.
         self.exited.store(true, Ordering::Release);
-        let _ = unsafe { libc::write(self.shutdown_pipe_w, b"x".as_ptr() as *const _, 1) };
+        let _ = unsafe { marspot_sys::write(self.shutdown_pipe_w, b"x".as_ptr() as *const _, 1) };
         if let Some(handle) = self.reader_handle.take() {
             // join() blocks until the reader's thread function
             // returns.  Rust drops fields in declaration order AFTER
@@ -712,7 +712,7 @@ impl Drop for Session {
             let _ = handle.join();
         }
         // Reader has closed its read end; close our write end.
-        unsafe { libc::close(self.shutdown_pipe_w) };
+        unsafe { marspot_sys::close(self.shutdown_pipe_w) };
     }
 }
 

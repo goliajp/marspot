@@ -47,7 +47,7 @@ pub fn frame(t: &Terminal, packed: bool) -> Vec<Cell> {
     if packed {
         w.set_reader_frames(VERSION_PACKED);
     }
-    let r = GridShmReader::from_fd(unsafe { libc::dup(w.fd()) }).unwrap();
+    let r = GridShmReader::from_fd(unsafe { marspot_sys::dup(w.fd()) }).unwrap();
     w.publish_screen_modes(t.screen_modes());
     w.publish(g, 0, 0);
     let mut cells = Vec::new();

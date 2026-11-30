@@ -152,9 +152,9 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 /// rather than read from `TMPDIR`, which a scheduled job may not have.
 #[cfg(target_os = "macos")]
 fn user_temp_dir() -> Result<String, String> {
-    let mut buf = [0 as libc::c_char; 1024];
+    let mut buf = [0 as marspot_sys::c_char; 1024];
     // SAFETY: confstr writes at most buf.len() bytes, nul-terminated
-    let n = unsafe { libc::confstr(libc::_CS_DARWIN_USER_TEMP_DIR, buf.as_mut_ptr(), buf.len()) };
+    let n = unsafe { marspot_sys::confstr(marspot_sys::_CS_DARWIN_USER_TEMP_DIR, buf.as_mut_ptr(), buf.len()) };
     if n == 0 || n > buf.len() {
         return Err("the system names no temporary directory for this user; nothing was sent".into());
     }

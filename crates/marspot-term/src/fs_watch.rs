@@ -39,13 +39,13 @@ fn stamp(path: &Path, links: Links) -> Stamp {
     Some((m.ino(), m.mtime(), m.mtime_nsec(), m.size()))
 }
 
-const GONE: u32 = libc::NOTE_DELETE | libc::NOTE_RENAME | libc::NOTE_REVOKE;
-const CHANGED: u32 = libc::NOTE_WRITE | libc::NOTE_EXTEND | libc::NOTE_ATTRIB | GONE;
+const GONE: u32 = marspot_sys::NOTE_DELETE | marspot_sys::NOTE_RENAME | marspot_sys::NOTE_REVOKE;
+const CHANGED: u32 = marspot_sys::NOTE_WRITE | marspot_sys::NOTE_EXTEND | marspot_sys::NOTE_ATTRIB | GONE;
 
 /// `udata` of a directory's event is its index; a file's has this set.
 const FILE_BIT: usize = 1 << 31;
 /// `ident` of the user event that ends the thread.
-const STOP: libc::uintptr_t = 1;
+const STOP: marspot_sys::uintptr_t = 1;
 
 /// What a link in a watched file's place is.
 #[derive(Clone, Copy)]
@@ -57,11 +57,11 @@ enum Links {
 
 fn open_evtonly(path: &Path, links: Links) -> io::Result<OwnedFd> {
     let c = CString::new(path.as_os_str().as_bytes())?;
-    let no_follow = if matches!(links, Links::Refuse) { libc::O_NOFOLLOW } else { 0 };
+    let no_follow = if matches!(links, Links::Refuse) { marspot_sys::O_NOFOLLOW } else { 0 };
     // a pipe nobody writes to would hold the open up for good
-    let flags = libc::O_EVTONLY | libc::O_CLOEXEC | libc::O_NONBLOCK | no_follow;
+    let flags = marspot_sys::O_EVTONLY | marspot_sys::O_CLOEXEC | marspot_sys::O_NONBLOCK | no_follow;
     // SAFETY: `c` is a NUL-terminated path that outlives the call.
-    let fd = unsafe { libc::open(c.as_ptr(), flags) };
+    let fd = unsafe { marspot_sys::open(c.as_ptr(), flags) };
     if fd < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -69,21 +69,21 @@ fn open_evtonly(path: &Path, links: Links) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-fn change(kq: &OwnedFd, ident: libc::uintptr_t, filter: i16, flags: u16, fflags: u32, udata: usize) -> io::Result<()> {
+fn change(kq: &OwnedFd, ident: marspot_sys::uintptr_t, filter: i16, flags: u16, fflags: u32, udata: usize) -> io::Result<()> {
     // SAFETY: an all-zero kevent is a valid value.
-    let mut ev: libc::kevent = unsafe { std::mem::zeroed() };
+    let mut ev: marspot_sys::kevent = unsafe { std::mem::zeroed() };
     ev.ident = ident;
     ev.filter = filter;
     ev.flags = flags;
     ev.fflags = fflags;
-    ev.udata = udata as *mut libc::c_void;
+    ev.udata = udata as *mut marspot_sys::c_void;
     // SAFETY: one change read from `ev`, no events asked for.
-    let r = unsafe { libc::kevent(kq.as_raw_fd(), &ev, 1, std::ptr::null_mut(), 0, std::ptr::null()) };
+    let r = unsafe { marspot_sys::kevent(kq.as_raw_fd(), &ev, 1, std::ptr::null_mut(), 0, std::ptr::null()) };
     if r < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
 fn arm(kq: &OwnedFd, fd: &OwnedFd, udata: usize) -> io::Result<()> {
-    change(kq, fd.as_raw_fd() as libc::uintptr_t, libc::EVFILT_VNODE, libc::EV_ADD | libc::EV_CLEAR, CHANGED, udata)
+    change(kq, fd.as_raw_fd() as marspot_sys::uintptr_t, marspot_sys::EVFILT_VNODE, marspot_sys::EV_ADD | marspot_sys::EV_CLEAR, CHANGED, udata)
 }
 
 struct Dir {
@@ -135,16 +135,16 @@ impl Watcher {
 
     fn start(files: &[PathBuf], links: Links, mut on_change: impl FnMut() + Send + 'static) -> io::Result<Watcher> {
         // SAFETY: kqueue returns a new descriptor or -1.
-        let kq = unsafe { libc::kqueue() };
+        let kq = unsafe { marspot_sys::kqueue() };
         if kq < 0 {
             return Err(io::Error::last_os_error());
         }
         // SAFETY: `kq` is a descriptor nothing else owns.
         let kq = Arc::new(unsafe {
-            libc::fcntl(kq, libc::F_SETFD, libc::FD_CLOEXEC);
+            marspot_sys::fcntl(kq, marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC);
             OwnedFd::from_raw_fd(kq)
         });
-        change(&kq, STOP, libc::EVFILT_USER, libc::EV_ADD | libc::EV_CLEAR, 0, 0)?;
+        change(&kq, STOP, marspot_sys::EVFILT_USER, marspot_sys::EV_ADD | marspot_sys::EV_CLEAR, 0, 0)?;
         let mut dirs: Vec<Dir> = Vec::new();
         let mut watched: Vec<File> = Vec::new();
         for path in files {
@@ -168,9 +168,9 @@ impl Watcher {
             let kq = thread_kq;
             'wait: loop {
                 // SAFETY: an all-zero kevent is a valid value.
-                let mut evs: [libc::kevent; 8] = unsafe { std::mem::zeroed() };
+                let mut evs: [marspot_sys::kevent; 8] = unsafe { std::mem::zeroed() };
                 // SAFETY: room for the eight events asked for; no timeout.
-                let n = unsafe { libc::kevent(kq.as_raw_fd(), std::ptr::null(), 0, evs.as_mut_ptr(), 8, std::ptr::null()) };
+                let n = unsafe { marspot_sys::kevent(kq.as_raw_fd(), std::ptr::null(), 0, evs.as_mut_ptr(), 8, std::ptr::null()) };
                 if n < 0 {
                     if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
                         continue;
@@ -179,10 +179,10 @@ impl Watcher {
                 }
                 let mut fire = false;
                 for ev in &evs[..n as usize] {
-                    if ev.filter == libc::EVFILT_USER {
+                    if ev.filter == marspot_sys::EVFILT_USER {
                         return;
                     }
-                    if ev.filter == libc::EVFILT_PROC {
+                    if ev.filter == marspot_sys::EVFILT_PROC {
                         fire = true;
                         continue;
                     }
@@ -190,7 +190,7 @@ impl Watcher {
                     if udata & FILE_BIT != 0 {
                         let i = udata & !FILE_BIT;
                         // a descriptor replaced since this was queued
-                        if watched[i].fd.as_ref().map(|fd| fd.as_raw_fd() as libc::uintptr_t) != Some(ev.ident) {
+                        if watched[i].fd.as_ref().map(|fd| fd.as_raw_fd() as marspot_sys::uintptr_t) != Some(ev.ident) {
                             continue;
                         }
                         if ev.fflags & GONE != 0 {
@@ -227,7 +227,7 @@ impl Watcher {
     /// Call `on_change` once more when the process `pid` exits.  An
     /// error when there is no such process.
     pub fn watch_pid(&self, pid: i32) -> io::Result<()> {
-        change(&self.kq, pid as libc::uintptr_t, libc::EVFILT_PROC, libc::EV_ADD | libc::EV_ONESHOT, libc::NOTE_EXIT, 0)
+        change(&self.kq, pid as marspot_sys::uintptr_t, marspot_sys::EVFILT_PROC, marspot_sys::EV_ADD | marspot_sys::EV_ONESHOT, marspot_sys::NOTE_EXIT, 0)
     }
 
     /// False once a watched directory is gone and could not be found
@@ -241,7 +241,7 @@ impl Watcher {
 impl Drop for Watcher {
     fn drop(&mut self) {
         // the thread owns the watched descriptors and closes them on its way out
-        let _ = change(&self.kq, STOP, libc::EVFILT_USER, 0, libc::NOTE_TRIGGER, 0);
+        let _ = change(&self.kq, STOP, marspot_sys::EVFILT_USER, 0, marspot_sys::NOTE_TRIGGER, 0);
     }
 }
 

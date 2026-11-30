@@ -74,8 +74,8 @@ fn spawn(program: &str) -> Pty {
     .expect("spawn");
     unsafe {
         let fd = pty.raw_master();
-        let fl = libc::fcntl(fd, libc::F_GETFL);
-        libc::fcntl(fd, libc::F_SETFL, fl | libc::O_NONBLOCK);
+        let fl = marspot_sys::fcntl(fd, marspot_sys::F_GETFL);
+        marspot_sys::fcntl(fd, marspot_sys::F_SETFL, fl | marspot_sys::O_NONBLOCK);
     }
     pty
 }

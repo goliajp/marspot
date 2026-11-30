@@ -10,16 +10,17 @@ publish = false
 # sockets (NDJSON frames, the message envelope, the session registry),
 # and a client for the Codex app-server control socket (WebSocket over
 # a unix socket, JSON-RPC).  Zero GUI; beyond std it
-# depends only on libc (proc_pidinfo, getentropy) and in-tree crates.  Knows nothing about panes: the
+# depends only on in-tree crates (marspot-sys for proc_pidinfo, getentropy).  Knows nothing about panes: the
 # shell maps sessions to panes and decides what to deliver where.
 
 [dependencies]
-libc = "0.2"
+# The system calls, bound by hand.  In-tree, ours, zero deps.
+marspot-sys = { path = "../marspot-sys" }
 # The JSON reader the records and frames go through.  In-tree, ours,
 # zero deps.
 marspot-json = { path = "../marspot-json" }
 # `AgentKind`, defined once for every layer.  Zero GUI; without default
-# features it adds no dependency beyond libc and marspot-linkify.
+# features it adds no dependency beyond in-tree crates.
 marspot-term = { path = "../marspot-term", default-features = false }
 
 [lints]
