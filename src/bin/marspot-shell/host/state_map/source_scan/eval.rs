@@ -140,7 +140,7 @@ impl<'a> Scan<'a> {
         if let Some(v) = vals {
             let have = self.fields.entry((si, name.to_string())).or_default();
             have.extend(v);
-            marspot_sort::all(&mut have);
+            marspot_sort::all(have);
             have.dedup();
         }
     }
