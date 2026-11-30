@@ -95,6 +95,8 @@ impl Fold {
             "refused" => base("refused").kv("src", "log").keep(e.detail, &["at", "how"]),
             "switch_cost" => base("switch_cost").keep(e.detail, &["ctx", "rw", "rw1h", "regen"]).kv("hit", ratio(get(e.detail, "hit").unwrap_or(""))),
             "compacted" => base("compacted").keep(e.detail, &["before", "after", "trigger"]),
+            // the shell's count of lines a day's budget kept out of the log
+            "dropped" => base("dropped").keep(e.detail, &["kind", "lines", "bytes"]),
             "expiry" => base("expiry").keep(e.detail, &["why", "week_left", "fable_lapsed", "plain_in_phi"]),
             _ => return,
         };

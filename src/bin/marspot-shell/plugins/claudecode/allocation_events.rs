@@ -3,13 +3,15 @@
 //! Append-only, one line per change: `at agent sid kind profile class
 //! detail`, tab-separated, `at` in unix seconds, `profile` a number or
 //! `-`.  One file per UTC day; files older than fifteen days are
-//! deleted whole, so the log stays bounded however long the shell
-//! runs.  A restart reads the last fifteen hours back to rebuild what
-//! it knew.
+//! deleted whole, and a day holds what `allocation_budget` lets it, so
+//! the log stays bounded however long the shell runs.  A restart reads
+//! the last fifteen hours back to rebuild what it knew.
 
 use std::fs;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+
+use super::allocation_budget;
 
 /// Days of files kept, today included.
 pub(in crate::plugins) const KEEP_DAYS: i64 = 15;
@@ -33,12 +35,13 @@ impl Event {
         format!("{}\t{agent}\t{}\t{}\t{}\t{}\t{}\n", self.at, self.sid, self.kind, profile, self.class, clean(&self.detail))
     }
 
+    /// An event of a line; a budget's counter line is none.
     fn parse(line: &str) -> Option<Event> {
         let mut f = line.splitn(7, '\t');
         let at = f.next()?.parse().ok()?;
         let _agent = f.next()?;
         let sid = f.next()?.parse().ok()?;
-        let kind = f.next()?.to_string();
+        let kind = f.next().filter(|k| *k != allocation_budget::DROPPED)?.to_string();
         let profile = match f.next()? {
             "-" => None,
             p => Some(p.parse().ok()?),
@@ -80,7 +83,6 @@ pub(in crate::plugins) fn bind_words(session: Option<&str>, cwd: Option<&str>) -
 #[derive(Debug)]
 pub(in crate::plugins) struct EventLog {
     dir: PathBuf,
-    pruned_day: Option<String>,
     /// The `agent` column of every line this log appends.
     agent: &'static str,
 }
@@ -91,18 +93,13 @@ impl EventLog {
     }
 
     pub(in crate::plugins) fn for_agent(dir: PathBuf, agent: &'static str) -> Self {
-        EventLog { dir, pruned_day: None, agent }
+        EventLog { dir, agent }
     }
 
-    pub(in crate::plugins) fn append(&mut self, ev: &Event) -> std::io::Result<()> {
+    /// Append `ev`; false when the day's budget dropped it.
+    pub(in crate::plugins) fn append(&mut self, ev: &Event) -> std::io::Result<bool> {
         fs::create_dir_all(&self.dir)?;
-        let day = ymd(ev.at);
-        if self.pruned_day.as_deref() != Some(day.as_str()) {
-            prune_days(&self.dir, ev.at)?;
-            self.pruned_day = Some(day.clone());
-        }
-        let mut f = fs::OpenOptions::new().create(true).append(true).open(self.dir.join(format!("{day}.tsv")))?;
-        f.write_all(ev.line(self.agent).as_bytes())
+        allocation_budget::append(&self.dir, &ymd(ev.at), ev.at, self.agent, &ev.kind, ev.line(self.agent).as_bytes())
     }
 
     /// The events appended since the last call, oldest first: only the
@@ -231,6 +228,8 @@ pub(crate) fn ymd(secs: i64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+
     use super::*;
 
     fn ev(at: i64, kind: &str) -> Event {

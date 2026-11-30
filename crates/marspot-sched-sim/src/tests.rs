@@ -39,6 +39,7 @@ fn state(root: &Path) {
     day += &ev(T + 500, 0, "reading", "2", "week=0.0 fable=0.0 week_renews=1796400000 fable_renews=1795800000 open=1 measured_at=2");
     day += &ev(T + 600, 7, "attend", "-", "hour=1795737600 keys=42 focus_s=900");
     day += &ev(T + 700, 7, "would_move", "2", "to=P3 why=waste acc=1:0:0");
+    day += &ev(T + 800, 0, "dropped", "-", "kind=would_move lines=0000000004 bytes=000000001234");
     write(&root.join("plugins/claudecode/alloc_events/20261127.tsv"), &day);
     write(&root.join("usage/usage_samples/20261127.tsv"), &format!("collected_at\tagent\tprofile\twindow\tused\tlimit_or_pct\tresets_at\n{}\tclaude\t2\t7d\t50\tpct\t1795800000\n", T + 60));
     write(&root.join("helpers/events.log"), &format!("{0}\t{0}\t491\tstarted\tparent=7\tcaller=claude\tagent=claude\taccount=P2\tmodel=sonnet\tmode=auto\tisolation=host\tbudget=20\ttask=Tell nobody the SECRET plan\n", T * 1000 + 5));
@@ -84,6 +85,7 @@ fn collect_writes_a_trace_of_times_and_counts_only() {
         assert!(kinds.contains(&k), "no {k}: {kinds:?}");
     }
     assert!(!kinds.contains(&"would_move"), "kinds without a trace form are left out");
+    assert!(trace.contains("\tdropped\tagent=claude sid=0 kind=would_move lines=0000000004 bytes=000000001234\n"), "{trace}");
     let pane = trace.lines().find(|l| l.contains("\tpane\t")).unwrap();
     assert!(pane.ends_with(&format!("agent=claude sid=7 acct=P2 class=plain session={SESSION} proj=proj-01")), "{pane}");
     assert!(trace.contains("\trenew\tagent=claude acct=P2 kind=week seen_at="));
