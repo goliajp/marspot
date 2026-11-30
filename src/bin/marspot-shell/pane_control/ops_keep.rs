@@ -72,9 +72,9 @@ pub(super) fn keep(conn: &mut Conn, ctx: &Ctx, a: &KeepArgs) -> Result<Value, Re
     }
     changed();
     let mut v = answer(sid, &row, &names::full_name_or_entry(sid, &ctx.obs), true);
-    // what was given, or what the pane keeps if the table is in memory
-    let flags = given.or_else(|| crate::plugins::handoff::launch_flags::of_now(sid, kind)).unwrap_or_default();
-    v.set("flags", Value::Arr(flags.into_iter().map(Value::from).collect()));
+    // what was given, or what the pane keeps; null while that is not known yet
+    let flags = given.or_else(|| crate::plugins::handoff::launch_flags::of_now(sid, kind));
+    v.set("flags", flags.map_or(Value::Null, |f| Value::Arr(f.into_iter().map(Value::from).collect())));
     Ok(v)
 }
 

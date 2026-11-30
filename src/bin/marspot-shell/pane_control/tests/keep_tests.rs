@@ -87,6 +87,26 @@ fn pane_control_a_keep_takes_its_agent_s_flags_and_refuses_a_permission_flag() {
     assert_eq!(launch_flags::of(5401, Agent::Claude), words("--add-dir /w/c"));
 }
 
+/// Before the file of flags is loaded, a keep without flags says the
+/// pane's flags are not known, not that it has none.
+#[test]
+fn pane_control_a_keep_before_the_flags_are_loaded_says_they_are_unknown() {
+    use crate::plugins::handoff::{Agent, launch_flags};
+    let _sandbox = marspot_term::test_env::sandbox_state_dir();
+    let (hub, _rx) = hub_at(&temp("keep-unknown"));
+    let e = SessionEntry { pid: std::process::id() as i32, ..entry(5501, "/w/roles/coo") };
+    write_session_entry(&e).unwrap();
+    let c = ctx(CallerKey::Pane(5501), vec![e], Config::default());
+    let mut conn = Conn::new(&hub, Peer::default(), None);
+    let v = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..args("self", false, Some(AgentKind::Claude)) }).unwrap();
+    assert!(matches!(v.get("flags"), Some(Value::Null)), "{:?}", v.get("flags"));
+    assert!(launch_flags::of(5501, Agent::Claude).is_empty(), "loaded now");
+    let v = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..args("self", true, None) }).unwrap();
+    assert_eq!(v.get("kept").and_then(Value::bool), Some(false));
+    let v = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..args("self", false, Some(AgentKind::Claude)) }).unwrap();
+    assert!(v.get("flags").unwrap().arr().is_empty(), "known to be none");
+}
+
 #[test]
 fn pane_control_a_name_kept_for_one_pane_is_refused_for_another_and_a_close_asked_for_unkeeps() {
     let _sandbox = marspot_term::test_env::sandbox_state_dir();

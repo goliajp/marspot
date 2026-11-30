@@ -2,13 +2,82 @@
 //! plugins' ticks and the control socket's requests run there, and a
 //! read of a flag's file on a network volume has taken six seconds.
 
-use std::collections::HashMap;
-use std::sync::Mutex;
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Mutex, MutexGuard};
 
 use super::{Agent, ROWS_CAP, Table, decode, encode, file, table};
 
+/// Changes made before the table was loaded wait at most this many.
+const PENDING_CAP: usize = 1024;
+
+/// A change to the table; the pane to keep when it changed a row.
+pub(crate) type Change = Box<dyn FnOnce(&mut Table) -> Option<u64> + Send>;
+
+/// The changes waiting for the table to load, applied in the order they
+/// came by one loader at a time.
+pub(crate) struct Pending {
+    pub(crate) loading: bool,
+    changes: VecDeque<Change>,
+}
+
+static PENDING: Mutex<Pending> = Mutex::new(Pending { loading: false, changes: VecDeque::new() });
+
+pub(crate) fn pending() -> MutexGuard<'static, Pending> {
+    PENDING.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Put `f` after the changes waiting, and start the loader if none runs.
+pub(crate) fn queue(mut p: MutexGuard<'static, Pending>, f: Change) {
+    if p.changes.len() >= PENDING_CAP {
+        p.changes.pop_front();
+        marspot::lx_warn!("launch_flags.pending_full", &format!("{PENDING_CAP} changes wait for pane-flags.tsv to load; the oldest is dropped"));
+    }
+    p.changes.push_back(f);
+    if std::mem::replace(&mut p.loading, true) {
+        return;
+    }
+    drop(p);
+    if !on_main() {
+        drain();
+    } else if !spawn(drain) {
+        let mut p = pending();
+        p.loading = false;
+        p.changes.clear();
+    }
+}
+
+/// Load the table, then apply the waiting changes one by one.  May block.
+fn drain() {
+    loaded(|_| ());
+    loop {
+        let f = {
+            let mut p = pending();
+            match p.changes.pop_front() {
+                Some(f) => f,
+                None => {
+                    p.loading = false;
+                    return;
+                }
+            }
+        };
+        if let Some(keep) = loaded(f) {
+            persist(keep);
+        }
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test thread that stands for the main thread.
+    pub(crate) static AS_MAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Whether this is the main thread, where nothing may wait on a disk.
 pub(crate) fn on_main() -> bool {
+    #[cfg(test)]
+    if AS_MAIN.with(std::cell::Cell::get) {
+        return true;
+    }
     objc2::MainThreadMarker::new().is_some()
 }
 

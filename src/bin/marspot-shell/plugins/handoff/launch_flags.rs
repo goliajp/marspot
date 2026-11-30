@@ -97,35 +97,41 @@ fn table() -> MutexGuard<'static, Option<Table>> {
 }
 
 /// Run `f` on the table, which returns the pane to keep when it changed
-/// a row; in memory when the table is loaded, else where a read may
-/// block.  The write goes off the main thread.
+/// a row; in memory when the table is loaded and no change waits for
+/// the load, else after the changes before it, where a read may block.
+/// The write goes off the main thread.
 fn apply(f: impl FnOnce(&mut Table) -> Option<u64> + Send + 'static) {
     let path = file();
-    let mut t = table();
-    if let Some(table) = t.as_mut().filter(|t| t.path == path) {
-        let keep = f(table);
-        drop(t);
-        if let Some(keep) = keep {
-            io::off_main(move || io::persist(keep));
+    let p = io::pending();
+    if !p.loading {
+        let mut t = table();
+        if let Some(table) = t.as_mut().filter(|t| t.path == path) {
+            let keep = f(table);
+            drop(t);
+            drop(p);
+            if let Some(keep) = keep {
+                io::off_main(move || io::persist(keep));
+            }
+            return;
         }
-        return;
     }
-    drop(t);
-    io::off_main(move || {
-        if let Some(keep) = io::loaded(f) {
-            io::persist(keep);
-        }
-    });
+    io::queue(p, Box::new(f));
 }
 
-/// `f` on the table if it is in memory; never waits on a disk.
+/// `f` on the table if it is in memory with no change waiting for the
+/// load; never waits on a disk.
 fn now<T>(f: impl FnOnce(&mut Table) -> T) -> Option<T> {
     let path = file();
+    let p = io::pending();
+    if p.loading {
+        return None;
+    }
     let mut t = table();
     t.as_mut().filter(|t| t.path == path).map(f)
 }
 
-/// Pane `sid`'s flags for `agent` if the table is in memory.
+/// Pane `sid`'s flags for `agent` if the table is in memory and up to
+/// date; None while it is not known yet.
 pub(crate) fn of_now(sid: u64, agent: Agent) -> Option<Vec<String>> {
     now(|t| t.rows.iter().find(|r| r.sid == sid && r.agent == agent).map(|r| r.words.clone()).unwrap_or_default())
 }

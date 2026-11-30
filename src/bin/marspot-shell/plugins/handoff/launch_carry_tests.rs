@@ -180,6 +180,37 @@ fn a_start_built_on_the_main_thread_waits_for_the_file_check() {
     assert_eq!(job.text().unwrap().into_bytes(), want, "the file that is there, not {gone}");
 }
 
+/// Changes made on the main thread before the file of flags is loaded
+/// apply in the order they were made, and the table is not taken as
+/// known until they have.
+#[test]
+fn changes_before_the_table_loads_apply_in_order() {
+    let dir = TempDir::new("flags-load-order");
+    let mut env = EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", dir.join("state"));
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(57)).unwrap();
+    let argv = |d: &str| vec!["claude".to_string(), "--add-dir".into(), d.to_string()];
+    super::io::AS_MAIN.with(|m| m.set(true));
+    for i in 0..40 {
+        give(57, Agent::Claude, w(&format!("--add-dir /w/given-{i}")));
+        note(&claude_at(57, 100 + i, argv(&format!("/w/seen-{i}"))), Agent::Claude, front);
+    }
+    super::io::AS_MAIN.with(|m| m.set(false));
+    let end = Instant::now() + Duration::from_secs(10);
+    let known = loop {
+        if let Some(k) = of_now(57, Agent::Claude) {
+            break k;
+        }
+        assert!(Instant::now() < end, "the table never loaded");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert_eq!(known, w("--add-dir /w/seen-39"), "the last change made is the one that stands");
+    while !std::fs::read_to_string(dir.join("state").join(FILE)).unwrap_or_default().contains("/w/seen-39") {
+        assert!(Instant::now() < end, "never written");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// The line `cmd` and its flags type, as a start built on the main
 /// thread writes it with the placeholder, and its run.
 fn later_op(sid: u64) -> PtyOp {
