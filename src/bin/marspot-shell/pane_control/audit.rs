@@ -152,6 +152,13 @@ impl Merger {
         out
     }
 
+    /// Entries held and not yet in a line.
+    pub fn held(&self) -> usize {
+        let open: u32 = self.open.values().map(|g| g.count).sum();
+        let refused: u32 = self.refused.values().map(|r| r.count).sum();
+        (open + refused) as usize
+    }
+
     /// Everything held, as lines.
     pub fn flush_all(&mut self, utc: &dyn Fn(u64) -> String) -> Vec<String> {
         self.flush_due(u64::MAX - REJECT_EVERY_MS, utc)

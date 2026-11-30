@@ -1,6 +1,9 @@
 use super::super::audit::{MERGE_MS, Merger, REJECT_EVERY_MS, Rec};
 use super::super::audit_log::{self, Audit, KEEP_FILES, rotate, utc_text};
 use super::temp;
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 fn utc(ms: u64) -> String {
     format!("t{ms}")
@@ -112,4 +115,102 @@ fn utc_text_is_calendar_time() {
     assert_eq!(utc_text(0), "1970-01-01T00:00:00.000Z");
     assert_eq!(utc_text(1_795_000_000_123), "2026-11-18T11:06:40.123Z");
     assert_eq!(utc_text(951_782_400_000), "2000-02-29T00:00:00.000Z");
+}
+
+/// A writer that says when it is writing and writes only once let go,
+/// and the lines it wrote.
+struct Slow {
+    entered: Receiver<()>,
+    release: SyncSender<()>,
+    written: Arc<Mutex<Vec<String>>>,
+}
+
+fn slow_audit() -> (Audit, Slow) {
+    let (entered_tx, entered) = sync_channel(64);
+    let (release, release_rx) = sync_channel(64);
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let w = Arc::clone(&written);
+    let a = Audit::with_sink(Box::new(move |lines: &[String]| {
+        entered_tx.send(()).unwrap();
+        release_rx.recv().unwrap();
+        w.lock().unwrap().extend_from_slice(lines);
+    }));
+    (a, Slow { entered, release, written })
+}
+
+#[test]
+fn a_flush_waits_for_a_slow_writer_past_any_fixed_cap() {
+    let (a, slow) = slow_audit();
+    a.line("one".into());
+    slow.entered.recv().unwrap();
+    // held to merge with what might follow, so only the flush writes it now
+    a.record(rec(audit_log::now_ms(), "c", 1, "ls", false));
+    let flusher = std::thread::spawn({
+        let a = a.clone();
+        move || a.flush()
+    });
+    // the writer cannot answer before it is let go; the old flush gave up after two seconds
+    std::thread::sleep(Duration::from_millis(2_500));
+    assert!(!flusher.is_finished(), "the flush returned while the writer had not written");
+    slow.release.send(()).unwrap();
+    slow.entered.recv().unwrap();
+    slow.release.send(()).unwrap();
+    flusher.join().unwrap();
+    let written = slow.written.lock().unwrap().clone();
+    assert_eq!(written.len(), 2, "{written:?}");
+    assert_eq!(written[0], "one");
+    assert!(written[1].contains("\"op\":\"pane.send\""), "{}", written[1]);
+}
+
+#[test]
+fn a_flush_with_a_deadline_says_how_many_entries_were_not_written() {
+    let (a, slow) = slow_audit();
+    a.line("one".into());
+    slow.entered.recv().unwrap();
+    a.record(rec(audit_log::now_ms(), "c", 1, "ls", false));
+    a.refused("c".into(), "limit_rate", "pane.send", "p".into());
+    let deadline = Instant::now() + Duration::from_millis(50);
+    assert_eq!(a.flush_until(Some(deadline)), Err(3), "the line being written and the two queued");
+    // the line, the first refusal, the merged record
+    for _ in 0..3 {
+        slow.release.send(()).unwrap();
+    }
+    a.flush();
+    assert_eq!(slow.written.lock().unwrap().len(), 3);
+}
+
+#[test]
+fn before_an_exec_the_held_lines_are_in_the_file() {
+    let dir = temp("exec");
+    let log = dir.join("audit.log");
+    let a = Audit::at(log.clone(), audit_log::ROTATE_BYTES);
+    // within a second of each other: one line, held for a second
+    a.record(rec(audit_log::now_ms(), "c", 1, "ls", false));
+    a.record(rec(audit_log::now_ms(), "c", 1, "ls", false));
+    a.refused("c".into(), "limit_rate", "pane.send", "p".into());
+    a.refused("c".into(), "limit_rate", "pane.send", "p".into());
+    assert!(a.before_exit("test"));
+    let text = std::fs::read_to_string(&log).unwrap();
+    assert!(text.contains("\"count\":2"), "the two records, merged: {text}");
+    assert_eq!(text.matches("limit_rate").count(), 2, "the first refusal and the held one: {text}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_shells_exec_writes_the_audit_log_out_first() {
+    audit_log::hook_exits();
+    let names = crate::platform::exec_hooks::names();
+    assert!(names.contains(&"audit"), "{names:?}");
+}
+
+#[test]
+fn the_last_audit_gone_writes_what_was_held() {
+    let (a, slow) = slow_audit();
+    a.record(rec(audit_log::now_ms(), "c", 1, "ls", false));
+    drop(a);
+    slow.entered.recv().unwrap();
+    slow.release.send(()).unwrap();
+    // the writer ends after that write, and its sink with it
+    assert!(slow.entered.recv().is_err());
+    assert_eq!(slow.written.lock().unwrap().len(), 1);
 }

@@ -118,6 +118,6 @@ fn after_kill(audit: &Audit, who: &Who, named: &[Verdict], told: &std::collectio
     }
     if killed.is_none() {
         // the exec that drops the kill follows at once
-        audit.flush();
+        audit.before_exit("exec with kills still queued");
     }
 }
