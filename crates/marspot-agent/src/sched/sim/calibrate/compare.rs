@@ -76,7 +76,7 @@ pub fn outs(refusals: &[(i64, u8)], rec: &Record, origin: i64) -> Vec<(i64, u8, 
         .iter()
         .map(|&(t, id)| {
             let mine: Vec<_> = rec.outs.iter().filter(|o| o.0 == id).collect();
-            let out_then = [false, true].iter().any(|w| mine.iter().filter(|o| o.2 == *w && o.1 + origin <= t).last().is_some_and(|o| o.3));
+            let out_then = [false, true].iter().any(|w| mine.iter().rfind(|o| o.2 == *w && o.1 + origin <= t).is_some_and(|o| o.3));
             let near = mine.iter().filter(|o| o.3).map(|o| o.1 + origin - t).min_by_key(|d| d.abs());
             (t, id, if out_then { Some(0) } else { near })
         })
@@ -112,7 +112,7 @@ pub fn inputs_at(t: i64, readings: &[Reading], rec: &Record, origin: i64) -> Vec
     ids.dedup();
     ids.into_iter()
         .map(|id| {
-            let r = readings.iter().filter(|r| r.acct == id && r.at <= t).last().map(|r| (r.week, r.fable));
+            let r = readings.iter().rfind(|r| r.acct == id && r.at <= t).map(|r| (r.week, r.fable));
             let s = sim.and_then(|p| p.1.iter().find(|s| s.id == id)).map(|s| (1.0 - s.w, 1.0 - s.v / KAPPA));
             (id, r, s)
         })

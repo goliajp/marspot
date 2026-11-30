@@ -36,11 +36,17 @@ pub struct C1 {
     pub pass: bool,
 }
 
+/// Accounts at a moment: id, recorded (week, Fable) used, simulated.
+pub type Accounts = Vec<(u8, Option<(f64, f64)>, Option<(f64, f64)>)>;
+
 pub struct C2 {
     pub matched: Vec<(Move, Option<Move>)>,
     pub extra: Vec<Move>,
     /// Every move of the run with its reason, refused panes' too.
     pub why: Vec<(Move, String)>,
+    /// At each recorded move the run did not match, the accounts as
+    /// recorded and as run: account, (week, Fable) used each.
+    pub inputs: Vec<(Move, Accounts)>,
     pub rate: Option<f64>,
     pub readings: C1,
     pub pass: bool,
@@ -142,7 +148,8 @@ fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64) -> Result<C2, String> {
     let resting: Vec<Move> = why.iter().filter(|m| m.1 != "out").map(|m| m.0).collect();
     let (matched, extra) = compare::matched(&rec, &resting, Config::new(&c.script, Kind::Today, "", 0).read_s);
     let hits = matched.iter().filter(|m| m.1.is_some()).count();
+    let inputs = matched.iter().filter(|m| m.1.is_none()).map(|m| (m.0, compare::inputs_at(m.0.0, &c.readings, &o.record, c.origin))).collect();
     let rate = (!matched.is_empty()).then(|| hits as f64 / matched.len() as f64);
     let pass = rate.is_some_and(|r| r >= compare::MATCH) && readings.pass;
-    Ok(C2 { matched, extra, why, rate, readings, pass })
+    Ok(C2 { matched, extra, why, inputs, rate, readings, pass })
 }

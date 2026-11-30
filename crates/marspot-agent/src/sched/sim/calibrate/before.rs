@@ -36,7 +36,7 @@ pub fn before(all: &[(i64, &str, &str)], agent: &str, open: &[u64], lines: &BTre
             uses.entry(r.0 - origin).or_default()[usize::from(get(r.2, "class") != Some("fable"))] += pts / 100.0;
         }
         let v: Vec<&(i64, u8)> = lines.get(&sid).map(|v| v.iter().take_while(|x| x.0 < t0).collect()).unwrap_or_default();
-        let change = v.windows(2).filter(|w| w[0].1 != w[1].1).last();
+        let change = v.windows(2).rfind(|w| w[0].1 != w[1].1);
         let bound_at = change.map(|w| w[1].0).or(v.first().map(|x| x.0)).map(|t| t - origin);
         let left = change.map(|w| (w[0].1, w[1].0 - origin));
         let rest_moves = moves.iter().filter(since(WEEK_S)).filter(|m| m.1 == sid && m.2 != "out").map(|m| m.0 - origin).collect();

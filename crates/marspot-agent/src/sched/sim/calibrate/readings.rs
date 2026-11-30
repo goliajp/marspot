@@ -6,7 +6,7 @@
 //! its `measured_at`; the feed's own rows (`src=feed`, by window) are
 //! not read here.  Between two readings of an account a
 //! later renewal moment is a renewal (at the moment the earlier reading
-//! named); a share used that falls without one is a reset: both shares
+//! named, or at the later reading if that is sooner); a share used that falls without one is a reset: both shares
 //! to nothing is a full reset, the Fable share falling alone or with
 //! part of the week a window reset.  The account after a reset is what
 //! the reading after it says; a renewal is the quota model's own.
@@ -97,7 +97,9 @@ pub fn segments(rs: &[Reading]) -> (Vec<Segment>, Vec<(i64, u8, Break, Reading)>
         for w in v.windows(2) {
             match between(&w[0], &w[1]) {
                 Some(b) => {
-                    let at = if b == Break::Renewal { w[0].renews } else { w[1].at };
+                    // a renewal is seen by readings minutes before the moment
+                    // they named: it happened by the first reading after it
+                    let at = if b == Break::Renewal { w[0].renews.min(w[1].at) } else { w[1].at };
                     breaks.push((at, id, b, w[1]));
                     segs.push(seg);
                     seg = Segment { acct: id, first: w[1], last: w[1], n: 1 };

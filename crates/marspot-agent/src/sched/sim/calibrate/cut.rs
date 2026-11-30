@@ -105,12 +105,26 @@ pub fn cut(text: &str, from: Option<i64>, to: Option<i64>) -> Result<Cut, String
     let origin = script.origin;
     let rs: Vec<Reading> = rs.into_iter().filter(|r| r.row >= t0 && r.row <= t1).collect();
     let (_, breaks) = segments(&rs);
+    let mut script = script;
+    renewed_at(&mut script, &breaks, origin);
     let moves = moves(&lines, t0, t1, origin);
     let sets = breaks.iter().filter(|b| b.2 != Break::Renewal).map(|b| (b.0 - origin, b.1, 1.0 - b.3.week, KAPPA * (1.0 - b.3.fable))).collect();
     let mut probes: Vec<i64> = rs.iter().map(|r| (r.at - origin).max(0)).collect();
     probes.dedup();
     let before = super::before::before(&all, &agent, &open, &lines, t0, origin);
     Ok(Cut { script, origin, from: t0, to: t1, moves, sets, probes, readings: rs, breaks, dropped, agent, before })
+}
+
+/// Each renewal where the readings saw it: the moment a reading named
+/// within the hour after it moves to it.
+fn renewed_at(s: &mut Script, breaks: &[(i64, u8, Break, Reading)], origin: i64) {
+    for b in breaks.iter().filter(|b| b.2 == Break::Renewal) {
+        let at = b.0 - origin;
+        let Some(a) = s.windowed.iter_mut().find(|a| a.id == b.1) else { continue };
+        if let Some(r) = a.renew.iter_mut().filter(|r| (0..3600).contains(&(**r - at))).min_by_key(|r| **r - at) {
+            *r = at;
+        }
+    }
 }
 
 /// Where a row of a pane names an account other than the one it was on.

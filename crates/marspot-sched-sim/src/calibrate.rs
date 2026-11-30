@@ -51,6 +51,11 @@ pub fn report(c: &Calibration) -> String {
             let got = m.map_or("unmatched".to_string(), |m| format!("sim at={} ({:+}s)", m.0, m.0 - r.0));
             let _ = writeln!(s, "  recorded at={} sid={} to=P{} -> {got}", r.0, r.1, r.2);
         }
+        for (m, accts) in &c2.inputs {
+            let f = |x: &Option<(f64, f64)>| x.map_or("-".to_string(), |(w, f)| format!("{:.0}/{:.0}", 100.0 * w, 100.0 * f));
+            let a: Vec<String> = accts.iter().map(|(id, r, s)| format!("P{id} rec={} sim={}", f(r), f(s))).collect();
+            let _ = writeln!(s, "  at={} sid={} week/fable used: {}", m.0, m.1, a.join(" "));
+        }
         for m in &c2.extra {
             let why = c2.why.iter().find(|w| w.0 == *m).map_or("-", |w| w.1.as_str());
             let _ = writeln!(s, "  sim only at={} sid={} to=P{} why={why}", m.0, m.1, m.2);
