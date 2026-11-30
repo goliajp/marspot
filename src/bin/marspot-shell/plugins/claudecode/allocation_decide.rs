@@ -69,7 +69,7 @@ pub(super) fn decide(a: &mut Allocation, snap: &Snapshot, log: &mut Vec<(&'stati
             && why.resting()
         {
             // live, the budget counts it before its `moved` line is read
-            if a.live && clock::counts_today(why) {
+            if a.live && clock::counts_today(why.word()) {
                 a.day_pending.entry(sid).or_insert(now);
             }
             s.view.rest.insert(sid, (t, why, inputs));
@@ -145,7 +145,7 @@ fn note_move(a: &mut Allocation, s: &Scene, i: usize, to: Option<(u8, Why)>, inp
         // in a dry run what live would have done counts against the
         // limits; live, the move made does
         if !a.live {
-            a.count_move(s.t.now, sid, why);
+            a.count_move(s.t.now, sid, why.word());
         }
     }
     let stuck = if x.out && to.is_none() { stranded(&s.t.accounts, x.class) } else { None };

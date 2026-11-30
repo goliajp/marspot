@@ -17,6 +17,23 @@ fn counts(a: &Allocation) -> (usize, usize) {
     (a.band_moves.len(), a.last.get(&1).map_or(0, |l| l.rest_moves.len()))
 }
 
+/// Live, every switch made counts against the fleet's day, whatever made
+/// it; a person's own by the badge does not.
+#[test]
+fn allocation_caps_every_switch_made_counts_against_the_day() {
+    let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-day-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let mut main = EventLog::new(dir.clone());
+    for (k, why) in ["waste", "leave_early among=P1", "out", "helper", "plan", "u_out", "badge"].iter().enumerate() {
+        main.append(&ev(NOW - 900 + k as i64, "moved", &format!("from=P2 why={why}"))).unwrap();
+    }
+    let mut a = Allocation::new(dir.clone());
+    a.set_live(true, NOW);
+    a.rebuild(NOW);
+    assert_eq!(a.day_moves.len(), 6);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn allocation_caps_count_would_moves_in_a_dry_run_and_moves_made_live() {
     let dir = std::env::temp_dir().join(format!("marspot-alloc-caps-{}", std::process::id()));

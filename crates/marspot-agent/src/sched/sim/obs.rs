@@ -187,7 +187,7 @@ pub fn built(st: &State, seen: &mut Seen, now: i64, lim: &Limits, standing: &Sta
             Row { sid: p.sid, on: p.on, class: today::class_of(reported, f), rate: f + n, restricted: f, bound_at: p.bound_at, left: p.left, moved: input::moved(p.rest_moves.iter().chain(&p.planned), now), rewrite: rewrite(k), attended: p.attended }
         })
         .collect();
-    // what the shell counts: today's rule's waste moves of the fleet
+    // what the shell counts: every switch of the fleet in the last day
     let day = st.day_moves.iter().filter(|at| clock::within(now, **at, clock::DAY_S)).count();
     let scan = Scan { now, forecast, accounts: &ci.accounts, level1: l1, standing, limits: lim, moved_today: day, stale_feed };
     Some(input::build(&scan, &rows))

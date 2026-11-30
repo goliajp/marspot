@@ -49,8 +49,10 @@ impl Why {
         }
     }
 
+    pub const ALL: [Why; 6] = [Why::Out, Why::LeaveEarly, Why::UOut, Why::Plan, Why::Rescue, Why::Waste];
+
     pub fn from_word(w: &str) -> Option<Why> {
-        [Why::Out, Why::LeaveEarly, Why::UOut, Why::Plan, Why::Rescue, Why::Waste].into_iter().find(|y| y.word() == w)
+        Why::ALL.into_iter().find(|y| y.word() == w)
     }
 
     /// A move of a resting pane, which the weekly limit counts.

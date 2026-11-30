@@ -20,18 +20,21 @@ const HOUR_S: i64 = 3600;
 const DAY_S: i64 = 24 * HOUR_S;
 
 /// The reason a `would_move` or `moved` line gives.
-fn why_of(detail: &str) -> Option<Why> {
-    detail.split(' ').find_map(|w| w.strip_prefix("why=")).and_then(Why::from_word)
+fn why_of(detail: &str) -> Option<&str> {
+    detail.split(' ').find_map(|w| w.strip_prefix("why="))
 }
 
 impl Allocation {
-    /// One move counted against the limits it falls under.
-    pub(in super::super) fn count_move(&mut self, at: i64, sid: u64, why: Why) {
+    /// One move made for the reason `word` counted against the limits it
+    /// falls under: the day's for every switch the scheduler makes, the
+    /// band's and the pane's week for today's rule's reasons.
+    pub(in super::super) fn count_move(&mut self, at: i64, sid: u64, word: &str) {
+        if clock::counts_today(word) {
+            self.day_moves.push_back(at);
+        }
+        let Some(why) = Why::from_word(word) else { return };
         if matches!(why, Why::Plan | Why::Rescue | Why::UOut | Why::Waste) {
             self.band_moves.push_back(at);
-        }
-        if clock::counts_today(why) {
-            self.day_moves.push_back(at);
         }
         if why.resting()
             && let Some(l) = self.last.get_mut(&sid)
@@ -45,8 +48,8 @@ impl Allocation {
     pub(in super::super) fn count_from(&mut self, events: &[Event], now: i64) {
         let kind = if self.live { "moved" } else { "would_move" };
         for e in events.iter().filter(|e| e.kind == kind && now - e.at < WEEK_S) {
-            let Some(why) = why_of(&e.detail) else { continue };
-            self.count_move(e.at, e.sid, why);
+            let Some(word) = why_of(&e.detail) else { continue };
+            self.count_move(e.at, e.sid, word);
         }
         self.band_moves.retain(|t| now - t < HOUR_S);
         self.day_moves.retain(|t| now - t < DAY_S);

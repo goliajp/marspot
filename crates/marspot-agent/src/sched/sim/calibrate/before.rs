@@ -1,14 +1,14 @@
 //! What the record says came before a cut: for each pane open at its
 //! start, what the shell had kept of it then (its use over the window
 //! speeds are measured on, its last binding and the account it left,
-//! its resting moves of the week), and today's rule's moves of the day
+//! its resting moves of the week), and the moves of the day
 //! and the hour, which its limits count.  A run that starts without
 //! them reads every pane as new and unmeasured.
 
 use std::collections::BTreeMap;
 
 use crate::quota::speed::WINDOW_S;
-use crate::sched::drive::clock::{DAY_S, WEEK_S};
+use crate::sched::drive::clock::{DAY_S, WEEK_S, counts_today};
 use crate::sched::sim::engine::{Before, History};
 use crate::sched::sim::trace::get;
 
@@ -42,7 +42,7 @@ pub fn before(all: &[(i64, &str, &str)], agent: &str, open: &[u64], lines: &BTre
         let rest_moves = moves.iter().filter(since(WEEK_S)).filter(|m| m.1 == sid && m.2 != "out").map(|m| m.0 - origin).collect();
         panes.push(History { sid, watched: first - origin, uses: uses.into_iter().collect(), bound_at, left, rest_moves });
     }
-    let day = moves.iter().filter(since(DAY_S)).filter(|m| m.2 == "waste").map(|m| m.0 - origin).collect();
+    let day = moves.iter().filter(since(DAY_S)).filter(|m| counts_today(m.2)).map(|m| m.0 - origin).collect();
     let band = moves.iter().filter(since(HOUR_S)).filter(|m| matches!(m.2, "plan" | "rescue" | "u_out" | "waste")).map(|m| m.0 - origin).collect();
     Before { panes, day, band }
 }

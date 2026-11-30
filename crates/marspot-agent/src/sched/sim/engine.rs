@@ -278,7 +278,7 @@ impl Run<'_> {
         p.on = to;
         p.bound_at = Some(t);
         p.notice = None;
-        if clock::counts_today(why) {
+        if clock::counts_today(why.word()) {
             self.st.day_moves.retain(|at| clock::within(t, *at, clock::DAY_S));
             self.st.day_moves.push(t);
         }

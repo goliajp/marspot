@@ -219,7 +219,7 @@ impl Today {
         if matches!(why, Why::Plan | Why::Rescue | Why::UOut | Why::Waste) {
             self.band.push(now);
         }
-        if super::clock::counts_today(why) {
+        if super::clock::counts_today(why.word()) {
             self.day.push(now);
         }
         self.pending.retain(|p| p.0 != sid);
@@ -239,7 +239,7 @@ impl Policy for Today {
             if let Some((_, why)) = d.to
                 && d.inputs.is_some()
                 && why.resting()
-                && super::clock::counts_today(why)
+                && super::clock::counts_today(why.word())
                 && !self.pending.iter().any(|p| p.0 == sid)
             {
                 self.pending.push((sid, obs.now));
