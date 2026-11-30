@@ -31,11 +31,18 @@ test_run_pass() {
   local entry="TEST_RUN_MARSPOT=$1" secs=${TEST_RUN_REAP_SECS:-5} pids=() ids=() p i left list
   # the listing's own processes carry the entry too; they have exited
   # once the substitution returns, so only live pids are kept
-  list="$(python3 -I "$TEST_RUN_PIDS_PY" "$entry" | grep -vx "$$" || true)"
+  if ! list="$(python3 -I "$TEST_RUN_PIDS_PY" "$entry")"; then
+    echo "test.sh: run $1: could not list the run's processes; nothing ended" >&2
+    PASS_ENDED=0
+    PASS_FAILED=1
+    return 0
+  fi
   for p in $list; do
+    [[ $p != "$$" ]] || continue
     kill -0 "$p" 2>/dev/null || continue
     pids+=("$p")
-    ids+=("$(test_run_ident "$p")")
+    # a process gone between the check and ps leaves an empty identity, never killed
+    ids+=("$(test_run_ident "$p" || true)")
   done
   PASS_ENDED=${#pids[@]}
   ((PASS_ENDED)) || return 0
@@ -61,12 +68,15 @@ test_run_pass() {
 # stand-in starting its daemon), so passes repeat until one finds none
 test_run_reap() {
   local n total=0
+  PASS_FAILED=0
   for ((n = 0; n < ${TEST_RUN_REAP_PASSES:-5}; n++)); do
     test_run_pass "$1"
     ((PASS_ENDED)) || break
     total=$((total + PASS_ENDED))
   done
-  if ((total == 0)); then
+  if ((PASS_FAILED)); then
+    echo "test.sh: run $1: ended $total process(es) before the listing failed" >&2
+  elif ((total == 0)); then
     echo "test.sh: run $1: no process left" >&2
   elif ((PASS_ENDED)); then
     echo "test.sh: run $1: ended $total leftover process(es); still finding more after $n passes" >&2
