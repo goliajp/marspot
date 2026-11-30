@@ -115,6 +115,8 @@ pub fn run(a: &Args) -> Result<String, String> {
     s.push_str(&format!("digest={:016x} lines={} passes={} searches={} events={} wall_s={secs:.3} policy_s={:.3}\n", o.digest, o.log.len(), o.passes, o.searches, o.events, o.policy_s));
     let weeks = script.end as f64 / 604_800.0;
     s.push_str(&format!("per_week_s={:.4} engine_per_week_s={:.4}\n", secs / weeks, (secs - o.policy_s) / weeks));
+    let [fc, today, input, step, checks] = o.split.map(|x| x / weeks);
+    s.push_str(&format!("per_week_s forecast={fc:.4} today={today:.4} planner_input={input:.4} planner_step={step:.4} replayed_checks={checks:.4}\n"));
     Ok(s)
 }
 

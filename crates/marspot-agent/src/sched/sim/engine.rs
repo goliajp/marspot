@@ -13,7 +13,9 @@ use super::state::{Ev, State};
 use super::{Config, Outcome};
 
 mod accounts;
+use crate::quota::Class;
 use crate::quota::replay::Why;
+use crate::quota::speed::default_rate;
 
 /// The dense driver's tick, and the grid a sparse wake is rounded up to.
 pub const TICK_S: i64 = 2;
@@ -31,6 +33,8 @@ struct Run<'a> {
     events: u64,
     /// The accounts the world loses, by id.
     lost: Vec<u8>,
+    /// Each pane's rewrite at the pass, reused.
+    rw: Vec<f64>,
 }
 
 pub fn run(cfg: &Config) -> Outcome {
@@ -48,6 +52,7 @@ pub fn run(cfg: &Config) -> Outcome {
         wake: None,
         events: 0,
         lost: Vec::new(),
+        rw: Vec::new(),
     };
     r.seed_events();
     while let Some((t, ev)) = r.st.q.pop() {
@@ -145,11 +150,20 @@ impl Run<'_> {
                 p.resting = true;
                 p.bound_at = Some(t);
                 p.used.watched(t);
+                // a reading measures only live panes: one born after the
+                // first reading starts at what that reading would say of it
+                if st.read_once {
+                    let class = if p.fable_main { Class::Restricted } else { Class::Plain };
+                    let (f, n, known) = default_rate(class);
+                    p.speed = (f * self.cfg.bias, n * self.cfg.bias, known);
+                }
                 self.drv.seen.seen(t, p.sid);
+                st.born(k);
             }
             Ev::End(k) => {
                 let p = &mut st.panes[k];
                 (p.alive, p.turn, p.resting) = (false, None, false);
+                st.end(k);
             }
             Ev::Turn(k, i) => self.start_turn(k, i, t),
             Ev::TurnEnd(k) => {
@@ -188,9 +202,12 @@ impl Run<'_> {
 
     fn pass(&mut self, t: i64, advanced: bool) {
         self.last_pass = Some(t);
-        let price = &self.price;
-        let st_ref = &self.st;
-        let rw: Vec<f64> = st_ref.panes.iter().map(|p| price.rewrite(p, t)).collect();
+        // only a live pane's rewrite is ever asked for
+        self.rw.resize(self.st.panes.len(), 0.0);
+        for &k in &self.st.live {
+            self.rw[k] = self.price.rewrite(&self.st.panes[k], t);
+        }
+        let rw = &self.rw;
         let acts = self.drv.pass(&mut self.st, t, |k| rw[k]);
         if !acts.is_empty() {
             if !advanced {

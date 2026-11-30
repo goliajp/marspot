@@ -2,7 +2,7 @@
 //! are now, the events still to come.
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use super::acct::{Windowed, Credited};
 use super::script::{Quota, Script};
@@ -111,6 +111,15 @@ pub struct State {
     /// Refusals since the last pass: pane, when.
     pub refused: Vec<(u64, i64)>,
     pub notice_gen: u64,
+    /// The panes alive, by index, ascending: the fleet's loops run over
+    /// these, in the order a loop over every pane would meet them.
+    pub live: Vec<usize>,
+    /// Panes ended since the last reading, whose last use the reading
+    /// still writes.
+    pub ended: Vec<usize>,
+    /// The accounts have been read at least once.
+    pub read_once: bool,
+    by_sid: BTreeMap<u64, usize>,
 }
 
 impl State {
@@ -147,7 +156,26 @@ impl State {
             })
             .collect();
         let renewals = s.windowed.iter().map(|a| a.renew.iter().skip(1).rev().copied().collect()).collect();
-        State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0 }
+        let by_sid = s.panes.iter().enumerate().map(|(k, p)| (p.sid, k)).collect();
+        State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0, live: Vec::new(), ended: Vec::new(), read_once: false, by_sid }
+    }
+
+    /// The pane numbered `sid`, by index.
+    pub fn ix(&self, sid: u64) -> Option<usize> {
+        self.by_sid.get(&sid).copied()
+    }
+
+    pub fn born(&mut self, k: usize) {
+        if let Err(at) = self.live.binary_search(&k) {
+            self.live.insert(at, k);
+        }
+    }
+
+    pub fn end(&mut self, k: usize) {
+        if let Ok(at) = self.live.binary_search(&k) {
+            self.live.remove(at);
+            self.ended.push(k);
+        }
     }
 
     pub fn windowed_ix(&self, id: u8) -> Option<usize> {

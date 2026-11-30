@@ -68,7 +68,12 @@ impl Run<'_> {
     fn read_accounts(&mut self, t: i64) {
         let st = &mut self.st;
         st.q.push(t + self.cfg.read_s, Ev::Read);
-        for p in st.panes.iter_mut() {
+        st.read_once = true;
+        let mut seen = std::mem::take(&mut st.ended);
+        seen.extend_from_slice(&st.live);
+        marspot_sort::all(&mut seen);
+        for &k in &seen {
+            let p = &mut st.panes[k];
             for (c, class) in [Class::Restricted, Class::Plain].into_iter().enumerate() {
                 if p.unwritten[c] > 0.0 {
                     p.used.add(t, class, p.unwritten[c]);
@@ -82,8 +87,10 @@ impl Run<'_> {
             p.speed = (f * self.cfg.bias, n * self.cfg.bias, known);
         }
         if t.rem_euclid(3600) == 0 {
-            let live: Vec<u64> = st.panes.iter().filter(|p| p.alive && p.quota == Quota::Window).map(|p| p.sid).collect();
+            let live: Vec<u64> = st.live.iter().map(|k| &st.panes[*k]).filter(|p| p.quota == Quota::Window).map(|p| p.sid).collect();
+            let t0 = std::time::Instant::now();
             self.drv.seen.hour(t, &self.cfg.script.hours, &live);
+            self.drv.split[0] += t0.elapsed().as_secs_f64();
         }
         let err: Vec<[f64; 2]> = st.windowed.iter().map(|_| [0, 1].map(|_| READ_ERR * (2.0 * self.read.uniform() - 1.0))).collect();
         if t < self.feed_out_until {
@@ -96,7 +103,8 @@ impl Run<'_> {
         }
         // a credited pane whose week is spent goes to the other account while
         // that one has week; it stays and pays otherwise, under every policy
-        for k in 0..st.panes.len() {
+        for i in 0..st.live.len() {
+            let k = st.live[i];
             let p = &st.panes[k];
             let Some(j) = st.credited.iter().position(|a| a.id == p.on) else { continue };
             if p.quota != Quota::Credits || st.credited[j].w > 0.0 {

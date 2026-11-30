@@ -62,6 +62,9 @@ pub struct Driver {
     /// Wall time spent in the policy's passes and calibration, seconds:
     /// a run's time less this is the simulator's own.
     pub spent: f64,
+    /// Wall seconds by part: the forecast's hourly build, today's scene
+    /// and step, the planner's input, its step, the replayed checks.
+    pub split: [f64; 5],
     /// The calibration's last check, the readings it checked and the
     /// speeds asked of each account then.
     cal: Option<(i64, Vec<Quant>, Vec<f64>)>,
@@ -75,11 +78,12 @@ pub struct Driver {
 impl Driver {
     /// `dense`: passed every two seconds, so `due` is never read.
     pub fn new(kind: Kind, limits: Limits, s: &Script, dense: bool) -> Driver {
-        let seen = Seen { origin: s.origin, ..Seen::default() };
+        let mut seen = Seen::default();
+        seen.origin = s.origin;
         let mut planner = Planner::default();
         planner.cadence = Cadence::Triggers;
         planner.predict = !dense;
-        Driver { kind, today: Today::default(), planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, cal: None, cal_panes: Vec::new(), cal_stale: None }
+        Driver { kind, today: Today::default(), planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None }
     }
 
     /// The next moment a pass has to run though nothing happened: the
@@ -122,6 +126,7 @@ impl Driver {
         }
         self.cal = Some((last.max(g - TICK_S), quants, asked));
         self.spent += t0.elapsed().as_secs_f64();
+        self.split[4] += t0.elapsed().as_secs_f64();
     }
 
     /// Panes were moved after the last pass worked out the speeds asked of
@@ -130,8 +135,8 @@ impl Driver {
     pub fn moved(&mut self, st: &State) {
         let Some((_, quants, asked)) = self.cal.as_mut() else { return };
         for p in self.cal_panes.iter_mut() {
-            if let Some(q) = st.panes.iter().find(|x| x.sid == p.0) {
-                p.1 = q.on;
+            if let Some(k) = st.ix(p.0) {
+                p.1 = st.panes[k].on;
             }
         }
         *asked = asked_of(quants, &self.cal_panes);
@@ -153,7 +158,15 @@ impl Driver {
             self.log.push((at, "sim.refused", format!("sid={sid}")));
         }
         let mut acts = Vec::new();
-        let ix = |st: &State, sid: u64| st.panes.iter().position(|p| p.sid == sid);
+        let ix = |st: &State, sid: u64| st.ix(sid);
+        // under the planner today's rule only places refused panes: with
+        // none, its pass moves nothing
+        let out = obs::window_panes(st).any(|k| st.panes[k].blocked);
+        if self.kind == Kind::Planner && !out {
+            self.plan(st, now, refused, &rewrite, &mut acts);
+            return acts;
+        }
+        let t0 = std::time::Instant::now();
         let scene = obs::scene(st, &self.seen.feed, now, self.kind == Kind::Today);
         let dummy = Input { accounts: &[], panes: &[], young: [0.0; 2], window_full: 0.0, pi: 0.0, fleet_left: 0, notices_left: 0, stale_feed: false, limits: self.limits };
         let o = Obs { now, input: &dummy, refused, offers: 0, outside: &[], digest: None, today: Some(&scene) };
@@ -167,6 +180,7 @@ impl Driver {
             self.log.push((now, "sim.move", format!("sid={sid} to={to} why={}", why.word())));
             acts.extend(ix(st, sid).map(|k| Act::Move(k, to, why)));
         }
+        self.split[1] += t0.elapsed().as_secs_f64();
         if self.kind == Kind::Planner {
             self.plan(st, now, refused, &rewrite, &mut acts);
         }
@@ -174,7 +188,10 @@ impl Driver {
     }
 
     fn plan(&mut self, st: &State, now: i64, refused: bool, rewrite: &impl Fn(usize) -> f64, acts: &mut Vec<Act>) {
+        let t0 = std::time::Instant::now();
         let Some(mut b) = obs::built(st, &mut self.seen, now, &self.limits, &self.planner.standing, rewrite) else { return };
+        let t1 = std::time::Instant::now();
+        self.split[2] += (t1 - t0).as_secs_f64();
         let quants: Vec<_> = b.accounts.iter().map(|x| x.q.clone()).collect();
         self.cal_panes = b.panes.iter().map(|p| (p.sid, p.on, p.speed[0] + p.speed[1])).collect();
         let asked = asked_of(&quants, &self.cal_panes);
@@ -191,6 +208,7 @@ impl Driver {
         let o = Obs { now, input: &input, refused, offers: 0, outside: &b.outside, digest: None, today: None };
         let mut out = Actions::default();
         self.planner.step(&o, &mut out);
+        self.split[3] += t1.elapsed().as_secs_f64();
         self.searches += u64::from(out.searched);
         if out.searched {
             let n = self.planner.standing.switches.len();
@@ -199,7 +217,7 @@ impl Driver {
         self.log.extend(out.log.into_iter().map(|(t, l)| (now, t, l)));
         self.watch = out.watch;
         for w in &self.watch {
-            let Some(k) = st.panes.iter().position(|p| p.sid == w.sid) else { continue };
+            let Some(k) = st.ix(w.sid) else { continue };
             let p = &st.panes[k];
             if p.notice.is_some() || p.on != w.from || p.blocked {
                 continue;

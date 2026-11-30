@@ -107,6 +107,9 @@ pub struct Outcome {
     pub events: u64,
     /// Wall seconds in the policy's passes (not part of the digest).
     pub policy_s: f64,
+    /// Wall seconds by part, as `policy::Driver::split` (not part of the
+    /// digest).
+    pub split: [f64; 5],
 }
 
 struct Fnv(u64);
@@ -158,7 +161,7 @@ fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -
         h.eat(tag.as_bytes());
         h.eat(line.as_bytes());
     }
-    Outcome { weeks, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent }
+    Outcome { weeks, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent, split: drv.split }
 }
 
 /// One run of `cfg`.

@@ -44,7 +44,8 @@ fn draws(st: &mut State, s: &Script, dt_h: f64, price: &mut Price) -> (Vec<[f64;
     let mut draw = vec![[0.0f64; 2]; st.windowed.len()];
     let mut short = [0.0f64; 2];
     let mut short_att = 0.0;
-    for k in 0..st.panes.len() {
+    for i in 0..st.live.len() {
+        let k = st.live[i];
         let rate = asked(st, s, k);
         if rate[0] + rate[1] <= 0.0 {
             continue;
@@ -99,7 +100,8 @@ pub fn advance(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
         short[0] += f * (1.0 - give[j]);
         short[1] += n * (1.0 - give[j]);
     }
-    for k in 0..st.panes.len() {
+    for i in 0..st.live.len() {
+        let k = st.live[i];
         let rate = asked(st, s, k);
         let p = &st.panes[k];
         if p.quota != Quota::Window || rate[0] + rate[1] <= 0.0 || !served_now(st, k) {
@@ -138,7 +140,8 @@ fn answers(st: &State, s: &Script, k: usize, j: usize) -> bool {
 /// their account answers again go on.
 pub fn refusals(st: &mut State, s: &Script, tau_s: i64, price: &mut Price) {
     let now = st.now;
-    for k in 0..st.panes.len() {
+    for i in 0..st.live.len() {
+        let k = st.live[i];
         let p = &st.panes[k];
         if p.quota != Quota::Window || !p.alive {
             continue;
@@ -166,7 +169,7 @@ pub fn refusals(st: &mut State, s: &Script, tau_s: i64, price: &mut Price) {
 /// rounding up at each event does not push it on.
 pub fn schedule_out(st: &mut State, s: &Script) {
     let mut draw = vec![[0.0f64; 2]; st.windowed.len()];
-    for k in 0..st.panes.len() {
+    for &k in &st.live {
         let p = &st.panes[k];
         if p.quota != Quota::Window || !served_now(st, k) {
             continue;

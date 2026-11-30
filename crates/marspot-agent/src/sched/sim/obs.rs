@@ -54,7 +54,7 @@ impl Feed {
 
 /// The windowed panes a policy plans, by index into the state.
 pub fn window_panes(st: &State) -> impl Iterator<Item = usize> + '_ {
-    (0..st.panes.len()).filter(|k| st.panes[*k].alive && st.panes[*k].quota == Quota::Window)
+    st.live.iter().copied().filter(|k| st.panes[*k].quota == Quota::Window)
 }
 
 /// Today's rule's scene; `rest`: resting panes count as resting (not
@@ -99,6 +99,9 @@ pub struct Seen {
     pub classes: Classes,
     /// The unix second simulated second 0 is.
     pub origin: i64,
+    /// What the class plan was last asked on: the reading's and the
+    /// forecast's moments, the speeds.
+    read: Option<(i64, i64, [u64; 2])>,
 }
 
 impl Seen {
@@ -124,6 +127,12 @@ impl Seen {
     /// The class plan at `now` on the accounts as read and the speeds
     /// `scan` per class.
     fn classes(&mut self, now: i64, scan: [f64; 2]) -> Option<&(Inputs, Level1)> {
+        // the plan's key reads only these: the same ones give the same key
+        let read = (self.feed.at, self.forecast.as_ref().map_or(i64::MIN, |f| f.at), scan.map(f64::to_bits));
+        if self.read == Some(read) {
+            return self.classes.last();
+        }
+        self.read = Some(read);
         let q = self.feed.quants(now);
         let i = Inputs::new(q, Vec::new(), scan, self.forecast.as_ref(), 0.0);
         let mut h = Fnv64::default();
@@ -157,8 +166,9 @@ pub fn built(st: &State, seen: &mut Seen, now: i64, lim: &Limits, standing: &Sta
     let ks: Vec<usize> = window_panes(st).collect();
     let scan = [ks.iter().map(|k| st.panes[*k].speed.0).sum(), ks.iter().map(|k| st.panes[*k].speed.1).sum()];
     let stale_feed = seen.feed.stale(now);
-    let forecast = seen.forecast.clone();
-    let (ci, l1) = seen.classes(now, scan)?;
+    seen.classes(now, scan)?;
+    let (ci, l1) = seen.classes.last()?;
+    let forecast = seen.forecast.as_ref();
     let rows: Vec<Row> = ks
         .iter()
         .map(|&k| {
@@ -169,7 +179,7 @@ pub fn built(st: &State, seen: &mut Seen, now: i64, lim: &Limits, standing: &Sta
         })
         .collect();
     let day = ks.iter().flat_map(|k| st.panes[*k].planned.iter()).filter(|at| clock::within(now, **at, clock::DAY_S)).count();
-    let scan = Scan { now, forecast: forecast.as_ref(), accounts: &ci.accounts, level1: l1, standing, limits: lim, moved_today: day, stale_feed };
+    let scan = Scan { now, forecast, accounts: &ci.accounts, level1: l1, standing, limits: lim, moved_today: day, stale_feed };
     Some(input::build(&scan, &rows))
 }
 
