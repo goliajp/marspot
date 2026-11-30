@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
-use marspot::pidtree::{ProcId, ProcRow};
+use marspot_proc::{ProcId, ProcRow};
 
 use crate::observe::{Observation, Session};
 use crate::plugins::cold_restore::{self as cold, ColdRow, Held, Pace, PaneNow, Unbound, CAP};

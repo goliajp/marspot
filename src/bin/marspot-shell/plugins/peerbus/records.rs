@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_peer::registry::{self, Record};
 use marspot_term::lx_warn;
 

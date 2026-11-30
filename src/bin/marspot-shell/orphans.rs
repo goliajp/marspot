@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use marspot::lx_warn;
-use marspot::pidtree::{self, ProcId, ProcRow};
+use marspot_proc::{self as pidtree, ProcId, ProcRow};
 use crate::supervisor::BinaryTree;
 use marspot_term::paths;
 use marspot_term::session_registry::{RegistryCache, is_closed};

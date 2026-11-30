@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use marspot::pidtree::ProcTable;
+use marspot_proc::ProcTable;
 use marspot::shell_proto::StripState;
 use marspot_peer::control::AgentKind;
 
@@ -24,7 +24,7 @@ pub(super) fn panes(list: &[(u64, u64)]) -> Arc<Observation> {
     Arc::new(Observation::from_parts(Instant::now(), ProcTable::from_rows(Vec::new()), list.iter().map(one).collect(), |_| None))
 }
 
-fn no_status(_: u64) -> Option<marspot::pane_state::PaneStatus> {
+fn no_status(_: u64) -> Option<marspot_agent::state::PaneStatus> {
     None
 }
 

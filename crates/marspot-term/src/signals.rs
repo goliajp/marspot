@@ -24,26 +24,26 @@
 /// Block or unblock `SIGTERM` for this process.
 pub fn set_sigterm_blocked(block: bool) {
     unsafe {
-        let mut set: libc::sigset_t = std::mem::zeroed();
-        libc::sigemptyset(&mut set);
-        libc::sigaddset(&mut set, libc::SIGTERM);
-        let how = if block { libc::SIG_BLOCK } else { libc::SIG_UNBLOCK };
-        libc::sigprocmask(how, &set, std::ptr::null_mut());
+        let mut set: marspot_sys::sigset_t = std::mem::zeroed();
+        marspot_sys::sigemptyset(&mut set);
+        marspot_sys::sigaddset(&mut set, marspot_sys::SIGTERM);
+        let how = if block { marspot_sys::SIG_BLOCK } else { marspot_sys::SIG_UNBLOCK };
+        marspot_sys::sigprocmask(how, &set, std::ptr::null_mut());
     }
 }
 
 /// True iff `SIGTERM` is currently blocked for this process.
 pub fn sigterm_blocked() -> bool {
     unsafe {
-        let mut set: libc::sigset_t = std::mem::zeroed();
-        libc::sigprocmask(libc::SIG_BLOCK, std::ptr::null(), &mut set);
-        libc::sigismember(&set, libc::SIGTERM) == 1
+        let mut set: marspot_sys::sigset_t = std::mem::zeroed();
+        marspot_sys::sigprocmask(marspot_sys::SIG_BLOCK, std::ptr::null(), &mut set);
+        marspot_sys::sigismember(&set, marspot_sys::SIGTERM) == 1
     }
 }
 
 static WATCH_W: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(-1);
 
-extern "C" fn on_watched(sig: libc::c_int, info: *mut libc::siginfo_t, _ctx: *mut libc::c_void) {
+extern "C" fn on_watched(sig: marspot_sys::c_int, info: *mut marspot_sys::siginfo_t, _ctx: *mut marspot_sys::c_void) {
     let fd = WATCH_W.load(std::sync::atomic::Ordering::Relaxed);
     if fd < 0 {
         return;
@@ -55,7 +55,7 @@ extern "C" fn on_watched(sig: libc::c_int, info: *mut libc::siginfo_t, _ctx: *mu
         let mut msg = [0u8; 8];
         msg[..4].copy_from_slice(&sig.to_ne_bytes());
         msg[4..].copy_from_slice(&from.to_ne_bytes());
-        libc::write(fd, msg.as_ptr().cast(), msg.len());
+        marspot_sys::write(fd, msg.as_ptr().cast(), msg.len());
     }
 }
 
@@ -65,17 +65,17 @@ extern "C" fn on_watched(sig: libc::c_int, info: *mut libc::siginfo_t, _ctx: *mu
 /// The sender is the kernel's `si_pid`: the pid that called `kill(2)`.
 /// It may already be gone when the thread looks at it.
 pub fn watch(
-    sigs: &[libc::c_int],
-    mut on_signal: impl FnMut(libc::c_int, i32) + Send + 'static,
+    sigs: &[marspot_sys::c_int],
+    mut on_signal: impl FnMut(marspot_sys::c_int, i32) + Send + 'static,
 ) -> std::io::Result<()> {
     let mut fds = [0i32; 2];
     // SAFETY: plain libc calls on descriptors this function just made.
     unsafe {
-        if libc::pipe(fds.as_mut_ptr()) != 0 {
+        if marspot_sys::pipe(fds.as_mut_ptr()) != 0 {
             return Err(std::io::Error::last_os_error());
         }
         for fd in fds {
-            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            marspot_sys::fcntl(fd, marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC);
         }
     }
     let (r_fd, w_fd) = (fds[0], fds[1]);
@@ -83,7 +83,7 @@ pub fn watch(
     std::thread::Builder::new().name("signal-watcher".to_string()).spawn(move || {
         let mut msg = [0u8; 8];
         // SAFETY: reads into a buffer of the length passed.
-        while unsafe { libc::read(r_fd, msg.as_mut_ptr().cast(), msg.len()) } == msg.len() as isize {
+        while unsafe { marspot_sys::read(r_fd, msg.as_mut_ptr().cast(), msg.len()) } == msg.len() as isize {
             let sig = i32::from_ne_bytes([msg[0], msg[1], msg[2], msg[3]]);
             let from = i32::from_ne_bytes([msg[4], msg[5], msg[6], msg[7]]);
             on_signal(sig, from);
@@ -92,11 +92,11 @@ pub fn watch(
     for &sig in sigs {
         // SAFETY: installs a handler that only calls write(2).
         unsafe {
-            let mut sa: libc::sigaction = std::mem::zeroed();
+            let mut sa: marspot_sys::sigaction = std::mem::zeroed();
             sa.sa_sigaction = on_watched as *const () as usize;
-            libc::sigemptyset(&mut sa.sa_mask);
-            sa.sa_flags = libc::SA_RESTART | libc::SA_SIGINFO;
-            if libc::sigaction(sig, &sa, std::ptr::null_mut()) != 0 {
+            marspot_sys::sigemptyset(&mut sa.sa_mask);
+            sa.sa_flags = marspot_sys::SA_RESTART | marspot_sys::SA_SIGINFO;
+            if marspot_sys::sigaction(sig, &sa, std::ptr::null_mut()) != 0 {
                 return Err(std::io::Error::last_os_error());
             }
         }
@@ -105,11 +105,11 @@ pub fn watch(
 }
 
 /// `TERM` for `SIGTERM` and so on; the number for anything else.
-pub fn name(sig: libc::c_int) -> String {
+pub fn name(sig: marspot_sys::c_int) -> String {
     match sig {
-        libc::SIGTERM => "TERM".to_string(),
-        libc::SIGHUP => "HUP".to_string(),
-        libc::SIGINT => "INT".to_string(),
+        marspot_sys::SIGTERM => "TERM".to_string(),
+        marspot_sys::SIGHUP => "HUP".to_string(),
+        marspot_sys::SIGINT => "INT".to_string(),
         n => n.to_string(),
     }
 }
@@ -122,7 +122,7 @@ pub fn sender_name(pid: i32) -> String {
 /// Record under `tag` who sends this process SIGTERM, SIGHUP or SIGINT,
 /// then die of the signal exactly as a process without a handler does.
 pub fn log_fatal_senders(tag: &'static str) {
-    let watching = watch(&[libc::SIGTERM, libc::SIGHUP, libc::SIGINT], move |sig, from| {
+    let watching = watch(&[marspot_sys::SIGTERM, marspot_sys::SIGHUP, marspot_sys::SIGINT], move |sig, from| {
         crate::lx_event!(
             tag,
             "ending on a signal",
@@ -133,8 +133,8 @@ pub fn log_fatal_senders(tag: &'static str) {
         // SAFETY: restores the default action and re-sends the signal
         // to this process, so the exit status is the signal's.
         unsafe {
-            libc::signal(sig, libc::SIG_DFL);
-            libc::kill(libc::getpid(), sig);
+            marspot_sys::signal(sig, marspot_sys::SIG_DFL);
+            marspot_sys::kill(marspot_sys::getpid(), sig);
         }
     });
     if let Err(e) = watching {
@@ -175,8 +175,8 @@ mod tests {
         let out = std::io::BufReader::new(child.stdout.take().unwrap());
         assert!(out.lines().any(|l| l.unwrap().contains("ready")), "the helper armed its watcher");
         // SAFETY: signals the child this test just started.
-        unsafe { libc::kill(child.id() as i32, libc::SIGTERM) };
-        assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGTERM), "it died of the signal");
+        unsafe { marspot_sys::kill(child.id() as i32, marspot_sys::SIGTERM) };
+        assert_eq!(child.wait().unwrap().signal(), Some(marspot_sys::SIGTERM), "it died of the signal");
         let log = std::fs::read_to_string(sandbox.path().join("logs/marspot.log")).unwrap();
         let line = log.lines().find(|l| l.contains("\tT_SIGNAL\t")).expect("the signal is logged");
         assert!(line.contains("sig=TERM"), "{line}");
@@ -187,15 +187,15 @@ mod tests {
     #[test]
     fn a_watched_signal_carries_its_sender() {
         let (tx, rx) = std::sync::mpsc::channel();
-        watch(&[libc::SIGUSR1], move |sig, from| tx.send((sig, from)).unwrap()).unwrap();
+        watch(&[marspot_sys::SIGUSR1], move |sig, from| tx.send((sig, from)).unwrap()).unwrap();
         let me = std::process::id().to_string();
         let mut child =
             std::process::Command::new("/bin/kill").args(["-USR1", &me]).spawn().unwrap();
         let (sig, from) = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
-        assert_eq!(sig, libc::SIGUSR1);
+        assert_eq!(sig, marspot_sys::SIGUSR1);
         assert_eq!(from, child.id() as i32, "the sender is the process that called kill");
         child.wait().unwrap();
-        assert_eq!(name(libc::SIGHUP), "HUP");
+        assert_eq!(name(marspot_sys::SIGHUP), "HUP");
         assert!(!sender_name(std::process::id() as i32).is_empty());
     }
 

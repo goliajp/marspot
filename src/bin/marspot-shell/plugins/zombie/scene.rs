@@ -9,7 +9,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use marspot::pidtree::{ProcId, ProcRow};
+use marspot_proc::{ProcId, ProcRow};
 use marspot::zombie::check::{OutsideIn, PaneIn};
 use marspot::zombie::files::PaneFiles;
 use marspot::zombie::rules::Limits;

@@ -15,7 +15,7 @@
 
 use std::collections::HashMap;
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot::settings::AgentAllocation;
 
 use super::CodexPlugin;

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::{mpsc::Sender, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use marspot::pane_state::{Activity, PaneStatus};
+use marspot_agent::state::{Activity, PaneStatus};
 use marspot::{lx_debug, lx_info, lx_warn};
 
 use super::{LogLevel, PaneSession, PluginError, PluginHost};

@@ -68,8 +68,8 @@ pub(crate) mod zombie;
 #[cfg(test)]
 mod agent_front_tests;
 pub use ticks::TickDue;
-// pidtree lives in the marspot lib so L2 shares it; re-exported under the old path
-pub use marspot::pidtree;
+// the process facts live in marspot-proc so L2 shares them; named here under the old path
+pub use marspot_proc as pidtree;
 
 /// Packed `MAJOR:MINOR` u32.  v0.1.0 ⇒ `0x0001_0001` (MAJOR=1, MINOR=1).
 /// Bump MINOR for additive default-impl methods; bump MAJOR only for
@@ -114,11 +114,11 @@ pub struct PluginMetadata {
 ///
 /// `quiescent` is the decision surface and the only field a policy
 /// should branch on: it means the machine has held a quiet state long
-/// enough to be believed (see `pane_state::CONFIRM_TICKS`).  `status`
+/// enough to be believed (see `marspot_agent::state::CONFIRM_TICKS`).  `status`
 /// and `held` are for display and logs.
 #[derive(Clone, Debug)]
 pub struct PaneStatusView {
-    pub status: marspot::pane_state::PaneStatus,
+    pub status: marspot_agent::state::PaneStatus,
     pub held: Duration,
     pub quiescent: bool,
 }
@@ -156,7 +156,7 @@ pub trait PluginHost: Send + Sync {
     fn report_pane_activity(
         &self,
         _shelld_session_id: u64,
-        _activity: marspot::pane_state::Activity,
+        _activity: marspot_agent::state::Activity,
     ) -> Result<(), PluginError> {
         Ok(())
     }

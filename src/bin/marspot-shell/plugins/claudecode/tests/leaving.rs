@@ -65,7 +65,7 @@ pub(super) fn confirmed(uuid: &str) {
 
 pub(super) fn rest(host: &FakeHost, sid: u64) {
     host.set_status(sid, crate::plugins::PaneStatusView {
-        status: marspot::pane_state::PaneStatus::AwaitingUser,
+        status: marspot_agent::state::PaneStatus::AwaitingUser,
         held: Duration::from_secs(600),
         quiescent: true,
     });

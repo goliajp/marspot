@@ -1,0 +1,190 @@
+compose Idle absent quiet=true => empty is_quiet=true owes=false
+compose Idle absent quiet=false => busy:output is_quiet=false owes=false
+compose Idle awaiting_user quiet=true => contradiction:idle/awaiting_user is_quiet=false owes=false
+compose Idle awaiting_user quiet=false => busy:output is_quiet=false owes=false
+compose Idle tool_executing quiet=true => contradiction:idle/tool_executing is_quiet=false owes=false
+compose Idle tool_executing quiet=false => busy:output is_quiet=false owes=false
+compose Idle tool_awaiting_approval quiet=true => contradiction:idle/tool_awaiting_approval is_quiet=false owes=false
+compose Idle tool_awaiting_approval quiet=false => busy:output is_quiet=false owes=false
+compose Idle working quiet=true => contradiction:idle/working is_quiet=false owes=false
+compose Idle working quiet=false => busy:output is_quiet=false owes=false
+compose Idle dormant quiet=true => dormant is_quiet=true owes=true
+compose Idle dormant quiet=false => dormant is_quiet=true owes=true
+compose Idle unknown quiet=true => unknown is_quiet=false owes=false
+compose Idle unknown quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } absent quiet=true => busy:stopped_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } absent quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } awaiting_user quiet=true => busy:stopped_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } awaiting_user quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } tool_executing quiet=true => busy:stopped_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } tool_executing quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } tool_awaiting_approval quiet=true => busy:stopped_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } tool_awaiting_approval quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } working quiet=true => busy:stopped_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } working quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } dormant quiet=true => busy:stopped_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } dormant quiet=false => busy:stopped_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } unknown quiet=true => busy:stopped_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 1, running: 0 } unknown quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } absent quiet=true => busy:bg_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } absent quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } awaiting_user quiet=true => busy:bg_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } awaiting_user quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } tool_executing quiet=true => busy:bg_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } tool_executing quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } tool_awaiting_approval quiet=true => busy:bg_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } tool_awaiting_approval quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } working quiet=true => busy:bg_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } working quiet=false => busy:output is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } dormant quiet=true => busy:bg_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } dormant quiet=false => busy:bg_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } unknown quiet=true => busy:bg_jobs is_quiet=false owes=false
+compose PromptWithJobs { stopped: 0, running: 2 } unknown quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } absent quiet=true => busy:fg_job is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } absent quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } awaiting_user quiet=true => awaiting_user is_quiet=true owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } awaiting_user quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } tool_executing quiet=true => busy:tool_executing is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } tool_executing quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } tool_awaiting_approval quiet=true => busy:tool_awaiting_approval is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } tool_awaiting_approval quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } working quiet=true => busy:working is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } working quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } dormant quiet=true => busy:fg_job is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } dormant quiet=false => busy:fg_job is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } unknown quiet=true => unknown is_quiet=false owes=false
+compose Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 100 }) } unknown quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } absent quiet=true => busy:fg_job is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } absent quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } awaiting_user quiet=true => awaiting_user is_quiet=true owes=false
+compose Foreground { pgid: 601, leader: None } awaiting_user quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } tool_executing quiet=true => busy:tool_executing is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } tool_executing quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } tool_awaiting_approval quiet=true => busy:tool_awaiting_approval is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } tool_awaiting_approval quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } working quiet=true => busy:working is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } working quiet=false => busy:output is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } dormant quiet=true => busy:fg_job is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } dormant quiet=false => busy:fg_job is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } unknown quiet=true => unknown is_quiet=false owes=false
+compose Foreground { pgid: 601, leader: None } unknown quiet=false => busy:output is_quiet=false owes=false
+compose Unknown absent quiet=true => unknown is_quiet=false owes=false
+compose Unknown absent quiet=false => busy:output is_quiet=false owes=false
+compose Unknown awaiting_user quiet=true => unknown is_quiet=false owes=false
+compose Unknown awaiting_user quiet=false => busy:output is_quiet=false owes=false
+compose Unknown tool_executing quiet=true => unknown is_quiet=false owes=false
+compose Unknown tool_executing quiet=false => busy:output is_quiet=false owes=false
+compose Unknown tool_awaiting_approval quiet=true => unknown is_quiet=false owes=false
+compose Unknown tool_awaiting_approval quiet=false => busy:output is_quiet=false owes=false
+compose Unknown working quiet=true => unknown is_quiet=false owes=false
+compose Unknown working quiet=false => busy:output is_quiet=false owes=false
+compose Unknown dormant quiet=true => unknown is_quiet=false owes=false
+compose Unknown dormant quiet=false => unknown is_quiet=false owes=false
+compose Unknown unknown quiet=true => unknown is_quiet=false owes=false
+compose Unknown unknown quiet=false => busy:output is_quiet=false owes=false
+machine settles tick=0 change=- status=unknown quiescent=false pending=true
+machine settles tick=1 change=- status=unknown quiescent=false pending=true
+machine settles tick=2 change=unknown->awaiting_user held=2s status=awaiting_user quiescent=true pending=false
+machine settles tick=3 change=- status=awaiting_user quiescent=true pending=false
+machine settles tick=4 change=- status=awaiting_user quiescent=true pending=false
+machine flicker tick=0 change=unknown->busy:working held=0s status=busy:working quiescent=false pending=false
+machine flicker tick=1 change=- status=busy:working quiescent=false pending=true
+machine flicker tick=2 change=- status=busy:working quiescent=false pending=true
+machine flicker tick=3 change=- status=busy:working quiescent=false pending=false
+machine flicker tick=4 change=- status=busy:working quiescent=false pending=true
+machine flicker tick=5 change=- status=busy:working quiescent=false pending=true
+machine flicker tick=6 change=busy:working->awaiting_user held=6s status=awaiting_user quiescent=true pending=false
+machine flicker tick=7 change=- status=awaiting_user quiescent=true pending=false
+machine suspended tick=0 change=- status=unknown quiescent=false pending=true
+machine suspended tick=1 change=- status=unknown quiescent=false pending=true
+machine suspended tick=2 change=unknown->empty held=2s status=empty quiescent=true pending=false
+machine suspended tick=3 change=- status=empty quiescent=true pending=false
+machine suspended tick=4 change=empty->busy:stopped_jobs held=2s status=busy:stopped_jobs quiescent=false pending=false
+machine output tick=0 change=unknown->busy:output held=0s status=busy:output quiescent=false pending=false
+machine output tick=1 change=- status=busy:output quiescent=false pending=true
+machine output tick=2 change=- status=busy:output quiescent=false pending=true
+machine output tick=3 change=- status=busy:output quiescent=false pending=false
+machine output tick=4 change=- status=busy:output quiescent=false pending=true
+machine output tick=5 change=- status=busy:output quiescent=false pending=true
+machine output tick=6 change=busy:output->awaiting_user held=6s status=awaiting_user quiescent=true pending=false
+machine dormant tick=0 change=- status=unknown quiescent=false pending=true
+machine dormant tick=1 change=- status=unknown quiescent=false pending=true
+machine dormant tick=2 change=unknown->dormant held=2s status=dormant quiescent=true pending=false
+machine dormant tick=3 change=- status=dormant quiescent=true pending=false
+classify idle => Idle
+classify stopped => PromptWithJobs { stopped: 1, running: 0 }
+classify background => PromptWithJobs { stopped: 0, running: 1 }
+classify zombie-and-own-group => Idle
+classify mixed => PromptWithJobs { stopped: 1, running: 2 }
+classify foreground => Foreground { pgid: 600, leader: Some(JobLeader { pid: 600, comm: "claude", start_unix: 2000 }) }
+classify impostor => Foreground { pgid: 600, leader: None }
+classify no-tty => Unknown
+classify no-fg => Unknown
+transcript none young_child=false => unknown
+transcript none young_child=true => unknown
+transcript empty young_child=false => unknown
+transcript empty young_child=true => unknown
+transcript text young_child=false => awaiting_user
+transcript text young_child=true => awaiting_user
+transcript tool-use young_child=false => tool_awaiting_approval
+transcript tool-use young_child=true => tool_executing
+transcript late-type young_child=false => tool_awaiting_approval
+transcript late-type young_child=true => tool_executing
+transcript thinking young_child=false => awaiting_user
+transcript thinking young_child=true => awaiting_user
+transcript result young_child=false => working
+transcript result young_child=true => working
+transcript user young_child=false => working
+transcript user young_child=true => working
+transcript text-then-bookkeeping young_child=false => awaiting_user
+transcript text-then-bookkeeping young_child=true => awaiting_user
+transcript tool-then-bookkeeping young_child=false => tool_awaiting_approval
+transcript tool-then-bookkeeping young_child=true => tool_executing
+transcript only-bookkeeping young_child=false => unknown
+transcript only-bookkeeping young_child=true => unknown
+transcript past-the-skip-limit young_child=false => unknown
+transcript past-the-skip-limit young_child=true => unknown
+young_child no-children => false
+young_child older-child => false
+young_child same-second => true
+young_child younger-grandchild => true
+young_child younger-elsewhere => false
+asks claude-asks Claude => true
+asks claude-asks Codex => false
+asks claude-question Claude => false
+asks claude-question Codex => false
+asks claude-edit Claude => true
+asks claude-edit Codex => false
+asks claude-status-below Claude => true
+asks claude-status-below Codex => false
+asks codex-asks Claude => false
+asks codex-asks Codex => true
+asks menu Claude => false
+asks menu Codex => false
+asks no-choices Claude => false
+asks no-choices Codex => false
+asks blank Claude => false
+asks blank Codex => false
+mode_in bypass => Some(Bypass)
+mode_in switched-down => Some(Prompting)
+mode_in switched-up => Some(Bypass)
+mode_in plan => Some(Prompting)
+mode_in nothing => None
+mode_in quoted => Some(Prompting)
+mode_in cut => None
+mode_shown bypass => Some(Bypass)
+mode_shown auto => Some(Prompting)
+mode_shown manual => Some(Prompting)
+mode_shown accept-edits => Some(Prompting)
+mode_shown plan => Some(Prompting)
+mode_shown dialog => None
+mode_shown scrolled-away => None
+lower Some(Bypass) Some(Bypass) => Some(Bypass)
+lower Some(Bypass) Some(Prompting) => Some(Prompting)
+lower Some(Bypass) None => None
+lower Some(Prompting) Some(Bypass) => Some(Prompting)
+lower Some(Prompting) Some(Prompting) => Some(Prompting)
+lower Some(Prompting) None => Some(Prompting)
+lower None Some(Bypass) => None
+lower None Some(Prompting) => Some(Prompting)
+lower None None => None

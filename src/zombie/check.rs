@@ -8,7 +8,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 
-use crate::pidtree::{ProcId, ProcRow, ProcTable};
+use marspot_proc::{ProcId, ProcRow, ProcTable};
 
 use super::probe::Probe;
 use super::rules::{Limits, MINUTE, Rule};

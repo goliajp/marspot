@@ -59,13 +59,13 @@ impl CoreApp {
                 None => strings::text(Arg::ProcessDetail { pane: &pane.name, sid, shell_pid }),
             };
             for (label, tree) in pane_trees(pane) {
-                for (depth, node) in marspot::pidtree::flatten_pre_order(tree) {
+                for (depth, node) in marspot_proc::flatten_pre_order(tree) {
                     // `prev_pid_stats` holds each pid's cumulative CPU
                     // time at the last refresh; sampling again now
                     // gives the share since then.  One syscall per row.
                     let (cpu_pct, rss_kb) = match panel.prev_pid_stats.get(&node.pid) {
                         Some(&(prev, _)) => {
-                            let s = marspot::pidtree::proc_stat(node.pid);
+                            let s = marspot_proc::proc_stat(node.pid);
                             let dt_ns = panel.last_refresh.elapsed().as_nanos() as u64 + 1;
                             let cpu = s.map_or(0.0, |cur| cur.cpu_pct_since(prev, dt_ns));
                             (cpu, s.map_or(0, |s| s.rss_bytes / 1024))
@@ -77,7 +77,7 @@ impl CoreApp {
                         _ => node.comm.clone(),
                     };
                     rows.push(ProcessPanelRow { depth: depth.min(8) as u8, pid: node.pid, comm, cpu_pct, rss_kb });
-                    ids.push(marspot::pidtree::ProcId { pid: node.pid, start_us: panel.starts.get(&node.pid).copied().unwrap_or(0) });
+                    ids.push(marspot_proc::ProcId { pid: node.pid, start_us: panel.starts.get(&node.pid).copied().unwrap_or(0) });
                 }
             }
         }
@@ -106,8 +106,8 @@ impl CoreApp {
     /// by another process since the row was listed is left alone.
     /// Logged at Info so post-mortem can correlate UI clicks with
     /// process deaths.
-    pub(super) fn kill_and_track(&mut self, wi: usize, id: marspot::pidtree::ProcId) {
-        match marspot::pidtree::signal(id, libc::SIGTERM) {
+    pub(super) fn kill_and_track(&mut self, wi: usize, id: marspot_proc::ProcId) {
+        match marspot_proc::signal(id, libc::SIGTERM) {
             Ok(()) => {
                 marspot::lx_event!(
                     "PROCESS_PANEL_SIGTERM",
@@ -147,14 +147,14 @@ impl CoreApp {
     pub(super) fn refresh_process_panel(&mut self, wi: usize) {
         let w = &mut win!(self, wi);
         let Some(panel) = w.process_panel.as_mut() else { return };
-        let all = marspot::pidtree::list_all_procs();
+        let all = marspot_proc::list_all_procs();
         let now = Instant::now();
         let mut sampler = Sampler { prev: &panel.prev_pid_stats, now, cur: HashMap::new() };
         let mut panes = Vec::new();
         for (pane_idx, pane) in w.panes.iter().enumerate() {
             let Some(sid) = pane.shelld_session_id() else { continue };
             let pid = read_shell_child_pid(sid);
-            let tree = pid.and_then(|p| marspot::pidtree::tree_rooted_at(p, &all));
+            let tree = pid.and_then(|p| marspot_proc::tree_rooted_at(p, &all));
             let sum = sampler.sum(tree.iter());
             // Resolve the pane's name the same way the title strip
             // does: its directory.
@@ -183,15 +183,15 @@ impl CoreApp {
 
 /// SIGKILL every process of `pending` still running under the same
 /// identity past the grace period; drop the ones gone or past it.
-pub(super) fn escalate(pending: &mut Vec<(marspot::pidtree::ProcId, Instant)>, now: Instant) {
+pub(super) fn escalate(pending: &mut Vec<(marspot_proc::ProcId, Instant)>, now: Instant) {
     pending.retain(|&(id, sent_at)| {
-        if marspot::pidtree::proc_id(id.pid) != Some(id) {
+        if marspot_proc::proc_id(id.pid) != Some(id) {
             // gone, or its pid is another process's now
             return false;
         }
         if now.duration_since(sent_at) >= KILL_ESCALATION_GRACE {
             // a failure means it went or changed hands meanwhile
-            let _ = marspot::pidtree::signal(id, libc::SIGKILL);
+            let _ = marspot_proc::signal(id, libc::SIGKILL);
             return false;
         }
         true
@@ -200,7 +200,7 @@ pub(super) fn escalate(pending: &mut Vec<(marspot::pidtree::ProcId, Instant)>, n
 
 /// The trees a pane's rows come from, each with the label of its
 /// first row when that is not the command's name.
-fn pane_trees(pane: &PanePidTree) -> Vec<(Option<&String>, &marspot::pidtree::ProcNode)> {
+fn pane_trees(pane: &PanePidTree) -> Vec<(Option<&String>, &marspot_proc::ProcNode)> {
     match &pane.orphans {
         Some(left) => left.iter().map(|(label, tree)| (Some(label), tree)).collect(),
         None => pane.tree.iter().map(|tree| (None, tree)).collect(),
@@ -212,16 +212,16 @@ fn pane_trees(pane: &PanePidTree) -> Vec<(Option<&String>, &marspot::pidtree::Pr
 struct Sampler<'a> {
     prev: &'a HashMap<i32, (u64, Instant)>,
     now: Instant,
-    cur: HashMap<i32, marspot::pidtree::ProcStat>,
+    cur: HashMap<i32, marspot_proc::ProcStat>,
 }
 
 impl Sampler<'_> {
     /// The sums over `trees`, and their busiest non-shell process.
-    fn sum<'t>(&mut self, trees: impl Iterator<Item = &'t marspot::pidtree::ProcNode>) -> PanePidTree {
+    fn sum<'t>(&mut self, trees: impl Iterator<Item = &'t marspot_proc::ProcNode>) -> PanePidTree {
         let (mut n, mut cpu_pct, mut rss_kb, mut top) = (0u32, 0.0f32, 0u64, (0.0f32, String::new()));
         for root in trees {
-            for (_, node) in marspot::pidtree::flatten_pre_order(root) {
-                let Some(stat) = marspot::pidtree::proc_stat(node.pid) else { continue };
+            for (_, node) in marspot_proc::flatten_pre_order(root) {
+                let Some(stat) = marspot_proc::proc_stat(node.pid) else { continue };
                 self.cur.insert(node.pid, stat);
                 n += 1;
                 rss_kb += stat.rss_bytes / 1024;

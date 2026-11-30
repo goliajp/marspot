@@ -15,11 +15,11 @@ fn resident(_: &mut [u8]) -> usize {
     // SAFETY: an all-zero rusage_info_v4 is a valid value for the
     // kernel to fill, and the cast is the C idiom for this call.
     let info = unsafe {
-        let mut info: libc::rusage_info_v4 = std::mem::zeroed();
-        let rc = libc::proc_pid_rusage(
-            libc::getpid(),
-            libc::RUSAGE_INFO_V4,
-            (&mut info as *mut libc::rusage_info_v4).cast(),
+        let mut info: marspot_sys::rusage_info_v4 = std::mem::zeroed();
+        let rc = marspot_sys::proc_pid_rusage(
+            marspot_sys::getpid(),
+            marspot_sys::RUSAGE_INFO_V4,
+            (&mut info as *mut marspot_sys::rusage_info_v4).cast(),
         );
         assert_eq!(rc, 0, "proc_pid_rusage");
         info
@@ -36,7 +36,7 @@ fn resident(buf: &mut [u8]) -> usize {
     let hi = (base + buf.len()) & !(p - 1);
     let mut vec = vec![0u8; (hi - lo) / p];
     // SAFETY: page-aligned range inside `buf`, one byte of `vec` a page.
-    let rc = unsafe { libc::mincore(lo as *mut libc::c_void, hi - lo, vec.as_mut_ptr()) };
+    let rc = unsafe { marspot_sys::mincore(lo as *mut marspot_sys::c_void, hi - lo, vec.as_mut_ptr()) };
     assert_eq!(rc, 0, "mincore");
     vec.iter().filter(|&&b| b & 1 != 0).count() * p
 }

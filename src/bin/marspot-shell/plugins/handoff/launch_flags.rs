@@ -23,7 +23,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_peer::control::AgentKind;
 
 use super::transcript::Agent;

@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
-use marspot::pane_state::{BusyKind, PaneStatus};
+use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot_peer::control::AgentKind;
 
 use super::notify::Stop;

@@ -111,7 +111,7 @@ fn a_told_pane_that_stopped_is_told_to_go_on_after_any_move() {
     host.set_status(
         sid,
         crate::plugins::PaneStatusView {
-            status: marspot::pane_state::PaneStatus::AwaitingUser,
+            status: marspot_agent::state::PaneStatus::AwaitingUser,
             held: Duration::from_secs(600),
             quiescent: true,
         },

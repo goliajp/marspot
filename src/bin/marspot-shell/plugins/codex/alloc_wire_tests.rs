@@ -10,7 +10,7 @@ use super::alloc_wire::{AllocPass, Seen};
 use crate::observe::Observation;
 use crate::plugins::claudecode::allocation_events::ymd;
 use crate::plugins::{LogLevel, PluginError, PluginHost, pty_op};
-use marspot::pidtree::{ProcId, ProcTable};
+use marspot_proc::{ProcId, ProcTable};
 use marspot_term::test_env::{EnvGuard, TempDir};
 
 #[derive(Default)]

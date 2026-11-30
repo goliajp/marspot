@@ -9,7 +9,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use crate::pidtree::ProcRow;
+use marspot_proc::ProcRow;
 
 use super::check::{Hit, Key, PaneIn, Scene, Watch, proc_key, secs, span};
 use super::exclude;

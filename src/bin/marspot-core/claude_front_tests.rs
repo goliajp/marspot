@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::{claude_in_front, proc_row};
+use marspot_proc::{claude_in_front, proc_row};
 
 pub(crate) struct ClaudeFront {
     shell: Child,

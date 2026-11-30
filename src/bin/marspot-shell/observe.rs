@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::{self, ProcId, ProcRow, ProcTable};
+use marspot_proc::{self as pidtree, ProcId, ProcRow, ProcTable};
 use marspot_term::session_registry::{RegistryCache, SessionEntry, entry_is_live_with};
 
 /// How often a new observation is built when nobody asks for one.

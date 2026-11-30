@@ -112,7 +112,7 @@ fn holds_conversation(bytes: &[u8], cut: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use marspot::pane_state::Activity;
+    use marspot_agent::state::Activity;
 
     use super::super::{TAIL, TailCache, activity_of};
     use crate::plugins::claudecode::with_helpers::turns::{Look, look_in};

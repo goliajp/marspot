@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 use super::strip::batch::{Above, Batches};
 use super::strip::clock::Clock;

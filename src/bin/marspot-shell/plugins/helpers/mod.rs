@@ -95,6 +95,8 @@ mod tests_ends;
 mod tests_again;
 #[cfg(test)]
 mod tests_follow;
+#[cfg(test)]
+mod state_golden_tests;
 
 pub(in crate::plugins) use strip::used;
 pub(in crate::plugins) use pair::{Moved, is_pair, leaving, moved};

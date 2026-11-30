@@ -2,6 +2,8 @@
 
 use marspot_agent::types::{FoldSink, RecordFold};
 
+pub mod activity;
+pub mod permission;
 pub mod switch_turns;
 mod tasks;
 pub mod text;

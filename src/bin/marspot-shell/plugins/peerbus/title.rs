@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use marspot::pidtree::{self, ProcId};
+use marspot_proc::{self as pidtree, ProcId};
 use marspot_term::lx_warn;
 
 use super::bind::{self, Pane};

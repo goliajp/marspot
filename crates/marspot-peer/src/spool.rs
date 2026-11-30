@@ -76,7 +76,7 @@ pub fn take(path: &Path) -> Vec<String> {
 /// An exclusive lock for as long as `f` stays open.
 fn lock(f: &File) -> io::Result<()> {
     loop {
-        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX) } == 0 {
+        if unsafe { marspot_sys::flock(f.as_raw_fd(), marspot_sys::LOCK_EX) } == 0 {
             return Ok(());
         }
         let e = io::Error::last_os_error();

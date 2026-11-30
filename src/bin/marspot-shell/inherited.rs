@@ -46,7 +46,7 @@ pub(crate) fn after_exec() -> bool {
 /// of its own, so all of them are inherited.  Before the log is open.
 pub(crate) fn adopt() {
     let me = std::process::id() as i32;
-    let children = marspot::pidtree::child_pids(me);
+    let children = marspot_proc::child_pids(me);
     let (reaped, live): (Vec<i32>, Vec<i32>) = children.iter().partition(|&&pid| reap(pid));
     FOUND.store(children.len() as u32, Ordering::Relaxed);
     REAPED.store(reaped.len() as u32, Ordering::Relaxed);

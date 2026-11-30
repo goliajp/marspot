@@ -42,9 +42,9 @@ pub fn pid_exe_name(pid: i32) -> Option<String> {
 #[cfg(target_os = "macos")]
 pub fn pid_exe_path(pid: i32) -> Option<std::path::PathBuf> {
     use std::os::unix::ffi::OsStrExt;
-    let mut buf = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let mut buf = [0u8; marspot_sys::PROC_PIDPATHINFO_MAXSIZE as usize];
     let n =
-        unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32) };
+        unsafe { marspot_sys::proc_pidpath(pid, buf.as_mut_ptr() as *mut marspot_sys::c_void, buf.len() as u32) };
     if n <= 0 {
         return None;
     }
@@ -66,7 +66,7 @@ pub fn coalition_of(pid: i32) -> Option<u64> {
     // `PROC_PIDCOALITIONINFO` and its struct are in the private half of
     // <sys/proc_info.h>; `proc_pidinfo` itself is public, and a system
     // that drops the flavor answers with another size
-    const FLAVOR: libc::c_int = 20;
+    const FLAVOR: marspot_sys::c_int = 20;
     #[repr(C)]
     #[derive(Default)]
     struct Info {
@@ -74,10 +74,10 @@ pub fn coalition_of(pid: i32) -> Option<u64> {
         reserved: [u64; 3],
     }
     let mut info = Info::default();
-    let size = std::mem::size_of::<Info>() as libc::c_int;
+    let size = std::mem::size_of::<Info>() as marspot_sys::c_int;
     // SAFETY: the buffer is `size` bytes; an unknown flavor fails
     // without writing.
-    let n = unsafe { libc::proc_pidinfo(pid, FLAVOR, 0, (&raw mut info).cast(), size) };
+    let n = unsafe { marspot_sys::proc_pidinfo(pid, FLAVOR, 0, (&raw mut info).cast(), size) };
     (n == size && info.id[1] != 0).then_some(info.id[1])
 }
 
@@ -93,14 +93,14 @@ pub fn pid_start_us(pid: i32) -> Option<u64> {
     if pid <= 0 {
         return None;
     }
-    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let mut info: marspot_sys::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<marspot_sys::proc_bsdinfo>() as i32;
     let r = unsafe {
-        libc::proc_pidinfo(
+        marspot_sys::proc_pidinfo(
             pid,
-            libc::PROC_PIDTBSDINFO,
+            marspot_sys::PROC_PIDTBSDINFO,
             0,
-            &mut info as *mut _ as *mut libc::c_void,
+            &mut info as *mut _ as *mut marspot_sys::c_void,
             size,
         )
     };
@@ -133,7 +133,7 @@ pub fn pid_start_us(pid: i32) -> Option<u64> {
         .trim()
         .parse()
         .ok()?;
-    let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    let hz = unsafe { marspot_sys::sysconf(marspot_sys::_SC_CLK_TCK) };
     if hz <= 0 {
         return None;
     }
@@ -147,7 +147,7 @@ pub fn pid_start_us(pid: i32) -> Option<u64> {
 /// might be alive" and defers, so the two must stay distinguishable.
 #[cfg(target_os = "macos")]
 pub fn all_pids() -> Option<Vec<i32>> {
-    let n = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    let n = unsafe { marspot_sys::proc_listallpids(std::ptr::null_mut(), 0) };
     if n <= 0 {
         return None;
     }
@@ -155,8 +155,8 @@ pub fn all_pids() -> Option<Vec<i32>> {
     // call and the filling one.
     let mut pids = vec![0i32; n as usize * 2];
     let filled = unsafe {
-        libc::proc_listallpids(
-            pids.as_mut_ptr() as *mut libc::c_void,
+        marspot_sys::proc_listallpids(
+            pids.as_mut_ptr() as *mut marspot_sys::c_void,
             (pids.len() * std::mem::size_of::<i32>()) as i32,
         )
     };
@@ -193,8 +193,8 @@ pub fn all_pids() -> Option<Vec<i32>> {
 /// store, which is what makes it async-signal-safe -- the array itself
 /// must already be built, before the fork.
 #[cfg(target_os = "macos")]
-pub unsafe fn set_environ(ptrs: *mut *mut libc::c_char) {
-    unsafe { *libc::_NSGetEnviron() = ptrs };
+pub unsafe fn set_environ(ptrs: *mut *mut marspot_sys::c_char) {
+    unsafe { *marspot_sys::_NSGetEnviron() = ptrs };
 }
 
 /// # Safety
@@ -208,9 +208,9 @@ pub unsafe fn set_environ(ptrs: *mut *mut libc::c_char) {
 /// compiled is the version nobody checks. The Linux CI leg caught
 /// this on the first run; a mac does not look at this branch at all.
 #[cfg(target_os = "linux")]
-pub unsafe fn set_environ(ptrs: *mut *mut libc::c_char) {
+pub unsafe fn set_environ(ptrs: *mut *mut marspot_sys::c_char) {
     unsafe extern "C" {
-        static mut environ: *mut *mut libc::c_char;
+        static mut environ: *mut *mut marspot_sys::c_char;
     }
     unsafe { environ = ptrs };
 }
@@ -232,14 +232,14 @@ pub mod testing {
     /// say.
     #[cfg(target_os = "macos")]
     pub fn current_rss_bytes() -> u64 {
-        let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+        let mut info: marspot_sys::proc_taskinfo = unsafe { std::mem::zeroed() };
         let r = unsafe {
-            libc::proc_pidinfo(
-                libc::getpid(),
-                libc::PROC_PIDTASKINFO,
+            marspot_sys::proc_pidinfo(
+                marspot_sys::getpid(),
+                marspot_sys::PROC_PIDTASKINFO,
                 0,
-                &mut info as *mut _ as *mut libc::c_void,
-                std::mem::size_of::<libc::proc_taskinfo>() as i32,
+                &mut info as *mut _ as *mut marspot_sys::c_void,
+                std::mem::size_of::<marspot_sys::proc_taskinfo>() as i32,
             )
         };
         if r <= 0 { 0 } else { info.pti_resident_size }
@@ -256,7 +256,7 @@ pub mod testing {
             Some(p) => p,
             None => return 0,
         };
-        pages * unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64
+        pages * unsafe { marspot_sys::sysconf(marspot_sys::_SC_PAGESIZE) } as u64
     }
 
     /// How many file descriptors this process holds.
@@ -277,14 +277,14 @@ pub mod testing {
     /// the process's own.
     #[cfg(target_os = "macos")]
     pub fn has_foreground_job(pid: i32) -> Option<bool> {
-        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let mut info: marspot_sys::proc_bsdinfo = unsafe { std::mem::zeroed() };
         let ok = unsafe {
-            libc::proc_pidinfo(
+            marspot_sys::proc_pidinfo(
                 pid,
-                libc::PROC_PIDTBSDINFO,
+                marspot_sys::PROC_PIDTBSDINFO,
                 0,
-                &mut info as *mut _ as *mut libc::c_void,
-                std::mem::size_of::<libc::proc_bsdinfo>() as i32,
+                &mut info as *mut _ as *mut marspot_sys::c_void,
+                std::mem::size_of::<marspot_sys::proc_bsdinfo>() as i32,
             )
         } > 0;
         if !ok {

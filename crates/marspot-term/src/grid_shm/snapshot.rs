@@ -98,10 +98,10 @@ mod tests {
         assert!(w.set_view_seq(5));
         assert!(!w.set_view_seq(5));
         assert!(w.publish_if_changed(&grid, 0, 0), "the answer to the ask was not published");
-        let r = GridShmReader::from_fd(unsafe { libc::dup(w.fd()) }).unwrap();
+        let r = GridShmReader::from_fd(unsafe { marspot_sys::dup(w.fd()) }).unwrap();
         let snap = r.read_into(&mut FrameBuf::default(), &mut Vec::new(), &mut ClusterTable::default()).unwrap();
         assert_eq!((snap.view_offset, snap.view_seq), (0, 5));
-        let next = GridShmWriter::from_fd(unsafe { OwnedFd::from_raw_fd(libc::dup(w.fd())) }).unwrap();
+        let next = GridShmWriter::from_fd(unsafe { OwnedFd::from_raw_fd(marspot_sys::dup(w.fd())) }).unwrap();
         assert_eq!(next.view_seq(), 5);
         assert_eq!(next.published_view_offset(), 0);
     }

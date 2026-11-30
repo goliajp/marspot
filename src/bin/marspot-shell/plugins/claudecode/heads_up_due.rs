@@ -37,7 +37,7 @@ impl ClaudecodePlugin {
             return;
         }
         let resting = host.pane_status(sid).ok().flatten().is_some_and(|v| {
-            v.quiescent && matches!(v.status, marspot::pane_state::PaneStatus::AwaitingUser)
+            v.quiescent && matches!(v.status, marspot_agent::state::PaneStatus::AwaitingUser)
         });
         let tool_executing =
             matches!(result.new_activity.get(&sid), Some(CcActivity::ToolPending { executing: true }));

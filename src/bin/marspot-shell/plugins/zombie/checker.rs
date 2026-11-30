@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use marspot::lx_info;
-use marspot::pidtree::ProcTable;
+use marspot_proc::ProcTable;
 use marspot::zombie::check::{Key, OutsideIn, PaneIn, Scene, Watch};
 use marspot::zombie::files::PaneFiles;
 use marspot::zombie::limits::{self, Notify};
@@ -161,7 +161,7 @@ impl Checker {
     /// Z0: unreaped children of the shell and of the panes' processes,
     /// logged when the counts change.
     fn z0(&mut self, in_pane: &HashSet<i32>) {
-        let counts = rules::z0(&marspot::pidtree::zombies(), std::process::id() as i32, |p| in_pane.contains(&p));
+        let counts = rules::z0(&marspot_proc::zombies(), std::process::id() as i32, |p| in_pane.contains(&p));
         if counts != self.unreaped {
             let total: usize = counts.iter().map(|(_, n)| n).sum();
             let per: Vec<String> = counts.iter().map(|(p, n)| format!("{p}:{n}")).collect();
@@ -206,14 +206,14 @@ mod tests {
     fn zombie_checks_walk_no_process_table_of_their_own() {
         let obs = crate::observe::shared();
         obs.fresh(crate::observe::NOW);
-        let before = marspot::pidtree::table_walks();
+        let before = marspot_proc::table_walks();
         let started = Instant::now();
         let dir = std::env::temp_dir().join(format!("zombie-checker-{}", std::process::id()));
         let mut c = Checker::new(dir.clone(), 1_800_000_000);
         for i in 0..100 {
             c.check(1_800_000_000 + i);
         }
-        let walks = marspot::pidtree::table_walks() - before;
+        let walks = marspot_proc::table_walks() - before;
         // the observer's own cadence may land one walk inside the run
         let cadence = (started.elapsed().as_secs_f64() / crate::observe::INTERVAL.as_secs_f64()).ceil() as u64;
         assert!(walks <= cadence, "{walks} walks in {:?} of 100 checks", started.elapsed());

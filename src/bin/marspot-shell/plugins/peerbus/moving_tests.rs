@@ -10,7 +10,7 @@ use std::process::{Child, Command};
 use std::sync::mpsc::sync_channel;
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::{self, ProcId};
+use marspot_proc::{self as pidtree, ProcId};
 use marspot_peer::envelope::{self, Header, Mode};
 use marspot_peer::frame::{self, Inbound, Priority};
 use marspot_peer::json::{self, Value};

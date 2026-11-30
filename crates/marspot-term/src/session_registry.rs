@@ -103,7 +103,7 @@ pub fn allocate_next_session_id() -> io::Result<u64> {
     let fd = file.as_raw_fd();
     let deadline = std::time::Instant::now() + ALLOC_LOCK_TIMEOUT;
     loop {
-        let r = unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) };
+        let r = unsafe { marspot_sys::flock(fd, marspot_sys::LOCK_EX | marspot_sys::LOCK_NB) };
         if r == 0 {
             break;
         }
@@ -160,7 +160,7 @@ pub fn try_lock_session_dir(id: u64) -> io::Result<std::fs::File> {
         .read(true)
         .write(true)
         .open(&path)?;
-    let r = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    let r = unsafe { marspot_sys::flock(file.as_raw_fd(), marspot_sys::LOCK_EX | marspot_sys::LOCK_NB) };
     if r < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -187,7 +187,7 @@ pub fn pid_is_live_session(pid: i32) -> bool {
     if pid <= 0 {
         return false;
     }
-    if unsafe { libc::kill(pid, 0) } != 0 {
+    if unsafe { marspot_sys::kill(pid, 0) } != 0 {
         return false;
     }
     crate::platform::pid_exe_name(pid)

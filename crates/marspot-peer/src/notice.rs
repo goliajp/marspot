@@ -24,9 +24,9 @@ pub fn idle_text(label: &str, state: &str, finished_at_ms: Option<i64>) -> Optio
 }
 
 fn local_hms(ms: i64) -> String {
-    let t: libc::time_t = ms.div_euclid(1000);
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    unsafe { libc::localtime_r(&t, &mut tm) };
+    let t: marspot_sys::time_t = ms.div_euclid(1000);
+    let mut tm: marspot_sys::tm = unsafe { std::mem::zeroed() };
+    unsafe { marspot_sys::localtime_r(&t, &mut tm) };
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 

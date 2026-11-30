@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot::ui::strings::{t, Msg};
 use marspot_term::{lx_info, lx_warn};
 

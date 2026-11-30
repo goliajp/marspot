@@ -1,0 +1,32 @@
+[package]
+name = "marspot-embed"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# The library another process links to host agent sessions without the
+# marspot app: each hosted session is a marspot-session process it
+# starts and attaches to itself.  Empty for now; the dependencies below
+# are the crates it will be built from.
+#
+# Its whole link closure is in-tree: a host may itself refuse
+# third-party code, so this crate must not bring any.
+# bin/lint-embed-closure.sh fails the dependency gate if `cargo tree`
+# finds a crate from outside the workspace.  Add only path dependencies
+# here, and only crates whose own closure keeps that property.
+
+[dependencies]
+marspot-agent = { path = "../marspot-agent" }
+marspot-adapters = { path = "../marspot-adapters" }
+marspot-peer = { path = "../marspot-peer" }
+# without default features: the default `compress` brings flate2
+marspot-term = { path = "../marspot-term", default-features = false }
+marspot-json = { path = "../marspot-json" }
+marspot-sort = { path = "../marspot-sort" }
+marspot-linkify = { path = "../marspot-linkify" }
+marspot-proc = { path = "../marspot-proc" }
+marspot-sys = { path = "../marspot-sys" }
+
+[lints]
+workspace = true

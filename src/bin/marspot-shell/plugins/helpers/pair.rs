@@ -1,7 +1,7 @@
 //! Which two panes hold a helper and the session that started it, and
 //! what becomes of that when the parent pane is handed to another agent.
 
-use marspot::pidtree::{ProcId, ProcRow};
+use marspot_proc::{ProcId, ProcRow};
 
 use super::table::{Event, Helper, Table};
 use super::{SHARED, Shared};

@@ -42,7 +42,7 @@ const THREADS_CAP: usize = 256;
 /// One codex pane as the tick saw it.
 pub(super) struct Seen {
     pub sid: u64,
-    pub codex: marspot::pidtree::ProcId,
+    pub codex: marspot_proc::ProcId,
     pub home: PathBuf,
     pub cwd: Option<String>,
     /// The rollout the badge matched to the pane's working directory.

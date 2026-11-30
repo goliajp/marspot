@@ -161,7 +161,7 @@ pub(crate) struct ShellApp {
     /// state machines.  Same shape as the badge channel: plugins push,
     /// the main loop owns the state.
     pub(crate) pane_activity_rx:
-        std::sync::mpsc::Receiver<(u64, marspot::pane_state::Activity)>,
+        std::sync::mpsc::Receiver<(u64, marspot_agent::state::Activity)>,
     /// Receiver half of the channel `ShellPluginHost::set_pane_badge`
     /// pushes into; drained each `poll_supervisor` tick and forwarded
     /// to the active core as `MsgType::PaneBadge` frames.

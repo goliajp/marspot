@@ -88,13 +88,13 @@ impl Watch {
     fn new(dirs: &[PathBuf], socket: RawFd) -> Option<Watch> {
         // SAFETY: kqueue takes no arguments; a descriptor it returns is ours
         let kq = unsafe {
-            let fd = libc::kqueue();
+            let fd = marspot_sys::kqueue();
             (fd >= 0).then(|| OwnedFd::from_raw_fd(fd))?
         };
         let w = Watch { kq, _dirs: dirs.iter().filter_map(|d| File::open(d).ok()).collect() };
-        w.add(socket, libc::EVFILT_READ, 0)?;
+        w.add(socket, marspot_sys::EVFILT_READ, 0)?;
         for d in &w._dirs {
-            w.add(d.as_raw_fd(), libc::EVFILT_VNODE, libc::NOTE_WRITE)?;
+            w.add(d.as_raw_fd(), marspot_sys::EVFILT_VNODE, marspot_sys::NOTE_WRITE)?;
         }
         Some(w)
     }
@@ -103,23 +103,23 @@ impl Watch {
         // SAFETY: an all-zero kevent is valid; one change is read and no
         // event is written
         let rc = unsafe {
-            let mut ev: libc::kevent = std::mem::zeroed();
+            let mut ev: marspot_sys::kevent = std::mem::zeroed();
             ev.ident = fd as usize;
             ev.filter = filter;
-            ev.flags = libc::EV_ADD | libc::EV_CLEAR;
+            ev.flags = marspot_sys::EV_ADD | marspot_sys::EV_CLEAR;
             ev.fflags = fflags;
-            libc::kevent(self.kq.as_raw_fd(), &ev, 1, std::ptr::null_mut(), 0, std::ptr::null())
+            marspot_sys::kevent(self.kq.as_raw_fd(), &ev, 1, std::ptr::null_mut(), 0, std::ptr::null())
         };
         (rc == 0).then_some(())
     }
 
     /// The descriptor of the next event, None when `within` ran out.
     fn next(&self, within: Duration) -> Option<RawFd> {
-        let ts = libc::timespec { tv_sec: within.as_secs() as libc::time_t, tv_nsec: within.subsec_nanos().into() };
+        let ts = marspot_sys::timespec { tv_sec: within.as_secs() as marspot_sys::time_t, tv_nsec: within.subsec_nanos().into() };
         // SAFETY: room for the one event asked for
         unsafe {
-            let mut ev: libc::kevent = std::mem::zeroed();
-            let n = libc::kevent(self.kq.as_raw_fd(), std::ptr::null(), 0, &mut ev, 1, &ts);
+            let mut ev: marspot_sys::kevent = std::mem::zeroed();
+            let n = marspot_sys::kevent(self.kq.as_raw_fd(), std::ptr::null(), 0, &mut ev, 1, &ts);
             (n == 1).then_some(ev.ident as RawFd)
         }
     }

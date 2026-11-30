@@ -277,21 +277,21 @@ impl Prep {
 #[cfg(target_os = "macos")]
 fn allocate(file: &std::fs::File, len: u64) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
-    let mut store = libc::fstore_t {
-        fst_flags: libc::F_ALLOCATECONTIG | libc::F_ALLOCATEALL,
-        fst_posmode: libc::F_PEOFPOSMODE,
+    let mut store = marspot_sys::fstore_t {
+        fst_flags: marspot_sys::F_ALLOCATECONTIG | marspot_sys::F_ALLOCATEALL,
+        fst_posmode: marspot_sys::F_PEOFPOSMODE,
         fst_offset: 0,
-        fst_length: len as libc::off_t,
+        fst_length: len as marspot_sys::off_t,
         fst_bytesalloc: 0,
     };
     // SAFETY: a valid descriptor and a valid `fstore_t`.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_PREALLOCATE, &mut store) } == 0 {
+    if unsafe { marspot_sys::fcntl(file.as_raw_fd(), marspot_sys::F_PREALLOCATE, &mut store) } == 0 {
         return Ok(());
     }
     // contiguous was too much to ask: any blocks will do
-    store.fst_flags = libc::F_ALLOCATEALL;
+    store.fst_flags = marspot_sys::F_ALLOCATEALL;
     // SAFETY: as above.
-    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_PREALLOCATE, &mut store) } == 0 {
+    if unsafe { marspot_sys::fcntl(file.as_raw_fd(), marspot_sys::F_PREALLOCATE, &mut store) } == 0 {
         return Ok(());
     }
     Err(std::io::Error::last_os_error())
@@ -301,7 +301,7 @@ fn allocate(file: &std::fs::File, len: u64) -> std::io::Result<()> {
 fn allocate(file: &std::fs::File, len: u64) -> std::io::Result<()> {
     use std::os::fd::AsRawFd;
     // SAFETY: a valid descriptor.
-    match unsafe { libc::posix_fallocate(file.as_raw_fd(), 0, len as libc::off_t) } {
+    match unsafe { marspot_sys::posix_fallocate(file.as_raw_fd(), 0, len as marspot_sys::off_t) } {
         0 => Ok(()),
         e => Err(std::io::Error::from_raw_os_error(e)),
     }

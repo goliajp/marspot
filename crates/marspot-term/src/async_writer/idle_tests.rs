@@ -56,7 +56,7 @@ fn flood_every_buffer(name: &str, full: usize) -> AsyncWriter {
     let path = std::env::temp_dir().join(format!("marspot-aw-idle-{name}-{}", std::process::id()));
     let _ = std::fs::remove_file(&path);
     let c_path = std::ffi::CString::new(path.as_os_str().as_bytes()).expect("a path");
-    assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0, "a pipe to write into");
+    assert_eq!(unsafe { marspot_sys::mkfifo(c_path.as_ptr(), 0o600) }, 0, "a pipe to write into");
     let pipe = std::fs::OpenOptions::new().read(true).write(true).open(&path).expect("open the pipe");
     let mut reader = std::fs::File::open(&path).expect("open its other end");
     std::fs::remove_file(&path).expect("unlink the pipe");

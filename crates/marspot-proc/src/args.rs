@@ -8,14 +8,14 @@ use std::sync::OnceLock;
 fn argmax() -> Option<usize> {
     static ARGMAX: OnceLock<Option<usize>> = OnceLock::new();
     *ARGMAX.get_or_init(|| {
-        let mut v: libc::c_int = 0;
-        let mut sz: libc::size_t = std::mem::size_of::<libc::c_int>();
-        let mut mib = [libc::CTL_KERN, libc::KERN_ARGMAX];
+        let mut v: marspot_sys::c_int = 0;
+        let mut sz: marspot_sys::size_t = std::mem::size_of::<marspot_sys::c_int>();
+        let mut mib = [marspot_sys::CTL_KERN, marspot_sys::KERN_ARGMAX];
         let r = unsafe {
-            libc::sysctl(
+            marspot_sys::sysctl(
                 mib.as_mut_ptr(),
                 2,
-                &mut v as *mut _ as *mut libc::c_void,
+                &mut v as *mut _ as *mut marspot_sys::c_void,
                 &mut sz,
                 std::ptr::null_mut(),
                 0,
@@ -40,16 +40,16 @@ impl Room {
     fn map(len: usize) -> Option<Room> {
         // SAFETY: an anonymous private mapping of `len` bytes, or MAP_FAILED.
         let at = unsafe {
-            libc::mmap(std::ptr::null_mut(), len, libc::PROT_READ | libc::PROT_WRITE, libc::MAP_ANON | libc::MAP_PRIVATE, -1, 0)
+            marspot_sys::mmap(std::ptr::null_mut(), len, marspot_sys::PROT_READ | marspot_sys::PROT_WRITE, marspot_sys::MAP_ANON | marspot_sys::MAP_PRIVATE, -1, 0)
         };
-        (at != libc::MAP_FAILED).then_some(Room { at: at.cast(), len })
+        (at != marspot_sys::MAP_FAILED).then_some(Room { at: at.cast(), len })
     }
 }
 
 impl Drop for Room {
     fn drop(&mut self) {
         // SAFETY: the mapping made in `map`, unmapped once.
-        unsafe { libc::munmap(self.at.cast(), self.len) };
+        unsafe { marspot_sys::munmap(self.at.cast(), self.len) };
     }
 }
 
@@ -66,7 +66,7 @@ pub fn release_room() {
 /// Run `f` over `pid`'s raw `KERN_PROCARGS2` block, in a per-thread
 /// room that is mapped once and reused.
 fn with_procargs<T>(pid: i32, f: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
-    const KERN_PROCARGS2: libc::c_int = 49;
+    const KERN_PROCARGS2: marspot_sys::c_int = 49;
     let cap = argmax()?;
     ROOM.with(|cell| {
         let mut room = cell.borrow_mut();
@@ -74,11 +74,11 @@ fn with_procargs<T>(pid: i32, f: impl FnOnce(&[u8]) -> Option<T>) -> Option<T> {
             *room = Some(Room::map(cap)?);
         }
         let room = room.as_ref()?;
-        let mut mib = [libc::CTL_KERN, KERN_PROCARGS2, pid];
-        let mut got: libc::size_t = room.len;
+        let mut mib = [marspot_sys::CTL_KERN, KERN_PROCARGS2, pid];
+        let mut got: marspot_sys::size_t = room.len;
         // SAFETY: the kernel writes at most `got` bytes into the room.
         let r = unsafe {
-            libc::sysctl(mib.as_mut_ptr(), 3, room.at.cast(), &mut got, std::ptr::null_mut(), 0)
+            marspot_sys::sysctl(mib.as_mut_ptr(), 3, room.at.cast(), &mut got, std::ptr::null_mut(), 0)
         };
         if r != 0 {
             return None;
@@ -193,8 +193,8 @@ mod tests {
     fn footprint() -> u64 {
         // SAFETY: the kernel fills the struct or fails; all-zero is valid.
         unsafe {
-            let mut info: libc::rusage_info_v4 = std::mem::zeroed();
-            libc::proc_pid_rusage(libc::getpid(), libc::RUSAGE_INFO_V4, (&raw mut info).cast());
+            let mut info: marspot_sys::rusage_info_v4 = std::mem::zeroed();
+            marspot_sys::proc_pid_rusage(marspot_sys::getpid(), marspot_sys::RUSAGE_INFO_V4, (&raw mut info).cast());
             info.ri_phys_footprint
         }
     }
@@ -278,7 +278,7 @@ mod tests {
         use std::os::unix::process::CommandExt;
         // `; :` keeps sh from exec'ing sleep in its own place, so the
         // sleep is a child of the shell and only the group takes it
-        let child = crate::test_env::ChildGuard::group(
+        let child = marspot_term::test_env::ChildGuard::group(
             std::process::Command::new("/bin/sh")
                 .args(["-c", "sleep 30; :", "", "x"])
                 .process_group(0)
@@ -305,16 +305,16 @@ mod tests {
         // whether or not the guard kills the group.
         let mut sleeps = Vec::new();
         while sleeps.is_empty() && Instant::now() < deadline {
-            sleeps = crate::pidtree::child_pids(pid);
+            sleeps = crate::child_pids(pid);
             std::thread::sleep(Duration::from_millis(10));
         }
         drop(child);
         assert_eq!(sleeps.len(), 1, "the shell started its sleep");
         let gone = Instant::now() + Duration::from_secs(2);
-        while unsafe { libc::kill(sleeps[0], 0) } == 0 && Instant::now() < gone {
+        while unsafe { marspot_sys::kill(sleeps[0], 0) } == 0 && Instant::now() < gone {
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert_ne!(unsafe { libc::kill(sleeps[0], 0) }, 0, "the shell's sleep outlived the test");
+        assert_ne!(unsafe { marspot_sys::kill(sleeps[0], 0) }, 0, "the shell's sleep outlived the test");
         assert_eq!(got.expect("argv of the child"), want);
         assert_eq!(cmdline.as_deref(), Some("/bin/sh -c sleep 30; :  x"));
     }

@@ -51,22 +51,22 @@ fn the_next_writer_reads_how_far_back_the_last_frame_was_scrolled() {
 /// A region as a core from before identities creates it: the frame's
 /// capacity and nothing more.
 fn region_without_identity(name: &CStr) -> OwnedFd {
-    let fd = unsafe { libc::shm_open(name.as_ptr(), libc::O_CREAT | libc::O_EXCL | libc::O_RDWR, 0o600) };
+    let fd = unsafe { marspot_sys::shm_open(name.as_ptr(), marspot_sys::O_CREAT | marspot_sys::O_EXCL | marspot_sys::O_RDWR, 0o600) };
     assert!(fd >= 0, "{}", io::Error::last_os_error());
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     let len = capacity_bytes();
-    assert_eq!(unsafe { libc::ftruncate(fd.as_raw_fd(), len as libc::off_t) }, 0);
+    assert_eq!(unsafe { marspot_sys::ftruncate(fd.as_raw_fd(), len as marspot_sys::off_t) }, 0);
     let base = unsafe {
-        libc::mmap(
+        marspot_sys::mmap(
             std::ptr::null_mut(),
             len,
-            libc::PROT_READ | libc::PROT_WRITE,
-            libc::MAP_SHARED,
+            marspot_sys::PROT_READ | marspot_sys::PROT_WRITE,
+            marspot_sys::MAP_SHARED,
             fd.as_raw_fd(),
             0,
         )
     };
-    assert_ne!(base, libc::MAP_FAILED);
+    assert_ne!(base, marspot_sys::MAP_FAILED);
     unsafe {
         let h = base as *mut Header;
         (*h).magic = MAGIC;
@@ -74,7 +74,7 @@ fn region_without_identity(name: &CStr) -> OwnedFd {
         (*h).cell_size = std::mem::size_of::<Cell>() as u32;
         (*h).cols = 8;
         (*h).rows = 2;
-        libc::munmap(base, len);
+        marspot_sys::munmap(base, len);
     }
     fd
 }

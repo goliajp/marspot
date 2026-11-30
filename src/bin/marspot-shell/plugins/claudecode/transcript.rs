@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
 
+#[cfg(test)]
 use super::CcActivity;
+pub(in crate::plugins) use marspot_adapters::claude::activity::{activity_of, is_bookkeeping_record, record_type};
 use super::context::used_of_tail;
 use crate::plugins::helpers::used::Used;
 
@@ -93,50 +95,6 @@ pub(super) fn top_level_str<'a>(line: &'a str, field: &str) -> Option<&'a str> {
         }
     }
     None
-}
-
-/// The record's own `type` — `assistant`, `user`, `system`,
-/// `last-prompt`, `attachment`, `ai-title`, `mode`, `permission-mode`,
-/// … (that list is what live transcripts actually contain).
-pub(super) fn record_type(line: &str) -> Option<&str> {
-    top_level_str(line, "type")
-}
-
-/// Classify one conversation record.  Split from the file read so the
-/// shape rules are testable against literal records.
-///
-/// `has_young_child` answers "does claude have a process younger than
-/// this record" — the caller resolves it from the proc table it already
-/// walked, since a tool that shells out shows up as a child of claude
-/// while an approval prompt shows nothing.
-pub(super) fn activity_from_last_record(line: &str, has_young_child: bool) -> CcActivity {
-    match record_type(line) {
-        Some("assistant") => {
-            if line.contains("\"type\":\"tool_use\"") {
-                CcActivity::ToolPending { executing: has_young_child }
-            } else {
-                CcActivity::AwaitingUser
-            }
-        }
-        // A user record is either a real prompt or the transcript's
-        // record of a tool result; both leave the assistant owing the
-        // next record.
-        Some("user") => CcActivity::Working,
-        _ => CcActivity::Unknown,
-    }
-}
-
-/// True for records that say nothing about whose turn it is and must be
-/// skipped when scanning back for the conversation's last state.
-///
-/// This is not a hypothetical: claudecode writes
-/// `{"type":"system","subtype":"turn_duration",…}` **after** the
-/// assistant's closing message, so the single most common resting state
-/// — a finished turn waiting on the user — sits behind one of these.
-/// Classifying only the literal last line read `unknown` on 7 of 9 live
-/// panes, which is what caught it.
-pub(super) fn is_bookkeeping_record(line: &str) -> bool {
-    !matches!(record_type(line), Some("assistant") | Some("user"))
 }
 
 /// Read the first line of `path` and try to parse `"sessionId":"<uuid>"`
@@ -232,29 +190,6 @@ pub(super) fn tail_window(path: &Path) -> String {
 #[cfg(test)]
 pub(super) fn tail_activity(path: &Path, has_young_child: bool) -> CcActivity {
     activity_of(read_tail(path).map(|t| t.0).as_deref(), has_young_child)
-}
-
-/// Classify a session by the last conversation record in its tail
-/// window; `Unknown` when there is no window or no such record in it.
-pub(super) fn activity_of(tail: Option<&str>, has_young_child: bool) -> CcActivity {
-    let Some(s) = tail else {
-        return CcActivity::Unknown;
-    };
-    // Walk back to the last record that is part of the conversation,
-    // stepping over the bookkeeping ones claudecode appends after a
-    // turn.  Bounded so a long run of them can't turn one tick into a
-    // scan of the whole window.
-    const MAX_SKIP: usize = 64;
-    match s
-        .lines()
-        .rev()
-        .filter(|l| !l.trim().is_empty())
-        .take(MAX_SKIP)
-        .find(|l| !is_bookkeeping_record(l))
-    {
-        Some(last) => activity_from_last_record(last, has_young_child),
-        None => CcActivity::Unknown,
-    }
 }
 
 pub(super) fn tail_last_message_type(path: &PathBuf) -> Option<String> {

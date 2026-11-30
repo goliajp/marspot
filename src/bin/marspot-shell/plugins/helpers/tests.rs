@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use marspot::pane_state::PaneStatus;
+use marspot_agent::state::PaneStatus;
 use marspot_peer::control::{AgentKind, Isolation};
 
 use super::notify::{self, Stop, Verdict};
@@ -71,7 +71,7 @@ fn helpers_every_event_reads_back_from_its_line() {
         Event::IdleNoticed,
         Event::BlockedNoticed { prompt: String::new() },
         Event::BlockedNoticed { prompt: "ab".into() },
-        Event::ParentAgent(marspot::pidtree::ProcId { pid: 5, start_us: 6 }),
+        Event::ParentAgent(marspot_proc::ProcId { pid: 5, start_us: 6 }),
         Event::ConversationChanged("c".into()),
         Event::ExitedNoticed,
         Event::NoticeSuppressed { blocked: false },
@@ -244,7 +244,7 @@ fn helpers_run_script_per_agent() {
 }
 
 pub(super) fn no_panes() -> crate::observe::Observation {
-    crate::observe::Observation::from_parts(std::time::Instant::now(), marspot::pidtree::ProcTable::from_rows(Vec::new()), Vec::new(), |_| None)
+    crate::observe::Observation::from_parts(std::time::Instant::now(), marspot_proc::ProcTable::from_rows(Vec::new()), Vec::new(), |_| None)
 }
 
 pub(super) fn host_with(status: &[(u64, PaneStatus)]) -> ShellPluginHost {
@@ -307,7 +307,7 @@ fn helpers_turn_end_of_a_claude_helper_is_one_stop() {
     let mut in_turn = HashMap::new();
     tick::tick(&s, &host_with(&[(1, PaneStatus::AwaitingUser)]), &mut in_turn, &mut tick::Parked::default());
     assert!(rx.try_iter().all(|j| !matches!(j, Job::Stopped { .. })), "no turn seen yet");
-    tick::tick(&s, &host_with(&[(1, PaneStatus::Busy(marspot::pane_state::BusyKind::ForegroundJob))]), &mut in_turn, &mut tick::Parked::default());
+    tick::tick(&s, &host_with(&[(1, PaneStatus::Busy(marspot_agent::state::BusyKind::ForegroundJob))]), &mut in_turn, &mut tick::Parked::default());
     for _ in 0..3 {
         tick::tick(&s, &host_with(&[(1, PaneStatus::AwaitingUser)]), &mut in_turn, &mut tick::Parked::default());
     }

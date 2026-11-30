@@ -34,7 +34,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use crate::plugins::{EndReason, KeyHandling, LogLevel, PaneSession, PaneSessionHost};
-use marspot::pidtree::{self, ProcId, SignalError};
+use marspot_proc::{self as pidtree, ProcId, SignalError};
 
 pub use super::pty_command::{PtyCommand, quotable, shell_safe};
 

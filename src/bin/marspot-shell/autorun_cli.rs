@@ -97,13 +97,13 @@ impl ShellApp {
                 // that does not exist.
                 awaiting_user: matches!(
                     status,
-                    marspot::pane_state::PaneStatus::AwaitingUser
+                    marspot_agent::state::PaneStatus::AwaitingUser
                 ),
                 // `Busy` covers both halves of "it is doing something":
                 // a job the shell is holding, and a program that is
                 // still drawing.  A rotation is not over while its
                 // build is running, however quiet the terminal looks.
-                work_in_flight: matches!(status, marspot::pane_state::PaneStatus::Busy(_)),
+                work_in_flight: matches!(status, marspot_agent::state::PaneStatus::Busy(_)),
                 screen: &screen,
             };
             let mem = self.pane_tables.autorun_mem.entry(sid).or_default();

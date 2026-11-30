@@ -105,7 +105,7 @@ impl TitleWriter {
 
 impl Drop for TitleWriter {
     fn drop(&mut self) {
-        unsafe { libc::munmap(self.base as *mut libc::c_void, CAPACITY) };
+        unsafe { marspot_sys::munmap(self.base as *mut marspot_sys::c_void, CAPACITY) };
     }
 }
 
@@ -125,7 +125,7 @@ pub fn read(regions: &SessionRegions) -> io::Result<Option<String>> {
     };
     let ours = regions.admit(unsafe { ident::read(base.add(CAPACITY - ident::BYTES)) }).is_ok();
     let out = if ours { unsafe { read_mapped(base) } } else { None };
-    unsafe { libc::munmap(base as *mut libc::c_void, CAPACITY) };
+    unsafe { marspot_sys::munmap(base as *mut marspot_sys::c_void, CAPACITY) };
     Ok(out)
 }
 

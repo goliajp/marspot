@@ -25,7 +25,7 @@ pub struct Leaving {
     pub agent: Agent,
     /// The process taken down: named by pid and start time, so the
     /// switch stops this one and never a process that took its pid.
-    pub proc: marspot::pidtree::ProcId,
+    pub proc: marspot_proc::ProcId,
     pub shell_pid: i32,
     /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `GEMINI_CLI_HOME` / `KIMI_CODE_HOME` it runs under.
     pub home: PathBuf,

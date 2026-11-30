@@ -9,7 +9,7 @@ license = "Apache-2.0 OR MIT"
 publish = false
 
 [workspace]
-members = ["crates/marspot-term", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-sched-sim", "crates/ui/core"]
+members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-sched-sim", "crates/ui/core"]
 # Without this, a bare `cargo build` builds only the root `marspot`
 # package (+ its marspot-term dep) and silently SKIPS marspot-session
 # (nothing depends on it) — so iterating on L3 with `cargo build` runs a
@@ -18,7 +18,7 @@ members = ["crates/marspot-term", "crates/marspot-session", "crates/marspot-link
 # marspot-sched-sim is left out: it turns on marspot-agent's `sim`
 # feature, and a bare release build of the app's bins would unify that
 # feature into them (bin/lint-app-features.sh fails if it does).
-default-members = [".", "crates/marspot-term", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-agent", "crates/marspot-adapters", "crates/ui/core"]
+default-members = [".", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/ui/core"]
 
 # Clippy's bar, written down rather than argued about.
 #
@@ -122,10 +122,20 @@ marspot-json = { path = "crates/marspot-json" }
 # deps.
 marspot-sort = { path = "crates/marspot-sort" }
 
+# Read-only process facts (the process table, argv, environment, cwd,
+# open files, signals by pid and start time).  In-tree, ours, no deps
+# beyond marspot-sys and marspot-sort.
+marspot-proc = { path = "crates/marspot-proc" }
+
 # What every agent shares, as pure code (account choice and its
 # simulator).  In-tree, ours, no deps beyond marspot-term.  Only the
 # shell names it.
 marspot-agent = { path = "crates/marspot-agent" }
+# What is particular to each agent CLI, as pure code (what a session
+# record says the session is doing, an agent's permission prompt and
+# class).  In-tree, ours, no deps beyond marspot-agent and marspot-json.
+# Only the shell names it.
+marspot-adapters = { path = "crates/marspot-adapters" }
 # The wire contract between marspot and madcawl, the browser engine
 # that draws web panes: the frame format, the host connection's and the
 # display channel's frames, version ranges, the shared-memory surface
@@ -165,9 +175,6 @@ png = "0.18"
 # The same engine, with the counting allocator the zero-allocation tests
 # of the shell and the core install.  Not in any shipped build.
 marspot-term = { path = "crates/marspot-term", features = ["alloc-count"] }
-# The per-agent record folds, compared in the shell's tests with the
-# readers they will replace.  Not linked into any shipped binary yet.
-marspot-adapters = { path = "crates/marspot-adapters" }
 
 [profile.release]
 # Fat LTO matters now that we split into a lib + multiple bins: the

@@ -17,8 +17,8 @@ use super::CodexPlugin;
 use crate::plugins::peerbus::moving::{self, Ask, Held, Listener, Released, Verdict};
 use crate::plugins::peerbus::{publish_threads, ThreadView};
 use crate::plugins::{pty_op, LogLevel, PaneStatusView, PluginError, PluginHost};
-use marspot::pane_state::{BusyKind, PaneStatus};
-use marspot::pidtree::ProcId;
+use marspot_agent::state::{BusyKind, PaneStatus};
+use marspot_proc::ProcId;
 use marspot::settings::{SchedCredits, Settings};
 use marspot_term::test_env::{EnvGuard, TempDir};
 

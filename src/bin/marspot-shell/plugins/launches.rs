@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 use crate::plugins::pty_op::{AfterTyped, CallFn};
 

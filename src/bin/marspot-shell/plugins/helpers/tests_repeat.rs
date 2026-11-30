@@ -8,7 +8,7 @@ use std::os::unix::net::UnixListener;
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use marspot::pane_state::{BusyKind, PaneStatus};
+use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot_peer::control::AgentKind;
 use marspot_term::test_env::{StateSandbox, sandbox_state_dir};
 

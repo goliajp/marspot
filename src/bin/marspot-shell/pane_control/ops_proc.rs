@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot_peer::control::{ErrorCode, ProcStopArgs, Reject};
 use marspot_peer::json::{Value, obj};
 

@@ -32,7 +32,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use marspot::pane_state::Activity;
+use marspot_agent::state::Activity;
 use marspot_peer::envelope::Mode;
 use marspot_peer::registry::Status;
 

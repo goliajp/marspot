@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use crate::pidtree::{self, ProcId, ProcRow, ProcTable};
+use marspot_proc::{self as pidtree, ProcId, ProcRow, ProcTable};
 
 pub trait Probe {
     fn argv(&mut self, row: &ProcRow) -> Option<Arc<[String]>>;

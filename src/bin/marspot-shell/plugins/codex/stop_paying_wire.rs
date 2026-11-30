@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 use super::CodexPlugin;
 use super::alloc_decide::plain_rate;

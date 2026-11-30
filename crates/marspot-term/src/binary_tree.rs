@@ -94,7 +94,7 @@ pub fn can_start_within(bin: &Path, timeout: std::time::Duration) -> bool {
                         if std::time::Instant::now() >= deadline {
                             // Not yet reaped, so the group id is still
                             // this child's and cannot name anyone else.
-                            unsafe { libc::killpg(child.id() as libc::pid_t, libc::SIGKILL) };
+                            unsafe { marspot_sys::killpg(child.id() as marspot_sys::pid_t, marspot_sys::SIGKILL) };
                             let _ = child.wait();
                             crate::lx_warn!(
                                 "binary_tree.can_start.timed_out",
@@ -484,7 +484,7 @@ mod probe_bound_tests {
             "gave up after {took:?} against a {budget:?} budget — not a bound"
         );
 
-        let pid: libc::pid_t = std::fs::read_to_string(&grandchild)
+        let pid: marspot_sys::pid_t = std::fs::read_to_string(&grandchild)
             .expect("the candidate ran far enough to start its child")
             .trim()
             .parse()
@@ -493,7 +493,7 @@ mod probe_bound_tests {
         // until then it can show as a zombie for a moment.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         let gone = loop {
-            if unsafe { libc::kill(pid, 0) } != 0 {
+            if unsafe { marspot_sys::kill(pid, 0) } != 0 {
                 break true;
             }
             if std::time::Instant::now() >= deadline {
@@ -502,7 +502,7 @@ mod probe_bound_tests {
             std::thread::sleep(std::time::Duration::from_millis(10));
         };
         if !gone {
-            unsafe { libc::kill(pid, libc::SIGKILL) };
+            unsafe { marspot_sys::kill(pid, marspot_sys::SIGKILL) };
         }
         assert!(gone, "the candidate's child {pid} outlived the probe that gave up on it");
     }

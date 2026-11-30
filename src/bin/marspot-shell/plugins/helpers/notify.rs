@@ -127,7 +127,7 @@ pub(super) fn same_prompt(told: &str, screen: &str) -> bool {
 }
 
 /// How codex's approval prompt begins; it draws no rule above it.
-pub(super) const CODEX_ASKS: &str = "Would you like to ";
+pub(super) use marspot_adapters::codex::ASKS as CODEX_ASKS;
 
 /// The prompt at the bottom of `screen`: from below the last rule among
 /// the [`SCREEN_LINES`] rows that end at its last choice down to that
@@ -271,4 +271,4 @@ pub(super) fn deliver_among(entries: &[Entry], panes: &[Pane], (parent, name): (
 mod tests;
 
 #[path = "permission.rs"]
-mod permission;
+pub(super) mod permission;

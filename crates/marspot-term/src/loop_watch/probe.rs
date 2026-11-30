@@ -40,8 +40,8 @@ impl Counts {
     pub fn now() -> Self {
         // SAFETY: getrusage writes one rusage into the zeroed struct
         // and reads nothing else.
-        let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
-        if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) } != 0 {
+        let mut ru: marspot_sys::rusage = unsafe { std::mem::zeroed() };
+        if unsafe { marspot_sys::getrusage(marspot_sys::RUSAGE_SELF, &mut ru) } != 0 {
             return Self::default();
         }
         Self { major_faults: ru.ru_majflt as i64, preempted: ru.ru_nivcsw as i64 }
@@ -52,7 +52,7 @@ impl Counts {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Probe {
     #[cfg(target_os = "macos")]
-    port: libc::mach_port_t,
+    port: marspot_sys::mach_port_t,
 }
 
 impl Probe {
@@ -63,7 +63,7 @@ impl Probe {
             // use: the watchdog stops once the LoopWatch is dropped,
             // and the LoopWatch lives on this thread.
             #[cfg(target_os = "macos")]
-            port: unsafe { libc::pthread_mach_thread_np(libc::pthread_self()) },
+            port: unsafe { marspot_sys::pthread_mach_thread_np(marspot_sys::pthread_self()) },
         }
     }
 
@@ -72,26 +72,26 @@ impl Probe {
         // SAFETY: thread_info fills at most `count` integers of `info`,
         // which is a thread_basic_info, the struct THREAD_BASIC_INFO
         // names.
-        let mut info: libc::thread_basic_info = unsafe { std::mem::zeroed() };
-        let mut count = libc::THREAD_BASIC_INFO_COUNT;
+        let mut info: marspot_sys::thread_basic_info = unsafe { std::mem::zeroed() };
+        let mut count = marspot_sys::THREAD_BASIC_INFO_COUNT;
         let kr = unsafe {
-            libc::thread_info(
+            marspot_sys::thread_info(
                 self.port,
-                libc::THREAD_BASIC_INFO as libc::thread_flavor_t,
-                &mut info as *mut _ as libc::thread_info_t,
+                marspot_sys::THREAD_BASIC_INFO as marspot_sys::thread_flavor_t,
+                &mut info as *mut _ as marspot_sys::thread_info_t,
                 &mut count,
             )
         };
-        if kr != libc::KERN_SUCCESS {
+        if kr != marspot_sys::KERN_SUCCESS {
             return None;
         }
-        let t = |v: libc::time_value_t| {
+        let t = |v: marspot_sys::time_value_t| {
             Duration::from_secs(v.seconds as u64) + Duration::from_micros(v.microseconds as u64)
         };
         let state = match info.run_state {
-            libc::TH_STATE_RUNNING => State::Runnable,
-            libc::TH_STATE_WAITING => State::Waiting,
-            libc::TH_STATE_UNINTERRUPTIBLE => State::Uninterruptible,
+            marspot_sys::TH_STATE_RUNNING => State::Runnable,
+            marspot_sys::TH_STATE_WAITING => State::Waiting,
+            marspot_sys::TH_STATE_UNINTERRUPTIBLE => State::Uninterruptible,
             _ => State::Other,
         };
         Some(Look { cpu: t(info.user_time) + t(info.system_time), state })

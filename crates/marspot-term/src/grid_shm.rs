@@ -523,7 +523,7 @@ impl Drop for GridShmWriter {
     fn drop(&mut self) {
         if !self.base.is_null() {
             unsafe {
-                libc::munmap(self.base as *mut libc::c_void, self.len);
+                marspot_sys::munmap(self.base as *mut marspot_sys::c_void, self.len);
             }
         }
         // fd closed by OwnedFd.
@@ -540,7 +540,7 @@ mod tests {
     use crate::grid::{Cell, Grid};
 
     fn dup_fd(fd: RawFd) -> RawFd {
-        let d = unsafe { libc::dup(fd) };
+        let d = unsafe { marspot_sys::dup(fd) };
         assert!(d >= 0, "dup failed");
         d
     }

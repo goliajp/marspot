@@ -118,7 +118,7 @@ impl Scrollback {
     /// F3+10 — flush any BufWriter user-space tail to the kernel
     /// page cache.  Memory variant has no buffer (truth is the in-RAM
     /// ring); File variant flushes both bin/idx BufWriters.  Call
-    /// this BEFORE `libc::execv` so the next L3's reopen sees the
+    /// this BEFORE `marspot_sys::execv` so the next L3's reopen sees the
     /// full file (Drop won't run on execv).  No-op on Memory.
     pub fn flush_for_handoff(&self) {
         match self {

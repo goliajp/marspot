@@ -228,7 +228,7 @@ fn madcawl_host_ends_the_host_a_previous_image_left() {
     let child = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
     let pid = child.id() as i32;
     drop(child);
-    until("the child is up", 5, || marspot::pidtree::proc_row(pid).is_some());
+    until("the child is up", 5, || marspot_proc::proc_row(pid).is_some());
     proc::write_pid_file(&cfg.pid_file, pid);
     let _h = started(&cfg);
     assert!(gone(pid), "ended");

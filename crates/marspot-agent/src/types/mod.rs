@@ -6,6 +6,7 @@
 //! per session costs the same however long the session ran.
 
 pub mod account;
+pub mod class;
 pub mod record;
 pub mod replies;
 pub mod reset;
@@ -14,6 +15,7 @@ pub mod task_table;
 pub mod turn;
 pub mod wallet;
 
+pub use class::Class;
 pub use record::{Compacted, CompactTrigger, FoldSink, ModelId, RecordFold, Reply, TaskChange, Tokens, TurnState};
 pub use replies::Replies;
 pub use short_id::ShortId;

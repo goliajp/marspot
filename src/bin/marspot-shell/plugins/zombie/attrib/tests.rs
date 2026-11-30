@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Instant;
 
-use marspot::pidtree::{self, ProcTable};
+use marspot_proc::{self as pidtree, ProcTable};
 use marspot_term::submit_receipt::{ensure_secret, token_for};
 
 use super::*;

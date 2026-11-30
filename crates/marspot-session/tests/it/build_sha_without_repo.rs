@@ -5,7 +5,7 @@
 //! which comes from the session's own.  The two scripts once disagreed:
 //! a runner build carried the right fingerprint and logged `git=unknown`.
 //!
-//! The copy is a real one: the three crates the session links, built by
+//! The copy is a real one: the crates the session links, built by
 //! cargo out of a directory git cannot find a repository from.  It stays
 //! under the target directory between runs so cargo rebuilds only what
 //! changed.
@@ -22,7 +22,13 @@ use crate::support::{COLS, ROWS, Session};
 const PASSED: &str = "0123456789abcdef0123456789abcdef01234567-dirty";
 const NAMED: &str = "01234567-dirty";
 
-const CRATES: [&str; 4] = ["marspot-term", "marspot-linkify", "marspot-sort", "marspot-session"];
+const CRATES: [&str; 5] = [
+    "marspot-term",
+    "marspot-sys",
+    "marspot-linkify",
+    "marspot-sort",
+    "marspot-session",
+];
 
 fn workspace() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")

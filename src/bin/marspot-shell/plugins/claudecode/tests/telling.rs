@@ -31,7 +31,7 @@ fn resting(host: &FakeHost, sid: u64) {
     host.status.lock().unwrap().insert(
         sid,
         crate::plugins::PaneStatusView {
-            status: marspot::pane_state::PaneStatus::AwaitingUser,
+            status: marspot_agent::state::PaneStatus::AwaitingUser,
             held: Duration::from_secs(600),
             quiescent: true,
         },

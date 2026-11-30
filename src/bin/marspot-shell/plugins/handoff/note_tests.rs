@@ -22,7 +22,7 @@ fn home_with_socket_of(name: &str, len: usize) -> PathBuf {
 fn leaving_codex(home: PathBuf) -> Leaving {
     Leaving {
         agent: Agent::Codex,
-        proc: marspot::pidtree::ProcId { pid: 1, start_us: 1 },
+        proc: marspot_proc::ProcId { pid: 1, start_us: 1 },
         shell_pid: 1,
         home,
         session_id: None,

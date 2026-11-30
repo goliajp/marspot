@@ -30,7 +30,7 @@ pub unsafe fn arrive() -> Option<Arrival> {
     let (name, pid) = mark.split_once(':')?;
     let kind = ExecKind::parse(name)?;
     // SAFETY: neither call can fail
-    let maker = if kind.replaces_itself() { unsafe { libc::getpid() } } else { unsafe { libc::getppid() } };
+    let maker = if kind.replaces_itself() { unsafe { marspot_sys::getpid() } } else { unsafe { marspot_sys::getppid() } };
     // the pid tells this process's own marks from older ones, not this
     // image's: after a rollback in the same pid (new, then an older build
     // that neither reads nor clears the mark, then new again) the new
@@ -38,7 +38,7 @@ pub unsafe fn arrive() -> Option<Arrival> {
     // that kind and may report what the older build handed over; nothing
     // in the environment can tell, since the older build passes it on as
     // it found it
-    if pid.parse::<libc::pid_t>().ok()? != maker {
+    if pid.parse::<marspot_sys::pid_t>().ok()? != maker {
         return None;
     }
     Some(Arrival {

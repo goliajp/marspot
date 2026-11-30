@@ -3,8 +3,8 @@ use std::io::BufRead;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
-use marspot::pane_state::{BusyKind, PaneStatus};
-use marspot::pidtree;
+use marspot_agent::state::{BusyKind, PaneStatus};
+use marspot_proc as pidtree;
 use marspot_peer::control::AgentKind;
 
 use super::notify::Stop;

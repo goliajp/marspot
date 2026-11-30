@@ -103,7 +103,7 @@ fn restore_is_refused_while_a_process_runs_under_the_home() {
     let mut child = cmd.spawn().unwrap();
     let pid = child.id() as i32;
     let t0 = std::time::Instant::now();
-    while marspot::pidtree::proc_env_value(pid, "CODEX_HOME").is_none() {
+    while marspot_proc::proc_env_value(pid, "CODEX_HOME").is_none() {
         assert!(t0.elapsed().as_secs() < 5, "the environment of {pid} is not readable");
         std::thread::sleep(std::time::Duration::from_millis(10));
     }

@@ -67,7 +67,7 @@ fn page() -> usize {
     match PAGE.load(Ordering::Relaxed) {
         0 => {
             // SAFETY: sysconf has no preconditions.
-            let p = usize::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) })
+            let p = usize::try_from(unsafe { marspot_sys::sysconf(marspot_sys::_SC_PAGESIZE) })
                 .unwrap_or(4096)
                 .max(4096);
             PAGE.store(p, Ordering::Relaxed);
@@ -141,21 +141,21 @@ impl Given {
 }
 
 #[cfg(target_os = "macos")]
-const GIVE: libc::c_int = libc::MADV_FREE_REUSABLE;
+const GIVE: marspot_sys::c_int = marspot_sys::MADV_FREE_REUSABLE;
 #[cfg(target_os = "macos")]
-const TAKE: Option<libc::c_int> = Some(libc::MADV_FREE_REUSE);
+const TAKE: Option<marspot_sys::c_int> = Some(marspot_sys::MADV_FREE_REUSE);
 #[cfg(not(target_os = "macos"))]
-const GIVE: libc::c_int = libc::MADV_DONTNEED;
+const GIVE: marspot_sys::c_int = marspot_sys::MADV_DONTNEED;
 #[cfg(not(target_os = "macos"))]
-const TAKE: Option<libc::c_int> = None;
+const TAKE: Option<marspot_sys::c_int> = None;
 
-fn advise(at: usize, len: usize, advice: libc::c_int) {
+fn advise(at: usize, len: usize, advice: marspot_sys::c_int) {
     // SAFETY: whole pages inside an allocation the caller holds by
     // `&mut`; none of these advices unmap anything, and the bytes they
     // may zero are plain `u8`s.  A failure leaves the pages as they
     // were, which costs memory, never correctness.
     unsafe {
-        libc::madvise(at as *mut libc::c_void, len, advice);
+        marspot_sys::madvise(at as *mut marspot_sys::c_void, len, advice);
     }
 }
 

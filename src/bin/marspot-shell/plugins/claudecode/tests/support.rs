@@ -303,7 +303,7 @@ pub(super) fn spawn_fake_claude(_dir: &std::path::Path) -> ChildGuard {
 
 pub(super) fn idle_view(held: Duration) -> crate::plugins::PaneStatusView {
     crate::plugins::PaneStatusView {
-        status: marspot::pane_state::PaneStatus::AwaitingUser,
+        status: marspot_agent::state::PaneStatus::AwaitingUser,
         held,
         quiescent: true,
     }

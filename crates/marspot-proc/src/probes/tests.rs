@@ -35,7 +35,7 @@ fn a_child_left_unreaped_reads_as_a_zombie_of_its_parent() {
     let z = z.expect("the exited, unreaped child is listed");
     assert_eq!(z.ppid, me);
     assert!(z.start_us > 0, "the start time is read: {z:?}");
-    assert!(crate::pidtree::proc_id(pid).is_none(), "proc_pidinfo answers nothing for a zombie");
+    assert!(crate::proc_id(pid).is_none(), "proc_pidinfo answers nothing for a zombie");
     child.wait().unwrap();
     assert!(!zombies().iter().any(|z| z.pid == pid), "reaped, it is gone from the list");
 }
@@ -138,10 +138,10 @@ fn cpu_with_children_of_no_process_is_none() {
 fn proc_stat_cpu_of_a_spinning_child_tracks_wall_time() {
     let child = Reaped(Command::new("/bin/sh").arg("-c").arg("while :; do :; done").spawn().unwrap());
     let pid = child.0.id() as i32;
-    let first = crate::pidtree::proc_stat(pid).unwrap();
+    let first = crate::proc_stat(pid).unwrap();
     let t = Instant::now();
     std::thread::sleep(Duration::from_millis(300));
-    let second = crate::pidtree::proc_stat(pid).unwrap();
+    let second = crate::proc_stat(pid).unwrap();
     let wall = t.elapsed().as_nanos() as u64;
     let spent = second.total_cpu_ns - first.total_cpu_ns;
     // one spinning thread: about its wall time, less only on a loaded host

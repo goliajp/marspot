@@ -5,7 +5,7 @@
 //! as nothing times it.
 
 use marspot::pane_name::base_name;
-use marspot::pane_state::{BusyKind, PaneStatus};
+use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot::shell_proto::{HelperStrip, StripAgent, StripRow, StripState};
 
 use super::super::State;

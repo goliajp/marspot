@@ -38,22 +38,22 @@ impl fmt::Display for SignalError {
 
 impl std::error::Error for SignalError {}
 
-pub(super) fn start_us_of(info: &libc::proc_bsdinfo) -> u64 {
+pub(super) fn start_us_of(info: &marspot_sys::proc_bsdinfo) -> u64 {
     info.pbi_start_tvsec
         .saturating_mul(1_000_000)
         .saturating_add(info.pbi_start_tvusec)
 }
 
 /// `proc_pidinfo(PROC_PIDTBSDINFO)`, with the errno on failure.
-pub(super) fn bsdinfo(pid: i32) -> Result<libc::proc_bsdinfo, i32> {
-    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+pub(super) fn bsdinfo(pid: i32) -> Result<marspot_sys::proc_bsdinfo, i32> {
+    let mut info: marspot_sys::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<marspot_sys::proc_bsdinfo>() as i32;
     let r = unsafe {
-        libc::proc_pidinfo(
+        marspot_sys::proc_pidinfo(
             pid,
-            libc::PROC_PIDTBSDINFO,
+            marspot_sys::PROC_PIDTBSDINFO,
             0,
-            &mut info as *mut _ as *mut libc::c_void,
+            &mut info as *mut _ as *mut marspot_sys::c_void,
             size,
         )
     };
@@ -61,10 +61,10 @@ pub(super) fn bsdinfo(pid: i32) -> Result<libc::proc_bsdinfo, i32> {
         return Ok(info);
     }
     if r > 0 {
-        return Err(libc::EIO);
+        return Err(marspot_sys::EIO);
     }
     match std::io::Error::last_os_error().raw_os_error() {
-        Some(0) | None => Err(libc::ESRCH),
+        Some(0) | None => Err(marspot_sys::ESRCH),
         Some(e) => Err(e),
     }
 }
@@ -87,22 +87,22 @@ pub fn proc_id(pid: i32) -> Option<ProcId> {
 /// Refuses pid 0, 1 and negative pids (group and broadcast forms).
 pub fn signal(id: ProcId, sig: i32) -> Result<(), SignalError> {
     if id.pid <= 1 {
-        return Err(SignalError::Os(libc::EINVAL));
+        return Err(SignalError::Os(marspot_sys::EINVAL));
     }
     match bsdinfo(id.pid) {
         Ok(info) if start_us_of(&info) == id.start_us => {}
         Ok(_) => return Err(SignalError::Gone),
-        Err(libc::ESRCH) => return Err(SignalError::Gone),
-        Err(libc::EPERM) => return Err(SignalError::Denied),
+        Err(marspot_sys::ESRCH) => return Err(SignalError::Gone),
+        Err(marspot_sys::EPERM) => return Err(SignalError::Denied),
         Err(e) => return Err(SignalError::Os(e)),
     }
     // the pid can still be reaped and reused between the check above and this kill
-    if unsafe { libc::kill(id.pid, sig) } == 0 {
+    if unsafe { marspot_sys::kill(id.pid, sig) } == 0 {
         return Ok(());
     }
     match std::io::Error::last_os_error().raw_os_error() {
-        Some(libc::ESRCH) => Err(SignalError::Gone),
-        Some(libc::EPERM) => Err(SignalError::Denied),
+        Some(marspot_sys::ESRCH) => Err(SignalError::Gone),
+        Some(marspot_sys::EPERM) => Err(SignalError::Denied),
         Some(e) => Err(SignalError::Os(e)),
         None => Err(SignalError::Os(0)),
     }
@@ -114,8 +114,8 @@ mod tests {
     use std::process::{Child, Command};
     use std::time::{Duration, Instant};
 
-    fn sleeper() -> crate::test_env::ChildGuard {
-        crate::test_env::ChildGuard::new(
+    fn sleeper() -> marspot_term::test_env::ChildGuard {
+        marspot_term::test_env::ChildGuard::new(
             Command::new("/bin/sleep")
                 .arg("30")
                 .spawn()
@@ -154,7 +154,7 @@ mod tests {
     fn signal_reaches_the_process_its_id_names() {
         let mut child = sleeper();
         let id = proc_id(child.id() as i32).expect("child proc id");
-        assert_eq!(signal(id, libc::SIGTERM), Ok(()));
+        assert_eq!(signal(id, marspot_sys::SIGTERM), Ok(()));
         assert!(
             exited_within(&mut child, Duration::from_secs(5)),
             "SIGTERM did not end the child"
@@ -171,7 +171,7 @@ mod tests {
             pid: real.pid,
             start_us: real.start_us + 1,
         };
-        assert_eq!(signal(stale, libc::SIGKILL), Err(SignalError::Gone));
+        assert_eq!(signal(stale, marspot_sys::SIGKILL), Err(SignalError::Gone));
         std::thread::sleep(Duration::from_millis(100));
         assert!(
             child.try_wait().expect("try_wait").is_none(),
@@ -182,7 +182,7 @@ mod tests {
             Some(real),
             "the child must still be the same process"
         );
-        signal(real, libc::SIGKILL).expect("kill the real child");
+        signal(real, marspot_sys::SIGKILL).expect("kill the real child");
         assert!(exited_within(&mut child, Duration::from_secs(5)));
     }
 
@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(signal(id, 0), Err(SignalError::Gone));
         for pid in [-1, 0, 1] {
             let r = signal(ProcId { pid, start_us: 0 }, 0);
-            assert_eq!(r, Err(SignalError::Os(libc::EINVAL)), "pid {pid}");
+            assert_eq!(r, Err(SignalError::Os(marspot_sys::EINVAL)), "pid {pid}");
         }
     }
 }

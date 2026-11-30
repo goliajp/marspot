@@ -11,7 +11,7 @@
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::{self, ProcId};
+use marspot_proc::{self as pidtree, ProcId};
 
 /// How long after SIGTERM what still runs gets SIGKILL.
 pub(crate) const GRACE: Duration = Duration::from_secs(5);

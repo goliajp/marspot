@@ -49,9 +49,9 @@ impl Mapping {
             use std::os::fd::AsRawFd;
             // SAFETY: mapping a whole file read-only.
             let p = unsafe {
-                libc::mmap(std::ptr::null_mut(), size as libc::size_t, libc::PROT_READ, libc::MAP_SHARED, file.as_raw_fd(), 0)
+                marspot_sys::mmap(std::ptr::null_mut(), size as marspot_sys::size_t, marspot_sys::PROT_READ, marspot_sys::MAP_SHARED, file.as_raw_fd(), 0)
             };
-            if p == libc::MAP_FAILED {
+            if p == marspot_sys::MAP_FAILED {
                 return None;
             }
             self.ptr.set(p.cast());
@@ -70,7 +70,7 @@ impl Drop for Mapping {
     fn drop(&mut self) {
         if !self.ptr.get().is_null() {
             // SAFETY: a mapping this value made and still holds.
-            unsafe { libc::munmap(self.ptr.get().cast(), self.len.get()) };
+            unsafe { marspot_sys::munmap(self.ptr.get().cast(), self.len.get()) };
         }
     }
 }

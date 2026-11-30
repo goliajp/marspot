@@ -59,7 +59,7 @@ fn rotate_now(sink: &mut Sink) -> io::Result<()> {
     // create. flock is released automatically on file close, but we
     // unlock explicitly when we own the rotation so the timing is
     // visible in the code.
-    let r = unsafe { libc::flock(lock_fd, libc::LOCK_EX | libc::LOCK_NB) };
+    let r = unsafe { marspot_sys::flock(lock_fd, marspot_sys::LOCK_EX | marspot_sys::LOCK_NB) };
     if r != 0 {
         return sink.reopen();
     }
@@ -70,11 +70,11 @@ fn rotate_now(sink: &mut Sink) -> io::Result<()> {
     // a near-empty rotation).
     let meta = std::fs::metadata(&sink.path)?;
     if meta.ino() != sink.inode {
-        unsafe { libc::flock(lock_fd, libc::LOCK_UN) };
+        unsafe { marspot_sys::flock(lock_fd, marspot_sys::LOCK_UN) };
         return sink.reopen();
     }
     if meta.len() < sink.max_bytes && sink.rotated_at.elapsed() < ROTATE_AGE {
-        unsafe { libc::flock(lock_fd, libc::LOCK_UN) };
+        unsafe { marspot_sys::flock(lock_fd, marspot_sys::LOCK_UN) };
         sink.bytes = meta.len();
         return Ok(());
     }
@@ -106,7 +106,7 @@ fn rotate_now(sink: &mut Sink) -> io::Result<()> {
     sink.rotated_at = Instant::now();
     sink.writes_since_stat = 0;
 
-    unsafe { libc::flock(lock_fd, libc::LOCK_UN) };
+    unsafe { marspot_sys::flock(lock_fd, marspot_sys::LOCK_UN) };
     drop(lock_file);
 
     // Detach compression + retention so the caller's write path returns
@@ -310,16 +310,16 @@ mod tests {
             .as_secs() as i64;
         let target = now - secs_ago;
         let tvs = [
-            libc::timeval {
-                tv_sec: target as libc::time_t,
+            marspot_sys::timeval {
+                tv_sec: target as marspot_sys::time_t,
                 tv_usec: 0,
             },
-            libc::timeval {
-                tv_sec: target as libc::time_t,
+            marspot_sys::timeval {
+                tv_sec: target as marspot_sys::time_t,
                 tv_usec: 0,
             },
         ];
-        let r = unsafe { libc::utimes(cstr.as_ptr(), tvs.as_ptr()) };
+        let r = unsafe { marspot_sys::utimes(cstr.as_ptr(), tvs.as_ptr()) };
         assert_eq!(r, 0, "utimes failed on {}", path.display());
     }
 }

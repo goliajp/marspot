@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 use marspot::ui::strings::{t, Msg};
 
 use super::pane::{profile_switch_op, resume_op, Carry, PaneCodex, RELEASED};

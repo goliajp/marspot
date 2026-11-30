@@ -205,7 +205,7 @@ mod tests {
             pgid: pid,
             tty_dev: 0,
             tty_fg_pgid: 0,
-            status: libc::SSLEEP,
+            status: marspot_sys::SSLEEP,
             execed: true,
         }
     }

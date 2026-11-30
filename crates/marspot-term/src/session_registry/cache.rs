@@ -224,11 +224,11 @@ mod tests {
     fn set_mtime(path: &Path, sec: i64, nsec: i64) {
         use std::os::unix::ffi::OsStrExt;
         let c = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-        let t = libc::timespec {
+        let t = marspot_sys::timespec {
             tv_sec: sec as _,
             tv_nsec: nsec as _,
         };
-        let r = unsafe { libc::utimensat(libc::AT_FDCWD, c.as_ptr(), [t, t].as_ptr(), 0) };
+        let r = unsafe { marspot_sys::utimensat(marspot_sys::AT_FDCWD, c.as_ptr(), [t, t].as_ptr(), 0) };
         assert_eq!(r, 0, "utimensat: {}", io::Error::last_os_error());
     }
 

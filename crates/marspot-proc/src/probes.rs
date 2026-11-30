@@ -19,13 +19,13 @@ use std::sync::OnceLock;
 /// is in flight.
 pub fn proc_cpu_time_ns(pid: i32) -> Option<u64> {
     unsafe {
-        let mut info: libc::proc_taskinfo = std::mem::zeroed();
-        let r = libc::proc_pidinfo(
+        let mut info: marspot_sys::proc_taskinfo = std::mem::zeroed();
+        let r = marspot_sys::proc_pidinfo(
             pid,
-            libc::PROC_PIDTASKINFO,
+            marspot_sys::PROC_PIDTASKINFO,
             0,
-            &mut info as *mut _ as *mut libc::c_void,
-            std::mem::size_of::<libc::proc_taskinfo>() as i32,
+            &mut info as *mut _ as *mut marspot_sys::c_void,
+            std::mem::size_of::<marspot_sys::proc_taskinfo>() as i32,
         );
         if r <= 0 {
             return None;
@@ -43,9 +43,9 @@ pub fn proc_cpu_time_ns(pid: i32) -> Option<u64> {
 /// its own time stays near zero.  Children reaped by someone else (an
 /// orphan's by launchd) are not counted here.
 pub fn cpu_with_children(pid: i32) -> Option<u64> {
-    let mut info: libc::rusage_info_v2 = unsafe { std::mem::zeroed() };
+    let mut info: marspot_sys::rusage_info_v2 = unsafe { std::mem::zeroed() };
     // SAFETY: `info` is a rusage_info_v2, the flavor asked for
-    let rc = unsafe { libc::proc_pid_rusage(pid, libc::RUSAGE_INFO_V2, (&raw mut info).cast()) };
+    let rc = unsafe { marspot_sys::proc_pid_rusage(pid, marspot_sys::RUSAGE_INFO_V2, (&raw mut info).cast()) };
     if rc != 0 {
         return None;
     }
@@ -62,7 +62,7 @@ pub(super) fn ticks_to_ns(ticks: u64) -> u64 {
         denom: u32,
     }
     unsafe extern "C" {
-        fn mach_timebase_info(info: *mut MachTimebase) -> libc::c_int;
+        fn mach_timebase_info(info: *mut MachTimebase) -> marspot_sys::c_int;
     }
     static RATIO: OnceLock<(u32, u32)> = OnceLock::new();
     let (numer, denom) = *RATIO.get_or_init(|| {
@@ -88,10 +88,10 @@ struct ProcFileInfo {
 #[repr(C)]
 struct VnodeFdInfoWithPath {
     pfi: ProcFileInfo,
-    pvip: libc::vnode_info_path,
+    pvip: marspot_sys::vnode_info_path,
 }
 
-const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
+const PROC_PIDFDVNODEPATHINFO: marspot_sys::c_int = 2;
 
 /// The path of the file `pid` has open as `fd`, via
 /// `proc_pidfdinfo(PROC_PIDFDVNODEPATHINFO)`.  None when the process or
@@ -99,14 +99,14 @@ const PROC_PIDFDVNODEPATHINFO: libc::c_int = 2;
 /// socket, a pty reads as its device path), or the call is refused.
 pub fn fd_path(pid: i32, fd: i32) -> Option<PathBuf> {
     let mut info: VnodeFdInfoWithPath = unsafe { std::mem::zeroed() };
-    let size = std::mem::size_of::<VnodeFdInfoWithPath>() as libc::c_int;
+    let size = std::mem::size_of::<VnodeFdInfoWithPath>() as marspot_sys::c_int;
     // SAFETY: `info` is a vnode_fdinfowithpath of `size` bytes
-    let n = unsafe { libc::proc_pidfdinfo(pid, fd, PROC_PIDFDVNODEPATHINFO, (&raw mut info).cast(), size) };
+    let n = unsafe { marspot_sys::proc_pidfdinfo(pid, fd, PROC_PIDFDVNODEPATHINFO, (&raw mut info).cast(), size) };
     if n != size {
         return None;
     }
     // SAFETY: the kernel NUL-terminates vip_path within its MAXPATHLEN bytes
-    let path = unsafe { CStr::from_ptr(info.pvip.vip_path.as_ptr().cast::<libc::c_char>()) };
+    let path = unsafe { CStr::from_ptr(info.pvip.vip_path.as_ptr().cast::<marspot_sys::c_char>()) };
     let bytes = path.to_bytes();
     if bytes.is_empty() {
         return None;
@@ -117,9 +117,9 @@ pub fn fd_path(pid: i32, fd: i32) -> Option<PathBuf> {
 /// The path of the executable `pid` runs, via `proc_pidpath`.  None
 /// when the process is gone or the call is refused.
 pub fn exe_path(pid: i32) -> Option<PathBuf> {
-    let mut buf = [0u8; libc::PROC_PIDPATHINFO_MAXSIZE as usize];
+    let mut buf = [0u8; marspot_sys::PROC_PIDPATHINFO_MAXSIZE as usize];
     // SAFETY: `buf` holds PROC_PIDPATHINFO_MAXSIZE writable bytes
-    let n = unsafe { libc::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
+    let n = unsafe { marspot_sys::proc_pidpath(pid, buf.as_mut_ptr().cast(), buf.len() as u32) };
     let n = usize::try_from(n).ok().filter(|n| *n > 0)?;
     Some(PathBuf::from(std::ffi::OsStr::from_bytes(&buf[..n])))
 }
@@ -132,7 +132,7 @@ pub struct Zombie {
     pub start_us: u64,
 }
 
-// `struct kinfo_proc` (libc does not declare it): 648 bytes on 64-bit,
+// `struct kinfo_proc` (not bound in marspot-sys): 648 bytes on 64-bit,
 // `kp_proc` (extern_proc) first, `kp_eproc` after it.  Offsets checked
 // against `ps` on arm64.
 const KINFO_SIZE: usize = 648;
@@ -170,24 +170,24 @@ fn i64_at(b: &[u8], at: usize) -> i64 {
 }
 
 fn kinfo_all() -> Vec<u8> {
-    let mut mib = [libc::CTL_KERN, libc::KERN_PROC, libc::KERN_PROC_ALL];
+    let mut mib = [marspot_sys::CTL_KERN, marspot_sys::KERN_PROC, marspot_sys::KERN_PROC_ALL];
     // the table can grow between sizing and reading; a few tries with room to spare
     for _ in 0..4 {
-        let mut len: libc::size_t = 0;
+        let mut len: marspot_sys::size_t = 0;
         // SAFETY: a null buffer asks only for the size
-        let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) };
+        let rc = unsafe { marspot_sys::sysctl(mib.as_mut_ptr(), 3, std::ptr::null_mut(), &mut len, std::ptr::null_mut(), 0) };
         if rc != 0 {
             return Vec::new();
         }
         let mut buf = vec![0u8; len + 64 * KINFO_SIZE];
         let mut len = buf.len();
         // SAFETY: `buf` holds `len` writable bytes
-        let rc = unsafe { libc::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) };
+        let rc = unsafe { marspot_sys::sysctl(mib.as_mut_ptr(), 3, buf.as_mut_ptr().cast(), &mut len, std::ptr::null_mut(), 0) };
         if rc == 0 {
             buf.truncate(len - len % KINFO_SIZE);
             return buf;
         }
-        if std::io::Error::last_os_error().raw_os_error() != Some(libc::ENOMEM) {
+        if std::io::Error::last_os_error().raw_os_error() != Some(marspot_sys::ENOMEM) {
             return Vec::new();
         }
     }

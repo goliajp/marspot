@@ -144,7 +144,7 @@ pub(super) fn terminate(pid: i32) -> Option<ExitStatus> {
 
 /// Record the running host for the image that may replace this one.
 pub(super) fn write_pid_file(path: &Path, pid: i32) {
-    let start = marspot::pidtree::proc_row(pid).map_or(0, |r| r.start_us);
+    let start = marspot_proc::proc_row(pid).map_or(0, |r| r.start_us);
     if let Err(e) = fs::write(path, format!("{pid} {start}\n")) {
         lx_warn!("madcawl.host.pid_file_failed", &e.to_string(), path = path.display());
     }
@@ -183,7 +183,7 @@ pub(super) fn end_previous(pid_file: &Path) {
     if r != 0 {
         return;
     }
-    if marspot::pidtree::proc_row(pid).map(|p| p.start_us) != Some(start) {
+    if marspot_proc::proc_row(pid).map(|p| p.start_us) != Some(start) {
         return lx_warn!("madcawl.host.previous_kept", "a child of ours with that pid started at another time", pid = pid);
     }
     let status = terminate(pid).map_or_else(|| "unknown".to_string(), |s| s.to_string());

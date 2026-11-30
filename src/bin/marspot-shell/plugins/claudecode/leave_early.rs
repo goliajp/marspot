@@ -181,7 +181,7 @@ impl ClaudecodePlugin {
     ) -> rebalance::Pane {
         let (work_in_flight, own_timer) = result.new_vetoes.get(&sid).copied().unwrap_or((true, true));
         rebalance::Pane {
-            awaiting_user: view.is_some_and(|v| v.quiescent && matches!(v.status, marspot::pane_state::PaneStatus::AwaitingUser)),
+            awaiting_user: view.is_some_and(|v| v.quiescent && matches!(v.status, marspot_agent::state::PaneStatus::AwaitingUser)),
             user_here: self.focused_sid == Some(sid),
             work_in_flight,
             own_timer,

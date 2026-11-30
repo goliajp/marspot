@@ -18,7 +18,7 @@ use marspot_term::session_registry::{
 };
 use marspot_term::{lx_event, lx_warn};
 
-use crate::pidtree::{self, ProcId};
+use marspot_proc::{self as pidtree, ProcId};
 use crate::session_signal::signal_entry;
 
 /// How long an L3 that was told to close gets to exit.  It takes a

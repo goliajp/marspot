@@ -12,7 +12,7 @@ use super::{MainCmd, PaneView, Reply, hub};
 use crate::ShellApp;
 use crate::plugins::{PaneSession, PaneSessionHost};
 
-type Snapshot = HashMap<u64, (marspot::pane_state::PaneStatus, std::time::Duration, bool)>;
+type Snapshot = HashMap<u64, (marspot_agent::state::PaneStatus, std::time::Duration, bool)>;
 
 pub(crate) struct MainSide {
     rx: Receiver<MainCmd>,

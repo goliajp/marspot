@@ -13,7 +13,7 @@ use std::sync::mpsc::SyncSender;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::{self, ProcId};
+use marspot_proc::{self as pidtree, ProcId};
 use marspot_term::{lx_info, lx_warn};
 
 #[cfg(test)]

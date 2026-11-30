@@ -13,7 +13,7 @@
 //! echo while it reads a line, and so does every full-screen program,
 //! claude included.
 
-use marspot::pidtree;
+use marspot_proc as pidtree;
 
 /// Who holds a shell's terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]

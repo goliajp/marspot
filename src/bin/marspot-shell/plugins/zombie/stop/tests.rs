@@ -2,7 +2,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
-use marspot::pidtree::{self, ProcId, ProcRow, ProcTable};
+use marspot_proc::{self as pidtree, ProcId, ProcRow, ProcTable};
 
 use super::*;
 use crate::observe::tests::entry;

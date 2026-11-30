@@ -16,7 +16,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime};
 
-use marspot::pidtree::ProcTable;
+use marspot_proc::ProcTable;
 
 use super::super::transcript::{is_bookkeeping_record, record_type, top_level_str};
 
@@ -112,8 +112,8 @@ fn asking(line: &str) -> Look {
 
 /// `look` as the scan that found it knows the pane's claude: a tool call
 /// a process under claude runs is not asking.
-pub(in crate::plugins) fn unless_running(look: Look, activity: Option<&marspot::pane_state::Activity>) -> Look {
-    let parked = matches!(activity, Some(marspot::pane_state::Activity::ToolPending { executing: false }));
+pub(in crate::plugins) fn unless_running(look: Look, activity: Option<&marspot_agent::state::Activity>) -> Look {
+    let parked = matches!(activity, Some(marspot_agent::state::Activity::ToolPending { executing: false }));
     match look {
         Look::Asking { since, .. } if !parked => Look::Running { since },
         _ => look,
@@ -137,10 +137,10 @@ pub(super) fn ms_of(iso: &str) -> Option<u64> {
 /// Whether `claude` has a process younger than the last write to
 /// `transcript`: a tool that shells out is one, while long-lived
 /// children (MCP servers, started with the session) are older.
-pub(in crate::plugins::claudecode) fn young_child(transcript: &Path, claude: i32, table: &ProcTable) -> bool {
+pub(in crate::plugins) fn young_child(transcript: &Path, claude: i32, table: &ProcTable) -> bool {
     let written = std::fs::metadata(transcript).and_then(|m| m.modified()).ok();
     let written = written.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
-    table.descendants(claude).iter().any(|d| d.start_unix >= written)
+    marspot_adapters::claude::activity::young_child(written, table.descendants(claude).iter().map(|d| d.start_unix))
 }
 
 #[cfg(test)]
@@ -183,7 +183,7 @@ mod tests {
 
     #[test]
     fn helpers_a_tool_call_with_no_result_is_asking_unless_a_process_runs_it() {
-        use marspot::pane_state::Activity;
+        use marspot_agent::state::Activity;
         let call = TOOL.replace(r#""type":"assistant"}"#, r#""type":"assistant","timestamp":"2026-11-23T15:14:57.635Z"}"#);
         let asking = Some(Look::Asking { since: AT, question: false });
         assert_eq!(of(&[ASKED, &call]), asking);

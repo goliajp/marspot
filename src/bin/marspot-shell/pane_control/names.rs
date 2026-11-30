@@ -59,7 +59,7 @@ pub fn live_panes(obs: &Observation) -> Vec<(u64, String, String)> {
         .iter()
         .map(|s| {
             let e = &s.entry;
-            let cwd = s.shell.and_then(|id| marspot::pidtree::pane_cwd(id.pid));
+            let cwd = s.shell.and_then(|id| marspot_proc::pane_cwd(id.pid));
             let cwd = cwd.map(|p| p.to_string_lossy().into_owned());
             (e.id, cwd.unwrap_or_else(|| e.cwd.clone()), e.title.clone())
         })
@@ -70,7 +70,7 @@ pub fn live_panes(obs: &Observation) -> Vec<(u64, String, String)> {
 /// registry has.  One process looked at, not every pane's.
 pub fn cwd_of(sid: u64, obs: &Observation) -> Option<String> {
     let s = obs.session(sid)?;
-    let cwd = s.shell.and_then(|id| marspot::pidtree::pane_cwd(id.pid));
+    let cwd = s.shell.and_then(|id| marspot_proc::pane_cwd(id.pid));
     Some(cwd.map_or_else(|| s.entry.cwd.clone(), |p| p.to_string_lossy().into_owned()))
 }
 
@@ -78,7 +78,7 @@ pub fn cwd_of(sid: u64, obs: &Observation) -> Option<String> {
 /// shell's, else the entry's.  For a pane too new for the observation.
 pub fn cwd_of_entry(sid: u64) -> Option<String> {
     let e = marspot_term::session_registry::read_session_entry(sid).ok()?;
-    let shell = (e.shell_child_pid > 1).then_some(e.shell_child_pid).and_then(marspot::pidtree::pane_cwd);
+    let shell = (e.shell_child_pid > 1).then_some(e.shell_child_pid).and_then(marspot_proc::pane_cwd);
     Some(shell.map_or(e.cwd, |p| p.to_string_lossy().into_owned()))
 }
 

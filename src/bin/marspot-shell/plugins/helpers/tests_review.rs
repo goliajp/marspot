@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use marspot::pane_state::{BusyKind, PaneStatus};
+use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot_peer::control::{AgentKind, ErrorCode, Reject};
 
 use super::notify::Stop;
@@ -23,12 +23,12 @@ pub(super) fn panes(list: &[(u64, i32)]) -> Observation {
         .map(|(sid, front)| Session {
             entry: crate::observe::tests::entry(*sid, 1, 1),
             live: true,
-            shell: Some(marspot::pidtree::ProcId { pid: 1, start_us: 1 }),
+            shell: Some(marspot_proc::ProcId { pid: 1, start_us: 1 }),
             descendants: Vec::new(),
             front_pgid: *front,
         })
         .collect();
-    Observation { at: Instant::now(), table: marspot::pidtree::ProcTable::from_rows(Vec::new()), sessions }
+    Observation { at: Instant::now(), table: marspot_proc::ProcTable::from_rows(Vec::new()), sessions }
 }
 
 #[test]

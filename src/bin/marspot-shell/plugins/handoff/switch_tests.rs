@@ -13,7 +13,7 @@ fn a_kimi_pane_hands_over_its_session_and_is_resumed_in_the_same_home() {
     session(&home, ID, STOP_HOOK, None);
     let leaving = Leaving {
         agent: Agent::Kimi,
-        proc: marspot::pidtree::ProcId { pid: 1, start_us: 1 },
+        proc: marspot_proc::ProcId { pid: 1, start_us: 1 },
         shell_pid: 1,
         home: home.clone(),
         session_id: Some(ID.into()),
@@ -44,7 +44,7 @@ fn a_told_kimi_pane_is_asked_to_go_on_on_the_new_account() {
     session(&home, ID, STOP_HOOK, None);
     let leaving = |go_on| Leaving {
         agent: Agent::Kimi,
-        proc: marspot::pidtree::ProcId { pid: 1, start_us: 1 },
+        proc: marspot_proc::ProcId { pid: 1, start_us: 1 },
         shell_pid: 1,
         home: home.clone(),
         session_id: Some(ID.into()),
@@ -122,7 +122,7 @@ fn ask(uuid: &str, parent: Option<&str>, text: &str) -> String {
 fn leaving_claude(home: &Path, uuid: &str) -> Leaving {
     Leaving {
         agent: Agent::Claude,
-        proc: marspot::pidtree::ProcId { pid: 1, start_us: 0 },
+        proc: marspot_proc::ProcId { pid: 1, start_us: 0 },
         shell_pid: 1,
         home: home.to_path_buf(),
         session_id: Some(uuid.into()),
@@ -203,7 +203,7 @@ fn a_codex_pane_without_a_session_id_is_found_by_its_session_meta() {
     let meta = r#"{"type":"session_meta","payload":{"id":"t-1","cwd":"/w/a"}}"#.to_string() + "\n";
     let leaving = |home: &Path| Leaving {
         agent: Agent::Codex,
-        proc: marspot::pidtree::ProcId { pid: 1, start_us: 0 },
+        proc: marspot_proc::ProcId { pid: 1, start_us: 0 },
         shell_pid: 1,
         home: home.to_path_buf(),
         session_id: None,
@@ -266,7 +266,7 @@ fn a_gemini_pane_hands_over_the_session_it_was_bound_to() {
     std::fs::write(&file, &body).unwrap();
     let leaving = |session: Option<&str>, cwd: &str| Leaving {
         agent: Agent::Gemini,
-        proc: marspot::pidtree::ProcId { pid: 1, start_us: 0 },
+        proc: marspot_proc::ProcId { pid: 1, start_us: 0 },
         shell_pid: 1,
         home: home.clone(),
         session_id: session.map(str::to_string),

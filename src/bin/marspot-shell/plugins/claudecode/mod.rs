@@ -28,7 +28,7 @@ mod settings_write;
 mod worker;
 mod scan_result;
 mod binding;
-mod transcript;
+pub(in crate::plugins) mod transcript;
 mod profiles;
 mod argv;
 mod records;
@@ -344,7 +344,7 @@ pub(crate) fn pane_claude(s: &crate::observe::Session) -> Option<&crate::observe
 
 /// What `WorkerCtx::scan_once` returns to `tick`.  Owned, Send-safe.
 /// Alias for the shared alphabet: what claudecode reports about a
-/// pane.  The variants live in `marspot::pane_state` because the shell
+/// pane.  The variants live in `marspot_agent::state` because the shell
 /// composes them with the kernel's view — the plugin's job ends at
 /// "here is what my transcript says".
 ///
@@ -361,7 +361,7 @@ pub(crate) fn pane_claude(s: &crate::observe::Session) -> Option<&crate::observe
 /// The distinction that matters to anything acting on this: only
 /// `AwaitingUser` means nothing is in flight.  Every other variant —
 /// including `Unknown` — has to be treated as "do not touch this pane".
-type CcActivity = marspot::pane_state::Activity;
+type CcActivity = marspot_agent::state::Activity;
 
 #[cfg(test)]
 mod tests {
@@ -404,9 +404,8 @@ mod tests {
 
     use marspot_term::test_env::{sandbox_state_dir, ChildGuard, EnvGuard, TempDir};
 
-    use super::transcript::{
-        activity_from_last_record, is_bookkeeping_record, record_type, top_level_str,
-    };
+    use marspot_adapters::claude::activity::activity_from_last_record;
+    use super::transcript::{is_bookkeeping_record, record_type, top_level_str};
 
     use std::io::Write;
     use std::path::Path;

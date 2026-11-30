@@ -101,7 +101,7 @@ fn moved(c: &Ctx, to: &[(u64, u64)]) -> Arc<Observation> {
             e.shadow_of = *parent;
         }
     }
-    let table = marspot::pidtree::ProcTable::from_rows(Vec::new());
+    let table = marspot_proc::ProcTable::from_rows(Vec::new());
     Arc::new(Observation::from_parts(std::time::Instant::now(), table, entries, |_| None))
 }
 

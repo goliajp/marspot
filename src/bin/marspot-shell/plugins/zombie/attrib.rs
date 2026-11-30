@@ -22,7 +22,7 @@
 
 use std::collections::HashMap;
 
-use marspot::pidtree::{ProcId, ProcRow};
+use marspot_proc::{ProcId, ProcRow};
 
 use crate::observe::{ArgvCache, EnvCache, Observation};
 use crate::plugins::claudecode::{ClaudePane, pane_of_session};

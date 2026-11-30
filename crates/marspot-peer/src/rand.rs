@@ -5,7 +5,7 @@
 pub fn fill(buf: &mut [u8]) {
     for chunk in buf.chunks_mut(256) {
         // getentropy only fails for lengths over 256 or a bad pointer.
-        let rc = unsafe { libc::getentropy(chunk.as_mut_ptr().cast(), chunk.len()) };
+        let rc = unsafe { marspot_sys::getentropy(chunk.as_mut_ptr().cast(), chunk.len()) };
         assert_eq!(rc, 0, "getentropy failed");
     }
 }

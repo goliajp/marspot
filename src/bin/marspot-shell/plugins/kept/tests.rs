@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use marspot::pidtree::{ProcId, ProcTable};
+use marspot_proc::{ProcId, ProcTable};
 use marspot_term::kept_panes;
 use marspot_term::test_env::{EnvGuard, TempDir};
 

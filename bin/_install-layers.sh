@@ -189,6 +189,7 @@ layers_of_path() {
     crates/marspot-session/*)                 LP="session" ;;
     crates/marspot-term/*|crates/marspot-linkify/*) LP="shell core session" ;;
     crates/marspot-peer/*)                    LP="shell core peer" ;;
+    crates/marspot-sys/*)                     LP="shell core session peer" ;;
     crates/ui/*)                              LP="shell core" ;;
     src/bin/marspot-shell/*)                  LP="shell" ;;
     src/bin/marspot-core.rs|src/bin/marspot-core/*) LP="core" ;;

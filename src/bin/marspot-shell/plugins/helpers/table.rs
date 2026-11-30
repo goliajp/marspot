@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use marspot::pidtree::ProcId;
+use marspot_proc::ProcId;
 
 pub(super) use super::lost::{self, Lost};
 pub(super) use super::started::Started;

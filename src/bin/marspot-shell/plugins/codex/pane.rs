@@ -24,7 +24,7 @@ pub(super) fn is_thread_id(w: &str) -> bool {
 
 /// The home a live codex runs under: its `CODEX_HOME`, or `~/.codex`.
 pub(crate) fn home_of(codex_pid: i32) -> Option<PathBuf> {
-    home_from(marspot::pidtree::proc_env_value(codex_pid, "CODEX_HOME"))
+    home_from(marspot_proc::proc_env_value(codex_pid, "CODEX_HOME"))
 }
 
 /// [`home_of`] from the process's `CODEX_HOME`, already read.
@@ -245,7 +245,7 @@ mod profile_menu_tests {
     fn pane(profile: u8) -> PaneCodex {
         PaneCodex {
             sid: 0,
-            codex: marspot::pidtree::ProcId { pid: 4242, start_us: 0 },
+            codex: marspot_proc::ProcId { pid: 4242, start_us: 0 },
             shell_pid: 4200,
             profile: Some(profile),
             argv: None,

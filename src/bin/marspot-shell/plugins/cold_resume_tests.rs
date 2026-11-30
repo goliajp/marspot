@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use marspot::pidtree::{ProcId, ProcTable};
+use marspot_proc::{ProcId, ProcTable};
 use marspot_term::test_env::{EnvGuard, TempDir};
 
 use super::*;

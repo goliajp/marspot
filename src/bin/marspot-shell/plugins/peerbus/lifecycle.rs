@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use marspot::pidtree;
+use marspot_proc as pidtree;
 use marspot_peer::envelope::Mode;
 use marspot_peer::json::{obj, Value};
 use marspot_peer::registry::{self, Record, Status};

@@ -48,7 +48,7 @@ fn pane_control_proc_stop_from_outside_the_panes_is_refused() {
     let r = serve(&conn, &c, &c.obs, &Known::default(), &args(vec![format!("{}@{}", kid.pid, kid.start_us)], false)).unwrap_err();
     assert_eq!(r.code, ErrorCode::NoSuchPane);
     std::thread::sleep(Duration::from_millis(200));
-    assert_eq!(marspot::pidtree::proc_id(kid.pid), Some(kid.id()));
+    assert_eq!(marspot_proc::proc_id(kid.pid), Some(kid.id()));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -71,7 +71,7 @@ fn pane_control_proc_stop_answers_each_id_and_audits_it_and_its_kill() {
     assert_eq!(v.get("force").and_then(Value::bool), Some(true));
     // sigterm is ignored there, so only the kill ends it
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(marspot::pidtree::proc_id(mine[0].pid), Some(mine[0].id()));
+    assert_eq!(marspot_proc::proc_id(mine[0].pid), Some(mine[0].id()));
     let got = lines(&dir.join("audit.log"), 4);
     assert_eq!(got.len(), 4, "{got:?}");
     let first = &got[0];
@@ -91,7 +91,7 @@ fn pane_control_proc_stop_answers_each_id_and_audits_it_and_its_kill() {
     assert_eq!(got[2].str_at("result"), Some("refused"));
     assert_eq!((got[3].str_at("signal"), got[3].str_at("result")), (Some("KILL"), Some("killed")), "{:?}", got[3]);
     assert_eq!(got[3].str_at("id"), Some(ids[0].as_str()));
-    assert_ne!(marspot::pidtree::proc_id(mine[0].pid), Some(mine[0].id()), "the kill ended it");
-    assert_eq!(marspot::pidtree::proc_id(theirs.pid), Some(theirs.id()), "the other pane's is untouched");
+    assert_ne!(marspot_proc::proc_id(mine[0].pid), Some(mine[0].id()), "the kill ended it");
+    assert_eq!(marspot_proc::proc_id(theirs.pid), Some(theirs.id()), "the other pane's is untouched");
     let _ = std::fs::remove_dir_all(&dir);
 }

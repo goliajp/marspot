@@ -84,14 +84,14 @@ impl CoreApp {
     pub(super) fn resolve_pane_cwd(&mut self, sid: u64) -> bool {
         Self::note_pane_code(sid);
         let cached_pid = self.shell_child_pids.get(&sid).copied();
-        let mut path = cached_pid.and_then(marspot::pidtree::pane_cwd);
+        let mut path = cached_pid.and_then(marspot_proc::pane_cwd);
         if path.is_none() {
             // Either no pid cached yet, or the cached one is gone
             // (shell replaced, L3 execv'd).  One entry.toml read, then
             // retry — and only cache the pid once it has resolved.
             self.shell_child_pids.remove(&sid);
             if let Some(pid) = read_shell_child_pid(sid) {
-                path = marspot::pidtree::pane_cwd(pid);
+                path = marspot_proc::pane_cwd(pid);
                 if path.is_some() {
                     self.shell_child_pids.insert(sid, pid);
                 }

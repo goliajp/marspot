@@ -259,7 +259,7 @@ impl CoreApp {
     /// is found, so other panes' keys cost no process lookup.
     fn claude_in_front(&self, sid: u64) -> bool {
         let shell = self.shell_child_pids.get(&sid).copied().or_else(|| read_shell_child_pid(sid));
-        shell.is_some_and(marspot::pidtree::claude_in_front)
+        shell.is_some_and(marspot_proc::claude_in_front)
     }
 }
 

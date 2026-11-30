@@ -185,6 +185,7 @@ dependencies = [
  "marspot-agent",
  "marspot-json",
  "marspot-peer",
+ "marspot-proc",
  "marspot-sort",
  "marspot-term",
  "objc2",
@@ -212,6 +213,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "marspot-embed"
+version = "0.1.0"
+dependencies = [
+ "marspot-adapters",
+ "marspot-agent",
+ "marspot-json",
+ "marspot-linkify",
+ "marspot-peer",
+ "marspot-proc",
+ "marspot-sort",
+ "marspot-sys",
+ "marspot-term",
+]
+
+[[package]]
 name = "marspot-json"
 version = "0.1.0"
 
@@ -223,8 +239,18 @@ version = "0.1.0"
 name = "marspot-peer"
 version = "0.1.0"
 dependencies = [
- "libc",
  "marspot-json",
+ "marspot-sys",
+ "marspot-term",
+]
+
+[[package]]
+name = "marspot-proc"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "marspot-sort",
+ "marspot-sys",
  "marspot-term",
 ]
 
@@ -251,13 +277,20 @@ name = "marspot-sort"
 version = "0.1.0"
 
 [[package]]
+name = "marspot-sys"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "marspot-term"
 version = "0.2.12"
 dependencies = [
  "flate2",
- "libc",
  "marspot-linkify",
  "marspot-sort",
+ "marspot-sys",
 ]
 
 [[package]]

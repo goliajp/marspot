@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use marspot::pidtree::{self, ProcId, ProcTable};
+use marspot_proc::{self as pidtree, ProcId, ProcTable};
 
 use super::pane::root_from;
 use crate::plugins::beside::{self, Beside, Kinds};

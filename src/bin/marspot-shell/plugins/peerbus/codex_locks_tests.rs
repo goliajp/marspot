@@ -123,7 +123,7 @@ fn a_daemon_pid_counts_only_for_the_process_that_wrote_it() {
     let p1 = h.join(".codex-profile-1");
     fs::create_dir_all(p1.join("app-server-daemon")).unwrap();
     let me = std::process::id() as i32;
-    let start = marspot::pidtree::proc_row(me).unwrap().start_unix;
+    let start = marspot_proc::proc_row(me).unwrap().start_unix;
     let write = |pid: i32, start: i64| {
         let text = format!(r#"{{"pid":{pid},"processIdentity":{{"startSeconds":{start}}}}}"#);
         fs::write(p1.join(PID_FILE), text).unwrap();
@@ -238,7 +238,7 @@ fn a_live_daemon_is_known_by_its_pid_file_without_connecting_to_it() {
     listener.set_nonblocking(true).unwrap();
     fs::create_dir_all(p1.join("app-server-daemon")).unwrap();
     let me = std::process::id() as i32;
-    let start = marspot::pidtree::proc_row(me).unwrap().start_unix;
+    let start = marspot_proc::proc_row(me).unwrap().start_unix;
     let text = format!(r#"{{"pid":{me},"processIdentity":{{"startSeconds":{start}}}}}"#);
     fs::write(p1.join(PID_FILE), text).unwrap();
     assert!(busy(&p1).is_some_and(|w| w.contains("daemon")));
