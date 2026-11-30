@@ -14,7 +14,9 @@
 # /private/tmp are one.  `drop`
 # unregisters every .app found on disk under the prefixes, then every
 # path the database still lists under them, those already deleted too
-# (`lsregister -u` takes a path that is gone).  Both print one path per
+# (`lsregister -u` takes a path that is gone only as the database spells
+# it, /private/tmp/...: the /tmp spelling fails with -10814 and the
+# record stays, seen on macOS 27).  Both print one path per
 # line; exit 0 none, 1 some, 2 the database could not be read.
 # E2E_LSREG_DUMP names a file read in place of the database, and an
 # unregistered path is then taken out of it and written to FILE.u (tests).
