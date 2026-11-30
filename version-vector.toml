@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1098"  # the fleet's day counts every switch the scheduler makes
+shell   = "0.7.1099"  # a pane keeps its transcript out of the newest files and its held use when it goes
 core    = "0.12.857"  # a web pane texture a frame may still sample is not drawn into
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

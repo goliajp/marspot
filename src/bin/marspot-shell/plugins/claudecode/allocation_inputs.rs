@@ -158,10 +158,29 @@ fn pane_in(sid: u64, m: &BindMeta, result: &ScanResult, seen: &HashMap<PathBuf, 
         resting: matches!(result.new_activity.get(&sid), Some(CcActivity::AwaitingUser)),
         helper: result.helpers.is_helper(sid),
         out,
-        transcript: seen.values().find(|s| s.session_id == m.uuid).map(|s| s.jsonl_path.clone()),
+        transcript: transcript_of(m, seen),
         session: Some(m.uuid.clone()).filter(|u| !u.is_empty()),
         cwd: m.project_dir.clone(),
     })
+}
+
+/// The session file of the pane bound by `m`.  `seen` keeps only a
+/// project's few newest files, and a session whose background agents
+/// write while it waits drops out of them; a pane given no transcript
+/// for a scan is read again from the file's end and loses what was
+/// written meanwhile, so the file is found by its own name then.
+fn transcript_of(m: &BindMeta, seen: &HashMap<PathBuf, SessionInfo>) -> Option<PathBuf> {
+    if let Some(s) = seen.values().find(|s| s.session_id == m.uuid) {
+        return Some(s.jsonl_path.clone());
+    }
+    if m.uuid.is_empty() {
+        return None;
+    }
+    // the CLI names a project's directory by its path with every
+    // character but a letter or a digit made a dash
+    let project: String = m.project_dir.as_deref()?.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let path = PathBuf::from(m.config_dir.as_deref()?).join("projects").join(project).join(format!("{}.jsonl", m.uuid));
+    path.is_file().then_some(path)
 }
 
 /// Whether the pane bound by `m`, judged as `model`, is out: its account
@@ -203,3 +222,7 @@ impl MarksFile {
         &self.marks
     }
 }
+
+#[cfg(test)]
+#[path = "allocation_inputs_tests.rs"]
+mod tests;

@@ -197,13 +197,15 @@ impl Allocation {
     fn forget_gone(&mut self, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
         let gone: Vec<u64> = self.last.keys().copied().filter(|sid| !snap.live.contains(sid)).collect();
         for sid in gone {
+            let pend = self.pending.remove(&sid);
             if let Some(l) = self.last.remove(&sid)
-                && l.profile.is_some()
+                && let Some(profile) = l.profile
             {
+                // what was read since the last write is written, not lost with the pane
+                self.write_used(sid, profile, snap.now, pend.map(|p| p.1).unwrap_or_default(), log);
                 self.event(snap.now, sid, "bound", None, Class::Plain, "pane gone".into(), log);
             }
             self.used.remove(&sid);
-            self.pending.remove(&sid);
         }
         self.told.retain(|sid| snap.live.contains(&sid));
         self.switch.retain(|sid| snap.live.contains(&sid));
@@ -271,13 +273,17 @@ impl Allocation {
             return;
         }
         let (_, models) = std::mem::replace(pend, (now, Vec::new()));
-        for (model, cell, t) in models {
-            let class = class_of(&model);
-            self.event(now, p.sid, "used", Some(p.profile), class, format!("model={model} cell={cell} {}", t.words()), log);
-            self.used.entry(p.sid).or_default().add(now, class, weeks(&model, &t));
-        }
+        self.write_used(p.sid, p.profile, now, models, log);
         if let Some(u) = self.used.get_mut(&p.sid) {
             u.prune(now);
+        }
+    }
+
+    fn write_used(&mut self, sid: u64, profile: u8, now: i64, models: Vec<(String, i64, Tokens)>, log: &mut Vec<(&'static str, String)>) {
+        for (model, cell, t) in models {
+            let class = class_of(&model);
+            self.event(now, sid, "used", Some(profile), class, format!("model={model} cell={cell} {}", t.words()), log);
+            self.used.entry(sid).or_default().add(now, class, weeks(&model, &t));
         }
     }
 }
