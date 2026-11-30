@@ -2,9 +2,9 @@
 //! readings, and how long an account lasts at that speed.
 //!
 //! The feed only says where a window stands. Telling a pane at the
-//! last percent left it minutes: on 2026-11-24 seven panes heard P3
-//! was nearly out at 03:15:46 and were all refused at 03:20:53. What
-//! matters is how long the account lasts, which takes its speed.
+//! last percent can leave it minutes when several panes share the
+//! account: they are all refused soon after they hear it. What matters
+//! is how long the account lasts, which takes its speed.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -88,8 +88,8 @@ impl Series {
             if at <= last_at {
                 return false;
             }
-            // readings do go down within a week (2026-11-22 P3 lost
-            // about half its week); the speed is measured from the drop
+            // readings do go down within a week, by as much as half of
+            // it; the speed is measured from the drop
             if util < last_u - DROP {
                 self.0.clear();
             }

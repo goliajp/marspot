@@ -1,13 +1,11 @@
 //! When a pane that is not stuck may be moved: the vetoes every resting
 //! move checks, whatever chose it, and the ones a timed order checks.
 //!
-//! Until 2026-11-05 a pane moved only when its account refused it, so
-//! a pane stayed wherever it happened to start.  That day five Opus
-//! panes worked on an account at 2% of a week that renewed in seven
-//! days, while an account whose Fable was spent and whose week renewed
-//! the next afternoon had nobody on it, and another's last 2% was due
-//! to lapse the next night.  Quota left in a window at its renewal is
-//! gone; a fresh week is not going anywhere.
+//! A pane that moves only when its account refuses it stays wherever it
+//! happened to start: panes can work on an account whose week renews
+//! days away while another account's week, nearly renewed, has nobody
+//! on it.  Quota left in a window at its renewal is gone; a fresh week
+//! is not going anywhere.
 //!
 //! A move restarts the pane's agent, so this only touches a pane that
 //! is resting, and only for a difference worth a restart.  The cost of
@@ -146,11 +144,10 @@ pub fn not_now(p: &Pane, busy: f64) -> Option<Veto> {
         return Some(Veto::Cooldown);
     }
     // On a saturated machine the restart outruns the checks that watch
-    // it: on 2026-11-05, at load 22 to 48, four moves in a row waited
-    // thirty seconds for a first byte the new agent had already
-    // written, and each pane stood frozen for those thirty seconds.
-    // Ten days earlier the same stall hit three refused panes at once.
-    // A move that is only an improvement can wait for a quieter minute.
+    // it: a move can wait thirty seconds for a first byte the new agent
+    // has already written, the pane frozen meanwhile, and several moves
+    // in a row or refused panes at once stall the same way.  A move that
+    // is only an improvement can wait for a quieter minute.
     if p.host_load.is_some_and(|l| l > busy) {
         return Some(Veto::Overloaded);
     }

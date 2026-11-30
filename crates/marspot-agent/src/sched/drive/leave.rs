@@ -4,10 +4,10 @@
 //! Leaving an account that cannot last two hours at the speed it is
 //! used: every resting pane on it goes to an account that lasts six
 //! hours with it, except the slowest, which stays to use what is left.
-//! Waiting for the refusal moved every pane at once: on 2026-11-24 at
-//! 03:20:53 seven panes left P3 in the same second, most of them in a
-//! turn. Sending every pane away early instead leaves the last of the
-//! account to lapse at its renewal with nobody on it.
+//! Waiting for the refusal moves every pane at once: they all leave in
+//! the same second, most of them in a turn. Sending every pane away
+//! early instead leaves the last of the account to lapse at its renewal
+//! with nobody on it.
 
 use std::collections::HashMap;
 
