@@ -6,6 +6,7 @@
 # (bin/_dock-probe.py); and the pacing of the ownership walk's quit
 # (bin/_ownership-quit.sh) on the probe.  Local, a few seconds; reads no
 # live log and launches nothing.
+# e2e-no-window: the Dock check over saved log lines; launches nothing
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,8 +52,8 @@ expect probe-shared 1 "window: shared-window" "left: dock: 1 tile(s) more after 
 base probe-shared-apps
 probed 38 >"$T/probe-shared-apps/in/probe-end.txt"
 printf '%s\n%s\n' "$ME" "$SOMEONE" >"$T/probe-shared-apps/in/status.txt"
-sed -i '' 's/^fg_set=.*/fg_set=["com.apple.finder", "com.x.other"]/' "$T/probe-shared-apps/before"
-# (the apps running changing is a finding of its own)
+printf 'fg_set=["com.apple.finder", "com.goliajp.marspot"]\nfg_paths={"com.goliajp.marspot": []}\n' >>"$T/probe-shared-apps/before"
+# (an app of ours gone is a finding of its own; another's would be info)
 expect probe-shared-apps 1 "unread: dock: 1 tile(s) more after the suite than before (the probe's index 37, then 38);" \
   "another job was on the host" "left: foreground apps changed"
 

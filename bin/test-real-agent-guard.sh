@@ -8,6 +8,7 @@
 #
 # Where it runs on a runner it also checks the real detection: the
 # recorder refuses with no override.  Opens nothing, fetches nothing.
+# e2e-no-window: it only runs other suites to see them refuse before they start
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

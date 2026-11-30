@@ -5,6 +5,7 @@
 # next to another holder of its lock.  Local, a few seconds; reads no
 # live log and launches nothing.  The log lines are in the formats the
 # Dock and tccd print on macOS 26 and 27 (paths not ours replaced).
+# e2e-no-window: the in-lock check over saved inputs; launches nothing
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -90,7 +91,15 @@ expect foreground 1 "left: foreground apps changed: added ['/tmp/msp-e2e-1-1-lan
 base foreground-swap
 printf '%s\n%s\n' "${DOCK//type=\"Foreground\"/type=\"BackgroundOnly\"}" "${MARSPOT//BackgroundOnly/Foreground}" \
   >"$T/foreground-swap/in/lsappinfo.txt"
-expect foreground-swap 1 "left: foreground apps changed: added ['/tmp/msp-e2e-1-1-lander/Marspot.app'], gone ['com.apple.finder']"
+expect foreground-swap 1 "left: foreground apps changed: added ['/tmp/msp-e2e-1-1-lander/Marspot.app'], gone []" \
+  "info: foreground app gone, not ours: com.apple.finder"
+# gone during the suite: ours by its name or by a path listed before it (under the run's prefix) is left;
+# another's quitting is info, alone or shared
+for c in gone-ours-alone gone-ours; do gone $c com.goliajp.marspot ""; expect $c 1 "left: foreground apps changed: added [], gone ['com.goliajp.marspot']"; done
+for c in gone-path-alone gone-path; do gone $c jp.golia.probe /Users/r/work/tree/Probe.app; expect $c 1 "gone ['jp.golia.probe']" -- /Users/r/work/tree/; done
+gone gone-path-other jp.golia.probe /Users/r/work/tree/Probe.app && expect gone-path-other 0 "info: foreground app gone, not ours: jp.golia.probe" -- /Users/r/work/other/
+for c in gone-foreign-alone:alone gone-foreign:shared-window; do gone "${c%%:*}" jp.golia.madpdf /Applications/MadPDF.app
+  expect "${c%%:*}" 0 "window: ${c#*:}" "info: foreground app gone, not ours: jp.golia.madpdf"; done
 
 # an app added beside the suite: MadPDF (5555) is outside our paths and not under the lock holder (4000);
 # only next to another holder (5000) can it be another job's
@@ -278,9 +287,8 @@ for l in fg=1 persistent=2 recent=1 "known=4242:/tmp/msp-e2e-1-1-lander/Marspot.
   "self_cmd=sh -c stopped=; ..." probe_dock_pid=726 probe_index=37 "recent_entries=[[\"/Applications/C.app/\", \"com.x.C\", \"C\"]]"; do
   grep -qxF -- "$l" "$d/before" && grep -qxF -- "$l" "$d/before2" || ok=0
 done
-grep -qx 'dock_live=1' "$d/live" && grep -qx 'tcc_live=1' "$d/live" || ok=0
-! grep -qx 'dock_live=1' "$d/before3" || ok=0
-grep -q '^start_epoch=[0-9]*$' "$d/before" || ok=0
+grep -qx 'dock_live=1' "$d/live" && grep -qx 'tcc_live=1' "$d/live" && ! grep -qx 'dock_live=1' "$d/before3" || ok=0
+grep -q '^start_epoch=[0-9]*$' "$d/before" && grep -qxF "fg_paths={\"com.apple.finder\": [\"$FINDER_PATH\", \"$FINDER_PATH/Contents/MacOS/Finder\"]}" "$d/before" || ok=0
 # the Dock probe not run is said, never left out
 rm "${d:?}/in/probe-start.txt"
 E2E_CLEAN_INPUTS="$d/in" "$ROOT/bin/_e2e-suite-clean.sh" snap "$d/before4" --lock-pid 4000

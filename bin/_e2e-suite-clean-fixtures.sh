@@ -7,6 +7,7 @@
 # in the formats the Dock, loginwindow and tccd print on macOS 26 and 27
 # (paths not ours replaced).
 
+FINDER_PATH=/System/Library/CoreServices/Finder.app
 DOCK='1) "Dock" ASN:0x0-0x1001:
     bundle path="/System/Library/CoreServices/Dock.app"
     executable path="/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock"
@@ -75,6 +76,7 @@ base() {
   mkdir -p "$d/in"
   printf 'start=2026-11-27 10:00:00\nstart_epoch=1700000000\nfg=1\npersistent=2\nrecent=1\nothers_snap=\ndock_live=1\ntcc_live=1\n' >"$d/before"
   echo 'fg_set=["com.apple.finder"]' >>"$d/before"
+  printf 'fg_paths={"com.apple.finder": ["%s"]}\n' "$FINDER_PATH" >>"$d/before"
   echo "persistent_entries=$(entries A B)" >>"$d/before"
   echo "recent_entries=$(entries C)" >>"$d/before"
   # the probe put its tile at 37 before the suite and puts it there after it
@@ -125,4 +127,12 @@ fgcase() { # name, then app's arguments; shared unless the name ends in -alone
   printf '%s\n' "$PS" >"$T/$1/in/ps.txt"
   [[ $1 == *-alone ]] || printf '%s\n%s\n' "$ME" "$SOMEONE" >"$T/$1/in/status.txt"
   { printf '%s\n' "$DOCK"; app "${@:2}"; } >"$T/$1/in/lsappinfo.txt"
+}
+
+# a case with a regular app beside Finder before the suite and gone after it
+gone() { # name, bundle id, path; shared unless the name ends in -alone
+  base "$1"
+  printf 'fg_set=["com.apple.finder", "%s"]\n' "$2" >>"$T/$1/before"
+  printf 'fg_paths={"com.apple.finder": ["%s"], "%s": ["%s"]}\n' "$FINDER_PATH" "$2" "$3" >>"$T/$1/before"
+  [[ $1 == *-alone ]] || printf '%s\n%s\n' "$ME" "$SOMEONE" >"$T/$1/in/status.txt"
 }
