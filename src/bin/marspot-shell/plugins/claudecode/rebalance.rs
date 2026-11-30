@@ -1,164 +1,18 @@
-//! When a pane that is not stuck may be moved: the vetoes every
-//! resting move checks, whatever chose it.
-//!
-//! Until 2026-11-05 a pane moved only when its account refused it, so
-//! a pane stayed wherever it happened to start.  That day five Opus
-//! panes worked on an account at 2% of a week that renewed in seven
-//! days, while an account whose Fable was spent and whose week renewed
-//! the next afternoon had nobody on it, and another's last 2% was due
-//! to lapse the next night.  Quota left in a window at its renewal is
-//! gone; a fresh week is not going anywhere.
-//!
-//! A move restarts the pane's claude, so this only touches a pane that
-//! is resting, and only for a difference worth a restart.  The cost of
-//! the restart -- the prompt cache does not survive it, so the next
-//! turn sends the conversation again -- is charged to the account the
-//! pane moves to, which is the one whose quota was about to lapse.
+//! When a pane that is not stuck may be moved: the shared vetoes
+//! (`drive::gate`) with this machine's busy load.
 
-use std::time::Duration;
-
-/// How long the session must have written nothing before it counts as
-/// resting rather than between two turns.
-pub(super) const SETTLE: Duration = Duration::from_secs(60);
-/// At most one such move per pane in this long.  The feed moves in
-/// minutes, and a pane is not chased around by every sample.
-pub(super) const COOLDOWN: Duration = Duration::from_secs(1800);
-/// How long a move is taken to be on its way.  The pane reads as being
-/// on the account it left until the scan binds the new claude.
-pub(super) const LANDING: Duration = Duration::from_secs(120);
-
-/// What is known about the pane itself.
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Pane {
-    /// The state machine has the pane quiet and waiting for the user.
-    pub awaiting_user: bool,
-    pub user_here: bool,
-    pub work_in_flight: bool,
-    pub own_timer: bool,
-    /// Since the session last wrote to its transcript.
-    pub idle_for: Duration,
-    /// Since this pane was last moved this way.
-    pub since_last: Option<Duration>,
-    /// A move of any kind is on its way and has not landed.
-    pub move_in_flight: bool,
-    /// The machine's one-minute load average, when it says.
-    pub host_load: Option<f64>,
-    /// It is a helper, or helpers work for it: it rests while it waits
-    /// on them, and a restart costs their exchange its prompt cache.
-    pub helper_bound: bool,
-}
-
-/// What holds a move of a pane that could otherwise go.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Veto {
-    MoveOnItsWay,
-    Working,
-    HelperBound,
-    UserHere,
-    WorkInFlight,
-    OwnTimer,
-    Settling,
-    Cooldown,
-    Overloaded,
-    /// The readings' speeds say the target would not last the pane.
-    ShortThere,
-    AnotherMoved,
-    /// The target refused the pane since the feed was written.
-    RefusedThere,
-    /// The pane state machine has it resting, its transcript does not.
-    TranscriptBusy,
-    /// The state machine has it waiting for the user, its screen is not quiet.
-    ScreenBusy,
-    /// Resting, the core's last decision for it was to stay.
-    CoreStays,
-}
-
-impl Veto {
-    pub(super) fn phrase(self) -> &'static str {
-        match self {
-            Veto::MoveOnItsWay => "a move is on its way",
-            Veto::Working => "it is working",
-            Veto::HelperBound => "it is a helper or helpers work for it",
-            Veto::UserHere => "the user is in it",
-            Veto::WorkInFlight => "work is in flight",
-            Veto::OwnTimer => "it waits on its own timer",
-            Veto::Settling => "it wrote within the last minute",
-            Veto::Cooldown => "it was moved within the half hour",
-            Veto::Overloaded => "the machine is overloaded",
-            Veto::ShortThere => "it would run short there at the speed its readings show",
-            Veto::AnotherMoved => "another pane moved this pass",
-            Veto::RefusedThere => "the target refused it since the feed was written",
-            Veto::TranscriptBusy => "its transcript does not show it resting",
-            Veto::ScreenBusy => "its screen is not quiet",
-            Veto::CoreStays => "the core no longer moves it",
-        }
-    }
-
-    /// One word, for the line each turn boundary writes.
-    pub(super) fn key(self) -> &'static str {
-        match self {
-            Veto::MoveOnItsWay => "move_on_its_way",
-            Veto::Working => "working",
-            Veto::HelperBound => "helper_bound",
-            Veto::UserHere => "user_here",
-            Veto::WorkInFlight => "work_in_flight",
-            Veto::OwnTimer => "own_timer",
-            Veto::Settling => "settle",
-            Veto::Cooldown => "cooldown",
-            Veto::Overloaded => "overloaded",
-            Veto::ShortThere => "short_there",
-            Veto::AnotherMoved => "another_moved",
-            Veto::RefusedThere => "refused_there",
-            Veto::TranscriptBusy => "transcript_busy",
-            Veto::ScreenBusy => "screen_busy",
-            Veto::CoreStays => "core_stays",
-        }
-    }
-}
+use marspot_agent::sched::drive::gate;
+pub(super) use marspot_agent::sched::drive::gate::{Pane, Veto, LANDING};
 
 /// Why the pane is not to be touched now, or `None` when it may be.
 pub(super) fn not_now(p: &Pane) -> Option<Veto> {
-    if p.move_in_flight {
-        return Some(Veto::MoveOnItsWay);
-    }
-    if !p.awaiting_user {
-        return Some(Veto::Working);
-    }
-    if p.helper_bound {
-        return Some(Veto::HelperBound);
-    }
-    if p.user_here {
-        // they may be typing; the restart would come up under them
-        return Some(Veto::UserHere);
-    }
-    if p.work_in_flight {
-        return Some(Veto::WorkInFlight);
-    }
-    if p.own_timer {
-        // a /loop's next wakeup lives in the claude a move kills
-        return Some(Veto::OwnTimer);
-    }
-    if p.idle_for < SETTLE {
-        return Some(Veto::Settling);
-    }
-    if p.since_last.is_some_and(|d| d < COOLDOWN) {
-        return Some(Veto::Cooldown);
-    }
-    // On a saturated machine the restart outruns the checks that watch
-    // it: on 2026-11-05, at load 22 to 48, four moves in a row waited
-    // thirty seconds for a first byte the new claude had already
-    // written, and each pane stood frozen for those thirty seconds.
-    // Ten days earlier the same stall hit three refused panes at once.
-    // A move that is only an improvement can wait for a quieter minute.
-    if p.host_load.is_some_and(|l| l > marspot::host_load::BUSY) {
-        return Some(Veto::Overloaded);
-    }
-    None
+    gate::not_now(p, marspot::host_load::BUSY)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn resting() -> Pane {
         Pane {
@@ -175,24 +29,9 @@ mod tests {
     }
 
     #[test]
-    fn a_resting_pane_may_be_moved_and_each_veto_stops_it() {
-        assert_eq!(not_now(&resting()), None);
-        let cases = [
-            (Pane { move_in_flight: true, ..resting() }, "a move is on its way"),
-            (Pane { awaiting_user: false, ..resting() }, "it is working"),
-            (Pane { user_here: true, ..resting() }, "the user is in it"),
-            (Pane { work_in_flight: true, ..resting() }, "work is in flight"),
-            (Pane { own_timer: true, ..resting() }, "it waits on its own timer"),
-            (Pane { idle_for: Duration::from_secs(59), ..resting() }, "it wrote within the last minute"),
-            (Pane { since_last: Some(Duration::from_secs(1799)), ..resting() }, "it was moved within the half hour"),
-            (Pane { host_load: Some(22.5), ..resting() }, "the machine is overloaded"),
-            (Pane { helper_bound: true, ..resting() }, "it is a helper or helpers work for it"),
-        ];
-        for (pane, why) in cases {
-            assert_eq!(not_now(&pane).map(Veto::phrase), Some(why));
-        }
-        assert_eq!(not_now(&Pane { since_last: Some(COOLDOWN), ..resting() }), None);
-        assert_eq!(not_now(&Pane { host_load: None, ..resting() }), None, "no answer is not busy");
+    fn rebalance_overloaded_is_the_host_s_busy_load() {
+        assert_eq!(not_now(&Pane { host_load: Some(marspot::host_load::BUSY + 0.5), ..resting() }), Some(Veto::Overloaded));
+        assert_eq!(not_now(&Pane { host_load: Some(marspot::host_load::BUSY), ..resting() }), None);
     }
 
     #[test]

@@ -17,36 +17,15 @@ use std::sync::Arc;
 
 use marspot_term::lx_info;
 
-use super::quota::{self, Room};
+use super::quota::Room;
 
-/// What is left of the week, or of the pane's model cap, when the
-/// session is told. The feed counts in whole percent, so this is the
-/// last step before full.
-const LAST_OF_WEEK: f64 = 0.01;
-/// The same step before the five-hour window counts as spent.
-const LAST_OF_FIVE_HOURS: f64 = 1.0 - quota::FIVE_HOUR_SPENT + 0.01;
-/// The feed's figures are two-decimal fractions; `1.0 - 0.99` is a hair
-/// over `0.01`.
-const EPS: f64 = 1e-9;
 /// The feed gives a week's renewal to the second, and two reads of one
 /// week can differ by that second: 23:59:59 one time, 00:00:00 the
 /// next. Weeks renew seven days apart, so renewals within a day of each
 /// other are the same week.
 const SAME_WEEK: u64 = 86_400;
 
-/// Is this account, for a pane on `model`, one step from refusing it?
-pub(in crate::plugins) fn nearly_out(room: &Room, model: Option<&str>) -> bool {
-    if room.refused_for(model) {
-        return false;
-    }
-    match room {
-        Room::Known { .. } => {
-            let (week, five_hours) = room.headroom_for(model);
-            week.is_some_and(|w| w <= LAST_OF_WEEK + EPS) || five_hours <= LAST_OF_FIVE_HOURS + EPS
-        }
-        Room::Unknown => false,
-    }
-}
+pub(in crate::plugins) use marspot_agent::sched::drive::burn::nearly_out;
 
 /// One warning, for one pane, about one account's week.
 pub(in crate::plugins) struct Sent {

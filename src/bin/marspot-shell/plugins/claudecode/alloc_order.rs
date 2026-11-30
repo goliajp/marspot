@@ -10,21 +10,14 @@ use marspot::settings::Rebalance;
 
 use super::allocation_exec;
 use super::allocation_view::View;
-use super::rebalance::{Pane, Veto};
 use super::*;
 
-/// What holds an order back, given the pane as the main thread reads
-/// it now; `refused`: the target refused the pane since the feed.  A
-/// turn, background work, a timer, the user's presence and the
-/// machine's load do not: the session was told a minute before.
-pub(super) fn order_veto(pane: &Pane, refused: bool) -> Option<Veto> {
-    [(pane.move_in_flight, Veto::MoveOnItsWay), (refused, Veto::RefusedThere)].into_iter().find_map(|(on, v)| on.then_some(v))
-}
+pub(super) use marspot_agent::sched::drive::gate::order_veto;
 
 /// Today's rule still moves panes to save lapsing quota: the planner's
 /// executor is not acting, or switching is not set to live.
 pub(super) fn waste_is_today_s(plan_live: bool, mode: Rebalance) -> bool {
-    !(plan_live && mode == Rebalance::Live)
+    marspot_agent::sched::drive::gate::waste_is_today_s(plan_live, mode == Rebalance::Live)
 }
 
 impl ClaudecodePlugin {

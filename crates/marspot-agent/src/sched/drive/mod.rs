@@ -10,17 +10,23 @@
 //! the plan has to know of the executor's notices.  `refusals` keeps the
 //! refusals a plan is judged by.  `today` is today's rule as a pass
 //! drives it.  `input` assembles level 2's input from a scan's pane
-//! rows.  `clock` holds the windows the shell assembles the planner's
+//! rows.  `burn` is how fast each account's windows fill and how long
+//! one lasts at that speed; `leave` who leaves an account running short
+//! and where to; `gate` what holds a resting move or a timed order back.
+//! `clock` holds the windows the shell assembles the planner's
 //! input with and when that input next flips with the clock alone.
 //! `frames` drives the planner over recorded inputs every few seconds
 //! and only at events and `due`, to compare the two.  Nothing here
 //! reads a file, starts a thread or keeps a clock: a caller passes the
 //! time in, and asks `due` when it next has to.
 
+pub mod burn;
 pub mod classes;
 pub mod clock;
 pub mod frames;
+pub mod gate;
 pub mod input;
+pub mod leave;
 pub mod notices;
 pub mod planner;
 pub mod refusals;

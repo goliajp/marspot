@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use super::*;
+use super::super::rebalance::{Pane, Veto};
 
 fn resting() -> Pane {
     Pane {

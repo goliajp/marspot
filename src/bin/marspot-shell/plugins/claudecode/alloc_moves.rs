@@ -119,11 +119,7 @@ impl ClaudecodePlugin {
         // a renewal knowing that account will not last, so this check
         // would hold every one of them
         let short_there = why != Why::UOut && plan.lasts(target, p.model, plan.speed_of(sid)) < leave_early::TARGET_H;
-        let held = rebalance::not_now(&pane)
-            // waiting for the user while the screen still moves
-            .map(|v| if v == Veto::Working && rest.is_some() { Veto::ScreenBusy } else { v })
-            .or(short_there.then_some(Veto::ShortThere))
-            .or((p.already_moved_one && !dry).then_some(Veto::AnotherMoved));
+        let held = marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, p.already_moved_one && !dry);
         let word = why.word();
         let line = match held {
             Some(v) => format!("sid={sid} P{from} → P{target} ({word}) waits: {}", v.phrase()),
