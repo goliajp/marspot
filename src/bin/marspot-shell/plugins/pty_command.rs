@@ -246,11 +246,13 @@ fn text(line: &mut String, t: &str) {
         line.push('\'');
         return;
     }
+    // a quote and a `!` as hex: bash 3.2 expands history inside $'...'
     line.push_str("$'");
     for ch in t.chars() {
         match ch {
             '\\' => line.push_str("\\\\"),
-            '\'' => line.push_str("\\'"),
+            '\'' => line.push_str("\\x27"),
+            '!' => line.push_str("\\x21"),
             '\n' => line.push_str("\\n"),
             '\t' => line.push_str("\\t"),
             '\r' => line.push_str("\\r"),

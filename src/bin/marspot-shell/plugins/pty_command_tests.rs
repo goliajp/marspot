@@ -361,12 +361,13 @@ fn nothing_is_pasted_once_the_awaited_program_has_exited() {
 }
 
 /// A text argument holding a newline, a tab, a single quote, a
-/// backslash and a `$` reaches the program exactly as given, typed into
-/// zsh and into bash at their prompts.
+/// backslash, a `$` and history's `!` reaches the program exactly as
+/// given, typed into zsh and into bash (3.2 on macOS) at their prompts.
 #[test]
 fn a_text_argument_reaches_the_program_whole_in_zsh_and_bash() {
-    let value = "line one\nline\ttwo: it's \\ $HOME `x`";
-    for (program, args) in [("/bin/zsh", &["-f", "-i"][..]), ("/bin/bash", &["--norc", "--noprofile", "-i"][..])] {
+    let values = ["line one\nline\ttwo: it's \\ $HOME `x` !! !$ wow!", "no newline: it's !! !-1 here!"];
+    let shells = [("/bin/zsh", &["-f", "-i"][..]), ("/bin/bash", &["--norc", "--noprofile", "-i"][..])];
+    for ((program, args), value) in shells.into_iter().flat_map(|s| values.map(move |v| (s, v))) {
         let tmp = marspot_term::test_env::sandbox_state_dir();
         let out = tmp.path().join("argv.txt");
         let shell = Shell::spawn(program, args, tmp.path());

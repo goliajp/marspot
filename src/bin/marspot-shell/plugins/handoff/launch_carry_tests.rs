@@ -142,7 +142,7 @@ fn a_value_with_a_newline_a_tab_or_a_quote_is_kept_whole_and_typed_whole() {
     let line = append(PtyCommand::new("claude"), &for_start(Some(52), Agent::Claude, None).words()).to_bytes().expect("a line");
     assert_eq!(
         String::from_utf8(line).unwrap(),
-        "claude --append-system-prompt $'be brief.\\nsay little,\\tit\\'s \\\\ fine' --add-dir '/Users/x/Dora'\\''s notes'\r",
+        "claude --append-system-prompt $'be brief.\\nsay little,\\tit\\x27s \\\\ fine' --add-dir '/Users/x/Dora'\\''s notes'\r",
     );
 }
 
