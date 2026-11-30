@@ -212,6 +212,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "marspot-embed"
+version = "0.1.0"
+dependencies = [
+ "marspot-adapters",
+ "marspot-agent",
+ "marspot-json",
+ "marspot-linkify",
+ "marspot-peer",
+ "marspot-sort",
+ "marspot-sys",
+ "marspot-term",
+]
+
+[[package]]
 name = "marspot-json"
 version = "0.1.0"
 
