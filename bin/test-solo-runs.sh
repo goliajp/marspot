@@ -30,6 +30,7 @@
 # and scp are stand-ins that run the runner's commands here with /tmp/
 # moved into a scratch directory, and bench-lock a stand-in that only
 # writes down how it was asked.  No app is launched.
+# e2e-no-window: drives the fresh-install and release-update runners against local stand-ins of ssh and bench-lock; launches no app
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

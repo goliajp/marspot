@@ -27,6 +27,7 @@
 #              (bin/_test-run-end-cases.sh)
 #
 # Local, a few seconds; reads no live database and launches no app.
+# e2e-no-window: checks registration and leftover logic over saved inputs and stand-in processes; builds and launches no app
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
