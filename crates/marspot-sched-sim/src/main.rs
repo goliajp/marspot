@@ -50,7 +50,7 @@ fn usage() -> ! {
     eprintln!("usage: sched-sim fit|gen|gen-check <trace> ...");
     eprintln!("usage: sched-sim calibrate <trace> [--to <unix>]");
     eprintln!("usage: sched-sim rules <events> [--from <unix>] [--to <unix>]");
-    eprintln!("usage: sched-sim run --policy today|planner (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--dense]");
+    eprintln!("usage: sched-sim run --policy today|planner (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense]");
     eprintln!("usage: sched-sim collect --out <dir> [--state <dir>] [--claude <projects dir>]... [--codex <sessions dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]");
     std::process::exit(2)
 }
