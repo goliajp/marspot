@@ -132,7 +132,7 @@ impl Plan {
         o.push_str(&panes.join(","));
         let route = |c: usize| {
             let mut v: Vec<&Account> = input.accounts.iter().filter(|a| a.q.open && !a.q.stale && if c == 0 { a.q.phi() > 0.0 } else { a.q.r > 0.0 }).collect();
-            v.sort_by(|x, y| y.spare.total_cmp(&x.spare).then(x.q.id.cmp(&y.q.id)));
+            marspot_sort::by(&mut v, |x, y| y.spare.total_cmp(&x.spare).then(x.q.id.cmp(&y.q.id)));
             v.iter().take(STATUS_ACCOUNTS).map(|a| a.q.id.to_string()).collect::<Vec<_>>().join(",")
         };
         let _ = write!(o, "],\"routing\":{{\"restricted\":[{}],\"plain\":[{}]}},\"claims\":[", route(0), route(1));

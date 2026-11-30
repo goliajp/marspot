@@ -61,7 +61,7 @@ pub fn plan(accounts: &[Quant], b_f: f64, b_n: f64, kappa: Option<f64>) -> Plan 
 /// Indices of the accounts that pass `keep`, earliest `key` first.
 fn by_renewal(accounts: &[Quant], keep: impl Fn(usize) -> bool, key: impl Fn(&Quant) -> f64) -> Vec<usize> {
     let mut order: Vec<usize> = (0..accounts.len()).filter(|&i| keep(i)).collect();
-    order.sort_by(|&a, &b| key(&accounts[a]).total_cmp(&key(&accounts[b])).then(accounts[a].id.cmp(&accounts[b].id)));
+    marspot_sort::by(&mut order, |&a, &b| key(&accounts[a]).total_cmp(&key(&accounts[b])).then(accounts[a].id.cmp(&accounts[b].id)));
     order
 }
 
@@ -88,7 +88,7 @@ fn restricted_pass(accounts: &[Quant], b_f: f64, kappa: Option<f64>) -> (Vec<f64
     let mut unassigned = 0.0;
     for h in 0..HORIZON_H {
         let mut order: Vec<usize> = (0..n).filter(|&i| s[i].f.min(s[i].r) > EPS).collect();
-        order.sort_by(|&a, &b| s[a].tf.total_cmp(&s[b].tf).then(accounts[a].id.cmp(&accounts[b].id)));
+        marspot_sort::by(&mut order, |&a, &b| s[a].tf.total_cmp(&s[b].tf).then(accounts[a].id.cmp(&accounts[b].id)));
         let mut need = b_f;
         for i in order {
             if need <= 1e-12 {

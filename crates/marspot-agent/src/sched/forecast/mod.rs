@@ -99,7 +99,7 @@ pub fn build(f: &Facts, now: i64, live: &[u64]) -> Forecast {
     let clean_fleet = rests::fleet_clean_rate(f);
     let bg_fleet = rests::fleet_background(f);
     let mut sids: Vec<u64> = live.to_vec();
-    sids.sort_unstable();
+    marspot_sort::all(&mut sids);
     sids.dedup();
     let panes = sids
         .into_iter()

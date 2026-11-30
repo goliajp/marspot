@@ -90,7 +90,7 @@ fn units(supply: &[Supply], pick: impl Fn(&Supply) -> bool) -> Vec<Unit> {
             std::iter::repeat_n(u, s.left as usize)
         })
         .collect();
-    out.sort_by(|a, b| a.ends_h.total_cmp(&b.ends_h));
+    marspot_sort::by(&mut out, |a, b| a.ends_h.total_cmp(&b.ends_h));
     out.truncate(MAX_UNITS);
     out
 }
@@ -129,7 +129,7 @@ pub fn with_supply(q: &Quant, load: &Load, window_full: f64, supply: &[Supply]) 
     for u in &mut window_units {
         u.moves_week = false;
     }
-    window_units.sort_by(|a, b| a.ends_h.total_cmp(&b.ends_h));
+    marspot_sort::by(&mut window_units, |a, b| a.ends_h.total_cmp(&b.ends_h));
     window_units.truncate(MAX_UNITS);
     let refills: Vec<f64> = week.iter().flatten().map(|w| w.at).collect();
     let mut cuts: Vec<(f64, f64)> = Vec::with_capacity(window_units.len());

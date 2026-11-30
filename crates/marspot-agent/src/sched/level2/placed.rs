@@ -67,7 +67,7 @@ impl Placed {
             self.events.extend(sc.hops().iter().map(|h| (h.at, k, h.to)));
         }
         // stable: within a segment, panes in input order
-        self.events.sort_by_key(|e| e.0);
+        marspot_sort::by_key(&mut self.events, |e| e.0);
         self.next = 0;
     }
 

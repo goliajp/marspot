@@ -144,7 +144,7 @@ impl Routing {
         // (a window point does all a week point does, so it is never worth
         // less), then the one that lapses first, as level 1 draws it, then
         // the longest stay, then the most room left
-        v.sort_by(|a, b| {
+        marspot_sort::by(&mut v, |a, b| {
             a.0.cmp(&b.0)
                 .then(a.1.takes_window.cmp(&b.1.takes_window))
                 .then(a.2.renews(m.class).total_cmp(&b.2.renews(m.class)))

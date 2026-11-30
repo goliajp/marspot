@@ -235,7 +235,7 @@ impl Routing {
             Class::Plain => u8::from(!r.plain_only),
             Class::Restricted => 0,
         };
-        v.sort_by(|a, b| {
+        marspot_sort::by(&mut v, |a, b| {
             (tier(a), !lapses(a))
                 .cmp(&(tier(b), !lapses(b)))
                 .then_with(|| if lapses(a) { a.renews(class).total_cmp(&b.renews(class)) } else { b.lasts(class).total_cmp(&a.lasts(class)) })

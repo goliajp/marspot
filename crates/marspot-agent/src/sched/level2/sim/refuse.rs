@@ -31,7 +31,7 @@ impl Sim {
                 due.extend(self.at.panes[j].iter().copied().filter(|&k| c.input.panes[k].restricted));
             }
         }
-        due.sort_unstable();
+        marspot_sort::all(&mut due);
         due
     }
 

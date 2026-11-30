@@ -26,7 +26,7 @@ pub(super) fn fit(e: &mut Eval, over: Vec<Sched>, mode: Mode) -> (Vec<Sched>, Mo
         gains.push(((e.cost(&t).money - base) / counted as f64, p));
     }
     e.mark(Stage::Fit);
-    gains.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    marspot_sort::by(&mut gains, |a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     let mut trimmed = over;
     let mut charge = 0.0_f64;
     for (g, p) in gains {

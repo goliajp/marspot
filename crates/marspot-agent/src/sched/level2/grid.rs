@@ -157,7 +157,7 @@ impl Grid {
         // uses the rest up just by then
         let mean = pane_level.iter().sum::<f64>() / pane_level.len().max(1) as f64;
         cuts.extend((0..input.accounts.len()).filter_map(|k| drain_at(input, &level_load, k, mean)).filter(|t| *t > 0.0));
-        cuts.sort_by(f64::total_cmp);
+        marspot_sort::by(&mut cuts, f64::total_cmp);
         cuts.dedup_by(|b, a| *b - *a < SAME_H);
         let first = input.panes.iter().map(|p| cut_at(&cuts, p.earliest_h.max(0.0)).unwrap_or(cuts.len() - 1)).collect();
         let renews = input.accounts.iter().map(|a| (a.q.t > 0.0).then(|| cut_at(&cuts, a.q.t)).flatten()).collect();

@@ -78,7 +78,7 @@ pub(in super::super) fn fixture() -> Fx {
             _ => panic!("unknown fixture line {line}"),
         }
     }
-    fx.events.sort_by_key(|(at, _)| *at);
+    marspot_sort::by_key(&mut fx.events, |(at, _)| *at);
     fx.bounds_from = fx.events.iter().find(|e| matches!(e.1, Ev::Boundary(..))).map_or(i64::MAX, |e| e.0);
     fx
 }

@@ -76,7 +76,7 @@ impl Grid {
         cuts.extend(items.iter().flat_map(|i| [i.from, i.to]));
         cuts.extend(closures.iter().flat_map(|c| [c.from_h, c.to_h]));
         cuts.retain(|c| (0.0..=H1).contains(c));
-        cuts.sort_by(f64::total_cmp);
+        marspot_sort::by(&mut cuts, f64::total_cmp);
         cuts.dedup_by(|b, a| *b - *a < SAME_H);
         let segs = cuts.len() - 1;
         let mut usable = vec![false; segs * items.len()];

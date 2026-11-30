@@ -30,7 +30,7 @@ const RANK_STALL: f64 = 0.004;
 /// without staying; at most `keep`.
 pub(super) fn proposals(input: &Input, g: &Grid, sim: &Sim, deadline: &[f64], p: usize, keep: usize) -> Vec<(f64, Sched)> {
     let mut all: Vec<(f64, Sched)> = candidates(input, g, p).into_iter().filter(|s| allowed(input, g, deadline, p, s)).map(|s| (score(input, g, sim, deadline, p, &s), s)).collect();
-    all.sort_by(|a, b| a.0.total_cmp(&b.0).then(key(input, &a.1).cmp(&key(input, &b.1))));
+    marspot_sort::by(&mut all, |a, b| a.0.total_cmp(&b.0).then(key(input, &a.1).cmp(&key(input, &b.1))));
     all.truncate(keep);
     all
 }

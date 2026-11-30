@@ -198,6 +198,7 @@ name = "marspot-agent"
 version = "0.1.0"
 dependencies = [
  "marspot-json",
+ "marspot-sort",
 ]
 
 [[package]]

@@ -77,7 +77,7 @@ impl Sample {
 }
 
 fn median(mut v: Vec<u64>) -> u64 {
-    v.sort_unstable();
+    marspot_sort::all(&mut v);
     v[v.len() / 2]
 }
 
