@@ -1,5 +1,6 @@
 #!/bin/bash
-# bin/_run-leftovers.sh [--alive FILE] PREFIX... — on the runner, after a
+# bin/_run-leftovers.sh [--alive FILE] [--before DIR] [--lock-pid N] PREFIX...
+# — on the runner, after a
 # run that started a Marspot.app of its own outside the window suites
 # (bin/test-fresh-install.sh, bin/test-release-update.sh) stopped it,
 # unregistered its bundles and deleted its directory: did anything of it
@@ -7,8 +8,10 @@
 #
 #   - lsappinfo lists no app under a PREFIX (bin/_ls-leftovers.sh); a record
 #     goes a moment after its process, so it is given ten seconds
-#   - LaunchServices has no bundle registered under our /tmp prefixes or a
-#     PREFIX (bin/_e2e_lsreg.py)
+#   - LaunchServices has no bundle registered under a PREFIX, nor under
+#     our other /tmp prefixes while no other job held the lock (N is the
+#     run's own hold); one registered when the run began (DIR/lsreg.txt,
+#     DIR/status.txt the lock then) is info (bin/_e2e_lsreg.py)
 #   - the Dock keeps no tile, in its kept or its recent list, of an app
 #     under them
 #   - FILE (bin/_stop-pids.sh's output) names nothing still running
@@ -16,19 +19,21 @@
 # Prints the findings as `left:` and `unread:` lines and last clean=0
 # (nothing left), 1 (something left) or 2 (could not read); the exit
 # status is the same number.  E2E_CLEAN_INPUTS=DIR reads lsappinfo.txt,
-# lsreg.txt, persistent.txt, recent.txt and alive.txt from DIR instead
-# (a missing file is a source that could not be read; alive.txt, one not
-# asked for).
+# lsreg.txt, persistent.txt, recent.txt, alive.txt, status.txt and
+# before/ from DIR instead (a missing file is a source that could not be
+# read; alive.txt, one not asked for).
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=bin/_lsregister.sh
 source "$here/_lsregister.sh"
 alive=""
-if [[ ${1:-} == --alive && $# -ge 2 ]]; then
-  alive=$2
+before=""
+lock_pid=""
+while [[ $# -ge 2 ]]; do
+  case $1 in --alive) alive=$2 ;; --before) before=$2 ;; --lock-pid) lock_pid=$2 ;; *) break ;; esac
   shift 2
-fi
-(($# > 0)) || { echo "usage: $0 [--alive FILE] PREFIX..." >&2; exit 2; }
+done
+(($# > 0)) || { echo "usage: $0 [--alive FILE] [--before DIR] [--lock-pid N] PREFIX..." >&2; exit 2; }
 
 w="$(mktemp -d)"
 trap 'rm -rf "${w:?}"' EXIT
@@ -59,4 +64,11 @@ grab lsreg.txt ls_dump
 grab persistent.txt dock_key persistent-apps
 grab recent.txt dock_key recent-apps
 [[ -z $alive ]] || grab alive.txt cat "$alive"
-/usr/bin/python3 "$here/_run-leftovers.py" "$w" "$lrc" "$lout" "$@"
+grab status.txt /usr/local/bin/bench-lock status
+mkdir -p "$w/before"
+if [[ -n ${E2E_CLEAN_INPUTS:-} ]]; then
+  [[ ! -d $E2E_CLEAN_INPUTS/before ]] || cp "$E2E_CLEAN_INPUTS"/before/* "$w/before/" 2>/dev/null
+elif [[ -n $before ]]; then
+  cp "$before"/lsreg.txt "$before"/status.txt "$w/before/" 2>/dev/null
+fi
+/usr/bin/python3 "$here/_run-leftovers.py" "$w" "$lrc" "$lout" "$lock_pid" "$@"

@@ -8,7 +8,8 @@
 #       index the Dock puts a new tile at, and the Dock's pid, a second
 #       after the Dock logged the probe's tile removed; then the
 #       Foreground record count, the Dock's kept and recent tiles, the
-#       marspot records already listed, the other holders of the lock
+#       marspot records already listed, the bundles LaunchServices has
+#       registered, the other holders of the lock
 #       and this holder's command (N is this suite's holder) and the start
 #       time, written to BEFORE.  Also proves the Dock and tccd log
 #       queries still match anything (24 h back); a positive answer is
@@ -34,8 +35,10 @@
 #         there before (or --known)
 #       - bin/_ls-leftovers.sh finds nothing under the PREFIXes
 #       - tccd logged no request from a marspot build or msp- scratch
-#       - LaunchServices has no bundle registered under our /tmp prefixes
-#         (marspot-, msp-e2e) or the PREFIXes (bin/_e2e_lsreg.py)
+#       - LaunchServices has no bundle registered under the PREFIXes, nor
+#         under our other /tmp prefixes (marspot-, msp-e2e) in a window
+#         alone; one registered before the suite (BEFORE has the list) is
+#         info (bin/_e2e_lsreg.py)
 #       - no pid that FILE (the stop's stderr, bin/kill-sandbox-marspot.sh)
 #         names as still running after its wait is running now
 #       When another job held the lock at any time in the suite, only the
@@ -153,6 +156,9 @@ if [[ $mode == snap ]]; then
   # first: the probe's record is gone from the state read after it
   grab probe-start.txt start_probe
   grab_state
+  # shellcheck source=bin/_lsregister.sh
+  source "$here/_lsregister.sh"
+  grab lsreg.txt ls_dump
   grab status.txt /usr/local/bin/bench-lock status
   cached=""
   if [[ -n $live && -f $live ]] && grep -qx dock_live=1 "$live" && grep -qx tcc_live=1 "$live"; then

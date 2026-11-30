@@ -10,7 +10,8 @@
 # it, stays registered after its directory is deleted, and nothing ever
 # removes the record: every run that does not unregister its copies leaves
 # one more.  A prefix is a path prefix (/tmp/msp-e2e-12-3 covers
-# /tmp/msp-e2e-12-3-lander/X.app); /tmp and /private/tmp are one.  `drop`
+# /tmp/msp-e2e-12-3-lander/X.app, not /tmp/msp-e2e-12-30); /tmp and
+# /private/tmp are one.  `drop`
 # unregisters every .app found on disk under the prefixes, then every
 # path the database still lists under them, those already deleted too
 # (`lsregister -u` takes a path that is gone).  Both print one path per
@@ -40,11 +41,20 @@ ls_u() {
   "$LSREGISTER" -u "$1" >/dev/null 2>&1
 }
 
-# of the paths on stdin, those under one of the prefixes
+# of the paths on stdin, those under one of the prefixes: a prefix that
+# does not end in - / or . ends where the path does or at one of those
+# (/tmp/msp-e2e-7-3 covers -7-3-lander, not -7-30)
 ls_under() {
   awk 'BEGIN { for (i = 1; i < ARGC; i++) { p[i] = ARGV[i]; sub(/^\/private\//, "/", p[i]) }; n = ARGC - 1; ARGC = 1 }
-    { q = $0; sub(/^\/private\//, "/", q); for (i = 1; i <= n; i++) if (index(q, p[i]) == 1) { print; next } }' "$@"
+    { q = $0; sub(/^\/private\//, "/", q)
+      for (i = 1; i <= n; i++) {
+        if (index(q, p[i]) != 1) continue
+        c = substr(q, length(p[i]) + 1, 1)
+        if (p[i] ~ /[-\/.]$/ || c == "" || c ~ /[-\/.]/) { print; next } } }' "$@"
 }
+
+# PATH is under PREFIX, as ls_under has it
+ls_is_under() { printf '%s\n' "$1" | ls_under "$2" | grep -q .; }
 
 ls_registered() {
   local all hits
@@ -61,7 +71,7 @@ ls_drop() {
   local p d app
   for p in "$@"; do
     for d in "$p"*; do
-      [[ -d $d ]] || continue
+      [[ -d $d ]] && ls_is_under "$d" "$p" || continue
       while IFS= read -r -d '' app; do
         ls_u "$app"
       done < <(find "$d" -name '*.app' -type d -prune -print0 2>/dev/null)

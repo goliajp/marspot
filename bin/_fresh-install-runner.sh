@@ -37,12 +37,14 @@ ours() {
 # by the registry: launchd starts a pane's shell, so it is not its session's child
 pane_shells() { sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$STATE"/sessions/*/entry.toml 2>/dev/null; }
 
+# the app and the sampler are recorded as they start
+# (run_note) and stopped by that record; a second signal does not cut
+# the cleanup short
 cleanup() {
-  local rc=$?
+  local rc=$?; trap '' TERM INT HUP
   trap - EXIT
-  [ -n "${SAMPLER_PID:-}" ] && kill "$SAMPLER_PID" 2>/dev/null
   # shellcheck disable=SC2046 # pids
-  run_stop ${SHELL_PID:-} ${PROBE_PID:-} $(pane_shells)
+  run_stop $(pane_shells)
   hdiutil detach "$MNT" -quiet 2>/dev/null
   "$TOOLS/_lsregister.sh" drop "$FRESH" "$REAL" >/dev/null
   rm -rf "${FRESH:?}" "${DMG:?}"
@@ -140,6 +142,8 @@ sample_agents &
 SAMPLER_PID=$!
 # no "Terminated" notice when it is stopped below
 disown "$SAMPLER_PID"
+run_note "$SAMPLER_PID" bash
+# waited for here, so never among the pids the stop is given
 env -i HOME="$FRESH" "$FRESH/probe/codex" 2 &
 PROBE_PID=$!
 wait $PROBE_PID
@@ -169,6 +173,7 @@ env -i HOME="$FRESH" USER="$(id -un)" LOGNAME="$(id -un)" SHELL="$FRESH/pane-she
   PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$FRESH/tmp" LANG=en_US.UTF-8 "$EXTRA" ${SEAM[@]+"${SEAM[@]}"} \
   "$APP/Contents/MacOS/marspot-shell" >"$FRESH/stdout.log" 2>&1 &
 SHELL_PID=$!
+run_note "$SHELL_PID" marspot-shell
 echo "$SHELL_PID" > "$FRESH/roots"
 
 echo "==> before anyone answers"
@@ -270,8 +275,7 @@ check "profiles skill in the claude config" test -x "$CLAUDE_CONFIG/skills/marsp
 check "codex has the peer server" grep -q 'mcp_servers.marspot' "$FRESH/.codex/config.toml"
 check "no panic" no_panic
 check "no ERROR lines" no_errors
-kill "$SAMPLER_PID" 2>/dev/null
-SAMPLER_PID=""
+run_kill "$SAMPLER_PID"
 samples="$(grep -c '^tick$' "$FRESH/agents.seen")"
 probe_seen() { grep -q "^$PROBE_PID .*/probe/codex 2$" "$FRESH/agents.seen"; }
 grep -v -e '^tick$' -e "^$PROBE_PID " "$FRESH/agents.seen" | sort -u > "$FRESH/agents.bad"

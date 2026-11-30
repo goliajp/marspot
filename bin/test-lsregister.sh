@@ -4,20 +4,25 @@
 # inputs and stand-in processes:
 #
 #   lsreg    : bin/_lsregister.sh lists the bundles registered under a
-#              prefix (/tmp and /private/tmp as one), says an unread
-#              database, and drop unregisters what is on disk under the
-#              prefix and what the database lists there though deleted
+#              prefix (/tmp and /private/tmp as one; -7-3 is not -7-30),
+#              says an unread database, and drop unregisters what is on
+#              disk under the prefix and what the database lists there
+#              though deleted
 #   suite    : the in-lock check of a window suite (bin/_e2e-suite-clean.sh)
-#              reports a registration under our /tmp prefixes as left,
-#              whoever's run made it, another project's /tmp not; an unread
-#              database is unread; a pid the stop named that still runs is
-#              left
+#              reports a new registration under the run's prefixes as left,
+#              under our other /tmp prefixes as left alone and info in a
+#              shared window, one listed before the suite as info, another
+#              project's /tmp not; an unread database or before list is
+#              unread; a pid the stop named that still runs is left
 #   run      : the end check of a fresh install or release update
 #              (bin/_run-leftovers.sh): a registration, an app record, a kept
 #              or a recent Dock tile of ours, a process still running are
-#              left; an unread tile list is unread
+#              left; another run's registration is left alone, info beside
+#              another holder or when listed at the start, unread with the
+#              lock unread; an unread tile list is unread
 #   stop     : bin/_stop-pids.sh stops what it was given, a process that
-#              ignores TERM too, and says nothing is left
+#              ignores TERM too, and says nothing is left; a noted pid whose
+#              start time and command changed is not signalled
 #
 # Local, a few seconds; reads no live database and launches no app.
 set -euo pipefail
@@ -48,21 +53,23 @@ D="$T/dump"
 rc=0
 out="$(E2E_LSREG_DUMP="$D" "$ROOT/bin/_lsregister.sh" list /tmp/msp-e2e-7-3)" || rc=$?
 check "list: exit 1 with what is under the prefix (got $rc)" test "$rc" -eq 1
-check "list: both of the suite's, and the prefix's sibling run 7-30 too" test "$(grep -c . <<<"$out")" -eq 3
+check "list: both of the suite's" test "$(grep -c . <<<"$out")" -eq 2
+check "list: not the sibling run 7-30" not grep -q 7-30 <<<"$out"
 check "list: another project's /tmp is not under it" not grep -q mailrs <<<"$out"
 : >"$T/empty"
 rc=0
 E2E_LSREG_DUMP="$T/empty" "$ROOT/bin/_lsregister.sh" list /tmp/msp-e2e-7- 2>/dev/null || rc=$?
 check "list: an empty database is unread, exit 2 (got $rc)" test "$rc" -eq 2
 # on disk: a bundle copied there; in the database only: one already deleted
-mkdir -p "$T/disk/run-1/Applications/Copied.app/Contents" "$T/disk/run-1-x/Deleted.app.not"
-{ entry /Applications/Safari.app; entry "$T/disk/run-1/Applications/Copied.app"; entry "$T/disk/run-1-gone/Gone.app"; } >"$D"
+mkdir -p "$T/disk/run-1/Applications/Copied.app/Contents" "$T/disk/run-1-x/Deleted.app.not" "$T/disk/run-10/Sibling.app"
+{ entry /Applications/Safari.app; entry "$T/disk/run-1/Applications/Copied.app"; entry "$T/disk/run-1-gone/Gone.app"
+  entry "$T/disk/run-10/Sibling.app"; } >"$D"
 rc=0
 E2E_LSREG_DUMP="$D" "$ROOT/bin/_lsregister.sh" drop "$T/disk/run-1" >/dev/null || rc=$?
 check "drop: exit 0, nothing left under the prefix (got $rc)" test "$rc" -eq 0
 check "drop: the bundle on disk was unregistered" grep -qx "$T/disk/run-1/Applications/Copied.app" "$D.u"
 check "drop: the one only in the database too" grep -qx "$T/disk/run-1-gone/Gone.app" "$D.u"
-check "drop: nothing else" test "$(grep -c . "$D.u")" -eq 2
+check "drop: nothing else, the sibling run-10 neither on disk nor in the database" test "$(grep -c . "$D.u")" -eq 2
 check "drop: the rest of the database is as it was" grep -q /Applications/Safari.app "$D"
 
 # shellcheck source=bin/_e2e-suite-clean-fixtures.sh
@@ -73,6 +80,21 @@ expect clean 0 "window: alone"
 base lsreg-ours
 printf '%s\n' /System/Library/CoreServices/Finder.app /private/tmp/msp-e2e-9-19/Fake.app >"$T/lsreg-ours/in/lsreg.txt"
 expect lsreg-ours 1 "left: registration: /private/tmp/msp-e2e-9-19/Fake.app"
+fgcase lsreg-shared "${MADPDF[@]}"
+cp "$T/lsreg-ours/in/lsreg.txt" "$T/lsreg-shared/in/lsreg.txt"
+{ printf '%s\n' "$DOCK"; } >"$T/lsreg-shared/in/lsappinfo.txt"
+expect lsreg-shared 0 "info: registration of another run: /private/tmp/msp-e2e-9-19/Fake.app"
+base lsreg-was
+cp "$T/lsreg-ours/in/lsreg.txt" "$T/lsreg-was/in/lsreg.txt"
+sed -i '' 's|^lsreg=.*|lsreg=["/System/Library/CoreServices/Finder.app", "/tmp/msp-e2e-9-19/Fake.app"]|' "$T/lsreg-was/before"
+expect lsreg-was 0 "info: registration from before the run: /private/tmp/msp-e2e-9-19/Fake.app"
+base lsreg-mine-shared
+printf '%s\n' "$ME" "$SOMEONE" >"$T/lsreg-mine-shared/in/status.txt"
+echo /private/tmp/msp-e2e-1-1-lander/Marspot.app >>"$T/lsreg-mine-shared/in/lsreg.txt"
+expect lsreg-mine-shared 1 "left: registration: /private/tmp/msp-e2e-1-1-lander/Marspot.app"
+base lsreg-no-before
+sed -i '' '/^lsreg=/d' "$T/lsreg-no-before/before"
+expect lsreg-no-before 2 "unread: lsregister: the registrations before the run were not read"
 base lsreg-fresh
 echo /private/tmp/marspot-fresh-1-2.AbC/Applications/Marspot.app >>"$T/lsreg-fresh/in/lsreg.txt"
 expect lsreg-fresh 1 "left: registration: /private/tmp/marspot-fresh-1-2.AbC/Applications/Marspot.app"
@@ -97,7 +119,8 @@ echo "run: the end check of a fresh install or a release update"
 run() {
   local name=$1 want=$2 d="$T/run-$1" got=0 ok=1 l
   shift 2
-  E2E_CLEAN_INPUTS="$d/in" "$ROOT/bin/_run-leftovers.sh" --alive /nonexistent "/tmp/marspot-relupd-5-6/" >"$d/out" 2>&1 || got=$?
+  E2E_CLEAN_INPUTS="$d/in" "$ROOT/bin/_run-leftovers.sh" --alive /nonexistent --lock-pid 4000 "/tmp/marspot-relupd-5-6/" \
+    >"$d/out" 2>&1 || got=$?
   [[ $got == "$want" && $(tail -1 "$d/out") == "clean=$want" ]] || ok=0
   for l; do grep -qF -- "$l" "$d/out" || ok=0; done
   if ((ok)); then echo "  ok    $name (clean=$got)"; else
@@ -110,6 +133,9 @@ runbase() {
   printf '%s\n' /System/Library/CoreServices/Finder.app /private/tmp/other-project-1/X.app >"$d/in/lsreg.txt"
   tiles A B >"$d/in/persistent.txt"
   tiles C >"$d/in/recent.txt"
+  printf '%s\n' "$ME" >"$d/in/status.txt"
+  mkdir -p "$d/in/before"
+  cp "$d/in/lsreg.txt" "$d/in/status.txt" "$d/in/before/"
 }
 OURS_APP=/private/tmp/marspot-relupd-5-6/home/Applications/Marspot.app
 runbase clean
@@ -117,6 +143,21 @@ run clean 0
 runbase reg
 echo "$OURS_APP" >>"$T/run-reg/in/lsreg.txt"
 run reg 1 "left: registration: $OURS_APP"
+OTHER_RUN=/private/tmp/marspot-fresh-8-9.XyZ/Applications/Marspot.app
+runbase other-alone
+echo "$OTHER_RUN" >>"$T/run-other-alone/in/lsreg.txt"
+run other-alone 1 "window: alone" "left: registration: $OTHER_RUN"
+runbase other-shared
+echo "$OTHER_RUN" >>"$T/run-other-shared/in/lsreg.txt"
+printf '%s\n' "$ME" "$SOMEONE" >"$T/run-other-shared/in/status.txt"
+run other-shared 0 "window: shared" "info: registration of another run: $OTHER_RUN"
+runbase other-was
+echo "$OTHER_RUN" | tee -a "$T/run-other-was/in/lsreg.txt" >>"$T/run-other-was/in/before/lsreg.txt"
+run other-was 0 "info: registration from before the run: $OTHER_RUN"
+runbase other-unknown
+echo "$OTHER_RUN" >>"$T/run-other-unknown/in/lsreg.txt"
+rm "$T/run-other-unknown/in/status.txt"
+run other-unknown 2 "unread: registration outside this run's prefixes, the lock window unknown: $OTHER_RUN"
 runbase record
 { printf '%s\n' "$DOCK"; app Marspot jp.golia.marspot 777 "$OURS_APP"; } >"$T/run-record/in/lsappinfo.txt"
 run record 1 "left: record: Foreground pid=777 /tmp/marspot-relupd-5-6/home/Applications/Marspot.app"
@@ -144,6 +185,20 @@ rc=0
 out="$("$ROOT/bin/_stop-pids.sh" 5 "${STOP_PIDS[@]}" 99999999 x)" || rc=$?
 check "exit 0, nothing printed (got $rc: $out)" test "$rc" -eq 0 -a -z "$out"
 check "both are gone, the one that ignores TERM too" not kill -0 "${STOP_PIDS[@]}" 2>/dev/null
+echo "stop: a noted pid that names another process by now is left alone"
+sleep 60 &
+other=$!
+STOP_PIDS+=("$other")
+disown -a
+printf '%s\tMon Jan  1 00:00:00 2001     /bin/sleep\n' "$other" >"$T/noted"
+rc=0
+out="$("$ROOT/bin/_stop-pids.sh" 2 --noted "$T/noted")" || rc=$?
+check "exit 0 (got $rc: $out)" test "$rc" -eq 0
+check "the process now under that pid still runs" kill -0 "$other"
+LC_ALL=C ps -o lstart=,comm= -p "$other" | sed "s/^/$other\t/" >"$T/noted"
+rc=0
+out="$("$ROOT/bin/_stop-pids.sh" 2 --noted "$T/noted")" || rc=$?
+check "noted as it is, it is stopped (got $rc: $out)" not kill -0 "$other" 2>/dev/null
 
 ((failed)) && exit 1
 echo "PASS: test-lsregister"

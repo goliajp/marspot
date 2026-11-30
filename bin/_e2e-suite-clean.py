@@ -107,6 +107,9 @@ def snap(d, me):
     out += ["unread=" + w for w in why]
     out += dock.probe_snap(d, read)
     out += ["known=" + key(r) for r in recs or [] if any(ours(p) for p in r["paths"] + [r["name"]])]
+    reg = lsreg.paths(read(d, "lsreg.txt"))
+    if reg is not None:
+        out.append("lsreg=" + json.dumps(reg))
     st = read(d, "status.txt")
     if st is not None:
         out.append("others_snap=" + " ".join(holders(st, me)))
@@ -220,8 +223,10 @@ def check(d, before, lrc, lout, me, most, prefixes):
     elif lrc != 0:
         unread.append("leftovers: " + (lout.strip() or "exit %d" % lrc))
     tcc.check(read(d, "tcc.ndjson"), b, under, ours, left, wide, unread)
-    lsreg.check(read(d, "lsreg.txt"), prefixes, left, unread)
+    info = []
+    lsreg.check(read(d, "lsreg.txt"), json.loads(b["lsreg"]) if "lsreg" in b else None, prefixes, kind, left, info, unread)
     lsreg.alive(read(d, "alive.txt"), left, unread)
+    print("".join("info: %s\n" % l for l in info), end="")
     if kind == "shared":
         print("window: shared-window (%s); only this run's paths are judged" % "; ".join(why))
         print("".join("info: %s\n" % l for l in wide), end="")

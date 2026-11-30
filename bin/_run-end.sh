@@ -8,24 +8,75 @@
 
 # run_alone PATH...: another job of ours holding the lock beside this one
 # (bin/_e2e-own-jobs.py, this hold's bench-lock being the parent) stops
-# the run before anything starts, exit 76, the PATHs removed
+# the run before anything starts, exit 76, the PATHs removed.  Otherwise
+# what the end check compares with is read first, in $TOOLS/before: the
+# registrations (lsreg.txt) and the lock's holders (status.txt)
 run_alone() {
   local out p
-  out="$(/usr/bin/python3 "$TOOLS/_e2e-own-jobs.py" --self "$PPID" 2>&1)" && return 0
+  RUN_T0=$(date +%s)
+  if out="$(/usr/bin/python3 "$TOOLS/_e2e-own-jobs.py" --self "$PPID" 2>&1)"; then
+    mkdir -p "$TOOLS/before"
+    # shellcheck source=bin/_lsregister.sh
+    (source "$TOOLS/_lsregister.sh" && ls_dump >"$TOOLS/before/lsreg.txt") || rm -f "${TOOLS:?}/before/lsreg.txt"
+    /usr/local/bin/bench-lock status >"$TOOLS/before/status.txt" 2>/dev/null || rm -f "${TOOLS:?}/before/status.txt"
+    return 0
+  fi
   echo "NOT STARTED: another job of ours holds this runner's lock beside this one:"
   printf '%s\n' "$out" | sed 's/^/  /'
   for p; do rm -rf "${p:?}"; done
   exit 76
 }
 
-# run_stop PID...: every process the run recorded (the PIDs, and what ours
-# lists now) stopped, waited for, bounded; what still runs after that, and
-# what carries the run's marks by then, in $TOOLS/alive
+# identity of a process: a pid reaped since names another one by now
+run_ident() { LC_ALL=C ps -o lstart=,comm= -p "$1" 2>/dev/null; }
+
+# run_note PID NAME: PID recorded for the stop once the file name of what
+# it runs is NAME (the `&` returns before the exec); one that never does
+# is not recorded
+run_note() {
+  local i id
+  for ((i = 0; i < 25; i++)); do
+    id=$(run_ident "$1") || return 0
+    if [[ ${id##*/} == "$2" ]]; then
+      printf '%s\t%s\n' "$1" "$id" >>"$TOOLS/noted"
+      return 0
+    fi
+    sleep 0.2
+  done
+}
+
+# run_kill PID: TERM to PID while it is the process run_note recorded
+run_kill() {
+  local id
+  id=$(run_ident "$1") || return 0
+  grep -qxF "$1"$'\t'"$id" "$TOOLS/noted" 2>/dev/null && kill "$1" 2>/dev/null
+  return 0
+}
+
+# run_shells PID...: the pane shells the registry names, recorded when
+# each is a zsh started since the run began (an entry may outlive its
+# shell, and its pid be another process's by now)
+run_shells() {
+  local p id t
+  for p; do
+    id=$(run_ident "$p") || continue
+    [[ $id == *zsh ]] || continue
+    t=$(LC_ALL=C date -j -f '%a %b %d %T %Y' "${id:0:24}" +%s 2>/dev/null) || continue
+    ((t >= RUN_T0)) && printf '%s\t%s\n' "$p" "$id" >>"$TOOLS/noted"
+  done
+  return 0
+}
+
+# run_stop PANE_SHELL...: every process the run recorded (run_note, the
+# pane shells, and what ours lists now) stopped, waited for, bounded;
+# what still runs after that, and what carries the run's marks by then,
+# in $TOOLS/alive
 run_stop() {
-  local p c rec="$*"
+  local p c rec=""
+  run_shells "$@"
   for p in $(ours | awk '{print $1}'); do rec+=" $p"; done
   # shellcheck disable=SC2086 # pids
-  { "$TOOLS/_stop-pids.sh" 20 $rec
+  { "$TOOLS/_stop-pids.sh" 20 --noted "$TOOLS/noted" $rec
     for p in $(ours | awk '{print $1}'); do
       # gone since it was listed: nothing to say
       c=$(ps -o comm= -p "$p") && echo "$p $c"
@@ -40,7 +91,7 @@ run_verdict() {
   local rc=$1 lc=0
   shift
   echo "==> what the run left on the runner"
-  "$TOOLS/_run-leftovers.sh" --alive "$TOOLS/alive" "$@" >"$TOOLS/left" || lc=$?
+  "$TOOLS/_run-leftovers.sh" --alive "$TOOLS/alive" --before "$TOOLS/before" --lock-pid "$PPID" "$@" >"$TOOLS/left" || lc=$?
   sed 's/^/  /' "$TOOLS/left"
   if ((lc == 1)); then
     echo "  FAIL  nothing of the run stays on the runner"

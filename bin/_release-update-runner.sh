@@ -28,11 +28,13 @@ pane_shells() { sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$STATE"/ses
 source "$TOOLS/_run-end.sh"
 run_alone "$REMOTE"
 
+# the http server and the app are recorded as they start (run_note) and
+# stopped by that record; a second signal does not cut the cleanup short
 cleanup() {
-  local rc=$?
+  local rc=$?; trap '' TERM INT HUP
   trap - EXIT
   # shellcheck disable=SC2046 # pids
-  run_stop ${HTTP_PID:-} ${SHELL_PID:-} $(pane_shells)
+  run_stop $(pane_shells)
   [ -d "$REMOTE/mnt/Marspot.app" ] && hdiutil detach "$REMOTE/mnt" -quiet
   "$TOOLS/_lsregister.sh" drop "$REMOTE" >/dev/null
   rm -rf "${REMOTE:?}"
@@ -56,8 +58,10 @@ cat > "$REMOTE/serve/feed.json" <<JSON
  {"name": "$TAR", "browser_download_url": "http://127.0.0.1:$PORT/$TAR"},
  {"name": "$TAR.sig", "browser_download_url": "http://127.0.0.1:$PORT/$TAR.sig"}]}
 JSON
-python3 -m http.server "$PORT" --bind 127.0.0.1 -d "$REMOTE/serve" >/dev/null 2>&1 &
+/usr/bin/python3 -m http.server "$PORT" --bind 127.0.0.1 -d "$REMOTE/serve" >/dev/null 2>&1 &
 HTTP_PID=$!
+# /usr/bin/python3 hands over to the developer tools' Python
+run_note "$HTTP_PID" Python
 
 # no agent installs here: this run is about the update alone
 mkdir -p "$STATE"
@@ -73,6 +77,7 @@ env -i HOME="$FRESH" USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/zsh \
   MARSPOT_UPDATE_FEED="http://127.0.0.1:$PORT/feed.json" \
   "$APP/Contents/MacOS/marspot-shell" >"$FRESH/stdout.log" 2>&1 &
 SHELL_PID=$!
+run_note "$SHELL_PID" marspot-shell
 
 wait_for() { local until=$(( $(date +%s) + $1 )); shift; until "$@"; do [ "$(date +%s)" -ge "$until" ] && return 1; sleep 1; done; }
 booted() { grep -q CORE_BOOT "$LOG" 2>/dev/null && [ "$(ls "$STATE/sessions" 2>/dev/null | wc -l)" -ge 1 ]; }

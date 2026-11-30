@@ -79,6 +79,7 @@ base() {
   printf 'fg_paths={"com.apple.finder": ["%s"]}\n' "$FINDER_PATH" >>"$d/before"
   echo "persistent_entries=$(entries A B)" >>"$d/before"
   echo "recent_entries=$(entries C)" >>"$d/before"
+  echo 'lsreg=["/System/Library/CoreServices/Finder.app"]' >>"$d/before"
   # the probe put its tile at 37 before the suite and puts it there after it
   printf 'probe_dock_pid=726\nprobe_index=37\n' >>"$d/before"
   probed 37 >"$d/in/probe-end.txt"
