@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use marspot_agent::sched::level2::exec::{NOTICE_S, TYPED_MAX_S};
+use marspot_agent::sched::drive::notices;
 use marspot_agent::sched::level2::{FableGuard, Limits};
 
 use super::super::allocation_adapter::Allocation;
@@ -56,13 +56,7 @@ impl PanePlan {
             self.drive.standing.pin(*sid, now);
         }
         self.refusals.handed(self.run.exec.handed.now.iter(), now);
-        // a switch is made a fixed time after its notice, which a window
-        // shorter than that would call missed first; only one that will be made
-        let live = self.run.exec.live();
-        let soon = self.run.watch.iter().filter(|w| live && w.w.open_at > now).map(|w| (w.sid, w.to, w.w.open_at + NOTICE_S + TYPED_MAX_S));
-        for (sid, to, until) in self.run.exec.told_until().into_iter().chain(soon) {
-            self.drive.standing.hold_until(sid, to, until);
-        }
+        self.drive.hold(&notices::holds(self.run.exec.told_until(), &self.run.watch, self.run.exec.live(), now));
         (orders, self.run.exec.live(), log)
     }
 }

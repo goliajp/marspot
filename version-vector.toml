@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1081"  # the class plan is worked out by the shared driver
+shell   = "0.7.1082"  # what the plan knows of the executor's notices is decided by the shared driver
 core    = "0.12.853"  # usage feeds, process tree and reset claims sort through marspot-sort (smaller binary)
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

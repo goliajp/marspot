@@ -6,12 +6,13 @@
 //! `planner` is the level-2 planner as a pass drives it: the speeds
 //! checked against the readings, a full search when a trigger is due
 //! and the standing plan re-timed otherwise, the switches the executor
-//! watches.  `classes` is level 1 as a pass drives it.  `refusals` keeps
-//! the refusals a plan is judged by.  Nothing
-//! here reads a file, starts a thread or keeps a clock: a caller passes
+//! watches.  `classes` is level 1 as a pass drives it.  `notices` is what
+//! the plan has to know of the executor's notices.  `refusals` keeps the
+//! refusals a plan is judged by.  Nothing here reads a file, starts a thread or keeps a clock: a caller passes
 //! the time in, and asks `due` when it next has to.
 
 pub mod classes;
+pub mod notices;
 pub mod planner;
 pub mod refusals;
 pub mod watch;

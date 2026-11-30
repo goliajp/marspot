@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use marspot_agent::sched::level2::exec::{NOTICE_S, TYPED_MAX_S, Watched};
+use marspot_agent::sched::drive::notices::{self, Kept};
 use marspot_agent::sched::level2::exec_gate::NOTICE_ANSWER_S;
 
 use super::super::allocation_adapter::Allocation;
@@ -148,15 +148,12 @@ impl Exec {
         let mut v = Vec::new();
         let mut off = Vec::new();
         for (sid, n) in self.noticed.iter_mut().filter(|(_, n)| n.kept && n.sent) {
-            let mut planned = watches.iter().filter(|w| w.sid == *sid).peekable();
-            if planned.peek().is_none() {
-                let w = Watched { open_at: n.at, dead_at: n.at + NOTICE_S + TYPED_MAX_S, exempt: false, clean_per_h: 0.0, long_background: false, lost_work: 0.0, gain: 0.0, noticed_at: None };
-                v.push(Watch { sid: *sid, from: n.from, to: n.to, w });
-            } else if planned.any(|w| w.to == n.to && w.w.open_at <= snap.now) {
-                n.kept = false;
-            } else if !snap.panes.iter().any(|p| p.sid == *sid && super::handed::refusals(p)) {
+            match notices::kept(*sid, n.from, n.to, n.at, watches, snap.now) {
+                Kept::Alone(w) => v.push(w),
+                Kept::Carried => n.kept = false,
                 // a pane the refusal path holds is left to it
-                off.push((*sid, n.from, n.to, n.heard()));
+                Kept::Off if !snap.panes.iter().any(|p| p.sid == *sid && super::handed::refusals(p)) => off.push((*sid, n.from, n.to, n.heard())),
+                Kept::Off => {}
             }
         }
         marspot_sort::all(&mut off);
@@ -172,6 +169,6 @@ impl Exec {
     /// notice's minute and the typing grace are over; the plan must not
     /// call its window missed before then.
     pub(in crate::plugins::claudecode) fn told_until(&self) -> Vec<(u64, u8, i64)> {
-        self.noticed.iter().filter(|(_, n)| n.sent).map(|(sid, n)| (*sid, n.to, n.at + NOTICE_S + TYPED_MAX_S)).collect()
+        self.noticed.iter().filter(|(_, n)| n.sent).map(|(sid, n)| (*sid, n.to, notices::until(n.at))).collect()
     }
 }
