@@ -26,18 +26,18 @@ fn meta(config: &std::path::Path, cwd: &str, uuid: &str) -> BindMeta {
 fn allocation_a_pane_whose_session_left_the_newest_files_keeps_its_transcript() {
     let root = std::env::temp_dir().join(format!("marspot-alloc-transcript-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
-    let project = root.join("projects").join("-w-a-b--claude-x");
+    let project = root.join("projects").join("-w-a-b--cache-x");
     fs::create_dir_all(&project).unwrap();
     let file = project.join(format!("{U1}.jsonl"));
     fs::write(&file, "{}\n").unwrap();
-    let m = meta(&root, "/w/a-b/.claude/x", U1);
+    let m = meta(&root, "/w/a-b/.cache/x", U1);
     let none = HashMap::new();
     assert_eq!(transcript_of(&m, &none), Some(file.clone()), "found by its own name when no scan lists it");
     let elsewhere = root.join("elsewhere.jsonl");
     let info = SessionInfo { session_id: U1.into(), project_dir: String::new(), jsonl_path: elsewhere.clone(), last_mtime: SystemTime::UNIX_EPOCH, last_size: 0, has_conversation: true };
     let seen = HashMap::from([(elsewhere.clone(), info)]);
     assert_eq!(transcript_of(&m, &seen), Some(elsewhere), "what the scan lists comes first");
-    assert_eq!(transcript_of(&meta(&root, "/w/a-b/.claude/x", U2), &none), None, "no file, no transcript");
+    assert_eq!(transcript_of(&meta(&root, "/w/a-b/.cache/x", U2), &none), None, "no file, no transcript");
     fs::remove_dir_all(&root).unwrap();
 }
 
