@@ -13,6 +13,18 @@
 //! `sched.credits` says when a Codex account's paid credits may be
 //! spent: `last` (the default, also any unknown word) only when no other
 //! account has plan allowance left; `hold` never; `free` without limit.
+//!
+//! Two words steer the ladder by which the planner goes live, both
+//! written by hand and kept as written:
+//!
+//! - `sched.ladder_max = shadow|a|b|c|d|e` caps the step it may stand
+//!   on; a ladder above the cap is held at it, and below `c` the
+//!   executor only rehearses.  A missing line is no cap; a word that
+//!   names no step reads as `shadow`, the most careful.
+//! - `sched.gate_rollback = <unix seconds> <reason-word>` rolls the
+//!   ladder back as its own rollback conditions do, once per stamp newer
+//!   than the last one applied; `sched.gate_reset = <unix seconds>`,
+//!   stamped after it, lets it climb again.
 
 use super::{AgentAllocation, Settings};
 
@@ -91,11 +103,15 @@ pub struct SchedSettings {
     /// (`dryrun`, the default) or neither (`off`).
     pub codex: AgentAllocation,
     pub overrides: Vec<(String, f64)>,
+    /// `sched.ladder_max`, lowercased, as written.
+    pub ladder_max: Option<String>,
+    /// `sched.gate_rollback`: the stamp, and the word after it as written.
+    pub gate_rollback: Option<(i64, String)>,
 }
 
 impl Default for SchedSettings {
     fn default() -> Self {
-        Self { profile: SchedProfile::default(), credits: SchedCredits::default(), codex: AgentAllocation::DryRun, overrides: Vec::new() }
+        Self { profile: SchedProfile::default(), credits: SchedCredits::default(), codex: AgentAllocation::DryRun, overrides: Vec::new(), ladder_max: None, gate_rollback: None }
     }
 }
 
@@ -123,6 +139,15 @@ pub(super) fn parse_key(s: &mut Settings, key: &str, v: &str) -> bool {
         s.sched.codex = AgentAllocation::parse(v);
         return true;
     }
+    if key == "sched.ladder_max" {
+        s.sched.ladder_max = Some(bounded(v).to_ascii_lowercase());
+        return true;
+    }
+    if key == "sched.gate_rollback" {
+        let mut words = v.split_whitespace();
+        s.sched.gate_rollback = words.next().and_then(|t| t.parse().ok()).map(|t| (t, bounded(words.next().unwrap_or_default()).to_string()));
+        return true;
+    }
     let Some(name) = key.strip_prefix("sched.") else { return false };
     let Ok(n) = v.parse::<f64>() else { return false };
     if !n.is_finite() {
@@ -135,6 +160,17 @@ pub(super) fn parse_key(s: &mut Settings, key: &str, v: &str) -> bool {
         None => {}
     }
     true
+}
+
+/// A hand-written word, at most `WORD_MAX` bytes of it.
+const WORD_MAX: usize = 32;
+
+fn bounded(v: &str) -> &str {
+    let mut end = v.len().min(WORD_MAX);
+    while !v.is_char_boundary(end) {
+        end -= 1;
+    }
+    &v[..end]
 }
 
 #[cfg(test)]
@@ -196,5 +232,25 @@ mod tests {
             assert_eq!(parse(&render(&s, &body)).sched.codex, want, "{word} after a rewrite");
         }
         assert_eq!(value_of(&parse("codex.allocation = live\n"), "codex.allocation"), "live");
+    }
+
+    /// The ladder's cap and a person's rollback are read as written,
+    /// are not numeric overrides, and survive a rewrite verbatim.
+    #[test]
+    fn ladder_max_and_gate_rollback_are_read_and_kept_by_a_rewrite() {
+        assert_eq!((Settings::default().sched.ladder_max, Settings::default().sched.gate_rollback), (None, None));
+        let body = "sched.ladder_max = B\nsched.gate_rollback = 1764500000 hold_at_b extra\nsched.gate_reset = 1764400000\n";
+        let s = parse(body);
+        assert_eq!(s.sched.ladder_max.as_deref(), Some("b"));
+        assert_eq!(s.sched.gate_rollback, Some((1_764_500_000, "hold_at_b".to_string())));
+        assert_eq!(s.sched.overrides, vec![("gate_reset".to_string(), 1_764_400_000.0)], "only the reset is a number");
+        let out = render(&s, body);
+        assert!(out.starts_with(body), "{out}");
+        assert_eq!(parse(&out).sched, s.sched);
+        let bare = parse("sched.gate_rollback = 1764500000\n");
+        assert_eq!(bare.sched.gate_rollback, Some((1_764_500_000, String::new())), "the word may be left out");
+        assert_eq!(parse("sched.gate_rollback = soon hold\n").sched.gate_rollback, None, "no stamp, no rollback");
+        let long = parse(&format!("sched.ladder_max = {}\n", "x".repeat(100)));
+        assert_eq!(long.sched.ladder_max.map(|w| w.len()), Some(32));
     }
 }
