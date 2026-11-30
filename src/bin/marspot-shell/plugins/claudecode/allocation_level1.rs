@@ -4,70 +4,40 @@
 //! changes; per account reserve/spare (`sched.level1.acct`), prices
 //! (`sched.level1.price`) and the demand scenarios (`sched.level1.scen`)
 //! each on their own line, logged when it changes.  Nothing decides by
-//! it yet.
-//!
-//! Demand is the forecast's 24-hour fleet level per class, Fable's
-//! floored by the readings' slope; before the forecast has a level, the
-//! scan's own rates, rounded to a tenth of a point an hour so that the
-//! plan is not worked out again at every scan.  The reserve is taken at
-//! the forecast's highest six-hour Fable bucket, never below the level.
+//! it yet.  How the plan is worked out and when its lines change is
+//! `sched::drive::classes`; this reads the scan's accounts and rates for it.
 //! No Claude account reports a five-hour reading, so no account is
-//! closed for an interval.  The low and high scenarios are the level
-//! times the forecast's fleet band, its default before a forecast.
+//! closed for an interval.
 
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
+use marspot_agent::sched::drive::classes::Classes;
 use marspot_agent::sched::forecast::Forecast;
-use marspot_agent::sched::level1::{self, Band, Level1, Offer, World};
+use marspot_agent::sched::level1::Level1;
+#[cfg(test)]
+use marspot_agent::sched::level1::{self, Band, World};
+use marspot_agent::sched::level1::Offer;
 
 use super::allocation_inputs::AccountIn;
 use super::allocation_view::View;
+#[cfg(test)]
 use crate::plugins::allocation::{KAPPA_FABLE, Quant};
 
-/// A fallback rate is rounded to this, weeks an hour.
-const ROUND: f64 = 0.001;
-
-/// The plan's lines: the class plan, per account reserve/spare and
-/// prices, the demand scenarios and the price of drawing a point now.
-pub(super) const TAGS: [&str; 5] = ["sched.level1", "sched.level1.acct", "sched.level1.price", "sched.level1.scen", "sched.level1.nprice"];
+pub(super) use marspot_agent::sched::drive::classes::Inputs;
+#[cfg(test)]
+use marspot_agent::sched::drive::classes::TAGS;
 
 #[derive(Default)]
-pub(super) struct ClassPlan {
-    key: Option<u64>,
-    /// The last line logged under each of `TAGS`.
-    said: [String; 5],
-    last_pi: Option<f64>,
-    /// The inputs and the plan last worked out, for level 2.
-    last: Option<(Inputs, Level1)>,
-}
-
-/// What one plan is worked out from.
-#[derive(Debug, PartialEq)]
-pub(super) struct Inputs {
-    pub accounts: Vec<Quant>,
-    pub offers: Vec<Offer>,
-    pub demand: [f64; 2],
-    pub prudent: f64,
-    pub buckets: Vec<f64>,
-    pub band: Band,
-}
+pub(super) struct ClassPlan(Classes);
 
 /// The inputs from the scan's accounts and view, the forecast last
 /// built, and `slope_f`, the Fable use the readings show.
 pub(super) fn inputs(accounts: &[AccountIn], view: &View, forecast: Option<&Forecast>, slope_f: f64, now: i64) -> Inputs {
     let rate_on = |p: u8| view.panes.iter().filter(|r| r.1 == p).map(|r| r.3).sum();
-    let level = |c: usize, scan: f64| forecast.and_then(|f| f.fleet[c].level).unwrap_or((scan / ROUND).round() * ROUND);
-    let demand = [level(0, view.b_f).max(slope_f), level(1, view.b_n)];
-    let a_hi = forecast.and_then(|f| f.fleet[0].a_hi).unwrap_or(0.0);
-    Inputs {
-        accounts: accounts.iter().map(|a| a.reading(now, rate_on(a.profile))).collect(),
-        offers: accounts.iter().flat_map(|a| a.supply.iter().map(|s| Offer { account: a.profile, supply: *s })).collect(),
-        demand,
-        prudent: a_hi.max(demand[0]),
-        buckets: forecast.map(|f| f.fleet[0].buckets.clone()).unwrap_or_default(),
-        band: forecast.map_or(Band::DEFAULT, |f| Band { lo: f.fleet.each_ref().map(|c| c.band.lo), hi: f.fleet.each_ref().map(|c| c.band.hi) }),
-    }
+    let read = accounts.iter().map(|a| a.reading(now, rate_on(a.profile))).collect();
+    let offers = accounts.iter().flat_map(|a| a.supply.iter().map(|s| Offer { account: a.profile, supply: *s })).collect();
+    Inputs::new(read, offers, [view.b_f, view.b_n], forecast, slope_f)
 }
 
 /// What changes the plan: the readings and resets as read, the
@@ -86,42 +56,15 @@ fn key(accounts: &[AccountIn], forecast: Option<&Forecast>, i: &Inputs) -> u64 {
 impl ClassPlan {
     /// The inputs and the class plan last worked out.
     pub(super) fn last(&self) -> Option<&(Inputs, Level1)> {
-        self.last.as_ref()
+        self.0.last()
     }
 
-    /// One scan: when the inputs changed, each of the plan's two lines
+    /// One scan: when the inputs changed, each of the plan's lines
     /// (tag, text) that changed with them.
     pub(super) fn scan(&mut self, accounts: &[AccountIn], view: &View, forecast: Option<&Forecast>, slope_f: f64, now: i64) -> Vec<(&'static str, String)> {
         let i = inputs(accounts, view, forecast, slope_f, now);
         let key = key(accounts, forecast, &i);
-        if i.accounts.is_empty() || self.key == Some(key) {
-            return Vec::new();
-        }
-        self.key = Some(key);
-        let w = World {
-            accounts: &i.accounts,
-            window_full: KAPPA_FABLE,
-            demand: i.demand,
-            prudent: i.prudent,
-            buckets: &i.buckets,
-            offers: &i.offers,
-            closures: &[],
-            last_pi: self.last_pi,
-        };
-        let plan = level1::plan_in(&w, i.band);
-        self.last_pi = Some(plan.pi);
-        let ids: Vec<u8> = i.accounts.iter().map(|q| q.id).collect();
-        let scen = |f: fn(&level1::Scenarios, &[u8]) -> String| plan.scen.as_ref().map_or_else(String::new, |s| f(s, &ids));
-        let lines = [plan.line(), plan.acct_line(&ids), plan.price_line(&ids), scen(level1::Scenarios::line), scen(level1::Scenarios::now_line)];
-        self.last = Some((i, plan));
-        let mut out = Vec::new();
-        for ((tag, line), said) in TAGS.into_iter().zip(lines).zip(&mut self.said) {
-            if line != *said {
-                *said = line.clone();
-                out.push((tag, line));
-            }
-        }
-        out
+        self.0.step(key, i)
     }
 }
 
