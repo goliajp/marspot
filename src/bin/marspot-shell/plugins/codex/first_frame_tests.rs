@@ -62,3 +62,41 @@ fn a_codex_that_paints_and_stops_is_done() {
     let ran = refresh(Frame::Stops);
     assert_eq!(ran.outcome, Some(OpOutcome::Done), "{:?}", ran.logs);
 }
+
+/// A cold restore of pane 0 drawing `frame`.
+fn cold_restore(frame: Frame) -> Ran {
+    let row = super::cold_record::LastThread {
+        sid: 0,
+        thread: "01a133f4-8e7b-7331-9630-9c40ff4b467f".into(),
+        home: "/Users/x/.codex-profile-2".into(),
+        cwd: None,
+        model: Some("gpt-5.5".into()),
+        shell: marspot::pidtree::ProcId { pid: SHELL, start_us: 0 },
+    };
+    let op = super::cold_restore::cold_restore_op(&row, row.model.as_deref(), row.shell).expect("op builds");
+    run_resume(op, CODEX, frame)
+}
+
+/// A codex slow to start draws nothing for seconds after the line, with
+/// the old screen's bytes, well over the floor, already out: the first
+/// frame is taken only once the new codex has drawn, and the floor is
+/// met by what came after the line alone.
+fn waits_for_the_slow_frame(ran: &Ran, tag: &str) {
+    let left = ran.left_first_frame_at.unwrap_or_else(|| panic!("never left first_frame: {:?}", ran.logs));
+    let drawn = ran.frame_at;
+    assert!(drawn.is_some_and(|d| left > d), "first_frame passed at tick {left}, the frame landed at {drawn:?}: {:?}", ran.logs);
+    let quiet = ran.logs.iter().find(|l| l.starts_with(&format!("{tag} ")) && l.contains("step=first_frame")).cloned();
+    let quiet = quiet.unwrap_or_else(|| panic!("no {tag} line: {:?}", ran.logs));
+    assert!(quiet.contains("drew=4250B"), "only the 450 B after the line and the 3800 B frame count: {quiet}");
+    assert_eq!(ran.outcome, Some(OpOutcome::Done), "{:?}", ran.logs);
+}
+
+#[test]
+fn a_refresh_waits_for_a_codex_slow_to_draw_after_a_large_old_screen() {
+    waits_for_the_slow_frame(&refresh(Frame::Slow), "codex.refresh.quiet");
+}
+
+#[test]
+fn a_cold_restore_waits_for_a_codex_slow_to_draw_after_a_large_old_screen() {
+    waits_for_the_slow_frame(&cold_restore(Frame::Slow), "codex.cold_restore.quiet");
+}

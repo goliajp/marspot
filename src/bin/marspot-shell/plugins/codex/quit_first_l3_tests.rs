@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use super::pane::{refresh_op, PaneCodex};
 use super::standin_support_tests::{build_standin, codex_in, shell_of, stop_daemon, write_rollout};
 use crate::plugins::l3_support_tests::{spawn_l3, Proxy, Root};
-use crate::plugins::pty_op::{OpOutcome, OpRunner, PtyIo, RealEnv, StepKind};
+use crate::plugins::pty_op::{OpOutcome, OpRunner, PtyIo, RealEnv};
 use crate::plugins::{EndReason, LogLevel, PaneSession, PaneSessionHost};
 use marspot_term::test_env::EnvGuard;
 
@@ -96,6 +96,7 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     build_standin(&bin.join("codex"));
     let thread = "01a133f4-8e7b-7331-9630-9c40ff4b4680";
     write_rollout(&account, thread, &work);
+    write_long_turn(&account, thread);
     let shell = marspot_term::test_env::shell_without_rc_files(&root.0, "/bin/zsh");
     let path = format!("{}:/usr/bin:/bin", bin.display());
     let sid = u64::from(std::process::id()) * 100_000 + 7 + u64::from(turn_running);
@@ -113,35 +114,15 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     crate::plugins::peerbus::publish_threads([(sid, view)].into());
     let pane = PaneCodex { sid: 0, codex: old, shell_pid: shell_pid.pid, profile: Some(1), argv: None };
     let release = super::update::Release::parse("0.172.0").unwrap();
-    let mut op = refresh_op(&pane, &account, thread, Some(work.display().to_string()), release).expect("op builds");
-    // the stand-in's whole screen is under a thousand bytes, short of the
-    // floor a real codex frame clears
-    for s in op.steps.iter_mut().filter(|s| s.label == "first_frame") {
-        if let StepKind::AwaitQuiet { min_bytes, .. } = &mut s.kind {
-            *min_bytes = 0;
-        }
-    }
+    let op = refresh_op(&pane, &account, thread, Some(work.display().to_string()), release).expect("op builds");
     let out = Arc::new(Mutex::new(None));
     let sink = Arc::clone(&out);
     let mut run = OpRunner::new(op, Box::new(RealEnv::new(Arc::clone(&io))))
         .on_finish(move |_, o| *sink.lock().unwrap() = Some(o.clone()));
     let host = Pane { sid, ended: Mutex::new(false), lines: Mutex::default() };
-    // with no floor, a quiet spell before the resumed stand-in drew would
-    // pass for its first frame: that step is ticked only once the new
-    // stand-in is in front with its input box up
-    let at_first_frame = |h: &Pane| {
-        let lines = h.lines.lock().unwrap();
-        lines.iter().rev().find(|l| l.starts_with("codex.refresh.step ")).is_some_and(|l| l.ends_with(" first_frame"))
-    };
-    let drawn = || {
-        codex_in(sid).is_some_and(|c| c != old)
-            && marspot::pane_read::screen(sid, 0).is_ok_and(|s| s.contains("Ask Codex to do anything"))
-    };
     let deadline = Instant::now() + 2 * LIMIT;
     while !*host.ended.lock().unwrap() && Instant::now() < deadline {
-        if !at_first_frame(&host) || drawn() {
-            run.on_tick(&host);
-        }
+        run.on_tick(&host);
         std::thread::sleep(Duration::from_millis(16));
     }
     run.on_end(&host, EndReason::PluginRequested);
@@ -149,6 +130,10 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     let ended = lines.iter().find(|l| l.starts_with("codex.refresh.ended")).unwrap_or_else(|| panic!("{lines:#?}"));
     assert!(ended.contains(want), "{want}: {ended}");
     assert_eq!(out.lock().unwrap().clone(), Some(OpOutcome::Done), "{lines:#?}");
+    // taken by the product's own floor and quiet, not by running out
+    let frame = lines.iter().find(|l| l.starts_with("codex.refresh.quiet ") && l.contains("step=first_frame"));
+    eprintln!("{frame:?}");
+    assert!(frame.is_some(), "{lines:#?}");
 
     let new = waited("the resumed stand-in", || codex_in(sid).filter(|c| *c != old));
     draft_shown(sid, "the draft back in its input box");
@@ -156,4 +141,21 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     waited("the resumed stand-in to be gone", || codex_in(sid).is_none().then_some(()));
     stop_daemon(&account, &root.0);
     drop(l3);
+}
+
+/// A turn with a long message on the thread, so the stand-in redraws a
+/// transcript on resume as codex does: its first frame then clears the
+/// floor a real codex frame clears, while the line's echo and the
+/// stand-in's startup bytes stay well under it. Measured at 80x24:
+/// 2227 B from the line to the end of the first frame.
+fn write_long_turn(home: &std::path::Path, thread: &str) {
+    let path = home.join(format!("sessions/2026/11/28/rollout-2026-11-28T00-00-00-{thread}.jsonl"));
+    let text = "the quick brown fox jumps over the lazy dog ".repeat(30);
+    let started = r#"{"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}"#;
+    let user = format!(
+        r#"{{"type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"{}"}}]}}}}"#,
+        text.trim_end()
+    );
+    let mut f = fs::OpenOptions::new().append(true).open(path).unwrap();
+    std::io::Write::write_all(&mut f, format!("{started}\n{user}\n").as_bytes()).unwrap();
 }
