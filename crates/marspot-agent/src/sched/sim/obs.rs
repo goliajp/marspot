@@ -11,6 +11,7 @@ use super::script::Quota;
 use super::state::State;
 use crate::quota::{Class, Quant};
 use crate::sched::drive::classes::{Classes, Inputs};
+use crate::sched::drive::clock;
 use crate::sched::drive::input::{self, Built, Row, Scan};
 use crate::sched::drive::today;
 use crate::sched::forecast::{self, Facts, Forecast};
@@ -167,7 +168,7 @@ pub fn built(st: &State, seen: &mut Seen, now: i64, lim: &Limits, standing: &Sta
             Row { sid: p.sid, on: p.on, class: today::class_of(reported, f), rate: f + n, restricted: f, bound_at: p.bound_at, left: p.left, moved: input::moved(p.rest_moves.iter().chain(&p.planned), now), rewrite: rewrite(k), attended: p.attended }
         })
         .collect();
-    let day = ks.iter().flat_map(|k| st.panes[*k].planned.iter()).filter(|at| now - **at < 86_400).count();
+    let day = ks.iter().flat_map(|k| st.panes[*k].planned.iter()).filter(|at| clock::within(now, **at, clock::DAY_S)).count();
     let scan = Scan { now, forecast: forecast.as_ref(), accounts: &ci.accounts, level1: l1, standing, limits: lim, moved_today: day, stale_feed };
     Some(input::build(&scan, &rows))
 }

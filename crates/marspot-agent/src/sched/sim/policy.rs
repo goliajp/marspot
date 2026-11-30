@@ -13,6 +13,7 @@ use super::script::Script;
 use super::state::{Ev, State};
 use crate::quota::Quant;
 use crate::quota::replay::Why;
+use crate::sched::drive::clock;
 use crate::sched::drive::notices::{holds, until};
 use crate::sched::drive::today::Today;
 use crate::sched::drive::{Actions, Cadence, Obs, Planner, Policy, Watch, planner};
@@ -72,17 +73,28 @@ pub struct Driver {
 }
 
 impl Driver {
-    pub fn new(kind: Kind, limits: Limits, s: &Script) -> Driver {
+    /// `dense`: passed every two seconds, so `due` is never read.
+    pub fn new(kind: Kind, limits: Limits, s: &Script, dense: bool) -> Driver {
         let seen = Seen { origin: s.origin, ..Seen::default() };
         let mut planner = Planner::default();
         planner.cadence = Cadence::Triggers;
+        planner.predict = !dense;
         Driver { kind, today: Today::default(), planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, cal: None, cal_panes: Vec::new(), cal_stale: None }
     }
 
-    pub fn due(&self) -> Option<i64> {
+    /// The next moment a pass has to run though nothing happened: the
+    /// policy's own, and for the planner the first moment one of its
+    /// inputs flips with the clock alone (`drive::clock`).
+    pub fn due(&self, st: &State, now: i64) -> Option<i64> {
         match self.kind {
             Kind::Today => self.today.due(),
-            Kind::Planner => self.planner.due(),
+            Kind::Planner => {
+                let panes = || obs::window_panes(st).map(|k| &st.panes[k]);
+                let moves = panes().flat_map(|p| p.rest_moves.iter().chain(&p.planned).copied());
+                let fleet = panes().flat_map(|p| p.planned.iter().copied());
+                let flip = clock::next_flip(now, moves, fleet, [], Some(self.seen.feed.at));
+                self.planner.due().into_iter().chain(flip).min()
+            }
         }
     }
 

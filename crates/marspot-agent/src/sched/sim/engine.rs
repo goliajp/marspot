@@ -40,7 +40,7 @@ pub fn run(cfg: &Config) -> Outcome {
         cfg,
         st: State::new(s),
         price: Price::new(cfg.params, shares, s.windowed.len(), s.end),
-        drv: Driver::new(cfg.policy, cfg.limits, s),
+        drv: Driver::new(cfg.policy, cfg.limits, s, cfg.dense),
         read: Stream::new(cfg.world, cfg.seed, "read"),
         feed: Stream::new(cfg.world, cfg.seed, "feed"),
         feed_out_until: i64::MIN,
@@ -215,7 +215,7 @@ impl Run<'_> {
         if self.cfg.dense {
             return;
         }
-        let at = self.drv.due().map(|d| (d.max(t + 1) + TICK_S - 1).div_euclid(TICK_S) * TICK_S);
+        let at = self.drv.due(&self.st, t).map(|d| (d.max(t + 1) + TICK_S - 1).div_euclid(TICK_S) * TICK_S);
         if at != self.wake {
             self.wake = at;
             if let Some(at) = at {

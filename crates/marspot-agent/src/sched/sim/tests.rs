@@ -4,7 +4,13 @@ use super::*;
 /// every machine.  It changes with the policies and is then recorded
 /// again; a machine that reads another has a decision resting on its
 /// platform.
-const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x7916_404d_09d9_946d), ("short", Kind::Planner, 7, 1, 0xfa14_2a2e_48a4_b9e2)];
+const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x7916_404d_09d9_946d), ("short", Kind::Planner, 7, 1, 0xbd65_bbda_7bdc_327b)];
+
+fn short_script(hours: i64) -> Script {
+    let mut s = synth::generate(&synth::SHORT, 3, (hours as usize).div_ceil(168));
+    s.end = hours * 3600;
+    s
+}
 
 fn short_run(world: &str, policy: Kind, seed: u64, hours: i64, dense: bool) -> Outcome {
     let w = [synth::SHORT, synth::OLD].into_iter().find(|w| w.name == world).expect("a world");
@@ -26,7 +32,9 @@ fn dense_agrees(policy: Kind, hours: i64) {
     let count = |tag: &str| sparse.log.iter().filter(|l| l.1 == tag).count();
     let (moves, notices, refused) = (count("sim.switch"), count("sim.notice"), count("sim.refused"));
     println!("{}: sparse {} passes in {:?}, dense {} passes in {:?}, {} lines ({moves} moves, {notices} notices, {refused} refusals), digest {:016x}", policy.name(), sparse.passes, t1 - t0, dense.passes, t1.elapsed(), sparse.log.len(), sparse.digest);
-    assert!(moves > 0, "the run moved a pane");
+    assert!(moves > 0 && refused > 0, "the run moved a pane and refused one");
+    let renewed = short_script(hours).windowed.iter().filter(|a| a.renew[0] < hours * 3600).count();
+    assert!(renewed >= 2, "accounts renewed during the run");
     {
         assert!(dense.passes > 10 * sparse.passes, "the dense driver passed every two seconds");
         let first = sparse.log.iter().zip(&dense.log).position(|(a, b)| a != b);
@@ -39,13 +47,13 @@ fn dense_agrees(policy: Kind, hours: i64) {
 
 #[test]
 fn sched_sim_today_passed_every_two_seconds_and_at_events_and_due_agree() {
-    dense_agrees(Kind::Today, 120);
+    dense_agrees(Kind::Today, 7 * 24);
 }
 
 #[test]
 fn sched_sim_planner_passed_every_two_seconds_and_at_events_and_due_agree() {
-    // the planner's passes are dear in a debug build: a few hours of it
-    dense_agrees(Kind::Planner, 8);
+    // the planner's passes every two seconds are dear in a debug build
+    dense_agrees(Kind::Planner, 3 * 24);
 }
 
 #[test]
