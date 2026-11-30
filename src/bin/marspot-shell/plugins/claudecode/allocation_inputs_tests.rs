@@ -4,6 +4,9 @@ use std::time::SystemTime;
 
 use super::*;
 
+const U1: &str = "0d9e3c1a-6b2f-4c8e-9a1d-2f3b4c5d6e7f";
+const U2: &str = "5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d";
+
 fn meta(config: &std::path::Path, cwd: &str, uuid: &str) -> BindMeta {
     BindMeta {
         bound_by: "test",
@@ -25,15 +28,35 @@ fn allocation_a_pane_whose_session_left_the_newest_files_keeps_its_transcript() 
     let _ = fs::remove_dir_all(&root);
     let project = root.join("projects").join("-w-a-b--claude-x");
     fs::create_dir_all(&project).unwrap();
-    let file = project.join("u-1.jsonl");
+    let file = project.join(format!("{U1}.jsonl"));
     fs::write(&file, "{}\n").unwrap();
-    let m = meta(&root, "/w/a-b/.claude/x", "u-1");
+    let m = meta(&root, "/w/a-b/.claude/x", U1);
     let none = HashMap::new();
     assert_eq!(transcript_of(&m, &none), Some(file.clone()), "found by its own name when no scan lists it");
     let elsewhere = root.join("elsewhere.jsonl");
-    let info = SessionInfo { session_id: "u-1".into(), project_dir: String::new(), jsonl_path: elsewhere.clone(), last_mtime: SystemTime::UNIX_EPOCH, last_size: 0, has_conversation: true };
+    let info = SessionInfo { session_id: U1.into(), project_dir: String::new(), jsonl_path: elsewhere.clone(), last_mtime: SystemTime::UNIX_EPOCH, last_size: 0, has_conversation: true };
     let seen = HashMap::from([(elsewhere.clone(), info)]);
     assert_eq!(transcript_of(&m, &seen), Some(elsewhere), "what the scan lists comes first");
-    assert_eq!(transcript_of(&meta(&root, "/w/a-b/.claude/x", "u-2"), &none), None, "no file, no transcript");
+    assert_eq!(transcript_of(&meta(&root, "/w/a-b/.claude/x", U2), &none), None, "no file, no transcript");
+    fs::remove_dir_all(&root).unwrap();
+}
+
+/// A session id is another process's word: one not shaped as a UUID is
+/// never joined into a path, and a project path is named as the CLI
+/// names it, a character outside the BMP as two dashes.
+#[test]
+fn allocation_a_session_id_not_shaped_as_a_uuid_finds_no_transcript() {
+    let root = std::env::temp_dir().join(format!("marspot-alloc-uuid-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let project = root.join("projects").join("-w-x");
+    fs::create_dir_all(&project).unwrap();
+    for id in ["../x", "u-1", "x"] {
+        fs::write(project.join(format!("{id}.jsonl")), "{}\n").unwrap_or_default();
+        assert_eq!(transcript_of(&meta(&root, "/w/x", id), &HashMap::new()), None, "{id}");
+    }
+    let wide = root.join("projects").join("-w------x");
+    fs::create_dir_all(&wide).unwrap();
+    fs::write(wide.join(format!("{U1}.jsonl")), "{}\n").unwrap();
+    assert_eq!(transcript_of(&meta(&root, "/w/\u{1F600}\u{e9}\u{3042}/x", U1), &HashMap::new()), Some(wide.join(format!("{U1}.jsonl"))));
     fs::remove_dir_all(&root).unwrap();
 }

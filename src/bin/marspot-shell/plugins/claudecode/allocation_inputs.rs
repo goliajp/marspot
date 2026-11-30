@@ -173,12 +173,16 @@ fn transcript_of(m: &BindMeta, seen: &HashMap<PathBuf, SessionInfo>) -> Option<P
     if let Some(s) = seen.values().find(|s| s.session_id == m.uuid) {
         return Some(s.jsonl_path.clone());
     }
-    if m.uuid.is_empty() {
+    // the id comes from another process and is joined into a path
+    if !super::argv::is_uuid(&m.uuid) {
         return None;
     }
-    // the CLI names a project's directory by its path with every
-    // character but a letter or a digit made a dash
-    let project: String = m.project_dir.as_deref()?.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    // the CLI names a project's directory by its path with every UTF-16
+    // unit but an ASCII letter or digit made a dash (a character outside
+    // the BMP is two).  Not matched: a path whose name the CLI cuts and
+    // ends with a hash (very long ones); such a pane is found only while
+    // the scan lists its file
+    let project: String = m.project_dir.as_deref()?.chars().flat_map(|c| if c.is_ascii_alphanumeric() { std::iter::repeat_n(c, 1) } else { std::iter::repeat_n('-', c.len_utf16()) }).collect();
     let path = PathBuf::from(m.config_dir.as_deref()?).join("projects").join(project).join(format!("{}.jsonl", m.uuid));
     path.is_file().then_some(path)
 }
