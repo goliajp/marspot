@@ -1,0 +1,148 @@
+//! The model's small worlds (its sections 6.5 and 8.3) on the simulator,
+//! one assertion each, under both policies where the assertion is the
+//! model's for both, under the planner where it is the planner's.
+
+use super::acct::KAPPA;
+use super::script::{Quota, WindowInit, CreditInit, PaneScript, Script, Turn};
+use super::*;
+
+const H: i64 = 3600;
+
+/// An account: id, week, window (weeks), hours to its renewal.
+type A = (u8, f64, f64, i64);
+/// A pane: account, Fable main, `[Fable, other]` weeks an hour, attended.
+type P = (u8, bool, [f64; 2], bool);
+
+/// Panes busy fifty minutes of every hour for `hours`.
+fn world(accts: &[A], panes: &[P], hours: i64) -> Script {
+    let end = hours * H;
+    let fleet = [panes.iter().map(|p| p.2[0]).sum(), panes.iter().map(|p| p.2[1]).sum()];
+    let windowed = accts.iter().map(|a| WindowInit { id: a.0, w: a.1, v: a.2, renew: vec![a.3 * H] }).collect();
+    let panes = panes
+        .iter()
+        .enumerate()
+        .map(|(k, p)| {
+            let turns = (0..hours).map(|h| Turn { at: h * H + 300 + 60 * k as i64, until: h * H + 3300 + 60 * k as i64, rate: p.2, attended: p.3, rest: false }).filter(|t| t.until < end).collect();
+            PaneScript { sid: k as u64 + 1, quota: Quota::Window, on: p.0, fable_main: p.1, born: 0, end, ctx: 200_000, ctx_per_week: 0.0, turns }
+        })
+        .collect();
+    Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![fleet; hours as usize] }
+}
+
+fn go(s: &Script, policy: Kind) -> Outcome {
+    let mut c = Config::new(s, policy, "small", 1);
+    c.warmup = 0;
+    run(&c)
+}
+
+fn both(s: &Script) -> [Outcome; 2] {
+    [go(s, Kind::Today), go(s, Kind::Planner)]
+}
+
+fn switched_to(o: &Outcome) -> Vec<(u64, u8)> {
+    o.log
+        .iter()
+        .filter(|l| l.1 == "sim.switch")
+        .filter_map(|l| {
+            let get = |k: &str| l.2.split(' ').find_map(|w| w.strip_prefix(k)?.strip_prefix('='));
+            Some((get("sid")?.parse().ok()?, get("to")?.parse().ok()?))
+        })
+        .collect()
+}
+
+#[test]
+fn sched_sim_small_world_no_fable_demand_charges_no_fable_lapse() {
+    // four accounts whose Fable share and week differ, other models only
+    let s = world(&[(1, 0.9, 0.1, 30), (2, 0.6, 0.5, 60), (3, 0.3, 0.3, 90), (4, 1.0, 0.0, 120)], &[(1, false, [0.0, 0.01], false), (2, false, [0.0, 0.01], false), (3, false, [0.0, 0.01], false)], 48);
+    for o in both(&s) {
+        assert_eq!(o.sum.lapse_f_charged, 0.0, "{:?}", o.sum);
+    }
+}
+
+#[test]
+fn sched_sim_small_world_only_fable_never_lands_on_a_spent_window() {
+    let spent = [3u8, 4];
+    let s = world(&[(1, 0.8, KAPPA, 100), (2, 0.8, KAPPA, 100), (3, 0.9, 0.0, 100), (4, 0.9, 0.0, 100)], &[(1, true, [0.02, 0.0], false), (2, true, [0.02, 0.0], false)], 24);
+    for o in both(&s) {
+        assert!(switched_to(&o).iter().all(|(_, to)| !spent.contains(to)), "{:?}", switched_to(&o));
+    }
+}
+
+#[test]
+fn sched_sim_small_world_demand_a_third_of_supply_moves_nothing() {
+    let s = world(&[(1, 1.0, KAPPA, 100), (2, 1.0, KAPPA, 100), (3, 1.0, KAPPA, 100)], &[(1, false, [0.002, 0.002], false), (2, false, [0.0, 0.003], false), (3, true, [0.003, 0.0], false)], 48);
+    for o in both(&s) {
+        assert_eq!((o.sum.switches, o.sum.refusals), (0, 0), "{:?}", switched_to(&o));
+    }
+}
+
+/// The model has the pane switch once before its account runs out.  The
+/// planner on develop plans no switch here: averting the refusal saves
+/// no money (the refusal rewrites the same context) and its stall, a
+/// quarter hour less a switch's, is under the planner's least stall gain
+/// (`MIN_GAIN_EFF`); the pane is refused at the run-out and goes where
+/// today's rule's `Out` says.  The model's planner (J, M3) is not on develop.
+#[test]
+fn sched_sim_small_world_one_account_short_of_its_renewal_switches_once_before_it_runs_out() {
+    // pane 1's account holds 6 hours of it and renews in 60; the others are slack
+    let s = world(&[(1, 0.05, 0.05, 60), (2, 1.0, KAPPA, 100), (3, 1.0, KAPPA, 100)], &[(1, false, [0.0, 0.01], false), (2, false, [0.0, 0.003], false)], 24);
+    let o = go(&s, Kind::Planner);
+    assert_eq!((o.sum.switches, o.sum.refusals), (0, 1), "{:?}", o.log);
+}
+
+#[test]
+fn sched_sim_small_world_demand_twice_supply_lapses_no_week() {
+    let accts: Vec<A> = (1..=4).map(|k| (k, 0.05, 0.025, 30)).collect();
+    let panes: Vec<P> = (0..8).map(|k| ((k % 4) as u8 + 1, false, [0.0, 0.01], k < 2)).collect();
+    let s = world(&accts, &panes, 24);
+    for o in both(&s) {
+        assert_eq!(o.sum.lapse_w_charged, 0.0, "{:?}", o.sum);
+    }
+}
+
+#[test]
+fn sched_sim_small_world_one_account_never_switches() {
+    let s = world(&[(1, 0.05, 0.01, 30)], &[(1, true, [0.01, 0.0], true), (1, false, [0.0, 0.01], false)], 24);
+    for o in both(&s) {
+        assert_eq!(o.sum.switches, 0);
+    }
+}
+
+/// The model places three new panes by their Fable share; the simulator
+/// has no placement (each pane is born where its script says), so here
+/// each starts on the wrong account and the policy may move it.  The
+/// Fable pane, refused on the account with no Fable window, goes to the
+/// one with only Fable left, and the mixed pane to the one with both;
+/// the plain pane stays where it was born, which is what the model asks
+/// when demand is far below supply (no switch is worth its cost).
+#[test]
+fn sched_sim_small_world_three_panes_sit_by_their_fable_share() {
+    // pure Fable on the no-other account, mixed on the both, other on the
+    // no-Fable one: each starts on the wrong one
+    let s = world(&[(1, KAPPA, KAPPA, 100), (2, 1.0, KAPPA, 100), (3, 0.5, 0.0, 100)], &[(3, true, [0.004, 0.0], false), (1, false, [0.002, 0.002], false), (2, false, [0.0, 0.004], false)], 24);
+    let o = go(&s, Kind::Planner);
+    let at: Vec<(u64, u8)> = (1..=3).map(|sid| (sid, switched_to(&o).iter().rev().find(|x| x.0 == sid).map_or([3, 1, 2][sid as usize - 1], |x| x.1))).collect();
+    assert_eq!(at, vec![(1, 1), (2, 2), (3, 2)], "{:?}", switched_to(&o));
+}
+
+/// The model keeps the last Fable pane on its account to the deadline
+/// and switches it unrefused.  The planner on develop stays, as the model
+/// asks, but switches no earlier than the refusal, for the reason given
+/// for the account short of its renewal above.
+#[test]
+fn sched_sim_small_world_the_last_fable_pane_stays_until_its_deadline_unrefused() {
+    let s = world(&[(1, 0.05, 0.05, 100), (2, 1.0, KAPPA, 100)], &[(1, true, [0.01, 0.0], false)], 24);
+    let o = go(&s, Kind::Planner);
+    assert_eq!((o.sum.switches, o.sum.refusals), (0, 1), "{:?}", o.log);
+}
+
+#[test]
+fn sched_sim_small_world_credits_move_off_a_spent_week_and_pays_almost_nothing() {
+    let mut s = world(&[(1, 1.0, KAPPA, 100)], &[], 24);
+    s.credited = vec![CreditInit { id: 1, w: 0.0, renew: 100 * H, lots: vec![(1e5, 1000 * H)] }, CreditInit { id: 2, w: 0.9, renew: 100 * H, lots: vec![(1e5, 1000 * H)] }];
+    let turns = (0..24).map(|h| Turn { at: h * H, until: (h + 1) * H, rate: [0.0, 0.01], attended: false, rest: false }).collect();
+    s.panes.push(PaneScript { sid: 50, quota: Quota::Credits, on: 1, fable_main: false, born: 0, end: 24 * H, ctx: 0, ctx_per_week: 0.0, turns });
+    for o in both(&s) {
+        assert!(o.sum.credits < 0.001, "at most one reading's use paid: {:?}", o.sum);
+    }
+}

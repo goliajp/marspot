@@ -37,3 +37,10 @@ impl Stream {
         rate > 0.0 && self.uniform() < 1.0 - crate::detmath::exp(-rate * secs / 3600.0)
     }
 }
+
+impl Stream {
+    /// Exponential with mean `mean`.
+    pub fn exp(&mut self, mean: f64) -> f64 {
+        -mean * crate::detmath::ln(1.0 - self.uniform())
+    }
+}

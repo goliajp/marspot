@@ -1,5 +1,7 @@
 //! `sched-sim`: the scheduler simulation's tools.
 //!
+//! `sched-sim run …` runs one policy against one world or trace (`run`).
+//!
 //! `sched-sim collect --out <dir> [--state <dir>] [--claude <dir>]…
 //! [--codex <dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]`
 //!
@@ -25,6 +27,7 @@ mod projects;
 mod raw;
 mod reconcile;
 mod records;
+mod run;
 mod side;
 mod summary;
 mod words;
@@ -37,6 +40,7 @@ const CAP_MB: u64 = 200;
 
 fn usage() -> ! {
     eprintln!("usage: sched-sim fit|gen|gen-check <trace> ...");
+    eprintln!("usage: sched-sim run --policy today|planner (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--dense]");
     eprintln!("usage: sched-sim collect --out <dir> [--state <dir>] [--claude <projects dir>]... [--codex <sessions dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]");
     std::process::exit(2)
 }
@@ -84,6 +88,13 @@ fn main() {
         Some("fit") => return genload::fit_cmd(&args[1..]),
         Some("gen") => return genload::gen_cmd(&args[1..]),
         Some("gen-check") => std::process::exit(i32::from(!genload::check_cmd(&args[1..]))),
+        Some("run") => match run::parse(&args[1..]).and_then(|a| run::run(&a)) {
+            Ok(s) => return print!("{s}"),
+            Err(e) => {
+                eprintln!("sched-sim run: {e}");
+                std::process::exit(2);
+            }
+        },
         _ => usage(),
     }
     let cfg = config(&args[1..]);

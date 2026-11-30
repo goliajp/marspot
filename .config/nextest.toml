@@ -75,6 +75,12 @@ threads-required = "num-cpus"
 # The pane plan's closed-loop weeks run a week to a thread and take half
 # a minute in a debug build on an idle runner; beside the rest of the
 # suite they can pass a minute without hanging.
+# The simulator's runs compare a run passed every two seconds with the
+# same run passed at events, in a debug build: tens of seconds each.
+[[profile.default.overrides]]
+filter = 'package(marspot-agent) & test(/^sched::sim::/)'
+slow-timeout = { period = "30s", terminate-after = 4 }
+
 [[profile.default.overrides]]
 filter = 'package(marspot-agent) & test(/closed_loop/)'
 slow-timeout = { period = "30s", terminate-after = 4 }

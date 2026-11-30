@@ -1,0 +1,114 @@
+use super::*;
+
+/// World, policy, seed, days, and the digest recorded: the same on
+/// every machine.  It changes with the policies and is then recorded
+/// again; a machine that reads another has a decision resting on its
+/// platform.
+const RECORDED: [(&str, Kind, u64, i64, u64); 2] = [("short", Kind::Today, 7, 7, 0x737e_ba1b_153a_25d8), ("short", Kind::Planner, 7, 1, 0x97d4_18f9_bf8d_9012)];
+
+fn short_run(world: &str, policy: Kind, seed: u64, hours: i64, dense: bool) -> Outcome {
+    let w = [synth::SHORT, synth::OLD].into_iter().find(|w| w.name == world).expect("a world");
+    let mut s = synth::generate(&w, seed, (hours as usize).div_ceil(168));
+    s.end = hours * 3600;
+    let mut c = Config::new(&s, policy, w.name, seed);
+    c.warmup = 0;
+    c.dense = dense;
+    run(&c)
+}
+
+/// The same run passed every two seconds and passed only at events and
+/// at the moments `due` names: every line and every term the same.
+fn dense_agrees(policy: Kind, hours: i64) {
+    let t0 = std::time::Instant::now();
+    let sparse = short_run("short", policy, 3, hours, false);
+    let t1 = std::time::Instant::now();
+    let dense = short_run("short", policy, 3, hours, true);
+    let count = |tag: &str| sparse.log.iter().filter(|l| l.1 == tag).count();
+    let (moves, notices, refused) = (count("sim.switch"), count("sim.notice"), count("sim.refused"));
+    println!("{}: sparse {} passes in {:?}, dense {} passes in {:?}, {} lines ({moves} moves, {notices} notices, {refused} refusals), digest {:016x}", policy.name(), sparse.passes, t1 - t0, dense.passes, t1.elapsed(), sparse.log.len(), sparse.digest);
+    assert!(moves > 0, "the run moved a pane");
+    {
+        assert!(dense.passes > 10 * sparse.passes, "the dense driver passed every two seconds");
+        let first = sparse.log.iter().zip(&dense.log).position(|(a, b)| a != b);
+        assert_eq!(first.map(|k| (&sparse.log[k], &dense.log[k])), None, "{}: the first line that differs", policy.name());
+        assert_eq!(sparse.log.len(), dense.log.len(), "{}", policy.name());
+        assert_eq!(sparse.weeks, dense.weeks, "{}: every term", policy.name());
+        assert_eq!(sparse.digest, dense.digest);
+    }
+}
+
+#[test]
+fn sched_sim_today_passed_every_two_seconds_and_at_events_and_due_agree() {
+    dense_agrees(Kind::Today, 120);
+}
+
+#[test]
+fn sched_sim_planner_passed_every_two_seconds_and_at_events_and_due_agree() {
+    // the planner's passes are dear in a debug build: a few hours of it
+    dense_agrees(Kind::Planner, 8);
+}
+
+#[test]
+fn sched_sim_digest_is_the_same_on_every_machine() {
+    let mut read = Vec::new();
+    for (world, policy, seed, days, want) in RECORDED {
+        let a = short_run(world, policy, seed, 24 * days, false);
+        let b = short_run(world, policy, seed, 24 * days, false);
+        assert_eq!(a.digest, b.digest, "the same run twice");
+        println!("sim digest {world} {} seed {seed}: {:016x} (refusals {}, switches {}, total {:.3} points)", policy.name(), a.digest, a.sum.refusals, a.sum.switches, 100.0 * a.sum.total);
+        read.push((a.digest, want));
+    }
+    assert!(read.iter().all(|(a, w)| a == w), "{read:x?}");
+}
+
+#[test]
+fn sched_sim_streams_are_keyed_by_world_seed_and_name() {
+    let mut a = crate::sched::sim::r#gen::rng::Stream::new("base", 1, "demand");
+    let mut b = crate::sched::sim::r#gen::rng::Stream::new("base", 1, "demand");
+    let mut c = crate::sched::sim::r#gen::rng::Stream::new("base", 1, "desk");
+    let mut d = crate::sched::sim::r#gen::rng::Stream::new("base", 2, "demand");
+    let (x, y, z, w) = (a.uniform(), b.uniform(), c.uniform(), d.uniform());
+    assert_eq!(x, y);
+    assert!(x != z && x != w);
+}
+
+#[test]
+fn sched_sim_a_lapse_is_charged_no_more_than_lapsed_or_short_over_weeks() {
+    let o = short_run("short", Kind::Today, 5, 21 * 24, false);
+    let lapsed: f64 = o.weeks.iter().map(|w| w.lapse_w).sum();
+    let charged: f64 = o.weeks.iter().map(|w| w.lapse_w_charged).sum();
+    let short: f64 = o.weeks.iter().map(|w| w.unmet).sum();
+    assert!(charged <= lapsed + 1e-9 && charged <= short + 1e-9, "charged {charged} lapsed {lapsed} short {short}");
+    assert_eq!(o.weeks.len(), 3);
+}
+
+const TRACE: &str = "\
+3600\tacct\tagent=windowed acct=P1 week_renews=90000 fable_renews=90000
+3610\tread\tagent=windowed sid=0 acct=P1 week=0.5 fable=0.8 week_renews=90000 fable_renews=90000 open=1 measured_at=3600
+3610\tread\tagent=windowed sid=0 acct=P2 week=1 fable=1 week_renews=200000 fable_renews=200000 open=1 measured_at=3600
+3620\tpane\tagent=windowed sid=7 acct=P1 class=fable
+3900\tuse\tagent=windowed sid=7 acct=P1 class=fable pts=0.5
+3900\tuse\tagent=windowed sid=7 acct=P1 class=other pts=0.25
+4000\tturn\tagent=windowed sid=7 acct=P1 state=rest
+4200\tuse\tagent=windowed sid=7 acct=P1 class=other pts=1
+4300\tboundary\tagent=windowed sid=7 acct=P1 tasks=0 oldest_s=- helpers=0 child=1 timer=0 user=1 focus=0 tokens=50000
+4800\tuse\tagent=windowed sid=7 acct=P1 class=other pts=1
+5000\tswitch_cost\tagent=windowed sid=7 acct=P2 ctx=1000 rw=900 rw1h=900 regen=1 hit=1/10
+9000\tpane\tagent=windowed sid=7 class=fable end=1
+9000\tuse\tagent=credited sid=9 acct=P1 model=- in=10 cached=0 out=1
+";
+
+#[test]
+fn sched_sim_trace_reads_accounts_panes_turns_and_samples() {
+    let s = trace::read(TRACE).expect("a script");
+    assert_eq!(s.windowed.len(), 2);
+    assert_eq!((s.windowed[0].w, s.windowed[0].v), (0.5, 0.4));
+    assert_eq!(s.windowed[0].renew, vec![90000 - 3600]);
+    assert_eq!(s.panes.len(), 1, "the Credited pane is left out");
+    let p = &s.panes[0];
+    assert!(p.fable_main && p.on == 1 && p.born == 20 && p.end == 9000 - 3600 && p.ctx == 50000);
+    let t: Vec<(i64, i64, bool, bool)> = p.turns.iter().map(|t| (t.at, t.until, t.attended, t.rest)).collect();
+    assert_eq!(t, vec![(300, 400, false, false), (400, 600, false, true), (600, 900, false, false), (1200, 1500, true, false)]);
+    assert_eq!(p.turns[0].rate, [0.5 / 100.0 * 12.0, 0.25 / 100.0 * 12.0]);
+    assert_eq!(s.samples.len(), 1);
+}

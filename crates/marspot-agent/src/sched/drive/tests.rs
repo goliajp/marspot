@@ -45,7 +45,7 @@ fn sched_drive_a_standing_structure_that_stops_holding_is_searched_in_the_same_p
     let mut p = [pane(10, 1, false, 0.0, 0.006), pane(11, 1, false, 0.0, 0.002), pane(12, 1, false, 0.0, 0.004)];
     let now = 1_800_000_000;
     fn at(planner: &mut Planner, a: &[Account], p: &[Pane], now: i64) -> Ran {
-        planner.pass(&Obs { now, input: &input(a, p), refused: false, offers: 0, outside: &[], digest: Some(1) })
+        planner.pass(&Obs { now, input: &input(a, p), refused: false, offers: 0, outside: &[], digest: Some(1), today: None })
     }
     let mut planner = Planner::default();
     let first = at(&mut planner, &a, &p, now);
