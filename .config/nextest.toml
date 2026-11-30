@@ -100,6 +100,13 @@ slow-timeout = { period = "60s", terminate-after = 4 }
 filter = 'package(marspot) & test(/fixture_tests::allocation_fixture_day_(in_shadow|live)_logs_and_writes_what_was_recorded/)'
 slow-timeout = { period = "60s", terminate-after = 4 }
 
+# The fold-from-a-boundary check reads a whole transcript from every line
+# boundary: 3 s on an idle runner, 33 s and past its minute beside other
+# projects' jobs at load 30; four minutes still ends a hang.
+[[profile.default.overrides]]
+filter = 'package(marspot) & test(/fold_tail_check_tests::claudecode_fold_from_a_line_boundary/)'
+slow-timeout = { period = "60s", terminate-after = 4 }
+
 # Each of the closed-loop tests in `loop_tests` starts a thread per week
 # and rule, sixteen to forty, so it already uses every core: nextest
 # runs it as one that needs them all.  Counted as one thread, two of
