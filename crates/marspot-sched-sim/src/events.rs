@@ -13,7 +13,7 @@ use std::path::Path;
 use marspot_agent::types::Tokens;
 
 use crate::projects::Projects;
-use crate::words::{Line, Trace, get, unword};
+use crate::words::{Line, Trace, get, ratio, unword};
 
 /// One line of an event log: `at agent sid kind profile class detail`.
 pub struct Event<'a> {
@@ -93,7 +93,7 @@ impl Fold {
             "moved" => base("move").kv("by", "rule").keep(e.detail, &["from", "why"]),
             "switch" => base("move").kv("by", "exec").keep(e.detail, &["to"]),
             "refused" => base("refused").kv("src", "log").keep(e.detail, &["at", "how"]),
-            "switch_cost" => base("switch_cost").keep(e.detail, &["ctx", "rw", "rw1h", "regen", "hit"]),
+            "switch_cost" => base("switch_cost").keep(e.detail, &["ctx", "rw", "rw1h", "regen"]).kv("hit", ratio(get(e.detail, "hit").unwrap_or(""))),
             "compacted" => base("compacted").keep(e.detail, &["before", "after", "trigger"]),
             "expiry" => base("expiry").keep(e.detail, &["why", "week_left", "fable_lapsed", "plain_in_phi"]),
             _ => return,

@@ -43,10 +43,13 @@ fn num(v: &Value) -> Option<f64> {
     }
 }
 
-/// The session id at the end of a rollout's name.
+/// The session id at the end of a rollout's name, `rollout-<time>-<id>`;
+/// none when the end is not shaped as a UUID.
 pub fn session_of(p: &Path) -> Option<String> {
     let stem = p.file_stem()?.to_str()?;
-    Some(stem.get(stem.len().checked_sub(36)?..)?.to_string())
+    let id = stem.get(stem.len().checked_sub(36)?..)?;
+    let shaped = id.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() });
+    shaped.then(|| id.to_string())
 }
 
 /// Rollout files under `root` (`YYYY/MM/DD/`) written at or after `from`.

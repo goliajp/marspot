@@ -116,7 +116,21 @@ fn collect_keeps_copies_and_deletes_the_oldest_day_past_the_cap() {
     assert!(rep.deleted.first().is_some_and(|d| d == "20261126"), "{:?}", rep.deleted);
     assert!(!out.join("raw/20261126").exists() && !out.join("trace/20261126.tsv").exists());
     assert!(base.join("state/plugins/claudecode/alloc_events/20261126.tsv").is_file());
+    // the app still keeps the day, but it is past the deletion horizon
+    let rep = run(&config(&base, 200 << 20)).unwrap();
+    assert!(!out.join("raw/20261126").exists() && !out.join("raw/20261127").exists(), "copied again: {:?}", rep.days);
     fs::remove_dir_all(&base).unwrap();
+}
+
+#[test]
+fn values_with_a_path_and_rollouts_without_a_uuid_are_left_out() {
+    use crate::words::{Line, ratio};
+    let l = Line::new(T, "x").kv("hit", ratio("27/998")).kv("window", ratio("Fable/10080m")).kv("cwd", "/Users/x").kv("rel", "a/b").kv("deep", ratio("/Users/x"));
+    assert_eq!(l.text(), format!("{T}\tx\thit=27:998 window=Fable:10080m\n"));
+    let of = |n: &str| crate::codex::session_of(Path::new(n));
+    assert_eq!(of("rollout-2026-11-27T01-00-00-019a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8.jsonl").as_deref(), Some("019a2b3c-4d5e-6f70-8192-a3b4c5d6e7f8"));
+    assert_eq!(of("rollout-2026-11-27T01-00-00-019a2b3c-4d5e-6f70-8192-a3b4c5d6e7fz.jsonl"), None);
+    assert_eq!(of("notes-about-a-rollout-of-forty-letters-here.jsonl"), None);
 }
 
 /// A pane's lines are put on the session whose replies in each span sum

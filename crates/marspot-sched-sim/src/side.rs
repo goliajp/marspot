@@ -31,7 +31,7 @@ pub fn samples(path: &Path, trace: &mut Trace) {
     rows(path, |h, r| {
         let Some(t) = at(field(h, r, "collected_at")) else { return };
         let l = Line::new(t, "read").kv("src", "feed").kv("agent", field(h, r, "agent")).kv("acct", format!("P{}", field(h, r, "profile")));
-        trace.add(l.kv("window", field(h, r, "window")).kv("used", field(h, r, "used")).kv("limit", field(h, r, "limit_or_pct")).kv("resets_at", field(h, r, "resets_at")));
+        trace.add(l.kv("window", crate::words::ratio(field(h, r, "window"))).kv("used", field(h, r, "used")).kv("limit", field(h, r, "limit_or_pct")).kv("resets_at", field(h, r, "resets_at")));
     });
 }
 
