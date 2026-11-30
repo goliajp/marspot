@@ -33,30 +33,29 @@ marspot-peer pane read PANE [-n LINES] [--wait-text S | --wait-quiet MS | --wait
 marspot-peer pane resize PANE COLSxROWS            # shadow panes only
 marspot-peer pane place PANE [--force] window|shadow|peek|unpeek  # peek: shown in its parent's place
 marspot-peer pane close PANE
+marspot-peer pane keep PANE [--agent A] [--trust-dir] [-- FLAGS...] | --off PANE
 marspot-peer pane audit [-n N]
 ```
 
 `--json` on any of them prints the app's answer as JSON. Options end where
 the text starts; text starting with `-` goes after `--`.
 
-- `pane run` types the command into the pane's shell, waits for it to end and
-  prints the screen, exiting with the command's own code. If the
-  command is still running at `--timeout` (default 110 s), it prints
-  `timeout (pos N)` on stderr and exits 1; keep waiting with
+- `pane run` runs the command in the pane's shell, prints the screen and exits
+  with the command's code. Still running at `--timeout` (default 110 s): it
+  prints `timeout (pos N)` on stderr and exits 1; keep waiting with
   `pane read PANE --wait-command-end --since N`.
-- `pane read` with one `--wait-…` waits for that and then reads. `-n` adds up to
-  2000 lines of history. `--since POS` counts the wait from an earlier answer's
-  `pos`.
-- The screen text leaves out the status line `pane run` typed after the
-  command and keeps what stands before it on its row (a prompt, or output
-  without a final newline); a row with nothing else is left out. So the text
-  can show a prompt with no command after it, it can have fewer lines than
-  `rows`, and `cursor` is a screen position, not a line of the text. `--wait-text` sees the raw screen,
-  including that status line: right after a run, a wait for `marspot` or
-  `run` can be met by it.
+- `pane read` with one `--wait-…` waits, then reads; `-n` adds up to 2000
+  lines of history; `--since POS` counts the wait from an earlier `pos`.
+- The screen text drops the status line `pane run` typed, so it can end at a
+  bare prompt and have fewer lines than `rows`; `cursor` is a screen position.
+  `--wait-text` sees the raw screen, status line included.
 - `send`/`run` refuse with `user_typing` when the person is typing in that pane,
   and `place peek`/`unpeek` when they are typing where it is shown; `--force`
   overrides. Prefer waiting and trying again.
+- `pane keep`: a gone pane is opened again with its agent, name, code, place
+  and prompt/MCP/directory flags; keeping again changes only what is given; `pane close` stops keeping it.
+  `--trust-dir`: claude's folder trust question is answered once, for its
+  directory only.
 
 ## Exit codes
 
