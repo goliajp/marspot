@@ -8,9 +8,10 @@
 //! counts are made again from the kept events, so a run switched to live
 //! does not start with its limits used by moves that never happened.
 
-use super::{Allocation, WEEK_S};
+use super::{Allocation, Last, WEEK_S};
 use super::super::allocation_events::{Event, Tail};
 use crate::plugins::allocation::replay::Why;
+use crate::plugins::allocation::rest::MOVES_PER_WEEK;
 use marspot_agent::sched::drive::clock;
 
 /// The span the hourly band counts over.
@@ -18,6 +19,27 @@ const HOUR_S: i64 = 3600;
 
 /// The span the daily budget counts over.
 const DAY_S: i64 = 24 * HOUR_S;
+
+impl Last {
+    pub(in super::super) fn rest_moved(&mut self, at: i64) {
+        while self.rest_moves.front().is_some_and(|t| at - t >= WEEK_S) || self.rest_moves.len() >= MOVES_PER_WEEK {
+            self.rest_moves.pop_front();
+        }
+        self.rest_moves.push_back(at);
+    }
+
+    /// Whether a would-move to `to` is news: a new target, and not one
+    /// already written since the pane bound.  A dry run's target can
+    /// flap between two near-equal accounts every few seconds; each is
+    /// written and counted once a stretch.
+    pub(in super::super) fn would_news(&mut self, to: u8) -> bool {
+        let bit = 1u64.checked_shl(u32::from(to)).filter(|_| to < 64).unwrap_or(0);
+        let news = self.would != Some(to) && (bit == 0 || self.would_seen & bit == 0);
+        self.would = Some(to);
+        self.would_seen |= bit;
+        news
+    }
+}
 
 /// The reason a `would_move` or `moved` line gives.
 fn why_of(detail: &str) -> Option<&str> {

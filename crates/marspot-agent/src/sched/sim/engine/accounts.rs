@@ -102,18 +102,22 @@ impl Run<'_> {
         if self.feed.uniform() < OUT_PER_H * self.cfg.read_s as f64 / 3600.0 {
             self.feed_out_until = t + (OUT_S[0] + (OUT_S[1] - OUT_S[0]) * self.feed.uniform()) as i64;
         }
-        // a credited pane whose week is spent goes to the other account while
-        // that one has week; it stays and pays otherwise, under every policy
-        for i in 0..st.live.len() {
-            let k = st.live[i];
-            let p = &st.panes[k];
-            let Some(j) = st.credited.iter().position(|a| a.id == p.on) else { continue };
-            if p.quota != Quota::Credits || st.credited[j].w > 0.0 {
-                continue;
-            }
-            if let Some(o) = st.credited.iter().find(|a| a.w > 0.0) {
-                st.panes[k].on = o.id;
-            }
+        credited_spent(st);
+    }
+}
+
+/// A credited pane whose week is spent goes to the other account while
+/// that one has week; it stays and pays otherwise, under every policy.
+fn credited_spent(st: &mut crate::sched::sim::state::State) {
+    for i in 0..st.live.len() {
+        let k = st.live[i];
+        let p = &st.panes[k];
+        let Some(j) = st.credited.iter().position(|a| a.id == p.on) else { continue };
+        if p.quota != Quota::Credits || st.credited[j].w > 0.0 {
+            continue;
+        }
+        if let Some(o) = st.credited.iter().find(|a| a.w > 0.0) {
+            st.panes[k].on = o.id;
         }
     }
 }

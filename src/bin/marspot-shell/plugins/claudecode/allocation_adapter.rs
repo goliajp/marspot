@@ -19,7 +19,6 @@ use super::allocation_usage::Readers;
 use marspot_agent::sched::switch_cost::Sample;
 use crate::plugins::allocation::Class;
 use crate::plugins::allocation::notice::Told;
-use crate::plugins::allocation::rest::MOVES_PER_WEEK;
 use crate::plugins::allocation::speed::{PaneUse, Slope, WINDOW_S};
 
 /// A pane's use is written at most this often, summed per model and cell.
@@ -48,27 +47,6 @@ pub(super) struct Last {
     /// When its resting would-moves were written in the last week,
     /// oldest first; no more than the weekly limit are needed.
     pub rest_moves: VecDeque<i64>,
-}
-
-impl Last {
-    pub(super) fn rest_moved(&mut self, at: i64) {
-        while self.rest_moves.front().is_some_and(|t| at - t >= WEEK_S) || self.rest_moves.len() >= MOVES_PER_WEEK {
-            self.rest_moves.pop_front();
-        }
-        self.rest_moves.push_back(at);
-    }
-
-    /// Whether a would-move to `to` is news: a new target, and not one
-    /// already written since the pane bound.  A dry run's target can
-    /// flap between two near-equal accounts every few seconds; each is
-    /// written and counted once a stretch.
-    pub(super) fn would_news(&mut self, to: u8) -> bool {
-        let bit = 1u64.checked_shl(u32::from(to)).filter(|_| to < 64).unwrap_or(0);
-        let news = self.would != Some(to) && (bit == 0 || self.would_seen & bit == 0);
-        self.would = Some(to);
-        self.would_seen |= bit;
-        news
-    }
 }
 
 /// The span the resting-move limit counts over.
