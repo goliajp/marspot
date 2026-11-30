@@ -10,7 +10,7 @@
 # put the windows somewhere nobody is looking.
 #
 # Usage:
-#   bin/test-e2e-remote.sh                       # every suite in DEFAULT_SUITES
+#   bin/test-e2e-remote.sh                       # every suite in DEFAULT_SUITES (bin/_e2e-suites.sh)
 #   bin/test-e2e-remote.sh test-window-close-order.sh test-multi-window.sh
 #   E2E_SUITE_TIMEOUT=1800 bin/test-e2e-remote.sh test-multi-window.sh
 #   HOST=<host> bin/test-e2e-remote.sh
@@ -66,56 +66,10 @@
 #                           on a quiet host
 set -euo pipefail
 
-DEFAULT_SUITES=(
-  test-shell-core.sh
-  test-update-flow.sh
-  test-rollback.sh
-  test-manual-rollback.sh
-  test-shell-rollback-loop.sh
-  test-l3-execv-probe.sh
-  test-crash-guard.sh
-  test-window-close-order.sh
-  test-close-last-pane.sh
-  test-all-shells-exit.sh
-  test-multi-window.sh
-  test-panel-behaviour.sh
-  test-sidebar-marks.sh
-  test-pane-new-window.sh
-  test-commands.sh
-  test-theme-switch.sh
-  test-font-switch.sh
-  test-language-switch.sh
-  test-bundle-lander.sh
-  test-single-instance.sh
-  test-two-sandboxes.sh
-  test-session-ownership.sh
-  test-one-app-record.sh
-  test-coalition-reclaim.sh
-  test-reseat-bound.sh
-  test-reopen-after-quit.sh
-  test-quit-after-update.sh
-  test-quit-right-after-update.sh
-  test-cc-profile-switch.sh
-  test-codex-profile-switch.sh
-  test-codex-refresh.sh
-  test-codex-refresh-real.sh
-  test-codex-follow.sh
-  test-codex-auto-switch.sh
-  test-agent-handoff.sh
-  test-peerbus.sh
-  test-kimi.sh
-  test-zombie-watch.sh
-  test-model-guard.sh
-  test-real-update.sh
-  test-negative-update.sh
-  test-adversarial-update.sh
-  test-state-map.sh
-  test-idle-wakeups.sh
-  test-idle-exit-codes.sh
-  test-awake-cost.sh
-)
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=bin/_e2e-suites.sh
+source "$ROOT/bin/_e2e-suites.sh"
 REMOTE_NAME="${REMOTE_NAME:-e2e-marspot}"
 HOST="${HOST:-$(source "$ROOT/bin/_lib.sh" && marspot_host gui "$REMOTE_NAME")}"
 # remote-sync always lands in ~/work/<name>, so that is where the
@@ -135,8 +89,6 @@ LOCK_LOCAL="/tmp/marspot-e2e-remote.$REMOTE_NAME.lock.d"
 SUITES=("$@")
 DEFAULT_RUN=0
 (( ${#SUITES[@]} )) || { SUITES=("${DEFAULT_SUITES[@]}"); DEFAULT_RUN=1; }
-# shellcheck source=bin/_e2e-suites.sh
-source "$ROOT/bin/_e2e-suites.sh"
 # The suites that must have the host to themselves are left out of the
 # default run unless E2E_EXCLUSIVE names them: run beside another job
 # their reading of the Dock cannot be judged.

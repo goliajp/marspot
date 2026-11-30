@@ -1,8 +1,89 @@
 # shellcheck shell=bash
 # bin/_e2e-suites.sh — what bin/test-e2e-remote.sh knows about each suite:
-# whether it is a measurement, whether its app keeps a Dock tile, and how
-# many tiles of it the Dock may hold at once.  Sourced; defines functions
-# only.
+# whether a default run takes it, whether it is a measurement, whether
+# its app keeps a Dock tile, and how many tiles of it the Dock may hold
+# at once.  Sourced; defines two lists and functions only.
+
+# Every window suite is in one of the two lists below: what a run with
+# no suites named runs, or left out of it for the reason given.
+# bin/test-e2e-suite-lists.sh fails on a window suite in neither.
+# shellcheck disable=SC2034 # read by the scripts that source this
+DEFAULT_SUITES=(
+  test-shell-core.sh
+  test-update-flow.sh
+  test-rollback.sh
+  test-manual-rollback.sh
+  test-shell-rollback-loop.sh
+  test-l3-execv-probe.sh
+  test-crash-guard.sh
+  test-window-close-order.sh
+  test-close-last-pane.sh
+  test-all-shells-exit.sh
+  test-multi-window.sh
+  test-panel-behaviour.sh
+  test-sidebar-marks.sh
+  test-pane-new-window.sh
+  test-commands.sh
+  test-theme-switch.sh
+  test-font-switch.sh
+  test-language-switch.sh
+  test-bundle-lander.sh
+  test-single-instance.sh
+  test-two-sandboxes.sh
+  test-session-ownership.sh
+  test-one-app-record.sh
+  test-coalition-reclaim.sh
+  test-reseat-bound.sh
+  test-reopen-after-quit.sh
+  test-quit-after-update.sh
+  test-quit-right-after-update.sh
+  test-cc-profile-switch.sh
+  test-codex-profile-switch.sh
+  test-codex-refresh.sh
+  test-codex-refresh-real.sh
+  test-codex-follow.sh
+  test-codex-auto-switch.sh
+  test-agent-handoff.sh
+  test-peerbus.sh
+  test-kimi.sh
+  test-zombie-watch.sh
+  test-model-guard.sh
+  test-real-update.sh
+  test-negative-update.sh
+  test-adversarial-update.sh
+  test-state-map.sh
+  test-helper-strip.sh
+  test-pane-control.sh
+  test-pane-peek.sh
+  test-agent-control.sh
+  test-codex-thread-locks.sh
+  test-idle-wakeups.sh
+  test-idle-exit-codes.sh
+  test-awake-cost.sh
+)
+
+# The window suites a default run leaves out, each `name: reason`.  Run
+# them by naming them.
+E2E_EXCLUDED=(
+  "test-frame-pairings.sh: needs a second, older build (PAIR_OLD) and the latency-trace feature"
+  "test-frame-out-of-sight.sh: a measurement of frames drawn, needs the latency-trace feature"
+  "test-presenting-footprint.sh: a measurement of footprint, read under the bench lock with the host quiet"
+  "test-webpane.sh: builds madcawl's host from the pinned commit, which no other suite needs"
+  "test-mixed-versions.sh: needs a second, older build of the app"
+  "test-release-update.sh: takes a notarised disk image and a rehearsed release; part of the release checks"
+  "test-fresh-install.sh: takes a notarised disk image and an empty HOME; part of the release checks"
+  "test-helper-container.sh: needs docker, which the runner has not; opens no window"
+  "test-helpers-real.sh: real agents and real accounts, which never run on a runner"
+)
+
+# excluded_reason NAME: the reason NAME is left out, or nothing
+excluded_reason() {
+  local e
+  for e in "${E2E_EXCLUDED[@]}"; do
+    [[ ${e%%: *} == "$1" ]] && { echo "${e#*: }"; return 0; }
+  done
+  return 1
+}
 
 # The suites that are measurements.  Their exit codes are the four of
 # bin/measure-idle-marspot.sh: 1 is over budget, 2 the instrument
