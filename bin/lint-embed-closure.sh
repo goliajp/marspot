@@ -5,9 +5,11 @@
 # marspot-embed is linked into other processes, some of which refuse
 # third-party code, so everything it pulls in (normal and build edges,
 # resolved for marspot-embed alone, which is what a host gets) must be
-# a crate of this workspace.  A crate from a registry or git prints
-# without a local path in `cargo tree`, and that is what this looks
-# for.
+# a crate of this workspace, on every target it can be built for.  The
+# allow list is the workspace's members as `cargo metadata` names them,
+# compared as whole lines with what `cargo tree` prints: a path
+# dependency outside the workspace, even one under a directory whose
+# name starts with the workspace's path, is not on it.
 #
 # Two probes guard the measurement itself: the closure must contain
 # marspot-sys (an empty or failed tree would otherwise pass), and the
@@ -20,14 +22,22 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# one "name version (path)" or "name version" per package
+# one "name version (path)" or "name version" per package, over every
+# target (the host's alone would hide a target-specific dependency)
 packages() {
-  cargo tree --locked --prefix none --format '{p}' "$@" | sed 's/ (\*)$//' | sort -u
+  cargo tree --locked --target all --prefix none --format '{p}' "$@" | sed 's/ (\*)$//' | sort -u
 }
 
-# the packages without a path inside this workspace
+# the workspace members, each printed the way `cargo tree` prints it
+members="$(cargo metadata --locked --format-version 1 --no-deps | jq -r '
+  .workspace_members as $m
+  | .packages[] | select(.id as $id | $m | index($id))
+  | "\(.name) v\(.version) (\(.manifest_path | rtrimstr("/Cargo.toml")))"')" \
+  || { echo "    ✗ cargo metadata failed"; exit 1; }
+
+# the packages that are not a workspace member
 foreign() {
-  grep -v " (${ROOT}/" <<<"$1" | sed '/^$/d'
+  grep -vxF -f <(printf '%s\n' "$members") <<<"$1" | sed '/^$/d'
 }
 
 fail=0

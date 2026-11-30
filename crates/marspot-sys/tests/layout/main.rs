@@ -16,9 +16,17 @@ pub const fn field<S, F>(_: fn(*const S) -> *const F) -> (usize, usize) {
     (size_of::<F>(), align_of::<F>())
 }
 
-/// Size, alignment, and each named field's offset, size and alignment.
+/// Compiles only when both projections yield the very same type: a
+/// field that changes signedness or width fails here even when its size
+/// and alignment would not.
+pub const fn same_type<A, B, T>(_: fn(*const A) -> *const T, _: fn(*const B) -> *const T) {}
+
+/// Size, alignment, and each named field's offset, size, alignment and
+/// type.  A field whose type is itself a struct (a distinct type in each
+/// crate) goes under `nested`: its offset, size and alignment are
+/// compared here and its own fields by that struct's own test.
 macro_rules! same_struct {
-    ($test:ident, $name:ident { $($f:ident),* $(,)? }) => {
+    ($test:ident, $name:ident { $($f:ident),* $(,)? } $(nested { $($n:ident),* $(,)? })?) => {
         #[test]
         fn $test() {
             const _: () = {
@@ -26,10 +34,17 @@ macro_rules! same_struct {
                 assert!(::core::mem::align_of::<::marspot_sys::$name>() == ::core::mem::align_of::<::libc::$name>());
                 $(
                     assert!(::core::mem::offset_of!(::marspot_sys::$name, $f) == ::core::mem::offset_of!(::libc::$name, $f));
-                    let a = crate::field(|p: *const ::marspot_sys::$name| unsafe { &raw const (*p).$f });
-                    let b = crate::field(|p: *const ::libc::$name| unsafe { &raw const (*p).$f });
-                    assert!(a.0 == b.0 && a.1 == b.1);
+                    crate::same_type(
+                        |p: *const ::marspot_sys::$name| unsafe { &raw const (*p).$f },
+                        |p: *const ::libc::$name| unsafe { &raw const (*p).$f },
+                    );
                 )*
+                $($(
+                    assert!(::core::mem::offset_of!(::marspot_sys::$name, $n) == ::core::mem::offset_of!(::libc::$name, $n));
+                    let a = crate::field(|p: *const ::marspot_sys::$name| unsafe { &raw const (*p).$n });
+                    let b = crate::field(|p: *const ::libc::$name| unsafe { &raw const (*p).$n });
+                    assert!(a.0 == b.0 && a.1 == b.1);
+                )*)?
             };
         }
     };

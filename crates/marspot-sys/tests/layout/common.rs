@@ -24,8 +24,6 @@ same_struct!(
 same_struct!(
     rusage,
     rusage {
-        ru_utime,
-        ru_stime,
         ru_maxrss,
         ru_ixrss,
         ru_idrss,
@@ -41,6 +39,7 @@ same_struct!(
         ru_nvcsw,
         ru_nivcsw,
     }
+    nested { ru_utime, ru_stime }
 );
 same_struct!(
     tm,
@@ -62,9 +61,10 @@ same_struct!(
     sigaction_common,
     sigaction {
         sa_sigaction,
-        sa_mask,
         sa_flags
     }
+    // a struct on Linux; macOS's integer is compared by `same_types`
+    nested { sa_mask }
 );
 same_struct!(
     siginfo_common,

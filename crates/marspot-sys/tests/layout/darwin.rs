@@ -140,8 +140,6 @@ same_struct!(
 same_struct!(
     thread_basic_info,
     thread_basic_info {
-        user_time,
-        system_time,
         cpu_usage,
         policy,
         run_state,
@@ -149,6 +147,7 @@ same_struct!(
         suspend_count,
         sleep_time,
     }
+    nested { user_time, system_time }
 );
 same_struct!(
     rusage_info_v4,
