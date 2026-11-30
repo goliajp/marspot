@@ -105,6 +105,16 @@ fn sim_use_without_a_turn_goes_to_the_busy_hour_before() {
 }
 
 #[test]
+fn sim_an_empty_project_is_unknown_and_keeps_the_known_one() {
+    let line = |at: i64, sid: u64, proj: &str| Out::new(at, "pane").kv("agent", "claude").kv("sid", sid).kv("proj", proj).done().1;
+    let text = [line(MON, 1, "proj-01"), line(MON + 60, 1, ""), line(MON, 2, "")].concat();
+    let recs = records(&text);
+    let ps = panes(&recs);
+    assert_eq!(ps[&("claude".to_string(), "1".to_string())].proj.as_deref(), Some("proj-01"));
+    assert_eq!(ps[&("claude".to_string(), "2".to_string())].proj, None);
+}
+
+#[test]
 fn sim_fit_reads_panes_turns_use_attendance_helpers_and_accounts() {
     let fit = fit(&trace(2, 3, 72)).unwrap();
     assert_eq!(fit.groups.len(), 1);

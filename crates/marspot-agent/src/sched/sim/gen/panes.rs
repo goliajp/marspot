@@ -89,7 +89,8 @@ pub fn panes(recs: &[Rec<'_>]) -> BTreeMap<(String, String), Pane> {
         p.last = r.at;
         match r.kind {
             "pane" if r.get("end") == Some("1") => p.end = Some(r.at),
-            "pane" => p.proj = r.get("proj").map(str::to_string).or(p.proj.take()),
+            // the collector writes `proj=` with no value when the pane's cwd is unknown
+            "pane" => p.proj = r.get("proj").filter(|v| !v.is_empty()).map(str::to_string).or(p.proj.take()),
             "turn" => p.turn(r.at, r.get("state") == Some("busy")),
             "use" => use_line(p, r),
             "boundary" if r.get("user") == Some("1") => p.user.push(hour_of(r.at)),
