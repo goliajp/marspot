@@ -60,8 +60,8 @@ pub(super) fn worker_main(
             }
             allocation.view = Some(view);
         }
-        let reset = settings.sched.overrides.iter().find(|(k, _)| k == "gate_reset").map(|(_, v)| *v as i64);
-        let (orders, live, exec_lines) = pane_plan.execute(&mut allocation, &snap, &held, setting_live, reset);
+        let person = super::allocation_exec::Person::of(&settings.sched);
+        let (orders, live, exec_lines) = pane_plan.execute(&mut allocation, &snap, &held, setting_live, person);
         for (tag, line) in exec_lines {
             marspot::lx_info!(tag, &line);
         }

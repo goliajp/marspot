@@ -10,7 +10,7 @@ use marspot_agent::sched::level2::standing::Ended;
 use marspot_agent::sched::level2::{FableGuard, Input, Limits, Plan};
 
 use super::super::allocation_adapter::Allocation;
-use super::super::allocation_exec::{CAP, Exec, Order, Scan, Watch};
+use super::super::allocation_exec::{CAP, Exec, Order, Person, Scan, Watch};
 use super::super::allocation_inputs::Snapshot;
 use super::super::allocation_level1::Inputs as ClassInputs;
 use super::super::allocation_more::Hold;
@@ -48,13 +48,13 @@ impl ExecRun {
 impl PanePlan {
     /// The executor on this scan: the switches for the main thread, and
     /// whether it acts.  A switch it called off pins its pane.
-    pub(in crate::plugins::claudecode) fn execute(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, setting_live: bool, reset: Option<i64>) -> (Vec<Order>, bool, Vec<(&'static str, String)>) {
+    pub(in crate::plugins::claudecode) fn execute(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, setting_live: bool, person: Person) -> (Vec<Order>, bool, Vec<(&'static str, String)>) {
         let mut log = Vec::new();
         let now = snap.now;
         let unforeseen = self.refusals.iter().filter(|(at, foreseen, _)| !foreseen && now - at < DAY_S).count() as u32;
         let refused = std::mem::take(&mut self.run.refused_now);
         let r = &mut self.run;
-        let scan = Scan { watches: &r.watch, lim: &r.limits, unforeseen, refused: &refused, waits: &r.waits, setting_live, reset, full: self.full };
+        let scan = Scan { watches: &r.watch, lim: &r.limits, unforeseen, refused: &refused, waits: &r.waits, setting_live, person, full: self.full };
         let orders = r.exec.step(a, snap, holds, &scan, &mut log);
         for sid in &self.run.exec.cancelled {
             self.standing.pin(*sid, now);

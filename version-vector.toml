@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1054"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback
+shell   = "0.7.1055"  # scheduler ladder: sched.ladder_max caps it at runtime, sched.gate_rollback rolls it back by hand (manual:<word>)
 core    = "0.12.844"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback
 session = "0.11.507"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback (not used by session)

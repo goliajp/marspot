@@ -34,15 +34,18 @@
 //! attended pane is recorded.
 //!
 //! Nothing advances, and nothing is ordered, unless switching is set to
-//! live; and nothing goes above `ladder::LADDER_MAX`.
+//! live; and nothing goes above `ladder::LADDER_MAX`, or above the cap a
+//! person set (`person`).
 //!
 //! The ladder is kept in `sched/gate.txt` and logged as `sched.gate` at
 //! start and whenever its counters change, at most once per full plan
 //! pass; each advance is `sched.gate.advance`
 //! and each rollback `sched.exec.rollback`.  A file that cannot be read
-//! holds the ladder as if rolled back.  A person releases a rollback by
-//! writing `sched.gate_reset = <unix seconds>` in the settings file: a
-//! stamp newer than the last one applied resets the ladder at its step.
+//! holds the ladder as if rolled back.  A person rolls the ladder back
+//! by writing `sched.gate_rollback = <unix seconds> <reason-word>` in
+//! the settings file, and releases a rollback by writing
+//! `sched.gate_reset = <unix seconds>`: a stamp newer than the last one
+//! applied resets the ladder at its step (`person`).
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -63,6 +66,8 @@ mod act;
 mod evidence;
 #[path = "allocation_exec_handed.rs"]
 mod handed;
+#[path = "allocation_exec_person.rs"]
+mod person;
 #[path = "allocation_exec_follow.rs"]
 mod follow;
 #[path = "allocation_exec_say.rs"]
@@ -74,6 +79,7 @@ mod written;
 
 pub(in crate::plugins::claudecode) use follow::started;
 pub(in crate::plugins::claudecode) use handed::{refusal_told, refusing, take_over};
+pub(in crate::plugins::claudecode) use person::Person;
 #[cfg(test)]
 pub(in crate::plugins::claudecode) use handed::{Told, tell};
 pub(in crate::plugins::claudecode) use timed::{open_word, publish_open};
@@ -123,8 +129,8 @@ pub(super) struct Scan<'a> {
     pub waits: &'a [u64],
     /// Switching is set to live.
     pub setting_live: bool,
-    /// The settings' `sched.gate_reset` stamp.
-    pub reset: Option<i64>,
+    /// The ladder's settings: cap, rollback and reset.
+    pub person: Person,
     /// Full plan passes run so far.
     pub full: usize,
 }
@@ -140,6 +146,8 @@ pub(super) struct Exec {
     setting_live: bool,
     /// The highest step the ladder may enter: `LADDER_MAX`.
     top: Step,
+    /// The cap a person set, as last applied.
+    capped: Step,
     noticed: HashMap<u64, Noticed>,
     /// Notices sent before a start have been read back.
     told_seeded: bool,
@@ -183,7 +191,7 @@ impl Exec {
         let held = Held::with_counted(text.as_deref().unwrap_or_default());
         let saved = text.unwrap_or_default();
         let said = (ladder.words(), 0);
-        Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, noticed: HashMap::new(), told_seeded: false, written: written::Written::default(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), handed: handed::Handed::default(), held, dropped: 0 }
+        Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, capped: LADDER_MAX, noticed: HashMap::new(), told_seeded: false, written: written::Written::default(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), handed: handed::Handed::default(), held, dropped: 0 }
     }
 
     fn changed(&mut self, c: Option<Change>, log: &mut Vec<(&'static str, String)>) {
@@ -195,17 +203,10 @@ impl Exec {
     }
 
     /// The highest step this scan may advance to: none above the current
-    /// one unless switching is live.
+    /// one unless switching is live, none above a person's cap.
     fn max(&self) -> Step {
-        if self.setting_live { self.top } else { self.ladder.step.min(self.top) }
-    }
-
-    /// A person's reset stamp newer than the last one applied.
-    fn take_reset(&mut self, stamp: Option<i64>, now: i64, log: &mut Vec<(&'static str, String)>) {
-        let Some(stamp) = stamp.filter(|s| *s > self.ladder.reset_at) else { return };
-        let was = self.ladder.words();
-        self.ladder.reset(now, stamp);
-        log.push(("sched.gate.reset", format!("stamp={stamp} was {was}")));
+        let top = self.top.min(self.capped);
+        if self.setting_live { top } else { self.ladder.step.min(top) }
     }
 
     /// One scan: the orders for the main thread.
@@ -219,7 +220,7 @@ impl Exec {
         self.note_delivered(a, snap, log);
         self.cancelled.clear();
         self.take_handed(a, snap, log);
-        self.take_reset(s.reset, now, log);
+        self.take_person(a, snap, holds, &s.person, log);
         self.count_routes(a, snap, s.refused, log);
         self.follow_pending(a, snap, holds, log);
         let c = self.ladder.tick(s.unforeseen, now, self.max());

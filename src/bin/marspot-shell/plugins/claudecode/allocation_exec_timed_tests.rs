@@ -120,7 +120,7 @@ fn allocation_exec_a_notice_on_its_way_is_taken_over_with_its_delivery() {
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, at(Step::C), Step::E);
     let mut log = Vec::new();
-    let sc = Scan { watches: &[watch()], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+    let sc = Scan { watches: &[watch()], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
     x.step(&mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &sc, &mut log);
     let t = super::handed::take_over(441, 3, |_| 0).expect("a notice not delivered yet is the refusal path's to take");
     assert!(!t.delivered.load(Ordering::Relaxed));
@@ -191,7 +191,7 @@ fn allocation_exec_a_notice_the_inbox_never_took_is_called_off() {
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, at(Step::C), Step::E);
     let mut log = Vec::new();
-    let sc = Scan { watches: &[watch()], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+    let sc = Scan { watches: &[watch()], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
     x.step(&mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &sc, &mut log);
     let o = x.step(&mut a, &snap(NOW + NOTICE_S, &[(441, 3, true)]), &quiet(false), &sc, &mut log);
     assert!(o.is_empty());
