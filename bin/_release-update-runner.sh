@@ -20,21 +20,20 @@ ours() { ps -axww -E -o pid=,command= | grep -F "HOME=$FRESH" | grep -v grep; }
 # pid and executable path, tab-separated: the state directory's path has
 # a space in it, so a command line cannot be split on blanks
 procs() { for p in $(ours | awk '{print $1}'); do printf '%s\t%s\n' "$p" "$(ps -o comm= -p "$p")"; done; }
-# by the registry: launchd starts a pane's shell, and `ps` shows no
-# environment for /bin/zsh
-pane_shells() { sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$STATE"/sessions/*/entry.toml 2>/dev/null; }
 
 # shellcheck source=bin/_run-end.sh
 source "$TOOLS/_run-end.sh"
 run_alone "$REMOTE"
 
 # the http server and the app are recorded as they start (run_note) and
-# stopped by that record; a second signal does not cut the cleanup short
+# stopped by that record, the pane shells by the registry (`ps` shows no
+# environment for /bin/zsh); a second signal does not cut the cleanup
+# short
 cleanup() {
   local rc=$?; trap '' TERM INT HUP
   trap - EXIT
   # shellcheck disable=SC2046 # pids
-  run_stop $(pane_shells)
+  run_stop $(run_pairs "$STATE/sessions")
   [ -d "$REMOTE/mnt/Marspot.app" ] && hdiutil detach "$REMOTE/mnt" -quiet
   "$TOOLS/_lsregister.sh" drop "$REMOTE" >/dev/null
   rm -rf "${REMOTE:?}"
@@ -60,7 +59,8 @@ cat > "$REMOTE/serve/feed.json" <<JSON
 JSON
 /usr/bin/python3 -m http.server "$PORT" --bind 127.0.0.1 -d "$REMOTE/serve" >/dev/null 2>&1 &
 HTTP_PID=$!
-# /usr/bin/python3 hands over to the developer tools' Python
+# /usr/bin/python3 hands over to the developer tools' Python, in the same
+# process, at its own pace
 run_note "$HTTP_PID" Python
 
 # no agent installs here: this run is about the update alone

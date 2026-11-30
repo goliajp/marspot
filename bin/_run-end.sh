@@ -27,22 +27,36 @@ run_alone() {
   exit 76
 }
 
-# identity of a process: a pid reaped since names another one by now
-run_ident() { LC_ALL=C ps -o lstart=,comm= -p "$1" 2>/dev/null; }
+# identity of a process: its start time, fixed at fork and kept across
+# exec (marspot-shell's self-execv changes its command), so a pid reaped
+# since names another one by now
+run_ident() { LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null; }
 
-# run_note PID NAME: PID recorded for the stop once the file name of what
-# it runs is NAME (the `&` returns before the exec); one that never does
-# is not recorded
+# run_note PID NAME: PID recorded for the stop as soon as `&` returns, by
+# its start time; then up to 5 s for it to run NAME (the exec comes after
+# the fork), a warning when it does not, still recorded
 run_note() {
-  local i id
+  local i id c=""
+  id=$(run_ident "$1") || { echo "warn: pid $1 ($2) gone before it was recorded"; return 0; }
+  printf '%s\t%s\n' "$1" "$id" >>"$TOOLS/noted"
   for ((i = 0; i < 25; i++)); do
-    id=$(run_ident "$1") || return 0
-    if [[ ${id##*/} == "$2" ]]; then
-      printf '%s\t%s\n' "$1" "$id" >>"$TOOLS/noted"
-      return 0
-    fi
+    c=$(ps -o comm= -p "$1" 2>/dev/null) || break
+    [[ ${c##*/} == "$2" ]] && return 0
     sleep 0.2
   done
+  echo "warn: pid $1 did not show as $2 within 5 s (${c:-gone}); recorded by its start time"
+}
+
+# run_adopt PID: the run's last `&`, recorded when a signal came between
+# it and its run_note: still this script's child, so neither reaped nor
+# another process's pid
+run_adopt() {
+  local id
+  [[ $1 =~ ^[0-9]+$ ]] || return 0
+  [[ $(ps -o ppid= -p "$1" 2>/dev/null | tr -d ' ') == "$$" ]] || return 0
+  cut -f1 "$TOOLS/noted" 2>/dev/null | grep -qx "$1" && return 0
+  id=$(run_ident "$1") && printf '%s\t%s\n' "$1" "$id" >>"$TOOLS/noted"
+  return 0
 }
 
 # run_kill PID: TERM to PID while it is the process run_note recorded
@@ -53,26 +67,53 @@ run_kill() {
   return 0
 }
 
-# run_shells PID...: the pane shells the registry names, recorded when
-# each is a zsh started since the run began (an entry may outlive its
-# shell, and its pid be another process's by now)
-run_shells() {
-  local p id t
-  for p; do
-    id=$(run_ident "$p") || continue
-    [[ $id == *zsh ]] || continue
-    t=$(LC_ALL=C date -j -f '%a %b %d %T %Y' "${id:0:24}" +%s 2>/dev/null) || continue
-    ((t >= RUN_T0)) && printf '%s\t%s\n' "$p" "$id" >>"$TOOLS/noted"
+# run_pairs SESSIONS: "shell:session" for each registry entry there
+run_pairs() {
+  local e s p
+  for e in "$1"/*/entry.toml; do
+    [[ -f $e ]] || continue
+    s=$(sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$e")
+    p=$(sed -n 's/^pid = \([0-9][0-9]*\)$/\1/p' "$e")
+    [[ -n $s && -n $p ]] && echo "$s:$p"
   done
   return 0
 }
 
-# run_stop PANE_SHELL...: every process the run recorded (run_note, the
-# pane shells, and what ours lists now) stopped, waited for, bounded;
+# a time from `ps -o lstart=`, in seconds
+run_t() { LC_ALL=C date -j -f '%a %b %d %T %Y' "${1:0:24}" +%s 2>/dev/null; }
+
+# the terminals PID holds the master side of: the minor of its /dev/ptmx
+# is the ttysNNN of the shell at the other end
+run_ptys() { lsof -a -p "$1" -d 0-65535 2>/dev/null | awk '$NF == "/dev/ptmx" {split($6, d, ","); printf "ttys%03d\n", d[2]}'; }
+
+# run_shells SHELL:SESSION...: the pane shells the registry names,
+# recorded when each is a zsh started since the run began, its session a
+# marspot-session started since then too, and the shell that session's
+# child or on a terminal it holds (an entry may outlive its processes,
+# and either pid be another session's by now)
+run_shells() {
+  local a p s id t
+  for a; do
+    p=${a%%:*} s=${a##*:}
+    [[ $(ps -o comm= -p "$p" 2>/dev/null) == *zsh ]] || continue
+    [[ $(ps -o comm= -p "$s" 2>/dev/null) == */marspot-session ]] || continue
+    id=$(run_ident "$p") || continue
+    t=$(run_t "$id") && ((t >= RUN_T0)) || continue
+    t=$(run_t "$(run_ident "$s")") && ((t >= RUN_T0)) || continue
+    [[ $(ps -o ppid= -p "$p" | tr -d ' ') == "$s" ]] \
+      || run_ptys "$s" | grep -qx "$(ps -o tty= -p "$p" | tr -d ' ')" || continue
+    printf '%s\t%s\n' "$p" "$id" >>"$TOOLS/noted"
+  done
+  return 0
+}
+
+# run_stop SHELL:SESSION...: every process the run recorded (run_note,
+# the pane shells, and what ours lists now) stopped, waited for, bounded;
 # what still runs after that, and what carries the run's marks by then,
 # in $TOOLS/alive
 run_stop() {
   local p c rec=""
+  run_adopt "${!:-}"
   run_shells "$@"
   for p in $(ours | awk '{print $1}'); do rec+=" $p"; done
   # shellcheck disable=SC2086 # pids

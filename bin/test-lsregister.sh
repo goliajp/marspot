@@ -22,7 +22,9 @@
 #              lock unread; an unread tile list is unread
 #   stop     : bin/_stop-pids.sh stops what it was given, a process that
 #              ignores TERM too, and says nothing is left; a noted pid whose
-#              start time and command changed is not signalled
+#              start time changed is not signalled
+#   note, adopt, shells: what a run records for its stop
+#              (bin/_test-run-end-cases.sh)
 #
 # Local, a few seconds; reads no live database and launches no app.
 set -euo pipefail
@@ -190,15 +192,18 @@ sleep 60 &
 other=$!
 STOP_PIDS+=("$other")
 disown -a
-printf '%s\tMon Jan  1 00:00:00 2001     /bin/sleep\n' "$other" >"$T/noted"
+printf '%s\tMon Jan  1 00:00:00 2001\n' "$other" >"$T/noted"
 rc=0
 out="$("$ROOT/bin/_stop-pids.sh" 2 --noted "$T/noted")" || rc=$?
 check "exit 0 (got $rc: $out)" test "$rc" -eq 0
 check "the process now under that pid still runs" kill -0 "$other"
-LC_ALL=C ps -o lstart=,comm= -p "$other" | sed "s/^/$other\t/" >"$T/noted"
+LC_ALL=C ps -o lstart= -p "$other" | sed "s/^/$other\t/" >"$T/noted"
 rc=0
 out="$("$ROOT/bin/_stop-pids.sh" 2 --noted "$T/noted")" || rc=$?
 check "noted as it is, it is stopped (got $rc: $out)" not kill -0 "$other" 2>/dev/null
+
+# shellcheck source=bin/_test-run-end-cases.sh
+source "$ROOT/bin/_test-run-end-cases.sh"
 
 ((failed)) && exit 1
 echo "PASS: test-lsregister"

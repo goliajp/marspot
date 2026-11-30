@@ -34,7 +34,8 @@ ours() {
     'index($0 " ", " HOME=" ENVIRON["OURS_HOME"] " ") || index($2, ENVIRON["OURS_FRESH"]) == 1 || index($2, ENVIRON["OURS_REAL"]) == 1'
 }
 
-# by the registry: launchd starts a pane's shell, so it is not its session's child
+# by the registry: a pane's shell may have been started by launchd, not
+# as its session's child, and `ps` shows no environment for it
 pane_shells() { sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$STATE"/sessions/*/entry.toml 2>/dev/null; }
 
 # the app and the sampler are recorded as they start
@@ -44,7 +45,7 @@ cleanup() {
   local rc=$?; trap '' TERM INT HUP
   trap - EXIT
   # shellcheck disable=SC2046 # pids
-  run_stop $(pane_shells)
+  run_stop $(run_pairs "$STATE/sessions")
   hdiutil detach "$MNT" -quiet 2>/dev/null
   "$TOOLS/_lsregister.sh" drop "$FRESH" "$REAL" >/dev/null
   rm -rf "${FRESH:?}" "${DMG:?}"

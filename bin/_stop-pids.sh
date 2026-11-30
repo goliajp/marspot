@@ -5,11 +5,13 @@
 # Prints "pid command" for each still running after that; exit 0 none, 1
 # some.
 #
-# A pid is a process only while its start time and command are what they
-# were when it was recorded: one reaped since may name another process by
-# now.  FILE holds "pid<TAB>identity" lines written when each process was
-# started (identity is `ps -o lstart=,comm=`); a noted pid whose identity
-# has changed is gone and left alone.  A PID given as an argument is
+# A pid is a process only while its start time is what it was when it
+# was recorded: one reaped since may name another process by now.  The
+# start time is fixed at fork and kept across exec; the command is not
+# (marspot-shell's self-execv changes it).  FILE holds "pid<TAB>identity"
+# lines written when each process was started (identity is
+# `ps -o lstart=`); a noted pid whose identity has changed is gone and
+# left alone.  A PID given as an argument is
 # taken as it is now (the caller has just listed it) and checked against
 # that before every signal.
 #
@@ -27,7 +29,7 @@ fi
 pids=()
 ids=()
 
-ident() { LC_ALL=C ps -o lstart=,comm= -p "$1" 2>/dev/null; }
+ident() { LC_ALL=C ps -o lstart= -p "$1" 2>/dev/null; }
 add() {
   local i
   [[ $1 =~ ^[0-9]+$ ]] && (($1 > 1)) && [[ -n $2 ]] || return 0
