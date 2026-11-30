@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1049"  # carried launch flags: a refused start line ends its job, and a look done first records the start only once its line is typed
-core    = "0.12.841"  # marspot-term: short_label drops release-stage words (tests only in core)
+core    = "0.12.843"  # dev panel script: right-click and move:menu-row steps
 session = "0.11.506"  # marspot-term: short_label drops release-stage words (not used by session)
