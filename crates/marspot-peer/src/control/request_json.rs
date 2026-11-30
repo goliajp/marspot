@@ -57,6 +57,9 @@ impl Request {
                 if !o.flags.is_empty() {
                     a.push(("flags".into(), super::pane::flags_json(&o.flags)));
                 }
+                if o.trust_dir {
+                    put(&mut a, "trust_dir", true);
+                }
             }
             Op::Send(s) => {
                 put(&mut a, "target", s.target.as_str());

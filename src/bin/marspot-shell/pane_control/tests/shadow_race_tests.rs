@@ -101,7 +101,7 @@ fn pane_control_shadow_concurrent_opens_hold_the_count_limit() {
     };
     let n = 5;
     let ctxs: Vec<_> = (0..n).map(|_| ctx(CallerKey::Pane(10), vec![entry(10, "/w")], cfg.clone())).collect();
-    let open = OpenArgs { cwd: None, shadow: true, new_window: false, parent: None, cols: 120, rows: 40, command: None, name: None, agent: None, flags: Vec::new() };
+    let open = OpenArgs { cwd: None, shadow: true, new_window: false, parent: None, cols: 120, rows: 40, command: None, name: None, agent: None, flags: Vec::new(), trust_dir: false };
     let start = Barrier::new(n);
     let outs: Vec<Result<(), Reject>> = with_slow_core(&hub, rx, answer, || {
         std::thread::scope(|s| {
@@ -130,7 +130,7 @@ fn pane_control_shadow_open_with_no_answer_still_counts() {
     hub.caps.store(CAP_SHADOWS, Ordering::Release);
     let cfg = Config { shadows_per_parent: 1, ..Config::default() };
     let c = ctx(CallerKey::Pane(10), vec![entry(10, "/w")], cfg);
-    let open = OpenArgs { cwd: None, shadow: true, new_window: false, parent: None, cols: 120, rows: 40, command: None, name: None, agent: None, flags: Vec::new() };
+    let open = OpenArgs { cwd: None, shadow: true, new_window: false, parent: None, cols: 120, rows: 40, command: None, name: None, agent: None, flags: Vec::new(), trust_dir: false };
     let mut conn = Conn::new(&hub, Peer::default(), None);
     // the core is sent the spawn but never answers
     let first = ops_pane::open_within(&mut conn, &c, &open, Duration::from_millis(200)).unwrap_err();

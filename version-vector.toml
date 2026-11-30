@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1069"  # a bare pane name reaches its one pane (a named shadow pane, one too new to be listed); several are ambiguous
-core    = "0.12.847"  # marspot-term: a bare pane name resolves when unique
-session = "0.11.510"  # marspot-term: a bare pane name resolves when unique
+shell   = "0.7.1070"  # kept panes keep their code, name, parent and place when opened again; a keep again merges; --trust-dir
+core    = "0.12.848"  # a code a kept pane opened again took back is drawn by the next sweep; marspot-term: kept-panes extension lines, pane_code::claim
+session = "0.11.511"  # marspot-term: kept-panes extension lines and pane_code::claim (not used by session)

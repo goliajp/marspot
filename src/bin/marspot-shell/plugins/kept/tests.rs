@@ -4,6 +4,7 @@
 //! bind fails, and what it remembers across shell processes.
 
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use marspot::pidtree::{ProcId, ProcTable};
 use marspot_term::kept_panes;
@@ -31,7 +32,7 @@ pub(super) fn obs(sids: &[u64]) -> Observation {
 }
 
 pub(super) fn kimi_row(sid: Option<u64>) -> Kept {
-    Kept { name: Some("legal".into()), cwd: "/w/roles/legal".into(), agent: "kimi".into(), profile: Some(3), model: Some("kimi-code/k3".into()), sid }
+    Kept { name: Some("legal".into()), cwd: "/w/roles/legal".into(), agent: "kimi".into(), profile: Some(3), model: Some("kimi-code/k3".into()), sid, extra: Default::default() }
 }
 
 pub(super) struct World {
@@ -144,7 +145,7 @@ fn a_gone_kept_pane_that_cannot_be_opened_is_tried_less_often_then_left_until_a_
     let w = world("kept-open");
     kept_panes::keep(kimi_row(Some(79))).unwrap();
     let mut p = plugin(&w.host);
-    p.opener = Arc::new(|_, _| Err("no core".into()));
+    p.opener = Arc::new(|_| Err("no core".into()));
     settled(&mut p, &w.host, &obs(&[]));
     assert_eq!(logged(&w.host, "open"), 0, "not at once: a close in the app may be taking its row away");
     let due = p.next.expect("due when the grace ends");
@@ -187,7 +188,7 @@ fn a_gone_kept_pane_that_cannot_be_opened_is_tried_less_often_then_left_until_a_
 #[test]
 fn a_pane_opened_again_is_bound_to_its_own_row_of_two_alike() {
     let w = world("kept-rebind");
-    let bare = |sid| Kept { name: None, cwd: "/w/same".into(), agent: "kimi".into(), profile: None, model: None, sid: Some(sid) };
+    let bare = |sid| Kept { name: None, cwd: "/w/same".into(), agent: "kimi".into(), profile: None, model: None, sid: Some(sid), extra: Default::default() };
     kept_panes::keep(bare(91)).unwrap();
     kept_panes::keep(bare(92)).unwrap();
     let mut p = plugin(&w.host);
@@ -197,11 +198,11 @@ fn a_pane_opened_again_is_bound_to_its_own_row_of_two_alike() {
     session_dir(900);
     session_dir(901);
     let io = p.io.as_ref().unwrap();
-    assert!(io.open(Ident::Sid(92), &bare(92), Arc::new(|_, _| Ok(900))));
+    assert!(io.open(Ident::Sid(92), &bare(92), Arc::new(|_| Ok(900))));
     io.settle();
     let sids: Vec<_> = kept_panes::read().iter().map(|k| k.sid).collect();
     assert_eq!(sids, vec![Some(91), Some(900)], "the row it was opened for, not the first alike");
-    assert!(io.open(Ident::Sid(91), &bare(91), Arc::new(|_, _| Ok(901))));
+    assert!(io.open(Ident::Sid(91), &bare(91), Arc::new(|_| Ok(901))));
     io.settle();
     let sids: Vec<_> = kept_panes::read().iter().map(|k| k.sid).collect();
     assert_eq!(sids, vec![Some(901), Some(900)]);
@@ -224,7 +225,7 @@ fn a_pane_opened_again_whose_bind_fails_stands_for_its_row_until_the_bind_is_wri
     std::fs::create_dir(&lock).unwrap();
     session_dir(950);
     let io = p.io.as_ref().unwrap();
-    assert!(io.open(Ident::Sid(95), &kimi_row(Some(95)), Arc::new(|_, _| Ok(950))));
+    assert!(io.open(Ident::Sid(95), &kimi_row(Some(95)), Arc::new(|_| Ok(950))));
     io.settle();
     assert_eq!(kept_panes::read()[0].sid, Some(95), "not written");
     for _ in 0..3 {
@@ -270,7 +271,7 @@ fn a_kept_pane_s_agent_starts_with_the_pane_s_flags() {
     let w = world("kept-flags");
     std::fs::create_dir_all(w.dir.join("home/.codex-profile-2")).unwrap();
     session_dir(78);
-    let row = Kept { name: Some("cfo".into()), cwd: "/w/roles/cfo".into(), agent: "codex".into(), profile: Some(2), model: Some("gpt-5.5".into()), sid: Some(78) };
+    let row = Kept { name: Some("cfo".into()), cwd: "/w/roles/cfo".into(), agent: "codex".into(), profile: Some(2), model: Some("gpt-5.5".into()), sid: Some(78), extra: Default::default() };
     kept_panes::keep(row).unwrap();
     crate::plugins::handoff::launch_flags::give(78, crate::plugins::handoff::Agent::Codex, vec!["--add-dir".into(), "/w/shared".into()]);
     let mut p = plugin(&w.host);

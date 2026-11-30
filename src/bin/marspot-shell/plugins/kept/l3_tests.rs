@@ -42,7 +42,7 @@ fn a_kept_pane_whose_session_is_gone_comes_back_running_its_agent() {
     let first = spawn_l3(gone_sid, &shell, &path, &[]);
     until("the kept pane's shell", || shell_of(gone_sid));
     let work_s = work.display().to_string();
-    let row = Kept { name: Some("cfo".into()), cwd: work_s.clone(), agent: "codex".into(), profile: Some(2), model: Some("gpt-5.5".into()), sid: Some(gone_sid) };
+    let row = Kept { name: Some("cfo".into()), cwd: work_s.clone(), agent: "codex".into(), profile: Some(2), model: Some("gpt-5.5".into()), sid: Some(gone_sid), extra: Default::default() };
     kept_panes::keep(row).unwrap();
     let extra = vec!["--add-dir".to_string(), work_s.clone()];
     crate::plugins::handoff::launch_flags::give(gone_sid, crate::plugins::handoff::Agent::Codex, extra);
@@ -54,8 +54,8 @@ fn a_kept_pane_whose_session_is_gone_comes_back_running_its_agent() {
     until("the new pane's shell", || shell_of(new_sid));
     let host = OpsHost::new(plugin_state, Arc::new(Proxy::of(&second)));
     let mut p = KeptPlugin { pace: Pace::own(), ..KeptPlugin::new() };
-    p.opener = Arc::new(move |cwd, name| {
-        assert_eq!((cwd, name), (work_s.as_str(), Some("cfo")), "opened in its directory under its name");
+    p.opener = Arc::new(move |k: &Kept| {
+        assert_eq!((k.cwd.as_str(), k.name.as_deref()), (work_s.as_str(), Some("cfo")), "opened in its directory under its name");
         Ok(new_sid)
     });
     p.init(&host).unwrap();

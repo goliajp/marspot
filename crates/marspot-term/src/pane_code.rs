@@ -26,6 +26,10 @@ const LOCK_TIMEOUT: Duration = Duration::from_millis(500);
 /// the pane gets its code, and until then the code looks unowned.
 const PRUNE_GRACE: Duration = Duration::from_secs(10);
 
+#[path = "pane_code_claim.rs"]
+mod claim;
+pub use claim::{claim, refresh};
+
 fn seen() -> &'static Mutex<HashMap<u64, u16>> {
     static SEEN: OnceLock<Mutex<HashMap<u64, u16>>> = OnceLock::new();
     SEEN.get_or_init(Mutex::default)

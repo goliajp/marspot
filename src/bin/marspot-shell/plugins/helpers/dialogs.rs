@@ -30,7 +30,7 @@ const MARKERS: [char; 4] = ['❯', '›', '●', '>'];
 const MAX_OPTIONS: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Ask {
+pub(crate) enum Ask {
     /// Whether to trust directories.
     Trust,
     /// claude's question about running with no questions.
@@ -47,7 +47,7 @@ impl Ask {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Dialog {
+pub(crate) struct Dialog {
     pub ask: Ask,
     pub options: Vec<String>,
     /// The choice the cursor is on.
@@ -59,7 +59,7 @@ pub(super) struct Dialog {
 
 /// What to press next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Press {
+pub(crate) enum Press {
     Down,
     Up,
     Enter,
@@ -102,7 +102,7 @@ impl Dialog {
 
 /// What a still screen shows.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum Look {
+pub(crate) enum Look {
     /// The agent's input box.
     Input,
     Ask(Dialog),
@@ -111,7 +111,7 @@ pub(super) enum Look {
 
 /// `input`: what the pane's input box is read to hold, when one is.  A
 /// choice under the cursor is drawn like one, with the same glyph.
-pub(super) fn look(agent: AgentKind, screen: &str, input: Option<&str>) -> Look {
+pub(crate) fn look(agent: AgentKind, screen: &str, input: Option<&str>) -> Look {
     match (dialog(agent, screen), input) {
         (Some(d), None) => Look::Ask(d),
         (Some(d), Some(t)) if t.lines().next().is_some_and(|l| choice(l) == d.options[d.cursor]) => Look::Ask(d),

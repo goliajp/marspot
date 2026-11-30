@@ -6,19 +6,20 @@
 use std::time::{Duration, Instant};
 
 use marspot::shell_proto::{
-    CAP_NEW_WINDOW, CAP_PEEK, CAP_SHADOWS, DoneCode, MsgType, PanePlace, PaneRetire, PaneSize, PaneSpawn, PaneType, PlaceWhere, RetireMode,
-    WatchBody, WatchKind, encode_pane_place, encode_pane_retire, encode_pane_size, encode_pane_spawn, encode_pane_type,
+    CAP_NEW_WINDOW, CAP_SHADOWS, DoneCode, MsgType, PaneRetire, PaneSize, PaneSpawn, PaneType, RetireMode, WatchBody, WatchKind, encode_pane_retire,
+    encode_pane_size, encode_pane_spawn, encode_pane_type,
 };
-use marspot_peer::control::{ErrorCode, OpenArgs, Reject, Where};
+use marspot_peer::control::{AgentKind, ErrorCode, OpenArgs, Reject};
 use marspot_peer::json::{Value, obj};
 
 use super::caller::CallerKey;
 use super::conn::{ANSWER_WITHIN, Asked, Conn, done_reject};
-use super::dispatch::{Ctx, audit, target, typed_into, view_typing_reject};
+use super::dispatch::{Ctx, audit, target};
 use super::limits::{SpawnCounts, check_spawn, session_cap};
 use super::recent::Opened;
 use super::shadow_gate::{GATE_WITHIN, Tree};
 use super::{Reply, names, ops_parent, panes, shadow_tree};
+use crate::plugins::kept::trust;
 
 /// How long a new pane may take to be answered for.
 const SPAWN_WITHIN: Duration = Duration::from_secs(10);
@@ -74,12 +75,18 @@ fn counts(tree: &Tree, parent: u64) -> SpawnCounts {
 }
 
 pub(super) fn open(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs) -> Result<Value, Reject> {
-    open_as(conn, ctx, a, SPAWN_WITHIN, false)
+    open_as(conn, ctx, a, SPAWN_WITHIN, false, None)
 }
 
 /// A helper's pane: the core picks its size when `a` gives none.
 pub(super) fn open_helper(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs) -> Result<Value, Reject> {
-    open_as(conn, ctx, a, SPAWN_WITHIN, true)
+    open_as(conn, ctx, a, SPAWN_WITHIN, true, None)
+}
+
+/// A kept pane opened again: it takes back the code `code` when no open
+/// pane holds it.
+pub(super) fn open_kept(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, code: Option<u16>) -> Result<Value, Reject> {
+    open_as(conn, ctx, a, SPAWN_WITHIN, false, code)
 }
 
 /// The count limits and the spawn rate for a new pane under `parent`.
@@ -110,10 +117,10 @@ fn open_parent(ctx: &Ctx, a: &OpenArgs) -> Result<u64, Reject> {
 
 #[cfg(test)]
 pub(super) fn open_within(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration) -> Result<Value, Reject> {
-    open_as(conn, ctx, a, within, false)
+    open_as(conn, ctx, a, within, false, None)
 }
 
-fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: bool) -> Result<Value, Reject> {
+fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: bool, code: Option<u16>) -> Result<Value, Reject> {
     let asked = open_parent(ctx, a)?;
     let flags = super::ops_keep::flags::on_open(a)?;
     conn.need_caps(CAP_SHADOWS)?;
@@ -157,6 +164,9 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
     };
     gate.record(sid, shadow_parent);
     drop(gate);
+    if let Some(want) = code {
+        take_code(sid, want);
+    }
     super::ops_keep::flags::opened(sid, flags);
     if let Some(n) = &a.name {
         super::ops_name::give(sid, Some(n)).map_err(|r| Reject::new(r.code, format!("pane {sid} opened; {}", r.message)))?;
@@ -172,6 +182,10 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
         (false, false) => "window",
     };
     audit(conn, ctx, "pane.open", sid, a.command.clone().map(String::into_bytes), false, placed);
+    if a.trust_dir && starts_claude(a) {
+        let w = trust::Watch { sid, dir: spawn.cwd.clone().into(), allow: true, starter: ctx.caller.sid(), by: trust::By::Open };
+        trust::watch(w);
+    }
     if let Some(cmd) = &a.command {
         type_once_at_prompt(conn, ctx, sid, cmd);
     }
@@ -182,6 +196,22 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
         ("pos", pos.map_or(Value::Null, |p| (p as i64).into())),
         ("window", if window_id == 0 { Value::Null } else { i64::from(window_id).into() }),
     ]))
+}
+
+/// Give pane `sid` the code `want`; a pane that still holds it keeps it.
+fn take_code(sid: u64, want: u16) {
+    match marspot_term::pane_code::claim(sid, want) {
+        Ok(got) if got == want => {}
+        Ok(got) => marspot::lx_warn!("pane_control.kept.code_taken", &format!("pane {sid}: code {want} is held by an open pane; it is {got}")),
+        Err(e) => marspot::lx_warn!("pane_control.kept.code_not_claimed", &format!("pane {sid}: code {want}: {e}")),
+    }
+}
+
+/// Whether the agent `a` starts is claude: named so, or its command's
+/// first word.
+fn starts_claude(a: &OpenArgs) -> bool {
+    let first = a.command.as_deref().and_then(|c| c.split_whitespace().next());
+    a.agent.or(first.and_then(AgentKind::parse)) == Some(AgentKind::Claude)
 }
 
 /// Type `cmd` into a new pane once its shell shows a prompt.
@@ -236,67 +266,8 @@ fn is_shadow(conn: &Conn, ctx: &Ctx, sid: u64) -> bool {
     }
 }
 
-pub(super) fn place(conn: &mut Conn, ctx: &Ctx, t: &str, w: Where, force: bool) -> Result<Value, Reject> {
-    let sid = target(ctx, t)?;
-    place_sid(conn, ctx, sid, w, force)
-}
-
-/// The keys the user is typing would go to another session: those into
-/// the pane `sid` would be shown in or anything shown there, or, of one
-/// to be shown no longer, into `sid` itself.
-fn gate_view(conn: &Conn, ctx: &Ctx, sid: u64, w: Where) -> Result<(), Reject> {
-    if !matches!(w, Where::Peek | Where::Unpeek) || typed_into(conn).is_none() {
-        return Ok(());
-    }
-    let tree = conn.hub.shadow_gate.enter(GATE_WITHIN)?.tree(&ctx.view_now());
-    let root = |of| shadow_tree::root_and_depth(&|s| tree.parent_of(s), of).0;
-    let top = root(sid);
-    match typed_into(conn) {
-        Some(at) if at == sid || ((matches!(w, Where::Peek) || sid == top) && root(at) == top) => Err(view_typing_reject()),
-        _ => Ok(()),
-    }
-}
-
-pub(super) fn place_sid(conn: &mut Conn, ctx: &Ctx, sid: u64, w: Where, force: bool) -> Result<Value, Reject> {
-    let to = match w {
-        Where::Window => PlaceWhere::Window,
-        Where::Shadow => PlaceWhere::Shadow,
-        Where::Peek => PlaceWhere::Peek,
-        Where::Unpeek => PlaceWhere::Unpeek,
-    };
-    conn.need_caps(if matches!(w, Where::Peek | Where::Unpeek) { CAP_PEEK } else { CAP_SHADOWS })?;
-    if !force {
-        gate_view(conn, ctx, sid, w)?;
-    }
-    // only a move into the shadows can close a loop or add to a count
-    let gate = if matches!(w, Where::Shadow) { Some(conn.hub.shadow_gate.enter(GATE_WITHIN)?) } else { None };
-    let host_sid = match (w, ctx.caller, &gate) {
-        // a pane taken out of its window becomes the shadow of the caller's;
-        // checked even when the registry already names it a shadow, which
-        // can run ahead of where the core holds it
-        (Where::Shadow, CallerKey::Pane(c), Some(g)) if c != sid => {
-            ops_parent::check(&ctx.cfg, &g.tree(&ctx.view_now()), sid, c)?;
-            c
-        }
-        (Where::Shadow, ..) => return Err(Reject::new(ErrorCode::BadRequest, "a shadow pane needs a parent: call from another pane")),
-        // viewed in the pane at the top of its parents, which the core knows
-        (Where::Peek | Where::Unpeek, ..) => 0,
-        _ => ctx.obs.session(sid).map_or(0, |s| panes::shadow_of(&s.entry)),
-    };
-    // the core waits up to ANSWER_WITHIN for the session, then answers itself
-    let out = ask_done_within(
-        conn,
-        sid,
-        MsgType::PanePlace,
-        |req_id| Ok(encode_pane_place(&PanePlace { req_id, sid, to, host_sid, force })),
-        Again::No,
-        ANSWER_WITHIN + Duration::from_secs(2),
-    );
-    if let Some(g) = gate
-        && out.as_ref().map_or_else(|r| r.code == ErrorCode::Unknown, |_| true)
-    {
-        g.record(sid, host_sid);
-    }
-    audit(conn, ctx, "pane.place", sid, None, false, out.as_ref().map_or_else(|r| r.code.as_str(), |_| w.as_str()));
-    out.map(|_| obj([("id", (sid as i64).into()), ("where", w.as_str().into())]))
-}
+#[path = "ops_place.rs"]
+mod place;
+pub(super) use place::place;
+#[cfg(test)]
+pub(super) use place::place_sid;

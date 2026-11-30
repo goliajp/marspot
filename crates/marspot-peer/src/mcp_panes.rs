@@ -73,7 +73,7 @@ fn agents() -> Value {
 fn schema(tool: &str, cap_s: u32) -> Value {
     let timeout = obj([("type", Value::from("integer")), ("minimum", 1i64.into()), ("maximum", i64::from(cap_s).into())]);
     let props: Vec<(&str, Value)> = match tool {
-        "PaneOpen" => vec![("cwd", prop("string")), ("shadow", prop("boolean")), ("new_window", prop("boolean")), ("parent", prop("string")), ("cols", prop("integer")), ("rows", prop("integer")), ("command", prop("string")), ("name", prop("string")), ("agent", agents()), ("flags", obj([("type", Value::from("array")), ("items", prop("string"))]))],
+        "PaneOpen" => vec![("cwd", prop("string")), ("shadow", prop("boolean")), ("new_window", prop("boolean")), ("parent", prop("string")), ("cols", prop("integer")), ("rows", prop("integer")), ("command", prop("string")), ("name", prop("string")), ("agent", agents()), ("flags", obj([("type", Value::from("array")), ("items", prop("string"))])), ("trust_dir", prop("boolean"))],
         "PaneSend" => vec![
             ("target", prop("string")),
             ("text", prop("string")),

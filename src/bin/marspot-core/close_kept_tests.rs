@@ -11,7 +11,7 @@ use marspot::input::{LogicalKey, NamedKey};
 use marspot_term::kept_panes::{self, Kept};
 
 fn keep(sid: u64) {
-    kept_panes::keep(Kept { name: None, cwd: format!("/w/p{sid}"), agent: "codex".into(), profile: None, model: None, sid: Some(sid) }).unwrap();
+    kept_panes::keep(Kept { name: None, cwd: format!("/w/p{sid}"), agent: "codex".into(), profile: None, model: None, sid: Some(sid), extra: Default::default() }).unwrap();
 }
 
 fn kept_sids() -> Vec<u64> {

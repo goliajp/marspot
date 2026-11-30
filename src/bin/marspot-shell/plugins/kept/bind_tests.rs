@@ -32,7 +32,7 @@ fn a_pane_closed_while_its_bind_waits_for_the_lock_takes_its_row_away_and_is_not
     session_dir(980);
     let held = hold_rows_lock();
     let io = p.io.as_ref().unwrap();
-    assert!(io.open(Ident::Sid(98), &kimi_row(Some(98)), Arc::new(|_, _| Ok(980))));
+    assert!(io.open(Ident::Sid(98), &kimi_row(Some(98)), Arc::new(|_| Ok(980))));
     let deadline = Instant::now() + Duration::from_secs(10);
     while kept_panes::read_pending().is_empty() {
         assert!(Instant::now() < deadline, "the pending bind was never put on file");
@@ -69,7 +69,7 @@ fn closing_a_pane_opened_again_while_its_bind_is_pending_takes_its_row_away_and_
     std::fs::create_dir(&lock).unwrap();
     session_dir(960);
     let io = p.io.as_ref().unwrap();
-    assert!(io.open(Ident::Sid(96), &kimi_row(Some(96)), Arc::new(|_, _| Ok(960))));
+    assert!(io.open(Ident::Sid(96), &kimi_row(Some(96)), Arc::new(|_| Ok(960))));
     io.settle();
     assert_eq!(kept_panes::read_pending(), vec![(kimi_row(Some(96)), 960)], "the pending bind is on file");
     kept_panes::refresh();

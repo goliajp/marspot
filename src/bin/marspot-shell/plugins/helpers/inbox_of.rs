@@ -14,7 +14,7 @@ use crate::observe::Observation;
 /// The inbox of the agent session running in pane `parent`: the one
 /// registered session among the pane's processes that no other one
 /// there started.  None when there is none, or more than one.
-pub(super) fn in_pane(entries: &[Entry], obs: &Observation, parent: u64) -> Option<String> {
+pub(crate) fn in_pane(entries: &[Entry], obs: &Observation, parent: u64) -> Option<String> {
     let x = obs.session(parent).filter(|x| x.live)?;
     let ppid_of = |pid: i32| x.descendants.iter().find(|p| p.row.pid == pid).map(|p| p.row.ppid);
     // a record of ours is keyed by its relay; its agent is in the pane
