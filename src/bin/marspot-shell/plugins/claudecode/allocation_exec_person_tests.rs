@@ -22,7 +22,7 @@ fn rollback(stamp: i64) -> Person {
 fn allocation_exec_a_persons_rollback_at_d_takes_the_ladder_to_b_and_no_switch_follows() {
     let r = root("manual");
     let mut a = Allocation::new(events_dir(&r));
-    let mut x = exec_at(&r, at(Step::D), Step::E);
+    let mut x = exec_at(&r, Ladder { since: NOW, ..at(Step::D) }, Step::E);
     let mut log = Vec::new();
     with(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), Person::default(), &mut log);
     assert_eq!(events(&a, "told").len(), 1, "live at d: the session is told");
@@ -56,7 +56,7 @@ fn allocation_exec_a_persons_rollback_at_d_takes_the_ladder_to_b_and_no_switch_f
 fn allocation_exec_a_persons_cap_holds_a_live_ladder_and_is_logged_once() {
     let r = root("capped");
     let mut a = Allocation::new(events_dir(&r));
-    let mut x = exec_at(&r, at(Step::D), Step::E);
+    let mut x = exec_at(&r, Ladder { since: NOW, ..at(Step::D) }, Step::E);
     let mut log = Vec::new();
     with(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), Person::default(), &mut log);
     assert!(!log.iter().any(|(t, _)| *t == "sched.gate.capped"), "no cap set: {log:?}");
