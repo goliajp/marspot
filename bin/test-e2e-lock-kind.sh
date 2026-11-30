@@ -27,6 +27,7 @@
 #
 # Runs on this machine in seconds with the stand-ins of
 # bin/_e2e-driver-stubs.sh; reaches no runner and launches nothing.
+# e2e-no-window: reads the lock choice and suite lists of bin/test-e2e-remote.sh; launches nothing
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

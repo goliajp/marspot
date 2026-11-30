@@ -6,6 +6,7 @@
 # (bin/_dock-probe.py); and the pacing of the ownership walk's quit
 # (bin/_ownership-quit.sh) on the probe.  Local, a few seconds; reads no
 # live log and launches nothing.
+# e2e-no-window: the Dock check over saved log lines; launches nothing
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

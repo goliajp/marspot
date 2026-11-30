@@ -5,6 +5,7 @@
 # next to another holder of its lock.  Local, a few seconds; reads no
 # live log and launches nothing.  The log lines are in the formats the
 # Dock and tccd print on macOS 26 and 27 (paths not ours replaced).
+# e2e-no-window: the in-lock check over saved inputs; launches nothing
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
