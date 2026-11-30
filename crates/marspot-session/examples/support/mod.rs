@@ -290,15 +290,24 @@ impl Session {
         }
     }
 
+    /// End the session the way its app closes it: SIGHUP, on which it
+    /// ends every process on its pane's terminal, also one that ignores
+    /// the hangup.  SIGKILL only when it is still there after the
+    /// bound: a killed session leaves those processes running.
     pub fn kill(&mut self) {
+        // SAFETY: the pid of the child this struct owns, not yet reaped
+        unsafe { libc::kill(self.child.id() as i32, libc::SIGHUP) };
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while matches!(self.child.try_wait(), Ok(None)) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
 }
 
-/// However the probe or test ends, its sessions do not outlive it.
-/// The session's shell goes with it: the kernel hangs up the pty when
-/// the last holder of its master dies.
+/// However the probe or test ends, its sessions do not outlive it, and
+/// neither does anything on their panes' terminals.
 impl Drop for Session {
     fn drop(&mut self) {
         if self.child.try_wait().ok().flatten().is_none() {

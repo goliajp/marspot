@@ -31,6 +31,8 @@ fi
 
 CONFIRM="${1:-}"
 found=()
+sessions=()
+upper=()
 
 for p in $(pgrep -x marspot-shell; pgrep -x marspot-core; pgrep -x marspot-session); do
   sd=$(ps -ww -E -o command= -p "$p" 2>/dev/null | tr ' ' '\n' | grep '^MARSPOT_STATE_DIR=' | head -1)
@@ -44,6 +46,7 @@ for p in $(pgrep -x marspot-shell; pgrep -x marspot-core; pgrep -x marspot-sessi
   esac
   found+=("$p")
   comm=$(ps -o comm= -p "$p" 2>/dev/null | sed 's|.*/||')
+  if [[ $comm == marspot-session ]]; then sessions+=("$p"); else upper+=("$p"); fi
   if [[ "$CONFIRM" == "--yes" ]]; then
     echo "  stopping $p  $comm  ($dir)"
   else
@@ -60,7 +63,10 @@ if [[ "$CONFIRM" != "--yes" ]]; then
   exit 0
 fi
 
-kill -TERM "${found[@]}" 2>/dev/null
+# TERM is no close to an L3 (an update, or nothing): HUP is, and it
+# ends every process on the pane's terminal with it
+(( ${#upper[@]} > 0 )) && kill -TERM "${upper[@]}" 2>/dev/null
+(( ${#sessions[@]} > 0 )) && kill -HUP "${sessions[@]}" 2>/dev/null
 for _ in $(seq 1 25); do
   kill -0 "${found[@]}" 2>/dev/null || exit 0
   sleep 0.2
