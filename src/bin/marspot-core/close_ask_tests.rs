@@ -217,3 +217,25 @@ fn close_question_lights_the_button_the_pointer_is_on_and_only_on_a_move() {
     app.clear_hover(0);
     assert_eq!(app.notices.hover_over(id, Some(1)), None, "as does the app losing focus");
 }
+
+/// Moves coalesce: the first one after a leave can land straight on a
+/// button, and that move has to count as the pointer coming back in,
+/// or the next move outside is not a leave: nothing is cleared and no
+/// leave is logged.
+#[test]
+fn close_question_button_lit_by_the_first_move_back_goes_dark_on_the_next_leave() {
+    let sb = Sandbox::new();
+    let mut app = with_hidden_child(&sb);
+    let mid = |r: marspot_term::layout::Rect| (r.x + r.w * 0.5, r.y_top + r.h * 0.5);
+    app.close_row(0, 0);
+    let id = win!(app, 0).window_id;
+    let [go, _] = app.close_ask_buttons(0, 1).expect("the buttons");
+
+    app.mouse_moved(0, -10.0, -10.0);
+    app.mouse_moved(0, mid(go).0, mid(go).1);
+    assert_eq!(app.notices.hover_over(id, Some(1)), Some(0), "the first move back lights the button");
+    assert!(app.windows[0].pointer_inside, "and counts as the pointer coming back in");
+    app.mouse_moved(0, -10.0, -10.0);
+    assert!(!app.windows[0].pointer_inside);
+    assert_eq!(app.notices.hover_over(id, Some(1)), None, "the next move outside takes it off");
+}
