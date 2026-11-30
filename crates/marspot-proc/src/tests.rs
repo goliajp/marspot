@@ -109,9 +109,9 @@ fn pid_is_alive_invalid_false() {
 
 #[test]
 fn kill_pid_refuses_pid_le_1() {
-    let err = kill_pid(0, libc::SIGTERM).unwrap_err();
+    let err = kill_pid(0, marspot_sys::SIGTERM).unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
-    let err = kill_pid(1, libc::SIGTERM).unwrap_err();
+    let err = kill_pid(1, marspot_sys::SIGTERM).unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
 }
 

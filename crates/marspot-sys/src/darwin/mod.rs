@@ -233,4 +233,6 @@ pub struct thread_basic_info {
 }
 
 mod rusage_info;
-pub use rusage_info::rusage_info_v4;
+pub use rusage_info::{rusage_info_v2, rusage_info_v4};
+mod proc_vnode;
+pub use proc_vnode::*;

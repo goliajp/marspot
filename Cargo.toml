@@ -123,7 +123,8 @@ marspot-json = { path = "crates/marspot-json" }
 marspot-sort = { path = "crates/marspot-sort" }
 
 # Read-only process facts (the process table, argv, cwd, a pane's
-# kernel view).  In-tree, ours, no deps beyond libc and marspot-sort.
+# kernel view).  In-tree, ours, no deps beyond marspot-sys and
+# marspot-sort.
 marspot-proc = { path = "crates/marspot-proc" }
 
 # What every agent shares, as pure code (account choice and its

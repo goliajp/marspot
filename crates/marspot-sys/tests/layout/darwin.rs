@@ -191,6 +191,62 @@ same_struct!(
     }
 );
 
+same_struct!(
+    rusage_info_v2,
+    rusage_info_v2 {
+        ri_uuid,
+        ri_user_time,
+        ri_system_time,
+        ri_pkg_idle_wkups,
+        ri_interrupt_wkups,
+        ri_pageins,
+        ri_wired_size,
+        ri_resident_size,
+        ri_phys_footprint,
+        ri_proc_start_abstime,
+        ri_proc_exit_abstime,
+        ri_child_user_time,
+        ri_child_system_time,
+        ri_child_pkg_idle_wkups,
+        ri_child_interrupt_wkups,
+        ri_child_pageins,
+        ri_child_elapsed_abstime,
+        ri_diskio_bytesread,
+        ri_diskio_byteswritten,
+    }
+);
+// libc keeps the field private: size and alignment only
+same_struct!(fsid, fsid_t {});
+same_struct!(
+    vinfo_stat,
+    vinfo_stat {
+        vst_dev,
+        vst_mode,
+        vst_nlink,
+        vst_ino,
+        vst_uid,
+        vst_gid,
+        vst_atime,
+        vst_atimensec,
+        vst_mtime,
+        vst_mtimensec,
+        vst_ctime,
+        vst_ctimensec,
+        vst_birthtime,
+        vst_birthtimensec,
+        vst_size,
+        vst_blocks,
+        vst_blksize,
+        vst_flags,
+        vst_gen,
+        vst_rdev,
+        vst_qspare,
+    }
+);
+same_struct!(vnode_info, vnode_info { vi_type, vi_pad } nested { vi_stat, vi_fsid });
+same_struct!(vnode_info_path, vnode_info_path { vip_path } nested { vip_vi });
+same_struct!(proc_vnodepathinfo, proc_vnodepathinfo {} nested { pvi_cdir, pvi_rdir });
+
 same_types!(types_darwin:
     integer_t, natural_t, policy_t, kern_return_t, mach_msg_type_number_t, mach_port_t,
     thread_inspect_t, thread_flavor_t, thread_info_t, rusage_info_t, sigset_t,
@@ -206,6 +262,8 @@ same_consts!(consts_darwin:
     NOTE_DELETE, NOTE_WRITE, NOTE_EXTEND, NOTE_ATTRIB, NOTE_RENAME, NOTE_REVOKE, NOTE_TRIGGER,
     NOTE_EXIT,
     PROC_PIDTBSDINFO, PROC_PIDTASKINFO, PROC_PIDPATHINFO_MAXSIZE, RUSAGE_INFO_V4,
+    PROC_PIDVNODEPATHINFO, RUSAGE_INFO_V2, CTL_KERN, KERN_ARGMAX, KERN_PROC, KERN_PROC_ALL,
+    SSLEEP, SSTOP, SZOMB, EPERM, ENOMEM, EINVAL, MAP_PRIVATE, MAP_ANON,
     KERN_SUCCESS, THREAD_BASIC_INFO, THREAD_BASIC_INFO_COUNT,
     TH_STATE_RUNNING, TH_STATE_WAITING, TH_STATE_UNINTERRUPTIBLE, MAXCOMLEN,
 );
@@ -217,7 +275,11 @@ same_fns!(fns_darwin:
     forkpty: fn(*mut c_int, *mut c_char, *mut termios, *mut winsize) -> pid_t;
     kqueue: fn() -> c_int;
     kevent: fn(c_int, *const kevent, c_int, *mut kevent, c_int, *const timespec) -> c_int;
+    sysctl: fn(*mut c_int, c_uint, *mut c_void, *mut size_t, *mut c_void, size_t) -> c_int;
     proc_listallpids: fn(*mut c_void, c_int) -> c_int;
+    proc_listpids: fn(u32, u32, *mut c_void, c_int) -> c_int;
+    proc_listchildpids: fn(pid_t, *mut c_void, c_int) -> c_int;
+    proc_pidfdinfo: fn(c_int, c_int, c_int, *mut c_void, c_int) -> c_int;
     proc_pidinfo: fn(c_int, c_int, u64, *mut c_void, c_int) -> c_int;
     proc_pidpath: fn(c_int, *mut c_void, u32) -> c_int;
     proc_pid_rusage: fn(c_int, c_int, *mut rusage_info_t) -> c_int;

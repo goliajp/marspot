@@ -32,14 +32,14 @@ impl ProcStat {
 /// Returns None when the process has exited / SIP blocks the call.
 /// Cheap: one syscall, no allocation.
 pub fn proc_stat(pid: i32) -> Option<ProcStat> {
-    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    let mut info: marspot_sys::proc_taskinfo = unsafe { std::mem::zeroed() };
     let r = unsafe {
-        libc::proc_pidinfo(
+        marspot_sys::proc_pidinfo(
             pid,
-            libc::PROC_PIDTASKINFO,
+            marspot_sys::PROC_PIDTASKINFO,
             0,
-            &mut info as *mut _ as *mut libc::c_void,
-            std::mem::size_of::<libc::proc_taskinfo>() as i32,
+            &mut info as *mut _ as *mut marspot_sys::c_void,
+            std::mem::size_of::<marspot_sys::proc_taskinfo>() as i32,
         )
     };
     if r <= 0 {

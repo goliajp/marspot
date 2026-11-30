@@ -10,14 +10,17 @@ publish = false
 # children, and the kernel's view of one pane.  No GUI, no messaging.
 
 [dependencies]
-# the system calls this crate is made of (sysctl, proc_pidinfo, kill);
-# it moves to our own bindings crate once that exists
-libc = "0.2"
+# the system calls this crate is made of (sysctl, proc_pidinfo, kill),
+# bound by hand.  In-tree, ours, zero deps.
+marspot-sys = { path = "../marspot-sys" }
 # our own stable sort that is instantiated once instead of once per
 # comparison closure; std-only.
 marspot-sort = { path = "../marspot-sort" }
 
 [dev-dependencies]
+# the calls only the tests make (openpty, setsid, the controlling
+# terminal ioctl); test code only, nothing this crate builds links it
+libc = "0.2"
 # real ptys and child guards for the tests that watch real processes
 marspot-term = { path = "../marspot-term" }
 

@@ -8,7 +8,8 @@
 //!
 //! Why hand-roll vs. crate: per the project's self-build principle,
 //! this is one BSD sysctl + one proc_pidinfo + one KERN_PROCARGS2 —
-//! a libc-only ~150 lines, not worth pulling in a deps tree.
+//! ~150 lines over hand-written bindings, not worth pulling in a deps
+//! tree.
 //!
 //! All public functions are best-effort: on error we return None or
 //! an empty vec.  Plugin tick is on the host-budget-policed path —
@@ -84,13 +85,13 @@ impl ProcRow {
     /// Suspended (`^Z`, `SIGSTOP`).  Not "not running" — a stopped
     /// process holds all of its state and resumes on `fg`.
     pub fn is_stopped(&self) -> bool {
-        self.status == libc::SSTOP
+        self.status == marspot_sys::SSTOP
     }
 
     /// Exited but not yet reaped.  Counts as neither running nor
     /// stopped; a zombie in a pane is not work in progress.
     pub fn is_zombie(&self) -> bool {
-        self.status == libc::SZOMB
+        self.status == marspot_sys::SZOMB
     }
 }
 
@@ -111,25 +112,25 @@ pub fn table_walks() -> u64 {
 }
 
 fn list_all_procs_inner() -> Option<Vec<ProcRow>> {
-    // <sys/proc_info.h>; not exposed by the libc crate
+    // <sys/proc_info.h>
     const PROC_ALL_PIDS: u32 = 1;
-    const PID: usize = std::mem::size_of::<libc::pid_t>();
+    const PID: usize = std::mem::size_of::<marspot_sys::pid_t>();
     const ATTEMPTS: usize = 6;
-    let sized = unsafe { libc::proc_listpids(PROC_ALL_PIDS, 0, std::ptr::null_mut(), 0) };
+    let sized = unsafe { marspot_sys::proc_listpids(PROC_ALL_PIDS, 0, std::ptr::null_mut(), 0) };
     if sized <= 0 {
         return None;
     }
     // slack for processes forked between the sizing call and the fill
     let mut slots = sized as usize / PID + 256;
-    let mut pids: Vec<libc::pid_t> = Vec::new();
+    let mut pids: Vec<marspot_sys::pid_t> = Vec::new();
     for attempt in 0..ATTEMPTS {
         pids.clear();
         pids.resize(slots, 0);
         let got = unsafe {
-            libc::proc_listpids(
+            marspot_sys::proc_listpids(
                 PROC_ALL_PIDS,
                 0,
-                pids.as_mut_ptr() as *mut libc::c_void,
+                pids.as_mut_ptr() as *mut marspot_sys::c_void,
                 (slots * PID) as i32,
             )
         };
@@ -165,7 +166,7 @@ pub const NODEV: u32 = u32::MAX;
 /// `proc_pidinfo(PROC_PIDTBSDINFO)`.  None when the pid is gone or the
 /// call is refused.
 pub fn proc_row(pid: i32) -> Option<ProcRow> {
-    // <sys/proc_info.h>; not exposed by the libc crate
+    // <sys/proc_info.h>
     const PROC_FLAG_EXEC: u32 = 0x4000;
     let info = ident::bsdinfo(pid).ok()?;
     let comm = unsafe { CStr::from_ptr(info.pbi_comm.as_ptr()) }.to_string_lossy().into_owned();
@@ -219,12 +220,12 @@ pub fn child_pids(pid: i32) -> Vec<i32> {
     const MAX: usize = 4096;
     let mut cap = START;
     loop {
-        let mut buf: Vec<libc::pid_t> = vec![0; cap];
+        let mut buf: Vec<marspot_sys::pid_t> = vec![0; cap];
         let n = unsafe {
-            libc::proc_listchildpids(
+            marspot_sys::proc_listchildpids(
                 pid,
-                buf.as_mut_ptr() as *mut libc::c_void,
-                (buf.len() * std::mem::size_of::<libc::pid_t>()) as i32,
+                buf.as_mut_ptr() as *mut marspot_sys::c_void,
+                (buf.len() * std::mem::size_of::<marspot_sys::pid_t>()) as i32,
             )
         };
         if n <= 0 {
@@ -244,25 +245,25 @@ pub fn child_pids(pid: i32) -> Vec<i32> {
 /// the call, or when the cwd isn't a regular path.
 pub fn proc_cwd(pid: i32) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
-    let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+    let mut info: marspot_sys::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
     let r = unsafe {
-        libc::proc_pidinfo(
+        marspot_sys::proc_pidinfo(
             pid,
-            libc::PROC_PIDVNODEPATHINFO,
+            marspot_sys::PROC_PIDVNODEPATHINFO,
             0,
-            &mut info as *mut _ as *mut libc::c_void,
-            std::mem::size_of::<libc::proc_vnodepathinfo>() as i32,
+            &mut info as *mut _ as *mut marspot_sys::c_void,
+            std::mem::size_of::<marspot_sys::proc_vnodepathinfo>() as i32,
         )
     };
     if r <= 0 {
         return None;
     }
-    // pvi_cdir.vip_path is NUL-terminated.  libc on some toolchains
-    // declares it as a 2-D array (32×32 = 1024 bytes), so cast through
+    // pvi_cdir.vip_path is NUL-terminated.  The binding declares it as
+    // a 2-D array (32×32 = 1024 bytes), so cast through
     // a raw byte pointer rather than `.as_ptr()` (which inherits the
     // inner array element type and fails the CStr signature).
     let path_buf = &info.pvi_cdir.vip_path;
-    let cstr = unsafe { CStr::from_ptr(path_buf.as_ptr() as *const libc::c_char) };
+    let cstr = unsafe { CStr::from_ptr(path_buf.as_ptr() as *const marspot_sys::c_char) };
     let bytes = cstr.to_bytes();
     if bytes.is_empty() {
         return None;
@@ -271,9 +272,9 @@ pub fn proc_cwd(pid: i32) -> Option<PathBuf> {
 }
 
 
-/// F3+1 — send `signal` to `pid`.  Thin wrapper over `libc::kill(2)`
+/// F3+1 — send `signal` to `pid`.  Thin wrapper over `kill(2)`
 /// so callers can `?` it without sprinkling `unsafe` everywhere.
-/// Use `libc::SIGTERM` for graceful, `libc::SIGKILL` for force.
+/// Use `marspot_sys::SIGTERM` for graceful, `marspot_sys::SIGKILL` for force.
 /// `pid > 0` only — passing 0 / -1 / a pgid is intentionally not
 /// allowed here (the UI panel only ever has individual pids; the
 /// "negative pgid = whole group" trick is a foot-gun in the
@@ -285,7 +286,7 @@ pub fn kill_pid(pid: i32, signal: i32) -> std::io::Result<()> {
             format!("refusing to kill pid {pid} (must be > 1)"),
         ));
     }
-    let r = unsafe { libc::kill(pid, signal) };
+    let r = unsafe { marspot_sys::kill(pid, signal) };
     if r != 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -300,12 +301,12 @@ pub fn pid_is_alive(pid: i32) -> bool {
     if pid <= 1 {
         return false;
     }
-    let r = unsafe { libc::kill(pid, 0) };
+    let r = unsafe { marspot_sys::kill(pid, 0) };
     if r == 0 {
         return true;
     }
     let errno = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
-    errno == libc::EPERM
+    errno == marspot_sys::EPERM
 }
 
 #[cfg(test)]

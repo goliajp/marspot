@@ -34,7 +34,25 @@ unsafe extern "C" {
         timeout: *const timespec,
     ) -> c_int;
 
+    pub fn sysctl(
+        name: *mut c_int,
+        namelen: crate::c_uint,
+        oldp: *mut c_void,
+        oldlenp: *mut size_t,
+        newp: *mut c_void,
+        newlen: size_t,
+    ) -> c_int;
+
     pub fn proc_listallpids(buffer: *mut c_void, buffersize: c_int) -> c_int;
+    pub fn proc_listpids(ty: u32, typeinfo: u32, buffer: *mut c_void, buffersize: c_int) -> c_int;
+    pub fn proc_listchildpids(ppid: pid_t, buffer: *mut c_void, buffersize: c_int) -> c_int;
+    pub fn proc_pidfdinfo(
+        pid: c_int,
+        fd: c_int,
+        flavor: c_int,
+        buffer: *mut c_void,
+        buffersize: c_int,
+    ) -> c_int;
     pub fn proc_pidinfo(
         pid: c_int,
         flavor: c_int,

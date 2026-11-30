@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1116"  # marspot-term and marspot-peer call the system through marspot-sys; owner records name their kind
-core    = "0.12.862"  # marspot-term calls the system through marspot-sys
+shell   = "0.7.1117"  # marspot-proc calls the system through marspot-sys
+core    = "0.12.863"  # marspot-proc calls the system through marspot-sys
 session = "0.11.517"  # marspot-term calls the system through marspot-sys; a host owner starts no shell

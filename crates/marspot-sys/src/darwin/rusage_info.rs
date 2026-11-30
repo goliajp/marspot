@@ -1,5 +1,30 @@
-//! `struct rusage_info_v4` of `<sys/resource.h>`, what
-//! `proc_pid_rusage(pid, RUSAGE_INFO_V4, …)` fills.
+//! `struct rusage_info_v2` and `struct rusage_info_v4` of
+//! `<sys/resource.h>`, what `proc_pid_rusage(pid, RUSAGE_INFO_V2 or
+//! RUSAGE_INFO_V4, …)` fills.
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct rusage_info_v2 {
+    pub ri_uuid: [u8; 16],
+    pub ri_user_time: u64,
+    pub ri_system_time: u64,
+    pub ri_pkg_idle_wkups: u64,
+    pub ri_interrupt_wkups: u64,
+    pub ri_pageins: u64,
+    pub ri_wired_size: u64,
+    pub ri_resident_size: u64,
+    pub ri_phys_footprint: u64,
+    pub ri_proc_start_abstime: u64,
+    pub ri_proc_exit_abstime: u64,
+    pub ri_child_user_time: u64,
+    pub ri_child_system_time: u64,
+    pub ri_child_pkg_idle_wkups: u64,
+    pub ri_child_interrupt_wkups: u64,
+    pub ri_child_pageins: u64,
+    pub ri_child_elapsed_abstime: u64,
+    pub ri_diskio_bytesread: u64,
+    pub ri_diskio_byteswritten: u64,
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]

@@ -7,6 +7,9 @@ use crate::{c_int, c_short, c_uint, c_ulong, c_void, sighandler_t};
 pub const EIO: c_int = 5;
 pub const ESRCH: c_int = 3;
 pub const EBADF: c_int = 9;
+pub const EPERM: c_int = 1;
+pub const ENOMEM: c_int = 12;
+pub const EINVAL: c_int = 22;
 
 pub const O_RDONLY: c_int = 0;
 pub const O_RDWR: c_int = 2;
@@ -36,6 +39,8 @@ pub const LOCK_UN: c_int = 8;
 pub const PROT_READ: c_int = 1;
 pub const PROT_WRITE: c_int = 2;
 pub const MAP_SHARED: c_int = 1;
+pub const MAP_PRIVATE: c_int = 2;
+pub const MAP_ANON: c_int = 0x1000;
 pub const MAP_FAILED: *mut c_void = !0 as *mut c_void;
 pub const MADV_DONTNEED: c_int = 4;
 pub const MADV_FREE_REUSABLE: c_int = 7;
@@ -100,7 +105,19 @@ pub const NOTE_EXIT: u32 = 0x8000_0000;
 pub const PROC_PIDTBSDINFO: c_int = 3;
 pub const PROC_PIDTASKINFO: c_int = 4;
 pub const PROC_PIDPATHINFO_MAXSIZE: c_int = 4096;
+pub const PROC_PIDVNODEPATHINFO: c_int = 9;
+pub const RUSAGE_INFO_V2: c_int = 2;
 pub const RUSAGE_INFO_V4: c_int = 4;
+
+pub const CTL_KERN: c_int = 1;
+pub const KERN_ARGMAX: c_int = 8;
+pub const KERN_PROC: c_int = 14;
+pub const KERN_PROC_ALL: c_int = 0;
+
+// a process's state in proc_bsdinfo.pbi_status
+pub const SSLEEP: u32 = 3;
+pub const SSTOP: u32 = 4;
+pub const SZOMB: u32 = 5;
 
 pub const KERN_SUCCESS: c_int = 0;
 pub const THREAD_BASIC_INFO: c_int = 3;

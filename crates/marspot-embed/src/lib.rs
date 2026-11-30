@@ -9,6 +9,7 @@ use marspot_agent as _;
 use marspot_json as _;
 use marspot_linkify as _;
 use marspot_peer as _;
+use marspot_proc as _;
 use marspot_sort as _;
 use marspot_sys as _;
 use marspot_term as _;

@@ -25,6 +25,7 @@ marspot-term = { path = "../marspot-term", default-features = false }
 marspot-json = { path = "../marspot-json" }
 marspot-sort = { path = "../marspot-sort" }
 marspot-linkify = { path = "../marspot-linkify" }
+marspot-proc = { path = "../marspot-proc" }
 marspot-sys = { path = "../marspot-sys" }
 
 [lints]
