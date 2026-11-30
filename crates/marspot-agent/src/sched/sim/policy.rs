@@ -11,6 +11,7 @@
 use super::obs::{self, Seen};
 use super::script::Script;
 use super::state::{Ev, State};
+use crate::quota::Quant;
 use crate::quota::replay::Why;
 use crate::sched::drive::notices::{holds, until};
 use crate::sched::drive::today::Today;
@@ -60,9 +61,11 @@ pub struct Driver {
     /// Wall time spent in the policy's passes and calibration, seconds:
     /// a run's time less this is the simulator's own.
     pub spent: f64,
-    /// The calibration's last observation and the speeds asked of each
-    /// account then.
-    cal: Option<(i64, Vec<f64>)>,
+    /// The calibration's last check, the readings it checked and the
+    /// speeds asked of each account then.
+    cal: Option<(i64, Vec<Quant>, Vec<f64>)>,
+    /// The planned panes at the last pass: pane, account, speed asked.
+    cal_panes: Vec<(u64, u8, f64)>,
 }
 
 impl Driver {
@@ -70,7 +73,7 @@ impl Driver {
         let seen = Seen { origin: s.origin, ..Seen::default() };
         let mut planner = Planner::default();
         planner.cadence = Cadence::Triggers;
-        Driver { kind, today: Today::default(), planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, cal: None }
+        Driver { kind, today: Today::default(), planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, cal: None, cal_panes: Vec::new() }
     }
 
     pub fn due(&self) -> Option<i64> {
@@ -80,24 +83,37 @@ impl Driver {
         }
     }
 
-    /// The shell checks the speeds against the readings at every scan,
-    /// two seconds apart, and sums the speeds asked over the time since
-    /// the last check: the checks a run passed over since the last pass
-    /// are made, on what was read and asked then, before anything at `t`
-    /// takes effect.
+    /// The shell checks the speeds against the class plan's readings at
+    /// every scan, two seconds apart, and sums the speeds asked over the
+    /// time since the last check: the checks a run passed over since the
+    /// last pass are made, on the readings and speeds that pass checked
+    /// (nothing changes them between passes) and on whether the feed was
+    /// stale then, before anything at `t` takes effect.
     pub fn catch_up(&mut self, t: i64) {
-        let Some((last, asked)) = self.cal.take() else { return };
+        let Some((last, quants, asked)) = self.cal.take() else { return };
         let t0 = std::time::Instant::now();
         let mut g = (last.div_euclid(TICK_S) + 1) * TICK_S;
         while g < t {
-            let q = self.seen.feed.quants(g);
-            if let (_, Some(l)) = self.planner.calibrate(g, &q, &asked, self.seen.feed.stale(g)) {
+            if let (_, Some(l)) = self.planner.calibrate(g, &quants, &asked, self.seen.feed.stale(g)) {
                 self.log.push((g, "sched.calib", l));
             }
             g += TICK_S;
         }
-        self.cal = Some((last.max(g - TICK_S), asked));
+        self.cal = Some((last.max(g - TICK_S), quants, asked));
         self.spent += t0.elapsed().as_secs_f64();
+    }
+
+    /// Panes were moved after the last pass worked out the speeds asked of
+    /// each account: the checks until the next pass ask them of the
+    /// accounts the panes are on now, as the shell's next scan would.
+    pub fn moved(&mut self, st: &State) {
+        let Some((_, quants, asked)) = self.cal.as_mut() else { return };
+        for p in self.cal_panes.iter_mut() {
+            if let Some(q) = st.panes.iter().find(|x| x.sid == p.0) {
+                p.1 = q.on;
+            }
+        }
+        *asked = asked_of(quants, &self.cal_panes);
     }
 
     /// One pass at `now`: what the policy decides, not yet carried out.
@@ -138,13 +154,14 @@ impl Driver {
     fn plan(&mut self, st: &State, now: i64, refused: bool, rewrite: &impl Fn(usize) -> f64, acts: &mut Vec<Act>) {
         let Some(mut b) = obs::built(st, &mut self.seen, now, &self.limits, &self.planner.standing, rewrite) else { return };
         let quants: Vec<_> = b.accounts.iter().map(|x| x.q.clone()).collect();
-        let asked: Vec<f64> = quants.iter().map(|q| b.panes.iter().filter(|p| p.on == q.id).map(|p| p.speed[0] + p.speed[1]).sum::<f64>()).collect();
+        self.cal_panes = b.panes.iter().map(|p| (p.sid, p.on, p.speed[0] + p.speed[1])).collect();
+        let asked = asked_of(&quants, &self.cal_panes);
         let (f, line) = self.planner.calibrate(now, &quants, &asked, b.stale_feed);
         if let Some(l) = line {
             self.log.push((now, "sched.calib", l));
         }
         planner::scale(&mut b.panes, f);
-        self.cal = Some((now, asked));
+        self.cal = Some((now, quants, asked));
         let input = obs::input(&b, self.limits);
         let told = st.panes.iter().filter_map(|p| p.notice.map(|(to, at, _)| (p.sid, to, until(at))));
         self.planner.hold(&holds(told, &self.watch, true, now));
@@ -177,6 +194,11 @@ impl Driver {
         let (to, _, _) = p.notice?;
         self.watch.iter().any(|w| w.sid == p.sid && w.to == to && w.from == p.on).then_some(to)
     }
+}
+
+/// The speed asked of each account, by `quants`' order.
+fn asked_of(quants: &[Quant], panes: &[(u64, u8, f64)]) -> Vec<f64> {
+    quants.iter().map(|q| panes.iter().filter(|p| p.1 == q.id).map(|p| p.2).sum::<f64>()).collect()
 }
 
 /// The notice for pane `k` to `to`, told at `now`.

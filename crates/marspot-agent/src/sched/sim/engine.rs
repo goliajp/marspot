@@ -197,6 +197,7 @@ impl Run<'_> {
                 self.events += 1;
                 fleet::advance(&mut self.st, self.cfg.script, t, &mut self.price);
             }
+            let moved = acts.iter().any(|a| matches!(a, Act::Move(..)));
             for a in acts {
                 match a {
                     Act::Move(k, to, why) => self.do_move(k, to, why, t),
@@ -205,6 +206,9 @@ impl Run<'_> {
                         policy::notice(&mut self.st, k, to, t);
                     }
                 }
+            }
+            if moved {
+                self.drv.moved(&self.st);
             }
             self.after(t);
         }
