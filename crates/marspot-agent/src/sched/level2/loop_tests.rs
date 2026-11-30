@@ -1,12 +1,16 @@
 //! The planner in a closed loop against today's rule, on the same draws,
-//! each week's money printed in its parts (rewrites of switches,
-//! rewrites at refusals, week lapsed) with the refusals and switches,
-//! the restricted panes' in brackets.
+//! in the base world (an attended pane, codex beside the fleet), each
+//! week's money printed in its parts (rewrites of switches, rewrites at
+//! refusals, week lapsed) with the refusals and switches, the restricted
+//! panes' in brackets.  Money is the measure in J's terms
+//! (`loop_gauge`): a lapse is charged only against demand its own
+//! account could have served, and the use attended panes waited for and
+//! the credits paid are added; the old measure is printed beside it.
 //!
 //! The bars held:
 //! - with the forecast right, over all the weeks of a run together the
-//!   planner refuses no more panes, spends no more and lets no more of
-//!   the restricted window lapse than today's rule (a count of weeks
+//!   planner refuses no more panes, spends no more and is charged no
+//!   more of the restricted window lapsing than today's rule (a count of weeks
 //!   lost is not held: the planner refuses more than today in about
 //!   three weeks in ten on 638 weeks, so over twenty it moves by several
 //!   weeks with the draw), and no single week refuses more panes than
@@ -23,7 +27,8 @@
 //! wrong by the same factor, or true where the planner's three-hour
 //! speed is true.  The weeks of a run go on threads of their own.
 
-use super::loop_world::{Policy, Week, hours, run};
+use super::loop_kinds::World;
+use super::loop_world::{Policy, Week, hours, run_in};
 
 fn sum(v: &[Week], f: impl Fn(&Week) -> f64) -> f64 {
     v.iter().map(f).sum()
@@ -36,8 +41,8 @@ fn refusals(v: &[Week]) -> usize {
 /// Today's rule and the planner on each seed, one thread per week and policy.
 fn both(seeds: std::ops::Range<u64>, today: Policy, planner: Policy) -> (Vec<Week>, Vec<Week>) {
     std::thread::scope(|s| {
-        let t: Vec<_> = seeds.clone().map(|k| s.spawn(move || run(k, today))).collect();
-        let p: Vec<_> = seeds.map(|k| s.spawn(move || run(k, planner))).collect();
+        let t: Vec<_> = seeds.clone().map(|k| s.spawn(move || run_in(k, today, World::BASE))).collect();
+        let p: Vec<_> = seeds.map(|k| s.spawn(move || run_in(k, planner, World::BASE))).collect();
         let join = |v: Vec<std::thread::ScopedJoinHandle<'_, Week>>| v.into_iter().map(|h| h.join().expect("a week ran")).collect::<Vec<_>>();
         (join(t), join(p))
     })
@@ -51,25 +56,33 @@ fn closed(what: &str, seeds: std::ops::Range<u64>, bias: f64, short: f64, shell:
     let (today, planner) = both(seeds.clone(), Policy::Today { bias: today_bias }, Policy::Planner { bias, short, shell });
     for (seed, (t, p)) in seeds.zip(today.iter().zip(&planner)) {
         println!(
-            "{what} seed {seed}: today money {:.2} = switches {:.2} + refusals {:.2} + lapsed {:.2}, refusals {} ({}), switches {} ({}); planner money {:.2} = switches {:.2} + refusals {:.2} + lapsed {:.2}, refusals {} ({}), switches {} ({})",
-            100.0 * t.money, 100.0 * t.switch_rw, 100.0 * t.refusal_rw, 100.0 * t.lapsed, t.refusals, t.refusals_r, t.switches, t.switches_r,
-            100.0 * p.money, 100.0 * p.switch_rw, 100.0 * p.refusal_rw, 100.0 * p.lapsed, p.refusals, p.refusals_r, p.switches, p.switches_r,
+            "{what} seed {seed}: today money {:.2} = switches {:.2} + refusals {:.2} + week {:.2} + Fable {:.2} + attended {:.2} + credits {:.2} (old {:.2}), refusals {} ({}), switches {} ({}); planner money {:.2} = switches {:.2} + refusals {:.2} + week {:.2} + Fable {:.2} + attended {:.2} + credits {:.2} (old {:.2}), refusals {} ({}), switches {} ({})",
+            100.0 * t.total, 100.0 * t.switch_rw, 100.0 * t.refusal_rw, 100.0 * t.lapse_w_charged, 100.0 * t.lapse_f_charged, 100.0 * t.unmet_att, 100.0 * t.credits, 100.0 * t.money, t.refusals, t.refusals_r, t.switches, t.switches_r,
+            100.0 * p.total, 100.0 * p.switch_rw, 100.0 * p.refusal_rw, 100.0 * p.lapse_w_charged, 100.0 * p.lapse_f_charged, 100.0 * p.unmet_att, 100.0 * p.credits, 100.0 * p.money, p.refusals, p.refusals_r, p.switches, p.switches_r,
         );
     }
-    let money_ok = today.iter().zip(&planner).filter(|(t, p)| p.money <= t.money + 1e-9).count();
+    let money_ok = today.iter().zip(&planner).filter(|(t, p)| p.total <= t.total + 1e-9).count();
     let refusals_ok = today.iter().zip(&planner).filter(|(t, p)| p.refusals <= t.refusals).count();
     let worst = today.iter().zip(&planner).map(|(t, p)| p.refusals as i64 - t.refusals as i64).max().unwrap_or(0);
     println!(
-        "closed loop {what}, {} weeks, today's rule at forecast × {today_bias:.3}: money today {:.2} (switches {:.2} refusals {:.2} lapsed {:.2}) planner {:.2} (switches {:.2} refusals {:.2} lapsed {:.2}) points; unmet today {:.2} planner {:.2}; refusals today {} planner {}; switches today {} planner {}; weeks with the planner's money no higher {money_ok}, refusals no higher {refusals_ok}; most refusals over today's in a week {worst}",
+        "closed loop {what}, {} weeks, today's rule at forecast × {today_bias:.3}: money today {:.2} (switches {:.2} refusals {:.2} week {:.2} Fable {:.2} attended {:.2} credits {:.2}; old {:.2}) planner {:.2} (switches {:.2} refusals {:.2} week {:.2} Fable {:.2} attended {:.2} credits {:.2}; old {:.2}) points; unmet today {:.2} planner {:.2}; refusals today {} planner {}; switches today {} planner {}; weeks with the planner's money no higher {money_ok}, refusals no higher {refusals_ok}; most refusals over today's in a week {worst}",
         today.len(),
-        100.0 * sum(&today, |w| w.money),
+        100.0 * sum(&today, |w| w.total),
         100.0 * sum(&today, |w| w.switch_rw),
         100.0 * sum(&today, |w| w.refusal_rw),
-        100.0 * sum(&today, |w| w.lapsed),
-        100.0 * sum(&planner, |w| w.money),
+        100.0 * sum(&today, |w| w.lapse_w_charged),
+        100.0 * sum(&today, |w| w.lapse_f_charged),
+        100.0 * sum(&today, |w| w.unmet_att),
+        100.0 * sum(&today, |w| w.credits),
+        100.0 * sum(&today, |w| w.money),
+        100.0 * sum(&planner, |w| w.total),
         100.0 * sum(&planner, |w| w.switch_rw),
         100.0 * sum(&planner, |w| w.refusal_rw),
-        100.0 * sum(&planner, |w| w.lapsed),
+        100.0 * sum(&planner, |w| w.lapse_w_charged),
+        100.0 * sum(&planner, |w| w.lapse_f_charged),
+        100.0 * sum(&planner, |w| w.unmet_att),
+        100.0 * sum(&planner, |w| w.credits),
+        100.0 * sum(&planner, |w| w.money),
         100.0 * sum(&today, |w| w.unmet),
         100.0 * sum(&planner, |w| w.unmet),
         refusals(&today),
@@ -96,12 +109,18 @@ fn closed(what: &str, seeds: std::ops::Range<u64>, bias: f64, short: f64, shell:
 /// planner, not of the draw; the totals carry the claim that the planner
 /// is no worse than today's rule.
 fn no_worse(what: &str, today: &[Week], planner: &[Week]) {
-    let (t, p) = (sum(today, |w| w.money), sum(planner, |w| w.money));
+    let (t, p) = (sum(today, |w| w.total), sum(planner, |w| w.total));
     assert!(p <= t + 1e-9, "{what}: the planner spent {:.2} points against today's {:.2}", 100.0 * p, 100.0 * t);
     assert!(refusals(planner) <= refusals(today), "{what}: the planner refused {} panes against today's {}", refusals(planner), refusals(today));
-    let (t, p) = (sum(today, |w| w.fable_lapsed), sum(planner, |w| w.fable_lapsed));
-    println!("closed loop {what}: restricted window lapsed today {:.2} planner {:.2} points", 100.0 * t, 100.0 * p);
-    assert!(p <= t + 1e-9, "{what}: the planner let {:.2} points of the restricted window lapse against today's {:.2}", 100.0 * p, 100.0 * t);
+    let (t, p) = (sum(today, |w| w.lapse_f_charged), sum(planner, |w| w.lapse_f_charged));
+    println!(
+        "closed loop {what}: restricted window lapsed today {:.2} planner {:.2} points, charged today {:.2} planner {:.2}",
+        100.0 * sum(today, |w| w.fable_lapsed),
+        100.0 * sum(planner, |w| w.fable_lapsed),
+        100.0 * t,
+        100.0 * p
+    );
+    assert!(p <= t + 1e-9, "{what}: the planner was charged {:.2} points of the restricted window lapsing against today's {:.2}", 100.0 * p, 100.0 * t);
     let margin = |t: usize| (2.0 * (t as f64).sqrt()).max(2.0);
     let week = |k: usize, t: &Week, p: &Week| format!("week {} {} against {}", k + 1, p.refusals, t.refusals);
     let worse: Vec<String> = today.iter().zip(planner).enumerate().filter(|(_, (t, p))| p.refusals > t.refusals).map(|(k, (t, p))| week(k, t, p)).collect();
@@ -124,7 +143,7 @@ fn low_held(what: &str, today: &[Week], planner: &[Week]) {
 
 /// The forecast three times high: at most 5% more money than today.
 fn high_held(what: &str, today: &[Week], planner: &[Week]) {
-    let (t, p) = (sum(today, |w| w.money), sum(planner, |w| w.money));
+    let (t, p) = (sum(today, |w| w.total), sum(planner, |w| w.total));
     assert!(p <= 1.05 * t + 1e-9, "{what}: the planner spent {:.2} points against today's {:.2}, over 5% more", 100.0 * p, 100.0 * t);
 }
 
