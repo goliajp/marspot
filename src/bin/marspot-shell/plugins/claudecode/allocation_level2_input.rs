@@ -16,6 +16,7 @@
 //! length.  The dwell runs from the pane's last change of account,
 //! whoever made it; a pin from the standing plan comes on top.
 
+use marspot_agent::sched::drive::clock;
 use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level1::{H2, Level1};
 use marspot_agent::sched::level2::standing::Standing;
@@ -23,7 +24,6 @@ use marspot_agent::sched::level2::{Account, Limits, Pane, planned_speed};
 
 use super::allocation_adapter::{Allocation, WEEK_S};
 use super::allocation_events::DAY as DAY_S;
-use super::allocation_decide::STALE_FEED_S;
 use super::allocation_inputs::Snapshot;
 use super::allocation_level1::Inputs as ClassInputs;
 use super::allocation_adapter::switch_cost::switch_weeks;
@@ -82,7 +82,7 @@ pub(super) fn build(a: &Allocation, snap: &Snapshot, view: &View, forecast: Opti
         let hours = |at: i64| (now - at) as f64 / 3600.0;
         let since = last.and_then(|l| l.bound_at).map_or(f64::INFINITY, hours);
         let pinned = standing.pinned_h(sid, now).unwrap_or(0.0);
-        let moved = |span: i64| last.map_or(0, |l| l.rest_moves.iter().filter(|t| now - **t < span).count());
+        let moved = |span: i64| last.map_or(0, |l| l.rest_moves.iter().filter(|t| clock::within(now, **t, span)).count());
         let tokens = view.tokens.get(&sid).copied();
         panes.push(Pane {
             sid,
@@ -109,7 +109,7 @@ pub(super) fn build(a: &Allocation, snap: &Snapshot, view: &View, forecast: Opti
         young,
         pi: lim.pi(l1.pi),
         fleet_left: lim.fleet_per_day.saturating_sub(a.day_moves.len() + a.day_pending.len()),
-        stale_feed: snap.feed_at.is_none_or(|f| now - f > STALE_FEED_S),
+        stale_feed: clock::stale(now, snap.feed_at),
         outside,
     }
 }

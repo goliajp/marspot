@@ -182,6 +182,19 @@ impl Sim {
         t
     }
 
+    /// After a run at the high band, hours account `j` goes on serving
+    /// past the horizon at the loads the horizon ends with; `None` when
+    /// nothing draws on it.
+    pub fn lasts_after(&mut self, c: &Ctx, j: usize) -> Option<f64> {
+        self.loads_at(c, 1);
+        let [a, b] = self.load[j];
+        let mut h = if a + b > 0.0 { self.r[j] / (a + b) } else { f64::INFINITY };
+        if a > 0.0 {
+            h = least(h, self.phi(j) / a);
+        }
+        (c.open[j] && h.is_finite()).then_some(h)
+    }
+
     fn renew(&mut self, c: &Ctx, s: usize, t: &mut Totals) {
         for j in 0..self.r.len() {
             if c.grid.renews[j] == Some(s) && !self.renewed[j] {

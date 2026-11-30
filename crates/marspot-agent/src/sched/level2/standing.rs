@@ -1,8 +1,10 @@
 //! A plan as a commitment across passes.
 //!
 //! The structure of a plan is which pane goes to which account, in what
-//! order; the timing is the windows.  Timing is worked out again at
-//! every pass with no inertia.  A new structure replaces the standing
+//! order; the timing is the windows.  Timing is worked out again with
+//! no inertia at every full search and every pass whose inputs changed
+//! other than by the clock; a pass on inputs only the clock moved keeps
+//! the windows.  A new structure replaces the standing
 //! one only when its money is lower by more than `max(0.05 points, 25%
 //! of the switch's gain)` summed over the switches it changes, or it
 //! costs no more and saves a quarter of a stall hour (the selector's own
@@ -59,6 +61,8 @@ pub struct Standing {
     /// The share of a switch's gain a change of structure must beat;
     /// `INERTIA` unless the profile says otherwise.
     pub inertia: Option<f64>,
+    /// The still inputs (`pass::still`) the windows were last placed on.
+    pub anchored: Option<u64>,
 }
 
 /// What a pass did with the structure.
@@ -146,10 +150,14 @@ impl Standing {
             let j = input.accounts.iter().position(|a| a.q.id == s.to)?;
             let open_h = ((s.open_at - now) as f64 / 3600.0).max(0.0);
             let at = if s.order == 0 {
-                if input.panes[p].on != s.from || !g.admits(input, p, j) {
+                let at = g.cuts.iter().position(|c| *c >= open_h - SECOND_H).unwrap_or(0).max(g.first[p]);
+                // a return to an account renewing inside the horizon is
+                // admitted from its renewal, as the search proposed it
+                let renewed = g.renews[j].is_some_and(|r| at >= r) && g.admits_after_renewal(input, p, j);
+                if input.panes[p].on != s.from || !(g.admits(input, p, j) || renewed) {
                     return None;
                 }
-                g.cuts.iter().position(|c| *c >= open_h - SECOND_H).unwrap_or(0).max(g.first[p])
+                at
             } else {
                 // the rounding tolerance is for the stored window only:
                 // the dwell after the first switch is exact
@@ -238,6 +246,16 @@ impl Standing {
         self.id = plan_id(self.id, digest, structure);
         self.retime(plan, now);
         Verdict::Adopted { changed }
+    }
+
+    /// The gains of `plan`, the standing structure re-timed, with the
+    /// windows kept as they stand.
+    pub fn carry(&mut self, plan: &Plan) {
+        for s in &mut self.switches {
+            if let Some(x) = plan.switches.iter().find(|x| (x.sid, x.order) == (s.sid, s.order)) {
+                (s.gain, s.gain_eff) = (x.gain, x.gain_eff);
+            }
+        }
     }
 
     /// The windows of `plan`, in absolute time.

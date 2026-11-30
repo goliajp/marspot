@@ -21,8 +21,7 @@ use std::collections::BTreeMap;
 use super::exec::Watched;
 use fx::{Ev, Fx};
 use super::route::Routing;
-use super::standing::Standing;
-use super::trigger::Triggers;
+use crate::sched::drive::Planner;
 use super::{Kind, Limits};
 use crate::quota::speed::PaneUse;
 use crate::quota::{Class, EPS, KAPPA_FABLE, Quant};
@@ -123,13 +122,11 @@ pub(super) struct W<'a> {
     pub accs: Vec<Acc>,
     pub panes: BTreeMap<u64, P>,
     pub out: Out,
-    pub st: Standing,
-    pub tr: Triggers,
-    pub ended: bool,
+    /// The planner as the shell drives it.
+    pub planner: Planner,
     pub refused: bool,
     pub table: Option<Routing>,
     pub watch: Vec<Watch>,
-    pub deadlines: super::exec::Deadlines,
     /// Notices sent, for the hourly limit.
     pub notices: Vec<i64>,
     /// Restricted use recorded so far, by hour.
@@ -161,7 +158,7 @@ pub(super) fn run_holding(fx: &Fx, mode: Mode, hold: bool) -> Out {
 
 fn run_with(fx: &Fx, mode: Mode, hold: bool, priced: bool) -> Out {
     let accs = fx.start.iter().map(|&(id, r, f, renew, renew_f)| Acc { q: Quant { id, r, f, t: 0.0, tf: 0.0, open: true, stale: false }, renew, renew_f, taken: 0.0, taken_reserve: 0.0, spare: 0.0 }).collect();
-    let mut w = W { fx, mode, accs, panes: BTreeMap::new(), out: Out::default(), st: Standing::default(), tr: Triggers::default(), ended: false, refused: false, table: None, watch: Vec::new(), deadlines: Default::default(), notices: Vec::new(), hours_r: Vec::new(), waits: Vec::new(), hold, stuck: false, priced };
+    let mut w = W { fx, mode, accs, panes: BTreeMap::new(), out: Out::default(), planner: Planner::default(), refused: false, table: None, watch: Vec::new(), notices: Vec::new(), hours_r: Vec::new(), waits: Vec::new(), hold, stuck: false, priced };
     let mut next = 0;
     for k in 0..fx.len / fx.step {
         let now = fx.t0 + k * fx.step;

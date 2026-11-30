@@ -48,7 +48,7 @@ pub mod trigger;
 mod window;
 pub mod why;
 
-pub use grid::Grid;
+pub use grid::{Grid, OrderScratch};
 pub use limits::{FableGuard, Limits, Profile};
 pub use mode::Mode;
 pub use planned::planned_speed;
@@ -277,6 +277,7 @@ impl Sched {
 #[cfg(test)] mod gap_tests;
 #[cfg(test)] mod loop_credits;
 #[cfg(test)] mod loop_digest_tests;
+#[cfg(test)] mod loop_due_tests;
 #[cfg(test)] mod loop_gauge;
 #[cfg(test)] mod loop_kinds;
 #[cfg(test)] mod loop_match;
