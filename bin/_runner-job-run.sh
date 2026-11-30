@@ -11,6 +11,12 @@
 # written last).  A local stop signals the group; CMD's own traps clean up.
 set -uo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
+# only a run's own directory is ever removed, whatever the marker says
+ours() {
+  case $1 in /tmp/marspot-?* | /private/tmp/marspot-?*) return 0 ;; esac
+  echo "warn: not removing $1: outside /tmp/marspot-" >&2
+  return 1
+}
 case ${1:-} in
   start)
     shift
@@ -31,8 +37,8 @@ case ${1:-} in
     # left by the side that started it, which gave up waiting: nobody
     # else removes what it lists (this directory first among them)
     if [[ -f $dir/abandoned ]]; then
-      for p in $(cat "$dir/abandoned"); do rm -rf "${p:?}"; done
-      rm -rf "${dir:?}"
+      while IFS= read -r p; do ours "$p" && rm -rf "${p:?}"; done <"$dir/abandoned"
+      ours "$dir" && rm -rf "${dir:?}"
     fi ;;
   *) echo "usage: $0 start CMD..." >&2; exit 2 ;;
 esac
