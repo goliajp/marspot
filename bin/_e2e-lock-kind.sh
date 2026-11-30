@@ -94,18 +94,21 @@ suite_until() {
 }
 
 # suite_lock SUITE: sets lock (bench-lock's mode and options) and run
-# (the command in the hold) for SUITE's first run
+# (the command in the hold) for SUITE's first run; the key is the
+# suite's, marspot:e2e:SUITE
 suite_lock() {
+  local key
+  key="$(lock_key e2e "${1%.sh}")"
   run="bin/_bounded.sh $SUITE_TIMEOUT bin/$1"
   if [[ ${E2E_LOCK:-} == bench ]]; then
-    lock="bench --max-wait $MAX_WAIT $(suite_until "$1" "$BUILD_TIMEOUT")"
+    lock="bench --max-wait $MAX_WAIT $(suite_until "$1" "$BUILD_TIMEOUT") $key"
     run="bin/_build_then.sh $BUILD_TIMEOUT $SUITE_TIMEOUT ${E2E_FEATURES:--} $1"
   elif is_measurement "$1"; then
     # built already; a reading taken next to other heavy work would only
     # ever come back busy
-    lock="bench --max-wait $MAX_WAIT $(suite_until "$1")"
+    lock="bench --max-wait $MAX_WAIT $(suite_until "$1") $key"
   else
-    lock="gui --max-wait $MAX_WAIT $(suite_until "$1")"
+    lock="gui --max-wait $MAX_WAIT $(suite_until "$1") $key"
   fi
 }
 
@@ -113,7 +116,7 @@ suite_lock() {
 # whose check in its gui hold could not be read
 rerun_lock() {
   run="bin/_bounded.sh $SUITE_TIMEOUT bin/$1"
-  lock="bench --max-wait 1800 $(suite_until "$1" 0 "isolated rerun")"
+  lock="bench --max-wait 1800 $(suite_until "$1" 0 "isolated rerun") $(lock_key e2e "isolated-${1%.sh}")"
 }
 
 # wants_rerun SUITE LOCK SUITE_RC LEFT_RC LEFT_LS: the first run was

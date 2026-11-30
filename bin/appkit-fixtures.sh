@@ -58,7 +58,7 @@ fi
 env_write=""
 (( write )) && env_write="MARSPOT_TEST_WRITE_APPKIT_FIXTURES=1"
 ssh "$HOST" "$(gui_cmd "source ~/.cargo/env && cd ~/work/$REMOTE_NAME && $env_write \
-  /usr/local/bin/bench-lock heavy --max-wait 3600 $(lock_until 1800 appkit "$REMOTE_NAME") bin/_bounded.sh 1800 \
+  /usr/local/bin/bench-lock heavy --max-wait 3600 $(lock_until 1800 appkit "$REMOTE_NAME") $(lock_key fixtures appkit) bin/_bounded.sh 1800 \
   bin/test.sh --run-ignored only -E 'test(live_appkit)'")" </dev/null
 
 if (( write )); then

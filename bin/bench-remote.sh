@@ -61,6 +61,8 @@ source "$ROOT/bin/_lib.sh"
 # shellcheck source=bin/_lock-mark.sh
 source "$ROOT/bin/_lock-mark.sh"
 REMOTE_NAME="${REMOTE_NAME:-bench-marspot}"
+# picked before TIMEOUT starts, which counts only the run on the runner
+# (bin/_host.sh)
 HOST="${HOST:-$(marspot_host bench "$REMOTE_NAME")}"
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
@@ -203,12 +205,12 @@ MAX_WAIT="${MARSPOT_BENCH_MAX_WAIT:-1200}"
 # bench lock: a fat-LTO build next to another session's measurement would
 # spoil it, and that host has no other work to share a heavy hold with.
 case " $* " in
-  *" --size-tables "*) BENCH_UNTIL_DEFAULT="+40m"; BENCH_KIND=size-tables ;;
-  *" --full "*) BENCH_UNTIL_DEFAULT="+20m"; BENCH_KIND=full-bench ;;
-  *" --lanes="*) BENCH_UNTIL_DEFAULT="+15m"; BENCH_KIND=bench-lanes ;;
-  *) BENCH_UNTIL_DEFAULT="+10m"; BENCH_KIND=bench ;;
+  *" --size-tables "*) BENCH_UNTIL_DEFAULT="+40m"; BENCH_KIND=size-tables; KEY=size-tables ;;
+  *" --full "*) BENCH_UNTIL_DEFAULT="+20m"; BENCH_KIND=full-bench; KEY=full ;;
+  *" --lanes="*) BENCH_UNTIL_DEFAULT="+15m"; BENCH_KIND=bench-lanes; KEY=lanes ;;
+  *) BENCH_UNTIL_DEFAULT="+10m"; BENCH_KIND=bench; KEY=fast ;;
 esac
-UNTIL=" $(lock_until "${MARSPOT_BENCH_UNTIL:-$BENCH_UNTIL_DEFAULT}" "$BENCH_KIND" "$REMOTE_NAME")"
+UNTIL=" $(lock_until "${MARSPOT_BENCH_UNTIL:-$BENCH_UNTIL_DEFAULT}" "$BENCH_KIND" "$REMOTE_NAME") $(lock_key bench "$KEY")"
 # MARSPOT_BENCH_LOCKED tells the run it holds the lock, which is what
 # lets it remove run dirs an earlier killed run left (bin/_lib.sh)
 LOCK_CMD="/usr/local/bin/bench-lock bench --max-wait $MAX_WAIT$UNTIL env MARSPOT_BENCH_LOCKED=1"

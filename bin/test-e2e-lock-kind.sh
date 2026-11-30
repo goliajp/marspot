@@ -6,7 +6,9 @@
 #               too; a measurement and E2E_LOCK=bench take bench; the
 #               --until reads "+Nm marspot-job e2e SUITE", N the suite's
 #               expected minutes (its limit when it has no reading), or
-#               E2E_UNTIL; every default suite has a reading
+#               E2E_UNTIL; every default suite has a reading; the key is
+#               marspot:e2e:SUITE, marspot:e2e:isolated-SUITE for the solo
+#               rerun, marspot:e2e:build for the build
 #   rerun     : which first runs are run again alone: a passing suite's
 #               unreadable check in a gui hold, or a foreign app in an
 #               exclusive suite's; never_held tells bench-lock's 75 from
@@ -60,19 +62,20 @@ kind() {
 }
 
 echo "kind: which hold, and its --until"
-kind test-shell-core.sh 'gui --max-wait 3600 --until +3m\ marspot-job\ e2e\ test-shell-core.sh' 'bin/_bounded.sh 900 bin/test-shell-core.sh'
-kind test-session-ownership.sh 'gui --max-wait 3600 --until +4m\ marspot-job\ e2e\ test-session-ownership.sh' \
+kind test-shell-core.sh 'gui --max-wait 3600 --until +3m\ marspot-job\ e2e\ test-shell-core.sh --key marspot:e2e:test-shell-core' 'bin/_bounded.sh 900 bin/test-shell-core.sh'
+kind test-session-ownership.sh 'gui --max-wait 3600 --until +4m\ marspot-job\ e2e\ test-session-ownership.sh --key marspot:e2e:test-session-ownership' \
   'bin/_bounded.sh 900 bin/test-session-ownership.sh' E2E_EXCLUSIVE=test-session-ownership.sh
-kind test-reopen-after-quit.sh 'gui --max-wait 3600 --until +13m\ marspot-job\ e2e\ test-reopen-after-quit.sh' 'bin/_bounded.sh 900'
-kind test-idle-wakeups.sh 'bench --max-wait 3600 --until +14m\ marspot-job\ e2e\ test-idle-wakeups.sh' 'bin/_bounded.sh 900'
-kind test-first.sh 'gui --max-wait 3600 --until +15m\ marspot-job\ e2e\ test-first.sh' 'bin/_bounded.sh 900'
-kind test-shell-core.sh 'bench --max-wait 3600 --until +33m\ marspot-job\ e2e\ test-shell-core.sh' \
+kind test-reopen-after-quit.sh 'gui --max-wait 3600 --until +13m\ marspot-job\ e2e\ test-reopen-after-quit.sh --key marspot:e2e:test-reopen-after-quit' 'bin/_bounded.sh 900'
+kind test-idle-wakeups.sh 'bench --max-wait 3600 --until +14m\ marspot-job\ e2e\ test-idle-wakeups.sh --key marspot:e2e:test-idle-wakeups' 'bin/_bounded.sh 900'
+kind test-first.sh 'gui --max-wait 3600 --until +15m\ marspot-job\ e2e\ test-first.sh --key marspot:e2e:test-first' 'bin/_bounded.sh 900'
+kind test-shell-core.sh 'bench --max-wait 3600 --until +33m\ marspot-job\ e2e\ test-shell-core.sh --key marspot:e2e:test-shell-core' \
   'bin/_build_then.sh 1800 900 - test-shell-core.sh' E2E_LOCK=bench
-kind test-shell-core.sh 'gui --max-wait 3600 --until +40m\ marspot-job\ e2e\ test-shell-core.sh' 'bin/_bounded.sh' E2E_UNTIL=+40m
+kind test-shell-core.sh 'gui --max-wait 3600 --until +40m\ marspot-job\ e2e\ test-shell-core.sh --key marspot:e2e:test-shell-core' 'bin/_bounded.sh' E2E_UNTIL=+40m
 rerun_lock test-reseat-bound.sh
 echo "  test-reseat-bound.sh solo rerun: $lock  [$run]"
 check "the solo rerun is bench, 1800 s, its note says so" \
-  test "$lock" = 'bench --max-wait 1800 --until +2m\ marspot-job\ isolated\ rerun\ test-reseat-bound.sh'
+  test "$lock" = 'bench --max-wait 1800 --until +2m\ marspot-job\ isolated\ rerun\ test-reseat-bound.sh --key marspot:e2e:isolated-test-reseat-bound'
+check "a key names no date or count" bash -c "source '$ROOT/bin/_lock-mark.sh'; ! lock_key e2e test-x-20261130 2>/dev/null && ! lock_key E2E x 2>/dev/null"
 defaults=("${DEFAULT_SUITES[@]}")
 missing=""
 for s in "${defaults[@]}"; do [[ -n $(expected_secs "$s") ]] || missing+=" $s"; done
@@ -149,15 +152,15 @@ printf 'clean=0\n' >"$S/clean.2"
 printf 'clean=0\n' >"$S/clean.3"
 run_driver lock-rerun
 check "exit 0 (got $rc)" test "$rc" -eq 0
-check "the build held heavy" grep -qF -- "bench-lock heavy --max-wait 2 --until +1800\\ marspot-job\\ e2e\\ $NAME bin/_bounded.sh 1800" "$S/ssh.log"
-check "the first suite held gui first" grep -q '^bench-lock holding gui nested=0 --max-wait 2 --until +15m marspot-job e2e test-first.sh$' "$S/events"
+check "the build held heavy" grep -qF -- "bench-lock heavy --max-wait 2 --until +1800\\ marspot-job\\ e2e\\ $NAME --key marspot:e2e:build bin/_bounded.sh 1800" "$S/ssh.log"
+check "the first suite held gui first" grep -q '^bench-lock holding gui nested=0 --max-wait 2 --until +15m marspot-job e2e test-first.sh --key marspot:e2e:test-first$' "$S/events"
 check "then bench alone, not inside the gui hold" before "$S/events" 'bench-lock holding gui' \
-  'bench-lock holding bench nested=0 --max-wait 1800 --until +15m marspot-job isolated rerun test-first.sh'
+  'bench-lock holding bench nested=0 --max-wait 1800 --until +15m marspot-job isolated rerun test-first.sh --key marspot:e2e:isolated-test-first$'
 check "the gui hold was let go before the bench one" test "$(sed -n '/holding gui/,/holding bench/p' "$S/events" | grep -c released)" -ge 1
 check "no hold was taken inside another" bash -c "! grep -q 'nested=1' '$S/events'"
 check "the rerun is said, with why and who" grep -q '==> isolated rerun: .* test-first.sh on stub.invalid: first run unreadable (dock probe: index 3 before and after); window: shared-window (holding at check: 4242)' "$S/driver.log"
 check "the suite passed on the solo run" grep -qE 'PASS  [0-9]+s  test-first.sh  \(solo rerun under bench' "$S/driver.log"
-check "the second suite held gui" grep -q 'holding gui nested=0 --max-wait 2 --until +15m marspot-job e2e test-second.sh$' "$S/events"
+check "the second suite held gui" grep -q 'holding gui nested=0 --max-wait 2 --until +15m marspot-job e2e test-second.sh --key marspot:e2e:test-second$' "$S/events"
 check "the first run's sandbox went" bash -c "! ls -d '$S'/tmp/msp-e2e-*-1 2>/dev/null"
 check "the rerun's result is said" grep -qE '==> isolated rerun of test-first.sh on stub.invalid: PASS  [0-9]+s  test-first.sh$' "$S/driver.log"
 check "a row went into the record" grep -qE '^\| [0-9-]+ [0-9:]+ JST \| test-first.sh on stub.invalid \| dock probe: index 3 before and after \| shared-window \(holding at check: 4242\) \| PASS  [0-9]+s  test-first.sh \|$' "$(rec_of lock-rerun)"

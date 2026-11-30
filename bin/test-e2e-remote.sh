@@ -81,6 +81,8 @@ BIN="$ROOT/bin" "$ROOT/bin/test-e2e-suite-lists.sh" >&2 \
 # shellcheck source=bin/_e2e-suites.sh
 source "$ROOT/bin/_e2e-suites.sh"
 REMOTE_NAME="${REMOTE_NAME:-e2e-marspot}"
+# picked before any of the limits below starts; they count only what runs
+# on the runner (bin/_host.sh)
 HOST="${HOST:-$(source "$ROOT/bin/_lib.sh" && marspot_host gui "$REMOTE_NAME")}"
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
@@ -177,7 +179,7 @@ commit="$("$ROOT/bin/_git-sha.sh" "$commit")"
 if [[ ${E2E_LOCK:-heavy} != bench ]]; then
   echo "==> building release on $HOST"
   remote_tracked "source ~/.cargo/env && cd ~/$REMOTE_DIR && export MARSPOT_GIT_SHA=$commit && \
-    /usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(until_for "$BUILD_TIMEOUT") bin/_bounded.sh $BUILD_TIMEOUT \
+    /usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(until_for "$BUILD_TIMEOUT") $(lock_key e2e build) bin/_bounded.sh $BUILD_TIMEOUT \
     sh -c 'cargo build --release ${E2E_FEATURES:+--features $E2E_FEATURES} --bin marspot-shell --bin marspot-core --bin marspot-session \
       && cargo build --release -p marspot-peer'" \
     >"$LOCK_LOCAL/build.log" 2>&1 || { tail -5 "$LOCK_LOCAL/build.log"; echo "FAIL: release build on $HOST" >&2; exit 1; }
