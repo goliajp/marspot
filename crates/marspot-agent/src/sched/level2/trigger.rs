@@ -28,6 +28,8 @@ pub enum Why {
     Speed,
     Offers,
     Segment,
+    /// The standing structure no longer holds on this pass's inputs.
+    Unheld,
 }
 
 impl Why {
@@ -43,6 +45,7 @@ impl Why {
             Why::Speed => "speed",
             Why::Offers => "offers",
             Why::Segment => "segment",
+            Why::Unheld => "unheld",
         }
     }
 }
