@@ -41,7 +41,7 @@ job_mac() {
 job_linux() {
   set -e
   # marspot-agent: the planner's closed-loop digest must read the same here
-  local s=(-p marspot-term -p marspot-linkify -p marspot-agent)
+  local s=(-p marspot-term -p marspot-sys -p marspot-linkify -p marspot-agent)
   cargo build "${s[@]}" --all-targets
   # its share of the runner's cores, and the limits of a job that runs
   # at nice 19 beside the runner's other heavy jobs

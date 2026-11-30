@@ -251,6 +251,13 @@ name = "marspot-sort"
 version = "0.1.0"
 
 [[package]]
+name = "marspot-sys"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "marspot-term"
 version = "0.2.12"
 dependencies = [
