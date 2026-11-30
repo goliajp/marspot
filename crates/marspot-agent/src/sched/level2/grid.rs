@@ -225,6 +225,9 @@ impl Grid {
     }
 }
 
+#[path = "order.rs"]
+mod order;
+
 /// When a pane using `h` weeks an hour joining account `k` uses up what
 /// the panes there leave at its renewal inside the horizon, just by then
 /// at `DRAIN_PACE` of that speed.

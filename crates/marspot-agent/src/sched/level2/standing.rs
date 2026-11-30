@@ -1,8 +1,10 @@
 //! A plan as a commitment across passes.
 //!
 //! The structure of a plan is which pane goes to which account, in what
-//! order; the timing is the windows.  Timing is worked out again at
-//! every pass with no inertia.  A new structure replaces the standing
+//! order; the timing is the windows.  Timing is worked out again with
+//! no inertia at every full search and every pass whose inputs changed
+//! other than by the clock; a pass on inputs only the clock moved keeps
+//! the windows.  A new structure replaces the standing
 //! one only when its money is lower by more than `max(0.05 points, 25%
 //! of the switch's gain)` summed over the switches it changes, or it
 //! costs no more and saves a quarter of a stall hour (the selector's own
@@ -59,6 +61,8 @@ pub struct Standing {
     /// The share of a switch's gain a change of structure must beat;
     /// `INERTIA` unless the profile says otherwise.
     pub inertia: Option<f64>,
+    /// The still inputs (`pass::still`) the windows were last placed on.
+    pub anchored: Option<u64>,
 }
 
 /// What a pass did with the structure.
@@ -238,6 +242,16 @@ impl Standing {
         self.id = plan_id(self.id, digest, structure);
         self.retime(plan, now);
         Verdict::Adopted { changed }
+    }
+
+    /// The gains of `plan`, the standing structure re-timed, with the
+    /// windows kept as they stand.
+    pub fn carry(&mut self, plan: &Plan) {
+        for s in &mut self.switches {
+            if let Some(x) = plan.switches.iter().find(|x| (x.sid, x.order) == (s.sid, s.order)) {
+                (s.gain, s.gain_eff) = (x.gain, x.gain_eff);
+            }
+        }
     }
 
     /// The windows of `plan`, in absolute time.

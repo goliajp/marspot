@@ -45,6 +45,11 @@ pub struct Planner {
     /// The last pass, and what each account read at it, by id.
     pub(super) at: i64,
     read: Vec<(u8, f64)>,
+    /// The first moment after the last pass at which, with only the
+    /// clock moving, the standing plan's holding could change.
+    unheld_at: Option<i64>,
+    /// The executor's wait for a notice's answer, seconds.
+    wait_s: i64,
 }
 
 /// One pass: why it searched, if it did, the standing plan's id before
@@ -75,6 +80,21 @@ impl Planner {
 
     /// One pass on `obs`.
     pub fn pass(&mut self, obs: &Obs) -> Ran {
+        let ran = self.run(obs);
+        if self.cadence == Cadence::Triggers {
+            let i = obs.input;
+            self.unheld_at = pass::order_change(&self.standing, i, obs.now);
+            self.wait_s = i64::from(i.limits.notice_wait_min) * 60;
+        }
+        ran
+    }
+
+    /// The executor made a committed switch: the next pass searches.
+    pub fn switched(&mut self) {
+        self.ended_last = true;
+    }
+
+    fn run(&mut self, obs: &Obs) -> Ran {
         let (i, now) = (obs.input, obs.now);
         self.standing.inertia = Some(i.limits.inertia);
         let prev = self.standing.id;
@@ -159,13 +179,12 @@ impl Policy for Planner {
     /// The next moment a pass would do more than re-time the standing
     /// plan with nothing else changed: the pass right after one that
     /// ended a committed switch, a committed switch's window opening or
-    /// closing, the triggers' own moments (`Triggers::wakes`); the next
-    /// hour for the hourly planner.  A caller that passes at events and
-    /// at these moments searches at the same moments and logs the same
-    /// lines as one passing every few seconds, except where the standing
-    /// structure stops holding as the grid moves with the clock: no
-    /// moment here names that, and the next pass searches; its watch
-    /// list may differ.
+    /// closing, the moment the grid's order changes and the standing plan
+    /// may stop holding (`pass::order_change`), a held deadline going
+    /// stale, the triggers' own moments (`Triggers::wakes`); the next hour
+    /// for the hourly planner.  A caller that passes at events and at
+    /// these moments searches at the same moments, logs the same lines
+    /// and watches the same switches as one passing every few seconds.
     fn due(&self) -> Option<i64> {
         if self.cadence == Cadence::Hourly {
             return Some(self.at - self.at.rem_euclid(3600) + 3600);
@@ -176,6 +195,7 @@ impl Policy for Planner {
         // a deadline the last pass re-timed to its own moment is missed by the next
         let dead = self.standing.switches.iter().filter(|s| s.dead_at >= self.at).map(|s| s.dead_at.max(self.at + 1));
         let switches = self.standing.switches.iter().map(|s| s.open_at).chain(dead);
-        switches.chain(self.triggers.wakes(&self.read)).filter(|t| *t > self.at).min()
+        let stale = self.deadlines.held().map(|d| d + self.wait_s + 1);
+        switches.chain(stale).chain(self.unheld_at).chain(self.triggers.wakes(&self.read)).filter(|t| *t > self.at).min()
     }
 }

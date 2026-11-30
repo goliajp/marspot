@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1086"  # a pass whose standing plan no longer holds runs the full search at once
+shell   = "0.7.1087"  # the planner's due() names the moment the standing plan may stop holding
 core    = "0.12.853"  # usage feeds, process tree and reset claims sort through marspot-sort (smaller binary)
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

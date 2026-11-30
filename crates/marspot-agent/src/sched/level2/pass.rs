@@ -1,5 +1,13 @@
 //! One pass of the planner over a standing plan: a full search, or only
 //! the standing structure re-timed and re-costed.
+//!
+//! A re-time on inputs that differ from the last re-anchored ones only
+//! by the clock keeps the standing windows and refreshes the gains:
+//! passed every two seconds or only at the moments `due` names, the
+//! plan then stands the same, since a window re-anchored to the moment
+//! of the pass would move with how often the plan is passed.
+
+use std::hash::{Hash, Hasher};
 
 use super::standing::{Ended, Standing, Verdict};
 use super::grid::Grid;
@@ -50,6 +58,7 @@ pub fn full(standing: &mut Standing, input: &Input, digest: u64, now: i64) -> Pa
         }
     }
     let verdict = standing.weigh(&cand, timed.as_ref(), digest, now);
+    standing.anchored = Some(still(input));
     let plan = match (&verdict, timed) {
         (Verdict::Kept { .. }, Some(t)) => t,
         _ => cand,
@@ -68,6 +77,36 @@ pub fn retime(standing: &mut Standing, input: &Input, now: i64) -> Option<Pass> 
 pub fn retimed(standing: &mut Standing, input: &Input, now: i64) -> Result<Pass, Ended> {
     let (timed, ended) = timed(standing, input, now, true);
     let Some(plan) = timed else { return Err(ended) };
-    standing.retime(&plan, now);
+    let still = still(input);
+    if standing.anchored == Some(still) {
+        standing.carry(&plan);
+    } else {
+        standing.retime(&plan, now);
+        standing.anchored = Some(still);
+    }
     Ok(Pass { plan, verdict: None, ended })
+}
+
+/// The first moment after `now` at which, with only the clock moving,
+/// whether the standing plan holds on `input` could change.
+pub fn order_change(standing: &Standing, input: &Input, now: i64) -> Option<i64> {
+    Grid::new(input).next_order_change(input, standing, now)
+}
+
+/// A digest of every input that does not move with the clock: hours to
+/// a renewal, to a pane's earliest switch and to its going back are left
+/// out.
+pub fn still(input: &Input) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let f = |x: f64| x.to_bits();
+    for a in input.accounts {
+        let q = &a.q;
+        (q.id, f(q.r), f(q.f), q.open, q.stale, f(a.spare), a.price.map(f)).hash(&mut h);
+    }
+    for p in input.panes {
+        (p.sid, p.on, p.restricted, p.speed.map(f), p.high.map(f), p.low.map(f), f(p.rewrite), f(p.lost_work), f(p.clean_per_h)).hash(&mut h);
+        (p.long_background, p.left.map(|l| l.0), p.barred, p.switches_left, p.disturb_left, p.attended).hash(&mut h);
+    }
+    (input.young.map(f), f(input.window_full), f(input.pi), input.fleet_left, input.notices_left, input.stale_feed, input.limits.digest(), input.limits.profile).hash(&mut h);
+    h.finish()
 }

@@ -1,24 +1,16 @@
 //! The planner as the made-up day drives it, passed every two seconds
-//! as the shell's scan does and passed only at the day's scans, at the
-//! moments `due` names and at the ticks the standing structure stopped
-//! holding: both search at the same moments and log the same lines.
-//!
-//! The structure stops holding as the grid moves with the clock (a
-//! keeper's latest moment leaving the horizon, a switch no longer in
-//! time), at a tick no moment of `due` names; the pass that finds it
-//! searches at once.  The shell passes every two seconds and finds it
-//! within one; the sparse driver takes those ticks from the dense one.
+//! as the shell's scan does and passed only at the day's scans and at
+//! the moments `due` names: both search at the same moments, log the
+//! same lines and watch the same switches.
 //!
 //! The day's scans (a minute apart) are the events.  Between two of
 //! them the planner's input moves only with the clock: hours to a
-//! renewal, to a pane's earliest switch, to its going back.  An account
-//! reads as it last read, so the standing plan's switches move with the
-//! clock as well, and each re-time rounds them again and carries the
-//! last pass's gains: the switches watched depend on how often the plan
-//! was re-timed.  At the sparse driver's passes the two watch lists
-//! differ, by count, in the number of switches, in a switch's
-//! exemption, by a second in a moment, and in a carried gain; those
-//! counts are recorded.
+//! renewal, to a pane's earliest switch, to its going back.  A re-time
+//! on such inputs keeps the standing windows where the last scan put
+//! them, and the standing structure stops holding (a keeper's latest
+//! moment leaving the horizon, a switch no longer in time) only where
+//! two of the grid's quantities meet, a moment `due` names; the pass
+//! that finds it searches at once.
 
 use std::collections::HashMap;
 
@@ -28,12 +20,9 @@ use marspot_agent::sched::level2::{Account, Input, Limits, Pane};
 
 /// The shell's scan interval, seconds.
 const TICK_S: i64 = 2;
-/// The watch lists' differences at the sparse driver's passes, recorded:
-/// switches, exemption, a moment, a gain.  No pass differs in its
-/// switches: a structure that stops holding is searched in the pass that
-/// finds it, by both drivers at the same tick, so neither is left
-/// watching nothing while the other watches a plan.
-const WATCH_DIFFERS: [usize; 4] = [0, 1, 220, 0];
+/// The watch lists' differences at the sparse driver's passes:
+/// switches, exemption, a moment, a gain.
+const WATCH_DIFFERS: [usize; 4] = [0, 0, 0, 0];
 
 /// What one scan handed the planner, owned.
 pub(super) struct Frame {
@@ -113,9 +102,9 @@ fn frame_at(frames: &[Frame], t: i64) -> &Frame {
     &frames[k - 1]
 }
 
-/// Passes at the scans, at the first tick on or after each moment `due`
-/// names, as the shell would see it, and at the ticks in `unheld`.
-fn sparse(frames: &[Frame], start: i64, end: i64, unheld: &[i64]) -> Driven {
+/// Passes at the scans and at the first tick on or after each moment
+/// `due` names, as the shell would see it.
+fn sparse(frames: &[Frame], start: i64, end: i64) -> Driven {
     let mut d = Driven::default();
     let (mut t, mut k) = (start, 0);
     while t <= end {
@@ -124,8 +113,7 @@ fn sparse(frames: &[Frame], start: i64, end: i64, unheld: &[i64]) -> Driven {
             k += 1;
         }
         let due = d.planner.due().map(|x| start + (x - start + TICK_S - 1).div_euclid(TICK_S) * TICK_S);
-        let held = unheld.iter().copied().find(|u| *u > t);
-        t = frames.get(k).map(|f| f.at).into_iter().chain(due).chain(held).min().unwrap_or(end + 1);
+        t = frames.get(k).map(|f| f.at).into_iter().chain(due).min().unwrap_or(end + 1);
     }
     d
 }
@@ -165,12 +153,13 @@ fn allocation_fixture_day_passed_at_events_and_due_searches_and_logs_as_every_tw
     for t in (start..=end).step_by(TICK_S as usize) {
         every.pass(frame_at(&frames, t), t);
     }
-    let sparse = sparse(&frames, start, end, &every.unheld);
+    let sparse = sparse(&frames, start, end);
     let searched = |d: &Driven| d.said.iter().filter(|s| s.1).count();
     let differs = watch_differs(&every, &sparse);
-    println!("every {TICK_S} s: {} passes, {} searches; at events and due: {} passes, {} searches; {} passes searched or logged, {} because the structure stopped holding; watch lists differ {differs:?}", every.watched.len(), searched(&every), sparse.watched.len(), searched(&sparse), sparse.said.len(), every.unheld.len());
+    println!("every {TICK_S} s: {} passes, {} searches; at events and due: {} passes, {} searches; {} passes searched or logged, {} because the structure stopped holding ({} sparse); watch lists differ {differs:?}", every.watched.len(), searched(&every), sparse.watched.len(), searched(&sparse), sparse.said.len(), every.unheld.len(), sparse.unheld.len());
     let first = every.said.iter().zip(&sparse.said).position(|(a, b)| a != b);
     assert!(first.is_none() && every.said.len() == sparse.said.len(), "first difference at {first:?}: every {:?} / sparse {:?}", first.map(|k| &every.said[k]), first.and_then(|k| sparse.said.get(k)));
     assert!(sparse.watched.len() * 4 < every.watched.len(), "due skips most ticks");
+    assert_eq!(sparse.unheld, every.unheld);
     assert_eq!(differs, WATCH_DIFFERS);
 }
