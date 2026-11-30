@@ -66,7 +66,8 @@ dev_tmp() {
   fi
 }
 
-DEV_TARGET="$ROOT/target/release"
+# inside a bench run, the run's copies (bench_run_begin in bin/_lib.sh)
+DEV_TARGET="${MARSPOT_BENCH_BIN_DIR:-$ROOT/target/release}"
 
 # Where a suite keeps the output of what it launches: inside its state
 # dir, which a run has to itself.  A fixed name under /tmp was written

@@ -85,7 +85,8 @@ OUT=""
 app_pattern() {
   case "$1" in
     marspot)       echo '(\.local/Marspot\.app/Contents/MacOS/marspot-shell|Application Support/marspot/binaries/[^/]+/marspot-(core|session))' ;;
-    marspot-dev)   echo "$ROOT/target/(debug|release)/marspot(-shell|-core|-session)?( |\$)" ;;
+    # inside a bench run, the run's copies (bench_run_begin in bin/_lib.sh)
+    marspot-dev)   echo "${MARSPOT_BENCH_BIN_DIR:-$ROOT/target/(debug|release)}/marspot(-shell|-core|-session)?( |\$)" ;;
     # iTermServer owns the ptys and lives outside the bundle; [i] keeps
     # the grep from matching its own command line
     iterm2)        echo '(iTerm\.app/Contents/|Application Support/iTerm2/[i]TermServer)' ;;
