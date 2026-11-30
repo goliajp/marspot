@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1061"  # the scan writes each pane's typed hour as an attend fact
+shell   = "0.7.1062"  # the Claude price table moves to marspot-agent
 core    = "0.12.844"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback
 session = "0.11.507"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback (not used by session)
