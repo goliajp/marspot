@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1063"  # the state map lists what sched-sim collect keeps outside the state root
+shell   = "0.7.1064"  # a used line sums one five-minute cell of the replies' own times
 core    = "0.12.844"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback
 session = "0.11.507"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback (not used by session)

@@ -107,13 +107,19 @@ fn allocation_events_use_rebuilds_the_same_speed() {
     append(reply("m2", 4000, "2026-11-24T14:31:30Z"));
     assert_eq!(step(&mut a, &d, &snap(NOW + 310, vec![p.clone()], vec![1])), ["used"], "one line for both replies");
     let used = lines(&d).pop().unwrap();
-    assert!(used.ends_with("\tplain\tmodel=claude-opus-5-5 in=10000 cc5m=0 cc1h=0 cr=0 out=7000"), "the tokens, not their price: {used}");
+    // both replies are of the five minutes from 14:30:00Z by their own times
+    assert!(used.ends_with("\tplain\tmodel=claude-opus-5-5 cell=1795530600 in=10000 cc5m=0 cc1h=0 cr=0 out=7000"), "the tokens, not their price: {used}");
     assert!(step(&mut a, &d, &snap(NOW + 640, vec![p.clone()], vec![1])).is_empty(), "nothing used, nothing written");
+    append(reply("m3", 100, "2026-11-24T14:39:59Z"));
+    append(reply("m4", 200, "2026-11-24T14:40:01Z"));
+    assert_eq!(step(&mut a, &d, &snap(NOW + 950, vec![p.clone()], vec![1])), ["used", "used"], "a line a cell the replies fall in");
+    let cells: Vec<String> = lines(&d).iter().rev().take(2).map(|l| l.split(' ').nth(1).unwrap_or("").to_string()).collect();
+    assert_eq!(cells, ["cell=1795531200", "cell=1795530900"]);
     let at = NOW + 3600;
     let running = a.used.get(&1).unwrap().rate(at, Class::Plain);
     assert!(running.is_some_and(|r| r > 0.0));
     let mut again = Allocation::new(d.clone());
-    again.rebuild(NOW + 700);
+    again.rebuild(NOW + 1000);
     assert_eq!(again.used.get(&1).unwrap().rate(at, Class::Plain), running);
     fs::remove_dir_all(&d).unwrap();
     fs::remove_dir_all(&t).unwrap();

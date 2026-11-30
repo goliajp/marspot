@@ -22,11 +22,16 @@ use crate::plugins::allocation::notice::Told;
 use crate::plugins::allocation::rest::MOVES_PER_WEEK;
 use crate::plugins::allocation::speed::{PaneUse, Slope, WINDOW_S};
 
-/// A pane's use is written at most this often, summed per model.
+/// A pane's use is written at most this often, summed per model and
+/// cell.
 pub(super) const USED_EVERY_S: i64 = 300;
 
-/// Models remembered per pane between two writes.
+/// (model, cell) sums remembered per pane between two writes.
 const MODELS_CAP: usize = 16;
+
+/// A `used` line sums the replies whose own times fall in one cell this
+/// long: it says when the tokens were spent, not when they were read.
+const CELL_S: i64 = 300;
 
 /// What was last written for one pane.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -71,8 +76,9 @@ impl Last {
 /// The span the resting-move limit counts over.
 pub(super) const WEEK_S: i64 = 7 * DAY;
 
-/// Use read but not yet written: since when, and the tokens per model.
-type Pending = (i64, Vec<(String, Tokens)>);
+/// Use read but not yet written: since when, and the tokens per model
+/// and cell of the replies' own times.
+type Pending = (i64, Vec<(String, i64, Tokens)>);
 
 pub(super) struct Allocation {
     pub(super) events: EventLog,
@@ -252,83 +258,28 @@ impl Allocation {
         }
         let pend = self.pending.entry(p.sid).or_insert((now, Vec::new()));
         for s in spent {
-            match pend.1.iter().position(|(m, _)| *m == s.model) {
-                Some(k) => pend.1[k].1.add(&s.tokens),
-                None if pend.1.len() < MODELS_CAP => pend.1.push((s.model, s.tokens)),
-                None => {}
+            let cell = s.at - s.at.rem_euclid(CELL_S);
+            match pend.1.iter().position(|(m, c, _)| *m == s.model && *c == cell) {
+                Some(k) => pend.1[k].2.add(&s.tokens),
+                None if pend.1.len() < MODELS_CAP => pend.1.push((s.model, cell, s.tokens)),
+                // full: onto the model's latest cell rather than lost
+                None => {
+                    if let Some(k) = pend.1.iter().rposition(|(m, _, _)| *m == s.model) {
+                        pend.1[k].2.add(&s.tokens);
+                    }
+                }
             }
         }
         if now - pend.0 < USED_EVERY_S {
             return;
         }
         let (_, models) = std::mem::replace(pend, (now, Vec::new()));
-        for (model, t) in models {
+        for (model, cell, t) in models {
             let class = class_of(&model);
-            self.event(now, p.sid, "used", Some(p.profile), class, format!("model={model} {}", t.words()), log);
+            self.event(now, p.sid, "used", Some(p.profile), class, format!("model={model} cell={cell} {}", t.words()), log);
             self.used.entry(p.sid).or_default().add(now, class, weeks(&model, &t));
         }
         if let Some(u) = self.used.get_mut(&p.sid) {
-            u.prune(now);
-        }
-    }
-
-    /// What every kept day of events says each pane was last, and what
-    /// the last fifteen hours say it used, as if the shell had been
-    /// running all along.
-    pub(super) fn rebuild(&mut self, now: i64) {
-        self.rebuilt = true;
-        let events = self.events.read_since(now - KEEP_DAYS * DAY, now);
-        for e in &events {
-            // a new helper's lines, written before it has a pane, and
-            // the hours of panes that may run no claude
-            if e.sid == 0 || e.kind == "attend" {
-                continue;
-            }
-            if e.kind == "bound" && e.profile.is_none() {
-                self.last.remove(&e.sid);
-                self.used.remove(&e.sid);
-                continue;
-            }
-            let l = self.last.entry(e.sid).or_default();
-            match e.kind.as_str() {
-                "bound" => {
-                    if let Some(was) = l.profile {
-                        l.left = Some((was, e.at));
-                    }
-                    l.profile = e.profile;
-                    l.bound_at = Some(e.at);
-                    l.would = None;
-                    l.would_seen = 0;
-                }
-                "switch_cost" => {
-                    if let Some(got) = Sample::parse(e.at, &e.detail) {
-                        self.switch.fit.add(&got);
-                    }
-                }
-                "rest" | "busy" => l.resting = Some(e.kind == "rest"),
-                "refused" => l.refused_at = at_of(&e.detail),
-                "marked" => l.marked_at = at_of(&e.detail),
-                "would_move" => {
-                    if let Some(to) = e.detail.split(' ').find_map(|w| w.strip_prefix("to=P")).and_then(|p| p.parse().ok()) {
-                        l.would_news(to);
-                    }
-                }
-                "used" if e.at > now - WINDOW_S => {
-                    let model = e.detail.split(' ').find_map(|w| w.strip_prefix("model="));
-                    if let (Some(m), Some(t)) = (model, Tokens::parse(&e.detail)) {
-                        self.used.entry(e.sid).or_default().add(e.at, class_of(m), weeks(m, &t));
-                    }
-                }
-                _ => {}
-            }
-        }
-        self.count_from(&events, now);
-        for (sid, l) in &self.last {
-            if let Some(at) = l.bound_at {
-                self.used.entry(*sid).or_default().watched(at);
-            }
-        }
-        for u in self.used.values_mut() {
             u.prune(now);
         }
     }
@@ -336,6 +287,9 @@ impl Allocation {
 
 #[path = "allocation_caps.rs"]
 mod caps;
+
+#[path = "allocation_rebuild.rs"]
+mod rebuild;
 
 #[path = "allocation_switch_cost.rs"]
 pub(super) mod switch_cost;
