@@ -3,7 +3,7 @@
 //! it draws into in turn, and where the view is scrolled.
 //!
 //! A texture is drawn into only when it is not the one published and
-//! the window has finished every frame that showed it, so the window's
+//! a finished window frame has shown a newer picture, so the window's
 //! frame never samples a texture being drawn; `draw` waits for the GPU,
 //! so a texture is whole when it is published.  With both textures
 //! taken the drawing waits for the window to finish a frame, which
@@ -141,9 +141,11 @@ impl View {
     }
 
     /// The texture to draw into next, if one is free: not published, and
-    /// every frame that showed it finished (`drawn`).
+    /// never drawn (0) or a finished frame showed a newer picture than the
+    /// one on it (`drawn`); a frame still sampling the picture `drawn` names
+    /// may be on either texture until a newer one has been shown.
     fn free(&self, drawn: u64) -> Option<usize> {
-        (0..2).find(|&k| self.published != Some(k) && self.on[k] <= drawn)
+        free_of(self.published, self.on, drawn)
     }
 
     /// Draw and publish, if there is something new, the pane is shown, a
@@ -186,9 +188,28 @@ impl View {
     }
 }
 
+fn free_of(published: Option<usize>, on: [u64; 2], drawn: u64) -> Option<usize> {
+    (0..2).find(|&k| published != Some(k) && (on[k] == 0 || on[k] < drawn))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn web_pane_a_texture_a_frame_may_still_sample_is_not_drawn_into() {
+        // nothing drawn yet: either texture
+        assert_eq!(free_of(None, [0, 0], 0), Some(0));
+        // picture 5 on texture 0 shown by a finished frame, 6 published on 1:
+        // a later frame may still be sampling 5, so nothing is free
+        assert_eq!(free_of(Some(1), [5, 6], 5), None);
+        // once a frame showed 6, texture 0 is free
+        assert_eq!(free_of(Some(1), [5, 6], 6), Some(0));
+        // the first picture published, the other texture never drawn
+        assert_eq!(free_of(Some(0), [1, 0], 0), Some(1));
+        // the published texture is never chosen
+        assert_eq!(free_of(Some(0), [7, 6], 8), Some(1));
+    }
 
     #[test]
     fn web_pane_the_cover_cap_is_finite_and_at_most_the_compositors() {
