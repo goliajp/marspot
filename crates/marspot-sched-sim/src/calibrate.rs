@@ -1,12 +1,16 @@
 //! `sched-sim calibrate <trace> [--to <unix>]`: C1 and C2 on a collected
 //! trace (a file or a directory of day files), printed with every row
-//! and difference; exits 1 unless both pass.  The verdict is marked
+//! and difference.  C1 is judged twice: on local use alone, and with
+//! each account's use from outside this machine as a load of its own
+//! (its estimate is printed on its own line); the exit status is 1
+//! unless C1 with it and C2 pass.  The verdict is marked
 //! PROVISIONAL until every account has renewed twice inside the data;
 //! run it again on a later collection then.
 
 use std::fmt::Write;
 use std::path::Path;
 
+use marspot_agent::sched::external::Rate;
 use marspot_agent::sched::sim::calibrate::compare::Row;
 use marspot_agent::sched::sim::calibrate::{self, C1, Calibration, RENEWALS};
 
@@ -28,6 +32,14 @@ fn c1_lines(s: &mut String, name: &str, c: &C1) {
     }
 }
 
+/// An account's use from outside this machine, as estimated: points an
+/// hour of Fable and of other models, and the hours of week and window
+/// the estimate rests on.
+pub fn external(id: u8, r: Option<&Rate>) -> String {
+    let r = r.map_or("none".to_string(), |r| format!("fable={:+.3} other={:+.3} pts/h over {:.1}h/{:.1}h", 100.0 * r.per_h[0], 100.0 * r.per_h[1], r.hours[0], r.hours[1]));
+    format!("external P{id}: {r}")
+}
+
 fn row(r: &Row) -> String {
     let m = |b: bool| if b { "ok" } else { "OFF" };
     format!("P{} {}..{} week rec={:.1} sim={:.1} {} fable rec={:.1} sim={:.1} {}", r.acct, r.from, r.to, r.rec[0], r.sim[0], m(r.pass[0]), r.rec[1], r.sim[1], m(r.pass[1]))
@@ -42,7 +54,11 @@ pub fn report(c: &Calibration) -> String {
     for (t, id, b) in &c.resets {
         let _ = writeln!(s, "reset at={t} acct=P{id} kind={b:?}");
     }
-    c1_lines(&mut s, "C1", &c.c1);
+    for (id, r, given) in &c.external {
+        let _ = writeln!(s, "{}; given to the run {:.1} pts", external(*id, r.as_ref()), 100.0 * given);
+    }
+    c1_lines(&mut s, "C1 without external", &c.c1);
+    c1_lines(&mut s, "C1 with external", &c.c1_ext);
     if let Some((to, c2)) = &c.c2 {
         let rate = c2.rate.map_or("-".to_string(), |r| format!("{:.0}%", 100.0 * r));
         let hits = c2.matched.iter().filter(|m| m.1.is_some()).count();
@@ -65,8 +81,9 @@ pub fn report(c: &Calibration) -> String {
         }
         c1_lines(&mut s, "C2 readings", &c2.readings);
     }
-    let all = c.c1.pass && c.c2.as_ref().is_some_and(|c| c.1.pass);
-    let _ = writeln!(s, "verdict {}{}", verdict(all), if standing { "" } else { " (PROVISIONAL)" });
+    let c2 = c.c2.as_ref().is_some_and(|c| c.1.pass);
+    let p = if standing { "" } else { " (PROVISIONAL)" };
+    let _ = writeln!(s, "verdict without external {}, with external {}{p}", verdict(c.c1.pass && c2), verdict(c.c1_ext.pass && c2));
     s
 }
 
@@ -79,6 +96,6 @@ pub fn cmd(args: &[String]) -> Result<(bool, String), String> {
     };
     let text = crate::genload::read_trace(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
     let c = calibrate::calibrate(&text, to)?;
-    let pass = c.c1.pass && c.c2.as_ref().is_some_and(|x| x.1.pass);
+    let pass = c.c1_ext.pass && c.c2.as_ref().is_some_and(|x| x.1.pass);
     Ok((pass, report(&c)))
 }

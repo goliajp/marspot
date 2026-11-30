@@ -81,15 +81,15 @@ pub fn run(a: &Args) -> Result<String, String> {
         Some(w) => Some(world::world(w).ok_or_else(|| format!("no world {w}"))?),
         None => None,
     };
+    let mut trace_text = String::new();
     let (script, name, warmup) = match def {
         Some(def) => (sim::script(def, fitted(a)?.as_ref(), a.seed, a.weeks as u32)?, def.name, a.warmup.unwrap_or(1)),
         None => {
-            let mut text = String::new();
             for p in &a.traces {
-                text.push_str(&std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?);
-                text.push('\n');
+                trace_text.push_str(&std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?);
+                trace_text.push('\n');
             }
-            (sim::trace::read(&text)?, "trace", a.warmup.unwrap_or(0))
+            (sim::trace::read(&trace_text)?, "trace", a.warmup.unwrap_or(0))
         }
     };
     let mut cfg = match def {
@@ -115,6 +115,11 @@ pub fn run(a: &Args) -> Result<String, String> {
     s.push_str(&format!("digest={:016x} lines={} passes={} searches={} events={} wall_s={secs:.3} policy_s={:.3}\n", o.digest, o.log.len(), o.passes, o.searches, o.events, o.policy_s));
     let weeks = script.end as f64 / 604_800.0;
     s.push_str(&format!("per_week_s={:.4} engine_per_week_s={:.4}\n", secs / weeks, (secs - o.policy_s) / weeks));
+    // use from outside this machine is estimated, not run: a world has none
+    match sim::calibrate::external::of_trace(&trace_text) {
+        Some(e) => e.last.iter().for_each(|(id, r)| s.push_str(&format!("{} (not in this run)\n", crate::calibrate::external(*id, Some(r))))),
+        None => s.push_str("external: none in this run\n"),
+    }
     let [fc, today, input, step, checks] = o.split.map(|x| x / weeks);
     s.push_str(&format!("per_week_s forecast={fc:.4} today={today:.4} planner_input={input:.4} planner_step={step:.4} replayed_checks={checks:.4}\n"));
     Ok(s)

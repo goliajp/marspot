@@ -75,3 +75,20 @@ fn sched_sim_moves_match_by_pane_account_and_reading_interval() {
     assert_eq!(m, vec![((100, 7, 2), Some((350, 7, 2))), ((5000, 8, 3), None)]);
     assert_eq!(extra, vec![(5000, 8, 1), (9000, 9, 1)]);
 }
+
+#[test]
+fn sched_sim_use_no_pane_accounts_for_is_estimated_as_use_from_outside() {
+    let c = calibrate(&trace(10, true), None).expect("a calibration");
+    let (_, rate, given) = c.external.iter().find(|e| e.0 == 1).copied().expect("P1 is estimated");
+    let r = rate.expect("P1 has spans");
+    // the missing pane: 0.1 points every five minutes, none of it Fable
+    assert!((r.per_h[1] - 0.012).abs() < 1e-6 && r.per_h[0].abs() < 1e-6, "{r:?}");
+    // known only after the first span: one span short of the whole
+    assert!((given - 0.012 * (10.0 - 300.0 / 3600.0)).abs() < 1e-6, "{given}");
+    assert!(c.c1_ext.pass, "{:?}", c.c1_ext.rows);
+    let p2 = c.external.iter().find(|e| e.0 == 2).and_then(|e| e.1).expect("P2 is estimated");
+    assert_eq!(p2.per_h, [0.0, 0.0], "a still meter and no use: nothing from outside");
+    let whole = calibrate(&trace(10, false), None).expect("a calibration");
+    let same = whole.c1_ext.rows.iter().zip(&whole.c1.rows).all(|(a, b)| (0..2).all(|k| (a.sim[k] - b.sim[k]).abs() < 1e-6));
+    assert!(same && whole.c1_ext.pass, "use the panes account for whole adds nothing: {:?}", whole.c1_ext.rows);
+}

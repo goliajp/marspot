@@ -13,6 +13,7 @@
 pub mod before;
 pub mod compare;
 pub mod cut;
+pub mod external;
 pub mod readings;
 
 #[cfg(test)]
@@ -58,6 +59,11 @@ pub struct Calibration {
     pub resets: Vec<(i64, u8, Break)>,
     pub renewals: Vec<(u8, usize)>,
     pub c1: C1,
+    /// C1 again, with each account's use from outside as a load.
+    pub c1_ext: C1,
+    /// Per account: the estimate at the end of the data, and the weeks
+    /// the run with it was given from outside.
+    pub external: Vec<(u8, Option<crate::sched::external::Rate>, f64)>,
     pub c2: Option<(i64, C2)>,
 }
 
@@ -122,20 +128,27 @@ pub fn executor_from(rows: &[(i64, &str, &str)]) -> Option<i64> {
 /// C1 and C2 on `text`; C2 ends at `to`, or at the executor's first switch.
 pub fn calibrate(text: &str, to: Option<i64>) -> Result<Calibration, String> {
     let all = super::trace::rows(text);
-    let whole = cut::cut(text, None, None)?;
+    let mut whole = cut::cut(text, None, None)?;
     let span = (whole.from, whole.to);
+    let refused = refusals(&all, &whole.agent, span);
     let o = run(&whole, Kind::Actual, true);
-    let c1 = c1(&whole, &o, &refusals(&all, &whole.agent, span));
+    let c1 = c1(&whole, &o, &refused);
+    // local use as the live scheduler has it: the used rows, by the account each names
+    let local = external::local(&all, &whole.agent);
+    let est = external::estimate(&whole.readings, |id, a, b| local.get(&id).map_or([0.0; 2], |c| external::local_in(c, a, b)));
+    let given = external::add(&mut whole.script, &est, whole.origin);
+    let c1_ext = self::c1(&whole, &run(&whole, Kind::Actual, true), &refused);
     let resets = whole.breaks.iter().filter(|b| b.2 != Break::Renewal).map(|b| (b.0, b.1, b.2)).collect();
     let mut ids: Vec<u8> = whole.readings.iter().map(|r| r.acct).collect();
     marspot_sort::all(&mut ids);
     ids.dedup();
+    let external = ids.iter().map(|id| (*id, est.last.get(id).copied(), given.get(id).copied().unwrap_or(0.0))).collect();
     let renewals = readings::renewals(&whole.breaks, ids);
     let c2 = match to.or_else(|| executor_from(&all)).filter(|t| *t > whole.from) {
         Some(t1) => Some((t1, c2(text, &all, t1)?)),
         None => None,
     };
-    Ok(Calibration { span, dropped: whole.dropped, resets, renewals, c1, c2 })
+    Ok(Calibration { span, dropped: whole.dropped, resets, renewals, c1, c1_ext, external, c2 })
 }
 
 fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64) -> Result<C2, String> {
