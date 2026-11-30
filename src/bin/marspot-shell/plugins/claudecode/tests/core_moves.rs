@@ -168,3 +168,43 @@ fn rebalance_waiting_line_follows_the_reason_and_the_rest_gets_one_boundary_line
     assert!(boundary[0].starts_with("sid=81 P2 → P1 (waste) rest_s="), "{boundary:?}");
     assert!(boundary[0].contains(" outcome=held why=overloaded seen=user_here@") && boundary[0].contains(",overloaded@"), "{boundary:?}");
 }
+
+/// One switch left to the day, a planned switch and a resting move both
+/// due in one pass: the pass makes one, and the other waits while the
+/// next scan, handed over with the day full, leaves none.
+#[test]
+fn rebalance_one_switch_left_is_one_switch_made_between_a_timed_order_and_a_resting_move() {
+    let home = quota_home("plan");
+    feed(&home);
+    let host = FakeHost::new(home.join("state"));
+    let sid = 81u64;
+    let mut on_p2 = pane_on_p1(&home, "u-81");
+    on_p2.profile_num = 2;
+    on_p2.config_dir = Some(home.join(".claude-profile-2").to_string_lossy().into_owned());
+    let mut plugin = stranded_plugin(on_p2.clone(), sid);
+    let mut beside = on_p2;
+    beside.uuid = "u-80".into();
+    plugin.last_meta.insert(BESIDE, beside);
+    plugin.host_load = || None;
+    host.status.lock().unwrap().insert(
+        sid,
+        crate::plugins::PaneStatusView { status: marspot::pane_state::PaneStatus::AwaitingUser, held: Duration::from_secs(600), quiescent: true },
+    );
+    let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
+    let mut result = scan(&plugin, sid, &mut alloc);
+    assert!(result.alloc.as_ref().unwrap().rest.contains_key(&sid), "the resting move is due");
+    let order = crate::plugins::claudecode::allocation_exec::Order { sid: BESIDE, from: 2, to: 1, noticed_at: None };
+    result.plan_orders = vec![order];
+    result.day_left = marspot_agent::sched::drive::day::DayLeft { fleet: 9, rest: 1 };
+    marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() });
+
+    plugin.sweep_unusable_profiles(&host, &result);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "one switch: {:?}", host.logged.lock().unwrap());
+    assert_eq!(plugin.rebalanced.keys().copied().collect::<Vec<_>>(), vec![BESIDE], "the timed order came first by pane number");
+    let waiting: Vec<String> = host.logged.lock().unwrap().iter().filter(|(e, _)| e == "rebalance.waiting").map(|(_, l)| l.clone()).collect();
+    assert!(waiting.iter().any(|l| l.ends_with("P2 → P1 (waste) waits: the day's switches are used up")), "{waiting:?}");
+
+    result.day_left = marspot_agent::sched::drive::day::DayLeft::NONE;
+    plugin.sweep_unusable_profiles(&host, &result);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "the day is full: the resting move waits for the next day");
+}

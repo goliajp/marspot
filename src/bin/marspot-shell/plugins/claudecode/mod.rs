@@ -182,6 +182,8 @@ pub struct ClaudecodePlugin {
     alloc_view: Option<allocation_view::View>,
     /// Where moves made by the allocation's choice are written.
     alloc_moved: Option<allocation_events::EventLog>,
+    /// The switches the day leaves the pass under way (`ScanResult::day_left`).
+    day_left: marspot_agent::sched::drive::day::DayLeft,
 
     /// Panes whose claude has been reclaimed and that are waiting for a
     /// keypress.  Persisted (`dormant.tsv`) because an L1 self-execv
@@ -285,6 +287,7 @@ impl ClaudecodePlugin {
             fable_need: fable_need::Marks::default(),
             alloc_view: None,
             alloc_moved: None,
+            day_left: marspot_agent::sched::drive::day::DayLeft::NONE,
             dormant: Vec::new(),
             armed: std::collections::HashSet::new(),
             held: HashMap::new(),

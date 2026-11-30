@@ -69,6 +69,8 @@ pub enum Veto {
     ScreenBusy,
     /// Resting, the core's last decision for it was to stay.
     CoreStays,
+    /// The day's cap leaves this pass no switch (`day`).
+    DayFull,
 }
 
 impl Veto {
@@ -89,6 +91,7 @@ impl Veto {
             Veto::TranscriptBusy => "its transcript does not show it resting",
             Veto::ScreenBusy => "its screen is not quiet",
             Veto::CoreStays => "the core no longer moves it",
+            Veto::DayFull => "the day's switches are used up",
         }
     }
 
@@ -110,6 +113,7 @@ impl Veto {
             Veto::TranscriptBusy => "transcript_busy",
             Veto::ScreenBusy => "screen_busy",
             Veto::CoreStays => "core_stays",
+            Veto::DayFull => "day_full",
         }
     }
 }

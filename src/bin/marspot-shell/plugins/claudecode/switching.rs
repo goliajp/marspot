@@ -32,6 +32,7 @@ impl ClaudecodePlugin {
         if std::env::var_os("HOME").is_none() {
             return;
         }
+        self.day_left = result.day_left;
         let Some(usage) = result.usage.as_ref() else {
             // No feed is not "all clear" — it is "no answer", and a
             // pane is not moved on no answer.

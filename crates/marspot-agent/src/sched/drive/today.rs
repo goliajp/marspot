@@ -229,7 +229,11 @@ impl Policy for Today {
             decided.push(s.decide(i, self.day.len()).to);
         }
         let moves = match &scene.desk {
-            Some(desk) => super::sweep::carry_out(scene, &decided, desk),
+            Some(desk) => {
+                // no timed switch is made beside today's rule here: one cap
+                let cap = crate::quota::waste::PARAMS.per_day;
+                super::sweep::carry_out(scene, &decided, desk, super::day::DayLeft::at(cap, cap, self.day.len()))
+            }
             None => s.panes.iter().zip(&decided).filter_map(|(x, d)| d.map(|(to, why)| (x.sid, to, why))).collect(),
         };
         for (sid, to, why) in moves {

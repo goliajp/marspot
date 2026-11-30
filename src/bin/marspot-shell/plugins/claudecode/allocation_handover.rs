@@ -12,9 +12,17 @@
 //! nothing.  A decision is not handed over until its scan ends: within a
 //! scan it holds nothing, so a decision held back for hours never keeps
 //! another pane from the day's last slot.
+//!
+//! Since several panes may be decided onto the day's last slot, and the
+//! planner's orders read the same count, a scan also hands over the
+//! switches the day's caps leave the pass that acts on it (`DayLeft`),
+//! counting what earlier scans handed over; that pass makes every switch
+//! out of it.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+use marspot_agent::sched::drive::day::DayLeft;
 
 /// The last scan whose result the main thread acted on.  A new worker
 /// numbering its scans from one again under an older mark only lets what
@@ -75,12 +83,16 @@ impl Handover {
 impl super::allocation_adapter::Allocation {
     /// The scan ends: live, the resting moves of its view and the
     /// planner's orders are handed to the main thread.  Returns the scan's
-    /// number.
-    pub(super) fn hand_over(&mut self, view: Option<&super::allocation_view::View>, orders: &[super::allocation_exec::Order]) -> u64 {
+    /// number and the switches the day's caps leave the pass that acts on
+    /// it, the fleet's cap being `fleet_cap`.
+    pub(super) fn hand_over(&mut self, view: Option<&super::allocation_view::View>, orders: &[super::allocation_exec::Order], fleet_cap: usize) -> (u64, DayLeft) {
+        // what earlier scans handed over still counts: the main thread may
+        // be acting on one of them now
+        let left = DayLeft::at(fleet_cap, crate::plugins::allocation::waste::PARAMS.per_day, self.day_moves.len() + self.day_pending.len());
         let counted = |why: &crate::plugins::allocation::replay::Why| marspot_agent::sched::drive::clock::counts_today(why.word());
         let rest = view.into_iter().flat_map(|v| v.rest.iter()).filter(|(_, (_, why, _))| counted(why)).map(|(sid, _)| *sid);
         let sids: Vec<u64> = if self.live { rest.chain(orders.iter().map(|o| o.sid)).collect() } else { Vec::new() };
-        self.day_pending.hand(sids)
+        (self.day_pending.hand(sids), left)
     }
 }
 

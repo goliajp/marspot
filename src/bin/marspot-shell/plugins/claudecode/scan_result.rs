@@ -90,6 +90,10 @@ pub(super) struct ScanResult {
     pub(super) plan_live: bool,
     /// The worker's number of this scan, said back once acted on.
     pub(super) scan: u64,
+    /// The switches the day's caps leave the pass that acts on this scan,
+    /// counted when it was handed over; every switch the pass makes draws
+    /// on it.
+    pub(super) day_left: marspot_agent::sched::drive::day::DayLeft,
 }
 
 impl ScanResult {

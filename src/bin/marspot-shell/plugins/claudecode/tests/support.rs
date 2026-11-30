@@ -334,6 +334,9 @@ pub(super) fn known() -> CliChoice {
     CliChoice { model: Some("claude-opus-5-5".into()), effort: Some("medium".into()) }
 }
 
+/// A scan handed over on a day with no switch made yet.
+pub(super) const FULL_DAY: marspot_agent::sched::drive::day::DayLeft = marspot_agent::sched::drive::day::DayLeft { fleet: 16, rest: 8 };
+
 pub(super) fn scan_with(sid: u64, claude_pid: i32, uuid: &str) -> ScanResult {
     if !uuid.is_empty() {
         record_known_model(uuid);
@@ -371,7 +374,7 @@ pub(super) fn scan_with(sid: u64, claude_pid: i32, uuid: &str) -> ScanResult {
         helpers: Default::default(),
         pane_tokens: HashMap::new(),
         speeds: Default::default(),
-        alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0,
+        alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0, day_left: FULL_DAY,
         scanned_at: SystemTime::now(),
         sessions_seen: vec![sid],
         log_lines: Vec::new(),
@@ -449,7 +452,7 @@ pub(super) fn scan_of(sid: u64, activity: CcActivity) -> ScanResult {
         helpers: Default::default(),
         pane_tokens: HashMap::new(),
         speeds: Default::default(),
-        alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0,
+        alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0, day_left: FULL_DAY,
         scanned_at: SystemTime::now(),
         sessions_seen: vec![sid],
         log_lines: Vec::new(),

@@ -61,8 +61,11 @@ impl ClaudecodePlugin {
         let log = self.alloc_moved.get_or_insert_with(|| EventLog::new(allocation_adapter::events_dir(&marspot::paths::state_root())));
         let in_force = self.alloc_view.as_ref().map_or(Rule::Bands, |v| v.rule);
         let rule = in_force.words();
+        let reason = why.split(' ').next().unwrap_or_default();
+        if marspot_agent::sched::drive::clock::counts_today(reason) {
+            self.day_left.spend();
+        }
         if let Some(i) = inputs {
-            let reason = why.split(' ').next().unwrap_or_default();
             let made = sched::Made { agent: AgentKind::Claude.as_str(), sid: Some(sid), inputs: i, rule: in_force, did: Some((to, reason)) };
             if reason == "badge" {
                 sched::overridden(&made);
@@ -85,7 +88,8 @@ impl ClaudecodePlugin {
     /// started.
     ///
     /// At most one per pass: several panes restarting at once all land
-    /// on the same account, and the next pass sees where they went.
+    /// on the same account, and the next pass sees where they went.  None
+    /// once the switches the day leaves the pass are used up.
     pub(super) fn follow_core(&mut self, host: &dyn PluginHost, view: &mut View, plan: &mut leave_early::Plan, result: &ScanResult, p: Resting) -> bool {
         let sid = p.sid;
         let from = p.meta.profile_num;
@@ -119,7 +123,8 @@ impl ClaudecodePlugin {
         // a renewal knowing that account will not last, so this check
         // would hold every one of them
         let short_there = why != Why::UOut && plan.lasts(target, p.model, plan.speed_of(sid)) < leave_early::TARGET_H;
-        let held = marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, p.already_moved_one && !dry);
+        let day_full = (!dry && !self.day_left.rest_ok()).then_some(Veto::DayFull);
+        let held = marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, p.already_moved_one && !dry).or(day_full);
         let word = why.word();
         let line = match held {
             Some(v) => format!("sid={sid} P{from} → P{target} ({word}) waits: {}", v.phrase()),

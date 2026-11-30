@@ -4,13 +4,15 @@
 //! short (`leave`, held only by the pane itself), and otherwise the
 //! resting move today's rule decided, held by its target refusing the
 //! pane, by the pane (`gate`), by the target running short at the
-//! readings' speeds and by another pane already moved this pass.  The
+//! readings' speeds, by another pane already moved this pass and by the
+//! day's caps having no switch left for it (`day`).  The
 //! shell walks the same order with its own bookkeeping; a caller that
 //! has the scan's facts as values (the simulator) walks it here.
 
 use std::collections::HashMap;
 
 use super::burn::{Speeds, Usage};
+use super::day::DayLeft;
 use super::gate::{self, Pane as Facts, Veto};
 use super::leave::{self, Taking};
 use super::today::Scene;
@@ -59,8 +61,9 @@ fn rank_among(s: &Scene, i: usize, from: u8, allowed: &[u8]) -> Option<u8> {
 }
 
 /// The moves carried out of `decided`, the scene's decision for each
-/// pane, as the main thread would: pane, account, why.
-pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk) -> Vec<(u64, u8, Why)> {
+/// pane, as the main thread would with `left` switches of the day:
+/// pane, account, why.
+pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk, mut left: DayLeft) -> Vec<(u64, u8, Why)> {
     let model = |i: usize| d.panes[i].model.as_deref();
     let taking: Vec<Taking> = (0..s.panes.len()).filter(|&i| !s.panes[i].out).map(|i| (s.panes[i].sid, s.panes[i].profile, model(i))).collect();
     let mut plan = leave::plan(&d.speeds, &d.rooms, &d.feed, &d.profiles, &taking, &d.tokens, d.now);
@@ -74,6 +77,7 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk) -> Vec<(u64
             if let Some((to, why)) = decided[i] {
                 plan.place(to, m, plan.speed_of(sid));
                 out.push((sid, to, why));
+                left.spend();
             }
             continue;
         }
@@ -87,6 +91,7 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk) -> Vec<(u64
                 plan.place(to, m, part.speed);
                 out.push((sid, to, Why::LeaveEarly));
                 moved_one = true;
+                left.spend();
             }
             continue;
         }
@@ -96,12 +101,13 @@ pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk) -> Vec<(u64
         }
         let short_there = why != Why::UOut && plan.lasts(to, m, plan.speed_of(sid)) < leave::TARGET_H;
         let held: Option<Veto> = gate::core_held(&d.panes[i].facts, d.busy, d.panes[i].resting, short_there, moved_one && !d.dry);
-        if held.is_some() || d.dry {
+        if held.is_some() || d.dry || !left.rest_ok() {
             continue;
         }
         plan.place(to, m, plan.speed_of(sid));
         out.push((sid, to, why));
         moved_one = true;
+        left.spend();
     }
     out
 }

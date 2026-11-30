@@ -14,6 +14,8 @@ use crate::plugins::claudecode::allocation_view::View;
 
 const NOW: i64 = 1_795_530_644;
 const H: i64 = 3600;
+/// The fleet's cap of switches a day the default profile sets.
+const FLEET: usize = marspot_agent::sched::level2::Limits::BALANCED.fleet_per_day;
 
 fn dir(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("marspot-alloc-replay-{name}-{}", std::process::id()));
@@ -154,7 +156,8 @@ fn allocation_live_a_decision_held_back_holds_no_slot_of_the_day() {
     let view = a.view.take().expect("a view");
     assert_eq!(view.rest.len(), 2, "{:?}", view.rest);
     assert_eq!(a.day_pending.len(), 0, "decided, not handed over");
-    let scan = a.hand_over(Some(&view), &[]);
+    let (scan, left) = a.hand_over(Some(&view), &[], FLEET);
+    assert_eq!(left.rest, 1, "the pass acting on it may make one of the two");
     assert_eq!(a.day_pending.len(), 2, "handed over: on their way");
     super::super::allocation_handover::swept(scan);
     for at in [NOW + 60, NOW + 120] {
@@ -162,7 +165,7 @@ fn allocation_live_a_decision_held_back_holds_no_slot_of_the_day() {
         assert_eq!(a.day_pending.len(), 0, "acted on, nothing made: nothing held");
         let view = a.view.take().expect("a view");
         assert_eq!(view.rest.len(), 2, "still one slot left at {at}");
-        let scan = a.hand_over(Some(&view), &[]);
+        let scan = a.hand_over(Some(&view), &[], FLEET).0;
         super::super::allocation_handover::swept(scan);
     }
     assert_eq!(a.day_moves.len(), waste::PARAMS.per_day - 1);
@@ -183,8 +186,8 @@ fn allocation_live_a_move_on_its_way_holds_one_slot_until_its_line_counts_it() {
     a.day_moves.extend(std::iter::repeat_n(NOW - 600, waste::PARAMS.per_day - 1));
     a.observe(&leaving(NOW, &both));
     let view = a.view.take().expect("a view");
-    let first = a.hand_over(Some(&view), &[]);
-    let again = a.hand_over(Some(&view), &[]);
+    let first = a.hand_over(Some(&view), &[], FLEET).0;
+    let again = a.hand_over(Some(&view), &[], FLEET).0;
     assert_eq!(a.day_pending.len(), 2, "one slot per pane");
     // the main thread has not acted yet: the next scan sees the day full
     a.observe(&leaving(NOW + 60, &both));
