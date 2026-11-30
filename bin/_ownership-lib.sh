@@ -17,7 +17,7 @@ SESSION_BIN="$ROOT/target/release/marspot-session"
 SB="$(mktemp -d "$(dev_tmp "$OWN_SCRATCH").XXXXXX")"
 APP="$SB/Marspot.app"
 PROBE="$SB/ownprobe"
-LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+source "$ROOT/bin/_lsregister.sh"
 FAILED=() STRANGERS=()
 
 die() {

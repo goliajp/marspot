@@ -110,10 +110,12 @@ printf '%s\n%s\n' "$OURS" "$FOREIGN" >"$S/status"
 printf '%s\n%s\n' "$FOREIGN_TAKE" "$OURS_TAKE" >"$S/lock.log"
 t0=$SECONDS
 run_driver own-wait
-check "exit 1 (got $rc)" test "$rc" -eq 1
+check "exit 76, not a failure (got $rc)" test "$rc" -eq 76
 check "it waited about E2E_MAX_WAIT ($((SECONDS - t0)) s)" test $((SECONDS - t0)) -lt 20
 check "it names our job" grep -q 'ours: pid=9999 heavy' "$S/driver.log"
-check "it says why the suite did not start" grep -q "FAIL: test-first.sh not started: a job of ours held" "$S/driver.log"
+check "it says why the suite did not start" grep -q "NOT STARTED: test-first.sh: a job of ours held stub.invalid's lock for 2s" "$S/driver.log"
+check "the summary has it as not started, not failed" grep -q "^  NOT STARTED  test-first.sh  (a job of ours held" "$S/driver.log"
+check "no FAIL anywhere" bash -c "! grep -q FAIL '$S/driver.log'"
 check "the lock was never asked for" bash -c "! grep -q 'bench-lock holding' '$S/events' 2>/dev/null"
 check "the second suite was never started" bash -c "! grep -q 'test-second.sh' '$S/ssh.log'"
 check "the local lock was removed" test ! -e "$LOCK"
@@ -146,11 +148,11 @@ printf '%s\n' "$FOREIGN" >"$S/status.1"
 printf '%s\n%s\n' "$OURS" "$FOREIGN" >"$S/status"
 printf '%s\n%s\n' "$FOREIGN_TAKE" "$OURS_TAKE" >"$S/lock.log"
 run_driver own-inlock
-check "exit 1 (got $rc)" test "$rc" -eq 1
+check "exit 76 (got $rc)" test "$rc" -eq 76
 check "the hold was taken" grep -q 'bench-lock holding' "$S/events"
 check "nothing ran in it (no snapshot)" bash -c "! grep -q 'suite-clean' '$S/events'"
 check "the driver waited again" grep -q "a job of ours took stub.invalid's lock first" "$S/driver.log"
-check "then stopped" grep -q "FAIL: test-first.sh not started" "$S/driver.log"
+check "then stopped" grep -q "NOT STARTED: test-first.sh" "$S/driver.log"
 check "the second suite was never started" bash -c "! grep -q 'test-second.sh' '$S/ssh.log'"
 ((failed > before_case)) && dump own-inlock
 
