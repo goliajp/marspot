@@ -4,34 +4,44 @@
 //! The thread sleeps on its queue, and only while a merged line is held
 //! does it also wake at the moment that line is due.  The queue is
 //! bounded; what does not fit is counted and the count written with the
-//! next line.
+//! next line.  Before the shell execs or exits, everything sent and
+//! everything held is written out (`hook_exits`).
 
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::audit::{Merger, Rec};
+use queue::{Event, Next, Queue};
+
+#[path = "audit_queue.rs"]
+mod queue;
 
 pub(super) const ROTATE_BYTES: u64 = 8 * 1024 * 1024;
 pub(super) const KEEP_FILES: usize = 8;
-const QUEUE: usize = 1024;
+/// How long an exec or exit of the shell waits for the log at most: the
+/// main thread waits, with the windows already put away.
+pub(crate) const EXIT_WITHIN: Duration = Duration::from_secs(5);
 
-enum Event {
-    Rec(Rec),
-    Refused { caller: String, code: &'static str, op: &'static str, pane: String, at_ms: u64 },
-    /// A line of its own, written as it comes: one per process `proc.stop` signalled.
-    Line(String),
-    /// Write out everything held, then answer.
-    Flush(SyncSender<()>),
+/// Where the writer puts finished lines: the file, or a test's own.
+pub(super) type Sink = Box<dyn FnMut(&[String]) + Send>;
+
+/// Closes the queue when the last [`Audit`] goes, so the writer writes
+/// what it holds and ends.
+struct Closer(Arc<Queue>);
+
+impl Drop for Closer {
+    fn drop(&mut self) {
+        self.0.close();
+    }
 }
 
 #[derive(Clone)]
 pub(crate) struct Audit {
-    tx: SyncSender<Event>,
+    q: Arc<Closer>,
     dropped: Arc<AtomicU64>,
 }
 
@@ -45,22 +55,31 @@ pub(super) fn log_path() -> PathBuf {
 
 impl Audit {
     pub fn start() -> Audit {
+        hook_exits();
         Audit::at(log_path(), ROTATE_BYTES)
     }
 
     pub fn at(path: PathBuf, rotate_at: u64) -> Audit {
-        let (tx, rx) = sync_channel(QUEUE);
+        Audit::with_sink(Box::new(move |lines| write_file(&path, rotate_at, lines)))
+    }
+
+    pub(super) fn with_sink(mut sink: Sink) -> Audit {
+        let q = Arc::new(Queue::default());
         let dropped = Arc::new(AtomicU64::new(0));
-        let d = Arc::clone(&dropped);
-        let spawned = std::thread::Builder::new().name("control-audit".into()).spawn(move || run(rx, &path, rotate_at, &d));
+        let (wq, d) = (Arc::clone(&q), Arc::clone(&dropped));
+        let spawned = std::thread::Builder::new().name("control-audit".into()).spawn(move || {
+            let _gone = Gone(Arc::clone(&wq));
+            run(&wq, &mut sink, &d);
+        });
         if let Err(e) = spawned {
+            q.writer_gone();
             marspot::lx_warn!("shell.control.audit_thread_failed", &format!("{e}"));
         }
-        Audit { tx, dropped }
+        Audit { q: Arc::new(Closer(q)), dropped }
     }
 
     fn send(&self, e: Event) {
-        if self.tx.try_send(e).is_err() {
+        if !self.q.0.push(e) {
             self.dropped.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -78,61 +97,117 @@ impl Audit {
         self.send(Event::Line(line));
     }
 
-    /// Wait (briefly) until everything sent so far is in the file.
+    /// Wait, however long it takes, until everything sent so far is in
+    /// the file, merged lines included.  Not for the main thread.
     pub fn flush(&self) {
-        let (tx, rx) = sync_channel(1);
-        if self.tx.send(Event::Flush(tx)).is_ok() {
-            let _ = rx.recv_timeout(Duration::from_secs(2));
+        let _ = self.flush_until(None);
+    }
+
+    /// [`flush`](Self::flush), giving up at `deadline`; then the entries
+    /// sent and not yet in the file.
+    pub fn flush_until(&self, deadline: Option<Instant>) -> Result<(), usize> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let answered = self.q.0.push(Event::Flush(tx))
+            && match deadline {
+                None => rx.recv().is_ok(),
+                Some(at) => rx.recv_timeout(at.saturating_duration_since(Instant::now())).is_ok(),
+            };
+        if answered { Ok(()) } else { Err(self.q.0.outstanding()) }
+    }
+
+    /// Everything out before the process execs or exits, within
+    /// [`EXIT_WITHIN`]; said in the log when not.
+    pub fn before_exit(&self, why: &str) -> bool {
+        let out = self.flush_until(Some(Instant::now() + EXIT_WITHIN));
+        if let Err(n) = out {
+            let msg = format!("{why}: {n} entries not in the file after {} ms", EXIT_WITHIN.as_millis());
+            marspot::lx_warn!("shell.control.audit_flush_gave_up", &msg);
         }
+        out.is_ok()
     }
 }
 
-fn run(rx: Receiver<Event>, path: &Path, rotate_at: u64, dropped: &AtomicU64) {
+/// Have every exec of this image and every exit of this process write
+/// the hub's audit log out first.
+pub(super) fn hook_exits() {
+    use crate::platform::exec_hooks::{self, ExecHook};
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        exec_hooks::register(ExecHook { name: "audit", before: || hub_before_exit("exec"), failed: None, carry: None });
+        // SAFETY: registers a plain function taking nothing
+        if unsafe { libc::atexit(at_exit) } != 0 {
+            marspot::lx_warn!("shell.control.audit_atexit_failed", "an exit may lose held audit lines");
+        }
+    });
+}
+
+extern "C" fn at_exit() {
+    hub_before_exit("exit");
+}
+
+fn hub_before_exit(why: &str) {
+    if let Some(h) = super::hub() {
+        h.audit.before_exit(why);
+    }
+}
+
+/// Tells the queue the writer ended, however it ended.
+struct Gone(Arc<Queue>);
+
+impl Drop for Gone {
+    fn drop(&mut self) {
+        self.0.writer_gone();
+    }
+}
+
+fn run(q: &Queue, sink: &mut Sink, dropped: &AtomicU64) {
     let mut m = Merger::default();
     let utc = |ms: u64| utc_text(ms);
     loop {
-        let ev = match m.due() {
-            Some(due) => match rx.recv_timeout(Duration::from_millis(due.saturating_sub(now_ms()))) {
-                Ok(ev) => Some(ev),
-                Err(RecvTimeoutError::Timeout) => None,
-                Err(RecvTimeoutError::Disconnected) => return,
-            },
-            None => match rx.recv() {
-                Ok(ev) => Some(ev),
-                Err(_) => return,
-            },
-        };
-        let mut lines = match ev {
-            None => m.flush_due(now_ms(), &utc),
-            Some(Event::Rec(r)) => m.add(r, &utc),
-            Some(Event::Refused { caller, code, op, pane, at_ms }) => m.refused(&caller, code, op, &pane, at_ms, &utc),
-            Some(Event::Line(l)) => {
+        let until = m.due().map(|due| Instant::now() + Duration::from_millis(due.saturating_sub(now_ms())));
+        let lines = match q.next(until) {
+            Next::Due => m.flush_due(now_ms(), &utc),
+            Next::Event(Event::Rec(r)) => m.add(r, &utc),
+            Next::Event(Event::Refused { caller, code, op, pane, at_ms }) => m.refused(&caller, code, op, &pane, at_ms, &utc),
+            Next::Event(Event::Line(l)) => {
                 let mut lines = m.flush_due(now_ms(), &utc);
                 lines.push(l);
                 lines
             }
-            Some(Event::Flush(ack)) => {
-                let lines = m.flush_all(&utc);
-                write_lines(path, rotate_at, &lines, dropped);
+            Next::Event(Event::Flush(ack)) => {
+                write(sink, &m.flush_all(&utc), dropped);
+                q.holding(0);
                 let _ = ack.send(());
                 continue;
             }
+            Next::Closed => {
+                write(sink, &m.flush_all(&utc), dropped);
+                q.holding(0);
+                return;
+            }
         };
-        if !lines.is_empty() {
-            write_lines(path, rotate_at, &std::mem::take(&mut lines), dropped);
+        write(sink, &lines, dropped);
+        q.holding(m.held());
+    }
+}
+
+/// `lines` to the sink, after the count of entries that did not fit.
+fn write(sink: &mut Sink, lines: &[String], dropped: &AtomicU64) {
+    if lines.is_empty() {
+        return;
+    }
+    match dropped.swap(0, Ordering::Relaxed) {
+        0 => sink(lines),
+        lost => {
+            let mut all = vec![format!("{{\"at\":\"{}\",\"dropped_lines\":{lost}}}", utc_text(now_ms()))];
+            all.extend_from_slice(lines);
+            sink(&all);
         }
     }
 }
 
-fn write_lines(path: &Path, rotate_at: u64, lines: &[String], dropped: &AtomicU64) {
-    if lines.is_empty() {
-        return;
-    }
-    let lost = dropped.swap(0, Ordering::Relaxed);
+fn write_file(path: &Path, rotate_at: u64, lines: &[String]) {
     let mut body = String::new();
-    if lost > 0 {
-        body.push_str(&format!("{{\"at\":\"{}\",\"dropped_lines\":{lost}}}\n", utc_text(now_ms())));
-    }
     for l in lines {
         body.push_str(l);
         body.push('\n');
@@ -141,11 +216,9 @@ fn write_lines(path: &Path, rotate_at: u64, lines: &[String], dropped: &AtomicU6
         rotate(path);
     }
     let file = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(path);
-    match file {
-        Ok(mut f) => {
-            let _ = f.write_all(body.as_bytes());
-        }
-        Err(e) => marspot::lx_warn!("shell.control.audit_write_failed", &format!("{e}")),
+    let written = file.and_then(|mut f| f.write_all(body.as_bytes()));
+    if let Err(e) = written {
+        marspot::lx_warn!("shell.control.audit_write_failed", &format!("{e}"));
     }
 }
 

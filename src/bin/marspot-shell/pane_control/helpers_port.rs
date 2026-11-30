@@ -118,9 +118,10 @@ impl Port<'_, '_> {
         target(self.ctx, t)
     }
 
-    /// The program in front of pane `sid`, as the observer last saw it.
+    /// The program in front of pane `sid` now: a helper's permission
+    /// follows it, and one that left a moment ago must not count.
     pub fn front_of(&self, sid: u64) -> Option<crate::observe::Proc> {
-        self.ctx.view_now().session(sid)?.front().cloned()
+        crate::observe::shared().fresh(crate::observe::NOW).session(sid)?.front().cloned()
     }
 
     pub fn cwd_of(&self, sid: u64) -> Option<String> {

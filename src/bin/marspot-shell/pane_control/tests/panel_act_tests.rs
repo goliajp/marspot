@@ -8,7 +8,7 @@ use marspot::shell_proto::{
     CAP_SHADOWS, CwdControl, DoneCode, HelperPanelAct, IN_A_WINDOW_TEXT, MsgType, PaneDone, PanelAct, RetireMode, decode_pane_retire, encode_pane_done,
 };
 
-use super::super::MainCmd;
+use super::super::{Hub, MainCmd};
 use super::super::caller::{CallerKey, Peer};
 use super::super::config::Config;
 use super::super::conn::Conn;
@@ -80,22 +80,17 @@ fn closes_seeing(
         tx.send(()).unwrap();
         (core.join().unwrap(), counts)
     });
-    let log = logged(&dir, says);
+    let log = logged(&hub, &dir, says);
     std::fs::remove_dir_all(&dir).unwrap();
     (out.0, out.1, log)
 }
 
-/// The audit log once `says` is in it.
-fn logged(dir: &std::path::Path, says: &str) -> String {
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    loop {
-        let log = std::fs::read_to_string(dir.join("audit.log")).unwrap_or_default();
-        if log.contains(says) {
-            return log;
-        }
-        assert!(std::time::Instant::now() < deadline, "no {says:?} in the audit log: {log}");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+/// The audit log once the writer says all sent is in it, which has `says`.
+fn logged(hub: &Hub, dir: &std::path::Path, says: &str) -> String {
+    hub.audit.flush();
+    let log = std::fs::read_to_string(dir.join("audit.log")).unwrap_or_default();
+    assert!(log.contains(says), "no {says:?} in the audit log: {log}");
+    log
 }
 
 /// What `c` first saw, with the shadows in `to` moved.
@@ -259,7 +254,7 @@ fn helper_panel_denies_and_allows_the_directory_and_writes_it_down() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "/w\n");
     // a pane nobody knows the directory of
     assert_eq!(panel_act::run(&mut conn, &c, control(77, CwdControl::Deny), &file), (0, 1));
-    let log = logged(&dir, "refused: denied by the line /w");
+    let log = logged(&hub, &dir, "refused: denied by the line /w");
     assert!(log.contains("control.deny") && log.contains("/w/spg"), "{log}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

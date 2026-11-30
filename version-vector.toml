@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1105"  # the claudecode files over their size target shrink back
+shell   = "0.7.1107"  # a helper never takes the class of a parent agent that has just exited
 core    = "0.12.857"  # a web pane texture a frame may still sample is not drawn into
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

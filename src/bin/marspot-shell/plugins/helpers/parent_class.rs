@@ -3,7 +3,7 @@
 //! no live record of it, or nothing in the record says.
 
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use marspot_peer::envelope::Mode;
 use marspot_peer::registry;
@@ -20,9 +20,19 @@ const TAIL_BYTES: u64 = 256 * 1024;
 /// its screen say: claude writes a switch of mode to its transcript only
 /// with the next prompt, while its status line shows it at once.
 pub(in crate::plugins::helpers) fn of_front(front: &Proc, sid: u64) -> Option<Mode> {
+    of_front_in(&registry::default_dirs(), front, sid)
+}
+
+/// [`of_front`] over the registry directories `dirs`.  A front that has
+/// exited since it was seen has no class: an agent's record outlives it
+/// until its relay notices, and would still name the class it ran in.
+fn of_front_in(dirs: &[PathBuf], front: &Proc, sid: u64) -> Option<Mode> {
     let pid = front.row.pid;
-    for dir in registry::default_dirs() {
-        for e in registry::list_live(&dir) {
+    if marspot::pidtree::proc_row(pid).is_none_or(|now| now.start_us != front.row.start_us) {
+        return None;
+    }
+    for dir in dirs {
+        for e in registry::list_live(dir) {
             if e.ours && e.agent_pid == Some(pid) {
                 return e.class;
             }
@@ -110,6 +120,44 @@ mod tests {
         // the words in the transcript above are not its status line
         let quoted = format!("  ⏵⏵ bypass permissions on (shift+tab to cycle)\n{}", "text\n".repeat(10));
         assert_eq!(claude_mode_shown(&quoted), None);
+    }
+
+    /// A Codex that quit is still the front of the last observation,
+    /// and its record is still live until its relay goes: no class.
+    #[test]
+    fn helpers_parent_class_of_a_front_that_exited_is_unknown() {
+        use marspot_peer::registry::{Agent, Record, Status};
+        let dir = std::env::temp_dir().join(format!("marspot-parent-class-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut agent = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let front = Proc { row: marspot::pidtree::proc_row(agent.id() as i32).unwrap(), argv: None };
+        let me = std::process::id() as i32;
+        let rec = Record {
+            pid: me,
+            agent: Agent::Codex,
+            agent_pid: front.row.pid,
+            relay: String::new(),
+            session_id: "t".into(),
+            cwd: "/".into(),
+            started_at_ms: 0,
+            proc_start: marspot_peer::proc::lstart(me).unwrap(),
+            version: String::new(),
+            name: "t".into(),
+            name_since_ms: 0,
+            socket: String::new(),
+            status: Status::Unknown,
+            class: Mode::Bypass,
+            owner: "t".into(),
+            spool: None,
+        };
+        registry::write(&dir, &rec, 0).unwrap();
+        let dirs = [dir.clone()];
+        assert_eq!(of_front_in(&dirs, &front, 0), Some(Mode::Bypass), "running");
+        agent.kill().unwrap();
+        agent.wait().unwrap();
+        assert!(registry::list_live(&dir).iter().any(|e| e.agent_pid == Some(front.row.pid)), "the record outlives it");
+        assert_eq!(of_front_in(&dirs, &front, 0), None, "exited");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// The transcript says bypass; a switch since shows only on screen.
