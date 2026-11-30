@@ -41,7 +41,7 @@ pub(crate) fn profile_dirs_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
             }
         }
     }
-    out.sort_by_key(|(n, _)| *n);
+    marspot_sort::by_key(&mut out, |(n, _)| *n);
     out
 }
 

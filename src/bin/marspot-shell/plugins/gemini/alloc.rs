@@ -222,7 +222,7 @@ impl GeminiAlloc {
         if !ids.contains(&p.profile) {
             ids.push(p.profile);
         }
-        ids.sort_unstable();
+        marspot_sort::all(&mut ids);
         let accounts = quants(&self.refused, &ids, p.model.as_deref(), snap.now);
         let table: Vec<(Option<u8>, Class, f64)> = snap.panes.iter().map(|x| (Some(x.profile), Class::Plain, RHO0)).collect();
         let loads = loads_of(&accounts, &table, Some(i));

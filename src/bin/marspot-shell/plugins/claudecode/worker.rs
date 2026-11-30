@@ -120,7 +120,7 @@ impl WorkerCtx {
                     meta.len(),
                 ));
             }
-            cands.sort_by_key(|c| std::cmp::Reverse(c.1));
+            marspot_sort::by_key(&mut cands, |c| std::cmp::Reverse(c.1));
             cands.truncate(SESSIONS_KEPT_PER_PROJECT);
             for (jsonl_path, mtime, size) in cands {
                 alive.insert(jsonl_path.clone());
@@ -486,7 +486,7 @@ impl WorkerCtx {
         // Stable order so an ambiguous project resolves the same way on
         // every tick — badges that swap panes every 2 s would be worse
         // than a badge that is merely a guess.
-        facts.sort_by_key(|f| f.shelld_sid);
+        marspot_sort::by_key(&mut facts, |f| f.shelld_sid);
 
         // -- jsonl pass, scoped to the projects that have panes -------
         self.refresh_seen(
@@ -719,7 +719,7 @@ impl WorkerCtx {
                 fable_refused.insert(f.shelld_sid, a);
             }
             let mut work = work_in_flight(f.claude.pid, &obs.table);
-            work.sort();
+            marspot_sort::all(&mut work);
             if self.caches.work.get(&f.shelld_sid) != Some(&work) {
                 log_lines.push((
                     LogLevel::Debug,

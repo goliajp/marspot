@@ -44,7 +44,7 @@ pub(in crate::plugins::kimi) fn accounts(extras: &Extras, feed_at: i64, now: i64
             Account { agent: AGENT, profile, billing_group: None, windows, grants: None, wallet, refusing: Some(e.rejected) }
         })
         .collect();
-    out.sort_by_key(|a| a.profile);
+    marspot_sort::by_key(&mut out, |a| a.profile);
     out
 }
 

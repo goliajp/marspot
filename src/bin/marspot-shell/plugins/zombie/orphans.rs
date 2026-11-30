@@ -64,7 +64,7 @@ impl Names {
         self.rows.retain(|_, s| now.saturating_sub(s.last) < NAMES_FOR);
         if self.rows.len() > NAMES_MAX {
             let mut by_age: Vec<(u64, u64)> = self.rows.iter().map(|(sid, s)| (s.last, *sid)).collect();
-            by_age.sort_unstable();
+            marspot_sort::all(&mut by_age);
             for (_, sid) in &by_age[..by_age.len() - NAMES_MAX] {
                 self.rows.remove(sid);
             }
@@ -81,7 +81,7 @@ impl Names {
 
     pub fn tsv(&self) -> String {
         let mut sids: Vec<&u64> = self.rows.keys().collect();
-        sids.sort_unstable();
+        marspot_sort::all(&mut sids);
         let mut out = String::new();
         for sid in sids {
             let s = &self.rows[sid];

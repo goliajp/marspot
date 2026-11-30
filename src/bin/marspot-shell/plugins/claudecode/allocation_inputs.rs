@@ -97,7 +97,7 @@ pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>
     let accounts = accounts_of(&result.profiles, usage, now);
     let rooms: Vec<(u8, Room)> = rooms::rooms_for(&result.profiles.iter().map(|(n, _)| *n).collect::<Vec<_>>(), &usage.accounts, email, now);
     let mut panes: Vec<PaneIn> = result.new_meta.iter().filter_map(|(sid, m)| pane_in(*sid, m, result, seen, marks, &rooms, now)).collect();
-    panes.sort_by_key(|p| p.sid);
+    marspot_sort::by_key(&mut panes, |p| p.sid);
     Snapshot { now, feed_at: Some(usage.generated_at), accounts, panes, live: result.sessions_seen.clone() }
 }
 

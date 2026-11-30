@@ -103,7 +103,7 @@ impl Ledger {
     /// One line per pane: `sid profile week delivered`, by sid.
     fn encode(&self) -> String {
         let mut sids: Vec<&u64> = self.sent.keys().collect();
-        sids.sort();
+        marspot_sort::all(&mut sids);
         sids.iter()
             .map(|sid| {
                 let s = &self.sent[sid];

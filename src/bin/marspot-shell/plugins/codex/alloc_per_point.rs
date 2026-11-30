@@ -152,7 +152,7 @@ impl PeriodStore {
             return Ok(());
         }
         let mut rows: Vec<(&u8, &Period)> = self.open.iter().collect();
-        rows.sort_by_key(|(p, _)| **p);
+        marspot_sort::by_key(&mut rows, |(p, _)| **p);
         let text: String = rows.iter().map(|(profile, p)| open_line(**profile, p)).collect();
         write_atomic(&self.dir.join("wallet_periods.tsv"), &text)?;
         self.dirty = false;
@@ -205,7 +205,7 @@ pub(super) fn per_point(text: &str, model: &str) -> (f64, usize) {
         return (DEFAULT_PER_POINT, weeks);
     }
     let mut v = v.split_off(weeks - weeks.min(MEDIAN_OF));
-    v.sort_by(f64::total_cmp);
+    marspot_sort::by(&mut v, f64::total_cmp);
     let n = v.len();
     let median = if n % 2 == 1 { v[n / 2] } else { (v[n / 2 - 1] + v[n / 2]) / 2.0 };
     (median, weeks)

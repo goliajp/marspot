@@ -379,8 +379,8 @@ impl Plugin for KimiPlugin {
                 (Some(_), None) => peers.all_known = false,
             }
         }
-        peers.bound.sort_by_key(|p| p.sid);
-        peers.unbound.sort_by_key(|(sid, _)| *sid);
+        marspot_sort::by_key(&mut peers.bound, |p| p.sid);
+        marspot_sort::by_key(&mut peers.unbound, |(sid, _)| *sid);
         peer::publish(peers);
         self.keep_on_usable_accounts(host);
         self.wake(host);

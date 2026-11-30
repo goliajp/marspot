@@ -188,7 +188,7 @@ impl PtyOps {
         // Sorted, because the map's order is not one: two panes going
         // first in a different order on every tick would make the logs
         // — and any test of them — read as noise.
-        free.sort_unstable();
+        marspot_sort::all(&mut free);
         for sid in free {
             let Some((id, op, step)) = self.queued.get_mut(&sid).and_then(|q| q.pop_front()) else {
                 continue;

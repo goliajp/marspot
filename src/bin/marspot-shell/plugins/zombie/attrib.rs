@@ -102,7 +102,7 @@ impl Attributor {
         let live: Vec<u64> = obs.live().map(|s| s.entry.id).collect();
         // the panes come out of a map in no fixed order
         let mut known = known.clone();
-        known.claude.sort_by_key(|p| p.sid);
+        marspot_sort::by_key(&mut known.claude, |p| p.sid);
         if known != self.known || live != self.live {
             self.known = known;
             self.live = live;

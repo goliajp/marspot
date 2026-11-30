@@ -158,7 +158,7 @@ fn moving(home: &Path) -> Vec<PathBuf> {
     let prefix = moving_prefix();
     let mut v: Vec<PathBuf> =
         rd.flatten().filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&prefix))).map(|e| e.path()).collect();
-    v.sort();
+    marspot_sort::all(&mut v);
     v
 }
 
@@ -240,6 +240,6 @@ pub(super) fn leftovers(home: &Path) -> Vec<PathBuf> {
     let Ok(rd) = std::fs::read_dir(home) else { return Vec::new() };
     let mut v: Vec<(usize, PathBuf)> =
         rd.flatten().filter_map(|e| left_number(&e.file_name()).map(|n| (n, e.path()))).collect();
-    v.sort();
+    marspot_sort::all(&mut v);
     v.into_iter().map(|(_, p)| p).chain(moving(home)).collect()
 }

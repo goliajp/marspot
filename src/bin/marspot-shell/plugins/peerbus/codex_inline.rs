@@ -105,7 +105,7 @@ pub(super) fn with_pairs(table: &str, env: &[(&str, String)]) -> Option<String> 
         return None;
     }
     let mut out = table.to_string();
-    edits.sort_by_key(|(r, _)| std::cmp::Reverse(r.start));
+    marspot_sort::by_key(&mut edits, |(r, _)| std::cmp::Reverse(r.start));
     for (r, v) in edits {
         out.replace_range(r, &v);
     }

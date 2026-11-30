@@ -79,7 +79,7 @@ fn skills_dirs(home: &Path, gemini_home: Option<&Path>) -> Vec<PathBuf> {
             }
         }
     }
-    configs.sort();
+    marspot_sort::all(&mut configs);
     let mut out: Vec<PathBuf> = Vec::new();
     for config in configs {
         let Ok(config) = config.canonicalize() else { continue };
@@ -217,7 +217,7 @@ mod tests {
         install_into(&skills_dirs(&h, None));
         let mut names: Vec<_> =
             fs::read_dir(&h).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
-        names.sort();
+        marspot_sort::all(&mut names);
         assert_eq!(names, [".claude", "elsewhere"]);
         fs::remove_dir_all(&h).unwrap();
     }

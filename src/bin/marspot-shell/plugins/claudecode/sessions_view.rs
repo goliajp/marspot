@@ -39,7 +39,7 @@ pub(super) fn publish(meta: &HashMap<u64, BindMeta>) {
             }),
         })
         .collect();
-    panes.sort_by_key(|p| p.sid);
+    marspot_sort::by_key(&mut panes, |p| p.sid);
     PANES.publish(panes);
 }
 

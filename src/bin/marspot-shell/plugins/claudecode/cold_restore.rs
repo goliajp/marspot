@@ -147,7 +147,7 @@ impl ClaudecodePlugin {
             }
             Err(_) => return,
         }
-        waiting.sort_by_key(|r| r.sid);
+        marspot_sort::by_key(&mut waiting, |r| r.sid);
         let wall = SystemTime::now();
         let Some((row, now)) = waiting.into_iter().find_map(|r| pane(r.sid).filter(|p| record::owed(r, Some(p), wall)).map(|p| (r.clone(), p))) else {
             return;

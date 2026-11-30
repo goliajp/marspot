@@ -164,7 +164,7 @@ pub(super) fn look(s: &Shared, alive: &dyn Fn(ProcId) -> bool, conversation_of: 
 }
 
 fn dedup(mut v: Vec<ProcId>) -> Vec<ProcId> {
-    v.sort_unstable_by_key(|p| (p.pid, p.start_us));
+    marspot_sort::by_key(&mut v, |p| (p.pid, p.start_us));
     v.dedup();
     v
 }

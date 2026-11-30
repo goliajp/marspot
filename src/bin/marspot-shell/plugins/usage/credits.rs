@@ -41,7 +41,7 @@ pub(super) fn own_balances(accounts: &[Account], views: &[(u8, View)]) -> Vec<Ba
             None => out.push(Balance { name: format!("Codex {profile}"), profile: *profile, at: v.at, balance: v.balance, unit: "credits" }),
         }
     }
-    out.sort_by_key(|b| b.profile);
+    marspot_sort::by_key(&mut out, |b| b.profile);
     out
 }
 

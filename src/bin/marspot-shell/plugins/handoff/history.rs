@@ -130,7 +130,7 @@ pub fn codex_rollout(codex_home: &Path, id: &str) -> Option<PathBuf> {
         let mut v: Vec<PathBuf> = std::fs::read_dir(p)
             .map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect())
             .unwrap_or_default();
-        v.sort();
+        marspot_sort::all(&mut v);
         v.reverse(); // newest day first: the one wanted is usually recent
         v
     };

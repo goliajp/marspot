@@ -33,7 +33,7 @@ pub(crate) fn discover_profiles_in(home: &Path) -> Vec<u8> {
                 .ok()
         })
         .collect();
-    nums.sort_unstable();
+    marspot_sort::all(&mut nums);
     nums
 }
 

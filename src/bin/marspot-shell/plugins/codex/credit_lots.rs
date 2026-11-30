@@ -261,7 +261,7 @@ fn accounts(homes: &Path) -> Vec<(u8, String)> {
             out.push(account);
         }
     }
-    out.sort();
+    marspot_sort::all(&mut out);
     out
 }
 

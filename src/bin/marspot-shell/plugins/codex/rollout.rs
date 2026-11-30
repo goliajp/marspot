@@ -202,7 +202,7 @@ pub(super) fn recent_rollouts(codex_home: &std::path::Path) -> Vec<PathBuf> {
             }
         }
     }
-    out.sort_by_key(|o| std::cmp::Reverse(o.0));
+    marspot_sort::by_key(&mut out, |o| std::cmp::Reverse(o.0));
     out.into_iter().map(|(_, p)| p).collect()
 }
 

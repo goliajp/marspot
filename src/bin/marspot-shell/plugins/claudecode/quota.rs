@@ -72,7 +72,7 @@ pub(in crate::plugins) fn best_profile(rooms: &[(u8, Room)], current: u8, model:
         return None;
     }
     let needs_fable = needs_fable(model);
-    ranked.sort_by(|a, b| {
+    marspot_sort::by(&mut ranked, |a, b| {
         let tier = |r: &Room| if r.refused_for(model) { 1 } else { 0 };
         // Only among the usable: the refused are ordered by when they
         // come back, and nothing else.

@@ -176,7 +176,7 @@ impl Ledger {
 /// Every row of the day files under `dir`, oldest first.
 pub(super) fn rebuild(dir: &std::path::Path) -> Vec<Row> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-    files.sort();
+    marspot_sort::all(&mut files);
     let text: Vec<String> = files.iter().map(|f| fs::read_to_string(f).unwrap_or_default()).collect();
     text.iter().flat_map(|t| t.lines().skip(1)).filter_map(row_of).collect()
 }
