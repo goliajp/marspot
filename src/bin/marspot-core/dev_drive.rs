@@ -104,13 +104,15 @@ impl CoreApp {
         let cell = self.renderer.cell_dims();
         let helpers = self.dev_helper_spots(wi);
         let strip = self.dev_strip_spot(wi);
+        let menu_row = self.dev_menu_row(wi);
         let w = &win!(self, wi);
         let id = w.window_id;
         let Some(script) = self.dev_panels.as_mut() else { return };
-        for input in script.play(now, &Scene { layout: &w.layout, chrome, cell, helpers, strip }) {
+        for input in script.play(now, &Scene { layout: &w.layout, chrome, cell, helpers, strip, menu_row }) {
             let _ = self.event_tx.send(match input {
                 DevInput::Move(x, y) => CoreEvent::MouseMove(x, y, id),
                 DevInput::Down(x, y, mods) => CoreEvent::MouseDown(x, y, mods, id),
+                DevInput::RightDown(x, y) => CoreEvent::MouseRightDown(x, y, Modifiers::default(), id),
                 DevInput::Drag(x, y) => CoreEvent::MouseDrag(x, y, id, id, x, y),
                 DevInput::Up(x, y) => CoreEvent::MouseUp(id, id, x, y),
                 DevInput::Scroll(dy) => CoreEvent::Scroll(0.0, dy, true, id),
@@ -120,6 +122,14 @@ impl CoreApp {
         if script.finished() {
             self.dev_panels = None;
         }
+    }
+
+    /// Dev seam (`MARSPOT_DEV_PANELS`): the middle of the open context
+    /// menu's first row that can be picked, for a script to move onto.
+    fn dev_menu_row(&mut self, wi: usize) -> Option<(f64, f64)> {
+        let items = win!(self, wi).context_menu.as_ref()?.items.clone();
+        let i = items.iter().position(|it| it.enabled && !it.divider)?;
+        self.with_menu(wi, |s| s.row_centre(i)).flatten()
     }
 
     /// Dev seam (`MARSPOT_DEV_CLOSE_PANES=n`) — see the call site.
