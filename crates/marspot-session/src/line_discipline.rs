@@ -165,16 +165,14 @@ pub struct LineGuard {
     look_owed: bool,
     exits: exits::Exits,
     repairs: u64,
-    /// How long Enter is held up before anything is looked at: a
-    /// machine too busy to run this thread until the command started.
+    /// Enter is held up until this says the command got as far as the
+    /// test needs: a machine too busy to run this thread meanwhile.
     #[cfg(test)]
-    pub(crate) enter_stalls: Option<Duration>,
-    /// How long after Enter nothing is looked at while output is still
-    /// read: a loop too busy to look again before the command started.
+    enter_stalls: Option<Box<dyn FnMut() -> bool + Send>>,
+    /// Nothing is looked at while output is still read: a loop too busy
+    /// to look, until the test lifts it.
     #[cfg(test)]
-    pub(crate) enter_blind: Option<Duration>,
-    #[cfg(test)]
-    pub(crate) blind_until: Option<Instant>,
+    blind: bool,
 }
 
 impl LineGuard {
@@ -189,8 +187,12 @@ impl LineGuard {
             return;
         }
         #[cfg(test)]
-        if let Some(stall) = self.enter_stalls {
-            std::thread::sleep(stall);
+        if let Some(until) = self.enter_stalls.as_mut() {
+            let end = Instant::now() + Duration::from_secs(30);
+            while !until() {
+                assert!(Instant::now() < end, "what Enter was held up for never came");
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
         let at = Instant::now();
         self.hot_until = Some(at + HOT_FOR);
@@ -205,8 +207,7 @@ impl LineGuard {
         }
         self.entered = Some(Entered::Waiting { since: at, read: false });
         #[cfg(test)]
-        if let Some(blind) = self.enter_blind {
-            self.blind_until = Some(at + blind);
+        if self.blind {
             return;
         }
         self.watch_enter(master, shell_pgrp, owed, at);
@@ -259,7 +260,7 @@ impl LineGuard {
         let at = Instant::now();
         self.undelivered = !delivered;
         #[cfg(test)]
-        if self.blind_until.is_some_and(|t| at < t) {
+        if self.blind {
             self.look_owed = true;
             return;
         }
@@ -448,6 +449,8 @@ fn termios(fd: RawFd) -> Option<libc::termios> {
 #[cfg(test)]
 mod tests {
     use crate::local_session::{LocalSession, test_pane_env};
+    use failed_exit::shell_holding_the_raw_settings;
+    use gate::Gate;
     use std::thread;
     use std::time::{Duration, Instant};
 
@@ -530,6 +533,22 @@ mod tests {
         shell_of(id, 30)
     }
 
+    /// The pane's foreground job is one the session has seen as such.
+    fn job_seen(s: &LocalSession) -> bool {
+        let (master, shell) = s.tty();
+        // SAFETY: tcgetpgrp on this test's own pty master.
+        let front = unsafe { libc::tcgetpgrp(master) };
+        front > 0 && front != shell && s.line_job_seen() == Some(front)
+    }
+
+    /// The shell has the terminal again and its prompt is up.
+    fn shell_back(s: &LocalSession) -> bool {
+        let (master, shell) = s.tty();
+        // SAFETY: tcgetpgrp on this test's own pty master.
+        let front = unsafe { libc::tcgetpgrp(master) };
+        front == shell && at_prompt(s)
+    }
+
     /// Kill the raw-mode program and wait for the shell to be back at
     /// its prompt -- and, when `repaired`, for the repair to have begun.
     fn kill_and_wait(s: &mut LocalSession, pid: libc::pid_t, signal: libc::c_int, repaired: bool) {
@@ -567,7 +586,7 @@ mod tests {
     /// `cmd` prints `first` and `second` on two rows; wait for the
     /// prompt after them. Returns whether they came out stacked.
     /// `look` is what the session does meanwhile, before it pumps on.
-    fn prints_stacked(s: &mut LocalSession, cmd: &str, first: &str, second: &str, look: fn(&mut LocalSession)) -> bool {
+    fn prints_stacked(s: &mut LocalSession, cmd: &str, first: &str, second: &str, look: impl FnOnce(&mut LocalSession)) -> bool {
         s.write(format!("{cmd}\r").as_bytes()).unwrap();
         look(s);
         assert!(
@@ -583,16 +602,22 @@ mod tests {
     /// terminal has ended the repair. One that came and went between
     /// two looks leaves it pending, however many there are.
     ///
-    /// Each holds the terminal a fifth of a second before it prints: a
-    /// bare `printf` is gone in a millisecond, and on a busy machine
-    /// two hundred of them in a row went by unseen.
+    /// Each says it is up and holds the terminal until the session has
+    /// seen it, then prints: a bare `printf` is gone in a millisecond,
+    /// and on a busy machine two hundred of them in a row went by unseen.
     fn commands_until_the_repair_is_over(s: &mut LocalSession) {
+        let gate = Gate::new();
         for n in 0.. {
-            assert!(n < 20, "no command was ever seen holding the terminal:\n{}", screen(s));
-            let (first, second) = (format!("a{n}"), format!("b{n}"));
-            let line = format!("/bin/sleep 0.2; /usr/bin/printf '{first}\\n{second}\\n'");
+            assert!(n < 5, "a command seen holding the terminal left the repair pending:\n{}", screen(s));
+            let (first, second, go) = (format!("a{n}"), format!("b{n}"), format!("c{n}"));
+            let held = format!("/bin/sh -c 'printf \"w{n}\\n\"; {}'", gate.wait(&go));
+            let line = format!("{held}; /usr/bin/printf '{first}\\n{second}\\n'");
+            let seen_then_go = |s: &mut LocalSession| {
+                assert!(pump_until(s, job_seen), "the session saw the command:\n{}", screen(s));
+                gate.open(&go);
+            };
             assert!(
-                prints_stacked(s, &line, &first, &second, |_| {}),
+                prints_stacked(s, &line, &first, &second, seen_then_go),
                 "newline returns the carriage again, repairs {:?}:\n{}",
                 s.line_repairs(),
                 screen(s)
@@ -660,15 +685,25 @@ mod tests {
         run(&mut s, "zmodload zsh/zselect");
         let pid = raw_program(&mut s);
         kill_and_wait(&mut s, pid, libc::SIGTERM, true);
-        // looks while the shell waits 30 ms in a builtin, then none
-        // until the command it runs next has long ended
-        fn busy(s: &mut LocalSession) {
-            pump_for(s, Duration::from_millis(10));
-            thread::sleep(Duration::from_millis(150));
-        }
+        let gate = Gate::new();
+        let d = gate.0.display();
         for n in 0..6 {
-            let (first, second) = (format!("u{n}"), format!("v{n}"));
-            let line = format!("zselect -t 3; /usr/bin/printf '{first}\\n{second}\\n'");
+            let (first, second, mark) = (format!("u{n}"), format!("v{n}"), format!("m{n}"));
+            // the shell says so and waits in builtins until the session
+            // has looked at it there; then the session looks at nothing
+            // until the command it runs next has ended and the prompt
+            // after it is up
+            let wait = format!("while [[ ! -e {d}/{mark} && -d {d} ]]; do zselect -t 1; done");
+            let line = format!("print {mark}; {wait}; /usr/bin/printf '{first}\\n{second}\\n'");
+            let busy = |s: &mut LocalSession| {
+                let marked = |s: &LocalSession| rows(s).iter().any(|r| r.trim() == mark) && !s.line_look_owed();
+                assert!(pump_until(s, marked), "the session looked while the shell waited:\n{}", screen(s));
+                s.blind(true);
+                gate.open(&mark);
+                let back = pump_until(s, |s| rows(s).iter().any(|r| r.trim() == second) && shell_back(s));
+                s.blind(false);
+                assert!(back, "the command ran unseen:\n{}", screen(s));
+            };
             assert!(
                 prints_stacked(&mut s, &line, &first, &second, busy),
                 "unseen command {n} printed as it should, repairs {:?}:\n{}",
@@ -692,8 +727,9 @@ mod tests {
         run(&mut s, "stty -opost -isig");
         assert_eq!(s.pty_flags().1 & libc::OPOST, 0, "stty ran:\n{}", screen(&s));
         run(&mut s, "/usr/bin/true");
-        // what is tested: nothing puts the flags back afterwards either
-        pump_for(&mut s, Duration::from_millis(300));
+        // what is tested: nothing puts the flags back afterwards either,
+        // once the session has looked at the prompt after it
+        assert!(pump_until(&mut s, |s| !s.line_look_owed()));
         let (_, oflag, lflag) = s.pty_flags();
         assert_eq!(oflag & libc::OPOST, 0, "-opost was asked for");
         assert_eq!(lflag & libc::ISIG, 0, "-isig was asked for");
@@ -712,8 +748,9 @@ mod tests {
         run(&mut s, "stty -opost");
         assert_eq!(s.pty_flags().1 & libc::OPOST, 0, "stty ran:\n{}", screen(&s));
         run(&mut s, "/usr/bin/true");
-        // what is tested: nothing puts the flag back afterwards either
-        pump_for(&mut s, Duration::from_millis(300));
+        // what is tested: nothing puts the flag back afterwards either,
+        // once the session has looked at the prompt after it
+        assert!(pump_until(&mut s, |s| !s.line_look_owed()));
         assert_eq!(s.pty_flags().1 & libc::OPOST, 0, "-opost was asked for");
         assert_eq!(s.line_repairs(), (1, false));
     }
@@ -754,230 +791,11 @@ mod tests {
 
     mod codex_exit;
     mod codex_switch;
+    mod failed_exit;
+    mod gate;
     mod measure;
 
-    mod unseen {
-        //! The guard driven by hand, in the order a slow machine sees
-        //! things: the test plays the shell on a pty nothing runs on.
-        use super::super::*;
-        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-        use std::process::Command;
-
-        const SHELL: libc::pid_t = 1;
-
-        fn pty() -> (OwnedFd, OwnedFd) {
-            let (mut master, mut slave) = (0, 0);
-            // SAFETY: openpty fills the two descriptors; no name, settings or size asked for.
-            let rc = unsafe {
-                libc::openpty(
-                    &mut master,
-                    &mut slave,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                )
-            };
-            assert_eq!(rc, 0);
-            // SAFETY: both were just opened and nothing else owns them.
-            unsafe { (OwnedFd::from_raw_fd(master), OwnedFd::from_raw_fd(slave)) }
-        }
-
-        /// What the shell or a program would set: `canon` is off at a
-        /// line editor's prompt, `processed` off is what a raw-mode
-        /// program leaves.
-        fn put(master: RawFd, canon: bool, processed: bool) {
-            let mut t = termios(master).unwrap();
-            t.c_lflag = if canon { t.c_lflag | libc::ICANON } else { t.c_lflag & !libc::ICANON };
-            if processed {
-                t.c_oflag |= libc::OPOST | libc::ONLCR;
-                t.c_lflag |= libc::ISIG;
-            } else {
-                t.c_oflag &= !libc::OPOST;
-                t.c_lflag &= !libc::ISIG;
-            }
-            // SAFETY: tcsetattr on the pty this test opened.
-            assert_eq!(unsafe { libc::tcsetattr(master, libc::TCSANOW, &t) }, 0);
-        }
-
-        fn processed(master: RawFd) -> bool {
-            termios(master).unwrap().c_oflag & libc::OPOST != 0
-        }
-
-        /// Up to zsh's prompt after a raw-mode program was killed.
-        fn after_a_kill(master: RawFd) -> LineGuard {
-            let mut g = LineGuard::default();
-            put(master, false, true);
-            g.saw(master, SHELL, SHELL, 0, Instant::now());
-            let mut program = Command::new("/bin/sleep").arg("30").spawn().unwrap();
-            let pid = program.id() as libc::pid_t;
-            g.saw(master, pid, SHELL, 0, Instant::now());
-            put(master, false, false);
-            // SAFETY: the child this test just started.
-            unsafe { libc::kill(pid, libc::SIGTERM) };
-            program.wait().unwrap();
-            // zsh's editor starts again from the settings it copied
-            g.saw(master, SHELL, SHELL, 0, Instant::now());
-            assert!(g.pending() && processed(master), "the repair began");
-            g
-        }
-
-        /// A job first seen once it had exited: zsh may have copied the
-        /// settings already, and its having the terminal in order now
-        /// says nothing about that copy.
-        #[test]
-        fn a_job_seen_in_order_only_after_it_exited_does_not_end_the_repair() {
-            let (m, _slave) = pty();
-            let m = m.as_raw_fd();
-            let mut g = after_a_kill(m);
-            let mut job = Command::new("/usr/bin/true").spawn().unwrap();
-            let pid = job.id() as libc::pid_t;
-            // SAFETY: waits for the child this test started to exit, and
-            // leaves it unreaped, as the shell's job still is when seen.
-            let exited = unsafe {
-                let mut info: libc::siginfo_t = std::mem::zeroed();
-                libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT)
-            };
-            assert_eq!(exited, 0);
-            put(m, true, true);
-            g.saw(m, pid, SHELL, 0, Instant::now());
-            job.wait().unwrap();
-            // the editor starts again from the copy taken before
-            put(m, false, false);
-            g.saw(m, SHELL, SHELL, 0, Instant::now());
-            assert!(g.pending() && processed(m), "the prompt is still repaired");
-        }
-
-        /// The shell's next write may be microseconds away, and a write
-        /// made across it undoes it: with the shell in front, a canonical
-        /// terminal is left to it.
-        #[test]
-        fn a_canonical_terminal_is_not_written_to_under_the_shell() {
-            let (m, _slave) = pty();
-            let m = m.as_raw_fd();
-            let mut g = after_a_kill(m);
-            put(m, true, false);
-            g.wrote_input(m, SHELL, b"cd /\r");
-            g.saw(m, SHELL, SHELL, 0, Instant::now());
-            assert!(!processed(m) && g.pending());
-            assert!(g.output_is_raw(m, SHELL), "what a command prints meanwhile is put right as read");
-        }
-
-        #[test]
-        fn output_the_shell_has_just_written_survives_the_repair() {
-            let (m, slave) = pty();
-            let m = m.as_raw_fd();
-            put(m, false, false);
-            let prompt = b"prompt% ";
-            // SAFETY: a write to the pty this test opened.
-            let n = unsafe { libc::write(slave.as_raw_fd(), prompt.as_ptr().cast(), prompt.len()) };
-            assert_eq!(n, prompt.len() as isize);
-            assert_eq!(put_back(m, SHELL, ALL, false), Some(false));
-            let mut got = [0u8; 64];
-            // SAFETY: the same pty, read into a buffer of that size without
-            // waiting for output that is gone.
-            let n = unsafe {
-                libc::fcntl(m, libc::F_SETFL, libc::O_NONBLOCK);
-                libc::read(m, got.as_mut_ptr().cast(), got.len())
-            };
-            assert_eq!(&got[..n.max(0) as usize], prompt);
-        }
-
-        /// However many there are: each leaves the shell's copy damaged.
-        #[test]
-        fn commands_gone_before_any_look_get_the_prompt_repaired_and_the_repair_stays() {
-            let (m, _slave) = pty();
-            let m = m.as_raw_fd();
-            let mut g = after_a_kill(m);
-            for _ in 0..8 {
-                // the shell applies its damaged copy for the command
-                put(m, true, false);
-                g.wrote_input(m, SHELL, b"ls\r");
-                // it ran and ended unseen; the shell copied what it left
-                // and its editor started again
-                put(m, false, false);
-                g.saw(m, SHELL, SHELL, 0, Instant::now());
-                assert!(processed(m) && g.pending());
-            }
-        }
-
-        /// A loaded machine: the shell reads the line long after it was
-        /// entered. Until it has, a prompt with nothing missing says
-        /// nothing about the copy the shell is about to apply.
-        #[test]
-        fn a_shell_late_to_read_the_line_still_gets_its_command_repaired() {
-            let (m, slave) = pty();
-            let m = m.as_raw_fd();
-            let mut g = after_a_kill(m);
-            let line = b"ls\r";
-            // SAFETY: writes to and reads from the pty this test opened.
-            assert_eq!(unsafe { libc::write(m, line.as_ptr().cast(), line.len()) }, 3);
-            g.wrote_input(m, SHELL, line);
-            g.saw(m, SHELL, SHELL, 0, Instant::now() + 100 * HOT_FOR);
-            assert!(g.pending(), "the line is still unread");
-            let mut got = [0u8; 8];
-            // SAFETY: as above.
-            assert_eq!(unsafe { libc::read(slave.as_raw_fd(), got.as_mut_ptr().cast(), got.len()) }, 3);
-            put(m, true, false);
-            g.saw(m, SHELL, SHELL, 0, Instant::now() + 101 * HOT_FOR);
-            assert!(g.pending() && g.output_is_raw(m, SHELL), "the command's output is still put right");
-        }
-
-        /// A shell that keeps no copy never shows one: the lines it read
-        /// are counted, and the repair ends with the count, not a clock.
-        #[test]
-        fn lines_that_show_nothing_end_the_repair_by_their_number() {
-            let (m, _slave) = pty();
-            let m = m.as_raw_fd();
-            let mut g = after_a_kill(m);
-            for _ in 0..SETTLED_AFTER_LINES {
-                assert!(g.pending());
-                g.wrote_input(m, SHELL, b"ls\r");
-                g.saw(m, SHELL, SHELL, 0, Instant::now() + Duration::from_secs(3600));
-            }
-            assert!(g.pending(), "the last line may still show a copy");
-            g.wrote_input(m, SHELL, b"ls\r");
-            assert!(!g.pending());
-        }
-
-        /// Lines that showed nothing say the shell holds good settings
-        /// only while none of what is owed went missing between them.
-        #[test]
-        fn a_damaged_copy_seen_between_quiet_lines_starts_their_count_again() {
-            let (m, _slave) = pty();
-            let m = m.as_raw_fd();
-            let mut g = after_a_kill(m);
-            let quiet_line = |g: &mut LineGuard| {
-                g.wrote_input(m, SHELL, b"ls\r");
-                g.saw(m, SHELL, SHELL, 0, Instant::now() + Duration::from_secs(3600));
-            };
-            quiet_line(&mut g);
-            quiet_line(&mut g);
-            // the editor starts again from a copy that is still damaged
-            put(m, false, false);
-            g.saw(m, SHELL, SHELL, 0, Instant::now());
-            assert!(processed(m), "the prompt is repaired");
-            for _ in 0..SETTLED_AFTER_LINES {
-                quiet_line(&mut g);
-                assert!(g.pending());
-            }
-            quiet_line(&mut g);
-            assert!(!g.pending());
-        }
-
-        /// What the first command printed before any look is put right
-        /// as it is read, for as long as the repair lasts.
-        #[test]
-        fn output_is_given_its_carriage_returns_while_they_are_owed() {
-            let (m, _slave) = pty();
-            let m = m.as_raw_fd();
-            let mut g = after_a_kill(m);
-            put(m, true, false);
-            assert!(g.output_is_raw(m, SHELL));
-            assert_eq!(with_carriage_returns(b"one\ntwo\r\n\n".to_vec()), b"one\r\ntwo\r\n\r\n");
-            g.end_repair();
-            assert!(!g.output_is_raw(m, SHELL));
-        }
-    }
+    mod unseen;
 
     /// A script the shell's own program runs has called exec like any
     /// other command; only a child that has not is still the shell's.
@@ -1048,143 +866,5 @@ mod tests {
         }
         assert!(super::exits::ended(group), "and once that one has exited too");
         leader.wait().unwrap();
-    }
-
-    /// A program that exits non-zero with the terminal raw crashed, but
-    /// nothing says its other settings were not meant: only the output
-    /// side is put back.
-    #[test]
-    fn a_failed_exit_gets_only_its_output_flags_back() {
-        let _env = test_pane_env("/bin/zsh");
-        let mut s = shell(0xE5);
-        // it draws, as a full-screen program does: a job that never
-        // prints is only looked for in the moment after Enter
-        s.write(b"sh -c 'stty raw -echo; printf x; sleep 0.2; exit 3'\r").unwrap();
-        assert!(
-            pump_until(&mut s, |s| s.line_repairs().0 == 1 && at_prompt(s)),
-            "the repair started:\n{}",
-            screen(&s)
-        );
-        s.write(b"/usr/bin/printf 'one\\ntwo\\n'\r").unwrap();
-        assert!(pump_until(&mut s, |s| stacked(s, "one", "two")), "output is processed again:\n{}", screen(&s));
-        assert_eq!(s.pty_flags().2 & libc::ISIG, 0, "the signal flag is not ours to guess");
-    }
-
-    /// bash keeps no copy: readline saves the raw settings a failed
-    /// program left when its prompt starts, and puts them back for the
-    /// command. The flags have to go back between Enter and the command.
-    #[test]
-    fn a_failed_exit_under_bash_does_not_leave_the_next_command_staircasing() {
-        let _env = test_pane_env("/bin/bash");
-        let mut s = shell(0xE9);
-        s.write(b"sh -c 'stty raw -echo; printf x; sleep 0.2; exit 3'\r").unwrap();
-        assert!(
-            pump_until(&mut s, |s| s.line_repairs().0 == 1 && at_prompt(s)),
-            "the repair started:\n{}",
-            screen(&s)
-        );
-        // the program also left echo off, which is not ours to put back:
-        // readline then prints neither the line nor a newline, and the
-        // output starts on the prompt's row
-        let under = |s: &LocalSession, first: &str, second: &str| {
-            rows(s).windows(2).any(|w| w[0].trim_end().ends_with(first) && w[1].trim_end() == second)
-        };
-        // on a loaded machine bash 3.2 can print "child setpgid ...: Operation
-        // not permitted" on the prompt's row first: its child and it both
-        // set the job's group, and the loser of that race says so
-        let first = |s: &LocalSession| under(s, "$ one", "two") || stacked(s, "one", "two");
-        s.write(b"/usr/bin/printf 'one\\ntwo\\n'\r").unwrap();
-        assert!(pump_until(&mut s, |s| first(s) && at_prompt(s)), "the first command:\n{}", screen(&s));
-        s.write(b"/usr/bin/printf 'three\\nfour\\n'\r").unwrap();
-        let later = |s: &LocalSession| under(s, "$ three", "four") || stacked(s, "three", "four");
-        assert!(pump_until(&mut s, later), "later commands too:\n{}", screen(&s));
-    }
-
-    /// Up to the prompt after a raw-mode program exited non-zero, with
-    /// no look between its end and that prompt: bash's readline saved
-    /// the raw settings and hands them to every command from here, and
-    /// zsh copied them.
-    fn shell_holding_the_raw_settings(id: u64) -> LocalSession {
-        let mut s = shell(id);
-        s.write(b"sh -c 'stty raw -echo; printf x; sleep 0.2; exit 3'\r").unwrap();
-        assert!(
-            pump_until(&mut s, |s| rows(s).iter().any(|r| r.trim_end() == "x")),
-            "the raw-mode program drew:\n{}",
-            screen(&s)
-        );
-        thread::sleep(Duration::from_millis(700));
-        assert!(
-            pump_until(&mut s, |s| s.line_repairs().0 == 1 && at_prompt(s)),
-            "the repair started:\n{}",
-            screen(&s)
-        );
-        s
-    }
-
-    /// A machine too busy for the session to look between Enter and the
-    /// command's exec, and for the shell to take the terminal back when
-    /// the command has ended: the command stops the shell before it
-    /// prints, so its output is read while it is still the foreground
-    /// group and gone. A program that has exited chose nothing.
-    fn a_command_that_ended_before_any_look_does_not_staircase(shell_path: &str, id: u64) {
-        let _env = test_pane_env(shell_path);
-        let mut s = shell_holding_the_raw_settings(id);
-        let pane_shell = s.tty().1;
-        s.enter_stalls(Some(Duration::from_millis(150)));
-        s.write(b"/bin/zsh -c 'kill -STOP $PPID; printf \"three\\nfour\\n\"'\r").unwrap();
-        s.enter_stalls(None);
-        let printed = pump_until(&mut s, |s| rows(s).iter().any(|r| r.trim() == "four"));
-        // SAFETY: the shell of this test's own pane, stopped by the line above.
-        unsafe { libc::kill(pane_shell, libc::SIGCONT) };
-        assert!(printed, "the command printed:\n{}", screen(&s));
-        let under = |s: &LocalSession, first: &str, second: &str| {
-            rows(s).windows(2).any(|w| w[0].trim_end().ends_with(first) && w[1].trim_end() == second)
-        };
-        assert!(
-            under(&s, "$ three", "four") || stacked(&s, "three", "four"),
-            "newline returned the carriage:\n{}",
-            screen(&s)
-        );
-        assert!(pump_until(&mut s, at_prompt), "the prompt came back:\n{}", screen(&s));
-    }
-
-    #[test]
-    fn a_command_that_ended_before_any_look_under_bash_does_not_staircase() {
-        a_command_that_ended_before_any_look_does_not_staircase("/bin/bash", 0xEB);
-    }
-
-    #[test]
-    fn a_command_that_ended_before_any_look_under_zsh_does_not_staircase() {
-        a_command_that_ended_before_any_look_does_not_staircase("/bin/zsh", 0xEE);
-    }
-
-    /// The same two missed looks, and the command is the program that
-    /// failed, started again: it sets raw mode itself, under bash to the
-    /// very settings it was handed. Those are its own, and neither they
-    /// nor what it draws are touched.
-    fn a_raw_program_restarted_before_any_look_keeps_its_raw_mode(shell_path: &str, id: u64) {
-        let _env = test_pane_env(shell_path);
-        let mut s = shell_holding_the_raw_settings(id);
-        s.enter_stalls(Some(Duration::from_millis(150)));
-        s.write(b"sh -c 'stty raw -echo; printf \"UP\\ndown\"; sleep 0.5; exit 3'\r").unwrap();
-        s.enter_stalls(None);
-        assert!(
-            pump_until(&mut s, |s| rows(s).iter().any(|r| r.trim() == "down")),
-            "the program drew:\n{}",
-            screen(&s)
-        );
-        assert_eq!(s.pty_flags().1 & libc::OPOST, 0, "it still has the terminal raw");
-        let stepped = rows(&s).windows(2).any(|w| w[0].trim_end().ends_with("UP") && w[1].starts_with(' ') && w[1].trim() == "down");
-        assert!(stepped, "its line feed moved down and nothing else:\n{}", screen(&s));
-    }
-
-    #[test]
-    fn a_raw_program_restarted_under_bash_before_any_look_keeps_its_raw_mode() {
-        a_raw_program_restarted_before_any_look_keeps_its_raw_mode("/bin/bash", 0xEC);
-    }
-
-    #[test]
-    fn a_raw_program_restarted_under_zsh_before_any_look_keeps_its_raw_mode() {
-        a_raw_program_restarted_before_any_look_keeps_its_raw_mode("/bin/zsh", 0xEF);
     }
 }

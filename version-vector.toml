@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1067"  # a test: focus time stops when the core says keys go to no pane
+shell   = "0.7.1068"  # codex refresh test lets the product judge the first frame (test-only change)
 core    = "0.12.846"  # a test: the shell's Focus(false) takes the keyboard from every pane
-session = "0.11.508"  # marspot-term lists MARSPOT_ATTEND for shell image execs (not used by session)
+session = "0.11.509"  # line discipline tests order every step by handshake (test-only changes in session files)

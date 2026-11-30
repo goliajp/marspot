@@ -48,6 +48,31 @@ impl LineGuard {
     pub fn job_seen(&self) -> Option<libc::pid_t> {
         self.job.as_ref().map(|j| j.leader)
     }
+
+    /// A look was put off and is still owed.
+    #[cfg(test)]
+    pub fn look_owed(&self) -> bool {
+        self.look_owed
+    }
+
+    #[cfg(test)]
+    pub fn stall_enter_until(&mut self, until: Option<Box<dyn FnMut() -> bool + Send>>) {
+        self.enter_stalls = until;
+    }
+
+    /// Lifting it makes up the looks put off meanwhile.
+    #[cfg(test)]
+    pub fn set_blind(&mut self, on: bool) {
+        self.blind = on;
+        self.look_owed |= !on;
+    }
+}
+
+#[cfg(test)]
+impl Carried {
+    pub fn kept_output(&self) -> Option<libc::tcflag_t> {
+        self.kept.map(|k| k.output)
+    }
 }
 
 impl Carried {
