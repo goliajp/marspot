@@ -36,7 +36,7 @@ fn row(line: &str) -> Option<Claimed> {
 /// `dir`; a claim from before that is older than any reading shown.
 pub fn last_claims(dir: &Path) -> Vec<Claimed> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "tsv")).collect();
-    files.sort();
+    marspot_sort::all(&mut files);
     let mut out: Vec<Claimed> = Vec::new();
     for f in files.iter().skip(files.len().saturating_sub(2)) {
         let text = std::fs::read_to_string(f).unwrap_or_default();
