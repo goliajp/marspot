@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use super::pane::{refresh_op, PaneCodex};
 use super::standin_support_tests::{build_standin, codex_in, shell_of, stop_daemon, write_rollout};
-use crate::plugins::l3_support_tests::{spawn_l3, until, Proxy, Root};
+use crate::plugins::l3_support_tests::{spawn_l3, Proxy, Root};
 use crate::plugins::pty_op::{OpOutcome, OpRunner, PtyIo, RealEnv, StepKind};
 use crate::plugins::{EndReason, LogLevel, PaneSession, PaneSessionHost};
 use marspot_term::test_env::EnvGuard;
@@ -34,10 +34,28 @@ impl PaneSessionHost for Pane {
     }
 }
 
+/// How long a wait goes on before it is taken for a hang. Only a guard:
+/// the python stand-in can take tens of seconds to start on a runner
+/// that gives the test a sliver of a core.
+const LIMIT: Duration = Duration::from_secs(90);
+
+/// `f`'s first Some, asked every 100 ms.
+fn waited<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+    eprintln!("waiting for {what}");
+    let deadline = Instant::now() + LIMIT;
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// Wait for the draft in pane `sid`'s input box, saying what the box
 /// and the screen held if it does not come.
 fn draft_shown(sid: u64, what: &str) {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let deadline = Instant::now() + LIMIT;
     loop {
         let got = marspot::pane_read::composer(sid).ok().flatten();
         if got.as_deref() == Some("half a sentence") {
@@ -82,12 +100,12 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     let path = format!("{}:/usr/bin:/bin", bin.display());
     let sid = u64::from(std::process::id()) * 100_000 + 7 + u64::from(turn_running);
     let l3 = spawn_l3(sid, &shell, &path, &[]);
-    let shell_pid = until("the shell", || shell_of(sid));
+    let shell_pid = waited("the shell", || shell_of(sid));
     let io: Arc<dyn PtyIo> = Arc::new(Proxy::of(&l3));
     let line = format!("cd '{}' && CODEX_HOME='{}' codex resume {thread}\r", work.display(), account.display());
     io.send(sid, line.as_bytes()).unwrap();
-    let old = until("the stand-in in front", || codex_in(sid));
-    until("its input box", || marspot::pane_read::screen(sid, 0).ok().filter(|s| s.contains("Ask Codex to do anything")));
+    let old = waited("the stand-in in front", || codex_in(sid));
+    waited("its input box", || marspot::pane_read::screen(sid, 0).ok().filter(|s| s.contains("Ask Codex to do anything")));
     io.send(sid, b"half a sentence").unwrap();
     draft_shown(sid, "the draft in its input box");
 
@@ -119,7 +137,7 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
         codex_in(sid).is_some_and(|c| c != old)
             && marspot::pane_read::screen(sid, 0).is_ok_and(|s| s.contains("Ask Codex to do anything"))
     };
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + 2 * LIMIT;
     while !*host.ended.lock().unwrap() && Instant::now() < deadline {
         if !at_first_frame(&host) || drawn() {
             run.on_tick(&host);
@@ -132,10 +150,10 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     assert!(ended.contains(want), "{want}: {ended}");
     assert_eq!(out.lock().unwrap().clone(), Some(OpOutcome::Done), "{lines:#?}");
 
-    let new = until("the resumed stand-in", || codex_in(sid).filter(|c| *c != old));
+    let new = waited("the resumed stand-in", || codex_in(sid).filter(|c| *c != old));
     draft_shown(sid, "the draft back in its input box");
     unsafe { libc::kill(new.pid, libc::SIGTERM) };
-    until("the resumed stand-in to be gone", || codex_in(sid).is_none().then_some(()));
+    waited("the resumed stand-in to be gone", || codex_in(sid).is_none().then_some(()));
     stop_daemon(&account, &root.0);
     drop(l3);
 }

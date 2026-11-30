@@ -56,6 +56,14 @@ threads-required = "num-cpus"
 filter = 'package(marspot-session) & test(=build_sha_without_repo::a_session_built_without_a_repository_names_the_passed_commit)'
 slow-timeout = { period = "60s", terminate-after = 5 }
 
+# The codex refresh tests start the python stand-in twice, and each of
+# their waits ends only on what the stand-in drew. A few seconds on an
+# idle runner; at background priority python alone took over fifteen
+# seconds to draw, so their limit is six minutes. It still ends a hang.
+[[profile.default.overrides]]
+filter = 'package(marspot) & test(/^plugins::codex::quit_first_l3_tests::/)'
+slow-timeout = { period = "60s", terminate-after = 6 }
+
 # The closed loop's term report, run by hand: 320 two-week runs, a
 # world at a time on a thread each, take two to four minutes in a debug
 # build with the runner to itself.
