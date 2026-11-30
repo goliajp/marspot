@@ -51,7 +51,7 @@ setup() {
   mkdir -p "$S/root/bin" "$S/stubs" "$S/tmp" "$R/bin"
   cp "$ROOT/bin/test-e2e-remote.sh" "$ROOT/bin/_e2e-remote-lib.sh" "$ROOT/bin/_e2e-suites.sh" \
     "$ROOT/bin/_e2e-host-share.sh" "$ROOT/bin/_lock-mark.sh" "$ROOT/bin/_git-sha.sh" \
-    "$ROOT/bin/_e2e-lock-kind.sh" "$ROOT/bin/_e2e-attempt.sh" "$S/root/bin/"
+    "$ROOT/bin/_e2e-lock-kind.sh" "$ROOT/bin/_e2e-attempt.sh" "$ROOT/bin/_e2e-run-group.sh" "$S/root/bin/"
   : >"$S/root/bin/test-first.sh"
   [[ $1 != malformed ]] || echo '# e2e-dock-tiles-max: x' >"$S/root/bin/test-first.sh"
   : >"$S/root/bin/test-second.sh"
@@ -74,6 +74,7 @@ setup() {
   fi
   printf '#!/bin/bash\necho "kill-sandbox held=${STUB_LOCK_HELD:-0} $*" >>"%s/events"\n' "$S" \
     >"$R/bin/kill-sandbox-marspot.sh"
+  printf '#!/bin/bash\necho "lsregister held=${STUB_LOCK_HELD:-0} $*" >>"%s/events"\n' "$S" >"$R/bin/_lsregister.sh"
   # the check finds a record left behind (in "old", nothing); in "snap"
   # the snapshot takes long enough to be stopped in
   local slow="" found='left: record: Foreground pid=1 /tmp/msp-e2e-x/Marspot.app\nclean=1' found_rc=1

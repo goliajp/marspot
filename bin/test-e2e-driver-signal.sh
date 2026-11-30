@@ -10,6 +10,9 @@
 #           (the sync tool and what it started) is stopped.
 #   lockwait: while the suite waits for the host's lock.  No state dir is
 #           left on the far side.
+#   orphan: the script that started the run is killed alone, by its pid.
+#           The run, a group of its own (its id in the local lock), stops
+#           as if told to, and no process of that group is left.
 #
 # A passing suite leaves none of its paths, and what earlier runs of ours
 # left in the far side's /tmp is said as left: lines, other names not,
@@ -85,6 +88,7 @@ check "the suite's sandbox was reaped" grep -qE 'kill-sandbox-marspot.sh --state
 check "the suite was stopped" gone "$(cat "$S/suite.pid")"
 check "the sandbox was cleaned inside the lock" grep -q 'kill-sandbox held=1' "$S/events"
 check "bench-lock let go only after that cleanup" before "$S/events" 'kill-sandbox held=1' 'bench-lock released'
+check "a stopped run still unregisters the sandbox's bundles in the lock" before "$S/events" 'lsregister held=1 drop' 'bench-lock released'
 check "the before snapshot was taken inside the lock" grep -q 'suite-clean snap held=1' "$S/events"
 check "the stopped run skipped the check" bash -c "! grep -q 'suite-clean check' '$S/events'"
 check "the local lock was removed" test ! -e "$LOCK"
@@ -119,6 +123,10 @@ PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" timeout 60 \
 check "exit 1 (got $rc)" test "$rc" -eq 1
 check "the check ran inside the lock, after the cleanup" before "$S/events" 'kill-sandbox held=1' 'suite-clean check held=1'
 check "bench-lock let go only after the check" before "$S/events" 'suite-clean check held=1' 'bench-lock released'
+check "the sandbox's bundles were unregistered inside the lock, after the stop" \
+  before "$S/events" 'kill-sandbox held=1' 'lsregister held=1 drop .*/tmp/msp-e2e-[0-9]*-1$'
+check "and before the check" before "$S/events" 'lsregister held=1 drop' 'suite-clean check held=1'
+check "the check is told what the stop found still running" grep -qE -- '--alive(\\)? [^ ]*/tmp/msp-e2e-[0-9]+-1\.alive' "$S/ssh.log"
 check "what was left is printed" grep -q 'left: record: Foreground pid=1' "$S/driver.log"
 check "the suite failed for it" grep -q 'FAIL: test-first.sh: passed, but left something' "$S/driver.log"
 check "the second suite was never started" bash -c "! grep -q 'test-second.sh' '$S/ssh.log'"
@@ -221,6 +229,31 @@ check "nothing was copied" test ! -e "$S/synced"
 check "no suite was started" bash -c "! grep -q bench-lock '$S/ssh.log'"
 check "the local lock was removed" test ! -e "$LOCK"
 ((failed > before_nc)) && dump noconsole
+
+echo "orphan: the script that started the run is killed by its pid alone"
+before_orphan=$failed
+setup orphan
+S="$T/orphan"
+# a script that runs several steps in a row, killed without stopping
+# what it started
+PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" \
+  bash -c '"$1" test-first.sh test-second.sh >"$2" 2>&1; echo next-step' _ \
+  "$S/root/bin/test-e2e-remote.sh" "$S/driver.log" &
+outer=$!
+for ((i = 0; i < 100; i++)); do [[ -f $S/suite.pid ]] && break; sleep 0.1; done
+pg="$(cat "$LOCK/pgid" 2>/dev/null || true)"
+check "the run wrote down its process group" test -n "$pg"
+check "a group of its own, not the starting script's" test "$pg" != "$(ps -o pgid= -p "$outer" | tr -d ' ')"
+kill -TERM "$outer"
+wait "$outer" 2>/dev/null || true
+for ((i = 0; i < 150; i++)); do pgrep -g "${pg:-0}" >/dev/null || break; sleep 0.1; done
+check "no process of the run's group is left" bash -c "! pgrep -g '${pg:-0}' >/dev/null"
+check "it said why it stopped" grep -q 'the script that started this run went away' "$S/driver.log"
+check "the remote process group was told to stop" grep -q 'kill -TERM -- -.*marspot-e2e-.*\.pgid' "$S/ssh.log"
+check "the suite was stopped" gone "$(cat "$S/suite.pid")"
+check "the second suite was never started" bash -c "! grep -q 'test-second.sh' '$S/ssh.log'"
+check "the local lock was removed" test ! -e "$LOCK"
+((failed > before_orphan)) && dump orphan
 
 if ((failed)); then
   exit 1

@@ -2,7 +2,9 @@
 """_surface-png.py <iosurface id> <out.png>: the pixels of a global
 IOSurface as written, BGRA with alpha ignored, as an RGB PNG.  A
 window's own buffer, for a host whose locked screen gives no picture of
-the window.  Standard library only."""
+the window.  With --stats first, also prints lit=K/M: K of the M pixels
+have a channel above 24 (K == 0 is a black buffer).  Standard library
+only."""
 import ctypes
 import struct
 import sys
@@ -20,6 +22,9 @@ io.IOSurfaceGetBaseAddress.argtypes = [ctypes.c_void_p]
 cf.CFRelease.argtypes = [ctypes.c_void_p]
 READ_ONLY = 1
 
+stats = sys.argv[1:2] == ["--stats"]
+if stats:
+    del sys.argv[1]
 sid, out = int(sys.argv[1]), sys.argv[2]
 s = io.IOSurfaceLookup(sid)
 if not s:
@@ -48,3 +53,7 @@ with open(out, "wb") as f:
     f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
 print("surface %d: %dx%d" % (sid, w, h))
+if stats:
+    lit = sum(1 for y in range(h) for p in range(y * bpr, y * bpr + w * 4, 4)
+              if max(raw[p], raw[p + 1], raw[p + 2]) > 24)
+    print("lit=%d/%d" % (lit, w * h))

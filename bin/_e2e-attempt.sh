@@ -136,3 +136,25 @@ rerun_verdict() {
   note_rerun "$1" "${results[${#results[@]} - 1]}"
   results[${#results[@]} - 1]+="  (solo rerun under bench: the first run was unreadable)"
 }
+
+# not_started SUITE: it never ran, a job of ours holding the lock for
+# MAX_WAIT; not the suite's failure, and no later suite runs either
+not_started() {
+  echo "NOT STARTED: $1: a job of ours held $HOST's lock for ${MAX_WAIT}s; starting no other suite" >&2
+  results+=("NOT STARTED  $1  (a job of ours held $HOST's lock for ${MAX_WAIT}s)")
+  drop_sandbox "$current_sd"
+  not_started=1
+}
+
+# fetch_readings SUITE: a suite that records readings leaves them in the
+# remote tree, which nothing else copies back
+fetch_readings() {
+  local f
+  case $1 in
+    test-awake-cost.sh) f=awake-cost ;;
+    measure-active.sh) f=active ;;
+    *) return 0 ;;
+  esac
+  mkdir -p "$ROOT/bench/results"
+  scp -q "${SSH_CLEANUP[@]}" "${HOST}:${REMOTE_DIR}/bench/results/$f-*.json" "$ROOT/bench/results/" </dev/null || true
+}

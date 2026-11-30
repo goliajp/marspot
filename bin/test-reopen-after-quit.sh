@@ -38,7 +38,8 @@ SHELL_BIN="$ROOT/target/release/marspot-shell"
 SB="$(mktemp -d "$(dev_tmp msp-reopen).XXXXXX")"
 APP="$SB/Marspot.app"
 BID="com.goliajp.marspot.e2e-reopen"
-LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+# shellcheck source=bin/_lsregister.sh
+source "$ROOT/bin/_lsregister.sh"
 ROUNDS="${REOPEN_ROUNDS:-25}"
 
 cleanup() {
