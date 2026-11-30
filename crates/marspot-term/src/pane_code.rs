@@ -2,8 +2,10 @@
 //! for as long as that session exists, never shared by two panes.
 //!
 //! The file `pane-codes` in the state directory holds one
-//! `sid<TAB>code` line per pane.  A line that does not read as that is
-//! skipped, and anything after the second column is ignored.
+//! `sid<TAB>code<TAB>written` line per pane, `written` in seconds since
+//! the epoch (older builds wrote no third column).  A line whose first
+//! two columns do not read is skipped, and anything after the third
+//! column is ignored.
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
@@ -53,8 +55,8 @@ pub fn known(sid: u64) -> Option<u16> {
 }
 
 fn code_in(path: &Path, sid: u64, grace: Duration, live: impl FnOnce() -> Vec<u64>, rand: impl FnOnce() -> u64) -> io::Result<u16> {
-    let known = |rows: &[(u64, u16)]| rows.iter().find(|(s, _)| *s == sid).map(|(_, c)| *c);
-    if let Some(code) = known(&read(path)) {
+    let known = |rows: &[Row]| rows.iter().find(|r| r.0 == sid).map(|r| r.1);
+    if let Some(code) = known(&read_rows(path)) {
         return Ok(code);
     }
     if let Some(dir) = path.parent() {
@@ -63,40 +65,58 @@ fn code_in(path: &Path, sid: u64, grace: Duration, live: impl FnOnce() -> Vec<u6
     // a file of its own: the table is replaced by rename, and a lock
     // on the replaced file would guard nothing
     let _lock = lock_file(&path.with_extension("lock"))?;
-    let mut rows = read(path);
+    let mut rows = read_rows(path);
     if let Some(code) = known(&rows) {
         return Ok(code);
     }
     let settled = fs::metadata(path).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|age| age >= grace));
     if settled {
         let live = live();
-        rows.retain(|(s, _)| live.contains(s));
+        rows.retain(|r| live.contains(&r.0));
     }
-    let used: Vec<u16> = rows.iter().map(|(_, c)| *c).collect();
+    let used: Vec<u16> = rows.iter().map(|r| r.1).collect();
     let code = pick(&used, rand()).ok_or_else(|| io::Error::other("every pane code is taken"))?;
-    rows.push((sid, code));
-    let text: String = rows.iter().map(|(s, c)| format!("{s}\t{c}\n")).collect();
-    let tmp = path.with_extension("tmp");
-    fs::write(&tmp, text)?;
-    fs::rename(&tmp, path)?;
+    rows.push((sid, code, Some(now_secs())));
+    write_rows(path, &rows)?;
     Ok(code)
 }
+
+/// A row: sid, code, and when it was written in seconds since the epoch
+/// (None for a row of an older build, which wrote no time).
+type Row = (u64, u16, Option<u64>);
 
 /// The rows that read as `sid<TAB>code`; of two rows with one sid or
 /// one code, the first.
 fn read(path: &Path) -> Vec<(u64, u16)> {
+    read_rows(path).into_iter().map(|(s, c, _)| (s, c)).collect()
+}
+
+/// [`read`] with each row's time, when its third column has one.
+fn read_rows(path: &Path) -> Vec<Row> {
     let text = fs::read_to_string(path).unwrap_or_default();
-    let mut rows: Vec<(u64, u16)> = Vec::new();
+    let mut rows: Vec<Row> = Vec::new();
     for line in text.lines() {
         let mut cols = line.split('\t');
         let (Some(sid), Some(code)) = (cols.next().and_then(|s| s.parse::<u64>().ok()), cols.next().and_then(|c| c.parse::<u16>().ok())) else {
             continue;
         };
-        if (FIRST..=LAST).contains(&code) && !rows.iter().any(|(s, c)| *s == sid || *c == code) {
-            rows.push((sid, code));
+        if (FIRST..=LAST).contains(&code) && !rows.iter().any(|r| r.0 == sid || r.1 == code) {
+            rows.push((sid, code, cols.next().and_then(|t| t.parse().ok())));
         }
     }
     rows
+}
+
+fn write_rows(path: &Path, rows: &[Row]) -> io::Result<()> {
+    let line = |(s, c, at): &Row| at.map_or_else(|| format!("{s}\t{c}\n"), |t| format!("{s}\t{c}\t{t}\n"));
+    let text: String = rows.iter().map(line).collect();
+    let tmp = path.with_extension("tmp");
+    fs::write(&tmp, text)?;
+    fs::rename(&tmp, path)
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// One of the codes not in `used`, each equally likely for a uniform
@@ -248,7 +268,8 @@ mod tests {
         let first = code_in(&path, 42, PRUNE_GRACE, Vec::new, entropy).unwrap();
         assert!((FIRST..=LAST).contains(&first));
         assert_eq!(code_in(&path, 42, PRUNE_GRACE, Vec::new, entropy).unwrap(), first);
-        assert_eq!(fs::read_to_string(&path).unwrap(), format!("42\t{first}\n"));
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with(&format!("42\t{first}\t")) && text.lines().count() == 1, "{text}");
     }
 
     #[test]
@@ -274,5 +295,7 @@ mod tests {
         let seven = code_in(&path, 7, PRUNE_GRACE, Vec::new, entropy).unwrap();
         assert!((FIRST..=LAST).contains(&seven) && seven != 1234);
         assert_eq!(read(&path), vec![(8, 1234), (7, seven)]);
+        let rows = read_rows(&path);
+        assert_eq!((rows[0].2, rows[1].2.is_some()), (None, true), "an older build's row has no time; a new row has one");
     }
 }
