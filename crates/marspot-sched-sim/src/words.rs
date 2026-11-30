@@ -11,9 +11,16 @@ pub const HOUR: i64 = 3_600;
 /// The longest value kept; ids are 36, model names shorter.
 const VALUE_MAX: usize = 48;
 
-/// Whether `v` may go into the trace as a value.
+/// Whether `v` may go into the trace as a value.  No `/`: no model name
+/// has one, and a value with one may be a path.
 pub fn safe(v: &str) -> bool {
-    !v.is_empty() && v.len() <= VALUE_MAX && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-/+,#".contains(&b))
+    !v.is_empty() && v.len() <= VALUE_MAX && v.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-+,#".contains(&b))
+}
+
+/// A value the source writes as `a/b` (a hit ratio, a usage window), as
+/// `a:b`; a second `/` still keeps it out.
+pub fn ratio(v: &str) -> String {
+    v.replacen('/', ":", 1)
 }
 
 /// `k=v` words of a detail; a word without `=` is skipped.

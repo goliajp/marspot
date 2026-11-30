@@ -2,7 +2,8 @@
 //!
 //! Each kind keeps only the keys listed for it; a working directory
 //! becomes a project number; `used` lines are summed into five-minute
-//! cells and priced in points with the shell's own table; renewals are
+//! cells (of the replies' own times when the line names its `cell`) and
+//! priced in points with the shell's own table; renewals are
 //! read off the jumps of each account's `week_renews` and
 //! `fable_renews`.
 
@@ -12,7 +13,7 @@ use std::path::Path;
 use marspot_agent::types::Tokens;
 
 use crate::projects::Projects;
-use crate::words::{Line, Trace, get, unword};
+use crate::words::{Line, Trace, get, ratio, unword};
 
 /// One line of an event log: `at agent sid kind profile class detail`.
 pub struct Event<'a> {
@@ -92,7 +93,7 @@ impl Fold {
             "moved" => base("move").kv("by", "rule").keep(e.detail, &["from", "why"]),
             "switch" => base("move").kv("by", "exec").keep(e.detail, &["to"]),
             "refused" => base("refused").kv("src", "log").keep(e.detail, &["at", "how"]),
-            "switch_cost" => base("switch_cost").keep(e.detail, &["ctx", "rw", "rw1h", "regen", "hit"]),
+            "switch_cost" => base("switch_cost").keep(e.detail, &["ctx", "rw", "rw1h", "regen"]).kv("hit", ratio(get(e.detail, "hit").unwrap_or(""))),
             "compacted" => base("compacted").keep(e.detail, &["before", "after", "trigger"]),
             "expiry" => base("expiry").keep(e.detail, &["why", "week_left", "fable_lapsed", "plain_in_phi"]),
             _ => return,
@@ -101,7 +102,10 @@ impl Fold {
     }
 
     fn used(&mut self, e: &Event<'_>) {
-        let cell = e.at - e.at.rem_euclid(CELL);
+        // a newer line names the cell of its replies' own times; an older
+        // one is put in the cell it was written in
+        let at = get(e.detail, "cell").and_then(|v| v.parse::<i64>().ok()).unwrap_or(e.at);
+        let cell = at - at.rem_euclid(CELL);
         let n = |k: &str| get(e.detail, k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
         let (add, class) = if e.agent == "claude" {
             match claude_points(e.detail) {

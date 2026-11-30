@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1063"  # the state map lists what sched-sim collect keeps outside the state root
-core    = "0.12.844"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback
-session = "0.11.507"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback (not used by session)
+shell   = "0.7.1067"  # a test: focus time stops when the core says keys go to no pane
+core    = "0.12.846"  # a test: the shell's Focus(false) takes the keyboard from every pane
+session = "0.11.508"  # marspot-term lists MARSPOT_ATTEND for shell image execs (not used by session)

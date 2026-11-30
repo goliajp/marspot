@@ -13,19 +13,25 @@ fn push(d: u32) {
 
 #[test]
 fn exec_hooks_run_in_registration_order_and_again_when_the_exec_fails() {
-    register(ExecHook { name: "test-first", before: || push(1), failed: Some(|| push(3)) });
-    register(ExecHook { name: "test-second", before: || push(2), failed: None });
+    register(ExecHook { name: "test-first", before: || push(1), failed: Some(|| push(3)), carry: None });
+    let carry: fn(&mut std::process::Command) = |c| {
+        c.env("MARSPOT_RESTORE_FRAME", "1,2,3,4");
+    };
+    register(ExecHook { name: "test-second", before: || push(2), failed: None, carry: Some(carry) });
     // registered again: replaced in place, not moved to the end
-    register(ExecHook { name: "test-first", before: || push(1), failed: Some(|| push(4)) });
+    register(ExecHook { name: "test-first", before: || push(1), failed: Some(|| push(4)), carry: None });
     let names = names();
     let at = |n| names.iter().position(|x| *x == n).unwrap();
     assert!(at("test-first") < at("test-second"), "{names:?}");
     assert_eq!(names.iter().filter(|n| **n == "test-first").count(), 1);
 
     // a real exec, of a file that is not there: it returns
-    let err = exec_prepared(ExecKind::ShellUpdate, &mut std::process::Command::new("/nonexistent/marspot-shell"));
+    let mut cmd = std::process::Command::new("/nonexistent/marspot-shell");
+    let err = exec_prepared(ExecKind::ShellUpdate, &mut cmd);
     assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
     assert_eq!(*TRACE.lock().unwrap(), [1, 2, 4], "before hooks in order, then the failed one");
+    let env = |k: &str| cmd.get_envs().find(|(n, _)| *n == k).map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()));
+    assert_eq!(env("MARSPOT_RESTORE_FRAME"), Some(Some("1,2,3,4".into())), "what a hook hands over is on the command");
 }
 
 /// Shell sources outside tests, with their paths relative to the shell's

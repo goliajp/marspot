@@ -57,3 +57,21 @@ fn the_keyboard_pane_follows_the_key_window_and_the_app_focus() {
     app.notify_pane_focus_changes();
     assert_eq!(keyboard_frames(&mut app), vec![None], "keys go to no pane while the app is not active");
 }
+
+/// The shell's `Focus(false)`, sent when the key window resigns (and so
+/// when the app resigns active), takes the keyboard from every pane:
+/// the shell counts a pane's focus time only while it has the keys.
+#[test]
+fn the_shells_focus_frame_takes_the_keyboard_from_every_pane_and_gives_it_back() {
+    let sb = Sandbox::new();
+    let mut app = app_in(sb.dir(), vec![win(1, vec![Pane::new_vacant(11, 60, 16)])]);
+    app.app_focus(true);
+    app.notify_pane_focus_changes();
+    assert_eq!(keyboard_frames(&mut app), vec![Some(11)]);
+    app.app_focus(false);
+    app.notify_pane_focus_changes();
+    assert_eq!(keyboard_frames(&mut app), vec![None], "the app resigned active");
+    app.app_focus(true);
+    app.notify_pane_focus_changes();
+    assert_eq!(keyboard_frames(&mut app), vec![Some(11)], "it came back");
+}

@@ -12,6 +12,7 @@
 mod codex;
 mod collect;
 mod events;
+mod gate;
 mod panes;
 mod projects;
 mod raw;

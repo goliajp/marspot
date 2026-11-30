@@ -5,7 +5,8 @@
 //! its own day, a file that is not one day's (the month of fleet hours,
 //! the credit lots) under the day it was copied.  A copy is taken again
 //! while the source is longer, since a day's file grows until the day
-//! ends.  The state directory is only read.
+//! ends.  The state directory is only read.  A day the cap deleted is
+//! not copied again: `deleted-through` names the newest such day.
 
 use std::fs;
 use std::io;
@@ -60,14 +61,24 @@ fn listed(dir: &Path) -> Vec<PathBuf> {
     v
 }
 
+/// Names the newest day the cap deleted: a day at or before it is not
+/// copied again while the app still keeps it.
+const HORIZON: &str = "deleted-through";
+
+fn horizon(out: &Path) -> Option<String> {
+    let d = fs::read_to_string(out.join(HORIZON)).ok()?.trim().to_string();
+    (d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit())).then_some(d)
+}
+
 /// Copy what is new in `state` under `out/raw`, `now` naming the day of
 /// the files that are not one day's.
 pub fn copy(state: &Path, out: &Path, now: i64) -> io::Result<Copied> {
     let raw = out.join("raw");
     let mut got = Copied::default();
+    let gone = horizon(out);
     for dir in DAY_DIRS {
         for src in listed(&state.join(dir)) {
-            if let Some(day) = day_name(&src) {
+            if let Some(day) = day_name(&src).filter(|d| gone.as_ref().is_none_or(|g| d > g)) {
                 copy_if_longer(&src, &raw.join(&day).join(dir).join(format!("{day}.tsv")), &mut got)?;
             }
         }
@@ -129,6 +140,9 @@ pub fn bound(out: &Path, cap: u64) -> io::Result<Vec<String>> {
             total -= n;
         }
         gone.push(day);
+    }
+    if let Some(last) = gone.last().filter(|d| horizon(out).is_none_or(|h| *d > &h)) {
+        fs::write(out.join(HORIZON), format!("{last}\n"))?;
     }
     Ok(gone)
 }

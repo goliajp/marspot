@@ -122,8 +122,9 @@ const REDRAW_INTERVAL_MS: u64 = 1_000;
 
 fn main() {
     resident::mark_image_start();
-    // SAFETY: no thread yet; before this image opens anything
+    // SAFETY: no thread yet; before this image opens anything or starts a child
     let arrival = unsafe { marspot_term::exec_contract::arrive() };
+    unsafe { pane_control::attend::adopt() };
     // the child that checks the registration: one event and out
     if std::env::args().nth(1).as_deref() == Some(apple_events::CHECK_ARG) {
         std::process::exit(apple_events::check_main(std::env::args().nth(2).as_deref()));
@@ -155,7 +156,6 @@ fn main() {
     // `println!` to a closed pipe (`marspot-shell --status | head`) exits by the EPIPE
     // convention instead of panicking: SIG_DFL for SIGPIPE terminates the process.
     unsafe { libc::signal(libc::SIGPIPE, libc::SIG_DFL) };
-
     // component="shell" in the shared marspot.log; idempotent across self-exec restarts
     marspot::logx::init("shell");
     marspot_term::signals::log_fatal_senders("L1_SIGNAL");
