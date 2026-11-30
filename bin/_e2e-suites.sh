@@ -38,6 +38,7 @@ DEFAULT_SUITES=(
   test-quit-after-update.sh
   test-quit-right-after-update.sh
   test-cc-profile-switch.sh
+  test-kept-identity.sh
   test-codex-profile-switch.sh
   test-codex-refresh.sh
   test-codex-refresh-real.sh
