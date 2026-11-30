@@ -1,0 +1,23 @@
+[package]
+name = "marspot-sched-sim"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# A development tool, not part of the app: it reads this machine's
+# scheduler facts and agent records and writes a trace of times and
+# counts for the scheduler simulation.  Reads local files only.
+
+[[bin]]
+name = "sched-sim"
+path = "src/main.rs"
+
+[dependencies]
+marspot-agent = { path = "../marspot-agent" }
+marspot-adapters = { path = "../marspot-adapters" }
+marspot-json = { path = "../marspot-json" }
+marspot-sort = { path = "../marspot-sort" }
+
+[lints]
+workspace = true
