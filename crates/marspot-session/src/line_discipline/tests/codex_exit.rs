@@ -19,6 +19,10 @@ fn quit_after(first: &str, hold: &str) -> String {
 /// The three lines on three rows from column 0, and the prompt after.
 fn farewell_stacked(s: &mut LocalSession, line: &str) -> bool {
     s.write(format!("{line}\r").as_bytes()).unwrap();
+    farewell_seen_stacked(s)
+}
+
+fn farewell_seen_stacked(s: &mut LocalSession) -> bool {
     assert!(
         pump_until(s, |s| rows(s).iter().any(|r| r.contains("bye3")) && at_prompt(s)),
         "the program quit and the prompt came back:\n{}",
@@ -54,16 +58,22 @@ fn a_program_started_after_a_kill_prints_its_farewell_stacked() {
 /// While output processing is owed after a failed raw-mode program, the
 /// next program is handed settings without it (it clears `OPOST` itself
 /// here, standing for a damaged copy reaching it) and the session is too
-/// busy to look before it went raw: it puts those settings back,
+/// busy to look before it saved them and went raw: it puts them back,
 /// canonical but unprocessed, and what it prints then is put right as
 /// read.
 #[test]
 fn a_program_handed_unprocessed_settings_while_they_are_owed_prints_its_farewell_stacked() {
     let _env = test_pane_env("/bin/zsh");
     let mut s = shell_holding_the_raw_settings(0xF2);
-    s.enter_stalls(Some(Duration::from_millis(150)));
-    let ok = farewell_stacked(&mut s, &quit_after("stty -opost;", "0.5"));
-    s.enter_stalls(None);
+    // no look until it has saved its settings and drawn, however long a
+    // loaded runner takes to get there: a look between its `stty -opost`
+    // and its save puts the owed flags back and it saves processed ones
+    s.enter_blind(Some(Duration::from_secs(10)));
+    s.write(format!("{}\r", quit_after("stty -opost;", "0.5")).as_bytes()).unwrap();
+    let drawn = pump_until(&mut s, |s| rows(s).iter().any(|r| r.trim() == "TUI"));
+    s.enter_blind(None);
+    assert!(drawn, "it drew:\n{}", screen(&s));
+    let ok = farewell_seen_stacked(&mut s);
     assert!(handed_raw(&s), "it put back settings without output processing:\n{}", screen(&s));
     assert!(ok, "stacked, repairs {:?}:\n{}", s.line_repairs(), screen(&s));
 }
