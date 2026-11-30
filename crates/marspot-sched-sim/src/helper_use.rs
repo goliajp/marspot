@@ -4,11 +4,15 @@
 //! its use belongs on the trace like a pane's.  The shell's `used` lines
 //! of a helper pane miss replies (a pane in a busy project loses its
 //! transcript from the shell's view), so a helper's use is taken whole
-//! from the records, priced as the collector prices every reply, and put
-//! on the account the helper was started on.  A helper's session is the
-//! one its pane's `bound` line names; an older line names none, and then
-//! the helper's session is the one no pane claims whose replies all fall
-//! inside the helper's life and whose first comes soon after its start.
+//! from the records and priced as the collector prices every reply.  A
+//! helper's life is split at each `account_changed` line (the scheduler
+//! moved it), and each reply goes on the account of the part of its life
+//! it falls in.  A helper's session is the one its pane's `bound` line
+//! names; an older line names none, and then the helper's session is the
+//! one no pane claims whose replies all fall inside the helper's life and
+//! whose first comes soon after its start.  `conversation_changed` names
+//! the parent's conversation, not the helper's, so it does not say which
+//! session is the helper's.
 
 use std::collections::BTreeSet;
 
@@ -26,9 +30,19 @@ const AFTER_STOP: i64 = 120;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Helper {
     pub id: String,
-    pub acct: String,
+    /// The account from each moment on: the one it was started on first,
+    /// then one per account change, in time order.
+    pub accts: Vec<(i64, String)>,
     pub start: i64,
     pub stop: Option<i64>,
+}
+
+impl Helper {
+    /// The account it was on at `t`; a reply before its start is the
+    /// first account's.
+    pub fn acct_at(&self, t: i64) -> &str {
+        self.accts.iter().rfind(|(from, _)| *from <= t).unwrap_or(&self.accts[0]).1.as_str()
+    }
 }
 
 /// The Claude helpers started at or after `from` in one events log.
@@ -36,13 +50,16 @@ pub fn helpers(text: &str, from: i64, out: &mut Vec<Helper>) {
     for f in text.lines().map(|l| l.split('\t').collect::<Vec<_>>()) {
         let (Some(t), Some(id), Some(ev)) = (f.first().and_then(|s| s.parse::<i64>().ok()).map(|ms| ms / 1000), f.get(2), f.get(3)) else { continue };
         let kv = |k: &str| f.iter().find_map(|w| w.strip_prefix(k)?.strip_prefix('=')).unwrap_or("");
-        match *ev {
-            "started" if t >= from && kv("agent") == "claude" => out.push(Helper { id: id.to_string(), acct: kv("account").to_string(), start: t, stop: None }),
-            "stopped" => {
-                if let Some(h) = out.iter_mut().rfind(|h| h.id == *id && h.stop.is_none()) {
-                    h.stop = Some(t);
-                }
+        if *ev == "started" {
+            if t >= from && kv("agent") == "claude" {
+                out.push(Helper { id: id.to_string(), accts: vec![(t, kv("account").to_string())], start: t, stop: None });
             }
+            continue;
+        }
+        let Some(h) = out.iter_mut().rfind(|h| h.id == *id && h.stop.is_none()) else { continue };
+        match *ev {
+            "account_changed" => h.accts.push((t, kv("account").to_string())),
+            "stopped" => h.stop = Some(t),
             _ => {}
         }
     }
@@ -51,8 +68,8 @@ pub fn helpers(text: &str, from: i64, out: &mut Vec<Helper>) {
 /// What was found: each helper's sessions, and what no one claims.
 #[derive(Debug, Default, PartialEq)]
 pub struct Found {
-    /// (helper id, account, session), by the bound line or by time.
-    pub sessions: Vec<(String, String, String)>,
+    /// (index of the helper, session), by the bound line or by time.
+    pub sessions: Vec<(usize, String)>,
     pub by_bound: usize,
     pub by_time: usize,
     /// Sessions with replies that no pane and no helper claims, and
@@ -68,9 +85,9 @@ pub struct Found {
 pub fn find(helpers: &[Helper], bound: &BTreeSet<(String, String)>, replies: &Replies, points: impl Fn(&str) -> f64) -> Found {
     let mut f = Found::default();
     let claimed: BTreeSet<&str> = bound.iter().map(|(_, s)| s.as_str()).collect();
-    for h in helpers {
+    for (i, h) in helpers.iter().enumerate() {
         for (_, s) in bound.iter().filter(|(sid, _)| *sid == h.id) {
-            f.sessions.push((h.id.clone(), h.acct.clone(), s.clone()));
+            f.sessions.push((i, s.clone()));
             f.by_bound += 1;
         }
     }
@@ -79,10 +96,10 @@ pub fn find(helpers: &[Helper], bound: &BTreeSet<(String, String)>, replies: &Re
             continue;
         }
         let (a, b) = (rs[0].0, rs[rs.len() - 1].0);
-        let fits = |h: &&Helper| !bound.iter().any(|(sid, _)| *sid == h.id) && a >= h.start && a - h.start <= FIRST_WITHIN && h.stop.is_none_or(|s| b <= s + AFTER_STOP);
-        match helpers.iter().filter(fits).min_by_key(|h| a - h.start) {
-            Some(h) => {
-                f.sessions.push((h.id.clone(), h.acct.clone(), session.clone()));
+        let fits = |(_, h): &(usize, &Helper)| !bound.iter().any(|(sid, _)| *sid == h.id) && a >= h.start && a - h.start <= FIRST_WITHIN && h.stop.is_none_or(|s| b <= s + AFTER_STOP);
+        match helpers.iter().enumerate().filter(fits).min_by_key(|(_, h)| a - h.start) {
+            Some((i, _)) => {
+                f.sessions.push((i, session.clone()));
                 f.by_time += 1;
             }
             None => {
@@ -95,20 +112,23 @@ pub fn find(helpers: &[Helper], bound: &BTreeSet<(String, String)>, replies: &Re
 }
 
 /// Replaces the log's Claude cells of every helper with cells of its
-/// sessions' replies, priced by `price` (points, and whether Fable).
-pub fn replace(cells: &mut Cells, found: &mut Found, replies: &Replies, price: impl Fn(&str, &marspot_agent::types::Tokens) -> (f64, bool)) {
-    let ids: BTreeSet<String> = found.sessions.iter().map(|(id, _, _)| id.clone()).collect();
+/// sessions' replies, priced by `price` (points, and whether Fable), each
+/// on the account the helper was on when the reply came.
+pub fn replace(cells: &mut Cells, found: &mut Found, helpers: &[Helper], replies: &Replies, price: impl Fn(&str, &marspot_agent::types::Tokens) -> (f64, bool)) {
+    let ids: BTreeSet<&str> = found.sessions.iter().map(|(i, _)| helpers[*i].id.as_str()).collect();
     cells.retain(|(agent, sid, ..), v| {
-        let theirs = agent == "claude" && ids.contains(sid);
+        let theirs = agent == "claude" && ids.contains(sid.as_str());
         found.log_pts += if theirs { v[0] } else { 0.0 };
         !theirs
     });
-    for (id, acct, session) in &found.sessions {
+    for (i, session) in &found.sessions {
+        let h = &helpers[*i];
         for (at, model, t) in replies.get(session).into_iter().flatten() {
             let (pts, fable) = price(model.as_str(), t);
+            let acct = h.acct_at(*at).to_string();
             let class = if fable { "fable" } else { "other" };
             found.records_pts += pts;
-            cells.entry(("claude".into(), id.clone(), acct.clone(), class.into(), at - at.rem_euclid(CELL))).or_default()[0] += pts;
+            cells.entry(("claude".into(), h.id.clone(), acct, class.into(), at - at.rem_euclid(CELL))).or_default()[0] += pts;
         }
     }
 }
@@ -128,7 +148,7 @@ pub fn apply(state: &std::path::Path, from: i64, bound: &BTreeSet<(String, Strin
     helpers(&std::fs::read_to_string(&log).unwrap_or_default(), from, &mut hs);
     let points = |s: &str| replies.get(s).into_iter().flatten().map(|(_, m, t)| price(m.as_str(), t).0).sum();
     let mut found = find(&hs, bound, replies, points);
-    replace(cells, &mut found, replies, price);
+    replace(cells, &mut found, &hs, replies, price);
     found
 }
 
