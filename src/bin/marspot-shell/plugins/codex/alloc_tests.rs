@@ -239,3 +239,25 @@ fn a_reset_left_before_its_end_adds_to_the_account() {
     assert!((before.r - 0.7).abs() < 1e-9 && (with.r - 1.1).abs() < 1e-9, "{with:?}");
     assert!((with.t - (10.0 + 168.0)).abs() < 1e-9, "the week moves to a week after the use");
 }
+
+/// The bound line names the session the rollout is of, a restart does
+/// not name it again, and a pane's use names the model its rollout
+/// last named.
+#[test]
+fn codex_alloc_bound_names_the_session_and_used_the_model() {
+    let w = world("session");
+    let mut a = CodexAlloc::new(w.dir.clone());
+    a.observe(&snap(&w, NOW, false));
+    let bound = rows(&w.dir, "bound");
+    assert_eq!(bound.len(), 1);
+    assert_eq!(bound[0].last().unwrap(), &format!("session={THREAD}"));
+    let ctx = format!(r#"{{"timestamp":"{}","type":"turn_context","payload":{{"model":"gpt-test-codex"}}}}"#, iso(NOW + 1));
+    append(&w.rollout, &[ctx, tokens_line(NOW + 2, 10.0, NOW + 40 * H)]);
+    a.observe(&snap(&w, NOW + 400, false));
+    let used = rows(&w.dir, "used");
+    assert!(used.last().is_some_and(|r| r.last().unwrap().starts_with("model=gpt-test-codex in=")), "{used:?}");
+    let mut again = CodexAlloc::new(w.dir.clone());
+    again.observe(&snap(&w, NOW + 402, false));
+    assert!(rows(&w.dir, "session").is_empty(), "the session read back is no news");
+    assert_eq!(rows(&w.dir, "bound").len(), 1);
+}

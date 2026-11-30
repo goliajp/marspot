@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1058"  # a pane's bound line names its session and working directory
+shell   = "0.7.1059"  # codex events name the session on each account and the model used
 core    = "0.12.844"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback
 session = "0.11.507"  # marspot-term: settings carry sched.ladder_max and sched.gate_rollback (not used by session)
