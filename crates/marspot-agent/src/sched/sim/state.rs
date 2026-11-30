@@ -119,6 +119,9 @@ pub struct State {
     pub ended: Vec<usize>,
     /// The accounts have been read at least once.
     pub read_once: bool,
+    /// The moves of the last day that count against the fleet's day, as
+    /// the shell counts them (`drive::clock::counts_today`).
+    pub day_moves: Vec<i64>,
     by_sid: BTreeMap<u64, usize>,
 }
 
@@ -157,7 +160,7 @@ impl State {
             .collect();
         let renewals = s.windowed.iter().map(|a| a.renew.iter().skip(1).rev().copied().collect()).collect();
         let by_sid = s.panes.iter().enumerate().map(|(k, p)| (p.sid, k)).collect();
-        State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0, live: Vec::new(), ended: Vec::new(), read_once: false, by_sid }
+        State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0, live: Vec::new(), ended: Vec::new(), read_once: false, day_moves: Vec::new(), by_sid }
     }
 
     /// The pane numbered `sid`, by index.

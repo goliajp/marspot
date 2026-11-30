@@ -11,6 +11,7 @@
 use super::{Allocation, WEEK_S};
 use super::super::allocation_events::{Event, Tail};
 use crate::plugins::allocation::replay::Why;
+use marspot_agent::sched::drive::clock;
 
 /// The span the hourly band counts over.
 const HOUR_S: i64 = 3600;
@@ -29,7 +30,7 @@ impl Allocation {
         if matches!(why, Why::Plan | Why::Rescue | Why::UOut | Why::Waste) {
             self.band_moves.push_back(at);
         }
-        if why == Why::Waste {
+        if clock::counts_today(why) {
             self.day_moves.push_back(at);
         }
         if why.resting()

@@ -95,7 +95,7 @@ impl Driver {
             Kind::Planner => {
                 let panes = || obs::window_panes(st).map(|k| &st.panes[k]);
                 let moves = panes().flat_map(|p| p.rest_moves.iter().chain(&p.planned).copied());
-                let fleet = panes().flat_map(|p| p.planned.iter().copied());
+                let fleet = st.day_moves.iter().copied();
                 let flip = clock::next_flip(now, moves, fleet, [], Some(self.seen.feed.at));
                 self.planner.due().into_iter().chain(flip).min()
             }

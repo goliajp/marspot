@@ -16,6 +16,7 @@ mod accounts;
 use crate::quota::Class;
 use crate::quota::replay::Why;
 use crate::quota::speed::default_rate;
+use crate::sched::drive::clock;
 
 /// The dense driver's tick, and the grid a sparse wake is rounded up to.
 pub const TICK_S: i64 = 2;
@@ -257,6 +258,11 @@ impl Run<'_> {
         p.on = to;
         p.bound_at = Some(t);
         p.notice = None;
+        if clock::counts_today(why) {
+            self.st.day_moves.retain(|at| clock::within(t, *at, clock::DAY_S));
+            self.st.day_moves.push(t);
+        }
+        let p = &mut self.st.panes[k];
         match why {
             Why::Plan => p.planned.push(t),
             Why::Out => {}

@@ -15,6 +15,13 @@ pub const ATTENDED_S: i64 = 3600;
 /// A feed older than this is stale, seconds.
 pub const STALE_FEED_S: i64 = 15 * 60;
 
+/// A move made for `why` counts against the fleet's switches of the day:
+/// only today's rule's move of a resting pane for waste; planned switches
+/// and moves a refusal forced do not.
+pub fn counts_today(why: crate::quota::replay::Why) -> bool {
+    why == crate::quota::replay::Why::Waste
+}
+
 /// The moment `at` counts inside a window of `span` seconds at `now`.
 pub fn within(now: i64, at: i64, span: i64) -> bool {
     now - at < span

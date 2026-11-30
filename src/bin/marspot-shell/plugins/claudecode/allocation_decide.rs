@@ -14,7 +14,7 @@ use crate::plugins::allocation::replay::{Inputs, Why};
 use crate::plugins::allocation::speed::default_rate;
 use crate::plugins::allocation::{KAPPA_FABLE, shortage};
 use marspot::agent::AgentKind;
-use marspot_agent::sched::drive::today;
+use marspot_agent::sched::drive::{clock, today};
 
 /// A feed older than this stops plan-following moves.
 pub(super) const STALE_FEED_S: i64 = marspot_agent::sched::drive::clock::STALE_FEED_S;
@@ -69,7 +69,7 @@ pub(super) fn decide(a: &mut Allocation, snap: &Snapshot, log: &mut Vec<(&'stati
             && why.resting()
         {
             // live, the budget counts it before its `moved` line is read
-            if a.live && why == Why::Waste {
+            if a.live && clock::counts_today(why) {
                 a.day_pending.entry(sid).or_insert(now);
             }
             s.view.rest.insert(sid, (t, why, inputs));
