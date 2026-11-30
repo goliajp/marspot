@@ -15,7 +15,9 @@ members = ["crates/marspot-term", "crates/marspot-session", "crates/marspot-link
 # (nothing depends on it) — so iterating on L3 with `cargo build` runs a
 # stale session binary. List every member + the root so bare cargo
 # commands cover the whole workspace; scripts still pass --workspace.
-default-members = [".", "crates/marspot-term", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-sched-sim", "crates/ui/core"]
+# marspot-sched-sim is left out: it turns on marspot-agent's `sim`
+# feature, which a build that selects it unifies into the app's binaries.
+default-members = [".", "crates/marspot-term", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-agent", "crates/marspot-adapters", "crates/ui/core"]
 
 # Clippy's bar, written down rather than argued about.
 #

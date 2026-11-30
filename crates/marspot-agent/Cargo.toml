@@ -19,5 +19,10 @@ marspot-json = { path = "../marspot-json" }
 # comparison closure; std-only.
 marspot-sort = { path = "../marspot-sort" }
 
+[features]
+# the scheduler simulator (`sched::sim`), for the development tool and
+# the tests; the app's binaries build without it.
+sim = []
+
 [lints]
 workspace = true

@@ -15,7 +15,7 @@ PROFILE="${NOTARY_PROFILE:-marspot}"
 IDENTITY="${CODESIGN_IDENTITY:-Developer ID Application: GOLIA K.K. (KF79DRC524)}"
 
 echo "==> building release"
-( cd "$ROOT" && cargo build --release --workspace --bins 2>&1 | tail -2 )
+( cd "$ROOT" && cargo build --release --workspace --exclude marspot-sched-sim --bins 2>&1 | tail -2 )
 
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT

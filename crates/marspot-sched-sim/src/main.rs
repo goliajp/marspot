@@ -1,5 +1,7 @@
 //! `sched-sim`: the scheduler simulation's tools.
 //!
+//! `sched-sim run …` runs one policy against one world or trace (`run`).
+//!
 //! `sched-sim collect --out <dir> [--state <dir>] [--claude <dir>]…
 //! [--codex <dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]`
 //!
@@ -18,6 +20,7 @@ mod projects;
 mod raw;
 mod reconcile;
 mod records;
+mod run;
 mod side;
 mod summary;
 mod words;
@@ -29,6 +32,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const CAP_MB: u64 = 200;
 
 fn usage() -> ! {
+    eprintln!("usage: sched-sim run --policy today|planner (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--dense]");
     eprintln!("usage: sched-sim collect --out <dir> [--state <dir>] [--claude <projects dir>]... [--codex <sessions dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]");
     std::process::exit(2)
 }
@@ -71,6 +75,16 @@ fn config(args: &[String]) -> collect::Config {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("run") {
+        match run::parse(&args[1..]).and_then(|a| run::run(&a)) {
+            Ok(s) => print!("{s}"),
+            Err(e) => {
+                eprintln!("sched-sim run: {e}");
+                std::process::exit(2);
+            }
+        }
+        return;
+    }
     if args.first().map(String::as_str) != Some("collect") {
         usage();
     }

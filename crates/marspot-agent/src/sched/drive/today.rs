@@ -9,7 +9,7 @@
 use crate::quota::choose::{HELPER_LAST_H, MUST_LAST_H, Mover, loads_split};
 use crate::quota::plan::{Plan, plan};
 use crate::quota::replay::{Inputs, Kind, Rule, Why};
-use crate::quota::rest::{RESTRICTED_USER, is_keeper};
+use crate::quota::rest::{BAND_COOLDOWN_H, NO_RETURN_H, RESTRICTED_USER, is_keeper};
 use crate::quota::{Class, KAPPA_FABLE, Load, Quant};
 
 use super::{Actions, Obs, Policy};
@@ -166,6 +166,8 @@ pub struct Today {
     /// last hour, unix seconds.
     pub day: Vec<i64>,
     pub band: Vec<i64>,
+    /// The next moment a limit the last pass met runs out.
+    next: Option<i64>,
 }
 
 impl Today {
@@ -174,6 +176,19 @@ impl Today {
     pub fn age(&mut self, now: i64) {
         self.day.retain(|t| now - t < DAY_S);
         self.band.retain(|t| now - t < HOUR_S);
+    }
+}
+
+impl Today {
+    fn limits_end(&self, s: &Scene, now: i64) -> Option<i64> {
+        let cool = (BAND_COOLDOWN_H * 3600.0) as i64;
+        let back = (NO_RETURN_H * 3600.0) as i64;
+        let panes = s.panes.iter().filter(|x| x.resting && !x.out).flat_map(|x| {
+            let week = x.rest_moves.iter().filter(|at| now - **at < WEEK_S).map(|at| at + WEEK_S);
+            x.bound_at.map(|t| t + cool).into_iter().chain(x.left.map(|l| l.1 + back)).chain(week)
+        });
+        let counts = self.day.iter().map(|t| t + DAY_S).chain(self.band.iter().map(|t| t + HOUR_S));
+        panes.chain(counts).filter(|t| *t > now).min()
     }
 }
 
@@ -194,11 +209,13 @@ impl Policy for Today {
             }
             out.moves.push((s.panes[i].sid, to, why));
         }
+        self.next = self.limits_end(&s, obs.now);
     }
 
-    /// Today's rule acts only on what a pass is handed: a pane at rest
-    /// or refused.
+    /// Between passes nothing today's rule reads moves but the clock: a
+    /// pane's cooldown after a move, its ban on going back, and the moves
+    /// counted in the day, the hour and the week run out at known moments.
     fn due(&self) -> Option<i64> {
-        None
+        self.next
     }
 }
