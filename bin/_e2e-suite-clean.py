@@ -88,7 +88,7 @@ def state(d):
         c["fg"] = sum(r["type"] == "Foreground" for r in recs)
         # the regular apps running: a tile the Dock kept after its app went is not among
         # them, and is told by the Dock probe's index (_e2e_dock.probe_check)
-        c["fg_set"] = sorted(r["bundle"] or (r["paths"] or [r["name"]])[0] for r in recs if r["type"] == "Foreground")
+        c["fg_set"] = sorted(fg.ident(r) for r in recs if r["type"] == "Foreground")
     for k, n in (("persistent", "persistent.txt"), ("recent", "recent.txt")):
         t = read(d, n)
         if t is None:
@@ -165,7 +165,7 @@ def self_cmd(text, me):
 
 def snap(d, me):
     c, recs, why = state(d)
-    out = ["fg=%d" % c["fg"], "fg_set=" + json.dumps(c["fg_set"])] if "fg" in c else []
+    out = fg.snap(recs) if "fg" in c else []
     for k in ("persistent", "recent"):
         if k in c:
             out += ["%s=%d" % (k, len(c[k])), "%s_entries=%s" % (k, json.dumps(c[k]))]

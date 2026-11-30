@@ -9,8 +9,9 @@
 # up under launchd is never another job's: in a shared window it is not read,
 # like an app with no path listed, an unread tree or an unknown window.
 # An app gone during the suite was running before it started, so it is under no
-# process of the suite: only its name (bundle id, else path) can make it ours.
-# One not ours is someone else's quitting, in any window, and only shown as info.
+# process of the suite: only its name (bundle id, else path) or a path the before
+# snapshot listed for that name (fg_paths) can make it ours.  One not ours is
+# someone else's quitting, in any window, and only shown as info.
 import collections, json
 
 
@@ -34,6 +35,18 @@ def in_tree(pid, root, up):
     return False
 
 
+def ident(r):
+    return r["bundle"] or (r["paths"] or [r["name"]])[0]
+
+
+def snap(recs):
+    """the before snapshot's lines of the regular apps: how many, their names, each name's paths"""
+    fg, paths = [r for r in recs if r["type"] == "Foreground"], {}
+    for r in fg:
+        paths.setdefault(ident(r), []).extend(r["paths"])
+    return ["fg=%d" % len(fg), "fg_set=" + json.dumps(sorted(map(ident, fg))), "fg_paths=" + json.dumps(paths, sort_keys=True)]
+
+
 def system(r):
     return any(p.startswith(("/System/", "/private/System/")) for p in r["paths"]) or (r["bundle"] or "").startswith("com.apple.")
 
@@ -52,7 +65,7 @@ def check(b, c, recs, ps, me, mine, kind, left, wide, unread):
     fg = [r for r in recs or [] if r["type"] == "Foreground"]
     kept = []
     for i in added:
-        r = next((r for r in fg if (r["bundle"] or (r["paths"] or [r["name"]])[0]) == i), None)
+        r = next((r for r in fg if ident(r) == i), None)
         path = r["paths"][0] if r and r["paths"] else None
         if kind == "alone" or (r and any(mine(p) for p in r["paths"] + [r["bundle"]])) \
                 or (r and up is not None and in_tree(r["pid"], me, up)):
@@ -67,7 +80,8 @@ def check(b, c, recs, ps, me, mine, kind, left, wide, unread):
             unread.append("foreground system app added in a shared window, not told apart from ours: %s %s" % (i, path))
         else:
             wide.append("foreign app %s %s" % (i, path))
-    lost = [i for i in gone if mine(i)]
+    paths = json.loads(b["fg_paths"])
+    lost = [i for i in gone if any(mine(p) for p in [i] + paths[i])]
     for i in gone:
         if i not in lost:
             print("info: foreground app gone, not ours: %s" % i)
