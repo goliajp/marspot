@@ -1,7 +1,7 @@
 //! Each step's entry and rollback condition on synthetic event streams,
 //! one stream that passes and one that does not.
 
-use super::super::exec_gate::RESUME_S;
+use super::super::exec_gate::{RESUME_S, Rollback};
 use super::*;
 
 const H: i64 = 3600;

@@ -10,6 +10,8 @@ use super::super::allocation_inputs::{AccountIn, PaneIn};
 use super::*;
 use crate::plugins::allocation::Class;
 
+#[path = "allocation_exec_person_tests.rs"]
+mod person_tests;
 #[path = "allocation_exec_rollback_tests.rs"]
 mod rollback;
 #[path = "allocation_exec_restart_tests.rs"]
@@ -64,7 +66,7 @@ fn deliver(x: &Exec) {
 /// One scan under balanced with switching live; every notice it sends
 /// is delivered.
 fn scan(x: &mut Exec, a: &mut Allocation, s: &Snapshot, holds: &HashMap<u64, Hold>, w: &[Watch], log: &mut Vec<(&'static str, String)>) -> Vec<Order> {
-    let sc = Scan { watches: w, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+    let sc = Scan { watches: w, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
     let o = x.step(a, s, holds, &sc, log);
     deliver(x);
     o
@@ -143,45 +145,13 @@ fn allocation_exec_judges_a_held_decision_from_the_readings_after_it() {
 }
 
 #[test]
-fn allocation_exec_opens_c_on_enough_pairs_up_to_its_cap() {
-    let r = root("count");
-    let mut a = Allocation::new(events_dir(&r));
-    let mut x = exec_at(&r, at(Step::B), LADDER_MAX);
-    let mut log = Vec::new();
-    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, false)]), &working(), &[watch()], &mut log);
-    assert_eq!(events(&a, "would_notify").len(), 1);
-    assert_eq!((x.ladder.dry, x.ladder.dry_notices), (0, 0), "a notice alone is not a pair");
-    scan(&mut x, &mut a, &snap(NOW + NOTICE_S - 1, &[(441, 3, false)]), &working(), &[watch()], &mut log);
-    assert!(events(&a, "would_switch").is_empty(), "inside the minute");
-    scan(&mut x, &mut a, &snap(NOW + NOTICE_S, &[(441, 3, false)]), &working(), &[watch()], &mut log);
-    assert_eq!((x.ladder.dry, x.ladder.dry_notices), (1, 1));
-    // enough pairs do not open c above a cap at b
-    x.ladder.dry = 20;
-    x.ladder.dry_notices = 20;
-    x.top = Step::B;
-    scan(&mut x, &mut a, &snap(NOW + 700, &[]), &quiet(false), &[], &mut log);
-    assert_eq!(x.ladder.step, Step::B);
-    x.top = LADDER_MAX;
-    log.clear();
-    scan(&mut x, &mut a, &snap(NOW + 710, &[]), &quiet(false), &[], &mut log);
-    assert_eq!(x.ladder.step, Step::C);
-    assert!(log.iter().any(|(t, l)| *t == "sched.gate.advance" && l.starts_with("step=c from=b ")), "{log:?}");
-    x.ladder = at(Step::E);
-    x.save(1, &mut log);
-    let held = Exec::load(&r, NOW);
-    assert_eq!(held.ladder.step, Step::E);
-    assert!(!held.start.iter().any(|(t, _)| *t == "sched.gate.capped"), "{:?}", held.start);
-    let _ = fs::remove_dir_all(&r);
-}
-
-#[test]
 fn allocation_exec_with_switching_not_live_neither_advances_nor_orders() {
     let r = root("off");
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, at(Step::A), Step::E);
     let mut log = Vec::new();
     fn off(w: &[Watch]) -> Scan<'_> {
-        Scan { watches: w, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: false, reset: None, full: 0 }
+        Scan { watches: w, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: false, person: Person::default(), full: 0 }
     }
     x.step(&mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &off(&[]), &mut log);
     assert_eq!(x.ladder.step, Step::A, "no advance while switching is off");
@@ -216,7 +186,7 @@ fn allocation_exec_c_switches_only_unattended_panes_up_to_the_profiles_fleet_day
     let ws: Vec<Watch> = sids.iter().map(|s| watch_of(*s)).collect();
     for (lim, n) in [(Limits::BALANCED, 5), (Limits { fleet_per_day: 4, ..Limits::BALANCED }, 4)] {
         let (mut y, mut b) = (exec_at(&r, at(Step::C), Step::E), Allocation::new(events_dir(&r.join(format!("cap{n}")))));
-        let sc = Scan { watches: &ws, lim: &lim, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+        let sc = Scan { watches: &ws, lim: &lim, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
         y.step(&mut b, &snap(NOW + 60, &panes), &holds, &sc, &mut log);
         assert_eq!(events(&b, "told").len(), n);
         deliver(&y);
@@ -255,7 +225,7 @@ fn allocation_exec_an_unreadable_gate_holds_until_reset_and_strict_waits_are_reh
     assert_eq!(x.ladder.rolled.map(|w| w.1), Some(Why::Unreadable));
     let mut a = Allocation::new(events_dir(&r));
     let mut log = Vec::new();
-    let reset = |stamp| Scan { watches: &[], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: stamp, full: 0 };
+    let reset = |stamp| Scan { watches: &[], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person { reset: stamp, ..Person::default() }, full: 0 };
     // a stamp left in the settings from before the file was lost does not release it
     x.step(&mut a, &snap(NOW, &[]), &quiet(false), &reset(Some(NOW - 5)), &mut log);
     assert_eq!((x.ladder.rolled.map(|w| w.1), x.ladder.reset_at), (Some(Why::Unreadable), NOW));
@@ -268,7 +238,7 @@ fn allocation_exec_an_unreadable_gate_holds_until_reset_and_strict_waits_are_reh
     assert!(x.ladder.rolled.is_some(), "a stamp applies once");
     // at e under strict protection a wait on an attended pane is recorded
     let mut y = exec_at(&r, at(Step::E), Step::E);
-    let waits = Scan { watches: &[], lim: &Limits::FULL, unforeseen: 0, refused: &[], waits: &[441], setting_live: true, reset: None, full: 0 };
+    let waits = Scan { watches: &[], lim: &Limits::FULL, unforeseen: 0, refused: &[], waits: &[441], setting_live: true, person: Person::default(), full: 0 };
     y.step(&mut a, &snap(NOW + 3, &[(441, 3, false)]), &quiet(true), &waits, &mut log);
     assert!(y.ladder.attended_wait);
     assert_eq!(events(&a, "would_wait").len(), 1);

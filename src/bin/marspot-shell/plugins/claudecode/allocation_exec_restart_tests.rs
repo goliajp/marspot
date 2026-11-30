@@ -15,7 +15,7 @@ fn told_then_restarted(name: &str, delivered: bool) -> (PathBuf, Exec, Vec<(&'st
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, at(Step::C), Step::E);
     let mut log = Vec::new();
-    let sc = Scan { watches: &[watch()], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+    let sc = Scan { watches: &[watch()], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
     x.step(&mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &sc, &mut log);
     if delivered {
         deliver(&x);
@@ -83,7 +83,7 @@ fn allocation_exec_a_notice_not_delivered_before_a_restart_is_called_off_at_its_
     let (r, mut y, mut log) = told_then_restarted("undelivered-restart", false);
     let mut a = Allocation::new(events_dir(&r));
     assert!(events(&a, "delivered").is_empty());
-    let sc = Scan { watches: &[], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+    let sc = Scan { watches: &[], lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
     assert!(y.step(&mut a, &snap(NOW + 30, &[(441, 3, true)]), &quiet(false), &sc, &mut log).is_empty());
     assert!(y.step(&mut a, &snap(NOW + NOTICE_S, &[(441, 3, true)]), &quiet(false), &sc, &mut log).is_empty(), "no switch without a delivered notice");
     assert!(events(&a, "switch").iter().any(|e| e.detail == "to=P7 cancelled why=undelivered told=0"), "the session never heard it: {:?}", events(&a, "switch"));

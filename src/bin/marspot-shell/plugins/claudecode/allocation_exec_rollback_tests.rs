@@ -85,7 +85,7 @@ fn allocation_exec_rolls_back_on_more_unforeseen_refusals_than_before() {
     let mut a = Allocation::new(events_dir(&r));
     let mut x = exec_at(&r, Ladder { refusals_before: 1, ..at(Step::C) }, Step::E);
     let mut log = Vec::new();
-    let with = |n| Scan { watches: &[], lim: &Limits::BALANCED, unforeseen: n, refused: &[], waits: &[], setting_live: true, reset: None, full: 0 };
+    let with = |n| Scan { watches: &[], lim: &Limits::BALANCED, unforeseen: n, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
     x.step(&mut a, &snap(NOW, &[]), &quiet(false), &with(1), &mut log);
     assert_eq!(x.ladder.step, Step::C);
     x.step(&mut a, &snap(NOW + 1, &[]), &quiet(false), &with(2), &mut log);
@@ -123,7 +123,7 @@ fn allocation_exec_switching_set_off_inside_the_minute_answers_the_notice() {
     let mut log = Vec::new();
     scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
     let w = [watch()];
-    let off = Scan { watches: &w, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: false, reset: None, full: 0 };
+    let off = Scan { watches: &w, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: false, person: Person::default(), full: 0 };
     for t in [30, NOTICE_ANSWER_S + 1, 3 * NOTICE_ANSWER_S] {
         assert!(x.step(&mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &off, &mut log).is_empty());
     }

@@ -28,16 +28,21 @@
 //!   that would make an attended pane wait is recorded.
 //!
 //! Every advance is capped by the caller (`LADDER_MAX`, every step in
-//! this build; a ladder kept above a lower cap is held at it).  Any of
-//! the five rollback conditions (`exec_gate::rollback`) at `C`, `D` or
-//! `E` sends the ladder back to `B`.  A ladder that rolled back, or
+//! this build, or a lower step a person set; a ladder kept above a lower
+//! cap is held at it).  Any of the five rollback conditions
+//! (`exec_gate::rollback`) at `C`, `D` or `E` sends the ladder back to
+//! `B`, and so does a person's rollback (`manual`) at any step.  A ladder that rolled back, or
 //! whose file could not be read, does not advance again until a person
 //! has looked (`reset`).
 
-use super::exec_gate::{DRY_NOTICES, DRY_RECORDS, Done, Rollback, UNATTENDED_DONE, rollback};
+use super::exec_gate::{DRY_NOTICES, DRY_RECORDS, Done, UNATTENDED_DONE, rollback};
 
 #[path = "ladder_text.rs"]
 mod text;
+#[path = "ladder_why.rs"]
+mod why;
+
+pub use why::{Why, Word};
 
 /// The highest step this build enters: all five, each rollback armed.
 pub const LADDER_MAX: Step = Step::E;
@@ -76,34 +81,6 @@ impl Step {
 
     pub fn of(word: &str) -> Option<Step> {
         STEPS.into_iter().find(|s| s.word() == word)
-    }
-}
-
-/// Why a step was rolled back.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Why {
-    PlacedRefused,
-    Exec(Rollback),
-    /// The kept ladder could not be read: whatever it held, it may have
-    /// held a rollback.
-    Unreadable,
-}
-
-impl Why {
-    pub fn word(self) -> &'static str {
-        match self {
-            Why::PlacedRefused => "placed_refused",
-            Why::Exec(r) => r.word(),
-            Why::Unreadable => "unreadable",
-        }
-    }
-
-    pub fn of(word: &str) -> Option<Why> {
-        match word {
-            "placed_refused" => Some(Why::PlacedRefused),
-            "unreadable" => Some(Why::Unreadable),
-            _ => Rollback::of(word).map(Why::Exec),
-        }
     }
 }
 
@@ -155,6 +132,8 @@ pub struct Ladder {
     pub attended_wait: bool,
     /// The person's last reset (`reset`), as they stamped it.
     pub reset_at: i64,
+    /// The person's last rollback (`manual`), as they stamped it.
+    pub rollback_at: i64,
 }
 
 impl Ladder {
@@ -288,8 +267,8 @@ impl Ladder {
     /// A person looked at a rollback, stamping it `stamp`: the step it
     /// fell to counts afresh.
     pub fn reset(&mut self, now: i64, stamp: i64) {
-        let step = self.step;
-        *self = Ladder { step, since: now, a_at: (step >= Step::A).then_some(now), reset_at: stamp, ..Ladder::default() };
+        let (step, rollback_at) = (self.step, self.rollback_at);
+        *self = Ladder { step, since: now, a_at: (step >= Step::A).then_some(now), reset_at: stamp, rollback_at, ..Ladder::default() };
     }
 }
 
