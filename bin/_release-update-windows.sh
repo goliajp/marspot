@@ -31,21 +31,24 @@ content_in() { [ "$(contents "$1" | cut -f1 | sort -u | wc -l)" -ge "$WINDOWS" ]
 # each window once, with the surface of its latest first-content line:
 # an earlier one may since have been given up
 latest() { contents "$1" | awk -F'\t' '{s[$1] = $2} END {for (w in s) print w "\t" s[w]}' | sort -n; }
+# no window listed is no window seen, not a pass
 distinct_surfaces() {
   local l
   l="$(latest "$MARK")"
-  [ "$(cut -f2 <<<"$l" | sort -u | grep -c .)" -eq "$(grep -c . <<<"$l")" ]
+  [ -n "$l" ] && [ "$(cut -f2 <<<"$l" | sort -u | grep -c .)" -eq "$(grep -c . <<<"$l")" ]
 }
 
 # lit pixels of one surface, "lit=K/M"; K == 0 is a black buffer
 lit() { python3 "$TOOLS/_surface-png.py" --stats "$1" "$REMOTE/surface-$1.png" 2>&1 | tail -1; }
 all_lit() {
-  local w s out ok=0
+  local w s out ok=0 n=0
   while IFS=$'\t' read -r w s; do
+    n=$((n + 1))
     out=$(lit "$s")
     echo "  window $w surface $s: $out"
     [[ $out =~ lit=([0-9]+)/ ]] && (( BASH_REMATCH[1] > 0 )) || ok=1
   done < <(latest "$MARK")
+  ((n > 0)) || { echo "  no window's first content after the update"; return 1; }
   return $ok
 }
 
