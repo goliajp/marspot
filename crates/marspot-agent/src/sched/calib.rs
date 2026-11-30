@@ -144,6 +144,24 @@ impl Calib {
         true
     }
 
+    /// A reading at `now` that the caller knows reads what the last one
+    /// read (the same accounts, open and stale alike, the feed fresh) and
+    /// that neither restarts nor closes the window: it only adds to the
+    /// window's ask, as `observe` would.  False, and nothing changed, when
+    /// it would do more.
+    pub fn accrue(&mut self, now: i64, asked: &[f64]) -> bool {
+        let w = &mut self.win;
+        if !w.live || now < self.last || now - self.last > GAP_S || now - w.at >= WINDOW_S || asked.len() != w.asked.len() {
+            return false;
+        }
+        let dt = (now - self.last) as f64 / 3600.0;
+        self.last = now;
+        for (sum, a) in w.asked.iter_mut().zip(asked) {
+            *sum += a * dt;
+        }
+        true
+    }
+
     fn open(&mut self, now: i64, accounts: &[Quant]) {
         let n = accounts.len();
         let w = &mut self.win;

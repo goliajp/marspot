@@ -66,6 +66,9 @@ pub struct Driver {
     cal: Option<(i64, Vec<Quant>, Vec<f64>)>,
     /// The planned panes at the last pass: pane, account, speed asked.
     cal_panes: Vec<(u64, u8, f64)>,
+    /// Whether the feed was stale at the last check `catch_up` made;
+    /// `None` after a pass's own check.
+    cal_stale: Option<bool>,
 }
 
 impl Driver {
@@ -73,7 +76,7 @@ impl Driver {
         let seen = Seen { origin: s.origin, ..Seen::default() };
         let mut planner = Planner::default();
         planner.cadence = Cadence::Triggers;
-        Driver { kind, today: Today::default(), planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, cal: None, cal_panes: Vec::new() }
+        Driver { kind, today: Today::default(), planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, cal: None, cal_panes: Vec::new(), cal_stale: None }
     }
 
     pub fn due(&self) -> Option<i64> {
@@ -94,8 +97,14 @@ impl Driver {
         let t0 = std::time::Instant::now();
         let mut g = (last.div_euclid(TICK_S) + 1) * TICK_S;
         while g < t {
-            if let (_, Some(l)) = self.planner.calibrate(g, &quants, &asked, self.seen.feed.stale(g)) {
-                self.log.push((g, "sched.calib", l));
+            // while the feed stays as stale as it was, a check only adds
+            // to the window's ask
+            let stale = self.seen.feed.stale(g);
+            if self.cal_stale != Some(stale) || !self.planner.accrue(g, &asked) {
+                if let (_, Some(l)) = self.planner.calibrate(g, &quants, &asked, stale) {
+                    self.log.push((g, "sched.calib", l));
+                }
+                self.cal_stale = Some(stale);
             }
             g += TICK_S;
         }
@@ -114,6 +123,7 @@ impl Driver {
             }
         }
         *asked = asked_of(quants, &self.cal_panes);
+        self.cal_stale = None;
     }
 
     /// One pass at `now`: what the policy decides, not yet carried out.
@@ -162,6 +172,7 @@ impl Driver {
         }
         planner::scale(&mut b.panes, f);
         self.cal = Some((now, quants, asked));
+        self.cal_stale = None;
         let input = obs::input(&b, self.limits);
         let told = st.panes.iter().filter_map(|p| p.notice.map(|(to, at, _)| (p.sid, to, until(at))));
         self.planner.hold(&holds(told, &self.watch, true, now));
