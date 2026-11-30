@@ -5,7 +5,7 @@
 //! order it hands the main thread and every file it writes reads the
 //! same as recorded.  Refusals are added where a busy pane's account
 //! reads spent, and the feed is held back for forty minutes once.
-//! `MARSPOT_SCHED_FIXTURE` names another day in the same rows to run
+//! `MARSPOT_TEST_SCHED_FIXTURE` names another day in the same rows to run
 //! as well; its digests are printed, not checked.
 
 use std::collections::{BTreeMap, HashMap};
@@ -236,11 +236,11 @@ fn check(mode: &str, (digest, count): (u64, usize)) {
     }
 }
 
-/// Another day named by `MARSPOT_SCHED_FIXTURE`, both modes, digests
+/// Another day named by `MARSPOT_TEST_SCHED_FIXTURE`, both modes, digests
 /// printed for a comparison by hand; nothing to run when it is not set.
 #[test]
 fn allocation_fixture_named_day_prints_its_digests() {
-    let Some(path) = std::env::var_os("MARSPOT_SCHED_FIXTURE") else { return };
+    let Some(path) = std::env::var_os("MARSPOT_TEST_SCHED_FIXTURE") else { return };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
     let fixture = fs::read_to_string(&path).unwrap();
     for live in [false, true] {
