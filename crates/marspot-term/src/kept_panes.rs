@@ -6,8 +6,9 @@
 //!
 //! The file `kept-panes.tsv` in the state directory, one row per pane:
 //! `name<TAB>cwd<TAB>agent<TAB>profile<TAB>model<TAB>sid`, an empty
-//! column for what is not set.  It is what the user set, replaced whole
-//! under `kept-panes.lock`; a row that does not read is skipped.
+//! column for what is not set, and under it, when any is set, its
+//! extension line (`kept_extra`).  It is what the user set, replaced
+//! whole under `kept-panes.lock`; a row that does not read is skipped.
 //!
 //! `kept-panes-pending.tsv`: a pane opened again for a row whose new
 //! session could not be written into the rows yet (the lock was held),
@@ -19,6 +20,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::SystemTime;
+
+#[path = "kept_extra.rs"]
+mod extra;
+pub use extra::Extra;
 
 /// Rows at most: each is a top pane with an agent running in it.
 pub const CAP: usize = 16;
@@ -36,6 +41,7 @@ pub struct Kept {
     pub model: Option<String>,
     /// The session the pane runs as; None until one is opened.
     pub sid: Option<u64>,
+    pub extra: Extra,
 }
 
 /// A model name that goes on a command line as one word.
@@ -64,11 +70,14 @@ fn file() -> PathBuf {
     crate::paths::state_root().join("kept-panes.tsv")
 }
 
-fn encode(rows: &[Kept]) -> String {
+/// The six columns of `k`, newline included.
+fn row_line(k: &Kept) -> String {
     let o = |v: &Option<String>| v.clone().unwrap_or_default();
-    rows.iter()
-        .map(|k| format!("{}\t{}\t{}\t{}\t{}\t{}\n", o(&k.name), k.cwd, k.agent, k.profile.map_or(String::new(), |p| p.to_string()), o(&k.model), k.sid.map_or(String::new(), |s| s.to_string())))
-        .collect()
+    format!("{}\t{}\t{}\t{}\t{}\t{}\n", o(&k.name), k.cwd, k.agent, k.profile.map_or(String::new(), |p| p.to_string()), o(&k.model), k.sid.map_or(String::new(), |s| s.to_string()))
+}
+
+fn encode(rows: &[Kept]) -> String {
+    rows.iter().map(|k| row_line(k) + &k.extra.line()).collect()
 }
 
 /// An empty column is `Some(None)`; one that does not read, `None`.
@@ -78,17 +87,28 @@ fn opt<T: std::str::FromStr>(v: &str) -> Option<Option<T>> {
 
 fn decode(text: &str) -> Vec<Kept> {
     let mut rows: Vec<Kept> = Vec::new();
+    // whether the line before was a row taken: an extension belongs to it
+    let mut taken = false;
     for line in text.lines() {
+        if let Some(e) = extra::of_line(line) {
+            if let Some(last) = rows.last_mut().filter(|_| taken) {
+                last.extra = e;
+            }
+            taken = false;
+            continue;
+        }
+        taken = false;
         let f: Vec<&str> = line.split('\t').collect();
         if f.len() != 6 {
             continue;
         }
         let some = |v: &str| (!v.is_empty()).then(|| v.to_string());
         let (Some(profile), Some(sid)) = (opt::<u8>(f[3]), opt::<u64>(f[5])) else { continue };
-        let k = Kept { name: some(f[0]), cwd: f[1].into(), agent: f[2].into(), profile, model: some(f[4]), sid };
+        let k = Kept { name: some(f[0]), cwd: f[1].into(), agent: f[2].into(), profile, model: some(f[4]), sid, extra: Extra::default() };
         let twice = rows.iter().any(|r| k.sid.is_some() && r.sid == k.sid);
         if check(&k).is_ok() && !twice && rows.len() < CAP {
             rows.push(k);
+            taken = true;
         }
     }
     rows
@@ -191,7 +211,7 @@ pub fn write_pending(binds: &[(Kept, u64)]) -> io::Result<()> {
             _ => Ok(()),
         };
     }
-    let text: String = binds.iter().take(CAP).map(|(k, s)| format!("{s}\t{}", encode(std::slice::from_ref(k)))).collect();
+    let text: String = binds.iter().take(CAP).map(|(k, s)| format!("{s}\t{}", row_line(k))).collect();
     let tmp = path.with_extension("tmp");
     fs::write(&tmp, text)?;
     fs::rename(&tmp, &path)
@@ -257,14 +277,14 @@ mod tests {
     }
 
     fn kept(name: &str, sid: u64) -> Kept {
-        Kept { name: Some(name.into()), cwd: format!("/w/{name}"), agent: "claude".into(), profile: Some(2), model: Some("claude-fable-5-2".into()), sid: Some(sid) }
+        Kept { name: Some(name.into()), cwd: format!("/w/{name}"), agent: "claude".into(), profile: Some(2), model: Some("claude-fable-5-2".into()), sid: Some(sid), extra: Default::default() }
     }
 
     #[test]
     fn rows_are_written_read_back_replaced_and_capped() {
         let path = file("rw");
         update_in(&path, |rows| put(rows, kept("cto", 7)).map(|()| (true, ()))).unwrap();
-        let bare = Kept { name: None, cwd: "/w/x".into(), agent: "kimi".into(), profile: None, model: None, sid: None };
+        let bare = Kept { name: None, cwd: "/w/x".into(), agent: "kimi".into(), profile: None, model: None, sid: None, extra: Default::default() };
         update_in(&path, |rows| put(rows, bare.clone()).map(|()| (true, ()))).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "cto\t/w/cto\tclaude\t2\tclaude-fable-5-2\t7\n\t/w/x\tkimi\t\t\t\n");
         assert_eq!(read_in(&path), vec![kept("cto", 7), bare]);
@@ -282,6 +302,33 @@ mod tests {
         assert_eq!(full, CAP);
         let over = update_in(&path, |rows| put(rows, kept("one-more", 999)).map(|()| (true, ())));
         assert!(over.is_err(), "past the cap");
+    }
+
+    /// A row's extension reads back under it; a reader of six columns, as
+    /// older builds are, reads the same rows; a file without extensions
+    /// reads as before.
+    #[test]
+    fn extensions_read_back_and_older_readers_read_the_same_rows() {
+        let path = file("ext");
+        let mut cto = kept("cto", 7);
+        cto.extra = Extra { code: Some(4321), shadow: true, parent: Some(3), trust_dir: true, starter: Some(3) };
+        let cfo = kept("cfo", 8);
+        update_in(&path, |rows| {
+            rows.extend([cto.clone(), cfo.clone()]);
+            Ok((true, ()))
+        })
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert_eq!(text.lines().count(), 3, "{text}");
+        assert_eq!(read_in(&path), vec![cto.clone(), cfo.clone()]);
+        let six: Vec<&str> = text.lines().filter(|l| l.split('\t').count() == 6).collect();
+        assert_eq!(six.len(), 2, "an older reader sees both rows and skips the extension");
+        let old: String = six.iter().map(|l| format!("{l}\n")).collect();
+        fs::write(&path, old).unwrap();
+        assert_eq!(read_in(&path), vec![Kept { extra: Extra::default(), ..cto }, cfo], "an old file reads with nothing extra");
+        // an extension under a row that does not read belongs to no row
+        fs::write(&path, "x\trelative\tclaude\t\t\t\n@\tcode=1234\ncfo\t/w/cfo\tclaude\t\t\t8\n").unwrap();
+        assert_eq!(read_in(&path)[0].extra, Extra::default());
     }
 
     #[test]
@@ -316,7 +363,7 @@ mod tests {
         // the same pane under its name again is no clash
         put_in(Kept { model: None, ..kept("cto", 7) }).unwrap();
         // two panes with no name in one directory are two rows
-        let bare = |sid| Kept { name: None, cwd: "/w/x".into(), agent: "codex".into(), profile: None, model: None, sid: Some(sid) };
+        let bare = |sid| Kept { name: None, cwd: "/w/x".into(), agent: "codex".into(), profile: None, model: None, sid: Some(sid), extra: Default::default() };
         put_in(bare(20)).unwrap();
         put_in(bare(21)).unwrap();
         assert_eq!(read_in(&path).len(), 3);
@@ -327,7 +374,7 @@ mod tests {
         let _sandbox = crate::test_env::sandbox_state_dir();
         keep(kept("cto", 61)).unwrap();
         keep(kept("cfo", 62)).unwrap();
-        let bare = Kept { name: None, cwd: "/w/x".into(), agent: "kimi".into(), profile: None, model: None, sid: None };
+        let bare = Kept { name: None, cwd: "/w/x".into(), agent: "kimi".into(), profile: None, model: None, sid: None, extra: Default::default() };
         keep(bare.clone()).unwrap();
         write_pending(&[(kept("cto", 61), 610), (bare, 630)]).unwrap();
         assert_eq!(read_pending().iter().map(|(_, s)| *s).collect::<Vec<_>>(), vec![610, 630]);

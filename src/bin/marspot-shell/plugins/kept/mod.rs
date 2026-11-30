@@ -16,10 +16,12 @@ mod decide;
 mod io;
 mod line;
 mod reopen;
+mod seen;
 pub(crate) mod state;
+pub(crate) mod trust;
 
 use std::collections::{HashMap, HashSet};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use marspot_term::kept_panes::Kept;
 
@@ -28,7 +30,7 @@ use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, TickDue, 
 use crate::observe::Observation;
 use decide::{decide, Act, Seen};
 use io::{Io, Opener};
-use line::{agent_of, looks_like, start_op};
+use line::start_op;
 use state::Touched;
 
 /// How long a kept pane that could not be opened waits before the
@@ -142,32 +144,6 @@ impl KeptPlugin {
         Self::default()
     }
 
-    fn seen(&mut self, obs: &Observation, k: &Kept) -> Seen {
-        let Some(sid) = k.sid.filter(|s| self.open.contains(s)) else { return Seen::default() };
-        let Some(s) = obs.session(sid).filter(|s| s.live) else { return Seen { open: true, ..Seen::default() } };
-        let Some(shell) = s.shell else { return Seen { open: true, ..Seen::default() } };
-        let from = cold::started(shell);
-        let by_hub = cold::hub_last_input(sid).is_some_and(|t| t >= from);
-        if by_hub {
-            let rows = &self.rows;
-            if let Some(text) = self.touched.note(sid, shell, |s| rows.iter().any(|r| r.sid == Some(s)))
-                && let (Some(io), Some(path)) = (&self.io, self.touched.path())
-            {
-                io.write_touched(path.clone(), text);
-            }
-        }
-        let agent = agent_of(&k.agent).is_some_and(|a| s.agent(|p| looks_like(a)(&p.row)).is_some());
-        Seen {
-            open: true,
-            live: true,
-            front: s.front().is_some(),
-            agent,
-            typed: by_hub || self.touched.has(sid, shell),
-            shell_age: SystemTime::now().duration_since(from).unwrap_or_default(),
-            opened_here: self.opened_here.contains(&sid),
-        }
-    }
-
     /// Start `k`'s agent in pane `sid`; when to look again, None when
     /// there is nothing more to do until the panes change.
     fn start(&mut self, host: &dyn PluginHost, obs: &Observation, k: &Kept, sid: u64, seen: &Seen) -> Option<Instant> {
@@ -201,6 +177,10 @@ impl KeptPlugin {
             Ok(()) => {
                 self.pace.note_start();
                 host.log(LogLevel::Info, "start", &format!("pane {sid}: starting {} in {}", k.agent, k.cwd));
+                if k.agent == "claude" {
+                    let w = trust::Watch { sid, dir: k.cwd.clone().into(), allow: k.extra.trust_dir, starter: k.extra.starter, by: trust::By::Keeper };
+                    trust::watch(w);
+                }
             }
             Err(e) => host.log(LogLevel::Warn, "submit_failed", &format!("pane {sid}: {e}")),
         }

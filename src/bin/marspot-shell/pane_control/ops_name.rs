@@ -17,6 +17,7 @@ pub(super) fn set(conn: &mut Conn, ctx: &Ctx, t: &str, name: Option<&str>) -> Re
     let result = out.as_ref().map_or_else(|r| r.code.as_str(), |_| "named");
     audit(conn, ctx, "pane.name", sid, name.map(|n| n.as_bytes().to_vec()), false, result);
     out?;
+    super::ops_keep::renamed(sid, name);
     let panes = names::pane_refs_in(&ctx.obs);
     let shown = marspot::pane_name::assign(&panes).into_iter().find(|(s, _)| *s == sid).map(|(_, n)| n);
     let now = names::full_name_or_entry(sid, &ctx.obs);

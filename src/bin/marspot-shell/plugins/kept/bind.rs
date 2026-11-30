@@ -135,9 +135,22 @@ pub(crate) fn bind(id: &Ident, sid: u64) -> std::io::Result<bool> {
         Ok(match at {
             Some(i) => {
                 rows[i].sid = Some(sid);
+                refit(&mut rows[i].extra, sid);
                 (true, true)
             }
             None => (false, false),
         })
     })
+}
+
+/// The code pane `sid` got, and where it was opened: under its parent,
+/// or as a top pane when that parent was gone.
+fn refit(e: &mut marspot_term::kept_panes::Extra, sid: u64) {
+    if let Ok(code) = marspot_term::pane_code::code_for(sid) {
+        e.code = Some(code);
+    }
+    if let Ok(entry) = marspot_term::session_registry::read_session_entry(sid) {
+        e.shadow = entry.shadow_of != 0;
+        e.parent = (entry.shadow_of != 0).then_some(entry.shadow_of);
+    }
 }

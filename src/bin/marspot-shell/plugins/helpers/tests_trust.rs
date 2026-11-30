@@ -148,6 +148,27 @@ fn helpers_trust_is_for_the_asked_directory_only() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// `b c` and `bc` drawn with the break at the space look alike; the rows
+/// name one of them only while the other is not there.
+#[test]
+fn helpers_a_break_at_a_space_names_one_directory_exactly() {
+    let root = temp("trustspace");
+    let real = std::fs::canonicalize(&root).unwrap();
+    let (spaced, joined) = (real.join("b c"), real.join("bc"));
+    let screen = CLAUDE.replace("@DIR@", &format!("{}/b\n c", real.display()));
+    std::fs::create_dir_all(&joined).unwrap();
+    assert!(asked(Claude, &screen).is_about(&joined), "only bc is there: the break was inside the word");
+    assert!(!asked(Claude, &screen).is_about(&spaced), "b c is not there");
+    std::fs::create_dir_all(&spaced).unwrap();
+    assert!(!asked(Claude, &screen).is_about(&joined) && !asked(Claude, &screen).is_about(&spaced), "both are there: the rows name neither for sure");
+    std::fs::remove_dir_all(&joined).unwrap();
+    assert!(asked(Claude, &screen).is_about(&spaced), "only b c is there");
+    let unbroken = CLAUDE.replace("@DIR@", &spaced.display().to_string());
+    std::fs::create_dir_all(&joined).unwrap();
+    assert!(asked(Claude, &unbroken).is_about(&spaced) && !asked(Claude, &unbroken).is_about(&joined), "one row says one path");
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 #[test]
 fn helpers_codex_and_gemini_screens_name_their_directories() {
     let (root, dir, real) = deep("trustothers");

@@ -21,7 +21,13 @@ pub struct OpenArgs {
     /// the agent `command` starts.
     pub agent: Option<super::AgentKind>,
     pub flags: Vec<String>,
+    /// Answer claude's folder trust dialog once, for exactly `cwd`, when
+    /// the agent started in this pane asks it.
+    pub trust_dir: bool,
 }
+
+/// The word that clears a field of a kept pane (`profile`, `model`).
+pub const NONE: &str = "none";
 
 /// Most words of a pane's launch flags.
 pub const MAX_FLAG_WORDS: usize = 32;
@@ -76,12 +82,18 @@ pub struct KeepArgs {
     pub off: bool,
     /// None: the agent the pane runs now.
     pub agent: Option<super::AgentKind>,
-    /// None: picked as for a helper.
-    pub profile: Option<u8>,
-    pub model: Option<String>,
+    /// None: as kept before (picked as for a helper when it never was);
+    /// Some(None): cleared, picked as for a helper.
+    pub profile: Option<Option<u8>>,
+    /// None: as kept before (`model` left out); Some(None): cleared
+    /// (`"model":"none"`).  An empty string is refused.
+    pub model: Option<Option<String>>,
     /// The flags its agent is started with when the pane is opened
-    /// again; None: those it runs with now.
+    /// again; None: those it runs with now; empty: none.
     pub flags: Option<Vec<String>>,
+    /// Whether claude's folder trust dialog is answered for its directory;
+    /// None: as kept before.
+    pub trust_dir: Option<bool>,
 }
 
 pub(super) fn agent(a: &Args) -> Result<Option<super::AgentKind>, Reject> {
@@ -93,21 +105,33 @@ pub(super) fn agent(a: &Args) -> Result<Option<super::AgentKind>, Reject> {
 
 pub(super) fn keep(a: &Args) -> Result<Op, Reject> {
     let agent = agent(a)?;
-    let profile = match a.uint("profile")? {
-        None => None,
-        Some(n @ 0..=255) => Some(n as u8),
-        Some(_) => return Err(bad("`profile` is an account number from 0 to 255")),
+    let profile = match a.0.get("profile") {
+        Some(crate::json::Value::Str(s)) if s == NONE => Some(None),
+        _ => match a.uint("profile").map_err(|_| bad("`profile` is an account number from 0 to 255, or \"none\""))? {
+            None => None,
+            Some(n @ 0..=255) => Some(Some(n as u8)),
+            Some(_) => return Err(bad("`profile` is an account number from 0 to 255, or \"none\"")),
+        },
     };
-    let model = a.str("model")?.filter(|m| !m.is_empty());
-    if model.as_deref().is_some_and(|m| !marspot_term::kept_panes::model_ok(m)) {
-        return Err(bad("`model` is one word of letters, digits and - . _ / [ ]"));
+    // an empty model once meant cleared; a caller still sending it is told
+    // the word that clears now instead of having it read as not given
+    let model = a.str("model")?.map(|m| (m != NONE).then_some(m));
+    if model.as_ref().is_some_and(|m| m.as_deref() == Some("")) {
+        return Err(bad("`model` is empty: leave it out to keep the model as kept before, or give \"none\" to clear it"));
+    }
+    if model.as_ref().is_some_and(|m| m.as_deref().is_some_and(|m| !marspot_term::kept_panes::model_ok(m))) {
+        return Err(bad("`model` is one word of letters, digits and - . _ / [ ], or \"none\""));
     }
     let off = a.bool("off", false)?;
     let flags = flags(a)?;
-    if off && (agent.is_some() || profile.is_some() || model.is_some() || flags.is_some()) {
-        return Err(bad("`off` takes no agent, profile, model or flags"));
+    let trust_dir = match a.0.get("trust_dir") {
+        None | Some(crate::json::Value::Null) => None,
+        _ => Some(a.bool("trust_dir", false)?),
+    };
+    if off && (agent.is_some() || profile.is_some() || model.is_some() || flags.is_some() || trust_dir.is_some()) {
+        return Err(bad("`off` takes no agent, profile, model, flags or trust_dir"));
     }
-    Ok(Op::Keep(KeepArgs { target: a.target()?, off, agent, profile, model, flags }))
+    Ok(Op::Keep(KeepArgs { target: a.target()?, off, agent, profile, model, flags, trust_dir }))
 }
 
 pub(super) fn keep_json(k: &KeepArgs) -> Vec<(String, crate::json::Value)> {
@@ -115,14 +139,19 @@ pub(super) fn keep_json(k: &KeepArgs) -> Vec<(String, crate::json::Value)> {
     if let Some(a) = k.agent {
         v.push(("agent".into(), a.as_str().into()));
     }
-    if let Some(p) = k.profile {
-        v.push(("profile".into(), i64::from(p).into()));
+    match k.profile {
+        Some(Some(p)) => v.push(("profile".into(), i64::from(p).into())),
+        Some(None) => v.push(("profile".into(), NONE.into())),
+        None => {}
     }
     if let Some(m) = &k.model {
-        v.push(("model".into(), m.as_str().into()));
+        v.push(("model".into(), m.as_deref().unwrap_or(NONE).into()));
     }
     if let Some(f) = &k.flags {
         v.push(("flags".into(), flags_json(f)));
+    }
+    if let Some(t) = k.trust_dir {
+        v.push(("trust_dir".into(), t.into()));
     }
     v
 }

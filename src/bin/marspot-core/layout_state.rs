@@ -167,8 +167,9 @@ impl CoreApp {
             return;
         }
         self.last_cwd_sweep = Instant::now();
-        // a name given over the control socket is drawn by the next sweep
-        let renamed = marspot_term::pane_names::refresh();
+        // a name given over the control socket, or a code a kept pane
+        // opened again took back, is drawn by the next sweep
+        let renamed = marspot_term::pane_names::refresh() | marspot_term::pane_code::refresh();
         for wi in 0..self.windows.len() {
             let sids: Vec<u64> = win!(self, wi)
                 .panes

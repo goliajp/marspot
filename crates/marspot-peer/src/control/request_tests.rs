@@ -73,9 +73,9 @@ fn pane_control_a_pane_name_is_checked_where_it_comes_in() {
 fn pane_control_every_request_round_trips() {
     let reqs = [
         Op::List,
-        Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: false, parent: Some("self".into()), cols: 90, rows: 30, command: Some("ls".into()), name: None, agent: None, flags: Vec::new() }),
-        Op::Open(OpenArgs { cwd: None, shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None, name: None, agent: None, flags: Vec::new() }),
-        Op::Open(OpenArgs { cwd: None, shadow: true, new_window: false, parent: None, cols: 120, rows: 40, command: Some("claude".into()), name: None, agent: Some(AgentKind::Claude), flags: vec!["--add-dir".into(), "/w b".into()] }),
+        Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: false, parent: Some("self".into()), cols: 90, rows: 30, command: Some("ls".into()), name: None, agent: None, flags: Vec::new(), trust_dir: false }),
+        Op::Open(OpenArgs { cwd: None, shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None, name: None, agent: None, flags: Vec::new(), trust_dir: false }),
+        Op::Open(OpenArgs { cwd: None, shadow: true, new_window: false, parent: None, cols: 120, rows: 40, command: Some("claude".into()), name: None, agent: Some(AgentKind::Claude), flags: vec!["--add-dir".into(), "/w b".into()], trust_dir: true }),
         Op::Send(SendArgs { target: "spg#1".into(), input: Input::Text { text: "a\nb".into(), enter: false }, force: true }),
         Op::Send(SendArgs { target: "1".into(), input: Input::Keys(vec!["ctrl-c".into(), "up".into()]), force: false }),
         Op::Send(SendArgs { target: "1".into(), input: Input::Bytes(vec![0, 27, 255]), force: false }),
@@ -90,10 +90,12 @@ fn pane_control_every_request_round_trips() {
         Op::Close { target: "x".into() },
         Op::Name { target: "x".into(), name: Some("cto".into()) },
         Op::Name { target: "x".into(), name: None },
-        Op::Keep(KeepArgs { flags: None, target: "x".into(), off: false, agent: Some(AgentKind::Kimi), profile: Some(2), model: Some("kimi-code/k3".into()) }),
-        Op::Keep(KeepArgs { flags: None, target: "x".into(), off: true, agent: None, profile: None, model: None }),
-        Op::Keep(KeepArgs { flags: Some(vec!["--append-system-prompt-file".into(), "/p/x.md".into()]), target: "x".into(), off: false, agent: None, profile: None, model: None }),
-        Op::Keep(KeepArgs { flags: Some(vec!["--append-system-prompt".into(), "be brief.\n\tit's \\ fine".into()]), target: "x".into(), off: false, agent: None, profile: None, model: None }),
+        Op::Keep(KeepArgs { flags: None, target: "x".into(), off: false, agent: Some(AgentKind::Kimi), profile: Some(Some(2)), model: Some(Some("kimi-code/k3".into())), trust_dir: None }),
+        Op::Keep(KeepArgs { flags: None, target: "x".into(), off: true, agent: None, profile: None, model: None, trust_dir: None }),
+        Op::Keep(KeepArgs { flags: Some(vec!["--append-system-prompt-file".into(), "/p/x.md".into()]), target: "x".into(), off: false, agent: None, profile: None, model: None, trust_dir: None }),
+        Op::Keep(KeepArgs { flags: Some(vec!["--append-system-prompt".into(), "be brief.\n\tit's \\ fine".into()]), target: "x".into(), off: false, agent: None, profile: None, model: None, trust_dir: None }),
+        Op::Keep(KeepArgs { flags: Some(Vec::new()), target: "x".into(), off: false, agent: None, profile: Some(None), model: Some(None), trust_dir: Some(true) }),
+        Op::Keep(KeepArgs { flags: None, target: "x".into(), off: false, agent: None, profile: None, model: None, trust_dir: Some(false) }),
         Op::Audit { limit: 7 },
         Op::HelperList { all: true },
         Op::HelperStop(HelperStop::All),
@@ -176,4 +178,15 @@ fn pane_control_open_in_a_new_window() {
     }
     let Op::Open(a) = parse(r#"{"op":"pane.open","args":{}}"#).unwrap().op else { panic!() };
     assert!(!a.new_window && a.shadow, "the default stays a shadow pane");
+}
+
+#[test]
+fn pane_control_keep_an_empty_model_is_refused_by_name() {
+    let e = parse(r#"{"op":"pane.keep","args":{"target":"x","model":""}}"#).unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert!(e.message.contains("`model`") && e.message.contains("\"none\""), "{}", e.message);
+    let Op::Keep(k) = parse(r#"{"op":"pane.keep","args":{"target":"x","model":"none"}}"#).unwrap().op else { panic!() };
+    assert_eq!(k.model, Some(None), "none clears");
+    let Op::Keep(k) = parse(r#"{"op":"pane.keep","args":{"target":"x"}}"#).unwrap().op else { panic!() };
+    assert_eq!(k.model, None, "left out: as kept before");
 }

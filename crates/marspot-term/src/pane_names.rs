@@ -107,6 +107,13 @@ pub fn known(sid: u64) -> Option<String> {
     t.as_ref()?.rows.iter().find(|(s, _)| *s == sid).map(|(_, n)| n.clone())
 }
 
+/// The panes named `name` of their own, the file read again if it changed.
+pub fn sids_named(name: &str) -> Vec<u64> {
+    refresh();
+    let t = TABLE.lock().unwrap();
+    t.as_ref().map_or_else(Vec::new, |l| l.rows.iter().filter(|(_, n)| n == name).map(|(s, _)| *s).collect())
+}
+
 /// Pane `sid`'s explicit name, the file read first if this process has
 /// not read it yet (or the state root moved).
 pub fn name_of(sid: u64) -> Option<String> {

@@ -12,8 +12,9 @@ use super::{Input, Op, OpenArgs, ReadArgs, Request, Response, RunArgs, SendArgs,
 
 pub const USAGE: &str = "usage:
   marspot-peer pane list
-  marspot-peer pane open [--visible | --new-window] [--parent PANE] [--cwd DIR] [--size 120x40] [--name NAME] [-- COMMAND...]
-                         (--new-window: alone in a new window, no parent; closing it closes the window)
+  marspot-peer pane open [--visible | --new-window] [--parent PANE] [--cwd DIR] [--size 120x40] [--name NAME] [--trust-dir] [-- COMMAND...]
+                         (--new-window: alone in a new window, no parent; closing it closes the window;
+                         --trust-dir: the claude it starts gets its folder trust dialog answered once, for DIR only)
   marspot-peer pane send PANE [--no-enter] [--force] <text... | - | -- TEXT...>
   marspot-peer pane keys PANE [--force] KEY...
   marspot-peer pane run PANE [--timeout S] [--force] [--] COMMAND...   (options end at the command)
@@ -25,10 +26,13 @@ pub const USAGE: &str = "usage:
   marspot-peer pane close PANE
   marspot-peer pane set PANE --name NAME   (a name of its own: letters, digits, . _ -, at most 32;
                                            --name '' names it by its directory again)
-  marspot-peer pane keep PANE [--agent claude|codex|gemini|kimi] [--model M] [--profile N] [-- FLAGS...]
+  marspot-peer pane keep PANE [--agent claude|codex|gemini|kimi] [--model M|none] [--profile N|none]
+                         [--trust-dir | --no-trust-dir] [--flags none | -- FLAGS...]
                          (opened again in its directory and its agent started when it is gone;
                          the agent it runs now unless --agent; closing the pane stops keeping it;
-                         FLAGS: its agent's prompt, MCP and directory flags, else those it runs with)
+                         FLAGS: its agent's prompt, MCP and directory flags, else those it runs with;
+                         keeping it again changes only what is given, `none` clears;
+                         --trust-dir: claude's folder trust dialog is answered once, for its directory only)
   marspot-peer pane keep --off PANE
   marspot-peer pane audit [-n N]
 any of them takes --json for the answer as the app sent it, and -h / --help for this;
@@ -109,12 +113,12 @@ pub fn parse_cmd(args: &[String]) -> Result<(Op, bool), Stop> {
     let Some((sub, rest)) = args.split_first() else { return Err(Stop::Usage(String::new())) };
     let spec = match sub.as_str() {
         "list" | "resize" | "close" => Spec::flags(&["--json"]),
-        "open" => Spec { flags: &["--json", "--visible", "--new-window"], values: &["--parent", "--cwd", "--size", "--name"], whole_after: None, text_after: None },
+        "open" => Spec { flags: &["--json", "--visible", "--new-window", "--trust-dir"], values: &["--parent", "--cwd", "--size", "--name"], whole_after: None, text_after: None },
         // options stop at the text's first word: agents send any text
         "send" => Spec { flags: &["--json", "--no-enter", "--force"], values: &[], whole_after: Some(2), text_after: None },
         "keys" | "place" => Spec::flags(&["--json", "--force"]),
         "parent" => Spec::flags(&["--json", "--top"]),
-        "keep" => Spec { flags: &["--json", "--off"], values: &["--agent", "--model", "--profile"], whole_after: None, text_after: None },
+        "keep" => Spec { flags: &["--json", "--off", "--trust-dir", "--no-trust-dir"], values: &["--agent", "--model", "--profile", "--flags"], whole_after: None, text_after: None },
         "set" => Spec { flags: &["--json"], values: &["--name"], whole_after: None, text_after: None },
         // options stop at the command's first word: the rest is the command's own
         "run" => Spec { flags: &["--json", "--force"], values: &["--timeout"], whole_after: Some(2), text_after: None },
@@ -148,7 +152,7 @@ fn op(sub: &str, a: &Args) -> Result<Op, Stop> {
             }
             let shadow = !new_window && !a.flag("--visible");
             let name = a.value("--name").map(checked_name).transpose()?;
-            Op::Open(OpenArgs { cwd: a.value("--cwd"), shadow, new_window, parent: a.value("--parent"), cols, rows, command, name, agent: None, flags: Vec::new() })
+            Op::Open(OpenArgs { cwd: a.value("--cwd"), shadow, new_window, parent: a.value("--parent"), cols, rows, command, name, agent: None, flags: Vec::new(), trust_dir: a.flag("--trust-dir") })
         }
         "send" if words.len() >= 2 => {
             let text = text_or_stdin(&a.after_first())?;

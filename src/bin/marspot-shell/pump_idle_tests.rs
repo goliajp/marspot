@@ -67,7 +67,7 @@ fn sandbox(dir: &TempDir) -> EnvGuard {
     env.set("MARSPOT_STATE_DIR", dir.join("state")).set("HOME", dir.join("home")).set("MARSPOT_DEV_SANDBOX", "1");
     std::fs::create_dir_all(dir.join("home/.kimi-code-profile-3")).unwrap();
     // a kept kimi pane whose session is gone: the keeper tries to open it again
-    kept_panes::keep(Kept { name: Some("legal".into()), cwd: "/w/roles/legal".into(), agent: "kimi".into(), profile: Some(3), model: None, sid: Some(77) }).unwrap();
+    kept_panes::keep(Kept { name: Some("legal".into()), cwd: "/w/roles/legal".into(), agent: "kimi".into(), profile: Some(3), model: None, sid: Some(77), extra: Default::default() }).unwrap();
     let home = dir.join("home").to_string_lossy().into_owned();
     for (agent, sid, session) in [("gemini", 78, "11111111-2222-4333-8444-555555555555"), ("kimi", 79, "session-79")] {
         let d = dir.join("state/plugins").join(agent);

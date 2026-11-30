@@ -20,11 +20,11 @@ use super::state::Touched;
 use super::Ident;
 use crate::plugins::cold_restore as cold;
 
-/// How a gone pane is opened: the directory and name to its session id.
-pub(crate) type Opener = Arc<dyn Fn(&str, Option<&str>) -> Result<u64, String> + Send + Sync>;
+/// How a gone pane is opened: its row to its new session id.
+pub(crate) type Opener = Arc<dyn Fn(&Kept) -> Result<u64, String> + Send + Sync>;
 
 pub(crate) fn real_opener() -> Opener {
-    Arc::new(|cwd, name| crate::pane_control::ops_keep::open_kept(cwd, name).map_err(|e| e.message))
+    Arc::new(|k| crate::pane_control::ops_keep::open_kept(k).map_err(|e| e.message))
 }
 
 /// An open the main thread asked for.
@@ -205,7 +205,7 @@ fn run(s: &Shared, dir: PathBuf) {
         }
         let mut wrote = false;
         if let Some(o) = open {
-            let out = (o.opener)(&o.row.cwd, o.row.name.as_deref());
+            let out = (o.opener)(&o.row);
             if let Ok(sid) = out {
                 wrote |= binds.opened(o.row, sid);
             }

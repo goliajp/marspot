@@ -8,11 +8,13 @@ use marspot_term::session_registry::{SessionEntry, write_session_entry};
 use super::super::caller::{CallerKey, Peer};
 use super::super::config::Config;
 use super::super::conn::Conn;
-use super::super::{ops_keep, ops_name, ops_read};
+use marspot_term::kept_panes::{Extra, Kept};
+
+use super::super::{ops_keep, ops_name, ops_pane, ops_read};
 use super::{ctx, entry, hub_at, temp};
 
 fn args(target: &str, off: bool, agent: Option<AgentKind>) -> KeepArgs {
-    KeepArgs { flags: None, target: target.into(), off, agent, profile: None, model: if off { None } else { Some("gpt-5.5".into()) } }
+    KeepArgs { flags: None, target: target.into(), off, agent, profile: None, model: if off { None } else { Some(Some("gpt-5.5".into())) }, trust_dir: None }
 }
 
 fn kept_in_list(list: &Value, sid: u64) -> Option<bool> {
@@ -129,4 +131,91 @@ fn pane_control_a_name_kept_for_one_pane_is_refused_for_another_and_a_close_aske
     ops_keep::closed(5301);
     assert!(marspot_term::kept_panes::read().is_empty());
     ops_keep::closed(5301);
+}
+
+/// Keeping a pane again changes only what is given: a model not given
+/// stays, `none` clears it.  The row has the pane's code, where it is
+/// shown, the opt-in, and follows a new name.
+#[test]
+fn pane_control_a_keep_again_merges_and_the_row_carries_the_pane_s_identity() {
+    let _sandbox = marspot_term::test_env::sandbox_state_dir();
+    let (hub, _rx) = hub_at(&temp("keep-merge"));
+    let me = std::process::id() as i32;
+    let (top, kept) = (SessionEntry { pid: me, ..entry(5701, "/w/top") }, SessionEntry { pid: me, shadow_of: 5701, ..entry(5702, "/w/cfo") });
+    write_session_entry(&top).unwrap();
+    write_session_entry(&kept).unwrap();
+    let c = ctx(CallerKey::Pane(5701), vec![top, kept], Config::default());
+    let mut conn = Conn::new(&hub, Peer::default(), None);
+    ops_name::set(&mut conn, &c, "5702", Some("cfo")).unwrap();
+    ops_keep::keep(&mut conn, &c, &KeepArgs { trust_dir: Some(true), ..args("5702", false, Some(AgentKind::Claude)) }).unwrap();
+    let row = marspot_term::kept_panes::read().remove(0);
+    let code = marspot_term::pane_code::code_for(5702).unwrap();
+    assert_eq!(row.model.as_deref(), Some("gpt-5.5"));
+    assert_eq!(row.extra, Extra { code: Some(code), shadow: true, parent: Some(5701), trust_dir: true, starter: Some(5701) });
+
+    // again with nothing but the agent: the model and the opt-in stay
+    let again = KeepArgs { model: None, ..args("5702", false, Some(AgentKind::Claude)) };
+    ops_keep::keep(&mut conn, &c, &again).unwrap();
+    let row = marspot_term::kept_panes::read().remove(0);
+    assert_eq!((row.model.as_deref(), row.extra.trust_dir), (Some("gpt-5.5"), true), "a keep without --model kept its model");
+    ops_keep::keep(&mut conn, &c, &KeepArgs { model: Some(None), trust_dir: Some(false), ..again }).unwrap();
+    let row = marspot_term::kept_panes::read().remove(0);
+    assert_eq!((row.model, row.extra.trust_dir), (None, false), "cleared when asked");
+
+    ops_name::set(&mut conn, &c, "5702", Some("finance")).unwrap();
+    assert_eq!(marspot_term::kept_panes::read()[0].name.as_deref(), Some("finance"), "a new name is the one it is opened again under");
+}
+
+/// A kept pane opened again goes back under its parent while that runs,
+/// as a top pane once it is gone.
+#[test]
+fn pane_control_a_kept_pane_is_opened_again_where_it_was() {
+    let mut k = Kept { name: Some("cfo".into()), cwd: "/w/cfo".into(), agent: "claude".into(), profile: None, model: None, sid: Some(70), extra: Extra::default() };
+    k.extra = Extra { code: Some(4242), shadow: true, parent: Some(5), ..Extra::default() };
+    let a = ops_keep::open_args(&k, |s| s == 5);
+    assert_eq!((a.shadow, a.parent.as_deref(), a.name.as_deref(), a.cwd.as_deref()), (true, Some("5"), Some("cfo"), Some("/w/cfo")));
+    let a = ops_keep::open_args(&k, |_| false);
+    assert_eq!((a.shadow, a.parent), (false, None), "its parent is gone");
+    k.extra.shadow = false;
+    assert!(!ops_keep::open_args(&k, |_| true).shadow, "a pane that was in a window goes back to one");
+}
+
+/// The pane opened again for a kept pane that is gone takes back its
+/// code and its name.
+#[test]
+fn pane_control_a_kept_pane_opened_again_takes_back_its_code_and_name() {
+    use marspot::shell_proto::{CAP_SHADOWS, MsgType, PaneSpawned, encode_pane_spawned};
+    let _sandbox = marspot_term::test_env::sandbox_state_dir();
+    // pane 70 had 4242 and is gone; 71 had 1111 and its session process is not running
+    std::fs::write(marspot_term::paths::state_root().join("pane-codes"), "70\t4242\n71\t1111\n").unwrap();
+    let (hub, rx) = hub_at(&temp("keep-code"));
+    hub.caps.store(CAP_SHADOWS, std::sync::atomic::Ordering::Release);
+    let c = ctx(CallerKey::External, Vec::new(), Config::default());
+    let mut rx = Some(rx);
+    let mut open = |want: u16, sid: u64| {
+        let h = &hub;
+        let r = rx.take().unwrap();
+        let (v, r) = std::thread::scope(|s| {
+            let core = s.spawn(move || {
+                let Ok(super::super::MainCmd::Send { msg: MsgType::PaneSpawn, payload, .. }) = r.recv_timeout(std::time::Duration::from_secs(5)) else { panic!("no spawn") };
+                let m = marspot::shell_proto::decode_pane_spawn(&payload).unwrap();
+                let s = PaneSpawned { req_id: m.req_id, ok: true, sid, err: String::new(), window_id: 0 };
+                h.links.route(MsgType::PaneSpawned, &encode_pane_spawned(&s).unwrap());
+                r
+            });
+            let mut conn = Conn::new(h, Peer::default(), None);
+            let k = Kept { name: Some("cfo".into()), cwd: "/w/cfo".into(), agent: "claude".into(), profile: None, model: None, sid: Some(70), extra: Extra { code: Some(want), ..Extra::default() } };
+            let v = ops_pane::open_kept(&mut conn, &c, &ops_keep::open_args(&k, |_| false), Some(want)).unwrap();
+            (v, core.join().unwrap())
+        });
+        rx = Some(r);
+        v
+    };
+    let v = open(4242, 77);
+    assert_eq!(marspot_term::pane_code::code_for(77).unwrap(), 4242);
+    assert_eq!(v.str_at("name"), Some("cfo#4242"), "{v:?}");
+    assert_eq!(marspot_term::pane_names::name_of(77).as_deref(), Some("cfo"));
+    // pane 71 is not running: its code is free for a pane opened again
+    open(1111, 78);
+    assert_eq!(marspot_term::pane_code::code_for(78).unwrap(), 1111);
 }

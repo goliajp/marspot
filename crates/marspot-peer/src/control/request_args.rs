@@ -18,6 +18,7 @@ pub(super) fn open(a: &Args) -> Result<Op, Reject> {
         name: a.str("name")?.map(super::pane::checked).transpose()?,
         agent: super::pane::agent(a)?,
         flags: super::pane::flags(a)?.unwrap_or_default(),
+        trust_dir: a.bool("trust_dir", false)?,
     };
     if o.agent.is_some() && o.flags.is_empty() {
         return Err(bad("`agent` goes with `flags`: the agent they are for"));
