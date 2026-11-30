@@ -4,7 +4,7 @@ Notable changes for people using Marspot.
 
 Per-layer version numbers live in `version-vector.toml`.
 
-## 0.22.1
+## 0.22.2
 
 - The limit on how many times a day Marspot moves your Claude panes
   between accounts now counts every move it makes: moves to save quota
@@ -14,9 +14,18 @@ Per-layer version numbers live in `version-vector.toml`.
   says. When one move of the day is left and several are due at once,
   for example a planned switch and a move to save quota, Marspot now
   makes one of them and the others wait for the next day; before, it
-  could make two. A move you make yourself with the badge still does not count,
-  and neither does a move Marspot holds back, for example while you are
-  working in that pane.
+  could make two. A move you make yourself with the badge still does not
+  count, and neither does a move Marspot holds back, for example while
+  you are working in that pane.
+- Marspot counts all of a Claude pane's usage again while the pane waits
+  for its background agents. A session that wrote nothing for a while
+  could drop out of the files Marspot read, and the usage its agents
+  added meanwhile, about two percent, went uncounted, so accounts were
+  a little fuller than Marspot believed. Usage read just before a pane
+  closes is also no longer lost.
+
+## 0.22.1
+
 - After Marspot updates itself with several windows open, every window
   shows its panes again. A key pressed into a pane that was still
   reconnecting could make Marspot's drawing process exit; it restarted,
