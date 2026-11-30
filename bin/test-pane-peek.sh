@@ -8,8 +8,8 @@
 #
 #   1. Viewing gives the shadow the parent's size and types into the
 #      shadow; the parent is not resized and gets no SIGWINCH.  The
-#      helper strip is on: the parent's SIGWINCHes are counted from
-#      the moment it settled after each helper came or went.
+#      helper strip is on: each helper that comes or goes is exactly
+#      one SIGWINCH of the parent's, and only those are let through.
 #   2. Cmd-W leaves the view and closes nothing; the parent is at the
 #      scroll position it was left at, with its half-typed line.
 #   3. A view whose shell ends keeps its last frame: a key does nothing,
@@ -152,20 +152,21 @@ events() { count "$SD" "$1"; }
 winches() { cat "$SD/winch-host" 2>/dev/null | wc -l; }
 told() { tail -1 "$SD/winch-host" 2>/dev/null; }
 # the helper strip (on by default) takes rows from the parent while it has
-# helpers and gives them back when it has none, a SIGWINCH each: after a
-# helper comes or goes, wait for the parent to be told SIZE and count its
-# SIGWINCHes from there
+# helpers and gives them back when it has none, a SIGWINCH each: wait for
+# the parent to be told SIZE, check it was its only SIGWINCH since WINCH0
 settled() { # size, what changed
   for (( i = 0; i < 100; i++ )); do [[ $(told) == "$1" ]] && break; sleep 0.1; done
   check "the strip settled after $2: the parent was told $1" test "$(told)" = "$1"
-  sleep 1
-  WINCH0=$(winches)
+  sleep 1; local n; n=$(winches)
+  check "and that was its only SIGWINCH since the last count ($((n - WINCH0)) since)" test $((n - WINCH0)) -eq 1
+  WINCH0=$n
 }
 host_size() { pc run "$HOST" --timeout 10 "stty size > $SD/host-size" >/dev/null; cat "$SD/host-size"; }
 
 named "$HOST" host
 pc run "$HOST" --timeout 10 'for i in {1..200}; do print line-$i; done' >/dev/null || die "the parent printed nothing"
 FULL=$(host_size)
+WINCH0=$(winches)
 H1=$(open_helper h1)
 [[ -n $H1 ]] || die "no shadow pane"
 for (( i = 0; i < 100; i++ )); do HOST_SIZE=$(told); [[ -n $HOST_SIZE && $HOST_SIZE != "$FULL" ]] && break; sleep 0.1; done
@@ -200,7 +201,6 @@ check "the line half typed before the view runs on Enter" appears "$SD/marked-ho
 check "in the parent's own size" test "$(cat "$SD/marked-host" 2>/dev/null)" = "$HOST_SIZE"
 
 check "the parent got no SIGWINCH in viewing and leaving" test "$(winches)" = "$WINCH0"
-
 echo "════ 3. a view that ends ════"
 rm -f "$SD/marked-host"
 check "place peek again" pc place "$H1" peek
