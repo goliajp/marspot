@@ -57,6 +57,15 @@ pub struct Image<'a> {
     pub height: u32,
 }
 
+/// A picture a frame showed: its number, its size in device pixels and
+/// where it is scrolled to, CSS px.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Drawn {
+    pub seq: u64,
+    pub size: (u32, u32),
+    pub scrolled: (u32, u32),
+}
+
 #[derive(Clone)]
 struct Shown {
     seq: u64,
@@ -138,7 +147,7 @@ pub struct WebPane {
     current: Option<Shown>,
     /// The picture a frame showed that has not finished yet, and the
     /// last one the thread was told of.
-    in_flight: u64,
+    in_flight: Drawn,
     told: u64,
     /// Larger each time the grid or the picture changes.
     rev: u64,
@@ -170,7 +179,7 @@ impl WebPane {
             shared,
             wake: None,
             current: None,
-            in_flight: 0,
+            in_flight: Drawn::default(),
             told: 0,
             rev: 0,
             visible: true,
@@ -246,33 +255,24 @@ impl WebPane {
         self.rev
     }
 
-    /// Where the picture shown is scrolled to, CSS px.
-    pub fn scrolled(&self) -> (u32, u32) {
-        self.current.as_ref().map_or((0, 0), |c| c.scrolled)
-    }
-
-    /// The size of the picture shown, device pixels.
-    pub fn picture_size(&self) -> Option<(u32, u32)> {
-        self.current.as_ref().map(|c| c.size)
-    }
-
     /// The picture a frame being built draws, noted as the one it shows.
     pub fn image(&mut self) -> Option<Image<'_>> {
         let c = self.current.as_ref()?;
-        self.in_flight = c.seq;
+        self.in_flight = Drawn { seq: c.seq, size: c.size, scrolled: c.scrolled };
         Some(Image { texture: &c.texture, width: c.size.0, height: c.size.1 })
     }
 
     /// The frame that drew `image` has finished: the thread may draw
-    /// into the texture it showed before.  Whether one was drawn that it had not heard of.
-    pub fn frame_finished(&mut self) -> Option<u64> {
-        if self.in_flight <= self.told {
+    /// into the texture it showed before.  The picture it showed, when
+    /// the thread had not heard of it.
+    pub fn frame_finished(&mut self) -> Option<Drawn> {
+        if self.in_flight.seq <= self.told {
             return None;
         }
-        self.told = self.in_flight;
+        self.told = self.in_flight.seq;
         self.shared.lock().drawn = self.told;
         self.wake();
-        Some(self.told)
+        Some(self.in_flight)
     }
 
     fn wake(&self) {

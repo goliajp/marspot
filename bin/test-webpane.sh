@@ -203,6 +203,18 @@ next_drawn() { # session, seconds, [scroll x, y]: the next frame showing a new c
 
 go() { touch "$MARSPOT_STATE_DIR/$1"; }
 
+wheel_down() { # session: the first frame past DRAWN_N scrolled 1000 CSS px or more
+  local i n=""
+  for (( i = 0; i < 300; i++ )); do
+    n=$(grep -an $'\tWEB_PANE_DRAWN\t' "$APPLOG" | awk -F: -v n="$DRAWN_N" '$1 > n' \
+      | grep -E "[[:space:]]session=$1([[:space:]]|\$)" | grep -E 'scroll_y=[0-9]{4,}' | head -1 | cut -d: -f1)
+    [[ -n $n ]] && break
+    sleep 0.2
+  done
+  [[ -n $n ]] || fail "${scale}x: the wheel did not move the page"
+  DRAWN_N=$n
+}
+
 # frames from here on are those after the k-th click that gives the first pane the focus back
 after_refocus() { # k
   local i
@@ -254,7 +266,10 @@ input_scale() {
   go s2; next_drawn "$sid" 20 150 210; compare across "$tall" 150 210
   go s3; next_drawn "$sid" 20 150 250; compare key-down "$tall" 150 250
   go s4; next_drawn "$sid" 20 0 0
-  go s5; next_drawn "$sid" 40 0 0
+  # the view moves before the content process answers, so a frame at the
+  # top may come before the wheel has moved anything: wait for the page
+  # to be well down first, then back at the top
+  go s5; wheel_down "$sid"; next_drawn "$sid" 60 0 0
   python3 "$CHECK" scroll-stats "$APPLOG" "$SHOTS/scroll-${scale}x.json" | sed "s/^/  ${scale}x scroll gauge: /" \
     || fail "${scale}x: no scroll reading"
   go s6; wait_line 'WEB_PANE_COPIED' 20 || fail "${scale}x: nothing was copied"

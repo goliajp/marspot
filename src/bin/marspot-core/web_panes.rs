@@ -132,21 +132,22 @@ impl CoreApp {
         let w = &mut win!(self, wi);
         for (i, p) in w.panes.iter_mut().enumerate() {
             let PaneBackend::Web(web) = p.session_mut() else { continue };
-            let Some(seq) = web.frame_finished() else { continue };
-            let (Some((x, y, pw, ph)), Some((iw, ih))) = (page_rect(&w.layout, i), web.picture_size()) else { continue };
+            let Some(d) = web.frame_finished() else { continue };
+            let Some((x, y, pw, ph)) = page_rect(&w.layout, i) else { continue };
+            let (iw, ih) = d.size;
             lx_event!(
                 "WEB_PANE_DRAWN",
                 "a frame showing a web pane's page finished",
                 session = web.id(),
-                seq = seq,
+                seq = d.seq,
                 surface_id = surface,
                 x = x,
                 y = y,
                 width = f64::from(iw).min(pw),
                 height = f64::from(ih).min(ph),
                 scale = marspot::layout::density(),
-                scroll_x = web.scrolled().0,
-                scroll_y = web.scrolled().1
+                scroll_x = d.scrolled.0,
+                scroll_y = d.scrolled.1
             );
         }
     }

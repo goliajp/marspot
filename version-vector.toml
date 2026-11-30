@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1092"  # a planned return to a renewing account holds from its renewal
-core    = "0.12.854"  # web panes drawn from display lists by one compositor thread on the GPU, scrolled there
+core    = "0.12.855"  # a finished frame logs the web pane picture it showed, not the newest one
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)
