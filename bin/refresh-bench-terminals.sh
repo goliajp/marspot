@@ -58,7 +58,7 @@ fi
 source "$ROOT/bin/_copy-lock.sh"
 LOCK_LOCAL="$(bench_copy_lock bench-marspot)"
 copy_lock_take "$LOCK_LOCAL" refresh-bench-terminals || exit 1
-trap 'rm -rf "$LOCK_LOCAL"' EXIT
+trap 'rm -rf "${LOCK_LOCAL:?}"' EXIT
 
 # ---- trigger -------------------------------------------------------
 echo "==> triggering LaunchAgent on $HOST"
@@ -86,7 +86,7 @@ if ! ssh -o ConnectTimeout=5 "$HOST" '[[ -f ~/.marspot-bench-trigger/done ]]' 2>
   echo "==> timed out — bench host may be stuck. Check ~/.marspot-bench-trigger/receiver.log on $HOST" >&2
   exit 3
 fi
-rm -rf "$LOCK_LOCAL"
+rm -rf "${LOCK_LOCAL:?}"
 trap - EXIT
 
 # ---- fetch + validate ----------------------------------------------
