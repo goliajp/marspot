@@ -11,7 +11,10 @@
 #   2. the app is ended and opened again on the same state: the claude
 #      started again in the pane, by the cold restore or the keeper,
 #      carries the flag, and the pane is still zed-test with the same
-#      code, reached by its bare name.
+#      code, reached by its bare name;
+#   3. the pane's shell ends, so its session is gone while it stays
+#      kept: the keeper opens a new pane for it, which takes back the
+#      name and the code, and claude is started there with the flag.
 #
 # claude itself is not in the chain: a compiled stand-in records how it
 # was called and waits, as in test-cc-profile-switch.sh.  Sandbox-only:
@@ -221,4 +224,32 @@ read -r NEW_SID FULL <<<"$(named)"
 "$PEER" pane read zed-test >/dev/null || fail "after the restart pane read did not reach zed-test by its bare name"
 ok "after the restart the pane is zed-test#$CODE again (pane $NEW_SID), reached by its bare name"
 
-echo "PASS — a kept pane keeps its flags through a switch and a restart, and its name and code through the restart"
+echo "==> 3. the pane's shell ends: the keeper opens it again as a new pane"
+# another window holds the app open: the last pane closing quits it
+"$PEER" pane open --new-window --cwd "$WORK" >/dev/null || fail "a second window could not be opened"
+OLD_SID=$NEW_SID
+STAND_IN="$(sed -n 's/^start pid=\([0-9]*\).*/\1/p' <<<"$THIRD")"
+[[ -n $STAND_IN ]] || fail "no pid in the last start: $THIRD"
+kill -9 "$STAND_IN" 2>/dev/null
+# the pane counts as busy until the observer sees the stand-in gone
+BACK=""
+for (( i = 0; i < 30; i++ )); do
+  OUT="$("$PEER" pane run zed-test --timeout 10 true 2>&1)" && { BACK=1; break; }
+  sleep 1
+done
+[[ -n $BACK ]] || fail "the pane's shell did not come back after the stand-in ended: $OUT"
+BEFORE="$(starts)"
+"$PEER" pane send zed-test "exit" >/dev/null || fail "exit could not be typed into zed-test"
+# closed by its shell ending, it stays kept; the keeper opens it again
+# a moment later and starts claude in the pane it opened
+wait_start_after "$BEFORE" 120 || fail "no claude was started after the pane's shell ended"
+FOURTH="$(last_start)"
+grep -qF -- "--append-system-prompt-file $PROMPT" <<<"$FOURTH" || fail "the claude in the pane opened again lost the flag: $FOURTH"
+read -r REOPENED FULL <<<"$(named)"
+[[ -n $REOPENED && $REOPENED != "$OLD_SID" ]] || fail "the pane was not opened again as a new pane (pane ${REOPENED:-<none>}, was $OLD_SID)"
+[[ $FULL == "zed-test#$CODE" ]] || fail "the pane opened again is ${FULL:-<none>} (pane $REOPENED), not zed-test#$CODE"
+grep -q "cwd=$WORK " <<<"$FOURTH" || fail "the claude in the pane opened again runs elsewhere: $FOURTH"
+"$PEER" pane read zed-test >/dev/null || fail "the pane opened again was not reached by its bare name"
+ok "pane $OLD_SID gone, pane $REOPENED took back zed-test#$CODE and claude runs there with --append-system-prompt-file"
+
+echo "PASS — a kept pane keeps its flags through a switch, a restart and being opened again, and its name and code through the restart and the reopen"

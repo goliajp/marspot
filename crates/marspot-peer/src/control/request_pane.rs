@@ -85,7 +85,8 @@ pub struct KeepArgs {
     /// None: as kept before (picked as for a helper when it never was);
     /// Some(None): cleared, picked as for a helper.
     pub profile: Option<Option<u8>>,
-    /// None: as kept before; Some(None): cleared.
+    /// None: as kept before (`model` left out); Some(None): cleared
+    /// (`"model":"none"`).  An empty string is refused.
     pub model: Option<Option<String>>,
     /// The flags its agent is started with when the pane is opened
     /// again; None: those it runs with now; empty: none.
@@ -112,7 +113,12 @@ pub(super) fn keep(a: &Args) -> Result<Op, Reject> {
             Some(_) => return Err(bad("`profile` is an account number from 0 to 255, or \"none\"")),
         },
     };
-    let model = a.str("model")?.filter(|m| !m.is_empty()).map(|m| (m != NONE).then_some(m));
+    // an empty model once meant cleared; a caller still sending it is told
+    // the word that clears now instead of having it read as not given
+    let model = a.str("model")?.map(|m| (m != NONE).then_some(m));
+    if model.as_ref().is_some_and(|m| m.as_deref() == Some("")) {
+        return Err(bad("`model` is empty: leave it out to keep the model as kept before, or give \"none\" to clear it"));
+    }
     if model.as_ref().is_some_and(|m| m.as_deref().is_some_and(|m| !marspot_term::kept_panes::model_ok(m))) {
         return Err(bad("`model` is one word of letters, digits and - . _ / [ ], or \"none\""));
     }

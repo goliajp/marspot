@@ -179,3 +179,14 @@ fn pane_control_open_in_a_new_window() {
     let Op::Open(a) = parse(r#"{"op":"pane.open","args":{}}"#).unwrap().op else { panic!() };
     assert!(!a.new_window && a.shadow, "the default stays a shadow pane");
 }
+
+#[test]
+fn pane_control_keep_an_empty_model_is_refused_by_name() {
+    let e = parse(r#"{"op":"pane.keep","args":{"target":"x","model":""}}"#).unwrap_err();
+    assert_eq!(e.code, ErrorCode::BadRequest);
+    assert!(e.message.contains("`model`") && e.message.contains("\"none\""), "{}", e.message);
+    let Op::Keep(k) = parse(r#"{"op":"pane.keep","args":{"target":"x","model":"none"}}"#).unwrap().op else { panic!() };
+    assert_eq!(k.model, Some(None), "none clears");
+    let Op::Keep(k) = parse(r#"{"op":"pane.keep","args":{"target":"x"}}"#).unwrap().op else { panic!() };
+    assert_eq!(k.model, None, "left out: as kept before");
+}

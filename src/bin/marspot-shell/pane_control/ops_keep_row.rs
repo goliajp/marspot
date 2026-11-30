@@ -20,13 +20,16 @@ pub(super) struct Now {
 }
 
 /// `agent`: the agent decided on (given, running, or kept before).
+/// An account and a model belong to one agent: kept for another agent
+/// before, they are not carried over unless given again.
 pub(super) fn merged(old: Option<&Kept>, now: Now, agent: String, a: &KeepArgs) -> Kept {
+    let same = old.filter(|k| k.agent == agent);
     let profile = match a.profile {
-        None => old.and_then(|k| k.profile),
+        None => same.and_then(|k| k.profile),
         Some(p) => p,
     };
     let model = match &a.model {
-        None => old.and_then(|k| k.model.clone()),
+        None => same.and_then(|k| k.model.clone()),
         Some(m) => m.clone(),
     };
     let trust_dir = a.trust_dir.unwrap_or_else(|| old.is_some_and(|k| k.extra.trust_dir));
@@ -60,6 +63,17 @@ mod tests {
         // cleared only when asked
         let cleared = merged(Some(&again), now(), "claude".into(), &KeepArgs { profile: Some(None), model: Some(None), trust_dir: Some(false), ..args() });
         assert_eq!((cleared.profile, cleared.model, cleared.extra.trust_dir), (None, None, false));
+    }
+
+    #[test]
+    fn pane_control_a_keep_again_for_another_agent_drops_the_old_account_and_model() {
+        let first = merged(None, now(), "claude".into(), &KeepArgs { profile: Some(Some(2)), model: Some(Some("claude-fable-5-2".into())), ..args() });
+        let codex = merged(Some(&first), now(), "codex".into(), &args());
+        assert_eq!((codex.agent.as_str(), codex.profile, codex.model), ("codex", None, None), "claude's P2 and model are not codex's");
+        let given = merged(Some(&first), now(), "codex".into(), &KeepArgs { profile: Some(Some(3)), model: Some(Some("gpt-6".into())), ..args() });
+        assert_eq!((given.profile, given.model.as_deref()), (Some(3), Some("gpt-6")), "given again: taken");
+        let same = merged(Some(&first), now(), "claude".into(), &args());
+        assert_eq!(same.profile, Some(2), "the same agent keeps its account");
     }
 
     #[test]

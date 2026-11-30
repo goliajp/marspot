@@ -220,20 +220,33 @@ fn gemini_dirs(rows: &[&str]) -> Vec<Vec<String>> {
     out
 }
 
+/// Rows of one directory read at most; each break between rows doubles
+/// what they may say.
+const MAX_DIR_ROWS: usize = 10;
+
 /// Whether `rows` together are `dir`, as it is written or as it
-/// resolves.  A row may have ended at a space of the path.
+/// resolves, and nothing else.  A row break is either inside a word (no
+/// space lost) or at one space of the path (trimmed off), so rows may
+/// say several paths; they name `dir` only when one of them is `dir`
+/// and no other is a directory that is not `dir`.
 fn names(rows: &[String], dir: &Path) -> bool {
-    let is = |p: &Path| {
-        let Some(mut rest) = p.to_str() else { return false };
-        for r in rows {
-            let Some(left) = rest.strip_prefix(r.as_str()) else { return false };
-            rest = left.trim_start_matches(' ');
-        }
-        rest.is_empty()
-    };
     let Ok(real) = std::fs::canonicalize(dir) else { return false };
     // `/tmp` is a link to `/private/tmp`; a program may say either
     let short = real.strip_prefix("/private").ok().map(|p| Path::new("/").join(p));
     let short = short.filter(|p| std::fs::canonicalize(p).is_ok_and(|c| c == real));
-    is(dir) || is(&real) || short.is_some_and(|p| is(&p))
+    let is = |c: &str| Path::new(c) == dir || Path::new(c) == real || short.as_deref() == Some(Path::new(c));
+    let said = joins(rows);
+    let other = |c: &&String| !is(c) && std::fs::canonicalize(c).is_ok_and(|o| o != real && o.is_dir());
+    said.iter().any(|c| is(c)) && !said.iter().any(|c| other(&c))
+}
+
+/// Every path `rows` may say: each break between two rows is either
+/// nothing or one space.
+fn joins(rows: &[String]) -> Vec<String> {
+    let Some((first, rest)) = rows.split_first().filter(|_| rows.len() <= MAX_DIR_ROWS) else { return Vec::new() };
+    let mut out = vec![first.clone()];
+    for r in rest {
+        out = out.into_iter().flat_map(|p| [format!("{p}{r}"), format!("{p} {r}")]).collect();
+    }
+    out
 }

@@ -7,7 +7,7 @@
 //! Each watch is a thread of its own that sleeps on quiet waits in the
 //! pane, for a bounded time.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -24,7 +24,42 @@ const STILL_MS: u32 = 1_500;
 /// Watches at most at once, of all panes.
 const MAX_WATCHES: usize = 32;
 
-static WATCHED: Mutex<Option<HashSet<u64>>> = Mutex::new(None);
+/// The watch in charge of each pane.
+static WATCHED: Mutex<Option<Watched>> = Mutex::new(None);
+
+#[derive(Default)]
+struct Watched {
+    /// pane -> (generation, may answer)
+    panes: HashMap<u64, (u64, bool)>,
+    next: u64,
+}
+
+impl Watched {
+    /// The generation of a new watch of `sid`, or None when the one in
+    /// charge stays: a watch that may answer replaces one that may not
+    /// (the pane was kept again with --trust-dir while the first still
+    /// waited); anything else is dropped.
+    fn admit(&mut self, sid: u64, allow: bool) -> Option<u64> {
+        match self.panes.get(&sid) {
+            Some(&(_, old)) if old || !allow => return None,
+            None if self.panes.len() >= MAX_WATCHES => return None,
+            _ => {}
+        }
+        self.next += 1;
+        self.panes.insert(sid, (self.next, allow));
+        Some(self.next)
+    }
+
+    fn current(&self, sid: u64, generation: u64) -> bool {
+        self.panes.get(&sid).is_some_and(|&(g, _)| g == generation)
+    }
+
+    fn release(&mut self, sid: u64, generation: u64) {
+        if self.current(sid, generation) {
+            self.panes.remove(&sid);
+        }
+    }
+}
 
 /// Who started claude in the pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,37 +104,41 @@ pub(crate) fn step(screen: &str, input: Option<&str>, dir: &Path, allow: bool) -
     }
 }
 
-/// Start watching pane `w.sid`; nothing when it is watched already or
-/// too many are.
+/// Start watching pane `w.sid`; nothing when the watch in charge stays
+/// (see [`Watched::admit`]) or too many are.
 pub(crate) fn watch(w: Watch) {
-    {
-        let mut set = WATCHED.lock().unwrap();
-        let set = set.get_or_insert_with(HashSet::new);
-        if set.len() >= MAX_WATCHES || !set.insert(w.sid) {
-            return;
-        }
-    }
+    let Some(generation) = WATCHED.lock().unwrap().get_or_insert_with(Watched::default).admit(w.sid, w.allow) else {
+        return;
+    };
     let sid = w.sid;
     let spawned = std::thread::Builder::new().name("kept-trust".into()).spawn(move || {
-        run(&w);
-        release(w.sid);
+        run(&w, generation);
+        release(w.sid, generation);
     });
     if let Err(e) = spawned {
-        release(sid);
+        release(sid, generation);
         marspot::lx_warn!("kept.trust_not_watched", &format!("pane {sid}: {e}"));
     }
 }
 
-fn release(sid: u64) {
-    if let Some(set) = WATCHED.lock().unwrap().as_mut() {
-        set.remove(&sid);
+fn release(sid: u64, generation: u64) {
+    if let Some(w) = WATCHED.lock().unwrap().as_mut() {
+        w.release(sid, generation);
     }
 }
 
-fn run(w: &Watch) {
+/// A newer watch of the pane took over.
+fn superseded(sid: u64, generation: u64) -> bool {
+    WATCHED.lock().unwrap().as_ref().is_none_or(|w| !w.current(sid, generation))
+}
+
+fn run(w: &Watch, generation: u64) {
     let end = Instant::now() + WATCH_FOR;
     let (mut since, mut entered) = (None, false);
     loop {
+        if superseded(w.sid, generation) {
+            return;
+        }
         let screen = marspot::pane_read::screen(w.sid, 0).unwrap_or_default();
         let input = marspot::pane_read::composer_box(w.sid).ok().flatten();
         match step(&screen, input.as_deref(), &w.dir, w.allow) {

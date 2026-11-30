@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1071"  # marspot-term: a pane code row carries when it was written; a just-opened pane keeps its code; pane_names bare-name lookup
+shell   = "0.7.1072"  # a trust-dir watch replaces one without it; a keep for another agent drops the old account and model; an empty model is refused; wrapped directories match exactly
 core    = "0.12.849"  # marspot-term: a pane code row carries when it was written; a just-opened pane keeps its code; pane_names bare-name lookup
 session = "0.11.512"  # marspot-term: pane code rows carry when they were written; pane_names bare-name lookup (not used by session)
