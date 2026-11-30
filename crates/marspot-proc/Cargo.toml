@@ -7,7 +7,7 @@ publish = false
 
 # Read-only facts about the processes on this machine: the process
 # table, argv, environment, cwd, open files, zombies, CPU time with
-# children, and the kernel's view of one pane.  No GUI, no messaging.
+# children, signals by pid and start time.  No GUI, no messaging.
 
 [dependencies]
 # the system calls this crate is made of (sysctl, proc_pidinfo, kill),
