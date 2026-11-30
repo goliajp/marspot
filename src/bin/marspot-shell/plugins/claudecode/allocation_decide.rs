@@ -14,7 +14,7 @@ use crate::plugins::allocation::replay::{Inputs, Why};
 use crate::plugins::allocation::speed::default_rate;
 use crate::plugins::allocation::{KAPPA_FABLE, shortage};
 use marspot::agent::AgentKind;
-use marspot_agent::sched::drive::{clock, today};
+use marspot_agent::sched::drive::today;
 
 /// A feed older than this stops plan-following moves.
 pub(super) const STALE_FEED_S: i64 = marspot_agent::sched::drive::clock::STALE_FEED_S;
@@ -22,11 +22,6 @@ pub(super) const STALE_FEED_S: i64 = marspot_agent::sched::drive::clock::STALE_F
 /// A pane whose need of Fable ended this recently is still kept off
 /// Fable-less accounts.
 const KEEP_MARKED_S: i64 = 24 * 3600;
-
-/// How long a live resting move decided but not seen made counts
-/// against the daily budget: the main thread makes it within seconds or
-/// not at all.
-const PENDING_S: i64 = 600;
 
 /// Everything one scan's decisions read: today's rule's scene, the
 /// panes it was built from, and the view the main thread chooses by.
@@ -50,11 +45,11 @@ pub(super) fn decide(a: &mut Allocation, snap: &Snapshot, log: &mut Vec<(&'stati
     let short = shortage(&s.t.accounts, s.t.b_f + s.t.b_n);
     a.band_moves.retain(|t| now - t < 3600);
     a.day_moves.retain(|t| now - t < 24 * 3600);
-    a.day_pending.retain(|_, at| now - *at < PENDING_S);
     a.sched.prices(AgentKind::Claude.as_str(), &s.t.accounts, &s.t.loads(None));
     let mut moves = Vec::new();
     for i in 0..s.t.panes.len() {
-        // a dry run counts its would-moves as it goes
+        // a dry run counts its would-moves as it goes; live, a decision
+        // holds no slot until its scan hands it over (`allocation_handover`)
         s.t.band_last_hour = a.band_moves.len();
         let d = s.t.decide(i, a.day_moves.len() + a.day_pending.len());
         s.view.rule = d.rule;
@@ -68,10 +63,6 @@ pub(super) fn decide(a: &mut Allocation, snap: &Snapshot, log: &mut Vec<(&'stati
         if let (Some((t, why)), Some(inputs)) = (to, inputs)
             && why.resting()
         {
-            // live, the budget counts it before its `moved` line is read
-            if a.live && clock::counts_today(why.word()) {
-                a.day_pending.entry(sid).or_insert(now);
-            }
             s.view.rest.insert(sid, (t, why, inputs));
         }
     }

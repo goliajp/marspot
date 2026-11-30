@@ -60,6 +60,7 @@ mod bind_meta;
 mod allocation_adapter;
 mod allocation_budget;
 mod allocation_decide;
+mod allocation_handover;
 pub(crate) mod allocation_events;
 mod allocation_exec;
 mod allocation_forecast;

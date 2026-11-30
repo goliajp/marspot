@@ -171,24 +171,18 @@ impl Scene {
 /// Today's rule as a policy: each pass walks the scene handed in
 /// (`Obs::today`), decides each pane, and moves the panes the main
 /// thread would move (`sweep`, when the scene carries a desk); moves
-/// count against the day and the band limit as the live ones do: a
-/// resting move counts against the day from its decision, pending for
-/// `PENDING_S` until it is made.
+/// count against the day and the band limit as the live ones do.  A
+/// move counts when it is carried out; a decision the desk holds back
+/// counts nothing, as the shell counts only the switches it hands over.
 #[derive(Clone, Debug, Default)]
 pub struct Today {
     /// Moves of the last day, and the band-limited moves of the last
     /// hour, unix seconds.
     pub day: Vec<i64>,
     pub band: Vec<i64>,
-    /// Resting moves decided and not yet made: pane, when.
-    pub pending: Vec<(u64, i64)>,
     /// The next moment a limit the last pass met runs out.
     next: Option<i64>,
 }
-
-/// How long a resting move decided but not made counts against the
-/// day: the main thread makes it within seconds or not at all.
-pub const PENDING_S: i64 = 600;
 
 impl Today {
     /// The moves the policy counts that are older than its windows are
@@ -196,7 +190,6 @@ impl Today {
     pub fn age(&mut self, now: i64) {
         self.day.retain(|t| now - t < DAY_S);
         self.band.retain(|t| now - t < HOUR_S);
-        self.pending.retain(|p| now - p.1 < PENDING_S);
     }
 
     fn limits_end(&self, s: &Scene, now: i64) -> Option<i64> {
@@ -206,7 +199,7 @@ impl Today {
             let week = x.rest_moves.iter().filter(|at| now - **at < WEEK_S).map(|at| at + WEEK_S);
             x.bound_at.map(|t| t + cool).into_iter().chain(x.left.map(|l| l.1 + back)).chain(week)
         });
-        let counts = self.day.iter().map(|t| t + DAY_S).chain(self.band.iter().map(|t| t + HOUR_S)).chain(self.pending.iter().map(|p| p.1 + PENDING_S));
+        let counts = self.day.iter().map(|t| t + DAY_S).chain(self.band.iter().map(|t| t + HOUR_S));
         let desk = s.desk.iter().flat_map(|d| d.panes.iter()).flat_map(|p| {
             let left = |d: std::time::Duration, of: std::time::Duration| (d < of).then(|| now + (of - d).as_secs() as i64);
             [left(p.facts.idle_for, super::gate::SETTLE), p.facts.since_last.and_then(|x| left(x, super::gate::COOLDOWN))]
@@ -215,14 +208,13 @@ impl Today {
     }
 
     /// A move made at `now` counted against the limits it falls under.
-    fn made(&mut self, sid: u64, why: Why, now: i64) {
+    fn made(&mut self, why: Why, now: i64) {
         if matches!(why, Why::Plan | Why::Rescue | Why::UOut | Why::Waste) {
             self.band.push(now);
         }
         if super::clock::counts_today(why.word()) {
             self.day.push(now);
         }
-        self.pending.retain(|p| p.0 != sid);
     }
 }
 
@@ -234,24 +226,14 @@ impl Policy for Today {
         let mut decided = Vec::with_capacity(s.panes.len());
         for i in 0..s.panes.len() {
             s.band_last_hour = self.band.len();
-            let d = s.decide(i, self.day.len() + self.pending.len());
-            let sid = s.panes[i].sid;
-            if let Some((_, why)) = d.to
-                && d.inputs.is_some()
-                && why.resting()
-                && super::clock::counts_today(why.word())
-                && !self.pending.iter().any(|p| p.0 == sid)
-            {
-                self.pending.push((sid, obs.now));
-            }
-            decided.push(d.to);
+            decided.push(s.decide(i, self.day.len()).to);
         }
         let moves = match &scene.desk {
             Some(desk) => super::sweep::carry_out(scene, &decided, desk),
             None => s.panes.iter().zip(&decided).filter_map(|(x, d)| d.map(|(to, why)| (x.sid, to, why))).collect(),
         };
         for (sid, to, why) in moves {
-            self.made(sid, why, obs.now);
+            self.made(why, obs.now);
             out.moves.push((sid, to, why));
         }
         self.next = self.limits_end(&s, obs.now);
@@ -259,9 +241,8 @@ impl Policy for Today {
 
     /// Between passes nothing today's rule reads moves but the clock: a
     /// pane's cooldown after a move, its ban on going back, the moves
-    /// counted in the day, the hour and the week, a decided move's
-    /// pending count, and a pane settling or cooling down at the desk
-    /// run out at known moments.
+    /// counted in the day, the hour and the week, and a pane settling or
+    /// cooling down at the desk run out at known moments.
     fn due(&self) -> Option<i64> {
         self.next
     }

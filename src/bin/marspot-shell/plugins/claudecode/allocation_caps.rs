@@ -80,14 +80,17 @@ impl Allocation {
 
     /// The moves the main thread made since the last scan, counted when live.
     pub(in super::super) fn count_made(&mut self, now: i64) {
+        // read before the lines: every line of a scan acted on is written by then
+        let swept = super::super::allocation_handover::last_swept();
         let fresh = self.events.read_new(&mut self.tail, now);
         if self.live {
             let made: Vec<Event> = fresh.into_iter().filter(|e| e.kind == "moved").collect();
             for e in &made {
-                self.day_pending.remove(&e.sid);
+                self.day_pending.made(e.sid);
             }
             self.count_from(&made, now);
         }
+        self.day_pending.settle(swept);
     }
 }
 

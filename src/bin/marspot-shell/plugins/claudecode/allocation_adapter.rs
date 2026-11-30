@@ -90,9 +90,9 @@ pub(super) struct Allocation {
     pub(super) band_moves: VecDeque<i64>,
     /// Resting moves of the last day, which the daily budget counts.
     pub(super) day_moves: VecDeque<i64>,
-    /// Live: resting moves the scans decided that no `moved` line has
-    /// answered yet, by pane, with when; the daily budget counts them.
-    pub(super) day_pending: HashMap<u64, i64>,
+    /// Live: switches handed to the main thread that no `moved` line has
+    /// answered and it has not yet acted on; the daily budget counts them.
+    pub(super) day_pending: super::allocation_handover::Handover,
     pub(super) said: HashMap<&'static str, String>,
     rebuilt: bool,
     /// `claudecode.rebalance` is `live`: moves made count, not would-moves.
@@ -130,7 +130,7 @@ impl Allocation {
             told: Told::default(),
             band_moves: VecDeque::new(),
             day_moves: VecDeque::new(),
-            day_pending: HashMap::new(),
+            day_pending: Default::default(),
             said: HashMap::new(),
             rebuilt: false,
             live: false,

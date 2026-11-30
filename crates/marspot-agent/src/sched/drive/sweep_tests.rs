@@ -41,3 +41,49 @@ fn sched_drive_sweep_carries_out_one_resting_move_a_pass_past_the_pane_s_own_vet
     let refused = Desk { rooms: vec![(1, room(0.5)), (2, room(0.0))], ..desk };
     assert!(carry_out(&scene, &decided, &refused).is_empty(), "a target that refuses the pane is none");
 }
+
+/// Two plain panes resting on an account whose week is nearly spent and
+/// whose Fable only the two busy Fable panes there can use: today's
+/// rule sends the plain ones to an account with week left.
+fn leaving(at: i64) -> today::Scene {
+    let k = crate::quota::KAPPA_FABLE;
+    let accounts = vec![Quant { id: 1, r: 0.9, f: 0.0, t: 50.0, tf: 50.0, open: true, stale: false }, Quant { id: 2, r: 0.2, f: k, t: 100.0, tf: 100.0, open: true, stale: false }];
+    let plain = |sid| today::Pane { profile: 2, ..pane(sid) };
+    let fable = |sid| today::Pane { profile: 2, class: Class::Restricted, f: 0.003, n: 0.0, resting: false, ..pane(sid) };
+    let panes = vec![plain(1), plain(2), fable(90), fable(91)];
+    let rates: Vec<(f64, f64)> = panes.iter().map(|p| (p.f, p.n)).collect();
+    today::Scene::new(at, accounts, today::demand(&rates, 0.0), panes, false, 0)
+}
+
+/// Today's rule as a policy with one move of the day left: a pass whose
+/// decisions the desk holds back (every pane still settling) counts
+/// nothing, so the next pass, the panes settled, still carries one out;
+/// that one is counted once and the day is then full.
+#[test]
+fn sched_drive_today_counts_a_move_carried_out_and_never_one_held_back() {
+    use crate::sched::drive::{Actions, Obs, Policy};
+    let per_day = crate::quota::waste::PARAMS.per_day;
+    let mut probe = leaving(NOW);
+    assert!((0..2).all(|i| probe.decide(i, per_day - 1).to.is_some_and(|(_, why)| why.resting())), "both plain panes are sent away");
+    let input = crate::sched::level2::Input { accounts: &[], panes: &[], young: [0.0; 2], window_full: 1.0, pi: 0.5, fleet_left: 0, notices_left: 0, stale_feed: false, limits: crate::sched::level2::Limits::STEADY };
+    let mut today = today::Today::default();
+    today.day = vec![NOW - 600; per_day - 1];
+    let pass = |today: &mut today::Today, at: i64, idle_s: u64| {
+        let mut scene = leaving(at);
+        let profiles = vec![(1, Some("a".into())), (2, Some("b".into()))];
+        let desk = Desk { panes: vec![facts(idle_s); 4], feed: vec![usage("a", 0.9), usage("b", 0.2)], rooms: vec![(1, room(0.9)), (2, room(0.2))], profiles, now: at, busy: 20.0, waste: true, ..Desk::default() };
+        scene.desk = Some(desk);
+        let obs = Obs { now: at, input: &input, refused: false, offers: 0, outside: &[], digest: None, today: Some(&scene) };
+        let mut out = Actions::default();
+        today.step(&obs, &mut out);
+        out.moves.len()
+    };
+    for k in 0..3 {
+        assert_eq!(pass(&mut today, NOW + 60 * k, 10), 0, "held back at the desk");
+        assert_eq!(today.day.len(), per_day - 1, "a decision held back holds no slot");
+    }
+    assert_eq!(pass(&mut today, NOW + 300, 600), 1, "one move a pass, the last of the day");
+    assert_eq!(today.day.len(), per_day, "counted once");
+    assert_eq!(pass(&mut today, NOW + 360, 600), 0, "the day is full");
+    assert_eq!(today.day.len(), per_day);
+}

@@ -68,6 +68,7 @@ pub(super) fn worker_main(
         }
         (result.plan_orders, result.plan_live) = (orders, live);
         result.alloc = allocation.view.take();
+        result.scan = allocation.hand_over(result.alloc.as_ref(), &result.plan_orders);
         if res_tx.send(result).is_err() {
             // Main side hung up; nothing left to do.
             break;

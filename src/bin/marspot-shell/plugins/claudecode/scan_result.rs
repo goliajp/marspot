@@ -88,6 +88,8 @@ pub(super) struct ScanResult {
     /// save lapsing quota).
     pub(super) plan_orders: Vec<super::allocation_exec::Order>,
     pub(super) plan_live: bool,
+    /// The worker's number of this scan, said back once acted on.
+    pub(super) scan: u64,
 }
 
 impl ScanResult {

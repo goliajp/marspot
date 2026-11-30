@@ -133,13 +133,18 @@ fn allocation_view_holds_this_scans_resting_moves_only() {
     fs::remove_dir_all(&d).unwrap();
 }
 
-/// Live, a resting move decided counts against the daily budget in the
-/// scan that decides it, before the main thread's `moved` line is read:
-/// with one move left, only one of two panes that would leave is sent,
-/// and the second pane, judged after it, sees the first gone.
+
+fn moved(sid: u64, at: i64) -> crate::plugins::claudecode::allocation_events::Event {
+    crate::plugins::claudecode::allocation_events::Event { at, sid, kind: "moved".into(), profile: Some(1), class: "plain".into(), detail: "from=P2 why=waste".into() }
+}
+
+/// Live, a resting move decided holds no slot of the day: with one move
+/// left, both panes that would leave are decided, and when the main
+/// thread acts on the scan and moves neither (held at the pane), the next
+/// scan decides both again: a decision held back holds nothing.
 #[test]
-fn allocation_live_counts_a_move_against_the_day_when_decided() {
-    let d = dir("daycap");
+fn allocation_live_a_decision_held_back_holds_no_slot_of_the_day() {
+    let d = dir("daycap-held");
     let mut a = Allocation::new(d.clone());
     a.live = true;
     let both = [(1, true), (2, true)];
@@ -147,13 +152,50 @@ fn allocation_live_counts_a_move_against_the_day_when_decided() {
     a.day_moves.extend(std::iter::repeat_n(NOW - 600, waste::PARAMS.per_day - 1));
     a.observe(&leaving(NOW, &both));
     let view = a.view.take().expect("a view");
-    assert_eq!(view.rest.len(), 1, "{:?}", view.rest);
-    assert_eq!(a.day_pending.len(), 1);
-    // the main thread made it: its line takes the place of the pending one
-    let sid = *view.rest.keys().next().unwrap();
-    let moved = crate::plugins::claudecode::allocation_events::Event { at: NOW + 1, sid, kind: "moved".into(), profile: Some(1), class: "plain".into(), detail: "from=P2 why=waste".into() };
-    a.events.append(&moved).unwrap();
-    a.count_made(NOW + 2);
+    assert_eq!(view.rest.len(), 2, "{:?}", view.rest);
+    assert_eq!(a.day_pending.len(), 0, "decided, not handed over");
+    let scan = a.hand_over(Some(&view), &[]);
+    assert_eq!(a.day_pending.len(), 2, "handed over: on their way");
+    super::super::allocation_handover::swept(scan);
+    for at in [NOW + 60, NOW + 120] {
+        a.observe(&leaving(at, &both));
+        assert_eq!(a.day_pending.len(), 0, "acted on, nothing made: nothing held");
+        let view = a.view.take().expect("a view");
+        assert_eq!(view.rest.len(), 2, "still one slot left at {at}");
+        let scan = a.hand_over(Some(&view), &[]);
+        super::super::allocation_handover::swept(scan);
+    }
+    assert_eq!(a.day_moves.len(), waste::PARAMS.per_day - 1);
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// Live, a move handed to the main thread and not yet answered holds one
+/// slot, one per pane however often it is handed over; its `moved` line
+/// then counts it once, and the one the main thread held back holds
+/// nothing once it has acted on the scan.
+#[test]
+fn allocation_live_a_move_on_its_way_holds_one_slot_until_its_line_counts_it() {
+    let d = dir("daycap-flight");
+    let mut a = Allocation::new(d.clone());
+    a.live = true;
+    let both = [(1, true), (2, true)];
+    a.observe(&leaving(NOW - 9000, &both));
+    a.day_moves.extend(std::iter::repeat_n(NOW - 600, waste::PARAMS.per_day - 1));
+    a.observe(&leaving(NOW, &both));
+    let view = a.view.take().expect("a view");
+    let first = a.hand_over(Some(&view), &[]);
+    let again = a.hand_over(Some(&view), &[]);
+    assert_eq!(a.day_pending.len(), 2, "one slot per pane");
+    // the main thread has not acted yet: the next scan sees the day full
+    a.observe(&leaving(NOW + 60, &both));
+    assert_eq!(a.day_pending.len(), 2);
+    assert_eq!(a.view.take().map(|v| v.rest.len()), Some(0), "no slot left while two are on their way");
+    // it moved pane 1 and held pane 2 back
+    a.events.append(&moved(1, NOW + 61)).unwrap();
+    super::super::allocation_handover::swept(first.max(again));
+    a.count_made(NOW + 62);
     assert_eq!((a.day_moves.len(), a.day_pending.len()), (waste::PARAMS.per_day, 0));
+    a.count_made(NOW + 63);
+    assert_eq!(a.day_moves.len(), waste::PARAMS.per_day, "counted once");
     fs::remove_dir_all(&d).unwrap();
 }
