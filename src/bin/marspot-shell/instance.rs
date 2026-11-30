@@ -20,17 +20,19 @@
 //! coalition than the sessions.  Those execs carry the descriptor over
 //! (`carry_lock`), and the lock is held without a gap.
 
+mod front;
+pub(crate) use front::{answer_as_resident, answer_front, asked_with, serve_front};
+
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use marspot::{lx_event, lx_warn};
-use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationActivationOptions, NSRunningApplication};
+use marspot::lx_event;
+use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
 
 static LOCK: OnceLock<File> = OnceLock::new();
 /// Whether a session started this shell at the request of one outside
@@ -40,40 +42,6 @@ static HEIR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 pub(crate) fn is_heir() -> bool {
     HEIR.load(Ordering::Relaxed)
 }
-/// Pid of a launch that asked us to come forward; 0 when none has.
-static ASKED_BY: AtomicU32 = AtomicU32::new(0);
-/// The dev seams (`MARSPOT_DEV_*`) the last such launch was started
-/// with.  A resident shell that becomes the app on its request takes
-/// them over: a test starts the app with a seam set, and the process
-/// that answers is one that was started before it.
-static ASKED_WITH: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
-const SEAM_PREFIX: &str = "MARSPOT_DEV_";
-
-/// What a launch that stands aside sends: its pid, then its seams.
-fn front_request(pid: u32, env: impl Iterator<Item = (String, String)>) -> String {
-    let mut text = format!("{pid}\n");
-    for (k, v) in env.filter(|(k, v)| k.starts_with(SEAM_PREFIX) && !v.contains('\n')) {
-        text.push_str(&format!("{k}={v}\n"));
-    }
-    text
-}
-
-fn parse_front_request(text: &str) -> Option<(u32, Vec<(String, String)>)> {
-    let mut lines = text.lines();
-    let pid = lines.next()?.trim().parse().ok()?;
-    let seams = lines
-        .filter_map(|l| l.split_once('='))
-        .filter(|(k, _)| k.starts_with(SEAM_PREFIX))
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
-    Some((pid, seams))
-}
-
-/// The seams of the launch that last asked this shell to come forward.
-pub(crate) fn asked_with() -> Vec<(String, String)> {
-    ASKED_WITH.lock().map(|g| g.clone()).unwrap_or_default()
-}
-
 /// Names the descriptor of the lock for the image this process is
 /// about to become.
 const LOCK_FD_ENV: &str = "MARSPOT_SHELL_LOCK_FD";
@@ -94,6 +62,7 @@ pub(crate) fn carry_lock(cmd: &mut std::process::Command) {
         set_cloexec(file.as_raw_fd(), false);
         cmd.env(LOCK_FD_ENV, file.as_raw_fd().to_string());
     }
+    front::carry(cmd);
 }
 
 /// After such an exec failed: children must not inherit the lock.
@@ -101,6 +70,7 @@ pub(crate) fn keep_lock_here() {
     if let Some(file) = LOCK.get() {
         set_cloexec(file.as_raw_fd(), true);
     }
+    front::keep_here();
 }
 
 /// The lock the previous image of this process handed over, if it did.
@@ -125,10 +95,6 @@ fn inherited_lock(path: &Path) -> Option<File> {
 
 fn lock_path() -> PathBuf {
     marspot_term::paths::state_root().join("shell.lock")
-}
-
-fn front_socket_path() -> PathBuf {
-    marspot_term::paths::state_root().join("front.sock")
 }
 
 pub(crate) enum Claim {
@@ -207,6 +173,7 @@ pub(crate) fn hold_or_exit() {
     HEIR.store(heir, Ordering::Relaxed);
     if let Some(file) = inherited_lock(&path) {
         let _ = LOCK.set(file);
+        front::hold(&front::socket_path());
         return;
     }
     // the shell that asked keeps its window until this one says it is
@@ -219,6 +186,7 @@ pub(crate) fn hold_or_exit() {
     match claimed {
         Ok(Claim::Ours(file)) => {
             let _ = LOCK.set(file);
+            front::hold(&front::socket_path());
         }
         // started by a session to answer for it: another shell does
         Ok(Claim::Held(holder)) if heir || crate::resident::asked() => {
@@ -235,10 +203,10 @@ pub(crate) fn hold_or_exit() {
                 "this state dir already has a shell; asked it to come forward and exiting",
                 holder_pid = holder.unwrap_or(0)
             );
-            // a holder that is still booting has no socket yet, and
-            // will put its own window in front when it gets there
-            if let Ok(mut stream) = marspot_term::uds_path::connect(front_socket_path()) {
-                let _ = stream.write_all(front_request(std::process::id(), std::env::vars()).as_bytes());
+            // a holder binds the socket as it takes the lock: one still
+            // starting reads this when it gets there
+            if let Ok(mut stream) = marspot_term::uds_path::connect(front::socket_path()) {
+                let _ = stream.write_all(front::request(std::process::id(), std::env::vars()).as_bytes());
             }
             // this launch is the one the system just let come forward;
             // pass that on by name as well
@@ -251,73 +219,6 @@ pub(crate) fn hold_or_exit() {
         }
         Err(e) => panic!("cannot take the instance lock at {}: {e}", path.display()),
     }
-}
-
-/// Listen for launches that found the lock held.  `wake` gets the main
-/// loop to look at what arrived.  A shell that cannot bind still runs;
-/// a second launch then exits without bringing it forward.
-pub(crate) fn serve_front(wake: impl Fn() + Send + 'static) {
-    let path = front_socket_path();
-    // ours to replace: we hold the lock, so whoever bound it is gone
-    let _ = std::fs::remove_file(&path);
-    let listener = match marspot_term::uds_path::bind(&path) {
-        Ok(l) => l,
-        Err(e) => {
-            lx_warn!("shell.front.bind_failed", &format!("{e}"));
-            return;
-        }
-    };
-    let serve = move || {
-        for mut stream in listener.incoming().flatten() {
-            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
-            let mut text = String::new();
-            if (&mut stream).take(16 * 1024).read_to_string(&mut text).is_err() {
-                continue;
-            }
-            if let Some((pid, seams)) = parse_front_request(&text) {
-                if let Ok(mut with) = ASKED_WITH.lock() {
-                    *with = seams;
-                }
-                ASKED_BY.store(pid, Ordering::Release);
-                match AS_RESIDENT.get() {
-                    Some(resume) => resume(),
-                    None => wake(),
-                }
-            }
-        }
-    };
-    if let Err(e) = std::thread::Builder::new().name("l1-front".into()).spawn(serve) {
-        lx_warn!("shell.front.thread_failed", &format!("{e}"));
-    }
-}
-
-/// What a resident shell does when a launch that stood aside asks; the
-/// app, which has windows, is woken on its main thread instead.
-static AS_RESIDENT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
-
-/// From now on a launch that stands aside is answered by `resume`.
-pub(crate) fn answer_as_resident(resume: impl Fn() + Send + Sync + 'static) {
-    let _ = AS_RESIDENT.set(Box::new(resume));
-}
-
-/// Main thread: if a second launch asked, come to the front.
-pub(crate) fn answer_front() {
-    let pid = ASKED_BY.swap(0, Ordering::AcqRel);
-    if pid == 0 {
-        return;
-    }
-    lx_event!("SHELL_ACTIVATED_BY", "a second launch asked this shell to come forward", pid = pid);
-    let Some(mtm) = MainThreadMarker::new() else { return };
-    let app = NSApplication::sharedApplication(mtm);
-    let windows = app.windows();
-    // with every window in the dock, activating alone shows nothing
-    if !windows.iter().any(|w| w.isVisible())
-        && let Some(w) = windows.iter().find(|w| w.isMiniaturized())
-    {
-        w.deminiaturize(None);
-    }
-    // `activate()` only asks; the launch that stood aside was the active app
-    marspot::app::dock::activate_over_others(&app);
 }
 
 #[cfg(test)]
@@ -393,6 +294,7 @@ mod tests {
             "carry" => {
                 let Claim::Ours(file) = claim(&path).unwrap() else { panic!("not free") };
                 let _ = LOCK.set(file);
+                front::hold(&path.with_file_name("front.sock"));
                 let mut cmd = Command::new(std::env::current_exe().unwrap());
                 cmd.args(["--exact", "instance::tests::helper_process", "--nocapture"]).env("MARSPOT_LOCK_ROLE", "carried");
                 carry_lock(&mut cmd);
@@ -400,6 +302,7 @@ mod tests {
             }
             "carried" => {
                 let _file = inherited_lock(&path).expect("the lock was handed over");
+                let _front = front::inherited(&path.with_file_name("front.sock")).expect("the front socket was handed over");
                 println!("carried={}", std::process::id());
                 std::thread::sleep(Duration::from_secs(60));
             }
@@ -410,17 +313,6 @@ mod tests {
             }
             other => panic!("unknown role {other}"),
         }
-    }
-
-    #[test]
-    fn a_launch_that_stands_aside_passes_on_its_pid_and_its_seams_only() {
-        let env = [("MARSPOT_DEV_CLOSE_SEQUENCE", "2,1"), ("HOME", "/Users/x"), ("MARSPOT_STATE_DIR", "/tmp/s")];
-        let text = front_request(77, env.iter().map(|(k, v)| (k.to_string(), v.to_string())));
-        assert_eq!(text, "77\nMARSPOT_DEV_CLOSE_SEQUENCE=2,1\n");
-        assert_eq!(parse_front_request(&text), Some((77, vec![("MARSPOT_DEV_CLOSE_SEQUENCE".into(), "2,1".into())])));
-        // a shell from before the seams were sent
-        assert_eq!(parse_front_request("77"), Some((77, vec![])));
-        assert_eq!(parse_front_request("HOME=/x\n"), None);
     }
 
     /// A second claim is told who holds the lock, and the holder's
