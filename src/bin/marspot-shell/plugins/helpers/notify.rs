@@ -271,4 +271,4 @@ pub(super) fn deliver_among(entries: &[Entry], panes: &[Pane], (parent, name): (
 mod tests;
 
 #[path = "permission.rs"]
-mod permission;
+pub(super) mod permission;

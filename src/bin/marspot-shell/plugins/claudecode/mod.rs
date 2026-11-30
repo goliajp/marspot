@@ -28,7 +28,7 @@ mod settings_write;
 mod worker;
 mod scan_result;
 mod binding;
-mod transcript;
+pub(in crate::plugins) mod transcript;
 mod profiles;
 mod argv;
 mod records;

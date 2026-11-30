@@ -60,7 +60,7 @@ fn claude_class(config: &Path, uuid: &str) -> Option<Mode> {
 /// The class the last `permissionMode` field in `tail` names: bypass
 /// for `bypassPermissions` only.  The same words inside a message are
 /// escaped and do not match.
-pub(super) fn claude_mode_in(tail: &str) -> Option<Mode> {
+pub(in crate::plugins::helpers) fn claude_mode_in(tail: &str) -> Option<Mode> {
     const KEY: &str = "\"permissionMode\":\"";
     let at = tail.rfind(KEY)? + KEY.len();
     let mode = &tail[at..at + tail[at..].find('"')?];
@@ -71,7 +71,7 @@ pub(super) fn claude_mode_in(tail: &str) -> Option<Mode> {
 /// permissions on` is the bypass class, any other mode it names (auto,
 /// manual, accept edits, plan) the prompting one.  None when no status
 /// line is among the last rows, as under a dialog.
-pub(super) fn claude_mode_shown(screen: &str) -> Option<Mode> {
+pub(in crate::plugins::helpers) fn claude_mode_shown(screen: &str) -> Option<Mode> {
     const ROWS: usize = 8;
     let rows = screen.lines().rev().filter(|r| !r.trim().is_empty()).take(ROWS);
     rows.map(str::trim).find_map(|r| {
@@ -83,7 +83,7 @@ pub(super) fn claude_mode_shown(screen: &str) -> Option<Mode> {
 
 /// The lower of two readings of a class: bypass only when both say so;
 /// one that cannot be read counts as lowest of all.
-pub(super) fn lower(a: Option<Mode>, b: Option<Mode>) -> Option<Mode> {
+pub(in crate::plugins::helpers) fn lower(a: Option<Mode>, b: Option<Mode>) -> Option<Mode> {
     match (a, b) {
         (Some(Mode::Prompting), _) | (_, Some(Mode::Prompting)) => Some(Mode::Prompting),
         (Some(Mode::Bypass), Some(Mode::Bypass)) => Some(Mode::Bypass),

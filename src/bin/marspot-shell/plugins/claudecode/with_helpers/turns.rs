@@ -137,7 +137,7 @@ pub(super) fn ms_of(iso: &str) -> Option<u64> {
 /// Whether `claude` has a process younger than the last write to
 /// `transcript`: a tool that shells out is one, while long-lived
 /// children (MCP servers, started with the session) are older.
-pub(in crate::plugins::claudecode) fn young_child(transcript: &Path, claude: i32, table: &ProcTable) -> bool {
+pub(in crate::plugins) fn young_child(transcript: &Path, claude: i32, table: &ProcTable) -> bool {
     let written = std::fs::metadata(transcript).and_then(|m| m.modified()).ok();
     let written = written.and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     table.descendants(claude).iter().any(|d| d.start_unix >= written)

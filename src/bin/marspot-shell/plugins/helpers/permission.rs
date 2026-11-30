@@ -11,7 +11,7 @@ use super::{CODEX_ASKS, choices_at_bottom, prompt_of};
 
 /// Whether `screen`, the bottom of a helper's screen, is `agent`'s
 /// permission prompt.
-pub(super) fn asks(agent: AgentKind, screen: &str) -> bool {
+pub(in crate::plugins::helpers) fn asks(agent: AgentKind, screen: &str) -> bool {
     let screen = crate::pane_control::run_trailer::drop_status_lines(screen);
     match agent {
         AgentKind::Claude => choices_at_bottom(&screen) && claude_asks(&prompt_of(&screen)),

@@ -236,7 +236,7 @@ pub(super) fn tail_activity(path: &Path, has_young_child: bool) -> CcActivity {
 
 /// Classify a session by the last conversation record in its tail
 /// window; `Unknown` when there is no window or no such record in it.
-pub(super) fn activity_of(tail: Option<&str>, has_young_child: bool) -> CcActivity {
+pub(in crate::plugins) fn activity_of(tail: Option<&str>, has_young_child: bool) -> CcActivity {
     let Some(s) = tail else {
         return CcActivity::Unknown;
     };
