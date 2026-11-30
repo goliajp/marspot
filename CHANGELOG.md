@@ -23,6 +23,11 @@ Per-layer version numbers live in `version-vector.toml`.
   added meanwhile, about two percent, went uncounted, so accounts were
   a little fuller than Marspot believed. Usage read just before a pane
   closes is also no longer lost.
+- A helper started from a pane just after the pane's agent quit no
+  longer takes that agent's permission. For a second or two after the
+  agent exited, Marspot could still read it as the pane's agent, so a
+  helper could start without asking even though the pane was back at
+  its shell; it now asks.
 
 ## 0.22.1
 
