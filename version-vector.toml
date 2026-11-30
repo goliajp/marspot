@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1049"  # carried launch flags: a refused start line ends its job, and a look done first records the start only once its line is typed
+shell   = "0.7.1052"  # agent plugins and services sort through marspot-sort; shell back under its size budget
 core    = "0.12.843"  # dev panel script: right-click and move:menu-row steps
 session = "0.11.506"  # marspot-term: short_label drops release-stage words (not used by session)

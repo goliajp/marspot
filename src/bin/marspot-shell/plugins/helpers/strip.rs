@@ -257,7 +257,7 @@ fn compose(st: &mut State, obs: &Observation, m: &mut Memory, now_ms: u64, panes
     for x in &mut out {
         x.rows = in_order(std::mem::take(&mut x.rows));
     }
-    out.sort_unstable_by_key(|x| x.root_sid);
+    marspot_sort::by_key(&mut out, |x| x.root_sid);
     (out, facts)
 }
 
@@ -269,7 +269,7 @@ fn in_order(mut rows: Vec<StripRow>) -> Vec<StripRow> {
     {
         rows.remove(i);
     }
-    rows.sort_unstable_by_key(|r| (r.started_ms, r.sid));
+    marspot_sort::by_key(&mut rows, |r| (r.started_ms, r.sid));
     rows.truncate(HELPER_STRIP_ROWS);
     rows
 }

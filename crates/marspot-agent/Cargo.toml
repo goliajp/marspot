@@ -15,6 +15,9 @@ publish = false
 # rate-limits object.  AgentKind comes from marspot-term
 # (default-features = false) once code here names an agent kind.
 marspot-json = { path = "../marspot-json" }
+# our own stable sort that is instantiated once instead of once per
+# comparison closure; std-only.
+marspot-sort = { path = "../marspot-sort" }
 
 [lints]
 workspace = true

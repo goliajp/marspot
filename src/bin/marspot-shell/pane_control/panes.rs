@@ -66,7 +66,7 @@ impl super::Hub {
     }
 
     pub(crate) fn publish_open_windows(&self, mut open: Vec<usize>) {
-        open.sort_unstable();
+        marspot_sort::all(&mut open);
         let mut cur = self.open_windows.write().unwrap_or_else(|p| p.into_inner());
         if **cur != open {
             *cur = Arc::new(open);

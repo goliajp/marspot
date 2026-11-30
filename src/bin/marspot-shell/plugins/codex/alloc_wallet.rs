@@ -137,7 +137,7 @@ impl Wallets {
                 Some((*p, view))
             })
             .collect();
-        out.sort_by_key(|(p, _)| *p);
+        marspot_sort::by_key(&mut out, |(p, _)| *p);
         out
     }
 }
@@ -165,7 +165,7 @@ impl CodexAlloc {
     /// what the accounts' balances read is published.
     pub(super) fn settle_wallets(&mut self, snap: &Snapshot, log: &mut Log) {
         let mut pending = std::mem::take(&mut self.wallets.pending);
-        pending.sort_by_key(|s| s.at);
+        marspot_sort::by_key(&mut pending, |s| s.at);
         for s in pending {
             // a reading already decided from, read again, counts nowhere
             let Some(spent) = self.wallet_fact(&s, snap.now, log) else { continue };

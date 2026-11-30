@@ -28,7 +28,7 @@ pub(super) fn options(e: &Eval, active: &[usize]) -> Option<Vec<Vec<Sched>>> {
         let mut opts = vec![Sched::STAY];
         let mine = candidates(input, g, p);
         let mut firsts: Vec<u8> = mine.iter().map(|s| s.hops[0].to).collect();
-        firsts.sort_unstable();
+        marspot_sort::all(&mut firsts);
         firsts.dedup();
         if firsts.len() > TARGETS {
             return None;

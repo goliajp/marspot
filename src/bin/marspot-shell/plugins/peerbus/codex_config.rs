@@ -89,7 +89,7 @@ pub(super) fn home_dirs(home: &Path) -> Vec<PathBuf> {
             })
             .map(|e| e.path())
             .collect();
-        profiles.sort();
+        marspot_sort::all(&mut profiles);
         dirs.extend(profiles);
     }
     dirs

@@ -44,7 +44,7 @@ impl Band {
 /// The band over `ratios` (in any order), starting from the measured
 /// quantiles when `enough` facts exist, else from `default`.
 pub fn measure(ratios: &mut [f64], default: (f64, f64), enough: bool) -> Band {
-    ratios.sort_by(f64::total_cmp);
+    marspot_sort::by(ratios, f64::total_cmp);
     let (lo, hi, from) = if enough && !ratios.is_empty() {
         (quantile(ratios, 0.1), quantile(ratios, 0.9), BandFrom::Measured)
     } else {

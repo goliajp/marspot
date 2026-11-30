@@ -28,7 +28,7 @@ impl CodexPlugin {
         self.paying.forget(|sid| self.panes.contains_key(&sid), now);
         self.paying.forget_waiting(|sid| self.panes.contains_key(&sid));
         let mut sids: Vec<(u64, u8)> = self.panes.iter().filter_map(|(sid, p)| Some((*sid, p.profile?))).collect();
-        sids.sort_unstable();
+        marspot_sort::all(&mut sids);
         let mut orders = Vec::new();
         for (sid, from) in sids {
             // a pane the allocation has not measured is taken at its default

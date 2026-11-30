@@ -98,7 +98,7 @@ pub fn plan_id(prev: u64, digest: u64, structure: &[(u64, u8, u8)]) -> u64 {
 /// `(sid, to, order)` of every switch, sorted.
 pub fn structure_of(plan: &Plan) -> Vec<(u64, u8, u8)> {
     let mut v: Vec<(u64, u8, u8)> = plan.switches.iter().map(|s| (s.sid, s.to, s.order)).collect();
-    v.sort_unstable();
+    marspot_sort::all(&mut v);
     v
 }
 
@@ -140,7 +140,7 @@ impl Standing {
     pub fn schedules(&self, input: &Input, g: &Grid, now: i64) -> Option<Vec<Sched>> {
         let mut out = vec![Sched::STAY; input.panes.len()];
         let mut sw = self.switches.clone();
-        sw.sort_by_key(|s| (s.sid, s.order));
+        marspot_sort::by_key(&mut sw, |s| (s.sid, s.order));
         for s in &sw {
             let p = input.panes.iter().position(|x| x.sid == s.sid)?;
             let j = input.accounts.iter().position(|a| a.q.id == s.to)?;

@@ -89,7 +89,7 @@ impl ClaudecodePlugin {
             }
         }
         let mut profiles: Vec<u8> = now.keys().copied().collect();
-        profiles.sort();
+        marspot_sort::all(&mut profiles);
         for profile in profiles {
             let (stays, h, n) = now[&profile];
             if self.leave.said.get(&profile) != Some(&stays) {
@@ -100,7 +100,7 @@ impl ClaudecodePlugin {
             }
         }
         let mut over: Vec<u8> = self.leave.said.keys().copied().filter(|p| !now.contains_key(p) && recovered.contains(p)).collect();
-        over.sort();
+        marspot_sort::all(&mut over);
         for p in over {
             self.leave.said.remove(&p);
             host.log(LogLevel::Info, "quota.short_over", &format!("P{p} lasts {RECOVERED_H}h or more again"));

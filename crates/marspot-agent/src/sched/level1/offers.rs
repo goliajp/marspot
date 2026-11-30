@@ -181,7 +181,7 @@ pub(super) fn choose(w: &World, base: &[Item]) -> Chosen {
             better(got, at_base).then_some(e)
         })
         .collect();
-    cands.sort_by(|x, y| y.value.total_cmp(&x.value).then(x.offer.cmp(&y.offer)));
+    marspot_sort::by(&mut cands, |x, y| y.value.total_cmp(&x.value).then(x.offer.cmp(&y.offer)));
     let swept = cands.len().min(MAX_ENUM);
     let both = |b: usize| {
         let u = &w.offers[cands[b].offer].supply;

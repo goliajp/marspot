@@ -143,7 +143,7 @@ fn container_leaves_only_regular_files_among_a_login() {
     pending::gone(&root, 41);
     let names = |d: &Path| {
         let mut n: Vec<String> = std::fs::read_dir(d).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
-        n.sort();
+        marspot_sort::all(&mut n);
         n
     };
     assert_eq!(names(&creds), ["kimi-code.json", "kimi-code.lock"]);

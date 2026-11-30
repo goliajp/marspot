@@ -69,7 +69,7 @@ impl ClaudecodePlugin {
         for d in self.dormant.iter().filter(|d| !self.last_meta.contains_key(&d.shelld_sid)) {
             panes.push(PaneReach { sid: d.shelld_sid, profile: d.profile_num, dormant: true, ..PaneReach::default() });
         }
-        panes.sort_by_key(|p| p.sid);
+        marspot_sort::by_key(&mut panes, |p| p.sid);
         publish(panes);
     }
 }

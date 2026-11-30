@@ -176,6 +176,7 @@ dependencies = [
  "marspot-agent",
  "marspot-json",
  "marspot-peer",
+ "marspot-sort",
  "marspot-term",
  "objc2",
  "objc2-app-kit",
@@ -198,6 +199,7 @@ name = "marspot-agent"
 version = "0.1.0"
 dependencies = [
  "marspot-json",
+ "marspot-sort",
 ]
 
 [[package]]
@@ -224,6 +226,10 @@ dependencies = [
  "libc",
  "marspot-term",
 ]
+
+[[package]]
+name = "marspot-sort"
+version = "0.1.0"
 
 [[package]]
 name = "marspot-term"

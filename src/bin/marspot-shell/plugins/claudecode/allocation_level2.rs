@@ -150,7 +150,7 @@ impl PanePlan {
         let quants: Vec<_> = b.accounts.iter().map(|x| x.q.clone()).collect();
         let high: Vec<f64> = b.accounts.iter().map(|x| b.panes.iter().filter(|p| p.on == x.q.id).map(|p| p.high[0] + p.high[1]).sum()).collect();
         let mut counted: Vec<u64> = b.panes.iter().map(|p| p.sid).collect();
-        counted.sort_unstable();
+        marspot_sort::all(&mut counted);
         let offers = offers_digest(&class.0);
         let n = Now { at: now, accounts: &quants, high: &high, counted: &counted, offers, refused, ended: self.ended_last, outside: &b.outside };
         let due = self.triggers.due(&n);
@@ -273,7 +273,7 @@ impl PanePlan {
 /// Today's rule's standing would-move per pane: pane, account.
 fn today(a: &Allocation, view: &View) -> Vec<(u64, u8)> {
     let mut v: Vec<(u64, u8)> = view.panes.iter().filter_map(|r| a.last.get(&r.0).and_then(|l| l.would).filter(|t| *t != r.1).map(|t| (r.0, t))).collect();
-    v.sort_unstable();
+    marspot_sort::all(&mut v);
     v
 }
 

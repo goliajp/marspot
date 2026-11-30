@@ -197,7 +197,7 @@ pub(super) fn solve(e: &mut Eval, start: &[Sched]) -> (Vec<Sched>, Mode, usize) 
         }
     }
     let mut dear: Vec<usize> = by_stay_cost(e, &cur, &active).into_iter().take(POLISH).collect();
-    dear.sort_unstable();
+    marspot_sort::all(&mut dear);
     polish(e, &mut cur, &mut cost, &dear);
     e.mark(Stage::Try);
     (cur, Mode::Search, active.len())
@@ -247,7 +247,7 @@ fn sweep(e: &mut Eval, cur: &mut [Sched], cost: &mut Cost, order: &[usize]) -> b
 fn by_stay_cost(e: &mut Eval, cur: &[Sched], active: &[usize]) -> Vec<usize> {
     e.cost(cur);
     let mut v: Vec<(f64, usize)> = active.iter().map(|&p| (score(e.input(), e.grid(), &e.sim, &e.ctx.deadline, p, &cur[p]), p)).collect();
-    v.sort_by(|a, b| b.0.total_cmp(&a.0).then(e.input().panes[a.1].sid.cmp(&e.input().panes[b.1].sid)));
+    marspot_sort::by(&mut v, |a, b| b.0.total_cmp(&a.0).then(e.input().panes[a.1].sid.cmp(&e.input().panes[b.1].sid)));
     v.into_iter().map(|x| x.1).collect()
 }
 

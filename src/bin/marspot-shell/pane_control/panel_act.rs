@@ -166,7 +166,7 @@ fn under(obs: &Observation, top: u64) -> Vec<u64> {
         .filter(|sid| *sid != top && shadow_tree::is_under(&parent_of, *sid, top) && !super::panes::in_window(*sid))
         .map(|sid| (shadow_tree::root_and_depth(&parent_of, sid).1, sid))
         .collect();
-    found.sort_by_key(|(depth, sid)| (std::cmp::Reverse(*depth), *sid));
+    marspot_sort::by_key(&mut found, |(depth, sid)| (std::cmp::Reverse(*depth), *sid));
     found.into_iter().map(|(_, sid)| sid).collect()
 }
 

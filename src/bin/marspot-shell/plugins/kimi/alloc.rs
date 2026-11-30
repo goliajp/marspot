@@ -278,7 +278,7 @@ fn key_of(snap: &Snap, live: bool) -> (u64, bool) {
     (snap.now / DECIDE_EVERY_S, snap.feed_at).hash(&mut h);
     format!("{:?}", snap.rooms).hash(&mut h);
     let mut extras: Vec<_> = snap.extras.iter().map(|(n, e)| format!("{n}{e:?}")).collect();
-    extras.sort();
+    marspot_sort::all(&mut extras);
     extras.hash(&mut h);
     for p in &snap.panes {
         (p.sid, p.profile, p.idle, p.helper, p.out).hash(&mut h);

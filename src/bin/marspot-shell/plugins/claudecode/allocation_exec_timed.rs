@@ -129,7 +129,7 @@ impl Exec {
     /// scan, so that a start reads its delivery back.
     pub(super) fn note_delivered(&mut self, a: &mut Allocation, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
         let mut sids: Vec<u64> = self.noticed.iter().filter(|(_, n)| n.sent && !n.logged && n.delivered.load(Ordering::Relaxed)).map(|(s, _)| *s).collect();
-        sids.sort_unstable();
+        marspot_sort::all(&mut sids);
         for sid in sids {
             let Some(n) = self.noticed.get_mut(&sid) else { continue };
             n.logged = true;
@@ -159,12 +159,12 @@ impl Exec {
                 off.push((*sid, n.from, n.to, n.heard()));
             }
         }
-        off.sort_unstable();
+        marspot_sort::all(&mut off);
         for (sid, from, to, heard) in off.into_iter().filter(|o| super::handed::untell(o.0)) {
             self.noticed.remove(&sid);
             self.tell_carry_on(a, sid, (from, to), holds, snap, "no_longer_planned", heard, log);
         }
-        v.sort_unstable_by_key(|w| w.sid);
+        marspot_sort::by_key(&mut v, |w| w.sid);
         v
     }
 

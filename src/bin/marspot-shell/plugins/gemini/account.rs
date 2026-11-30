@@ -18,7 +18,7 @@ pub(super) fn accounts(ids: &[u8], refused: &HashMap<(u8, Refusing), Refused>, n
     ids.iter()
         .map(|&id| {
             let mut live: Vec<(&Refusing, &Refused)> = refused.iter().filter(|((a, _), r)| *a == id && r.resets_at > now).map(|((_, s), r)| (s, r)).collect();
-            live.sort_by_key(|(s, _)| s.word());
+            marspot_sort::by_key(&mut live, |(s, _)| s.word());
             let windows = live
                 .iter()
                 .map(|(s, r)| Window {

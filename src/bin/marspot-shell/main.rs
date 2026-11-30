@@ -205,7 +205,7 @@ fn main() {
                     // Sorted by address, not by whatever order the
                     // registry happened to be in: a list you read is a
                     // list you scan.
-                    panes.sort_by(|a, b| a.2.cmp(&b.2));
+                    marspot_sort::by(&mut panes, |a, b| a.2.cmp(&b.2));
                     println!("{:>6}  {:<34}  directory", "id", "address");
                     for (sid, cwd, addr) in panes {
                         println!("{sid:>6}  {addr:<34}  {cwd}");

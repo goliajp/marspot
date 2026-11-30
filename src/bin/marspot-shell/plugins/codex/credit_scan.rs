@@ -117,7 +117,7 @@ pub(super) fn background_thread() -> bool {
 fn days(sessions: &Path) -> Vec<(i64, PathBuf)> {
     let sorted = |p: &Path| {
         let mut v: Vec<PathBuf> = fs::read_dir(p).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
-        v.sort();
+        marspot_sort::all(&mut v);
         v
     };
     let num = |p: &Path| p.file_name()?.to_str()?.parse::<i64>().ok();
@@ -149,7 +149,7 @@ fn scan(sessions: &Path, wants: &[Want], deadline: Instant, out: &mut Scanned) -
         opened = Some(start);
         let mut files: Vec<PathBuf> = fs::read_dir(&day).into_iter().flatten().flatten().map(|e| e.path()).collect();
         files.retain(|p| p.extension().is_some_and(|x| x == "jsonl"));
-        files.sort();
+        marspot_sort::all(&mut files);
         for f in files {
             if Instant::now() > deadline {
                 return false;

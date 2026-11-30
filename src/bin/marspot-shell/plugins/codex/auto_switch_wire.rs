@@ -93,7 +93,7 @@ impl AutoSwitch {
             })
             .map(|(sid, _)| *sid)
             .collect();
-        out.sort_unstable();
+        marspot_sort::all(&mut out);
         out
     }
 }

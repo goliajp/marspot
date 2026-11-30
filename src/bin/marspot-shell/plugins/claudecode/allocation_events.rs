@@ -232,7 +232,7 @@ mod tests {
             log.append(&ev(now - d * DAY, "rest")).unwrap();
         }
         let mut names: Vec<String> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
-        names.sort();
+        marspot_sort::all(&mut names);
         assert_eq!(names.len(), KEEP_DAYS as usize, "{names:?}");
         assert_eq!(names.last().unwrap(), "20261124.tsv");
         let back = log.read_since(now - 15 * 3600, now);

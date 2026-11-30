@@ -121,7 +121,7 @@ pub(super) fn plan_line(accounts: &[Quant], p: &Plan, (b_f, b_n): (f64, f64), ta
     );
     let open: Vec<usize> = (0..accounts.len()).filter(|&i| accounts[i].open && accounts[i].r * 100.0 >= 0.5).collect();
     let mut out: Vec<&Quant> = accounts.iter().enumerate().filter(|(i, _)| !open.contains(i)).map(|(_, q)| q).collect();
-    out.sort_by(|x, y| x.t.total_cmp(&y.t));
+    marspot_sort::by(&mut out, |x, y| x.t.total_cmp(&y.t));
     let out: Vec<String> = out.iter().map(|q| format!("P{}@{:.0}h", q.id, q.t)).collect();
     let moves: Vec<&str> = moves.iter().flatten().map(String::as_str).collect();
     let tail = |head: &str, items: &[String]| if items.is_empty() { 0 } else { head.len() + items.iter().map(|x| x.len() + 1).sum::<usize>() };

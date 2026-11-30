@@ -225,7 +225,7 @@ pub fn load_autorun() -> std::collections::HashSet<String> {
 
 pub fn save_autorun(on: &std::collections::HashSet<String>) -> io::Result<()> {
     let mut lines: Vec<&String> = on.iter().collect();
-    lines.sort();
+    marspot_sort::all(&mut lines);
     let body: String = lines.iter().map(|l| format!("{l}\n")).collect();
     let path = autorun_path();
     let tmp = path.with_extension("tsv.tmp");

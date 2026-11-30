@@ -43,7 +43,7 @@ fn config_dirs(home: &Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(home) else { return Vec::new() };
     let mut names: Vec<String> =
         rd.flatten().filter_map(|e| e.file_name().into_string().ok()).filter(|n| is_config_dir(n)).collect();
-    names.sort();
+    marspot_sort::all(&mut names);
     names
 }
 

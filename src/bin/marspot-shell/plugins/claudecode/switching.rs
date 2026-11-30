@@ -88,7 +88,7 @@ impl ClaudecodePlugin {
         self.unjudged.retain(|sid| result.sessions_seen.contains(sid));
         // each move loads its target for the next: ordinary panes first, helpers fit around them
         let mut sids: Vec<(bool, u64)> = result.ordinary().map(|(&sid, _)| (result.helpers.is_helper(sid), sid)).collect();
-        sids.sort();
+        marspot_sort::all(&mut sids);
         for (_, sid) in sids {
             let Some(meta) = result.new_meta.get(&sid).cloned() else { continue };
             // Started with no config dir, it is on the CLI's default

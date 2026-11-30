@@ -76,7 +76,7 @@ pub(super) fn fixture() -> Fixture {
             _ => panic!("unknown fixture line {line}"),
         }
     }
-    fx.events.sort_by_key(|(at, _)| *at);
+    marspot_sort::by_key(&mut fx.events, |(at, _)| *at);
     fx
 }
 

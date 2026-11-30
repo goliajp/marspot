@@ -124,7 +124,7 @@ fn line(a: &AccountResets) -> String {
 /// `resets.json` says, had it been lost.
 pub(super) fn rebuild(dir: &std::path::Path) -> Vec<AccountResets> {
     let mut files: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-    files.sort();
+    marspot_sort::all(&mut files);
     let mut out: Vec<AccountResets> = Vec::new();
     for row in files.iter().flat_map(|f| fs::read_to_string(f).unwrap_or_default().lines().skip(1).map(str::to_string).collect::<Vec<_>>()) {
         let cols: Vec<&str> = row.splitn(7, '\t').collect();

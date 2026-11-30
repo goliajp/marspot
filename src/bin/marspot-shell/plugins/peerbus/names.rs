@@ -91,7 +91,7 @@ pub(super) fn without_inbox(
     bound: &HashSet<u64>,
 ) -> Vec<(u64, i32, &'static str)> {
     let mut out: Vec<(u64, i32, &'static str)> = seen.filter(|(sid, _, _)| !bound.contains(sid)).collect();
-    out.sort();
+    marspot_sort::all(&mut out);
     out.dedup();
     out
 }
@@ -155,7 +155,7 @@ impl Worker {
                 table.extend(look.entry(sid, pid, "", agent));
             }
         }
-        table.sort_by(|a, b| (&a.name, a.pid).cmp(&(&b.name, b.pid)));
+        marspot_sort::by(&mut table, |a, b| (&a.name, a.pid).cmp(&(&b.name, b.pid)));
         if table != self.pane_table {
             self.write_pane_table(&table);
         }

@@ -187,7 +187,7 @@ mod tests {
         assert_eq!(prune(&d, &[1]), 5);
         let mut left: Vec<String> =
             std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).collect();
-        left.sort();
+        marspot_sort::all(&mut left);
         assert_eq!(left, vec!["1.ledger", "1.md", "README"], "only what it owns, only the dead");
     }
 }

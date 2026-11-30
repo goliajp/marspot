@@ -165,12 +165,12 @@ fn add_busy(rows: &mut [Hour], a: i64, b: i64) {
 /// first), `None` for an hour no shell saw.
 pub(super) fn read_rows(dir: &Path) -> Vec<(i64, Option<[f64; 2]>)> {
     let mut names: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| month_of(p).is_some()).collect();
-    names.sort();
+    marspot_sort::all(&mut names);
     let mut rows = Vec::new();
     for text in names.iter().filter_map(|p| fs::read_to_string(p).ok()) {
         rows.extend(text.lines().filter_map(row_of));
     }
-    rows.sort_by_key(|r| r.0);
+    marspot_sort::by_key(&mut rows, |r| r.0);
     rows
 }
 
@@ -186,7 +186,7 @@ fn row_of(line: &str) -> Option<(i64, Option<[f64; 2]>)> {
 /// The start of the newest hour in the files.
 fn last_written(dir: &Path) -> Option<i64> {
     let mut names: Vec<PathBuf> = fs::read_dir(dir).ok()?.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| month_of(p).is_some()).collect();
-    names.sort();
+    marspot_sort::all(&mut names);
     let text = fs::read_to_string(names.last()?).ok()?;
     text.lines().rev().find_map(|l| l.split('\t').next()?.parse().ok())
 }

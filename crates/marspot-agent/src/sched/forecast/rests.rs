@@ -51,7 +51,7 @@ fn ages(p: &PaneFacts) -> impl Iterator<Item = f64> + '_ {
 }
 
 fn p80(mut v: Vec<f64>) -> Option<u32> {
-    v.sort_by(f64::total_cmp);
+    marspot_sort::by(&mut v, f64::total_cmp);
     (!v.is_empty()).then(|| quantile(&v, 0.8).round() as u32)
 }
 
@@ -85,7 +85,7 @@ pub fn helper_lives(f: &Facts) -> Vec<HelperLife> {
         .filter(|(_, v)| !v.is_empty())
         .map(|(agent, v)| {
             let mut s: Vec<f64> = v.iter().copied().map(f64::from).collect();
-            s.sort_by(f64::total_cmp);
+            marspot_sort::by(&mut s, f64::total_cmp);
             let p75 = (quantile(&s, 0.75).round() as u32).max(HELPER_FLOOR_S);
             HelperLife { agent: agent.clone(), finished: v.len(), p75_s: p75 }
         })

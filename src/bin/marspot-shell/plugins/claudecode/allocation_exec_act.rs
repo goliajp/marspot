@@ -183,7 +183,7 @@ impl Exec {
                 _ => None,
             })
             .collect();
-        gone.sort_unstable_by_key(|g| g.0);
+        marspot_sort::by_key(&mut gone, |g| g.0);
         for (sid, n, why) in gone.into_iter().filter(|g| handed::untell(g.0)) {
             self.noticed.remove(&sid);
             if n.sent {
@@ -197,7 +197,7 @@ impl Exec {
     pub(super) fn answer_all(&mut self, a: &mut Allocation, holds: &HashMap<u64, Hold>, snap: &Snapshot, why: &str, log: &mut Vec<(&'static str, String)>) {
         // one the refusal path took over stays for its next scan
         let mut told: Vec<(u64, u8, u8, bool)> = self.noticed.iter().filter(|(s, n)| n.sent && handed::untell(**s)).map(|(s, n)| (*s, n.from, n.to, n.heard())).collect();
-        told.sort_unstable();
+        marspot_sort::all(&mut told);
         self.noticed.retain(|s, n| n.sent && told.iter().all(|t| t.0 != *s));
         for (sid, from, to, heard) in told {
             self.tell_carry_on(a, sid, (from, to), holds, snap, why, heard, log);

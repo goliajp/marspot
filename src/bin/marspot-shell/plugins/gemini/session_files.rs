@@ -71,6 +71,6 @@ const NEWEST_TRIED: usize = 8;
 pub(super) fn newest_since(config_dir: &Path, cwd: &str, started: SystemTime) -> Option<(PathBuf, String)> {
     let mut files = session_files(&chats_dir(config_dir, cwd)?);
     files.retain(|(written, _)| *written >= started);
-    files.sort_by_key(|f| std::cmp::Reverse(f.0));
+    marspot_sort::by_key(&mut files, |f| std::cmp::Reverse(f.0));
     files.into_iter().take(NEWEST_TRIED).find_map(|(_, p)| head_id(&p).map(|id| (p, id)))
 }

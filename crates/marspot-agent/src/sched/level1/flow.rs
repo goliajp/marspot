@@ -66,7 +66,7 @@ impl Flow {
     /// The forward sweep of `class`; `rank` orders items that expire together.
     pub(super) fn edf(&mut self, g: &Grid, class: usize, allow: Allow, rank: &dyn Fn(&Item) -> u8) {
         let mut order: Vec<usize> = (0..self.items).filter(|&i| allow(class, &g.items[i])).collect();
-        order.sort_by(|&a, &b| {
+        marspot_sort::by(&mut order, |&a, &b| {
             let (x, y) = (&g.items[a], &g.items[b]);
             x.to.total_cmp(&y.to).then(rank(x).cmp(&rank(y))).then(x.acct.cmp(&y.acct))
         });

@@ -117,7 +117,7 @@ impl Trends {
     /// One line per reading: `address label at util`.
     fn encode(&self) -> String {
         let mut keys: Vec<&(String, String)> = self.series.keys().collect();
-        keys.sort();
+        marspot_sort::all(&mut keys);
         let mut out = String::new();
         for k in keys {
             for (at, u) in &self.series[k].0 {

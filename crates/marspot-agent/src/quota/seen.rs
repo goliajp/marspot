@@ -191,7 +191,7 @@ impl Seen {
                 format!("out\t{p}\t{at}\t{w}\t{model}{peak}\n")
             }))
             .collect();
-        lines.sort();
+        marspot_sort::all(&mut lines);
         Some(lines.concat())
     }
 

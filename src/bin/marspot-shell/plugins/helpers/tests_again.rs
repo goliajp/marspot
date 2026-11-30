@@ -71,9 +71,9 @@ fn helpers_one_given_keys_before_a_start_is_not_waited_for_either() {
     s.lock().poked.clear();
     rebuild::rebuild(&s, || s.table().map.keys().copied().collect());
     let mut poked: Vec<u64> = s.lock().poked.keys().copied().collect();
-    poked.sort();
+    marspot_sort::all(&mut poked);
     let mut want = vec![AgentKind::Claude as u64 + 1, AgentKind::Kimi as u64 + 1];
-    want.sort();
+    marspot_sort::all(&mut want);
     assert_eq!(poked, want, "codex is judged from its screen; 20 is at its first task");
     s.park();
     std::fs::remove_dir_all(&dir).unwrap();

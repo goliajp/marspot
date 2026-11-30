@@ -45,7 +45,7 @@ pub(super) fn homes(home: &Path) -> Vec<Home> {
         .flatten()
         .filter_map(|e| Some((e.file_name().to_str()?.strip_prefix(PROFILE_PREFIX)?.parse().ok()?, e.path())))
         .collect();
-    numbered.sort();
+    marspot_sort::all(&mut numbered);
     let mut out: Vec<Home> = Vec::new();
     for candidate in numbered.into_iter().map(|(_, p)| p).chain([home.join(".codex")]) {
         let Ok(real) = std::fs::canonicalize(&candidate) else { continue };

@@ -117,7 +117,7 @@ impl Binds {
     /// Bring `kept-panes-pending.tsv` up to the binds pending now.
     pub(super) fn write(&mut self) {
         let mut now: Vec<(Kept, u64)> = self.retries.values().map(|r| (r.row.clone(), r.sid)).collect();
-        now.sort_by_key(|(_, s)| *s);
+        marspot_sort::by_key(&mut now, |(_, s)| *s);
         if now == self.written {
             return;
         }

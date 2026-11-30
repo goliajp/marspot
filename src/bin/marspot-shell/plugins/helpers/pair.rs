@@ -104,7 +104,7 @@ impl Moves {
         for p in self.0.iter_mut().filter(|p| p.m.m.pane == m.m.pane && p.m.to == m.m.left) {
             sids.append(&mut p.sids);
         }
-        sids.sort_unstable();
+        marspot_sort::all(&mut sids);
         sids.dedup();
         for p in &mut self.0 {
             p.sids.retain(|sid| !sids.contains(sid));

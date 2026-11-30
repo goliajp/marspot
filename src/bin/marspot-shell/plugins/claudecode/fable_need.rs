@@ -146,7 +146,7 @@ impl Marks {
                 format!("{sid}\t{}\t{}\t{}\t{who}\n", m.since, m.ask.at, u8::from(m.told))
             })
             .collect();
-        lines.sort();
+        marspot_sort::all(&mut lines);
         Some(lines.concat())
     }
 

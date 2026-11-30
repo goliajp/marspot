@@ -73,7 +73,7 @@ pub(crate) fn profile_dirs() -> Vec<(u8, std::path::PathBuf)> {
             }
         }
     }
-    out.sort_by_key(|(n, _)| *n);
+    marspot_sort::by_key(&mut out, |(n, _)| *n);
     out
 }
 

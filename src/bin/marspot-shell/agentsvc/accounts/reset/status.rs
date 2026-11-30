@@ -73,7 +73,7 @@ pub(super) fn build(accounts: &[AccountResets], sessions: &[Session], rows: &[Ro
             out.push(("claude".into(), s.profile, name, Resets::none(now, "not_read")));
         }
     }
-    out.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    marspot_sort::by(&mut out, |a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
     let list = out
         .into_iter()
         .map(|(agent, profile, name, r)| {

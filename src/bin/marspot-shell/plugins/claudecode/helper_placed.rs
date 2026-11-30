@@ -98,7 +98,7 @@ impl Placed {
                 }
             }
         }
-        fresh.sort_by_key(|h| h.0);
+        marspot_sort::by_key(&mut fresh, |h| h.0);
         for (_, n, c) in fresh {
             let k = self.entries.iter().position(|e| e.0 == *n && e.1 == *c).or_else(|| self.entries.iter().position(|e| e.0 == *n));
             if let Some(k) = k {
@@ -107,7 +107,7 @@ impl Placed {
         }
         self.shown.retain(|e| now - e.2 <= SHOWN_WITHIN_S);
         if self.shown.len() > SHOWN_CAP {
-            self.shown.sort_by_key(|e| std::cmp::Reverse(e.2));
+            marspot_sort::by_key(&mut self.shown, |e| std::cmp::Reverse(e.2));
             self.shown.truncate(SHOWN_CAP);
         }
         self.expire(now);

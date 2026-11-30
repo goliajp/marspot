@@ -64,7 +64,7 @@ pub fn decide(i: &Inputs, rule: Rule, allow: &dyn Fn(&Quant) -> bool, week_eff: 
 
 fn tie_order(accounts: &[Quant], loads: &[Load], i: &Inputs, to: &mut [(usize, Terms)]) {
     let m = i.mover;
-    to.sort_by(|(a, _), (b, _)| {
+    marspot_sort::by(to, |(a, _), (b, _)| {
         let (qa, qb) = (&accounts[*a], &accounts[*b]);
         let last = |j: usize| lasts_of(&accounts[j], &loads[j], m);
         qa.renews_in(m.class).total_cmp(&qb.renews_in(m.class)).then(last(*b).total_cmp(&last(*a))).then(qa.id.cmp(&qb.id))

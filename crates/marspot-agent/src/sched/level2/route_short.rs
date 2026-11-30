@@ -84,7 +84,7 @@ impl Routing {
     fn by_cost(&self, class: Class, after: impl Fn(&Room) -> f64, keep: impl Fn(&Room) -> bool) -> Vec<u8> {
         let all_off = self.kept_off_all(class);
         let mut v: Vec<(f64, u8)> = self.rooms.iter().filter(|r| r.cap(class) > EPS && (all_off || !self.kept_off(r, class)) && keep(r)).map(|r| (after(r), r.id)).collect();
-        v.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+        marspot_sort::by(&mut v, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
         v.iter().map(|x| x.1).collect()
     }
 
