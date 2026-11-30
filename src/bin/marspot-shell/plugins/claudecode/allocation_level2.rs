@@ -280,3 +280,11 @@ fn today(a: &Allocation, view: &View) -> Vec<(u64, u8)> {
 #[cfg(test)]
 #[path = "allocation_level2_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "allocation_fixture_gen.rs"]
+mod fixture_gen;
+
+#[cfg(test)]
+#[path = "allocation_fixture_tests.rs"]
+mod fixture_tests;
