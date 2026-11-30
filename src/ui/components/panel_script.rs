@@ -27,6 +27,8 @@
 //! | `click:pane` | clicks in the first pane |
 //! | `click:strip-<n>` | clicks line n of the first pane's strip of helpers |
 //! | `shift-click:<target>` | any of those clicks with shift held, the click a program that asked for mouse reports is sent |
+//! | `right-click:<target>` | moves there and presses the right button, which opens a context menu |
+//! | `move:menu-row` | moves onto the first row of the open context menu that can be picked |
 //! | `move:<target>` | moves the pointer there, pressing nothing |
 //! | `pointer-exit` | moves the pointer out of the window |
 //! | `drag:header:<dx>,<dy>` | drags the open panel by its header |
@@ -64,6 +66,8 @@ pub enum Target {
     Helpers(u8),
     /// A line of the first pane's strip.
     Strip(u16),
+    /// `Scene::menu_row`.
+    MenuRow,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -73,6 +77,7 @@ pub enum Step {
     Type(char),
     Click(Target),
     ShiftClick(Target),
+    RightClick(Target),
     Move(Target),
     PointerExit,
     DragHeader(f64, f64),
@@ -96,6 +101,7 @@ const NO_MODIFIERS: Modifiers = Modifiers { shift: false, control: false, alt: f
 pub enum Input {
     Move(f64, f64),
     Down(f64, f64, Modifiers),
+    RightDown(f64, f64),
     Drag(f64, f64),
     Up(f64, f64),
     /// Physical pixels, as a trackpad reports them.
@@ -115,6 +121,9 @@ pub struct Scene<'a> {
     /// The middle of the first line of the first pane's strip, and the
     /// height of a line.
     pub strip: Option<(f64, f64, f64)>,
+    /// The middle of the open context menu's first row that can be
+    /// picked.
+    pub menu_row: Option<(f64, f64)>,
 }
 
 pub fn parse(script: &str) -> Result<Vec<Step>, String> {
@@ -133,6 +142,7 @@ fn parse_step(text: &str) -> Result<Step, String> {
         ("button", "accounts") => Step::Button(SurfaceKind::Accounts),
         ("click", t) => Step::Click(parse_target(t).ok_or_else(bad)?),
         ("shift-click", t) => Step::ShiftClick(parse_target(t).ok_or_else(bad)?),
+        ("right-click", t) => Step::RightClick(parse_target(t).ok_or_else(bad)?),
         ("move", t) => Step::Move(parse_target(t).ok_or_else(bad)?),
         ("pointer-exit", "") => Step::PointerExit,
         ("type", c) => {
@@ -197,6 +207,7 @@ fn parse_target(text: &str) -> Option<Target> {
         "outside" => Target::Outside,
         "pane-under" => Target::PaneUnder,
         "pane" => Target::Pane,
+        "menu-row" => Target::MenuRow,
         "helpers-mark" => Target::Helpers(0),
         "helpers-move" => Target::Helpers(1),
         "helpers-close" => Target::Helpers(2),
@@ -284,6 +295,7 @@ impl Scene<'_> {
                 .flatten()
                 .ok_or_else(|| "no such spot of the helpers".to_string()),
             Target::Pane => self.pane_point(|_, _| true).ok_or_else(|| "no pane".to_string()),
+            Target::MenuRow => self.menu_row.ok_or_else(|| "no context menu row to move onto".to_string()),
             Target::Strip(line) => self.strip.map(|(x, y, h)| (x, y + line as f64 * h)).ok_or_else(|| "no strip".to_string()),
         }
     }
@@ -319,6 +331,10 @@ impl Scene<'_> {
             Step::Click(target) => click(self.point(target)?, Modifiers::default()),
             Step::ShiftClick(target) => {
                 click(self.point(target)?, Modifiers { shift: true, ..Default::default() })
+            }
+            Step::RightClick(target) => {
+                let (x, y) = self.point(target)?;
+                vec![Input::Move(x, y), Input::RightDown(x, y)]
             }
             Step::Move(target) => {
                 let (x, y) = self.point(target)?;

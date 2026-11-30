@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1040"  # marspot-term: short_label drops release-stage words (gem3f, not gem3fp)
-core    = "0.12.842"  # the first move back into a window counts as entering it, so the next leave clears what it lit
+core    = "0.12.843"  # dev panel script: right-click and move:menu-row steps
 session = "0.11.506"  # marspot-term: short_label drops release-stage words (not used by session)
