@@ -6,22 +6,35 @@ use crate::plugins::{LogLevel, PaneSessionHost};
 
 impl OpRunner {
     pub(super) fn send_job(&mut self, host: &dyn PaneSessionHost, step: &Step, job: &Job, unready: Vec<u8>) -> bool {
-        match job.settle() {
-            Ok(text) => self.send(host, step, text.into_bytes()),
-            Err(partial) => {
-                let sid = host.shelld_session_id();
-                let why = format!("pane {sid}: the line was not made in time; typing it with what was ready");
-                host.log(LogLevel::Warn, &format!("{}.line_unready", self.op.name), &why);
-                self.send(host, step, partial.map_or(unready, String::into_bytes))
+        let (bytes, on_typed) = match job.settle() {
+            Ok(text) => return self.send(host, step, text.into_bytes()),
+            Err(Some((text, on_typed))) => (text.into_bytes(), Some(on_typed)),
+            Err(None) => (unready, None),
+        };
+        let sid = host.shelld_session_id();
+        let why = format!("pane {sid}: the line was not made in time; typing it with what was ready");
+        host.log(LogLevel::Warn, &format!("{}.line_unready", self.op.name), &why);
+        match self.write(host, bytes) {
+            Ok(()) => on_typed.into_iter().for_each(|f| f()),
+            // nothing typed: the work may still say what the line is
+            Err(err) => {
+                job.unsettle();
+                self.finish(host, OpOutcome::Failed { step: self.at, label: step.label, err });
             }
         }
+        true
     }
 
     pub(super) fn send(&mut self, host: &dyn PaneSessionHost, step: &Step, bytes: Vec<u8>) -> bool {
-        if bytes.len() > MAX_PAYLOAD {
-            let err = format!("{} B exceeds the {MAX_PAYLOAD} B cap", bytes.len());
+        if let Err(err) = self.write(host, bytes) {
             self.finish(host, OpOutcome::Failed { step: self.at, label: step.label, err });
-            return true;
+        }
+        true
+    }
+
+    fn write(&mut self, host: &dyn PaneSessionHost, bytes: Vec<u8>) -> Result<(), String> {
+        if bytes.len() > MAX_PAYLOAD {
+            return Err(format!("{} B exceeds the {MAX_PAYLOAD} B cap", bytes.len()));
         }
         // Where to start reading for what the line produces.  Taken
         // here rather than when a later step first runs, because a
@@ -32,9 +45,6 @@ impl OpRunner {
         // and `await_tui_ready` began at :32, waited thirty seconds and
         // gave up on a pane that was already showing a full screen.
         self.sent_len = Some(self.env.output_len(host.shelld_session_id()));
-        if let Err(err) = self.type_into(host, Typed::Bytes(&bytes)) {
-            self.finish(host, OpOutcome::Failed { step: self.at, label: step.label, err });
-        }
-        true
+        self.type_into(host, Typed::Bytes(&bytes))
     }
 }

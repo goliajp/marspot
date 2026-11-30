@@ -138,10 +138,10 @@ pub(crate) fn of_now(sid: u64, agent: Agent) -> Option<Vec<String>> {
 }
 
 /// Remember that marspot is starting pane `sid`'s `agent` with `words`,
-/// leaving out `left` of its row for files that are gone; true when
-/// the row changed.  A pane opened again for kept pane `from` that has
+/// leaving out `left` of its row for files that are gone (None: not
+/// known, the row's own stands); true when the row changed.  A pane opened again for kept pane `from` that has
 /// no row of its own yet takes `from`'s as given.
-pub(super) fn started(t: &mut Table, from: u64, sid: u64, agent: Agent, words: Vec<String>, left: Vec<String>) -> bool {
+pub(super) fn started(t: &mut Table, from: u64, sid: u64, agent: Agent, words: Vec<String>, left: Option<Vec<String>>) -> bool {
     let mut changed = false;
     if from != sid
         && !t.rows.iter().any(|r| r.sid == sid && r.agent == agent)
@@ -150,7 +150,8 @@ pub(super) fn started(t: &mut Table, from: u64, sid: u64, agent: Agent, words: V
         let old = old.words.clone();
         changed |= put(&mut t.rows, sid, agent, Source::Given, old);
     }
-    if let Some(r) = t.rows.iter_mut().find(|r| r.sid == sid && r.agent == agent)
+    if let Some(left) = left
+        && let Some(r) = t.rows.iter_mut().find(|r| r.sid == sid && r.agent == agent)
         && r.left_out != left
     {
         r.left_out = left;

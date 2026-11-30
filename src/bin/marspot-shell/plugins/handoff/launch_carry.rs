@@ -62,7 +62,7 @@ fn known(from: u64, sid: u64, agent: Agent) -> Option<Vec<String>> {
     if words.chunks(2).any(|p| names_file(&p[0], p.get(1).map_or("", String::as_str))) {
         return None;
     }
-    if now(|t| started(t, from, sid, agent, words.clone(), Vec::new())) == Some(true) {
+    if now(|t| started(t, from, sid, agent, words.clone(), Some(Vec::new()))) == Some(true) {
         off_main(move || persist(sid));
     }
     Some(words)
@@ -71,7 +71,7 @@ fn known(from: u64, sid: u64, agent: Agent) -> Option<Vec<String>> {
 /// May block.
 fn resolve(from: u64, sid: u64, agent: Agent, cwd: Option<&str>) -> Vec<String> {
     let (words, left) = split(sid, &of(from, agent), cwd);
-    if loaded(|t| started(t, from, sid, agent, words.clone(), left)) {
+    if loaded(|t| started(t, from, sid, agent, words.clone(), Some(left))) {
         persist(sid);
     }
     words
@@ -149,9 +149,10 @@ pub(super) fn fit(sid: u64, line: &str, words: &[String]) -> (String, Vec<String
 
 /// What to do once a line with `typed` of pane `from`'s `record` is
 /// typed for pane `sid`'s `agent`: take it as marspot's own start, the
-/// rest of `record` left out, so its argv does not change the row.
-pub(super) fn on_typed(from: u64, sid: u64, agent: Agent, record: &[String], typed: Vec<String>) -> OnTyped {
-    let left = minus(record, &typed);
+/// rest of `record` left out, so its argv does not change the row.  No
+/// `record`: it was not in memory, and what the row leaves out stands.
+pub(super) fn on_typed(from: u64, sid: u64, agent: Agent, record: Option<&[String]>, typed: Vec<String>) -> OnTyped {
+    let left = record.map(|r| minus(r, &typed));
     Box::new(move || apply(move |t| started(t, from, sid, agent, typed, left).then_some(sid)))
 }
 
@@ -199,10 +200,9 @@ impl Carry {
             marspot::lx_warn!("launch_flags.too_long", &format!("pane {}: the line with its flags is {n} B, over {MAX_PAYLOAD} B; {} not started", self.sid, op.name));
             return None;
         }
-        let record = record.unwrap_or_default();
-        let (unready, typed) = fit(self.sid, &line, &no_look(&record));
+        let (unready, typed) = fit(self.sid, &line, &no_look(record.as_deref().unwrap_or_default()));
         let job = Job::new();
-        job.offer(unready.clone(), on_typed(self.from, self.sid, self.agent, &record, typed));
+        job.offer(unready.clone(), on_typed(self.from, self.sid, self.agent, record.as_deref(), typed));
         op.steps[i].kind = StepKind::SendJob { job: Arc::clone(&job), unready: unready.into_bytes() };
         op.steps.insert(0, Step::await_work(Arc::clone(&job), LOOK_WAIT).named("carried_flags"));
         let Carry { from, sid, agent, cwd, .. } = self;

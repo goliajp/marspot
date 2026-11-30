@@ -81,7 +81,7 @@ fn so_far(r: &Running) -> Option<Vec<String>> {
 fn offer_to(sid: u64, agent: Agent, r: &Running, w: &Waiter) {
     if let (Some(words), Some(record)) = (so_far(r), r.record.as_deref()) {
         let (line, typed) = fit(sid, &w.line, &words);
-        w.job.offer(line, on_typed(r.now.from, sid, agent, record, typed));
+        w.job.offer(line, on_typed(r.now.from, sid, agent, Some(record), typed));
     }
 }
 
@@ -164,7 +164,7 @@ fn run(sid: u64, agent: Agent) {
         // a start whose run went on before the look finished has been
         // taken as marspot's own already, with the line it typed
         if let Some(typed) = typed {
-            on_typed(from, sid, agent, &record, typed)();
+            on_typed(from, sid, agent, Some(&record), typed)();
         }
         if !more {
             return;

@@ -49,19 +49,24 @@ impl Job {
         first
     }
     /// The line to type: Ok with the work's text, else Err with the
-    /// latest offer, whose `typed` has run; no later outcome counts.
-    pub(crate) fn settle(&self) -> Result<String, Option<String>> {
+    /// latest offer and what to run once it is typed; no later outcome
+    /// counts until [`unsettle`](Self::unsettle).
+    pub(crate) fn settle(&self) -> Result<String, Option<(String, OnTyped)>> {
         let mut slot = self.result.lock().unwrap();
         if let Some(Ok(Some(text))) = slot.as_ref() {
             return Ok(text.clone());
         }
         slot.get_or_insert(Ok(None));
         drop(slot);
-        let offer = self.partial.lock().unwrap().take();
-        Err(offer.map(|(text, typed)| {
-            typed();
-            text
-        }))
+        Err(self.partial.lock().unwrap().take())
+    }
+    /// The line [`settle`](Self::settle) gave was not typed: the work's
+    /// outcome counts again.
+    pub(crate) fn unsettle(&self) {
+        let mut slot = self.result.lock().unwrap();
+        if matches!(slot.as_ref(), Some(Ok(None))) {
+            *slot = None;
+        }
     }
     pub(crate) fn poll(&self) -> Option<Result<(), String>> {
         self.result.lock().unwrap().as_ref().map(|r| r.as_ref().map(|_| ()).map_err(Clone::clone))

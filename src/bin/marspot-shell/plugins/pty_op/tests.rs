@@ -139,68 +139,6 @@ fn text_is_delivered_as_a_paste_and_is_size_capped() {
     );
 }
 
-/// A failed job ends the run before the steps after it — which is
-/// what lets a script put a kill after it safely.
-#[test]
-fn a_failed_job_stops_the_run_before_the_kill() {
-    let (state, env, host) = setup();
-    state.alive.lock().unwrap().push(4242);
-    let job = Job::new();
-    let finished: Arc<Mutex<Option<OpOutcome>>> = Arc::new(Mutex::new(None));
-    let sink = Arc::clone(&finished);
-    let op = PtyOp::new("test.job")
-        .step(Step::await_job(Arc::clone(&job)))
-        .step(Step::terminate(fid(4242), libc::SIGTERM));
-    let mut r = OpRunner::new(op, env).on_finish(move |_, o| *sink.lock().unwrap() = Some(o.clone()));
-    run(&mut r, &host, &state, 500);
-    assert!(state.signals.lock().unwrap().is_empty(), "nothing is killed while the job runs");
-    job.finish(Err("no history".into()));
-    job.finish(Ok(None)); // a second report must not overwrite the first
-    run(&mut r, &host, &state, 500);
-    r.on_end(&host, EndReason::PluginRequested);
-    assert!(state.signals.lock().unwrap().is_empty(), "and nothing after it fails");
-    assert!(matches!(
-        finished.lock().unwrap().as_ref(),
-        Some(OpOutcome::Failed { label: "await_job", err, .. }) if err == "no history"
-    ));
-}
-
-/// A job that succeeds lets the run go on.
-#[test]
-fn a_finished_job_lets_the_run_continue() {
-    let (state, env, host) = setup();
-    state.alive.lock().unwrap().push(4242);
-    let job = Job::new();
-    job.finish(Ok(None));
-    let op = PtyOp::new("test.job")
-        .step(Step::await_job(job))
-        .step(Step::terminate(fid(4242), libc::SIGTERM));
-    let mut r = OpRunner::new(op, env);
-    run(&mut r, &host, &state, 100);
-    assert_eq!(state.signals.lock().unwrap().first(), Some(&(4242, libc::SIGTERM)));
-}
-
-/// A job's text is pasted; no text ends the run there, so nothing
-/// after it (the Enter that would submit it) is sent.
-#[test]
-fn a_job_s_text_is_pasted_and_no_text_stops_the_run() {
-    let (state, env, host) = setup();
-    let job = Job::new();
-    job.finish(Ok(Some("the message".into())));
-    let op = PtyOp::new("test.pj").step(Step::paste_job(job)).step(Step::send(b"\r".to_vec()));
-    run(&mut OpRunner::new(op, env), &host, &state, 100);
-    assert_eq!(*state.pasted.lock().unwrap(), vec!["the message".to_string()]);
-    assert_eq!(state.sent.lock().unwrap().len(), 1);
-
-    let (state, env, host) = setup();
-    let job = Job::new();
-    job.finish(Ok(None));
-    let op = PtyOp::new("test.pj").step(Step::paste_job(job)).step(Step::send(b"\r".to_vec()));
-    run(&mut OpRunner::new(op, env), &host, &state, 100);
-    assert!(state.pasted.lock().unwrap().is_empty());
-    assert!(state.sent.lock().unwrap().is_empty(), "the Enter is not sent either");
-}
-
 /// A call's error fails the run.
 #[test]
 fn a_failing_call_fails_the_run() {
@@ -252,20 +190,20 @@ impl crate::plugins::PluginHost for FakePluginHost {
 }
 
 /// A fake process id: the fake env matches on the pid alone.
-fn fid(pid: i32) -> ProcId {
+pub(super) fn fid(pid: i32) -> ProcId {
     ProcId { pid, start_us: 0 }
 }
 
 #[derive(Default)]
-pub(super) struct FakeState {
+pub(in crate::plugins) struct FakeState {
     now_ms: Mutex<u64>,
-    alive: Mutex<Vec<i32>>,
+    pub(super) alive: Mutex<Vec<i32>>,
     present: Mutex<Vec<i32>>,
     out_len: Mutex<u64>,
-    signals: Mutex<Vec<(i32, i32)>>,
-    pub(super) sent: Mutex<Vec<Vec<u8>>>,
+    pub(super) signals: Mutex<Vec<(i32, i32)>>,
+    pub(in crate::plugins) sent: Mutex<Vec<Vec<u8>>>,
     holds: Mutex<Vec<bool>>,
-    pasted: Mutex<Vec<String>>,
+    pub(super) pasted: Mutex<Vec<String>>,
     mouse_resets: Mutex<Vec<u64>>,
     programs: Mutex<Vec<String>>,
     /// `(seq, flags)` the pane's region would report, or `None`
@@ -290,6 +228,8 @@ pub(super) struct FakeState {
     /// signal.  A signal not listed is delivered.
     refuse: Mutex<Vec<(i32, SignalError)>>,
     pub(super) last_input: Mutex<Option<SystemTime>>,
+    /// The shell is not at its prompt: every line for it is refused.
+    pub(in crate::plugins) not_shell: Mutex<bool>,
 }
 
 pub(super) struct FakeIo(pub(super) Arc<FakeState>);
@@ -361,10 +301,10 @@ impl OpEnv for FakeEnv {
     fn find_in_front(&self, under: i32, pred: fn(&pidtree::ProcRow) -> bool) -> Option<ProcId> {
         self.find_descendant(under, pred)
     }
-    // the shell under these scripts is a fiction that is always at
-    // its prompt; the real check is tested on real shells
+    // the shell under these scripts is a fiction at its prompt unless
+    // told otherwise; the real check is tested on real shells
     fn front(&self, _shell: i32) -> front::Front {
-        front::Front::Shell
+        if *self.state.not_shell.lock().unwrap() { front::Front::Unknown("a job holds the terminal".into()) } else { front::Front::Shell }
     }
     fn output_len(&self, _sid: u64) -> u64 {
         *self.state.out_len.lock().unwrap()
@@ -374,10 +314,10 @@ impl OpEnv for FakeEnv {
     }
 }
 
-pub(super) struct Host {
+pub(in crate::plugins) struct Host {
     ended: Mutex<bool>,
     pub(super) badges: Mutex<Vec<String>>,
-    pub(super) logs: Mutex<Vec<String>>,
+    pub(in crate::plugins) logs: Mutex<Vec<String>>,
 }
 impl PaneSessionHost for Host {
     fn shelld_session_id(&self) -> u64 {
@@ -394,7 +334,7 @@ impl PaneSessionHost for Host {
     }
 }
 
-pub(super) fn setup() -> (Arc<FakeState>, Box<dyn OpEnv>, Host) {
+pub(in crate::plugins) fn setup() -> (Arc<FakeState>, Box<dyn OpEnv>, Host) {
     let state = Arc::new(FakeState::default());
     let env = FakeEnv {
         io: Arc::new(FakeIo(Arc::clone(&state))) as Arc<dyn PtyIo>,
@@ -411,7 +351,7 @@ fn advance(state: &FakeState, ms: u64) {
 /// Ticks the runner the way the host does, advancing the clock a
 /// frame at a time.  Returns when the run ends or the budget runs
 /// out.
-pub(super) fn run(r: &mut OpRunner, host: &Host, state: &FakeState, ms: u64) {
+pub(in crate::plugins) fn run(r: &mut OpRunner, host: &Host, state: &FakeState, ms: u64) {
     for _ in 0..(ms / 16) {
         if *host.ended.lock().unwrap() {
             return;
