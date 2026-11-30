@@ -146,8 +146,11 @@ impl Task {
         if from_ch && let Some(ch) = &mut self.ch {
             ch.fill()?;
         }
+        let was_live = matches!(self.phase, Phase::Live(_));
         self.handshake(gpu)?;
         let (Phase::Live(live), Some(ch)) = (&mut self.phase, &mut self.ch) else { return Ok(()) };
+        // what the pane left before its page was shown goes out now
+        let woken = woken || !was_live;
         while let Some(f) = ch.ready()? {
             live.frame(&f, ch, &self.shared)?;
         }
