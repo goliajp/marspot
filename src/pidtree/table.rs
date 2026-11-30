@@ -21,8 +21,8 @@ impl Index {
             .enumerate()
             .map(|(i, r)| (r.ppid, i as u32))
             .collect();
-        by_pid.sort_unstable();
-        by_ppid.sort_unstable();
+        marspot_sort::all(&mut by_pid);
+        marspot_sort::all(&mut by_ppid);
         Index { by_pid, by_ppid }
     }
 
@@ -167,7 +167,7 @@ fn build_node(at: usize, procs: &[ProcRow], index: &Index, seen: &mut [bool]) ->
         .into_iter()
         .map(|i| build_node(i, procs, index, seen))
         .collect();
-    children.sort_by_key(|n| n.pid);
+    marspot_sort::by_key(&mut children, |n| n.pid);
     ProcNode {
         pid: row.pid,
         ppid: row.ppid,

@@ -171,7 +171,7 @@ pub fn parse(body: &str) -> Option<CcUsage> {
     // arrives shuffled (3, 1, 2, 4) and changes between refreshes.  Sort
     // here rather than in the painter: the modal draws the same list
     // twice — cards and timeline rows — and those two must agree.
-    accounts.sort_by(|a, b| natural_cmp(&a.name, &b.name).then_with(|| a.email.cmp(&b.email)));
+    marspot_sort::by(&mut accounts, |a, b| natural_cmp(&a.name, &b.name).then_with(|| a.email.cmp(&b.email)));
     Some(CcUsage { generated_at, accounts })
 }
 
@@ -584,7 +584,7 @@ pub fn parse_codex(body: &str) -> Option<CodexUsage> {
     if accounts.is_empty() {
         return None;
     }
-    accounts.sort_by(|a, b| natural_cmp(&a.name, &b.name).then_with(|| a.email.cmp(&b.email)));
+    marspot_sort::by(&mut accounts, |a, b| natural_cmp(&a.name, &b.name).then_with(|| a.email.cmp(&b.email)));
     Some(CodexUsage { generated_at, accounts })
 }
 

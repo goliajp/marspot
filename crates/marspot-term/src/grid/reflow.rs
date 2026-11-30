@@ -198,7 +198,12 @@ fn absorb(lines: &mut Vec<Line>, row: Vec<Cell>, found: &mut Vec<(u16, String)>,
     // clusters come from files and snapshots: keep those inside the
     // row, in column order, which `rewrap` relies on
     found.retain(|(c, _)| (*c as usize) < row.len());
-    found.sort_by_key(|(c, _)| *c);
+    // insertion sort: the input is almost always in column order
+    // already, and this stays a few instructions instead of a std sort
+    for i in 1..found.len() {
+        let at = found[..i].partition_point(|(c, _)| *c <= found[i].0);
+        found[at..=i].rotate_right(1);
+    }
     if wrapped && let Some(prev) = lines.last_mut() {
         // Drop wide-bump pad sentinels at the glue seam: trailing NULs
         // that are NOT the trail half of a wide lead.  (A legit trail
