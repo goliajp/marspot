@@ -13,7 +13,7 @@ set -uo pipefail
 dir="$(cd "$(dirname "$0")" && pwd)"
 # only a run's own directory is ever removed, whatever the marker says
 ours() {
-  case $1 in /tmp/marspot-?* | /private/tmp/marspot-?*) return 0 ;; esac
+  case $1 in */..*) ;; /tmp/marspot-?* | /private/tmp/marspot-?*) return 0 ;; esac
   echo "warn: not removing $1: outside /tmp/marspot-" >&2
   return 1
 }

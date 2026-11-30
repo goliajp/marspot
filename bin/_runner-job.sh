@@ -55,8 +55,8 @@ rj_begin() {
 
 # rj_rm PATH: PATH on the runner removed
 rj_rm() {
-  case $1 in /tmp/marspot-?*) ;; *) echo "warn: not removing $HOST:$1: outside /tmp/marspot-" >&2; return ;; esac
-  rj_ssh "p=$1; rm -rf \"\${p:?}\"" || true
+  case $1 in "") return ;; */..*) ;; /tmp/marspot-?*) rj_ssh "p=$1; rm -rf \"\${p:?}\"" || true; return ;; esac
+  echo "warn: not removing $HOST:$1: outside /tmp/marspot-" >&2
 }
 
 rj_drop() {
@@ -121,7 +121,7 @@ rj_follow() {
 # once it has written its status (removed here when it already has); what
 # is still there is said as left, RJ_LEFT=1
 rj_end_job() {
-  local p list
+  local p list rc
   rj_ssh "test ! -e $RJ_DIR/job.rc && pg=\$(cat $RJ_DIR/job.pgid 2>/dev/null) \
     && [ \"\$(ps -o pgid= -p \$pg | tr -d ' ')\" = \"\$pg\" ] && kill -TERM -- -\$pg" >/dev/null 2>&1 || true
   rj_follow "${RJ_END_SECS:-120}" || true
@@ -133,11 +133,12 @@ rj_end_job() {
   # the marker before the status is read, the runner's side reads them the
   # other way round: one of the two sees the other's
   rj_ssh "for p in $list; do echo \$p; done >$RJ_DIR/abandoned.tmp && mv $RJ_DIR/abandoned.tmp $RJ_DIR/abandoned \
-    && if test -e $RJ_DIR/job.rc; then for p in $list; do case \$p in /tmp/marspot-?*) rm -rf \"\${p:?}\" ;; esac; done; fi" >/dev/null 2>&1 || true
+    && if test -e $RJ_DIR/job.rc; then for p in $list; do case \$p in */..*) ;; /tmp/marspot-?*) rm -rf \"\${p:?}\" ;; esac; done; fi" >/dev/null 2>&1 || true
   echo "==> the job on $HOST did not end within ${RJ_END_SECS:-120} s of being told to; abandoned, it removes its directories if it ends"
   for p in $list; do
-    rj_ssh "test -e $p"
-    case $? in
+    rc=0
+    rj_ssh "test -e $p" || rc=$?
+    case $rc in
       0) echo "left: runner job dir $HOST:$p" ;;
       1) ;;
       *) echo "unchecked: runner job dir $HOST:$p (ssh failed)" ;;
