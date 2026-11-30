@@ -21,6 +21,8 @@ use super::script::{Quota, WindowInit, PaneScript, Script, Turn};
 use crate::sched::switch_cost::Sample;
 
 const CELL_S: i64 = 300;
+/// Renewal moments this close are one renewal.
+const RENEW_SLACK_S: i64 = 60;
 
 #[derive(Default)]
 struct PaneRows {
@@ -156,22 +158,24 @@ fn pane_row(p: &mut PaneRows, t: i64, kind: &str, kv: &str) {
     }
 }
 
-/// An account's first week and window, and each renewal it names.
+/// An account's first week and window left, and each renewal it names.
+/// A reading's `week` and `fable` are the shares used.
 fn reading(e: &mut (Option<(f64, f64)>, Vec<i64>), kv: &str, start: i64) {
-    let (w, f) = (get(kv, "week").and_then(|x| x.parse().ok()), get(kv, "fable").and_then(|x| x.parse::<f64>().ok()));
+    let (w, f) = (get(kv, "week").and_then(|x| x.parse::<f64>().ok()), get(kv, "fable").and_then(|x| x.parse::<f64>().ok()));
     if e.0.is_none()
         && let (Some(w), Some(f)) = (w, f)
     {
-        e.0 = Some((w, KAPPA * f));
+        e.0 = Some((1.0 - w, KAPPA * (1.0 - f)));
     }
     renewal(e, kv, start);
 }
 
-/// The renewal moment a row names.
+/// The renewal moment a row names; readings name one moment a second
+/// apart at times, which is one renewal.
 fn renewal(e: &mut (Option<(f64, f64)>, Vec<i64>), kv: &str, start: i64) {
     if let Some(r) = get(kv, "week_renews").and_then(|x| x.parse::<i64>().ok())
         && r > start
-        && !e.1.contains(&r)
+        && !e.1.iter().any(|x| (x - r).abs() <= RENEW_SLACK_S)
     {
         e.1.push(r);
     }

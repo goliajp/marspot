@@ -92,7 +92,7 @@ fn sched_sim_a_lapse_is_charged_no_more_than_lapsed_or_short_over_weeks() {
 
 const TRACE: &str = "\
 3600\tacct\tagent=windowed acct=P1 week_renews=90000 fable_renews=90000
-3610\tread\tagent=windowed sid=0 acct=P1 week=0.5 fable=0.8 week_renews=90000 fable_renews=90000 open=1 measured_at=3600
+3610\tread\tagent=windowed sid=0 acct=P1 week=0.5 fable=0.2 week_renews=90000 fable_renews=90000 open=1 measured_at=3600
 3610\tread\tagent=windowed sid=0 acct=P2 week=1 fable=1 week_renews=200000 fable_renews=200000 open=1 measured_at=3600
 3620\tpane\tagent=windowed sid=7 acct=P1 class=fable
 3900\tuse\tagent=windowed sid=7 acct=P1 class=fable pts=0.5
