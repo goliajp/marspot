@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::pane::{refresh_op, PaneCodex};
-use super::standin_support_tests::{build_standin, codex_in, shell_of, stop_daemon, write_rollout};
+use super::standin_support_tests::{build_standin, codex_in, shell_of, Daemon, write_rollout};
 use crate::plugins::l3_support_tests::{spawn_l3, Proxy, Root};
 use crate::plugins::pty_op::{OpOutcome, OpRunner, PtyIo, RealEnv};
 use crate::plugins::{EndReason, LogLevel, PaneSession, PaneSessionHost};
@@ -91,6 +91,7 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     for d in [&bin, &account, &state, &work] {
         fs::create_dir_all(d).unwrap();
     }
+    let _daemon = Daemon::of(&account, &root.0);
     let mut env = EnvGuard::new();
     env.set("MARSPOT_STATE_DIR", &state).set("HOME", &home);
     build_standin(&bin.join("codex"));
@@ -138,7 +139,6 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     draft_shown(sid, "the draft back in its input box");
     unsafe { libc::kill(new.pid, libc::SIGTERM) };
     waited("the resumed stand-in to be gone", || codex_in(sid).is_none().then_some(()));
-    stop_daemon(&account, &root.0);
     drop(l3);
 }
 

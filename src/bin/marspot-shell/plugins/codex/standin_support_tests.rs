@@ -50,9 +50,28 @@ pub(crate) fn write_rollout(home: &Path, thread: &str, cwd: &Path) {
     fs::write(dir.join(format!("rollout-2026-11-28T00-00-00-{thread}.jsonl")), meta).unwrap();
 }
 
-/// End the app-server the stand-in started for `home`, by its pid file,
-/// when it is ours.
-pub(crate) fn stop_daemon(home: &Path, root: &Path) {
+/// The app-server the stand-in starts for `home` (it forks into a
+/// session of its own, out of reach of the test's process group), ended
+/// when this is dropped: at the end of the test and on a panic.
+pub(crate) struct Daemon {
+    home: PathBuf,
+    root: PathBuf,
+}
+
+impl Daemon {
+    pub(crate) fn of(home: &Path, root: &Path) -> Daemon {
+        Daemon { home: home.to_path_buf(), root: root.to_path_buf() }
+    }
+}
+
+impl Drop for Daemon {
+    fn drop(&mut self) {
+        stop_daemon(&self.home, &self.root);
+    }
+}
+
+/// End the app-server by its pid file, when it is ours.
+fn stop_daemon(home: &Path, root: &Path) {
     let Ok(text) = fs::read_to_string(home.join("app-server-daemon/daemon.pid")) else { return };
     let Some(pid) = text.split(['{', ':', ',']).nth(2).and_then(|p| p.trim().parse::<i32>().ok()) else { return };
     if crate::plugins::pidtree::proc_cmdline(pid).is_some_and(|c| root.file_name().and_then(|n| n.to_str()).is_some_and(|n| c.contains(n))) {

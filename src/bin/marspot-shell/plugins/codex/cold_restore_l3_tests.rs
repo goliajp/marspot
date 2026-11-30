@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::plugins::l3_support_tests::{spawn_l3, until, Proxy, Root};
-use crate::plugins::codex::standin_support_tests::{build_standin, codex_in, now, shell_of, stop_daemon, write_rollout};
+use crate::plugins::codex::standin_support_tests::{build_standin, codex_in, now, shell_of, Daemon, write_rollout};
 
 #[test]
 fn a_restarted_session_gets_its_codex_thread_back_under_the_home_it_ran_on() {
@@ -24,6 +24,7 @@ fn a_restarted_session_gets_its_codex_thread_back_under_the_home_it_ran_on() {
     for d in [&bin, &account, &home.join(".codex-profile-1"), &state, &work] {
         fs::create_dir_all(d).unwrap();
     }
+    let _daemon = Daemon::of(&account, &root.0);
     let mut env = EnvGuard::new();
     env.set("MARSPOT_STATE_DIR", &state).set("HOME", &home);
     crate::test_log::open();
@@ -102,6 +103,5 @@ fn a_restarted_session_gets_its_codex_thread_back_under_the_home_it_ran_on() {
 
     unsafe { libc::kill(restored.pid, libc::SIGTERM) };
     until("the restored codex to be gone", || codex_in(sid).is_none().then_some(()));
-    stop_daemon(&account, &root.0);
     drop(second);
 }

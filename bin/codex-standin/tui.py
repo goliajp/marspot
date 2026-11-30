@@ -71,7 +71,11 @@ def daemon_up(home, version):
         os.dup2(null, 0)
         os.dup2(log, 1)
         os.dup2(log, 2)
-        os.execv(sys.executable, [sys.executable, "-I", os.path.join(HERE, "standin.py"), "--daemon", home, version, "managed"])
+        # through the compiled launcher, as codex runs its own binary: on
+        # macOS the environment of python itself is not readable, and a
+        # test run finds what it left behind by its environment
+        exe = os.environ["CODEX_STANDIN_EXE"]
+        os.execv(exe, [exe, "--daemon", home, version, "managed"])
     os.waitpid(pid, 0)
     for _ in range(200):
         try:
