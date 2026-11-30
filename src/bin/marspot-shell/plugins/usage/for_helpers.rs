@@ -156,7 +156,7 @@ pub(in crate::plugins) fn choose(
     let rule = if agent == Agent::Claude { Rule::waste(0) } else { Rule::Bands };
     let chosen = |kind: &str, n: u8, inputs: &Inputs| {
         if let Some(dir) = events {
-            helper_pick::record_new(dir, now, kind, n, inputs);
+            helper_pick::record_new(dir, now, kind, n, inputs, want.cwd.as_deref());
         }
         crate::agentsvc::sched::once(&Made { agent: agent.key(), sid: None, inputs, rule, did: Some((n, Why::Out.word())) }, None);
         Some(n)

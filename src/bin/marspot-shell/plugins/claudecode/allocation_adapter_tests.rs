@@ -28,7 +28,7 @@ fn account(profile: u8) -> AccountIn {
 }
 
 fn pane(sid: u64, profile: u8, resting: bool) -> PaneIn {
-    PaneIn { sid, profile, class: Class::Plain, marked_at: None, refused_at: None, resting, helper: false, out: false, transcript: None }
+    PaneIn { sid, profile, class: Class::Plain, marked_at: None, refused_at: None, resting, helper: false, out: false, transcript: None, session: None, cwd: None }
 }
 
 fn snap(now: i64, panes: Vec<PaneIn>, live: Vec<u64>) -> Snapshot {
@@ -306,5 +306,20 @@ fn allocation_would_move_flapping_is_written_once_per_target() {
     let mut b = Allocation::new(d.clone());
     b.rebuild(NOW + 2);
     assert!(b.last.get_mut(&4).unwrap().would_news(1), "a bind starts a new stretch");
+    fs::remove_dir_all(&d).unwrap();
+}
+
+/// A `bound` line names the session and working directory the pane was
+/// bound with, so its use can be matched to its records later.
+#[test]
+fn allocation_bound_names_session_and_cwd() {
+    let d = dir("boundwords");
+    let mut a = Allocation::new(d.clone());
+    let p = PaneIn { session: Some("u-1".into()), cwd: Some("/w/my proj".into()), ..pane(1, 1, false) };
+    a.observe(&snap(NOW, vec![p.clone()], vec![1]));
+    let moved = PaneIn { profile: 2, ..p };
+    a.observe(&snap(NOW + 2, vec![moved], vec![1]));
+    let bound: Vec<String> = lines(&d).into_iter().filter(|l| l.split('\t').nth(3) == Some("bound")).map(|l| l.split('\t').nth(6).unwrap_or("").to_string()).collect();
+    assert_eq!(bound, ["session=u-1 cwd=/w/my%20proj", "from P1 session=u-1 cwd=/w/my%20proj"]);
     fs::remove_dir_all(&d).unwrap();
 }

@@ -32,13 +32,15 @@ pub(in crate::plugins) struct Want {
     /// want of an account; one filled in for it gives way to the
     /// ordinary pick where no account can take it.
     pub named: bool,
+    /// The directory it will work in, for the record of where it went.
+    pub cwd: Option<String>,
 }
 
 impl Want {
     /// `hours` of work on a model the caller `named` or one filled in
     /// for it; no stop, no batch.
     pub fn new(hours: f64, named: bool) -> Want {
-        Want { hours, stop_at: None, prefer: None, claimable: Vec::new(), named }
+        Want { hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None }
     }
 }
 

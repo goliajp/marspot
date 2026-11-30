@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
-use super::allocation_events::{DAY, Event, EventLog, KEEP_DAYS, Tail};
+use super::allocation_events::{DAY, Event, EventLog, KEEP_DAYS, Tail, bind_words};
 use super::allocation_inputs::{PaneIn, Snapshot, at_of};
 use super::allocation_prices::{Tokens, class_of, weeks};
 use super::allocation_usage::Readers;
@@ -202,7 +202,8 @@ impl Allocation {
         let mut next = last.clone();
         if last.profile != Some(p.profile) {
             let from = last.profile.map_or_else(String::new, |f| format!("from P{f}"));
-            self.event(now, p.sid, "bound", Some(p.profile), p.class, from, log);
+            let detail = format!("{from}{}", bind_words(p.session.as_deref(), p.cwd.as_deref()));
+            self.event(now, p.sid, "bound", Some(p.profile), p.class, detail.trim_start().to_string(), log);
             if last.profile.is_some() {
                 self.switch.bound(p.sid, now);
             }
