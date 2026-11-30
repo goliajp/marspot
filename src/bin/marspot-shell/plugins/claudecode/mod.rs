@@ -1,14 +1,7 @@
-//! marspot-claudecode plugin — first marspot plugin.
-//!
-//! ## What it does (M2)
-//!
-//! Each tick (every 2 s), walks `~/.claude/projects/<encoded-cwd>/`
-//! and finds the newest `.jsonl` per project.  Parses the first line
-//! of each, extracts `sessionId`, and surfaces:
-//! - one `plugin.claudecode.session` INFO line per active session
-//!   (idempotent — only re-logs when sessionId or mtime changes)
-//! - a `plugin.claudecode.session_done` line when an assistant
-//!   message appears at the tail (for OS notification later)
+//! marspot-claudecode plugin.  Each tick (every 2 s) it walks
+//! `~/.claude/projects/<encoded-cwd>/` for the newest `.jsonl` per project
+//! and logs `plugin.claudecode.session` once per session change and
+//! `plugin.claudecode.session_done` when an assistant message ends it.
 
 mod idle;
 mod idle_rule;

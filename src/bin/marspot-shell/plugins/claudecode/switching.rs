@@ -1,6 +1,5 @@
-//! Moving panes between accounts without being asked: off an account
-//! that has stopped answering, and, when resting, onto the quota that
-//! lapses first.
+//! Moving panes between accounts without being asked: off an account that
+//! has stopped answering, and, when resting, onto the quota lapsing first.
 
 use super::*;
 use super::fable_need::Judged;
