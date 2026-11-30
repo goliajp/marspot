@@ -10,11 +10,11 @@ use super::sample::{Empirical, HOURS_OF_WEEK, Rates, hour_of_week};
 /// How a group's panes use their accounts in a busy hour.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Usage {
-    /// Claude: points per busy hour by the pane's main class (`[fable,
+    /// Points per busy hour by the pane's main class (`[fable,
     /// other]`: a pane is a Fable pane when its Fable share φ is at
     /// least a half), and φ per pane.
     Points { rate: [Empirical; 2], phi: Empirical },
-    /// Codex: whole busy hours of `[in, cached, out]` tokens.
+    /// An agent metered in tokens: whole busy hours of `[in, cached, out]` tokens.
     Tokens { hours: Vec<[f64; 3]> },
 }
 
@@ -106,7 +106,7 @@ fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), at
         events[hour_of_week(p.first)] += 1.0;
     }
     let busy: Vec<Vec<[f64; 3]>> = ps.iter().map(|p| busy_hours(p)).collect();
-    let usage = usage(&agent, &busy);
+    let usage = usage(ps.iter().any(|p| p.points), &busy);
     let (growth, before, after) = super::fit_more::context(ps);
     Group {
         initial_left,
@@ -140,8 +140,8 @@ pub fn watched(start: i64, end: i64) -> [f64; HOURS_OF_WEEK] {
     w
 }
 
-fn usage(agent: &str, busy: &[Vec<[f64; 3]>]) -> Usage {
-    if agent != "claude" {
+fn usage(points: bool, busy: &[Vec<[f64; 3]>]) -> Usage {
+    if !points {
         return Usage::Tokens { hours: busy.iter().flatten().copied().collect() };
     }
     let (mut rate, mut phi) = ([Vec::new(), Vec::new()], Vec::new());

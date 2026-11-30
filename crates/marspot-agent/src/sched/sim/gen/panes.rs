@@ -2,7 +2,7 @@
 //! first and last seen, its project, its turns, its use per hour, and
 //! the hours someone was at it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::line::Rec;
 
@@ -26,9 +26,11 @@ pub struct Pane {
     pub rests: Vec<f64>,
     /// Busy seconds per hour start, every turn counted.
     pub busy: BTreeMap<i64, f64>,
-    /// Use per hour start: Claude `[fable, other, 0]` points, Codex
-    /// `[in, cached, out]` tokens.
+    /// Use per hour start: `[fable, other, 0]` points for an agent
+    /// metered in points, `[in, cached, out]` tokens otherwise.
     pub used: BTreeMap<i64, [f64; 3]>,
+    /// A use line of this pane carried points.
+    pub points: bool,
     /// Hour starts someone was there: by `attend`, and by `boundary`.
     pub attend: Vec<i64>,
     pub user: Vec<i64>,
@@ -103,7 +105,8 @@ pub fn panes(recs: &[Rec<'_>]) -> BTreeMap<(String, String), Pane> {
 }
 
 fn use_line(p: &mut Pane, r: &Rec<'_>) {
-    let add = if p.agent == "claude" {
+    let add = if r.get("pts").is_some() {
+        p.points = true;
         let pts = r.num("pts").unwrap_or(0.0);
         if r.get("class") == Some("fable") { [pts, 0.0, 0.0] } else { [0.0, pts, 0.0] }
     } else {
@@ -141,11 +144,13 @@ pub fn busy_between(p: &Pane, a: i64, b: i64) -> f64 {
 }
 
 /// The turn and rest lengths of every pane of `recs`, seconds.
-pub fn turn_rest(recs: &[Rec<'_>], agent: &str) -> (Vec<f64>, Vec<f64>) {
+pub fn turn_rest(recs: &[Rec<'_>]) -> (Vec<f64>, Vec<f64>) {
+    let all = panes(recs);
+    let metered: BTreeSet<&str> = all.values().filter(|p| p.points).map(|p| p.agent.as_str()).collect();
     let (mut turns, mut rests) = (Vec::new(), Vec::new());
-    for p in panes(recs).into_values().filter(|p| p.agent == agent) {
+    for p in all.values().filter(|p| metered.contains(p.agent.as_str())) {
         turns.extend(p.turns.iter().map(|(a, b)| (b - a) as f64));
-        rests.extend(p.rests);
+        rests.extend(p.rests.iter().copied());
     }
     (turns, rests)
 }

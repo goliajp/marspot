@@ -63,7 +63,7 @@ impl Run<'_> {
         }
         self.usage(g, s, sp.sid, phi, &turns);
         self.attend(g, &mut sp.attend, sp.sid, sp.born, death);
-        if g.agent == "claude" {
+        if matches!(g.usage, Usage::Points { .. }) {
             self.context(g, s, sp.sid, &turns);
         }
         self.helpers(g, s, sp.sid, &turns);
@@ -99,7 +99,7 @@ impl Run<'_> {
     }
 
     fn use_cell(&mut self, g: &Group, sid: u64, cell: i64, v: [f64; 3], phi: f64) {
-        if g.agent != "claude" {
+        if !matches!(g.usage, Usage::Points { .. }) {
             let o = self.line(cell, "use", g, sid).kv("model", "-");
             self.push(o.kv("in", v[0].round()).kv("cached", v[1].round()).kv("out", v[2].round()));
             return;
@@ -146,7 +146,7 @@ impl Run<'_> {
                 if s.chance(g.helper_rate, piece as f64) {
                     let id = sid * HELPERS_MAX + k;
                     k += 1;
-                    let (agent, model) = g.helper_models.get(s.below(g.helper_models.len())).cloned().unwrap_or(("claude".into(), "-".into()));
+                    let (agent, model) = g.helper_models.get(s.below(g.helper_models.len())).cloned().unwrap_or_else(|| (g.agent.clone(), "-".into()));
                     let o = Out::new(t, "helper").kv("id", id).kv("state", "started").kv("parent", sid);
                     self.push(o.kv("agent", agent).kv("model", model));
                     let stop = t + g.helper_lives.draw(s).unwrap_or((b - t) as f64) as i64;
