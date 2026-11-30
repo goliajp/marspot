@@ -70,6 +70,12 @@ expected_secs() {
     test-idle-wakeups.sh) echo 781 ;;
     test-idle-exit-codes.sh) echo 30 ;;
     test-awake-cost.sh) echo 2607 ;;
+    # one passing run each on 2026-11-30, the suites' first in the default set
+    test-helper-strip.sh) echo 455 ;;
+    test-pane-control.sh) echo 55 ;;
+    test-pane-peek.sh) echo 35 ;;
+    test-agent-control.sh) echo 507 ;;
+    test-codex-thread-locks.sh) echo 71 ;;
   esac
 }
 
