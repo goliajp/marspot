@@ -121,16 +121,24 @@ pub fn advance(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
             short_att += (rate[0] + rate[1]) * dt_h * (1.0 - give[j]);
         }
     }
+    take(st, &draw, &give, dt_h, price);
+    price.short(st.now, t1, short, short_att);
+    st.now = t1;
+}
+
+/// Each windowed account gives its share of what it was asked for
+/// `dt_h`; what they served and the pane hours open are counted.
+fn take(st: &mut State, draw: &[[f64; 2]], give: &[f64], dt_h: f64, price: &mut Price) {
     let mut served = 0.0;
     for (j, a) in st.windowed.iter_mut().enumerate() {
-        let w = a.w;
+        let (w, v) = (a.w, a.v);
         a.take(draw[j][0] * dt_h * give[j], draw[j][1] * dt_h * give[j]);
         served += w - a.w;
+        st.served[j][0] += w - a.w;
+        st.served[j][1] += v - a.v;
     }
     let open = st.live.iter().filter(|k| st.panes[**k].quota == Quota::Window).count();
     price.load(st.now, served, open as f64 * dt_h);
-    price.short(st.now, t1, short, short_att);
-    st.now = t1;
 }
 
 /// Whether windowed account `j` can answer pane `k` now.

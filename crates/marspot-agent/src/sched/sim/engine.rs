@@ -6,7 +6,6 @@
 //! one second.
 
 use super::fleet::{self, asked};
-use super::obs;
 use super::policy::{self, Act, Driver};
 use super::price::Price;
 use super::r#gen::rng::Stream;
@@ -14,11 +13,12 @@ use super::state::{Ev, State};
 use super::{Config, Outcome};
 
 mod accounts;
+mod record;
+pub use record::{Before, History, Record, Sample};
 use crate::quota::Class;
 use crate::quota::replay::Why;
 use crate::quota::speed::default_rate;
-use crate::quota::choose::Mover;
-use crate::sched::drive::{clock, today};
+use crate::sched::drive::clock;
 
 /// The dense driver's tick, and the grid a sparse wake is rounded up to.
 pub const TICK_S: i64 = 2;
@@ -38,6 +38,7 @@ struct Run<'a> {
     lost: Vec<u8>,
     /// Each pane's rewrite at the pass, reused.
     rw: Vec<f64>,
+    rec: Record,
 }
 
 pub fn run(cfg: &Config) -> Outcome {
@@ -56,6 +57,7 @@ pub fn run(cfg: &Config) -> Outcome {
         events: 0,
         lost: Vec::new(),
         rw: Vec::new(),
+        rec: Record::default(),
     };
     r.seed_events();
     while let Some((t, ev)) = r.st.q.pop() {
@@ -66,7 +68,9 @@ pub fn run(cfg: &Config) -> Outcome {
     }
     fleet::advance(&mut r.st, s, s.end, &mut r.price);
     r.price.finish();
-    super::outcome(cfg, r.price.weeks, &r.drv, r.events)
+    let mut o = super::outcome(cfg, r.price.weeks, &r.drv, r.events);
+    o.record = r.rec;
+    o
 }
 
 impl Run<'_> {
@@ -96,6 +100,7 @@ impl Run<'_> {
         if self.cfg.dense {
             q.push(0, Ev::Tick);
         }
+        self.seed_record();
         if let Some(loss) = self.cfg.loss {
             let ids: Vec<String> = self.st.windowed.iter().map(|a| format!("P{}", a.id)).collect();
             let (at, lost) = loss.draw(self.cfg.world, self.cfg.seed, 0, &ids);
@@ -106,6 +111,9 @@ impl Run<'_> {
 
     fn event(&mut self, t: i64, ev: Ev) {
         let s = self.cfg.script;
+        if let Ev::Probe(_) = ev {
+            return self.probe(t);
+        }
         if matches!(ev, Ev::Wake | Ev::Tick) {
             if ev == Ev::Tick {
                 self.st.q.push(t + TICK_S, Ev::Tick);
@@ -141,6 +149,7 @@ impl Run<'_> {
         }
         fleet::refusals(&mut self.st, s, self.cfg.tau_ref_s, &mut self.price);
         fleet::schedule_out(&mut self.st, s);
+        self.note_outs(t);
     }
 
     fn apply(&mut self, t: i64, ev: Ev) {
@@ -176,7 +185,9 @@ impl Run<'_> {
                     }
                 }
             }
-            Ev::Out(..) | Ev::Stall(_) | Ev::Wake | Ev::Tick => {}
+            Ev::Moved(i) => self.moved(i, t),
+            Ev::Set(i) => self.set(i),
+            Ev::Out(..) | Ev::Stall(_) | Ev::Wake | Ev::Tick | Ev::Probe(_) => {}
         }
     }
 
@@ -199,29 +210,7 @@ impl Run<'_> {
         }
         self.drv.seen.seen(t, p.sid);
         st.born(k);
-    }
-
-    /// A new pane's account: where today's rule places a pane from
-    /// nowhere, on the accounts as last read (as the script starts them
-    /// before the first reading); with no account taking it, the one with
-    /// the most week left.
-    fn place(&mut self, k: usize, t: i64) {
-        let st = &mut self.st;
-        let mut feed = self.drv.seen.feed.clone();
-        if feed.quants.is_empty() {
-            feed.quants = st.windowed.iter().map(|a| a.read(t, [0.0; 2])).collect();
-            feed.at = t;
-        }
-        let scene = obs::scene(st, &feed, t, false);
-        let p = &st.panes[k];
-        let class = if p.fable_main { Class::Restricted } else { Class::Plain };
-        let (f, n, _) = default_rate(class);
-        let mover = Mover { class: today::class_of(class, f), rate: f + n, tokens: Some(p.ctx), fable: Some(f) };
-        let day = st.day_moves.iter().filter(|at| clock::within(t, **at, clock::DAY_S)).count();
-        let best = || st.windowed.iter().filter(|a| !a.lost).max_by(|a, b| a.w.total_cmp(&b.w).then(b.id.cmp(&a.id))).map(|a| a.id);
-        if let Some(to) = scene.place_new(mover, day).or_else(best) {
-            st.panes[k].on = to;
-        }
+        self.history(k);
     }
 
     fn start_turn(&mut self, k: usize, i: usize, t: i64) {

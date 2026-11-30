@@ -34,9 +34,16 @@ pub enum Ev {
     Reset(usize),
     /// The world's lost accounts stop serving.
     Lose,
+    /// A recorded move is made (index into the run's moves).
+    Moved(usize),
+    /// An account is set as recorded after a reset (index into the
+    /// run's sets).
+    Set(usize),
     /// A pass the policy asked for, and the dense driver's tick.
     Wake,
     Tick,
+    /// The accounts are sampled (index into the run's moments).
+    Probe(usize),
 }
 
 #[derive(Default)]
@@ -48,7 +55,7 @@ pub struct Queue {
 impl Queue {
     pub fn push(&mut self, at: i64, ev: Ev) {
         self.seq += 1;
-        let late = u8::from(matches!(ev, Ev::Wake | Ev::Tick));
+        let late = u8::from(matches!(ev, Ev::Wake | Ev::Tick | Ev::Probe(_)));
         self.heap.push(Reverse((at, late, self.seq, ev)));
     }
 
@@ -122,6 +129,9 @@ pub struct State {
     /// The moves of the last day that count against the fleet's day, as
     /// the shell counts them (`drive::clock::counts_today`).
     pub day_moves: Vec<i64>,
+    /// What each windowed account served since the run began, weeks:
+    /// from the week, from the window.
+    pub served: Vec<[f64; 2]>,
     by_sid: BTreeMap<u64, usize>,
 }
 
@@ -160,7 +170,7 @@ impl State {
             .collect();
         let renewals = s.windowed.iter().map(|a| a.renew.iter().skip(1).rev().copied().collect()).collect();
         let by_sid = s.panes.iter().enumerate().map(|(k, p)| (p.sid, k)).collect();
-        State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0, live: Vec::new(), ended: Vec::new(), read_once: false, day_moves: Vec::new(), by_sid }
+        State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0, live: Vec::new(), ended: Vec::new(), read_once: false, day_moves: Vec::new(), served: vec![[0.0; 2]; s.windowed.len()], by_sid }
     }
 
     /// The pane numbered `sid`, by index.

@@ -20,6 +20,7 @@
 //! floats go through `detmath`, nothing is ordered by a hash.
 
 pub mod acct;
+pub mod calibrate;
 pub mod engine;
 pub mod fleet;
 pub mod r#gen;
@@ -65,12 +66,21 @@ pub struct Config<'a> {
     pub bias: f64,
     /// Accounts lost for good.
     pub loss: Option<world::Loss>,
+    /// Recorded moves played as they happened: when, pane, account.
+    pub moves: &'a [(i64, u64, u8)],
+    /// Moments the accounts are sampled at (`Outcome::record`).
+    pub probes: &'a [i64],
+    /// Accounts set as recorded after a reset: when, account, week and
+    /// window left.
+    pub sets: &'a [(i64, u8, f64, f64)],
+    /// What the record says came before the run.
+    pub before: Option<&'a engine::Before>,
 }
 
 impl<'a> Config<'a> {
     pub fn new(script: &'a Script, policy: Kind, world: &'a str, seed: u64) -> Config<'a> {
         let params = Params::STEADY;
-        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None }
+        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None }
     }
 
     /// A run of world `w`: its name keys the streams, its view and its
@@ -110,6 +120,8 @@ pub struct Outcome {
     /// Wall seconds by part, as `policy::Driver::split` (not part of the
     /// digest).
     pub split: [f64; 5],
+    /// The accounts sampled and run out (not part of the digest).
+    pub record: engine::Record,
 }
 
 struct Fnv(u64);
@@ -163,7 +175,7 @@ fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -
         h.eat(tag.as_bytes());
         h.eat(line.as_bytes());
     }
-    Outcome { weeks, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent, split: drv.split }
+    Outcome { weeks, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent, split: drv.split, record: engine::Record::default() }
 }
 
 /// One run of `cfg`.

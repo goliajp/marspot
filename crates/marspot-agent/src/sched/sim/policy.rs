@@ -26,6 +26,9 @@ use super::engine::TICK_S;
 pub enum Kind {
     Today,
     Planner,
+    /// Panes stay where the record put them (`Config::moves`); no pass
+    /// moves anything.
+    Actual,
 }
 
 impl Kind {
@@ -33,11 +36,12 @@ impl Kind {
         match self {
             Kind::Today => "today",
             Kind::Planner => "planner",
+            Kind::Actual => "actual",
         }
     }
 
     pub fn parse(s: &str) -> Option<Kind> {
-        [Kind::Today, Kind::Planner].into_iter().find(|k| k.name() == s)
+        [Kind::Today, Kind::Planner, Kind::Actual].into_iter().find(|k| k.name() == s)
     }
 }
 
@@ -92,6 +96,7 @@ impl Driver {
     pub fn due(&self, st: &State, now: i64) -> Option<i64> {
         match self.kind {
             Kind::Today => self.today.due(),
+            Kind::Actual => None,
             Kind::Planner => {
                 let panes = || obs::window_panes(st).map(|k| &st.panes[k]);
                 let moves = panes().flat_map(|p| p.rest_moves.iter().chain(&p.planned).copied());
@@ -158,6 +163,9 @@ impl Driver {
             self.log.push((at, "sim.refused", format!("sid={sid}")));
         }
         let mut acts = Vec::new();
+        if self.kind == Kind::Actual {
+            return acts;
+        }
         let ix = |st: &State, sid: u64| st.ix(sid);
         // under the planner today's rule only places refused panes: with
         // none, its pass moves nothing
@@ -174,7 +182,7 @@ impl Driver {
         match self.kind {
             Kind::Today => self.today.step(&o, &mut out),
             // a refused pane goes where today's rule's `Out` says; nothing rests in this scene
-            Kind::Planner => Today::default().step(&o, &mut out),
+            Kind::Planner | Kind::Actual => Today::default().step(&o, &mut out),
         }
         for (sid, to, why) in out.moves.drain(..) {
             self.log.push((now, "sim.move", format!("sid={sid} to={to} why={}", why.word())));
@@ -226,6 +234,12 @@ impl Driver {
                 acts.push(Act::Notice(k, w.to));
             }
         }
+    }
+
+    /// Today's rule's moves before the run, as its limits count them.
+    pub fn seed_today(&mut self, day: &[i64], band: &[i64]) {
+        self.today.day = day.to_vec();
+        self.today.band = band.to_vec();
     }
 
     /// A notice's minute is over: the switch it told of, if the last
