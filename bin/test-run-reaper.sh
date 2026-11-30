@@ -81,12 +81,16 @@ int main(int argc, char **argv) {
         setsid();
         note(argv[2], "respawn.pid", getpid());
         sigwait(&hup, &sig);
-        if (fork() == 0) {
+        pid_t late = fork();
+        if (late == 0) {
             sigprocmask(SIG_UNBLOCK, &hup, 0);
             setsid();
-            note(argv[2], "late.pid", getpid());
             for (;;) pause();
         }
+        /* written before this one exits: the pass that ends this one
+           waits for it, and the next pass may end the new one before
+           it has run a line of its own */
+        note(argv[2], "late.pid", late);
         return 0;
     }
     if (argc > 2 && strcmp(argv[1], "daemon") == 0) {
@@ -158,8 +162,10 @@ finish_case() {
   check "the run has exited" gone "$RUN"
   check "the daemon is ended" gone "$DAEMON"
   check "the daemon's /bin/sleep is ended" gone "$CHILD"
-  check "one started while the run ended was found" test -s "$C/late.pid"
-  check "and is ended" gone "$(cat "$C/late.pid" 2>/dev/null || echo 0)"
+  check "one was started while the run ended" test -s "$C/late.pid"
+  LATE=$(cat "$C/late.pid" 2>/dev/null || echo none)
+  check "and is ended" gone "$LATE"
+  check "it said it ended that one" grep -q "ending $LATE " "$C/run.log"
   check "the state dir is removed" test ! -e "$STATE"
   check "it said what it ended" grep -q "ending $DAEMON " "$C/run.log"
   check "no variable: left alone" alive "$NOVAR"
