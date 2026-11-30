@@ -79,6 +79,14 @@ threads-required = "num-cpus"
 filter = 'package(marspot-agent) & test(/closed_loop/)'
 slow-timeout = { period = "30s", terminate-after = 4 }
 
+# The fixture day driven every two seconds and again at events and due
+# (43171 passes against about 2300, the planner predicting its own due
+# moments) takes most of a minute in a debug build on an idle runner and
+# passed it on the GitHub macOS runner; four minutes still ends a hang.
+[[profile.default.overrides]]
+filter = 'package(marspot) & test(/due_tests::allocation_fixture_day_passed_at_events_and_due/)'
+slow-timeout = { period = "60s", terminate-after = 4 }
+
 # Each of the closed-loop tests in `loop_tests` starts a thread per week
 # and rule, sixteen to forty, so it already uses every core: nextest
 # runs it as one that needs them all.  Counted as one thread, two of
