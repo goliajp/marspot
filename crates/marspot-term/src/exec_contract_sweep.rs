@@ -91,7 +91,7 @@ pub fn open_without_cloexec() -> Vec<RawFd> {
             }
         })
         .collect();
-    fds.sort_unstable();
+    marspot_sort::all(&mut fds);
     fds
 }
 

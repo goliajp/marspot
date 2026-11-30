@@ -248,6 +248,7 @@ dependencies = [
  "flate2",
  "libc",
  "marspot-linkify",
+ "marspot-sort",
 ]
 
 [[package]]

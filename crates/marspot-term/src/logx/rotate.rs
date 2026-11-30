@@ -188,7 +188,7 @@ fn prune_retention(dir: &Path, keep: usize) {
         })
         .filter_map(|e| Some((e.path(), e.metadata().ok()?.modified().ok()?)))
         .collect();
-    backups.sort_by_key(|b| std::cmp::Reverse(b.1)); // newest first
+    marspot_sort::by_key(&mut backups, |b| std::cmp::Reverse(b.1)); // newest first
     for (path, _) in backups.iter().skip(keep) {
         let _ = std::fs::remove_file(path);
     }
