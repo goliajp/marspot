@@ -1,0 +1,17 @@
+[package]
+name = "marspot-sort"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# A stable sort whose machine code exists once.  The standard library's
+# sort is generic over the comparison, so every call site with its own
+# closure gets its own few kilobytes of sort code; these functions sort
+# positions through one comparator object and move the elements after.
+# Zero dependencies beyond std.
+
+[dependencies]
+
+[lints]
+workspace = true
