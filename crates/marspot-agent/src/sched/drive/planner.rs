@@ -77,6 +77,12 @@ impl Planner {
         (f, line)
     }
 
+    /// `Calib::accrue` on the planner's calibration.
+    #[cfg(feature = "sim")]
+    pub(crate) fn accrue(&mut self, now: i64, accounts: &[Quant], asked: &[f64]) -> bool {
+        self.calib.accrue(now, accounts, asked)
+    }
+
     /// A pass at `now` has something to do: always as the shell drives
     /// the planner; on the hour, after a refusal or the first time, hourly.
     pub fn wants(&self, now: i64, refused: bool) -> bool {

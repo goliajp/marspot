@@ -76,7 +76,7 @@ impl Driven {
     fn pass(&mut self, f: &Frame, t: i64) {
         let (accounts, panes) = f.moved(t);
         let input = Input { accounts: &accounts, panes: &panes, young: f.young, window_full: f.window_full, pi: f.pi, fleet_left: f.fleet_left, notices_left: f.notices_left, stale_feed: f.stale_feed, limits: f.limits };
-        let obs = Obs { now: t, input: &input, refused: f.refused && t == f.at, offers: f.offers, outside: &f.outside, digest: None };
+        let obs = Obs { now: t, input: &input, refused: f.refused && t == f.at, offers: f.offers, outside: &f.outside, digest: None, today: None };
         // the pass as `Policy::step` runs it, with the reason it searched
         let ran = self.planner.pass(&obs);
         let mut log = Vec::new();

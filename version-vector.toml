@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1092"  # a planned return to a renewing account holds from its renewal
+shell   = "0.7.1094"  # the fleet's day counts moves through drive::clock::counts_today
 core    = "0.12.857"  # a web pane texture a frame may still sample is not drawn into
 session = "0.11.514"  # marspot-term: reflow orders a row's clusters with an insertion sort (smaller binary)

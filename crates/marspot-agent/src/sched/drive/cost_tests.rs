@@ -24,7 +24,7 @@ fn per_pass(accounts: usize, panes: usize, n: usize, predict: bool) -> (f64, usi
     let mut planner = Planner::default();
     planner.predict = predict;
     let t0 = 1_800_000_000;
-    let at = |pl: &mut Planner, p: &[Pane], now: i64| pl.pass(&Obs { now, input: &input(&a, p), refused: false, offers: 0, outside: &[], digest: Some(1) }).due.is_some();
+    let at = |pl: &mut Planner, p: &[Pane], now: i64| pl.pass(&Obs { now, input: &input(&a, p), refused: false, offers: 0, outside: &[], digest: Some(1), today: None }).due.is_some();
     at(&mut planner, &p, t0);
     let mut searched = 0;
     let start = Instant::now();

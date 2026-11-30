@@ -1,0 +1,77 @@
+//! Calibration on traces made up here: readings that agree with the use
+//! pass, a pane the trace lacks fails on its account, and the readings'
+//! breaks and the move matching read what they should.
+
+use super::readings::{Break, Reading, between};
+use super::*;
+
+const T: i64 = 1_800_000_000;
+const CELL: i64 = 300;
+
+/// Two accounts read every five minutes for `hours`; on P1 pane 7 uses
+/// 0.05 Fable points and pane 8 0.1 other points every five minutes,
+/// and the readings count both.  `missing`: pane 8's rows are left out.
+fn trace(hours: i64, missing: bool) -> String {
+    let mut l = vec![format!("{T}\tacct\tagent=w acct=P1 week_renews={} fable_renews={}", T + 900_000, T + 900_000), format!("{T}\tacct\tagent=w acct=P2 week_renews={} fable_renews={}", T + 950_000, T + 950_000)];
+    l.push(format!("{T}\tpane\tagent=w sid=7 acct=P1 class=fable"));
+    if !missing {
+        l.push(format!("{T}\tpane\tagent=w sid=8 acct=P1 class=plain"));
+    }
+    let cells = hours * 3600 / CELL;
+    for k in 0..=cells {
+        let t = T + k * CELL;
+        // the use of the cells before this reading
+        let (f, o) = (k as f64 * 0.0005, k as f64 * 0.001);
+        let (week, fable) = (0.1 + f + o, 0.2 + 2.0 * f);
+        l.push(format!("{t}\tread\tagent=w sid=0 acct=P1 week={week} fable={fable} week_renews={} fable_renews={} open=1 measured_at={t}", T + 900_000, T + 900_000));
+        l.push(format!("{t}\tread\tagent=w sid=0 acct=P2 week=0.3 fable=0.4 week_renews={} fable_renews={} open=1 measured_at={t}", T + 950_000, T + 950_000));
+        if k < cells {
+            l.push(format!("{t}\tuse\tagent=w sid=7 acct=P1 class=fable pts=0.05"));
+            if !missing {
+                l.push(format!("{t}\tuse\tagent=w sid=8 acct=P1 class=other pts=0.1"));
+            }
+        }
+    }
+    l.sort_by_key(|x| x.split('\t').next().and_then(|t| t.parse::<i64>().ok()));
+    l.join("\n") + "\n"
+}
+
+#[test]
+fn sched_sim_calibration_passes_where_use_and_readings_agree() {
+    let c = calibrate(&trace(10, false), None).expect("a calibration");
+    let p1 = c.c1.rows.iter().find(|r| r.acct == 1).expect("P1 is read");
+    assert!((p1.rec[0] - 18.0).abs() < 1e-6 && (p1.rec[1] - 12.0).abs() < 1e-6, "{p1:?}");
+    assert!((p1.sim[0] - p1.rec[0]).abs() < 1e-6 && (p1.sim[1] - p1.rec[1]).abs() < 1e-6, "{p1:?}");
+    assert!(c.c1.pass, "{:?}", c.c1.rows);
+    assert!(c.c2.is_none(), "no executor switch: no C2 span");
+    assert!(!c.standing(), "no account renewed twice: provisional");
+}
+
+#[test]
+fn sched_sim_calibration_fails_on_the_account_of_a_missing_pane() {
+    let c = calibrate(&trace(10, true), None).expect("a calibration");
+    let off: Vec<_> = c.c1.rows.iter().filter(|r| !r.pass[0]).collect();
+    assert_eq!(off.len(), 1, "{:?}", c.c1.rows);
+    assert_eq!(off[0].acct, 1);
+    assert!(off[0].sim[0] < off[0].rec[0]);
+    assert!(off[0].pass[1], "the missing pane used no Fable");
+    assert!(!c.c1.pass);
+}
+
+#[test]
+fn sched_sim_readings_tell_renewals_from_resets() {
+    let r = |at: i64, week: f64, fable: f64, renews: i64| Reading { at, row: at, acct: 1, week, fable, renews };
+    assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.0, 0.0, 605_800)), Some(Break::Renewal));
+    assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.9, 0.8, 1001)), None, "a renewal moment a second off");
+    assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.0, 0.01, 1000)), Some(Break::ResetFull));
+    assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.45, 0.0, 1000)), Some(Break::ResetWindow));
+}
+
+#[test]
+fn sched_sim_moves_match_by_pane_account_and_reading_interval() {
+    let rec = [(100, 7, 2), (5000, 8, 3)];
+    let sim = [(350, 7, 2), (5000, 8, 1), (9000, 9, 1)];
+    let (m, extra) = compare::matched(&rec, &sim, 300);
+    assert_eq!(m, vec![((100, 7, 2), Some((350, 7, 2))), ((5000, 8, 3), None)]);
+    assert_eq!(extra, vec![(5000, 8, 1), (9000, 9, 1)]);
+}
