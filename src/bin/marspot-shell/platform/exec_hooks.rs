@@ -3,8 +3,10 @@
 //!
 //! Whatever owns something an exec would leave behind (a relay waiting
 //! on a pipe, a kill still queued) registers a hook here at start-up:
-//! `before` runs right before the exec, `failed` when it returned.  The
-//! table knows hooks by name only, so the exec sites name no owner.
+//! `before` runs right before the exec, `failed` when it returned.  An
+//! owner whose state outlives the image sets it on the command in
+//! `carry`.  The table knows hooks by name only, so the exec sites name
+//! no owner.
 
 use std::sync::Mutex;
 
@@ -18,6 +20,9 @@ pub(crate) struct ExecHook {
     pub(crate) name: &'static str,
     pub(crate) before: fn(),
     pub(crate) failed: Option<fn()>,
+    /// Sets on the command the variables the owner hands the next
+    /// image; each must be listed for the kind of exec.
+    pub(crate) carry: Option<fn(&mut std::process::Command)>,
 }
 
 static HOOKS: Mutex<Vec<ExecHook>> = Mutex::new(Vec::new());
@@ -51,6 +56,9 @@ pub(crate) fn exec_prepared(kind: ExecKind, cmd: &mut std::process::Command) -> 
     use std::os::unix::process::CommandExt;
     // copied out: a hook may register, and the lock is not held across the exec
     let hooks = snapshot();
+    for c in hooks.iter().filter_map(|h| h.carry) {
+        c(cmd);
+    }
     for h in &hooks {
         (h.before)();
     }

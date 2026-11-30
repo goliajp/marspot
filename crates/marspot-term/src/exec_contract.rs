@@ -50,8 +50,10 @@ pub enum Carried {
 }
 
 /// What every image of the shell may hand the next one: the marks of
-/// why it replaced itself, the lock and what the window looked like.
+/// why it replaced itself, the lock, what the window looked like and
+/// the hour's key counts so far.
 const SHELL_IMAGE_VARS: &[&str] = &[
+    "MARSPOT_ATTEND",
     "MARSPOT_SHELL_SELF_UPDATE",
     "MARSPOT_RESTORE_FRAME",
     "MARSPOT_IMAGE_REPLACED",

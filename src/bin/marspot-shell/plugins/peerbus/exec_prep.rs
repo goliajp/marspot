@@ -37,6 +37,7 @@ pub(super) fn register() {
         name: "peerbus",
         before: close_inboxes,
         failed: Some(exec_failed),
+        carry: None,
     });
 }
 
