@@ -182,6 +182,15 @@ impl Allocation {
         self.write(ev, log);
     }
 
+    /// One `attend` line a pane for the hour that ended, once one has:
+    /// how many keys went to it and how long it held the keyboard.
+    pub(super) fn attended(&mut self, now: i64, log: &mut Vec<(&'static str, String)>) {
+        for a in crate::pane_control::attend::take_hour(now) {
+            let detail = format!("hour={} keys={} focus_s={}", a.hour, a.keys, a.focus_s);
+            self.write(Event { at: now, sid: a.sid, kind: "attend".into(), profile: None, class: "-".into(), detail }, log);
+        }
+    }
+
     fn forget_gone(&mut self, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
         let gone: Vec<u64> = self.last.keys().copied().filter(|sid| !snap.live.contains(sid)).collect();
         for sid in gone {
@@ -270,8 +279,9 @@ impl Allocation {
         self.rebuilt = true;
         let events = self.events.read_since(now - KEEP_DAYS * DAY, now);
         for e in &events {
-            // a new helper's lines, written before it has a pane
-            if e.sid == 0 {
+            // a new helper's lines, written before it has a pane, and
+            // the hours of panes that may run no claude
+            if e.sid == 0 || e.kind == "attend" {
                 continue;
             }
             if e.kind == "bound" && e.profile.is_none() {

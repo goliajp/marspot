@@ -323,3 +323,27 @@ fn allocation_bound_names_session_and_cwd() {
     assert_eq!(bound, ["session=u-1 cwd=/w/my%20proj", "from P1 session=u-1 cwd=/w/my%20proj"]);
     fs::remove_dir_all(&d).unwrap();
 }
+
+/// An ended hour's key counts become one `attend` line a pane, and a
+/// restart does not take them for a pane it knew.
+#[test]
+fn allocation_attend_lines_are_written_and_not_read_back_as_panes() {
+    use crate::pane_control::attend;
+    let d = dir("attend");
+    let mut a = Allocation::new(d.clone());
+    let mut log = Vec::new();
+    a.attended(NOW, &mut log);
+    attend::focus_moved(9);
+    attend::key_pressed();
+    attend::focus_moved(0);
+    a.attended(NOW + 3600, &mut log);
+    let got: Vec<String> = lines(&d).into_iter().filter(|l| l.split('\t').nth(3) == Some("attend")).collect();
+    assert_eq!(got.len(), 1, "{got:?}");
+    let f: Vec<&str> = got[0].split('\t').collect();
+    assert_eq!((f[2], f[4]), ("9", "-"));
+    assert!(f[6].starts_with(&format!("hour={} keys=1 focus_s=", NOW - NOW.rem_euclid(3600))), "{}", f[6]);
+    let mut b = Allocation::new(d.clone());
+    b.rebuild(NOW + 3601);
+    assert!(!b.last.contains_key(&9));
+    fs::remove_dir_all(&d).unwrap();
+}

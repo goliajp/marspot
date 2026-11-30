@@ -39,6 +39,7 @@ pub(super) fn worker_main(
         allocation.set_live(setting_live, now);
         let snap = snapshot(&result, &ctx.seen, marks.read(now), now);
         let mut lines = allocation.observe(&snap);
+        allocation.attended(now, &mut lines);
         let held = holds(&result, focus);
         lines.extend(allocation.record_more(&snap, &held));
         super::allocation_exec::publish_open(&allocation, &snap, &held);
