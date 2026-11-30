@@ -5,6 +5,7 @@
 #
 #   bin/publish-release.sh --rehearse build/rehearsal     # the newer version
 #   bin/test-release-update.sh <older Marspot.dmg> build/rehearsal
+#   WINDOWS=3 [GRID=2x2] bin/test-release-update.sh …   # three windows open
 #
 # The sandboxed update suites prove the mechanism on binaries built for
 # testing.  This is the thing itself: the notarised app out of the disk
@@ -13,6 +14,13 @@
 # from the runner in place of the releases API.  The copy has to find
 # it, verify it against the key compiled into it, and come back up on
 # it with its pane still there.
+#
+# WINDOWS=N (N > 1) opens N windows in the older copy before the update
+# (a seeded layout of GRID panes each, default 1x1: the restore path),
+# and afterwards wants every one of them showing its panes again: its
+# own WINDOW_FIRST_CONTENT after the restart, on a surface no other
+# window shows, whose pixels are not all black (read from the window's
+# buffer: the runner's screen may be locked).
 set -euo pipefail
 
 DMG="${1:?usage: $0 <older Marspot.dmg> <rehearsal dir>}"
@@ -25,6 +33,8 @@ REMOTE="/tmp/marspot-$RUN_ID"
 # shellcheck source=bin/_lock-mark.sh
 source "$(dirname "$0")/_lock-mark.sh"
 TAR="marspot-aarch64-apple-darwin.tar.gz"
+WINDOWS="${WINDOWS:-1}"
+GRID="${GRID:-1x1}"
 
 for f in "$REL/$TAR" "$REL/$TAR.sig" "$REL/feed.json"; do
   [[ -f "$f" ]] || { echo "missing $f — run bin/publish-release.sh --rehearse $REL" >&2; exit 1; }
@@ -34,10 +44,13 @@ TAG="$(sed -n 's/.*"tag_name": *"\(.*\)".*/\1/p' "$REL/feed.json")"
 ssh "$HOST" "mkdir -p $REMOTE/serve"
 scp -q "$DMG" "$HOST:$REMOTE/old.dmg"
 scp -q "$REL/$TAR" "$REL/$TAR.sig" "$HOST:$REMOTE/serve/"
+scp -q "$(dirname "$0")/_surface-png.py" "$HOST:$REMOTE/"
+scp -q "$(dirname "$0")/_release-update-windows.sh" "$HOST:$REMOTE/windows.sh"
 
-ssh "$HOST" "/usr/local/bin/bench-lock heavy --max-wait 1800 $(lock_until 1800 release-update "$RUN_ID") /bin/bash -s -- $REMOTE $TAG $TAR" <<'REMOTE_SCRIPT'
+# it opens windows and a Dock tile: one such job per host at a time
+ssh "$HOST" "/usr/local/bin/bench-lock gui --max-wait 900 $(lock_until 900 e2e "release-update-${WINDOWS}win") /bin/bash -s -- $REMOTE $TAG $TAR $WINDOWS $GRID" <<'REMOTE_SCRIPT'
 set -uo pipefail
-REMOTE="$1"; TAG="$2"; TAR="$3"
+REMOTE="$1"; TAG="$2"; TAR="$3"; WINDOWS="$4"; GRID="$5"
 FRESH="$REMOTE/home"
 STATE="$FRESH/Library/Application Support/marspot"
 LOG="$FRESH/Library/Logs/Marspot/marspot.log"
@@ -55,6 +68,9 @@ cleanup() {
     for p in $(ours | awk '{print $1}'); do kill -$sig "$p" 2>/dev/null; done
     sleep 2
   done
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister \
+    -u "$FRESH/Applications/Marspot.app" >/dev/null 2>&1
+  lsappinfo list 2>/dev/null | grep -F "$REMOTE" | sed 's/^/  left: /'
   rm -rf "${REMOTE:?}"
 }
 trap cleanup EXIT
@@ -80,6 +96,8 @@ HTTP_PID=$!
 # no agent installs here: this run is about the update alone
 mkdir -p "$STATE"
 printf 'agents.install = false\n' > "$STATE/settings.toml"
+# shellcheck disable=SC1090
+[ "$WINDOWS" -gt 1 ] && source "$REMOTE/windows.sh" && seed_windows
 
 env -i HOME="$FRESH" USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/zsh \
   PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$FRESH/tmp" LANG=en_US.UTF-8 \
@@ -97,9 +115,13 @@ check "the installed copy boots" wait_for 60 booted
 PANE_BEFORE="$(ls "$STATE/sessions")"
 SESSION_BEFORE="$(procs | awk -F'\t' '$2 ~ /\/marspot-session$/ {print $1}' | head -1)"
 check "it finds, verifies and stages the release (30 s after start)" wait_for 150 staged
+[ "$WINDOWS" -gt 1 ] && check "all $WINDOWS windows show their pane before the update" wait_for 60 content_in 0
+PANE_BEFORE="$(ls "$STATE/sessions")"
+MARK=$(wc -l < "$LOG")
 # what leaving the window does; nobody is at this console to do it
 env -i HOME="$FRESH" PATH=/usr/bin:/bin "$APP/Contents/MacOS/marspot-shell" --trigger >/dev/null 2>&1
 check "it comes back up on the release" wait_for 300 restarted
+[ "$WINDOWS" -gt 1 ] && check_windows
 
 # read whole before matching: under pipefail, grep -q quitting early
 # hands codesign a SIGPIPE and fails the pipe on a match
