@@ -14,9 +14,13 @@
 # content process and the network process, when the host has one (the
 # shell starts it without --net, so it has none yet), are read over 60 s.
 #
-# Passes when at most WEBPANE_MAX_DIFFER pixels of the region differ
-# (default 0: the pane shows the engine's pixels unchanged), and over the
-# 60 s madcawl's processes and the core's web pane thread used no CPU
+# The page reaches the pane as display lists the core's compositor
+# thread draws on the GPU, and `shot` draws it on the CPU, so the two
+# differ by a level or two at glyph and dash edges.  Passes when at most
+# WEBPANE_FAR_PCT percent (default 1) of the region's pixels differ by
+# more than 8 in a channel, the compositor's own reftest tolerance, and
+# over the 60 s madcawl's processes and the core's web compositor thread
+# used no CPU
 # time and woke no time, and the core as a whole stayed within the app's
 # idle wakeup budget (it has clocks of its own, web pane or not).
 # The pane regions go to target/webpane-shots/.
@@ -36,6 +40,13 @@
 # uses no CPU and wakes no time for 60 s, and draws once it is back; with
 # the sidebar toggled the web pane, of a new width again, shows the page.
 #
+# Then, for each scale, a page whose content process has stopped
+# (hung_scale): once the tall page is shown its content process is
+# stopped (SIGSTOP, only the pid the core logged for it), and a scroll
+# still moves the page in the pane, read back at the new offset, as the
+# compositor scrolls the list it holds without asking the content
+# process; the process is let go on (SIGCONT) before the sandbox ends.
+#
 # Opens real windows: bin/test-e2e-remote.sh only.
 set -uo pipefail
 trap 'exit 1' HUP INT TERM
@@ -48,7 +59,9 @@ APPLOG="$MARSPOT_STATE_DIR/logs/marspot.log"
 RUNLOG="$(dev_run_log test-webpane)"
 PAGE="$ROOT/tests/fixtures/webpane/page.html"
 SHOTS="$ROOT/target/webpane-shots"
-MAX_DIFFER="${WEBPANE_MAX_DIFFER:-0}"
+# the reftest tolerance of the compositor: at most this percent of the pixels
+# differ by more than _webpane_check.NEAR (8) in a channel
+FAR_PCT="${WEBPANE_FAR_PCT:-1}"
 IDLE_SECS="${WEBPANE_IDLE_SECS:-60}"
 # wakeups a second, the line bin/test-idle-wakeups.sh draws for the app at rest
 CORE_BUDGET="${WEBPANE_CORE_WAKEUPS:-1.2}"
@@ -60,7 +73,12 @@ fail() {
   tail -5 "$MARSPOT_STATE_DIR/logs/madcawl-host.log" 2>/dev/null | sed 's/^/    host: /'
   exit 1
 }
-trap dev_kill_shell_core EXIT
+STOPPED=""
+end_run() {
+  [[ -z $STOPPED ]] || kill -CONT "$STOPPED" 2>/dev/null
+  dev_kill_shell_core
+}
+trap end_run EXIT
 
 for b in marspot-shell marspot-core marspot-session; do
   [[ -x $BIN/$b ]] || fail "$BIN/$b is not built"
@@ -72,6 +90,10 @@ mkdir -p "$SHOTS"
 
 field() { # line, name
   sed -n "s/.*[[:space:]]$2=\([^[:space:]]*\).*/\1/p" <<<"$1"
+}
+
+far_ok() { # a diff line: whether few enough of its pixels differ by more than NEAR
+  (( $(field " $1" far) * 100 <= $(field " $1" total) * FAR_PCT ))
 }
 
 wait_line() { # pattern, seconds
@@ -102,7 +124,7 @@ usage_of() { # name=pid… → "name cpu_ns wakeups" lines
 }
 
 one_scale() {
-  local scale=$1 drawn sid x y w h out diffline differ host content netd before after
+  local scale=$1 drawn sid x y w h out diffline host content netd before after
   dev_kill_shell_core
   dev_wipe_state
   mkdir -p "$MARSPOT_STATE_DIR/logs"
@@ -124,9 +146,8 @@ one_scale() {
   diffline=$(python3 "$CHECK" diff "$out-surface.png" "$out-shot.png" "${x%.*}" "${y%.*}" "${w%.*}" "${h%.*}" "$out-pane.png") \
     || fail "${scale}x: the regions could not be compared"
   echo "  ${scale}x: pane ${w%.*}x${h%.*} at ${x%.*},${y%.*} of surface $sid: $diffline"
-  differ=$(field " $diffline" differ)
+  far_ok "$diffline" || fail "${scale}x: more than ${FAR_PCT}% of the pixels differ from shot"
   (( $(field " $diffline" colors) > 16 )) || fail "${scale}x: the pane is nearly one colour, not the page"
-  (( differ <= MAX_DIFFER )) || fail "${scale}x: $differ pixels differ from shot (at most $MAX_DIFFER)"
 
   host=$(awk '{ print $1 }' "$MARSPOT_STATE_DIR/madcawl-host.pid" 2>/dev/null)
   content=$(field "$(grep -a $'\tWEB_PANE_OPENED\t' "$APPLOG" | tail -1)" content_pid)
@@ -139,10 +160,10 @@ one_scale() {
   # a host started without --net has no network process
   if [[ -n $netd ]]; then pids+=("netd=$netd"); else echo "    ${scale}x: the host has no network process"; fi
   before=$(usage_of "${pids[@]}")
-  thread0=$(python3 "$CHECK" thread "$core" web-pane-) || fail "${scale}x: the core has no web pane thread"
+  thread0=$(python3 "$CHECK" thread "$core" web-compositor) || fail "${scale}x: the core has no web compositor thread"
   sleep "$IDLE_SECS"
   after=$(usage_of "${pids[@]}")
-  thread1=$(python3 "$CHECK" thread "$core" web-pane-) || fail "${scale}x: the web pane thread is gone"
+  thread1=$(python3 "$CHECK" thread "$core" web-compositor) || fail "${scale}x: the web compositor thread is gone"
   local busy="" name ns wk ns0 wk0
   while read -r name ns wk; do
     read -r _ ns0 wk0 < <(grep "^$name " <<<"$before")
@@ -158,8 +179,8 @@ one_scale() {
   done <<<"$after"
   local t0 t1
   t0=$(field " $thread0" cpu_ns); t1=$(field " $thread1" cpu_ns)
-  echo "    ${scale}x idle ${IDLE_SECS}s: the core's web pane thread cpu $((t1 - t0)) ns"
-  (( t1 == t0 )) || busy+=" web-pane-thread"
+  echo "    ${scale}x idle ${IDLE_SECS}s: the core's web compositor thread cpu $((t1 - t0)) ns"
+  (( t1 == t0 )) || busy+=" web-compositor-thread"
   [[ -z $busy ]] || fail "${scale}x: busy while the web pane was idle:$busy"
   echo "  ok: ${scale}x"
   dev_kill_shell_core
@@ -182,6 +203,18 @@ next_drawn() { # session, seconds, [scroll x, y]: the next frame showing a new c
 
 go() { touch "$MARSPOT_STATE_DIR/$1"; }
 
+wheel_down() { # session: the first frame past DRAWN_N scrolled 1000 CSS px or more
+  local i n=""
+  for (( i = 0; i < 300; i++ )); do
+    n=$(grep -an $'\tWEB_PANE_DRAWN\t' "$APPLOG" | awk -F: -v n="$DRAWN_N" '$1 > n' \
+      | grep -E "[[:space:]]session=$1([[:space:]]|\$)" | grep -E 'scroll_y=[0-9]{4,}' | head -1 | cut -d: -f1)
+    [[ -n $n ]] && break
+    sleep 0.2
+  done
+  [[ -n $n ]] || fail "${scale}x: the wheel did not move the page"
+  DRAWN_N=$n
+}
+
 # frames from here on are those after the k-th click that gives the first pane the focus back
 after_refocus() { # k
   local i
@@ -202,7 +235,7 @@ compare() { # what, shot, its offset in CSS px
   d=$(python3 "$CHECK" diff "$out-surface.png" "$2" "${x%.*}" "${y%.*}" "${w%.*}" "${h%.*}" "$out-pane.png" \
     $(( $3 * scale )) $(( $4 * scale ))) || fail "${scale}x $1: the regions could not be compared"
   echo "  ${scale}x $1: pane ${w%.*}x${h%.*} at offset $3,$4: $d"
-  (( $(field " $d" differ) <= MAX_DIFFER )) || fail "${scale}x $1: pixels differ from shot"
+  far_ok "$d" || fail "${scale}x $1: more than ${FAR_PCT}% of the pixels differ from shot"
 }
 
 input_scale() {
@@ -233,7 +266,10 @@ input_scale() {
   go s2; next_drawn "$sid" 20 150 210; compare across "$tall" 150 210
   go s3; next_drawn "$sid" 20 150 250; compare key-down "$tall" 150 250
   go s4; next_drawn "$sid" 20 0 0
-  go s5; next_drawn "$sid" 40 0 0
+  # the view moves before the content process answers, so a frame at the
+  # top may come before the wheel has moved anything: wait for the page
+  # to be well down first, then back at the top
+  go s5; wheel_down "$sid"; next_drawn "$sid" 60 0 0
   python3 "$CHECK" scroll-stats "$APPLOG" "$SHOTS/scroll-${scale}x.json" | sed "s/^/  ${scale}x scroll gauge: /" \
     || fail "${scale}x: no scroll reading"
   go s6; wait_line 'WEB_PANE_COPIED' 20 || fail "${scale}x: nothing was copied"
@@ -266,13 +302,46 @@ input_scale() {
   dev_kill_shell_core
 }
 
+hung_scale() {
+  local scale=$1 page="$ROOT/tests/fixtures/webpane/scroll.html" tall sid
+  dev_kill_shell_core
+  dev_wipe_state
+  rm -f "${MARSPOT_STATE_DIR:?}/h1"
+  mkdir -p "$MARSPOT_STATE_DIR/logs"
+  write_layout
+  DRAWN_N=0
+  env MARSPOT_SESSION_BIN="$BIN/marspot-session" MARSPOT_CORE_BIN="$BIN/marspot-core" \
+    MARSPOT_DEV_WEB_PANE="file://$page" MARSPOT_DEV_MADCAWL_SHELL="$MC" MARSPOT_DEV_BACKING_SCALE="$scale" \
+    MARSPOT_DEV_WEB_SCRIPT="until:h1;scroll:0,700" \
+    nohup "$BIN/marspot-shell" >"$RUNLOG" 2>&1 < /dev/null &
+  dev_record_pid $!
+  disown
+  tall="$SHOTS/${scale}x-tall-shot.png"
+  [[ -f $tall ]] || "$MC" shot "$page" -o "$tall" --scale "$scale" --full >/dev/null || fail "${scale}x: shot --full failed"
+  wait_line $'\tWEB_PANE_OPENED\t' 60 || fail "${scale}x: the page did not open"
+  sid=$(field "$(grep -a $'\tWEB_PANE_OPENED\t' "$APPLOG" | head -1)" session)
+  STOPPED=$(field "$(grep -a $'\tWEB_PANE_OPENED\t' "$APPLOG" | head -1)" content_pid)
+  next_drawn "$sid" 60 0 0
+  kill -STOP "$STOPPED" || fail "${scale}x: the content process $STOPPED could not be stopped"
+  echo "    ${scale}x: content process $STOPPED stopped"
+  go h1; next_drawn "$sid" 20 0 700; compare hung "$tall" 0 700
+  kill -CONT "$STOPPED"
+  STOPPED=""
+  echo "  ok: ${scale}x hung page scrolls"
+  dev_kill_shell_core
+}
+
 echo "==> $(sw_vers -productVersion) $(sw_vers -buildVersion), load1 $(sysctl -n vm.loadavg | awk '{print $2}')"
-if [[ ${WEBPANE_PHASES:-show,input} == *show* ]]; then
+if [[ ${WEBPANE_PHASES:-show,input,hung} == *show* ]]; then
   one_scale 1
   one_scale 2
 fi
-if [[ ${WEBPANE_PHASES:-show,input} == *input* ]]; then
+if [[ ${WEBPANE_PHASES:-show,input,hung} == *input* ]]; then
   input_scale 1
   input_scale 2
+fi
+if [[ ${WEBPANE_PHASES:-show,input,hung} == *hung* ]]; then
+  hung_scale 1
+  hung_scale 2
 fi
 echo "ALL PASS"

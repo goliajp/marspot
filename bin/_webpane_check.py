@@ -5,7 +5,8 @@
         Compares the W by H pixels at X,Y of SURFACE (the window's buffer)
         with the W by H at OX,OY (default the top left) of SHOT (the page
         drawn by the engine alone), RGB only; writes the region of SURFACE
-        to OUT.  Prints `differ=N total=N max_delta=N colors=N`.
+        to OUT.  Prints `differ=N far=N total=N max_delta=N colors=N`, far
+        the pixels differing by more than NEAR in a channel.
 
     wait-drawn LOG SESSION AFTER SECS [SCROLL_X SCROLL_Y]
         Waits up to SECS for a WEB_PANE_DRAWN line of web pane SESSION
@@ -83,13 +84,18 @@ def write_png(path, w, h, rgb):
     open(path, "wb").write(png)
 
 
+# a channel difference up to this is the same pixel: the GPU compositor
+# and the CPU raster place glyphs and dashes through different code
+NEAR = 8
+
+
 def diff(surface, shot, x, y, w, h, out, ox=0, oy=0):
     sw, sh, sb, s = read_png(surface)
     pw, ph, pb, p = read_png(shot, oy + h)
     if x + w > sw or y + h > sh:
         sys.exit(f"the region {w}x{h}+{x}+{y} is not inside the surface {sw}x{sh}")
     w, h = min(w, pw - ox), min(h, ph - oy)
-    differ, worst, colors, crop = 0, 0, set(), bytearray()
+    differ, far, worst, colors, crop = 0, 0, 0, set(), bytearray()
     for r in range(h):
         for c in range(w):
             i = ((y + r) * sw + x + c) * sb
@@ -100,9 +106,10 @@ def diff(surface, shot, x, y, w, h, out, ox=0, oy=0):
             d = max(abs(a[k] - b[k]) for k in range(3))
             if d:
                 differ += 1
+                far += d > NEAR
                 worst = max(worst, d)
     write_png(out, w, h, crop)
-    print(f"differ={differ} total={w * h} max_delta={worst} colors={len(colors)}")
+    print(f"differ={differ} far={far} total={w * h} max_delta={worst} colors={len(colors)}")
 
 
 class RusageV2(ctypes.Structure):

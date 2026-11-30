@@ -1,17 +1,24 @@
 //! A web pane: a page that madcawl's host opens in a content process of
-//! its own and that draws into shared memory this process shows as a
-//! texture in the pane's place.  The pane on the main thread holds a
-//! small grid for what it has to say (opening, a version that does not
-//! match, a failure) and the latest texture its connection thread
-//! published; the thread does all the talking (`link`).
+//! its own, which writes the page's display lists into shared memory;
+//! the compositor thread all web panes share (`hub`) draws them into
+//! textures shown in the panes' places.  The pane on the main thread
+//! holds a small grid for what it has to say (opening, a version that
+//! does not match, a failure) and the latest texture the thread
+//! published; the thread does all the talking and all the drawing.
 
 mod frames;
 mod dev;
 pub mod dev_script;
 pub mod gpu;
+mod hub;
 pub mod input;
 mod link;
 mod link_input;
+mod note;
+mod lists;
+mod scroll;
+mod task;
+mod view;
 
 use std::os::fd::OwnedFd;
 use std::path::PathBuf;
@@ -20,7 +27,6 @@ use std::sync::{Arc, Mutex};
 use madcawl_wire::Range;
 
 use crate::grid::Grid;
-use crate::ui::strings::{self, Arg};
 pub use dev::{dev_host_program, dev_url, entry_points};
 pub use frames::Unspoken;
 use gpu::{Device, Texture};
@@ -51,20 +57,30 @@ pub struct Image<'a> {
     pub height: u32,
 }
 
+/// A picture a frame showed: its number, its size in device pixels and
+/// where it is scrolled to, CSS px.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Drawn {
+    pub seq: u64,
+    pub size: (u32, u32),
+    pub scrolled: (u32, u32),
+}
+
+#[derive(Clone)]
 struct Shown {
     seq: u64,
     texture: Texture,
     size: (u32, u32),
+    /// Where the view of the page is scrolled to, CSS px
+    scrolled: (u32, u32),
 }
 
 #[derive(Default)]
 struct Inner {
     note: Option<Note>,
     shown: Option<Shown>,
-    /// The newest commit a finished frame showed.
+    /// The newest picture a finished frame showed.
     drawn: u64,
-    /// Where the page shown is scrolled to, CSS px
-    scrolled: (u32, u32),
     out: std::collections::VecDeque<input::Out>,
     /// Whether the pane is shown and its size (device pixels, scale),
     /// the latest of each not yet sent
@@ -92,10 +108,15 @@ impl Shared {
     fn show(&self, seq: u64, texture: Texture, size: (u32, u32), scrolled: (u32, u32)) {
         {
             let mut g = self.lock();
-            g.shown = Some(Shown { seq, texture, size });
-            g.scrolled = scrolled;
+            g.shown = Some(Shown { seq, texture, size, scrolled });
             g.note = Some(Note::Shown);
         }
+        (self.notify)();
+    }
+
+    /// The textures were let go of: nothing to show until the next.
+    fn unshow(&self) {
+        self.lock().shown = None;
         (self.notify)();
     }
 
@@ -119,13 +140,14 @@ pub struct WebPane {
     note: Note,
     url: String,
     shared: Arc<Shared>,
-    /// The write end of the thread's wake pipe; dropping it ends the thread.
+    /// The write end of the pane's wake pipe; dropping it ends the
+    /// pane's part of the compositor thread, and with it the page.
     wake: Option<OwnedFd>,
-    /// The texture last handed to a frame, and the commit it shows.
-    current: Option<(u64, Texture, (u32, u32))>,
-    /// The commit a frame showed that has not finished yet, and the last
-    /// one the thread was told of.
-    in_flight: u64,
+    /// The picture last taken from the thread.
+    current: Option<Shown>,
+    /// The picture a frame showed that has not finished yet, and the
+    /// last one the thread was told of.
+    in_flight: Drawn,
     told: u64,
     /// Larger each time the grid or the picture changes.
     rev: u64,
@@ -157,7 +179,7 @@ impl WebPane {
             shared,
             wake: None,
             current: None,
-            in_flight: 0,
+            in_flight: Drawn::default(),
             told: 0,
             rev: 0,
             visible: true,
@@ -185,7 +207,7 @@ impl WebPane {
         &self.note
     }
 
-    /// Start the connection thread for a pane of `o.px` device pixels.
+    /// Hand the pane, `o.px` device pixels, to the compositor thread.
     pub fn open(&mut self, socket: PathBuf, o: Opening, device: Device) {
         if self.wake.is_some() {
             return;
@@ -197,14 +219,11 @@ impl WebPane {
             return self.say(Note::Failed("no wake pipe".into()));
         };
         self.px = Some((o.px, o.scale));
-        let open = link::Open { socket, session: self.id, url: o.url, css, px, scale: o.scale };
-        let shared = self.shared.clone();
-        let spawned = std::thread::Builder::new()
-            .name(format!("web-pane-{}", self.id))
-            .spawn(move || link::run(open, device, shared, read));
-        match spawned {
-            Ok(_) => self.wake = Some(write),
-            Err(e) => self.say(Note::Failed(format!("no connection thread: {e}"))),
+        let open = task::Open { socket, session: self.id, url: o.url, css, px, scale: o.scale };
+        let arrival = hub::Arrival { open, shared: self.shared.clone(), wake: read };
+        match hub::add(arrival, &device) {
+            Ok(()) => self.wake = Some(write),
+            Err(e) => self.say(Note::Failed(e)),
         }
     }
 
@@ -217,14 +236,14 @@ impl WebPane {
     pub fn refresh(&mut self) -> bool {
         let (note, shown) = {
             let g = self.shared.lock();
-            (g.note.clone(), g.shown.as_ref().map(|s| (s.seq, s.texture.clone(), s.size)))
+            (g.note.clone(), g.shown.clone())
         };
         let mut changed = false;
         if let Some(note) = note.filter(|n| *n != self.note) {
             self.say(note);
             changed = true;
         }
-        if shown.as_ref().map(|s| s.0) != self.current.as_ref().map(|c| c.0) {
+        if shown.as_ref().map(|s| s.seq) != self.current.as_ref().map(|c| c.seq) {
             self.current = shown;
             self.rev += 1;
             changed = true;
@@ -236,33 +255,24 @@ impl WebPane {
         self.rev
     }
 
-    /// Where the page shown is scrolled to, CSS px.
-    pub fn scrolled(&self) -> (u32, u32) {
-        self.shared.lock().scrolled
-    }
-
-    /// The size of the picture shown, device pixels.
-    pub fn picture_size(&self) -> Option<(u32, u32)> {
-        self.current.as_ref().map(|c| c.2)
-    }
-
     /// The picture a frame being built draws, noted as the one it shows.
     pub fn image(&mut self) -> Option<Image<'_>> {
-        let (seq, texture, (width, height)) = self.current.as_ref()?;
-        self.in_flight = *seq;
-        Some(Image { texture, width: *width, height: *height })
+        let c = self.current.as_ref()?;
+        self.in_flight = Drawn { seq: c.seq, size: c.size, scrolled: c.scrolled };
+        Some(Image { texture: &c.texture, width: c.size.0, height: c.size.1 })
     }
 
-    /// The frame that drew `image` has finished: the thread may hand
-    /// older buffers back.  Whether one was drawn that it had not heard of.
-    pub fn frame_finished(&mut self) -> Option<u64> {
-        if self.in_flight <= self.told {
+    /// The frame that drew `image` has finished: the thread may draw
+    /// into the texture it showed before.  The picture it showed, when
+    /// the thread had not heard of it.
+    pub fn frame_finished(&mut self) -> Option<Drawn> {
+        if self.in_flight.seq <= self.told {
             return None;
         }
-        self.told = self.in_flight;
+        self.told = self.in_flight.seq;
         self.shared.lock().drawn = self.told;
         self.wake();
-        Some(self.told)
+        Some(self.in_flight)
     }
 
     fn wake(&self) {
@@ -276,26 +286,5 @@ impl WebPane {
     pub fn resize(&mut self, cols: u16, rows: u16) {
         self.grid = Grid::new(cols.max(20), rows.max(3));
         self.paint();
-    }
-
-    fn paint(&mut self) {
-        self.rev += 1;
-        let (cols, rows) = (self.grid.cols(), self.grid.rows());
-        self.grid = Grid::new(cols, rows);
-        let text = match &self.note {
-            // the page covers the pane; text under it would show through
-            Note::Shown => return,
-            Note::Opening => strings::text(Arg::WebOpening(&self.url)),
-            Note::Unspoken(side, ours, u) => {
-                let theirs = match u {
-                    Unspoken::TooOld(Some(r)) | Unspoken::TooNew(r) => Some((r.min, r.cur)),
-                    Unspoken::TooOld(None) | Unspoken::Bad(_) => None,
-                };
-                strings::text(Arg::WebVersion { side, theirs, ours: (ours.min, ours.cur) })
-            }
-            Note::Failed(why) => strings::text(Arg::WebFailed(why)),
-        };
-        let row = 1u16.min(rows.saturating_sub(1));
-        crate::pane_message::put(&mut self.grid, 2, row, &text);
     }
 }
