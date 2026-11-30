@@ -106,12 +106,12 @@ pub(crate) fn agent_command(to: Agent, home: &Path, l: &Launch) -> Option<PtyCom
     Some(l.flags.iter().fold(cmd, |c, f| word(c, f)))
 }
 
-/// `v` as one word: bare when it is a plain token, single-quoted
-/// otherwise, so a space or a glob in a caller's text cannot split or
-/// expand it.
-fn word(c: PtyCommand, v: &str) -> PtyCommand {
-    let plain = !v.is_empty() && v.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_.:/@+=,".contains(ch));
-    if plain { c.arg(v) } else { c.quoted_arg(v) }
+/// `v` as one word: bare when it is a plain token, quoted whole
+/// otherwise, so a space, a glob, a quote or a newline in a caller's
+/// text cannot split or expand it or fail the line.
+pub(crate) fn word(c: PtyCommand, v: &str) -> PtyCommand {
+    let plain = !v.is_empty() && v.len() <= 512 && v.chars().all(|ch| ch.is_ascii_alphanumeric() || "-_.:/@+=,".contains(ch));
+    if plain { c.arg(v) } else { c.text_arg(v) }
 }
 
 #[cfg(test)]

@@ -10,7 +10,7 @@ const SHELL: i32 = 4200;
 const CLAUDE: i32 = 4300;
 
 fn wake(frame: Frame) -> Ran {
-    let op = reclaim_op("aaaa-bbbb", None, None, SHELL, None, &known()).expect("script builds");
+    let op = reclaim_op("aaaa-bbbb", None, None, SHELL, None, &known(), 0).expect("script builds");
     run_resume(op, CLAUDE, frame)
 }
 

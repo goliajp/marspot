@@ -14,7 +14,7 @@ use marspot_peer::envelope::Mode;
 use crate::plugins::peerbus::argv_class;
 
 #[path = "allow.rs"]
-mod allow;
+pub(crate) mod allow;
 
 /// The highest class a helper of a parent of class `parent` runs in.
 pub(in crate::plugins::helpers) fn cap(parent: Option<Mode>) -> Mode {

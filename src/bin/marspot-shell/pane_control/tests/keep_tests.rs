@@ -12,7 +12,7 @@ use super::super::{ops_keep, ops_name, ops_read};
 use super::{ctx, entry, hub_at, temp};
 
 fn args(target: &str, off: bool, agent: Option<AgentKind>) -> KeepArgs {
-    KeepArgs { target: target.into(), off, agent, profile: None, model: if off { None } else { Some("gpt-5.5".into()) } }
+    KeepArgs { flags: None, target: target.into(), off, agent, profile: None, model: if off { None } else { Some("gpt-5.5".into()) } }
 }
 
 fn kept_in_list(list: &Value, sid: u64) -> Option<bool> {
@@ -54,6 +54,57 @@ fn pane_control_a_kept_pane_is_written_listed_and_taken_out() {
     // (pane 5201 is in no window here, so the bare name reaches no pane)
     ops_keep::keep(&mut conn, &c, &args("finance", true, None)).unwrap();
     assert!(marspot_term::kept_panes::read().is_empty());
+}
+
+/// `flags` on pane.keep: the carried ones are kept for the pane and its
+/// agent; a permission flag or codex's `-c` refuses the whole keep.
+#[test]
+fn pane_control_a_keep_takes_its_agent_s_flags_and_refuses_a_permission_flag() {
+    use crate::plugins::handoff::{Agent, launch_flags};
+    let _sandbox = marspot_term::test_env::sandbox_state_dir();
+    let (hub, _rx) = hub_at(&temp("keep-flags"));
+    let e = SessionEntry { pid: std::process::id() as i32, ..entry(5401, "/w/roles/cto") };
+    write_session_entry(&e).unwrap();
+    let c = ctx(CallerKey::Pane(5401), vec![e], Config::default());
+    let mut conn = Conn::new(&hub, Peer::default(), None);
+    let words = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+    let with = |agent, f: &str| KeepArgs { flags: Some(words(f)), ..args("self", false, Some(agent)) };
+    for (agent, f) in [(AgentKind::Codex, "-c model_instructions_file=/p/x.md"), (AgentKind::Codex, "--add-dir /w -s danger-full-access"), (AgentKind::Claude, "--permission-mode bypassPermissions")] {
+        let e = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..with(agent, f) }).unwrap_err();
+        assert_eq!(e.code, ErrorCode::BadRequest, "{f}");
+    }
+    assert!(marspot_term::kept_panes::read().is_empty(), "refused before it is kept");
+    let v = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..with(AgentKind::Claude, "--append-system-prompt-file /p/cto.md --add-dir /w/a /w/b") }).unwrap();
+    let shown: Vec<&str> = v.get("flags").unwrap().arr().iter().filter_map(Value::str).collect();
+    assert_eq!(shown, ["--append-system-prompt-file", "/p/cto.md", "--add-dir", "/w/a", "--add-dir", "/w/b"]);
+    assert_eq!(launch_flags::of(5401, Agent::Claude), words("--append-system-prompt-file /p/cto.md --add-dir /w/a --add-dir /w/b"));
+    assert!(launch_flags::of(5401, Agent::Codex).is_empty());
+    // the MCP config marspot adds to every claude it starts is its own
+    let own = _sandbox.path().join("claude-mcp.json").display().to_string();
+    let v = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..with(AgentKind::Claude, &format!("--mcp-config {own} --add-dir /w/c")) }).unwrap();
+    let shown: Vec<&str> = v.get("flags").unwrap().arr().iter().filter_map(Value::str).collect();
+    assert_eq!(shown, ["--add-dir", "/w/c"]);
+    assert_eq!(launch_flags::of(5401, Agent::Claude), words("--add-dir /w/c"));
+}
+
+/// Before the file of flags is loaded, a keep without flags says the
+/// pane's flags are not known, not that it has none.
+#[test]
+fn pane_control_a_keep_before_the_flags_are_loaded_says_they_are_unknown() {
+    use crate::plugins::handoff::{Agent, launch_flags};
+    let _sandbox = marspot_term::test_env::sandbox_state_dir();
+    let (hub, _rx) = hub_at(&temp("keep-unknown"));
+    let e = SessionEntry { pid: std::process::id() as i32, ..entry(5501, "/w/roles/coo") };
+    write_session_entry(&e).unwrap();
+    let c = ctx(CallerKey::Pane(5501), vec![e], Config::default());
+    let mut conn = Conn::new(&hub, Peer::default(), None);
+    let v = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..args("self", false, Some(AgentKind::Claude)) }).unwrap();
+    assert!(matches!(v.get("flags"), Some(Value::Null)), "{:?}", v.get("flags"));
+    assert!(launch_flags::of(5501, Agent::Claude).is_empty(), "loaded now");
+    let v = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..args("self", true, None) }).unwrap();
+    assert_eq!(v.get("kept").and_then(Value::bool), Some(false));
+    let v = ops_keep::keep(&mut conn, &c, &KeepArgs { model: None, ..args("self", false, Some(AgentKind::Claude)) }).unwrap();
+    assert!(v.get("flags").unwrap().arr().is_empty(), "known to be none");
 }
 
 #[test]

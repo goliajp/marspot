@@ -378,7 +378,7 @@ fn refuses_on_a_cpu_sample_that_spans_no_time() {
 #[test]
 fn the_reclamation_resumes_under_the_profile_it_was_running() {
     let line = |dir: Option<&str>| -> String {
-        let op = reclaim_op("abc-123", dir, Some(fid(1)), 2, None, &known()).expect("script builds");
+        let op = reclaim_op("abc-123", dir, Some(fid(1)), 2, None, &known(), 0).expect("script builds");
         let bytes = op
             .steps
             .iter()
@@ -427,11 +427,11 @@ fn a_config_dir_that_could_break_out_of_quoting_blocks_the_whole_op() {
         "",
     ] {
         assert!(
-            reclaim_op("u", Some(bad), Some(fid(1)), 2, None, &known()).is_none(),
+            reclaim_op("u", Some(bad), Some(fid(1)), 2, None, &known(), 0).is_none(),
             "{bad:?} should stop the reclamation"
         );
     }
-    assert!(reclaim_op("u", Some("/home/u/.claude-profile-1"), Some(fid(1)), 2, None, &known()).is_some());
+    assert!(reclaim_op("u", Some("/home/u/.claude-profile-1"), Some(fid(1)), 2, None, &known(), 0).is_some());
 }
 
 /// A session whose profile could not be read must not be

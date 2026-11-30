@@ -278,6 +278,7 @@ impl Plugin for GeminiPlugin {
         // The observer's view, up to its interval old; this runs on the
         // main thread, which must not walk the process table.
         let obs = crate::observe::shared().latest();
+        crate::plugins::handoff::launch_flags::note(&obs, crate::plugins::handoff::Agent::Gemini, |s| agent_in(s).map(|(p, _)| p));
         self.env.prune(&obs);
         let Some(user_home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
         let seen: Vec<Seen> = obs.sessions.iter().filter_map(|s| self.see(s, &user_home)).collect();
@@ -338,6 +339,7 @@ impl Plugin for GeminiPlugin {
             self.panes.insert(
                 s.sid,
                 PaneGemini {
+                    sid: s.sid,
                     worker: s.worker,
                     shell_pid: s.shell_pid,
                     root: s.root.clone(),

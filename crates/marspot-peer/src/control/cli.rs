@@ -25,9 +25,10 @@ pub const USAGE: &str = "usage:
   marspot-peer pane close PANE
   marspot-peer pane set PANE --name NAME   (a name of its own: letters, digits, . _ -, at most 32;
                                            --name '' names it by its directory again)
-  marspot-peer pane keep PANE [--agent claude|codex|gemini|kimi] [--model M] [--profile N]
+  marspot-peer pane keep PANE [--agent claude|codex|gemini|kimi] [--model M] [--profile N] [-- FLAGS...]
                          (opened again in its directory and its agent started when it is gone;
-                         the agent it runs now unless --agent; closing the pane stops keeping it)
+                         the agent it runs now unless --agent; closing the pane stops keeping it;
+                         FLAGS: its agent's prompt, MCP and directory flags, else those it runs with)
   marspot-peer pane keep --off PANE
   marspot-peer pane audit [-n N]
 any of them takes --json for the answer as the app sent it, and -h / --help for this;
@@ -147,7 +148,7 @@ fn op(sub: &str, a: &Args) -> Result<Op, Stop> {
             }
             let shadow = !new_window && !a.flag("--visible");
             let name = a.value("--name").map(checked_name).transpose()?;
-            Op::Open(OpenArgs { cwd: a.value("--cwd"), shadow, new_window, parent: a.value("--parent"), cols, rows, command, name })
+            Op::Open(OpenArgs { cwd: a.value("--cwd"), shadow, new_window, parent: a.value("--parent"), cols, rows, command, name, agent: None, flags: Vec::new() })
         }
         "send" if words.len() >= 2 => {
             let text = text_or_stdin(&a.after_first())?;

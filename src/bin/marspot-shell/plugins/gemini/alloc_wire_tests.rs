@@ -70,6 +70,7 @@ impl World {
         env.set("HOME", home.path()).set("MARSPOT_STATE_DIR", home.join("state"));
         let mut plugin = GeminiPlugin::new();
         let pane = PaneGemini {
+            sid: SID,
             worker: ProcId { pid: i32::MAX, start_us: 1 },
             shell_pid: i32::MAX,
             root: home.join(".gemini-profile-1"),

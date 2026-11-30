@@ -66,6 +66,7 @@ pub(super) fn profile_cycle_op(
     project_dir: Option<&str>,
     // the model and effort it was running with
     choice: &CliChoice,
+    sid: u64,
 ) -> Option<pty_op::PtyOp> {
     // No uuid, no cycle: without a name for the session there is no
     // way to tell "nothing to resume" from "a conversation we failed
@@ -109,6 +110,8 @@ pub(super) fn profile_cycle_op(
     if let Some(effort) = &choice.effort {
         cmd = cmd.arg("--effort").arg(effort.clone());
     }
+    let flags = crate::plugins::handoff::launch_flags::for_start(Some(sid), crate::plugins::handoff::Agent::Claude, project_dir);
+    cmd = flags.append(cmd);
     // The sentence goes in as claude's own argument, not as typing.
     //
     // It used to be pasted into the composer and followed by a
@@ -157,7 +160,7 @@ pub(super) fn profile_cycle_op(
                 .named("stop_background"),
         );
     }
-    Some(
+    flags.op(
         // Same guard as the reclaim's: a claude that replaced the one
         // taken down would get the resume line typed into its prompt.
         op.shell_line_unless(shell_pid, line, "resume", pty_op::Step::stop_if_process(shell_pid, looks_like_claudecode))

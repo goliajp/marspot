@@ -157,6 +157,8 @@ pub(crate) fn launch(root: &Path) -> Option<pty_op::PtyCommand> {
 /// is changing and what to leave alone.
 #[derive(Clone, Debug)]
 pub(crate) struct PaneGemini {
+    /// The pane.
+    pub sid: u64,
     /// The gemini doing the work, which is the one to stop.  gemini
     /// normally relaunches itself as a child with a larger heap and the
     /// parent only waits for it; without a relaunch this is the process
@@ -206,7 +208,9 @@ pub(super) fn profile_switch_op(
         Some(model) => cmd.arg("-m").arg(model),
         None => cmd,
     };
-    let line = cmd
+    let flags = crate::plugins::handoff::launch_flags::for_start(Some(pane.sid), crate::plugins::handoff::Agent::Gemini, pane.cwd.as_deref());
+    let line = flags
+        .append(cmd)
         .arg("--resume")
         .arg(session)
         .arg("-i")
@@ -214,7 +218,7 @@ pub(super) fn profile_switch_op(
         .in_dir(pane.cwd.clone())
         .clear_screen_first(true)
         .to_bytes()?;
-    Some(
+    flags.op(
         pty_op::PtyOp::new("gemini.profile_switch")
             .hold_screen(true)
             .badge(format!("→ P{profile}"))
@@ -320,6 +324,7 @@ mod tests {
 
     fn pane() -> PaneGemini {
         PaneGemini {
+            sid: 0,
             worker: pidtree::ProcId { pid: 4250, start_us: 2 },
             shell_pid: 4200,
             root: PathBuf::from("/Users/x/.gemini-profile-1"),
@@ -376,6 +381,22 @@ mod tests {
         assert!(line.contains(&format!(" exec gemini -m gemini-2.5-pro --resume {ID} -i ")), "{line}");
         let line = line_of(&profile_switch_op(&set("x; rm -rf ~"), 2, to, ID, user).expect("op builds"));
         assert!(line.contains(&format!(" exec gemini --resume {ID} -i ")), "a name that is not one is left off: {line}");
+    }
+
+    /// The account changes; the directories the pane's gemini was
+    /// started with go along.
+    #[test]
+    fn the_switch_keeps_the_pane_s_flags() {
+        let _state = marspot_term::test_env::sandbox_state_dir();
+        use crate::plugins::handoff::{Agent, launch_flags};
+        let words = |s: &str| s.split_whitespace().map(String::from).collect::<Vec<_>>();
+        launch_flags::give(61, Agent::Gemini, words("--include-directories /w/lib --include-directories /w/docs"));
+        let user = Path::new("/Users/x");
+        let to = Path::new("/Users/x/.gemini-profile-2");
+        let line = line_of(&profile_switch_op(&PaneGemini { sid: 61, ..pane() }, 2, to, ID, user).expect("op builds"));
+        assert!(line.contains(&format!(" exec gemini --include-directories /w/lib --include-directories /w/docs --resume {ID} -i ")), "{line}");
+        let line = line_of(&profile_switch_op(&PaneGemini { sid: 62, ..pane() }, 2, to, ID, user).expect("op builds"));
+        assert!(!line.contains("--include-directories"), "another pane's: {line}");
     }
 
     #[test]

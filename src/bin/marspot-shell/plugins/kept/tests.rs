@@ -263,3 +263,19 @@ fn a_kept_pane_typed_into_is_left_and_marked_also_by_the_next_shell_process() {
     assert_eq!(w.host.sent.lock().unwrap().len(), 1, "its agent is started");
     assert!(state::marks().is_empty());
 }
+
+/// A kept pane's agent starts with the flags kept for that pane.
+#[test]
+fn a_kept_pane_s_agent_starts_with_the_pane_s_flags() {
+    let w = world("kept-flags");
+    std::fs::create_dir_all(w.dir.join("home/.codex-profile-2")).unwrap();
+    session_dir(78);
+    let row = Kept { name: Some("cfo".into()), cwd: "/w/roles/cfo".into(), agent: "codex".into(), profile: Some(2), model: Some("gpt-5.5".into()), sid: Some(78) };
+    kept_panes::keep(row).unwrap();
+    crate::plugins::handoff::launch_flags::give(78, crate::plugins::handoff::Agent::Codex, vec!["--add-dir".into(), "/w/shared".into()]);
+    let mut p = plugin(&w.host);
+    p.opened_here.insert(78);
+    settled(&mut p, &w.host, &obs(&[78]));
+    let line = w.host.sent.lock().unwrap()[0].1.clone();
+    assert!(line.contains("codex -m gpt-5.5 --add-dir /w/shared"), "{line}");
+}

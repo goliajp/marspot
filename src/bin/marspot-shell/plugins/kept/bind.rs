@@ -62,6 +62,9 @@ impl Binds {
     /// file was written.
     pub(super) fn opened(&mut self, row: Kept, sid: u64) -> bool {
         self.retries.insert(ident(&row), Retry { sid, row: row.clone(), next: Instant::now(), wait: Duration::ZERO });
+        if let Some(old) = row.sid {
+            crate::plugins::handoff::launch_flags::moved(old, sid);
+        }
         self.write();
         self.bind_now(row, sid)
     }

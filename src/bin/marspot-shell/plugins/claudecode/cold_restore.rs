@@ -167,7 +167,7 @@ impl ClaudecodePlugin {
             std::env::var("HOME").ok().map(|h| format!("{h}/.claude-profile-{profile}"))
         };
         let choice = cold_choice(row, config_dir.as_deref());
-        let Some(op) = cold_restore_op(&row.uuid, config_dir.as_deref(), shell, row.project_dir.as_deref(), &choice) else {
+        let Some(op) = cold_restore_op(row.sid, &row.uuid, config_dir.as_deref(), shell, row.project_dir.as_deref(), &choice) else {
             host.log(LogLevel::Warn, "cold_restore.no_line", &format!("pane {}: its resume line cannot be quoted", row.sid));
             return;
         };
@@ -245,7 +245,7 @@ fn cold_choice(row: &LastBound, config_dir: Option<&str>) -> CliChoice {
 /// picture until claude has drawn.  No interrupt goes first: the shell
 /// is new and nobody has typed into it, which `untouched` checks right
 /// before the line, so there is nothing on its line to clear.
-pub(super) fn cold_restore_op(uuid: &str, config_dir: Option<&str>, shell: pidtree::ProcId, project_dir: Option<&str>, choice: &CliChoice) -> Option<pty_op::PtyOp> {
+pub(super) fn cold_restore_op(sid: u64, uuid: &str, config_dir: Option<&str>, shell: pidtree::ProcId, project_dir: Option<&str>, choice: &CliChoice) -> Option<pty_op::PtyOp> {
     let mut cmd = pty_op::PtyCommand::new("claude").clear_screen_first(true);
     if let Some(dir) = config_dir {
         cmd = cmd.env("CLAUDE_CONFIG_DIR", dir);
@@ -256,11 +256,12 @@ pub(super) fn cold_restore_op(uuid: &str, config_dir: Option<&str>, shell: pidtr
     if let Some(effort) = &choice.effort {
         cmd = cmd.arg("--effort").arg(effort.clone());
     }
-    let line = cmd.to_bytes()?;
+    let flags = crate::plugins::handoff::launch_flags::for_start(Some(sid), crate::plugins::handoff::Agent::Claude, project_dir);
+    let line = flags.append(cmd).to_bytes()?;
     let pid = shell.pid;
     let claude = || pty_op::Step::stop_if_process(pid, looks_like_claudecode);
     let from = record::started(shell);
-    Some(
+    flags.op(
         pty_op::PtyOp::new(OP_NAME)
             .hold_screen(true)
             .step(claude())

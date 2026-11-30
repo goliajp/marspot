@@ -24,9 +24,14 @@ fn pane_control_cli_keeps_a_pane_and_stops_keeping_it() {
     use crate::control::{AgentKind, KeepArgs};
     assert_eq!(
         p("keep cto --agent claude --model claude-fable-5-2 --profile 3"),
-        Ok(Op::Keep(KeepArgs { target: "cto".into(), off: false, agent: Some(AgentKind::Claude), profile: Some(3), model: Some("claude-fable-5-2".into()) }))
+        Ok(Op::Keep(KeepArgs { flags: None, target: "cto".into(), off: false, agent: Some(AgentKind::Claude), profile: Some(3), model: Some("claude-fable-5-2".into()) }))
     );
-    assert_eq!(p("keep --off cto"), Ok(Op::Keep(KeepArgs { target: "cto".into(), off: true, agent: None, profile: None, model: None })));
+    assert_eq!(p("keep --off cto"), Ok(Op::Keep(KeepArgs { flags: None, target: "cto".into(), off: true, agent: None, profile: None, model: None })));
+    assert_eq!(
+        p("keep cto -- --append-system-prompt-file /p/cto.md"),
+        Ok(Op::Keep(KeepArgs { flags: Some(vec!["--append-system-prompt-file".into(), "/p/cto.md".into()]), target: "cto".into(), off: false, agent: None, profile: None, model: None }))
+    );
+    assert!(p("keep --off cto -- --add-dir /w").is_err());
     assert!(p("keep --off cto --agent codex").is_err());
     assert!(p("keep cto --agent vim").is_err());
     assert!(p("keep cto --profile 999").is_err());
@@ -38,11 +43,11 @@ fn pane_control_cli_reads_every_subcommand() {
     assert_eq!(p("list"), Ok(Op::List));
     assert_eq!(
         p("open --visible --cwd /w --size 80x24 -- make -j 4"),
-        Ok(Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: false, parent: None, cols: 80, rows: 24, command: Some("make -j 4".into()), name: None }))
+        Ok(Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: false, parent: None, cols: 80, rows: 24, command: Some("make -j 4".into()), name: None, agent: None, flags: Vec::new() }))
     );
     assert_eq!(
         p("open --new-window --cwd /w"),
-        Ok(Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None, name: None }))
+        Ok(Op::Open(OpenArgs { cwd: Some("/w".into()), shadow: false, new_window: true, parent: None, cols: 120, rows: 40, command: None, name: None, agent: None, flags: Vec::new() }))
     );
     assert_eq!(
         p("send spg --no-enter hello there"),

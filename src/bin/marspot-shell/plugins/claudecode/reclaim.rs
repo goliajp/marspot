@@ -243,6 +243,7 @@ impl ClaudecodePlugin {
                 shell_pid_for(*sid),
                 meta.project_dir.as_deref(),
                 &choice,
+                *sid,
             ) else {
                 let said = format!("no_resume_line:{}", meta.uuid);
                 if self.blocked_reason.get(sid) != Some(&said) {

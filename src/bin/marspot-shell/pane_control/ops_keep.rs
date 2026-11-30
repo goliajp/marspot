@@ -13,6 +13,9 @@ use super::dispatch::{Ctx, audit, target};
 use super::{hub, names, ops_pane};
 use crate::observe;
 
+#[path = "ops_flags.rs"]
+pub(super) mod flags;
+
 /// Changes to the kept panes made over the socket in this process.
 static CHANGES: AtomicU64 = AtomicU64::new(0);
 
@@ -55,6 +58,8 @@ pub(super) fn keep(conn: &mut Conn, ctx: &Ctx, a: &KeepArgs) -> Result<Value, Re
     let cwd = names::cwd_of(sid, &ctx.obs).or_else(|| names::cwd_of_entry(sid)).ok_or_else(|| Reject::new(ErrorCode::NoSuchPane, "the pane's directory is not known"))?;
     let row = Kept { name: marspot_term::pane_names::name_of(sid), cwd, agent, profile: a.profile, model: a.model.clone(), sid: Some(sid) };
     kept_panes::check(&row).map_err(|e| Reject::new(ErrorCode::BadRequest, e))?;
+    let kind = agent_kind(&row.agent).ok_or_else(|| Reject::new(ErrorCode::BadRequest, "the agent is one of claude, codex, gemini, kimi"))?;
+    let given = a.flags.as_deref().map(|f| flags::checked(kind, f)).transpose()?;
     let out = kept_panes::keep(row.clone()).map_err(|e| match e.kind() {
         std::io::ErrorKind::AlreadyExists => Reject::new(ErrorCode::BadRequest, e.to_string()),
         std::io::ErrorKind::QuotaExceeded => Reject::new(ErrorCode::LimitCount, e.to_string()),
@@ -62,8 +67,15 @@ pub(super) fn keep(conn: &mut Conn, ctx: &Ctx, a: &KeepArgs) -> Result<Value, Re
     });
     audit(conn, ctx, "pane.keep", sid, Some(row.agent.as_bytes().to_vec()), false, out.as_ref().map_or_else(|r| r.code.as_str(), |_| "kept"));
     out?;
+    if let Some(words) = &given {
+        crate::plugins::handoff::launch_flags::give(sid, kind, words.clone());
+    }
     changed();
-    Ok(answer(sid, &row, &names::full_name_or_entry(sid, &ctx.obs), true))
+    let mut v = answer(sid, &row, &names::full_name_or_entry(sid, &ctx.obs), true);
+    // what was given, or what the pane keeps; null while that is not known yet
+    let flags = given.or_else(|| crate::plugins::handoff::launch_flags::of_now(sid, kind));
+    v.set("flags", flags.map_or(Value::Null, |f| Value::Arr(f.into_iter().map(Value::from).collect())));
+    Ok(v)
 }
 
 /// No longer keep the pane `t` names; a kept pane that is gone is named
@@ -128,7 +140,7 @@ pub(crate) fn open_kept(cwd: &str, name: Option<&str>) -> Result<u64, Reject> {
         cfg: h.config(),
         view: |_| observe::shared().fresh(observe::INTERVAL),
     };
-    let a = OpenArgs { cwd: Some(cwd.to_string()), shadow: false, new_window: false, parent: None, cols: 120, rows: 40, command: None, name: name.map(String::from) };
+    let a = OpenArgs { cwd: Some(cwd.to_string()), shadow: false, new_window: false, parent: None, cols: 120, rows: 40, command: None, name: name.map(String::from), agent: None, flags: Vec::new() };
     let v = ops_pane::open(&mut conn, &ctx, &a)?;
     v.get("id").and_then(Value::i64).map(|i| i as u64).ok_or_else(|| Reject::new(ErrorCode::Internal, "the new pane has no id"))
 }

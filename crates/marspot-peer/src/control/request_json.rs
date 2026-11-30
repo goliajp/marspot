@@ -51,6 +51,12 @@ impl Request {
                 put(&mut a, "rows", o.rows as i64);
                 put_opt(&mut a, "command", &o.command);
                 put_opt(&mut a, "name", &o.name);
+                if let Some(k) = o.agent {
+                    put(&mut a, "agent", k.as_str());
+                }
+                if !o.flags.is_empty() {
+                    a.push(("flags".into(), super::pane::flags_json(&o.flags)));
+                }
             }
             Op::Send(s) => {
                 put(&mut a, "target", s.target.as_str());

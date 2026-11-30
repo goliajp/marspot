@@ -19,26 +19,35 @@ enum Flag {
     Choice { asks: &'static [&'static str], fewer: &'static [&'static str] },
     /// codex's `-c key=value`: only the keys listed go.
     Config,
+    /// Does not touch permission, takes a value, and is carried over
+    /// when marspot starts the agent again in the same pane (an account
+    /// switch, a restore, a kept pane opened again); `many`: the agent
+    /// reads every word up to the next flag as one more value.
+    Carried { many: bool },
 }
 
 /// codex config keys that do not touch permission.
 const CODEX_KEYS: [&str; 4] = ["model", "model_reasoning_effort", "model_reasoning_summary", "model_verbosity"];
 
 fn flag(agent: AgentKind, name: &str) -> Option<Flag> {
-    use Flag::{Choice, Config, Fewer, Neutral};
+    use Flag::{Carried, Choice, Config, Fewer, Neutral};
     let value = Neutral { takes: true };
     Some(match (agent, name) {
-        (AgentKind::Claude, "--model" | "--add-dir" | "--append-system-prompt" | "--fallback-model") => value,
+        (AgentKind::Claude, "--append-system-prompt" | "--append-system-prompt-file" | "--system-prompt-file") => Carried { many: false },
+        (AgentKind::Claude, "--add-dir" | "--mcp-config") => Carried { many: true },
+        (AgentKind::Claude, "--model" | "--fallback-model") => value,
         (AgentKind::Claude, "--verbose") => Neutral { takes: false },
         (AgentKind::Claude, "--permission-mode") => Choice { asks: &["default", "plan"], fewer: &["acceptEdits", "auto", "dontAsk", "bypassPermissions"] },
         (AgentKind::Claude, "--dangerously-skip-permissions" | "--allow-dangerously-skip-permissions") => Fewer,
-        (AgentKind::Codex, "-m" | "--model" | "--add-dir" | "-i" | "--image") => value,
+        (AgentKind::Codex, "--add-dir") => Carried { many: false },
+        (AgentKind::Codex, "-m" | "--model" | "-i" | "--image") => value,
         (AgentKind::Codex, "--search" | "--full-auto") => Neutral { takes: false },
         (AgentKind::Codex, "-a" | "--ask-for-approval") => Choice { asks: &["untrusted", "on-request", "on-failure"], fewer: &["never"] },
         (AgentKind::Codex, "-s" | "--sandbox") => Choice { asks: &["read-only", "workspace-write"], fewer: &["danger-full-access"] },
         (AgentKind::Codex, "--yolo" | "--dangerously-bypass-approvals-and-sandbox") => Fewer,
         (AgentKind::Codex, "-c" | "--config") => Config,
-        (AgentKind::Gemini, "-m" | "--model" | "--include-directories") => value,
+        (AgentKind::Gemini, "--include-directories") => Carried { many: true },
+        (AgentKind::Gemini, "-m" | "--model") => value,
         (AgentKind::Gemini, "-s" | "--sandbox") => Neutral { takes: false },
         (AgentKind::Gemini, "--approval-mode") => Choice { asks: &["default", "plan"], fewer: &["auto_edit", "yolo"] },
         (AgentKind::Gemini, "-y" | "--yolo") => Fewer,
@@ -57,17 +66,17 @@ pub(super) fn check(agent: AgentKind, words: &[String], parent: Option<Mode>, co
     let cap = parent.unwrap_or(Mode::Prompting);
     let mut it = words.iter().map(String::as_str);
     while let Some(w) = it.next() {
-        let (name, inline) = match w.split_once('=') {
-            Some((f, v)) if f.starts_with("--") => (f, Some(v)),
-            _ => (w, None),
-        };
+        let (name, inline) = split(w);
         let Some(kind) = flag(agent, name) else { return Err(not_allowed(agent, w)) };
         let mut value = || inline.or_else(|| it.next()).ok_or_else(|| bad(format!("the {} flag {name} needs a value", agent.as_str())));
         match kind {
             // a value after a flag that takes none is no spelling it knows
             Flag::Neutral { takes: false } | Flag::Fewer if inline.is_some() => return Err(not_allowed(agent, w)),
             Flag::Neutral { takes: false } => {}
-            Flag::Neutral { takes: true } => {
+            // a helper's MCP servers are marspot's: a config of the caller's
+            // could bring in tools whose effect on its class is not known
+            Flag::Carried { .. } if name == "--mcp-config" => return Err(not_allowed(agent, w)),
+            Flag::Neutral { takes: true } | Flag::Carried { .. } => {
                 value()?;
             }
             Flag::Fewer if cap == Mode::Bypass => {}
@@ -99,6 +108,86 @@ pub(super) fn check(agent: AgentKind, words: &[String], parent: Option<Mode>, co
     Ok(())
 }
 
+/// The flags of `words` that are carried over when marspot starts an
+/// `agent` again in the same pane, as `flag value` pairs, one pair per
+/// value; every other word is passed over.  `words` is the agent's
+/// argv after its program, read as the agent reads it: a flag of
+/// several values takes the words up to the next flag, and nothing
+/// after `--` is a flag.
+pub(crate) fn carried(agent: AgentKind, words: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < words.len() {
+        let w = &words[i];
+        i += 1;
+        if w == "--" {
+            break;
+        }
+        let (name, inline) = split(w);
+        let Some(Flag::Carried { many }) = flag(agent, name) else { continue };
+        let mut values: Vec<&str> = Vec::new();
+        match inline {
+            Some(v) => values.push(v),
+            None if i < words.len() => {
+                values.push(&words[i]);
+                i += 1;
+                while many && i < words.len() && !words[i].starts_with('-') {
+                    values.push(&words[i]);
+                    i += 1;
+                }
+            }
+            None => {}
+        }
+        for v in values.into_iter().filter(|v| !v.is_empty()) {
+            out.extend([name.to_string(), v.to_string()]);
+        }
+    }
+    out
+}
+
+/// `words` given over the control socket as the flags an `agent` is
+/// started again with, as `flag value` pairs; refused unless every word
+/// is a carried flag or one of its values.  A permission flag, codex's
+/// `-c` and every flag not listed are refused by name.
+pub(crate) fn carried_given(agent: AgentKind, words: &[String]) -> Result<Vec<String>, String> {
+    let mut i = 0;
+    while i < words.len() {
+        let (name, inline) = split(&words[i]);
+        let Some(Flag::Carried { many }) = flag(agent, name) else {
+            return Err(format!("{:?} is not a flag marspot keeps for {}: only {} are", words[i], agent.as_str(), carried_names(agent)));
+        };
+        i += 1;
+        if inline.is_none() {
+            if i >= words.len() {
+                return Err(format!("{name} needs a value"));
+            }
+            i += 1;
+            while many && i < words.len() && !words[i].starts_with('-') {
+                i += 1;
+            }
+        }
+    }
+    Ok(carried(agent, words))
+}
+
+/// The flags marspot keeps for `agent`, for a refusal.
+pub(crate) fn carried_names(agent: AgentKind) -> &'static str {
+    match agent {
+        AgentKind::Claude => "--append-system-prompt, --append-system-prompt-file, --system-prompt-file, --mcp-config and --add-dir",
+        AgentKind::Codex => "--add-dir",
+        AgentKind::Gemini => "--include-directories",
+        // kimi writes its title over its own argv, so none can be read back
+        AgentKind::Kimi => "none",
+    }
+}
+
+fn split(w: &str) -> (&str, Option<&str>) {
+    match w.split_once('=') {
+        Some((f, v)) if f.starts_with("--") => (f, Some(v)),
+        _ => (w, None),
+    }
+}
+
 /// codex's sandbox that runs everything it is asked to.
 pub(super) const FULL: &str = "danger-full-access";
 
@@ -122,7 +211,10 @@ fn bad(why: String) -> Reject {
 
 fn not_allowed(agent: AgentKind, what: &str) -> Reject {
     let known = match agent {
-        AgentKind::Claude => "--model, --add-dir, --append-system-prompt, --fallback-model, --verbose, --permission-mode default|plan",
+        AgentKind::Claude => {
+            "--model, --add-dir, --append-system-prompt, --append-system-prompt-file, --system-prompt-file, --fallback-model, --verbose, \
+             --permission-mode default|plan"
+        }
         AgentKind::Codex => "-m, --add-dir, -i, --search, --full-auto, -a untrusted|on-request|on-failure, -s read-only|workspace-write, -c model*=…",
         AgentKind::Gemini => "-m, --include-directories, -s, --approval-mode default|plan",
         AgentKind::Kimi => "-m",

@@ -235,11 +235,12 @@ pub(super) fn cold_restore_op(row: &LastThread, model: Option<&str>, shell: Proc
     if let Some(m) = model {
         cmd = cmd.arg("-m").arg(m);
     }
-    let line = cmd.in_dir(row.cwd.clone()).clear_screen_first(true).to_bytes()?;
+    let flags = crate::plugins::handoff::launch_flags::for_start(Some(row.sid), crate::plugins::handoff::Agent::Codex, row.cwd.as_deref());
+    let line = flags.append(cmd).in_dir(row.cwd.clone()).clear_screen_first(true).to_bytes()?;
     let pid = shell.pid;
     let codex = || pty_op::Step::stop_if_process(pid, looks_like_codex);
     let from = cold::started(shell);
-    Some(
+    flags.op(
         pty_op::PtyOp::new(OP_NAME)
             .hold_screen(true)
             .step(codex())

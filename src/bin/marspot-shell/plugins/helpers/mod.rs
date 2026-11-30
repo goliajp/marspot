@@ -38,6 +38,7 @@ mod first_screens;
 mod give_up;
 mod inbox_of;
 mod launch;
+pub(crate) use launch::modes::allow;
 mod lost;
 mod model_pick;
 mod names;

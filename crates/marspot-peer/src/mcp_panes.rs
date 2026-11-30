@@ -66,10 +66,14 @@ fn prop(kind: &str) -> Value {
     obj([("type", Value::from(kind))])
 }
 
+fn agents() -> Value {
+    obj([("type", Value::from("string")), ("enum", Value::Arr(["claude", "codex", "gemini", "kimi"].map(Value::from).to_vec()))])
+}
+
 fn schema(tool: &str, cap_s: u32) -> Value {
     let timeout = obj([("type", Value::from("integer")), ("minimum", 1i64.into()), ("maximum", i64::from(cap_s).into())]);
     let props: Vec<(&str, Value)> = match tool {
-        "PaneOpen" => vec![("cwd", prop("string")), ("shadow", prop("boolean")), ("new_window", prop("boolean")), ("parent", prop("string")), ("cols", prop("integer")), ("rows", prop("integer")), ("command", prop("string")), ("name", prop("string"))],
+        "PaneOpen" => vec![("cwd", prop("string")), ("shadow", prop("boolean")), ("new_window", prop("boolean")), ("parent", prop("string")), ("cols", prop("integer")), ("rows", prop("integer")), ("command", prop("string")), ("name", prop("string")), ("agent", agents()), ("flags", obj([("type", Value::from("array")), ("items", prop("string"))]))],
         "PaneSend" => vec![
             ("target", prop("string")),
             ("text", prop("string")),
@@ -90,7 +94,7 @@ fn schema(tool: &str, cap_s: u32) -> Value {
             ("force", prop("boolean")),
         ],
         "HelperStart" => vec![
-            ("agent", obj([("type", Value::from("string")), ("enum", Value::Arr(["claude", "codex", "gemini", "kimi"].map(Value::from).to_vec()))])),
+            ("agent", agents()),
             ("task", prop("string")),
             ("cwd", prop("string")),
             ("parent", prop("string")),

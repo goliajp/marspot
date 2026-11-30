@@ -85,6 +85,7 @@ impl ClaudecodePlugin {
                 shell_pid_for(d.shelld_sid),
                 d.project_dir.as_deref(),
                 &choice,
+                d.shelld_sid,
             ) else {
                 host.log(
                     LogLevel::Warn,

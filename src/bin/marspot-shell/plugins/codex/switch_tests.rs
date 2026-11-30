@@ -75,7 +75,7 @@ fn world(argv: &[&str], bound: bool) -> World {
     env.set("HOME", home.path()).set("MARSPOT_STATE_DIR", home.join("state"));
     let mut plugin = CodexPlugin::new();
     let argv = Some(argv.iter().map(|a| a.to_string()).collect());
-    plugin.panes.insert(SID, PaneCodex { codex: CODEX, shell_pid: i32::MAX, profile: Some(1), argv });
+    plugin.panes.insert(SID, PaneCodex { sid: SID, codex: CODEX, shell_pid: i32::MAX, profile: Some(1), argv });
     let mut views = HashMap::new();
     if bound {
         let home1 = home.path().join(".codex-profile-1");

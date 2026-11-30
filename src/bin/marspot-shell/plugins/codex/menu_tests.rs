@@ -50,7 +50,7 @@ fn a_pick_on_claude_s_badge_makes_codex_submit_nothing() {
     // pane on profile 1, as it wrongly did for pane 484
     const SID: u64 = 484;
     let mut plugin = CodexPlugin::new();
-    plugin.panes.insert(SID, PaneCodex { codex: ProcId { pid: i32::MAX, start_us: 1 }, shell_pid: i32::MAX, profile: Some(1), argv: Some(vec!["codex".into()]) });
+    plugin.panes.insert(SID, PaneCodex { sid: SID, codex: ProcId { pid: i32::MAX, start_us: 1 }, shell_pid: i32::MAX, profile: Some(1), argv: Some(vec!["codex".into()]) });
     let host = Recorder::default();
 
     let mut claude_rows = crate::plugins::claudecode::badge_menu_for(1, &[1, 2]);

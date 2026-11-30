@@ -247,6 +247,7 @@ impl Plugin for CodexPlugin {
         // The observer's view, up to its interval old; this runs on the
         // main thread, which must not walk the process table.  With no
         // codex anywhere and none left to clear there is nothing to do.
+        crate::plugins::handoff::launch_flags::note(&crate::observe::shared().latest(), crate::plugins::handoff::Agent::Codex, pane_codex);
         self.follow_switches(host);
         let obs = crate::observe::shared().latest();
         self.env.prune(&obs);
@@ -340,6 +341,7 @@ impl Plugin for CodexPlugin {
                 self.panes.insert(
                     sid,
                     PaneCodex {
+                        sid,
                         codex: id,
                         shell_pid: shell,
                         profile,

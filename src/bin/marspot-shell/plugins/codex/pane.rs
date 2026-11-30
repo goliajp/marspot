@@ -102,6 +102,8 @@ pub(super) fn profile_from(codex_home: Option<String>) -> Option<u8> {
 /// is changing and what to leave alone.
 #[derive(Clone)]
 pub(crate) struct PaneCodex {
+    /// The pane.
+    pub sid: u64,
     /// From an observation up to two seconds old; the switch's
     /// terminate step re-checks it when it acts.
     pub codex: pidtree::ProcId,
@@ -168,7 +170,8 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
     if let Some(m) = &carry.model {
         cmd = cmd.arg("-m").arg(m.clone());
     }
-    let line = cmd.in_dir(cwd).clear_screen_first(true).to_bytes()?;
+    let flags = crate::plugins::handoff::launch_flags::for_start(Some(pane.sid), crate::plugins::handoff::Agent::Codex, cwd.as_deref());
+    let line = flags.append(cmd).in_dir(cwd).clear_screen_first(true).to_bytes()?;
     let mut op = pty_op::PtyOp::new(name).hold_screen(true).badge(badge);
     if !carry.taken {
         op = op.step(pty_op::Step::capture_composer(Arc::clone(&carry.held)));
@@ -187,7 +190,7 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
         let wait = crate::plugins::peerbus::moving::RELEASE_WAIT + Duration::from_secs(10);
         op = op.step(pty_op::Step::call(gone).named(RELEASE_CLOCK)).step(pty_op::Step::await_job(job).timeout(wait).named(RELEASED));
     }
-    Some(
+    flags.op(
         op.shell_line(pane.shell_pid, line, "resume")
             .step(
                 pty_op::Step::await_quiet(Duration::from_millis(1500))
@@ -241,6 +244,7 @@ mod profile_menu_tests {
 
     fn pane(profile: u8) -> PaneCodex {
         PaneCodex {
+            sid: 0,
             codex: marspot::pidtree::ProcId { pid: 4242, start_us: 0 },
             shell_pid: 4200,
             profile: Some(profile),
@@ -287,6 +291,19 @@ mod profile_menu_tests {
         assert!(at("terminate") < at(super::RELEASE_CLOCK) && at(super::RELEASE_CLOCK) < at(super::RELEASED), "{kinds:?}");
         assert!(at(super::RELEASED) < at("resume"), "{kinds:?}");
         assert_eq!(op.badge.as_deref(), Some("→ P2"));
+    }
+
+    /// The pane's codex flags go with the switch, found by the pane.
+    #[test]
+    fn the_switch_keeps_the_pane_s_flags() {
+        let _state = marspot_term::test_env::sandbox_state_dir();
+        use crate::plugins::handoff::{Agent, launch_flags};
+        launch_flags::give(91, Agent::Codex, vec!["--add-dir".into(), "/w/lib".into()]);
+        let to = Path::new("/Users/x/.codex-profile-2");
+        let line = line_of(&profile_switch_op(&PaneCodex { sid: 91, ..pane(1) }, 2, to, THREAD, None, switching()).expect("op builds"));
+        assert!(line.contains(&format!("codex resume {THREAD} -m gpt-5.5 --add-dir /w/lib")), "{line}");
+        let line = line_of(&profile_switch_op(&pane(1), 2, to, THREAD, None, switching()).expect("op builds"));
+        assert!(!line.contains("--add-dir"), "another pane's: {line}");
     }
 
     #[test]

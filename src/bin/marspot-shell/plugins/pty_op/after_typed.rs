@@ -17,7 +17,7 @@ pub type AfterTyped = Arc<dyn Fn(u64, &'static str, &[u8]) -> Option<CallFn> + S
 pub(super) fn insert(hook: Option<&AfterTyped>, sid: u64, mut op: PtyOp, start: usize) -> (PtyOp, usize) {
     let Some(hook) = hook else { return (op, start) };
     let found = op.steps.iter().enumerate().find_map(|(i, s)| match &s.kind {
-        StepKind::Send(b) if s.at_shell.is_some() => hook(sid, op.name, b).map(|f| (i, f)),
+        StepKind::Send(b) | StepKind::SendJob { unready: b, .. } if s.at_shell.is_some() => hook(sid, op.name, b).map(|f| (i, f)),
         _ => None,
     });
     let Some((i, f)) = found else { return (op, start) };

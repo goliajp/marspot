@@ -359,3 +359,6 @@ fn nothing_is_pasted_once_the_awaited_program_has_exited() {
     let after = shell.text()[mark..].to_string();
     assert!(!after.contains("PASTED-INTO-SHELL"), "the paste reached the shell: {after:?}");
 }
+
+#[path = "pty_command_text_tests.rs"]
+mod text;

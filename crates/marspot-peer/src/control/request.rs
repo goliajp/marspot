@@ -271,7 +271,7 @@ use args::{input, open, run_command, wait};
 
 #[path = "request_pane.rs"]
 mod pane;
-pub use pane::{KeepArgs, OpenArgs};
+pub use pane::{KeepArgs, MAX_FLAG_BYTES, MAX_FLAG_WORDS, OpenArgs, flags_ok};
 
 #[path = "request_helper.rs"]
 pub mod helper;
