@@ -329,18 +329,18 @@ for name in sys.argv[1:]:
 # Stop this sandbox's shell, core and sessions, and nothing else.
 #
 # Shells and cores get TERM first and a few seconds to go.  Sessions get
-# KILL, and only after the shell and core are down: an L3 treats TERM as
-# "update" when binaries/current/marspot-session differs from its own
-# image and execs into it instead of exiting (Amendment 16), and L3s are
-# meant to outlive their L1/L2, so a TERM from a dying core would not
-# end them either.  The shells inside the sessions go with them.
+# HUP, and only after the shell and core are down: HUP is how an L3 is
+# closed, and it ends every process on its pane's terminal, also one
+# that ignores the hangup.  TERM is no close to an L3 (an update, or
+# nothing), and L3s are meant to outlive their L1/L2.  Whatever is still
+# there after a few seconds gets KILL.
 #
 # 2026-07-28: 176 sessions leaked in one evening because scripts killed
 # shell and core and then removed sessions/, leaving no registry to find
 # the L3s by.  So the registry is read here, before anything is removed,
 # and an L3 whose registry entry disappears ends itself.
 dev_kill_shell_core() {
-  local p comm pids upper=() i regions
+  local p comm pids upper=() i regions sessions
   regions=$(dev_region_names)
   pids=$(dev_sandbox_pids)
   # shellcheck disable=SC2086
@@ -360,6 +360,16 @@ dev_kill_shell_core() {
     kill -TERM "${upper[@]}" 2>/dev/null || true
     for ((i = 0; i < 25; i++)); do
       kill -0 "${upper[@]}" 2>/dev/null || break
+      sleep 0.2
+    done
+  fi
+  sessions=$(dev_session_pids)
+  if [[ -n $sessions ]]; then
+    # shellcheck disable=SC2086
+    kill -HUP $sessions 2>/dev/null || true
+    for ((i = 0; i < 25; i++)); do
+      # shellcheck disable=SC2086
+      kill -0 $sessions 2>/dev/null || break
       sleep 0.2
     done
   fi
@@ -460,12 +470,19 @@ dev_probe_sessions() {
 # how many there were.  The pids came from dev_probe_sessions, so each
 # is checked to still be a marspot-session before it is signalled.
 dev_reap_probe_sessions() {
-  local k comm n=0
+  local k comm n=0 i left=()
   for k in "$@"; do
     comm=$(ps -o comm= -p "$k" 2>/dev/null) || continue
     [[ ${comm##*/} == marspot-session ]] || continue
-    kill -KILL "$k" 2>/dev/null && n=$((n + 1))
+    # HUP closes an L3 together with every process on its pane's
+    # terminal; KILL would leave those running
+    kill -HUP "$k" 2>/dev/null && { n=$((n + 1)); left+=("$k"); }
   done
+  for ((i = 0; i < 25 && ${#left[@]} > 0; i++)); do
+    kill -0 "${left[@]}" 2>/dev/null || break
+    sleep 0.2
+  done
+  (( ${#left[@]} == 0 )) || kill -KILL "${left[@]}" 2>/dev/null
   echo "$n"
 }
 

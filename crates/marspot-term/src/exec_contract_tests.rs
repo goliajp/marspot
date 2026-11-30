@@ -162,6 +162,27 @@ fn exec_contract_kinds_round_trip_and_hand_over_named_descriptors() {
     assert_eq!(ExecKind::ShellIdentity.carried(|_| None, &[]), Vec::<RawFd>::new());
 }
 
+/// The shell's execs that carry its lock carry the front socket held
+/// with it: both variables stay set and neither descriptor is marked
+/// close-on-exec, while one named by neither is.
+#[test]
+fn exec_contract_the_shell_lock_and_front_socket_cross_its_own_execs() {
+    for kind in [ExecKind::ShellIdentity, ExecKind::ShellResident] {
+        let (lock, front, other) = (leaky(), leaky(), leaky());
+        let (lock_fd, front_fd, other_fd) = (lock.as_raw_fd(), front.as_raw_fd(), other.as_raw_fd());
+        let mut c = Command::new("/usr/bin/env");
+        c.env("MARSPOT_SHELL_LOCK_FD", lock_fd.to_string()).env("MARSPOT_SHELL_FRONT_FD", front_fd.to_string());
+        // a debug build panics here on a variable the kind does not list
+        prepare_command_exec(kind, &mut c, &[]);
+        let open = open_without_cloexec();
+        assert!(open.contains(&lock_fd) && open.contains(&front_fd), "{}: {open:?}", kind.name());
+        assert!(!open.contains(&other_fd), "{}: fd {other_fd} kept", kind.name());
+        let (_, text) = output(c);
+        assert!(text.contains(&format!("MARSPOT_SHELL_FRONT_FD={front_fd}")), "{}: {text}", kind.name());
+        assert!(text.contains(&format!("MARSPOT_SHELL_LOCK_FD={lock_fd}")), "{}: {text}", kind.name());
+    }
+}
+
 /// Literals that name a `MARSPOT_*` variable on purpose without its
 /// being one, and build-time names rustc sets.
 const NOT_RUNTIME: &[&str] = &[

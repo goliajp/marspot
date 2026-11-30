@@ -73,10 +73,11 @@ slow-timeout = { period = "60s", terminate-after = 15 }
 threads-required = "num-cpus"
 
 # The simulator's runs compare a run passed every two seconds with the
-# same run passed at events, in a debug build: tens of seconds each.
+# same run passed at events, in a debug build: 40 to 55 s on mini2, past
+# two minutes on the GitHub macOS runner; five minutes still ends a hang.
 [[profile.default.overrides]]
 filter = 'package(marspot-agent) & test(/^sched::sim::/)'
-slow-timeout = { period = "30s", terminate-after = 4 }
+slow-timeout = { period = "30s", terminate-after = 10 }
 
 # The pane plan's closed-loop weeks run a week to a thread and take half
 # a minute in a debug build on an idle runner; beside the rest of the
@@ -98,6 +99,13 @@ slow-timeout = { period = "60s", terminate-after = 4 }
 # beside the rest of the scheduler's tests; four minutes still ends a hang.
 [[profile.default.overrides]]
 filter = 'package(marspot) & test(/fixture_tests::allocation_fixture_day_(in_shadow|live)_logs_and_writes_what_was_recorded/)'
+slow-timeout = { period = "60s", terminate-after = 4 }
+
+# The fold-from-a-boundary check reads a whole transcript from every line
+# boundary: 3 s on an idle runner, 33 s and past its minute beside other
+# projects' jobs at load 30; four minutes still ends a hang.
+[[profile.default.overrides]]
+filter = 'package(marspot) & test(/fold_tail_check_tests::claudecode_fold_from_a_line_boundary/)'
 slow-timeout = { period = "60s", terminate-after = 4 }
 
 # Each of the closed-loop tests in `loop_tests` starts a thread per week

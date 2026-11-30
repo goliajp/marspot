@@ -196,7 +196,8 @@ fn changes_before_the_table_loads_apply_in_order() {
         note(&claude_at(57, 100 + i, argv(&format!("/w/seen-{i}"))), Agent::Claude, front);
     }
     super::io::AS_MAIN.with(|m| m.set(false));
-    let end = Instant::now() + Duration::from_secs(10);
+    // the load runs on its own thread: 0.02 s idle, past 10 s beside other jobs at load 30
+    let end = Instant::now() + Duration::from_secs(60);
     let known = loop {
         if let Some(k) = of_now(57, Agent::Claude) {
             break k;
