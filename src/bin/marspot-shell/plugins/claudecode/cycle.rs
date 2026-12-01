@@ -128,7 +128,7 @@ impl ClaudecodePlugin {
         } else {
             resume_word()
         };
-        let started = self.start_profile_cycle_to(host, sid, meta, target, Some(word), choice);
+        let started = self.start_profile_cycle_to(host, sid, meta, target, Some(word), choice, marspot::shell_proto::BusyWhy::AccountAsked);
         if started {
             self.stranded.entry(sid).or_default().last_target = Some(target);
         }
@@ -153,6 +153,7 @@ impl ClaudecodePlugin {
         say: Option<String>,
         // the model and effort the new claude is started with
         choice: CliChoice,
+        why: marspot::shell_proto::BusyWhy,
     ) -> bool {
         if self.shelld.is_none() {
             host.log(
@@ -250,7 +251,7 @@ impl ClaudecodePlugin {
             meta.project_dir.as_deref(),
             &choice,
             shelld_sid,
-        ) else {
+        ).map(|op| op.card(cycle_card(&meta, next_profile, &choice, why))) else {
             host.log(
                 LogLevel::Warn,
                 "cycle.no_command",
@@ -277,11 +278,7 @@ impl ClaudecodePlugin {
             ),
         );
         if let Err(e) = host.submit_pty_op(shelld_sid, op) {
-            host.log(
-                LogLevel::Warn,
-                "cycle.submit_failed",
-                &format!("pane {shelld_sid}: {e}"),
-            );
+            host.log(LogLevel::Warn, "cycle.submit_failed", &format!("pane {shelld_sid}: {e}"));
             return false;
         }
         let class = super::quota::helper_pick::claude_class(Some(model.as_str()));

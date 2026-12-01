@@ -100,3 +100,20 @@ fn a_refresh_waits_for_a_codex_slow_to_draw_after_a_large_old_screen() {
 fn a_cold_restore_waits_for_a_codex_slow_to_draw_after_a_large_old_screen() {
     waits_for_the_slow_frame(&cold_restore(Frame::Slow), "codex.cold_restore.quiet");
 }
+
+/// A codex restore's card names steps its script has.
+#[test]
+fn a_codex_restore_carries_a_card_whose_steps_the_script_has() {
+    let row = super::cold_record::LastThread {
+        sid: 0,
+        thread: "01a133f4-8e7b-7331-9630-9c40ff4b467f".into(),
+        home: "/Users/x/.codex-profile-2".into(),
+        cwd: Some("/w/p".into()),
+        model: Some("gpt-5.5".into()),
+        shell: marspot_proc::ProcId { pid: SHELL, start_us: 0 },
+    };
+    let op = super::cold_restore::cold_restore_op(&row, row.model.as_deref(), row.shell).expect("op builds");
+    let card = op.card.as_ref().expect("a card");
+    assert_eq!((card.agent.as_str(), card.model.as_str()), ("codex", "gpt-5.5"));
+    assert!(crate::plugins::pty_op::card::unmapped(&op).is_empty());
+}

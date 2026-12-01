@@ -52,7 +52,8 @@ impl CodexPlugin {
             let (Some(view), Some(pane)) = (view, self.panes.get(sid)) else { continue };
             self.refresher.tried.insert(*sid, installed);
             let cwd = pidtree::proc_cwd(codex.pid).map(|c| c.to_string_lossy().into_owned());
-            let Some(op) = refresh_op(pane, &view.home, &view.thread, cwd, installed) else {
+            let card = refresh_card(&view, cwd.as_deref(), (&running.to_string(), &installed.to_string()));
+            let Some(op) = refresh_op(pane, &view.home, &view.thread, cwd, installed).map(|op| op.card(card)) else {
                 host.log(LogLevel::Warn, "refresh.no_command", &format!("pane {sid}: cannot build the resume line"));
                 continue;
             };
@@ -67,6 +68,20 @@ impl CodexPlugin {
             return;
         }
     }
+}
+
+/// The card over a pane whose codex is brought back under the release
+/// now installed.
+fn refresh_card(view: &ThreadView, cwd: Option<&str>, (from, to): (&str, &str)) -> crate::plugins::pty_op::card::Card {
+    use crate::plugins::pty_op::card::{Card, CardStep};
+    use marspot::shell_proto::{BusyStepKind, BusyVerb, BusyWhy};
+    let model = super::last_model::thread_model(&view.home, &view.thread);
+    Card::new(BusyVerb::RefreshingCodex)
+        .why(BusyWhy::CodexUpdate, from, to)
+        .of("codex", model.as_deref(), cwd)
+        .step(CardStep::with(BusyStepKind::QuitAgent, "codex", "terminate"))
+        .step(CardStep::with(BusyStepKind::StartAgent, "codex", "resume"))
+        .step(CardStep::with(BusyStepKind::ResumeConversation, crate::plugins::pty_op::card::conversation(&view.thread), "first_frame"))
 }
 
 /// Dev seam (`MARSPOT_DEV_CODEX_THREADS=<path>`): a file a test writes

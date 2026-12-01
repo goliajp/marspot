@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1131"  # PaneBusy / PaneFree: a scripted run that locks the keyboard tells the core while it drives the pane, again to a new core, and ends itself at its bound
+shell   = "0.7.1132"  # the busy card names each agent sequence: restore, account switch, Codex refresh, hand-off, kept pane, helper start
 core    = "0.12.866"  # a pane marspot drives drops keys, pastes, drops and pointer reports and shows a centred card until freed or its bound
 session = "0.11.519"  # marspot-term lists the accounts directory override as ambient (not used by session)

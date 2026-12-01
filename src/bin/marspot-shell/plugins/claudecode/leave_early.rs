@@ -150,7 +150,7 @@ impl ClaudecodePlugin {
         self.rebalance_said.insert(sid, format!("leave|{to}|moving"));
         let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));
         let word = warned.then(|| heads_up::after_warned_move(false));
-        if self.start_profile_cycle_to(host, sid, meta.clone(), to, word, choice.clone()) {
+        if self.start_profile_cycle_to(host, sid, meta.clone(), to, word, choice.clone(), marspot::shell_proto::BusyWhy::AccountOut) {
             self.rebalanced.insert(sid, (Instant::now(), to));
             plan.place(to, model, part.speed);
             view.placed(sid, to);
