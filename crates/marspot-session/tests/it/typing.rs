@@ -6,7 +6,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use marspot_term::shell_proto::TypedResult;
 use marspot_term::test_env::sandbox_state_dir;
 
-use crate::pane_link::{Link, wait, with_script, with_zsh};
+use crate::pane_link::{Link, Reply, wait, with_script, with_zsh};
 
 /// What the program read, one line per read: seconds, then hex bytes.
 const LOGGER: &str = r#"system("stty raw -echo"); $| = 1; print "\e[?2004hREADY";
@@ -195,6 +195,9 @@ while (sysread(STDIN, my $b, 65536)) { print "."; printf $f "%.6f %s\n", time, u
     std::fs::write(&pl, script).unwrap();
     let s = with_script(&mut sandbox, &format!("exec /usr/bin/perl {} {}", pl.display(), log.display()));
     let mut l = Link::new(&s);
+    // nothing is written before this, so a gap from here holds however
+    // late the program reads the return
+    let sent = wall();
     let first = l.type_in(b"a", true, true, false, None);
     let second = l.type_in(b"b", true, false, false, None);
     assert_eq!(l.typed(first, 5.0).result, TypedResult::Written);
@@ -203,10 +206,15 @@ while (sysread(STDIN, my $b, 65536)) { print "."; printf $f "%.6f %s\n", time, u
     let got = reads(&log);
     let all: Vec<u8> = got.iter().flat_map(|(_, b)| b.clone()).collect();
     assert_eq!(all, b"\x1b[200~a\x1b[201~\r\x1b[200~b\x1b[201~", "both pastes in markers");
+    let pasted = got.last().unwrap().0;
+    // the paste waits a quiet echo wait counted from the return's queueing
+    let waited = pasted - sent;
+    assert!(waited >= 0.045, "the second paste came {:.1} ms after the first was sent", waited * 1e3);
+    // a late read of the return only shortens this, and the second
+    // paste's read would have to be half a second late to pass it
     let returned = got.iter().find(|(_, b)| b.ends_with(b"\r")).unwrap().0;
-    let gap = got.last().unwrap().0 - returned;
-    // the echo wait, and well short of the two seconds a silent program gets
-    assert!((0.045..1.5).contains(&gap), "the second paste came {:.1} ms after the return", gap * 1e3);
+    let gap = pasted - returned;
+    assert!(gap < 1.5, "the second paste came {:.1} ms after the return, as if the program were silent", gap * 1e3);
 }
 
 /// A paste waiting on a program that keeps bracketed paste on and
@@ -220,21 +228,28 @@ fn typing_a_held_paste_lets_a_probe_past_and_waits_a_second_at_most() {
     std::fs::write(&pl, format!("use Time::HiRes qw(time);\n{LOGGER}\n")).unwrap();
     let s = with_script(&mut sandbox, &format!("exec /usr/bin/perl {} {}", pl.display(), log.display()));
     let mut l = Link::new(&s);
+    let began = wall();
     let first = l.type_in(b"a", true, true, false, None);
     let second = l.type_in(b"b", true, false, false, None);
-    let sent = Instant::now();
     let probe = l.type_in(b"", false, false, false, None);
     assert_eq!(l.typed(first, 5.0).result, TypedResult::Written);
-    assert_eq!(l.typed(probe, 1.0).result, TypedResult::Written);
-    let probed = sent.elapsed();
-    assert!(probed < Duration::from_millis(250), "the probe was answered after {probed:?}");
+    assert_eq!(l.typed(probe, 5.0).result, TypedResult::Written);
+    // answers come in the order the session gave them, so the paste's
+    // being unread here means the probe went past it, however slow the
+    // reading side is
+    let paste_first = l.try_take(0.0, |r| matches!(r, Reply::Typed(t) if t.req_id == second).then_some(()));
+    assert!(paste_first.is_none(), "the probe waited behind the paste");
     assert_eq!(l.typed(second, 5.0).result, TypedResult::Written);
-    assert!(sent.elapsed() > probed + Duration::from_millis(500), "the paste did not wait");
     wait(5.0, "the program to read the second paste", || reads(&log).iter().any(|(_, b)| b.ends_with(b"b\x1b[201~")));
     let got = reads(&log);
     let all: Vec<u8> = got.iter().flat_map(|(_, b)| b.clone()).collect();
     assert_eq!(all, b"\x1b[200~a\x1b[201~\r\x1b[200~b\x1b[201~", "both pastes in markers");
+    let pasted = got.last().unwrap().0;
+    // the hold counts from the return's queueing, after `began`, so this
+    // holds however late the program reads the return
+    let held = pasted - began;
+    assert!(held >= 0.9, "the second paste came {:.1} ms after the first was sent", held * 1e3);
     let returned = got.iter().find(|(_, b)| b.ends_with(b"\r")).unwrap().0;
-    let gap = got.last().unwrap().0 - returned;
-    assert!((0.9..1.5).contains(&gap), "the second paste came {:.1} ms after the return", gap * 1e3);
+    let gap = pasted - returned;
+    assert!(gap < 1.5, "the second paste came {:.1} ms after the return", gap * 1e3);
 }
