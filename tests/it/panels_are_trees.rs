@@ -39,6 +39,7 @@ const CHROME: &[&str] = &[
     "sidebar_dot.rs",
     "search_overlay.rs",
     "pane_notice.rs",
+    "pane_busy.rs",
     "grid_seams.rs",
     "grid_item.rs",
     "list_view.rs",
