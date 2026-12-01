@@ -2,9 +2,12 @@
 //! lost would leave a resident session down for good.  It stays
 //! bounded because a job is queued at most once per session and kind
 //! (a second ask while one waits is the same ask), and sessions are.
+//! Besides the list it keeps one deadline, when the usage readings are
+//! next due: the thread sleeps until a job comes or that time does.
 
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
+use std::time::Instant;
 
 use crate::helper_types::EndWhy;
 
@@ -17,6 +20,8 @@ pub(crate) enum Job {
     EndHelper(u64, EndWhy),
     /// start the helpers waiting for a place
     StartQueued,
+    /// take up the shared usage readings if they are due
+    Poll,
 }
 
 impl Job {
@@ -25,6 +30,7 @@ impl Job {
             Job::Restore(id) => (0, *id),
             Job::EndHelper(id, _) => (1, *id),
             Job::StartQueued => (2, 0),
+            Job::Poll => (3, 0),
         }
     }
 }
@@ -33,6 +39,8 @@ impl Job {
 struct List {
     jobs: VecDeque<Job>,
     closed: bool,
+    /// when a `Poll` comes due by itself
+    poll_at: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -52,7 +60,15 @@ impl Jobs {
         self.ready.notify_one();
     }
 
-    /// The next job, waiting for one; `None` once closed.
+    /// A `Poll` at `at`, in place of any set before.
+    pub(crate) fn poll_at(&self, at: Instant) {
+        let mut l = self.list.lock().unwrap_or_else(|e| e.into_inner());
+        l.poll_at = Some(at);
+        self.ready.notify_one();
+    }
+
+    /// The next job, waiting for one or for the poll's time; `None`
+    /// once closed.
     pub(crate) fn next(&self) -> Option<Job> {
         let mut l = self.list.lock().unwrap_or_else(|e| e.into_inner());
         loop {
@@ -62,7 +78,14 @@ impl Jobs {
             if let Some(j) = l.jobs.pop_front() {
                 return Some(j);
             }
-            l = self.ready.wait(l).unwrap_or_else(|e| e.into_inner());
+            match l.poll_at {
+                Some(at) if at <= Instant::now() => {
+                    l.poll_at = None;
+                    return Some(Job::Poll);
+                }
+                Some(at) => l = self.ready.wait_timeout(l, at.saturating_duration_since(Instant::now())).unwrap_or_else(|e| e.into_inner()).0,
+                None => l = self.ready.wait(l).unwrap_or_else(|e| e.into_inner()),
+            }
         }
     }
 
@@ -93,5 +116,21 @@ mod tests {
         assert_eq!(j.next(), Some(Job::EndHelper(5, EndWhy::Stopped)), "queued again once taken");
         j.close();
         assert_eq!(j.next(), None);
+    }
+
+    #[test]
+    fn a_poll_comes_at_its_time_and_a_job_before_it_does_not_wait() {
+        let j = Jobs::default();
+        let t = Instant::now();
+        let after = std::time::Duration::from_millis(80);
+        j.poll_at(t + after);
+        j.push(Job::StartQueued);
+        assert_eq!(j.next(), Some(Job::StartQueued));
+        assert!(t.elapsed() < after, "a queued job is not held for the poll");
+        assert_eq!(j.next(), Some(Job::Poll));
+        assert!(t.elapsed() >= after, "and the poll waited for its time");
+        j.poll_at(Instant::now());
+        j.close();
+        assert_eq!(j.next(), None, "closed comes before a poll due");
     }
 }

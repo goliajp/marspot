@@ -239,6 +239,7 @@ dependencies = [
  "marspot-sort",
  "marspot-sys",
  "marspot-term",
+ "marspot-usage-claude",
 ]
 
 [[package]]

@@ -55,6 +55,9 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
     }
     crate::helper_dirs::sweep(&inner.root, std::time::SystemTime::now());
     let embed = Embed::assemble(inner, lock)?;
+    // first: an automatic pick has nothing to place by until the
+    // readings are fresh
+    embed.inner.queue(Job::Poll);
     for id in lost {
         embed.inner.queue(Job::Restore(id));
     }

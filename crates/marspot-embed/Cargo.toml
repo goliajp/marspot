@@ -27,6 +27,12 @@ marspot-sort = { path = "../marspot-sort" }
 marspot-linkify = { path = "../marspot-linkify" }
 marspot-proc = { path = "../marspot-proc" }
 marspot-sys = { path = "../marspot-sys" }
+# reads the shared Claude usage readings when no other process does
+marspot-usage-claude = { path = "../marspot-usage-claude" }
+
+[dev-dependencies]
+# the stand-ins for curl and the keychain the example host arms
+marspot-usage-claude = { path = "../marspot-usage-claude", features = ["seams"] }
 
 [lints]
 workspace = true
