@@ -42,6 +42,9 @@ pub(crate) struct Live {
     /// directory and transcript watches; closing one ends it
     pub watches: Vec<OwnedFd>,
     pub transcript_watched: bool,
+    /// the session's entry file, watched by inode: it is replaced by a
+    /// rename, and the snapshot saved beside it must not wake the host
+    pub entry_watch: Option<(OwnedFd, u64)>,
     /// `say()`s since the agent last waited for input
     pub backlog: u32,
     /// when a line was last typed into its terminal
@@ -66,6 +69,7 @@ impl Live {
             build,
             watches: Vec::new(),
             transcript_watched: false,
+            entry_watch: None,
             backlog: 0,
             typed_at: Instant::now(),
             asked_image: None,
@@ -134,9 +138,9 @@ impl Inner {
         if let Some(c) = &live.control {
             let _ = self.kq.watch_read(c.as_raw_fd());
         }
-        let mut dirs = crate::claude::watched_dirs(&live.meta);
-        dirs.push(self.root.session_dir(live.meta.id.0));
+        let dirs = crate::claude::watched_dirs(&live.meta);
         live.watches = dirs.iter().filter_map(|d| self.kq.watch_path(d).ok()).collect();
+        self.watch_entry(live);
         // a transcript already there is written to without its directory
         // changing, so it is watched itself from the start
         live.transcript_watched = match self.kq.watch_path(&crate::claude::transcript(&live.meta)) {
@@ -146,6 +150,19 @@ impl Inner {
             }
             Err(_) => false,
         };
+    }
+}
+
+impl Inner {
+    /// Watch the session's entry file again when the one watched was
+    /// replaced (or not yet watched).
+    pub(crate) fn watch_entry(&self, live: &mut Live) {
+        let path = self.root.entry(live.meta.id.0);
+        let Ok(ino) = std::fs::metadata(&path).map(|m| std::os::unix::fs::MetadataExt::ino(&m)) else { return };
+        if live.entry_watch.as_ref().is_some_and(|(_, w)| *w == ino) {
+            return;
+        }
+        live.entry_watch = self.kq.watch_path(&path).ok().map(|fd| (fd, ino));
     }
 }
 

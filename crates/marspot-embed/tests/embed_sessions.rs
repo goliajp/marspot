@@ -121,7 +121,7 @@ fn embed_refuses_permission_flags_a_class_above_the_cap_and_a_second_host() {
     assert!(a.starts_with("err start") && a.contains("Bypass is above Prompting"), "{a}");
     assert!(sb.logged("start").is_empty(), "no agent was started");
 
-    let out = std::process::Command::new(std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("examples/embed_host"))
+    let out = std::process::Command::new(support::host_bin())
         .args([support::HOST, sb.state().to_str().unwrap(), support::session_bin().to_str().unwrap()])
         .stdin(std::process::Stdio::null())
         .output()

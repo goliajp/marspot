@@ -6,22 +6,29 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 pub const HOST: &str = "it-host";
 
+/// `target/<profile>`: the first directory above the test binary that
+/// holds the session binary (the binary sits in `deps/` or, with the
+/// newer build layout, deeper under `build/`).
 fn target_dir() -> PathBuf {
-    // target/<profile>/deps/<test binary>
-    std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().to_path_buf()
+    let exe = std::env::current_exe().unwrap();
+    exe.ancestors().find(|d| d.join("marspot-session").is_file()).expect("a built marspot-session above the test binary").to_path_buf()
+}
+
+pub fn peer_bin() -> PathBuf {
+    target_dir().join("marspot-peer")
 }
 
 pub fn session_bin() -> PathBuf {
     target_dir().join("marspot-session")
 }
 
-fn host_bin() -> PathBuf {
+pub fn host_bin() -> PathBuf {
     target_dir().join("examples/embed_host")
 }
 
@@ -66,38 +73,38 @@ impl Sandbox {
         text.lines().filter(|l| l.starts_with(&format!("{kind}\t"))).map(str::to_string).collect()
     }
 
+    /// The example host's command line.
+    pub fn host_args(&self) -> Vec<String> {
+        let mut out = vec![host_bin().to_string_lossy().into_owned(), HOST.to_string()];
+        out.extend([self.state(), self.bin.clone()].map(|p| p.to_string_lossy().into_owned()));
+        out
+    }
+
+    /// The host's environment: every registry it reads or writes is
+    /// the sandbox's.  Removed: `CLAUDE_CONFIG_DIR`.
+    pub fn host_env(&self) -> Vec<(String, String)> {
+        let path = |p: PathBuf| p.to_string_lossy().into_owned();
+        let mut env = vec![
+            ("HOME".to_string(), path(self.dir.join("home"))),
+            ("MARSPOT_SHELL".to_string(), "/bin/sh".to_string()),
+            ("MARSPOT_TEST_AGENT_BIN".to_string(), path(stand_in())),
+            ("MARSPOT_ACCOUNTS_DIR".to_string(), path(self.dir.join("accounts"))),
+            ("FAKE_EMBED_LOG".to_string(), path(self.log())),
+            ("FAKE_EMBED_HOLD".to_string(), path(self.hold())),
+            ("FAKE_EMBED_PEER".to_string(), path(peer_bin())),
+        ];
+        env.extend(self.extra_env.iter().cloned());
+        env
+    }
+
     pub fn host(&self) -> Host {
-        let mut cmd = Command::new(host_bin());
-        cmd.args([HOST, self.state().to_str().unwrap(), self.bin.to_str().unwrap()])
-            .env("HOME", self.dir.join("home"))
-            // every registry the host reads or writes is the sandbox's
-            .env_remove("CLAUDE_CONFIG_DIR")
-            .env("MARSPOT_SHELL", "/bin/sh")
-            .env("MARSPOT_TEST_AGENT_BIN", stand_in())
-            .env("MARSPOT_ACCOUNTS_DIR", self.dir.join("accounts"))
-            .env("FAKE_EMBED_LOG", self.log())
-            .env("FAKE_EMBED_HOLD", self.hold())
-            .env("FAKE_EMBED_PEER", target_dir().join("marspot-peer"))
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped());
-        for (k, v) in &self.extra_env {
-            cmd.env(k, v);
-        }
+        let args = self.host_args();
+        let mut cmd = Command::new(&args[0]);
+        cmd.args(&args[1..]).env_remove("CLAUDE_CONFIG_DIR").envs(self.host_env()).stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = cmd.spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
         let out = BufReader::new(child.stdout.take().unwrap());
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            for line in out.lines().map_while(Result::ok) {
-                if tx.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        let mut h = Host { child, stdin, lines: rx, seen: Vec::new() };
-        let opened = h.wait_line(10, |l| l.starts_with("ok open") || l.starts_with("err open"));
-        assert!(opened.starts_with("ok open"), "{opened}");
-        h
+        Host::over(Some(child), Box::new(stdin), out)
     }
 
     /// The pid of session `id`'s process, from its entry.
@@ -149,33 +156,71 @@ impl Drop for Sandbox {
 }
 
 pub struct Host {
-    pub child: Child,
-    stdin: ChildStdin,
+    pub child: Option<Child>,
+    /// the host process, as its `ok open` line names it
+    pub pid: i32,
+    stdin: Box<dyn Write + Send>,
     lines: Receiver<String>,
     /// every line read so far
     pub seen: Vec<String>,
+    /// lines before this one were matched past by [`Host::wait_line`]
+    cursor: usize,
 }
 
 impl Host {
-    pub fn pid(&self) -> i32 {
-        self.child.id() as i32
+    /// A host that takes commands on `stdin` and answers on `out`, once
+    /// it says it opened.
+    pub fn over(child: Option<Child>, stdin: Box<dyn Write + Send>, out: impl BufRead + Send + 'static) -> Host {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            for line in out.lines().map_while(Result::ok) {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut h = Host { child, pid: 0, stdin, lines: rx, seen: Vec::new(), cursor: 0 };
+        h.pid = h.opened(10);
+        h
     }
 
-    /// The first line from now on that `f` accepts, within `secs`.
-    pub fn wait_line(&mut self, secs: u64, f: impl Fn(&str) -> bool) -> String {
+    /// Wait for the next `ok open <pid>`; the pid.
+    pub fn opened(&mut self, secs: u64) -> i32 {
+        let opened = self.wait_line(secs, |l| l.starts_with("ok open") || l.starts_with("err open"));
+        opened.strip_prefix("ok open ").unwrap_or_else(|| panic!("{opened}")).trim().parse().unwrap()
+    }
+
+    pub fn pid(&self) -> i32 {
+        self.pid
+    }
+
+    /// Read lines until `f` accepts one, within `secs`; its index.
+    fn read_until(&mut self, secs: u64, f: &dyn Fn(&str) -> bool) -> usize {
         let deadline = Instant::now() + Duration::from_secs(secs);
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.lines.recv_timeout(left) {
                 Ok(l) => {
-                    self.seen.push(l.clone());
-                    if f(&l) {
-                        return l;
+                    self.seen.push(l);
+                    if f(self.seen.last().unwrap()) {
+                        return self.seen.len() - 1;
                     }
                 }
                 Err(_) => panic!("no matching line within {secs} s; seen:\n{}", self.seen.join("\n")),
             }
         }
+    }
+
+    /// The first line after the last one this matched that `f`
+    /// accepts, read already (a command's answer may come after the
+    /// events it caused) or still to come, within `secs`.
+    pub fn wait_line(&mut self, secs: u64, f: impl Fn(&str) -> bool) -> String {
+        let at = match self.seen[self.cursor..].iter().position(|l| f(l)) {
+            Some(i) => self.cursor + i,
+            None => self.read_until(secs, &f),
+        };
+        self.cursor = at + 1;
+        self.seen[at].clone()
     }
 
     /// Where the lines read so far end, for [`Host::wait_from`].
@@ -185,19 +230,22 @@ impl Host {
 
     /// The first line since `mark`, read already or still to come,
     /// that `f` accepts: for events of several sessions that may come
-    /// in any order.
+    /// in any order.  Leaves the cursor of [`Host::wait_line`] alone.
     pub fn wait_from(&mut self, mark: usize, secs: u64, f: impl Fn(&str) -> bool) -> String {
         if let Some(l) = self.seen[mark..].iter().find(|l| f(l)) {
             return l.clone();
         }
-        self.wait_line(secs, f)
+        let at = self.read_until(secs, &f);
+        self.seen[at].clone()
     }
 
-    /// Send a command and return its answer line.
+    /// Send a command and return its answer line, read from now on.
     pub fn cmd(&mut self, line: &str) -> String {
         writeln!(self.stdin, "{line}").unwrap();
         let cmd = line.split_whitespace().next().unwrap().to_string();
-        self.wait_line(30, |l| l.starts_with(&format!("ok {cmd}")) || l.starts_with(&format!("err {cmd}")))
+        let (ok, err) = (format!("ok {cmd}"), format!("err {cmd}"));
+        let at = self.read_until(30, &|l: &str| l.starts_with(&ok) || l.starts_with(&err));
+        self.seen[at].clone()
     }
 
     /// Start a session in the sandbox's work directory; its id.
@@ -213,14 +261,15 @@ impl Host {
     }
 
     pub fn kill9(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Some(c) = self.child.as_mut() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
     }
 }
 
 impl Drop for Host {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.kill9();
     }
 }

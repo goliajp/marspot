@@ -32,7 +32,7 @@ pub(crate) struct Spawned {
 }
 
 pub(crate) fn regions(root: &Root, id: u64) -> SessionRegions {
-    SessionRegions::new(grid_shm::session_shm_name_in(root.path(), id), id, true)
+    SessionRegions::in_root(root.path(), id)
 }
 
 /// Start session `id`'s process from `bin`, in `cwd`, and attach.

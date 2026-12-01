@@ -149,6 +149,7 @@ pub(crate) fn refresh(inner: &Inner) {
                 live.transcript_watched = true;
             }
         }
+        inner.watch_entry(live);
         if let Some(e) = crate::l3::read_entry(&inner.root, id).filter(|e| e.pid == live.pid && e.build != live.build) {
             live.build = e.build.clone();
             inner.emit(Event::SwappedImage { s: SessionId(id), build: e.build });

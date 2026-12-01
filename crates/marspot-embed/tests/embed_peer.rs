@@ -9,10 +9,6 @@ use std::time::{Duration, Instant};
 
 use support::Sandbox;
 
-fn peer_bin() -> std::path::PathBuf {
-    std::env::current_exe().unwrap().parent().unwrap().parent().unwrap().join("marspot-peer")
-}
-
 fn stand_in() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/_peerbus_fake_claude.py")
 }
@@ -21,7 +17,7 @@ fn stand_in() -> std::path::PathBuf {
 fn embed_the_host_takes_messages_by_its_name_and_sends_by_a_session_s_name() {
     let sb = Sandbox::new();
     let mut h = sb.host();
-    let out = Command::new(peer_bin())
+    let out = Command::new(support::peer_bin())
         .args(["send", "--from", "tester", support::HOST, "hello", "there"])
         .env("HOME", sb.dir.join("home"))
         .env_remove("CLAUDE_CONFIG_DIR")
@@ -36,7 +32,8 @@ fn embed_the_host_takes_messages_by_its_name_and_sends_by_a_session_s_name() {
     let registry = sb.dir.join("home/.claude-profile-1/sessions");
     std::fs::create_dir_all(&registry).unwrap();
     let log = sb.dir.join("peer.log");
-    let mut fake = Command::new(stand_in())
+    let mut fake = Command::new("/usr/bin/python3")
+        .arg(stand_in())
         .args([registry.to_str().unwrap(), "60", log.to_str().unwrap()])
         .stdout(Stdio::null())
         .spawn()
