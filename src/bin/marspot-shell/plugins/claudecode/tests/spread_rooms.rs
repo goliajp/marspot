@@ -3,7 +3,8 @@
 //! the sweep tells the best move that nothing holds back a minute ahead
 //! and makes it then, one at a time; a working pane, one that changed
 //! account within the dwell and a full day wait; a move no longer worth
-//! making is called off.
+//! making is called off.  Unless `sched.value_moves` says `live` the
+//! moves are only logged.
 
 use super::*;
 use crate::plugins::claudecode::allocation_adapter::{Allocation, events_dir};
@@ -85,8 +86,15 @@ fn setup() -> (TestHome, FakeHost, ClaudecodePlugin) {
     }
     let mut plugin = plugin.unwrap();
     plugin.host_load = || None;
-    marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() });
+    live(marspot::settings::AgentAllocation::Live);
     (home, host, plugin)
+}
+
+/// Rebalancing live, and the moves off the wrong kind of room as `value_moves` says.
+fn live(value_moves: marspot::settings::AgentAllocation) {
+    let mut s = marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() };
+    s.sched.value_moves = value_moves;
+    marspot::settings::set_for_test(s);
 }
 
 /// The scan as the worker hands it over, the allocation's own resting
@@ -189,4 +197,23 @@ fn spread_rooms_a_recent_change_of_account_and_a_full_day_hold_the_move() {
     assert!(waits.len() == 2 && waits[1].ends_with("waits: the day's switches are used up"), "{waits:?}");
     assert!(lines(&host, "quota.spread_told").is_empty());
     assert!(host.submitted.lock().unwrap().is_empty());
+}
+
+#[test]
+fn spread_rooms_by_default_logs_the_best_move_and_makes_none() {
+    let (home, host, mut plugin) = setup();
+    live(marspot::settings::Settings::default().sched.value_moves);
+    let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
+    after(&home);
+    let result = scan(&plugin, &mut alloc, FULL_DAY, &MOVES);
+    for _ in 0..2 {
+        plugin.sweep_unusable_profiles(&host, &result);
+    }
+    let would = lines(&host, "quota.spread_would_move");
+    assert!(would.len() == 1 && would[0].starts_with("sid=81 P7 → P2 need=room_fable value=0.00300"), "{would:?}");
+    assert!(lines(&host, "quota.spread_told").is_empty());
+    assert!(plugin.leave.spread_told.is_none());
+    assert!(host.submitted.lock().unwrap().is_empty());
+    assert!(host.sent.lock().unwrap().is_empty(), "no switch is sent");
+    assert_eq!(plugin.day_left.fleet, FULL_DAY.fleet, "nothing counts against the day");
 }
