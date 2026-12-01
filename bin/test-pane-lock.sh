@@ -142,7 +142,7 @@ held() {
   sleep 1
   after=$(shots "$name-after")
   # shellcheck disable=SC2086
-  python3 "$CHECK" card "$SHOTS/$name.json" left $locked -- $after | sed "s/^/  $name: /"
+  python3 "$CHECK" card "$SHOTS/$name.json" $locked -- $after | sed "s/^/  $name: /"
   (( PIPESTATUS[0] == 0 )) || fail "$name: the card is not as it should be"
   ok "$name: an opaque card over A while locked, none after (${scale}x)"
 }
@@ -200,7 +200,7 @@ ok "failed: the key after the failure reached A"
 sleep 1
 after=$(shots failed-after)
 # shellcheck disable=SC2086
-python3 "$CHECK" card "$SHOTS/failed.json" left $locked -- $after | sed 's/^/  failed: /'
+python3 "$CHECK" card "$SHOTS/failed.json" $locked -- $after | sed 's/^/  failed: /'
 (( PIPESTATUS[0] == 0 )) || fail "failed: the failure card was not up until the next key"
 ok "failed: the failure card stayed until the next key and went with it"
 

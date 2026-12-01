@@ -2,12 +2,12 @@
 """_pane_lock_check.py — the busy card over a pane, measured in window
 buffers as bin/_surface-png.py writes them (RGB, no filter).
 
-  card OUT.json SIDE LOCKED.png... -- AFTER.png...
+  card OUT.json LOCKED.png... -- AFTER.png...
       LOCKED are buffers drawn while the pane was locked (or showed a
       failure), AFTER ones drawn once the card was down.  The card is
       where the first locked buffer differs from the first after one in
       one colour, the card's: the biggest block of it.  It must be a
-      sizeable block in the SIDE (left or right) half of the window, in
+      sizeable block centred across the window (the pane fills it), in
       every locked buffer opaque (its inner part, a tenth in from each
       edge, mostly that one colour, and where the pane's own glyphs
       stand under it the card's colour, not the glyphs'), and in no
@@ -25,6 +25,9 @@ from collections import Counter
 
 STEP = 2
 DIFF = 24
+# the card's colour is a few steps off a dark terminal's: changed
+# pixels are told by a smaller difference than glyphs
+CHANGED = 8
 NEAR = 4
 
 
@@ -55,14 +58,22 @@ def near(a, b, d=NEAR):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]), abs(a[2] - b[2])) <= d
 
 
-def run_around(counts, peak):
-    """The run of indices around `peak` whose counts are at least 40% of its."""
+def run_around(counts, peak, gap=12):
+    """The run of indices around `peak` whose counts are at least 40% of
+    its, across gaps of up to `gap` indices: a line of the card's text
+    covers most of its colour along a few rows."""
     floor = counts[peak] * 0.4
     lo = hi = peak
-    while lo > 0 and counts[lo - 1] >= floor:
-        lo -= 1
-    while hi + 1 < len(counts) and counts[hi + 1] >= floor:
-        hi += 1
+    while True:
+        nxt = [i for i in range(lo - 1, max(-1, lo - 1 - gap), -1) if counts[i] >= floor]
+        if not nxt:
+            break
+        lo = nxt[0]
+    while True:
+        nxt = [i for i in range(hi + 1, min(len(counts), hi + 1 + gap)) if counts[i] >= floor]
+        if not nxt:
+            break
+        hi = nxt[0]
     return lo, hi
 
 
@@ -83,7 +94,7 @@ def find(locked, after):
     if (after[0], after[1]) != (w, h):
         sys.exit("FAIL: the locked and after buffers differ in size")
     changed = [(x, y) for y in range(0, h, STEP) for x in range(0, w, STEP)
-               if not near(px(locked, x, y), px(after, x, y), DIFF)]
+               if not near(px(locked, x, y), px(after, x, y), CHANGED)]
     if not changed:
         sys.exit("FAIL: the locked buffer is the after one: no card")
     colour = Counter(px(locked, x, y) for x, y in changed).most_common(1)[0][0]
@@ -112,7 +123,7 @@ def opaque(locked, after, box, colour):
     return sum(near(px(locked, x, y), colour) for x, y in glyphs) / len(glyphs)
 
 
-def card(out, side, paths):
+def card(out, paths):
     cut = paths.index("--")
     locked, after = [load(p) for p in paths[:cut]], [load(p) for p in paths[cut + 1:]]
     if not locked or not after:
@@ -125,8 +136,8 @@ def card(out, side, paths):
     if x1 - x0 < w * 0.12 or y1 - y0 < h * 0.08:
         bad.append("the card is %dx%d, too small to be one" % (x1 - x0, y1 - y0))
     centre = (x0 + x1) / 2
-    if (side == "left") != (centre < w / 2):
-        bad.append("the card's centre x=%d is not in the %s half" % (centre, side))
+    if abs(centre - w / 2) > w * 0.15:
+        bad.append("the card's centre x=%d is not across the middle of the pane" % centre)
     for p, img in zip(paths[:cut], locked):
         s = share(img, box, colour)
         print("  locked %s: card colour %.0f%%" % (p.rsplit("/", 1)[-1], s * 100))
@@ -158,8 +169,8 @@ def gone(path, paths):
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    if args[:1] == ["card"] and len(args) >= 6:
-        bad = card(args[1], args[2], args[3:])
+    if args[:1] == ["card"] and len(args) >= 5:
+        bad = card(args[1], args[2:])
     elif args[:1] == ["gone"] and len(args) >= 3:
         bad = gone(args[1], args[2:])
     else:
