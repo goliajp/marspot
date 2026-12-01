@@ -147,6 +147,8 @@ jobs:
           for t in cargo-audit cargo-deny cargo-machete; do
             [[ -x "$CARGO_HOME/bin/$t" ]] || cargo install --locked "$t"
           done
+          # marspot-sys's layout tests are compile-checked for aarch64 Linux
+          rustup target add aarch64-unknown-linux-gnu
           bin/lint-deps.sh
 
       - name: The app bundle assembles
