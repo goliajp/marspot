@@ -123,28 +123,47 @@ fn a_lock_the_shells_end_or_a_closed_pane_take_the_card_down() {
     assert!(app.notices.countdown.0.is_empty(), "a closed pane's card goes with it");
 }
 
-/// Across the real layers: the `c` that cancels never reaches the
-/// pane's shell, and what is typed around it does.
-#[test]
-fn the_cancelling_c_never_reaches_a_real_shell_and_other_keys_do() {
-    let sb = Sandbox::new();
+fn screen(app: &mut CoreApp) -> String {
+    let p = &mut win!(app, 0).panes[0];
+    p.pump();
+    p.screen_rows().into_iter().map(|r| r.text).collect::<Vec<_>>().join("\n")
+}
+
+/// A real shell in the only pane, up and answering, and its id.
+fn real_shell(sb: &Sandbox) -> (CoreApp, u64) {
     let (tx, _rx) = marspot_term::mailbox::channel();
     let sid = marspot_term::session_registry::allocate_next_session_id().unwrap();
     let pane = spawn_l3_pane_with_cwd(60, 16, sid, "", &tx).expect("real L3 spawn (is marspot-session built?)");
     let mut app = crate::window_state_tests::app_in(sb.dir(), vec![crate::window_state_tests::win(1, vec![pane])]);
     app.rebuild_layout(0);
-    let screen = |app: &mut CoreApp| {
-        let p = &mut win!(app, 0).panes[0];
-        p.pump();
-        p.screen_rows().into_iter().map(|r| r.text).collect::<Vec<_>>().join("\n")
-    };
     let deadline = Instant::now() + Duration::from_secs(20);
     while !screen(&mut app).contains("READY") && Instant::now() < deadline {
         win!(app, 0).panes[0].session_mut().forward_inject_input(b"echo READ\"\"Y\r");
         std::thread::sleep(Duration::from_millis(300));
     }
     assert!(screen(&mut app).contains("READY"), "the shell never came up");
+    (app, sid)
+}
 
+/// A search bar open over the pane reads the c: the count runs on.
+#[test]
+fn a_c_typed_into_the_search_bar_is_the_bars_and_not_a_cancel() {
+    let sb = Sandbox::new();
+    let (mut app, sid) = real_shell(&sb);
+    app.route_pane_control(frame(sid, &count(pane_busy::now_ms())));
+    win!(app, 0).panes[0].search = Some(marspot::pane::PaneSearch::open());
+    key(&mut app, 'c', Modifiers::default());
+    assert!(app.notices.countdown.has(sid), "the count runs on");
+    assert!(sent(&app, MsgType::CountdownCancel).is_empty());
+    assert_eq!(win!(app, 0).panes[0].search.as_ref().map(|s| s.bar.query.as_str()), Some("c"));
+}
+
+/// Across the real layers: the `c` that cancels never reaches the
+/// pane's shell, and what is typed around it does.
+#[test]
+fn the_cancelling_c_never_reaches_a_real_shell_and_other_keys_do() {
+    let sb = Sandbox::new();
+    let (mut app, sid) = real_shell(&sb);
     app.route_pane_control(frame(sid, &count(pane_busy::now_ms())));
     for c in "printf 'Q".chars() {
         key(&mut app, c, Modifiers::default());

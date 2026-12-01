@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1209"  # the state map knows switch_retry.tsv
-core    = "0.12.907"  # the countdown card reads its reason from the frame; the Japanese hint is spaced as the catalogue wants
+core    = "0.12.908"  # a c typed into the search bar or a prompt over a counting pane is theirs, not a cancel
 session = "0.11.526"  # the shell and core speak countdown frames

@@ -96,7 +96,7 @@ impl CoreApp {
             }
             return;
         }
-        if self.busy_takes_key(wi, &event, pressed) || self.countdown_takes_key(wi, &event, modifiers) {
+        if self.busy_takes_key(wi, &event, pressed) {
             return;
         }
         if pressed {
@@ -116,6 +116,10 @@ impl CoreApp {
             return;
         }
         if self.model_guard_key(wi, &event, modifiers) || self.install_ask_key(wi, &event, modifiers) {
+            return;
+        }
+        // after every bar and prompt that reads keys: a c typed into one is not a cancel
+        if self.countdown_takes_key(wi, &event, modifiers) {
             return;
         }
 

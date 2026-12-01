@@ -222,8 +222,6 @@ impl CoreApp {
         }
     }
 
-
-
     /// Once per loop turn: a card past its grace comes down, and a shown
     /// one whose second turned is drawn again.
     pub(crate) fn countdown_tick(&mut self) {
