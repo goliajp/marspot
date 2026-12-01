@@ -96,8 +96,6 @@ pub(crate) enum Event {
     MoveEnded,
     Rpc { home: PathBuf, msg: Value },
     RpcClosed { home: PathBuf },
-    /// Before the shell replaces its image (`exec_prep`); answered with how many closed.
-    CloseInboxes(SyncSender<usize>),
     Stop,
 }
 
@@ -178,6 +176,7 @@ pub(crate) struct Worker {
     config_watch: Option<changes::Watch>,
     pub(super) moves: super::moving::Moves,
     pub(super) madcawl: crate::platform::madcawl_host::Host,
+    pub(super) mail: super::mail_side::MailSide,
 }
 
 impl Worker {
@@ -213,6 +212,7 @@ impl Worker {
             names_passes: 0,
             moves: Default::default(),
             madcawl: Default::default(),
+            mail: Default::default(),
         }
     }
 
@@ -306,7 +306,6 @@ impl Worker {
                         self.schedule_retry();
                     }
                 }
-                Event::CloseInboxes(done) => drop(done.send(self.close_inboxes())),
                 Event::Stop => break,
             }
             self.take_ends();

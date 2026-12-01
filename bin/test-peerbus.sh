@@ -307,7 +307,7 @@ R1B="$(wait_record "$P1" "$T1" 60)" \
   || fail "the reopened Codex never got an inbox (the thread it left is still loaded)"
 ok "the reopened Codex bound to its new thread $(cut -f3 <<<"$R1B"), not the one it left"
 round_trip "$P1" "$R1B" PEERBUS-TAG-TWO
-
+source "$ROOT/bin/_peerbus_exec.sh"
 source "$ROOT/bin/_peerbus_senders.sh"
 
 # ── a Codex helper in a shadow pane ───────────────────────────────

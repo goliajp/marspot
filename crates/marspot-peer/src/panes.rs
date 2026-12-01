@@ -17,6 +17,12 @@
 //! whose writer is gone, and an entry whose session is gone, so a quit
 //! or crashed marspot leaves no name pointing anywhere.
 //!
+//! A pane with a code has an `address` too: a socket the message
+//! process listens on for as long as the pane is open, which hands
+//! what arrives to whichever session the pane runs at that moment.
+//! Senders that know the key send there; a reader without it uses
+//! `socket`, the session's own inbox, as before.
+//!
 //! A pane whose agent has no inbox, because which session it runs is
 //! not known yet, is in the table too, under `noInbox` and without a
 //! socket.  It is there to be told apart from, not to be written to:
@@ -33,6 +39,8 @@ use crate::json::{self, Value, obj};
 use crate::proc;
 use crate::registry::{self, Entry};
 use crate::resolve::Target;
+
+pub use crate::pane_address::{address_for, is_address};
 
 const PREFIX: &str = ".marspot-panes-";
 /// The table's key for panes whose agent has no inbox.
@@ -67,12 +75,30 @@ pub struct Pane {
     /// given to another pane: the code is, once this pane has closed.
     /// Written only when known.
     pub sid: Option<u64>,
+    /// The pane's own address, served by the message process.
+    pub address: Option<String>,
 }
 
 impl Pane {
     /// Whether anything can be sent to the session in this pane.
     pub fn has_inbox(&self) -> bool {
         !self.socket.is_empty()
+    }
+
+    /// Where a message for this pane goes: its address while the
+    /// message process serves it, the session's inbox otherwise.  A
+    /// killed message process leaves its socket file behind, so serving
+    /// is judged by a connection being taken, not by the file.
+    pub fn send_to(&self) -> &str {
+        match &self.address {
+            Some(a) if marspot_term::uds_path::connect(a).is_ok() => a,
+            _ => &self.socket,
+        }
+    }
+
+    /// Whether `path` reaches this pane: its session's inbox or its address.
+    pub fn is_at(&self, path: &str) -> bool {
+        (self.has_inbox() && self.socket == path) || self.address.as_deref() == Some(path)
     }
 
     /// What a sender is told who names a pane without an inbox.
@@ -134,6 +160,9 @@ impl Table {
             if let Some(sid) = p.sid.and_then(|s| i64::try_from(s).ok()) {
                 v.set("sid", Value::from(sid));
             }
+            if let Some(a) = &p.address {
+                v.set("address", Value::from(a.as_str()));
+            }
             v
         };
         let (with, without): (Vec<&Pane>, Vec<&Pane>) = self.panes.iter().partition(|p| p.has_inbox());
@@ -168,6 +197,7 @@ impl Table {
                         shadow: p.get("shadow").and_then(Value::bool) == Some(true),
                         routed: p.get("routed").and_then(Value::bool) == Some(true),
                         sid: p.get("sid").and_then(Value::i64).and_then(|s| u64::try_from(s).ok()),
+                        address: p.str_at("address").map(str::to_string),
                     })
                 })
                 .collect()
@@ -189,13 +219,16 @@ impl Table {
 
 /// The file `owner` writes in `dir`.
 pub fn path_for(dir: &Path, owner: &str) -> PathBuf {
-    // FNV-1a: a short, stable name for a long path
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for b in owner.as_bytes() {
-        h ^= u64::from(*b);
-        h = h.wrapping_mul(0x100_0000_01b3);
-    }
-    dir.join(format!("{PREFIX}{h:016x}.json"))
+    dir.join(format!("{PREFIX}{:016x}.json", crate::pane_address::owner_hash(owner)))
+}
+
+/// The table `owner` wrote, while its writer lives.
+pub fn table_of(owner: &str) -> Option<Table> {
+    registry::default_dirs()
+        .iter()
+        .filter_map(|d| fs::read_to_string(path_for(d, owner)).ok())
+        .filter_map(|s| Table::parse(&s))
+        .find(Table::writer_alive)
 }
 
 /// Write `table` atomically into every registry directory.
@@ -261,7 +294,7 @@ mod tests {
     use super::*;
 
     fn pane(name: &str, pid: i32) -> Pane {
-        Pane { name: name.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: None, base: None, agent: None, shadow: false, routed: false, sid: None }
+        Pane { name: name.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: None, base: None, agent: None, shadow: false, routed: false, sid: None, address: None }
     }
 
     #[test]
@@ -367,6 +400,42 @@ mod tests {
         let with = Table { panes: vec![bound, waiting("proj#7359", 8)], ..without.clone() };
         assert_eq!(old_reader(&with), old_reader(&without));
         assert_eq!(old_reader(&with), vec![("proj#1807".to_string(), 7, "/tmp/cc-socks/7.sock".to_string())]);
+    }
+
+    /// The address goes through the table; the reader from before it
+    /// reads the same three fields it always did.
+    #[test]
+    fn a_pane_address_survives_the_table_and_old_readers_skip_it() {
+        let addr = address_for(Path::new("/tmp/cc-socks"), "/o", 4751);
+        let a = addr.to_str().unwrap().to_string();
+        assert!(is_address(&a), "{a}");
+        assert!(!is_address("/tmp/cc-socks/4751.sock") && !is_address("mp-abcdef-1.sock"));
+        assert_ne!(addr, address_for(Path::new("/tmp/cc-socks"), "/p", 4751), "owners do not share addresses");
+        let coded = Pane { code: Some(4751), base: Some("q".into()), address: Some(a.clone()), ..pane("q", 7) };
+        let t = Table { owner: "/o".into(), pid: 1, proc_start: "x".into(), panes: vec![coded.clone()] };
+        let back = Table::parse(&t.to_json()).unwrap();
+        assert_eq!(back.panes, vec![coded.clone()]);
+        let v = json::parse(&t.to_json()).unwrap();
+        let p = &v.get("panes").unwrap().arr()[0];
+        assert_eq!((p.str_at("name"), p.str_at("socket")), (Some("q"), Some("/tmp/cc-socks/7.sock")));
+        assert!(coded.is_at(&a) && coded.is_at("/tmp/cc-socks/7.sock") && !coded.is_at("/tmp/cc-socks/8.sock"));
+        assert_eq!(coded.send_to(), "/tmp/cc-socks/7.sock", "an address nobody serves is not sent to");
+    }
+
+    /// The socket file a killed message process left behind is not an
+    /// address anybody serves.
+    #[test]
+    fn a_stale_address_file_is_not_sent_to() {
+        let dir = PathBuf::from(format!("/tmp/mpa-{}", crate::rand::hex(6)));
+        fs::create_dir_all(&dir).unwrap();
+        let addr = address_for(&dir, "/o", 12);
+        let listener = std::os::unix::net::UnixListener::bind(&addr).unwrap();
+        let p = Pane { code: Some(12), address: Some(addr.to_str().unwrap().into()), ..pane("q", 7) };
+        assert_eq!(p.send_to(), addr.to_str().unwrap(), "served: sent to the address");
+        drop(listener);
+        assert!(addr.exists(), "the file stays, as after a kill");
+        assert_eq!(p.send_to(), "/tmp/cc-socks/7.sock");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

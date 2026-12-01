@@ -36,7 +36,7 @@ pub enum Top {
     /// `--client-timeout-s` as written, and the words `mcp` does not
     /// know; both read by the caller.
     Mcp { client_timeout_s: Option<String>, ignored: Vec<String> },
-    Relay { public: String, upstream: String, send: String },
+    Relay { public: String, upstream: String, send: String, agent: Option<String> },
     /// The message process, keeping its record in `dir` for the shell
     /// with pid `parent`.
     Mail { dir: String, parent: String },
@@ -69,7 +69,8 @@ pub fn parse(args: &[String]) -> Result<Top, Stop> {
         ("claude-hook", []) => Top::ClaudeHook,
         ("gemini-hook", []) => Top::GeminiHook,
         ("kimi-hook", []) => Top::KimiHook,
-        ("relay", [p, u, s]) => Top::Relay { public: p.clone(), upstream: u.clone(), send: s.clone() },
+        ("relay", [p, u, s]) => Top::Relay { public: p.clone(), upstream: u.clone(), send: s.clone(), agent: None },
+        ("relay", [p, u, s, a]) => Top::Relay { public: p.clone(), upstream: u.clone(), send: s.clone(), agent: Some(a.clone()) },
         ("mail", [d, p]) => Top::Mail { dir: d.clone(), parent: p.clone() },
         ("send", [_, _, ..]) => {
             let text = a.after_first();

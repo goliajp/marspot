@@ -8,13 +8,16 @@
 //! {"op":"open"}                   the open messages and where each stands
 //! {"op":"submit","from":…,"to":…,"body":…[,"id":…][,"in_reply_to":…][,"expect_reply":false]}
 //! {"op":"report","input":"hand_ok",…}   an observation (see `input`)
-//! {"op":"stop"}
+//! {"op":"stop"[,"keep":true]}     with `keep`, the relays outlive it
 //! ```
+//!
+//! The inboxes and pane addresses have requests of their own (`side`).
 
 use crate::frame;
 use crate::json::{self, Value, obj};
 
 use super::event::valid_id;
+use super::side::{self, SideReq};
 use super::step::{Input, Submit};
 
 /// Longest pane address, session or turn id accepted.
@@ -28,8 +31,11 @@ pub enum Request {
     Status,
     Open,
     Stop,
+    /// Stop, leaving the relays to the message process that takes over.
+    Handover,
     /// A submit without an id gets a new one.
     Step(Input),
+    Side(SideReq),
 }
 
 pub fn parse(line: &str) -> Result<Request, String> {
@@ -41,10 +47,11 @@ pub fn parse(line: &str) -> Result<Request, String> {
         "hello" => Request::Hello { pid: v.get("pid").and_then(Value::i64).filter(|p| *p > 0 && *p <= i64::from(i32::MAX)).ok_or("no `pid`")? as i32 },
         "status" => Request::Status,
         "open" => Request::Open,
+        "stop" if v.get("keep").and_then(Value::bool) == Some(true) => Request::Handover,
         "stop" => Request::Stop,
         "submit" => Request::Step(Input::Submit(submit(&v)?)),
         "report" => Request::Step(report(&v)?),
-        other => return Err(format!("unknown op {other:?}")),
+        other => Request::Side(side::parse(other, &v)?),
     })
 }
 

@@ -222,7 +222,7 @@ impl Worker {
         let private = private_dir().map_err(|e| format!("private socket directory: {e}"))?;
         let key = self.next_key;
         self.next_key += 1;
-        let inbox = Inbox::open(&dir, &private, codex.pid, key, self.tx.clone()).map_err(|e| format!("inbox: {e}"))?;
+        let inbox = Inbox::open(&dir, &private, codex, thread, key, self.tx.clone()).map_err(|e| format!("inbox: {e}"))?;
         // the record names the relay: it is the process on the inbox
         let Some(proc_start) = marspot_peer::proc::lstart(inbox.relay_pid()) else {
             inbox.close();

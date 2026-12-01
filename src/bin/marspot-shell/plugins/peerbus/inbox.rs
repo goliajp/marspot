@@ -4,7 +4,9 @@
 //! The public socket is served by the session's relay process
 //! (`marspot_peer::relay`), which Claude Code can match against the
 //! registry record; the relay passes every connection to a private
-//! socket here, and makes every connection this session opens.
+//! socket here (through the message process, which keeps the relay
+//! while the shell replaces its image: `inbox_relay`), and makes every
+//! connection this session opens.
 //!
 //! Each accepted connection gets its own short-lived thread; a sender
 //! writes a line and hangs up, and a liveness check connects and hangs
@@ -13,12 +15,10 @@
 //! told the message was refused, here, rather than queued without
 //! bound.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::time::Instant;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use marspot_chan::{SyncSender, TrySendError};
 use std::sync::Arc;
@@ -26,86 +26,65 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use marspot_term::{lx_info, lx_warn};
-use marspot_peer::envelope;
 use marspot_peer::frame::{self, DropReason, Inbound, Receipt};
+use marspot_peer::mail::forward::{ACK_FULL, ACK_TAKEN, ACKS_ACTION};
+use marspot_peer::{bounce, envelope};
 
 use super::worker::Event;
 use super::deliver::send_receipt;
+use super::inbox_relay::{self, Relay};
 
 /// Connections served at once per inbox.
 const MAX_CONNS: usize = 8;
 /// A sender gets this long to finish its line.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How long a new relay gets to put its sockets up.
-const RELAY_START: Duration = Duration::from_secs(5);
-
 pub(super) struct Inbox {
     /// The public socket peers write to.
     pub path: PathBuf,
     /// The relay's send socket.
     pub relay: PathBuf,
+    relay_pid: i32,
     upstream: PathBuf,
-    relay_proc: Child,
-    /// Closing it ends the relay.
-    relay_stdin: Option<ChildStdin>,
+    runner: Option<Relay>,
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
 }
 
 impl Inbox {
-    /// Bind `<dir>/<codex pid>-<8 hex>.sock` through a new relay, with
-    /// its private sockets under `private`.  The random part keeps a new
-    /// inbox from colliding with a socket file a dead process left.
-    pub fn open(dir: &Path, private: &Path, codex_pid: i32, key: u64, tx: SyncSender<Event>) -> std::io::Result<Inbox> {
-        let path = dir.join(format!("{codex_pid}-{}.sock", marspot_peer::rand::hex(8)));
-        let (upstream, relay) = marspot_peer::relay::private_paths(private, key);
+    /// The inbox for `agent`'s session `tag`: `<dir>/<agent pid>-<8
+    /// hex>.sock`, the one an earlier image of this shell had when the
+    /// message process kept it, or a new one.  The random part keeps a
+    /// new inbox from colliding with a socket file a dead process left.
+    pub fn open(dir: &Path, private: &Path, agent: marspot_proc::ProcId, tag: &str, key: u64, tx: SyncSender<Event>) -> std::io::Result<Inbox> {
+        let upstream = inbox_relay::upstream_path(private, key);
         let _ = std::fs::remove_file(&upstream);
-        let _ = std::fs::remove_file(&relay);
         let listener = marspot_term::uds_path::bind(&upstream)?;
         std::fs::set_permissions(&upstream, std::fs::Permissions::from_mode(0o600))?;
-        let bin = peer_bin().ok_or_else(|| std::io::Error::other("marspot-peer is not installed"))?;
-        let mut child = Command::new(bin)
-            .arg("relay")
-            .args([&path, &upstream, &relay])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let deadline = Instant::now() + RELAY_START;
-        while !(path.exists() && relay.exists()) {
-            if Instant::now() > deadline || child.try_wait()?.is_some() {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = std::fs::remove_file(&upstream);
-                return Err(std::io::Error::other("the relay did not start"));
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let r = inbox_relay::start(dir, private, agent, tag, key, &upstream).inspect_err(|_| drop(std::fs::remove_file(&upstream)))?;
         let stop = Arc::new(AtomicBool::new(false));
-        let address = format!("uds:{}", path.display());
+        let address = format!("uds:{}", r.path.display());
         let accept = {
-            let (stop, relay) = (stop.clone(), relay.clone());
+            let (stop, relay) = (stop.clone(), r.send.clone());
             std::thread::Builder::new()
-                .name(format!("peerbus-inbox-{codex_pid}"))
+                .name(format!("peerbus-inbox-{}", agent.pid))
                 .spawn(move || accept_loop(listener, stop, key, address, relay, tx))?
         };
-        lx_info!("peerbus.inbox.open", "inbox bound", path = path.display().to_string(), relay_pid = child.id());
-        let relay_stdin = child.stdin.take();
-        Ok(Inbox { path, relay, upstream, relay_proc: child, relay_stdin, stop, accept: Some(accept) })
+        lx_info!("peerbus.inbox.open", "inbox bound", path = r.path.display().to_string(), relay_pid = r.pid);
+        Ok(Inbox { path: r.path.clone(), relay: r.send.clone(), relay_pid: r.pid, upstream, runner: Some(r), stop, accept: Some(accept) })
     }
 
     pub fn relay_pid(&self) -> i32 {
-        self.relay_proc.id() as i32
+        self.relay_pid
     }
 
     /// End the relay, which removes the public socket, then stop
     /// accepting here.  The wake-up connection is made before the
     /// unlink, while the path still reaches the listener.
     pub fn close(mut self) {
-        drop(self.relay_stdin.take());
-        let _ = self.relay_proc.wait();
-        let _ = std::fs::remove_file(&self.path);
+        if let Some(r) = self.runner.take() {
+            r.end();
+        }
         self.stop.store(true, Ordering::SeqCst);
         let _ = marspot_term::uds_path::connect(&self.upstream);
         if let Some(h) = self.accept.take() {
@@ -149,7 +128,9 @@ fn accept_loop(listener: UnixListener, stop: Arc<AtomicBool>, key: u64, address:
         }
         let Ok(conn) = conn else { continue };
         if active.load(Ordering::SeqCst) >= MAX_CONNS {
-            continue; // dropped: the sender sees the connection close
+            let send = relay.to_string_lossy();
+            bounce::turn_away(conn, &address, |to, r| drop(marspot_peer::relay::send_via(&send, to, r)));
+            continue;
         }
         // read now: once the sender hangs up the kernel no longer says
         active.fetch_add(1, Ordering::SeqCst);
@@ -165,8 +146,24 @@ fn accept_loop(listener: UnixListener, stop: Arc<AtomicBool>, key: u64, address:
     }
 }
 
+/// What became of one line.
+enum Took {
+    Yes,
+    /// The worker's queue is full: the message's reply address and id.
+    Full(Option<String>, Option<String>),
+    /// The message process asks for an answer to each frame after this.
+    Acks,
+    Gone,
+}
+
+/// Frames from one connection, in order.  The message process asks
+/// (`forward::ACKS_ACTION`) to be answered `ok` or `full` for each
+/// frame; it passes a frame not taken on again later, so that one gets
+/// no receipt here.  Anyone else is told of a full queue by receipt.
 fn serve(conn: UnixStream, peer_pid: Option<i32>, key: u64, address: &str, relay: &Path, tx: &SyncSender<Event>) {
     let _ = conn.set_read_timeout(Some(READ_TIMEOUT));
+    let mut answers = conn.try_clone().ok();
+    let mut acks: Option<UnixStream> = None;
     let mut reader = BufReader::new(conn.take(u64::MAX));
     let mut line = String::new();
     loop {
@@ -180,43 +177,65 @@ fn serve(conn: UnixStream, peer_pid: Option<i32>, key: u64, address: &str, relay
             }
             Ok(_) => {}
         }
-        match frame::parse_line(line.trim_end()) {
-            Ok(Inbound::User(f)) => {
-                let reply_to = f.from.clone();
-                let msg_id = f.msg_id.clone();
-                match tx.try_send(Event::Inbound { key, frame: f, peer_pid }) {
-                    Ok(()) => {}
-                    Err(TrySendError::Full(_)) => {
-                        lx_warn!("peerbus.inbox.backlog_full", "refusing a message", key = key);
-                        if let Some(to) = reply_to {
-                            send_receipt(relay, &to, address, Receipt::Dropped(DropReason::QueueFull), msg_id.as_deref(), "recipient inbox is full");
-                        }
-                    }
-                    Err(TrySendError::Disconnected(_)) => return,
-                }
-            }
-            Ok(Inbound::Control { action, frame }) => {
-                let from = frame.str_at("from").filter(|a| a.starts_with("uds:") && envelope::is_address(a));
-                let ev = match (action.as_str(), from) {
-                    ("notify_when_idle", Some(from)) => frame
-                        .str_at("msg_id")
-                        .map(|id| Event::Subscribe { key, from: from.to_string(), msg_id: id.to_string() }),
-                    ("peer_idle_notice", Some(from)) => frame.str_at("state").map(|state| Event::Notice {
-                        key,
-                        from: from.to_string(),
-                        state: state.to_string(),
-                        finished_at: frame.get("finished_at").and_then(marspot_peer::json::Value::i64),
-                    }),
-                    _ => None, // receipts and actions this side does not take
-                };
-                if let Some(ev) = ev
-                    && let Err(TrySendError::Disconnected(_)) = tx.try_send(ev)
-                {
+        let took = take(line.trim_end(), peer_pid, key, tx);
+        if let Took::Full(..) = took {
+            lx_warn!("peerbus.inbox.backlog_full", "not taking a message", key = key, acks = acks.is_some());
+        }
+        match (took, acks.as_mut()) {
+            (Took::Gone, _) => return,
+            (Took::Acks, None) => match answers.take() {
+                Some(a) => acks = Some(a),
+                None => return,
+            },
+            (took, Some(out)) => {
+                let a = if matches!(took, Took::Full(..)) { ACK_FULL } else { ACK_TAKEN };
+                if out.write_all(format!("{a}\n").as_bytes()).is_err() {
                     return;
                 }
             }
-            Ok(_) => {} // auth and unknown frames: nothing to do
-            Err(e) => lx_warn!("peerbus.inbox.bad_frame", &e),
+            (Took::Full(Some(to), msg_id), None) => {
+                send_receipt(relay, &to, address, Receipt::Dropped(DropReason::QueueFull), msg_id.as_deref(), "recipient inbox is full");
+            }
+            _ => {}
+        }
+    }
+}
+
+fn take(line: &str, peer_pid: Option<i32>, key: u64, tx: &SyncSender<Event>) -> Took {
+    match frame::parse_line(line) {
+        Ok(Inbound::User(f)) => {
+            let reply_to = f.from.clone();
+            let msg_id = f.msg_id.clone();
+            match tx.try_send(Event::Inbound { key, frame: f, peer_pid }) {
+                Ok(()) => Took::Yes,
+                Err(TrySendError::Full(_)) => Took::Full(reply_to, msg_id),
+                Err(TrySendError::Disconnected(_)) => Took::Gone,
+            }
+        }
+        Ok(Inbound::Control { action, .. }) if action == ACKS_ACTION => Took::Acks,
+        Ok(Inbound::Control { action, frame }) => {
+            let from = frame.str_at("from").filter(|a| a.starts_with("uds:") && envelope::is_address(a));
+            let ev = match (action.as_str(), from) {
+                ("notify_when_idle", Some(from)) => frame
+                    .str_at("msg_id")
+                    .map(|id| Event::Subscribe { key, from: from.to_string(), msg_id: id.to_string() }),
+                ("peer_idle_notice", Some(from)) => frame.str_at("state").map(|state| Event::Notice {
+                    key,
+                    from: from.to_string(),
+                    state: state.to_string(),
+                    finished_at: frame.get("finished_at").and_then(marspot_peer::json::Value::i64),
+                }),
+                _ => None, // receipts and actions this side does not take
+            };
+            match ev.map(|ev| tx.try_send(ev)) {
+                Some(Err(TrySendError::Disconnected(_))) => Took::Gone,
+                _ => Took::Yes,
+            }
+        }
+        Ok(_) => Took::Yes, // auth and unknown frames: nothing to do
+        Err(e) => {
+            lx_warn!("peerbus.inbox.bad_frame", &e);
+            Took::Yes
         }
     }
 }
@@ -251,6 +270,32 @@ mod tests {
         marspot_term::test_env::built_binary("marspot-peer")
     }
 
+    /// The message process asks for answers: each frame gets `ok` or
+    /// `full`, in order, and a full queue sends no receipt of its own.
+    #[test]
+    fn the_message_process_is_answered_frame_by_frame() {
+        let (mut a, b) = UnixStream::pair().unwrap();
+        let (tx, rx) = sync_channel(1);
+        let t = std::thread::spawn(move || serve(b, None, 3, "uds:/tmp/pub.sock", Path::new("/nonexistent/send.sock"), &tx));
+        let msg = |n: u32| frame::user_line(&format!("m{n}"), "uds:/tmp/s.sock", frame::Priority::Next, &format!("id-{n}"));
+        a.write_all(format!("{{\"type\":\"control\",\"action\":\"{ACKS_ACTION}\"}}\n").as_bytes()).unwrap();
+        a.write_all((msg(1) + &msg(2)).as_bytes()).unwrap();
+        a.write_all(b"not json\n").unwrap();
+        let mut answers = BufReader::new(a.try_clone().unwrap());
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            let mut l = String::new();
+            answers.read_line(&mut l).unwrap();
+            got.push(l.trim_end().to_string());
+        }
+        assert_eq!(got, [ACK_TAKEN, ACK_FULL, ACK_TAKEN], "a bad frame is not passed again");
+        drop((a, answers));
+        t.join().unwrap();
+        let Event::Inbound { frame, .. } = rx.try_recv().unwrap() else { panic!("expected a message") };
+        assert_eq!(frame.content, "m1");
+        assert!(rx.try_recv().is_err());
+    }
+
     #[test]
     fn frames_reach_the_worker_through_the_relay_and_close_removes_its_sockets() {
         // SAFETY: the only test in this binary that reads the variable
@@ -261,7 +306,8 @@ mod tests {
         let private = d.join("p".repeat(140 - d.as_os_str().len()));
         std::fs::create_dir_all(&private).unwrap();
         let (tx, rx) = sync_channel(4);
-        let inbox = Inbox::open(&d, &private, 4242, 7, tx).unwrap();
+        let agent = marspot_proc::proc_id(std::process::id() as i32).unwrap();
+        let inbox = Inbox::open(&d, &private, agent, "t", 7, tx).unwrap();
         assert!(inbox.relay.as_os_str().len() > 104, "{}", inbox.relay.display());
         // a liveness check: connect and hang up
         drop(UnixStream::connect(&inbox.path).unwrap());

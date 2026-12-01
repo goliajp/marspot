@@ -28,18 +28,20 @@ mod codex_toml;
 mod codex_locks;
 mod daemon;
 mod deliver;
-mod exec_prep;
 #[cfg(test)]
 pub(in crate::plugins) mod fake_daemon;
 mod gemini_bind;
 mod gemini_config;
 mod idle;
 mod inbox;
+mod inbox_relay;
 mod kimi_bind;
 mod kimi_config;
 mod leftovers;
 mod lifecycle;
+mod mail_client;
 mod mail_proc;
+mod mail_side;
 mod mcp_servers;
 pub(crate) mod moving;
 #[cfg(test)]
@@ -156,6 +158,8 @@ impl Plugin for PeerbusPlugin {
         // app share the registry and must not clear each other's.
         let root = marspot_term::paths::state_root();
         let owner = root.canonicalize().unwrap_or(root).to_string_lossy().into_owned();
+        // first: the worker takes back the inboxes it keeps
+        self.mail = Some(mail_proc::Keeper::start(mail_proc::dir(), inbox::peer_bin()));
         let (tx, rx) = sync_channel(CHANNEL);
         let w = Worker::new(tx.clone(), rx, owner);
         let handle = std::thread::Builder::new()
@@ -163,11 +167,8 @@ impl Plugin for PeerbusPlugin {
             .spawn(move || w.run())
             .map_err(|e| PluginError::Other(format!("peerbus worker: {e}")))?;
         moving::connect(Some(tx.clone()));
-        exec_prep::register();
-        exec_prep::connect(Some(tx.clone()));
         self.tx = Some(tx);
         self.worker = Some(handle);
-        self.mail = Some(mail_proc::Keeper::start(mail_proc::dir(), inbox::peer_bin()));
         host.log(LogLevel::Info, "start", "worker running");
         // the other background worker of the agent plugins; it has no
         // pane state, so it needs no plugin of its own to tick it
@@ -200,9 +201,6 @@ impl Plugin for PeerbusPlugin {
             m.keep(inbox::peer_bin);
         }
         let Some(tx) = &self.tx else { return };
-        if exec_prep::take_reopen() {
-            (self.sent, self.sent_gemini, self.sent_kimi) = (Vec::new(), None, None);
-        }
         let obs = crate::observe::shared().latest();
         // Read here, not on the worker: a changed title has to reach the worker as a
         // changed set.  Shared memory: no file system call, nothing that can block.
@@ -259,7 +257,6 @@ impl Plugin for PeerbusPlugin {
     /// session is left listing a peer that cannot answer.
     fn stop(&mut self, _host: &dyn PluginHost) {
         moving::connect(None);
-        exec_prep::connect(None);
         self.agents = None;
         if let Some(tx) = self.tx.take() {
             let _ = tx.send(Event::Stop);

@@ -61,7 +61,15 @@ impl Panes {
             shadow: *shadow,
             routed: false,
             sid: Some(sid),
+            address: None,
         })
+    }
+
+    /// The code of every pane, agent or not.
+    pub(super) fn codes(&self) -> Vec<u16> {
+        let mut out: Vec<u16> = self.ids.values().filter_map(|(_, code, _)| *code).collect();
+        out.sort_unstable();
+        out
     }
 
     /// The pane whose agent is the claude `pid`.
@@ -158,9 +166,15 @@ impl Worker {
             }
         }
         marspot_sort::by(&mut table, |a, b| (&a.name, a.pid).cmp(&(&b.name, b.pid)));
+        // each pane's own address, which the message process serves
+        let dir = self.sock_dir().ok();
+        for p in &mut table {
+            p.address = dir.as_deref().zip(p.code).map(|(d, c)| panes::address_for(d, &self.owner, c).to_string_lossy().into_owned());
+        }
         if table != self.pane_table {
             self.write_pane_table(&table);
         }
+        self.tell_mail(look.codes(), &self.pane_table.clone());
     }
 
     fn write_pane_table(&mut self, table: &[Pane]) {

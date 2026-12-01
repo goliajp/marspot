@@ -128,7 +128,8 @@ fn cli_help_words_after_double_dash_pass_through() {
     assert_eq!(send, Top::Send { now: true, from: None, to: "bob".into(), words: w("-x --help"), stdin: false });
     assert_eq!(parse(&w("send bob -")).unwrap(), Top::Send { now: false, from: None, to: "bob".into(), words: w("-"), stdin: true });
     assert_eq!(parse(&w("mcp --client-timeout-s 600")).unwrap(), Top::Mcp { client_timeout_s: Some("600".into()), ignored: vec![] });
-    assert_eq!(parse(&w("relay a b c")).unwrap(), Top::Relay { public: "a".into(), upstream: "b".into(), send: "c".into() });
+    assert_eq!(parse(&w("relay a b c")).unwrap(), Top::Relay { public: "a".into(), upstream: "b".into(), send: "c".into(), agent: None });
+    assert_eq!(parse(&w("relay a b c 7")).unwrap(), Top::Relay { public: "a".into(), upstream: "b".into(), send: "c".into(), agent: Some("7".into()) });
     assert_eq!(parse(&w("mail d 7")).unwrap(), Top::Mail { dir: "d".into(), parent: "7".into() });
 }
 

@@ -11,8 +11,14 @@
 //! marspot, and it makes every connection the session opens to a peer.
 //! The registry record names this process.
 //!
-//! It lives as long as its standard input: marspot holds the other end
-//! of that pipe, and when marspot goes, so does every relay.
+//! Started by the message process, it lives until the agent it stands
+//! for exits, or until the message process ends it: a shell that
+//! replaces its image keeps its inboxes.  Started with no agent (by a
+//! shell that runs without a message process), it lives as long as its
+//! standard input, the other end of which that shell holds.
+//!
+//! What arrives while nothing listens upstream is not dropped in
+//! silence: each message's sender gets a refusal.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -22,9 +28,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use std::sync::mpsc::{Receiver, SyncSender};
+
 use crate::frame;
 use crate::json::{self, Value, obj};
-use crate::{inbox, registry};
+use crate::relay_life::{self, Ev};
+use crate::{bounce, inbox, registry};
 
 /// Connections served at once, per socket.
 const MAX_CONNS: usize = 8;
@@ -32,20 +41,41 @@ const IO_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a peer gets to take a frame.
 const SEND_TIMEOUT: Duration = inbox::WRITE_TIMEOUT;
 
-/// Serve until standard input closes.  `public` is the inbox peers
-/// write to, `upstream` where marspot reads what arrives, `send` where
-/// this session hands over frames for peers.
-pub fn run(public: &Path, upstream: &Path, send: &Path) -> io::Result<()> {
+/// Serve until `agent` exits, or with no agent until standard input
+/// closes.  `public` is the inbox peers write to, `upstream` where
+/// marspot reads what arrives, `send` where this session hands over
+/// frames for peers.
+pub fn run(public: &Path, upstream: &Path, send: &Path, agent: Option<i32>) -> io::Result<()> {
     let inbox = bind(public)?;
     let outbox = bind(send)?;
-    let up = upstream.to_path_buf();
-    spawn("relay-inbox", move || serve(inbox, move |c| pass_through(c, &up)))?;
-    spawn("relay-send", move || serve(outbox, |c| send_for(c, &registry::default_dirs())))?;
-    // blocks until marspot closes the pipe, or exits
-    let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
+    let (up, address) = (upstream.to_path_buf(), format!("uds:{}", public.display()));
+    let (tx, rx) = relay_life::channel();
+    let claims = agent.map(|_| tx.clone());
+    let me = address.clone();
+    spawn("relay-inbox", move || serve(inbox, &me, move |c| pass_through(c, &up, &address)))?;
+    let me = format!("uds:{}", send.display());
+    spawn("relay-send", move || serve(outbox, &me, move |c| send_for(c, &registry::default_dirs(), claims.as_ref())))?;
+    match agent {
+        Some(pid) => wait_for_exit(pid, tx, rx),
+        // blocks until marspot closes the pipe, or exits
+        None => drop(io::copy(&mut io::stdin().lock(), &mut io::sink())),
+    }
     let _ = std::fs::remove_file(public);
     let _ = std::fs::remove_file(send);
     Ok(())
+}
+
+/// Until `pid` exits, or the message process that started this relay
+/// has gone unreplaced for a while (`relay_life`).
+#[cfg(target_os = "macos")]
+fn wait_for_exit(pid: i32, tx: SyncSender<Ev>, rx: Receiver<Ev>) {
+    let owner = i32::try_from(std::os::unix::process::parent_id()).ok().filter(|p| *p > 1);
+    relay_life::wait(pid, owner, tx, rx, relay_life::orphan_wait());
+}
+
+#[cfg(not(target_os = "macos"))]
+fn wait_for_exit(_pid: i32, _tx: SyncSender<Ev>, _rx: Receiver<Ev>) {
+    let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
 }
 
 fn bind(path: &Path) -> io::Result<UnixListener> {
@@ -58,12 +88,16 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> io::Result<()> {
     std::thread::Builder::new().name(name.into()).spawn(f).map(drop)
 }
 
-fn serve(listener: UnixListener, handle: impl Fn(UnixStream) + Send + Sync + Clone + 'static) {
+/// Serve each connection on a thread of its own; one over the cap is
+/// read on the accepting thread, each message on it answered with a
+/// dropped receipt from `address`.
+fn serve(listener: UnixListener, address: &str, handle: impl Fn(UnixStream) + Send + Sync + Clone + 'static) {
     let active = Arc::new(AtomicUsize::new(0));
     for conn in listener.incoming() {
         let Ok(conn) = conn else { continue };
         if active.load(Ordering::SeqCst) >= MAX_CONNS {
-            continue; // dropped: the other end sees the connection close
+            bounce::turn_away(conn, address, |to, r| drop(inbox::write(to, r)));
+            continue;
         }
         active.fetch_add(1, Ordering::SeqCst);
         let (active, handle) = (active.clone(), handle.clone());
@@ -78,19 +112,41 @@ fn serve(listener: UnixListener, handle: impl Fn(UnixStream) + Send + Sync + Clo
 }
 
 /// Copy what a peer writes to marspot.  An empty connection (a
-/// liveness check) is passed on as one too.
-fn pass_through(mut conn: UnixStream, upstream: &Path) {
+/// liveness check) is passed on as one too.  When marspot cannot be
+/// reached, every message read is refused back to its sender.
+fn pass_through(mut conn: UnixStream, upstream: &Path, address: &str) {
     let _ = conn.set_read_timeout(Some(IO_TIMEOUT));
-    let Ok(mut up) = marspot_term::uds_path::connect(upstream) else { return };
-    let _ = up.set_write_timeout(Some(IO_TIMEOUT));
-    let _ = io::copy(&mut (&mut conn).take(frame::MAX_LINE as u64 * 4), &mut up);
+    match marspot_term::uds_path::connect(upstream) {
+        Ok(mut up) => {
+            let _ = up.set_write_timeout(Some(IO_TIMEOUT));
+            let _ = io::copy(&mut (&mut conn).take(frame::MAX_LINE as u64 * 4), &mut up);
+        }
+        Err(e) => refuse_all(conn, address, &format!("the recipient's marspot is not taking messages ({e}); nothing was delivered")),
+    }
+}
+
+fn refuse_all(conn: UnixStream, address: &str, why: &str) {
+    bounce::read_lines(conn, IO_TIMEOUT, |line| {
+        if let Some((to, receipt)) = refusal(&line, address, why) {
+            let _ = inbox::write(&to, &receipt);
+        }
+    });
+}
+
+/// For a message frame `line` that did not get through: where its
+/// sender takes a receipt, and the receipt refusing it, from `address`.
+/// None for any other frame, and for a message without a reply address.
+pub fn refusal(line: &str, address: &str, why: &str) -> Option<(String, String)> {
+    bounce::receipt(line, address, frame::Receipt::Refused, why)
 }
 
 /// A request to send, one JSON object per line:
 /// `{"to":"/tmp/cc-socks/1.sock","line":"{…}"}`, answered `ok` or
 /// `error: …` on a line of its own.  `dirs` is the session registry
-/// the recipient is checked against.
-fn send_for(conn: UnixStream, dirs: &[PathBuf]) {
+/// the recipient is checked against.  A relay the message process
+/// started also takes `{"owner":<pid>}` from a message process that
+/// takes it over (`relay_life`).
+fn send_for(conn: UnixStream, dirs: &[PathBuf], claims: Option<&SyncSender<Ev>>) {
     let _ = conn.set_read_timeout(Some(IO_TIMEOUT));
     let Ok(mut out) = conn.try_clone() else { return };
     let mut reader = BufReader::new((&conn).take(u64::MAX));
@@ -102,7 +158,7 @@ fn send_for(conn: UnixStream, dirs: &[PathBuf]) {
             Ok(0) | Err(_) => return,
             Ok(_) => {}
         }
-        let answer = match deliver(line.trim_end(), dirs) {
+        let answer = match deliver(line.trim_end(), dirs, claims) {
             Ok(()) => "ok\n".to_string(),
             Err(e) => format!("error: {e}\n"),
         };
@@ -112,8 +168,15 @@ fn send_for(conn: UnixStream, dirs: &[PathBuf]) {
     }
 }
 
-fn deliver(request: &str, dirs: &[PathBuf]) -> Result<(), String> {
+fn deliver(request: &str, dirs: &[PathBuf], claims: Option<&SyncSender<Ev>>) -> Result<(), String> {
     let v = json::parse(request)?;
+    if let Some(pid) = relay_life::parse_claim(&v) {
+        let tx = claims.ok_or("this relay has no owner to change")?;
+        if !crate::proc::alive(pid) {
+            return Err(format!("pid {pid} is not running"));
+        }
+        return tx.try_send(Ev::Claim(pid)).map_err(|e| e.to_string());
+    }
     let to = v.str_at("to").ok_or("no `to`")?;
     let line = v.str_at("line").ok_or("no `line`")?;
     if line.contains('\n') {
@@ -164,9 +227,9 @@ mod tests {
         let tl = UnixListener::bind(&target).unwrap();
         let (inbox, outbox) = (bind(&public).unwrap(), bind(&send).unwrap());
         let u = upstream.clone();
-        spawn("t-in", move || serve(inbox, move |c| pass_through(c, &u))).unwrap();
+        spawn("t-in", move || serve(inbox, "uds:/pub", move |c| pass_through(c, &u, "uds:/pub"))).unwrap();
         let reg = vec![d.clone()];
-        spawn("t-out", move || serve(outbox, move |c| send_for(c, &reg))).unwrap();
+        spawn("t-out", move || serve(outbox, "uds:/send", move |c| send_for(c, &reg, None))).unwrap();
         let me = std::process::id() as i32;
         let rec = format!(
             "{{\"pid\":{me},\"procStart\":\"{}\",\"messagingSocketPath\":\"{}\"}}",
@@ -192,6 +255,32 @@ mod tests {
         let err = send_via(send.to_str().unwrap(), d.join("nobody.sock").to_str().unwrap(), "{}").unwrap_err();
         assert!(!err.is_empty());
         assert_eq!(std::fs::metadata(&public).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// With nothing listening upstream, the sender of each message gets
+    /// a refusal naming its message, not a silent close.
+    #[test]
+    fn a_message_upstream_cannot_take_is_refused_to_its_sender() {
+        let d = dir();
+        let (public, upstream, sender) = (d.join("pub.sock"), d.join("nobody.sock"), d.join("sender.sock"));
+        let from = UnixListener::bind(&sender).unwrap();
+        let inbox = bind(&public).unwrap();
+        let (u, address) = (upstream.clone(), format!("uds:{}", public.display()));
+        spawn("t-in", move || serve(inbox, "uds:/pub", move |c| pass_through(c, &u, &address))).unwrap();
+        let mut c = UnixStream::connect(&public).unwrap();
+        let line = frame::user_line("hello", &format!("uds:{}", sender.display()), frame::Priority::Next, "m-1");
+        c.write_all(line.as_bytes()).unwrap();
+        drop(c);
+        let (mut got, _) = from.accept().unwrap();
+        let mut s = String::new();
+        got.read_to_string(&mut s).unwrap();
+        let v = json::parse(s.trim_end()).unwrap();
+        assert_eq!(v.str_at("action"), Some("peer_message_status"), "{s}");
+        assert_eq!(v.str_at("status_detail"), Some("refused"));
+        assert_eq!(v.str_at("orig_msg_id"), Some("m-1"));
+        assert_eq!(v.str_at("from"), Some(format!("uds:{}", public.display()).as_str()));
+        assert!(refusal(r#"{"type":"control","action":"x"}"#, "uds:/a", "why").is_none());
         std::fs::remove_dir_all(&d).unwrap();
     }
 }
