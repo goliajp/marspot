@@ -277,6 +277,9 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::ResetAt(at) => write!(out, "リセット {at}"),
         Arg::UpdatedAt(at) => write!(out, "更新 {at}"),
         Arg::SessionStarting(id) => write!(out, "セッション{id}を開始しています…"),
+        Arg::MailRestart { failures, in_secs } => {
+            write!(out, "メッセージプロセスが動いていません（起動失敗{failures}回）。{in_secs}秒後に再試行します")
+        }
         Arg::SessionUnavailable(id) => {
             write!(out, "セッション{id}を利用できません（任意のキーで再試行）")
         }

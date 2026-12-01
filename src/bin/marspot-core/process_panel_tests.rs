@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use marspot_proc::{self as pidtree, ProcId, ProcRow, SignalError};
 use marspot::zombie::orphans::{self, Orphan};
 
-use super::super::process_orphans::{left_in, services_in};
+use super::super::process_orphans::{left_in, services_down_in, services_in};
 use super::escalate;
 
 fn row(pid: i32, ppid: i32, comm: &str) -> ProcRow {
@@ -58,6 +58,14 @@ fn process_panel_lists_the_message_process_while_its_pid_file_names_it() {
     assert!(services_in("80 7\n", &all).is_none(), "its pid is another process's now");
     assert!(services_in("90 1090\n", &all).is_none(), "not running");
     assert!(services_in("", &all).is_none());
+}
+
+#[test]
+fn process_panel_says_when_the_message_process_starts_again() {
+    let s = services_down_in("2 1060\n", 1000).expect("waiting");
+    assert!(s.contains('2') && s.contains("60"), "{s}");
+    assert!(services_down_in("", 1000).is_none());
+    assert!(services_down_in("x 1\n", 1000).is_none());
 }
 
 /// A child that sleeps until it is killed, and is reaped when the test ends.

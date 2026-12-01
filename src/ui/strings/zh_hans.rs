@@ -264,6 +264,9 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::ResetAt(at) => write!(out, "重置：{at}"),
         Arg::UpdatedAt(at) => write!(out, "更新于 {at}"),
         Arg::SessionStarting(id) => write!(out, "会话 {id} 正在启动…"),
+        Arg::MailRestart { failures, in_secs } => {
+            write!(out, "消息进程没有在运行（连续 {failures} 次启动失败），{in_secs} 秒后再试")
+        }
         Arg::SessionUnavailable(id) => write!(out, "会话 {id} 不可用，按任意键重试"),
         Arg::ProfileRow { n, current: true } => write!(out, "● 账户 {n}"),
         Arg::ProfileRow { n, current: false } => write!(out, "   账户 {n}"),

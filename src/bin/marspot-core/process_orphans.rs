@@ -40,6 +40,21 @@ pub(super) fn services(all: &[ProcRow]) -> Option<Vec<(String, ProcNode)>> {
     services_in(&body, all)
 }
 
+/// When the message process is not running and the shell waits to
+/// start it again: the text for the monitor, from `mail.restart`
+/// (`<failures> <next try, unix seconds>`).
+pub(super) fn services_down(now_unix: u64) -> Option<String> {
+    let body = std::fs::read_to_string(marspot::paths::state_root().join("peerbus").join("mail").join("mail.restart")).ok()?;
+    services_down_in(&body, now_unix)
+}
+
+pub(super) fn services_down_in(body: &str, now_unix: u64) -> Option<String> {
+    let mut words = body.split_whitespace();
+    let failures: u32 = words.next()?.parse().ok()?;
+    let at: u64 = words.next()?.parse().ok()?;
+    Some(marspot::ui::strings::text(marspot::ui::strings::Arg::MailRestart { failures, in_secs: at.saturating_sub(now_unix) }))
+}
+
 /// [`services`] from the pid file's text `body`.
 pub(super) fn services_in(body: &str, all: &[ProcRow]) -> Option<Vec<(String, ProcNode)>> {
     let mut words = body.split_whitespace();

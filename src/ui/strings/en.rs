@@ -287,6 +287,10 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::ResetAt(at) => write!(out, "reset: {at}"),
         Arg::UpdatedAt(at) => write!(out, "updated {at}"),
         Arg::SessionStarting(id) => write!(out, "session {id} starting…"),
+        Arg::MailRestart { failures, in_secs } => {
+            let plural = if failures == 1 { "" } else { "s" };
+            write!(out, "The message process is not running ({failures} failed start{plural}); next try in {in_secs} s")
+        }
         Arg::SessionUnavailable(id) => {
             write!(out, "session {id} unavailable — press any key to retry")
         }

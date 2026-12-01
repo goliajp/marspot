@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1202"  # one message process per record; stuck turns close; another build is replaced
-core    = "0.12.902"  # links the message record with its 24-hour turn limit
+shell   = "0.7.1203"  # strings for the message process restart wait
+core    = "0.12.903"  # the process monitor says when the message process starts again
 session = "0.11.525"  # settings read sched.value_moves

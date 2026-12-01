@@ -100,6 +100,11 @@ const SAMPLES: &[(Arg<'static>, &str, &[&str])] = &[
     ),
     (Arg::SessionStarting(12), "session 12 starting…", &["12"]),
     (Arg::SessionUnavailable(12), "session 12 unavailable — press any key to retry", &["12"]),
+    (
+        Arg::MailRestart { failures: 3, in_secs: 120 },
+        "The message process is not running (3 failed starts); next try in 120 s",
+        &["3", "120"],
+    ),
     (Arg::ProfileRow { n: 2, current: true }, "● profile 2", &["●", "2"]),
     (Arg::ProfileRow { n: 3, current: false }, "   profile 3", &["3"]),
     (Arg::HandOffTo("codex P2"), "hand off to codex P2", &["codex P2"]),
