@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1181"  # a bare-name codex reply counts as the answer only if it reached the asking pane
+shell   = "0.7.1182"  # the pane op queue publishes which panes it holds locked
 core    = "0.12.897"  # settings read sched.value_moves
 session = "0.11.525"  # settings read sched.value_moves
