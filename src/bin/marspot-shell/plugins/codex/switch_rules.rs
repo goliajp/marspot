@@ -18,6 +18,7 @@ use std::path::Path;
 use marspot_agent::switch::rules::{Permit, PersonState, Row};
 use marspot_proc::ProcId;
 
+use super::switch::By;
 use super::CodexPlugin;
 use crate::plugins::switch_guard::login;
 use crate::plugins::claudecode::rooms::unix_now;
@@ -29,6 +30,32 @@ const TYPED_S: i64 = 5;
 /// The row the allocation's move `why` is.
 pub(super) fn plan_row(why: &str) -> Row {
     if why == "out" { Row::B1 } else { Row::B2 }
+}
+
+/// Who asks for a switch; one nobody asked for carries the switch
+/// rules' leave, so a path that skipped them has no switch to ask for.
+pub(super) enum Order {
+    Menu,
+    Credits(Permit),
+    Plan(Permit),
+}
+
+impl Order {
+    /// The table row that let an automatic switch go.
+    pub(super) fn row(&self) -> Option<Row> {
+        match self {
+            Order::Menu => None,
+            Order::Credits(p) | Order::Plan(p) => Some(p.row()),
+        }
+    }
+
+    pub(super) fn by(&self) -> By {
+        match self {
+            Order::Menu => By::Menu,
+            Order::Credits(_) => By::Credits,
+            Order::Plan(_) => By::Plan,
+        }
+    }
 }
 
 impl CodexPlugin {

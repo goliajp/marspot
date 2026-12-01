@@ -27,6 +27,7 @@ use crate::observe::{Observation, Session};
 use crate::plugins::claudecode::with_helpers::HelperRoles;
 use crate::plugins::pidtree::ProcId;
 use crate::plugins::switch_guard::Gate;
+use marspot_agent::switch::rules::Permit;
 use crate::plugins::{LogLevel, PluginHost, handoff};
 use marspot::shell_proto::BusyWhy;
 
@@ -241,13 +242,11 @@ impl GeminiPlugin {
                     continue;
                 }
                 let gate = match self.permit(host, m.sid, m.from) {
-                    Some(permit) => self.guard.count(host, m.sid, &permit, (m.from, m.to), true),
+                    Some(permit) => self.guard.count(host, m.sid, permit, (m.from, m.to), true),
                     None => Gate::Off,
                 };
-                if gate != Gate::Go {
-                    continue;
-                }
-                if self.make_move(host, &m, &homes) {
+                let Gate::Go(permit) = gate else { continue };
+                if self.make_move(host, &m, &homes, permit) {
                     self.alloc.moved_at.insert(m.sid, Instant::now());
                     if let Some(core) = self.alloc.core.as_mut() {
                         core.moved(now, &m, &mut log);
@@ -270,8 +269,9 @@ impl GeminiPlugin {
         }
     }
 
-    /// Resume the session in the target home, or hand it over there.
-    fn make_move(&mut self, host: &dyn PluginHost, m: &Move, homes: &[(u8, PathBuf)]) -> bool {
+    /// Resume the session in the target home, or hand it over there,
+    /// with the switch rules' leave.
+    fn make_move(&mut self, host: &dyn PluginHost, m: &Move, homes: &[(u8, PathBuf)], _leave: Permit) -> bool {
         let (Some(pane), Some((_, dir))) = (self.panes.get(&m.sid).cloned(), homes.iter().find(|(n, _)| *n == m.to)) else { return false };
         host.log(LogLevel::Info, "gemini.alloc.move", &format!("sid={} P{} → P{} ({})", m.sid, m.from, m.to, if m.resume { "resume" } else { "handoff" }));
         if !m.resume {

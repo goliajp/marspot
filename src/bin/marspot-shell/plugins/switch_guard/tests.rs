@@ -149,7 +149,7 @@ fn a_person_moving_the_pane_cancels_its_count() {
     g.screen = |_| None;
     let mut p = g.person(11, false, None);
     let permit = g.judge(&host, 11, Row::D1, Some(2), &mut p).unwrap();
-    assert_eq!(g.count(&host, 11, &permit, (2, 3), true), super::Gate::Wait, "the count starts");
+    assert_eq!(g.count(&host, 11, permit, (2, 3), true), super::Gate::Wait, "the count starts");
     assert_eq!(g.running_row(11), Some(Row::D1));
     g.picked(&host, 11, 3);
     assert_eq!(g.running_row(11), None);

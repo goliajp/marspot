@@ -9,7 +9,7 @@
 //! and shown on the pane's badge (`countdown_late`).
 
 use marspot::shell_proto::{CancelBy, CountdownEnd};
-use marspot_agent::switch::rules::Row;
+use marspot_agent::switch::rules::{Permit, Row};
 
 use super::allocation_events::Event;
 use super::countdown::{Running, Step, SECS};
@@ -22,8 +22,8 @@ pub(super) const FILE: &str = "switch_retry.tsv";
 /// What a path does about its move on this pass.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Gate {
-    /// The count ran out: move now.
-    Go,
+    /// The count ran out and the table, read again, lets it go: move now.
+    Go(Permit),
     /// The count runs: not yet.
     Wait,
     /// A cancel holds the move: call off what was announced.
@@ -47,14 +47,15 @@ impl ClaudecodePlugin {
     }
 
     /// The move of pane `sid` by `row`, from `from` to `to`, after its
-    /// countdown.  With `may_end` false the count may start but does not
-    /// end: the path is not ready to move yet.
+    /// countdown, with the table's leave read again as it goes.  With
+    /// `may_end` false the count may start but does not end: the path is
+    /// not ready to move yet.
     pub(super) fn counted_down(&mut self, host: &dyn PluginHost, sid: u64, row: Row, (from, to): (u8, u8), may_end: bool) -> Gate {
         if self.countdown_blocked(host, sid, row) {
             return Gate::Off;
         }
         if !super::countdown::counting() {
-            return if may_end { Gate::Go } else { Gate::Wait };
+            return if may_end { self.go(host, sid, row, from) } else { Gate::Wait };
         }
         let typed = crate::plugins::cold_restore::hub_last_typed_ms(sid);
         match self.rules.counts.ask(sid, row, (from, to), now_ms(), typed, may_end) {
@@ -78,9 +79,13 @@ impl ClaudecodePlugin {
                 wire::declare(sid, CountdownDecl::End(CountdownEnd::Done));
                 let line = format!("sid={sid} row={} from=P{from} to=P{to} pushed_s={}", row.id(), r.pushed_s());
                 host.log(LogLevel::Info, "svc.switch.countdown.done", &line);
-                Gate::Go
+                self.go(host, sid, row, from)
             }
         }
+    }
+
+    fn go(&mut self, host: &dyn PluginHost, sid: u64, row: Row, from: u8) -> Gate {
+        self.permit_now(host, sid, row, from).map_or(Gate::Off, Gate::Go)
     }
 
     /// The count over `sid` is taken back for `why`, if one runs.

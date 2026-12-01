@@ -325,7 +325,7 @@ impl Plugin for KimiPlugin {
             handoff::Pick::Profile(n) => (handoff::Agent::Kimi, n),
             handoff::Pick::HandOff(to, n) => (to, n),
         };
-        if self.hand_off(host, shelld_session_id, &pane, to, n) && to == handoff::Agent::Kimi {
+        if self.hand_off(host, shelld_session_id, &pane, (to, n), marspot_agent::switch::rules::Leave::Asked) && to == handoff::Agent::Kimi {
             self.guard.picked(host, shelld_session_id, n);
         }
     }

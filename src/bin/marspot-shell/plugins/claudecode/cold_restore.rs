@@ -156,7 +156,10 @@ impl ClaudecodePlugin {
     }
 
     fn start_cold_restore(&mut self, host: &dyn PluginHost, result: &ScanResult, row: &LastBound, shell: pidtree::ProcId) {
-        let (profile, why) = self.cold_account(host, result, row);
+        let (profile, why) = match self.cold_account(host, result, row) {
+            ColdTo::Same(why) => (row.profile, why),
+            ColdTo::Moved(to, why, _permit) => (to, why),
+        };
         let config_dir = if profile == row.profile {
             row.config_dir.clone()
         } else {
@@ -189,24 +192,24 @@ impl ClaudecodePlugin {
     /// The account a restore goes to: the one the session ran on, unless
     /// the usage feed says it cannot take it and the allocator names
     /// another.
-    fn cold_account(&mut self, host: &dyn PluginHost, result: &ScanResult, row: &LastBound) -> (u8, &'static str) {
+    fn cold_account(&mut self, host: &dyn PluginHost, result: &ScanResult, row: &LastBound) -> ColdTo {
         let Some(usage) = result.usage.as_ref().filter(|_| row.profile != 0) else {
-            return (row.profile, "the account it ran on");
+            return ColdTo::Same("the account it ran on");
         };
         let profiles: Vec<u8> = result.profiles.iter().map(|(n, _)| *n).collect();
         let email = |p: u8| result.profiles.iter().find(|(n, _)| *n == p).and_then(|(_, e)| e.clone());
         let rooms = quota::rooms_for(&profiles, &usage.accounts, email, rooms::unix_now());
         let model = row.choice.model.as_deref();
         if !rooms.iter().any(|(p, r)| *p == row.profile && r.refused_for(model)) {
-            return (row.profile, "the account it ran on");
+            return ColdTo::Same("the account it ran on");
         }
-        if self.cold_move_held(host, row.sid, row.profile) {
-            return (row.profile, "the account it was placed on by hand");
-        }
+        let Some(permit) = self.cold_move_permit(host, row.sid, row.profile) else {
+            return ColdTo::Same("the account it was placed on by hand");
+        };
         let class = allocation_view::class_of_judged(model);
         match self.view_for(result).must_move(&rooms, row.sid, row.profile, class).0 {
-            quota::Move::To(to) => (to, "the account it ran on cannot take it"),
-            quota::Move::Hold(why) => (row.profile, why),
+            quota::Move::To(to) => ColdTo::Moved(to, "the account it ran on cannot take it", permit),
+            quota::Move::Hold(why) => ColdTo::Same(why),
         }
     }
 
@@ -223,6 +226,13 @@ impl ClaudecodePlugin {
             self.persist_last_bound(host);
         }
     }
+}
+
+/// Where a restore goes: the account it ran on, or another one the
+/// switch rules let it go to.
+enum ColdTo {
+    Same(&'static str),
+    Moved(u8, &'static str, marspot_agent::switch::rules::Permit),
 }
 
 /// The model and effort a restore starts on: the row's, else the

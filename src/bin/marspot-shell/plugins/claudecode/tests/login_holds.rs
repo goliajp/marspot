@@ -112,10 +112,9 @@ fn a_pane_whose_screen_shows_a_login_is_not_moved_until_it_is_gone() {
     assert_eq!(lines(&host, sid, "svc.switch.rule", "row=A1 col=P4a verdict=hold why=logging_in"), 1);
     assert_eq!(lines(&host, sid, "quota.moving.told", ""), 0);
 
-    // an automatic move started on its own way is not made either
-    let meta = plugin.last_meta[&sid].clone();
-    let choice = CliChoice { model: Some("claude-opus-5-5".into()), effort: Some("high".into()) };
-    assert!(!plugin.start_profile_cycle_to(&host, sid, meta, 2, None, choice, marspot::shell_proto::BusyWhy::AccountMoved));
+    // an automatic move about to start on its own way gets no leave to
+    assert!(plugin.permit_now(&host, sid, marspot_agent::switch::rules::Row::A6, 1).is_none());
+    assert_eq!(lines(&host, sid, "svc.switch.rule", "row=A6 col=P4a verdict=hold why=logging_in"), 1);
     assert!(host.submitted.lock().unwrap().is_empty());
 
     SHOWS_LOGIN.store(false, Ordering::Relaxed);
@@ -182,5 +181,5 @@ fn a_login_ends_though_its_pane_is_no_longer_judged() {
     unbound.new_meta.remove(&sid);
     sweep_after_notice(&mut plugin, &host, &mut unbound);
     assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=0"), 1, "{:?}", host.logged.lock().unwrap());
-    assert!(!plugin.logging_in_now(&host, sid, 1), "no longer logging in");
+    assert!(plugin.logging_in_now(&host, sid, 1).is_none(), "no longer logging in");
 }

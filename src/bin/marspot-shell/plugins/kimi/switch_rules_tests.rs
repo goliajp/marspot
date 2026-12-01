@@ -42,22 +42,22 @@ fn a_kimi_started_by_hand_or_switched_from_the_menu_is_not_moved() {
     let host = Host::default();
     let mut k = plugin(Status::Idle);
     k.guard.saw(&host, SID, KIMI, Some(1), Some("shell".into()), Some(false));
-    assert!(!k.may_go(&host, SID, Row::D1, (1, 2)) && !k.may_go(&host, SID, Row::D2, (1, 2)));
+    assert!(k.may_go(&host, SID, Row::D1, (1, 2)).is_none() && k.may_go(&host, SID, Row::D2, (1, 2)).is_none());
     assert!(rule(&host, "agent=kimi row=D1 col=P1 verdict=hold why=started_by_hand"));
     let mut k = plugin(Status::Idle);
     k.guard.picked(&host, SID, 1);
-    assert!(!k.may_go(&host, SID, Row::D1, (1, 2)));
+    assert!(k.may_go(&host, SID, Row::D1, (1, 2)).is_none());
     assert!(rule(&host, "row=D1 col=P2 verdict=hold why=picked"));
-    assert!(plugin(Status::Idle).may_go(&host, SID, Row::D1, (1, 2)), "a pane nobody placed");
+    assert!(plugin(Status::Idle).may_go(&host, SID, Row::D1, (1, 2)).is_some(), "a pane nobody placed");
 }
 
 #[test]
 fn a_running_turn_holds_a_resting_move_only() {
     let host = Host::default();
     let mut k = plugin(Status::Busy);
-    assert!(!k.may_go(&host, SID, Row::D2, (1, 2)));
+    assert!(k.may_go(&host, SID, Row::D2, (1, 2)).is_none());
     assert!(rule(&host, "row=D2 col=P3 verdict=hold why=at_work"));
-    assert!(k.may_go(&host, SID, Row::D1, (1, 2)), "the spent account's move counts down when counting");
+    assert!(k.may_go(&host, SID, Row::D1, (1, 2)).is_some(), "the spent account's move counts down when counting");
     assert!(rule(&host, "row=D1 col=P3 verdict=countdown"));
 }
 
@@ -66,6 +66,6 @@ fn a_kimi_move_counts_down_first() {
     crate::plugins::claudecode::countdown::count_in_this_test();
     let host = Host::default();
     let mut k = plugin(Status::Idle);
-    assert!(!k.may_go(&host, SID, Row::D1, (1, 2)), "not before the count ran out");
+    assert!(k.may_go(&host, SID, Row::D1, (1, 2)).is_none(), "not before the count ran out");
     assert_eq!(k.guard.running_row(SID), Some(Row::D1));
 }

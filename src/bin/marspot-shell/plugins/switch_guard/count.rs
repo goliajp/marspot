@@ -17,8 +17,8 @@ use crate::plugins::{LogLevel, PluginHost};
 /// What a path does about its move on this pass.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Gate {
-    /// Move now.
-    Go,
+    /// Move now, with the table's leave.
+    Go(Permit),
     /// Not yet: a count runs, or the path is not ready.
     Wait,
     /// A cancel holds the move.
@@ -33,7 +33,7 @@ impl Guard {
     /// The move `permit` lets go, of pane `sid` from `from` to `to`,
     /// after its countdown when it has one.  With `may_end` false the
     /// count may start but does not end: the path is not ready yet.
-    pub(crate) fn count(&mut self, host: &dyn PluginHost, sid: u64, permit: &Permit, (from, to): (u8, u8), may_end: bool) -> Gate {
+    pub(crate) fn count(&mut self, host: &dyn PluginHost, sid: u64, permit: Permit, (from, to): (u8, u8), may_end: bool) -> Gate {
         let row = permit.row();
         let (blocked, judged) = self.counts.blocked(sid, row, unix_now());
         if let Some(n) = judged {
@@ -43,7 +43,7 @@ impl Guard {
             return Gate::Off;
         }
         if !permit.countdown() || !countdown::counting() {
-            return if may_end { Gate::Go } else { Gate::Wait };
+            return if may_end { Gate::Go(permit) } else { Gate::Wait };
         }
         let typed = crate::plugins::cold_restore::hub_last_typed_ms(sid);
         match self.counts.ask(sid, row, (from, to), now_ms(), typed, may_end) {
@@ -67,7 +67,7 @@ impl Guard {
                 wire::declare(sid, CountdownDecl::End(CountdownEnd::Done));
                 let line = format!("sid={sid} row={} from=P{from} to=P{to} pushed_s={}", row.id(), r.pushed_s());
                 host.log(LogLevel::Info, "svc.switch.countdown.done", &line);
-                Gate::Go
+                Gate::Go(permit)
             }
         }
     }

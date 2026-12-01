@@ -1,6 +1,8 @@
 //! Handing a kimi pane's conversation to another agent, or to another
 //! kimi account.
 
+use marspot_agent::switch::rules::Leave;
+
 use super::{KimiPlugin, PaneKimi};
 use crate::plugins::{handoff, LogLevel, PluginHost};
 
@@ -17,8 +19,9 @@ impl KimiPlugin {
     /// Only with the session in hand.  A kimi that was never given a
     /// prompt has no conversation to carry, and stopping it to start
     /// another with an empty handoff would not be what the row said.
-    /// Whether the hand-off was put in the pane's queue.
-    pub(super) fn hand_off(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneKimi, to: handoff::Agent, n: u8) -> bool {
+    /// `leave`: the person's ask, or the switch rules' leave for a move
+    /// nobody asked for.  Whether the hand-off was put in the pane's queue.
+    pub(super) fn hand_off(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneKimi, (to, n): (handoff::Agent, u8), _leave: Leave) -> bool {
         let Some(session) = pane.session.clone() else {
             host.log(LogLevel::Warn, "handoff.no_session", &format!("pane {sid}: kimi has no session yet"));
             return false;

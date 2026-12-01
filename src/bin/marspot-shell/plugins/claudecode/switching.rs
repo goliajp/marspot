@@ -5,7 +5,7 @@ use super::*;
 use super::fable_need::Judged;
 use super::countdown_glue::Gate;
 use marspot_agent::sched::level2::exec::NOTICE_S;
-use marspot_agent::switch::rules::Row;
+use marspot_agent::switch::rules::{Leave, Row};
 
 /// The countdown's seconds, on the notice's clock.
 const COUNT_S: i64 = super::countdown::SECS as i64;
@@ -274,10 +274,10 @@ impl ClaudecodePlugin {
             refused_timed::Go::Told if counts && counting => self.counted_down(host, sid, row, (from, target), false),
             refused_timed::Go::Told => Gate::Wait,
             refused_timed::Go::Now if counts => self.counted_down(host, sid, row, (from, target), true),
-            refused_timed::Go::Now => Gate::Go,
+            refused_timed::Go::Now => self.permit_now(host, sid, row, from).map_or(Gate::Off, Gate::Go),
         };
-        match gate {
-            Gate::Go => {}
+        let permit = match gate {
+            Gate::Go(permit) => permit,
             Gate::Off => {
                 refused_timed::held(host, self.stranded.entry(sid).or_default(), sid, &meta, "cancelled");
                 return;
@@ -288,9 +288,9 @@ impl ClaudecodePlugin {
                 if !helper { view.placed(sid, target) }
                 return;
             }
-        }
+        };
         let (word, told_fable) = self.refused_move_word(host, sid, from, target, result, &judged);
-        if !self.start_profile_cycle_to(host, sid, meta.clone(), target, Some(word), choice, marspot::shell_proto::BusyWhy::AccountOut) {
+        if !self.start_profile_cycle_to(host, sid, meta.clone(), target, Some(word), choice, Leave::Unasked(permit)) {
             refused_timed::failed(host, self.stranded.entry(sid).or_default(), sid, &meta);
             return;
         }

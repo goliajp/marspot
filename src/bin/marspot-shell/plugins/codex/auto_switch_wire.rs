@@ -21,7 +21,8 @@ use marspot::settings::AgentAllocation;
 use super::CodexPlugin;
 use super::auto_switch::{Checks, Peer, Want, decide, local, locks_shared, record, record_failed};
 use super::stop_paying::COOL_DOWN;
-use super::switch::{By, held_word, movable_argv};
+use super::switch::{held_word, movable_argv};
+use super::switch_rules::Order;
 use super::switch_rules::plan_row;
 use crate::plugins::switch_guard::Gate;
 use crate::plugins::peerbus::moving::{self, Ask};
@@ -158,18 +159,17 @@ impl CodexPlugin {
         if local(&c).is_some() {
             return settle(self.auto.pending.get_mut(&sid)?, mode, c, now);
         }
-        let gate = match self.permit(host, sid, plan_row(w.why), w.from) {
-            None => Gate::Off,
-            Some(_) if mode != AgentAllocation::Live => Gate::Go,
-            Some(permit) => self.guard.count(host, sid, &permit, (w.from, w.to), true),
-        };
-        if gate != Gate::Go {
-            let p = self.auto.pending.get_mut(&sid)?;
-            p.stage = Stage::Due(if gate == Gate::Wait { now } else { now + RECHECK_S });
+        let Some(permit) = self.permit(host, sid, plan_row(w.why), w.from) else {
+            self.auto.pending.get_mut(&sid)?.stage = Stage::Due(now + RECHECK_S);
             return None;
-        }
+        };
         let asked = match (mode, to) {
-            (AgentAllocation::Live, Some(to)) => self.begin_switch(sid, codex, w.to, to, By::Plan).then_some(Stage::Begun(now)),
+            (AgentAllocation::Live, Some(to)) => match self.guard.count(host, sid, permit, (w.from, w.to), true) {
+                Gate::Go(permit) => self.begin_switch(sid, codex, w.to, to, Order::Plan(permit)).then_some(Stage::Begun(now)),
+                // looked at again on the next tick while the count runs
+                Gate::Wait => Some(Stage::Due(now)),
+                Gate::Off => None,
+            },
             (AgentAllocation::DryRun, Some(_)) => moving::ask(Ask::Probe { sid, codex }).then_some(Stage::Probing(now)),
             _ => None,
         };

@@ -58,12 +58,13 @@ impl KimiPlugin {
         self.guard.judge(host, sid, row, Some(from), &mut p)
     }
 
-    /// Whether the move of pane `sid` by `row` from `from` to `to` goes
-    /// now: the table lets it, and its countdown ran out.
-    pub(super) fn may_go(&mut self, host: &dyn PluginHost, sid: u64, row: Row, (from, to): (u8, u8)) -> bool {
-        match self.permit(host, sid, row, from) {
-            Some(permit) => self.guard.count(host, sid, &permit, (from, to), true) == Gate::Go,
-            None => false,
+    /// The table's leave for the move of pane `sid` by `row` from `from`
+    /// to `to`, once its countdown ran out; none while it holds or counts.
+    pub(super) fn may_go(&mut self, host: &dyn PluginHost, sid: u64, row: Row, (from, to): (u8, u8)) -> Option<Permit> {
+        let permit = self.permit(host, sid, row, from)?;
+        match self.guard.count(host, sid, permit, (from, to), true) {
+            Gate::Go(permit) => Some(permit),
+            Gate::Wait | Gate::Off => None,
         }
     }
 
