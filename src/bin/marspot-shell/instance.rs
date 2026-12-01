@@ -214,41 +214,73 @@ pub(crate) fn hold_or_exit() {
     if heir && crate::identity::asked_from_inside() {
         crate::identity::take_coalition_or_exit();
     }
-    match take(&path, &front::socket_path(), heir) {
-        Ok(None) => {}
-        // started by a session to answer for it: another shell does
-        Ok(Some(holder)) if heir || crate::resident::asked() => {
-            lx_event!(
-                "SHELL_NOT_NEEDED",
-                "started to answer for the sessions, and a shell already does; exiting",
-                holder_pid = holder.unwrap_or(0)
-            );
-            std::process::exit(0);
-        }
-        Ok(Some(holder)) => {
-            lx_event!(
-                "SHELL_ALREADY_RUNNING",
-                "this state dir already has a shell; asked it to come forward and exiting",
-                holder_pid = holder.unwrap_or(0)
-            );
-            // a holder binds the socket as it takes the lock: one still
-            // starting reads this when it gets there
-            let asked = marspot_term::uds_path::connect(front::socket_path())
-                .and_then(|mut s| s.write_all(front::request(std::process::id(), std::env::vars()).as_bytes()));
-            if let Err(e) = asked {
-                marspot::lx_warn!("shell.front.ask_failed", &format!("{e}"), holder_pid = holder.unwrap_or(0));
+    let deadline = std::time::Instant::now() + LEAVING_PATIENCE;
+    let mut leaving_said = false;
+    loop {
+        match take(&path, &front::socket_path(), heir) {
+            Ok(None) => return,
+            // started by a session to answer for it: another shell does
+            Ok(Some(holder)) if heir || crate::resident::asked() => {
+                lx_event!(
+                    "SHELL_NOT_NEEDED",
+                    "started to answer for the sessions, and a shell already does; exiting",
+                    holder_pid = holder.unwrap_or(0)
+                );
+                std::process::exit(0);
             }
-            // this launch is the one the system just let come forward;
-            // pass that on by name as well
-            if let Some(app) = holder
-                .and_then(|pid| NSRunningApplication::runningApplicationWithProcessIdentifier(pid as libc::pid_t))
-            {
-                app.activateWithOptions(NSApplicationActivationOptions::empty());
-            }
-            std::process::exit(0);
+            Ok(Some(holder)) => match ask() {
+                Ok(()) => stand_aside(holder, None),
+                // a holder binds the socket before it names itself in the
+                // lock file, so one that cannot be asked is on its way
+                // out: the lock is free once it is gone, and this launch,
+                // or the shell a session starts for its sessions, takes it
+                Err(e) if std::time::Instant::now() < deadline => {
+                    if !leaving_said {
+                        leaving_said = true;
+                        lx_event!(
+                            "SHELL_HOLDER_LEAVING",
+                            "the shell that holds the lock cannot be asked; waiting for it to let go",
+                            holder_pid = holder.unwrap_or(0),
+                            err = e
+                        );
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(e) => stand_aside(holder, Some(e)),
+            },
+            Err(e) => panic!("cannot take the instance lock at {}: {e}", path.display()),
         }
-        Err(e) => panic!("cannot take the instance lock at {}: {e}", path.display()),
     }
+}
+
+/// How long a launch waits for a shell that holds the lock and cannot
+/// be asked to come forward to let go of it.
+const LEAVING_PATIENCE: Duration = Duration::from_secs(5);
+
+/// Ask the holder to come forward through its front socket.
+fn ask() -> io::Result<()> {
+    let mut stream = marspot_term::uds_path::connect(front::socket_path())?;
+    stream.write_all(front::request(std::process::id(), std::env::vars()).as_bytes())
+}
+
+/// Leave the app to the holder and exit.
+fn stand_aside(holder: Option<u32>, unasked: Option<io::Error>) -> ! {
+    match unasked {
+        None => lx_event!(
+            "SHELL_ALREADY_RUNNING",
+            "this state dir already has a shell; asked it to come forward and exiting",
+            holder_pid = holder.unwrap_or(0)
+        ),
+        Some(e) => marspot::lx_warn!("shell.front.ask_failed", &format!("{e}"), holder_pid = holder.unwrap_or(0)),
+    }
+    // this launch is the one the system just let come forward; pass
+    // that on by name as well
+    if let Some(app) =
+        holder.and_then(|pid| NSRunningApplication::runningApplicationWithProcessIdentifier(pid as libc::pid_t))
+    {
+        app.activateWithOptions(NSApplicationActivationOptions::empty());
+    }
+    std::process::exit(0)
 }
 
 #[cfg(test)]

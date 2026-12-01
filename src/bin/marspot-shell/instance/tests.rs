@@ -74,6 +74,19 @@ fn helper_process() {
         "carry-identity" => carry(&path, ExecKind::ShellIdentity),
         "carried" => carried(&path),
         "claim" => claim_then_serve(&path),
+        // hold the lock with no front socket, as a shell on its way
+        // out does, then go
+        "hold-then-leave" => {
+            let Claim::Ours(_file) = claim(&path).unwrap() else { panic!("not free") };
+            println!("holding={}", std::process::id());
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        // start as a launch of the app does
+        "launch" => {
+            hold_or_exit();
+            println!("launched={}", std::process::id());
+            std::thread::sleep(Duration::from_secs(60));
+        }
         "after-exec" => {
             let Claim::Ours(_file) = claim(&path).unwrap() else { panic!("lost it across exec") };
             println!("held-again={}", std::process::id());
@@ -208,6 +221,30 @@ fn a_launch_that_reads_the_holders_pid_finds_the_socket_bound() {
         assert!(named, "round {round}: the holder never named itself");
         assert!(asked.is_ok(), "round {round}: the pid was readable before the socket was bound: {asked:?}");
     }
+}
+
+/// A launch that finds the lock held by a shell on its way out, its
+/// front socket already gone, waits for the lock and becomes the app
+/// instead of exiting with its request lost.
+#[test]
+fn a_launch_while_the_shell_leaves_takes_the_lock_when_it_goes() {
+    let path = scratch("leaving");
+    let mut holder = helper("hold-then-leave", &path);
+    said(&mut holder, "holding=");
+    let mut launch = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "instance::tests::helper_process", "--nocapture"])
+        .env("MARSPOT_LOCK_ROLE", "launch")
+        .env("MARSPOT_LOCK_PATH", &path)
+        .env("MARSPOT_STATE_DIR", path.parent().unwrap())
+        .env_remove(marspot_term::owner::HEIR_ENV)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let launched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| said(&mut launch, "launched=")));
+    holder.wait().unwrap();
+    let _ = launch.kill();
+    launch.wait().unwrap();
+    assert_eq!(launched.ok(), Some(launch.id()), "the launch stood aside for a shell that was leaving");
 }
 
 #[test]
