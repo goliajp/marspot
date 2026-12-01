@@ -31,7 +31,7 @@
 //! is idle — all of that stays with the plugin that has an opinion.
 
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::plugins::{EndReason, KeyHandling, LogLevel, PaneSession, PaneSessionHost};
 use marspot_proc::{self as pidtree, ProcId, SignalError};
@@ -107,11 +107,10 @@ pub trait OpEnv: Send {
     fn watch_exit(&self, _id: ProcId) -> Option<exit_watch::ExitWatch> {
         None
     }
-}
-
-/// Is `needle` anywhere in `haystack`?
-fn contains(haystack: &[u8], needle: &[u8]) -> bool {
-    haystack.windows(needle.len()).any(|w| w == needle)
+    /// The monotonic clock bounds are kept on: neither a sleep nor a wall clock step moves it.
+    fn instant(&self) -> Instant {
+        Instant::now()
+    }
 }
 
 /// What one step of a script does.
@@ -1613,7 +1612,7 @@ pub use typing::{Origin, PtyIo, Typed};
 pub use real_env::RealEnv;
 mod after_typed;
 mod composer_line;
-use composer_line::{delivered_not_typed, line_is_still_in_the_composer, submit_needle};
+use composer_line::{contains, delivered_not_typed, line_is_still_in_the_composer, submit_needle};
 mod untouched;
 pub use after_typed::AfterTyped;
 mod service;

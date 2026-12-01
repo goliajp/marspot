@@ -11,13 +11,16 @@
 //! Every stretch has a bound worked out from the deadlines of the steps
 //! left in it.  Past it the run ends as timed out, here, and the core
 //! lets go on its own a little later still, so neither a step without a
-//! deadline nor a shell that died mid-run leaves a pane locked.
+//! deadline nor a shell that died mid-run leaves a pane locked.  The
+//! bound is kept on the monotonic clock: a machine asleep for an hour,
+//! or a wall clock set back, neither ends a run nor lengthens its lock.
+//! The wall clock only stamps when the stretch began, for the card.
 //!
 //! What the card says (what, why, which steps) is the caller's, given
 //! with [`PtyOp::card`]; a run without one shows as plain work.  Each
 //! step the card lists starts at the run's step of the label it names.
 
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use marspot::shell_proto::{BusyEnd, BusyStep, BusyStepKind, BusyVerb, BusyWhy, PaneBusy, PaneFree};
 
@@ -162,7 +165,10 @@ pub(super) const CORE_SLACK: Duration = Duration::from_secs(5);
 
 /// The run's lock while a stretch of work holds it.
 pub(super) struct Held {
-    since: SystemTime,
+    /// When the stretch began, monotonic: its bound is kept on this.
+    since: Instant,
+    /// The same moment by the wall clock, for the core's card only.
+    started: SystemTime,
     bound: Duration,
     /// The step the stretch ends at; a run past it was woken between
     /// two ticks and is in a stretch of its own.
@@ -185,7 +191,7 @@ impl OpRunner {
         card.steps.iter().rposition(|s| start(s).is_some_and(|i| i <= at)).unwrap_or(0) as u8
     }
 
-    fn busy_of(&self, since: SystemTime, bound: Duration, current: u8) -> PaneBusy {
+    fn busy_of(&self, started: SystemTime, bound: Duration, current: u8) -> PaneBusy {
         let default = Card::new(BusyVerb::Working);
         let card = self.op.card.as_ref().unwrap_or(&default);
         PaneBusy {
@@ -198,7 +204,7 @@ impl OpRunner {
             dir: card.dir.clone(),
             steps: card.steps.iter().map(|s| BusyStep { kind: s.kind, arg: s.arg.clone() }).collect(),
             current,
-            started_ms: now_ms(since),
+            started_ms: now_ms(started),
             bound_ms: (bound + CORE_SLACK).as_millis().min(u32::MAX as u128) as u32,
         }
     }
@@ -214,14 +220,14 @@ impl OpRunner {
             }
             return false;
         }
-        let now = self.env.now();
+        let now = self.env.instant();
         let at = self.at;
         let held = match self.held.as_mut().filter(|h| at <= h.end) {
             Some(h) => h,
-            None => self.held.insert(Held { since: now, bound: stretch_bound(&self.op, at), end: stretch_end(&self.op, at), told: None }),
+            None => self.held.insert(Held { since: now, started: self.env.now(), bound: stretch_bound(&self.op, at), end: stretch_end(&self.op, at), told: None }),
         };
-        let (since, bound, told) = (held.since, held.bound, held.told);
-        if now.duration_since(since).unwrap_or_default() >= bound {
+        let (since, started, bound, told) = (held.since, held.started, held.bound, held.told);
+        if now.saturating_duration_since(since) >= bound {
             let label = self.op.steps.get(self.at).map_or("end", |s| s.label);
             let said = format!("pane {} ran past {bound:?} at {label}", host.shelld_session_id());
             host.log(LogLevel::Warn, &format!("{}.over_bound", self.op.name), &said);
@@ -231,7 +237,7 @@ impl OpRunner {
         }
         let current = self.card_step(self.at);
         if told != Some(current) {
-            let busy = self.busy_of(since, bound, current);
+            let busy = self.busy_of(started, bound, current);
             if let Some(h) = self.held.as_mut() {
                 h.told = Some(current);
             }

@@ -7,7 +7,7 @@ use std::time::Duration;
 use marspot::shell_proto::{BusyEnd, BusyStepKind, BusyVerb, BusyWhy};
 
 use super::super::busy::{self, BusyDecl};
-use super::super::tests::{run, setup};
+use super::super::tests::{run, setup, step_wall};
 use super::super::{EndReason, OpRunner, PaneSession, PtyOp, Step};
 use super::*;
 
@@ -162,4 +162,30 @@ fn a_card_step_done_before_the_run_is_ticked_and_the_first_of_the_run_is_running
         seen.extend(told().into_iter().filter_map(|d| if let BusyDecl::Busy(b) = d { Some(b.current) } else { None }));
     }
     assert_eq!(seen, [1, 2], "the second run step is still the first card step's");
+}
+
+#[test]
+fn a_sleep_or_a_wall_clock_set_back_neither_ends_the_run_nor_lengthens_its_lock() {
+    let (state, env, host) = setup();
+    let endless = Step { timeout: None, ..Step::await_process(42, |_| false) };
+    let mut r = OpRunner::new(PtyOp::new("test.asleep").step(endless.clone()), env);
+    run(&mut r, &host, &state, 1_000);
+    // an hour asleep: the wall clock jumps, the monotonic one does not
+    step_wall(&state, 3_600_000);
+    run(&mut r, &host, &state, 1_000);
+    assert!(r.finished.is_none(), "waking did not end the run");
+    run(&mut r, &host, &state, 70_000);
+    r.on_end(&host, EndReason::PluginRequested);
+    assert_eq!(ends(&told()), [BusyEnd::OverBound], "it ended at its bound, counted while awake");
+
+    let (state, env, host) = setup();
+    step_wall(&state, 7_200_000);
+    let mut r = OpRunner::new(PtyOp::new("test.set_back").step(endless), env);
+    run(&mut r, &host, &state, 1_000);
+    let started = told().iter().find_map(|d| if let BusyDecl::Busy(b) = d { Some(b.started_ms) } else { None });
+    assert!(started.is_some_and(|s| s >= 7_200_000), "the card's start is the wall clock's: {started:?}");
+    step_wall(&state, -3_600_000);
+    run(&mut r, &host, &state, 70_000);
+    r.on_end(&host, EndReason::PluginRequested);
+    assert_eq!(ends(&told()), [BusyEnd::OverBound], "a wall clock set back an hour kept it no longer");
 }
