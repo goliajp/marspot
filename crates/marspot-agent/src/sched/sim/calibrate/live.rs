@@ -131,11 +131,12 @@ fn class_word(w: &str) -> Class {
     if w == "fable" { Class::Restricted } else { Class::Plain }
 }
 
-/// When each pane was told it reached a limit (`refused` lines),
+/// When each pane was told it reached a limit (`refused` lines, and
+/// `marked` ones: a pane refused Fable is marked as needing it),
 /// simulated seconds, ascending.
 pub fn refusals(events: &str, agent: &str, origin: i64) -> BTreeMap<u64, Vec<i64>> {
     let mut out: BTreeMap<u64, Vec<i64>> = BTreeMap::new();
-    for l in lines(events, agent).filter(|l| l.kind == "refused") {
+    for l in lines(events, agent).filter(|l| matches!(l.kind, "refused" | "marked")) {
         let at = get(l.detail, "at").and_then(|v| v.parse::<i64>().ok()).unwrap_or(l.at);
         out.entry(l.sid).or_default().push(at - origin);
     }
