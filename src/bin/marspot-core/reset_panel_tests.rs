@@ -7,7 +7,7 @@ const NOW: i64 = 1_795_740_000;
 
 fn account(agent: &str, kinds: &[&str], observed_at: i64) -> AccountResets {
     let grants = kinds.iter().map(|k| Grant { kind: k.to_string(), left: Some(1), total: Some(1), ends_at: Some(NOW + 86_400), ..Grant::default() }).collect();
-    AccountResets { agent: agent.into(), profile: 2, name: format!("{agent} 2"), resets: Resets { grants, ..Resets::none(observed_at, "devops_feed") } }
+    AccountResets { agent: agent.into(), profile: 2, name: format!("{agent} 2"), resets: Resets { grants, ..Resets::none(observed_at, "app_server") } }
 }
 
 fn modal(claims: Vec<Claimed>) -> CcUsageModalState {

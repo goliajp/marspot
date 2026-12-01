@@ -1,8 +1,7 @@
 //! The stored rate-limit resets of each agent account, as last read.
 //!
 //! The shell's usage collector writes them to `usage/resets.json`
-//! under the state root, one `resets` block per account in the shape
-//! devops reads; the accounts panel and the allocation read them back
+//! under the state root, one `resets` block per account; the accounts panel and the allocation read them back
 //! from there.  The file is a derivation: the readings themselves are
 //! appended to `usage/resets/<date>.tsv` as facts, and the last row of
 //! each account there gives the same block again.
@@ -79,7 +78,7 @@ pub struct Grant {
 pub struct Resets {
     /// Unix seconds.
     pub observed_at: i64,
-    /// `app_server`, `usage_api`, `limit_reset_screen` or `devops_feed`.
+    /// `app_server`, `usage_api`, `limit_reset_screen` or `none`.
     pub source: String,
     pub outcome: Outcome,
     pub eligible: Option<bool>,
@@ -123,7 +122,7 @@ impl Resets {
         Resets { observed_at: other.observed_at, ..self.clone() } == *other
     }
 
-    /// The block devops reads; `who` is `<agent>:<profile>`.
+    /// The block `resets.json` holds; `who` is `<agent>:<profile>`.
     pub fn to_value(&self, who: &str) -> Value {
         let grants: Vec<Value> = self.grants.iter().enumerate().map(|(i, g)| grant_value(g, &format!("{who}:g{}", i + 1))).collect();
         let next = self.grants.iter().position(|g| g.is_next).map_or(Value::Null, |i| format!("{who}:g{}", i + 1).into());
@@ -142,18 +141,21 @@ impl Resets {
         ])
     }
 
-    /// A block as [`Resets::to_value`] writes it, or as devops writes it
-    /// in its own feed; `None` when it is not one.  A block of source
-    /// `not_read` says nobody looked, not that there are none: `None` too.
+    /// A block as [`Resets::to_value`] writes it; `None` when it is not
+    /// one.  A block of source `not_read` says nobody looked, not that
+    /// there are none: `None` too.  So is one an earlier version took
+    /// from another program's feed (`devops_feed`, `web_usage`): only
+    /// what marspot read itself is a reading.
     pub fn from_value(v: &Value) -> Option<Resets> {
-        if v.str_at("source") == Some("not_read") {
+        let source = v.str_at("source")?;
+        if matches!(source, "not_read" | "devops_feed" | "web_usage") {
             return None;
         }
         let grants = v.get("grants")?;
         let next = v.str_at("next_grant_ref");
         Some(Resets {
             observed_at: time_at(v, "observed_at")?,
-            source: v.str_at("source").unwrap_or("devops_feed").to_string(),
+            source: source.to_string(),
             outcome: v.str_at("read_outcome").and_then(Outcome::parse).unwrap_or(Outcome::Read),
             eligible: v.get("eligible").and_then(Value::bool),
             ineligible_reason: v.str_at("ineligible_reason").map(str::to_string),

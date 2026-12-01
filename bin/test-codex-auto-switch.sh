@@ -226,7 +226,7 @@ got="$(rpc "$H2" thread/goal/get "{\"threadId\":\"$T\"}" | field 'r["result"]["g
 ok "the thread ran a turn and has a goal in P2's home"
 
 # only now the feed: before the turn there was no rollout to resume
-mkdir -p "$HOME/.local/state/devops"
+mkdir -p "$MARSPOT_STATE_DIR/usage"
 NOW="$(date +%s)"
 GEN="$(date -u +%Y-%m-%dT%H:%M:%S+00:00)"
 row() { # n, status, used
@@ -234,7 +234,7 @@ row() { # n, status, used
     "$1" "$1" "$2" "$3" "$(( NOW + 40 * 3600 ))"
 }
 printf '{"generated_at":"%s","accounts":[%s,%s]}\n' "$GEN" "$(row 1 allowed 0.2)" "$(row 2 rejected 1.0)" \
-  > "$HOME/.local/state/devops/codex-usage.json"
+  > "$MARSPOT_STATE_DIR/usage/codex-usage.json"
 ok "the feed says P2 refuses and P1 has room"
 
 echo "==> waiting for the allocation to move the pane"

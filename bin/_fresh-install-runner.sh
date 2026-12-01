@@ -90,13 +90,12 @@ prompt_windows() {
 prompt_windows > "$FRESH/prompt-windows.before"
 # Real agent CLIs never run on a runner.  The app's usage collector asks
 # each installed codex through `codex app-server` (first pass 10 s after
-# launch, then every 300 s), and it stands down for any provider whose
-# external feed is fresh.  So a stand-in external codex feed, fresh for
-# the whole run, keeps the collector off codex; the claude and kimi
-# passes start no agent CLI and stay as a fresh Mac has them.
-mkdir -p "$FRESH/.local/state/devops"
-printf '{"generated_at":"%s","accounts":[]}\n' "$(date -u -v+3H +%Y-%m-%dT%H:%M:%SZ)" \
-  > "$FRESH/.local/state/devops/codex-usage.json"
+# launch, then every 300 s), except while the CLIs come from stand-in
+# installers: a stand-in has no account to read, so the collector leaves
+# codex alone.  The claude and kimi passes start no agent CLI and stay as
+# a fresh Mac has them.  With the vendors' installers (studio only) the
+# collector asks the real codex as it would on any Mac, and that one
+# command is allowed below.
 # Every agent CLI process under the app, sampled each half second while
 # it runs, as "<pid> <argv>".  Under the app means descended from the
 # shell, from a pane's shell (launchd's child), carrying HOME=$FRESH or
@@ -108,7 +107,7 @@ printf '{"generated_at":"%s","accounts":[]}\n' "$(date -u -v+3H +%Y-%m-%dT%H:%M:
 agent_procs() {
   local roots
   roots=" $(cat "$FRESH/roots" 2>/dev/null) $(pane_shells | tr '\n' ' ') "
-  ps -axww -E -o pid=,ppid=,command= | awk -v home="HOME=$FRESH" -v fresh="$FRESH/" -v real="$REAL/" -v roots="$roots" '
+  ps -axww -E -o pid=,ppid=,command= | awk -v home="HOME=$FRESH" -v fresh="$FRESH/" -v real="$REAL/" -v roots="$roots" -v vendor="$VENDOR" '
     function env(s) { return s ~ /^[A-Za-z_][A-Za-z0-9_]*=/ }
     { pid[NR] = $1; ppid[NR] = $2; row[NR] = $0
       mine = index($0, home) || index($3, fresh) == 1 || index($3, real) == 1
@@ -124,6 +123,7 @@ agent_procs() {
         nxt = (k + 1 <= nf && !env(f[k + 1])) ? f[k + 1] : ""
         if (nxt == "--version" && (k + 2 > nf || env(f[k + 2]))) continue
         if (a[n] ~ /^claude/ && nxt == "install") continue
+        if (vendor == 1 && a[n] ~ /^codex/ && nxt == "app-server") continue
         print line } }'
 }
 sample_agents() {
@@ -281,14 +281,14 @@ samples="$(grep -c '^tick$' "$FRESH/agents.seen")"
 probe_seen() { grep -q "^$PROBE_PID .*/probe/codex 2$" "$FRESH/agents.seen"; }
 grep -v -e '^tick$' -e "^$PROBE_PID " "$FRESH/agents.seen" | sort -u > "$FRESH/agents.bad"
 no_agents() { [ "$samples" -gt 0 ] && [ ! -s "$FRESH/agents.bad" ]; }
-collector_stood_down() {
-  awk -F'\t' '$7=="usage.collector" && /provider=codex/ && /by=devops/' "$LOG" | grep -q . \
+collector_left_codex() {
+  awk -F'\t' '$7=="usage.collector" && /provider=codex/ && /by=none/' "$LOG" | grep -q . \
     && test ! -e "$STATE/usage/codex-usage.json"
 }
 check "the sampler saw its own process named codex" probe_seen
 check "no agent CLI process under the app but --version and the claude installer ($samples samples)" no_agents
 sed 's/^/  agent process: /' "$FRESH/agents.bad"
-check "the usage collector left codex to the stand-in feed" collector_stood_down
+[ "$VENDOR" = 1 ] || check "the usage collector left the stand-in codex alone" collector_left_codex
 # A request the login user's TCC database already answers, allowed or
 # denied, is not asked again, and that database is the user's, not
 # HOME's: the empty HOME does not make it new.  So the count is a

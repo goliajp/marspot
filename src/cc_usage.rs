@@ -1,12 +1,14 @@
 // CARVE-OUT: pre-existing file: the agent usage feeds with their purpose-built JSON scanner; shrink on every touch
 //! cc — agent usage feeds for the toolbar `Cc` modal.
 //!
-//! The devops side drops a small JSON snapshot per provider —
-//! `~/.local/state/devops/claude-usage.json` and `codex-usage.json`
-//! (one object per account: rolling window utilization + the unix
-//! reset instants).  This module reads + parses them with a
-//! purpose-built scanner — the schema is fixed and tiny, a JSON
-//! crate would be a dependency for one file (self-build principle).
+//! The shell's usage collector writes a small JSON snapshot per
+//! provider under marspot's own state directory: `usage/claude-usage.json`
+//! and `usage/codex-usage.json` (one object per account: rolling window
+//! utilization + the unix reset instants).  This module reads + parses
+//! them with a purpose-built scanner — the schema is fixed and tiny, a
+//! JSON crate would be a dependency for one file (self-build principle).
+//! Nothing else is a source: a file another program writes elsewhere
+//! is never read.
 //!
 //! The two feeds share a schema but not a shape: Anthropic meters one
 //! account-wide 5h and 7d window, OpenAI meters no account-wide 5h at
@@ -14,16 +16,11 @@
 //! the same thing — a list of named windows — so the panel has one way
 //! to draw a bar rather than one per provider.
 //!
-//! A machine without the devops collector has no such file.  The shell
-//! then collects the same numbers itself and writes them, in the same
-//! schema, under marspot's own state directory; [`read`] and
-//! [`read_codex`] pick whichever of the two is being kept up to date.
-//!
 //! Everything here is read-only and cold-path: the file is touched
 //! only while the modal is open (open + 5 s refresh), never on the
 //! render hot path.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 mod account;
 
@@ -88,14 +85,6 @@ impl CcStatusKind {
     }
 }
 
-/// Feed location.  `$HOME/.local/state/devops/claude-usage.json`.
-pub fn feed_path() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join(".local/state/devops/claude-usage.json")
-}
-
 /// Where marspot writes the Claude feed it collects itself.
 pub fn own_feed_path() -> PathBuf {
     marspot_term::paths::state_root().join("usage/claude-usage.json")
@@ -106,47 +95,10 @@ pub fn own_codex_feed_path() -> PathBuf {
     marspot_term::paths::state_root().join("usage/codex-usage.json")
 }
 
-/// How old the devops feed may be and still count as being collected.
-/// The devops collector writes every few minutes; three missed rounds
-/// is a collector that is not running.
-pub const DEVOPS_FRESH_SECS: i64 = 15 * 60;
-
-/// Was this feed body generated less than [`DEVOPS_FRESH_SECS`] ago?
-pub fn feed_is_fresh(body: &str, now: i64) -> bool {
-    str_field(body, "generated_at")
-        .and_then(parse_iso_utc)
-        .is_some_and(|at| now - at < DEVOPS_FRESH_SECS)
-}
-
-/// Is the devops collector keeping the feed at `devops` up to date?
-/// While it is, marspot neither collects nor reads its own.
-pub fn devops_is_collecting(devops: &Path, now: i64) -> bool {
-    std::fs::read_to_string(devops).is_ok_and(|body| feed_is_fresh(&body, now))
-}
-
-/// The feed to believe: the devops one while it is fresh, marspot's
-/// own otherwise.  A stale devops feed is still returned when marspot
-/// has written nothing, which is every sandbox and every test: the
-/// collector does not run there, and an old reading is what the reader
-/// always got.
-pub fn authoritative_body(devops: &Path, own: &Path, now: i64) -> Option<String> {
-    let devops = std::fs::read_to_string(devops).ok();
-    if devops.as_deref().is_some_and(|body| feed_is_fresh(body, now)) {
-        return devops;
-    }
-    std::fs::read_to_string(own).ok().or(devops)
-}
-
-fn now_unix() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs() as i64)
-}
-
 /// Read + parse the feed.  `None` on missing file / parse failure —
 /// the modal shows a "no usage feed" placeholder instead of erroring.
 pub fn read() -> Option<CcUsage> {
-    parse(&authoritative_body(&feed_path(), &own_feed_path(), now_unix())?)
+    parse(&std::fs::read_to_string(own_feed_path()).ok()?)
 }
 
 /// Parse the fixed-schema feed.  Tolerant of field order and
@@ -463,17 +415,9 @@ pub struct CxAccount {
     pub windows: Vec<CcWindow>,
 }
 
-/// Codex feed location. `$HOME/.local/state/devops/codex-usage.json`.
-pub fn codex_feed_path() -> PathBuf {
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/tmp"))
-        .join(".local/state/devops/codex-usage.json")
-}
-
 /// Read + parse the Codex feed. `None` on missing file / parse failure.
 pub fn read_codex() -> Option<CodexUsage> {
-    parse_codex(&authoritative_body(&codex_feed_path(), &own_codex_feed_path(), now_unix())?)
+    parse_codex(&std::fs::read_to_string(own_codex_feed_path()).ok()?)
 }
 
 /// The Codex feed, parsed.
@@ -843,22 +787,18 @@ mod tests {
         assert_eq!(untouched.util, Some(0.0));
     }
 
-    /// The feed is found where the collector writes it, under `HOME`,
-    /// and every account in it comes back -- through `read`, the path
-    /// the app takes, not `parse` alone.
+    /// The feed is found where the collector writes it, under the state
+    /// root, and every account in it comes back -- through `read`, the
+    /// path the app takes, not `parse` alone.
     #[test]
-    fn the_feed_under_home_is_read_with_every_account() {
+    fn the_feed_under_the_state_root_is_read_with_every_account() {
         let home = crate::test_env::TempDir::new("cc-usage-home");
         let mut env = crate::test_env::EnvGuard::new();
-        env.set("HOME", home.path());
+        env.set("HOME", home.path()).set("MARSPOT_STATE_DIR", home.join("state"));
         assert_eq!(read(), None, "no feed written yet");
 
-        let path = feed_path();
-        assert_eq!(
-            path,
-            home.join(".local/state/devops/claude-usage.json"),
-            "where the collector writes it"
-        );
+        let path = own_feed_path();
+        assert_eq!(path, home.join("state/usage/claude-usage.json"), "where the collector writes it");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, NESTED_FEED).unwrap();
         let u = read().expect("the feed under HOME parses");
@@ -1091,42 +1031,29 @@ mod tests {
         );
     }
 
-    /// The devops feed is believed while it is being written; once it
-    /// stops, or on a machine that never had one, marspot's own is.
+    /// A feed another program keeps fresh under `HOME` is no source:
+    /// only the feeds under marspot's own state root are read, and with
+    /// none of them there is no reading at all.
     #[test]
-    fn a_fresh_devops_feed_wins_and_a_stale_or_missing_one_loses() {
-        let dir = crate::test_env::TempDir::new("cc-usage-authority");
-        let (devops, own) = (dir.join("devops.json"), dir.join("own.json"));
-        let feed = |who: &str| {
-            format!(
-                r#"{{"generated_at":"2026-07-19T01:13:59+00:00","accounts":[{{"name":"{who}","email":"a@b"}}]}}"#
-            )
-        };
-        let generated = 1_784_423_639;
-        let name = |now: i64| {
-            let body = authoritative_body(&devops, &own, now)?;
-            Some(parse(&body)?.accounts[0].name.clone())
-        };
-        assert_eq!(name(generated), None, "neither feed exists");
+    fn only_the_feeds_under_the_state_root_are_read() {
+        let home = crate::test_env::TempDir::new("cc-usage-own-only");
+        let mut env = crate::test_env::EnvGuard::new();
+        env.set("HOME", home.path()).set("MARSPOT_STATE_DIR", home.join("state"));
+        // freshness plays no part: either feed would be fresh at its time
+        let feed = |who: &str| format!(r#"{{"generated_at":"2026-07-19T01:13:59+00:00","accounts":[{{"name":"{who}","email":"a@b"}}]}}"#);
+        let elsewhere = home.join(".local/state/devops");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::fs::write(elsewhere.join("claude-usage.json"), feed("theirs")).unwrap();
+        std::fs::write(elsewhere.join("codex-usage.json"), feed("theirs")).unwrap();
+        assert_eq!(read(), None, "a fresh feed elsewhere is not read");
+        assert_eq!(read_codex(), None);
 
-        std::fs::write(&own, feed("own")).unwrap();
-        assert_eq!(name(generated).as_deref(), Some("own"), "a missing devops feed loses");
-        assert!(!devops_is_collecting(&devops, generated));
-
-        std::fs::write(&devops, feed("devops")).unwrap();
-        let last_fresh = generated + DEVOPS_FRESH_SECS - 1;
-        assert_eq!(name(last_fresh).as_deref(), Some("devops"), "a fresh devops feed wins");
-        assert!(devops_is_collecting(&devops, last_fresh));
-        let stale = generated + DEVOPS_FRESH_SECS;
-        assert_eq!(name(stale).as_deref(), Some("own"), "a stale devops feed loses");
-        assert!(!devops_is_collecting(&devops, stale));
-
-        std::fs::remove_file(&own).unwrap();
-        assert_eq!(
-            name(stale).as_deref(),
-            Some("devops"),
-            "with nothing of marspot's own, the old reading is still a reading"
-        );
+        for path in [own_feed_path(), own_codex_feed_path()] {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, feed("own")).unwrap();
+        }
+        assert_eq!(read().unwrap().accounts[0].name, "own");
+        assert_eq!(read_codex().unwrap().accounts[0].name, "own");
     }
 
     /// Without the field, the caps are this row's own.

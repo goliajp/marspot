@@ -3,8 +3,8 @@ use marspot_agent::types::account::{Brings, Expiry, ExpirySource};
 use marspot_agent::types::reset::WeekCut;
 use marspot_agent::types::wallet::Lot;
 
-/// A devops Codex feed, in the shape the feed writes.
-const FEED: &str = include_str!("../usage/fixtures/devops-codex-feed.json");
+/// A Codex feed, in the shape the feed is written.
+const FEED: &str = include_str!("../usage/fixtures/codex-feed.json");
 const FEED_AT: i64 = 1_795_719_338;
 const NOW: i64 = FEED_AT + 60;
 

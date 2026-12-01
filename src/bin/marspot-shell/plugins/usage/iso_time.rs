@@ -1,7 +1,7 @@
 //! Unix seconds written the way the feed's reader parses them.
 
 /// Unix seconds as `2026-11-10T05:55:14+00:00`, the form the feed's
-/// reader and the devops collector both use.
+/// reader parses.
 pub(in crate::plugins) fn iso_utc(unix: i64) -> String {
     let days = unix.div_euclid(86_400);
     let secs = unix.rem_euclid(86_400);
