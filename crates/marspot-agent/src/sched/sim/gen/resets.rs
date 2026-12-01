@@ -13,16 +13,18 @@ use super::rng::Stream;
 
 const DAY: f64 = 86_400.0;
 
-/// Resets a fleet day in `text`, `[full, window]`, over `days`.
-pub fn rates(text: &str, days: f64) -> [f64; 2] {
+/// Resets a fleet day in `text`, `[full, window]`, over the days its
+/// readings span (a reset shows only between two readings).
+pub fn rates(text: &str) -> [f64; 2] {
     let all = rows(text);
     let Some(agent) = points_agent(&all) else { return [0.0; 2] };
     let (rs, _) = readings(&all, agent);
     let (_, breaks) = segments(&rs);
     let n = |b: Break| breaks.iter().filter(|x| x.2 == b).count() as f64;
-    if days <= 0.0 {
-        return [0.0; 2];
-    }
+    let days = match (rs.iter().map(|r| r.row).min(), rs.iter().map(|r| r.row).max()) {
+        (Some(a), Some(b)) if b > a => (b - a) as f64 / DAY,
+        _ => return [0.0; 2],
+    };
     [n(Break::ResetFull) / days, n(Break::ResetWindow) / days]
 }
 

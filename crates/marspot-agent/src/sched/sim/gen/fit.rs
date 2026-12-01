@@ -102,7 +102,7 @@ pub fn fit(text: &str) -> Option<Fit> {
         g.lives = Lives::fit(&all);
     }
     super::fit_more::helpers(&recs, &all, &mut groups);
-    let resets = super::resets::rates(text, (end - start) as f64 / 86_400.0);
+    let resets = super::resets::rates(text);
     Some(Fit { start, end, groups, accounts: super::fit_more::accounts(&recs), growth: 0.0, attend_lines, resets })
 }
 
