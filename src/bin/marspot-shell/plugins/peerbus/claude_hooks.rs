@@ -10,6 +10,8 @@
 //! already in that form changes in nothing but our entries, and a
 //! hand-formatted one is laid out the way Claude Code would lay it out
 //! on its own next save.  A file that does not parse is never written.
+//! Once marspot-peer is gone the entries are taken out again the same
+//! way, since each would run a program that is no longer there.
 
 use std::path::{Path, PathBuf};
 
@@ -58,21 +60,25 @@ pub(super) fn config_files() -> Vec<PathBuf> {
 /// The hook entries: event, the tool it matches (none for `Stop`).
 const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents"), ("Stop", "")];
 
-/// Install or repoint the hooks in every settings file.  Returns lines
-/// worth logging.
+/// Install or repoint the hooks in every settings file, or take them
+/// out while marspot-peer is not installed.  Returns lines worth logging.
 pub(super) fn reconcile() -> Vec<String> {
     // a sandbox shares the developer's HOME, and these are the
     // developer's own settings
     if std::env::var_os("MARSPOT_DEV_SANDBOX").is_some() {
         return Vec::new();
     }
-    let Some(bin) = super::inbox::peer_bin() else {
-        return vec!["marspot-peer is not installed; no Claude Code hooks".into()];
-    };
-    let command = format!("{} claude-hook", crate::plugins::claudecode::sh_quote(&bin.to_string_lossy()));
+    let command = super::inbox::peer_bin().map(|bin| format!("{} claude-hook", crate::plugins::claudecode::sh_quote(&bin.to_string_lossy())));
     let mut notes = Vec::new();
+    if command.is_none() {
+        notes.push("marspot-peer is not installed; no Claude Code hooks".to_string());
+    }
     for path in crate::plugins::claudecode::cc_settings_files() {
-        if let Some(note) = reconcile_file(&path, &command) {
+        let note = match &command {
+            Some(command) => reconcile_file(&path, command),
+            None => remove_from_file(&path),
+        };
+        if let Some(note) = note {
             notes.push(format!("{}: {note}", path.display()));
         }
     }
@@ -80,22 +86,33 @@ pub(super) fn reconcile() -> Vec<String> {
 }
 
 fn reconcile_file(path: &Path, command: &str) -> Option<String> {
+    edit_file(path, true, |v| with_hooks(v, command), "pane-name hooks installed")
+}
+
+/// Our entries taken out of the file at `path`, nothing else changed.
+fn remove_from_file(path: &Path) -> Option<String> {
+    edit_file(path, false, without_hooks, "pane-name hooks removed")
+}
+
+/// `edit` applied to the settings at `path`, and the file written when
+/// it changed anything; `create`: a missing file counts as an empty one.
+fn edit_file(path: &Path, create: bool, edit: impl FnOnce(&mut Value) -> bool, done: &str) -> Option<String> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         // a config dir with no settings file yet, as after a fresh
         // install of Claude Code: the hooks start one
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "{}\n".to_string(),
+        Err(e) if create && e.kind() == std::io::ErrorKind::NotFound => "{}\n".to_string(),
         Err(_) => return None,
     };
     let mut v = json::parse(&text).ok()?;
-    // another program's file: `with_hooks` edits objects only
+    // another program's file: the edits touch objects only
     let hooks_fit = v.get("hooks").is_none_or(|h| {
         matches!(h, Value::Obj(_)) && HOOKS.iter().all(|(event, _)| h.get(event).is_none_or(|l| matches!(l, Value::Arr(_))))
     });
     if !matches!(v, Value::Obj(_)) || !hooks_fit {
         return Some("not the shape of Claude Code settings; hooks left out".into());
     }
-    if !with_hooks(&mut v, command) {
+    if !edit(&mut v) {
         return None;
     }
     let mut new_text = pretty(&v);
@@ -103,9 +120,36 @@ fn reconcile_file(path: &Path, command: &str) -> Option<String> {
         new_text.push('\n');
     }
     match crate::plugins::claudecode::write_through_symlink(path, &new_text) {
-        Ok(()) => Some("pane-name hooks installed".into()),
+        Ok(()) => Some(done.into()),
         Err(e) => Some(e.to_string()),
     }
+}
+
+/// Every entry of ours taken out of `v`.  An event left with no entries
+/// goes, and so does a `hooks` left empty: they were there for ours.
+/// True when anything changed.
+fn without_hooks(v: &mut Value) -> bool {
+    let Value::Obj(top) = v else { return false };
+    let Some(at) = top.iter().position(|(k, _)| k == "hooks") else { return false };
+    let Value::Obj(events) = &mut top[at].1 else { return false };
+    let mut changed = false;
+    for (event, _) in HOOKS {
+        let Some(i) = events.iter().position(|(k, _)| k == event) else { continue };
+        let Value::Arr(entries) = &mut events[i].1 else { continue };
+        let before = entries.len();
+        entries.retain(|e| !is_ours(e));
+        if entries.len() == before {
+            continue;
+        }
+        changed = true;
+        if entries.is_empty() {
+            events.remove(i);
+        }
+    }
+    if changed && events.is_empty() {
+        top.remove(at);
+    }
+    changed
 }
 
 /// Our entry for `tool` under `event` in `v`, added or repointed at
@@ -277,6 +321,41 @@ mod tests {
             reconcile_file(&f, "'/a/marspot-peer' claude-hook");
             assert_eq!(std::fs::read_to_string(&f).unwrap(), odd);
         }
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Taking ours out gives back the file as it was before they went
+    /// in, byte for byte: two other Stop hooks, a hook of another event,
+    /// keys nothing here knows, and their order.
+    #[test]
+    fn removal_takes_out_exactly_our_entries() {
+        let d = dir();
+        let f = d.join("settings.json");
+        let stop = |c: &str| obj([("hooks", Value::Arr(vec![obj([("type", Value::from("command")), ("command", Value::from(c))])]))]);
+        let mut v = json::parse(SETTINGS).unwrap();
+        slot(&mut v, "hooks", || obj([])).set("Stop", Value::Arr(vec![stop("say done"), stop("/x/notify --stop")]));
+        v.set("zeta", obj([("unknown", Value::Arr(vec![Value::Num(1.5), Value::Null]))]));
+        let original = format!("{}\n", pretty(&v));
+        std::fs::write(&f, &original).unwrap();
+        assert_eq!(remove_from_file(&f), None, "nothing of ours: not written");
+        reconcile_file(&f, "'/a/marspot-peer' claude-hook");
+        let installed = json::parse(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        assert_eq!(installed.at(&["hooks", "Stop"]).unwrap().arr().len(), 3);
+        assert_eq!(remove_from_file(&f).as_deref(), Some("pane-name hooks removed"));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), original);
+        assert_eq!(remove_from_file(&f), None, "and then it is left alone");
+        // a file that had no hooks at all has none again
+        std::fs::write(&f, "{\n  \"model\": \"opus\"\n}\n").unwrap();
+        reconcile_file(&f, "'/a/marspot-peer' claude-hook");
+        remove_from_file(&f);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{\n  \"model\": \"opus\"\n}\n");
+        // a missing file is not made, and an odd one not written
+        let gone = d.join("none.json");
+        assert_eq!(remove_from_file(&gone), None);
+        assert!(!gone.exists());
+        std::fs::write(&f, "{\"hooks\": {\"Stop\": {}}}").unwrap();
+        remove_from_file(&f);
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "{\"hooks\": {\"Stop\": {}}}");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

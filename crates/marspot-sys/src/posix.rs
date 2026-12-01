@@ -120,6 +120,7 @@ unsafe extern "C" {
 
     pub fn getpid() -> pid_t;
     pub fn getppid() -> pid_t;
+    pub fn fork() -> pid_t;
     pub fn getuid() -> uid_t;
     pub fn geteuid() -> uid_t;
     pub fn kill(pid: pid_t, sig: c_int) -> c_int;

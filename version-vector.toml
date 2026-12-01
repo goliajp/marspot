@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1229"  # the shell answers a Codex question the record never had; a repeated hand-over is reported again
+shell   = "0.7.1232"  # a hook child closes the agent's pipes even without /dev/null
 core    = "0.12.909"  # the strings say when a cancel came after the move had started
 session = "0.11.526"  # the shell and core speak countdown frames
