@@ -311,6 +311,7 @@ dependencies = [
 name = "marspot-usage-claude"
 version = "0.1.0"
 dependencies = [
+ "marspot-accounts",
  "marspot-adapters",
  "marspot-agent",
  "marspot-json",

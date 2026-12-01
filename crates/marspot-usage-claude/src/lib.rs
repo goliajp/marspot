@@ -8,6 +8,8 @@
 //!   answer says; [`waits`] keeps an account the endpoint refused away
 //!   until it said.
 //! - [`reading`]: what one read found.
+//! - [`shared`]: the readings of the accounts directory every marspot
+//!   process shares, read by whichever process takes them up first.
 //!
 //! Everything here may take seconds (the keychain, curl): call it off
 //! any thread that has to answer quickly.
@@ -19,6 +21,7 @@ pub mod http;
 pub mod login;
 pub mod reading;
 mod seams;
+pub mod shared;
 pub mod waits;
 
 #[cfg(any(test, feature = "seams"))]

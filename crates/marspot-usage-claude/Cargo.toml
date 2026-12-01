@@ -30,6 +30,8 @@ marspot-sort = { path = "../marspot-sort" }
 marspot-agent = { path = "../marspot-agent" }
 # the endpoint's timestamps.  In-tree, ours.
 marspot-adapters = { path = "../marspot-adapters" }
+# the readings file and its poll lock.  In-tree, ours.
+marspot-accounts = { path = "../marspot-accounts" }
 # the digest a keychain entry is named by.  In-tree, ours.
 marspot-peer = { path = "../marspot-peer" }
 # descriptors kept from crossing curl's exec.  Without default features
