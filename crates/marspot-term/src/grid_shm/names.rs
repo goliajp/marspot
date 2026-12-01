@@ -63,9 +63,13 @@ pub fn session_shm_name(id: u64) -> CString {
 /// [`session_shm_name`] for session `id` of the state directory `root`,
 /// for a process that hosts sessions of a directory other than its own.
 pub fn session_shm_name_in(root: &std::path::Path, id: u64) -> CString {
+    CString::new(format!("{GRID_PREFIX}{:08x}.{}", state_hash_in(root), base36(id))).expect("no NUL")
+}
+
+/// [`state_hash`] of the state directory `root`, resolved on every call.
+pub fn state_hash_in(root: &std::path::Path) -> u32 {
     let resolved = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let hash = fnv1a(resolved.as_os_str().as_encoded_bytes());
-    CString::new(format!("{GRID_PREFIX}{hash:08x}.{}", base36(id))).expect("no NUL")
+    fnv1a(resolved.as_os_str().as_encoded_bytes())
 }
 
 fn base36(mut n: u64) -> String {
@@ -112,6 +116,7 @@ mod tests {
         let root = crate::paths::state_root();
         std::fs::create_dir_all(&root).unwrap();
         assert_eq!(session_shm_name_in(&root, 77), session_shm_name(77));
+        assert_eq!(state_hash_in(&root), state_hash());
     }
 
     #[test]
