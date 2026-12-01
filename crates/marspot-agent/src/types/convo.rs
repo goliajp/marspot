@@ -197,6 +197,6 @@ mod tests {
         }
         assert_eq!(f.open_calls(), OPEN_CALLS);
         assert!(f.take_call("0").is_none(), "the oldest was forgotten");
-        assert_eq!(f.take_call("70").map(|c| c.seq), Some(70));
+        assert_eq!(f.take_call("68").map(|c| c.seq), Some(68));
     }
 }

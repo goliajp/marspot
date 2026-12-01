@@ -138,7 +138,8 @@ mod tests {
         );
         assert_eq!(
             (t.lines().count(), cut, full),
-            (40, true, many.len() as u64)
+            (40, true, many.trim_end().len() as u64),
+            "the full length is of the text without reminders and edge blanks"
         );
     }
 }
