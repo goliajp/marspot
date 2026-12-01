@@ -61,7 +61,7 @@ fn j_of(c: &Ctx, s: &mut Sim, w: &Params, scheds: &[Sched]) -> J {
 }
 
 fn minus(a: &J, b: &J) -> J {
-    J { total: a.total - b.total, a: a.a - b.a, b: a.b - b.b, c: a.c - b.c, d: a.d - b.d, e: a.e - b.e, f: a.f - b.f, g: a.g - b.g }
+    J { total: a.total - b.total, a: a.a - b.a, b: a.b - b.b, c: a.c - b.c, d: a.d - b.d, e: a.e - b.e, f: a.f - b.f, g: a.g - b.g, h: a.h - b.h }
 }
 
 /// Each switch of `plan` over `input` with its change of J, in the plan's order.

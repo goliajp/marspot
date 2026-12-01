@@ -16,6 +16,8 @@ pub(super) struct Ctx<'a, 'b> {
     /// Per account, it is open; it is open and fresh.
     pub open: Vec<bool>,
     pub fresh: Vec<bool>,
+    /// The room's shadow prices use is charged at, if any.
+    pub prices: Option<&'a super::shadow::Prices>,
 }
 
 impl<'a, 'b> Ctx<'a, 'b> {
@@ -26,7 +28,7 @@ impl<'a, 'b> Ctx<'a, 'b> {
         let young_on = [best(&|j| input.accounts[j].q.phi()), best(&|j| input.accounts[j].q.r)];
         let open = input.accounts.iter().map(|a| a.q.open).collect();
         let fresh = input.accounts.iter().map(|a| a.q.open && !a.q.stale).collect();
-        Ctx { input, grid, deadline: grid.deadline.clone(), young_on, open, fresh }
+        Ctx { input, grid, deadline: grid.deadline.clone(), young_on, open, fresh, prices: None }
     }
 
     /// When each account empties at the high band if nobody moves,

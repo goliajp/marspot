@@ -42,6 +42,7 @@ mod planned;
 mod propose;
 pub mod route;
 mod search;
+pub mod shadow;
 mod sim;
 mod tally;
 pub mod standing;
