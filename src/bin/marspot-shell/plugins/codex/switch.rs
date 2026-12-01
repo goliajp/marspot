@@ -104,7 +104,9 @@ impl CodexPlugin {
             host.log(LogLevel::Warn, "switch.thread_unknown", &format!("pane {sid}: thread not known; not switching to P{profile}"));
             return self.hint(host, sid, Msg::BadgeCodexThreadUnknown);
         }
-        if !self.begin_switch(sid, pane.codex, profile, dir, By::Menu) {
+        if self.begin_switch(sid, pane.codex, profile, dir, By::Menu) {
+            self.guard.picked(host, sid, profile);
+        } else {
             self.hint(host, sid, Msg::BadgeCodexStateUnknown);
         }
     }
@@ -260,6 +262,7 @@ impl CodexPlugin {
 
     /// The badge, with the reason a switch did not happen beside it.
     pub(super) fn hinted(&self, sid: u64, badge: String) -> String {
+        let badge = self.guard.noted(sid, badge);
         match self.switches.hints.get(&sid) {
             Some((why, until)) if *until > Instant::now() => format!("{badge} {}", t(*why)),
             _ => badge,
@@ -281,11 +284,12 @@ fn log_model(host: &dyn PluginHost, sid: u64, model: &Option<String>) {
 }
 
 /// The card over a pane whose codex moves to account `to`.
-fn switch_card(pane: &PaneCodex, (by, to): (By, u8), model: Option<&str>, cwd: Option<&str>, thread: &str) -> pty_op::card::Card {
+pub(super) fn switch_card(pane: &PaneCodex, (by, to): (By, u8), model: Option<&str>, cwd: Option<&str>, thread: &str) -> pty_op::card::Card {
     use marspot::shell_proto::BusyWhy;
     let label = |p: Option<u8>| p.map_or_else(|| "default".to_string(), |n| format!("P{n}"));
     let (from, to) = (label(pane.profile), label(Some(to)));
     let why = if matches!(by, By::Menu) { BusyWhy::AccountAsked } else { BusyWhy::AccountMoved };
     let at = pty_op::card::SwitchSteps { quit: "terminate", start: "resume", resume: "first_frame" };
-    pty_op::card::Card::switch("codex", model, cwd, (why, &from, &to), thread, at)
+    // only the credits rule tells the session a minute ahead
+    pty_op::card::Card::switch("codex", model, cwd, (why, &from, &to), thread, at, by == By::Credits)
 }

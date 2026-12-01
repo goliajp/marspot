@@ -287,7 +287,7 @@ pub(super) fn switch_card(pane: &super::pane::PaneGemini, to: u8, why: marspot::
     use crate::plugins::pty_op::card::{Card, SwitchSteps};
     let from = pane.profile.map_or_else(|| "default".to_string(), |n| format!("P{n}"));
     let at = SwitchSteps { quit: "hold_settle", start: "resume", resume: "await_process" };
-    Card::switch("gemini", pane.model.as_deref(), pane.cwd.as_deref(), (why, &from, &format!("P{to}")), session, at)
+    Card::switch("gemini", pane.model.as_deref(), pane.cwd.as_deref(), (why, &from, &format!("P{to}")), session, at, why != marspot::shell_proto::BusyWhy::AccountAsked)
 }
 
 #[cfg(test)]

@@ -87,6 +87,8 @@ pub(super) struct StopPaying {
     afters: VecDeque<After>,
     /// Ordered moves whose session was told, waiting for their minute.
     pub(super) waiting: Vec<Waiting>,
+    /// Moves whose minute is over, counting down before they begin.
+    pub(super) going: Vec<(Order, marspot_proc::ProcId)>,
     /// The time of the latest decision, which a refusal arriving between
     /// passes is dated by.
     last_now: i64,

@@ -159,6 +159,11 @@ impl AllocPass {
         }
     }
 
+    /// When account `profile`'s week ends, as the feed last read it.
+    pub(super) fn week_renews(&self, profile: u8) -> Option<i64> {
+        self.feed.as_ref()?.2.iter().find(|a| a.profile == profile).map(|a| a.week_renews)
+    }
+
     /// The moves the allocation decided since the last call, if it decided.
     pub(super) fn take_wants(&mut self) -> Option<Vec<super::auto_switch::Want>> {
         match &mut self.core {

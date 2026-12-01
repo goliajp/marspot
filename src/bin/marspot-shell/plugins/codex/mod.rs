@@ -57,6 +57,7 @@ mod stop_paying_tests;
 #[cfg(test)]
 mod stop_paying_retry_tests;
 mod switch;
+mod switch_rules;
 mod switch_words;
 mod update;
 #[cfg(test)]
@@ -107,6 +108,7 @@ pub struct CodexPlugin {
     /// The codex processes seen in front of panes, for `launch.observed`.
     seen: crate::plugins::launches::Seen,
     cold: cold_restore::Cold,
+    guard: crate::plugins::switch_guard::Guard,
 }
 
 impl CodexPlugin {
@@ -126,6 +128,7 @@ impl CodexPlugin {
             auto: Default::default(),
             seen: Default::default(),
             cold: Default::default(),
+            guard: crate::plugins::switch_guard::Guard::new("codex"),
         }
     }
 }
@@ -150,6 +153,7 @@ impl Plugin for CodexPlugin {
 
     fn init(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
         self.load_last_bound(host);
+        self.guard.load(host, alloc::events_dir(&marspot::paths::state_root()));
         self.initialised = true;
         Ok(())
     }
@@ -250,6 +254,7 @@ impl Plugin for CodexPlugin {
         // codex anywhere and none left to clear there is nothing to do.
         crate::plugins::handoff::launch_flags::note(&crate::observe::shared().latest(), crate::plugins::handoff::Agent::Codex, pane_codex);
         self.follow_switches(host);
+        self.rules_inbox(host);
         let obs = crate::observe::shared().latest();
         self.env.prune(&obs);
         // the CLI follows the daemon whether or not a pane runs codex
@@ -260,6 +265,7 @@ impl Plugin for CodexPlugin {
         if self.last_badge.is_empty() && !obs.live().any(|s| pane_codex(s).is_some()) {
             self.cold_tick(host, &obs, &[], &std::collections::HashSet::new());
             self.seen.end_pass(live);
+            self.rules_end(host, live);
             self.refresh_stale(host, &[]);
             return;
         }
@@ -338,7 +344,8 @@ impl Plugin for CodexPlugin {
             }
             if let Some(id) = codex_id {
                 let account = crate::plugins::launches::account_of_home(codex.and_then(|p| self.env.value(&p.row, "CODEX_HOME")).as_deref());
-                self.seen.saw(sid, "codex", id, &account, crate::plugins::pty_op::locks::held_since(sid).is_some());
+                let source = self.seen.saw(sid, "codex", id, &account, crate::plugins::pty_op::locks::held_since(sid).is_some() || self.switches.moving(sid));
+                self.rules_saw(host, s, (sid, id), profile, &pane_home, source);
                 self.panes.insert(
                     sid,
                     PaneCodex {
@@ -362,6 +369,7 @@ impl Plugin for CodexPlugin {
         self.stop_paying(host, credit, |sid, codex| views.get(&sid).filter(|v| v.codex == codex).map(|v| v.idle));
         let wants = self.alloc.take_wants();
         self.auto_switch(host, wants, crate::plugins::claudecode::rooms::unix_now());
+        self.rules_end(host, live);
         super::helpers::used::look_at_codex();
     }
 }

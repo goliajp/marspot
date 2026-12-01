@@ -54,12 +54,21 @@ pub fn shown(sid: u64, started_ms: u64) {
     push(&SHOWN, (sid, started_ms));
 }
 
-/// The cancels since the last call, oldest first.
-pub fn take_cancels() -> Vec<(u64, CancelBy)> {
-    CANCELS.lock().unwrap().drain(..).collect()
+/// Out of `q`, oldest first, the entries of the panes `ours` names:
+/// each plugin takes the answers about its own panes.
+fn take_of<T>(q: &Mutex<VecDeque<(u64, T)>>, ours: impl Fn(u64) -> bool) -> Vec<(u64, T)> {
+    let mut q = q.lock().unwrap();
+    let (mine, rest): (VecDeque<_>, VecDeque<_>) = q.drain(..).partition(|(sid, _)| ours(*sid));
+    *q = rest;
+    mine.into()
 }
 
-/// The counts drawn since the last call, oldest first.
-pub fn take_shown() -> Vec<(u64, u64)> {
-    SHOWN.lock().unwrap().drain(..).collect()
+/// The cancels over the panes `ours` names since the last call.
+pub fn take_cancels(ours: impl Fn(u64) -> bool) -> Vec<(u64, CancelBy)> {
+    take_of(&CANCELS, ours)
+}
+
+/// The counts drawn over the panes `ours` names since the last call.
+pub fn take_shown(ours: impl Fn(u64) -> bool) -> Vec<(u64, u64)> {
+    take_of(&SHOWN, ours)
 }

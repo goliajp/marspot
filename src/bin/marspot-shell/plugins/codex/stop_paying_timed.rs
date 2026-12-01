@@ -74,6 +74,7 @@ impl StopPaying {
     /// Forget the waiting moves of panes that are gone.
     pub(super) fn forget_waiting(&mut self, live: impl Fn(u64) -> bool) {
         self.waiting.retain(|w| live(w.order.sid));
+        self.going.retain(|(o, _)| live(o.sid));
     }
 }
 
@@ -82,7 +83,7 @@ impl StopPaying {
 pub(super) fn notice_body(from: u8, to: u8) -> String {
     format!(
         "marspot：账号 P{from} 本周的额度已经用完，正在花付费额度，所以这个窗格将在 {NOTICE_S} 秒后切换到账号 P{to}。\
-         请现在把手上的事做完或保存进度：切换会打断正在进行的回合，并结束子代理。对话会在新账号上接着进行。这条消息不用回复。"
+         请现在把手上的事做完或保存进度：切换会打断正在进行的回合，并结束子代理。对话会在新账号上接着进行。到时窗格里会倒数 5 秒，人可以按 c 取消。这条消息不用回复。"
     )
 }
 

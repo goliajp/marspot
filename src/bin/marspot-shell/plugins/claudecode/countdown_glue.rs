@@ -110,10 +110,13 @@ impl ClaudecodePlugin {
 
     /// Before a pass judges anything: the core's cancels and what it drew.
     pub(super) fn countdown_inbox(&mut self, host: &dyn PluginHost) {
-        for (sid, started) in wire::take_shown() {
+        let (meta, counts) = (&self.last_meta, &self.rules.counts);
+        let ours = |sid| meta.contains_key(&sid) || counts.running.contains_key(&sid);
+        let (shown, cancels) = (wire::take_shown(ours), wire::take_cancels(ours));
+        for (sid, started) in shown {
             self.rules.counts.shown(sid, started);
         }
-        for (sid, by) in wire::take_cancels() {
+        for (sid, by) in cancels {
             self.countdown_cancelled(host, sid, by);
         }
     }

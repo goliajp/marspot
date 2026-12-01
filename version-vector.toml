@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1215"  # a pane whose count two paths take from each other by turns is declined two minutes after the first asked
+shell   = "0.7.1216"  # codex moves follow the switch rules: B1-B3 judged and counted down, a menu switch is a pick, a start by hand holds its pane
 core    = "0.12.909"  # the strings say when a cancel came after the move had started
 session = "0.11.526"  # the shell and core speak countdown frames

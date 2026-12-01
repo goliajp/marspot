@@ -113,11 +113,11 @@ impl Card {
             .step(CardStep::with(BusyStepKind::ResumeConversation, conversation(conv), "await_process"))
     }
 
-    /// An agent's conversation moved from account `from` to `to`; a
-    /// move the person did not ask for was announced first.
-    pub fn switch(agent: &str, model: Option<&str>, dir: Option<&str>, (why, from, to): (BusyWhy, &str, &str), conv: &str, at: SwitchSteps) -> Self {
+    /// An agent's conversation moved from account `from` to `to`;
+    /// `noticed`: the agent was told of the move first.
+    pub fn switch(agent: &str, model: Option<&str>, dir: Option<&str>, (why, from, to): (BusyWhy, &str, &str), conv: &str, at: SwitchSteps, noticed: bool) -> Self {
         let mut card = Card::new(BusyVerb::SwitchingAccount).why(why, from, to).of(agent, model, dir);
-        if why != BusyWhy::AccountAsked {
+        if noticed {
             card = card.step(CardStep::new(BusyStepKind::NoticeSent, ""));
         }
         card.step(CardStep::with(BusyStepKind::QuitAgent, agent, at.quit))
