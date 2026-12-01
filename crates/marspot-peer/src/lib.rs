@@ -20,6 +20,8 @@
 //! - `bound`: waiting for the calling session to be bound to its pane.
 //! - `control`: the pane control socket's requests and answers, its
 //!   client and the `pane` command line.
+//! - `mail`: the record of every message between panes and the state
+//!   of the ones still open.
 
 pub mod bound;
 pub mod claude_hook;
@@ -31,6 +33,7 @@ pub mod gemini_hook;
 pub mod inbox;
 pub use marspot_json as json;
 pub mod kimi_hook;
+pub mod mail;
 pub mod mcp;
 pub mod mcp_panes;
 mod mcp_serve;

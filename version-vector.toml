@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1198"  # a person's prompt is kept across tail windows until its turn ends
-core    = "0.12.900"  # account addresses read into a map without a sort copy
+shell   = "0.7.1203"  # strings for the message process restart wait
+core    = "0.12.903"  # the process monitor says when the message process starts again
 session = "0.11.525"  # settings read sched.value_moves

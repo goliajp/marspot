@@ -40,6 +40,9 @@ pub enum Arg<'a> {
     SessionStarting(u64),
     /// An empty pane whose session did not come up.
     SessionUnavailable(u64),
+    /// Process monitor: the message process is not running; starts that
+    /// failed in a row, and seconds to the next one.
+    MailRestart { failures: u32, in_secs: u64 },
     /// Badge menu: one account profile, marked when it is the pane's.
     ProfileRow { n: u8, current: bool },
     /// Badge menu: hand the conversation to another agent, named as its

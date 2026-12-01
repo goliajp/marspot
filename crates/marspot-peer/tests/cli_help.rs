@@ -69,6 +69,7 @@ const LINES: &[(&str, u8)] = &[
     ("whoami", 1),
     ("send", 1),
     ("relay a b", 1),
+    ("mail a", 1),
     ("claude-hook", 1),
     ("gemini-hook", 1),
     ("kimi-hook", 1),

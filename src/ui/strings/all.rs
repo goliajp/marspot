@@ -138,6 +138,8 @@ pub const ALL: &[Msg] = &[
     Msg::ColPid,
     Msg::ProcessLeftGroup,
     Msg::ProcessLeftDetail,
+    Msg::ProcessServicesGroup,
+    Msg::ProcessServicesDetail,
     Msg::PanelHelpers,
     Msg::HelpersEmpty,
     Msg::HelperViewHere,

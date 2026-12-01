@@ -242,6 +242,16 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     // the relay is marspot-peer, another binary
     e("peerbus/<n>-in.sock", Runtime, "peerbus inbox relay", "one per relay", true),
     e("peerbus/<n>-send.sock", Runtime, "peerbus inbox relay", "one per relay", true),
+    // the message process is marspot-peer, another binary; a new image
+    // of the shell reconnects to it
+    e("peerbus/mail/<date>.log", Fact, "marspot-peer mail (record)", "15 days and 64 MiB, whole days, never one with an open message", true),
+    e("peerbus/mail/bodies/<date>/*", Fact, "marspot-peer mail (record)", "256 MiB, removed with their day", true),
+    e("peerbus/mail/open.snapshot", Derived, "marspot-peer mail (record)", "the open messages, 4096 at most", true),
+    e("peerbus/mail/ctl.sock", Runtime, "marspot-peer mail", "socket", true),
+    e("peerbus/mail/mail.pid", Runtime, "marspot-peer mail", "one line", true),
+    e("peerbus/mail/mail.err", Runtime, "peerbus mail_proc (the message process's stderr)", "64 KiB of earlier runs, cut at each start", false),
+    e("peerbus/mail/mail.lock", Runtime, "marspot-peer mail (one writer)", "empty", true),
+    e("peerbus/mail/mail.restart", Runtime, "peerbus mail_proc (wait before the next start)", "one line", true),
     e("peerbus/gemini/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("peerbus/kimi/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("claude-mcp.json", Derived, "peerbus claude_mcp (config_apply)", "fixed", true),
@@ -287,7 +297,7 @@ pub(crate) const OUTSIDE: &[Entry] = &[
 /// The fact rows the run audit does not hold to "only appended": files
 /// consumed (taken whole, removed, a new one started later), and
 /// `per_point.tsv`, cut to its newest lines when it outgrows its cap.
-pub(crate) const NOT_APPEND_ONLY: &[&str] = &["peerbus/gemini/*.jsonl", "peerbus/kimi/*.jsonl", "plugins/codex/per_point.tsv"];
+pub(crate) const NOT_APPEND_ONLY: &[&str] = &["peerbus/gemini/*.jsonl", "peerbus/kimi/*.jsonl", "peerbus/mail/bodies/<date>/*", "plugins/codex/per_point.tsv"];
 
 /// The fact rows rotated by a rename, and the rows of the files their
 /// bytes move to (`.gz` ones compressed).  The run audit lets such a

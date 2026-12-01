@@ -153,6 +153,8 @@ fn text(m: Msg) -> &'static str {
         Msg::ColPid => "pid",
         Msg::ProcessLeftGroup => "已关闭的窗格留下的",
         Msg::ProcessLeftDetail => "窗格关闭后仍在运行，marspot 不会自己结束它们",
+        Msg::ProcessServicesGroup => "marspot 后台进程",
+        Msg::ProcessServicesDetail => "marspot 在窗格之外运行的进程，随 marspot 退出",
 
         Msg::PanelHelpers => "帮手",
         Msg::HelpersEmpty => "没有正在运行的帮手",
@@ -262,6 +264,9 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::ResetAt(at) => write!(out, "重置：{at}"),
         Arg::UpdatedAt(at) => write!(out, "更新于 {at}"),
         Arg::SessionStarting(id) => write!(out, "会话 {id} 正在启动…"),
+        Arg::MailRestart { failures, in_secs } => {
+            write!(out, "消息进程没有在运行（连续 {failures} 次启动失败），{in_secs} 秒后再试")
+        }
         Arg::SessionUnavailable(id) => write!(out, "会话 {id} 不可用，按任意键重试"),
         Arg::ProfileRow { n, current: true } => write!(out, "● 账户 {n}"),
         Arg::ProfileRow { n, current: false } => write!(out, "   账户 {n}"),

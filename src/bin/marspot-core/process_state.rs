@@ -72,6 +72,10 @@ pub(crate) struct PanePidTree {
     /// The entry of the processes closed panes left, each tree under
     /// the line its row is labelled with; None for a pane.
     pub(crate) orphans: Option<Vec<(String, ProcNode)>>,
+    /// `orphans` holds what marspot runs beside the panes instead.
+    pub(crate) services: bool,
+    /// Why nothing runs there, when the message process is down.
+    pub(crate) service_note: Option<String>,
     /// F3+4 — aggregate stats over the tree, populated by
     /// `refresh_process_panel` from the latest pidtree + proc_stat
     /// sample.  Master column in the renderer reads these.
