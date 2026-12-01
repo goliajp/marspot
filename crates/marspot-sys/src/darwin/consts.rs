@@ -106,6 +106,7 @@ pub const NOTE_RENAME: u32 = 0x20;
 pub const NOTE_REVOKE: u32 = 0x40;
 pub const NOTE_TRIGGER: u32 = 0x0100_0000;
 pub const NOTE_EXIT: u32 = 0x8000_0000;
+pub const NOTE_EXEC: u32 = 0x2000_0000;
 pub const NOTE_SECONDS: u32 = 0x1;
 pub const NOTE_MACH_CONTINUOUS_TIME: u32 = 0x80;
 

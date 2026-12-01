@@ -10,6 +10,7 @@ pub const USAGE: &str = "usage:
     (--from only outside any agent session; recipients see external:NAME)
   marspot-peer mcp [--client-timeout-s N]
   marspot-peer relay <inbox> <upstream> <send>
+  marspot-peer mail <dir> <shell pid>
   marspot-peer claude-hook
   marspot-peer gemini-hook
   marspot-peer kimi-hook
@@ -36,6 +37,9 @@ pub enum Top {
     /// know; both read by the caller.
     Mcp { client_timeout_s: Option<String>, ignored: Vec<String> },
     Relay { public: String, upstream: String, send: String },
+    /// The message process, keeping its record in `dir` for the shell
+    /// with pid `parent`.
+    Mail { dir: String, parent: String },
     ClaudeHook,
     GeminiHook,
     KimiHook,
@@ -54,7 +58,7 @@ pub fn parse(args: &[String]) -> Result<Top, Stop> {
         // options go before the name; after it every word is text
         "send" => Spec { flags: &["--now"], values: &["--from"], whole_after: None, text_after: Some(1) },
         "mcp" => return mcp(rest),
-        "list" | "whoami" | "relay" | "claude-hook" | "gemini-hook" | "kimi-hook" => Spec::flags(&[]),
+        "list" | "whoami" | "relay" | "mail" | "claude-hook" | "gemini-hook" | "kimi-hook" => Spec::flags(&[]),
         other => return Err(cli_args::unknown(other, rest)),
     };
     let a = cli_args::split(rest, &spec)?;
@@ -66,6 +70,7 @@ pub fn parse(args: &[String]) -> Result<Top, Stop> {
         ("gemini-hook", []) => Top::GeminiHook,
         ("kimi-hook", []) => Top::KimiHook,
         ("relay", [p, u, s]) => Top::Relay { public: p.clone(), upstream: u.clone(), send: s.clone() },
+        ("mail", [d, p]) => Top::Mail { dir: d.clone(), parent: p.clone() },
         ("send", [_, _, ..]) => {
             let text = a.after_first();
             Top::Send { now: a.flag("--now"), from: a.value("--from"), to: words[0].clone(), stdin: text.stdin_sign(), words: text.words() }

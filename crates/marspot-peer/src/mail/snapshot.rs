@@ -45,34 +45,6 @@ pub(super) fn load(dir: &Path, days: &[String]) -> Option<(BTreeMap<String, Msg>
     Some((open, day, pos as u64))
 }
 
-fn phase_name(p: Phase) -> &'static str {
-    match p {
-        Phase::Accepted => "accepted",
-        Phase::Handed => "handed",
-        Phase::Started => "started",
-        Phase::Answered => "answered",
-        Phase::HandedBack => "handed_back",
-        Phase::Read => "read",
-        Phase::Lapsed => "lapsed",
-        Phase::Failed => "failed",
-    }
-}
-
-fn phase(s: &str) -> Option<Phase> {
-    [
-        Phase::Accepted,
-        Phase::Handed,
-        Phase::Started,
-        Phase::Answered,
-        Phase::HandedBack,
-        Phase::Read,
-        Phase::Lapsed,
-        Phase::Failed,
-    ]
-    .into_iter()
-    .find(|p| phase_name(*p) == s)
-}
-
 fn opt_str(s: &Option<String>) -> Value {
     s.as_deref().map_or(Value::Null, Value::from)
 }
@@ -91,7 +63,7 @@ fn to_json(m: &Msg) -> Value {
         ("expect_reply", m.expect_reply.into()),
         ("len", (m.len as i64).into()),
         ("accepted_at", m.accepted_at.into()),
-        ("phase", phase_name(m.phase).into()),
+        ("phase", m.phase.name().into()),
         ("pending_since", m.pending_since.into()),
         ("attempt_open", m.attempt_open.into()),
         ("failures", i64::from(m.failures).into()),
@@ -123,7 +95,7 @@ fn from_json(v: &Value) -> Option<Msg> {
         expect_reply: v.get("expect_reply")?.bool()?,
         len: t("len")?.max(0) as u64,
         accepted_at: t("accepted_at")?,
-        phase: phase(v.str_at("phase")?)?,
+        phase: Phase::parse(v.str_at("phase")?)?,
         pending_since: t("pending_since")?,
         attempt_open: v.get("attempt_open")?.bool()?,
         failures: t("failures")?.clamp(0, i64::from(u32::MAX)) as u32,

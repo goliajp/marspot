@@ -1,0 +1,138 @@
+//! The message process's control socket: one JSON request per line,
+//! one JSON answer per line.  Whatever connects is another process, so
+//! everything read here is checked before it reaches the state.
+//!
+//! ```text
+//! {"op":"hello","pid":N}          the shell's new image, after an exec
+//! {"op":"status"}                 pid, parent, open count
+//! {"op":"open"}                   the open messages and where each stands
+//! {"op":"submit","from":…,"to":…,"body":…[,"id":…][,"in_reply_to":…][,"expect_reply":false]}
+//! {"op":"report","input":"hand_ok",…}   an observation (see `input`)
+//! {"op":"stop"}
+//! ```
+
+use crate::frame;
+use crate::json::{self, Value, obj};
+
+use super::event::valid_id;
+use super::step::{Input, Submit};
+
+/// Longest pane address, session or turn id accepted.
+const MAX_NAME: usize = 256;
+/// Most ids one report may name.
+const MAX_IDS: usize = 256;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request {
+    Hello { pid: i32 },
+    Status,
+    Open,
+    Stop,
+    /// A submit without an id gets a new one.
+    Step(Input),
+}
+
+pub fn parse(line: &str) -> Result<Request, String> {
+    if line.len() > frame::MAX_LINE * 2 {
+        return Err("request too long".into());
+    }
+    let v = json::parse(line)?;
+    Ok(match v.str_at("op").ok_or("no `op`")? {
+        "hello" => Request::Hello { pid: v.get("pid").and_then(Value::i64).filter(|p| *p > 0 && *p <= i64::from(i32::MAX)).ok_or("no `pid`")? as i32 },
+        "status" => Request::Status,
+        "open" => Request::Open,
+        "stop" => Request::Stop,
+        "submit" => Request::Step(Input::Submit(submit(&v)?)),
+        "report" => Request::Step(report(&v)?),
+        other => return Err(format!("unknown op {other:?}")),
+    })
+}
+
+fn name(v: &Value, key: &str) -> Result<String, String> {
+    let s = v.str_at(key).ok_or_else(|| format!("no `{key}`"))?;
+    if s.is_empty() || s.len() > MAX_NAME || s.contains('\n') {
+        return Err(format!("`{key}` is not a name"));
+    }
+    Ok(s.to_string())
+}
+
+fn id(v: &Value, key: &str) -> Result<String, String> {
+    let s = v.str_at(key).ok_or_else(|| format!("no `{key}`"))?;
+    if !valid_id(s) {
+        return Err(format!("`{key}` is not an id"));
+    }
+    Ok(s.to_string())
+}
+
+fn opt_id(v: &Value, key: &str) -> Result<Option<String>, String> {
+    v.get(key).filter(|x| **x != Value::Null).map(|_| id(v, key)).transpose()
+}
+
+fn submit(v: &Value) -> Result<Submit, String> {
+    let body = v.str_at("body").ok_or("no `body`")?;
+    if body.len() > frame::MAX_LINE {
+        return Err("body too long".into());
+    }
+    Ok(Submit {
+        id: opt_id(v, "id")?.unwrap_or_else(crate::rand::uuid_v4),
+        from: name(v, "from")?,
+        to: name(v, "to")?,
+        body: body.to_string(),
+        in_reply_to: opt_id(v, "in_reply_to")?,
+        expect_reply: v.get("expect_reply").and_then(Value::bool).unwrap_or(true),
+        refuse: None,
+    })
+}
+
+fn ids(v: &Value) -> Result<Vec<String>, String> {
+    let a = v.get("ids").map(Value::arr).unwrap_or_default();
+    if a.len() > MAX_IDS {
+        return Err("too many ids".into());
+    }
+    a.iter().map(|x| x.str().filter(|s| valid_id(s)).map(str::to_string).ok_or_else(|| "an entry of `ids` is not an id".to_string())).collect()
+}
+
+fn text(v: &Value) -> Result<Option<String>, String> {
+    match v.str_at("text") {
+        Some(t) if t.len() > frame::MAX_LINE => Err("text too long".into()),
+        t => Ok(t.map(str::to_string)),
+    }
+}
+
+fn report(v: &Value) -> Result<Input, String> {
+    Ok(match v.str_at("input").ok_or("no `input`")? {
+        "hand_ok" => Input::HandOk { id: id(v, "id")?, session: name(v, "session")? },
+        "hand_failed" => Input::HandFailed { id: id(v, "id")?, reason: name(v, "reason")? },
+        "lookup" => Input::Lookup {
+            id: id(v, "id")?,
+            found: v.get("found").and_then(Value::bool).ok_or("no `found`")?,
+            session: v.str_at("session").map(|_| name(v, "session")).transpose()?,
+        },
+        "turn_started" => Input::TurnStarted { pane: name(v, "pane")?, turn: name(v, "turn")?, ids: ids(v)? },
+        "turn_ended" => Input::TurnEnded { pane: name(v, "pane")?, turn: name(v, "turn")?, text: text(v)? },
+        "thread_read" => Input::ThreadRead {
+            pane: name(v, "pane")?,
+            turn: name(v, "turn")?,
+            ids: ids(v)?,
+            ended: v.get("ended").and_then(Value::bool).unwrap_or(false),
+            text: text(v)?,
+        },
+        "session_changed" => Input::SessionChanged { pane: name(v, "pane")?, session: name(v, "session")? },
+        "pane_closed" => Input::PaneClosed { pane: name(v, "pane")? },
+        "busy" => Input::Busy { pane: name(v, "pane")?, since: v.get("since").and_then(Value::i64) },
+        "kick" => Input::Kick,
+        other => return Err(format!("unknown input {other:?}")),
+    })
+}
+
+pub fn ok(fields: Vec<(&str, Value)>) -> String {
+    let mut v = obj([("ok", true.into())]);
+    for (k, x) in fields {
+        v.set(k, x);
+    }
+    v.to_json()
+}
+
+pub fn err(e: &str) -> String {
+    obj([("ok", false.into()), ("error", e.into())]).to_json()
+}

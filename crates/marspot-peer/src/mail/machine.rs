@@ -46,6 +46,36 @@ pub enum Phase {
     Failed,
 }
 
+impl Phase {
+    const ALL: [Phase; 8] = [
+        Phase::Accepted,
+        Phase::Handed,
+        Phase::Started,
+        Phase::Answered,
+        Phase::HandedBack,
+        Phase::Read,
+        Phase::Lapsed,
+        Phase::Failed,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Phase::Accepted => "accepted",
+            Phase::Handed => "handed",
+            Phase::Started => "started",
+            Phase::Answered => "answered",
+            Phase::HandedBack => "handed_back",
+            Phase::Read => "read",
+            Phase::Lapsed => "lapsed",
+            Phase::Failed => "failed",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Phase> {
+        Phase::ALL.into_iter().find(|p| p.name() == s)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Msg {
     pub id: String,

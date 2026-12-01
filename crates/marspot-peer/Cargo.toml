@@ -25,6 +25,10 @@ marspot-term = { path = "../marspot-term", default-features = false }
 # our own stable sort that is instantiated once instead of once per
 # comparison closure; std-only.
 marspot-sort = { path = "../marspot-sort" }
+# A process's start time, so the message process's pid file names it
+# and not a later process with its pid.  In-tree, ours, zero deps
+# beyond marspot-sys.
+marspot-proc = { path = "../marspot-proc" }
 
 [lints]
 workspace = true

@@ -39,6 +39,7 @@ mod kimi_bind;
 mod kimi_config;
 mod leftovers;
 mod lifecycle;
+mod mail_proc;
 mod mcp_servers;
 pub(crate) mod moving;
 #[cfg(test)]
@@ -93,6 +94,8 @@ pub struct PeerbusPlugin {
     config_seen: u64,
     /// Keeps the CLI installer's thread running; dropped at stop.
     agents: Option<super::agents::Running>,
+    /// The message process this shell owns.
+    mail: Option<mail_proc::MailProc>,
 }
 
 impl PeerbusPlugin {
@@ -164,6 +167,7 @@ impl Plugin for PeerbusPlugin {
         exec_prep::connect(Some(tx.clone()));
         self.tx = Some(tx);
         self.worker = Some(handle);
+        self.mail = mail_proc::start(&mail_proc::dir(), inbox::peer_bin());
         host.log(LogLevel::Info, "start", "worker running");
         // the other background worker of the agent plugins; it has no
         // pane state, so it needs no plugin of its own to tick it
@@ -191,6 +195,7 @@ impl Plugin for PeerbusPlugin {
     }
 
     fn tick(&mut self, host: &dyn PluginHost) {
+        self.mail = self.mail.take().and_then(|m| m.keep(inbox::peer_bin));
         let Some(tx) = &self.tx else { return };
         if exec_prep::take_reopen() {
             (self.sent, self.sent_gemini, self.sent_kimi) = (Vec::new(), None, None);
@@ -258,6 +263,9 @@ impl Plugin for PeerbusPlugin {
         }
         if let Some(h) = self.worker.take() {
             let _ = h.join();
+        }
+        if let Some(m) = self.mail.take() {
+            m.stop();
         }
     }
 }

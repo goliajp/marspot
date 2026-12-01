@@ -7,6 +7,7 @@
 //! marspot-peer send [--now] [--from NAME] <name | uds:address> <text… | - | -- TEXT…>
 //! marspot-peer mcp [--client-timeout-s N]
 //! marspot-peer relay <inbox> <upstream> <send>
+//! marspot-peer mail <dir> <shell pid>
 //! marspot-peer claude-hook
 //! marspot-peer gemini-hook
 //! marspot-peer kimi-hook
@@ -26,7 +27,8 @@
 //! (`marspot_peer::claude_hook`).  `gemini-hook` is the Gemini CLI hook
 //! that hands a Gemini session its waiting messages
 //! (`marspot_peer::gemini_hook`), and `kimi-hook` the same for Kimi
-//! Code (`marspot_peer::kimi_hook`).
+//! Code (`marspot_peer::kimi_hook`).  `mail` is the message process
+//! the shell starts (`marspot_peer::mail::run`).
 
 use std::io::Read;
 use std::process::ExitCode;
@@ -112,6 +114,7 @@ fn main() -> ExitCode {
             }
             Ok(())
         }
+        Top::Mail { dir, parent } => mail(&dir, &parent),
         Top::Relay { public, upstream, send } => {
             marspot_peer::relay::run(public.as_ref(), upstream.as_ref(), send.as_ref()).map_err(|e| Fail(1, format!("relay: {e}")))
         }
@@ -184,6 +187,18 @@ fn report(sent: &peers::Sent) -> Result<(), Fail> {
     if let Some(note) = &sent.note {
         println!("{note}");
     }
+    Ok(())
+}
+
+fn mail(dir: &str, parent: &str) -> Result<(), Fail> {
+    let parent: i32 = parent.parse().map_err(|_| Fail(1, format!("mail: {parent:?} is not a pid")))?;
+    // the tests' shorter wait for a new image's hello
+    let wait = std::env::var("MARSPOT_MAIL_HELLO_MS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .map_or(marspot_peer::mail::run::HELLO_WAIT, std::time::Duration::from_millis);
+    let end = marspot_peer::mail::run::run(std::path::Path::new(dir), parent, wait).map_err(|e| Fail(1, format!("mail: {e}")))?;
+    eprintln!("marspot-peer mail: ended: {end:?}");
     Ok(())
 }
 
