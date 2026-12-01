@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1113"  # a launch waits for a shell that is leaving to let go of the lock
-core    = "0.12.858"  # marspot-term lists the front socket for shell image execs (not used by core)
+core    = "0.12.859"  # a pane directory is read only from a pid that is still its session's shell
 session = "0.11.515"  # marspot-term lists the front socket for shell image execs (not used by session)

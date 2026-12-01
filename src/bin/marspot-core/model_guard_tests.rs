@@ -30,7 +30,7 @@ const TAB: LogicalKey = LogicalKey::Named(NamedKey::Tab);
 fn showing(sb: &Sandbox, typed: &str, mode: CcModel) -> (CoreApp, Session, ClaudeFront) {
     let (mut app, mut s) = app(sb);
     let front = ClaudeFront::start(sb.dir());
-    app.shell_child_pids.insert(s.sid, front.shell_pid());
+    app.shell_child_pids.insert(s.sid, (front.shell_pid(), 0));
     marspot::settings::set_for_test(marspot::settings::Settings { cc_model: mode, ..Default::default() });
     frame(&mut app, &mut s, claude_screen(typed).as_bytes());
     app.pending_to_shell.clear();
