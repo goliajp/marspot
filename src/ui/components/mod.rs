@@ -29,6 +29,7 @@ pub mod process_panel;
 pub mod process_view;
 pub mod search_overlay;
 pub mod pane_notice;
+pub mod pane_busy;
 pub mod panel;
 pub mod text_input;
 pub mod list_view;

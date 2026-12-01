@@ -163,16 +163,18 @@ pub struct SelectionView {
 }
 
 /// A sentence over the top of a pane, and which of a question's two
-/// buttons the pointer is on.
+/// buttons the pointer is on; `centred` for the card over a pane
+/// marspot is driving, drawn in the middle of the pane.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct NoticeView<'a> {
     pub text: &'a str,
     pub hover: Option<u8>,
+    pub centred: bool,
 }
 
 impl<'a> NoticeView<'a> {
     /// A notice the pointer is on no button of.
     pub fn text(text: &'a str) -> Self {
-        Self { text, hover: None }
+        Self { text, hover: None, centred: false }
     }
 }

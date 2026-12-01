@@ -27,7 +27,7 @@ fn every_message_has_text() {
 /// touching either fails here.
 #[test]
 fn every_message_is_listed() {
-    const EXPECTED: usize = 196;
+    const EXPECTED: usize = 218;
     assert_eq!(
         ALL.len(),
         EXPECTED,
@@ -120,6 +120,19 @@ const SAMPLES: &[(Arg<'static>, &str, &[&str])] = &[
          Ctrl-Option-Y installs it, Ctrl-Option-N never installs or updates it; other keys go to the pane",
         &["codex", "~/.codex", "740"],
     ),
+    (Arg::BusyElapsed(12), "12s", &["12"]),
+    (Arg::BusyElapsed(65), "1m 05s", &["1", "05"]),
+    (Arg::WhyAccountOut { from: "P3", to: "P2" }, "P3 ran out → P2", &["P3", "P2"]),
+    (Arg::WhyAccountAsked("P2"), "asked to move to P2", &["P2"]),
+    (Arg::WhyAccountMoved { from: "P3", to: "P2" }, "the account allocation moved it: P3 → P2", &["P3", "P2"]),
+    (Arg::WhyCodexUpdate { from: "0.4", to: "0.5" }, "Codex update 0.4 → 0.5", &["0.4", "0.5"]),
+    (Arg::WhyHelperAsked("api #4145"), "asked for by api #4145", &["api #4145"]),
+    (Arg::StepStartShell("~/proj"), "start shell in ~/proj", &["~/proj"]),
+    (Arg::StepResume("7febb16d"), "resume conversation 7febb16d…", &["7febb16d"]),
+    (Arg::StepQuit("claude"), "quit claude", &["claude"]),
+    (Arg::StepStartOn("P2"), "start on P2", &["P2"]),
+    (Arg::StepStartAgent("codex"), "start codex", &["codex"]),
+    (Arg::BusyFailedAt { step: "apply launch args", why: "timed out" }, "failed at “apply launch args”: timed out", &["apply launch args", "timed out"]),
 ];
 
 /// The sentences built around a value read as they did when each call

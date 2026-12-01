@@ -44,7 +44,8 @@ impl CoreApp {
             text.push_str(&marspot_term::input_core::shell_quote_path(p));
             text.push(' ');
         }
-        if self.shown(wi, idx).shelld_session_id().is_some_and(|sid| self.model_guard_holds(sid)) {
+        let sid = self.shown(wi, idx).shelld_session_id();
+        if sid.is_some_and(|sid| self.model_guard_holds(sid)) || sid.is_some_and(|sid| self.busy_drops(sid)) {
             return;
         }
         self.shown_mut(wi, idx).session_mut().forward_paste(&text);
@@ -137,7 +138,9 @@ impl CoreApp {
             if may_step {
                 let up = raw_row < 0;
                 let program = self.shown(wi, target_idx).program_owns_scroll();
-                if self.shown_mut(wi, target_idx).apply_scroll_lines(if up { 1 } else { -1 }) && program {
+                // a locked pane's program is not scrolled for it
+                let dropped = program && self.busy_drops_slot(wi, target_idx);
+                if !dropped && self.shown_mut(wi, target_idx).apply_scroll_lines(if up { 1 } else { -1 }) && program {
                     self.user_wrote_into(wi, target_idx);
                 }
             }

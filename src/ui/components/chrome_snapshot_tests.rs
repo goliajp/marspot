@@ -39,6 +39,8 @@ mod menu_beside;
 #[cfg(test)]
 #[path = "close_ask_snapshot_tests.rs"]
 mod close_ask;
+#[path = "pane_busy_snapshot_tests.rs"]
+mod pane_busy;
 
 thread_local! {
     /// The sidebar rows of the next scene, when they are not one per pane.
@@ -61,6 +63,8 @@ pub(super) struct PaneSpec {
     /// What the core shows over it, and the button of it the pointer is on.
     notice: Option<String>,
     notice_hover: Option<u8>,
+    /// The notice is the card over a pane marspot drives.
+    busy: bool,
 }
 
 pub(super) fn pane(title: &'static str, badge: &'static str, state: SessionState) -> PaneSpec {
@@ -76,6 +80,7 @@ pub(super) fn pane(title: &'static str, badge: &'static str, state: SessionState
         strip: 0,
         notice: None,
         notice_hover: None,
+        busy: false,
     }
 }
 
@@ -211,7 +216,7 @@ pub(super) fn scene_rgba(
             bot_fixed_h_cells: 0,
             highlight_spans: p.hits,
             search_overlay: p.search.clone(),
-            history: p.history, session: 0, notice: p.notice.as_deref().map(|text| crate::render::NoticeView { text, hover: p.notice_hover }),
+            history: p.history, session: 0, notice: p.notice.as_deref().map(|text| crate::render::NoticeView { text, hover: p.notice_hover, centred: p.busy }),
             strip: strip_grids[i].as_ref().map(|strip| super::helper_strip_view_tests::strip_under(grid, strip)),
             seq: 1 + i as u64,
         })

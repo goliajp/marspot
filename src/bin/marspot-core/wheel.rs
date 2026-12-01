@@ -18,13 +18,10 @@ impl CoreApp {
         //
         // Dropped rather than routed up: a held pane's picture is
         // frozen, so there is no scroll for the user to see either.
-        if let Some(active_sid) = self.focused_pane_active_session(wi)
-            && self
-                .pane_session_for(active_sid)
-                .is_some_and(|s| s.has(marspot::shell_proto::PANE_SESSION_CAP_LOCK_KEYS))
-            {
-                return;
-            }
+        // A pane marspot drives drops the wheel the same way.
+        if self.focused_session(wi).is_some_and(|sid| self.pane_session_holds_keys(sid)) {
+            return;
+        }
         let (_, cell_h) = self.renderer.cell_dims();
         let lines = scroll_lines(dy_phys, precise, cell_h);
         if lines == 0 {
