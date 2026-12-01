@@ -21,6 +21,13 @@
 //! room the fleet will use up costs one point a point.  A pane's use is
 //! priced by the epoch it falls in.
 //!
+//! An account closed now (a five-hour window or a login problem in the
+//! way) holds no room over the whole horizon: the reading cannot say
+//! when it opens again, and room counted for it would make every other
+//! account's room look cheaper than it is.  A stale reading still holds
+//! its room: it is the best reading there is, and the callers keep stale
+//! accounts out of a move's targets themselves.
+//!
 //! Units: weeks (`0.01` is a point), hours from now.
 
 use super::Input;
@@ -71,15 +78,15 @@ impl Prices {
 }
 
 /// The account a newcomer of `restricted` class using `rate` weeks an
-/// hour for `hours` is cheapest on now, among `open` ones whose room
-/// holds it: by price; at a tie, Fable work where Fable has the most
-/// room, other work where the most room Fable cannot use is; then input
-/// order.
-pub fn place(p: &Prices, open: &[bool], restricted: bool, rate: f64, hours: f64) -> Option<usize> {
+/// hour for `hours` is cheapest on now, among those `open` admits (by
+/// input order) whose room holds it: by price; at a tie, Fable work
+/// where Fable has the most room, other work where the most room Fable
+/// cannot use is; then input order.
+pub fn place(p: &Prices, open: impl Fn(usize) -> bool, restricted: bool, rate: f64, hours: f64) -> Option<usize> {
     let (holds, tie) = if restricted { (0, 0) } else { (1, 2) };
     let need = (rate * hours).max(EPS);
     (0..p.spans.len())
-        .filter(|&j| open[j] && p.spans[j].first().is_some_and(|s| s.room[holds] >= need))
+        .filter(|&j| open(j) && p.spans[j].first().is_some_and(|s| s.room[holds] >= need))
         .min_by(|&a, &b| {
             let (x, y) = (&p.spans[a][0], &p.spans[b][0]);
             let (px, py) = if restricted { (x.fable, y.fable) } else { (x.plain, y.plain) };
@@ -111,8 +118,9 @@ fn fleet(input: &Input) -> Fleet {
         let mut fc: Vec<f64> = [Some(0.0), renews(tf), renews(q.t), Some(H1)].into_iter().flatten().collect();
         fc.sort_by(f64::total_cmp);
         fc.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
-        let we = epochs(&w, |k| if k == 0 { q.r } else { 1.0 });
-        let fe: Vec<(Epoch, usize)> = epochs(&fc, |k| if k == 0 { q.f } else { input.window_full })
+        let open = if q.open { 1.0 } else { 0.0 };
+        let we = epochs(&w, |k| open * if k == 0 { q.r } else { 1.0 });
+        let fe: Vec<(Epoch, usize)> = epochs(&fc, |k| open * if k == 0 { q.f } else { input.window_full })
             .into_iter()
             .map(|e| (e, we.iter().position(|x| e.from < x.to - 1e-9).unwrap_or(we.len() - 1)))
             .collect();
@@ -188,11 +196,8 @@ pub fn prices(input: &Input) -> Prices {
         let mut out = Vec::new();
         for k in 0..f.fable[j].len() {
             let (e, w) = f.fable[j][k];
-            let plain = loss(&mut f, base, |f, d| f.week[j][w].cap += d);
-            let fable = loss(&mut f, base, |f, d| {
-                f.week[j][w].cap += d;
-                f.fable[j][k].0.cap += d;
-            });
+            let plain = loss(&mut f, base, j, w, None);
+            let fable = loss(&mut f, base, j, w, Some(k));
             let wk = f.week[j][w].cap;
             let room = [e.cap.min(wk), wk, (wk - e.cap).max(0.0)];
             out.push(Span { from: e.from, to: e.to, fable, plain, room });
@@ -202,14 +207,29 @@ pub fn prices(input: &Input) -> Prices {
     Prices { spans, served: base }
 }
 
-/// What the served demand loses per point when `change` takes `DELTA`
-/// away (and is undone after).
-fn loss(f: &mut Fleet, base: f64, change: impl Fn(&mut Fleet, f64)) -> f64 {
-    change(f, -DELTA);
+/// What the served demand loses per point when account `j`'s week epoch
+/// `w` (and its Fable epoch `k`, if any) holds a little less: `DELTA`,
+/// or half the room where there is less than that.  Room that is not
+/// there cannot be taken away and reads free; the callers keep work off
+/// room that is not there by the room itself.
+fn loss(f: &mut Fleet, base: f64, j: usize, w: usize, k: Option<usize>) -> f64 {
+    let wk = f.week[j][w].cap;
+    let fk = k.map(|k| f.fable[j][k].0.cap);
+    let d = DELTA.min(0.5 * fk.map_or(wk, |x| x.min(wk)));
+    if d <= 0.0 {
+        return 0.0;
+    }
+    f.week[j][w].cap = wk - d;
+    if let (Some(k), Some(x)) = (k, fk) {
+        f.fable[j][k].0.cap = x - d;
+    }
     let less = served(f);
-    change(f, DELTA);
+    f.week[j][w].cap = wk;
+    if let (Some(k), Some(x)) = (k, fk) {
+        f.fable[j][k].0.cap = x;
+    }
     // the flow's float noise, so equal prices compare equal
-    (((base - less) / DELTA).clamp(0.0, 1.0) * 1e4).round() / 1e4
+    (((base - less) / d).clamp(0.0, 1.0) * 1e4).round() / 1e4
 }
 
 /// A maximum flow by shortest augmenting paths over float capacities.

@@ -7,9 +7,10 @@
 //! the switch's own charge, and `switch(p)` is that charge.  Measured
 //! (`Costs::Measured`), the charge is only what a switch was seen to
 //! cost: the rewrite of the conversation into the new account's cache
-//! (`Pane::rewrite`, fitted from the replies around recorded switches)
-//! and the notice's minute at the pane's speed; a refusal is its rewrite,
-//! its measured stall and the background work it kills; and room is
+//! (`Pane::rewrite`, fitted from the replies around recorded switches),
+//! the notice's minute at the pane's speed and the background work the
+//! restart kills; a refusal is its rewrite, its measured stall and the
+//! background work it kills; and room is
 //! priced by what using it costs the fleet (`shadow`): room that lapses
 //! unused costs nothing, room some class will use up costs a point a
 //! point, so a pane goes where its class's use costs least.  Every pane
@@ -74,11 +75,13 @@ impl Costs {
     }
 }
 
-/// What a switch of pane `i` costs as measured: its rewrite and the
-/// notice's minute at its speed, weeks.
+/// What a switch of pane `i` costs as measured: its rewrite, the
+/// notice's minute at its speed, and the background work the restart
+/// after the notice kills (as a refusal kills it and as J's own charge
+/// counts it at a switch with notice), weeks.
 pub fn switch_measured(input: &Input, i: usize) -> f64 {
     let p = &input.panes[i];
-    p.rewrite + (p.speed[0] + p.speed[1]) * NOTICE_S as f64 / 3600.0
+    p.rewrite + (p.speed[0] + p.speed[1]) * NOTICE_S as f64 / 3600.0 + p.lost_work
 }
 
 /// One pane's best move and the numbers that chose it.

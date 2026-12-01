@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1156"  # a move can be valued at measured costs and at the room's shadow prices
+shell   = "0.7.1157"  # closed accounts hold no room in the shadow prices, a measured switch counts lost work
 core    = "0.12.890"  # the web pane dev seams are in a release build only with dev-seams
 session = "0.11.523"  # the shared accounts directory and a host's control socket cross its execs

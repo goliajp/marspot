@@ -5,8 +5,8 @@
 //! pass under each way of valuing a move: one move a pass, a moved pane
 //! is not moved again (the dwell), the day's cap holds.
 //!
-//! What the owner laid out by hand an hour later: the Fable panes on
-//! the accounts with Fable room, the other-model pane where it is.
+//! The layout wanted: the Fable panes on the accounts with Fable room,
+//! the other-model pane where it is.
 
 use super::super::tests::{acct, input, pane};
 use super::super::{Limits, Pane};
@@ -39,39 +39,31 @@ fn replay(a: &[super::super::Account], p: &mut [Pane], limits: Limits, costs: Co
     while moved.len() < limits.fleet_per_day {
         let i = Input { limits, ..input(a, p) };
         let all = best_by(&i, &flagged_by(&i, costs), costs);
-        if moved.is_empty() {
-            all.iter().for_each(|v| eprintln!("first pass {} {}", costs.word(), v.line()));
-        }
         all.iter().for_each(check);
         let Some(v) = all.iter().find(|v| v.value > 0.0 && !moved.iter().any(|m| m.0 == v.sid)) else { break };
-        eprintln!("{} {}", costs.word(), v.line());
         moved.push((v.sid, v.to));
         p.iter_mut().filter(|x| x.sid == v.sid).for_each(|x| x.on = v.to);
     }
     moved
 }
 
-/// The accounts as read at the crowded moment, rounded: two with Fable
-/// room renewing in four and in five days, one nearly spent with a
-/// little room only other models can use renewing in a day and a half,
-/// and the crowded one.
-fn read_then() -> [super::super::Account; 4] {
+/// A stand-in fleet of four: two accounts with Fable room renewing in
+/// about four and five days, one nearly spent with a little room only
+/// other models can use renewing in a day and a half, and the crowded
+/// one.
+fn four() -> [super::super::Account; 4] {
     [acct(2, 0.68, 0.5, 105.0), acct(3, 1.0, 0.5, 89.0), acct(5, 0.09, 0.0, 38.0), crowded()]
 }
 
 #[test]
 fn sched_level2_value_the_crowded_window_replayed_under_each_valuation() {
     let mut bad = Vec::new();
-    for (world, a) in [("three", roomy().to_vec()), ("four", read_then().to_vec())] {
-        let s = super::super::shadow::prices(&input(&a, &fleet()));
-        eprintln!("prices {world} {:?}", s.spans.iter().map(|x| (x[0].fable, x[0].plain, x[0].to)).collect::<Vec<_>>());
+    for (world, a) in [("three", roomy().to_vec()), ("four", four().to_vec())] {
         for attended in [false, true] {
             for costs in Costs::ALL {
                 let mut p = fleet();
                 p.iter_mut().for_each(|x| x.attended = attended);
                 let moves = replay(&a, &mut p, Limits::STEADY, costs);
-                let layout: Vec<(u64, u8)> = p.iter().map(|x| (x.sid, x.on)).collect();
-                eprintln!("replay {world} attended={attended} costs={} moves={} layout={layout:?}", costs.word(), moves.len());
                 let left = p.iter().filter(|x| x.restricted && x.on == 7).count();
                 // six Fable panes use up the Fable room of both roomy
                 // accounts within the day: a pane moved now is refused
@@ -88,6 +80,26 @@ fn sched_level2_value_the_crowded_window_replayed_under_each_valuation() {
         }
     }
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+#[test]
+fn sched_level2_value_the_herd_is_valued_and_waiting_for_the_refusal_wins() {
+    let a = roomy();
+    for attended in [false, true] {
+        for limits in [Limits::STEADY, Limits::BALANCED, Limits::FULL] {
+            let mut p = fleet();
+            p.iter_mut().for_each(|x| x.attended = attended);
+            let i = Input { limits, ..input(&a, &p) };
+            let all = best_by(&i, &flagged_by(&i, Costs::Charged), Costs::Charged);
+            let sids: Vec<u64> = all.iter().map(|v| v.sid).collect();
+            assert_eq!(sids, [81, 82, 83, 84, 85, 86], "the plain pane's room holds it");
+            for v in &all {
+                check(v);
+                assert!(matches!(v.to, 2 | 3) && v.need == Need::Fable);
+                assert!(v.value < 0.0, "{attended} {:?}: {}", limits.profile, v.line());
+            }
+        }
+    }
 }
 
 #[test]
@@ -177,4 +189,9 @@ fn sched_level2_value_measured_switch_is_its_rewrite_and_the_notice() {
     // J's own charge is four times the rewrite and the resume, and a point
     let charged = 4.0 * (p[0].rewrite + 0.05 * RHO0) + 0.01;
     assert!(charged > 10.0 * want, "{charged} {want}");
+    // the background work the restart kills is part of it, as at a refusal
+    let mut p = fleet();
+    p[0].lost_work = 0.002;
+    let i = input(&a, &p);
+    assert!((switch_measured(&i, 0) - (want + 0.002)).abs() < 1e-15);
 }
