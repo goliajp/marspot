@@ -8,6 +8,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
@@ -23,15 +25,18 @@ pub struct Fixture {
     /// Processes standing for agent sessions, ended at drop.
     pub others: Vec<Child>,
     hello_ms: u64,
+    /// More variables for the message process (the tests' limits).
+    env: Vec<(String, String)>,
 }
 
-fn spawn_mail(dir: &Path, shell: u32, hello_ms: u64) -> Child {
+fn spawn_mail(dir: &Path, shell: u32, hello_ms: u64, env: &[(String, String)]) -> Child {
     Command::new(env!("CARGO_BIN_EXE_marspot-peer"))
         .args(["mail", dir.join("mail").to_str().unwrap(), &shell.to_string()])
         .env("MARSPOT_TEST_MAIL_HELLO_MS", hello_ms.to_string())
         .env("MARSPOT_STATE_DIR", dir.join("state"))
         .env("HOME", dir.join("home"))
         .env_remove("CLAUDE_CONFIG_DIR")
+        .envs(env.iter().map(|(k, v)| (k, v)))
         .stdin(Stdio::null())
         .spawn()
         .unwrap()
@@ -39,13 +44,19 @@ fn spawn_mail(dir: &Path, shell: u32, hello_ms: u64) -> Child {
 
 impl Fixture {
     pub fn new(hello_ms: u64) -> Fixture {
+        Fixture::with_env(hello_ms, &[])
+    }
+
+    /// With the tests' limits `env` set for the message process.
+    pub fn with_env(hello_ms: u64, env: &[(&str, &str)]) -> Fixture {
+        let env: Vec<(String, String)> = env.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let dir = PathBuf::from(format!("/tmp/mps-{}", marspot_peer::rand::hex(8)));
         std::fs::create_dir_all(dir.join("home").join(".claude").join("sessions")).unwrap();
         let sessions = dir.join("home").join(".claude").join("sessions").canonicalize().unwrap();
         let mut shell = Command::new("/bin/bash").args(["-c", "read x; exec /bin/sleep 600"]).stdin(Stdio::piped()).spawn().unwrap();
         let shell_in = shell.stdin.take();
-        let mail = spawn_mail(&dir, shell.id(), hello_ms);
-        let f = Fixture { dir, sessions, shell, shell_in, mail, others: Vec::new(), hello_ms };
+        let mail = spawn_mail(&dir, shell.id(), hello_ms, &env);
+        let f = Fixture { dir, sessions, shell, shell_in, mail, others: Vec::new(), hello_ms, env };
         f.wait_for_ctl();
         f
     }
@@ -61,7 +72,7 @@ impl Fixture {
     /// Another message process for the same record, once this one ended.
     pub fn restart_mail(&mut self) {
         let _ = self.mail.wait();
-        self.mail = spawn_mail(&self.dir, self.shell.id(), self.hello_ms);
+        self.mail = spawn_mail(&self.dir, self.shell.id(), self.hello_ms, &self.env);
         self.wait_for_ctl();
     }
 
@@ -152,6 +163,42 @@ pub fn listen(path: &Path) -> Receiver<String> {
         }
     });
     rx
+}
+
+/// A socket that speaks as the shell does to the message process: each
+/// frame after the first line is answered `ok` and arrives on the
+/// receiver, except the frame numbered `full_once` (from 0), answered
+/// `full` the first time.  Each answer comes after `delay`.  The count
+/// is of connections made.
+pub fn listen_acking(path: &Path, full_once: Option<usize>, delay: Duration) -> (Receiver<String>, Arc<AtomicUsize>) {
+    let l = UnixListener::bind(path).unwrap();
+    let (tx, rx) = channel();
+    let conns = Arc::new(AtomicUsize::new(0));
+    let count = conns.clone();
+    std::thread::spawn(move || {
+        let (mut taken, mut refused) = (0usize, false);
+        for c in l.incoming() {
+            let Ok(mut c) = c else { return };
+            count.fetch_add(1, Ordering::SeqCst);
+            let mut lines = BufReader::new(c.try_clone().unwrap()).lines();
+            let Some(Ok(first)) = lines.next() else { continue };
+            assert!(first.contains(marspot_peer::mail::forward::ACKS_ACTION), "{first}");
+            for line in lines {
+                let Ok(line) = line else { break };
+                std::thread::sleep(delay);
+                if full_once == Some(taken) && !refused {
+                    refused = true;
+                    let _ = c.write_all(b"full\n");
+                    continue;
+                }
+                taken += 1;
+                if tx.send(line).is_err() || c.write_all(b"ok\n").is_err() {
+                    break;
+                }
+            }
+        }
+    });
+    (rx, conns)
 }
 
 /// Write `line` to `path` and hang up.

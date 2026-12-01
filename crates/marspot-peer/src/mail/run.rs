@@ -31,6 +31,7 @@ use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
 
 use super::book::Book;
+use super::budget::{Budget, MAX_HELD_BYTES};
 use super::control;
 use super::daemon::{Cmd, Daemon, End, now_ms};
 use super::control::Request;
@@ -70,7 +71,13 @@ pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
     let (tx, rx) = sync_channel(CHANNEL);
     watch_parent(parent, tx.clone())?;
     let bin = std::env::current_exe()?;
-    let side = Arc::new(Side { relays: Relays::load(dir.join("relays"), bin)?, post: Post::load(dir) });
+    let cap = std::env::var("MARSPOT_TEST_MAIL_BUDGET_BYTES").ok().and_then(|v| v.parse().ok()).unwrap_or(MAX_HELD_BYTES);
+    let budget = Arc::new(Budget::new(cap));
+    let wake = {
+        let tx = tx.clone();
+        Arc::new(move || drop(tx.try_send(Cmd::Wake)))
+    };
+    let side = Arc::new(Side { relays: Relays::load(dir.join("relays"), bin, budget.clone())?, post: Post::load(dir, budget, wake) });
     // nothing answers on it: a socket file a killed process left
     let _ = std::fs::remove_file(&ctl);
     let listener = marspot_term::uds_path::bind(&ctl)?;
@@ -82,6 +89,7 @@ pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
         std::thread::Builder::new().name("mail-accept".into()).spawn(move || accept(listener, tx, &side, &closing))?
     };
     let mut daemon = Daemon::new(book, parent, hello_wait.as_millis() as i64);
+    daemon.clock = Some(side.post.clone());
     let end = daemon.serve(&rx);
     // no request is taken from here on; the lock goes last
     closing.store(true, Ordering::SeqCst);

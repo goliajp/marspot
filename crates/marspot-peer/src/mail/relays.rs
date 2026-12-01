@@ -5,9 +5,13 @@
 //! replaces its image finds each inbox where it was, at the same path,
 //! and takes it back (`open` with the same agent and tag).  Each relay
 //! is written down in `<dir>/<id>.json`, so a message process that
-//! replaces this one keeps them too.  A relay ends when its agent
-//! exits, when the shell closes its inbox, and when the message process
-//! ends for any reason but a hand-over.
+//! replaces this one keeps them too, and claims each (`relay_life`).  A
+//! relay ends when its agent exits, when the shell closes its inbox,
+//! when the message process ends for any reason but a hand-over, and
+//! when it has gone and no other claims the relay in time.
+//!
+//! Taking an inbox back never waits for what is passed on to the shell:
+//! each inbox's own thread does that (`forward`).
 
 use std::collections::HashMap;
 use std::io;
@@ -21,7 +25,8 @@ use marspot_proc::ProcId;
 
 use crate::json::{self, Value, obj};
 
-use super::forward::Forward;
+use super::budget::Budget;
+use super::forward::{Forward, Upstream};
 
 /// Relays kept at once.
 pub const MAX_RELAYS: usize = 256;
@@ -54,6 +59,7 @@ pub struct Relays {
     dir: PathBuf,
     bin: PathBuf,
     kept: Mutex<HashMap<String, Kept>>,
+    budget: Arc<Budget>,
 }
 
 /// What `open` asks for.
@@ -63,12 +69,20 @@ pub struct Open {
     pub tag: String,
     pub public_dir: PathBuf,
     pub upstream: PathBuf,
+    /// The shell answers each frame passed on (`forward::ACKS_ACTION`).
+    pub acks: bool,
+}
+
+impl Open {
+    fn upstream(&self) -> Upstream {
+        Upstream { path: self.upstream.clone(), acks: self.acks }
+    }
 }
 
 impl Relays {
     /// The relays an earlier message process wrote down in `dir` and
-    /// that still run; `bin` starts new ones.
-    pub fn load(dir: PathBuf, bin: PathBuf) -> io::Result<Relays> {
+    /// that still run, claimed for this one; `bin` starts new ones.
+    pub fn load(dir: PathBuf, bin: PathBuf, budget: Arc<Budget>) -> io::Result<Relays> {
         std::fs::DirBuilder::new().mode(0o700).recursive(true).create(&dir)?;
         let mut kept = HashMap::new();
         for e in std::fs::read_dir(&dir)?.flatten() {
@@ -79,14 +93,17 @@ impl Relays {
             let row = std::fs::read_to_string(&path).ok().and_then(|t| parse(&t));
             match row {
                 Some((row, up)) if marspot_proc::proc_id(row.relay.pid) == Some(row.relay) && kept.len() < MAX_RELAYS => {
-                    let fwd = Forward::start(inlet(&dir, &row.id), &row.public, row.send.clone(), up)?;
+                    let fwd = Forward::start(inlet(&dir, &row.id), &row.public, row.send.clone(), up, budget.clone())?;
+                    if let Err(e) = crate::relay_life::claim(&row.send) {
+                        eprintln!("marspot-peer mail: relay {} not claimed: {e}", row.id);
+                    }
                     kept.insert(row.id.clone(), Kept { row, fwd, child: None });
                 }
                 Some((row, _)) => remove_files(&dir, &row),
                 None => drop(std::fs::remove_file(&path)),
             }
         }
-        Ok(Relays { dir, bin, kept: Mutex::new(kept) })
+        Ok(Relays { dir, bin, kept: Mutex::new(kept), budget })
     }
 
     /// The inbox for `o.agent` and `o.tag`: the one kept, taken back by
@@ -96,8 +113,8 @@ impl Relays {
         let mut kept = self.kept.lock().unwrap();
         self.reap(&mut kept);
         if let Some(k) = kept.values().find(|k| k.row.agent == o.agent && k.row.tag == o.tag) {
-            k.fwd.attach(o.upstream.clone());
-            write_row(&self.dir, &k.row, Some(&o.upstream)).map_err(|e| e.to_string())?;
+            k.fwd.attach(o.upstream());
+            write_row(&self.dir, &k.row, Some(&o.upstream())).map_err(|e| e.to_string())?;
             return Ok((k.row.clone(), true));
         }
         if kept.len() >= MAX_RELAYS {
@@ -113,7 +130,7 @@ impl Relays {
         let id = crate::rand::hex(8);
         let public = o.public_dir.join(format!("{}-{}.sock", o.agent.pid, crate::rand::hex(8)));
         let send = self.dir.join(format!("{id}-send.sock"));
-        let fwd = Forward::start(inlet(&self.dir, &id), &public, send.clone(), Some(o.upstream.clone()))?;
+        let fwd = Forward::start(inlet(&self.dir, &id), &public, send.clone(), Some(o.upstream()), self.budget.clone())?;
         let mut child = Command::new(&self.bin)
             .arg("relay")
             .args([&public, &fwd.inlet, &send])
@@ -134,7 +151,7 @@ impl Relays {
         }
         let relay = marspot_proc::proc_id(child.id() as i32).ok_or_else(|| io::Error::other("the relay exited"))?;
         let row = Row { id, relay, agent: o.agent, tag: o.tag.clone(), public, send };
-        write_row(&self.dir, &row, Some(&o.upstream))?;
+        write_row(&self.dir, &row, Some(&o.upstream()))?;
         Ok(Kept { row, fwd, child: Some(child) })
     }
 
@@ -221,7 +238,7 @@ fn remove_files(dir: &Path, row: &Row) {
     }
 }
 
-fn write_row(dir: &Path, row: &Row, upstream: Option<&Path>) -> io::Result<()> {
+fn write_row(dir: &Path, row: &Row, upstream: Option<&Upstream>) -> io::Result<()> {
     let mut v = obj([
         ("id", row.id.as_str().into()),
         ("relay_pid", i64::from(row.relay.pid).into()),
@@ -233,14 +250,17 @@ fn write_row(dir: &Path, row: &Row, upstream: Option<&Path>) -> io::Result<()> {
         ("send", row.send.to_string_lossy().as_ref().into()),
     ]);
     if let Some(up) = upstream {
-        v.set("upstream", up.to_string_lossy().as_ref().into());
+        v.set("upstream", up.path.to_string_lossy().as_ref().into());
+        if up.acks {
+            v.set("acks", true.into());
+        }
     }
     let tmp = dir.join(format!(".{}.json.tmp", row.id));
     std::fs::write(&tmp, v.to_json())?;
     std::fs::rename(&tmp, dir.join(format!("{}.json", row.id)))
 }
 
-fn parse(text: &str) -> Option<(Row, Option<PathBuf>)> {
+fn parse(text: &str) -> Option<(Row, Option<Upstream>)> {
     let v = json::parse(text).ok()?;
     let pid = |k: &str| v.get(k).and_then(Value::i64).and_then(|p| i32::try_from(p).ok());
     let start = |k: &str| v.get(k).and_then(Value::i64).map(|s| s as u64);
@@ -253,5 +273,6 @@ fn parse(text: &str) -> Option<(Row, Option<PathBuf>)> {
         public: PathBuf::from(v.str_at("public")?),
         send: PathBuf::from(v.str_at("send")?),
     };
-    Some((row, v.str_at("upstream").map(PathBuf::from)))
+    let acks = v.get("acks").and_then(Value::bool) == Some(true);
+    Some((row, v.str_at("upstream").map(|p| Upstream { path: PathBuf::from(p), acks })))
 }

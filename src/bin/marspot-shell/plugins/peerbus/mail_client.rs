@@ -30,13 +30,28 @@ pub(super) fn generation() -> u64 {
 
 /// Ask on the control socket in `dir`; the answer's line, parsed.
 pub(super) fn ask(dir: &Path, req: &str, wait: Duration) -> Option<Value> {
-    let mut s = marspot_term::uds_path::connect(marspot_peer::mail::run::ctl_path(dir)).ok()?;
-    s.set_read_timeout(Some(wait)).ok()?;
-    s.set_write_timeout(Some(wait)).ok()?;
-    s.write_all(req.as_bytes()).and_then(|()| s.write_all(b"\n")).ok()?;
+    ask_or(dir, req, wait).ok()
+}
+
+/// Why a request got no answer.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum NoAnswer {
+    /// Nothing listens: there is no message process.
+    Absent,
+    /// One took the request and did not answer in time, or not sensibly.
+    Silent(String),
+}
+
+/// [`ask`], telling a missing message process from a silent one.
+pub(super) fn ask_or(dir: &Path, req: &str, wait: Duration) -> Result<Value, NoAnswer> {
+    let mut s = marspot_term::uds_path::connect(marspot_peer::mail::run::ctl_path(dir)).map_err(|_| NoAnswer::Absent)?;
+    let silent = |e: String| NoAnswer::Silent(e);
+    s.set_read_timeout(Some(wait)).map_err(|e| silent(e.to_string()))?;
+    s.set_write_timeout(Some(wait)).map_err(|e| silent(e.to_string()))?;
+    s.write_all(req.as_bytes()).and_then(|()| s.write_all(b"\n")).map_err(|e| silent(e.to_string()))?;
     let mut line = String::new();
-    BufReader::new(&s).read_line(&mut line).ok()?;
-    json::parse(&line).ok()
+    BufReader::new(&s).read_line(&mut line).map_err(|e| silent(e.to_string()))?;
+    json::parse(&line).map_err(|e| silent(format!("no answer: {e}")))
 }
 
 fn answer(v: Value) -> Result<Value, String> {
@@ -57,7 +72,10 @@ pub(super) struct Opened {
 }
 
 /// The inbox for `agent`'s session `tag`, in `public_dir`, passing what
-/// arrives to `upstream`.
+/// arrives to `upstream`, which answers each frame.  None only when no
+/// message process listens: one that took the request and did not
+/// answer in time may still open the inbox, and a later open takes that
+/// one back rather than starting a relay of the shell's own beside it.
 pub(super) fn open_relay(dir: &Path, agent: ProcId, tag: &str, public_dir: &Path, upstream: &Path) -> Option<Result<Opened, String>> {
     let req = obj([
         ("op", "relay_open".into()),
@@ -66,8 +84,13 @@ pub(super) fn open_relay(dir: &Path, agent: ProcId, tag: &str, public_dir: &Path
         ("tag", tag.into()),
         ("public_dir", public_dir.to_string_lossy().as_ref().into()),
         ("upstream", upstream.to_string_lossy().as_ref().into()),
+        ("acks", true.into()),
     ]);
-    let v = ask(dir, &req.to_json(), OPEN_ANSWER)?;
+    let v = match ask_or(dir, &req.to_json(), OPEN_ANSWER) {
+        Ok(v) => v,
+        Err(NoAnswer::Absent) => return None,
+        Err(NoAnswer::Silent(e)) => return Some(Err(format!("the message process did not answer: {e}"))),
+    };
     Some(answer(v).and_then(|v| {
         let s = |k: &str| v.str_at(k).map(str::to_string).ok_or_else(|| format!("no `{k}` in the answer"));
         Ok(Opened {

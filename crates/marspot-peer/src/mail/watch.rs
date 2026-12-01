@@ -12,7 +12,7 @@ use super::daemon::Parent;
 
 /// Start watching `pid`; each exec and the exit go to `tx` as `wrap`
 /// makes them.  Fails when `pid` is already gone.
-pub fn start<T: Send + 'static>(pid: i32, tx: SyncSender<T>, wrap: fn(Parent) -> T) -> io::Result<()> {
+pub fn start<T: Send + 'static>(pid: i32, tx: SyncSender<T>, wrap: impl Fn(Parent) -> T + Send + 'static) -> io::Result<()> {
     // SAFETY: kqueue returns a new descriptor or -1.
     let fd = unsafe { sys::kqueue() };
     if fd < 0 {
@@ -36,7 +36,7 @@ pub fn start<T: Send + 'static>(pid: i32, tx: SyncSender<T>, wrap: fn(Parent) ->
     Ok(())
 }
 
-fn wait<T>(kq: OwnedFd, tx: SyncSender<T>, wrap: fn(Parent) -> T) {
+fn wait<T>(kq: OwnedFd, tx: SyncSender<T>, wrap: impl Fn(Parent) -> T) {
     loop {
         let mut ev = sys::kevent { ident: 0, filter: 0, flags: 0, fflags: 0, data: 0, udata: std::ptr::null_mut() };
         // SAFETY: room for one event; no timeout, so it sleeps until one comes.

@@ -15,7 +15,7 @@
 //! told the message was refused, here, rather than queued without
 //! bound.
 
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -26,8 +26,9 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use marspot_term::{lx_info, lx_warn};
-use marspot_peer::envelope;
 use marspot_peer::frame::{self, DropReason, Inbound, Receipt};
+use marspot_peer::mail::forward::{ACK_FULL, ACK_TAKEN, ACKS_ACTION};
+use marspot_peer::{bounce, envelope};
 
 use super::worker::Event;
 use super::deliver::send_receipt;
@@ -127,7 +128,9 @@ fn accept_loop(listener: UnixListener, stop: Arc<AtomicBool>, key: u64, address:
         }
         let Ok(conn) = conn else { continue };
         if active.load(Ordering::SeqCst) >= MAX_CONNS {
-            continue; // dropped: the sender sees the connection close
+            let send = relay.to_string_lossy();
+            bounce::turn_away(conn, &address, |to, r| drop(marspot_peer::relay::send_via(&send, to, r)));
+            continue;
         }
         // read now: once the sender hangs up the kernel no longer says
         active.fetch_add(1, Ordering::SeqCst);
@@ -143,8 +146,24 @@ fn accept_loop(listener: UnixListener, stop: Arc<AtomicBool>, key: u64, address:
     }
 }
 
+/// What became of one line.
+enum Took {
+    Yes,
+    /// The worker's queue is full: the message's reply address and id.
+    Full(Option<String>, Option<String>),
+    /// The message process asks for an answer to each frame after this.
+    Acks,
+    Gone,
+}
+
+/// Frames from one connection, in order.  The message process asks
+/// (`forward::ACKS_ACTION`) to be answered `ok` or `full` for each
+/// frame; it passes a frame not taken on again later, so that one gets
+/// no receipt here.  Anyone else is told of a full queue by receipt.
 fn serve(conn: UnixStream, peer_pid: Option<i32>, key: u64, address: &str, relay: &Path, tx: &SyncSender<Event>) {
     let _ = conn.set_read_timeout(Some(READ_TIMEOUT));
+    let mut answers = conn.try_clone().ok();
+    let mut acks: Option<UnixStream> = None;
     let mut reader = BufReader::new(conn.take(u64::MAX));
     let mut line = String::new();
     loop {
@@ -158,43 +177,65 @@ fn serve(conn: UnixStream, peer_pid: Option<i32>, key: u64, address: &str, relay
             }
             Ok(_) => {}
         }
-        match frame::parse_line(line.trim_end()) {
-            Ok(Inbound::User(f)) => {
-                let reply_to = f.from.clone();
-                let msg_id = f.msg_id.clone();
-                match tx.try_send(Event::Inbound { key, frame: f, peer_pid }) {
-                    Ok(()) => {}
-                    Err(TrySendError::Full(_)) => {
-                        lx_warn!("peerbus.inbox.backlog_full", "refusing a message", key = key);
-                        if let Some(to) = reply_to {
-                            send_receipt(relay, &to, address, Receipt::Dropped(DropReason::QueueFull), msg_id.as_deref(), "recipient inbox is full");
-                        }
-                    }
-                    Err(TrySendError::Disconnected(_)) => return,
-                }
-            }
-            Ok(Inbound::Control { action, frame }) => {
-                let from = frame.str_at("from").filter(|a| a.starts_with("uds:") && envelope::is_address(a));
-                let ev = match (action.as_str(), from) {
-                    ("notify_when_idle", Some(from)) => frame
-                        .str_at("msg_id")
-                        .map(|id| Event::Subscribe { key, from: from.to_string(), msg_id: id.to_string() }),
-                    ("peer_idle_notice", Some(from)) => frame.str_at("state").map(|state| Event::Notice {
-                        key,
-                        from: from.to_string(),
-                        state: state.to_string(),
-                        finished_at: frame.get("finished_at").and_then(marspot_peer::json::Value::i64),
-                    }),
-                    _ => None, // receipts and actions this side does not take
-                };
-                if let Some(ev) = ev
-                    && let Err(TrySendError::Disconnected(_)) = tx.try_send(ev)
-                {
+        let took = take(line.trim_end(), peer_pid, key, tx);
+        if let Took::Full(..) = took {
+            lx_warn!("peerbus.inbox.backlog_full", "not taking a message", key = key, acks = acks.is_some());
+        }
+        match (took, acks.as_mut()) {
+            (Took::Gone, _) => return,
+            (Took::Acks, None) => match answers.take() {
+                Some(a) => acks = Some(a),
+                None => return,
+            },
+            (took, Some(out)) => {
+                let a = if matches!(took, Took::Full(..)) { ACK_FULL } else { ACK_TAKEN };
+                if out.write_all(format!("{a}\n").as_bytes()).is_err() {
                     return;
                 }
             }
-            Ok(_) => {} // auth and unknown frames: nothing to do
-            Err(e) => lx_warn!("peerbus.inbox.bad_frame", &e),
+            (Took::Full(Some(to), msg_id), None) => {
+                send_receipt(relay, &to, address, Receipt::Dropped(DropReason::QueueFull), msg_id.as_deref(), "recipient inbox is full");
+            }
+            _ => {}
+        }
+    }
+}
+
+fn take(line: &str, peer_pid: Option<i32>, key: u64, tx: &SyncSender<Event>) -> Took {
+    match frame::parse_line(line) {
+        Ok(Inbound::User(f)) => {
+            let reply_to = f.from.clone();
+            let msg_id = f.msg_id.clone();
+            match tx.try_send(Event::Inbound { key, frame: f, peer_pid }) {
+                Ok(()) => Took::Yes,
+                Err(TrySendError::Full(_)) => Took::Full(reply_to, msg_id),
+                Err(TrySendError::Disconnected(_)) => Took::Gone,
+            }
+        }
+        Ok(Inbound::Control { action, .. }) if action == ACKS_ACTION => Took::Acks,
+        Ok(Inbound::Control { action, frame }) => {
+            let from = frame.str_at("from").filter(|a| a.starts_with("uds:") && envelope::is_address(a));
+            let ev = match (action.as_str(), from) {
+                ("notify_when_idle", Some(from)) => frame
+                    .str_at("msg_id")
+                    .map(|id| Event::Subscribe { key, from: from.to_string(), msg_id: id.to_string() }),
+                ("peer_idle_notice", Some(from)) => frame.str_at("state").map(|state| Event::Notice {
+                    key,
+                    from: from.to_string(),
+                    state: state.to_string(),
+                    finished_at: frame.get("finished_at").and_then(marspot_peer::json::Value::i64),
+                }),
+                _ => None, // receipts and actions this side does not take
+            };
+            match ev.map(|ev| tx.try_send(ev)) {
+                Some(Err(TrySendError::Disconnected(_))) => Took::Gone,
+                _ => Took::Yes,
+            }
+        }
+        Ok(_) => Took::Yes, // auth and unknown frames: nothing to do
+        Err(e) => {
+            lx_warn!("peerbus.inbox.bad_frame", &e);
+            Took::Yes
         }
     }
 }
@@ -227,6 +268,32 @@ mod tests {
     /// The relay built with this test binary: `target/<profile>/marspot-peer`.
     fn relay_bin() -> PathBuf {
         marspot_term::test_env::built_binary("marspot-peer")
+    }
+
+    /// The message process asks for answers: each frame gets `ok` or
+    /// `full`, in order, and a full queue sends no receipt of its own.
+    #[test]
+    fn the_message_process_is_answered_frame_by_frame() {
+        let (mut a, b) = UnixStream::pair().unwrap();
+        let (tx, rx) = sync_channel(1);
+        let t = std::thread::spawn(move || serve(b, None, 3, "uds:/tmp/pub.sock", Path::new("/nonexistent/send.sock"), &tx));
+        let msg = |n: u32| frame::user_line(&format!("m{n}"), "uds:/tmp/s.sock", frame::Priority::Next, &format!("id-{n}"));
+        a.write_all(format!("{{\"type\":\"control\",\"action\":\"{ACKS_ACTION}\"}}\n").as_bytes()).unwrap();
+        a.write_all((msg(1) + &msg(2)).as_bytes()).unwrap();
+        a.write_all(b"not json\n").unwrap();
+        let mut answers = BufReader::new(a.try_clone().unwrap());
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            let mut l = String::new();
+            answers.read_line(&mut l).unwrap();
+            got.push(l.trim_end().to_string());
+        }
+        assert_eq!(got, [ACK_TAKEN, ACK_FULL, ACK_TAKEN], "a bad frame is not passed again");
+        drop((a, answers));
+        t.join().unwrap();
+        let Event::Inbound { frame, .. } = rx.try_recv().unwrap() else { panic!("expected a message") };
+        assert_eq!(frame.content, "m1");
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

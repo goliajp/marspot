@@ -28,9 +28,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use std::sync::mpsc::{Receiver, SyncSender};
+
 use crate::frame;
 use crate::json::{self, Value, obj};
-use crate::{inbox, registry};
+use crate::relay_life::{self, Ev};
+use crate::{bounce, inbox, registry};
 
 /// Connections served at once, per socket.
 const MAX_CONNS: usize = 8;
@@ -46,10 +49,14 @@ pub fn run(public: &Path, upstream: &Path, send: &Path, agent: Option<i32>) -> i
     let inbox = bind(public)?;
     let outbox = bind(send)?;
     let (up, address) = (upstream.to_path_buf(), format!("uds:{}", public.display()));
-    spawn("relay-inbox", move || serve(inbox, move |c| pass_through(c, &up, &address)))?;
-    spawn("relay-send", move || serve(outbox, |c| send_for(c, &registry::default_dirs())))?;
+    let (tx, rx) = relay_life::channel();
+    let claims = agent.map(|_| tx.clone());
+    let me = address.clone();
+    spawn("relay-inbox", move || serve(inbox, &me, move |c| pass_through(c, &up, &address)))?;
+    let me = format!("uds:{}", send.display());
+    spawn("relay-send", move || serve(outbox, &me, move |c| send_for(c, &registry::default_dirs(), claims.as_ref())))?;
     match agent {
-        Some(pid) => wait_for_exit(pid),
+        Some(pid) => wait_for_exit(pid, tx, rx),
         // blocks until marspot closes the pipe, or exits
         None => drop(io::copy(&mut io::stdin().lock(), &mut io::sink())),
     }
@@ -58,19 +65,16 @@ pub fn run(public: &Path, upstream: &Path, send: &Path, agent: Option<i32>) -> i
     Ok(())
 }
 
-/// Until `pid` exits; at once when it is already gone.
+/// Until `pid` exits, or the message process that started this relay
+/// has gone unreplaced for a while (`relay_life`).
 #[cfg(target_os = "macos")]
-fn wait_for_exit(pid: i32) {
-    use crate::mail::daemon::Parent;
-    let (tx, rx) = std::sync::mpsc::sync_channel(4);
-    if crate::mail::watch::start(pid, tx, |p| p).is_err() {
-        return;
-    }
-    while let Ok(Parent::Exec) = rx.recv() {}
+fn wait_for_exit(pid: i32, tx: SyncSender<Ev>, rx: Receiver<Ev>) {
+    let owner = i32::try_from(std::os::unix::process::parent_id()).ok().filter(|p| *p > 1);
+    relay_life::wait(pid, owner, tx, rx, relay_life::orphan_wait());
 }
 
 #[cfg(not(target_os = "macos"))]
-fn wait_for_exit(_pid: i32) {
+fn wait_for_exit(_pid: i32, _tx: SyncSender<Ev>, _rx: Receiver<Ev>) {
     let _ = io::copy(&mut io::stdin().lock(), &mut io::sink());
 }
 
@@ -84,12 +88,16 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> io::Result<()> {
     std::thread::Builder::new().name(name.into()).spawn(f).map(drop)
 }
 
-fn serve(listener: UnixListener, handle: impl Fn(UnixStream) + Send + Sync + Clone + 'static) {
+/// Serve each connection on a thread of its own; one over the cap is
+/// read on the accepting thread, each message on it answered with a
+/// dropped receipt from `address`.
+fn serve(listener: UnixListener, address: &str, handle: impl Fn(UnixStream) + Send + Sync + Clone + 'static) {
     let active = Arc::new(AtomicUsize::new(0));
     for conn in listener.incoming() {
         let Ok(conn) = conn else { continue };
         if active.load(Ordering::SeqCst) >= MAX_CONNS {
-            continue; // dropped: the other end sees the connection close
+            bounce::turn_away(conn, address, |to, r| drop(inbox::write(to, r)));
+            continue;
         }
         active.fetch_add(1, Ordering::SeqCst);
         let (active, handle) = (active.clone(), handle.clone());
@@ -118,30 +126,27 @@ fn pass_through(mut conn: UnixStream, upstream: &Path, address: &str) {
 }
 
 fn refuse_all(conn: UnixStream, address: &str, why: &str) {
-    let mut reader = BufReader::new(conn.take(frame::MAX_LINE as u64 * 4));
-    let mut line = String::new();
-    while matches!(reader.read_line(&mut line), Ok(n) if n > 0) {
-        if let Some((to, receipt)) = refusal(line.trim_end(), address, why) {
+    bounce::read_lines(conn, IO_TIMEOUT, |line| {
+        if let Some((to, receipt)) = refusal(&line, address, why) {
             let _ = inbox::write(&to, &receipt);
         }
-        line.clear();
-    }
+    });
 }
 
 /// For a message frame `line` that did not get through: where its
 /// sender takes a receipt, and the receipt refusing it, from `address`.
 /// None for any other frame, and for a message without a reply address.
 pub fn refusal(line: &str, address: &str, why: &str) -> Option<(String, String)> {
-    let frame::Inbound::User(f) = frame::parse_line(line).ok()? else { return None };
-    let to = f.from.as_deref()?.strip_prefix("uds:")?.to_string();
-    Some((to, frame::receipt_line(frame::Receipt::Refused, address, f.msg_id.as_deref(), why)))
+    bounce::receipt(line, address, frame::Receipt::Refused, why)
 }
 
 /// A request to send, one JSON object per line:
 /// `{"to":"/tmp/cc-socks/1.sock","line":"{…}"}`, answered `ok` or
 /// `error: …` on a line of its own.  `dirs` is the session registry
-/// the recipient is checked against.
-fn send_for(conn: UnixStream, dirs: &[PathBuf]) {
+/// the recipient is checked against.  A relay the message process
+/// started also takes `{"owner":<pid>}` from a message process that
+/// takes it over (`relay_life`).
+fn send_for(conn: UnixStream, dirs: &[PathBuf], claims: Option<&SyncSender<Ev>>) {
     let _ = conn.set_read_timeout(Some(IO_TIMEOUT));
     let Ok(mut out) = conn.try_clone() else { return };
     let mut reader = BufReader::new((&conn).take(u64::MAX));
@@ -153,7 +158,7 @@ fn send_for(conn: UnixStream, dirs: &[PathBuf]) {
             Ok(0) | Err(_) => return,
             Ok(_) => {}
         }
-        let answer = match deliver(line.trim_end(), dirs) {
+        let answer = match deliver(line.trim_end(), dirs, claims) {
             Ok(()) => "ok\n".to_string(),
             Err(e) => format!("error: {e}\n"),
         };
@@ -163,8 +168,15 @@ fn send_for(conn: UnixStream, dirs: &[PathBuf]) {
     }
 }
 
-fn deliver(request: &str, dirs: &[PathBuf]) -> Result<(), String> {
+fn deliver(request: &str, dirs: &[PathBuf], claims: Option<&SyncSender<Ev>>) -> Result<(), String> {
     let v = json::parse(request)?;
+    if let Some(pid) = relay_life::parse_claim(&v) {
+        let tx = claims.ok_or("this relay has no owner to change")?;
+        if !crate::proc::alive(pid) {
+            return Err(format!("pid {pid} is not running"));
+        }
+        return tx.try_send(Ev::Claim(pid)).map_err(|e| e.to_string());
+    }
     let to = v.str_at("to").ok_or("no `to`")?;
     let line = v.str_at("line").ok_or("no `line`")?;
     if line.contains('\n') {
@@ -215,9 +227,9 @@ mod tests {
         let tl = UnixListener::bind(&target).unwrap();
         let (inbox, outbox) = (bind(&public).unwrap(), bind(&send).unwrap());
         let u = upstream.clone();
-        spawn("t-in", move || serve(inbox, move |c| pass_through(c, &u, "uds:/pub"))).unwrap();
+        spawn("t-in", move || serve(inbox, "uds:/pub", move |c| pass_through(c, &u, "uds:/pub"))).unwrap();
         let reg = vec![d.clone()];
-        spawn("t-out", move || serve(outbox, move |c| send_for(c, &reg))).unwrap();
+        spawn("t-out", move || serve(outbox, "uds:/send", move |c| send_for(c, &reg, None))).unwrap();
         let me = std::process::id() as i32;
         let rec = format!(
             "{{\"pid\":{me},\"procStart\":\"{}\",\"messagingSocketPath\":\"{}\"}}",
@@ -255,7 +267,7 @@ mod tests {
         let from = UnixListener::bind(&sender).unwrap();
         let inbox = bind(&public).unwrap();
         let (u, address) = (upstream.clone(), format!("uds:{}", public.display()));
-        spawn("t-in", move || serve(inbox, move |c| pass_through(c, &u, &address))).unwrap();
+        spawn("t-in", move || serve(inbox, "uds:/pub", move |c| pass_through(c, &u, &address))).unwrap();
         let mut c = UnixStream::connect(&public).unwrap();
         let line = frame::user_line("hello", &format!("uds:{}", sender.display()), frame::Priority::Next, "m-1");
         c.write_all(line.as_bytes()).unwrap();

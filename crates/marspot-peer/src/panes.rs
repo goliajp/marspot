@@ -86,10 +86,12 @@ impl Pane {
     }
 
     /// Where a message for this pane goes: its address while the
-    /// message process serves it, the session's inbox otherwise.
+    /// message process serves it, the session's inbox otherwise.  A
+    /// killed message process leaves its socket file behind, so serving
+    /// is judged by a connection being taken, not by the file.
     pub fn send_to(&self) -> &str {
         match &self.address {
-            Some(a) if Path::new(a).exists() => a,
+            Some(a) if marspot_term::uds_path::connect(a).is_ok() => a,
             _ => &self.socket,
         }
     }
@@ -418,6 +420,22 @@ mod tests {
         assert_eq!((p.str_at("name"), p.str_at("socket")), (Some("q"), Some("/tmp/cc-socks/7.sock")));
         assert!(coded.is_at(&a) && coded.is_at("/tmp/cc-socks/7.sock") && !coded.is_at("/tmp/cc-socks/8.sock"));
         assert_eq!(coded.send_to(), "/tmp/cc-socks/7.sock", "an address nobody serves is not sent to");
+    }
+
+    /// The socket file a killed message process left behind is not an
+    /// address anybody serves.
+    #[test]
+    fn a_stale_address_file_is_not_sent_to() {
+        let dir = PathBuf::from(format!("/tmp/mpa-{}", crate::rand::hex(6)));
+        fs::create_dir_all(&dir).unwrap();
+        let addr = address_for(&dir, "/o", 12);
+        let listener = std::os::unix::net::UnixListener::bind(&addr).unwrap();
+        let p = Pane { code: Some(12), address: Some(addr.to_str().unwrap().into()), ..pane("q", 7) };
+        assert_eq!(p.send_to(), addr.to_str().unwrap(), "served: sent to the address");
+        drop(listener);
+        assert!(addr.exists(), "the file stays, as after a kill");
+        assert_eq!(p.send_to(), "/tmp/cc-socks/7.sock");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -24,6 +24,7 @@
 //!   of the ones still open.
 
 pub mod bound;
+pub mod bounce;
 pub mod claude_hook;
 pub mod control;
 pub mod envelope;
@@ -45,6 +46,7 @@ pub mod proc;
 pub mod rand;
 pub mod registry;
 pub mod relay;
+pub mod relay_life;
 pub mod resolve;
 pub mod rpc;
 #[doc(hidden)]

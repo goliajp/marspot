@@ -138,3 +138,20 @@ fn what_it_said_is_kept_across_runs_and_bounded() {
     assert_eq!(text.len() as u64, ERR_KEEP + 9);
     assert!(text.ends_with(b"anext run\n"));
 }
+
+/// A message process that took the request and did not answer is not
+/// the same as none: the shell must not start a relay of its own beside
+/// the one that process may still open.
+#[test]
+fn a_silent_message_process_is_not_taken_for_none() {
+    let d = dir();
+    std::fs::create_dir_all(&d.0).unwrap();
+    let agent = marspot_proc::proc_id(std::process::id() as i32).unwrap();
+    let open = || super::mail_client::open_relay(&d.0, agent, "t", &d.0, &d.0.join("up.sock"));
+    assert!(open().is_none(), "nothing listens: no message process");
+    let l = std::os::unix::net::UnixListener::bind(marspot_peer::mail::run::ctl_path(&d.0)).unwrap();
+    let t = std::thread::spawn(move || drop(l.accept()));
+    let got = open();
+    t.join().unwrap();
+    assert!(matches!(got, Some(Err(_))), "it took the request: an error, not None");
+}

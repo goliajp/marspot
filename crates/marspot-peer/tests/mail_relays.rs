@@ -48,12 +48,13 @@ fn an_inbox_keeps_its_path_and_its_messages_across_the_shells_exec() {
     // the image that listened is gone; what arrives now waits
     std::fs::remove_file(&up1).unwrap();
     f.shell_execs_and_says_hello();
-    // one sender's connection keeps its order; separate connections
-    // race each other through the relay, as they always have
-    send(&public, &(message(2, &sender) + &message(3, &sender)));
-    send(&public, &message(4, &sender));
+    // each sent once the one before waits: the order they wait in is
+    // the order they are passed on in
     let held = || f.ask(r#"{"op":"relays"}"#).get("relays").unwrap().arr().first().and_then(|r| r.get("held")).and_then(Value::i64);
-    assert!(eventually(|| held() == Some(3)), "three wait: {:?}", held());
+    for n in 2..=4 {
+        send(&public, &message(n, &sender));
+        assert!(eventually(|| held() == Some(i64::from(n) - 1)), "{} wait: {:?}", n - 1, held());
+    }
 
     let up2 = f.dir.join("up2.sock");
     let second = listen(&up2);
@@ -61,13 +62,11 @@ fn an_inbox_keeps_its_path_and_its_messages_across_the_shells_exec() {
     assert_eq!(again.get("adopted").and_then(Value::bool), Some(true), "{again:?}");
     assert_eq!(again.str_at("public"), opened.str_at("public"), "the inbox path stays");
     assert_eq!(again.get("relay_pid").and_then(Value::i64), Some(relay_pid), "the same relay");
-    let got: Vec<(String, String)> = (0..3).map(|_| next(&second)).map(|v| (content(&v), v.str_at("msg_id").unwrap().to_string())).collect();
-    let mut ids: Vec<&str> = got.iter().map(|(_, id)| id.as_str()).collect();
-    let at = |id: &str| ids.iter().position(|i| *i == id);
-    assert!(at("m-2") < at("m-3"), "one connection's frames in order: {got:?}");
-    ids.sort_unstable();
-    assert_eq!(ids, ["m-2", "m-3", "m-4"], "none lost: {got:?}");
-    assert!(got.iter().all(|(c, id)| c.strip_prefix("message ") == id.strip_prefix("m-")));
+    for n in 2..=4 {
+        let v = next(&second);
+        assert_eq!(content(&v), format!("message {n}"), "in order, none lost");
+        assert_eq!(v.str_at("msg_id"), Some(format!("m-{n}").as_str()));
+    }
     assert!(first.try_recv().is_err(), "nothing went to the old image's socket");
 
     // the agent exits: so does its relay, and its inbox goes

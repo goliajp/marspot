@@ -33,6 +33,16 @@ pub enum Parent {
 pub enum Cmd {
     Req(Request, SyncSender<String>),
     Parent(Parent),
+    /// Something beside the record may be due sooner: look again.
+    Wake,
+}
+
+/// What beside the record comes due at a time of its own: the clock
+/// sleeps until the earliest, and calls `tick` once it has passed.
+/// `tick` must not wait on a socket: the record's writer runs it.
+pub trait Clock: Send + Sync {
+    fn next_due(&self) -> Option<Ms>;
+    fn tick(&self, now: Ms);
 }
 
 /// Why serving ended.
@@ -62,6 +72,7 @@ pub struct Daemon {
     /// The last hello not yet matched to an exec: the new image can
     /// say hello before its exec is seen.
     hello_at: Option<Ms>,
+    pub clock: Option<std::sync::Arc<dyn Clock>>,
 }
 
 pub fn now_ms() -> Ms {
@@ -70,7 +81,7 @@ pub fn now_ms() -> Ms {
 
 impl Daemon {
     pub fn new(book: Book, parent: i32, hello_wait: Ms) -> Daemon {
-        Daemon { book, parent, hello_wait, effects: 0, exe: super::run::exe_id(&std::env::current_exe().unwrap_or_default()).unwrap_or_default(), hello_until: None, hello_at: None }
+        Daemon { book, parent, hello_wait, effects: 0, exe: super::run::exe_id(&std::env::current_exe().unwrap_or_default()).unwrap_or_default(), hello_until: None, hello_at: None, clock: None }
     }
 
     fn take(&mut self, input: Input) -> io::Result<Out> {
@@ -83,7 +94,8 @@ impl Daemon {
     pub fn serve(&mut self, rx: &Receiver<Cmd>) -> io::Result<End> {
         self.take(Input::Recover)?;
         loop {
-            let due = [self.book.mail.next_due(), self.hello_until].into_iter().flatten().min();
+            let side = self.clock.as_ref().and_then(|c| c.next_due());
+            let due = [self.book.mail.next_due(), self.hello_until, side].into_iter().flatten().min();
             let cmd = match due {
                 Some(t) => rx.recv_timeout(Duration::from_millis((t - now_ms()).max(0) as u64)),
                 None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -103,9 +115,12 @@ impl Daemon {
                 }
                 Ok(Cmd::Parent(Parent::Exit)) | Err(RecvTimeoutError::Disconnected) => return Ok(End::ParentExited),
                 Ok(Cmd::Parent(Parent::Exec)) => self.exec_seen(),
-                Err(RecvTimeoutError::Timeout) => {}
+                Ok(Cmd::Wake) | Err(RecvTimeoutError::Timeout) => {}
             }
             let now = now_ms();
+            if let Some(c) = self.clock.as_ref().filter(|c| c.next_due().is_some_and(|t| t <= now)) {
+                c.tick(now);
+            }
             if self.hello_until.is_some_and(|t| t <= now) {
                 return Ok(End::NoHello);
             }

@@ -10,17 +10,20 @@
 //!   kept, and the snapshot a start replays from.
 //! - `run`, `daemon`, `control`, `watch`: the message process that owns
 //!   the record, its control socket, and its watch on the shell.
-//! - `side`, `relays`, `forward`, `post`, `rewrite`: what it does beside
-//!   the record: the inboxes it keeps across the shell's updates, and
-//!   the pane addresses it serves.
+//! - `side`, `relays`, `forward`, `post`, `pane_box`, `rewrite`,
+//!   `budget`: what it does beside the record: the inboxes it keeps
+//!   across the shell's updates, the pane addresses it serves, and the
+//!   bytes it holds for both.
 
 pub mod book;
+pub mod budget;
 pub mod control;
 pub mod daemon;
 pub mod event;
 pub mod forward;
 pub mod log;
 pub mod machine;
+pub mod pane_box;
 pub mod post;
 pub mod relays;
 pub mod rewrite;

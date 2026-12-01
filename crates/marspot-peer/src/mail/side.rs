@@ -4,7 +4,7 @@
 //! thread, so starting a relay never holds up the record's writer.
 //!
 //! ```text
-//! {"op":"relay_open","agent_pid":N,"agent_start":N,"tag":…,"public_dir":…,"upstream":…}
+//! {"op":"relay_open","agent_pid":N,"agent_start":N,"tag":…,"public_dir":…,"upstream":…[,"acks":true]}
 //! {"op":"relay_close","id":…}
 //! {"op":"relays"}
 //! {"op":"panes","owner":…,"open":[code,…]}
@@ -61,6 +61,7 @@ pub fn parse(op: &str, v: &Value) -> Result<SideReq, String> {
                 tag: tag.to_string(),
                 public_dir: path(v, "public_dir")?,
                 upstream: path(v, "upstream")?,
+                acks: v.get("acks").and_then(Value::bool) == Some(true),
             })
         }
         "relay_close" => {
