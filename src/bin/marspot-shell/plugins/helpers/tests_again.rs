@@ -2,7 +2,7 @@
 //! again after a start.
 
 use std::collections::HashMap;
-use std::sync::mpsc::Receiver;
+use marspot_chan::Receiver;
 
 use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot_peer::control::AgentKind;

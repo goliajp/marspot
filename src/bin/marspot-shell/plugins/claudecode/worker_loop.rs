@@ -1,6 +1,6 @@
 //! The scan worker's thread.
 
-use std::sync::mpsc::{Receiver, Sender};
+use marspot_chan::{Receiver, Sender};
 
 use super::allocation_adapter::{Allocation, events_dir};
 use super::allocation_forecast::Forecasting;

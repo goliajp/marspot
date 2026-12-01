@@ -1,0 +1,17 @@
+[package]
+name = "marspot-chan"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# The std::sync::mpsc API over a mutex, a queue and two condition
+# variables.  The standard channel carries three implementations (list,
+# array, rendezvous) that are all instantiated for every message type,
+# some 7 KB per type; this one is a small fraction of that.  Zero
+# dependencies beyond std.
+
+[dependencies]
+
+[lints]
+workspace = true

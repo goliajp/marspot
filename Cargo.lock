@@ -184,6 +184,7 @@ dependencies = [
  "marspot-accounts",
  "marspot-adapters",
  "marspot-agent",
+ "marspot-chan",
  "marspot-json",
  "marspot-peer",
  "marspot-proc",
@@ -225,6 +226,10 @@ dependencies = [
  "marspot-json",
  "marspot-sort",
 ]
+
+[[package]]
+name = "marspot-chan"
+version = "0.1.0"
 
 [[package]]
 name = "marspot-embed"

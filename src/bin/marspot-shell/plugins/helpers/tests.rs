@@ -40,9 +40,9 @@ pub(super) fn started(parent: u64, caller: &str, agent: AgentKind) -> Started {
 }
 
 /// A shared state on a log of its own, its worker's jobs readable here.
-pub(super) fn shared_at(dir: &Path) -> (Arc<Shared>, std::sync::mpsc::Receiver<Job>) {
+pub(super) fn shared_at(dir: &Path) -> (Arc<Shared>, marspot_chan::Receiver<Job>) {
     let s = Arc::new(Shared::at(dir.join("events.log")));
-    let (tx, rx) = std::sync::mpsc::sync_channel(64);
+    let (tx, rx) = marspot_chan::sync_channel(64);
     s.arm(tx);
     (s, rx)
 }

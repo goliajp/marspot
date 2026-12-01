@@ -329,7 +329,7 @@ mod tests {
         symlink(daemon.join("releases/0.1.0-x"), daemon.join("current")).unwrap();
         symlink(packages.join("standalone/releases/0.1.0-x"), packages.join("standalone/current")).unwrap();
 
-        let (tx, knocks) = std::sync::mpsc::channel();
+        let (tx, knocks) = marspot_chan::channel();
         let mut f = Follower::default();
         let t0 = Instant::now();
         assert!(f.due(t0), "the first comparison");

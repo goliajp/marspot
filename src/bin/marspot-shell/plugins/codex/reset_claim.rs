@@ -13,7 +13,7 @@
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
+use marspot_chan::{Receiver, channel};
 use std::time::Instant;
 
 use marspot_peer::json::{self, Value, obj};

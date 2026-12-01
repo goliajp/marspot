@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::Receiver;
+use marspot_chan::Receiver;
 use std::sync::{Barrier, Mutex};
 use std::time::Duration;
 

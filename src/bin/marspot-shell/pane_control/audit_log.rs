@@ -106,7 +106,7 @@ impl Audit {
     /// [`flush`](Self::flush), giving up at `deadline`; then the entries
     /// sent and not yet in the file.
     pub fn flush_until(&self, deadline: Option<Instant>) -> Result<(), usize> {
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let (tx, rx) = marspot_chan::sync_channel(1);
         let answered = self.q.0.push(Event::Flush(tx))
             && match deadline {
                 None => rx.recv().is_ok(),

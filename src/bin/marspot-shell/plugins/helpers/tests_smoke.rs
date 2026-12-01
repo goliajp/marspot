@@ -18,7 +18,7 @@ fn over(at: u64) -> Look {
     Look::Over { began: None, at, quiet_after: None }
 }
 
-fn idle_stops(rx: &std::sync::mpsc::Receiver<Job>) -> usize {
+fn idle_stops(rx: &marspot_chan::Receiver<Job>) -> usize {
     rx.try_iter().filter(|j| matches!(j, Job::Stopped { sid: 1, stop: Stop::Idle, by_screen: false })).count()
 }
 
@@ -82,7 +82,7 @@ fn helpers_a_recorded_turn_end_is_told_once_over_a_restart() {
 /// and a helper of its own (2) when `child`.
 struct Ticked {
     s: std::sync::Arc<super::Shared>,
-    rx: std::sync::mpsc::Receiver<Job>,
+    rx: marspot_chan::Receiver<Job>,
     in_turn: HashMap<u64, turn::Turn>,
     dir: std::path::PathBuf,
 }

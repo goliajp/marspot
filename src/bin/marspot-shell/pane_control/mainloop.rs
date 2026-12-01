@@ -3,7 +3,7 @@
 //! the per-pane state the connections read.
 
 use std::collections::HashMap;
-use std::sync::mpsc::Receiver;
+use marspot_chan::Receiver;
 
 use marspot::shell_proto::{MsgType, PaneWatch, WatchBody, WatchKind, encode_pane_watch};
 use marspot_peer::control::{ErrorCode, Reject};
@@ -64,7 +64,7 @@ pub(crate) fn busy(name: &str, waking: Option<std::time::Duration>) -> Reject {
         .retry_after(ms)
 }
 
-fn refuse(reply: Option<(u32, std::sync::mpsc::Sender<Reply>)>, r: Reject) {
+fn refuse(reply: Option<(u32, marspot_chan::Sender<Reply>)>, r: Reject) {
     if let Some((id, tx)) = reply {
         let _ = tx.send(Reply::Refused(id, r));
     }

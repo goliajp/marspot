@@ -26,7 +26,7 @@ fn a_request_made_before_the_holder_serves_is_answered_when_it_does() {
         let mut launch = marspot_term::uds_path::connect(&path).expect("the socket is there as soon as the lock is");
         launch.write_all(request(4242, std::iter::empty()).as_bytes()).unwrap();
     }
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = marspot_chan::channel();
     std::thread::spawn(move || serve_on(&listener, |pid, _| tx.send(pid).unwrap()));
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(4242));
     let _ = std::fs::remove_dir_all(&dir);
@@ -74,7 +74,7 @@ fn a_handed_descriptor_is_taken_only_as_the_listener_at_the_path() {
     drop(launch);
     // handed on once more: listening again keeps what is queued
     let again = inherited(taken.into_raw_fd(), &path).expect("the listener at the path");
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = marspot_chan::channel();
     std::thread::spawn(move || serve_on(&again, |pid, _| tx.send(pid).unwrap()));
     assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(7));
     let _ = std::fs::remove_dir_all(&dir);

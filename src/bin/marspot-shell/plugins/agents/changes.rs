@@ -93,7 +93,7 @@ impl Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::{Receiver, channel};
+    use marspot_chan::{Receiver, channel};
     use std::time::Duration;
 
     fn scratch(tag: &str) -> PathBuf {

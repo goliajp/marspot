@@ -7,15 +7,15 @@ impl ShellApp {
     pub(super) fn new(proxy: EventProxy) -> Self {
         let binaries = BinaryTree::default_for("marspot-core")
             .expect("HOME must be set to manage binary slots");
-        let (pane_badge_tx, pane_badge_rx) = std::sync::mpsc::channel();
-        let (pane_wheel_keys_tx, pane_wheel_keys_rx) = std::sync::mpsc::channel();
-        let (pane_agent_tui_tx, pane_agent_tui_rx) = std::sync::mpsc::channel();
-        let (pane_render_markup_tx, pane_render_markup_rx) = std::sync::mpsc::channel();
-        let (pane_title_tx, pane_title_rx) = std::sync::mpsc::channel();
-        let (pane_session_begin_tx, pane_session_begin_rx) = std::sync::mpsc::channel();
+        let (pane_badge_tx, pane_badge_rx) = marspot_chan::channel();
+        let (pane_wheel_keys_tx, pane_wheel_keys_rx) = marspot_chan::channel();
+        let (pane_agent_tui_tx, pane_agent_tui_rx) = marspot_chan::channel();
+        let (pane_render_markup_tx, pane_render_markup_rx) = marspot_chan::channel();
+        let (pane_title_tx, pane_title_rx) = marspot_chan::channel();
+        let (pane_session_begin_tx, pane_session_begin_rx) = marspot_chan::channel();
         let pane_session_begin_tx_for_ops = pane_session_begin_tx.clone();
-        let (pty_op_tx, pty_op_rx) = std::sync::mpsc::channel();
-        let (cli_tx, cli_rx) = std::sync::mpsc::channel();
+        let (pty_op_tx, pty_op_rx) = marspot_chan::channel();
+        let (cli_tx, cli_rx) = marspot_chan::channel();
         // Best-effort: a shell that cannot bind still runs the
         // terminal, it just cannot be asked to type into it.
         let wake_for_cli: cli_socket::Wake = {
@@ -42,11 +42,11 @@ impl ShellApp {
         if let Err(e) = receipts::serve(std::sync::Arc::clone(&receipts)) {
             lx_warn!("shell.receipt.bind_failed", &format!("{e}"));
         }
-        let (inject_input_tx, inject_input_rx) = std::sync::mpsc::channel();
+        let (inject_input_tx, inject_input_rx) = marspot_chan::channel();
         // The queue's own route to a PTY: the same channel plugins use,
         // so nothing has a private path to a pane.
         let inject_input_tx_for_ops = inject_input_tx.clone();
-        let (pane_activity_tx, pane_activity_rx) = std::sync::mpsc::channel();
+        let (pane_activity_tx, pane_activity_rx) = marspot_chan::channel();
         // Cloned before the move: the plugin host gets its own knock.
         let wake_for_host: std::sync::Arc<dyn Fn() + Send + Sync> = {
             let p = proxy.clone();

@@ -4,7 +4,7 @@
 //! written every entry queued before it.
 
 use std::collections::VecDeque;
-use std::sync::mpsc::SyncSender;
+use marspot_chan::SyncSender;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::Instant;
 

@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::os::unix::io::AsRawFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::Sender;
+use marspot_chan::Sender;
 use std::sync::{Mutex, OnceLock};
 
 use super::Reply;

@@ -1,7 +1,7 @@
 use super::super::audit::{MERGE_MS, Merger, REJECT_EVERY_MS, Rec};
 use super::super::audit_log::{self, Audit, KEEP_FILES, rotate, utc_text};
 use super::temp;
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use marspot_chan::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 

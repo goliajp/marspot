@@ -3,7 +3,7 @@
 //! daemon sends into worker events.
 
 use std::path::Path;
-use std::sync::mpsc::RecvTimeoutError;
+use marspot_chan::RecvTimeoutError;
 use std::time::Instant;
 
 use marspot_peer::json::Value;

@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::Sender;
+use marspot_chan::Sender;
 use std::time::Instant;
 
 use marspot::shell_proto::{

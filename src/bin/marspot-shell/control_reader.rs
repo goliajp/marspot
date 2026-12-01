@@ -2,7 +2,7 @@
 //! thread.
 
 use std::os::unix::net::UnixStream;
-use std::sync::mpsc::Sender;
+use marspot_chan::Sender;
 
 use marspot::app::EventProxy;
 use marspot::latency_trace::{self as trace, Stage};

@@ -1,5 +1,5 @@
 use std::cell::Cell;
-use std::sync::mpsc::Receiver;
+use marspot_chan::Receiver;
 
 use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot::shell_proto::StripState;

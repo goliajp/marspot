@@ -32,10 +32,10 @@ fn helpers_a_close_in_flight_when_the_app_is_put_away_keeps_its_helper() {
     });
     assert!(parked.is_err() && kept());
     assert!(!close::close(&s, sid) && kept(), "put away before the close");
-    s.arm(std::sync::mpsc::sync_channel(8).0);
+    s.arm(marspot_chan::sync_channel(8).0);
     let again = stop_all::stop_one(&s, sid, || {
         s.park();
-        s.arm(std::sync::mpsc::sync_channel(8).0);
+        s.arm(marspot_chan::sync_channel(8).0);
         failed()
     });
     assert!(again.is_err() && kept(), "put away and started again meanwhile");
@@ -109,7 +109,7 @@ fn helpers_a_worker_whose_start_is_over_takes_no_job() {
     let h = Helper { delivered_ms: Some(1_000), ..Helper::new(1, started(10, "shell", AgentKind::Codex), 500) };
     s.record(1, Event::Carried(Box::new(h)));
     let (old, now) = (s.epoch(), super::records::now_ms());
-    let new = s.arm(std::sync::mpsc::sync_channel(8).0);
+    let new = s.arm(marspot_chan::sync_channel(8).0);
     assert_ne!(old, new);
     assert!(timers::due_jobs(&s, old, now, |_| true).is_empty());
     assert!(s.lock().closing.is_empty());

@@ -16,7 +16,7 @@ use std::os::fd::{FromRawFd, RawFd};
 use std::os::unix::{net::UnixStream, process::CommandExt};
 use std::process::{Child, Command};
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{self, Receiver, Sender};
+use marspot_chan::{self as mpsc, Receiver, Sender};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 

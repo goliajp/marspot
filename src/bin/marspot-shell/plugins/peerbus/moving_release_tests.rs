@@ -1,7 +1,7 @@
 //! A move's mark and the wait for the old home, against a real worker,
 //! a real stand-in TUI process and a stand-in daemon (see `moving_tests`).
 
-use std::sync::mpsc::sync_channel;
+use marspot_chan::sync_channel;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

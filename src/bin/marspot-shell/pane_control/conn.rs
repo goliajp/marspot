@@ -3,7 +3,7 @@
 //! on that are in `wait`.
 
 use std::os::fd::RawFd;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use marspot_chan::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 use marspot::shell_proto::{DoneCode, MsgType, PaneType, PaneWatchFired, encode_pane_type};
@@ -69,7 +69,7 @@ pub(super) fn done_reject(code: DoneCode, text: &str) -> Reject {
 
 impl<'h> Conn<'h> {
     pub fn new(hub: &'h Hub, peer: Peer, sock: Option<RawFd>) -> Self {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         Self { hub, peer, tx, rx, fired: Vec::new(), sock, alive: super::dispatch::alive, regrace: Duration::from_secs(30) }
     }
 

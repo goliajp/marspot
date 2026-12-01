@@ -51,7 +51,7 @@ fn closes_seeing(
     }
     let mut c = ctx(CallerKey::External, entries, Config::default());
     c.view = view;
-    let (tx, stop) = std::sync::mpsc::channel::<()>();
+    let (tx, stop) = marspot_chan::channel::<()>();
     let all = what.act == PanelAct::CloseAllOfParent;
     let out = std::thread::scope(|s| {
         let hub = &hub;

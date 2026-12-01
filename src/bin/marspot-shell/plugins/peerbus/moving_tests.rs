@@ -7,7 +7,7 @@ use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
-use std::sync::mpsc::sync_channel;
+use marspot_chan::sync_channel;
 use std::time::{Duration, Instant};
 
 use marspot_proc::{self as pidtree, ProcId};

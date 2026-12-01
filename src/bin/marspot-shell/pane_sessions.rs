@@ -16,7 +16,7 @@ use super::*;
 /// since removed — the supervisor asking
 /// itself for permission it has no identity to hold.
 pub(super) struct SupervisorOpHost {
-    pub(super) begin_tx: std::sync::mpsc::Sender<plugins::host::PaneSessionBeginRequest>,
+    pub(super) begin_tx: marspot_chan::Sender<plugins::host::PaneSessionBeginRequest>,
 }
 
 impl plugins::pty_op::OpHost for SupervisorOpHost {

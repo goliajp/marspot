@@ -403,7 +403,7 @@ fn replace_dead_record(bundle: &Path, id: &str) -> bool {
     config.setHides(true);
     config.setAddsToRecentItems(false);
     config.setArguments(&NSArray::from_retained_slice(&[NSString::from_str(LS_REFRESH_ARG)]));
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = marspot_chan::channel();
     let done = block2::RcBlock::new(move |app: *mut NSRunningApplication, _err: *mut NSError| {
         // SAFETY: the handler is given a running application or nil
         let _ = tx.send(unsafe { app.as_ref() }.map(|app| app.processIdentifier()));

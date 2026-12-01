@@ -4,7 +4,7 @@
 //! is still closing.
 
 use std::sync::Arc;
-use std::sync::mpsc::channel;
+use marspot_chan::channel;
 use std::time::{Duration, Instant};
 
 use marspot_peer::control::{ErrorCode, Reject};

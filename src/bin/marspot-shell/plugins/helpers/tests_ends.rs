@@ -113,7 +113,7 @@ fn helpers_a_redelivery_lost_with_its_queue_is_made_by_the_next_worker() {
     work::not_delivered(&s, 1, n, "connection refused", &panes(&[(10, 55)]), now);
     // handed out for a new program, then the worker ended
     assert_eq!(s.lock().undelivered.due(&panes(&[(10, 66)])).len(), 1);
-    let epoch = s.arm(std::sync::mpsc::sync_channel(8).0);
+    let epoch = s.arm(marspot_chan::sync_channel(8).0);
     let jobs = timers::due_jobs(&s, epoch, records::now_ms(), |_| true);
     assert!(matches!(jobs.as_slice(), [Job::Redeliver { sid: 1 }]));
     std::fs::remove_dir_all(&dir).unwrap();

@@ -15,7 +15,7 @@
 use std::collections::VecDeque;
 use std::io::Read;
 use std::path::PathBuf;
-use std::sync::mpsc::{channel, Receiver, Sender};
+use marspot_chan::{channel, Receiver, Sender};
 
 use marspot::app::EventProxy;
 use marspot::{lx_event, lx_warn};

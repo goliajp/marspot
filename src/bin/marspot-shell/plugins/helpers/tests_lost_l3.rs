@@ -87,7 +87,7 @@ fn start_claude(p: &Pane, socket: &Path) {
 
 /// What the plugin's tick and the worker would do for a while: notices
 /// to try again, and losses to tell.
-fn pump(s: &Arc<Shared>, rx: &std::sync::mpsc::Receiver<Job>, for_: Duration, done: impl Fn() -> bool) {
+fn pump(s: &Arc<Shared>, rx: &marspot_chan::Receiver<Job>, for_: Duration, done: impl Fn() -> bool) {
     let (host, mut in_turn, mut parked) = (host_with(&[]), HashMap::new(), tick::Parked::default());
     let until = Instant::now() + for_;
     while Instant::now() < until && !done() {

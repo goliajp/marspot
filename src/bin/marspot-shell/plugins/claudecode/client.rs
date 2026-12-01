@@ -104,7 +104,7 @@ impl ShelldClient {
     /// frame.  Returning Err disables the C7 API-error-retry monitor
     /// until that wire lands; the badge / profile-cycle paths above
     /// still work.
-    pub(super) fn attach_raw_only(&self, _sid: u64) -> std::io::Result<std::sync::mpsc::Receiver<Vec<u8>>> {
+    pub(super) fn attach_raw_only(&self, _sid: u64) -> std::io::Result<marspot_chan::Receiver<Vec<u8>>> {
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
             "PTY raw broadcast TODO (no L3 fan-out frame yet)",

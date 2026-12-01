@@ -13,7 +13,7 @@
 //! core, whose frames the thread that reads these must keep reading.
 
 use std::sync::OnceLock;
-use std::sync::mpsc::{SyncSender, sync_channel};
+use marspot_chan::{SyncSender, sync_channel};
 use std::time::Duration;
 
 use marspot::control_deny::{self, Outcome};

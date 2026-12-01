@@ -13,7 +13,8 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{mpsc::Sender, Arc, Mutex};
+use marspot_chan::Sender;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use marspot_agent::state::{Activity, PaneStatus};
@@ -576,7 +577,7 @@ mod knock_tests {
     #[test]
     fn queueing_an_op_knocks_on_the_supervisor() {
         let (host, knocks) = host_with_counter();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         host.attach_pty_op_tx(tx);
 
         as_plugin(&host, || host.submit_pty_op(7, crate::plugins::pty_op::PtyOp::new("t")) .expect("queued"));
@@ -587,7 +588,7 @@ mod knock_tests {
     #[test]
     fn a_badge_knocks_too() {
         let (host, knocks) = host_with_counter();
-        let (tx, _rx) = std::sync::mpsc::channel();
+        let (tx, _rx) = marspot_chan::channel();
         host.attach_pane_badge_tx(tx);
         as_plugin(&host, || { let _ = host.set_pane_badge(7, "x"); });
         assert_eq!(knocks.load(Ordering::Relaxed), 1);
@@ -598,7 +599,7 @@ mod knock_tests {
     #[test]
     fn the_same_badge_twice_queues_one_frame_and_one_knock() {
         let (host, knocks) = host_with_counter();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         host.attach_pane_badge_tx(tx);
         as_plugin(&host, || { let _ = host.set_pane_badge(7, "x"); });
         as_plugin(&host, || { let _ = host.set_pane_badge(7, "x"); });
@@ -613,7 +614,7 @@ mod knock_tests {
     #[test]
     fn the_same_title_twice_queues_one_frame_and_one_knock() {
         let (host, knocks) = host_with_counter();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         host.attach_pane_title_tx(tx);
         as_plugin(&host, || { let _ = host.set_pane_title(7, "t"); });
         as_plugin(&host, || { let _ = host.set_pane_title(7, "t"); });
@@ -624,7 +625,7 @@ mod knock_tests {
     #[test]
     fn the_same_activity_twice_queues_one_report_and_one_knock() {
         let (host, knocks) = host_with_counter();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         host.attach_pane_activity_tx(tx);
         as_plugin(&host, || { let _ = host.report_pane_activity(7, Activity::Working); });
         as_plugin(&host, || { let _ = host.report_pane_activity(7, Activity::Working); });
@@ -639,7 +640,7 @@ mod knock_tests {
     #[test]
     fn a_core_replacement_does_not_make_a_badge_news() {
         let (host, knocks) = host_with_counter();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         host.attach_pane_badge_tx(tx);
         as_plugin(&host, || { let _ = host.set_pane_badge(7, "x"); });
         host.forget_declarations();
@@ -653,7 +654,7 @@ mod knock_tests {
     #[test]
     fn a_session_that_left_the_pane_list_is_news_again() {
         let (host, _knocks) = host_with_counter();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         host.attach_pane_badge_tx(tx);
         as_plugin(&host, || { let _ = host.set_pane_badge(7, "x"); });
         host.publish_pane_status(HashMap::new());
@@ -665,7 +666,7 @@ mod knock_tests {
     #[test]
     fn without_a_hook_it_is_a_no_op() {
         let host = ShellPluginHost::new();
-        let (tx, _rx) = std::sync::mpsc::channel();
+        let (tx, _rx) = marspot_chan::channel();
         host.attach_pty_op_tx(tx);
         as_plugin(&host, || host.submit_pty_op(7, crate::plugins::pty_op::PtyOp::new("t")) .expect("queued without a hook"));
     }
@@ -681,9 +682,9 @@ mod declaration_tests {
     }
 
 
-    fn wired() -> (ShellPluginHost, std::sync::mpsc::Receiver<PaneRenderMarkupUpdate>) {
+    fn wired() -> (ShellPluginHost, marspot_chan::Receiver<PaneRenderMarkupUpdate>) {
         let host = ShellPluginHost::new();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         host.attach_pane_render_markup_tx(tx);
         (host, rx)
     }
@@ -735,7 +736,7 @@ mod declaration_tests {
     #[test]
     fn wheel_keys_compare_by_what_they_are() {
         let host = ShellPluginHost::new();
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         host.attach_pane_wheel_keys_tx(tx);
 
         as_plugin(&host, || host.set_pane_wheel_keys(7, b"a", b"b", b"c", b"d").unwrap());
