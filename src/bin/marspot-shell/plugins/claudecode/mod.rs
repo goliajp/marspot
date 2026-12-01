@@ -22,6 +22,7 @@ mod manual_pick;
 mod switch_rules;
 mod countdown;
 mod countdown_glue;
+mod countdown_late;
 mod login_flow;
 mod hand_off;
 mod worker_banner;

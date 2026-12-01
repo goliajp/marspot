@@ -59,6 +59,16 @@ fn the_move_waits_for_the_count_and_is_made_when_it_runs_out() {
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved once the count ran out");
     assert_eq!(said(&host, "svc.switch.countdown.done"), vec!["sid=81 row=A1 from=P1 to=P2 pushed_s=0".to_string()]);
     assert_eq!(declared(81), vec![CountdownDecl::End(CountdownEnd::Done)]);
+
+    // a cancel the core sent before it heard the count ran out
+    wire::cancelled(81, CancelBy::Key);
+    sweep(&mut plugin, &host, &mut result);
+    assert_eq!(said(&host, "svc.switch.countdown.cancel_late"), vec!["sid=81 row=A1 by=key".to_string()]);
+    assert!(said(&host, "svc.switch.countdown.cancelled").is_empty() && plugin.rules.counts.retry.is_empty(), "no retry: the move was made");
+    result.new_mapping.insert(81, "P2@opus5.5".into());
+    plugin.publish_looks(&host, &result);
+    let late = marspot::ui::strings::t(marspot::ui::strings::Msg::CountdownTooLate);
+    assert_eq!(host.pane_badges.lock().unwrap().last().cloned(), Some((81, format!("P2@opus5.5 · {late}"))));
 }
 
 #[test]

@@ -266,6 +266,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BusyEndFailed => "失敗",
         Msg::CountdownCancelHint => "cキーかこのカードのクリックで取り消し",
         Msg::SwitchStopped => "自動切替を停止",
+        Msg::CountdownTooLate => "切替は既に始まっていた",
     }
 }
 

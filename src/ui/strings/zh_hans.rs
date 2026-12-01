@@ -253,6 +253,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BusyEndFailed => "失败",
         Msg::CountdownCancelHint => "按 c 或点这张卡片取消",
         Msg::SwitchStopped => "自动切换已停",
+        Msg::CountdownTooLate => "切换已经开始了",
     }
 }
 

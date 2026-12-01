@@ -231,4 +231,5 @@ pub const ALL: &[Msg] = &[
     Msg::BusyEndFailed,
     Msg::CountdownCancelHint,
     Msg::SwitchStopped,
+    Msg::CountdownTooLate,
 ];

@@ -115,6 +115,7 @@ pub(super) struct Counts {
     pub(super) retry: HashMap<(u64, Row), Retry>,
     /// The retry table changed since it was last written.
     pub(super) dirty: bool,
+    pub(super) late: super::countdown_late::Late,
 }
 
 impl Counts {
@@ -154,6 +155,7 @@ impl Counts {
                     return Step::Count { restarted: true };
                 }
                 let r = self.running.remove(&sid).expect("just read");
+                self.late.ran_out(sid, row, now_ms);
                 self.dirty |= self.retry.remove(&(sid, row)).is_some();
                 Step::Done(r)
             }
@@ -260,6 +262,7 @@ impl Counts {
 
     pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
         self.running.retain(|sid, _| live(*sid));
+        self.late.retain(&live);
         let before = self.retry.len();
         self.retry.retain(|(sid, _), _| live(*sid));
         self.dirty |= self.retry.len() != before;

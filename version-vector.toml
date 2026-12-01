@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1211"  # a key in the first second of a countdown starts it over: the last key is read in milliseconds
-core    = "0.12.908"  # a c typed into the search bar or a prompt over a counting pane is theirs, not a cancel
+shell   = "0.7.1212"  # a cancel that comes after the count ran out is logged as cancel_late and the badge says the move had already started
+core    = "0.12.909"  # the strings say when a cancel came after the move had started
 session = "0.11.526"  # the shell and core speak countdown frames

@@ -4,7 +4,9 @@
 //! is kept is in `countdown`; what the core is told and says back goes
 //! through `pty_op::busy::countdown`.  Every step is said in the log
 //! (`svc.switch.countdown.*`, `svc.switch.retry.*`) with its row, and a
-//! cancel is also a fact in the event log (`countdown_cancelled`).
+//! cancel is also a fact in the event log (`countdown_cancelled`).  A
+//! cancel that comes after the count ran out is said as `cancel_late`
+//! and shown on the pane's badge (`countdown_late`).
 
 use marspot::shell_proto::{CancelBy, CountdownEnd};
 use marspot_agent::switch::rules::Row;
@@ -113,7 +115,13 @@ impl ClaudecodePlugin {
     fn countdown_cancelled(&mut self, host: &dyn PluginHost, sid: u64, by: CancelBy) {
         let now = rooms::unix_now();
         let pid = self.last_meta.get(&sid).map_or(0, |m| m.claude.pid);
-        let Some((r, retry)) = self.rules.counts.cancel(sid, now, pid) else { return };
+        let Some((r, retry)) = self.rules.counts.cancel(sid, now, pid) else {
+            // the count ran out before the cancel came: the badge says the move had already started
+            if let Some(row) = self.rules.counts.late.cancelled(sid, now_ms()) {
+                host.log(LogLevel::Info, "svc.switch.countdown.cancel_late", &format!("sid={sid} row={} by={}", row.id(), by.word()));
+            }
+            return;
+        };
         let row = r.row.id();
         host.log(LogLevel::Info, "svc.switch.countdown.cancelled", &format!("sid={sid} row={row} by={} n={}", by.word(), retry.n));
         match retry.due {

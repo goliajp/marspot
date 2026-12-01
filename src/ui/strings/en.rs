@@ -272,6 +272,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BusyEndFailed => "failed",
         Msg::CountdownCancelHint => "press c or click here to stay",
         Msg::SwitchStopped => "auto-switch stopped",
+        Msg::CountdownTooLate => "the move had already started",
     }
 }
 
