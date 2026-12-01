@@ -75,9 +75,10 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 fn embed_lost_session_processes_come_back_resumed() {
     let sb = Sandbox::new();
     let mut h = sb.host();
+    let mark = h.mark();
     let ids = [h.start(&sb, "w1"), h.start(&sb, "w2")];
     for id in ids {
-        h.wait_state(id, "AwaitingInput", 20);
+        h.wait_state_from(mark, id, "AwaitingInput", 20);
     }
     let convs: Vec<String> = sb.logged("start").iter().map(|l| l.split(' ').nth(1).unwrap().to_string()).collect();
     h.kill9();

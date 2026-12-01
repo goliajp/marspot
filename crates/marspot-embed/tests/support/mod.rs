@@ -260,6 +260,13 @@ impl Host {
         self.wait_line(secs, |l| l.contains(&want))
     }
 
+    /// [`Host::wait_state`] for one of several sessions whose events
+    /// may come in any order, looking from `mark` on.
+    pub fn wait_state_from(&mut self, mark: usize, id: u64, state: &str, secs: u64) -> String {
+        let want = format!("SessionState {{ s: SessionId({id}), state: {state}");
+        self.wait_from(mark, secs, |l| l.contains(&want))
+    }
+
     pub fn kill9(&mut self) {
         if let Some(c) = self.child.as_mut() {
             let _ = c.kill();

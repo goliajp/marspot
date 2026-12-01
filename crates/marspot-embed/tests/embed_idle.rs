@@ -61,9 +61,10 @@ fn embed_threads(pid: i32) -> Vec<(String, u64)> {
 fn embed_idle_sessions_cost_the_library_no_wakeup_in_a_minute() {
     let sb = Sandbox::new();
     let mut h = sb.host();
+    let mark = h.mark();
     let ids = [h.start(&sb, "w1"), h.start(&sb, "w2")];
     for id in ids {
-        h.wait_state(id, "AwaitingInput", 20);
+        h.wait_state_from(mark, id, "AwaitingInput", 20);
     }
     // what the starts set in motion settles
     std::thread::sleep(Duration::from_secs(5));
