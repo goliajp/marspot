@@ -57,6 +57,10 @@ pub(super) struct View {
     /// What other processes' leases hold on each account (account,
     /// restricted and other speed): load no choice here can move.
     pub fixed: Vec<(u8, f64, f64)>,
+    /// Each pane's last change of account: the account it left, and when.
+    pub left: HashMap<u64, (u8, i64)>,
+    /// The moves off the wrong kind of room the pane plan valued, best first.
+    pub spread: Vec<marspot_agent::sched::level2::value::Valued>,
 }
 
 impl View {
@@ -75,7 +79,7 @@ impl View {
         b_f += fixed.iter().map(|x| x.1).sum::<f64>();
         b_n += fixed.iter().map(|x| x.2).sum::<f64>();
         let fable = snap.panes.iter().zip(rates).map(|(p, (f, _))| (p.sid, *f)).collect();
-        View { accounts, b_f, b_n, panes, rest: HashMap::new(), rule: Rule::waste(0), tokens: HashMap::new(), fable, fixed }
+        View { accounts, b_f, b_n, panes, rest: HashMap::new(), rule: Rule::waste(0), tokens: HashMap::new(), fable, fixed, left: HashMap::new(), spread: Vec::new() }
     }
 
     /// The same with every pane at the default speed of its class.
@@ -98,6 +102,7 @@ impl View {
             v.tokens = last.tokens.clone();
             v.fable = last.fable.clone();
             v.fixed = last.fixed.clone();
+            v.left = last.left.clone();
         }
         v
     }
@@ -162,7 +167,7 @@ impl View {
 
     /// The accounts as the main thread judges them: one it cannot speak
     /// for is left out, one refused shut, one refused Fable without it.
-    fn judged(&self, rooms: &[(u8, Room)]) -> Vec<Quant> {
+    pub(super) fn judged(&self, rooms: &[(u8, Room)]) -> Vec<Quant> {
         self.accounts
             .iter()
             .filter_map(|q| {
@@ -181,7 +186,7 @@ impl View {
     }
 
     /// Each account's load from every pane but `skip`, by its two speeds.
-    fn loads(&self, accounts: &[Quant], skip: Option<u64>) -> Vec<crate::plugins::allocation::Load> {
+    pub(super) fn loads(&self, accounts: &[Quant], skip: Option<u64>) -> Vec<crate::plugins::allocation::Load> {
         let split = |p: &PaneRow| {
             let a = self.fable.get(&p.0).copied().unwrap_or(if p.2 == Class::Restricted { p.3 } else { 0.0 }).min(p.3);
             (Some(p.1), a, p.3 - a)
@@ -192,20 +197,15 @@ impl View {
     }
 
     /// Pane `sid` judged as `class`, with its two speeds where measured.
-    fn mover(&self, sid: u64, class: Class) -> Mover {
+    pub(super) fn mover(&self, sid: u64, class: Class) -> Mover {
         let known = self.panes.iter().any(|p| p.0 == sid);
         let fable = self.fable.get(&sid).copied().filter(|_| known);
         Mover { class, rate: self.rate_of(sid, class), tokens: self.tokens.get(&sid).copied(), fable }
     }
 
     fn rate_of(&self, sid: u64, class: Class) -> f64 {
-        self.panes.iter().find(|p| p.0 == sid).map_or_else(
-            || {
-                let (f, n, _) = default_rate(class);
-                f + n
-            },
-            |p| p.3,
-        )
+        let (f, n, _) = default_rate(class);
+        self.panes.iter().find(|p| p.0 == sid).map_or(f + n, |p| p.3)
     }
 
     /// What a choice for pane `sid` of `class` on `from` reads.

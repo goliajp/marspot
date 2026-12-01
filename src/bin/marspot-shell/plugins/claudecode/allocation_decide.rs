@@ -110,6 +110,7 @@ fn scene<'a>(a: &Allocation, snap: &'a Snapshot, stale_feed: bool) -> Scene<'a> 
     let rates: Vec<(f64, f64)> = panes.iter().map(|x| (x.f, x.n)).collect();
     let mut view = View::from_rates(snap, &rates, a.slope_f());
     view.tokens = panes.iter().filter_map(|x| Some((x.sid, x.tokens?))).collect();
+    view.left = panes.iter().filter_map(|x| Some((x.sid, x.left?))).collect();
     let t = today::Scene::new(now, view.accounts.clone(), (view.b_f, view.b_n), panes, stale_feed, 0).with_fixed(view.fixed.clone());
     Scene { t, ins: snap.panes.iter().collect(), view }
 }

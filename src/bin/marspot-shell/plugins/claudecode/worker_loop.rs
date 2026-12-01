@@ -54,11 +54,12 @@ pub(super) fn worker_main(
                 marspot::lx_info!(tag, &line);
             }
         }
-        if let Some(view) = allocation.view.take() {
+        if let Some(mut view) = allocation.view.take() {
             pane_plan.focus = focus;
             for (tag, line) in pane_plan.scan(&mut allocation, &snap, &view, forecast.last(), class_plan.last()) {
                 marspot::lx_info!(tag, &line);
             }
+            view.spread = pane_plan.spread_moves();
             allocation.view = Some(view);
         }
         let person = super::allocation_exec::Person::of(&settings.sched);

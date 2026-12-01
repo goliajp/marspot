@@ -19,7 +19,7 @@ fn send(sid: u64, claude_pid: i32, profile: u8, body: String, delivered: Arc<Ato
 
 /// The notice of a planned switch, `NOTICE_S` ahead; `delivered` is set
 /// once the inbox has it.
-pub(super) fn notice(sid: u64, claude_pid: i32, from: u8, to: u8, delivered: Arc<AtomicBool>) {
+pub(in crate::plugins::claudecode) fn notice(sid: u64, claude_pid: i32, from: u8, to: u8, delivered: Arc<AtomicBool>) {
     send(sid, claude_pid, from, notice_body(from, to), delivered);
 }
 

@@ -71,6 +71,9 @@ pub enum Veto {
     CoreStays,
     /// The day's cap leaves this pass no switch (`day`).
     DayFull,
+    /// It changed account within the dwell, and a move would undo or
+    /// repeat that change.
+    Dwell,
 }
 
 impl Veto {
@@ -92,6 +95,7 @@ impl Veto {
             Veto::ScreenBusy => "its screen is not quiet",
             Veto::CoreStays => "the core no longer moves it",
             Veto::DayFull => "the day's switches are used up",
+            Veto::Dwell => "it changed account within the dwell",
         }
     }
 
@@ -114,6 +118,7 @@ impl Veto {
             Veto::ScreenBusy => "screen_busy",
             Veto::CoreStays => "core_stays",
             Veto::DayFull => "day_full",
+            Veto::Dwell => "dwell",
         }
     }
 }

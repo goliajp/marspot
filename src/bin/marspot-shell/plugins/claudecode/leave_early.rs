@@ -16,6 +16,13 @@ use std::collections::HashSet;
 pub(super) struct State {
     /// Accounts last logged as short, with the pane staying on each.
     said: HashMap<u8, Option<u64>>,
+    /// The last line logged for each pane moved off the wrong kind of room.
+    pub(super) spread_said: HashMap<u64, String>,
+    /// The one such move noticed and not yet made: pane, target, when
+    /// told, whether its inbox took the notice.
+    pub(super) spread_told: Option<(u64, u8, Instant, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
+    /// The last such move made: pane, target, when.
+    pub(super) spread_moved: Option<(u64, u8, Instant)>,
 }
 
 fn hours(h: Option<f64>) -> String {
