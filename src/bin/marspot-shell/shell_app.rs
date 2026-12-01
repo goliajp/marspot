@@ -109,6 +109,10 @@ pub(crate) struct ShellApp {
     /// minutes of shell activity after boot — and a script cannot move
     /// the pointer in the sandbox app.  Unset in the installed app.
     pub(crate) dev_badge_menu_file: Option<std::path::PathBuf>,
+    /// Dev seam (`MARSPOT_DEV_INPUT=<path>`): a file a test drops a
+    /// script of menu choices and typed keys into, played as a person's
+    /// once it is there.  Unset in the installed app.
+    pub(crate) dev_input_file: Option<std::path::PathBuf>,
     /// When the next entry of `dev_close_sequence` is due.  `None`
     /// until every window named in it is up.
     pub(crate) dev_close_next_at: Option<Instant>,

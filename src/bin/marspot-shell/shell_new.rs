@@ -75,6 +75,7 @@ impl ShellApp {
                 .unwrap_or_default(),
             dev_badge_menu_file: std::env::var_os("MARSPOT_DEV_BADGE_MENU")
                 .map(std::path::PathBuf::from),
+            dev_input_file: std::env::var_os("MARSPOT_DEV_INPUT").map(std::path::PathBuf::from),
             dev_close_next_at: None,
             dev_quit_after_paint: std::env::var("MARSPOT_DEV_QUIT_AFTER_PAINT")
                 .ok()

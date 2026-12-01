@@ -65,7 +65,7 @@ impl ShellApp {
         lap!(2);
         self.sweep_autorun();
         lap!(3);
-        self.dev_drive_badge_menu();
+        self.dev_drive_files();
         self.dev_drive_close_sequence();
         self.dev_drive_quit();
         lap!(4);
