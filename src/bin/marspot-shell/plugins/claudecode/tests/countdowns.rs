@@ -20,6 +20,8 @@ fn counting_pane(tag: &str, sid: u64) -> (TestHome, FakeHost, ClaudecodePlugin, 
     count_in_this_test();
     let home = quota_home(tag);
     let host = FakeHost::new(home.join("state"));
+    // the hook's record of the model, without which a pane takes no part
+    fs::write(model_push_dir().join(format!("u-{sid}")), "opus-5-5\n/t/x.jsonl\nmedium\npids=1\nid=claude-opus-5-5\n").unwrap();
     let mut plugin = stranded_plugin(pane_on_p1(&home, &format!("u-{sid}")), sid);
     let mut result = scan_of(sid, CcActivity::AwaitingUser);
     sweep_after_notice(&mut plugin, &host, &mut result);
@@ -120,14 +122,17 @@ fn a_fourth_cancel_stops_automatic_moves_and_the_badge_says_so() {
 }
 
 #[test]
-fn a_pick_or_a_start_by_hand_cancels_the_count_without_counting_as_a_cancel() {
+fn a_pick_cancels_the_count_without_counting_as_a_cancel() {
     let (_home, host, mut plugin, _result) = counting_pane("cd-pick", 84);
     declared(84);
     plugin.picked_by_hand(&host, 84, rooms::unix_now(), Some(1));
     assert_eq!(said(&host, "svc.switch.countdown.cancelled"), vec!["sid=84 row=A1 by=picked n=0".to_string()]);
     assert_eq!(declared(84), vec![CountdownDecl::End(CountdownEnd::Cancelled)]);
     assert!(plugin.rules.counts.retry.is_empty(), "no retry: the pick holds the pane");
+}
 
+#[test]
+fn a_start_by_hand_cancels_the_count_without_counting_as_a_cancel() {
     let (_home, host, mut plugin, _result) = counting_pane("cd-hand", 85);
     let meta = plugin.last_meta[&85].clone();
     plugin.started_by_hand(&host, 85, meta.claude, rooms::unix_now(), 1, "shell");
@@ -136,12 +141,15 @@ fn a_pick_or_a_start_by_hand_cancels_the_count_without_counting_as_a_cancel() {
 }
 
 #[test]
-fn a_count_the_core_never_drew_is_said_and_one_it_drew_is_not() {
+fn a_count_the_core_never_drew_is_said() {
     let (_home, host, mut plugin, mut result) = counting_pane("cd-unseen", 86);
     age(&mut plugin, 86, 1_500);
     sweep(&mut plugin, &host, &mut result);
     assert_eq!(said(&host, "svc.switch.countdown.unseen"), vec!["sid=86 row=A1".to_string()]);
+}
 
+#[test]
+fn a_count_the_core_drew_is_not_said_unseen() {
     let (_home, host, mut plugin, mut result) = counting_pane("cd-seen", 87);
     let started = plugin.rules.counts.running[&87].started_ms;
     wire::shown(87, started);

@@ -214,7 +214,7 @@ impl Counts {
         let stale: Vec<(u64, Row)> = self
             .retry
             .iter()
-            .filter(|(_, r)| r.due.is_some_and(|due| now >= due && now - r.last_asked >= DROP_AFTER_S))
+            .filter(|(_, r)| r.due.is_some_and(|due| now - r.last_asked.max(due) >= DROP_AFTER_S))
             .map(|(k, _)| *k)
             .collect();
         let dropped: Vec<(u64, Row, Retry)> = stale.into_iter().filter_map(|k| self.retry.remove(&k).map(|r| (k.0, k.1, r))).collect();
