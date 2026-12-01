@@ -126,6 +126,24 @@ fn a_restore_moves_only_when_its_account_cannot_take_it() {
     assert!(host.sent.lock().unwrap()[0].1.contains(".claude-profile-2"), "an account with room keeps it");
 }
 
+/// A pick made before the restart stands: the restore goes back to the
+/// account the person placed the pane on, though it cannot take it (A9).
+#[test]
+fn a_restore_goes_back_where_the_person_placed_the_pane() {
+    let home = quota_home("coldpick");
+    let host = FakeHost::new(home.join("state"));
+    let mut plugin = plugin_with(vec![row(79, &home, 1)]);
+    plugin.picks.note(79, 1_000, Some(1));
+    let mut scan = unbound_scan(&[79]);
+    scan.usage = marspot::cc_usage::read();
+    plugin.cold_restore(&host, &scan, new_shell);
+    let sent = host.sent.lock().unwrap().clone();
+    assert!(sent[0].1.contains(".claude-profile-1"), "{}", sent[0].1);
+    let logged = host.logged.lock().unwrap().clone();
+    assert!(logged.iter().any(|(e, l)| e == "svc.switch.rule" && l.contains("row=A9 col=P2 verdict=hold why=picked")), "{logged:?}");
+    assert!(logged.iter().any(|(e, l)| e == "cold_restore.start" && l.contains("on P1 (the account it was placed on by hand)")), "{logged:?}");
+}
+
 /// A restore that does not bring claude back is not tried again by
 /// the next process.
 #[test]

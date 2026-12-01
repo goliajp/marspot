@@ -3,6 +3,7 @@
 
 use super::*;
 use super::fable_need::Judged;
+use marspot_agent::switch::rules::Row;
 
 #[path = "refused_choice.rs"]
 pub(super) mod refused_choice;
@@ -27,6 +28,8 @@ impl ClaudecodePlugin {
     /// one field, it is true for every pane on that account at once,
     /// and it is already on this machine.
     pub(super) fn sweep_unusable_profiles(&mut self, host: &dyn PluginHost, result: &ScanResult) {
+        // who started what is known before any move of this scan is judged
+        self.note_hand_starts(host, result);
         self.take_model_picks(host);
         if result.new_meta.is_empty() {
             return;
@@ -55,7 +58,8 @@ impl ClaudecodePlugin {
         // what it is running against what its profile has left for that
         // model.  A pane a person placed by hand stays where it is until
         // its own model is refused or that account's week renews
-        // (`left_where_picked`, `picks_by_week`).
+        // (`left_where_picked`, `picks_by_week`); so does a claude a
+        // person started in the pane (`switch_rules`).
         // A pane refused Fable is judged as a Fable pane.
         let judged = |sid: u64, marked: bool| {
             let model = result.new_models.get(&sid).map(String::as_str);
@@ -91,14 +95,8 @@ impl ClaudecodePlugin {
         self.say_short(host, &plan);
         let mut view = self.view_for(result);
         result.publish_resting();
-        self.moved_at.retain(|sid, _| result.sessions_seen.contains(sid));
-        self.rebalanced.retain(|sid, _| result.sessions_seen.contains(sid));
-        self.rebalance_said.retain(|sid, _| result.sessions_seen.contains(sid));
-        self.alloc_moved.retain(|sid| result.sessions_seen.contains(&sid));
-        self.retain_boundaries(host, result);
-        self.heads_up.retain(|sid, _| result.sessions_seen.contains(sid));
+        self.forget_unseen(host, result);
         let (mode, mut rebalanced_this_pass) = (marspot::settings::get().cc_rebalance, false);
-        self.unjudged.retain(|sid| result.sessions_seen.contains(sid));
         // each move loads its target for the next: ordinary panes first, helpers fit around them
         let mut spread = Vec::new();
         let mut sids: Vec<(bool, u64)> = result.ordinary().map(|(&sid, _)| (result.helpers.is_helper(sid), sid)).collect();
@@ -115,29 +113,10 @@ impl ClaudecodePlugin {
             // not judged and not moved, and nothing about it is assumed.
             let model = result.new_models.get(&sid).cloned();
             let choice = result.choices.get(&sid).cloned().unwrap_or_default();
-            if let Err(why) = confirm_choice(model.as_deref(), &choice) {
-                if self.unjudged.insert(sid) {
-                    host.log(
-                        LogLevel::Info,
-                        "quota.unjudged",
-                        &format!(
-                            "sid={sid} on P{} takes no part in switching: {why} (scan={model:?} hook={:?}/{:?})",
-                            meta.profile_num, choice.model, choice.effort
-                        ),
-                    );
-                }
+            if !self.takes_part(host, sid, &meta, model.as_deref(), &choice) {
                 continue;
             }
-            if self.unjudged.remove(&sid) {
-                host.log(
-                    LogLevel::Info,
-                    "quota.judged",
-                    &format!("sid={sid} on P{} takes part in switching: {model:?} {:?}/{:?}", meta.profile_num, choice.model, choice.effort),
-                );
-            }
-            if self.left_where_picked(host, sid, &meta, model.as_deref(), result) {
-                continue;
-            }
+            let person = self.person_of(host, sid, &meta, model.as_deref(), result);
             let in_flight = self.rebalance_in_flight(sid, meta.profile_num);
             let marked = self.fable_need.marked(sid);
             let as_judged = judged(sid, marked);
@@ -145,6 +124,9 @@ impl ClaudecodePlugin {
             // answers that refusal, and the session hears about it
             let for_fable = as_judged != model.as_deref() && !out_for(sid, &meta, model.as_deref());
             if !out_for(sid, &meta, as_judged) {
+                if self.held(host, sid, meta.profile_num, &[Row::A4, Row::A5, Row::A6, Row::A7], &person, false) {
+                    continue;
+                }
                 let part = plan.part(sid);
                 self.heads_up_if_due(host, sid, &rooms, &meta, result, as_judged, part);
                 if self.follow_plan(host, &mut view, &mut plan, result, sid, &meta, as_judged, &choice, in_flight, mode) {
@@ -163,6 +145,9 @@ impl ClaudecodePlugin {
                         spread.push(room_spread::Candidate { sid, meta: meta.clone(), model: as_judged.map(str::to_string), choice: choice.clone() });
                     }
                 }
+                continue;
+            }
+            if self.refused_held(host, sid, &meta, result, &person) {
                 continue;
             }
             if in_flight {
@@ -190,6 +175,24 @@ impl ClaudecodePlugin {
         self.persist_heads_up(host);
         self.persist_picks(host);
         self.persist_fable_need(host);
+    }
+
+    /// Whether pane `sid` takes part in switching: only one whose model
+    /// and effort are both confirmed is judged, and nothing about the
+    /// rest is assumed.  Said when that changes.
+    fn takes_part(&mut self, host: &dyn PluginHost, sid: u64, meta: &BindMeta, model: Option<&str>, choice: &CliChoice) -> bool {
+        if let Err(why) = confirm_choice(model, choice) {
+            if self.unjudged.insert(sid) {
+                let line = format!("sid={sid} on P{} takes no part in switching: {why} (scan={model:?} hook={:?}/{:?})", meta.profile_num, choice.model, choice.effort);
+                host.log(LogLevel::Info, "quota.unjudged", &line);
+            }
+            return false;
+        }
+        if self.unjudged.remove(&sid) {
+            let line = format!("sid={sid} on P{} takes part in switching: {model:?} {:?}/{:?}", meta.profile_num, choice.model, choice.effort);
+            host.log(LogLevel::Info, "quota.judged", &line);
+        }
+        true
     }
 
     /// Each pane's Fable refusal noted, and each account's refusal or

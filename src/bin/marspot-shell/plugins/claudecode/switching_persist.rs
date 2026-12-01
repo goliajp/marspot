@@ -1,5 +1,5 @@
-//! What the sweep keeps across restarts: the heads-up ledger and the
-//! refusals seen.
+//! What the sweep keeps across restarts (the heads-up ledger and the
+//! refusals seen) and what it forgets of panes gone.
 
 use super::super::*;
 
@@ -7,6 +7,19 @@ const HEADS_UP_FILE: &str = "heads_up.tsv";
 const REFUSED_FILE: &str = "refused.tsv";
 
 impl ClaudecodePlugin {
+    /// What is kept per pane, forgotten for the panes the scan did not see.
+    pub(in crate::plugins::claudecode) fn forget_unseen(&mut self, host: &dyn PluginHost, result: &ScanResult) {
+        let seen = |sid: &u64| result.sessions_seen.contains(sid);
+        self.moved_at.retain(|sid, _| seen(sid));
+        self.rebalanced.retain(|sid, _| seen(sid));
+        self.rebalance_said.retain(|sid, _| seen(sid));
+        self.alloc_moved.retain(|sid| seen(&sid));
+        self.rules_said.retain(|sid| seen(&sid));
+        self.retain_boundaries(host, result);
+        self.heads_up.retain(|sid, _| seen(sid));
+        self.unjudged.retain(|sid| seen(sid));
+    }
+
     pub(in crate::plugins::claudecode) fn load_heads_up(&mut self, host: &dyn PluginHost) {
         let Ok(dir) = host.state_dir() else { return };
         if let Ok(text) = fs::read_to_string(dir.join(HEADS_UP_FILE)) {

@@ -87,9 +87,10 @@ fn agent_refused_fable(sid: u64) -> ScanResult {
     result
 }
 
+/// What was said about pane `sid`, the switch rules' own judgement lines left out.
 fn lines_about(host: &FakeHost, sid: u64) -> Vec<(String, String)> {
     let tag = format!("sid={sid} ");
-    host.logged.lock().unwrap().iter().filter(|(_, l)| l.contains(&tag)).cloned().collect()
+    host.logged.lock().unwrap().iter().filter(|(e, l)| l.contains(&tag) && !e.starts_with("svc.switch.")).cloned().collect()
 }
 
 /// The feed still reads P1's Fable at half: it runs behind. The
@@ -183,6 +184,8 @@ fn with_fable_spent_everywhere_a_refused_pane_stays_and_says_so_once() {
     let lines = lines_about(&host, sid);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert_eq!(lines[0].0, "quota.fable_nowhere", "{lines:?}");
+    let rules = host.logged.lock().unwrap().iter().filter(|(e, l)| e == "svc.switch.rule" && l.contains("sid=84 ")).count();
+    assert_eq!(rules, 1, "the rule's judgement is said once too");
 }
 
 /// Background work runs when the refusal is read: the move ends it,

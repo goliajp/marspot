@@ -77,6 +77,8 @@ pub struct PtyOps {
     sink: Arc<std::sync::Mutex<Vec<OpReport>>>,
     next_id: u64,
     after_typed: Option<AfterTyped>,
+    /// Tell `locks` which panes are held on every change.
+    publish: bool,
 }
 
 impl PtyOps {
@@ -89,6 +91,19 @@ impl PtyOps {
             sink: Arc::new(std::sync::Mutex::new(Vec::new())),
             next_id: 1,
             after_typed: None,
+            publish: false,
+        }
+    }
+
+    /// This queue is the shell's: the panes it holds are published.
+    pub fn publishing_locks(mut self) -> Self {
+        self.publish = true;
+        self
+    }
+
+    fn publish_locks(&self) {
+        if self.publish {
+            locks::publish(self.active.keys().chain(self.queued.keys()).copied().collect::<std::collections::BTreeSet<u64>>().into_iter());
         }
     }
 
@@ -129,6 +144,7 @@ impl PtyOps {
         let id = OpId(self.next_id);
         self.next_id += 1;
         q.push_back((id, op, step));
+        self.publish_locks();
         Some(id)
     }
 
@@ -144,6 +160,7 @@ impl PtyOps {
         }
         self.queued.retain(|sid, _| open(*sid));
         self.active.retain(|sid, _| open(*sid));
+        self.publish_locks();
     }
 
     /// Is a run in flight on this pane?
@@ -189,6 +206,7 @@ impl PtyOps {
         // first in a different order on every tick would make the logs
         // — and any test of them — read as noise.
         marspot_sort::all(&mut free);
+        let changed = !done.is_empty() || !free.is_empty();
         for sid in free {
             let Some((id, op, step)) = self.queued.get_mut(&sid).and_then(|q| q.pop_front()) else {
                 continue;
@@ -238,9 +256,15 @@ impl PtyOps {
         // Panes with nothing left to run are forgotten, so the maps are
         // bounded by what is actually in flight.
         self.queued.retain(|_, q| !q.is_empty());
+        if changed {
+            self.publish_locks();
+        }
         done
     }
 }
+
+#[path = "locks.rs"]
+pub mod locks;
 
 #[cfg(test)]
 #[path = "service_tests.rs"]

@@ -1616,7 +1616,7 @@ use composer_line::{contains, delivered_not_typed, line_is_still_in_the_composer
 mod untouched;
 pub use after_typed::AfterTyped;
 mod service;
-pub use service::{OpHost, PtyOps};
+pub use service::{OpHost, PtyOps, locks};
 #[cfg(test)]
 use service::{MAX_QUEUED_PER_PANE, OpReport};
 #[cfg(test)]

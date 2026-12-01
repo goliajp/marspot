@@ -1,0 +1,149 @@
+//! The switch rules on claude's panes: what the person at a pane is
+//! doing, read before any automatic move of this scan is judged, and
+//! every judgement logged with its table row (`svc.switch.rule`).
+//!
+//! A claude a person started in a pane themselves (not marspot, a
+//! helper or a kept pane) holds the pane where it started, as a pick
+//! does: until its own model is refused after the start, its account's
+//! week renews, or another process takes its place.  The start is a
+//! fact in the event log (`started_by_hand`); the hold is kept with the
+//! picks, so a restart of the shell keeps it.
+
+use std::collections::HashMap;
+
+use marspot_agent::switch::rules::{self, PersonState, Row, Verdict};
+
+use super::allocation_events::Event;
+use super::manual_pick::By;
+use super::*;
+use crate::plugins::launches;
+
+/// The kind of the fact.
+const STARTED: &str = "started_by_hand";
+
+/// Each pane's last judgement per row, so a line is written only when
+/// it changes.  Bounded by the panes: a pane gone is forgotten.
+#[derive(Debug, Default)]
+pub(super) struct Said(HashMap<(u64, Row), String>);
+
+impl Said {
+    pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
+        self.0.retain(|(sid, _), _| live(*sid));
+    }
+}
+
+impl ClaudecodePlugin {
+    /// The claudes people started by hand since the last scan, noted
+    /// before this scan's moves are judged; and the end of the hold of
+    /// each one whose pane now runs another process.
+    pub(super) fn note_hand_starts(&mut self, host: &dyn PluginHost, result: &ScanResult) {
+        let mut sids: Vec<u64> = result.new_meta.keys().copied().collect();
+        marspot_sort::all(&mut sids);
+        for sid in sids {
+            let meta = &result.new_meta[&sid];
+            if self.picks.exited(sid, meta.claude) {
+                let line = format!("sid={sid} on P{}: the claude started there by hand is gone", meta.profile_num);
+                host.log(LogLevel::Info, "quota.pick_lifted", &line);
+            }
+            let source = self.cold.seen.saw(sid, "claude", meta.claude, &launches::account_of_profile(meta.profile_num));
+            if let Some(source) = source.filter(|_| !result.helpers.is_helper(sid)) {
+                let started = (meta.claude.start_us / 1_000_000) as i64;
+                let at = if started > 0 { started } else { rooms::unix_now() };
+                self.started_by_hand(host, sid, meta.claude, at, meta.profile_num, &source);
+            }
+        }
+        self.cold.seen.end_pass(|sid| result.sessions_seen.contains(&sid));
+    }
+
+    /// A person started claude `id` in pane `sid` at `at`, on `profile`:
+    /// it stays there, judged by the model it runs, and a move already
+    /// announced for the pane is called off.
+    pub(super) fn started_by_hand(&mut self, host: &dyn PluginHost, sid: u64, id: pidtree::ProcId, at: i64, profile: u8, source: &str) {
+        self.picks.note_hand(sid, at, Some(profile), id);
+        self.fable_need.forget(sid);
+        if let (Some(t), Some(meta)) = (self.stranded.get_mut(&sid), self.last_meta.get(&sid)) {
+            super::switching::refused_timed::call_off(host, t, sid, meta, STARTED);
+        }
+        super::allocation_exec::picked_now(sid);
+        let detail = format!("pid={} start_us={} source={}", id.pid, id.start_us, allocation_events::word(source));
+        let ev = Event { at, sid, kind: STARTED.into(), profile: Some(profile), class: "-".into(), detail };
+        if let Err(e) = self.alloc_moved.log().append(&ev) {
+            host.log(LogLevel::Warn, "alloc.events_failed", &format!("{e}"));
+        }
+        let line = format!("sid={sid} col=P1 on=1 why={STARTED} pid={} account=P{profile} source={source} since={at}", id.pid);
+        host.log(LogLevel::Info, "svc.switch.person", &line);
+        self.persist_picks(host);
+        self.persist_fable_need(host);
+    }
+
+    /// What the person at pane `sid` is doing, for the table's P1, P2
+    /// and P5 columns.  A pick or hand start lifted by a refusal of the
+    /// model it runs ends here (`left_where_picked`).
+    pub(super) fn person_of(&mut self, host: &dyn PluginHost, sid: u64, meta: &BindMeta, model: Option<&str>, result: &ScanResult) -> PersonState {
+        let mut p = PersonState { locked: pty_op::locks::held_since(sid), ..Default::default() };
+        match self.left_where_picked(host, sid, meta, model, result) {
+            Some((By::Hand(_), at)) => p.started_by_hand = Some(at),
+            Some((By::Pick, at)) => p.picked = Some(at),
+            None => {}
+        }
+        p
+    }
+
+    /// Whether each of `rows` holds pane `sid`, of person `p`, on
+    /// `from`.  A changed judgement is logged, rows judged alike on one
+    /// line; a move judged for a pane with no line yet only when
+    /// `say_moves`.
+    pub(super) fn held(&mut self, host: &dyn PluginHost, sid: u64, from: u8, rows: &[Row], p: &PersonState, say_moves: bool) -> bool {
+        let mut all = true;
+        let mut lines: Vec<(String, Vec<&str>)> = Vec::new();
+        for &row in rows {
+            let v = rules::may_move_unasked(row, p);
+            let (col, why) = match &v {
+                Verdict::Hold { col, why } => (*col, why.word()),
+                Verdict::Move(permit) => (permit.col(), "-"),
+            };
+            let hold = matches!(v, Verdict::Hold { .. });
+            all &= hold;
+            let key = format!("{} {}", col.id(), v.word());
+            let prev = self.rules_said.0.get(&(sid, row));
+            if prev == Some(&key) || (!hold && prev.is_none() && !say_moves) {
+                continue;
+            }
+            self.rules_said.0.insert((sid, row), key);
+            let since = p.since(col).map_or("-".into(), |s| s.to_string());
+            let rest = format!("col={} verdict={} why={why} since={since} from=P{from}", col.id(), v.word());
+            match lines.iter_mut().find(|(r, _)| *r == rest) {
+                Some((_, ids)) => ids.push(row.id()),
+                None => lines.push((rest, vec![row.id()])),
+            }
+        }
+        for (rest, ids) in lines {
+            host.log(LogLevel::Info, "svc.switch.rule", &format!("sid={sid} agent=claude row={} {rest}", ids.join(",")));
+        }
+        all
+    }
+
+    /// Whether the move of pane `sid` off an account that cannot take
+    /// it holds: row A8 for a helper, A2 for a lost login, else A1.
+    pub(super) fn refused_held(&mut self, host: &dyn PluginHost, sid: u64, meta: &BindMeta, result: &ScanResult, p: &PersonState) -> bool {
+        let row = match () {
+            _ if result.helpers.is_helper(sid) => Row::A8,
+            _ if meta.refused_at.as_ref().is_some_and(|r| r.logged_out) => Row::A2,
+            _ => Row::A1,
+        };
+        self.held(host, sid, meta.profile_num, &[row], p, true)
+    }
+
+    /// Whether a cold restore of pane `sid` stays on `profile`, the
+    /// account it ran on, though that account cannot take it: a pick
+    /// from before the restart still stands (row A9).  A claude started
+    /// by hand is not one: that process is gone.
+    pub(super) fn cold_move_held(&mut self, host: &dyn PluginHost, sid: u64, profile: u8) -> bool {
+        let picked = match self.picks.held(sid) {
+            Some((By::Pick, at)) => Some(at),
+            _ => None,
+        };
+        let p = PersonState { picked, ..Default::default() };
+        self.held(host, sid, profile, &[Row::A9], &p, true)
+    }
+}

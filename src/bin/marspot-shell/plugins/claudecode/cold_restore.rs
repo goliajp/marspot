@@ -70,10 +70,6 @@ impl ClaudecodePlugin {
         let obs = crate::observe::shared().latest();
         self.settle_cold_ends(host);
         self.note_bindings(host, result, &obs);
-        for (sid, meta) in &result.new_meta {
-            self.cold.seen.saw(*sid, "claude", meta.claude, &launches::account_of_profile(meta.profile_num));
-        }
-        self.cold.seen.end_pass(|sid| result.sessions_seen.contains(&sid));
         let last_input = self.cold.last_input;
         let now = |s: &crate::observe::Session| {
             let idle_shell = s.front().is_none() && s.find("claude").is_none();
@@ -160,7 +156,7 @@ impl ClaudecodePlugin {
     }
 
     fn start_cold_restore(&mut self, host: &dyn PluginHost, result: &ScanResult, row: &LastBound, shell: pidtree::ProcId) {
-        let (profile, why) = self.cold_account(result, row);
+        let (profile, why) = self.cold_account(host, result, row);
         let config_dir = if profile == row.profile {
             row.config_dir.clone()
         } else {
@@ -193,7 +189,7 @@ impl ClaudecodePlugin {
     /// The account a restore goes to: the one the session ran on, unless
     /// the usage feed says it cannot take it and the allocator names
     /// another.
-    fn cold_account(&mut self, result: &ScanResult, row: &LastBound) -> (u8, &'static str) {
+    fn cold_account(&mut self, host: &dyn PluginHost, result: &ScanResult, row: &LastBound) -> (u8, &'static str) {
         let Some(usage) = result.usage.as_ref().filter(|_| row.profile != 0) else {
             return (row.profile, "the account it ran on");
         };
@@ -203,6 +199,9 @@ impl ClaudecodePlugin {
         let model = row.choice.model.as_deref();
         if !rooms.iter().any(|(p, r)| *p == row.profile && r.refused_for(model)) {
             return (row.profile, "the account it ran on");
+        }
+        if self.cold_move_held(host, row.sid, row.profile) {
+            return (row.profile, "the account it was placed on by hand");
         }
         let class = allocation_view::class_of_judged(model);
         match self.view_for(result).must_move(&rooms, row.sid, row.profile, class).0 {
