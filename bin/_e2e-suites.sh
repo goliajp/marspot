@@ -75,6 +75,7 @@ E2E_EXCLUDED=(
   "test-fresh-install.sh: takes a notarised disk image and an empty HOME; part of the release checks"
   "test-helper-container.sh: needs docker, which the runner has not; opens no window"
   "test-helpers-real.sh: real agents and real accounts, which never run on a runner"
+  "test-embed-launchd.sh: the only way embed acceptance 4 runs; loads a launchd job into the runner's GUI domain and opens no window; syncs and takes the lock itself, so run it directly, not through bin/test-e2e-remote.sh"
 )
 
 # excluded_reason NAME: the reason NAME is left out, or nothing
