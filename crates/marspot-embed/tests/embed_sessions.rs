@@ -47,6 +47,8 @@ fn embed_a_host_killed_mid_turn_attaches_to_the_same_session() {
     h.cmd(&format!("say {id} next t1 the long one"));
     h.wait_state(id, "Busy", 20);
     h.kill9();
+    assert!(h.output_ends_within(5), "the session process holds none of the host's output open");
+    assert!(alive(pid), "the session process outlived its host");
 
     let mut h = sb.host();
     h.wait_line(10, |l| l.contains(&format!("SessionRestored {{ s: SessionId({id}), how: Reattached }}")));

@@ -8,7 +8,7 @@ use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use marspot_term::exec_contract::{ExecKind, sweep_env};
@@ -49,7 +49,12 @@ pub(crate) fn spawn(root: &Root, bin: &Path, id: u64, cwd: &Path) -> io::Result<
         .env("MARSPOT_SHM_NAME", regions.grid_name().to_string_lossy().as_ref())
         .env("MARSPOT_INITIAL_CWD", cwd)
         .env_remove("MARSPOT_SHADOW_OF")
-        .env_remove("MARSPOT_SHADOW_IDLE_S");
+        .env_remove("MARSPOT_SHADOW_IDLE_S")
+        // the host's own stdio may be a pipe its parent reads to the end:
+        // a session that outlives the host must not hold it open
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
     sweep_env(ExecKind::SessionSpawn, &mut cmd);
     let limit = marspot_term::inherited_fds::close_limit();
     // SAFETY: between fork and exec only dup2, fcntl and close run.

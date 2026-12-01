@@ -267,6 +267,19 @@ impl Host {
         self.wait_from(mark, secs, |l| l.contains(&want))
     }
 
+    /// Whether the host's output reaches its end within `secs`: no
+    /// process the host started holds it open after the host is gone.
+    pub fn output_ends_within(&mut self, secs: u64) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(secs);
+        loop {
+            match self.lines.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                Ok(l) => self.seen.push(l),
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return true,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return false,
+            }
+        }
+    }
+
     pub fn kill9(&mut self) {
         if let Some(c) = self.child.as_mut() {
             let _ = c.kill();
