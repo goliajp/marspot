@@ -36,6 +36,8 @@ fn setup(tag: &str, sid: u64) -> (TestHome, FakeHost, ClaudecodePlugin) {
     let home = quota_home(tag);
     rebalance_off();
     let host = FakeHost::new(home.join("state"));
+    // the hook's record of the model, which a pane needs to be judged at all
+    fs::write(model_push_dir().join(format!("u-{sid}")), "opus-5-5\n/t/x.jsonl\nmedium\npids=1\nid=claude-opus-5-5\n").unwrap();
     let plugin = stranded_plugin(pane_on_p1(&home, &format!("u-{sid}")), sid);
     (home, host, plugin)
 }
