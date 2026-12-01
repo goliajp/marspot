@@ -86,3 +86,22 @@ fn each_account_is_told_once_per_step_up_and_a_restart_does_not_tell_again() {
     let kept = std::fs::read_to_string(&path).unwrap();
     assert!(kept.contains(r#""Claude 6":1"#) && !kept.contains("Claude 8"), "{kept}");
 }
+
+/// A login caught half written reads as nothing known: what it was told
+/// stays, and the next good read does not tell it again.
+#[test]
+fn a_login_that_cannot_be_read_keeps_what_it_was_told() {
+    let dir = TempDir::new("login-tone-unknown");
+    take_notices();
+    let mut told = Told::load(dir.join("login-told.json"));
+    let soon = [ends("Claude 6", NOW + 2 * DAY)];
+    told.pass(&[&soon], NOW);
+    assert_eq!(take_notices().len(), 1);
+    let unread = [Account { name: "Claude 6".into(), ..Account::default() }];
+    told.pass(&[&unread], NOW);
+    told.pass(&[&soon], NOW);
+    assert!(take_notices().is_empty(), "told once already");
+    told.pass(&[&[ends("Claude 6", NOW + 20 * DAY)]], NOW);
+    told.pass(&[&soon], NOW);
+    assert_eq!(take_notices().len(), 1, "known to need nobody in between, so told again");
+}

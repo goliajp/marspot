@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use marspot::cc_usage::login::{judge, sentence, LoginAgent, LoginFacts};
+use marspot::cc_usage::login::{judge, known_fine, sentence, LoginAgent, LoginFacts};
 use marspot_peer::json::{self, Value};
 use marspot_term::{lx_info, lx_warn};
 
@@ -72,15 +72,22 @@ impl Told {
 
     /// After a pass over `accounts`: every account's tone for the
     /// badges, and a notice for each that is more urgent than it was
-    /// last told.  One that needs nobody any more is forgotten, so it is
-    /// told again should it come back.
+    /// last told.  One known to need nobody any more is forgotten, so it
+    /// is told again should it come back; one that cannot be read this
+    /// pass keeps what it was told.
     pub(super) fn pass(&mut self, accounts: &[&[Account]], now: i64) {
         let before = self.told.clone();
         let mut tones = Vec::new();
         let mut seen = BTreeMap::new();
         for a in accounts.iter().flat_map(|list| list.iter()) {
             let Some(agent) = LoginAgent::of_name(&a.name) else { continue };
-            let Some((tone, says)) = judge(agent, &facts(a), now) else { continue };
+            let f = facts(a);
+            let Some((tone, says)) = judge(agent, &f, now) else {
+                if let Some(t) = self.told.get(&a.name).filter(|_| !known_fine(agent, &f, now)) {
+                    seen.insert(a.name.clone(), *t);
+                }
+                continue;
+            };
             let tone = tone as u8;
             if let Some(n) = profile_of(&a.name) {
                 tones.push((agent, n, tone));
