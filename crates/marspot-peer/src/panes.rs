@@ -9,7 +9,7 @@
 //! keeps Claude Code, which reads `<pid>.json`, from taking it for a
 //! session.
 //!
-//! An entry's `code`, `base` and `agent` are optional: a reader that
+//! An entry's `code`, `base`, `agent` and `sid` are optional: a reader that
 //! does not know them matches on `name`, and an entry without them is
 //! matched on `name` alone.
 //!
@@ -63,6 +63,10 @@ pub struct Pane {
     /// with that socket and leaves the pane out, so a message never
     /// goes around it.
     pub routed: bool,
+    /// The pane's own id in the marspot that wrote the table, never
+    /// given to another pane: the code is, once this pane has closed.
+    /// Written only when known.
+    pub sid: Option<u64>,
 }
 
 impl Pane {
@@ -127,6 +131,9 @@ impl Table {
             if p.routed {
                 v.set("routed", Value::from(true));
             }
+            if let Some(sid) = p.sid.and_then(|s| i64::try_from(s).ok()) {
+                v.set("sid", Value::from(sid));
+            }
             v
         };
         let (with, without): (Vec<&Pane>, Vec<&Pane>) = self.panes.iter().partition(|p| p.has_inbox());
@@ -160,6 +167,7 @@ impl Table {
                         agent: p.str_at("agent").map(str::to_string),
                         shadow: p.get("shadow").and_then(Value::bool) == Some(true),
                         routed: p.get("routed").and_then(Value::bool) == Some(true),
+                        sid: p.get("sid").and_then(Value::i64).and_then(|s| u64::try_from(s).ok()),
                     })
                 })
                 .collect()
@@ -253,13 +261,13 @@ mod tests {
     use super::*;
 
     fn pane(name: &str, pid: i32) -> Pane {
-        Pane { name: name.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: None, base: None, agent: None, shadow: false, routed: false }
+        Pane { name: name.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: None, base: None, agent: None, shadow: false, routed: false, sid: None }
     }
 
     #[test]
     fn a_table_reads_back_and_names_its_writer() {
         let me = std::process::id() as i32;
-        let coded = Pane { code: Some(3381), base: Some("spg".into()), agent: Some("codex".into()), ..pane("spg#3381", 7) };
+        let coded = Pane { code: Some(3381), base: Some("spg".into()), agent: Some("codex".into()), sid: Some(41), ..pane("spg#3381", 7) };
         let t = Table { owner: "/tmp/owner".into(), pid: me, proc_start: proc::lstart(me).unwrap(), panes: vec![coded, pane("gds", 8), Pane { routed: true, ..pane("h.w", 9) }] };
         let back = Table::parse(&t.to_json()).unwrap();
         assert_eq!(back, t, "a routed pane keeps its mark");

@@ -25,16 +25,88 @@ const WAITING_MAX: usize = 16;
 const TURNS_MAX: usize = 8;
 
 /// Who asked, and how they may be named back.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub(super) struct Asker {
     pub(super) reply_to: String,
     pub(super) name: Option<String>,
+    /// The full name (`base#code`) of the pane the asker was in: it
+    /// still finds the pane after the session in it has changed.
+    pub(super) pane: Option<String>,
+    /// That pane's own id: its code passes to another pane once it has
+    /// closed, its id never does.
+    pub(super) pane_sid: Option<u64>,
+    /// The question's id and first words, for a later session of the
+    /// pane to place the answer.
+    pub(super) msg_id: Option<String>,
+    pub(super) quote: String,
+}
+
+/// What a `SendMessage` recipient says about the asker.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Named {
+    /// Its address, its pane's code, or its session's own name where
+    /// that is not its pane's base.
+    Surely,
+    /// A base name only: another pane may be called that too, or the
+    /// asker's pane may be called something else now, so it is the asker
+    /// only if it reaches the asker's pane.
+    ByBase,
+    Not,
 }
 
 impl Asker {
-    /// Is `to`, as Codex wrote it in a `SendMessage`, this asker?
-    fn is(&self, to: &str) -> bool {
-        to == self.reply_to || self.name.as_deref().is_some_and(|n| to == n || to.starts_with(&format!("{n} ")))
+    /// How `to`, as Codex wrote it in a `SendMessage`, names this asker.
+    pub(super) fn named_by(&self, to: &str) -> Named {
+        if to == self.reply_to || self.pane.as_deref().and_then(code_of).is_some_and(|c| code_of(to) == Some(c)) {
+            return Named::Surely;
+        }
+        // `claude:asker`, `asker`, `asker [3c0340]`: with or without the
+        // agent in front
+        let matches = |names: &[Option<&str>], to: &str| {
+            let named = |to: &str| names.iter().flatten().any(|n| to == *n || to.starts_with(&format!("{n} ")));
+            named(to) || without_kind(to).is_some_and(named)
+        };
+        // a session in a pane is usually named after the pane, so its
+        // name is checked as a base before it is taken as its own
+        let name_base = self.name.as_deref().filter(|n| n.contains('#')).map(base_of);
+        if matches(&[name_base, self.pane.as_deref().map(base_of)], to) {
+            return Named::ByBase;
+        }
+        if matches(&[self.name.as_deref()], to) { Named::Surely } else { Named::Not }
+    }
+
+    /// How the asker is named to the answering session and its user.
+    pub(super) fn label(&self) -> &str {
+        self.pane.as_deref().or(self.name.as_deref()).unwrap_or(&self.reply_to)
+    }
+}
+
+/// The pane code in a recipient string (`claude:alt#3381` -> 3381):
+/// a pane keeps it for life, whatever it is called.
+pub(super) fn code_of(to: &str) -> Option<u16> {
+    let (_, c) = to.trim().rsplit_once('#')?;
+    c.parse().ok().filter(|n| c.len() == 4 && (1000..=9999).contains(n))
+}
+
+/// A name without its code: `asker#4751` -> `asker`.
+fn base_of(name: &str) -> &str {
+    name.rsplit_once('#').map_or(name, |(b, _)| b)
+}
+
+/// A recipient without the agent written in front of it
+/// (`claude:asker` -> `asker`).
+fn without_kind(to: &str) -> Option<&str> {
+    let (kind, rest) = to.split_once(':')?;
+    (!kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphabetic()) && kind != "uds").then_some(rest)
+}
+
+/// The first words of a question, on one line.
+fn quote(body: &str) -> String {
+    const WORDS: usize = 80;
+    let flat: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    match flat.char_indices().nth(WORDS) {
+        Some((i, _)) => format!("{}…", &flat[..i]),
+        None => flat,
     }
 }
 
@@ -51,7 +123,8 @@ pub(super) fn asker(content: &str, reply_to: String) -> Option<Asker> {
     }) {
         return None;
     }
-    Some(Asker { reply_to, name: env.and_then(|e| e.from_name) })
+    let (name, body) = env.map_or((None, content.to_string()), |e| (e.from_name, e.body));
+    Some(Asker { reply_to, name, quote: quote(&body), ..Asker::default() })
 }
 
 #[derive(Default)]
@@ -115,7 +188,9 @@ impl Replies {
             }
             Some("mcpToolCall") => {
                 let Some(t) = self.turns.get_mut(turn) else { return };
-                if item.str_at("server") == Some("marspot") && item.str_at("tool") == Some("SendMessage") {
+                // a refused call reached nobody, whoever it named
+                let ours = item.str_at("server") == Some("marspot") && item.str_at("tool") == Some("SendMessage");
+                if ours && item.str_at("status") == Some("completed") {
                     if let Some(to) = item.get("arguments").and_then(|a| a.str_at("to")) {
                         t.sent_to.push(to.to_string());
                     }
@@ -126,14 +201,19 @@ impl Replies {
     }
 
     /// The turn ended: the answer each asker it owes is still owed.
-    pub(super) fn completed(&mut self, turn: &str) -> Vec<(Asker, String)> {
+    /// `reaches` says whether a recipient that names an asker by base
+    /// only went to that asker's pane.
+    pub(super) fn completed(&mut self, turn: &str, reaches: impl Fn(&Asker, &str) -> bool) -> Vec<(Asker, String)> {
         let Some(t) = self.turns.remove(turn) else { return Vec::new() };
         let Some((answer, _)) = t.answer else { return Vec::new() };
-        t.askers
-            .into_iter()
-            .filter(|a| !t.sent_to.iter().any(|to| a.is(to)))
-            .map(|a| (a, answer.clone()))
-            .collect()
+        let answered = |a: &Asker| {
+            t.sent_to.iter().any(|to| match a.named_by(to) {
+                Named::Surely => true,
+                Named::ByBase => reaches(a, to),
+                Named::Not => false,
+            })
+        };
+        t.askers.into_iter().filter(|a| !answered(a)).map(|a| (a, answer.clone())).collect()
     }
 }
 
@@ -156,27 +236,30 @@ fn body(answer: &str) -> String {
     format!("{RELAYED}\n\n{answer}")
 }
 
+/// What a later session of the asker's pane is sent: the answer, and
+/// which question it answers, since that session never asked it.
+pub(super) fn body_for_successor(asker: &Asker, answer: &str) -> String {
+    let id = asker.msg_id.as_deref().map(|i| format!(" (message id {i})")).unwrap_or_default();
+    format!(
+        "(Relayed by marspot: this Codex session's answer to a message the earlier session in your pane sent{id}, from its turn. That session has ended, so the answer comes to the session now in the pane. The message began: \"{}\")\n\n{answer}",
+        asker.quote
+    )
+}
+
 /// The whole relayed answer, as this session.
 pub(super) fn envelope(from: &marspot_peer::envelope::Header, answer: &str) -> String {
     marspot_peer::envelope::encode_from_plugin(from, Some(RELAY_PLUGIN), &body(answer))
 }
 
-/// The header a relayed answer goes under: the pane's name, marked as
-/// any session's is when it starts with `external:`.
-fn relay_header(from: String, name: &str, class: marspot_peer::envelope::Mode) -> marspot_peer::envelope::Header {
-    marspot_peer::envelope::Header { from, from_name: Some(marspot_peer::external::session_name(name)), from_mode: Some(class) }
+/// [`envelope`] with the body as given.
+pub(super) fn envelope_with(from: &marspot_peer::envelope::Header, body: &str) -> String {
+    marspot_peer::envelope::encode_from_plugin(from, Some(RELAY_PLUGIN), body)
 }
 
-/// Send each asker the answer the turn gave, as this session.
-pub(super) fn relay(b: &super::worker::Binding, sid: u64, owed: Vec<(Asker, String)>) {
-    let from = format!("uds:{}", b.inbox.path.display());
-    let header = relay_header(from.clone(), &b.record.name, b.class);
-    for (asker, answer) in owed {
-        let content = envelope(&header, &answer);
-        let line = marspot_peer::frame::user_line(&content, &from, marspot_peer::frame::Priority::Next, &marspot_peer::rand::uuid_v4());
-        super::deliver::send_line(&b.inbox.relay, &asker.reply_to, &line);
-        marspot_term::lx_info!("peerbus.answer_relayed", "the turn's answer went back to the asker", sid = sid, to = asker.reply_to);
-    }
+/// The header a relayed answer goes under: the pane's name, marked as
+/// any session's is when it starts with `external:`.
+pub(super) fn relay_header(from: String, name: &str, class: marspot_peer::envelope::Mode) -> marspot_peer::envelope::Header {
+    marspot_peer::envelope::Header { from, from_name: Some(marspot_peer::external::session_name(name)), from_mode: Some(class) }
 }
 
 #[cfg(test)]
@@ -185,7 +268,7 @@ mod tests {
     use marspot_peer::json::parse;
 
     fn asker() -> Asker {
-        Asker { reply_to: "uds:/tmp/cc-socks/16618.sock".into(), name: Some("GoliaQIP 与 QIP MobileApp".into()) }
+        Asker { reply_to: "uds:/tmp/cc-socks/16618.sock".into(), name: Some("GoliaQIP 与 QIP MobileApp".into()), pane: Some("qip#4751".into()), ..Asker::default() }
     }
 
     fn item(json: &str) -> Value {
@@ -206,34 +289,73 @@ mod tests {
         r.item("t1", &says("commentary", "checking"));
         r.item("t1", &says("final_answer", "Safari, by AppleScript"));
         r.item("t1", &says("commentary", "done"));
-        let back = r.completed("t1");
+        let back = r.completed("t1", |_, _| true);
         assert_eq!(back, vec![(asker(), "Safari, by AppleScript".to_string())]);
-        assert!(r.completed("t1").is_empty(), "once");
+        assert!(r.completed("t1", |_, _| true).is_empty(), "once");
     }
 
     #[test]
     fn a_turn_nobody_asked_for_or_one_that_said_nothing_sends_nothing() {
         let mut r = Replies::default();
         r.item("t0", &says("final_answer", "for the user"));
-        assert!(r.completed("t0").is_empty());
+        assert!(r.completed("t0", |_, _| true).is_empty());
         r.steered("t2", asker());
-        assert!(r.completed("t2").is_empty(), "no answer to send");
+        assert!(r.completed("t2", |_, _| true).is_empty(), "no answer to send");
     }
 
     #[test]
     fn an_answer_codex_sent_itself_is_not_sent_again() {
-        for to in ["GoliaQIP 与 QIP MobileApp", "uds:/tmp/cc-socks/16618.sock", "GoliaQIP 与 QIP MobileApp [3c0340]"] {
+        for to in ["GoliaQIP 与 QIP MobileApp", "uds:/tmp/cc-socks/16618.sock", "GoliaQIP 与 QIP MobileApp [3c0340]", "qip#4751", "claude:qip#4751", "renamed#4751", "claude:qip", "qip", "claude:GoliaQIP 与 QIP MobileApp"] {
             let mut r = Replies::default();
             r.steered("t3", asker());
-            r.item("t3", &item(&format!(r#"{{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","arguments":{{"to":"{to}","message":"hi"}}}}"#)));
+            r.item("t3", &item(&format!(r#"{{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","status":"completed","arguments":{{"to":"{to}","message":"hi"}}}}"#)));
             r.item("t3", &says("final_answer", "sent"));
-            assert!(r.completed("t3").is_empty(), "{to}");
+            assert!(r.completed("t3", |_, _| true).is_empty(), "{to}");
         }
         let mut r = Replies::default();
         r.steered("t4", asker());
-        r.item("t4", &item(r#"{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","arguments":{"to":"someone-else"}}"#));
+        r.item("t4", &item(r#"{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","status":"completed","arguments":{"to":"someone-else"}}"#));
         r.item("t4", &says("final_answer", "a"));
-        assert_eq!(r.completed("t4").len(), 1, "a message to someone else is not the answer");
+        assert_eq!(r.completed("t4", |_, _| true).len(), 1, "a message to someone else is not the answer");
+    }
+
+    /// A session named after its pane, written the ways codex writes a
+    /// recipient: `claude:asker` was taken for someone else and the
+    /// answer went a second time.
+    #[test]
+    fn the_asker_is_known_by_its_pane_s_name_with_or_without_the_agent() {
+        let named_as_pane = Asker { reply_to: "uds:/tmp/cc-socks/1.sock".into(), name: Some("asker#4751".into()), pane: Some("asker#4751".into()), ..Asker::default() };
+        for to in ["claude:asker#4751", "asker#4751", "uds:/tmp/cc-socks/1.sock"] {
+            assert_eq!(named_as_pane.named_by(to), Named::Surely, "{to}");
+        }
+        for to in ["asker", "claude:asker", "asker [3c0340]"] {
+            assert_eq!(named_as_pane.named_by(to), Named::ByBase, "{to}");
+        }
+        for to in ["askers", "claude:other", "uds:asker", "claude:asker#4752", "other:asker2"] {
+            assert_eq!(named_as_pane.named_by(to), Named::Not, "{to}");
+        }
+        let plain = Asker { name: Some("asker".into()), ..named_as_pane };
+        assert_eq!(plain.named_by("claude:asker"), Named::ByBase, "a name equal to the pane's base is a base");
+    }
+
+    /// A base name counts only when it went to the asker's pane; the
+    /// session's own name and the pane's code count by themselves.
+    #[test]
+    fn a_base_name_is_the_answer_only_when_it_reached_the_asker() {
+        let sent = |to: &str, status: &str, reaches: bool| {
+            let mut r = Replies::default();
+            r.steered("t", asker());
+            r.item("t", &item(&format!(r#"{{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","status":"{status}","arguments":{{"to":"{to}"}}}}"#)));
+            r.item("t", &says("final_answer", "a"));
+            r.completed("t", |_, _| reaches).is_empty()
+        };
+        assert!(sent("qip", "completed", true));
+        assert!(!sent("qip", "completed", false), "went to another pane called qip");
+        assert!(!sent("claude:qip", "completed", false));
+        assert!(sent("qip#4751", "completed", false), "the code is the asker's");
+        assert!(sent("GoliaQIP 与 QIP MobileApp", "completed", false), "the session's own name");
+        assert!(!sent("qip#4751", "failed", true), "a refused call reached nobody");
+        assert!(!sent("qip#4751", "inProgress", true));
     }
 
     /// 2026-11-22: two Codex panes relayed "ok" to each other until the
@@ -247,7 +369,7 @@ mod tests {
         let mut at_b = Replies::default();
         at_b.steered("tb", asker_of(&question, a));
         at_b.item("tb", &says("final_answer", "4"));
-        let back = at_b.completed("tb");
+        let back = at_b.completed("tb", |_, _| true);
         assert_eq!(back.len(), 1, "A's question is answered");
 
         let relayed = envelope(&Header { from: b.into(), from_name: Some("proj#1002".into()), from_mode: None }, &back[0].1);
@@ -257,7 +379,7 @@ mod tests {
             at_a.steered("ta", who);
         }
         at_a.item("ta", &says("final_answer", "ok"));
-        assert!(at_a.completed("ta").is_empty(), "A's answer to the relay does not go back to B");
+        assert!(at_a.completed("ta", |_, _| true).is_empty(), "A's answer to the relay does not go back to B");
     }
 
     /// The mark is in the header: a relayed answer is known whatever

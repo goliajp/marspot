@@ -110,7 +110,7 @@ mod tests {
     use crate::registry::Agent;
 
     fn pane(base: &str, code: u16, agent: &str, shown: &str, pid: i32) -> Pane {
-        Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some(agent.into()), shadow: false, routed: false }
+        Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some(agent.into()), shadow: false, routed: false, sid: None }
     }
 
     fn send(to: &str, panes: &[Pane]) -> Option<Value> {
@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn a_routed_row_names_no_listing() {
         let entry = Entry { pid: 5, session_id: None, name: Some("embed-agent-5".into()), cwd: None, socket: Some("/tmp/cc-socks/5.sock".into()), status: Some("idle".into()), proc_start: None, started_at_ms: None, features: Vec::new(), ours: false, class: None, relay: None, owner: None, agent: None, agent_pid: None, spool: None };
-        let routed = Pane { name: "host.w1".into(), pid: 5, socket: "/r/divert/1.sock".into(), code: None, base: None, agent: Some("claude".into()), shadow: false, routed: true };
+        let routed = Pane { name: "host.w1".into(), pid: 5, socket: "/r/divert/1.sock".into(), code: None, base: None, agent: Some("claude".into()), shadow: false, routed: true, sid: None };
         let text = pane_context(std::slice::from_ref(&entry), &[routed], None);
         assert!(text.contains("  host.w1  claude  idle → reached through its host; send to this name only\n"), "{text}");
         assert!(!text.contains("embed-agent-5"), "{text}");

@@ -35,6 +35,8 @@ pub(in crate::plugins) struct State {
     pub goals: Vec<(String, Value)>,
     /// The thread and objective of every `thread/goal/set`, in order.
     pub goals_set: Vec<(String, String)>,
+    /// The text of every `thread/queue/add` and `turn/steer`, in order.
+    pub inputs: Vec<String>,
 }
 
 pub(in crate::plugins) struct Daemon {
@@ -126,7 +128,12 @@ fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<
             s.interrupted.push(id);
             Ok(obj([]))
         }
-        "thread/unsubscribe" | "thread/queue/add" | "turn/steer" => Ok(obj([])),
+        "thread/queue/add" | "turn/steer" => {
+            let text = params.and_then(|p| p.get("input")).map(Value::arr).and_then(|a| a.first()).and_then(|i| i.str_at("text"));
+            s.inputs.push(text.unwrap_or_default().to_string());
+            Ok(obj([]))
+        }
+        "thread/unsubscribe" => Ok(obj([])),
         "thread/goal/set" => {
             let objective = params.and_then(|p| p.str_at("objective")).unwrap_or_default().to_string();
             s.goals_set.push((id, objective));

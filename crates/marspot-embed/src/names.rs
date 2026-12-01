@@ -34,6 +34,7 @@ fn current(inner: &Inner, t: &Table) -> Vec<Pane> {
                 agent: Some("claude".into()),
                 shadow: false,
                 routed,
+                sid: None,
             })
         })
         .collect()
