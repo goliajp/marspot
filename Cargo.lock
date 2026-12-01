@@ -215,6 +215,7 @@ version = "0.1.0"
 dependencies = [
  "marspot-agent",
  "marspot-json",
+ "marspot-remote-proto",
 ]
 
 [[package]]
@@ -268,6 +269,10 @@ dependencies = [
  "marspot-sys",
  "marspot-term",
 ]
+
+[[package]]
+name = "marspot-remote-proto"
+version = "0.1.0"
 
 [[package]]
 name = "marspot-sched-sim"

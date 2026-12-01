@@ -3,10 +3,12 @@
 //! `record` is what a session's record has said so far (`RecordFold`)
 //! and the facts a fold hands out on the way (`FoldSink`); the task
 //! table and the reply memory it holds are fixed in size, so one fold
-//! per session costs the same however long the session ran.
+//! per session costs the same however long the session ran.  `convo`
+//! is the same record read as the messages a remote client shows.
 
 pub mod account;
 pub mod class;
+pub mod convo;
 pub mod record;
 pub mod replies;
 pub mod reset;

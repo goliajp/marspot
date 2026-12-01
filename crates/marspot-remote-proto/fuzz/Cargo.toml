@@ -1,0 +1,26 @@
+[package]
+name = "marspot-remote-proto-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own crate rather than a target in the root fuzz crate: that one
+# links the macOS app, and this decoder is fuzzed on Linux runners too.
+# The empty [workspace] keeps it out of the parent workspace.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.marspot-remote-proto]
+path = ".."
+
+[[bin]]
+name = "remote_decode"
+path = "fuzz_targets/remote_decode.rs"
+test = false
+doc = false
+bench = false

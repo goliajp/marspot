@@ -13,5 +13,10 @@ publish = false
 marspot-agent = { path = "../marspot-agent" }
 marspot-json = { path = "../marspot-json" }
 
+[dev-dependencies]
+# the wire format the conversation is sent in: the tests check that the
+# fold's caps are the wire's and that a folded record survives it
+marspot-remote-proto = { path = "../marspot-remote-proto" }
+
 [lints]
 workspace = true
