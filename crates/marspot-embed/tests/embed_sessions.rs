@@ -20,6 +20,8 @@ fn embed_three_messages_make_three_turns_without_the_app() {
         h.wait_line(20, |l| l.contains(&format!("state: Busy, tag: Some(\"t{n}\")")));
         h.wait_line(20, |l| l.contains(&format!("state: AwaitingInput, tag: Some(\"t{n}\")")));
     }
+    let big = h.cmd(&format!("say {id} next - {}", "x".repeat(256 * 1024 + 1)));
+    assert!(big.starts_with("err say") && big.contains("MessageBytes is at its limit of 262144"), "{}", &big[..big.len().min(200)]);
     let turns = sb.logged("turn");
     assert_eq!(turns.len(), 3, "{turns:?}");
     assert!(turns[2].ends_with("\tmessage 3"), "{turns:?}");

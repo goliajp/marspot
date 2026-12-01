@@ -12,6 +12,9 @@ use crate::meta::Meta;
 use crate::types::{AccountChoice, Agent, Event, SessionId, SessionInfo, SessionSpec, State, Ticket, When};
 use crate::Embed;
 
+/// The most one `say` carries.
+pub(crate) const SAY_MAX_BYTES: usize = 256 * 1024;
+
 fn refused(why: Refusal) -> Error {
     Error::Refused { why }
 }
@@ -86,30 +89,47 @@ impl Embed {
 
     /// Hand `text` to the session's agent through its own inbox, never
     /// by typing.  `tag` comes back on the state changes that follow.
+    /// Refused over 256 KiB, or with the session's backlog full.
     pub fn say(&self, s: SessionId, text: &str, when: When, tag: Option<String>) -> Result<Ticket, Error> {
         let inner = &self.inner;
+        if text.len() > SAY_MAX_BYTES {
+            return Err(refused(Refusal::Limit { which: LimitKind::MessageBytes, cap: SAY_MAX_BYTES as u32 }));
+        }
+        let not_found = || Error::NotFound { what: "agent inbox of session", id: s.0.to_string() };
+        // the backlog slot is taken under the lock and the inbox written
+        // outside it: a slow inbox must not hold up the watch thread
+        let meta = {
+            let mut t = inner.table();
+            let live = t.sessions.get_mut(&s.0).filter(|l| l.pid != 0).ok_or(Error::NotFound { what: "session", id: s.0.to_string() })?;
+            if live.meta.agent != Agent::Claude {
+                return Err(refused(Refusal::Unsupported { agent: live.meta.agent, op: "say" }));
+            }
+            if when == When::IfIdle && live.state != State::AwaitingInput {
+                return Err(refused(Refusal::NotIdle { s }));
+            }
+            if live.backlog >= inner.limits.say_backlog {
+                return Err(refused(Refusal::Limit { which: LimitKind::SayBacklog, cap: inner.limits.say_backlog }));
+            }
+            live.backlog += 1;
+            live.meta.clone()
+        };
+        let sent = deliver(inner, &meta, text, when);
         let mut t = inner.table();
-        let live = t.sessions.get_mut(&s.0).filter(|l| l.pid != 0).ok_or(Error::NotFound { what: "session", id: s.0.to_string() })?;
-        if live.meta.agent != Agent::Claude {
-            return Err(refused(Refusal::Unsupported { agent: live.meta.agent, op: "say" }));
+        let live = t.sessions.get_mut(&s.0);
+        match sent {
+            Ok(n) => {
+                if let Some(live) = live {
+                    live.tag = tag;
+                }
+                Ok(Ticket(n))
+            }
+            Err(e) => {
+                if let Some(live) = live {
+                    live.backlog = live.backlog.saturating_sub(1);
+                }
+                Err(e.unwrap_or_else(not_found))
+            }
         }
-        if when == When::IfIdle && live.state != State::AwaitingInput {
-            return Err(refused(Refusal::NotIdle { s }));
-        }
-        if live.backlog >= inner.limits.say_backlog {
-            return Err(refused(Refusal::Limit { which: LimitKind::SayBacklog, cap: inner.limits.say_backlog }));
-        }
-        let rec = crate::claude::record(&live.meta).ok_or(Error::NotFound { what: "agent inbox of session", id: s.0.to_string() })?;
-        let socket = rec.socket.ok_or(Error::NotFound { what: "agent inbox of session", id: s.0.to_string() })?;
-        let n = inner.tickets.fetch_add(1, Ordering::Relaxed) + 1;
-        let priority = if when == When::Now { Priority::Now } else { Priority::Next };
-        let from = inner.host.as_str().to_string();
-        let line = user_line(text, &from, priority, &format!("embed-{}-{n}", std::process::id()));
-        crate::root::log_fact(&inner.root, &format!("say\t{}\t{n}", s.0))?;
-        marspot_peer::inbox::write_in(&[crate::claude::registry_dir(&live.meta)], &socket, &line).map_err(|e| Error::Io(std::io::Error::other(e)))?;
-        live.backlog += 1;
-        live.tag = tag;
-        Ok(Ticket(n))
     }
 
     /// End the session: its process is hung up (its agent with it) and
@@ -126,6 +146,20 @@ impl Embed {
         crate::helpers::end_children(inner, s);
         Ok(())
     }
+}
+
+/// One line into the inbox of `meta`'s agent, the fact logged first;
+/// `Err(None)`: the agent has no inbox now.
+fn deliver(inner: &Inner, meta: &Meta, text: &str, when: When) -> Result<u64, Option<Error>> {
+    let socket = crate::claude::record(meta).and_then(|r| r.socket).ok_or(None)?;
+    let n = inner.tickets.fetch_add(1, Ordering::Relaxed) + 1;
+    let priority = if when == When::Now { Priority::Now } else { Priority::Next };
+    let from = inner.host.as_str().to_string();
+    let line = user_line(text, &from, priority, &format!("embed-{}-{n}", std::process::id()));
+    crate::root::log_fact(&inner.root, &format!("say\t{}\t{n}", meta.id.0)).map_err(|e| Some(e.into()))?;
+    marspot_peer::inbox::write_in(&[crate::claude::registry_dir(meta)], &socket, &line)
+        .map_err(|e| Some(Error::Io(std::io::Error::other(e))))?;
+    Ok(n)
 }
 
 /// Place `meta`'s session on an account, record it, and launch it,

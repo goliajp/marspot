@@ -95,9 +95,9 @@ pub struct Limits {
     pub sessions: u32,
     /// helpers at work at once, default 4, at most 8
     pub helpers_running: u32,
-    /// helpers waiting to start, default 16
+    /// helpers waiting to start, default 16, at most 16
     pub helpers_queued: u32,
-    /// `say()`s not yet answered, per session, default 64
+    /// `say()`s not yet answered, per session, default 64, at most 64
     pub say_backlog: u32,
 }
 
@@ -113,8 +113,8 @@ impl Limits {
         Limits {
             sessions: self.sessions.clamp(1, 64),
             helpers_running: self.helpers_running.clamp(1, 8),
-            helpers_queued: self.helpers_queued,
-            say_backlog: self.say_backlog.max(1),
+            helpers_queued: self.helpers_queued.min(16),
+            say_backlog: self.say_backlog.clamp(1, 64),
         }
     }
 }
@@ -230,5 +230,13 @@ mod tests {
         assert!(HostName::new("Host").is_err());
         assert!(SessionName::new("a.b").is_err());
         assert!(SessionName::new(&"x".repeat(33)).is_err());
+    }
+
+    #[test]
+    fn limits_are_held_to_their_maximums() {
+        let l = Limits { sessions: 1000, helpers_running: 99, helpers_queued: 1000, say_backlog: 1000 }.capped();
+        assert_eq!((l.sessions, l.helpers_running, l.helpers_queued, l.say_backlog), (64, 8, 16, 64));
+        let l = Limits { sessions: 0, helpers_running: 0, helpers_queued: 0, say_backlog: 0 }.capped();
+        assert_eq!((l.sessions, l.helpers_running, l.helpers_queued, l.say_backlog), (1, 1, 0, 1));
     }
 }

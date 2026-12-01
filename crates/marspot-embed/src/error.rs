@@ -34,6 +34,8 @@ pub enum LimitKind {
     Helpers,
     Queue,
     SayBacklog,
+    /// bytes of one `say`
+    MessageBytes,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
