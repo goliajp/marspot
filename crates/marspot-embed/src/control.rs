@@ -74,7 +74,7 @@ pub(crate) fn serve(inner: Arc<Inner>, ls: Listeners) {
             }
             // each request gets its own round: answering the one before
             // may have taken a while
-            for conn in crate::accept::take_round(l) {
+            for (_, conn) in crate::accept::take_round(&[l]) {
                 one(&inner, &conn, read_only);
             }
         }

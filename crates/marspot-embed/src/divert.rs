@@ -81,16 +81,18 @@ pub(crate) fn fds(inner: &Inner) -> Vec<(u64, RawFd)> {
     diverts(inner).iter().map(|(id, l)| (*id, l.as_raw_fd())).collect()
 }
 
-/// Take every connection waiting on session `id`'s socket.
-pub(crate) fn serve_ready(inner: &Inner, id: u64, round: crate::accept::Round) {
-    let conns: Vec<UnixStream> = {
-        let d = diverts(inner);
-        let Some((_, l)) = d.iter().find(|(have, _)| *have == id) else { return };
-        crate::accept::take_round(l)
-    };
-    for conn in conns {
-        one(inner, id, &conn, round);
+/// One wake's connections, from the host's own socket (`host`) and the
+/// sockets of sessions `ids`, by [`crate::accept::take_round`]; each
+/// with the session it was sent to, `None` for the host.
+pub(crate) fn take_round(inner: &Inner, host: Option<&UnixListener>, ids: &[u64]) -> Vec<(Option<u64>, UnixStream)> {
+    let d = diverts(inner);
+    let mut to: Vec<Option<u64>> = host.iter().map(|_| None).collect();
+    let mut ls: Vec<&UnixListener> = host.into_iter().collect();
+    for (id, l) in d.iter().filter(|(id, _)| ids.contains(id)) {
+        to.push(Some(*id));
+        ls.push(l);
     }
+    crate::accept::take_round(&ls).into_iter().map(|(i, c)| (to[i], c)).collect()
 }
 
 /// Whether the process at the other end is the host or runs under one
@@ -112,7 +114,8 @@ fn inside_addresses(inner: &Inner) -> Vec<String> {
     out
 }
 
-fn one(inner: &Inner, id: u64, conn: &UnixStream, round: crate::accept::Round) {
+/// One connection to session `id`'s socket.
+pub(crate) fn one(inner: &Inner, id: u64, conn: &UnixStream, round: crate::accept::Round) {
     let by_pid = from_inside(inner, conn);
     let mut r = round.reader(conn);
     let mut lines = Vec::new();
@@ -213,13 +216,42 @@ mod tests {
         let line = frame::user_line("while-away", "uds:/tmp/x.sock", frame::Priority::Next, "m");
         c.write_all(format!("{line}\n").as_bytes()).unwrap();
         drop(c);
-        serve_ready(&inner, 9, crate::accept::Round::start());
+        assert_eq!(crate::peer::one_wake(&inner, None, &[9]), 1);
         match inner.events.next(Some(Duration::from_secs(5))) {
             Some(Event::Inbox { to, .. }) => assert_eq!(to, Some(SessionId(9))),
             other => panic!("{other:?}"),
         }
         let kept: Vec<_> = inner.inbox().read(None, 10).into_iter().map(|m| (m.to, m.text)).collect();
         assert_eq!(kept, vec![(Some(SessionId(9)), "while-away".to_string())]);
+        close_all(&inner);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Silent senders on several diverted sockets: one wake takes at
+    /// most `ROUND_CONNS` of them across all the sockets and ends with
+    /// its round; a sender queued behind them is served on a later wake.
+    #[test]
+    fn one_wake_is_capped_across_sockets_and_a_sender_behind_waits_for_the_next() {
+        use crate::accept::{ROUND_CONNS, ROUND_LIMIT};
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("embed-divert-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
+        let inner = Arc::new(Inner::for_test(&dir));
+        let ids = [1, 2, 3];
+        sync(&inner, &ids);
+        let root = &inner.root;
+        let silent: Vec<UnixStream> = ids.iter().flat_map(|&id| (0..30).map(move |_| UnixStream::connect(path(root, id)).unwrap())).collect();
+        let mut c = UnixStream::connect(path(root, 3)).unwrap();
+        c.write_all(format!("{}\n", frame::user_line("behind", "uds:/tmp/x.sock", frame::Priority::Next, "m")).as_bytes()).unwrap();
+        drop(c);
+        let t = std::time::Instant::now();
+        assert_eq!(crate::peer::one_wake(&inner, None, &ids), ROUND_CONNS);
+        let took = t.elapsed();
+        assert!(took < ROUND_LIMIT + Duration::from_millis(100), "one wake took {took:?}");
+        assert!(inner.inbox().read(None, 10).is_empty(), "the sender behind the silent ones waits");
+        assert_eq!(crate::peer::one_wake(&inner, None, &ids), 3 * 30 + 1 - ROUND_CONNS);
+        let got: Vec<_> = inner.inbox().read(None, 10).into_iter().map(|m| (m.to, m.text)).collect();
+        assert_eq!(got, vec![(Some(SessionId(3)), "behind".to_string())]);
+        drop(silent);
         close_all(&inner);
         std::fs::remove_dir_all(dir).unwrap();
     }

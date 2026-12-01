@@ -244,7 +244,7 @@ pub(crate) fn launch_args(root: &Root, m: &Meta, peer: Option<&Path>) -> Result<
     private_dir(&dir)?;
     let mut out = plan.pass.clone();
     let settings = dir.join("settings.json");
-    write_file(&settings, &crate::launch_hooks::settings_text(&plan, &crate::launch_hooks::account_hooks(m, &plan), peer))?;
+    write_file(&settings, &crate::launch_hooks::settings_text(&plan, &crate::launch_hooks::read_hooks(m, &plan), peer))?;
     out.extend(["--settings".to_string(), settings.to_string_lossy().into_owned()]);
     let mcp = dir.join("mcp.json");
     match mcp_text(&plan, peer, with_marspot) {

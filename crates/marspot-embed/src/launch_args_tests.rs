@@ -59,7 +59,7 @@ fn meta(args: Vec<String>, marspot_mcp: bool, control: Control) -> Meta {
         model: None,
         profile: None,
         config_dir: "/nonexistent/c".into(),
-        cwd: "/tmp".into(),
+        cwd: "/nonexistent/w".into(),
         args,
         class: Class::Prompting,
         resident: true,
@@ -182,5 +182,41 @@ fn marspot_s_hook_runs_once_and_a_launch_without_it_is_refused() {
 
     let r = launch_args(&root, &meta(Vec::new(), true, Control::Full), None);
     assert!(matches!(r, Err(Error::Refused { why: Refusal::NoPeer })));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// marspot's hook is told by its command whatever its matcher, and the
+/// settings in the session's working directory count when the session
+/// reads them.
+#[test]
+fn marspot_s_hook_under_any_matcher_or_in_the_working_directory_s_settings_is_not_doubled() {
+    let d = dir();
+    let root = Root::new(d.join("root")).unwrap();
+    let peer = Some(Path::new("/x/marspot-peer"));
+    let entry = |matcher: &str| format!(r#"{{"matcher": "{matcher}", "hooks": [{{"type": "command", "command": "/app/marspot-peer claude-hook"}}]}}"#);
+    let settings = |event: &str, matcher: &str| format!(r#"{{"hooks": {{"{event}": [{}]}}}}"#, entry(matcher));
+    let (account, work, local_only) = (d.join("account"), d.join("work"), d.join("local-only"));
+    for p in [&account, &work.join(".claude"), &local_only.join(".claude")] {
+        std::fs::create_dir_all(p).unwrap();
+    }
+    std::fs::write(account.join("settings.json"), settings("PreToolUse", "SendMessage|Edit")).unwrap();
+    std::fs::write(work.join(".claude/settings.json"), settings("PostToolUse", "ListAgents")).unwrap();
+    std::fs::write(local_only.join(".claude/settings.local.json"), settings("PostToolUse", "*")).unwrap();
+    let cases = [
+        (&account, &work, None, (0, 0)),
+        (&account, &work, Some("user"), (0, 1)),
+        (&account, &work, Some("project"), (1, 0)),
+        (&account, &work, Some(""), (1, 1)),
+        (&d, &local_only, None, (1, 0)),
+        (&d, &local_only, Some("user,project"), (1, 1)),
+        (&d, &local_only, Some("local"), (1, 0)),
+    ];
+    for (config, cwd, sources, want) in cases {
+        let args = sources.map_or_else(Vec::new, |s| v(&["--setting-sources", s]));
+        let m = Meta { config_dir: config.clone(), cwd: cwd.clone(), ..meta(args, true, Control::Full) };
+        let out = launch_args(&root, &m, peer).unwrap();
+        let s = after(&out, "--settings").unwrap();
+        assert_eq!((ours_count(s, "PreToolUse"), ours_count(s, "PostToolUse")), want, "{cwd:?} {sources:?}");
+    }
     std::fs::remove_dir_all(d).unwrap();
 }
