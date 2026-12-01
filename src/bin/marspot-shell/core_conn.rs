@@ -70,10 +70,12 @@ impl CoreConn {
         true
     }
 
-    /// Drop the control socket (clean EOF for the core's read side),
+    /// Ping a live core one last time (`ping_before_kill`), drop the
+    /// control socket (clean EOF for the core's read side),
     /// then SIGKILL + reap the child.  Order matters: the EOF gives a
     /// well-behaved core the chance to exit on its own before the kill.
-    pub(super) fn shutdown(self) {
+    pub(super) fn shutdown(mut self) {
+        self.ping_before_kill();
         let CoreConn { child, control_tx, control_rx, .. } = self;
         drop(control_tx);
         drop(control_rx);
@@ -82,7 +84,35 @@ impl CoreConn {
             let _ = child.wait();
         }
     }
+
+    /// Ping a live core and wait up to `RETIRE_PONG_WAIT` for its pong:
+    /// a core writes down what it keeps pending (where its web pages are
+    /// scrolled) before it answers, so the core that comes next finds it.
+    /// Frames it sends meanwhile go unread, as they would with the kill.
+    fn ping_before_kill(&mut self) {
+        let alive = self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+        if !self.hello_acked || !alive {
+            return;
+        }
+        self.last_ping_nonce = self.last_ping_nonce.wrapping_add(1);
+        let nonce = self.last_ping_nonce;
+        if !self.send(MsgType::Ping, &marspot::shell_proto::encode_ping(nonce)) {
+            return;
+        }
+        let deadline = Instant::now() + RETIRE_PONG_WAIT;
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            match self.control_rx.recv_timeout(left) {
+                Ok(ShellInbox::Pong(n)) if n == nonce => return,
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        lx_warn!("shell.retire_no_pong", "the core did not answer the last ping before its kill");
+    }
 }
+
+/// How long a core being retired has to answer its last ping.
+const RETIRE_PONG_WAIT: Duration = Duration::from_millis(250);
 
 impl ShellApp {
     /// What the active core has sent since the last wake, in the buffer

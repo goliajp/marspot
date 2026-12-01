@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1138"  # the madcawl host is a platform service and starts madcawl-content when it is installed
+shell   = "0.7.1139"  # the shell pings a live core and waits a moment for its pong before killing it
 core    = "0.12.877"  # a new web pane is written to the record at once, and all of it on a ping
 session = "0.11.520"  # a restored screen takes the PTY's size
