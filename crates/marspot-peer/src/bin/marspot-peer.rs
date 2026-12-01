@@ -77,35 +77,25 @@ fn main() -> ExitCode {
         Top::ClaudeHook => {
             // a hook that fails must not get in the session's way: no
             // answer leaves the call as it was
-            let mut input = String::new();
-            if std::io::stdin().read_to_string(&mut input).is_ok()
-                && let Some(out) = marspot_peer::claude_hook::answer(&input)
-            {
-                println!("{out}");
+            if let Some(out) = hook_input().and_then(|input| marspot_peer::claude_hook::answer(&input)) {
+                hook_print(&out);
             }
             Ok(())
         }
         Top::GeminiHook => {
             // the same rule: whatever goes wrong here, the user's turn
             // goes on as if the hook were not installed
-            let mut input = String::new();
-            if std::io::stdin().read_to_string(&mut input).is_ok()
-                && let Some(out) = marspot_peer::gemini_hook::answer(&input)
-            {
-                println!("{out}");
+            if let Some(out) = hook_input().and_then(|input| marspot_peer::gemini_hook::answer(&input)) {
+                hook_print(&out);
             }
             Ok(())
         }
         Top::KimiHook => {
             use marspot_peer::kimi_hook::Answer;
-            let mut input = String::new();
-            let answer = match std::io::stdin().read_to_string(&mut input) {
-                Ok(_) => marspot_peer::kimi_hook::answer(&input),
-                Err(_) => Answer::Nothing,
-            };
+            let answer = hook_input().map_or(Answer::Nothing, |input| marspot_peer::kimi_hook::answer(&input));
             match answer {
                 Answer::Nothing => {}
-                Answer::Context(text) => println!("{text}"),
+                Answer::Context(text) => hook_print(&text),
                 // exit 2 is how a Stop hook keeps the turn going
                 Answer::Continue(text) => {
                     eprintln!("{text}");
@@ -132,6 +122,22 @@ fn main() -> ExitCode {
 }
 
 struct Fail(u8, String);
+
+/// What an agent hands its hook on stdin, read up to the longest line
+/// the message process takes; None past that or when it is not text.
+fn hook_input() -> Option<String> {
+    let limit = marspot_peer::frame::MAX_LINE as u64;
+    let mut input = String::new();
+    std::io::stdin().take(limit + 1).read_to_string(&mut input).ok()?;
+    (input.len() as u64 <= limit).then_some(input)
+}
+
+/// The hook's answer on stdout; an agent that stopped reading is not
+/// an error of the hook's.
+fn hook_print(out: &str) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stdout(), "{out}");
+}
 
 fn me(entries: &[Entry]) -> Result<&Entry, Fail> {
     let Ok(thread) = std::env::var("CODEX_THREAD_ID") else {

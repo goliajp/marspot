@@ -3,13 +3,27 @@
 //! took up, and that it ended with what text (`mail::turns`).  The hook
 //! finds its pane by the session's pid in the pane table; a session in
 //! no pane served by a message process reports nothing.
+//!
+//! The agent waits for its hook, so a report holds it for [`HOLD`] at
+//! most.  One the message process has not answered by then is carried
+//! on by a child of the hook's, which waits the rest of
+//! [`report::WAIT`] on the same connection and then leaves the report
+//! in the outbox, as a report always did: never sent twice when the
+//! process is only slow, and never lost when it hangs.
 
+use std::io::{ErrorKind, Read, Write};
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use crate::envelope::Mode;
-use crate::json::{Value, obj};
-use crate::mail::report;
+use crate::json::{self, Value, obj};
+use crate::mail::{report, run};
 use crate::panes;
+
+/// The longest a report keeps the agent waiting.
+pub const HOLD: Duration = Duration::from_millis(100);
 
 /// One report from a hook.
 pub struct Turn<'a> {
@@ -45,8 +59,122 @@ pub fn turn(t: &Turn<'_>) -> Option<Vec<String>> {
     if let Some(m) = t.mode {
         req.set("mode", m.as_str().into());
     }
-    let answer = report::send(&panes::mail_dir(&owner), &req.to_json())?;
+    let answer = deliver(&panes::mail_dir(&owner), &req.to_json())?;
     Some(answer.get("ids").map_or(&[][..], Value::arr).iter().filter_map(|i| i.str().map(str::to_string)).collect())
+}
+
+/// `req` to the message process in `dir`: its answer when it came
+/// within [`HOLD`], otherwise None and the rest left to a child.
+fn deliver(dir: &Path, req: &str) -> Option<Value> {
+    let start = Instant::now();
+    let Ok(stream) = marspot_term::uds_path::connect(run::ctl_path(dir)) else {
+        // nobody takes connections there: a process reads its outbox
+        // when it starts
+        let _ = report::leave(dir, req);
+        return None;
+    };
+    let mut call = Call { stream, out: format!("{}\n", req.trim_end()).into_bytes(), sent: 0, answer: Vec::new() };
+    match call.run(start + HOLD) {
+        Step::Answer(v) => return Some(v),
+        Step::Broken => {
+            let _ = report::leave(dir, req);
+            return None;
+        }
+        Step::Late => {}
+    }
+    // SAFETY: a hook runs on one thread, so the child holds no lock
+    // another thread took; it ends in `_exit`, past nothing of the parent's
+    match unsafe { marspot_sys::fork() } {
+        0 => {
+            detach_stdio();
+            if !matches!(call.run(start + report::WAIT), Step::Answer(_)) && report::leave(dir, req).is_ok() {
+                // a process that is up but was slow reads it now
+                let _ = report::ask(dir, r#"{"op":"outbox"}"#);
+            }
+            // SAFETY: ends the child without running the parent's exit work
+            unsafe { marspot_sys::_exit(0) }
+        }
+        pid if pid < 0 => {
+            let _ = report::leave(dir, req);
+            None
+        }
+        _ => None,
+    }
+}
+
+/// The agent reads the hook's stdout and waits for it to close: the
+/// child must not hold it, nor stdin or stderr.
+fn detach_stdio() {
+    let Ok(null) = std::fs::OpenOptions::new().read(true).write(true).open("/dev/null") else { return };
+    for fd in 0..3 {
+        // SAFETY: plain descriptors; `null` stays open across the calls
+        unsafe { marspot_sys::dup2(null.as_raw_fd(), fd) };
+    }
+}
+
+/// One request on the control socket, as far as it got.
+struct Call {
+    stream: UnixStream,
+    out: Vec<u8>,
+    sent: usize,
+    answer: Vec<u8>,
+}
+
+enum Step {
+    Answer(Value),
+    /// The connection failed before an answer.
+    Broken,
+    /// The deadline came first; the call can go on from here.
+    Late,
+}
+
+impl Call {
+    /// Write the rest of the request and read the answer line, until
+    /// `deadline`.
+    fn run(&mut self, deadline: Instant) -> Step {
+        let mut buf = [0u8; 4096];
+        loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Step::Late;
+            }
+            // a zero timeout would mean none at all
+            let left = left.max(Duration::from_millis(1));
+            let done = if self.sent < self.out.len() {
+                let _ = self.stream.set_write_timeout(Some(left));
+                match self.stream.write(&self.out[self.sent..]) {
+                    Ok(0) => return Step::Broken,
+                    Ok(n) => {
+                        self.sent += n;
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                }
+            } else {
+                let _ = self.stream.set_read_timeout(Some(left));
+                match self.stream.read(&mut buf) {
+                    Ok(0) => return Step::Broken,
+                    Ok(n) => {
+                        self.answer.extend_from_slice(&buf[..n]);
+                        if let Some(end) = self.answer.iter().position(|b| *b == b'\n') {
+                            let line = String::from_utf8_lossy(&self.answer[..end]);
+                            return json::parse(&line).map_or(Step::Broken, Step::Answer);
+                        }
+                        if self.answer.len() > crate::frame::MAX_LINE {
+                            return Step::Broken;
+                        }
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                }
+            };
+            match done {
+                Ok(()) => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {}
+                Err(_) => return Step::Broken,
+            }
+        }
+    }
 }
 
 /// The message process's directory for the session `pid`'s marspot.

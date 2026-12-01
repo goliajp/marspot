@@ -149,6 +149,7 @@ same_fns!(fns_common:
     poll: fn(*mut pollfd, nfds_t, c_int) -> c_int;
     getpid: fn() -> pid_t;
     getppid: fn() -> pid_t;
+    fork: fn() -> pid_t;
     getuid: fn() -> uid_t;
     geteuid: fn() -> uid_t;
     kill: fn(pid_t, c_int) -> c_int;
