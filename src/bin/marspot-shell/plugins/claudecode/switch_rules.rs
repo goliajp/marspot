@@ -8,6 +8,9 @@
 //! week renews, or another process takes its place.  The start is a
 //! fact in the event log (`started_by_hand`); the hold is kept with the
 //! picks, so a restart of the shell keeps it.
+//!
+//! A pane in a login flow is not moved either (`login_flow`), nor is a
+//! lost login a reason to end a pick or a start by hand.
 
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -38,12 +41,14 @@ pub(super) struct State {
     cycled: HashMap<u64, (Instant, pidtree::ProcId)>,
     /// Panes held by P1 and by P2, as last said.
     protected: Option<(usize, usize)>,
+    pub(super) logins: super::login_flow::Logins,
 }
 
 impl State {
     pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
         self.said.retain(|(sid, _), _| live(*sid));
         self.cycled.retain(|sid, _| live(*sid));
+        self.logins.retain(live);
     }
 
     /// marspot started moving pane `sid` off claude `from`.
@@ -143,11 +148,13 @@ impl ClaudecodePlugin {
         host.log(LogLevel::Info, "svc.switch.person", &format!("sid={sid} col={col} on=0 why={why}"));
     }
 
-    /// What the person at pane `sid` is doing, for the table's P1, P2
-    /// and P5 columns.  A pick or hand start lifted by a refusal of the
-    /// model it runs ends here (`left_where_picked`).
+    /// What the person at pane `sid` is doing, for the table's P1, P2,
+    /// P4a and P5 columns.  A pick or hand start lifted by a refusal of
+    /// the model it runs ends here (`left_where_picked`).
     pub(super) fn person_of(&mut self, host: &dyn PluginHost, sid: u64, meta: &BindMeta, model: Option<&str>, result: &ScanResult) -> PersonState {
-        let mut p = PersonState { locked: pty_op::locks::held_since(sid), ..Default::default() };
+        let locked = pty_op::locks::held_since(sid);
+        let logging_in = self.login_of(host, sid, meta.profile_num, result);
+        let mut p = PersonState { locked, logging_in, ..Default::default() };
         match self.left_where_picked(host, sid, meta, model, result) {
             Some((By::Hand(_), at)) => p.started_by_hand = Some(at),
             Some((By::Pick, at)) => p.picked = Some(at),
@@ -192,12 +199,14 @@ impl ClaudecodePlugin {
 
     /// Whether the move of pane `sid` off an account that cannot take
     /// it holds: row A8 for a helper, A2 for a lost login, else A1.
-    pub(super) fn refused_held(&mut self, host: &dyn PluginHost, sid: u64, meta: &BindMeta, result: &ScanResult, p: &PersonState) -> bool {
+    /// A pane that would move is first looked at for a login screen.
+    pub(super) fn refused_held(&mut self, host: &dyn PluginHost, sid: u64, meta: &BindMeta, result: &ScanResult, p: &mut PersonState) -> bool {
         let row = match () {
             _ if result.helpers.is_helper(sid) => Row::A8,
             _ if meta.refused_at.as_ref().is_some_and(|r| r.logged_out) => Row::A2,
             _ => Row::A1,
         };
+        self.login_on_screen(host, sid, meta.profile_num, &[row], p);
         self.held(host, sid, meta.profile_num, &[row], p, true)
     }
 

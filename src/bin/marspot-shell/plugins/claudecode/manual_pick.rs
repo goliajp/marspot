@@ -140,10 +140,11 @@ impl Picks {
     }
 
     /// The refusal that lifts the pick of pane `sid`: one newer than
-    /// the pick that applies to `model`, the model the pane runs.
+    /// the pick that applies to `model`, the model the pane runs.  A
+    /// lost login is not one: the person may be logging in again there.
     pub(super) fn lifted_by<'a>(&self, sid: u64, model: Option<&str>, refusals: [Option<&'a Refusal>; 2]) -> Option<&'a Refusal> {
         let at = self.at(sid)?;
-        refusals.into_iter().flatten().find(|r| r.at > at && r.applies_to(model))
+        refusals.into_iter().flatten().find(|r| r.at > at && !r.logged_out && r.applies_to(model))
     }
 
     /// The account pane `sid` was placed on, taken as `bound` where the

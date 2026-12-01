@@ -72,6 +72,9 @@ pub(super) struct ScanResult {
     /// Per pane: the newest request for Fable that was refused under
     /// its claude, its own or a background agent's.
     pub(super) fable_refused: HashMap<u64, super::fable_need::Ask>,
+    /// Per pane: since when its claude has been in a login flow, and
+    /// what showed it (`records`, `process`).
+    pub(super) logins: HashMap<u64, (i64, &'static str)>,
     /// Which live sessions are helpers or have helpers, from the
     /// registry this pass read.
     pub(super) helpers: super::with_helpers::HelperRoles,
