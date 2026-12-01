@@ -7,7 +7,7 @@ use super::fable_need::Judged;
 #[path = "refused_choice.rs"]
 pub(super) mod refused_choice;
 #[path = "refused_timed.rs"]
-mod refused_timed;
+pub(super) mod refused_timed;
 #[path = "switching_persist.rs"]
 mod persist;
 #[path = "room_spread.rs"]
@@ -51,9 +51,11 @@ impl ClaudecodePlugin {
         // about a profile: a pane pinned to a model can be shut out of
         // an account whose week is fine, and a pane that has just been
         // refused knows something the feed has not collected yet.
-        // However the pane got where it is -- by hand, by a move, or
-        // started there -- one rule: what it is running against what its
-        // profile has left for that model.
+        // A pane moved there or started there is judged by one rule:
+        // what it is running against what its profile has left for that
+        // model.  A pane a person placed by hand stays where it is until
+        // its own model is refused or that account's week renews
+        // (`left_where_picked`, `picks_by_week`).
         // A pane refused Fable is judged as a Fable pane.
         let judged = |sid: u64, marked: bool| {
             let model = result.new_models.get(&sid).map(String::as_str);
@@ -71,8 +73,15 @@ impl ClaudecodePlugin {
         // fact that a move is already on its way, and the next pass
         // starts a second one on top of the first (seen on pane 442,
         // 2026-09-29: three cycles in 40 seconds).
-        self.fable_need.retain(&result.sessions_seen, rooms::unix_now());
-        self.picks.retain(&result.sessions_seen);
+        let now = rooms::unix_now();
+        self.picks.pass(&result.sessions_seen, self.fable_need.since_by_pane().map(|(sid, _)| sid), now);
+        let picks = &self.picks;
+        self.fable_need.retain(|sid| !picks.closed(sid, now), now);
+        let week_of = |p: u8| {
+            let a = email(p).and_then(|mail| usage.accounts.iter().find(|a| a.email == mail))?;
+            Some(manual_pick::Reading { ends: a.reset_7d, used: a.util_7d, at: a.collected_at })
+        };
+        self.picks_by_week(host, result, week_of, now);
         let marks = &self.fable_need;
         self.stranded.retain(|sid, t| {
             let Some(m) = result.new_meta.get(sid) else { return result.sessions_seen.contains(sid) };

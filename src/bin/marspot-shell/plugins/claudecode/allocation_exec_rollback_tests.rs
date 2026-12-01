@@ -228,3 +228,25 @@ fn allocation_exec_a_notice_whose_window_the_next_pass_moves_on_is_called_off() 
     assert_eq!((x.ladder.step, x.ladder.rolled), (Step::C, None), "answered, not unanswered: {log:?}");
     let _ = fs::remove_dir_all(&r);
 }
+
+#[test]
+fn allocation_exec_a_pane_placed_by_hand_after_its_notice_hears_to_carry_on_and_is_not_switched() {
+    let r = root("picked");
+    let mut a = Allocation::new(events_dir(&r));
+    let mut x = exec_at(&r, at(Step::C), Step::E);
+    let mut log = Vec::new();
+    scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    assert_eq!(events(&a, "told").len(), 1);
+    // the person switched the pane by hand inside the notice's minute; the plan still holds the switch
+    handed::picked_now(441);
+    let o = scan(&mut x, &mut a, &snap(NOW + 20, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
+    assert!(o.is_empty() && x.cancelled.contains(&441));
+    assert_eq!(cancels(&a, "picked"), 1, "{:?}", events(&a, "switch"));
+    assert!(x.noticed.is_empty());
+    for t in [NOTICE_S + 1, NOTICE_S + 60, NOTICE_ANSWER_S + 1] {
+        assert!(scan(&mut x, &mut a, &snap(NOW + t, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log).is_empty(), "at {t}");
+    }
+    assert_eq!(events(&a, "told").len(), 1, "no second notice");
+    assert_eq!((x.ladder.step, x.ladder.rolled), (Step::C, None), "answered: {log:?}");
+    let _ = fs::remove_dir_all(&r);
+}

@@ -1,6 +1,7 @@
 //! A pane a person placed by hand stays there: an old Fable mark, the
 //! feed reading Fable spent where it runs Opus, and the planner do not
-//! move it; a refusal of the model it runs, newer than the pick, does.
+//! move it; a refusal of the model it runs, newer than the pick, or its
+//! account's week renewing ends that.
 
 use super::super::fable_need::Ask;
 use super::*;
@@ -11,10 +12,16 @@ fn now() -> i64 {
 
 /// P1's Fable is spent, P2's is not; both have room for Opus.
 fn feed(home: &std::path::Path, tag: &str) {
+    feed_week(home, tag, 4102444800);
+}
+
+/// As `feed`, P1's week ending at `p1_week`.
+fn feed_week(home: &std::path::Path, tag: &str, p1_week: u64) {
     let account = |n: u8, fable: f64, reset: u64| {
+        let week = if n == 1 { p1_week } else { reset };
         format!(
             r#"{{"name":"A{n}","email":"{tag}{n}@example","status":"allowed","utilization_5h":null,
-                "utilization_7d":0.3,"reset_5h":null,"reset_7d":{reset},"tier":"default_claude_max_20x",
+                "utilization_7d":0.3,"reset_5h":null,"reset_7d":{week},"tier":"default_claude_max_20x",
                 "collected_at":"2026-11-20T00:00:00+00:00",
                 "model_limits":[{{"label":"Fable","utilization":{fable},"reset":{reset}}}]}}"#
         )
@@ -70,8 +77,14 @@ fn a_marked_pane_picked_by_hand_onto_spent_fable_is_not_moved() {
     assert_eq!(said(&host, sid, "quota.moving.told"), 1, "{:?}", host.logged.lock().unwrap());
     host.logged.lock().unwrap().clear();
 
+    // a pick inside the refusal path's minute calls its move off
+    unpicked.picked_by_hand(&host, sid, now(), None);
+    assert!(host.logged.lock().unwrap().iter().any(|(e, l)| e == "quota.moving.cancelled" && l.contains("why=picked")), "{:?}", host.logged.lock().unwrap());
+    assert!(unpicked.stranded.get(&sid).is_none_or(|t| t.told.is_none()));
+    host.logged.lock().unwrap().clear();
+
     let mut plugin = marked_pane(&home, "u-91", sid);
-    plugin.picked_by_hand(&host, sid, now() - 5);
+    plugin.picked_by_hand(&host, sid, now() - 5, None);
     assert!(!plugin.fable_need.marked(sid), "the pick drops the mark");
     for _ in 0..4 {
         sweep_after_notice(&mut plugin, &host, &mut scan_with_old_refusal(sid, now() - 600));
@@ -93,7 +106,7 @@ fn a_refusal_of_its_own_model_after_the_pick_moves_it() {
     let host = FakeHost::new(home.join("state"));
     let sid = 92u64;
     let mut plugin = marked_pane(&home, "u-92", sid);
-    plugin.picked_by_hand(&host, sid, now() - 5);
+    plugin.picked_by_hand(&host, sid, now() - 5, None);
     sweep_after_notice(&mut plugin, &host, &mut scan_with_old_refusal(sid, now() - 600));
     assert!(host.submitted.lock().unwrap().is_empty());
 
@@ -109,6 +122,54 @@ fn a_refusal_of_its_own_model_after_the_pick_moves_it() {
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved for the refusal");
     assert!(host.sent.lock().unwrap()[0].1.contains(".claude-profile-2"));
     assert!(plugin.picks.at(sid).is_none());
+
+    // the resumed conversation's Fable refusal from before the pick, read
+    // again after the pick ended, does not make it a Fable pane again
+    sweep(&mut plugin, &host, &mut scan_with_old_refusal(sid, now() - 600));
+    assert!(!plugin.fable_need.marked(sid), "the pick time stays the floor");
+    assert!(plugin.picks.floor(sid).is_some());
+    sweep(&mut plugin, &host, &mut scan_with_old_refusal(sid, now() + 1));
+    assert!(plugin.fable_need.marked(sid), "a refusal after the pick still marks it");
+}
+
+#[test]
+fn a_pick_ends_when_its_accounts_week_renews() {
+    let home = quota_home("pick-week");
+    feed(&home, "pick-week");
+    rebalance(marspot::settings::Rebalance::Off);
+    let host = FakeHost::new(home.join("state"));
+    let sid = 94u64;
+    let mut plugin = marked_pane(&home, "u-94", sid);
+    plugin.picked_by_hand(&host, sid, now() - 5, Some(1));
+    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    assert!(plugin.picks.at(sid).is_some(), "the same week");
+    assert_eq!(said(&host, sid, "quota.pick_lifted"), 0);
+
+    feed_week(&home, "pick-week", 4102444800 + 7 * 86_400);
+    sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    assert_eq!(said(&host, sid, "quota.pick_lifted"), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(plugin.picks.at(sid).is_none() && plugin.picks.floor(sid).is_some());
+}
+
+#[test]
+fn a_pick_outlives_a_scan_that_misses_its_pane() {
+    let home = quota_home("pick-missed");
+    feed(&home, "pick-missed");
+    rebalance(marspot::settings::Rebalance::Off);
+    let host = FakeHost::new(home.join("state"));
+    let sid = 95u64;
+    let mut plugin = marked_pane(&home, "u-95", sid);
+    plugin.picked_by_hand(&host, sid, now() - 5, None);
+    // after a restart the panes reattach: a scan that saw only another pane
+    let mut early = scan_of(sid, CcActivity::AwaitingUser);
+    early.sessions_seen = vec![sid + 1];
+    sweep(&mut plugin, &host, &mut early);
+    assert!(plugin.picks.at(sid).is_some(), "not known to be closed");
+    plugin.persist_picks(&host);
+    let mut again = stranded_plugin(pane_on_p1(&home, "u-95"), sid);
+    again.load_picks(&host);
+    assert!(again.picks.at(sid).is_some(), "nor dropped on disk");
 }
 
 #[test]

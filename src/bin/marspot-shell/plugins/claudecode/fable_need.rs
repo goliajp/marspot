@@ -87,10 +87,11 @@ impl Marks {
         true
     }
 
-    /// Forget panes that are gone, and marks older than `MARK_FOR`.
-    pub(super) fn retain(&mut self, live: &[u64], now: i64) {
+    /// Forget panes not `kept` (known to be closed), and marks older
+    /// than `MARK_FOR`.
+    pub(super) fn retain(&mut self, kept: impl Fn(u64) -> bool, now: i64) {
         let before = self.by_pane.len();
-        self.by_pane.retain(|sid, m| live.contains(sid) && now - m.since < MARK_FOR.as_secs() as i64);
+        self.by_pane.retain(|sid, m| kept(*sid) && now - m.since < MARK_FOR.as_secs() as i64);
         self.dirty |= self.by_pane.len() != before;
     }
 
@@ -230,8 +231,9 @@ impl ClaudecodePlugin {
         {
             host.log(LogLevel::Info, "quota.refused", &format!("P{} refused {} at {}", meta.profile_num, r.model, r.at));
         }
-        // a refusal from before a person placed the pane is theirs to have weighed
-        if self.picks.at(sid).is_none_or(|picked| ask.at > picked) {
+        // a refusal from before a person last placed the pane is theirs
+        // to have weighed, also once that placement no longer holds
+        if self.picks.floor(sid).is_none_or(|picked| ask.at > picked) {
             self.fable_need.note(sid, ask, super::rooms::unix_now());
         }
     }
@@ -271,14 +273,14 @@ mod tests {
         assert!(marks.note(2, &Ask { at: NOW, agent: None }, NOW));
         assert!(!marks.note(1, &agent("a"), NOW + 5), "the same refusal again");
 
-        marks.retain(&[1, 2], NOW + MARK_FOR.as_secs() as i64 - 1);
+        marks.retain(|s| [1, 2].contains(&s), NOW + MARK_FOR.as_secs() as i64 - 1);
         assert!(marks.marked(1) && marks.marked(2));
 
         // pane 2 closed
-        marks.retain(&[1], NOW + 60);
+        marks.retain(|s| s == 1, NOW + 60);
         assert!(marks.marked(1) && !marks.marked(2));
 
-        marks.retain(&[1], NOW + MARK_FOR.as_secs() as i64);
+        marks.retain(|s| s == 1, NOW + MARK_FOR.as_secs() as i64);
         assert!(!marks.marked(1), "twelve hours on");
     }
 

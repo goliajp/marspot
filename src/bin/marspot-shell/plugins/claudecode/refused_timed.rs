@@ -138,7 +138,7 @@ pub(super) fn held(host: &dyn PluginHost, tally: &mut Stranding, sid: u64, meta:
 
 /// A session told of a move that is not coming any more, for `why`, is
 /// told to carry on; one whose notice the inbox never took is not.
-pub(super) fn call_off(host: &dyn PluginHost, tally: &mut Stranding, sid: u64, meta: &BindMeta, why: &str) {
+pub(in crate::plugins::claudecode) fn call_off(host: &dyn PluginHost, tally: &mut Stranding, sid: u64, meta: &BindMeta, why: &str) {
     let Some((to, _)) = tally.told.take() else { return };
     let heard = tally.delivered.load(Ordering::Relaxed);
     if heard {

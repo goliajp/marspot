@@ -78,7 +78,7 @@ mod timed;
 mod written;
 
 pub(in crate::plugins::claudecode) use follow::started;
-pub(in crate::plugins::claudecode) use handed::{picked, refusal_told, refusing, take_over};
+pub(in crate::plugins::claudecode) use handed::{picked, picked_now, picked_sids, refusal_told, refusing, take_over};
 pub(in crate::plugins::claudecode) use person::Person;
 #[cfg(test)]
 pub(in crate::plugins::claudecode) use handed::{Told, tell};
@@ -214,6 +214,7 @@ impl Exec {
         self.note_delivered(a, snap, log);
         self.cancelled.clear();
         self.take_handed(a, snap, log);
+        self.drop_picked(a, snap, holds, log);
         self.take_person(a, snap, holds, &s.person, log);
         self.count_routes(a, snap, s.refused, log);
         self.follow_pending(a, snap, holds, log);

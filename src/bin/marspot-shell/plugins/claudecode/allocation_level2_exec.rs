@@ -43,7 +43,8 @@ impl ExecRun {
 
 impl PanePlan {
     /// The executor on this scan: the switches for the main thread, and
-    /// whether it acts.  A switch it called off pins its pane.
+    /// whether it acts.  A switch it called off pins its pane, and so
+    /// does a person placing a pane by hand, for as long as that holds.
     pub(in crate::plugins::claudecode) fn execute(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, setting_live: bool, person: Person) -> (Vec<Order>, bool, Vec<(&'static str, String)>) {
         let mut log = Vec::new();
         let now = snap.now;
@@ -52,8 +53,8 @@ impl PanePlan {
         let r = &mut self.run;
         let scan = Scan { watches: &r.watch, lim: &r.limits, unforeseen, refused: &refused, waits: &r.waits, setting_live, person, full: self.full };
         let orders = r.exec.step(a, snap, holds, &scan, &mut log);
-        for sid in &self.run.exec.cancelled {
-            self.drive.standing.pin(*sid, now);
+        for sid in self.run.exec.cancelled.iter().copied().chain(super::super::allocation_exec::picked_sids()) {
+            self.drive.standing.pin(sid, now);
         }
         self.refusals.handed(self.run.exec.handed.now.iter(), now);
         self.drive.hold(&notices::holds(self.run.exec.told_until(), &self.run.watch, self.run.exec.live(), now));

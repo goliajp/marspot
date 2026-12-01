@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1176"  # a pane placed by hand stays until its own model is refused
+shell   = "0.7.1177"  # a pick ends with its week, and calls off a move already announced
 core    = "0.12.897"  # settings read sched.value_moves
 session = "0.11.525"  # settings read sched.value_moves
