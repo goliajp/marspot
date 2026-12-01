@@ -250,7 +250,10 @@ pub fn live(dir: &Dir, now: i64) -> Result<Vec<Lease>, Error> {
 }
 
 /// `live`, for the holder of the pick lock: what does not count (its
-/// holder gone, its `until` past, not a lease) is removed on the way.
+/// holder gone, its `until` past, not a lease) is removed on the way,
+/// and so is a temporary file left over from a write that did not
+/// finish.  A file that cannot be removed counts for nothing all the
+/// same: it is told (`set_warn`) and the sweep goes on.
 pub fn sweep(dir: &Dir, now: i64, _held: &crate::FileLock) -> Result<Vec<Lease>, Error> {
     let mut out = Vec::new();
     let mut newer = None;
@@ -258,14 +261,25 @@ pub fn sweep(dir: &Dir, now: i64, _held: &crate::FileLock) -> Result<Vec<Lease>,
         match p {
             Parsed::Lease(l) if l.counts(now) => out.push(Lease { name, ..l }),
             Parsed::Newer(v) => newer = Some(v),
-            _ => remove(dir, &name)?,
+            _ => {
+                if let Err(e) = remove(dir, &name) {
+                    crate::warn::warn("lease_not_removed", &format!("{name}: {e}"));
+                }
+            }
         }
     }
+    remove_left_temps(dir);
     match newer {
         Some(v) => Err(Error::Version { what: "lease format", ours: V, theirs: v }),
         None => Ok(out),
     }
 }
+
+#[path = "lease_temps.rs"]
+mod temps;
+use temps::remove_left_temps;
+#[cfg(test)]
+use temps::TEMP_LEFT;
 
 #[cfg(test)]
 #[path = "lease_tests.rs"]

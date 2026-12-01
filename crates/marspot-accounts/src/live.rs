@@ -5,7 +5,11 @@
 //! it, still equals the string the record carries.  A recycled pid has
 //! another start time.
 
-/// Whether a process with this pid exists and is ours to signal.
+/// Whether a process with this pid exists and is ours to signal.  A
+/// process of another user answers `kill(pid, 0)` with `EPERM` and so
+/// reads as gone: a lease held by another user's process counts for
+/// nothing here and the next sweep removes it.  Every holder runs as
+/// the user whose accounts directory it is.
 pub fn alive(pid: i32) -> bool {
     pid > 1 && unsafe { marspot_sys::kill(pid, 0) } == 0
 }

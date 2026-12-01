@@ -99,6 +99,37 @@ fn the_lock_holder_removes_what_does_not_count() {
 }
 
 #[test]
+fn a_file_that_cannot_be_removed_does_not_stop_the_sweep() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let d = temp_dir("stuck");
+    let alive = write(&d, sample(me())).unwrap();
+    std::fs::write(d.leases().join("junk.lease"), "not json").unwrap();
+    std::fs::set_permissions(d.leases(), std::fs::Permissions::from_mode(0o500)).unwrap();
+    let lock = crate::FileLock::pick(&d).unwrap();
+    let kept = sweep(&d, crate::unix_now(), &lock);
+    std::fs::set_permissions(d.leases(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(kept.unwrap().into_iter().map(|l| l.name).collect::<Vec<_>>(), vec![alive.name]);
+    assert!(d.leases().join("junk.lease").exists(), "it could not be removed, and counted for nothing");
+    let _ = std::fs::remove_dir_all(d.root());
+}
+
+#[test]
+fn a_temporary_file_left_over_is_removed_once_it_is_a_minute_old() {
+    let d = temp_dir("temps");
+    let old = d.leases().join(".x.lease.tmp");
+    let young = d.leases().join(".y.lease.tmp");
+    std::fs::write(&young, "{").unwrap();
+    let f = std::fs::File::create(&old).unwrap();
+    f.set_modified(std::time::SystemTime::now() - TEMP_LEFT - std::time::Duration::from_secs(1)).unwrap();
+    drop(f);
+    let lock = crate::FileLock::pick(&d).unwrap();
+    sweep(&d, crate::unix_now(), &lock).unwrap();
+    assert!(!old.exists(), "left over from a write that did not finish");
+    assert!(young.exists(), "a write may still be under way");
+    let _ = std::fs::remove_dir_all(d.root());
+}
+
+#[test]
 fn a_newer_lease_stops_the_pick_and_is_left_alone() {
     let d = temp_dir("newer");
     let newer = sample(me()).to_json().replacen("\"v\":1", "\"v\":9", 1);

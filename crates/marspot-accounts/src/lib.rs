@@ -33,6 +33,7 @@ mod lock;
 pub mod pick;
 pub mod scene;
 pub mod usage;
+mod warn;
 
 pub use dir::{Dir, ENV_DIR};
 pub use error::Error;
@@ -42,6 +43,7 @@ pub use live::{alive, lstart};
 pub use lock::FileLock;
 pub use pick::{Choice, Spec, pick_account, pick_locked, placed_of, release, replace};
 pub use scene::{AccountReading, WindowReading};
+pub use warn::{Sink, set_warn};
 
 /// The agents whose accounts are chosen by their usage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
