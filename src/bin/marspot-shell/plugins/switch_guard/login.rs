@@ -1,26 +1,27 @@
 //! A pane of codex, gemini or kimi in a login flow (the switch rules'
 //! P4a): while a login process runs in the pane, while its screen shows
 //! a login screen, and for two minutes after either, or after the
-//! account's login file was written.  Taken generously: a pane wrongly
-//! read as logging in only stays where it is for a while.
+//! account's credential file appeared or changed account
+//! (`creds::CredFiles`).  Taken generously: a pane wrongly read as
+//! logging in only stays where it is for a while.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::time::UNIX_EPOCH;
 
 use marspot_adapters::login::{self, AFTER_LOGIN_S, LONGEST_LOGIN_S};
 
+use super::creds::CredFiles;
+
 /// What shows pane `session`'s login at `now`, when anything does: a
 /// login process of `agent` (since its start), or one of `files`
-/// written within the last two minutes (since it was written).
-pub(crate) fn seen_now(agent: &str, session: Option<&crate::observe::Session>, files: &[PathBuf], now: i64) -> Option<(i64, &'static str)> {
+/// showing a login within the last two minutes (since then).
+pub(crate) fn seen_now(agent: &str, session: Option<&crate::observe::Session>, creds: &mut CredFiles, files: &[PathBuf], now: i64) -> Option<(i64, &'static str)> {
     let procs = session.into_iter().flat_map(|s| s.descendants.iter());
     let by_proc = procs.filter(|p| p.argv.as_deref().is_some_and(|a| login::login_argv(agent, a))).map(|p| p.row.start_unix as i64).min();
     if let Some(at) = by_proc {
         return Some((at, "process"));
     }
-    let written = |f: &PathBuf| std::fs::metadata(f).ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok().map(|d| d.as_secs() as i64);
-    files.iter().filter_map(written).filter(|at| now - at < AFTER_LOGIN_S).max().map(|at| (at, "file"))
+    files.iter().filter_map(|f| creds.login_at(f, now)).max().map(|at| (at, "file"))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

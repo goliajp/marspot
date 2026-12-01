@@ -72,7 +72,7 @@ impl CodexPlugin {
         if let Some((p, renews)) = profile.and_then(|p| Some((p, self.alloc.week_renews(p)?))) {
             self.guard.week(host, sid, p, renews);
         }
-        let seen = login::seen_now("codex", Some(s), &[home.join("auth.json")], unix_now());
+        let seen = login::seen_now("codex", Some(s), &mut self.guard.creds, &[home.join("auth.json")], unix_now());
         self.guard.login(host, sid, profile, seen);
     }
 

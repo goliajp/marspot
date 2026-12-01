@@ -12,6 +12,7 @@
 //! shell keeps them.
 
 mod count;
+pub(crate) mod creds;
 pub(crate) mod holds;
 pub(crate) mod login;
 #[cfg(test)]
@@ -41,6 +42,7 @@ pub(crate) struct Guard {
     agent: &'static str,
     holds: Holds,
     logins: Logins,
+    pub(crate) creds: creds::CredFiles,
     /// The last judgement per pane and row, said only when it changes.
     said: HashMap<(u64, Row), String>,
     counts: Counts,
@@ -56,6 +58,7 @@ impl Guard {
             agent,
             holds: Holds::default(),
             logins: Logins::default(),
+            creds: creds::CredFiles::default(),
             said: HashMap::new(),
             counts: Counts::default(),
             protected: None,

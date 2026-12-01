@@ -44,7 +44,7 @@ impl KimiPlugin {
         if let Some((p, renews)) = pane.profile.and_then(|p| Some((p, accounts::week_renews(usage, p)?))) {
             self.guard.week(host, sid, p, renews);
         }
-        let seen = login::seen_now("kimi", Some(s), &[], unix_now());
+        let seen = login::seen_now("kimi", Some(s), &mut self.guard.creds, &[], unix_now());
         self.guard.login(host, sid, pane.profile, seen);
     }
 

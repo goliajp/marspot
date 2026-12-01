@@ -42,13 +42,13 @@ mod cold;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION};
+use super::{Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION};
 use crate::observe::Proc;
 use crate::plugins::{handoff, pidtree};
 use marspot::ui::strings::{self, Arg};
 
 use badge::{badge_text, publish_badge};
-use pane::{profile_of, profile_switch_op, ArgvFacts, PaneGemini};
+use pane::{profile_of, ArgvFacts, PaneGemini};
 use session::{Asker, SessionIndex};
 
 pub(in crate::plugins) use alloc_helper::helper_pick;
@@ -241,30 +241,7 @@ impl Plugin for GeminiPlugin {
         if pane.profile == Some(profile) {
             return; // already there; a stale menu is not a request
         }
-        let warn = |tag: &str, why: &str| {
-            host.log(LogLevel::Warn, tag, &format!("pane {shelld_session_id}: {why}; not switching"));
-        };
-        let Some((_, dir)) = profile_dirs().into_iter().find(|(n, _)| *n == profile) else {
-            return warn("profile.gone", &format!("profile {profile} no longer exists"));
-        };
-        let (Some(session), Some(cwd)) = (pane.session.as_deref(), pane.cwd.as_deref()) else {
-            return warn("cycle.no_session", "its session could not be told");
-        };
-        // Sessions live inside the home.  One that the target home does
-        // not hold cannot be resumed there, and finding that out after
-        // the running gemini was stopped would leave the pane with
-        // neither.
-        if session_by_id(&config_dir(&dir), cwd, session).is_none() {
-            return warn("cycle.session_not_there", &format!("profile {profile} does not hold session {session}"));
-        }
-        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
-        let Some(op) = profile_switch_op(&pane, profile, &dir, session, &home).map(|op| op.card(alloc_wire::switch_card(&pane, profile, marspot::shell_proto::BusyWhy::AccountAsked, session))) else {
-            return warn("cycle.no_command", "the resume line cannot be built");
-        };
-        match host.submit_pty_op(shelld_session_id, op) {
-            Ok(()) => self.guard.picked(host, shelld_session_id, profile),
-            Err(e) => host.log(LogLevel::Warn, "cycle.submit_failed", &format!("pane {shelld_session_id}: {e}")),
-        }
+        self.switch_by_menu(host, shelld_session_id, &pane, profile);
     }
 
     /// With gemini in no pane and the last tick having found none, a

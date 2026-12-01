@@ -6,6 +6,7 @@
 use marspot::shell_proto::{BusyStepKind, BusyWhy};
 
 use super::*;
+use crate::plugins::gemini::switch_rules::switch_card;
 
 const GEMINI: ProcId = ProcId { pid: i32::MAX - 1, start_us: 5 };
 

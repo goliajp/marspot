@@ -142,6 +142,51 @@ fn a_login_counts_two_minutes_after_it_was_last_seen() {
 }
 
 #[test]
+fn a_credential_file_holds_the_pane_only_when_an_account_logged_in() {
+    let dir = std::env::temp_dir().join(format!("marspot-guard-creds-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("oauth_creds.json");
+    std::fs::write(&file, r#"{"access_token":"a1","refresh_token":"r-one"}"#).unwrap();
+    let host = Host::default();
+    let mut g = Guard::new("gemini");
+    g.screen = |_| None;
+    let look = |g: &mut Guard| {
+        let seen = super::login::seen_now("gemini", None, &mut g.creds, std::slice::from_ref(&file), unix_now());
+        g.login(&host, 4, Some(2), seen);
+        g.person(4, false, None).col()
+    };
+    assert_ne!(look(&mut g), Col::P4a, "a file there before");
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(1);
+    std::fs::write(&file, r#"{"access_token":"a2","refresh_token":"r-one"}"#).unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+    assert_ne!(look(&mut g), Col::P4a, "a token refresh");
+    let mut p = g.person(4, false, None);
+    assert!(g.judge(&host, 4, Row::C1, Some(2), &mut p).is_some(), "the pane may move");
+    std::fs::write(&file, r#"{"access_token":"a3","refresh_token":"r-two"}"#).unwrap();
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(later + std::time::Duration::from_secs(1)).unwrap();
+    assert_eq!(look(&mut g), Col::P4a, "another account logged in");
+    let mut p = g.person(4, false, None);
+    assert!(g.judge(&host, 4, Row::C1, Some(2), &mut p).is_none(), "the pane stays");
+    assert!(host.said("svc.switch.person").iter().any(|l| l.contains("col=P4a on=1 why=logging_in by=file")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn the_next_week_of_the_picked_account_lifts_the_pick() {
+    let host = Host::default();
+    let mut g = Guard::new("codex");
+    g.screen = |_| None;
+    g.picked(&host, 5, 3);
+    assert_eq!(g.person(5, false, None).col(), Col::P2);
+    g.week(&host, 5, 3, 10_000);
+    g.week(&host, 5, 3, 10_000 + 60);
+    assert_eq!(g.person(5, false, None).col(), Col::P2, "the same week read again");
+    g.week(&host, 5, 3, 10_000 + 7 * 86_400);
+    assert_ne!(g.person(5, false, None).col(), Col::P2, "the week renewed");
+    assert!(host.said("svc.switch.person").iter().any(|l| l == "sid=5 col=P2 on=0 why=week_renewed"));
+}
+
+#[test]
 fn a_person_moving_the_pane_cancels_its_count() {
     crate::plugins::claudecode::countdown::count_in_this_test();
     let host = Host::default();
