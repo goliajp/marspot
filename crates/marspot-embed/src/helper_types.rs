@@ -56,6 +56,8 @@ pub enum EndWhy {
     ParentEnded,
     Idle,
     AgentExited { code: Option<i32> },
+    /// its `budget` ran out
+    Budget,
     Lost,
 }
 

@@ -35,6 +35,8 @@ pub(crate) struct Meta {
 pub(crate) struct HelperMeta {
     pub parent: Parent,
     pub tag: Option<String>,
+    /// ended this long after `started_at`
+    pub budget: Option<Duration>,
 }
 
 fn class_str(c: Class) -> &'static str {
@@ -75,6 +77,9 @@ impl Meta {
             if let Some(tag) = &h.tag {
                 v.set("helperTag", Value::from(tag.as_str()));
             }
+            if let Some(b) = h.budget {
+                v.set("helperBudgetMs", Value::from(b.as_millis() as i64));
+            }
         }
         v.to_json()
     }
@@ -107,6 +112,7 @@ impl Meta {
             helper: v.get("helperParent").and_then(Value::i64).and_then(|p| u64::try_from(p).ok()).map(|p| HelperMeta {
                 parent: if p == 0 { Parent::Host } else { Parent::Session(SessionId(p)) },
                 tag: s("helperTag"),
+                budget: v.get("helperBudgetMs").and_then(Value::i64).and_then(|b| u64::try_from(b).ok()).map(Duration::from_millis),
             }),
         })
     }
@@ -151,7 +157,7 @@ mod tests {
             resident: true,
             conversation: "u-1".into(),
             started_at: UNIX_EPOCH + Duration::from_secs(1_700_000_000),
-            helper: Some(HelperMeta { parent: Parent::Session(SessionId(2)), tag: Some("t".into()) }),
+            helper: Some(HelperMeta { parent: Parent::Session(SessionId(2)), tag: Some("t".into()), budget: Some(Duration::from_secs(90)) }),
         };
         assert_eq!(Meta::parse(&m.to_json()), Some(m));
     }

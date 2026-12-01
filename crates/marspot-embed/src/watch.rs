@@ -60,10 +60,15 @@ fn next_timeout(inner: &Inner) -> Option<Duration> {
     let t = inner.table();
     let busy = scan_wanted(t.sessions.values());
     let swap = crate::swap::next_due(inner, &t).map(|due| due.saturating_duration_since(Instant::now()));
-    match (busy.then_some(SAFETY_SCAN), swap) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (a, b) => a.or(b),
-    }
+    let now = std::time::SystemTime::now();
+    let budget = t
+        .sessions
+        .values()
+        .filter(|l| l.pid != 0)
+        .filter_map(|l| crate::helpers::deadline(&l.meta))
+        .map(|d| d.duration_since(now).unwrap_or_default())
+        .min();
+    [busy.then_some(SAFETY_SCAN), swap, budget].into_iter().flatten().min()
 }
 
 /// Whether a session's agent is at work, so a missed write would leave

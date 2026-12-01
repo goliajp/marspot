@@ -10,12 +10,14 @@
 //!   end <id>
 //!   sessions
 //!   helper <host|parent session id> <cwd> <tag|-> <task…>
+//!   helperb <budget ms> <host|parent session id> <cwd> <tag|-> <task…>
 //!   helpers
 //!   hstop <id>
 //!   send <to> <text…>
 //!   close
 //! Answers: `ok <command> …` or `err <command> <message>`; events:
-//! `event <debug form>`.
+//! `event <debug form>`.  `EMBED_HOST_LIMITS=<sessions>,<helpers
+//! running>,<helpers queued>` sets limits other than the defaults.
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -65,7 +67,7 @@ fn say_to(e: &Embed, w: &[&str]) -> Result<String, String> {
     e.say(id, &text.join(" "), when, tag).map(|t| t.0.to_string()).map_err(|e| e.to_string())
 }
 
-fn helper(e: &Embed, w: &[&str]) -> Result<String, String> {
+fn helper(e: &Embed, w: &[&str], budget: Option<Duration>) -> Result<String, String> {
     let [parent, cwd, tag, task @ ..] = w else { return Err("helper needs 4 words".into()) };
     let spec = HelperSpec {
         parent: match *parent {
@@ -81,7 +83,7 @@ fn helper(e: &Embed, w: &[&str]) -> Result<String, String> {
         stop_at: None,
         resume: None,
         title: None,
-        budget: None,
+        budget,
         tag: (*tag != "-").then(|| tag.to_string()),
     };
     e.helper_start(spec).map(|h| h.0.to_string()).map_err(|e| e.to_string())
@@ -89,7 +91,11 @@ fn helper(e: &Embed, w: &[&str]) -> Result<String, String> {
 
 fn run(e: &Embed, cmd: &str, w: &[&str]) -> Result<String, String> {
     match cmd {
-        "helper" => helper(e, w),
+        "helper" => helper(e, w, None),
+        "helperb" => {
+            let [ms, rest @ ..] = w else { return Err("helperb needs 5 words".into()) };
+            helper(e, rest, Some(Duration::from_millis(ms.parse().map_err(|_| "bad budget")?)))
+        }
         "send" => {
             let [to, text @ ..] = w else { return Err("send needs 2 words".into()) };
             e.send(to, &text.join(" ")).map(|()| String::new()).map_err(|e| e.to_string())
@@ -127,6 +133,12 @@ fn print_events(e: Arc<Embed>, quit: Arc<AtomicBool>) -> std::thread::JoinHandle
     })
 }
 
+fn limits() -> Limits {
+    let Ok(v) = std::env::var("EMBED_HOST_LIMITS") else { return Limits::default() };
+    let n: Vec<u32> = v.split(',').map(|x| x.parse().expect("a number")).collect();
+    Limits { sessions: n[0], helpers_running: n[1], helpers_queued: n[2], ..Limits::default() }
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let [_, host, root, bin] = a.as_slice() else {
@@ -138,7 +150,7 @@ fn main() {
         state_root: PathBuf::from(root),
         accounts_root: None,
         session_binary: SessionBinary::Fixed(PathBuf::from(bin)),
-        limits: Limits::default(),
+        limits: limits(),
     };
     let e = match Embed::open(cfg) {
         Ok(e) => Arc::new(e),

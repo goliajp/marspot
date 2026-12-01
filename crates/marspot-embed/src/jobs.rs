@@ -15,6 +15,8 @@ pub(crate) enum Job {
     Restore(u64),
     /// end helper `id`, reporting why
     EndHelper(u64, EndWhy),
+    /// start the helpers waiting for a place
+    StartQueued,
 }
 
 impl Job {
@@ -22,6 +24,7 @@ impl Job {
         match self {
             Job::Restore(id) => (0, *id),
             Job::EndHelper(id, _) => (1, *id),
+            Job::StartQueued => (2, 0),
         }
     }
 }

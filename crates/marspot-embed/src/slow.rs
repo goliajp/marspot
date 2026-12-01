@@ -30,6 +30,7 @@ pub(crate) fn run(inner: Arc<Inner>) {
             Job::EndHelper(id, why) => {
                 crate::helpers::finish(&inner, id, why);
             }
+            Job::StartQueued => crate::helper_queue::start_queued(&inner),
         }
     }
 }

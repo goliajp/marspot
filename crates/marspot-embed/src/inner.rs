@@ -1,7 +1,7 @@
 //! What the host's threads share: the sessions as they run now, and the
 //! queue, kqueue and accounts they report through.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -18,7 +18,7 @@ use crate::root::Root;
 use crate::helper_types::HelperId;
 pub(crate) use crate::jobs::Job;
 use crate::jobs::Jobs;
-use crate::types::{Event, HostName, Limits, SessionId, State};
+use crate::types::{Event, HostName, Limits, SessionId, SessionName, State};
 
 /// One session the host runs now.
 pub(crate) struct Live {
@@ -88,6 +88,26 @@ pub(crate) struct Table {
     /// sessions whose restore is queued or under way; `end` takes a
     /// session out, and a restore that finds it gone undoes itself
     pub restoring: BTreeSet<u64>,
+    /// names whose session is being started, `true` for a helper: they
+    /// hold their place while the table is not locked
+    pub starting: Vec<(SessionName, bool)>,
+    /// helpers waiting for a place, oldest first
+    pub queued: VecDeque<crate::helper_queue::Queued>,
+}
+
+impl Table {
+    /// The places taken towards `Limits::sessions`: sessions and helpers
+    /// running, being started, being restored or queued.
+    pub(crate) fn held(&self) -> u32 {
+        let restoring = self.restoring.iter().filter(|id| !self.sessions.contains_key(id)).count();
+        (self.sessions.len() + self.starting.len() + self.queued.len() + restoring) as u32
+    }
+
+    /// Helpers running or being started.
+    pub(crate) fn helpers_running(&self) -> u32 {
+        let running = self.sessions.values().filter(|l| l.meta.helper.is_some()).count();
+        (running + self.starting.iter().filter(|(_, h)| *h).count()) as u32
+    }
 }
 
 pub(crate) struct Inner {

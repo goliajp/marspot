@@ -3,16 +3,18 @@
 //! `result.md` beside it.  The result comes back as an event, never
 //! through an inbox: a `HelperState` when the file changes, and one
 //! `HelperEnded` with the whole file when the agent's turn ends with a
-//! result written, its process exits, the host stops it, or its parent
-//! session ends.
+//! result written, its process exits, its budget runs out, the host
+//! stops it, or its parent session ends.  Over the running cap a helper
+//! waits in the queue (`helper_queue`).
 
 use std::time::SystemTime;
 
 use crate::error::{CapSource, Error, LimitKind, Refusal};
+use crate::helper_queue::Queued;
 use crate::helper_types::{EndWhy, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
 use crate::inner::{Inner, Job, Table};
 use crate::meta::{HelperMeta, Meta};
-use crate::types::{Agent, Event, SessionId, SessionName, State};
+use crate::types::{Agent, Class, Event, SessionId, SessionName, State};
 use crate::Embed;
 
 /// The most of `result.md` an event carries.
@@ -34,15 +36,16 @@ fn refused(why: Refusal) -> Error {
 }
 
 impl Embed {
-    /// Start a helper.  Its class is at most its parent's: the host's
-    /// cap, or the class of the session it hangs under.  Does file I/O
-    /// and waits for the process to come up, as `start` does.
+    /// Start a helper, or queue it while the running cap is reached.
+    /// Its class is at most its parent's: the host's cap, or the class
+    /// of the session it hangs under.  Does file I/O and waits for the
+    /// process to come up, as `start` does.
     pub fn helper_start(&self, spec: HelperSpec) -> Result<HelperId, Error> {
         start_helper(&self.inner, spec)
     }
 
     pub fn helpers(&self) -> Vec<HelperInfo> {
-        list(&self.inner)
+        list(&self.inner, |_| true)
     }
 
     pub fn helper_stop(&self, h: HelperId) -> Result<(), Error> {
@@ -54,29 +57,38 @@ impl Embed {
     }
 }
 
+/// The class cap a helper under `parent` gets, and where it comes from.
+fn cap_of(inner: &Inner, t: &Table, parent: Parent) -> Result<(Class, CapSource), Error> {
+    let host_cap = inner.accounts.cap_for(&inner.host);
+    match parent {
+        Parent::Host => Ok((host_cap, CapSource::HostsToml)),
+        Parent::Session(s) => {
+            let p = t.sessions.get(&s.0).filter(|l| l.meta.helper.is_none());
+            let p = p.ok_or(Error::NotFound { what: "parent session", id: s.0.to_string() })?;
+            Ok((p.meta.class.min(host_cap), CapSource::Parent(s)))
+        }
+    }
+}
+
 /// [`Embed::helper_start`], for the host and for its control socket.
+/// The checks and the place taken happen under one lock, so two calls
+/// at once cannot both take the last place.
 pub(crate) fn start_helper(inner: &Inner, spec: HelperSpec) -> Result<HelperId, Error> {
     if spec.agent != Agent::Claude {
         return Err(refused(Refusal::Unsupported { agent: spec.agent, op: "a helper" }));
     }
-    let host_cap = inner.accounts.cap_for(&inner.host);
-    let (cap, from) = {
-        let t = inner.table();
-        let running = t.sessions.values().filter(|l| l.meta.helper.is_some()).count() as u32;
-        if running >= inner.limits.helpers_running {
-            return Err(refused(Refusal::Limit { which: LimitKind::Helpers, cap: inner.limits.helpers_running }));
-        }
-        match spec.parent {
-            Parent::Host => (host_cap, CapSource::HostsToml),
-            Parent::Session(s) => {
-                let p = t.sessions.get(&s.0).ok_or(Error::NotFound { what: "parent session", id: s.0.to_string() })?;
-                (p.meta.class.min(host_cap), CapSource::Parent(s))
-            }
-        }
-    };
+    let mut t = inner.table();
+    let (cap, from) = cap_of(inner, &t, spec.parent)?;
     let class = spec.class.unwrap_or(cap);
     if class > cap {
         return Err(refused(Refusal::ClassAboveCap { asked: class, cap, from }));
+    }
+    if t.held() >= inner.limits.sessions {
+        return Err(refused(Refusal::Limit { which: LimitKind::Sessions, cap: inner.limits.sessions }));
+    }
+    let wait = t.helpers_running() >= inner.limits.helpers_running;
+    if wait && t.queued.len() as u32 >= inner.limits.helpers_queued {
+        return Err(refused(Refusal::Limit { which: LimitKind::Queue, cap: inner.limits.helpers_queued }));
     }
     let id = crate::root::allocate_id(&inner.root)?;
     let prompt = write_task(inner, id, &spec.task)?;
@@ -93,9 +105,16 @@ pub(crate) fn start_helper(inner: &Inner, spec: HelperSpec) -> Result<HelperId, 
         resident: false,
         conversation: spec.resume.unwrap_or_else(marspot_peer::rand::uuid_v4),
         started_at: SystemTime::now(),
-        helper: Some(HelperMeta { parent: spec.parent, tag: spec.tag }),
+        helper: Some(HelperMeta { parent: spec.parent, tag: spec.tag, budget: spec.budget }),
     };
-    crate::sessions::begin(inner, meta, spec.account, Some(&prompt))?;
+    let q = Queued { meta, account: spec.account, prompt };
+    if wait {
+        crate::helper_queue::enqueue(inner, &mut t, q)?;
+        return Ok(HelperId(id));
+    }
+    t.starting.push((q.meta.name.clone(), true));
+    drop(t);
+    crate::helper_queue::launch(inner, q)?;
     Ok(HelperId(id))
 }
 
@@ -106,36 +125,39 @@ fn write_task(inner: &Inner, id: u64, task: &str) -> std::io::Result<String> {
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("task.md"), task)?;
     std::fs::write(dir.join("result.md"), "")?;
-    Ok(format!(
-        "Read the task in {} and write your result to {}.",
-        dir.join("task.md").display(),
-        dir.join("result.md").display()
-    ))
+    Ok(prompt_for(inner, id))
 }
 
-pub(crate) fn list(inner: &Inner) -> Vec<HelperInfo> {
+pub(crate) fn prompt_for(inner: &Inner, id: u64) -> String {
+    let dir = inner.root.helper_dir(id);
+    format!("Read the task in {} and write your result to {}.", dir.join("task.md").display(), dir.join("result.md").display())
+}
+
+/// The helpers running and queued whose parent `keep` accepts.
+pub(crate) fn list(inner: &Inner, keep: impl Fn(Parent) -> bool) -> Vec<HelperInfo> {
     let t = inner.table();
-    t.sessions
-        .values()
-        .filter_map(|l| {
-            let h = l.meta.helper.as_ref()?;
-            Some(HelperInfo {
-                id: HelperId(l.meta.id.0),
-                parent: h.parent,
-                agent: l.meta.agent,
-                model: l.meta.model.clone(),
-                account: l.meta.profile,
-                state: helper_state(&l.state),
-                started_at: l.meta.started_at,
-                first_line: None,
-            })
+    let info = |m: &Meta, state: HelperState| {
+        let h = m.helper.as_ref()?;
+        keep(h.parent).then(|| HelperInfo {
+            id: HelperId(m.id.0),
+            parent: h.parent,
+            agent: m.agent,
+            model: m.model.clone(),
+            account: m.profile,
+            state,
+            started_at: m.started_at,
+            first_line: None,
         })
-        .collect()
+    };
+    let running = t.sessions.values().filter_map(|l| info(&l.meta, helper_state(&l.state)));
+    running.chain(t.queued.iter().filter_map(|q| info(&q.meta, HelperState::Queued))).collect()
 }
 
 /// Report what changed in each helper's `result.md`, and queue the end
-/// of each whose agent waits for input with a result written.
+/// of each whose agent waits for input with a result written, or whose
+/// budget ran out.
 pub(crate) fn look(inner: &Inner, t: &mut Table) {
+    let now = SystemTime::now();
     for (&id, live) in t.sessions.iter_mut() {
         let Some(h) = &live.meta.helper else { continue };
         if live.pid == 0 {
@@ -149,40 +171,62 @@ pub(crate) fn look(inner: &Inner, t: &mut Table) {
         }
         if len > 0 && live.state == State::AwaitingInput {
             inner.queue(Job::EndHelper(id, EndWhy::Done));
+        } else if deadline(&live.meta).is_some_and(|d| d <= now) {
+            inner.queue(Job::EndHelper(id, EndWhy::Budget));
         }
     }
 }
 
-/// End helper `id` for `why`: its result and last screen are taken
-/// first, then its process is hung up and its records removed.  False
-/// when no such helper runs.
+/// When a helper's budget runs out.
+pub(crate) fn deadline(m: &Meta) -> Option<SystemTime> {
+    Some(m.started_at + m.helper.as_ref()?.budget?)
+}
+
+/// End helper `id` for `why`, running or queued: its result and last
+/// screen are taken first, then its process is hung up and its records
+/// removed.  False when no such helper is known.
 pub(crate) fn finish(inner: &Inner, id: u64, why: EndWhy) -> bool {
-    let Some(live) = inner.table().sessions.remove(&id) else { return false };
-    let Some(h) = live.meta.helper.clone() else {
-        inner.table().sessions.insert(id, live);
-        return false;
+    let taken = {
+        let mut t = inner.table();
+        match t.sessions.get(&id) {
+            Some(l) if l.meta.helper.is_some() => t.sessions.remove(&id).map(Ok),
+            Some(_) => None,
+            None => crate::helper_queue::take(&mut t, id).map(Err),
+        }
     };
+    let Some(taken) = taken else { return false };
+    let (meta, last_screen) = match taken {
+        Ok(live) => {
+            let screen = last_screen(inner, id);
+            crate::l3::hang_up(live.pid, live.child);
+            (live.meta, screen)
+        }
+        Err(q) => (q.meta, String::new()),
+    };
+    ended(inner, &meta, why, last_screen);
+    inner.queue(Job::StartQueued);
+    true
+}
+
+/// What every way a helper ends shares: the fact logged, the records
+/// gone, the end stamped on its directory, and one `HelperEnded`.
+pub(crate) fn ended(inner: &Inner, meta: &Meta, why: EndWhy, last_screen: String) {
+    let id = meta.id.0;
     let result = read_result(inner, id);
-    let last_screen = last_screen(inner, id);
-    crate::l3::hang_up(live.pid, live.child);
+    let _ = crate::root::log_fact(&inner.root, &format!("helper-end\t{id}\t{why:?}"));
     let _ = std::fs::remove_file(inner.root.record(id));
     crate::l3::regions(&inner.root, id).delete();
     inner.accounts.release(SessionId(id));
-    inner.emit(Event::HelperEnded { h: HelperId(id), why, result, last_screen, tag: h.tag });
-    true
+    crate::helper_dirs::stamp_ended(&inner.root, id);
+    crate::helper_dirs::sweep(&inner.root, SystemTime::now());
+    let tag = meta.helper.as_ref().and_then(|h| h.tag.clone());
+    inner.emit(Event::HelperEnded { h: HelperId(id), why, result, last_screen, tag });
 }
 
 /// The helpers under session `s`, ended with it.
 pub(crate) fn end_children(inner: &Inner, s: SessionId) {
-    let ids: Vec<u64> = inner
-        .table()
-        .sessions
-        .iter()
-        .filter(|(_, l)| l.meta.helper.as_ref().is_some_and(|h| h.parent == Parent::Session(s)))
-        .map(|(&id, _)| id)
-        .collect();
-    for id in ids {
-        finish(inner, id, EndWhy::ParentEnded);
+    for h in list(inner, |p| p == Parent::Session(s)) {
+        finish(inner, h.id.0, EndWhy::ParentEnded);
     }
 }
 
@@ -197,7 +241,7 @@ pub(crate) fn read_result(inner: &Inner, id: u64) -> Option<String> {
 }
 
 /// The last rows of the helper's screen with something on them.
-fn last_screen(inner: &Inner, id: u64) -> String {
+pub(crate) fn last_screen(inner: &Inner, id: u64) -> String {
     let regions = crate::l3::regions(&inner.root, id);
     let Ok(Some(f)) = marspot_term::grid_shm::peek_frame(&regions) else { return String::new() };
     let cols = usize::from(f.cols.max(1));

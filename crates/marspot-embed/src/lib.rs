@@ -22,6 +22,8 @@ mod claude;
 mod control;
 mod error;
 mod events;
+mod helper_dirs;
+mod helper_queue;
 mod helper_types;
 mod helpers;
 mod inner;

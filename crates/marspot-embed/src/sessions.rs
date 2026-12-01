@@ -32,33 +32,23 @@ impl Embed {
         if spec.class > cap {
             return Err(refused(Refusal::ClassAboveCap { asked: spec.class, cap, from: CapSource::HostsToml }));
         }
+        // the place and the name are taken under one lock, so two calls
+        // at once cannot both take the last place or the same name
         {
-            let t = inner.table();
-            if t.sessions.len() as u32 >= inner.limits.sessions {
+            let mut t = inner.table();
+            if t.held() >= inner.limits.sessions {
                 return Err(refused(Refusal::Limit { which: LimitKind::Sessions, cap: inner.limits.sessions }));
             }
-            if crate::meta::all(&inner.root).iter().any(|m| m.name == spec.name) {
+            let taken = t.starting.iter().any(|(n, _)| *n == spec.name);
+            if taken || crate::meta::all(&inner.root).iter().any(|m| m.name == spec.name) {
                 return Err(refused(Refusal::NameTaken { name: spec.name.as_str().to_string() }));
             }
+            t.starting.push((spec.name.clone(), false));
         }
-        let id = SessionId(crate::root::allocate_id(&inner.root)?);
-        let meta = Meta {
-            id,
-            name: spec.name,
-            agent: spec.agent,
-            model: spec.model,
-            profile: None,
-            config_dir: Default::default(),
-            cwd: spec.cwd,
-            args,
-            class: spec.class,
-            resident: spec.resident,
-            conversation: marspot_peer::rand::uuid_v4(),
-            started_at: SystemTime::now(),
-            helper: None,
-        };
-        begin(&self.inner, meta, spec.account, None)?;
-        Ok(id)
+        let name = spec.name.clone();
+        let r = start_held(inner, spec, args);
+        inner.table().starting.retain(|(n, _)| *n != name);
+        r
     }
 
     pub fn sessions(&self) -> Vec<SessionInfo> {
@@ -157,6 +147,28 @@ impl Embed {
         crate::helpers::end_children(inner, s);
         Ok(())
     }
+}
+
+/// [`Embed::start`] once its place is held.
+fn start_held(inner: &Inner, spec: SessionSpec, args: Vec<String>) -> Result<SessionId, Error> {
+    let id = SessionId(crate::root::allocate_id(&inner.root)?);
+    let meta = Meta {
+        id,
+        name: spec.name,
+        agent: spec.agent,
+        model: spec.model,
+        profile: None,
+        config_dir: Default::default(),
+        cwd: spec.cwd,
+        args,
+        class: spec.class,
+        resident: spec.resident,
+        conversation: marspot_peer::rand::uuid_v4(),
+        started_at: SystemTime::now(),
+        helper: None,
+    };
+    begin(inner, meta, spec.account, None)?;
+    Ok(id)
 }
 
 /// One line into the inbox of `meta`'s agent, the fact logged first;

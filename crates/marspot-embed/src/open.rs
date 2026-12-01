@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 
 use crate::accounts::Interim;
 use crate::error::Error;
+use crate::helper_types::EndWhy;
 use crate::events::Events;
 use crate::inner::{Inner, Job, Live, Table};
 use crate::kq::Kq;
@@ -47,10 +48,12 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
         t.exe_watch = std::env::current_exe().ok().and_then(|p| inner.kq.watch_path(&p).ok());
         t.restoring.extend(lost.iter().copied());
     }
+    crate::helper_dirs::sweep(&inner.root, std::time::SystemTime::now());
     let embed = Embed::assemble(inner, lock)?;
     for id in lost {
         embed.inner.queue(Job::Restore(id));
     }
+    embed.inner.queue(Job::StartQueued);
     Ok(embed)
 }
 
@@ -77,7 +80,9 @@ fn link_current(root: &Root, bin: &Path) -> std::io::Result<()> {
 }
 
 /// Attach to each recorded session whose process runs; returns the
-/// resident ones to start again.  One that is neither is forgotten.
+/// resident ones to start again.  A helper whose process is gone ended
+/// while the host was away, or was queued and never started; any other
+/// session is forgotten.
 fn attach_all(inner: &Inner) -> Vec<u64> {
     let mut lost = Vec::new();
     for meta in crate::meta::all(&inner.root) {
@@ -85,6 +90,7 @@ fn attach_all(inner: &Inner) -> Vec<u64> {
         match attach(inner, meta.clone()) {
             Ok(()) => continue,
             Err(_) if meta.resident => lost.push(id),
+            Err(_) if meta.helper.is_some() => helper_gone(inner, meta),
             Err(_) => {
                 let _ = std::fs::remove_file(inner.root.record(id));
                 crate::l3::regions(&inner.root, id).delete();
@@ -93,6 +99,21 @@ fn attach_all(inner: &Inner) -> Vec<u64> {
         }
     }
     lost
+}
+
+/// A helper whose process is not there: never started (no session
+/// directory was ever made for it) is queued again; started, it ended
+/// while the host was away, `Done` when it left a result.
+fn helper_gone(inner: &Inner, meta: Meta) {
+    let id = meta.id.0;
+    if !inner.root.session_dir(id).exists() {
+        let q = crate::helper_queue::Queued::again(inner, meta);
+        crate::helper_queue::push(inner, &mut inner.table(), q);
+        return;
+    }
+    let why = if crate::helpers::read_result(inner, id).is_some() { EndWhy::Done } else { EndWhy::Lost };
+    let screen = crate::helpers::last_screen(inner, id);
+    crate::helpers::ended(inner, &meta, why, screen);
 }
 
 fn attach(inner: &Inner, meta: Meta) -> std::io::Result<()> {

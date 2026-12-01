@@ -82,7 +82,7 @@ fn answer(inner: &Inner, caller: Option<SessionId>, op: Op) -> Response {
     match op {
         Op::HelperStart(a) => start(inner, caller, a),
         Op::HelperList { all } => {
-            let helpers = crate::helpers::list(inner)
+            let helpers = crate::helpers::list(inner, |_| true)
                 .into_iter()
                 .filter(|h| all || caller.is_some_and(|c| h.parent == Parent::Session(c)))
                 .map(|h| {
@@ -142,7 +142,7 @@ fn start(inner: &Inner, caller: Option<SessionId>, a: HelperStartArgs) -> Respon
 
 fn stop_helpers(inner: &Inner, caller: Option<SessionId>, stop: HelperStop) -> Response {
     let prefix = format!("{}.", inner.host.as_str());
-    let ids: Vec<u64> = crate::helpers::list(inner)
+    let ids: Vec<u64> = crate::helpers::list(inner, |_| true)
         .into_iter()
         .filter(|h| match &stop {
             HelperStop::All => caller.is_some_and(|c| h.parent == Parent::Session(c)),
