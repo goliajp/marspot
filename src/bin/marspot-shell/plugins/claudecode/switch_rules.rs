@@ -61,7 +61,7 @@ impl ClaudecodePlugin {
             let meta = &result.new_meta[&sid];
             if self.picks.exited(sid, meta.claude) {
                 let line = format!("sid={sid} on P{}: the claude started there by hand is gone", meta.profile_num);
-                host.log(LogLevel::Info, "quota.pick_lifted", &line);
+                self.lift_pick(host, sid, "exited", &line);
             }
             let marspots = self.marspot_moving(sid, meta.claude);
             let source = self.cold.seen.saw(sid, "claude", meta.claude, &launches::account_of_profile(meta.profile_num), marspots);
@@ -114,6 +114,19 @@ impl ClaudecodePlugin {
         host.log(LogLevel::Info, "svc.switch.person", &line);
         self.persist_picks(host);
         self.persist_fable_need(host);
+    }
+
+    /// The hold of pane `sid` (a pick, or a claude started by hand) ends
+    /// for `why`; `line` says it in the quota log.
+    pub(super) fn lift_pick(&mut self, host: &dyn PluginHost, sid: u64, why: &str, line: &str) {
+        let col = match self.picks.held(sid) {
+            Some((By::Hand(_), _)) => "P1",
+            Some((By::Pick, _)) => "P2",
+            None => return,
+        };
+        self.picks.release(sid);
+        host.log(LogLevel::Info, "quota.pick_lifted", line);
+        host.log(LogLevel::Info, "svc.switch.person", &format!("sid={sid} col={col} on=0 why={why}"));
     }
 
     /// What the person at pane `sid` is doing, for the table's P1, P2

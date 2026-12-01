@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1189"  # a start by hand is filed by when it was recorded
+shell   = "0.7.1190"  # the end of a hold is said as svc.switch.person on=0
 core    = "0.12.900"  # account addresses read into a map without a sort copy
 session = "0.11.525"  # settings read sched.value_moves

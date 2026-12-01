@@ -22,6 +22,11 @@ fn rule_said(host: &FakeHost, sid: u64, what: &str) -> bool {
     host.logged.lock().unwrap().iter().any(|(e, l)| e == "svc.switch.rule" && l.contains(&tag) && l.contains(what))
 }
 
+fn person_said(host: &FakeHost, sid: u64, what: &str) -> bool {
+    let tag = format!("sid={sid} ");
+    host.logged.lock().unwrap().iter().any(|(e, l)| e == "svc.switch.person" && l.contains(&tag) && l.contains(what))
+}
+
 fn rebalance_off() {
     marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Off, ..Default::default() });
 }
@@ -83,6 +88,7 @@ fn a_refusal_of_its_model_after_the_start_ends_the_hold() {
     assert_eq!(said(&host, 79, "quota.pick_lifted"), 1, "{:?}", host.logged.lock().unwrap());
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved for the refusal");
     assert!(rule_said(&host, 79, "row=A1 col=P0 verdict=countdown"));
+    assert!(person_said(&host, 79, "col=P1 on=0 why=refused"), "{:?}", host.logged.lock().unwrap());
 }
 
 #[test]
@@ -94,6 +100,7 @@ fn the_hold_ends_when_another_process_takes_the_pane() {
     sweep_after_notice(&mut plugin, &host, &mut scan_of(80, CcActivity::AwaitingUser));
     assert!(host.logged.lock().unwrap().iter().any(|(e, l)| e == "quota.pick_lifted" && l.contains("started there by hand is gone")));
     assert!(plugin.picks.held(80).is_none());
+    assert!(person_said(&host, 80, "col=P1 on=0 why=exited"), "{:?}", host.logged.lock().unwrap());
     assert_eq!(said(&host, 80, "quota.moving.told"), 1, "judged as any other pane");
 }
 

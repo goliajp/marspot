@@ -90,14 +90,10 @@ impl Picks {
         self.by_pane.get(&sid).filter(|p| p.active).map(|p| (p.by, p.at))
     }
 
-    /// Pane `sid` runs `bound` now: a claude started there by hand that
-    /// is not it has gone, and its hold ends.  Whether one ended.
-    pub(super) fn exited(&mut self, sid: u64, bound: ProcId) -> bool {
-        let gone = self.by_pane.get(&sid).is_some_and(|p| p.active && matches!(p.by, By::Hand(id) if id != bound));
-        if gone {
-            self.release(sid);
-        }
-        gone
+    /// Pane `sid` runs `bound` now: has a claude started there by hand
+    /// that is not it gone, its hold standing still?
+    pub(super) fn exited(&self, sid: u64, bound: ProcId) -> bool {
+        self.by_pane.get(&sid).is_some_and(|p| p.active && matches!(p.by, By::Hand(id) if id != bound))
     }
 
     /// When the person placed pane `sid`, while it stays there.
@@ -234,6 +230,7 @@ impl ClaudecodePlugin {
         }
         super::allocation_exec::picked_now(sid);
         host.log(LogLevel::Info, "quota.picked_by_hand", &format!("sid={sid} at={at} fable_mark_dropped={unmarked}"));
+        host.log(LogLevel::Info, "svc.switch.person", &format!("sid={sid} col=P2 on=1 why=picked since={at}"));
         self.persist_picks(host);
         self.persist_fable_need(host);
     }
@@ -248,8 +245,7 @@ impl ClaudecodePlugin {
         let refusals = [meta.refused_at.as_ref(), result.agent_refused.get(&sid)];
         let Some(r) = self.picks.lifted_by(sid, model, refusals) else { return Some(held) };
         let line = format!("sid={sid} on P{}: refused {} at {} after the pick", meta.profile_num, r.model, r.at);
-        host.log(LogLevel::Info, "quota.pick_lifted", &line);
-        self.picks.release(sid);
+        self.lift_pick(host, sid, "refused", &line);
         None
     }
 
@@ -264,8 +260,7 @@ impl ClaudecodePlugin {
             let Some(profile) = self.picks.profile(sid, bound) else { continue };
             let Some(r) = reading(profile) else { continue };
             if self.picks.week_renewed(sid, r, now) {
-                host.log(LogLevel::Info, "quota.pick_lifted", &format!("sid={sid} on P{bound}: the week of P{profile} renewed after the pick"));
-                self.picks.release(sid);
+                self.lift_pick(host, sid, "week_renewed", &format!("sid={sid} on P{bound}: the week of P{profile} renewed after the pick"));
             }
         }
     }
