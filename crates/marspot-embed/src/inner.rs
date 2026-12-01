@@ -193,9 +193,11 @@ impl Inner {
 
     /// Give back session `s`'s account.  A lease that could not be
     /// removed stops counting once its holder process is gone, so the
-    /// end goes on, the failure logged.
-    pub(crate) fn release(&self, s: SessionId) {
-        if let Err(e) = self.accounts.release(s) {
+    /// end goes on, the failure logged.  Only the leases held by this
+    /// process or by `l3`, the session's process (0: none), are given
+    /// back: another host of the same name numbers its sessions alike.
+    pub(crate) fn release(&self, s: SessionId, l3: i32) {
+        if let Err(e) = self.accounts.release(s, l3) {
             let _ = crate::root::log_fact(&self.root, &format!("lease-not-released\t{}\t{e}", s.0));
         }
     }

@@ -97,8 +97,9 @@ fn attach_all(inner: &Inner) -> Vec<u64> {
             Err(_) if meta.resident => lost.push(id),
             Err(_) if meta.helper.is_some() => helper_gone(inner, meta),
             Err(_) => {
+                let l3 = crate::l3::read_entry(&inner.root, id).map_or(0, |e| e.pid);
                 crate::l3::forget(&inner.root, id);
-                inner.release(meta.id);
+                inner.release(meta.id, l3);
                 inner.emit(Event::SessionState { s: meta.id, state: State::Gone, tag: None });
             }
         }

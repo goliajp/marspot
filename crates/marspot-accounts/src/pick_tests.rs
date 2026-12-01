@@ -139,11 +139,18 @@ fn a_lease_handed_to_another_process_lives_with_it_and_a_session_gives_all_back(
     let on = lease::live(&d, now).unwrap();
     assert_eq!(on.iter().map(|l| (l.pid, l.profile, l.session)).collect::<Vec<_>>(), [(pid, 4, 5)]);
     assert_eq!(held.proc_start, crate::lstart(pid).unwrap());
-    // another session of the same holder is not touched
+    // another session of the same holder is not touched, nor the same
+    // session number held by another process of that holder
     pick_account(&d, &Spec { session: 6, ..s.clone() }).unwrap();
-    assert_eq!(release_session(&d, &host, 5).unwrap(), 1);
-    assert_eq!(lease::live(&d, now).unwrap().iter().map(|l| l.session).collect::<Vec<_>>(), [6]);
-    child.kill().unwrap();
-    child.wait().unwrap();
+    let mut other = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    rehold(&d, &pick_account(&d, &s).unwrap(), other.id() as i32).unwrap();
+    assert_eq!(release_session(&d, &host, 5, &[std::process::id() as i32, pid]).unwrap(), 1);
+    let mut left: Vec<_> = lease::live(&d, now).unwrap().iter().map(|l| (l.session, l.pid)).collect();
+    left.sort();
+    assert_eq!(left, [(5, other.id() as i32), (6, std::process::id() as i32)]);
+    for c in [&mut child, &mut other] {
+        c.kill().unwrap();
+        c.wait().unwrap();
+    }
     let _ = std::fs::remove_dir_all(d.root());
 }

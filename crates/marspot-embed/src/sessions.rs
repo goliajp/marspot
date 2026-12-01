@@ -144,12 +144,13 @@ impl Embed {
             return Err(Error::NotFound { what: "session", id: s.0.to_string() });
         }
         crate::root::log_fact(&inner.root, &format!("end\t{}", s.0))?;
+        let l3 = live.as_ref().map_or(0, |l| l.pid);
         let tag = live.and_then(|l| {
             crate::l3::hang_up(l.pid, l.child);
             l.tag
         });
         crate::l3::forget(&inner.root, s.0);
-        inner.release(s);
+        inner.release(s, l3);
         inner.emit(Event::SessionState { s, state: State::Gone, tag });
         crate::helpers::end_children(inner, s);
         Ok(())
@@ -165,6 +166,7 @@ fn start_held(inner: &Inner, spec: SessionSpec, args: Vec<String>) -> Result<Ses
         agent: spec.agent,
         model: spec.model,
         profile: None,
+        named_account: false,
         config_dir: Default::default(),
         cwd: spec.cwd,
         args,
@@ -200,15 +202,18 @@ pub(crate) fn begin(inner: &Inner, mut meta: Meta, account: AccountChoice, promp
     let id = meta.id;
     let placed = inner.accounts.pick(&PickSpec { agent: meta.agent, model: meta.model.as_deref(), account, session: id })?;
     meta.profile = Some(placed.profile);
+    meta.named_account = account != AccountChoice::Auto;
     meta.config_dir = placed.config_dir.clone();
     let started = meta
         .write(&inner.root)
         .map_err(Error::from)
         .and_then(|()| Ok(crate::root::log_fact(&inner.root, &format!("start\t{}\t{}\t{}", id.0, meta.name.as_str(), meta.conversation))?))
         .and_then(|()| launch(inner, meta, &placed, prompt));
+    // a lease already handed to the session's process was given back
+    // by `launch`
     started.inspect_err(|_| {
         crate::l3::forget(&inner.root, id.0);
-        inner.release(id);
+        inner.release(id, 0);
     })
 }
 
@@ -222,7 +227,11 @@ fn launch(inner: &Inner, meta: Meta, placed: &crate::accounts::Placed, prompt: O
         return Err(e);
     }
     crate::l3::wait_drawn(&inner.root, id, Duration::from_secs(5));
-    crate::l3::type_bytes(&spawned.control, id, line.as_bytes())?;
+    if let Err(e) = crate::l3::type_bytes(&spawned.control, id, line.as_bytes()) {
+        crate::l3::hang_up(spawned.entry.pid, Some(spawned.child));
+        inner.release(meta.id, spawned.entry.pid);
+        return Err(e.into());
+    }
     let mut live = Live::new(meta, spawned.entry.pid, Some(spawned.child), spawned.control, spawned.entry.build);
     let mut t = inner.table();
     live.asked_image = t.image;

@@ -119,9 +119,10 @@ impl Shared {
 
     /// The lease of a session running (or resumed) in process `pid` on
     /// its recorded account, written when none counts.  A session with
-    /// no recorded account holds none.
+    /// no recorded account was started before accounts were recorded,
+    /// on the default home: account 0.
     pub(crate) fn keep(&self, meta: &Meta, pid: i32) -> Result<(), Error> {
-        let Some(n) = meta.profile else { return Ok(()) };
+        let n = meta.profile.unwrap_or(0);
         let lock = acc::FileLock::pick(&self.dir).map_err(error_of)?;
         let now = acc::unix_now();
         let leases = acc::lease::sweep(&self.dir, now, &lock).map_err(error_of)?;
@@ -129,16 +130,21 @@ impl Shared {
         if leases.iter().filter(mine).any(|l| l.pid == pid) {
             return Ok(());
         }
-        for l in leases.iter().filter(mine) {
+        // a lease of the same holder and number held by another process
+        // is another root's session
+        let own = std::process::id() as i32;
+        for l in leases.iter().filter(mine).filter(|l| l.pid == own) {
             acc::lease::remove(&self.dir, &l.name)?;
         }
         let spec = self.spec(meta.agent, meta.model.as_deref(), acc::Choice::Keep(n), meta.id, pid);
         acc::pick_locked(&self.dir, &spec, &leases, now, &lock).map(drop).map_err(error_of)
     }
 
-    /// The session ended: its leases go.
-    pub(crate) fn release(&self, session: SessionId) -> Result<(), Error> {
-        acc::release_session(&self.dir, &self.holder, session.0).map(drop).map_err(error_of)
+    /// The session ended: its leases held by this process or by `l3`
+    /// go.
+    pub(crate) fn release(&self, session: SessionId, l3: i32) -> Result<(), Error> {
+        let pids = [std::process::id() as i32, l3];
+        acc::release_session(&self.dir, &self.holder, session.0, &pids).map(drop).map_err(error_of)
     }
 
     /// The highest class `host` may run sessions in.
@@ -155,5 +161,59 @@ impl Shared {
         let Some(r) = acc::usage::read(&self.dir, agent_of(agent)).map_err(error_of)? else { return Ok(Vec::new()) };
         let leases = acc::lease::live(&self.dir, now).map_err(error_of)?;
         Ok(acc::scene::readings_of(&r, &leases, None, now))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(id: u64) -> Meta {
+        let text = format!(
+            r#"{{"version":1,"id":{id},"name":"w1","agent":"claude","configDir":"/tmp/c","cwd":"/tmp","args":[],"class":"bypass","resident":true,"conversation":"u","startedAt":1}}"#
+        );
+        Meta::parse(&text).unwrap()
+    }
+
+    /// Kills the stand-in process even when an assertion fails first.
+    struct Other(std::process::Child);
+
+    impl Drop for Other {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    #[test]
+    fn a_session_with_no_recorded_account_keeps_the_default_home_and_only_its_own_leases_go() {
+        let root = std::env::temp_dir().join(format!("embed-accounts-keep-{}", std::process::id()));
+        let host = HostName::new("h").unwrap();
+        let shared = Shared::open(Some(root.clone()), &host).unwrap();
+        let me = std::process::id() as i32;
+        // another root's session of the same host and number, in another process
+        let other = Other(std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap());
+        let theirs = other.0.id() as i32;
+        let spec = shared.spec(Agent::Claude, None, acc::Choice::Keep(3), SessionId(9), me);
+        acc::rehold(&shared.dir, &acc::pick_account(&shared.dir, &spec).unwrap(), theirs).unwrap();
+
+        let m = meta(9);
+        assert_eq!(m.profile, None, "started before accounts were recorded");
+        shared.keep(&m, me).unwrap();
+        let held = |d: &acc::Dir| {
+            let mut v: Vec<_> = acc::lease::live(d, acc::unix_now()).unwrap().iter().map(|l| (l.pid, l.profile)).collect();
+            v.sort();
+            v
+        };
+        let mut both = vec![(me, 0), (theirs, 3)];
+        both.sort();
+        assert_eq!(held(&shared.dir), both, "kept on account 0, the other process's lease left");
+        shared.keep(&m, me).unwrap();
+        assert_eq!(held(&shared.dir), both, "kept once");
+
+        shared.release(SessionId(9), 0).unwrap();
+        assert_eq!(held(&shared.dir), [(theirs, 3)], "the end gives back this process's lease only");
+        drop(other);
+        let _ = std::fs::remove_dir_all(root);
     }
 }

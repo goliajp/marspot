@@ -117,7 +117,7 @@ fn exited(inner: &Inner, pid: i32) {
     if !live.meta.resident {
         let live = t.sessions.remove(&id).expect("found above");
         crate::l3::forget(&inner.root, id);
-        inner.release(live.meta.id);
+        inner.release(live.meta.id, pid);
         inner.emit(Event::SessionState { s: SessionId(id), state: State::Gone, tag: live.tag });
         return;
     }
@@ -203,6 +203,7 @@ mod tests {
             agent: Agent::Claude,
             model: None,
             profile: None,
+            named_account: false,
             config_dir: "/tmp/c".into(),
             cwd: "/tmp".into(),
             args: Vec::new(),

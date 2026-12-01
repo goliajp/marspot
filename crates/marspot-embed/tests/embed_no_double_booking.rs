@@ -126,10 +126,21 @@ fn observe(d: Dir, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<(Vec<usize>
     })
 }
 
-fn spawn_app(d: &Dir) -> Child {
+/// The stand-in app, killed by its pid when dropped: a failed assertion
+/// must not leave it sleeping out its 600 s.
+struct App(Child);
+
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn spawn_app(d: &Dir) -> App {
     let mut c = Command::new(std::env::current_exe().unwrap());
     c.args(["--exact", "child_app_picker", "--nocapture"]).env(ROLE, "1").env(marspot_accounts::ENV_DIR, d.root());
-    c.spawn().unwrap()
+    App(c.spawn().unwrap())
 }
 
 #[test]
@@ -181,11 +192,11 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
     assert!(!app_done.starts_with("0 "), "the app side placed: {app_done}");
 
     // the app side is killed: the host's next pick removes its leases
-    let app_pid = app.id() as i32;
+    let app_pid = app.0.id() as i32;
     let app_leases = |d: &Dir| lease::read_all(d).unwrap().into_iter().filter(|(n, _)| n.starts_with(&format!("app-{app_pid}-"))).count();
     assert!(app_leases(&d) > 0);
-    app.kill().unwrap();
-    app.wait().unwrap();
+    app.0.kill().unwrap();
+    app.0.wait().unwrap();
     if let Some(id) = mine.pop_front() {
         assert!(h.cmd(&format!("end {id}")).starts_with("ok end"));
     }

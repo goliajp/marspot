@@ -180,14 +180,18 @@ pub fn rehold(dir: &Dir, old: &Lease, pid: i32) -> Result<Lease, Error> {
     Ok(l)
 }
 
-/// Give back every lease `holder` has for `session`, counting or not;
-/// how many there were.  Files of a newer format are left alone.
-pub fn release_session(dir: &Dir, holder: &Holder, session: u64) -> Result<usize, Error> {
+/// Give back every lease `holder` has for `session` held by one of
+/// `pids`, counting or not; how many there were.  Two processes of the
+/// same holder may number their sessions alike, so the holder and the
+/// session alone do not say whose a lease is.  Files of a newer format
+/// are left alone.
+pub fn release_session(dir: &Dir, holder: &Holder, session: u64, pids: &[i32]) -> Result<usize, Error> {
     let mut n = 0;
     for (name, p) in lease::read_all(dir)? {
         if let lease::Parsed::Lease(l) = p
             && l.holder == *holder
             && l.session == session
+            && pids.contains(&l.pid)
         {
             release(dir, &Lease { name, ..l })?;
             n += 1;

@@ -58,6 +58,7 @@ fn meta(args: Vec<String>, marspot_mcp: bool, control: Control) -> Meta {
         agent: Agent::Claude,
         model: None,
         profile: None,
+        named_account: false,
         config_dir: "/nonexistent/c".into(),
         cwd: "/nonexistent/w".into(),
         args,
