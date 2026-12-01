@@ -99,9 +99,11 @@ fn keys_pastes_and_compositions_for_a_locked_pane_are_dropped_and_the_card_shows
     let cmd = Modifiers { super_: true, ..Default::default() };
     app.key(0, key(KeyState::Pressed, 'v'), cmd);
     app.key(0, key(KeyState::Released, 'v'), cmd);
+    // the context menu's clear scrollback writes into the pane too
+    app.dispatch_context_action(0, ContextMenuAction::ClearScrollback, ContextRegion::Pane(0));
     match app.notices.busy.0.get(&1) {
         // a release follows its dropped press without being counted again
-        Some(State::Locked(l)) => assert_eq!(l.dropped, 4, "the two presses, the composition and the paste"),
+        Some(State::Locked(l)) => assert_eq!(l.dropped, 5, "the two presses, the composition, the paste and the clear"),
         _ => panic!("still locked"),
     }
     let card = app.busy_card(Some(1), "devops").expect("a card over it");
