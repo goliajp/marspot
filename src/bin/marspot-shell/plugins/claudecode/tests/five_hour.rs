@@ -34,6 +34,8 @@ fn ultra(email: &str, status: &str, five: Option<(f64, Option<i64>)>, u7: f64) -
         model_limits: Vec::new(),
         collected_at: NOW - 60,
         limits_as_of: None,
+        as_of_5h: None,
+        as_of_7d: None,
     }
 }
 

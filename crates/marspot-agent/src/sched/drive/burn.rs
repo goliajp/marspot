@@ -27,6 +27,10 @@ pub struct Usage {
     /// when they are older than the row.
     pub collected_at: i64,
     pub limits_as_of: Option<i64>,
+    /// When the five-hour and the weekly figure were read, when the
+    /// feed says and that is not the row's own time.
+    pub as_of_5h: Option<i64>,
+    pub as_of_7d: Option<i64>,
 }
 
 /// A per-model cap: its label as the feed writes it, share used, renewal.
@@ -127,10 +131,10 @@ impl Trends {
     pub fn note(&mut self, accounts: &[Usage], now: i64) {
         for a in accounts {
             if let Some(u) = a.util_7d {
-                self.add(&a.email, "7d", a.collected_at, u, now);
+                self.add(&a.email, "7d", a.as_of_7d.unwrap_or(a.collected_at), u, now);
             }
             if let Some(u) = a.util_5h {
-                self.add(&a.email, "5h", a.collected_at, u, now);
+                self.add(&a.email, "5h", a.as_of_5h.unwrap_or(a.collected_at), u, now);
             }
             for m in &a.caps {
                 if let Some(u) = m.util {

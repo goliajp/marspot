@@ -104,7 +104,9 @@ pub(super) fn reading(a: &CcAccount, now: i64) -> Reading {
         // When the feed says the caps were carried, that is when they
         // were measured; otherwise this row's own collection time.
         models_measured_at: a.limits_as_of.unwrap_or(a.collected_at),
-        measured_at: a.collected_at,
+        // the older of the windows it holds: one a read did not carry
+        // is as old as the read that did
+        measured_at: if a.util_5h.is_some() { a.seen_7d().min(a.seen_5h()) } else { a.seen_7d() },
     }
 }
 
@@ -133,6 +135,8 @@ mod tests {
             model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(fable.0), reset: fable.1 }],
             collected_at: 0,
             limits_as_of: None,
+            as_of_5h: None,
+            as_of_7d: None,
             tier: "default_claude_max_20x".into(),
         }
     }

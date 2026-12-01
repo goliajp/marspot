@@ -39,6 +39,8 @@ pub fn usages(feed: &Feed, origin: i64) -> Vec<Usage> {
             caps: vec![Cap { label: "Fable".into(), util: Some((1.0 - q.f / feed.kappa()).clamp(0.0, 1.0)), reset: Some(renews(q.tf)) }],
             collected_at: at,
             limits_as_of: None,
+            as_of_5h: None,
+            as_of_7d: None,
         })
         .collect()
 }

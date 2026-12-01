@@ -23,9 +23,12 @@
 use std::path::PathBuf;
 
 mod account;
+pub mod emails;
+mod order;
 
 pub use account::{CcAccount, CcModelLimit, CcWindow};
 use account::WEEK_SECS;
+use order::natural_cmp;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CcUsage {
@@ -98,7 +101,14 @@ pub fn own_codex_feed_path() -> PathBuf {
 /// Read + parse the feed.  `None` on missing file / parse failure —
 /// the modal shows a "no usage feed" placeholder instead of erroring.
 pub fn read() -> Option<CcUsage> {
-    parse(&std::fs::read_to_string(own_feed_path()).ok()?)
+    read_at(&own_feed_path())
+}
+
+/// [`read`] from `path`, each row given its address.
+pub fn read_at(path: &std::path::Path) -> Option<CcUsage> {
+    let mut u = parse(&std::fs::read_to_string(path).ok()?)?;
+    emails::fill(path, u.accounts.iter_mut().map(|a| (a.name.as_str(), &mut a.email)));
+    Some(u)
 }
 
 /// Parse the fixed-schema feed.  Tolerant of field order and
@@ -111,11 +121,10 @@ pub fn parse(body: &str) -> Option<CcUsage> {
         .unwrap_or(0);
     let accounts_start = body.find("\"accounts\"")?;
     let arr_start = body[accounts_start..].find('[')? + accounts_start;
-    let accounts: Vec<CcAccount> = objects_in_array(&body[arr_start..])
+    let mut accounts: Vec<CcAccount> = objects_in_array(&body[arr_start..])
         .into_iter()
-        .map(CcAccount::from_feed)
+        .filter_map(CcAccount::from_feed)
         .collect();
-    let mut accounts = accounts;
     if accounts.is_empty() {
         return None;
     }
@@ -125,51 +134,6 @@ pub fn parse(body: &str) -> Option<CcUsage> {
     // twice — cards and timeline rows — and those two must agree.
     marspot_sort::by(&mut accounts, |a, b| natural_cmp(&a.name, &b.name).then_with(|| a.email.cmp(&b.email)));
     Some(CcUsage { generated_at, accounts })
-}
-
-/// Compare names the way a reader scans them: digit runs compare as
-/// numbers, everything else bytewise.
-///
-/// Plain string ordering is wrong here — these names end in an index,
-/// and `"Claude 10" < "Claude 2"` lexicographically.  Four accounts
-/// don't expose that today; a fifth-through-tenth would.
-fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
-    use std::cmp::Ordering;
-    let (a, b) = (a.as_bytes(), b.as_bytes());
-    let (mut i, mut j) = (0usize, 0usize);
-    while i < a.len() && j < b.len() {
-        if a[i].is_ascii_digit() && b[j].is_ascii_digit() {
-            let (si, sj) = (i, j);
-            while i < a.len() && a[i].is_ascii_digit() {
-                i += 1;
-            }
-            while j < b.len() && b[j].is_ascii_digit() {
-                j += 1;
-            }
-            // Leading zeros carry no magnitude, so strip them before
-            // comparing by width.
-            let da = strip_zeros(&a[si..i]);
-            let db = strip_zeros(&b[sj..j]);
-            match da.len().cmp(&db.len()).then_with(|| da.cmp(db)) {
-                Ordering::Equal => {}
-                other => return other,
-            }
-        } else {
-            match a[i].cmp(&b[j]) {
-                Ordering::Equal => {
-                    i += 1;
-                    j += 1;
-                }
-                other => return other,
-            }
-        }
-    }
-    (a.len() - i).cmp(&(b.len() - j))
-}
-
-fn strip_zeros(digits: &[u8]) -> &[u8] {
-    let start = digits.iter().position(|&d| d != b'0').unwrap_or(digits.len());
-    &digits[start..]
 }
 
 /// The `model_limits` array of one account object, if it has one.
@@ -417,7 +381,10 @@ pub struct CxAccount {
 
 /// Read + parse the Codex feed. `None` on missing file / parse failure.
 pub fn read_codex() -> Option<CodexUsage> {
-    parse_codex(&std::fs::read_to_string(own_codex_feed_path()).ok()?)
+    let path = own_codex_feed_path();
+    let mut u = parse_codex(&std::fs::read_to_string(&path).ok()?)?;
+    emails::fill(&path, u.accounts.iter_mut().map(|a| (a.name.as_str(), &mut a.email)));
+    Some(u)
 }
 
 /// The Codex feed, parsed.
@@ -518,6 +485,7 @@ pub fn parse_codex(body: &str) -> Option<CodexUsage> {
     let arr_start = body[accounts_start..].find('[')? + accounts_start;
     let mut accounts: Vec<CxAccount> = objects_in_array(&body[arr_start..])
         .into_iter()
+        .filter(|obj| account::was_read(obj))
         .map(|obj| CxAccount {
             name: str_field(obj, "name").unwrap_or_default(),
             email: str_field(obj, "email").unwrap_or_default(),

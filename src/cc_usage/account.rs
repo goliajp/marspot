@@ -56,6 +56,12 @@ pub struct CcAccount {
     /// sat on an account whose model cap had been carried for 94
     /// minutes while the API refused it sixteen times.
     pub limits_as_of: Option<i64>,
+    /// Unix seconds the five-hour and the weekly window were read.  A
+    /// read that did not carry a window leaves the last one, older than
+    /// `collected_at`; `None` on a feed that does not say, where the
+    /// row's own time stands for both.
+    pub as_of_5h: Option<i64>,
+    pub as_of_7d: Option<i64>,
     /// Plan tier as the feed writes it (`default_claude_max_20x`);
     /// empty on an older feed.
     pub tier: String,
@@ -88,10 +94,18 @@ pub struct CcWindow {
 
 pub(super) const WEEK_SECS: i64 = 7 * 86_400;
 
+/// Whether a feed row holds anything read: the collector writes
+/// `unknown` exactly for an account it asked and never read, and such a
+/// row is treated as no row.
+pub(super) fn was_read(obj: &str) -> bool {
+    str_field(obj, "status").as_deref() != Some("unknown")
+}
+
 impl CcAccount {
-    /// One account object of the feed.
-    pub(super) fn from_feed(obj: &str) -> CcAccount {
-        CcAccount {
+    /// One account object of the feed; none for a row of an account
+    /// that has never been read, whose numbers are all unknown.
+    pub(super) fn from_feed(obj: &str) -> Option<CcAccount> {
+        was_read(obj).then(|| CcAccount {
             name: str_field(obj, "name").unwrap_or_default(),
             email: str_field(obj, "email").unwrap_or_default(),
             status: str_field(obj, "status").unwrap_or_default(),
@@ -102,8 +116,20 @@ impl CcAccount {
             model_limits: model_limits(obj),
             collected_at: str_field(obj, "collected_at").and_then(parse_iso_utc).unwrap_or(0),
             limits_as_of: str_field(obj, "limits_as_of").and_then(parse_iso_utc),
+            as_of_5h: str_field(obj, "as_of_5h").and_then(parse_iso_utc),
+            as_of_7d: str_field(obj, "as_of_7d").and_then(parse_iso_utc),
             tier: str_field(obj, "tier").unwrap_or_default(),
-        }
+        })
+    }
+
+    /// When the five-hour figure was read.
+    pub fn seen_5h(&self) -> i64 {
+        self.as_of_5h.unwrap_or(self.collected_at)
+    }
+
+    /// When the weekly figure was read.
+    pub fn seen_7d(&self) -> i64 {
+        self.as_of_7d.unwrap_or(self.collected_at)
     }
 
     /// The account's windows in reading order: its own, then one per

@@ -11,7 +11,7 @@ const NOW: i64 = 1_795_830_000;
 
 fn account(name: &str, balance: Option<f64>, at: i64) -> Account {
     let credits = Credits { enabled: Some(true), balance, unit: Some("credits".into()), spend: Some("auto".into()), observed_at: Some(at), ..Credits::default() };
-    Account { name: name.into(), email: "a@b".into(), credits: Some(credits), credits_seen: at, last_read: at, ..Account::default() }
+    Account { name: name.into(), credits: Some(credits), credits_seen: at, last_read: at, ..Account::default() }
 }
 
 /// Spending 688 credits an hour, the last spend at `at`.

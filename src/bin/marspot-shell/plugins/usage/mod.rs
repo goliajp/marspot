@@ -14,9 +14,12 @@ mod claude;
 pub(crate) mod codex;
 pub(crate) mod codex_resets;
 mod credits;
+mod emails;
 mod feed;
 mod feed_load;
 mod feed_month;
+mod feed_v1;
+mod gemini;
 pub(crate) mod http;
 mod iso_time;
 mod kimi;
@@ -24,6 +27,7 @@ mod resets;
 mod resets_store;
 mod samples;
 mod sha256;
+mod waits;
 pub(in crate::plugins) mod wallets;
 pub(in crate::plugins) mod for_helpers;
 pub(crate) mod for_runs;
@@ -95,10 +99,12 @@ fn run(home: PathBuf, stop: Receiver<()>, sandbox: bool) {
     collector.codex_off = super::agents::stand_in_installers().is_some();
     // a test cannot wait five minutes for the second pass
     let every = std::env::var("MARSPOT_USAGE_PASS_SECS").ok().filter(|_| sandbox).and_then(|s| s.parse().ok());
+    let every = every.map_or(PASS_EVERY, Duration::from_secs);
+    collector.every = every.as_secs() as i64;
     let mut wait = FIRST_PASS_AFTER;
     while let Err(RecvTimeoutError::Timeout) = stop.recv_timeout(wait) {
         collector.pass(&home, now_unix());
-        wait = every.map_or(PASS_EVERY, Duration::from_secs);
+        wait = every;
     }
 }
 
@@ -128,13 +134,19 @@ struct Collector {
     said: bool,
     /// The stored resets each pass reads.
     resets: resets::Resets,
+    /// Seconds from one pass to the next.
+    every: i64,
 }
 
 impl Collector {
     /// Starts from what the last run wrote, so an account that cannot
     /// be read right now still has its last numbers.
     fn new(own_claude: PathBuf, own_codex: PathBuf) -> Collector {
-        let held = |path: &Path| feed_load::load(&std::fs::read_to_string(path).unwrap_or_default());
+        let held = |path: &Path| {
+            let mut accounts = feed_load::load(&std::fs::read_to_string(path).unwrap_or_default());
+            emails::restore(path, &mut accounts);
+            accounts
+        };
         // where `marspot::kimi_usage` reads it
         let own_kimi = own_claude.with_file_name("kimi-usage.json");
         let (claude, codex, kimi) = (held(&own_claude), held(&own_codex), held(&own_kimi));
@@ -152,6 +164,7 @@ impl Collector {
             kimi_state: kimi::Kimi::default(),
             kimi_only: false,
             codex_off: false,
+            every: PASS_EVERY.as_secs() as i64,
             own_claude,
             own_codex,
             own_kimi,
@@ -166,6 +179,7 @@ impl Collector {
             // samples before the feed: a restart takes the feed's readings as
             // already sampled, so a death between the two must not lose rows
             sample(&mut self.samples, "kimi", &self.kimi, now);
+            feed_v1::stamp_next_reads(&mut self.kimi, now, self.every);
             write("kimi", &self.own_kimi, &self.kimi, now);
         }
         if self.kimi_only {
@@ -175,6 +189,7 @@ impl Collector {
         let waits = self.own_claude.with_file_name("claude-waits.json");
         self.claude = claude::pass(home, &waits, std::mem::take(&mut self.claude), now);
         sample(&mut self.samples, "claude", &self.claude, now);
+        feed_v1::stamp_next_reads(&mut self.claude, now, self.every);
         write("claude", &self.own_claude, &self.claude, now);
         let mut own_resets = Vec::new();
         if !self.codex_off {
@@ -182,10 +197,25 @@ impl Collector {
             let views = wallets::all("codex");
             credits::enrich(&mut self.codex, &views, now);
             sample(&mut self.samples, "codex", &self.codex, now);
+            feed_v1::stamp_next_reads(&mut self.codex, now, self.every);
             write("codex", &self.own_codex, &self.codex, now);
             credits::pass(&mut self.samples, &self.codex, &views, now);
         }
         self.resets.pass(own_resets, &self.kimi, now);
+        self.write_gemini(home, now);
+    }
+
+    /// A row per gemini home, every number unknown; no file without one.
+    fn write_gemini(&self, home: &Path, now: i64) {
+        let accounts = gemini::accounts(home);
+        if accounts.is_empty() {
+            return;
+        }
+        let path = self.own_claude.with_file_name("gemini-usage.json");
+        match feed::write_atomic(&path, &feed::render_rows(accounts.iter(), now)) {
+            Ok(()) => lx_info!("usage.feed.written", "own usage feed written", provider = "gemini", accounts = accounts.len()),
+            Err(e) => lx_warn!("usage.feed.write_failed", &format!("{}: {e}", path.display()), provider = "gemini"),
+        }
     }
 
     /// Who collects each provider's feed, logged once.
@@ -199,7 +229,11 @@ impl Collector {
     }
 }
 
+/// The addresses first: a reader that finds a new row finds its address.
 fn write(provider: &str, path: &Path, accounts: &[Account], now: i64) {
+    if let Err(e) = emails::save(path, accounts) {
+        lx_warn!("usage.emails.write_failed", &e.to_string(), provider = provider);
+    }
     match feed::write_atomic(path, &feed::render(accounts, now)) {
         Ok(()) => lx_info!("usage.feed.written", "own usage feed written", provider = provider, accounts = accounts.len()),
         Err(e) => lx_warn!("usage.feed.write_failed", &format!("{}: {e}", path.display()), provider = provider),
@@ -278,9 +312,34 @@ mod tests {
             last_read: NOW,
             ..Account::default()
         };
-        feed::write_atomic(&own, &feed::render(std::slice::from_ref(&held), NOW)).unwrap();
+        write("claude", &own, std::slice::from_ref(&held), NOW);
+        let body = std::fs::read_to_string(&own).unwrap();
+        assert!(!body.contains("a@b"), "the feed names no address: {body}");
         let c = Collector::new(own, dir.join("usage/codex-usage.json"));
-        assert_eq!(c.claude, vec![held]);
+        assert_eq!(c.claude, vec![held], "the address comes back from the file beside it");
         assert!(c.codex.is_empty());
+    }
+
+    /// A feed an earlier version wrote, with an address in each row and
+    /// no version, is read once and rewritten in the current form.
+    #[test]
+    fn an_older_feed_is_taken_over_and_rewritten_without_addresses() {
+        let dir = marspot_term::test_env::TempDir::new("usage-migrate");
+        let own = dir.join("usage/claude-usage.json");
+        let old = r#"{"generated_at":"2026-11-10T05:55:14+00:00","accounts":[{"name":"Claude 1","email":"a@b",
+            "status":"auth_error","utilization_5h":null,"utilization_7d":0.42,"reset_5h":null,"reset_7d":1794293714,
+            "model_limits":[],"credits":{"enabled":false,"resets_available":null,"resets_expire_at":null},
+            "tier":"","collected_at":"2026-11-10T05:55:14+00:00"}]}"#;
+        feed::write_atomic(&own, old).unwrap();
+        let c = Collector::new(own.clone(), dir.join("usage/codex-usage.json"));
+        let a = &c.claude[0];
+        assert_eq!((a.email.as_str(), a.last_read, a.read.clone()), ("a@b", NOW, feed::ReadState::AuthFailed));
+        assert_eq!(a.seven_day.as_ref().map(|w| w.util), Some(0.42));
+
+        write("claude", &own, &c.claude, NOW + 300);
+        let body = std::fs::read_to_string(&own).unwrap();
+        assert!(body.starts_with(r#"{"version":1,"#) && !body.contains("a@b"), "{body}");
+        let read = marspot::cc_usage::read_at(&own).expect("marspot's reader");
+        assert_eq!((read.accounts[0].email.as_str(), read.accounts[0].util_7d), ("a@b", Some(0.42)));
     }
 }

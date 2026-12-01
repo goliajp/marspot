@@ -11,6 +11,8 @@ use marspot_peer::json::{obj, Value};
 
 use marspot_agent::types::wallet::{Cap, Lot};
 
+pub(super) use super::feed_v1::{ReadState, Renew, StoredResets};
+
 pub(in crate::plugins) use super::iso_time::iso_utc;
 
 /// A window nobody has read for this long is dropped.
@@ -110,6 +112,12 @@ pub(super) struct Account {
     /// Unix seconds of the last read that carried `credits`; a read
     /// without them leaves the spend held, not observed again.
     pub credits_seen: i64,
+    /// The provider's own id for the account, never its address.
+    pub account_id: Option<String>,
+    pub read: ReadState,
+    /// Unix seconds before which the usage endpoint is not asked again.
+    pub next_read_at: Option<i64>,
+    pub stored: Option<StoredResets>,
 }
 
 impl Account {
@@ -157,6 +165,9 @@ impl Account {
         let full = |w: &Window| w.util >= 1.0;
         if self.auth_error {
             "auth_error"
+        } else if !self.has_reading() {
+            // only a row nothing is collected for gets this far unread
+            "unknown"
         } else if self.limit_reached
             || self.five_hour.as_ref().is_some_and(full)
             || self.seven_day.as_ref().is_some_and(full)
@@ -168,16 +179,11 @@ impl Account {
         }
     }
 
-    fn collected_at(&self) -> i64 {
-        let seen = |w: &Option<Window>| w.as_ref().map(|w| w.seen);
-        seen(&self.seven_day).or(seen(&self.five_hour)).unwrap_or(self.last_read)
-    }
-
     /// When the model windows were read, if that is not when the row
     /// was: the reader then knows those numbers are older than the row.
-    fn limits_as_of(&self) -> Option<i64> {
+    pub(super) fn limits_as_of(&self) -> Option<i64> {
         let oldest = self.models.iter().map(|m| m.window.seen).min()?;
-        (oldest != self.collected_at()).then_some(oldest)
+        (oldest != self.last_read).then_some(oldest)
     }
 
     fn to_value(&self) -> Value {
@@ -186,7 +192,8 @@ impl Account {
         let models = self.models.iter().map(model_value).collect();
         let mut row = obj([
             ("name", self.name.as_str().into()),
-            ("email", self.email.as_str().into()),
+            ("profile", super::feed_v1::profile(self)),
+            ("account_id", text(&self.account_id)),
             ("status", self.status().into()),
             ("utilization_5h", util(&self.five_hour)),
             ("utilization_7d", util(&self.seven_day)),
@@ -200,7 +207,7 @@ impl Account {
             row.set("limits_as_of", iso_utc(at).into());
         }
         self.month_into(&mut row);
-        row.set("collected_at", iso_utc(self.collected_at()).into());
+        super::feed_v1::into_row(self, &mut row);
         row
     }
 }
@@ -229,6 +236,7 @@ fn model_value(m: &ModelWindow) -> Value {
         ("window_minutes", m.minutes.into()),
         ("severity", text(&m.window.severity)),
         ("is_active", flag(m.window.is_active)),
+        ("as_of", iso_utc(m.window.seen).into()),
     ])
 }
 
@@ -241,23 +249,26 @@ fn credits_value(c: &Credits) -> Value {
         ("limit", num(c.limit)),
         ("utilization", num(c.utilization)),
         ("disabled_reason", text(&c.disabled_reason)),
-        ("resets_available", Value::Null),
-        ("resets_expire_at", Value::Null),
     ]);
     super::credits::wallet_fields(&mut v, c);
     v
 }
 
-/// The feed file's text.  An account never read and not refused has
-/// nothing to say and gets no row: a row of blanks would read as an
-/// account with all of its allowance left.
+/// The feed file's text: a row for every account that was asked or
+/// read.  One never read has null numbers, status `unknown` and the
+/// collection state that says why.  An account nobody asked and nothing
+/// was read for (a kimi home whose API is not one a token is sent to)
+/// has nothing to say and gets no row.  No row carries an address:
+/// [`super::emails`] keeps those for marspot's own readers.
 pub(super) fn render(accounts: &[Account], now: i64) -> String {
-    let rows = accounts
-        .iter()
-        .filter(|a| a.has_reading() || a.auth_error)
-        .map(Account::to_value)
-        .collect();
-    obj([("generated_at", iso_utc(now).into()), ("accounts", Value::Arr(rows))]).to_json()
+    render_rows(accounts.iter().filter(|a| a.has_reading() || a.auth_error || a.read != ReadState::NotCollected), now)
+}
+
+/// The feed file's text with a row for each of `accounts`.
+pub(super) fn render_rows<'a>(accounts: impl Iterator<Item = &'a Account>, now: i64) -> String {
+    let rows = accounts.map(Account::to_value).collect();
+    let version = super::feed_v1::VERSION;
+    obj([("version", version.into()), ("generated_at", iso_utc(now).into()), ("accounts", Value::Arr(rows))]).to_json()
 }
 
 /// Which of an account's own windows a span of `minutes` is.
@@ -286,215 +297,5 @@ pub(super) fn write_atomic(path: &Path, body: &str) -> std::io::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::feed_load::load;
-    use super::*;
-
-    const NOW: i64 = 1_794_290_114; // 2026-11-10T05:55:14Z
-
-    fn sample() -> Account {
-        let mut fable = Window::new(0.91, Some(1_794_538_799), NOW - 6);
-        fable.severity = Some("critical".into());
-        fable.is_active = Some(false);
-        Account {
-            name: "Claude 1".into(),
-            email: "a@b".into(),
-            tier: "default_claude_max_20x".into(),
-            seven_day: Some(Window::new(0.42, Some(1_794_538_799), NOW - 6)),
-            models: vec![ModelWindow { label: "Fable".into(), minutes: WEEK_MINUTES, window: fable }],
-            credits: Some(Credits {
-                enabled: Some(false),
-                used: Some(0.0),
-                utilization: Some(0.0),
-                disabled_reason: Some("user_disabled".into()),
-                ..Credits::default()
-            }),
-            last_read: NOW - 6,
-            credits_seen: NOW - 6,
-            ..Account::default()
-        }
-    }
-
-    #[test]
-    fn times_are_written_the_way_the_reader_parses_them() {
-        assert_eq!(iso_utc(0), "1970-01-01T00:00:00+00:00");
-        assert_eq!(iso_utc(NOW), "2026-11-10T05:55:14+00:00");
-        assert_eq!(iso_utc(1_709_164_800), "2024-02-29T00:00:00+00:00");
-        for t in [0, NOW, 1_709_164_800, 1_784_423_639] {
-            assert_eq!(marspot::cc_usage::parse_iso_utc(iso_utc(t)), Some(t));
-        }
-    }
-
-    #[test]
-    fn the_written_feed_has_the_schema_keys_in_order() {
-        let body = render(&[sample()], NOW);
-        assert_eq!(
-            body,
-            concat!(
-                r#"{"generated_at":"2026-11-10T05:55:14+00:00","accounts":[{"name":"Claude 1","email":"a@b","#,
-                r#""status":"allowed","utilization_5h":null,"utilization_7d":0.42,"reset_5h":null,"#,
-                r#""reset_7d":1794538799,"model_limits":[{"label":"Fable","utilization":0.91,"#,
-                r#""reset":1794538799,"window_minutes":10080,"severity":"critical","is_active":false}],"#,
-                r#""credits":{"enabled":false,"unlimited":null,"balance":null,"used":0,"limit":null,"#,
-                r#""utilization":0,"disabled_reason":"user_disabled","resets_available":null,"#,
-                r#""resets_expire_at":null,"unit":null,"observed_at":null,"spend":null,"spending":null,"#,
-                r#""spent_24h":null,"rate_per_h":null,"lots":null,"expiry_source":null,"cap":null,"#,
-                r#""unexplained_drops":null},"tier":"default_claude_max_20x","#,
-                r#""collected_at":"2026-11-10T05:55:08+00:00"}]}"#
-            )
-        );
-    }
-
-    #[test]
-    fn the_written_feed_reads_back_through_the_readers_parser() {
-        let mut second = sample();
-        second.name = "Claude 2".into();
-        second.email = "c@d".into();
-        second.tier = "default_claude_max_5x".into();
-        second.five_hour = Some(Window::new(1.0, Some(NOW + 600), NOW - 6));
-        second.models[0].window.seen = NOW - 3_600;
-        let u = marspot::cc_usage::parse(&render(&[sample(), second], NOW)).expect("parses");
-        assert_eq!(u.generated_at, NOW);
-        let a = &u.accounts[0];
-        assert_eq!((a.name.as_str(), a.email.as_str(), a.status.as_str()), ("Claude 1", "a@b", "allowed"));
-        assert_eq!((a.util_5h, a.reset_5h), (None, None), "a missing 5h window is null, which reads as none");
-        assert_eq!((a.util_7d, a.reset_7d), (Some(0.42), Some(1_794_538_799)));
-        assert_eq!(a.model_limits.len(), 1);
-        assert_eq!(a.model_limits[0].label, "Fable");
-        assert_eq!(a.model_limits[0].util, Some(0.91));
-        assert_eq!(a.model_limits[0].reset, Some(1_794_538_799));
-        assert_eq!(a.tier, "default_claude_max_20x");
-        assert_eq!(a.collected_at, NOW - 6);
-        assert_eq!(a.limits_as_of, None, "the model window was read with the row");
-
-        let b = &u.accounts[1];
-        assert_eq!(b.status, "rejected", "a full window refuses the account");
-        assert_eq!((b.util_5h, b.reset_5h), (Some(1.0), Some(NOW + 600)));
-        assert_eq!(b.limits_as_of, Some(NOW - 3_600), "an older model window says how old");
-    }
-
-    #[test]
-    fn a_codex_row_reads_back_through_the_codex_parser() {
-        let a = Account {
-            name: "Codex 1".into(),
-            email: "a@b".into(),
-            tier: "pro".into(),
-            limit_reached: true,
-            seven_day: Some(Window::new(0.5, Some(1_794_427_376), NOW)),
-            last_read: NOW,
-            ..Account::default()
-        };
-        let u = marspot::cc_usage::parse_codex(&render(&[a], NOW)).expect("parses");
-        let row = &u.accounts[0];
-        assert_eq!((row.name.as_str(), row.status.as_str()), ("Codex 1", "rejected"));
-        assert_eq!(row.windows.len(), 1);
-        assert_eq!((row.windows[0].util, row.windows[0].reset), (Some(0.5), Some(1_794_427_376)));
-    }
-
-    #[test]
-    fn a_restart_reloads_the_last_observations_from_the_feed() {
-        let mut stale_models = sample();
-        stale_models.models[0].window.seen = NOW - 3_600;
-        let mut refused = sample();
-        refused.email = "c@d".into();
-        refused.auth_error = true;
-        let mut codex = sample();
-        codex.email = "e@f".into();
-        codex.limit_reached = true;
-        let held = vec![sample(), stale_models, refused, codex];
-        assert_eq!(load(&render(&held, NOW)), held);
-        assert!(load("not json").is_empty());
-    }
-
-    #[test]
-    fn an_account_never_read_has_no_row_unless_it_was_refused() {
-        let unread = Account { name: "Claude 3".into(), email: "x@y".into(), ..Account::default() };
-        assert_eq!(load(&render(std::slice::from_ref(&unread), NOW)), Vec::new());
-        let refused = Account { auth_error: true, ..unread };
-        let u = marspot::cc_usage::parse(&render(&[refused], NOW)).expect("one row");
-        assert_eq!(u.accounts[0].status, "auth_error");
-    }
-
-    #[test]
-    fn a_failed_pass_keeps_the_numbers_and_a_good_one_replaces_them() {
-        let mut a = sample();
-        let before = a.clone();
-        a.expire(NOW + 300);
-        assert_eq!(a, before, "five minutes on, nothing has been read and nothing is dropped");
-
-        let later = NOW + 300;
-        a.absorb(
-            Reading { seven_day: Some(Window::new(0.5, Some(1_794_538_799), later)), ..Reading::default() },
-            later,
-        );
-        assert_eq!(a.seven_day.as_ref().map(|w| (w.util, w.seen)), Some((0.5, later)));
-        assert_eq!(a.models, before.models, "a window the read did not carry stays");
-        assert_eq!(a.credits, before.credits);
-        assert_eq!(a.limits_as_of(), Some(NOW - 6), "and is dated when it was read");
-    }
-
-    #[test]
-    fn a_window_is_dropped_after_a_week_or_once_its_reset_is_behind_it() {
-        let reset = NOW + 3_600;
-        let w = Window::new(0.3, Some(reset), NOW);
-        assert!(!w.expired(reset - 1), "its period is still running");
-        assert!(w.expired(reset), "the period it described has ended");
-        let fresh = Window::new(0.3, Some(NOW - 60), NOW);
-        assert!(!fresh.expired(NOW + PAST_RESET_KEEP_SECS), "just read, whatever its reset says");
-        assert!(fresh.expired(NOW + PAST_RESET_KEEP_SECS + 1));
-        let open = Window::new(0.3, None, NOW);
-        assert!(!open.expired(NOW + KEEP_SECS), "no reset: kept for the week");
-        assert!(open.expired(NOW + KEEP_SECS + 1));
-
-        let mut a = sample();
-        a.five_hour = Some(Window::new(0.2, Some(NOW + 60), NOW - 6));
-        a.expire(NOW + 3_600);
-        assert_eq!(a.five_hour, None);
-        assert!(a.seven_day.is_some() && a.models.len() == 1, "their reset is days away");
-    }
-
-    /// A week dropped because its reset passed is written as `null`,
-    /// read by the panel and the chooser as no reading, and still no
-    /// reading after a restart: at no step a week with nothing used.
-    #[test]
-    fn a_week_with_no_reading_is_null_in_the_feed_and_none_to_every_reader() {
-        let mut a = sample();
-        a.expire(1_794_538_799 + PAST_RESET_KEEP_SECS + 1);
-        assert_eq!(a.seven_day, None, "the number described the week that ended");
-        let body = render(std::slice::from_ref(&a), NOW);
-        assert!(body.contains(r#""utilization_7d":null"#) && body.contains(r#""reset_7d":null"#), "{body}");
-        let row = &marspot::cc_usage::parse(&body).expect("one row").accounts[0];
-        assert_eq!((row.util_7d, row.reset_7d), (None, None));
-        assert_eq!(load(&body)[0].seven_day, None);
-
-        // a week read at nothing used is a reading, and stays one
-        a.absorb(Reading { seven_day: Some(Window::new(0.0, None, NOW)), ..Reading::default() }, NOW);
-        let body = render(std::slice::from_ref(&a), NOW);
-        let row = &marspot::cc_usage::parse(&body).expect("one row").accounts[0];
-        assert_eq!((row.util_7d, row.reset_7d), (Some(0.0), None));
-        assert_eq!(load(&body)[0].seven_day, Some(Window::new(0.0, None, NOW)));
-    }
-
-    #[test]
-    fn the_status_is_auth_error_then_rejected_then_allowed() {
-        let mut a = sample();
-        assert_eq!(a.status(), "allowed");
-        a.models[0].window.util = 1.0;
-        assert_eq!(a.status(), "rejected");
-        a.auth_error = true;
-        assert_eq!(a.status(), "auth_error");
-        let provider_says = Account { limit_reached: true, ..sample() };
-        assert_eq!(provider_says.status(), "rejected");
-    }
-
-    #[test]
-    fn the_feed_is_replaced_whole() {
-        let dir = marspot_term::test_env::TempDir::new("usage-feed-write");
-        let path = dir.join("usage/claude-usage.json");
-        write_atomic(&path, "one").unwrap();
-        write_atomic(&path, "two").unwrap();
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "two");
-        let left: Vec<_> = std::fs::read_dir(dir.join("usage")).unwrap().flatten().map(|e| e.file_name()).collect();
-        assert_eq!(left, ["claude-usage.json"], "no temporary file is left behind");
-    }
-}
+#[path = "feed_tests.rs"]
+mod tests;

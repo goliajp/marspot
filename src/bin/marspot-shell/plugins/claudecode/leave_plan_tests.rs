@@ -21,6 +21,8 @@ fn p1() -> CcAccount {
         model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(0.9), reset: Some(reset) }],
         collected_at: NOW,
         limits_as_of: None,
+        as_of_5h: None,
+        as_of_7d: None,
         tier: "default_claude_max_20x".into(),
     }
 }

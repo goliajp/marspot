@@ -22,3 +22,15 @@ pub(in crate::plugins) fn iso_utc(unix: i64) -> String {
         secs % 60
     )
 }
+
+/// An RFC 3339 time as unix seconds, its offset applied.
+pub(super) fn unix_of(stamp: &str) -> Option<i64> {
+    let utc = marspot::cc_usage::parse_iso_utc(stamp.to_string())?;
+    let zone = stamp.get(19..)?.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
+    let hm = |s: &str| Some(s.get(..2)?.parse::<i64>().ok()? * 3_600 + s.get(3..5)?.parse::<i64>().ok()? * 60);
+    match zone.as_bytes().first() {
+        Some(b'+') => Some(utc - hm(&zone[1..])?),
+        Some(b'-') => Some(utc + hm(&zone[1..])?),
+        _ => Some(utc),
+    }
+}
