@@ -182,6 +182,7 @@ pub(crate) fn refresh(inner: &Inner) {
         }
     }
     crate::helpers::look(inner, &mut t);
+    crate::names::publish(inner, &mut t);
 }
 
 #[cfg(test)]

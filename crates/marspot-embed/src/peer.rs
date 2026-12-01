@@ -9,7 +9,7 @@ use std::io::{BufRead, BufReader};
 
 use marspot_peer::control::{LineRead, MAX_SEND_BYTES};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -149,8 +149,16 @@ pub(crate) fn unregister(peer: &Peer) {
     let _ = std::fs::remove_file(&peer.socket);
 }
 
-fn own_entry(record: &Path) -> Option<marspot_peer::registry::Entry> {
-    marspot_peer::registry::read(record.parent()?, std::process::id() as i32)
+/// The host's own record, as a sender.
+pub(crate) fn host_entry() -> Option<marspot_peer::registry::Entry> {
+    marspot_peer::registry::read(&registry_dir(), std::process::id() as i32)
+}
+
+/// Send `text` from `me` to the pane, session or host named `to`.
+pub(crate) fn send_as(me: &marspot_peer::registry::Entry, to: &str, text: &str) -> Result<(), String> {
+    let entries = marspot_peer::peers::live_entries();
+    let panes = marspot_peer::panes::live(&entries);
+    marspot_peer::peers::send(me, &entries, &panes, to, text, Priority::Next, false).map(drop)
 }
 
 impl Embed {
@@ -159,10 +167,8 @@ impl Embed {
     /// not online while the app is not running.
     pub fn send(&self, to: &str, text: &str) -> Result<(), Error> {
         let fail = |m: String| Error::Io(std::io::Error::other(m));
-        let me = own_entry(&self.peer.record).ok_or_else(|| fail("this host's own record is gone".into()))?;
-        let entries = marspot_peer::peers::live_entries();
-        let panes = marspot_peer::panes::live(&entries);
-        marspot_peer::peers::send(&me, &entries, &panes, to, text, Priority::Next, false).map(drop).map_err(fail)
+        let me = host_entry().ok_or_else(|| fail("this host's own record is gone".into()))?;
+        send_as(&me, to, text).map_err(fail)
     }
 }
 

@@ -31,6 +31,7 @@ mod jobs;
 mod kq;
 mod l3;
 mod meta;
+mod names;
 mod open;
 mod peer;
 mod root;
@@ -106,6 +107,7 @@ impl Embed {
         self.inner.stop.store(true, Ordering::Release);
         self.inner.kq.wake();
         peer::unregister(&self.peer);
+        names::withdraw(&self.inner);
         control::unbind(&self.inner);
         self.inner.jobs.close();
         for t in self.threads.drain(..) {
@@ -128,6 +130,9 @@ impl Embed {
             std::thread::Builder::new().name("embed-watch".into()).spawn(move || watch::run(w)).expect("start embed-watch"),
             std::thread::Builder::new().name("embed-slow".into()).spawn(move || slow::run(s)).expect("start embed-slow"),
         ];
+        // a first look, which also writes the names of the sessions
+        // attached to
+        inner.kq.wake();
         Ok(Embed { inner, threads, peer, _lock: lock })
     }
 }

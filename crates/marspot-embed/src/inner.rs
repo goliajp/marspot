@@ -93,6 +93,8 @@ pub(crate) struct Table {
     pub starting: Vec<(SessionName, bool)>,
     /// helpers waiting for a place, oldest first
     pub queued: VecDeque<crate::helper_queue::Queued>,
+    /// the peerbus names as last written
+    pub names: Option<Vec<marspot_peer::panes::Pane>>,
 }
 
 impl Table {

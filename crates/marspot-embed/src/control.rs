@@ -1,9 +1,13 @@
 //! The host's own `control.sock`: what an agent in a hosted session
 //! reaches when it starts a helper (`marspot-peer helper …`, which reads
-//! `MARSPOT_CONTROL`).  It takes the `helper.*` requests only.  The
-//! caller is told apart by its process: the hosted session whose shell
-//! it runs under is the helper's parent, and the helper's class is at
-//! most that session's.  `embed-control` blocks in `accept`.
+//! `MARSPOT_CONTROL`).  It takes the `helper.*` requests and `pane.send`
+//! of text, which goes to the named recipient's inbox as a message.
+//! The caller is told apart by its process: the hosted session whose
+//! shell it runs under is the helper's parent, the helper's class is at
+//! most that session's, and it sees and stops only its own helpers; a
+//! caller under no hosted session sees only the host's.  A message is
+//! sent as the calling session's agent, else as the host.
+//! `embed-control` blocks in `accept`.
 
 use std::io::{BufReader, Write};
 use std::os::fd::AsRawFd;
@@ -13,7 +17,7 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use marspot_json::{Value, obj};
-use marspot_peer::control::request::{self, HelperStartArgs, HelperStop, Op};
+use marspot_peer::control::request::{self, HelperStartArgs, HelperStop, Input, Op, SendArgs};
 use marspot_peer::control::{ErrorCode, LineRead, Reject, Response};
 
 use crate::helper_types::{EndWhy, HelperSpec, Parent};
@@ -81,10 +85,9 @@ fn reject(code: ErrorCode, m: impl Into<String>) -> Response {
 fn answer(inner: &Inner, caller: Option<SessionId>, op: Op) -> Response {
     match op {
         Op::HelperStart(a) => start(inner, caller, a),
-        Op::HelperList { all } => {
-            let helpers = crate::helpers::list(inner, |_| true)
+        Op::HelperList { .. } => {
+            let helpers = crate::helpers::list(inner, |p| visible(caller, p))
                 .into_iter()
-                .filter(|h| all || caller.is_some_and(|c| h.parent == Parent::Session(c)))
                 .map(|h| {
                     obj([
                         ("name", Value::from(format!("{}.h{}", inner.host.as_str(), h.id.0))),
@@ -97,7 +100,34 @@ fn answer(inner: &Inner, caller: Option<SessionId>, op: Op) -> Response {
             Response::Ok(obj([("helpers", Value::Arr(helpers))]))
         }
         Op::HelperStop(stop) => stop_helpers(inner, caller, stop),
-        _ => reject(ErrorCode::Disabled, "a host's control socket takes the helper requests only"),
+        Op::Send(a) => send(inner, caller, a),
+        _ => reject(ErrorCode::Disabled, "a host's control socket takes the helper requests and pane.send only"),
+    }
+}
+
+/// Whether a caller under `caller` may see a helper under `parent`:
+/// its own session's, or the host's for a caller under none.
+fn visible(caller: Option<SessionId>, parent: Parent) -> bool {
+    match caller {
+        Some(c) => parent == Parent::Session(c),
+        None => parent == Parent::Host,
+    }
+}
+
+fn send(inner: &Inner, caller: Option<SessionId>, a: SendArgs) -> Response {
+    let Input::Text { text, .. } = a.input else {
+        return reject(ErrorCode::BadRequest, "a host's control socket sends text only");
+    };
+    let me = match caller {
+        Some(c) => inner.table().sessions.get(&c.0).and_then(|l| crate::claude::record(&l.meta)),
+        None => crate::peer::host_entry(),
+    };
+    let Some(me) = me else {
+        return reject(ErrorCode::NoSuchPane, "the sender has no inbox to be answered at");
+    };
+    match crate::peer::send_as(&me, &a.target, &text) {
+        Ok(()) => Response::Ok(obj([("to", Value::from(a.target.as_str()))])),
+        Err(e) => reject(ErrorCode::NoSuchPane, e),
     }
 }
 
@@ -142,10 +172,10 @@ fn start(inner: &Inner, caller: Option<SessionId>, a: HelperStartArgs) -> Respon
 
 fn stop_helpers(inner: &Inner, caller: Option<SessionId>, stop: HelperStop) -> Response {
     let prefix = format!("{}.", inner.host.as_str());
-    let ids: Vec<u64> = crate::helpers::list(inner, |_| true)
+    let ids: Vec<u64> = crate::helpers::list(inner, |p| visible(caller, p))
         .into_iter()
         .filter(|h| match &stop {
-            HelperStop::All => caller.is_some_and(|c| h.parent == Parent::Session(c)),
+            HelperStop::All => true,
             HelperStop::Name(n) => n.strip_prefix(&prefix).unwrap_or(n) == format!("h{}", h.id.0),
         })
         .map(|h| h.id.0)
@@ -156,4 +186,19 @@ fn stop_helpers(inner: &Inner, caller: Option<SessionId>, stop: HelperStop) -> R
         .map(|id| Value::from(format!("{prefix}h{id}")))
         .collect();
     Response::Ok(obj([("stopped", Value::Arr(stopped))]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_caller_sees_only_its_own_session_s_helpers_and_none_only_the_host_s() {
+        let (one, two) = (SessionId(1), SessionId(2));
+        assert!(visible(Some(one), Parent::Session(one)));
+        assert!(!visible(Some(one), Parent::Session(two)));
+        assert!(!visible(Some(one), Parent::Host));
+        assert!(visible(None, Parent::Host));
+        assert!(!visible(None, Parent::Session(one)));
+    }
 }
