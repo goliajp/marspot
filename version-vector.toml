@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1205"  # the countdown frames are known on the wire; icon mask frames read from a file of their own
-core    = "0.12.904"  # the shell and core speak countdown frames
+core    = "0.12.905"  # a countdown card over a pane before an unasked account move: c or a click cancels, other keys start it over
 session = "0.11.526"  # the shell and core speak countdown frames

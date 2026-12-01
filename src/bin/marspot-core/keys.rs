@@ -96,7 +96,7 @@ impl CoreApp {
             }
             return;
         }
-        if self.busy_takes_key(wi, &event, pressed) {
+        if self.busy_takes_key(wi, &event, pressed) || self.countdown_takes_key(wi, &event, modifiers) {
             return;
         }
         if pressed {

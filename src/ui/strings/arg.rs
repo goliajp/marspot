@@ -107,6 +107,14 @@ pub enum Arg<'a> {
     StepStartAgent(&'a str),
     /// A busy card that failed: at which step and why.
     BusyFailedAt { step: &'a str, why: &'a str },
+    /// The countdown card: moving to account `to` in `secs` seconds.
+    CountdownHead { secs: u64, to: &'a str },
+    /// The countdown card: account `from` is out.
+    CountdownOut(&'a str),
+    /// The countdown card: account `from` is logged out.
+    CountdownLoggedOut(&'a str),
+    /// The countdown card: account `from` will not last two hours.
+    CountdownShort(&'a str),
     /// An agent login that needs a person: on an account card with
     /// `who` empty, in a notice with the account's name.
     Login { who: &'a str, note: LoginNote },

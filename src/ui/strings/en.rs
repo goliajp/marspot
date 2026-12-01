@@ -270,6 +270,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BusyEndCancelled => "stopped",
         Msg::BusyEndOverBound => "took longer than its limit",
         Msg::BusyEndFailed => "failed",
+        Msg::CountdownCancelHint => "press c or click here to stay",
     }
 }
 
@@ -336,6 +337,10 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::StepStartOn(account) => write!(out, "start on {account}"),
         Arg::StepStartAgent(agent) => write!(out, "start {agent}"),
         Arg::BusyFailedAt { step, why } => write!(out, "failed at “{step}”: {why}"),
+        Arg::CountdownHead { secs, to } => write!(out, "moving to {to} in {secs}s"),
+        Arg::CountdownOut(from) => write!(out, "{from} is out"),
+        Arg::CountdownLoggedOut(from) => write!(out, "{from} is logged out"),
+        Arg::CountdownShort(from) => write!(out, "{from} will not last two hours"),
         Arg::Login { who, note } => super::login::en(out, who, note),
     }
 }

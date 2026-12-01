@@ -71,3 +71,20 @@ pub(super) fn chrome_snapshot_pane_busy_failed() {
 fn chrome_snapshot_pane_busy_failed_2x() {
     density_kit::at_scale(2.0, chrome_snapshot_pane_busy_failed);
 }
+
+/// The countdown before an unasked move, drawn as the busy card is.
+/// Baselines `bench/ui/snapshots/chrome_pane_countdown{,.2x}.png`.
+#[test]
+pub(super) fn chrome_snapshot_pane_countdown() {
+    use crate::shell_proto::PaneCountdown;
+    use crate::ui::components::pane_countdown::countdown_text;
+    let c = PaneCountdown { started_ms: 1_000_000, secs: 5, latest_ms: 1_060_000, row: "A1".into(), from: "P6".into(), to: "P9".into() };
+    let text = countdown_text(&c, c.started_ms, 1_001_200);
+    let panes = [PaneSpec { notice: Some(text), busy: true, ..pane("devops", "", SessionState::Idle) }, pane("smix", "", SessionState::Active)];
+    snapshot("chrome_pane_countdown", (1200, 640), (2, 1), &panes, 0, |_, _, _| {});
+}
+
+#[test]
+fn chrome_snapshot_pane_countdown_2x() {
+    density_kit::at_scale(2.0, chrome_snapshot_pane_countdown);
+}

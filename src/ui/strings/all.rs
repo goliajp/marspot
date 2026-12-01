@@ -229,4 +229,5 @@ pub const ALL: &[Msg] = &[
     Msg::BusyEndCancelled,
     Msg::BusyEndOverBound,
     Msg::BusyEndFailed,
+    Msg::CountdownCancelHint,
 ];
