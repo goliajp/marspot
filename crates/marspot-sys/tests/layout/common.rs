@@ -150,6 +150,7 @@ same_fns!(fns_common:
     getpid: fn() -> pid_t;
     getppid: fn() -> pid_t;
     getuid: fn() -> uid_t;
+    geteuid: fn() -> uid_t;
     kill: fn(pid_t, c_int) -> c_int;
     killpg: fn(pid_t, c_int) -> c_int;
     waitpid: fn(pid_t, *mut c_int, c_int) -> pid_t;

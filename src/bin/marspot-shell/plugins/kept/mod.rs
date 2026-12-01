@@ -102,8 +102,8 @@ pub struct KeptPlugin {
     /// When each kept pane was first seen with no session process.
     dead: HashMap<u64, Instant>,
     pace: Pace,
-    /// A start's line is being made on the keeper's thread.
-    building: bool,
+    /// The pane whose start line is being made on the keeper's thread.
+    building: Option<u64>,
     capped_said: bool,
     /// When the next tick has something to do; None: not until an event.
     next: Option<Instant>,
@@ -127,7 +127,7 @@ impl Default for KeptPlugin {
             gone: HashMap::new(),
             dead: HashMap::new(),
             pace: Pace::default(),
-            building: false,
+            building: None,
             capped_said: false,
             next: None,
         }
@@ -151,7 +151,7 @@ impl KeptPlugin {
     /// there is nothing more to do until the panes change.
     fn start(&mut self, host: &dyn PluginHost, obs: &Observation, k: &Kept, sid: u64, seen: &Seen) -> Option<Instant> {
         // one start at a time: the next waits for this one's knock
-        if self.started.contains(&sid) || self.building {
+        if self.started.contains(&sid) || self.building.is_some() {
             return None;
         }
         match self.pace.may_start() {
@@ -175,7 +175,7 @@ impl KeptPlugin {
         self.started.insert(sid);
         // its line is made on the keeper's thread, which knocks when it is
         self.io.as_ref()?.build(sid, k, shell);
-        self.building = true;
+        self.building = Some(sid);
         None
     }
 }
@@ -208,15 +208,25 @@ impl Plugin for KeptPlugin {
         let io = Io::start(host.state_dir()?)?;
         io.reread(true);
         self.io = Some(io);
+        self.forget_build();
         Ok(())
     }
 
     fn stop(&mut self, _host: &dyn PluginHost) {
         self.io = None;
+        self.forget_build();
     }
 }
 
 impl KeptPlugin {
+    /// A start whose line was being made on a keeper's thread that is
+    /// gone never comes back: its pane may be started again.
+    fn forget_build(&mut self) {
+        if let Some(sid) = self.building.take() {
+            self.started.remove(&sid);
+        }
+    }
+
     /// A tick: what the keeper's thread found, then one pass.
     fn look(&mut self, host: &dyn PluginHost, obs: &Observation) {
         let Some(io) = &self.io else { return };
@@ -279,3 +289,6 @@ mod bind_tests;
 
 #[cfg(test)]
 mod l3_tests;
+
+#[cfg(test)]
+mod stop_tests;

@@ -4,6 +4,20 @@
 //! through files and one lock, so whichever of them runs, alone or
 //! together, picks the same way.
 //!
+//! The directory is `~/Library/Application Support/marspot-accounts`, or
+//! `MARSPOT_ACCOUNTS_DIR` when set.  Whichever process first needs it
+//! makes it (`Dir::create`): the app on its first allocation scan, lease
+//! write or pick, and a host through the embed library once that is wired
+//! to this crate.  The directories are made mode 0700 and every file this
+//! crate writes is 0600, since the leases and readings say which accounts
+//! the person has and how much of each is used.  A directory, lock file
+//! or day's facts log that already exists with another mode (an older
+//! build, another umask) is set to 0700 or 0600 when this user owns it;
+//! a directory another user owns keeps its mode, and when group or
+//! others can reach it a warning goes to the process's log.
+//!
+//! Layout:
+//!
 //! - `pick.lock`: an account is picked under an exclusive `flock` on it,
 //!   waited for at most five seconds.
 //! - `leases/*.lease`: one file per placement, written to a temporary
@@ -18,7 +32,7 @@
 //! - `facts/<agent>-<day>.log`: placements and refusals, appended per
 //!   day under the caps of a day's log.
 //! - `hosts.toml`: the highest permission class each host may run at;
-//!   written by the host's side, only read here.
+//!   written by the host's side, never by marspot, only read here.
 //!
 //! Leases and readings are derivations, rebuilt from the sessions that
 //! hold them and the next poll; the facts are only ever appended.

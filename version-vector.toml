@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1133"  # a run woken between two ticks takes a new stretch of the lock with its own bound
+shell   = "0.7.1140"  # a run woken between two ticks takes a new stretch of the lock with its own bound
 core    = "0.12.867"  # the busy lock tests: a failure card goes on the next key into a real pane
 session = "0.11.519"  # marspot-term lists the accounts directory override as ambient (not used by session)
