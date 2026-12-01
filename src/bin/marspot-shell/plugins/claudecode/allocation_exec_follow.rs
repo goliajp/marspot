@@ -6,7 +6,9 @@
 //! `RESUME_S` after a delivered notice; the rollback conditions read the
 //! start and the notice.  An order not started within `ORDER_S` was
 //! declined: a session told of it is told to carry on and the plan pins
-//! the pane.
+//! the pane.  While the main thread counts down before an order
+//! (`counting`) the order is not declined, and each scan hands it over
+//! again so the pass that sees the count run out still has it.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -16,7 +18,7 @@ use marspot_agent::sched::level2::exec_gate::{Done, RESUME_S};
 
 use super::super::allocation_inputs::Snapshot;
 use super::super::allocation_more::Hold;
-use super::{CAP, DAY_S, Exec};
+use super::{CAP, DAY_S, Exec, Pending};
 
 /// An order the main thread has not started in this long was declined.
 const ORDER_S: i64 = 60;
@@ -42,11 +44,27 @@ fn take_started() -> Vec<Started> {
     std::mem::take(&mut *STARTED.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
 }
 
+static COUNTING: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+/// The main thread counts down before the switch of `sid` it was ordered.
+pub(in crate::plugins::claudecode) fn counting(sid: u64) {
+    let mut v = COUNTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if v.len() < CAP && !v.contains(&sid) {
+        v.push(sid);
+    }
+}
+
+pub(in crate::plugins::claudecode) fn take_counting() -> Vec<u64> {
+    std::mem::take(&mut *COUNTING.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+}
+
 impl Exec {
-    /// Orders the main thread started, landed or declined.
-    pub(super) fn follow_pending(&mut self, a: &mut super::super::allocation_adapter::Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, log: &mut Vec<(&'static str, String)>) {
+    /// Orders the main thread started, landed or declined; the panes it
+    /// counts down over, whose orders wait on.
+    pub(super) fn follow_pending(&mut self, a: &mut super::super::allocation_adapter::Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, log: &mut Vec<(&'static str, String)>) -> Vec<u64> {
         let now = snap.now;
         let reports = take_started();
+        let counting = take_counting();
         let max = self.max();
         for (o, r) in std::mem::take(&mut self.landing) {
             let landed = snap.panes.iter().any(|p| p.sid == o.sid && p.profile == o.to);
@@ -67,6 +85,8 @@ impl Exec {
                         self.landing.push((x.order, *r));
                     }
                 }
+                // the declining minute runs from the last count seen
+                None if counting.contains(&x.order.sid) => self.pending.push(Pending { at: now, ..x }),
                 None if now - x.at > ORDER_S && super::handed::untell(x.order.sid) => {
                     if x.order.noticed_at.is_some() {
                         self.tell_carry_on(a, x.order.sid, (x.order.from, x.order.to), holds, snap, "declined", true, log);
@@ -79,6 +99,14 @@ impl Exec {
         }
         self.done.retain(|d| now - d.at < 7 * DAY_S);
         self.notices.retain(|n| now - n.0 < DAY_S);
+        counting
+    }
+
+    /// The orders whose count the main thread was running at the last
+    /// pass, handed over again unless this scan ordered them already.
+    pub(super) fn recount(&self, counting: &[u64], orders: &mut Vec<super::Order>) {
+        let again: Vec<super::Order> = self.pending.iter().filter(|x| counting.contains(&x.order.sid) && orders.iter().all(|o| o.sid != x.order.sid)).map(|x| x.order).collect();
+        orders.extend(again);
     }
 
     fn land(&mut self, sid: u64, r: &Started, resumed_at: Option<i64>, noticed_at: Option<i64>, max: marspot_agent::sched::level2::ladder::Step) {

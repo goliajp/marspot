@@ -651,6 +651,12 @@ pub enum MsgType {
     PaneBusy = 156,
     /// L1 → L2: marspot no longer drives it; see `pane_busy`.
     PaneFree = 157,
+    /// L1 → L2 a countdown over a pane, and its end; L2 → L1 its cancel
+    /// and that it is shown.  See `pane_countdown`.
+    PaneCountdown = 158,
+    PaneCountdownEnd = 159,
+    CountdownCancel = 160,
+    CountdownShown = 161,
     // ── error (200..=255) ──
     Error = 200,
 }
@@ -770,6 +776,10 @@ impl MsgType {
             155 => MsgType::PaneKept,
             156 => MsgType::PaneBusy,
             157 => MsgType::PaneFree,
+            158 => MsgType::PaneCountdown,
+            159 => MsgType::PaneCountdownEnd,
+            160 => MsgType::CountdownCancel,
+            161 => MsgType::CountdownShown,
             200 => MsgType::Error,
             _ => return None,
         })
@@ -814,6 +824,10 @@ mod pane_session;
 pub use pane_session::*;
 mod pane_busy;
 pub use pane_busy::*;
+mod pane_countdown;
+pub use pane_countdown::*;
+mod icon_mask;
+pub use icon_mask::*;
 mod pointer;
 pub use pointer::{PointerInput, PointerKind, decode_pane_pointer_input, encode_pane_pointer_input};
 
@@ -1065,48 +1079,6 @@ pub fn decode_surface_attach_window(
 /// the default rect and does NOT apply the crash-loop / generation
 /// gates that guard automatic restores.
 pub const WINDOW_OPEN_USER: u32 = u32::MAX;
-
-pub fn encode_icon_mask_wanted(symbol: u16, point_px: u16) -> Vec<u8> {
-    let mut v = Vec::with_capacity(4);
-    v.extend_from_slice(&symbol.to_le_bytes());
-    v.extend_from_slice(&point_px.to_le_bytes());
-    v
-}
-
-pub fn decode_icon_mask_wanted(payload: &[u8]) -> io::Result<(u16, u16)> {
-    if payload.len() < 4 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "ICON_MASK_WANTED payload < 4 bytes"));
-    }
-    Ok((u16::from_le_bytes([payload[0], payload[1]]), u16::from_le_bytes([payload[2], payload[3]])))
-}
-
-pub fn encode_icon_mask(symbol: u16, point_px: u16, side: u16, mask: &[u8]) -> Vec<u8> {
-    let mut v = Vec::with_capacity(6 + mask.len());
-    v.extend_from_slice(&symbol.to_le_bytes());
-    v.extend_from_slice(&point_px.to_le_bytes());
-    v.extend_from_slice(&side.to_le_bytes());
-    v.extend_from_slice(mask);
-    v
-}
-
-/// `(symbol, point_px, side, mask)`; the mask must be exactly
-/// `side * side` bytes.
-pub fn decode_icon_mask(payload: &[u8]) -> io::Result<(u16, u16, u16, Vec<u8>)> {
-    if payload.len() < 6 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "ICON_MASK payload < 6 bytes"));
-    }
-    let side = u16::from_le_bytes([payload[4], payload[5]]);
-    let mask = &payload[6..];
-    if mask.len() != side as usize * side as usize {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "ICON_MASK mask is not side * side bytes"));
-    }
-    Ok((
-        u16::from_le_bytes([payload[0], payload[1]]),
-        u16::from_le_bytes([payload[2], payload[3]]),
-        side,
-        mask.to_vec(),
-    ))
-}
 
 pub fn encode_window_open_request(frame_index: u32) -> Vec<u8> {
     frame_index.to_le_bytes().to_vec()

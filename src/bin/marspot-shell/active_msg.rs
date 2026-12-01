@@ -177,6 +177,8 @@ impl ShellApp {
                     .dispatch_pane_focused(&self.plugin_host, sid);
             }
             ShellInbox::ModelConfirmed(sid) => plugins::claudecode::model_guard::confirmed(sid),
+            ShellInbox::CountdownCancel(sid, by) => plugins::pty_op::busy::countdown::cancelled(sid, by),
+            ShellInbox::CountdownShown(sid, at) => plugins::pty_op::busy::countdown::shown(sid, at),
             ShellInbox::PaneSessionUserEscape(sid) => {
                 self.end_pane_session(sid, plugins::EndReason::UserEscape);
             }

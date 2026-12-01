@@ -251,6 +251,9 @@ fn text(m: Msg) -> &'static str {
         Msg::BusyEndCancelled => "已中止",
         Msg::BusyEndOverBound => "超过了时限",
         Msg::BusyEndFailed => "失败",
+        Msg::CountdownCancelHint => "按 c 或点这张卡片取消",
+        Msg::SwitchStopped => "自动切换已停",
+        Msg::CountdownTooLate => "切换已经开始了",
     }
 }
 
@@ -309,6 +312,10 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::StepStartOn(account) => write!(out, "用 {account} 启动"),
         Arg::StepStartAgent(agent) => write!(out, "启动 {agent}"),
         Arg::BusyFailedAt { step, why } => write!(out, "在「{step}」失败：{why}"),
+        Arg::CountdownHead { secs, to } => write!(out, "{secs} 秒后切到 {to}"),
+        Arg::CountdownOut(from) => write!(out, "{from} 用完了"),
+        Arg::CountdownLoggedOut(from) => write!(out, "{from} 登录失效"),
+        Arg::CountdownShort(from) => write!(out, "{from} 撑不过两小时"),
         Arg::Login { who, note } => super::login::zh_hans(out, who, note),
     }
 }

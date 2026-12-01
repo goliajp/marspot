@@ -264,6 +264,9 @@ fn text(m: Msg) -> &'static str {
         Msg::BusyEndCancelled => "中止",
         Msg::BusyEndOverBound => "制限時間を超えた",
         Msg::BusyEndFailed => "失敗",
+        Msg::CountdownCancelHint => "cキーかこのカードのクリックで取り消し",
+        Msg::SwitchStopped => "自動切替を停止",
+        Msg::CountdownTooLate => "切替は既に始まっていた",
     }
 }
 
@@ -327,6 +330,10 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::StepStartOn(account) => write!(out, "{account}で起動"),
         Arg::StepStartAgent(agent) => write!(out, "{agent}を起動"),
         Arg::BusyFailedAt { step, why } => write!(out, "「{step}」で失敗：{why}"),
+        Arg::CountdownHead { secs, to } => write!(out, "{secs}秒後に{to}へ切り替えます"),
+        Arg::CountdownOut(from) => write!(out, "{from}が上限に達しました"),
+        Arg::CountdownLoggedOut(from) => write!(out, "{from}のログインが切れました"),
+        Arg::CountdownShort(from) => write!(out, "{from}は2時間もちません"),
         Arg::Login { who, note } => super::login::ja(out, who, note),
     }
 }

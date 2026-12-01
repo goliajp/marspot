@@ -313,6 +313,9 @@ pub enum Msg {
     BusyEndCancelled,
     BusyEndOverBound,
     BusyEndFailed,
+    CountdownCancelHint,
+    SwitchStopped,
+    CountdownTooLate,
 }
 
 /// One language: the fixed sentences and the ones built around a value.

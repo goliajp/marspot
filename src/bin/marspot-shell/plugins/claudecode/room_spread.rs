@@ -23,6 +23,11 @@ use marspot_agent::sched::drive::gate::order_veto;
 use marspot_agent::sched::level2::exec::NOTICE_S;
 use marspot_agent::sched::level2::value::{DWELL_H, Valued};
 
+use super::super::countdown_glue::Gate;
+
+/// The countdown's seconds, on the notice's clock.
+const COUNT_S: u64 = super::super::countdown::SECS as u64;
+
 /// A pane the sweep left where it is, with what moving it needs.
 pub(in super::super) struct Candidate {
     pub sid: u64,
@@ -63,6 +68,9 @@ impl ClaudecodePlugin {
         let now = rooms::unix_now();
         for v in view.spread.iter().filter(|v| v.value > 0.0) {
             let Some(c) = cands.iter().find(|c| c.sid == v.sid && c.meta.profile_num == v.from) else { continue };
+            if self.countdown_blocked(host, c.sid, marspot_agent::switch::rules::Row::A7) {
+                continue;
+            }
             let status = host.pane_status(c.sid).ok().flatten();
             let since = self.rebalanced.get(&c.sid).map(|(at, _)| at.elapsed());
             let pane = self.resting(status.as_ref(), c.sid, &c.meta, result, false, since);
@@ -105,7 +113,14 @@ impl ClaudecodePlugin {
         let Some(v) = view.spread.iter().find(|v| v.sid == sid && v.to == to && v.value > 0.0).copied() else {
             return self.spread_call_off(host, "it is no longer worth making");
         };
-        if at.elapsed().as_secs() < NOTICE_S as u64 {
+        let row = marspot_agent::switch::rules::Row::A7;
+        let from = c.meta.profile_num;
+        let elapsed = at.elapsed().as_secs();
+        if elapsed < NOTICE_S as u64 {
+            // the count over the pane starts in the notice's last seconds
+            if elapsed + COUNT_S >= NOTICE_S as u64 && self.counted_down(host, sid, row, (from, to), false) == Gate::Off {
+                self.spread_call_off(host, "cancelled");
+            }
             return;
         }
         let status = host.pane_status(sid).ok().flatten();
@@ -114,8 +129,12 @@ impl ClaudecodePlugin {
         if let Some(veto) = order_veto(&pane, refused).or((self.day_left.fleet == 0).then_some(rebalance::Veto::DayFull)) {
             return self.spread_call_off(host, veto.phrase());
         }
+        match self.counted_down(host, sid, row, (from, to), true) {
+            Gate::Go => {}
+            Gate::Wait => return,
+            Gate::Off => return self.spread_call_off(host, "cancelled"),
+        }
         self.leave.spread_told = None;
-        let from = c.meta.profile_num;
         let word = say::after_switch(from, to);
         if !self.start_profile_cycle_to(host, sid, c.meta.clone(), to, Some(word), c.choice.clone(), marspot::shell_proto::BusyWhy::AccountMoved) {
             return;

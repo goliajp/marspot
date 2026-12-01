@@ -67,6 +67,10 @@ pub(crate) enum ShellInbox {
     IconMaskWanted(u16, u16),
     /// The keyboard confirmed a `/model` in this pane, and it was sent.
     ModelConfirmed(u64),
+    /// The person cancelled the countdown over this pane.
+    CountdownCancel(u64, marspot::shell_proto::CancelBy),
+    /// The core drew the countdown over this pane that started then.
+    CountdownShown(u64, u64),
 }
 
 pub(crate) mod pane_wakes;
@@ -151,6 +155,12 @@ pub(crate) fn control_reader_loop(mut stream: UnixStream, tx: Sender<ShellInbox>
                     MsgType::ModelConfirmed => {
                         marspot::shell_proto::decode_model_confirmed(&frame.payload).ok().map(ShellInbox::ModelConfirmed)
                     }
+                    MsgType::CountdownCancel => marspot::shell_proto::decode_countdown_cancel(&frame.payload)
+                        .ok()
+                        .map(|(sid, by)| ShellInbox::CountdownCancel(sid, by)),
+                    MsgType::CountdownShown => marspot::shell_proto::decode_countdown_shown(&frame.payload)
+                        .ok()
+                        .map(|(sid, at)| ShellInbox::CountdownShown(sid, at)),
                     // kept where the supervisor reads it, not queued:
                     // a pane that prints reports every second
                     MsgType::PaneAwake => {

@@ -14,6 +14,8 @@ use super::*;
 mod close_ask;
 #[path = "pane_busy.rs"]
 pub(super) mod pane_busy;
+#[path = "pane_countdown.rs"]
+pub(super) mod pane_countdown;
 
 /// How long the shell's notice stays up.
 pub(super) const SHOWN_FOR: Duration = Duration::from_secs(12);
@@ -36,6 +38,8 @@ pub(super) struct Notices {
     pub(super) close: Option<close_ask::CloseAsk>,
     /// Panes marspot drives, and the failures still shown over them.
     pub(super) busy: pane_busy::Busies,
+    /// Countdowns before an unasked account move.
+    pub(super) countdown: pane_countdown::Countdowns,
 }
 
 impl Notices {
@@ -95,6 +99,7 @@ impl CoreApp {
         self.install_ask_tick();
         self.close_ask_tick();
         self.busy_tick();
+        self.countdown_tick();
         if self.notices.expire(Instant::now()) {
             lx_event!("NOTICE_GONE", "the shell's notice came down");
             self.windows.iter_mut().for_each(|w| w.needs_render = true);

@@ -163,7 +163,8 @@ pub(super) fn decide(told: Option<i64>, now: i64, typed_at: Option<i64>) -> Woul
 pub(super) fn notice_body(from: u8, to: u8) -> String {
     format!(
         "marspot：账号 P{from} 拒绝了这个会话，这个窗格将在 {NOTICE_S} 秒后切换到账号 P{to}。\
-         切换会结束正在进行的回合、后台任务和后台子代理。对话会在新账号上接着进行，切换后 marspot 会通知你继续。这条消息不用回复。"
+         切换会结束正在进行的回合、后台任务和后台子代理。对话会在新账号上接着进行，切换后 marspot 会通知你继续。\
+         到时窗格里会倒数 5 秒，人可以按 c 取消。这条消息不用回复。"
     )
 }
 

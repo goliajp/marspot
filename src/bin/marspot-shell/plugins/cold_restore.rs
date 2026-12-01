@@ -66,6 +66,12 @@ pub(crate) fn hub_last_typed(sid: u64) -> Option<i64> {
     at.duration_since(SystemTime::UNIX_EPOCH).ok().map(|d| d.as_secs() as i64)
 }
 
+/// [`hub_last_typed`] in unix milliseconds.
+pub(crate) fn hub_last_typed_ms(sid: u64) -> Option<u64> {
+    let at = crate::pane_control::hub()?.last_typed(sid)?;
+    at.duration_since(SystemTime::UNIX_EPOCH).ok().map(|d| d.as_millis() as u64)
+}
+
 /// A pane's row: which pane, and the shell its agent last ran under.
 pub(crate) trait ColdRow {
     fn sid(&self) -> u64;

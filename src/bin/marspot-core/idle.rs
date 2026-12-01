@@ -140,6 +140,7 @@ impl super::CoreApp {
         wait = sooner(wait, self.strips_wait(now));
         wait = sooner(wait, self.notices.wait(now));
         wait = sooner(wait, self.busy_wait());
+        wait = sooner(wait, self.countdown_wait());
         // the dev seams act on a clock of their own; none is set in the
         // installed app
         if self.dev_close_panes > 0 {

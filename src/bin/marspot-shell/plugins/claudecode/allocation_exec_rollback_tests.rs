@@ -250,3 +250,24 @@ fn allocation_exec_a_pane_placed_by_hand_after_its_notice_hears_to_carry_on_and_
     assert_eq!((x.ladder.step, x.ladder.rolled), (Step::C, None), "answered: {log:?}");
     let _ = fs::remove_dir_all(&r);
 }
+
+/// While the main thread counts down before the order it is handed over
+/// on every scan and not declined, past the minute; once the count
+/// stops it is no longer handed over and is declined a minute later.
+#[test]
+fn allocation_exec_an_order_counted_down_is_handed_over_again_until_the_count_stops() {
+    let (r, mut a, mut x, mut log) = ordered("counting");
+    let mut t = NOW + NOTICE_S;
+    for _ in 0..4 {
+        counting(441);
+        t += 30;
+        let o = scan(&mut x, &mut a, &snap(t, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+        assert_eq!(o.iter().map(|o| (o.sid, o.from, o.to)).collect::<Vec<_>>(), vec![(441, 3, 7)], "{log:?}");
+    }
+    assert!(!log.iter().any(|(t, _)| *t == "sched.switch.declined"), "{log:?}");
+    t += 30;
+    assert!(scan(&mut x, &mut a, &snap(t, &[(441, 3, true)]), &quiet(false), &[], &mut log).is_empty(), "no count: not again");
+    scan(&mut x, &mut a, &snap(t + 61, &[(441, 3, true)]), &quiet(false), &[], &mut log);
+    assert!(log.iter().any(|(t, l)| *t == "sched.switch.declined" && l.starts_with("sid=441")), "{log:?}");
+    let _ = fs::remove_dir_all(&r);
+}

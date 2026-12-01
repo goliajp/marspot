@@ -246,3 +246,30 @@ fn heads_up_and_the_short_line_wait_for_four_hours_before_counting_an_account_re
     assert!(!plugin.heads_up.contains_key(&251), "recovered: told again next time");
     assert_eq!(over(&host), 1, "{:?}", host.logged.lock().unwrap());
 }
+
+/// A4: leaving a short account is judged again on each fresh scan, and
+/// made on the one that sees its count run out.
+#[test]
+fn countdown_leaving_a_short_account_counts_down_across_fresh_scans() {
+    super::super::countdown::count_in_this_test();
+    rebalance_mode(marspot::settings::Rebalance::Off);
+    let home = quota_home("lvcd");
+    feed(&home, "lvcd", 0.91);
+    let host = FakeHost::new(home.join("state"));
+    let panes = [(261, 900.0, false), (262, 100.0, false)];
+    let fresh = |host: &FakeHost| {
+        let (_, mut result) = panes_on_p1(&home, "lvcd", host, &panes);
+        p1_trend(&mut result, "lvcd");
+        result
+    };
+    let (mut plugin, _) = panes_on_p1(&home, "lvcd", &host, &panes);
+    for _ in 0..2 {
+        sweep(&mut plugin, &host, &mut fresh(&host));
+        assert!(moved(&host).is_empty(), "the count runs first");
+    }
+    let shown = super::countdowns::said(&host, "svc.switch.countdown.shown");
+    assert!(shown.len() == 1 && shown[0].starts_with("sid=261 row=A4 "), "{shown:?}");
+    super::countdowns::age(&mut plugin, 261, 5_000);
+    sweep(&mut plugin, &host, &mut fresh(&host));
+    assert_eq!(moved(&host), vec![261]);
+}

@@ -173,6 +173,8 @@ impl CoreApp {
             MsgType::PaneKept => self.kept_marked(&f.payload),
             MsgType::PaneBusy => self.pane_busy_frame(&f.payload),
             MsgType::PaneFree => self.pane_free_frame(&f.payload),
+            MsgType::PaneCountdown => self.pane_countdown_frame(&f.payload),
+            MsgType::PaneCountdownEnd => self.pane_countdown_end_frame(&f.payload),
             _ => return None,
         })
     }
@@ -184,6 +186,8 @@ impl CoreApp {
             return Route::Unanswerable;
         };
         let (verb, step, bound) = (busy.verb as u32, busy.current as u32, busy.bound_ms);
+        // a lock replaces a countdown: the shell judges the move again after it
+        self.notices.countdown.forget(sid);
         if self.notices.busy.busy(sid, busy, Now::get()) {
             lx_event!("PANE_BUSY", "marspot drives the pane; its input is dropped", session = sid, verb = verb, step = step, bound_ms = bound);
             self.busy_render_all();

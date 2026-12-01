@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use marspot_agent::switch::rules::{self, PersonState, Row, Verdict};
+use marspot_agent::switch::rules::{self, Col, PersonState, Row, Verdict};
 
 use super::allocation_events::Event;
 use super::manual_pick::By;
@@ -43,13 +43,16 @@ pub(super) struct State {
     /// Panes held by P1 and by P2, as last said.
     protected: Option<(usize, usize)>,
     pub(super) logins: super::login_flow::Logins,
+    /// Countdowns before automatic moves, and retries after cancels.
+    pub(super) counts: super::countdown::Counts,
 }
 
 impl State {
     pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
         self.said.retain(|(sid, _), _| live(*sid));
         self.cycled.retain(|sid, _| live(*sid));
-        self.logins.retain(live);
+        self.logins.retain(&live);
+        self.counts.retain(live);
     }
 
     /// marspot started moving pane `sid` off claude `from`.
@@ -126,6 +129,7 @@ impl ClaudecodePlugin {
     /// announced for the pane is called off.
     pub(super) fn started_by_hand(&mut self, host: &dyn PluginHost, sid: u64, id: pidtree::ProcId, at: i64, profile: u8, source: &str) {
         self.picks.note_hand(sid, at, Some(profile), id);
+        self.countdown_person(host, sid, STARTED);
         self.fable_need.forget(sid);
         if let (Some(t), Some(meta)) = (self.stranded.get_mut(&sid), self.last_meta.get(&sid)) {
             super::switching::refused_timed::call_off(host, t, sid, meta, STARTED);
@@ -186,6 +190,9 @@ impl ClaudecodePlugin {
             };
             let hold = matches!(v, Verdict::Hold { .. });
             all &= hold;
+            if hold && self.rules.counts.running.get(&sid).is_some_and(|r| r.row == row) {
+                self.countdown_withdraw(host, sid, if col == Col::P5 { "locked" } else { "protected" });
+            }
             let key = format!("{} {}", col.id(), v.word());
             let prev = self.rules.said.get(&(sid, row));
             if prev == Some(&key) || (!hold && prev.is_none() && !say_moves) {
@@ -209,11 +216,7 @@ impl ClaudecodePlugin {
     /// it holds: row A8 for a helper, A2 for a lost login, else A1.
     /// A pane that would move is first looked at for a login screen.
     pub(super) fn refused_held(&mut self, host: &dyn PluginHost, sid: u64, meta: &BindMeta, result: &ScanResult, p: &mut PersonState) -> bool {
-        let row = match () {
-            _ if result.helpers.is_helper(sid) => Row::A8,
-            _ if meta.refused_at.as_ref().is_some_and(|r| r.logged_out) => Row::A2,
-            _ => Row::A1,
-        };
+        let row = refused_row(sid, meta, result);
         self.login_on_screen(host, sid, meta.profile_num, &[row], p);
         self.held(host, sid, meta.profile_num, &[row], p, true)
     }
@@ -229,5 +232,15 @@ impl ClaudecodePlugin {
         };
         let p = PersonState { picked, ..Default::default() };
         self.held(host, sid, profile, &[Row::A9], &p, true)
+    }
+}
+
+/// The row that moves pane `sid` off an account that cannot take it:
+/// A8 for a helper, A2 for a lost login, else A1.
+pub(super) fn refused_row(sid: u64, meta: &BindMeta, result: &ScanResult) -> Row {
+    match () {
+        _ if result.helpers.is_helper(sid) => Row::A8,
+        _ if meta.refused_at.as_ref().is_some_and(|r| r.logged_out) => Row::A2,
+        _ => Row::A1,
     }
 }

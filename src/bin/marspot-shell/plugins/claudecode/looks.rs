@@ -90,7 +90,16 @@ impl ClaudecodePlugin {
             // empty map, and this is what tells it to merge the hard
             // wraps a fixed-width TUI puts in the middle of a path.
             let _ = host.set_pane_agent_tui(*sh_sid, true);
-            if let Err(e) = host.set_pane_badge(*sh_sid, cc_sid) {
+            // automatic moves stopped after the person cancelled them again
+            // and again, or a cancel came after the move had started
+            let now_ms = crate::plugins::pty_op::busy::now_ms(std::time::SystemTime::now());
+            let note = match (self.rules.counts.stopped(*sh_sid), self.rules.counts.late.showing(*sh_sid, now_ms)) {
+                (true, _) => Some(marspot::ui::strings::Msg::SwitchStopped),
+                (false, true) => Some(marspot::ui::strings::Msg::CountdownTooLate),
+                (false, false) => None,
+            };
+            let badge = note.map_or_else(|| cc_sid.clone(), |m| format!("{cc_sid} · {}", marspot::ui::strings::t(m)));
+            if let Err(e) = host.set_pane_badge(*sh_sid, &badge) {
                 host.log(LogLevel::Warn, "pane_badge.set_failed", &format!("{e}"));
             }
             // Title 只用 project basename — profile 已经在 badge 里

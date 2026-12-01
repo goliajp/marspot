@@ -231,6 +231,7 @@ impl ClaudecodePlugin {
     /// the refusal path or by the planner's executor, is called off.
     pub(super) fn picked_by_hand(&mut self, host: &dyn PluginHost, sid: u64, at: i64, profile: Option<u8>) {
         self.picks.note(sid, at, profile);
+        self.countdown_person(host, sid, "picked");
         let unmarked = self.fable_need.forget(sid);
         if let (Some(t), Some(meta)) = (self.stranded.get_mut(&sid), self.last_meta.get(&sid)) {
             super::switching::refused_timed::call_off(host, t, sid, meta, "picked");

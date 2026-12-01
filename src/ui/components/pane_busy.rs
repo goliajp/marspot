@@ -29,7 +29,7 @@ pub const MAX_LINES: usize = 14;
 /// text stays one string.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
-enum Role {
+pub(super) enum Role {
     Head = 1,
     Failed = 2,
     Detail = 3,
@@ -114,7 +114,7 @@ fn step(kind: BusyStepKind, arg: &str, home: &str) -> String {
     }
 }
 
-fn line(out: &mut String, role: Role, text: &str) {
+pub(super) fn line(out: &mut String, role: Role, text: &str) {
     if !out.is_empty() {
         out.push('\n');
     }
