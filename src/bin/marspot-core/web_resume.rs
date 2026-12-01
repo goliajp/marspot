@@ -48,7 +48,7 @@ pub(crate) fn any_resumed() -> bool {
 
 impl CoreApp {
     /// Open the restored web panes whose windows are laid out.
-    pub(super) fn open_resumed_web_panes(&mut self) {
+    pub(crate) fn open_resumed_web_panes(&mut self) {
         if !WAITING.load(Ordering::Relaxed) {
             return;
         }

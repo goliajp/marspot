@@ -40,7 +40,6 @@ impl CoreApp {
     /// window is laid out, open one web pane in it on that page.  For
     /// the sandbox only (see `web_pane::dev_url`).
     pub(super) fn dev_drive_web_pane(&mut self) {
-        self.open_resumed_web_panes();
         let Some(url) = marspot::web_pane::dev_url() else { return };
         if DEV_OPENED.load(Ordering::Relaxed) || web_resume::any_resumed() || self.windows.is_empty() {
             return self.dev_web_script_play();

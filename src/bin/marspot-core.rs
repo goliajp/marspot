@@ -1974,6 +1974,8 @@ macro_rules! win {
     };
 }
 
+#[path = "marspot-core/heartbeat.rs"]
+mod heartbeat;
 #[path = "marspot-core/web_panes.rs"]
 mod web_panes;
 #[path = "marspot-core/frames.rs"]
@@ -2805,6 +2807,7 @@ fn main() {
         // their own windows.  Unset in the installed app.
         app.dev_drive_drag();
         app.dev_drive_panels();
+        app.open_resumed_web_panes();
         app.pane_control_tick();
         app.notices_tick();
         for wi in 0..app.windows.len() {
@@ -3346,37 +3349,6 @@ fn main() {
         }
 
         frame += 1;
-        if frame.is_multiple_of(300) {
-            let t = start.elapsed().as_secs_f64();
-            // The focused pane of the key window — indexing blindly
-            // would panic on a window that is mid-restore and holds no
-            // panes yet.
-            let kw = app.key_window;
-            let (state, cols, rows) = match win!(app, kw).try_focused_pane() {
-                Some(p) => (
-                    match p.session().state() {
-                        SessionState::Active => "active",
-                        SessionState::Idle => "idle",
-                        SessionState::Exited => "exited",
-                    },
-                    p.session().grid().cols(),
-                    p.session().grid().rows(),
-                ),
-                None => ("none", 0, 0),
-            };
-            lx_debug!(
-                "core.heartbeat",
-                "periodic heartbeat",
-                frame = frame,
-                t_s = format!("{t:.1}"),
-                windows = app.windows.len(),
-                panes = app.total_panes(),
-                key_window = win!(app, kw).window_id,
-                focused = win!(app, kw).focused_idx,
-                state = state,
-                cols = cols,
-                rows = rows
-            );
-        }
+        heartbeat::log(&app, frame, start);
     }
 }
