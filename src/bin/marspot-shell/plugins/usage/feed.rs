@@ -118,6 +118,7 @@ pub(super) struct Account {
     /// Unix seconds before which the usage endpoint is not asked again.
     pub next_read_at: Option<i64>,
     pub stored: Option<StoredResets>,
+    pub login: super::login::Login,
 }
 
 impl Account {

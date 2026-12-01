@@ -250,6 +250,7 @@ pub(super) fn pass(home: &Path, held: Vec<Account>, now: i64, resets: &mut Vec<A
             None => Account { name: h.name.clone(), ..Account::default() },
         };
         account.read = ReadState::NotCollected;
+        account.login = super::login_read::codex(&h.path, now);
         if let Some(bin) = cli(&h.path) {
             account.account_id = crate::plugins::codex::account_id_of(&h.path);
             let replies = ask(&bin, &h.path);

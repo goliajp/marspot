@@ -22,7 +22,10 @@ mod feed_v1;
 mod gemini;
 pub(crate) mod http;
 mod iso_time;
+pub(in crate::plugins) mod jwt;
 mod kimi;
+mod login;
+mod login_read;
 mod resets;
 mod resets_store;
 mod samples;
@@ -207,7 +210,7 @@ impl Collector {
 
     /// A row per gemini home, every number unknown; no file without one.
     fn write_gemini(&self, home: &Path, now: i64) {
-        let accounts = gemini::accounts(home);
+        let accounts = gemini::accounts(home, now);
         if accounts.is_empty() {
             return;
         }

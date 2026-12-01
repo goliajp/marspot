@@ -116,12 +116,14 @@ pub(super) fn into_row(a: &Account, row: &mut Value) {
         obj([("available", i64::from(s.available).into()), ("nearest_expiry", s.nearest_expiry.map_or(Value::Null, Value::from))])
     });
     row.set("stored_resets", stored);
+    row.set("login", a.login.value());
 }
 
 /// What [`into_row`] wrote, back into `a`.  A version 0 row has none of
 /// it: its state follows from its old status, or nothing was asked.
 pub(super) fn from_row(row: &Value, a: &mut Account) {
     a.account_id = row.str_at("account_id").map(str::to_string);
+    a.login = super::login::Login::of_row(row);
     a.read = match row.get("collection").and_then(ReadState::of_value) {
         Some(state) => state,
         None if a.auth_error => ReadState::AuthFailed,

@@ -265,6 +265,7 @@ fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &Waits, now:
     if let Some(tier) = &login.tier {
         account.tier = tier.clone();
     }
+    account.login.access_expires_at = login.expires_at.map(|ms| ms / 1000);
     if login.expired(now) {
         return Err(ReadState::TokenExpired(Renew::Pending));
     }
@@ -302,6 +303,7 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
     waits.prune(now);
     let mut held = held;
     let mut out = Vec::new();
+    let cli = super::login_read::claude_cli(std::env::var_os("PATH").as_deref(), home);
     for dir in config_dirs(home) {
         let mut account = match held_for(&held, &dir) {
             Some(i) => held.swap_remove(i),
@@ -312,6 +314,7 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
             Ok(outcome) => apply(&mut account, &mut waits, outcome, now),
             Err(state) => account.read = state,
         }
+        super::login_read::claude(cli.as_deref(), &dir.path, home, &dir.name, &mut account.login, now);
         account.expire(now);
         out.push(account);
     }

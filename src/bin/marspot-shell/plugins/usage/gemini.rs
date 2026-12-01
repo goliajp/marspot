@@ -5,17 +5,19 @@
 use std::path::Path;
 
 use super::feed::Account;
+use super::login_read;
 use crate::plugins::gemini::{config_dir, profile_dirs_in};
 
 /// One account per numbered profile; the default home only when there
-/// is none and gemini has made its directory there.
-pub(super) fn accounts(home: &Path) -> Vec<Account> {
+/// is none and gemini has made its directory there.  Each carries what
+/// its login file says of the login.
+pub(super) fn accounts(home: &Path, now: i64) -> Vec<Account> {
     let numbered = profile_dirs_in(home);
+    let account = |name: String, root: &Path| Account { name, login: login_read::gemini(&config_dir(root), now), ..Account::default() };
     if numbered.is_empty() {
-        let default = config_dir(home).is_dir().then(|| Account { name: "Gemini".into(), ..Account::default() });
-        return default.into_iter().collect();
+        return config_dir(home).is_dir().then(|| account("Gemini".into(), home)).into_iter().collect();
     }
-    numbered.into_iter().map(|(n, _)| Account { name: format!("Gemini {n}"), ..Account::default() }).collect()
+    numbered.into_iter().map(|(n, root)| account(format!("Gemini {n}"), &root)).collect()
 }
 
 #[cfg(test)]
@@ -26,16 +28,16 @@ mod tests {
     fn each_home_is_a_row_with_nothing_read() {
         let dir = marspot_term::test_env::TempDir::new("usage-gemini");
         let home = dir.path();
-        assert!(accounts(home).is_empty(), "no gemini here");
+        assert!(accounts(home, 1_794_290_114).is_empty(), "no gemini here");
         std::fs::create_dir_all(home.join(".gemini")).unwrap();
         let names = |v: Vec<Account>| v.into_iter().map(|a| a.name).collect::<Vec<_>>();
-        assert_eq!(names(accounts(home)), ["Gemini"]);
+        assert_eq!(names(accounts(home, 1_794_290_114)), ["Gemini"]);
         for n in [2, 1] {
             std::fs::create_dir_all(home.join(format!(".gemini-profile-{n}"))).unwrap();
         }
-        assert_eq!(names(accounts(home)), ["Gemini 1", "Gemini 2"]);
+        assert_eq!(names(accounts(home, 1_794_290_114)), ["Gemini 1", "Gemini 2"]);
 
-        let body = super::super::feed::render_rows(accounts(home).iter(), 1_794_290_114);
+        let body = super::super::feed::render_rows(accounts(home, 1_794_290_114).iter(), 1_794_290_114);
         let v = marspot_peer::json::parse(&body).unwrap();
         let row = &v.get("accounts").unwrap().arr()[0];
         assert_eq!(row.str_at("status"), Some("unknown"));
