@@ -1,0 +1,67 @@
+//! How messages end without an answer: a pane closes, a limit passes.
+//! Who should hear of it hears through a notice; the recipient of an
+//! answer that could not be handed back also sees it on its pane.
+
+use super::event::{Ev, Kind, short};
+use super::machine::{MARSPOT, Mail, Phase};
+use super::step::{Cx, Effect};
+
+impl Mail {
+    pub(super) fn pane_closed(&mut self, cx: &mut Cx<'_>, pane: &str) {
+        self.panes.remove(pane);
+        for id in self.ids(|m| m.to == pane) {
+            self.fail(cx, &id, format!("{pane} closed"), Some(pane));
+        }
+        for id in self.ids(|m| m.from == pane && m.owes_reply() && m.answer.is_none()) {
+            self.emit(cx, &id, Ev::Failed { reason: format!("{pane}, which asked, closed") });
+        }
+    }
+
+    pub(super) fn tick(&mut self, cx: &mut Cx<'_>) {
+        let now = cx.now;
+        for id in self.ids(|m| m.due().is_some_and(|t| t <= now)) {
+            let Some(m) = self.open.get(&id) else { continue };
+            if m.give_up_at().is_some_and(|t| t <= now) {
+                match m.phase {
+                    Phase::HandedBack => self.emit(cx, &id, Ev::Lapsed),
+                    Phase::Handed => {
+                        let reason = format!("{} did not take it up in 24 hours", m.to);
+                        self.fail(cx, &id, reason, None);
+                    }
+                    _ => {
+                        let reason = format!("no session in {} could take it", m.to);
+                        self.fail(cx, &id, reason, None);
+                    }
+                }
+            } else {
+                self.attempt(cx, &id);
+            }
+        }
+    }
+
+    /// Fail message `id`, and tell whoever is waiting on it.  `closed`:
+    /// a pane that just closed, which is told nothing.
+    fn fail(&mut self, cx: &mut Cx<'_>, id: &str, reason: String, closed: Option<&str>) {
+        let Some(m) = self.open.get(id).cloned() else { return };
+        self.emit(cx, id, Ev::Failed { reason: reason.clone() });
+        if m.kind == Kind::Answer {
+            let Some(q) = m.in_reply_to.as_ref().and_then(|q| self.open.get(q)).cloned() else { return };
+            self.emit(cx, &q.id, Ev::Failed { reason: format!("its answer could not be handed back: {reason}") });
+            let text = format!("your answer to {} did not reach {}: {reason}", short(&q.id), q.from);
+            cx.out.effects.push(Effect::Show { pane: q.to.clone(), text: text.clone() });
+            if closed != Some(q.to.as_str()) {
+                self.notice(cx, &q.to, text);
+            }
+            return;
+        }
+        if m.kind != Kind::Notice && m.from_pane() && closed != Some(m.from.as_str()) {
+            self.notice(cx, &m.from, format!("your message {} to {} was not delivered: {reason}", short(id), m.to));
+        }
+    }
+
+    fn notice(&mut self, cx: &mut Cx<'_>, to: &str, text: String) {
+        let id = (cx.new_id)();
+        let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64 };
+        self.accept(cx, &id, ev, text);
+    }
+}

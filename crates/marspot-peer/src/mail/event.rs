@@ -1,0 +1,229 @@
+//! The facts the message record is made of: one line of JSON per
+//! event, appended and never changed.  A reader skips a line it cannot
+//! use (an event it does not know, a version outside its range, a line
+//! cut short by a crash), and fields it does not know.
+
+use crate::json::{self, Value, obj};
+
+/// Milliseconds since the Unix epoch.
+pub type Ms = i64;
+
+/// The record version this build writes, and the oldest it reads.
+pub const VERSION: i64 = 1;
+pub const MIN_COMPAT: i64 = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// An ordinary message; the recipient owes an answer unless the
+    /// sender said it expects none.
+    Question,
+    /// The answer to a question.
+    Answer,
+    /// More on a question that already has its answer.
+    Followup,
+    /// marspot's own word about a message: it failed, or a turn ended
+    /// without text.
+    Notice,
+}
+
+impl Kind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::Question => "question",
+            Kind::Answer => "answer",
+            Kind::Followup => "followup",
+            Kind::Notice => "notice",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Kind> {
+        Some(match s {
+            "question" => Kind::Question,
+            "answer" => Kind::Answer,
+            "followup" => Kind::Followup,
+            "notice" => Kind::Notice,
+            _ => return None,
+        })
+    }
+}
+
+/// How a question got its answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum How {
+    /// The recipient sent one.
+    Explicit,
+    /// Its turn ended without one, and the turn's last text went back.
+    Relay,
+    /// Its turn ended with no text at all; a notice said so.
+    Notice,
+}
+
+impl How {
+    pub fn name(self) -> &'static str {
+        match self {
+            How::Explicit => "explicit",
+            How::Relay => "relay",
+            How::Notice => "notice",
+        }
+    }
+    pub fn parse(s: &str) -> Option<How> {
+        Some(match s {
+            "explicit" => How::Explicit,
+            "relay" => How::Relay,
+            "notice" => How::Notice,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ev {
+    Accepted { kind: Kind, from: String, to: String, in_reply_to: Option<String>, expect_reply: bool, len: u64 },
+    /// A hand-over to the recipient's session is about to be made.
+    Attempt,
+    Handed { session: String },
+    AttemptFailed { reason: String },
+    /// The session it was handed to went before reading it: hand it to
+    /// the pane's next one.
+    Rehand { reason: String },
+    Started { turn: String },
+    TurnEnded { turn: String },
+    Answered { answer: String, how: How },
+    /// The answer reached the asker's session.
+    HandedBack,
+    /// The asker's session took the answer up in a turn.
+    Read,
+    /// The answer was handed back long ago and no turn of the asker
+    /// was seen taking it up; the message is closed.
+    Lapsed,
+    Failed { reason: String },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Event {
+    pub at: Ms,
+    /// The message's id: the frame's `msg_id`.
+    pub id: String,
+    pub ev: Ev,
+}
+
+impl Event {
+    pub fn new(at: Ms, id: &str, ev: Ev) -> Event {
+        Event { at, id: id.to_string(), ev }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match &self.ev {
+            Ev::Accepted { .. } => "accepted",
+            Ev::Attempt => "attempt",
+            Ev::Handed { .. } => "handed",
+            Ev::AttemptFailed { .. } => "attempt_failed",
+            Ev::Rehand { .. } => "rehand",
+            Ev::Started { .. } => "started",
+            Ev::TurnEnded { .. } => "turn_ended",
+            Ev::Answered { .. } => "answered",
+            Ev::HandedBack => "handed_back",
+            Ev::Read => "read",
+            Ev::Lapsed => "lapsed",
+            Ev::Failed { .. } => "failed",
+        }
+    }
+
+    /// One line, without its newline.
+    pub fn to_line(&self) -> String {
+        let mut v = obj([("v", VERSION.into()), ("at", self.at.into()), ("id", self.id.as_str().into()), ("ev", self.name().into())]);
+        match &self.ev {
+            Ev::Accepted { kind, from, to, in_reply_to, expect_reply, len } => {
+                v.set("kind", kind.name().into());
+                v.set("from", from.as_str().into());
+                v.set("to", to.as_str().into());
+                if let Some(q) = in_reply_to {
+                    v.set("in_reply_to", q.as_str().into());
+                }
+                v.set("expect_reply", (*expect_reply).into());
+                v.set("len", (*len as i64).into());
+            }
+            Ev::Handed { session } => v.set("session", session.as_str().into()),
+            Ev::AttemptFailed { reason } | Ev::Rehand { reason } | Ev::Failed { reason } => v.set("reason", reason.as_str().into()),
+            Ev::Started { turn } | Ev::TurnEnded { turn } => v.set("turn", turn.as_str().into()),
+            Ev::Answered { answer, how } => {
+                v.set("answer", answer.as_str().into());
+                v.set("how", how.name().into());
+            }
+            Ev::Attempt | Ev::HandedBack | Ev::Read | Ev::Lapsed => {}
+        }
+        v.to_json()
+    }
+
+    /// The event on `line`; None for anything a reader of this version
+    /// skips.
+    pub fn parse(line: &str) -> Option<Event> {
+        let v = json::parse(line).ok()?;
+        let ver = v.get("v")?.i64()?;
+        if !(MIN_COMPAT..=VERSION).contains(&ver) {
+            return None;
+        }
+        let at = v.get("at")?.i64()?;
+        let id = v.str_at("id")?.to_string();
+        let s = |k: &str| v.str_at(k).map(str::to_string);
+        let ev = match v.str_at("ev")? {
+            "accepted" => Ev::Accepted {
+                kind: Kind::parse(v.str_at("kind")?)?,
+                from: s("from")?,
+                to: s("to")?,
+                in_reply_to: s("in_reply_to"),
+                expect_reply: v.get("expect_reply").and_then(Value::bool).unwrap_or(true),
+                len: v.get("len").and_then(Value::i64).unwrap_or(0).max(0) as u64,
+            },
+            "attempt" => Ev::Attempt,
+            "handed" => Ev::Handed { session: s("session")? },
+            "attempt_failed" => Ev::AttemptFailed { reason: s("reason")? },
+            "rehand" => Ev::Rehand { reason: s("reason")? },
+            "started" => Ev::Started { turn: s("turn")? },
+            "turn_ended" => Ev::TurnEnded { turn: s("turn")? },
+            "answered" => Ev::Answered { answer: s("answer")?, how: How::parse(v.str_at("how")?)? },
+            "handed_back" => Ev::HandedBack,
+            "read" => Ev::Read,
+            "lapsed" => Ev::Lapsed,
+            "failed" => Ev::Failed { reason: s("reason")? },
+            _ => return None,
+        };
+        Some(Event { at, id, ev })
+    }
+}
+
+/// An id a sender may give a message: it names a file, so only
+/// letters, digits and `-`, at most 64.
+pub fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
+/// The UTC day `at` falls on, `YYYYMMDD`: the name of its record file.
+pub fn day_of(at: Ms) -> String {
+    let days = at.div_euclid(86_400_000);
+    let (y, m, d) = civil(days);
+    format!("{y:04}{m:02}{d:02}")
+}
+
+/// `HH:MM` UTC, for status text.
+pub fn clock_of(at: Ms) -> String {
+    let mins = at.div_euclid(60_000).rem_euclid(1440);
+    format!("{:02}:{:02}", mins / 60, mins % 60)
+}
+
+// days since 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's algorithm)
+fn civil(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
+}
+
+/// The id's first 8 characters, as status text names a message.
+pub fn short(id: &str) -> &str {
+    id.get(..8).unwrap_or(id)
+}
