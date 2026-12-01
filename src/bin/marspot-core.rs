@@ -3346,7 +3346,7 @@ fn main() {
             );
         }
 
-        frame += 1;
-        heartbeat::log(&app, frame, start);
+        frame = heartbeat::tick(&app, frame, start);
     }
+    marspot::web_pane::registry::freeze();
 }

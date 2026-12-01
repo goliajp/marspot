@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1139"  # the shell pings a live core and waits a moment for its pong before killing it
-core    = "0.12.877"  # a new web pane is written to the record at once, and all of it on a ping
+core    = "0.12.878"  # the web pane record stops being written once the core loop ends
 session = "0.11.520"  # a restored screen takes the PTY's size

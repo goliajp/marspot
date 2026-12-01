@@ -2,10 +2,12 @@
 
 use super::*;
 
-/// Every 300th turn of the loop: where the key window's focused pane is.
-pub(super) fn log(app: &CoreApp, frame: u64, start: Instant) {
+/// The loop's turn after `frame`; every 300th logs where the key
+/// window's focused pane is.
+pub(super) fn tick(app: &CoreApp, frame: u64, start: Instant) -> u64 {
+    let frame = frame + 1;
     if !frame.is_multiple_of(300) {
-        return;
+        return frame;
     }
     let t = start.elapsed().as_secs_f64();
     // The focused pane of the key window — indexing blindly
@@ -37,4 +39,5 @@ pub(super) fn log(app: &CoreApp, frame: u64, start: Instant) {
         cols = cols,
         rows = rows
     );
+    frame
 }

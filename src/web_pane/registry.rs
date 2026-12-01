@@ -14,7 +14,9 @@
 //! `QUIET`, or `MAX_LAG` after the first change not written, so a page
 //! being scrolled costs no file write while it moves.  The main thread
 //! writes what is pending when the shell pings the core, which it does
-//! right before it replaces it.
+//! right before it replaces it, and stops all writing once the core's
+//! loop has ended, so panes dropped on the way out keep their entries
+//! for the core that comes next.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -47,10 +49,12 @@ struct Book {
     last: Option<Instant>,
     /// A change not written down is to be written at once
     urgent: bool,
+    /// The core's loop has ended: nothing is written any more
+    frozen: bool,
 }
 
 impl Book {
-    const EMPTY: Book = Book { entries: Vec::new(), since: None, last: None, urgent: false };
+    const EMPTY: Book = Book { entries: Vec::new(), since: None, last: None, urgent: false, frozen: false };
 
     fn changed(&mut self, urgent: bool, now: Instant) {
         self.since.get_or_insert(now);
@@ -59,7 +63,7 @@ impl Book {
     }
 
     fn due(&self) -> Option<Instant> {
-        let since = self.since?;
+        let since = self.since.filter(|_| !self.frozen)?;
         match self.urgent {
             true => Some(since),
             false => Some((self.last? + QUIET).min(since + MAX_LAG)),
@@ -69,7 +73,9 @@ impl Book {
     /// The file's body, the changes taken as written; none when nothing
     /// is to be written.
     fn take(&mut self) -> Option<String> {
-        self.since?;
+        if self.frozen || self.since.is_none() {
+            return None;
+        }
         (self.since, self.last, self.urgent) = (None, None, false);
         Some(render(&self.entries))
     }
@@ -133,6 +139,14 @@ fn write_pending() {
 /// Write down at once what is not yet, on the caller's thread.
 pub fn write_now() {
     write_pending();
+}
+
+/// The core's loop has ended: write down what is pending and nothing
+/// after, so the panes the core drops on its way out keep their
+/// entries for the core that comes next.
+pub fn freeze() {
+    write_pending();
+    lock(&BOOK).frozen = true;
 }
 
 /// Whether `url` can be an entry's: one line of the file.
