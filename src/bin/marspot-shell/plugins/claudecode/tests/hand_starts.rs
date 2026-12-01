@@ -126,3 +126,21 @@ fn a_pane_marspot_holds_is_not_moved_until_it_is_free() {
     sweep_after_notice(&mut plugin, &host, &mut scan_of(77, CcActivity::AwaitingUser));
     assert_eq!(said(&host, 77, "quota.moving.told"), 1);
 }
+
+/// A claude that comes up in a pane marspot is moving is the move's,
+/// though its launch was not claimed in time: not one a person started.
+#[test]
+fn a_claude_a_move_of_marspots_brings_up_is_not_started_by_hand() {
+    let (_home, _host, mut plugin) = setup("hand-moving", 82);
+    pty_op::locks::publish(std::iter::empty());
+    let old = plugin.last_meta[&82].claude;
+    let new = pidtree::ProcId { pid: old.pid + 1, start_us: old.start_us + 1 };
+    assert!(!plugin.marspot_moving(82, new));
+    plugin.rules.cycled(82, old);
+    assert!(!plugin.marspot_moving(82, old), "the move has not replaced it yet");
+    assert!(plugin.marspot_moving(82, new));
+    assert!(!plugin.marspot_moving(82, new), "used up by the first new claude");
+    pty_op::locks::publish([82].into_iter());
+    assert!(plugin.marspot_moving(82, new), "the queue holds the pane");
+    pty_op::locks::publish(std::iter::empty());
+}

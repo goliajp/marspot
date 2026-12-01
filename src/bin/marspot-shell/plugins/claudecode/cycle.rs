@@ -282,6 +282,7 @@ impl ClaudecodePlugin {
             host.log(LogLevel::Warn, "cycle.submit_failed", &format!("pane {shelld_sid}: {e}"));
             return false;
         }
+        self.rules.cycled(shelld_sid, meta.claude);
         let class = super::quota::helper_pick::claude_class(Some(model.as_str()));
         super::quota::helper_pick::leases::moved(shelld_sid, next_profile, class, super::rooms::unix_now());
         true

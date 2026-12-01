@@ -220,11 +220,22 @@ impl Seen {
     /// The agent `id` is the one in front of pane `sid`, on `account`.
     /// How it was started when the person did it (marspot, a helper
     /// or a kept pane did not), read the first time it is seen.
-    pub(crate) fn saw(&mut self, sid: u64, agent: &'static str, id: ProcId, account: &str) -> Option<String> {
-        if self.procs.insert(sid, id) == Some(id) || !self.primed || self.before.contains(&id) || claimed(sid, agent) {
+    /// `marspots`: a move marspot made is under way in the pane, so a
+    /// new agent there is its own even when its launch was not claimed.
+    /// A start that cannot be read yet is judged again on the next pass.
+    pub(crate) fn saw(&mut self, sid: u64, agent: &'static str, id: ProcId, account: &str, marspots: bool) -> Option<String> {
+        if self.procs.get(&sid) == Some(&id) {
+            return None;
+        }
+        if !self.primed || self.before.contains(&id) || claimed(sid, agent) || marspots {
+            self.procs.insert(sid, id);
             return None;
         }
         let (source, read) = source_of(sid, id);
+        if !read {
+            return None;
+        }
+        self.procs.insert(sid, id);
         marspot::lx_info!(
             "launch.observed",
             "an agent marspot did not start appeared in a pane",
@@ -234,7 +245,7 @@ impl Seen {
             account = account,
             source = &source
         );
-        read.then_some(source)
+        Some(source)
     }
 
     /// A pass over the panes is done; `live` says which panes still exist.

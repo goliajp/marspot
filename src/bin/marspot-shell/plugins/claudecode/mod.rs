@@ -176,7 +176,7 @@ pub struct ClaudecodePlugin {
     fable_need: fable_need::Marks,
     /// Panes a person placed by hand, left where they are.
     picks: manual_pick::Picks,
-    rules_said: switch_rules::Said,
+    rules: switch_rules::State,
     /// The allocation's view of the last scan, for a badge click.
     alloc_view: Option<allocation_view::View>,
     /// Where moves made by the allocation's choice and the gate's answers are written.
@@ -285,7 +285,7 @@ impl ClaudecodePlugin {
             refused: seen::Seen::default(),
             fable_need: fable_need::Marks::default(),
             picks: Default::default(),
-            rules_said: Default::default(),
+            rules: Default::default(),
             alloc_view: None,
             alloc_moved: Default::default(),
             day_left: marspot_agent::sched::drive::day::DayLeft::NONE,

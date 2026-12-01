@@ -10,6 +10,7 @@
 //! picks, so a restart of the shell keeps it.
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use marspot_agent::switch::rules::{self, PersonState, Row, Verdict};
 
@@ -21,14 +22,31 @@ use crate::plugins::launches;
 /// The kind of the fact.
 const STARTED: &str = "started_by_hand";
 
-/// Each pane's last judgement per row, so a line is written only when
-/// it changes.  Bounded by the panes: a pane gone is forgotten.
-#[derive(Debug, Default)]
-pub(super) struct Said(HashMap<(u64, Row), String>);
+/// How long after marspot started a move of a pane the first new
+/// claude in it is taken as that move's: a resume reads its whole
+/// transcript before the scan can bind it.
+const CYCLE_LANDS: Duration = Duration::from_secs(300);
 
-impl Said {
+/// What the rules keep per pane.  Bounded by the panes: a pane gone is
+/// forgotten.
+#[derive(Debug, Default)]
+pub(super) struct State {
+    /// The last judgement per row, so a line is written only when it
+    /// changes.
+    said: HashMap<(u64, Row), String>,
+    /// Moves marspot started: when, and the claude they replace.
+    cycled: HashMap<u64, (Instant, pidtree::ProcId)>,
+}
+
+impl State {
     pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
-        self.0.retain(|(sid, _), _| live(*sid));
+        self.said.retain(|(sid, _), _| live(*sid));
+        self.cycled.retain(|sid, _| live(*sid));
+    }
+
+    /// marspot started moving pane `sid` off claude `from`.
+    pub(super) fn cycled(&mut self, sid: u64, from: pidtree::ProcId) {
+        self.cycled.insert(sid, (Instant::now(), from));
     }
 }
 
@@ -45,7 +63,8 @@ impl ClaudecodePlugin {
                 let line = format!("sid={sid} on P{}: the claude started there by hand is gone", meta.profile_num);
                 host.log(LogLevel::Info, "quota.pick_lifted", &line);
             }
-            let source = self.cold.seen.saw(sid, "claude", meta.claude, &launches::account_of_profile(meta.profile_num));
+            let marspots = self.marspot_moving(sid, meta.claude);
+            let source = self.cold.seen.saw(sid, "claude", meta.claude, &launches::account_of_profile(meta.profile_num), marspots);
             if let Some(source) = source.filter(|_| !result.helpers.is_helper(sid)) {
                 let started = (meta.claude.start_us / 1_000_000) as i64;
                 let at = if started > 0 { started } else { rooms::unix_now() };
@@ -53,6 +72,26 @@ impl ClaudecodePlugin {
             }
         }
         self.cold.seen.end_pass(|sid| result.sessions_seen.contains(&sid));
+    }
+
+    /// Whether a move marspot made is under way in pane `sid`, which
+    /// runs claude `bound`: the queue holds the pane, a move of it has
+    /// not landed, or `bound` is the first new claude since marspot
+    /// started one (used up by that claude).  Such a claude is not one
+    /// a person started, though its launch was not claimed in time.
+    pub(super) fn marspot_moving(&mut self, sid: u64, bound: pidtree::ProcId) -> bool {
+        let landing = |at: &Instant| at.elapsed() < rebalance::LANDING;
+        let cycled = match self.rules.cycled.get(&sid) {
+            Some((at, from)) if at.elapsed() < CYCLE_LANDS => *from != bound,
+            _ => false,
+        };
+        if cycled {
+            self.rules.cycled.remove(&sid);
+        }
+        cycled
+            || pty_op::locks::held_since(sid).is_some()
+            || self.moved_at.get(&sid).is_some_and(landing)
+            || self.rebalanced.get(&sid).is_some_and(|(at, _)| landing(at))
     }
 
     /// A person started claude `id` in pane `sid` at `at`, on `profile`:
@@ -105,11 +144,11 @@ impl ClaudecodePlugin {
             let hold = matches!(v, Verdict::Hold { .. });
             all &= hold;
             let key = format!("{} {}", col.id(), v.word());
-            let prev = self.rules_said.0.get(&(sid, row));
+            let prev = self.rules.said.get(&(sid, row));
             if prev == Some(&key) || (!hold && prev.is_none() && !say_moves) {
                 continue;
             }
-            self.rules_said.0.insert((sid, row), key);
+            self.rules.said.insert((sid, row), key);
             let since = p.since(col).map_or("-".into(), |s| s.to_string());
             let rest = format!("col={} verdict={} why={why} since={since} from=P{from}", col.id(), v.word());
             match lines.iter_mut().find(|(r, _)| *r == rest) {

@@ -338,7 +338,7 @@ impl Plugin for CodexPlugin {
             }
             if let Some(id) = codex_id {
                 let account = crate::plugins::launches::account_of_home(codex.and_then(|p| self.env.value(&p.row, "CODEX_HOME")).as_deref());
-                self.seen.saw(sid, "codex", id, &account);
+                self.seen.saw(sid, "codex", id, &account, crate::plugins::pty_op::locks::held_since(sid).is_some());
                 self.panes.insert(
                     sid,
                     PaneCodex {
