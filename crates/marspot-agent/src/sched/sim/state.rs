@@ -115,6 +115,11 @@ pub struct Pane {
     pub notice: Option<(u8, i64, u64)>,
     /// When a policy last moved it while it could answer.
     pub rebalanced_at: Option<i64>,
+    /// Beside the record: the shell's use lines up to this moment are in
+    /// `used`.
+    pub live_upto: i64,
+    /// Beside the record: the shell did not have it now.
+    pub hidden: bool,
 }
 
 pub struct State {
@@ -182,6 +187,8 @@ impl State {
                 planned: Vec::new(),
                 notice: None,
                 rebalanced_at: None,
+                live_upto: i64::MIN,
+                hidden: false,
             })
             .collect();
         let renewals = s.windowed.iter().map(|a| a.renew.iter().skip(1).rev().copied().collect()).collect();

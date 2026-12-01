@@ -1,34 +1,45 @@
-//! C2's differences taken apart: today's rule run beside the record
-//! (`sim::shadow`) over C2's span, its inputs set against the ones the
-//! shell logged with each decision, field by field, and the moves the
-//! main thread would carry out against the record's.
+//! C2 on record: today's rule run beside the record (`sim::shadow`)
+//! over C2's span, the panes where the record put them, the feed and
+//! each pane's use as the shell read them.  At every decision the shell
+//! logged, the run's decision and inputs are set against the logged
+//! ones field by field; what the main thread would carry out is set
+//! against the moves the record has (`exec`).
 
 use std::collections::BTreeMap;
-use std::fmt::Write;
 
-use super::cut;
+use super::cut::{self, Cut};
+use super::{cascade, differ, live};
 use crate::sched::drive::clock::counts_today;
 use crate::sched::sim::shadow::{self, Shadow};
 use crate::sched::sim::trace::get;
-use crate::sched::sim::{Config, Kind};
+use crate::sched::sim::{Config, Kind, Outcome};
 
-/// The shell's logged decisions of the windowed agent (`would_move`; a
-/// `moved` line comes after the move took effect): when, pane, the
-/// account it named, why, the line after the fixed columns.
-fn logged<'a>(events: &'a str, agent: &str, (t0, t1): (i64, i64)) -> Vec<(i64, u64, u8, &'a str, &'a str)> {
-    events
-        .lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.splitn(7, '\t').collect();
-            let t: i64 = f.first()?.parse().ok()?;
-            if f.len() != 7 || f[1] != agent || f[3] != "would_move" || t < t0 || t > t1 {
-                return None;
-            }
-            let why = get(f[6], "why")?;
-            let to = get(f[6], "to")?.strip_prefix('P')?.parse().ok()?;
-            (why != "leave_early").then_some((t, f[2].parse().ok()?, to, why, f[6]))
-        })
-        .collect()
+/// One logged decision the run decided otherwise.
+pub struct Otherwise {
+    pub at: i64,
+    pub sid: u64,
+    /// The shell's `P<n>(why)` and the run's.
+    pub shell: String,
+    pub sim: String,
+    /// The groups of inputs that alone turn the shell's decision into the run's.
+    pub by: Vec<&'static str>,
+    pub differ: Vec<String>,
+    pub lines: (String, String),
+}
+
+/// What the main thread would carry out: from when, pane, to, why.
+pub type Carry = (i64, u64, u8, String);
+
+pub struct Beside {
+    pub span: (i64, i64),
+    pub looked: usize,
+    pub same: usize,
+    pub not_looked: Vec<(i64, u64)>,
+    /// Per input field: logged decisions it differs at, and the first.
+    pub fields: BTreeMap<String, (usize, i64, u64)>,
+    pub otherwise: Vec<Otherwise>,
+    /// Each move the main thread would carry out, once while it stands.
+    pub carries: Vec<Carry>,
 }
 
 /// What the record's moves of today's rule give the shadow run.
@@ -51,17 +62,41 @@ fn counts(all: &[(i64, &str, &str)], agent: &str, origin: i64) -> (Vec<i64>, Vec
     (day, band, resting)
 }
 
-/// The report of the shadow run over `text` cut to [first reading, `t1`].
-pub fn report(text: &str, events: &str, t1: i64) -> Result<String, String> {
-    let all = crate::sched::sim::trace::rows(text);
-    let c = cut::cut(text, None, Some(t1))?;
-    let logs = logged(events, &c.agent, (c.from, c.to));
-    let (day, band, resting) = counts(&all, &c.agent, c.origin);
+/// The shadow run's inputs over `c`.
+fn shadow_of(c: &Cut, all: &[(i64, &str, &str)], events: &str, logs: &[live::Logged<'_>]) -> Shadow {
+    let (day, band, resting) = counts(all, &c.agent, c.origin);
     let mut looks: Vec<(i64, u64)> = logs.iter().map(|l| (l.0 - c.origin, l.1)).collect();
     looks.sort_unstable();
     looks.dedup();
-    let readings = c.readings.iter().map(|r| ((r.row - c.origin).max(0), r.acct, r.week, r.fable, r.renews - c.origin)).collect();
-    let sh = Shadow { looks, day, band, resting, readings };
+    let mut readings: BTreeMap<u8, Vec<shadow::Reading>> = BTreeMap::new();
+    for r in &c.readings {
+        readings.entry(r.acct).or_default().push(((r.row - c.origin).max(0), r.week, r.fable, r.renews - c.origin, r.open));
+    }
+    readings.values_mut().for_each(|v| v.sort_by_key(|r| r.0));
+    let kappas = live::kappas(events, &c.agent, c.origin);
+    let uses = live::uses(events, &c.agent, c.origin);
+    let classes = live::classes(events, &c.agent, c.origin);
+    let refusals = live::refusals(events, &c.agent, c.origin);
+    Shadow { looks, day, band, resting, readings, kappas, uses, classes, refusals, lives: lives(all, &c.agent, c.origin), gone: live::bound(events, &c.agent, c.origin, true), binds: live::bound(events, &c.agent, c.origin, false), restarts: live::restarts(events, &c.agent, c.origin), marks: live::marks(events, &c.agent, c.origin), contexts: live::contexts(events, &c.agent, c.origin) }
+}
+
+/// Each pane the record places: from its first row to its end row.
+fn lives(all: &[(i64, &str, &str)], agent: &str, origin: i64) -> BTreeMap<u64, (i64, i64)> {
+    let mut out: BTreeMap<u64, (i64, i64)> = BTreeMap::new();
+    for r in all.iter().filter(|r| r.1 == "pane" && get(r.2, "agent") == Some(agent)) {
+        let Some(sid) = get(r.2, "sid").and_then(|x| x.parse::<u64>().ok()).filter(|s| *s != 0) else { continue };
+        let l = out.entry(sid).or_insert((r.0 - origin, i64::MAX));
+        if get(r.2, "end") == Some("1") {
+            l.1 = r.0 - origin;
+        } else if l.1 != i64::MAX {
+            // bound again after an end: alive again from here
+            l.1 = i64::MAX;
+        }
+    }
+    out
+}
+
+fn run_beside(c: &Cut, sh: &Shadow) -> Outcome {
     let mut cfg = Config::new(&c.script, Kind::Today, "calibrate", 0);
     cfg.warmup = 0;
     cfg.probes = &c.probes;
@@ -70,43 +105,94 @@ pub fn report(text: &str, events: &str, t1: i64) -> Result<String, String> {
     cfg.sets = &c.sets;
     cfg.before = Some(&c.before);
     cfg.moves = &c.moves;
-    cfg.shadow = Some(&sh);
-    let o = crate::sched::sim::run(&cfg);
+    cfg.shadow = Some(sh);
+    crate::sched::sim::run(&cfg)
+}
+
+/// The main thread's moves of the run, each once: a move it would carry
+/// out stands from the pass it first comes until the record moves the
+/// pane or the pass carries it elsewhere.
+fn carries(o: &Outcome, origin: i64) -> Vec<Carry> {
+    let mut standing: BTreeMap<u64, u8> = BTreeMap::new();
+    let mut out = Vec::new();
+    for l in &o.log {
+        let sid = get(&l.2, "sid").and_then(|x| x.parse::<u64>().ok());
+        let to = get(&l.2, "to").and_then(|x| x.parse::<u8>().ok());
+        let (Some(sid), Some(to)) = (sid, to) else { continue };
+        match l.1 {
+            "sim.actual" => {
+                standing.remove(&sid);
+            }
+            "sim.carry" if standing.get(&sid) != Some(&to) => {
+                standing.insert(sid, to);
+                out.push((l.0 + origin, sid, to, get(&l.2, "why").unwrap_or("-").to_string()));
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Today's rule beside the record over `text` cut to [first reading, `t1`].
+pub fn beside(text: &str, events: &str, t1: i64) -> Result<Beside, String> {
+    let all = crate::sched::sim::trace::rows(text);
+    let c = cut::cut(text, None, Some(t1))?;
+    let logs = live::decisions(events, &c.agent, (c.from, c.to));
+    let sh = shadow_of(&c, &all, events, &logs);
+    let o = run_beside(&c, &sh);
     let sim: BTreeMap<(i64, u64), &str> = o.log.iter().filter(|l| l.1 == "sim.look").filter_map(|l| Some(((l.0 + c.origin, get(&l.2, "sid")?.parse().ok()?), l.2.as_str()))).collect();
-    let mut s = String::new();
-    let mut fields: BTreeMap<String, (usize, i64, u64)> = BTreeMap::new();
-    let (mut same, mut n) = (0, 0);
-    let mut causes: BTreeMap<&str, usize> = BTreeMap::new();
+    let tables: BTreeMap<i64, &str> = o.log.iter().filter(|l| l.1 == "sim.table").map(|l| (l.0 + c.origin, l.2.as_str())).collect();
+    let standing = cascade::Standing::new(events, &c.agent);
+    let mut b = Beside { span: (c.from, c.to), looked: 0, same: 0, not_looked: Vec::new(), fields: BTreeMap::new(), otherwise: Vec::new(), carries: carries(&o, c.origin) };
     for (t, sid, to, why, line) in &logs {
         let Some(got) = sim.get(&(*t, *sid)) else {
-            let _ = writeln!(s, "  not looked at={t} sid={sid}");
+            b.not_looked.push((*t, *sid));
             continue;
         };
-        n += 1;
-        let want = format!("to=P{to}({why})");
-        let agree = got.contains(&format!(" {want} "));
-        same += usize::from(agree);
-        let diff = shadow::differ(line, got);
-        for d in &diff {
-            fields.entry(d.clone()).or_insert((0, *t, *sid)).0 += 1;
+        b.looked += 1;
+        let want = format!("P{to}({why})");
+        let agree = got.contains(&format!(" to={want} "));
+        b.same += usize::from(agree);
+        let differ = differ::differ(line, got);
+        for d in &differ {
+            b.fields.entry(d.clone()).or_insert((0, *t, *sid)).0 += 1;
         }
         if !agree {
-            let to_sim = get(got, "to").unwrap_or("-");
-            let by = shadow::attribute(line, got);
-            for g in &by {
-                *causes.entry(*g).or_default() += 1;
-            }
-            let by = if by.is_empty() { "several together".to_string() } else { by.join(",") };
-            let _ = writeln!(s, "  decides otherwise at={t} sid={sid} shell={want} sim={to_sim} turned by: {by}; inputs differ in: {}", diff.join(","));
+            let sim = get(got, "to").unwrap_or("-").to_string();
+            let cascade = tables.get(t).is_some_and(|table| cascade::follows(got, table, *sid, *t, (*to, why), &standing));
+            let by = if cascade { vec!["scan"] } else { differ::attribute(line, got) };
+            b.otherwise.push(Otherwise { at: *t, sid: *sid, shell: want, sim, by, differ, lines: (line.to_string(), got.to_string()) });
         }
     }
-    let mut head = format!("beside the record {}..{}: {n} logged decisions looked at, {same} decided alike\n", c.from, c.to);
-    for (k, (count, t, sid)) in &fields {
-        let _ = writeln!(head, "  input {k}: differs at {count} of {n} (first at={t} sid={sid})");
+    Ok(b)
+}
+
+/// The report of `beside`, every difference listed; `lines`: with both
+/// inputs lines of each.
+pub fn report(text: &str, events: &str, t1: i64, lines: bool) -> Result<String, String> {
+    use std::fmt::Write;
+    let b = beside(text, events, t1)?;
+    let mut s = format!("beside the record {}..{}: {} logged decisions looked at, {} decided alike\n", b.span.0, b.span.1, b.looked, b.same);
+    for (k, (count, t, sid)) in &b.fields {
+        let _ = writeln!(s, "  input {k}: differs at {count} of {} (first at={t} sid={sid})", b.looked);
     }
+    let mut causes: BTreeMap<&str, usize> = BTreeMap::new();
+    b.otherwise.iter().flat_map(|o| &o.by).for_each(|g| *causes.entry(g).or_default() += 1);
     let causes: Vec<String> = causes.iter().map(|(k, v)| format!("{k}={v}")).collect();
-    let _ = writeln!(head, "  decided otherwise: {}, turned alone by: {}", n - same, causes.join(" "));
-    let carries: Vec<String> = o.log.iter().filter(|l| l.1 == "sim.carry").map(|l| format!("  carried at={} {}", l.0 + c.origin, l.2)).collect();
-    let _ = writeln!(head, "the main thread beside the record would carry out {} moves", carries.len());
-    Ok(head + &s + &carries.join("\n") + "\n")
+    let _ = writeln!(s, "  decided otherwise: {}, turned alone by: {}", b.otherwise.len(), causes.join(" "));
+    for (t, sid) in &b.not_looked {
+        let _ = writeln!(s, "  not looked at={t} sid={sid}");
+    }
+    for o in &b.otherwise {
+        let by = if o.by.is_empty() { "several together".to_string() } else { o.by.join(",") };
+        let _ = writeln!(s, "  decides otherwise at={} sid={} shell=to={} sim={} turned by: {by}; inputs differ in: {}", o.at, o.sid, o.shell, o.sim, o.differ.join(","));
+        if lines {
+            let _ = writeln!(s, "    shell: {}\n    sim:   {}", o.lines.0, o.lines.1);
+        }
+    }
+    let _ = writeln!(s, "the main thread beside the record would carry out {} moves", b.carries.len());
+    for (t, sid, to, why) in &b.carries {
+        let _ = writeln!(s, "  carried at={t} sid={sid} to={to} why={why}");
+    }
+    Ok(s)
 }

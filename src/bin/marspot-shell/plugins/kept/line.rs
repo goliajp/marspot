@@ -7,7 +7,9 @@ use std::time::{Duration, SystemTime};
 use marspot_proc::ProcRow;
 use marspot_term::kept_panes::Kept;
 
+use super::trust;
 use crate::plugins::cold_restore as cold;
+use crate::plugins::{LogLevel, PluginHost};
 use crate::plugins::handoff::launch_line::{self, Launch, Resume};
 use crate::plugins::handoff::{self, Agent};
 use crate::plugins::pty_op;
@@ -26,7 +28,30 @@ pub(super) fn looks_like(a: Agent) -> fn(&ProcRow) -> bool {
     }
 }
 
+impl super::KeptPlugin {
+    /// Hand the start of `k`'s agent in pane `sid`, as the keeper's
+    /// thread made it, to the pane's ops.
+    pub(super) fn submit(&mut self, host: &dyn PluginHost, k: &Kept, sid: u64, op: Option<pty_op::PtyOp>) {
+        let Some(op) = op else {
+            host.log(LogLevel::Warn, "no_line", &format!("pane {sid}: {} cannot be started (no account, or a line that cannot be quoted)", k.agent));
+            return;
+        };
+        match host.submit_pty_op(sid, op) {
+            Ok(()) => {
+                self.pace.note_start();
+                host.log(LogLevel::Info, "start", &format!("pane {sid}: starting {} in {}", k.agent, k.cwd));
+                if k.agent == "claude" {
+                    let w = trust::Watch { sid, dir: k.cwd.clone().into(), allow: k.extra.trust_dir, starter: k.extra.starter, by: trust::By::Keeper };
+                    trust::watch(w);
+                }
+            }
+            Err(e) => host.log(LogLevel::Warn, "submit_failed", &format!("pane {sid}: {e}")),
+        }
+    }
+}
+
 /// Type `k`'s agent at the pane's idle shell, on its account and model.
+/// On the keeper's thread: choosing the account may wait on a lock.
 pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Option<pty_op::PtyOp> {
     let agent = agent_of(&k.agent)?;
     let home = match k.profile {

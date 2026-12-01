@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1123"  # the shared accounts directory and a host's control socket cross every exec
-core    = "0.12.866"  # marspot-term lists the accounts directory and control socket as ambient
-session = "0.11.519"  # the shared accounts directory and a host's control socket cross its execs
+shell   = "0.7.1131"  # the keeper's own-thread pick and the host control socket crossing every exec, merged
+core    = "0.12.867"  # marspot-term lists the accounts directory and control socket as ambient
+session = "0.11.520"  # the shared accounts directory and a host's control socket cross its execs

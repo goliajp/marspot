@@ -60,7 +60,7 @@ fn sched_sim_calibration_fails_on_the_account_of_a_missing_pane() {
 
 #[test]
 fn sched_sim_readings_tell_renewals_from_resets() {
-    let r = |at: i64, week: f64, fable: f64, renews: i64| Reading { at, row: at, acct: 1, week, fable, renews };
+    let r = |at: i64, week: f64, fable: f64, renews: i64| Reading { at, row: at, acct: 1, week, fable, renews, open: true };
     assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.0, 0.0, 605_800)), Some(Break::Renewal));
     assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.9, 0.8, 1001)), None, "a renewal moment a second off");
     assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.0, 0.01, 1000)), Some(Break::ResetFull));

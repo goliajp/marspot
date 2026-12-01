@@ -54,6 +54,9 @@ pub(super) struct View {
     /// Each pane's restricted speed where the scan measured one; the
     /// rest of its speed is the other models'.
     pub fable: HashMap<u64, f64>,
+    /// What other processes' leases hold on each account (account,
+    /// restricted and other speed): load no choice here can move.
+    pub fixed: Vec<(u8, f64, f64)>,
 }
 
 impl View {
@@ -67,9 +70,12 @@ impl View {
             .iter()
             .map(|ac| ac.quant(snap.now, panes.iter().filter(|r| r.1 == ac.profile).map(|r| r.3).sum()))
             .collect();
-        let (b_f, b_n) = marspot_agent::sched::drive::today::demand(rates, slope_f);
+        let (mut b_f, mut b_n) = marspot_agent::sched::drive::today::demand(rates, slope_f);
+        let fixed = super::quota::helper_pick::leases::fixed_loads();
+        b_f += fixed.iter().map(|x| x.1).sum::<f64>();
+        b_n += fixed.iter().map(|x| x.2).sum::<f64>();
         let fable = snap.panes.iter().zip(rates).map(|(p, (f, _))| (p.sid, *f)).collect();
-        View { accounts, b_f, b_n, panes, rest: HashMap::new(), rule: Rule::waste(0), tokens: HashMap::new(), fable }
+        View { accounts, b_f, b_n, panes, rest: HashMap::new(), rule: Rule::waste(0), tokens: HashMap::new(), fable, fixed }
     }
 
     /// The same with every pane at the default speed of its class.
@@ -91,6 +97,7 @@ impl View {
             v.b_n = last.b_n;
             v.tokens = last.tokens.clone();
             v.fable = last.fable.clone();
+            v.fixed = last.fixed.clone();
         }
         v
     }
@@ -179,7 +186,8 @@ impl View {
             let a = self.fable.get(&p.0).copied().unwrap_or(if p.2 == Class::Restricted { p.3 } else { 0.0 }).min(p.3);
             (Some(p.1), a, p.3 - a)
         };
-        let table: Vec<(Option<u8>, f64, f64)> = self.panes.iter().filter(|p| Some(p.0) != skip).map(split).collect();
+        let mut table: Vec<(Option<u8>, f64, f64)> = self.panes.iter().filter(|p| Some(p.0) != skip).map(split).collect();
+        table.extend(self.fixed.iter().map(|(p, f, n)| (Some(*p), *f, *n)));
         loads_split(accounts, &table, None)
     }
 

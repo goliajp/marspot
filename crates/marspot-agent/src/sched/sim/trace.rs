@@ -177,7 +177,9 @@ fn pane_row(p: &mut PaneRows, t: i64, kind: &str, kv: &str) {
     match kind {
         "attend" => p.hours_at.extend(get(kv, "hour").and_then(|x| x.parse::<i64>().ok())),
         "pane" if get(kv, "end") == Some("1") => p.end = Some(t),
-        "pane" if p.born.is_none() => p.born = Some((t, acct(kv).unwrap_or(0), get(kv, "class") == Some("fable"))),
+        // bound again after an end (the shell started anew): it lives on
+        "pane" if p.born.is_some() => p.end = None,
+        "pane" => p.born = Some((t, acct(kv).unwrap_or(0), get(kv, "class") == Some("fable"))),
         "use" => cell(p, t, kv),
         "turn" => {
             let rest = get(kv, "state") == Some("rest");

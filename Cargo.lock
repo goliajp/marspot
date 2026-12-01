@@ -181,6 +181,7 @@ dependencies = [
  "libc",
  "madcawl-compositor",
  "madcawl-wire",
+ "marspot-accounts",
  "marspot-adapters",
  "marspot-agent",
  "marspot-json",
@@ -194,6 +195,17 @@ dependencies = [
  "objc2-metal",
  "objc2-quartz-core",
  "png",
+]
+
+[[package]]
+name = "marspot-accounts"
+version = "0.1.0"
+dependencies = [
+ "marspot-agent",
+ "marspot-json",
+ "marspot-peer",
+ "marspot-sort",
+ "marspot-sys",
 ]
 
 [[package]]
@@ -216,6 +228,7 @@ dependencies = [
 name = "marspot-embed"
 version = "0.1.0"
 dependencies = [
+ "marspot-accounts",
  "marspot-adapters",
  "marspot-agent",
  "marspot-json",

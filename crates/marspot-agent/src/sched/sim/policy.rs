@@ -181,6 +181,9 @@ impl Driver {
             return acts;
         }
         let t0 = std::time::Instant::now();
+        if let Some(sh) = &self.shadow {
+            sh.refresh(st, now);
+        }
         let mut scene = obs::scene(st, &self.seen.feed, now, self.kind == Kind::Today, self.seen.slope_f());
         if self.kind == Kind::Today {
             scene.desk = Some(desk::desk(st, &self.desks, &self.seen, now));

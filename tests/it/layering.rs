@@ -83,7 +83,8 @@ fn path_closure(start: &[(String, PathBuf)]) -> Vec<String> {
     seen
 }
 
-const AGENT_CRATES: [&str; 2] = ["marspot-agent", "marspot-adapters"];
+/// marspot-accounts picks through marspot-agent's placement, so it is one of them
+const AGENT_CRATES: [&str; 3] = ["marspot-agent", "marspot-adapters", "marspot-accounts"];
 
 /// The session links neither the agent services nor the adapters.
 #[test]

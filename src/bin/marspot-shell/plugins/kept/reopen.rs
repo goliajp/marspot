@@ -17,6 +17,10 @@ impl KeptPlugin {
         if let Some(t) = f.touched {
             self.touched = t;
         }
+        if let Some((sid, k, op)) = f.built {
+            self.building = false;
+            self.submit(host, &k, sid, op);
+        }
         for (id, out) in f.opened {
             match out {
                 Ok(sid) => {

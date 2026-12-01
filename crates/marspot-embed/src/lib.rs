@@ -53,6 +53,7 @@ use inner::Inner;
 
 // named so the closure the dependency gate checks stays the one the
 // library is built from
+use marspot_accounts as _;
 use marspot_json as _;
 use marspot_linkify as _;
 use marspot_sort as _;

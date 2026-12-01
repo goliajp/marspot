@@ -11,7 +11,8 @@
 //! mode, and not taken from here.
 
 use super::allocation_adapter::class_word;
-use super::allocation_events::{Event, EventLog};
+use super::alloc_gate::Answer;
+use super::allocation_events::Event;
 use super::allocation_inputs::snapshot;
 use super::allocation_view::View;
 use super::rebalance::Veto;
@@ -58,7 +59,6 @@ impl ClaudecodePlugin {
     /// pane leaving early was ranked among; those accounts are `among`.
     #[allow(clippy::too_many_arguments)] // one fact, each field a separate piece
     pub(super) fn record_moved(&mut self, host: &dyn PluginHost, sid: u64, from: u8, to: u8, class: Class, why: &str, inputs: Option<&Inputs>, among: Option<&[u8]>) {
-        let log = self.alloc_moved.get_or_insert_with(|| EventLog::new(allocation_adapter::events_dir(&marspot::paths::state_root())));
         let in_force = self.alloc_view.as_ref().map_or(Rule::Bands, |v| v.rule);
         let rule = in_force.words();
         let reason = why.split(' ').next().unwrap_or_default();
@@ -78,7 +78,7 @@ impl ClaudecodePlugin {
             None => format!("from=P{from} why={why}"),
         };
         let ev = Event { at: rooms::unix_now(), sid, kind: "moved".into(), profile: Some(to), class: class_word(class).into(), detail };
-        if let Err(e) = log.append(&ev) {
+        if let Err(e) = self.alloc_moved.log().append(&ev) {
             host.log(LogLevel::Warn, "alloc.events_failed", &format!("{e}"));
         }
     }
@@ -106,6 +106,7 @@ impl ClaudecodePlugin {
         }
         let Some((target, why, inputs)) = decided else {
             self.rebalance_said.remove(&sid);
+            self.record_gate(host, sid, from, super::allocation_view::class_of_judged(p.model), None);
             let veto = if transcript_rests { Veto::CoreStays } else { Veto::TranscriptBusy };
             self.boundary(host, sid, from, rest, Outcome::Held(veto));
             return false;
@@ -113,6 +114,7 @@ impl ClaudecodePlugin {
         // an account that refused a pane since the feed was written is no target
         if plan.rooms().iter().find(|(n, _)| *n == target).is_none_or(|(_, r)| r.refused_for(p.model)) {
             self.boundary(host, sid, from, rest, Outcome::Held(Veto::RefusedThere));
+            self.record_gate(host, sid, from, inputs.mover.class, Some(Answer { to: target, why: why.word(), veto: Some(Veto::RefusedThere), pane: None }));
             return false;
         }
         let pane = self.resting(status.as_ref(), sid, p.meta, result, p.in_flight, self.rebalanced.get(&sid).map(|(at, _)| at.elapsed()));
@@ -126,6 +128,7 @@ impl ClaudecodePlugin {
         let day_full = (!dry && !self.day_left.rest_ok()).then_some(Veto::DayFull);
         let held = marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, p.already_moved_one && !dry).or(day_full);
         let word = why.word();
+        self.record_gate(host, sid, from, inputs.mover.class, Some(Answer { to: target, why: word, veto: held, pane: Some((&pane, rest.is_some())) }));
         let line = match held {
             Some(v) => format!("sid={sid} P{from} → P{target} ({word}) waits: {}", v.phrase()),
             None if dry => format!("sid={sid} P{from} → P{target} ({word}) {}{}", inputs.encode(), view.rule.words()),

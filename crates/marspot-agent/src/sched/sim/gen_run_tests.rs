@@ -77,3 +77,18 @@ fn sched_sim_a_biased_view_changes_what_the_policy_decides() {
     assert_eq!(base.weeks.len(), bias.weeks.len());
     assert_ne!(base.digest, bias.digest);
 }
+
+#[test]
+fn sched_sim_a_generated_world_is_granted_resets_at_the_traces_rate() {
+    use super::r#gen::resets::draw;
+    use super::script::ResetKind;
+    let end = 40 * 24 * H;
+    let r = draw([1.0, 0.5], "base", 1, end);
+    assert_eq!(r, draw([1.0, 0.5], "base", 1, end), "the same arguments give the same grants");
+    let n = |k: ResetKind| r.iter().filter(|x| x.kind == k).count();
+    assert!((25..=55).contains(&n(ResetKind::Full)), "{}", n(ResetKind::Full));
+    assert!((8..=35).contains(&n(ResetKind::Window)), "{}", n(ResetKind::Window));
+    assert!(r.windows(2).all(|w| w[0].at <= w[1].at) && r.iter().all(|x| x.acct == 0 && x.at < end));
+    assert!(draw([0.0; 2], "base", 1, end).is_empty());
+    assert_eq!(made_up_fit().resets, [0.0; 2], "a trace with no reset in its readings grants none");
+}

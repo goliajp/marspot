@@ -12,7 +12,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
-use super::acct::KAPPA;
 use super::obs::{Feed, Seen, window_panes};
 use super::state::State;
 use crate::quota::room::Room;
@@ -37,7 +36,7 @@ pub fn usages(feed: &Feed, origin: i64) -> Vec<Usage> {
             util_7d: Some((1.0 - q.r).clamp(0.0, 1.0)),
             reset_5h: None,
             reset_7d: Some(renews(q.t)),
-            caps: vec![Cap { label: "Fable".into(), util: Some((1.0 - q.f / KAPPA).clamp(0.0, 1.0)), reset: Some(renews(q.tf)) }],
+            caps: vec![Cap { label: "Fable".into(), util: Some((1.0 - q.f / feed.kappa()).clamp(0.0, 1.0)), reset: Some(renews(q.tf)) }],
             collected_at: at,
             limits_as_of: None,
         })

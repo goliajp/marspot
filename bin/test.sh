@@ -57,6 +57,9 @@ else
   test_run_mark ""
 fi
 export MARSPOT_STATE_DIR
+# the shared accounts directory (leases, usage readings) is the run's
+# own, so no test ever touches the real one
+export MARSPOT_ACCOUNTS_DIR="${MARSPOT_ACCOUNTS_DIR:-$MARSPOT_STATE_DIR/accounts}"
 # 2026-07-28 事故:nextest 默认并发 = 核数(此机 14),811 个测试里
 # 一批要各自初始化 Metal / CoreText 的重进程(每个 ~130MB)齐发,
 # 32 个测试二进制两分钟内并发拉起,16 个同时抢一把内核 rwlock 写锁,

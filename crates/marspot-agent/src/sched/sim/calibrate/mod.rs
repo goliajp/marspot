@@ -12,14 +12,22 @@
 //! provisional until every account has renewed twice inside the data.
 
 pub mod before;
+pub mod cascade;
 pub mod beside;
 pub mod compare;
 pub mod cut;
+pub mod differ;
 pub mod external;
+pub mod live;
+pub mod onrecord;
 pub mod readings;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod onrecord_tests;
+
+use std::collections::BTreeMap;
 
 use compare::{Move, Row};
 use cut::Cut;
@@ -52,7 +60,19 @@ pub struct C2 {
     pub inputs: Vec<(Move, Accounts)>,
     pub rate: Option<f64>,
     pub readings: C1,
+    /// The free run's moves a day per kind against the record's.
+    pub per_day: BTreeMap<String, (f64, f64, bool)>,
+    /// On record, when the shell's event log was given.
+    pub on: Option<onrecord::OnRecord>,
     pub pass: bool,
+}
+
+/// What C2 on record reads besides the trace: the shell's event log
+/// (`alloc_events`) and its own log, as text.
+#[derive(Clone, Copy, Default)]
+pub struct Sources<'a> {
+    pub events: Option<&'a str>,
+    pub log: Option<&'a str>,
 }
 
 pub struct Calibration {
@@ -130,6 +150,11 @@ pub fn executor_from(rows: &[(i64, &str, &str)]) -> Option<i64> {
 
 /// C1 and C2 on `text`; C2 ends at `to`, or at the executor's first switch.
 pub fn calibrate(text: &str, to: Option<i64>) -> Result<Calibration, String> {
+    calibrate_with(text, to, Sources::default())
+}
+
+/// As `calibrate`, C2 judged on record from `src`.
+pub fn calibrate_with(text: &str, to: Option<i64>, src: Sources<'_>) -> Result<Calibration, String> {
     let all = super::trace::rows(text);
     let mut whole = cut::cut(text, None, None)?;
     let span = (whole.from, whole.to);
@@ -148,13 +173,13 @@ pub fn calibrate(text: &str, to: Option<i64>) -> Result<Calibration, String> {
     let external = ids.iter().map(|id| (*id, est.last.get(id).copied(), given.get(id).copied().unwrap_or(0.0))).collect();
     let renewals = readings::renewals(&whole.breaks, ids);
     let c2 = match to.or_else(|| executor_from(&all)).filter(|t| *t > whole.from) {
-        Some(t1) => Some((t1, c2(text, &all, t1, &est)?)),
+        Some(t1) => Some((t1, c2(text, &all, t1, &est, src)?)),
         None => None,
     };
     Ok(Calibration { span, dropped: whole.dropped, resets, renewals, c1, c1_ext, external, c2 })
 }
 
-fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64, est: &external::Estimates) -> Result<C2, String> {
+fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64, est: &external::Estimates, src: Sources<'_>) -> Result<C2, String> {
     let mut c = cut::cut(text, None, Some(t1))?;
     // the accounts carry their use from outside as in C1 judged with it
     external::add(&mut c.script, est, c.origin);
@@ -168,6 +193,30 @@ fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64, est: &external::Estimates)
     let hits = matched.iter().filter(|m| m.1.is_some()).count();
     let inputs = matched.iter().filter(|m| m.1.is_none()).map(|m| (m.0, compare::inputs_at(m.0.0, &c.readings, &o.record, c.origin))).collect();
     let rate = (!matched.is_empty()).then(|| hits as f64 / matched.len() as f64);
-    let pass = rate.is_some_and(|r| r >= compare::MATCH) && readings.pass;
-    Ok(C2 { matched, extra, why, inputs, rate, readings, pass })
+    let every = onrecord::recorded(all, &c.agent, span);
+    let run: Vec<(i64, String)> = why.iter().map(|m| (m.0.0, m.1.clone())).collect();
+    let per_day = onrecord::per_day(&every, &run, (span.1 - span.0) as f64 / 86_400.0);
+    let on = match src.events {
+        Some(ev) => Some(on_record(text, ev, src.log.unwrap_or(""), (&c.agent, t1), &every)?),
+        None => None,
+    };
+    let pass = on.as_ref().is_some_and(|o| o.pass().iter().all(|p| *p)) && per_day.values().all(|d| d.2);
+    Ok(C2 { matched, extra, why, inputs, rate, readings, per_day, on, pass })
+}
+
+/// C2 on record: the run beside the record, judged.
+fn on_record(text: &str, events: &str, log: &str, (agent, t1): (&str, i64), rec: &[onrecord::Move]) -> Result<onrecord::OnRecord, String> {
+    let b = beside::beside(text, events, t1)?;
+    let log = onrecord::shell_log(log);
+    let wanted: Vec<(i64, u64, u8)> = live::decisions(events, agent, (i64::MIN, i64::MAX)).iter().map(|d| (d.0, d.1, d.2)).collect();
+    let gates = live::gates(events, agent);
+    // the shell decided the same: it logged the decision, or its main thread held that move
+    let decided = |c: &beside::Carry| {
+        let near = |t: i64| (t - c.0).abs() <= onrecord::EXEC_S;
+        let target = format!("sid={} ", c.1);
+        let to = format!("→ P{} ", c.2);
+        let gate = format!("to=P{} ", c.2);
+        wanted.iter().any(|w| w.1 == c.1 && w.2 == c.2 && near(w.0)) || log.iter().any(|l| near(l.0) && l.1.contains(&target) && l.1.contains(&to)) || onrecord::standing(&gates, c).iter().any(|g| g.2.starts_with(&gate))
+    };
+    Ok(onrecord::judge(b, rec, decided, (&log, &gates)))
 }

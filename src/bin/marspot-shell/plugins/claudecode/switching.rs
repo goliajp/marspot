@@ -33,8 +33,7 @@ impl ClaudecodePlugin {
         }
         self.day_left = result.day_left;
         let Some(usage) = result.usage.as_ref() else {
-            // No feed is not "all clear" — it is "no answer", and a
-            // pane is not moved on no answer.
+            // no feed is no answer, not "all clear": nothing moves on it
             return;
         };
         // read by the worker, so this sweep touches no profile on disk
@@ -82,6 +81,7 @@ impl ClaudecodePlugin {
         self.moved_at.retain(|sid, _| result.sessions_seen.contains(sid));
         self.rebalanced.retain(|sid, _| result.sessions_seen.contains(sid));
         self.rebalance_said.retain(|sid, _| result.sessions_seen.contains(sid));
+        self.alloc_moved.retain(|sid| result.sessions_seen.contains(&sid));
         self.retain_boundaries(host, result);
         self.heads_up.retain(|sid, _| result.sessions_seen.contains(sid));
         let (mode, mut rebalanced_this_pass) = (marspot::settings::get().cc_rebalance, false);
@@ -91,9 +91,8 @@ impl ClaudecodePlugin {
         marspot_sort::all(&mut sids);
         for (_, sid) in sids {
             let Some(meta) = result.new_meta.get(&sid).cloned() else { continue };
-            // Started with no config dir, it is on the CLI's default
-            // login, which is no numbered profile's: there is nothing
-            // to compare it with and nowhere to resume it as itself.
+            // Started with no config dir, it is on the CLI's default login,
+            // no numbered profile's: nothing to compare, nowhere to resume it.
             if meta.config_dir.is_none() {
                 continue;
             }
@@ -163,6 +162,7 @@ impl ClaudecodePlugin {
             let model = as_judged.map(str::to_string);
             self.move_off_refused(host, sid, &mut plan, &mut view, meta, result, choice, Judged { model, for_fable });
         }
+        self.close_unasked_gates(host);
         allocation_exec::refusing(self.stranded.iter().filter(|(_, t)| t.told.is_some()).map(|(sid, _)| *sid));
         self.persist_heads_up(host);
         self.persist_fable_need(host);
@@ -184,6 +184,7 @@ impl ClaudecodePlugin {
                 };
                 let event = if r.logged_out { "quota.logged_out" } else { "quota.refused" };
                 host.log(LogLevel::Info, event, &format!("P{} {what} at {}", meta.profile_num, r.at));
+                super::quota::helper_pick::leases::refused(*sid, meta.profile_num, what, r.at);
             }
         }
     }

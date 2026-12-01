@@ -9,7 +9,7 @@ license = "Apache-2.0 OR MIT"
 publish = false
 
 [workspace]
-members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-sched-sim", "crates/ui/core"]
+members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-sched-sim", "crates/ui/core"]
 # Without this, a bare `cargo build` builds only the root `marspot`
 # package (+ its marspot-term dep) and silently SKIPS marspot-session
 # (nothing depends on it) — so iterating on L3 with `cargo build` runs a
@@ -18,7 +18,7 @@ members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-embed", 
 # marspot-sched-sim is left out: it turns on marspot-agent's `sim`
 # feature, and a bare release build of the app's bins would unify that
 # feature into them (bin/lint-app-features.sh fails if it does).
-default-members = [".", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/ui/core"]
+default-members = [".", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/ui/core"]
 
 # Clippy's bar, written down rather than argued about.
 #
@@ -136,6 +136,11 @@ marspot-agent = { path = "crates/marspot-agent" }
 # class).  In-tree, ours, no deps beyond marspot-agent and marspot-json.
 # Only the shell names it.
 marspot-adapters = { path = "crates/marspot-adapters" }
+# The accounts directory the app shares with every other marspot
+# process (leases, usage readings, facts).  In-tree, ours, no deps
+# beyond marspot-sys, marspot-json, marspot-sort and marspot-agent.
+# Only the shell names it.
+marspot-accounts = { path = "crates/marspot-accounts" }
 # The wire contract between marspot and madcawl, the browser engine
 # that draws web panes: the frame format, the host connection's and the
 # display channel's frames, version ranges, the shared-memory surface

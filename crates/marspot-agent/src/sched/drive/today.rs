@@ -85,6 +85,12 @@ pub struct Scene {
     /// What the main thread reads to carry the decisions out; `None`:
     /// every decision is carried out.
     pub desk: Option<super::sweep::Desk>,
+    /// How much of the week a full Fable window is worth, as the
+    /// decisions read it.
+    pub kappa: f64,
+    /// Load no decision here can move, by account: restricted and other
+    /// speeds (weeks an hour), the sessions other processes hold there.
+    pub fixed: Vec<(u8, f64, f64)>,
 }
 
 /// One pane's decision: what it read, the rule it was made by, where it goes.
@@ -98,13 +104,29 @@ impl Scene {
     pub fn new(now: i64, accounts: Vec<Quant>, (b_f, b_n): (f64, f64), panes: Vec<Pane>, stale_feed: bool, band_last_hour: usize) -> Scene {
         let plan = plan(&accounts, b_f, b_n, Some(KAPPA_FABLE));
         let table = panes.iter().map(|x| (Some(x.profile), x.class, x.rate())).collect();
-        Scene { now, accounts, b_f, b_n, plan, table, panes, stale_feed, band_last_hour, desk: None }
+        Scene { now, accounts, b_f, b_n, plan, table, panes, stale_feed, band_last_hour, desk: None, kappa: KAPPA_FABLE, fixed: Vec::new() }
+    }
+
+    /// The scene with a Fable window worth `kappa` of a week: what a
+    /// shell built with another value read.
+    pub fn with_kappa(mut self, kappa: f64) -> Scene {
+        self.plan = plan(&self.accounts, self.b_f, self.b_n, Some(kappa));
+        self.kappa = kappa;
+        self
+    }
+
+    /// The same with `fixed` on the accounts besides the panes; the
+    /// demand handed to `new` already holds it.
+    pub fn with_fixed(mut self, fixed: Vec<(u8, f64, f64)>) -> Scene {
+        self.fixed = fixed;
+        self
     }
 
     /// Each account's load by the panes' two speeds, where this scan has
-    /// each pane, leaving out the pane at `skip`.
+    /// each pane, leaving out the pane at `skip`; the fixed load after.
     pub fn loads(&self, skip: Option<usize>) -> Vec<Load> {
-        let split: Vec<(Option<u8>, f64, f64)> = self.panes.iter().zip(&self.table).map(|(x, t)| (t.0, x.f, x.n)).collect();
+        let mut split: Vec<(Option<u8>, f64, f64)> = self.panes.iter().zip(&self.table).map(|(x, t)| (t.0, x.f, x.n)).collect();
+        split.extend(self.fixed.iter().map(|(p, f, n)| (Some(*p), *f, *n)));
         loads_split(&self.accounts, &split, skip)
     }
 
@@ -116,7 +138,7 @@ impl Scene {
         // where the pane is as this scan has it: a resting move decided for
         // it earlier in the scan does not come back to it
         let here = self.table[i].0.unwrap_or(x.profile);
-        let base = |loads, kind| Inputs { accounts: self.accounts.clone(), b_f: self.b_f, b_n: self.b_n, kappa: Some(KAPPA_FABLE), loads, mover, here, kind };
+        let base = |loads, kind| Inputs { accounts: self.accounts.clone(), b_f: self.b_f, b_n: self.b_n, kappa: Some(self.kappa), loads, mover, here, kind };
         if x.out {
             let horizon_h = if x.helper { HELPER_LAST_H } else { MUST_LAST_H };
             return Some(base(self.loads(Some(i)), Kind::Out { horizon_h }));
@@ -147,7 +169,7 @@ impl Scene {
     /// has to move, from nowhere (`Kind::New`), with the must-move horizon,
     /// under the waste rule; `None` when no account takes it.
     pub fn place_new(&self, mover: Mover, moves_day: usize) -> Option<u8> {
-        let inputs = Inputs { accounts: self.accounts.clone(), b_f: self.b_f, b_n: self.b_n, kappa: Some(KAPPA_FABLE), loads: self.loads(None), mover, here: 0, kind: Kind::New { horizon_h: MUST_LAST_H } };
+        let inputs = Inputs { accounts: self.accounts.clone(), b_f: self.b_f, b_n: self.b_n, kappa: Some(self.kappa), loads: self.loads(None), mover, here: 0, kind: Kind::New { horizon_h: MUST_LAST_H } };
         inputs.decide_by(&self.plan, Rule::waste(moves_day)).map(|x| x.0)
     }
 

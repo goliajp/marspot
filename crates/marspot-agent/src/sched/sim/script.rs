@@ -81,6 +81,8 @@ pub enum ResetKind {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reset {
+    /// 0: not named in advance; the run gives it, when it comes, to the
+    /// account with the least left of the kind it gives back.
     pub acct: u8,
     pub kind: ResetKind,
     /// Claimed at this moment.

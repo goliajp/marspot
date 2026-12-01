@@ -34,6 +34,8 @@ use crate::host::published::Published;
 #[path = "helper_placed.rs"]
 mod placed_tally;
 pub(in crate::plugins) use placed_tally::Placed;
+#[path = "helper_leases.rs"]
+pub(in crate::plugins) mod leases;
 
 /// The agents whose accounts are chosen by their usage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,9 +49,22 @@ pub(in crate::plugins) enum Pool {
 /// helper's move, which both place helpers on accounts.
 static PLACED: Published<[Placed; 3]> = Published::new();
 
-/// Run `f` on the tally of `pool`.
+/// Run `f` on the tally of `pool`, with the other processes' leases of
+/// the pool counted in it as last read; a changed tally is handed to
+/// the shared directory as the app's leases.
 pub(in crate::plugins) fn placed<R>(pool: Pool, f: impl FnOnce(&mut Placed) -> R) -> R {
-    PLACED.update(|all| f(&mut all[pool as usize]))
+    let foreign = leases::foreign_counts(pool);
+    let (out, changed) = PLACED.update(|all| {
+        let p = &mut all[pool as usize];
+        p.set_foreign(foreign);
+        let before = p.entries().to_vec();
+        let out = f(p);
+        (out, p.entries() != before.as_slice())
+    });
+    if changed {
+        leases::mirror(pool);
+    }
+    out
 }
 
 /// The class a helper on `model` is placed as: restricted where the

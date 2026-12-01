@@ -214,7 +214,7 @@ impl Run<'_> {
         }
         self.drv.seen.seen(t, p.sid);
         st.born(k);
-        self.history(k);
+        self.history(k, t);
     }
 
     fn start_turn(&mut self, k: usize, i: usize, t: i64) {

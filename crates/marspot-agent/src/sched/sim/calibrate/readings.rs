@@ -33,6 +33,8 @@ pub struct Reading {
     pub week: f64,
     pub fable: f64,
     pub renews: i64,
+    /// The account answers (`open=0`: the feed has it refusing).
+    pub open: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +62,7 @@ pub fn readings(rows: &[(i64, &str, &str)], agent: &str) -> (Vec<Reading>, usize
         .filter(|r| r.1 == "read" && get(r.2, "agent") == Some(agent))
         .filter_map(|&(at, _, kv)| {
             let num = |k: &str| get(kv, k)?.parse::<f64>().ok();
-            Some(Reading { at: get(kv, "measured_at").and_then(|x| x.parse().ok()).unwrap_or(at), row: at, acct: acct(kv)?, week: num("week")?, fable: num("fable")?, renews: get(kv, "week_renews")?.parse().ok()? })
+            Some(Reading { at: get(kv, "measured_at").and_then(|x| x.parse().ok()).unwrap_or(at), row: at, acct: acct(kv)?, week: num("week")?, fable: num("fable")?, renews: get(kv, "week_renews")?.parse().ok()?, open: get(kv, "open") != Some("0") })
         })
         .collect();
     marspot_sort::by(&mut all, |a, b| a.at.cmp(&b.at).then(a.acct.cmp(&b.acct)).then(a.row.cmp(&b.row)));

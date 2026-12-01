@@ -32,6 +32,9 @@ pub struct Feed {
     pub at: i64,
     /// The same reading as the planner is given it (`Windowed::read_exact`).
     pub exact: Vec<Quant>,
+    /// The Fable window's worth the feed's Fable readings are read at;
+    /// `None`: the model's.
+    pub kappa: Option<f64>,
 }
 
 /// The shell's limits: a feed older than this is stale, an account
@@ -40,6 +43,10 @@ pub const STALE_FEED_S: i64 = 15 * 60;
 const STALE_ACCOUNT_S: i64 = 30 * 60;
 
 impl Feed {
+    pub fn kappa(&self) -> f64 {
+        self.kappa.unwrap_or(KAPPA)
+    }
+
     pub fn stale(&self, now: i64) -> bool {
         now - self.at > STALE_FEED_S
     }
@@ -71,7 +78,7 @@ impl Feed {
 
 /// The windowed panes a policy plans, by index into the state.
 pub fn window_panes(st: &State) -> impl Iterator<Item = usize> + '_ {
-    st.live.iter().copied().filter(|k| st.panes[*k].quota == Quota::Window && st.panes[*k].sid < super::script::OUTSIDE_SID)
+    st.live.iter().copied().filter(|k| st.panes[*k].quota == Quota::Window && st.panes[*k].sid < super::script::OUTSIDE_SID && !st.panes[*k].hidden)
 }
 
 /// Today's rule's scene; `rest`: resting panes count as resting (not
@@ -133,13 +140,13 @@ impl Seen {
         let rows = super::desk::usages(&self.feed, self.origin);
         self.trends.note(&rows, self.origin + self.feed.at);
         for q in &self.feed.quants {
-            self.slopes.entry(q.id).or_default().note(self.origin + self.feed.at, 1.0 - q.f / KAPPA, SLOPE_F_S);
+            self.slopes.entry(q.id).or_default().note(self.origin + self.feed.at, 1.0 - q.f / self.feed.kappa(), SLOPE_F_S);
         }
     }
 
     /// The fleet's Fable use the readings show, weeks an hour.
     pub fn slope_f(&self) -> f64 {
-        self.slopes.values().filter_map(Slope::rate).map(|r| r.max(0.0) * KAPPA).sum()
+        self.slopes.values().filter_map(Slope::rate).map(|r| r.max(0.0) * self.feed.kappa()).sum()
     }
 
     /// A pane's use since the last reading, written at reading `t`.

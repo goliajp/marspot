@@ -1,7 +1,8 @@
 //! `--beside <events>`: instead, today's rule run beside the record over
 //! C2's span and its inputs set against the shell's logged ones.
 //!
-//! `sched-sim calibrate <trace> [--to <unix>]`: C1 and C2 on a collected
+//! `sched-sim calibrate <trace> [--to <unix>] [--events <alloc_events>]
+//! [--log <shell log>]`: C1 and C2 on a collected
 //! trace (a file or a directory of day files), printed with every row
 //! and difference.  C1 is judged twice: on local use alone, and with
 //! each account's use from outside this machine as a load of its own
@@ -15,7 +16,7 @@ use std::path::Path;
 
 use marspot_agent::sched::external::Rate;
 use marspot_agent::sched::sim::calibrate::compare::Row;
-use marspot_agent::sched::sim::calibrate::{self, C1, Calibration, RENEWALS};
+use marspot_agent::sched::sim::calibrate::{self, C1, C2, Calibration, RENEWALS};
 
 fn verdict(pass: bool) -> &'static str {
     if pass { "PASS" } else { "FAIL" }
@@ -82,12 +83,54 @@ pub fn report(c: &Calibration) -> String {
         for (m, why) in c2.why.iter().filter(|w| w.1 == "out") {
             let _ = writeln!(s, "  sim refused-pane move at={} sid={} to=P{} why={why}", m.0, m.1, m.2);
         }
-        c1_lines(&mut s, "C2 readings", &c2.readings);
+        c1_lines(&mut s, "C2 readings (free run)", &c2.readings);
+        c2_lines(&mut s, c2);
     }
     let c2 = c.c2.as_ref().is_some_and(|c| c.1.pass);
     let p = if standing { "" } else { " (PROVISIONAL)" };
     let _ = writeln!(s, "verdict without external {}, with external {}{p}", verdict(c.c1.pass && c2), verdict(c.c1_ext.pass && c2));
     s
+}
+
+fn pct(a: usize, b: usize) -> String {
+    format!("{a}/{b} ({:.1}%)", 100.0 * a as f64 / b.max(1) as f64)
+}
+
+/// C2's verdict with each of its numbers.
+fn c2_lines(s: &mut String, c2: &C2) {
+    use marspot_agent::sched::sim::calibrate::onrecord::{EXEC_ALL, EXEC_KIND, EXEC_S, KIND_N, PER_DAY, SAME};
+    let free: Vec<String> = c2.per_day.iter().map(|(k, (r, m, ok))| format!("{k} rec={r:.2} sim={m:.2} {}", if *ok { "ok" } else { "OFF" })).collect();
+    let all_ok = c2.per_day.values().all(|d| d.2);
+    let _ = writeln!(s, "C2 free run, moves a day per kind (within {:.0}%): {} {}", 100.0 * PER_DAY, free.join("; "), verdict(all_ok));
+    let Some(on) = &c2.on else {
+        let _ = writeln!(s, "C2 on record: not judged (give --events <alloc_events>) FAIL");
+        return;
+    };
+    let [a, b, c] = on.pass();
+    let _ = writeln!(s, "C2 (a) decisions alike at the same second: {} (need {:.0}%) {}", pct(on.beside.same, on.beside.looked), 100.0 * SAME, verdict(a));
+    let mut causes: std::collections::BTreeMap<&str, usize> = Default::default();
+    on.beside.otherwise.iter().for_each(|o| *causes.entry(o.by.first().copied().filter(|_| o.by.len() == 1).unwrap_or("several")).or_default() += 1);
+    let causes: Vec<String> = causes.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let _ = writeln!(s, "  decided otherwise, by the input that alone turns it: {}", causes.join(" "));
+    let (n, hit) = on.matched();
+    let kinds: Vec<String> = on.kinds.iter().map(|(k, (n, h))| format!("{k} {}", pct(*h, *n))).collect();
+    let _ = writeln!(s, "C2 (b) moves carried out within {EXEC_S}s of the record's: {} (need {:.0}%; each kind with {KIND_N}+ moves {:.0}%): {} {}", pct(hit, n), 100.0 * EXEC_ALL, 100.0 * EXEC_KIND, kinds.join("; "), verdict(b));
+    for m in &on.unmatched {
+        let _ = writeln!(s, "  recorded, not carried out: at={} sid={} to=P{} why={}", m.0, m.1, m.2, m.3);
+    }
+    for m in &on.sim_only {
+        let _ = writeln!(s, "  carried out, not recorded: at={} sid={} to=P{} why={}", m.0, m.1, m.2, m.3);
+    }
+    let explained = on.held.iter().filter(|h| h.cause.is_some()).count();
+    let _ = writeln!(s, "C2 (c) decided alike, not carried out by the shell within {EXEC_S}s: {} explained {}", pct(explained, on.held.len()), verdict(c));
+    for h in &on.held {
+        let (t, sid, to, why) = &h.carry;
+        let _ = writeln!(s, "  at={t} sid={sid} to=P{to} why={why}: {}", h.cause.as_deref().unwrap_or("UNEXPLAINED"));
+        for e in h.evidence.iter().take(3) {
+            let _ = writeln!(s, "    {e}");
+        }
+    }
+    let _ = writeln!(s, "C2 {}", verdict(c2.pass));
 }
 
 /// `calibrate <trace> [--to <unix>]`: true when C1 and C2 pass.
@@ -103,9 +146,20 @@ pub fn cmd(args: &[String]) -> Result<(bool, String), String> {
         let events = crate::genload::read_trace(Path::new(ev)).map_err(|e| format!("{ev}: {e}"))?;
         let all = marspot_agent::sched::sim::trace::rows(&text);
         let t1 = to.or_else(|| calibrate::executor_from(&all)).ok_or("no span: give --to")?;
-        return Ok((true, calibrate::beside::report(&text, &events, t1)?));
+        return Ok((true, calibrate::beside::report(&text, &events, t1, args.iter().any(|a| a == "--lines"))?));
     }
-    let c = calibrate::calibrate(&text, to)?;
+    let read = |k: &str| -> Result<Option<String>, String> {
+        match args.iter().position(|a| a == k) {
+            Some(i) => {
+                let p = args.get(i + 1).ok_or(format!("{k} needs a path"))?;
+                crate::genload::read_trace(Path::new(p)).map(Some).map_err(|e| format!("{p}: {e}"))
+            }
+            None => Ok(None),
+        }
+    };
+    let (events, log) = (read("--events")?, read("--log")?);
+    let src = calibrate::Sources { events: events.as_deref(), log: log.as_deref() };
+    let c = calibrate::calibrate_with(&text, to, src)?;
     let pass = c.c1_ext.pass && c.c2.as_ref().is_some_and(|x| x.1.pass);
     Ok((pass, report(&c)))
 }
