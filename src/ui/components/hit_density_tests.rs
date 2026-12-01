@@ -127,6 +127,10 @@ fn the_settings_panels_controls_are_hit_where_they_are_drawn() {
         }
         assert!(checked >= 10, "scale {scale}: only {checked} controls lit up; the check is not looking at the panel");
     }
+    // each listing waits on the font server; one per frame took the
+    // test past a minute on a loaded runner
+    let listed = crate::font_families::listings_on_this_thread();
+    assert!(listed <= 1, "the fonts were listed {listed} times for one panel");
 }
 
 #[test]

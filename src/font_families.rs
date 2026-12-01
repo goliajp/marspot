@@ -146,6 +146,28 @@ pub fn refresh_now() {
     let fresh: Arc<[String]> = list_installed().into();
     *store().write().unwrap_or_else(|p| p.into_inner()) = fresh;
     LISTINGS.fetch_add(1, Ordering::AcqRel);
+    #[cfg(test)]
+    LISTED_HERE.set(LISTED_HERE.get() + 1);
+}
+
+#[cfg(test)]
+thread_local! {
+    static LISTED_HERE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// How many listings the calling thread has made itself
+#[cfg(test)]
+pub(crate) fn listings_on_this_thread() -> u64 {
+    LISTED_HERE.get()
+}
+
+/// [`refresh_now`] the first time the process asks, and nothing after:
+/// a scene drawn many times over needs the list once, and each listing
+/// waits on the font server, which a loaded machine answers in seconds
+#[cfg(test)]
+pub(crate) fn listed_once() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(refresh_now);
 }
 
 /// List the installed families again on a thread of its own, so a font

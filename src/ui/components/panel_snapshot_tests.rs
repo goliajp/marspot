@@ -193,7 +193,7 @@ pub(super) fn open_settings(
     layout: &Layout,
     pointer: Option<(f64, f64)>,
 ) -> SettingsRender {
-    crate::font_families::refresh_now();
+    crate::font_families::listed_once();
     {
         let settings = crate::settings::Settings {
             reclaim_enabled: false,
