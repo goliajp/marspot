@@ -150,11 +150,13 @@ standin_alive() {
 
 # the line count of the app's log, to wait for what comes after it
 log_mark() { { wc -l < "$APPLOG"; } 2>/dev/null | tr -d " " | grep . || echo 0; }
-# wait_log MARK REGEX SECS: a line past MARK matching REGEX
+# wait_log MARK REGEX SECS: a line past MARK matching REGEX.  Counted,
+# not `grep -q`: a grep that quits early ends tail by SIGPIPE, which
+# pipefail reads as no match
 wait_log() {
   local i
   for (( i = 0; i < $3 * 5; i++ )); do
-    tail -n +"$(( $1 + 1 ))" "$APPLOG" 2>/dev/null | grep -aqE "$2" && return 0
+    (( $(tail -n +"$(( $1 + 1 ))" "$APPLOG" 2>/dev/null | grep -acE "$2") > 0 )) && return 0
     sleep 0.2
   done
   return 1
@@ -188,7 +190,7 @@ play() {
   m=$(log_mark)
   printf '%s' "$1" > "$INPUT.tmp" && mv "$INPUT.tmp" "$INPUT"
   wait_log "$m" $'\tDEV_MENU_DONE\t' 30 || fail "the script '$1' was not played"
-  ! log_line "$m" $'\tDEV_MENU_STEP_FAILED\t' | grep -q . || fail "a step of '$1' failed: $(log_line "$m" $'\tDEV_MENU_STEP_FAILED\t')"
+  [[ -z $(log_line "$m" $'\tDEV_MENU_STEP_FAILED\t') ]] || fail "a step of '$1' failed: $(log_line "$m" $'\tDEV_MENU_STEP_FAILED\t')"
 }
 
 # pick NEXT: the badge menu's pick of claude's profile NEXT for pane A

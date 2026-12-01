@@ -123,7 +123,7 @@ held() {
   for (( i = 0; i < 50; i++ )); do [[ -f $MARK/focusb ]] && break; sleep 0.2; done
   [[ -f $MARK/focusb ]] || fail "$name: focusing B and typing there did nothing while A was locked"
   sleep 1.2
-  log_line "$m" $'\tPANE_FREE\t.*[[:space:]]session='"$A"'[[:space:]]' | grep -q . \
+  [[ -n $(log_line "$m" $'\tPANE_FREE\t.*[[:space:]]session='"$A"'[[:space:]]') ]] \
     && fail "$name: the lock ended before the card was read (the stand-in draws ${SLOW_SECS}s after it starts)"
   locked=$(shots "$name-locked")
   ok "$name: focusing B and typing there worked while A was locked"
@@ -138,7 +138,7 @@ held() {
   grep -aq "${p}freekeys" "$TYPED" || fail "$name: keys typed once A was free did not reach it"
   grep -aq "${p}freepaste" "$TYPED" || fail "$name: a paste once A was free did not reach it"
   grep -aqE "${p}locked(keys|paste)" "$TYPED" && fail "$name: input typed while A was locked reached its stand-in"
-  "$PEER" pane read "$A" 2>/dev/null | grep -qE "${p}locked" && fail "$name: A's screen shows input typed while it was locked"
+  (( $("$PEER" pane read "$A" 2>/dev/null | grep -cE "${p}locked") > 0 )) && fail "$name: A's screen shows input typed while it was locked"
   ok "$name: nothing typed or pasted while locked reached A; both did once it was free"
   sleep 1
   after=$(shots "$name-after")
@@ -238,7 +238,7 @@ for (( i = 0; i < 50; i++ )); do kill -0 "$shell" "$core" 2>/dev/null || break; 
 [[ -n $core ]] && kill -0 "$core" 2>/dev/null && kill -9 "$core"
 m=$(log_mark); BOUND_MARK=$m; up 1
 sleep $(( SLOW_SECS + 2 ))
-log_line "$m" $'\tPANE_BUSY\t.*[[:space:]]session='"$A"'[[:space:]]' | grep -q . && fail "shell: the new app locked A"
+[[ -n $(log_line "$m" $'\tPANE_BUSY\t.*[[:space:]]session='"$A"'[[:space:]]') ]] && fail "shell: the new app locked A"
 free_and_clean shell switch-1x
 
 restart_restore() { # scale name prefix
