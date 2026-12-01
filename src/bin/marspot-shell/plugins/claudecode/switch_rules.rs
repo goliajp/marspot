@@ -36,6 +36,8 @@ pub(super) struct State {
     said: HashMap<(u64, Row), String>,
     /// Moves marspot started: when, and the claude they replace.
     cycled: HashMap<u64, (Instant, pidtree::ProcId)>,
+    /// Panes held by P1 and by P2, as last said.
+    protected: Option<(usize, usize)>,
 }
 
 impl State {
@@ -72,6 +74,18 @@ impl ClaudecodePlugin {
             }
         }
         self.cold.seen.end_pass(|sid| result.sessions_seen.contains(&sid));
+        self.say_protected(host);
+    }
+
+    /// How many panes no automatic move takes, said when it changes:
+    /// after a restart the person starts claude by hand in many panes,
+    /// and none of them is scheduled until its hold ends.
+    fn say_protected(&mut self, host: &dyn PluginHost) {
+        let (hand, picked) = self.picks.counts();
+        if self.rules.protected.replace((hand, picked)) != Some((hand, picked)) {
+            let line = format!("p1={hand} p2={picked}: panes left where a person started or placed them");
+            host.log(LogLevel::Info, "svc.switch.protected", &line);
+        }
     }
 
     /// Whether a move marspot made is under way in pane `sid`, which

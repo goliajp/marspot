@@ -69,6 +69,9 @@ fn a_claude_started_by_hand_on_a_spent_account_is_not_told_to_move() {
     assert!(host.submitted.lock().unwrap().is_empty(), "not moved");
     assert!(rule_said(&host, 78, &format!("row=A1 col=P1 verdict=hold why=started_by_hand since={at} from=P1")), "{:?}", host.logged.lock().unwrap());
     assert_eq!(said(&host, 78, "svc.switch.rule"), 1, "a judgement is said once while it stands");
+    let protected: Vec<String> = host.logged.lock().unwrap().iter().filter(|(e, _)| e == "svc.switch.protected").map(|(_, l)| l.clone()).collect();
+    assert_eq!(protected.len(), 1, "said when the count changes: {protected:?}");
+    assert!(protected[0].starts_with("p1=1 p2=0"), "{protected:?}");
     let facts = plugin.alloc_moved.log().read_since(at - 10, now() + 10);
     assert!(facts.iter().any(|e| e.sid == 78 && e.kind == "started_by_hand" && e.profile == Some(1) && e.detail.contains("source=shell")), "{facts:?}");
 }

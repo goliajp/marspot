@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1192"  # tests that write the pane lock table take it one at a time
+shell   = "0.7.1193"  # the count of panes left where a person put them is logged when it changes
 core    = "0.12.900"  # account addresses read into a map without a sort copy
 session = "0.11.525"  # settings read sched.value_moves

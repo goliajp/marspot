@@ -133,6 +133,12 @@ impl Picks {
         self.by_pane.iter().filter(|(_, p)| p.active).map(|(sid, _)| *sid)
     }
 
+    /// How many panes are held by a claude started by hand, and by a pick.
+    pub(super) fn counts(&self) -> (usize, usize) {
+        let hand = self.by_pane.values().filter(|p| p.active && matches!(p.by, By::Hand(_))).count();
+        (hand, self.sids().count() - hand)
+    }
+
     /// The refusal that lifts the pick of pane `sid`: one newer than
     /// the pick that applies to `model`, the model the pane runs.
     pub(super) fn lifted_by<'a>(&self, sid: u64, model: Option<&str>, refusals: [Option<&'a Refusal>; 2]) -> Option<&'a Refusal> {
