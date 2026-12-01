@@ -3,17 +3,25 @@
 //! Each account is a two-resource polytope in 7d points: Fable work `x`
 //! and other work `y` fit while `x ≤ (100 − Fable%)/2` and
 //! `x + y ≤ 100 − 7d%`, refilled at the renewals; time is split at every
-//! renewal inside the class horizon (`v5_run`).  A layout (every pane on
+//! renewal inside the pane horizon (`v5_run::H`).  A layout (every pane on
 //! an account) is run under nine demand scenarios, each class at its
 //! low, level or high band (weights `Q` per class, so one scenario is
 //! high Fable with low other work): every pane is pinned to its account
 //! until refused or until the account renews, then its demand is free
 //! and served as well as the fleet's remaining room allows.
 //!
-//! `J = Σ_s w_s (unserved_s + Σ_{refused in s} refusal(p))`, weeks: the
-//! demand the layout leaves unserved, and each refusal at what one was
-//! measured to cost (its rewrite, 67 seconds of the pane's work, an
-//! attended pane's owner waiting as long, the background work it kills).
+//! `J = Σ_s w_s (unserved_s + Σ_{refused in s} exit(p))`, weeks: the
+//! demand the layout leaves unserved, and each pane its account runs
+//! out under at what leaving costs.  A run-out the reading foresees is
+//! left at a rest before it comes (today's rule leaves an account that
+//! will not last two hours), so it costs a switch as measured: the
+//! rewrite, the notice's minute of the pane's work, the background work
+//! the restart kills.  Only a pane whose account is out now pays a
+//! refusal as measured: the rewrite, 67 seconds of the pane's work, an
+//! attended pane's owner waiting as long, the background work it kills.
+//! Charging a foreseen run-out as a refusal would make every move that
+//! puts it off look worth the 7 seconds between the two, however far
+//! ahead it is.
 //!
 //! A move of `p` to `b` is worth `J(before) − J(after) − switch(p)`, the
 //! switch at its measured cost alone (`value::switch_measured`).  A
@@ -28,10 +36,11 @@
 //! Helpers are passed as `extra`: counted where they are, never moved.
 //! Nothing here acts: the callers decide whether a move is made.
 
+use super::exec::NOTICE_S;
 use super::objective::{LOW, Q, REFUSAL_STALL_S};
 use super::v5_run::{self, Bands};
 use super::value::switch_measured;
-use super::{Input, Pane};
+use super::{Input, MIN_GAIN, Pane};
 use crate::quota::{Class, EPS};
 
 /// The scenarios and their weights.
@@ -44,6 +53,12 @@ pub fn scenarios() -> impl Iterator<Item = (Bands, f64)> {
 pub fn refusal(p: &Pane) -> f64 {
     let att = if p.attended { 2.0 } else { 1.0 };
     p.rewrite + REFUSAL_STALL_S / 3600.0 * att * (p.speed[0] + p.speed[1]) + p.lost_work
+}
+
+/// What leaving an account that runs out `at` hours from now costs `p`:
+/// a switch at a rest before, or a refusal when it is out now.
+pub fn exit(p: &Pane, at: f64) -> f64 {
+    if at <= EPS { refusal(p) } else { p.rewrite + (p.speed[0] + p.speed[1]) * NOTICE_S as f64 / 3600.0 + p.lost_work }
 }
 
 /// The objective of one layout, weeks.
@@ -62,7 +77,7 @@ pub fn j(input: &Input, on: &[u8], extra: &[Pane]) -> J5 {
         let panes: Vec<(u8, [f64; 2])> = all.iter().enumerate().map(|(i, p)| (on.get(i).copied().unwrap_or(p.on), v5_run::rates(p, b))).collect();
         let o = v5_run::run(input.accounts, input.window_full, &panes, input.young);
         out.unserved += w * (o.demand - o.served).max(0.0);
-        out.refused += w * o.refused.iter().map(|i| refusal(all[*i])).sum::<f64>();
+        out.refused += w * o.refused.iter().map(|(i, at)| exit(all[*i], *at)).sum::<f64>();
     }
     out.total = out.unserved + out.refused;
     out
@@ -94,6 +109,14 @@ pub struct Move {
 }
 
 impl Move {
+    /// Worth making: it gains more than a plan must to differ from doing
+    /// nothing (`MIN_GAIN`, five hundredths of a point).  Below that a
+    /// move trades one later switch for one now, its gain inside the
+    /// error of the speeds it was read from.
+    pub fn worth(&self) -> bool {
+        self.value > MIN_GAIN
+    }
+
     pub fn line(&self) -> String {
         let t = |j: &J5| format!("unserved={:.5} refused={:.5} total={:.5}", j.unserved, j.refused, j.total);
         format!("sid={} P{} → P{} value={:.5} switch={:.5} before[{}] after[{}]", self.sid, self.from, self.to, self.value, self.switch, t(&self.before), t(&self.after))

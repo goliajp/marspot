@@ -60,16 +60,20 @@ fn sched_v5_t1_fable_panes_end_on_fable_room_and_the_other_model_pane_stays() {
     // the room renewing first is used first: account 3 renews 16 hours
     // before account 2
     assert_eq!(end[0].1, 3, "{end:?}");
-    // four on account 3 and two on account 2: placed in turn, each where
-    // J rises least, and where it rises alike, the dearer Fable room
-    // last and the room renewing first first
-    assert_eq!(end, [(81, 3), (82, 3), (83, 2), (84, 2), (85, 3), (86, 3)]);
-    // Fable room is used up in most scenarios on every account with it,
-    // the room only other models can use in none
-    assert_eq!(prices(&i, &[]), [[0.7, 0.0], [0.7, 0.0], [0.0, 0.0], [0.7, 0.0]]);
-    // the other-model pane placed afresh: room only other models use
+    // three on each: placed in turn, each where J rises least, and where
+    // it rises alike, the dearer Fable room last and the room renewing
+    // first first
+    assert_eq!(end, [(81, 3), (82, 3), (83, 2), (84, 2), (85, 3), (86, 2)]);
+    // within the day Fable room is used up in the high Fable scenarios
+    // (weight 0.3) on every account with it, the room only other models
+    // can use in none
+    assert_eq!(prices(&i, &[]), [[0.3, 0.0], [0.3, 0.0], [0.0, 0.0], [0.3, 0.0]]);
+    // a second other-model pane placed afresh: on the crowded account the
+    // two would run out its 37.5 points at the high band within the day,
+    // the account renewing in a day and a half holds 9; the room only
+    // other models can use on account 3 (below the split) holds it
     let x = place(&i, &[], &pane(88, 0, false, 0.0, RHO0), |_| true).unwrap();
-    assert_eq!(a[x.j].q.id, 5, "{x:?}");
+    assert_eq!(a[x.j].q.id, 3, "{x:?}");
 }
 
 #[test]
@@ -79,5 +83,6 @@ fn sched_v5_t1_three_accounts_renewing_together() {
     // use takes the Fable panes first
     let a = [acct(2, 0.70, 0.5, 100.0), acct(3, 1.0, 0.5, 100.0), acct(7, 0.40, 0.025, 48.0)];
     let end = ends(&a);
-    assert_eq!(end, [(81, 2), (82, 2), (83, 3), (84, 3), (85, 2), (86, 2)]);
+    assert_eq!(end, [(81, 2), (82, 2), (83, 3), (84, 3), (85, 2), (86, 3)]);
 }
+

@@ -1,4 +1,4 @@
-//! One demand scenario of the v5 model over the class horizon.
+//! One demand scenario of the v5 model over the pane horizon (`H`).
 //!
 //! Every account holds two resources in 7d points (weeks here): the week
 //! and the Fable window, each refilled at its renewal; Fable work takes
@@ -19,7 +19,15 @@ use super::flow::Flow;
 use super::objective::speeds_at;
 use super::{Account, Pane};
 use crate::quota::EPS;
-use crate::sched::level1::H1;
+use crate::sched::level1::H2;
+
+/// The horizon, hours: the pane horizon.  The panes' bands are what a
+/// pane may use over about a day; held for the class horizon's week at
+/// the high band, today's panes ask several times what the fleet holds,
+/// every room reads scarce, and a move onto room renewing soon reads
+/// worth points it never saves (simulated: eight to ten switches a day
+/// against today's rule's two, with as little lapsing).
+pub const H: f64 = H2;
 
 /// The bands one scenario reads each class at, as `speeds_at` names
 /// them.
@@ -69,10 +77,10 @@ fn epochs(c: &[f64], cap: impl Fn(usize) -> f64) -> Vec<Epoch> {
 fn room(a: &Account, window_full: f64) -> Room {
     let q = &a.q;
     let open = if q.open { 1.0 } else { 0.0 };
-    let inside = |t: f64| (t > EPS && t < H1).then_some(t);
+    let inside = |t: f64| (t > EPS && t < H).then_some(t);
     let tf = if q.tf > 0.0 { q.tf } else { q.t };
-    let week = epochs(&cuts(&[Some(0.0), inside(q.t), Some(H1)]), |k| open * if k == 0 { q.r } else { 1.0 });
-    let fable = epochs(&cuts(&[Some(0.0), inside(tf), inside(q.t), Some(H1)]), |k| open * if k == 0 { q.f } else { window_full })
+    let week = epochs(&cuts(&[Some(0.0), inside(q.t), Some(H)]), |k| open * if k == 0 { q.r } else { 1.0 });
+    let fable = epochs(&cuts(&[Some(0.0), inside(tf), inside(q.t), Some(H)]), |k| open * if k == 0 { q.f } else { window_full })
         .into_iter()
         .map(|e| (e, week.iter().position(|w| e.from < w.to - 1e-9).unwrap_or(week.len() - 1)))
         .collect();
@@ -137,11 +145,11 @@ fn pin(rm: &mut Room, panes: &[Pinned], freed: &mut [(f64, bool)]) -> f64 {
 /// The most free demand the rooms serve: `pieces` are (from, rates) of
 /// each freed pane, `young` demand free from the start.
 fn free(rooms: &[Room], pieces: &[(f64, [f64; 2])], young: [f64; 2]) -> f64 {
-    let mut pts: Vec<Option<f64>> = vec![Some(0.0), Some(H1)];
+    let mut pts: Vec<Option<f64>> = vec![Some(0.0), Some(H)];
     for rm in rooms {
         pts.extend(rm.fable.iter().map(|(e, _)| Some(e.from)));
     }
-    pts.extend(pieces.iter().map(|(at, _)| (*at < H1).then_some(*at)));
+    pts.extend(pieces.iter().map(|(at, _)| (*at < H).then_some(*at)));
     let c = cuts(&pts);
     let segs = c.len() - 1;
     let nf: usize = rooms.iter().map(|r| r.fable.len()).sum();
@@ -191,12 +199,12 @@ fn free(rooms: &[Room], pieces: &[(f64, [f64; 2])], young: [f64; 2]) -> f64 {
 }
 
 /// What one scenario comes to: the demand over the horizon, what is
-/// served of it, and the panes refused (by index).
+/// served of it, and the panes refused (by index) with when.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outcome {
     pub demand: f64,
     pub served: f64,
-    pub refused: Vec<usize>,
+    pub refused: Vec<(usize, f64)>,
 }
 
 /// One scenario: `panes` are (account id, rates); a pane on no account
@@ -213,7 +221,7 @@ pub fn run(accounts: &[Account], window_full: f64, panes: &[(u8, [f64; 2])], you
     }
     let pieces: Vec<(f64, [f64; 2])> = panes.iter().zip(&freed).map(|(p, f)| (f.0, p.1)).collect();
     let served = drawn + free(&rooms, &pieces, young);
-    let demand = H1 * (young[0] + young[1] + panes.iter().map(|p| p.1[0] + p.1[1]).sum::<f64>());
-    let refused = freed.iter().enumerate().filter(|(_, f)| f.1 && f.0 < H1).map(|(i, _)| i).collect();
+    let demand = H * (young[0] + young[1] + panes.iter().map(|p| p.1[0] + p.1[1]).sum::<f64>());
+    let refused = freed.iter().enumerate().filter(|(_, f)| f.1 && f.0 < H).map(|(i, f)| (i, f.0)).collect();
     Outcome { demand, served, refused }
 }

@@ -62,7 +62,7 @@ impl Shadow {
         let moves = v5::moves(input, &[], |_| true);
         self.said.retain(|sid, _| moves.iter().any(|m| m.sid == *sid));
         for m in &moves {
-            let decision = format!("{}|{}", m.to, m.value > 0.0);
+            let decision = format!("{}|{}", m.to, m.worth());
             if self.said.get(&m.sid) != Some(&decision) && (self.said.len() < SAID_CAP || self.said.contains_key(&m.sid)) {
                 self.said.insert(m.sid, decision);
                 log.push(("sched.v5", m.line()));

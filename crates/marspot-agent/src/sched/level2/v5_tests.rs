@@ -33,7 +33,7 @@ fn split_fleet() -> [Account; 2] {
 }
 
 fn fable_load(on: u8) -> Vec<Pane> {
-    (1..=4).map(|sid| pane(sid, on, true, 0.005, 0.0)).collect()
+    (1..=4).map(|sid| pane(sid, on, true, 0.01, 0.0)).collect()
 }
 
 #[test]
