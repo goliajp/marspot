@@ -204,6 +204,8 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("plugins/claudecode/fable_need.tsv", Draft, "claudecode fable_need", "one row per session", true),
     e("plugins/claudecode/manual_pick.tsv", Draft, "claudecode manual_pick (each pick or claude started by hand: time, whether it holds, account, week, how)", "one row per pane", true),
     e("plugins/claudecode/switch_retry.tsv", Derived, "claudecode countdown (the retry after each cancelled countdown, from countdown_cancelled)", "128 rows", true),
+    e("plugins/*/switch_holds.tsv", Derived, "switch_guard (each codex, gemini or kimi pane a person placed or started its agent in, from picked_by_hand and started_by_hand)", "one row per pane", true),
+    e("plugins/*/switch_retry.tsv", Derived, "switch_guard countdown (the retry after each cancelled countdown of a codex, gemini or kimi pane)", "128 rows", true),
     e("plugins/claudecode/usage_trend.tsv", Derived, "claudecode burn", "one row per account", true),
     e("plugins/claudecode/model/<sid>", Derived, "marspot-shell --cc-statusline (claude's hook)", "3 days", true),
     e("plugins/kimi/refused.tsv", Derived, "kimi balance (accounts)", "one row per account", true),
@@ -299,15 +301,3 @@ pub(crate) const OUTSIDE: &[Entry] = &[
 /// consumed (taken whole, removed, a new one started later), and
 /// `per_point.tsv`, cut to its newest lines when it outgrows its cap.
 pub(crate) const NOT_APPEND_ONLY: &[&str] = &["peerbus/gemini/*.jsonl", "peerbus/kimi/*.jsonl", "peerbus/mail/bodies/<date>/*", "plugins/codex/per_point.tsv"];
-
-/// The fact rows rotated by a rename, and the rows of the files their
-/// bytes move to (`.gz` ones compressed).  The run audit lets such a
-/// file restart only when its earlier bytes now begin one of those; the
-/// rotated files themselves are only renamed over, aged out or, for
-/// `zombie/dryrun.log.1`, replaced.
-pub(crate) const ROTATED: &[(&str, &[&str])] = &[
-    ("control-audit.log", &["control-audit.log.<n>"]),
-    ("helpers/events.log", &["helpers/events.log.<n>"]),
-    ("zombie/dryrun.log", &["zombie/dryrun.log.1"]),
-    ("logs/marspot.log", &["logs/marspot.<n>.log", "logs/marspot.<n>.log.gz"]),
-];

@@ -214,11 +214,9 @@ impl Guard {
         let holds = std::mem::take(&mut self.holds.dirty).then(|| self.holds.encode());
         let retry = std::mem::take(&mut self.counts.dirty).then(|| self.counts.encode());
         let Ok(dir) = host.state_dir() else { return };
-        for (file, text) in [(HOLDS_FILE, holds), (RETRY_FILE, retry)] {
-            let Some(text) = text else { continue };
-            if let Err(e) = std::fs::write(dir.join(file), text) {
-                host.log(LogLevel::Warn, "svc.switch.persist_failed", &format!("{file}: {e}"));
-            }
+        let written = [holds.map(|t| std::fs::write(dir.join(HOLDS_FILE), t)), retry.map(|t| std::fs::write(dir.join(RETRY_FILE), t))];
+        for e in written.into_iter().flatten().filter_map(Result::err) {
+            host.log(LogLevel::Warn, "svc.switch.persist_failed", &format!("{e}"));
         }
     }
 
