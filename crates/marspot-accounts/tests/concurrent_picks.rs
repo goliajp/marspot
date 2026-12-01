@@ -19,6 +19,7 @@ use marspot_accounts::{Agent, Choice, Dir, Error, FileLock, Holder, Spec, pick_l
 const ROLE: &str = "MARSPOT_TEST_ACCOUNTS_ROLE";
 const CAPS: &str = "MARSPOT_TEST_ACCOUNTS_CAPS";
 const HOLD: &str = "MARSPOT_TEST_ACCOUNTS_HOLD";
+const AWAIT: &str = "MARSPOT_TEST_ACCOUNTS_AWAIT";
 const PICKS: usize = 100;
 /// Leases a side keeps before it gives back its oldest: together the two
 /// sides want more than the accounts have room for.
@@ -113,16 +114,25 @@ fn child_picker() {
         }
     }
     std::fs::write(d.root().join(format!("done-{role}")), format!("{placed} {refused} {}", held.len())).unwrap();
+    // the leases are kept until the other side is done too: a side that
+    // ran all its picks before the other started would otherwise leave
+    // nothing for it to be refused by
+    if let Ok(other) = std::env::var(AWAIT) {
+        wait_for(&d.root().join(format!("done-{other}")), Duration::from_secs(120));
+    }
     if std::env::var_os(HOLD).is_some() {
         std::thread::sleep(Duration::from_secs(600));
     }
 }
 
-fn spawn(d: &Dir, role: &str, caps: &str, hold: bool) -> Child {
+fn spawn(d: &Dir, role: &str, caps: &str, hold: bool, other: Option<&str>) -> Child {
     let mut c = Command::new(std::env::current_exe().unwrap());
     c.args(["--exact", "child_picker", "--nocapture"]).env(ROLE, role).env(CAPS, caps).env(marspot_accounts::ENV_DIR, d.root());
     if hold {
         c.env(HOLD, "1");
+    }
+    if let Some(other) = other {
+        c.env(AWAIT, other);
     }
     c.spawn().unwrap()
 }
@@ -152,8 +162,8 @@ fn two_processes_never_overfill_an_account_and_a_killed_ones_leases_die() {
     let d = fresh("shared");
     usage::write(&d, &readings(&ACCOUNTS)).unwrap();
 
-    let mut app = spawn(&d, "app", &caps_s, false);
-    let mut host = spawn(&d, "embed", &caps_s, false);
+    let mut app = spawn(&d, "app", &caps_s, false, Some("embed"));
+    let mut host = spawn(&d, "embed", &caps_s, false, Some("app"));
     let mut samples = 0;
     while !(done(&d, "app").exists() && done(&d, "embed").exists()) {
         let lock = FileLock::pick(&d).unwrap();
@@ -180,7 +190,7 @@ fn two_processes_never_overfill_an_account_and_a_killed_ones_leases_die() {
     assert!(samples > 0);
 
     // the host keeps its leases and is killed with SIGKILL
-    let mut host = spawn(&d, "embed-held", &caps_s, true);
+    let mut host = spawn(&d, "embed-held", &caps_s, true, None);
     wait_for(&done(&d, "embed-held"), Duration::from_secs(60));
     let held: Vec<String> = lease::read_all(&d).unwrap().into_iter().map(|(n, _)| n).filter(|n| n.starts_with("embed.stand-in-")).collect();
     assert!(!held.is_empty());
