@@ -25,7 +25,7 @@ before a SendMessage to <name>, and logs what they print
 (`hook<TAB>pid<TAB>...`).  `FAKE-CTL-SEND <name>` and `FAKE-CTL-LIST`
 send a `pane.send` of "from inside" to <name>, or a `helper.list`,
 straight to the socket in MARSPOT_CONTROL and log its answer
-(`ctl<TAB>pid<TAB>...`).  `FAKE-RAW <socket> <word>` writes one user
+(`ctl<TAB>pid<TAB>...`, or `control disabled` when the variable says so).  `FAKE-RAW <socket> <word>` writes one user
 frame holding <word> straight into <socket>, as a process inside the
 session would (`raw<TAB>pid<TAB>ok` or the error); it may appear more
 than once.  A control frame that arrives on the inbox, such as a
@@ -39,7 +39,12 @@ Environment:
   FAKE_EMBED_HOLD    while this file exists a turn does not end
   FAKE_EMBED_PEER    marspot-peer: a turn holding FAKE-HELPER runs
                      `helper start --agent claude --model m1 -- sub task`
-                     with it and logs what it said (`peer<TAB>pid<TAB>...`)
+                     with it and logs what it said (`peer<TAB>pid<TAB>...`);
+                     one holding `FAKE-PANE-SEND <name>` runs
+                     `pane send <name> "from inside"` (`pane<TAB>pid<TAB>...`)
+
+An exception is logged (`crash<TAB>pid<TAB>...`) before the stand-in
+exits with it.
 
 $CLAUDE_CONFIG_DIR and the log must be under /tmp: anywhere else they
 may be a real account's, and this exits.  SIGHUP or SIGTERM removes the
@@ -84,6 +89,15 @@ def note(kind, text):
         f.write("%s\t%d\t%s\n" % (kind, pid, text))
 
 
+def crashed(kind, value, tb):
+    # an error goes to the session's screen, which no test reads: put it
+    # in the log the failing test prints
+    import traceback
+    note("crash", " | ".join("".join(traceback.format_exception(kind, value, tb)).splitlines()))
+    sys.__excepthook__(kind, value, tb)
+
+
+sys.excepthook = crashed
 note("start", " ".join(args))
 note("env", "MARSPOT_CONTROL=%s" % os.environ.get("MARSPOT_CONTROL", "-"))
 cwd = os.getcwd()
@@ -95,6 +109,13 @@ os.makedirs(registry, exist_ok=True)
 record = os.path.join(registry, "%d.json" % pid)
 inbox = "/tmp/cc-socks/ee-%d.sock" % pid
 os.makedirs(os.path.dirname(inbox), exist_ok=True)
+# the path is named by this pid: a file there is left by an earlier
+# stand-in of the same pid that was killed with SIGKILL, and binding over
+# it would fail
+try:
+    os.unlink(inbox)
+except FileNotFoundError:
+    pass
 listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 listener.bind(inbox)
 listener.listen(8)
@@ -166,6 +187,9 @@ def control(req):
     if not path:
         note("ctl", "no MARSPOT_CONTROL")
         return
+    if path == "disabled":
+        note("ctl", "control disabled")
+        return
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(10)
     s.connect(path)
@@ -188,6 +212,11 @@ def turn(text):
         r = subprocess.run([os.environ["FAKE_EMBED_PEER"], "helper", "start", "--agent", "claude", "--model", "m1",
                             "--", "sub task"], capture_output=True, text=True, timeout=30)
         note("peer", ("%d %s %s" % (r.returncode, r.stdout, r.stderr)).replace("\n", " "))
+    m = re.search(r"FAKE-PANE-SEND (\S+)", text)
+    if m:
+        r = subprocess.run([os.environ["FAKE_EMBED_PEER"], "pane", "send", m.group(1), "from inside"],
+                           capture_output=True, text=True, timeout=30)
+        note("pane", ("%d %s %s" % (r.returncode, r.stdout, r.stderr)).replace("\n", " "))
     m = re.search(r"FAKE-HOOK (\S+)", text)
     if m:
         run_hooks(m.group(1))

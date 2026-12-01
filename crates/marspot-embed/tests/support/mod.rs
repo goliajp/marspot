@@ -147,6 +147,12 @@ impl Drop for Sandbox {
                 kill9(pid);
             }
         }
+        // a stand-in killed with SIGKILL leaves its inbox socket, named by its pid
+        for l in self.logged("start") {
+            if let Some(pid) = l.split('\t').nth(1) {
+                let _ = std::fs::remove_file(format!("/tmp/cc-socks/ee-{pid}.sock"));
+            }
+        }
         if let Ok(rd) = std::fs::read_dir(self.state().join("sessions")) {
             for e in rd.flatten() {
                 if let Ok(id) = e.file_name().to_string_lossy().parse::<u64>() {
