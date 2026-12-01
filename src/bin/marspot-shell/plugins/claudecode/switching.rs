@@ -79,7 +79,7 @@ impl ClaudecodePlugin {
         self.fable_need.retain(|sid| !picks.closed(sid, now), now);
         let week_of = |p: u8| {
             let a = email(p).and_then(|mail| usage.accounts.iter().find(|a| a.email == mail))?;
-            Some(manual_pick::Reading { ends: a.reset_7d, used: a.util_7d, at: a.collected_at })
+            Some(manual_pick::Reading { ends: a.reset_7d, used: a.util_7d, at: a.seen_7d() })
         };
         self.picks_by_week(host, result, week_of, now);
         let marks = &self.fable_need;

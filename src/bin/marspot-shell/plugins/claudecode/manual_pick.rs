@@ -122,7 +122,7 @@ impl Picks {
     /// of its account at `now`?
     fn week_renewed(&mut self, sid: u64, reading: Reading, now: i64) -> bool {
         let Some(p) = self.by_pane.get_mut(&sid).filter(|p| p.active) else { return false };
-        let (renewed, week) = week::read(p.week, reading, now);
+        let (renewed, week) = week::read(p.week, reading, p.at, now);
         self.dirty |= p.week != Some(week);
         p.week = Some(week);
         renewed

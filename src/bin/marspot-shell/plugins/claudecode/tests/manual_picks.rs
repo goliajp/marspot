@@ -12,17 +12,18 @@ fn now() -> i64 {
 
 /// P1's Fable is spent, P2's is not; both have room for Opus.
 fn feed(home: &std::path::Path, tag: &str) {
-    feed_week(home, tag, 4102444800);
+    feed_week(home, tag, 4102444800, "2026-11-20T00:00:00+00:00");
 }
 
 /// As `feed`, P1's week ending at `p1_week`.
-fn feed_week(home: &std::path::Path, tag: &str, p1_week: u64) {
+/// `read`: when the accounts were read.
+fn feed_week(home: &std::path::Path, tag: &str, p1_week: u64, read: &str) {
     let account = |n: u8, fable: f64, reset: u64| {
         let week = if n == 1 { p1_week } else { reset };
         format!(
             r#"{{"name":"A{n}","email":"{tag}{n}@example","status":"allowed","utilization_5h":null,
                 "utilization_7d":0.3,"reset_5h":null,"reset_7d":{week},"tier":"default_claude_max_20x",
-                "collected_at":"2026-11-20T00:00:00+00:00",
+                "collected_at":"{read}","as_of_7d":"{read}",
                 "model_limits":[{{"label":"Fable","utilization":{fable},"reset":{reset}}}]}}"#
         )
     };
@@ -135,7 +136,9 @@ fn a_refusal_of_its_own_model_after_the_pick_moves_it() {
 #[test]
 fn a_pick_ends_when_its_accounts_week_renews() {
     let home = quota_home("pick-week");
-    feed(&home, "pick-week");
+    // read after the pick: a week read before a pick says nothing about it
+    let read = crate::plugins::usage::iso_utc(now() + 1);
+    feed_week(&home, "pick-week", 4102444800, &read);
     rebalance(marspot::settings::Rebalance::Off);
     let host = FakeHost::new(home.join("state"));
     let sid = 94u64;
@@ -146,7 +149,7 @@ fn a_pick_ends_when_its_accounts_week_renews() {
     assert!(plugin.picks.at(sid).is_some(), "the same week");
     assert_eq!(said(&host, sid, "quota.pick_lifted"), 0);
 
-    feed_week(&home, "pick-week", 4102444800 + 7 * 86_400);
+    feed_week(&home, "pick-week", 4102444800 + 7 * 86_400, &read);
     sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     assert_eq!(said(&host, sid, "quota.pick_lifted"), 1, "{:?}", host.logged.lock().unwrap());
     assert!(plugin.picks.at(sid).is_none() && plugin.picks.floor(sid).is_some());
