@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1128"  # marspot-accounts: a sweep goes past a file it cannot remove and clears left-over temporary files
+shell   = "0.7.1129"  # the lease writer takes the pick lock before what is pending and writes the tally as it is then
 core    = "0.12.865"  # marspot-term lists the accounts directory override as ambient (not used by core)
 session = "0.11.519"  # marspot-term lists the accounts directory override as ambient (not used by session)

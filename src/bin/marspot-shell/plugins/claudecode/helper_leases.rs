@@ -13,8 +13,9 @@
 //! leases the app's choices are what they were.
 //!
 //! A helper's start picks under the directory's lock and writes its
-//! lease before letting go; the main loop never waits on the lock or
-//! the disk: its changes go to a writer thread, and it reads the other
+//! lease before letting go, never on the main loop.  The main loop
+//! never waits on the lock or the disk and never makes the directory:
+//! its changes go to a writer thread, and it reads the other
 //! processes' leases from the copy the last scan or helper start took.
 
 use std::sync::OnceLock;
@@ -35,12 +36,22 @@ pub(in crate::plugins) use export::on_scan;
 /// The other processes' leases as last read.
 static FOREIGN: Published<Vec<Lease>> = Published::new();
 
-/// The shared directory, created on first use; `None` where it cannot
+/// The shared directory once looked for; `None` inside where it cannot
 /// be (no `HOME`, a directory that cannot be made): then the app
 /// shares nothing and counts no one else, as it did before.
+static DIR: OnceLock<Option<Dir>> = OnceLock::new();
+
+/// The thread the directory was looked for on, for a test.
+#[cfg(test)]
+static MADE_ON: OnceLock<Option<String>> = OnceLock::new();
+
+/// The shared directory, made on first use.  Only the writer's, the
+/// scan's and a pick's threads call it: making it may wait on a disk.
 pub(in crate::plugins) fn dir() -> Option<&'static Dir> {
-    static DIR: OnceLock<Option<Dir>> = OnceLock::new();
     DIR.get_or_init(|| {
+        #[cfg(test)]
+        MADE_ON.get_or_init(|| std::thread::current().name().map(String::from));
+        marspot_accounts::set_warn(|tag, detail| marspot::lx_warn!("accounts.warn", &format!("{tag}: {detail}")));
         let d = located()?;
         match d.create() {
             Ok(()) => Some(d),
@@ -51,6 +62,17 @@ pub(in crate::plugins) fn dir() -> Option<&'static Dir> {
         }
     })
     .as_ref()
+}
+
+/// Whether the directory was looked for and could not be made; false
+/// before anyone looked.  Touches no file.
+pub(super) fn known_missing() -> bool {
+    matches!(DIR.get(), Some(None))
+}
+
+/// The app's own entries in the tally of `pool`, as they are now.
+fn tally(pool: Pool) -> Vec<writer::Entry> {
+    super::PLACED.get().map(|all| all[pool as usize].entries().to_vec()).unwrap_or_default()
 }
 
 #[cfg(not(test))]

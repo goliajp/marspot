@@ -48,11 +48,67 @@ fn host_lease(pid: i32, profile: u8, class: Class) -> Lease {
 }
 
 fn until(what: &str, f: impl Fn() -> bool) {
+    until_within(Duration::from_secs(5), what, f);
+}
+
+fn until_within(limit: Duration, what: &str, f: impl Fn() -> bool) {
     let t = Instant::now();
     while !f() {
-        assert!(t.elapsed() < Duration::from_secs(5), "{what}");
+        assert!(t.elapsed() < limit, "{what}");
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// The accounts of this process's leases of `agent`, session `session`.
+fn mine(agent: Agent, session: u64) -> Vec<u8> {
+    let mut out: Vec<u8> =
+        lease::live(dir().unwrap(), marspot_accounts::unix_now()).unwrap().iter().filter(|l| l.pid == me() && l.agent == agent && l.session == session).map(|l| l.profile).collect();
+    out.sort_unstable();
+    out
+}
+
+/// Two helper starts under one hold of the lock, while the writer
+/// thread already waits for it with both changes pending: the starts'
+/// leases are on disk before the lock is let go, and the writer's pass
+/// after it leaves them as they are.
+#[test]
+fn the_writer_waiting_on_a_picks_lock_neither_loses_nor_undoes_its_leases() {
+    let lock = pick_lock().unwrap().unwrap();
+    let at = marspot_accounts::unix_now();
+    let passes = writer::hooks::passes();
+    placed(Pool::Kimi, |p| p.note(2, Class::Plain, at));
+    until("the writer to wait for the lock", writer::hooks::is_waiting);
+    placed(Pool::Kimi, |p| p.note(3, Class::Plain, at));
+    flush(Pool::Kimi, &lock);
+    assert_eq!(mine(Agent::Kimi, 0), vec![2, 3], "written before the lock is let go");
+    drop(lock);
+    until("the writer's pass", || writer::hooks::passes() > passes);
+    assert_eq!(mine(Agent::Kimi, 0), vec![2, 3], "and left as they are");
+}
+
+/// A move the writer could not write for want of the lock stays
+/// pending and is written with the next change.
+#[test]
+fn a_move_kept_from_the_lock_is_written_with_the_next_change() {
+    let lock = pick_lock().unwrap().unwrap();
+    let now = marspot_accounts::unix_now();
+    moved(58, 4, Class::Plain, now);
+    until("the writer to wait for the lock", writer::hooks::is_waiting);
+    until_within(Duration::from_secs(15), "the writer to give up the wait", || !writer::hooks::is_waiting());
+    drop(lock);
+    assert!(mine(Agent::Claude, 58).is_empty());
+    refused(59, 1, "refused fable".into(), now);
+    until("the kept move's lease", || mine(Agent::Claude, 58) == vec![4]);
+}
+
+/// The producers, called on the main loop, never make the directory:
+/// the writer's thread does.
+#[test]
+fn the_directory_is_made_on_the_writers_thread() {
+    moved(61, 2, Class::Plain, marspot_accounts::unix_now());
+    until("the directory to be made", || MADE_ON.get().is_some());
+    assert_eq!(MADE_ON.get().unwrap().as_deref(), Some("accounts-leases"));
+    until("the move's lease", || mine(Agent::Claude, 61) == vec![2]);
 }
 
 #[test]
