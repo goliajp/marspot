@@ -18,14 +18,17 @@
 pub mod book;
 pub mod budget;
 pub mod control;
+pub mod courier;
 pub mod daemon;
 pub mod event;
 pub mod forward;
+pub mod letter;
 pub mod log;
 pub mod machine;
 pub mod pane_box;
 pub mod post;
 pub mod relays;
+pub mod report;
 pub mod rewrite;
 pub mod run;
 pub mod side;
@@ -33,6 +36,7 @@ mod snapshot;
 pub mod step;
 mod step_end;
 pub mod store;
+pub mod turns;
 #[cfg(target_os = "macos")]
 pub(crate) mod watch;
 

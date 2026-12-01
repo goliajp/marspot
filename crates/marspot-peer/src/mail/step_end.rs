@@ -3,17 +3,18 @@
 //! answer that could not be handed back also sees it on its pane.
 
 use super::event::{Ev, Kind, short};
-use super::machine::{MARSPOT, Mail, Phase};
+use super::machine::{MARSPOT, Mail, Phase, label};
 use super::step::{Cx, Effect};
 
 impl Mail {
     pub(super) fn pane_closed(&mut self, cx: &mut Cx<'_>, pane: &str) {
         self.panes.remove(pane);
+        let name = label(&self.names, pane);
         for id in self.ids(|m| m.to == pane) {
-            self.fail(cx, &id, format!("{pane} closed"), Some(pane));
+            self.fail(cx, &id, format!("{name} closed"), Some(pane));
         }
         for id in self.ids(|m| m.from == pane && m.owes_reply() && m.answer.is_none()) {
-            self.emit(cx, &id, Ev::Failed { reason: format!("{pane}, which asked, closed") });
+            self.emit(cx, &id, Ev::Failed { reason: format!("{name}, which asked, closed") });
         }
     }
 
@@ -21,15 +22,16 @@ impl Mail {
         let now = cx.now;
         for id in self.ids(|m| m.due().is_some_and(|t| t <= now)) {
             let Some(m) = self.open.get(&id) else { continue };
+            let to_name = label(&self.names, &m.to);
             if m.give_up_at().is_some_and(|t| t <= now) {
                 match m.phase {
                     Phase::HandedBack => self.emit(cx, &id, Ev::Lapsed),
                     Phase::Handed => {
-                        let reason = format!("{} did not take it up in 24 hours", m.to);
+                        let reason = format!("{to_name} did not take it up in 24 hours");
                         self.fail(cx, &id, reason, None);
                     }
                     Phase::Started => {
-                        let reason = format!("{} did not finish the turn that took it up in 24 hours", m.to);
+                        let reason = format!("{to_name} did not finish the turn that took it up in 24 hours");
                         let (to, from, from_pane) = (m.to.clone(), m.from.clone(), m.from_pane());
                         cx.out.effects.push(Effect::Show { pane: to.clone(), text: format!("message {} from {from} failed: {reason}", short(&id)) });
                         if from_pane {
@@ -38,7 +40,7 @@ impl Mail {
                         self.fail(cx, &id, reason, None);
                     }
                     _ => {
-                        let reason = format!("no session in {} could take it", m.to);
+                        let reason = format!("no session in {to_name} could take it");
                         self.fail(cx, &id, reason, None);
                     }
                 }
@@ -56,7 +58,8 @@ impl Mail {
         if m.kind == Kind::Answer {
             let Some(q) = m.in_reply_to.as_ref().and_then(|q| self.open.get(q)).cloned() else { return };
             self.emit(cx, &q.id, Ev::Failed { reason: format!("its answer could not be handed back: {reason}") });
-            let text = format!("your answer to {} did not reach {}: {reason}", short(&q.id), q.from);
+            let asker = label(&self.names, &q.from);
+            let text = format!("marspot：你这一回合对 {asker} 的回答（消息 {}）没送到：{reason}。对方没有收到。如果还需要，请用 SendMessage 自己发给 {asker}，或者告诉用户", short(&q.id));
             cx.out.effects.push(Effect::Show { pane: q.to.clone(), text: text.clone() });
             if closed != Some(q.to.as_str()) {
                 self.notice(cx, &q.to, text);
@@ -64,11 +67,11 @@ impl Mail {
             return;
         }
         if m.kind != Kind::Notice && m.from_pane() && closed != Some(m.from.as_str()) {
-            self.notice(cx, &m.from, format!("your message {} to {} was not delivered: {reason}", short(id), m.to));
+            self.notice(cx, &m.from, format!("your message {} to {} was not delivered: {reason}", short(id), label(&self.names, &m.to)));
         }
     }
 
-    fn notice(&mut self, cx: &mut Cx<'_>, to: &str, text: String) {
+    pub(super) fn notice(&mut self, cx: &mut Cx<'_>, to: &str, text: String) {
         let id = (cx.new_id)();
         let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64 };
         self.accept(cx, &id, ev, text);

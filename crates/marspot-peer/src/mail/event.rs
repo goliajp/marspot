@@ -87,7 +87,9 @@ pub enum Ev {
     Rehand { reason: String },
     Started { turn: String },
     TurnEnded { turn: String },
-    Answered { answer: String, how: How },
+    /// `tell`: the recipient's session is told once the relayed answer
+    /// reached the asker (its reporter asked for that).
+    Answered { answer: String, how: How, tell: bool },
     /// The answer reached the asker's session.
     HandedBack,
     /// The asker's session took the answer up in a turn.
@@ -145,9 +147,12 @@ impl Event {
             Ev::Handed { session } => v.set("session", session.as_str().into()),
             Ev::AttemptFailed { reason } | Ev::Rehand { reason } | Ev::Failed { reason } => v.set("reason", reason.as_str().into()),
             Ev::Started { turn } | Ev::TurnEnded { turn } => v.set("turn", turn.as_str().into()),
-            Ev::Answered { answer, how } => {
+            Ev::Answered { answer, how, tell } => {
                 v.set("answer", answer.as_str().into());
                 v.set("how", how.name().into());
+                if *tell {
+                    v.set("tell", true.into());
+                }
             }
             Ev::Attempt | Ev::HandedBack | Ev::Read | Ev::Lapsed => {}
         }
@@ -180,7 +185,7 @@ impl Event {
             "rehand" => Ev::Rehand { reason: s("reason")? },
             "started" => Ev::Started { turn: s("turn")? },
             "turn_ended" => Ev::TurnEnded { turn: s("turn")? },
-            "answered" => Ev::Answered { answer: s("answer")?, how: How::parse(v.str_at("how")?)? },
+            "answered" => Ev::Answered { answer: s("answer")?, how: How::parse(v.str_at("how")?)?, tell: v.get("tell").and_then(Value::bool) == Some(true) },
             "handed_back" => Ev::HandedBack,
             "read" => Ev::Read,
             "lapsed" => Ev::Lapsed,

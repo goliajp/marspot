@@ -9,6 +9,9 @@
 //! {"op":"submit","from":…,"to":…,"body":…[,"id":…][,"in_reply_to":…][,"expect_reply":false]}
 //! {"op":"report","input":"hand_ok",…}   an observation (see `input`)
 //! {"op":"stop"[,"keep":true]}     with `keep`, the relays outlive it
+//! {"op":"turn","pane":…,"session":…,"event":"seen"|"end"[,"ids":[…]][,"transcript":…][,"text":…][,"name":…,"mode":…,"tell":…]}
+//!                                 a hook's word on its session's turn (`turns`)
+//! {"op":"outbox"}                 take what was left in the outbox now
 //! ```
 //!
 //! The inboxes and pane addresses have requests of their own (`side`).
@@ -16,7 +19,10 @@
 use crate::frame;
 use crate::json::{self, Value, obj};
 
+use crate::envelope::Mode;
+
 use super::event::valid_id;
+use super::letter::Who;
 use super::side::{self, SideReq};
 use super::step::{Input, Submit};
 
@@ -35,6 +41,8 @@ pub enum Request {
     Handover,
     /// A submit without an id gets a new one.
     Step(Input),
+    Turn(super::turns::Report),
+    Outbox,
     Side(SideReq),
 }
 
@@ -51,6 +59,8 @@ pub fn parse(line: &str) -> Result<Request, String> {
         "stop" => Request::Stop,
         "submit" => Request::Step(Input::Submit(submit(&v)?)),
         "report" => Request::Step(report(&v)?),
+        "turn" => Request::Turn(turn(&v)?),
+        "outbox" => Request::Outbox,
         other => Request::Side(side::parse(other, &v)?),
     })
 }
@@ -87,6 +97,7 @@ fn submit(v: &Value) -> Result<Submit, String> {
         body: body.to_string(),
         in_reply_to: opt_id(v, "in_reply_to")?,
         expect_reply: v.get("expect_reply").and_then(Value::bool).unwrap_or(true),
+        name: v.str_at("name").map(|_| name(v, "name")).transpose()?,
         refuse: None,
     })
 }
@@ -106,6 +117,30 @@ fn text(v: &Value) -> Result<Option<String>, String> {
     }
 }
 
+/// Who a turn's relayed answer goes out as: `name`, `mode`, `tell`.
+fn who(v: &Value) -> Result<Option<Who>, String> {
+    let Some(_) = v.str_at("name") else { return Ok(None) };
+    let mode = match v.str_at("mode") {
+        Some(m) => Some(Mode::parse(m).ok_or("`mode` is not a class")?),
+        None => None,
+    };
+    Ok(Some(Who { name: name(v, "name")?, mode, tell: v.get("tell").and_then(Value::bool) == Some(true) }))
+}
+
+fn turn(v: &Value) -> Result<super::turns::Report, String> {
+    let end = match v.str_at("event") {
+        Some("seen") => false,
+        Some("end") => true,
+        _ => return Err("`event` is neither seen nor end".into()),
+    };
+    let transcript = match v.str_at("transcript") {
+        Some(t) if t.starts_with('/') && t.ends_with(".jsonl") && t.len() <= 1024 && !t.contains(['\n', '\0']) => Some(std::path::PathBuf::from(t)),
+        Some(_) => return Err("`transcript` is not a transcript".into()),
+        None => None,
+    };
+    Ok(super::turns::Report { pane: name(v, "pane")?, session: name(v, "session")?, end, ids: ids(v)?, transcript, text: text(v)?, who: who(v)? })
+}
+
 fn report(v: &Value) -> Result<Input, String> {
     Ok(match v.str_at("input").ok_or("no `input`")? {
         "hand_ok" => Input::HandOk { id: id(v, "id")?, session: name(v, "session")? },
@@ -116,13 +151,14 @@ fn report(v: &Value) -> Result<Input, String> {
             session: v.str_at("session").map(|_| name(v, "session")).transpose()?,
         },
         "turn_started" => Input::TurnStarted { pane: name(v, "pane")?, turn: name(v, "turn")?, ids: ids(v)? },
-        "turn_ended" => Input::TurnEnded { pane: name(v, "pane")?, turn: name(v, "turn")?, text: text(v)? },
+        "turn_ended" => Input::TurnEnded { pane: name(v, "pane")?, turn: name(v, "turn")?, text: text(v)?, who: who(v)? },
         "thread_read" => Input::ThreadRead {
             pane: name(v, "pane")?,
             turn: name(v, "turn")?,
             ids: ids(v)?,
             ended: v.get("ended").and_then(Value::bool).unwrap_or(false),
             text: text(v)?,
+            who: who(v)?,
         },
         "session_changed" => Input::SessionChanged { pane: name(v, "pane")?, session: name(v, "session")? },
         "pane_closed" => Input::PaneClosed { pane: name(v, "pane")? },

@@ -51,7 +51,7 @@ impl T {
             body: format!("text of {id}"),
             in_reply_to: in_reply_to.map(Into::into),
             expect_reply: true,
-            refuse: None,
+            name: None, refuse: None,
         }))
     }
 
@@ -64,7 +64,7 @@ impl T {
     }
 
     fn end(&mut self, pane: &str, turn: &str, text: Option<&str>) -> Out {
-        self.go(Input::TurnEnded { pane: pane.into(), turn: turn.into(), text: text.map(Into::into) })
+        self.go(Input::TurnEnded { pane: pane.into(), turn: turn.into(), text: text.map(Into::into), who: None })
     }
 
     fn phase(&self, id: &str) -> Option<Phase> {
@@ -122,7 +122,11 @@ fn a_turn_that_ends_without_an_answer_sends_its_last_text_back() {
     let mut t = T::started();
     let out = t.end(R, "t1", Some("the answer"));
     assert_eq!(accepted(&out), [("gen-1".to_string(), Kind::Answer)]);
-    assert_eq!(out.bodies, [("gen-1".to_string(), "the answer".to_string())]);
+    assert_eq!(out.bodies[0].0, "gen-1");
+    let Ok(crate::frame::Inbound::User(f)) = crate::frame::parse_line(out.bodies[0].1.trim_end()) else { panic!("a frame") };
+    let p = crate::envelope::parse(&f.content).unwrap();
+    assert!(p.body.ends_with("\n\nthe answer") && p.body.contains("marspot-in-reply-to: q"), "{}", p.body);
+    assert_eq!(p.from_plugin.as_deref(), Some(super::letter::RELAY_PLUGIN), "an answer owes none");
     assert_eq!(t.answer_of("q"), Some(("gen-1".into(), How::Relay)));
     assert_eq!(delivers(&out), [("gen-1".to_string(), A.to_string(), None)]);
 }
@@ -240,7 +244,7 @@ fn a_turn_missed_while_the_shell_was_away_is_read_back() {
     t.send("q", A, R, None);
     t.handed("q", "r1");
     t.go(Input::Kick);
-    let out = t.go(Input::ThreadRead { pane: R.into(), turn: "t1".into(), ids: vec!["q".into()], ended: true, text: Some("late".into()) });
+    let out = t.go(Input::ThreadRead { pane: R.into(), turn: "t1".into(), ids: vec!["q".into()], ended: true, text: Some("late".into()), who: None });
     assert_eq!(t.answer_of("q"), Some(("gen-1".into(), How::Relay)));
     assert_eq!(accepted(&out), [("gen-1".to_string(), Kind::Answer)]);
 }
@@ -308,6 +312,7 @@ fn a_refused_message_writes_nothing_and_says_why() {
         body: "x".into(),
         in_reply_to: None,
         expect_reply: true,
+        name: None,
         refuse: Some("rate".into()),
     }));
     assert!(out.events.is_empty() && out.bodies.is_empty());
@@ -353,7 +358,7 @@ fn a_message_marked_as_expecting_no_reply_is_kept_so() {
         body: "fyi".into(),
         in_reply_to: None,
         expect_reply: false,
-        refuse: None,
+        name: None, refuse: None,
     }));
     assert!(!t.mail.open["n"].owes_reply());
     t.handed("n", "r1");
@@ -380,4 +385,47 @@ fn a_turn_whose_end_is_never_seen_fails_its_question_after_24_hours() {
         .collect();
     assert_eq!(shown, [R, A], "a failure line on both panes");
     assert!(delivers(&out).iter().any(|(_, p, _)| p == A), "the asker's session hears");
+}
+
+/// The shell asks to be told when its turn's relayed answer arrived; a
+/// hook does not.  The telling is a notice to the recipient's pane, sent
+/// only once the answer reached the asker.
+#[test]
+fn a_recipient_that_asked_is_told_once_its_relayed_answer_arrived() {
+    let who = |tell| Some(super::letter::Who { name: "worker#2002".into(), mode: None, tell });
+    for tell in [true, false] {
+        let mut t = T::started();
+        t.go(Input::TurnEnded { pane: R.into(), turn: "t1".into(), text: Some("x".into()), who: who(tell) });
+        assert!(t.mail.open["q"].tell == tell);
+        let out = t.handed("gen-1", "a1");
+        assert_eq!(t.phase("q"), Some(Phase::HandedBack));
+        let told: Vec<_> = accepted(&out).into_iter().filter(|(_, k)| *k == Kind::Notice).collect();
+        assert_eq!(told.len(), usize::from(tell), "tell={tell}");
+        if tell {
+            assert_eq!(delivers(&out), [(told[0].0.clone(), R.to_string(), None)]);
+            assert!(out.bodies.iter().any(|(_, b)| b.contains("已自动送到") && b.contains(A)), "{:?}", out.bodies);
+        }
+    }
+}
+
+/// Codex may run one queued message in two turns; the first counts.
+#[test]
+fn a_message_taken_up_twice_counts_its_first_turn() {
+    let mut t = T::started();
+    t.turn(R, "t2", &["q"]);
+    assert_eq!(t.mail.open["q"].turn.as_deref(), Some("t1"));
+    let out = t.end(R, "t2", Some("from the second run"));
+    assert!(accepted(&out).is_empty(), "the second run owes nothing");
+    let out = t.end(R, "t1", Some("from the first"));
+    assert_eq!(accepted(&out).len(), 1);
+}
+
+/// A pane address is named by its code until its name is known.
+#[test]
+fn a_pane_is_named_by_what_it_was_called_or_its_code() {
+    let mut names = std::collections::HashMap::new();
+    assert_eq!(super::machine::label(&names, "uds:/tmp/cc-socks/mp-abcdef-4751.sock"), "pane #4751");
+    names.insert("uds:/tmp/cc-socks/mp-abcdef-4751.sock".to_string(), "asker#4751".to_string());
+    assert_eq!(super::machine::label(&names, "uds:/tmp/cc-socks/mp-abcdef-4751.sock"), "asker#4751");
+    assert_eq!(super::machine::label(&names, "external:x"), "external:x");
 }

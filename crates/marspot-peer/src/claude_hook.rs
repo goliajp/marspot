@@ -12,6 +12,7 @@
 //! the hook does nothing; one written with a code or an agent in front
 //! can only be a pane's, and is refused when no pane fits.
 
+use crate::envelope::Mode;
 use crate::json::{self, Value, obj};
 use crate::panes::{self, Pane};
 use crate::peers;
@@ -23,14 +24,23 @@ use crate::resolve::{self, Target};
 pub fn answer(input: &str) -> Option<String> {
     let v = json::parse(input).ok()?;
     let event = v.str_at("hook_event_name")?;
-    let tool = v.str_at("tool_name")?;
     let entries = peers::live_entries();
+    if event == "Stop" {
+        report_turn(&v, &entries, true);
+        return None;
+    }
+    let tool = v.str_at("tool_name")?;
     let panes = panes::live(&entries);
     if panes.is_empty() {
         return None;
     }
     let out = match (event, tool) {
-        ("PreToolUse", "SendMessage") => before_send(v.get("tool_input")?, &panes)?,
+        ("PreToolUse", "SendMessage") => {
+            // the turn the message is sent in is known before it arrives,
+            // so an answer sent in it is matched to the question
+            report_turn(&v, &entries, false);
+            before_send(v.get("tool_input")?, &panes)?
+        }
         ("PostToolUse", "ListAgents") => {
             let me = v.str_at("session_id").and_then(|s| entries.iter().find(|e| !e.ours && e.session_id.as_deref() == Some(s)));
             obj([("hookEventName", Value::from("PostToolUse")), ("additionalContext", Value::from(pane_context(&entries, &panes, me)))])
@@ -38,6 +48,26 @@ pub fn answer(input: &str) -> Option<String> {
         _ => return None,
     };
     Some(obj([("hookSpecificOutput", out)]).to_json())
+}
+
+/// Tell the message process of this session's turn: under way (before a
+/// send) or ended (`Stop`, with the turn's last text).  The messages the
+/// turn took up are read from its transcript there.
+fn report_turn(v: &Value, entries: &[Entry], end: bool) {
+    let Some(session) = v.str_at("session_id") else { return };
+    let Some(me) = entries.iter().find(|e| !e.ours && e.session_id.as_deref() == Some(session)) else { return };
+    let transcript = v.str_at("transcript_path").filter(|p| crate::hook_report::is_transcript(p));
+    let mode = v.str_at("permission_mode").map(|m| if m == "bypassPermissions" { Mode::Bypass } else { Mode::Prompting });
+    let t = crate::hook_report::Turn {
+        pid: me.pid,
+        session,
+        end,
+        ids: Vec::new(),
+        transcript,
+        text: v.str_at("last_assistant_message").filter(|_| end),
+        mode,
+    };
+    crate::hook_report::turn(&t);
 }
 
 fn before_send(input: &Value, panes: &[Pane]) -> Option<Value> {

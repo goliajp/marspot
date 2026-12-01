@@ -2,7 +2,8 @@
 //! as a pure function of the open messages and one observation.
 
 use super::event::{Ev, Event, How, Kind, Ms, clock_of, short};
-use super::machine::{MAX_OPEN, MAX_OPEN_PER_PANE, Mail, Phase};
+use super::letter::{self, Who};
+use super::machine::{MAX_OPEN, MAX_OPEN_PER_PANE, Mail, Phase, label};
 
 /// Something observed, or asked for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,11 +16,12 @@ pub enum Input {
     /// restart cut an attempt short or a session went mid-turn.
     Lookup { id: String, found: bool, session: Option<String> },
     TurnStarted { pane: String, turn: String, ids: Vec<String> },
-    /// `text`: the turn's last text answer, if it gave one.
-    TurnEnded { pane: String, turn: String, text: Option<String> },
+    /// `text`: the turn's last text answer, if it gave one; `who`: the
+    /// pane and class an answer relayed for it goes out as.
+    TurnEnded { pane: String, turn: String, text: Option<String>, who: Option<Who> },
     /// A turn read back after the reporter was away: the ids it took
     /// up, and its last text once it has ended.
-    ThreadRead { pane: String, turn: String, ids: Vec<String>, ended: bool, text: Option<String> },
+    ThreadRead { pane: String, turn: String, ids: Vec<String>, ended: bool, text: Option<String>, who: Option<Who> },
     SessionChanged { pane: String, session: String },
     PaneClosed { pane: String },
     Busy { pane: String, since: Option<Ms> },
@@ -39,6 +41,8 @@ pub struct Submit {
     pub body: String,
     pub in_reply_to: Option<String>,
     pub expect_reply: bool,
+    /// What the sender's pane is called, for text.
+    pub name: Option<String>,
     /// Why the checks before this one refused it (class, rate, store).
     pub refuse: Option<String>,
 }
@@ -91,11 +95,11 @@ impl Mail {
                 self.panes.entry(pane.clone()).or_default().turn = Some(turn.clone());
                 self.started(&mut cx, &pane, &turn, &ids);
             }
-            Input::TurnEnded { pane, turn, text } => self.turn_ended(&mut cx, &pane, &turn, text),
-            Input::ThreadRead { pane, turn, ids, ended, text } => {
+            Input::TurnEnded { pane, turn, text, who } => self.turn_ended(&mut cx, &pane, &turn, text, who),
+            Input::ThreadRead { pane, turn, ids, ended, text, who } => {
                 self.started(&mut cx, &pane, &turn, &ids);
                 if ended {
-                    self.turn_ended(&mut cx, &pane, &turn, text);
+                    self.turn_ended(&mut cx, &pane, &turn, text, who);
                 }
             }
             Input::SessionChanged { pane, session } => self.session_changed(&mut cx, &pane, &session),
@@ -164,6 +168,9 @@ impl Mail {
             cx.out.answer = Some(Err(r));
             return;
         }
+        if let Some(n) = s.name.take() {
+            self.names.insert(s.from.clone(), n);
+        }
         let (kind, answers, in_reply_to) = self.classify(&s);
         let expect_reply = kind == Kind::Question && s.expect_reply;
         let len = s.body.len() as u64;
@@ -171,7 +178,7 @@ impl Mail {
         cx.out.bodies.push((s.id.clone(), s.body));
         self.emit(cx, &s.id, ev);
         if let Some(q) = answers {
-            self.emit(cx, &q, Ev::Answered { answer: s.id.clone(), how: How::Explicit });
+            self.emit(cx, &q, Ev::Answered { answer: s.id.clone(), how: How::Explicit, tell: false });
         }
         self.attempt(cx, &s.id);
         cx.out.answer = Some(Ok(s.id));
@@ -206,8 +213,11 @@ impl Mail {
         let Some(m) = self.open.get(id).filter(|m| m.phase == Phase::Accepted) else { return };
         let back = (m.kind == Kind::Answer).then(|| m.in_reply_to.clone()).flatten();
         self.emit(cx, id, Ev::Handed { session });
-        if let Some(q) = back.filter(|q| self.open.get(q).is_some_and(|q| q.phase == Phase::Answered)) {
-            self.emit(cx, &q, Ev::HandedBack);
+        let Some(q) = back.and_then(|q| self.open.get(&q)).filter(|q| q.phase == Phase::Answered).cloned() else { return };
+        self.emit(cx, &q.id, Ev::HandedBack);
+        if q.tell && matches!(q.answer, Some((_, How::Relay | How::Notice))) {
+            let text = format!("marspot：你这一回合的回答已自动送到 {}（消息 {}）。这条消息不用回复", label(&self.names, &q.from), short(&q.id));
+            self.notice(cx, &q.to, text);
         }
     }
 
@@ -236,26 +246,27 @@ impl Mail {
         }
     }
 
-    fn turn_ended(&mut self, cx: &mut Cx<'_>, pane: &str, turn: &str, text: Option<String>) {
+    fn turn_ended(&mut self, cx: &mut Cx<'_>, pane: &str, turn: &str, text: Option<String>, who: Option<Who>) {
         if let Some(p) = self.panes.get_mut(pane)
             && p.turn.as_deref() == Some(turn)
         {
             p.turn = None;
+        }
+        if let Some(w) = &who {
+            self.names.insert(pane.to_string(), w.name.clone());
         }
         let owed = self.ids(|m| m.to == pane && m.phase == Phase::Started && m.turn.as_deref() == Some(turn) && m.owes_reply() && m.answer.is_none());
         let text = text.filter(|t| !t.trim().is_empty());
         for q in owed {
             self.emit(cx, &q, Ev::TurnEnded { turn: turn.to_string() });
             let asker = self.open[&q].from.clone();
-            let (how, body) = match &text {
-                Some(t) => (How::Relay, t.clone()),
-                None => (How::Notice, format!("{pane} ended the turn that took up your message {} without a text answer", short(&q))),
-            };
+            let how = if text.is_some() { How::Relay } else { How::Notice };
             let a = (cx.new_id)();
+            let body = letter::relay(pane, who.as_ref(), &q, &a, how, text.as_deref().unwrap_or_default());
             let ev = Ev::Accepted { kind: Kind::Answer, from: pane.to_string(), to: asker, in_reply_to: Some(q.clone()), expect_reply: false, len: body.len() as u64 };
             cx.out.bodies.push((a.clone(), body));
             self.emit(cx, &a, ev);
-            self.emit(cx, &q, Ev::Answered { answer: a.clone(), how });
+            self.emit(cx, &q, Ev::Answered { answer: a.clone(), how, tell: who.as_ref().is_some_and(|w| w.tell) });
             self.attempt(cx, &a);
         }
     }

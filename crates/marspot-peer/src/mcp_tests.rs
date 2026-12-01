@@ -1,5 +1,17 @@
 use super::*;
 
+/// What a message answers and whether it wants an answer ride in its
+/// first lines, where the message process reads them back.
+#[test]
+fn an_answer_names_its_question_in_its_first_line() {
+    let m = marked("yes", Some("q-1"), true);
+    assert_eq!(m, "marspot-in-reply-to: q-1\nyes");
+    assert_eq!(crate::mail::letter::marks(&m), (Some("q-1".into()), true));
+    assert_eq!(crate::mail::letter::marks(&marked("fyi", None, false)), (None, false));
+    assert_eq!(marked("plain", None, true), "plain");
+    assert_eq!(marked("", Some("q-1"), true), "", "nothing to send stays nothing");
+}
+
 fn server() -> Server {
     Server::at(std::env::temp_dir().join("mcp-no-such-app.sock"), None).waiting(std::time::Duration::from_millis(50))
 }

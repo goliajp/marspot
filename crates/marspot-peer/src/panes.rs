@@ -289,6 +289,31 @@ pub fn of_pid(panes: &[Pane], pid: i32) -> Option<&Pane> {
     panes.iter().find(|p| p.pid == pid)
 }
 
+/// The pane session `pid` sits in, with an address, and the marspot
+/// whose table lists it: what a hook needs to report to that marspot.
+pub fn served(pid: i32) -> Option<(Pane, String)> {
+    for dir in registry::default_dirs() {
+        let Ok(rd) = fs::read_dir(&dir) else { continue };
+        for f in rd.flatten() {
+            let name = f.file_name();
+            let Some(name) = name.to_str().filter(|n| n.starts_with(PREFIX) && n.ends_with(".json")) else { continue };
+            let Some(t) = fs::read_to_string(dir.join(name)).ok().and_then(|s| Table::parse(&s)).filter(Table::writer_alive) else { continue };
+            if let Some(p) = t.panes.into_iter().find(|p| p.pid == pid && p.address.is_some()) {
+                return Some((p, t.owner));
+            }
+        }
+    }
+    None
+}
+
+/// The message process of the marspot `owner`: its record's directory.
+pub fn mail_dir(owner: &str) -> PathBuf {
+    match std::env::var_os("MARSPOT_TEST_MAIL_DIR") {
+        Some(d) => PathBuf::from(d),
+        None => Path::new(owner).join("peerbus").join("mail"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
