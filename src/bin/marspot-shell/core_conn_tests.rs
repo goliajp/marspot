@@ -6,17 +6,21 @@ use super::*;
 use std::io::Read;
 use std::process::Stdio;
 
-/// A conn to a real child that never touches the socket, and the far
-/// end of that socket, which the test reads or leaves unread.
-fn conn_to_silent_core() -> (CoreConn, UnixStream) {
+/// A conn to a real child that never touches the socket, the far end
+/// of that socket, which the test reads or leaves unread, and the
+/// sender of the conn's inbox, held so a wait for a pong runs its time.
+fn conn_to_silent_core() -> (CoreConn, UnixStream, Sender<ShellInbox>) {
     let (ours, theirs) = UnixStream::pair().unwrap();
     bound_writes(&ours).unwrap();
+    // macOS refuses socket options once the other end is closed
+    theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let (inbox, control_rx) = mpsc::channel();
     let child = Command::new("/bin/sleep").arg("30").stdin(Stdio::null()).spawn().unwrap();
     let now = Instant::now();
     let conn = CoreConn {
         child: Some(child),
         control_tx: Mutex::new(ours),
-        control_rx: mpsc::channel().1,
+        control_rx,
         hello_acked: true,
         paced: true,
         early_ready: Vec::new(),
@@ -26,12 +30,11 @@ fn conn_to_silent_core() -> (CoreConn, UnixStream) {
         last_pong_at: now,
         stalled: Default::default(),
     };
-    (conn, theirs)
+    (conn, theirs, inbox)
 }
 
 /// Everything the far end got, up to the EOF the shutdown leaves.
 fn all_sent(mut theirs: UnixStream) -> Vec<u8> {
-    theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let mut got = Vec::new();
     theirs.read_to_end(&mut got).unwrap();
     got
@@ -39,7 +42,7 @@ fn all_sent(mut theirs: UnixStream) -> Vec<u8> {
 
 #[test]
 fn a_core_that_never_reads_holds_a_send_no_longer_than_the_write_timeout() {
-    let (conn, _theirs) = conn_to_silent_core();
+    let (conn, _theirs, _inbox) = conn_to_silent_core();
     let payload = vec![0u8; marspot::shell_proto::MAX_PAYLOAD_LEN];
     let slack = Duration::from_millis(500);
     let mut sends = 0;
@@ -58,7 +61,7 @@ fn a_core_that_never_reads_holds_a_send_no_longer_than_the_write_timeout() {
 
 #[test]
 fn a_hung_core_is_killed_without_a_last_ping() {
-    let (conn, theirs) = conn_to_silent_core();
+    let (conn, theirs, _inbox) = conn_to_silent_core();
     let t = Instant::now();
     conn.shutdown(Retire::Hung);
     assert!(t.elapsed() < RETIRE_PONG_WAIT, "the shutdown waited {:?}", t.elapsed());
@@ -67,7 +70,7 @@ fn a_hung_core_is_killed_without_a_last_ping() {
 
 #[test]
 fn a_stalled_core_is_not_pinged_even_when_retired_as_live() {
-    let (conn, theirs) = conn_to_silent_core();
+    let (conn, theirs, _inbox) = conn_to_silent_core();
     conn.stalled.store(true, Ordering::Relaxed);
     let t = Instant::now();
     conn.shutdown(Retire::Live);
@@ -77,7 +80,7 @@ fn a_stalled_core_is_not_pinged_even_when_retired_as_live() {
 
 #[test]
 fn a_live_core_gets_its_last_ping_and_the_wait_for_the_pong() {
-    let (conn, theirs) = conn_to_silent_core();
+    let (conn, theirs, _inbox) = conn_to_silent_core();
     let t = Instant::now();
     conn.shutdown(Retire::Live);
     assert!(t.elapsed() >= RETIRE_PONG_WAIT);
