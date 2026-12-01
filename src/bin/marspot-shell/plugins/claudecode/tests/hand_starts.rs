@@ -50,10 +50,10 @@ fn started_here(plugin: &mut ClaudecodePlugin, host: &FakeHost, sid: u64, at: i6
 fn a_claude_started_by_hand_on_a_spent_account_is_not_told_to_move() {
     // without the start by hand, the spent account moves it
     {
-        let (_home, host, mut control) = setup("hand-control", 77);
-        sweep_after_notice(&mut control, &host, &mut scan_of(77, CcActivity::AwaitingUser));
-        assert_eq!(said(&host, 77, "quota.moving.told"), 1, "{:?}", host.logged.lock().unwrap());
-        assert!(rule_said(&host, 77, "row=A1 col=P0 verdict=countdown"));
+        let (_home, host, mut control) = setup("hand-control", 4_371);
+        sweep_after_notice(&mut control, &host, &mut scan_of(4_371, CcActivity::AwaitingUser));
+        assert_eq!(said(&host, 4_371, "quota.moving.told"), 1, "{:?}", host.logged.lock().unwrap());
+        assert!(rule_said(&host, 4_371, "row=A1 col=P0 verdict=countdown"));
     }
 
     let (_home, host, mut plugin) = setup("hand-437", 78);
@@ -124,14 +124,15 @@ fn the_hold_survives_the_shell_restarting_and_an_older_file_reads_as_picks() {
 
 #[test]
 fn a_pane_marspot_holds_is_not_moved_until_it_is_free() {
-    let (_home, host, mut plugin) = setup("hand-locked", 77);
-    pty_op::locks::publish([77].into_iter());
-    sweep_after_notice(&mut plugin, &host, &mut scan_of(77, CcActivity::AwaitingUser));
-    assert_eq!(said(&host, 77, "quota.moving.told"), 0);
-    assert!(rule_said(&host, 77, "row=A1 col=P5 verdict=hold why=locked"), "{:?}", host.logged.lock().unwrap());
+    let (_home, host, mut plugin) = setup("hand-locked", 4_372);
+    let _table = pty_op::locks::exclusive();
+    pty_op::locks::publish([4_372].into_iter());
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(4_372, CcActivity::AwaitingUser));
+    assert_eq!(said(&host, 4_372, "quota.moving.told"), 0);
+    assert!(rule_said(&host, 4_372, "row=A1 col=P5 verdict=hold why=locked"), "{:?}", host.logged.lock().unwrap());
     pty_op::locks::publish(std::iter::empty());
-    sweep_after_notice(&mut plugin, &host, &mut scan_of(77, CcActivity::AwaitingUser));
-    assert_eq!(said(&host, 77, "quota.moving.told"), 1);
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(4_372, CcActivity::AwaitingUser));
+    assert_eq!(said(&host, 4_372, "quota.moving.told"), 1);
 }
 
 /// A claude that comes up in a pane marspot is moving is the move's,
@@ -139,6 +140,7 @@ fn a_pane_marspot_holds_is_not_moved_until_it_is_free() {
 #[test]
 fn a_claude_a_move_of_marspots_brings_up_is_not_started_by_hand() {
     let (_home, _host, mut plugin) = setup("hand-moving", 82);
+    let _table = pty_op::locks::exclusive();
     pty_op::locks::publish(std::iter::empty());
     let old = plugin.last_meta[&82].claude;
     let new = pidtree::ProcId { pid: old.pid + 1, start_us: old.start_us + 1 };
