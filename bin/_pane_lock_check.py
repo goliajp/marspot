@@ -97,7 +97,14 @@ def find(locked, after):
                if not near(px(locked, x, y), px(after, x, y), CHANGED)]
     if not changed:
         sys.exit("FAIL: the locked buffer is the after one: no card")
-    colour = Counter(px(locked, x, y) for x, y in changed).most_common(1)[0][0]
+    # not the terminal's own background, which a pane held blank under
+    # the card shows where the after buffer has glyphs
+    grounds = [Counter(px(img, x, y) for y in range(0, h, 4 * STEP) for x in range(0, w, 4 * STEP)).most_common(1)[0][0]
+               for img in (locked, after)]
+    tally = Counter(c for c in (px(locked, x, y) for x, y in changed) if not any(near(c, g) for g in grounds))
+    if not tally:
+        sys.exit("FAIL: nothing but the background changed: no card")
+    colour = tally.most_common(1)[0][0]
     # counted per sampled row and column
     rows, cols = [0] * (h // STEP + 1), [0] * (w // STEP + 1)
     hits = [(x // STEP, y // STEP) for x, y in changed if near(px(locked, x, y), colour)]
