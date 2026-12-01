@@ -105,7 +105,14 @@ fn deliver(dir: &Path, req: &str) -> Option<Value> {
 /// The agent reads the hook's stdout and waits for it to close: the
 /// child must not hold it, nor stdin or stderr.
 fn detach_stdio() {
-    let Ok(null) = std::fs::OpenOptions::new().read(true).write(true).open("/dev/null") else { return };
+    let Ok(null) = std::fs::OpenOptions::new().read(true).write(true).open("/dev/null") else {
+        // the child must not hold the agent's pipes, even without /dev/null
+        for fd in 0..3 {
+            // SAFETY: plain descriptors this process owns
+            unsafe { marspot_sys::close(fd) };
+        }
+        return;
+    };
     for fd in 0..3 {
         // SAFETY: plain descriptors; `null` stays open across the calls
         unsafe { marspot_sys::dup2(null.as_raw_fd(), fd) };
