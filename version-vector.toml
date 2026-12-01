@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1220"  # an answer about a countdown that no plugin takes expires after a minute
+shell   = "0.7.1221"  # a kimi feed older than 15 minutes says nothing about a login
 core    = "0.12.909"  # the strings say when a cancel came after the move had started
 session = "0.11.526"  # the shell and core speak countdown frames
