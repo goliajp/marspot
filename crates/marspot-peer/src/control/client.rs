@@ -103,6 +103,9 @@ pub fn call_at(path: &Path, req: &Request) -> Result<Response, CallError> {
 
 /// [`call_at`], ended early by `cancel`; a cancelled call is [`CallError::Lost`].
 pub fn call_cancellable(path: &Path, req: &Request, cancel: &Cancel) -> Result<Response, CallError> {
+    if path == Path::new(super::DISABLED_SOCKET) {
+        return Err(CallError::Unreachable("control is disabled for this session: its host started it without control".into()));
+    }
     let line = format!("{}\n", req.to_json());
     let until = Instant::now() + RETRY_FOR;
     loop {
@@ -128,6 +131,14 @@ mod pane_control_tests {
 
     fn sock(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("mpc-{tag}-{}.sock", crate::rand::hex(4)))
+    }
+
+    #[test]
+    fn a_disabled_control_is_refused_at_once() {
+        let t = Instant::now();
+        let e = call_at(Path::new(crate::control::DISABLED_SOCKET), &Request { op: Op::List, caller_thread: None }).unwrap_err();
+        assert!(matches!(&e, CallError::Unreachable(m) if m.contains("control is disabled for this session")), "{e:?}");
+        assert!(t.elapsed() < RETRY_FOR);
     }
 
     #[test]
