@@ -32,6 +32,14 @@ pub fn host_bin() -> PathBuf {
     target_dir().join("examples/embed_host")
 }
 
+/// An executable script at `at`.
+fn script(at: &Path, body: &str) {
+    std::fs::write(at, body).unwrap();
+    let mut p = std::fs::metadata(at).unwrap().permissions();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut p, 0o755);
+    std::fs::set_permissions(at, p).unwrap();
+}
+
 fn stand_in() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/_fake-embed-claude.py").canonicalize().unwrap()
 }
@@ -48,10 +56,39 @@ impl Sandbox {
     pub fn new() -> Sandbox {
         let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos() % 1_000_000_000;
         let dir = PathBuf::from(format!("/tmp/embed-it-{}-{n}", std::process::id()));
-        for d in ["state", "home/.claude-profile-1", "work", "accounts"] {
+        for d in ["state", "home/.claude-profile-1", "work", "accounts", "usage"] {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
+        // curl answers a token `t` with `usage/t.json` when there is one,
+        // writing each call down; the keychain has nothing
+        let curl = format!(
+            "#!/bin/sh\nc=$(cat)\nt=${{c#*Bearer }}\nt=${{t%%\\\"*}}\necho \"$t\" >> '{d}/curl.log'\n\
+             [ -f '{d}/usage/'\"$t\".json ] || exit 7\nprintf 'HTTP/2 200 \\r\\n\\r\\n'; cat '{d}/usage/'\"$t\".json; printf '\\n200'\n",
+            d = dir.display()
+        );
+        script(&dir.join("curl"), &curl);
+        script(&dir.join("security"), "#!/bin/sh\nexit 44\n");
         Sandbox { dir, bin: session_bin(), extra_env: Vec::new() }
+    }
+
+    /// Account `n` logged in under the sandbox's home, its usage read as
+    /// `week` and `fable` used.
+    pub fn login(&self, n: u8, week: u32, fable: u32) {
+        let home = self.dir.join(format!("home/.claude-profile-{n}"));
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".claude.json"), format!("{{\"oauthAccount\": {{\"emailAddress\": \"p{n}@example.test\"}}}}")).unwrap();
+        let ends = (marspot_accounts::unix_now() + 3_600) * 1000;
+        std::fs::write(home.join(".credentials.json"), format!(r#"{{"claudeAiOauth":{{"accessToken":"tok-{n}","expiresAt":{ends}}}}}"#)).unwrap();
+        let body = format!(
+            r#"{{"limits":[{{"kind":"weekly_all","percent":{week},"resets_at":"2099-01-01T00:00:00Z"}},
+               {{"kind":"weekly_scoped","percent":{fable},"resets_at":"2099-01-01T00:00:00Z","scope":{{"model":{{"display_name":"Fable"}}}}}}]}}"#
+        );
+        std::fs::write(self.dir.join(format!("usage/tok-{n}.json")), body).unwrap();
+    }
+
+    /// The tokens the stand-in curl was asked with, in order.
+    pub fn curl_calls(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.join("curl.log")).unwrap_or_default().lines().map(str::to_string).collect()
     }
 
     pub fn state(&self) -> PathBuf {
@@ -93,6 +130,8 @@ impl Sandbox {
             ("FAKE_EMBED_HOLD".to_string(), path(self.hold())),
             ("FAKE_EMBED_PEER".to_string(), path(peer_bin())),
             ("MARSPOT_PEER_BIN".to_string(), path(peer_bin())),
+            ("EMBED_HOST_CURL".to_string(), path(self.dir.join("curl"))),
+            ("EMBED_HOST_KEYCHAIN".to_string(), path(self.dir.join("security"))),
         ];
         env.extend(self.extra_env.iter().cloned());
         env

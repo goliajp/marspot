@@ -22,18 +22,6 @@ const BODY: &str = r#"{
 }"#;
 
 #[test]
-fn a_profiles_keychain_entry_is_named_after_a_digest_of_its_path() {
-    let home = Path::new("/Users/x");
-    assert_eq!(keychain_service(&home.join(".claude"), home), "Claude Code-credentials");
-    // printf '%s' /Users/x/.claude-profile-2 | shasum -a 256
-    //   73ef4ed71fd07226940bbd796f72b1088bd0f49ba944cc4afa4e9b7b6a89f641
-    assert_eq!(
-        keychain_service(&home.join(".claude-profile-2"), home),
-        "Claude Code-credentials-73ef4ed7"
-    );
-}
-
-#[test]
 fn a_usage_body_becomes_the_5h_7d_and_per_model_windows() {
     let r = parse_usage(BODY, NOW).expect("a body with limits");
     let five = r.five_hour.expect("session is the 5h window");
@@ -125,20 +113,6 @@ fn a_body_without_limits_is_no_reading() {
     assert_eq!(parse_usage("<html>", NOW), None);
 }
 
-#[test]
-fn a_login_is_read_from_the_keychain_json() {
-    let text = r#"{"claudeAiOauth":{"accessToken":"tok","refreshToken":"r","expiresAt":1794290115000,
-        "scopes":["user:inference"],"subscriptionType":"max","rateLimitTier":"default_claude_max_20x"}}
-"#;
-    let login = parse_login(text).expect("a login");
-    assert_eq!(login.token, "tok");
-    assert_eq!(login.tier.as_deref(), Some("default_claude_max_20x"));
-    assert!(!login.expired(NOW), "one second left");
-    assert!(login.expired(NOW + 1), "a token at its expiry is not sent");
-    assert!(parse_login(r#"{"mcpOAuth":{}}"#).is_none());
-    assert!(parse_login("").is_none());
-}
-
 fn answer(status: u16, retry_after: Option<i64>, body: &str) -> Response {
     Response { status, retry_after, body: body.into() }
 }
@@ -212,7 +186,7 @@ fn config_dirs_are_listed_once_per_account_and_named_after_the_profile() {
     assert_eq!(dirs.len(), 3);
     assert_eq!(
         dirs[2],
-        ConfigDir { name: "Claude".into(), path: home.join(".claude"), email: "zero@x".into(), account_id: None }
+        ConfigDir { name: "Claude".into(), profile: 0, path: home.join(".claude"), email: "zero@x".into(), account_id: None }
     );
 
     // the CLI's default layout: the config sits beside the directory
@@ -244,7 +218,7 @@ fn the_account_id_is_the_uuid_inside_the_account_object() {
 /// when it came back without an address, by name.
 #[test]
 fn a_held_account_is_found_by_id_then_address_then_name() {
-    let dir = ConfigDir { name: "Claude 2".into(), path: PathBuf::new(), email: "a@b".into(), account_id: Some("id-a".into()) };
+    let dir = ConfigDir { name: "Claude 2".into(), profile: 2, path: PathBuf::new(), email: "a@b".into(), account_id: Some("id-a".into()) };
     let held = |name: &str, email: &str, id: Option<&str>| Account {
         name: name.into(),
         email: email.into(),
@@ -265,7 +239,7 @@ fn a_held_account_is_found_by_id_then_address_then_name() {
 /// so the address file and the readers that match by address find it.
 #[test]
 fn a_held_row_takes_the_current_address() {
-    let dir = ConfigDir { name: "Claude 2".into(), path: PathBuf::new(), email: "a@b".into(), account_id: Some("id-a".into()) };
+    let dir = ConfigDir { name: "Claude 2".into(), profile: 2, path: PathBuf::new(), email: "a@b".into(), account_id: Some("id-a".into()) };
     for (email, id) in [("", None), ("old@b", Some("id-a"))] {
         let mut row = Account { name: "Claude 2".into(), email: email.into(), account_id: id.map(str::to_string), ..Account::default() };
         adopt(&mut row, &dir);

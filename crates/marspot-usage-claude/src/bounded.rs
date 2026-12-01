@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 /// What is kept of each output stream: its end.
 const KEEP: usize = 64 * 1024;
 
-pub(crate) struct Out {
+pub struct Out {
     pub ok: bool,
     pub stdout: String,
     pub stderr: String,
@@ -32,7 +32,7 @@ fn drain(mut r: impl Read) -> String {
 }
 
 /// Run `cmd` with `input` on its standard input, for `within` at most.
-pub(crate) fn run(cmd: &mut Command, input: Option<&'static [u8]>, within: Duration) -> Result<Out, String> {
+pub fn run(cmd: &mut Command, input: Option<&'static [u8]>, within: Duration) -> Result<Out, String> {
     let what = cmd.get_program().to_string_lossy().into_owned();
     let until = Instant::now() + within;
     cmd.process_group(0)
@@ -74,7 +74,7 @@ pub(crate) fn run(cmd: &mut Command, input: Option<&'static [u8]>, within: Durat
 /// End `child` and its group.
 fn end(child: &mut Child, what: &str, within: Duration) -> String {
     // SAFETY: the group of a child not yet collected, so its id is not another's
-    unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
+    unsafe { marspot_sys::kill(-(child.id() as i32), marspot_sys::SIGKILL) };
     let _ = child.wait();
     format!("{what}: no answer within {} s", within.as_secs())
 }

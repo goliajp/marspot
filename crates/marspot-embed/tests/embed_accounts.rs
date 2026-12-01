@@ -115,17 +115,29 @@ fn embed_a_helper_of_a_picked_session_is_picked_again() {
     assert!(run.contains("\"account\":2"), "placed on the account with room: {run}");
 }
 
-/// What a start sees today with no fresh readings: the embedded
-/// library does not read usage itself, so a pick has nothing to choose
-/// by until the app writes readings, while a named account is not
-/// refused for want of them.
-#[test]
-fn embed_without_fresh_readings_a_pick_finds_no_account_and_a_named_one_starts() {
-    let sb = Sandbox::new();
-    let mut h = sb.host();
-    let none = h.cmd(&format!("start w1 {} auto 0 p", sb.work().display()));
-    assert!(none.starts_with("err start no Claude account"), "no readings at all: {none}");
+/// The readings `sb`'s accounts directory holds once they read as
+/// written at `since` or later, waited for up to `secs`.
+fn fresh_since(sb: &Sandbox, since: i64, secs: u64) -> Readings {
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+    loop {
+        let r = usage::read(&accounts(sb), marspot_accounts::Agent::Claude).unwrap();
+        if let Some(r) = r.filter(|r| r.read_at >= since) {
+            return r;
+        }
+        assert!(std::time::Instant::now() < until, "no fresh readings within {secs} s");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
 
+/// With nothing else keeping them fresh, the library reads the usage
+/// itself: at open the stale readings are read again through the
+/// stand-in curl, once per account, and an automatic pick goes to the
+/// account with room.  Opened again on fresh readings, it reads none.
+#[test]
+fn embed_reads_stale_readings_itself_and_a_pick_goes_where_there_is_room() {
+    let sb = Sandbox::new();
+    sb.login(1, 95, 10);
+    sb.login(2, 10, 10);
     let now = marspot_accounts::unix_now();
     let stale = AccountUsage {
         profile: 1,
@@ -135,13 +147,25 @@ fn embed_without_fresh_readings_a_pick_finds_no_account_and_a_named_one_starts()
         windows: vec![WindowReading { name: "week".into(), used: 0.1, resets_at: Some(now + 50 * 3600) }],
     };
     accounts(&sb).create().unwrap();
-    let r = Readings { agent: marspot_accounts::Agent::Claude, read_at: stale.read_at, accounts: vec![stale] };
-    usage::write(&accounts(&sb), &r).unwrap();
-    let old = h.cmd(&format!("start w2 {} auto 0 p", sb.work().display()));
-    assert!(old.starts_with("err start no Claude account"), "a stale reading: {old}");
-    assert!(sb.logged("start").is_empty(), "no agent was started");
+    usage::write(&accounts(&sb), &Readings { agent: marspot_accounts::Agent::Claude, read_at: stale.read_at, accounts: vec![stale] }).unwrap();
 
-    let id = h.start(&sb, "w3");
+    let mut h = sb.host();
+    let r = fresh_since(&sb, now, 15);
+    let used: Vec<(u8, f64, bool)> = r.accounts.iter().map(|a| (a.profile, a.window("week").unwrap().used, a.open)).collect();
+    assert_eq!(used, [(1, 0.95, true), (2, 0.1, true)]);
+    assert_eq!(r.accounts[0].window("model:fable").map(|w| w.used), Some(0.1));
+    let mut calls = sb.curl_calls();
+    calls.sort();
+    assert_eq!(calls, ["tok-1", "tok-2"], "one request per account");
+
+    let a = h.cmd(&format!("start w1 {} auto 0 p", sb.work().display()));
+    let id: u64 = a.strip_prefix("ok start ").unwrap_or_else(|| panic!("{a}")).trim().parse().unwrap();
     h.wait_state(id, "AwaitingInput", 20);
-    assert_eq!(leases_of(&sb, id).iter().map(|l| l.profile).collect::<Vec<_>>(), [1]);
+    assert_eq!(leases_of(&sb, id).iter().map(|l| l.profile).collect::<Vec<_>>(), [2]);
+
+    h.kill9();
+    let _h = sb.host();
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    assert_eq!(sb.curl_calls().len(), 2, "fresh readings are not read again");
+    assert_eq!(fresh_since(&sb, now, 0).read_at, r.read_at);
 }

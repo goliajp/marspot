@@ -5,6 +5,9 @@ use std::collections::HashMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+pub(crate) use marspot_usage_claude::dirs::discover_profiles_in;
+use marspot_usage_claude::dirs::email_in_text;
+
 /// Scan `$HOME` for `.claude-profile-N` directories and return the
 /// profile numbers, sorted ascending.  This is the source of truth
 /// for the badge-click cycle — add a `~/.claude-profile-5` dir (plus
@@ -18,25 +21,6 @@ pub(crate) fn discover_profiles() -> Vec<u8> {
     discover_profiles_in(Path::new(&home))
 }
 
-pub(crate) fn discover_profiles_in(home: &Path) -> Vec<u8> {
-    let Ok(rd) = std::fs::read_dir(home) else {
-        return Vec::new();
-    };
-    let mut nums: Vec<u8> = rd
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_dir())
-        .filter_map(|e| {
-            e.file_name()
-                .to_str()?
-                .strip_prefix(".claude-profile-")?
-                .parse::<u8>()
-                .ok()
-        })
-        .collect();
-    marspot_sort::all(&mut nums);
-    nums
-}
-
 /// Read a profile's account address out of its own config.
 ///
 /// The feed is keyed by address, the pane is keyed by directory, and
@@ -48,19 +32,6 @@ pub(super) fn profile_email(home: &Path, profile: u8) -> Option<String> {
 /// The account address in one `.claude.json`.
 pub(crate) fn email_in(config: &Path) -> Option<String> {
     email_in_text(&std::fs::read_to_string(config).ok()?)
-}
-
-/// [`email_in`] of a `.claude.json` already read.
-pub(crate) fn email_in_text(body: &str) -> Option<String> {
-    let at = body.find("\"oauthAccount\"")?;
-    // The file is pretty-printed, so the colon has a space after it —
-    // matching `"emailAddress":"` found nothing on the real thing,
-    // which is what the live test caught.
-    let rest = &body[at..];
-    let key = rest.find("\"emailAddress\"")? + "\"emailAddress\"".len();
-    let open = key + rest[key..].find('"')? + 1;
-    let close = open + rest[open..].find('"')?;
-    Some(rest[open..close].to_string())
 }
 
 fn config_of(home: &Path, profile: u8) -> PathBuf {

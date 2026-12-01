@@ -46,7 +46,8 @@ static DIR: OnceLock<Option<Dir>> = OnceLock::new();
 static MADE_ON: OnceLock<Option<String>> = OnceLock::new();
 
 /// The shared directory, made on first use.  Only the writer's, the
-/// scan's and a pick's threads call it: making it may wait on a disk.
+/// scan's, the usage collector's and a pick's threads call it: making
+/// it may wait on a disk.
 pub(in crate::plugins) fn dir() -> Option<&'static Dir> {
     DIR.get_or_init(|| {
         #[cfg(test)]

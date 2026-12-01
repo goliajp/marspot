@@ -2,7 +2,11 @@
 //! that is starting a session's process again after it was lost (a
 //! machine restart, a crash) and resuming its agent on the same
 //! conversation, and ending helpers.  Restores are spaced 4 s apart, as
-//! the app spaces its own, so several agents do not start at once.
+//! the app spaces its own, so several agents do not start at once.  It
+//! also takes up the shared Claude usage readings when no other process
+//! keeps them fresh: at open, and then when they are next due, by a
+//! timer on the watch thread's kqueue that counts the time the machine
+//! sleeps.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,7 +35,29 @@ pub(crate) fn run(inner: Arc<Inner>) {
                 crate::helpers::finish(&inner, id, why);
             }
             Job::StartQueued => crate::helper_queue::start_queued(&inner),
+            Job::Poll => poll(&inner),
         }
+    }
+}
+
+/// How soon to look again when the readings are due and another
+/// process holds the poll lock: it is reading them now.
+const HELD_AGAIN: Duration = Duration::from_secs(60);
+
+/// Take up the shared usage readings if they are due, and set when to
+/// look next: when they will be due, or a minute on when they still
+/// are.  A failure is logged and looked at again a period later.
+fn poll(inner: &Inner) {
+    let now = marspot_accounts::unix_now();
+    let next = match inner.accounts.poll_usage(now) {
+        Ok(due) => Duration::from_secs(due.saturating_sub(now).max(0) as u64).max(HELD_AGAIN),
+        Err(e) => {
+            let _ = crate::root::log_fact(&inner.root, &format!("usage-poll-failed\t{e}"));
+            Duration::from_secs((marspot_accounts::usage::STALE_S - marspot_usage_claude::shared::MARGIN_S) as u64)
+        }
+    };
+    if let Err(e) = inner.kq.poll_after(next.as_secs()) {
+        let _ = crate::root::log_fact(&inner.root, &format!("usage-poll-timer-failed\t{e}"));
     }
 }
 

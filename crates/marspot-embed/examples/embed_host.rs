@@ -25,7 +25,9 @@
 //! Answers: `ok <command> …` or `err <command> <message>`; events:
 //! `event <debug form>`.  `EMBED_HOST_LIMITS=<sessions>,<helpers
 //! running>,<helpers queued>` and `EMBED_HOST_INBOX=<messages>,<bytes>`
-//! set limits other than the defaults.
+//! set limits other than the defaults.  `EMBED_HOST_CURL` and
+//! `EMBED_HOST_KEYCHAIN` name stand-ins for curl and the keychain the
+//! usage readings are read through.
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -221,6 +223,9 @@ fn main() {
         eprintln!("usage: embed_host <host-name> <state-root> <session-binary>");
         std::process::exit(2);
     };
+    if let (Some(curl), Some(keychain)) = (std::env::var_os("EMBED_HOST_CURL"), std::env::var_os("EMBED_HOST_KEYCHAIN")) {
+        marspot_usage_claude::arm_process(PathBuf::from(curl), PathBuf::from(keychain));
+    }
     let cfg = Config {
         host: HostName::new(host).expect("a host name"),
         state_root: PathBuf::from(root),

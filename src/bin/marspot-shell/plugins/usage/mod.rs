@@ -20,7 +20,7 @@ mod feed_load;
 mod feed_month;
 mod feed_v1;
 mod gemini;
-pub(crate) mod http;
+pub(crate) use marspot_usage_claude::http;
 mod iso_time;
 pub(in crate::plugins) mod jwt;
 mod kimi;
@@ -30,8 +30,6 @@ pub(crate) mod login_tone;
 mod resets;
 mod resets_store;
 mod samples;
-mod sha256;
-mod waits;
 pub(in crate::plugins) mod wallets;
 pub(in crate::plugins) mod for_helpers;
 pub(crate) mod for_runs;
@@ -192,7 +190,7 @@ impl Collector {
             return;
         }
         self.say();
-        let waits = self.own_claude.with_file_name("claude-waits.json");
+        let waits = claude::waits_file(&self.own_claude);
         self.claude = claude::pass(home, &waits, std::mem::take(&mut self.claude), now);
         sample(&mut self.samples, "claude", &self.claude, now);
         feed_v1::stamp_next_reads(&mut self.claude, now, self.every);

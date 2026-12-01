@@ -81,7 +81,9 @@ pub(crate) mod reset_claim;
 use transcript::{activity_of, has_conversation, parse_session_id, tail_last_message_type};
 #[cfg(test)]
 use transcript::{tail_activity, tail_window};
-pub(crate) use profiles::{discover_profiles, discover_profiles_in, email_in_text};
+pub(crate) use profiles::discover_profiles;
+#[cfg(test)]
+pub(crate) use profiles::discover_profiles_in;
 use argv::argv_session_uuid;
 #[cfg(test)]
 use argv::{flag_uuid, is_uuid};

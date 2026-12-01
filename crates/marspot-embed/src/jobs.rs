@@ -17,6 +17,8 @@ pub(crate) enum Job {
     EndHelper(u64, EndWhy),
     /// start the helpers waiting for a place
     StartQueued,
+    /// take up the shared usage readings if they are due
+    Poll,
 }
 
 impl Job {
@@ -25,6 +27,7 @@ impl Job {
             Job::Restore(id) => (0, *id),
             Job::EndHelper(id, _) => (1, *id),
             Job::StartQueued => (2, 0),
+            Job::Poll => (3, 0),
         }
     }
 }

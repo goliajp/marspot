@@ -55,9 +55,13 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
     }
     crate::helper_dirs::sweep(&inner.root, std::time::SystemTime::now());
     let embed = Embed::assemble(inner, lock)?;
+    // restores keep their accounts and need no readings, so a pass
+    // (seconds per account) does not hold them up; queued helpers may
+    // be placed automatically, so they wait for it
     for id in lost {
         embed.inner.queue(Job::Restore(id));
     }
+    embed.inner.queue(Job::Poll);
     embed.inner.queue(Job::StartQueued);
     Ok(embed)
 }

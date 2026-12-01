@@ -147,6 +147,14 @@ impl Shared {
         acc::release_session(&self.dir, &self.holder, session.0, &pids).map(drop).map_err(error_of)
     }
 
+    /// Take up the Claude usage readings if they are due and no other
+    /// process is reading them; when they are next due.  Only Claude:
+    /// it is the one agent a hosted session or helper is placed for.
+    pub(crate) fn poll_usage(&self, now: i64) -> Result<i64, Error> {
+        marspot_usage_claude::shared::poll_if_due(&self.dir, &self.home, now).map_err(error_of)?;
+        marspot_usage_claude::shared::next_due(&self.dir).map_err(error_of)
+    }
+
     /// The highest class `host` may run sessions in.
     pub(crate) fn cap_for(&self, host: &HostName) -> Class {
         match acc::cap_for(&self.dir, host.as_str()) {

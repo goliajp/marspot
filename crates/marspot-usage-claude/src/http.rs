@@ -8,13 +8,12 @@
 
 use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-pub(super) const TIMEOUT_SECS: &str = "20";
+pub const TIMEOUT_SECS: &str = "20";
 
 #[derive(Debug, PartialEq)]
-pub(crate) struct Response {
+pub struct Response {
     pub status: u16,
     /// The `retry-after` header, in seconds.
     pub retry_after: Option<i64>,
@@ -41,14 +40,14 @@ fn config(url: &str, token: &str, extra: &[&str]) -> Option<String> {
     Some(out)
 }
 
-pub(super) fn curl_config(url: &str, token: &str) -> Option<String> {
+pub fn curl_config(url: &str, token: &str) -> Option<String> {
     config(url, token, &[ANTHROPIC_BETA])
 }
 
 /// Split what `curl -i -w '\n%{http_code}'` printed: header blocks, the
 /// body, then the status on a line of its own.  A proxy puts its own
 /// header block ahead of the server's; the last one is the answer's.
-pub(super) fn parse_response(out: &str) -> Option<Response> {
+pub fn parse_response(out: &str) -> Option<Response> {
     let (mut rest, code) = out.rsplit_once('\n')?;
     let status = code.trim().parse().ok()?;
     let mut headers = "";
@@ -68,35 +67,20 @@ pub(super) fn parse_response(out: &str) -> Option<Response> {
 
 /// GET `url` with the account's token.  None when curl could not be
 /// run or gave no answer (no network, timeout).
-pub(super) fn get(url: &str, token: &str) -> Option<Response> {
+pub fn get(url: &str, token: &str) -> Option<Response> {
     run(&curl_config(url, token)?)
 }
 
 /// The same request without the header only Anthropic asks for.
-pub(crate) fn get_bare(url: &str, token: &str) -> Option<Response> {
+pub fn get_bare(url: &str, token: &str) -> Option<Response> {
     run(&config(url, token, &[])?)
 }
 
-#[cfg(test)]
-thread_local! {
-    static CURL: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
-}
+#[cfg(any(test, feature = "seams"))]
+pub use crate::seams::with_curl;
 
-/// Run `f` with `curl` standing in for `/usr/bin/curl` on this thread.
-#[cfg(test)]
-pub(crate) fn with_curl<T>(curl: PathBuf, f: impl FnOnce() -> T) -> T {
-    CURL.with(|c| *c.borrow_mut() = Some(curl));
-    let out = f();
-    CURL.with(|c| *c.borrow_mut() = None);
-    out
-}
-
-fn curl() -> PathBuf {
-    #[cfg(test)]
-    if let Some(p) = CURL.with(|c| c.borrow().clone()) {
-        return p;
-    }
-    PathBuf::from("/usr/bin/curl")
+fn curl() -> std::path::PathBuf {
+    crate::seams::program(crate::seams::Prog::Curl)
 }
 
 /// Mark every descriptor above stderr close-on-exec in the child: std
