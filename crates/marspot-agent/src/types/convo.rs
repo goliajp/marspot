@@ -78,14 +78,25 @@ impl ConvoCaps {
 /// A tool call's summary and a notice: one line, at most this long.
 pub const LINE_BYTES: usize = 512;
 
+const BLOCK_BITS: u32 = 20;
+
+/// Blocks of one record a fold numbers; a record with more is shown as
+/// a single notice, so no two of its blocks share a `seq`.
+pub const MAX_BLOCKS: usize = 1 << BLOCK_BITS;
+
 /// The `seq` of block `block` of the line starting at `line_at`.
+/// Offsets up to 16 TiB fit beside the block number.
 pub fn seq_of(line_at: u64, block: usize) -> u64 {
-    (line_at << 8) | block.min(255) as u64
+    assert!(
+        block < MAX_BLOCKS && line_at >> (64 - BLOCK_BITS) == 0,
+        "seq_of({line_at}, {block}) does not fit"
+    );
+    (line_at << BLOCK_BITS) | block as u64
 }
 
 /// The offset of the line message `seq` came from.
 pub fn line_of(seq: u64) -> u64 {
-    seq >> 8
+    seq >> BLOCK_BITS
 }
 
 /// `text` cut to `max_bytes` (on a character boundary) and, when given,
@@ -183,6 +194,20 @@ mod tests {
         assert_eq!(cap_text("ok", 2, None), ("ok".into(), false, 0));
         assert_eq!(line_of(seq_of(4096, 3)), 4096);
         assert!(seq_of(10, 255) < seq_of(11, 0));
+        assert!(seq_of(10, MAX_BLOCKS - 1) < seq_of(11, 0));
+    }
+
+    #[test]
+    fn convo_seqs_of_300_blocks_are_distinct() {
+        let seqs: Vec<u64> = (0..300).map(|b| seq_of(77, b)).collect();
+        assert!(seqs.windows(2).all(|w| w[0] < w[1]));
+        assert!(seqs.iter().all(|s| line_of(*s) == 77));
+    }
+
+    #[test]
+    #[should_panic(expected = "does not fit")]
+    fn convo_a_block_past_the_limit_is_refused() {
+        seq_of(0, MAX_BLOCKS);
     }
 
     #[test]

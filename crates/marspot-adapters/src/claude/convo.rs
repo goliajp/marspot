@@ -8,7 +8,8 @@
 //! folded `Thinking…` line), and the bodies a tool call carries.
 
 use marspot_agent::types::convo::{
-    CallStatus, ConvoCaps, ConvoFold, ConvoMsg, ConvoRole, ConvoSink, OpenCall, cap_text, seq_of,
+    CallStatus, ConvoCaps, ConvoFold, ConvoMsg, ConvoRole, ConvoSink, MAX_BLOCKS, OpenCall,
+    cap_text, seq_of,
 };
 use marspot_json::Value;
 
@@ -92,6 +93,12 @@ fn record(line: &str, st: &mut ConvoFold, caps: &ConvoCaps, out: &mut dyn ConvoS
         caps,
     };
     let content = v.at(&["message", "content"]);
+    let blocks = content.map_or(0, |c| c.arr().len());
+    if blocks >= MAX_BLOCKS {
+        let text = format!("A record of {blocks} blocks is not shown");
+        out.message(cx.msg(0, ConvoRole::Notice, text));
+        return;
+    }
     match kind {
         Some("user") => user(&v, content, &cx, st, out),
         Some("assistant") if flag("isApiErrorMessage") => {

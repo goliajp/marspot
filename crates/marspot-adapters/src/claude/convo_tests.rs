@@ -230,3 +230,24 @@ fn convo_claude_caps_a_long_answer() {
         (16 * 1024, true, 20 * 1024)
     );
 }
+
+#[test]
+fn convo_claude_numbers_300_blocks_of_one_record_apart() {
+    let blocks: Vec<String> = (0..300)
+        .map(|i| format!(r#"{{"type":"text","text":"part {i}"}}"#))
+        .collect();
+    let said = format!(
+        r#"{{"type":"assistant","message":{{"content":[{}]}}}}"#,
+        blocks.join(",")
+    );
+    let typed = format!(
+        r#"{{"type":"user","message":{{"content":[{}]}}}}"#,
+        blocks.join(",")
+    );
+    let text = format!("{said}\n{typed}\n");
+    let msgs = fold_in(&[text.as_bytes()], &mut ConvoFold::from_start());
+    assert_eq!(msgs.len(), 301);
+    let seqs: Vec<u64> = msgs.iter().map(|m| m.seq).collect();
+    assert!(seqs.windows(2).all(|w| w[0] < w[1]), "{seqs:?}");
+    assert_eq!(msgs[299].text, "part 299");
+}
