@@ -2,8 +2,9 @@
 //! marspot pane name (`marspot_peer::claude_hook`), kept in every
 //! Claude Code settings file the way the status-line hook is.
 //!
-//! Two entries, both ours and nobody else's: before `SendMessage` and
-//! after `ListAgents`.  Every other entry, and the rest of the file, is
+//! Three entries, all ours and nobody else's: before `SendMessage` and
+//! after `ListAgents`, and at the end of each turn (`Stop`), which tells
+//! the message process the turn ended and with what text.  Every other entry, and the rest of the file, is
 //! left as it was, value for value.  The file is written in the form
 //! Claude Code itself writes (`JSON.stringify(…, null, 2)`): one
 //! already in that form changes in nothing but our entries, and a
@@ -54,8 +55,8 @@ pub(super) fn config_files() -> Vec<PathBuf> {
     files
 }
 
-/// The two hook entries: event, the tool it matches.
-const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents")];
+/// The hook entries: event, the tool it matches (none for `Stop`).
+const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents"), ("Stop", "")];
 
 /// Install or repoint the hooks in every settings file.  Returns lines
 /// worth logging.
@@ -115,10 +116,8 @@ fn with_hooks(v: &mut Value, command: &str) -> bool {
     for (event, tool) in HOOKS {
         let list = slot(hooks, event, || Value::Arr(Vec::new()));
         let Value::Arr(entries) = list else { continue };
-        let entry = obj([
-            ("matcher", Value::from(*tool)),
-            ("hooks", Value::Arr(vec![obj([("type", Value::from("command")), ("command", Value::from(command))])])),
-        ]);
+        let hook = Value::Arr(vec![obj([("type", Value::from("command")), ("command", Value::from(command))])]);
+        let entry = if tool.is_empty() { obj([("hooks", hook)]) } else { obj([("matcher", Value::from(*tool)), ("hooks", hook)]) };
         match entries.iter_mut().find(|e| is_ours(e)) {
             Some(e) if *e == entry => {}
             Some(e) => {
@@ -258,7 +257,9 @@ mod tests {
         for key in ["model", "env"] {
             assert_eq!(after.get(key), before.get(key), "{key}");
         }
-        assert_eq!(after.at(&["hooks", "Stop"]), before.at(&["hooks", "Stop"]));
+        let stop = after.at(&["hooks", "Stop"]).unwrap().arr();
+        assert_eq!((stop.len(), Some(&stop[0])), (2, before.at(&["hooks", "Stop"]).map(|s| &s.arr()[0])), "theirs stays, ours goes after");
+        assert!(stop[1].to_json().contains("claude-hook") && stop[1].get("matcher").is_none());
         assert_eq!(after.at(&["hooks", "PreToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("SendMessage"));
         assert_eq!(after.at(&["hooks", "PostToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("ListAgents"));
         // now in Claude Code's own layout, trailing newline kept
