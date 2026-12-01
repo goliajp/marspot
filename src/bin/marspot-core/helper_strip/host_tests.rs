@@ -58,7 +58,11 @@ impl Session {
         let (_tx, rx) = std::sync::mpsc::channel();
         // our own pid: `reattach` never signals it
         let conn = L3Conn::reattach(std::process::id() as i32, ours, reader, SessionRegions::for_session(sid), rx, sid);
-        (Pane::new_l3(conn), Session { sid, writer, control })
+        let (mut pane, mut session) = (Pane::new_l3(conn), Session { sid, writer, control });
+        // a core taking over says the size once: the session stands for one already told
+        pane.resize(cols, rows);
+        assert_eq!(session.resizes(&pane), [(cols, rows)]);
+        (pane, session)
     }
 
     pub(super) fn shows(&mut self, cols: u16, rows: u16, bytes: &[u8]) {

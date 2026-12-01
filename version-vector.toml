@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1113"  # a launch waits for a shell that is leaving to let go of the lock
-core    = "0.12.860"  # the helper panel reads a pane directory only from its session's shell
+core    = "0.12.861"  # a session taken over or reconnected is told its pane's size again
 session = "0.11.516"  # a restored screen takes the PTY's size; a resize to the grid's own size keeps it

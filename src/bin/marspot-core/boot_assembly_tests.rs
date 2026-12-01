@@ -6,6 +6,8 @@ mod reattach_tests;
 mod prompt_jump_tests;
 #[path = "saved_slots_tests.rs"]
 mod saved_slots_tests;
+#[path = "restore_size_tests.rs"]
+mod restore_size_tests;
 use marspot::state::{SavedPane, SavedWindowLayout};
 use marspot_term::session_registry::{
     self as reg, write_session_entry, SessionEntry,
