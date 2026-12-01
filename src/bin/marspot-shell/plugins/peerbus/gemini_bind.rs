@@ -57,6 +57,7 @@ pub(super) struct GeminiBinding {
     /// The session's last ended turn, where the agent's record numbers
     /// them.
     pub(super) ended: Option<i64>,
+    pub(super) seen: super::seen::Seen,
 }
 
 impl GeminiBinding {
@@ -250,7 +251,7 @@ impl Worker {
             class = class.as_str()
         );
         let subs = Vec::new();
-        self.gemini.insert(p.sid, GeminiBinding { key, gemini: p.gemini, class, inbox, record, rate: Rate::default(), spool, subs, ended: None });
+        self.gemini.insert(p.sid, GeminiBinding { key, gemini: p.gemini, class, inbox, record, rate: Rate::default(), spool, subs, ended: None, seen: Default::default() });
         Ok(())
     }
 
@@ -261,6 +262,10 @@ impl Worker {
         let Some((sid, g)) = self.gemini.iter_mut().find(|(_, g)| g.key == key) else {
             return; // the inbox closed after the frame was read
         };
+        if g.seen.again(frame.msg_id.as_deref()) {
+            lx_info!("peerbus.deliver.again", "a message kept already came again; not keeping it twice", sid = *sid);
+            return;
+        }
         let pane = super::reply_route::question_pane(frame);
         match keep(frame, g.class, pair, &mut g.rate, &g.spool, spool::MAX_PENDING, pane.as_deref()) {
             Ok(()) => {
@@ -268,6 +273,7 @@ impl Worker {
                 crate::plugins::helpers::input_seen(*sid);
             }
             Err((receipt, reason)) => {
+                g.seen.forget(frame.msg_id.as_deref());
                 lx_info!("peerbus.refused", &reason, sid = *sid, peer_pid = peer_pid.unwrap_or(0));
                 if let Some(to) = deliver::reply_address(frame) {
                     let address = format!("uds:{}", g.inbox.path.display());

@@ -276,6 +276,7 @@ impl Worker {
             subs: Vec::new(),
             last_delivered: None,
             replies: Default::default(),
+            seen: Default::default(),
         };
         let record = b.record.clone();
         self.bindings.insert(p.sid, b);

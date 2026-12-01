@@ -58,6 +58,7 @@ mod names;
 mod others;
 mod pair;
 mod records;
+mod seen;
 mod refusal;
 mod reply;
 mod reply_route;

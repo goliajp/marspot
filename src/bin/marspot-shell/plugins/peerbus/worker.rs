@@ -126,6 +126,8 @@ pub(super) struct Binding {
     pub(super) last_delivered: Option<Instant>,
     /// Askers owed the answer of the turn their message started.
     pub(super) replies: super::reply::Replies,
+    /// Message ids handed over lately, so one passed twice goes once.
+    pub(super) seen: super::seen::Seen,
 }
 
 pub(crate) struct Worker {
@@ -395,12 +397,17 @@ impl Worker {
             return self.deliver_gemini(key, &frame, peer_pid);
         };
         let sid = *sid;
+        if b.seen.again(frame.msg_id.as_deref()) {
+            lx_info!("peerbus.deliver.again", "a message handed over already came again; not handing it over twice", sid = sid);
+            return;
+        }
         let address = format!("uds:{}", b.inbox.path.display());
         let relay = b.inbox.relay.clone();
         let admitted = deliver::admit(&frame, b.class, pair, &mut b.rate, Instant::now());
         let a = match admitted {
             Ok(a) => a,
             Err(why) => {
+                b.seen.forget(frame.msg_id.as_deref());
                 lx_info!("peerbus.refused", &why.reason(), sid = sid, peer_pid = peer_pid.unwrap_or(0));
                 if let Some(to) = &reply_to {
                     deliver::send_receipt(&relay, to, &address, why.receipt(), frame.msg_id.as_deref(), &why.reason());
@@ -429,6 +436,9 @@ impl Worker {
                 }
             }
             Err(e) => {
+                if let Some(b) = self.bindings.get_mut(&sid) {
+                    b.seen.forget(frame.msg_id.as_deref());
+                }
                 let reason = format!("codex did not accept it: {e}");
                 lx_warn!("peerbus.deliver_failed", &reason, sid = sid, via = via);
                 if let Some(to) = &reply_to {

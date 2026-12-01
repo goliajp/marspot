@@ -47,6 +47,7 @@ const ACK_TIMEOUT: Duration = Duration::from_secs(10);
 
 const NO_ROOM: &str = "the recipient's marspot is restarting and has no room for more messages; nothing was delivered";
 const TOO_LONG: &str = "the message is longer than a frame may be; nothing was delivered";
+const CLOSED: &str = "the recipient's inbox closed before the message was passed on; nothing was delivered";
 const WAITED: &str = "the recipient's marspot did not take the message in time; nothing was delivered";
 
 /// Where the shell's image that took an inbox reads it.
@@ -85,6 +86,9 @@ struct State {
     next_seq: u64,
     failures: u32,
     retry_at: Option<Instant>,
+    /// The last frame of the batch being passed on: frames up to it may
+    /// have reached the shell, and only the passing thread knows.
+    in_flight: Option<u64>,
 }
 
 enum Job {
@@ -176,15 +180,20 @@ impl Forward {
     }
 
     /// Stop taking frames; what still waits is refused to its senders.
+    /// A batch being passed on is left to its thread, which refuses
+    /// what of it the shell did not take.
     pub fn close(&self, why: &str) {
         self.closing.store(true, Ordering::SeqCst);
         let _ = marspot_term::uds_path::connect(&self.inlet);
         let _ = std::fs::remove_file(&self.inlet);
         let held = {
             let mut st = self.state.lock().unwrap();
-            st.bytes = 0;
             self.wake.notify_one();
-            std::mem::take(&mut st.held)
+            let keep = st.in_flight;
+            let (kept, out): (VecDeque<Held>, VecDeque<Held>) = std::mem::take(&mut st.held).into_iter().partition(|h| keep.is_some_and(|k| h.seq <= k));
+            st.bytes = kept.iter().map(|h| h.line.len()).sum();
+            st.held = kept;
+            out
         };
         for h in held {
             self.budget.give(h.line.len());
@@ -235,6 +244,7 @@ impl Forward {
                 return Some(Job::Refuse(expired));
             }
             if let Some(up) = st.upstream.clone().filter(|_| !st.held.is_empty() && st.retry_at.is_none_or(|t| t <= now)) {
+                st.in_flight = st.held.back().map(|h| h.seq);
                 return Some(Job::Pass(up, st.held.iter().map(|h| (h.seq, h.line.clone())).collect()));
             }
             let retry = st.retry_at.filter(|_| st.upstream.is_some());
@@ -250,12 +260,25 @@ impl Forward {
     /// passed was, and if not, the next try waits.
     fn passed(&self, last: Option<u64>, all: bool) {
         let mut st = self.state.lock().unwrap();
+        st.in_flight = None;
         while let Some(seq) = last
             && st.held.front().is_some_and(|h| h.seq <= seq)
         {
             let h = st.held.pop_front().expect("checked above");
             st.bytes -= h.line.len();
             self.budget.give(h.line.len());
+        }
+        if self.closing.load(Ordering::SeqCst) {
+            // the inbox closed while the batch was out: what the shell
+            // did not take is refused now, once
+            let left = std::mem::take(&mut st.held);
+            st.bytes = 0;
+            drop(st);
+            for h in left {
+                self.budget.give(h.line.len());
+                self.refuse(&h.line, CLOSED);
+            }
+            return;
         }
         if all || last.is_some() {
             st.failures = 0;
