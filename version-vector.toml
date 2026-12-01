@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1138"  # the madcawl host is a platform service and starts madcawl-content when it is installed
-core    = "0.12.870"  # a web pane opens a lost page again and is claimed back across a core swap
+core    = "0.12.871"  # madcawl-wire and its compositor move to the commit that keeps pages for a claim
 session = "0.11.520"  # a restored screen takes the PTY's size
