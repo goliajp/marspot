@@ -167,3 +167,20 @@ fn a_login_holds_the_pane_though_a_turn_ended_the_start_by_hands_hold() {
     sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     assert_eq!(lines(&host, sid, "quota.moving.told", ""), 1, "scheduled once the login is over");
 }
+
+/// A login said for a pane the rules then stop judging (its claude no
+/// longer bound) still ends once nothing shows it, and no longer holds
+/// a move of the pane.
+#[test]
+fn a_login_ends_though_its_pane_is_no_longer_judged() {
+    let sid = 4_378;
+    let (_home, host, mut plugin) = setup("login-unjudged", sid);
+    sweep_after_notice(&mut plugin, &host, &mut scan_reading(sid, &record(now() - 5, None), now()));
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=1"), 1, "{:?}", host.logged.lock().unwrap());
+
+    let mut unbound = scan_of(sid, CcActivity::AwaitingUser);
+    unbound.new_meta.remove(&sid);
+    sweep_after_notice(&mut plugin, &host, &mut unbound);
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=0"), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(!plugin.logging_in_now(&host, sid, 1), "no longer logging in");
+}

@@ -36,8 +36,8 @@ pub(super) fn read(tail: Option<&str>, session: Option<&crate::observe::Session>
 
 /// The panes in a login flow, as last said.  Bounded by the panes.
 pub(super) struct Logins {
-    /// Since when, and what showed it.
-    on: HashMap<u64, (i64, &'static str)>,
+    /// Since when, what showed it, and on which account.
+    on: HashMap<u64, (i64, &'static str, u8)>,
     /// What a pane shows; a test gives its own.
     pub(super) screen: fn(u64) -> Option<String>,
 }
@@ -73,12 +73,23 @@ impl ClaudecodePlugin {
         let seen = match result.logins.get(&sid) {
             Some(&l) => Some(l),
             None => match self.rules.logins.on.get(&sid) {
-                Some(&(since, "screen")) if self.rules.logins.on_screen(sid) => Some((since, "screen")),
+                Some(&(since, "screen", _)) if self.rules.logins.on_screen(sid) => Some((since, "screen")),
                 _ => None,
             },
         };
         self.say_login(host, sid, profile, seen, now);
         seen.map(|(since, _)| since)
+    }
+
+    /// Every login last said is read again on each scan, so one whose
+    /// pane is no longer judged by the rules still ends: `logging_in_now`
+    /// trusts what was last said.
+    pub(super) fn settle_logins(&mut self, host: &dyn PluginHost, result: &ScanResult) {
+        let mut on: Vec<(u64, u8)> = self.rules.logins.on.iter().map(|(&sid, &(_, _, profile))| (sid, profile)).collect();
+        marspot_sort::all(&mut on);
+        for (sid, profile) in on {
+            self.login_of(host, sid, profile, result);
+        }
     }
 
     /// Pane `sid`, of person `p`, would be moved by one of `rows`: if
@@ -111,7 +122,7 @@ impl ClaudecodePlugin {
     /// The pane's login as `seen` now: its start or end, when either
     /// is new, written as a fact and said.
     fn say_login(&mut self, host: &dyn PluginHost, sid: u64, profile: u8, seen: Option<(i64, &'static str)>, now: i64) {
-        let before = self.rules.logins.on.get(&sid).copied();
+        let before = self.rules.logins.on.get(&sid).map(|&(since, by, _)| (since, by));
         if before.map(|b| b.0) == seen.map(|s| s.0) {
             return;
         }
@@ -121,7 +132,7 @@ impl ClaudecodePlugin {
             (None, None) => return,
         };
         match seen {
-            Some(s) => self.rules.logins.on.insert(sid, s),
+            Some(s) => self.rules.logins.on.insert(sid, (s.0, s.1, profile)),
             None => self.rules.logins.on.remove(&sid),
         };
         let detail = format!("occurred_at={} on={on} by={by} since={since}", if on == 1 { since } else { now });

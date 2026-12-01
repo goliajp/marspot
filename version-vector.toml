@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1196"  # a login ends only at a user record that is the /login command itself
+shell   = "0.7.1197"  # every login said is read again on each scan, so it ends for a pane no longer judged
 core    = "0.12.900"  # account addresses read into a map without a sort copy
 session = "0.11.525"  # settings read sched.value_moves
