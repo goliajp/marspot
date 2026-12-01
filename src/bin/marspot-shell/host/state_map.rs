@@ -202,6 +202,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("plugins/gemini/last_bound.tsv", Draft, "gemini cold_resume", "128 rows", true),
     e("plugins/kimi/last_bound.tsv", Draft, "kimi cold_resume", "128 rows", true),
     e("plugins/claudecode/fable_need.tsv", Draft, "claudecode fable_need", "one row per session", true),
+    e("plugins/claudecode/manual_pick.tsv", Draft, "claudecode manual_pick (the time of each pick)", "one row per pane", true),
     e("plugins/claudecode/usage_trend.tsv", Derived, "claudecode burn", "one row per account", true),
     e("plugins/claudecode/model/<sid>", Derived, "marspot-shell --cc-statusline (claude's hook)", "3 days", true),
     e("plugins/kimi/refused.tsv", Derived, "kimi balance (accounts)", "one row per account", true),

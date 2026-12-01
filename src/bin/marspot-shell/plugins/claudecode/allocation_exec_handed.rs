@@ -13,7 +13,8 @@
 //! refused is the refusal path's: the executor neither tells nor
 //! switches it (`watch_all`), and neither does it a pane the refusal path
 //! told of a move of its own (`refusing`): the two may read a pane's
-//! refusal a scan apart.
+//! refusal a scan apart.  Nor does it a pane a person placed by hand
+//! (`picked`).
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -43,12 +44,13 @@ struct Shared {
     told: Vec<Told>,
     handed: Vec<(u64, u8, i64)>,
     refusing: Vec<u64>,
+    picked: Vec<u64>,
 }
 
 /// Every notice published (`publish_told`) and every order not started.
 const TOLD_CAP: usize = 2 * CAP;
 
-static SHARED: Mutex<Shared> = Mutex::new(Shared { told: Vec::new(), handed: Vec::new(), refusing: Vec::new() });
+static SHARED: Mutex<Shared> = Mutex::new(Shared { told: Vec::new(), handed: Vec::new(), refusing: Vec::new(), picked: Vec::new() });
 
 fn shared() -> std::sync::MutexGuard<'static, Shared> {
     SHARED.lock().unwrap_or_else(PoisonError::into_inner)
@@ -118,6 +120,18 @@ pub(in crate::plugins::claudecode) fn refusal_told(sid: u64) {
         s.refusing.remove(0);
     }
     s.refusing.push(sid);
+}
+
+/// The panes a person placed by hand, as of the main thread's last pass.
+pub(in crate::plugins::claudecode) fn picked(sids: impl Iterator<Item = u64>) {
+    let mut s = shared();
+    s.picked.clear();
+    s.picked.extend(sids.take(TOLD_CAP));
+}
+
+/// Pane `sid` stays where a person put it: never told, never ordered.
+pub(super) fn by_hand(sid: u64) -> bool {
+    shared().picked.contains(&sid)
 }
 
 /// Pane `p` is the refusal path's: out, or told of a move by it.

@@ -131,6 +131,7 @@ impl ClaudecodePlugin {
         let started = self.start_profile_cycle_to(host, sid, meta, target, Some(word), choice, marspot::shell_proto::BusyWhy::AccountAsked);
         if started {
             self.stranded.entry(sid).or_default().last_target = Some(target);
+            self.picked_by_hand(host, sid, rooms::unix_now());
         }
         started
     }

@@ -94,6 +94,13 @@ impl Marks {
         self.dirty |= self.by_pane.len() != before;
     }
 
+    /// Drop pane `sid`'s mark; true when it had one.
+    pub(super) fn forget(&mut self, sid: u64) -> bool {
+        let had = self.by_pane.remove(&sid).is_some();
+        self.dirty |= had;
+        had
+    }
+
     /// Each marked pane, with when it was marked.
     pub(super) fn since_by_pane(&self) -> impl Iterator<Item = (u64, i64)> + '_ {
         self.by_pane.iter().map(|(sid, m)| (*sid, m.since))
@@ -223,7 +230,10 @@ impl ClaudecodePlugin {
         {
             host.log(LogLevel::Info, "quota.refused", &format!("P{} refused {} at {}", meta.profile_num, r.model, r.at));
         }
-        self.fable_need.note(sid, ask, super::rooms::unix_now());
+        // a refusal from before a person placed the pane is theirs to have weighed
+        if self.picks.at(sid).is_none_or(|picked| ask.at > picked) {
+            self.fable_need.note(sid, ask, super::rooms::unix_now());
+        }
     }
 
     pub(super) fn load_fable_need(&mut self, host: &dyn PluginHost) {

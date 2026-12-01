@@ -27,6 +27,7 @@ impl ClaudecodePlugin {
     /// one field, it is true for every pane on that account at once,
     /// and it is already on this machine.
     pub(super) fn sweep_unusable_profiles(&mut self, host: &dyn PluginHost, result: &ScanResult) {
+        self.take_model_picks(host);
         if result.new_meta.is_empty() {
             return;
         }
@@ -71,6 +72,7 @@ impl ClaudecodePlugin {
         // starts a second one on top of the first (seen on pane 442,
         // 2026-09-29: three cycles in 40 seconds).
         self.fable_need.retain(&result.sessions_seen, rooms::unix_now());
+        self.picks.retain(&result.sessions_seen);
         let marks = &self.fable_need;
         self.stranded.retain(|sid, t| {
             let Some(m) = result.new_meta.get(sid) else { return result.sessions_seen.contains(sid) };
@@ -124,6 +126,9 @@ impl ClaudecodePlugin {
                     &format!("sid={sid} on P{} takes part in switching: {model:?} {:?}/{:?}", meta.profile_num, choice.model, choice.effort),
                 );
             }
+            if self.left_where_picked(host, sid, &meta, model.as_deref(), result) {
+                continue;
+            }
             let in_flight = self.rebalance_in_flight(sid, meta.profile_num);
             let marked = self.fable_need.marked(sid);
             let as_judged = judged(sid, marked);
@@ -172,7 +177,9 @@ impl ClaudecodePlugin {
         self.spread_rooms(host, result, &mut plan, &mut view, mode, spread);
         self.close_unasked_gates(host);
         allocation_exec::refusing(self.stranded.iter().filter(|(_, t)| t.told.is_some()).map(|(sid, _)| *sid));
+        allocation_exec::picked(self.picks.sids());
         self.persist_heads_up(host);
+        self.persist_picks(host);
         self.persist_fable_need(host);
     }
 
