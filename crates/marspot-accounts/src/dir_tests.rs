@@ -72,7 +72,7 @@ fn a_directory_another_user_owns_keeps_its_mode() {
     // nothing is created under it
     let p = Path::new("/private/tmp");
     let md = std::fs::metadata(p).unwrap();
-    assert_ne!(std::os::unix::fs::MetadataExt::uid(&md), unsafe { marspot_sys::getuid() }, "the test needs a directory another user owns");
+    assert_ne!(std::os::unix::fs::MetadataExt::uid(&md), unsafe { marspot_sys::geteuid() }, "the test needs a directory another user owns");
     let before = md.permissions().mode() & 0o7777;
     tighten_dir(p).unwrap();
     assert_eq!(mode_all(p), before);
@@ -80,6 +80,72 @@ fn a_directory_another_user_owns_keeps_its_mode() {
 
 fn mode_all(p: &Path) -> u32 {
     std::fs::metadata(p).unwrap().permissions().mode() & 0o7777
+}
+
+#[test]
+fn a_symlinked_root_or_subdirectory_is_not_chmod_ed() {
+    let base = fresh("links");
+    let target = base.join("target");
+    let elsewhere = base.join("elsewhere");
+    for p in [&target, &elsewhere] {
+        std::fs::create_dir_all(p).unwrap();
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let root = base.join("accounts");
+    std::os::unix::fs::symlink(&target, &root).unwrap();
+    let d = Dir::at(root.clone());
+    std::fs::create_dir_all(target.join("usage")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, target.join("leases")).unwrap();
+    d.create().unwrap();
+    assert_eq!(mode(&target), 0o755, "the root's link target");
+    assert_eq!(mode(&elsewhere), 0o755, "the leases link target");
+    assert_eq!(mode(&target.join("facts")), DIR_MODE, "a real subdirectory is still closed");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_symlink_in_a_files_place_is_not_opened() {
+    let base = fresh("filelink");
+    let d = Dir::at(base.join("accounts"));
+    d.create().unwrap();
+    let other = base.join("other");
+    std::fs::write(&other, b"").unwrap();
+    std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::os::unix::fs::symlink(&other, d.pick_lock()).unwrap();
+    assert!(FileLock::pick(&d).is_err());
+    assert_eq!(mode(&other), 0o644);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+fn chflags(flag: &str, p: &Path) {
+    let ok = std::process::Command::new("/usr/bin/chflags").arg(flag).arg(p).status().unwrap().success();
+    assert!(ok, "chflags {flag} {}", p.display());
+}
+
+#[test]
+fn a_refused_chmod_does_not_fail_the_directory_or_the_file() {
+    // an immutable entry is a real one whose chmod the kernel refuses
+    // with EPERM, as SMB, NFS or exFAT can
+    let base = fresh("refused");
+    let d = Dir::at(base.join("accounts"));
+    std::fs::create_dir_all(d.leases()).unwrap();
+    std::fs::set_permissions(d.leases(), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let file = d.root().join("held");
+    std::fs::write(&file, b"").unwrap();
+    std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+    chflags("uchg", &d.leases());
+    chflags("uchg", &file);
+    let made = d.create();
+    let f = File::open(&file).unwrap();
+    let tightened = tighten_file(&f);
+    chflags("nouchg", &d.leases());
+    chflags("nouchg", &file);
+    made.unwrap();
+    tightened.unwrap();
+    assert_eq!(mode(&d.leases()), 0o755);
+    assert_eq!(mode(&file), 0o644);
+    assert_eq!(mode(&d.facts()), DIR_MODE, "the rest of the directory is still made");
+    let _ = std::fs::remove_dir_all(&base);
 }
 
 #[test]

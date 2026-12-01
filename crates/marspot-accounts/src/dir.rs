@@ -17,6 +17,12 @@ pub const FILE_MODE: u32 = 0o600;
 /// others; a pick makes the directory each time, and once is enough.
 static WARNED_OPEN: AtomicBool = AtomicBool::new(false);
 
+/// Same, for a directory that is a symlink and so is not chmod'ed.
+static WARNED_LINK: AtomicBool = AtomicBool::new(false);
+
+/// Same, for a chmod the filesystem refused.
+static WARNED_CHMOD: AtomicBool = AtomicBool::new(false);
+
 /// Overrides the directory: a sandbox and every test use their own, so
 /// nothing but the processes the person runs ever touches the real one.
 pub const ENV_DIR: &str = "MARSPOT_ACCOUNTS_DIR";
@@ -94,41 +100,79 @@ pub(crate) fn open_to_others(mode: u32) -> bool {
     mode & 0o077 != 0
 }
 
+/// Owned by the user this process acts as: the effective uid is the one
+/// a chmod is checked against.
 fn ours(md: &std::fs::Metadata) -> bool {
-    md.uid() == unsafe { marspot_sys::getuid() }
+    md.uid() == unsafe { marspot_sys::geteuid() }
 }
 
-/// Set a directory of ours to `DIR_MODE`; tell once of one another user
-/// owns that group or others can reach, since its mode is not ours to set.
+fn warn_once(once: &AtomicBool, tag: &str, detail: &str) {
+    if !once.swap(true, Ordering::Relaxed) {
+        crate::warn::warn(tag, detail);
+    }
+}
+
+/// Set a directory of ours to `DIR_MODE`.  A symlink is never followed:
+/// an override pointing at a link to, say, the home directory must not
+/// close that directory.  One another user owns keeps its mode and is
+/// told of once when others can reach it.  A chmod the filesystem
+/// refuses (SMB, NFS, exFAT) is told of once and does not fail the
+/// caller: the mode hardens the directory, which works without it.
 pub(crate) fn tighten_dir(p: &Path) -> io::Result<()> {
-    let md = std::fs::metadata(p)?;
+    let md = std::fs::symlink_metadata(p)?;
+    if md.file_type().is_symlink() {
+        warn_once(&WARNED_LINK, "dir_link", &format!("{} is a symlink, its mode is left as it is", p.display()));
+        return Ok(());
+    }
     let mode = md.permissions().mode() & 0o777;
     if mode == DIR_MODE {
         return Ok(());
     }
-    if ours(&md) {
-        return std::fs::set_permissions(p, std::fs::Permissions::from_mode(DIR_MODE));
+    if !ours(&md) {
+        if open_to_others(mode) {
+            warn_once(&WARNED_OPEN, "dir_open", &format!("{} has mode {mode:o} and another owner, others can read the leases", p.display()));
+        }
+        return Ok(());
     }
-    if open_to_others(mode) && !WARNED_OPEN.swap(true, Ordering::Relaxed) {
-        crate::warn::warn("dir_open", &format!("{} has mode {mode:o} and another owner, others can read the leases", p.display()));
+    // chmod through a descriptor that cannot be a link, so a swap after
+    // the check above cannot redirect it
+    let set = OpenOptions::new()
+        .read(true)
+        .custom_flags(marspot_sys::O_DIRECTORY | marspot_sys::O_NOFOLLOW)
+        .open(p)
+        .and_then(|f| {
+            let md = f.metadata()?;
+            if ours(&md) && md.permissions().mode() & 0o777 != DIR_MODE {
+                f.set_permissions(std::fs::Permissions::from_mode(DIR_MODE))?;
+            }
+            Ok(())
+        });
+    if let Err(e) = set {
+        warn_once(&WARNED_CHMOD, "chmod", &format!("{} stays mode {mode:o}: {e}", p.display()));
     }
     Ok(())
 }
 
 /// Set an opened file of ours to `FILE_MODE`: `OpenOptions::mode` only
-/// applies when the open creates the file.
+/// applies when the open creates the file.  A refused chmod is told of
+/// once and does not fail the open, as for directories.
 pub(crate) fn tighten_file(f: &File) -> io::Result<()> {
     let md = f.metadata()?;
-    if md.permissions().mode() & 0o777 != FILE_MODE && ours(&md) {
-        f.set_permissions(std::fs::Permissions::from_mode(FILE_MODE))?;
+    let mode = md.permissions().mode() & 0o777;
+    if mode != FILE_MODE
+        && ours(&md)
+        && let Err(e) = f.set_permissions(std::fs::Permissions::from_mode(FILE_MODE))
+    {
+        warn_once(&WARNED_CHMOD, "chmod", &format!("a file stays mode {mode:o}: {e}"));
     }
     Ok(())
 }
 
-/// Open options for a file of the directory: `FILE_MODE` when created.
+/// Open options for a file of the directory: `FILE_MODE` when created,
+/// and a symlink in the file's place is refused, not followed.
 pub(crate) fn file_options() -> OpenOptions {
     let mut o = OpenOptions::new();
-    o.mode(FILE_MODE);
+    o.mode(FILE_MODE).custom_flags(marspot_sys::O_NOFOLLOW);
     o
 }
 
