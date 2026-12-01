@@ -57,6 +57,12 @@ pub struct Pane {
     /// A shadow pane, which answers only to its full name.  Written
     /// only when set; a reader without the key matches it by base too.
     pub shadow: bool,
+    /// `socket` is not the session's own inbox but one that takes its
+    /// messages first (the host that runs it decides what goes on).
+    /// Written only when set: a reader without the key finds no record
+    /// with that socket and leaves the pane out, so a message never
+    /// goes around it.
+    pub routed: bool,
 }
 
 impl Pane {
@@ -118,6 +124,9 @@ impl Table {
             if p.shadow {
                 v.set("shadow", Value::from(true));
             }
+            if p.routed {
+                v.set("routed", Value::from(true));
+            }
             v
         };
         let (with, without): (Vec<&Pane>, Vec<&Pane>) = self.panes.iter().partition(|p| p.has_inbox());
@@ -150,6 +159,7 @@ impl Table {
                         base: p.str_at("base").map(str::to_string),
                         agent: p.str_at("agent").map(str::to_string),
                         shadow: p.get("shadow").and_then(Value::bool) == Some(true),
+                        routed: p.get("routed").and_then(Value::bool) == Some(true),
                     })
                 })
                 .collect()
@@ -217,7 +227,9 @@ pub fn live(entries: &[Entry]) -> Vec<Pane> {
             for p in t.panes {
                 // a pane without an inbox has no record to be found by:
                 // it is there while its agent's process is
-                let live = if p.has_inbox() {
+                let live = if p.routed {
+                    entries.iter().any(|e| e.pid == p.pid) && Path::new(&p.socket).exists()
+                } else if p.has_inbox() {
                     entries.iter().any(|e| e.pid == p.pid && e.socket.as_deref() == Some(p.socket.as_str()))
                 } else {
                     proc::lstart(p.pid).is_some()
@@ -241,16 +253,16 @@ mod tests {
     use super::*;
 
     fn pane(name: &str, pid: i32) -> Pane {
-        Pane { name: name.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: None, base: None, agent: None, shadow: false }
+        Pane { name: name.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: None, base: None, agent: None, shadow: false, routed: false }
     }
 
     #[test]
     fn a_table_reads_back_and_names_its_writer() {
         let me = std::process::id() as i32;
         let coded = Pane { code: Some(3381), base: Some("spg".into()), agent: Some("codex".into()), ..pane("spg#3381", 7) };
-        let t = Table { owner: "/tmp/owner".into(), pid: me, proc_start: proc::lstart(me).unwrap(), panes: vec![coded, pane("gds", 8)] };
+        let t = Table { owner: "/tmp/owner".into(), pid: me, proc_start: proc::lstart(me).unwrap(), panes: vec![coded, pane("gds", 8), Pane { routed: true, ..pane("h.w", 9) }] };
         let back = Table::parse(&t.to_json()).unwrap();
-        assert_eq!(back, t);
+        assert_eq!(back, t, "a routed pane keeps its mark");
         assert!(back.writer_alive());
         assert_eq!(back.panes[0].target(), Target { base: "spg", code: Some(3381), kind: Some("codex"), shadow: false });
         assert_eq!(back.panes[0].full_name_if_not_shown(), None);

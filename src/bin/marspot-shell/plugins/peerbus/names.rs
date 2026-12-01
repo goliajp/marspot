@@ -59,6 +59,7 @@ impl Panes {
             base: Some(base.clone()),
             agent: Some(agent.to_string()),
             shadow: *shadow,
+            routed: false,
         })
     }
 
