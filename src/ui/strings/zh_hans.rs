@@ -153,6 +153,8 @@ fn text(m: Msg) -> &'static str {
         Msg::ColPid => "pid",
         Msg::ProcessLeftGroup => "已关闭的窗格留下的",
         Msg::ProcessLeftDetail => "窗格关闭后仍在运行，marspot 不会自己结束它们",
+        Msg::ProcessServicesGroup => "marspot 后台进程",
+        Msg::ProcessServicesDetail => "marspot 在窗格之外运行的进程，随 marspot 退出",
 
         Msg::PanelHelpers => "帮手",
         Msg::HelpersEmpty => "没有正在运行的帮手",

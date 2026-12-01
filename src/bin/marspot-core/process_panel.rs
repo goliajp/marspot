@@ -55,6 +55,7 @@ impl CoreApp {
         if let Some(pane) = order.get(selected_pane).and_then(|&i| panel.panes.get(i)) {
             let (sid, shell_pid) = (pane.shelld_session_id, pane.shell_child_pid.unwrap_or(0));
             detail = match pane.orphans {
+                Some(_) if pane.services => t(Msg::ProcessServicesDetail).to_string(),
                 Some(_) => t(Msg::ProcessLeftDetail).to_string(),
                 None => strings::text(Arg::ProcessDetail { pane: &pane.name, sid, shell_pid }),
             };
@@ -171,6 +172,11 @@ impl CoreApp {
             let name = t(Msg::ProcessLeftGroup).to_string();
             panes.push(PanePidTree { orphans: Some(left), name, ..sum });
         }
+        if let Some(running) = super::process_orphans::services(&all) {
+            let sum = sampler.sum(running.iter().map(|(_, t)| t));
+            let name = t(Msg::ProcessServicesGroup).to_string();
+            panes.push(PanePidTree { orphans: Some(running), services: true, name, ..sum });
+        }
         // Roll the stats cache forward: keep only pids we sampled this
         // tick (dead pids drop out automatically).
         let cur = sampler.cur;
@@ -240,6 +246,7 @@ impl Sampler<'_> {
             shell_child_pid: None,
             tree: None,
             orphans: None,
+            services: false,
             name: String::new(),
             n_pids: n,
             cpu_pct,

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use marspot_proc::{self as pidtree, ProcId, ProcRow, SignalError};
 use marspot::zombie::orphans::{self, Orphan};
 
-use super::super::process_orphans::left_in;
+use super::super::process_orphans::{left_in, services_in};
 use super::escalate;
 
 fn row(pid: i32, ppid: i32, comm: &str) -> ProcRow {
@@ -48,6 +48,16 @@ fn process_panel_lists_what_closed_panes_left_as_recorded_and_still_running() {
     assert_eq!(got, vec![("spg · codex", 40, 1), ("sid 493 · srv", 60, 0)], "with their descendants, a pane never seen by its sid");
     assert!(left_in(&orphans::format(&[orphan(70, 1_070, "x")]), &all).is_none(), "no entry when nothing they left runs");
     assert!(left_in("", &all).is_none());
+}
+
+#[test]
+fn process_panel_lists_the_message_process_while_its_pid_file_names_it() {
+    let all = vec![row(1, 0, "launchd"), row(80, 1, "marspot-peer")];
+    let got = services_in("80 1080\n", &all).expect("running");
+    assert_eq!(got.iter().map(|(l, t)| (l.as_str(), t.pid)).collect::<Vec<_>>(), vec![("marspot-peer mail", 80)]);
+    assert!(services_in("80 7\n", &all).is_none(), "its pid is another process's now");
+    assert!(services_in("90 1090\n", &all).is_none(), "not running");
+    assert!(services_in("", &all).is_none());
 }
 
 /// A child that sleeps until it is killed, and is reaped when the test ends.

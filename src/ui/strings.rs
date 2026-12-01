@@ -208,6 +208,9 @@ pub enum Msg {
     /// The process monitor's entry for what closed panes left running.
     ProcessLeftGroup,
     ProcessLeftDetail,
+    /// The process monitor's entry for what marspot runs beside the panes.
+    ProcessServicesGroup,
+    ProcessServicesDetail,
     // Helper panel
     PanelHelpers,
     HelpersEmpty,

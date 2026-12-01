@@ -155,6 +155,8 @@ fn text(m: Msg) -> &'static str {
         Msg::ColPid => "pid",
         Msg::ProcessLeftGroup => "閉じたペインの残り",
         Msg::ProcessLeftDetail => "ペインを閉じた後も動いています。marspotが自分で終了することはありません",
+        Msg::ProcessServicesGroup => "marspotのバックグラウンド",
+        Msg::ProcessServicesDetail => "marspotがペインの外で動かしているプロセス。marspotと一緒に終了します",
 
         Msg::PanelHelpers => "ヘルパー",
         Msg::HelpersEmpty => "実行中のヘルパーはありません",

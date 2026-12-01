@@ -161,6 +161,8 @@ fn text(m: Msg) -> &'static str {
         Msg::ColPid => "pid",
         Msg::ProcessLeftGroup => "Left by closed panes",
         Msg::ProcessLeftDetail => "Still running after their pane closed; marspot never ends them itself",
+        Msg::ProcessServicesGroup => "marspot background",
+        Msg::ProcessServicesDetail => "What marspot runs beside the panes; it ends with marspot",
 
         Msg::PanelHelpers => "Helpers",
         Msg::HelpersEmpty => "No helpers are running",
