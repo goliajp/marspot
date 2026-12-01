@@ -4,7 +4,9 @@
 //! The public socket is served by the session's relay process
 //! (`marspot_peer::relay`), which Claude Code can match against the
 //! registry record; the relay passes every connection to a private
-//! socket here, and makes every connection this session opens.
+//! socket here (through the message process, which keeps the relay
+//! while the shell replaces its image: `inbox_relay`), and makes every
+//! connection this session opens.
 //!
 //! Each accepted connection gets its own short-lived thread; a sender
 //! writes a line and hangs up, and a liveness check connects and hangs
@@ -17,8 +19,6 @@ use std::io::{BufRead, BufReader, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::time::Instant;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use marspot_chan::{SyncSender, TrySendError};
 use std::sync::Arc;
@@ -31,81 +31,59 @@ use marspot_peer::frame::{self, DropReason, Inbound, Receipt};
 
 use super::worker::Event;
 use super::deliver::send_receipt;
+use super::inbox_relay::{self, Relay};
 
 /// Connections served at once per inbox.
 const MAX_CONNS: usize = 8;
 /// A sender gets this long to finish its line.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// How long a new relay gets to put its sockets up.
-const RELAY_START: Duration = Duration::from_secs(5);
-
 pub(super) struct Inbox {
     /// The public socket peers write to.
     pub path: PathBuf,
     /// The relay's send socket.
     pub relay: PathBuf,
+    relay_pid: i32,
     upstream: PathBuf,
-    relay_proc: Child,
-    /// Closing it ends the relay.
-    relay_stdin: Option<ChildStdin>,
+    runner: Option<Relay>,
     stop: Arc<AtomicBool>,
     accept: Option<JoinHandle<()>>,
 }
 
 impl Inbox {
-    /// Bind `<dir>/<codex pid>-<8 hex>.sock` through a new relay, with
-    /// its private sockets under `private`.  The random part keeps a new
-    /// inbox from colliding with a socket file a dead process left.
-    pub fn open(dir: &Path, private: &Path, codex_pid: i32, key: u64, tx: SyncSender<Event>) -> std::io::Result<Inbox> {
-        let path = dir.join(format!("{codex_pid}-{}.sock", marspot_peer::rand::hex(8)));
-        let (upstream, relay) = marspot_peer::relay::private_paths(private, key);
+    /// The inbox for `agent`'s session `tag`: `<dir>/<agent pid>-<8
+    /// hex>.sock`, the one an earlier image of this shell had when the
+    /// message process kept it, or a new one.  The random part keeps a
+    /// new inbox from colliding with a socket file a dead process left.
+    pub fn open(dir: &Path, private: &Path, agent: marspot_proc::ProcId, tag: &str, key: u64, tx: SyncSender<Event>) -> std::io::Result<Inbox> {
+        let upstream = inbox_relay::upstream_path(private, key);
         let _ = std::fs::remove_file(&upstream);
-        let _ = std::fs::remove_file(&relay);
         let listener = marspot_term::uds_path::bind(&upstream)?;
         std::fs::set_permissions(&upstream, std::fs::Permissions::from_mode(0o600))?;
-        let bin = peer_bin().ok_or_else(|| std::io::Error::other("marspot-peer is not installed"))?;
-        let mut child = Command::new(bin)
-            .arg("relay")
-            .args([&path, &upstream, &relay])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()?;
-        let deadline = Instant::now() + RELAY_START;
-        while !(path.exists() && relay.exists()) {
-            if Instant::now() > deadline || child.try_wait()?.is_some() {
-                let _ = child.kill();
-                let _ = child.wait();
-                let _ = std::fs::remove_file(&upstream);
-                return Err(std::io::Error::other("the relay did not start"));
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        let r = inbox_relay::start(dir, private, agent, tag, key, &upstream).inspect_err(|_| drop(std::fs::remove_file(&upstream)))?;
         let stop = Arc::new(AtomicBool::new(false));
-        let address = format!("uds:{}", path.display());
+        let address = format!("uds:{}", r.path.display());
         let accept = {
-            let (stop, relay) = (stop.clone(), relay.clone());
+            let (stop, relay) = (stop.clone(), r.send.clone());
             std::thread::Builder::new()
-                .name(format!("peerbus-inbox-{codex_pid}"))
+                .name(format!("peerbus-inbox-{}", agent.pid))
                 .spawn(move || accept_loop(listener, stop, key, address, relay, tx))?
         };
-        lx_info!("peerbus.inbox.open", "inbox bound", path = path.display().to_string(), relay_pid = child.id());
-        let relay_stdin = child.stdin.take();
-        Ok(Inbox { path, relay, upstream, relay_proc: child, relay_stdin, stop, accept: Some(accept) })
+        lx_info!("peerbus.inbox.open", "inbox bound", path = r.path.display().to_string(), relay_pid = r.pid);
+        Ok(Inbox { path: r.path.clone(), relay: r.send.clone(), relay_pid: r.pid, upstream, runner: Some(r), stop, accept: Some(accept) })
     }
 
     pub fn relay_pid(&self) -> i32 {
-        self.relay_proc.id() as i32
+        self.relay_pid
     }
 
     /// End the relay, which removes the public socket, then stop
     /// accepting here.  The wake-up connection is made before the
     /// unlink, while the path still reaches the listener.
     pub fn close(mut self) {
-        drop(self.relay_stdin.take());
-        let _ = self.relay_proc.wait();
-        let _ = std::fs::remove_file(&self.path);
+        if let Some(r) = self.runner.take() {
+            r.end();
+        }
         self.stop.store(true, Ordering::SeqCst);
         let _ = marspot_term::uds_path::connect(&self.upstream);
         if let Some(h) = self.accept.take() {
@@ -261,7 +239,8 @@ mod tests {
         let private = d.join("p".repeat(140 - d.as_os_str().len()));
         std::fs::create_dir_all(&private).unwrap();
         let (tx, rx) = sync_channel(4);
-        let inbox = Inbox::open(&d, &private, 4242, 7, tx).unwrap();
+        let agent = marspot_proc::proc_id(std::process::id() as i32).unwrap();
+        let inbox = Inbox::open(&d, &private, agent, "t", 7, tx).unwrap();
         assert!(inbox.relay.as_os_str().len() > 104, "{}", inbox.relay.display());
         // a liveness check: connect and hang up
         drop(UnixStream::connect(&inbox.path).unwrap());

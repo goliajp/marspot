@@ -10,20 +10,28 @@
 //!   kept, and the snapshot a start replays from.
 //! - `run`, `daemon`, `control`, `watch`: the message process that owns
 //!   the record, its control socket, and its watch on the shell.
+//! - `side`, `relays`, `forward`, `post`, `rewrite`: what it does beside
+//!   the record: the inboxes it keeps across the shell's updates, and
+//!   the pane addresses it serves.
 
 pub mod book;
 pub mod control;
 pub mod daemon;
 pub mod event;
+pub mod forward;
 pub mod log;
 pub mod machine;
+pub mod post;
+pub mod relays;
+pub mod rewrite;
 pub mod run;
+pub mod side;
 mod snapshot;
 pub mod step;
 mod step_end;
 pub mod store;
 #[cfg(target_os = "macos")]
-mod watch;
+pub(crate) mod watch;
 
 #[cfg(test)]
 mod log_tests;

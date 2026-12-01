@@ -62,7 +62,7 @@ impl Asker {
     fn pane(&self, name: &str) -> Pane {
         let pid = self.proc.id() as i32;
         let socket = self.socket.display().to_string();
-        Pane { name: name.into(), pid, socket, code: Some(CODE), base: Some(name.into()), agent: Some("claude".into()), shadow: false, routed: false, sid: Some(PANE) }
+        Pane { name: name.into(), pid, socket, code: Some(CODE), base: Some(name.into()), agent: Some("claude".into()), shadow: false, routed: false, sid: Some(PANE), address: None }
     }
 
     /// The session ends: its process, and with it its inbox.

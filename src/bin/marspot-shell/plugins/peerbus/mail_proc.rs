@@ -3,15 +3,16 @@
 //! it ends with the shell.  A silent update exec's the shell and keeps
 //! the process running; the new image says hello to it over its control
 //! socket and takes it over when it runs this build's binary and
-//! protocol, or stops it and starts its own when not.  An image that
-//! says no hello (an older build) has it stop by itself.  It is handed
-//! no messages yet.
+//! protocol, or has it stop and hand its relays to the one it starts
+//! when not.  An image that says no hello (an older build) has it stop
+//! by itself, relays and all.  The inboxes of the agent sessions hang
+//! under it (`mail_client`), so they outlive the shell's image.
 //!
 //! When it cannot be started, or ends, it is started again after a wait
 //! that doubles from [`RETRY_FIRST`] to [`RETRY_CAP`]; the wait is
 //! written to `<dir>/mail.restart` for the process monitor.
 
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,8 +22,7 @@ use marspot_peer::json;
 use marspot_peer::mail::run::{PROTO, exe_id};
 use marspot_term::{lx_info, lx_warn};
 
-/// How long a hello or a stop gets for its answer.
-const ANSWER: Duration = Duration::from_secs(2);
+use super::mail_client::{self, ANSWER};
 const RETRY_FIRST: Duration = Duration::from_secs(30);
 const RETRY_CAP: Duration = Duration::from_secs(600);
 /// What `mail.err` keeps of earlier runs.
@@ -70,6 +70,7 @@ impl Keeper {
         self.proc = start(&self.dir, bin);
         match self.proc {
             Some(_) => {
+                mail_client::bump();
                 self.retry_at = None;
                 let _ = std::fs::remove_file(restart_path(&self.dir));
             }
@@ -138,7 +139,7 @@ pub(super) fn start(dir: &Path, bin: Option<PathBuf>) -> Option<MailProc> {
             return Some(old);
         }
         lx_info!("peerbus.mail.replacing", "the message process runs another build; starting this one's", pid = h.pid, proto = h.proto.unwrap_or(0));
-        old.stop();
+        old.stop_with(r#"{"op":"stop","keep":true}"#);
     }
     let Some(bin) = bin else {
         lx_warn!("peerbus.mail.no_binary", "marspot-peer is not installed; no message process");
@@ -146,8 +147,11 @@ pub(super) fn start(dir: &Path, bin: Option<PathBuf>) -> Option<MailProc> {
     };
     match spawn(dir, &bin, me) {
         Ok(pid) => {
-            lx_info!("peerbus.mail.started", "message process started", pid = pid, dir = dir.display().to_string());
-            Some(MailProc { pid, dir: dir.to_path_buf(), started: Instant::now(), gone: false })
+            let mut p = MailProc { pid, dir: dir.to_path_buf(), started: Instant::now(), gone: false };
+            // the inboxes about to be opened are asked of it
+            let ready = p.wait_ready();
+            lx_info!("peerbus.mail.started", "message process started", pid = pid, dir = dir.display().to_string(), ready = ready);
+            Some(p)
         }
         Err(e) => {
             lx_warn!("peerbus.mail.start_failed", &format!("{e}"), dir = dir.display().to_string());
@@ -185,17 +189,6 @@ fn err_file(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(f)
 }
 
-/// Ask on the control socket; the answer's line, parsed.
-fn ask(dir: &Path, req: &str) -> Option<json::Value> {
-    let mut s = marspot_term::uds_path::connect(marspot_peer::mail::run::ctl_path(dir)).ok()?;
-    s.set_read_timeout(Some(ANSWER)).ok()?;
-    s.set_write_timeout(Some(ANSWER)).ok()?;
-    s.write_all(req.as_bytes()).and_then(|()| s.write_all(b"\n")).ok()?;
-    let mut line = String::new();
-    BufReader::new(&s).read_line(&mut line).ok()?;
-    json::parse(&line).ok()
-}
-
 struct Hello {
     pid: i32,
     proto: Option<i64>,
@@ -205,7 +198,7 @@ struct Hello {
 /// The message process serving `dir` for this shell, once it has taken
 /// the hello.
 fn hello(dir: &Path, me: i32) -> Option<Hello> {
-    let v = ask(dir, &format!(r#"{{"op":"hello","pid":{me}}}"#))?;
+    let v = mail_client::ask(dir, &format!(r#"{{"op":"hello","pid":{me}}}"#), ANSWER)?;
     if v.get("ok").and_then(json::Value::bool) != Some(true) {
         lx_warn!("peerbus.mail.hello_refused", v.str_at("error").unwrap_or("?"));
         return None;
@@ -226,12 +219,29 @@ impl MailProc {
         self.gone
     }
 
-    /// Ask it to stop and wait for it.
-    pub(super) fn stop(mut self) {
+    /// Until its control socket answers, for up to [`ANSWER`]; false
+    /// when it never did or ended.
+    fn wait_ready(&mut self) -> bool {
+        let until = Instant::now() + ANSWER;
+        while marspot_term::uds_path::connect(marspot_peer::mail::run::ctl_path(&self.dir)).is_err() {
+            if self.ended() || Instant::now() > until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        true
+    }
+
+    /// Ask it to stop, relays and all, and wait for it.
+    pub(super) fn stop(self) {
+        self.stop_with(r#"{"op":"stop"}"#)
+    }
+
+    fn stop_with(mut self, req: &str) {
         if self.ended() {
             return;
         }
-        let asked = ask(&self.dir, r#"{"op":"stop"}"#).is_some();
+        let asked = mail_client::ask(&self.dir, req, ANSWER).is_some();
         let until = Instant::now() + ANSWER;
         while !self.ended() {
             if Instant::now() > until {

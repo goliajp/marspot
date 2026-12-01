@@ -67,7 +67,9 @@ pub struct Recipient<'a> {
 /// pane.
 pub fn resolve<'a>(entries: &'a [Entry], panes: &[Pane], to: &str) -> Result<Recipient<'a>, String> {
     if let Some(path) = to.strip_prefix("uds:") {
-        return Ok(Recipient { socket: path.to_string(), entry: entries.iter().find(|e| e.socket.as_deref() == Some(path)), note: None });
+        let pane = panes.iter().find(|p| p.address.as_deref() == Some(path));
+        let entry = entries.iter().find(|e| e.socket.as_deref() == Some(path) || pane.is_some_and(|p| p.pid == e.pid));
+        return Ok(Recipient { socket: path.to_string(), entry, note: None });
     }
     let targets: Vec<Target> = panes.iter().map(Pane::target).collect();
     let miss = match crate::resolve::resolve(to, &targets) {
@@ -78,7 +80,7 @@ pub fn resolve<'a>(entries: &'a [Entry], panes: &[Pane], to: &str) -> Result<Rec
             if !p.has_inbox() {
                 return Err(p.no_inbox_text());
             }
-            return Ok(Recipient { socket: p.socket.clone(), entry: entries.iter().find(|e| e.pid == p.pid), note: hit.note });
+            return Ok(Recipient { socket: p.send_to().to_string(), entry: entries.iter().find(|e| e.pid == p.pid), note: hit.note });
         }
         Err(miss) => miss,
     };
@@ -123,7 +125,7 @@ pub fn send(me: &Entry, entries: &[Entry], panes: &[Pane], to: &str, body: &str,
     }
     let my_socket = me.socket.clone().unwrap_or_default();
     let Recipient { socket: target, entry, note } = resolve(entries, panes, to)?;
-    if target == my_socket {
+    if target == my_socket || panes::of_pid(panes, me.pid).is_some_and(|p| p.address.as_deref() == Some(target.as_str())) {
         return Err("that address is this session's own inbox".into());
     }
     let name = entry.map(|e| display_name(e, panes)).unwrap_or_else(|| to.to_string());
@@ -271,7 +273,7 @@ mod tests {
     }
 
     fn pane(base: &str, code: u16, agent: &str, shown: &str, pid: i32) -> Pane {
-        Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some(agent.into()), shadow: false, routed: false, sid: None }
+        Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some(agent.into()), shadow: false, routed: false, sid: None, address: None }
     }
 
     #[test]

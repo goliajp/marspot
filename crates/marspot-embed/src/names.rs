@@ -35,6 +35,7 @@ fn current(inner: &Inner, t: &Table) -> Vec<Pane> {
                 shadow: false,
                 routed,
                 sid: None,
+                address: None,
             })
         })
         .collect()

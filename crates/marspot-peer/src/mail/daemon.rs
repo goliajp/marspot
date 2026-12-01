@@ -39,6 +39,8 @@ pub enum Cmd {
 #[derive(Debug, PartialEq, Eq)]
 pub enum End {
     Stopped,
+    /// Stopped for a message process that takes over the relays.
+    HandedOver,
     ParentExited,
     /// The shell exec'd and its new image never said hello: an image
     /// that does not know this process.
@@ -88,11 +90,15 @@ impl Daemon {
             };
             match cmd {
                 Ok(Cmd::Req(req, reply)) => {
-                    let stop = req == Request::Stop;
+                    let end = match req {
+                        Request::Stop => Some(End::Stopped),
+                        Request::Handover => Some(End::HandedOver),
+                        _ => None,
+                    };
                     let answer = self.request(req)?;
                     let _ = reply.send(answer);
-                    if stop {
-                        return Ok(End::Stopped);
+                    if let Some(end) = end {
+                        return Ok(end);
                     }
                 }
                 Ok(Cmd::Parent(Parent::Exit)) | Err(RecvTimeoutError::Disconnected) => return Ok(End::ParentExited),
@@ -138,7 +144,8 @@ impl Daemon {
     fn request(&mut self, req: Request) -> io::Result<String> {
         Ok(match req {
             Request::Hello { pid } => self.hello(pid),
-            Request::Stop => control::ok(vec![]),
+            Request::Stop | Request::Handover => control::ok(vec![]),
+            Request::Side(_) => control::err("not a request for the record"),
             Request::Status => control::ok(vec![
                 ("pid", i64::from(std::process::id()).into()),
                 ("parent", i64::from(self.parent).into()),

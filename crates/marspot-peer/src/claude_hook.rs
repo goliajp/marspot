@@ -4,7 +4,8 @@
 //!
 //! Claude Code resolves `SendMessage`'s `to` against the names sessions
 //! give themselves.  Before the call, a pane name is turned into the
-//! `uds:` address of the session in that pane, which Claude Code takes
+//! `uds:` address of that pane (of the session in it, while no message
+//! process serves the pane's address), which Claude Code takes
 //! as it takes a reply address.  After `ListAgents`, the pane names are
 //! attached to the listing as context.  A name no pane has is left
 //! exactly as it was, so outside marspot, and for every other name,
@@ -53,7 +54,7 @@ fn before_send(input: &Value, panes: &[Pane]) -> Option<Value> {
         ])),
         Ok(hit) => {
             let mut rewritten = input.clone();
-            rewritten.set("to", Value::from(format!("uds:{}", panes[hit.index].socket)));
+            rewritten.set("to", Value::from(format!("uds:{}", panes[hit.index].send_to())));
             let mut out = obj([("hookEventName", Value::from("PreToolUse")), ("updatedInput", rewritten)]);
             if let Some(note) = hit.note {
                 out.set("additionalContext", Value::from(format!("{note}.")));
@@ -110,7 +111,7 @@ mod tests {
     use crate::registry::Agent;
 
     fn pane(base: &str, code: u16, agent: &str, shown: &str, pid: i32) -> Pane {
-        Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some(agent.into()), shadow: false, routed: false, sid: None }
+        Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some(agent.into()), shadow: false, routed: false, sid: None, address: None }
     }
 
     fn send(to: &str, panes: &[Pane]) -> Option<Value> {
@@ -149,6 +150,23 @@ mod tests {
         // a full name whose pane is gone can only have been a pane
         assert!(refusal(send("spg#4410", &panes)).unwrap().starts_with("no pane is named \"spg#4410\". The panes are: gds#2000 (claude)"));
         assert_eq!(refusal(send("kimi:gds#2000", &panes)).unwrap(), "gds#2000 runs claude, not kimi");
+    }
+
+    /// A pane whose address the message process serves is sent to at
+    /// that address, which outlives the session in it; one it does not
+    /// serve is sent to at the session's own inbox.
+    #[test]
+    fn a_served_pane_address_is_where_a_name_goes() {
+        let dir = std::path::PathBuf::from(format!("/tmp/mph-{}", crate::rand::hex(6)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let served = dir.join("mp-abcdef-2000.sock");
+        let _l = std::os::unix::net::UnixListener::bind(&served).unwrap();
+        let unserved = dir.join("mp-abcdef-1024.sock");
+        let at = |p: Pane, a: &std::path::Path| Pane { address: Some(a.to_str().unwrap().into()), ..p };
+        let panes = vec![at(pane("gds", 2000, "claude", "gds", 1), &served), at(pane("spg", 1024, "claude", "spg", 2), &unserved)];
+        assert_eq!(address(send("gds", &panes)), Some(format!("uds:{}", served.display())));
+        assert_eq!(address(send("spg", &panes)).as_deref(), Some("uds:/tmp/cc-socks/2.sock"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Claude Code is not left to send where the hook cannot: a pane
@@ -215,7 +233,7 @@ mod tests {
     #[test]
     fn a_routed_row_names_no_listing() {
         let entry = Entry { pid: 5, session_id: None, name: Some("embed-agent-5".into()), cwd: None, socket: Some("/tmp/cc-socks/5.sock".into()), status: Some("idle".into()), proc_start: None, started_at_ms: None, features: Vec::new(), ours: false, class: None, relay: None, owner: None, agent: None, agent_pid: None, spool: None };
-        let routed = Pane { name: "host.w1".into(), pid: 5, socket: "/r/divert/1.sock".into(), code: None, base: None, agent: Some("claude".into()), shadow: false, routed: true, sid: None };
+        let routed = Pane { name: "host.w1".into(), pid: 5, socket: "/r/divert/1.sock".into(), code: None, base: None, agent: Some("claude".into()), shadow: false, routed: true, sid: None, address: None };
         let text = pane_context(std::slice::from_ref(&entry), &[routed], None);
         assert!(text.contains("  host.w1  claude  idle → reached through its host; send to this name only\n"), "{text}");
         assert!(!text.contains("embed-agent-5"), "{text}");

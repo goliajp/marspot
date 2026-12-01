@@ -24,7 +24,7 @@ use super::worker::Worker;
 pub(super) fn pane_of(reply_to: &str) -> Option<Pane> {
     let path = reply_to.strip_prefix("uds:")?;
     let entries = marspot_peer::peers::live_entries();
-    marspot_peer::panes::live(&entries).into_iter().find(|p| p.socket == path && p.code.is_some())
+    marspot_peer::panes::live(&entries).into_iter().find(|p| p.is_at(path) && p.code.is_some())
 }
 
 /// Who is owed an answer to `f`, sent from `reply_to`, and the pane
@@ -54,7 +54,7 @@ fn target(asker: &Asker) -> Result<(String, bool), String> {
     let panes = marspot_peer::panes::live(&entries);
     match pick(&panes, code, asker.pane_sid) {
         Pick::Pane(p) => {
-            let to = format!("uds:{}", p.socket);
+            let to = format!("uds:{}", p.send_to());
             let later = to != asker.reply_to;
             Ok((to, later))
         }
@@ -89,7 +89,7 @@ pub(super) fn reaches(asker: &Asker, to: &str) -> bool {
     let entries = marspot_peer::peers::live_entries();
     let panes = marspot_peer::panes::live(&entries);
     let Ok(r) = marspot_peer::peers::resolve(&entries, &panes, to) else { return false };
-    panes.iter().any(|p| p.socket == r.socket && p.code == Some(code) && (p.sid.is_none() || asker.pane_sid.is_none() || p.sid == asker.pane_sid))
+    panes.iter().any(|p| p.is_at(&r.socket) && p.code == Some(code) && (p.sid.is_none() || asker.pane_sid.is_none() || p.sid == asker.pane_sid))
 }
 
 /// What the answering session is shown once the answer went to `label`.

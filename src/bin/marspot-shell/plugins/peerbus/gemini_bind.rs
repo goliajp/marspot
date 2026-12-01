@@ -220,7 +220,7 @@ impl Worker {
         let private = private_dir().map_err(|e| format!("private socket directory: {e}"))?;
         let key = self.next_key;
         self.next_key += 1;
-        let inbox = Inbox::open(&dir, &private, p.gemini.pid, key, self.tx.clone()).map_err(|e| format!("inbox: {e}"))?;
+        let inbox = Inbox::open(&dir, &private, p.gemini, "", key, self.tx.clone()).map_err(|e| format!("inbox: {e}"))?;
         let Some(proc_start) = marspot_peer::proc::lstart(inbox.relay_pid()) else {
             inbox.close();
             return Err("the relay exited".into());

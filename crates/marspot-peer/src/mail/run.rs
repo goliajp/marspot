@@ -13,8 +13,11 @@
 //! directory goes before touching anything.
 //!
 //! Threads: the writer (`daemon`), one accepting on the control socket
-//! and one per connection, and one watching the shell.  All of them
-//! sleep until something arrives.
+//! and one per connection, and one watching the shell; for each relay
+//! and each pane address one accepting and one per connection
+//! (`side`).  All of them sleep until something arrives.
+//!
+//! The relays end with it, unless it stops to hand them over.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::fs::File;
@@ -30,6 +33,10 @@ use std::time::Duration;
 use super::book::Book;
 use super::control;
 use super::daemon::{Cmd, Daemon, End, now_ms};
+use super::control::Request;
+use super::post::Post;
+use super::relays::Relays;
+use super::side::Side;
 use super::store::RETENTION;
 
 /// What a hello answer carries and means; a shell that expects
@@ -62,6 +69,8 @@ pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
     book.settle(now_ms())?;
     let (tx, rx) = sync_channel(CHANNEL);
     watch_parent(parent, tx.clone())?;
+    let bin = std::env::current_exe()?;
+    let side = Arc::new(Side { relays: Relays::load(dir.join("relays"), bin)?, post: Post::load(dir) });
     // nothing answers on it: a socket file a killed process left
     let _ = std::fs::remove_file(&ctl);
     let listener = marspot_term::uds_path::bind(&ctl)?;
@@ -69,8 +78,8 @@ pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
     write_pid(dir)?;
     let closing = Arc::new(AtomicBool::new(false));
     let accepting = {
-        let closing = closing.clone();
-        std::thread::Builder::new().name("mail-accept".into()).spawn(move || accept(listener, tx, &closing))?
+        let (closing, side) = (closing.clone(), side.clone());
+        std::thread::Builder::new().name("mail-accept".into()).spawn(move || accept(listener, tx, &side, &closing))?
     };
     let mut daemon = Daemon::new(book, parent, hello_wait.as_millis() as i64);
     let end = daemon.serve(&rx);
@@ -80,6 +89,11 @@ pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
         let _ = accepting.join();
     }
     drop(rx);
+    side.post.close_all();
+    match end {
+        Ok(End::HandedOver) => side.relays.hand_over(),
+        _ => side.relays.close_all(),
+    }
     let snap = match end {
         Ok(_) => daemon.book.log.snapshot(&daemon.book.mail),
         Err(_) => Ok(()),
@@ -130,7 +144,7 @@ fn write_pid(dir: &Path) -> io::Result<()> {
     std::fs::rename(&tmp, pid_path(dir))
 }
 
-fn accept(listener: UnixListener, tx: SyncSender<Cmd>, closing: &AtomicBool) {
+fn accept(listener: UnixListener, tx: SyncSender<Cmd>, side: &Arc<Side>, closing: &AtomicBool) {
     let active = Arc::new(AtomicUsize::new(0));
     for conn in listener.incoming() {
         if closing.load(Ordering::SeqCst) {
@@ -142,9 +156,9 @@ fn accept(listener: UnixListener, tx: SyncSender<Cmd>, closing: &AtomicBool) {
             continue;
         }
         active.fetch_add(1, Ordering::SeqCst);
-        let (active, tx) = (active.clone(), tx.clone());
+        let (active, tx, side) = (active.clone(), tx.clone(), side.clone());
         let spawned = std::thread::Builder::new().name("mail-conn".into()).spawn(move || {
-            serve_conn(conn, &tx);
+            serve_conn(conn, &tx, &side);
             active.fetch_sub(1, Ordering::SeqCst);
         });
         if spawned.is_err() {
@@ -153,7 +167,7 @@ fn accept(listener: UnixListener, tx: SyncSender<Cmd>, closing: &AtomicBool) {
     }
 }
 
-fn serve_conn(conn: UnixStream, tx: &SyncSender<Cmd>) {
+fn serve_conn(conn: UnixStream, tx: &SyncSender<Cmd>, side: &Side) {
     let _ = conn.set_read_timeout(Some(IO_TIMEOUT));
     let _ = conn.set_write_timeout(Some(IO_TIMEOUT));
     let Ok(mut out) = conn.try_clone() else { return };
@@ -168,6 +182,7 @@ fn serve_conn(conn: UnixStream, tx: &SyncSender<Cmd>) {
         }
         let answer = match control::parse(line.trim_end()) {
             Err(e) => control::err(&e),
+            Ok(Request::Side(req)) => side.answer(req),
             Ok(req) => {
                 let (reply_tx, reply_rx) = sync_channel(1);
                 if tx.send(Cmd::Req(req, reply_tx)).is_err() {

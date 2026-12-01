@@ -6,7 +6,7 @@
 //! marspot-peer whoami
 //! marspot-peer send [--now] [--from NAME] <name | uds:address> <text… | - | -- TEXT…>
 //! marspot-peer mcp [--client-timeout-s N]
-//! marspot-peer relay <inbox> <upstream> <send>
+//! marspot-peer relay <inbox> <upstream> <send> [<agent pid>]
 //! marspot-peer mail <dir> <shell pid>
 //! marspot-peer claude-hook
 //! marspot-peer gemini-hook
@@ -115,8 +115,11 @@ fn main() -> ExitCode {
             Ok(())
         }
         Top::Mail { dir, parent } => mail(&dir, &parent),
-        Top::Relay { public, upstream, send } => {
-            marspot_peer::relay::run(public.as_ref(), upstream.as_ref(), send.as_ref()).map_err(|e| Fail(1, format!("relay: {e}")))
+        Top::Relay { public, upstream, send, agent } => {
+            match agent.map(|a| a.parse::<i32>().ok().filter(|p| *p > 0).ok_or(a)).transpose() {
+                Ok(agent) => marspot_peer::relay::run(public.as_ref(), upstream.as_ref(), send.as_ref(), agent).map_err(|e| Fail(1, format!("relay: {e}"))),
+                Err(a) => Err(Fail(1, format!("relay: {a:?} is not a pid"))),
+            }
         }
     };
     match result {

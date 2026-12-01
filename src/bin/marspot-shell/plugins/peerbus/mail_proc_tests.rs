@@ -21,7 +21,7 @@ fn dir() -> Dir {
 }
 
 fn status(dir: &Path) -> Option<json::Value> {
-    ask(dir, r#"{"op":"status"}"#)
+    super::mail_client::ask(dir, r#"{"op":"status"}"#, ANSWER)
 }
 
 fn wait_up(dir: &Path) {
@@ -99,6 +99,31 @@ fn an_image_with_another_build_replaces_the_process() {
     wait_up(&d.0);
     assert_eq!(status(&d.0).unwrap().get("pid").and_then(json::Value::i64), Some(i64::from(again.pid)));
     again.stop();
+}
+
+/// A new image whose message process runs another build has it hand its
+/// inboxes over: the relay and its path stay, and quitting ends them.
+#[test]
+fn a_replaced_process_hands_its_inboxes_to_the_new_one() {
+    let d = dir();
+    let m = start(&d.0, bin()).expect("started");
+    wait_up(&d.0);
+    let mut agent = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();
+    let id = marspot_proc::proc_id(agent.id() as i32).unwrap();
+    let up = d.0.join("up.sock");
+    let opened = mail_client::open_relay(&d.0, id, "t", &d.0, &up).expect("answered").expect("opened");
+    assert!(!opened.adopted);
+    let other = d.0.join("marspot-peer-copy");
+    std::fs::copy(bin().unwrap(), &other).unwrap();
+    let again = start(&d.0, Some(other)).expect("its own started");
+    assert_ne!(again.pid, m.pid, "replaced");
+    assert_eq!(mail_client::relays(&d.0), vec![(opened.id.clone(), opened.relay_pid)], "the inbox was handed over");
+    let taken = mail_client::open_relay(&d.0, id, "t", &d.0, &up).unwrap().unwrap();
+    assert!(taken.adopted && taken.public == opened.public);
+    again.stop();
+    assert!(!std::path::Path::new(&opened.public).exists(), "quitting ends the inbox");
+    let _ = agent.kill();
+    let _ = agent.wait();
 }
 
 #[test]

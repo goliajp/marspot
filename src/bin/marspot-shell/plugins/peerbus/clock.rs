@@ -11,7 +11,7 @@ impl Worker {
     /// with nothing owed on a clock, waits for the event.
     pub(super) fn next_event(&mut self) -> Result<Event, RecvTimeoutError> {
         let idle = self.idle_checks.iter().map(|(_, t)| *t).min();
-        match [self.retry_at, idle, self.moves.due()].into_iter().flatten().min() {
+        match [self.retry_at, idle, self.moves.due(), self.mail.adopt_until].into_iter().flatten().min() {
             Some(due) => self.rx.recv_timeout(due.saturating_duration_since(Instant::now())),
             None => self.rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
         }
@@ -31,6 +31,9 @@ impl Worker {
         }
         if self.moves.due().is_some_and(|t| t <= now) {
             self.moves_due(now);
+        }
+        if self.mail.adopt_until.is_some_and(|t| t <= now) {
+            self.adopt_due();
         }
     }
 }
