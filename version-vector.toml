@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1186"  # scheduler, usage and peer code sort and build maps without per-type sort copies
+shell   = "0.7.1187"  # v5 plans at the fleet day band with resets counted; shadow pass bounded and timed
 core    = "0.12.900"  # account addresses read into a map without a sort copy
 session = "0.11.525"  # settings read sched.value_moves

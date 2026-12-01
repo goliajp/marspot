@@ -59,6 +59,7 @@ pub fn run(cfg: &Config) -> Outcome {
         rw: Vec::new(),
         rec: Record::default(),
     };
+    r.drv.probe(cfg.probe);
     r.seed_events();
     while let Some((t, ev)) = r.st.q.pop() {
         if t >= s.end {
@@ -68,9 +69,7 @@ pub fn run(cfg: &Config) -> Outcome {
     }
     fleet::advance(&mut r.st, s, s.end, &mut r.price);
     r.price.finish();
-    let mut o = super::outcome(cfg, r.price.weeks, &r.drv, r.events);
-    o.record = r.rec;
-    o
+    Outcome { record: r.rec, short: r.price.short_bins().to_vec(), ..super::outcome(cfg, std::mem::take(&mut r.price.weeks), &r.drv, r.events) }
 }
 
 impl Run<'_> {

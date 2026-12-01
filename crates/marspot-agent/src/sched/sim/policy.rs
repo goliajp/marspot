@@ -108,7 +108,7 @@ impl Driver {
         planner.cadence = Cadence::Triggers;
         planner.predict = !dense;
         let desks = if kind.today_rule() { s.desks.clone() } else { Desks::default() };
-        Driver { kind, today: Today::default(), desks, planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None, shadow: None, mover: Default::default() }
+        Driver { kind, today: Today::default(), desks, planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None, shadow: None, mover: value_moves::Mover::new(s) }
     }
 
     /// The next moment a pass has to run though nothing happened: the

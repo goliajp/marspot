@@ -3,7 +3,10 @@
 //!
 //! `sched-sim run --policy today|planner|value|v5 (--world <name> [--fit <trace>] |
 //! --trace <file>…) [--seed <n>] [--weeks <n>] [--warmup <n>]
-//! [--profile steady|balanced|full] [--past-day <points>] [--dense] [--moves] [--measured]`
+//! [--profile steady|balanced|full] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]`
+//!
+//! `--calib`: v5's scenarios every half hour and what the run realized
+//! over the day after (`calib_v5`).
 //!
 //! `--past-day`: the planner charges each switch past the fleet's day
 //! this many points instead of never planning one (`Limits::past_day`).
@@ -34,15 +37,18 @@ pub struct Args {
     /// Price the run's switches and refusals at their measured costs
     /// alone (`Params::MEASURED`), not at the profile's charges.
     pub measured: bool,
+    /// Print v5's predictions beside what the run realized.
+    pub calib: bool,
     /// Points a switch past the fleet's day is charged; 0: none is made.
     pub past_day: f64,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
-    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false, moves: false, measured: false, past_day: 0.0 };
+    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false, moves: false, measured: false, calib: false, past_day: 0.0 };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        if flag == "--dense" || flag == "--moves" || flag == "--measured" {
+        if flag == "--dense" || flag == "--moves" || flag == "--measured" || flag == "--calib" {
+            a.calib |= flag == "--calib";
             a.dense |= flag == "--dense";
             a.moves |= flag == "--moves";
             a.measured |= flag == "--measured";
@@ -113,6 +119,7 @@ pub fn run(a: &Args) -> Result<String, String> {
     cfg.limits = Limits { past_day: a.past_day / 100.0, ..Limits::of(a.profile) };
     cfg.warmup = warmup;
     cfg.dense = a.dense;
+    cfg.probe = a.calib;
     cfg.shares = shares(&script);
     let t0 = Instant::now();
     let o = sim::run(&cfg);
@@ -136,6 +143,9 @@ pub fn run(a: &Args) -> Result<String, String> {
     let [fc, today, input, step, checks] = o.split.map(|x| x / weeks);
     if a.moves {
         o.log.iter().filter(|l| l.1 == "sim.value").for_each(|(t, _, l)| s.push_str(&format!("move t={t} {l}\n")));
+    }
+    if a.calib {
+        s.push_str(&crate::calib_v5::lines(&script, &o));
     }
     s.push_str(&format!("per_week_s forecast={fc:.4} today={today:.4} planner_input={input:.4} planner_step={step:.4} replayed_checks={checks:.4}\n"));
     Ok(s)

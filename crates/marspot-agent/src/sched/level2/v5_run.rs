@@ -16,9 +16,9 @@
 //! is what the pinned panes drew plus that flow.
 
 use super::flow::Flow;
-use super::objective::speeds_at;
 use super::{Account, Pane};
 use crate::quota::EPS;
+use crate::sched::forecast::{Forecast, band};
 use crate::sched::level1::H2;
 
 /// The horizon, hours: the pane horizon.  The panes' bands are what a
@@ -29,20 +29,66 @@ use crate::sched::level1::H2;
 /// against today's rule's two, with as little lapsing).
 pub const H: f64 = H2;
 
-/// The bands one scenario reads each class at, as `speeds_at` names
-/// them.
+/// The bands one scenario reads each class at: 0 the level, 1 the high
+/// band, `objective::LOW` the low band.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Bands {
     pub fable: usize,
     pub plain: usize,
 }
 
-/// A pane's demand under `b`, `[Fable work, other work]`, weeks an hour.
-/// The Fable bits of a pane on another model are other work: the other
-/// models take them when Fable is out.
-pub fn rates(p: &Pane, b: Bands) -> [f64; 2] {
-    let (f, n) = (speeds_at(p, b.fable), speeds_at(p, b.plain));
-    if p.restricted { [f[0], n[1]] } else { [0.0, n[0] + n[1]] }
+/// How far each class's demand over the horizon strays from its level,
+/// `[Fable work, other work]`, as multipliers of every pane's level and
+/// the young demand together.  The fleet's whole-day band, not a pane's:
+/// one pane's six hours stray far more than the fleet's day does, and
+/// every pane at its own high band at once for a day asks of the fleet
+/// what it never asks.
+///
+/// `resets` are the resets expected inside the horizon, `[full, window]`:
+/// room the readings do not show yet.  Each brings an account back where
+/// the fleet runs short, so the model counts it as room any freed demand
+/// may use: a full reset a week and a window, a window reset a window
+/// and `WINDOW_RESET_WEEK` of a week.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spread {
+    pub lo: [f64; 2],
+    pub hi: [f64; 2],
+    pub resets: [f64; 2],
+}
+
+/// Of a week, what a window reset gives back.
+pub const WINDOW_RESET_WEEK: f64 = 0.5;
+
+impl Spread {
+    /// The forecast's fleet day band of each class; without a forecast,
+    /// the class's default band.
+    pub fn of(f: Option<&Forecast>) -> Spread {
+        let d = [band::DEFAULT_RESTRICTED, band::DEFAULT_PLAIN];
+        let at = |c: usize| f.map_or(d[c], |f| (f.fleet[c].day_band.lo, f.fleet[c].day_band.hi));
+        Spread { lo: [at(0).0, at(1).0], hi: [at(0).1, at(1).1], resets: [0.0; 2] }
+    }
+
+    /// With `per_day` resets a day expected, `[full, window]`.
+    pub fn with_resets(self, per_day: [f64; 2]) -> Spread {
+        Spread { resets: per_day.map(|r| r * H / 24.0), ..self }
+    }
+
+    /// The multipliers of scenario `b`, `[Fable work, other work]`.
+    pub fn at(&self, b: Bands) -> [f64; 2] {
+        let m = |band: usize, c: usize| match band {
+            0 => 1.0,
+            1 => self.hi[c],
+            _ => self.lo[c],
+        };
+        [m(b.fable, 0), m(b.plain, 1)]
+    }
+}
+
+/// A pane's demand under the multipliers `m`, `[Fable work, other work]`,
+/// weeks an hour.  The Fable bits of a pane on another model are other
+/// work: the other models take them when Fable is out.
+pub fn rates(p: &Pane, m: [f64; 2]) -> [f64; 2] {
+    if p.restricted { [p.speed[0] * m[0], p.speed[1] * m[1]] } else { [0.0, (p.speed[0] + p.speed[1]) * m[1]] }
 }
 
 /// One epoch of one resource: cap, from, to (hours).
@@ -209,7 +255,7 @@ pub struct Outcome {
 
 /// One scenario: `panes` are (account id, rates); a pane on no account
 /// of `accounts` is free from the start.
-pub fn run(accounts: &[Account], window_full: f64, panes: &[(u8, [f64; 2])], young: [f64; 2]) -> Outcome {
+pub fn run(accounts: &[Account], window_full: f64, panes: &[(u8, [f64; 2])], young: [f64; 2], resets: [f64; 2]) -> Outcome {
     let mut rooms: Vec<Room> = accounts.iter().map(|a| room(a, window_full)).collect();
     let mut freed = vec![(0.0, false); panes.len()];
     let mut drawn = 0.0;
@@ -218,6 +264,10 @@ pub fn run(accounts: &[Account], window_full: f64, panes: &[(u8, [f64; 2])], you
         if !mine.is_empty() {
             drawn += pin(&mut rooms[j], &mine, &mut freed);
         }
+    }
+    if resets[0] + resets[1] > EPS {
+        let week = Epoch { cap: resets[0] + resets[1] * WINDOW_RESET_WEEK, from: 0.0, to: H };
+        rooms.push(Room { week: vec![week], fable: vec![(Epoch { cap: (resets[0] + resets[1]) * window_full, ..week }, 0)] });
     }
     let pieces: Vec<(f64, [f64; 2])> = panes.iter().zip(&freed).map(|(p, f)| (f.0, p.1)).collect();
     let served = drawn + free(&rooms, &pieces, young);
