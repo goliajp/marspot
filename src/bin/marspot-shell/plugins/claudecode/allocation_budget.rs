@@ -1,9 +1,10 @@
 //! The day budget of an event log directory.
 //!
 //! A day's file holds at most `SOFT` bytes of everything.  Past it the
-//! kinds in `DROPPABLE` (the plan digest and the dry-run record of a
-//! refused new pane, which nothing reads back; `would_move` is not one:
-//! a dry run rebuilds its move caps from it) are no longer written that
+//! kinds in `DROPPABLE` (the plan digest, the dry-run record of a
+//! refused new pane and the main thread's gate answers, which nothing
+//! reads back; `would_move` is not one: a dry run rebuilds its move caps
+//! from it) are no longer written that
 //! day; every other kind is a fact some reader rebuilds from and goes
 //! on up to `HARD`, past which nothing is written; a kind dropped once
 //! is dropped for the rest of that day.  A kind's first drop of a day
@@ -31,7 +32,7 @@ pub(super) const SOFT: u64 = 1 << 20;
 /// Bytes of a day past which nothing is written.
 pub(super) const HARD: u64 = 4 << 20;
 /// The kinds dropped past `SOFT`.
-pub(super) const DROPPABLE: [&str; 2] = ["plan", "would_refuse_new"];
+pub(super) const DROPPABLE: [&str; 3] = ["plan", "would_refuse_new", super::alloc_gate::KIND];
 
 /// The kind of the counter line.
 pub(in crate::plugins) const DROPPED: &str = "dropped";

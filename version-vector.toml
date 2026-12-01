@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1123"  # the main thread writes its gate answer for a resting move as a fact
+shell   = "0.7.1124"  # gate rows are dropped past a day's soft size and closed for panes a pass did not ask about
 core    = "0.12.864"  # a host owner record carries its start time (not used by core)
 session = "0.11.518"  # a host owner is judged alive by pid, start time and executable path

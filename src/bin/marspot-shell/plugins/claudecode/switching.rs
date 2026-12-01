@@ -162,6 +162,7 @@ impl ClaudecodePlugin {
             let model = as_judged.map(str::to_string);
             self.move_off_refused(host, sid, &mut plan, &mut view, meta, result, choice, Judged { model, for_fable });
         }
+        self.close_unasked_gates(host);
         allocation_exec::refusing(self.stranded.iter().filter(|(_, t)| t.told.is_some()).map(|(sid, _)| *sid));
         self.persist_heads_up(host);
         self.persist_fable_need(host);
