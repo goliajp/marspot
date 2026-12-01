@@ -53,10 +53,14 @@ UUID=31111111-2222-3333-4444-555555555555
 source "$ROOT/bin/_pane-lock-lib.sh"
 
 cleanup() {
-  local rc=$? pid
+  local rc=$? pid stub
+  stub="$(cd "$SB" 2>/dev/null && pwd -P)/bin/claude"
   dev_kill_shell_core
-  # by the pids the stand-ins recorded: real claudes may run here
-  for pid in $(standin_pids); do kill -9 "$pid" 2>/dev/null; done
+  # by the pids the stand-ins recorded, and only while that pid still runs
+  # the stand-in's binary: real claudes may run here and pids get reused
+  for pid in $(standin_pids); do
+    lsof -a -p "$pid" -d txt -Fn 2>/dev/null | grep -qxF "n$stub" && kill -9 "$pid" 2>/dev/null
+  done
   dev_pasteboard_release
   rm -rf "${MARK:?}"
   (( rc != 0 )) || rm -rf "${SB:?}"
@@ -117,7 +121,7 @@ begin_switch() {
 held() {
   local name=$1 scale=$2 p=$3 m=$4 free locked after
   wait_log "$m" $'\tPANE_BUSY\t.*[[:space:]]session='"$A"'[[:space:]]' 20 || fail "$name: A was never locked"
-  rm -f "$MARK/focusb"
+  rm -f "${MARK:?}/focusb"
   dev_pasteboard_set "${p}lockedpaste" || fail "the pasteboard refused the text"
   play "FocusPane(0);type:${p}lockedkeys;Paste;FocusPane(1);type:touch $MARK/focusb;key:return;FocusPane(0)"
   for (( i = 0; i < 50; i++ )); do [[ -f $MARK/focusb ]] && break; sleep 0.2; done
