@@ -10,9 +10,11 @@
 //! write or pick, and a host through the embed library once that is wired
 //! to this crate.  The directories are made mode 0700 and every file this
 //! crate writes is 0600, since the leases and readings say which accounts
-//! the person has and how much of each is used.  A directory that already
-//! exists keeps its mode (another process may own it); when group or
-//! others can reach it, a warning goes to the process's log.
+//! the person has and how much of each is used.  A directory, lock file
+//! or day's facts log that already exists with another mode (an older
+//! build, another umask) is set to 0700 or 0600 when this user owns it;
+//! a directory another user owns keeps its mode, and when group or
+//! others can reach it a warning goes to the process's log.
 //!
 //! Layout:
 //!

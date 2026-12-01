@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1135"  # a keeper stopped mid-start drops that start and goes on starting kept panes
+shell   = "0.7.1136"  # existing accounts directories and lock or facts files of ours are set to 0700 and 0600
 core    = "0.12.865"  # marspot-term lists the accounts directory override as ambient (not used by core)
 session = "0.11.519"  # marspot-term lists the accounts directory override as ambient (not used by session)

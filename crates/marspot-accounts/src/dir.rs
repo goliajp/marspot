@@ -1,8 +1,8 @@
 //! Where the shared directory is, and the paths inside it.
 
-use std::fs::{DirBuilder, OpenOptions};
+use std::fs::{DirBuilder, File, OpenOptions};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -13,8 +13,8 @@ pub const DIR_MODE: u32 = 0o700;
 /// The mode of every file this crate writes.
 pub const FILE_MODE: u32 = 0o600;
 
-/// Whether this process has told of a root others can read; a pick
-/// makes the directory each time, and once is enough to say it.
+/// Whether this process has told of a directory it could not close to
+/// others; a pick makes the directory each time, and once is enough.
 static WARNED_OPEN: AtomicBool = AtomicBool::new(false);
 
 /// Overrides the directory: a sandbox and every test use their own, so
@@ -47,22 +47,19 @@ impl Dir {
         &self.root
     }
 
-    /// Create the directory and the ones inside it, `DIR_MODE` each.  A
-    /// root that already exists is left as it is, since another process
-    /// may own it; when group or others can reach it a warning is told.
+    /// Create the directory and the ones inside it, `DIR_MODE` each.  One
+    /// that already exists (made by an older build, or under another
+    /// umask) is set to `DIR_MODE` when this user owns it; one owned by
+    /// another user is left as it is and a warning is told.
     pub fn create(&self) -> io::Result<()> {
-        let existed = self.root.is_dir();
         let mut b = DirBuilder::new();
         b.recursive(true).mode(DIR_MODE);
         b.create(&self.root)?;
+        tighten_dir(&self.root)?;
         for sub in ["leases", "usage", "facts"] {
-            b.create(self.root.join(sub))?;
-        }
-        if existed {
-            let mode = std::fs::metadata(&self.root)?.permissions().mode() & 0o777;
-            if open_to_others(mode) && !WARNED_OPEN.swap(true, Ordering::Relaxed) {
-                crate::warn::warn("dir_open", &format!("{} has mode {mode:o}, others can read the leases", self.root.display()));
-            }
+            let p = self.root.join(sub);
+            b.create(&p)?;
+            tighten_dir(&p)?;
         }
         Ok(())
     }
@@ -95,6 +92,37 @@ impl Dir {
 /// Whether a directory of `mode` lets group or others in.
 pub(crate) fn open_to_others(mode: u32) -> bool {
     mode & 0o077 != 0
+}
+
+fn ours(md: &std::fs::Metadata) -> bool {
+    md.uid() == unsafe { marspot_sys::getuid() }
+}
+
+/// Set a directory of ours to `DIR_MODE`; tell once of one another user
+/// owns that group or others can reach, since its mode is not ours to set.
+pub(crate) fn tighten_dir(p: &Path) -> io::Result<()> {
+    let md = std::fs::metadata(p)?;
+    let mode = md.permissions().mode() & 0o777;
+    if mode == DIR_MODE {
+        return Ok(());
+    }
+    if ours(&md) {
+        return std::fs::set_permissions(p, std::fs::Permissions::from_mode(DIR_MODE));
+    }
+    if open_to_others(mode) && !WARNED_OPEN.swap(true, Ordering::Relaxed) {
+        crate::warn::warn("dir_open", &format!("{} has mode {mode:o} and another owner, others can read the leases", p.display()));
+    }
+    Ok(())
+}
+
+/// Set an opened file of ours to `FILE_MODE`: `OpenOptions::mode` only
+/// applies when the open creates the file.
+pub(crate) fn tighten_file(f: &File) -> io::Result<()> {
+    let md = f.metadata()?;
+    if md.permissions().mode() & 0o777 != FILE_MODE && ours(&md) {
+        f.set_permissions(std::fs::Permissions::from_mode(FILE_MODE))?;
+    }
+    Ok(())
 }
 
 /// Open options for a file of the directory: `FILE_MODE` when created.

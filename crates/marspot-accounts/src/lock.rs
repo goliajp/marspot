@@ -23,7 +23,9 @@ pub struct FileLock {
 }
 
 fn open(path: &Path) -> io::Result<File> {
-    crate::dir::file_options().read(true).write(true).create(true).truncate(false).open(path)
+    let f = crate::dir::file_options().read(true).write(true).create(true).truncate(false).open(path)?;
+    crate::dir::tighten_file(&f)?;
+    Ok(f)
 }
 
 /// One non-blocking attempt; false when another holder has it.

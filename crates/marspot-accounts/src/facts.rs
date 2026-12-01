@@ -87,6 +87,7 @@ pub fn append(dir: &Dir, agent: Agent, weight: Weight, line: &Line) -> io::Resul
     let mut text = line.to_json();
     text.push('\n');
     let mut f = crate::dir::file_options().create(true).append(true).open(&path)?;
+    crate::dir::tighten_file(&f)?;
     f.write_all(text.as_bytes())?;
     Ok(true)
 }

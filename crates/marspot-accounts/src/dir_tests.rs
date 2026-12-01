@@ -39,15 +39,47 @@ fn a_new_directory_and_its_files_are_the_owners_only() {
 }
 
 #[test]
-fn an_existing_root_keeps_its_mode() {
+fn an_existing_directory_and_files_of_ours_are_closed() {
     let base = fresh("existing");
-    std::fs::create_dir_all(&base).unwrap();
-    std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let d = Dir::at(base.clone());
+    let d = Dir::at(base.join("accounts"));
+    let subs = [d.root().to_path_buf(), d.leases(), d.facts(), d.root().join("usage")];
+    for p in &subs {
+        std::fs::create_dir_all(p).unwrap();
+        std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let line = Line { at: 1_795_000_000, kind: "placed".into(), holder: "app".into(), profile: None, model: None, session: 1, detail: String::new() };
+    let day = d.facts().join(format!("claude-{}.log", facts::day(line.at)));
+    for p in [d.pick_lock(), d.poll_lock(), day.clone()] {
+        std::fs::write(&p, b"").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
     d.create().unwrap();
-    assert_eq!(mode(&base), 0o755);
-    assert_eq!(mode(&d.leases()), DIR_MODE);
+    for p in &subs {
+        assert_eq!(mode(p), DIR_MODE, "{}", p.display());
+    }
+    drop(FileLock::pick(&d).unwrap());
+    drop(FileLock::poll(&d).unwrap());
+    assert!(facts::append(&d, Agent::Claude, Weight::Fact, &line).unwrap());
+    for p in [d.pick_lock(), d.poll_lock(), day] {
+        assert_eq!(mode(&p), FILE_MODE, "{}", p.display());
+    }
     let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn a_directory_another_user_owns_keeps_its_mode() {
+    // a real root-owned directory, checked only through the owner test:
+    // nothing is created under it
+    let p = Path::new("/private/tmp");
+    let md = std::fs::metadata(p).unwrap();
+    assert_ne!(std::os::unix::fs::MetadataExt::uid(&md), unsafe { marspot_sys::getuid() }, "the test needs a directory another user owns");
+    let before = md.permissions().mode() & 0o7777;
+    tighten_dir(p).unwrap();
+    assert_eq!(mode_all(p), before);
+}
+
+fn mode_all(p: &Path) -> u32 {
+    std::fs::metadata(p).unwrap().permissions().mode() & 0o7777
 }
 
 #[test]
