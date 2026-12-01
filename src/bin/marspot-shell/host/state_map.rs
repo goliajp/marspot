@@ -203,6 +203,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("plugins/kimi/last_bound.tsv", Draft, "kimi cold_resume", "128 rows", true),
     e("plugins/claudecode/fable_need.tsv", Draft, "claudecode fable_need", "one row per session", true),
     e("plugins/claudecode/manual_pick.tsv", Draft, "claudecode manual_pick (each pick or claude started by hand: time, whether it holds, account, week, how)", "one row per pane", true),
+    e("plugins/claudecode/switch_retry.tsv", Derived, "claudecode countdown (the retry after each cancelled countdown, from countdown_cancelled)", "128 rows", true),
     e("plugins/claudecode/usage_trend.tsv", Derived, "claudecode burn", "one row per account", true),
     e("plugins/claudecode/model/<sid>", Derived, "marspot-shell --cc-statusline (claude's hook)", "3 days", true),
     e("plugins/kimi/refused.tsv", Derived, "kimi balance (accounts)", "one row per account", true),

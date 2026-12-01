@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1208"  # a retry no path asks about is dropped five minutes after it came due, not after it was cancelled
+shell   = "0.7.1209"  # the state map knows switch_retry.tsv
 core    = "0.12.907"  # the countdown card reads its reason from the frame; the Japanese hint is spaced as the catalogue wants
 session = "0.11.526"  # the shell and core speak countdown frames
