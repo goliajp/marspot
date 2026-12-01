@@ -80,6 +80,18 @@ fn pick(panes: &[Pane], code: u16, sid: Option<u64>) -> Pick<'_> {
     coded().next().map_or(Pick::None, Pick::Reused)
 }
 
+/// Whether a `SendMessage` to `to` went to `asker`'s own pane, as the
+/// sending side resolves it now: a base name another pane shares is
+/// refused there, and one the asker's pane no longer has reaches
+/// another pane.
+pub(super) fn reaches(asker: &Asker, to: &str) -> bool {
+    let Some(code) = asker.pane.as_deref().and_then(reply::code_of) else { return false };
+    let entries = marspot_peer::peers::live_entries();
+    let panes = marspot_peer::panes::live(&entries);
+    let Ok(r) = marspot_peer::peers::resolve(&entries, &panes, to) else { return false };
+    panes.iter().any(|p| p.socket == r.socket && p.code == Some(code) && (p.sid.is_none() || asker.pane_sid.is_none() || p.sid == asker.pane_sid))
+}
+
 /// What the answering session is shown once the answer went to `label`.
 pub(super) fn delivered_text(label: &str, later: bool) -> String {
     let who = if later { format!("{label} 里现在的会话（提问的会话已经结束）") } else { label.to_string() };

@@ -364,7 +364,7 @@ impl Worker {
                 if method == "turn/completed" {
                     b.replies.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now());
                     if let Some(t) = &turn {
-                        owed = b.replies.completed(t);
+                        owed = b.replies.completed(t, super::reply_route::reaches);
                     }
                 }
                 b.active_turn = if method == "turn/started" { turn } else { None };

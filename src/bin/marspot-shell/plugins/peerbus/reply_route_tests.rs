@@ -122,7 +122,7 @@ fn turn(r: &mut Rig, id: &str, sent_to: Option<&str>) {
     let item = |i: &str| format!(r#"{{"threadId":"{T}","turnId":"t1","item":{i}}}"#);
     note(r, "item/completed", &item(&format!(r#"{{"type":"userMessage","id":"u","clientId":"{id}","content":[]}}"#)));
     if let Some(to) = sent_to {
-        let call = format!(r#"{{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","arguments":{{"to":"{to}","message":"port 7"}}}}"#);
+        let call = format!(r#"{{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","status":"completed","arguments":{{"to":"{to}","message":"port 7"}}}}"#);
         note(r, "item/completed", &item(&call));
     }
     note(r, "item/completed", &item(r#"{"type":"agentMessage","id":"m","text":"port 7","phase":"final_answer"}"#));
@@ -232,4 +232,40 @@ fn an_answer_whose_asker_s_code_went_to_another_pane_is_not_delivered() {
     assert_eq!(told.len(), 2, "{told:?}");
     assert!(told[1].contains("没送到") && told[1].contains("已经关闭") && told[1].contains("other#4751"), "{}", told[1]);
     assert!(!told[1].contains("已自动送到"), "{}", told[1]);
+}
+
+/// The agent sent to `asker`, which by the time the turn ends is not
+/// the asker's pane as the sending side resolves it: the answer is
+/// still owed and goes to the asker.
+fn bare_name_missed(others: impl Fn(&Asker) -> Vec<Pane>, asker_now: &str) {
+    let mut r = rig();
+    let dir = sessions(&r);
+    let a = Asker::start(&dir, &r.root, "a");
+    let other = Asker::start(&dir, &r.root, "other");
+    panes_table(&r.root, vec![a.pane("asker")]);
+    ask(&mut r, &a, "q7");
+    let mut table = vec![a.pane(asker_now)];
+    table.extend(others(&other));
+    panes_table(&r.root, table);
+    turn(&mut r, "q7", Some("asker"));
+    let body = a.received().expect("the asker gets the answer");
+    assert!(body.ends_with("port 7"), "{body}");
+    assert_eq!(other.received(), None, "the other pane gets no forwarded copy");
+    let told = inputs(&r);
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[1].contains("已自动送到 "), "{}", told[1]);
+}
+
+/// Two panes are called `asker`: a send to `asker` is refused as
+/// ambiguous, so it is not the answer.
+#[test]
+fn a_bare_name_two_panes_share_is_not_the_answer() {
+    bare_name_missed(|o| vec![Pane { code: Some(CODE + 1), sid: Some(PANE + 1), ..o.pane("asker") }], "asker");
+}
+
+/// The asker's pane is called `new` now and another pane `asker`: a
+/// send to `asker` reached that pane, not the asker.
+#[test]
+fn a_bare_name_another_pane_has_now_is_not_the_answer() {
+    bare_name_missed(|o| vec![Pane { code: Some(5000), sid: Some(PANE + 1), ..o.pane("asker") }], "new");
 }
