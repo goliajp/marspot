@@ -43,7 +43,8 @@ fn embed_two_helpers_end_with_their_results_and_a_parent_ends_its_helper() {
     let pid = sb.l3_pid(c);
     assert!(h.cmd(&format!("end {parent}")).starts_with("ok end"));
     let ended = h.wait_line(20, |l| l.contains(&format!("HelperEnded {{ h: HelperId({c}), why: ParentEnded")));
-    assert!(ended.contains("last_screen: \"") && ended.contains("Read the task in"), "the last screen shows the helper's terminal: {ended}");
+    // the launch line wraps at the terminal's width
+    assert!(ended.contains("last_screen: \"") && ended.replace("\\n", "").contains("Read the task in"), "the last screen shows the helper's terminal: {ended}");
     assert!(!support::alive(pid), "the helper's process ended with its parent");
     std::fs::remove_file(sb.hold()).unwrap();
 }

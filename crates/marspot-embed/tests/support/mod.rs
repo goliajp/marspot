@@ -139,6 +139,9 @@ pub fn kill9(pid: i32) {
 
 impl Drop for Sandbox {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("stand-in log:\n{}", std::fs::read_to_string(self.log()).unwrap_or_default());
+        }
         for pid in self.pids() {
             if alive(pid) {
                 kill9(pid);
