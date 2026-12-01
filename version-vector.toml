@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1164"  # profile badges and a notice for logins that need a person
+shell   = "0.7.1165"  # the login notice record is a registered state file
 core    = "0.12.895"  # account cards mark a login that needs a person
 session = "0.11.524"  # the submit-receipt key is linked into place whole
