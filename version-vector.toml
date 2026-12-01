@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1138"  # the madcawl host is a platform service and starts madcawl-content when it is installed
-core    = "0.12.869"  # restore: cwd only from the session's own shell; a taken-over session is told its pane size
+core    = "0.12.870"  # a web pane opens a lost page again and is claimed back across a core swap
 session = "0.11.520"  # a restored screen takes the PTY's size

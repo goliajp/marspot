@@ -114,6 +114,10 @@ impl View {
         self.dirty |= self.scroll.commit(css);
     }
 
+    pub(super) fn shown(&self) -> bool {
+        self.shown
+    }
+
     pub(super) fn set_shown(&mut self, on: bool, now: Instant) {
         self.shown = on;
         self.hidden_at = (!on).then_some(now);

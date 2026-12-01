@@ -78,4 +78,6 @@ pub enum Arg<'a> {
     WebVersion { side: &'a str, theirs: Option<(u32, u32)>, ours: (u32, u32) },
     /// A web pane that could not show its page, and why.
     WebFailed(&'a str),
+    /// A web pane whose page was lost and is opened again, and why.
+    WebLost(&'a str),
 }

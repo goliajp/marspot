@@ -1,0 +1,71 @@
+# binary	marspot-session
+# version	0.22.2
+# commit	dc5e7cb505b9941ce682633914c95102a86e87c5
+# file_bytes	1691504
+# budget	1835008
+# previous_budget	1835008
+# previous	0.19 1691232
+# checksum	sha256:f3f3f4d3e524515d7c49acb84cecbfca13c6c98b0ecf14ebc1d8ab5eebcfbabe
+module	bytes	previous	delta
+(__LINKEDIT: symbols, strings, signature)	282480	282208	+272
+std	205484	204932	+552
+core	170597	172110	-1513
+marspot_session::main	137992	137636	+356
+(__TEXT,__eh_frame)	101224	101032	+192
+marspot_term::terminal	81724	82172	-448
+(__TEXT,__const)	56968	56843	+125
+marspot_term::scrollback	50632	50632	+0
+(__TEXT,__gcc_except_tab)	39744	39640	+104
+marspot_term::grid	38904	38956	-52
+(unmapped: headers, padding)	34112	37457	-3345
+gimli	32904	32904	+0
+alloc	32004	31964	+40
+(__DATA_CONST,__const)	29688	29456	+232
+(__TEXT,__cstring)	19776	19679	+97
+core <- marspot_session	18648	15620	+3028
+marspot_session::pty_reader	17712	17712	+0
+marspot_term::async_writer	17228	17228	+0
+rustc_demangle	16936	16936	+0
+(__TEXT,__unwind_info)	16592	16560	+32
+crc32fast	16384	16384	+0
+marspot_session::local_session	15972	15988	-16
+miniz_oxide	15704	15704	+0
+marspot_term::(small)	14035	14035	+0
+std <- marspot_session	13400	12680	+720
+marspot_term::session_registry	13348	13408	-60
+marspot_term::bytelog	12836	12840	-4
+marspot_term::settings	12084	10076	+2008
+core <- marspot_term	10984	16572	-5588
+addr2line	10200	10200	+0
+marspot_session::watch	9248	9240	+8
+marspot_session::(small)	9124	9076	+48
+marspot_session::execv_swap	9124	8584	+540
+std <- marspot_term	9084	9804	-720
+(other small)	8932	7944	+988
+marspot_session::frames	7888	7888	+0
+marspot_term::grid_shm	7356	7356	+0
+marspot_term::exec_contract	6896	6796	+100
+marspot_session::owner_watch	6792	6776	+16
+marspot_term::logx	6784	6784	+0
+marspot_term::segment	6756	6756	+0
+marspot_term::frame_writer	5752	5752	+0
+alloc <- marspot_term	5300	5144	+156
+marspot_session::pane_ctl	5124	5124	+0
+marspot_session::line_discipline	4432	2464	+1968
+hashbrown <- marspot_term	3864	3864	+0
+marspot_session::session_end	3812	3820	-8
+object	3688	3688	+0
+marspot_session::keys	3456	3456	+0
+(__TEXT,__text)	3120	3120	+0
+marspot_term::osc8	2912	2948	-36
+alloc <- marspot_session	2860	2416	+444
+marspot_session::watch_text	2468	2468	+0
+marspot_term::parser	2468	2468	+0
+marspot_session::shadow	2408	2408	+0
+marspot_session::handoff	2360	2360	+0
+marspot_session::uds_server	2336	2300	+36
+marspot_session::control_writer	2304	2304	+0
+(__TEXT,__stub_helper)	2172	2172	+0
+(__TEXT,__stubs)	2148	2148	+0
+marspot_session::control_reader	2132	2132	+0
+marspot_term::shell_proto	2108	2108	+0

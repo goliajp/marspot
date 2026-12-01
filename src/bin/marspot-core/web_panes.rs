@@ -17,6 +17,9 @@ mod web_dev;
 mod web_entry;
 #[path = "web_input.rs"]
 mod web_input;
+#[path = "web_resume.rs"]
+mod web_resume;
+pub(super) use web_resume::resume;
 
 /// The dev seam opens its pane once per process.
 static DEV_OPENED: AtomicBool = AtomicBool::new(false);
@@ -37,8 +40,9 @@ impl CoreApp {
     /// window is laid out, open one web pane in it on that page.  For
     /// the sandbox only (see `web_pane::dev_url`).
     pub(super) fn dev_drive_web_pane(&mut self) {
+        self.open_resumed_web_panes();
         let Some(url) = marspot::web_pane::dev_url() else { return };
-        if DEV_OPENED.load(Ordering::Relaxed) || self.windows.is_empty() {
+        if DEV_OPENED.load(Ordering::Relaxed) || web_resume::any_resumed() || self.windows.is_empty() {
             return self.dev_web_script_play();
         }
         let laid_out = !win!(self, 0).panes.is_empty() && !win!(self, 0).layout.cells.is_empty();
@@ -77,19 +81,27 @@ impl CoreApp {
         }
         self.rebuild_layout(wi);
         let idx = win!(self, wi).panes.len() - 1;
+        self.open_web_at(wi, idx);
+        // a core taking over finds the pane in its slot
+        self.save_session_state();
+        true
+    }
+
+    /// Open the web pane at `idx` of window `wi` at the size the layout
+    /// gives it.
+    pub(super) fn open_web_at(&mut self, wi: usize, idx: usize) {
         let Some((_, _, pw, ph)) = page_rect(&win!(self, wi).layout, idx) else {
-            lx_warn!("web_pane.no_cell", "the layout gave the web pane no cell", session = id);
-            return true;
+            return lx_warn!("web_pane.no_cell", "the layout gave the web pane no cell", index = idx);
         };
         let scale = (marspot::layout::density() * 100.0).round() as u32;
         let socket = marspot_term::paths::state_root().join(marspot::web_pane::HOST_SOCKET);
         let device = self.renderer.device().retain();
-        lx_event!("WEB_PANE_OPEN", "opening a web pane", session = id, url = &url, width_px = pw, height_px = ph, scale = scale);
         if let PaneBackend::Web(web) = win!(self, wi).panes[idx].session_mut() {
+            let (id, url) = (web.id(), web.url().to_owned());
+            lx_event!("WEB_PANE_OPEN", "opening a web pane", session = id, url = &url, width_px = pw, height_px = ph, scale = scale);
             web.open(socket, Opening { url, px: (pw, ph), scale }, device);
         }
         win!(self, wi).needs_render = true;
-        true
     }
 
     /// The compositor thread published something for web pane `id`.

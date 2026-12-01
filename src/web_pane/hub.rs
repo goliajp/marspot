@@ -16,7 +16,9 @@ use objc2_metal::MTLDevice;
 use super::gpu::Device;
 use super::link::{drain, End};
 use super::link_input::pipe;
+use super::registry;
 use super::task::{Gpu, Open, Task};
+
 use super::{Note, Shared};
 
 /// Web panes the thread serves at most, the session cap.
@@ -55,6 +57,14 @@ pub(super) fn add(a: Arrival, device: &Device) -> Result<(), String> {
     Ok(())
 }
 
+/// Wake the thread, when it runs, to write the record down.
+pub(super) fn poke() {
+    if let Some(Ok(hub)) = HUB.get() {
+        // SAFETY: one byte from a live buffer to our own pipe, which does not block
+        unsafe { libc::write(hub.wake.as_raw_fd(), [1u8].as_ptr().cast(), 1) };
+    }
+}
+
 fn start(device: Device) -> Result<Hub, String> {
     let (read, write) = pipe().ok_or("no wake pipe")?;
     let queue = device.newCommandQueue().ok_or("Metal made no command queue")?;
@@ -86,7 +96,8 @@ fn run(wake: OwnedFd, gpu: Gpu, arrivals: &Mutex<Vec<Arrival>>) {
         fds.clear();
         fds.push(pollfd(wake.as_raw_fd()));
         fds.extend(tasks.iter().flat_map(|t| t.fds().map(pollfd)));
-        wait(&mut fds, tasks.iter().filter_map(Task::deadline).min());
+        let due = tasks.iter().filter_map(Task::deadline).chain(registry::due()).min();
+        wait(&mut fds, due);
         if fds[0].revents != 0 {
             let _ = drain(wake.as_raw_fd());
         }
@@ -103,6 +114,7 @@ fn run(wake: OwnedFd, gpu: Gpu, arrivals: &Mutex<Vec<Arrival>>) {
                 }
             }
         });
+        registry::flush_due(now);
     }
 }
 
