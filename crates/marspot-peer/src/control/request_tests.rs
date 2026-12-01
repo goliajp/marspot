@@ -117,6 +117,7 @@ fn pane_control_every_request_round_trips() {
         }),
         Op::AccountPick(AccountPickArgs { agent: "claude".into(), model: "claude-fable-5-2".into(), stop_at: Some(90), batch: Some("exp 1".into()), ppid: Some(77) }),
         Op::AccountPick(AccountPickArgs { agent: "codex".into(), model: "gpt-5.5".into(), stop_at: None, batch: None, ppid: None }),
+        Op::AccountDone { run: (1 << 52) + 7 },
     ];
     for op in reqs {
         let r = Request { op, caller_thread: Some("th".into()) };

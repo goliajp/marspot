@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use crate::plugins::allocation::allowance::{self, Ask, Around, Fit, Out};
 use crate::plugins::allocation::helper::Scene;
 use crate::plugins::allocation::{Class, KAPPA_FABLE, Load, RHO0};
-use crate::plugins::claudecode::quota::helper_pick::{Accounts, recovers_at};
+use crate::plugins::claudecode::quota::helper_pick::{Accounts, Placed, recovers_at};
 use crate::plugins::claudecode::seen::Resets;
 use crate::plugins::handoff::Agent;
 
@@ -34,13 +34,16 @@ pub(in crate::plugins) struct Want {
     pub named: bool,
     /// The directory it will work in, for the record of where it went.
     pub cwd: Option<String>,
+    /// A batch command's id: counted where it goes for `hours` only,
+    /// until it says it ended, rather than as a pane.
+    pub run: Option<u64>,
 }
 
 impl Want {
     /// `hours` of work on a model the caller `named` or one filled in
     /// for it; no stop, no batch.
     pub fn new(hours: f64, named: bool) -> Want {
-        Want { hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None }
+        Want { hours, stop_at: None, prefer: None, claimable: Vec::new(), named, cwd: None, run: None }
     }
 }
 
@@ -66,30 +69,34 @@ fn kappa_of(agent: Agent, model: Option<&str>) -> f64 {
     if agent == Agent::Claude && crate::plugins::claudecode::quota::helper_pick::claude_class(model) == Class::Restricted { KAPPA_FABLE } else { 1.0 }
 }
 
-/// What else uses account `n`: the panes `scene` shows there, and the
-/// helpers `placed` there that it does not show yet.
-fn around(n: u8, accounts: &Accounts, scene: &Scene, placed: &[(u8, Class, u32)], model: Option<&str>, now: i64) -> Around {
+/// What else uses account `n`: the panes `scene` shows there, the
+/// helpers `placed` there that it does not show yet, as panes, and the
+/// runs `placed` there, each held for its own length.
+fn around(n: u8, accounts: &Accounts, scene: &Scene, placed: &Placed, model: Option<&str>, now: i64) -> Around {
     let hours = |at: i64| ((at - now) as f64 / 3600.0).max(0.0);
     let mut a = match scene.accounts.iter().position(|q| q.id == n) {
-        Some(i) => Around { load: scene.loads.get(i).copied().unwrap_or_default(), week_h: scene.accounts[i].t, cap_h: scene.accounts[i].tf },
+        Some(i) => Around { load: scene.loads.get(i).copied().unwrap_or_default(), week_h: scene.accounts[i].t, cap_h: scene.accounts[i].tf, held: Load::default() },
         None => {
             let room = accounts.rooms.iter().find(|(h, _)| *h == n).map(|(_, r)| r);
             let week_h = room.map_or(0.0, |r| hours(r.reset_7d().min(now + 7 * 86_400)));
             let none = Resets::default();
             let resets = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
             let cap = model.and_then(|m| resets.models.iter().find(|(l, _)| crate::plugins::allocation::room::same_model(m, l))).map(|(_, at)| *at);
-            Around { load: Load::default(), week_h, cap_h: cap.filter(|at| *at > now).map_or(week_h, hours) }
+            Around { load: Load::default(), week_h, cap_h: cap.filter(|at| *at > now).map_or(week_h, hours), held: Load::default() }
         }
     };
-    for (_, class, k) in placed.iter().filter(|(id, _, _)| *id == n) {
+    for (_, class, k) in placed.helper_counts().iter().filter(|(id, _, _)| *id == n) {
         a.load.add(*class, RHO0 * f64::from(*k));
+    }
+    for r in placed.runs().iter().filter(|r| r.account == n) {
+        a.held.add(r.class, RHO0 * r.hours);
     }
     a
 }
 
 /// Judge every account of `homes` for work on `model` at `rate`.
 #[allow(clippy::too_many_arguments)] // one judgment, each input a separate reading
-pub(super) fn judge(agent: Agent, homes: &[(u8, PathBuf)], accounts: &Accounts, scene: &Scene, model: Option<&str>, rate: f64, placed: &[(u8, Class, u32)], want: &Want, now: i64) -> Gate {
+pub(super) fn judge(agent: Agent, homes: &[(u8, PathBuf)], accounts: &Accounts, scene: &Scene, model: Option<&str>, rate: f64, placed: &Placed, want: &Want, now: i64) -> Gate {
     let ask = Ask { model, kappa: kappa_of(agent, model), rate, hours: want.hours, stop_at: want.stop_at };
     let (mut fits, mut outs) = (Vec::new(), Vec::new());
     for (n, room) in accounts.rooms.iter().filter(|(n, _)| homes.iter().any(|(h, _)| h == n)) {
@@ -199,3 +206,7 @@ pub(in crate::plugins) fn reading_now(agent: Agent, n: u8, model: &str) -> Optio
 #[cfg(test)]
 #[path = "for_helpers_gate_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "for_helpers_runs_tests.rs"]
+mod runs_tests;

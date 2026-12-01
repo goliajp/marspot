@@ -96,3 +96,20 @@ fn allowance_stop_defaults_to_what_the_panes_need() {
     let out = Out::AtStop { reading: 0.85, stop_at: 0.8 }.why("claude-fable-5-2");
     assert_eq!(out, "claude-fable-5-2 is at 85%, its stop is 80%");
 }
+
+/// Work of a known length held on an account reserves what it uses in
+/// all, however far off the window's renewal is; a pane's load there
+/// reserves its use until then.
+#[test]
+fn allowance_held_work_reserves_its_own_length_not_the_window() {
+    let load = Load { restricted: 0.0, plain: 0.0067 };
+    let as_pane = Around { load, week_h: 39.0, cap_h: 39.0, ..Around::default() };
+    assert!(near(default_stop(&as_pane, false, 1.0), 1.0 - 0.0067 * 39.0), "{}", default_stop(&as_pane, false, 1.0));
+    let held = Around { held: Load { restricted: 0.0, plain: 0.0067 * 0.5 }, week_h: 39.0, cap_h: 39.0, ..Around::default() };
+    assert!(near(default_stop(&held, false, 1.0), STOP_MOST), "{}", default_stop(&held, false, 1.0));
+    let r = room(0.91, None, "allowed", 60);
+    let ask = Ask { model: None, kappa: 1.0, rate: 0.0067, hours: 0.5, stop_at: None };
+    assert!(matches!(judge(&r, &as_pane, &ask, NOW), Err(Out::AtStop { .. })));
+    let fit = judge(&r, &held, &ask, NOW).unwrap();
+    assert!(near(fit.spare, (0.95 - 0.91) - 0.0067 * 0.5 - 0.0067 * 0.5), "{fit:?}");
+}

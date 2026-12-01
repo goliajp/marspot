@@ -53,7 +53,7 @@ pub fn print(op: &Op, v: &Value) {
         Op::Name { .. } => println!("{} is now {} (id {})", s(v, "was"), s(v, "name"), n(v, "id")),
         Op::HelperStart(_) | Op::HelperList { .. } | Op::HelperStop(_) => super::cli_helper::print(op, v),
         Op::ProcStop(_) => super::cli_proc::print(v),
-        Op::ResetClaim(_) | Op::ResetStatus | Op::AccountPick(_) => println!("{}", v.to_json()),
+        Op::ResetClaim(_) | Op::ResetStatus | Op::AccountPick(_) | Op::AccountDone { .. } => println!("{}", v.to_json()),
     }
 }
 

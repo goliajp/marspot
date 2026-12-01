@@ -57,9 +57,9 @@ pub(in crate::plugins) fn placed<R>(pool: Pool, f: impl FnOnce(&mut Placed) -> R
     let (out, changed) = PLACED.update(|all| {
         let p = &mut all[pool as usize];
         p.set_foreign(foreign);
-        let before = p.entries().to_vec();
+        let before = p.leased();
         let out = f(p);
-        (out, p.entries() != before.as_slice())
+        (out, p.leased() != before)
     });
     if changed {
         leases::mirror(pool);

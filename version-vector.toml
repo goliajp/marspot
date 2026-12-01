@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1151"  # the shell reads a dev input file only in a sandbox
+shell   = "0.7.1152"  # a batch run holds its account for its own length and stops counting when it ends
 core    = "0.12.888"  # marspot-term lists the accounts directory and control socket as ambient
 session = "0.11.523"  # the shared accounts directory and a host's control socket cross its execs

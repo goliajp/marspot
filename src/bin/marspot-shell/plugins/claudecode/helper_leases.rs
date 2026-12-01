@@ -72,7 +72,7 @@ pub(super) fn known_missing() -> bool {
 
 /// The app's own entries in the tally of `pool`, as they are now.
 fn tally(pool: Pool) -> Vec<writer::Entry> {
-    super::PLACED.get().map(|all| all[pool as usize].entries().to_vec()).unwrap_or_default()
+    super::PLACED.get().map(|all| all[pool as usize].leased()).unwrap_or_default()
 }
 
 #[cfg(not(test))]

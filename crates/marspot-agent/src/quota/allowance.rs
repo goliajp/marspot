@@ -54,6 +54,11 @@ pub struct Around {
     pub week_h: f64,
     /// Hours until the model's cap renews.
     pub cap_h: f64,
+    /// What work of a known length already placed there and not in the
+    /// readings yet will use in all, week points by class: a batch
+    /// command holds what it uses while it runs, not a pane's share
+    /// until the window renews.
+    pub held: Load,
 }
 
 /// An account that can take the work.
@@ -141,10 +146,11 @@ pub fn fresh_reading(room: &Room, model: Option<&str>, kappa: f64, now: i64) -> 
 }
 
 /// The stop that leaves the panes of `around` what they use until the
-/// binding window renews, between [`STOP_LEAST`] and [`STOP_MOST`]; the
-/// highest where no pane uses the account.
+/// binding window renews, and the work held there what it holds,
+/// between [`STOP_LEAST`] and [`STOP_MOST`]; the highest where nothing
+/// uses the account.
 pub fn default_stop(around: &Around, capped: bool, full: f64) -> f64 {
-    let reserve = if capped { around.load.restricted * around.cap_h } else { around.load.total() * around.week_h };
+    let reserve = if capped { around.load.restricted * around.cap_h + around.held.restricted } else { around.load.total() * around.week_h + around.held.total() };
     (1.0 - reserve / full).clamp(STOP_LEAST, STOP_MOST)
 }
 
@@ -167,14 +173,14 @@ pub fn judge(room: &Room, around: &Around, ask: &Ask, now: i64) -> Result<Fit, O
         return Err(Out::AtStop { reading, stop_at });
     }
     let h = ask.hours;
-    let week_after = left_week(room) - around.load.total() * h;
+    let week_after = left_week(room) - around.load.total() * h - around.held.total();
     let after = match cap_of(room, ask.model) {
-        Some(Some(cap)) => (ask.kappa * (1.0 - cap) - around.load.restricted * h).min(week_after),
+        Some(Some(cap)) => (ask.kappa * (1.0 - cap) - around.load.restricted * h - around.held.restricted).min(week_after),
         _ => week_after,
     };
-    // the work stops at its stop, which the panes there move it toward too
-    let theirs = if capped { around.load.restricted } else { around.load.total() };
-    let room_to_stop = full * (stop_at - reading) - theirs * h;
+    // the work stops at its stop, which the panes and the held work there move it toward too
+    let (theirs, held) = if capped { (around.load.restricted, around.held.restricted) } else { (around.load.total(), around.held.total()) };
+    let room_to_stop = full * (stop_at - reading) - theirs * h - held;
     let need = ask.rate * h;
     let spare = after.min(room_to_stop) - need;
     if spare < 0.0 {

@@ -24,15 +24,23 @@ impl Sandbox {
 
     /// Answer the next request with `answer`; the request line comes back.
     fn answer(&self, answer: &'static str) -> mpsc::Receiver<String> {
+        self.answers(vec![answer.to_string()])
+    }
+
+    /// Answer the next requests with `answers`, one connection each; the
+    /// request lines come back in order.
+    fn answers(&self, answers: Vec<String>) -> mpsc::Receiver<String> {
         let listener = UnixListener::bind(self.dir.join("control.sock")).unwrap();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
-            let (mut s, _) = listener.accept().unwrap();
-            let mut line = String::new();
-            BufReader::new(s.try_clone().unwrap()).read_line(&mut line).unwrap();
-            tx.send(line).unwrap();
-            s.write_all(answer.as_bytes()).unwrap();
-            s.write_all(b"\n").unwrap();
+            for answer in answers {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                BufReader::new(s.try_clone().unwrap()).read_line(&mut line).unwrap();
+                tx.send(line).unwrap();
+                s.write_all(answer.as_bytes()).unwrap();
+                s.write_all(b"\n").unwrap();
+            }
         });
         rx
     }
@@ -115,4 +123,49 @@ fn run_refuses_a_line_it_cannot_send_before_asking() {
     ] {
         assert_eq!(sb.run(args).status.code(), Some(2), "{args:?}");
     }
+}
+
+const PICKED_RUN: &str = r#"{"ok":true,"result":{"profile":5,"run":4242,"dir":"/h/.claude-profile-5","unset":"CLAUDE_CONFIG_DIR","env":[{"name":"CLAUDE_CONFIG_DIR","value":"/h/.claude-profile-5"}],"week_used":91}}"#;
+const CLEARED: &str = r#"{"ok":true,"result":{"cleared":true}}"#;
+
+/// An app that counts the run until it ends is told when the command
+/// has ended, after its last output, and the run still exits with the
+/// command's status.
+#[test]
+fn run_tells_the_app_when_the_command_ended() {
+    let sb = Sandbox::new();
+    let asked = sb.answers(vec![PICKED_RUN.into(), CLEARED.into()]);
+    let marker = sb.dir.join("ended");
+    let cmd = format!("echo \"$CLAUDE_CONFIG_DIR\"; touch {}; exit 9", marker.display());
+    let out = sb.run(&["--agent", "claude", "--model", "opus", "--quiet", "--", "sh", "-c", &cmd]);
+    assert_eq!(out.status.code(), Some(9), "{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "/h/.claude-profile-5");
+    assert!(asked.recv().unwrap().contains(r#""op":"account.pick""#));
+    let done = asked.recv_timeout(std::time::Duration::from_secs(5)).expect("account.done was sent");
+    assert!(done.contains(r#""op":"account.done""#) && done.contains(r#""run":4242"#), "{done}");
+    assert!(marker.exists(), "the command ran to its end");
+}
+
+/// An older app that does not know `account.done` refuses it; the run
+/// ends with the command's status all the same, saying nothing of it.
+#[test]
+fn run_ends_as_the_command_did_when_the_app_refuses_the_report() {
+    let sb = Sandbox::new();
+    let _asked = sb.answers(vec![PICKED_RUN.into(), r#"{"ok":false,"error":"bad_request","message":"unknown op `account.done`"}"#.into()]);
+    let out = sb.run(&["--agent", "claude", "--model", "opus", "--quiet", "--", "sh", "-c", "exit 4"]);
+    assert_eq!(out.status.code(), Some(4));
+    assert_eq!(String::from_utf8_lossy(&out.stderr), "");
+}
+
+/// A command ended by a signal ends the run by the same signal, after
+/// the app was told.
+#[test]
+fn run_ends_by_the_commands_signal() {
+    use std::os::unix::process::ExitStatusExt;
+    let sb = Sandbox::new();
+    let asked = sb.answers(vec![PICKED_RUN.into(), CLEARED.into()]);
+    let out = sb.run(&["--agent", "claude", "--model", "opus", "--quiet", "--", "sh", "-c", "kill -TERM $$"]);
+    assert_eq!(out.status.signal(), Some(15), "{:?}", out.status);
+    asked.recv().unwrap();
+    assert!(asked.recv_timeout(std::time::Duration::from_secs(5)).unwrap().contains(r#""run":4242"#));
 }
