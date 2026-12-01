@@ -121,6 +121,7 @@ unsafe extern "C" {
     pub fn getpid() -> pid_t;
     pub fn getppid() -> pid_t;
     pub fn getuid() -> uid_t;
+    pub fn geteuid() -> uid_t;
     pub fn kill(pid: pid_t, sig: c_int) -> c_int;
     pub fn killpg(pgrp: pid_t, sig: c_int) -> c_int;
     pub fn waitpid(pid: pid_t, status: *mut c_int, options: c_int) -> pid_t;

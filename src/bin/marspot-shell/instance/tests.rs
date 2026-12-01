@@ -74,6 +74,19 @@ fn helper_process() {
         "carry-identity" => carry(&path, ExecKind::ShellIdentity),
         "carried" => carried(&path),
         "claim" => claim_then_serve(&path),
+        // hold the lock with no front socket, as a shell on its way
+        // out does, then go
+        "hold-then-leave" => {
+            let Claim::Ours(_file) = claim(&path).unwrap() else { panic!("not free") };
+            println!("holding={}", std::process::id());
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        // start as a launch of the app does
+        "launch" => {
+            hold_or_exit();
+            println!("launched={}", std::process::id());
+            std::thread::sleep(Duration::from_secs(60));
+        }
         "after-exec" => {
             let Claim::Ours(_file) = claim(&path).unwrap() else { panic!("lost it across exec") };
             println!("held-again={}", std::process::id());
@@ -177,6 +190,61 @@ fn a_launch_right_after_the_claim_is_queued_not_refused() {
     holder.kill().unwrap();
     holder.wait().unwrap();
     assert_eq!(woken.as_deref(), Some("woken=1"));
+}
+
+/// A launch connects the moment it reads the holder's pid out of the
+/// lock file, as a launch racing a shell a session just started does:
+/// the socket must already be bound then, never bound a moment after
+/// the pid is written.
+#[test]
+fn a_launch_that_reads_the_holders_pid_finds_the_socket_bound() {
+    use std::os::unix::fs::FileExt;
+    for round in 0..30 {
+        let path = scratch(&format!("named-{round}"));
+        drop(std::os::unix::net::UnixListener::bind(front_path(&path)).unwrap());
+        let lock = File::options().read(true).write(true).create(true).truncate(false).open(&path).unwrap();
+        let mut holder = helper("claim", &path);
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut buf = [0u8; 16];
+        let named = loop {
+            let n = lock.read_at(&mut buf, 0).unwrap();
+            if std::str::from_utf8(&buf[..n]).ok().and_then(|t| t.trim().parse::<u32>().ok()) == Some(holder.id()) {
+                break true;
+            }
+            if std::time::Instant::now() >= deadline {
+                break false;
+            }
+        };
+        let asked = marspot_term::uds_path::connect(front_path(&path));
+        holder.kill().unwrap();
+        holder.wait().unwrap();
+        assert!(named, "round {round}: the holder never named itself");
+        assert!(asked.is_ok(), "round {round}: the pid was readable before the socket was bound: {asked:?}");
+    }
+}
+
+/// A launch that finds the lock held by a shell on its way out, its
+/// front socket already gone, waits for the lock and becomes the app
+/// instead of exiting with its request lost.
+#[test]
+fn a_launch_while_the_shell_leaves_takes_the_lock_when_it_goes() {
+    let path = scratch("leaving");
+    let mut holder = helper("hold-then-leave", &path);
+    said(&mut holder, "holding=");
+    let mut launch = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "instance::tests::helper_process", "--nocapture"])
+        .env("MARSPOT_LOCK_ROLE", "launch")
+        .env("MARSPOT_LOCK_PATH", &path)
+        .env("MARSPOT_STATE_DIR", path.parent().unwrap())
+        .env_remove(marspot_term::owner::HEIR_ENV)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let launched = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| said(&mut launch, "launched=")));
+    holder.wait().unwrap();
+    let _ = launch.kill();
+    launch.wait().unwrap();
+    assert_eq!(launched.ok(), Some(launch.id()), "the launch stood aside for a shell that was leaving");
 }
 
 #[test]

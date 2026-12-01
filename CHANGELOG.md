@@ -37,10 +37,10 @@ Per-layer version numbers live in `version-vector.toml`.
   account had room left, for example the only account with Fable left,
   the pane stayed on the refusing account and did nothing, for half an
   hour or more.
-- Opening Marspot while it is restarting or updating itself now brings
-  up its window. For about a tenth of a second after the new Marspot
-  started, a click on its icon could be lost, and Marspot then ran
-  without a window until it was opened again.
+- Opening Marspot while it is restarting or updating itself, or right
+  after quitting it, now brings up its window. A click on its icon in
+  that moment could be lost, and Marspot then ran without a window until
+  it was opened again.
 - Marspot's record of what agents did through pane control (the
   pane.audit log) no longer loses its latest lines. On a busy machine a
   read of the log could miss them, and lines held for merging were lost

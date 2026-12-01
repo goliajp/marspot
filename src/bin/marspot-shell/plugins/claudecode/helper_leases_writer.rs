@@ -7,10 +7,13 @@
 //! moment.  So a helper start, which holds the lock from its choice to
 //! its own write, is never undone by an older tally written after it,
 //! and nothing it placed waits outside the lock for this thread.  The
-//! thread sleeps on a condition variable while nothing is pending, and
-//! after a lock it could not get, until the next change.
+//! thread sleeps on a condition variable while nothing is pending, with
+//! no timer; after a lock it could not get it tries again at the next
+//! change or after `RETRY`, whichever comes first, so what is pending
+//! reaches the disk even when nothing changes again.
 
 use std::sync::{Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use marspot_accounts::{Agent, FileLock, Lease, facts, lease};
 
@@ -19,6 +22,10 @@ use crate::plugins::allocation::Class;
 
 /// Moves waiting at most; a burst past it keeps the newest.
 const MOVES_CAP: usize = 64;
+
+/// After a pick lock it could not get, how long the thread waits for a
+/// change before trying again anyway.
+const RETRY: Duration = Duration::from_secs(5);
 
 /// A tally entry: account, class, when it was placed.
 pub(in crate::plugins) type Entry = (u8, Class, i64);
@@ -101,21 +108,36 @@ pub(in crate::plugins) fn refused(sid: u64, profile: u8, what: String, at: i64) 
     });
 }
 
-/// Wait until something is pending and, after a failed lock, until a
-/// change came after `seen`; then take the refusals.
-fn wait(seen: Option<u64>) -> (Vec<facts::Line>, u64) {
+/// Wait until something is pending and, after a failed lock (`retry`:
+/// the change count then and when to try again), until a change came
+/// after it or the time to try again; then take the refusals.
+fn wait(retry: Option<(u64, Instant)>) -> (Vec<facts::Line>, u64) {
     let mut p = pending();
-    while p.empty() || seen.is_some_and(|c| c == p.changes) {
-        p = WAKE.wait(p).unwrap_or_else(std::sync::PoisonError::into_inner);
+    loop {
+        let due = match retry {
+            Some((seen, at)) if !p.empty() && p.changes == seen => Some(at),
+            _ => None,
+        };
+        match due {
+            None if !p.empty() => break,
+            None => p = WAKE.wait(p).unwrap_or_else(std::sync::PoisonError::into_inner),
+            Some(at) => {
+                let left = at.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                p = WAKE.wait_timeout(p, left).unwrap_or_else(std::sync::PoisonError::into_inner).0;
+            }
+        }
     }
     (std::mem::take(&mut p.refusals), p.changes)
 }
 
 fn run() {
-    let mut seen = None;
+    let mut retry = None;
     loop {
-        let (refusals, changes) = wait(seen);
-        seen = None;
+        let (refusals, changes) = wait(retry);
+        retry = None;
         let Some(d) = super::dir() else {
             *pending() = Pending::default();
             continue;
@@ -139,9 +161,9 @@ fn run() {
         let lock = match lock {
             Ok(l) => l,
             Err(e) => {
-                // what is pending stays, and is written with the next change
+                // what is pending stays, for the next change or the retry
                 marspot::lx_warn!("accounts.lease_write_waits", &e.to_string());
-                seen = Some(changes);
+                retry = Some((changes, Instant::now() + RETRY));
                 continue;
             }
         };

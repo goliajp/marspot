@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1132"  # a name table row can lead to a socket that takes its session's messages first
+shell   = "0.7.1138"  # a name table row can lead to a socket that takes its session's messages first
 core    = "0.12.867"  # marspot-term lists the accounts directory and control socket as ambient
 session = "0.11.520"  # the shared accounts directory and a host's control socket cross its execs
