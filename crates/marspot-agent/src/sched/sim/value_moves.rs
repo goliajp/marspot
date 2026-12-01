@@ -1,0 +1,68 @@
+//! Moves made beside today's rule by a valuation: the one the shell
+//! runs (`level2::value`: J's own switch charge, the panes on the wrong
+//! kind of room) or v5 (`level2::v5`), carried out as the shell's main
+//! thread carries them out: one at a time, a resting pane that has not
+//! changed account within the dwell, the fleet's day not used up, told
+//! a minute ahead.  Valued at most once a minute, as the shell does.
+
+use super::super::obs;
+use super::super::state::State;
+use super::{Act, Driver, Kind};
+use crate::sched::drive::clock;
+use crate::sched::level2::value::{self, DWELL_H};
+use crate::sched::level2::v5;
+
+/// At most this often, seconds.
+const EVERY_S: i64 = 60;
+
+#[derive(Debug, Default)]
+pub struct Mover {
+    at: Option<i64>,
+    /// The move told and not yet made: pane, account.
+    pub told: Option<(u64, u8)>,
+}
+
+impl Driver {
+    /// The best move worth making that nothing holds back, noticed.
+    pub(super) fn value_moves(&mut self, st: &State, now: i64, rewrite: &impl Fn(usize) -> f64, acts: &mut Vec<Act>) {
+        // a told pane moved or gone before its minute was up
+        if self.mover.told.is_some_and(|(sid, _)| st.ix(sid).is_none_or(|k| st.panes[k].notice.is_none())) {
+            self.mover.told = None;
+        }
+        if self.mover.told.is_some() || self.mover.at.is_some_and(|at| now - at < EVERY_S) {
+            return;
+        }
+        let day = st.day_moves.iter().filter(|at| clock::within(now, **at, clock::DAY_S)).count();
+        if day >= self.limits.fleet_per_day {
+            return;
+        }
+        let free = |sid: u64| {
+            let Some(k) = st.ix(sid) else { return false };
+            let p = &st.panes[k];
+            let changed = p.left.is_some_and(|(_, at)| ((now - at) as f64) < DWELL_H * 3600.0);
+            p.alive && p.resting && p.turn.is_none() && !p.blocked && p.notice.is_none() && !p.helper && !changed && !acts.iter().any(|a| matches!(a, Act::Move(m, ..) if *m == k))
+        };
+        let Some(b) = obs::built(st, &mut self.seen, now, &self.limits, &self.planner.standing, rewrite) else { return };
+        let input = obs::input(&b, self.limits);
+        if !input.panes.iter().any(|p| free(p.sid)) {
+            return;
+        }
+        self.mover.at = Some(now);
+        let best = match self.kind {
+            Kind::V5 => {
+                // a helper is counted where it runs and never moved
+                let m = v5::moves(&input, &[], |i| free(input.panes[i].sid));
+                m.into_iter().find(|m| m.worth()).map(|m| (m.sid, m.to, m.line()))
+            }
+            _ => {
+                let all = value::best(&input, &value::flagged(&input));
+                all.into_iter().find(|v| v.value > 0.0 && free(v.sid)).map(|v| (v.sid, v.to, v.line()))
+            }
+        };
+        let Some((sid, to, line)) = best else { return };
+        let Some(k) = st.ix(sid) else { return };
+        self.log.push((now, "sim.value", line));
+        self.mover.told = Some((sid, to));
+        acts.push(Act::Notice(k, to));
+    }
+}

@@ -201,7 +201,13 @@ fn sim_worlds_change_what_they_say() {
     };
     let (base, short, slack) = (pts(&lines("base")), pts(&lines("short")), pts(&lines("slack")));
     assert!(short > base * 1.2 && slack < base * 0.8, "{short} {base} {slack}");
-    assert_eq!(WORLDS.len(), 9);
+    assert_eq!(WORLDS.len(), 10);
+    // twins: the two accounts start alike and renew together
+    let (twins, base_lines) = (lines("twins"), lines("base"));
+    let start: Vec<(&str, &str, &str)> = records(&twins).iter().filter(|r| r.kind == "read").map(|r| (r.get("week").unwrap(), r.get("fable").unwrap(), r.get("week_renews").unwrap())).collect();
+    assert!(start.len() == 2 && start[0] == start[1], "{start:?}");
+    let base: Vec<(&str, &str, &str)> = records(&base_lines).iter().filter(|r| r.kind == "read").map(|r| (r.get("week").unwrap(), r.get("fable").unwrap(), r.get("week_renews").unwrap())).collect();
+    assert!(base.len() == 2 && base[0] != base[1], "{base:?}");
     assert_eq!((world("bias*3").unwrap().view.bias, world("bias/3").unwrap().view.bias), (3.0, 1.0 / 3.0));
 }
 

@@ -72,7 +72,12 @@ fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: 
 /// Each account's first renewal times and reading at the start, and its
 /// renewals after, a week apart.
 fn accounts(fit: &Fit, run: &mut Run<'_>) {
-    for a in &fit.accounts {
+    let mut all = fit.accounts.clone();
+    let windowed: Vec<usize> = (0..all.len()).filter(|k| all[*k].fable.is_some()).collect();
+    if let (true, [a, b, ..]) = (run.load.twins, windowed.as_slice()) {
+        all[*b] = super::fit::Account { acct: all[*b].acct.clone(), ..all[*a].clone() };
+    }
+    for a in &all {
         let first = |r: i64| r - (r - run.start).div_euclid(WEEK) * WEEK;
         let (w, f) = (first(a.week_renews), first(a.fable_renews));
         let o = Out::new(run.start, "acct").kv("agent", &a.agent).kv("acct", &a.acct);

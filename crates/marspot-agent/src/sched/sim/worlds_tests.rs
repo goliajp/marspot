@@ -151,3 +151,15 @@ fn sched_sim_small_world_credits_move_off_a_spent_week_and_pays_almost_nothing()
         assert!(o.sum.credits < 0.001, "at most one reading's use paid: {:?}", o.sum);
     }
 }
+
+#[test]
+fn sched_sim_v5_moves_other_work_off_room_fable_needs() {
+    // two accounts renewing together, Fable short: one past the 50% split
+    // holds two Fable panes and an other-model pane, the other has room
+    // only other models can use
+    let s = world(&[(1, 0.3, 0.5, 150), (2, 0.8, 0.5, 150)], &[(1, true, [0.006, 0.0], false), (1, true, [0.006, 0.0], false), (1, false, [0.0, 0.004], false)], 24);
+    let o = go(&s, Kind::V5);
+    assert!(switched_to(&o).contains(&(3, 2)), "{:?}", o.log.iter().filter(|l| l.1.starts_with("sim.")).collect::<Vec<_>>());
+    assert!(o.log.iter().any(|l| l.1 == "sim.value"));
+    assert_eq!(go(&s, Kind::V5).digest, o.digest);
+}

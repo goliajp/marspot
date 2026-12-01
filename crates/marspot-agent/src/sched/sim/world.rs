@@ -30,6 +30,9 @@ pub struct Load {
     pub new_project_day: Option<u32>,
     /// Weekly growth of all use, `g`; `None` keeps the fit's.
     pub growth: Option<f64>,
+    /// The second windowed account starts as the first does and renews
+    /// with it: two accounts worth the same, read with their own errors.
+    pub twins: bool,
 }
 
 /// What the planner is shown: every pane speed times `bias`.
@@ -55,10 +58,10 @@ pub struct World {
     pub loss: Option<Loss>,
 }
 
-const LOAD: Load = Load { use_scale: 1.0, fable_scale: 1.0, phi: None, new_project_day: None, growth: None };
+const LOAD: Load = Load { use_scale: 1.0, fable_scale: 1.0, phi: None, new_project_day: None, growth: None, twins: false };
 const BASE: World = World { name: "base", source: Source::Generated, load: LOAD, view: View { bias: 1.0 }, loss: None };
 
-pub const WORLDS: [World; 9] = [
+pub const WORLDS: [World; 10] = [
     BASE,
     World { name: "short", load: Load { use_scale: 1.5, ..LOAD }, ..BASE },
     World { name: "slack", load: Load { use_scale: 0.5, ..LOAD }, ..BASE },
@@ -67,6 +70,7 @@ pub const WORLDS: [World; 9] = [
     World { name: "newproj", load: Load { new_project_day: Some(2), ..LOAD }, ..BASE },
     World { name: "bias*3", view: View { bias: 3.0 }, ..BASE },
     World { name: "bias/3", view: View { bias: 1.0 / 3.0 }, ..BASE },
+    World { name: "twins", load: Load { twins: true, ..LOAD }, ..BASE },
     World { name: "old", source: Source::OldLoop, ..BASE },
 ];
 

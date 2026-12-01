@@ -1,9 +1,9 @@
 //! `sched-sim run`: one policy against one world or trace for one seed,
 //! printed as each counted week's J terms, their sum and the digest.
 //!
-//! `sched-sim run --policy today|planner (--world <name> [--fit <trace>] |
+//! `sched-sim run --policy today|planner|value|v5 (--world <name> [--fit <trace>] |
 //! --trace <file>…) [--seed <n>] [--weeks <n>] [--warmup <n>]
-//! [--profile steady|balanced|full] [--past-day <points>] [--dense]`
+//! [--profile steady|balanced|full] [--past-day <points>] [--dense] [--moves] [--measured]`
 //!
 //! `--past-day`: the planner charges each switch past the fleet's day
 //! this many points instead of never planning one (`Limits::past_day`).
@@ -29,16 +29,23 @@ pub struct Args {
     pub warmup: Option<usize>,
     pub profile: Profile,
     pub dense: bool,
+    /// Print each move a valuation made (`sim.value` lines).
+    pub moves: bool,
+    /// Price the run's switches and refusals at their measured costs
+    /// alone (`Params::MEASURED`), not at the profile's charges.
+    pub measured: bool,
     /// Points a switch past the fleet's day is charged; 0: none is made.
     pub past_day: f64,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
-    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false, past_day: 0.0 };
+    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false, moves: false, measured: false, past_day: 0.0 };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        if flag == "--dense" {
-            a.dense = true;
+        if flag == "--dense" || flag == "--moves" || flag == "--measured" {
+            a.dense |= flag == "--dense";
+            a.moves |= flag == "--moves";
+            a.measured |= flag == "--measured";
             continue;
         }
         let v = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -102,7 +109,7 @@ pub fn run(a: &Args) -> Result<String, String> {
         Some(def) => Config::of_world(&script, a.policy, def, a.seed),
         None => Config::new(&script, a.policy, name, a.seed),
     };
-    cfg.params = Params::of(a.profile);
+    cfg.params = if a.measured { Params::MEASURED } else { Params::of(a.profile) };
     cfg.limits = Limits { past_day: a.past_day / 100.0, ..Limits::of(a.profile) };
     cfg.warmup = warmup;
     cfg.dense = a.dense;
@@ -110,7 +117,7 @@ pub fn run(a: &Args) -> Result<String, String> {
     let t0 = Instant::now();
     let o = sim::run(&cfg);
     let secs = t0.elapsed().as_secs_f64();
-    let mut s = format!("policy={} world={name} seed={} weeks={} counted={} profile={} past_day={}\n", a.policy.name(), a.seed, script.end as f64 / 604_800.0, o.weeks.len(), a.profile.word(), a.past_day);
+    let mut s = format!("policy={} world={name} seed={} weeks={} counted={} profile={} past_day={} measured={}\n", a.policy.name(), a.seed, script.end as f64 / 604_800.0, o.weeks.len(), a.profile.word(), a.past_day, a.measured);
     s.push_str("week\tlapse_w\tlapse_f\tlapse_w_chg\tlapse_f_chg\tunmet\tunmet_att\trefusals\trefusal_pts\tswitches\tswitch_pts\tcredits_pts\ttotal_pts\tused_pts\tpanes\n");
     for (k, w) in o.weeks.iter().enumerate() {
         s.push_str(&row(&(k + warmup).to_string(), w));
@@ -127,6 +134,9 @@ pub fn run(a: &Args) -> Result<String, String> {
         None => s.push_str("external: none in this run\n"),
     }
     let [fc, today, input, step, checks] = o.split.map(|x| x / weeks);
+    if a.moves {
+        o.log.iter().filter(|l| l.1 == "sim.value").for_each(|(t, _, l)| s.push_str(&format!("move t={t} {l}\n")));
+    }
     s.push_str(&format!("per_week_s forecast={fc:.4} today={today:.4} planner_input={input:.4} planner_step={step:.4} replayed_checks={checks:.4}\n"));
     Ok(s)
 }

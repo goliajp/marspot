@@ -27,6 +27,10 @@ use super::engine::TICK_S;
 pub enum Kind {
     Today,
     Planner,
+    /// Today's rule and the moves the shell values (`value_moves`).
+    Value,
+    /// Today's rule and v5's moves.
+    V5,
     /// Panes stay where the record put them (`Config::moves`); no pass
     /// moves anything.
     Actual,
@@ -37,12 +41,19 @@ impl Kind {
         match self {
             Kind::Today => "today",
             Kind::Planner => "planner",
+            Kind::Value => "value",
+            Kind::V5 => "v5",
             Kind::Actual => "actual",
         }
     }
 
     pub fn parse(s: &str) -> Option<Kind> {
-        [Kind::Today, Kind::Planner, Kind::Actual].into_iter().find(|k| k.name() == s)
+        [Kind::Today, Kind::Planner, Kind::Value, Kind::V5, Kind::Actual].into_iter().find(|k| k.name() == s)
+    }
+
+    /// Today's rule moves resting panes.
+    pub fn today_rule(self) -> bool {
+        matches!(self, Kind::Today | Kind::Value | Kind::V5)
     }
 }
 
@@ -82,7 +93,11 @@ pub struct Driver {
     desks: Desks,
     /// Deciding beside the record without acting (`shadow`).
     pub(super) shadow: Option<super::shadow::Shadow>,
+    mover: value_moves::Mover,
 }
+
+#[path = "value_moves.rs"]
+mod value_moves;
 
 impl Driver {
     /// `dense`: passed every two seconds, so `due` is never read.
@@ -92,8 +107,8 @@ impl Driver {
         let mut planner = Planner::default();
         planner.cadence = Cadence::Triggers;
         planner.predict = !dense;
-        let desks = if kind == Kind::Today { s.desks.clone() } else { Desks::default() };
-        Driver { kind, today: Today::default(), desks, planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None, shadow: None }
+        let desks = if kind.today_rule() { s.desks.clone() } else { Desks::default() };
+        Driver { kind, today: Today::default(), desks, planner, limits, seen, watch: Vec::new(), log: Vec::new(), passes: 0, searches: 0, spent: 0.0, split: [0.0; 5], cal: None, cal_panes: Vec::new(), cal_stale: None, shadow: None, mover: Default::default() }
     }
 
     /// The next moment a pass has to run though nothing happened: the
@@ -101,7 +116,7 @@ impl Driver {
     /// inputs flips with the clock alone (`drive::clock`).
     pub fn due(&self, st: &State, now: i64) -> Option<i64> {
         match self.kind {
-            Kind::Today => self.today.due().into_iter().chain(desk::next_change(st, &self.desks, now)).min(),
+            Kind::Today | Kind::Value | Kind::V5 => self.today.due().into_iter().chain(desk::next_change(st, &self.desks, now)).min(),
             Kind::Actual => None,
             Kind::Planner => {
                 let panes = || obs::window_panes(st).map(|k| &st.panes[k]);
@@ -184,8 +199,8 @@ impl Driver {
         if let Some(sh) = &self.shadow {
             sh.refresh(st, now);
         }
-        let mut scene = obs::scene(st, &self.seen.feed, now, self.kind == Kind::Today, self.seen.slope_f());
-        if self.kind == Kind::Today {
+        let mut scene = obs::scene(st, &self.seen.feed, now, self.kind.today_rule(), self.seen.slope_f());
+        if self.kind.today_rule() {
             scene.desk = Some(desk::desk(st, &self.desks, &self.seen, now));
         }
         let dummy = Input { accounts: &[], panes: &[], young: [0.0; 2], window_full: 0.0, pi: 0.0, fleet_left: 0, notices_left: 0, stale_feed: false, limits: self.limits };
@@ -196,7 +211,7 @@ impl Driver {
             return acts;
         }
         match self.kind {
-            Kind::Today => self.today.step(&o, &mut out),
+            Kind::Today | Kind::Value | Kind::V5 => self.today.step(&o, &mut out),
             // a refused pane goes where today's rule's `Out` says; nothing rests in this scene
             Kind::Planner | Kind::Actual => Today::default().step(&o, &mut out),
         }
@@ -207,6 +222,9 @@ impl Driver {
         self.split[1] += t0.elapsed().as_secs_f64();
         if self.kind == Kind::Planner {
             self.plan(st, now, refused, &rewrite, &mut acts);
+        }
+        if matches!(self.kind, Kind::Value | Kind::V5) {
+            self.value_moves(st, now, &rewrite, &mut acts);
         }
         acts
     }
@@ -260,9 +278,12 @@ impl Driver {
 
     /// A notice's minute is over: the switch it told of, if the last
     /// pass still watches it.
-    pub fn noticed(&self, st: &State, k: usize) -> Option<u8> {
+    pub fn noticed(&mut self, st: &State, k: usize) -> Option<u8> {
         let p = &st.panes[k];
         let (to, _, _) = p.notice?;
+        if self.mover.told.is_some_and(|t| t.0 == p.sid) {
+            return self.mover.told.take().filter(|t| t.1 == to && p.alive).map(|t| t.1);
+        }
         self.watch.iter().any(|w| w.sid == p.sid && w.to == to && w.from == p.on).then_some(to)
     }
 }
