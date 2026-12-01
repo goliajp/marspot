@@ -3,7 +3,12 @@
 
 use super::*;
 use super::fable_need::Judged;
+use super::countdown_glue::Gate;
+use marspot_agent::sched::level2::exec::NOTICE_S;
 use marspot_agent::switch::rules::Row;
+
+/// The countdown's seconds, on the notice's clock.
+const COUNT_S: i64 = super::countdown::SECS as i64;
 
 #[path = "refused_choice.rs"]
 pub(super) mod refused_choice;
@@ -31,6 +36,7 @@ impl ClaudecodePlugin {
         // who started what is known before any move of this scan is judged
         self.note_hand_starts(host, result);
         self.take_model_picks(host);
+        self.countdown_inbox(host);
         if result.new_meta.is_empty() {
             return;
         }
@@ -171,7 +177,10 @@ impl ClaudecodePlugin {
         self.spread_rooms(host, result, &mut plan, &mut view, mode, spread);
         self.close_unasked_gates(host);
         allocation_exec::refusing(self.stranded.iter().filter(|(_, t)| t.told.is_some()).map(|(sid, _)| *sid));
-        allocation_exec::picked(self.picks.sids());
+        self.countdown_pass_end(host, result);
+        // a pane a cancel holds is left alone by the planner as a placed one is
+        let now = rooms::unix_now();
+        allocation_exec::picked(self.picks.sids().chain(self.rules.counts.held_sids(now)));
         self.persist_heads_up(host);
         self.persist_picks(host);
         self.persist_fable_need(host);
@@ -236,6 +245,13 @@ impl ClaudecodePlugin {
         let r = refused_choice::Refused { sid, meta: &meta, needs_model: needs_model.as_deref(), class, helper };
         let (decision, inputs) = self.refused_choice(plan, view, &r);
         let gone = |to: u8| plan.rooms().iter().find(|(n, _)| *n == to).is_none_or(|(_, room)| room.refused_for(needs_model.as_deref()));
+        // a helper in its shadow pane is moved without a countdown: nobody watches it
+        let row = super::switch_rules::refused_row(sid, &meta, result);
+        let counts = row != Row::A8;
+        if counts && self.countdown_blocked(host, sid, row) {
+            refused_timed::held(host, self.stranded.entry(sid).or_default(), sid, &meta, "cancelled");
+            return;
+        }
         let tally = self.stranded.entry(sid).or_default();
         let target = match refused_timed::steer(host, tally, sid, from, meta.refused_at.as_ref().map(|x| x.at), decision, gone) {
             quota::Move::Hold(why) => {
@@ -249,10 +265,24 @@ impl ClaudecodePlugin {
             }
             quota::Move::To(target) => target,
         };
-        match refused_timed::go(host, tally, sid, from, target, meta.claude.pid) {
-            refused_timed::Go::Now => {}
+        let went = refused_timed::go(host, tally, sid, from, target, meta.claude.pid);
+        let told_at = tally.told.map(|t| t.1);
+        // the count over the pane starts in the notice's last seconds
+        let counting = told_at.is_some_and(|at| rooms::unix_now() + COUNT_S >= at + NOTICE_S);
+        let gate = match went {
             refused_timed::Go::Not => return,
-            refused_timed::Go::Told => {
+            refused_timed::Go::Told if counts && counting => self.counted_down(host, sid, row, (from, target), false),
+            refused_timed::Go::Told => Gate::Wait,
+            refused_timed::Go::Now if counts => self.counted_down(host, sid, row, (from, target), true),
+            refused_timed::Go::Now => Gate::Go,
+        };
+        match gate {
+            Gate::Go => {}
+            Gate::Off => {
+                refused_timed::held(host, self.stranded.entry(sid).or_default(), sid, &meta, "cancelled");
+                return;
+            }
+            Gate::Wait => {
                 // told and on its way: the choices after it count it there
                 plan.place(target, needs_model.as_deref(), plan.speed_of(sid));
                 if !helper { view.placed(sid, target) }

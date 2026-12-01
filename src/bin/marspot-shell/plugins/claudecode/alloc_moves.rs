@@ -162,6 +162,9 @@ impl ClaudecodePlugin {
         // its account was nearly out: it may have stopped for that, and
         // is told to go on, not to stay idle, whatever the move is for.
         // Nothing runs under it, or it would not be moved.
+        if self.counted_down(host, sid, marspot_agent::switch::rules::Row::A6, (from, target), true) != super::countdown_glue::Gate::Go {
+            return false;
+        }
         let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));
         let said = warned.then(|| heads_up::after_warned_move(false));
         if !self.start_profile_cycle_to(host, sid, p.meta.clone(), target, said, p.choice.clone(), marspot::shell_proto::BusyWhy::AccountMoved) {

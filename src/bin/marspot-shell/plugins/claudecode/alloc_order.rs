@@ -40,6 +40,9 @@ impl ClaudecodePlugin {
             host.log(LogLevel::Info, "sched.switch.held", &format!("{line}: {}", v.phrase()));
             return false;
         }
+        if self.counted_down(host, o.sid, marspot_agent::switch::rules::Row::A5, (from, o.to), true) != super::countdown_glue::Gate::Go {
+            return false;
+        }
         let at = rooms::unix_now();
         if !self.start_profile_cycle_to(host, o.sid, meta.clone(), o.to, Some(allocation_exec::say::after_switch(from, o.to)), choice.clone(), marspot::shell_proto::BusyWhy::AccountMoved) {
             return false;

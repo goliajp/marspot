@@ -165,6 +165,9 @@ impl ClaudecodePlugin {
             self.say_once(host, sid, &format!("leave|{to}|held"), "quota.leave_waits", line);
             return false;
         }
+        if self.counted_down(host, sid, marspot_agent::switch::rules::Row::A4, (from, to), true) != super::countdown_glue::Gate::Go {
+            return false;
+        }
         host.log(LogLevel::Info, "quota.leaving", &format!("sid={sid} P{from} → P{to}: {why}"));
         self.rebalance_said.insert(sid, format!("leave|{to}|moving"));
         let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));

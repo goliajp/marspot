@@ -265,6 +265,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BusyEndOverBound => "制限時間を超えた",
         Msg::BusyEndFailed => "失敗",
         Msg::CountdownCancelHint => "c キーかこのカードのクリックで取り消し",
+        Msg::SwitchStopped => "自動切替を停止",
     }
 }
 

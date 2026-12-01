@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1205"  # the countdown frames are known on the wire; icon mask frames read from a file of their own
-core    = "0.12.905"  # a countdown card over a pane before an unasked account move: c or a click cancels, other keys start it over
+shell   = "0.7.1206"  # automatic claude moves count down five seconds over the pane; a cancel retries at 3, 10 and 30 min, then stops
+core    = "0.12.906"  # the strings say when automatic switching stopped for a pane
 session = "0.11.526"  # the shell and core speak countdown frames

@@ -271,6 +271,7 @@ fn text(m: Msg) -> &'static str {
         Msg::BusyEndOverBound => "took longer than its limit",
         Msg::BusyEndFailed => "failed",
         Msg::CountdownCancelHint => "press c or click here to stay",
+        Msg::SwitchStopped => "auto-switch stopped",
     }
 }
 

@@ -14,6 +14,9 @@ use std::sync::Mutex;
 
 use marspot::shell_proto::{PaneBusy, PaneFree};
 
+#[path = "countdown.rs"]
+pub mod countdown;
+
 /// What the core is told of one pane.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BusyDecl {

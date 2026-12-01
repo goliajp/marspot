@@ -20,6 +20,8 @@ mod refusal;
 mod fable_need;
 mod manual_pick;
 mod switch_rules;
+mod countdown;
+mod countdown_glue;
 mod login_flow;
 mod hand_off;
 mod worker_banner;
@@ -409,6 +411,7 @@ mod tests {
     mod boundary_holds;
     mod cold_restores;
     mod carried_flags;
+    mod countdowns;
     mod support;
     use support::*;
 

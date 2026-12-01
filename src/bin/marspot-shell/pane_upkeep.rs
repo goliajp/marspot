@@ -244,6 +244,7 @@ impl ShellApp {
     /// frame written before it would only be written again.
     pub(super) fn flush_pane_decls(&mut self) {
         plugins::pty_op::busy::take().into_iter().for_each(|(sid, d)| self.pane_look.busy.declare_ref(sid, &d));
+        plugins::pty_op::busy::countdown::take().into_iter().for_each(|(sid, d)| self.pane_look.countdown.declare_ref(sid, &d));
         let Some(conn) = self.active.as_ref().filter(|c| c.hello_acked) else {
             return;
         };

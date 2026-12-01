@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 use marspot::shell_proto::{self, CAP_HELPER_STRIP, HelperStrip, MsgType};
 
 use crate::plugins::pty_op::busy::BusyDecl;
+use crate::plugins::pty_op::busy::countdown::CountdownDecl;
 
 /// How each pane should look, as far as the shell tells the core:
 /// recede level, plugin badge, plugin title, helper strip.
@@ -24,6 +25,8 @@ pub struct PaneLook {
     pub kept: PaneDecls<bool>,
     /// Panes a sequence of marspot's own drives, and how the last one ended.
     pub busy: PaneDecls<BusyDecl>,
+    /// Countdowns before an unasked account move, and how the last one ended.
+    pub countdown: PaneDecls<CountdownDecl>,
     /// Everything there is to say of helpers was declared at least once.
     pub strips_known: bool,
     /// The current core was told that it has all of it.
@@ -39,6 +42,7 @@ impl PaneLook {
             strips: PaneDecls::new(),
             kept: PaneDecls::new(),
             busy: PaneDecls::new(),
+            countdown: PaneDecls::new(),
             strips_known: false,
             all_told: false,
         }
@@ -53,6 +57,9 @@ impl PaneLook {
         // a failure already shown is not shown again by a new core
         self.busy.declared.retain(|_, d| matches!(d, BusyDecl::Busy(_)));
         self.busy.core_replaced();
+        // a new core has no card to take down
+        self.countdown.declared.retain(|_, d| matches!(d, CountdownDecl::Count(_)));
+        self.countdown.core_replaced();
         self.all_told = false;
     }
 
@@ -63,6 +70,7 @@ impl PaneLook {
         self.strips.retain(&keep);
         self.kept.retain(&keep);
         self.busy.retain(&keep);
+        self.countdown.retain(&keep);
     }
 
     /// Frame everything the current core, which does what `caps` says,
@@ -82,6 +90,10 @@ impl PaneLook {
         self.busy.flush(|sid, d| match d {
             BusyDecl::Busy(b) => send(MsgType::PaneBusy, shell_proto::encode_pane_busy(sid, b)),
             BusyDecl::Free(f) => send(MsgType::PaneFree, shell_proto::encode_pane_free(sid, f)),
+        });
+        self.countdown.flush(|sid, d| match d {
+            CountdownDecl::Count(c) => send(MsgType::PaneCountdown, shell_proto::encode_pane_countdown(sid, c)),
+            CountdownDecl::End(e) => send(MsgType::PaneCountdownEnd, shell_proto::encode_pane_countdown_end(sid, *e)),
         });
         if caps & CAP_HELPER_STRIP != 0 {
             self.strips.flush(|_, strip| {

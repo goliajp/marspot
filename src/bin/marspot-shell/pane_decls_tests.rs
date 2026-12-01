@@ -192,3 +192,29 @@ fn a_new_core_is_told_the_driven_panes_and_not_the_old_failures() {
     look.core_replaced();
     assert!(sent(&mut look).is_empty(), "a closed pane is told of no more");
 }
+
+#[test]
+fn a_new_core_is_told_the_running_countdowns_and_not_the_ended_ones() {
+    use crate::plugins::pty_op::busy::countdown::CountdownDecl;
+    use marspot::shell_proto::{decode_pane_countdown, decode_pane_countdown_end, CountdownEnd, PaneCountdown};
+    let c = PaneCountdown { started_ms: 5, secs: 5, latest_ms: 65_005, row: "A1".into(), from: "P1".into(), to: "P2".into() };
+    let mut look = PaneLook::new();
+    look.countdown.declare(1, CountdownDecl::Count(c.clone()));
+    look.countdown.declare(2, CountdownDecl::End(CountdownEnd::Cancelled));
+    let sent = |look: &mut PaneLook| {
+        let mut out = Vec::new();
+        look.flush(0, |t, p| {
+            out.push((t, p));
+            true
+        });
+        out
+    };
+    let first = sent(&mut look);
+    assert_eq!(first.len(), 2);
+    let end = first.iter().find(|f| f.0 == MsgType::PaneCountdownEnd).expect("the end");
+    assert_eq!(decode_pane_countdown_end(&end.1).unwrap(), (2, CountdownEnd::Cancelled));
+    look.core_replaced();
+    let again = sent(&mut look);
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!((again[0].0, decode_pane_countdown(&again[0].1).unwrap()), (MsgType::PaneCountdown, (1, c)));
+}
