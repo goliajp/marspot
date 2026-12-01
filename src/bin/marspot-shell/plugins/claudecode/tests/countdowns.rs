@@ -10,7 +10,7 @@ use super::super::countdown::{count_in_this_test, RETRY_AFTER_S};
 use super::*;
 use crate::plugins::pty_op::busy::countdown::{self as wire, CountdownDecl};
 
-fn said(host: &FakeHost, event: &str) -> Vec<String> {
+pub(super) fn said(host: &FakeHost, event: &str) -> Vec<String> {
     host.logged.lock().unwrap().iter().filter(|(e, _)| e == event).map(|(_, l)| l.clone()).collect()
 }
 
@@ -29,7 +29,7 @@ fn counting_pane(tag: &str, sid: u64) -> (TestHome, FakeHost, ClaudecodePlugin, 
 }
 
 /// The count over `sid` as if it started `ms` earlier.
-fn age(plugin: &mut ClaudecodePlugin, sid: u64, ms: u64) {
+pub(super) fn age(plugin: &mut ClaudecodePlugin, sid: u64, ms: u64) {
     let r = plugin.rules.counts.running.get_mut(&sid).expect("a count runs");
     r.started_ms -= ms;
     r.first_ms -= ms;

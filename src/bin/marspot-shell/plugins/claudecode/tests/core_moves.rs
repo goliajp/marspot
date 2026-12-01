@@ -220,3 +220,70 @@ fn rebalance_one_switch_left_is_one_switch_made_between_a_timed_order_and_a_rest
     plugin.sweep_unusable_profiles(&host, &result);
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "the day is full: the timed order waits for the next day");
 }
+
+/// The resting pane on P2 and the busy one beside it, moves counting
+/// down and switching live; the home is "plan", whose emails the feed
+/// names its accounts by.
+fn counting_pair() -> (TestHome, FakeHost, ClaudecodePlugin, Allocation) {
+    super::super::countdown::count_in_this_test();
+    let home = quota_home("plan");
+    feed(&home);
+    let host = FakeHost::new(home.join("state"));
+    let mut on_p2 = pane_on_p1(&home, "u-81");
+    on_p2.profile_num = 2;
+    on_p2.config_dir = Some(home.join(".claude-profile-2").to_string_lossy().into_owned());
+    let mut plugin = stranded_plugin(on_p2.clone(), 81);
+    let mut beside = on_p2;
+    beside.uuid = "u-80".into();
+    plugin.last_meta.insert(BESIDE, beside);
+    plugin.host_load = || None;
+    host.status.lock().unwrap().insert(81, crate::plugins::PaneStatusView { status: marspot_agent::state::PaneStatus::AwaitingUser, held: Duration::from_secs(600), quiescent: true });
+    marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() });
+    let alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
+    (home, host, plugin, alloc)
+}
+
+/// A5: the planner's order for the busy pane comes on each fresh scan
+/// only because the executor hands it over again while the count runs,
+/// which the pass asks it to; the pass that sees the count run out moves.
+#[test]
+fn countdown_a_timed_order_counts_down_across_fresh_scans_and_is_made() {
+    let (_home, host, mut plugin, mut alloc) = counting_pair();
+    let ordered = |plugin: &ClaudecodePlugin, alloc: &mut Allocation| {
+        let mut result = scan(plugin, 81, alloc);
+        result.plan_orders = vec![crate::plugins::claudecode::allocation_exec::Order { sid: BESIDE, from: 2, to: 1, noticed_at: None }];
+        result
+    };
+    let submitted_80 = |host: &FakeHost| host.submitted.lock().unwrap().iter().filter(|(s, _)| *s == BESIDE).count();
+    for _ in 0..2 {
+        plugin.sweep_unusable_profiles(&host, &ordered(&plugin, &mut alloc));
+        assert_eq!(submitted_80(&host), 0, "the count runs first");
+        assert_eq!(crate::plugins::claudecode::allocation_exec::take_counting(), vec![BESIDE], "the executor is asked to hand it over again");
+    }
+    let shown = super::countdowns::said(&host, "svc.switch.countdown.shown");
+    assert_eq!(shown.iter().filter(|l| l.starts_with("sid=80 row=A5 ")).count(), 1, "one count, asked again: {shown:?}");
+    assert!(!super::countdowns::said(&host, "svc.switch.countdown.withdrawn").iter().any(|l| l.starts_with("sid=80 ")));
+    super::countdowns::age(&mut plugin, BESIDE, 5_000);
+    plugin.sweep_unusable_profiles(&host, &ordered(&plugin, &mut alloc));
+    assert_eq!(submitted_80(&host), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(super::countdowns::said(&host, "svc.switch.countdown.done").iter().any(|l| l.starts_with("sid=80 row=A5 ")));
+}
+
+/// A6: the resting move is decided again on each fresh scan, and made
+/// on the one that sees its count run out.
+#[test]
+fn countdown_a_resting_move_counts_down_across_fresh_scans_and_is_made() {
+    let (_home, host, mut plugin, mut alloc) = counting_pair();
+    let result = scan(&plugin, 81, &mut alloc);
+    assert!(result.alloc.as_ref().unwrap().rest.contains_key(&81), "the resting move is due");
+    plugin.sweep_unusable_profiles(&host, &result);
+    assert!(host.submitted.lock().unwrap().is_empty(), "the count runs first");
+    let result = scan(&plugin, 81, &mut alloc);
+    assert!(result.alloc.as_ref().unwrap().rest.contains_key(&81), "decided again");
+    plugin.sweep_unusable_profiles(&host, &result);
+    assert!(!super::countdowns::said(&host, "svc.switch.countdown.withdrawn").iter().any(|l| l.starts_with("sid=81 ")));
+    super::countdowns::age(&mut plugin, 81, 5_000);
+    plugin.sweep_unusable_profiles(&host, &scan(&plugin, 81, &mut alloc));
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(super::countdowns::said(&host, "svc.switch.countdown.done").iter().any(|l| l.starts_with("sid=81 row=A6 ")));
+}

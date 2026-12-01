@@ -5,7 +5,8 @@
 //! it is made while switching is set to live, whatever runs in the
 //! pane, unless a move is already on its way, the target refused the
 //! pane since the scan or the day's switches are used up.  Its start is
-//! reported back to the executor.
+//! reported back to the executor, and so is each pass its countdown
+//! runs, for the executor to order it again on its next scan.
 
 use marspot::settings::Rebalance;
 
@@ -40,8 +41,14 @@ impl ClaudecodePlugin {
             host.log(LogLevel::Info, "sched.switch.held", &format!("{line}: {}", v.phrase()));
             return false;
         }
-        if self.counted_down(host, o.sid, marspot_agent::switch::rules::Row::A5, (from, o.to), true) != super::countdown_glue::Gate::Go {
-            return false;
+        match self.counted_down(host, o.sid, marspot_agent::switch::rules::Row::A5, (from, o.to), true) {
+            super::countdown_glue::Gate::Go => {}
+            // the executor hands the order over again on its next scan
+            super::countdown_glue::Gate::Wait => {
+                allocation_exec::counting(o.sid);
+                return false;
+            }
+            super::countdown_glue::Gate::Off => return false,
         }
         let at = rooms::unix_now();
         if !self.start_profile_cycle_to(host, o.sid, meta.clone(), o.to, Some(allocation_exec::say::after_switch(from, o.to)), choice.clone(), marspot::shell_proto::BusyWhy::AccountMoved) {

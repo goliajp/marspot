@@ -217,3 +217,26 @@ fn spread_rooms_by_default_logs_the_best_move_and_makes_none() {
     assert!(host.sent.lock().unwrap().is_empty(), "no switch is sent");
     assert_eq!(plugin.day_left.fleet, FULL_DAY.fleet, "nothing counts against the day");
 }
+
+/// A7: the noticed move is asked about on each fresh scan, and made on
+/// the one that sees its count run out.
+#[test]
+fn countdown_a_spread_move_counts_down_across_fresh_scans() {
+    let (home, host, mut plugin) = setup();
+    super::super::countdown::count_in_this_test();
+    let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
+    after(&home);
+    plugin.sweep_unusable_profiles(&host, &scan(&plugin, &mut alloc, FULL_DAY, &MOVES));
+    assert_eq!(lines(&host, "quota.spread_told").len(), 1);
+    minute_on(&mut plugin);
+    for _ in 0..2 {
+        plugin.sweep_unusable_profiles(&host, &scan(&plugin, &mut alloc, FULL_DAY, &MOVES));
+        assert!(host.submitted.lock().unwrap().is_empty(), "the count runs first");
+    }
+    let shown = lines(&host, "svc.switch.countdown.shown");
+    assert!(shown.len() == 1 && shown[0].starts_with("sid=81 row=A7 "), "{shown:?}");
+    super::countdowns::age(&mut plugin, 81, 5_000);
+    plugin.sweep_unusable_profiles(&host, &scan(&plugin, &mut alloc, FULL_DAY, &MOVES));
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(lines(&host, "svc.switch.countdown.done").iter().any(|l| l.starts_with("sid=81 row=A7 ")));
+}

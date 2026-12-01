@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1209"  # the state map knows switch_retry.tsv
+shell   = "0.7.1210"  # the planner's timed switch counts down to the end: the executor hands it over again while the count runs
 core    = "0.12.908"  # a c typed into the search bar or a prompt over a counting pane is theirs, not a cancel
 session = "0.11.526"  # the shell and core speak countdown frames

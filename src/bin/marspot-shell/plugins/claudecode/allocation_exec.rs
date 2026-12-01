@@ -77,11 +77,13 @@ mod timed;
 #[path = "allocation_exec_written.rs"]
 mod written;
 
-pub(in crate::plugins::claudecode) use follow::started;
+pub(in crate::plugins::claudecode) use follow::{counting, started};
 pub(in crate::plugins::claudecode) use handed::{picked, picked_now, picked_sids, refusal_told, refusing, take_over};
 pub(in crate::plugins::claudecode) use person::Person;
 #[cfg(test)]
 pub(in crate::plugins::claudecode) use handed::{Told, tell};
+#[cfg(test)]
+pub(in crate::plugins::claudecode) use follow::take_counting;
 pub(in crate::plugins::claudecode) use timed::{open_word, publish_open};
 use act::moment;
 use timed::Noticed;
@@ -217,7 +219,7 @@ impl Exec {
         self.drop_picked(a, snap, holds, log);
         self.take_person(a, snap, holds, &s.person, log);
         self.count_routes(a, snap, s.refused, log);
-        self.follow_pending(a, snap, holds, log);
+        let counting = self.follow_pending(a, snap, holds, log);
         let c = self.ladder.tick(s.unforeseen, now, self.max());
         self.changed(c, log);
         if self.ladder.step == Step::C && before < Step::C {
@@ -228,7 +230,10 @@ impl Exec {
             self.answer_all(a, holds, snap, if s.setting_live { "not_live" } else { "set_off" }, log);
         }
         let kept = self.kept_watches(a, s.watches, holds, snap, log);
-        let orders = self.watch_all(a, snap, holds, s, &kept, log);
+        let mut orders = self.watch_all(a, snap, holds, s, &kept, log);
+        if self.live() {
+            self.recount(&counting, &mut orders);
+        }
         self.rehearse_waits(a, snap, holds, s, log);
         self.answer_gone(a, s.watches, holds, snap, log);
         let notices: Vec<(i64, bool)> = self.notices.iter().map(|n| (n.0, n.1)).collect();
