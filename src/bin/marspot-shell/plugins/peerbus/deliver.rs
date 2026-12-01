@@ -109,18 +109,34 @@ pub(super) fn admit(f: &UserFrame, ours: Mode, pair: bool, rate: &mut Rate, now:
     Ok(Admitted { text: f.content.clone(), reply_to })
 }
 
-/// Tell a sender what happened.
-pub(super) fn send_receipt(relay: &Path, to: &str, from: &str, r: Receipt, orig_msg_id: Option<&str>, reason: &str) {
-    send_line(relay, to, &frame::receipt_line(r, from, orig_msg_id, reason));
+/// What the agent is given for an admitted message: the envelope, and
+/// for a question from a session in a pane, the pane's full name to
+/// answer to.  A socket address dies with the session that asked; the
+/// pane's name reaches whichever session is in that pane by the time
+/// the answer is ready.
+pub(super) fn question_text(text: String, pane: Option<&str>) -> String {
+    match pane {
+        Some(pane) => format!(
+            "{text}\n\n[marspot] Answer this with the SendMessage tool, to=\"{pane}\": that is the asking session's pane, which reaches whatever session is in it when you send. The tool's result says whether it arrived."
+        ),
+        None => text,
+    }
 }
 
-/// One frame to a `uds:` address, through the session's relay.  Best
-/// effort: a peer that has gone away has nobody left to tell.
-pub(super) fn send_line(relay: &Path, to: &str, line: &str) {
-    let Some(path) = to.strip_prefix("uds:") else { return };
-    if let Err(e) = marspot_peer::relay::send_via(&relay.to_string_lossy(), path, line) {
-        lx_info!("peerbus.send_failed", &e, to = to.to_string());
+/// Tell a sender what happened.  Best effort: a sender that has gone
+/// away has nobody left to tell.
+pub(super) fn send_receipt(relay: &Path, to: &str, from: &str, r: Receipt, orig_msg_id: Option<&str>, reason: &str) {
+    if let Err(e) = send_line(relay, to, &frame::receipt_line(r, from, orig_msg_id, reason)) {
+        lx_info!("peerbus.receipt_failed", &e, to = to.to_string());
     }
+}
+
+/// One frame to a `uds:` address, through the session's relay.  The
+/// caller decides what a failure means: only it knows whether anyone
+/// relies on the frame arriving.
+pub(super) fn send_line(relay: &Path, to: &str, line: &str) -> Result<(), String> {
+    let path = to.strip_prefix("uds:").ok_or_else(|| format!("not a uds address: {to}"))?;
+    marspot_peer::relay::send_via(&relay.to_string_lossy(), path, line)
 }
 
 #[cfg(test)]

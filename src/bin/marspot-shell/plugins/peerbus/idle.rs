@@ -101,7 +101,11 @@ pub(super) fn send_notices(sid: u64, b: &mut Binding, state: IdleState) {
     let mode = b.class.as_str();
     for (to, orig) in b.subs.drain(..) {
         let line = frame::idle_notice_line(&orig, state, now_ms(), &from, mode, &marspot_peer::rand::uuid_v4());
-        deliver::send_line(&b.inbox.relay, &to, &line);
-        lx_info!("peerbus.idle_notice", "sent", sid = sid, state = state.as_str());
+        // a subscriber that is gone was the only one the notice meant
+        // anything to: logged, nothing more
+        match deliver::send_line(&b.inbox.relay, &to, &line) {
+            Ok(()) => lx_info!("peerbus.idle_notice", "sent", sid = sid, state = state.as_str()),
+            Err(e) => lx_info!("peerbus.idle_notice_failed", &e, sid = sid, state = state.as_str(), to = to),
+        }
     }
 }

@@ -360,15 +360,15 @@ impl Worker {
                 let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
                 let turn = params.and_then(|p| p.at(&["turn", "id"])).and_then(Value::str).map(str::to_string);
                 let b = self.bindings.get_mut(&sid).expect("found above");
+                let mut owed = Vec::new();
                 if method == "turn/completed" {
                     b.replies.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now());
                     if let Some(t) = &turn {
-                        let owed = b.replies.completed(t);
-                        super::reply::relay(b, sid, owed);
+                        owed = b.replies.completed(t);
                     }
                 }
-                let b = self.bindings.get_mut(&sid).expect("found above");
                 b.active_turn = if method == "turn/started" { turn } else { None };
+                self.relay_owed(sid, owed);
             }
             "item/completed" => {
                 let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
@@ -411,8 +411,13 @@ impl Worker {
         let (home, thread) = (b.home.clone(), b.thread.clone());
         let steer_turn = b.active_turn.clone().filter(|_| frame.priority == Priority::Now && b.subscribed);
         let id = frame.msg_id.clone().unwrap_or_else(marspot_peer::rand::uuid_v4);
-        let asker = reply_to.clone().and_then(|reply_to| super::reply::asker(&frame.content, reply_to));
-        let (result, via) = self.hand_over(&home, &thread, a.text, steer_turn.clone(), id.clone());
+        let asker = reply_to.clone().and_then(|reply_to| super::reply::asker(&frame.content, reply_to)).map(|a| super::reply::Asker {
+            pane: super::reply_route::pane_of(&a.reply_to),
+            msg_id: frame.msg_id.clone(),
+            ..a
+        });
+        let text = deliver::question_text(a.text, asker.as_ref().and_then(|a| a.pane.as_deref()));
+        let (result, via) = self.hand_over(&home, &thread, text, steer_turn.clone(), id.clone());
         match &result {
             Ok(_) => {
                 lx_info!("peerbus.deliver", "queued for the codex session", sid = sid, via = via, peer_pid = peer_pid.unwrap_or(0));

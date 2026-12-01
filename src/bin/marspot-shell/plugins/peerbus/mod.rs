@@ -57,6 +57,9 @@ mod pair;
 mod records;
 mod refusal;
 mod reply;
+mod reply_route;
+#[cfg(test)]
+mod reply_route_tests;
 #[cfg(test)]
 mod live_tests;
 mod title;

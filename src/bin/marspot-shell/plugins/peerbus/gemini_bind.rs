@@ -125,10 +125,10 @@ pub(super) fn class_of(argv: &[String]) -> Mode {
 }
 
 /// Let `frame` in and keep it at `spool`, or say what the sender is to
-/// be told instead.
-fn keep(frame: &UserFrame, class: Mode, pair: bool, rate: &mut Rate, spool: &Path, cap: usize) -> Result<(), (Receipt, String)> {
+/// be told instead.  `pane`: the asker's pane, to answer to.
+fn keep(frame: &UserFrame, class: Mode, pair: bool, rate: &mut Rate, spool: &Path, cap: usize, pane: Option<&str>) -> Result<(), (Receipt, String)> {
     let admitted = deliver::admit(frame, class, pair, rate, Instant::now()).map_err(|why| (why.receipt(), why.reason()))?;
-    match spool::append(spool, &admitted.text, cap) {
+    match spool::append(spool, &deliver::question_text(admitted.text, pane), cap) {
         Ok(true) => Ok(()),
         // the words the full channel in front of the inbox uses
         Ok(false) => Err((Receipt::Dropped(DropReason::QueueFull), "recipient inbox is full".to_string())),
@@ -261,7 +261,8 @@ impl Worker {
         let Some((sid, g)) = self.gemini.iter_mut().find(|(_, g)| g.key == key) else {
             return; // the inbox closed after the frame was read
         };
-        match keep(frame, g.class, pair, &mut g.rate, &g.spool, spool::MAX_PENDING) {
+        let pane = super::reply_route::question_pane(frame);
+        match keep(frame, g.class, pair, &mut g.rate, &g.spool, spool::MAX_PENDING, pane.as_deref()) {
             Ok(()) => {
                 lx_info!("peerbus.gemini.kept", "waiting for the session's next turn", sid = *sid, agent = g.record.agent.label(), peer_pid = peer_pid.unwrap_or(0));
                 crate::plugins::helpers::input_seen(*sid);
@@ -374,10 +375,10 @@ mod tests {
         let d = dir();
         let spool = spool::path_for(&d, "s1");
         let f = frame(Mode::Bypass, "do the thing");
-        assert_eq!(keep(&f, Mode::Bypass, false, &mut Rate::default(), &spool, 2), Ok(()));
-        assert_eq!(keep(&frame(Mode::Bypass, "and another"), Mode::Bypass, false, &mut Rate::default(), &spool, 2), Ok(()));
+        assert_eq!(keep(&f, Mode::Bypass, false, &mut Rate::default(), &spool, 2, None), Ok(()));
+        assert_eq!(keep(&frame(Mode::Bypass, "and another"), Mode::Bypass, false, &mut Rate::default(), &spool, 2, None), Ok(()));
         // full: the receipt a full inbox channel gives
-        let full = keep(&frame(Mode::Bypass, "one too many"), Mode::Bypass, false, &mut Rate::default(), &spool, 2);
+        let full = keep(&frame(Mode::Bypass, "one too many"), Mode::Bypass, false, &mut Rate::default(), &spool, 2, None);
         assert_eq!(full, Err((Receipt::Dropped(DropReason::QueueFull), "recipient inbox is full".to_string())));
         let waiting = spool::take(&spool);
         assert_eq!(waiting.len(), 2);
@@ -386,16 +387,29 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// A question from a session in a pane names the pane to answer to,
+    /// as a Codex recipient's does.
+    #[test]
+    fn a_question_from_a_pane_says_where_to_answer() {
+        let d = dir();
+        let spool = spool::path_for(&d, "s2");
+        let f = frame(Mode::Bypass, "which port?");
+        assert_eq!(keep(&f, Mode::Bypass, false, &mut Rate::default(), &spool, 2, Some("luna#4751")), Ok(()));
+        let waiting = spool::take(&spool);
+        assert!(waiting[0].starts_with(&f.content) && waiting[0].contains(r#"SendMessage tool, to="luna#4751""#), "{}", waiting[0]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn a_message_of_another_class_is_refused_and_not_kept() {
         let d = dir();
         let spool = spool::path_for(&d, "s1");
-        let (receipt, reason) = keep(&frame(Mode::Bypass, "x"), Mode::Prompting, false, &mut Rate::default(), &spool, 2).unwrap_err();
+        let (receipt, reason) = keep(&frame(Mode::Bypass, "x"), Mode::Prompting, false, &mut Rate::default(), &spool, 2, None).unwrap_err();
         assert_eq!(receipt, Receipt::Refused);
         assert!(reason.contains("prompting"), "{reason}");
         assert!(!spool.exists());
         // unless it comes from its helper, or from who started it
-        assert_eq!(keep(&frame(Mode::Bypass, "x"), Mode::Prompting, true, &mut Rate::default(), &spool, 2), Ok(()));
+        assert_eq!(keep(&frame(Mode::Bypass, "x"), Mode::Prompting, true, &mut Rate::default(), &spool, 2, None), Ok(()));
         std::fs::remove_dir_all(&d).unwrap();
     }
 

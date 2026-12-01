@@ -25,16 +25,47 @@ const WAITING_MAX: usize = 16;
 const TURNS_MAX: usize = 8;
 
 /// Who asked, and how they may be named back.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Default)]
 pub(super) struct Asker {
     pub(super) reply_to: String,
     pub(super) name: Option<String>,
+    /// The full name (`base#code`) of the pane the asker was in: it
+    /// still finds the pane after the session in it has changed.
+    pub(super) pane: Option<String>,
+    /// The question's id and first words, for a later session of the
+    /// pane to place the answer.
+    pub(super) msg_id: Option<String>,
+    pub(super) quote: String,
 }
 
 impl Asker {
     /// Is `to`, as Codex wrote it in a `SendMessage`, this asker?
     fn is(&self, to: &str) -> bool {
-        to == self.reply_to || self.name.as_deref().is_some_and(|n| to == n || to.starts_with(&format!("{n} ")))
+        to == self.reply_to
+            || self.name.as_deref().is_some_and(|n| to == n || to.starts_with(&format!("{n} ")))
+            || self.pane.as_deref().and_then(code_of).is_some_and(|c| code_of(to) == Some(c))
+    }
+
+    /// How the asker is named to the answering session and its user.
+    pub(super) fn label(&self) -> &str {
+        self.pane.as_deref().or(self.name.as_deref()).unwrap_or(&self.reply_to)
+    }
+}
+
+/// The pane code in a recipient string (`claude:alt#3381` -> 3381):
+/// a pane keeps it for life, whatever it is called.
+fn code_of(to: &str) -> Option<u16> {
+    let (_, c) = to.trim().rsplit_once('#')?;
+    c.parse().ok().filter(|n| c.len() == 4 && (1000..=9999).contains(n))
+}
+
+/// The first words of a question, on one line.
+fn quote(body: &str) -> String {
+    const WORDS: usize = 80;
+    let flat: String = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    match flat.char_indices().nth(WORDS) {
+        Some((i, _)) => format!("{}…", &flat[..i]),
+        None => flat,
     }
 }
 
@@ -51,7 +82,8 @@ pub(super) fn asker(content: &str, reply_to: String) -> Option<Asker> {
     }) {
         return None;
     }
-    Some(Asker { reply_to, name: env.and_then(|e| e.from_name) })
+    let (name, body) = env.map_or((None, content.to_string()), |e| (e.from_name, e.body));
+    Some(Asker { reply_to, name, quote: quote(&body), ..Asker::default() })
 }
 
 #[derive(Default)]
@@ -156,27 +188,30 @@ fn body(answer: &str) -> String {
     format!("{RELAYED}\n\n{answer}")
 }
 
+/// What a later session of the asker's pane is sent: the answer, and
+/// which question it answers, since that session never asked it.
+pub(super) fn body_for_successor(asker: &Asker, answer: &str) -> String {
+    let id = asker.msg_id.as_deref().map(|i| format!(" (message id {i})")).unwrap_or_default();
+    format!(
+        "(Relayed by marspot: this Codex session's answer to a message the earlier session in your pane sent{id}, from its turn. That session has ended, so the answer comes to the session now in the pane. The message began: \"{}\")\n\n{answer}",
+        asker.quote
+    )
+}
+
 /// The whole relayed answer, as this session.
 pub(super) fn envelope(from: &marspot_peer::envelope::Header, answer: &str) -> String {
     marspot_peer::envelope::encode_from_plugin(from, Some(RELAY_PLUGIN), &body(answer))
 }
 
-/// The header a relayed answer goes under: the pane's name, marked as
-/// any session's is when it starts with `external:`.
-fn relay_header(from: String, name: &str, class: marspot_peer::envelope::Mode) -> marspot_peer::envelope::Header {
-    marspot_peer::envelope::Header { from, from_name: Some(marspot_peer::external::session_name(name)), from_mode: Some(class) }
+/// [`envelope`] with the body as given.
+pub(super) fn envelope_with(from: &marspot_peer::envelope::Header, body: &str) -> String {
+    marspot_peer::envelope::encode_from_plugin(from, Some(RELAY_PLUGIN), body)
 }
 
-/// Send each asker the answer the turn gave, as this session.
-pub(super) fn relay(b: &super::worker::Binding, sid: u64, owed: Vec<(Asker, String)>) {
-    let from = format!("uds:{}", b.inbox.path.display());
-    let header = relay_header(from.clone(), &b.record.name, b.class);
-    for (asker, answer) in owed {
-        let content = envelope(&header, &answer);
-        let line = marspot_peer::frame::user_line(&content, &from, marspot_peer::frame::Priority::Next, &marspot_peer::rand::uuid_v4());
-        super::deliver::send_line(&b.inbox.relay, &asker.reply_to, &line);
-        marspot_term::lx_info!("peerbus.answer_relayed", "the turn's answer went back to the asker", sid = sid, to = asker.reply_to);
-    }
+/// The header a relayed answer goes under: the pane's name, marked as
+/// any session's is when it starts with `external:`.
+pub(super) fn relay_header(from: String, name: &str, class: marspot_peer::envelope::Mode) -> marspot_peer::envelope::Header {
+    marspot_peer::envelope::Header { from, from_name: Some(marspot_peer::external::session_name(name)), from_mode: Some(class) }
 }
 
 #[cfg(test)]
@@ -185,7 +220,7 @@ mod tests {
     use marspot_peer::json::parse;
 
     fn asker() -> Asker {
-        Asker { reply_to: "uds:/tmp/cc-socks/16618.sock".into(), name: Some("GoliaQIP 与 QIP MobileApp".into()) }
+        Asker { reply_to: "uds:/tmp/cc-socks/16618.sock".into(), name: Some("GoliaQIP 与 QIP MobileApp".into()), pane: Some("qip#4751".into()), ..Asker::default() }
     }
 
     fn item(json: &str) -> Value {
@@ -222,7 +257,7 @@ mod tests {
 
     #[test]
     fn an_answer_codex_sent_itself_is_not_sent_again() {
-        for to in ["GoliaQIP 与 QIP MobileApp", "uds:/tmp/cc-socks/16618.sock", "GoliaQIP 与 QIP MobileApp [3c0340]"] {
+        for to in ["GoliaQIP 与 QIP MobileApp", "uds:/tmp/cc-socks/16618.sock", "GoliaQIP 与 QIP MobileApp [3c0340]", "qip#4751", "claude:qip#4751", "renamed#4751"] {
             let mut r = Replies::default();
             r.steered("t3", asker());
             r.item("t3", &item(&format!(r#"{{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","arguments":{{"to":"{to}","message":"hi"}}}}"#)));
