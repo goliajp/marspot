@@ -25,9 +25,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TEST=embed_a_launchd_host_restarted_by_kickstart_finds_its_session_running
 PREFIX=jp.golia.marspot.test.
 
+# global, not local: the EXIT trap runs after here() returned
+uid="" rec="" started=""
 here() {
   cd "$ROOT" || exit 1
-  local uid rec started
   uid="$(id -u)"
   rec="$(mktemp -d /tmp/marspot-embed-launchd.XXXXXX)" || exit 1
   started="$(date '+%Y-%m-%d %H:%M:%S')"
