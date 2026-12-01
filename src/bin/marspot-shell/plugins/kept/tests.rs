@@ -60,6 +60,11 @@ pub(super) fn plugin(host: &OpsHost) -> KeptPlugin {
 pub(super) fn settled(p: &mut KeptPlugin, host: &OpsHost, o: &Observation) {
     p.io.as_ref().unwrap().settle();
     p.look(host, o);
+    // a start's line is made on the keeper's thread and handed over on the next tick
+    while p.building {
+        p.io.as_ref().unwrap().settle();
+        p.look(host, o);
+    }
 }
 
 pub(super) fn session_dir(sid: u64) {
@@ -279,4 +284,27 @@ fn a_kept_pane_s_agent_starts_with_the_pane_s_flags() {
     settled(&mut p, &w.host, &obs(&[78]));
     let line = w.host.sent.lock().unwrap()[0].1.clone();
     assert!(line.contains("codex -m gpt-5.5 --add-dir /w/shared"), "{line}");
+}
+
+/// A kept pane with no account of its own gets one picked under the
+/// accounts lock; the tick hands that to the keeper's thread and never
+/// waits on the lock itself.
+#[test]
+fn a_start_that_picks_its_account_never_holds_up_the_tick() {
+    let w = world("kept-pick");
+    session_dir(84);
+    kept_panes::keep(Kept { profile: None, ..kimi_row(Some(84)) }).unwrap();
+    let d = crate::plugins::claudecode::quota::helper_pick::leases::dir().unwrap();
+    let lock = marspot_accounts::FileLock::pick(d).unwrap();
+    let mut p = plugin(&w.host);
+    p.opened_here.insert(84);
+    p.io.as_ref().unwrap().settle();
+    let t = Instant::now();
+    p.look(&w.host, &obs(&[84]));
+    assert!(t.elapsed() < Duration::from_secs(1), "the tick waited {:?}", t.elapsed());
+    assert!(p.building, "the start is being made on the keeper's thread");
+    drop(lock);
+    settled(&mut p, &w.host, &obs(&[84]));
+    assert!(!p.building);
+    assert_eq!(w.host.sent.lock().unwrap().len() + logged(&w.host, "no_line"), 1, "the start came to something once");
 }

@@ -2,8 +2,9 @@
 //! main thread's tick only asks and reads what was last found.  Loading
 //! `touched.tsv`, reading `kept-panes.tsv`, looking at which kept panes
 //! are still open (each a look in the session directory), writing
-//! `touched.tsv`, opening a gone pane (it waits for the core) and
-//! binding the new pane to its row (`bind`) all run here.  A job whose
+//! `touched.tsv`, opening a gone pane (it waits for the core), binding
+//! the new pane to its row (`bind`) and making a start's line (choosing
+//! its account reads the feeds and takes the accounts lock) all run here.  A job whose
 //! outcome the main thread has to act on knocks for a pass.
 
 use std::collections::{HashMap, HashSet};
@@ -12,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Instant, SystemTime};
 
+use marspot_proc::ProcId;
 use marspot_term::kept_panes::{self, Kept};
 use marspot_term::lx_warn;
 
@@ -19,6 +21,7 @@ use super::bind::Binds;
 use super::state::Touched;
 use super::Ident;
 use crate::plugins::cold_restore as cold;
+use crate::plugins::pty_op::PtyOp;
 
 /// How a gone pane is opened: its row to its new session id.
 pub(crate) type Opener = Arc<dyn Fn(&Kept) -> Result<u64, String> + Send + Sync>;
@@ -26,6 +29,19 @@ pub(crate) type Opener = Arc<dyn Fn(&Kept) -> Result<u64, String> + Send + Sync>
 pub(crate) fn real_opener() -> Opener {
     Arc::new(|k| crate::pane_control::ops_keep::open_kept(k).map_err(|e| e.message))
 }
+
+/// A start the main thread asked for.  Its line is made here: the
+/// account it runs on may be chosen under the accounts directory's
+/// lock, which the main thread never waits on.
+struct Build {
+    sid: u64,
+    row: Kept,
+    shell: ProcId,
+}
+
+/// A start's line as made: pane, row, the op (None: no account, or a
+/// line that cannot be quoted).
+pub(crate) type Built = (u64, Kept, Option<PtyOp>);
 
 /// An open the main thread asked for.
 struct Open {
@@ -41,6 +57,7 @@ struct Todo {
     fresh: bool,
     touched: Option<(PathBuf, String)>,
     open: Option<Open>,
+    build: Option<Build>,
     /// An open asked for and not yet come to anything.
     opening: bool,
     busy: bool,
@@ -62,6 +79,8 @@ pub(crate) struct Found {
     pub(crate) pending: HashMap<Ident, u64>,
     /// The shells typed into as the last shell process left them, once.
     pub(crate) touched: Option<Touched>,
+    /// The start asked for, once its line is made.
+    pub(crate) built: Option<Built>,
 }
 
 struct Shared {
@@ -117,6 +136,12 @@ impl Io {
         true
     }
 
+    /// Make the line that starts `k`'s agent in pane `sid` at `shell`;
+    /// it comes back in `Found::built` with a knock.
+    pub(crate) fn build(&self, sid: u64, k: &Kept, shell: ProcId) {
+        self.ask(|t| t.build = Some(Build { sid, row: k.clone(), shell }));
+    }
+
     /// Whether a job that came to something is waiting for a pass.
     pub(crate) fn news(&self) -> bool {
         self.s.news.load(Ordering::Acquire)
@@ -138,6 +163,7 @@ impl Io {
             opened: std::mem::take(&mut f.opened),
             pending: f.pending.clone(),
             touched: f.touched.take(),
+            built: f.built.take(),
         }
     }
 
@@ -148,7 +174,7 @@ impl Io {
         loop {
             {
                 let t = self.s.todo.lock().unwrap();
-                if !t.reread && t.touched.is_none() && t.open.is_none() && !t.busy {
+                if !t.reread && t.touched.is_none() && t.open.is_none() && t.build.is_none() && !t.busy {
                     return;
                 }
             }
@@ -164,9 +190,9 @@ impl Drop for Io {
     }
 }
 
-/// One job: knock regardless, the touched file to write, the open.  Every
-/// job reads the rows again if they changed.
-type Job = (bool, Option<(PathBuf, String)>, Option<Open>);
+/// One job: knock regardless, the touched file to write, the open, the
+/// start.  Every job reads the rows again if they changed.
+type Job = (bool, Option<(PathBuf, String)>, Option<Open>, Option<Build>);
 
 /// The next job, or None to quit; waits for one or for the first retry due.
 fn next_job(s: &Shared, binds: &Binds) -> Option<Job> {
@@ -178,7 +204,7 @@ fn next_job(s: &Shared, binds: &Binds) -> Option<Job> {
         }
         let due = binds.due();
         let now = Instant::now();
-        if t.reread || t.touched.is_some() || t.open.is_some() || due.is_some_and(|d| d <= now) {
+        if t.reread || t.touched.is_some() || t.open.is_some() || t.build.is_some() || due.is_some_and(|d| d <= now) {
             break;
         }
         t = match due {
@@ -188,7 +214,7 @@ fn next_job(s: &Shared, binds: &Binds) -> Option<Job> {
     }
     t.busy = true;
     t.reread = false;
-    Some((std::mem::take(&mut t.fresh), t.touched.take(), t.open.take()))
+    Some((std::mem::take(&mut t.fresh), t.touched.take(), t.open.take(), t.build.take()))
 }
 
 fn run(s: &Shared, dir: PathBuf) {
@@ -196,8 +222,13 @@ fn run(s: &Shared, dir: PathBuf) {
     let mut binds = Binds::load();
     let (mut rows, mut sig) = (Vec::new(), None);
     // the first read happens with the first job: init asks for it
-    while let Some((fresh, touched, open)) = next_job(s, &binds) {
+    while let Some((fresh, touched, open, build)) = next_job(s, &binds) {
         let mut news = fresh;
+        if let Some(b) = build {
+            let op = super::line::start_op(&b.row, b.sid, b.shell);
+            s.found.lock().unwrap().built = Some((b.sid, b.row, op));
+            news = true;
+        }
         if let Some((path, text)) = touched
             && let Err(e) = super::state::write_touched(&path, &text)
         {
