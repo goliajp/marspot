@@ -255,7 +255,7 @@ impl ShellApp {
             self.auto_restart_disabled = false;
             self.disabled_at = None;
             self.crashes.clear();
-            self.restart_core(ctx);
+            self.restart_core(ctx, Retire::Live);
             self.refresh_banner(ctx);
             return;
         }
@@ -275,7 +275,7 @@ impl ShellApp {
                 "CORE_GONE",
                 "active core exited unexpectedly → restarting"
             );
-            self.restart_core(ctx);
+            self.restart_core(ctx, Retire::Live);
             return;
         }
 
@@ -292,7 +292,7 @@ impl ShellApp {
                 timeout_s = HELLO_TIMEOUT.as_secs()
             );
             self.record_crash();
-            self.restart_core(ctx);
+            self.restart_core(ctx, Retire::Hung);
             return;
         }
 
@@ -312,20 +312,21 @@ impl ShellApp {
             self.send(MsgType::Ping, encode_ping(nonce));
         }
 
-        // 4. Pong deadline → hung.
-        let pong_timed_out = self
+        // 4. Pong deadline, or a core that stopped reading → hung.
+        let (pong_timed_out, stalled) = self
             .active
             .as_ref()
-            .map(|c| pong_overdue(c.hello_acked, c.last_pong_at, now))
-            .unwrap_or(false);
-        if pong_timed_out {
+            .map(|c| (pong_overdue(c.hello_acked, c.last_pong_at, now), c.is_stalled()))
+            .unwrap_or((false, false));
+        if pong_timed_out || stalled {
             lx_event!(
                 "PONG_TIMEOUT",
-                "no PONG → core hung; SIGKILL + restart",
-                deadline_s = PONG_DEADLINE.as_secs()
+                "no PONG, or the core stopped reading → core hung; SIGKILL + restart",
+                deadline_s = PONG_DEADLINE.as_secs(),
+                stalled = stalled as u32
             );
             self.record_crash();
-            self.restart_core(ctx);
+            self.restart_core(ctx, Retire::Hung);
         }
 
         // 4b. Collect an in-flight Gatekeeper probe.  Nothing about the

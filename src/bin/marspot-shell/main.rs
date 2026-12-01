@@ -98,7 +98,7 @@ use plugins::host::ShellPluginHost;
 use plugins::PluginRegistry;
 use frame_layer::FrameLayers;
 use surfaces::SurfacePair;
-use core_conn::CoreConn;
+use core_conn::{CoreConn, Retire};
 use shell_app::ShellApp;
 use shell_window::{resize_work, AttachedGeometry, ResizeWork, ShellWindow};
 use supervisor::{BinaryTree, ProbeVerdict, SupervisorState};

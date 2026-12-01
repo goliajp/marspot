@@ -2,6 +2,7 @@
 //! socket and the liveness handshake.
 
 use super::*;
+use std::sync::atomic::AtomicBool;
 
 /// Everything tied to one live core process: its child handle, the
 /// control socket (both directions), and the liveness-handshake
@@ -48,6 +49,33 @@ pub(super) struct CoreConn {
     /// one slow boot into a bricked window: see the reset in the
     /// `HelloAck` arm.
     pub(super) last_pong_at: Instant,
+    /// A write to the control socket made no progress for
+    /// `CONTROL_WRITE_TIMEOUT`: the core stopped reading and the frame
+    /// may have gone out in part, so nothing more is sent to it and the
+    /// supervisor takes it for hung.
+    pub(super) stalled: AtomicBool,
+}
+
+/// How long a write to a core's control socket may make no progress.
+/// The core reads the socket on a thread of its own, so a live core
+/// never comes near it; past it the shell's main thread would be held
+/// by a core that stopped reading.
+pub(super) const CONTROL_WRITE_TIMEOUT: Duration = Duration::from_millis(200);
+
+/// Why a core is being retired.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Retire {
+    /// The core answers: it gets a last ping to write down what it
+    /// keeps pending.
+    Live,
+    /// The core missed its pong or stopped reading: it is not pinged.
+    Hung,
+}
+
+/// Make `stream` a control socket whose writes cannot hold the caller
+/// past `CONTROL_WRITE_TIMEOUT`.
+pub(super) fn bound_writes(stream: &UnixStream) -> std::io::Result<()> {
+    stream.set_write_timeout(Some(CONTROL_WRITE_TIMEOUT))
 }
 
 impl CoreConn {
@@ -55,11 +83,17 @@ impl CoreConn {
     /// dying mid-session is the supervisor's problem, not this path's.
     /// True when the frame was written.
     pub(super) fn send(&self, msg_type: MsgType, payload: &[u8]) -> bool {
+        if self.is_stalled() {
+            return false;
+        }
         let mut stream = match self.control_tx.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(), // poisoned: still try
         };
         if let Err(e) = marspot::shell_proto::write_frame(&mut *stream, msg_type, payload) {
+            if e.kind() == std::io::ErrorKind::WouldBlock {
+                self.stalled.store(true, Ordering::Relaxed);
+            }
             lx_warn!(
                 "shell.control_frame_write_failed",
                 &format!("{e}"),
@@ -70,12 +104,19 @@ impl CoreConn {
         true
     }
 
-    /// Ping a live core one last time (`ping_before_kill`), drop the
-    /// control socket (clean EOF for the core's read side),
-    /// then SIGKILL + reap the child.  Order matters: the EOF gives a
-    /// well-behaved core the chance to exit on its own before the kill.
-    pub(super) fn shutdown(mut self) {
-        self.ping_before_kill();
+    pub(super) fn is_stalled(&self) -> bool {
+        self.stalled.load(Ordering::Relaxed)
+    }
+
+    /// Ping a live core one last time (`ping_before_kill`, never a hung
+    /// one), drop the control socket (clean EOF for the core's read
+    /// side), then SIGKILL + reap the child.  Order matters: the EOF
+    /// gives a well-behaved core the chance to exit on its own before
+    /// the kill.
+    pub(super) fn shutdown(mut self, why: Retire) {
+        if why == Retire::Live {
+            self.ping_before_kill();
+        }
         let CoreConn { child, control_tx, control_rx, .. } = self;
         drop(control_tx);
         drop(control_rx);
@@ -91,7 +132,7 @@ impl CoreConn {
     /// Frames it sends meanwhile go unread, as they would with the kill.
     fn ping_before_kill(&mut self) {
         let alive = self.child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
-        if !self.hello_acked || !alive {
+        if !self.hello_acked || !alive || self.is_stalled() {
             return;
         }
         self.last_ping_nonce = self.last_ping_nonce.wrapping_add(1);
@@ -132,3 +173,7 @@ impl ShellApp {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "core_conn_tests.rs"]
+mod tests;

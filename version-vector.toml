@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1139"  # the shell pings a live core and waits a moment for its pong before killing it
+shell   = "0.7.1140"  # a core that stops reading is taken for hung, and a hung core is not pinged before its kill
 core    = "0.12.879"  # a web pane makes a third texture when a scroll would wait a window frame for one
 session = "0.11.520"  # a restored screen takes the PTY's size

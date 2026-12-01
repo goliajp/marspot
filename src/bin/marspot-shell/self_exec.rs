@@ -6,7 +6,7 @@ use marspot::{lx_error, lx_event, lx_warn};
 use marspot_term::exec_contract::ExecKind;
 
 use crate::platform::exec_hooks;
-use crate::{apple_events, sup_log, supervisor, ShellApp};
+use crate::{apple_events, sup_log, supervisor, Retire, ShellApp};
 
 impl ShellApp {
     /// Task C — shell self-update.  Detect a pending shell binary,
@@ -57,7 +57,7 @@ impl ShellApp {
         // fresh.  Core child gets killed; control socket is dropped;
         // IOSurface is released.  Anything left would be inherited as
         // dangling fds in the new process — clean now.
-        self.shutdown_active("shell self-update execv prep");
+        self.shutdown_active("shell self-update execv prep", Retire::Live);
         // Every window's surfaces, not just one: anything left behind
         // is inherited by the new image as a dangling fd.
         for w in &mut self.windows {
@@ -130,7 +130,7 @@ impl ShellApp {
             replacement = n
         );
         let frame = self.windows.first().and_then(|w| w.last_saved_window).map(|(x, y, w, h, _)| (x, y, w, h));
-        self.shutdown_active("apple events re-registration execv prep");
+        self.shutdown_active("apple events re-registration execv prep", Retire::Live);
         for w in &mut self.windows {
             if let Some(s) = w.surfaces.take() {
                 s.release();

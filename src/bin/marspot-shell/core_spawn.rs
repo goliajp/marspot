@@ -20,7 +20,7 @@ pub(super) fn send_to(
 }
 
 impl ShellApp {
-    pub(super) fn shutdown_active(&mut self, reason: &'static str) {
+    pub(super) fn shutdown_active(&mut self, reason: &'static str, why: Retire) {
         match self.active.take() { Some(conn) => {
             let pid = conn.child.as_ref().map(|c| c.id()).unwrap_or(0);
             lx_event!(
@@ -29,7 +29,7 @@ impl ShellApp {
                 reason = reason,
                 pid = pid
             );
-            conn.shutdown();
+            conn.shutdown(why);
             frame_layer::set_core(None);
         } _ => {
             // No-op path is still worth logging — it tells us a
@@ -226,6 +226,10 @@ impl ShellApp {
                 // Wrap the parent end as a UnixStream we can write
                 // frames to from any callback.
                 let stream = unsafe { UnixStream::from_raw_fd(parent_fd) };
+                // a socket option: it holds for the frame layer's clone too
+                if let Err(e) = core_conn::bound_writes(&stream) {
+                    lx_warn!("shell.control_stream.no_write_timeout", &format!("{e}"));
+                }
                 frame_layer::set_core(stream.try_clone().ok());
                 let reader_stream = match stream.try_clone() {
                     Ok(s) => s,
@@ -264,6 +268,7 @@ impl ShellApp {
                     next_ping_at: now + PING_INTERVAL,
                     last_ping_nonce: 0,
                     last_pong_at: now, // freebie until first ping
+                    stalled: Default::default(),
                 };
 
                 // Send HELLO on this core's own socket so it can echo
