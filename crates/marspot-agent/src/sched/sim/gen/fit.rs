@@ -75,6 +75,8 @@ pub struct Fit {
     /// Whether attendance came from `attend` lines (else from the
     /// `boundary` lines' `user` flag).
     pub attend_lines: bool,
+    /// Resets granted a fleet day, `[full, window]` (`resets`).
+    pub resets: [f64; 2],
 }
 
 /// The span of a trace's pane lines: first and last `pane`, `turn` or
@@ -100,7 +102,8 @@ pub fn fit(text: &str) -> Option<Fit> {
         g.lives = Lives::fit(&all);
     }
     super::fit_more::helpers(&recs, &all, &mut groups);
-    Some(Fit { start, end, groups, accounts: super::fit_more::accounts(&recs), growth: 0.0, attend_lines })
+    let resets = super::resets::rates(text, (end - start) as f64 / 86_400.0);
+    Some(Fit { start, end, groups, accounts: super::fit_more::accounts(&recs), growth: 0.0, attend_lines, resets })
 }
 
 fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), attend_lines: bool) -> Group {

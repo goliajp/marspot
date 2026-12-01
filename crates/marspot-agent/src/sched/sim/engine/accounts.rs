@@ -47,7 +47,13 @@ impl Run<'_> {
     }
 
     fn reset(&mut self, i: usize, t: i64) {
-        let x = self.cfg.script.resets[i];
+        let mut x = self.cfg.script.resets[i];
+        if x.acct == 0 {
+            // a grant is claimed on the account most used now
+            let left = |a: &crate::sched::sim::acct::Windowed| if x.kind == ResetKind::Window { a.v } else { a.w };
+            let Some(a) = self.st.windowed.iter().filter(|a| !a.lost).min_by(|a, b| left(a).total_cmp(&left(b)).then(a.id.cmp(&b.id))) else { return };
+            x.acct = a.id;
+        }
         self.st.out_at.iter_mut().for_each(|o| *o = None);
         match x.kind {
             ResetKind::Full => self.st.windowed_ix(x.acct).into_iter().for_each(|j| self.st.windowed[j].reset_full()),
