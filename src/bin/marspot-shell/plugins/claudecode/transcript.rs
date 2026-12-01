@@ -11,6 +11,7 @@ use std::time::SystemTime;
 use super::CcActivity;
 pub(in crate::plugins) use marspot_adapters::claude::activity::{activity_of, is_bookkeeping_record, record_type};
 use super::context::used_of_tail;
+use marspot_adapters::claude::person_turn::PersonTurns;
 use crate::plugins::helpers::used::Used;
 
 /// How much of a transcript's end the cheap checks read first; more
@@ -148,6 +149,8 @@ pub(super) struct TailCache {
     pub(super) reads: u64,
     /// Bytes taken from transcripts.
     pub(super) bytes: u64,
+    /// The turns a person started, per transcript, across windows.
+    person: HashMap<PathBuf, PersonTurns>,
 }
 
 impl TailCache {
@@ -172,8 +175,19 @@ impl TailCache {
         Some(*t.used.get_or_insert_with(|| used_of_tail(path, &t.text, t.len, t.reach.window)))
     }
 
+    /// When the claude launched at `since` last finished a turn a
+    /// person started, as the windows of `path` read so far show it;
+    /// `tail` is the window just read.
+    pub(super) fn person_done(&mut self, path: &Path, tail: &str, since: i64) -> Option<i64> {
+        if !self.person.contains_key(path) {
+            self.person.insert(path.to_path_buf(), PersonTurns::default());
+        }
+        self.person.get_mut(path)?.read(tail, since)
+    }
+
     pub(super) fn retain(&mut self, keep: impl Fn(&PathBuf) -> bool) {
         self.map.retain(|p, _| keep(p));
+        self.person.retain(|p, _| keep(p));
     }
 }
 
@@ -315,6 +329,33 @@ mod tests {
         fs::remove_file(&p).unwrap();
         assert!(cache.tail(&p).is_none());
         assert_eq!(activity_of(None, false), CcActivity::Unknown);
+    }
+
+    /// A person's prompt, then a turn of tool calls longer than one
+    /// window, then the turn's end: the window that holds the end no
+    /// longer holds the prompt.
+    #[test]
+    fn a_turn_end_a_window_past_its_prompt_ends_the_persons_turn() {
+        let prompt = r#"{"isSidechain":false,"type":"user","message":{"role":"user","content":"fix it"},"timestamp":"2026-01-10T09:00:00Z","origin":{"kind":"human"}}"#;
+        let p = write("person-turn", &format!("{prompt}\n"));
+        let append = |s: &str| std::io::Write::write_all(&mut fs::OpenOptions::new().append(true).open(&p).unwrap(), s.as_bytes()).unwrap();
+        let since = marspot_adapters::claude::text::unix_of_iso("2026-01-10T08:59:00Z").unwrap();
+        let mut cache = TailCache::default();
+        let tail = cache.tail(&p).unwrap();
+        assert_eq!(cache.person_done(&p, &tail, since), None, "still running");
+
+        let call = format!(r#"{{"isSidechain":false,"message":{{"role":"assistant","content":[{{"type":"tool_use","name":"Bash","input":{{"command":"{}"}}}}]}},"type":"assistant","timestamp":"2026-01-10T09:01:00Z"}}"#, "c".repeat(1024));
+        let result = format!(r#"{{"isSidechain":false,"type":"user","message":{{"role":"user","content":[{{"type":"tool_result","content":"{}"}}]}},"timestamp":"2026-01-10T09:01:01Z"}}"#, "r".repeat(1024));
+        append(&format!("{call}\n{result}\n").repeat(40));
+        let end = r#"{"isSidechain":false,"type":"system","subtype":"turn_duration","durationMs":600000,"timestamp":"2026-01-10T09:10:00Z"}"#;
+        append(&format!("{end}\n"));
+        let tail = cache.tail(&p).unwrap();
+        fs::remove_file(&p).unwrap();
+        assert!(fs::metadata(&p).is_err() && !tail.contains("fix it"), "the window no longer holds the prompt");
+        let done = marspot_adapters::claude::text::unix_of_iso("2026-01-10T09:10:00Z");
+        assert_eq!(cache.person_done(&p, &tail, since), done);
+        cache.retain(|_| false);
+        assert_eq!(cache.person_done(&p, &tail, since), None, "forgotten with its transcript");
     }
 
     #[test]

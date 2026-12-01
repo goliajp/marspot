@@ -14,7 +14,8 @@ impl ClaudecodePlugin {
         self.rebalanced.retain(|sid, _| seen(sid));
         self.rebalance_said.retain(|sid, _| seen(sid));
         self.alloc_moved.retain(|sid| seen(&sid));
-        self.rules_said.retain(|sid| seen(&sid));
+        self.rules.retain(|sid| seen(&sid));
+        self.settle_logins(host, result);
         self.retain_boundaries(host, result);
         self.heads_up.retain(|sid, _| seen(sid));
         self.unjudged.retain(|sid| seen(sid));

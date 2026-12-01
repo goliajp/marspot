@@ -341,63 +341,6 @@ impl WorkerCtx {
             None => self.last_model_by_pane.get(&sid).cloned(),
         }
     }
-
-    /// The model a **freshly started** pane is on, read off its own
-    /// screen.
-    ///
-    /// A session names its model in the transcript only from the first
-    /// assistant turn onward — records 1..10 are `mode`,
-    /// `permission-mode`, attachments, none of which carry it
-    /// (checked on a live file 2026-08-11).  So between opening a pane
-    /// and its first answer the transcript genuinely cannot say, and
-    /// the badge showed a bare `P1` for as long as the user took to
-    /// type — which reads as "marspot has not noticed this pane".
-    ///
-    /// But claude prints it, in the banner, in the first frame:
-    ///
-    /// ```text
-    /// Claude Code v2.1.227
-    /// Opus 5 (1M context) with high effort · Claude Max
-    /// ```
-    ///
-    /// The pane's own screen is therefore the earliest source there
-    /// is, and `pane_read` already knows how to replay a bytelog into
-    /// a grid.  Read only while the model is unknown — the transcript
-    /// takes over the moment it has one, and a fresh session's bytelog
-    /// is small, so the replay this costs is a young pane's alone.
-    pub(super) fn model_from_banner(&mut self, sid: u64) -> Option<ModelBadge> {
-        // A pane that never shows a banner (not claude at all, screen
-        // already scrolled past it) must not buy a replay every scan,
-        // so attempts are rate-limited.  But the interval keys off the
-        // bytelog's size rather than being one number, because the two
-        // cases the limit serves are opposites: the pane that has just
-        // opened is exactly the one we most want to read, and its log
-        // is a few KB, so replaying it costs almost nothing.  A flat
-        // 30 s meant a first attempt landing a moment before claude
-        // painted its banner left the badge model-less for the next
-        // half minute — the whole window in which the user is looking
-        // at a freshly opened pane.
-        const BANNER_RETRY: Duration = Duration::from_secs(30);
-        const YOUNG_RETRY: Duration = Duration::from_secs(3);
-        /// A log this small is a pane that has barely started; the
-        /// replay is bounded by it, so frequent retries are bounded
-        /// too.
-        const YOUNG_BYTELOG: u64 = 256 * 1024;
-        let dir = marspot_term::paths::sessions_dir().join(sid.to_string());
-        // How much the log holds, which the replay was going to read anyway.
-        let young = marspot_term::bytelog::stream_len(&dir)
-            .map(|n| n <= YOUNG_BYTELOG)
-            .unwrap_or(false);
-        let retry = if young { YOUNG_RETRY } else { BANNER_RETRY };
-        let now = Instant::now();
-        if let Some(&t) = self.banner_tried.get(&sid)
-            && now.duration_since(t) < retry {
-                return None;
-            }
-        self.banner_tried.insert(sid, now);
-        let screen = marspot::pane_read::screen(sid, 0).ok()?;
-        parse_banner_model(&screen)
-    }
 }
 
 pub(super) use super::worker_loop::worker_main;
@@ -423,6 +366,8 @@ impl WorkerCtx {
         let mut agent_refused: HashMap<u64, super::quota::Refusal> = HashMap::new();
         let mut pane_tokens: HashMap<u64, f64> = HashMap::new();
         let mut fable_refused: HashMap<u64, super::fable_need::Ask> = HashMap::new();
+        let mut logins: HashMap<u64, (i64, &'static str)> = HashMap::new();
+        let mut turns_done: HashMap<u64, i64> = HashMap::new();
         self.caches.env.prune(obs);
         // Pass 1 — the per-pane facts, gathered before anything is
         // bound.  Binding needs to be a decision over the whole set:
@@ -658,12 +603,10 @@ impl WorkerCtx {
                 f.claude.pid,
                 f.shelld_sid,
             );
-            // The session uuid used to ride along here.  It is 36
-            // characters of hex that no one can act on — it names the
-            // session for a *machine*, and every machine that needs it
-            // (the log, `dormant.tsv`, the resume line) has it already.
-            // On screen it crowded out the pane's own title and told
-            // the reader nothing.
+            // The session uuid used to ride along here: 36 characters of
+            // hex that name the session for a machine (the log,
+            // `dormant.tsv`, the resume line have it); on screen it
+            // crowded out the pane's own title and told the reader nothing.
             let badge = match (tag, model) {
                 (Some(t), Some(m)) => format!("{t}@{}", m.render()),
                 (Some(t), None) => t,
@@ -712,6 +655,9 @@ impl WorkerCtx {
             // takes as "no evidence"
             let tail = jsonl_path.as_ref().map(|_| tail.unwrap_or_default());
             let told = self.told(jsonl_path.as_ref(), tail.as_deref(), f.claude_start);
+            let launched = f.claude_start.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            turns_done.extend(jsonl_path.as_ref().zip(tail.as_deref()).and_then(|(p, t)| self.caches.tails.person_done(p, t, launched)).map(|t| (f.shelld_sid, t)));
+            logins.extend(super::login_flow::read(tail.as_deref(), obs.session(f.shelld_sid), super::rooms::unix_now()).map(|l| (f.shelld_sid, l)));
             if let Some(r) = told.agent {
                 agent_refused.insert(f.shelld_sid, r);
             }
@@ -789,7 +735,7 @@ impl WorkerCtx {
         let speeds = self.caches.trends.take(usage.as_ref(), super::rooms::unix_now(), &mut log_lines);
         ScanResult {
             new_mapping, new_meta, new_activity, new_models, new_cpu, new_vetoes,
-            scanned_at, sessions_seen, log_lines, profiles, usage, choices, agent_refused, fable_refused,
+            scanned_at, sessions_seen, log_lines, profiles, usage, choices, agent_refused, fable_refused, logins, turns_done,
             helpers: super::with_helpers::HelperRoles::of_observation(obs), pane_tokens, speeds, alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0, day_left: marspot_agent::sched::drive::day::DayLeft::NONE,
         }
     }

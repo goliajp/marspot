@@ -116,7 +116,7 @@ impl ClaudecodePlugin {
             if !self.takes_part(host, sid, &meta, model.as_deref(), &choice) {
                 continue;
             }
-            let person = self.person_of(host, sid, &meta, model.as_deref(), result);
+            let mut person = self.person_of(host, sid, &meta, model.as_deref(), result);
             let in_flight = self.rebalance_in_flight(sid, meta.profile_num);
             let marked = self.fable_need.marked(sid);
             let as_judged = judged(sid, marked);
@@ -147,7 +147,7 @@ impl ClaudecodePlugin {
                 }
                 continue;
             }
-            if self.refused_held(host, sid, &meta, result, &person) {
+            if self.refused_held(host, sid, &meta, result, &mut person) {
                 continue;
             }
             if in_flight {

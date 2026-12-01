@@ -6,7 +6,9 @@
 //! its permission prompt and class off its screen and record, and reads
 //! the same record as the conversation a remote client shows
 //! (`claude::convo`).  `codex`
-//! reads Codex's permission prompt.
+//! reads Codex's permission prompt.  `login` tells a pane in an agent's
+//! login flow.
 
 pub mod claude;
 pub mod codex;
+pub mod login;

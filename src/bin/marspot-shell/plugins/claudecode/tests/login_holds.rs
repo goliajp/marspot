@@ -1,0 +1,186 @@
+//! A pane in a login flow is not moved (the switch rules' P4a column),
+//! replayed on the shape of pane 437: a claude started by hand on an
+//! account whose week is spent, `/login` queued a moment after the
+//! start, the login done half a minute later.  A lost login does not
+//! end a pick or a start by hand either.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use super::*;
+use crate::plugins::usage::iso_utc;
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+fn lines(host: &FakeHost, sid: u64, event: &str, what: &str) -> usize {
+    let tag = format!("sid={sid} ");
+    host.logged.lock().unwrap().iter().filter(|(e, l)| e == event && l.contains(&tag) && l.contains(what)).count()
+}
+
+/// P1 is out, P2 has room; the pane is on P1.
+fn setup(tag: &str, sid: u64) -> (TestHome, FakeHost, ClaudecodePlugin) {
+    let home = quota_home(tag);
+    marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Off, ..Default::default() });
+    let host = FakeHost::new(home.join("state"));
+    // the hook's record of the model, which a pane needs to be judged at all
+    fs::write(model_push_dir().join(format!("u-{sid}")), "opus-5-5\n/t/x.jsonl\nmedium\npids=1\nid=claude-opus-5-5\n").unwrap();
+    let mut plugin = stranded_plugin(pane_on_p1(&home, &format!("u-{sid}")), sid);
+    plugin.rules.logins.screen = |_| None;
+    (home, host, plugin)
+}
+
+/// The session record as the CLI writes a `/login` queued at `queued`
+/// and, when `ended`, done then.
+fn record(queued: i64, ended: Option<i64>) -> String {
+    let mut out = format!("{{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"timestamp\":\"{}\",\"sessionId\":\"s\",\"content\":\"/login\"}}\n", iso_utc(queued));
+    if let Some(e) = ended {
+        let at = iso_utc(e);
+        out.push_str(&format!("{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":\"<command-name>/login</command-name>\\n<command-args></command-args>\"}},\"timestamp\":\"{at}\"}}\n"));
+        out.push_str(&format!("{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":\"<local-command-stdout>Login successful</local-command-stdout>\"}},\"timestamp\":\"{at}\"}}\n"));
+    }
+    out
+}
+
+/// What the scan reads of pane `sid` with `tail` as its record at `at`.
+fn scan_reading(sid: u64, tail: &str, at: i64) -> ScanResult {
+    let mut scan = scan_of(sid, CcActivity::AwaitingUser);
+    scan.logins.extend(super::super::login_flow::read(Some(tail), None, at).map(|l| (sid, l)));
+    scan
+}
+
+#[test]
+fn a_claude_started_by_hand_that_logs_in_is_never_told_to_move() {
+    let sid = 4_373;
+    let (_home, host, mut plugin) = setup("login-437", sid);
+    let start = now() - 40;
+    let id = plugin.last_meta[&sid].claude;
+    plugin.started_by_hand(&host, sid, id, start, 1, "shell");
+
+    // the login under way: the person is in the browser
+    let queued = start + 1;
+    for _ in 0..2 {
+        sweep_after_notice(&mut plugin, &host, &mut scan_reading(sid, &record(queued, None), now()));
+    }
+    assert_eq!(lines(&host, sid, "svc.switch.rule", &format!("row=A1 col=P4a verdict=hold why=logging_in since={queued}")), 1, "{:?}", host.logged.lock().unwrap());
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=1 why=logging_in by=records"), 1);
+
+    // done, and for two minutes after
+    let done = record(queued, Some(now() - 2));
+    sweep_after_notice(&mut plugin, &host, &mut scan_reading(sid, &done, now()));
+    assert_eq!(lines(&host, sid, "svc.switch.rule", "col=P4a"), 1, "the same judgement, not said again");
+
+    // two minutes on: the start by hand holds it
+    sweep_after_notice(&mut plugin, &host, &mut scan_reading(sid, &done, now() + 130));
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=0"), 1);
+    assert_eq!(lines(&host, sid, "svc.switch.rule", "row=A1 col=P1 verdict=hold why=started_by_hand"), 1, "{:?}", host.logged.lock().unwrap());
+
+    assert_eq!(lines(&host, sid, "quota.moving.told", ""), 0, "{:?}", host.logged.lock().unwrap());
+    assert!(host.submitted.lock().unwrap().is_empty(), "never moved");
+    let facts = plugin.alloc_moved.log().read_since(now() - 60, now() + 60);
+    let logins: Vec<_> = facts.iter().filter(|e| e.sid == sid && e.kind == "login_flow").collect();
+    assert_eq!(logins.len(), 2, "its start and its end: {facts:?}");
+    assert!(logins[0].detail.contains(&format!("occurred_at={queued} on=1 by=records")), "{logins:?}");
+
+    // a refusal of its model after the start ends the hold: judged as any pane
+    let refused = quota::Refusal { at: now(), model: "opus-5-5".into(), logged_out: false, window: quota::Window::Week };
+    plugin.last_meta.get_mut(&sid).unwrap().refused_at = Some(refused);
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved for the refusal");
+}
+
+/// Whether the test screen shows a login.
+static SHOWS_LOGIN: AtomicBool = AtomicBool::new(false);
+
+fn test_screen(_sid: u64) -> Option<String> {
+    let login = " Paste code here if prompted >";
+    Some(if SHOWS_LOGIN.load(Ordering::Relaxed) { login } else { "╭──╮\n│ > │\n╰──╯" }.to_string())
+}
+
+/// A pane marspot started claude in, whose person types `/login` at an
+/// idle prompt: nothing in the record until it ends, only the screen.
+#[test]
+fn a_pane_whose_screen_shows_a_login_is_not_moved_until_it_is_gone() {
+    let sid = 4_374;
+    let (_home, host, mut plugin) = setup("login-screen", sid);
+    plugin.rules.logins.screen = test_screen;
+    SHOWS_LOGIN.store(true, Ordering::Relaxed);
+    for _ in 0..2 {
+        sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    }
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=1 why=logging_in by=screen"), 1, "{:?}", host.logged.lock().unwrap());
+    assert_eq!(lines(&host, sid, "svc.switch.rule", "row=A1 col=P4a verdict=hold why=logging_in"), 1);
+    assert_eq!(lines(&host, sid, "quota.moving.told", ""), 0);
+
+    // an automatic move started on its own way is not made either
+    let meta = plugin.last_meta[&sid].clone();
+    let choice = CliChoice { model: Some("claude-opus-5-5".into()), effort: Some("high".into()) };
+    assert!(!plugin.start_profile_cycle_to(&host, sid, meta, 2, None, choice, marspot::shell_proto::BusyWhy::AccountMoved));
+    assert!(host.submitted.lock().unwrap().is_empty());
+
+    SHOWS_LOGIN.store(false, Ordering::Relaxed);
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=0"), 1);
+    assert_eq!(lines(&host, sid, "quota.moving.told", ""), 1, "judged as any pane once the login is gone");
+}
+
+/// A lost login is no reason to end what the person did: the pane is
+/// where they may log in again.
+#[test]
+fn a_lost_login_does_not_end_a_pick_or_a_start_by_hand() {
+    let logged_out = || Some(quota::Refusal { at: now(), model: String::new(), logged_out: true, window: quota::Window::Week });
+    for (sid, hand) in [(4_375, false), (4_376, true)] {
+        let (_home, host, mut plugin) = setup(&format!("login-lost-{sid}"), sid);
+        let at = now() - 30;
+        if hand {
+            let id = plugin.last_meta[&sid].claude;
+            plugin.started_by_hand(&host, sid, id, at, 1, "shell");
+        } else {
+            plugin.picked_by_hand(&host, sid, at, Some(1));
+        }
+        plugin.last_meta.get_mut(&sid).unwrap().refused_at = logged_out();
+        sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+        let col = if hand { "col=P1" } else { "col=P2" };
+        assert_eq!(lines(&host, sid, "quota.pick_lifted", ""), 0, "{:?}", host.logged.lock().unwrap());
+        assert_eq!(lines(&host, sid, "svc.switch.rule", &format!("row=A2 {col} verdict=hold")), 1, "{:?}", host.logged.lock().unwrap());
+        assert!(host.submitted.lock().unwrap().is_empty());
+        assert!(plugin.picks.held(sid).is_some());
+    }
+}
+
+/// A turn finished during the login ends the start by hand's hold, but
+/// the login itself still holds the pane until it is two minutes past.
+#[test]
+fn a_login_holds_the_pane_though_a_turn_ended_the_start_by_hands_hold() {
+    let sid = 4_377;
+    let (_home, host, mut plugin) = setup("login-turn", sid);
+    let start = now() - 40;
+    let id = plugin.last_meta[&sid].claude;
+    plugin.started_by_hand(&host, sid, id, start, 1, "shell");
+    let mut during = scan_reading(sid, &record(start + 1, None), now());
+    during.turns_done.insert(sid, now() - 1);
+    sweep_after_notice(&mut plugin, &host, &mut during);
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P1 on=0 why=turn_done"), 1, "{:?}", host.logged.lock().unwrap());
+    assert_eq!(lines(&host, sid, "svc.switch.rule", "row=A1 col=P4a verdict=hold"), 1);
+    assert_eq!(lines(&host, sid, "quota.moving.told", ""), 0);
+
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    assert_eq!(lines(&host, sid, "quota.moving.told", ""), 1, "scheduled once the login is over");
+}
+
+/// A login said for a pane the rules then stop judging (its claude no
+/// longer bound) still ends once nothing shows it, and no longer holds
+/// a move of the pane.
+#[test]
+fn a_login_ends_though_its_pane_is_no_longer_judged() {
+    let sid = 4_378;
+    let (_home, host, mut plugin) = setup("login-unjudged", sid);
+    sweep_after_notice(&mut plugin, &host, &mut scan_reading(sid, &record(now() - 5, None), now()));
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=1"), 1, "{:?}", host.logged.lock().unwrap());
+
+    let mut unbound = scan_of(sid, CcActivity::AwaitingUser);
+    unbound.new_meta.remove(&sid);
+    sweep_after_notice(&mut plugin, &host, &mut unbound);
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=0"), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(!plugin.logging_in_now(&host, sid, 1), "no longer logging in");
+}

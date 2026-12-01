@@ -126,6 +126,8 @@ fn a_refusal_of_its_own_model_after_the_pick_moves_it() {
     sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     assert_eq!(said(&host, sid, "quota.pick_lifted"), 1, "{:?}", host.logged.lock().unwrap());
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved for the refusal");
+    let person = |what: &str| host.logged.lock().unwrap().iter().any(|(e, l)| e == "svc.switch.person" && l.contains(&format!("sid={sid} ")) && l.contains(what));
+    assert!(person("col=P2 on=1 why=picked") && person("col=P2 on=0 why=refused"), "{:?}", host.logged.lock().unwrap());
     assert!(host.sent.lock().unwrap()[0].1.contains(".claude-profile-2"));
     assert!(plugin.picks.at(sid).is_none());
 
@@ -158,6 +160,8 @@ fn a_pick_ends_when_its_accounts_week_renews() {
     sweep(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     assert_eq!(said(&host, sid, "quota.pick_lifted"), 1, "{:?}", host.logged.lock().unwrap());
     assert!(plugin.picks.at(sid).is_none() && plugin.picks.floor(sid).is_some());
+    let ended = host.logged.lock().unwrap().iter().any(|(e, l)| e == "svc.switch.person" && l == &format!("sid={sid} col=P2 on=0 why=week_renewed"));
+    assert!(ended, "{:?}", host.logged.lock().unwrap());
 }
 
 #[test]

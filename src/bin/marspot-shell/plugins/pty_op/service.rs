@@ -77,8 +77,9 @@ pub struct PtyOps {
     sink: Arc<std::sync::Mutex<Vec<OpReport>>>,
     next_id: u64,
     after_typed: Option<AfterTyped>,
-    /// Tell `locks` which panes are held on every change.
-    publish: bool,
+    /// The panes last told to `locks`, when this queue tells it (the
+    /// shell's): told again only when the set changes.
+    published: Option<Vec<u64>>,
 }
 
 impl PtyOps {
@@ -91,19 +92,24 @@ impl PtyOps {
             sink: Arc::new(std::sync::Mutex::new(Vec::new())),
             next_id: 1,
             after_typed: None,
-            publish: false,
+            published: None,
         }
     }
 
     /// This queue is the shell's: the panes it holds are published.
     pub fn publishing_locks(mut self) -> Self {
-        self.publish = true;
+        self.published = Some(Vec::new());
         self
     }
 
-    fn publish_locks(&self) {
-        if self.publish {
-            locks::publish(self.active.keys().chain(self.queued.keys()).copied().collect::<std::collections::BTreeSet<u64>>().into_iter());
+    fn publish_locks(&mut self) {
+        let Some(last) = self.published.as_mut() else { return };
+        let mut held: Vec<u64> = self.active.keys().chain(self.queued.keys()).copied().collect();
+        held.sort_unstable();
+        held.dedup();
+        if *last != held {
+            locks::publish(held.iter().copied());
+            *last = held;
         }
     }
 

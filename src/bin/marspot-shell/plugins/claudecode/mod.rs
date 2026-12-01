@@ -20,6 +20,9 @@ mod refusal;
 mod fable_need;
 mod manual_pick;
 mod switch_rules;
+mod login_flow;
+mod hand_off;
+mod worker_banner;
 pub(in crate::plugins) mod seen;
 mod profile_tag;
 mod model;
@@ -176,7 +179,7 @@ pub struct ClaudecodePlugin {
     fable_need: fable_need::Marks,
     /// Panes a person placed by hand, left where they are.
     picks: manual_pick::Picks,
-    rules_said: switch_rules::Said,
+    rules: switch_rules::State,
     /// The allocation's view of the last scan, for a badge click.
     alloc_view: Option<allocation_view::View>,
     /// Where moves made by the allocation's choice and the gate's answers are written.
@@ -285,7 +288,7 @@ impl ClaudecodePlugin {
             refused: seen::Seen::default(),
             fable_need: fable_need::Marks::default(),
             picks: Default::default(),
-            rules_said: Default::default(),
+            rules: Default::default(),
             alloc_view: None,
             alloc_moved: Default::default(),
             day_left: marspot_agent::sched::drive::day::DayLeft::NONE,
@@ -331,16 +334,9 @@ fn encode_project_dir(cwd: &std::path::Path) -> String {
 /// original exec path), so cmdline → split → check argv[0]'s
 /// basename equals "claude" is the reliable signal.
 pub(crate) fn looks_like_claudecode(d: &pidtree::ProcRow) -> bool {
-    let line = match pidtree::proc_cmdline(d.pid) {
-        Some(l) => l,
-        None => return false,
-    };
-    let argv0 = match line.split(' ').next() {
-        Some(s) => s,
-        None => return false,
-    };
-    let basename = argv0.rsplit('/').next().unwrap_or(argv0);
-    basename == "claude"
+    let Some(line) = pidtree::proc_cmdline(d.pid) else { return false };
+    let argv0 = line.split(' ').next().unwrap_or("");
+    argv0.rsplit('/').next() == Some("claude")
 }
 
 /// The claude a pane is running, by the rule in
@@ -407,6 +403,8 @@ mod tests {
     mod fable_refused;
     mod manual_picks;
     mod hand_starts;
+    mod login_holds;
+    mod relaunch_holds;
     mod boundary_holds;
     mod cold_restores;
     mod carried_flags;

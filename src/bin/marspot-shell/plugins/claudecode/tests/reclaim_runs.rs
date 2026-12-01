@@ -171,6 +171,8 @@ fn empty_scan() -> ScanResult {
         new_vetoes: HashMap::new(),
         agent_refused: HashMap::new(),
         fable_refused: HashMap::new(),
+        logins: HashMap::new(),
+        turns_done: HashMap::new(),
         helpers: Default::default(),
         pane_tokens: HashMap::new(),
         speeds: Default::default(),

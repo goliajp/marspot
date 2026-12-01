@@ -90,14 +90,10 @@ impl Picks {
         self.by_pane.get(&sid).filter(|p| p.active).map(|p| (p.by, p.at))
     }
 
-    /// Pane `sid` runs `bound` now: a claude started there by hand that
-    /// is not it has gone, and its hold ends.  Whether one ended.
-    pub(super) fn exited(&mut self, sid: u64, bound: ProcId) -> bool {
-        let gone = self.by_pane.get(&sid).is_some_and(|p| p.active && matches!(p.by, By::Hand(id) if id != bound));
-        if gone {
-            self.release(sid);
-        }
-        gone
+    /// Pane `sid` runs `bound` now: has a claude started there by hand
+    /// that is not it gone, its hold standing still?
+    pub(super) fn exited(&self, sid: u64, bound: ProcId) -> bool {
+        self.by_pane.get(&sid).is_some_and(|p| p.active && matches!(p.by, By::Hand(id) if id != bound))
     }
 
     /// When the person placed pane `sid`, while it stays there.
@@ -137,11 +133,18 @@ impl Picks {
         self.by_pane.iter().filter(|(_, p)| p.active).map(|(sid, _)| *sid)
     }
 
+    /// How many panes are held by a claude started by hand, and by a pick.
+    pub(super) fn counts(&self) -> (usize, usize) {
+        let hand = self.by_pane.values().filter(|p| p.active && matches!(p.by, By::Hand(_))).count();
+        (hand, self.sids().count() - hand)
+    }
+
     /// The refusal that lifts the pick of pane `sid`: one newer than
-    /// the pick that applies to `model`, the model the pane runs.
+    /// the pick that applies to `model`, the model the pane runs.  A
+    /// lost login is not one: the person may be logging in again there.
     pub(super) fn lifted_by<'a>(&self, sid: u64, model: Option<&str>, refusals: [Option<&'a Refusal>; 2]) -> Option<&'a Refusal> {
         let at = self.at(sid)?;
-        refusals.into_iter().flatten().find(|r| r.at > at && r.applies_to(model))
+        refusals.into_iter().flatten().find(|r| r.at > at && !r.logged_out && r.applies_to(model))
     }
 
     /// The account pane `sid` was placed on, taken as `bound` where the
@@ -234,6 +237,7 @@ impl ClaudecodePlugin {
         }
         super::allocation_exec::picked_now(sid);
         host.log(LogLevel::Info, "quota.picked_by_hand", &format!("sid={sid} at={at} fable_mark_dropped={unmarked}"));
+        host.log(LogLevel::Info, "svc.switch.person", &format!("sid={sid} col=P2 on=1 why=picked since={at}"));
         self.persist_picks(host);
         self.persist_fable_need(host);
     }
@@ -248,8 +252,7 @@ impl ClaudecodePlugin {
         let refusals = [meta.refused_at.as_ref(), result.agent_refused.get(&sid)];
         let Some(r) = self.picks.lifted_by(sid, model, refusals) else { return Some(held) };
         let line = format!("sid={sid} on P{}: refused {} at {} after the pick", meta.profile_num, r.model, r.at);
-        host.log(LogLevel::Info, "quota.pick_lifted", &line);
-        self.picks.release(sid);
+        self.lift_pick(host, sid, "refused", &line);
         None
     }
 
@@ -264,8 +267,7 @@ impl ClaudecodePlugin {
             let Some(profile) = self.picks.profile(sid, bound) else { continue };
             let Some(r) = reading(profile) else { continue };
             if self.picks.week_renewed(sid, r, now) {
-                host.log(LogLevel::Info, "quota.pick_lifted", &format!("sid={sid} on P{bound}: the week of P{profile} renewed after the pick"));
-                self.picks.release(sid);
+                self.lift_pick(host, sid, "week_renewed", &format!("sid={sid} on P{bound}: the week of P{profile} renewed after the pick"));
             }
         }
     }

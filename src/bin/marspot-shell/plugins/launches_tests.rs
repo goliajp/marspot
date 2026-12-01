@@ -58,3 +58,22 @@ fn an_announced_launch_is_claimed_once() {
     assert!(claimed(9_001, "claude"));
     assert!(!claimed(9_001, "claude"), "used up");
 }
+
+/// A start read off no pane is not taken as seen: the next pass judges
+/// it again, so a start by hand is not missed for a pane the
+/// observation did not have yet.  One under a move of marspot's is
+/// taken as marspot's.
+#[test]
+fn a_start_that_could_not_be_read_is_judged_again() {
+    let mut seen = Seen::default();
+    seen.end_pass(|_| true);
+    // a live process in no pane: its start cannot be read
+    let me = ProcId { pid: std::process::id() as i32, start_us: 1 };
+    assert_eq!(seen.saw(9_101, "claude", me, "P1", false), None);
+    assert!(!seen.procs.contains_key(&9_101), "judged again next pass");
+    assert_eq!(seen.saw(9_101, "claude", me, "P1", false), None);
+    assert!(!seen.procs.contains_key(&9_101));
+
+    assert_eq!(seen.saw(9_102, "claude", me, "P1", true), None);
+    assert_eq!(seen.procs.get(&9_102), Some(&me), "marspot's own move");
+}
