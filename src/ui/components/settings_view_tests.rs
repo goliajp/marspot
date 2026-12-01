@@ -18,7 +18,7 @@ const TOP_INSET: f64 = 30.0;
 /// The panel in a `window`, laid out, scrolled as far as it goes when
 /// `to_end`.
 fn laid_out(font: &mut FontCache, window: (f64, f64), to_end: bool, s: Settings) -> SettingsRender {
-    crate::font_families::refresh_now();
+    crate::font_families::listed_once();
     let (rect, scroll) = {
         let mut m = controls::font_measure(font);
         let rect = sm::panel_rect(window.0, window.1, &s, &mut m, TOP_INSET);
