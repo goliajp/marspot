@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1140"  # a core that stops reading is taken for hung, and a hung core is not pinged before its kill
-core    = "0.12.879"  # a web pane makes a third texture when a scroll would wait a window frame for one
-session = "0.11.520"  # a restored screen takes the PTY's size
+shell   = "0.7.1141"  # the last ping before a kill is marked, so only it asks the core to write down what it keeps
+core    = "0.12.880"  # ordinary pings touch no file; the one before a retire is answered after the writer thread wrote
+session = "0.11.521"  # marspot-term reads a ping marked as the one before a retire (not used by session)

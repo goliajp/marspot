@@ -27,10 +27,10 @@ fn web_pane_registry_a_new_pane_is_written_at_once_and_nothing_after_the_freeze(
     b.changed(false, t);
     b.changed(true, t + Duration::from_millis(5));
     assert_eq!(b.due(), Some(t), "an urgent change is due at once, not a second after");
-    assert!(b.take().is_some() && b.due().is_none() && b.take().is_none(), "taken once");
+    assert!(b.take().0.is_some() && b.due().is_none() && b.take().0.is_none(), "taken once");
     b.changed(true, t);
     b.frozen = true;
-    assert_eq!((b.due(), b.take()), (None, None), "a frozen book writes nothing");
+    assert_eq!((b.due(), b.take().0), (None, None), "a frozen book writes nothing");
 }
 
 #[test]
@@ -59,4 +59,51 @@ fn web_pane_registry_panes_dropped_after_the_loop_ended_stay_in_the_file() {
     remove(41);
     write_now();
     assert_eq!(read(), vec![e], "a pane dropped on the way out keeps its entry");
+}
+
+/// The ping before a swap is answered only once a pending scroll is in
+/// the file, and the write happens on the writer thread, not the
+/// caller's (the core's main thread).
+#[test]
+fn web_pane_registry_a_retire_ping_is_answered_after_the_writer_wrote() {
+    let _sandbox = crate::test_env::sandbox_state_dir();
+    let e = Entry { session: 43, page: 2, scroll: (0, 0), url: "file:///p.html".into() };
+    set(e.clone());
+    scrolled(43, (0, 999));
+    let (tx, rx) = std::sync::mpsc::channel();
+    write_then(Box::new(move || {
+        let _ = tx.send((std::thread::current().id(), read()));
+    }));
+    let (on, file) = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_ne!(on, std::thread::current().id(), "written on the caller's thread");
+    assert_eq!(file, vec![Entry { scroll: (0, 999), ..e.clone() }], "answered before the scroll was in the file");
+
+    // nothing pending: answered at once, on the caller's thread
+    let (tx, rx) = std::sync::mpsc::channel();
+    write_then(Box::new(move || {
+        let _ = tx.send(std::thread::current().id());
+    }));
+    assert_eq!(rx.try_recv(), Ok(std::thread::current().id()));
+
+    // after the freeze nothing is written and the answer is at once
+    freeze();
+    scrolled(43, (0, 5));
+    let (tx, rx) = std::sync::mpsc::channel();
+    write_then(Box::new(move || {
+        let _ = tx.send(());
+    }));
+    assert_eq!(rx.try_recv(), Ok(()));
+    assert_eq!(read(), vec![Entry { scroll: (0, 999), ..e }]);
+}
+
+#[test]
+fn web_pane_registry_what_waits_is_handed_over_with_or_without_a_body() {
+    let mut b = Book::EMPTY;
+    b.waiting.push(Box::new(|| {}));
+    let (body, done) = b.take();
+    assert!(body.is_none() && done.len() == 1, "nothing to write still runs what waits");
+    b.changed(true, Instant::now());
+    b.waiting.push(Box::new(|| {}));
+    let (body, done) = b.take();
+    assert!(body.is_some() && done.len() == 1 && b.waiting.is_empty());
 }

@@ -24,11 +24,18 @@ pub(super) use web_resume::resume;
 /// The dev seam opens its pane once per process.
 static DEV_OPENED: AtomicBool = AtomicBool::new(false);
 
-/// The answer to the shell's ping, once the web pane record is written
-/// down: the shell pings right before it replaces the core.
-pub(super) fn pong(nonce: u32) -> (MsgType, Vec<u8>) {
-    marspot::web_pane::registry::write_now();
-    (MsgType::Pong, marspot::shell_proto::encode_pong(nonce))
+/// Answer the shell's ping.  The one it sends right before it replaces
+/// the core is answered once the web pane record is written down: the
+/// writer thread writes it and then hands the ping back to this loop as
+/// an ordinary one, so this thread never touches the file system.
+pub(super) fn ping(events: &Sender<CoreEvent>, nonce: u32, retire: bool, to_ack: &mut Vec<(MsgType, Vec<u8>)>) {
+    if !retire {
+        return to_ack.push((MsgType::Pong, marspot::shell_proto::encode_pong(nonce)));
+    }
+    let events = events.clone();
+    marspot::web_pane::registry::write_then(Box::new(move || {
+        let _ = events.send(CoreEvent::Ping(nonce, false));
+    }));
 }
 
 /// Where the page of pane `i` goes: where a terminal's text would, below
@@ -170,3 +177,7 @@ impl CoreApp {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "web_ping_tests.rs"]
+mod ping_tests;

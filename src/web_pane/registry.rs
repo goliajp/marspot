@@ -12,9 +12,10 @@
 //! pane registered, its page or address changed, or the pane closed is
 //! written at once; a scroll once the entries have been still for
 //! `QUIET`, or `MAX_LAG` after the first change not written, so a page
-//! being scrolled costs no file write while it moves.  The main thread
-//! writes what is pending when the shell pings the core, which it does
-//! right before it replaces it, and stops all writing once the core's
+//! being scrolled costs no file write while it moves.  The ping the
+//! shell sends right before it replaces the core asks for what is
+//! pending: the writer writes it and only then is the ping answered
+//! (`write_then`).  The main thread stops all writing once the core's
 //! loop has ended, so panes dropped on the way out keep their entries
 //! for the core that comes next.
 
@@ -51,10 +52,17 @@ struct Book {
     urgent: bool,
     /// The core's loop has ended: nothing is written any more
     frozen: bool,
+    /// What to do once the entries as they are now are written down;
+    /// one a retire ping, emptied by every write
+    waiting: Vec<Done>,
 }
 
+/// Run on the writer thread once a write is done.
+pub type Done = Box<dyn FnOnce() + Send>;
+
 impl Book {
-    const EMPTY: Book = Book { entries: Vec::new(), since: None, last: None, urgent: false, frozen: false };
+    const EMPTY: Book =
+        Book { entries: Vec::new(), since: None, last: None, urgent: false, frozen: false, waiting: Vec::new() };
 
     fn changed(&mut self, urgent: bool, now: Instant) {
         self.since.get_or_insert(now);
@@ -70,14 +78,15 @@ impl Book {
         }
     }
 
-    /// The file's body, the changes taken as written; none when nothing
-    /// is to be written.
-    fn take(&mut self) -> Option<String> {
+    /// The file's body, the changes taken as written, none when nothing
+    /// is to be written; and what waits on this write.
+    fn take(&mut self) -> (Option<String>, Vec<Done>) {
+        let done = std::mem::take(&mut self.waiting);
         if self.frozen || self.since.is_none() {
-            return None;
+            return (None, done);
         }
         (self.since, self.last, self.urgent) = (None, None, false);
-        Some(render(&self.entries))
+        (Some(render(&self.entries)), done)
     }
 }
 
@@ -125,20 +134,41 @@ fn wait_due() {
     }
 }
 
-/// Write the entries when a change is not written down yet.
+/// Write the entries when a change is not written down yet, then run
+/// what waited on it.
 fn write_pending() {
-    let _w = lock(&WRITING);
-    let Some(body) = lock(&BOOK).take() else { return };
-    let path = path();
-    let tmp = path.with_extension("tmp");
-    if let Err(e) = std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, &path)) {
-        crate::lx_warn!("web_pane.registry_unwritten", &e.to_string());
+    let w = lock(&WRITING);
+    let (body, done) = lock(&BOOK).take();
+    if let Some(body) = body {
+        let path = path();
+        let tmp = path.with_extension("tmp");
+        if let Err(e) = std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, &path)) {
+            crate::lx_warn!("web_pane.registry_unwritten", &e.to_string());
+        }
     }
+    drop(w);
+    done.into_iter().for_each(|d| d());
 }
 
 /// Write down at once what is not yet, on the caller's thread.
 pub fn write_now() {
     write_pending();
+}
+
+/// Run `done` once what is pending now is written down: at once on the
+/// caller's thread when nothing is pending or being written, else on
+/// the writer thread after its write, so the caller never touches the
+/// file system.
+pub fn write_then(done: Done) {
+    let mut b = lock(&BOOK);
+    // a write in flight holds `WRITING`; it may not have renamed yet
+    let idle = b.since.is_none() && WRITING.try_lock().is_ok();
+    if b.frozen || idle {
+        drop(b);
+        return done();
+    }
+    b.waiting.push(done);
+    changed(b, true);
 }
 
 /// The core's loop has ended: write down what is pending and nothing

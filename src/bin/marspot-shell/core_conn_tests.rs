@@ -84,4 +84,6 @@ fn a_live_core_gets_its_last_ping_and_the_wait_for_the_pong() {
     let sent = all_sent(theirs);
     let frame = marspot::shell_proto::Frame::read_from(&mut &sent[..]).unwrap().unwrap();
     assert_eq!(frame.msg_type, MsgType::Ping);
+    let (_, retire) = marspot::shell_proto::decode_any_ping(&frame.payload).unwrap();
+    assert!(retire, "the last ping asks the core to write down what it keeps");
 }

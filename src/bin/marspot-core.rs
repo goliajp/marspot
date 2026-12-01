@@ -1452,8 +1452,8 @@ enum CoreEvent {
     /// (window, surface): that surface is on the window and the one
     /// before it has left the screen.
     FrameShown(u32, u32),
-    /// Shell sent a liveness probe.  We echo the nonce back via PONG.
-    Ping(u32),
+    /// Shell sent a liveness probe (true: the one before a retire), echoed back via PONG.
+    Ping(u32, bool),
     /// The shell drew a toolbar icon this core asked for:
     /// `(symbol, point_px, side, mask)`.
     IconMask(u16, u16, u16, Vec<u8>),
@@ -3085,7 +3085,7 @@ fn main() {
                     to_ack.push((MsgType::HelloAck, encode_hello_ack(v.min(PROTO_VERSION))));
                     app.pane_control.caps_after_hello();
                 }
-                CoreEvent::Ping(nonce) => to_ack.push(web_panes::pong(nonce)),
+                CoreEvent::Ping(nonce, retire) => web_panes::ping(&app.event_tx, nonce, retire, to_ack),
                 CoreEvent::FramePace => {
                     frames::pace();
                     to_ack.push((MsgType::FramePaceAck, Vec::new()));

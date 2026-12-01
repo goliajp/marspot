@@ -40,6 +40,22 @@ pub fn decode_ping(payload: &[u8]) -> io::Result<u32> {
     }
     Ok(u32::from_le_bytes(payload[0..4].try_into().unwrap()))
 }
+/// The PING the shell sends right before it kills or replaces a core:
+/// the nonce, then a nonzero byte asking the core to write down what it
+/// keeps pending before it answers.  A core that predates the byte
+/// drops the frame and the shell's wait for the pong runs out.
+pub fn encode_retire_ping(nonce: u32) -> Vec<u8> {
+    let mut p = encode_ping(nonce);
+    p.push(1);
+    p
+}
+/// A PING's nonce and whether it is the one before a retire.
+pub fn decode_any_ping(payload: &[u8]) -> io::Result<(u32, bool)> {
+    match payload {
+        [n @ .., retire] if n.len() == 4 => Ok((decode_ping(n)?, *retire != 0)),
+        _ => Ok((decode_ping(payload)?, false)),
+    }
+}
 pub fn encode_pong(nonce: u32) -> Vec<u8> {
     nonce.to_le_bytes().to_vec()
 }
@@ -59,4 +75,19 @@ pub fn encode_frame_cells(version: u32) -> Vec<u8> {
 /// reads nothing new.
 pub fn decode_frame_cells(payload: &[u8]) -> Option<u32> {
     payload.try_into().ok().map(u32::from_le_bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_retire_ping_carries_its_nonce_and_its_flag() {
+        assert_eq!(decode_any_ping(&encode_retire_ping(0xCAFE_BABE)).unwrap(), (0xCAFE_BABE, true));
+        assert_eq!(decode_any_ping(&encode_ping(7)).unwrap(), (7, false));
+        assert!(decode_any_ping(&[1, 2, 3]).is_err());
+        assert!(decode_any_ping(&[1, 2, 3, 4, 1, 0]).is_err());
+        // what a core from before the flag does with it
+        assert!(decode_ping(&encode_retire_ping(7)).is_err());
+    }
 }

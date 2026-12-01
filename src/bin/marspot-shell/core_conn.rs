@@ -137,7 +137,7 @@ impl CoreConn {
         }
         self.last_ping_nonce = self.last_ping_nonce.wrapping_add(1);
         let nonce = self.last_ping_nonce;
-        if !self.send(MsgType::Ping, &marspot::shell_proto::encode_ping(nonce)) {
+        if !self.send(MsgType::Ping, &marspot::shell_proto::encode_retire_ping(nonce)) {
             return;
         }
         let deadline = Instant::now() + RETIRE_PONG_WAIT;
