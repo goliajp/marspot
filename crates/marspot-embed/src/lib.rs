@@ -4,6 +4,7 @@
 
 // the crates this library is built from, named so the closure is the
 // one the dependency gate checks
+use marspot_accounts as _;
 use marspot_adapters as _;
 use marspot_agent as _;
 use marspot_json as _;

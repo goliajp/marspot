@@ -18,6 +18,9 @@ pub(in crate::plugins) struct Placed {
     /// The helper panes the views settled so far showed: session, the
     /// account it was on, when a view last showed it.
     shown: Vec<(u64, u8, i64)>,
+    /// What other processes hold on each account, by class: counted
+    /// like the entries, never settled or expired here.
+    foreign: Vec<(u8, Class, u32)>,
 }
 
 /// Helpers counted between two feeds at most; past it the oldest goes,
@@ -61,7 +64,18 @@ impl Placed {
 
     /// Helpers placed on `account`, of either class.
     pub(in crate::plugins) fn count(&self, account: u8) -> u32 {
-        self.entries.iter().filter(|(n, _, _)| *n == account).count() as u32
+        let foreign: u32 = self.foreign.iter().filter(|(n, _, _)| *n == account).map(|f| f.2).sum();
+        self.entries.iter().filter(|(n, _, _)| *n == account).count() as u32 + foreign
+    }
+
+    /// Other processes now hold `foreign` (account, class, how many).
+    pub(in crate::plugins) fn set_foreign(&mut self, foreign: Vec<(u8, Class, u32)>) {
+        self.foreign = foreign;
+    }
+
+    /// The app's own entries: account, class, when placed.
+    pub(in crate::plugins) fn entries(&self) -> &[(u8, Class, i64)] {
+        &self.entries
     }
 
     /// A view of the panes at `now` holds the helper panes `shown`
@@ -119,13 +133,15 @@ impl Placed {
         self.entries.retain(|e| now - e.2 < SHOWN_WITHIN_S);
     }
 
-    /// The helpers placed, per account and class.
+    /// The helpers placed, per account and class, the other processes'
+    /// leases after the app's own.
     pub(in crate::plugins) fn counts(&self) -> Vec<(u8, Class, u32)> {
         let mut out: Vec<(u8, Class, u32)> = Vec::new();
-        for (n, c, _) in &self.entries {
+        let own = self.entries.iter().map(|(n, c, _)| (n, c, 1));
+        for (n, c, k) in own.chain(self.foreign.iter().map(|(n, c, k)| (n, c, *k))) {
             match out.iter_mut().find(|(m, d, _)| m == n && d == c) {
-                Some((_, _, k)) => *k += 1,
-                None => out.push((*n, *c, 1)),
+                Some((_, _, j)) => *j += k,
+                None => out.push((*n, *c, k)),
             }
         }
         out

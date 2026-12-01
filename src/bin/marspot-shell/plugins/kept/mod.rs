@@ -8,8 +8,9 @@
 //! pace (`cold_restore::Pace`).  Nothing here runs on a clock of its
 //! own: a pass is due at a computed moment, when the panes change, when
 //! the keeper's thread (`io`) has news, or when a pane.keep changed the
-//! kept panes.  The tick touches no file: what the files and the
-//! session directories say comes from the keeper's thread.
+//! kept panes.  The tick touches no file and takes no file lock: what
+//! the files and the session directories say, and the line that starts
+//! an agent on its account, come from the keeper's thread.
 
 mod bind;
 mod decide;
@@ -30,7 +31,6 @@ use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, TickDue, 
 use crate::observe::Observation;
 use decide::{decide, Act, Seen};
 use io::{Io, Opener};
-use line::start_op;
 use state::Touched;
 
 /// How long a kept pane that could not be opened waits before the
@@ -102,6 +102,8 @@ pub struct KeptPlugin {
     /// When each kept pane was first seen with no session process.
     dead: HashMap<u64, Instant>,
     pace: Pace,
+    /// A start's line is being made on the keeper's thread.
+    building: bool,
     capped_said: bool,
     /// When the next tick has something to do; None: not until an event.
     next: Option<Instant>,
@@ -125,6 +127,7 @@ impl Default for KeptPlugin {
             gone: HashMap::new(),
             dead: HashMap::new(),
             pace: Pace::default(),
+            building: false,
             capped_said: false,
             next: None,
         }
@@ -147,7 +150,8 @@ impl KeptPlugin {
     /// Start `k`'s agent in pane `sid`; when to look again, None when
     /// there is nothing more to do until the panes change.
     fn start(&mut self, host: &dyn PluginHost, obs: &Observation, k: &Kept, sid: u64, seen: &Seen) -> Option<Instant> {
-        if self.started.contains(&sid) {
+        // one start at a time: the next waits for this one's knock
+        if self.started.contains(&sid) || self.building {
             return None;
         }
         match self.pace.may_start() {
@@ -169,24 +173,11 @@ impl KeptPlugin {
             }
         }
         self.started.insert(sid);
-        let Some(op) = start_op(k, sid, shell) else {
-            host.log(LogLevel::Warn, "no_line", &format!("pane {sid}: {} cannot be started (no account, or a line that cannot be quoted)", k.agent));
-            return None;
-        };
-        match host.submit_pty_op(sid, op) {
-            Ok(()) => {
-                self.pace.note_start();
-                host.log(LogLevel::Info, "start", &format!("pane {sid}: starting {} in {}", k.agent, k.cwd));
-                if k.agent == "claude" {
-                    let w = trust::Watch { sid, dir: k.cwd.clone().into(), allow: k.extra.trust_dir, starter: k.extra.starter, by: trust::By::Keeper };
-                    trust::watch(w);
-                }
-            }
-            Err(e) => host.log(LogLevel::Warn, "submit_failed", &format!("pane {sid}: {e}")),
-        }
+        // its line is made on the keeper's thread, which knocks when it is
+        self.io.as_ref()?.build(sid, k, shell);
+        self.building = true;
         None
     }
-
 }
 
 impl Plugin for KeptPlugin {

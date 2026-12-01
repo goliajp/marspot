@@ -88,6 +88,9 @@ pub struct Scene {
     /// How much of the week a full Fable window is worth, as the
     /// decisions read it.
     pub kappa: f64,
+    /// Load no decision here can move, by account: restricted and other
+    /// speeds (weeks an hour), the sessions other processes hold there.
+    pub fixed: Vec<(u8, f64, f64)>,
 }
 
 /// One pane's decision: what it read, the rule it was made by, where it goes.
@@ -101,7 +104,7 @@ impl Scene {
     pub fn new(now: i64, accounts: Vec<Quant>, (b_f, b_n): (f64, f64), panes: Vec<Pane>, stale_feed: bool, band_last_hour: usize) -> Scene {
         let plan = plan(&accounts, b_f, b_n, Some(KAPPA_FABLE));
         let table = panes.iter().map(|x| (Some(x.profile), x.class, x.rate())).collect();
-        Scene { now, accounts, b_f, b_n, plan, table, panes, stale_feed, band_last_hour, desk: None, kappa: KAPPA_FABLE }
+        Scene { now, accounts, b_f, b_n, plan, table, panes, stale_feed, band_last_hour, desk: None, kappa: KAPPA_FABLE, fixed: Vec::new() }
     }
 
     /// The scene with a Fable window worth `kappa` of a week: what a
@@ -112,10 +115,18 @@ impl Scene {
         self
     }
 
+    /// The same with `fixed` on the accounts besides the panes; the
+    /// demand handed to `new` already holds it.
+    pub fn with_fixed(mut self, fixed: Vec<(u8, f64, f64)>) -> Scene {
+        self.fixed = fixed;
+        self
+    }
+
     /// Each account's load by the panes' two speeds, where this scan has
-    /// each pane, leaving out the pane at `skip`.
+    /// each pane, leaving out the pane at `skip`; the fixed load after.
     pub fn loads(&self, skip: Option<usize>) -> Vec<Load> {
-        let split: Vec<(Option<u8>, f64, f64)> = self.panes.iter().zip(&self.table).map(|(x, t)| (t.0, x.f, x.n)).collect();
+        let mut split: Vec<(Option<u8>, f64, f64)> = self.panes.iter().zip(&self.table).map(|(x, t)| (t.0, x.f, x.n)).collect();
+        split.extend(self.fixed.iter().map(|(p, f, n)| (Some(*p), *f, *n)));
         loads_split(&self.accounts, &split, skip)
     }
 
