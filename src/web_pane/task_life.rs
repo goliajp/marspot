@@ -148,9 +148,14 @@ impl Task {
         if self.host.fds.len() != 1 {
             return Err(failed("the host's answer", "no display channel came with it"));
         }
+        let o = &self.open;
+        // the host is not trusted to answer for the pane and page asked for
+        if opened.session != o.session || claim.is_some_and(|p| p != opened.page) {
+            let (s, p, ours) = (opened.session, opened.page, o.session);
+            return Err(failed("the host's answer", format!("session {s} page {p} for session {ours} page {claim:?}")));
+        }
         let claimed = claim.is_some();
         let mut ch = Link::new(UnixStream::from(self.host.fds.remove(0)))?;
-        let o = &self.open;
         let what = if claimed { "the host gave back the page it kept" } else { "the host opened the page" };
         crate::lx_event!("WEB_PANE_OPENED", what, session = o.session, page = opened.page, content_pid = opened.pid, claimed = claimed);
         let dh = Hello { range: DISPLAY_RANGE, role: None, version: None };
