@@ -1,7 +1,7 @@
 //! The two locks of the directory: `pick.lock`, waited for at most five
 //! seconds, and `usage/poll.lock`, never waited for.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::path::Path;
@@ -23,7 +23,9 @@ pub struct FileLock {
 }
 
 fn open(path: &Path) -> io::Result<File> {
-    OpenOptions::new().read(true).write(true).create(true).truncate(false).open(path)
+    let f = crate::dir::file_options().read(true).write(true).create(true).truncate(false).open(path)?;
+    crate::dir::tighten_file(&f)?;
+    Ok(f)
 }
 
 /// One non-blocking attempt; false when another holder has it.

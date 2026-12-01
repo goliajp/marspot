@@ -163,7 +163,8 @@ pub fn read(dir: &Dir, agent: Agent) -> Result<Option<Readings>, Error> {
 pub fn write(dir: &Dir, r: &Readings) -> io::Result<()> {
     let path = dir.usage(r.agent);
     let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    let mut f = std::fs::File::create(&tmp)?;
+    let mut f = crate::dir::file_options().write(true).create(true).truncate(true).open(&tmp)?;
+    crate::dir::tighten_file(&f)?;
     f.write_all(r.to_json().as_bytes())?;
     drop(f);
     std::fs::rename(&tmp, &path)

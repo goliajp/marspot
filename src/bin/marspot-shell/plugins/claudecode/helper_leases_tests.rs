@@ -101,6 +101,21 @@ fn a_move_kept_from_the_lock_is_written_with_the_next_change() {
     until("the kept move's lease", || mine(Agent::Claude, 58) == vec![4]);
 }
 
+/// A move kept from the lock reaches the disk with no further change:
+/// the writer tries again on its own after `RETRY`.
+#[test]
+fn a_move_kept_from_the_lock_is_written_without_another_change() {
+    let lock = pick_lock().unwrap().unwrap();
+    moved(62, 3, Class::Plain, marspot_accounts::unix_now());
+    until("the writer to wait for the lock", writer::hooks::is_waiting);
+    until_within(Duration::from_secs(15), "the writer to give up the wait", || !writer::hooks::is_waiting());
+    let gave_up = Instant::now();
+    drop(lock);
+    assert!(mine(Agent::Claude, 62).is_empty());
+    until_within(Duration::from_secs(20), "the retried move's lease", || mine(Agent::Claude, 62) == vec![3]);
+    assert!(gave_up.elapsed() >= Duration::from_secs(4), "tried again on the timer, not at once");
+}
+
 /// The producers, called on the main loop, never make the directory:
 /// the writer's thread does.
 #[test]

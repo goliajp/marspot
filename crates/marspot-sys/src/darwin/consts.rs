@@ -18,6 +18,7 @@ pub const O_NOFOLLOW: c_int = 0x100;
 pub const O_CREAT: c_int = 0x200;
 pub const O_EXCL: c_int = 0x800;
 pub const O_EVTONLY: c_int = 0x8000;
+pub const O_DIRECTORY: c_int = 0x0010_0000;
 pub const O_CLOEXEC: c_int = 0x0100_0000;
 pub const AT_FDCWD: c_int = -2;
 
