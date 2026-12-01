@@ -63,7 +63,7 @@ pub(crate) fn may_update(cli: &str, answers: &InstallConsents) -> bool {
 /// installed app is never pointed at someone's scripts.
 const FIXTURES_VAR: &str = "MARSPOT_DEV_AGENTS_FROM";
 
-pub(super) fn fixtures() -> Option<PathBuf> {
+pub(crate) fn fixtures() -> Option<PathBuf> {
     let sandbox = std::env::var_os("MARSPOT_STATE_DIR").is_some_and(|d| !d.is_empty());
     if !cfg!(debug_assertions) && !sandbox {
         return None;

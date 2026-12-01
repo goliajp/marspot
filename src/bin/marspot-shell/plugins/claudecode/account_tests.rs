@@ -180,7 +180,7 @@ fn the_agents_rule_for_using_a_reset_is_carried_into_its_supply() {
 #[test]
 fn grants_keep_what_each_brings_back_and_unread_resets_stay_none() {
     let fable = Read { kind: CLAUDE_FABLE.into(), left: Some(1), use_requires_limit: Some(false), ends_at: Some(NOW + 60), ..Read::default() };
-    let all = vec![AccountResets { agent: AGENT.into(), profile: 2, name: "Claude 2".into(), resets: Resets { grants: vec![fable], ..Resets::none(NOW, "devops_feed") } }];
+    let all = vec![AccountResets { agent: AGENT.into(), profile: 2, name: "Claude 2".into(), resets: Resets { grants: vec![fable], ..Resets::none(NOW, "app_server") } }];
     let want = Grant {
         kind: CLAUDE_FABLE.into(),
         brings: Brings { week: false, window: true, gives_back_week: false, week_cut: WeekCut::ShareOfUsed(0.5) },
@@ -192,7 +192,7 @@ fn grants_keep_what_each_brings_back_and_unread_resets_stay_none() {
     };
     assert_eq!(grants(&all, 2), Some(vec![want]));
     assert_eq!(grants(&all, 3), None);
-    let none = vec![AccountResets { agent: AGENT.into(), profile: 1, name: "Claude 1".into(), resets: Resets::none(NOW, "devops_feed") }];
+    let none = vec![AccountResets { agent: AGENT.into(), profile: 1, name: "Claude 1".into(), resets: Resets::none(NOW, "app_server") }];
     assert_eq!(grants(&none, 1), Some(Vec::new()), "read with none is not unread");
 }
 

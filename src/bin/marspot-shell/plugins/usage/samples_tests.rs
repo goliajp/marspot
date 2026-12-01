@@ -1,6 +1,6 @@
 use super::feed::{self, Account, Credits, ModelWindow, Reading, Window};
 use super::samples::{Samples, HEADER};
-use super::{Collector, Sources};
+use super::Collector;
 use crate::plugins::claudecode::allocation_events::{ymd, DAY};
 
 const NOW: i64 = 1_795_530_644;
@@ -71,39 +71,31 @@ fn usage_samples_held_readings_are_not_new_after_a_restart() {
     assert!(!dir.join("s").exists());
 }
 
-/// While the devops feed is fresh the collector neither writes nor
-/// grows a samples file; once it goes stale the same pass samples.
+/// The collector samples what it read every pass, a fresh feed of
+/// another collector under `HOME` or not.
 #[test]
-fn usage_samples_stay_still_while_devops_collects() {
+fn usage_samples_grow_whatever_else_is_fresh() {
     let dir = marspot_term::test_env::TempDir::new("usage-samples-devops");
     let home = dir.join("home");
     // a codex home with no CLI: the pass keeps its numbers and asks nothing
     std::fs::create_dir_all(home.join(".codex-profile-1")).unwrap();
-    std::fs::create_dir_all(dir.join("devops")).unwrap();
-    let sources = Sources { claude: dir.join("devops/claude.json"), codex: dir.join("devops/codex.json") };
+    let elsewhere = home.join(".local/state/devops");
+    std::fs::create_dir_all(&elsewhere).unwrap();
     let feed_at = |at: i64| format!(r#"{{"generated_at":"{}","accounts":[]}}"#, feed::iso_utc(at));
-    std::fs::write(&sources.claude, feed_at(NOW - 60)).unwrap();
-    std::fs::write(&sources.codex, feed_at(NOW - 60)).unwrap();
-    let own_claude = dir.join("usage/claude-usage.json");
+    std::fs::write(elsewhere.join("claude-usage.json"), feed_at(NOW - 60)).unwrap();
+    std::fs::write(elsewhere.join("codex-usage.json"), feed_at(NOW - 60)).unwrap();
     let samples = dir.join("usage/usage_samples");
     let file = samples.join(format!("{}.tsv", ymd(NOW)));
 
-    let mut c = Collector::new(sources, own_claude, dir.join("usage/codex-usage.json"));
+    let mut c = Collector::new(dir.join("usage/claude-usage.json"), dir.join("usage/codex-usage.json"));
     c.codex = vec![account("Codex 1", NOW - 30)];
     c.pass(&home, NOW);
-    assert!(!samples.exists(), "devops collects: no file");
-    assert_eq!(c.by_devops, [Some(true), Some(true)]);
-
-    std::fs::write(&c.sources.codex, feed_at(NOW - 900)).unwrap();
-    c.pass(&home, NOW);
     assert_eq!(lines(&file).len(), 1 + 4, "marspot writes the codex feed: one set");
-    assert_eq!(c.by_devops, [Some(true), Some(false)]);
 
-    std::fs::write(&c.sources.codex, feed_at(NOW + 200)).unwrap();
+    std::fs::write(elsewhere.join("codex-usage.json"), feed_at(NOW + 200)).unwrap();
     c.codex = vec![account("Codex 1", NOW + 230)];
-    let before = std::fs::metadata(&file).unwrap().len();
     c.pass(&home, NOW + 300);
-    assert_eq!(std::fs::metadata(&file).unwrap().len(), before, "devops is back: the file does not grow");
+    assert_eq!(lines(&file).len(), 1 + 8, "a newer reading is sampled again");
 }
 
 #[test]

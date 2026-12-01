@@ -34,7 +34,7 @@ use marspot_term::{lx_info, lx_warn};
 
 use crate::plugins::codex;
 
-pub(crate) use consent::{follow_answers, may_update, Running};
+pub(crate) use consent::{fixtures as stand_in_installers, follow_answers, may_update, Running};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Cli {

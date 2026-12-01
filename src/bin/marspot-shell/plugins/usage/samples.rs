@@ -1,13 +1,10 @@
 //! `usage_samples/YYYYMMDD.tsv`: the readings marspot collected itself,
 //! as facts.
 //!
-//! Only a provider whose feed marspot writes gets rows: Claude and
-//! Codex while the devops feed is stale or missing, Kimi always (devops
-//! does not collect it).  While devops collects, its own store is the
-//! history and nothing is written here, with one exception: a Codex
-//! account's `wallet` row, its paid balance as marspot read it itself
-//! (the app-server, or the account's rollouts, which cost no request),
-//! is written whatever collects; `used` is the balance and
+//! Every provider whose feed marspot writes gets rows: Claude, Codex
+//! and Kimi.  A Codex account also has a `wallet` row, its paid balance
+//! as marspot read it itself (the app-server, or the account's
+//! rollouts, which cost no request); `used` is the balance and
 //! `limit_or_pct` its unit.  A balance that did not read has no row.
 //!
 //! Append-only, tab-separated, a header line at the top of each file:

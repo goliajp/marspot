@@ -89,7 +89,7 @@ fn counts_and_the_next_expiry_skip_what_is_used() {
 }
 
 #[test]
-fn a_devops_block_with_iso_times_and_unknown_fields_reads() {
+fn a_block_with_iso_times_and_unknown_fields_reads() {
     let block = r#"{"observed_at":"2026-11-26T03:00:54Z","source":"app_server","eligible":true,"ineligible_reason":null,
         "next_grant_ref":"codex:1:g1","grants":[{"ref":"codex:1:g1","kind":"codex_full","restores":["seven_day"],
         "gives_back_weekly":false,"moves_weekly_reset":true,"left":3,"total":3,"usable_now":true,"use_requires_limit":false,
@@ -101,6 +101,12 @@ fn a_devops_block_with_iso_times_and_unknown_fields_reads() {
     assert!(r.grants[0].is_next && r.grants[0].moves_weekly_reset);
     assert_eq!(r.grants[0].kind, "codex_full");
     assert!(Resets::from_value(&json::parse(r#"{"observed_at":1}"#).unwrap()).is_none(), "no grants list, no block");
+    for source in ["devops_feed", "web_usage", "not_read"] {
+        let foreign = block.replacen(r#""source":"app_server""#, &format!(r#""source":"{source}""#), 1);
+        assert!(Resets::from_value(&json::parse(&foreign).unwrap()).is_none(), "{source} is no reading of marspot's");
+    }
+    let unsourced = block.replacen(r#""source":"app_server","#, "", 1);
+    assert!(Resets::from_value(&json::parse(&unsourced).unwrap()).is_none(), "a block without a source is none");
     assert!(parse("not json").is_empty());
 }
 

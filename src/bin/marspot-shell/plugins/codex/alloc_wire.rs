@@ -209,7 +209,7 @@ impl AllocPass {
         }
         let numbers: Vec<u8> = super::profile_dirs().into_iter().map(|(n, _)| n).collect();
         use marspot::cc_usage as usage;
-        let body = usage::authoritative_body(&usage::codex_feed_path(), &usage::own_codex_feed_path(), now);
+        let body = std::fs::read_to_string(usage::own_codex_feed_path()).ok();
         self.balances = body.as_deref().and_then(feed_balances);
         let parsed = body.as_deref().and_then(usage::parse_codex);
         let rows = parsed.as_ref().map(|u| u.accounts.clone()).unwrap_or_default();

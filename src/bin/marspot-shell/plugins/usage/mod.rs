@@ -1,12 +1,10 @@
-//! usage — marspot's own account usage feed.
+//! usage — marspot's own account usage feeds.
 //!
-//! The Claude and Codex plugins choose which account a pane runs on
-//! from two feed files an external collector writes.  On a machine
-//! without that collector, or once it has stopped, this plugin collects
-//! the same numbers and writes them in the same schema under marspot's
-//! state directory, where `marspot::cc_usage` looks next.  While the
-//! external feed is fresh it does nothing.  Kimi accounts have no
-//! external collector; their feed is always marspot's own.
+//! The Claude, Codex and Kimi plugins choose which account a pane runs
+//! on from the feeds this plugin collects and writes under marspot's
+//! state directory, where `marspot::cc_usage` and `marspot::kimi_usage`
+//! read them.  It always collects: no file another program writes is
+//! looked at, read or compared with.
 //!
 //! Everything happens on the plugin's own thread: a pass reads the
 //! keychain, runs curl and starts an app-server per codex home, any of
@@ -90,12 +88,11 @@ impl Plugin for UsagePlugin {
 }
 
 fn run(home: PathBuf, stop: Receiver<()>, sandbox: bool) {
-    let mut collector = Collector::new(
-        Sources { claude: cc_usage::feed_path(), codex: cc_usage::codex_feed_path() },
-        cc_usage::own_feed_path(),
-        cc_usage::own_codex_feed_path(),
-    );
+    let mut collector = Collector::new(cc_usage::own_feed_path(), cc_usage::own_codex_feed_path());
     collector.kimi_only = sandbox;
+    // a stand-in codex installed in place of the vendor's has no account
+    // to read, and a run that uses them must start no codex process
+    collector.codex_off = super::agents::stand_in_installers().is_some();
     // a test cannot wait five minutes for the second pass
     let every = std::env::var("MARSPOT_USAGE_PASS_SECS").ok().filter(|_| sandbox).and_then(|s| s.parse().ok());
     let mut wait = FIRST_PASS_AFTER;
@@ -111,14 +108,7 @@ fn now_unix() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// The external collector's two feed files.
-struct Sources {
-    claude: PathBuf,
-    codex: PathBuf,
-}
-
 struct Collector {
-    sources: Sources,
     own_claude: PathBuf,
     own_codex: PathBuf,
     claude: Vec<Account>,
@@ -129,22 +119,21 @@ struct Collector {
     kimi_state: kimi::Kimi,
     /// Ask only a kimi API on this machine, and nothing else.
     kimi_only: bool,
+    /// Ask no codex home: the installed codex is a stand-in.
+    codex_off: bool,
     /// `usage_samples/` beside the feeds: the history of each feed
     /// marspot writes itself.
     samples: samples::Samples,
-    /// Who wrote the Claude and the Codex feed at the last pass: true
-    /// for devops.  Logged when it changes.
-    by_devops: [Option<bool>; 2],
+    /// Whether who collects each feed was logged yet.
+    said: bool,
     /// The stored resets each pass reads.
     resets: resets::Resets,
-    /// The last check of each Codex balance against the devops feed.
-    credits: credits::Checks,
 }
 
 impl Collector {
     /// Starts from what the last run wrote, so an account that cannot
     /// be read right now still has its last numbers.
-    fn new(sources: Sources, own_claude: PathBuf, own_codex: PathBuf) -> Collector {
+    fn new(own_claude: PathBuf, own_codex: PathBuf) -> Collector {
         let held = |path: &Path| feed_load::load(&std::fs::read_to_string(path).unwrap_or_default());
         // where `marspot::kimi_usage` reads it
         let own_kimi = own_claude.with_file_name("kimi-usage.json");
@@ -158,20 +147,17 @@ impl Collector {
             codex,
             kimi,
             samples,
-            by_devops: [None; 2],
+            said: false,
             resets: resets::Resets::new(own_claude.parent().map(Path::to_path_buf).unwrap_or_default(), now_unix()),
             kimi_state: kimi::Kimi::default(),
-            credits: credits::Checks::default(),
             kimi_only: false,
-            sources,
+            codex_off: false,
             own_claude,
             own_codex,
             own_kimi,
         }
     }
 
-    /// Each provider on its own: the external collector may be writing
-    /// one feed and not the other.
     fn pass(&mut self, home: &Path, now: i64) {
         let waits = self.own_kimi.with_file_name("kimi-waits.json");
         self.kimi = self.kimi_state.pass(home, &waits, std::mem::take(&mut self.kimi), now, self.kimi_only);
@@ -185,44 +171,32 @@ impl Collector {
         if self.kimi_only {
             return;
         }
-        let claude_by_devops = devops_collects("claude", &self.sources.claude, &mut self.by_devops[0], now);
-        if !claude_by_devops {
-            let waits = self.own_claude.with_file_name("claude-waits.json");
-            self.claude = claude::pass(home, &waits, std::mem::take(&mut self.claude), now);
-            sample(&mut self.samples, "claude", &self.claude, now);
-            write("claude", &self.own_claude, &self.claude, now);
-        }
+        self.say();
+        let waits = self.own_claude.with_file_name("claude-waits.json");
+        self.claude = claude::pass(home, &waits, std::mem::take(&mut self.claude), now);
+        sample(&mut self.samples, "claude", &self.claude, now);
+        write("claude", &self.own_claude, &self.claude, now);
         let mut own_resets = Vec::new();
-        let by_devops = devops_collects("codex", &self.sources.codex, &mut self.by_devops[1], now);
-        // only a fresh devops feed is read: a stale one is a collector that stopped
-        let fresh = |by: bool, path: &Path| by.then(|| std::fs::read_to_string(path).unwrap_or_default());
-        let (codex_feed, claude_feed) = (fresh(by_devops, &self.sources.codex), fresh(claude_by_devops, &self.sources.claude));
-        // a feed that only counts credits gives them all one end; each has its own
-        let flat = codex_feed.as_deref().is_some_and(codex_resets::feed_lacks_grants);
-        if !by_devops || flat {
+        if !self.codex_off {
             self.codex = codex::pass(home, std::mem::take(&mut self.codex), now, &mut own_resets);
-        }
-        let views = wallets::all("codex");
-        if !by_devops {
+            let views = wallets::all("codex");
             credits::enrich(&mut self.codex, &views, now);
             sample(&mut self.samples, "codex", &self.codex, now);
             write("codex", &self.own_codex, &self.codex, now);
+            credits::pass(&mut self.samples, &self.codex, &views, now);
         }
-        credits::pass(&mut self.samples, &mut self.credits, &self.codex, codex_feed.as_deref(), &views, now);
-        self.resets.pass(codex_feed.as_deref(), claude_feed.as_deref(), own_resets, &self.kimi, now);
+        self.resets.pass(own_resets, &self.kimi, now);
     }
-}
 
-/// Whether devops writes `provider`'s feed at `source` right now;
-/// `last` holds the answer of the previous pass, logged when it changes.
-fn devops_collects(provider: &str, source: &Path, last: &mut Option<bool>, now: i64) -> bool {
-    let devops = cc_usage::devops_is_collecting(source, now);
-    if *last != Some(devops) {
-        *last = Some(devops);
-        let by = if devops { "devops" } else { "marspot" };
-        lx_info!("usage.collector", "feed collector", provider = provider, by = by);
+    /// Who collects each provider's feed, logged once.
+    fn say(&mut self) {
+        if std::mem::replace(&mut self.said, true) {
+            return;
+        }
+        lx_info!("usage.collector", "feed collector", provider = "claude", by = "marspot");
+        let by = if self.codex_off { "none" } else { "marspot" };
+        lx_info!("usage.collector", "feed collector", provider = "codex", by = by);
     }
-    devops
 }
 
 fn write(provider: &str, path: &Path, accounts: &[Account], now: i64) {
@@ -255,36 +229,42 @@ mod tests {
     const NOW: i64 = 1_794_290_114;
 
     /// A pass over a home with no accounts makes no request and starts
-    /// no process, which is what lets a test run one.
+    /// no process, which is what lets a test run one.  A fresh feed
+    /// another program keeps under `HOME` changes nothing: marspot
+    /// writes its own feeds every pass.
     #[test]
-    fn a_pass_stands_down_while_the_external_feed_is_fresh() {
+    fn a_pass_writes_its_own_feeds_whatever_else_is_fresh() {
         let dir = marspot_term::test_env::TempDir::new("usage-pass");
         let home = dir.join("home");
-        std::fs::create_dir_all(&home).unwrap();
-        let sources = Sources { claude: dir.join("devops/claude.json"), codex: dir.join("devops/codex.json") };
-        let (own_claude, own_codex) = (dir.join("usage/claude-usage.json"), dir.join("usage/codex-usage.json"));
-        std::fs::create_dir_all(dir.join("devops")).unwrap();
+        let elsewhere = home.join(".local/state/devops");
+        std::fs::create_dir_all(&elsewhere).unwrap();
         let fresh = format!(r#"{{"generated_at":"{}","accounts":[]}}"#, feed::iso_utc(NOW - 60));
-        std::fs::write(&sources.claude, &fresh).unwrap();
-        std::fs::write(&sources.codex, &fresh).unwrap();
+        std::fs::write(elsewhere.join("claude-usage.json"), &fresh).unwrap();
+        std::fs::write(elsewhere.join("codex-usage.json"), &fresh).unwrap();
+        let (own_claude, own_codex) = (dir.join("usage/claude-usage.json"), dir.join("usage/codex-usage.json"));
 
-        let mut c = Collector::new(sources, own_claude.clone(), own_codex.clone());
+        let mut c = Collector::new(own_claude.clone(), own_codex.clone());
         c.pass(&home, NOW);
-        assert!(!own_claude.exists() && !own_codex.exists(), "the external collector is at work");
+        for own in [&own_claude, &own_codex] {
+            let written = std::fs::read_to_string(own).expect("marspot wrote its own feed");
+            assert!(written.contains(&format!(r#""generated_at":"{}""#, feed::iso_utc(NOW))), "{written}");
+        }
         assert!(!c.own_kimi.exists(), "and there is no kimi home to write about");
         assert_eq!(c.own_kimi, dir.join("usage/kimi-usage.json"));
+    }
 
-        // the codex feed goes stale; the claude one is still written
-        let stale = format!(r#"{{"generated_at":"{}","accounts":[]}}"#, feed::iso_utc(NOW - 900));
-        std::fs::write(&c.sources.codex, stale).unwrap();
+    /// With the stand-in installers the codex feed is neither asked for
+    /// nor written; Claude's still is.
+    #[test]
+    fn a_pass_with_stand_in_clis_leaves_codex_alone() {
+        let dir = marspot_term::test_env::TempDir::new("usage-pass-stand-in");
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        let (own_claude, own_codex) = (dir.join("usage/claude-usage.json"), dir.join("usage/codex-usage.json"));
+        let mut c = Collector::new(own_claude.clone(), own_codex.clone());
+        c.codex_off = true;
         c.pass(&home, NOW);
-        assert!(!own_claude.exists(), "each provider is judged by its own feed");
-        let written = std::fs::read_to_string(&own_codex).expect("marspot took over the codex feed");
-        assert!(cc_usage::feed_is_fresh(&written, NOW));
-
-        std::fs::remove_file(&c.sources.claude).unwrap();
-        c.pass(&home, NOW);
-        assert!(own_claude.exists(), "no external feed at all: marspot collects");
+        assert!(own_claude.exists() && !own_codex.exists());
     }
 
     #[test]
@@ -299,8 +279,7 @@ mod tests {
             ..Account::default()
         };
         feed::write_atomic(&own, &feed::render(std::slice::from_ref(&held), NOW)).unwrap();
-        let sources = Sources { claude: dir.join("none"), codex: dir.join("none") };
-        let c = Collector::new(sources, own, dir.join("usage/codex-usage.json"));
+        let c = Collector::new(own, dir.join("usage/codex-usage.json"));
         assert_eq!(c.claude, vec![held]);
         assert!(c.codex.is_empty());
     }

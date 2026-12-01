@@ -4,6 +4,14 @@ Notable changes for people using Marspot.
 
 Per-layer version numbers live in `version-vector.toml`.
 
+## Unreleased
+
+- Usage readings come only from Marspot's own collector. It collects
+  every account's usage itself all the time and never reads a usage
+  file another program keeps, even a fresh one. Stored resets that
+  Marspot did not read itself, which includes every Claude account's,
+  are no longer shown or used.
+
 ## 0.22.2
 
 - The limit on how many times a day Marspot moves your Claude panes
