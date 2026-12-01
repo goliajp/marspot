@@ -112,6 +112,17 @@ fn a_moved_pane_gets_one_lease_on_its_new_account() {
 }
 
 #[test]
+fn refusals_and_moves_are_appended_to_the_days_facts() {
+    let d = dir().unwrap();
+    let now = marspot_accounts::unix_now();
+    let day = d.facts().join(format!("claude-{}.log", marspot_accounts::facts::day(now)));
+    refused(41, 3, "refused fable".into(), now);
+    moved(41, 5, Class::Plain, now);
+    let has = |k: &str| std::fs::read_to_string(&day).unwrap_or_default().lines().any(|l| l.contains(&format!("\"kind\":\"{k}\"")) && l.contains("\"session\":41"));
+    until("the refusal and the move in the facts", || has("refused") && has("moved"));
+}
+
+#[test]
 fn a_dead_holders_lease_is_removed_by_the_next_pick() {
     let d = dir().unwrap();
     let mut other = Other::start();

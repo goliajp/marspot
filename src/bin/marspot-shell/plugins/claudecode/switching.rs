@@ -184,6 +184,7 @@ impl ClaudecodePlugin {
                 };
                 let event = if r.logged_out { "quota.logged_out" } else { "quota.refused" };
                 host.log(LogLevel::Info, event, &format!("P{} {what} at {}", meta.profile_num, r.at));
+                super::quota::helper_pick::leases::refused(*sid, meta.profile_num, what, r.at);
             }
         }
     }

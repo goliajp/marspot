@@ -7,7 +7,7 @@
 
 use std::sync::{Condvar, Mutex, OnceLock};
 
-use marspot_accounts::{Agent, FileLock, Lease, lease};
+use marspot_accounts::{Agent, FileLock, Lease, facts, lease};
 
 use super::super::Pool;
 use crate::plugins::allocation::Class;
@@ -23,9 +23,11 @@ struct Pending {
     tallies: [Option<Vec<Entry>>; 3],
     /// Pane moved, account, class, when.
     moves: Vec<(u64, u8, Class, i64)>,
+    /// Refusals to append to the day's Claude facts.
+    refusals: Vec<facts::Line>,
 }
 
-static PENDING: Mutex<Pending> = Mutex::new(Pending { tallies: [None, None, None], moves: Vec::new() });
+static PENDING: Mutex<Pending> = Mutex::new(Pending { tallies: [None, None, None], moves: Vec::new(), refusals: Vec::new() });
 static WAKE: Condvar = Condvar::new();
 
 fn pending() -> std::sync::MutexGuard<'static, Pending> {
@@ -68,16 +70,40 @@ pub(in crate::plugins) fn moved(sid: u64, to: u8, class: Class, at: i64) {
     WAKE.notify_one();
 }
 
+/// Pane `sid`'s account `profile` refused it (`what`) at `at`.
+pub(in crate::plugins) fn refused(sid: u64, profile: u8, what: String, at: i64) {
+    if super::dir().is_none() {
+        return;
+    }
+    {
+        let mut p = pending();
+        if p.refusals.len() >= MOVES_CAP {
+            p.refusals.remove(0);
+        }
+        p.refusals.push(facts::Line { at, kind: "refused".into(), holder: "app".into(), profile: Some(profile), model: None, session: sid, detail: what });
+    }
+    start();
+    WAKE.notify_one();
+}
+
 fn run() {
     loop {
-        let (tallies, moves) = {
+        let (tallies, moves, refusals) = {
             let mut p = pending();
-            while p.moves.is_empty() && p.tallies.iter().all(Option::is_none) {
+            while p.moves.is_empty() && p.refusals.is_empty() && p.tallies.iter().all(Option::is_none) {
                 p = WAKE.wait(p).unwrap_or_else(std::sync::PoisonError::into_inner);
             }
-            (std::mem::take(&mut p.tallies), std::mem::take(&mut p.moves))
+            (std::mem::take(&mut p.tallies), std::mem::take(&mut p.moves), std::mem::take(&mut p.refusals))
         };
         let Some(d) = super::dir() else { continue };
+        for line in &refusals {
+            if let Err(e) = facts::append(d, Agent::Claude, facts::Weight::Fact, line) {
+                marspot::lx_warn!("accounts.fact_write_failed", &e.to_string());
+            }
+        }
+        if moves.is_empty() && tallies.iter().all(Option::is_none) {
+            continue;
+        }
         let lock = match FileLock::pick(d) {
             Ok(l) => l,
             Err(e) => {
@@ -154,9 +180,18 @@ fn apply_move((sid, to, class, at): (u64, u8, Class, i64), lock: &FileLock) {
     }
 }
 
+/// Write lease `l` and its line in the day's facts: `placed` for a
+/// helper, `moved` for a pane.
 fn write(d: &marspot_accounts::Dir, l: Option<Lease>) {
     let Some(l) = l else { return };
+    let kind = if l.session == 0 { "placed" } else { "moved" };
+    let line = facts::Line { at: l.at, kind: kind.into(), holder: l.holder.word(), profile: Some(l.profile), model: None, session: l.session, detail: String::new() };
+    let agent = l.agent;
     if let Err(e) = lease::write(d, l) {
         marspot::lx_warn!("accounts.lease_write_failed", &e.to_string());
+        return;
+    }
+    if let Err(e) = facts::append(d, agent, facts::Weight::Fact, &line) {
+        marspot::lx_warn!("accounts.fact_write_failed", &e.to_string());
     }
 }

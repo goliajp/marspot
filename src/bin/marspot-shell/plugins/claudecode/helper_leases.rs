@@ -27,7 +27,7 @@ use crate::plugins::allocation::{Class, RHO0};
 
 #[path = "helper_leases_writer.rs"]
 mod writer;
-pub(in crate::plugins) use writer::{moved, mirror};
+pub(in crate::plugins) use writer::{mirror, moved, refused};
 #[path = "helper_leases_export.rs"]
 mod export;
 pub(in crate::plugins) use export::on_scan;
