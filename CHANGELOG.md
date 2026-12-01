@@ -12,6 +12,15 @@ Per-layer version numbers live in `version-vector.toml`.
   Marspot did not read itself, which includes every Claude account's,
   are no longer shown or used.
 
+- Marspot now moves a resting Claude pane that runs Fable off an account
+  whose Fable limit would run out before it renews, when the move is
+  worth more than what the switch costs, to an account where Fable
+  lasts longer. A pane that does not run Fable is moved only to free
+  Fable quota another pane needs, onto quota Fable can no longer use.
+  The pane is told a minute before it moves, one pane moves at a time,
+  a pane that is working or that changed account within the last day is
+  not moved, and these moves count toward the day's limit on moves.
+
 ## 0.22.2
 
 - The limit on how many times a day Marspot moves your Claude panes

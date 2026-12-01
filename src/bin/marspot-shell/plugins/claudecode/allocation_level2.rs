@@ -39,6 +39,8 @@ use crate::plugins::allocation::{Class, KAPPA_FABLE};
 mod exec;
 #[path = "allocation_limits.rs"]
 pub(in crate::plugins) mod limits;
+#[path = "allocation_spread.rs"]
+mod spread;
 
 use exec::{ExecRun, offers_digest, write_atomic};
 
@@ -65,6 +67,7 @@ pub(super) struct PanePlan {
     pub full: usize,
     /// The pane in focus as of this scan: attended.
     pub focus: Option<u64>,
+    spread: spread::Spread,
     #[cfg(test)]
     frames: Option<Vec<due_tests::Frame>>,
 }
@@ -84,6 +87,7 @@ impl PanePlan {
             passes: 0,
             full: 0,
             focus: None,
+            spread: Default::default(),
             #[cfg(test)]
             frames: None,
         }
@@ -102,8 +106,15 @@ impl PanePlan {
     }
 
     /// One scan; log lines out.  Nothing runs without a class plan or a pane.
+    /// What the last scan valued of moving panes off the wrong kind of
+    /// room, for the main thread.
+    pub(super) fn spread_moves(&self) -> Vec<marspot_agent::sched::level2::value::Valued> {
+        self.spread.moves()
+    }
+
     pub(super) fn scan(&mut self, a: &mut Allocation, snap: &Snapshot, view: &View, forecast: Option<&Forecast>, class: Option<&(ClassInputs, Level1)>) -> Vec<(&'static str, String)> {
         let mut log = Vec::new();
+        self.spread.begin();
         let Some(class) = class else { return log };
         if view.panes.is_empty() {
             return log;
@@ -115,6 +126,7 @@ impl PanePlan {
         let mut b = build(a, snap, view, forecast, class, &self.drive.standing, &limits, self.focus);
         self.calibrate(&mut b, now, &mut log);
         let input = Input { accounts: &b.accounts, panes: &b.panes, young: b.young, window_full: KAPPA_FABLE, pi: b.pi, fleet_left: b.fleet_left, notices_left: limits.notices_per_hour, stale_feed: b.stale_feed, limits };
+        log.extend(self.spread.scan(&input, now));
         let obs = Obs { now, input: &input, refused, offers: offers_digest(&class.0), outside: &b.outside, digest: None, today: None };
         #[cfg(test)]
         if let Some(f) = self.frames.as_mut() {

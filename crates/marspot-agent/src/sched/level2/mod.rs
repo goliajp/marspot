@@ -46,6 +46,7 @@ mod sim;
 mod tally;
 pub mod standing;
 pub mod trigger;
+pub mod value;
 mod window;
 pub mod why;
 

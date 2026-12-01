@@ -391,6 +391,7 @@ mod tests {
     mod launch_models;
     mod moves;
     mod core_moves;
+    mod spread_rooms;
     mod held_back;
     mod helpers_switch;
     mod cycle_clicks;

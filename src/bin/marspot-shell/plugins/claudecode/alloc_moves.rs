@@ -126,7 +126,8 @@ impl ClaudecodePlugin {
         // would hold every one of them
         let short_there = why != Why::UOut && plan.lasts(target, p.model, plan.speed_of(sid)) < leave_early::TARGET_H;
         let day_full = (!dry && !self.day_left.rest_ok()).then_some(Veto::DayFull);
-        let held = marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, p.already_moved_one && !dry).or(day_full);
+        let back = view.left.get(&sid).is_some_and(|(was, at)| *was == target && ((rooms::unix_now() - at) as f64) < marspot_agent::sched::level2::value::DWELL_H * 3600.0);
+        let held = marspot_agent::sched::drive::gate::core_held(&pane, marspot::host_load::BUSY, rest.is_some(), short_there, p.already_moved_one && !dry).or(back.then_some(Veto::Dwell)).or(day_full);
         let word = why.word();
         self.record_gate(host, sid, from, inputs.mover.class, Some(Answer { to: target, why: word, veto: held, pane: Some((&pane, rest.is_some())) }));
         let line = match held {

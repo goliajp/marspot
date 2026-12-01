@@ -12,6 +12,8 @@ use super::super::*;
 use super::super::quota::helper_pick::{Pool, placed};
 use crate::plugins::allocation::Class;
 use crate::plugins::allocation::replay::Inputs;
+use super::refused_timed;
+use super::super::fable_need::Judged;
 
 /// What the sweep read about a refused pane, for the choice.
 pub(in super::super) struct Refused<'a> {
@@ -64,5 +66,40 @@ impl ClaudecodePlugin {
             }
             chosen
         })
+    }
+
+    /// The `quota.moving` line of a refused pane's move from `from` to
+    /// `target`, logged with what runs, and the word typed after it; true
+    /// when that word answers the Fable it was refused.
+    pub(super) fn refused_move_word(&mut self, host: &dyn PluginHost, sid: u64, from: u8, target: u8, result: &ScanResult, judged: &Judged) -> (String, bool) {
+        // what runs is only logged, as the cost of the move a minute after its notice
+        let tool_executing = matches!(result.new_activity.get(&sid), Some(CcActivity::ToolPending { executing: true }));
+        // a process of its own under claude (unknown counts as one) ends with the move
+        let work_running = result.new_vetoes.get(&sid).is_none_or(|v| v.0);
+        let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));
+        let fable_word = judged.for_fable.then(|| self.fable_need.word(sid, from, target)).flatten();
+        let told_fable = fable_word.is_some();
+        // told once per refusal: moved again with nothing new
+        // refused, it goes for what the feed reads
+        let because = match (judged.for_fable, told_fable) {
+            (true, true) => ": it was refused Fable",
+            (true, false) => ": the usage feed shows its Fable spent",
+            (false, _) => "",
+        };
+        let turn = !matches!(result.new_activity.get(&sid), Some(CcActivity::AwaitingUser));
+        let running = refused_timed::running_word(tool_executing, work_running, turn, result.helpers.has_helpers(sid), sid);
+        host.log(LogLevel::Info, "quota.moving", &format!("sid={sid} P{from} → P{target}{because} {running}"));
+        // the move ends what runs under claude; the session is
+        // told, or it waits on background shells that are gone.
+        // A pane moved for the Fable it was refused hears which
+        // request to start again, whatever else it was told
+        let word = match (fable_word, warned, work_running) {
+            (Some(said), _, true) => heads_up::after_ended_work(&said),
+            (Some(said), _, false) => said,
+            (None, true, _) => heads_up::after_warned_move(work_running),
+            (None, false, true) => heads_up::after_ended_work(&resume_word()),
+            (None, false, false) => resume_word(),
+        };
+        (word, told_fable)
     }
 }
