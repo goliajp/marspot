@@ -215,6 +215,8 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("usage/kimi-emails.json", Derived, "usage", "one per account", true),
     e("usage/claude-waits.json", Derived, "usage claude", "one per account", true),
     e("usage/kimi-waits.json", Derived, "usage kimi", "one per account", true),
+    // the tone each account's login was last told in, so a restart does not tell it again
+    e("usage/login-told.json", Derived, "usage login", "one per account", true),
     e("usage/usage_samples/<date>.tsv", Fact, "usage samples", "15 days", true),
     // the accounts panel (L2) reads it
     e("usage/resets.json", Derived, "usage resets", "one per account", true),

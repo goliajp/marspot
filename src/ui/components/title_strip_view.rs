@@ -22,6 +22,7 @@ use crate::ui::tree::{KeptSurface, preset};
 use golia_ui_core::scene::RectInstance;
 use golia_ui_core::{Action, Length, Ui, WidgetId};
 use marspot_term::layout::Rect;
+use marspot_term::shell_proto::badge_tone;
 
 /// What separates the title, the badge and the `+N` in a node's label.
 /// Neither of the last two ever holds it, so the last two are the marks
@@ -41,7 +42,13 @@ const HELPERS_IDS: u32 = 10_000;
 pub trait Strips {
     fn count(&self) -> usize;
     fn title(&self, i: usize) -> &str;
+    /// Pane `i`'s badge text, without its tone's mark.
     fn badge(&self, i: usize) -> &str;
+    /// The tone pane `i`'s badge is drawn in: 0 plain, 1 warning, 2
+    /// problem.
+    fn tone(&self, _i: usize) -> u8 {
+        0
+    }
     /// Whether pane `i` is the one in use.
     fn in_use(&self, i: usize) -> bool;
 }
@@ -54,7 +61,10 @@ impl Strips for &[SessionView<'_>] {
         self[i].title
     }
     fn badge(&self, i: usize) -> &str {
-        self[i].right_badge
+        badge_tone(self[i].right_badge).1
+    }
+    fn tone(&self, i: usize) -> u8 {
+        badge_tone(self[i].right_badge).0
     }
     fn in_use(&self, i: usize) -> bool {
         self[i].focused
@@ -81,6 +91,7 @@ impl TitleStrips<'_> {
         let mut h = marspot_term::fast_hash::FxHasher::default();
         for i in 0..self.count() {
             self.strips.title(i).hash(&mut h);
+            self.strips.tone(i).hash(&mut h);
             (self.strips.in_use(i) && self.window_focused).hash(&mut h);
         }
         (self.layout.gutter.to_bits(), self.hit_key(marks)).hash(&mut h);
@@ -124,7 +135,7 @@ impl<'a, F: Fn(usize) -> &'a str> Strips for BadgesOnly<'a, F> {
         ""
     }
     fn badge(&self, i: usize) -> &str {
-        (self.1)(i)
+        badge_tone((self.1)(i)).1
     }
     fn in_use(&self, _: usize) -> bool {
         false
@@ -141,6 +152,7 @@ fn describe(ui: &mut Ui<'_>, s: &TitleStrips<'_>, marks: &Marks) {
         }
         for (i, rect) in l.cells.iter().take(s.count()).enumerate() {
             let (title, badge, n) = (s.strips.title(i), s.strips.badge(i), marks.count(i));
+            let tone = s.strips.tone(i);
             // the strip itself takes a press, with or without a title to
             // draw; the clickable prefix of its badge is its spot
             let strip = ui
@@ -163,6 +175,8 @@ fn describe(ui: &mut Ui<'_>, s: &TitleStrips<'_>, marks: &Marks) {
                         // writing to a String cannot fail
                         let _ = write!(text, "{}", title_helpers::Shown(n));
                     }
+                    text.push(BADGE_MARK);
+                    text.push(char::from(b'0' + tone));
                 });
             }
             let fit = title_helpers::fit((rect.x, rect.w), l.padding, marks.title(i), badge, n, s.cell_w);
@@ -180,7 +194,8 @@ fn describe(ui: &mut Ui<'_>, s: &TitleStrips<'_>, marks: &Marks) {
 /// bottom, the name, and the badge with a line under its clickable
 /// prefix.  At the unrounded cell metrics, as it always was.
 pub(crate) fn paint(p: &mut ViewPainter<'_>, rect: Rect, label: &str, data: [u32; 2], in_use: bool) {
-    let (rest, count) = label.rsplit_once(BADGE_MARK).unwrap_or((label, ""));
+    let (rest, tone) = label.rsplit_once(BADGE_MARK).unwrap_or((label, ""));
+    let (rest, count) = rest.rsplit_once(BADGE_MARK).unwrap_or((rest, ""));
     let (title, badge) = rest.rsplit_once(BADGE_MARK).unwrap_or((rest, ""));
     let n = title_helpers::read_count(count);
     let (padding, gutter) = (f32::from_bits(data[0]), f32::from_bits(data[1]));
@@ -216,13 +231,18 @@ pub(crate) fn paint(p: &mut ViewPainter<'_>, rect: Rect, label: &str, data: [u32
     // A plugin's badge, at the right edge.  What comes before its
     // first space is the clickable prefix (the plugin owns what it
     // means) and is underlined, a line below the baseline.
-    p.text(badge_x, baseline, badge, palette::badge_fg());
+    let badge_ink = match tone {
+        "1" => palette::warn(),
+        "2" => palette::danger(),
+        _ => palette::badge_fg(),
+    };
+    p.text(badge_x, baseline, badge, badge_ink);
     let prefix_chars = badge.split(' ').next().map(|s| s.chars().count()).unwrap_or(0);
     if prefix_chars > 0 {
         p.cells.push(RectInstance {
             origin: [badge_x, baseline + gutter.max(1.0)],
             size: [prefix_chars as f32 * cell_w, gutter.max(1.0)],
-            color: crate::frame_build::color::rgba8_of_f32(palette::badge_fg()),
+            color: crate::frame_build::color::rgba8_of_f32(badge_ink),
         });
     }
 }

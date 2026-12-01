@@ -29,7 +29,7 @@ fn rows(usage: CcUsage) -> CodexUsage {
     let accounts = usage
         .accounts
         .into_iter()
-        .map(|a| CxAccount { windows: a.windows(), name: a.name, email: a.email, status: a.status })
+        .map(|a| CxAccount { windows: a.windows(), login: a.login, name: a.name, email: a.email, status: a.status })
         .collect();
     CodexUsage { generated_at: usage.generated_at, accounts }
 }

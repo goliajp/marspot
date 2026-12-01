@@ -5,6 +5,7 @@
 //! `system::macos::*` primitives.
 
 pub mod cc_usage_layout;
+pub mod cc_usage_fit;
 pub mod cc_usage_modal;
 pub mod cc_usage_paint;
 pub mod cc_usage_reset_lines;
@@ -76,6 +77,8 @@ pub(crate) mod panel_snapshot_tests;
 mod chrome_snapshot_tests;
 #[cfg(test)]
 mod reset_snapshot_tests;
+#[cfg(test)]
+mod login_card_snapshot_tests;
 #[cfg(test)]
 mod helper_strip_view_tests;
 #[cfg(test)]

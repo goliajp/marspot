@@ -792,6 +792,8 @@ mod pane_events;
 pub use pane_events::*;
 mod notice;
 pub use notice::*;
+mod pane_badge;
+pub use pane_badge::*;
 mod model_confirmed;
 pub use model_confirmed::*;
 mod install_ask;
@@ -1167,48 +1169,6 @@ pub fn decode_resize(payload: &[u8]) -> io::Result<(u32, f64, f64, f64)> {
     let h = f64::from_le_bytes(payload[12..20].try_into().unwrap());
     let s = f64::from_le_bytes(payload[20..28].try_into().unwrap());
     Ok((id, w, h, s))
-}
-
-/// PaneBadge payload: `session_id u64 LE, badge_len u16 LE, badge_utf8`.
-/// Empty `badge_len` means "clear any badge currently set for this
-/// session".  Caps `badge_len` at 64 bytes — a sane upper bound for
-/// the right-edge decoration the title strip can fit; longer payloads
-/// are rejected as malformed rather than truncated.
-pub const PANE_BADGE_MAX_LEN: u16 = 64;
-
-pub fn encode_pane_badge(session_id: u64, badge: &str) -> Vec<u8> {
-    let bytes = badge.as_bytes();
-    let n = bytes.len().min(PANE_BADGE_MAX_LEN as usize);
-    let mut out = Vec::with_capacity(8 + 2 + n);
-    out.extend_from_slice(&session_id.to_le_bytes());
-    out.extend_from_slice(&(n as u16).to_le_bytes());
-    out.extend_from_slice(&bytes[..n]);
-    out
-}
-
-pub fn decode_pane_badge(payload: &[u8]) -> io::Result<(u64, String)> {
-    if payload.len() < 10 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "pane_badge payload < 10 bytes",
-        ));
-    }
-    let session_id = u64::from_le_bytes(payload[0..8].try_into().unwrap());
-    let n = u16::from_le_bytes(payload[8..10].try_into().unwrap()) as usize;
-    if n > PANE_BADGE_MAX_LEN as usize {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("pane_badge len {} > cap {}", n, PANE_BADGE_MAX_LEN),
-        ));
-    }
-    if payload.len() < 10 + n {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "pane_badge payload truncated before body",
-        ));
-    }
-    let badge = String::from_utf8_lossy(&payload[10..10 + n]).into_owned();
-    Ok((session_id, badge))
 }
 
 /// `PaneWheelKeys` payload: `session_id u64 LE` then three
@@ -2071,37 +2031,6 @@ mod tests {
         let mut p = encode_pane_wheel_keys(9, b"\x14", b"\x1b[5~", b"\x1b[6~", b"/T/");
         p.truncate(p.len() - 2);
         assert!(decode_pane_wheel_keys(&p).is_err());
-    }
-
-    #[test]
-    fn pane_badge_roundtrip_carries_text() {
-        let p = encode_pane_badge(7, "cc:3ad170c8");
-        let (sid, badge) = decode_pane_badge(&p).unwrap();
-        assert_eq!(sid, 7);
-        assert_eq!(badge, "cc:3ad170c8");
-        assert_eq!(MsgType::from_u32(41), Some(MsgType::PaneBadge));
-    }
-
-    #[test]
-    fn pane_badge_empty_means_clear() {
-        let p = encode_pane_badge(9, "");
-        let (sid, badge) = decode_pane_badge(&p).unwrap();
-        assert_eq!(sid, 9);
-        assert!(badge.is_empty());
-    }
-
-    #[test]
-    fn pane_badge_truncates_at_cap() {
-        let long = "x".repeat(PANE_BADGE_MAX_LEN as usize + 10);
-        let p = encode_pane_badge(1, &long);
-        let (_sid, badge) = decode_pane_badge(&p).unwrap();
-        assert_eq!(badge.len(), PANE_BADGE_MAX_LEN as usize);
-    }
-
-    #[test]
-    fn pane_badge_rejects_short_payload() {
-        let err = decode_pane_badge(&[0u8; 9]).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]

@@ -217,6 +217,8 @@ impl CoreApp {
                         .label(&a.status),
                     status_severity: severity(&a.status),
                     reset_label: soonest_reset(&ws),
+                    note: String::new(),
+                    note_severity: 0,
                     windows: ws.iter().map(window).collect(),
                     resets: reset_panel::lines_for(modal, account_of(&modal.resets, &["claude"], &a.name), &ws, now_unix),
                 }
@@ -229,9 +231,16 @@ impl CoreApp {
                 status_label: marspot::cc_usage::CcStatusKind::classify(&a.status).label(&a.status),
                 status_severity: severity(&a.status),
                 reset_label: soonest_reset(&a.windows),
+                note: String::new(),
+                note_severity: 0,
                 windows: a.windows.iter().map(window).collect(),
                 resets: reset_panel::lines_for(modal, account_of(&modal.resets, &["codex", "kimi"], &a.name), &a.windows, now_unix),
             }));
+        }
+        let claude = modal.data.iter().flat_map(|d| d.accounts.iter().map(|a| a.login));
+        let logins = claude.chain(modal.codex.iter().flat_map(|d| d.accounts.iter().map(|a| a.login)));
+        for (card, login) in accounts.iter_mut().zip(logins) {
+            marspot::cc_usage::login::mark_card(card, &login, now_unix);
         }
         if accounts.is_empty() {
             return Some(CcUsageRender {

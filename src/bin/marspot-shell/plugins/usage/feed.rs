@@ -118,6 +118,7 @@ pub(super) struct Account {
     /// Unix seconds before which the usage endpoint is not asked again.
     pub next_read_at: Option<i64>,
     pub stored: Option<StoredResets>,
+    pub login: super::login::Login,
 }
 
 impl Account {
@@ -256,12 +257,14 @@ fn credits_value(c: &Credits) -> Value {
 
 /// The feed file's text: a row for every account that was asked or
 /// read.  One never read has null numbers, status `unknown` and the
-/// collection state that says why.  An account nobody asked and nothing
-/// was read for (a kimi home whose API is not one a token is sent to)
-/// has nothing to say and gets no row.  No row carries an address:
-/// [`super::emails`] keeps those for marspot's own readers.
+/// collection state that says why.  An account nobody asked, with
+/// nothing read and nothing known of its login (a kimi home whose API
+/// is not one a token is sent to, and no login file), has nothing to
+/// say and gets no row.  No row carries an address: [`super::emails`]
+/// keeps those for marspot's own readers.
 pub(super) fn render(accounts: &[Account], now: i64) -> String {
-    render_rows(accounts.iter().filter(|a| a.has_reading() || a.auth_error || a.read != ReadState::NotCollected), now)
+    let says = |a: &&Account| a.has_reading() || a.auth_error || a.read != ReadState::NotCollected || a.login.logged_in.is_some();
+    render_rows(accounts.iter().filter(says), now)
 }
 
 /// The feed file's text with a row for each of `accounts`.

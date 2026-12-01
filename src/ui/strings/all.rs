@@ -157,6 +157,7 @@ pub const ALL: &[Msg] = &[
     Msg::StatusNear,
     Msg::StatusLimit,
     Msg::StatusNoKey,
+    Msg::StatusLogin,
     Msg::PaneEmpty,
     Msg::ModelGuardNotice,
     Msg::ModelSendRefused,

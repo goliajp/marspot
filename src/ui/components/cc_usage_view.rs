@@ -128,8 +128,15 @@ fn account(
         });
     }
     let (left, max_w) = (rows.left, rows.right - rows.left);
-    let email = Line { role: metric::EMAIL, ink: Tone::FgSecondary, left, baseline: rows.email_baseline, max_w };
-    line(ui, &mut *m, email, &a.email, scratch);
+    // a note takes the address's line, in its own ink
+    let (said, ink) = match a.note_severity {
+        _ if a.note.is_empty() => (&a.email, Tone::FgSecondary),
+        0 => (&a.note, Tone::FgSecondary),
+        1 => (&a.note, Tone::WarnText),
+        _ => (&a.note, Tone::DangerText),
+    };
+    let email = Line { role: metric::EMAIL, ink, left, baseline: rows.email_baseline, max_w };
+    line(ui, &mut *m, email, said, scratch);
 
     // Labels are not all the same length, so the bars start after the
     // widest one rather than at a fixed column.

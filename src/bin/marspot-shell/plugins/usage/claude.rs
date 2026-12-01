@@ -265,6 +265,7 @@ fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &Waits, now:
     if let Some(tier) = &login.tier {
         account.tier = tier.clone();
     }
+    account.login.access_expires_at = login.expires_at.map(|ms| ms / 1000);
     if login.expired(now) {
         return Err(ReadState::TokenExpired(Renew::Pending));
     }
@@ -302,18 +303,26 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
     waits.prune(now);
     let mut held = held;
     let mut out = Vec::new();
-    for dir in config_dirs(home) {
-        let mut account = match held_for(&held, &dir) {
+    let dirs = config_dirs(home);
+    for dir in &dirs {
+        let mut account = match held_for(&held, dir) {
             Some(i) => held.swap_remove(i),
             None => Account::default(),
         };
-        adopt(&mut account, &dir);
-        match poll(&dir, home, &mut account, &waits, now) {
+        adopt(&mut account, dir);
+        match poll(dir, home, &mut account, &waits, now) {
             Ok(outcome) => apply(&mut account, &mut waits, outcome, now),
             Err(state) => account.read = state,
         }
         account.expire(now);
         out.push(account);
+    }
+    // after every account's usage: a slow CLI holds up no reading, and
+    // all of its calls together take at most one call's limit
+    let cli = super::login_read::claude_cli(std::env::var_os("PATH").as_deref(), home);
+    let until = std::time::Instant::now() + super::login_read::CLAUDE_WITHIN;
+    for (dir, account) in dirs.iter().zip(out.iter_mut()) {
+        super::login_read::claude(cli.as_deref(), &dir.path, home, &dir.name, &mut account.login, now, until);
     }
     if waits.to_json() != before {
         let _ = super::feed::write_atomic(waits_file, &waits.to_json());

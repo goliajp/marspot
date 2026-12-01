@@ -641,6 +641,8 @@ mod tests {
             status_label: String::new(),
             status_severity: 0,
             reset_label: String::new(),
+            note: String::new(),
+            note_severity: 0,
             windows,
             resets: Vec::new(),
         };

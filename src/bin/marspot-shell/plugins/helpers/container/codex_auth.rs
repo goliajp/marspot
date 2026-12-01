@@ -34,18 +34,7 @@ fn token_word(s: &str) -> bool {
 
 /// When a JWT ends, in Unix milliseconds.
 pub(super) fn jwt_exp_ms(token: &str) -> Option<i64> {
-    let payload = token.split('.').nth(1)?;
-    let mut b64: String = payload.chars().map(|c| match c {
-        '-' => '+',
-        '_' => '/',
-        c => c,
-    }).collect();
-    while !b64.len().is_multiple_of(4) {
-        b64.push('=');
-    }
-    let claims = marspot_term::base64::decode(b64.as_bytes(), MAX_FILE as usize)?;
-    let exp = json::parse(std::str::from_utf8(&claims).ok()?).ok()?.get("exp")?.i64()?;
-    exp.checked_mul(1000)
+    crate::plugins::usage::jwt::exp(token)?.checked_mul(1000)
 }
 
 pub(super) fn parse(text: &str) -> Option<Auth> {

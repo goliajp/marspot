@@ -233,8 +233,9 @@ impl Kimi {
             let marker = std::fs::read_to_string(h.path.join("region")).ok();
             let base = base_url(env_base.as_deref(), config.base_url.as_deref(), marker.as_deref());
             account.read = ReadState::NotCollected;
+            let file = credentials(&h.path, config.oauth_key.as_deref());
+            account.login = super::login_read::kimi(&file, now);
             if let Some(base) = base.filter(|b| !local_only || is_local(b)) {
-                let file = credentials(&h.path, config.oauth_key.as_deref());
                 let state = self.poll(&base, &file, &mut account, &mut waits, now);
                 if self.states.insert(h.name.clone(), state) != Some(state) {
                     lx_info!("usage.kimi.state", state.says(), account = h.name.clone());

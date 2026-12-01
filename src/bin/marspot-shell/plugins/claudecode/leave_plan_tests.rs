@@ -24,6 +24,7 @@ fn p1() -> CcAccount {
         as_of_5h: None,
         as_of_7d: None,
         tier: "default_claude_max_20x".into(),
+        login: Default::default(),
     }
 }
 

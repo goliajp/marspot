@@ -71,7 +71,11 @@ format.
       "as_of_5h": "2026-11-10T05:55:08+00:00",
       "as_of_7d": "2026-11-10T05:55:08+00:00",
       "next_read_at": "2026-11-10T06:00:14+00:00",
-      "stored_resets": null
+      "stored_resets": null,
+      "login": {"expires_at": "2026-11-24T05:31:00+00:00",
+                "access_expires_at": "2026-11-10T13:40:02+00:00",
+                "last_refresh": null, "logged_in": true,
+                "read_at": "2026-11-10T05:20:14+00:00"}
     }
   ]
 }
@@ -97,7 +101,7 @@ format.
 |---|---|
 | `version` | format version, `1` |
 | `generated_at` | when marspot wrote this file |
-| `accounts` | one object per account marspot asked about or has read, in no particular order. An account asked about and never read successfully has a row with every number `null`, `status` `unknown` (or `auth_error` when the provider refused the login), and `collection` saying why (for example `token_expired` or `auth_failed`) |
+| `accounts` | one object per account marspot asked about, has read, or whose login it could read, in no particular order. An account asked about and never read successfully has a row with every number `null`, `status` `unknown` (or `auth_error` when the provider refused the login), and `collection` saying why (for example `token_expired` or `auth_failed`) |
 
 ### Account fields
 
@@ -119,6 +123,7 @@ format.
 | `as_of_5h`, `as_of_7d`, `as_of_month` | when each window was read; `null` when the window is `null`. A successful read that does not return a window (a Codex plan not metered weekly, say) leaves the last value of that window in place, so its `as_of_*` is older than `collected_at`: judge how fresh a number is by its own `as_of_*`, not by `collected_at`. `as_of_month` is present only with `utilization_month`. A version 1 file written before these fields existed has none of them; there `collected_at` stands for every window |
 | `next_read_at` | the earliest time marspot will ask this account's usage endpoint again; `null` when it does not ask |
 | `stored_resets` | claimable stored resets: `available` (count) and `nearest_expiry`; `null` when not known |
+| `login` | when a person has to log in again, see below. Every row has it; a file written before it existed has none |
 
 ### `collection`
 
@@ -135,6 +140,39 @@ says how the most recent attempt went.
 | `not_collected` | marspot did not ask (see Gemini below) |
 
 A reader should skip a `collection.status` it does not know.
+
+### `login`
+
+Dates of the account's login, read from the agent's CLI or the files it
+keeps. Never a token.
+
+| field | meaning |
+|---|---|
+| `expires_at` | the time by which a person has to log in again; renewals by the CLI do not move it. Claude: `loginExpiresAt` of `claude auth status --json`. Kimi: the expiry of the refresh token. Codex and Gemini: always `null`, their logins carry no such date |
+| `access_expires_at` | when the short-lived token runs out. The CLI renews it by itself, so it needs no person |
+| `last_refresh` | when the CLI last renewed the login: Codex's `last_refresh`; for Gemini and Kimi, when the CLI last wrote its login file; Claude `null` |
+| `logged_in` | `true` or `false` when the CLI or its files say; `null` when not known (a Gemini home without a login file may keep its login in the keychain) |
+| `read_at` | when these were read. Claude's are read by running `claude auth status`, at most once an hour per account, so its `read_at` can be up to an hour old (`access_expires_at` is read on every pass); the others are read on every pass |
+
+#### When a login needs a person
+
+Marspot marks an account whose login needs someone to log in again: its
+profile badge on each pane and its card in the accounts panel turn to
+the warning colour, or the problem colour, and a notice names the
+account each time it becomes more urgent. A reader of the feed that
+wants to show the same can use the same rules.
+
+| agent | warning | problem |
+|---|---|---|
+| Claude, Kimi | `expires_at` is 3 days away or less | `expires_at` is 1 day away or less, or has passed |
+| Codex | `last_refresh` is 21 days old or more | `last_refresh` is 28 days old or more, or `collection.status` is `auth_failed` |
+| Gemini | `last_refresh` is 150 days old or more | `last_refresh` is 175 days old or more (Google drops a refresh token unused for six months) |
+| any | | `logged_in` is `false` |
+
+Codex renews its login when its access token, good for ten days, is
+about to end, so three weeks without a renewal means the account has not
+been used for that long; how long its refresh token lasts unused is not
+published. A field that is `null` decides nothing.
 
 ### `credits`
 
@@ -161,6 +199,8 @@ A reader should skip a `collection.status` it does not know.
 | `account_id` | `oauthAccount.accountUuid` from the profile's `.claude.json` | `tokens.account_id` from the home's `auth.json` | `null` | `user_id` from the CLI's `/me` endpoint, read once a day |
 | `stored_resets` | `null` (not read) | from the app-server's reset credits | `null` | `{"available": 0, "nearest_expiry": null}` once the account has been read: Kimi has none |
 | `token_expired` | yes | no: the app-server renews its own login | no | yes |
+| `login.expires_at` | `claude auth status` | `null` | `null` | the refresh token's expiry |
+| `login.access_expires_at` | the keychain login's `expiresAt` | the access token's expiry | `expiry_date` of `oauth_creds.json` | `expires_at` of the login file |
 
 Gemini: marspot reads no usage for Gemini accounts. `gemini-usage.json`
 lists one account per Gemini home with every number `null`, `status`

@@ -65,6 +65,7 @@ pub struct CcAccount {
     /// Plan tier as the feed writes it (`default_claude_max_20x`);
     /// empty on an older feed.
     pub tier: String,
+    pub login: super::login::LoginFacts,
 }
 
 /// One metered window, reduced to what a card row and a timeline bar
@@ -119,6 +120,7 @@ impl CcAccount {
             as_of_5h: str_field(obj, "as_of_5h").and_then(parse_iso_utc),
             as_of_7d: str_field(obj, "as_of_7d").and_then(parse_iso_utc),
             tier: str_field(obj, "tier").unwrap_or_default(),
+            login: super::login::of_row(obj),
         })
     }
 

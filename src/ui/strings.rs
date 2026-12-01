@@ -44,11 +44,12 @@ use marspot_term::language::{self, LangId};
 
 mod all;
 mod arg;
+mod login;
 mod en;
 mod ja;
 mod zh_hans;
 pub use all::ALL;
-pub use arg::{Arg, MonthDayTime};
+pub use arg::{Arg, LoginNote, MonthDayTime};
 
 /// A string a user reads.
 ///
@@ -228,6 +229,7 @@ pub enum Msg {
     StatusNear,
     StatusLimit,
     StatusNoKey,
+    StatusLogin,
     // What an empty pane says, in its grid
     PaneEmpty,
     // Over a Claude Code pane: /model would change every account's default model
