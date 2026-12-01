@@ -1,5 +1,6 @@
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use marspot_peer::control::b64;
 use marspot_peer::json::{self, Value};
@@ -155,19 +156,61 @@ fn claude_status_is_asked_at_most_once_an_hour_per_profile() {
     stand_in_claude(&bin, &asked, "2026-12-02T13:31:00.000Z");
     let cli = bin.join("claude");
     let mut login = Login::default();
-    login_read::claude(Some(&cli), &profile, &home, "Claude 6", &mut login, NOW);
+    login_read::claude(Some(&cli), &profile, &home, "Claude 6", &mut login, NOW, later());
     assert_eq!(login.expires_at, marspot::cc_usage::parse_iso_utc("2026-12-02T13:31:00Z".into()));
     assert_eq!((login.logged_in, login.read_at), (Some(true), Some(NOW)));
     let lines = || std::fs::read_to_string(&asked).unwrap().lines().map(str::to_string).collect::<Vec<_>>();
     assert_eq!(lines(), [format!("auth status --json|{}", profile.display())]);
 
-    login_read::claude(Some(&cli), &profile, &home, "Claude 6", &mut login, NOW + 600);
+    login_read::claude(Some(&cli), &profile, &home, "Claude 6", &mut login, NOW + 600, later());
     // the answer forgotten, the time it was asked is not
     login.read_at = None;
-    login_read::claude(Some(&cli), &profile, &home, "Claude 6", &mut login, NOW + 1_200);
+    login_read::claude(Some(&cli), &profile, &home, "Claude 6", &mut login, NOW + 1_200, later());
     assert_eq!(lines().len(), 1, "within the hour nothing more is asked");
-    login_read::claude(Some(&cli), &profile, &home, "Claude 6", &mut login, NOW + 3_600);
+    login_read::claude(Some(&cli), &profile, &home, "Claude 6", &mut login, NOW + 3_600, later());
     assert_eq!((lines().len(), login.read_at), (2, Some(NOW + 3_600)));
+}
+
+/// A pass's deadline for the `claude` calls, far enough off to not matter.
+fn later() -> Instant {
+    Instant::now() + Duration::from_secs(60)
+}
+
+#[test]
+fn the_default_claude_directory_is_asked_without_an_inherited_variable() {
+    let dir = TempDir::new("login-claude-default");
+    let (bin, home, asked) = (dir.join("bin"), dir.join("home"), dir.join("asked"));
+    std::fs::create_dir_all(home.join(".claude")).unwrap();
+    stand_in_claude(&bin, &asked, "2026-12-02T13:31:00.000Z");
+    let mut env = EnvGuard::new();
+    env.set("CLAUDE_CONFIG_DIR", home.join(".claude-profile-3"));
+    let mut login = Login::default();
+    login_read::claude(Some(&bin.join("claude")), &home.join(".claude"), &home, "Claude 1", &mut login, NOW, later());
+    assert_eq!(std::fs::read_to_string(&asked).unwrap(), "auth status --json|\n");
+    assert_eq!(login.logged_in, Some(true));
+}
+
+/// A `claude` that does not answer holds the pass up no longer than its
+/// deadline, and nothing more is asked once it has come.
+#[test]
+fn the_claude_calls_of_a_pass_end_at_its_deadline() {
+    let dir = TempDir::new("login-claude-slow");
+    let (bin, home, asked) = (dir.join("bin"), dir.join("home"), dir.join("asked"));
+    let script = format!("#!/bin/sh\necho \"$CLAUDE_CONFIG_DIR\" >> '{}'\nsleep 30\n", asked.display());
+    write(&bin.join("claude"), &script);
+    std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let start = Instant::now();
+    let until = start + Duration::from_secs(1);
+    for n in [4, 5] {
+        let profile = home.join(format!(".claude-profile-{n}"));
+        std::fs::create_dir_all(&profile).unwrap();
+        let mut login = Login::default();
+        login_read::claude(Some(&bin.join("claude")), &profile, &home, "Claude", &mut login, NOW, until);
+        assert_eq!(login.read_at, None, "no answer");
+    }
+    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    let lines = std::fs::read_to_string(&asked).unwrap();
+    assert_eq!(lines.lines().count(), 1, "the second is left for the next pass: {lines}");
 }
 
 /// A pass over stand-in homes of all four agents: their dates reach

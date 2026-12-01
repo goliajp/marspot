@@ -7,7 +7,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use marspot_peer::json::{self, Value};
 use marspot_term::lx_info;
@@ -20,8 +20,9 @@ use crate::plugins::plain_file;
 const MAX_FILE: u64 = 64 * 1024;
 /// `claude auth status` is asked at most this often per account.
 pub(super) const CLAUDE_EVERY_SECS: i64 = 3_600;
-/// How long one `claude auth status` may take.
-const CLAUDE_WITHIN: Duration = Duration::from_secs(20);
+/// How long one `claude auth status` may take, and all of them in one
+/// pass together.
+pub(super) const CLAUDE_WITHIN: Duration = Duration::from_secs(20);
 
 fn read_json(file: &Path) -> Option<Value> {
     let (bytes, _) = plain_file::read(file, MAX_FILE)?;
@@ -107,15 +108,20 @@ pub(super) fn parse_claude_status(text: &str) -> Option<(Option<i64>, Option<boo
     Some((expires, v.get("loggedIn").and_then(Value::bool)))
 }
 
-/// Ask the CLI about the login of config directory `dir`.
-fn claude_status(bin: &Path, dir: &Path, home: &Path) -> Option<(Option<i64>, Option<bool>)> {
+/// Ask the CLI about the login of config directory `dir`, waiting at
+/// most `within`.
+fn claude_status(bin: &Path, dir: &Path, home: &Path, within: Duration) -> Option<(Option<i64>, Option<bool>)> {
     let mut cmd = Command::new(bin);
     cmd.args(["auth", "status", "--json"]);
-    if dir != home.join(".claude") {
+    // the default directory is the one the CLI picks with no variable;
+    // one inherited from the shell's own environment would name another
+    if dir == home.join(".claude") {
+        cmd.env_remove("CLAUDE_CONFIG_DIR");
+    } else {
         cmd.env("CLAUDE_CONFIG_DIR", dir);
     }
     // a logged-out account may exit non-zero and still answer
-    let out = crate::bounded::run(&mut cmd, None, CLAUDE_WITHIN).ok()?;
+    let out = crate::bounded::run(&mut cmd, None, within).ok()?;
     parse_claude_status(&out.stdout)
 }
 
@@ -123,10 +129,16 @@ fn claude_status(bin: &Path, dir: &Path, home: &Path) -> Option<(Option<i64>, Op
 static ASKED: Mutex<Option<HashMap<PathBuf, i64>>> = Mutex::new(None);
 
 /// Claude: when its login limit was read over an hour ago, ask the
-/// CLI again.  `bin` is the CLI to ask; with none, nothing is.
-pub(super) fn claude(bin: Option<&Path>, dir: &Path, home: &Path, name: &str, login: &mut Login, now: i64) {
+/// CLI again.  `bin` is the CLI to ask; with none, nothing is.  Nothing
+/// is asked once the pass's `until` has come, and no call outlasts it:
+/// an account not asked is due again on the next pass.
+pub(super) fn claude(bin: Option<&Path>, dir: &Path, home: &Path, name: &str, login: &mut Login, now: i64, until: Instant) {
     let due = |at: Option<i64>| at.is_none_or(|at| now - at >= CLAUDE_EVERY_SECS);
     let Some(bin) = bin.filter(|_| due(login.read_at)) else { return };
+    let within = until.saturating_duration_since(Instant::now()).min(CLAUDE_WITHIN);
+    if within.is_zero() {
+        return;
+    }
     {
         let mut asked = ASKED.lock().unwrap_or_else(|p| p.into_inner());
         let asked = asked.get_or_insert_with(HashMap::new);
@@ -135,7 +147,7 @@ pub(super) fn claude(bin: Option<&Path>, dir: &Path, home: &Path, name: &str, lo
         }
         asked.insert(dir.to_path_buf(), now);
     }
-    let Some((expires, logged_in)) = claude_status(bin, dir, home) else { return };
+    let Some((expires, logged_in)) = claude_status(bin, dir, home, within) else { return };
     if expires != login.expires_at {
         // the date and no more: the hour says nothing worth keeping
         let day = expires.map_or_else(|| "none".to_string(), |t| super::feed::iso_utc(t)[..10].to_string());
