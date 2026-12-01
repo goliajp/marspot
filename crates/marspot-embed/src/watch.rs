@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
-use crate::inner::{Inner, Job, Table, same};
+use crate::inner::{Inner, Job, Live, Table, same};
 use crate::helper_types::EndWhy;
 use crate::kq::Fired;
 use crate::types::{Event, SessionId, State};
@@ -58,12 +58,19 @@ pub(crate) fn run(inner: Arc<Inner>) {
 
 fn next_timeout(inner: &Inner) -> Option<Duration> {
     let t = inner.table();
-    let busy = t.sessions.values().any(|l| l.state == State::Busy);
+    let busy = scan_wanted(t.sessions.values());
     let swap = crate::swap::next_due(inner, &t).map(|due| due.saturating_duration_since(Instant::now()));
     match (busy.then_some(SAFETY_SCAN), swap) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
     }
+}
+
+/// Whether a session's agent is at work, so a missed write would leave
+/// its state stale: one whose process is being started again is not,
+/// whatever its state last read.
+fn scan_wanted<'a>(mut lives: impl Iterator<Item = &'a Live>) -> bool {
+    lives.any(|l| l.pid != 0 && l.state == State::Busy)
 }
 
 /// Read what a session's link has to say and drop it: the host draws
@@ -102,6 +109,7 @@ fn exited(inner: &Inner, pid: i32) {
     if !live.meta.resident {
         let live = t.sessions.remove(&id).expect("found above");
         let _ = std::fs::remove_file(inner.root.record(id));
+        crate::l3::regions(&inner.root, id).delete();
         inner.accounts.release(live.meta.id);
         inner.emit(Event::SessionState { s: SessionId(id), state: State::Gone, tag: live.tag });
         return;
@@ -166,4 +174,38 @@ pub(crate) fn refresh(inner: &Inner) {
         }
     }
     crate::helpers::look(inner, &mut t);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::meta::Meta;
+    use crate::types::{Agent, Class, SessionName};
+
+    fn live(pid: i32, state: State) -> Live {
+        let meta = Meta {
+            id: SessionId(1),
+            name: SessionName::new("w1").unwrap(),
+            agent: Agent::Claude,
+            model: None,
+            profile: None,
+            config_dir: "/tmp/c".into(),
+            cwd: "/tmp".into(),
+            args: Vec::new(),
+            class: Class::Prompting,
+            resident: true,
+            conversation: "u".into(),
+            started_at: std::time::UNIX_EPOCH,
+            helper: None,
+        };
+        let mut l = Live::new(meta, pid, None, std::os::unix::net::UnixStream::pair().unwrap().0, String::new());
+        l.state = state;
+        l
+    }
+
+    #[test]
+    fn only_a_busy_session_with_a_process_keeps_the_safety_scan() {
+        assert!(!scan_wanted([live(0, State::Busy), live(7, State::AwaitingInput)].iter()));
+        assert!(scan_wanted([live(0, State::Busy), live(7, State::Busy)].iter()));
+    }
 }

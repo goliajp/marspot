@@ -47,3 +47,35 @@ fn embed_a_session_ended_before_its_restore_is_not_brought_back() {
     assert!(!sb.state().join(format!("embed/sessions/{}.json", ids[1])).exists(), "its record is gone");
     assert_eq!(sb.logged("start").len(), 3, "only the first agent started again");
 }
+
+fn region_there(sb: &Sandbox, id: u64) -> bool {
+    marspot_term::grid_shm::peek(&marspot_term::grid_shm::SessionRegions::in_root(&sb.state(), id)).is_ok()
+}
+
+fn start_passing(h: &mut support::Host, sb: &Sandbox, name: &str) -> u64 {
+    let a = h.cmd(&format!("start {name} {} 1 0 p", sb.work().display()));
+    a.strip_prefix("ok start ").unwrap_or_else(|| panic!("{a}")).trim().parse().unwrap()
+}
+
+/// A session that is not resident and whose process exits is
+/// forgotten with its frame region, whether the host saw the exit or
+/// found the process gone when it opened.
+#[test]
+fn embed_a_lost_session_that_is_not_resident_leaves_no_frame_region() {
+    let sb = Sandbox::new();
+    let mut h = sb.host();
+    let a = start_passing(&mut h, &sb, "w1");
+    h.wait_state(a, "AwaitingInput", 20);
+    assert!(region_there(&sb, a), "the probe sees a live session's region");
+    kill9(sb.l3_pid(a));
+    h.wait_state(a, "Gone", 10);
+    assert!(!region_there(&sb, a), "the exit seen removed the region");
+
+    let b = start_passing(&mut h, &sb, "w2");
+    h.wait_state(b, "AwaitingInput", 20);
+    h.kill9();
+    kill9(sb.l3_pid(b));
+    let mut h = sb.host();
+    h.wait_state(b, "Gone", 10);
+    assert!(!region_there(&sb, b), "a session found gone on open leaves no region");
+}
