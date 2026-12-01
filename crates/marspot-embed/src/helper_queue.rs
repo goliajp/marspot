@@ -22,7 +22,7 @@ pub(crate) struct Queued {
 impl Queued {
     /// A helper recorded on disk and never started, queued again.
     pub(crate) fn again(inner: &Inner, meta: Meta) -> Queued {
-        let account = meta.profile.map_or(AccountChoice::Auto, AccountChoice::Profile);
+        let account = meta.inherited_account();
         let prompt = crate::helpers::prompt_for(inner, meta.id.0);
         Queued { meta, account, prompt }
     }

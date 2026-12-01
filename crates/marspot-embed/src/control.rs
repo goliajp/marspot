@@ -185,7 +185,7 @@ fn start(inner: &Inner, caller: Option<SessionId>, a: HelperStartArgs) -> Respon
         parent: Parent::Session(parent),
         agent: Agent::Claude,
         model: model.clone(),
-        account: a.profile.or(pm.profile).map_or(AccountChoice::Auto, AccountChoice::Profile),
+        account: a.profile.map_or(pm.inherited_account(), AccountChoice::Profile),
         task: a.task,
         cwd: a.cwd.map_or(pm.cwd.clone(), Into::into),
         class: (a.mode.as_deref() == Some("ask")).then_some(Class::Prompting),

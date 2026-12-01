@@ -3,14 +3,16 @@
 
 use std::fmt;
 
+use crate::AccountReading;
 use crate::types::{Agent, Class, SessionId};
 
 #[derive(Debug)]
 pub enum Error {
     /// another `Embed` holds this state root
     Busy { holder_pid: i32 },
-    /// no account can take this agent and model now
-    NoAccount { agent: Agent, model: Option<String> },
+    /// no account can take this agent and model now; each account's
+    /// readings of it, with when it takes the model again
+    NoAccount { agent: Agent, model: Option<String>, per_account: Vec<AccountReading> },
     /// refused before anything was started
     Refused { why: Refusal },
     NotFound { what: &'static str, id: String },
@@ -69,8 +71,12 @@ impl fmt::Display for Error {
             Error::Busy { holder_pid } => {
                 write!(f, "the state root is open in process {holder_pid}; close it there or use another state root")
             }
-            Error::NoAccount { agent, model } => {
-                write!(f, "no {agent:?} account can take model {} now", model.as_deref().unwrap_or("(default)"))
+            Error::NoAccount { agent, model, per_account } => {
+                write!(f, "no {agent:?} account can take model {} now", model.as_deref().unwrap_or("(default)"))?;
+                for a in per_account {
+                    write!(f, "; {}", a.summary())?;
+                }
+                Ok(())
             }
             Error::Refused { why } => write!(f, "refused, nothing was started: {why}"),
             Error::NotFound { what, id } => write!(f, "no {what} {id}"),

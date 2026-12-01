@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 
-use crate::accounts::Interim;
+use crate::accounts::Shared;
 use crate::error::Error;
 use crate::helper_types::EndWhy;
 use crate::events::Events;
@@ -23,13 +23,14 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
     let bin = session_binary(&cfg.session_binary);
     link_current(&root, &bin)?;
     let limits = cfg.limits.capped();
+    let accounts = Shared::open(cfg.accounts_root, &cfg.host)?;
     let inner = Inner {
         host: cfg.host,
         inbox: Mutex::new(crate::host_inbox::Store::open(&root, limits.inbox_messages, u64::from(limits.inbox_bytes))?),
         root,
         bin,
         limits,
-        accounts: Box::new(Interim),
+        accounts,
         events: Events::new()?,
         kq: Kq::new()?,
         table: Mutex::new(Table::default()),
@@ -40,7 +41,6 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
         diverts: Mutex::new(Vec::new()),
         inbox_wake: crate::accept::Wake::new()?,
     };
-    let _ = cfg.accounts_root;
     let lost = attach_all(&inner);
     {
         let mut t = inner.table();
@@ -97,7 +97,9 @@ fn attach_all(inner: &Inner) -> Vec<u64> {
             Err(_) if meta.resident => lost.push(id),
             Err(_) if meta.helper.is_some() => helper_gone(inner, meta),
             Err(_) => {
+                let l3 = crate::l3::read_entry(&inner.root, id).map_or(0, |e| e.pid);
                 crate::l3::forget(&inner.root, id);
+                inner.release(meta.id, l3);
                 inner.emit(Event::SessionState { s: meta.id, state: State::Gone, tag: None });
             }
         }
@@ -128,6 +130,11 @@ fn attach(inner: &Inner, meta: Meta) -> std::io::Result<()> {
     let entry = crate::l3::live_entry(&inner.root, id)
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "the session's process is gone"))?;
     let control = crate::l3::attach(&entry)?;
+    // a running session keeps its account; a lease that cannot be
+    // written does not cost the session
+    if let Err(e) = inner.accounts.keep(&meta, entry.pid) {
+        let _ = crate::root::log_fact(&inner.root, &format!("lease-not-kept\t{id}\t{e}"));
+    }
     let mut live = Live::new(meta, entry.pid, None, control, entry.build);
     inner.arm(&mut live);
     let mut t = inner.table();

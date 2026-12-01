@@ -49,6 +49,10 @@ mod types;
 mod watch;
 
 pub use error::{CapSource, Error, LimitKind, Refusal};
+/// An account as the shared readings and leases have it.
+pub use marspot_accounts::{AccountReading, WindowReading};
+/// The agent an [`AccountReading`] is of.
+pub use marspot_accounts::Agent as AccountAgent;
 pub use events::Events;
 pub use host_inbox::{InboxId, InboxMessage};
 pub use helper_types::{EndWhy, HelperFilter, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
@@ -62,7 +66,6 @@ use inner::Inner;
 
 // named so the closure the dependency gate checks stays the one the
 // library is built from
-use marspot_accounts as _;
 use marspot_json as _;
 use marspot_linkify as _;
 use marspot_sort as _;
@@ -99,6 +102,13 @@ impl Embed {
 
     pub fn events(&self) -> &Events {
         &self.inner.events
+    }
+
+    /// Each account of `agent` as the shared readings have it, with the
+    /// holders of the leases on it.  Reads files; `Error::Version` when
+    /// one is of a newer format than this library reads.
+    pub fn accounts(&self, agent: Agent) -> Result<Vec<AccountReading>, Error> {
+        self.inner.accounts.readings(agent)
     }
 
     /// Let go of the sessions without ending them: they keep running and

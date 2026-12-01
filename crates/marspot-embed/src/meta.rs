@@ -9,7 +9,7 @@ use marspot_json::{Value, obj};
 
 use crate::root::Root;
 use crate::helper_types::Parent;
-use crate::types::{Agent, Class, Control, Inbound, SessionId, SessionName};
+use crate::types::{AccountChoice, Agent, Class, Control, Inbound, SessionId, SessionName};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Meta {
@@ -18,6 +18,9 @@ pub(crate) struct Meta {
     pub agent: Agent,
     pub model: Option<String>,
     pub profile: Option<u8>,
+    /// the host named `profile`; a placed one is not handed on to the
+    /// session's helpers, which are placed in turn
+    pub named_account: bool,
     /// the agent's configuration directory the lease gave
     pub config_dir: PathBuf,
     pub cwd: PathBuf,
@@ -94,6 +97,7 @@ impl Meta {
         if let Some(p) = self.profile {
             v.set("profile", Value::from(i64::from(p)));
         }
+        v.set("accountNamed", Value::from(self.named_account));
         if let Some(h) = &self.helper {
             let parent = match h.parent {
                 Parent::Host => 0,
@@ -114,6 +118,7 @@ impl Meta {
     pub(crate) fn parse(text: &str) -> Option<Meta> {
         let v = marspot_json::parse(text).ok()?;
         let s = |k: &str| v.str_at(k).map(str::to_string);
+        let profile = v.get("profile").and_then(Value::i64).and_then(|p| u8::try_from(p).ok());
         Some(Meta {
             id: SessionId(u64::try_from(v.get("id")?.i64()?).ok()?),
             name: SessionName::new(v.str_at("name")?).ok()?,
@@ -123,7 +128,9 @@ impl Meta {
                 _ => return None,
             },
             model: s("model"),
-            profile: v.get("profile").and_then(Value::i64).and_then(|p| u8::try_from(p).ok()),
+            profile,
+            // before the key, a profile was recorded only when named
+            named_account: v.get("accountNamed").map_or(Some(profile.is_some()), Value::bool)?,
             config_dir: PathBuf::from(v.str_at("configDir")?),
             cwd: PathBuf::from(v.str_at("cwd")?),
             args: v.get("args")?.arr().iter().filter_map(|a| a.str().map(str::to_string)).collect(),
@@ -142,6 +149,15 @@ impl Meta {
             }),
             reach: reach_of(&v)?,
         })
+    }
+
+    /// The account a helper of this session is asked for when its
+    /// starter names none: the one the host named, else a pick of its own.
+    pub(crate) fn inherited_account(&self) -> AccountChoice {
+        match self.profile {
+            Some(p) if self.named_account => AccountChoice::Profile(p),
+            _ => AccountChoice::Auto,
+        }
     }
 
     pub(crate) fn write(&self, root: &Root) -> std::io::Result<()> {
@@ -197,6 +213,7 @@ mod tests {
             agent: Agent::Claude,
             model: Some("m1".into()),
             profile: Some(3),
+            named_account: true,
             config_dir: "/tmp/c".into(),
             cwd: "/tmp/w".into(),
             args: vec!["--add-dir".into(), "/tmp/a \"b\"".into()],
@@ -215,5 +232,24 @@ mod tests {
             }
         }
         assert_eq!(Meta::parse(&old.to_json()).unwrap().reach, Reach::default(), "a record from before reads as the defaults");
+    }
+
+    #[test]
+    fn a_placed_account_is_not_handed_on_and_a_named_one_is() {
+        let base = r#"{"version":1,"id":1,"name":"w1","agent":"claude","configDir":"/tmp/c","cwd":"/tmp","args":[],"class":"bypass","resident":true,"conversation":"u","startedAt":1}"#;
+        let inherited = |named: Option<bool>, profile: Option<u8>| {
+            let mut v = marspot_json::parse(base).unwrap();
+            if let Some(n) = named {
+                v.set("accountNamed", Value::from(n));
+            }
+            if let Some(p) = profile {
+                v.set("profile", Value::from(i64::from(p)));
+            }
+            Meta::parse(&v.to_json()).unwrap().inherited_account()
+        };
+        assert_eq!(inherited(Some(false), Some(2)), AccountChoice::Auto, "placed by a pick");
+        assert_eq!(inherited(Some(true), Some(2)), AccountChoice::Profile(2));
+        assert_eq!(inherited(None, Some(2)), AccountChoice::Profile(2), "an older record held a profile only when named");
+        assert_eq!(inherited(None, None), AccountChoice::Auto);
     }
 }

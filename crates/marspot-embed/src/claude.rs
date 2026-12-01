@@ -153,6 +153,7 @@ mod tests {
             agent: crate::types::Agent::Claude,
             model: None,
             profile: None,
+            named_account: false,
             config_dir: "/tmp/c".into(),
             cwd: "/tmp".into(),
             args: vec!["--setting-sources".into(), "".into()],

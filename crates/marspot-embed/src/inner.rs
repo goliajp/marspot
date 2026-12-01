@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
-use crate::accounts::Accounts;
+use crate::accounts::Shared;
 use crate::events::Events;
 use crate::kq::Kq;
 use crate::meta::Meta;
@@ -150,7 +150,7 @@ pub(crate) struct Inner {
     /// the binary a session process is started from
     pub bin: PathBuf,
     pub limits: Limits,
-    pub accounts: Box<dyn Accounts>,
+    pub accounts: Shared,
     pub events: Events,
     pub kq: Kq,
     pub table: Mutex<Table>,
@@ -188,6 +188,17 @@ impl Inner {
                 state: crate::helpers::helper_state(&live.state),
                 tag: h.tag.clone(),
             }),
+        }
+    }
+
+    /// Give back session `s`'s account.  A lease that could not be
+    /// removed stops counting once its holder process is gone, so the
+    /// end goes on, the failure logged.  Only the leases held by this
+    /// process or by `l3`, the session's process (0: none), are given
+    /// back: another host of the same name numbers its sessions alike.
+    pub(crate) fn release(&self, s: SessionId, l3: i32) {
+        if let Err(e) = self.accounts.release(s, l3) {
+            let _ = crate::root::log_fact(&self.root, &format!("lease-not-released\t{}\t{e}", s.0));
         }
     }
 
@@ -249,7 +260,7 @@ impl Inner {
             root: Root::new(dir.to_path_buf()).unwrap(),
             bin: "/nonexistent".into(),
             limits: Default::default(),
-            accounts: Box::new(crate::accounts::Interim),
+            accounts: Shared::open(Some(dir.join("accounts")), &crate::types::HostName::new("w").unwrap()).unwrap(),
             events: Events::new().unwrap(),
             kq: Kq::new().unwrap(),
             table: Default::default(),

@@ -7,9 +7,9 @@
 //! The directory is `~/Library/Application Support/marspot-accounts`, or
 //! `MARSPOT_ACCOUNTS_DIR` when set.  Whichever process first needs it
 //! makes it (`Dir::create`): the app on its first allocation scan, lease
-//! write or pick, and a host through the embed library once that is wired
-//! to this crate.  The directories are made mode 0700 and every file this
-//! crate writes is 0600, since the leases and readings say which accounts
+//! write or pick, and a host when the embed library opens.  The
+//! directories are made mode 0700 and every file this crate writes is
+//! 0600, since the leases and readings say which accounts
 //! the person has and how much of each is used.  A directory, lock file
 //! or day's facts log that already exists with another mode (an older
 //! build, another umask) is set to 0700 or 0600 when this user owns it;
@@ -55,7 +55,7 @@ pub use hosts::{Class, cap_for};
 pub use lease::{Holder, Lease};
 pub use live::{alive, lstart};
 pub use lock::FileLock;
-pub use pick::{Choice, Spec, pick_account, pick_locked, placed_of, release, replace};
+pub use pick::{Choice, Spec, pick_account, pick_locked, placed_of, rehold, release, release_session, replace};
 pub use scene::{AccountReading, WindowReading};
 pub use warn::{Sink, set_warn};
 

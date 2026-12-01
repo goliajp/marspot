@@ -14,7 +14,7 @@ use crate::helper_queue::Queued;
 use crate::helper_types::{EndWhy, HelperFilter, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
 use crate::inner::{Inner, Job, Table};
 use crate::meta::{HelperMeta, Meta, Reach};
-use crate::types::{Agent, Class, Event, SessionId, SessionName, State};
+use crate::types::{AccountChoice, Agent, Class, Event, SessionId, SessionName, State};
 use crate::Embed;
 
 /// The most of `result.md` an event carries.
@@ -133,7 +133,9 @@ fn prepare(inner: &Inner, spec: HelperSpec, class: Class, wait: bool) -> Result<
         name: SessionName::new(&format!("h{id}"))?,
         agent: spec.agent,
         model: Some(spec.model),
-        profile: None,
+        // a queued helper's record keeps the account it was asked for
+        profile: if let AccountChoice::Profile(n) = spec.account { Some(n) } else { None },
+        named_account: spec.account != AccountChoice::Auto,
         config_dir: Default::default(),
         cwd: spec.cwd,
         args: spec.args,
@@ -254,8 +256,10 @@ pub(crate) fn ended(inner: &Inner, meta: &Meta, why: EndWhy, last_screen: String
     let id = meta.id.0;
     let result = read_result(inner, id);
     let _ = crate::root::log_fact(&inner.root, &format!("helper-end\t{id}\t{why:?}"));
+    // the process's entry goes with the records: its pid is read first
+    let l3 = crate::l3::read_entry(&inner.root, id).map_or(0, |e| e.pid);
     crate::l3::forget(&inner.root, id);
-    inner.accounts.release(SessionId(id));
+    inner.release(SessionId(id), l3);
     crate::helper_runs::write(&inner.root, meta, &why);
     crate::helper_dirs::stamp_ended(&inner.root, id);
     crate::helper_dirs::sweep(&inner.root, SystemTime::now());

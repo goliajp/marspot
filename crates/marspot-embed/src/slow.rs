@@ -53,13 +53,24 @@ fn start_again(inner: &Inner, meta: Meta) -> std::io::Result<()> {
     let id = meta.id.0;
     let line = crate::sessions::launch_line(inner, &meta, true, None).map_err(|e| std::io::Error::other(e.to_string()))?;
     let spawned = crate::l3::spawn(&inner.root, &inner.bin, id, &meta.cwd)?;
+    // resumed on its conversation, it stays on that account whatever
+    // room is left there; a lease format too new to read stops it
+    if let Err(e) = inner.accounts.keep(&meta, spawned.entry.pid) {
+        crate::l3::hang_up(spawned.entry.pid, Some(spawned.child));
+        return Err(std::io::Error::other(e.to_string()));
+    }
     crate::l3::wait_drawn(&inner.root, id, Duration::from_secs(5));
-    crate::l3::type_bytes(&spawned.control, id, line.as_bytes())?;
+    if let Err(e) = crate::l3::type_bytes(&spawned.control, id, line.as_bytes()) {
+        crate::l3::hang_up(spawned.entry.pid, Some(spawned.child));
+        inner.release(SessionId(id), spawned.entry.pid);
+        return Err(e);
+    }
     let mut t = inner.table();
     if !t.restoring.remove(&id) {
         drop(t);
         crate::l3::hang_up(spawned.entry.pid, Some(spawned.child));
         crate::l3::forget(&inner.root, id);
+        inner.release(SessionId(id), spawned.entry.pid);
         return Ok(());
     }
     let old = t.sessions.remove(&id);
