@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1191"  # the pane op queue publishes its locks only when they change
+shell   = "0.7.1192"  # tests that write the pane lock table take it one at a time
 core    = "0.12.900"  # account addresses read into a map without a sort copy
 session = "0.11.525"  # settings read sched.value_moves

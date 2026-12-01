@@ -23,12 +23,21 @@ pub(crate) fn held_since(sid: u64) -> Option<i64> {
     HELD.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|(s, _)| *s == sid).map(|(_, at)| *at)
 }
 
+/// The table is one per process: a test that writes it holds this
+/// while it does, so tests run side by side do not overwrite each other.
+#[cfg(test)]
+pub(crate) fn exclusive() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn a_pane_held_on_keeps_its_time_and_a_freed_one_is_gone() {
+        let _table = exclusive();
         publish([3, 4].into_iter());
         let at = held_since(3).unwrap();
         publish([3].into_iter());

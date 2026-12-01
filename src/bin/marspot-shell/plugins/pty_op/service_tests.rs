@@ -40,6 +40,7 @@ fn the_queue_starts_runs_through_its_owner_not_a_plugin_gate() {
 fn the_held_panes_are_published_only_when_they_change() {
     let state = Arc::new(FakeState::default());
     let mut ops = PtyOps::new(Arc::new(FakeIo(Arc::clone(&state))) as Arc<dyn PtyIo>).publishing_locks();
+    let _table = locks::exclusive();
     locks::publish(std::iter::empty());
     ops.submit(391, PtyOp::new("cli.send").step(Step::paste("hi")));
     assert!(locks::held_since(391).is_some());
