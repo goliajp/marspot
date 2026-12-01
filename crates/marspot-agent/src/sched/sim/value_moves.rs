@@ -52,7 +52,7 @@ impl Driver {
             Kind::V5 => {
                 // a helper is counted where it runs and never moved
                 let m = v5::moves(&input, &[], |i| free(input.panes[i].sid));
-                m.into_iter().find(|m| m.value > 0.0).map(|m| (m.sid, m.to, m.line()))
+                m.into_iter().find(|m| m.worth()).map(|m| (m.sid, m.to, m.line()))
             }
             _ => {
                 let all = value::best(&input, &value::flagged(&input));
