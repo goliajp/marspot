@@ -616,7 +616,7 @@ fn main() {
                     lx_error!("session.local.spawn_failed", &format!("{e}"));
                     std::process::exit(1);
                 });
-            resurrect::cold_snapshot(id, &mut local);
+            resurrect::cold_snapshot(id, &mut local, (cols, rows));
             let cwd = std::env::var("HOME").unwrap_or_default();
             let shm_name = std::env::var("MARSPOT_SHM_NAME").unwrap_or_default();
             let shell_child_pid = local.child_pid();

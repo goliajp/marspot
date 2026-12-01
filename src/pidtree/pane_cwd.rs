@@ -15,7 +15,23 @@ use super::{proc_cwd, proc_row};
 /// has exited leaves nothing to read, and the shell's directory is the
 /// best answer left.
 pub fn pane_cwd(shell_pid: i32) -> Option<PathBuf> {
+    cwd_in_front(&proc_row(shell_pid)?)
+}
+
+/// [`pane_cwd`], only while `shell_pid` is still a child of `parent`
+/// (the session process that wrote it down).  A pid kept from a session
+/// that has gone, or read from a registry entry left by an earlier boot,
+/// can name any process by now: after a restart they were system daemons
+/// working in `/`.
+pub fn pane_cwd_under(shell_pid: i32, parent: i32) -> Option<PathBuf> {
     let shell = proc_row(shell_pid)?;
+    if parent <= 1 || shell.ppid != parent {
+        return None;
+    }
+    cwd_in_front(&shell)
+}
+
+fn cwd_in_front(shell: &super::ProcRow) -> Option<PathBuf> {
     let fg = shell.tty_fg_pgid;
     if fg > 0
         && fg != shell.pgid
@@ -23,7 +39,7 @@ pub fn pane_cwd(shell_pid: i32) -> Option<PathBuf> {
     {
         return Some(cwd);
     }
-    proc_cwd(shell_pid)
+    proc_cwd(shell.pid)
 }
 
 #[cfg(test)]
@@ -123,5 +139,22 @@ mod tests {
     #[test]
     fn a_gone_process_has_no_directory() {
         assert_eq!(pane_cwd(i32::MAX), None);
+    }
+
+    #[test]
+    fn a_live_process_under_another_parent_has_no_directory() {
+        let (mut sh, master) = shell_on_a_pty();
+        drain(&master);
+        let pid = sh.id() as i32;
+        let ours = std::process::id() as i32;
+        let under_us = pane_cwd_under(pid, ours);
+        // launchd is alive and is not this shell's parent
+        let under_other = pane_cwd_under(pid, 1);
+        let under_dead = pane_cwd_under(pid, i32::MAX);
+        let _ = sh.kill();
+        let _ = sh.wait();
+        assert_eq!(under_us.as_deref(), Some(std::path::Path::new("/")));
+        assert_eq!(under_other, None);
+        assert_eq!(under_dead, None);
     }
 }

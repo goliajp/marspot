@@ -563,11 +563,9 @@ pub struct L3Conn {
     /// Last shm publish seq we mirrored; lets `poll()` skip a re-fill
     /// when nothing changed (so L2's heartbeat doesn't force a render).
     last_seq: u64,
-    /// Last cell dims we *requested* L3 resize to.  The mirror grid lags a
-    /// frame behind a request (L3 has to reflow + republish first), so
-    /// `forward_resize` dedups against this rather than the mirror — else
-    /// every layout rebuild would re-send the same resize until the mirror
-    /// caught up.
+    /// Last cell dims we *requested* L3 resize to; 0 until this core has
+    /// asked for any, since the dims of a frame are not the PTY's.  The
+    /// mirror lags a frame behind a request, hence dedup against this.
     req_cols: u16,
     req_rows: u16,
     /// Last scrollback view offset we *requested* L3 publish at (dedup, as
@@ -744,17 +742,17 @@ impl L3Conn {
     }
 
     /// Forward a cell-grid resize to the session process (dedup'd against
-    /// the last requested dims).  L3 resizes its Terminal + PTY, reflows,
-    /// and republishes at the new dims; the mirror reshapes on the next
-    /// `poll`.  Best-effort over the control socket.
+    /// the last dims queued for it).  L3 resizes its Terminal + PTY,
+    /// reflows, and republishes at the new dims; the mirror reshapes on
+    /// the next `poll`.  A resize that could not be queued is asked again.
     fn forward_resize(&mut self, cols: u16, rows: u16) {
         if (cols, rows) == (self.req_cols, self.req_rows) {
             return;
         }
-        self.req_cols = cols;
-        self.req_rows = rows;
         let frame = Frame::new(MsgType::GridResize, encode_grid_resize(cols, rows));
-        let _ = self.control.send(frame);
+        if self.control.send(frame) {
+            (self.req_cols, self.req_rows) = (cols, rows);
+        }
     }
 
     /// Scrollback depth reported by the last snapshot — L2's clamp bound

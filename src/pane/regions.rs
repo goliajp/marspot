@@ -135,6 +135,11 @@ impl L3Conn {
         // whoever is on the new stream has not announced itself yet
         self.reads_pane_control = false;
         self.selection_rx = selection_rx;
+        // a resize queued for the dead stream went with it
+        let asked = (std::mem::take(&mut self.req_cols), std::mem::take(&mut self.req_rows));
+        if asked.0 > 0 && asked.1 > 0 {
+            self.forward_resize(asked.0, asked.1);
+        }
     }
 
     pub(super) fn open_clusters(&self) -> io::Result<ClusterTableReader> {
