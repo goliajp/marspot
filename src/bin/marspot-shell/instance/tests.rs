@@ -179,6 +179,37 @@ fn a_launch_right_after_the_claim_is_queued_not_refused() {
     assert_eq!(woken.as_deref(), Some("woken=1"));
 }
 
+/// A launch connects the moment it reads the holder's pid out of the
+/// lock file, as a launch racing a shell a session just started does:
+/// the socket must already be bound then, never bound a moment after
+/// the pid is written.
+#[test]
+fn a_launch_that_reads_the_holders_pid_finds_the_socket_bound() {
+    use std::os::unix::fs::FileExt;
+    for round in 0..30 {
+        let path = scratch(&format!("named-{round}"));
+        drop(std::os::unix::net::UnixListener::bind(front_path(&path)).unwrap());
+        let lock = File::options().read(true).write(true).create(true).truncate(false).open(&path).unwrap();
+        let mut holder = helper("claim", &path);
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut buf = [0u8; 16];
+        let named = loop {
+            let n = lock.read_at(&mut buf, 0).unwrap();
+            if std::str::from_utf8(&buf[..n]).ok().and_then(|t| t.trim().parse::<u32>().ok()) == Some(holder.id()) {
+                break true;
+            }
+            if std::time::Instant::now() >= deadline {
+                break false;
+            }
+        };
+        let asked = marspot_term::uds_path::connect(front_path(&path));
+        holder.kill().unwrap();
+        holder.wait().unwrap();
+        assert!(named, "round {round}: the holder never named itself");
+        assert!(asked.is_ok(), "round {round}: the pid was readable before the socket was bound: {asked:?}");
+    }
+}
+
 #[test]
 fn the_same_pid_holds_it_again_after_exec() {
     let path = scratch("exec");

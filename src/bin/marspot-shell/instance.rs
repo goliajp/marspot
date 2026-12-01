@@ -104,7 +104,15 @@ pub(crate) enum Claim {
 }
 
 /// Take the lock at `path`, or say who has it.
+#[cfg(test)]
 pub(crate) fn claim(path: &Path) -> io::Result<Claim> {
+    claim_then(path, &|| {})
+}
+
+/// [`claim`], running `taken` once the lock is this process's and
+/// before the file names it: a launch that reads the pid finds what
+/// `taken` set up already there.
+fn claim_then(path: &Path, taken: &dyn Fn()) -> io::Result<Claim> {
     // std opens with O_CLOEXEC
     let mut file = File::options().read(true).write(true).create(true).truncate(false).open(path)?;
     let me = std::process::id();
@@ -112,6 +120,7 @@ pub(crate) fn claim(path: &Path) -> io::Result<Claim> {
     loop {
         // SAFETY: flock on a descriptor this function owns.
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            taken();
             file.set_len(0)?;
             file.seek(SeekFrom::Start(0))?;
             file.write_all(me.to_string().as_bytes())?;
@@ -143,11 +152,11 @@ const HEIR_PATIENCE: Duration = Duration::from_secs(5);
 
 /// A shell a session started on request: say that it is here, then
 /// take the lock when the shell that asked lets go of it.
-fn claim_as_heir(path: &Path) -> io::Result<Claim> {
+fn claim_as_heir(path: &Path, taken: &dyn Fn()) -> io::Result<Claim> {
     let heir_file = marspot_term::owner::heir_path();
     let deadline = std::time::Instant::now() + HEIR_PATIENCE;
     loop {
-        let claimed = claim(path)?;
+        let claimed = claim_then(path, taken)?;
         if matches!(claimed, Claim::Ours(_)) || std::time::Instant::now() >= deadline {
             let _ = std::fs::remove_file(&heir_file);
             return Ok(claimed);
@@ -165,13 +174,16 @@ fn claim_as_heir(path: &Path) -> io::Result<Claim> {
 /// `None` when the lock is now this process's; otherwise the holder,
 /// as [`Claim::Held`] says it.
 fn take(lock: &Path, front: &Path, heir: bool) -> io::Result<Option<Option<u32>>> {
-    let claimed = if heir { claim_as_heir(lock)? } else { claim(lock)? };
+    // bound before the lock file names this process: a launch that read
+    // the pid in between connected to nothing, or to a dead shell's
+    // socket file, and its request was lost.  A fresh claim: a listener
+    // number left in the environment came with no lock, so it is not
+    // taken
+    let bind = || front::hold(front, None);
+    let claimed = if heir { claim_as_heir(lock, &bind)? } else { claim_then(lock, &bind)? };
     match claimed {
         Claim::Ours(file) => {
             let _ = LOCK.set(file);
-            // a fresh claim: a listener number left in the environment
-            // came with no lock, so it is not taken
-            front::hold(front, None);
             Ok(None)
         }
         Claim::Held(holder) => Ok(Some(holder)),
@@ -221,8 +233,10 @@ pub(crate) fn hold_or_exit() {
             );
             // a holder binds the socket as it takes the lock: one still
             // starting reads this when it gets there
-            if let Ok(mut stream) = marspot_term::uds_path::connect(front::socket_path()) {
-                let _ = stream.write_all(front::request(std::process::id(), std::env::vars()).as_bytes());
+            let asked = marspot_term::uds_path::connect(front::socket_path())
+                .and_then(|mut s| s.write_all(front::request(std::process::id(), std::env::vars()).as_bytes()));
+            if let Err(e) = asked {
+                marspot::lx_warn!("shell.front.ask_failed", &format!("{e}"), holder_pid = holder.unwrap_or(0));
             }
             // this launch is the one the system just let come forward;
             // pass that on by name as well
