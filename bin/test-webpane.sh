@@ -11,8 +11,8 @@
 # the pane's region is read back from that frame's surface and compared
 # with `madcawl-shell shot` of the same page at the same scale; then, 10 s
 # later, the CPU time and wakeups of the core, the host, the page's
-# content process and the network process, when the host has one (the
-# shell starts it without --net, so it has none yet), are read over 60 s.
+# content process and the network process (the sandbox's host is started
+# with --net) are read over 60 s.
 #
 # The page reaches the pane as display lists the core's compositor
 # thread draws on the GPU, and `shot` draws it on the CPU, so the two
@@ -39,6 +39,10 @@
 # follows the link; with the window minimized the page's content process
 # uses no CPU and wakes no time for 60 s, and draws once it is back; with
 # the sidebar toggled the web pane, of a new width again, shows the page.
+#
+# Then the web panes' lifecycle (life_phase in bin/_webpane-phases.sh):
+# a content process killed and its page back at the same offset within a
+# second, the network process killed, a core swapped in, and the brake.
 #
 # Then, for each scale, a page whose content process has stopped
 # (hung_scale): once the tall page is shown its content process is
@@ -302,46 +306,21 @@ input_scale() {
   dev_kill_shell_core
 }
 
-hung_scale() {
-  local scale=$1 page="$ROOT/tests/fixtures/webpane/scroll.html" tall sid
-  dev_kill_shell_core
-  dev_wipe_state
-  rm -f "${MARSPOT_STATE_DIR:?}/h1"
-  mkdir -p "$MARSPOT_STATE_DIR/logs"
-  write_layout
-  DRAWN_N=0
-  env MARSPOT_SESSION_BIN="$BIN/marspot-session" MARSPOT_CORE_BIN="$BIN/marspot-core" \
-    MARSPOT_DEV_WEB_PANE="file://$page" MARSPOT_DEV_MADCAWL_SHELL="$MC" MARSPOT_DEV_BACKING_SCALE="$scale" \
-    MARSPOT_DEV_WEB_SCRIPT="until:h1;scroll:0,700" \
-    nohup "$BIN/marspot-shell" >"$RUNLOG" 2>&1 < /dev/null &
-  dev_record_pid $!
-  disown
-  tall="$SHOTS/${scale}x-tall-shot.png"
-  [[ -f $tall ]] || "$MC" shot "$page" -o "$tall" --scale "$scale" --full >/dev/null || fail "${scale}x: shot --full failed"
-  wait_line $'\tWEB_PANE_OPENED\t' 60 || fail "${scale}x: the page did not open"
-  sid=$(field "$(grep -a $'\tWEB_PANE_OPENED\t' "$APPLOG" | head -1)" session)
-  STOPPED=$(field "$(grep -a $'\tWEB_PANE_OPENED\t' "$APPLOG" | head -1)" content_pid)
-  next_drawn "$sid" 60 0 0
-  kill -STOP "$STOPPED" || fail "${scale}x: the content process $STOPPED could not be stopped"
-  echo "    ${scale}x: content process $STOPPED stopped"
-  go h1; next_drawn "$sid" 20 0 700; compare hung "$tall" 0 700
-  kill -CONT "$STOPPED"
-  STOPPED=""
-  echo "  ok: ${scale}x hung page scrolls"
-  dev_kill_shell_core
-}
-
+# shellcheck source=bin/_webpane-phases.sh
+source "$ROOT/bin/_webpane-phases.sh"
+PHASES=${WEBPANE_PHASES:-show,input,hung,life}
 echo "==> $(sw_vers -productVersion) $(sw_vers -buildVersion), load1 $(sysctl -n vm.loadavg | awk '{print $2}')"
-if [[ ${WEBPANE_PHASES:-show,input,hung} == *show* ]]; then
+if [[ $PHASES == *show* ]]; then
   one_scale 1
   one_scale 2
 fi
-if [[ ${WEBPANE_PHASES:-show,input,hung} == *input* ]]; then
+if [[ $PHASES == *input* ]]; then
   input_scale 1
   input_scale 2
 fi
-if [[ ${WEBPANE_PHASES:-show,input,hung} == *hung* ]]; then
+if [[ $PHASES == *hung* ]]; then
   hung_scale 1
   hung_scale 2
 fi
+[[ $PHASES != *life* ]] || life_phase
 echo "ALL PASS"
