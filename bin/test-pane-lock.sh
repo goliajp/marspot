@@ -92,9 +92,10 @@ start_standin() {
   local n
   standin_alive && return 0
   n=$(starts)
+  # its status line reports the model before it records its start
+  BOUND_MARK=$(log_mark)
   "$PEER" pane send "$A" --force "CLAUDE_CONFIG_DIR=$HOME/.claude-profile-${1:-1} claude" >/dev/null || fail "could not type into A"
   wait_start_after "$n" 30 || fail "the stand-in did not start in A"
-  BOUND_MARK=$(log_mark)
 }
 
 # begin_switch MODE: a switch of A to the other profile with the next
@@ -104,10 +105,10 @@ begin_switch() {
   to=$(( 3 - $(cur_profile) ))
   echo "$1" > "$MODE"
   n=$(starts)
+  BOUND_MARK=$(log_mark)
   pick "$to"
   wait_start_after "$n" 40 || fail "no stand-in was started by the switch to P$to"
   : > "$MODE"
-  BOUND_MARK=$(log_mark)
 }
 
 # held NAME SCALE PREFIX M: while A is locked (since log mark M), the
