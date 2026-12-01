@@ -63,7 +63,7 @@ fn now_unix() -> u64 {
 fn shell_of(sid: u64) -> (Option<i32>, String) {
     let Ok(e) = session_registry::read_session_entry(sid) else { return (None, String::new()) };
     let pid = (e.shell_child_pid > 1).then_some(e.shell_child_pid);
-    let cwd = pid.and_then(marspot::pidtree::pane_cwd).map_or(e.cwd, |p| p.to_string_lossy().into_owned());
+    let cwd = pid.and_then(|p| marspot::pidtree::pane_cwd_under(p, e.pid)).map_or(e.cwd, |p| p.to_string_lossy().into_owned());
     (pid, cwd)
 }
 
