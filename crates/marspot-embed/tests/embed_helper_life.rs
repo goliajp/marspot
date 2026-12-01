@@ -67,16 +67,17 @@ fn embed_a_helper_over_the_running_cap_waits_and_helpers_hold_session_places() {
     h.wait_line(10, |l| l.contains(&format!("HelperState {{ h: HelperId({b}), state: Queued, tag: Some(\"tb\")")));
     let c = h.cmd(&format!("helper host {} tc task tc", sb.work().display()));
     assert!(c.starts_with("err helper") && c.contains("Queue is at its limit of 1"), "{c}");
-    let w = h.cmd(&format!("start w1 {} 1 1 p", sb.work().display()));
-    assert!(w.starts_with("err start") && w.contains("Sessions is at its limit of 3"), "{w}");
     let listed = h.cmd("helpers");
     assert!(listed.contains(&format!("{b}:Host:Queued")), "{listed}");
+    // a running and b queued hold two of the three places
+    let w1 = h.start(&sb, "w1");
+    h.wait_state(w1, "AwaitingInput", 20);
+    let w = h.cmd(&format!("start w2 {} 1 1 p", sb.work().display()));
+    assert!(w.starts_with("err start") && w.contains("Sessions is at its limit of 3"), "{w}");
 
     assert!(h.cmd(&format!("hstop {a}")).starts_with("ok hstop"));
     h.wait_line(10, |l| l.contains(&format!("HelperEnded {{ h: HelperId({a}), why: Stopped")));
     h.wait_line(20, |l| l.contains(&working(b)));
-    let w1 = h.start(&sb, "w1");
-    h.wait_state(w1, "AwaitingInput", 20);
     std::fs::remove_file(sb.hold()).unwrap();
 }
 
