@@ -203,7 +203,6 @@ impl W<'_> {
         }
         match self.table.as_mut().map(|t| t.place_refused(&m, on, sid, today)) {
             Some(RefusedTo::To(x)) if self.open(x.to) => Some(x.to),
-            Some(RefusedTo::Wait) => None,
             _ => today,
         }
     }

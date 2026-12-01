@@ -166,8 +166,6 @@ pub enum RefusedTo {
     To(Placed),
     /// No entry holds it.
     Nowhere,
-    /// It is kept off the accounts attended panes are on, and no other holds it.
-    Wait,
 }
 
 impl Routing {
