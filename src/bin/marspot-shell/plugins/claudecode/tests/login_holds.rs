@@ -23,6 +23,8 @@ fn setup(tag: &str, sid: u64) -> (TestHome, FakeHost, ClaudecodePlugin) {
     let home = quota_home(tag);
     marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Off, ..Default::default() });
     let host = FakeHost::new(home.join("state"));
+    // the hook's record of the model, which a pane needs to be judged at all
+    fs::write(model_push_dir().join(format!("u-{sid}")), "opus-5-5\n/t/x.jsonl\nmedium\npids=1\nid=claude-opus-5-5\n").unwrap();
     let mut plugin = stranded_plugin(pane_on_p1(&home, &format!("u-{sid}")), sid);
     plugin.rules.logins.screen = |_| None;
     (home, host, plugin)
@@ -144,4 +146,24 @@ fn a_lost_login_does_not_end_a_pick_or_a_start_by_hand() {
         assert!(host.submitted.lock().unwrap().is_empty());
         assert!(plugin.picks.held(sid).is_some());
     }
+}
+
+/// A turn finished during the login ends the start by hand's hold, but
+/// the login itself still holds the pane until it is two minutes past.
+#[test]
+fn a_login_holds_the_pane_though_a_turn_ended_the_start_by_hands_hold() {
+    let sid = 4_377;
+    let (_home, host, mut plugin) = setup("login-turn", sid);
+    let start = now() - 40;
+    let id = plugin.last_meta[&sid].claude;
+    plugin.started_by_hand(&host, sid, id, start, 1, "shell");
+    let mut during = scan_reading(sid, &record(start + 1, None), now());
+    during.turns_done.insert(sid, now() - 1);
+    sweep_after_notice(&mut plugin, &host, &mut during);
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P1 on=0 why=turn_done"), 1, "{:?}", host.logged.lock().unwrap());
+    assert_eq!(lines(&host, sid, "svc.switch.rule", "row=A1 col=P4a verdict=hold"), 1);
+    assert_eq!(lines(&host, sid, "quota.moving.told", ""), 0);
+
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    assert_eq!(lines(&host, sid, "quota.moving.told", ""), 1, "scheduled once the login is over");
 }

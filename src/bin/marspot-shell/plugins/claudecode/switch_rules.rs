@@ -3,9 +3,10 @@
 //! every judgement logged with its table row (`svc.switch.rule`).
 //!
 //! A claude a person started in a pane themselves (not marspot, a
-//! helper or a kept pane) holds the pane where it started, as a pick
-//! does: until its own model is refused after the start, its account's
-//! week renews, or another process takes its place.  The start is a
+//! helper or a kept pane) holds the pane where it started until it has
+//! finished a turn a person started, its own model is refused after
+//! the start, its account's week renews, or another process takes its
+//! place.  A pick holds longer: the turn does not end it.  The start is a
 //! fact in the event log (`started_by_hand`); the hold is kept with the
 //! picks, so a restart of the shell keeps it.
 //!
@@ -69,6 +70,13 @@ impl ClaudecodePlugin {
             if self.picks.exited(sid, meta.claude) {
                 let line = format!("sid={sid} on P{}: the claude started there by hand is gone", meta.profile_num);
                 self.lift_pick(host, sid, "exited", &line);
+            }
+            let turned = result.turns_done.get(&sid).copied();
+            if let (Some((By::Hand(_), at)), Some(done)) = (self.picks.held(sid), turned)
+                && done > at
+            {
+                let line = format!("sid={sid} on P{}: the claude started there by hand finished a turn at {done}", meta.profile_num);
+                self.lift_pick(host, sid, "turn_done", &line);
             }
             let marspots = self.marspot_moving(sid, meta.claude);
             let source = self.cold.seen.saw(sid, "claude", meta.claude, &launches::account_of_profile(meta.profile_num), marspots);

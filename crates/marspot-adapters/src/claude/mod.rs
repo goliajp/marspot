@@ -7,6 +7,7 @@ pub mod convo;
 mod convo_text;
 mod convo_tools;
 pub mod permission;
+pub mod person_turn;
 pub mod switch_turns;
 mod tasks;
 pub mod text;

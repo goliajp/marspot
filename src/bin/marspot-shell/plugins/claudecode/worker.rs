@@ -367,6 +367,7 @@ impl WorkerCtx {
         let mut pane_tokens: HashMap<u64, f64> = HashMap::new();
         let mut fable_refused: HashMap<u64, super::fable_need::Ask> = HashMap::new();
         let mut logins: HashMap<u64, (i64, &'static str)> = HashMap::new();
+        let mut turns_done: HashMap<u64, i64> = HashMap::new();
         self.caches.env.prune(obs);
         // Pass 1 — the per-pane facts, gathered before anything is
         // bound.  Binding needs to be a decision over the whole set:
@@ -656,6 +657,7 @@ impl WorkerCtx {
             // takes as "no evidence"
             let tail = jsonl_path.as_ref().map(|_| tail.unwrap_or_default());
             let told = self.told(jsonl_path.as_ref(), tail.as_deref(), f.claude_start);
+            turns_done.extend(tail.as_deref().and_then(marspot_adapters::claude::person_turn::last_done).map(|t| (f.shelld_sid, t)));
             logins.extend(super::login_flow::read(tail.as_deref(), obs.session(f.shelld_sid), super::rooms::unix_now()).map(|l| (f.shelld_sid, l)));
             if let Some(r) = told.agent {
                 agent_refused.insert(f.shelld_sid, r);
@@ -734,7 +736,7 @@ impl WorkerCtx {
         let speeds = self.caches.trends.take(usage.as_ref(), super::rooms::unix_now(), &mut log_lines);
         ScanResult {
             new_mapping, new_meta, new_activity, new_models, new_cpu, new_vetoes,
-            scanned_at, sessions_seen, log_lines, profiles, usage, choices, agent_refused, fable_refused, logins,
+            scanned_at, sessions_seen, log_lines, profiles, usage, choices, agent_refused, fable_refused, logins, turns_done,
             helpers: super::with_helpers::HelperRoles::of_observation(obs), pane_tokens, speeds, alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0, day_left: marspot_agent::sched::drive::day::DayLeft::NONE,
         }
     }
