@@ -394,6 +394,8 @@ fn account(
         status_label: t(if limited { Msg::StatusLimit } else { Msg::StatusOk }).to_string(),
         status_severity: if limited { 2 } else { 0 },
         reset_label: strings::text(Arg::ResetAt(MonthDayTime { month, day, hour, minute })),
+        note: String::new(),
+        note_severity: 0,
         resets: Vec::new(),
         windows: windows
             .iter()

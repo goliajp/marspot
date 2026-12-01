@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1162"  # usage feed rows carry each login's expiry dates
-core    = "0.12.893"  # the submit-receipt key is linked into place whole
+shell   = "0.7.1163"  # a pane badge can carry a tone after its text
+core    = "0.12.894"  # toned pane badges, and a note in place of an account card's address
 session = "0.11.524"  # the submit-receipt key is linked into place whole

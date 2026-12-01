@@ -41,6 +41,8 @@ mod menu_beside;
 mod close_ask;
 #[path = "pane_busy_snapshot_tests.rs"]
 mod pane_busy;
+#[path = "badge_tone_snapshot_tests.rs"]
+mod badge_tone;
 
 thread_local! {
     /// The sidebar rows of the next scene, when they are not one per pane.

@@ -210,6 +210,10 @@ pub struct CcUsageAccountRender {
     pub status_severity: u8,
     /// "reset: 7/19 11:50" — local time, formatted by the caller.
     pub reset_label: String,
+    /// Said in place of the address, in the ink of `note_severity`
+    /// (0 = plain, 1 = warn, 2 = problem); empty for none.
+    pub note: String,
+    pub note_severity: u8,
     /// Every window this account is metered on, in reading order.
     ///
     /// Not a fixed 5h/7d pair plus extras: that is Anthropic's shape,
@@ -252,6 +256,8 @@ impl Clone for CcUsageAccountRender {
             status_label: self.status_label.clone(),
             status_severity: self.status_severity,
             reset_label: self.reset_label.clone(),
+            note: self.note.clone(),
+            note_severity: self.note_severity,
             windows: self.windows.clone(),
             resets: self.resets.clone(),
         }
@@ -263,6 +269,8 @@ impl Clone for CcUsageAccountRender {
         self.status_label.clone_from(&from.status_label);
         self.status_severity = from.status_severity;
         self.reset_label.clone_from(&from.reset_label);
+        self.note.clone_from(&from.note);
+        self.note_severity = from.note_severity;
         self.windows.clone_from(&from.windows);
         self.resets.clone_from(&from.resets);
     }
@@ -405,70 +413,7 @@ pub fn panel_rect_with(
     panel_chrome::frame_rect(w_phys, h_phys, w, panel_chrome::frame_height(content_h), top_inset)
 }
 
-/// Clip `s` to `cols` monospace columns, marking the cut with `…`.
-/// Returns empty when there isn't room for at least a few glyphs —
-/// a lone ellipsis carries no information and just adds noise.
-#[cfg(test)]
-pub(crate) fn fit_ellipsis(s: &str, cols: f64) -> String {
-    let mut out = s.to_string();
-    cut_to_columns(&mut out, cols);
-    out
-}
-
-/// [`fit_ellipsis`] of what `s` holds, left in `s`.
-pub(crate) fn cut_to_columns(s: &mut String, cols: f64) {
-    let fit = cols.floor().max(0.0) as usize;
-    if s.chars().count() <= fit {
-        return;
-    }
-    if fit < 3 {
-        return s.clear();
-    }
-    let end = s.char_indices().nth(fit - 1).map_or(s.len(), |(at, _)| at);
-    s.truncate(end);
-    s.push('…');
-}
-
-/// Clip `s` to `max_w` as `measure` measures it, marking the cut with
-/// `…`.  For proportional text, where a character count says nothing
-/// about width.  Empty when not even the mark fits.
-#[cfg(test)]
-pub(crate) fn fit_measured(s: &str, max_w: f64, measure: &mut dyn FnMut(&str) -> f64) -> String {
-    let mut out = String::new();
-    fit_measured_into(s, max_w, measure, &mut out);
-    out
-}
-
-/// [`fit_measured`] written into `out`, which is cleared first.
-pub(crate) fn fit_measured_into(s: &str, max_w: f64, measure: &mut dyn FnMut(&str) -> f64, out: &mut String) {
-    out.clear();
-    if measure(s) <= max_w {
-        out.push_str(s);
-        return;
-    }
-    // the first `keep` characters and the mark
-    fn cut(s: &str, keep: usize, out: &mut String) {
-        let end = s.char_indices().nth(keep).map_or(s.len(), |(at, _)| at);
-        out.clear();
-        out.push_str(&s[..end]);
-        out.push('…');
-    }
-    // A longer prefix is never narrower, so the longest one that fits
-    // can be searched for rather than walked down to.
-    let (mut fits, mut over) = (0usize, s.chars().count());
-    while over - fits > 1 {
-        let mid = (fits + over) / 2;
-        cut(s, mid, out);
-        if measure(out) <= max_w { fits = mid } else { over = mid }
-    }
-    // The mark straight after a full stop or a space reads as four
-    // dots, or as a mark that has come loose from its word.
-    let keep = s.chars().take(fits).enumerate().filter(|(_, c)| !matches!(c, '.' | ' ')).last().map_or(0, |(i, _)| i + 1);
-    cut(s, keep, out);
-    if measure(out) > max_w {
-        out.clear();
-    }
-}
+pub(crate) use super::cc_usage_fit::*;
 
 #[cfg(test)]
 #[path = "cc_usage_modal_tests.rs"]

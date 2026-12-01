@@ -222,7 +222,7 @@ impl CoreApp {
             if x_phys < rect.x || x_phys >= rect.x + rect.w {
                 continue;
             }
-            let badge = self.pane_badges.get(&sid).cloned().unwrap_or_default();
+            let badge = self.pane_badges.get(&sid).map_or("", |b| marspot::shell_proto::badge_tone(b).1);
             if badge.is_empty() {
                 // No badge on this pane: a plain title-strip click,
                 // which is not a miss.
