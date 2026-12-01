@@ -124,8 +124,10 @@ pub(super) struct Binding {
     /// Idle subscriptions: (reply address, subscription msg_id).
     pub(super) subs: Vec<(String, String)>,
     pub(super) last_delivered: Option<Instant>,
-    /// Askers owed the answer of the turn their message started.
-    pub(super) replies: super::reply::Replies,
+    /// What its turns said, until each ends.
+    pub(super) turns: super::codex_turns::CodexTurns,
+    /// What the thread did while nobody listened was read back.
+    pub(super) reconciled: bool,
     /// Message ids handed over lately, so one passed twice goes once.
     pub(super) seen: super::seen::Seen,
 }
@@ -179,6 +181,8 @@ pub(crate) struct Worker {
     pub(super) moves: super::moving::Moves,
     pub(super) madcawl: crate::platform::madcawl_host::Host,
     pub(super) mail: super::mail_side::MailSide,
+    /// The message process last read back against (`codex_mail`).
+    pub(super) mail_gen: u64,
 }
 
 impl Worker {
@@ -215,6 +219,7 @@ impl Worker {
             moves: Default::default(),
             madcawl: Default::default(),
             mail: Default::default(),
+            mail_gen: 0,
         }
     }
 
@@ -311,6 +316,7 @@ impl Worker {
                 Event::Stop => break,
             }
             self.take_ends();
+            self.reconcile_codex();
             // a steady stream of events never lets the wait time out
             self.timers_due();
             self.publish();
@@ -362,22 +368,26 @@ impl Worker {
                 let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
                 let turn = params.and_then(|p| p.at(&["turn", "id"])).and_then(Value::str).map(str::to_string);
                 let b = self.bindings.get_mut(&sid).expect("found above");
-                let mut owed = Vec::new();
+                let mut text = None;
                 if method == "turn/completed" {
-                    b.replies.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now());
-                    if let Some(t) = &turn {
-                        owed = b.replies.completed(t, super::reply_route::reaches);
-                    }
+                    b.turns.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now());
+                    text = turn.as_deref().and_then(|t| b.turns.completed(t));
                 }
-                b.active_turn = if method == "turn/started" { turn } else { None };
-                self.relay_owed(sid, owed);
+                b.active_turn = if method == "turn/started" { turn.clone() } else { None };
+                match (method, turn) {
+                    ("turn/started", Some(t)) => self.codex_turn_started(sid, &t, &[]),
+                    ("turn/completed", Some(t)) => self.codex_turn_ended(sid, &t, text),
+                    _ => {}
+                }
             }
             "item/completed" => {
                 let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
                 let (Some(turn), Some(item)) = (params.and_then(|p| p.str_at("turnId")), params.and_then(|p| p.get("item"))) else {
                     return;
                 };
-                self.bindings.get_mut(&sid).expect("found above").replies.item(turn, item);
+                if let Some(id) = self.bindings.get_mut(&sid).expect("found above").turns.item(turn, item) {
+                    self.codex_turn_started(sid, turn, &[id]);
+                }
             }
             _ => {}
         }
@@ -403,7 +413,8 @@ impl Worker {
         }
         let address = format!("uds:{}", b.inbox.path.display());
         let relay = b.inbox.relay.clone();
-        let admitted = deliver::admit(&frame, b.class, pair, &mut b.rate, Instant::now());
+        let notice = super::codex_mail::is_notice(&frame);
+        let admitted = deliver::admit(&frame, b.class, pair || notice, &mut b.rate, Instant::now());
         let a = match admitted {
             Ok(a) => a,
             Err(why) => {
@@ -418,8 +429,7 @@ impl Worker {
         let (home, thread) = (b.home.clone(), b.thread.clone());
         let steer_turn = b.active_turn.clone().filter(|_| frame.priority == Priority::Now && b.subscribed);
         let id = frame.msg_id.clone().unwrap_or_else(marspot_peer::rand::uuid_v4);
-        let asker = reply_to.clone().and_then(|to| super::reply_route::asker(&frame, to));
-        let text = deliver::question_text(a.text, asker.as_ref().and_then(|a| a.pane.as_deref()));
+        let text = deliver::question_text(a.text, super::codex_mail::answer_pane(&frame).as_deref());
         let (result, via) = self.hand_over(&home, &thread, text, steer_turn.clone(), id.clone());
         match &result {
             Ok(_) => {
@@ -427,12 +437,10 @@ impl Worker {
                 crate::plugins::helpers::input_seen(sid);
                 if let Some(b) = self.bindings.get_mut(&sid) {
                     b.last_delivered = Some(Instant::now());
-                    // the answer can only be followed on a subscribed thread
-                    match (asker, steer_turn) {
-                        (Some(asker), Some(turn)) if via == "turn/steer" => b.replies.steered(&turn, asker),
-                        (Some(asker), _) if b.subscribed => b.replies.queued(id, asker),
-                        _ => {}
-                    }
+                }
+                self.report_handed(sid, &id, address.trim_start_matches("uds:"));
+                if let Some(turn) = steer_turn.filter(|_| via == "turn/steer") {
+                    self.codex_turn_started(sid, &turn, std::slice::from_ref(&id));
                 }
             }
             Err(e) => {
@@ -441,6 +449,7 @@ impl Worker {
                 }
                 let reason = format!("codex did not accept it: {e}");
                 lx_warn!("peerbus.deliver_failed", &reason, sid = sid, via = via);
+                self.codex_hand_failed(sid, &id, &reason);
                 if let Some(to) = &reply_to {
                     deliver::send_receipt(&relay, to, &address, Receipt::Refused, frame.msg_id.as_deref(), &reason);
                 }

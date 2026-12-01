@@ -275,7 +275,8 @@ impl Worker {
             rate: Rate::default(),
             subs: Vec::new(),
             last_delivered: None,
-            replies: Default::default(),
+            turns: Default::default(),
+            reconciled: false,
             seen: Default::default(),
         };
         let record = b.record.clone();

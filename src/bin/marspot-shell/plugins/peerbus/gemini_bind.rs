@@ -129,7 +129,7 @@ pub(super) fn class_of(argv: &[String]) -> Mode {
 /// be told instead.  `pane`: the asker's pane, to answer to.
 fn keep(frame: &UserFrame, class: Mode, pair: bool, rate: &mut Rate, spool: &Path, cap: usize, pane: Option<&str>) -> Result<(), (Receipt, String)> {
     let admitted = deliver::admit(frame, class, pair, rate, Instant::now()).map_err(|why| (why.receipt(), why.reason()))?;
-    match spool::append(spool, &deliver::question_text(admitted.text, pane), cap) {
+    match spool::append_with_id(spool, &deliver::question_text(admitted.text, pane), frame.msg_id.as_deref(), cap) {
         Ok(true) => Ok(()),
         // the words the full channel in front of the inbox uses
         Ok(false) => Err((Receipt::Dropped(DropReason::QueueFull), "recipient inbox is full".to_string())),
@@ -266,11 +266,15 @@ impl Worker {
             lx_info!("peerbus.deliver.again", "a message kept already came again; not keeping it twice", sid = *sid);
             return;
         }
-        let pane = super::reply_route::question_pane(frame);
+        let pane = super::codex_mail::answer_pane(frame);
         match keep(frame, g.class, pair, &mut g.rate, &g.spool, spool::MAX_PENDING, pane.as_deref()) {
             Ok(()) => {
                 lx_info!("peerbus.gemini.kept", "waiting for the session's next turn", sid = *sid, agent = g.record.agent.label(), peer_pid = peer_pid.unwrap_or(0));
-                crate::plugins::helpers::input_seen(*sid);
+                let (sid, session) = (*sid, g.inbox.path.to_string_lossy().into_owned());
+                crate::plugins::helpers::input_seen(sid);
+                if let Some(id) = frame.msg_id.as_deref() {
+                    self.report_handed(sid, id, &session);
+                }
             }
             Err((receipt, reason)) => {
                 g.seen.forget(frame.msg_id.as_deref());

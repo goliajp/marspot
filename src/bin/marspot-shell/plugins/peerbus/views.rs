@@ -49,6 +49,7 @@ impl super::worker::Binding {
     pub(super) fn stop_hearing(&mut self) {
         self.subscribed = false;
         self.active_turn = None;
+        self.reconciled = false;
     }
 }
 
@@ -60,7 +61,7 @@ impl Worker {
             .iter()
             .map(|(sid, b)| {
                 let idle = b.subscribed && b.record.status == Status::Idle && b.active_turn.is_none();
-                (*sid, ThreadView { codex: b.codex, home: b.home.clone(), thread: b.thread.clone(), idle, turn_running: b.active_turn.is_some(), ends: b.replies.ends.clone() })
+                (*sid, ThreadView { codex: b.codex, home: b.home.clone(), thread: b.thread.clone(), idle, turn_running: b.active_turn.is_some(), ends: b.turns.ends.clone() })
             })
             .collect();
         publish_threads(views);

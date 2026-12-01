@@ -37,6 +37,12 @@ pub(in crate::plugins) struct State {
     pub goals_set: Vec<(String, String)>,
     /// The text of every `thread/queue/add` and `turn/steer`, in order.
     pub inputs: Vec<String>,
+    /// The `clientUserMessageId` of every `thread/queue/add`, in order.
+    pub client_ids: Vec<String>,
+    /// `thread/read`'s turns with `includeTurns`, per thread.
+    pub read_turns: Vec<(String, Value)>,
+    /// What `thread/queue/list` lists, per thread: client ids.
+    pub queue: Vec<(String, String)>,
 }
 
 pub(in crate::plugins) struct Daemon {
@@ -122,7 +128,17 @@ fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<
             let next = if to < ids.len() { Value::from(to.to_string().as_str()) } else { Value::Null };
             Ok(obj([("data", Value::Arr(ids[from..to].iter().map(|i| Value::from(*i)).collect())), ("nextCursor", next)]))
         }
-        "thread/read" => s.threads.iter().find(|(i, _)| *i == id).map(|(_, t)| obj([("thread", t.clone())])).ok_or("not loaded".into()),
+        "thread/read" => {
+            let mut t = s.threads.iter().find(|(i, _)| *i == id).map(|(_, t)| t.clone()).ok_or("not loaded")?;
+            if params.and_then(|p| p.get("includeTurns")).and_then(Value::bool) == Some(true) {
+                t.set("turns", s.read_turns.iter().find(|(i, _)| *i == id).map_or(Value::Arr(Vec::new()), |(_, v)| v.clone()));
+            }
+            Ok(obj([("thread", t)]))
+        }
+        "thread/queue/list" => {
+            let ids = s.queue.iter().filter(|(t, _)| *t == id).map(|(_, c)| obj([("id", Value::from("q")), ("clientUserMessageId", Value::from(c.as_str()))]));
+            Ok(obj([("data", Value::Arr(ids.collect())), ("nextCursor", Value::Null)]))
+        }
         "thread/resume" => Ok(obj([("approvalPolicy", Value::from("never")), ("sandbox", obj([("type", Value::from("dangerFullAccess"))]))])),
         "turn/interrupt" => {
             s.interrupted.push(id);
@@ -131,6 +147,9 @@ fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<
         "thread/queue/add" | "turn/steer" => {
             let text = params.and_then(|p| p.get("input")).map(Value::arr).and_then(|a| a.first()).and_then(|i| i.str_at("text"));
             s.inputs.push(text.unwrap_or_default().to_string());
+            if let Some(c) = params.and_then(|p| p.str_at("clientUserMessageId")) {
+                s.client_ids.push(c.to_string());
+            }
             Ok(obj([]))
         }
         "thread/unsubscribe" => Ok(obj([])),
