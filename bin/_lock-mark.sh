@@ -41,6 +41,7 @@ lock_until() {
 #                                    (the bench host's measuring run,
 #                                    E2E_LOCK=bench)
 #   marspot:e2e:isolated-SUITE       its solo rerun under bench
+#   marspot:e2e:embed-launchd        bin/test-embed-launchd.sh
 #   marspot:release:update-test      bin/test-release-update.sh
 #   marspot:release:fresh-install    bin/test-fresh-install.sh
 #   marspot:fixtures:appkit          bin/appkit-fixtures.sh

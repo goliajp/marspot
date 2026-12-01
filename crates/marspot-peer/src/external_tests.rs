@@ -7,7 +7,7 @@ fn entry(pid: i32, name: &str) -> Entry {
 }
 
 fn pane(base: &str, code: u16, shown: &str, pid: i32) -> Pane {
-    Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some("claude".into()), shadow: false }
+    Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some("claude".into()), shadow: false, routed: false }
 }
 
 #[test]

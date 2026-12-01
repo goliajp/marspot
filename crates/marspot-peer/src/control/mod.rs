@@ -34,6 +34,7 @@ pub use request::{
 };
 pub use response::{Reject, Response};
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// The longest request line; a longer one ends the connection.
@@ -43,11 +44,35 @@ pub const MAX_LINE: usize = 256 * 1024;
 pub const MAX_SEND_BYTES: usize = 32 * 1024;
 
 /// The socket of the app running for this user (or for the sandbox a
-/// test exported `MARSPOT_STATE_DIR` for).
+/// test exported `MARSPOT_STATE_DIR` for).  An agent in a session a
+/// host runs is given its host's socket in `MARSPOT_CONTROL`, which
+/// wins: its helpers belong to that host, and when the host's socket is
+/// down the call fails rather than reach the app.  A session its host
+/// started without control is given [`CONTROL_DISABLED`], which leads
+/// to [`DISABLED_SOCKET`] and never to the app's socket.
 pub fn socket_path() -> PathBuf {
-    let root = match std::env::var_os("MARSPOT_STATE_DIR") {
+    let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty());
+    socket_path_from(var("MARSPOT_CONTROL"), var("MARSPOT_STATE_DIR"), var("HOME"))
+}
+
+/// The `MARSPOT_CONTROL` value of a session that may reach no control
+/// socket.
+pub const CONTROL_DISABLED: &str = "disabled";
+
+/// Where [`CONTROL_DISABLED`] leads: a path nothing can bind (`/dev/null`
+/// is not a directory), which a call refuses at once.
+pub const DISABLED_SOCKET: &str = "/dev/null/marspot-control-disabled";
+
+fn socket_path_from(control: Option<OsString>, state: Option<OsString>, home: Option<OsString>) -> PathBuf {
+    if let Some(p) = control {
+        if p == CONTROL_DISABLED {
+            return PathBuf::from(DISABLED_SOCKET);
+        }
+        return PathBuf::from(p);
+    }
+    let root = match state {
         Some(d) => PathBuf::from(d),
-        None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/marspot"),
+        None => PathBuf::from(home.unwrap_or_default()).join("Library/Application Support/marspot"),
     };
     root.join("control.sock")
 }
@@ -158,5 +183,14 @@ mod pane_control_tests {
         assert_eq!(read_line(&mut r).unwrap(), LineRead::Refused);
         let mut r = std::io::BufReader::new(&b"cut short"[..]);
         assert_eq!(read_line(&mut r).unwrap(), LineRead::Refused);
+    }
+
+    #[test]
+    fn a_host_s_socket_wins_over_the_state_root() {
+        let os = |s: &str| Some(OsString::from(s));
+        assert_eq!(socket_path_from(os("/h/control.sock"), os("/s"), os("/u")), PathBuf::from("/h/control.sock"));
+        assert_eq!(socket_path_from(os(CONTROL_DISABLED), os("/s"), os("/u")), PathBuf::from(DISABLED_SOCKET));
+        assert_eq!(socket_path_from(None, os("/s"), os("/u")), PathBuf::from("/s/control.sock"));
+        assert_eq!(socket_path_from(None, None, os("/u")), PathBuf::from("/u/Library/Application Support/marspot/control.sock"));
     }
 }

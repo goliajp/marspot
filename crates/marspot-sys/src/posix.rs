@@ -74,6 +74,7 @@ unsafe extern "C" {
     pub fn pwritev(fd: c_int, iov: *const iovec, iovcnt: c_int, offset: off_t) -> ssize_t;
     pub fn close(fd: c_int) -> c_int;
     pub fn dup(fd: c_int) -> c_int;
+    pub fn dup2(src: c_int, dst: c_int) -> c_int;
     pub fn pipe(fds: *mut c_int) -> c_int;
     // variadic in C: the third argument goes where the ABI puts variadic
     // arguments (the stack on arm64 macOS), so these must stay variadic
@@ -114,6 +115,7 @@ unsafe extern "C" {
         value: *const c_void,
         option_len: socklen_t,
     ) -> c_int;
+    pub fn getsockopt(socket: c_int, level: c_int, name: c_int, value: *mut c_void, option_len: *mut socklen_t) -> c_int;
     pub fn poll(fds: *mut pollfd, nfds: crate::nfds_t, timeout: c_int) -> c_int;
 
     pub fn getpid() -> pid_t;

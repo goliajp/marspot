@@ -7,8 +7,7 @@ publish = false
 
 # The library another process links to host agent sessions without the
 # marspot app: each hosted session is a marspot-session process it
-# starts and attaches to itself.  Empty for now; the dependencies below
-# are the crates it will be built from.
+# starts and attaches to itself.
 #
 # Its whole link closure is in-tree: a host may itself refuse
 # third-party code, so this crate must not bring any.

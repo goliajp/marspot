@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1146"  # a pane marspot drives drops the person's input and shows a busy card
-core    = "0.12.886"  # the busy card and pane lock, with the web pane lifecycle
-session = "0.11.522"  # marspot-term gains the pane busy and pane free frames (not used by session)
+shell   = "0.7.1148"  # marspot-peer: a disabled control variable is refused at once, and a routed pane names no listing
+core    = "0.12.888"  # marspot-term lists the accounts directory and control socket as ambient
+session = "0.11.523"  # the shared accounts directory and a host's control socket cross its execs

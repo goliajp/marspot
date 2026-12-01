@@ -224,6 +224,14 @@ impl SessionRegions {
         Self::new(names::session_shm_name(id), id, true)
     }
 
+    /// Session `id` of the state directory `root`, for a process that
+    /// hosts sessions of a directory other than its own: named and
+    /// signed as the session itself names and signs them.
+    pub fn in_root(root: &std::path::Path, id: u64) -> Self {
+        let owner = Identity { state: names::state_hash_in(root), session: id };
+        Self { grid: names::session_shm_name_in(root, id), owner, stamped: true }
+    }
+
     /// Create the grid region, signed as this session's.  A region
     /// already under the name loses the name.
     pub fn create(&self, cols: u16, rows: u16) -> io::Result<OwnedFd> {

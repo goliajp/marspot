@@ -89,6 +89,10 @@ pub fn pane_context(entries: &[Entry], panes: &[Pane], me: Option<&Entry>) -> St
         let kind = p.agent.as_deref().unwrap_or(e.kind());
         let what = if me.is_some_and(|m| m.pid == e.pid) {
             "this session".to_string()
+        } else if p.routed {
+            // its host decides what reaches it: never point at the
+            // agent's own listing, whose address skips the host
+            "reached through its host; send to this name only".to_string()
         } else {
             match e.name.as_deref() {
                 Some(n) if n != p.name => format!("listed above as \"{n}\""),
@@ -106,7 +110,7 @@ mod tests {
     use crate::registry::Agent;
 
     fn pane(base: &str, code: u16, agent: &str, shown: &str, pid: i32) -> Pane {
-        Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some(agent.into()), shadow: false }
+        Pane { name: shown.into(), pid, socket: format!("/tmp/cc-socks/{pid}.sock"), code: Some(code), base: Some(base.into()), agent: Some(agent.into()), shadow: false, routed: false }
     }
 
     fn send(to: &str, panes: &[Pane]) -> Option<Value> {
@@ -204,5 +208,16 @@ mod tests {
         assert!(text.contains("  inputx  claude  idle  (inputx#3000) → listed above as \"inputx-6a\"\n"), "{text}");
         assert!(text.contains("  marspot#1024  claude  idle → this session\n"), "{text}");
         assert!(text.contains("  marspot#9906  kimi  idle → listed above under the same name\n"), "{text}");
+    }
+
+    /// A session whose host routes what it is sent is never tied to the
+    /// agent's own listing: sending there would skip the host.
+    #[test]
+    fn a_routed_row_names_no_listing() {
+        let entry = Entry { pid: 5, session_id: None, name: Some("embed-agent-5".into()), cwd: None, socket: Some("/tmp/cc-socks/5.sock".into()), status: Some("idle".into()), proc_start: None, started_at_ms: None, features: Vec::new(), ours: false, class: None, relay: None, owner: None, agent: None, agent_pid: None, spool: None };
+        let routed = Pane { name: "host.w1".into(), pid: 5, socket: "/r/divert/1.sock".into(), code: None, base: None, agent: Some("claude".into()), shadow: false, routed: true };
+        let text = pane_context(std::slice::from_ref(&entry), &[routed], None);
+        assert!(text.contains("  host.w1  claude  idle → reached through its host; send to this name only\n"), "{text}");
+        assert!(!text.contains("embed-agent-5"), "{text}");
     }
 }

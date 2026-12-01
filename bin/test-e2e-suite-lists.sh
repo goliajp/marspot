@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # bin/test-e2e-suite-lists.sh — every window suite is either in the
 # default run or left out of it with a reason (bin/_e2e-suites.sh:
-# DEFAULT_SUITES and E2E_EXCLUDED).  Local, opens nothing, builds
+# DEFAULT_SUITES and E2E_EXCLUDED), and every exclusion that is part of
+# the release checks is in RELEASE_SUITES.  Local, opens nothing, builds
 # nothing.
 #
 # A window suite is a bin/test-*.sh that starts the app or one of its
@@ -61,6 +62,21 @@ for e in "${E2E_EXCLUDED[@]}"; do
 done
 for s in $listed; do
   [[ -f $BIN/$s ]] || fail "$s is listed but $BIN/$s does not exist"
+done
+
+# what the release checks run: each one excluded from the default run,
+# and every exclusion that says it is part of them listed
+excluded=" "
+for e in "${E2E_EXCLUDED[@]}"; do excluded+="${e%%: *} "; done
+release=" "
+for s in ${RELEASE_SUITES[@]+"${RELEASE_SUITES[@]}"}; do
+  [[ $release == *" $s "* ]] && fail "$s is in RELEASE_SUITES twice"
+  release+="$s "
+  [[ $excluded == *" $s "* ]] || fail "$s is in RELEASE_SUITES but not in E2E_EXCLUDED"
+done
+for e in "${E2E_EXCLUDED[@]}"; do
+  s=${e%%: *}
+  [[ $e == *"part of the release checks"* && $release != *" $s "* ]] && fail "$s says it is part of the release checks but is not in RELEASE_SUITES"
 done
 
 window=0

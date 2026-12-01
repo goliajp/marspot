@@ -212,6 +212,13 @@ impl Record {
     /// is told by its executable's name; a host, which may be an
     /// interpreter many processes run, by its start time and the whole
     /// path of its executable.
+    ///
+    /// The path is read from the running process, so a host whose
+    /// executable was moved or replaced after it started (an in-place
+    /// update of the program that links the library) reads as another
+    /// process and so as gone.  The rule that keeps that from losing the
+    /// host: a host writes its record when it attaches, and writes it
+    /// again whenever it sees its own executable renamed or replaced.
     pub fn alive(&self) -> bool {
         // SAFETY: signal 0 only asks whether the pid exists.
         if self.pid <= 0 || unsafe { marspot_sys::kill(self.pid, 0) } != 0 {

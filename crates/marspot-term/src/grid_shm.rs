@@ -60,7 +60,7 @@ pub use self::{cells::FrameBuf, reader::GridShmReader};
 pub mod title;
 pub use clusters::{ClusterTable, ClusterTableReader, ClusterTableWriter};
 pub use ident::{Identity, SessionRegions, delete_session_regions};
-pub use names::{session_shm_name, state_hash};
+pub use names::{session_shm_name, session_shm_name_in, state_hash, state_hash_in};
 pub use region::{create_region, create_region_named, delete_region, open_region};
 pub use title::TitleWriter;
 pub use snapshot::GridSnapshot;

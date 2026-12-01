@@ -115,7 +115,12 @@ pub fn pid_start_us(pid: i32) -> Option<u64> {
 }
 
 /// Linux keeps the start in clock ticks since boot, and the boot time
-/// in whole seconds, so this is accurate to about one second.
+/// in whole seconds, so this is accurate to about one second.  The
+/// kernel derives `btime` from the wall clock, so after the clock is
+/// set (by hand or by NTP stepping it) the same process can read a
+/// second apart; a caller comparing two readings for identity must
+/// allow for that.  macOS, the target that ships, reads the start
+/// itself and has no such drift.
 #[cfg(target_os = "linux")]
 pub fn pid_start_us(pid: i32) -> Option<u64> {
     if pid <= 0 {

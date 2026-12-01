@@ -82,6 +82,8 @@ export MARSPOT_ACCOUNTS_DIR="${MARSPOT_ACCOUNTS_DIR:-$MARSPOT_STATE_DIR/accounts
 cargo build --bin marspot-session
 # Same for the peerbus inbox tests, which start a real relay.
 cargo build -p marspot-peer --bin marspot-peer
+# The embed tests drive the example host as a separate process.
+cargo build -p marspot-embed --example embed_host
 # The pixel snapshots compare against a committed baseline only under
 # `check`.  Without it they render, assert nothing, and report green —
 # which is how a layout change could have moved every row in the dev
