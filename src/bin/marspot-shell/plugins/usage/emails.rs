@@ -11,8 +11,8 @@ use super::feed::Account;
 
 /// Write the addresses of `accounts` beside `feed`, when they changed.
 pub(super) fn save(feed: &Path, accounts: &[Account]) -> std::io::Result<()> {
-    let names: BTreeMap<String, String> =
-        accounts.iter().filter(|a| !a.email.is_empty()).map(|a| (a.name.clone(), a.email.clone())).collect();
+    let mut names = BTreeMap::new();
+    names.extend(accounts.iter().filter(|a| !a.email.is_empty()).map(|a| (a.name.clone(), a.email.clone())));
     let path = emails::path_beside(feed);
     if emails::read(&path) == names {
         return Ok(());

@@ -23,6 +23,7 @@
 //! log against the agents' own records.  Reads only local files; writes
 //! only under `--out`.
 
+mod calib_v5;
 mod calibrate;
 mod codex;
 mod collect;
@@ -51,7 +52,7 @@ fn usage() -> ! {
     eprintln!("usage: sched-sim fit|gen|gen-check <trace> ...");
     eprintln!("usage: sched-sim calibrate <trace> [--to <unix>] [--events <alloc_events>] [--log <shell log>] [--beside <alloc_events> [--lines]]");
     eprintln!("usage: sched-sim rules <events> [--from <unix>] [--to <unix>]");
-    eprintln!("usage: sched-sim run --policy today|planner|value|v5 (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense] [--moves] [--measured]");
+    eprintln!("usage: sched-sim run --policy today|planner|value|v5 (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]");
     eprintln!("usage: sched-sim collect --out <dir> [--state <dir>] [--claude <projects dir>]... [--codex <sessions dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]");
     std::process::exit(2)
 }

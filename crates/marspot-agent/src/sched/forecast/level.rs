@@ -90,6 +90,36 @@ pub fn fleet_ratios(f: &Facts) -> [Vec<f64>; 2] {
     out
 }
 
+/// Of the median day before, the least a day before must hold to give a
+/// day ratio.
+const DAY_FLOOR: f64 = 0.25;
+
+/// The fleet's day ratios: the actual 24-hour mean ÷ the 24-hour mean
+/// before it, at every whole hour with both days known.  A day before
+/// holding under `DAY_FLOOR` of the median day before is a start or a
+/// stop, not a level: the ratio after it says nothing of how far a
+/// working day strays (from a near-empty first day the next reads ten
+/// times as much or more).
+pub fn fleet_day_ratios(f: &Facts) -> [Vec<f64>; 2] {
+    let mut pairs: [Vec<(f64, f64)>; 2] = [Vec::new(), Vec::new()];
+    let (Some((&first, _)), Some((&last, _))) = (f.hours.first_key_value(), f.hours.last_key_value()) else { return [Vec::new(), Vec::new()] };
+    let mut t = first + DAY_H * HOUR;
+    while t + DAY_H * HOUR <= last + HOUR {
+        for (c, v) in pairs.iter_mut().enumerate() {
+            if let (Some(fc), Some(act)) = (fleet_mean(f, c, t - DAY_H * HOUR, DAY_H), fleet_mean(f, c, t, DAY_H)) {
+                v.push((fc, act));
+            }
+        }
+        t += HOUR;
+    }
+    pairs.map(|v| {
+        let mut before: Vec<f64> = v.iter().map(|p| p.0).collect();
+        marspot_sort::by(&mut before, f64::total_cmp);
+        let floor = before.get(before.len() / 2).map_or(0.0, |m| m * DAY_FLOOR).max(FLOOR);
+        v.into_iter().filter(|p| p.0 >= floor).map(|p| p.1 / p.0).collect()
+    })
+}
+
 /// The fleet's level: the mean of the known hours among the 24 that
 /// ended before `now`.
 pub fn fleet_level(f: &Facts, class: usize, now: i64) -> Option<f64> {

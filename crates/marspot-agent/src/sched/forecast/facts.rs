@@ -107,7 +107,9 @@ impl Facts {
 
     /// The hourly roll-up as the files hold it now; replaces what was set.
     pub fn set_hours(&mut self, rows: impl IntoIterator<Item = HourRow>) {
-        self.hours = rows.into_iter().collect();
+        // extend inserts one by one: collecting would sort, a copy of the sort per map type
+        self.hours.clear();
+        self.hours.extend(rows);
         while self.hours.len() > HOURS_CAP {
             self.hours.pop_first();
         }

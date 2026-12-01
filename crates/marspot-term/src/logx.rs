@@ -25,6 +25,8 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::time::SystemTime;
 
 pub mod gc;
+#[cfg(feature = "compress")]
+pub mod gz;
 pub mod rotate;
 pub mod sink;
 

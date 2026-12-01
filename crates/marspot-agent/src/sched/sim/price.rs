@@ -79,6 +79,11 @@ impl Price {
         w.pane_h += pane_h;
     }
 
+    /// The demand short in each five minutes, `[Fable, other]`.
+    pub fn short_bins(&self) -> &[[f64; 2]] {
+        &self.short
+    }
+
     /// The rewrite of switching `p` at `now`, weeks.
     pub fn rewrite(&self, p: &Pane, now: i64) -> f64 {
         let live = p.last_reply.is_some_and(|t| now - t < CACHE_S);

@@ -112,7 +112,7 @@ pub fn targets(accounts: &[Quant], loads: &[Load], i: usize, m: Mover, wanted: b
     if scored.is_empty() {
         return None;
     }
-    scored.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    marspot_sort::by(&mut scored, |a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     let need = if m.class == Class::Restricted { Need::Fable } else { Need::Plain };
     Some((need, scored.into_iter().map(|(_, id)| id).collect()))
 }

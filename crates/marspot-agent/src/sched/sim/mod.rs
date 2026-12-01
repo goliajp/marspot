@@ -86,12 +86,15 @@ pub struct Config<'a> {
     pub rebinds: &'a [(i64, u64)],
     /// Today's rule decides beside the record's moves and acts on nothing.
     pub shadow: Option<&'a shadow::Shadow>,
+    /// Log v5's scenarios of the layout as it stands every half hour
+    /// (`sim.v5.eval`), for the value and v5 policies.
+    pub probe: bool,
 }
 
 impl<'a> Config<'a> {
     pub fn new(script: &'a Script, policy: Kind, world: &'a str, seed: u64) -> Config<'a> {
         let params = Params::STEADY;
-        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None }
+        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None, probe: false }
     }
 
     /// A run of world `w`: its name keys the streams, its view and its
@@ -135,6 +138,9 @@ pub struct Outcome {
     pub split: [f64; 5],
     /// The accounts sampled and run out (not part of the digest).
     pub record: engine::Record,
+    /// The demand short in each five minutes, `[Fable, other]` weeks (not
+    /// part of the digest).
+    pub short: Vec<[f64; 2]>,
 }
 
 struct Fnv(u64);
@@ -188,7 +194,7 @@ fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -
         h.eat(tag.as_bytes());
         h.eat(line.as_bytes());
     }
-    Outcome { weeks, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent, split: drv.split, record: engine::Record::default() }
+    Outcome { weeks, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent, split: drv.split, record: engine::Record::default(), short: Vec::new() }
 }
 
 /// One run of `cfg`.

@@ -6,7 +6,8 @@
 //! renewal inside the pane horizon (`v5_run::H`).  A layout (every pane on
 //! an account) is run under nine demand scenarios, each class at its
 //! low, level or high band (weights `Q` per class, so one scenario is
-//! high Fable with low other work): every pane is pinned to its account
+//! high Fable with low other work), the class's every pane and its young
+//! demand together at the fleet's whole-day band (`Spread`): every pane is pinned to its account
 //! until refused or until the account renews, then its demand is free
 //! and served as well as the fleet's remaining room allows.
 //!
@@ -38,9 +39,10 @@
 
 use super::exec::NOTICE_S;
 use super::objective::{LOW, Q, REFUSAL_STALL_S};
-use super::v5_run::{self, Bands};
+use super::v5_run;
+pub use super::v5_run::{Bands, Spread};
 use super::value::switch_measured;
-use super::{Input, MIN_GAIN, Pane};
+use super::{Input, MIN_GAIN, Pane, TIE};
 use crate::quota::{Class, EPS};
 
 /// The scenarios and their weights.
@@ -69,15 +71,40 @@ pub struct J5 {
     pub total: f64,
 }
 
-/// `J` with pane `i` of `input` on `on[i]` and `extra` where they are.
-pub fn j(input: &Input, on: &[u8], extra: &[Pane]) -> J5 {
+/// One scenario of a layout: its bands and weight, the demand over the
+/// horizon, what is served of it, how many panes are refused and what
+/// leaving costs them, weeks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Scenario {
+    pub bands: Bands,
+    pub w: f64,
+    pub demand: f64,
+    pub served: f64,
+    pub refused: usize,
+    pub exit: f64,
+}
+
+/// Each scenario of the layout with pane `i` of `input` on `on[i]` and
+/// `extra` where they are.
+pub fn each(input: &Input, sp: &Spread, on: &[u8], extra: &[Pane]) -> Vec<Scenario> {
     let all: Vec<&Pane> = input.panes.iter().chain(extra).collect();
+    scenarios()
+        .map(|(b, w)| {
+            let m = sp.at(b);
+            let panes: Vec<(u8, [f64; 2])> = all.iter().enumerate().map(|(i, p)| (on.get(i).copied().unwrap_or(p.on), v5_run::rates(p, m))).collect();
+            let o = v5_run::run(input.accounts, input.window_full, &panes, [input.young[0] * m[0], input.young[1] * m[1]], sp.resets);
+            let exit = o.refused.iter().map(|(i, at)| exit(all[*i], *at)).sum::<f64>();
+            Scenario { bands: b, w, demand: o.demand, served: o.served, refused: o.refused.len(), exit }
+        })
+        .collect()
+}
+
+/// `J` with pane `i` of `input` on `on[i]` and `extra` where they are.
+pub fn j(input: &Input, sp: &Spread, on: &[u8], extra: &[Pane]) -> J5 {
     let mut out = J5::default();
-    for (b, w) in scenarios() {
-        let panes: Vec<(u8, [f64; 2])> = all.iter().enumerate().map(|(i, p)| (on.get(i).copied().unwrap_or(p.on), v5_run::rates(p, b))).collect();
-        let o = v5_run::run(input.accounts, input.window_full, &panes, input.young);
-        out.unserved += w * (o.demand - o.served).max(0.0);
-        out.refused += w * o.refused.iter().map(|(i, at)| exit(all[*i], *at)).sum::<f64>();
+    for s in each(input, sp, on, extra) {
+        out.unserved += s.w * (s.demand - s.served).max(0.0);
+        out.refused += s.w * s.exit;
     }
     out.total = out.unserved + out.refused;
     out
@@ -125,16 +152,18 @@ impl Move {
 
 /// Each pane `movable` admits (by input order), valued against every
 /// account that takes it and has not refused it: its best move, best
-/// first; values at or below zero are kept.
-pub fn moves(input: &Input, extra: &[Pane], movable: impl Fn(usize) -> bool) -> Vec<Move> {
+/// first; values at or below zero are kept.  Targets whose values lie
+/// within `TIE` of the best are equal: the one renewing first is taken,
+/// then the lower id.
+pub fn moves(input: &Input, sp: &Spread, extra: &[Pane], movable: impl Fn(usize) -> bool) -> Vec<Move> {
     let on = layout(input);
-    let before = j(input, &on, extra);
+    let before = j(input, sp, &on, extra);
     let mut out: Vec<Move> = (0..input.panes.len())
         .filter(|i| movable(*i))
         .filter_map(|i| {
             let p = &input.panes[i];
             let switch = switch_measured(input, i);
-            (0..input.accounts.len())
+            let cands: Vec<(usize, Move)> = (0..input.accounts.len())
                 .filter(|&k| {
                     let id = input.accounts[k].q.id;
                     id != p.on && p.barred & (1u64 << (id % 64)) == 0 && takes(input, k, p.restricted)
@@ -142,13 +171,16 @@ pub fn moves(input: &Input, extra: &[Pane], movable: impl Fn(usize) -> bool) -> 
                 .map(|k| {
                     let mut to = on.clone();
                     to[i] = input.accounts[k].q.id;
-                    let after = j(input, &to, extra);
-                    Move { sid: p.sid, from: p.on, to: to[i], before, after, switch, value: before.total - after.total - switch }
+                    let after = j(input, sp, &to, extra);
+                    (k, Move { sid: p.sid, from: p.on, to: to[i], before, after, switch, value: before.total - after.total - switch })
                 })
-                .max_by(|a, b| a.value.total_cmp(&b.value).then(b.to.cmp(&a.to)))
+                .collect();
+            let best = cands.iter().map(|c| c.1.value).fold(f64::NEG_INFINITY, f64::max);
+            let t = |k: usize| input.accounts[k].q.t;
+            cands.into_iter().filter(|c| c.1.value >= best - TIE).min_by(|a, b| t(a.0).total_cmp(&t(b.0)).then(a.1.to.cmp(&b.1.to))).map(|c| c.1)
         })
         .collect();
-    out.sort_by(|a, b| b.value.total_cmp(&a.value).then(a.sid.cmp(&b.sid)));
+    marspot_sort::by(&mut out, |a, b| b.value.total_cmp(&a.value).then(a.sid.cmp(&b.sid)));
     out
 }
 

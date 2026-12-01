@@ -18,7 +18,9 @@ impl Waits {
         let Ok(Value::Obj(kv)) = json::parse(text) else {
             return Waits::default();
         };
-        Waits(kv.into_iter().filter_map(|(email, until)| Some((email, until.i64()?))).collect())
+        let mut waits = BTreeMap::new();
+        waits.extend(kv.into_iter().filter_map(|(email, until)| Some((email, until.i64()?))));
+        Waits(waits)
     }
 
     /// The waits kept in `path`; none when it is missing or unreadable.

@@ -154,3 +154,33 @@ fn forecast_rebuild_equals_incremental() {
     assert_eq!(build(&inc, now, &live), build(&once, now, &live));
     assert!(build(&inc, now, &live).pane_band[1].pairs > 100);
 }
+
+/// The fleet's day ratios: a day held at its speed reads 1, a day at
+/// twice the day before it reads 2, an unknown hour breaks both days
+/// around it; with a week of hours the day band is the measured one.
+#[test]
+fn forecast_fleet_day_ratios() {
+    let mut f = Facts::default();
+    hours(&mut f, T0, 72, |k| [0.0, if k < 48 { 0.03 } else { 0.06 }]);
+    let r = level::fleet_day_ratios(&f);
+    assert_eq!(r[1].len(), 25, "every whole hour with a known day before and after");
+    assert!((r[1][0] - 1.0).abs() < 1e-12 && (r[1][24] - 2.0).abs() < 1e-12, "{:?}", r[1]);
+    assert!(r[0].is_empty(), "no Fable use, no ratio");
+    let mut rows: Vec<HourRow> = f.hours.iter().map(|(k, v)| (*k, *v)).collect();
+    rows[40].1 = None;
+    f.set_hours(rows);
+    assert!(level::fleet_day_ratios(&f)[1].is_empty(), "every origin's two days hold hour 40");
+    // after a near-empty first day the next day's ratio is no ratio
+    let mut f = Facts::default();
+    hours(&mut f, T0, 96, |k| [0.0, if k < 24 { 0.001 } else { 0.03 }]);
+    let r = level::fleet_day_ratios(&f)[1].clone();
+    assert_eq!(r.len(), 49 - 6, "the six origins whose day before is mostly the empty day");
+    assert!(r.iter().all(|x| *x < 10.0), "{r:?}");
+    let mut f = Facts::default();
+    hours(&mut f, T0, 8 * 24, |k| [0.01, if (k / 24) % 2 == 0 { 0.03 } else { 0.04 }]);
+    let fc = build(&f, T0 + 8 * 24 * HOUR, &[]);
+    let (fable, plain) = (fc.fleet[0].day_band, fc.fleet[1].day_band);
+    assert_eq!(fable.from, BandFrom::Measured);
+    assert!((fable.lo - 1.0).abs() < 1e-12 && (fable.hi - 1.0).abs() < 1e-12, "{fable:?}");
+    assert!(plain.lo < 1.0 && plain.hi > 1.0 && plain.hi <= 4.0 / 3.0 + 1e-9, "{plain:?}");
+}

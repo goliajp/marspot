@@ -222,7 +222,7 @@ mod tests {
         assert!(f.unasked().is_empty(), "both asked in that pass");
         // a pass that asks about no pane closes every answer
         let mut gone = f.unasked();
-        gone.sort_by_key(|g| g.0);
+        marspot_sort::by_key(&mut gone, |g| g.0);
         assert_eq!(gone, [(1, 3, Class::Plain), (2, 3, Class::Plain)]);
         assert!(f.unasked().is_empty());
     }

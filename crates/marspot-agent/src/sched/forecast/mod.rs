@@ -44,6 +44,9 @@ pub struct Fleet {
     pub level: Option<f64>,
     /// Measured on the fleet's own six-hour actuals.
     pub band: Band,
+    /// Measured on the fleet's own 24-hour actuals: how far a whole day
+    /// of the class strays from the day before it.
+    pub day_band: Band,
     /// The highest six-hour bucket of the last seven days.
     pub a_hi: Option<f64>,
     /// Every whole six-hour bucket of the last seven days, oldest first.
@@ -85,9 +88,11 @@ fn default_band(class: usize) -> (f64, f64) {
 pub fn build(f: &Facts, now: i64, live: &[u64]) -> Forecast {
     let known_hours = f.hours.values().filter(|h| h.is_some()).count() as i64;
     let mut fleet_r = level::fleet_ratios(f);
+    let mut day_r = level::fleet_day_ratios(f);
     let fleet = [0, 1].map(|c| Fleet {
         level: level::fleet_level(f, c, now),
         band: band::measure(&mut fleet_r[c], default_band(c), known_hours >= MEASURED_AFTER_H),
+        day_band: band::measure(&mut day_r[c], default_band(c), known_hours >= MEASURED_AFTER_H),
         a_hi: level::a_hi(f, c, now),
         buckets: level::buckets(f, c, now),
         time_of_day: level::time_of_day(f, c),

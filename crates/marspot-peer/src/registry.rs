@@ -283,7 +283,7 @@ pub fn read_all(dir: &Path) -> Vec<Entry> {
         }
         out.extend(read_entry(&ent.path(), pid));
     }
-    out.sort_by_key(|e| e.pid);
+    marspot_sort::by_key(&mut out, |e| e.pid);
     out
 }
 

@@ -185,7 +185,7 @@ pub(super) fn day(seed: u64, start: i64) -> String {
         t += TICK;
     }
     // stable: the rows of one second keep the order they were made in
-    rows.sort_by_key(|(at, _)| *at);
+    marspot_sort::by_key(&mut rows, |(at, _)| *at);
     let mut out = String::from("# at\tkind\tfields: acct id week fable week_renews fable_renews open measured_at | pane sid acct class | end sid | use sid class pts | turn sid state\n");
     for (at, line) in rows {
         out.push_str(&format!("{at}\t{line}\n"));

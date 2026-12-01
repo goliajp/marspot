@@ -5,9 +5,13 @@
 //! line with every number is logged for each pane whose target or answer
 //! changed (`sched.v5`) and for each helper class whose account changed
 //! (`sched.v5.place`).  Off by default; nothing here moves or places.
+//! Each pass logs what it took (`sched.v5.pass`); a layout past
+//! `PAIRS_CAP` pane-account pairs is skipped and said so.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
+use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level2::v5;
 use marspot_agent::sched::level2::{Input, Pane};
 use crate::plugins::allocation::RHO0;
@@ -16,6 +20,9 @@ use crate::plugins::allocation::RHO0;
 const EVERY_S: i64 = 60;
 /// Panes whose last answer is kept at most.
 const SAID_CAP: usize = 256;
+/// Pane-account pairs a pass values at most: each pair is nine maximum
+/// flows, and a pass runs on the pane plan's worker.
+const PAIRS_CAP: usize = 256;
 
 /// Whether the settings turn the shadow on.
 pub(super) fn on(s: &marspot::settings::SchedSettings) -> bool {
@@ -53,13 +60,19 @@ fn helper(restricted: bool) -> Pane {
 }
 
 impl Shadow {
-    pub(super) fn scan(&mut self, input: &Input, now: i64) -> Vec<(&'static str, String)> {
+    pub(super) fn scan(&mut self, input: &Input, forecast: Option<&Forecast>, now: i64) -> Vec<(&'static str, String)> {
         if self.at.is_some_and(|at| now - at < EVERY_S) || input.panes.is_empty() {
             return Vec::new();
         }
         self.at = Some(now);
+        let pairs = input.panes.len() * input.accounts.len();
+        if pairs > PAIRS_CAP {
+            return vec![("sched.v5.pass", format!("skipped pairs={pairs} cap={PAIRS_CAP}"))];
+        }
+        let t0 = Instant::now();
+        let sp = v5::Spread::of(forecast);
         let mut log = Vec::new();
-        let moves = v5::moves(input, &[], |_| true);
+        let moves = v5::moves(input, &sp, &[], |_| true);
         self.said.retain(|sid, _| moves.iter().any(|m| m.sid == *sid));
         for m in &moves {
             let decision = format!("{}|{}", m.to, m.worth());
@@ -69,15 +82,18 @@ impl Shadow {
             }
         }
         for (k, restricted) in [(0, true), (1, false)] {
-            let x = v5::place(input, &[], &helper(restricted), |_| true);
+            let x = v5::place(input, &sp, &[], &helper(restricted), |_| true);
             let to = x.map(|x| input.accounts[x.j].q.id);
             if to != self.placed[k] {
                 self.placed[k] = to;
                 let class = if restricted { "fable" } else { "plain" };
-                let what = x.map_or("to=-".to_string(), |x| format!("to=P{} rise={:.5} price={:.3}", input.accounts[x.j].q.id, x.rise, x.price));
+                let price = |x: &v5::Placed| x.price.map_or("-".to_string(), |p| format!("{p:.3}"));
+                let what = x.map_or("to=-".to_string(), |x| format!("to=P{} rise={:.5} price={}", input.accounts[x.j].q.id, x.rise, price(&x)));
                 log.push(("sched.v5.place", format!("helper={class} {what}")));
             }
         }
+        let ms = t0.elapsed().as_secs_f64() * 1e3;
+        log.push(("sched.v5.pass", format!("pairs={pairs} ms={ms:.1} spread={:.2},{:.2}/{:.2},{:.2}", sp.lo[0], sp.hi[0], sp.lo[1], sp.hi[1])));
         log
     }
 }
@@ -105,11 +121,12 @@ mod tests {
         p.push(Pane { sid: 9, on: 1, ..helper(false) });
         let input = Input { accounts: &a, panes: &p, young: [0.0; 2], window_full: 0.5, pi: 0.5, fleet_left: 8, notices_left: 4, stale_feed: false, limits: Limits::STEADY };
         let mut sh = Shadow::default();
-        let log = sh.scan(&input, 1000);
+        let log = sh.scan(&input, None, 1000);
         assert!(log.iter().any(|(k, l)| *k == "sched.v5" && l.starts_with("sid=9 P1 → P2")), "{log:?}");
         assert!(log.iter().any(|(k, l)| *k == "sched.v5.place" && l.starts_with("helper=plain to=P2")), "{log:?}");
         // within the minute nothing is worked out; after it, nothing changed
-        assert!(sh.scan(&input, 1030).is_empty());
-        assert!(sh.scan(&input, 1100).is_empty());
+        assert!(sh.scan(&input, None, 1030).is_empty());
+        let again = sh.scan(&input, None, 1100);
+        assert!(again.iter().all(|(k, _)| *k == "sched.v5.pass"), "{again:?}");
     }
 }

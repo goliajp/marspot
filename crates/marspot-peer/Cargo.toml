@@ -22,6 +22,9 @@ marspot-json = { path = "../marspot-json" }
 # `AgentKind`, defined once for every layer.  Zero GUI; without default
 # features it adds no dependency beyond in-tree crates.
 marspot-term = { path = "../marspot-term", default-features = false }
+# our own stable sort that is instantiated once instead of once per
+# comparison closure; std-only.
+marspot-sort = { path = "../marspot-sort" }
 
 [lints]
 workspace = true
