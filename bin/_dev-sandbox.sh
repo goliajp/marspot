@@ -25,6 +25,9 @@
 ROOT="${ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 
 export MARSPOT_STATE_DIR="${MARSPOT_STATE_DIR:-/tmp/marspot-dev}"
+# the accounts directory every marspot process shares (leases, usage
+# readings): a sandbox keeps its own, inside its state dir
+export MARSPOT_ACCOUNTS_DIR="${MARSPOT_ACCOUNTS_DIR:-$MARSPOT_STATE_DIR/accounts}"
 
 # A sandbox runs under the developer's own HOME, so anything the app
 # writes outside its state dir lands in the developer's real

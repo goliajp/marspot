@@ -1,0 +1,32 @@
+[package]
+name = "marspot-accounts"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# The accounts directory every marspot process on the machine shares:
+# leases on agent accounts taken under one lock, the usage readings one
+# process polls for all, the facts of placements and refusals, and the
+# permission cap each host is given.  Files and locks only, no process
+# in the middle: whichever processes are running agree through them.
+# Beyond std it depends only on in-tree crates.
+
+[dependencies]
+# flock and the process start time a lease's liveness is judged by,
+# bound by hand.  In-tree, ours, zero deps.
+marspot-sys = { path = "../marspot-sys" }
+# the reader and writer of the lease and readings files.  In-tree,
+# ours, zero deps.
+marspot-json = { path = "../marspot-json" }
+# the placement a pick is computed by, as pure code.  In-tree, ours.
+marspot-agent = { path = "../marspot-agent" }
+# our own stable sort, instantiated once; std-only.
+marspot-sort = { path = "../marspot-sort" }
+
+[dev-dependencies]
+# the start-time string peerbus compares, to check ours is the same
+marspot-peer = { path = "../marspot-peer" }
+
+[lints]
+workspace = true
