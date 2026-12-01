@@ -39,6 +39,7 @@ use crate::plugins::claudecode::with_helpers::{account_changed, AccountChanged, 
 use crate::plugins::claudecode::rooms::unix_now;
 use crate::plugins::claudecode::seen::Seen;
 use crate::plugins::{handoff, LogLevel, PluginHost};
+use marspot_agent::switch::rules::Row;
 
 const REFUSED_FILE: &str = "refused.tsv";
 const HEADS_UP_FILE: &str = "heads_up.tsv";
@@ -149,7 +150,8 @@ impl KimiPlugin {
             let Some(failure) = pane.facts.as_ref().and_then(|f| f.failure.as_ref()).filter(|f| quota::is_quota(f)) else { continue };
             let account = pane.profile.unwrap_or(0);
             let window = accounts::refused_window(self.balance.usage.as_ref(), account, now);
-            let refusal = Refusal { at: failure.at, model: String::new(), logged_out: false, window };
+            let logged_out = accounts::logged_out(self.balance.usage.as_ref(), account);
+            let refusal = Refusal { at: failure.at, model: String::new(), logged_out, window };
             if self.balance.refused.note(account, &refusal) {
                 host.log(LogLevel::Info, "quota.refused", &format!("sid={sid}: account {account} refused a turn at {}", failure.at));
                 news = true;
@@ -217,6 +219,12 @@ impl KimiPlugin {
         let feed_at = b.usage.as_ref().map_or(0, |u| u.generated_at);
         let refusal = failed || accounts::refused(b.usage.as_ref(), &b.refused, current, now);
         let decision = if helper { helper_pick::helper_move(helper_pick::Pool::Kimi, feed_at, decision, &rooms, current, None) } else { must_move_to(mode, decision, core, current, refusal) };
+        if let Move::To(n) = decision
+            && !self.may_go(host, sid, Row::D1, (current, n))
+        {
+            return;
+        }
+        let tally = self.balance.tallies.get_mut(&sid).expect("entered above");
         match decision {
             Move::Hold(why) => {
                 if tally.hold_said != Some(why) {
@@ -231,7 +239,7 @@ impl KimiPlugin {
                 let why = if failed { "the account's quota is used up" } else { "the usage feed shows a window spent" };
                 host.log(LogLevel::Info, "quota.move", &format!("sid={sid}: account {current} is out ({why}); moving to profile {n}"));
                 self.note_moved(now, current, core.filter(|d| d.to == n && mode == AgentAllocation::Live));
-                self.hand_off(host, sid, pane, handoff::Agent::Kimi, n);
+                let _ = self.hand_off(host, sid, pane, handoff::Agent::Kimi, n);
                 if helper {
                     account_changed(AccountChanged { sid, agent: "kimi", from: current, to: n, at: now });
                 }
@@ -263,9 +271,12 @@ impl KimiPlugin {
     /// Live: a resting pane the allocation plans elsewhere is handed to
     /// a new session there.
     fn move_resting(&mut self, host: &dyn PluginHost, pane: &PaneKimi, now: i64, current: u8, d: &Decision) {
+        if !self.may_go(host, d.sid, Row::D2, (current, d.to)) {
+            return;
+        }
         host.log(LogLevel::Info, "kimi.alloc.moving", &format!("sid={}: resting on account {current}; moving to profile {} ({})", d.sid, d.to, d.why.word()));
         self.note_moved(now, current, Some(d));
-        self.hand_off(host, d.sid, pane, handoff::Agent::Kimi, d.to);
+        let _ = self.hand_off(host, d.sid, pane, handoff::Agent::Kimi, d.to);
     }
 
     fn note_moved(&mut self, now: i64, from: u8, d: Option<&Decision>) {

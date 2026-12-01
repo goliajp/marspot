@@ -15,7 +15,7 @@ mod count;
 pub(crate) mod holds;
 pub(crate) mod login;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod l3_tests;
 

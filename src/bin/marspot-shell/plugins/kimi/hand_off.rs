@@ -17,14 +17,15 @@ impl KimiPlugin {
     /// Only with the session in hand.  A kimi that was never given a
     /// prompt has no conversation to carry, and stopping it to start
     /// another with an empty handoff would not be what the row said.
-    pub(super) fn hand_off(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneKimi, to: handoff::Agent, n: u8) {
+    /// Whether the hand-off was put in the pane's queue.
+    pub(super) fn hand_off(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneKimi, to: handoff::Agent, n: u8) -> bool {
         let Some(session) = pane.session.clone() else {
             host.log(LogLevel::Warn, "handoff.no_session", &format!("pane {sid}: kimi has no session yet"));
-            return;
+            return false;
         };
         let Some((_, dir)) = handoff::profiles(to).into_iter().find(|(p, _)| *p == n) else {
             host.log(LogLevel::Warn, "handoff.profile_gone", &format!("{} profile {n} no longer exists", to.key()));
-            return;
+            return false;
         };
         let leaving = handoff::Leaving {
             agent: handoff::Agent::Kimi,
@@ -42,10 +43,12 @@ impl KimiPlugin {
         let alias = pane.facts.as_ref().and_then(|f| f.alias.clone()).filter(|a| a != super::ENV_ALIAS);
         let Some(op) = super::pane::with_model(alias, || handoff::switch_op(sid, leaving, to, n, dir)) else {
             host.log(LogLevel::Warn, "handoff.no_command", &format!("pane {sid}: cannot build the {} line", to.key()));
-            return;
+            return false;
         };
         if let Err(e) = host.submit_pty_op(sid, op) {
             host.log(LogLevel::Warn, "handoff.submit_failed", &format!("pane {sid}: {e}"));
+            return false;
         }
+        true
     }
 }

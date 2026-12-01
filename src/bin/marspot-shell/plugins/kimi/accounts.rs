@@ -47,6 +47,22 @@ fn resets(usage: Option<&CcUsage>, n: u8) -> Resets {
         .unwrap_or_default()
 }
 
+/// When account `n`'s week ends, as the feed reads it.
+pub(super) fn week_renews(usage: Option<&CcUsage>, n: u8) -> Option<i64> {
+    row(usage, n)?.reset_7d
+}
+
+/// The feed says account `n` is signed out.
+pub(super) fn logged_out(usage: Option<&CcUsage>, n: u8) -> bool {
+    row(usage, n).is_some_and(|a| a.login.logged_in == Some(false))
+}
+
+/// Account `n`'s login needs a person at `now` (lapsed or about to).
+pub(super) fn login_lapsed(usage: Option<&CcUsage>, n: u8, now: i64) -> bool {
+    let agent = marspot::cc_usage::login::LoginAgent::Kimi;
+    row(usage, n).is_some_and(|a| marspot::cc_usage::login::judge(agent, &a.login, now).is_some())
+}
+
 /// A pane met a refusal on account `n` whose window has not renewed.
 pub(super) fn refused(usage: Option<&CcUsage>, seen: &Seen, n: u8, now: i64) -> bool {
     seen.shut(n, &resets(usage, n), now)

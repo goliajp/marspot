@@ -26,6 +26,7 @@ use super::{GeminiPlugin, is_gemini, session_by_id};
 use crate::observe::{Observation, Session};
 use crate::plugins::claudecode::with_helpers::HelperRoles;
 use crate::plugins::pidtree::ProcId;
+use crate::plugins::switch_guard::Gate;
 use crate::plugins::{LogLevel, PluginHost, handoff};
 use marspot::shell_proto::BusyWhy;
 
@@ -239,6 +240,13 @@ impl GeminiPlugin {
                 if self.alloc.moved_at.contains_key(&m.sid) || !self.still_clear(m.sid, written.get(&m.sid).copied().flatten(), now) {
                     continue;
                 }
+                let gate = match self.permit(host, m.sid, m.from) {
+                    Some(permit) => self.guard.count(host, m.sid, &permit, (m.from, m.to), true),
+                    None => Gate::Off,
+                };
+                if gate != Gate::Go {
+                    continue;
+                }
                 if self.make_move(host, &m, &homes) {
                     self.alloc.moved_at.insert(m.sid, Instant::now());
                     if let Some(core) = self.alloc.core.as_mut() {
@@ -287,7 +295,9 @@ pub(super) fn switch_card(pane: &super::pane::PaneGemini, to: u8, why: marspot::
     use crate::plugins::pty_op::card::{Card, SwitchSteps};
     let from = pane.profile.map_or_else(|| "default".to_string(), |n| format!("P{n}"));
     let at = SwitchSteps { quit: "hold_settle", start: "resume", resume: "await_process" };
-    Card::switch("gemini", pane.model.as_deref(), pane.cwd.as_deref(), (why, &from, &format!("P{to}")), session, at, why != marspot::shell_proto::BusyWhy::AccountAsked)
+    // no move of a gemini pane tells the session first
+    Card::switch("gemini", pane.model.as_deref(), pane.cwd.as_deref(), (why, &from, &format!("P{to}")), session, at, false)
+
 }
 
 #[cfg(test)]

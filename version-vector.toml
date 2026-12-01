@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1216"  # codex moves follow the switch rules: B1-B3 judged and counted down, a menu switch is a pick, a start by hand holds its pane
+shell   = "0.7.1217"  # gemini and kimi moves follow the switch rules: C1, D1, D2 judged and counted down, starts by hand and menu switches hold their panes
 core    = "0.12.909"  # the strings say when a cancel came after the move had started
 session = "0.11.526"  # the shell and core speak countdown frames

@@ -35,6 +35,7 @@ mod quota;
 pub(in crate::plugins) mod screen;
 mod session;
 mod session_files;
+mod switch_rules;
 mod see;
 mod cold;
 
@@ -137,6 +138,9 @@ pub struct GeminiPlugin {
     looked: bool,
     alloc: alloc_wire::AllocPass,
     cold: crate::plugins::cold_resume::Cold,
+    /// The gemini processes seen in front of panes, for starts by hand.
+    launched: crate::plugins::launches::Seen,
+    guard: crate::plugins::switch_guard::Guard,
 }
 
 const COLD: crate::plugins::cold_resume::Kind = crate::plugins::cold_resume::Kind {
@@ -158,6 +162,8 @@ impl GeminiPlugin {
             looked: false,
             alloc: alloc_wire::AllocPass::default(),
             cold: crate::plugins::cold_resume::Cold::new(COLD),
+            launched: Default::default(),
+            guard: crate::plugins::switch_guard::Guard::new("gemini"),
         }
     }
 }
@@ -181,6 +187,7 @@ impl Plugin for GeminiPlugin {
 
     fn init(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
         self.cold.load(host);
+        self.guard.load(host, alloc::events_dir(&marspot::paths::state_root()));
         self.initialised = true;
         Ok(())
     }
@@ -254,8 +261,9 @@ impl Plugin for GeminiPlugin {
         let Some(op) = profile_switch_op(&pane, profile, &dir, session, &home).map(|op| op.card(alloc_wire::switch_card(&pane, profile, marspot::shell_proto::BusyWhy::AccountAsked, session))) else {
             return warn("cycle.no_command", "the resume line cannot be built");
         };
-        if let Err(e) = host.submit_pty_op(shelld_session_id, op) {
-            host.log(LogLevel::Warn, "cycle.submit_failed", &format!("pane {shelld_session_id}: {e}"));
+        match host.submit_pty_op(shelld_session_id, op) {
+            Ok(()) => self.guard.picked(host, shelld_session_id, profile),
+            Err(e) => host.log(LogLevel::Warn, "cycle.submit_failed", &format!("pane {shelld_session_id}: {e}")),
         }
     }
 
@@ -278,6 +286,7 @@ impl Plugin for GeminiPlugin {
         // The observer's view, up to its interval old; this runs on the
         // main thread, which must not walk the process table.
         let obs = crate::observe::shared().latest();
+        self.rules_inbox(host);
         crate::plugins::handoff::launch_flags::note(&obs, crate::plugins::handoff::Agent::Gemini, |s| agent_in(s).map(|(p, _)| p));
         self.env.prune(&obs);
         let Some(user_home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
@@ -323,6 +332,7 @@ impl Plugin for GeminiPlugin {
             }
             let profile = profile_of(&s.root);
             let refused = facts.as_ref().and_then(|f| f.said.as_ref()).and_then(|x| x.refused.as_ref());
+            let refused_at = refused.map(|r| r.at);
             gather.push(s.sid, s.gemini, s.worker, refused, self.sessions.written(s.gemini));
             // What the process started with holds until its session file
             // says otherwise, so it is used alone only while a file is
@@ -349,10 +359,13 @@ impl Plugin for GeminiPlugin {
                     model: carried,
                 },
             );
+            let saw = switch_rules::Saw { sid: s.sid, gemini: s.gemini, profile, root: &s.root, written: self.sessions.written(s.gemini), refused_at };
+            self.rules_saw(host, obs.session(s.sid), saw);
         }
         peer::publish(peers);
         self.cold_tick(host, &obs);
         self.allocate(host, mode, gather.seen, crate::plugins::claudecode::rooms::unix_now());
+        self.rules_end(host, |sid| obs.sessions.iter().any(|s| s.entry.id == sid));
         // gemini left these panes: clear the badge this plugin set, and
         // only that one — another plugin may own the pane now.
         let gone: Vec<u64> = self.last_badge.keys().copied().filter(|sid| !self.panes.contains_key(sid)).collect();
