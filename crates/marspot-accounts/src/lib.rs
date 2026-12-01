@@ -30,6 +30,7 @@ pub mod hosts;
 pub mod lease;
 mod live;
 mod lock;
+pub mod pick;
 pub mod scene;
 pub mod usage;
 
@@ -39,6 +40,7 @@ pub use hosts::{Class, cap_for};
 pub use lease::{Holder, Lease};
 pub use live::{alive, lstart};
 pub use lock::FileLock;
+pub use pick::{Choice, Spec, pick_account, pick_locked, placed_of, release, replace};
 pub use scene::{AccountReading, WindowReading};
 
 /// The agents whose accounts are chosen by their usage.

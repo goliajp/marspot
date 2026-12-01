@@ -45,16 +45,26 @@ impl AccountReading {
     }
 }
 
-/// The window of `model`'s own, as the readings name it.
-pub fn model_window(model: &str) -> String {
-    format!("model:{}", model.to_ascii_lowercase())
+/// Whether window `name` is `model`'s own: `model:<label>` where the
+/// model, lowercased and without a leading `claude-`, is the label or
+/// starts with it and a dash (`fable-5-2` has the window `model:fable`).
+pub fn is_model_window(name: &str, model: &str) -> bool {
+    let Some(label) = name.strip_prefix("model:").filter(|l| !l.is_empty()) else { return false };
+    let m = model.to_ascii_lowercase();
+    let m = m.strip_prefix("claude-").unwrap_or(&m);
+    m == label || m.strip_prefix(label).is_some_and(|rest| rest.starts_with('-'))
+}
+
+/// `model`'s own window on account `a`.
+pub fn model_window<'a>(a: &'a AccountUsage, model: &str) -> Option<&'a WindowReading> {
+    a.windows.iter().find(|w| is_model_window(&w.name, model))
 }
 
 /// The class a session on `model` takes: restricted where some account
 /// lists a window of that model's own.
 pub fn class_of(r: &Readings, model: Option<&str>) -> ModelClass {
-    let Some(m) = model.map(model_window) else { return ModelClass::Plain };
-    if r.accounts.iter().any(|a| a.window(&m).is_some()) { ModelClass::Restricted } else { ModelClass::Plain }
+    let Some(m) = model else { return ModelClass::Plain };
+    if r.accounts.iter().any(|a| model_window(a, m).is_some()) { ModelClass::Restricted } else { ModelClass::Plain }
 }
 
 /// How much of a week the model's own window is worth: Fable's is half
@@ -72,7 +82,7 @@ pub fn quant(agent: Agent, a: &AccountUsage, model: Option<&str>, now: i64) -> Q
     let week = a.window("week");
     let r = (1.0 - week.map_or(0.0, |w| w.used)).max(0.0);
     let t = hours(week.and_then(|w| w.resets_at), now);
-    let own = model.map(model_window).and_then(|m| a.window(&m).cloned());
+    let own = model.and_then(|m| model_window(a, m));
     let (f, tf) = match &own {
         Some(w) => (kappa(agent).unwrap_or(1.0) * (1.0 - w.used).max(0.0), hours(w.resets_at, now)),
         None => (r, t),
@@ -87,9 +97,12 @@ fn at(secs: i64) -> SystemTime {
 
 /// When `a` takes `model` again, where a full window shuts it.
 fn recovers(a: &AccountUsage, model: Option<&str>) -> Option<i64> {
-    let mut names = vec!["week".to_string(), "five_hour".to_string()];
-    names.extend(model.map(model_window));
-    names.iter().filter_map(|n| a.window(n)).filter(|w| w.used >= 1.0).filter_map(|w| w.resets_at).max()
+    a.windows.iter().filter(|w| counts_for(w, model)).filter(|w| w.used >= 1.0).filter_map(|w| w.resets_at).max()
+}
+
+/// Whether window `w` bears on a session of `model`.
+fn counts_for(w: &WindowReading, model: Option<&str>) -> bool {
+    ["week", "five_hour"].contains(&w.name.as_str()) || model.is_some_and(|m| is_model_window(&w.name, m))
 }
 
 /// Every account of `r` as a caller is told of it, with the holders of
@@ -105,7 +118,7 @@ pub fn readings_of(r: &Readings, leases: &[Lease], model: Option<&str>, now: i64
                     held_by.push(w);
                 }
             }
-            let mine = |w: &&WindowReading| ["week", "five_hour"].contains(&w.name.as_str()) || model.is_some_and(|m| w.name == model_window(m));
+            let mine = |w: &&WindowReading| counts_for(w, model);
             AccountReading {
                 agent: r.agent,
                 profile: a.profile,
@@ -118,4 +131,21 @@ pub fn readings_of(r: &Readings, leases: &[Lease], model: Option<&str>, now: i64
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_model_window;
+
+    #[test]
+    fn a_model_finds_its_window_by_label() {
+        assert!(is_model_window("model:fable", "claude-fable-5-2"));
+        assert!(is_model_window("model:fable", "FABLE"));
+        assert!(is_model_window("model:fable-5-2", "fable-5-2"));
+        assert!(is_model_window("model:spark", "spark"));
+        assert!(!is_model_window("model:fable", "fabled"));
+        assert!(!is_model_window("model:", "fable"));
+        assert!(!is_model_window("week", "week"));
+        assert!(!is_model_window("model:opus", "fable"));
+    }
 }
