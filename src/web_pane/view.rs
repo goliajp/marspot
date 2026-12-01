@@ -59,6 +59,9 @@ pub(super) struct View {
     hidden_at: Option<Instant>,
     /// When the oldest wheel movement not yet drawn came
     scroll_since: Option<Instant>,
+    /// Since then: draws over the caps skipped, and passes that found no
+    /// texture free
+    scroll_waits: [u32; 2],
 }
 
 impl View {
@@ -72,7 +75,7 @@ impl View {
         comp.limits = limits(MAX_COVER);
         let (targets, published, on, frame, dirty, has_list, shown) = (Vec::new(), None, [0; MAX_TARGETS], 0, false, false, true);
         let scroll = Scroll::new(scale);
-        Ok(View { comp, targets, size, published, on, frame, scroll, dirty, has_list, shown, retry: None, hidden_at: None, scroll_since: None })
+        Ok(View { comp, targets, size, published, on, frame, scroll, dirty, has_list, shown, retry: None, hidden_at: None, scroll_since: None, scroll_waits: [0; 2] })
     }
 
     /// Draw from `live`'s atlases from now on; until a list of it is
@@ -167,9 +170,11 @@ impl View {
             _ => return Ok(self.free(drawn)),
         };
         let (w, h) = self.size;
+        let t = Instant::now();
         while self.targets.len() < want {
             self.targets.push(gpu::target(device, w, h).map_err(|e| failed("no page texture", e))?);
         }
+        crate::lx_info!("web_pane.textures", "page textures made", count = want, w = w, h = h, us = t.elapsed().as_micros() as u64);
         Ok(self.free(drawn))
     }
 
@@ -179,10 +184,14 @@ impl View {
         if !self.dirty || !self.has_list || !self.shown || self.retry.is_some() {
             return Ok(());
         }
-        let Some(k) = self.take_target(device, shared.drawn())? else { return Ok(()) };
+        let Some(k) = self.take_target(device, shared.drawn())? else {
+            self.scroll_waits[1] += u32::from(self.scroll_since.is_some());
+            return Ok(());
+        };
         let target = self.targets[k].clone();
         let (x, y) = self.scroll.view();
         let rect = Rect { scroll_x: x, scroll_y: y, width: self.size.0, height: self.size.1 };
+        let began = Instant::now();
         // SAFETY: a live render target of the compositor's device, BGRA8, the view's size
         let stats = match unsafe { self.comp.draw(rect, target.raw()) } {
             Ok(s) => s,
@@ -190,6 +199,7 @@ impl View {
             Err(e) => return Err(failed("drawing the page", e)),
         };
         if stats.skipped {
+            self.scroll_waits[0] += u32::from(self.scroll_since.is_some());
             self.retry = Some(Instant::now() + SKIP_RETRY);
             return Ok(());
         }
@@ -201,7 +211,10 @@ impl View {
         if let Some(at) = self.scroll_since.take()
             && super::dev_url().is_some()
         {
-            crate::lx_info!("web_pane.scroll", "a scroll was drawn", session = session, latency_us = at.elapsed().as_micros() as u64);
+            crate::lx_info!("web_pane.scroll", "a scroll was drawn", session = session, latency_us = at.elapsed().as_micros() as u64,
+                draw_us = began.elapsed().as_micros() as u64, textures = self.targets.len(),
+                skips = self.scroll_waits[0], no_free = self.scroll_waits[1]);
+            self.scroll_waits = [0; 2];
         }
         Ok(())
     }
