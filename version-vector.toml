@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1185"  # zombie records sort through marspot-sort
-core    = "0.12.899"  # process panel sorts through marspot-sort
+shell   = "0.7.1186"  # scheduler, usage and peer code sort and build maps without per-type sort copies
+core    = "0.12.900"  # account addresses read into a map without a sort copy
 session = "0.11.525"  # settings read sched.value_moves

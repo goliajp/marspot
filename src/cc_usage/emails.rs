@@ -29,7 +29,9 @@ pub fn read(path: &Path) -> BTreeMap<String, String> {
     let Ok(Value::Obj(kv)) = json::parse(&std::fs::read_to_string(path).unwrap_or_default()) else {
         return BTreeMap::new();
     };
-    kv.into_iter().filter_map(|(name, email)| Some((name, email.str()?.to_string()))).collect()
+    let mut names = BTreeMap::new();
+    names.extend(kv.into_iter().filter_map(|(name, email)| Some((name, email.str()?.to_string()))));
+    names
 }
 
 /// Give each row without an address the one the file beside `feed` has

@@ -117,7 +117,7 @@ fn fleet(input: &Input) -> Fleet {
         let w: Vec<f64> = [Some(0.0), renews(q.t), Some(H1)].into_iter().flatten().collect();
         let tf = if q.tf > 0.0 { q.tf } else { q.t };
         let mut fc: Vec<f64> = [Some(0.0), renews(tf), renews(q.t), Some(H1)].into_iter().flatten().collect();
-        fc.sort_by(f64::total_cmp);
+        marspot_sort::by(&mut fc, f64::total_cmp);
         fc.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
         let open = if q.open { 1.0 } else { 0.0 };
         let we = epochs(&w, |k| open * if k == 0 { q.r } else { 1.0 });
@@ -129,7 +129,7 @@ fn fleet(input: &Input) -> Fleet {
         week.push(we);
         fable.push(fe);
     }
-    cuts.sort_by(f64::total_cmp);
+    marspot_sort::by(&mut cuts, f64::total_cmp);
     cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
     let mut demand = input.young;
     for p in input.panes {

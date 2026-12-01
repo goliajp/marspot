@@ -234,7 +234,7 @@ pub fn best_by(input: &Input, flagged: &[(usize, Need, Vec<u8>)], costs: Costs) 
                 .max_by(|a, b| a.value.total_cmp(&b.value).then(b.to.cmp(&a.to)))
         })
         .collect();
-    out.sort_by(|a, b| b.value.total_cmp(&a.value).then(a.sid.cmp(&b.sid)));
+    marspot_sort::by(&mut out, |a, b| b.value.total_cmp(&a.value).then(a.sid.cmp(&b.sid)));
     out
 }
 

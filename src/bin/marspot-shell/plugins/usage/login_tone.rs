@@ -64,7 +64,11 @@ impl Told {
     pub(super) fn load(path: PathBuf) -> Told {
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let told = json::parse(&text).ok().and_then(|v| match v {
-            Value::Obj(pairs) => Some(pairs.into_iter().filter_map(|(k, v)| Some((k, u8::try_from(v.i64()?).ok()?))).collect()),
+            Value::Obj(pairs) => {
+                let mut told = BTreeMap::new();
+                told.extend(pairs.into_iter().filter_map(|(k, v)| Some((k, u8::try_from(v.i64()?).ok()?))));
+                Some(told)
+            }
             _ => None,
         });
         Told { path, told: told.unwrap_or_default() }

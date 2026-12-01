@@ -148,7 +148,7 @@ pub fn moves(input: &Input, extra: &[Pane], movable: impl Fn(usize) -> bool) -> 
                 .max_by(|a, b| a.value.total_cmp(&b.value).then(b.to.cmp(&a.to)))
         })
         .collect();
-    out.sort_by(|a, b| b.value.total_cmp(&a.value).then(a.sid.cmp(&b.sid)));
+    marspot_sort::by(&mut out, |a, b| b.value.total_cmp(&a.value).then(a.sid.cmp(&b.sid)));
     out
 }
 

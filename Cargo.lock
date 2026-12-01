@@ -256,6 +256,7 @@ name = "marspot-peer"
 version = "0.1.0"
 dependencies = [
  "marspot-json",
+ "marspot-sort",
  "marspot-sys",
  "marspot-term",
 ]

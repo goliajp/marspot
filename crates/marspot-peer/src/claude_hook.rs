@@ -78,7 +78,7 @@ pub fn pane_context(entries: &[Entry], panes: &[Pane], me: Option<&Entry>) -> St
         resolve::FORMS
     );
     let mut rows: Vec<&Pane> = panes.iter().collect();
-    rows.sort_by(|a, b| a.name.cmp(&b.name));
+    marspot_sort::by(&mut rows, |a, b| a.name.cmp(&b.name));
     for p in rows {
         let full = p.full_name_if_not_shown().map(|f| format!("  ({f})")).unwrap_or_default();
         if !p.has_inbox() {

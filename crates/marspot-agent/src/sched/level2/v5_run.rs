@@ -63,7 +63,7 @@ struct Room {
 
 fn cuts(points: &[Option<f64>]) -> Vec<f64> {
     let mut c: Vec<f64> = points.iter().flatten().copied().collect();
-    c.sort_by(f64::total_cmp);
+    marspot_sort::by(&mut c, f64::total_cmp);
     c.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
     c
 }

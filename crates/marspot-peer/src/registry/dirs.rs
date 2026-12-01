@@ -42,7 +42,7 @@ pub(super) fn config_dirs_of(home: &Path, config: Option<PathBuf>) -> Vec<PathBu
             .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(".claude-profile-")))
             .map(|e| e.path())
             .collect();
-        profiles.sort();
+        marspot_sort::all(&mut profiles);
         cands.extend(profiles);
     }
     cands
