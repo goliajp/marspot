@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1171"  # v5 over the pane horizon, a foreseen run-out costs a switch
-core    = "0.12.896"  # a login ending soon leaves a red limit its chip
-session = "0.11.524"  # the submit-receipt key is linked into place whole
+shell   = "0.7.1172"  # moves off the wrong kind of room are only logged unless sched.value_moves = live
+core    = "0.12.897"  # settings read sched.value_moves
+session = "0.11.525"  # settings read sched.value_moves

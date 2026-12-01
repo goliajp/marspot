@@ -8,7 +8,9 @@
 //! passes is told to the session `NOTICE_S` ahead and made then, unless
 //! it is no longer worth making, the target refused it, or another move
 //! is already on its way; called off, the session is told to carry on.
-//! `claudecode.rebalance` decides whether moves are made or only logged.
+//! `claudecode.rebalance` and `sched.value_moves` decide whether moves
+//! are made or only logged: both must say `live` for a move to be made,
+//! and `sched.value_moves` is `dryrun` unless the file says otherwise.
 
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -16,7 +18,7 @@ use std::sync::atomic::AtomicBool;
 use super::super::allocation_exec::say;
 use super::super::allocation_view::{View, class_of_judged};
 use super::super::*;
-use marspot::settings::Rebalance;
+use marspot::settings::{AgentAllocation, Rebalance};
 use marspot_agent::sched::drive::gate::order_veto;
 use marspot_agent::sched::level2::exec::NOTICE_S;
 use marspot_agent::sched::level2::value::{DWELL_H, Valued};
@@ -34,6 +36,7 @@ impl ClaudecodePlugin {
     /// One pass: the noticed move made or called off, or, with none
     /// noticed and none landing, the best one noticed.
     pub(in super::super) fn spread_rooms(&mut self, host: &dyn PluginHost, result: &ScanResult, plan: &mut leave_early::Plan, view: &mut View, mode: Rebalance, cands: Vec<Candidate>) {
+        let mode = gated(mode, marspot::settings::get().sched.value_moves);
         self.leave.spread_said.retain(|sid, _| result.sessions_seen.contains(sid));
         if self.leave.spread_told.as_ref().is_some_and(|t| !result.sessions_seen.contains(&t.0)) {
             self.leave.spread_told = None;
@@ -148,5 +151,14 @@ impl ClaudecodePlugin {
             self.leave.spread_said.insert(sid, key);
             host.log(LogLevel::Info, event, &line);
         }
+    }
+}
+
+/// The rebalance mode as `sched.value_moves` narrows it for these moves.
+fn gated(mode: Rebalance, value_moves: AgentAllocation) -> Rebalance {
+    match (mode, value_moves) {
+        (Rebalance::Off, _) | (_, AgentAllocation::Off) => Rebalance::Off,
+        (Rebalance::Live, AgentAllocation::Live) => Rebalance::Live,
+        _ => Rebalance::DryRun,
     }
 }

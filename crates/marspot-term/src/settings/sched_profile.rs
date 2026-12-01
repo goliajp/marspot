@@ -10,6 +10,11 @@
 //! by the planner, which knows their ranges; the panel never writes
 //! them, so a hand-written line is kept as written.
 //!
+//! `sched.value_moves` says what happens to the moves the planner
+//! values off the wrong kind of room: `dryrun` (the default) logs each
+//! one worth making and makes none, `live` makes them, any other word
+//! reads as `off`.  The valuation itself runs and is logged either way.
+//!
 //! `sched.credits` says when a Codex account's paid credits may be
 //! spent: `last` (the default, also any unknown word) only when no other
 //! account has plan allowance left; `hold` never; `free` without limit.
@@ -102,6 +107,8 @@ pub struct SchedSettings {
     /// would move is switched (`live`), only recorded as it would be
     /// (`dryrun`, the default) or neither (`off`).
     pub codex: AgentAllocation,
+    /// `sched.value_moves`, see the module note.
+    pub value_moves: AgentAllocation,
     pub overrides: Vec<(String, f64)>,
     /// `sched.ladder_max`, lowercased, as written.
     pub ladder_max: Option<String>,
@@ -111,7 +118,7 @@ pub struct SchedSettings {
 
 impl Default for SchedSettings {
     fn default() -> Self {
-        Self { profile: SchedProfile::default(), credits: SchedCredits::default(), codex: AgentAllocation::DryRun, overrides: Vec::new(), ladder_max: None, gate_rollback: None }
+        Self { profile: SchedProfile::default(), credits: SchedCredits::default(), codex: AgentAllocation::DryRun, value_moves: AgentAllocation::DryRun, overrides: Vec::new(), ladder_max: None, gate_rollback: None }
     }
 }
 
@@ -120,6 +127,7 @@ pub(super) fn value_of(s: &Settings, key: &str) -> Option<String> {
         "sched.profile" => Some(s.sched.profile.as_str().to_string()),
         "sched.credits" => Some(s.sched.credits.as_str().to_string()),
         "codex.allocation" => Some(s.sched.codex.as_str().to_string()),
+        "sched.value_moves" => Some(s.sched.value_moves.as_str().to_string()),
         _ => None,
     }
 }
@@ -137,6 +145,10 @@ pub(super) fn parse_key(s: &mut Settings, key: &str, v: &str) -> bool {
     }
     if key == "codex.allocation" {
         s.sched.codex = AgentAllocation::parse(v);
+        return true;
+    }
+    if key == "sched.value_moves" {
+        s.sched.value_moves = AgentAllocation::parse(v);
         return true;
     }
     if key == "sched.ladder_max" {
@@ -232,6 +244,21 @@ mod tests {
             assert_eq!(parse(&render(&s, &body)).sched.codex, want, "{word} after a rewrite");
         }
         assert_eq!(value_of(&parse("codex.allocation = live\n"), "codex.allocation"), "live");
+    }
+
+    /// The moves off the wrong kind of room are only logged unless the
+    /// file says `live`, and a rewrite keeps the word.
+    #[test]
+    fn value_moves_are_a_dry_run_unless_written_live() {
+        assert_eq!(Settings::default().sched.value_moves, AgentAllocation::DryRun);
+        for (word, want) in [("live", AgentAllocation::Live), ("dryrun", AgentAllocation::DryRun), ("off", AgentAllocation::Off), ("on", AgentAllocation::Off)] {
+            let body = format!("sched.value_moves = {word}\n");
+            let s = parse(&body);
+            assert_eq!(s.sched.value_moves, want, "{word}");
+            assert!(s.sched.overrides.is_empty(), "not a numeric override");
+            assert_eq!(parse(&render(&s, &body)).sched.value_moves, want, "{word} after a rewrite");
+        }
+        assert_eq!(value_of(&parse("sched.value_moves = live\n"), "sched.value_moves"), "live");
     }
 
     /// The ladder's cap and a person's rollback are read as written,

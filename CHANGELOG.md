@@ -12,14 +12,19 @@ Per-layer version numbers live in `version-vector.toml`.
   Marspot did not read itself, which includes every Claude account's,
   are no longer shown or used.
 
-- Marspot now moves a resting Claude pane that runs Fable off an account
-  whose Fable limit would run out before it renews, when the move is
-  worth more than what the switch costs, to an account where Fable
-  lasts longer. A pane that does not run Fable is moved only to free
-  Fable quota another pane needs, onto quota Fable can no longer use.
-  The pane is told a minute before it moves, one pane moves at a time,
-  a pane that is working or that changed account within the last day is
-  not moved, and these moves count toward the day's limit on moves.
+- Marspot now works out whether a resting Claude pane that runs Fable
+  should move off an account whose Fable limit would run out before it
+  renews, to an account where Fable lasts longer, and whether a pane
+  that does not run Fable should move to free Fable quota another pane
+  needs. By default it only writes each move worth making to its log
+  and makes none. With `sched.value_moves = live` in the settings file
+  (and `claudecode.rebalance` live) it makes them: the pane is told a
+  minute before it moves, one pane moves at a time, a pane that is
+  working or that changed account within the last day is not moved,
+  and these moves count toward the day's limit on moves.
+  `sched.value_moves = off` stops the log lines of moves too.
+- Marspot no longer moves a resting Claude pane back to the account it
+  left within the last day.
 
 ## 0.22.2
 
