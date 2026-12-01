@@ -39,6 +39,7 @@ pub(crate) fn run(inner: Arc<Inner>) {
         for f in fired.iter().copied() {
             match f {
                 Fired::Wake => look = true,
+                Fired::Poll => inner.jobs.push(crate::inner::Job::Poll),
                 Fired::Exit(pid) => {
                     exited(&inner, pid);
                     look = true;

@@ -92,6 +92,7 @@ pub const _CS_DARWIN_USER_TEMP_DIR: c_int = 65537;
 pub const EVFILT_READ: i16 = -1;
 pub const EVFILT_VNODE: i16 = -4;
 pub const EVFILT_PROC: i16 = -5;
+pub const EVFILT_TIMER: i16 = -7;
 pub const EVFILT_USER: i16 = -10;
 pub const EV_ADD: u16 = 0x1;
 pub const EV_ONESHOT: u16 = 0x10;
@@ -105,6 +106,8 @@ pub const NOTE_RENAME: u32 = 0x20;
 pub const NOTE_REVOKE: u32 = 0x40;
 pub const NOTE_TRIGGER: u32 = 0x0100_0000;
 pub const NOTE_EXIT: u32 = 0x8000_0000;
+pub const NOTE_SECONDS: u32 = 0x1;
+pub const NOTE_MACH_CONTINUOUS_TIME: u32 = 0x80;
 
 pub const PROC_PIDTBSDINFO: c_int = 3;
 pub const PROC_PIDTASKINFO: c_int = 4;

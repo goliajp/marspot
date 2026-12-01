@@ -4,7 +4,9 @@
 //! conversation, and ending helpers.  Restores are spaced 4 s apart, as
 //! the app spaces its own, so several agents do not start at once.  It
 //! also takes up the shared Claude usage readings when no other process
-//! keeps them fresh: at open, and then when they are next due.
+//! keeps them fresh: at open, and then when they are next due, by a
+//! timer on the watch thread's kqueue that counts the time the machine
+//! sleeps.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -54,7 +56,9 @@ fn poll(inner: &Inner) {
             Duration::from_secs((marspot_accounts::usage::STALE_S - marspot_usage_claude::shared::MARGIN_S) as u64)
         }
     };
-    inner.jobs.poll_at(std::time::Instant::now() + next);
+    if let Err(e) = inner.kq.poll_after(next.as_secs()) {
+        let _ = crate::root::log_fact(&inner.root, &format!("usage-poll-timer-failed\t{e}"));
+    }
 }
 
 fn restore(inner: &Inner, id: u64) {
