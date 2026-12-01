@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1148"  # marspot-peer: a disabled control variable is refused at once, and a routed pane names no listing
+shell   = "0.7.1149"  # the Codex refresh card takes its view without a needless borrow
 core    = "0.12.888"  # marspot-term lists the accounts directory and control socket as ambient
 session = "0.11.523"  # the shared accounts directory and a host's control socket cross its execs
