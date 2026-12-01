@@ -4,7 +4,47 @@ Notable changes for people using Marspot.
 
 Per-layer version numbers live in `version-vector.toml`.
 
-## Unreleased
+## 0.23.0
+
+- An agent you start yourself in a pane, for example to log in to an
+  account, is no longer moved to another account by Marspot, as with an
+  account you pick yourself. Marspot could move such a pane within a
+  minute, while you were still logging in.
+- When a Codex pane answers a question another pane asked, the answer
+  now reaches the pane that asked even if the agent there restarted in
+  the meantime, and the Codex pane shows a line saying where the answer
+  went or that it could not be delivered. Codex is asked to reply to
+  the asking pane by its name; Marspot sends the answer itself only
+  when the agent did not. Before, an answer to an agent that had
+  restarted was lost while the log said it was delivered.
+- A Claude pane you put on an account or a model yourself, with its
+  badge, the badge menu or `/model`, now stays there. Marspot moved such
+  a pane away again within a minute when the pane had been refused
+  Fable earlier that day, even after you switched it to another model,
+  or when the usage readings showed the account's Fable used up. Now
+  only a refusal of the model the pane runs, arriving after your
+  choice, or the account's week renewing, lets Marspot move it again; a
+  move Marspot had already announced for the pane is called off.
+- Each account's login now shows when it needs you. The account's
+  badge and its card in the accounts panel turn yellow when the login
+  ends within three days and red within a day or once it has ended, and
+  Marspot tells you once at each step. Claude and Kimi logins show the
+  date they end; Codex and Gemini, which do not say, turn yellow or red
+  when the CLI has not renewed its login for a long time or was refused.
+  A card whose quota is used up keeps showing that first.
+- The usage files Marspot writes for other programs to read
+  (`docs/usage-feed.md`) carry each account's login dates. No token is
+  ever written.
+- `marspot-peer run` no longer refuses a second run on an account right
+  after a first one finished. A finished run held its account's room
+  for up to a quarter of an hour.
+- Programs that embed Marspot's library pick Claude accounts under the
+  same rules as the app and share the app's record of who uses which
+  account, so the two never put more sessions on an account than its
+  quota allows; when the app is not running, the library reads usage
+  itself.
+- A pane started at the same moment as another no longer misses the
+  key Marspot uses to confirm what the pane submitted.
 
 - Usage readings come only from Marspot's own collector. It collects
   every account's usage itself all the time and never reads a usage
