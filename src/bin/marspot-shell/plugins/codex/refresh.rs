@@ -52,7 +52,7 @@ impl CodexPlugin {
             let (Some(view), Some(pane)) = (view, self.panes.get(sid)) else { continue };
             self.refresher.tried.insert(*sid, installed);
             let cwd = pidtree::proc_cwd(codex.pid).map(|c| c.to_string_lossy().into_owned());
-            let card = refresh_card(&view, cwd.as_deref(), (&running.to_string(), &installed.to_string()));
+            let card = refresh_card(view, cwd.as_deref(), (&running.to_string(), &installed.to_string()));
             let Some(op) = refresh_op(pane, &view.home, &view.thread, cwd, installed).map(|op| op.card(card)) else {
                 host.log(LogLevel::Warn, "refresh.no_command", &format!("pane {sid}: cannot build the resume line"));
                 continue;
