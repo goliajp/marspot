@@ -394,12 +394,9 @@ impl LocalSession {
         self.hold
     }
 
-    /// Resize the terminal + PTY.  TIOCSWINSZ delivers SIGWINCH so
-    /// curses-style apps repaint; the parser's grid reflow keeps
-    /// existing rows aligned.  `Pty::resize` wants `&mut self`; we
-    /// only hold `Arc<Pty>` because the reader thread shares it, so
-    /// roll our own ioctl on the raw fd — kernel serialises winsize
-    /// updates per-fd, so a `&self` view is sound.
+    /// Resize the PTY (SIGWINCH only on a change; own ioctl, the `Pty` is
+    /// shared) and the grid, which a core taking over says the size to
+    /// again: one already at the size keeps its scroll region.
     pub fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
         let ws = libc::winsize {
             ws_row: rows,
@@ -411,7 +408,9 @@ impl LocalSession {
         if r < 0 {
             return Err(io::Error::last_os_error());
         }
-        self.terminal.resize(cols, rows);
+        if (self.terminal.grid().cols(), self.terminal.grid().rows()) != (cols, rows) {
+            self.terminal.resize(cols, rows);
+        }
         self.cols = cols;
         self.rows = rows;
         Ok(())

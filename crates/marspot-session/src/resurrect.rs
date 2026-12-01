@@ -6,7 +6,9 @@ use marspot_term::{lx_event, lx_warn};
 use crate::local_session::LocalSession;
 use crate::session_state_bin_path;
 
-pub(crate) fn cold_snapshot(id: u64, local: &mut LocalSession) {
+/// `pty` is the size the PTY was opened at: the screen is put back at
+/// it, whatever size the saved one had.
+pub(crate) fn cold_snapshot(id: u64, local: &mut LocalSession, pty: (u16, u16)) {
     // Cold-start resurrection:if a state.bin exists for this
     // session id,it's the dump a previous-life L3 wrote on
     // SIGTERM clean-exit(user closed window).Apply it to the
@@ -34,6 +36,15 @@ pub(crate) fn cold_snapshot(id: u64, local: &mut LocalSession) {
                         // zsh prompt — "command not found:
                         // 29M64", over and over.
                         local.terminal_mut().reset_process_owned_modes();
+                        // The snapshot sized the grid to the pane of
+                        // the previous life.  Left there, the frames
+                        // say one size while the PTY has another, and a
+                        // core that takes the dims from a frame never
+                        // tells the PTY the pane's size.
+                        let g = local.terminal().grid();
+                        if (g.cols(), g.rows()) != pty {
+                            local.terminal_mut().resize(pty.0, pty.1);
+                        }
                         lx_event!(
                             "L3_COLD_SNAPSHOT_APPLIED",
                             "restored Terminal from state.bin at cold boot — close→reopen resurrection",
