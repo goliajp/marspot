@@ -17,6 +17,7 @@ use super::gpu::Device;
 use super::link::{drain, End};
 use super::link_input::pipe;
 use super::task::{Gpu, Open, Task};
+
 use super::{Note, Shared};
 
 /// Web panes the thread serves at most, the session cap.
@@ -86,7 +87,8 @@ fn run(wake: OwnedFd, gpu: Gpu, arrivals: &Mutex<Vec<Arrival>>) {
         fds.clear();
         fds.push(pollfd(wake.as_raw_fd()));
         fds.extend(tasks.iter().flat_map(|t| t.fds().map(pollfd)));
-        wait(&mut fds, tasks.iter().filter_map(Task::deadline).min());
+        let due = tasks.iter().filter_map(Task::deadline).min();
+        wait(&mut fds, due);
         if fds[0].revents != 0 {
             let _ = drain(wake.as_raw_fd());
         }

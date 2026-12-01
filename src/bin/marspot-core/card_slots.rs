@@ -71,7 +71,11 @@ impl CoreApp {
                 .panes
                 .iter()
                 .map(|p| {
-                    let sid = p.shelld_session_id().unwrap_or(0);
+                    // a web pane's id names its record in `web_pane::registry`
+                    let sid = match p.session() {
+                        marspot::pane::PaneBackend::Web(w) => w.id(),
+                        _ => p.shelld_session_id().unwrap_or(0),
+                    };
                     // The format keeps the field so an older build can
                     // still read this file; nothing sets it.
                     let custom_title = String::new();

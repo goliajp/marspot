@@ -13,9 +13,12 @@
         past line AFTER of LOG (scrolled to SCROLL_X,SCROLL_Y when given);
         prints its line number and the line.  Exits 1 when none came.
 
-    scroll-stats LOG OUT.json
+    scroll-stats LOG OUT.json [MIN]
         The latencies the core logged for scrolls drawn (web_pane.scroll):
-        prints and writes their count, median, p99 and largest, in us.
+        prints and writes their count, median, p99 and largest, in us;
+        exits 1 with fewer than MIN (default 1) of them, too few for a p99.
+        Also prints every latency in log order and, for each over 50 ms,
+        the tags logged while it waited; OUT.json keeps every sample.
 
     usage NAME=PID...
         Prints `NAME cpu_ns wakeups` per process from proc_pid_rusage, one
@@ -177,25 +180,44 @@ def wait_drawn(log, session, after, secs, scroll=None):
     sys.exit(1)
 
 
-def scroll_stats(log, out):
+def scroll_stats(log, out, least=1):
     import json
     import re
-    us = sorted(int(m.group(1)) for line in open(log, errors="replace")
-                if "web_pane.scroll" in line for m in [re.search(r"latency_us=(\d+)", line)] if m)
-    if not us:
-        sys.exit("no scroll was logged as drawn")
+    lines = open(log, errors="replace").read().splitlines()
+    field = lambda line, k: int(m.group(1)) if (m := re.search(rf"\t{k}=(\d+)", line)) else None
+    samples = []  # (unix ms, latency us, draw us, textures, line index), in log order
+    for i, line in enumerate(lines):
+        if "\tweb_pane.scroll\t" in line and (lat := field(line, "latency_us")) is not None:
+            waits = (field(line, "skips"), field(line, "no_free"))
+            samples.append((int(line.split("\t")[1]), lat, field(line, "draw_us"), field(line, "textures"), waits, i))
+    us = sorted(s[1] for s in samples)
+    if len(us) < least:
+        sys.exit(f"{len(us)} scrolls were logged as drawn, fewer than {least}")
     pick = lambda q: us[min(len(us) - 1, int(q * len(us)))]
     r = {"count": len(us), "p50_us": pick(0.5), "p99_us": pick(0.99), "max_us": us[-1]}
-    open(out, "w").write(json.dumps(r) + "\n")
     print(" ".join(f"{k}={v}" for k, v in r.items()))
+    r["samples"] = [{"ms": t, "latency_us": lat, "draw_us": d, "textures": n, "skips": w[0], "no_free": w[1]}
+                    for t, lat, d, n, w, _ in samples]
+    open(out, "w").write(json.dumps(r) + "\n")
+    print("latencies_us " + " ".join(str(s[1]) for s in samples))
+    # what else was logged while a slow scroll waited
+    for n, (t, lat, d, k, w, i) in enumerate(samples):
+        if lat < 50_000:
+            continue
+        tags = {}
+        for line in lines[:i]:
+            parts = line.split("\t")
+            if len(parts) > 6 and parts[1].isdigit() and t - lat // 1000 <= int(parts[1]) <= t:
+                tags[parts[6]] = tags.get(parts[6], 0) + 1
+        print(f"slow #{n} latency_us={lat} draw_us={d} textures={k} skips={w[0]} no_free={w[1]} at_ms={t} meanwhile={tags}")
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["wait-drawn"] and len(sys.argv) in (6, 8):
         wait_drawn(sys.argv[2], sys.argv[3], int(sys.argv[4]), float(sys.argv[5]), sys.argv[6:8] or None)
         sys.exit(0)
-    if sys.argv[1:2] == ["scroll-stats"] and len(sys.argv) == 4:
-        scroll_stats(sys.argv[2], sys.argv[3])
+    if sys.argv[1:2] == ["scroll-stats"] and len(sys.argv) in (4, 5):
+        scroll_stats(sys.argv[2], sys.argv[3], *map(int, sys.argv[4:5]))
         sys.exit(0)
     if sys.argv[1:2] == ["diff"] and len(sys.argv) == 11:
         diff(sys.argv[2], sys.argv[3], *map(int, sys.argv[4:8]), sys.argv[8], *map(int, sys.argv[9:11]))

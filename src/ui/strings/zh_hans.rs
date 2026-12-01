@@ -264,6 +264,7 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
             write!(out, "madcawl 的 {side} 比 marspot 支持的版本 {c}–{d} 旧")
         }
         Arg::WebFailed(why) => write!(out, "无法显示页面：{why}"),
+        Arg::WebLost(why) => write!(out, "页面停止了（{why}），正在重新打开…"),
         Arg::InstallAsk { cli, place, megabytes } => write!(
             out,
             "要把 {cli} 安装到 {place} 吗？从发行方下载，约占 {megabytes} MB。按 Ctrl-Option-Y 安装，按 Ctrl-Option-N 以后不装也不更新；其他键照常发给窗格"

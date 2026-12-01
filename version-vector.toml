@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1137"  # accounts dirs: a refused chmod is told not fatal, symlinks are never chmod'ed, owner by euid
-core    = "0.12.869"  # restore: cwd only from the session's own shell; a taken-over session is told its pane size
-session = "0.11.520"  # a restored screen takes the PTY's size
+shell   = "0.7.1142"  # frame-shown reports and control frames share one stall mark, so a core that stopped reading holds the main thread once
+core    = "0.12.881"  # a drawn scroll logs its draw time, texture count, skips and waits, and making page textures is logged with its time
+session = "0.11.521"  # marspot-term reads a ping marked as the one before a retire (not used by session)

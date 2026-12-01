@@ -28,6 +28,7 @@ fn conn_to(stream: UnixStream) -> CoreConn {
         next_ping_at: now,
         last_ping_nonce: 0,
         last_pong_at: now,
+        stalled: Default::default(),
     }
 }
 

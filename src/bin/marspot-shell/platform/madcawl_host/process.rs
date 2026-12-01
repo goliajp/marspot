@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use marspot_term::{lx_info, lx_warn};
 
-use super::madcawl_host::Config;
+use super::Config;
 
 /// How long a host is given to leave after SIGTERM.
 const GRACE: Duration = Duration::from_secs(2);
@@ -68,6 +68,9 @@ pub(super) fn spawn(cfg: &Config, lfd: RawFd) -> io::Result<i32> {
     if cfg.isolate {
         // a web pane's page opens only in a content process of its own
         cmd.arg("--isolate");
+    }
+    if cfg.net {
+        cmd.arg("--net");
     }
     let limit = marspot_term::inherited_fds::close_limit();
     // SAFETY: dup2 and fcntl only, both async-signal-safe; the listener

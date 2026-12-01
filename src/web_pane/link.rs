@@ -21,6 +21,15 @@ pub(super) fn failed(what: &str, e: impl std::fmt::Display) -> End {
     End::Failed(Note::Failed(format!("{what}: {e}")))
 }
 
+/// What `e` says, for a note.
+pub(super) fn why(e: &End) -> String {
+    match e {
+        End::Closed => "the pane closed".into(),
+        End::Failed(Note::Failed(why)) => why.clone(),
+        End::Failed(n) => n.to_string(),
+    }
+}
+
 /// Frames on a socket, with the descriptors that come with them.
 pub(super) struct Link {
     pub(super) s: UnixStream,

@@ -43,7 +43,7 @@ use marspot::session_registry::{
     self, allocate_next_session_id, list_session_entries,
 };
 use marspot::shell_proto::{
-    decode_selection_text, encode_hello_ack, encode_pong, Frame, MsgType, DEFAULT_CONTROL_FD, ENV_CONTROL_FD, ENV_SURFACE_HEIGHT,
+    decode_selection_text, encode_hello_ack, Frame, MsgType, DEFAULT_CONTROL_FD, ENV_CONTROL_FD, ENV_SURFACE_HEIGHT,
     ENV_SURFACE_ID, ENV_SURFACE_ID_BACK, ENV_SURFACE_SCALE, ENV_SURFACE_WIDTH, PROTO_VERSION,
 };
 use marspot::{lx_debug, lx_debug_sampled, lx_error, lx_event, lx_info, lx_warn};
@@ -1452,8 +1452,8 @@ enum CoreEvent {
     /// (window, surface): that surface is on the window and the one
     /// before it has left the screen.
     FrameShown(u32, u32),
-    /// Shell sent a liveness probe.  We echo the nonce back via PONG.
-    Ping(u32),
+    /// Shell sent a liveness probe (true: the one before a retire), echoed back via PONG.
+    Ping(u32, bool),
     /// The shell drew a toolbar icon this core asked for:
     /// `(symbol, point_px, side, mask)`.
     IconMask(u16, u16, u16, Vec<u8>),
@@ -1974,6 +1974,8 @@ macro_rules! win {
     };
 }
 
+#[path = "marspot-core/heartbeat.rs"]
+mod heartbeat;
 #[path = "marspot-core/web_panes.rs"]
 mod web_panes;
 #[path = "marspot-core/frames.rs"]
@@ -2805,6 +2807,7 @@ fn main() {
         // their own windows.  Unset in the installed app.
         app.dev_drive_drag();
         app.dev_drive_panels();
+        app.open_resumed_web_panes();
         app.pane_control_tick();
         app.notices_tick();
         for wi in 0..app.windows.len() {
@@ -3082,9 +3085,7 @@ fn main() {
                     to_ack.push((MsgType::HelloAck, encode_hello_ack(v.min(PROTO_VERSION))));
                     app.pane_control.caps_after_hello();
                 }
-                CoreEvent::Ping(nonce) => {
-                    to_ack.push((MsgType::Pong, encode_pong(nonce)));
-                }
+                CoreEvent::Ping(nonce, retire) => web_panes::ping(&app.event_tx, nonce, retire, to_ack),
                 CoreEvent::FramePace => {
                     frames::pace();
                     to_ack.push((MsgType::FramePaceAck, Vec::new()));
@@ -3345,38 +3346,7 @@ fn main() {
             );
         }
 
-        frame += 1;
-        if frame.is_multiple_of(300) {
-            let t = start.elapsed().as_secs_f64();
-            // The focused pane of the key window — indexing blindly
-            // would panic on a window that is mid-restore and holds no
-            // panes yet.
-            let kw = app.key_window;
-            let (state, cols, rows) = match win!(app, kw).try_focused_pane() {
-                Some(p) => (
-                    match p.session().state() {
-                        SessionState::Active => "active",
-                        SessionState::Idle => "idle",
-                        SessionState::Exited => "exited",
-                    },
-                    p.session().grid().cols(),
-                    p.session().grid().rows(),
-                ),
-                None => ("none", 0, 0),
-            };
-            lx_debug!(
-                "core.heartbeat",
-                "periodic heartbeat",
-                frame = frame,
-                t_s = format!("{t:.1}"),
-                windows = app.windows.len(),
-                panes = app.total_panes(),
-                key_window = win!(app, kw).window_id,
-                focused = win!(app, kw).focused_idx,
-                state = state,
-                cols = cols,
-                rows = rows
-            );
-        }
+        frame = heartbeat::tick(&app, frame, start);
     }
+    marspot::web_pane::registry::freeze();
 }

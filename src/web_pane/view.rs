@@ -1,13 +1,16 @@
 //! One web pane on the compositor thread: its compositor, holding the
-//! list shown (a checked copy) and the atlases bound, the two textures
-//! it draws into in turn, and where the view is scrolled.
+//! list shown (a checked copy) and the atlases bound, the textures it
+//! draws into in turn, and where the view is scrolled.
 //!
 //! A texture is drawn into only when it is not the one published and
 //! a finished window frame has shown a newer picture, so the window's
 //! frame never samples a texture being drawn; `draw` waits for the GPU,
-//! so a texture is whole when it is published.  With both textures
-//! taken the drawing waits for the window to finish a frame, which
-//! wakes the thread.  Textures are let go of after the pane has been
+//! so a texture is whole when it is published.  Two textures are made
+//! at first; when both are taken, a picture published and the one
+//! before it not yet known to be off screen, a third is made, so a
+//! scroll right after a page's own redraw does not wait a window frame
+//! for its texture.  With all `MAX_TARGETS` taken the drawing waits for
+//! the window to finish a frame, which wakes the thread.  Textures are let go of after the pane has been
 //! hidden for `RELEASE_AFTER`, and drawn again, from the list held,
 //! when it is shown.
 
@@ -27,6 +30,8 @@ pub const RELEASE_AFTER: Duration = Duration::from_secs(30);
 /// A frame skipped after one over the caps is drawn again after this,
 /// a frame at 120 Hz.
 pub const SKIP_RETRY: Duration = Duration::from_micros(8333);
+/// Textures a pane draws into at most.
+pub const MAX_TARGETS: usize = 3;
 
 /// The caps a pane's frames are drawn under, the cover cap made finite
 /// and at most the compositor's own.
@@ -37,12 +42,13 @@ pub fn limits(max_cover: f32) -> Limits {
 
 pub(super) struct View {
     comp: Compositor,
-    targets: Option<[Texture; 2]>,
+    /// None, two, or `MAX_TARGETS` once two were not enough
+    targets: Vec<Texture>,
     /// The view, device pixels
     size: (u32, u32),
     published: Option<usize>,
     /// The frame last published on each texture
-    on: [u64; 2],
+    on: [u64; MAX_TARGETS],
     frame: u64,
     pub(super) scroll: Scroll,
     /// There is something to draw that is not published
@@ -53,6 +59,9 @@ pub(super) struct View {
     hidden_at: Option<Instant>,
     /// When the oldest wheel movement not yet drawn came
     scroll_since: Option<Instant>,
+    /// Since then: draws over the caps skipped, and passes that found no
+    /// texture free
+    scroll_waits: [u32; 2],
 }
 
 impl View {
@@ -64,9 +73,9 @@ impl View {
         }
         .map_err(|e| failed("no compositor", e))?;
         comp.limits = limits(MAX_COVER);
-        let (targets, published, on, frame, dirty, has_list, shown) = (None, None, [0; 2], 0, false, false, true);
+        let (targets, published, on, frame, dirty, has_list, shown) = (Vec::new(), None, [0; MAX_TARGETS], 0, false, false, true);
         let scroll = Scroll::new(scale);
-        Ok(View { comp, targets, size, published, on, frame, scroll, dirty, has_list, shown, retry: None, hidden_at: None, scroll_since: None })
+        Ok(View { comp, targets, size, published, on, frame, scroll, dirty, has_list, shown, retry: None, hidden_at: None, scroll_since: None, scroll_waits: [0; 2] })
     }
 
     /// Draw from `live`'s atlases from now on; until a list of it is
@@ -76,7 +85,7 @@ impl View {
         self.has_list = false;
         if size != self.size {
             // textures of the new size are made at the next drawing
-            (self.targets, self.published, self.on) = (None, None, [0; 2]);
+            (self.targets, self.published, self.on) = (Vec::new(), None, [0; MAX_TARGETS]);
             self.size = size;
         }
         self.scroll.set_scale(scale);
@@ -114,6 +123,10 @@ impl View {
         self.dirty |= self.scroll.commit(css);
     }
 
+    pub(super) fn shown(&self) -> bool {
+        self.shown
+    }
+
     pub(super) fn set_shown(&mut self, on: bool, now: Instant) {
         self.shown = on;
         self.hidden_at = (!on).then_some(now);
@@ -121,7 +134,7 @@ impl View {
 
     /// When the thread must wake for this pane without being asked.
     pub(super) fn deadline(&self) -> Option<Instant> {
-        let release = self.hidden_at.filter(|_| self.targets.is_some()).map(|t| t + RELEASE_AFTER);
+        let release = self.hidden_at.filter(|_| !self.targets.is_empty()).map(|t| t + RELEASE_AFTER);
         [release, self.retry].into_iter().flatten().min()
     }
 
@@ -130,10 +143,10 @@ impl View {
         if self.retry.is_some_and(|t| t <= now) {
             self.retry = None;
         }
-        if self.targets.is_some() && self.hidden_at.is_some_and(|t| t + RELEASE_AFTER <= now) {
-            self.targets = None;
+        if !self.targets.is_empty() && self.hidden_at.is_some_and(|t| t + RELEASE_AFTER <= now) {
+            self.targets = Vec::new();
             self.published = None;
-            self.on = [0; 2];
+            self.on = [0; MAX_TARGETS];
             self.comp.release();
             self.dirty = true;
             shared.unshow();
@@ -143,9 +156,26 @@ impl View {
     /// The texture to draw into next, if one is free: not published, and
     /// never drawn (0) or a finished frame showed a newer picture than the
     /// one on it (`drawn`); a frame still sampling the picture `drawn` names
-    /// may be on either texture until a newer one has been shown.
+    /// may be on any texture until a newer one has been shown.
     fn free(&self, drawn: u64) -> Option<usize> {
-        free_of(self.published, self.on, drawn)
+        free_of(self.published, &self.on[..self.targets.len()], drawn)
+    }
+
+    /// A texture to draw into: a free one, made when none is yet or
+    /// there are fewer than `MAX_TARGETS`.
+    fn take_target(&mut self, device: &Device, drawn: u64) -> Result<Option<usize>, End> {
+        let want = match self.targets.len() {
+            0 => 2,
+            n if n < MAX_TARGETS && self.free(drawn).is_none() => n + 1,
+            _ => return Ok(self.free(drawn)),
+        };
+        let (w, h) = self.size;
+        let t = Instant::now();
+        while self.targets.len() < want {
+            self.targets.push(gpu::target(device, w, h).map_err(|e| failed("no page texture", e))?);
+        }
+        crate::lx_info!("web_pane.textures", "page textures made", count = want, w = w, h = h, us = t.elapsed().as_micros() as u64);
+        Ok(self.free(drawn))
     }
 
     /// Draw and publish, if there is something new, the pane is shown, a
@@ -154,16 +184,14 @@ impl View {
         if !self.dirty || !self.has_list || !self.shown || self.retry.is_some() {
             return Ok(());
         }
-        let Some(k) = self.free(shared.drawn()) else { return Ok(()) };
-        if self.targets.is_none() {
-            let (w, h) = self.size;
-            let t = [gpu::target(device, w, h), gpu::target(device, w, h)];
-            let [Ok(a), Ok(b)] = t else { return Err(failed("no page texture", "Metal made none")) };
-            self.targets = Some([a, b]);
-        }
-        let target = self.targets.as_ref().expect("made above")[k].clone();
+        let Some(k) = self.take_target(device, shared.drawn())? else {
+            self.scroll_waits[1] += u32::from(self.scroll_since.is_some());
+            return Ok(());
+        };
+        let target = self.targets[k].clone();
         let (x, y) = self.scroll.view();
         let rect = Rect { scroll_x: x, scroll_y: y, width: self.size.0, height: self.size.1 };
+        let began = Instant::now();
         // SAFETY: a live render target of the compositor's device, BGRA8, the view's size
         let stats = match unsafe { self.comp.draw(rect, target.raw()) } {
             Ok(s) => s,
@@ -171,6 +199,7 @@ impl View {
             Err(e) => return Err(failed("drawing the page", e)),
         };
         if stats.skipped {
+            self.scroll_waits[0] += u32::from(self.scroll_since.is_some());
             self.retry = Some(Instant::now() + SKIP_RETRY);
             return Ok(());
         }
@@ -182,14 +211,17 @@ impl View {
         if let Some(at) = self.scroll_since.take()
             && super::dev_url().is_some()
         {
-            crate::lx_info!("web_pane.scroll", "a scroll was drawn", session = session, latency_us = at.elapsed().as_micros() as u64);
+            crate::lx_info!("web_pane.scroll", "a scroll was drawn", session = session, latency_us = at.elapsed().as_micros() as u64,
+                draw_us = began.elapsed().as_micros() as u64, textures = self.targets.len(),
+                skips = self.scroll_waits[0], no_free = self.scroll_waits[1]);
+            self.scroll_waits = [0; 2];
         }
         Ok(())
     }
 }
 
-fn free_of(published: Option<usize>, on: [u64; 2], drawn: u64) -> Option<usize> {
-    (0..2).find(|&k| published != Some(k) && (on[k] == 0 || on[k] < drawn))
+fn free_of(published: Option<usize>, on: &[u64], drawn: u64) -> Option<usize> {
+    (0..on.len()).find(|&k| published != Some(k) && (on[k] == 0 || on[k] < drawn))
 }
 
 #[cfg(test)]
@@ -199,16 +231,20 @@ mod tests {
     #[test]
     fn web_pane_a_texture_a_frame_may_still_sample_is_not_drawn_into() {
         // nothing drawn yet: either texture
-        assert_eq!(free_of(None, [0, 0], 0), Some(0));
+        assert_eq!(free_of(None, &[0, 0], 0), Some(0));
         // picture 5 on texture 0 shown by a finished frame, 6 published on 1:
         // a later frame may still be sampling 5, so nothing is free
-        assert_eq!(free_of(Some(1), [5, 6], 5), None);
+        assert_eq!(free_of(Some(1), &[5, 6], 5), None);
         // once a frame showed 6, texture 0 is free
-        assert_eq!(free_of(Some(1), [5, 6], 6), Some(0));
+        assert_eq!(free_of(Some(1), &[5, 6], 6), Some(0));
         // the first picture published, the other texture never drawn
-        assert_eq!(free_of(Some(0), [1, 0], 0), Some(1));
+        assert_eq!(free_of(Some(0), &[1, 0], 0), Some(1));
         // the published texture is never chosen
-        assert_eq!(free_of(Some(0), [7, 6], 8), Some(1));
+        assert_eq!(free_of(Some(0), &[7, 6], 8), Some(1));
+        // a third texture, never drawn, is free while the other two are not
+        assert_eq!(free_of(Some(1), &[5, 6, 0], 5), Some(2));
+        // with three, the one under the picture shown is free
+        assert_eq!(free_of(Some(2), &[5, 6, 7], 6), Some(0));
     }
 
     #[test]

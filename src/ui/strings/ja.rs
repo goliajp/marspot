@@ -281,6 +281,7 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
             write!(out, "madcawl の {side} は marspot が対応するバージョン {c}–{d} より古いです")
         }
         Arg::WebFailed(why) => write!(out, "ページを表示できません：{why}"),
+        Arg::WebLost(why) => write!(out, "ページが止まりました（{why}）。もう一度開いています…"),
         Arg::InstallAsk { cli, place, megabytes } => write!(
             out,
             "{cli}を{place}にインストールしますか？配布元からダウンロードし、約{megabytes} MBを使います。\

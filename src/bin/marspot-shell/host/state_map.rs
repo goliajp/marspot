@@ -75,6 +75,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("shell-state.bin", Draft, "L2 marspot::state (layout)", "one record per window", true),
     e("window-state.bin", Draft, "L2 marspot::state (geometry)", "one record per window", true),
     e("hidden-panes", Draft, "L2 shadow_boot (the panes in no window)", "one row per pane", true),
+    e("web-panes", Draft, "L2 web_pane::registry (each web pane's page, claimed back by the next core)", "one row per web pane, the session cap", true),
     e("dismissed-rows", Draft, "L2 helper_dismissed (the strip rows the user cleared)", "64 rows", true),
     e("sessions/.next_id", Draft, "marspot_term::session_registry", "one number", true),
     e("sessions/<id>/entry.toml", Draft, "L3, L2 (session_registry::entry)", "one per pane", true),
@@ -163,9 +164,9 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("logs/supervisor.log", Fact, "none now; read by marspot-shell --status", "none written", true),
     // madcawl's output; the L1 of every build opens it to append and empties it past
     // a size cap before starting madcawl
-    e("logs/madcawl-host.log", External, "madcawl-shell (its output), L1 peerbus (opens, empties past the cap)", "1 MiB", true),
+    e("logs/madcawl-host.log", External, "the madcawl host (its output), L1 platform madcawl_host (opens, empties past the cap)", "1 MiB", true),
     // madcawl writes its audit itself; no marspot build reads it
-    e("logs/madcawl-audit.log", External, "madcawl-shell (started by peerbus)", "madcawl's own", false),
+    e("logs/madcawl-audit.log", External, "madcawl-content or madcawl-shell (started by platform madcawl_host)", "madcawl's own", false),
     // services
     e("helpers/events.log", Fact, "helpers (lifetimes read by claudecode allocation_forecast)", "8 MiB, rotated", true),
     e("helpers/events.log.<n>", Fact, "helpers (rotated)", "7 files", true),
@@ -237,11 +238,11 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("peerbus/gemini/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("peerbus/kimi/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("claude-mcp.json", Derived, "peerbus claude_mcp (config_apply)", "fixed", true),
-    // madcawl-shell listens; the L1 of the next build reconnects to it
-    e("madcawl.sock", Runtime, "peerbus madcawl_host_proc", "socket", true),
-    e("madcawl-host.pid", Runtime, "peerbus madcawl_host", "one number", true),
+    // the madcawl host listens; the L1 of the next build reconnects to it
+    e("madcawl.sock", Runtime, "platform madcawl_host", "socket", true),
+    e("madcawl-host.pid", Runtime, "platform madcawl_host", "one number", true),
     // bound and renamed in one call
-    e(".madcawl-bind-<n>/s", Runtime, "peerbus madcawl_host_proc (bind, then rename)", "one socket", false),
+    e(".madcawl-bind-<n>/s", Runtime, "platform madcawl_host (bind, then rename)", "one socket", false),
     e("agents/gemini.tag", Draft, "agents (gemini install)", "one tag", true),
     e("sched/status.json", Derived, "claudecode allocation_level2 (sched)", "fixed", true),
     e("sched/gate.txt", Draft, "claudecode allocation_exec (go-live ladder)", "fixed", true),

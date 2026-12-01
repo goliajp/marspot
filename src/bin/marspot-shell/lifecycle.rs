@@ -50,7 +50,7 @@ impl ShellApp {
 
         // Drop control socket first — gives the core a clean EOF on
         // its read side so it can shut down gracefully before SIGKILL.
-        self.shutdown_active("window close_requested");
+        self.shutdown_active("window close_requested", Retire::Live);
         // App quit: release every window's surfaces, not just the one
         // whose close button was pressed.
         for w in &mut self.windows {
