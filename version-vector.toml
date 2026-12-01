@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1111"  # a refused pane moves to any account that takes it, attended or not
+shell   = "0.7.1113"  # a launch waits for a shell that is leaving to let go of the lock
 core    = "0.12.858"  # marspot-term lists the front socket for shell image execs (not used by core)
 session = "0.11.515"  # marspot-term lists the front socket for shell image execs (not used by session)
