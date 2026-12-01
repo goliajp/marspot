@@ -11,13 +11,23 @@ fn web_pane_registry_lines_round_trip_and_bad_ones_are_passed_over() {
 }
 
 #[test]
-fn web_pane_registry_is_written_once_still_or_at_the_lag() {
+fn web_pane_registry_a_scroll_is_written_once_still_or_at_the_lag() {
     let t = Instant::now();
     let s = Duration::from_secs;
     let b = |since, last| Book { since: Some(t + s(since)), last: Some(t + s(last)), ..Book::EMPTY };
     assert_eq!(b(0, 10).due(), Some(t + s(11)), "a second after the last change");
     assert_eq!(b(0, 40).due(), Some(t + MAX_LAG), "changing for longer than the lag");
     assert_eq!(Book::default().due(), None);
+}
+
+#[test]
+fn web_pane_registry_a_new_pane_is_written_at_once() {
+    let t = Instant::now();
+    let mut b = Book::EMPTY;
+    b.changed(false, t);
+    b.changed(true, t + Duration::from_millis(5));
+    assert_eq!(b.due(), Some(t), "an urgent change is due at once, not a second after");
+    assert!(b.take().is_some() && b.due().is_none() && b.take().is_none(), "taken once");
 }
 
 #[test]

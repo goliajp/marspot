@@ -24,6 +24,13 @@ pub(super) use web_resume::resume;
 /// The dev seam opens its pane once per process.
 static DEV_OPENED: AtomicBool = AtomicBool::new(false);
 
+/// The answer to the shell's ping, once the web pane record is written
+/// down: the shell pings right before it replaces the core.
+pub(super) fn pong(nonce: u32) -> (MsgType, Vec<u8>) {
+    marspot::web_pane::registry::write_now();
+    (MsgType::Pong, marspot::shell_proto::encode_pong(nonce))
+}
+
 /// Where the page of pane `i` goes: where a terminal's text would, below
 /// the title strip and inside the padding the pane's outline is drawn
 /// over, at whole device pixels.

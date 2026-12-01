@@ -8,10 +8,13 @@
 //!
 //! Entries change on the compositor thread (a page opened, scrolled or
 //! gone somewhere else) and on the main thread (a pane restored or
-//! closed); neither of those writes the file, a writer thread does,
-//! once the entries have been still for `QUIET`, or `MAX_LAG` after the
-//! first change not written, so a page being scrolled costs no file
-//! write while it moves.
+//! closed); neither of those writes the file, a writer thread does.  A
+//! pane registered, its page or address changed, or the pane closed is
+//! written at once; a scroll once the entries have been still for
+//! `QUIET`, or `MAX_LAG` after the first change not written, so a page
+//! being scrolled costs no file write while it moves.  The main thread
+//! writes what is pending when the shell pings the core, which it does
+//! right before it replaces it.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -21,7 +24,7 @@ use std::time::{Duration, Instant};
 use super::hub::MAX_PANES;
 
 pub const FILE: &str = "web-panes";
-/// The file is written once the entries have not changed for this long…
+/// A scroll is written once the entries have not changed for this long…
 pub const QUIET: Duration = Duration::from_secs(1);
 /// …or this long after the first change not written down.
 pub const MAX_LAG: Duration = Duration::from_secs(30);
@@ -42,25 +45,32 @@ struct Book {
     /// The first change not written down, and the last
     since: Option<Instant>,
     last: Option<Instant>,
+    /// A change not written down is to be written at once
+    urgent: bool,
 }
 
 impl Book {
-    const EMPTY: Book = Book { entries: Vec::new(), since: None, last: None };
+    const EMPTY: Book = Book { entries: Vec::new(), since: None, last: None, urgent: false };
 
-    fn changed(&mut self, now: Instant) {
+    fn changed(&mut self, urgent: bool, now: Instant) {
         self.since.get_or_insert(now);
         self.last = Some(now);
+        self.urgent |= urgent;
     }
 
     fn due(&self) -> Option<Instant> {
-        Some((self.last? + QUIET).min(self.since? + MAX_LAG))
+        let since = self.since?;
+        match self.urgent {
+            true => Some(since),
+            false => Some((self.last? + QUIET).min(since + MAX_LAG)),
+        }
     }
 
     /// The file's body, the changes taken as written; none when nothing
     /// is to be written.
     fn take(&mut self) -> Option<String> {
         self.since?;
-        (self.since, self.last) = (None, None);
+        (self.since, self.last, self.urgent) = (None, None, false);
         Some(render(&self.entries))
     }
 }
@@ -80,8 +90,8 @@ fn path() -> PathBuf {
 }
 
 /// Note a change, waking the writer, which starts with the first.
-fn changed(mut b: MutexGuard<'static, Book>) {
-    b.changed(Instant::now());
+fn changed(mut b: MutexGuard<'static, Book>, urgent: bool) {
+    b.changed(urgent, Instant::now());
     drop(b);
     static WRITER: Once = Once::new();
     WRITER.call_once(|| {
@@ -120,6 +130,11 @@ fn write_pending() {
     }
 }
 
+/// Write down at once what is not yet, on the caller's thread.
+pub fn write_now() {
+    write_pending();
+}
+
 /// Whether `url` can be an entry's: one line of the file.
 fn fits(url: &str) -> bool {
     url.len() <= madcawl_wire::input::MAX_URL && !url.contains(['\n', '\r'])
@@ -139,12 +154,14 @@ pub fn set(e: Entry) {
             if *old == next {
                 return;
             }
+            // only a scroll waits to be written
+            let urgent = (old.page, &old.url) != (next.page, &next.url);
             *old = next;
-            changed(b);
+            changed(b, urgent);
         }
         None if b.entries.len() < MAX_PANES && url_ok => {
             b.entries.push(e);
-            changed(b);
+            changed(b, true);
         }
         None => {}
     }
@@ -155,7 +172,7 @@ pub fn scrolled(session: u64, scroll: (u32, u32)) {
     let mut b = lock(&BOOK);
     if let Some(e) = b.entries.iter_mut().find(|e| e.session == session && e.scroll != scroll) {
         e.scroll = scroll;
-        changed(b);
+        changed(b, false);
     }
 }
 
@@ -164,7 +181,7 @@ pub fn remove(session: u64) {
     let before = b.entries.len();
     b.entries.retain(|e| e.session != session);
     if b.entries.len() != before {
-        changed(b);
+        changed(b, true);
     }
 }
 

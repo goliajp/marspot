@@ -43,7 +43,7 @@ use marspot::session_registry::{
     self, allocate_next_session_id, list_session_entries,
 };
 use marspot::shell_proto::{
-    decode_selection_text, encode_hello_ack, encode_pong, Frame, MsgType, DEFAULT_CONTROL_FD, ENV_CONTROL_FD, ENV_SURFACE_HEIGHT,
+    decode_selection_text, encode_hello_ack, Frame, MsgType, DEFAULT_CONTROL_FD, ENV_CONTROL_FD, ENV_SURFACE_HEIGHT,
     ENV_SURFACE_ID, ENV_SURFACE_ID_BACK, ENV_SURFACE_SCALE, ENV_SURFACE_WIDTH, PROTO_VERSION,
 };
 use marspot::{lx_debug, lx_debug_sampled, lx_error, lx_event, lx_info, lx_warn};
@@ -3085,9 +3085,7 @@ fn main() {
                     to_ack.push((MsgType::HelloAck, encode_hello_ack(v.min(PROTO_VERSION))));
                     app.pane_control.caps_after_hello();
                 }
-                CoreEvent::Ping(nonce) => {
-                    to_ack.push((MsgType::Pong, encode_pong(nonce)));
-                }
+                CoreEvent::Ping(nonce) => to_ack.push(web_panes::pong(nonce)),
                 CoreEvent::FramePace => {
                     frames::pace();
                     to_ack.push((MsgType::FramePaceAck, Vec::new()));
