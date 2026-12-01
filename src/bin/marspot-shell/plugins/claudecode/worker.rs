@@ -603,12 +603,10 @@ impl WorkerCtx {
                 f.claude.pid,
                 f.shelld_sid,
             );
-            // The session uuid used to ride along here.  It is 36
-            // characters of hex that no one can act on — it names the
-            // session for a *machine*, and every machine that needs it
-            // (the log, `dormant.tsv`, the resume line) has it already.
-            // On screen it crowded out the pane's own title and told
-            // the reader nothing.
+            // The session uuid used to ride along here: 36 characters of
+            // hex that name the session for a machine (the log,
+            // `dormant.tsv`, the resume line have it); on screen it
+            // crowded out the pane's own title and told the reader nothing.
             let badge = match (tag, model) {
                 (Some(t), Some(m)) => format!("{t}@{}", m.render()),
                 (Some(t), None) => t,
@@ -657,7 +655,8 @@ impl WorkerCtx {
             // takes as "no evidence"
             let tail = jsonl_path.as_ref().map(|_| tail.unwrap_or_default());
             let told = self.told(jsonl_path.as_ref(), tail.as_deref(), f.claude_start);
-            turns_done.extend(tail.as_deref().and_then(marspot_adapters::claude::person_turn::last_done).map(|t| (f.shelld_sid, t)));
+            let launched = f.claude_start.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
+            turns_done.extend(jsonl_path.as_ref().zip(tail.as_deref()).and_then(|(p, t)| self.caches.tails.person_done(p, t, launched)).map(|t| (f.shelld_sid, t)));
             logins.extend(super::login_flow::read(tail.as_deref(), obs.session(f.shelld_sid), super::rooms::unix_now()).map(|l| (f.shelld_sid, l)));
             if let Some(r) = told.agent {
                 agent_refused.insert(f.shelld_sid, r);
