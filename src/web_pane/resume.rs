@@ -2,7 +2,7 @@
 //! replaced left: it claims back the page the host kept, or opens it
 //! anew at its address and offset; and a closed pane leaving the record.
 
-use super::{hub, registry, WebPane};
+use super::{registry, WebPane};
 
 impl WebPane {
     /// The pane of record `e`; `notify` as for `new`.
@@ -26,7 +26,5 @@ impl WebPane {
 impl Drop for WebPane {
     fn drop(&mut self) {
         registry::remove(self.id);
-        // the compositor thread writes the record down
-        hub::poke();
     }
 }

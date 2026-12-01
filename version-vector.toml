@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1138"  # the madcawl host is a platform service and starts madcawl-content when it is installed
-core    = "0.12.874"  # the web pane record loses a loader nothing called
+core    = "0.12.875"  # the web pane record is written by a thread of its own, not the compositor
 session = "0.11.520"  # a restored screen takes the PTY's size

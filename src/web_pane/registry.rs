@@ -7,14 +7,15 @@
 //! closes, at most one entry a web pane, the session cap.
 //!
 //! Entries change on the compositor thread (a page opened, scrolled or
-//! gone somewhere else) and on the main thread (a pane closed); the
-//! compositor thread writes the file once the entries have been still
-//! for `QUIET`, or `MAX_LAG` after the first change not written, so a
-//! page being scrolled costs no file write while it moves.
+//! gone somewhere else) and on the main thread (a pane restored or
+//! closed); neither of those writes the file, a writer thread does,
+//! once the entries have been still for `QUIET`, or `MAX_LAG` after the
+//! first change not written, so a page being scrolled costs no file
+//! write while it moves.
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex, MutexGuard, Once};
 use std::time::{Duration, Instant};
 
 use super::hub::MAX_PANES;
@@ -44,8 +45,9 @@ struct Book {
 }
 
 impl Book {
-    fn changed(&mut self) {
-        let now = Instant::now();
+    const EMPTY: Book = Book { entries: Vec::new(), since: None, last: None };
+
+    fn changed(&mut self, now: Instant) {
         self.since.get_or_insert(now);
         self.last = Some(now);
     }
@@ -53,16 +55,69 @@ impl Book {
     fn due(&self) -> Option<Instant> {
         Some((self.last? + QUIET).min(self.since? + MAX_LAG))
     }
+
+    /// The file's body, the changes taken as written; none when nothing
+    /// is to be written.
+    fn take(&mut self) -> Option<String> {
+        self.since?;
+        (self.since, self.last) = (None, None);
+        Some(render(&self.entries))
+    }
 }
 
-static BOOK: Mutex<Book> = Mutex::new(Book { entries: Vec::new(), since: None, last: None });
+static BOOK: Mutex<Book> = Mutex::new(Book::EMPTY);
+static WAKE: Condvar = Condvar::new();
+/// Held from taking the entries until the file is renamed in place, so
+/// a write of older entries never lands after one of newer.
+static WRITING: Mutex<()> = Mutex::new(());
 
-fn book() -> std::sync::MutexGuard<'static, Book> {
-    BOOK.lock().unwrap_or_else(|p| p.into_inner())
+fn lock<T>(m: &'static Mutex<T>) -> MutexGuard<'static, T> {
+    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 fn path() -> PathBuf {
     marspot_term::paths::state_root().join(FILE)
+}
+
+/// Note a change, waking the writer, which starts with the first.
+fn changed(mut b: MutexGuard<'static, Book>) {
+    b.changed(Instant::now());
+    drop(b);
+    static WRITER: Once = Once::new();
+    WRITER.call_once(|| {
+        let spawned = std::thread::Builder::new().name("web-panes-writer".into()).spawn(|| loop {
+            wait_due();
+            write_pending();
+        });
+        if let Err(e) = spawned {
+            crate::lx_warn!("web_pane.registry_no_writer", &e.to_string());
+        }
+    });
+    WAKE.notify_one();
+}
+
+/// Block until a write is due.
+fn wait_due() {
+    let mut b = lock(&BOOK);
+    loop {
+        let left = b.due().map(|t| t.saturating_duration_since(Instant::now()));
+        b = match left {
+            None => WAKE.wait(b).unwrap_or_else(|p| p.into_inner()),
+            Some(left) if left.is_zero() => return,
+            Some(left) => WAKE.wait_timeout(b, left).unwrap_or_else(|p| p.into_inner()).0,
+        };
+    }
+}
+
+/// Write the entries when a change is not written down yet.
+fn write_pending() {
+    let _w = lock(&WRITING);
+    let Some(body) = lock(&BOOK).take() else { return };
+    let path = path();
+    let tmp = path.with_extension("tmp");
+    if let Err(e) = std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, &path)) {
+        crate::lx_warn!("web_pane.registry_unwritten", &e.to_string());
+    }
 }
 
 /// Whether `url` can be an entry's: one line of the file.
@@ -74,7 +129,7 @@ fn fits(url: &str) -> bool {
 /// cannot be written down leaves the entry's as it was.  A session past
 /// the cap gets none.
 pub fn set(e: Entry) {
-    let mut b = book();
+    let mut b = lock(&BOOK);
     let at = b.entries.iter().position(|x| x.session == e.session);
     let url_ok = fits(&e.url);
     match at {
@@ -85,54 +140,31 @@ pub fn set(e: Entry) {
                 return;
             }
             *old = next;
+            changed(b);
         }
-        None if b.entries.len() < MAX_PANES && url_ok => b.entries.push(e),
-        None => return,
+        None if b.entries.len() < MAX_PANES && url_ok => {
+            b.entries.push(e);
+            changed(b);
+        }
+        None => {}
     }
-    b.changed();
 }
 
 /// Where session `session`'s page is scrolled to now.
 pub fn scrolled(session: u64, scroll: (u32, u32)) {
-    let mut b = book();
+    let mut b = lock(&BOOK);
     if let Some(e) = b.entries.iter_mut().find(|e| e.session == session && e.scroll != scroll) {
         e.scroll = scroll;
-        b.changed();
+        changed(b);
     }
 }
 
 pub fn remove(session: u64) {
-    let mut b = book();
+    let mut b = lock(&BOOK);
     let before = b.entries.len();
     b.entries.retain(|e| e.session != session);
     if b.entries.len() != before {
-        b.changed();
-    }
-}
-
-/// When the file is next due to be written, if it is.
-pub fn due() -> Option<Instant> {
-    book().due()
-}
-
-/// Write the file if it is due at `now`.
-pub fn flush_due(now: Instant) {
-    let body = {
-        let mut b = book();
-        if b.due().is_none_or(|t| t > now) {
-            return;
-        }
-        (b.since, b.last) = (None, None);
-        render(&b.entries)
-    };
-    write(&body);
-}
-
-fn write(body: &str) {
-    let path = path();
-    let tmp = path.with_extension("tmp");
-    if let Err(e) = std::fs::write(&tmp, body).and_then(|()| std::fs::rename(&tmp, &path)) {
-        crate::lx_warn!("web_pane.registry_unwritten", &e.to_string());
+        changed(b);
     }
 }
 
@@ -173,37 +205,5 @@ pub fn read() -> Vec<Entry> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn web_pane_registry_lines_round_trip_and_bad_ones_are_passed_over() {
-        let a = Entry { session: 7, page: 3, scroll: (0, 1600), url: "file:///a b.html".into() };
-        let b = Entry { session: 9, page: 0, scroll: (12, 0), url: "https://x.test/?q=1 2".into() };
-        let text = render(&[a.clone(), b.clone()]);
-        assert_eq!(parse(&text), vec![a.clone(), b]);
-        let junk = "\nx 1 2 3 u\n0 1 2 3 u\n7 1 2 3\n8 99999999999 0 0 u\n7 5 5 5 dup\n";
-        assert_eq!(parse(&format!("{text}{junk}")).len(), 2, "bad lines and a second entry of a session are passed over");
-    }
-
-    #[test]
-    fn web_pane_registry_is_written_once_still_or_at_the_lag() {
-        let t = Instant::now();
-        let s = Duration::from_secs;
-        let b = |since, last| Book { entries: Vec::new(), since: Some(t + s(since)), last: Some(t + s(last)) };
-        assert_eq!(b(0, 10).due(), Some(t + s(11)), "a second after the last change");
-        assert_eq!(b(0, 40).due(), Some(t + MAX_LAG), "changing for longer than the lag");
-        assert_eq!(Book::default().due(), None);
-    }
-
-    #[test]
-    fn web_pane_registry_reads_no_more_than_the_cap() {
-        let many: Vec<Entry> = (1..=MAX_PANES as u64 + 5).map(|s| Entry { session: s, page: 1, scroll: (0, 0), url: "u".into() }).collect();
-        assert_eq!(parse(&render(&many)).len(), MAX_PANES);
-    }
-
-    #[test]
-    fn web_pane_registry_keeps_an_address_that_cannot_be_written_down_out() {
-        assert!(fits("file:///a.html") && !fits("a\nb") && !fits(&"x".repeat(madcawl_wire::input::MAX_URL + 1)));
-    }
-}
+#[path = "registry_tests.rs"]
+mod tests;
