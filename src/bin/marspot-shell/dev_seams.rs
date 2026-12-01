@@ -64,7 +64,7 @@ impl ShellApp {
     /// writes it twice and each one happens once.  A malformed line is
     /// dropped with a warning rather than retried — a test that wrote
     /// nonsense should fail on its assertion, not spin here.
-    pub(super) fn dev_drive_badge_menu(&mut self) {
+    fn dev_drive_badge_menu(&mut self) {
         let Some(path) = self.dev_badge_menu_file.clone() else {
             return;
         };
@@ -101,6 +101,28 @@ impl ShellApp {
         );
         self.plugin_registry
             .dispatch_pane_badge_menu_action(&self.plugin_host, sid, tag);
+    }
+
+    /// Dev seam — a script of menu choices and typed keys, played the
+    /// way a person's would reach the app (`marspot::queue_dev_script`).
+    /// The file in `MARSPOT_DEV_INPUT` is read once it has something in
+    /// it and removed, so each script written plays once; a writer that
+    /// wants it read whole renames it into place.
+    fn dev_drive_input(&mut self) {
+        let Some(path) = self.dev_input_file.as_ref() else { return };
+        let Ok(body) = std::fs::read_to_string(path) else { return };
+        if body.trim().is_empty() {
+            return;
+        }
+        let _ = std::fs::remove_file(path);
+        let played = marspot::queue_dev_script(&body);
+        lx_event!("DEV_INPUT", "playing a script of menu choices and keys (dev seam)", script = body.trim(), played = played as u32);
+    }
+
+    /// The seams a test arms by dropping a file.
+    pub(super) fn dev_drive_files(&mut self) {
+        self.dev_drive_badge_menu();
+        self.dev_drive_input();
     }
 
     /// Dev seam: quit once the expected windows are on screen.

@@ -9,12 +9,16 @@
 //!
 //! `MARSPOT_DEV_MENU` holds the script and is read only when
 //! `MARSPOT_DEV_SANDBOX` is set.  Steps are separated by `;`: a command
-//! as `Command` prints (`Settings`, `FocusPane(1)`), or `wait:<ms>`.
-//! Before the first step the installed menu is held to the command
-//! table and the result logged as `DEV_MENU_AUDIT`.
+//! as `Command` prints (`Settings`, `FocusPane(1)`), `wait:<ms>`, or
+//! keys typed as a person would (`type:<text>`, `key:return`; see
+//! `typing`).  Before the first step the installed menu is held to the
+//! command table and the result logged as `DEV_MENU_AUDIT`.  A script
+//! handed over later ([`queue`]) is played after what is left of the
+//! one playing.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::ptr::NonNull;
 
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -33,6 +37,12 @@ const STEP_GAP: f64 = 0.4;
 thread_local! {
     static STEPS: RefCell<Option<VecDeque<String>>> = const { RefCell::new(None) };
     static AUDITED: Cell<bool> = const { Cell::new(false) };
+    /// The menu's target, in a sandbox: never released (see `start`).
+    static TARGET: Cell<Option<NonNull<AnyObject>>> = const { Cell::new(None) };
+}
+
+fn steps_of(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(';').map(str::trim).filter(|s| !s.is_empty()).map(String::from)
 }
 
 fn schedule(target: &AnyObject, delay: f64) {
@@ -49,15 +59,33 @@ fn schedule(target: &AnyObject, delay: f64) {
 }
 
 /// Read the script the environment asks for, in a sandbox only, and
-/// have `target` sent `playMenuScript:` for its first step.
+/// have `target` sent `playMenuScript:` for its first step.  `target`
+/// is the menu's, which the process never releases.
 pub(crate) fn start(target: &AnyObject) {
     if std::env::var_os("MARSPOT_DEV_SANDBOX").is_none() {
         return;
     }
+    TARGET.set(Some(NonNull::from(target)));
     let Ok(text) = std::env::var("MARSPOT_DEV_MENU") else { return };
-    let steps = text.split(';').map(str::trim).filter(|s| !s.is_empty()).map(String::from).collect();
-    STEPS.set(Some(steps));
+    STEPS.set(Some(steps_of(&text).collect()));
     schedule(target, START_DELAY);
+}
+
+/// Play the script `text` after what is left of the one playing; in a
+/// sandbox only, on the main thread, once the menu is installed.  False
+/// when there is nothing to play it with.
+pub fn queue(text: &str) -> bool {
+    let Some(target) = TARGET.get() else { return false };
+    let idle = STEPS.with_borrow_mut(|steps| {
+        let idle = steps.is_none();
+        steps.get_or_insert_with(VecDeque::new).extend(steps_of(text));
+        idle
+    });
+    if idle {
+        // SAFETY: the menu's target, never released (`start`).
+        schedule(unsafe { target.as_ref() }, 0.0);
+    }
+    true
 }
 
 /// Is a script being played?  Its choices are made with nobody at the
@@ -182,12 +210,18 @@ pub(crate) fn play(target: &AnyObject, nsapp: &NSApplication) {
         lx_event!("DEV_MENU_DONE", "the menu script has been played");
         return;
     };
-    let gap = match step.strip_prefix("wait:") {
-        Some(ms) => ms.parse::<f64>().map_or(STEP_GAP, |ms| ms / 1000.0),
-        None => {
-            choose(&step, nsapp);
-            STEP_GAP
+    if let Some(ms) = step.strip_prefix("wait:") {
+        return schedule(target, ms.parse::<f64>().map_or(STEP_GAP, |ms| ms / 1000.0));
+    }
+    let typed = step.strip_prefix("type:").or_else(|| step.strip_prefix("key:").map(|k| typing::named(k).unwrap_or("\u{0}")));
+    match typed {
+        Some(text) if typing::type_text(text, nsapp) => {
+            lx_event!("DEV_MENU_TYPED", "keys typed into the key window", chars = text.chars().count() as u32);
         }
-    };
-    schedule(target, gap);
+        Some(_) => lx_event!("DEV_MENU_STEP_FAILED", "keys with no key here, or no window", step = step.as_str()),
+        None => choose(&step, nsapp),
+    }
+    schedule(target, STEP_GAP);
 }
+
+mod typing;

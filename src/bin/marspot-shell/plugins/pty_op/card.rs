@@ -141,7 +141,7 @@ pub fn short_model(id: &str) -> String {
 /// How long a stretch of work from step `from` may take: each step's
 /// deadline (a step that goes on when its deadline passes may wait
 /// [`LATE_EMPTY_GRACE`] times it), a minute for one without, and some
-/// slack; at most a quarter of an hour.
+/// slack; at most a quarter of an hour, or what a sandbox asks.
 pub(super) fn stretch_bound(op: &PtyOp, from: usize) -> Duration {
     let steps = op.steps.iter().skip(from).take_while(|s| !matches!(s.kind, StepKind::AwaitUser));
     let sum: Duration = steps
@@ -151,7 +151,15 @@ pub(super) fn stretch_bound(op: &PtyOp, from: usize) -> Duration {
             None => Duration::from_secs(60),
         })
         .sum();
-    (sum + Duration::from_secs(10)).max(op.wake_bound.unwrap_or_default()).min(Duration::from_secs(15 * 60))
+    let bound = (sum + Duration::from_secs(10)).max(op.wake_bound.unwrap_or_default()).min(Duration::from_secs(15 * 60));
+    dev_bound().map_or(bound, |d| bound.min(d))
+}
+
+/// Sandbox only (`MARSPOT_DEV_BUSY_BOUND_MS`): a shorter bound, for a
+/// test that waits one out.
+fn dev_bound() -> Option<Duration> {
+    std::env::var_os("MARSPOT_DEV_SANDBOX")?;
+    std::env::var("MARSPOT_DEV_BUSY_BOUND_MS").ok()?.parse().ok().map(Duration::from_millis)
 }
 
 /// Where the stretch of work from step `from` ends: at the next wait on

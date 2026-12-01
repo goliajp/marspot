@@ -93,6 +93,8 @@ pub mod app_strip_keys;
 pub mod app_pointer;
 pub mod app_menu;
 mod app_menu_script;
+/// Sandbox only: a script of menu choices and keys to play now.
+pub use app_menu_script::queue as queue_dev_script;
 pub mod cc;
 pub mod agent_resets;
 pub mod cc_usage;

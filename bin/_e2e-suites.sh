@@ -57,6 +57,7 @@ DEFAULT_SUITES=(
   test-pane-control.sh
   test-pane-peek.sh
   test-agent-control.sh
+  test-pane-lock.sh
   test-codex-thread-locks.sh
   test-idle-wakeups.sh
   test-idle-exit-codes.sh
