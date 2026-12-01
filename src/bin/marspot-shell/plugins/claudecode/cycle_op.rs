@@ -226,7 +226,7 @@ pub(super) fn profile_cycle_op(
 pub(super) fn cycle_card(meta: &BindMeta, next_profile: u8, choice: &CliChoice, why: marspot::shell_proto::BusyWhy) -> pty_op::card::Card {
     let (from, to) = (format!("P{}", meta.profile_num), format!("P{next_profile}"));
     let at = pty_op::card::SwitchSteps { quit: "capture_composer", start: "resume", resume: "await_process" };
-    pty_op::card::Card::switch("claude", choice.model.as_deref(), meta.project_dir.as_deref(), (why, &from, &to), &meta.uuid, at)
+    pty_op::card::Card::switch("claude", choice.model.as_deref(), meta.project_dir.as_deref(), (why, &from, &to), &meta.uuid, at, why != marspot::shell_proto::BusyWhy::AccountAsked)
 }
 
 /// Build the badge right-click menu rows: one "switch to Px" per

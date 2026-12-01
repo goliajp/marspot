@@ -26,6 +26,8 @@ use super::{GeminiPlugin, is_gemini, session_by_id};
 use crate::observe::{Observation, Session};
 use crate::plugins::claudecode::with_helpers::HelperRoles;
 use crate::plugins::pidtree::ProcId;
+use crate::plugins::switch_guard::Gate;
+use marspot_agent::switch::rules::Permit;
 use crate::plugins::{LogLevel, PluginHost, handoff};
 use marspot::shell_proto::BusyWhy;
 
@@ -239,7 +241,12 @@ impl GeminiPlugin {
                 if self.alloc.moved_at.contains_key(&m.sid) || !self.still_clear(m.sid, written.get(&m.sid).copied().flatten(), now) {
                     continue;
                 }
-                if self.make_move(host, &m, &homes) {
+                let gate = match self.permit(host, m.sid, m.from) {
+                    Some(permit) => self.guard.count(host, m.sid, permit, (m.from, m.to), true),
+                    None => Gate::Off,
+                };
+                let Gate::Go(permit) = gate else { continue };
+                if self.make_move(host, &m, &homes, permit) {
                     self.alloc.moved_at.insert(m.sid, Instant::now());
                     if let Some(core) = self.alloc.core.as_mut() {
                         core.moved(now, &m, &mut log);
@@ -262,15 +269,16 @@ impl GeminiPlugin {
         }
     }
 
-    /// Resume the session in the target home, or hand it over there.
-    fn make_move(&mut self, host: &dyn PluginHost, m: &Move, homes: &[(u8, PathBuf)]) -> bool {
+    /// Resume the session in the target home, or hand it over there,
+    /// with the switch rules' leave.
+    fn make_move(&mut self, host: &dyn PluginHost, m: &Move, homes: &[(u8, PathBuf)], _leave: Permit) -> bool {
         let (Some(pane), Some((_, dir))) = (self.panes.get(&m.sid).cloned(), homes.iter().find(|(n, _)| *n == m.to)) else { return false };
         host.log(LogLevel::Info, "gemini.alloc.move", &format!("sid={} P{} → P{} ({})", m.sid, m.from, m.to, if m.resume { "resume" } else { "handoff" }));
         if !m.resume {
             return self.hand_off(host, m.sid, &pane, handoff::Agent::Gemini, m.to);
         }
         let (Some(session), Some(home)) = (pane.session.as_deref(), std::env::var_os("HOME").map(PathBuf::from)) else { return false };
-        let Some(op) = profile_switch_op(&pane, m.to, dir, session, &home).map(|op| op.card(switch_card(&pane, m.to, BusyWhy::AccountMoved, session))) else { return false };
+        let Some(op) = profile_switch_op(&pane, m.to, dir, session, &home).map(|op| op.card(super::switch_rules::switch_card(&pane, m.to, BusyWhy::AccountMoved, session))) else { return false };
         match host.submit_pty_op(m.sid, op) {
             Ok(()) => true,
             Err(e) => {
@@ -279,15 +287,6 @@ impl GeminiPlugin {
             }
         }
     }
-}
-
-
-/// The card over a pane whose gemini moves to account `to`.
-pub(super) fn switch_card(pane: &super::pane::PaneGemini, to: u8, why: marspot::shell_proto::BusyWhy, session: &str) -> crate::plugins::pty_op::card::Card {
-    use crate::plugins::pty_op::card::{Card, SwitchSteps};
-    let from = pane.profile.map_or_else(|| "default".to_string(), |n| format!("P{n}"));
-    let at = SwitchSteps { quit: "hold_settle", start: "resume", resume: "await_process" };
-    Card::switch("gemini", pane.model.as_deref(), pane.cwd.as_deref(), (why, &from, &format!("P{to}")), session, at)
 }
 
 #[cfg(test)]

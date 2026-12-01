@@ -47,6 +47,32 @@ fn resets(usage: Option<&CcUsage>, n: u8) -> Resets {
         .unwrap_or_default()
 }
 
+/// When account `n`'s week ends, as the feed reads it.
+pub(super) fn week_renews(usage: Option<&CcUsage>, n: u8) -> Option<i64> {
+    row(usage, n)?.reset_7d
+}
+
+/// A feed older than this says nothing about a login: the person may
+/// have logged in again since it was written.
+const LOGIN_FEED_FRESH_S: i64 = 15 * 60;
+
+/// Account `n`'s row in a feed written within `LOGIN_FEED_FRESH_S` of `now`.
+fn fresh_row(usage: Option<&CcUsage>, n: u8, now: i64) -> Option<&marspot::cc_usage::CcAccount> {
+    row(usage.filter(|u| now - u.generated_at < LOGIN_FEED_FRESH_S), n)
+}
+
+/// A recent feed says account `n` is signed out at `now`.
+pub(super) fn logged_out(usage: Option<&CcUsage>, n: u8, now: i64) -> bool {
+    fresh_row(usage, n, now).is_some_and(|a| a.login.logged_in == Some(false))
+}
+
+/// Account `n`'s login needs a person at `now` (lapsed or about to), as
+/// a recent feed reads it.
+pub(super) fn login_lapsed(usage: Option<&CcUsage>, n: u8, now: i64) -> bool {
+    let agent = marspot::cc_usage::login::LoginAgent::Kimi;
+    fresh_row(usage, n, now).is_some_and(|a| marspot::cc_usage::login::judge(agent, &a.login, now).is_some())
+}
+
 /// A pane met a refusal on account `n` whose window has not renewed.
 pub(super) fn refused(usage: Option<&CcUsage>, seen: &Seen, n: u8, now: i64) -> bool {
     seen.shut(n, &resets(usage, n), now)
@@ -200,6 +226,18 @@ mod tests {
         seen.note(0, &refused(NOW - 60, Window::Week));
         assert!(rooms(&[0], Some(&usage), &seen, NOW + 6 * 3_600)[0].1.refused_for(None), "shut until the week renews");
         assert!(!rooms(&[0], Some(&usage), &seen, NOW + 86_400 + 1)[0].1.refused_for(None));
+    }
+
+    #[test]
+    fn a_signed_out_reading_counts_only_while_the_feed_is_recent() {
+        let body = r#"{"generated_at":"2026-11-10T05:55:14+00:00","accounts":[{"name":"Kimi 2","email":"","status":"allowed","utilization_5h":0.1,"utilization_7d":0.1,"reset_5h":0,"reset_7d":0,"model_limits":[],"credits":null,"tier":"","login":{"logged_in":false}}]}"#;
+        let usage = marspot::cc_usage::parse(body).unwrap();
+        let at = usage.generated_at;
+        assert!(logged_out(Some(&usage), 2, at + 60));
+        assert!(login_lapsed(Some(&usage), 2, at + 60));
+        assert!(!logged_out(Some(&usage), 2, at + LOGIN_FEED_FRESH_S), "a feed this old may predate a new login");
+        assert!(!login_lapsed(Some(&usage), 2, at + LOGIN_FEED_FRESH_S));
+        assert!(!logged_out(Some(&usage), 3, at + 60), "no row");
     }
 
     #[test]

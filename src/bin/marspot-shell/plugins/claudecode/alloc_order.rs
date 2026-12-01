@@ -41,17 +41,18 @@ impl ClaudecodePlugin {
             host.log(LogLevel::Info, "sched.switch.held", &format!("{line}: {}", v.phrase()));
             return false;
         }
-        match self.counted_down(host, o.sid, marspot_agent::switch::rules::Row::A5, (from, o.to), true) {
-            super::countdown_glue::Gate::Go => {}
+        let permit = match self.counted_down(host, o.sid, marspot_agent::switch::rules::Row::A5, (from, o.to), true) {
+            super::countdown_glue::Gate::Go(permit) => permit,
             // the executor hands the order over again on its next scan
             super::countdown_glue::Gate::Wait => {
                 allocation_exec::counting(o.sid);
                 return false;
             }
             super::countdown_glue::Gate::Off => return false,
-        }
+        };
         let at = rooms::unix_now();
-        if !self.start_profile_cycle_to(host, o.sid, meta.clone(), o.to, Some(allocation_exec::say::after_switch(from, o.to)), choice.clone(), marspot::shell_proto::BusyWhy::AccountMoved) {
+        let leave = marspot_agent::switch::rules::Leave::Unasked(permit);
+        if !self.start_profile_cycle_to(host, o.sid, meta.clone(), o.to, Some(allocation_exec::say::after_switch(from, o.to)), choice.clone(), leave) {
             return false;
         }
         allocation_exec::started(o.sid, at);

@@ -268,6 +268,15 @@ impl Permit {
     }
 }
 
+/// Why an account move is made: the person asked for it, or the table
+/// let an automatic one go.  Every move's executor takes one, so an
+/// automatic path that skipped the table has nothing to give it.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Leave {
+    Asked,
+    Unasked(Permit),
+}
+
 /// The answer for one automatic move.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Verdict {

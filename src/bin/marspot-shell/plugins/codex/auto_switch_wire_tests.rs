@@ -252,3 +252,6 @@ fn codex_auto_switch_leaves_a_pane_the_credits_rule_has_told_it_moves() {
 
 #[path = "auto_switch_fail_tests.rs"]
 mod fail;
+
+#[path = "auto_switch_rules_tests.rs"]
+mod rules;

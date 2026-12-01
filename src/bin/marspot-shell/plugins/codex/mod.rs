@@ -56,7 +56,9 @@ mod stop_paying_wire;
 mod stop_paying_tests;
 #[cfg(test)]
 mod stop_paying_retry_tests;
+mod menu;
 mod switch;
+mod switch_rules;
 mod switch_words;
 mod update;
 #[cfg(test)]
@@ -76,7 +78,6 @@ pub(crate) use update::{install as install_cli, installed_cli, path_with_local_b
 
 use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION};
 use crate::plugins::{handoff, pidtree};
-use marspot::ui::strings::{self, Arg};
 
 use badge::badge_text;
 use pane::{home_from, profile_from, PaneCodex};
@@ -107,6 +108,7 @@ pub struct CodexPlugin {
     /// The codex processes seen in front of panes, for `launch.observed`.
     seen: crate::plugins::launches::Seen,
     cold: cold_restore::Cold,
+    guard: crate::plugins::switch_guard::Guard,
 }
 
 impl CodexPlugin {
@@ -126,6 +128,7 @@ impl CodexPlugin {
             auto: Default::default(),
             seen: Default::default(),
             cold: Default::default(),
+            guard: crate::plugins::switch_guard::Guard::new("codex"),
         }
     }
 }
@@ -150,6 +153,7 @@ impl Plugin for CodexPlugin {
 
     fn init(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
         self.load_last_bound(host);
+        self.guard.load(host, alloc::events_dir(&marspot::paths::state_root()));
         self.initialised = true;
         Ok(())
     }
@@ -158,46 +162,9 @@ impl Plugin for CodexPlugin {
         self.focused = Some(shelld_session_id);
     }
 
-    /// Right-click on the badge: pick the account profile.
-    ///
-    /// The pane is the unit — one pane's choice must not move the
-    /// global config every other pane starts from.
-    ///
-    /// Profiles, not reasoning effort.  Effort is one `-c` override
-    /// away and codex has its own key for it; which ACCOUNT a pane is
-    /// talking to is the thing a terminal is in a position to know and
-    /// the user has no other one-click way to change.  Whatever
-    /// profiles exist are listed, and if that is one, it is one.
-    fn pane_badge_menu(
-        &mut self,
-        host: &dyn PluginHost,
-        shelld_session_id: u64,
-    ) -> Vec<marspot::shell_proto::PaneBadgeMenuItem> {
-        let Some(pane) = self.panes.get(&shelld_session_id) else {
-            // A badge with nothing behind it: say so rather than open
-            // an empty menu, which is indistinguishable from a click
-            // that missed.
-            host.log(LogLevel::Warn, "badge_menu.no_codex", &format!("shelld_session={shelld_session_id} has a badge but no codex"));
-            return Vec::new();
-        };
-        let dirs = profile_dirs();
-        if dirs.is_empty() {
-            host.log(LogLevel::Warn, "badge_menu.no_profiles", "no ~/.codex-profile-N directories; nothing to switch between");
-            return Vec::new();
-        }
-        let current = pane.profile;
-        let mut rows: Vec<_> = dirs.iter()
-            .map(|(n, _)| marspot::shell_proto::PaneBadgeMenuItem {
-                // The tag carries the profile number, so a menu built
-                // from one directory listing and acted on against
-                // another (a profile created between the two) cannot
-                // pick the wrong row by index.
-                tag: handoff::profile_tag(handoff::Agent::Codex, *n),
-                label: strings::text(Arg::ProfileRow { n: *n, current: current == Some(*n) }),
-            })
-            .collect();
-        rows.extend(handoff::menu_rows(handoff::Agent::Codex));
-        rows
+    /// Right-click on the badge: pick the account profile (`menu`).
+    fn pane_badge_menu(&mut self, host: &dyn PluginHost, shelld_session_id: u64) -> Vec<marspot::shell_proto::PaneBadgeMenuItem> {
+        self.menu_rows(host, shelld_session_id)
     }
 
     fn on_pane_badge_menu_action(
@@ -250,6 +217,7 @@ impl Plugin for CodexPlugin {
         // codex anywhere and none left to clear there is nothing to do.
         crate::plugins::handoff::launch_flags::note(&crate::observe::shared().latest(), crate::plugins::handoff::Agent::Codex, pane_codex);
         self.follow_switches(host);
+        self.rules_inbox(host);
         let obs = crate::observe::shared().latest();
         self.env.prune(&obs);
         // the CLI follows the daemon whether or not a pane runs codex
@@ -260,6 +228,7 @@ impl Plugin for CodexPlugin {
         if self.last_badge.is_empty() && !obs.live().any(|s| pane_codex(s).is_some()) {
             self.cold_tick(host, &obs, &[], &std::collections::HashSet::new());
             self.seen.end_pass(live);
+            self.rules_end(host, live);
             self.refresh_stale(host, &[]);
             return;
         }
@@ -338,7 +307,8 @@ impl Plugin for CodexPlugin {
             }
             if let Some(id) = codex_id {
                 let account = crate::plugins::launches::account_of_home(codex.and_then(|p| self.env.value(&p.row, "CODEX_HOME")).as_deref());
-                self.seen.saw(sid, "codex", id, &account, crate::plugins::pty_op::locks::held_since(sid).is_some());
+                let source = self.seen.saw(sid, "codex", id, &account, crate::plugins::pty_op::locks::held_since(sid).is_some() || self.switches.moving(sid));
+                self.rules_saw(host, s, (sid, id), profile, &pane_home, source);
                 self.panes.insert(
                     sid,
                     PaneCodex {
@@ -362,6 +332,7 @@ impl Plugin for CodexPlugin {
         self.stop_paying(host, credit, |sid, codex| views.get(&sid).filter(|v| v.codex == codex).map(|v| v.idle));
         let wants = self.alloc.take_wants();
         self.auto_switch(host, wants, crate::plugins::claudecode::rooms::unix_now());
+        self.rules_end(host, live);
         super::helpers::used::look_at_codex();
     }
 }

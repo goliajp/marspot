@@ -165,14 +165,14 @@ impl ClaudecodePlugin {
             self.say_once(host, sid, &format!("leave|{to}|held"), "quota.leave_waits", line);
             return false;
         }
-        if self.counted_down(host, sid, marspot_agent::switch::rules::Row::A4, (from, to), true) != super::countdown_glue::Gate::Go {
+        let super::countdown_glue::Gate::Go(permit) = self.counted_down(host, sid, marspot_agent::switch::rules::Row::A4, (from, to), true) else {
             return false;
-        }
+        };
         host.log(LogLevel::Info, "quota.leaving", &format!("sid={sid} P{from} → P{to}: {why}"));
         self.rebalance_said.insert(sid, format!("leave|{to}|moving"));
         let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));
         let word = warned.then(|| heads_up::after_warned_move(false));
-        if self.start_profile_cycle_to(host, sid, meta.clone(), to, word, choice.clone(), marspot::shell_proto::BusyWhy::AccountOut) {
+        if self.start_profile_cycle_to(host, sid, meta.clone(), to, word, choice.clone(), marspot_agent::switch::rules::Leave::Unasked(permit)) {
             self.rebalanced.insert(sid, (Instant::now(), to));
             plan.place(to, model, part.speed);
             view.placed(sid, to);

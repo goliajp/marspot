@@ -254,3 +254,6 @@ fn gemini_allocation_dryrun_moves_nothing_and_every_row_replays() {
 
 #[path = "alloc_wire_reads_tests.rs"]
 mod reads;
+
+#[path = "alloc_wire_rules_tests.rs"]
+mod rules;

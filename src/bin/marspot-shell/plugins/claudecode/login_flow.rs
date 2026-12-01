@@ -104,19 +104,19 @@ impl ClaudecodePlugin {
         p.logging_in = Some(now);
     }
 
-    /// Whether pane `sid` shows a login screen as an automatic move of
-    /// it is about to start: the move is not made, and the pane is in
-    /// P4a from now.
-    pub(super) fn logging_in_now(&mut self, host: &dyn PluginHost, sid: u64, profile: u8) -> bool {
-        if self.rules.logins.on.contains_key(&sid) || self.rules.logins.on_screen(sid) {
-            let now = rooms::unix_now();
-            if !self.rules.logins.on.contains_key(&sid) {
-                self.say_login(host, sid, profile, Some((now, "screen")), now);
-            }
-            host.log(LogLevel::Info, "svc.switch.rule", &format!("sid={sid} agent=claude row=- col=P4a verdict=hold why=logging_in from=P{profile}"));
-            return true;
+    /// Since when pane `sid` has been in a login flow, read again as an
+    /// automatic move of it is about to start: a login screen showing
+    /// now puts it in P4a from now.
+    pub(super) fn logging_in_now(&mut self, host: &dyn PluginHost, sid: u64, profile: u8) -> Option<i64> {
+        if let Some(&(since, _, _)) = self.rules.logins.on.get(&sid) {
+            return Some(since);
         }
-        false
+        if !self.rules.logins.on_screen(sid) {
+            return None;
+        }
+        let now = rooms::unix_now();
+        self.say_login(host, sid, profile, Some((now, "screen")), now);
+        Some(now)
     }
 
     /// The pane's login as `seen` now: its start or end, when either

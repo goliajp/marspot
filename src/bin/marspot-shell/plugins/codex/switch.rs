@@ -19,6 +19,7 @@ use super::pane::{profile_switch_op, resume_op, Carry, PaneCodex, RELEASED};
 use super::switch_words::hint_of;
 pub(super) use super::switch_words::{held_word, movable_argv};
 use super::{last_model, CodexPlugin};
+use super::switch_rules::Order;
 use crate::plugins::peerbus::moving::{self, Ask, Verdict};
 use crate::plugins::{pidtree, pty_op, LogLevel, PluginHost};
 
@@ -34,6 +35,8 @@ pub(super) struct Move {
     started: bool,
     back: Option<Back>,
     by: By,
+    /// The table row that let it go, when nobody asked for it.
+    row: Option<marspot_agent::switch::rules::Row>,
 }
 
 /// Who asked for a switch.
@@ -104,18 +107,21 @@ impl CodexPlugin {
             host.log(LogLevel::Warn, "switch.thread_unknown", &format!("pane {sid}: thread not known; not switching to P{profile}"));
             return self.hint(host, sid, Msg::BadgeCodexThreadUnknown);
         }
-        if !self.begin_switch(sid, pane.codex, profile, dir, By::Menu) {
+        if self.begin_switch(sid, pane.codex, profile, dir, Order::Menu) {
+            self.guard.picked(host, sid, profile);
+        } else {
             self.hint(host, sid, Msg::BadgeCodexStateUnknown);
         }
     }
 
-    /// Ask peerbus whether pane `sid` may move to `profile`; false when
-    /// there is no worker to ask.
-    pub(super) fn begin_switch(&mut self, sid: u64, codex: ProcId, profile: u8, dir: PathBuf, by: By) -> bool {
+    /// Ask peerbus whether pane `sid` may move to `profile`, for
+    /// `order`; false when there is no worker to ask.
+    pub(super) fn begin_switch(&mut self, sid: u64, codex: ProcId, profile: u8, dir: PathBuf, order: Order) -> bool {
+        let (by, row) = (order.by(), order.row());
         if !moving::ask(Ask::Begin { sid, codex, timed: by == By::Credits }) {
             return false;
         }
-        self.switches.moves.insert(sid, Move { codex, profile, dir, started: false, back: None, by });
+        self.switches.moves.insert(sid, Move { codex, profile, dir, started: false, back: None, by, row });
         true
     }
 
@@ -216,7 +222,8 @@ impl CodexPlugin {
             let kept = matches!(o, pty_op::OpOutcome::Failed { label, .. } | pty_op::OpOutcome::TimedOut { label, .. } if *label == RELEASED);
             ended.lock().unwrap().push((sid, kept));
         }));
-        host.log(LogLevel::Info, "switch.start", &format!("pane {sid}: thread {thread} {} → {to}", home.display()));
+        let row = m.row.map_or("-", |r| r.id());
+        host.log(LogLevel::Info, "switch.start", &format!("pane {sid}: thread {thread} {} → {to} row={row}", home.display()));
         // before the op can end: its end comes after this
         moving::ask(Ask::Submitted { sid, codex });
         if let Err(e) = host.submit_pty_op(sid, op) {
@@ -260,6 +267,7 @@ impl CodexPlugin {
 
     /// The badge, with the reason a switch did not happen beside it.
     pub(super) fn hinted(&self, sid: u64, badge: String) -> String {
+        let badge = self.guard.noted(sid, badge);
         match self.switches.hints.get(&sid) {
             Some((why, until)) if *until > Instant::now() => format!("{badge} {}", t(*why)),
             _ => badge,
@@ -281,11 +289,12 @@ fn log_model(host: &dyn PluginHost, sid: u64, model: &Option<String>) {
 }
 
 /// The card over a pane whose codex moves to account `to`.
-fn switch_card(pane: &PaneCodex, (by, to): (By, u8), model: Option<&str>, cwd: Option<&str>, thread: &str) -> pty_op::card::Card {
+pub(super) fn switch_card(pane: &PaneCodex, (by, to): (By, u8), model: Option<&str>, cwd: Option<&str>, thread: &str) -> pty_op::card::Card {
     use marspot::shell_proto::BusyWhy;
     let label = |p: Option<u8>| p.map_or_else(|| "default".to_string(), |n| format!("P{n}"));
     let (from, to) = (label(pane.profile), label(Some(to)));
     let why = if matches!(by, By::Menu) { BusyWhy::AccountAsked } else { BusyWhy::AccountMoved };
     let at = pty_op::card::SwitchSteps { quit: "terminate", start: "resume", resume: "first_frame" };
-    pty_op::card::Card::switch("codex", model, cwd, (why, &from, &to), thread, at)
+    // only the credits rule tells the session a minute ahead
+    pty_op::card::Card::switch("codex", model, cwd, (why, &from, &to), thread, at, by == By::Credits)
 }

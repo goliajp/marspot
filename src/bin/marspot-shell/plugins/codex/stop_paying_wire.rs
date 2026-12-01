@@ -12,8 +12,11 @@ use super::credits::Credit;
 use super::pane::PaneCodex;
 use super::stop_paying::{COOL_DOWN, Mover, need, say};
 use super::stop_paying_timed::{Due, notice_body, tell};
-use super::switch::{By, Switches, movable_argv};
+use super::switch::{Switches, movable_argv};
+use super::switch_rules::Order;
+use crate::plugins::switch_guard::Gate;
 use crate::plugins::PluginHost;
+use marspot_agent::switch::rules::Row;
 
 impl CodexPlugin {
     /// The credits rule over every codex pane, with what the allocation
@@ -39,6 +42,11 @@ impl CodexPlugin {
             orders.extend(self.paying.decide(mode, &accts, now, m, ready, &mut log));
         }
         for o in orders {
+            // a pane the table holds is not told of a move it will not make
+            if self.permit(host, o.sid, Row::B3, o.from).is_none() {
+                self.paying.undo(o.sid, &mut log, "rule");
+                continue;
+            }
             let codex = self.panes.get(&o.sid).map(|p| p.codex);
             // a pane without a codex to tell is never told: its move is called off at the deadline
             let delivered = codex.map_or_else(Default::default, |c| tell(o.sid, o.from, notice_body(o.from, o.to), c.pid));
@@ -47,11 +55,28 @@ impl CodexPlugin {
         let typed_at = crate::plugins::cold_restore::hub_last_typed;
         let on = |sid| self.panes.get(&sid).and_then(|p| Some((p.profile?, p.codex)));
         for d in self.paying.due(now, typed_at, on) {
-            let (o, codex) = match d {
-                Due::Go(o, codex) => (o, codex),
+            match d {
+                Due::Go(o, codex) => self.paying.going.push((o, codex)),
                 Due::Off(o, why) => {
                     log.push(("quota.stop_paying.cancelled", format!("sid={} from=P{} to=P{} why={why}", o.sid, o.from, o.to)));
                     self.paying.undo(o.sid, &mut log, why);
+                }
+            }
+        }
+        for (o, codex) in std::mem::take(&mut self.paying.going) {
+            let gate = match self.permit(host, o.sid, Row::B3, o.from) {
+                Some(permit) => self.guard.count(host, o.sid, permit, (o.from, o.to), true),
+                None => Gate::Off,
+            };
+            let permit = match gate {
+                Gate::Go(permit) => permit,
+                Gate::Wait => {
+                    self.paying.going.push((o, codex));
+                    continue;
+                }
+                Gate::Off => {
+                    log.push(("quota.stop_paying.cancelled", format!("sid={} from=P{} to=P{} why=rule", o.sid, o.from, o.to)));
+                    self.paying.undo(o.sid, &mut log, "rule");
                     continue;
                 }
             };
@@ -61,7 +86,11 @@ impl CodexPlugin {
             };
             log.push(("quota.stop_paying.switch", format!("sid={} from=P{} to=P{} running={running}", o.sid, o.from, o.to)));
             let dir = super::profile_dirs().into_iter().find(|(n, _)| *n == o.to).map(|(_, d)| d);
-            if !dir.is_some_and(|dir| self.begin_switch(o.sid, codex, o.to, dir, By::Credits)) {
+            let began = match dir {
+                Some(dir) => self.begin_switch(o.sid, codex, o.to, dir, Order::Credits(permit)),
+                None => false,
+            };
+            if !began {
                 self.paying.undo(o.sid, &mut log, "cannot_begin");
             }
         }

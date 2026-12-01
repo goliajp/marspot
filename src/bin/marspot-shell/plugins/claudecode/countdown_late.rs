@@ -7,12 +7,12 @@ use std::collections::HashMap;
 
 use marspot_agent::switch::rules::Row;
 
-pub(super) const KEEP_MS: u64 = 60_000;
+pub(in crate::plugins) const KEEP_MS: u64 = 60_000;
 /// One entry per pane in each map; more is never needed.
 const CAP: usize = 128;
 
 #[derive(Debug, Default)]
-pub(super) struct Late {
+pub(in crate::plugins) struct Late {
     ran_out: HashMap<u64, (Row, u64)>,
     said: HashMap<u64, u64>,
 }
@@ -25,14 +25,14 @@ fn put<V>(m: &mut HashMap<u64, V>, sid: u64, v: V) {
 
 impl Late {
     /// The count over `sid` ran out at `now_ms`: its move goes ahead.
-    pub(super) fn ran_out(&mut self, sid: u64, row: Row, now_ms: u64) {
+    pub(in crate::plugins) fn ran_out(&mut self, sid: u64, row: Row, now_ms: u64) {
         self.prune(now_ms);
         put(&mut self.ran_out, sid, (row, now_ms));
     }
 
     /// A cancel over `sid` that found no count running: the row whose
     /// count had already run out, if one did lately.
-    pub(super) fn cancelled(&mut self, sid: u64, now_ms: u64) -> Option<Row> {
+    pub(in crate::plugins) fn cancelled(&mut self, sid: u64, now_ms: u64) -> Option<Row> {
         self.prune(now_ms);
         let (row, _) = self.ran_out.remove(&sid)?;
         put(&mut self.said, sid, now_ms);
@@ -40,11 +40,11 @@ impl Late {
     }
 
     /// Whether the badge of `sid` says its cancel came too late.
-    pub(super) fn showing(&self, sid: u64, now_ms: u64) -> bool {
+    pub(in crate::plugins) fn showing(&self, sid: u64, now_ms: u64) -> bool {
         self.said.get(&sid).is_some_and(|at| now_ms < at + KEEP_MS)
     }
 
-    pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
+    pub(in crate::plugins) fn retain(&mut self, live: impl Fn(u64) -> bool) {
         self.ran_out.retain(|sid, _| live(*sid));
         self.said.retain(|sid, _| live(*sid));
     }

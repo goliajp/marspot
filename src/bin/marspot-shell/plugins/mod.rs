@@ -18,8 +18,7 @@
 //!   declares.  Official plugins are Rust compiled into this binary and
 //!   reviewed like the renderer is; a permission bit cannot hold a
 //!   native call inside the same process, so there is none to read as a
-//!   guarantee that is not there.  The design and the precedent are in
-//!   `.dev/rfcs`.
+//!   guarantee that is not there.
 //!
 //! ## API versioning
 //!
@@ -49,6 +48,7 @@ pub(crate) mod cold_resume;
 #[cfg(test)]
 pub(crate) mod l3_support_tests;
 pub(crate) mod launches;
+pub(crate) mod switch_guard;
 pub mod peerbus;
 pub mod usage;
 pub mod handoff;

@@ -1,5 +1,8 @@
 //! Switching a pane to another profile, by hand or by hand-off.
 
+use marspot_agent::switch::rules::Leave;
+
+use super::switch_rules::busy_why;
 use super::*;
 
 impl ClaudecodePlugin {
@@ -128,7 +131,7 @@ impl ClaudecodePlugin {
         } else {
             resume_word()
         };
-        let started = self.start_profile_cycle_to(host, sid, meta, target, Some(word), choice, marspot::shell_proto::BusyWhy::AccountAsked);
+        let started = self.start_profile_cycle_to(host, sid, meta, target, Some(word), choice, Leave::Asked);
         if started {
             self.stranded.entry(sid).or_default().last_target = Some(target);
             self.picked_by_hand(host, sid, rooms::unix_now(), Some(target));
@@ -154,17 +157,16 @@ impl ClaudecodePlugin {
         say: Option<String>,
         // the model and effort the new claude is started with
         choice: CliChoice,
-        why: marspot::shell_proto::BusyWhy,
+        // the person's ask, or the switch rules' leave for an automatic move
+        leave: Leave,
     ) -> bool {
+        let why = busy_why(&leave);
         if self.shelld.is_none() {
             host.log(
                 LogLevel::Warn,
                 "cycle.no_shelld",
                 "no shelld client; cannot start cycle",
             );
-            return false;
-        }
-        if why != marspot::shell_proto::BusyWhy::AccountAsked && self.logging_in_now(host, shelld_sid, meta.profile_num) {
             return false;
         }
         // The claude the decision was made on, at the moment of acting.

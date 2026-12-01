@@ -161,3 +161,34 @@ fn the_retry_table_keeps_at_most_its_cap() {
     assert_eq!(c.retry.len(), RETRY_CAP);
     assert!(!c.retry.contains_key(&(0, Row::A1)), "the oldest went first");
 }
+
+#[test]
+fn two_rows_asking_by_turns_are_declined_two_minutes_after_the_first_asked() {
+    let mut c = Counts::default();
+    let mut at = T0;
+    let rows = [Row::A5, Row::A6];
+    let mut n = 0;
+    let fresh = loop {
+        let s = c.ask(1, rows[n % 2], (6, 9), at, None, true);
+        if let Step::Declined { fresh } = s {
+            break fresh;
+        }
+        assert_eq!(s, Step::Count { restarted: false }, "each takes the count from the other");
+        n += 1;
+        at += 2_000;
+    };
+    assert!(fresh);
+    assert_eq!(at, T0 + SWAP_MAX_MS, "declined once two minutes have gone by");
+    assert!(c.running.is_empty(), "nothing is counting");
+    assert_eq!(c.ask(1, Row::A5, (6, 9), at + 1_000, None, true), Step::Declined { fresh: false });
+    assert_eq!(c.ask(2, Row::A5, (6, 9), at + 1_000, None, true), Step::Count { restarted: false }, "only that pane");
+    let after = at + RETRY_AFTER_S[0] as u64 * 1000;
+    assert_eq!(c.ask(1, Row::A5, (6, 9), after, None, true), Step::Count { restarted: false }, "asked again after three minutes");
+}
+
+#[test]
+fn one_row_waiting_on_its_path_is_not_declined() {
+    let mut c = Counts::default();
+    c.ask(1, Row::A5, (6, 9), T0, None, false);
+    assert_eq!(c.ask(1, Row::A5, (6, 9), T0 + 3 * SWAP_MAX_MS, None, false), Step::Wait);
+}

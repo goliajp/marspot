@@ -26,6 +26,7 @@ mod pane;
 mod peer;
 mod quota;
 mod session;
+mod switch_rules;
 mod wake;
 
 use std::collections::{HashMap, HashSet};
@@ -177,6 +178,9 @@ pub struct KimiPlugin {
     /// what a tick with no kimi publishes.
     looked: bool,
     cold: crate::plugins::cold_resume::Cold,
+    /// The kimi processes seen in front of panes, for starts by hand.
+    launched: crate::plugins::launches::Seen,
+    guard: crate::plugins::switch_guard::Guard,
 }
 
 const COLD: crate::plugins::cold_resume::Kind = crate::plugins::cold_resume::Kind {
@@ -205,6 +209,8 @@ impl KimiPlugin {
             beside: Beside::default(),
             looked: false,
             cold: crate::plugins::cold_resume::Cold::new(COLD),
+            launched: Default::default(),
+            guard: crate::plugins::switch_guard::Guard::new("kimi"),
         }
     }
 
@@ -237,6 +243,7 @@ impl KimiPlugin {
         let text = badge_text(profile, shown.model.as_deref(), shown.thinking.as_deref());
         publish_badge(host, &mut self.last_badge, sid, &text);
         let now = PaneKimi { proc, shell_pid: s.entry.shell_child_pid, home, profile, cwd, session, facts, shown };
+        self.rules_saw(host, s, sid, &now);
         if self.panes.get(&sid) != Some(&now) {
             host.log(LogLevel::Info, "pane", &format!("sid={sid} pid={} {}", proc.pid, describe(&now)));
             self.panes.insert(sid, now);
@@ -285,6 +292,7 @@ impl Plugin for KimiPlugin {
     fn init(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
         self.balance.load(host);
         self.cold.load(host);
+        self.guard.load(host, alloc::events_dir(&marspot::paths::state_root()));
         self.initialised = true;
         Ok(())
     }
@@ -317,7 +325,9 @@ impl Plugin for KimiPlugin {
             handoff::Pick::Profile(n) => (handoff::Agent::Kimi, n),
             handoff::Pick::HandOff(to, n) => (to, n),
         };
-        self.hand_off(host, shelld_session_id, &pane, to, n);
+        if self.hand_off(host, shelld_session_id, &pane, (to, n), marspot_agent::switch::rules::Leave::Asked) && to == handoff::Agent::Kimi {
+            self.guard.picked(host, shelld_session_id, n);
+        }
     }
 
     /// With no kimi on the machine and the last tick having found none,
@@ -339,6 +349,7 @@ impl Plugin for KimiPlugin {
         // The observer's view, up to its interval old; this runs on the
         // main thread, which must not walk the process table.
         let obs = crate::observe::shared().latest();
+        self.rules_inbox(host);
         self.env.prune(&obs);
         let Some(user_home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
         // every kimi on the machine, in a pane or not, with its home and
@@ -385,6 +396,7 @@ impl Plugin for KimiPlugin {
         self.keep_on_usable_accounts(host);
         self.wake(host);
         self.cold_tick(host, &obs);
+        self.rules_end(host, |sid| obs.sessions.iter().any(|s| s.entry.id == sid));
 
         // kimi left these panes: clear the badge this plugin set, and
         // only that one — another plugin may own the pane now.

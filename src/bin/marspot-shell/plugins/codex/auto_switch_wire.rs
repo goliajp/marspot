@@ -21,7 +21,10 @@ use marspot::settings::AgentAllocation;
 use super::CodexPlugin;
 use super::auto_switch::{Checks, Peer, Want, decide, local, locks_shared, record, record_failed};
 use super::stop_paying::COOL_DOWN;
-use super::switch::{By, held_word, movable_argv};
+use super::switch::{held_word, movable_argv};
+use super::switch_rules::Order;
+use super::switch_rules::plan_row;
+use crate::plugins::switch_guard::Gate;
 use crate::plugins::peerbus::moving::{self, Ask};
 use crate::plugins::{LogLevel, PluginHost};
 
@@ -129,14 +132,16 @@ impl CodexPlugin {
             said.extend(settle(p, AgentAllocation::DryRun, c, now));
         }
         for sid in self.auto.due(now) {
-            said.extend(self.look(sid, mode, now));
+            said.extend(self.look(host, sid, mode, now));
         }
         self.say_auto(host, said, now);
     }
 
     /// What the local checks say of pane `sid`'s move, and peerbus asked
-    /// or the switch begun when they pass.
-    fn look(&mut self, sid: u64, mode: AgentAllocation, now: i64) -> Option<Said> {
+    /// or the switch begun when they pass and the switch rules let it go
+    /// (live: after its countdown, the pane looked at on every tick
+    /// while it runs).
+    fn look(&mut self, host: &dyn PluginHost, sid: u64, mode: AgentAllocation, now: i64) -> Option<Said> {
         let p = self.auto.pending.get(&sid)?;
         let (w, codex) = (p.want, p.codex);
         let dirs = super::profile_dirs();
@@ -154,8 +159,17 @@ impl CodexPlugin {
         if local(&c).is_some() {
             return settle(self.auto.pending.get_mut(&sid)?, mode, c, now);
         }
+        let Some(permit) = self.permit(host, sid, plan_row(w.why), w.from) else {
+            self.auto.pending.get_mut(&sid)?.stage = Stage::Due(now + RECHECK_S);
+            return None;
+        };
         let asked = match (mode, to) {
-            (AgentAllocation::Live, Some(to)) => self.begin_switch(sid, codex, w.to, to, By::Plan).then_some(Stage::Begun(now)),
+            (AgentAllocation::Live, Some(to)) => match self.guard.count(host, sid, permit, (w.from, w.to), true) {
+                Gate::Go(permit) => self.begin_switch(sid, codex, w.to, to, Order::Plan(permit)).then_some(Stage::Begun(now)),
+                // looked at again on the next tick while the count runs
+                Gate::Wait => Some(Stage::Due(now)),
+                Gate::Off => None,
+            },
             (AgentAllocation::DryRun, Some(_)) => moving::ask(Ask::Probe { sid, codex }).then_some(Stage::Probing(now)),
             _ => None,
         };

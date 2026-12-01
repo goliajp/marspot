@@ -129,14 +129,15 @@ impl ClaudecodePlugin {
         if let Some(veto) = order_veto(&pane, refused).or((self.day_left.fleet == 0).then_some(rebalance::Veto::DayFull)) {
             return self.spread_call_off(host, veto.phrase());
         }
-        match self.counted_down(host, sid, row, (from, to), true) {
-            Gate::Go => {}
+        let permit = match self.counted_down(host, sid, row, (from, to), true) {
+            Gate::Go(permit) => permit,
             Gate::Wait => return,
             Gate::Off => return self.spread_call_off(host, "cancelled"),
-        }
+        };
         self.leave.spread_told = None;
         let word = say::after_switch(from, to);
-        if !self.start_profile_cycle_to(host, sid, c.meta.clone(), to, Some(word), c.choice.clone(), marspot::shell_proto::BusyWhy::AccountMoved) {
+        let leave = marspot_agent::switch::rules::Leave::Unasked(permit);
+        if !self.start_profile_cycle_to(host, sid, c.meta.clone(), to, Some(word), c.choice.clone(), leave) {
             return;
         }
         host.log(LogLevel::Info, "quota.spreading", &v.line());

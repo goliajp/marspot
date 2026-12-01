@@ -16,7 +16,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use marspot_agent::switch::rules::{self, Col, PersonState, Row, Verdict};
+use marspot_agent::switch::rules::{self, Col, Leave, Permit, PersonState, Row, Verdict};
 
 use super::allocation_events::Event;
 use super::manual_pick::By;
@@ -175,6 +175,27 @@ impl ClaudecodePlugin {
         p
     }
 
+    /// The table's leave for `row` to move pane `sid` off `from`, at
+    /// the moment the move would start: the lock, a login flow and what
+    /// a person did are read again now, and a hold is said as any is.
+    pub(super) fn permit_now(&mut self, host: &dyn PluginHost, sid: u64, row: Row, from: u8) -> Option<Permit> {
+        let locked = pty_op::locks::held_since(sid);
+        let logging_in = self.logging_in_now(host, sid, from);
+        let mut p = PersonState { locked, logging_in, ..Default::default() };
+        match self.picks.held(sid) {
+            Some((By::Hand(_), at)) => p.started_by_hand = Some(at),
+            Some((By::Pick, at)) => p.picked = Some(at),
+            None => {}
+        }
+        if self.held(host, sid, from, &[row], &p, false) {
+            return None;
+        }
+        match rules::may_move_unasked(row, &p) {
+            Verdict::Move(permit) => Some(permit),
+            Verdict::Hold { .. } => None,
+        }
+    }
+
     /// Whether each of `rows` holds pane `sid`, of person `p`, on
     /// `from`.  A changed judgement is logged, rows judged alike on one
     /// line; a move judged for a pane with no line yet only when
@@ -221,17 +242,34 @@ impl ClaudecodePlugin {
         self.held(host, sid, meta.profile_num, &[row], p, true)
     }
 
-    /// Whether a cold restore of pane `sid` stays on `profile`, the
-    /// account it ran on, though that account cannot take it: a pick
-    /// from before the restart still stands (row A9).  A claude started
-    /// by hand is not one: that process is gone.
-    pub(super) fn cold_move_held(&mut self, host: &dyn PluginHost, sid: u64, profile: u8) -> bool {
+    /// The leave for a cold restore of pane `sid` to go to another
+    /// account than `profile`, the one it ran on, which cannot take it;
+    /// none while a pick from before the restart still stands (row A9).
+    /// A claude started by hand is not one: that process is gone.
+    pub(super) fn cold_move_permit(&mut self, host: &dyn PluginHost, sid: u64, profile: u8) -> Option<Permit> {
         let picked = match self.picks.held(sid) {
             Some((By::Pick, at)) => Some(at),
             _ => None,
         };
         let p = PersonState { picked, ..Default::default() };
-        self.held(host, sid, profile, &[Row::A9], &p, true)
+        if self.held(host, sid, profile, &[Row::A9], &p, true) {
+            return None;
+        }
+        match rules::may_move_unasked(Row::A9, &p) {
+            Verdict::Move(permit) => Some(permit),
+            Verdict::Hold { .. } => None,
+        }
+    }
+}
+
+/// What the card over a moving pane says it moves for: the person's
+/// ask, an account that cannot take it, or a plan.
+pub(super) fn busy_why(leave: &Leave) -> marspot::shell_proto::BusyWhy {
+    use marspot::shell_proto::BusyWhy;
+    match leave {
+        Leave::Asked => BusyWhy::AccountAsked,
+        Leave::Unasked(p) if matches!(p.row(), Row::A1 | Row::A2 | Row::A4 | Row::A8) => BusyWhy::AccountOut,
+        Leave::Unasked(_) => BusyWhy::AccountMoved,
     }
 }
 

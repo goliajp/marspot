@@ -40,3 +40,15 @@ pub(crate) fn source_may_write(path: &str) -> bool {
 pub(crate) fn source_may_write_under(dir: &str) -> bool {
     source_rows().any(|e| pattern::is_dir_of(e.path, dir))
 }
+
+/// The fact rows rotated by a rename, and the rows of the files their
+/// bytes move to (`.gz` ones compressed).  The run audit lets such a
+/// file restart only when its earlier bytes now begin one of those; the
+/// rotated files themselves are only renamed over, aged out or, for
+/// `zombie/dryrun.log.1`, replaced.
+pub(crate) const ROTATED: &[(&str, &[&str])] = &[
+    ("control-audit.log", &["control-audit.log.<n>"]),
+    ("helpers/events.log", &["helpers/events.log.<n>"]),
+    ("zombie/dryrun.log", &["zombie/dryrun.log.1"]),
+    ("logs/marspot.log", &["logs/marspot.<n>.log", "logs/marspot.<n>.log.gz"]),
+];
