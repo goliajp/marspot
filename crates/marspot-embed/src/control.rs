@@ -7,11 +7,15 @@
 //! most that session's, and it sees and stops only its own helpers; a
 //! caller under no hosted session sees only the host's.  A message is
 //! sent as the calling session's agent, else as the host.
-//! `embed-control` blocks in `accept`.
+//! A session started with `Control::ReadOnly` is told the second
+//! socket, `control-ro.sock`, which answers the helper list and refuses
+//! everything that sends, starts or stops; one with `Control::None` is
+//! told neither.  `embed-control` blocks in `poll` on both.
 
 use std::io::{BufReader, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -22,53 +26,84 @@ use marspot_peer::control::{ErrorCode, LineRead, Reject, Response};
 
 use crate::helper_types::{EndWhy, HelperSpec, Parent};
 use crate::inner::Inner;
-use crate::types::{AccountChoice, Agent, Class, SessionId};
+use crate::root::Root;
+use crate::types::{AccountChoice, Agent, Class, Control, SessionId};
 
-pub(crate) fn bind(inner: &Inner) -> std::io::Result<UnixListener> {
-    let path = crate::control_path(&inner.root);
+/// The socket a session with `control` is told, if any.
+pub(crate) fn path_for(root: &Root, control: Control) -> Option<PathBuf> {
+    match control {
+        Control::Full => Some(root.path().join("control.sock")),
+        Control::ReadOnly => Some(root.path().join("control-ro.sock")),
+        Control::None => None,
+    }
+}
+
+/// Both sockets: the full one, then the read-only one.
+pub(crate) struct Listeners(UnixListener, UnixListener);
+
+fn bind_at(path: PathBuf) -> std::io::Result<UnixListener> {
     let _ = std::fs::remove_file(&path);
-    UnixListener::bind(path)
+    let l = UnixListener::bind(path)?;
+    crate::accept::listen(&l)?;
+    Ok(l)
+}
+
+pub(crate) fn bind(inner: &Inner) -> std::io::Result<Listeners> {
+    let at = |c| path_for(&inner.root, c).expect("a socket");
+    Ok(Listeners(bind_at(at(Control::Full))?, bind_at(at(Control::ReadOnly))?))
 }
 
 /// Wake `serve` for good.
 pub(crate) fn unbind(inner: &Inner) {
-    let path = crate::control_path(&inner.root);
-    let _ = UnixStream::connect(&path);
-    let _ = std::fs::remove_file(path);
+    for c in [Control::Full, Control::ReadOnly] {
+        let path = path_for(&inner.root, c).expect("a socket");
+        let _ = UnixStream::connect(&path);
+        let _ = std::fs::remove_file(path);
+    }
 }
 
-pub(crate) fn serve(inner: Arc<Inner>, listener: UnixListener) {
-    for conn in listener.incoming() {
+pub(crate) fn serve(inner: Arc<Inner>, ls: Listeners) {
+    loop {
+        let ready = crate::accept::wait_readable(&[ls.0.as_raw_fd(), ls.1.as_raw_fd()]);
         if inner.stop.load(Ordering::Acquire) {
             return;
         }
-        if let Ok(conn) = conn {
-            let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
-            let caller = caller(&inner, &conn);
-            let mut r = BufReader::new(&conn);
-            let Ok(LineRead::Line(line)) = marspot_peer::control::read_line(&mut r) else { continue };
-            let answer = match request::parse(&line) {
-                Ok(req) => answer(&inner, caller, req.op),
-                Err(rej) => Response::Err(rej),
-            };
-            let mut text = answer.to_json();
-            text.push('\n');
-            let _ = (&conn).write_all(text.as_bytes());
+        for (l, read_only) in [(&ls.0, false), (&ls.1, true)] {
+            if !ready[usize::from(read_only)] {
+                continue;
+            }
+            while let Some(conn) = crate::accept::take(l) {
+                one(&inner, &conn, read_only);
+            }
         }
     }
 }
 
-/// The hosted session the connecting process runs under.
-fn caller(inner: &Inner, conn: &UnixStream) -> Option<SessionId> {
-    let mut pid: i32 = 0;
-    let mut len = std::mem::size_of::<i32>() as marspot_sys::socklen_t;
-    // SAFETY: getsockopt writes at most `len` bytes into `pid`.
-    let r = unsafe {
-        marspot_sys::getsockopt(conn.as_raw_fd(), marspot_sys::SOL_LOCAL, marspot_sys::LOCAL_PEERPID, (&raw mut pid).cast(), &mut len)
+fn one(inner: &Inner, conn: &UnixStream, read_only: bool) {
+    let caller = crate::accept::peer_pid(conn).and_then(|pid| session_of(inner, pid));
+    let mut r = BufReader::new(conn);
+    let Ok(LineRead::Line(line)) = marspot_peer::control::read_line(&mut r) else { return };
+    let answer = match request::parse(&line) {
+        Ok(req) if read_only && !reads_only(&req.op) => reject(
+            ErrorCode::Disabled,
+            "this session's control socket is read-only: it lists helpers, and refuses sending and starting or stopping helpers",
+        ),
+        Ok(req) => answer(inner, caller, req.op),
+        Err(rej) => Response::Err(rej),
     };
-    if r != 0 || pid <= 1 {
-        return None;
-    }
+    let mut text = answer.to_json();
+    text.push('\n');
+    let _ = (&*conn).write_all(text.as_bytes());
+}
+
+/// Whether `op` only reads.
+fn reads_only(op: &Op) -> bool {
+    matches!(op, Op::HelperList { .. })
+}
+
+/// The hosted session or helper process `pid` runs under: the one whose
+/// shell is its nearest such ancestor.
+pub(crate) fn session_of(inner: &Inner, pid: i32) -> Option<SessionId> {
     let shells: Vec<(i32, u64)> = {
         let t = inner.table();
         t.sessions.keys().filter_map(|&id| Some((crate::l3::read_entry(&inner.root, id)?.shell_child_pid, id))).collect()
@@ -157,6 +192,11 @@ fn start(inner: &Inner, caller: Option<SessionId>, a: HelperStartArgs) -> Respon
         title: a.title,
         budget: Some(Duration::from_secs(u64::from(a.budget_minutes) * 60)),
         tag: None,
+        // a helper reaches and is reached as the session that started it
+        args: Vec::new(),
+        marspot_mcp: pm.reach.marspot_mcp,
+        inbound: pm.reach.inbound,
+        control: pm.reach.control,
     };
     match crate::helpers::start_helper(inner, spec) {
         Ok(h) => Response::Ok(obj([

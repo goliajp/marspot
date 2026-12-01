@@ -208,6 +208,7 @@ mod tests {
             conversation: "u".into(),
             started_at: std::time::UNIX_EPOCH,
             helper: None,
+            reach: Default::default(),
         };
         let mut l = Live::new(meta, pid, None, std::os::unix::net::UnixStream::pair().unwrap().0, String::new());
         l.state = state;
@@ -220,20 +221,7 @@ mod tests {
     #[test]
     fn a_passed_budget_costs_the_watch_thread_a_bounded_number_of_wakeups() {
         let dir = std::env::temp_dir().join(format!("embed-watch-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
-        let inner = Arc::new(Inner {
-            host: crate::types::HostName::new("w").unwrap(),
-            root: crate::root::Root::new(dir.clone()).unwrap(),
-            bin: "/nonexistent".into(),
-            limits: Default::default(),
-            accounts: Box::new(crate::accounts::Interim),
-            events: crate::events::Events::new().unwrap(),
-            kq: crate::kq::Kq::new().unwrap(),
-            table: Default::default(),
-            stop: Default::default(),
-            tickets: Default::default(),
-            jobs: Default::default(),
-            wakeups: Default::default(),
-        });
+        let inner = Arc::new(Inner::for_test(&dir));
         let mut child = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
         let mut l = live(child.id() as i32, State::Busy);
         l.meta.config_dir = dir.join("config");

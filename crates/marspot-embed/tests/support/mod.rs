@@ -92,6 +92,7 @@ impl Sandbox {
             ("FAKE_EMBED_LOG".to_string(), path(self.log())),
             ("FAKE_EMBED_HOLD".to_string(), path(self.hold())),
             ("FAKE_EMBED_PEER".to_string(), path(peer_bin())),
+            ("MARSPOT_PEER_BIN".to_string(), path(peer_bin())),
         ];
         env.extend(self.extra_env.iter().cloned());
         env

@@ -35,6 +35,10 @@ impl Root {
     pub(crate) fn records_dir(&self) -> PathBuf {
         self.0.join("embed/sessions")
     }
+    /// The settings and MCP files written for session `id`'s launch.
+    pub(crate) fn launch_dir(&self, id: u64) -> PathBuf {
+        self.0.join("embed/launch").join(id.to_string())
+    }
     pub(crate) fn helper_dir(&self, id: u64) -> PathBuf {
         self.0.join("helpers").join(id.to_string())
     }

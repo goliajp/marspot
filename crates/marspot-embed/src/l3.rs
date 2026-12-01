@@ -189,6 +189,7 @@ pub(crate) fn forget(root: &Root, id: u64) {
     let _ = std::fs::remove_file(root.record(id));
     regions(root, id).delete();
     let _ = std::fs::remove_dir_all(root.session_dir(id));
+    let _ = std::fs::remove_dir_all(root.launch_dir(id));
 }
 
 /// SIGHUP, the signal that closes a session for good, and wait for the

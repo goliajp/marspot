@@ -1,0 +1,194 @@
+//! `Inbound::ViaHost`: a session whose messages from outside go to the
+//! host.  Its peerbus name leads to a socket of the host's
+//! (`divert/<id>.sock`, marked routed in the name table) rather than to
+//! its agent's inbox.  What the host itself, or a process under one of
+//! its sessions or helpers, sends there is passed on to the agent
+//! unchanged; anything else becomes an `Event::Message` naming the
+//! session and never reaches the agent.  The sender is told apart by
+//! the process at the other end of the connection while it is still
+//! connected; one that wrote and closed already (as `marspot-peer send`
+//! does) by the address its frames say they come from, the host's own
+//! inbox or one of its agents'.  Like the control socket's rule this
+//! guards against mistakes, not against a sender that lies.
+//! `embed-inbox` serves these sockets beside the host's own.
+
+use std::os::fd::{AsRawFd, RawFd};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::MutexGuard;
+
+use marspot_peer::control::LineRead;
+use marspot_peer::frame::{self, Inbound as Frame};
+
+use crate::inner::Inner;
+use crate::root::Root;
+use crate::types::SessionId;
+
+/// One connection's most lines.
+const MAX_LINES: usize = 256;
+
+pub(crate) fn path(root: &Root, id: u64) -> PathBuf {
+    root.path().join("divert").join(format!("{id}.sock"))
+}
+
+fn diverts(inner: &Inner) -> MutexGuard<'_, Vec<(u64, UnixListener)>> {
+    inner.diverts.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Bind a socket for each session in `want` that has none, and close
+/// those of sessions no longer in it; `embed-inbox` is told when the
+/// set changed.
+pub(crate) fn sync(inner: &Inner, want: &[u64]) {
+    let mut d = diverts(inner);
+    let before = d.len();
+    d.retain(|(id, _)| {
+        let keep = want.contains(id);
+        if !keep {
+            let _ = std::fs::remove_file(path(&inner.root, *id));
+        }
+        keep
+    });
+    let mut changed = d.len() != before;
+    for &id in want {
+        if d.iter().any(|(have, _)| *have == id) {
+            continue;
+        }
+        let p = path(&inner.root, id);
+        let bound = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| {
+            let _ = std::fs::remove_file(&p);
+            let l = UnixListener::bind(&p)?;
+            crate::accept::listen(&l)?;
+            Ok(l)
+        });
+        if let Ok(l) = bound {
+            d.push((id, l));
+            changed = true;
+        }
+    }
+    drop(d);
+    if changed {
+        inner.inbox_wake.wake();
+    }
+}
+
+/// Every socket closed, on close.
+pub(crate) fn close_all(inner: &Inner) {
+    sync(inner, &[]);
+}
+
+/// The sockets to wait on, by session.
+pub(crate) fn fds(inner: &Inner) -> Vec<(u64, RawFd)> {
+    diverts(inner).iter().map(|(id, l)| (*id, l.as_raw_fd())).collect()
+}
+
+/// Take every connection waiting on session `id`'s socket.
+pub(crate) fn serve_ready(inner: &Inner, id: u64) {
+    let conns: Vec<UnixStream> = {
+        let d = diverts(inner);
+        let Some((_, l)) = d.iter().find(|(have, _)| *have == id) else { return };
+        std::iter::from_fn(|| crate::accept::take(l)).take(64).collect()
+    };
+    for conn in conns {
+        one(inner, id, &conn);
+    }
+}
+
+/// Whether the process at the other end is the host or runs under one
+/// of its sessions or helpers.
+fn from_inside(inner: &Inner, conn: &UnixStream) -> bool {
+    match crate::accept::peer_pid(conn) {
+        Some(pid) if pid == std::process::id() as i32 => true,
+        Some(pid) => crate::control::session_of(inner, pid).is_some(),
+        None => false,
+    }
+}
+
+/// The addresses a frame from inside the host says it comes from: the
+/// host's own inbox and those of its sessions' and helpers' agents.
+fn inside_addresses(inner: &Inner) -> Vec<String> {
+    let metas: Vec<crate::meta::Meta> = inner.table().sessions.values().map(|l| l.meta.clone()).collect();
+    let mut out = vec![format!("uds:{}", inner.root.path().join("inbox.sock").display())];
+    out.extend(metas.iter().filter_map(|m| crate::claude::record(m)?.socket).map(|s| format!("uds:{s}")));
+    out
+}
+
+fn one(inner: &Inner, id: u64, conn: &UnixStream) {
+    let by_pid = from_inside(inner, conn);
+    let mut r = std::io::BufReader::new(conn);
+    let mut lines = Vec::new();
+    for _ in 0..MAX_LINES {
+        let Ok(LineRead::Line(line)) = marspot_peer::control::read_line(&mut r) else { break };
+        lines.push(line);
+    }
+    let inside_at = if by_pid { Vec::new() } else { inside_addresses(inner) };
+    let mut passing = Vec::new();
+    for line in lines {
+        let parsed = frame::parse_line(&line);
+        let from = match &parsed {
+            Ok(Frame::User(f)) => f.from.clone(),
+            Ok(Frame::Control { frame, .. }) => frame.str_at("from").map(str::to_string),
+            _ => None,
+        };
+        if by_pid || from.is_some_and(|f| inside_at.contains(&f)) {
+            passing.push(line);
+        } else if let Ok(Frame::User(f)) = parsed {
+            inner.emit(crate::peer::message(f.content, f.from, Some(SessionId(id))));
+        }
+    }
+    pass_on(inner, id, &passing);
+}
+
+/// Lines from inside the host, into the agent's own inbox as they came.
+fn pass_on(inner: &Inner, id: u64, lines: &[String]) {
+    let Some(meta) = inner.table().sessions.get(&id).map(|l| l.meta.clone()) else { return };
+    let Some(socket) = crate::claude::record(&meta).and_then(|r| r.socket) else { return };
+    let dirs = [crate::claude::registry_dir(&meta)];
+    for line in lines {
+        let _ = marspot_peer::inbox::write_in(&dirs, &socket, line);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use crate::types::Event;
+
+    /// The inbox thread takes a frame to the host and one to a diverted
+    /// session from another process that closed at once, and turns each
+    /// into an event naming its recipient.
+    #[test]
+    fn the_inbox_thread_serves_the_host_s_socket_and_a_diverted_one() {
+        let dir = std::env::temp_dir().join(format!("embed-divert-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
+        let inner = Arc::new(Inner::for_test(&dir));
+        let host_sock = dir.join("inbox.sock");
+        let l = UnixListener::bind(&host_sock).unwrap();
+        crate::accept::listen(&l).unwrap();
+        let i = Arc::clone(&inner);
+        let t = std::thread::spawn(move || crate::peer::serve(i, l));
+        sync(&inner, &[7]);
+        for (sock, text) in [(host_sock.clone(), "to-host"), (path(&inner.root, 7), "to-seven")] {
+            let line = frame::user_line(text, "uds:/tmp/x.sock", frame::Priority::Next, "m");
+            let script = "import socket,sys\ns=socket.socket(socket.AF_UNIX)\ns.connect(sys.argv[1])\ns.sendall(sys.argv[2].encode())\n";
+            let st = std::process::Command::new("/usr/bin/python3").args(["-c", script, sock.to_str().unwrap(), &line]).status().unwrap();
+            assert!(st.success());
+        }
+        let mut got = Vec::new();
+        while got.len() < 2 {
+            match inner.events.next(Some(Duration::from_secs(10))) {
+                Some(Event::Message { to, text, .. }) => got.push((to, text)),
+                Some(_) => {}
+                None => panic!("no event; got {got:?}"),
+            }
+        }
+        got.sort_by_key(|(to, _)| to.map(|s| s.0));
+        assert_eq!(got, vec![(None, "to-host".to_string()), (Some(SessionId(7)), "to-seven".to_string())]);
+        inner.stop.store(true, std::sync::atomic::Ordering::Release);
+        let _ = UnixStream::connect(&host_sock);
+        t.join().unwrap();
+        close_all(&inner);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

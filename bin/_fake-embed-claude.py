@@ -19,6 +19,17 @@ turn ends, as a helper's agent does.
 A message holding FAKE-APPROVE ends in a tool call no result follows,
 as claude does while it waits for an approval, and the turn stays open.
 
+A message holding `FAKE-HOOK <name>` runs the PreToolUse hooks for
+SendMessage of the `--settings` file it was given, as claude runs them
+before a SendMessage to <name>, and logs what they print
+(`hook<TAB>pid<TAB>...`).  `FAKE-CTL-SEND <name>` and `FAKE-CTL-LIST`
+send a `pane.send` of "from inside" to <name>, or a `helper.list`,
+straight to the socket in MARSPOT_CONTROL and log its answer
+(`ctl<TAB>pid<TAB>...`).  `FAKE-RAW <socket> <word>` writes one user
+frame holding <word> straight into <socket>, as a process inside the
+session would (`raw<TAB>pid<TAB>ok` or the error).  At start it logs MARSPOT_CONTROL
+(`env<TAB>pid<TAB>MARSPOT_CONTROL=<value, or - when not set>`).
+
 Environment:
   FAKE_EMBED_LOG     a file each start (`start<TAB>pid<TAB>args`) and
                      each turn (`turn<TAB>pid<TAB>text`) is appended to
@@ -72,6 +83,7 @@ def note(kind, text):
 
 
 note("start", " ".join(args))
+note("env", "MARSPOT_CONTROL=%s" % os.environ.get("MARSPOT_CONTROL", "-"))
 cwd = os.getcwd()
 slug = "".join(c if c.isascii() and c.isalnum() else "-" for c in cwd)
 os.makedirs(os.path.join(config, "projects", slug), exist_ok=True)
@@ -115,6 +127,57 @@ def append(rec):
         f.write(json.dumps(rec) + "\n")
 
 
+def run_hooks(to):
+    path = args[args.index("--settings") + 1] if "--settings" in args else None
+    if not path:
+        note("hook", "no --settings")
+        return
+    with open(path) as f:
+        settings = json.load(f)
+    event = {"hook_event_name": "PreToolUse", "tool_name": "SendMessage", "session_id": conv,
+             "tool_input": {"to": to, "message": "x"}}
+    for entry in settings.get("hooks", {}).get("PreToolUse", []):
+        if entry.get("matcher") != "SendMessage":
+            continue
+        for h in entry.get("hooks", []):
+            r = subprocess.run(["/bin/sh", "-c", h["command"]], input=json.dumps(event), capture_output=True,
+                               text=True, timeout=30)
+            note("hook", ("%d %s" % (r.returncode, r.stdout)).replace("\n", " "))
+
+
+def raw(path, word):
+    try:
+        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        s.settimeout(10)
+        s.connect(path)
+        frame = {"msgV": 1, "msg_id": "raw-%d" % pid, "type": "user", "priority": "next", "from": "uds:" + inbox,
+                 "message": {"role": "user", "content": word}}
+        s.sendall((json.dumps(frame) + "\n").encode())
+        s.close()
+        note("raw", "ok")
+    except OSError as e:
+        note("raw", str(e))
+
+
+def control(req):
+    path = os.environ.get("MARSPOT_CONTROL")
+    if not path:
+        note("ctl", "no MARSPOT_CONTROL")
+        return
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(10)
+    s.connect(path)
+    s.sendall((json.dumps(req) + "\n").encode())
+    answer = b""
+    while not answer.endswith(b"\n"):
+        chunk = s.recv(65536)
+        if not chunk:
+            break
+        answer += chunk
+    s.close()
+    note("ctl", answer.decode("utf-8", "replace").strip())
+
+
 def turn(text):
     note("turn", text)
     append({"type": "user", "message": {"role": "user", "content": text}})
@@ -123,6 +186,17 @@ def turn(text):
         r = subprocess.run([os.environ["FAKE_EMBED_PEER"], "helper", "start", "--agent", "claude", "--model", "m1",
                             "--", "sub task"], capture_output=True, text=True, timeout=30)
         note("peer", ("%d %s %s" % (r.returncode, r.stdout, r.stderr)).replace("\n", " "))
+    m = re.search(r"FAKE-HOOK (\S+)", text)
+    if m:
+        run_hooks(m.group(1))
+    m = re.search(r"FAKE-CTL-SEND (\S+)", text)
+    if m:
+        control({"op": "pane.send", "args": {"target": m.group(1), "text": "from inside"}})
+    m = re.search(r"FAKE-RAW (\S+) (\S+)", text)
+    if m:
+        raw(m.group(1), m.group(2))
+    if "FAKE-CTL-LIST" in text:
+        control({"op": "helper.list", "args": {}})
     if "FAKE-APPROVE" in text:
         append({"type": "assistant", "message": {"role": "assistant", "content": [
             {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {}}]}})

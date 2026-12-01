@@ -17,9 +17,11 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread::JoinHandle;
 
+mod accept;
 mod accounts;
 mod claude;
 mod control;
+mod divert;
 mod error;
 mod events;
 mod helper_dirs;
@@ -29,6 +31,7 @@ mod helpers;
 mod inner;
 mod jobs;
 mod kq;
+mod launch_args;
 mod l3;
 mod meta;
 mod names;
@@ -45,7 +48,7 @@ pub use error::{CapSource, Error, LimitKind, Refusal};
 pub use events::Events;
 pub use helper_types::{EndWhy, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
 pub use types::{
-    AccountChoice, Agent, Class, Event, HostName, Limits, Prompt, PromptId, PromptKind, Reason, Restore, SessionBinary,
+    AccountChoice, Agent, Class, Control, Event, HostName, Inbound, Limits, Prompt, PromptId, PromptKind, Reason, Restore, SessionBinary,
     SessionId, SessionInfo, SessionName, SessionSpec, State, Ticket, When,
 };
 
@@ -78,11 +81,6 @@ pub struct Embed {
     _lock: std::fs::File,
 }
 
-/// The socket the agents of hosted sessions reach the host through.
-pub(crate) fn control_path(root: &root::Root) -> PathBuf {
-    root.path().join("control.sock")
-}
-
 impl Embed {
     /// Take the state root (`Error::Busy` when another process holds
     /// it), attach to every session whose process still runs, and start
@@ -110,6 +108,7 @@ impl Embed {
         peer::unregister(&self.peer);
         names::withdraw(&self.inner);
         control::unbind(&self.inner);
+        divert::close_all(&self.inner);
         self.inner.jobs.close();
         for t in self.threads.drain(..) {
             let _ = t.join();

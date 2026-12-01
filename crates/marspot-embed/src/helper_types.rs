@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-use crate::types::{AccountChoice, Agent, Class, Prompt, SessionId};
+use crate::types::{AccountChoice, Agent, Class, Control, Inbound, Prompt, SessionId};
 
 /// A helper's own session number.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -36,6 +36,12 @@ pub struct HelperSpec {
     pub budget: Option<Duration>,
     /// echoed unchanged in `HelperState` and `HelperEnded`
     pub tag: Option<String>,
+    /// launch flags from the allowlist only, as for a session
+    pub args: Vec<String>,
+    /// as for a session
+    pub marspot_mcp: bool,
+    pub inbound: Inbound,
+    pub control: Control,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

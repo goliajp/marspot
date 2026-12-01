@@ -8,11 +8,11 @@
 use std::io::{BufRead, BufReader};
 
 use marspot_peer::control::{LineRead, MAX_SEND_BYTES};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use marspot_json::{Value, obj};
 use marspot_peer::envelope::{self, Mode};
@@ -20,7 +20,7 @@ use marspot_peer::frame::{self, Inbound, Priority};
 
 use crate::error::Error;
 use crate::inner::Inner;
-use crate::types::{Class, Event};
+use crate::types::{Class, Event, SessionId};
 use crate::Embed;
 
 /// What a record of ours says it is, beside Claude Code's own fields.
@@ -52,6 +52,7 @@ pub(crate) fn register(inner: &Inner) -> std::io::Result<(Peer, UnixListener)> {
     let socket = inner.root.path().join("inbox.sock");
     let _ = std::fs::remove_file(&socket);
     let listener = UnixListener::bind(&socket)?;
+    crate::accept::listen(&listener)?;
     let dir = registry_dir();
     std::fs::create_dir_all(&dir)?;
     let pid = std::process::id() as i32;
@@ -83,17 +84,33 @@ pub(crate) fn register(inner: &Inner) -> std::io::Result<(Peer, UnixListener)> {
     Ok((Peer { socket, record }, listener))
 }
 
-/// `embed-inbox`: block in `accept` and turn each user frame into an
-/// event.  Woken for `close` by a connection of its own.
+/// `embed-inbox`: block in `poll` on the host's inbox and the sessions'
+/// diverted ones, and turn each user frame to the host into an event.
+/// Woken for `close` by a connection of its own, and by `divert::sync`
+/// when the set of sockets changed.
 pub(crate) fn serve(inner: Arc<Inner>, listener: UnixListener) {
-    for conn in listener.incoming() {
+    loop {
+        let diverts = crate::divert::fds(&inner);
+        let mut fds = vec![listener.as_raw_fd(), inner.inbox_wake.fd()];
+        fds.extend(diverts.iter().map(|(_, fd)| *fd));
+        let ready = crate::accept::wait_readable(&fds);
         if inner.stop.load(Ordering::Acquire) {
             return;
         }
-        let Ok(conn) = conn else { continue };
-        let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
-        for ev in read_messages(&mut BufReader::new(conn)) {
-            inner.emit(ev);
+        if ready[1] {
+            inner.inbox_wake.drain();
+        }
+        if ready[0] {
+            while let Some(conn) = crate::accept::take(&listener) {
+                for ev in read_messages(&mut BufReader::new(conn)) {
+                    inner.emit(ev);
+                }
+            }
+        }
+        for (i, (id, _)) in diverts.iter().enumerate() {
+            if ready[i + 2] {
+                crate::divert::serve_ready(&inner, *id);
+            }
         }
     }
 }
@@ -106,7 +123,7 @@ fn read_messages(r: &mut impl BufRead) -> Vec<Event> {
     for _ in 0..256 {
         let Ok(LineRead::Line(line)) = marspot_peer::control::read_line(r) else { break };
         if let Ok(Inbound::User(f)) = frame::parse_line(&line) {
-            out.push(message(f.content, f.from));
+            out.push(message(f.content, f.from, None));
         }
     }
     out
@@ -127,9 +144,12 @@ fn capped(mut text: String) -> String {
     text
 }
 
-fn message(content: String, from: Option<String>) -> Event {
+/// A message as the host is told it; `to`: the session it was sent
+/// to, `None` for the host itself.
+pub(crate) fn message(content: String, from: Option<String>, to: Option<SessionId>) -> Event {
     match envelope::parse(&content) {
         Some(p) => Event::Message {
+            to,
             from: p.from_name.or(p.from.clone()).or(from).unwrap_or_default(),
             from_class: match p.from_mode {
                 Some(Mode::Bypass) => Class::Bypass,
@@ -138,7 +158,7 @@ fn message(content: String, from: Option<String>) -> Event {
             text: capped(p.body),
             reply_to: p.from,
         },
-        None => Event::Message { from: from.clone().unwrap_or_default(), from_class: Class::Prompting, text: capped(content), reply_to: from },
+        None => Event::Message { to, from: from.clone().unwrap_or_default(), from_class: Class::Prompting, text: capped(content), reply_to: from },
     }
 }
 

@@ -8,8 +8,8 @@ use marspot_peer::frame::{Priority, user_line};
 use crate::accounts::PickSpec;
 use crate::error::{CapSource, Error, LimitKind, Refusal};
 use crate::inner::{Inner, Live};
-use crate::meta::Meta;
-use crate::types::{AccountChoice, Agent, Event, SessionId, SessionInfo, SessionSpec, State, Ticket, When};
+use crate::meta::{Meta, Reach};
+use crate::types::{AccountChoice, Agent, Control, Event, SessionId, SessionInfo, SessionSpec, State, Ticket, When};
 use crate::Embed;
 
 /// The most one `say` carries.
@@ -27,7 +27,8 @@ impl Embed {
     /// the process to come up; not for a latency-sensitive thread.
     pub fn start(&self, spec: SessionSpec) -> Result<SessionId, Error> {
         let inner = &self.inner;
-        let args = crate::claude::allowed_args(&spec.args)?;
+        crate::launch_args::plan(&spec.args, spec.marspot_mcp && spec.control != Control::None)?;
+        let args = spec.args.clone();
         let cap = inner.accounts.cap_for(&inner.host);
         if spec.class > cap {
             return Err(refused(Refusal::ClassAboveCap { asked: spec.class, cap, from: CapSource::HostsToml }));
@@ -164,6 +165,7 @@ fn start_held(inner: &Inner, spec: SessionSpec, args: Vec<String>) -> Result<Ses
         conversation: marspot_peer::rand::uuid_v4(),
         started_at: SystemTime::now(),
         helper: None,
+        reach: Reach { marspot_mcp: spec.marspot_mcp, inbound: spec.inbound, control: spec.control },
     };
     begin(inner, meta, spec.account, None)?;
     Ok(id)
@@ -209,9 +211,9 @@ pub(crate) fn begin(inner: &Inner, mut meta: Meta, account: AccountChoice, promp
 
 fn launch(inner: &Inner, meta: Meta, prompt: Option<&str>) -> Result<(), Error> {
     let id = meta.id.0;
+    let line = launch_line(inner, &meta, false, prompt)?;
     let spawned = crate::l3::spawn(&inner.root, &inner.bin, id, &meta.cwd)?;
     crate::l3::wait_drawn(&inner.root, id, Duration::from_secs(5));
-    let line = crate::claude::launch_line(&meta, false, &crate::control_path(&inner.root), prompt);
     crate::l3::type_bytes(&spawned.control, id, line.as_bytes())?;
     let mut live = Live::new(meta, spawned.entry.pid, Some(spawned.child), spawned.control, spawned.entry.build);
     let mut t = inner.table();
@@ -222,4 +224,12 @@ fn launch(inner: &Inner, meta: Meta, prompt: Option<&str>) -> Result<(), Error> 
     drop(t);
     inner.kq.wake();
     Ok(())
+}
+
+/// The line that starts `meta`'s agent, its settings and MCP files
+/// written for this launch.
+pub(crate) fn launch_line(inner: &Inner, meta: &Meta, resume: bool, prompt: Option<&str>) -> Result<String, Error> {
+    let args = crate::launch_args::launch_args(&inner.root, meta, crate::launch_args::peer_bin().as_deref())?;
+    let control = crate::control::path_for(&inner.root, meta.reach.control);
+    Ok(crate::claude::launch_line(meta, resume, control.as_deref(), &args, prompt))
 }

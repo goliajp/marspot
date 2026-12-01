@@ -119,6 +119,32 @@ impl Limits {
     }
 }
 
+/// Where a message from outside the host to a hosted session goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Inbound {
+    /// into the agent's own inbox, as the sender asked
+    #[default]
+    Direct,
+    /// to the host, as an `Event::Message` naming the session; only the
+    /// host's own `say()` reaches the agent.  Messages from the host and
+    /// from its other sessions and helpers still go straight in
+    ViaHost,
+}
+
+/// What a hosted session's agent may do through the host's control
+/// socket (`MARSPOT_CONTROL`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Control {
+    /// list, start and stop its helpers, and send
+    #[default]
+    Full,
+    /// a socket that answers reads only; a send or a helper start or
+    /// stop is refused
+    ReadOnly,
+    /// `MARSPOT_CONTROL` is not set in the session at all
+    None,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PromptKind {
     RunCommand,
@@ -176,11 +202,23 @@ pub struct SessionSpec {
     pub model: Option<String>,
     pub account: AccountChoice,
     pub cwd: PathBuf,
-    /// launch flags from the allowlist only; replayed on every restore
+    /// launch flags from the allowlist only; replayed on every restore.
+    /// `--settings` may carry hooks only.  The state the host is told
+    /// is read from the agent's transcript and needs no tool, but a
+    /// `--tools` list decides what the agent can do: a helper needs a
+    /// tool that writes files (Write, Edit or Bash) to leave its result,
+    /// messaging peers needs SendMessage and ListAgents, and marspot's
+    /// MCP tools need the MCP tools left in
     pub args: Vec<String>,
     pub class: Class,
     /// restored after a host or machine restart
     pub resident: bool,
+    /// `true` (what a host should pass unless it builds its own tool
+    /// set): marspot's MCP server joins the session's MCP config;
+    /// `false`: only marspot's hooks are merged into its settings
+    pub marspot_mcp: bool,
+    pub inbound: Inbound,
+    pub control: Control,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -207,9 +245,10 @@ pub enum Event {
     /// `tag`: of the `say()` this state follows
     SessionState { s: SessionId, state: State, tag: Option<String> },
     SessionRestored { s: SessionId, how: Restore },
-    /// a message to the host; `from_class` is what the sender says of
-    /// itself, `reply_to` its address
-    Message { from: String, from_class: Class, text: String, reply_to: Option<String> },
+    /// a message to the host, or with `to` to one of its sessions or
+    /// helpers whose inbound goes through the host; `from_class` is what
+    /// the sender says of itself, `reply_to` its address
+    Message { to: Option<SessionId>, from: String, from_class: Class, text: String, reply_to: Option<String> },
     HelperState { h: HelperId, state: HelperState, tag: Option<String> },
     /// `result`: the whole of `result.md`, at most 256 KiB
     HelperEnded { h: HelperId, why: EndWhy, result: Option<String>, last_screen: String, tag: Option<String> },

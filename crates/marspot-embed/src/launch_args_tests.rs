@@ -1,0 +1,127 @@
+use super::*;
+use crate::types::{Agent, Class, Inbound, SessionId, SessionName};
+
+fn v(words: &[&str]) -> Vec<String> {
+    words.iter().map(|w| w.to_string()).collect()
+}
+
+fn dir() -> PathBuf {
+    let d = std::env::temp_dir().join(format!("embed-args-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn refusal(r: Result<Plan, Error>) -> Refusal {
+    match r {
+        Err(Error::Refused { why }) => why,
+        Err(e) => panic!("{e}"),
+        Ok(p) => panic!("passed: {:?}", p.pass),
+    }
+}
+
+#[test]
+fn only_carried_flags_pass_and_permission_flags_are_named() {
+    let ok = v(&[
+        "--add-dir", "/a", "/b", "--append-system-prompt-file=/p", "--system-prompt-file", "/s", "--tools", "Bash", "Edit",
+        "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands", "--effort", "high",
+    ]);
+    let mut split = ok.clone();
+    split.splice(3..4, v(&["--append-system-prompt-file", "/p"]));
+    assert_eq!(plan(&ok, true).unwrap().pass, split, "every one of them passes, `--flag=value` as two words");
+    for bad in ["--permission-mode", "--dangerously-skip-permissions", "--allowedTools", "--verbose", "--model"] {
+        assert_eq!(refusal(plan(&v(&[bad, "x"]), true)), Refusal::FlagNotAllowed { flag: bad.into() });
+    }
+    assert!(plan(&v(&["--add-dir"]), true).is_err(), "a carried flag needs its value");
+    assert!(plan(&v(&["--strict-mcp-config=1"]), true).is_err(), "a switch takes no value");
+}
+
+#[test]
+fn settings_carry_hooks_only_and_every_other_key_is_named() {
+    let d = dir();
+    for key in ["permissions", "defaultMode", "sandbox", "env", "apiKeyHelper", "model", "enableAllProjectMcpServers"] {
+        let f = d.join(format!("{key}.json"));
+        std::fs::write(&f, format!("{{\"hooks\": {{}}, \"{key}\": 1}}")).unwrap();
+        let args = v(&["--settings", f.to_str().unwrap()]);
+        assert_eq!(refusal(plan(&args, true)), Refusal::SettingNotAllowed { key: key.into() });
+    }
+    let inline = v(&["--settings", "{\"permissions\": {\"allow\": [\"Bash\"]}}"]);
+    assert_eq!(refusal(plan(&inline, true)), Refusal::SettingNotAllowed { key: "permissions".into() });
+    let missing = v(&["--settings", "/no/such/settings.json"]);
+    assert!(matches!(refusal(plan(&missing, true)), Refusal::LaunchFile { .. }));
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+fn meta(args: Vec<String>, marspot_mcp: bool, control: Control) -> Meta {
+    Meta {
+        id: SessionId(5),
+        name: SessionName::new("w1").unwrap(),
+        agent: Agent::Claude,
+        model: None,
+        profile: None,
+        config_dir: "/tmp/c".into(),
+        cwd: "/tmp".into(),
+        args,
+        class: Class::Prompting,
+        resident: true,
+        conversation: "u".into(),
+        started_at: std::time::UNIX_EPOCH,
+        helper: None,
+        reach: crate::meta::Reach { marspot_mcp, inbound: Inbound::Direct, control },
+    }
+}
+
+fn read(p: &str) -> Value {
+    marspot_json::parse(&std::fs::read_to_string(p).unwrap()).unwrap()
+}
+
+fn after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.iter().position(|a| a == flag).map(|i| args[i + 1].as_str())
+}
+
+/// The host's hooks and servers, and marspot's beside them; without
+/// `marspot_mcp` (or without a control socket) marspot's hooks only.
+/// Each launch writes the files again from the host's own, at the same
+/// paths under the root.
+#[test]
+fn the_files_passed_merge_the_host_s_hooks_and_servers_with_marspot_s() {
+    let d = dir();
+    let root = Root::new(d.join("root")).unwrap();
+    let settings = d.join("host-settings.json");
+    std::fs::write(&settings, r#"{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "/h/guard"}]}]}}"#).unwrap();
+    let mcp = d.join("host-mcp.json");
+    std::fs::write(&mcp, r#"{"mcpServers": {"mine": {"command": "/h/server"}}}"#).unwrap();
+    let args = v(&["--setting-sources", "", "--settings", settings.to_str().unwrap(), "--strict-mcp-config", "--mcp-config", mcp.to_str().unwrap()]);
+    let peer = Some(Path::new("/x/marspot-peer"));
+
+    let out = launch_args(&root, &meta(args.clone(), true, Control::Full), peer).unwrap();
+    assert_eq!(&out[..3], &v(&["--setting-sources", "", "--strict-mcp-config"])[..], "{out:?}");
+    let s = read(after(&out, "--settings").unwrap());
+    let pre = s.at(&["hooks", "PreToolUse"]).unwrap().arr();
+    assert_eq!(pre.len(), 2);
+    assert_eq!(pre[0].str_at("matcher"), Some("Bash"));
+    assert_eq!(pre[1].str_at("matcher"), Some("SendMessage"));
+    assert!(pre[1].to_json().contains("'/x/marspot-peer' claude-hook"));
+    assert_eq!(s.at(&["hooks", "PostToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("ListAgents"));
+    assert!(matches!(&s, Value::Obj(kv) if kv.len() == 1), "hooks and nothing else");
+    let m = read(after(&out, "--mcp-config").unwrap());
+    assert_eq!(m.at(&["mcpServers", "mine", "command"]).and_then(Value::str), Some("/h/server"));
+    assert_eq!(m.at(&["mcpServers", "marspot", "command"]).and_then(Value::str), Some("/x/marspot-peer"));
+    assert!(after(&out, "--settings").unwrap().starts_with(root.launch_dir(5).to_str().unwrap()));
+
+    for (mcp_on, control) in [(false, Control::Full), (true, Control::None)] {
+        let out = launch_args(&root, &meta(args.clone(), mcp_on, control), peer).unwrap();
+        let m = read(after(&out, "--mcp-config").unwrap());
+        assert!(m.at(&["mcpServers", "marspot"]).is_none(), "{mcp_on} {control:?}");
+        assert!(m.at(&["mcpServers", "mine"]).is_some());
+        assert!(read(after(&out, "--settings").unwrap()).at(&["hooks", "PreToolUse"]).unwrap().to_json().contains("claude-hook"));
+    }
+    // no host MCP and no marspot server: no MCP file at all
+    let out = launch_args(&root, &meta(Vec::new(), false, Control::Full), peer).unwrap();
+    assert!(after(&out, "--mcp-config").is_none(), "{out:?}");
+
+    // the host's own server may not take marspot's name
+    std::fs::write(&mcp, r#"{"mcpServers": {"marspot": {"command": "/h/x"}}}"#).unwrap();
+    assert!(matches!(refusal(plan(&args, true)), Refusal::LaunchFile { .. }));
+    assert!(plan(&args, false).is_ok());
+    std::fs::remove_dir_all(d).unwrap();
+}

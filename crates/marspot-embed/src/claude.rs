@@ -1,6 +1,6 @@
-//! What is particular to a hosted Claude session: its launch line, the
-//! flags a host may pass, where its record and transcript are, and what
-//! its transcript says it is doing.
+//! What is particular to a hosted Claude session: its launch line,
+//! where its record and transcript are, and what its transcript says it
+//! is doing.
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use marspot_adapters::claude::activity::activity_of;
 use marspot_agent::state::Activity;
 
-use crate::error::{Error, Refusal};
 use crate::meta::Meta;
 use crate::types::{Class, Prompt, PromptId, PromptKind, State};
 
@@ -18,56 +17,28 @@ fn program() -> String {
     std::env::var("MARSPOT_TEST_AGENT_BIN").unwrap_or_else(|_| "claude".to_string())
 }
 
-/// Flags that do not touch permission and are replayed whenever the
-/// agent is started again; `true`: the flag takes every word up to the
-/// next flag.
-fn carried(flag: &str) -> Option<bool> {
-    match flag {
-        "--append-system-prompt" | "--append-system-prompt-file" | "--system-prompt-file" => Some(false),
-        "--add-dir" | "--mcp-config" => Some(true),
-        _ => None,
-    }
-}
-
-/// `args` as passed, once every flag in it is a carried one; a
-/// permission flag or any other flag is refused by name.
-pub(crate) fn allowed_args(args: &[String]) -> Result<Vec<String>, Error> {
-    let mut i = 0;
-    while i < args.len() {
-        let w = &args[i];
-        let name = w.split_once('=').map_or(w.as_str(), |(n, _)| n);
-        let Some(many) = carried(name) else {
-            return Err(Error::Refused { why: Refusal::FlagNotAllowed { flag: name.to_string() } });
-        };
-        i += 1;
-        if !w.contains('=') {
-            if i >= args.len() {
-                return Err(Error::Refused { why: Refusal::FlagNotAllowed { flag: name.to_string() } });
-            }
-            i += 1;
-            while many && i < args.len() && !args[i].starts_with('-') {
-                i += 1;
-            }
-        }
-    }
-    Ok(args.to_vec())
-}
-
 fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 /// The line typed into the session's new shell to start the agent, or,
 /// with `resume`, to start it again on the same conversation; `prompt`
-/// is the agent's first message.
-pub(crate) fn launch_line(m: &Meta, resume: bool, control: &Path, prompt: Option<&str>) -> String {
-    let mut words = vec![
+/// is the agent's first message.  `control`: the socket the agent is
+/// told in `MARSPOT_CONTROL`, `None` to take the variable out of its
+/// environment.  `args`: from [`crate::launch_args::launch_args`].  The
+/// class flag comes last of marspot's own and is never taken from the
+/// host's flags or files.
+pub(crate) fn launch_line(m: &Meta, resume: bool, control: Option<&Path>, args: &[String], prompt: Option<&str>) -> String {
+    let mut words = match control {
+        Some(c) => vec![format!("MARSPOT_CONTROL={}", quote(&c.to_string_lossy()))],
+        None => vec!["env".to_string(), "-u".to_string(), "MARSPOT_CONTROL".to_string()],
+    };
+    words.extend([
         format!("CLAUDE_CONFIG_DIR={}", quote(&m.config_dir.to_string_lossy())),
-        format!("MARSPOT_CONTROL={}", quote(&control.to_string_lossy())),
         quote(&program()),
         if resume { "--resume" } else { "--session-id" }.to_string(),
         quote(&m.conversation),
-    ];
+    ]);
     if let Some(model) = &m.model {
         words.extend(["--model".to_string(), quote(model)]);
     }
@@ -75,7 +46,7 @@ pub(crate) fn launch_line(m: &Meta, resume: bool, control: &Path, prompt: Option
         Class::Bypass => words.push("--dangerously-skip-permissions".into()),
         Class::Prompting => words.extend(["--permission-mode".to_string(), "default".to_string()]),
     }
-    words.extend(m.args.iter().map(|a| quote(a)));
+    words.extend(args.iter().map(|a| quote(a)));
     if let Some(p) = prompt {
         words.extend(["--".to_string(), quote(p)]);
     }
@@ -176,20 +147,37 @@ pub(crate) fn state(m: &Meta, prompt: &mut u64) -> State {
 mod tests {
     use super::*;
 
-    fn v(words: &[&str]) -> Vec<String> {
-        words.iter().map(|w| w.to_string()).collect()
+    fn meta(class: Class) -> Meta {
+        Meta {
+            id: crate::types::SessionId(3),
+            name: crate::types::SessionName::new("w1").unwrap(),
+            agent: crate::types::Agent::Claude,
+            model: None,
+            profile: None,
+            config_dir: "/tmp/c".into(),
+            cwd: "/tmp".into(),
+            args: vec!["--setting-sources".into(), "".into()],
+            class,
+            resident: false,
+            conversation: "u".into(),
+            started_at: std::time::UNIX_EPOCH,
+            helper: None,
+            reach: Default::default(),
+        }
     }
 
+    /// The class flag is always on the line, whatever the host's flags
+    /// leave out of the settings claude reads: it never comes from them.
     #[test]
-    fn only_carried_flags_pass_and_permission_flags_are_named() {
-        assert!(allowed_args(&v(&["--add-dir", "/a", "/b", "--append-system-prompt-file=/p"])).is_ok());
-        for bad in ["--permission-mode", "--dangerously-skip-permissions", "--verbose"] {
-            match allowed_args(&v(&[bad, "x"])) {
-                Err(Error::Refused { why: Refusal::FlagNotAllowed { flag } }) => assert_eq!(flag, bad),
-                other => panic!("{other:?}"),
-            }
-        }
-        assert!(allowed_args(&v(&["--add-dir"])).is_err(), "a carried flag needs its value");
+    fn the_class_is_stated_on_every_line_and_control_none_unsets_the_variable() {
+        let args = vec!["--setting-sources".to_string(), String::new(), "--settings".into(), "/r/s.json".into()];
+        let line = launch_line(&meta(Class::Prompting), false, Some(Path::new("/r/control.sock")), &args, None);
+        assert!(line.starts_with("MARSPOT_CONTROL='/r/control.sock' CLAUDE_CONFIG_DIR='/tmp/c' "), "{line}");
+        assert!(line.contains(" --permission-mode default '--setting-sources' '' '--settings' '/r/s.json'\r"), "{line}");
+        let line = launch_line(&meta(Class::Bypass), true, None, &args, Some("go"));
+        assert!(line.starts_with("env -u MARSPOT_CONTROL CLAUDE_CONFIG_DIR='/tmp/c' "), "{line}");
+        assert!(line.contains(" --dangerously-skip-permissions '--setting-sources'"), "{line}");
+        assert!(line.ends_with(" -- 'go'\r"), "{line}");
     }
 
     #[test]

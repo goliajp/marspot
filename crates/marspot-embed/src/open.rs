@@ -35,6 +35,8 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
         tickets: AtomicU64::new(0),
         jobs: Default::default(),
         wakeups: AtomicU64::new(0),
+        diverts: Mutex::new(Vec::new()),
+        inbox_wake: crate::accept::Wake::new()?,
     };
     let _ = cfg.accounts_root;
     let lost = attach_all(&inner);

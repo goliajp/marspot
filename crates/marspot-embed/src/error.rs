@@ -47,6 +47,11 @@ pub enum Refusal {
     PromptChanged { s: SessionId },
     Unsupported { agent: Agent, op: &'static str },
     FlagNotAllowed { flag: String },
+    /// a `--settings` key other than `hooks`
+    SettingNotAllowed { key: String },
+    /// a `--settings` or `--mcp-config` value that does not read, or
+    /// does not have the shape the flag takes
+    LaunchFile { flag: String, value: String, why: String },
 }
 
 impl From<std::io::Error> for Error {
@@ -94,6 +99,10 @@ impl fmt::Display for Refusal {
             Refusal::FlagNotAllowed { flag } => {
                 write!(f, "launch flag {flag} is not allowed: only the carried flags pass, and the class sets permission")
             }
+            Refusal::SettingNotAllowed { key } => {
+                write!(f, "settings key {key} is not allowed: --settings may carry hooks only, and the class sets permission")
+            }
+            Refusal::LaunchFile { flag, value, why } => write!(f, "{flag} {value}: {why}"),
         }
     }
 }

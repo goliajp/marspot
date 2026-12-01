@@ -5,11 +5,14 @@
 //! Usage: embed_host <host-name> <state-root> <session-binary>
 //!
 //! Commands, one a line:
-//!   start <name> <cwd> <profile|auto> <resident 0|1> <class p|b> [args…]
+//!   start <name> <cwd> <profile|auto> <resident 0|1> <class p|b>[,opt…] [args…]
+//!     opt: `via` (inbound through the host), `ro` / `noctl` (control
+//!     read-only / none), `nomcp` (no marspot MCP server)
 //!   say <id> <next|now|idle> <tag|-> <text…>
 //!   end <id>
 //!   sessions
 //!   helper <host|parent session id> <cwd> <tag|-> <task…>
+//!   helpero <opt[,opt…]|-> <host|parent session id> <cwd> <tag|-> <task…>
 //!   helperb <budget ms> <host|parent session id> <cwd> <tag|-> <task…>
 //!   helpers
 //!   hstop <id>
@@ -26,7 +29,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use marspot_embed::{
-    AccountChoice, Agent, Class, Config, Embed, HelperId, HelperSpec, HostName, Limits, Parent, SessionBinary, SessionId,
+    AccountChoice, Agent, Class, Config, Control, Embed, HelperId, HelperSpec, HostName, Inbound, Limits, Parent, SessionBinary, SessionId,
     SessionName, SessionSpec, When,
 };
 
@@ -37,8 +40,24 @@ fn say(line: &str) {
     let _ = out.flush();
 }
 
+/// marspot_mcp, inbound, control from words like `via,ro`.
+fn reach(opts: &[&str]) -> (bool, Inbound, Control) {
+    let has = |o: &str| opts.contains(&o);
+    let control = if has("noctl") {
+        Control::None
+    } else if has("ro") {
+        Control::ReadOnly
+    } else {
+        Control::Full
+    };
+    (!has("nomcp"), if has("via") { Inbound::ViaHost } else { Inbound::Direct }, control)
+}
+
 fn start(e: &Embed, w: &[&str]) -> Result<String, String> {
     let [name, cwd, account, resident, class, rest @ ..] = w else { return Err("start needs 5 words".into()) };
+    let mut class_opts = class.split(',');
+    let class = class_opts.next().unwrap_or("p");
+    let (marspot_mcp, inbound, control) = reach(&class_opts.collect::<Vec<_>>());
     let spec = SessionSpec {
         name: SessionName::new(name).map_err(|e| e.to_string())?,
         agent: Agent::Claude,
@@ -49,8 +68,11 @@ fn start(e: &Embed, w: &[&str]) -> Result<String, String> {
         },
         cwd: PathBuf::from(cwd),
         args: rest.iter().map(|s| s.to_string()).collect(),
-        class: if *class == "b" { Class::Bypass } else { Class::Prompting },
+        class: if class == "b" { Class::Bypass } else { Class::Prompting },
         resident: *resident == "1",
+        marspot_mcp,
+        inbound,
+        control,
     };
     e.start(spec).map(|id| id.0.to_string()).map_err(|e| e.to_string())
 }
@@ -67,8 +89,9 @@ fn say_to(e: &Embed, w: &[&str]) -> Result<String, String> {
     e.say(id, &text.join(" "), when, tag).map(|t| t.0.to_string()).map_err(|e| e.to_string())
 }
 
-fn helper(e: &Embed, w: &[&str], budget: Option<Duration>) -> Result<String, String> {
+fn helper(e: &Embed, w: &[&str], budget: Option<Duration>, opts: &[&str]) -> Result<String, String> {
     let [parent, cwd, tag, task @ ..] = w else { return Err("helper needs 4 words".into()) };
+    let (marspot_mcp, inbound, control) = reach(opts);
     let spec = HelperSpec {
         parent: match *parent {
             "host" => Parent::Host,
@@ -85,16 +108,24 @@ fn helper(e: &Embed, w: &[&str], budget: Option<Duration>) -> Result<String, Str
         title: None,
         budget,
         tag: (*tag != "-").then(|| tag.to_string()),
+        args: Vec::new(),
+        marspot_mcp,
+        inbound,
+        control,
     };
     e.helper_start(spec).map(|h| h.0.to_string()).map_err(|e| e.to_string())
 }
 
 fn run(e: &Embed, cmd: &str, w: &[&str]) -> Result<String, String> {
     match cmd {
-        "helper" => helper(e, w, None),
+        "helper" => helper(e, w, None, &[]),
+        "helpero" => {
+            let [opts, rest @ ..] = w else { return Err("helpero needs 5 words".into()) };
+            helper(e, rest, None, &opts.split(',').collect::<Vec<_>>())
+        }
         "helperb" => {
             let [ms, rest @ ..] = w else { return Err("helperb needs 5 words".into()) };
-            helper(e, rest, Some(Duration::from_millis(ms.parse().map_err(|_| "bad budget")?)))
+            helper(e, rest, Some(Duration::from_millis(ms.parse().map_err(|_| "bad budget")?)), &[])
         }
         "send" => {
             let [to, text @ ..] = w else { return Err("send needs 2 words".into()) };

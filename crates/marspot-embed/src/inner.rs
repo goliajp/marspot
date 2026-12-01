@@ -158,6 +158,10 @@ pub(crate) struct Inner {
     pub jobs: Jobs,
     /// times the watch thread came out of its wait
     pub wakeups: AtomicU64,
+    /// the sockets of sessions whose inbound goes through the host
+    pub diverts: Mutex<Vec<(u64, std::os::unix::net::UnixListener)>>,
+    /// tells `embed-inbox` the diverted sockets changed
+    pub inbox_wake: crate::accept::Wake,
 }
 
 impl Inner {
@@ -227,5 +231,28 @@ pub(crate) fn same(a: &State, b: &State) -> bool {
     match (a, b) {
         (State::AwaitingApproval(_), State::AwaitingApproval(_)) => true,
         _ => a == b,
+    }
+}
+
+#[cfg(test)]
+impl Inner {
+    /// A host's shared state over a root at `dir`, with no thread.
+    pub(crate) fn for_test(dir: &std::path::Path) -> Inner {
+        Inner {
+            host: crate::types::HostName::new("w").unwrap(),
+            root: Root::new(dir.to_path_buf()).unwrap(),
+            bin: "/nonexistent".into(),
+            limits: Default::default(),
+            accounts: Box::new(crate::accounts::Interim),
+            events: Events::new().unwrap(),
+            kq: Kq::new().unwrap(),
+            table: Default::default(),
+            stop: Default::default(),
+            tickets: Default::default(),
+            jobs: Default::default(),
+            wakeups: Default::default(),
+            diverts: Default::default(),
+            inbox_wake: crate::accept::Wake::new().unwrap(),
+        }
     }
 }

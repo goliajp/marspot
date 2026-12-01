@@ -9,7 +9,7 @@ use marspot_json::{Value, obj};
 
 use crate::root::Root;
 use crate::helper_types::Parent;
-use crate::types::{Agent, Class, SessionId, SessionName};
+use crate::types::{Agent, Class, Control, Inbound, SessionId, SessionName};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Meta {
@@ -29,6 +29,22 @@ pub(crate) struct Meta {
     pub started_at: SystemTime,
     /// set for a helper
     pub helper: Option<HelperMeta>,
+    pub reach: Reach,
+}
+
+/// How the session reaches marspot and is reached: as the spec asked,
+/// replayed on every restore.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Reach {
+    pub marspot_mcp: bool,
+    pub inbound: Inbound,
+    pub control: Control,
+}
+
+impl Default for Reach {
+    fn default() -> Self {
+        Reach { marspot_mcp: true, inbound: Inbound::Direct, control: Control::Full }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -62,6 +78,16 @@ impl Meta {
             ("conversation", Value::from(self.conversation.as_str())),
             ("startedAt", Value::from(secs)),
         ]);
+        v.set("marspotMcp", Value::from(self.reach.marspot_mcp));
+        v.set("inbound", Value::from(if self.reach.inbound == Inbound::ViaHost { "via-host" } else { "direct" }));
+        v.set(
+            "control",
+            Value::from(match self.reach.control {
+                Control::Full => "full",
+                Control::ReadOnly => "read-only",
+                Control::None => "none",
+            }),
+        );
         if let Some(m) = &self.model {
             v.set("model", Value::from(m.as_str()));
         }
@@ -114,6 +140,7 @@ impl Meta {
                 tag: s("helperTag"),
                 budget: v.get("helperBudgetMs").and_then(Value::i64).and_then(|b| u64::try_from(b).ok()).map(Duration::from_millis),
             }),
+            reach: reach_of(&v)?,
         })
     }
 
@@ -123,6 +150,26 @@ impl Meta {
         std::fs::write(&tmp, self.to_json())?;
         std::fs::rename(&tmp, path)
     }
+}
+
+/// A record from before these keys reads as the defaults; a value this
+/// build does not know does not read.
+fn reach_of(v: &Value) -> Option<Reach> {
+    let d = Reach::default();
+    Some(Reach {
+        marspot_mcp: v.get("marspotMcp").map_or(Some(d.marspot_mcp), Value::bool)?,
+        inbound: match v.str_at("inbound") {
+            None | Some("direct") => Inbound::Direct,
+            Some("via-host") => Inbound::ViaHost,
+            Some(_) => return None,
+        },
+        control: match v.str_at("control") {
+            None | Some("full") => Control::Full,
+            Some("read-only") => Control::ReadOnly,
+            Some("none") => Control::None,
+            Some(_) => return None,
+        },
+    })
 }
 
 /// Every record of the root that reads, in session order.
@@ -158,7 +205,15 @@ mod tests {
             conversation: "u-1".into(),
             started_at: UNIX_EPOCH + Duration::from_secs(1_700_000_000),
             helper: Some(HelperMeta { parent: Parent::Session(SessionId(2)), tag: Some("t".into()), budget: Some(Duration::from_secs(90)) }),
+            reach: Reach { marspot_mcp: false, inbound: Inbound::ViaHost, control: Control::ReadOnly },
         };
-        assert_eq!(Meta::parse(&m.to_json()), Some(m));
+        assert_eq!(Meta::parse(&m.to_json()), Some(m.clone()));
+        let mut old = marspot_json::parse(&m.to_json()).unwrap();
+        for k in ["marspotMcp", "inbound", "control"] {
+            if let Value::Obj(kv) = &mut old {
+                kv.retain(|(key, _)| key != k);
+            }
+        }
+        assert_eq!(Meta::parse(&old.to_json()).unwrap().reach, Reach::default(), "a record from before reads as the defaults");
     }
 }

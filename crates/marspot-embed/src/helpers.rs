@@ -13,7 +13,7 @@ use crate::error::{CapSource, Error, LimitKind, Refusal};
 use crate::helper_queue::Queued;
 use crate::helper_types::{EndWhy, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
 use crate::inner::{Inner, Job, Table};
-use crate::meta::{HelperMeta, Meta};
+use crate::meta::{HelperMeta, Meta, Reach};
 use crate::types::{Agent, Class, Event, SessionId, SessionName, State};
 use crate::Embed;
 
@@ -78,6 +78,7 @@ pub(crate) fn start_helper(inner: &Inner, spec: HelperSpec) -> Result<HelperId, 
     if spec.agent != Agent::Claude {
         return Err(refused(Refusal::Unsupported { agent: spec.agent, op: "a helper" }));
     }
+    crate::launch_args::plan(&spec.args, spec.marspot_mcp && spec.control != crate::types::Control::None)?;
     let (class, wait) = {
         let mut t = inner.table();
         let (cap, from) = cap_of(inner, &t, spec.parent)?;
@@ -125,12 +126,13 @@ fn prepare(inner: &Inner, spec: HelperSpec, class: Class, wait: bool) -> Result<
         profile: None,
         config_dir: Default::default(),
         cwd: spec.cwd,
-        args: Vec::new(),
+        args: spec.args,
         class,
         resident: false,
         conversation: spec.resume.unwrap_or_else(marspot_peer::rand::uuid_v4),
         started_at: SystemTime::now(),
         helper: Some(HelperMeta { parent: spec.parent, tag: spec.tag, budget: spec.budget }),
+        reach: Reach { marspot_mcp: spec.marspot_mcp, inbound: spec.inbound, control: spec.control },
     };
     let q = Queued { meta, account: spec.account, prompt };
     if wait {
