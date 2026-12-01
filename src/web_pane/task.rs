@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use madcawl_wire::display::{self, released};
-use madcawl_wire::host::{self, PaneClaim, PaneOpen, PaneOpened};
+use madcawl_wire::host::{self, PaneClaim, PaneOpened};
 use madcawl_wire::{tag, Frame, Hello};
 
 use super::frames::{hello_answer, Verdict, DISPLAY_RANGE};
@@ -28,9 +28,11 @@ use super::scroll::Scroll;
 use super::view::View;
 use super::{Note, Shared};
 
-/// The host connection versions this build speaks: from the one that
-/// keeps pages across a restart of the display end.
-pub const HOST_RANGE: madcawl_wire::Range = madcawl_wire::Range::new(host::KEEP_SINCE, host::KEEP_SINCE);
+/// The host connection versions this build speaks.  A version 1 host
+/// is spoken to without claims: it keeps no page for a core that takes
+/// over and closes a pane's page when its connection hangs up, so the
+/// next core opens the page anew at its address.
+pub const HOST_RANGE: madcawl_wire::Range = madcawl_wire::Range::new(1, host::KEEP_SINCE);
 
 /// What a pane asks to open.
 pub struct Open {
@@ -127,8 +129,8 @@ fn refused(why: &'static str, close: bool, session: u64) -> Result<(), End> {
 
 pub(super) enum Phase {
     HostHello,
-    /// A claim or an open is out; `claiming` while it is a claim
-    Opening { claiming: bool },
+    /// A claim or an open is out; the page claimed while it is a claim
+    Opening { claim: Option<u32> },
     DisplayHello,
     Live(Box<Live>),
 }
@@ -143,6 +145,9 @@ pub(super) struct Task {
     pub(super) phase: Phase,
     /// The host's number for the page shown, once opened
     pub(super) page: Option<u32>,
+    /// The host keeps pages for a claim and is told when one closes:
+    /// it speaks version `KEEP_SINCE` or later
+    pub(super) keeps: bool,
     /// The view of a page that was lost, drawn into again for the next
     pub(super) kept: Option<View>,
     /// When pages of this pane were lost, the last minute's
@@ -166,7 +171,7 @@ impl Task {
         registry::set(Entry { session, page, scroll, url });
         let host = connect(&open.socket)?;
         let (ch, phase, page, kept, losses) = (None, Phase::HostHello, None, None, VecDeque::new());
-        Ok(Task { open, shared, wake, host, ch, phase, page, kept, losses })
+        Ok(Task { open, shared, wake, host, ch, phase, page, keeps: false, kept, losses })
     }
 
     /// The host connection, the display channel (-1 before it comes)
@@ -236,16 +241,18 @@ impl Task {
                 Phase::Live(_) => return Ok(()),
                 Phase::HostHello => {
                     let Some(f) = self.host.ready()? else { return Ok(()) };
-                    hello_answer(&f, host::kind::HELLO, HOST_RANGE).map_err(|u| End::Failed(Note::Unspoken("host", HOST_RANGE, u)))?;
-                    let claim = self.open.claim.take();
+                    let v = hello_answer(&f, host::kind::HELLO, HOST_RANGE).map_err(|u| End::Failed(Note::Unspoken("host", HOST_RANGE, u)))?;
+                    self.keeps = v >= host::KEEP_SINCE;
+                    // a host that keeps nothing has nothing to claim
+                    let claim = self.open.claim.take().filter(|_| self.keeps);
                     let f = match claim {
                         Some(page) => PaneClaim { session: self.open.session, page }.frame(),
                         None => self.open_frame(),
                     };
                     self.host.send(&f, &[])?;
-                    self.phase = Phase::Opening { claiming: claim.is_some() };
+                    self.phase = Phase::Opening { claim };
                 }
-                Phase::Opening { claiming } => {
+                Phase::Opening { claim } => {
                     let Some(f) = self.host.ready()? else { return Ok(()) };
                     // a page lost before this one opened is passed over
                     if f.kind == host::kind::PANE_LOST {
@@ -253,16 +260,16 @@ impl Task {
                     }
                     let Ok(opened) = PaneOpened::from_frame(&f) else {
                         let why = host::refusal(&f).map_or_else(|| format!("a frame of kind {}", f.kind), |(code, text)| format!("{text} ({code})"));
-                        if claiming {
+                        if claim.is_some() {
                             // the host no longer keeps it: open it anew where it was
                             crate::lx_info!("web_pane.claim_refused", &why, session = self.open.session);
                             self.host.send(&self.open_frame(), &[])?;
-                            self.phase = Phase::Opening { claiming: false };
+                            self.phase = Phase::Opening { claim: None };
                             continue;
                         }
                         return Err(failed("the host did not open the page", why));
                     };
-                    self.opened(opened, claiming)?;
+                    self.opened(opened, claim)?;
                 }
                 Phase::DisplayHello => {
                     let ch = self.ch.as_mut().expect("the display channel came before this phase");
@@ -289,33 +296,5 @@ impl Task {
                 }
             }
         }
-    }
-
-    /// The `PANE_OPEN` for this pane's page, at its address, size and
-    /// offset now.
-    pub(super) fn open_frame(&self) -> Frame {
-        let o = &self.open;
-        PaneOpen { session: o.session, url: o.url.clone(), width: o.css.0, height: o.css.1, scale: o.scale }.frame()
-    }
-
-    fn opened(&mut self, opened: PaneOpened, claimed: bool) -> Result<(), End> {
-        if self.host.fds.len() != 1 {
-            return Err(failed("the host's answer", "no display channel came with it"));
-        }
-        let mut ch = Link::new(UnixStream::from(self.host.fds.remove(0)))?;
-        let o = &self.open;
-        let what = if claimed { "the host gave back the page it kept" } else { "the host opened the page" };
-        crate::lx_event!("WEB_PANE_OPENED", what, session = o.session, page = opened.page, content_pid = opened.pid, claimed = claimed);
-        let dh = Hello { range: DISPLAY_RANGE, role: None, version: None };
-        ch.send(&dh.frame(display::kind::HELLO), &[])?;
-        self.ch = Some(ch);
-        self.page = Some(opened.page);
-        // a page claimed back is where its content process has it
-        if claimed {
-            self.open.restore = (0, 0);
-        }
-        self.note_entry(self.open.restore);
-        self.phase = Phase::DisplayHello;
-        Ok(())
     }
 }

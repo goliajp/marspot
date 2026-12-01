@@ -10,11 +10,14 @@
 //! which would otherwise keep it for a display end that never comes.
 
 use std::collections::VecDeque;
+use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
-use madcawl_wire::host::{self, PaneLost};
+use madcawl_wire::host::{self, PaneLost, PaneOpen, PaneOpened};
+use madcawl_wire::{display, Frame, Hello};
 
-use super::link::End;
+use super::frames::DISPLAY_RANGE;
+use super::link::{failed, End, Link};
 use super::registry;
 use super::task::{connect, Live, Phase, Task};
 use super::Note;
@@ -37,7 +40,7 @@ pub fn brake(losses: &mut VecDeque<Instant>, now: Instant) -> bool {
 /// the core that takes over claims it.
 impl Drop for Task {
     fn drop(&mut self) {
-        if let Some(p) = self.page.take() {
+        if let Some(p) = self.page.take().filter(|_| self.keeps) {
             // a host that cannot be told has ended, and its pages with it
             let _ = self.host.send(&host::pane_close(p), &[]);
         }
@@ -86,7 +89,7 @@ impl Task {
     /// opens its page anew.
     pub(super) fn lose(&mut self, why: &str, now: Instant) -> Result<(), End> {
         let braked = self.braked(why, now);
-        if let Some(p) = self.page.take() {
+        if let Some(p) = self.page.take().filter(|_| self.keeps) {
             // a host gone too is seen at the next wake, its hang-up
             let _ = self.host.send(&host::pane_close(p), &[]);
         }
@@ -96,7 +99,7 @@ impl Task {
         self.keep_view();
         self.shared.set_note(Note::Lost(why.to_owned()));
         let _ = self.host.send(&self.open_frame(), &[]);
-        self.phase = Phase::Opening { claiming: false };
+        self.phase = Phase::Opening { claim: None };
         Ok(())
     }
 
@@ -132,6 +135,38 @@ impl Task {
     }
 }
 
+/// Opening the page: the frame that asks for it and the host's answer.
+impl Task {
+    /// The `PANE_OPEN` for this pane's page, at its address, size and
+    /// offset now.
+    pub(super) fn open_frame(&self) -> Frame {
+        let o = &self.open;
+        PaneOpen { session: o.session, url: o.url.clone(), width: o.css.0, height: o.css.1, scale: o.scale }.frame()
+    }
+
+    pub(super) fn opened(&mut self, opened: PaneOpened, claim: Option<u32>) -> Result<(), End> {
+        if self.host.fds.len() != 1 {
+            return Err(failed("the host's answer", "no display channel came with it"));
+        }
+        let claimed = claim.is_some();
+        let mut ch = Link::new(UnixStream::from(self.host.fds.remove(0)))?;
+        let o = &self.open;
+        let what = if claimed { "the host gave back the page it kept" } else { "the host opened the page" };
+        crate::lx_event!("WEB_PANE_OPENED", what, session = o.session, page = opened.page, content_pid = opened.pid, claimed = claimed);
+        let dh = Hello { range: DISPLAY_RANGE, role: None, version: None };
+        ch.send(&dh.frame(display::kind::HELLO), &[])?;
+        self.ch = Some(ch);
+        self.page = Some(opened.page);
+        // a page claimed back is where its content process has it
+        if claimed {
+            self.open.restore = (0, 0);
+        }
+        self.note_entry(self.open.restore);
+        self.phase = Phase::DisplayHello;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,5 +180,18 @@ mod tests {
         // the first has left the window: two within it
         assert!(!brake(&mut l, t0 + Duration::from_secs(61)));
         assert!(brake(&mut l, t0 + Duration::from_secs(62)));
+    }
+
+    #[test]
+    fn web_pane_a_version_1_host_is_spoken_to_and_keeps_nothing() {
+        use super::super::frames::hello_answer;
+        use super::super::task::HOST_RANGE;
+        let answer = |min, cur| {
+            let h = Hello { range: madcawl_wire::Range::new(min, cur), role: Some(host::role::DISPLAY), version: Some(cur) };
+            hello_answer(&h.frame(host::kind::HELLO), host::kind::HELLO, HOST_RANGE)
+        };
+        assert_eq!(answer(1, 1), Ok(1), "a host from before claims is spoken to");
+        assert!(answer(1, 1).is_ok_and(|v| v < host::KEEP_SINCE), "and keeps nothing");
+        assert_eq!(answer(1, 2), Ok(host::KEEP_SINCE));
     }
 }
