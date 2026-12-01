@@ -26,6 +26,7 @@ pub(in crate::plugins) mod jwt;
 mod kimi;
 mod login;
 mod login_read;
+pub(crate) mod login_tone;
 mod resets;
 mod resets_store;
 mod samples;
@@ -139,6 +140,7 @@ struct Collector {
     resets: resets::Resets,
     /// Seconds from one pass to the next.
     every: i64,
+    login: login_tone::Told,
 }
 
 impl Collector {
@@ -168,6 +170,7 @@ impl Collector {
             kimi_only: false,
             codex_off: false,
             every: PASS_EVERY.as_secs() as i64,
+            login: login_tone::Told::load(own_claude.with_file_name("login-told.json")),
             own_claude,
             own_codex,
             own_kimi,
@@ -205,12 +208,13 @@ impl Collector {
             credits::pass(&mut self.samples, &self.codex, &views, now);
         }
         self.resets.pass(own_resets, &self.kimi, now);
-        self.write_gemini(home, now);
+        let gemini = gemini::accounts(home, now);
+        self.write_gemini(&gemini, now);
+        self.login.pass(&[&self.claude, &self.codex, &self.kimi, &gemini], now);
     }
 
     /// A row per gemini home, every number unknown; no file without one.
-    fn write_gemini(&self, home: &Path, now: i64) {
-        let accounts = gemini::accounts(home, now);
+    fn write_gemini(&self, accounts: &[Account], now: i64) {
         if accounts.is_empty() {
             return;
         }

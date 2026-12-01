@@ -314,13 +314,12 @@ impl ShellPluginHost {
             // No L2 wired (standalone host); drop silently.
             return;
         };
-        if !self.is_news(shelld_session_id, Decl::Badge, DeclValue::Text(text.to_string())) {
+        // a profile whose login needs a person is drawn in that tone
+        let text = crate::plugins::usage::login_tone::badge(self.plugin_name(), text);
+        if !self.is_news(shelld_session_id, Decl::Badge, DeclValue::Text(text.clone())) {
             return;
         }
-        let _ = tx.send(PaneBadgeUpdate {
-            shelld_session_id,
-            text: text.to_string(),
-        });
+        let _ = tx.send(PaneBadgeUpdate { shelld_session_id, text });
         self.knock();
     }
 

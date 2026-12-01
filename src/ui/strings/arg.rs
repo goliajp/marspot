@@ -104,4 +104,19 @@ pub enum Arg<'a> {
     StepStartAgent(&'a str),
     /// A busy card that failed: at which step and why.
     BusyFailedAt { step: &'a str, why: &'a str },
+    /// An agent login that needs a person: on an account card with
+    /// `who` empty, in a notice with the account's name.
+    Login { who: &'a str, note: LoginNote },
+}
+
+/// What is said of a login that needs a person.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LoginNote {
+    /// Log in again by then.
+    EndsAt(MonthDayTime),
+    Ended,
+    /// The CLI has not renewed it for so many days.
+    Idle(u32),
+    Out,
+    Refused,
 }

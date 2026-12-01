@@ -64,7 +64,8 @@ fn the_written_feed_has_the_schema_keys_in_order() {
             r#""collection":{"status":"ok","until":null,"cli_renew":null},"#,
             r#""collected_at":"2026-11-10T05:55:08+00:00","as_of_5h":null,"as_of_7d":"2026-11-10T05:55:08+00:00","#,
             r#""next_read_at":"2026-11-10T06:00:14+00:00","#,
-            r#""stored_resets":null}]}"#
+            r#""stored_resets":null,"#,
+            r#""login":{"expires_at":null,"access_expires_at":null,"last_refresh":null,"logged_in":null,"read_at":null}}]}"#
         )
     );
 }

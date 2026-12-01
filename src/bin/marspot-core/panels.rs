@@ -237,6 +237,11 @@ impl CoreApp {
                 resets: reset_panel::lines_for(modal, account_of(&modal.resets, &["codex", "kimi"], &a.name), &a.windows, now_unix),
             }));
         }
+        let claude = modal.data.iter().flat_map(|d| d.accounts.iter().map(|a| a.login));
+        let logins = claude.chain(modal.codex.iter().flat_map(|d| d.accounts.iter().map(|a| a.login)));
+        for (card, login) in accounts.iter_mut().zip(logins) {
+            marspot::cc_usage::login::mark_card(card, &login, now_unix);
+        }
         if accounts.is_empty() {
             return Some(CcUsageRender {
                 rect,

@@ -176,6 +176,7 @@ fn text(m: Msg) -> &'static str {
         Msg::StatusNear => "残りわずか",
         Msg::StatusLimit => "上限到達",
         Msg::StatusNoKey => "未サインイン",
+        Msg::StatusLogin => "ログイン",
 
         Msg::ModelGuardNotice => {
             "/modelはこのMacのすべてのClaude Codeアカウントのデフォルトモデルを変更します。\
@@ -321,5 +322,6 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::StepStartOn(account) => write!(out, "{account}で起動"),
         Arg::StepStartAgent(agent) => write!(out, "{agent}を起動"),
         Arg::BusyFailedAt { step, why } => write!(out, "「{step}」で失敗：{why}"),
+        Arg::Login { who, note } => super::login::ja(out, who, note),
     }
 }

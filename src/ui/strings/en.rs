@@ -185,6 +185,7 @@ fn text(m: Msg) -> &'static str {
         Msg::StatusNear => "near",
         Msg::StatusLimit => "limit",
         Msg::StatusNoKey => "no key",
+        Msg::StatusLogin => "login",
 
         Msg::ModelGuardNotice => {
             "/model changes the default model of every Claude Code account on this Mac. \
@@ -329,5 +330,6 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::StepStartOn(account) => write!(out, "start on {account}"),
         Arg::StepStartAgent(agent) => write!(out, "start {agent}"),
         Arg::BusyFailedAt { step, why } => write!(out, "failed at “{step}”: {why}"),
+        Arg::Login { who, note } => super::login::en(out, who, note),
     }
 }
