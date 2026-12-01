@@ -114,9 +114,9 @@ pub(super) fn line() -> Option<String> {
 /// the plan's input already, on the account it leaves, and the next
 /// input has it on the one it went to, so its use only comes out of this
 /// table.  A refused pane (`refused`) is placed by the table's rule for
-/// refusals, and may be told to wait (`wait=1`).  When the fleet is
-/// short and no entry holds it, it goes to `today`, today's rule's
-/// account, when it may go there, else where it costs least; a short
+/// refusals.  When the fleet is short and no entry holds it, it goes to
+/// `today`, today's rule's account, when it may go there, else where it
+/// costs least; a short
 /// placement on today's account is today's rule's pick, so the caller
 /// gets no pick for it and the ladder's check of refusals after live
 /// placements does not count it.
@@ -133,7 +133,6 @@ fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option
             (Some(sid), Some(f)) => match r.table.place_refused(&m, f, sid, today) {
                 RefusedTo::To(p) => Some(p),
                 RefusedTo::Nowhere => None,
-                RefusedTo::Wait => return (format!("table=- wait=1{priced}"), Pick::Wait),
             },
             _ => r.table.place_or(&m, from, today),
         };
@@ -171,9 +170,6 @@ fn wrong(class: Class, p: &Placed) -> bool {
 pub(in crate::plugins) enum Pick {
     None,
     To(u8),
-    /// A refused pane nobody is at waits rather than take an attended
-    /// pane's account.
-    Wait,
 }
 
 impl Pick {

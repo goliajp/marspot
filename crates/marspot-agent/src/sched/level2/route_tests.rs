@@ -174,13 +174,29 @@ fn sched_route_under_protection_a_refused_unattended_pane_keeps_off_an_attended_
     // the attended pane itself, and an unknown pane, take the best account
     assert_eq!(to(Routing::of(&i, &pl).place_refused(&m, 3, 11, None)), Some(2));
     assert_eq!(to(Routing::of(&i, &pl).place_refused(&m, 1, 99, None)), Some(2));
-    // with P3 gone, the unattended pane waits rather than take P2
+    // with P3 gone, the refused unattended pane takes P2 rather than stay
+    // where nothing answers it
     let b = [a[0].clone(), a[1].clone(), acct(3, 0.0, 0.0, 110.0)];
     let i2 = Input { accounts: &b, ..i };
-    assert_eq!(Routing::of(&i2, &plan(&i2, None)).place_refused(&m, 1, 10, None), RefusedTo::Wait);
+    assert_eq!(to(Routing::of(&i2, &plan(&i2, None)).place_refused(&m, 1, 10, None)), Some(2), "a refused pane never waits");
     // steady prices Fable and keeps nothing back
     let steady = Input { limits: crate::sched::level2::Limits::STEADY, ..i2 };
     assert_eq!(to(Routing::of(&steady, &plan(&steady, None)).place_refused(&m, 1, 10, None)), Some(2));
+}
+
+/// A Fable pane nobody is at, refused on an account whose Fable is gone,
+/// goes to the only account with Fable left although an attended pane is
+/// on it: it can do nothing where it is.
+#[test]
+fn sched_route_a_refused_unattended_fable_pane_takes_an_attended_pane_s_account() {
+    let a = [acct(1, 0.36, 0.0, 100.0), acct(2, 0.49, 0.3, 120.0)];
+    let mut p = [pane(10, 1, true, 0.004, 0.0), pane(11, 2, true, 0.004, 0.0)];
+    p[1].attended = true;
+    let mut i = input(&a, &p);
+    i.limits = crate::sched::level2::Limits::BALANCED;
+    let m = long(Class::Restricted, 0.004);
+    let got = Routing::of(&i, &plan(&i, None)).place_refused(&m, 1, 10, Some(2));
+    assert!(matches!(got, RefusedTo::To(x) if x.to == 2), "{got:?}");
 }
 
 /// Twenty-four hours of the plan's panes need more than each account
@@ -241,8 +257,7 @@ fn sched_route_a_short_fleet_keeps_protection() {
 
 /// Short: a new pane or helper goes short, today's account or not,
 /// unless today's account is one the table does not hold; a refused pane
-/// goes short only to today's rule's pick, and under
-/// protection one nobody is at waits rather than go short.
+/// goes short only to today's rule's pick, under protection too.
 #[test]
 fn sched_route_a_refused_pane_goes_short_only_where_today_s_rule_would() {
     let a = [acct(1, 0.3, 0.0, 100.0), acct(2, 0.2, 0.0, 100.0), acct(3, 0.1, 0.0, 100.0)];
@@ -258,5 +273,5 @@ fn sched_route_a_refused_pane_goes_short_only_where_today_s_rule_would() {
     let mut b = i;
     b.limits = crate::sched::level2::Limits::BALANCED;
     let r = Routing::of(&b, &evaluate(&b, &[Sched::STAY; 3]));
-    assert_eq!(r.clone().place_refused(&m, 1, 10, Some(3)), RefusedTo::Wait, "unattended, protected, no entry");
+    assert_eq!(to(r.clone().place_refused(&m, 1, 10, Some(3))), Some((3, true)), "unattended, protected, no entry: today's pick, short");
 }
