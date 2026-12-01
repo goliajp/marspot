@@ -41,6 +41,8 @@ mod exec;
 pub(in crate::plugins) mod limits;
 #[path = "allocation_spread.rs"]
 mod spread;
+#[path = "allocation_v5.rs"]
+mod v5_shadow;
 
 use exec::{ExecRun, offers_digest, write_atomic};
 
@@ -68,6 +70,7 @@ pub(super) struct PanePlan {
     /// The pane in focus as of this scan: attended.
     pub focus: Option<u64>,
     spread: spread::Spread,
+    v5: v5_shadow::Shadow,
     #[cfg(test)]
     frames: Option<Vec<due_tests::Frame>>,
 }
@@ -88,6 +91,7 @@ impl PanePlan {
             full: 0,
             focus: None,
             spread: Default::default(),
+            v5: Default::default(),
             #[cfg(test)]
             frames: None,
         }
@@ -127,6 +131,9 @@ impl PanePlan {
         self.calibrate(&mut b, now, &mut log);
         let input = Input { accounts: &b.accounts, panes: &b.panes, young: b.young, window_full: KAPPA_FABLE, pi: b.pi, fleet_left: b.fleet_left, notices_left: limits.notices_per_hour, stale_feed: b.stale_feed, limits };
         log.extend(self.spread.scan(&input, now));
+        if v5_shadow::on(&marspot::settings::get().sched) {
+            log.extend(self.v5.scan(&input, now));
+        }
         let obs = Obs { now, input: &input, refused, offers: offers_digest(&class.0), outside: &b.outside, digest: None, today: None };
         #[cfg(test)]
         if let Some(f) = self.frames.as_mut() {
