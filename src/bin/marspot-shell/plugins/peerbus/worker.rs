@@ -364,31 +364,7 @@ impl Worker {
                     self.fire(sid, IdleState::Idle);
                 }
             }
-            "turn/started" | "turn/completed" => {
-                let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
-                let turn = params.and_then(|p| p.at(&["turn", "id"])).and_then(Value::str).map(str::to_string);
-                let b = self.bindings.get_mut(&sid).expect("found above");
-                let mut text = None;
-                if method == "turn/completed" {
-                    b.turns.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now());
-                    text = turn.as_deref().and_then(|t| b.turns.completed(t));
-                }
-                b.active_turn = if method == "turn/started" { turn.clone() } else { None };
-                match (method, turn) {
-                    ("turn/started", Some(t)) => self.codex_turn_started(sid, &t, &[]),
-                    ("turn/completed", Some(t)) => self.codex_turn_ended(sid, &t, text),
-                    _ => {}
-                }
-            }
-            "item/completed" => {
-                let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
-                let (Some(turn), Some(item)) = (params.and_then(|p| p.str_at("turnId")), params.and_then(|p| p.get("item"))) else {
-                    return;
-                };
-                if let Some(id) = self.bindings.get_mut(&sid).expect("found above").turns.item(turn, item) {
-                    self.codex_turn_started(sid, turn, &[id]);
-                }
-            }
+            "turn/started" | "turn/completed" | "item/completed" => self.codex_turn_note(home, method, params, thread),
             _ => {}
         }
     }
@@ -409,6 +385,11 @@ impl Worker {
         let sid = *sid;
         if b.seen.again(frame.msg_id.as_deref()) {
             lx_info!("peerbus.deliver.again", "a message handed over already came again; not handing it over twice", sid = sid);
+            // the report of the first may be what got lost
+            let inbox = b.inbox.path.to_string_lossy().into_owned();
+            if let Some(id) = frame.msg_id.as_deref() {
+                self.report_handed(sid, id, &inbox);
+            }
             return;
         }
         let address = format!("uds:{}", b.inbox.path.display());
@@ -438,8 +419,11 @@ impl Worker {
                 if let Some(b) = self.bindings.get_mut(&sid) {
                     b.last_delivered = Some(Instant::now());
                 }
-                self.report_handed(sid, &id, address.trim_start_matches("uds:"));
-                if let Some(turn) = steer_turn.filter(|_| via == "turn/steer") {
+                let steered = steer_turn.filter(|_| via == "turn/steer");
+                if !self.report_handed(sid, &id, address.trim_start_matches("uds:")) {
+                    self.owe_outside_record(sid, &frame, &id, steered.clone());
+                }
+                if let Some(turn) = steered {
                     self.codex_turn_started(sid, &turn, std::slice::from_ref(&id));
                 }
             }

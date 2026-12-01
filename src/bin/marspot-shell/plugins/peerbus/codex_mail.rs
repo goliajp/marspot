@@ -21,12 +21,17 @@ use marspot_peer::mail::{letter, report};
 use marspot_term::lx_info;
 
 use super::codex_turns::{client_ids, text_of};
+
+#[path = "codex_fallback.rs"]
+pub(super) mod codex_fallback;
 use super::mail_proc;
 use super::worker::Worker;
 
 /// How long a hand-over may be under way before the shell, reading
 /// back, takes a message neither queued nor in a turn as never handed.
 const HAND_SETTLE_MS: i64 = 150_000;
+/// Pages of a thread's queue read at most.
+const QUEUE_PAGES: usize = 64;
 
 /// The pane to answer `f` at, named for the agent: its sender's pane,
 /// when it came from one and is a question (not a relayed answer, not
@@ -34,8 +39,12 @@ const HAND_SETTLE_MS: i64 = 150_000;
 pub(super) fn answer_pane(f: &UserFrame) -> Option<String> {
     let env = envelope::parse(&f.content)?;
     let from = env.from.as_deref()?.strip_prefix("uds:")?;
-    if !marspot_peer::panes::is_address(from) || env.from_plugin.as_deref() == Some(letter::RELAY_PLUGIN) {
+    if env.from_plugin.as_deref() == Some(letter::RELAY_PLUGIN) {
         return None;
+    }
+    if !marspot_peer::panes::is_address(from) {
+        // sent from a session's own inbox, around the record
+        return codex_fallback::asker_pane(f).map(|p| p.target().full_name());
     }
     env.from_name.filter(|n| !n.is_empty())
 }
@@ -53,24 +62,59 @@ impl Worker {
         self.pane_table.iter().find(|p| p.sid == Some(sid)).and_then(|p| p.address.as_ref()).map(|a| format!("uds:{a}"))
     }
 
-    fn report(&self, sid: u64, mut req: Value) {
-        if self.pane_address(sid).is_none() {
-            return;
-        }
+    /// The message process's answer, None when it gave none.
+    fn report(&self, sid: u64, mut req: Value) -> Option<Value> {
+        self.pane_address(sid)?;
         req.set("op", Value::from("report"));
-        if report::send(&mail_proc::dir(), &req.to_json()).is_none() {
+        let answer = report::send(&mail_proc::dir(), &req.to_json());
+        if answer.is_none() {
             lx_info!("peerbus.mail.report_left", "the message process did not answer; the report waits in its outbox", sid = sid);
         }
+        answer
     }
 
     /// The session a message was handed to is named by its inbox, as the
-    /// pane table names it: a new inbox is a new session.
-    pub(super) fn report_handed(&self, sid: u64, id: &str, inbox: &str) {
-        self.report(sid, obj([("input", "hand_ok".into()), ("id", id.into()), ("session", inbox.into())]));
+    /// pane table names it: a new inbox is a new session.  Whether the
+    /// record has the message; a report left in the outbox counts as
+    /// not, and only a message from a session's own inbox in a pane is
+    /// carried outside the record (`codex_fallback`).
+    pub(super) fn report_handed(&self, sid: u64, id: &str, inbox: &str) -> bool {
+        let answer = self.report(sid, obj([("input", "hand_ok".into()), ("id", id.into()), ("session", inbox.into())]));
+        answer.is_some_and(|v| v.get("known").and_then(Value::bool) != Some(false))
     }
 
     pub(super) fn codex_hand_failed(&self, sid: u64, id: &str, reason: &str) {
         self.report(sid, obj([("input", "hand_failed".into()), ("id", id.into()), ("reason", reason.replace('\n', " ").into())]));
+    }
+
+    /// A turn of a followed thread started, completed an item, or ended.
+    pub(super) fn codex_turn_note(&mut self, home: &std::path::Path, method: &str, params: Option<&Value>, thread: Option<String>) {
+        let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
+        let Some(b) = self.bindings.get_mut(&sid) else { return };
+        if method == "item/completed" {
+            let (Some(turn), Some(item)) = (params.and_then(|p| p.str_at("turnId")), params.and_then(|p| p.get("item"))) else { return };
+            b.turns.fallback.item(turn, item);
+            if let Some(id) = b.turns.item(turn, item) {
+                b.turns.fallback.started(&id, turn);
+                self.codex_turn_started(sid, turn, &[id]);
+            }
+            return;
+        }
+        let turn = params.and_then(|p| p.at(&["turn", "id"])).and_then(Value::str).map(str::to_string);
+        let mut text = None;
+        if method == "turn/completed" {
+            b.turns.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now());
+            text = turn.as_deref().and_then(|t| b.turns.completed(t));
+        }
+        b.active_turn = if method == "turn/started" { turn.clone() } else { None };
+        match (method, turn) {
+            ("turn/started", Some(t)) => self.codex_turn_started(sid, &t, &[]),
+            ("turn/completed", Some(t)) => {
+                self.fallback_turn_ended(sid, &t, text.as_deref());
+                self.codex_turn_ended(sid, &t, text);
+            }
+            _ => {}
+        }
     }
 
     pub(super) fn codex_turn_started(&self, sid: u64, turn: &str, ids: &[String]) {
@@ -131,7 +175,7 @@ impl Worker {
         let (home, thread, inbox) = (b.home.clone(), b.thread.clone(), b.inbox.path.to_string_lossy().into_owned());
         let read = self.call(&home, "thread/read", obj([("threadId", thread.as_str().into()), ("includeTurns", true.into())]));
         let turns: Vec<Value> = read.ok().and_then(|r| r.at(&["thread", "turns"]).map(|t| t.arr().to_vec())).unwrap_or_default();
-        let mut queued: Option<Vec<String>> = None;
+        let mut queued: Option<Option<Vec<String>>> = None;
         let now = marspot_peer::mail::daemon::now_ms();
         for m in open {
             let Some(id) = m.str_at("id") else { continue };
@@ -157,20 +201,35 @@ impl Worker {
             if m.str_at("phase") != Some("accepted") || !m.get("attempt_open").and_then(Value::bool).unwrap_or(false) || !settled {
                 continue;
             }
-            let q = queued.get_or_insert_with(|| self.queued_ids(&home, &thread));
+            // a queue that could not be read says nothing: a lookup on
+            // it would hand the message over a second time
+            let Some(q) = queued.get_or_insert_with(|| self.queued_ids(&home, &thread)) else { continue };
             let found = q.iter().any(|c| c == id);
             self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", found.into()), ("session", inbox.as_str().into())]));
         }
     }
 
-    /// The client ids of what waits in a thread's queue.
-    fn queued_ids(&mut self, home: &std::path::Path, thread: &str) -> Vec<String> {
-        let r = self.call(home, "thread/queue/list", obj([("threadId", thread.into())]));
-        // the page's one list, whatever the build calls it
-        let data = match r {
-            Ok(Value::Obj(fields)) => fields.into_iter().find_map(|(_, x)| matches!(x, Value::Arr(_)).then(|| x.arr().to_vec())).unwrap_or_default(),
-            _ => Vec::new(),
-        };
-        data.iter().filter_map(|q| q.str_at("clientUserMessageId").map(str::to_string)).collect()
+    /// The client ids of what waits in a thread's queue, every page of
+    /// it; None when any page could not be read.
+    pub(super) fn queued_ids(&mut self, home: &std::path::Path, thread: &str) -> Option<Vec<String>> {
+        let mut out = Vec::new();
+        let mut cursor: Option<String> = None;
+        // a thread's queue is short; the bound stops a cursor that never ends
+        for _ in 0..QUEUE_PAGES {
+            let mut p = obj([("threadId", thread.into())]);
+            if let Some(c) = &cursor {
+                p.set("cursor", c.as_str().into());
+            }
+            let page = self.call(home, "thread/queue/list", p).ok()?;
+            // the page's one list, whatever the build calls it
+            let Value::Obj(fields) = &page else { return None };
+            let data = fields.iter().find_map(|(_, x)| matches!(x, Value::Arr(_)).then(|| x.arr())).unwrap_or_default();
+            out.extend(data.iter().filter_map(|q| q.str_at("clientUserMessageId").map(str::to_string)));
+            cursor = page.str_at("nextCursor").map(str::to_string);
+            if cursor.is_none() {
+                return Some(out);
+            }
+        }
+        None
     }
 }

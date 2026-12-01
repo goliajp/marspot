@@ -1,0 +1,220 @@
+//! A question that reached a Codex session without going through the
+//! message record: written straight to the session's inbox by a sender
+//! from before pane addresses, or by one that found no address.  The
+//! record ignores its hand-over, so nothing there owes its asker an
+//! answer; the shell keeps that much itself.  When the turn that took
+//! the question up ends without sending anything to the asker's pane,
+//! its last text goes to that pane's address, and the answering session
+//! is told whether it got there.
+
+use marspot_peer::envelope::{self, Header};
+use marspot_peer::frame::{self, Priority, UserFrame};
+use marspot_peer::json::Value;
+use marspot_peer::mail::event::short;
+use marspot_peer::mail::letter::{NO_REPLY, RELAY_PLUGIN};
+use marspot_peer::panes::Pane;
+use marspot_peer::rand::uuid_v4;
+use marspot_term::{lx_info, lx_warn};
+
+use crate::plugins::peerbus::worker::Worker;
+
+/// Questions waiting for their turn's end, per session.
+const OWED_MAX: usize = 16;
+/// Recipients a session's turns sent to, per session.
+const SENT_MAX: usize = 32;
+
+/// One question the record does not have.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::plugins::peerbus) struct Owed {
+    pub(in crate::plugins::peerbus) id: String,
+    /// The asker's pane: its address and its full name.
+    pub(in crate::plugins::peerbus) address: String,
+    pub(in crate::plugins::peerbus) name: String,
+    pub(in crate::plugins::peerbus) turn: Option<String>,
+}
+
+#[derive(Default)]
+pub(in crate::plugins::peerbus) struct Fallback {
+    owed: Vec<Owed>,
+    /// `(turn, recipient)` of every `SendMessage` a turn completed.
+    sent: Vec<(String, String)>,
+}
+
+impl Fallback {
+    pub(in crate::plugins::peerbus) fn owe(&mut self, o: Owed) {
+        if self.owed.len() == OWED_MAX {
+            self.owed.remove(0);
+        }
+        self.owed.push(o);
+    }
+
+    /// A turn took message `id` up.
+    pub(in crate::plugins::peerbus) fn started(&mut self, id: &str, turn: &str) {
+        if let Some(o) = self.owed.iter_mut().find(|o| o.id == id) {
+            o.turn = Some(turn.to_string());
+        }
+    }
+
+    /// An item of `turn` completed: a `SendMessage` the turn made.
+    pub(in crate::plugins::peerbus) fn item(&mut self, turn: &str, item: &Value) {
+        let ours = item.str_at("type") == Some("mcpToolCall") && item.str_at("server") == Some("marspot") && item.str_at("tool") == Some("SendMessage");
+        // a refused call reached nobody, whoever it named
+        if !ours || item.str_at("status") != Some("completed") || !self.owed.iter().any(|o| o.turn.as_deref() == Some(turn)) {
+            return;
+        }
+        if let Some(to) = item.get("arguments").and_then(|a| a.str_at("to")) {
+            if self.sent.len() == SENT_MAX {
+                self.sent.remove(0);
+            }
+            self.sent.push((turn.to_string(), to.to_string()));
+        }
+    }
+
+    /// The turn ended: the questions it took up and answered nowhere.
+    /// `reaches(to, address)`: whether recipient `to` is the pane at
+    /// `address`.
+    pub(in crate::plugins::peerbus) fn ended(&mut self, turn: &str, reaches: impl Fn(&str, &str) -> bool) -> Vec<Owed> {
+        let (mine, rest): (Vec<Owed>, Vec<Owed>) = self.owed.drain(..).partition(|o| o.turn.as_deref() == Some(turn));
+        self.owed = rest;
+        let sent: Vec<String> = self.sent.iter().filter(|(t, _)| t == turn).map(|(_, to)| to.clone()).collect();
+        self.sent.retain(|(t, _)| t != turn);
+        mine.into_iter().filter(|o| !sent.iter().any(|to| reaches(to, &o.address))).collect()
+    }
+}
+
+/// The pane `f` was sent from, when it came from a session's own inbox
+/// in a pane that has an address: the frames that went around the
+/// record.  Not a relayed answer, nor marspot's notice, nor an outside
+/// sender's.
+pub(in crate::plugins::peerbus) fn asker_pane(f: &UserFrame) -> Option<Pane> {
+    let env = envelope::parse(&f.content)?;
+    let from = env.from.as_deref()?.strip_prefix("uds:")?;
+    if marspot_peer::panes::is_address(from) || env.from_plugin.as_deref() == Some(RELAY_PLUGIN) || env.from_name.as_deref().is_some_and(marspot_peer::external::starts_external) {
+        return None;
+    }
+    let entries = marspot_peer::peers::live_entries();
+    marspot_peer::panes::live(&entries).into_iter().find(|p| p.has_inbox() && p.socket == from && p.address.is_some())
+}
+
+/// Whether `to`, as a turn's `SendMessage` named it, reaches the pane
+/// at `address` now.
+fn reaches(to: &str, address: &str) -> bool {
+    let entries = marspot_peer::peers::live_entries();
+    let panes = marspot_peer::panes::live(&entries);
+    marspot_peer::peers::resolve(&entries, &panes, to).is_ok_and(|r| r.socket == address)
+}
+
+/// The answer for `o`: from the answering pane, asking for no answer.
+fn answer_line(from: &str, name: &str, class: envelope::Mode, o: &Owed, text: &str) -> String {
+    let body = format!(
+        "{NO_REPLY}\n(Relayed by marspot: the last text of {name}'s turn that took up your message {}; it sent no answer itself.)\n\n{text}",
+        short(&o.id)
+    );
+    let h = Header { from: from.to_string(), from_name: Some(marspot_peer::external::session_name(name)), from_mode: Some(class) };
+    frame::user_line(&envelope::encode_from_plugin(&h, Some(RELAY_PLUGIN), &body), from, Priority::Next, &uuid_v4())
+}
+
+pub(in crate::plugins::peerbus) fn delivered_text(asker: &str, id: &str, queued: bool) -> String {
+    let when = if queued { " (its marspot is restarting; it is handed over once it is back)" } else { "" };
+    format!("marspot: your turn's answer to {asker} (message {}) was sent to {asker}{when}. No reply needed", short(id))
+}
+
+pub(in crate::plugins::peerbus) fn undelivered_text(asker: &str, id: &str, why: &str) -> String {
+    format!(
+        "marspot: your turn's answer to {asker} (message {}) was not delivered: {why}. {asker} did not get it. If it is still needed, send it to {asker} yourself with SendMessage, or tell the user",
+        short(id)
+    )
+}
+
+impl Worker {
+    /// Message `id` from `f` was handed to pane `sid`'s session, and the
+    /// record does not have it.
+    pub(in crate::plugins::peerbus) fn owe_outside_record(&mut self, sid: u64, f: &UserFrame, id: &str, turn: Option<String>) {
+        let Some(p) = asker_pane(f) else { return };
+        let (Some(address), Some(b)) = (p.address.clone(), self.bindings.get_mut(&sid)) else { return };
+        lx_info!("peerbus.fallback.owed", "a question the record does not have; the shell carries its answer", sid = sid);
+        b.turns.fallback.owe(Owed { id: id.to_string(), address, name: p.target().full_name(), turn });
+    }
+
+    /// Turn `turn` of pane `sid` ended with `text`: the answers it owes
+    /// outside the record.
+    pub(in crate::plugins::peerbus) fn fallback_turn_ended(&mut self, sid: u64, turn: &str, text: Option<&str>) {
+        let Some(b) = self.bindings.get_mut(&sid) else { return };
+        let owed = b.turns.fallback.ended(turn, reaches);
+        let Some(text) = text.filter(|t| !t.trim().is_empty()) else { return };
+        if owed.is_empty() {
+            return;
+        }
+        let (home, thread, class) = (b.home.clone(), b.thread.clone(), b.class);
+        let me = self.pane_table.iter().find(|p| p.sid == Some(sid));
+        let (Some(from), Some(name)) = (me.and_then(|p| p.address.as_ref()).map(|a| format!("uds:{a}")), me.map(|p| p.target().full_name())) else { return };
+        for o in owed {
+            let line = answer_line(&from, &name, class, &o, text);
+            let told = match marspot_peer::peers::put(&o.address, &line) {
+                Ok(queued) => {
+                    lx_info!("peerbus.fallback.relayed", "the turn's answer went to the asker's pane", sid = sid, queued = queued);
+                    delivered_text(&o.name, &o.id, queued)
+                }
+                Err(e) => {
+                    lx_warn!("peerbus.fallback.undelivered", &e, sid = sid);
+                    undelivered_text(&o.name, &o.id, &e)
+                }
+            };
+            if let (Err(e), via) = self.hand_over(&home, &thread, told, None, uuid_v4()) {
+                lx_warn!("peerbus.fallback.untold", &e.to_string(), sid = sid, via = via);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "codex_fallback_tests.rs"]
+mod world_tests;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use marspot_peer::json::parse;
+
+    fn owed(id: &str, turn: Option<&str>) -> Owed {
+        Owed { id: id.into(), address: "/a/mp-abcdef-11.sock".into(), name: "asker#11".into(), turn: turn.map(str::to_string) }
+    }
+
+    fn call(to: &str, status: &str) -> Value {
+        parse(&format!(r#"{{"type":"mcpToolCall","server":"marspot","tool":"SendMessage","status":"{status}","arguments":{{"to":"{to}"}}}}"#)).unwrap()
+    }
+
+    #[test]
+    fn a_turn_owes_what_it_took_up_unless_it_answered_the_pane() {
+        let mut f = Fallback::default();
+        f.owe(owed("q-1", None));
+        f.owe(owed("q-2", None));
+        f.started("q-1", "t1");
+        let at = |to: &str, a: &str| to == "asker" && a == "/a/mp-abcdef-11.sock";
+        assert!(f.ended("t0", at).is_empty(), "another turn");
+        f.item("t1", &call("asker", "failed"));
+        assert_eq!(f.ended("t1", at), vec![owed("q-1", Some("t1"))], "a refused call answered nobody");
+        f.started("q-2", "t2");
+        f.item("t2", &call("asker", "completed"));
+        assert!(f.ended("t2", at).is_empty(), "the turn answered itself");
+        f.owe(owed("q-3", Some("t3")));
+        f.item("t3", &call("someone", "completed"));
+        assert_eq!(f.ended("t3", at).len(), 1);
+        for i in 0..40 {
+            f.owe(owed(&format!("x{i}"), Some("t")));
+            f.item("t", &call("x", "completed"));
+        }
+        assert_eq!((f.owed.len(), f.sent.len()), (OWED_MAX, SENT_MAX));
+    }
+
+    #[test]
+    fn the_answer_asks_for_none_and_is_marked_relayed() {
+        let line = answer_line("uds:/a/mp-abcdef-22.sock", "worker#22", envelope::Mode::Bypass, &owed("q-123456789", None), "done");
+        let Ok(frame::Inbound::User(f)) = frame::parse_line(line.trim_end()) else { panic!("{line}") };
+        let p = envelope::parse(&f.content).unwrap();
+        assert_eq!(p.from_plugin.as_deref(), Some(RELAY_PLUGIN));
+        assert_eq!(marspot_peer::mail::letter::marks(&p.body), (None, false));
+        assert!(p.body.contains("q-123456") && p.body.ends_with("done"), "{}", p.body);
+        assert!(asker_pane(&f).is_none(), "a relayed answer owes nothing");
+    }
+}

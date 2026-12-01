@@ -16,6 +16,8 @@ pub(super) struct CodexTurns {
     texts: HashMap<String, (String, bool)>,
     /// How the thread's turns ended, for the thread view.
     pub(super) ends: super::refusal::TurnEnds,
+    /// The questions its turns owe outside the record.
+    pub(super) fallback: super::codex_mail::codex_fallback::Fallback,
 }
 
 impl CodexTurns {

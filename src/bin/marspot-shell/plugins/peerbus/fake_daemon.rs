@@ -19,7 +19,8 @@ pub(in crate::plugins) struct State {
     pub threads: Vec<(String, Value)>,
     /// Listed as loaded, but `thread/read` fails for them.
     pub unreadable: Vec<String>,
-    /// Ids per page of `thread/loaded/list`; all on one when None.
+    /// Ids per page of `thread/loaded/list` and `thread/queue/list`;
+    /// all on one when None.
     pub page: Option<usize>,
     /// Every request's method, in the order they came.
     pub asked: Vec<String>,
@@ -136,8 +137,11 @@ fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<
             Ok(obj([("thread", t)]))
         }
         "thread/queue/list" => {
-            let ids = s.queue.iter().filter(|(t, _)| *t == id).map(|(_, c)| obj([("id", Value::from("q")), ("clientUserMessageId", Value::from(c.as_str()))]));
-            Ok(obj([("data", Value::Arr(ids.collect())), ("nextCursor", Value::Null)]))
+            let ids: Vec<Value> = s.queue.iter().filter(|(t, _)| *t == id).map(|(_, c)| obj([("id", Value::from("q")), ("clientUserMessageId", Value::from(c.as_str()))])).collect();
+            let from: usize = params.and_then(|p| p.str_at("cursor")).and_then(|c| c.parse().ok()).unwrap_or(0);
+            let to = s.page.map_or(ids.len(), |n| (from + n).min(ids.len()));
+            let next = if to < ids.len() { Value::from(to.to_string().as_str()) } else { Value::Null };
+            Ok(obj([("data", Value::Arr(ids[from..to].to_vec())), ("nextCursor", next)]))
         }
         "thread/resume" => Ok(obj([("approvalPolicy", Value::from("never")), ("sandbox", obj([("type", Value::from("dangerFullAccess"))]))])),
         "turn/interrupt" => {
