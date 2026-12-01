@@ -167,19 +167,6 @@ pub fn parse(text: &str) -> Vec<Entry> {
     out
 }
 
-/// At a core's start: the entries the last core left, of which the
-/// panes `keep` says are restored stay; the file is rewritten at once
-/// when any go.
-pub fn load(keep: impl Fn(&Entry) -> bool) -> Vec<Entry> {
-    let all = std::fs::read_to_string(path()).map(|t| parse(&t)).unwrap_or_default();
-    let kept: Vec<Entry> = all.iter().filter(|e| keep(e)).cloned().collect();
-    if kept.len() != all.len() {
-        write(&render(&kept));
-    }
-    book().entries.clone_from(&kept);
-    kept
-}
-
 /// What the last core left, read without taking it.
 pub fn read() -> Vec<Entry> {
     std::fs::read_to_string(path()).map(|t| parse(&t)).unwrap_or_default()
