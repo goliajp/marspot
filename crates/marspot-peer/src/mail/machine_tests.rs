@@ -403,7 +403,7 @@ fn a_recipient_that_asked_is_told_once_its_relayed_answer_arrived() {
         assert_eq!(told.len(), usize::from(tell), "tell={tell}");
         if tell {
             assert_eq!(delivers(&out), [(told[0].0.clone(), R.to_string(), None)]);
-            assert!(out.bodies.iter().any(|(_, b)| b.contains("已自动送到") && b.contains(A)), "{:?}", out.bodies);
+            assert!(out.bodies.iter().any(|(_, b)| b.contains("was delivered to") && b.contains(A)), "{:?}", out.bodies);
         }
     }
 }

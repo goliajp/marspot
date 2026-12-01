@@ -131,3 +131,48 @@ fn a_connection_over_the_cap_at_a_pane_gets_receipts() {
     assert_eq!((r.str_at("status"), r.str_at("drop_reason"), r.str_at("orig_msg_id")), (Some("dropped"), Some("queue-full"), Some("c-1")), "{r:?}");
     drop(idle);
 }
+
+/// `marspot-peer send --from` as a person's script runs it, in this
+/// fixture's home, the message process found through the test's dir.
+fn send_cli(f: &Fixture, to: &str, body: &str) -> std::process::Output {
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_marspot-peer"));
+    cmd.args(["send", "--from", "tester", to, body]).env("HOME", f.dir.join("home")).env("MARSPOT_TEST_MAIL_DIR", f.dir.join("mail")).env_remove("CLAUDE_CONFIG_DIR");
+    for k in ["CODEX_THREAD_ID", "CLAUDECODE", "MARSPOT_STATE_DIR"] {
+        cmd.env_remove(k);
+    }
+    cmd.stdin(std::process::Stdio::null()).output().unwrap()
+}
+
+/// A pane address nobody takes connections on is never gone around:
+/// with the message process up but not listening there, the message
+/// goes into the record through its control socket; with it down, into
+/// the outbox the next one reads.  Either way it reaches the pane's
+/// session, once, and never the session's own inbox directly.
+#[test]
+fn a_message_for_an_unserved_pane_address_waits_for_its_record() {
+    let mut f = Fixture::new(10_000);
+    let (b, b_rx) = session(&mut f, "b1");
+    // in the table, and not listened for
+    table(&f, &[("answerer", 22, Some(&b))]);
+    assert!(std::os::unix::net::UnixStream::connect(panes::address_for(&f.dir, OWNER, 22)).is_err());
+
+    let out = send_cli(&f, "answerer", "while it does not listen");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let got = next(&b_rx);
+    assert!(got.at(&["message", "content"]).and_then(Value::str).unwrap().contains("while it does not listen"));
+    let id = got.str_at("msg_id").unwrap().to_string();
+    assert!(f.ask(r#"{"op":"open"}"#).to_json().contains(&id), "the record has it");
+
+    // the message process is gone: the sender is told it waits
+    f.mail.kill().unwrap();
+    let out = send_cli(&f, &format!("uds:{}", b.socket.display()), "while it is down");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(said.contains("restarting its message process"), "{said}");
+    assert!(f.dir.join("mail/outbox.jsonl").exists());
+    assert!(b_rx.recv_timeout(std::time::Duration::from_millis(500)).is_err(), "not around the record");
+    f.restart_mail();
+    let late = next(&b_rx);
+    assert!(late.at(&["message", "content"]).and_then(Value::str).unwrap().contains("while it is down"));
+    assert!(b_rx.recv_timeout(std::time::Duration::from_millis(500)).is_err(), "once");
+}

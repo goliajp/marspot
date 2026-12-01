@@ -216,7 +216,7 @@ impl Mail {
         let Some(q) = back.and_then(|q| self.open.get(&q)).filter(|q| q.phase == Phase::Answered).cloned() else { return };
         self.emit(cx, &q.id, Ev::HandedBack);
         if q.tell && matches!(q.answer, Some((_, How::Relay | How::Notice))) {
-            let text = format!("marspot：你这一回合的回答已自动送到 {}（消息 {}）。这条消息不用回复", label(&self.names, &q.from), short(&q.id));
+            let text = format!("marspot: your turn's answer to message {} was delivered to {}. No reply needed", short(&q.id), label(&self.names, &q.from));
             self.notice(cx, &q.to, text);
         }
     }

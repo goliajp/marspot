@@ -59,7 +59,7 @@ impl Mail {
             let Some(q) = m.in_reply_to.as_ref().and_then(|q| self.open.get(q)).cloned() else { return };
             self.emit(cx, &q.id, Ev::Failed { reason: format!("its answer could not be handed back: {reason}") });
             let asker = label(&self.names, &q.from);
-            let text = format!("marspot：你这一回合对 {asker} 的回答（消息 {}）没送到：{reason}。对方没有收到。如果还需要，请用 SendMessage 自己发给 {asker}，或者告诉用户", short(&q.id));
+            let text = format!("marspot: your turn's answer to {asker} (message {}) was not delivered: {reason}. {asker} did not get it. If it is still needed, send it to {asker} yourself with SendMessage, or tell the user", short(&q.id));
             cx.out.effects.push(Effect::Show { pane: q.to.clone(), text: text.clone() });
             if closed != Some(q.to.as_str()) {
                 self.notice(cx, &q.to, text);

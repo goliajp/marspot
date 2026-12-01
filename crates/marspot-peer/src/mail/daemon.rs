@@ -139,26 +139,6 @@ impl Daemon {
         }
     }
 
-    /// What hooks and the shell left in the outbox while this process
-    /// could not be reached, taken as if it had come now.
-    fn read_outbox(&mut self) -> io::Result<()> {
-        let Some(path) = self.outbox.clone() else { return Ok(()) };
-        let taken = path.with_extension("taking");
-        if std::fs::rename(&path, &taken).is_err() {
-            return Ok(());
-        }
-        let text = std::fs::read_to_string(&taken).unwrap_or_default();
-        for line in text.lines() {
-            match control::parse(line) {
-                Ok(req @ (Request::Step(_) | Request::Turn(_))) => drop(self.request(req)?),
-                Ok(_) => {}
-                Err(e) => eprintln!("marspot-peer mail: an outbox line is not a report: {e}"),
-            }
-        }
-        let _ = std::fs::remove_file(&taken);
-        Ok(())
-    }
-
     pub fn serve(&mut self, rx: &Receiver<Cmd>) -> io::Result<End> {
         self.read_outbox()?;
         self.take(Input::Recover)?;
@@ -238,7 +218,7 @@ impl Daemon {
         ])
     }
 
-    fn request(&mut self, req: Request) -> io::Result<String> {
+    pub(super) fn request(&mut self, req: Request) -> io::Result<String> {
         Ok(match req {
             Request::Hello { pid } => self.hello(pid)?,
             Request::Outbox => {
@@ -270,6 +250,9 @@ impl Daemon {
             ]),
             Request::Open => control::ok(vec![("open", Value::Arr(self.open_list()))]),
             Request::Step(input) => {
+                // a hand-over of a message the record never had: whoever
+                // reported it carries what the record would have
+                let unknown = matches!(&input, Input::HandOk { id, .. } if !self.book.mail.open.contains_key(id));
                 let out = self.take(input)?;
                 match out.answer {
                     Some(Ok(id)) => {
@@ -277,6 +260,7 @@ impl Daemon {
                         control::ok(vec![("id", id.into()), ("status", status.into())])
                     }
                     Some(Err(e)) => control::err(&e),
+                    None if unknown => control::ok(vec![("known", false.into())]),
                     None => control::ok(vec![]),
                 }
             }

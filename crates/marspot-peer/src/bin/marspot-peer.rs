@@ -151,7 +151,10 @@ fn list() -> Result<(), Fail> {
 fn whoami() -> Result<(), Fail> {
     let entries = peers::live_entries();
     let e = me(&entries)?;
-    println!("{}\tuds:{}", e.name.as_deref().unwrap_or("?"), e.socket.as_deref().unwrap_or_default());
+    // a session in a pane answers at the pane's address, which outlives it
+    let panes = marspot_peer::panes::live(&entries);
+    let at = marspot_peer::panes::of_pid(&panes, e.pid).and_then(|p| p.address.as_deref()).or(e.socket.as_deref());
+    println!("{}\tuds:{}", e.name.as_deref().unwrap_or("?"), at.unwrap_or_default());
     Ok(())
 }
 

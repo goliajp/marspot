@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1227"  # the state map names the message process's outbox and turn cache
+shell   = "0.7.1228"  # a message for a pane goes through its record, also while its address is not served
 core    = "0.12.909"  # the strings say when a cancel came after the move had started
 session = "0.11.526"  # the shell and core speak countdown frames

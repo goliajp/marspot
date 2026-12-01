@@ -10,6 +10,7 @@
 
 use crate::envelope::{self, Header, Mode};
 use crate::frame::{self, Priority};
+use crate::mail::drop_off::{self, Dropped};
 use crate::panes::{self, Pane};
 use crate::registry::{self, Agent, Entry};
 use crate::resolve::Target;
@@ -67,6 +68,9 @@ pub struct Recipient<'a> {
 /// pane.
 pub fn resolve<'a>(entries: &'a [Entry], panes: &[Pane], to: &str) -> Result<Recipient<'a>, String> {
     if let Some(path) = to.strip_prefix("uds:") {
+        // a session in a pane is reached at the pane's address, so what
+        // it is sent goes into the record and its answer comes back
+        let path = panes.iter().find(|p| p.has_inbox() && p.socket == path).and_then(|p| p.address.as_deref()).unwrap_or(path);
         let pane = panes.iter().find(|p| p.address.as_deref() == Some(path));
         let entry = entries.iter().find(|e| e.socket.as_deref() == Some(path) || pane.is_some_and(|p| p.pid == e.pid));
         return Ok(Recipient { socket: path.to_string(), entry, note: None });
@@ -135,10 +139,13 @@ pub fn send(me: &Entry, entries: &[Entry], panes: &[Pane], to: &str, body: &str,
     // where it should be held
     let mode = me.class.unwrap_or(Mode::Prompting);
     let msg_id = crate::rand::uuid_v4();
+    let mut queued = None;
     if !body.trim().is_empty() {
         let header = Header { from: from.clone(), from_name: Some(display_name(me, panes)), from_mode: Some(mode) };
         let content = envelope::encode(&header, body);
-        write_line(me.relay.as_deref(), &target, &name, &frame::user_line(&content, &from, priority, &msg_id))?;
+        if write_line(me.relay.as_deref(), &target, &name, &frame::user_line(&content, &from, priority, &msg_id))? == Some(Dropped::Queued) {
+            queued = Some(format!("{name}'s marspot is restarting its message process; the message waits for it and is handed over once it is back"));
+        }
     }
     let subscribed = if !notify_idle {
         None
@@ -149,16 +156,36 @@ pub fn send(me: &Entry, entries: &[Entry], panes: &[Pane], to: &str, body: &str,
     } else {
         Some(false)
     };
+    let note = match (note, queued) {
+        (Some(n), Some(q)) => Some(format!("{n}\n{q}")),
+        (n, q) => n.or(q),
+    };
     Ok(Sent { msg_id, to: name, subscribed, note })
 }
 
 /// Through the sender's relay when it has one, so the peer sees the
-/// connection come from the process its registry record names.
-fn write_line(relay: Option<&str>, target: &str, name: &str, line: &str) -> Result<(), String> {
-    if let Some(r) = relay {
-        return crate::relay::send_via(r, target, line).map_err(|e| format!("cannot reach {name}: {e}"));
+/// connection come from the process its registry record names.  A pane
+/// address nobody takes connections on gets the message through its
+/// record instead (`mail::drop_off`): `Some` says how.
+fn write_line(relay: Option<&str>, target: &str, name: &str, line: &str) -> Result<Option<Dropped>, String> {
+    let direct = match relay {
+        Some(r) => crate::relay::send_via(r, target, line),
+        None => crate::inbox::write(target, line),
+    };
+    match direct {
+        Ok(()) => Ok(None),
+        Err(e) if panes::is_address(target) && marspot_term::uds_path::connect(target).is_err() => {
+            drop_off::submit(target, line).map(Some).map_err(|why| format!("cannot reach {name}: {e}; {why}"))
+        }
+        Err(e) => Err(format!("cannot reach {name}: {e}")),
     }
-    crate::inbox::write(target, line).map_err(|e| format!("cannot reach {name}: {e}"))
+}
+
+/// Write message frame `line` to `target` as [`send`] does, for a
+/// sender that framed it itself: whether it waits for its pane's
+/// message process to come back.
+pub fn put(target: &str, line: &str) -> Result<bool, String> {
+    write_line(None, target, target, line).map(|d| d == Some(Dropped::Queued))
 }
 
 /// What a session is called here: its pane's name when it is in a
@@ -192,7 +219,7 @@ pub fn listing(entries: &[Entry], panes: &[Pane], me: Option<&Entry>, now_ms: i6
         let kind = pane.and_then(|p| p.agent.as_deref()).unwrap_or(e.kind());
         let own = e.name.as_deref().filter(|n| n != name).map(|n| format!("  ·  session {n}")).unwrap_or_default();
         let shared = names.iter().filter(|n| *n == name).count() > 1;
-        let addr = match (&e.socket, shared) {
+        let addr = match (pane.and_then(|p| p.address.as_deref()).or(e.socket.as_deref()), shared) {
             (Some(s), true) => format!("  ·  uds:{s}"),
             _ => String::new(),
         };
@@ -302,6 +329,23 @@ mod tests {
         let moved = vec![pane("alt", 1024, "claude", "alt", 1)];
         let r = resolve(&es, &moved, "inputx#1024").ok().unwrap();
         assert_eq!((r.socket.as_str(), r.note.as_deref()), ("/tmp/cc-socks/1.sock", Some("inputx#1024 is now called alt#1024")));
+    }
+
+    /// A session in a pane named by its own inbox is sent to at the
+    /// pane's address, so the message goes through the record; the
+    /// listing gives that address where a name is shared.
+    #[test]
+    fn a_session_in_a_pane_is_reached_at_the_pane_address() {
+        let es = vec![entry(1, "luna"), entry(2, "luna")];
+        let addr = "/tmp/cc-socks/mp-abcdef-1001.sock";
+        let at = vec![Pane { address: Some(addr.into()), ..pane("luna", 1001, "claude", "luna", 1) }];
+        let r = resolve(&es, &at, "uds:/tmp/cc-socks/1.sock").ok().unwrap();
+        assert_eq!((r.socket.as_str(), r.entry.map(|e| e.pid)), (addr, Some(1)));
+        assert_eq!(resolve(&es, &at, "uds:/tmp/cc-socks/2.sock").ok().unwrap().socket, "/tmp/cc-socks/2.sock", "a session in no pane");
+        let text = listing(&es, &at, None, 0);
+        assert!(text.contains(&format!("  ·  uds:{addr}  (luna#1001)\n")), "{text}");
+        assert!(text.contains("  ·  uds:/tmp/cc-socks/2.sock\n"), "{text}");
+        assert!(!text.contains("/tmp/cc-socks/1.sock"), "{text}");
     }
 
     /// Two Codex panes in `proj`; which thread the second runs is not

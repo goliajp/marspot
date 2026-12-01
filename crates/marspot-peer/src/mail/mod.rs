@@ -14,17 +14,21 @@
 //!   `budget`: what it does beside the record: the inboxes it keeps
 //!   across the shell's updates, the pane addresses it serves, and the
 //!   bytes it holds for both.
+//! - `drop_off`: a message for a pane whose address nobody takes
+//!   connections on, put into the record all the same.
 
 pub mod book;
 pub mod budget;
 pub mod control;
 pub mod courier;
 pub mod daemon;
+pub mod drop_off;
 pub mod event;
 pub mod forward;
 pub mod letter;
 pub mod log;
 pub mod machine;
+mod outbox;
 pub mod pane_box;
 pub mod post;
 pub mod relays;

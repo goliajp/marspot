@@ -42,6 +42,7 @@ pub mod mcp_panes;
 mod mcp_serve;
 pub mod notice;
 mod pane_address;
+mod pane_served;
 pub mod panes;
 pub mod peers;
 pub mod proc;

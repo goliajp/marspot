@@ -300,6 +300,24 @@ fn a_codex_recipient_is_handed_and_told_by_the_shells_reports() {
     let told = next(&b.rx);
     let t = body(&told);
     assert_eq!(t.from_name.as_deref(), Some("marspot"));
-    assert!(t.body.contains("已自动送到") && t.body.contains("asker"), "{}", t.body);
+    assert!(t.body.contains("was delivered to") && t.body.contains("asker"), "{}", t.body);
     assert!(quiet(&a.rx));
+}
+
+/// A message process that stopped while reading its outbox left the
+/// rest in `outbox.taking`; the next one reads it before the outbox,
+/// which a rename would otherwise have put over it.
+#[test]
+fn what_a_stopped_process_was_reading_from_its_outbox_is_read_again() {
+    let mut f = Fixture::new(10_000);
+    let (a, b) = (session(&mut f, "a"), session(&mut f, "b"));
+    panes_are(&f, &[("asker", 11, "claude", &a), ("answerer", 22, "claude", &b)]);
+    f.ask(r#"{"op":"stop"}"#);
+    let submit = |id: &str| format!(r#"{{"op":"submit","id":"{id}","from":"uds:{}","to":"uds:{}","body":"x"}}"#, addr(&f, 11).display(), addr(&f, 22).display());
+    std::fs::write(f.dir.join("mail/outbox.taking"), submit("left-1") + "\n").unwrap();
+    std::fs::write(f.dir.join("mail/outbox.jsonl"), submit("left-2") + "\n").unwrap();
+    f.restart_mail();
+    assert!(phase(&f, "left-1").is_some(), "the half-read outbox");
+    assert!(phase(&f, "left-2").is_some(), "the outbox after it");
+    assert!(!f.dir.join("mail/outbox.taking").exists() && !f.dir.join("mail/outbox.jsonl").exists());
 }

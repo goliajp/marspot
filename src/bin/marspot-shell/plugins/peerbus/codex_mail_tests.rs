@@ -23,16 +23,16 @@ use super::fake_daemon::{Daemon, thread};
 use super::moving_tests::{bind_as, tui};
 use super::worker::{Event, Worker, CHANNEL};
 
-const SID: u64 = 21;
-const T: &str = "01a133f4-8e7b-7331-9630-9c40ff4b4672";
-const ASKER: u16 = 4751;
-const CODEX: u16 = 2002;
+pub(super) const SID: u64 = 21;
+pub(super) const T: &str = "01a133f4-8e7b-7331-9630-9c40ff4b4672";
+pub(super) const ASKER: u16 = 4751;
+pub(super) const CODEX: u16 = 2002;
 
-struct World {
-    root: PathBuf,
-    home: PathBuf,
+pub(super) struct World {
+    pub(super) root: PathBuf,
+    pub(super) home: PathBuf,
     cwd: String,
-    daemon: Daemon,
+    pub(super) daemon: Daemon,
     codex: marspot_proc::ProcId,
     tui: Child,
     mail: Child,
@@ -42,14 +42,14 @@ struct World {
 
 /// A stand-in Claude session: a live process with a registry record
 /// and a socket whose lines arrive on the receiver.
-struct Claude {
+pub(super) struct Claude {
     proc: Child,
-    socket: PathBuf,
+    pub(super) socket: PathBuf,
     got: Receiver<String>,
 }
 
 impl Claude {
-    fn start(w: &World, tag: &str) -> Claude {
+    pub(super) fn start(w: &World, tag: &str) -> Claude {
         let proc = Command::new("/bin/sleep").arg("60").spawn().unwrap();
         let pid = proc.id() as i32;
         let start = wait(|| marspot_peer::proc::lstart(pid)).expect("the stand-in shows up");
@@ -80,7 +80,7 @@ impl Claude {
 
 
     /// What arrives within a few seconds.
-    fn next(&self, secs: u64) -> Option<Value> {
+    pub(super) fn next(&self, secs: u64) -> Option<Value> {
         self.got.recv_timeout(Duration::from_secs(secs)).ok().map(|l| json::parse(&l).unwrap())
     }
 }
@@ -91,7 +91,7 @@ impl Drop for Claude {
     }
 }
 
-fn wait<T>(mut f: impl FnMut() -> Option<T>) -> Option<T> {
+pub(super) fn wait<T>(mut f: impl FnMut() -> Option<T>) -> Option<T> {
     let until = Instant::now() + Duration::from_secs(10);
     loop {
         if let Some(v) = f() {
@@ -108,7 +108,7 @@ fn mail_dir() -> PathBuf {
     super::mail_proc::dir()
 }
 
-fn world() -> World {
+pub(super) fn world() -> World {
     let turn = super::moving::test_turn();
     let root = PathBuf::from(format!("/tmp/pbc-{}", marspot_peer::rand::hex(6)));
     std::fs::create_dir_all(root.join(".claude").join("sessions")).unwrap();
@@ -145,19 +145,19 @@ impl Drop for World {
 
 impl World {
     /// The shell's worker, its codex pane bound.
-    fn worker(&self) -> Worker {
+    pub(super) fn worker(&self) -> Worker {
         let (tx, rx) = sync_channel(CHANNEL);
         let mut w = Worker::new(tx, rx, self.root.to_string_lossy().into_owned());
         bind_as(&mut w, SID, T, &self.home, &self.cwd, self.codex);
         w
     }
 
-    fn addr(&self, code: u16) -> String {
+    pub(super) fn addr(&self, code: u16) -> String {
         panes::address_for(&self.root, &self.root.to_string_lossy(), code).to_string_lossy().into_owned()
     }
 
     /// The pane table as the shell writes it, told to the message process.
-    fn panes(&self, w: &mut Worker, asker: &Claude) {
+    pub(super) fn panes(&self, w: &mut Worker, asker: &Claude) {
         let b = &w.bindings[&SID];
         let pane = |name: &str, code: u16, pid: i32, socket: String, agent: &str, sid: u64| Pane {
             name: name.into(),
@@ -181,11 +181,11 @@ impl World {
         assert!(super::mail_client::tell_panes(&mail_dir(), &w.owner, &[CODEX, ASKER]));
     }
 
-    fn ask(&self, req: &str) -> Value {
+    pub(super) fn ask(&self, req: &str) -> Value {
         marspot_peer::mail::report::ask(&mail_dir(), req).unwrap()
     }
 
-    fn phase(&self, id: &str) -> Option<String> {
+    pub(super) fn phase(&self, id: &str) -> Option<String> {
         let open = self.ask(r#"{"op":"open"}"#);
         open.get("open").unwrap().arr().iter().find(|m| m.str_at("id") == Some(id)).and_then(|m| m.str_at("phase").map(str::to_string))
     }
@@ -193,7 +193,7 @@ impl World {
 
 /// What reached the worker's inboxes, handed to Codex as the worker's
 /// loop would.
-fn pump(w: &mut Worker, want: usize) {
+pub(super) fn pump(w: &mut Worker, want: usize) {
     let mut n = 0;
     let until = Instant::now() + Duration::from_secs(10);
     while n < want && Instant::now() < until {
@@ -211,11 +211,11 @@ fn question(from: &Claude, id: &str) -> String {
     frame::user_line(&envelope::encode(&h, "how is the mail migration going?"), &f, Priority::Next, id)
 }
 
-fn send(path: &str, line: &str) {
+pub(super) fn send(path: &str, line: &str) {
     UnixStream::connect(path).unwrap().write_all(line.as_bytes()).unwrap();
 }
 
-fn content(v: &Value) -> envelope::Parsed {
+pub(super) fn content(v: &Value) -> envelope::Parsed {
     envelope::parse(v.at(&["message", "content"]).and_then(Value::str).unwrap()).unwrap()
 }
 
@@ -272,7 +272,7 @@ fn the_answer_reaches_the_asking_pane_across_a_restart_and_a_shell_update() {
     // the codex session hears its answer arrived
     pump(&mut w, 1);
     let told = w0.daemon.state.lock().unwrap().inputs.last().cloned().unwrap();
-    assert!(told.contains("已自动送到") && told.contains("asker"), "{told}");
+    assert!(told.contains("was delivered to") && told.contains("asker"), "{told}");
 
     // the asker's next turn takes the answer up
     let answer = a.str_at("msg_id").unwrap();
