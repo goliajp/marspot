@@ -9,7 +9,7 @@ license = "Apache-2.0 OR MIT"
 publish = false
 
 [workspace]
-members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-sched-sim", "crates/ui/core"]
+members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-sched-sim", "crates/ui/core"]
 # Without this, a bare `cargo build` builds only the root `marspot`
 # package (+ its marspot-term dep) and silently SKIPS marspot-session
 # (nothing depends on it) — so iterating on L3 with `cargo build` runs a
@@ -18,7 +18,7 @@ members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts
 # marspot-sched-sim is left out: it turns on marspot-agent's `sim`
 # feature, and a bare release build of the app's bins would unify that
 # feature into them (bin/lint-app-features.sh fails if it does).
-default-members = [".", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/ui/core"]
+default-members = [".", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/ui/core"]
 
 # Clippy's bar, written down rather than argued about.
 #
@@ -143,6 +143,10 @@ marspot-adapters = { path = "crates/marspot-adapters" }
 # beyond marspot-sys, marspot-json, marspot-sort and marspot-agent.
 # Only the shell names it.
 marspot-accounts = { path = "crates/marspot-accounts" }
+# Reading Claude accounts' usage (config directories, logins, the usage
+# endpoint through curl), shared with the embed library.  In-tree, ours,
+# no deps beyond in-tree crates.
+marspot-usage-claude = { path = "crates/marspot-usage-claude" }
 # The wire contract between marspot and madcawl, the browser engine
 # that draws web panes: the frame format, the host connection's and the
 # display channel's frames, version ranges, the shared-memory surface
@@ -182,6 +186,9 @@ png = "0.18"
 # The same engine, with the counting allocator the zero-allocation tests
 # of the shell and the core install.  Not in any shipped build.
 marspot-term = { path = "crates/marspot-term", features = ["alloc-count"] }
+# The same reader, with the stand-ins for curl and the keychain the
+# shell's tests arm.  Not in any shipped build.
+marspot-usage-claude = { path = "crates/marspot-usage-claude", features = ["seams"] }
 
 [profile.release]
 # Fat LTO matters now that we split into a lib + multiple bins: the

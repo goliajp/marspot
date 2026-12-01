@@ -189,6 +189,7 @@ dependencies = [
  "marspot-proc",
  "marspot-sort",
  "marspot-term",
+ "marspot-usage-claude",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -304,6 +305,19 @@ dependencies = [
  "marspot-linkify",
  "marspot-sort",
  "marspot-sys",
+]
+
+[[package]]
+name = "marspot-usage-claude"
+version = "0.1.0"
+dependencies = [
+ "marspot-adapters",
+ "marspot-agent",
+ "marspot-json",
+ "marspot-peer",
+ "marspot-sort",
+ "marspot-sys",
+ "marspot-term",
 ]
 
 [[package]]

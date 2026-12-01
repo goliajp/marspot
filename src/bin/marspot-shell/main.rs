@@ -33,7 +33,7 @@ use marspot::shell_proto::{
 mod agentsvc;
 mod apple_events;
 mod banner;
-mod bounded;
+use marspot_usage_claude::bounded;
 mod core_icons;
 mod launch;
 mod ls_records;

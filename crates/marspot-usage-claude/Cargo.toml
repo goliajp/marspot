@@ -1,0 +1,40 @@
+[package]
+name = "marspot-usage-claude"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# How much of each Claude account is used, read the way the CLI's own
+# `/usage` screen reads it: the config directories and the logins in
+# them, one request per account through curl, and the readings the
+# shared accounts directory holds.  The app's collector and the embed
+# library both read through it.  Beyond std it depends only on in-tree
+# crates, since the embed library links it.
+
+[features]
+# Stand-ins for curl and the keychain that a test arms.  Only tests and
+# test hosts build with it.
+seams = []
+
+[dependencies]
+# kill and flock, bound by hand.  In-tree, ours, zero deps.
+marspot-sys = { path = "../marspot-sys" }
+# the usage body, the login and the configs are JSON.  In-tree, ours,
+# zero deps.
+marspot-json = { path = "../marspot-json" }
+# the profile numbers in order.  In-tree, ours, std-only.
+marspot-sort = { path = "../marspot-sort" }
+# the wallet types credits carry, and model labels compared.  In-tree,
+# ours.
+marspot-agent = { path = "../marspot-agent" }
+# the endpoint's timestamps.  In-tree, ours.
+marspot-adapters = { path = "../marspot-adapters" }
+# the digest a keychain entry is named by.  In-tree, ours.
+marspot-peer = { path = "../marspot-peer" }
+# descriptors kept from crossing curl's exec.  Without default features
+# it adds no crate from outside the tree.
+marspot-term = { path = "../marspot-term", default-features = false }
+
+[lints]
+workspace = true
