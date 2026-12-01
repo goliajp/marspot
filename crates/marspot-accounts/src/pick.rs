@@ -24,8 +24,12 @@ use crate::{Agent, Dir, Error, FileLock, ModelClass, live, usage};
 pub enum Choice {
     /// The one the placement picks.
     Auto,
-    /// This profile, as the caller asked.
+    /// This profile, as the caller asked: refused when its fresh
+    /// readings leave it no room.
     Profile(u8),
+    /// This profile, whatever room is left: a session already running
+    /// there, attached to again or resumed on its conversation.
+    Keep(u8),
 }
 
 /// What a pick is asked.
@@ -76,16 +80,16 @@ pub fn pick_locked(dir: &Dir, spec: &Spec, leases: &[Lease], now: i64, _held: &F
     let readings = usage::read(dir, spec.agent)?;
     let model = spec.model.as_deref();
     let class = spec.class.unwrap_or_else(|| readings.as_ref().map_or(ModelClass::Plain, |r| class_of(r, model)));
+    let no_account = || {
+        let per_account = readings.as_ref().map(|r| scene::readings_of(r, leases, model, now)).unwrap_or_default();
+        note(dir, spec, Weight::Plan, "no_account", None, now);
+        Error::NoAccount { agent: spec.agent, model: spec.model.clone(), per_account }
+    };
     let profile = match spec.choice {
-        Choice::Profile(n) => n,
-        Choice::Auto => match readings.as_ref().and_then(|r| choose(spec, r, class, leases, now)) {
-            Some(n) => n,
-            None => {
-                let per_account = readings.as_ref().map(|r| scene::readings_of(r, leases, model, now)).unwrap_or_default();
-                note(dir, spec, Weight::Plan, "no_account", None, now);
-                return Err(Error::NoAccount { agent: spec.agent, model: spec.model.clone(), per_account });
-            }
-        },
+        Choice::Keep(n) => n,
+        Choice::Profile(n) if readings.as_ref().is_none_or(|r| room_on(spec, r, n, class, leases, now)) => n,
+        Choice::Profile(_) => return Err(no_account()),
+        Choice::Auto => readings.as_ref().and_then(|r| choose(spec, r, class, leases, now)).ok_or_else(no_account)?,
     };
     let l = Lease {
         agent: spec.agent,
@@ -118,6 +122,15 @@ pub fn fits(q: &marspot_agent::quota::Quant, class: ModelClass, agent: Agent, le
     let need = RHO0 * h;
     let week_ok = q.r - all * h >= need - EPS;
     week_ok && (class == ModelClass::Plain || q.phi() - restricted * h >= need - EPS)
+}
+
+/// Whether account `n` takes one more session of `class`: an account
+/// the readings do not list, or list with a stale reading, says
+/// nothing against it.
+fn room_on(spec: &Spec, r: &usage::Readings, n: u8, class: ModelClass, leases: &[Lease], now: i64) -> bool {
+    let Some(a) = r.accounts.iter().find(|a| a.profile == n && !a.stale(now)) else { return true };
+    let q = quant(spec.agent, a, spec.model.as_deref(), now);
+    q.open && fits(&q, class, spec.agent, leases)
 }
 
 /// The placement's choice among the fresh accounts of `r` with room.
@@ -154,6 +167,33 @@ pub fn replace(dir: &Dir, old: &Lease, to: u8) -> Result<Lease, Error> {
     let line = Line { at: now, kind: "moved".into(), holder: old.holder.word(), profile: Some(to), model: old.model.clone(), session: old.session, detail: format!("from=P{}", old.profile) };
     let _ = facts::append(dir, old.agent, Weight::Fact, &line);
     Ok(l)
+}
+
+/// Hand `old` to process `pid` under the lock: the lease is written
+/// again with that process's start time before the old one goes.  A
+/// host picks before the process that will hold the session exists.
+pub fn rehold(dir: &Dir, old: &Lease, pid: i32) -> Result<Lease, Error> {
+    let _lock = FileLock::pick(dir)?;
+    let proc_start = live::lstart(pid).ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, format!("no process {pid}")))?;
+    let l = lease::write(dir, Lease { pid, proc_start, name: String::new(), ..old.clone() })?;
+    lease::remove(dir, &old.name)?;
+    Ok(l)
+}
+
+/// Give back every lease `holder` has for `session`, counting or not;
+/// how many there were.  Files of a newer format are left alone.
+pub fn release_session(dir: &Dir, holder: &Holder, session: u64) -> Result<usize, Error> {
+    let mut n = 0;
+    for (name, p) in lease::read_all(dir)? {
+        if let lease::Parsed::Lease(l) = p
+            && l.holder == *holder
+            && l.session == session
+        {
+            release(dir, &Lease { name, ..l })?;
+            n += 1;
+        }
+    }
+    Ok(n)
 }
 
 /// Give `l` back: its session ended.

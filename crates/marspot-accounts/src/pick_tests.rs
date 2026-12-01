@@ -106,3 +106,44 @@ fn a_holder_that_is_gone_gets_no_lease() {
     assert!(matches!(pick_account(&d, &s), Err(Error::Io(_))));
     let _ = std::fs::remove_dir_all(d.root());
 }
+
+#[test]
+fn an_asked_profile_with_no_room_is_refused_and_a_kept_one_is_not() {
+    let d = temp_dir("pick-asked-full");
+    let now = crate::unix_now();
+    usage::write(&d, &readings(vec![account(1, 0.9995, None, now), account(2, 0.1, None, now)])).unwrap();
+    let asked = |c| Spec { choice: c, ..spec(Holder::Embed("h".into()), None) };
+    let Err(Error::NoAccount { per_account, .. }) = pick_account(&d, &asked(Choice::Profile(1))) else { panic!("P1 has no room") };
+    assert_eq!(per_account.iter().map(|a| a.profile).collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(pick_account(&d, &asked(Choice::Profile(2))).unwrap().profile, 2);
+    // a profile the readings do not list says nothing against it
+    assert_eq!(pick_account(&d, &asked(Choice::Profile(9))).unwrap().profile, 9);
+    // a session already on P1 keeps it
+    assert_eq!(pick_account(&d, &asked(Choice::Keep(1))).unwrap().profile, 1);
+    // a stale reading does not refuse a named profile
+    usage::write(&d, &readings(vec![account(1, 0.9995, None, now - usage::STALE_S - 1)])).unwrap();
+    assert_eq!(pick_account(&d, &asked(Choice::Profile(1))).unwrap().profile, 1);
+    let _ = std::fs::remove_dir_all(d.root());
+}
+
+#[test]
+fn a_lease_handed_to_another_process_lives_with_it_and_a_session_gives_all_back() {
+    let d = temp_dir("pick-rehold");
+    let mut child = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+    let pid = child.id() as i32;
+    let host = Holder::Embed("h".into());
+    let s = Spec { choice: Choice::Profile(4), session: 5, ..spec(host.clone(), None) };
+    let l = pick_account(&d, &s).unwrap();
+    let held = rehold(&d, &l, pid).unwrap();
+    let now = crate::unix_now();
+    let on = lease::live(&d, now).unwrap();
+    assert_eq!(on.iter().map(|l| (l.pid, l.profile, l.session)).collect::<Vec<_>>(), [(pid, 4, 5)]);
+    assert_eq!(held.proc_start, crate::lstart(pid).unwrap());
+    // another session of the same holder is not touched
+    pick_account(&d, &Spec { session: 6, ..s.clone() }).unwrap();
+    assert_eq!(release_session(&d, &host, 5).unwrap(), 1);
+    assert_eq!(lease::live(&d, now).unwrap().iter().map(|l| l.session).collect::<Vec<_>>(), [6]);
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let _ = std::fs::remove_dir_all(d.root());
+}
