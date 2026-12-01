@@ -59,7 +59,7 @@ cleanup() {
   # by the pids the stand-ins recorded, and only while that pid still runs
   # the stand-in's binary: real claudes may run here and pids get reused
   for pid in $(standin_pids); do
-    lsof -a -p "$pid" -d txt -Fn 2>/dev/null | grep -qxF "n$stub" && kill -9 "$pid" 2>/dev/null
+    (( $(lsof -a -p "$pid" -d txt -Fn 2>/dev/null | grep -cxF "n$stub") > 0 )) && kill -9 "$pid" 2>/dev/null
   done
   dev_pasteboard_release
   rm -rf "${MARK:?}"
