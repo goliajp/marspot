@@ -1,11 +1,10 @@
 //! `embed-slow`: what may take seconds, off the watch thread.  Today
 //! that is starting a session's process again after it was lost (a
 //! machine restart, a crash) and resuming its agent on the same
-//! conversation.  Restores are spaced 4 s apart, as the app spaces its
-//! own, so several agents do not start at once.
+//! conversation, and ending helpers.  Restores are spaced 4 s apart, as
+//! the app spaces its own, so several agents do not start at once.
 
 use std::sync::Arc;
-use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
 use crate::inner::{Inner, Job, Live};
@@ -14,11 +13,14 @@ use crate::types::{Event, Restore, SessionId};
 
 const SPACING: Duration = Duration::from_secs(4);
 
-pub(crate) fn run(inner: Arc<Inner>, jobs: Receiver<Job>) {
+pub(crate) fn run(inner: Arc<Inner>) {
     let mut first = true;
-    while let Ok(job) = jobs.recv() {
+    while let Some(job) = inner.jobs.next() {
         match job {
             Job::Restore(id) => {
+                if !inner.table().restoring.contains(&id) {
+                    continue;
+                }
                 if !first {
                     std::thread::sleep(SPACING);
                 }
@@ -33,20 +35,31 @@ pub(crate) fn run(inner: Arc<Inner>, jobs: Receiver<Job>) {
 }
 
 fn restore(inner: &Inner, id: u64) {
-    let Some(meta) = crate::meta::all(&inner.root).into_iter().find(|m| m.id.0 == id) else { return };
+    let Some(meta) = crate::meta::all(&inner.root).into_iter().find(|m| m.id.0 == id) else {
+        inner.table().restoring.remove(&id);
+        return;
+    };
     if let Err(e) = start_again(inner, meta) {
+        inner.table().restoring.remove(&id);
         inner.emit(Event::SessionRestored { s: SessionId(id), how: Restore::Failed(e.to_string()) });
     }
 }
 
 /// A new process under the same number, and the agent resumed in its
-/// fresh shell, before anyone could have typed into it.
+/// fresh shell, before anyone could have typed into it.  A session
+/// ended while this ran is not put back: its new process is hung up.
 fn start_again(inner: &Inner, meta: Meta) -> std::io::Result<()> {
     let id = meta.id.0;
     let spawned = crate::l3::spawn(&inner.root, &inner.bin, id, &meta.cwd)?;
     crate::l3::wait_drawn(&inner.root, id, Duration::from_secs(5));
     crate::l3::type_bytes(&spawned.control, id, crate::claude::launch_line(&meta, true, &crate::control_path(&inner.root), None).as_bytes())?;
     let mut t = inner.table();
+    if !t.restoring.remove(&id) {
+        drop(t);
+        crate::l3::hang_up(spawned.entry.pid, Some(spawned.child));
+        crate::l3::regions(&inner.root, id).delete();
+        return Ok(());
+    }
     let old = t.sessions.remove(&id);
     let mut live = Live::new(meta, spawned.entry.pid, Some(spawned.child), spawned.control, spawned.entry.build);
     if let Some(old) = old {

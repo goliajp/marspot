@@ -138,6 +138,35 @@ pub(crate) fn ask_update(mut s: &UnixStream) -> io::Result<()> {
     Frame::new(MsgType::SessionUpdate, Vec::new()).write_to(&mut s).map(drop)
 }
 
+/// Collect `pid` when it is a child of this process that exited; true
+/// when it was.  A host that closed and opened again in one process
+/// attaches to sessions it started itself, whose exit leaves a zombie
+/// that still answers signal 0.
+pub(crate) fn reap(pid: i32) -> bool {
+    // SAFETY: a non-blocking wait on one pid; no status is asked for.
+    pid > 1 && unsafe { marspot_sys::waitpid(pid, std::ptr::null_mut(), marspot_sys::WNOHANG) } == pid
+}
+
+/// SIGHUP, the signal that closes a session for good, and wait for the
+/// process to go: collected when this process started it, else up to
+/// 10 s for it to disappear.
+pub(crate) fn hang_up(pid: i32, child: Option<Child>) {
+    if pid <= 1 {
+        return;
+    }
+    // SAFETY: a signal to the session process this host started or attached.
+    unsafe { marspot_sys::kill(pid, marspot_sys::SIGHUP) };
+    if let Some(mut c) = child {
+        let _ = c.wait();
+        return;
+    }
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // SAFETY: signal 0 only asks whether the pid exists.
+    while !reap(pid) && unsafe { marspot_sys::kill(pid, 0) } == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Wait until the session's terminal has shown something (its shell's
 /// prompt) before a command is typed into it, up to `limit`.
 pub(crate) fn wait_drawn(root: &Root, id: u64, limit: Duration) {
@@ -152,5 +181,22 @@ pub(crate) fn wait_drawn(root: &Root, id: u64, limit: Duration) {
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_child_let_go_of_is_hung_up_and_collected_without_waiting_it_out() {
+        let child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let pid = child.id() as i32;
+        drop(child);
+        let t = Instant::now();
+        hang_up(pid, None);
+        assert!(t.elapsed() < Duration::from_secs(3), "a zombie is not taken for a live process: {:?}", t.elapsed());
+        // SAFETY: a non-blocking wait on a pid this test started.
+        assert_eq!(unsafe { marspot_sys::waitpid(pid, std::ptr::null_mut(), marspot_sys::WNOHANG) }, -1, "already collected");
     }
 }

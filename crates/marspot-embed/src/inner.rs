@@ -1,13 +1,12 @@
 //! What the host's threads share: the sessions as they run now, and the
 //! queue, kqueue and accounts they report through.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Child;
 use std::sync::atomic::{AtomicBool, AtomicU64};
-use std::sync::mpsc::SyncSender;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -16,16 +15,10 @@ use crate::events::Events;
 use crate::kq::Kq;
 use crate::meta::Meta;
 use crate::root::Root;
-use crate::helper_types::{EndWhy, HelperId};
+use crate::helper_types::HelperId;
+pub(crate) use crate::jobs::Job;
+use crate::jobs::Jobs;
 use crate::types::{Event, HostName, Limits, SessionId, State};
-
-/// Work for the slow thread.
-pub(crate) enum Job {
-    /// start session `id`'s process again and resume its agent
-    Restore(u64),
-    /// end helper `id`, reporting why
-    EndHelper(u64, EndWhy),
-}
 
 /// One session the host runs now.
 pub(crate) struct Live {
@@ -87,6 +80,9 @@ pub(crate) struct Table {
     pub image: Option<(u64, u64)>,
     pub image_watch: Option<OwnedFd>,
     pub exe_watch: Option<OwnedFd>,
+    /// sessions whose restore is queued or under way; `end` takes a
+    /// session out, and a restore that finds it gone undoes itself
+    pub restoring: BTreeSet<u64>,
 }
 
 pub(crate) struct Inner {
@@ -101,7 +97,7 @@ pub(crate) struct Inner {
     pub table: Mutex<Table>,
     pub stop: AtomicBool,
     pub tickets: AtomicU64,
-    pub slow: Mutex<Option<SyncSender<Job>>>,
+    pub jobs: Jobs,
 }
 
 impl Inner {
@@ -126,9 +122,7 @@ impl Inner {
     }
 
     pub(crate) fn queue(&self, job: Job) {
-        if let Some(tx) = self.slow.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            let _ = tx.try_send(job);
-        }
+        self.jobs.push(job);
     }
 
     /// The watch socket of the hosted session `id`'s control link,

@@ -32,7 +32,7 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
         table: Mutex::new(Table::default()),
         stop: AtomicBool::new(false),
         tickets: AtomicU64::new(0),
-        slow: Mutex::new(None),
+        jobs: Default::default(),
     };
     let _ = cfg.accounts_root;
     let lost = attach_all(&inner);
@@ -45,6 +45,7 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
         }
         t.image_watch = inner.bin.parent().and_then(|d| inner.kq.watch_path(d).ok());
         t.exe_watch = std::env::current_exe().ok().and_then(|p| inner.kq.watch_path(&p).ok());
+        t.restoring.extend(lost.iter().copied());
     }
     let embed = Embed::assemble(inner, lock)?;
     for id in lost {
@@ -95,6 +96,9 @@ fn attach_all(inner: &Inner) -> Vec<u64> {
 
 fn attach(inner: &Inner, meta: Meta) -> std::io::Result<()> {
     let id = meta.id.0;
+    if let Some(e) = crate::l3::read_entry(&inner.root, id) {
+        crate::l3::reap(e.pid);
+    }
     let entry = crate::l3::live_entry(&inner.root, id)
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "the session's process is gone"))?;
     let control = crate::l3::attach(&entry)?;

@@ -1,7 +1,7 @@
 //! Starting, listing, talking to and ending hosted sessions.
 
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use marspot_peer::frame::{Priority, user_line};
 
@@ -136,13 +136,24 @@ impl Embed {
     /// waited for, and its records removed.
     pub fn end(&self, s: SessionId) -> Result<(), Error> {
         let inner = &self.inner;
-        let live = inner.table().sessions.remove(&s.0).ok_or(Error::NotFound { what: "session", id: s.0.to_string() })?;
+        // a session whose restore is queued or under way is ended too:
+        // the restore finds it gone and undoes itself
+        let (live, restoring) = {
+            let mut t = inner.table();
+            (t.sessions.remove(&s.0), t.restoring.remove(&s.0))
+        };
+        if live.is_none() && !restoring {
+            return Err(Error::NotFound { what: "session", id: s.0.to_string() });
+        }
         crate::root::log_fact(&inner.root, &format!("end\t{}", s.0))?;
-        hang_up(live.pid, live.child);
+        let tag = live.and_then(|l| {
+            crate::l3::hang_up(l.pid, l.child);
+            l.tag
+        });
         let _ = std::fs::remove_file(inner.root.record(s.0));
         crate::l3::regions(&inner.root, s.0).delete();
         inner.accounts.release(s);
-        inner.emit(Event::SessionState { s, state: State::Gone, tag: live.tag });
+        inner.emit(Event::SessionState { s, state: State::Gone, tag });
         crate::helpers::end_children(inner, s);
         Ok(())
     }
@@ -201,23 +212,4 @@ fn launch(inner: &Inner, meta: Meta, prompt: Option<&str>) -> Result<(), Error> 
     drop(t);
     inner.kq.wake();
     Ok(())
-}
-
-/// SIGHUP, the signal that closes a session for good, and wait for the
-/// process to go.
-pub(crate) fn hang_up(pid: i32, child: Option<std::process::Child>) {
-    if pid <= 1 {
-        return;
-    }
-    // SAFETY: a signal to the session process this host started or attached.
-    unsafe { marspot_sys::kill(pid, marspot_sys::SIGHUP) };
-    if let Some(mut c) = child {
-        let _ = c.wait();
-        return;
-    }
-    let deadline = Instant::now() + Duration::from_secs(10);
-    // SAFETY: signal 0 only asks whether the pid exists.
-    while unsafe { marspot_sys::kill(pid, 0) } == 0 && Instant::now() < deadline {
-        std::thread::sleep(Duration::from_millis(20));
-    }
 }

@@ -164,7 +164,7 @@ pub(crate) fn finish(inner: &Inner, id: u64, why: EndWhy) -> bool {
     };
     let result = read_result(inner, id);
     let last_screen = last_screen(inner, id);
-    crate::sessions::hang_up(live.pid, live.child);
+    crate::l3::hang_up(live.pid, live.child);
     let _ = std::fs::remove_file(inner.root.record(id));
     crate::l3::regions(&inner.root, id).delete();
     inner.accounts.release(SessionId(id));

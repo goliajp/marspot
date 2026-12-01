@@ -25,6 +25,7 @@ mod events;
 mod helper_types;
 mod helpers;
 mod inner;
+mod jobs;
 mod kq;
 mod l3;
 mod meta;
@@ -104,7 +105,7 @@ impl Embed {
         self.inner.kq.wake();
         peer::unregister(&self.peer);
         control::unbind(&self.inner);
-        self.inner.slow.lock().unwrap_or_else(|e| e.into_inner()).take();
+        self.inner.jobs.close();
         for t in self.threads.drain(..) {
             let _ = t.join();
         }
@@ -115,8 +116,6 @@ impl Embed {
         let (peer, listener) = peer::register(&inner)?;
         let controls = control::bind(&inner)?;
         let inner = Arc::new(inner);
-        let (tx, rx) = std::sync::mpsc::sync_channel(64);
-        *inner.slow.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
         let w = Arc::clone(&inner);
         let s = Arc::clone(&inner);
         let i = Arc::clone(&inner);
@@ -125,7 +124,7 @@ impl Embed {
             std::thread::Builder::new().name("embed-control".into()).spawn(move || control::serve(c, controls)).expect("start embed-control"),
             std::thread::Builder::new().name("embed-inbox".into()).spawn(move || peer::serve(i, listener)).expect("start embed-inbox"),
             std::thread::Builder::new().name("embed-watch".into()).spawn(move || watch::run(w)).expect("start embed-watch"),
-            std::thread::Builder::new().name("embed-slow".into()).spawn(move || slow::run(s, rx)).expect("start embed-slow"),
+            std::thread::Builder::new().name("embed-slow".into()).spawn(move || slow::run(s)).expect("start embed-slow"),
         ];
         Ok(Embed { inner, threads, peer, _lock: lock })
     }

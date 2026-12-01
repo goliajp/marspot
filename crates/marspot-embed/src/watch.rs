@@ -88,8 +88,9 @@ fn drain(inner: &Inner, fd: RawFd) {
 fn exited(inner: &Inner, pid: i32) {
     let mut t = inner.table();
     let Some((&id, live)) = t.sessions.iter_mut().find(|(_, l)| l.pid == pid) else { return };
-    if let Some(mut c) = live.child.take() {
-        let _ = c.wait();
+    match live.child.take() {
+        Some(mut c) => drop(c.wait()),
+        None => drop(crate::l3::reap(pid)),
     }
     live.control = None;
     live.pid = 0;
@@ -115,6 +116,7 @@ fn exited(inner: &Inner, pid: i32) {
         });
         return;
     }
+    t.restoring.insert(id);
     drop(t);
     inner.queue(Job::Restore(id));
 }
