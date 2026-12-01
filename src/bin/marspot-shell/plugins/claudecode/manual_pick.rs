@@ -1,7 +1,8 @@
 //! Placements a person made by hand.
 //!
-//! A pane switched from its badge (a click or a menu row), or whose
-//! model was changed by a `/model` confirmed at the keyboard, stays
+//! A pane switched from its badge (a click or a menu row), whose model
+//! was changed by a `/model` confirmed at the keyboard, or whose claude
+//! the person started in it themselves (`By::Hand`), stays
 //! where the person put it: no automatic move of any kind (the refusal
 //! path, leaving early, the planner's orders and notices, resting
 //! moves, spreading) takes it from there.  Two things end that: a
@@ -9,6 +10,8 @@
 //! week of the account it was placed on renewing (the person placed it
 //! against that week's readings).  An older refusal, a Fable mark from
 //! before the pick, or the feed reading another model spent does not.
+//! A claude started by hand also stops holding its pane when another
+//! process takes its place there.
 //!
 //! The pick also drops the pane's Fable mark: from then on it is judged
 //! by the model it runs.  The pick time stays after the pick ends, as
@@ -22,6 +25,7 @@
 use std::collections::HashMap;
 
 use super::quota::Refusal;
+use crate::plugins::pidtree::ProcId;
 use super::{BindMeta, ClaudecodePlugin, ScanResult};
 use crate::plugins::{LogLevel, PluginHost};
 
@@ -35,6 +39,15 @@ use week::Week;
 
 pub(super) const FILE: &str = "manual_pick.tsv";
 
+/// How the person placed the pane.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum By {
+    /// a badge click, a menu row or a `/model`
+    Pick,
+    /// the person started this claude in the pane
+    Hand(ProcId),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Pick {
     /// Unix seconds of the pick.
@@ -46,6 +59,7 @@ struct Pick {
     profile: Option<u8>,
     /// That account's week as first read after the pick.
     week: Option<Week>,
+    by: By,
 }
 
 /// The panes a person placed.  Bounded by the panes: a pane known to be
@@ -59,8 +73,31 @@ pub(super) struct Picks {
 
 impl Picks {
     pub(super) fn note(&mut self, sid: u64, at: i64, profile: Option<u8>) {
-        let pick = Pick { at, active: true, profile, week: None };
+        self.place(sid, Pick { at, active: true, profile, week: None, by: By::Pick });
+    }
+
+    /// The person started claude `id` in pane `sid` at `at`, on `profile`.
+    pub(super) fn note_hand(&mut self, sid: u64, at: i64, profile: Option<u8>, id: ProcId) {
+        self.place(sid, Pick { at, active: true, profile, week: None, by: By::Hand(id) });
+    }
+
+    fn place(&mut self, sid: u64, pick: Pick) {
         self.dirty |= self.by_pane.insert(sid, pick) != Some(pick);
+    }
+
+    /// How and when pane `sid` was placed, while it stays there.
+    pub(super) fn held(&self, sid: u64) -> Option<(By, i64)> {
+        self.by_pane.get(&sid).filter(|p| p.active).map(|p| (p.by, p.at))
+    }
+
+    /// Pane `sid` runs `bound` now: a claude started there by hand that
+    /// is not it has gone, and its hold ends.  Whether one ended.
+    pub(super) fn exited(&mut self, sid: u64, bound: ProcId) -> bool {
+        let gone = self.by_pane.get(&sid).is_some_and(|p| p.active && matches!(p.by, By::Hand(id) if id != bound));
+        if gone {
+            self.release(sid);
+        }
+        gone
     }
 
     /// When the person placed pane `sid`, while it stays there.
@@ -89,7 +126,7 @@ impl Picks {
         self.missing.closed(sid, now)
     }
 
-    fn release(&mut self, sid: u64) {
+    pub(super) fn release(&mut self, sid: u64) {
         if let Some(p) = self.by_pane.get_mut(&sid).filter(|p| p.active) {
             p.active = false;
             self.dirty = true;
@@ -138,7 +175,7 @@ impl Picks {
             .iter()
             .map(|(sid, p)| {
                 let profile = p.profile.map_or("-".into(), |n| n.to_string());
-                format!("{sid}\t{}\t{}\t{profile}\t{}\n", p.at, u8::from(p.active), week::encode(p.week))
+                format!("{sid}\t{}\t{}\t{profile}\t{}\t{}\n", p.at, u8::from(p.active), week::encode(p.week), by_word(p.by))
             })
             .collect();
         marspot_sort::all(&mut lines);
@@ -146,21 +183,42 @@ impl Picks {
     }
 
     /// What `changed` wrote; a line that does not read is dropped.  A
-    /// line of only `sid  at` is an active pick.
+    /// line of only `sid  at` is an active pick; one without its eighth
+    /// field (an older build's) is a pick.
     pub(super) fn decode(text: &str) -> Self {
         let by_pane = text
             .lines()
             .filter_map(|l| {
-                let mut f = l.split('\t');
-                let (sid, at) = (f.next()?.parse().ok()?, f.next()?.parse().ok()?);
-                let active = f.next().is_none_or(|a| a != "0");
-                let profile = f.next().and_then(|p| p.parse().ok());
-                let week = week::decode(&mut f);
-                Some((sid, Pick { at, active, profile, week }))
+                let f: Vec<&str> = l.split('\t').collect();
+                let (sid, at) = (f.first()?.parse().ok()?, f.get(1)?.parse().ok()?);
+                let active = f.get(2).is_none_or(|a| *a != "0");
+                let profile = f.get(3).and_then(|p| p.parse().ok());
+                let week = week::decode(&mut f.iter().skip(4).take(3).copied());
+                let by = match f.get(7) {
+                    None => By::Pick,
+                    Some(w) => read_by(w)?,
+                };
+                Some((sid, Pick { at, active, profile, week, by }))
             })
             .collect();
         Picks { by_pane, missing: Default::default(), dirty: false }
     }
+}
+
+/// `pick`, or `hand:<pid>:<start_us>`.
+fn by_word(by: By) -> String {
+    match by {
+        By::Pick => "pick".into(),
+        By::Hand(id) => format!("hand:{}:{}", id.pid, id.start_us),
+    }
+}
+
+fn read_by(w: &str) -> Option<By> {
+    if w == "pick" {
+        return Some(By::Pick);
+    }
+    let mut f = w.strip_prefix("hand:")?.split(':');
+    Some(By::Hand(ProcId { pid: f.next()?.parse().ok()?, start_us: f.next()?.parse().ok()? }))
 }
 
 impl ClaudecodePlugin {
@@ -180,20 +238,19 @@ impl ClaudecodePlugin {
         self.persist_fable_need(host);
     }
 
-    /// The one question every automatic move asks first: does pane
-    /// `sid` stay where a person put it?  A refusal newer than the pick,
+    /// Does pane `sid` stay where a person put it (a pick, or a claude
+    /// started there by hand)?  What `person_of` reads for the
+    /// table's P1 and P2 columns.  A refusal newer than the pick,
     /// of the model it runs, ends the pick, and the pane is judged as
     /// any other from then on.
-    pub(super) fn left_where_picked(&mut self, host: &dyn PluginHost, sid: u64, meta: &BindMeta, model: Option<&str>, result: &ScanResult) -> bool {
-        if self.picks.at(sid).is_none() {
-            return false;
-        }
+    pub(super) fn left_where_picked(&mut self, host: &dyn PluginHost, sid: u64, meta: &BindMeta, model: Option<&str>, result: &ScanResult) -> Option<(By, i64)> {
+        let held = self.picks.held(sid)?;
         let refusals = [meta.refused_at.as_ref(), result.agent_refused.get(&sid)];
-        let Some(r) = self.picks.lifted_by(sid, model, refusals) else { return true };
+        let Some(r) = self.picks.lifted_by(sid, model, refusals) else { return Some(held) };
         let line = format!("sid={sid} on P{}: refused {} at {} after the pick", meta.profile_num, r.model, r.at);
         host.log(LogLevel::Info, "quota.pick_lifted", &line);
         self.picks.release(sid);
-        false
+        None
     }
 
     /// Picks whose account's week renewed since the pick end: what the

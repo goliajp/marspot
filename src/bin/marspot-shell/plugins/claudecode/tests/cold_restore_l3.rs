@@ -151,6 +151,7 @@ fn a_restarted_session_gets_claude_back_and_a_claude_started_by_hand_is_observed
 
     let t0 = Instant::now();
     let restored = until("claude to be put back", || {
+        plugin.note_hand_starts(&host, &idle);
         plugin.cold_tick(&host, &idle);
         drive(&host, sid);
         let found = claude_in(sid);
@@ -179,8 +180,10 @@ fn a_restarted_session_gets_claude_back_and_a_claude_started_by_hand_is_observed
     assert_ne!(new_shell, old_shell);
 
     // the claude marspot started is not reported as someone else's
+    plugin.note_hand_starts(&host, &bound(sid, restored, 3, &home, uuid));
     plugin.cold_tick(&host, &bound(sid, restored, 3, &home, uuid));
     assert!(!crate::test_log::text().contains("launch.observed"), "marspot's own launch");
+    assert!(plugin.picks.held(sid).is_none(), "and holds nothing");
 
     // the person quits it and starts one by hand on another account
     unsafe { libc::kill(restored.pid, libc::SIGKILL) };
@@ -188,7 +191,12 @@ fn a_restarted_session_gets_claude_back_and_a_claude_started_by_hand_is_observed
     let by_hand = format!("CLAUDE_CONFIG_DIR={} claude\r", home.join(".claude-profile-6").display());
     proxy.inject_input(sid, by_hand.as_bytes()).unwrap();
     let typed = until("the claude started by hand", || claude_in(sid).filter(|c| *c != restored));
+    plugin.note_hand_starts(&host, &bound(sid, typed, 6, &home, uuid));
     plugin.cold_tick(&host, &bound(sid, typed, 6, &home, uuid));
+    let held = plugin.picks.held(sid);
+    assert!(matches!(held, Some((super::super::super::manual_pick::By::Hand(h), _)) if h == typed), "the pane stays where it was started: {held:?}");
+    let person = host.logged.lock().unwrap().iter().find(|(e, _)| e == "svc.switch.person").map(|(_, l)| l.clone()).expect("the start is said");
+    assert!(person.contains("account=P6") && person.contains("source=shell"), "{person}");
     let observed = until("the observed line", || crate::test_log::text().lines().find(|l| l.contains("launch.observed")).map(str::to_string));
     for want in [format!("sid={sid}"), "agent=claude".into(), format!("pid={}", typed.pid), "account=P6".into(), "source=shell".into()] {
         assert!(observed.contains(&want), "{want} missing: {observed}");

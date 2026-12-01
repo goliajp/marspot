@@ -97,6 +97,9 @@ fn a_marked_pane_picked_by_hand_onto_spent_fable_is_not_moved() {
     assert_eq!(said(&host, sid, "quota.moving"), 0);
     assert!(host.submitted.lock().unwrap().is_empty(), "not moved");
     assert!(plugin.picks.at(sid).is_some(), "still where the person put it");
+    // every resting and planned move is held by the table's P2 column
+    let rule = |what: &str| host.logged.lock().unwrap().iter().any(|(e, l)| e == "svc.switch.rule" && l.contains(&format!("sid={sid} ")) && l.contains(what));
+    assert!(rule("row=A4,A5,A6,A7 col=P2 verdict=hold why=picked"), "{:?}", host.logged.lock().unwrap());
 }
 
 #[test]
@@ -116,6 +119,8 @@ fn a_refusal_of_its_own_model_after_the_pick_moves_it() {
     plugin.last_meta.get_mut(&sid).unwrap().refused_at = refused(now() - 60);
     sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));
     assert!(host.submitted.lock().unwrap().is_empty(), "refused before the pick");
+    let rule = |what: &str| host.logged.lock().unwrap().iter().any(|(e, l)| e == "svc.switch.rule" && l.contains(&format!("sid={sid} ")) && l.contains(what));
+    assert!(rule("row=A1 col=P2 verdict=hold why=picked"), "{:?}", host.logged.lock().unwrap());
 
     plugin.last_meta.get_mut(&sid).unwrap().refused_at = refused(now());
     sweep_after_notice(&mut plugin, &host, &mut scan_of(sid, CcActivity::AwaitingUser));

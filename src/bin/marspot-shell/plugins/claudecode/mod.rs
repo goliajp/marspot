@@ -19,6 +19,7 @@ pub(in crate::plugins) mod heads_up;
 mod refusal;
 mod fable_need;
 mod manual_pick;
+mod switch_rules;
 pub(in crate::plugins) mod seen;
 mod profile_tag;
 mod model;
@@ -175,6 +176,7 @@ pub struct ClaudecodePlugin {
     fable_need: fable_need::Marks,
     /// Panes a person placed by hand, left where they are.
     picks: manual_pick::Picks,
+    rules_said: switch_rules::Said,
     /// The allocation's view of the last scan, for a badge click.
     alloc_view: Option<allocation_view::View>,
     /// Where moves made by the allocation's choice and the gate's answers are written.
@@ -283,6 +285,7 @@ impl ClaudecodePlugin {
             refused: seen::Seen::default(),
             fable_need: fable_need::Marks::default(),
             picks: Default::default(),
+            rules_said: Default::default(),
             alloc_view: None,
             alloc_moved: Default::default(),
             day_left: marspot_agent::sched::drive::day::DayLeft::NONE,
@@ -403,6 +406,7 @@ mod tests {
     mod cycle_clicks;
     mod fable_refused;
     mod manual_picks;
+    mod hand_starts;
     mod boundary_holds;
     mod cold_restores;
     mod carried_flags;

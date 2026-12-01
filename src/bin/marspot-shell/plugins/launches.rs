@@ -191,14 +191,17 @@ fn claimed(sid: u64, agent: &str) -> bool {
 }
 
 /// How the agent `id` in pane `sid` came to be: typed at the pane's
-/// shell, or the child of something else.
-fn source_of(sid: u64, id: ProcId) -> String {
+/// shell, or the child of something else; and whether that was read
+/// off the pane and the process themselves (false: the pane or the
+/// process is not in the observation).
+fn source_of(sid: u64, id: ProcId) -> (String, bool) {
     let obs = crate::observe::shared().latest();
-    let shell = obs.session(sid).and_then(|s| s.shell);
+    let session = obs.session(sid);
+    let shell = session.and_then(|s| s.shell);
     match obs.table.get(id.pid) {
-        Some(r) if shell.is_some_and(|sh| sh.pid == r.ppid) => "shell".into(),
-        Some(r) => format!("parent:{}", obs.table.get(r.ppid).map_or("?", |p| p.comm.as_str())),
-        None => "gone".into(),
+        Some(r) if shell.is_some_and(|sh| sh.pid == r.ppid) => ("shell".into(), true),
+        Some(r) => (format!("parent:{}", obs.table.get(r.ppid).map_or("?", |p| p.comm.as_str())), session.is_some()),
+        None => ("gone".into(), false),
     }
 }
 
@@ -215,11 +218,13 @@ pub(crate) struct Seen {
 
 impl Seen {
     /// The agent `id` is the one in front of pane `sid`, on `account`.
-    pub(crate) fn saw(&mut self, sid: u64, agent: &'static str, id: ProcId, account: &str) {
+    /// How it was started when the person did it (marspot, a helper
+    /// or a kept pane did not), read the first time it is seen.
+    pub(crate) fn saw(&mut self, sid: u64, agent: &'static str, id: ProcId, account: &str) -> Option<String> {
         if self.procs.insert(sid, id) == Some(id) || !self.primed || self.before.contains(&id) || claimed(sid, agent) {
-            return;
+            return None;
         }
-        let source = source_of(sid, id);
+        let (source, read) = source_of(sid, id);
         marspot::lx_info!(
             "launch.observed",
             "an agent marspot did not start appeared in a pane",
@@ -229,6 +234,7 @@ impl Seen {
             account = account,
             source = &source
         );
+        read.then_some(source)
     }
 
     /// A pass over the panes is done; `live` says which panes still exist.

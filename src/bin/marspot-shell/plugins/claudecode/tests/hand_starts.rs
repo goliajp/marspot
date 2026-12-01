@@ -1,0 +1,128 @@
+//! A claude a person started in a pane by hand stays where it started
+//! (the switch rules' P1 column), replayed on the shape of pane 437: a
+//! claude typed at the shell on an account whose week is spent, the
+//! person logging in there.  Its own model refused after the start, or
+//! another process in its place, ends that; a pane marspot holds (P5)
+//! is not moved either.
+
+use super::super::manual_pick::{By, Picks};
+use super::*;
+
+fn now() -> i64 {
+    SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
+}
+
+fn said(host: &FakeHost, sid: u64, event: &str) -> usize {
+    let tag = format!("sid={sid} ");
+    host.logged.lock().unwrap().iter().filter(|(e, l)| e == event && l.contains(&tag)).count()
+}
+
+fn rule_said(host: &FakeHost, sid: u64, what: &str) -> bool {
+    let tag = format!("sid={sid} ");
+    host.logged.lock().unwrap().iter().any(|(e, l)| e == "svc.switch.rule" && l.contains(&tag) && l.contains(what))
+}
+
+fn rebalance_off() {
+    marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Off, ..Default::default() });
+}
+
+/// P1 is out, P2 has room; the pane is on P1.
+fn setup(tag: &str, sid: u64) -> (TestHome, FakeHost, ClaudecodePlugin) {
+    let home = quota_home(tag);
+    rebalance_off();
+    let host = FakeHost::new(home.join("state"));
+    let plugin = stranded_plugin(pane_on_p1(&home, &format!("u-{sid}")), sid);
+    (home, host, plugin)
+}
+
+fn started_here(plugin: &mut ClaudecodePlugin, host: &FakeHost, sid: u64, at: i64) -> pidtree::ProcId {
+    let id = plugin.last_meta[&sid].claude;
+    plugin.started_by_hand(host, sid, id, at, 1, "shell");
+    id
+}
+
+#[test]
+fn a_claude_started_by_hand_on_a_spent_account_is_not_told_to_move() {
+    // without the start by hand, the spent account moves it
+    {
+        let (_home, host, mut control) = setup("hand-control", 77);
+        sweep_after_notice(&mut control, &host, &mut scan_of(77, CcActivity::AwaitingUser));
+        assert_eq!(said(&host, 77, "quota.moving.told"), 1, "{:?}", host.logged.lock().unwrap());
+        assert!(rule_said(&host, 77, "row=A1 col=P0 verdict=countdown"));
+    }
+
+    let (_home, host, mut plugin) = setup("hand-437", 78);
+    let at = now() - 2;
+    started_here(&mut plugin, &host, 78, at);
+    assert_eq!(said(&host, 78, "svc.switch.person"), 1);
+    // the login takes longer than the notice's minute
+    for _ in 0..3 {
+        sweep_after_notice(&mut plugin, &host, &mut scan_of(78, CcActivity::AwaitingUser));
+    }
+    assert_eq!(said(&host, 78, "quota.moving.told"), 0, "{:?}", host.logged.lock().unwrap());
+    assert_eq!(said(&host, 78, "quota.moving"), 0);
+    assert!(host.submitted.lock().unwrap().is_empty(), "not moved");
+    assert!(rule_said(&host, 78, &format!("row=A1 col=P1 verdict=hold why=started_by_hand since={at} from=P1")), "{:?}", host.logged.lock().unwrap());
+    assert_eq!(said(&host, 78, "svc.switch.rule"), 1, "a judgement is said once while it stands");
+    let facts = plugin.alloc_moved.log().read_since(at - 10, now() + 10);
+    assert!(facts.iter().any(|e| e.sid == 78 && e.kind == "started_by_hand" && e.profile == Some(1) && e.detail.contains("source=shell")), "{facts:?}");
+}
+
+#[test]
+fn a_refusal_of_its_model_after_the_start_ends_the_hold() {
+    let (_home, host, mut plugin) = setup("hand-lift", 79);
+    started_here(&mut plugin, &host, 79, now() - 30);
+    let refused = |at| Some(quota::Refusal { at, model: "opus-5-5".into(), logged_out: false, window: quota::Window::Week });
+    // refused before the start: the conversation it resumed, not this claude
+    plugin.last_meta.get_mut(&79).unwrap().refused_at = refused(now() - 600);
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(79, CcActivity::AwaitingUser));
+    assert!(host.submitted.lock().unwrap().is_empty());
+
+    plugin.last_meta.get_mut(&79).unwrap().refused_at = refused(now());
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(79, CcActivity::AwaitingUser));
+    assert_eq!(said(&host, 79, "quota.pick_lifted"), 1, "{:?}", host.logged.lock().unwrap());
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "moved for the refusal");
+    assert!(rule_said(&host, 79, "row=A1 col=P0 verdict=countdown"));
+}
+
+#[test]
+fn the_hold_ends_when_another_process_takes_the_pane() {
+    let (_home, host, mut plugin) = setup("hand-exit", 80);
+    let id = started_here(&mut plugin, &host, 80, now());
+    assert!(matches!(plugin.picks.held(80), Some((By::Hand(h), _)) if h == id));
+    plugin.last_meta.get_mut(&80).unwrap().claude = pidtree::ProcId { pid: id.pid + 1, start_us: id.start_us + 1 };
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(80, CcActivity::AwaitingUser));
+    assert!(host.logged.lock().unwrap().iter().any(|(e, l)| e == "quota.pick_lifted" && l.contains("started there by hand is gone")));
+    assert!(plugin.picks.held(80).is_none());
+    assert_eq!(said(&host, 80, "quota.moving.told"), 1, "judged as any other pane");
+}
+
+#[test]
+fn the_hold_survives_the_shell_restarting_and_an_older_file_reads_as_picks() {
+    let (home, host, mut plugin) = setup("hand-reload", 81);
+    let at = now() - 5;
+    let id = started_here(&mut plugin, &host, 81, at);
+    let mut again = stranded_plugin(pane_on_p1(&home, "u-81"), 81);
+    again.load_picks(&host);
+    assert_eq!(again.picks.held(81), Some((By::Hand(id), at)));
+    sweep_after_notice(&mut again, &host, &mut scan_of(81, CcActivity::AwaitingUser));
+    assert!(host.submitted.lock().unwrap().is_empty());
+
+    // a line an older build wrote: no eighth field
+    let old = Picks::decode("5\t100\t1\t2\t-\t-\t-\n6\t100\n");
+    assert_eq!(old.held(5), Some((By::Pick, 100)));
+    assert_eq!(old.held(6), Some((By::Pick, 100)));
+    assert!(Picks::decode("7\t100\t1\t2\t-\t-\t-\thand:x\n").held(7).is_none(), "a field that does not read drops the line");
+}
+
+#[test]
+fn a_pane_marspot_holds_is_not_moved_until_it_is_free() {
+    let (_home, host, mut plugin) = setup("hand-locked", 77);
+    pty_op::locks::publish([77].into_iter());
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(77, CcActivity::AwaitingUser));
+    assert_eq!(said(&host, 77, "quota.moving.told"), 0);
+    assert!(rule_said(&host, 77, "row=A1 col=P5 verdict=hold why=locked"), "{:?}", host.logged.lock().unwrap());
+    pty_op::locks::publish(std::iter::empty());
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(77, CcActivity::AwaitingUser));
+    assert_eq!(said(&host, 77, "quota.moving.told"), 1);
+}
