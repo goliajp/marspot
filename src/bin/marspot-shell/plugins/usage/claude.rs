@@ -127,8 +127,31 @@ pub(super) fn read_login_within(dir: &Path, home: &Path, within: Duration) -> Op
     login_of(out.filter(|o| o.ok).map(|o| o.stdout), dir)
 }
 
+#[cfg(test)]
+thread_local! {
+    static KEYCHAIN: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with `security` standing in for `/usr/bin/security` on this
+/// thread.
+#[cfg(test)]
+pub(super) fn with_keychain<T>(security: PathBuf, f: impl FnOnce() -> T) -> T {
+    KEYCHAIN.with(|c| *c.borrow_mut() = Some(security));
+    let out = f();
+    KEYCHAIN.with(|c| *c.borrow_mut() = None);
+    out
+}
+
+fn security() -> PathBuf {
+    #[cfg(test)]
+    if let Some(p) = KEYCHAIN.with(|c| c.borrow().clone()) {
+        return p;
+    }
+    PathBuf::from("/usr/bin/security")
+}
+
 fn keychain(dir: &Path, home: &Path) -> Command {
-    let mut cmd = Command::new("/usr/bin/security");
+    let mut cmd = Command::new(security());
     cmd.args(["find-generic-password", "-s", &keychain_service(dir, home), "-w"]);
     cmd
 }
@@ -298,6 +321,20 @@ pub(super) fn adopt(account: &mut Account, dir: &ConfigDir) {
 /// One pass over every Claude account under `home`.  `held` is what
 /// earlier passes left; the result holds the accounts that still exist.
 pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> Vec<Account> {
+    let (dirs, mut out) = read_usage(home, waits_file, held, now);
+    // after every account's usage: a slow CLI holds up no reading, and
+    // all of its calls together take at most one call's limit
+    let cli = super::login_read::claude_cli(std::env::var_os("PATH").as_deref(), home);
+    let until = std::time::Instant::now() + super::login_read::CLAUDE_WITHIN;
+    for (dir, account) in dirs.iter().zip(out.iter_mut()) {
+        super::login_read::claude(cli.as_deref(), &dir.path, home, &dir.name, &mut account.login, now, until);
+    }
+    out
+}
+
+/// The usage half of a pass: each config directory's account, in the
+/// directories' order, asked for its usage.
+pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> (Vec<ConfigDir>, Vec<Account>) {
     let mut waits = Waits::parse(&std::fs::read_to_string(waits_file).unwrap_or_default());
     let before = waits.to_json();
     waits.prune(now);
@@ -317,19 +354,16 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
         account.expire(now);
         out.push(account);
     }
-    // after every account's usage: a slow CLI holds up no reading, and
-    // all of its calls together take at most one call's limit
-    let cli = super::login_read::claude_cli(std::env::var_os("PATH").as_deref(), home);
-    let until = std::time::Instant::now() + super::login_read::CLAUDE_WITHIN;
-    for (dir, account) in dirs.iter().zip(out.iter_mut()) {
-        super::login_read::claude(cli.as_deref(), &dir.path, home, &dir.name, &mut account.login, now, until);
-    }
     if waits.to_json() != before {
         let _ = super::feed::write_atomic(waits_file, &waits.to_json());
     }
-    out
+    (dirs, out)
 }
 
 #[cfg(test)]
 #[path = "claude_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "claude_pass_tests.rs"]
+mod pass_tests;

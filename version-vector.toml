@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1172"  # moves off the wrong kind of room are only logged unless sched.value_moves = live
+shell   = "0.7.1173"  # the claude usage pass reads usage apart from logins
 core    = "0.12.897"  # settings read sched.value_moves
 session = "0.11.525"  # settings read sched.value_moves
