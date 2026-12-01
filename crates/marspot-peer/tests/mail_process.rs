@@ -38,16 +38,22 @@ impl Fixture {
         self.dir.join("ctl.sock")
     }
 
+    /// A message process for this record, not waited for.
+    fn spawn(&self, hello_ms: u64) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_marspot-peer"))
+            .args(["mail", self.dir.to_str().unwrap(), &self.shell_pid().to_string()])
+            .env("MARSPOT_TEST_MAIL_HELLO_MS", hello_ms.to_string())
+            .env("MARSPOT_STATE_DIR", self.dir.join("state"))
+            .stdin(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    }
+
     /// Start the message process with `hello_ms` for a new image's hello,
     /// and wait for its socket to answer.
     fn start(&mut self, hello_ms: u64) {
-        let child = Command::new(env!("CARGO_BIN_EXE_marspot-peer"))
-            .args(["mail", self.dir.to_str().unwrap(), &self.shell_pid().to_string()])
-            .env("MARSPOT_TEST_MAIL_HELLO_MS", hello_ms.to_string())
-            .stdin(Stdio::null())
-            .spawn()
-            .unwrap();
-        self.mail = Some(child);
+        self.mail = Some(self.spawn(hello_ms));
         let until = Instant::now() + Duration::from_secs(10);
         while UnixStream::connect(self.ctl()).is_err() {
             assert!(Instant::now() < until, "the control socket never answered");
@@ -188,7 +194,11 @@ fn a_new_image_that_says_hello_keeps_it() {
         f.start(1_500);
         let hello = format!(r#"{{"op":"hello","pid":{}}}"#, f.shell_pid());
         if hello_first {
-            assert_eq!(f.ask(&hello).get("ok").and_then(Value::bool), Some(true));
+            let h = f.ask(&hello);
+            assert_eq!(h.get("ok").and_then(Value::bool), Some(true));
+            assert_eq!(h.get("proto").and_then(Value::i64), Some(marspot_peer::mail::run::PROTO));
+            let exe = marspot_peer::mail::run::exe_id(Path::new(env!("CARGO_BIN_EXE_marspot-peer")));
+            assert_eq!(h.str_at("exe"), exe.as_deref(), "names the binary it runs");
             f.shell_execs();
         } else {
             f.shell_execs();
@@ -215,14 +225,22 @@ fn a_new_image_that_never_says_hello_has_it_clean_up_and_go() {
 }
 
 #[test]
+fn a_hello_that_matches_no_exec_does_not_excuse_a_later_one() {
+    let mut f = Fixture::new();
+    f.start(1_000);
+    let hello = format!(r#"{{"op":"hello","pid":{}}}"#, f.shell_pid());
+    assert_eq!(f.ask(&hello).get("ok").and_then(Value::bool), Some(true));
+    std::thread::sleep(Duration::from_millis(1_300));
+    f.shell_execs();
+    assert!(f.exited_within(Duration::from_secs(5)).is_some_and(|s| s.success()), "a stale hello is not this exec's");
+    assert!(gone(&f.ctl()));
+}
+
+#[test]
 fn a_second_one_for_the_same_record_refuses_to_start() {
     let mut f = Fixture::new();
     f.start(30_000);
-    let out = Command::new(env!("CARGO_BIN_EXE_marspot-peer"))
-        .args(["mail", f.dir.to_str().unwrap(), &f.shell_pid().to_string()])
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let out = f.spawn(30_000).wait_with_output().unwrap();
     assert!(!out.status.success());
     assert!(String::from_utf8_lossy(&out.stderr).contains("already serves"));
     assert_eq!(f.ask(r#"{"op":"status"}"#).get("ok").and_then(Value::bool), Some(true));
@@ -252,4 +270,64 @@ fn idle_it_does_not_wake() {
     eprintln!("idle 10 s: cpu {cpu} (mach units), wakeups {wakes}");
     assert!(wakes <= 2, "{wakes} wakeups in 10 s idle");
     assert!(cpu < 1_000_000, "{cpu} of cpu in 10 s idle");
+}
+
+/// The record's lines: each whole and readable.
+fn record_lines(dir: &Path) -> Vec<marspot_peer::mail::event::Event> {
+    let mut out = Vec::new();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.extension().is_some_and(|e| e == "log")).collect();
+    files.sort();
+    for p in files {
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.ends_with('\n'), "{} ends mid-line", p.display());
+        for line in text.lines() {
+            out.push(marspot_peer::mail::event::Event::parse(line).unwrap_or_else(|| panic!("unreadable line {line:?}")));
+        }
+    }
+    out
+}
+
+#[test]
+fn two_started_at_once_for_one_record_leave_one_writer_and_the_record_whole() {
+    let mut f = Fixture::new();
+    f.start(30_000);
+    for i in 0..100 {
+        f.ask(&format!(r#"{{"op":"submit","id":"m-{i}","from":"external:t","to":"b#2","body":"{}"}}"#, "z".repeat(512)));
+    }
+    f.ask(r#"{"op":"stop"}"#);
+    assert!(f.exited_within(Duration::from_secs(5)).is_some());
+    f.mail = None;
+    let mut sent = 100;
+    for round in 0..4 {
+        let (mut a, mut b) = (f.spawn(30_000), f.spawn(30_000));
+        let until = Instant::now() + Duration::from_secs(10);
+        let loser = loop {
+            if let Some(s) = a.try_wait().unwrap() {
+                break (s, a, b);
+            }
+            if let Some(s) = b.try_wait().unwrap() {
+                break (s, b, a);
+            }
+            assert!(Instant::now() < until, "round {round}: neither went");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let (status, lost, won) = loser;
+        assert!(!status.success(), "round {round}: the one that went was refused");
+        let err = lost.wait_with_output().unwrap().stderr;
+        assert!(String::from_utf8_lossy(&err).contains("already serves"), "round {round}: {}", String::from_utf8_lossy(&err));
+        f.mail = Some(won);
+        let until = Instant::now() + Duration::from_secs(10);
+        while UnixStream::connect(f.ctl()).is_err() {
+            assert!(Instant::now() < until, "round {round}: the writer never answered");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let r = f.ask(&format!(r#"{{"op":"submit","id":"r-{round}","from":"external:t","to":"b#2","body":"after"}}"#));
+        assert_eq!(r.get("ok").and_then(Value::bool), Some(true), "{r:?}");
+        sent += 1;
+        f.ask(r#"{"op":"stop"}"#);
+        assert!(f.exited_within(Duration::from_secs(5)).is_some_and(|s| s.success()));
+        f.mail = None;
+        let accepted = record_lines(&f.dir).iter().filter(|e| matches!(e.ev, marspot_peer::mail::event::Ev::Accepted { .. })).count();
+        assert_eq!(accepted, sent, "round {round}: every message on record once");
+    }
 }

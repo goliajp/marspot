@@ -6,6 +6,11 @@
 //! Every request is answered after its events are written.  A write
 //! that fails stops the process: the record is the truth, and the next
 //! start replays it.
+//!
+//! Times are the wall clock: events carry it, and every limit is an
+//! event's time plus a span.  Setting the clock moves the limits with
+//! it (forward, they come due at once; back, they come later); the
+//! sleep until the next one is computed again after every wakeup.
 
 use std::io;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
@@ -48,9 +53,13 @@ pub struct Daemon {
     /// Effects the shell has not been asked to carry out (it carries
     /// none yet).
     pub effects: u64,
+    /// The binary this process runs (`run::exe_id`), for the shell to
+    /// tell an older one.
+    pub exe: String,
     hello_until: Option<Ms>,
-    /// A hello came before its exec was seen.
-    hello_early: bool,
+    /// The last hello not yet matched to an exec: the new image can
+    /// say hello before its exec is seen.
+    hello_at: Option<Ms>,
 }
 
 pub fn now_ms() -> Ms {
@@ -59,7 +68,7 @@ pub fn now_ms() -> Ms {
 
 impl Daemon {
     pub fn new(book: Book, parent: i32, hello_wait: Ms) -> Daemon {
-        Daemon { book, parent, hello_wait, effects: 0, hello_until: None, hello_early: false }
+        Daemon { book, parent, hello_wait, effects: 0, exe: super::run::exe_id(&std::env::current_exe().unwrap_or_default()).unwrap_or_default(), hello_until: None, hello_at: None }
     }
 
     fn take(&mut self, input: Input) -> io::Result<Out> {
@@ -100,13 +109,14 @@ impl Daemon {
         }
     }
 
-    /// The exec event and the new image's hello race: whichever comes
-    /// second settles it.
+    /// The exec event and the new image's hello race: a hello counts
+    /// for the next exec only if it came within the wait before it, and
+    /// for that one exec only.
     fn exec_seen(&mut self) {
-        if self.hello_early {
-            self.hello_early = false;
-        } else {
-            self.hello_until = Some(now_ms() + self.hello_wait);
+        let now = now_ms();
+        match self.hello_at.take() {
+            Some(t) if now - t <= self.hello_wait => {}
+            _ => self.hello_until = Some(now + self.hello_wait),
         }
     }
 
@@ -114,10 +124,15 @@ impl Daemon {
         if pid != self.parent {
             return control::err(&format!("this message process serves pid {}", self.parent));
         }
-        if self.hello_until.take().is_none() {
-            self.hello_early = true;
-        }
-        control::ok(vec![("pid", i64::from(std::process::id()).into())])
+        self.hello_at = match self.hello_until.take() {
+            Some(_) => None,
+            None => Some(now_ms()),
+        };
+        control::ok(vec![
+            ("pid", i64::from(std::process::id()).into()),
+            ("proto", super::run::PROTO.into()),
+            ("exe", self.exe.as_str().into()),
+        ])
     }
 
     fn request(&mut self, req: Request) -> io::Result<String> {
@@ -130,6 +145,8 @@ impl Daemon {
                 ("open", (self.book.mail.open.len() as i64).into()),
                 ("awaiting_hello", self.hello_until.is_some().into()),
                 ("effects", (self.effects as i64).into()),
+                ("full", self.book.log.full.into()),
+                ("pinned_by", self.book.log.pinned_by(&self.book.mail).filter(|_| self.book.log.full).map_or(Value::Null, |s| Value::from(s.as_str()))),
             ]),
             Request::Open => control::ok(vec![("open", Value::Arr(self.open_list()))]),
             Request::Step(input) => {

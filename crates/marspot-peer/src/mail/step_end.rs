@@ -28,6 +28,15 @@ impl Mail {
                         let reason = format!("{} did not take it up in 24 hours", m.to);
                         self.fail(cx, &id, reason, None);
                     }
+                    Phase::Started => {
+                        let reason = format!("{} did not finish the turn that took it up in 24 hours", m.to);
+                        let (to, from, from_pane) = (m.to.clone(), m.from.clone(), m.from_pane());
+                        cx.out.effects.push(Effect::Show { pane: to.clone(), text: format!("message {} from {from} failed: {reason}", short(&id)) });
+                        if from_pane {
+                            cx.out.effects.push(Effect::Show { pane: from, text: format!("your message {} to {to} failed: {reason}", short(&id)) });
+                        }
+                        self.fail(cx, &id, reason, None);
+                    }
                     _ => {
                         let reason = format!("no session in {} could take it", m.to);
                         self.fail(cx, &id, reason, None);

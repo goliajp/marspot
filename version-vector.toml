@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1201"  # the message process reads its test hello wait from a test variable
-core    = "0.12.901"  # the process monitor lists the message process
+shell   = "0.7.1202"  # one message process per record; stuck turns close; another build is replaced
+core    = "0.12.902"  # links the message record with its 24-hour turn limit
 session = "0.11.525"  # settings read sched.value_moves

@@ -3,11 +3,14 @@
 //! A day's record file and its bodies go together, oldest day first,
 //! when the day is older than [`Retention::days`] or the record is over
 //! one of its byte caps.  A day is never removed while a message
-//! accepted on it is still open, nor the day being written: every open
-//! message has a limit that closes it within [`READ_LIMIT`] plus the
-//! two hand-over limits, well inside the days kept, so this holds
-//! nothing back for long.  Once only such days are left over a cap, new
-//! messages are refused until a day can go.
+//! accepted on it is still open, nor the day being written.  Every open
+//! message has a limit that closes it: at most [`READ_LIMIT`] after its
+//! answer was handed back, and 24 hours at each step before that (to be
+//! handed, to be taken up, for the turn that took it up to end), well
+//! inside the days kept.  Until such a day can go, a record over a cap
+//! refuses new messages: the process logs a warning once when that
+//! begins and a line when it ends, and its status says `full` and names
+//! the open message that holds the oldest day.
 //!
 //! [`READ_LIMIT`]: super::machine::READ_LIMIT
 
@@ -19,6 +22,7 @@ use std::path::Path;
 use super::event::{Ms, day_of};
 use super::log::{Log, days_in};
 use super::machine::Mail;
+use marspot_term::{lx_info, lx_warn};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Retention {
@@ -97,6 +101,9 @@ impl Log {
         }
         if !removed.is_empty() {
             self.snapshot(mail)?;
+            if self.full && !self.over_cap() {
+                self.set_full(false, mail);
+            }
         }
         Ok(removed)
     }
@@ -109,7 +116,30 @@ impl Log {
             return Ok(None);
         }
         self.prune(mail, now, len)?;
-        Ok(over(self).then(|| "the message store is full; older messages are still open".to_string()))
+        let full = over(self);
+        self.set_full(full, mail);
+        Ok(full.then(|| "the message store is full; older messages are still open".to_string()))
+    }
+
+    fn set_full(&mut self, full: bool, mail: &Mail) {
+        if full == self.full {
+            return;
+        }
+        self.full = full;
+        self.full_changes += 1;
+        let (log, body) = (self.sizes.log_total(), self.sizes.body_total());
+        if full {
+            let by = self.pinned_by(mail).unwrap_or_default();
+            lx_warn!("mail.store_full", "the message store is full; new messages are refused", pinned_by = by, log_bytes = log, body_bytes = body);
+        } else {
+            lx_info!("mail.store_room", "the message store has room again", log_bytes = log, body_bytes = body);
+        }
+    }
+
+    /// The open message accepted earliest: the one that holds the
+    /// oldest day kept.
+    pub fn pinned_by(&self, mail: &Mail) -> Option<String> {
+        mail.open.values().min_by_key(|m| (m.accepted_at, m.id.as_str())).map(|m| m.id.clone())
     }
 
     /// Prune when a cap was crossed by the last append.

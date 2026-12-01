@@ -72,6 +72,7 @@ fn to_json(m: &Msg) -> Value {
         ("handed_at", opt_ms(m.handed_at)),
         ("turn", opt_str(&m.turn)),
     ]);
+    v.set("started_at", opt_ms(m.started_at));
     v.set("answer", m.answer.as_ref().map_or(Value::Null, |(a, _)| a.as_str().into()));
     v.set("how", m.answer.as_ref().map_or(Value::Null, |(_, h)| h.name().into()));
     v.set("answered_at", opt_ms(m.answered_at));
@@ -103,6 +104,7 @@ fn from_json(v: &Value) -> Option<Msg> {
         session: s("session"),
         handed_at: t("handed_at"),
         turn: s("turn"),
+        started_at: t("started_at"),
         answer,
         answered_at: t("answered_at"),
         note: s("note"),

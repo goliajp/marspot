@@ -360,3 +360,24 @@ fn a_message_marked_as_expecting_no_reply_is_kept_so() {
     t.turn(R, "t1", &["n"]);
     assert!(t.mail.open.is_empty());
 }
+
+#[test]
+fn a_turn_whose_end_is_never_seen_fails_its_question_after_24_hours() {
+    let mut t = T::started();
+    assert_eq!(t.mail.next_due(), Some(T0 + 24 * HOUR), "a started question has a limit");
+    t.at(24 * HOUR - 1).go(Input::Tick);
+    assert_eq!(t.phase("q"), Some(Phase::Started));
+    let out = t.at(24 * HOUR).go(Input::Tick);
+    assert_eq!(t.phase("q"), None, "closed");
+    assert!(out.events.iter().any(|e| e.id == "q" && matches!(e.ev, Ev::Failed { .. })));
+    let shown: Vec<&str> = out
+        .effects
+        .iter()
+        .filter_map(|e| match e {
+            Effect::Show { pane, .. } => Some(pane.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(shown, [R, A], "a failure line on both panes");
+    assert!(delivers(&out).iter().any(|(_, p, _)| p == A), "the asker's session hears");
+}

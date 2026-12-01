@@ -192,6 +192,7 @@ fn report(sent: &peers::Sent) -> Result<(), Fail> {
 
 fn mail(dir: &str, parent: &str) -> Result<(), Fail> {
     let parent: i32 = parent.parse().map_err(|_| Fail(1, format!("mail: {parent:?} is not a pid")))?;
+    marspot_term::logx::init("mail");
     // the tests' shorter wait for a new image's hello
     let wait = std::env::var("MARSPOT_TEST_MAIL_HELLO_MS")
         .ok()

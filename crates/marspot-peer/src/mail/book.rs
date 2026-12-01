@@ -26,6 +26,7 @@ impl Book {
     /// leaves the state ahead of the record; the caller stops, and the
     /// next start replays the record.
     pub fn take(&mut self, mut input: Input, now: Ms, new_id: NewId<'_>) -> io::Result<Out> {
+        let submit = matches!(input, Input::Submit(_));
         if let Input::Submit(s) = &mut input
             && s.refuse.is_none()
         {
@@ -36,6 +37,10 @@ impl Book {
             self.log.write_body(now, id, text)?;
         }
         let new_day = self.log.append(&out.events, &self.mail)?;
+        // the sender is answered only once its message is on disk
+        if submit && !out.events.is_empty() {
+            self.log.sync()?;
+        }
         if new_day || self.log.over_cap() {
             self.log.prune(&self.mail, now, 0)?;
         }

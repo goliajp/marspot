@@ -7,16 +7,23 @@
 //! `<dir>/mail.pid` names it (pid and start time) for the process
 //! monitor.  It removes both when it ends.
 //!
+//! One process writes a record: it holds an exclusive lock on
+//! `<dir>/mail.lock` from before it reads the record until it has
+//! written its last byte, so a second one started for the same
+//! directory goes before touching anything.
+//!
 //! Threads: the writer (`daemon`), one accepting on the control socket
 //! and one per connection, and one watching the shell.  All of them
 //! sleep until something arrives.
 
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::fs::File;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::time::Duration;
 
@@ -24,6 +31,10 @@ use super::book::Book;
 use super::control;
 use super::daemon::{Cmd, Daemon, End, now_ms};
 use super::store::RETENTION;
+
+/// What a hello answer carries and means; a shell that expects
+/// another stops this process and starts its own.
+pub const PROTO: i64 = 1;
 
 /// How long a new image of the shell gets to say hello.
 pub const HELLO_WAIT: Duration = Duration::from_secs(30);
@@ -45,10 +56,8 @@ pub fn pid_path(dir: &Path) -> PathBuf {
 /// new image of the shell gets ([`HELLO_WAIT`] but in tests).
 pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
     std::fs::DirBuilder::new().mode(0o700).recursive(true).create(dir)?;
+    let _lock = lock(dir)?;
     let ctl = ctl_path(dir);
-    if marspot_term::uds_path::connect(&ctl).is_ok() {
-        return Err(io::Error::new(io::ErrorKind::AddrInUse, format!("a message process already serves {}", ctl.display())));
-    }
     let mut book = Book::open(dir, RETENTION)?;
     book.settle(now_ms())?;
     let (tx, rx) = sync_channel(CHANNEL);
@@ -58,15 +67,48 @@ pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
     let listener = marspot_term::uds_path::bind(&ctl)?;
     std::fs::set_permissions(&ctl, std::fs::Permissions::from_mode(0o600))?;
     write_pid(dir)?;
-    std::thread::Builder::new().name("mail-accept".into()).spawn(move || accept(listener, tx))?;
+    let closing = Arc::new(AtomicBool::new(false));
+    let accepting = {
+        let closing = closing.clone();
+        std::thread::Builder::new().name("mail-accept".into()).spawn(move || accept(listener, tx, &closing))?
+    };
     let mut daemon = Daemon::new(book, parent, hello_wait.as_millis() as i64);
     let end = daemon.serve(&rx);
+    // no request is taken from here on; the lock goes last
+    closing.store(true, Ordering::SeqCst);
+    if marspot_term::uds_path::connect(&ctl).is_ok() {
+        let _ = accepting.join();
+    }
+    drop(rx);
+    let snap = match end {
+        Ok(_) => daemon.book.log.snapshot(&daemon.book.mail),
+        Err(_) => Ok(()),
+    };
     let _ = std::fs::remove_file(&ctl);
     let _ = std::fs::remove_file(pid_path(dir));
-    if end.is_ok() {
-        daemon.book.log.snapshot(&daemon.book.mail)?;
-    }
+    snap?;
     end
+}
+
+/// The record's lock, held while the returned file is open.
+fn lock(dir: &Path) -> io::Result<File> {
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(dir.join("mail.lock"))?;
+    // SAFETY: a lock request on a descriptor this function owns.
+    if unsafe { marspot_sys::flock(f.as_raw_fd(), marspot_sys::LOCK_EX | marspot_sys::LOCK_NB) } != 0 {
+        let e = io::Error::last_os_error();
+        if e.kind() == io::ErrorKind::WouldBlock {
+            return Err(io::Error::new(io::ErrorKind::AddrInUse, format!("a message process already serves {}", dir.display())));
+        }
+        return Err(e);
+    }
+    Ok(f)
+}
+
+/// What names the binary at `path`: a new build installed there is a
+/// new file, so this changes with it.
+pub fn exe_id(path: &Path) -> Option<String> {
+    let m = std::fs::metadata(path).ok()?;
+    Some(format!("{}:{}:{}:{}", m.dev(), m.ino(), m.size(), m.mtime_nsec() + m.mtime() * 1_000_000_000))
 }
 
 #[cfg(target_os = "macos")]
@@ -88,9 +130,12 @@ fn write_pid(dir: &Path) -> io::Result<()> {
     std::fs::rename(&tmp, pid_path(dir))
 }
 
-fn accept(listener: UnixListener, tx: SyncSender<Cmd>) {
+fn accept(listener: UnixListener, tx: SyncSender<Cmd>, closing: &AtomicBool) {
     let active = Arc::new(AtomicUsize::new(0));
     for conn in listener.incoming() {
+        if closing.load(Ordering::SeqCst) {
+            return;
+        }
         let Ok(mut conn) = conn else { continue };
         if active.load(Ordering::SeqCst) >= MAX_CONNS {
             let _ = conn.write_all(format!("{}\n", control::err("busy: too many connections")).as_bytes());

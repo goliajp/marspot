@@ -21,6 +21,10 @@ pub const HAND_LIMIT: Ms = 30 * MINUTE;
 pub const HAND_BACK_LIMIT: Ms = 24 * HOUR;
 /// How long a handed message waits for a turn to take it up.
 pub const START_LIMIT: Ms = 24 * HOUR;
+/// How long a turn that took up a message owing an answer may run
+/// without its end being seen (lost during a shell update, or the
+/// session died without a word).
+pub const STARTED_LIMIT: Ms = 24 * HOUR;
 /// How long a handed-back answer stays open waiting to be seen read.
 pub const READ_LIMIT: Ms = 7 * 24 * HOUR;
 /// The first retry after a failed hand-over; each next one doubles.
@@ -99,6 +103,8 @@ pub struct Msg {
     pub session: Option<String>,
     pub handed_at: Option<Ms>,
     pub turn: Option<String>,
+    /// When a turn took it up.
+    pub started_at: Option<Ms>,
     pub answer: Option<(String, How)>,
     pub answered_at: Option<Ms>,
     /// Why it is being handed again, said to the next session.
@@ -125,6 +131,7 @@ impl Msg {
             session: None,
             handed_at: None,
             turn: None,
+            started_at: None,
             answer: None,
             answered_at: None,
             note: None,
@@ -150,6 +157,9 @@ impl Msg {
             Phase::Accepted if self.kind == Kind::Answer => Some(self.pending_since + HAND_BACK_LIMIT),
             Phase::Accepted => Some(self.pending_since + HAND_LIMIT),
             Phase::Handed => self.handed_at.map(|t| t + START_LIMIT),
+            Phase::Started if self.owes_reply() && self.answer.is_none() => {
+                Some(self.started_at.or(self.handed_at).unwrap_or(self.accepted_at) + STARTED_LIMIT)
+            }
             Phase::HandedBack => self.answered_at.map(|t| t + READ_LIMIT),
             _ => None,
         }
@@ -222,12 +232,14 @@ impl Mail {
                 m.session = None;
                 m.handed_at = None;
                 m.turn = None;
+                m.started_at = None;
                 m.note = Some(reason.clone());
             }
             Ev::Started { turn } => {
                 m.phase = Phase::Started;
                 m.attempt_open = false;
                 m.turn = Some(turn.clone());
+                m.started_at = Some(e.at);
             }
             Ev::TurnEnded { .. } => {}
             Ev::Answered { answer, how } => {

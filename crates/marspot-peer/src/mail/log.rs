@@ -31,6 +31,11 @@ pub struct Log {
     pub(super) sizes: Sizes,
     pub(super) retention: Retention,
     since_snapshot: u32,
+    /// The last submit was refused for want of room, and nothing has
+    /// been removed since.
+    pub full: bool,
+    /// How often `full` changed, each change logged once.
+    pub(super) full_changes: u32,
 }
 
 impl Log {
@@ -53,7 +58,7 @@ impl Log {
             pos = 0;
         }
         let sizes = Sizes::scan(dir, &days)?;
-        let log = Log { dir: dir.to_path_buf(), day: String::new(), file: None, sizes, retention, since_snapshot: 0 };
+        let log = Log { dir: dir.to_path_buf(), day: String::new(), file: None, sizes, retention, since_snapshot: 0, full: false, full_changes: 0 };
         Ok((log, mail))
     }
 
@@ -100,13 +105,24 @@ impl Log {
         Ok(())
     }
 
+    /// Put what was appended on disk, before a sender hears its
+    /// message was taken.
+    pub fn sync(&mut self) -> io::Result<()> {
+        match self.file.as_ref() {
+            Some(f) => f.sync_data(),
+            None => Ok(()),
+        }
+    }
+
     /// Write message `id`'s text once, under the day it is accepted.
     pub fn write_body(&mut self, at: Ms, id: &str, text: &str) -> io::Result<()> {
         let day = day_of(at);
         let dir = self.dir.join("bodies").join(&day);
         fs::create_dir_all(&dir)?;
         let tmp = dir.join(format!(".{id}.tmp"));
-        fs::write(&tmp, text)?;
+        let mut f = File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_data()?;
         fs::rename(&tmp, dir.join(id))?;
         self.sizes.ensure(&day);
         self.sizes.add_body(&day, text.len() as u64);

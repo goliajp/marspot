@@ -109,8 +109,9 @@ fn the_snapshot_and_a_whole_replay_give_the_same_state() {
     let d = Dir::new();
     let mut b = Book::open(&d.0, RETENTION).unwrap();
     traffic(&mut b);
-    b.log.snapshot(&b.mail).unwrap();
     let mut n = 100;
+    take(&mut b, Input::TurnStarted { pane: "b#2".into(), turn: "t2".into(), ids: vec!["q1".into()] }, T0 + DAY + 5, &mut n);
+    b.log.snapshot(&b.mail).unwrap();
     take(&mut b, submit("after", "a#1", "b#2", "x"), T0 + DAY + 10, &mut n);
     let live = b.mail.open.clone();
     drop(b);
@@ -120,6 +121,7 @@ fn the_snapshot_and_a_whole_replay_give_the_same_state() {
     fs::write(d.0.join("open.snapshot"), r#"{"v":9,"day":"x","pos":0,"open":[]}"#).unwrap();
     assert_eq!(reopen(&d).open, live, "a snapshot of another version is ignored");
     assert!(live.contains_key("after") && live.contains_key("gen-1"));
+    assert_eq!(live["q1"].started_at, Some(T0 + DAY + 5), "a started message keeps when it started, so its limit");
     assert_eq!(live["q0"].phase, super::machine::Phase::Answered, "answered, the answer not yet handed back");
 }
 
@@ -219,5 +221,16 @@ fn a_full_store_refuses_new_messages() {
     let out = b.take(submit("q3", "a#1", "b#2", &body), T0, &mut new_id).unwrap();
     assert!(matches!(out.answer, Some(Err(ref e)) if e.contains("full")), "{out:?}");
     assert_eq!(b.mail.open.len(), 2);
+    assert!(b.log.full);
+    assert_eq!(b.log.pinned_by(&b.mail).as_deref(), Some("q1"), "the status names the message that holds the oldest day");
+    let mut new_id = || "never".to_string();
+    b.take(submit("q4", "a#1", "b#2", &body), T0 + 1, &mut new_id).unwrap();
+    assert_eq!(b.log.full_changes, 1, "one warning while it stays full");
+    take(&mut b, Input::PaneClosed { pane: "b#2".into() }, T0 + 2, &mut n);
+    take(&mut b, Input::Tick, T0 + 16 * DAY, &mut n);
+    b.settle(T0 + 16 * DAY).unwrap();
+    assert!(b.mail.open.is_empty(), "{:?}", b.mail.open);
+    assert!(!b.log.full, "no longer full once the day can go");
+    assert_eq!(b.log.full_changes, 2, "and a word when that changes");
 }
 

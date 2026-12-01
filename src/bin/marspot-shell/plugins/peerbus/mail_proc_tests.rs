@@ -50,24 +50,66 @@ fn the_shell_starts_it_a_new_image_takes_it_over_and_quitting_stops_it() {
 }
 
 #[test]
-fn one_that_ended_is_started_again_but_not_in_a_loop() {
+fn one_that_ended_is_started_again_after_a_wait_that_doubles() {
     let d = dir();
-    let mut m = start(&d.0, bin()).expect("started");
+    let mut k = Keeper::start(d.0.clone(), bin());
     wait_up(&d.0);
-    let first = m.pid;
+    let first = k.proc.as_ref().unwrap().pid;
     // SAFETY: a signal to the child this test just started.
     assert_eq!(unsafe { libc::kill(first, libc::SIGKILL) }, 0);
     let until = Instant::now() + Duration::from_secs(5);
-    while !m.ended() {
+    while !k.proc.as_mut().unwrap().ended() {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(10));
     }
-    let m = m.keep(|| panic!("not again so soon"));
-    assert_eq!(m.as_ref().map(|m| m.pid), Some(first), "kept as it is within the restart interval");
-    let mut m = m.unwrap();
-    m.started -= RESTART_EVERY;
-    let m = m.keep(bin).expect("started again");
-    assert_ne!(m.pid, first);
+    k.keep(|| panic!("not again so soon"));
+    assert!(k.proc.is_none());
+    let wait = k.retry_at().expect("a retry is due") - Instant::now();
+    assert!(wait > Duration::from_secs(25) && wait <= RETRY_FIRST, "{wait:?}");
+    let note = std::fs::read_to_string(restart_path(&d.0)).unwrap();
+    assert!(note.starts_with("1 "), "the monitor reads the wait: {note:?}");
+    k.retry_at = Some(Instant::now());
+    k.keep(|| None);
+    assert!(k.proc.is_none(), "no binary: not started");
+    let wait = k.retry_at().unwrap() - Instant::now();
+    assert!(wait > RETRY_FIRST && wait <= 2 * RETRY_FIRST, "doubled: {wait:?}");
+    assert_eq!(backoff(10), RETRY_CAP);
+    k.retry_at = Some(Instant::now());
+    k.keep(bin);
+    let again = k.proc.as_ref().expect("started again").pid;
+    assert_ne!(again, first);
+    assert!(!restart_path(&d.0).exists());
     wait_up(&d.0);
-    m.stop();
+    k.stop();
+    assert!(status(&d.0).is_none(), "stopped");
+}
+
+#[test]
+fn an_image_with_another_build_replaces_the_process() {
+    let d = dir();
+    let m = start(&d.0, bin()).expect("started");
+    wait_up(&d.0);
+    // the same file seen as another: a copy of the binary
+    let other = d.0.join("marspot-peer-copy");
+    std::fs::copy(bin().unwrap(), &other).unwrap();
+    let again = start(&d.0, Some(other)).expect("its own started");
+    assert_ne!(again.pid, m.pid, "replaced");
+    let mut old = m;
+    assert!(old.ended(), "the old one was stopped and waited for");
+    wait_up(&d.0);
+    assert_eq!(status(&d.0).unwrap().get("pid").and_then(json::Value::i64), Some(i64::from(again.pid)));
+    again.stop();
+}
+
+#[test]
+fn what_it_said_is_kept_across_runs_and_bounded() {
+    let d = dir();
+    std::fs::create_dir_all(&d.0).unwrap();
+    let p = d.0.join("mail.err");
+    std::fs::write(&p, vec![b'a'; ERR_KEEP as usize + 100]).unwrap();
+    let mut f = err_file(&p).unwrap();
+    f.write_all(b"next run\n").unwrap();
+    let text = std::fs::read(&p).unwrap();
+    assert_eq!(text.len() as u64, ERR_KEEP + 9);
+    assert!(text.ends_with(b"anext run\n"));
 }
