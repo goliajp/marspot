@@ -124,9 +124,23 @@ pub fn classes(events: &str, agent: &str, origin: i64) -> BTreeMap<u64, Vec<(i64
 }
 
 /// Whether a line's class column is the pane's class: not a used line's
-/// (its model's), not one written in the second the pane was bound.
+/// (its model's), not one written in the second the pane was bound, not
+/// the main thread's gate (the class its move was judged as).
 fn events_class(kind: &str, at: i64, sid: u64, bound: &BTreeMap<u64, i64>) -> Option<()> {
-    (kind != "used" && kind != "placed" && sid != 0 && bound.get(&sid) != Some(&at)).then_some(())
+    (!matches!(kind, "used" | "placed" | GATE) && sid != 0 && bound.get(&sid) != Some(&at)).then_some(())
+}
+
+/// The kind of the main thread's answer about a pane's resting move.
+pub const GATE: &str = "gate";
+
+/// The main thread's answers about panes' resting moves (`gate` lines:
+/// the move, the veto, what it read of the pane): when, pane, the line
+/// after the fixed columns; ascending.  Each stands until the next of
+/// its pane.
+pub fn gates<'a>(events: &'a str, agent: &'a str) -> Vec<(i64, u64, &'a str)> {
+    let mut out: Vec<(i64, u64, &str)> = lines(events, agent).filter(|l| l.kind == GATE).map(|l| (l.at, l.sid, l.detail)).collect();
+    out.sort_by_key(|x| x.0);
+    out
 }
 
 fn class_word(w: &str) -> Class {

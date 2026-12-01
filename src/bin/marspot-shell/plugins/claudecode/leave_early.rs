@@ -136,7 +136,10 @@ impl ClaudecodePlugin {
         };
         let status = host.pane_status(sid).ok().flatten();
         let pane = self.resting(status.as_ref(), sid, meta, result, move_in_flight, None);
-        let held = rebalance::not_now(&pane).map(rebalance::Veto::phrase);
+        let veto = rebalance::not_now(&pane);
+        let resting = status.as_ref().is_some_and(|v| matches!(v.status, marspot_agent::state::PaneStatus::AwaitingUser));
+        self.record_gate(host, sid, from, class, Some(super::alloc_gate::Answer { to, why: "leave_early", veto, pane: Some((&pane, resting)) }));
+        let held = veto.map(rebalance::Veto::phrase);
         let why = format!("P{from} lasts {}, P{to} {} with it", hours(part.hours), hours(Some(lasts)));
         if let Some(reason) = held {
             let line = format!("sid={sid} P{from} → P{to} ({why}) waits: {reason}");

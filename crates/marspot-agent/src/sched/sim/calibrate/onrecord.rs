@@ -68,8 +68,9 @@ pub fn recorded(all: &[(i64, &str, &str)], agent: &str, (t0, t1): (i64, i64)) ->
         .collect()
 }
 
-/// The record's moves against the run's carried out, each used once.
-pub fn judge(beside: Beside, rec: &[Move], decided: impl Fn(&Carry) -> bool, log: &[(i64, &str)]) -> OnRecord {
+/// The record's moves against the run's carried out, each used once;
+/// `log`: the shell's log, `gates`: its main thread's answers (`live::gates`).
+pub fn judge(beside: Beside, rec: &[Move], decided: impl Fn(&Carry) -> bool, (log, gates): (&[(i64, &str)], &[(i64, u64, &str)])) -> OnRecord {
     let mut kinds: BTreeMap<String, (usize, usize)> = BTreeMap::new();
     let mut used = vec![false; beside.carries.len()];
     let mut unmatched = Vec::new();
@@ -86,22 +87,41 @@ pub fn judge(beside: Beside, rec: &[Move], decided: impl Fn(&Carry) -> bool, log
         }
     }
     let sim_only: Vec<Carry> = beside.carries.iter().zip(&used).filter(|(_, u)| !**u).map(|(c, _)| c.clone()).collect();
-    let held = sim_only.iter().filter(|c| c.3 != "out" && decided(c)).map(|c| held(c, log)).collect();
+    let held = sim_only.iter().filter(|c| c.3 != "out" && decided(c)).map(|c| held(c, log, gates)).collect();
     OnRecord { beside, kinds, unmatched, sim_only, held }
 }
 
 /// The shell's lines about the main thread holding a move.
 const HOLDS: [&str; 4] = ["rebalance.waiting", "quota.leave_waits", "rebalance.boundary", "quota.leave_nowhere"];
 
-/// The shell's own log lines about pane `c.1` from `EXEC_S` before the
-/// run carried it out to `EXEC_S` after, and the first reason given.
-fn held(c: &Carry, log: &[(i64, &str)]) -> Held {
+/// The main thread's answers about pane `c.1` while the run's move
+/// stood: the one standing when the run carried it out, and those up to
+/// `EXEC_S` after.
+pub fn standing<'a>(gates: &[(i64, u64, &'a str)], c: &Carry) -> Vec<(i64, u64, &'a str)> {
+    let mine = || gates.iter().filter(|g| g.1 == c.1);
+    let before = mine().take_while(|g| g.0 <= c.0).last();
+    before.into_iter().chain(mine().filter(|g| g.0 > c.0 && g.0 <= c.0 + EXEC_S)).copied().collect()
+}
+
+/// Why the shell did not carry out `c`: the first veto its main thread
+/// answered while the run's move stood; else the first reason its own
+/// log lines about pane `c.1` give, from `EXEC_S` before the run carried
+/// it out to `EXEC_S` after.
+fn held(c: &Carry, log: &[(i64, &str)], gates: &[(i64, u64, &str)]) -> Held {
+    let answers = standing(gates, c);
+    let vetoed = answers.iter().find(|g| get(g.2, "veto").is_some_and(|v| v != "-") || g.2 == "to=-");
+    let mut evidence: Vec<String> = answers.iter().map(|g| format!("{} gate {}", g.0, g.2)).collect();
     let sid = format!("sid={} ", c.1);
     let lo = log.partition_point(|l| l.0 < c.0 - EXEC_S);
-    let evidence: Vec<String> = log[lo..].iter().take_while(|l| l.0 <= c.0 + EXEC_S).filter(|l| l.1.contains(&sid) && HOLDS.iter().any(|h| l.1.contains(h))).map(|l| format!("{} {}", l.0, l.1)).collect();
-    let cause = evidence.iter().find_map(|e| {
-        e.split_once("waits: ").map(|(_, w)| format!("held: {w}")).or_else(|| e.split_once(" why=").map(|(_, w)| format!("held: {}", w.split(' ').next().unwrap_or(w))))
+    evidence.extend(log[lo..].iter().take_while(|l| l.0 <= c.0 + EXEC_S).filter(|l| l.1.contains(&sid) && HOLDS.iter().any(|h| l.1.contains(h))).map(|l| format!("{} {}", l.0, l.1)));
+    // the veto and what the gate read of the pane, after `veto=<v> `
+    let from_gate = vetoed.map(|g| match get(g.2, "veto") {
+        Some(v) => format!("held: {v} ({})", g.2.split_once(" veto=").and_then(|x| x.1.split_once(' ')).map_or("", |x| x.1)),
+        None => "held: no move stood".to_string(),
     });
+    let cause = from_gate.or_else(|| evidence.iter().filter(|e| !e.contains(" gate ")).find_map(|e| {
+        e.split_once("waits: ").map(|(_, w)| format!("held: {w}")).or_else(|| e.split_once(" why=").map(|(_, w)| format!("held: {}", w.split(' ').next().unwrap_or(w))))
+    }));
     Held { carry: c.clone(), evidence, cause }
 }
 

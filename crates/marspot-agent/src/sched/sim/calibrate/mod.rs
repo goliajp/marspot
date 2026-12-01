@@ -209,12 +209,14 @@ fn on_record(text: &str, events: &str, log: &str, (agent, t1): (&str, i64), rec:
     let b = beside::beside(text, events, t1)?;
     let log = onrecord::shell_log(log);
     let wanted: Vec<(i64, u64, u8)> = live::decisions(events, agent, (i64::MIN, i64::MAX)).iter().map(|d| (d.0, d.1, d.2)).collect();
+    let gates = live::gates(events, agent);
     // the shell decided the same: it logged the decision, or its main thread held that move
     let decided = |c: &beside::Carry| {
         let near = |t: i64| (t - c.0).abs() <= onrecord::EXEC_S;
         let target = format!("sid={} ", c.1);
         let to = format!("→ P{} ", c.2);
-        wanted.iter().any(|w| w.1 == c.1 && w.2 == c.2 && near(w.0)) || log.iter().any(|l| near(l.0) && l.1.contains(&target) && l.1.contains(&to))
+        let gate = format!("to=P{} ", c.2);
+        wanted.iter().any(|w| w.1 == c.1 && w.2 == c.2 && near(w.0)) || log.iter().any(|l| near(l.0) && l.1.contains(&target) && l.1.contains(&to)) || onrecord::standing(&gates, c).iter().any(|g| g.2.starts_with(&gate))
     };
-    Ok(onrecord::judge(b, rec, decided, &log))
+    Ok(onrecord::judge(b, rec, decided, (&log, &gates)))
 }
