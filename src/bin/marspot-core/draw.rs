@@ -158,9 +158,7 @@ impl CoreApp {
         }
         self.collect_web_images(wi, cell_count);
         // the card over a pane marspot drives, ahead of any other notice
-        let busy_cards: Vec<Option<String>> = (0..cell_count)
-            .map(|i| self.busy_card(self.shown_pane(wi, i).and_then(Pane::shelld_session_id), resolved_labels.get(i).map_or("", |s| s.as_str())))
-            .collect();
+        self.busy_cards_refresh(wi, cell_count, &resolved_labels);
         let views: Vec<SessionView> = win!(self, wi)
             .panes
             .iter()
@@ -211,7 +209,7 @@ impl CoreApp {
                 }
                 v.strip = self.strips.view(host.shelld_session_id());
                 let id = win!(self, wi).window_id;
-                v.notice = match busy_cards.get(i).and_then(Option::as_deref) {
+                v.notice = match p.shelld_session_id().and_then(|sid| self.notices.busy.card(sid)) {
                     Some(text) => Some(marspot::render::NoticeView { text, hover: None, centred: true }),
                     None => self.notices.over(id, p.shelld_session_id(), i == focused).map(|text| marspot::render::NoticeView {
                         text,
