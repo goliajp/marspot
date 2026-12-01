@@ -190,7 +190,7 @@ impl Collector {
             return;
         }
         self.say();
-        let waits = self.own_claude.with_file_name("claude-waits.json");
+        let waits = claude::waits_file(&self.own_claude);
         self.claude = claude::pass(home, &waits, std::mem::take(&mut self.claude), now);
         sample(&mut self.samples, "claude", &self.claude, now);
         feed_v1::stamp_next_reads(&mut self.claude, now, self.every);

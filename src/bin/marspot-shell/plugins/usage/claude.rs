@@ -3,7 +3,7 @@
 //! Finding the directories and their logins and asking the endpoint is
 //! `marspot_usage_claude`'s; what a pass keeps of each answer is here.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::feed::{Account, ReadState, Renew};
 
@@ -11,6 +11,7 @@ pub(super) use marspot_usage_claude::dirs::ConfigDir;
 pub(super) use marspot_usage_claude::endpoint::{Outcome, outcome_with};
 pub(in crate::plugins) use marspot_usage_claude::login::Login;
 pub(super) use marspot_usage_claude::login::read_login_within;
+use marspot_usage_claude::login::KEYCHAIN_WITHIN;
 pub(super) use marspot_usage_claude::waits::Waits;
 use marspot_usage_claude::dirs::config_dirs;
 use marspot_usage_claude::endpoint::{Skip, ask};
@@ -19,8 +20,6 @@ use marspot_usage_claude::endpoint::{Skip, ask};
 pub(super) use marspot_usage_claude::endpoint::outcome;
 #[cfg(test)]
 use marspot_usage_claude::{dirs::account_id_in, endpoint::parse_usage, http::Response, login::with_keychain, reading::Window};
-#[cfg(test)]
-use std::path::PathBuf;
 
 /// Take what one request came to.  A refusal or an error leaves every
 /// number and its `collected_at` as the last good read left them.
@@ -50,7 +49,7 @@ pub(super) fn apply(account: &mut Account, waits: &mut Waits, outcome: Outcome, 
 /// Ask the endpoint about one account, unless there is no login, it has
 /// run out or the endpoint said to stay away: then why not.
 fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &Waits, now: i64) -> Result<Outcome, ReadState> {
-    let asked = ask(dir, home, waits, now);
+    let asked = ask(dir, home, waits, now, KEYCHAIN_WITHIN);
     if let Some(login) = asked.login {
         if let Some(tier) = login.tier {
             account.tier = tier;
@@ -84,6 +83,17 @@ pub(super) fn adopt(account: &mut Account, dir: &ConfigDir) {
     account.account_id = dir.account_id.clone();
 }
 
+/// Where the endpoint's waits are kept: in the shared accounts
+/// directory, so a process reading usage without the app keeps away
+/// from an account the app was refused, and the other way round; beside
+/// the app's own feed when there is no shared directory.
+pub(super) fn waits_file(own_feed: &Path) -> PathBuf {
+    match crate::plugins::claudecode::quota::helper_pick::leases::dir() {
+        Some(d) => marspot_usage_claude::shared::waits_file(d),
+        None => own_feed.with_file_name("claude-waits.json"),
+    }
+}
+
 /// One pass over every Claude account under `home`.  `held` is what
 /// earlier passes left; the result holds the accounts that still exist.
 pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> Vec<Account> {
@@ -101,7 +111,7 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
 /// The usage half of a pass: each config directory's account, in the
 /// directories' order, asked for its usage.
 pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> (Vec<ConfigDir>, Vec<Account>) {
-    let mut waits = Waits::parse(&std::fs::read_to_string(waits_file).unwrap_or_default());
+    let mut waits = Waits::load(waits_file);
     let before = waits.to_json();
     waits.prune(now);
     let mut held = held;
@@ -121,7 +131,7 @@ pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, now
         out.push(account);
     }
     if waits.to_json() != before {
-        let _ = super::feed::write_atomic(waits_file, &waits.to_json());
+        let _ = waits.save(waits_file);
     }
     (dirs, out)
 }

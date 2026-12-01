@@ -3,6 +3,7 @@
 //! that is a paid call, and this runs unattended.
 
 use std::path::Path;
+use std::time::Duration;
 
 use marspot_json::{self as json, Value};
 
@@ -135,9 +136,10 @@ pub struct Asked {
 }
 
 /// Ask the endpoint about the account at `dir`, unless there is no
-/// login, it has run out or the endpoint said to stay away.
-pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64) -> Asked {
-    let Some(login) = crate::login::read_login(&dir.path, home) else {
+/// login, it has run out or the endpoint said to stay away.  The
+/// keychain is given `within` to answer, curl its own limit.
+pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64, within: Duration) -> Asked {
+    let Some(login) = crate::login::read_login_within(&dir.path, home, within) else {
         return Asked { login: None, got: Err(Skip::NoLogin) };
     };
     let facts = LoginFacts { tier: login.tier.clone(), expires_at: login.expires_at.map(|ms| ms / 1000) };

@@ -9,11 +9,11 @@
 //! only then reads every account once and writes the file.  A process
 //! that finds the lock held leaves the reading to its holder, so two
 //! processes never read in the same period.  The waits the endpoint
-//! asks for are kept beside the readings, in `usage/claude-waits.json`.
+//! asks for are kept beside the readings, in `usage/claude-waits.json`,
+//! where the app's own collector keeps them too.
 
-use std::io::Write as _;
-use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use marspot_accounts::usage::{self, AccountUsage, Readings, STALE_S, WindowReading};
 use marspot_accounts::{Agent, Dir, Error, FileLock};
@@ -29,6 +29,20 @@ pub const MARGIN_S: i64 = 120;
 
 /// The window of the Fable model, as the readings name it.
 const FABLE_WINDOW: &str = "model:fable";
+
+/// How long a pass may take.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    /// one keychain read
+    pub login: Duration,
+    /// the whole pass: no account is started after it, and one started
+    /// just before adds at most its curl call's own limit
+    pub pass: Duration,
+}
+
+impl Limits {
+    pub const DEFAULT: Limits = Limits { login: crate::login::KEYCHAIN_WITHIN, pass: Duration::from_secs(60) };
+}
 
 /// What [`poll_if_due`] did.
 #[derive(Debug, PartialEq)]
@@ -56,6 +70,12 @@ pub fn next_due(dir: &Dir) -> Result<i64, Error> {
 /// Read every account under `home` once and write the readings, unless
 /// they are not due at `now` or another process is reading them.
 pub fn poll_if_due(dir: &Dir, home: &Path, now: i64) -> Result<Polled, Error> {
+    poll_if_due_within(dir, home, now, Limits::DEFAULT)
+}
+
+/// [`poll_if_due`], the pass held to `limits`: the poll lock is held
+/// no longer than the pass.
+pub fn poll_if_due_within(dir: &Dir, home: &Path, now: i64, limits: Limits) -> Result<Polled, Error> {
     if now < next_due(dir)? {
         return Ok(Polled::Fresh);
     }
@@ -65,20 +85,24 @@ pub fn poll_if_due(dir: &Dir, home: &Path, now: i64) -> Result<Polled, Error> {
     if before.as_ref().is_some_and(|r| now < due_at(r.read_at)) {
         return Ok(Polled::Fresh);
     }
-    let r = pass(home, &waits_file(dir), before.as_ref(), now);
+    let r = pass(home, &waits_file(dir), before.as_ref(), now, limits);
     usage::write(dir, &r)?;
     Ok(Polled::Read(r.accounts.len()))
 }
 
-fn waits_file(dir: &Dir) -> PathBuf {
+/// Until when the endpoint said to stay away from each account, for
+/// every process that reads it.
+pub fn waits_file(dir: &Dir) -> PathBuf {
     dir.usage(Agent::Claude).with_file_name("claude-waits.json")
 }
 
 /// One read of every account under `home`, as readings.  An account
-/// that could not be read keeps its row in `before`, with its old
-/// time, and is shut when its login is missing, expired or refused.
-pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64) -> Readings {
-    let mut waits = Waits::parse(&std::fs::read_to_string(waits_file).unwrap_or_default());
+/// that could not be read, or was not reached within the pass's limit,
+/// keeps its row in `before` with its old time, and is shut when its
+/// login is missing, expired or refused.
+pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64, limits: Limits) -> Readings {
+    let until = Instant::now() + limits.pass;
+    let mut waits = Waits::load(waits_file);
     let had = waits.to_json();
     waits.prune(now);
     let kept = |dir: &ConfigDir, open: Option<bool>| {
@@ -88,7 +112,12 @@ pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64)
     };
     let mut accounts = Vec::new();
     for dir in config_dirs(home) {
-        let row = match ask(&dir, home, &waits, now).got {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            accounts.extend(kept(&dir, None));
+            continue;
+        }
+        let row = match ask(&dir, home, &waits, now, left.min(limits.login)).got {
             Ok(Outcome::Read(r)) => row_of(dir.profile, &r),
             Ok(Outcome::Wait(until)) => {
                 waits.wait(&dir.email, until);
@@ -101,7 +130,7 @@ pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64)
     }
     if waits.to_json() != had {
         // the next pass asks again sooner than it should, no worse
-        let _ = write_private(waits_file, &waits.to_json());
+        let _ = waits.save(waits_file);
     }
     Readings { agent: Agent::Claude, read_at: now, accounts }
 }
@@ -122,16 +151,6 @@ pub fn row_of(profile: u8, r: &Reading) -> Option<AccountUsage> {
         windows.push(WindowReading { name: FABLE_WINDOW.into(), used: f.window.util.clamp(0.0, 10.0), resets_at: f.window.reset.or(week.reset) });
     }
     Some(AccountUsage { profile, label: format!("P{profile}"), open: !refused, read_at: week.seen, windows })
-}
-
-/// Replace `path` with `body`, readable by this user only: it names
-/// the accounts.
-fn write_private(path: &Path, body: &str) -> std::io::Result<()> {
-    let tmp = path.with_extension(format!("json.{}.tmp", std::process::id()));
-    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
-    f.write_all(body.as_bytes())?;
-    drop(f);
-    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]

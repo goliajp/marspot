@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1174"  # the claude usage reader is its own crate
+shell   = "0.7.1175"  # claude keychain reads are time-limited and 429 waits are shared
 core    = "0.12.897"  # settings read sched.value_moves
 session = "0.11.525"  # settings read sched.value_moves

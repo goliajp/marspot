@@ -5,7 +5,7 @@
 //! CLI invalidates the token the CLI holds, which logs the account out.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::Duration;
 
 use marspot_json::{self as json, Value};
@@ -49,16 +49,12 @@ pub fn parse_login(text: &str) -> Option<Login> {
     })
 }
 
-/// The login of one config directory: the keychain, then the file the
-/// CLI writes where it has no keychain.
-pub fn read_login(dir: &Path, home: &Path) -> Option<Login> {
-    let out = keychain(dir, home).stdin(Stdio::null()).stderr(Stdio::null()).output().ok();
-    let found = out.filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned());
-    login_of(found, dir)
-}
+/// How long the keychain is given to answer one read: a locked one
+/// asks on the screen and may never answer.
+pub const KEYCHAIN_WITHIN: Duration = Duration::from_secs(20);
 
-/// [`read_login`], the keychain being given `within` to answer: a locked
-/// one asks on the screen.
+/// The login of one config directory: the keychain, given `within` to
+/// answer, then the file the CLI writes where it has no keychain.
 pub fn read_login_within(dir: &Path, home: &Path, within: Duration) -> Option<Login> {
     let out = crate::bounded::run(&mut keychain(dir, home), None, within).ok();
     login_of(out.filter(|o| o.ok).map(|o| o.stdout), dir)

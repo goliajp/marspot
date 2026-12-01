@@ -174,3 +174,36 @@ fn two_processes_on_stale_readings_read_them_once() {
     assert!(did.iter().any(|d| d == "Ok(Held)" || d == "Ok(Fresh)"), "{did:?}");
     assert_eq!(calls(&t.0), 2, "one pass: one request per logged-in account");
 }
+
+#[test]
+fn a_keychain_that_never_answers_holds_the_poll_lock_no_longer_than_the_pass() {
+    let t = Tmp::new("locked");
+    let (home, curl, _) = world(&t.0, "0");
+    // a locked keychain asks on the screen and does not return; each
+    // read writes its pid so the test sees it ended
+    let pids = t.0.join("security-pids");
+    let security = script(&t.0.join("security-hangs"), &format!("#!/bin/sh\necho $$ >> '{}'\nexec sleep 600\n", pids.display()));
+    for n in 1..=2 {
+        std::fs::remove_file(home.join(format!(".claude-profile-{n}/.credentials.json"))).unwrap();
+    }
+    let dir = Dir::at(t.0.join("accounts"));
+    let now = marspot_accounts::unix_now();
+    stale(&dir, now);
+    let limits = Limits { login: Duration::from_millis(300), pass: Duration::from_millis(500) };
+
+    let started = Instant::now();
+    let got = crate::seams::with_curl(curl, || crate::seams::with_keychain(security, || poll_if_due_within(&dir, &home, now, limits)));
+    assert!(started.elapsed() < Duration::from_secs(10), "{:?}", started.elapsed());
+    assert_eq!(got.unwrap(), Polled::Read(1), "only the row it had: P3, kept");
+    let r = usage::read(&dir, Agent::Claude).unwrap().unwrap();
+    assert_eq!((r.accounts[0].profile, r.accounts[0].read_at), (3, now - 3_000));
+    assert_eq!(calls(&t.0), 0, "no login was read, so nothing was asked");
+    let asked = std::fs::read_to_string(&pids).unwrap();
+    assert!((1..=2).contains(&asked.lines().count()), "the pass stopped asking at its limit: {asked}");
+    for pid in asked.lines() {
+        let pid: i32 = pid.trim().parse().unwrap();
+        // SAFETY: signal 0 only asks whether the process is there
+        assert_ne!(unsafe { marspot_sys::kill(pid, 0) }, 0, "the keychain read {pid} was ended");
+    }
+    assert!(FileLock::poll(&dir).unwrap().is_some(), "the poll lock was let go");
+}
