@@ -255,7 +255,7 @@ pub(crate) fn ended(inner: &Inner, meta: &Meta, why: EndWhy, last_screen: String
     let result = read_result(inner, id);
     let _ = crate::root::log_fact(&inner.root, &format!("helper-end\t{id}\t{why:?}"));
     crate::l3::forget(&inner.root, id);
-    inner.accounts.release(SessionId(id));
+    inner.release(SessionId(id));
     crate::helper_runs::write(&inner.root, meta, &why);
     crate::helper_dirs::stamp_ended(&inner.root, id);
     crate::helper_dirs::sweep(&inner.root, SystemTime::now());

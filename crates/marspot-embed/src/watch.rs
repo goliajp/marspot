@@ -117,7 +117,7 @@ fn exited(inner: &Inner, pid: i32) {
     if !live.meta.resident {
         let live = t.sessions.remove(&id).expect("found above");
         crate::l3::forget(&inner.root, id);
-        inner.accounts.release(live.meta.id);
+        inner.release(live.meta.id);
         inner.emit(Event::SessionState { s: SessionId(id), state: State::Gone, tag: live.tag });
         return;
     }

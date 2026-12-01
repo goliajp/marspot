@@ -149,7 +149,7 @@ impl Embed {
             l.tag
         });
         crate::l3::forget(&inner.root, s.0);
-        inner.accounts.release(s);
+        inner.release(s);
         inner.emit(Event::SessionState { s, state: State::Gone, tag });
         crate::helpers::end_children(inner, s);
         Ok(())
@@ -198,29 +198,29 @@ fn deliver(inner: &Inner, meta: &Meta, text: &str, when: When) -> Result<u64, Op
 /// behind when it fails.
 pub(crate) fn begin(inner: &Inner, mut meta: Meta, account: AccountChoice, prompt: Option<&str>) -> Result<(), Error> {
     let id = meta.id;
-    let lease = inner.accounts.pick_account(&PickSpec {
-        host: &inner.host,
-        agent: meta.agent,
-        model: meta.model.as_deref(),
-        class: meta.class,
-        account,
-        session: id,
-        holder_pid: std::process::id() as i32,
-    })?;
-    meta.profile = lease.profile;
-    meta.config_dir = lease.config_dir;
-    meta.write(&inner.root)?;
-    crate::root::log_fact(&inner.root, &format!("start\t{}\t{}\t{}", id.0, meta.name.as_str(), meta.conversation))?;
-    launch(inner, meta, prompt).inspect_err(|_| {
+    let placed = inner.accounts.pick(&PickSpec { agent: meta.agent, model: meta.model.as_deref(), account, session: id })?;
+    meta.profile = Some(placed.profile);
+    meta.config_dir = placed.config_dir.clone();
+    let started = meta
+        .write(&inner.root)
+        .map_err(Error::from)
+        .and_then(|()| Ok(crate::root::log_fact(&inner.root, &format!("start\t{}\t{}\t{}", id.0, meta.name.as_str(), meta.conversation))?))
+        .and_then(|()| launch(inner, meta, &placed, prompt));
+    started.inspect_err(|_| {
         crate::l3::forget(&inner.root, id.0);
-        inner.accounts.release(id);
+        inner.release(id);
     })
 }
 
-fn launch(inner: &Inner, meta: Meta, prompt: Option<&str>) -> Result<(), Error> {
+/// Start the session's process, hand it the lease, then its agent.
+fn launch(inner: &Inner, meta: Meta, placed: &crate::accounts::Placed, prompt: Option<&str>) -> Result<(), Error> {
     let id = meta.id.0;
     let line = launch_line(inner, &meta, false, prompt)?;
     let spawned = crate::l3::spawn(&inner.root, &inner.bin, id, &meta.cwd)?;
+    if let Err(e) = inner.accounts.hand_to(placed, spawned.entry.pid) {
+        crate::l3::hang_up(spawned.entry.pid, Some(spawned.child));
+        return Err(e);
+    }
     crate::l3::wait_drawn(&inner.root, id, Duration::from_secs(5));
     crate::l3::type_bytes(&spawned.control, id, line.as_bytes())?;
     let mut live = Live::new(meta, spawned.entry.pid, Some(spawned.child), spawned.control, spawned.entry.build);

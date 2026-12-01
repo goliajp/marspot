@@ -1,0 +1,215 @@
+//! Acceptance 7: an app-side picker and a host share one accounts
+//! directory and each pick 100 times, interleaved; at no moment does an
+//! account hold more leases than its readings have room for.  Killed
+//! with SIGKILL, the app side's leases are found dead and removed by
+//! the host's next pick; the host's survive the host (its session
+//! processes hold them) and die with those processes.
+//!
+//! The host is the example host with real session processes and the
+//! stand-in agent.  The app side is this test binary run again with
+//! `child_app_picker` selected: a process of its own picking as the app
+//! (`Holder::App`) under the same lock and placement.
+
+mod support;
+
+use std::collections::VecDeque;
+use std::path::Path;
+use std::process::{Child, Command};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use marspot_accounts::usage::{self, AccountUsage, Readings, WindowReading};
+use marspot_accounts::{Agent, Choice, Dir, Error, FileLock, Holder, Spec, lease, pick_locked, release};
+use support::{Sandbox, kill9};
+
+const PICKS: usize = 100;
+/// Leases each side keeps before giving back its oldest: together they
+/// want more than the accounts have room for.
+const KEEP: usize = 4;
+const ACCOUNTS: [(u8, f64); 3] = [(1, 0.95), (2, 0.96), (3, 0.97)];
+const ROLE: &str = "MARSPOT_TEST_EMBED_APP_SIDE";
+
+fn readings(used: &[(u8, f64)]) -> Readings {
+    let now = marspot_accounts::unix_now();
+    let accounts = used
+        .iter()
+        .map(|(p, u)| AccountUsage {
+            profile: *p,
+            label: format!("P{p}"),
+            open: true,
+            read_at: now,
+            windows: vec![WindowReading { name: "week".into(), used: *u, resets_at: Some(now + 90 * 3600) }],
+        })
+        .collect();
+    Readings { agent: Agent::Claude, read_at: now, accounts }
+}
+
+fn spec() -> Spec {
+    Spec { agent: Agent::Claude, model: None, choice: Choice::Auto, class: None, holder: Holder::App, pid: std::process::id() as i32, session: 0, until: None, among: None }
+}
+
+/// How many leases account `p` takes alone.
+fn room(base: &Path, p: u8, used: f64) -> usize {
+    let d = Dir::at(base.join(format!("room-{p}")));
+    d.create().unwrap();
+    usage::write(&d, &readings(&[(p, used)])).unwrap();
+    let mut n = 0;
+    while marspot_accounts::pick_account(&d, &spec()).is_ok() {
+        n += 1;
+        assert!(n < 1000);
+    }
+    n
+}
+
+fn wait_for(limit: Duration, mut f: impl FnMut() -> bool) {
+    let t = Instant::now();
+    while !f() {
+        assert!(t.elapsed() < limit, "not within {limit:?}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn progress(d: &Dir) -> usize {
+    std::fs::read_to_string(d.root().join("host-progress")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+/// The app side: pick `i` once the host has made `i` picks, so the two
+/// sides interleave; then hold its leases until killed.
+#[test]
+fn child_app_picker() {
+    if std::env::var_os(ROLE).is_none() {
+        return;
+    }
+    let d = Dir::from_env().unwrap();
+    let mut held = VecDeque::new();
+    let (mut placed, mut refused) = (0, 0);
+    for i in 0..PICKS {
+        wait_for(Duration::from_secs(300), || progress(&d) >= i);
+        let lock = FileLock::pick(&d).unwrap();
+        let now = marspot_accounts::unix_now();
+        let leases = lease::sweep(&d, now, &lock).unwrap();
+        match pick_locked(&d, &spec(), &leases, now, &lock) {
+            Ok(l) => {
+                placed += 1;
+                held.push_back(l);
+            }
+            Err(Error::NoAccount { .. }) => refused += 1,
+            Err(e) => panic!("app side: {e}"),
+        }
+        drop(lock);
+        if held.len() > KEEP || (refused > 0 && i % 2 == 0 && !held.is_empty()) {
+            release(&d, &held.pop_front().unwrap()).unwrap();
+        }
+    }
+    std::fs::write(d.root().join("app-done"), format!("{placed} {refused}")).unwrap();
+    std::thread::sleep(Duration::from_secs(600));
+}
+
+/// Count the leases on each account under the lock until told to stop:
+/// the most seen on each, and how many looks.
+fn observe(d: Dir, stop: Arc<AtomicBool>) -> std::thread::JoinHandle<(Vec<usize>, usize)> {
+    std::thread::spawn(move || {
+        let mut most = vec![0; ACCOUNTS.len()];
+        let mut looks = 0;
+        while !stop.load(Ordering::Acquire) {
+            let lock = FileLock::pick(&d).unwrap();
+            let live = lease::live(&d, marspot_accounts::unix_now()).unwrap();
+            drop(lock);
+            for (i, (p, _)) in ACCOUNTS.iter().enumerate() {
+                most[i] = most[i].max(live.iter().filter(|l| l.profile == *p).count());
+            }
+            looks += 1;
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        (most, looks)
+    })
+}
+
+fn spawn_app(d: &Dir) -> Child {
+    let mut c = Command::new(std::env::current_exe().unwrap());
+    c.args(["--exact", "child_app_picker", "--nocapture"]).env(ROLE, "1").env(marspot_accounts::ENV_DIR, d.root());
+    c.spawn().unwrap()
+}
+
+#[test]
+fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
+    if std::env::var_os(ROLE).is_some() {
+        return;
+    }
+    let sb = Sandbox::new();
+    for p in 1..=3 {
+        std::fs::create_dir_all(sb.dir.join(format!("home/.claude-profile-{p}"))).unwrap();
+    }
+    let rooms: Vec<usize> = ACCOUNTS.iter().map(|(p, u)| room(&sb.dir, *p, *u)).collect();
+    assert!(2 * KEEP > rooms.iter().sum::<usize>(), "the two sides want more than there is: {rooms:?}");
+    let d = Dir::at(sb.dir.join("accounts"));
+    d.create().unwrap();
+    usage::write(&d, &readings(&ACCOUNTS)).unwrap();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let watcher = observe(d.clone(), Arc::clone(&stop));
+    let mut app = spawn_app(&d);
+    let mut h = sb.host();
+    let mut mine: VecDeque<u64> = VecDeque::new();
+    let (mut placed, mut refused) = (0, 0);
+    for i in 0..PICKS {
+        let a = h.cmd(&format!("start s{i} {} auto 0 p", sb.work().display()));
+        match a.strip_prefix("ok start ") {
+            Some(id) => {
+                placed += 1;
+                mine.push_back(id.trim().parse().unwrap());
+            }
+            None if a.starts_with("err start no Claude account") => refused += 1,
+            None => panic!("{a}"),
+        }
+        std::fs::write(d.root().join("host-progress"), (i + 1).to_string()).unwrap();
+        if mine.len() > KEEP || (refused > 0 && i % 2 == 1 && !mine.is_empty()) {
+            let id = mine.pop_front().unwrap();
+            assert!(h.cmd(&format!("end {id}")).starts_with("ok end"));
+        }
+    }
+    wait_for(Duration::from_secs(120), || d.root().join("app-done").exists());
+    stop.store(true, Ordering::Release);
+    let (most, looks) = watcher.join().unwrap();
+    let app_done = std::fs::read_to_string(d.root().join("app-done")).unwrap();
+    eprintln!("acceptance-7: rooms {rooms:?}, most leases seen {most:?} in {looks} looks; host placed {placed} refused {refused}; app placed/refused {app_done}");
+    for (i, (m, r)) in most.iter().zip(&rooms).enumerate() {
+        assert!(m <= r, "P{} held {m} leases, room for {r}", ACCOUNTS[i].0);
+    }
+    assert!(looks > 0 && placed > 0 && refused > 0, "the accounts filled and the host was refused");
+    assert!(!app_done.starts_with("0 "), "the app side placed: {app_done}");
+
+    // the app side is killed: the host's next pick removes its leases
+    let app_pid = app.id() as i32;
+    let app_leases = |d: &Dir| lease::read_all(d).unwrap().into_iter().filter(|(n, _)| n.starts_with(&format!("app-{app_pid}-"))).count();
+    assert!(app_leases(&d) > 0);
+    app.kill().unwrap();
+    app.wait().unwrap();
+    if let Some(id) = mine.pop_front() {
+        assert!(h.cmd(&format!("end {id}")).starts_with("ok end"));
+    }
+    let a = h.cmd(&format!("start last {} auto 0 p", sb.work().display()));
+    assert!(a.starts_with("ok start"), "{a}");
+    mine.push_back(a["ok start ".len()..].trim().parse().unwrap());
+    assert_eq!(app_leases(&d), 0, "the dead app side's leases are gone");
+
+    // the host is killed: its sessions hold their leases until their
+    // processes die, then the app side's next pick removes them
+    let l3s: Vec<i32> = mine.iter().map(|id| sb.l3_pid(*id)).collect();
+    h.kill9();
+    let counting = |d: &Dir| lease::live(d, marspot_accounts::unix_now()).unwrap().iter().filter(|l| l3s.contains(&l.pid)).count();
+    assert_eq!(counting(&d), l3s.len(), "the host's leases outlive the host");
+    for p in &l3s {
+        kill9(*p);
+    }
+    wait_for(Duration::from_secs(10), || l3s.iter().all(|p| !support::alive(*p)));
+    let lock = FileLock::pick(&d).unwrap();
+    let now = marspot_accounts::unix_now();
+    let leases = lease::sweep(&d, now, &lock).unwrap();
+    pick_locked(&d, &spec(), &leases, now, &lock).unwrap();
+    drop(lock);
+    let left = lease::read_all(&d).unwrap();
+    assert!(left.iter().all(|(n, _)| !n.starts_with("embed.")), "dead host leases left: {left:?}");
+    eprintln!("acceptance-7: app side killed, {} host leases outlived the host and went with their processes", l3s.len());
+}
