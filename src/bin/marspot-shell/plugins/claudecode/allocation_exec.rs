@@ -78,7 +78,7 @@ mod timed;
 mod written;
 
 pub(in crate::plugins::claudecode) use follow::started;
-pub(in crate::plugins::claudecode) use handed::{refusal_told, refusing, take_over};
+pub(in crate::plugins::claudecode) use handed::{picked, picked_now, picked_sids, refusal_told, refusing, take_over};
 pub(in crate::plugins::claudecode) use person::Person;
 #[cfg(test)]
 pub(in crate::plugins::claudecode) use handed::{Told, tell};
@@ -214,6 +214,7 @@ impl Exec {
         self.note_delivered(a, snap, log);
         self.cancelled.clear();
         self.take_handed(a, snap, log);
+        self.drop_picked(a, snap, holds, log);
         self.take_person(a, snap, holds, &s.person, log);
         self.count_routes(a, snap, s.refused, log);
         self.follow_pending(a, snap, holds, log);
@@ -253,7 +254,7 @@ impl Exec {
             let Some(p) = snap.panes.iter().find(|p| p.sid == w.sid && p.profile == w.from) else { continue };
             // a refused pane is the refusal path's, live or rehearsed: told
             // by it, or by this executor and then taken over
-            if handed::refusals(p) {
+            if handed::refusals(p) || handed::by_hand(p.sid) {
                 continue;
             }
             if self.pending.iter().any(|x| x.order.sid == w.sid) || self.landing.iter().any(|x| x.0.sid == w.sid) || self.handed.owns(w.sid) {

@@ -18,6 +18,7 @@ mod pane_tokens;
 pub(in crate::plugins) mod heads_up;
 mod refusal;
 mod fable_need;
+mod manual_pick;
 pub(in crate::plugins) mod seen;
 mod profile_tag;
 mod model;
@@ -172,6 +173,8 @@ pub struct ClaudecodePlugin {
     refused: seen::Seen,
     /// Panes refused Fable, judged as Fable panes for a while.
     fable_need: fable_need::Marks,
+    /// Panes a person placed by hand, left where they are.
+    picks: manual_pick::Picks,
     /// The allocation's view of the last scan, for a badge click.
     alloc_view: Option<allocation_view::View>,
     /// Where moves made by the allocation's choice and the gate's answers are written.
@@ -279,6 +282,7 @@ impl ClaudecodePlugin {
             unjudged: std::collections::HashSet::new(),
             refused: seen::Seen::default(),
             fable_need: fable_need::Marks::default(),
+            picks: Default::default(),
             alloc_view: None,
             alloc_moved: Default::default(),
             day_left: marspot_agent::sched::drive::day::DayLeft::NONE,
@@ -398,6 +402,7 @@ mod tests {
     mod helpers_switch;
     mod cycle_clicks;
     mod fable_refused;
+    mod manual_picks;
     mod boundary_holds;
     mod cold_restores;
     mod carried_flags;

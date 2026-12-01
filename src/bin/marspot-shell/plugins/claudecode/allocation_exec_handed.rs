@@ -13,7 +13,10 @@
 //! refused is the refusal path's: the executor neither tells nor
 //! switches it (`watch_all`), and neither does it a pane the refusal path
 //! told of a move of its own (`refusing`): the two may read a pane's
-//! refusal a scan apart.
+//! refusal a scan apart.  Nor does it a pane a person placed by hand
+//! (`picked`): the pick reaches the executor at once (`picked_now`), and
+//! its next scan calls off a notice it sent the pane and drops an order
+//! not started (`drop_picked`).
 
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -43,12 +46,13 @@ struct Shared {
     told: Vec<Told>,
     handed: Vec<(u64, u8, i64)>,
     refusing: Vec<u64>,
+    picked: Vec<u64>,
 }
 
 /// Every notice published (`publish_told`) and every order not started.
 const TOLD_CAP: usize = 2 * CAP;
 
-static SHARED: Mutex<Shared> = Mutex::new(Shared { told: Vec::new(), handed: Vec::new(), refusing: Vec::new() });
+static SHARED: Mutex<Shared> = Mutex::new(Shared { told: Vec::new(), handed: Vec::new(), refusing: Vec::new(), picked: Vec::new() });
 
 fn shared() -> std::sync::MutexGuard<'static, Shared> {
     SHARED.lock().unwrap_or_else(PoisonError::into_inner)
@@ -120,6 +124,36 @@ pub(in crate::plugins::claudecode) fn refusal_told(sid: u64) {
     s.refusing.push(sid);
 }
 
+/// The panes a person placed by hand, as of the main thread's last pass.
+pub(in crate::plugins::claudecode) fn picked(sids: impl Iterator<Item = u64>) {
+    let mut s = shared();
+    s.picked.clear();
+    s.picked.extend(sids.take(TOLD_CAP));
+}
+
+/// A person placed pane `sid` just now: seen before the main thread's
+/// pass ends.
+pub(in crate::plugins::claudecode) fn picked_now(sid: u64) {
+    let mut s = shared();
+    if s.picked.contains(&sid) {
+        return;
+    }
+    if s.picked.len() >= TOLD_CAP {
+        s.picked.remove(0);
+    }
+    s.picked.push(sid);
+}
+
+/// The panes a person placed by hand, for the plan to hold where they are.
+pub(in crate::plugins::claudecode) fn picked_sids() -> Vec<u64> {
+    shared().picked.clone()
+}
+
+/// Pane `sid` stays where a person put it: never told, never ordered.
+pub(super) fn by_hand(sid: u64) -> bool {
+    shared().picked.contains(&sid)
+}
+
 /// Pane `p` is the refusal path's: out, or told of a move by it.
 pub(super) fn refusals(p: &PaneIn) -> bool {
     p.out || shared().refusing.contains(&p.sid)
@@ -167,6 +201,28 @@ impl Exec {
         let ordered = self.pending.iter().filter(|p| free(&p.order.sid));
         let delivered = || Arc::new(AtomicBool::new(true));
         told.extend(ordered.filter_map(|p| Some(Told { sid: p.order.sid, from: p.order.from, to: p.order.to, at: p.order.noticed_at?, delivered: delivered() })).take(CAP));
+    }
+
+    /// Each pane a person placed by hand: a notice sent it is called off
+    /// with a word to carry on, an order not started is dropped, and the
+    /// plan pins the pane.
+    pub(super) fn drop_picked(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &std::collections::HashMap<u64, super::Hold>, log: &mut Vec<(&'static str, String)>) {
+        let mut sids: Vec<u64> = self.noticed.keys().copied().chain(self.pending.iter().map(|p| p.order.sid)).filter(|sid| by_hand(*sid)).collect();
+        marspot_sort::all(&mut sids);
+        sids.dedup();
+        for sid in sids.into_iter().filter(|sid| untell(*sid)) {
+            let order = self.pending.iter().position(|p| p.order.sid == sid).map(|i| self.pending.remove(i).order);
+            let notice = self.noticed.remove(&sid);
+            self.cancelled.push(sid);
+            let told = match (&notice, order) {
+                (Some(n), _) if n.sent => Some(((n.from, n.to), n.heard())),
+                (_, Some(o)) if o.noticed_at.is_some() => Some(((o.from, o.to), true)),
+                _ => None,
+            };
+            if let Some((ft, heard)) = told {
+                self.tell_carry_on(a, sid, ft, holds, snap, "picked", heard, log);
+            }
+        }
     }
 
     /// The switches the refusal path took over since the last scan.

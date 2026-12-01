@@ -43,6 +43,16 @@ fn shorter(a: Option<f64>, b: Option<f64>) -> Option<f64> {
     }
 }
 
+/// A pane a person placed on a short account does not leave it: it is
+/// the load that stays there, and every other pane on that account
+/// leaves, the slowest too.
+pub(super) fn hold_picked(plan: &mut Plan, picked: impl Fn(u64) -> bool) {
+    let held: HashSet<u8> = plan.parts.iter().filter(|(sid, p)| p.short && picked(**sid)).map(|(_, p)| p.profile).collect();
+    for (sid, part) in plan.parts.iter_mut().filter(|(_, p)| held.contains(&p.profile)) {
+        part.stays = picked(*sid);
+    }
+}
+
 impl ClaudecodePlugin {
     /// This pass's plan: every pane that is judged, not out, and on a
     /// numbered profile takes part.
@@ -66,7 +76,9 @@ impl ClaudecodePlugin {
             .collect();
         let now = rooms::unix_now();
         let feed: Vec<super::burn::Usage> = usage.accounts.iter().map(super::burn::usage_of).collect();
-        plan(&result.speeds, rooms, &feed, &result.profiles, &taking, &result.pane_tokens, now)
+        let mut plan = plan(&result.speeds, rooms, &feed, &result.profiles, &taking, &result.pane_tokens, now);
+        hold_picked(&mut plan, |sid| self.picks.at(sid).is_some());
+        plan
     }
 
     /// One line when an account starts running short, and when the pane

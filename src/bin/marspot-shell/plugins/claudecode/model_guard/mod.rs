@@ -59,6 +59,9 @@ pub(crate) const ENV_TEST_FILE: &str = "MARSPOT_TEST_CC_SETTINGS";
 #[derive(Default)]
 struct Shared {
     confirmed_at: Option<Instant>,
+    /// Each pane a `/model` was confirmed in, with when (unix seconds),
+    /// for the switching sweep to take as a pick by hand.
+    picks: VecDeque<(u64, i64)>,
     notices: VecDeque<String>,
     /// Text marspot itself wrote, by file: the watch sees those writes
     /// too and says nothing about them.
@@ -70,7 +73,7 @@ struct Shared {
 }
 
 static SHARED: Mutex<Shared> =
-    Mutex::new(Shared { confirmed_at: None, notices: VecDeque::new(), own: VecDeque::new(), watched: Vec::new() });
+    Mutex::new(Shared { confirmed_at: None, picks: VecDeque::new(), notices: VecDeque::new(), own: VecDeque::new(), watched: Vec::new() });
 
 fn shared() -> std::sync::MutexGuard<'static, Shared> {
     SHARED.lock().unwrap_or_else(|p| p.into_inner())
@@ -85,8 +88,20 @@ fn hash(text: &str) -> u64 {
 
 /// The keyboard confirmed a `/model` in pane `sid`, and it was sent.
 pub(crate) fn confirmed(sid: u64) {
-    shared().confirmed_at = Some(Instant::now());
+    let mut s = shared();
+    s.confirmed_at = Some(Instant::now());
+    if s.picks.len() == NOTICES_CAP {
+        s.picks.pop_front();
+    }
+    s.picks.push_back((sid, marspot_agent::quota::unix_now()));
+    drop(s);
     marspot::lx_info!("svc.cc_model.confirmed", "a /model was confirmed at the keyboard", sid = sid);
+}
+
+/// The panes a `/model` was confirmed in since the last call, oldest
+/// first, with when.
+pub(crate) fn take_confirmed() -> Vec<(u64, i64)> {
+    shared().picks.drain(..).collect()
 }
 
 /// Takes the confirmation when it is recent enough to count.

@@ -64,3 +64,19 @@ fn quota_placed_panes_count_against_their_target() {
     let after = p.lasts(1, Some("opus-5-5"), 0.1);
     assert!((after - 4.0).abs() < 1e-9, "{after}");
 }
+
+/// A pane a person placed on a short account is the one that stays
+/// there; the slowest pane leaves with the rest.
+#[test]
+fn quota_a_pane_placed_by_hand_stays_on_a_short_account_in_place_of_the_slowest() {
+    let a = CcAccount { util_7d: Some(0.999), ..p1() };
+    let rooms = vec![(1u8, super::super::rooms::room_of(&a, NOW))];
+    let speeds = Speeds::default();
+    let profiles = vec![(1u8, Some("p1".to_string()))];
+    let panes: Vec<Taking> = (0..3).map(|sid| (sid, 1u8, Some("opus-5-5"))).collect();
+    let mut p = plan(&speeds, &rooms, &[usage_of(&a)], &profiles, &panes, &HashMap::new(), NOW);
+    assert!(p.parts.values().all(|x| x.short), "{:?}", p.parts);
+    assert!(p.part(0).stays && !p.part(2).stays);
+    super::super::leave_early::hold_picked(&mut p, |sid| sid == 2);
+    assert!(!p.part(0).stays && !p.part(1).stays && p.part(2).stays, "{:?}", p.parts);
+}

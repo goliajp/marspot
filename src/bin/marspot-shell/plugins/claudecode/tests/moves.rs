@@ -177,8 +177,8 @@ fn a_pane_that_was_working_is_told_to_carry_on() {
     );
 }
 
-/// A pane put somewhere by hand is judged like any other: by its
-/// model against what that account has left for it. And the switch
+/// A pane put somewhere by hand stays there until that account refuses
+/// it after the pick; then it is judged like any other. And the switch
 /// itself waits until the pane's model is confirmed.
 #[test]
 fn a_switch_by_hand_follows_the_same_rule() {
@@ -215,10 +215,17 @@ fn a_switch_by_hand_follows_the_same_rule() {
         "told the same as after an automatic move"
     );
 
-    // Landed on P1, which has no room for it: it moves on, to P2.
+    // Landed on P1, which the feed reads as out: the person put it
+    // there, so it stays until P1 refuses the model it runs.
     plugin.last_meta.insert(sid, on(1));
     sweep_after_notice(&mut plugin, &host, &mut result);
-    assert_eq!(switches(&host), 2, "unusable is unusable, however it got there");
+    assert_eq!(switches(&host), 1, "the feed alone does not undo a pick");
+    let after_pick = plugin.picks.at(sid).expect("picked") + 1;
+    plugin.last_meta.get_mut(&sid).unwrap().refused_at =
+        Some(quota::Refusal { at: after_pick, model: String::new(), logged_out: false, window: quota::Window::Week });
+    sweep_after_notice(&mut plugin, &host, &mut result);
+    assert_eq!(switches(&host), 2, "refused after the pick: it moves on, to P2");
+    plugin.last_meta.get_mut(&sid).unwrap().refused_at = None;
 
     // On P2, which has room, nothing happens however often it looks.
     plugin.last_meta.insert(sid, on(2));
