@@ -9,7 +9,7 @@ license = "Apache-2.0 OR MIT"
 publish = false
 
 [workspace]
-members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/marspot-sched-sim", "crates/ui/core"]
+members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-chan", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/marspot-sched-sim", "crates/ui/core"]
 # Without this, a bare `cargo build` builds only the root `marspot`
 # package (+ its marspot-term dep) and silently SKIPS marspot-session
 # (nothing depends on it) — so iterating on L3 with `cargo build` runs a
@@ -18,7 +18,7 @@ members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts
 # marspot-sched-sim is left out: it turns on marspot-agent's `sim`
 # feature, and a bare release build of the app's bins would unify that
 # feature into them (bin/lint-app-features.sh fails if it does).
-default-members = [".", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/ui/core"]
+default-members = [".", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-chan", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/ui/core"]
 
 # Clippy's bar, written down rather than argued about.
 #
@@ -123,6 +123,11 @@ marspot-json = { path = "crates/marspot-json" }
 # (std sorts are a few kilobytes per call site).  In-tree, ours, zero
 # deps.
 marspot-sort = { path = "crates/marspot-sort" }
+
+# The std::sync::mpsc API in a fraction of the machine code per message
+# type (std instantiates three channel kinds for each).  In-tree, ours,
+# zero deps.
+marspot-chan = { path = "crates/marspot-chan" }
 
 # Read-only process facts (the process table, argv, environment, cwd,
 # open files, signals by pid and start time).  In-tree, ours, no deps

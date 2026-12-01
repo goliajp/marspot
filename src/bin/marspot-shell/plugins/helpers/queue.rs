@@ -2,7 +2,7 @@
 //! on it.
 
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::SyncSender;
+use marspot_chan::SyncSender;
 
 use super::work::Job;
 use super::{Shared, records};

@@ -252,8 +252,8 @@ pub(crate) struct RolloutIndex {
     /// after an image swap (2026-09-28).  It runs on a thread of its
     /// own now; the tick asks, and reads the answer on a later tick.
     deep: Option<(
-        std::sync::mpsc::Sender<DeepScan>,
-        std::sync::Mutex<std::sync::mpsc::Receiver<DeepScan>>,
+        marspot_chan::Sender<DeepScan>,
+        std::sync::Mutex<marspot_chan::Receiver<DeepScan>>,
     )>,
     /// One scan at a time: a discovery storm must not spawn a thread
     /// per session.
@@ -397,7 +397,7 @@ impl RolloutIndex {
         let tx = self
             .deep
             .get_or_insert_with(|| {
-                let (tx, rx) = std::sync::mpsc::channel();
+                let (tx, rx) = marspot_chan::channel();
                 (tx, std::sync::Mutex::new(rx))
             })
             .0

@@ -1,5 +1,5 @@
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::channel;
+use marspot_chan::channel;
 use std::time::{Duration, Instant};
 
 use marspot_proc::{self as pidtree, ProcId, ProcRow, ProcTable};

@@ -67,7 +67,7 @@ mod title;
 mod views;
 mod worker;
 
-use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
+use marspot_chan::{sync_channel, SyncSender, TrySendError};
 use std::thread::JoinHandle;
 
 use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION};

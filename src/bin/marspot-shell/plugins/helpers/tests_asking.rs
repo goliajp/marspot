@@ -158,7 +158,7 @@ fn helpers_a_prompt_on_the_screen_is_a_stop_before_the_pane_falls_quiet() {
     feed(&s, 1, vec![Event::started(started(10, "claude", AgentKind::Claude)), Event::TaskDelivered]);
     let (mut in_turn, mut parked) = (HashMap::new(), tick::Parked::default());
     let busy = host_with(&[(1, PaneStatus::Busy(BusyKind::Output))]);
-    let blocked = |rx: &std::sync::mpsc::Receiver<Job>| rx.try_iter().filter(|j| matches!(j, Job::Stopped { sid: 1, stop: Stop::Blocked, .. })).count();
+    let blocked = |rx: &marspot_chan::Receiver<Job>| rx.try_iter().filter(|j| matches!(j, Job::Stopped { sid: 1, stop: Stop::Blocked, .. })).count();
     let since = records::now_ms() - 2_000;
     turns::publish(vec![(1, Look::Asking { since, question: false })]);
     // its screen, as read: no box, choices at the bottom

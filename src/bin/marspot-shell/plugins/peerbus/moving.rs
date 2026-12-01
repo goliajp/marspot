@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::mpsc::SyncSender;
+use marspot_chan::SyncSender;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 

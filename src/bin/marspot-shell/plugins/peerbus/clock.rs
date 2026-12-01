@@ -1,7 +1,7 @@
 //! The worker's clocks: when it next has something owed, and doing
 //! what is owed by now.
 
-use std::sync::mpsc::RecvTimeoutError;
+use marspot_chan::RecvTimeoutError;
 use std::time::Instant;
 
 use super::worker::{Event, Worker};

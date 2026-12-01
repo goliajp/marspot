@@ -87,7 +87,7 @@ fn helpers_tick_due_leaves_a_parked_parent_alone() {
 fn helpers_wake_takes_one_slot_and_a_dropped_close_frees_its_helper() {
     let dir = temp("wake");
     let s = Arc::new(Shared::at(dir.join("events.log")));
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (tx, rx) = marspot_chan::sync_channel(1);
     s.arm(tx);
     s.wake();
     s.wake();

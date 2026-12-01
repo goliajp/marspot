@@ -35,7 +35,7 @@ pub(in crate::plugins) mod for_helpers;
 pub(crate) mod for_runs;
 
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
+use marspot_chan::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 use marspot::cc_usage;

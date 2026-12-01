@@ -126,7 +126,7 @@ fn panel_check(c: &Claim) -> Result<Grant, Outcome> {
 /// A claim the user confirmed on the accounts panel, from the core's
 /// frame reader: done on a thread of its own, one at a time.
 pub(crate) fn from_panel(payload: &[u8]) {
-    use std::sync::mpsc::{SyncSender, sync_channel};
+    use marspot_chan::{SyncSender, sync_channel};
     static TX: OnceLock<SyncSender<ResetPanelAct>> = OnceLock::new();
     let Ok(act) = marspot::shell_proto::decode_reset_panel_act(payload) else { return };
     let tx = TX.get_or_init(|| {

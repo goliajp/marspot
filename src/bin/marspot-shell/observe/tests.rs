@@ -234,7 +234,7 @@ fn a_dead_observer_serves_its_last_observation_instead_of_hanging() {
         Observation::from_parts(Instant::now(), ProcTable::from_rows(Vec::new()), Vec::new(), |_| None)
     }));
     let first = obs.latest();
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = marspot_chan::channel();
     let waiter = Arc::clone(&obs);
     // detached, so a hang fails the test instead of hanging it
     std::thread::spawn(move || tx.send(waiter.fresh(Duration::ZERO)).unwrap());

@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
-use std::sync::mpsc::{Receiver, channel};
+use marspot_chan::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use marspot_agent::state::{BusyKind, PaneStatus};

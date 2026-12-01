@@ -14,7 +14,7 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::sync::mpsc::{channel, sync_channel};
+use marspot_chan::{channel, sync_channel};
 use std::time::{Duration, Instant};
 
 use marspot_proc as pidtree;

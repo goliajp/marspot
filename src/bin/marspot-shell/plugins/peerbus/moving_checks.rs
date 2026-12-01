@@ -183,7 +183,7 @@ pub(super) fn sqlite3_with(bin: &str, opts: &[&str], db: &Path, query: &str, lim
     // set, under the lock, before the waiting thread reaps the child:
     // while it is false the pid cannot have been given to another
     let exited = Arc::new(Mutex::new(false));
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (tx, rx) = marspot_chan::sync_channel(1);
     let flag = Arc::clone(&exited);
     std::thread::spawn(move || {
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };

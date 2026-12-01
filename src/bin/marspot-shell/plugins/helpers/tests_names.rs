@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::Receiver;
+use marspot_chan::Receiver;
 use std::time::Duration;
 
 use marspot_proc::{ProcId, proc_id};

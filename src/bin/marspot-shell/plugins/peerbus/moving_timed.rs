@@ -58,12 +58,12 @@ impl Worker {
 /// A stand-in for the worker, for tests on the asking side: takes
 /// asks and answers none.
 #[cfg(test)]
-pub(crate) struct Listener(std::sync::mpsc::Receiver<Event>);
+pub(crate) struct Listener(marspot_chan::Receiver<Event>);
 
 #[cfg(test)]
 impl Listener {
     pub(crate) fn connect() -> Listener {
-        let (tx, rx) = std::sync::mpsc::sync_channel(8);
+        let (tx, rx) = marspot_chan::sync_channel(8);
         connect(Some(tx));
         verdicts();
         LATER.lock().unwrap().clear();

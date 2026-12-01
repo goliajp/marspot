@@ -22,7 +22,7 @@ fn container_login_is_never_read_through_a_link_or_a_pipe() {
     let body = r#"{"access_token":"t","expires_at":9}"#;
     std::fs::write(&real, body).unwrap();
     let state = |file: &Path| {
-        let (tx, rx) = std::sync::mpsc::channel();
+        let (tx, rx) = marspot_chan::channel();
         let at = file.to_path_buf();
         // a read that waits for the pipe's other end never ends
         std::thread::spawn(move || tx.send(Kimi::default().poll("http://127.0.0.1:1", &at, &mut Account::default(), &mut Waits::default(), NOW)));

@@ -4,7 +4,7 @@ use std::fs;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::fs::symlink;
-use std::sync::mpsc;
+use marspot_chan as mpsc;
 use std::thread::JoinHandle;
 
 fn ino(p: &Path) -> u64 {

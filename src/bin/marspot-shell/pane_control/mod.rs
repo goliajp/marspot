@@ -15,7 +15,7 @@
 //! the parent of a new pane and the audit line (`caller`).
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
+use marspot_chan::{Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -142,7 +142,7 @@ pub(crate) fn hub() -> Option<&'static Hub> {
 
 /// Bind the socket and start serving; the main loop's half.
 pub(crate) fn start(wake: Arc<dyn Fn() + Send + Sync>) -> Receiver<MainCmd> {
-    let (main_tx, main_rx) = std::sync::mpsc::channel();
+    let (main_tx, main_rx) = marspot_chan::channel();
     let built = Hub {
         epoch: Instant::now(),
         caps: AtomicU32::new(0),

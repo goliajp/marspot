@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use marspot_chan::{sync_channel, Receiver, SyncSender};
 use std::sync::Mutex;
 
 use marspot::settings::{InstallConsent, InstallConsents};

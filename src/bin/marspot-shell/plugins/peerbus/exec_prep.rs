@@ -7,7 +7,7 @@
 //! records again.  Nothing else of the worker stops: the exec ends it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{sync_channel, RecvTimeoutError, SyncSender, TrySendError};
+use marspot_chan::{sync_channel, RecvTimeoutError, SyncSender, TrySendError};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 

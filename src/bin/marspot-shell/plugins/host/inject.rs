@@ -1,6 +1,6 @@
 //! The shell's ways into a pane: the op queue's and the plugins'.
 
-use std::sync::mpsc::Sender;
+use marspot_chan::Sender;
 
 use crate::plugins::pty_op::Typed;
 

@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{TrySendError, sync_channel};
+use marspot_chan::{TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
 use marspot_agent::state::{BusyKind, PaneStatus};

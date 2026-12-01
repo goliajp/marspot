@@ -165,28 +165,28 @@ pub(crate) struct ShellApp {
     /// state machines.  Same shape as the badge channel: plugins push,
     /// the main loop owns the state.
     pub(crate) pane_activity_rx:
-        std::sync::mpsc::Receiver<(u64, marspot_agent::state::Activity)>,
+        marspot_chan::Receiver<(u64, marspot_agent::state::Activity)>,
     /// Receiver half of the channel `ShellPluginHost::set_pane_badge`
     /// pushes into; drained each `poll_supervisor` tick and forwarded
     /// to the active core as `MsgType::PaneBadge` frames.
-    pub(crate) pane_badge_rx: std::sync::mpsc::Receiver<plugins::host::PaneBadgeUpdate>,
-    pub(crate) pane_wheel_keys_rx: std::sync::mpsc::Receiver<plugins::host::PaneWheelKeysUpdate>,
-    pub(crate) pane_agent_tui_rx: std::sync::mpsc::Receiver<plugins::host::PaneAgentTuiUpdate>,
+    pub(crate) pane_badge_rx: marspot_chan::Receiver<plugins::host::PaneBadgeUpdate>,
+    pub(crate) pane_wheel_keys_rx: marspot_chan::Receiver<plugins::host::PaneWheelKeysUpdate>,
+    pub(crate) pane_agent_tui_rx: marspot_chan::Receiver<plugins::host::PaneAgentTuiUpdate>,
     pub(crate) pane_render_markup_rx:
-        std::sync::mpsc::Receiver<plugins::host::PaneRenderMarkupUpdate>,
+        marspot_chan::Receiver<plugins::host::PaneRenderMarkupUpdate>,
     /// Per-pane declarations and autorun memory, dropped with the pane.
     pub(crate) pane_tables: pane_tables::PaneTables,
     /// Same shape as `pane_badge_rx` but for plugin-set pane titles.
-    pub(crate) pane_title_rx: std::sync::mpsc::Receiver<plugins::host::PaneTitleUpdate>,
+    pub(crate) pane_title_rx: marspot_chan::Receiver<plugins::host::PaneTitleUpdate>,
     /// The core's toolbar icons, drawn by a short-lived drawer.
     pub(crate) core_icons: core_icons::CoreIcons,
     /// Receiver for `begin_pane_session` requests.
     pub(crate) pane_session_begin_rx:
-        std::sync::mpsc::Receiver<plugins::host::PaneSessionBeginRequest>,
+        marspot_chan::Receiver<plugins::host::PaneSessionBeginRequest>,
     /// Submitted PTY operations, on their way into `pty_ops`.
-    pub(crate) pty_op_rx: std::sync::mpsc::Receiver<plugins::host::PtyOpRequest>,
+    pub(crate) pty_op_rx: marspot_chan::Receiver<plugins::host::PtyOpRequest>,
     /// Requests from the command socket (`marspot-shell --send`).
-    pub(crate) cli_rx: std::sync::mpsc::Receiver<cli_socket::CliRequest>,
+    pub(crate) cli_rx: marspot_chan::Receiver<cli_socket::CliRequest>,
     /// Frames the pane control socket's connections want sent.
     pub(crate) pane_control: pane_control::MainSide,
     /// Panes the autorun policy is switched on for, by working
@@ -207,7 +207,7 @@ pub(crate) struct ShellApp {
     pub(crate) op_host: SupervisorOpHost,
     /// Receiver for cc-plugin inject-input requests; drained each tick
     /// and forwarded to the active core as `MsgType::InjectInput` frames.
-    pub(crate) inject_input_rx: std::sync::mpsc::Receiver<plugins::host::InjectInputRequest>,
+    pub(crate) inject_input_rx: marspot_chan::Receiver<plugins::host::InjectInputRequest>,
     /// Active PaneSessions held by L1 plugins, keyed by shelld
     /// session_id.  At most one per pane.
     pub(crate) active_pane_sessions:

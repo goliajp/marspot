@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::sync_channel;
+use marspot_chan::sync_channel;
 use std::time::{Duration, Instant};
 
 use marspot_proc::{self as pidtree, ProcId};

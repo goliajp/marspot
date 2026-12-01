@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, sync_channel};
+use marspot_chan::{Receiver, RecvTimeoutError, sync_channel};
 
 use super::close::close;
 use super::notify::{self, Stop, Verdict};

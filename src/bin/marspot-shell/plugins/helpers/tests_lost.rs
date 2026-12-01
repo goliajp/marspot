@@ -214,7 +214,7 @@ fn helpers_a_loss_is_told_only_once_its_close_went() {
     s.park();
     lost::lose(&s, sid);
     assert!(s.table().map.contains_key(&sid) && s.table().lost.is_empty() && !s.lock().undelivered.holds(sid));
-    let (tx, _rx2) = std::sync::mpsc::sync_channel(64);
+    let (tx, _rx2) = marspot_chan::sync_channel(64);
     s.arm(tx);
     let jobs = timers::due_jobs(&s, s.epoch(), records::now_ms(), |_| false);
     assert!(matches!(jobs.as_slice(), [Job::Lose { sid: x }] if *x == sid), "{:?}", jobs.iter().map(Job::name).collect::<Vec<_>>());

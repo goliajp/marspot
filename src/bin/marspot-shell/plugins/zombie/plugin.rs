@@ -9,7 +9,7 @@
 //! starts with the first check and sleeps on its channel in between.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use marspot_chan::{self as mpsc, Receiver, SyncSender, TrySendError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 

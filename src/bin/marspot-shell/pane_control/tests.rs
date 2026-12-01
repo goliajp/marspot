@@ -34,8 +34,8 @@ fn temp(tag: &str) -> std::path::PathBuf {
 }
 
 /// A hub of its own, not the process-wide one.
-fn hub_at(dir: &std::path::Path) -> (Hub, std::sync::mpsc::Receiver<MainCmd>) {
-    let (main_tx, rx) = std::sync::mpsc::channel();
+fn hub_at(dir: &std::path::Path) -> (Hub, marspot_chan::Receiver<MainCmd>) {
+    let (main_tx, rx) = marspot_chan::channel();
     let hub = Hub {
         epoch: Instant::now(),
         caps: AtomicU32::new(0),
@@ -247,7 +247,7 @@ fn switched_off_and_denied_and_typing() {
 #[test]
 fn watch_table_shares_and_reply_routing() {
     let links = links::Links::new();
-    let (tx, rx) = std::sync::mpsc::channel();
+    let (tx, rx) = marspot_chan::channel();
     let body = marspot::shell_proto::WatchBody {
         watch_id: 0,
         kind: marspot::shell_proto::WatchKind::Change,

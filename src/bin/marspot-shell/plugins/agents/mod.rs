@@ -27,7 +27,7 @@ use std::io::Read;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use marspot_chan::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use marspot_term::{lx_info, lx_warn};
@@ -337,7 +337,7 @@ mod tests {
     /// still asleep on its period would never let happen.
     #[test]
     fn the_passes_end_when_the_app_is_put_away() {
-        let (stop, stopped) = std::sync::mpsc::sync_channel::<()>(1);
+        let (stop, stopped) = marspot_chan::sync_channel::<()>(1);
         let passes = Arc::new(AtomicU32::new(0));
         let counted = Arc::clone(&passes);
         let t = std::thread::spawn(move || {
@@ -356,7 +356,7 @@ mod tests {
     /// A wake runs a pass at once, not after the period.
     #[test]
     fn a_wake_runs_a_pass_before_the_period_is_up() {
-        let (wake, woken) = std::sync::mpsc::sync_channel::<()>(1);
+        let (wake, woken) = marspot_chan::sync_channel::<()>(1);
         let passes = Arc::new(AtomicU32::new(0));
         let counted = Arc::clone(&passes);
         let t = std::thread::spawn(move || {

@@ -147,7 +147,7 @@ pub(super) struct MonitorState {
     /// tick.  Wrapped in a Mutex purely so MonitorState satisfies
     /// `Sync` for the Plugin trait bound — only the tick thread ever
     /// touches it, so the lock is uncontended.
-    rx: std::sync::Mutex<std::sync::mpsc::Receiver<Vec<u8>>>,
+    rx: std::sync::Mutex<marspot_chan::Receiver<Vec<u8>>>,
     /// Unfinished tail bytes from the last drain — patterns are
     /// line-anchored, so a line split across two Data frames needs
     /// the carry-over.  Capped to keep a runaway pattern from

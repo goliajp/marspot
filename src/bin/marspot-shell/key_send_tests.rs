@@ -20,7 +20,7 @@ fn conn_to(stream: UnixStream) -> CoreConn {
     CoreConn {
         child: None,
         control_tx: Mutex::new(stream),
-        control_rx: std::sync::mpsc::channel().1,
+        control_rx: marspot_chan::channel().1,
         hello_acked: true,
         paced: true,
         early_ready: Vec::new(),

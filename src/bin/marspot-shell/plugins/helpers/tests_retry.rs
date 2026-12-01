@@ -65,7 +65,7 @@ fn helpers_a_new_program_starts_a_new_wait_and_a_redelivery_not_queued_is_seen_a
 fn helpers_a_stop_not_queued_is_queued_on_the_next_tick() {
     let dir = temp("full");
     let s = Arc::new(Shared::at(dir.join("events.log")));
-    let (tx, rx) = std::sync::mpsc::sync_channel(1);
+    let (tx, rx) = marspot_chan::sync_channel(1);
     s.arm(tx);
     feed(&s, 1, vec![Event::started(started(10, "shell", AgentKind::Claude)), Event::TaskDelivered]);
     let mut in_turn = HashMap::new();
@@ -86,14 +86,14 @@ fn helpers_a_stop_not_queued_is_queued_on_the_next_tick() {
 fn helpers_a_second_start_queues_to_the_new_worker() {
     let dir = temp("rearm");
     let s = Arc::new(Shared::at(dir.join("events.log")));
-    let (tx1, rx1) = std::sync::mpsc::sync_channel(8);
+    let (tx1, rx1) = marspot_chan::sync_channel(8);
     s.arm(tx1);
     s.lock().closing.extend([3, 4]);
     s.lock().close_retry.insert(4, (u64::MAX, 2));
     s.park();
     assert!(s.parked.load(Ordering::Acquire) && s.epoch() == 2);
     let _ = rx1.try_iter().count();
-    let (tx2, rx2) = std::sync::mpsc::sync_channel(8);
+    let (tx2, rx2) = marspot_chan::sync_channel(8);
     s.arm(tx2);
     assert!(!s.parked.load(Ordering::Acquire));
     s.wake();

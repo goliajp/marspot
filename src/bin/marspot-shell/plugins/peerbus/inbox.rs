@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::Instant;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{SyncSender, TrySendError};
+use marspot_chan::{SyncSender, TrySendError};
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -238,7 +238,7 @@ fn peer_pid(conn: &UnixStream) -> Option<i32> {
 mod tests {
     use super::*;
     use std::io::Write;
-    use std::sync::mpsc::sync_channel;
+    use marspot_chan::sync_channel;
 
     fn dir() -> PathBuf {
         let d = std::env::temp_dir().join(format!("pb-inbox-{}", marspot_peer::rand::hex(6)));

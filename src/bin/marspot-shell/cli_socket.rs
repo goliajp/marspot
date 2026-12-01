@@ -14,7 +14,7 @@
 
 use std::io;
 use std::os::unix::net::UnixStream;
-use std::sync::mpsc::Sender;
+use marspot_chan::Sender;
 
 use marspot_term::shell_proto::{
     decode_cli_send_text, encode_cli_result, Frame, MsgType,
@@ -107,7 +107,7 @@ fn handle(mut stream: UnixStream, tx: Sender<CliRequest>, wake: Wake) {
         _ => return,
     };
     if frame.msg_type == MsgType::CliListPanes {
-        let (rtx, rrx) = std::sync::mpsc::channel();
+        let (rtx, rrx) = marspot_chan::channel();
         if send(CliRequest::ListPanes { reply: rtx })
             && let Ok(panes) = rrx.recv_timeout(std::time::Duration::from_secs(5)) {
                 let _ = Frame::new(
@@ -132,7 +132,7 @@ fn handle(mut stream: UnixStream, tx: Sender<CliRequest>, wake: Wake) {
             reply_err(&mut stream, "bad request");
             return;
         };
-        let (rtx, rrx) = std::sync::mpsc::channel();
+        let (rtx, rrx) = marspot_chan::channel();
         if !send(CliRequest::ReadPane { target, extra_lines, reply: rtx }) {
             reply_err(&mut stream, "shell is shutting down");
             return;
@@ -156,7 +156,7 @@ fn handle(mut stream: UnixStream, tx: Sender<CliRequest>, wake: Wake) {
                 .write_to(&mut stream);
             return;
         };
-        let (rtx, rrx) = std::sync::mpsc::channel();
+        let (rtx, rrx) = marspot_chan::channel();
         let sent = send(CliRequest::Autorun { target, on, reply: rtx });
         let out = if sent {
             rrx.recv_timeout(std::time::Duration::from_secs(5))
@@ -187,7 +187,7 @@ fn handle(mut stream: UnixStream, tx: Sender<CliRequest>, wake: Wake) {
             return;
         }
     };
-    let (rtx, rrx) = std::sync::mpsc::channel();
+    let (rtx, rrx) = marspot_chan::channel();
     if !send(CliRequest::SendText { target, text, reply: rtx }) {
         let _ = Frame::new(MsgType::CliResult, encode_cli_result(false, "shell is shutting down"))
             .write_to(&mut stream);
