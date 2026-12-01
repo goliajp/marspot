@@ -27,7 +27,9 @@ ok() { echo "  ✓ $1"; }
 # its terminal raw and appends every byte it gets to $TYPED, and its
 # start follows $MODE: `slow` takes the terminal and draws SLOW_SECS
 # later, `fail` takes it and exits 3 two seconds later without
-# drawing, `hang` takes it and never draws; anything else draws at once
+# drawing, `hang` takes it and never draws but for what it reads; anything
+# else draws at once.  It prints back what it reads, so a key it gets
+# redraws the pane
 build_standin() {
   local hashes
   hashes=$(printf '#%.0s' $(seq 1 48))
@@ -124,7 +126,7 @@ int main(int argc, char **argv) {
         if (n <= 0) for (;;) pause();
         int fd = open("$TYPED", O_WRONLY | O_APPEND | O_CREAT, 0644);
         if (fd >= 0) { write(fd, b, n); close(fd); }
-        if (drawn) {
+        {
             for (ssize_t i = 0; i < n; i++) if (b[i] >= 0x20 && b[i] < 0x7f) putchar(b[i]);
             fflush(stdout);
         }
