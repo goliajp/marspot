@@ -2,7 +2,11 @@
 //! socket and the liveness handshake.
 
 use super::*;
+use marspot::latency_trace::{self as trace, Stage};
+use marspot::shell_proto::encode_frame_shown;
+use std::cell::RefCell;
 use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
 /// Everything tied to one live core process: its child handle, the
 /// control socket (both directions), and the liveness-handshake
@@ -52,8 +56,9 @@ pub(super) struct CoreConn {
     /// A write to the control socket made no progress for
     /// `CONTROL_WRITE_TIMEOUT`: the core stopped reading and the frame
     /// may have gone out in part, so nothing more is sent to it and the
-    /// supervisor takes it for hung.
-    pub(super) stalled: AtomicBool,
+    /// supervisor takes it for hung.  Shared with the frame layer,
+    /// which writes its reports on a clone of the same socket.
+    pub(super) stalled: Arc<AtomicBool>,
 }
 
 /// How long a write to a core's control socket may make no progress.
@@ -78,30 +83,79 @@ pub(super) fn bound_writes(stream: &UnixStream) -> std::io::Result<()> {
     stream.set_write_timeout(Some(CONTROL_WRITE_TIMEOUT))
 }
 
+/// Write one frame to a core unless it has stalled; `Ok(false)` when it
+/// had.  A write that ran into `CONTROL_WRITE_TIMEOUT` may have put part
+/// of the frame out, after which no frame can be read right, so it marks
+/// the core stalled for every writer sharing `stalled`.
+pub(super) fn write_unless_stalled(
+    stream: &mut UnixStream,
+    stalled: &AtomicBool,
+    msg_type: MsgType,
+    payload: &[u8],
+) -> std::io::Result<bool> {
+    if stalled.load(Ordering::Relaxed) {
+        return Ok(false);
+    }
+    match marspot::shell_proto::write_frame(stream, msg_type, payload) {
+        Ok(_) => Ok(true),
+        Err(e) => {
+            use std::io::ErrorKind::{TimedOut, WouldBlock, WriteZero};
+            if matches!(e.kind(), WouldBlock | TimedOut | WriteZero) {
+                stalled.store(true, Ordering::Relaxed);
+            }
+            Err(e)
+        }
+    }
+}
+
+thread_local! {
+    /// The active core's socket, for the reports the frame layer's
+    /// display links send, with the stall mark it shares with that
+    /// core's `CoreConn`.  Written only on the main thread, like every
+    /// other frame to the core.
+    static CORE: RefCell<Option<(UnixStream, Arc<AtomicBool>)>> = const { RefCell::new(None) };
+}
+
+/// Reports go to this core from now on; `None` when there is none.
+pub(super) fn set_core(core: Option<(UnixStream, Arc<AtomicBool>)>) {
+    CORE.with(|c| *c.borrow_mut() = core);
+}
+
+/// Tell the core `surface_id` has left window `window_id`'s screen.  A
+/// core that stopped reading holds this at most once: the timed-out
+/// write marks it stalled and nothing more goes to it.
+pub(super) fn report_shown(window_id: u32, surface_id: u32) {
+    CORE.with(|c| {
+        if let Some((stream, stalled)) = c.borrow_mut().as_mut() {
+            let payload = encode_frame_shown(window_id, surface_id);
+            // a core that is gone is the supervisor's to find
+            if let Ok(true) = write_unless_stalled(stream, stalled, MsgType::FrameShown, &payload) {
+                trace::mark(Stage::ShownSent, 0);
+            }
+        }
+    });
+}
+
 impl CoreConn {
     /// Write a frame to this core.  Logs and drops on EPIPE; a core
     /// dying mid-session is the supervisor's problem, not this path's.
     /// True when the frame was written.
     pub(super) fn send(&self, msg_type: MsgType, payload: &[u8]) -> bool {
-        if self.is_stalled() {
-            return false;
-        }
         let mut stream = match self.control_tx.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(), // poisoned: still try
         };
-        if let Err(e) = marspot::shell_proto::write_frame(&mut *stream, msg_type, payload) {
-            if e.kind() == std::io::ErrorKind::WouldBlock {
-                self.stalled.store(true, Ordering::Relaxed);
+        match write_unless_stalled(&mut stream, &self.stalled, msg_type, payload) {
+            Ok(written) => written,
+            Err(e) => {
+                lx_warn!(
+                    "shell.control_frame_write_failed",
+                    &format!("{e}"),
+                    msg_type = format!("{:?}", msg_type)
+                );
+                false
             }
-            lx_warn!(
-                "shell.control_frame_write_failed",
-                &format!("{e}"),
-                msg_type = format!("{:?}", msg_type)
-            );
-            return false;
         }
-        true
     }
 
     pub(super) fn is_stalled(&self) -> bool {

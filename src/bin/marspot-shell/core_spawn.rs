@@ -30,7 +30,7 @@ impl ShellApp {
                 pid = pid
             );
             conn.shutdown(why);
-            frame_layer::set_core(None);
+            core_conn::set_core(None);
         } _ => {
             // No-op path is still worth logging — it tells us a
             // shutdown was requested when no core was live (race
@@ -230,7 +230,8 @@ impl ShellApp {
                 if let Err(e) = core_conn::bound_writes(&stream) {
                     lx_warn!("shell.control_stream.no_write_timeout", &format!("{e}"));
                 }
-                frame_layer::set_core(stream.try_clone().ok());
+                let stalled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                core_conn::set_core(stream.try_clone().ok().map(|s| (s, std::sync::Arc::clone(&stalled))));
                 let reader_stream = match stream.try_clone() {
                     Ok(s) => s,
                     Err(e) => {
@@ -268,7 +269,7 @@ impl ShellApp {
                     next_ping_at: now + PING_INTERVAL,
                     last_ping_nonce: 0,
                     last_pong_at: now, // freebie until first ping
-                    stalled: Default::default(),
+                    stalled,
                 };
 
                 // Send HELLO on this core's own socket so it can echo

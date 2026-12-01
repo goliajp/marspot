@@ -90,3 +90,58 @@ fn a_live_core_gets_its_last_ping_and_the_wait_for_the_pong() {
     let (_, retire) = marspot::shell_proto::decode_any_ping(&frame.payload).unwrap();
     assert!(retire, "the last ping asks the core to write down what it keeps");
 }
+
+/// Fill the socket's buffer without waiting, so the next write of any
+/// size waits for the far end to read.
+fn fill(ours: &UnixStream) {
+    ours.set_nonblocking(true).unwrap();
+    let mut w = ours;
+    let mut chunk = 64 * 1024;
+    while chunk > 0 {
+        match std::io::Write::write(&mut w, &vec![0u8; chunk]) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => chunk /= 2,
+            Err(e) => panic!("filling the socket: {e}"),
+        }
+    }
+    ours.set_nonblocking(false).unwrap();
+}
+
+/// The conn and the frame layer write on clones of one socket: whichever
+/// meets the stopped reader first waits out one timeout, and from then
+/// on neither writes, so the main thread is held once in all.
+fn both_writers_stop_after_one_timeout(frame_layer_first: bool) {
+    let (conn, _theirs, _inbox) = conn_to_silent_core();
+    let ours = conn.control_tx.lock().unwrap().try_clone().unwrap();
+    fill(&ours);
+    set_core(Some((ours, Arc::clone(&conn.stalled))));
+    let t = Instant::now();
+    for i in 0..20 {
+        if frame_layer_first {
+            report_shown(1, i);
+            assert!(!conn.send(MsgType::Ping, &marspot::shell_proto::encode_ping(i)));
+        } else {
+            assert!(!conn.send(MsgType::Ping, &marspot::shell_proto::encode_ping(i)));
+            report_shown(1, i);
+        }
+        assert!(conn.is_stalled(), "round {i}: a timed-out write left the core unmarked");
+    }
+    let held = t.elapsed();
+    set_core(None);
+    assert!(held >= CONTROL_WRITE_TIMEOUT, "nothing waited: the socket was not full ({held:?})");
+    assert!(
+        held < CONTROL_WRITE_TIMEOUT + Duration::from_millis(150),
+        "the main thread was held {held:?}, more than one write timeout"
+    );
+    conn.shutdown(Retire::Hung);
+}
+
+#[test]
+fn a_frame_layer_report_that_times_out_stops_the_conn_too() {
+    both_writers_stop_after_one_timeout(true);
+}
+
+#[test]
+fn a_conn_send_that_times_out_stops_the_frame_layer_reports_too() {
+    both_writers_stop_after_one_timeout(false);
+}

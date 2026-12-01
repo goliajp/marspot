@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1141"  # the last ping before a kill is marked, so only it asks the core to write down what it keeps
+shell   = "0.7.1142"  # frame-shown reports and control frames share one stall mark, so a core that stopped reading holds the main thread once
 core    = "0.12.880"  # ordinary pings touch no file; the one before a retire is answered after the writer thread wrote
 session = "0.11.521"  # marspot-term reads a ping marked as the one before a retire (not used by session)
