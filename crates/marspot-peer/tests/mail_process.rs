@@ -43,7 +43,7 @@ impl Fixture {
     fn start(&mut self, hello_ms: u64) {
         let child = Command::new(env!("CARGO_BIN_EXE_marspot-peer"))
             .args(["mail", self.dir.to_str().unwrap(), &self.shell_pid().to_string()])
-            .env("MARSPOT_MAIL_HELLO_MS", hello_ms.to_string())
+            .env("MARSPOT_TEST_MAIL_HELLO_MS", hello_ms.to_string())
             .stdin(Stdio::null())
             .spawn()
             .unwrap();
