@@ -149,7 +149,8 @@ mod ty {
     pub const REFUSED: u16 = 21;
 }
 
-// field tags shared by every message; a message uses the ones it needs
+// field tags shared by every message, read whatever the type: a new
+// field takes a number no message uses yet, so an older reader skips it
 const T_A: u64 = 1;
 const T_B: u64 = 2;
 const T_SESSION: u64 = 3;

@@ -29,6 +29,12 @@ pub fn decode(b: &[u8]) -> Result<Option<(Msg, usize)>, DecodeError> {
 }
 
 fn decode_body(t: u16, body: &[u8]) -> Result<Msg, DecodeError> {
+    // a later version's body may reuse these tags for other contents
+    if !(ty::HELLO..=ty::CONVO_READ).contains(&t)
+        && !(ty::PANES_SNAPSHOT..=ty::REFUSED).contains(&t)
+    {
+        return Ok(Msg::Unknown { ty: t });
+    }
     let mut d = Decoded::default();
     for f in Fields::new(body) {
         let (tag, c) = f?;
