@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1195"  # a claude started by hand is held only until it finishes a turn a person started
+shell   = "0.7.1196"  # a login ends only at a user record that is the /login command itself
 core    = "0.12.900"  # account addresses read into a map without a sort copy
 session = "0.11.525"  # settings read sched.value_moves

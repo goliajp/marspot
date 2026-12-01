@@ -39,11 +39,12 @@ impl Flow {
 /// claude's newest `/login` in the tail of its session record.  A
 /// `/login` typed while a turn runs is queued first (a `queue-operation`
 /// record whose content is `/login`); one that has run leaves a user
-/// record naming the command, followed by what it printed.
+/// record naming the command, followed by what it printed.  The same
+/// words inside a tool's output or a reply are not a login.
 pub fn claude_records(tail: &str) -> Option<Flow> {
     let mut flow = Flow::default();
     for line in tail.lines().rev() {
-        if flow.ended.is_none() && line.contains("<command-name>/login</command-name>") {
+        if flow.ended.is_none() && is_login_run(line) {
             flow.ended = top_level_str(line, "timestamp").and_then(unix_of_iso);
         } else if flow.started.is_none() && is_login_queued(line) {
             flow.started = top_level_str(line, "timestamp").and_then(unix_of_iso);
@@ -53,6 +54,16 @@ pub fn claude_records(tail: &str) -> Option<Flow> {
         }
     }
     (flow != Flow::default()).then_some(flow)
+}
+
+/// A user record whose own text is the `/login` command; parsed only
+/// when the words are in the line at all.
+fn is_login_run(line: &str) -> bool {
+    if !line.contains("<command-name>/login</command-name>") || top_level_str(line, "type") != Some("user") {
+        return false;
+    }
+    let Ok(v) = marspot_json::parse(line) else { return false };
+    v.at(&["message", "content"]).and_then(|c| c.str()).is_some_and(|c| c.starts_with("<command-name>/login</command-name>"))
 }
 
 fn is_login_queued(line: &str) -> bool {

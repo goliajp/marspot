@@ -58,6 +58,13 @@ fn no_login_in_the_record_is_none() {
     assert_eq!(claude_records(&rest), None);
     let typed = r#"{"type":"user","message":{"role":"user","content":"type /login when it asks"},"timestamp":"2026-01-10T09:00:00Z"}"#;
     assert_eq!(claude_records(typed), None);
+    // a tool that read a session record, and a reply quoting the command
+    let tool = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"<command-name>/login</command-name>\n<command-args></command-args>"}]},"timestamp":"2026-01-10T09:00:00Z"}"#;
+    assert_eq!(claude_records(tool), None);
+    let quoted = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"{\"type\":\"user\",\"message\":{\"content\":\"<command-name>/login</command-name>\"}}"}]},"timestamp":"2026-01-10T09:00:00Z"}"#;
+    assert_eq!(claude_records(quoted), None);
+    let said = r#"{"type":"assistant","message":{"role":"assistant","content":"<command-name>/login</command-name> ends a login"},"timestamp":"2026-01-10T09:00:00Z"}"#;
+    assert_eq!(claude_records(said), None);
     let other = r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-01-10T09:00:00Z","content":"/logout"}"#;
     assert_eq!(claude_records(other), None);
 }
