@@ -43,7 +43,7 @@ use marspot::session_registry::{
     self, allocate_next_session_id, list_session_entries,
 };
 use marspot::shell_proto::{
-    decode_selection_text, encode_hello_ack, encode_pong, Frame, MsgType, DEFAULT_CONTROL_FD, ENV_CONTROL_FD, ENV_SURFACE_HEIGHT,
+    decode_selection_text, encode_hello_ack, Frame, MsgType, DEFAULT_CONTROL_FD, ENV_CONTROL_FD, ENV_SURFACE_HEIGHT,
     ENV_SURFACE_ID, ENV_SURFACE_ID_BACK, ENV_SURFACE_SCALE, ENV_SURFACE_WIDTH, PROTO_VERSION,
 };
 use marspot::{lx_debug, lx_debug_sampled, lx_error, lx_event, lx_info, lx_warn};
@@ -1318,171 +1318,11 @@ mod window_state_tests {
         assert_eq!(w.pending_grid_cols, 4);
         assert_eq!(w.pending_grid_rows, 2);
     }
-
-    /// Fake a registry entry for `sid` whose `shell_child_pid` is `pid`,
-    /// which is all `resolve_pane_cwd` reads out of it.
-    fn write_entry_with_child_pid(sandbox: &StateSandbox, sid: u64, pid: i32) {
-        assert_sandboxed(sandbox);
-        let dir = marspot_term::session_registry::session_dir(sid);
-        std::fs::create_dir_all(&dir).expect("session dir");
-        std::fs::write(
-            dir.join("entry.toml"),
-            format!("id = {sid}\nshell_child_pid = {pid}\n"),
-        )
-        .expect("entry.toml");
-    }
-
-    fn cwd_string() -> String {
-        std::env::current_dir()
-            .expect("cwd")
-            .to_string_lossy()
-            .into_owned()
-    }
-
-    /// First resolve reports a change (nothing was cached); the second
-    /// one must report *none*.  The sweep turns that bool into
-    /// `needs_render`, so a `true` on an unchanged cwd would mean a
-    /// frame per second forever with the user's hands off the keyboard.
-    #[test]
-    fn resolving_an_unchanged_cwd_reports_no_change() {
-        let sandbox = sandbox_state_dir();
-        let sid = 7701;
-        write_entry_with_child_pid(&sandbox, sid, std::process::id() as i32);
-        let mut app = app_with(&sandbox, vec![win(1, vec![Pane::new_vacant(sid, 80, 24)])]);
-
-        assert!(app.resolve_pane_cwd(sid), "first resolve = new value");
-        assert_eq!(app.pane_cwds.get(&sid), Some(&cwd_string()));
-        assert_eq!(
-            app.shell_child_pids.get(&sid).copied(),
-            Some(std::process::id() as i32),
-            "resolved pid gets cached so the sweep skips entry.toml"
-        );
-        assert!(!app.resolve_pane_cwd(sid), "unchanged cwd = no repaint owed");
-    }
-
-    /// A pid that no longer resolves must not blank the cached cwd (an
-    /// L3 mid-execv briefly has no child), and must be dropped from the
-    /// cache so the next attempt re-reads entry.toml.
-    #[test]
-    fn a_dead_cached_pid_is_dropped_and_the_entry_reread() {
-        let sandbox = sandbox_state_dir();
-        let sid = 7702;
-        write_entry_with_child_pid(&sandbox, sid, std::process::id() as i32);
-        let mut app = app_with(&sandbox, vec![win(1, vec![Pane::new_vacant(sid, 80, 24)])]);
-        app.pane_cwds.insert(sid, "/somewhere/known".into());
-        // Above any plausible pid: proc_pidinfo says "no such process".
-        app.shell_child_pids.insert(sid, i32::MAX);
-
-        assert!(
-            app.resolve_pane_cwd(sid),
-            "falls back to entry.toml and lands on the live cwd"
-        );
-        assert_eq!(app.pane_cwds.get(&sid), Some(&cwd_string()));
-        assert_eq!(
-            app.shell_child_pids.get(&sid).copied(),
-            Some(std::process::id() as i32)
-        );
-
-        // Now make the entry unreadable too: the last known cwd has to
-        // survive rather than degrade into an empty title.
-        let _ = std::fs::remove_file(
-            marspot_term::session_registry::session_dir(sid).join("entry.toml"),
-        );
-        app.shell_child_pids.insert(sid, i32::MAX);
-        assert!(!app.resolve_pane_cwd(sid), "unresolvable = no change");
-        assert_eq!(
-            app.pane_cwds.get(&sid),
-            Some(&cwd_string()),
-            "an unresolvable pane keeps its last known cwd"
-        );
-        assert!(
-            !app.shell_child_pids.contains_key(&sid),
-            "a pid that stopped resolving must not stay cached"
-        );
-    }
-
-    /// The sweep repaints a window only when one of its panes actually
-    /// moved, and does nothing at all inside `CWD_SWEEP_INTERVAL`.
-    #[test]
-    fn sweep_repaints_only_on_a_real_move_and_respects_its_interval() {
-        let sandbox = sandbox_state_dir();
-        let sid = 7703;
-        write_entry_with_child_pid(&sandbox, sid, std::process::id() as i32);
-        let mut app = app_with(&sandbox, vec![win(1, vec![Pane::new_vacant(sid, 80, 24)])]);
-
-        app.sweep_pane_cwds();
-        assert_eq!(app.pane_cwds.get(&sid), Some(&cwd_string()));
-        assert!(app.windows[0].needs_render, "first fill owes a frame");
-
-        // Steady state: nothing moved, so nothing repaints.
-        app.windows[0].needs_render = false;
-        app.last_cwd_sweep = Instant::now() - CWD_SWEEP_INTERVAL;
-        app.sweep_pane_cwds();
-        assert!(
-            !app.windows[0].needs_render,
-            "an unchanged sweep must not wake the renderer"
-        );
-
-        // A pane that moved: the sweep notices and owes a frame.
-        app.pane_cwds.insert(sid, "/moved/away".into());
-        app.last_cwd_sweep = Instant::now() - CWD_SWEEP_INTERVAL;
-        app.sweep_pane_cwds();
-        assert_eq!(app.pane_cwds.get(&sid), Some(&cwd_string()));
-        assert!(app.windows[0].needs_render, "a moved cwd owes a frame");
-
-        // Same move again, but the interval has not elapsed: the sweep
-        // is a no-op, poisoned value and all.
-        app.windows[0].needs_render = false;
-        app.pane_cwds.insert(sid, "/moved/away".into());
-        app.sweep_pane_cwds();
-        assert_eq!(
-            app.pane_cwds.get(&sid).map(String::as_str),
-            Some("/moved/away"),
-            "sweep inside the interval must not issue syscalls"
-        );
-        assert!(!app.windows[0].needs_render);
-    }
-
-    /// The save rate limit may delay a persist, never drop one.  Pinned
-    /// because dropping it is not hypothetical: the first live install
-    /// of this sweep wrote `last_cwd = ""` for the second window's two
-    /// panes and then never corrected it — their cwds were filled one
-    /// sweep after boot, inside the gap that had just been consumed by
-    /// the boot save, and no later sweep had anything new to report.
-    #[test]
-    fn a_move_inside_the_save_gap_is_deferred_not_dropped() {
-        let sandbox = sandbox_state_dir();
-        let sid = 7704;
-        write_entry_with_child_pid(&sandbox, sid, std::process::id() as i32);
-        let mut app = app_with(&sandbox, vec![win(1, vec![Pane::new_vacant(sid, 80, 24)])]);
-        // Something else just saved (boot, spawn, focus change).
-        app.last_cwd_save = Instant::now();
-
-        app.sweep_pane_cwds();
-        assert_eq!(app.pane_cwds.get(&sid), Some(&cwd_string()));
-        assert!(
-            app.cwd_save_pending,
-            "the fill still owes a persist once the gap elapses"
-        );
-
-        // Later sweeps find nothing new; the debt must survive them.
-        app.last_cwd_sweep = Instant::now() - CWD_SWEEP_INTERVAL;
-        app.sweep_pane_cwds();
-        assert!(app.cwd_save_pending, "an idle sweep must not clear the debt");
-
-        app.last_cwd_sweep = Instant::now() - CWD_SWEEP_INTERVAL;
-        app.last_cwd_save = Instant::now() - CWD_SAVE_MIN_GAP;
-        app.sweep_pane_cwds();
-        assert!(!app.cwd_save_pending, "gap elapsed → debt settled");
-        let saved = marspot::state::read().expect("state written");
-        assert_eq!(
-            saved.windows[0].panes[0].last_cwd,
-            cwd_string(),
-            "the deferred save persists the cwd it was holding"
-        );
-    }
 }
 
+#[cfg(test)]
+#[path = "marspot-core/pane_cwd_tests.rs"]
+mod pane_cwd_tests;
 #[cfg(test)]
 #[path = "marspot-core/boot_assembly_tests.rs"]
 mod boot_assembly_tests;
@@ -1612,8 +1452,8 @@ enum CoreEvent {
     /// (window, surface): that surface is on the window and the one
     /// before it has left the screen.
     FrameShown(u32, u32),
-    /// Shell sent a liveness probe.  We echo the nonce back via PONG.
-    Ping(u32),
+    /// Shell sent a liveness probe (true: the one before a retire), echoed back via PONG.
+    Ping(u32, bool),
     /// The shell drew a toolbar icon this core asked for:
     /// `(symbol, point_px, side, mask)`.
     IconMask(u16, u16, u16, Vec<u8>),
@@ -2134,6 +1974,8 @@ macro_rules! win {
     };
 }
 
+#[path = "marspot-core/heartbeat.rs"]
+mod heartbeat;
 #[path = "marspot-core/web_panes.rs"]
 mod web_panes;
 #[path = "marspot-core/frames.rs"]
@@ -2311,12 +2153,11 @@ struct CoreApp {
     /// by `resolve_pane_cwd`, which the sweep drives — the render path
     /// is a pure reader and never issues a syscall.
     pane_cwds: std::collections::HashMap<u64, String>,
-    /// `entry.toml`'s `shell_child_pid` per session, cached so the
-    /// once-per-second sweep costs one `proc_pidinfo` per pane instead
-    /// of also re-opening + re-parsing the registry entry.  Dropped for
-    /// a session as soon as its pid stops resolving (L3 execv, shell
-    /// restart), which makes the next sweep re-read the entry.
-    shell_child_pids: std::collections::HashMap<u64, i32>,
+    /// `entry.toml`'s `(shell_child_pid, pid)` per session, cached so
+    /// the sweep does not re-read the registry entry each time.  Dropped
+    /// as soon as the shell stops resolving as that L3's child, which
+    /// makes the next sweep re-read the entry.
+    shell_child_pids: std::collections::HashMap<u64, (i32, i32)>,
     /// Frames queued by event handlers (mouse_down etc.) to be
     /// written to the control socket by the main loop.  Avoids
     /// reaching the writer from inside the trait callbacks where
@@ -2966,6 +2807,7 @@ fn main() {
         // their own windows.  Unset in the installed app.
         app.dev_drive_drag();
         app.dev_drive_panels();
+        app.open_resumed_web_panes();
         app.pane_control_tick();
         app.notices_tick();
         for wi in 0..app.windows.len() {
@@ -3243,9 +3085,7 @@ fn main() {
                     to_ack.push((MsgType::HelloAck, encode_hello_ack(v.min(PROTO_VERSION))));
                     app.pane_control.caps_after_hello();
                 }
-                CoreEvent::Ping(nonce) => {
-                    to_ack.push((MsgType::Pong, encode_pong(nonce)));
-                }
+                CoreEvent::Ping(nonce, retire) => web_panes::ping(&app.event_tx, nonce, retire, to_ack),
                 CoreEvent::FramePace => {
                     frames::pace();
                     to_ack.push((MsgType::FramePaceAck, Vec::new()));
@@ -3506,38 +3346,7 @@ fn main() {
             );
         }
 
-        frame += 1;
-        if frame.is_multiple_of(300) {
-            let t = start.elapsed().as_secs_f64();
-            // The focused pane of the key window — indexing blindly
-            // would panic on a window that is mid-restore and holds no
-            // panes yet.
-            let kw = app.key_window;
-            let (state, cols, rows) = match win!(app, kw).try_focused_pane() {
-                Some(p) => (
-                    match p.session().state() {
-                        SessionState::Active => "active",
-                        SessionState::Idle => "idle",
-                        SessionState::Exited => "exited",
-                    },
-                    p.session().grid().cols(),
-                    p.session().grid().rows(),
-                ),
-                None => ("none", 0, 0),
-            };
-            lx_debug!(
-                "core.heartbeat",
-                "periodic heartbeat",
-                frame = frame,
-                t_s = format!("{t:.1}"),
-                windows = app.windows.len(),
-                panes = app.total_panes(),
-                key_window = win!(app, kw).window_id,
-                focused = win!(app, kw).focused_idx,
-                state = state,
-                cols = cols,
-                rows = rows
-            );
-        }
+        frame = heartbeat::tick(&app, frame, start);
     }
+    marspot::web_pane::registry::freeze();
 }

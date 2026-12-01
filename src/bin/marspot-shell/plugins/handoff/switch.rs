@@ -209,6 +209,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
         PtyOp::new("handoff.switch")
             .hold_screen(true)
             .badge(format!("→ {}", target_name(to, to_profile)))
+            .card(handoff_card(&leaving, &target_name(to, to_profile)))
             // Read before the agent is taken down. Without this the
             // handoff text pastes onto the end of whatever the person
             // had typed and the two go as one prompt -- their sentence
@@ -253,6 +254,20 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
             // back to the new agent's composer, unsent.
             .step(Step::restore_composer(held)),
     )
+}
+
+/// The card over a pane whose conversation goes to `target` (agent and
+/// account, as the badge names it).
+fn handoff_card(leaving: &Leaving, target: &str) -> pty_op::card::Card {
+    use marspot::shell_proto::{BusyStepKind, BusyVerb, BusyWhy};
+    use pty_op::card::{Card, CardStep};
+    Card::new(BusyVerb::SwitchingAccount)
+        .why(BusyWhy::AccountAsked, "", target)
+        .of(leaving.agent.key(), None, leaving.cwd.as_deref())
+        .step(CardStep::with(BusyStepKind::QuitAgent, leaving.agent.key(), "capture_composer"))
+        .step(CardStep::with(BusyStepKind::StartAgent, target, "start_target"))
+        .step(CardStep::new(BusyStepKind::FirstScreen, "first_frame"))
+        .step(CardStep::new(BusyStepKind::HandTask, "hand_over"))
 }
 
 #[cfg(test)]

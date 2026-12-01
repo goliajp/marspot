@@ -647,6 +647,10 @@ pub enum MsgType {
     /// L1 → L2: a kept pane is marked, or no longer, as its agent not
     /// running; see `pane_look`.
     PaneKept = 155,
+    /// L1 → L2: marspot drives this pane; see `pane_busy`.
+    PaneBusy = 156,
+    /// L1 → L2: marspot no longer drives it; see `pane_busy`.
+    PaneFree = 157,
     // ── error (200..=255) ──
     Error = 200,
 }
@@ -764,6 +768,8 @@ impl MsgType {
             153 => MsgType::PaneUserInput,
             154 => MsgType::PointerShape,
             155 => MsgType::PaneKept,
+            156 => MsgType::PaneBusy,
+            157 => MsgType::PaneFree,
             200 => MsgType::Error,
             _ => return None,
         })
@@ -802,6 +808,10 @@ mod pane_focus;
 pub use pane_focus::*;
 mod pane_look;
 pub use pane_look::*;
+mod pane_session;
+pub use pane_session::*;
+mod pane_busy;
+pub use pane_busy::*;
 mod pointer;
 pub use pointer::{PointerInput, PointerKind, decode_pane_pointer_input, encode_pane_pointer_input};
 
@@ -1649,88 +1659,6 @@ pub fn decode_pane_badge_menu_action(payload: &[u8]) -> io::Result<(u64, u32)> {
     let session_id = u64::from_le_bytes(payload[0..8].try_into().unwrap());
     let tag = u32::from_le_bytes(payload[8..12].try_into().unwrap());
     Ok((session_id, tag))
-}
-
-/// PaneSession capability bits — packed into the u32 carried by
-/// `PaneSessionBegin`.  Each capability gates one host-mediated
-/// behaviour the plugin can ask for.
-pub const PANE_SESSION_CAP_INPUT: u32 = 1 << 0;
-pub const PANE_SESSION_CAP_LOCK_KEYS: u32 = 1 << 1;
-pub const PANE_SESSION_CAP_FREEZE_GRID: u32 = 1 << 2;
-
-pub fn encode_pane_session_begin(session_id: u64, caps: u32) -> Vec<u8> {
-    let mut v = Vec::with_capacity(12);
-    v.extend_from_slice(&session_id.to_le_bytes());
-    v.extend_from_slice(&caps.to_le_bytes());
-    v
-}
-
-pub fn decode_pane_session_begin(payload: &[u8]) -> io::Result<(u64, u32)> {
-    if payload.len() != 12 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "pane_session_begin payload != 12 bytes (got {})",
-                payload.len()
-            ),
-        ));
-    }
-    let sid = u64::from_le_bytes(payload[0..8].try_into().unwrap());
-    let caps = u32::from_le_bytes(payload[8..12].try_into().unwrap());
-    Ok((sid, caps))
-}
-
-pub fn encode_pane_session_end(session_id: u64) -> Vec<u8> {
-    session_id.to_le_bytes().to_vec()
-}
-
-pub fn decode_pane_session_end(payload: &[u8]) -> io::Result<u64> {
-    if payload.len() != 8 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "pane_session_end payload != 8 bytes",
-        ));
-    }
-    Ok(u64::from_le_bytes(payload.try_into().unwrap()))
-}
-
-/// PaneSessionKey payload: `session_id u64 LE` + the existing
-/// WireKeyEvent encoding (variable-length).  Plugin handler decodes
-/// the WireKeyEvent the same way the regular KeyEvent path does.
-pub fn encode_pane_session_key(session_id: u64, ev: &WireKeyEvent) -> Vec<u8> {
-    // Pane sessions are addressed by session id, which is window-blind
-    // — the plugin holding the pane does not care which window it is
-    // drawn in — so the embedded key event carries a placeholder id
-    // that the decoder drops.
-    let mut v = session_id.to_le_bytes().to_vec();
-    encode_key_event(ev, FIRST_WINDOW_ID, &mut v);
-    v
-}
-
-pub fn decode_pane_session_key(payload: &[u8]) -> io::Result<(u64, WireKeyEvent)> {
-    if payload.len() < 8 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "pane_session_key payload < 8 bytes",
-        ));
-    }
-    let sid = u64::from_le_bytes(payload[0..8].try_into().unwrap());
-    let (ev, _window_id) = decode_key_event(&payload[8..])?;
-    Ok((sid, ev))
-}
-
-pub fn encode_pane_session_user_escape(session_id: u64) -> Vec<u8> {
-    session_id.to_le_bytes().to_vec()
-}
-
-pub fn decode_pane_session_user_escape(payload: &[u8]) -> io::Result<u64> {
-    if payload.len() != 8 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "pane_session_user_escape payload != 8 bytes",
-        ));
-    }
-    Ok(u64::from_le_bytes(payload.try_into().unwrap()))
 }
 
 /// GetSelectionText payload: `anchor(col u16, abs u32), focus(col u16,

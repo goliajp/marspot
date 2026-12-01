@@ -365,8 +365,12 @@ fn paint_overlays(
             }
             if let Some(n) = view.notice {
                 let mut painter = overlay_painter!();
-                let params = PaneNoticeParams { text: n.text, hover: n.hover, inner_x, inner_y, grid_cols, grid_rows };
-                paint_pane_notice(&mut painter, params);
+                if n.centred {
+                    crate::ui::components::pane_busy::paint_pane_busy(&mut painter, n.text, (inner_x, inner_y), (grid_cols, grid_rows));
+                } else {
+                    let params = PaneNoticeParams { text: n.text, hover: n.hover, inner_x, inner_y, grid_cols, grid_rows };
+                    paint_pane_notice(&mut painter, params);
+                }
             }
         }
     }

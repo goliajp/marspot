@@ -15,9 +15,12 @@ pub mod input;
 mod link;
 mod link_input;
 mod note;
+mod resume;
 mod lists;
 mod scroll;
+pub mod registry;
 mod task;
+mod task_life;
 mod view;
 
 use std::os::fd::OwnedFd;
@@ -42,12 +45,9 @@ pub enum Note {
     /// Which side, our range, and how the ranges failed to meet
     Unspoken(&'static str, Range, Unspoken),
     Failed(String),
-}
-
-impl std::fmt::Display for Note {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{self:?}")
-    }
+    /// The page was lost and is being opened again, and why; the last
+    /// picture stays under this
+    Lost(String),
 }
 
 /// A picture to draw: the texture and its size in device pixels.
@@ -164,6 +164,9 @@ pub struct WebPane {
     stray_copies: u64,
     /// A press with Command held lets one link open in a pane of its own
     open_allowed: bool,
+    /// A page the host kept for this pane across a core's restart, and
+    /// where it was scrolled to, until the pane is opened
+    resume: Option<(u32, (u32, u32))>,
 }
 
 impl WebPane {
@@ -190,6 +193,7 @@ impl WebPane {
             awaiting_copy: None,
             stray_copies: 0,
             open_allowed: false,
+            resume: None,
         };
         p.paint();
         p
@@ -212,6 +216,10 @@ impl WebPane {
         if self.wake.is_some() {
             return;
         }
+        let (claim, restore) = match self.resume.take() {
+            Some((page, scroll)) => ((page != 0).then_some(page), scroll),
+            None => (None, (0, 0)),
+        };
         let Some((css, px)) = frames::page_size(o.px.0, o.px.1, o.scale) else {
             return self.say(Note::Failed(format!("the pane is too small: {:?}", o.px)));
         };
@@ -219,7 +227,7 @@ impl WebPane {
             return self.say(Note::Failed("no wake pipe".into()));
         };
         self.px = Some((o.px, o.scale));
-        let open = task::Open { socket, session: self.id, url: o.url, css, px, scale: o.scale };
+        let open = task::Open { socket, session: self.id, url: o.url, css, px, scale: o.scale, claim, restore };
         let arrival = hub::Arrival { open, shared: self.shared.clone(), wake: read };
         match hub::add(arrival, &device) {
             Ok(()) => self.wake = Some(write),

@@ -39,6 +39,7 @@ impl CoreApp {
             && self.shown_pane(wi, idx)
                 .map(|p| p.session().l3_mouse_motion_wanted(held))
                 .unwrap_or(false)
+            && !self.busy_drops_slot(wi, idx)
         {
             let (c1, r1) = (col as u32 + 1, row as u32 + 1);
             if self.mouse_report_last_cell != Some((wi, idx, c1, r1)) {

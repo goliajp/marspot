@@ -245,6 +245,28 @@ fn text(m: Msg) -> &'static str {
         Msg::CreditsHold => "Hold",
         Msg::CreditsLast => "Last resort",
         Msg::CreditsFree => "Unlimited",
+        Msg::BusyWorking => "Working…",
+        Msg::BusyRestoring => "Restoring…",
+        Msg::BusySwitchingAccount => "Switching account…",
+        Msg::BusyRefreshingCodex => "Refreshing Codex…",
+        Msg::BusyReopeningKept => "Reopening kept pane…",
+        Msg::BusyStartingHelper => "Starting helper…",
+        Msg::BusyQuittingCodex => "Quitting Codex…",
+        Msg::BusyResuming => "Resuming…",
+        Msg::WhyMachineRestarted => "after the machine restarted",
+        Msg::WhyKeptGone => "kept pane was gone",
+        Msg::WhyIdle => "resting long enough to be put away",
+        Msg::StepApplyLaunchArgs => "apply launch args",
+        Msg::StepNoticeSent => "notice sent",
+        Msg::StepWaitIdle => "wait until it is idle",
+        Msg::StepFirstScreen => "wait for its first screen",
+        Msg::StepHandTask => "hand over the task",
+        Msg::BusyInputLocked => "input to this pane is off until this finishes",
+        Msg::BusyInputUnlocked => "input unlocked",
+        Msg::BusyEndTimedOut => "timed out",
+        Msg::BusyEndCancelled => "stopped",
+        Msg::BusyEndOverBound => "took longer than its limit",
+        Msg::BusyEndFailed => "failed",
     }
 }
 
@@ -286,17 +308,26 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
         Arg::WebPageRow(url) => write!(out, "Web page {url}"),
         Arg::WebOpenRow(url) => write!(out, "Open web page {url}"),
         Arg::WebPasteCut(mb) => write!(out, "Only the first {mb} MB of the clipboard went into the page"),
-        Arg::WebVersion { side, theirs: Some((a, b)), ours: (c, d) } => {
-            write!(out, "madcawl {side} speaks versions {a}–{b}; marspot speaks {c}–{d}")
-        }
-        Arg::WebVersion { side, theirs: None, ours: (c, d) } => {
-            write!(out, "madcawl {side} is older than versions {c}–{d}, which marspot speaks")
-        }
+        Arg::WebVersion { side, theirs: Some((a, b)), ours: (c, d) } => write!(out, "madcawl {side} speaks versions {a}–{b}; marspot speaks {c}–{d}"),
+        Arg::WebVersion { side, theirs: None, ours: (c, d) } => write!(out, "madcawl {side} is older than versions {c}–{d}, which marspot speaks"),
         Arg::WebFailed(why) => write!(out, "the page cannot be shown: {why}"),
+        Arg::WebLost(why) => write!(out, "the page stopped ({why}); opening it again…"),
         Arg::InstallAsk { cli, place, megabytes } => write!(
             out,
             "Install {cli} into {place}? It is downloaded from its vendor and takes about {megabytes} MB. \
              Ctrl-Option-Y installs it, Ctrl-Option-N never installs or updates it; other keys go to the pane"
         ),
+        Arg::BusyElapsed(s) => if s < 60 { write!(out, "{s}s") } else { write!(out, "{}m {:02}s", s / 60, s % 60) },
+        Arg::WhyAccountOut { from, to } => write!(out, "{from} ran out → {to}"),
+        Arg::WhyAccountMoved { from, to } => write!(out, "the account allocation moved it: {from} → {to}"),
+        Arg::WhyAccountAsked(to) => write!(out, "asked to move to {to}"),
+        Arg::WhyCodexUpdate { from, to } => write!(out, "Codex update {from} → {to}"),
+        Arg::WhyHelperAsked(by) => write!(out, "asked for by {by}"),
+        Arg::StepStartShell(dir) => write!(out, "start shell in {dir}"),
+        Arg::StepResume(id) => write!(out, "resume conversation {id}…"),
+        Arg::StepQuit(agent) => write!(out, "quit {agent}"),
+        Arg::StepStartOn(account) => write!(out, "start on {account}"),
+        Arg::StepStartAgent(agent) => write!(out, "start {agent}"),
+        Arg::BusyFailedAt { step, why } => write!(out, "failed at “{step}”: {why}"),
     }
 }

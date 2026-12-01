@@ -139,6 +139,7 @@ impl super::CoreApp {
         wait = sooner(wait, self.pane_control.wait());
         wait = sooner(wait, self.strips_wait(now));
         wait = sooner(wait, self.notices.wait(now));
+        wait = sooner(wait, self.busy_wait());
         // the dev seams act on a clock of their own; none is set in the
         // installed app
         if self.dev_close_panes > 0 {
@@ -185,7 +186,13 @@ mod tests {
         let sid = 7801;
         let dir = marspot_term::session_registry::session_dir(sid);
         std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("entry.toml"), format!("id = {sid}\nshell_child_pid = {}\n", std::process::id())).unwrap();
+        // the directory is read only from a shell whose parent is the entry's session
+        let entry = format!(
+            "id = {sid}\npid = {}\nsocket = \"s\"\ncols = 80\nrows = 24\ntitle = \"\"\ncwd = \"\"\nproto_version = 2\ncreated_at_unix = 0\nshell_child_pid = {}\n",
+            std::os::unix::process::parent_id(),
+            std::process::id()
+        );
+        std::fs::write(dir.join("entry.toml"), entry).unwrap();
         let mut app = app_with(&sandbox, vec![win(1, vec![Pane::new_vacant(sid, 80, 24)])]);
 
         app.sweep_pane_cwds_when_due();

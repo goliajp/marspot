@@ -158,7 +158,7 @@ checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
 [[package]]
 name = "madcawl-compositor"
 version = "0.0.1"
-source = "git+https://github.com/goliajp/madcawl?rev=0f37da4dff4d0fa5c4c73042d22e04badd62ed5e#0f37da4dff4d0fa5c4c73042d22e04badd62ed5e"
+source = "git+https://github.com/goliajp/madcawl?rev=8660a1092ad645a573d17cee15b29246d4444298#8660a1092ad645a573d17cee15b29246d4444298"
 dependencies = [
  "madcawl-wire",
 ]
@@ -166,7 +166,7 @@ dependencies = [
 [[package]]
 name = "madcawl-wire"
 version = "0.0.1"
-source = "git+https://github.com/goliajp/madcawl?rev=0f37da4dff4d0fa5c4c73042d22e04badd62ed5e#0f37da4dff4d0fa5c4c73042d22e04badd62ed5e"
+source = "git+https://github.com/goliajp/madcawl?rev=8660a1092ad645a573d17cee15b29246d4444298#8660a1092ad645a573d17cee15b29246d4444298"
 
 [[package]]
 name = "marspot"

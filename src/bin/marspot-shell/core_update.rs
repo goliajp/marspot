@@ -241,7 +241,7 @@ impl ShellApp {
         // motivated this rewrite — it's harmless here but cleaner to
         // make the ordering explicit).  shutdown_active blocks until
         // the active core process is reaped.
-        self.shutdown_active("retiring active for single-core swap (UPDATE_SWAP)");
+        self.shutdown_active("retiring active for single-core swap (UPDATE_SWAP)", Retire::Live);
         // A fresh core knows nothing about the panes, so the memo of
         // what each pane has already been told has to go with the old
         // one -- see `ShellPluginHost::declared`.
@@ -364,9 +364,9 @@ impl ShellApp {
     /// Kill the running core (best-effort) and re-spawn from
     /// `current/`.  Used both after a clean detected crash and after
     /// a hang.  Honours `auto_restart_disabled`.
-    pub(super) fn restart_core(&mut self, ctx: &MarspotAppCtx) {
+    pub(super) fn restart_core(&mut self, ctx: &MarspotAppCtx, why: Retire) {
         // Tear down whatever's left.
-        self.shutdown_active("supervisor restart_core (crash/hang/respawn)");
+        self.shutdown_active("supervisor restart_core (crash/hang/respawn)", why);
         if self.auto_restart_disabled {
             return;
         }

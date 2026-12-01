@@ -223,12 +223,14 @@ impl CoreApp {
             }
             ContextMenuAction::Paste => {
                 if let Some(txt) = marspot::input::read_clipboard_text()
+                    && !self.busy_drops_focused(wi)
                     && let Some(pane) = self.focused_shown_mut(wi) {
                         pane.session_mut().forward_paste(&txt);
                     }
             }
             ContextMenuAction::ClearScrollback => {
-                if let Some(pane) = self.focused_shown_mut(wi) {
+                if !self.busy_drops_focused(wi)
+                    && let Some(pane) = self.focused_shown_mut(wi) {
                     pane.session_mut().forward_inject_input(b"\x1b[3J");
                 }
             }

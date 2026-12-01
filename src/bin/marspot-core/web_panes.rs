@@ -17,9 +17,26 @@ mod web_dev;
 mod web_entry;
 #[path = "web_input.rs"]
 mod web_input;
+#[path = "web_resume.rs"]
+mod web_resume;
+pub(super) use web_resume::resume;
 
 /// The dev seam opens its pane once per process.
 static DEV_OPENED: AtomicBool = AtomicBool::new(false);
+
+/// Answer the shell's ping.  The one it sends right before it replaces
+/// the core is answered once the web pane record is written down: the
+/// writer thread writes it and then hands the ping back to this loop as
+/// an ordinary one, so this thread never touches the file system.
+pub(super) fn ping(events: &Sender<CoreEvent>, nonce: u32, retire: bool, to_ack: &mut Vec<(MsgType, Vec<u8>)>) {
+    if !retire {
+        return to_ack.push((MsgType::Pong, marspot::shell_proto::encode_pong(nonce)));
+    }
+    let events = events.clone();
+    marspot::web_pane::registry::write_then(Box::new(move || {
+        let _ = events.send(CoreEvent::Ping(nonce, false));
+    }));
+}
 
 /// Where the page of pane `i` goes: where a terminal's text would, below
 /// the title strip and inside the padding the pane's outline is drawn
@@ -38,7 +55,7 @@ impl CoreApp {
     /// the sandbox only (see `web_pane::dev_url`).
     pub(super) fn dev_drive_web_pane(&mut self) {
         let Some(url) = marspot::web_pane::dev_url() else { return };
-        if DEV_OPENED.load(Ordering::Relaxed) || self.windows.is_empty() {
+        if DEV_OPENED.load(Ordering::Relaxed) || web_resume::any_resumed() || self.windows.is_empty() {
             return self.dev_web_script_play();
         }
         let laid_out = !win!(self, 0).panes.is_empty() && !win!(self, 0).layout.cells.is_empty();
@@ -77,19 +94,27 @@ impl CoreApp {
         }
         self.rebuild_layout(wi);
         let idx = win!(self, wi).panes.len() - 1;
+        self.open_web_at(wi, idx);
+        // a core taking over finds the pane in its slot
+        self.save_session_state();
+        true
+    }
+
+    /// Open the web pane at `idx` of window `wi` at the size the layout
+    /// gives it.
+    pub(super) fn open_web_at(&mut self, wi: usize, idx: usize) {
         let Some((_, _, pw, ph)) = page_rect(&win!(self, wi).layout, idx) else {
-            lx_warn!("web_pane.no_cell", "the layout gave the web pane no cell", session = id);
-            return true;
+            return lx_warn!("web_pane.no_cell", "the layout gave the web pane no cell", index = idx);
         };
         let scale = (marspot::layout::density() * 100.0).round() as u32;
         let socket = marspot_term::paths::state_root().join(marspot::web_pane::HOST_SOCKET);
         let device = self.renderer.device().retain();
-        lx_event!("WEB_PANE_OPEN", "opening a web pane", session = id, url = &url, width_px = pw, height_px = ph, scale = scale);
         if let PaneBackend::Web(web) = win!(self, wi).panes[idx].session_mut() {
+            let (id, url) = (web.id(), web.url().to_owned());
+            lx_event!("WEB_PANE_OPEN", "opening a web pane", session = id, url = &url, width_px = pw, height_px = ph, scale = scale);
             web.open(socket, Opening { url, px: (pw, ph), scale }, device);
         }
         win!(self, wi).needs_render = true;
-        true
     }
 
     /// The compositor thread published something for web pane `id`.
@@ -152,3 +177,7 @@ impl CoreApp {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "web_ping_tests.rs"]
+mod ping_tests;

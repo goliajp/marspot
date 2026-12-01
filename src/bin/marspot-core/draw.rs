@@ -157,6 +157,8 @@ impl CoreApp {
             fading |= p.aim_scrim(i == focused, now);
         }
         self.collect_web_images(wi, cell_count);
+        // the card over a pane marspot drives, ahead of any other notice
+        self.busy_cards_refresh(wi, cell_count, &resolved_labels);
         let views: Vec<SessionView> = win!(self, wi)
             .panes
             .iter()
@@ -207,10 +209,14 @@ impl CoreApp {
                 }
                 v.strip = self.strips.view(host.shelld_session_id());
                 let id = win!(self, wi).window_id;
-                v.notice = self.notices.over(id, p.shelld_session_id(), i == focused).map(|text| marspot::render::NoticeView {
-                    text,
-                    hover: self.notices.hover_over(id, p.shelld_session_id()),
-                });
+                v.notice = match p.shelld_session_id().and_then(|sid| self.notices.busy.card(sid)) {
+                    Some(text) => Some(marspot::render::NoticeView { text, hover: None, centred: true }),
+                    None => self.notices.over(id, p.shelld_session_id(), i == focused).map(|text| marspot::render::NoticeView {
+                        text,
+                        hover: self.notices.hover_over(id, p.shelld_session_id()),
+                        centred: false,
+                    }),
+                };
                 v.selection = win!(self, wi)
                     .selection
                     .as_ref()

@@ -40,8 +40,10 @@ impl L3Conn {
             pointer_gated: false,
             bracketed_paste: false,
             last_seq: 0,
-            req_cols: cols,
-            req_rows: rows,
+            // the frame's dims say nothing of the PTY's: say the pane's
+            // size on the first layout, whatever the frame shows
+            req_cols: 0,
+            req_rows: 0,
             req_view_offset: Some(0),
             view_seq: 0,
             view_sync: Default::default(),

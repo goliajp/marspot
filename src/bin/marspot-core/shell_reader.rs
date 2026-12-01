@@ -3,7 +3,7 @@
 
 use super::*;
 use marspot::shell_proto::{
-    decode_file_drop, decode_focus, decode_hello, decode_key_event, decode_mouse, decode_ping,
+    decode_file_drop, decode_focus, decode_hello, decode_key_event, decode_mouse, decode_any_ping,
     decode_preedit, decode_resize, decode_scroll, decode_surface_attach,
     decode_surface_attach_window, decode_window_chrome, decode_window_closed,
     decode_window_focus, mods_to_struct, wire_to_event, FrameReader,
@@ -116,7 +116,7 @@ pub(super) fn decode_frame(t: MsgType, payload: &[u8]) -> Option<CoreEvent> {
         MsgType::FrameShown => marspot::shell_proto::decode_frame_shown(payload)
             .ok()
             .map(|(window, surface)| CoreEvent::FrameShown(window, surface)),
-        MsgType::Ping => decode_ping(payload).ok().map(CoreEvent::Ping),
+        MsgType::Ping => decode_any_ping(payload).ok().map(|(nonce, retire)| CoreEvent::Ping(nonce, retire)),
         MsgType::PaneType
         | MsgType::PaneWatch
         | MsgType::PaneSpawn
@@ -124,7 +124,9 @@ pub(super) fn decode_frame(t: MsgType, payload: &[u8]) -> Option<CoreEvent> {
         | MsgType::PanePlace
         | MsgType::PaneSize
         | MsgType::StripKeys
-        | MsgType::PaneKept => Some(CoreEvent::ShellPaneControl(Frame::new(t, payload.to_vec()))),
+        | MsgType::PaneKept
+        | MsgType::PaneBusy
+        | MsgType::PaneFree => Some(CoreEvent::ShellPaneControl(Frame::new(t, payload.to_vec()))),
         MsgType::Notice => marspot::shell_proto::decode_notice(payload).ok().map(CoreEvent::Notice),
         MsgType::InstallAsk => marspot::shell_proto::decode_install_ask(payload).ok().map(CoreEvent::InstallAsk),
         MsgType::HelperStrip => marspot::shell_proto::decode_helper_strip(payload)

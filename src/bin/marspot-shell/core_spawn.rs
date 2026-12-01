@@ -20,7 +20,7 @@ pub(super) fn send_to(
 }
 
 impl ShellApp {
-    pub(super) fn shutdown_active(&mut self, reason: &'static str) {
+    pub(super) fn shutdown_active(&mut self, reason: &'static str, why: Retire) {
         match self.active.take() { Some(conn) => {
             let pid = conn.child.as_ref().map(|c| c.id()).unwrap_or(0);
             lx_event!(
@@ -29,8 +29,8 @@ impl ShellApp {
                 reason = reason,
                 pid = pid
             );
-            conn.shutdown();
-            frame_layer::set_core(None);
+            conn.shutdown(why);
+            core_conn::set_core(None);
         } _ => {
             // No-op path is still worth logging — it tells us a
             // shutdown was requested when no core was live (race
@@ -226,7 +226,12 @@ impl ShellApp {
                 // Wrap the parent end as a UnixStream we can write
                 // frames to from any callback.
                 let stream = unsafe { UnixStream::from_raw_fd(parent_fd) };
-                frame_layer::set_core(stream.try_clone().ok());
+                // a socket option: it holds for the frame layer's clone too
+                if let Err(e) = core_conn::bound_writes(&stream) {
+                    lx_warn!("shell.control_stream.no_write_timeout", &format!("{e}"));
+                }
+                let stalled = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+                core_conn::set_core(stream.try_clone().ok().map(|s| (s, std::sync::Arc::clone(&stalled))));
                 let reader_stream = match stream.try_clone() {
                     Ok(s) => s,
                     Err(e) => {
@@ -264,6 +269,7 @@ impl ShellApp {
                     next_ping_at: now + PING_INTERVAL,
                     last_ping_nonce: 0,
                     last_pong_at: now, // freebie until first ping
+                    stalled,
                 };
 
                 // Send HELLO on this core's own socket so it can echo

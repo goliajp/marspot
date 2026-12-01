@@ -77,23 +77,27 @@ impl CoreApp {
     /// panes costs N syscalls and zero frames.
     ///
     /// The pid comes from `shell_child_pids`, refilled from entry.toml
-    /// only when it is missing or has stopped resolving.  A pid that
-    /// fails to resolve leaves the last known cwd in place: an L3
-    /// mid-execv has no live child for a moment, and blanking the title
-    /// for that moment would be a worse lie than a slightly old one.
+    /// only when it is missing or has stopped resolving.  A pid counts
+    /// only while it is still the child of the session process that
+    /// recorded it: an entry left by an earlier boot names pids that now
+    /// belong to other processes, and reading their directories put
+    /// panes in `/` on the next cold restore.  A pid that fails leaves
+    /// the last known cwd in place: an L3 mid-execv has no live child
+    /// for a moment, and blanking the title for that moment would be a
+    /// worse lie than a slightly old one.
     pub(super) fn resolve_pane_cwd(&mut self, sid: u64) -> bool {
         Self::note_pane_code(sid);
-        let cached_pid = self.shell_child_pids.get(&sid).copied();
-        let mut path = cached_pid.and_then(marspot_proc::pane_cwd);
+        let cached = self.shell_child_pids.get(&sid).copied();
+        let mut path = cached.and_then(|(shell, l3)| marspot_proc::pane_cwd_under(shell, l3));
         if path.is_none() {
             // Either no pid cached yet, or the cached one is gone
             // (shell replaced, L3 execv'd).  One entry.toml read, then
             // retry — and only cache the pid once it has resolved.
             self.shell_child_pids.remove(&sid);
-            if let Some(pid) = read_shell_child_pid(sid) {
-                path = marspot_proc::pane_cwd(pid);
+            if let Some((shell, l3)) = read_pane_shell(sid) {
+                path = marspot_proc::pane_cwd_under(shell, l3);
                 if path.is_some() {
-                    self.shell_child_pids.insert(sid, pid);
+                    self.shell_child_pids.insert(sid, (shell, l3));
                 }
             }
         }
@@ -259,24 +263,19 @@ impl CoreApp {
     }
 }
 
-/// F3+1 — read `sessions/<sid>/entry.toml`'s `shell_child_pid` field.
-/// Returns None on missing file, parse error, or absent field; the
-/// caller renders the pane's tree as "no root pid" in that case.
-/// Cheap one-shot read (typical entry.toml ~200 bytes); we don't
-/// cache because panel refresh is already throttled to ≥ 2 s.
+/// `sessions/<sid>/entry.toml`'s shell pid and the pid of the session
+/// process that wrote it, as `(shell, l3)`.  None when the entry is
+/// missing or unreadable, or names no shell.
+pub(super) fn read_pane_shell(shelld_session_id: u64) -> Option<(i32, i32)> {
+    let e = marspot_term::session_registry::read_session_entry(shelld_session_id).ok()?;
+    (e.shell_child_pid > 0).then_some((e.shell_child_pid, e.pid))
+}
+
+/// F3+1 — the pane's shell pid, only while it is still the child of
+/// the session process that recorded it (see `read_pane_shell`).
 pub(super) fn read_shell_child_pid(shelld_session_id: u64) -> Option<i32> {
-    let path = marspot_term::session_registry::session_dir(shelld_session_id)
-        .join("entry.toml");
-    let body = std::fs::read_to_string(&path).ok()?;
-    for line in body.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("shell_child_pid") {
-            // tolerate "= 1234" or "=1234"
-            let v = rest.trim_start_matches(|c: char| c == '=' || c.is_whitespace());
-            return v.parse::<i32>().ok();
-        }
-    }
-    None
+    let (shell, l3) = read_pane_shell(shelld_session_id)?;
+    marspot_proc::proc_row(shell).filter(|r| l3 > 1 && r.ppid == l3).map(|_| shell)
 }
 
 #[cfg(test)]

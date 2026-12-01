@@ -9,6 +9,7 @@ use marspot_peer::control::{AgentKind, MAX_SEND_BYTES};
 
 use super::Shared;
 use super::first_screens::First;
+use super::service::begin::free;
 use super::notify::Stop;
 use super::table::Event;
 use super::screen::watch_screen;
@@ -22,6 +23,7 @@ pub(super) fn settle(s: Arc<Shared>, sid: u64, agent: AgentKind, pos: u64) {
     let f = First { epoch: s.epoch(), s, sid, agent };
     spawn(sid, move || {
         if agent == AgentKind::Kimi && !deliver_to_kimi(&f, pos) {
+            free(sid, Some("kimi's task was not handed over"));
             f.s.queue_wait(Job::Stopped { sid, stop: Stop::Exited, by_screen: true });
             return;
         }
@@ -46,6 +48,7 @@ fn spawn(sid: u64, f: impl FnOnce() + Send + 'static) {
 /// already.
 fn follow(f: &First, pos: u64) {
     f.pass(pos);
+    free(f.sid, None);
     if f.s.contained(f.sid) || matches!(f.agent, AgentKind::Codex | AgentKind::Gemini) {
         watch_screen(&f.s, f.sid, f.agent, Some(pos), f.epoch);
     }

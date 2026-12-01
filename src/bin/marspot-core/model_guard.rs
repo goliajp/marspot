@@ -197,6 +197,11 @@ impl CoreApp {
     }
 
     fn confirm_guard(&mut self) {
+        // held before marspot took the pane: the pane is no longer the box it was asked about
+        if self.notices.guard.as_ref().is_some_and(|h| self.busy_locks(h.sid)) {
+            self.drop_guard("pane_locked");
+            return;
+        }
         let Some(held) = self.notices.guard.take() else { return };
         let released = MarspotKeyEvent { state: KeyState::Released, ..held.enter.clone() };
         if let Some(pane) = self.pane_by_sid_mut(held.sid) {
@@ -258,7 +263,7 @@ impl CoreApp {
     /// above the shell's prompt after it exits.  Asked only once a box
     /// is found, so other panes' keys cost no process lookup.
     fn claude_in_front(&self, sid: u64) -> bool {
-        let shell = self.shell_child_pids.get(&sid).copied().or_else(|| read_shell_child_pid(sid));
+        let shell = self.shell_child_pids.get(&sid).map(|p| p.0).or_else(|| read_shell_child_pid(sid));
         shell.is_some_and(marspot_proc::claude_in_front)
     }
 }

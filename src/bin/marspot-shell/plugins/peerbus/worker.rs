@@ -176,7 +176,7 @@ pub(crate) struct Worker {
     /// Notes a change to the configuration that nobody here made.
     config_watch: Option<changes::Watch>,
     pub(super) moves: super::moving::Moves,
-    pub(super) madcawl: super::madcawl_host::Host,
+    pub(super) madcawl: crate::platform::madcawl_host::Host,
 }
 
 impl Worker {

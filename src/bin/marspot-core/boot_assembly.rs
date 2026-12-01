@@ -1,70 +1,8 @@
 //! Assembling the panes of the first window at boot from saved slots and live sessions.
 
 use super::*;
-
-struct SlotSpec {
-    sid: u64,
-    cwd: String,
-    /// Restore as a dormant placeholder: no reattach,
-    /// no resurrect, no spawn.  A placeholder is layout.
-    dormant: bool,
-}
-
-/// Slot specs come from the saved layout; without one, adopt whatever
-/// the registry holds (numeric order), padded with anonymous slots up
-/// to the grid size.
-fn slot_specs<'a>(
-    saved_state: Option<&marspot::state::SavedWindowLayout>,
-    n_sessions: usize,
-    registered: impl Iterator<Item = &'a u64>,
-    closed: &std::collections::HashSet<u64>,
-) -> Vec<SlotSpec> {
-    let mut specs: Vec<SlotSpec> = match saved_state {
-        Some(s) => s
-            .panes
-            .iter()
-            .take(n_sessions)
-            .map(|p| SlotSpec {
-                sid: p.sid,
-                cwd: p.last_cwd.clone(),
-                dormant: p.flags & marspot::state::PANE_FLAG_DORMANT != 0,
-            })
-            .collect(),
-        None => {
-            let mut ids: Vec<u64> = registered.copied().collect();
-            marspot_sort::all(&mut ids);
-            ids.resize(n_sessions, 0);
-            let fresh = |sid| SlotSpec { sid, cwd: String::new(), dormant: false };
-            ids.into_iter().map(fresh).collect()
-        }
-    };
-    // a slot whose session was closed keeps its place and nothing else
-    let mut emptied = None;
-    for (i, spec) in specs.iter_mut().enumerate() {
-        if closed.contains(&spec.sid) {
-            *spec = SlotSpec { sid: 0, cwd: String::new(), dormant: true };
-            emptied.get_or_insert(i);
-        }
-    }
-    if let Some(i) = emptied
-        && specs.iter().all(|s| s.dormant)
-    {
-        specs[i].dormant = false;
-    }
-    specs
-}
-
-/// What an assembly does with the registry beyond its own slots.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Sweep {
-    /// a restored window's: its own slots only
-    Off,
-    /// the boot window's: adopt orphans, retire unclaimed dirs, finish closes
-    Full,
-    /// the boot window's when the saved layout could not be told of the
-    /// closes: finishing them would drop what marks their slots closed
-    KeepingCloses,
-}
+use super::saved_slots::slot_specs;
+pub(super) use super::saved_slots::Sweep;
 
 /// RFC-004 B.1 — identity-keyed boot assembly.  Extracted from
 /// `main()` so the slot semantics (order preserved, never
@@ -173,6 +111,12 @@ pub(super) fn assemble_panes_at_boot(
             // — assemble as an anonymous slot instead of
             // double-binding one session to two panes.
             sid = 0;
+        }
+        // a web pane the core before this one had open
+        if let Some(p) = web_panes::resume(sid, boot_cols, boot_rows, event_tx) {
+            panes.push(p);
+            claimed.insert(sid);
+            continue;
         }
         // 1) Live session → reattach in place.
         if sid != 0 && alive_ids.contains(&sid) {

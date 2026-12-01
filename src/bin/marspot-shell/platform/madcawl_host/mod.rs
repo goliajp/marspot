@@ -1,5 +1,6 @@
-//! The madcawl host (`madcawl-shell --serve`) that the `madcawl` MCP
-//! server of every agent reaches through `MADCAWL_SOCKET`, started the
+//! The madcawl host (`madcawl-content --serve`, or `madcawl-shell
+//! --serve` where only that is installed) that web panes and the
+//! `madcawl` MCP server of every agent reach through its socket, started the
 //! way launchd starts a socket-activated job: the shell binds the
 //! socket itself, and only when a connection waits on it does it start
 //! a host and hand it the listener as fd 3.  So there is no host
@@ -11,18 +12,54 @@
 //! listener while no host runs and on the host's exit while one does,
 //! so an idle shell spends nothing on it.  Hosts that keep failing stop
 //! the thread (`BRAKE`) until the next config pass.
+//!
+//! A platform service: web panes are the product's, not the agents',
+//! so the service is here and what drives it (the peerbus worker's
+//! thread, at its start and on every config pass, off the main thread)
+//! only asks it to look again.
+
+mod process;
+#[cfg(test)]
+mod tests;
 
 use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use marspot_term::{lx_info, lx_warn};
 
-use super::madcawl_host_proc::{self as proc, Kq};
-use super::mcp_servers;
+use process::{self as proc, Kq};
+
+/// The MCP server agents start, under `HOME`.
+pub(crate) const MCP_BIN: &str = ".local/bin/madcawl-mcp";
+/// The host programs under `HOME`, the one that runs pages' scripts
+/// first.
+pub(crate) const HOST_BINS: [&str; 2] = [".local/bin/madcawl-content", ".local/bin/madcawl-shell"];
+
+/// The host program installed under `home`, if one is.
+pub(crate) fn host_program(home: &Path) -> Option<PathBuf> {
+    HOST_BINS.iter().map(|b| home.join(b)).find(|p| p.is_file())
+}
+
+/// Whether the MCP server and a host program are files at their fixed
+/// paths under `home`.
+pub(crate) fn installed(home: &Path) -> bool {
+    home.join(MCP_BIN).is_file() && host_program(home).is_some()
+}
+
+/// Every program looked for under `home`, for the watch that notes one
+/// being installed or removed.
+pub(crate) fn programs(home: &Path) -> Vec<PathBuf> {
+    std::iter::once(MCP_BIN).chain(HOST_BINS).map(|b| home.join(b)).collect()
+}
+
+/// The socket the host listens on, which the shell binds.
+pub(crate) fn socket() -> PathBuf {
+    marspot_term::paths::state_root().join(marspot::web_pane::HOST_SOCKET)
+}
 
 /// Hosts in a row that fail, or exit too soon, before the thread gives
 /// up and closes the socket.
@@ -47,6 +84,9 @@ pub(super) struct Config {
     /// sandbox web pane asks for it, since an installed host serves
     /// every agent's MCP session and an older one refuses the flag.
     pub isolate: bool,
+    /// A network process of the host's own (`--net`): only the sandbox
+    /// web pane's host has one, so pages outliving its end can be tried
+    pub net: bool,
 }
 
 impl Config {
@@ -55,8 +95,8 @@ impl Config {
         let root = marspot_term::paths::state_root();
         let logs = marspot_term::paths::log_dir();
         Some(Config {
-            shell: home.join(mcp_servers::MADCAWL_SHELL_BIN),
-            socket: mcp_servers::madcawl_socket(),
+            shell: host_program(&home).unwrap_or_else(|| home.join(HOST_BINS[0])),
+            socket: socket(),
             pid_file: root.join("madcawl-host.pid"),
             host_log: logs.join("madcawl-host.log"),
             audit: logs.join("madcawl-audit.log"),
@@ -64,6 +104,7 @@ impl Config {
             idle_secs: 300,
             quick: Duration::from_secs(10),
             isolate: false,
+            net: false,
         })
     }
 }
@@ -76,7 +117,7 @@ struct Running {
 /// The bound socket and its thread, while both madcawl programs are
 /// installed.
 #[derive(Default)]
-pub(super) struct Host {
+pub(crate) struct Host {
     run: Option<Running>,
     previous_ended: bool,
 }
@@ -84,7 +125,7 @@ pub(super) struct Host {
 impl Host {
     /// Bind or close the socket after what is installed now; run by
     /// the peerbus worker at start and on every config pass.
-    pub(super) fn reconcile(&mut self) {
+    pub(crate) fn reconcile(&mut self) {
         let Some(mut cfg) = Config::of_env() else { return };
         // the sandbox shares the developer's HOME, and the agents there
         // are registered with the installed app's socket, not this one:
@@ -96,10 +137,11 @@ impl Host {
             };
             cfg.shell = program;
             cfg.isolate = true;
+            cfg.net = true;
             let present = cfg.shell.is_file();
             return self.apply(cfg, present);
         }
-        let present = mcp_servers::madcawl_installed(&cfg.home);
+        let present = installed(&cfg.home);
         self.apply(cfg, present);
     }
 
@@ -138,7 +180,7 @@ impl Host {
     }
 
     /// End the host, if one runs, close and unlink the socket.
-    pub(super) fn stop(&mut self) {
+    pub(crate) fn stop(&mut self) {
         if let Some(r) = self.run.take() {
             let _ = (&r.wake).write_all(&[0]);
             let _ = r.thread.join();

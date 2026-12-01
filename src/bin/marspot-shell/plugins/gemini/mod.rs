@@ -251,7 +251,7 @@ impl Plugin for GeminiPlugin {
             return warn("cycle.session_not_there", &format!("profile {profile} does not hold session {session}"));
         }
         let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return };
-        let Some(op) = profile_switch_op(&pane, profile, &dir, session, &home) else {
+        let Some(op) = profile_switch_op(&pane, profile, &dir, session, &home).map(|op| op.card(alloc_wire::switch_card(&pane, profile, marspot::shell_proto::BusyWhy::AccountAsked, session))) else {
             return warn("cycle.no_command", "the resume line cannot be built");
         };
         if let Err(e) = host.submit_pty_op(shelld_session_id, op) {

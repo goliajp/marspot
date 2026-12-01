@@ -23,7 +23,6 @@
 //! met and dropped at the first frame of one that paces.
 
 use std::cell::{Cell, RefCell};
-use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 
 use core_foundation::base::TCFType;
@@ -37,22 +36,9 @@ use objc2_quartz_core::{kCAFilterNearest, CAAutoresizingMask, CADisplayLink, CAL
 
 use marspot::iosurface::IOSurface;
 use marspot::latency_trace::{self as trace, Stage};
-use marspot::shell_proto::{encode_frame_shown, Frame, MsgType};
 
 use crate::banner::BannerKind;
 use crate::present::{OpaqueCGColor, ShellPresenter};
-
-thread_local! {
-    /// The active core's socket, for the reports the display links
-    /// send.  Written only on the main thread, like every other frame
-    /// to the core.
-    static CORE: RefCell<Option<UnixStream>> = const { RefCell::new(None) };
-}
-
-/// Reports go to this core from now on; `None` when there is none.
-pub(crate) fn set_core(stream: Option<UnixStream>) {
-    CORE.with(|c| *c.borrow_mut() = stream);
-}
 
 /// What a window's display link needs at a refresh.
 struct Owed {
@@ -84,13 +70,7 @@ impl Owed {
         self.shown.set(None);
         self.displaced.borrow_mut().take();
         pause();
-        CORE.with(|c| {
-            if let Some(stream) = c.borrow_mut().as_mut() {
-                // a core that is gone is the supervisor's to find
-                let _ = Frame::new(MsgType::FrameShown, encode_frame_shown(self.window_id, id)).write_to(stream);
-                trace::mark(Stage::ShownSent, 0);
-            }
-        });
+        crate::core_conn::report_shown(self.window_id, id);
     }
 }
 
@@ -397,6 +377,10 @@ impl Drop for FrameLayers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core_conn::set_core;
+    use marspot::shell_proto::{Frame, MsgType};
+    use std::os::unix::net::UnixStream;
+    use std::sync::Arc;
 
     fn owed() -> Owed {
         Owed {
@@ -411,7 +395,7 @@ mod tests {
     /// What the core is sent, read back off the other end of a socket.
     fn reports(of: impl FnOnce()) -> Vec<(u32, u32)> {
         let (ours, mut theirs) = UnixStream::pair().expect("a socket pair");
-        set_core(Some(ours));
+        set_core(Some((ours, Arc::default())));
         of();
         set_core(None);
         let mut got = Vec::new();

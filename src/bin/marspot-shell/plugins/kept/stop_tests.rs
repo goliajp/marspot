@@ -28,8 +28,12 @@ fn a_stop_while_a_start_is_being_made_leaves_the_keeper_able_to_start() {
     assert_eq!(p.building, None);
     assert!(!p.started.contains(&86), "the dropped start may be made again");
     drop(lock);
+    // the new thread's first read is done before 87 is kept: the keeper
+    // sees 87 only in a read asked for after the keep
+    p.io.as_ref().unwrap().settle();
 
     kept_panes::keep(Kept { name: Some("ops".into()), ..kimi_row(Some(87)) }).unwrap();
+    p.io.as_ref().unwrap().reread(false);
     p.opened_here.insert(87);
     settled(&mut p, &w.host, &obs(&[86, 87]));
     assert!(p.started.contains(&87), "a kept pane is started after the restart");

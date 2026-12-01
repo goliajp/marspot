@@ -30,7 +30,7 @@ const TAB: LogicalKey = LogicalKey::Named(NamedKey::Tab);
 fn showing(sb: &Sandbox, typed: &str, mode: CcModel) -> (CoreApp, Session, ClaudeFront) {
     let (mut app, mut s) = app(sb);
     let front = ClaudeFront::start(sb.dir());
-    app.shell_child_pids.insert(s.sid, front.shell_pid());
+    app.shell_child_pids.insert(s.sid, (front.shell_pid(), 0));
     marspot::settings::set_for_test(marspot::settings::Settings { cc_model: mode, ..Default::default() });
     frame(&mut app, &mut s, claude_screen(typed).as_bytes());
     app.pending_to_shell.clear();
@@ -402,3 +402,19 @@ fn enter_on_a_box_claude_code_left_behind_is_not_held() {
 
 #[path = "claude_front_tests.rs"]
 mod claude_front;
+
+#[test]
+fn a_y_after_marspot_took_the_pane_drops_the_held_enter_instead_of_sending_it() {
+    use crate::notices::pane_busy::tests::{busy, frame_busy};
+    let sb = Sandbox::new();
+    let (mut app, mut s, _front) = showing(&sb, "/model opus", CcModel::Managed);
+    key(&mut app, ENTER);
+    assert!(app.notices.guard.is_some(), "held before the lock");
+    app.route_pane_control(frame_busy(s.sid, &busy(crate::notices::pane_busy::now_ms(), 60_000)));
+    // a typed y is the lock's to drop; one composed by an input method reaches the guard first
+    key(&mut app, LogicalKey::Char('y'));
+    app.preedit(0, "y".into());
+    assert_eq!(s.keys(&app.windows[0].panes[0]), 0, "the held Enter never reaches the locked pane");
+    assert!(confirmed(&mut app).is_empty(), "nothing confirmed");
+    assert!(app.notices.guard.is_none(), "the question is put away");
+}

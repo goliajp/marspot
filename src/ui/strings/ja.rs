@@ -239,6 +239,28 @@ fn text(m: Msg) -> &'static str {
         Msg::CreditsHold => "保留",
         Msg::CreditsLast => "最後に使う",
         Msg::CreditsFree => "制限なし",
+        Msg::BusyWorking => "処理中…",
+        Msg::BusyRestoring => "復元中…",
+        Msg::BusySwitchingAccount => "アカウントを切り替え中…",
+        Msg::BusyRefreshingCodex => "Codexを更新中…",
+        Msg::BusyReopeningKept => "保持ペインを開き直し中…",
+        Msg::BusyStartingHelper => "ヘルパーを起動中…",
+        Msg::BusyQuittingCodex => "Codexを終了中…",
+        Msg::BusyResuming => "再開中…",
+        Msg::WhyMachineRestarted => "マシンの再起動後",
+        Msg::WhyKeptGone => "保持ペインが閉じていた",
+        Msg::WhyIdle => "しばらく使われていないため",
+        Msg::StepApplyLaunchArgs => "起動引数を渡す",
+        Msg::StepNoticeSent => "通知を送信",
+        Msg::StepWaitIdle => "手が空くのを待つ",
+        Msg::StepFirstScreen => "最初の画面を待つ",
+        Msg::StepHandTask => "タスクを渡す",
+        Msg::BusyInputLocked => "完了するまでこのペインへの入力は無効です",
+        Msg::BusyInputUnlocked => "入力のロックを解除しました",
+        Msg::BusyEndTimedOut => "時間切れ",
+        Msg::BusyEndCancelled => "中止",
+        Msg::BusyEndOverBound => "制限時間を超えた",
+        Msg::BusyEndFailed => "失敗",
     }
 }
 
@@ -281,10 +303,23 @@ fn write(a: Arg<'_>, out: &mut dyn fmt::Write) -> fmt::Result {
             write!(out, "madcawl の {side} は marspot が対応するバージョン {c}–{d} より古いです")
         }
         Arg::WebFailed(why) => write!(out, "ページを表示できません：{why}"),
+        Arg::WebLost(why) => write!(out, "ページが止まりました（{why}）。もう一度開いています…"),
         Arg::InstallAsk { cli, place, megabytes } => write!(
             out,
             "{cli}を{place}にインストールしますか？配布元からダウンロードし、約{megabytes} MBを使います。\
              Ctrl-Option-Yでインストール、Ctrl-Option-Nで今後もインストール・更新しません。ほかのキーはペインに送られます"
         ),
+        Arg::BusyElapsed(s) => if s < 60 { write!(out, "{s}秒") } else { write!(out, "{}分{:02}秒", s / 60, s % 60) },
+        Arg::WhyAccountOut { from, to } => write!(out, "{from}が上限に達したため→{to}"),
+        Arg::WhyAccountMoved { from, to } => write!(out, "アカウントの割り当てで移動（{from} → {to}）"),
+        Arg::WhyAccountAsked(to) => write!(out, "{to}への切り替えを指示されたため"),
+        Arg::WhyCodexUpdate { from, to } => write!(out, "Codexの更新（{from} → {to}）"),
+        Arg::WhyHelperAsked(by) => write!(out, "{by}からの依頼"),
+        Arg::StepStartShell(dir) => write!(out, "{dir}でシェルを起動"),
+        Arg::StepResume(id) => write!(out, "会話{id}…を再開"),
+        Arg::StepQuit(agent) => write!(out, "{agent}を終了"),
+        Arg::StepStartOn(account) => write!(out, "{account}で起動"),
+        Arg::StepStartAgent(agent) => write!(out, "{agent}を起動"),
+        Arg::BusyFailedAt { step, why } => write!(out, "「{step}」で失敗：{why}"),
     }
 }

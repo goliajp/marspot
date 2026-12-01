@@ -12,9 +12,9 @@ use std::time::{Duration, Instant};
 
 use marspot_term::test_env::{EnvGuard, TempDir};
 
-use super::madcawl_host::{Config, Host};
-use super::madcawl_host_proc as proc;
-use super::mcp_servers;
+use super::{Config, Host};
+use super::process as proc;
+use super as host;
 
 const STAND_IN: &str = r#"#!/usr/bin/perl
 use strict;
@@ -50,7 +50,7 @@ impl Rig {
         use std::sync::atomic::{AtomicU32, Ordering};
         static N: AtomicU32 = AtomicU32::new(0);
         let home = TempDir::new("madcawl-host");
-        let bin = home.join(mcp_servers::MADCAWL_SHELL_BIN);
+        let bin = home.join(host::HOST_BINS[1]);
         std::fs::create_dir_all(bin.parent().unwrap()).unwrap();
         std::fs::write(&bin, STAND_IN).unwrap();
         std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -61,7 +61,7 @@ impl Rig {
 
     fn cfg(&self) -> Config {
         Config {
-            shell: self.home.join(mcp_servers::MADCAWL_SHELL_BIN),
+            shell: self.home.join(host::HOST_BINS[1]),
             socket: self.state.join("madcawl.sock"),
             pid_file: self.state.join("madcawl-host.pid"),
             host_log: self.state.join("logs/madcawl-host.log"),
@@ -70,6 +70,7 @@ impl Rig {
             idle_secs: 1,
             quick: Duration::ZERO,
             isolate: false,
+            net: false,
         }
     }
 
@@ -274,15 +275,18 @@ fn madcawl_host_binds_only_with_both_programs_installed() {
     let home = TempDir::new("madcawl-installed");
     let mut env = EnvGuard::new();
     env.set("HOME", home.path());
-    assert!(!mcp_servers::madcawl_installed(home.path()));
+    assert!(!host::installed(home.path()));
     let bin = home.join(".local/bin");
     std::fs::create_dir_all(&bin).unwrap();
     std::fs::write(bin.join("madcawl-shell"), "").unwrap();
-    assert!(!mcp_servers::madcawl_installed(home.path()), "the host alone");
+    assert!(!host::installed(home.path()), "the host alone");
     std::fs::create_dir(bin.join("madcawl-mcp")).unwrap();
-    assert!(!mcp_servers::madcawl_installed(home.path()), "a directory is not the program");
+    assert!(!host::installed(home.path()), "a directory is not the program");
     std::fs::remove_dir(bin.join("madcawl-mcp")).unwrap();
     std::fs::write(bin.join("madcawl-mcp"), "").unwrap();
-    assert!(mcp_servers::madcawl_installed(home.path()));
-    assert_eq!(mcp_servers::madcawl_paths(), vec![bin.join("madcawl-mcp"), bin.join("madcawl-shell")]);
+    assert!(host::installed(home.path()));
+    assert_eq!(host::programs(home.path()), vec![bin.join("madcawl-mcp"), bin.join("madcawl-content"), bin.join("madcawl-shell")]);
+    assert_eq!(host::host_program(home.path()), Some(bin.join("madcawl-shell")));
+    std::fs::write(bin.join("madcawl-content"), "").unwrap();
+    assert_eq!(host::host_program(home.path()), Some(bin.join("madcawl-content")), "the host that runs scripts first");
 }

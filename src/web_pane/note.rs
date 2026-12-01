@@ -4,6 +4,12 @@ use super::{Note, Unspoken, WebPane};
 use crate::grid::Grid;
 use crate::ui::strings::{self, Arg};
 
+impl std::fmt::Display for Note {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+
 impl WebPane {
     pub(super) fn paint(&mut self) {
         self.rev += 1;
@@ -21,6 +27,8 @@ impl WebPane {
                 strings::text(Arg::WebVersion { side, theirs, ours: (ours.min, ours.cur) })
             }
             Note::Failed(why) => strings::text(Arg::WebFailed(why)),
+            // drawn over the last picture of the page, which stays
+            Note::Lost(why) => strings::text(Arg::WebLost(why)),
         };
         let row = 1u16.min(rows.saturating_sub(1));
         crate::pane_message::put(&mut self.grid, 2, row, &text);
