@@ -20,7 +20,7 @@ marspot-accounts = { path = "../marspot-accounts" }
 marspot-agent = { path = "../marspot-agent" }
 marspot-adapters = { path = "../marspot-adapters" }
 marspot-peer = { path = "../marspot-peer" }
-# without default features: the default `compress` brings flate2
+# without default features: the default `compress` brings miniz_oxide
 marspot-term = { path = "../marspot-term", default-features = false }
 marspot-json = { path = "../marspot-json" }
 marspot-sort = { path = "../marspot-sort" }

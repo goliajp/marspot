@@ -127,26 +127,14 @@ fn rotate_now(sink: &mut Sink) -> io::Result<()> {
 
 #[cfg(feature = "compress")]
 fn compress_to_gz(src: &Path) -> io::Result<()> {
-    use flate2::Compression;
-    use flate2::write::GzEncoder;
     use std::fs::File;
-    use std::io::{Read, Write};
 
     let tmp = path_with_suffix(src, ".gz.tmp");
     let mut f_in = File::open(src)?;
     {
-        let f_out = File::create(&tmp)?;
-        let mut enc = GzEncoder::new(f_out, Compression::default());
-        let mut buf = [0u8; 64 * 1024];
-        loop {
-            let n = f_in.read(&mut buf)?;
-            if n == 0 {
-                break;
-            }
-            enc.write_all(&buf[..n])?;
-        }
-        let out = enc.finish()?;
-        out.sync_all()?;
+        let mut f_out = File::create(&tmp)?;
+        super::gz::gzip(&mut f_in, &mut f_out)?;
+        f_out.sync_all()?;
     }
     let final_path = path_with_suffix(src, ".gz");
     std::fs::rename(&tmp, &final_path)?;

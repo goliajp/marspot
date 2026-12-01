@@ -19,7 +19,7 @@ path = "src/main.rs"
 
 [dependencies]
 # Disable marspot-term's `compress` feature so the L3 process doesn't
-# link flate2 + miniz_oxide — those are dead weight at ~3-5 MB target
+# link miniz_oxide — that is dead weight at ~3-5 MB target
 # resident, and the per-pid session log files are bounded by rotate
 # count + age regardless of whether the rotated files are gzipped.
 marspot-term = { path = "../marspot-term", default-features = false }
