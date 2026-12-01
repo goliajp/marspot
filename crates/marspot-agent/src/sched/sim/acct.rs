@@ -90,9 +90,25 @@ impl Windowed {
         self.w += theta * (1.0 - self.w);
     }
 
-    /// The account as a reading shows it at `now`, with `err` (weeks)
-    /// on the week and the window; an account with nothing left reads empty.
+    /// The account as the shell's feed gives it at `now`, with `err` on
+    /// the shares of the week and the window used: the shares used in
+    /// whole points, the window left as `κ` times its share left and not
+    /// capped by the week, open while the week has any left.  A week or
+    /// window with nothing left reads all used.
     pub fn read(&self, now: i64, err: [f64; 2]) -> Quant {
+        let used = |left: f64, of: f64, e: f64| if left <= EPS { 1.0 } else { ((1.0 - left / of + e).clamp(0.0, 1.0) * 100.0).round() / 100.0 };
+        let r = 1.0 - used(self.w, 1.0, err[0]);
+        let f = KAPPA * (1.0 - used(self.v, KAPPA, err[1]));
+        let t = (self.renew - now) as f64 / 3600.0;
+        Quant { id: self.id, r, f, t, tf: t, open: r > 0.0, stale: false }
+    }
+
+    /// The same reading as the planner is given it: not in whole points,
+    /// `err` in weeks, the window capped by the week, always open.  The
+    /// planner's passes between events are known to match its two-second
+    /// passes only on this form: on whole points its `due` misses a
+    /// moment the plan's order changes.
+    pub fn read_exact(&self, now: i64, err: [f64; 2]) -> Quant {
         let read = |x: f64, e: f64, top: f64| if x <= EPS { 0.0 } else { (x + e).clamp(0.0, top) };
         let r = read(self.w, err[0], 1.0);
         let t = (self.renew - now) as f64 / 3600.0;

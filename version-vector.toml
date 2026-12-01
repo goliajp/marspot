@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1119"  # the process table names KERN_PROCARGS2 from marspot-sys
+shell   = "0.7.1122"  # the process table names KERN_PROCARGS2 from marspot-sys
 core    = "0.12.865"  # the process table names KERN_PROCARGS2 from marspot-sys
 session = "0.11.518"  # a host owner is judged alive by pid, start time and executable path

@@ -3,7 +3,10 @@
 //!
 //! `sched-sim run --policy today|planner (--world <name> [--fit <trace>] |
 //! --trace <file>…) [--seed <n>] [--weeks <n>] [--warmup <n>]
-//! [--profile steady|balanced|full] [--dense]`
+//! [--profile steady|balanced|full] [--past-day <points>] [--dense]`
+//!
+//! `--past-day`: the planner charges each switch past the fleet's day
+//! this many points instead of never planning one (`Limits::past_day`).
 //!
 //! A generated world is drawn from the load fitted to `--fit` (a file or
 //! a directory of day files); the old world needs none.
@@ -26,10 +29,12 @@ pub struct Args {
     pub warmup: Option<usize>,
     pub profile: Profile,
     pub dense: bool,
+    /// Points a switch past the fleet's day is charged; 0: none is made.
+    pub past_day: f64,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
-    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false };
+    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false, past_day: 0.0 };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         if flag == "--dense" {
@@ -46,6 +51,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--seed" => a.seed = n()?,
             "--weeks" => a.weeks = n()? as usize,
             "--warmup" => a.warmup = Some(n()? as usize),
+            "--past-day" => a.past_day = v.parse::<f64>().ok().filter(|x| *x >= 0.0).ok_or_else(|| format!("{flag}: not a number of points: {v}"))?,
             "--profile" => a.profile = [Profile::Steady, Profile::Balanced, Profile::Full].into_iter().find(|p| p.word() == v).ok_or_else(|| format!("no profile {v}"))?,
             _ => return Err(format!("unknown flag {flag}")),
         }
@@ -97,14 +103,14 @@ pub fn run(a: &Args) -> Result<String, String> {
         None => Config::new(&script, a.policy, name, a.seed),
     };
     cfg.params = Params::of(a.profile);
-    cfg.limits = Limits::of(a.profile);
+    cfg.limits = Limits { past_day: a.past_day / 100.0, ..Limits::of(a.profile) };
     cfg.warmup = warmup;
     cfg.dense = a.dense;
     cfg.shares = shares(&script);
     let t0 = Instant::now();
     let o = sim::run(&cfg);
     let secs = t0.elapsed().as_secs_f64();
-    let mut s = format!("policy={} world={name} seed={} weeks={} counted={} profile={}\n", a.policy.name(), a.seed, script.end as f64 / 604_800.0, o.weeks.len(), a.profile.word());
+    let mut s = format!("policy={} world={name} seed={} weeks={} counted={} profile={} past_day={}\n", a.policy.name(), a.seed, script.end as f64 / 604_800.0, o.weeks.len(), a.profile.word(), a.past_day);
     s.push_str("week\tlapse_w\tlapse_f\tlapse_w_chg\tlapse_f_chg\tunmet\tunmet_att\trefusals\trefusal_pts\tswitches\tswitch_pts\tcredits_pts\ttotal_pts\tused_pts\tpanes\n");
     for (k, w) in o.weeks.iter().enumerate() {
         s.push_str(&row(&(k + warmup).to_string(), w));

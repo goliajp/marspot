@@ -75,7 +75,8 @@ impl<'a, 'b> Eval<'a, 'b> {
 
     pub fn cost(&mut self, s: &[Sched]) -> Cost {
         let totals = self.sim.run(&self.ctx, s, 0);
-        Cost { money: totals.money + self.charge * self.counted(s) as f64, eff: totals.eff, totals }
+        let past = self.counted(s).saturating_sub(self.input().fleet_left) as f64 * self.input().limits.past_day;
+        Cost { money: totals.money + self.charge * self.counted(s) as f64 + past, eff: totals.eff, totals }
     }
 
     /// Switch `h` of pane `p` averts a refusal within `EXEMPT_H`.
@@ -108,7 +109,8 @@ impl<'a, 'b> Eval<'a, 'b> {
     }
 
     pub fn fits(&self, s: &[Sched]) -> bool {
-        self.counted(s) <= self.input().fleet_left && self.notices(s) <= self.input().notices_left
+        let day = self.input().limits.past_day > 0.0 || self.counted(s) <= self.input().fleet_left;
+        day && self.notices(s) <= self.input().notices_left
     }
 
     /// Pane `p` following `s` instead of what `cur` has: kept when the

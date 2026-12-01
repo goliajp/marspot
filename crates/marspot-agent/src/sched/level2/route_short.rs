@@ -16,8 +16,9 @@
 //! week is all Fable-usable, today's rule's or not, while another account
 //! has week beyond its Fable-usable quota.  When none has, other models
 //! keep working: the newcomer goes among the Fable-usable accounts the
-//! same way, marked `fable_only`.  A refused pane nobody is at that
-//! strict protection holds waits instead (`place_refused`, `guard`).
+//! same way, marked `fable_only`.  A refused pane never waits: it has no
+//! turn to protect, so it goes wherever an account takes it
+//! (`place_refused`).
 
 use super::{Class, EPS, Newcomer, RefusedTo, Room, Routing};
 
@@ -39,16 +40,18 @@ impl Room {
 impl Routing {
     /// Where refused pane `sid` leaving `from` goes: as `place`, except
     /// that it goes short only to `today`'s pick, never when today's rule
-    /// has none, and that under protection a pane the plan knows nobody
-    /// is at skips every account an attended pane is on, never goes
-    /// short, and waits when no entry holds it.
+    /// has none.  Under protection a pane the plan knows nobody is at
+    /// first tries the accounts no attended pane is on, then any: it can
+    /// do nothing where it is, so it never waits for room elsewhere.
     pub fn place_refused(&mut self, m: &Newcomer, from: u8, sid: u64, today: Option<u8>) -> RefusedTo {
-        if !(self.keep_attended && self.unattended.contains(&sid)) {
-            let short = today.is_some().then_some(today);
-            return self.place_where(m, Some(from), |_| true, short).map_or(RefusedTo::Nowhere, RefusedTo::To);
+        if self.keep_attended && self.unattended.contains(&sid) {
+            let held: Vec<u8> = self.rooms.iter().filter(|r| r.attended).map(|r| r.id).collect();
+            if let Some(p) = self.place_where(m, Some(from), |id| !held.contains(&id), None) {
+                return RefusedTo::To(p);
+            }
         }
-        let held: Vec<u8> = self.rooms.iter().filter(|r| r.attended).map(|r| r.id).collect();
-        self.place_where(m, Some(from), |id| !held.contains(&id), None).map_or(RefusedTo::Wait, RefusedTo::To)
+        let short = today.is_some().then_some(today);
+        self.place_where(m, Some(from), |_| true, short).map_or(RefusedTo::Nowhere, RefusedTo::To)
     }
 
     /// Protection keeps a newcomer of `class` off `r`.

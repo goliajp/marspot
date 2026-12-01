@@ -1,3 +1,6 @@
+//! `--beside <events>`: instead, today's rule run beside the record over
+//! C2's span and its inputs set against the shell's logged ones.
+//!
 //! `sched-sim calibrate <trace> [--to <unix>]`: C1 and C2 on a collected
 //! trace (a file or a directory of day files), printed with every row
 //! and difference.  C1 is judged twice: on local use alone, and with
@@ -95,6 +98,13 @@ pub fn cmd(args: &[String]) -> Result<(bool, String), String> {
         None => None,
     };
     let text = crate::genload::read_trace(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
+    if let Some(i) = args.iter().position(|a| a == "--beside") {
+        let ev = args.get(i + 1).ok_or("--beside needs the shell's event log")?;
+        let events = crate::genload::read_trace(Path::new(ev)).map_err(|e| format!("{ev}: {e}"))?;
+        let all = marspot_agent::sched::sim::trace::rows(&text);
+        let t1 = to.or_else(|| calibrate::executor_from(&all)).ok_or("no span: give --to")?;
+        return Ok((true, calibrate::beside::report(&text, &events, t1)?));
+    }
     let c = calibrate::calibrate(&text, to)?;
     let pass = c.c1_ext.pass && c.c2.as_ref().is_some_and(|x| x.1.pass);
     Ok((pass, report(&c)))

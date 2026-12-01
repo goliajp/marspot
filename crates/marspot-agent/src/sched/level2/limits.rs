@@ -54,6 +54,12 @@ pub struct Limits {
     pub per_day: u8,
     /// Planned switches of the fleet in a day.
     pub fleet_per_day: usize,
+    /// What each switch the plan counts past the fleet's day is charged,
+    /// weeks; 0: the day's count is a bound no plan passes.  Above 0 a
+    /// switch worth more than this is made past the count: a lapse the
+    /// count would let happen is no longer kept by it.  No settings key
+    /// reaches it.
+    pub past_day: f64,
     /// Planned switches a pane may hold inside the pane horizon.  A
     /// schedule holds at most `HOPS` (two), so every value from two up
     /// plans alike; under two no pane is given a second switch.
@@ -93,6 +99,7 @@ impl Limits {
         per_week: 6,
         per_day: 0,
         fleet_per_day: 8,
+        past_day: 0.0,
         hops: 2,
         notices_per_hour: 4,
         notice_gap_h: 3.0,
@@ -115,6 +122,7 @@ impl Limits {
         per_week: 14,
         per_day: 3,
         fleet_per_day: 16,
+        past_day: 0.0,
         hops: 3,
         notices_per_hour: 6,
         notice_gap_h: 2.0,
@@ -138,6 +146,7 @@ impl Limits {
         per_week: 0,
         per_day: 6,
         fleet_per_day: 32,
+        past_day: 0.0,
         hops: 6,
         notices_per_hour: 8,
         notice_gap_h: 1.0,
@@ -236,8 +245,10 @@ impl Limits {
             self.fable as u64,
             u64::from(self.notice_working),
         ];
-        // FNV-1a over the fields' bytes
-        fields.iter().flat_map(|f| f.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+        // FNV-1a over the fields' bytes; a soft day joins only when set,
+        // so every digest from before it reads the same
+        let soft = (self.past_day > 0.0).then(|| q(self.past_day * 100.0));
+        fields.iter().chain(soft.iter()).flat_map(|f| f.to_le_bytes()).fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
     }
 
     /// The price of a Fable point taken by other models, given level 1's.

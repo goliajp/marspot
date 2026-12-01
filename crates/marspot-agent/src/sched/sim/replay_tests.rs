@@ -1,0 +1,41 @@
+//! A replayed trace read as the shell read it: resting as the shell's
+//! own busy and rest rows say, the feed in whole points with the window
+//! not capped by the week, helpers marked.
+
+use super::acct::{KAPPA, Windowed};
+use super::*;
+
+const TRACE: &str = "\
+3610\tread\tagent=windowed sid=0 acct=P1 week=0.5 fable=0.2 week_renews=90000 fable_renews=90000 open=1 measured_at=3600
+3620\tpane\tagent=windowed sid=7 acct=P1 class=plain
+3620\tturn\tagent=windowed sid=7 acct=P1 state=busy
+3900\tuse\tagent=windowed sid=7 acct=P1 class=other pts=0.5
+4500\tturn\tagent=windowed sid=7 acct=P1 state=rest
+4600\thelper\tagent=windowed id=8 state=started parent=7 account=P1 model=fable-5-2
+4601\tpane\tagent=windowed sid=8 acct=P1 class=plain
+4700\tuse\tagent=windowed sid=8 acct=P1 class=fable pts=0.5
+9000\tpane\tagent=windowed sid=7 class=plain end=1
+";
+
+#[test]
+fn sched_sim_replay_rests_as_the_shells_rows_say_and_marks_helpers() {
+    let s = trace::read(TRACE).expect("a script");
+    assert_eq!(s.states.get(&7), Some(&vec![(20, false), (900, true)]), "the busy row and the rest row");
+    assert!(s.helpers.contains(&8) && !s.helpers.contains(&7));
+    let h = s.panes.iter().find(|p| p.sid == 8).expect("the helper");
+    assert!(h.fable_main, "a helper started on Fable is a Fable pane though its pane row says plain");
+}
+
+#[test]
+fn sched_sim_a_reading_is_whole_points_and_the_window_is_not_capped_by_the_week() {
+    let a = Windowed { id: 1, w: 0.123_4, v: KAPPA * 0.6, renew: 7200, lost: false };
+    let q = a.read(0, [0.0; 2]);
+    assert!((q.r - 0.12).abs() < 1e-9, "{}", q.r);
+    assert!((q.f - KAPPA * 0.6).abs() < 1e-9, "{}", q.f);
+    assert!(q.open && (q.t - 2.0).abs() < 1e-9);
+    let spent = Windowed { w: 0.0, ..a.clone() };
+    let q = spent.read(0, [0.0; 2]);
+    assert_eq!(q.r, 0.0);
+    assert!(!q.open, "an account with its week spent refuses");
+    assert!((q.f - KAPPA * 0.6).abs() < 1e-9, "the window left reads as the feed has it, past the week: {}", q.f);
+}
