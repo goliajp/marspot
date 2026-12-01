@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1137"  # accounts dirs: a refused chmod is told not fatal, symlinks are never chmod'ed, owner by euid
-core    = "0.12.865"  # marspot-term lists the accounts directory override as ambient (not used by core)
-session = "0.11.519"  # marspot-term lists the accounts directory override as ambient (not used by session)
+core    = "0.12.869"  # restore: cwd only from the session's own shell; a taken-over session is told its pane size
+session = "0.11.520"  # a restored screen takes the PTY's size

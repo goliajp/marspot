@@ -37,6 +37,14 @@ Per-layer version numbers live in `version-vector.toml`.
   account had room left, for example the only account with Fable left,
   the pane stayed on the refusing account and did nothing, for half an
   hour or more.
+- After the machine restarts, every pane's shell starts again in the
+  directory the pane was in. A pane could start at `/` or in an
+  unrelated system folder, because Marspot read the directory of a
+  process that had taken over the old shell's process number.
+- After the machine restarts, or after Marspot updates itself, an agent
+  in a pane draws to the pane's real size. A pane could keep the size
+  Marspot first started it with, so the agent drew more rows than the
+  pane shows and its bottom part was misplaced.
 - Opening Marspot while it is restarting or updating itself, or right
   after quitting it, now brings up its window. A click on its icon in
   that moment could be lost, and Marspot then ran without a window until
