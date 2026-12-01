@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1160"  # a held claude row takes its current address
-core    = "0.12.892"  # usage feed rows for every account asked, with each window's read time
-session = "0.11.523"  # the shared accounts directory and a host's control socket cross its execs
+shell   = "0.7.1161"  # the submit-receipt key is linked into place whole
+core    = "0.12.893"  # the submit-receipt key is linked into place whole
+session = "0.11.524"  # the submit-receipt key is linked into place whole

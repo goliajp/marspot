@@ -64,22 +64,37 @@ pub fn ensure_secret() -> Option<String> {
         std::fs::create_dir_all(dir).ok()?;
     }
     let fresh = format!("{:016x}{:016x}", random_u64(), random_u64());
-    // 0600 and O_EXCL: two panes starting at once must not each write
-    // a different secret, or the one that loses hands out tokens the
-    // listener will not recognise.
-    match std::fs::OpenOptions::new()
+    // written whole under a private name, then linked into place: the
+    // link fails when the key exists, so two starting at once never keep
+    // different secrets, and nobody ever reads a created-but-empty key
+    let tmp = path.with_extension(format!("{}.{:016x}", std::process::id(), random_u64()));
+    let written = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&path)
-    {
-        Ok(mut f) => {
-            f.write_all(fresh.as_bytes()).ok()?;
-            Some(fresh)
+        .open(&tmp)
+        .and_then(|mut f| f.write_all(fresh.as_bytes()));
+    let linked = written.and_then(|()| std::fs::hard_link(&tmp, &path));
+    let out = match linked {
+        Ok(()) => Some(fresh),
+        // somebody else linked theirs first: theirs is the real one
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => read_secret().or_else(|| {
+            // an empty key left by an older build that died between create
+            // and write: replace it whole; a key that only failed to read
+            // is kept, it may be the one running panes use
+            if std::fs::metadata(&path).ok()?.len() != 0 {
+                return None;
+            }
+            std::fs::rename(&tmp, &path).ok()?;
+            read_secret()
+        }),
+        Err(e) => {
+            crate::lx_warn!("submit_receipt.key_failed", &format!("{e}"));
+            None
         }
-        // Somebody else just created it — theirs is the real one.
-        Err(_) => std::fs::read_to_string(&path).ok().map(|s| s.trim().to_string()),
-    }
+    };
+    let _ = std::fs::remove_file(&tmp);
+    out
 }
 
 use std::os::unix::fs::OpenOptionsExt as _;
@@ -154,6 +169,51 @@ mod tests {
         ensure_secret().expect("a secret");
         let c = token_for(7).expect("a token");
         assert_ne!(a, c, "a new secret means new tokens");
+    }
+
+    #[test]
+    fn an_empty_key_left_behind_is_replaced_whole() {
+        let sandbox = crate::test_env::sandbox_state_dir();
+        let _ = std::fs::remove_dir_all(sandbox.path());
+        let path = secret_path();
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"").unwrap();
+        let secret = ensure_secret().expect("a secret");
+        assert!(!secret.is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), secret);
+        assert!(token_for(7).is_some());
+    }
+
+    /// Many starting at once on a fresh state root all get the one
+    /// whole secret: none may see the file between its creation and its
+    /// content, read it as empty and derive no token.
+    #[test]
+    fn a_secret_made_by_many_at_once_is_whole_and_the_same_for_all() {
+        use std::sync::{Arc, Barrier};
+        let sandbox = crate::test_env::sandbox_state_dir();
+        let dir = sandbox.path().to_path_buf();
+        for round in 0..300 {
+            let _ = std::fs::remove_dir_all(&dir);
+            let start = Arc::new(Barrier::new(8));
+            let seen: Vec<_> = (0..8)
+                .map(|_| {
+                    let start = Arc::clone(&start);
+                    std::thread::spawn(move || {
+                        start.wait();
+                        (ensure_secret(), token_for(7))
+                    })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|t| t.join().unwrap())
+                .collect();
+            let first = seen[0].0.clone().expect("a secret");
+            for (secret, token) in &seen {
+                assert_eq!(secret.as_deref(), Some(first.as_str()), "round {round}: one secret for all");
+                assert!(!first.is_empty(), "round {round}: the secret is never empty");
+                assert!(token.is_some(), "round {round}: a token once the secret is made");
+            }
+        }
     }
 
     #[test]
