@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1130"  # the keeper makes a start line, account pick included, on its own thread
+shell   = "0.7.1132"  # a launch waits for a shell that is leaving instead of standing aside
 core    = "0.12.865"  # marspot-term lists the accounts directory override as ambient (not used by core)
 session = "0.11.519"  # marspot-term lists the accounts directory override as ambient (not used by session)
