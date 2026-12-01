@@ -261,6 +261,9 @@ fn a_shell_that_ended_leaves_its_saved_directory_alone() {
 
     unsafe { libc::kill(e.shell_child_pid, libc::SIGKILL) };
     wait_for("the shell to end", || marspot_proc::pane_cwd_under(e.shell_child_pid, e.pid).is_none());
+    // the session takes its directory away once its shell has ended; the
+    // entry written below must not race that removal
+    wait_for("the session to remove its directory", || !reg::session_dir(sid).exists());
     // its pids now name this process, which works elsewhere
     let me = std::process::id() as i32;
     reg::write_session_entry(&reg::SessionEntry { shell_child_pid: me, ..e.clone() }).unwrap();
