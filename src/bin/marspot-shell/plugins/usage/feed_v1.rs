@@ -8,7 +8,7 @@
 
 use marspot_peer::json::{obj, Value};
 
-use super::feed::{iso_utc, Account};
+use super::feed::{iso_utc, Account, Window};
 
 pub(super) const VERSION: i64 = 1;
 
@@ -103,6 +103,14 @@ pub(super) fn profile(a: &Account) -> Value {
 pub(super) fn into_row(a: &Account, row: &mut Value) {
     row.set("collection", a.read.value());
     row.set("collected_at", opt_iso((a.last_read > 0).then_some(a.last_read)));
+    // a read that did not carry a window leaves the held one, older
+    // than collected_at: each says when it was read itself
+    let seen = |w: &Option<Window>| opt_iso(w.as_ref().map(|w| w.seen));
+    row.set("as_of_5h", seen(&a.five_hour));
+    row.set("as_of_7d", seen(&a.seven_day));
+    if a.month.is_some() {
+        row.set("as_of_month", seen(&a.month));
+    }
     row.set("next_read_at", opt_iso(a.next_read_at));
     let stored = a.stored.map_or(Value::Null, |s| {
         obj([("available", i64::from(s.available).into()), ("nearest_expiry", s.nearest_expiry.map_or(Value::Null, Value::from))])

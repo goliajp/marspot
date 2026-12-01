@@ -33,14 +33,15 @@ format.
   the same directory and renames it over the old one, so a reader never
   sees half a file.
 - A pass runs 10 seconds after marspot starts and then every 300 seconds.
-  A reading whose `collected_at` is less than 15 minutes old can be
+  A number whose own read time (`as_of_5h`, `as_of_7d`, `as_of_month`,
+  or `as_of` of a model limit) is less than 15 minutes old can be
   treated as fresh.
 - Marspot only reads usage; it never sends a message, never refreshes or
   writes a login, and asks each account's usage endpoint at most once per
   pass. When a provider answers 429, marspot does not ask that account
   again before the time the provider gave (`Retry-After`, or 300 seconds
   when it gives none), and keeps the last good numbers meanwhile.
-- No file carries an access token, a refresh token or an email address.
+- No feed file carries an access token, a refresh token or an email address.
 
 ## Format
 
@@ -60,12 +61,15 @@ format.
       "reset_7d": 1794538799,
       "model_limits": [
         {"label": "Fable", "utilization": 0.91, "reset": 1794538799,
-         "window_minutes": 10080, "severity": "critical", "is_active": false}
+         "window_minutes": 10080, "severity": "critical", "is_active": false,
+         "as_of": "2026-11-10T05:55:08+00:00"}
       ],
       "credits": {"enabled": false, "balance": null, "used": 0, "limit": null},
       "tier": "default_claude_max_20x",
       "collection": {"status": "ok", "until": null, "cli_renew": null},
       "collected_at": "2026-11-10T05:55:08+00:00",
+      "as_of_5h": "2026-11-10T05:55:08+00:00",
+      "as_of_7d": "2026-11-10T05:55:08+00:00",
       "next_read_at": "2026-11-10T06:00:14+00:00",
       "stored_resets": null
     }
@@ -93,7 +97,7 @@ format.
 |---|---|
 | `version` | format version, `1` |
 | `generated_at` | when marspot wrote this file |
-| `accounts` | one object per account, in no particular order |
+| `accounts` | one object per account marspot asked about or has read, in no particular order. An account asked about and never read successfully has a row with every number `null`, `status` `unknown`, and `collection` saying why (for example `token_expired` or `auth_failed`) |
 
 ### Account fields
 
@@ -106,12 +110,13 @@ format.
 | `utilization_5h`, `reset_5h` | the five-hour window and when it resets |
 | `utilization_7d`, `reset_7d` | the weekly window and when it resets |
 | `utilization_month`, `reset_month` | the monthly allowance, present only where one was read |
-| `model_limits` | per-model weekly limits: `label`, `utilization`, `reset`, `window_minutes`, `severity`, `is_active` |
+| `model_limits` | per-model weekly limits: `label`, `utilization`, `reset`, `window_minutes`, `severity`, `is_active`, `as_of` (when that limit was read) |
 | `limits_as_of` | present only when the `model_limits` were read earlier than `collected_at` |
 | `credits` | paid usage beyond the plan, see below |
 | `tier` | the plan as the provider names it |
 | `collection` | how the last attempt to read the account went, see below |
 | `collected_at` | when marspot last read this account successfully; unchanged by failed attempts; `null` if it never has |
+| `as_of_5h`, `as_of_7d`, `as_of_month` | when each window was read; `null` when the window is `null`. A successful read that does not return a window (a Codex plan not metered weekly, say) leaves the last value of that window in place, so its `as_of_*` is older than `collected_at`: judge how fresh a number is by its own `as_of_*`, not by `collected_at`. `as_of_month` is present only with `utilization_month`. A version 1 file written before these fields existed has none of them; there `collected_at` stands for every window |
 | `next_read_at` | the earliest time marspot will ask this account's usage endpoint again; `null` when it does not ask |
 | `stored_resets` | claimable stored resets: `available` (count) and `nearest_expiry`; `null` when not known |
 
@@ -154,7 +159,7 @@ A reader should skip a `collection.status` it does not know.
 | month | no | no | no | when the account has one |
 | `credits` | extra usage | credit balance | `null` | paid wallet |
 | `account_id` | `oauthAccount.accountUuid` from the profile's `.claude.json` | `tokens.account_id` from the home's `auth.json` | `null` | `user_id` from the CLI's `/me` endpoint, read once a day |
-| `stored_resets` | `null` | from the app-server's reset credits | `null` | `null` |
+| `stored_resets` | `null` (not read) | from the app-server's reset credits | `null` | `{"available": 0, "nearest_expiry": null}` once the account has been read: Kimi has none |
 | `token_expired` | yes | no: the app-server renews its own login | no | yes |
 
 Gemini: marspot reads no usage for Gemini accounts. `gemini-usage.json`

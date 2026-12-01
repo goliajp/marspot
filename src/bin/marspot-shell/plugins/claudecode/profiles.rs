@@ -47,7 +47,11 @@ pub(super) fn profile_email(home: &Path, profile: u8) -> Option<String> {
 
 /// The account address in one `.claude.json`.
 pub(crate) fn email_in(config: &Path) -> Option<String> {
-    let body = std::fs::read_to_string(config).ok()?;
+    email_in_text(&std::fs::read_to_string(config).ok()?)
+}
+
+/// [`email_in`] of a `.claude.json` already read.
+pub(crate) fn email_in_text(body: &str) -> Option<String> {
     let at = body.find("\"oauthAccount\"")?;
     // The file is pretty-printed, so the colon has a space after it —
     // matching `"emailAddress":"` found nothing on the real thing,

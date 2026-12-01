@@ -99,7 +99,7 @@ fn sessions(now: i64) -> Vec<Session> {
             let flags = std::fs::read_to_string(home.join(format!(".claude-profile-{profile}/.claude.json"))).unwrap_or_default();
             let name = format!("Claude {profile}");
             let row = usage.as_ref().and_then(|u| u.accounts.iter().find(|a| a.name == name));
-            let at_limit = row.filter(|a| now - a.collected_at <= FRESH_S).and_then(|a| a.util_5h).map(|u| u >= 1.0);
+            let at_limit = row.filter(|a| now - a.seen_5h() <= FRESH_S).and_then(|a| a.util_5h).map(|u| u >= 1.0);
             Session { profile, flags: claude_screen::session_reset(&flags), at_limit }
         })
         .collect()

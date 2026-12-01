@@ -55,14 +55,15 @@ fn the_written_feed_has_the_schema_keys_in_order() {
             r#""profile":1,"account_id":"acct-1","#,
             r#""status":"allowed","utilization_5h":null,"utilization_7d":0.42,"reset_5h":null,"#,
             r#""reset_7d":1794538799,"model_limits":[{"label":"Fable","utilization":0.91,"#,
-            r#""reset":1794538799,"window_minutes":10080,"severity":"critical","is_active":false}],"#,
+            r#""reset":1794538799,"window_minutes":10080,"severity":"critical","is_active":false,"as_of":"2026-11-10T05:55:08+00:00"}],"#,
             r#""credits":{"enabled":false,"unlimited":null,"balance":null,"used":0,"limit":null,"#,
             r#""utilization":0,"disabled_reason":"user_disabled","#,
             r#""unit":null,"observed_at":null,"spend":null,"spending":null,"#,
             r#""spent_24h":null,"rate_per_h":null,"lots":null,"expiry_source":null,"cap":null,"#,
             r#""unexplained_drops":null},"tier":"default_claude_max_20x","#,
             r#""collection":{"status":"ok","until":null,"cli_renew":null},"#,
-            r#""collected_at":"2026-11-10T05:55:08+00:00","next_read_at":"2026-11-10T06:00:14+00:00","#,
+            r#""collected_at":"2026-11-10T05:55:08+00:00","as_of_5h":null,"as_of_7d":"2026-11-10T05:55:08+00:00","#,
+            r#""next_read_at":"2026-11-10T06:00:14+00:00","#,
             r#""stored_resets":null}]}"#
         )
     );
@@ -129,13 +130,61 @@ fn a_restart_reloads_the_last_observations_from_the_feed() {
     assert!(load("not json").is_empty());
 }
 
+/// An account that was asked and never read has a row: every number
+/// null and the collection state that says why.  marspot's own readers
+/// take such a row as no row, so no chooser reads its blanks as an
+/// account with everything left.  An account nobody asked has none.
 #[test]
-fn an_account_never_read_has_no_row_unless_it_was_refused() {
-    let unread = Account { name: "Claude 3".into(), email: "x@y".into(), ..Account::default() };
-    assert_eq!(load(&render(std::slice::from_ref(&unread), NOW)), Vec::new());
-    let refused = Account { auth_error: true, ..unread };
+fn an_account_asked_and_never_read_has_a_row_of_nulls_with_its_state() {
+    let unasked = Account { name: "Claude 3".into(), email: "x@y".into(), ..Account::default() };
+    assert_eq!(load(&render(std::slice::from_ref(&unasked), NOW)), Vec::new());
+    let states = [
+        (ReadState::TokenExpired(Renew::Pending), "token_expired"),
+        (ReadState::RateLimited(NOW + 600), "rate_limited"),
+        (ReadState::Unreachable, "unreachable"),
+        (ReadState::AuthFailed, "auth_failed"),
+    ];
+    for (state, word) in states {
+        let a = Account { read: state, next_read_at: Some(NOW + 300), ..unasked.clone() };
+        let body = render(std::slice::from_ref(&a), NOW);
+        let v = marspot_peer::json::parse(&body).unwrap();
+        let row = &v.get("accounts").unwrap().arr()[0];
+        assert_eq!(row.str_at("status"), Some("unknown"), "{body}");
+        assert_eq!(row.at(&["collection", "status"]).and_then(|s| s.str()), Some(word));
+        for key in ["utilization_5h", "utilization_7d", "reset_5h", "reset_7d", "credits", "collected_at", "as_of_7d"] {
+            assert_eq!(row.get(key), Some(&marspot_peer::json::Value::Null), "{word}: {key}");
+        }
+        assert!(!body.contains("x@y"));
+        let back = load(&body);
+        assert_eq!((back.len(), back[0].last_read, back[0].read.clone()), (1, 0, a.read.clone()));
+        assert!(marspot::cc_usage::parse(&body).is_none(), "marspot's reader sees no row");
+        assert!(marspot::cc_usage::parse_codex(&body).is_none());
+    }
+    let refused = Account { auth_error: true, read: ReadState::AuthFailed, ..unasked };
     let u = marspot::cc_usage::parse(&render(&[refused], NOW)).expect("one row");
     assert_eq!(u.accounts[0].status, "auth_error");
+}
+
+/// A read that did not carry the week (a plan not metered weekly)
+/// leaves the held week with its own read time: the feed, a restart and
+/// marspot's reader all see that it is older than `collected_at`.
+#[test]
+fn a_window_a_read_did_not_carry_keeps_its_own_read_time() {
+    let mut a = sample();
+    let later = NOW + 600;
+    a.absorb(Reading { five_hour: Some(Window::new(0.2, Some(later + 3_600), later)), ..Reading::default() }, later);
+    let body = render(std::slice::from_ref(&a), later);
+    assert!(body.contains(&format!(r#""collected_at":"{}""#, iso_utc(later))), "{body}");
+    assert!(body.contains(&format!(r#""as_of_5h":"{}","as_of_7d":"{}""#, iso_utc(later), iso_utc(NOW - 6))), "{body}");
+    let back = &load(&body)[0];
+    assert_eq!((back.seven_day.as_ref().map(|w| w.seen), back.five_hour.as_ref().map(|w| w.seen)), (Some(NOW - 6), Some(later)));
+    assert_eq!(back.models[0].window.seen, NOW - 6);
+    let row = &marspot::cc_usage::parse(&body).expect("one row").accounts[0];
+    assert_eq!((row.collected_at, row.seen_7d(), row.seen_5h()), (later, NOW - 6, later));
+    // a row from before per-window times stands for all of them
+    let old = body.replace(&format!(r#""as_of_5h":"{}","as_of_7d":"{}","#, iso_utc(later), iso_utc(NOW - 6)), "");
+    let row = &marspot::cc_usage::parse(&old).expect("one row").accounts[0];
+    assert_eq!((row.as_of_7d, row.seen_7d()), (None, later));
 }
 
 #[test]

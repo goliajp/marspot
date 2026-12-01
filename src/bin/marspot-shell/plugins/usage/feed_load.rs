@@ -27,9 +27,10 @@ fn iso_at(v: &Value, key: &str) -> Option<i64> {
 fn account_of(row: &Value) -> Account {
     let collected = iso_at(row, "collected_at").unwrap_or(0);
     let limits_seen = iso_at(row, "limits_as_of").unwrap_or(collected);
-    let own = |util: &str, reset: &str| {
+    // a row before per-window times was read all at once
+    let own = |util: &str, reset: &str, as_of: &str| {
         let reset = row.get(reset).and_then(Value::i64);
-        f64_at(row, util).map(|u| Window::new(u, reset, collected))
+        f64_at(row, util).map(|u| Window::new(u, reset, iso_at(row, as_of).unwrap_or(collected)))
     };
     let models = row.get("model_limits").map(Value::arr).unwrap_or_default();
     let credits = row.get("credits").filter(|c| **c != Value::Null).map(credits_of);
@@ -41,9 +42,9 @@ fn account_of(row: &Value) -> Account {
         tier: row.str_at("tier").unwrap_or_default().to_string(),
         auth_error: row.str_at("status") == Some("auth_error"),
         limit_reached: false,
-        five_hour: own("utilization_5h", "reset_5h"),
-        seven_day: own("utilization_7d", "reset_7d"),
-        month: own("utilization_month", "reset_month"),
+        five_hour: own("utilization_5h", "reset_5h", "as_of_5h"),
+        seven_day: own("utilization_7d", "reset_7d", "as_of_7d"),
+        month: own("utilization_month", "reset_month", "as_of_month"),
         models: models.iter().filter_map(|m| model_of(m, limits_seen)).collect(),
         credits_seen: if credits.is_some() { collected } else { 0 },
         credits,
@@ -65,7 +66,7 @@ fn model_of(m: &Value, seen: i64) -> Option<ModelWindow> {
             reset: m.get("reset").and_then(Value::i64),
             severity: m.str_at("severity").map(str::to_string),
             is_active: m.get("is_active").and_then(Value::bool),
-            seen,
+            seen: iso_at(m, "as_of").unwrap_or(seen),
         },
     })
 }

@@ -220,3 +220,43 @@ fn config_dirs_are_listed_once_per_account_and_named_after_the_profile() {
     login_as(home, "beside@x");
     assert_eq!(config_dirs(home)[2].email, "beside@x");
 }
+
+/// The id is read from the same text as the address, inside the
+/// account object only.
+#[test]
+fn the_account_id_is_the_uuid_inside_the_account_object() {
+    let config = "{\n  \"oauthAccount\": {\n    \"accountUuid\": \"0b0b-1111\",\n    \"emailAddress\": \"a@b\"\n  }\n}\n";
+    assert_eq!(account_id_in(config).as_deref(), Some("0b0b-1111"));
+    let elsewhere = "{\"oauthAccount\": {\"emailAddress\": \"a@b\"}, \"other\": {\"accountUuid\": \"not-this\"}}";
+    assert_eq!(account_id_in(elsewhere), None);
+    assert_eq!(account_id_in("{\"oauthAccount\": {\"accountUuid\": null, \"x\": \"y\"}}"), None);
+    assert_eq!(account_id_in("{\"oauthAccount\": {\"accountUuid\": \"\"}}"), None);
+
+    let home = marspot_term::test_env::TempDir::new("usage-claude-id");
+    let dir = home.join(".claude-profile-1");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(".claude.json"), config).unwrap();
+    let dirs = config_dirs(home.path());
+    assert_eq!((dirs[0].email.as_str(), dirs[0].account_id.as_deref()), ("a@b", Some("0b0b-1111")));
+}
+
+/// A held row is found by the provider's id, then by address, then,
+/// when it came back without an address, by name.
+#[test]
+fn a_held_account_is_found_by_id_then_address_then_name() {
+    let dir = ConfigDir { name: "Claude 2".into(), path: PathBuf::new(), email: "a@b".into(), account_id: Some("id-a".into()) };
+    let held = |name: &str, email: &str, id: Option<&str>| Account {
+        name: name.into(),
+        email: email.into(),
+        account_id: id.map(str::to_string),
+        ..Account::default()
+    };
+    let rows = [held("Claude 1", "", Some("id-a")), held("Claude 3", "a@b", None)];
+    assert_eq!(held_for(&rows, &dir), Some(0), "the id wins, whatever the name");
+    let rows = [held("Claude 1", "c@d", Some("id-c")), held("Claude 3", "a@b", None)];
+    assert_eq!(held_for(&rows, &dir), Some(1));
+    let rows = [held("Claude 1", "", None), held("Claude 2", "", None)];
+    assert_eq!(held_for(&rows, &dir), Some(1), "a row without an address is matched by its name");
+    let rows = [held("Claude 2", "c@d", None)];
+    assert_eq!(held_for(&rows, &dir), None, "another account's row under the same name is not this one");
+}

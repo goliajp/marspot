@@ -236,6 +236,7 @@ fn model_value(m: &ModelWindow) -> Value {
         ("window_minutes", m.minutes.into()),
         ("severity", text(&m.window.severity)),
         ("is_active", flag(m.window.is_active)),
+        ("as_of", iso_utc(m.window.seen).into()),
     ])
 }
 
@@ -253,12 +254,14 @@ fn credits_value(c: &Credits) -> Value {
     v
 }
 
-/// The feed file's text.  An account never read and not refused has
-/// nothing to say and gets no row: a row of blanks would read as an
-/// account with all of its allowance left.  No row carries an address:
+/// The feed file's text: a row for every account that was asked or
+/// read.  One never read has null numbers, status `unknown` and the
+/// collection state that says why.  An account nobody asked and nothing
+/// was read for (a kimi home whose API is not one a token is sent to)
+/// has nothing to say and gets no row.  No row carries an address:
 /// [`super::emails`] keeps those for marspot's own readers.
 pub(super) fn render(accounts: &[Account], now: i64) -> String {
-    render_rows(accounts.iter().filter(|a| a.has_reading() || a.auth_error), now)
+    render_rows(accounts.iter().filter(|a| a.has_reading() || a.auth_error || a.read != ReadState::NotCollected), now)
 }
 
 /// The feed file's text with a row for each of `accounts`.

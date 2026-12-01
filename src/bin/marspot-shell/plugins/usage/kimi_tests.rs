@@ -173,12 +173,14 @@ fn homes_are_listed_once_and_an_expired_or_distant_account_is_not_asked() {
     let mut kimi = Kimi::default();
     sign_in(&home.join(".kimi-code-profile-2"), NOW - 1);
     let out = kimi.pass(&home, &waits, held.clone(), NOW, false);
-    let expired = Account { read: ReadState::TokenExpired(Renew::Pending), ..held[0].clone() };
+    // read before: it is known to hold no stored resets, as kimi has none
+    let none = Some(StoredResets { available: 0, nearest_expiry: None });
+    let expired = Account { read: ReadState::TokenExpired(Renew::Pending), stored: none, ..held[0].clone() };
     assert_eq!(out, [expired], "its last numbers stay, and the feed says why it was not read");
     assert_eq!(kimi.states.get("Kimi 2"), Some(&State::TokenExpired));
     sign_in(&home.join(".kimi-code-profile-2"), NOW + 600);
     let out = kimi.pass(&home, &waits, held.clone(), NOW, true);
-    assert_eq!(out, held, "a service it may not ask: not collected");
+    assert_eq!(out, [Account { stored: none, ..held[0].clone() }], "a service it may not ask: not collected");
     assert_eq!(kimi.states.get("Kimi 2"), Some(&State::TokenExpired), "not asked, so nothing new is known");
     assert!(!waits.exists());
 }

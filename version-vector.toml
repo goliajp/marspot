@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1158"  # usage feeds are a versioned format other programs can read
-core    = "0.12.891"  # usage feeds are a versioned format other programs can read
+shell   = "0.7.1159"  # usage feed rows for every account asked, with each window's read time
+core    = "0.12.892"  # usage feed rows for every account asked, with each window's read time
 session = "0.11.523"  # the shared accounts directory and a host's control socket cross its execs

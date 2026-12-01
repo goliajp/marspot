@@ -12,7 +12,7 @@ use crate::plugins::LogLevel;
 /// What the speeds read of a feed row.
 pub(super) fn usage_of(a: &CcAccount) -> Usage {
     let caps = a.model_limits.iter().map(|m| Cap { label: m.label.clone(), util: m.util, reset: m.reset }).collect();
-    Usage { email: a.email.clone(), util_5h: a.util_5h, util_7d: a.util_7d, reset_5h: a.reset_5h, reset_7d: a.reset_7d, caps, collected_at: a.collected_at, limits_as_of: a.limits_as_of }
+    Usage { email: a.email.clone(), util_5h: a.util_5h, util_7d: a.util_7d, reset_5h: a.reset_5h, reset_7d: a.reset_7d, caps, collected_at: a.collected_at, limits_as_of: a.limits_as_of, as_of_5h: a.as_of_5h, as_of_7d: a.as_of_7d }
 }
 
 /// The readings, kept by the scan thread in `usage_trend.tsv` so a

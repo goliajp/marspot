@@ -27,6 +27,7 @@ mod resets;
 mod resets_store;
 mod samples;
 mod sha256;
+mod waits;
 pub(in crate::plugins) mod wallets;
 pub(in crate::plugins) mod for_helpers;
 pub(crate) mod for_runs;

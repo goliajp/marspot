@@ -17,7 +17,7 @@ use marspot_peer::json::{self, Value};
 use marspot_term::lx_info;
 
 use super::claude::{outcome_with, Outcome, Waits};
-use super::feed::{Account, Credits, ReadState, Reading, Renew, Window};
+use super::feed::{Account, Credits, ReadState, Reading, Renew, StoredResets, Window};
 use super::http;
 use crate::plugins::kimi::{default_home, managed, profile_dirs_in};
 use crate::plugins::plain_file;
@@ -149,18 +149,6 @@ pub(super) fn state_of(login: Option<&Login>, refused: bool, now: i64) -> State 
     }
 }
 
-/// An RFC 3339 time as unix seconds, its offset applied.
-fn unix_of(stamp: &str) -> Option<i64> {
-    let utc = marspot::cc_usage::parse_iso_utc(stamp.to_string())?;
-    let zone = stamp.get(19..)?.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());
-    let hm = |s: &str| Some(s.get(..2)?.parse::<i64>().ok()? * 3_600 + s.get(3..5)?.parse::<i64>().ok()? * 60);
-    match zone.as_bytes().first() {
-        Some(b'+') => Some(utc - hm(&zone[1..])?),
-        Some(b'-') => Some(utc + hm(&zone[1..])?),
-        _ => Some(utc),
-    }
-}
-
 /// The windows in a `/usages` body: five hours, the week, the month.
 /// `used_ratio` is a fraction, written as a number or as a string;
 /// `reset_time` is an RFC 3339 time and may be missing.  A body with
@@ -180,7 +168,7 @@ pub(super) fn parse_usage(body: &str, now: i64) -> Option<Reading> {
         if !ratio.is_finite() {
             return None;
         }
-        let reset = entry.str_at("reset_time").and_then(unix_of);
+        let reset = entry.str_at("reset_time").and_then(super::iso_time::unix_of);
         Some(Window::new(ratio.clamp(0.0, 1.0), reset, now))
     };
     let r = Reading { five_hour: window("limit_5h"), seven_day: window("limit_7d"), month: window(MONTH_WINDOW), credits: wallet(&v), ..Reading::default() };
@@ -253,6 +241,10 @@ impl Kimi {
                 }
             }
             account.expire(now);
+            // kimi has no stored resets: once read, that is known
+            if account.has_reading() {
+                account.stored = Some(StoredResets { available: 0, nearest_expiry: None });
+            }
             out.push(account);
         }
         let known = |name: &String| out.iter().any(|a| a.name == *name);
@@ -311,9 +303,11 @@ impl Kimi {
         self.labelled.insert(account.name.clone(), now);
         let answer = http::get_bare(&format!("{base}/me"), &login.token).filter(|r| r.status == 200);
         let Some(answer) = answer else { return };
+        if let Some(id) = parse_user_id(&answer.body) {
+            account.account_id = Some(id);
+        }
         if let Some(label) = parse_label(&answer.body) {
             account.email = label;
-            account.account_id = parse_user_id(&answer.body);
         }
     }
 }

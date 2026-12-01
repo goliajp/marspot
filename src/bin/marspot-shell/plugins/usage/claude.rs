@@ -6,7 +6,6 @@
 //! Nothing here sends a message either: that is a paid call, and this
 //! runs unattended every few minutes.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
@@ -17,6 +16,8 @@ use super::feed::{Account, Credits, ModelWindow, ReadState, Reading, Renew, Wind
 use super::http::{self, Response};
 use super::sha256;
 use crate::bounded;
+
+pub(super) use super::waits::Waits;
 
 const USAGE_URL: &str = "https://api.anthropic.com/api/oauth/usage";
 /// How long to stay away after a 429 that does not say.
@@ -36,35 +37,44 @@ pub(super) struct ConfigDir {
 /// numbered profile comes before `~/.claude`, so an account logged in
 /// at both is named after the profile.
 pub(super) fn config_dirs(home: &Path) -> Vec<ConfigDir> {
-    use crate::plugins::claudecode::{discover_profiles_in, email_in};
+    use crate::plugins::claudecode::discover_profiles_in;
     let mut out: Vec<ConfigDir> = Vec::new();
-    let mut add = |name: String, path: PathBuf, config: PathBuf| {
-        if let Some(email) = email_in(&config)
-            && !out.iter().any(|d| d.email == email)
-        {
-            out.push(ConfigDir { name, path, email, account_id: account_id_in(&config) });
+    let mut add = |name: String, path: PathBuf, (email, account_id): (String, Option<String>)| {
+        if !out.iter().any(|d| d.email == email) {
+            out.push(ConfigDir { name, path, email, account_id });
         }
     };
     for n in discover_profiles_in(home) {
         let path = home.join(format!(".claude-profile-{n}"));
-        let config = path.join(".claude.json");
-        add(format!("Claude {n}"), path, config);
+        if let Some(who) = identity(&path.join(".claude.json")) {
+            add(format!("Claude {n}"), path, who);
+        }
     }
     let default = home.join(".claude");
     // without CLAUDE_CONFIG_DIR the CLI keeps this file beside the
     // directory, not in it
-    let inside = default.join(".claude.json");
-    let config = if email_in(&inside).is_some() { inside } else { home.join(".claude.json") };
-    if default.is_dir() {
-        add("Claude".into(), default, config);
+    let who = identity(&default.join(".claude.json")).or_else(|| identity(&home.join(".claude.json")));
+    if let Some(who) = who.filter(|_| default.is_dir()) {
+        add("Claude".into(), default, who);
     }
     out
 }
 
-/// The account's id in a CLI config, where the address sits beside it.
-fn account_id_in(config: &Path) -> Option<String> {
-    let v = json::parse(&std::fs::read_to_string(config).ok()?).ok()?;
-    let id = v.at(&["oauthAccount", "accountUuid"])?.str()?;
+/// The address and the account's id in a CLI config, read once.
+fn identity(config: &Path) -> Option<(String, Option<String>)> {
+    let body = std::fs::read_to_string(config).ok()?;
+    let email = crate::plugins::claudecode::email_in_text(&body)?;
+    Some((email, account_id_in(&body)))
+}
+
+/// `oauthAccount.accountUuid` in a CLI config's text, looked for only
+/// inside that object, which holds no nested one.
+pub(super) fn account_id_in(body: &str) -> Option<String> {
+    let at = body.find("\"oauthAccount\"")?;
+    let object = &body[at..at + body[at..].find('}')?];
+    let key = object.find("\"accountUuid\"")? + "\"accountUuid\"".len();
+    let value = object[key..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let id = &value[..value.find('"')?];
     (!id.is_empty()).then(|| id.to_string())
 }
 
@@ -195,40 +205,6 @@ fn credits_of(v: &Value) -> Option<Credits> {
     })
 }
 
-/// Until when each account's usage endpoint is not to be called, by
-/// address.  Kept in a file so a restart does not walk straight back
-/// into a refusal.
-#[derive(Debug, Default, PartialEq)]
-pub(super) struct Waits(BTreeMap<String, i64>);
-
-impl Waits {
-    pub(super) fn parse(text: &str) -> Waits {
-        let Ok(Value::Obj(kv)) = json::parse(text) else {
-            return Waits::default();
-        };
-        Waits(kv.into_iter().filter_map(|(email, until)| Some((email, until.i64()?))).collect())
-    }
-
-    pub(super) fn to_json(&self) -> String {
-        Value::Obj(self.0.iter().map(|(email, until)| (email.clone(), Value::from(*until))).collect()).to_json()
-    }
-
-    pub(super) fn wait(&mut self, account: &str, until: i64) {
-        self.0.insert(account.to_string(), until);
-    }
-
-    /// Until when `email` is not to be asked, if that is still ahead.
-    pub(super) fn until(&self, email: &str, now: i64) -> Option<i64> {
-        self.0.get(email).copied().filter(|until| now < *until)
-    }
-
-    /// Forget the waits that are over, so the file holds only accounts
-    /// currently refused.
-    pub(super) fn prune(&mut self, now: i64) {
-        self.0.retain(|_, until| now < *until);
-    }
-}
-
 /// What one request to the usage endpoint came to.
 #[derive(Debug, PartialEq)]
 // one of these per account per pass, held for a moment: boxing the
@@ -298,6 +274,18 @@ fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &Waits, now:
     Ok(outcome(http::get(USAGE_URL, &login.token).as_ref(), now))
 }
 
+/// Which of the held accounts is the one logged in at `dir`: by the
+/// provider's id, then by address, then, for a row that came back
+/// without an address (its address file was lost, or another version
+/// wrote the feed), by name.
+pub(super) fn held_for(held: &[Account], dir: &ConfigDir) -> Option<usize> {
+    let by_id = |a: &Account| dir.account_id.is_some() && a.account_id == dir.account_id;
+    held.iter()
+        .position(by_id)
+        .or_else(|| held.iter().position(|a| a.email == dir.email))
+        .or_else(|| held.iter().position(|a| a.email.is_empty() && a.name == dir.name))
+}
+
 /// One pass over every Claude account under `home`.  `held` is what
 /// earlier passes left; the result holds the accounts that still exist.
 pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> Vec<Account> {
@@ -307,7 +295,7 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
     let mut held = held;
     let mut out = Vec::new();
     for dir in config_dirs(home) {
-        let mut account = match held.iter().position(|a| a.email == dir.email) {
+        let mut account = match held_for(&held, &dir) {
             Some(i) => held.swap_remove(i),
             None => Account { email: dir.email.clone(), ..Account::default() },
         };

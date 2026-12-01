@@ -121,11 +121,10 @@ pub fn parse(body: &str) -> Option<CcUsage> {
         .unwrap_or(0);
     let accounts_start = body.find("\"accounts\"")?;
     let arr_start = body[accounts_start..].find('[')? + accounts_start;
-    let accounts: Vec<CcAccount> = objects_in_array(&body[arr_start..])
+    let mut accounts: Vec<CcAccount> = objects_in_array(&body[arr_start..])
         .into_iter()
-        .map(CcAccount::from_feed)
+        .filter_map(CcAccount::from_feed)
         .collect();
-    let mut accounts = accounts;
     if accounts.is_empty() {
         return None;
     }
@@ -486,6 +485,7 @@ pub fn parse_codex(body: &str) -> Option<CodexUsage> {
     let arr_start = body[accounts_start..].find('[')? + accounts_start;
     let mut accounts: Vec<CxAccount> = objects_in_array(&body[arr_start..])
         .into_iter()
+        .filter(|obj| account::was_read(obj))
         .map(|obj| CxAccount {
             name: str_field(obj, "name").unwrap_or_default(),
             email: str_field(obj, "email").unwrap_or_default(),

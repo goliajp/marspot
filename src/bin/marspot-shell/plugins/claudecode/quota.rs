@@ -351,6 +351,8 @@ mod tests {
             model_limits: Vec::new(),
             collected_at: 0,
             limits_as_of: None,
+            as_of_5h: None,
+            as_of_7d: None,
             tier: "default_claude_max_5x".into(),
         }
     }

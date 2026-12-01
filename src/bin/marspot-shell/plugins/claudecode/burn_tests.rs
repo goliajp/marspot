@@ -17,6 +17,8 @@ fn row(u7: f64, fable: f64, at: i64, reset: i64) -> CcAccount {
         model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(fable), reset: Some(reset) }],
         collected_at: at,
         limits_as_of: None,
+        as_of_5h: None,
+        as_of_7d: None,
         tier: "default_claude_max_20x".into(),
     }
 }
