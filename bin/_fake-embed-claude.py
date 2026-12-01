@@ -27,7 +27,9 @@ send a `pane.send` of "from inside" to <name>, or a `helper.list`,
 straight to the socket in MARSPOT_CONTROL and log its answer
 (`ctl<TAB>pid<TAB>...`).  `FAKE-RAW <socket> <word>` writes one user
 frame holding <word> straight into <socket>, as a process inside the
-session would (`raw<TAB>pid<TAB>ok` or the error).  At start it logs MARSPOT_CONTROL
+session would (`raw<TAB>pid<TAB>ok` or the error); it may appear more
+than once.  A control frame that arrives on the inbox, such as a
+receipt for a message refused, is logged (`control<TAB>pid<TAB>...`).  At start it logs MARSPOT_CONTROL
 (`env<TAB>pid<TAB>MARSPOT_CONTROL=<value, or - when not set>`).
 
 Environment:
@@ -192,8 +194,7 @@ def turn(text):
     m = re.search(r"FAKE-CTL-SEND (\S+)", text)
     if m:
         control({"op": "pane.send", "args": {"target": m.group(1), "text": "from inside"}})
-    m = re.search(r"FAKE-RAW (\S+) (\S+)", text)
-    if m:
+    for m in re.finditer(r"FAKE-RAW (\S+) (\S+)", text):
         raw(m.group(1), m.group(2))
     if "FAKE-CTL-LIST" in text:
         control({"op": "helper.list", "args": {}})
@@ -242,3 +243,5 @@ while True:
             continue
         if frame.get("type") == "user":
             turn(frame["message"]["content"])
+        elif frame.get("type") == "control":
+            note("control", line)

@@ -67,6 +67,13 @@ pub enum EndWhy {
     Lost,
 }
 
+/// Which helpers `Embed::helpers` lists: running, queued and ended
+/// ones, all of them or those with one tag.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HelperFilter {
+    pub tag: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HelperInfo {
     pub id: HelperId,
@@ -77,4 +84,10 @@ pub struct HelperInfo {
     pub state: HelperState,
     pub started_at: SystemTime,
     pub first_line: Option<String>,
+    /// as the spec gave it
+    pub tag: Option<String>,
+    /// set once it ended, for the 7 days or 256 runs it is kept
+    pub ended: Option<EndWhy>,
+    /// `result.md`, once it holds anything
+    pub result: Option<PathBuf>,
 }

@@ -9,18 +9,23 @@
 //!     opt: `via` (inbound through the host), `ro` / `noctl` (control
 //!     read-only / none), `nomcp` (no marspot MCP server)
 //!   say <id> <next|now|idle> <tag|-> <text…>
+//!   sayh <helper id> <next|now|idle> <tag|-> <text…>
 //!   end <id>
 //!   sessions
 //!   helper <host|parent session id> <cwd> <tag|-> <task…>
 //!   helpero <opt[,opt…]|-> <host|parent session id> <cwd> <tag|-> <task…>
 //!   helperb <budget ms> <host|parent session id> <cwd> <tag|-> <task…>
-//!   helpers
+//!   helpers                (running and queued)
+//!   runs [tag]             (running, queued and ended, by tag)
+//!   inbox <after|-> <max>
+//!   ack <id>
 //!   hstop <id>
 //!   send <to> <text…>
 //!   close
 //! Answers: `ok <command> …` or `err <command> <message>`; events:
 //! `event <debug form>`.  `EMBED_HOST_LIMITS=<sessions>,<helpers
-//! running>,<helpers queued>` sets limits other than the defaults.
+//! running>,<helpers queued>` and `EMBED_HOST_INBOX=<messages>,<bytes>`
+//! set limits other than the defaults.
 
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
@@ -29,8 +34,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use marspot_embed::{
-    AccountChoice, Agent, Class, Config, Control, Embed, HelperId, HelperSpec, HostName, Inbound, Limits, Parent, SessionBinary, SessionId,
-    SessionName, SessionSpec, When,
+    AccountChoice, Agent, Class, Config, Control, Embed, HelperFilter, HelperId, HelperSpec, InboxId, HostName, Inbound, Limits, Parent, SessionBinary, SessionId,
+    SessionName, SessionSpec, Target, When,
 };
 
 fn say(line: &str) {
@@ -77,7 +82,7 @@ fn start(e: &Embed, w: &[&str]) -> Result<String, String> {
     e.start(spec).map(|id| id.0.to_string()).map_err(|e| e.to_string())
 }
 
-fn say_to(e: &Embed, w: &[&str]) -> Result<String, String> {
+fn say_to(e: &Embed, w: &[&str], helper: bool) -> Result<String, String> {
     let [id, when, tag, text @ ..] = w else { return Err("say needs 4 words".into()) };
     let when = match *when {
         "now" => When::Now,
@@ -85,8 +90,26 @@ fn say_to(e: &Embed, w: &[&str]) -> Result<String, String> {
         _ => When::Next,
     };
     let tag = (*tag != "-").then(|| tag.to_string());
-    let id = SessionId(id.parse().map_err(|_| "bad id")?);
-    e.say(id, &text.join(" "), when, tag).map(|t| t.0.to_string()).map_err(|e| e.to_string())
+    let n: u64 = id.parse().map_err(|_| "bad id")?;
+    let to = if helper { Target::Helper(HelperId(n)) } else { Target::Session(SessionId(n)) };
+    e.say(to, &text.join(" "), when, tag).map(|t| t.0.to_string()).map_err(|e| e.to_string())
+}
+
+fn helper_row(h: &marspot_embed::HelperInfo) -> String {
+    let result = h.result.as_ref().map_or("-".to_string(), |p| p.display().to_string());
+    format!("{}:{:?}:{:?}:{}:{:?}:{result}", h.id.0, h.parent, h.state, h.tag.as_deref().unwrap_or("-"), h.ended)
+}
+
+fn inbox(e: &Embed, w: &[&str]) -> Result<String, String> {
+    let [after, max] = w else { return Err("inbox needs 2 words".into()) };
+    let after = (*after != "-").then(|| after.parse().map(InboxId)).transpose().map_err(|_| "bad id")?;
+    let max = max.parse().map_err(|_| "bad max")?;
+    let rows: Vec<String> = e
+        .inbox_read(after, max)
+        .iter()
+        .map(|m| format!("{}|{}|{}|{}", m.id.0, m.to.map_or("-".to_string(), |s| s.0.to_string()), m.from, m.text))
+        .collect();
+    Ok(rows.join(";"))
 }
 
 fn helper(e: &Embed, w: &[&str], budget: Option<Duration>, opts: &[&str]) -> Result<String, String> {
@@ -131,13 +154,29 @@ fn run(e: &Embed, cmd: &str, w: &[&str]) -> Result<String, String> {
             let [to, text @ ..] = w else { return Err("send needs 2 words".into()) };
             e.send(to, &text.join(" ")).map(|()| String::new()).map_err(|e| e.to_string())
         }
-        "helpers" => Ok(e.helpers().iter().map(|h| format!("{}:{:?}:{:?}", h.id.0, h.parent, h.state)).collect::<Vec<_>>().join(";")),
+        "helpers" => Ok(e
+            .helpers(&HelperFilter::default())
+            .iter()
+            .filter(|h| h.ended.is_none())
+            .map(|h| format!("{}:{:?}:{:?}", h.id.0, h.parent, h.state))
+            .collect::<Vec<_>>()
+            .join(";")),
+        "runs" => {
+            let filter = HelperFilter { tag: w.first().map(|t| t.to_string()) };
+            Ok(e.helpers(&filter).iter().map(helper_row).collect::<Vec<_>>().join(";"))
+        }
+        "inbox" => inbox(e, w),
+        "ack" => {
+            let id = InboxId(w.first().and_then(|s| s.parse().ok()).ok_or("bad id")?);
+            e.inbox_ack(id).map(|()| String::new()).map_err(|e| e.to_string())
+        }
+        "sayh" => say_to(e, w, true),
         "hstop" => {
             let id = HelperId(w.first().and_then(|s| s.parse().ok()).ok_or("bad id")?);
             e.helper_stop(id).map(|()| String::new()).map_err(|e| e.to_string())
         }
         "start" => start(e, w),
-        "say" => say_to(e, w),
+        "say" => say_to(e, w, false),
         "end" => {
             let id = SessionId(w.first().and_then(|s| s.parse().ok()).ok_or("bad id")?);
             e.end(id).map(|()| String::new()).map_err(|e| e.to_string())
@@ -165,9 +204,15 @@ fn print_events(e: Arc<Embed>, quit: Arc<AtomicBool>) -> std::thread::JoinHandle
 }
 
 fn limits() -> Limits {
-    let Ok(v) = std::env::var("EMBED_HOST_LIMITS") else { return Limits::default() };
-    let n: Vec<u32> = v.split(',').map(|x| x.parse().expect("a number")).collect();
-    Limits { sessions: n[0], helpers_running: n[1], helpers_queued: n[2], ..Limits::default() }
+    let numbers = |k: &str| -> Option<Vec<u32>> { Some(std::env::var(k).ok()?.split(',').map(|x| x.parse().expect("a number")).collect()) };
+    let mut l = Limits::default();
+    if let Some(n) = numbers("EMBED_HOST_LIMITS") {
+        (l.sessions, l.helpers_running, l.helpers_queued) = (n[0], n[1], n[2]);
+    }
+    if let Some(n) = numbers("EMBED_HOST_INBOX") {
+        (l.inbox_messages, l.inbox_bytes) = (n[0], n[1]);
+    }
+    l
 }
 
 fn main() {

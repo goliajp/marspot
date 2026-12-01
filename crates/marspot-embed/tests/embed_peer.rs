@@ -1,5 +1,5 @@
 //! Acceptance 6: the host is a peer by its name.  `marspot-peer send`
-//! to the host's name becomes a `Message` event, and the host reaches a
+//! to the host's name is kept in its inbox, and the host reaches a
 //! Claude session by that session's name.  No app runs.
 
 mod support;
@@ -25,8 +25,10 @@ fn embed_the_host_takes_messages_by_its_name_and_sends_by_a_session_s_name() {
         .output()
         .unwrap();
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-    let got = h.wait_line(10, |l| l.starts_with("event Message"));
-    assert!(got.contains("text: \"hello there\""), "{got}");
+    let got = h.wait_line(10, |l| l.starts_with("event Inbox"));
+    assert!(got.contains("to: None"), "{got}");
+    let got = h.cmd("inbox - 10");
+    assert!(got.contains("|-|") && got.ends_with("|hello there"), "{got}");
     assert!(got.contains("tester"), "{got}");
 
     // a Claude session registered under the host's account directory

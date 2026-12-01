@@ -11,7 +11,7 @@ use std::time::SystemTime;
 
 use crate::error::{CapSource, Error, LimitKind, Refusal};
 use crate::helper_queue::Queued;
-use crate::helper_types::{EndWhy, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
+use crate::helper_types::{EndWhy, HelperFilter, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
 use crate::inner::{Inner, Job, Table};
 use crate::meta::{HelperMeta, Meta, Reach};
 use crate::types::{Agent, Class, Event, SessionId, SessionName, State};
@@ -44,8 +44,16 @@ impl Embed {
         start_helper(&self.inner, spec)
     }
 
-    pub fn helpers(&self) -> Vec<HelperInfo> {
-        list(&self.inner, |_| true)
+    /// Helpers running, queued and ended (kept 7 days, the newest 256),
+    /// in number order; with a tag in `filter`, those with that tag.
+    /// Reads the helpers' directories.
+    pub fn helpers(&self, filter: &HelperFilter) -> Vec<HelperInfo> {
+        let mut out = list(&self.inner, |_| true);
+        let known: Vec<HelperId> = out.iter().map(|h| h.id).collect();
+        out.extend(crate::helper_runs::all(&self.inner.root).into_iter().filter(|h| !known.contains(&h.id)));
+        out.retain(|h| filter.tag.is_none() || h.tag == filter.tag);
+        out.sort_by_key(|h| h.id);
+        out
     }
 
     pub fn helper_stop(&self, h: HelperId) -> Result<(), Error> {
@@ -172,6 +180,9 @@ pub(crate) fn list(inner: &Inner, keep: impl Fn(Parent) -> bool) -> Vec<HelperIn
             state,
             started_at: m.started_at,
             first_line: None,
+            tag: h.tag.clone(),
+            ended: None,
+            result: crate::helper_runs::result_path(&inner.root.helper_dir(m.id.0)),
         })
     };
     let running = t.sessions.values().filter_map(|l| info(&l.meta, helper_state(&l.state)));
@@ -243,6 +254,7 @@ pub(crate) fn ended(inner: &Inner, meta: &Meta, why: EndWhy, last_screen: String
     let _ = crate::root::log_fact(&inner.root, &format!("helper-end\t{id}\t{why:?}"));
     crate::l3::forget(&inner.root, id);
     inner.accounts.release(SessionId(id));
+    crate::helper_runs::write(&inner.root, meta, &why);
     crate::helper_dirs::stamp_ended(&inner.root, id);
     crate::helper_dirs::sweep(&inner.root, SystemTime::now());
     let tag = meta.helper.as_ref().and_then(|h| h.tag.clone());

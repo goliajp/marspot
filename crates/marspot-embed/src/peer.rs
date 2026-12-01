@@ -1,7 +1,7 @@
 //! The host as a peer: a record in a Claude session registry under the
 //! host's own name, and an inbox socket served by `embed-inbox`, so
 //! `marspot-peer send <host> …` and any agent session reach it.  What
-//! arrives becomes an `Event::Message`; whether to trust it is the
+//! arrives is kept in the host's inbox (`host_inbox`); whether to trust it is the
 //! host's call.  The record names the host's process, so readers drop
 //! it once the host is gone, and the host writes it again on open.
 
@@ -16,11 +16,12 @@ use std::sync::atomic::Ordering;
 
 use marspot_json::{Value, obj};
 use marspot_peer::envelope::{self, Mode};
-use marspot_peer::frame::{self, Inbound, Priority};
+use marspot_peer::frame::{self, Inbound, Priority, UserFrame};
 
 use crate::error::Error;
 use crate::inner::Inner;
-use crate::types::{Class, Event, SessionId};
+use crate::host_inbox::{Arrived, Incoming};
+use crate::types::{Class, SessionId};
 use crate::Embed;
 
 /// What a record of ours says it is, beside Claude Code's own fields.
@@ -102,8 +103,8 @@ pub(crate) fn serve(inner: Arc<Inner>, listener: UnixListener) {
         }
         if ready[0] {
             while let Some(conn) = crate::accept::take(&listener) {
-                for ev in read_messages(&mut BufReader::new(conn)) {
-                    inner.emit(ev);
+                for a in read_messages(&mut BufReader::new(conn)) {
+                    crate::host_inbox::take_in(&inner, a);
                 }
             }
         }
@@ -118,12 +119,12 @@ pub(crate) fn serve(inner: Arc<Inner>, listener: UnixListener) {
 /// The messages of one connection: at most 256 lines, each at most
 /// `MAX_LINE` bytes (a longer one ends the connection), each body cut
 /// to `MAX_SEND_BYTES`.
-fn read_messages(r: &mut impl BufRead) -> Vec<Event> {
+fn read_messages(r: &mut impl BufRead) -> Vec<Arrived> {
     let mut out = Vec::new();
     for _ in 0..256 {
         let Ok(LineRead::Line(line)) = marspot_peer::control::read_line(r) else { break };
         if let Ok(Inbound::User(f)) = frame::parse_line(&line) {
-            out.push(message(f.content, f.from, None));
+            out.push(arrived(f, None));
         }
     }
     out
@@ -144,13 +145,14 @@ fn capped(mut text: String) -> String {
     text
 }
 
-/// A message as the host is told it; `to`: the session it was sent
-/// to, `None` for the host itself.
-pub(crate) fn message(content: String, from: Option<String>, to: Option<SessionId>) -> Event {
-    match envelope::parse(&content) {
-        Some(p) => Event::Message {
+/// A message as the host keeps it; `to`: the session it was sent to,
+/// `None` for the host itself.
+pub(crate) fn arrived(f: UserFrame, to: Option<SessionId>) -> Arrived {
+    let from = f.from.clone();
+    let m = match envelope::parse(&f.content) {
+        Some(p) => Incoming {
             to,
-            from: p.from_name.or(p.from.clone()).or(from).unwrap_or_default(),
+            from: p.from_name.or(p.from.clone()).or(from.clone()).unwrap_or_default(),
             from_class: match p.from_mode {
                 Some(Mode::Bypass) => Class::Bypass,
                 _ => Class::Prompting,
@@ -158,8 +160,9 @@ pub(crate) fn message(content: String, from: Option<String>, to: Option<SessionI
             text: capped(p.body),
             reply_to: p.from,
         },
-        None => Event::Message { to, from: from.clone().unwrap_or_default(), from_class: Class::Prompting, text: capped(content), reply_to: from },
-    }
+        None => Incoming { to, from: from.clone().unwrap_or_default(), from_class: Class::Prompting, text: capped(f.content), reply_to: from.clone() },
+    };
+    Arrived { m, sender: from, msg_id: f.msg_id }
 }
 
 /// Wake `serve` for good and remove the record and the socket.
@@ -207,7 +210,7 @@ mod tests {
         let input = format!("{}{}{}", line("short"), line(&long), "z".repeat(MAX_LINE + 2));
         let evs = read_messages(&mut std::io::Cursor::new(input.clone() + &line("after")));
         assert_eq!(evs.len(), 2, "the over-long line and what follows it are not read");
-        let Event::Message { text, .. } = &evs[1] else { panic!("{evs:?}") };
+        let text = &evs[1].m.text;
         assert!(text.starts_with(&"y".repeat(MAX_SEND_BYTES)));
         assert!(text.ends_with(&format!("[cut at {MAX_SEND_BYTES} bytes of {}]", MAX_SEND_BYTES + 10)), "{}", &text[MAX_SEND_BYTES..]);
         assert_eq!(capped("é".repeat(MAX_SEND_BYTES)).len(), MAX_SEND_BYTES + format!("\n[cut at {MAX_SEND_BYTES} bytes of {}]", 2 * MAX_SEND_BYTES).len());

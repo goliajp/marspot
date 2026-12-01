@@ -1,0 +1,148 @@
+//! The host's inbox on disk, helper runs kept by tag, and a `say` to a
+//! helper.  Stand-in agents only.
+
+mod support;
+
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use support::{Host, Sandbox};
+
+/// `marspot-peer send --from tester <to> <text>`, retried until the
+/// name is there.
+fn send_outside(sb: &Sandbox, to: &str, text: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let out = Command::new(support::peer_bin())
+            .args(["send", "--from", "tester", to, text])
+            .env("HOME", sb.dir.join("home"))
+            .env_remove("CLAUDE_CONFIG_DIR")
+            .output()
+            .unwrap();
+        if out.status.success() {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{}", String::from_utf8_lossy(&out.stderr));
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+/// The host's inbox once `f` accepts it, within `secs`.
+fn inbox_until(h: &mut Host, cmd: &str, secs: u64, f: impl Fn(&str) -> bool) -> String {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    loop {
+        let rows = h.cmd(cmd);
+        if f(&rows) {
+            return rows;
+        }
+        assert!(Instant::now() < deadline, "{rows}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn log_has(sb: &Sandbox, text: &str, secs: u64) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < deadline {
+        if std::fs::read_to_string(sb.log()).unwrap_or_default().contains(text) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+/// Messages to the host keep their numbers through a host killed and
+/// opened again; what was acknowledged is not read again, and the next
+/// message takes the next number.
+#[test]
+fn embed_the_host_s_inbox_survives_a_kill_and_resumes_after_the_ack() {
+    let sb = Sandbox::new();
+    let mut h = sb.host();
+    for n in 1..=3 {
+        send_outside(&sb, support::HOST, &format!("note-{n}"));
+    }
+    let rows = inbox_until(&mut h, "inbox - 10", 10, |r| r.contains("note-3"));
+    assert!(rows.starts_with("ok inbox 1|-|") && rows.contains(";2|-|") && rows.contains(";3|-|"), "{rows}");
+    assert!(h.cmd("ack 2").starts_with("ok ack"));
+    h.kill9();
+
+    let mut h = sb.host();
+    let rows = h.cmd("inbox - 10");
+    assert!(rows.starts_with("ok inbox 3|-|") && rows.ends_with("note-3"), "only the unacknowledged one: {rows}");
+    send_outside(&sb, support::HOST, "note-4");
+    h.wait_line(10, |l| l.contains("event Inbox { id: InboxId(4), to: None }"));
+    let after = h.cmd("inbox 3 10");
+    assert!(after.starts_with("ok inbox 4|") && after.ends_with("|note-4") && !after.contains("note-3"), "{after}");
+}
+
+/// A full inbox refuses a message back to its sender, who is told why,
+/// and keeps what it holds; once read and acknowledged it takes more.
+#[test]
+fn embed_a_full_inbox_refuses_back_to_the_sender() {
+    let mut sb = Sandbox::new();
+    sb.extra_env.push(("EMBED_HOST_INBOX".into(), "2,1000000".into()));
+    let mut h = sb.host();
+    let w1 = h.start(&sb, "w1");
+    h.wait_state(w1, "AwaitingInput", 20);
+    let sock = sb.state().join("inbox.sock");
+    let raw = |w: &str| format!("FAKE-RAW {} {w}", sock.display());
+    let said = h.cmd(&format!("say {w1} next t1 {} {} {}", raw("m-one"), raw("m-two"), raw("m-three")));
+    assert!(said.starts_with("ok say"), "{said}");
+    assert!(log_has(&sb, "queue-full", 20), "the sender was told: {:?}", sb.logged("control"));
+    let told = sb.logged("control").join("\n");
+    assert!(told.contains("is full (2 messages"), "{told}");
+    let rows = inbox_until(&mut h, "inbox - 10", 10, |r| r.contains("m-two"));
+    assert!(rows.contains("m-one") && !rows.contains("m-three"), "{rows}");
+
+    assert!(h.cmd("ack 2").starts_with("ok ack"));
+    h.wait_state(w1, "AwaitingInput, tag: Some(\"t1\")", 20);
+    assert!(h.cmd(&format!("say {w1} next t2 {}", raw("m-four"))).starts_with("ok say"));
+    inbox_until(&mut h, "inbox - 10", 20, |r| r.contains("m-four"));
+}
+
+/// A helper that ended is found by its tag after the host came back,
+/// with why it ended and where its result is.
+#[test]
+fn embed_an_ended_helper_is_found_by_its_tag_after_a_restart() {
+    let sb = Sandbox::new();
+    let mut h = sb.host();
+    let a = h.cmd(&format!("helper host {} job-7 count the files", sb.work().display()));
+    let id: u64 = a.strip_prefix("ok helper ").unwrap_or_else(|| panic!("{a}")).trim().parse().unwrap();
+    h.wait_line(30, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id}), why: Done")));
+    h.kill9();
+
+    let mut h = sb.host();
+    let runs = h.cmd("runs job-7");
+    let result = sb.state().join(format!("helpers/{id}/result.md"));
+    assert_eq!(runs, format!("ok runs {id}:Host:Ended:job-7:Some(Done):{}", result.display()));
+    assert_eq!(h.cmd("runs job-8").trim_end(), "ok runs");
+    assert_eq!(h.cmd("helpers").trim_end(), "ok helpers", "not among the running");
+}
+
+/// A `say` to a helper waits for the turn in progress, then is its next
+/// turn; addressed as a session it is not found.
+#[test]
+fn embed_a_say_to_a_helper_lands_between_turns() {
+    let sb = Sandbox::new();
+    let mut h = sb.host();
+    std::fs::write(sb.hold(), "").unwrap();
+    let a = h.cmd(&format!("helper host {} tb a long task", sb.work().display()));
+    let id: u64 = a.strip_prefix("ok helper ").unwrap_or_else(|| panic!("{a}")).trim().parse().unwrap();
+    h.wait_line(20, |l| l.contains(&format!("HelperState {{ h: HelperId({id}), state: Working")));
+    // its first turn has begun, so its inbox is up (the start line
+    // names the task too)
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sb.logged("turn").iter().any(|l| l.contains("Read the task in")) {
+        assert!(Instant::now() < deadline, "{:?}", sb.logged("start"));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let wrong = h.cmd(&format!("say {id} next - not a session"));
+    assert!(wrong.starts_with("err say") && wrong.contains(&format!("no session {id}")), "{wrong}");
+    let said = h.cmd(&format!("sayh {id} next t2 between-turns"));
+    assert!(said.starts_with("ok sayh"), "{said}");
+    assert!(!log_has(&sb, "between-turns", 2), "not into the turn in progress");
+    std::fs::remove_file(sb.hold()).unwrap();
+    assert!(log_has(&sb, "between-turns", 20), "{:?}", sb.logged("turn"));
+    let turns = sb.logged("turn");
+    assert!(turns[0].contains("Read the task in") && turns[1].ends_with("\tbetween-turns"), "{turns:?}");
+}

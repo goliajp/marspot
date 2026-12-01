@@ -3,7 +3,7 @@
 //! (`divert/<id>.sock`, marked routed in the name table) rather than to
 //! its agent's inbox.  What the host itself, or a process under one of
 //! its sessions or helpers, sends there is passed on to the agent
-//! unchanged; anything else becomes an `Event::Message` naming the
+//! unchanged; anything else is kept in the host's inbox naming the
 //! session and never reaches the agent.  The sender is told apart by
 //! the process at the other end of the connection while it is still
 //! connected; one that wrote and closed already (as `marspot-peer send`
@@ -132,7 +132,7 @@ fn one(inner: &Inner, id: u64, conn: &UnixStream) {
         if by_pid || from.is_some_and(|f| inside_at.contains(&f)) {
             passing.push(line);
         } else if let Ok(Frame::User(f)) = parsed {
-            inner.emit(crate::peer::message(f.content, f.from, Some(SessionId(id))));
+            crate::host_inbox::take_in(inner, crate::peer::arrived(f, Some(SessionId(id))));
         }
     }
     pass_on(inner, id, &passing);
@@ -175,14 +175,15 @@ mod tests {
             let st = std::process::Command::new("/usr/bin/python3").args(["-c", script, sock.to_str().unwrap(), &line]).status().unwrap();
             assert!(st.success());
         }
-        let mut got = Vec::new();
-        while got.len() < 2 {
+        let mut woke = 0;
+        while woke < 2 {
             match inner.events.next(Some(Duration::from_secs(10))) {
-                Some(Event::Message { to, text, .. }) => got.push((to, text)),
+                Some(Event::Inbox { .. }) => woke += 1,
                 Some(_) => {}
-                None => panic!("no event; got {got:?}"),
+                None => panic!("no event"),
             }
         }
+        let mut got: Vec<_> = inner.inbox().read(None, 10).into_iter().map(|m| (m.to, m.text)).collect();
         got.sort_by_key(|(to, _)| to.map(|s| s.0));
         assert_eq!(got, vec![(None, "to-host".to_string()), (Some(SessionId(7)), "to-seven".to_string())]);
         inner.stop.store(true, std::sync::atomic::Ordering::Release);

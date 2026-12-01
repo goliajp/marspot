@@ -22,11 +22,13 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
     root::write_owner(&root)?;
     let bin = session_binary(&cfg.session_binary);
     link_current(&root, &bin)?;
+    let limits = cfg.limits.capped();
     let inner = Inner {
         host: cfg.host,
+        inbox: Mutex::new(crate::host_inbox::Store::open(&root, limits.inbox_messages, u64::from(limits.inbox_bytes))?),
         root,
         bin,
-        limits: cfg.limits.capped(),
+        limits,
         accounts: Box::new(Interim),
         events: Events::new()?,
         kq: Kq::new()?,

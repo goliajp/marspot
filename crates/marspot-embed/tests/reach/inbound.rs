@@ -14,7 +14,7 @@ fn transcripts_hold(sb: &Sandbox, text: &str) -> bool {
 }
 
 /// A message from outside to a session whose inbound goes through the
-/// host reaches the host as an event naming the session, and nothing
+/// host is kept in the host's inbox naming the session, and nothing
 /// of it reaches the agent; the host's own `say`, the host's send by
 /// name and a process inside another of its sessions still reach it.
 #[test]
@@ -28,8 +28,9 @@ fn embed_via_host_a_message_from_outside_reaches_only_the_host() {
         h.wait_state_from(mark, id, "AwaitingInput", 20);
     }
     send_outside(&sb, "it-host.w1", "outside-secret-1");
-    let ev = h.wait_line(20, |l| l.starts_with("event Message") && l.contains("outside-secret-1"));
-    assert!(ev.contains(&format!("to: Some(SessionId({w1}))")) && ev.contains("tester"), "{ev}");
+    h.wait_line(20, |l| l.starts_with("event Inbox") && l.contains(&format!("to: Some(SessionId({w1}))")));
+    let kept = h.cmd("inbox - 10");
+    assert!(kept.contains(&format!("|{w1}|")) && kept.contains("tester") && kept.contains("outside-secret-1"), "{kept}");
 
     assert!(h.cmd(&format!("say {w1} next t1 from-the-host-say")).starts_with("ok say"));
     assert!(log_has(&sb, "from-the-host-say", 20));

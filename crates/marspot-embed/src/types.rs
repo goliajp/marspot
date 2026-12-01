@@ -43,6 +43,26 @@ named!(SessionName, "session name");
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SessionId(pub u64);
 
+/// Whom a `say()` is for: a session or a helper, by its number.  Both
+/// take it the same way, through the agent's own inbox.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Session(SessionId),
+    Helper(HelperId),
+}
+
+impl From<SessionId> for Target {
+    fn from(s: SessionId) -> Target {
+        Target::Session(s)
+    }
+}
+
+impl From<HelperId> for Target {
+    fn from(h: HelperId) -> Target {
+        Target::Helper(h)
+    }
+}
+
 /// One `say()`; its delivery shows as a `SessionState` change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Ticket(pub u64);
@@ -99,11 +119,15 @@ pub struct Limits {
     pub helpers_queued: u32,
     /// `say()`s not yet answered, per session, default 64, at most 64
     pub say_backlog: u32,
+    /// messages unread in the host's inbox, default 1024, at most 4096
+    pub inbox_messages: u32,
+    /// bytes unread in the host's inbox, default 4 MiB, at most 16 MiB
+    pub inbox_bytes: u32,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { sessions: 16, helpers_running: 4, helpers_queued: 16, say_backlog: 64 }
+        Limits { sessions: 16, helpers_running: 4, helpers_queued: 16, say_backlog: 64, inbox_messages: 1024, inbox_bytes: 4 << 20 }
     }
 }
 
@@ -115,6 +139,8 @@ impl Limits {
             helpers_running: self.helpers_running.clamp(1, 8),
             helpers_queued: self.helpers_queued.min(16),
             say_backlog: self.say_backlog.clamp(1, 64),
+            inbox_messages: self.inbox_messages.clamp(1, 4096),
+            inbox_bytes: self.inbox_bytes.clamp(64 << 10, 16 << 20),
         }
     }
 }
@@ -125,7 +151,7 @@ pub enum Inbound {
     /// into the agent's own inbox, as the sender asked
     #[default]
     Direct,
-    /// to the host, as an `Event::Message` naming the session; only the
+    /// to the host's inbox, naming the session; only the
     /// host's own `say()` reaches the agent.  Messages from the host and
     /// from its other sessions and helpers still go straight in
     ViaHost,
@@ -245,10 +271,10 @@ pub enum Event {
     /// `tag`: of the `say()` this state follows
     SessionState { s: SessionId, state: State, tag: Option<String> },
     SessionRestored { s: SessionId, how: Restore },
-    /// a message to the host, or with `to` to one of its sessions or
-    /// helpers whose inbound goes through the host; `from_class` is what
-    /// the sender says of itself, `reply_to` its address
-    Message { to: Option<SessionId>, from: String, from_class: Class, text: String, reply_to: Option<String> },
+    /// a message waits in the host's inbox (`Embed::inbox_read`) under
+    /// `id`: one to the host, or with `to` one sent from outside to a
+    /// session or helper whose inbound goes through the host
+    Inbox { id: crate::host_inbox::InboxId, to: Option<SessionId> },
     HelperState { h: HelperId, state: HelperState, tag: Option<String> },
     /// `result`: the whole of `result.md`, at most 256 KiB
     HelperEnded { h: HelperId, why: EndWhy, result: Option<String>, last_screen: String, tag: Option<String> },
@@ -273,9 +299,11 @@ mod tests {
 
     #[test]
     fn limits_are_held_to_their_maximums() {
-        let l = Limits { sessions: 1000, helpers_running: 99, helpers_queued: 1000, say_backlog: 1000 }.capped();
+        let l = Limits { sessions: 1000, helpers_running: 99, helpers_queued: 1000, say_backlog: 1000, inbox_messages: 1 << 20, inbox_bytes: u32::MAX }.capped();
         assert_eq!((l.sessions, l.helpers_running, l.helpers_queued, l.say_backlog), (64, 8, 16, 64));
-        let l = Limits { sessions: 0, helpers_running: 0, helpers_queued: 0, say_backlog: 0 }.capped();
+        assert_eq!((l.inbox_messages, l.inbox_bytes), (4096, 16 << 20));
+        let l = Limits { sessions: 0, helpers_running: 0, helpers_queued: 0, say_backlog: 0, inbox_messages: 0, inbox_bytes: 0 }.capped();
         assert_eq!((l.sessions, l.helpers_running, l.helpers_queued, l.say_backlog), (1, 1, 0, 1));
+        assert_eq!((l.inbox_messages, l.inbox_bytes), (1, 64 << 10));
     }
 }

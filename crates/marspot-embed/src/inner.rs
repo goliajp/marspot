@@ -162,11 +162,16 @@ pub(crate) struct Inner {
     pub diverts: Mutex<Vec<(u64, std::os::unix::net::UnixListener)>>,
     /// tells `embed-inbox` the diverted sockets changed
     pub inbox_wake: crate::accept::Wake,
+    pub inbox: Mutex<crate::host_inbox::Store>,
 }
 
 impl Inner {
     pub(crate) fn table(&self) -> MutexGuard<'_, Table> {
         self.table.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn inbox(&self) -> MutexGuard<'_, crate::host_inbox::Store> {
+        self.inbox.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn emit(&self, ev: Event) {
@@ -253,6 +258,7 @@ impl Inner {
             wakeups: Default::default(),
             diverts: Default::default(),
             inbox_wake: crate::accept::Wake::new().unwrap(),
+            inbox: Mutex::new(crate::host_inbox::Store::open(&Root::new(dir.to_path_buf()).unwrap(), 1024, 4 << 20).unwrap()),
         }
     }
 }

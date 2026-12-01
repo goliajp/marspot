@@ -26,8 +26,10 @@ mod error;
 mod events;
 mod helper_dirs;
 mod helper_queue;
+mod helper_runs;
 mod helper_types;
 mod helpers;
+mod host_inbox;
 mod inner;
 mod jobs;
 mod kq;
@@ -46,10 +48,11 @@ mod watch;
 
 pub use error::{CapSource, Error, LimitKind, Refusal};
 pub use events::Events;
-pub use helper_types::{EndWhy, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
+pub use host_inbox::{InboxId, InboxMessage};
+pub use helper_types::{EndWhy, HelperFilter, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
 pub use types::{
     AccountChoice, Agent, Class, Control, Event, HostName, Inbound, Limits, Prompt, PromptId, PromptKind, Reason, Restore, SessionBinary,
-    SessionId, SessionInfo, SessionName, SessionSpec, State, Ticket, When,
+    SessionId, SessionInfo, SessionName, SessionSpec, State, Target, Ticket, When,
 };
 
 use inner::Inner;

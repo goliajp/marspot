@@ -9,7 +9,7 @@ use crate::accounts::PickSpec;
 use crate::error::{CapSource, Error, LimitKind, Refusal};
 use crate::inner::{Inner, Live};
 use crate::meta::{Meta, Reach};
-use crate::types::{AccountChoice, Agent, Control, Event, SessionId, SessionInfo, SessionSpec, State, Ticket, When};
+use crate::types::{AccountChoice, Agent, Control, Event, SessionId, SessionInfo, SessionSpec, State, Target, Ticket, When};
 use crate::Embed;
 
 /// The most one `say` carries.
@@ -78,20 +78,27 @@ impl Embed {
             .collect()
     }
 
-    /// Hand `text` to the session's agent through its own inbox, never
-    /// by typing.  `tag` comes back on the state changes that follow.
-    /// Refused over 256 KiB, or with the session's backlog full.
-    pub fn say(&self, s: SessionId, text: &str, when: When, tag: Option<String>) -> Result<Ticket, Error> {
+    /// Hand `text` to the agent of a session or a helper through its
+    /// own inbox, never by typing; `When::Next` waits for the turn in
+    /// progress to end.  `tag` comes back on a session's state changes
+    /// that follow (a helper's events keep the tag of its spec).
+    /// Refused over 256 KiB, or with the backlog full.
+    pub fn say(&self, to: impl Into<Target>, text: &str, when: When, tag: Option<String>) -> Result<Ticket, Error> {
         let inner = &self.inner;
         if text.len() > SAY_MAX_BYTES {
             return Err(refused(Refusal::Limit { which: LimitKind::MessageBytes, cap: SAY_MAX_BYTES as u32 }));
         }
+        let (s, helper, what) = match to.into() {
+            Target::Session(s) => (s, false, "session"),
+            Target::Helper(h) => (SessionId(h.0), true, "helper"),
+        };
         let not_found = || Error::NotFound { what: "agent inbox of session", id: s.0.to_string() };
         // the backlog slot is taken under the lock and the inbox written
         // outside it: a slow inbox must not hold up the watch thread
         let meta = {
             let mut t = inner.table();
-            let live = t.sessions.get_mut(&s.0).filter(|l| l.pid != 0).ok_or(Error::NotFound { what: "session", id: s.0.to_string() })?;
+            let live = t.sessions.get_mut(&s.0).filter(|l| l.pid != 0 && l.meta.helper.is_some() == helper);
+            let live = live.ok_or(Error::NotFound { what, id: s.0.to_string() })?;
             if live.meta.agent != Agent::Claude {
                 return Err(refused(Refusal::Unsupported { agent: live.meta.agent, op: "say" }));
             }
