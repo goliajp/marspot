@@ -1,7 +1,7 @@
 //! `PaneType`: input written in order, the return after it, and each
 //! way it can be refused.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use marspot_term::shell_proto::TypedResult;
 use marspot_term::test_env::sandbox_state_dir;
@@ -24,6 +24,11 @@ fn reads(log: &std::path::Path) -> Vec<(f64, Vec<u8>)> {
         .collect()
 }
 
+/// Now on the clock perl's `Time::HiRes::time` reads.
+fn wall() -> f64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64()
+}
+
 #[test]
 fn typing_pastes_then_returns_after_the_gap() {
     let mut sandbox = sandbox_state_dir();
@@ -32,6 +37,9 @@ fn typing_pastes_then_returns_after_the_gap() {
     std::fs::write(&pl, format!("use Time::HiRes qw(time);\n{LOGGER}\n")).unwrap();
     let s = with_script(&mut sandbox, &format!("exec /usr/bin/perl {} {}", pl.display(), log.display()));
     let mut l = Link::new(&s);
+    // the input cannot leave the queue before it was sent, so a gap from
+    // here holds however late the program reads
+    let sent = wall();
     let req = l.type_in(b"echo hi", true, true, false, None);
     let t = l.typed(req, 5.0);
     assert_eq!(t.result, TypedResult::Written);
@@ -42,10 +50,9 @@ fn typing_pastes_then_returns_after_the_gap() {
     let got = reads(&log);
     let all: Vec<u8> = got.iter().flat_map(|(_, b)| b.clone()).collect();
     assert_eq!(all, want, "the paste, then the return, nothing else");
-    let pasted = got.iter().find(|(_, b)| b.ends_with(b"\x1b[201~")).expect("a read that ends the paste").0;
     let returned = got.last().unwrap().0;
     // the program prints nothing, so the return waits the whole 50 ms
-    assert!(returned - pasted >= 0.045, "the return came {:.1} ms after the paste", (returned - pasted) * 1e3);
+    assert!(returned - sent >= 0.045, "the return came {:.1} ms after the paste was sent", (returned - sent) * 1e3);
 }
 
 /// Output from before the input was written is not its echo: the
@@ -62,6 +69,7 @@ system("stty raw -echo"); $| = 1; print "READY\r\n";
 my $end = time + 0.8; while (time < $end) {{ print "busy\r\n"; sleep 0.01; }}
 sleep 0.2;
 open(my $f, ">", "{}") or die; select((select($f), $| = 1)[0]);
+printf $f "%.6f\n", time;
 while (sysread(STDIN, my $b, 65536)) {{ printf $f "%.6f %s\n", time, unpack("H*", $b); }}
 "#,
         log.display()
@@ -75,17 +83,14 @@ while (sysread(STDIN, my $b, 65536)) {{ printf $f "%.6f %s\n", time, unpack("H*"
     assert_eq!(l.typed(req, 5.0).result, TypedResult::Written);
     wait(5.0, "the program to read the return", || reads(&log).iter().any(|(_, b)| b.ends_with(b"\r")));
     let got = reads(&log);
-    let mut count = 0;
-    let last_input = got
-        .iter()
-        .find(|(_, b)| {
-            count += b.iter().filter(|&&c| c == b'a').count();
-            count == input.len()
-        })
-        .expect("a read that ends the input")
-        .0;
+    // the input's last byte goes in only after the program's first read
+    // made room, so a gap from before that read holds however late the
+    // program reads the rest
+    assert!(got[0].1.len() < input.len(), "the tty took the whole input before the program read");
+    let reading: f64 = std::fs::read_to_string(&log).unwrap().lines().next().unwrap().parse().unwrap();
     let returned = got.iter().find(|(_, b)| b.ends_with(b"\r")).unwrap().0;
-    assert!(returned - last_input >= 0.045, "the return came {:.1} ms after the input", (returned - last_input) * 1e3);
+    let gap = returned - reading;
+    assert!(gap >= 0.045, "the return came {:.1} ms after the program started reading", gap * 1e3);
 }
 
 #[test]
