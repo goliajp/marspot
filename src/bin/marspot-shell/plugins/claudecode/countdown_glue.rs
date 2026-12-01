@@ -58,7 +58,13 @@ impl ClaudecodePlugin {
         }
         let typed = crate::plugins::cold_restore::hub_last_typed_ms(sid);
         match self.rules.counts.ask(sid, row, (from, to), now_ms(), typed, may_end) {
-            Step::Blocked => Gate::Off,
+            Step::Blocked | Step::Declined { fresh: false } => Gate::Off,
+            Step::Declined { fresh: true } => {
+                wire::declare(sid, CountdownDecl::End(CountdownEnd::Withdrawn));
+                let line = format!("sid={sid} row={} from=P{from} to=P{to} why=changing_hands", row.id());
+                host.log(LogLevel::Info, "svc.switch.countdown.declined", &line);
+                Gate::Off
+            }
             Step::Wait => Gate::Wait,
             Step::Count { restarted } => {
                 let r = self.rules.counts.running[&sid].clone();
