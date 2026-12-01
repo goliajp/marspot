@@ -32,6 +32,9 @@ pub(super) struct Asker {
     /// The full name (`base#code`) of the pane the asker was in: it
     /// still finds the pane after the session in it has changed.
     pub(super) pane: Option<String>,
+    /// That pane's own id: its code passes to another pane once it has
+    /// closed, its id never does.
+    pub(super) pane_sid: Option<u64>,
     /// The question's id and first words, for a later session of the
     /// pane to place the answer.
     pub(super) msg_id: Option<String>,
@@ -41,9 +44,14 @@ pub(super) struct Asker {
 impl Asker {
     /// Is `to`, as Codex wrote it in a `SendMessage`, this asker?
     fn is(&self, to: &str) -> bool {
-        to == self.reply_to
-            || self.name.as_deref().is_some_and(|n| to == n || to.starts_with(&format!("{n} ")))
-            || self.pane.as_deref().and_then(code_of).is_some_and(|c| code_of(to) == Some(c))
+        if to == self.reply_to || self.pane.as_deref().and_then(code_of).is_some_and(|c| code_of(to) == Some(c)) {
+            return true;
+        }
+        // `claude:asker`, `asker`, `asker [3c0340]`: the session's name
+        // or its pane's base, with or without the agent in front
+        let names = [self.name.as_deref(), self.name.as_deref().map(base_of), self.pane.as_deref().map(base_of)];
+        let named = |to: &str| names.iter().flatten().any(|n| to == *n || to.starts_with(&format!("{n} ")));
+        named(to) || without_kind(to).is_some_and(named)
     }
 
     /// How the asker is named to the answering session and its user.
@@ -54,9 +62,21 @@ impl Asker {
 
 /// The pane code in a recipient string (`claude:alt#3381` -> 3381):
 /// a pane keeps it for life, whatever it is called.
-fn code_of(to: &str) -> Option<u16> {
+pub(super) fn code_of(to: &str) -> Option<u16> {
     let (_, c) = to.trim().rsplit_once('#')?;
     c.parse().ok().filter(|n| c.len() == 4 && (1000..=9999).contains(n))
+}
+
+/// A name without its code: `asker#4751` -> `asker`.
+fn base_of(name: &str) -> &str {
+    name.rsplit_once('#').map_or(name, |(b, _)| b)
+}
+
+/// A recipient without the agent written in front of it
+/// (`claude:asker` -> `asker`).
+fn without_kind(to: &str) -> Option<&str> {
+    let (kind, rest) = to.split_once(':')?;
+    (!kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphabetic()) && kind != "uds").then_some(rest)
 }
 
 /// The first words of a question, on one line.
@@ -257,7 +277,7 @@ mod tests {
 
     #[test]
     fn an_answer_codex_sent_itself_is_not_sent_again() {
-        for to in ["GoliaQIP 与 QIP MobileApp", "uds:/tmp/cc-socks/16618.sock", "GoliaQIP 与 QIP MobileApp [3c0340]", "qip#4751", "claude:qip#4751", "renamed#4751"] {
+        for to in ["GoliaQIP 与 QIP MobileApp", "uds:/tmp/cc-socks/16618.sock", "GoliaQIP 与 QIP MobileApp [3c0340]", "qip#4751", "claude:qip#4751", "renamed#4751", "claude:qip", "qip", "claude:GoliaQIP 与 QIP MobileApp"] {
             let mut r = Replies::default();
             r.steered("t3", asker());
             r.item("t3", &item(&format!(r#"{{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","arguments":{{"to":"{to}","message":"hi"}}}}"#)));
@@ -269,6 +289,20 @@ mod tests {
         r.item("t4", &item(r#"{"type":"mcpToolCall","id":"x","server":"marspot","tool":"SendMessage","arguments":{"to":"someone-else"}}"#));
         r.item("t4", &says("final_answer", "a"));
         assert_eq!(r.completed("t4").len(), 1, "a message to someone else is not the answer");
+    }
+
+    /// A session named after its pane, written the ways codex writes a
+    /// recipient: `claude:asker` was taken for someone else and the
+    /// answer went a second time.
+    #[test]
+    fn the_asker_is_known_by_its_pane_s_name_with_or_without_the_agent() {
+        let named_as_pane = Asker { reply_to: "uds:/tmp/cc-socks/1.sock".into(), name: Some("asker#4751".into()), pane: Some("asker#4751".into()), ..Asker::default() };
+        for to in ["asker", "claude:asker", "claude:asker#4751", "asker [3c0340]"] {
+            assert!(named_as_pane.is(to), "{to}");
+        }
+        for to in ["askers", "claude:other", "uds:asker", "claude:asker#4752", "other:asker2"] {
+            assert!(!named_as_pane.is(to), "{to}");
+        }
     }
 
     /// 2026-11-22: two Codex panes relayed "ok" to each other until the

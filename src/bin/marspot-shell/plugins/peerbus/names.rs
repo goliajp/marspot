@@ -60,6 +60,7 @@ impl Panes {
             agent: Some(agent.to_string()),
             shadow: *shadow,
             routed: false,
+            sid: Some(sid),
         })
     }
 

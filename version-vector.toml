@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1179"  # an undelivered codex answer is never logged as relayed; it follows the asker's pane
+shell   = "0.7.1180"  # a forwarded codex answer goes only to the asking pane itself; its bare name counts as answered
 core    = "0.12.897"  # settings read sched.value_moves
 session = "0.11.525"  # settings read sched.value_moves

@@ -411,11 +411,7 @@ impl Worker {
         let (home, thread) = (b.home.clone(), b.thread.clone());
         let steer_turn = b.active_turn.clone().filter(|_| frame.priority == Priority::Now && b.subscribed);
         let id = frame.msg_id.clone().unwrap_or_else(marspot_peer::rand::uuid_v4);
-        let asker = reply_to.clone().and_then(|reply_to| super::reply::asker(&frame.content, reply_to)).map(|a| super::reply::Asker {
-            pane: super::reply_route::pane_of(&a.reply_to),
-            msg_id: frame.msg_id.clone(),
-            ..a
-        });
+        let asker = reply_to.clone().and_then(|to| super::reply_route::asker(&frame, to));
         let text = deliver::question_text(a.text, asker.as_ref().and_then(|a| a.pane.as_deref()));
         let (result, via) = self.hand_over(&home, &thread, text, steer_turn.clone(), id.clone());
         match &result {

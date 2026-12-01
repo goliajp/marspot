@@ -11,6 +11,7 @@
 //! got there: an answer nobody received must not pass for sent.
 
 use marspot_peer::frame::{self, Priority, UserFrame};
+use marspot_peer::panes::Pane;
 use marspot_peer::rand::uuid_v4;
 use marspot_term::{lx_info, lx_warn};
 
@@ -18,13 +19,20 @@ use super::deliver;
 use super::reply::{self, Asker};
 use super::worker::Worker;
 
-/// The full name of the pane the session at `reply_to` is in, when it
-/// is in a pane with a code.
-pub(super) fn pane_of(reply_to: &str) -> Option<String> {
+/// The pane the session at `reply_to` is in, when it is in a pane with
+/// a code.
+pub(super) fn pane_of(reply_to: &str) -> Option<Pane> {
     let path = reply_to.strip_prefix("uds:")?;
     let entries = marspot_peer::peers::live_entries();
-    let panes = marspot_peer::panes::live(&entries);
-    panes.iter().find(|p| p.socket == path && p.code.is_some()).map(|p| p.target().full_name())
+    marspot_peer::panes::live(&entries).into_iter().find(|p| p.socket == path && p.code.is_some())
+}
+
+/// Who is owed an answer to `f`, sent from `reply_to`, and the pane
+/// they asked from.
+pub(super) fn asker(f: &UserFrame, reply_to: String) -> Option<Asker> {
+    let a = reply::asker(&f.content, reply_to)?;
+    let pane = pane_of(&a.reply_to);
+    Some(Asker { pane: pane.as_ref().map(|p| p.target().full_name()), pane_sid: pane.and_then(|p| p.sid), msg_id: f.msg_id.clone(), ..a })
 }
 
 /// The asker's pane for `f`, when `f` is a question someone is owed an
@@ -33,22 +41,43 @@ pub(super) fn pane_of(reply_to: &str) -> Option<String> {
 pub(super) fn question_pane(f: &UserFrame) -> Option<String> {
     let to = deliver::reply_address(f)?;
     reply::asker(&f.content, to.clone())?;
-    pane_of(&to)
+    pane_of(&to).map(|p| p.target().full_name())
 }
 
 /// Where the answer for `asker` goes now, and whether that is a later
-/// session than the one that asked.
-fn target(asker: &Asker) -> (String, bool) {
-    if let Some(pane) = &asker.pane {
-        let entries = marspot_peer::peers::live_entries();
-        let panes = marspot_peer::panes::live(&entries);
-        if let Ok(r) = marspot_peer::peers::resolve(&entries, &panes, pane) {
-            let to = format!("uds:{}", r.socket);
+/// session than the one that asked.  `Err` says why it goes nowhere:
+/// the asker's pane has closed and its code is another pane's now.
+fn target(asker: &Asker) -> Result<(String, bool), String> {
+    let same = || Ok((asker.reply_to.clone(), false));
+    let Some((full, code)) = asker.pane.as_deref().and_then(|p| Some((p, reply::code_of(p)?))) else { return same() };
+    let entries = marspot_peer::peers::live_entries();
+    let panes = marspot_peer::panes::live(&entries);
+    match pick(&panes, code, asker.pane_sid) {
+        Pick::Pane(p) => {
+            let to = format!("uds:{}", p.socket);
             let later = to != asker.reply_to;
-            return (to, later);
+            Ok((to, later))
         }
+        Pick::Reused(p) => Err(format!("{full} 已经关闭，它的编号 {code} 现在属于另一个窗格 {}", p.target().full_name())),
+        Pick::None => same(),
     }
-    (asker.reply_to.clone(), false)
+}
+
+enum Pick<'a> {
+    Pane(&'a Pane),
+    Reused(&'a Pane),
+    None,
+}
+
+/// The live pane with `code` that is the asker's pane: the one with its
+/// id when ids are known on both sides.  A pane with the code and
+/// another id is a new pane that got the code after the asker's closed.
+fn pick(panes: &[Pane], code: u16, sid: Option<u64>) -> Pick<'_> {
+    let coded = || panes.iter().filter(|p| p.code == Some(code) && p.has_inbox());
+    if let Some(p) = coded().find(|p| p.sid.is_none() || sid.is_none() || p.sid == sid) {
+        return Pick::Pane(p);
+    }
+    coded().next().map_or(Pick::None, Pick::Reused)
 }
 
 /// What the answering session is shown once the answer went to `label`.
@@ -73,17 +102,19 @@ impl Worker {
         let header = reply::relay_header(from.clone(), &b.record.name, b.class);
         let (relay, home, thread) = (b.inbox.relay.clone(), b.home.clone(), b.thread.clone());
         for (asker, answer) in owed {
-            let (to, later) = target(&asker);
-            let content = if later { reply::envelope_with(&header, &reply::body_for_successor(&asker, &answer)) } else { reply::envelope(&header, &answer) };
-            let line = frame::user_line(&content, &from, Priority::Next, &uuid_v4());
-            let told = match deliver::send_line(&relay, &to, &line) {
-                Ok(()) => {
+            let sent = target(&asker).and_then(|(to, later)| {
+                let content = if later { reply::envelope_with(&header, &reply::body_for_successor(&asker, &answer)) } else { reply::envelope(&header, &answer) };
+                let line = frame::user_line(&content, &from, Priority::Next, &uuid_v4());
+                deliver::send_line(&relay, &to, &line).map(|()| (to.clone(), later)).map_err(|e| format!("{e} ({to})"))
+            });
+            let told = match sent {
+                Ok((to, later)) => {
                     let whom = if later { "the asker's pane's later session" } else { "the asker" };
                     lx_info!("peerbus.answer_relayed", &format!("the turn's answer went to {whom}"), sid = sid, to = to);
                     delivered_text(asker.label(), later)
                 }
                 Err(e) => {
-                    lx_warn!("peerbus.answer_undelivered", &e, sid = sid, to = to, asker = asker.reply_to);
+                    lx_warn!("peerbus.answer_undelivered", &e, sid = sid, asker = asker.reply_to);
                     undelivered_text(asker.label(), &e)
                 }
             };

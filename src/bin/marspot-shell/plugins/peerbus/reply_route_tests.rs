@@ -18,6 +18,8 @@ use marspot_peer::panes::{self, Pane, Table};
 use super::moving_tests::{rig, Rig, SID, T};
 
 const CODE: u16 = 4751;
+/// The asking pane's id.
+const PANE: u64 = 11;
 
 /// A session in a pane: a live process, its record, its inbox.
 struct Asker {
@@ -60,7 +62,7 @@ impl Asker {
     fn pane(&self, name: &str) -> Pane {
         let pid = self.proc.id() as i32;
         let socket = self.socket.display().to_string();
-        Pane { name: name.into(), pid, socket, code: Some(CODE), base: Some(name.into()), agent: Some("claude".into()), shadow: false, routed: false }
+        Pane { name: name.into(), pid, socket, code: Some(CODE), base: Some(name.into()), agent: Some("claude".into()), shadow: false, routed: false, sid: Some(PANE) }
     }
 
     /// The session ends: its process, and with it its inbox.
@@ -194,4 +196,40 @@ fn an_answer_sent_to_the_pane_by_the_agent_is_not_sent_again() {
     turn(&mut r, "q4", Some("claude:asker#4751"));
     assert_eq!(a.received(), None, "no forwarded copy");
     assert_eq!(inputs(&r).len(), 1, "only the question was handed over");
+}
+
+/// The same with the pane named without its code, with and without the
+/// agent in front: no forwarded copy is even tried.
+#[test]
+fn an_answer_sent_to_the_pane_s_bare_name_is_not_sent_again() {
+    for to in ["claude:asker", "asker"] {
+        let mut r = rig();
+        let dir = sessions(&r);
+        let a = Asker::start(&dir, &r.root, "bare");
+        panes_table(&r.root, vec![a.pane("asker")]);
+        ask(&mut r, &a, "q5");
+        turn(&mut r, "q5", Some(to));
+        assert_eq!(inputs(&r).len(), 1, "{to}: only the question was handed over");
+    }
+}
+
+/// The asking pane closed and a new, unrelated pane got its code: the
+/// answer is not handed to that pane's session, and the answering
+/// session is told it reached nobody.
+#[test]
+fn an_answer_whose_asker_s_code_went_to_another_pane_is_not_delivered() {
+    let mut r = rig();
+    let dir = sessions(&r);
+    let mut old = Asker::start(&dir, &r.root, "closed");
+    panes_table(&r.root, vec![old.pane("asker")]);
+    ask(&mut r, &old, "q6");
+    old.end();
+    let stranger = Asker::start(&dir, &r.root, "stranger");
+    panes_table(&r.root, vec![Pane { sid: Some(PANE + 1), ..stranger.pane("other") }]);
+    turn(&mut r, "q6", None);
+    assert_eq!(stranger.received(), None, "the new pane's session gets nothing");
+    let told = inputs(&r);
+    assert_eq!(told.len(), 2, "{told:?}");
+    assert!(told[1].contains("没送到") && told[1].contains("已经关闭") && told[1].contains("other#4751"), "{}", told[1]);
+    assert!(!told[1].contains("已自动送到"), "{}", told[1]);
 }
