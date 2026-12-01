@@ -92,7 +92,7 @@ start_standin() {
   local n
   standin_alive && return 0
   n=$(starts)
-  "$PEER" pane send "$A" "CLAUDE_CONFIG_DIR=$HOME/.claude-profile-${1:-1} claude" >/dev/null || fail "could not type into A"
+  "$PEER" pane send "$A" --force "CLAUDE_CONFIG_DIR=$HOME/.claude-profile-${1:-1} claude" >/dev/null || fail "could not type into A"
   wait_start_after "$n" 30 || fail "the stand-in did not start in A"
   BOUND_MARK=$(log_mark)
 }
@@ -176,7 +176,7 @@ for (( i = 0; i < 100; i++ )); do A=$(panes | head -1); [[ -n $A ]] && break; sl
 play "NewPane;FocusPane(0)"
 for (( i = 0; i < 50; i++ )); do B=$(panes | grep -vx "$A" | head -1); [[ -n $B ]] && break; sleep 0.3; done
 [[ -n ${B:-} ]] || fail "NewPane made no second pane"
-"$PEER" pane run "$A" --timeout 60 cd "$MARK" >/dev/null || fail "A's shell never ran a command"
+"$PEER" pane run "$A" --force --timeout 60 cd "$MARK" >/dev/null || fail "A's shell never ran a command"
 echo "==> A is pane $A, B pane $B"
 start_standin 1
 wait_bound

@@ -147,7 +147,7 @@ standin_alive() {
 }
 
 # the line count of the app's log, to wait for what comes after it
-log_mark() { wc -l < "$APPLOG" 2>/dev/null | tr -d ' ' || echo 0; }
+log_mark() { { wc -l < "$APPLOG"; } 2>/dev/null | tr -d " " | grep . || echo 0; }
 # wait_log MARK REGEX SECS: a line past MARK matching REGEX
 wait_log() {
   local i
