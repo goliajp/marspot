@@ -270,6 +270,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "marspot-remote-proto"
+version = "0.1.0"
+
+[[package]]
 name = "marspot-sched-sim"
 version = "0.1.0"
 dependencies = [

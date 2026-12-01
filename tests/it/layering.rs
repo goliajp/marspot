@@ -130,3 +130,22 @@ fn the_core_does_not_link_agent_crates() {
     }
     assert!(found.is_empty(), "the core or the library uses an agent crate:\n{}", found.join("\n"));
 }
+
+/// The remote clients' crates stay out of the four shipped binaries:
+/// the client core and the relay are built for other machines, and the
+/// wire format is spoken by the separate remote process, not by the
+/// shell, the core, a session or the peer tool.
+#[test]
+fn the_shipped_binaries_do_not_link_remote_crates() {
+    const REMOTE: [&str; 3] = ["marspot-remote-client", "marspot-relay", "marspot-remote-proto"];
+    let mut start = path_deps(root());
+    start.extend(path_deps(&root().join("crates/marspot-session")));
+    start.extend(path_deps(&root().join("crates/marspot-peer")));
+    let closure = path_closure(&start);
+    for c in ["marspot-term", "marspot-agent", "marspot-json"] {
+        assert!(closure.iter().any(|d| d == c), "the manifests read wrong, no {c}: {closure:?}");
+    }
+    for c in REMOTE {
+        assert!(!closure.iter().any(|d| d == c), "a shipped binary links {c}: {closure:?}");
+    }
+}

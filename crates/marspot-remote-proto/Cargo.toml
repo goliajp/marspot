@@ -1,0 +1,17 @@
+[package]
+name = "marspot-remote-proto"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# The remote clients' wire format and collection types: tagged fields
+# that a reader skips when it does not know them, with the size caps
+# applied when a message is encoded.  Zero dependencies beyond std, so
+# the studio side, the relay and every client build it alike (wasm,
+# iOS, Android included).
+
+[dependencies]
+
+[lints]
+workspace = true
