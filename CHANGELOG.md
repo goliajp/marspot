@@ -31,6 +31,12 @@ Per-layer version numbers live in `version-vector.toml`.
   agent exited, Marspot could still read it as the pane's agent, so a
   helper could start without asking even though the pane was back at
   its shell; it now asks.
+- A Claude pane that its account refuses now moves to an account that
+  still takes it straight away. A pane nobody was working in was kept
+  off every account where someone was working, so when only such an
+  account had room left, for example the only account with Fable left,
+  the pane stayed on the refusing account and did nothing, for half an
+  hour or more.
 - Opening Marspot while it is restarting or updating itself now brings
   up its window. For about a tenth of a second after the new Marspot
   started, a click on its icon could be lost, and Marspot then ran
