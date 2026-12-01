@@ -21,6 +21,21 @@ pub(in crate::plugins) struct Placed {
     /// What other processes hold on each account, by class: counted
     /// like the entries, never settled or expired here.
     foreign: Vec<(u8, Class, u32)>,
+    /// The batch commands placed and not known to have ended.  A run
+    /// never becomes a pane, so no view settles it: it goes when it says
+    /// it ended, else when its entry would expire.
+    runs: Vec<Run>,
+}
+
+/// A batch command placed on an account.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::plugins) struct Run {
+    pub id: u64,
+    pub account: u8,
+    pub class: Class,
+    pub at: i64,
+    /// How long it is expected to run, hours.
+    pub hours: f64,
 }
 
 /// Helpers counted between two feeds at most; past it the oldest goes,
@@ -51,7 +66,35 @@ impl Placed {
             self.stamp = at;
             self.feed_at = written;
             self.entries.clear();
+            self.runs.clear();
         }
+    }
+
+    /// A batch command `id` of `class` placed on `account` at `at`,
+    /// expected to run `hours`.
+    pub(in crate::plugins) fn note_run(&mut self, id: u64, account: u8, class: Class, at: i64, hours: f64) {
+        if self.runs.len() >= PLACED_CAP {
+            self.runs.remove(0);
+        }
+        self.runs.push(Run { id, account, class, at, hours });
+    }
+
+    /// Batch command `id` ended; whether it was still counted.
+    pub(in crate::plugins) fn run_done(&mut self, id: u64) -> bool {
+        let before = self.runs.len();
+        self.runs.retain(|r| r.id != id);
+        self.runs.len() != before
+    }
+
+    /// The batch commands still counted.
+    pub(in crate::plugins) fn runs(&self) -> &[Run] {
+        &self.runs
+    }
+
+    /// What the shared directory gets as the app's leases: each entry,
+    /// then each run, as account, class, when placed.
+    pub(in crate::plugins) fn leased(&self) -> Vec<(u8, Class, i64)> {
+        self.entries.iter().copied().chain(self.runs.iter().map(|r| (r.account, r.class, r.at))).collect()
     }
 
     /// A helper of `class` placed on `account` at `at`.
@@ -62,20 +105,16 @@ impl Placed {
         self.entries.push((account, class, at));
     }
 
-    /// Helpers placed on `account`, of either class.
+    /// Helpers and runs placed on `account`, of either class.
     pub(in crate::plugins) fn count(&self, account: u8) -> u32 {
         let foreign: u32 = self.foreign.iter().filter(|(n, _, _)| *n == account).map(|f| f.2).sum();
-        self.entries.iter().filter(|(n, _, _)| *n == account).count() as u32 + foreign
+        let runs = self.runs.iter().filter(|r| r.account == account).count() as u32;
+        self.entries.iter().filter(|(n, _, _)| *n == account).count() as u32 + runs + foreign
     }
 
     /// Other processes now hold `foreign` (account, class, how many).
     pub(in crate::plugins) fn set_foreign(&mut self, foreign: Vec<(u8, Class, u32)>) {
         self.foreign = foreign;
-    }
-
-    /// The app's own entries: account, class, when placed.
-    pub(in crate::plugins) fn entries(&self) -> &[(u8, Class, i64)] {
-        &self.entries
     }
 
     /// A view of the panes at `now` holds the helper panes `shown`
@@ -131,14 +170,24 @@ impl Placed {
     /// placed: helpers that did not start.
     pub(in crate::plugins) fn expire(&mut self, now: i64) {
         self.entries.retain(|e| now - e.2 < SHOWN_WITHIN_S);
+        self.runs.retain(|r| now - r.at < SHOWN_WITHIN_S);
     }
 
-    /// The helpers placed, per account and class, the other processes'
-    /// leases after the app's own.
+    /// The helpers and runs placed, per account and class, the other
+    /// processes' leases after the app's own.
     pub(in crate::plugins) fn counts(&self) -> Vec<(u8, Class, u32)> {
+        let runs = self.runs.iter().map(|r| (&r.account, &r.class, 1));
+        Self::tally(self.entries.iter().map(|(n, c, _)| (n, c, 1)).chain(runs), &self.foreign)
+    }
+
+    /// [`Placed::counts`] without the runs: what is weighed as panes.
+    pub(in crate::plugins) fn helper_counts(&self) -> Vec<(u8, Class, u32)> {
+        Self::tally(self.entries.iter().map(|(n, c, _)| (n, c, 1)), &self.foreign)
+    }
+
+    fn tally<'a>(own: impl Iterator<Item = (&'a u8, &'a Class, u32)>, foreign: &'a [(u8, Class, u32)]) -> Vec<(u8, Class, u32)> {
         let mut out: Vec<(u8, Class, u32)> = Vec::new();
-        let own = self.entries.iter().map(|(n, c, _)| (n, c, 1));
-        for (n, c, k) in own.chain(self.foreign.iter().map(|(n, c, k)| (n, c, *k))) {
+        for (n, c, k) in own.chain(foreign.iter().map(|(n, c, k)| (n, c, *k))) {
             match out.iter_mut().find(|(m, d, _)| m == n && d == c) {
                 Some((_, _, j)) => *j += k,
                 None => out.push((*n, *c, k)),

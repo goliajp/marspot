@@ -171,7 +171,7 @@ pub(in crate::plugins) fn choose(
         Some(n)
     };
     let rate = if (agent, class) == (Agent::Claude, Class::Restricted) { RHO0 * helper_pick::fable_model().map_or(1.0, |(_, k)| k) } else { RHO0 };
-    let gate = gate::applies(agent, accounts, model).then(|| gate::judge(agent, homes, accounts, scene, model, rate, &placed.counts(), want, now));
+    let gate = gate::applies(agent, accounts, model).then(|| gate::judge(agent, homes, accounts, scene, model, rate, placed, want, now));
     let gate = gate.filter(|g| want.named || g.any_fits(agent, model));
     let scene = gate.as_ref().map_or(scene, |g| &g.scene);
     let to = match gate.as_ref().and_then(|g| g.preferred(want)) {
@@ -191,7 +191,10 @@ pub(in crate::plugins) fn choose(
     let to = (agent == Agent::Claude && events.is_some()).then(|| crate::plugins::claudecode::allocation_route::shadow_helper(class, rate, to, now)).flatten().filter(open).inspect(|n| crate::plugins::claudecode::allocation_route::used(*n, now)).or(to);
     match to {
         Some(n) => {
-            placed.note(n, class, now);
+            match want.run {
+                Some(id) => placed.note_run(id, n, class, now, want.hours),
+                None => placed.note(n, class, now),
+            }
             let dir = homes.iter().find(|(h, _)| *h == n).map(|(_, d)| d.clone()).unwrap_or_default();
             let readings = readings::of(agent, accounts.rooms.iter().find(|(h, _)| *h == n).map(|(_, r)| r), model);
             Pick::Account(HelperAccount { stop_at: gate.as_ref().and_then(|g| g.stop_at(n)), readings, ..account(agent, n, dir) })

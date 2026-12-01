@@ -40,6 +40,7 @@ impl Request {
             Op::ResetClaim(c) => a = super::reset::claim_json(c),
             Op::ResetStatus => {}
             Op::AccountPick(p) => a = super::run::pick_json(p),
+            Op::AccountDone { run } => put(&mut a, "run", *run as i64),
             Op::Open(o) => {
                 put_opt(&mut a, "cwd", &o.cwd);
                 put(&mut a, "shadow", o.shadow);

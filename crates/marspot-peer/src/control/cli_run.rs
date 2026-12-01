@@ -1,8 +1,9 @@
 //! `marspot-peer run`: a command line on a model, on the account the app
 //! chooses for that model, without a pane.  The app picks and counts the
-//! account as it does a helper's; this process then becomes the command
-//! with the account's home in its environment, so its input, output and
-//! exit status are the command's own.
+//! account as it does a helper's; the command then runs with the
+//! account's home in its environment, its input, output and exit status
+//! its own: as this process's child where the app counts the run until
+//! it ends (`cli_run_wait`), else by this process becoming it.
 //!
 //! Exit codes: the command's own once it runs; 75 when no account can
 //! take the model now (the reason on stderr, the command not run); 1
@@ -87,6 +88,11 @@ fn run(pick: AccountPickArgs, command: &[String], quiet: bool) -> u8 {
     };
     if !quiet {
         eprintln!("{}", landed_line(&model, &v, batch.as_deref()));
+    }
+    // an app that counts the run until it ends gives it an id; one that
+    // does not is left to its own count, and the command takes this process
+    if let Some(id) = v.get("run").and_then(Value::i64).and_then(|n| u64::try_from(n).ok()) {
+        return super::cli_run_wait::run(command_for(&v, command), id, &command[0]);
     }
     let err = command_for(&v, command).exec();
     eprintln!("marspot-peer run: {}: {err}", command[0]);

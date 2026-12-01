@@ -3,14 +3,21 @@
 //! batch go to the account the batch is on while it can take them, so
 //! the account's cache and its readings serve the whole batch.  Called
 //! on the control socket's threads: it reads the feeds.
+//!
+//! A run is counted on its account for its own expected length, not as
+//! a pane until the window renews, and stops counting when its
+//! `marspot-peer run` says the command ended (`account.done`), or when
+//! a helper's placement would expire where it never says so.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use marspot_peer::control::{AccountPickArgs, ErrorCode, Reject};
 use marspot_peer::json::{Value, obj};
 
 use super::for_helpers::{self, Pick, Want};
+use crate::plugins::claudecode::quota::helper_pick::{self, Pool};
 use crate::plugins::handoff::Agent;
 
 /// How long a run is expected to take, hours, when weighing an account.
@@ -44,6 +51,16 @@ impl Batches {
 
 static BATCH: Mutex<Option<Batches>> = Mutex::new(None);
 
+static NEXT_RUN: AtomicU64 = AtomicU64::new(0);
+
+/// A new run's id: the milliseconds now and a counter, under 2^53 so a
+/// JSON number carries it exactly; one from before the app restarted
+/// matches nothing.
+fn run_id() -> u64 {
+    let n = NEXT_RUN.fetch_add(1, Ordering::Relaxed) & 0xfff;
+    (now_ms() & 0xff_ffff_ffff) << 12 | n
+}
+
 /// The key `a`'s batch is remembered by.
 pub(in crate::plugins) fn batch_key(a: &AccountPickArgs) -> Option<String> {
     a.batch.as_ref().map(|b| format!("batch:{b}")).or_else(|| a.ppid.map(|p| format!("ppid:{p}")))
@@ -72,17 +89,19 @@ fn in_batch(batches: &Mutex<Option<Batches>>, key: Option<&str>, now: u64, pick:
 pub(crate) fn pick(a: &AccountPickArgs) -> Result<Value, Reject> {
     let agent = if a.agent == "codex" { Agent::Codex } else { Agent::Claude };
     let stop_at = a.stop_at.map(|p| f64::from(p.min(95)) / 100.0);
+    let id = run_id();
     let (picked, prefer) = in_batch(&BATCH, batch_key(a).as_deref(), now_ms(), |prefer| {
-        for_helpers::pick_account(agent, Some(&a.model), Want { stop_at, prefer, ..Want::new(RUN_H, true) })
+        for_helpers::pick_account(agent, Some(&a.model), Want { stop_at, prefer, run: Some(id), ..Want::new(RUN_H, true) })
     });
     match picked {
         Pick::Account(acct) => {
             let moved = prefer.filter(|p| *p != acct.number);
             let var = if agent == Agent::Codex { "CODEX_HOME" } else { "CLAUDE_CONFIG_DIR" };
             let env: Vec<Value> = acct.env.iter().map(|(k, v)| obj([("name", (*k).into()), ("value", v.as_str().into())])).collect();
-            marspot::lx_info!("runs.account", &format!("{} {} -> P{} batch={:?} moved_from={moved:?}", a.agent, a.model, acct.number, a.batch));
+            marspot::lx_info!("runs.account", &format!("{} {} -> P{} run={id} batch={:?} moved_from={moved:?}", a.agent, a.model, acct.number, a.batch));
             let mut v = obj([
                 ("profile", i64::from(acct.number).into()),
+                ("run", (id as i64).into()),
                 ("dir", acct.dir.display().to_string().into()),
                 ("unset", var.into()),
                 ("env", Value::Arr(env)),
@@ -102,6 +121,15 @@ pub(crate) fn pick(a: &AccountPickArgs) -> Result<Value, Reject> {
             Err(Reject::new(ErrorCode::NoAccount, text))
         }
     }
+}
+
+/// The answer to `account.done`: run `id` ended, so it stops counting
+/// on its account.  An id no tally holds (it expired, or the app
+/// restarted since) is answered too: there is nothing left to clear.
+pub(crate) fn done(id: u64) -> Result<Value, Reject> {
+    let cleared = [Pool::Claude, Pool::Codex].into_iter().any(|pool| helper_pick::placed(pool, |p| p.run_done(id)));
+    marspot::lx_info!("runs.done", &format!("run={id} cleared={cleared}"));
+    Ok(obj([("cleared", cleared.into())]))
 }
 
 /// The readings the pick had of the account, in percent used, on the

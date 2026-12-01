@@ -18,6 +18,7 @@ mod cli_keep;
 pub mod cli_proc;
 pub mod cli_reset;
 pub mod cli_run;
+mod cli_run_wait;
 pub mod cli_args;
 mod cli_out;
 pub mod cli_top;

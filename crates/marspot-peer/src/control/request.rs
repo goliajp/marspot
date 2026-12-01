@@ -45,6 +45,8 @@ pub enum Op {
     ResetStatus,
     /// The account a command on a model runs on (`marspot-peer run`).
     AccountPick(AccountPickArgs),
+    /// The command `run` was picked for ended: it stops counting there.
+    AccountDone { run: u64 },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -144,12 +146,13 @@ impl Op {
             Op::ResetClaim(_) => "reset.claim",
             Op::ResetStatus => "reset.status",
             Op::AccountPick(_) => "account.pick",
+            Op::AccountDone { .. } => "account.done",
         }
     }
 
     /// Asking again after a lost answer cannot do anything twice.
     pub fn is_read_only(&self) -> bool {
-        matches!(self, Op::List | Op::Read(_) | Op::Audit { .. } | Op::HelperList { .. } | Op::ResetStatus)
+        matches!(self, Op::List | Op::Read(_) | Op::Audit { .. } | Op::HelperList { .. } | Op::ResetStatus | Op::AccountDone { .. })
     }
 }
 
@@ -255,6 +258,7 @@ pub fn parse(line: &str) -> Result<Request, Reject> {
         "reset.claim" => Op::ResetClaim(reset::claim(&a)?),
         "reset.status" => Op::ResetStatus,
         "account.pick" => Op::AccountPick(run::pick(&a)?),
+        "account.done" => Op::AccountDone { run: a.uint("run")?.ok_or_else(|| bad("`run` is required"))? },
         other => return Err(bad(format!("unknown op `{other}`"))),
     };
     if let Op::Resize { cols, rows, .. } = &op

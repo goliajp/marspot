@@ -224,3 +224,25 @@ fn quota_a_spent_account_says_when_it_comes_back() {
     let logged_out = logged_out_room();
     assert_eq!(recovers_at(&logged_out, &resets, None, 100), None);
 }
+
+/// A run never becomes a pane: a new helper pane on its account takes a
+/// helper's entry, never the run's; the run goes when it ends, else
+/// when a helper's entry would expire; the shared directory gets both.
+#[test]
+fn helper_pick_a_run_is_not_settled_by_a_pane() {
+    let mut placed = Placed::default();
+    placed.settle(&[], 1_000);
+    placed.note_run(9, 1, Class::Plain, 1_000, 0.5);
+    placed.note(1, Class::Plain, 1_001);
+    assert_eq!(placed.counts(), [(1, Class::Plain, 2)]);
+    assert_eq!(placed.helper_counts(), [(1, Class::Plain, 1)]);
+    assert_eq!(placed.leased(), [(1, Class::Plain, 1_001), (1, Class::Plain, 1_000)]);
+    placed.settle(&[(3, 1, Class::Plain)], 1_010);
+    assert!(placed.helper_counts().is_empty());
+    placed.settle(&[(3, 1, Class::Plain), (4, 1, Class::Plain)], 1_020);
+    assert_eq!(placed.runs().len(), 1, "a second pane takes nothing from the run");
+    placed.settle(&[], 1_000 + SHOWN_WITHIN_S);
+    assert!(placed.runs().is_empty() && placed.leased().is_empty(), "a run that never said it ended");
+    placed.note_run(10, 2, Class::Restricted, 2_000, 0.5);
+    assert!(placed.run_done(10) && placed.counts().is_empty());
+}
