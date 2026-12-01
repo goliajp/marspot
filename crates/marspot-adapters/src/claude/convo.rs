@@ -163,7 +163,7 @@ fn user(
             .enumerate()
             .filter(|(_, b)| b.str_at("type") == Some("tool_result"))
         {
-            tool_result(i, b, cx, st, out);
+            tool_result(i, b, v.get("toolUseResult"), cx, st, out);
         }
         if blocks
             .iter()
@@ -201,7 +201,14 @@ fn user(
     }
 }
 
-fn tool_result(i: usize, b: &Value, cx: &Cx<'_>, st: &mut ConvoFold, out: &mut dyn ConvoSink) {
+fn tool_result(
+    i: usize,
+    b: &Value,
+    meta: Option<&Value>,
+    cx: &Cx<'_>,
+    st: &mut ConvoFold,
+    out: &mut dyn ConvoSink,
+) {
     let id = b.str_at("tool_use_id").unwrap_or("");
     let call = st.take_call(id);
     let tool = call.as_ref().map_or("", |c| c.tool.as_str());
@@ -219,7 +226,7 @@ fn tool_result(i: usize, b: &Value, cx: &Cx<'_>, st: &mut ConvoFold, out: &mut d
     // is a file's content: no text is shown, and it cannot be expanded
     // (an expander seeds the call with `open_call` first)
     let (text, truncated, full_len) = match call {
-        Some(_) => result_text(tool, failed, b.get("content"), cx.caps),
+        Some(_) => result_text(tool, failed, b.get("content"), meta, cx.caps),
         None => (String::new(), false, 0),
     };
     if let Some(c) = &call {

@@ -4,8 +4,13 @@ use marspot_agent::types::convo::{LINE_BYTES, line_of};
 const FIXTURE: &str = include_str!("fixtures/convo_session.jsonl");
 
 /// Every marker the fixture plants where a remote client must not see it.
-const HIDDEN: [&str; 11] = [
+const HIDDEN: [&str; 16] = [
     "QUEUE_MARK",
+    "GREP_MARK",
+    "AGENT_MARK",
+    "AGENT_PROMPT_MARK",
+    "FETCH_MARK",
+    "FETCH_PROMPT_MARK",
     "SYSPROMPT_MARK",
     "REMINDER_MARK",
     "THINK_MARK",
@@ -91,6 +96,24 @@ fn convo_claude_fixture_folds_into_what_the_terminal_shows() {
             "test parse ... FAILED\n1 failed",
             Some(CallStatus::Failed),
         ),
+        (
+            ToolCall,
+            "Edit",
+            "/work/demo/src/lib.rs",
+            Some(CallStatus::Failed),
+        ),
+        (
+            ToolResult,
+            "Edit",
+            "String to replace not found in file.",
+            Some(CallStatus::Failed),
+        ),
+        (ToolCall, "Grep", "parse", done),
+        (ToolResult, "Grep", "Found 2 lines", done),
+        (ToolCall, "Task", "Survey the parser", done),
+        (ToolResult, "Task", "Done (3 tool uses)", done),
+        (ToolCall, "WebFetch", "https://example.com/spec", done),
+        (ToolResult, "WebFetch", "Received 3.1KB (200)", done),
         (Notice, "", COMPACTED, None),
         (User, "", "/model demo", None),
         (ToolResult, "", "Set model to demo", None),

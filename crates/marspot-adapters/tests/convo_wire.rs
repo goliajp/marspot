@@ -96,6 +96,11 @@ fn a_folded_record_crosses_the_wire_unchanged_and_hides_what_it_hid() {
         "SIDECHAIN_MARK",
         "HOOK_MARK",
         "SUMMARY_MARK",
+        "GREP_MARK",
+        "AGENT_MARK",
+        "AGENT_PROMPT_MARK",
+        "FETCH_MARK",
+        "FETCH_PROMPT_MARK",
     ] {
         assert!(FIXTURE.contains(mark));
         assert!(
