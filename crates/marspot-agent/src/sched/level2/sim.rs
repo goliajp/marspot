@@ -172,6 +172,7 @@ impl Sim {
                         dt = least(dt, r / (a + b));
                     }
                 }
+                self.price_use(c, at, dt);
                 self.consume(dt);
                 t.unserved += self.unserved(c) * dt;
                 self.j.waited_att += self.at.lost_attended(c.input) * dt;
@@ -230,6 +231,15 @@ impl Sim {
             self.j.switch_lost += p.lost_work;
             self.j.switches += 1;
             self.place(c, k, Some(to));
+        }
+    }
+
+    /// The use from `at` for `dt` at the room's shadow prices.
+    fn price_use(&mut self, c: &Ctx, at: f64, dt: f64) {
+        let Some(p) = c.prices else { return };
+        for (j, &[a, b]) in self.load.iter().enumerate() {
+            let [pf, pp] = p.at(j, at);
+            self.j.class_cost += (a * pf + b * pp) * dt;
         }
     }
 

@@ -170,3 +170,22 @@ fn sched_level2_objective_with_a_window_renewal_alone_and_beta_two() {
     let w = Params { beta: 2.0, ..Params::STEADY };
     terms(&J::of(&w, [&r[0], &r[1], &r[2]]), [0.1418, 0.0, 0.0, 0.0, -0.3836, 0.0, 0.0]);
 }
+
+#[test]
+fn sched_level2_objective_measured_terms_are_only_what_was_measured() {
+    use super::objective::Run;
+    let w = Params::MEASURED;
+    assert_eq!((w.lambda, w.kappa0, w.rho_att), (1.0, 0.0, 0.0));
+    close(w.tau_ref_h, 67.0 / 3600.0, "refusal stall");
+    close(w.tau_resume_h, 60.0 / 3600.0, "notice");
+    let r = Run { refused_rw: 0.004, refused_speed: 0.02, refused_att_speed: 0.01, refused_lost: 0.003, refused_n: 2, refused_att: 1, class_cost: 0.05, lapsed_w: 0.2, left_value: 0.1, ..Run::default() };
+    let j = J::of(&w, [&r, &r, &r]);
+    close(j.c, 0.004 + w.tau_ref_h * (0.02 + w.eta * 0.01) + 0.003, "c");
+    // room at its shadow prices stands in for the lapse and what is left
+    close(j.h, 0.05, "h");
+    close(j.total, j.b + j.c + j.h, "total");
+    // the charged weights are untouched
+    let s = J::of(&Params::STEADY, [&r, &r, &r]);
+    close(s.c, 4.0 * 0.004 + 0.25 * 0.02 + 0.02 + 0.02, "steady c");
+    close(s.total, s.a + s.b + s.c + s.e, "steady total");
+}

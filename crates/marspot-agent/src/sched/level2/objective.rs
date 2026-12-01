@@ -18,6 +18,7 @@
 
 use super::ctx::Ctx;
 use super::grid::Grid;
+use super::shadow::Prices;
 use super::sim::Sim;
 use super::{Input, Pane, Profile, STALL_REFUSAL_H, Sched};
 
@@ -53,7 +54,19 @@ pub struct Params {
     /// the Fable one goes first at the same gain.
     pub eps_full: f64,
     pub eps_fable: f64,
+    /// Room is priced by what using it costs the fleet (`h`, the shadow
+    /// prices) in place of the lapse (`a`) and what is left (`e`).
+    pub class_match: bool,
+    /// A refusal costs what was measured: the rewrite, the stall to
+    /// work again at the pane's speed (an attended pane's owner waits it
+    /// out, `eta`), and the background work it kills; nothing besides.
+    pub measured_refusal: bool,
 }
+
+/// Seconds from a refusal to the pane working again, the median of 13
+/// refusals in seven days of transcripts (the first reply after the
+/// limit message; 8 of the 13 between 62 and 82 seconds).
+pub const REFUSAL_STALL_S: f64 = 67.0;
 
 impl Params {
     const BASE: Params = Params {
@@ -69,10 +82,27 @@ impl Params {
         gamma: 0.5,
         eps_full: 0.0002,
         eps_fable: 0.0001,
+        class_match: false,
+        measured_refusal: false,
     };
     pub const STEADY: Params = Params::BASE;
     pub const BALANCED: Params = Params { lambda: 2.0, kappa0: 0.003, horizon_h: 24.0, ..Params::BASE };
     pub const FULL: Params = Params { lambda: 1.0, kappa0: 0.001, horizon_h: 24.0, theta: 0.10, ..Params::BASE };
+
+    /// Only what was measured: a switch is its rewrite and the notice's
+    /// minute (no `lambda`, no `kappa0`), a refusal as `measured_refusal`
+    /// says, room at its shadow price.
+    pub const MEASURED: Params = Params {
+        lambda: 1.0,
+        kappa0: 0.0,
+        horizon_h: 24.0,
+        rho_att: 0.0,
+        tau_ref_h: REFUSAL_STALL_S / 3600.0,
+        tau_resume_h: super::exec::NOTICE_S as f64 / 3600.0,
+        class_match: true,
+        measured_refusal: true,
+        ..Params::BASE
+    };
 
     pub fn of(p: Profile) -> Params {
         match p {
@@ -114,6 +144,11 @@ pub struct Run {
     pub refused_att: u16,
     /// Refusals: each moves the session as a switch does.
     pub refused_n: u16,
+    /// At refusals: the attended panes' speeds, the background work killed.
+    pub refused_att_speed: f64,
+    pub refused_lost: f64,
+    /// Use priced at the shadow prices of the room it took.
+    pub class_cost: f64,
     /// What is left at the end, at level 1's prices.
     pub left_value: f64,
     /// At planned switches: rewrites, the panes' level speeds, the
@@ -136,6 +171,8 @@ pub struct J {
     pub e: f64,
     pub f: f64,
     pub g: f64,
+    /// Use at the room's shadow prices (`Params::class_match`).
+    pub h: f64,
 }
 
 impl J {
@@ -150,12 +187,17 @@ impl J {
             j.b += q * w.eta * r.waited_att;
             // a refusal is a switch at a moment nobody chose: it pays the
             // switch's own disturbance besides its rewrite and stall
-            j.c += q * (w.lambda * r.refused_rw + w.tau_ref_h * r.refused_speed + w.rho_att * f64::from(r.refused_att) + w.kappa0 * f64::from(r.refused_n));
+            j.c += q * if w.measured_refusal {
+                r.refused_rw + w.tau_ref_h * (r.refused_speed + w.eta * r.refused_att_speed) + r.refused_lost
+            } else {
+                w.lambda * r.refused_rw + w.tau_ref_h * r.refused_speed + w.rho_att * f64::from(r.refused_att) + w.kappa0 * f64::from(r.refused_n)
+            };
             j.e -= q * r.left_value;
+            j.h += q * r.class_cost;
         }
         let m = runs[1];
         j.f = w.lambda * (m.switch_rw + w.tau_resume_h * m.switch_speed + m.switch_lost) + w.kappa0 * f64::from(m.switches);
-        j.total = j.a + j.b + j.c + j.d + j.e + j.f + j.g;
+        j.total = if w.class_match { j.b + j.c + j.d + j.f + j.g + j.h } else { j.a + j.b + j.c + j.d + j.e + j.f + j.g };
         j
     }
 }
@@ -167,11 +209,22 @@ pub fn of_scheds(input: &Input, scheds: &[Sched]) -> J {
     J::of(&Params::of(input.limits.profile), [&r[0], &r[1], &r[2]])
 }
 
+/// J of exactly `scheds` under `w`, use priced at `prices`.
+pub fn of_scheds_priced(input: &Input, scheds: &[Sched], w: &Params, prices: &Prices) -> J {
+    let r = runs_priced(input, scheds, Some(prices));
+    J::of(w, [&r[0], &r[1], &r[2]])
+}
+
 /// The runs of exactly `scheds` at the low band, the level and the high
 /// band, for J under other weights.
 pub fn runs(input: &Input, scheds: &[Sched]) -> [Run; 3] {
+    runs_priced(input, scheds, None)
+}
+
+fn runs_priced(input: &Input, scheds: &[Sched], prices: Option<&Prices>) -> [Run; 3] {
     let g = Grid::new(input);
-    let c = Ctx::new(input, &g);
+    let mut c = Ctx::new(input, &g);
+    c.prices = prices;
     let mut s = Sim::new(&c);
     let mut runs = [Run::default(); 3];
     for (r, band) in runs.iter_mut().zip([LOW, 0, 1]) {
