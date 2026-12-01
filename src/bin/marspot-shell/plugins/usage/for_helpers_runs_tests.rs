@@ -1,9 +1,10 @@
 //! Batch commands (`marspot-peer run`) against the gate: a run holds its
-//! account for its own length and stops counting when it ends.
+//! account for its own length, stops counting when it ends, and the
+//! answer where no account takes it names every account.
 
 use std::path::PathBuf;
 
-use super::super::{Pick, choose};
+use super::super::{Pick, choose, no_account_text};
 use super::*;
 use crate::plugins::claudecode::quota::Room;
 use crate::plugins::claudecode::quota::helper_pick::{Placed, rooms_scene};
@@ -98,4 +99,24 @@ fn runs_an_ended_run_stops_counting() {
     assert!(placed.run_done(7));
     assert_eq!(p5(&a, &placed), Ok(before));
     assert!(!placed.run_done(7), "already cleared");
+}
+
+/// Eight accounts at their stops: the answer names each one with its
+/// reason, all of it, and carries whole through the reply.
+#[test]
+fn runs_no_account_names_all_eight_accounts() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let a = accounts((1..=8).map(|n| (n, room(0.96))).collect());
+    let Pick::NoAccount(r) = pick(&a, &run(1), &mut Placed::default()) else { panic!("an account took it") };
+    assert_eq!(r.iter().map(|x| x.number).collect::<Vec<_>>(), (1..=8).collect::<Vec<_>>());
+    let text = no_account_text("claude", PLAIN, &r);
+    for n in 1..=8 {
+        assert!(text.contains(&format!("P{n} at ")), "P{n}: {text}");
+    }
+    assert_eq!(text.matches("opus-5-5 is at 96%, its stop is 95%").count(), 8, "{text}");
+    assert!(text.len() > 480, "longer than a log line holds: {}", text.len());
+    use marspot_peer::control::{ErrorCode, Reject, Response};
+    let line = Response::Err(Reject::new(ErrorCode::NoAccount, text.clone())).to_json();
+    let Ok(Response::Err(back)) = Response::parse(&line) else { panic!("{line}") };
+    assert_eq!(back.message, text);
 }

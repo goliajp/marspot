@@ -169,3 +169,15 @@ fn run_ends_by_the_commands_signal() {
     asked.recv().unwrap();
     assert!(asked.recv_timeout(std::time::Duration::from_secs(5)).unwrap().contains(r#""run":4242"#));
 }
+
+/// Eight accounts' reasons reach the caller whole, however long.
+#[test]
+fn run_without_an_account_prints_every_accounts_reason() {
+    let sb = Sandbox::new();
+    let each: Vec<String> = (1..=8).map(|n| format!("P{n} at 2026-12-03T00:00:00+00:00 (opus is at 96%, its stop is 95%)")).collect();
+    let message = format!("no claude account can take opus now, and no other model is used instead; each takes work again: {}", each.join(", "));
+    let _asked = sb.answers(vec![format!(r#"{{"ok":false,"error":"no_account","message":"{message}"}}"#)]);
+    let out = sb.run(&["--agent", "claude", "--model", "opus", "--", "true"]);
+    assert_eq!(out.status.code(), Some(75));
+    assert_eq!(String::from_utf8_lossy(&out.stderr), format!("marspot-peer run: no_account: {message}\n"));
+}
