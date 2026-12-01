@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1126"  # the app appends its placements, moves and refusals to the shared facts
-core    = "0.12.864"  # a host owner record carries its start time (not used by core)
-session = "0.11.518"  # a host owner is judged alive by pid, start time and executable path
+shell   = "0.7.1127"  # marspot-term: the accounts directory override crosses every exec, so a sandbox keeps its own
+core    = "0.12.865"  # marspot-term lists the accounts directory override as ambient (not used by core)
+session = "0.11.519"  # marspot-term lists the accounts directory override as ambient (not used by session)
