@@ -35,10 +35,33 @@ pub struct PaneCountdown {
     pub to: String,
 }
 
+/// Why the pane moves, as the card says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CountdownReason {
+    /// Its account is out or refused it.
+    Out,
+    LoggedOut,
+    /// Its account will not last two hours.
+    Short,
+    /// The account allocation moves it.
+    Moved,
+}
+
 impl PaneCountdown {
     /// When the count ends, wall clock milliseconds.
     pub fn ends_ms(&self) -> u64 {
         self.started_ms + self.secs as u64 * 1000
+    }
+
+    /// Why the pane moves, by the rule's row; a row a later build adds
+    /// reads as the allocation's.
+    pub fn reason(&self) -> CountdownReason {
+        match self.row.as_str() {
+            "A1" | "B1" | "C1" | "D1" => CountdownReason::Out,
+            "A2" => CountdownReason::LoggedOut,
+            "A4" => CountdownReason::Short,
+            _ => CountdownReason::Moved,
+        }
     }
 }
 

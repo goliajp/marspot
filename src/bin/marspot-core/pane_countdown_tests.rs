@@ -78,10 +78,12 @@ fn c_cancels_other_keys_go_through_and_a_modified_or_composed_c_does_not_cancel(
     assert!(text.contains(&strings::text(Arg::CountdownOut("P6"))), "{text:?}");
     assert!(shown_card(&mut app, 2).is_none());
 
-    key(&mut app, 'x', Modifiers::default());
-    key(&mut app, 'c', Modifiers { control: true, ..Default::default() });
+    // asked of the countdown alone: a key let through would start a session in this vacant slot
+    let press = |c: char| MarspotKeyEvent { state: KeyState::Pressed, logical: LogicalKey::Char(c), text: Some(KeyText::from(c)), ..Default::default() };
+    assert!(!app.countdown_takes_key(0, &press('x'), Modifiers::default()), "another key goes to the pane");
+    assert!(!app.countdown_takes_key(0, &press('c'), Modifiers { control: true, ..Default::default() }), "ctrl-c is the program's");
     win!(app, 0).ime_preedit = "か".into();
-    key(&mut app, 'c', Modifiers::default());
+    assert!(!app.countdown_takes_key(0, &press('c'), Modifiers::default()), "a c being composed is the composition's");
     win!(app, 0).ime_preedit.clear();
     assert!(app.notices.countdown.has(1) && sent(&app, MsgType::CountdownCancel).is_empty(), "none of those cancels");
 
@@ -117,7 +119,7 @@ fn a_lock_the_shells_end_or_a_closed_pane_take_the_card_down() {
     app.route_pane_control(Frame::new(MsgType::PaneCountdownEnd, encode_pane_countdown_end(2, CountdownEnd::Done)));
     assert!(!app.notices.countdown.has(2), "the shell ended it");
     app.route_pane_control(frame(2, &count(now)));
-    app.close_session(0, 2);
+    app.close_session(0, 1);
     assert!(app.notices.countdown.0.is_empty(), "a closed pane's card goes with it");
 }
 
@@ -144,13 +146,13 @@ fn the_cancelling_c_never_reaches_a_real_shell_and_other_keys_do() {
     assert!(screen(&mut app).contains("READY"), "the shell never came up");
 
     app.route_pane_control(frame(sid, &count(pane_busy::now_ms())));
-    for c in "printf Q".chars() {
+    for c in "printf 'Q".chars() {
         key(&mut app, c, Modifiers::default());
     }
     assert!(app.notices.countdown.has(sid), "no c yet");
     key(&mut app, 'c', Modifiers::default());
     assert!(!app.notices.countdown.has(sid), "the c cancelled");
-    for c in "Z\\n\r".chars() {
+    for c in "Z\\n'\r".chars() {
         key(&mut app, c, Modifiers::default());
     }
     let deadline = Instant::now() + Duration::from_secs(15);

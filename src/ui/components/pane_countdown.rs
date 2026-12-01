@@ -5,7 +5,7 @@
 //! scale.  The seconds are whole and drawn again only when they change.
 
 use super::pane_busy::{line, Role};
-use crate::shell_proto::PaneCountdown;
+use crate::shell_proto::{CountdownReason, PaneCountdown};
 use crate::ui::strings::{self, t, Arg, Msg};
 
 /// Seconds left of a count that started at `started_ms` and runs
@@ -19,11 +19,11 @@ pub fn secs_left(started_ms: u64, secs: u8, now_ms: u64) -> u64 {
 /// Why the pane moves, by the rule's row that moves it.
 fn why(c: &PaneCountdown) -> String {
     let (from, to) = (c.from.as_str(), c.to.as_str());
-    strings::text(match c.row.as_str() {
-        "A1" | "B1" | "C1" | "D1" => Arg::CountdownOut(from),
-        "A2" => Arg::CountdownLoggedOut(from),
-        "A4" => Arg::CountdownShort(from),
-        _ => Arg::WhyAccountMoved { from, to },
+    strings::text(match c.reason() {
+        CountdownReason::Out => Arg::CountdownOut(from),
+        CountdownReason::LoggedOut => Arg::CountdownLoggedOut(from),
+        CountdownReason::Short => Arg::CountdownShort(from),
+        CountdownReason::Moved => Arg::WhyAccountMoved { from, to },
     })
 }
 
