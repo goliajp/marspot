@@ -197,7 +197,7 @@ fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64, est: &external::Estimates,
     let run: Vec<(i64, String)> = why.iter().map(|m| (m.0.0, m.1.clone())).collect();
     let per_day = onrecord::per_day(&every, &run, (span.1 - span.0) as f64 / 86_400.0);
     let on = match src.events {
-        Some(ev) => Some(on_record(text, ev, src.log.unwrap_or(""), t1, &every)?),
+        Some(ev) => Some(on_record(text, ev, src.log.unwrap_or(""), (&c.agent, t1), &every)?),
         None => None,
     };
     let pass = on.as_ref().is_some_and(|o| o.pass().iter().all(|p| *p)) && per_day.values().all(|d| d.2);
@@ -205,11 +205,10 @@ fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64, est: &external::Estimates,
 }
 
 /// C2 on record: the run beside the record, judged.
-fn on_record(text: &str, events: &str, log: &str, t1: i64, rec: &[onrecord::Move]) -> Result<onrecord::OnRecord, String> {
+fn on_record(text: &str, events: &str, log: &str, (agent, t1): (&str, i64), rec: &[onrecord::Move]) -> Result<onrecord::OnRecord, String> {
     let b = beside::beside(text, events, t1)?;
     let log = onrecord::shell_log(log);
-    let agent = super::trace::rows(text).iter().find_map(|r| get(r.2, "agent")).unwrap_or("claude").to_string();
-    let wanted: Vec<(i64, u64, u8)> = live::decisions(events, &agent, (i64::MIN, i64::MAX)).iter().map(|d| (d.0, d.1, d.2)).collect();
+    let wanted: Vec<(i64, u64, u8)> = live::decisions(events, agent, (i64::MIN, i64::MAX)).iter().map(|d| (d.0, d.1, d.2)).collect();
     // the shell decided the same: it logged the decision, or its main thread held that move
     let decided = |c: &beside::Carry| {
         let near = |t: i64| (t - c.0).abs() <= onrecord::EXEC_S;

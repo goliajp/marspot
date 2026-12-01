@@ -49,7 +49,7 @@ impl Run<'_> {
     fn reset(&mut self, i: usize, t: i64) {
         let mut x = self.cfg.script.resets[i];
         if x.acct == 0 {
-            // a grant is claimed on the account most used now
+            // a grant is claimed on the account with the least left now
             let left = |a: &crate::sched::sim::acct::Windowed| if x.kind == ResetKind::Window { a.v } else { a.w };
             let Some(a) = self.st.windowed.iter().filter(|a| !a.lost).min_by(|a, b| left(a).total_cmp(&left(b)).then(a.id.cmp(&b.id))) else { return };
             x.acct = a.id;

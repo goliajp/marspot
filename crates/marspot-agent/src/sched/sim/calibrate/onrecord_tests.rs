@@ -14,14 +14,14 @@ fn events() -> String {
         format!("{T}\tw\t0\tplaced\t3\tfable\there=0 class=restricted rate=0.02 kappa=0.528"),
         format!("{}\tw\t9\tbound\t3\tplain\t", T + 2),
         format!("{}\tw\t9\tbusy\t3\tplain\t", T + 2),
-        format!("{}\tw\t9\tused\t3\tfable\tmodel=claude-fable-5-2 in=10 cc5m=0 cc1h=0 cr=1000000 out=1000", T + 300),
+        format!("{}\tw\t9\tused\t3\tfable\tmodel=fable-5-2 in=10 cc5m=0 cc1h=0 cr=1000000 out=1000", T + 300),
         format!("{}\tw\t9\trest\t3\tplain\t", T + 400),
         format!("{}\tw\t9\twould_move\t3\tplain\tto=P2 why=waste here=3 kappa=0.5", T + 500),
         format!("{}\tw\t9\tbound\t-\tplain\tpane gone", T + 600),
         format!("{}\tw\t7\tbound\t-\tplain\tpane gone", T + 600),
         format!("{}\tw\t8\tbound\t-\tplain\tpane gone", T + 600),
         format!("{}\tw\t9\tbound\t3\tplain\t", T + 700),
-        format!("{}\tw\t9\tused\t3\tplain\tmodel=claude-opus-5-5 in=10 cc5m=0 cc1h=0 cr=1000000 out=1000", T + 800),
+        format!("{}\tw\t9\tused\t3\tplain\tmodel=opus-5-5 in=10 cc5m=0 cc1h=0 cr=1000000 out=1000", T + 800),
         format!("{}\tw\t9\tboundary\t3\tplain\ttokens=4242", T + 810),
     ]
     .join("\n")
@@ -67,7 +67,7 @@ fn carry(t: i64, sid: u64, to: u8, why: &str) -> Carry {
 fn sched_sim_on_record_matches_moves_and_finds_why_the_shell_held_one() {
     let b = Beside { span: (0, 1), looked: 20, same: 19, not_looked: Vec::new(), fields: Default::default(), otherwise: Vec::new(), carries: vec![carry(100, 1, 2, "out"), carry(1000, 2, 3, "waste"), carry(5000, 3, 4, "waste")] };
     let rec = vec![(150, 1, 2, "out".to_string()), (1500, 2, 3, "waste".to_string()), (2000, 5, 1, "leave_early".to_string())];
-    let log = vec![(4900, "plugin.claudecode.rebalance.waiting\tsid=3 P1 → P4 (waste) waits: it is working")];
+    let log = vec![(4900, "plugin.x.rebalance.waiting\tsid=3 P1 → P4 (waste) waits: it is working")];
     let o = onrecord::judge(b, &rec, |c| c.1 == 3, &log);
     assert_eq!(o.kinds["out"], (1, 1));
     assert_eq!(o.kinds["waste"], (1, 0), "five hundred seconds apart is no match");

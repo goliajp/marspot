@@ -3,8 +3,8 @@
 //! window given back between two readings that no renewal explains), on
 //! an account spent or nearly.  The generator draws the grants as a
 //! Poisson process at the trace's rate per kind and fleet day; the run
-//! applies each on the account most used at that moment (`Reset::acct`
-//! 0), as the plan claims it.
+//! applies each on the account with the least left of what it gives back
+//! at that moment (`Reset::acct` 0), as the plan claims it.
 
 use super::super::calibrate::readings::{Break, readings, segments};
 use super::super::script::{Reset, ResetKind};
@@ -29,7 +29,7 @@ pub fn rates(text: &str) -> [f64; 2] {
 }
 
 /// The grants over [0, `end`) simulated seconds at `per_day`, drawn from
-/// the world's own stream; each claimed on the account most used then.
+/// the world's own stream; each claimed on the account with the least left then.
 pub fn draw(per_day: [f64; 2], world: &str, seed: u64, end: i64) -> Vec<Reset> {
     let mut out = Vec::new();
     for (rate, kind, name) in [(per_day[0], ResetKind::Full, "resets/full"), (per_day[1], ResetKind::Window, "resets/window")] {

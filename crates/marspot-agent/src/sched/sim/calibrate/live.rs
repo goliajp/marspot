@@ -118,6 +118,8 @@ pub fn classes(events: &str, agent: &str, origin: i64) -> BTreeMap<u64, Vec<(i64
             v.push((l.at - origin, class));
         }
     }
+    // stable: lines of one second keep the log's order
+    out.values_mut().for_each(|v| v.sort_by_key(|x| x.0));
     out
 }
 
