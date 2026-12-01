@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1226"  # the Claude Code Stop hook is installed: a Claude turn's end reaches the message record
+shell   = "0.7.1227"  # the state map names the message process's outbox and turn cache
 core    = "0.12.909"  # the strings say when a cancel came after the move had started
 session = "0.11.526"  # the shell and core speak countdown frames
