@@ -215,6 +215,7 @@ version = "0.1.0"
 dependencies = [
  "marspot-agent",
  "marspot-json",
+ "marspot-remote-proto",
 ]
 
 [[package]]
