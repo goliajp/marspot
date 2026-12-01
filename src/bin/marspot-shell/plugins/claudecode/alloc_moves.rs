@@ -163,7 +163,7 @@ impl ClaudecodePlugin {
         // Nothing runs under it, or it would not be moved.
         let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));
         let said = warned.then(|| heads_up::after_warned_move(false));
-        if !self.start_profile_cycle_to(host, sid, p.meta.clone(), target, said, p.choice.clone()) {
+        if !self.start_profile_cycle_to(host, sid, p.meta.clone(), target, said, p.choice.clone(), marspot::shell_proto::BusyWhy::AccountMoved) {
             return false;
         }
         self.boundary(host, sid, from, rest, Outcome::Moved);

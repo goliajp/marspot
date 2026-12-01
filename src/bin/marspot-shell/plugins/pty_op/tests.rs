@@ -197,6 +197,8 @@ pub(super) fn fid(pid: i32) -> ProcId {
 #[derive(Default)]
 pub(in crate::plugins) struct FakeState {
     now_ms: Mutex<u64>,
+    /// How far the wall clock was moved without the monotonic one.
+    wall_step_ms: Mutex<i64>,
     pub(super) alive: Mutex<Vec<i32>>,
     present: Mutex<Vec<i32>>,
     out_len: Mutex<u64>,
@@ -265,6 +267,12 @@ impl OpEnv for FakeEnv {
     }
     fn now(&self) -> SystemTime {
         SystemTime::UNIX_EPOCH + Duration::from_millis(*self.state.now_ms.lock().unwrap())
+    }
+    fn instant(&self) -> Instant {
+        // where the fake clock starts on the monotonic clock, the same for every env
+        static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        let mono = *self.state.now_ms.lock().unwrap() as i64 - *self.state.wall_step_ms.lock().unwrap();
+        *START.get_or_init(Instant::now) + Duration::from_millis(mono.max(0) as u64)
     }
     fn signal(&self, id: ProcId, sig: i32) -> Result<(), SignalError> {
         self.state.signals.lock().unwrap().push((id.pid, sig));
@@ -346,6 +354,14 @@ pub(in crate::plugins) fn setup() -> (Arc<FakeState>, Box<dyn OpEnv>, Host) {
 
 fn advance(state: &FakeState, ms: u64) {
     *state.now_ms.lock().unwrap() += ms;
+}
+
+/// The wall clock alone moves by `ms`: set by hand, or a sleep the
+/// monotonic clock did not count.
+pub(super) fn step_wall(state: &FakeState, ms: i64) {
+    let mut now = state.now_ms.lock().unwrap();
+    *now = (*now as i64 + ms) as u64;
+    *state.wall_step_ms.lock().unwrap() += ms;
 }
 
 /// Ticks the runner the way the host does, advancing the clock a

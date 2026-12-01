@@ -150,3 +150,45 @@ fn helper_strip_end_marker_follows_every_record_once_a_core() {
     let again = flush(&mut look, 99);
     assert_eq!((again.len(), again.last()), (4, Some(&0)));
 }
+
+/// A new core is told again which panes are driven, so its first key
+/// for one is dropped too; a failure the old core already showed is
+/// not shown again.
+#[test]
+fn a_new_core_is_told_the_driven_panes_and_not_the_old_failures() {
+    use marspot::shell_proto::{decode_pane_busy, BusyEnd, BusyVerb, BusyWhy, PaneBusy, PaneFree};
+    let busy = PaneBusy {
+        verb: BusyVerb::Restoring,
+        why: BusyWhy::None,
+        why_a: String::new(),
+        why_b: String::new(),
+        agent: String::new(),
+        model: String::new(),
+        dir: String::new(),
+        steps: Vec::new(),
+        current: 0,
+        started_ms: 5,
+        bound_ms: 1_000,
+    };
+    let mut look = PaneLook::new();
+    look.busy.declare(1, BusyDecl::Busy(busy.clone()));
+    look.busy.declare(2, BusyDecl::Free(PaneFree { end: BusyEnd::TimedOut, step: 0, detail: String::new() }));
+    let sent = |look: &mut PaneLook| {
+        let mut out = Vec::new();
+        look.flush(0, |t, p| {
+            out.push((t, p));
+            true
+        });
+        out
+    };
+    assert_eq!(sent(&mut look).len(), 2);
+    assert!(sent(&mut look).is_empty(), "told once");
+    look.core_replaced();
+    let again = sent(&mut look);
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(again[0].0, MsgType::PaneBusy);
+    assert_eq!(decode_pane_busy(&again[0].1).unwrap(), (1, busy), "the same card, its start unchanged");
+    look.retain(|sid| sid != 1);
+    look.core_replaced();
+    assert!(sent(&mut look).is_empty(), "a closed pane is told of no more");
+}

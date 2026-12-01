@@ -175,6 +175,7 @@ impl CoreApp {
         // untouched by this.
         if let Some((idx, col, row)) = cell_pos_hit
             && modifiers.shift
+            && !self.busy_drops_slot(wi, idx)
             && self.shown_pane(wi, idx)
                 .map(|p| p.session().l3_mouse_tracking_active())
                 .unwrap_or(false)

@@ -248,6 +248,7 @@ pub(crate) fn restore_op(kind: Kind, row: &LastSession, shell: ProcId) -> Option
     flags.op(
         pty_op::PtyOp::new(kind.op_name)
             .hold_screen(true)
+            .card(pty_op::card::Card::restore(kind.agent.key(), row.model.as_deref(), row.cwd.as_deref(), &row.session))
             .step(pty_op::Step::stop_if_process(pid, looks))
             .step(pty_op::Step::await_shell(pid).timeout(Duration::from_secs(5)))
             .step(pty_op::Step::stop_if_process(pid, looks))

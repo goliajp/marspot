@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1142"  # frame-shown reports and control frames share one stall mark, so a core that stopped reading holds the main thread once
-core    = "0.12.881"  # a drawn scroll logs its draw time, texture count, skips and waits, and making page textures is logged with its time
-session = "0.11.521"  # marspot-term reads a ping marked as the one before a retire (not used by session)
+shell   = "0.7.1146"  # a pane marspot drives drops the person's input and shows a busy card
+core    = "0.12.886"  # the busy card and pane lock, with the web pane lifecycle
+session = "0.11.522"  # marspot-term gains the pane busy and pane free frames (not used by session)

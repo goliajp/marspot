@@ -69,6 +69,7 @@ pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Optio
     let (pid, from, looks) = (shell.pid, cold::started(shell), looks_like(agent));
     flags.op(
         pty_op::PtyOp::new("kept.keep_open")
+            .card(kept_card(&k.agent, model.as_deref(), &k.cwd))
             .step(pty_op::Step::stop_if_process(pid, looks))
             .step(pty_op::Step::await_shell(pid).timeout(Duration::from_secs(5)))
             .step(pty_op::Step::stop_if_process(pid, looks))
@@ -76,4 +77,16 @@ pub(super) fn start_op(k: &Kept, sid: u64, shell: marspot_proc::ProcId) -> Optio
             .step(pty_op::Step::send(line).named("start").at_shell(pid))
             .step(pty_op::Step::await_process(pid, looks).timeout(Duration::from_secs(30))),
     )
+}
+
+/// The card over a kept pane its agent is started in again.
+fn kept_card(agent: &str, model: Option<&str>, cwd: &str) -> pty_op::card::Card {
+    use marspot::shell_proto::{BusyStepKind, BusyVerb, BusyWhy};
+    use pty_op::card::{Card, CardStep};
+    Card::new(BusyVerb::ReopeningKept)
+        .why(BusyWhy::KeptGone, "", "")
+        .of(agent, model, Some(cwd))
+        .step(CardStep::with(BusyStepKind::StartShell, cwd, ""))
+        .step(CardStep::new(BusyStepKind::ApplyLaunchArgs, "start"))
+        .step(CardStep::with(BusyStepKind::StartAgent, agent, "await_process"))
 }

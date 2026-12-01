@@ -71,3 +71,8 @@ pub(super) fn submit_needle(line: &str) -> &[u8] {
     }
     &line.as_bytes()[..end]
 }
+
+/// Is `needle` anywhere in `haystack`?
+pub(super) fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.windows(needle.len()).any(|w| w == needle)
+}

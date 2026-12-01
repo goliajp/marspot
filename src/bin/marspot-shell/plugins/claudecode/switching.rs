@@ -233,7 +233,7 @@ impl ClaudecodePlugin {
             }
         }
         let (word, told_fable) = self.refused_move_word(host, sid, from, target, result, &judged);
-        if !self.start_profile_cycle_to(host, sid, meta.clone(), target, Some(word), choice) {
+        if !self.start_profile_cycle_to(host, sid, meta.clone(), target, Some(word), choice, marspot::shell_proto::BusyWhy::AccountOut) {
             refused_timed::failed(host, self.stranded.entry(sid).or_default(), sid, &meta);
             return;
         }

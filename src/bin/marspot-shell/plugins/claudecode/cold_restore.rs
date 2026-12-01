@@ -264,6 +264,7 @@ pub(super) fn cold_restore_op(sid: u64, uuid: &str, config_dir: Option<&str>, sh
     flags.op(
         pty_op::PtyOp::new(OP_NAME)
             .hold_screen(true)
+            .card(pty_op::card::Card::restore("claude", choice.model.as_deref(), project_dir, uuid))
             .step(claude())
             .step(pty_op::Step::await_shell(pid).timeout(Duration::from_secs(5)))
             .step(claude())

@@ -80,4 +80,28 @@ pub enum Arg<'a> {
     WebFailed(&'a str),
     /// A web pane whose page was lost and is opened again, and why.
     WebLost(&'a str),
+    /// The busy card: seconds since the sequence began.
+    BusyElapsed(u64),
+    /// The busy card: account `from` ran out, moving to `to`.
+    WhyAccountOut { from: &'a str, to: &'a str },
+    /// The busy card: asked to move to account `to`.
+    WhyAccountAsked(&'a str),
+    /// The busy card: Codex updated from `from` to `to`.
+    WhyCodexUpdate { from: &'a str, to: &'a str },
+    /// The busy card: the account allocation moved it from `from` to `to`.
+    WhyAccountMoved { from: &'a str, to: &'a str },
+    /// The busy card: pane `by` asked for this helper.
+    WhyHelperAsked(&'a str),
+    /// A busy card's step: start the shell in `dir`.
+    StepStartShell(&'a str),
+    /// A busy card's step: resume conversation `id`.
+    StepResume(&'a str),
+    /// A busy card's step: quit agent `agent`.
+    StepQuit(&'a str),
+    /// A busy card's step: start on account `account`.
+    StepStartOn(&'a str),
+    /// A busy card's step: start agent `agent`.
+    StepStartAgent(&'a str),
+    /// A busy card that failed: at which step and why.
+    BusyFailedAt { step: &'a str, why: &'a str },
 }

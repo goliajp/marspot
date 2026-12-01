@@ -3,21 +3,19 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
-use marspot_peer::control::{AgentKind, ErrorCode, HelperStartArgs, HelperStop, Isolation, Reject, sha256};
+use marspot_peer::control::{ErrorCode, HelperStartArgs, HelperStop, Isolation, Reject, sha256};
 use marspot_peer::envelope::Mode;
 use marspot_peer::json::{Value, obj};
 
 use super::table::{Event, Helper, Started};
-use super::{Shared, caller_kind, container, launch, model_pick, records, settle, stop_all};
+use super::{Shared, caller_kind, container, launch, model_pick, records, stop_all};
 use crate::pane_control::helpers_port::{HelperService, Port};
-
-/// How long a new pane's shell may take to show its prompt.
-const PROMPT_WITHIN: Duration = Duration::from_secs(10);
 
 #[path = "others.rs"]
 mod others;
+#[path = "begin.rs"]
+pub(super) mod begin;
 use others::others_in;
 
 pub(super) struct Service(pub Arc<Shared>);
@@ -67,16 +65,6 @@ impl Service {
         if let Some(l) = script.lines().nth(1).and_then(|line| crate::plugins::launches::Launch::of_line("helper", sid, line)) {
             crate::plugins::launches::announce(&l);
         }
-        Ok(())
-    }
-
-    /// Run the script in the pane.
-    fn begin(&self, port: &mut Port, sid: u64, agent: AgentKind) -> Result<(), Reject> {
-        let pos = port.type_at_prompt(sid, &launch::start_line(&self.0.dir_of(sid)), PROMPT_WITHIN)?;
-        if agent != AgentKind::Kimi {
-            self.0.record(sid, Event::TaskDelivered);
-        }
-        settle::settle(Arc::clone(&self.0), sid, agent, pos);
         Ok(())
     }
 
@@ -168,7 +156,7 @@ impl HelperService for Service {
         if preparing {
             self.0.record(sid, Event::Preparing);
             container::prepare(&self.0, sid, a.agent);
-        } else if let Err(r) = self.begin(port, sid, a.agent) {
+        } else if let Err(r) = self.begin(port, sid, a, (&cwd, &parent_name)) {
             return Err(self.abandon(port, sid, r));
         }
         self.0.watch_result(sid);

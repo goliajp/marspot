@@ -9,6 +9,7 @@ use marspot_peer::control::{AgentKind, ErrorCode};
 
 use super::super::table::Event;
 use super::super::work::Job;
+use super::super::service::begin;
 use super::super::{Shared, launch, settle};
 use super::{docker, image, login};
 use crate::pane_control::helpers_port::with_port;
@@ -58,7 +59,9 @@ fn deliver(s: &Arc<Shared>, sid: u64, agent: AgentKind) -> Result<(), (&'static 
     if handed && !login::still_lasts(&dir, h.started.budget_min) {
         return Err((NOT_LASTING, "the login lasts too short a time by now".into()));
     }
-    let pos = type_line(s, sid, &launch::start_line(&dir)).map_err(failed)?;
+    let card = begin::lock(sid, (agent, Some(h.started.model.as_str())), "", &marspot_term::pane_code::known(h.started.parent).map(|c| format!("#{c:04}")).unwrap_or_default());
+    let pos = type_line(s, sid, &launch::start_line(&dir)).inspect_err(|e| begin::free(sid, Some(e))).map_err(failed)?;
+    begin::typed(sid, card);
     if agent != AgentKind::Kimi {
         s.record(sid, Event::TaskDelivered);
     }

@@ -27,6 +27,7 @@ use crate::observe::{Observation, Session};
 use crate::plugins::claudecode::with_helpers::HelperRoles;
 use crate::plugins::pidtree::ProcId;
 use crate::plugins::{LogLevel, PluginHost, handoff};
+use marspot::shell_proto::BusyWhy;
 
 /// A session file this long without a write: no turn is running.
 const QUIET: Duration = Duration::from_secs(20);
@@ -269,7 +270,7 @@ impl GeminiPlugin {
             return self.hand_off(host, m.sid, &pane, handoff::Agent::Gemini, m.to);
         }
         let (Some(session), Some(home)) = (pane.session.as_deref(), std::env::var_os("HOME").map(PathBuf::from)) else { return false };
-        let Some(op) = profile_switch_op(&pane, m.to, dir, session, &home) else { return false };
+        let Some(op) = profile_switch_op(&pane, m.to, dir, session, &home).map(|op| op.card(switch_card(&pane, m.to, BusyWhy::AccountMoved, session))) else { return false };
         match host.submit_pty_op(m.sid, op) {
             Ok(()) => true,
             Err(e) => {
@@ -278,6 +279,15 @@ impl GeminiPlugin {
             }
         }
     }
+}
+
+
+/// The card over a pane whose gemini moves to account `to`.
+pub(super) fn switch_card(pane: &super::pane::PaneGemini, to: u8, why: marspot::shell_proto::BusyWhy, session: &str) -> crate::plugins::pty_op::card::Card {
+    use crate::plugins::pty_op::card::{Card, SwitchSteps};
+    let from = pane.profile.map_or_else(|| "default".to_string(), |n| format!("P{n}"));
+    let at = SwitchSteps { quit: "hold_settle", start: "resume", resume: "await_process" };
+    Card::switch("gemini", pane.model.as_deref(), pane.cwd.as_deref(), (why, &from, &format!("P{to}")), session, at)
 }
 
 #[cfg(test)]

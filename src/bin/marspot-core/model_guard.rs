@@ -197,6 +197,11 @@ impl CoreApp {
     }
 
     fn confirm_guard(&mut self) {
+        // held before marspot took the pane: the pane is no longer the box it was asked about
+        if self.notices.guard.as_ref().is_some_and(|h| self.busy_locks(h.sid)) {
+            self.drop_guard("pane_locked");
+            return;
+        }
         let Some(held) = self.notices.guard.take() else { return };
         let released = MarspotKeyEvent { state: KeyState::Released, ..held.enter.clone() };
         if let Some(pane) = self.pane_by_sid_mut(held.sid) {

@@ -243,6 +243,7 @@ pub(super) fn cold_restore_op(row: &LastThread, model: Option<&str>, shell: Proc
     flags.op(
         pty_op::PtyOp::new(OP_NAME)
             .hold_screen(true)
+            .card(pty_op::card::Card::restore("codex", model, row.cwd.as_deref(), &row.thread))
             .step(codex())
             .step(pty_op::Step::await_shell(pid).timeout(Duration::from_secs(5)))
             .step(codex())

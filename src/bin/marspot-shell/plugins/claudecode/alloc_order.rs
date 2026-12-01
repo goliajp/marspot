@@ -41,7 +41,7 @@ impl ClaudecodePlugin {
             return false;
         }
         let at = rooms::unix_now();
-        if !self.start_profile_cycle_to(host, o.sid, meta.clone(), o.to, Some(allocation_exec::say::after_switch(from, o.to)), choice.clone()) {
+        if !self.start_profile_cycle_to(host, o.sid, meta.clone(), o.to, Some(allocation_exec::say::after_switch(from, o.to)), choice.clone(), marspot::shell_proto::BusyWhy::AccountMoved) {
             return false;
         }
         allocation_exec::started(o.sid, at);

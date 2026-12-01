@@ -8,10 +8,12 @@ use super::*;
 
 #[path = "helpers_command.rs"]
 mod helpers_command;
+#[path = "pane_session_keys.rs"]
+mod pane_session_keys;
 
 impl CoreApp {
     pub(super) fn preedit(&mut self, wi: usize, text: String) {
-        if self.model_guard_preedit(wi, &text) {
+        if self.model_guard_preedit(wi, &text) || (!text.is_empty() && self.busy_drops_focused(wi)) {
             return;
         }
         if !text.is_empty() {
@@ -94,50 +96,20 @@ impl CoreApp {
             }
             return;
         }
+        if self.busy_takes_key(wi, &event, pressed) {
+            return;
+        }
         if pressed {
+            self.busy_failure_seen(wi);
             self.typed_before_view(wi);
         }
         if self.ended_view_takes_key(wi, &event) || (pressed && self.repeat_is_anothers(wi, &event)) {
             return;
         }
 
-        // RFC-003 LOCK_KEYS: if the focused pane is in a plugin-held
-        // PaneSession that asked for the keyboard, route the event up
-        // to L1 instead of forwarding to the PTY.  Also count Esc
-        // presses against the force-end window; 3 in 5 s force-ends
-        // the session via PaneSessionUserEscape.
-        if pressed
-            && let Some(active_sid) = self.focused_pane_active_session(wi) {
-                let has_lock = self.pane_session_holds_keys(active_sid);
-                let is_esc = matches!(
-                    event.logical,
-                    LogicalKey::Named(NamedKey::Escape)
-                );
-                if is_esc {
-                    let force_end = self
-                        .note_escape_for_pane_session(active_sid, std::time::Instant::now());
-                    if force_end {
-                        let payload = marspot::shell_proto::encode_pane_session_user_escape(
-                            active_sid,
-                        );
-                        self.pending_to_shell
-                            .push((MsgType::PaneSessionUserEscape, payload));
-                        // Also drop the L2 mirror immediately so the
-                        // pane goes back to normal even if L1 lags.
-                        self.pane_session_end(active_sid);
-                        return;
-                    }
-                }
-                if has_lock {
-                    let wire = marspot::shell_proto::event_to_wire(&event, modifiers);
-                    let payload = marspot::shell_proto::encode_pane_session_key(
-                        active_sid, &wire,
-                    );
-                    self.pending_to_shell
-                        .push((MsgType::PaneSessionKey, payload));
-                    return;
-                }
-            }
+        if pressed && self.pane_session_takes_key(wi, &event, modifiers) {
+            return;
+        }
 
         // An open search bar takes what is left before the pane does.
         if pressed && self.search_consume_key(wi, &event, modifiers) {
@@ -152,9 +124,8 @@ impl CoreApp {
         }
     }
 
-    fn pane_session_holds_keys(&self, sid: u64) -> bool {
-        self.pane_session_for(sid)
-            .is_some_and(|s| s.has(marspot::shell_proto::PANE_SESSION_CAP_LOCK_KEYS))
+    pub(super) fn pane_session_holds_keys(&self, sid: u64) -> bool {
+        self.busy_locks(sid) || self.pane_session_for(sid).is_some_and(|s| s.has(marspot::shell_proto::PANE_SESSION_CAP_LOCK_KEYS))
     }
 
     /// Runs `command`.  False when the key that asked for it should
@@ -213,7 +184,8 @@ impl CoreApp {
     /// and sent to it; the session wraps it for a program that asked
     /// for bracketed paste and writes the PTY.
     fn paste_into_focused_pane(&mut self, wi: usize) -> bool {
-        if self.focused_shown(wi).and_then(Pane::shelld_session_id).is_some_and(|sid| self.model_guard_holds(sid)) {
+        let sid = self.focused_shown(wi).and_then(Pane::shelld_session_id);
+        if sid.is_some_and(|sid| self.model_guard_holds(sid) || self.busy_drops(sid)) {
             return true;
         }
         let Some(pane) = self.focused_shown_mut(wi) else { return true };

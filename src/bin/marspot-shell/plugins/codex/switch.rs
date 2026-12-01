@@ -198,8 +198,9 @@ impl CodexPlugin {
         });
         let model = last_model::thread_model(home, thread);
         log_model(host, sid, &model);
+        let card = switch_card(&pane, (by, m.profile), model.as_deref(), cwd.as_deref(), thread);
         let carry = Carry { held: Arc::clone(&held), taken: false, release: Some((gone, released)), model };
-        let Some(op) = profile_switch_op(&pane, m.profile, &m.dir, thread, cwd.clone(), carry) else {
+        let Some(op) = profile_switch_op(&pane, m.profile, &m.dir, thread, cwd.clone(), carry).map(|op| op.card(card)) else {
             host.log(LogLevel::Warn, "switch.no_command", &format!("pane {sid}: cannot build the resume line"));
             self.switches.moves.remove(&sid);
             moving::ask(Ask::End { sid, codex });
@@ -277,4 +278,14 @@ fn log_model(host: &dyn PluginHost, sid: u64, model: &Option<String>) {
         Some(m) => host.log(LogLevel::Info, "switch.model", &format!("pane {sid}: resuming on {m}, as its rollouts last recorded")),
         None => host.log(LogLevel::Info, "switch.model", &format!("pane {sid}: no model observed for this thread or account; resuming on config.toml's")),
     }
+}
+
+/// The card over a pane whose codex moves to account `to`.
+fn switch_card(pane: &PaneCodex, (by, to): (By, u8), model: Option<&str>, cwd: Option<&str>, thread: &str) -> pty_op::card::Card {
+    use marspot::shell_proto::BusyWhy;
+    let label = |p: Option<u8>| p.map_or_else(|| "default".to_string(), |n| format!("P{n}"));
+    let (from, to) = (label(pane.profile), label(Some(to)));
+    let why = if matches!(by, By::Menu) { BusyWhy::AccountAsked } else { BusyWhy::AccountMoved };
+    let at = pty_op::card::SwitchSteps { quit: "terminate", start: "resume", resume: "first_frame" };
+    pty_op::card::Card::switch("codex", model, cwd, (why, &from, &to), thread, at)
 }

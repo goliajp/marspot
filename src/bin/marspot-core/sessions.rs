@@ -111,6 +111,7 @@ impl CoreApp {
         self.shell_child_pids.remove(&id);
         self.pane_badges.remove(&id);
         self.pane_control.kept_marks.remove(&id);
+        self.notices.busy.forget(id);
         self.strips.forget(id);
         self.pane_control.strips.forget(id);
         self.pane_control.shadows.early.forget(id);
