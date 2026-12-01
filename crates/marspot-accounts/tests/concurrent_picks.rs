@@ -16,9 +16,9 @@ use marspot_accounts::lease;
 use marspot_accounts::usage::{self, AccountUsage, Readings, WindowReading};
 use marspot_accounts::{Agent, Choice, Dir, Error, FileLock, Holder, Spec, pick_locked, release};
 
-const ROLE: &str = "MARSPOT_ACCOUNTS_TEST_ROLE";
-const CAPS: &str = "MARSPOT_ACCOUNTS_TEST_CAPS";
-const HOLD: &str = "MARSPOT_ACCOUNTS_TEST_HOLD";
+const ROLE: &str = "MARSPOT_TEST_ACCOUNTS_ROLE";
+const CAPS: &str = "MARSPOT_TEST_ACCOUNTS_CAPS";
+const HOLD: &str = "MARSPOT_TEST_ACCOUNTS_HOLD";
 const PICKS: usize = 100;
 /// Leases a side keeps before it gives back its oldest: together the two
 /// sides want more than the accounts have room for.
