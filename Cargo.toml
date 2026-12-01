@@ -88,8 +88,10 @@ latency-trace = []
 test-update-key = ["marspot-term/test-update-key"]
 
 # Fault seams the end-to-end suites arm through the environment, such as
-# a key delivered into a window whose slots are still starting.  Without
-# the feature the seams are not in the binary at all.
+# a key delivered into a window whose slots are still starting, and the
+# web pane's (a page opened at start, a script of input played into it,
+# a host program of the developer's).  Without the feature the seams are
+# not in a release binary at all; a dev build has the web pane's anyway.
 #
 #     cargo build --release --features dev-seams
 dev-seams = []

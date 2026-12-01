@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# e2e-features: dev-seams
+#
 # bin/test-webpane.sh — a web pane shows a page as the engine draws it,
 # at 1x and 2x, and an idle web pane costs no CPU in any process.
 #
