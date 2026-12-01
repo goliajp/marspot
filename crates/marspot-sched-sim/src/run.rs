@@ -1,7 +1,7 @@
 //! `sched-sim run`: one policy against one world or trace for one seed,
 //! printed as each counted week's J terms, their sum and the digest.
 //!
-//! `sched-sim run --policy today|planner (--world <name> [--fit <trace>] |
+//! `sched-sim run --policy today|planner|value|v5 (--world <name> [--fit <trace>] |
 //! --trace <file>…) [--seed <n>] [--weeks <n>] [--warmup <n>]
 //! [--profile steady|balanced|full] [--past-day <points>] [--dense]`
 //!
