@@ -101,20 +101,29 @@ pub(crate) fn serve(inner: Arc<Inner>, listener: UnixListener) {
         if ready[1] {
             inner.inbox_wake.drain();
         }
-        let round = crate::accept::Round::start();
-        if ready[0] {
-            for conn in crate::accept::take_round(&listener) {
-                for a in read_messages(&mut round.reader(&conn)) {
-                    crate::host_inbox::take_in(&inner, a);
+        let ids: Vec<u64> = diverts.iter().zip(&ready[2..]).filter(|(_, r)| **r).map(|((id, _), _)| *id).collect();
+        one_wake(&inner, ready[0].then_some(&listener), &ids);
+    }
+}
+
+/// One wake: the connections waiting on the host's socket and on the
+/// diverted ones of sessions `ids`, at most `ROUND_CONNS` of them in
+/// all, read within one round; those left are served on the next wake.
+/// How many were taken.
+pub(crate) fn one_wake(inner: &Inner, host: Option<&UnixListener>, ids: &[u64]) -> usize {
+    let round = crate::accept::Round::start();
+    let conns = crate::divert::take_round(inner, host, ids);
+    for (to, conn) in &conns {
+        match to {
+            None => {
+                for a in read_messages(&mut round.reader(conn)) {
+                    crate::host_inbox::take_in(inner, a);
                 }
             }
-        }
-        for (i, (id, _)) in diverts.iter().enumerate() {
-            if ready[i + 2] {
-                crate::divert::serve_ready(&inner, *id, round);
-            }
+            Some(id) => crate::divert::one(inner, *id, conn, round),
         }
     }
+    conns.len()
 }
 
 /// The messages of one connection: at most 256 lines, each at most

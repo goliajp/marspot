@@ -1,24 +1,22 @@
 //! Serving several listening sockets from one thread: a blocking
 //! `poll` on them and on a pipe that says the set changed, then an
-//! accept that never blocks.  The connections one wake takes are read
-//! within one short [`Round`], so a sender that is slow to write, or
-//! never writes, holds the serving thread up only that long.
+//! accept that never blocks.  The connections one wake takes, at most
+//! [`ROUND_CONNS`] across all its sockets, are read within one short
+//! [`Round`], so senders that are slow to write, or never write, hold
+//! the serving thread up only that long together.
 
 use std::io::Read;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::time::{Duration, Instant};
 
-/// The most connections one wake takes; the rest wait for the next.
+/// The most connections one wake takes, across all its sockets; the
+/// rest wait in their sockets' queues for the next.
 pub(crate) const ROUND_CONNS: usize = 64;
 
 /// How long the connections one wake takes may take, together, to
 /// send what they send.
-const ROUND_LIMIT: Duration = Duration::from_millis(500);
-
-/// What each connection gets even once the round is over: enough to
-/// read what a sender wrote before it was taken.
-const LEAST: Duration = Duration::from_millis(20);
+pub(crate) const ROUND_LIMIT: Duration = Duration::from_millis(500);
 
 /// The reading time of the connections one wake takes.
 #[derive(Clone, Copy)]
@@ -29,10 +27,10 @@ impl Round {
         Round(Instant::now() + ROUND_LIMIT)
     }
 
-    /// `conn` read until the round is over, or for [`LEAST`] after that.
+    /// `conn` read until the round is over; after that only what it
+    /// has already sent.
     pub(crate) fn reader(self, conn: &UnixStream) -> std::io::BufReader<Bounded<'_>> {
-        let until = self.0.max(Instant::now() + LEAST);
-        std::io::BufReader::new(Bounded { conn, until })
+        std::io::BufReader::new(Bounded { conn, until: self.0 })
     }
 }
 
@@ -46,7 +44,13 @@ impl Read for Bounded<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let left = self.until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Err(std::io::ErrorKind::TimedOut.into());
+            // every connection of a round is taken at its start, so its
+            // sender has had the whole round to write
+            let _ = self.conn.set_nonblocking(true);
+            return match (&*self.conn).read(buf) {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Err(std::io::ErrorKind::TimedOut.into()),
+                r => r,
+            };
         }
         // fails on macOS once the sender has closed, when a read cannot block
         let _ = self.conn.set_read_timeout(Some(left));
@@ -134,9 +138,21 @@ pub(crate) fn take(l: &UnixListener) -> Option<UnixStream> {
     Some(conn)
 }
 
-/// Up to [`ROUND_CONNS`] connections waiting on `l`.
-pub(crate) fn take_round(l: &UnixListener) -> Vec<UnixStream> {
-    std::iter::from_fn(|| take(l)).take(ROUND_CONNS).collect()
+/// Up to [`ROUND_CONNS`] connections waiting on `ls`, one from each
+/// in turn, so a flood on one socket does not crowd out the others;
+/// each with the index of its listener, in the order taken.
+pub(crate) fn take_round(ls: &[&UnixListener]) -> Vec<(usize, UnixStream)> {
+    let mut out = Vec::new();
+    let mut live: Vec<usize> = (0..ls.len()).collect();
+    while !live.is_empty() && out.len() < ROUND_CONNS {
+        live.retain(|&i| {
+            if out.len() == ROUND_CONNS {
+                return true;
+            }
+            take(ls[i]).map(|c| out.push((i, c))).is_some()
+        });
+    }
+    out
 }
 
 /// The pid of the process at the other end of `conn`.
@@ -193,13 +209,13 @@ mod tests {
         let silent: Vec<UnixStream> = (0..8).map(|_| UnixStream::connect(&p).unwrap()).collect();
         let mut c = UnixStream::connect(&p).unwrap();
         c.write_all(b"spoken\n").unwrap();
-        let conns = take_round(&l);
+        let round = Round::start();
+        let conns: Vec<UnixStream> = take_round(&[&l]).into_iter().map(|(_, c)| c).collect();
         assert_eq!(conns.len(), 9);
         let t = Instant::now();
-        let round = Round::start();
         let lines: Vec<_> = conns.iter().map(|c| marspot_peer::control::read_line(&mut round.reader(c))).collect();
         let took = t.elapsed();
-        assert!(took < ROUND_LIMIT + LEAST * 9 + Duration::from_millis(200), "{took:?}");
+        assert!(took < ROUND_LIMIT + Duration::from_millis(100), "{took:?}");
         assert!(lines[..8].iter().all(|r| r.is_err()), "the silent ones time out");
         assert_eq!(*lines[8].as_ref().unwrap(), marspot_peer::control::LineRead::Line("spoken".into()));
         drop((silent, c));
