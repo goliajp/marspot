@@ -72,26 +72,51 @@ fn cap_of(inner: &Inner, t: &Table, parent: Parent) -> Result<(Class, CapSource)
 
 /// [`Embed::helper_start`], for the host and for its control socket.
 /// The checks and the place taken happen under one lock, so two calls
-/// at once cannot both take the last place.
+/// at once cannot both take the last place; the files are written
+/// outside it, the place held meanwhile.
 pub(crate) fn start_helper(inner: &Inner, spec: HelperSpec) -> Result<HelperId, Error> {
     if spec.agent != Agent::Claude {
         return Err(refused(Refusal::Unsupported { agent: spec.agent, op: "a helper" }));
     }
+    let (class, wait) = {
+        let mut t = inner.table();
+        let (cap, from) = cap_of(inner, &t, spec.parent)?;
+        let class = spec.class.unwrap_or(cap);
+        if class > cap {
+            return Err(refused(Refusal::ClassAboveCap { asked: class, cap, from }));
+        }
+        if t.held() >= inner.limits.sessions {
+            return Err(refused(Refusal::Limit { which: LimitKind::Sessions, cap: inner.limits.sessions }));
+        }
+        let wait = t.helpers_running() >= inner.limits.helpers_running;
+        if wait && t.queued_held() >= inner.limits.helpers_queued {
+            return Err(refused(Refusal::Limit { which: LimitKind::Queue, cap: inner.limits.helpers_queued }));
+        }
+        t.reserve(wait);
+        (class, wait)
+    };
+    let prepared = prepare(inner, spec, class, wait);
     let mut t = inner.table();
-    let (cap, from) = cap_of(inner, &t, spec.parent)?;
-    let class = spec.class.unwrap_or(cap);
-    if class > cap {
-        return Err(refused(Refusal::ClassAboveCap { asked: class, cap, from }));
+    t.unreserve(wait);
+    let q = prepared?;
+    let id = q.meta.id.0;
+    if wait {
+        crate::helper_queue::push(inner, &mut t, q);
+        return Ok(HelperId(id));
     }
-    if t.held() >= inner.limits.sessions {
-        return Err(refused(Refusal::Limit { which: LimitKind::Sessions, cap: inner.limits.sessions }));
-    }
-    let wait = t.helpers_running() >= inner.limits.helpers_running;
-    if wait && t.queued.len() as u32 >= inner.limits.helpers_queued {
-        return Err(refused(Refusal::Limit { which: LimitKind::Queue, cap: inner.limits.helpers_queued }));
-    }
+    t.starting.push((q.meta.name.clone(), true));
+    drop(t);
+    crate::helper_queue::launch(inner, q)?;
+    Ok(HelperId(id))
+}
+
+/// The helper's number, its files and, when it is to wait, its record:
+/// the I/O of a start, done while its place is held.
+fn prepare(inner: &Inner, spec: HelperSpec, class: Class, wait: bool) -> Result<Queued, Error> {
     let id = crate::root::allocate_id(&inner.root)?;
-    let prompt = write_task(inner, id, &spec.task)?;
+    let prompt = write_task(inner, id, &spec.task).inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(inner.root.helper_dir(id));
+    })?;
     let meta = Meta {
         id: SessionId(id),
         name: SessionName::new(&format!("h{id}"))?,
@@ -109,13 +134,11 @@ pub(crate) fn start_helper(inner: &Inner, spec: HelperSpec) -> Result<HelperId, 
     };
     let q = Queued { meta, account: spec.account, prompt };
     if wait {
-        crate::helper_queue::enqueue(inner, &mut t, q)?;
-        return Ok(HelperId(id));
+        crate::helper_queue::record(inner, &q).inspect_err(|_| {
+            let _ = std::fs::remove_dir_all(inner.root.helper_dir(id));
+        })?;
     }
-    t.starting.push((q.meta.name.clone(), true));
-    drop(t);
-    crate::helper_queue::launch(inner, q)?;
-    Ok(HelperId(id))
+    Ok(q)
 }
 
 /// `task.md` and an empty `result.md`; the first message that points
@@ -170,8 +193,10 @@ pub(crate) fn look(inner: &Inner, t: &mut Table) {
             inner.emit(Event::HelperState { h: HelperId(id), state, tag: h.tag.clone() });
         }
         if len > 0 && live.state == State::AwaitingInput {
+            live.ending = true;
             inner.queue(Job::EndHelper(id, EndWhy::Done));
         } else if deadline(&live.meta).is_some_and(|d| d <= now) {
+            live.ending = true;
             inner.queue(Job::EndHelper(id, EndWhy::Budget));
         }
     }
@@ -214,8 +239,7 @@ pub(crate) fn ended(inner: &Inner, meta: &Meta, why: EndWhy, last_screen: String
     let id = meta.id.0;
     let result = read_result(inner, id);
     let _ = crate::root::log_fact(&inner.root, &format!("helper-end\t{id}\t{why:?}"));
-    let _ = std::fs::remove_file(inner.root.record(id));
-    crate::l3::regions(&inner.root, id).delete();
+    crate::l3::forget(&inner.root, id);
     inner.accounts.release(SessionId(id));
     crate::helper_dirs::stamp_ended(&inner.root, id);
     crate::helper_dirs::sweep(&inner.root, SystemTime::now());

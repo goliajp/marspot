@@ -52,6 +52,9 @@ pub(crate) struct Live {
     pub exits: Vec<Instant>,
     /// a helper's `result.md` length as last seen
     pub result_len: u64,
+    /// a helper whose end is queued for the slow thread: its budget
+    /// deadline no longer sets the watch thread's timeout
+    pub ending: bool,
 }
 
 impl Live {
@@ -73,6 +76,7 @@ impl Live {
             asked_image: None,
             exits: Vec::new(),
             result_len: 0,
+            ending: false,
         }
     }
 }
@@ -95,6 +99,10 @@ pub(crate) struct Table {
     pub queued: VecDeque<crate::helper_queue::Queued>,
     /// the peerbus names as last written
     pub names: Option<Vec<marspot_peer::panes::Pane>>,
+    /// places held by helper starts writing their files: to run now,
+    /// and to wait in the queue
+    pub reserved_running: u32,
+    pub reserved_queued: u32,
 }
 
 impl Table {
@@ -103,12 +111,35 @@ impl Table {
     pub(crate) fn held(&self) -> u32 {
         let restoring = self.restoring.iter().filter(|id| !self.sessions.contains_key(id)).count();
         (self.sessions.len() + self.starting.len() + self.queued.len() + restoring) as u32
+            + self.reserved_running
+            + self.reserved_queued
     }
 
     /// Helpers running or being started.
     pub(crate) fn helpers_running(&self) -> u32 {
         let running = self.sessions.values().filter(|l| l.meta.helper.is_some()).count();
-        (running + self.starting.iter().filter(|(_, h)| *h).count()) as u32
+        (running + self.starting.iter().filter(|(_, h)| *h).count()) as u32 + self.reserved_running
+    }
+
+    /// Helpers queued or about to be.
+    pub(crate) fn queued_held(&self) -> u32 {
+        self.queued.len() as u32 + self.reserved_queued
+    }
+
+    pub(crate) fn reserve(&mut self, wait: bool) {
+        if wait {
+            self.reserved_queued += 1;
+        } else {
+            self.reserved_running += 1;
+        }
+    }
+
+    pub(crate) fn unreserve(&mut self, wait: bool) {
+        if wait {
+            self.reserved_queued -= 1;
+        } else {
+            self.reserved_running -= 1;
+        }
     }
 }
 
@@ -125,6 +156,8 @@ pub(crate) struct Inner {
     pub stop: AtomicBool,
     pub tickets: AtomicU64,
     pub jobs: Jobs,
+    /// times the watch thread came out of its wait
+    pub wakeups: AtomicU64,
 }
 
 impl Inner {

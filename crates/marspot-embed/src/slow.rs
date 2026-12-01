@@ -58,7 +58,7 @@ fn start_again(inner: &Inner, meta: Meta) -> std::io::Result<()> {
     if !t.restoring.remove(&id) {
         drop(t);
         crate::l3::hang_up(spawned.entry.pid, Some(spawned.child));
-        crate::l3::regions(&inner.root, id).delete();
+        crate::l3::forget(&inner.root, id);
         return Ok(());
     }
     let old = t.sessions.remove(&id);

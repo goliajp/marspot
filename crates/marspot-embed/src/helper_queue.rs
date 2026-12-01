@@ -28,11 +28,12 @@ impl Queued {
     }
 }
 
-/// Record `q` and put it at the end of the queue.
-pub(crate) fn enqueue(inner: &Inner, t: &mut Table, q: Queued) -> Result<(), Error> {
+/// Record `q` as queued, before it is put in the queue.
+pub(crate) fn record(inner: &Inner, q: &Queued) -> Result<(), Error> {
     q.meta.write(&inner.root)?;
-    crate::root::log_fact(&inner.root, &format!("helper-queued\t{}", q.meta.id.0))?;
-    push(inner, t, q);
+    crate::root::log_fact(&inner.root, &format!("helper-queued\t{}", q.meta.id.0)).inspect_err(|_| {
+        let _ = std::fs::remove_file(inner.root.record(q.meta.id.0));
+    })?;
     Ok(())
 }
 

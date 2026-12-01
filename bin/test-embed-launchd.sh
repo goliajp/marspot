@@ -53,15 +53,26 @@ here() {
     while read -r k v; do
       case $k:$v in dir:/tmp/embed-it-?* | dir:/private/tmp/embed-it-?*) rm -rf "${v:?}" ;; esac
     done <"$rec/record"
-    left_jobs="$(launchctl print "gui/$uid" | grep -F "$PREFIX")"
-    notices="$(/usr/bin/log show --style compact --start "$started" \
-      --predicate 'subsystem == "com.apple.backgroundtaskmanagement"' 2>/dev/null | grep -F "$PREFIX")"
+    # a reading that failed is no reading: its empty output must not
+    # pass for "none"
+    local domain logs read_ok=1
+    if ! domain="$(launchctl print "gui/$uid" 2>&1)"; then
+      echo "verify: launchctl print gui/$uid failed: $domain"
+      read_ok=0
+    fi
+    if ! logs="$(/usr/bin/log show --style compact --start "$started" \
+      --predicate 'subsystem == "com.apple.backgroundtaskmanagement"' 2>&1)"; then
+      echo "verify: log show failed: $logs"
+      read_ok=0
+    fi
+    left_jobs="$(grep -F "$PREFIX" <<<"$domain")"
+    notices="$(grep -F "$PREFIX" <<<"$logs")"
     echo "verify: recorded: $(grep -c . "$rec/record") lines ($(grep -c '^pid ' "$rec/record") pids, $(grep -c '^label ' "$rec/record") labels)"
     echo "verify: launchd jobs named $PREFIX* in gui/$uid: ${left_jobs:-none}"
     echo "verify: recorded processes still alive:${left_pids:- none}"
     echo "verify: background-item notices naming $PREFIX*: ${notices:-none}"
     rm -rf "${rec:?}"
-    [[ -z $left_jobs && -z $left_pids && -z $notices ]] || rc=1
+    [[ $read_ok == 1 && -z $left_jobs && -z $left_pids && -z $notices ]] || rc=1
     (( rc == 0 )) && echo "PASS" || echo "FAIL (exit $rc)"
     exit "$rc"
   }

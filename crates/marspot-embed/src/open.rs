@@ -34,6 +34,7 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
         stop: AtomicBool::new(false),
         tickets: AtomicU64::new(0),
         jobs: Default::default(),
+        wakeups: AtomicU64::new(0),
     };
     let _ = cfg.accounts_root;
     let lost = attach_all(&inner);
@@ -92,8 +93,7 @@ fn attach_all(inner: &Inner) -> Vec<u64> {
             Err(_) if meta.resident => lost.push(id),
             Err(_) if meta.helper.is_some() => helper_gone(inner, meta),
             Err(_) => {
-                let _ = std::fs::remove_file(inner.root.record(id));
-                crate::l3::regions(&inner.root, id).delete();
+                crate::l3::forget(&inner.root, id);
                 inner.emit(Event::SessionState { s: meta.id, state: State::Gone, tag: None });
             }
         }

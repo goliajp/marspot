@@ -9,6 +9,7 @@ use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use marspot_term::exec_contract::{ExecKind, sweep_env};
@@ -70,12 +71,13 @@ pub(crate) fn spawn(root: &Root, bin: &Path, id: u64, cwd: &Path) -> io::Result<
         });
     }
     let mut child = cmd.spawn()?;
+    note_spawned(child.id() as i32);
     drop(region);
     match wait_registered(root, id, child.id() as i32).and_then(|e| Ok((connect(&e.socket, Instant::now() + BOOT)?, e))) {
         Ok((control, entry)) => Ok(Spawned { child, control, entry }),
         Err(e) => {
             let _ = child.kill();
-            let _ = child.wait();
+            wait_child(child);
             Err(e)
         }
     }
@@ -138,13 +140,55 @@ pub(crate) fn ask_update(mut s: &UnixStream) -> io::Result<()> {
     Frame::new(MsgType::SessionUpdate, Vec::new()).write_to(&mut s).map(drop)
 }
 
-/// Collect `pid` when it is a child of this process that exited; true
-/// when it was.  A host that closed and opened again in one process
-/// attaches to sessions it started itself, whose exit leaves a zombie
-/// that still answers signal 0.
+/// The session processes this process started and has not collected:
+/// only these are ever reaped by pid, so a pid an entry names that was
+/// reused by another child of the host is never taken from it.  Bounded
+/// by the sessions started; each leaves when collected.
+static SPAWNED: Mutex<Vec<i32>> = Mutex::new(Vec::new());
+
+fn spawned() -> std::sync::MutexGuard<'static, Vec<i32>> {
+    SPAWNED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn note_spawned(pid: i32) {
+    spawned().push(pid);
+}
+
+fn collected(pid: i32) {
+    spawned().retain(|&p| p != pid);
+}
+
+/// Wait for a session process this process started, and forget its pid.
+pub(crate) fn wait_child(mut c: Child) {
+    let _ = c.wait();
+    collected(c.id() as i32);
+}
+
+/// Collect `pid` when it is a session process this process started that
+/// exited; true when it was.  A host that closed and opened again in one
+/// process attaches to sessions it started itself, whose exit leaves a
+/// zombie that still answers signal 0.
 pub(crate) fn reap(pid: i32) -> bool {
-    // SAFETY: a non-blocking wait on one pid; no status is asked for.
-    pid > 1 && unsafe { marspot_sys::waitpid(pid, std::ptr::null_mut(), marspot_sys::WNOHANG) } == pid
+    let mut s = spawned();
+    if pid <= 1 || !s.contains(&pid) {
+        return false;
+    }
+    // SAFETY: a non-blocking wait on one pid this process started; no
+    // status is asked for.
+    let done = unsafe { marspot_sys::waitpid(pid, std::ptr::null_mut(), marspot_sys::WNOHANG) } == pid;
+    if done {
+        s.retain(|&p| p != pid);
+    }
+    done
+}
+
+/// Everything the host keeps of session `id` on disk, once its process
+/// is gone or let go of: its record, its screen regions, its session
+/// directory and the launch files written for it.
+pub(crate) fn forget(root: &Root, id: u64) {
+    let _ = std::fs::remove_file(root.record(id));
+    regions(root, id).delete();
+    let _ = std::fs::remove_dir_all(root.session_dir(id));
 }
 
 /// SIGHUP, the signal that closes a session for good, and wait for the
@@ -156,8 +200,8 @@ pub(crate) fn hang_up(pid: i32, child: Option<Child>) {
     }
     // SAFETY: a signal to the session process this host started or attached.
     unsafe { marspot_sys::kill(pid, marspot_sys::SIGHUP) };
-    if let Some(mut c) = child {
-        let _ = c.wait();
+    if let Some(c) = child {
+        wait_child(c);
         return;
     }
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -192,11 +236,21 @@ mod tests {
     fn a_child_let_go_of_is_hung_up_and_collected_without_waiting_it_out() {
         let child = Command::new("/bin/sleep").arg("30").spawn().unwrap();
         let pid = child.id() as i32;
+        note_spawned(pid);
         drop(child);
         let t = Instant::now();
         hang_up(pid, None);
         assert!(t.elapsed() < Duration::from_secs(3), "a zombie is not taken for a live process: {:?}", t.elapsed());
         // SAFETY: a non-blocking wait on a pid this test started.
         assert_eq!(unsafe { marspot_sys::waitpid(pid, std::ptr::null_mut(), marspot_sys::WNOHANG) }, -1, "already collected");
+    }
+
+    #[test]
+    fn a_child_this_library_did_not_start_is_never_reaped() {
+        let mut child = Command::new("/bin/sh").args(["-c", "exit 7"]).spawn().unwrap();
+        let pid = child.id() as i32;
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!reap(pid), "not one of the sessions started here");
+        assert_eq!(child.wait().unwrap().code(), Some(7), "its owner still gets its status");
     }
 }

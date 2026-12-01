@@ -103,7 +103,7 @@ impl Embed {
             live.backlog += 1;
             // set before the write: the state change the message causes
             // may be read before the write returns
-            let before = std::mem::replace(&mut live.tag, tag);
+            let before = std::mem::replace(&mut live.tag, tag.clone());
             (live.meta.clone(), before)
         };
         let (meta, before) = meta;
@@ -113,7 +113,10 @@ impl Embed {
         };
         if let Some(live) = inner.table().sessions.get_mut(&s.0) {
             live.backlog = live.backlog.saturating_sub(1);
-            live.tag = before;
+            // a say that came after this one and succeeded keeps its tag
+            if live.tag == tag {
+                live.tag = before;
+            }
         }
         Err(e.unwrap_or_else(not_found))
     }
@@ -136,8 +139,7 @@ impl Embed {
             crate::l3::hang_up(l.pid, l.child);
             l.tag
         });
-        let _ = std::fs::remove_file(inner.root.record(s.0));
-        crate::l3::regions(&inner.root, s.0).delete();
+        crate::l3::forget(&inner.root, s.0);
         inner.accounts.release(s);
         inner.emit(Event::SessionState { s, state: State::Gone, tag });
         crate::helpers::end_children(inner, s);
@@ -200,7 +202,7 @@ pub(crate) fn begin(inner: &Inner, mut meta: Meta, account: AccountChoice, promp
     meta.write(&inner.root)?;
     crate::root::log_fact(&inner.root, &format!("start\t{}\t{}\t{}", id.0, meta.name.as_str(), meta.conversation))?;
     launch(inner, meta, prompt).inspect_err(|_| {
-        let _ = std::fs::remove_file(inner.root.record(id.0));
+        crate::l3::forget(&inner.root, id.0);
         inner.accounts.release(id);
     })
 }

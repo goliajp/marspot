@@ -2,7 +2,7 @@
 # bin/_e2e-suites.sh — what bin/test-e2e-remote.sh knows about each suite:
 # whether a default run takes it, whether it is a measurement, whether
 # its app keeps a Dock tile, and how many tiles of it the Dock may hold
-# at once.  Sourced; defines two lists and functions only.
+# at once.  Sourced; defines three lists and functions only.
 
 # Every window suite is in one of the two lists below: what a run with
 # no suites named runs, or left out of it for the reason given.
@@ -75,7 +75,17 @@ E2E_EXCLUDED=(
   "test-fresh-install.sh: takes a notarised disk image and an empty HOME; part of the release checks"
   "test-helper-container.sh: needs docker, which the runner has not; opens no window"
   "test-helpers-real.sh: real agents and real accounts, which never run on a runner"
-  "test-embed-launchd.sh: the only way embed acceptance 4 runs; loads a launchd job into the runner's GUI domain and opens no window; syncs and takes the lock itself, so run it directly, not through bin/test-e2e-remote.sh"
+  "test-embed-launchd.sh: the only way embed acceptance 4 runs; loads a launchd job into the runner's GUI domain and opens no window; syncs and takes the lock itself, so run it directly, not through bin/test-e2e-remote.sh; part of the release checks"
+)
+
+# The suites left out of a default run that must pass before a release:
+# every exclusion whose reason says "part of the release checks" is in
+# this list, and bin/test-e2e-suite-lists.sh fails otherwise, so none of
+# them can drop out of the release checks unnoticed.
+RELEASE_SUITES=(
+  test-release-update.sh
+  test-fresh-install.sh
+  test-embed-launchd.sh
 )
 
 # excluded_reason NAME: the reason NAME is left out, or nothing

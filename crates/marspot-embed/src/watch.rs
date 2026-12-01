@@ -29,6 +29,7 @@ pub(crate) fn run(inner: Arc<Inner>) {
         if inner.kq.wait(timeout, &mut fired).is_err() {
             return;
         }
+        inner.wakeups.fetch_add(1, Ordering::Relaxed);
         if inner.stop.load(Ordering::Acquire) {
             return;
         }
@@ -64,7 +65,9 @@ fn next_timeout(inner: &Inner) -> Option<Duration> {
     let budget = t
         .sessions
         .values()
-        .filter(|l| l.pid != 0)
+        // one whose end is queued is the slow thread's now: a passed
+        // deadline would otherwise make every wait return at once
+        .filter(|l| l.pid != 0 && !l.ending)
         .filter_map(|l| crate::helpers::deadline(&l.meta))
         .map(|d| d.duration_since(now).unwrap_or_default())
         .min();
@@ -101,7 +104,7 @@ fn exited(inner: &Inner, pid: i32) {
     let mut t = inner.table();
     let Some((&id, live)) = t.sessions.iter_mut().find(|(_, l)| l.pid == pid) else { return };
     match live.child.take() {
-        Some(mut c) => drop(c.wait()),
+        Some(c) => crate::l3::wait_child(c),
         None => drop(crate::l3::reap(pid)),
     }
     live.control = None;
@@ -113,8 +116,7 @@ fn exited(inner: &Inner, pid: i32) {
     }
     if !live.meta.resident {
         let live = t.sessions.remove(&id).expect("found above");
-        let _ = std::fs::remove_file(inner.root.record(id));
-        crate::l3::regions(&inner.root, id).delete();
+        crate::l3::forget(&inner.root, id);
         inner.accounts.release(live.meta.id);
         inner.emit(Event::SessionState { s: SessionId(id), state: State::Gone, tag: live.tag });
         return;
@@ -210,6 +212,56 @@ mod tests {
         let mut l = Live::new(meta, pid, None, std::os::unix::net::UnixStream::pair().unwrap().0, String::new());
         l.state = state;
         l
+    }
+
+    /// A helper past its budget whose end waits on a slow thread that
+    /// is busy elsewhere (here: none runs) must not make the watch
+    /// thread's wait return at once, again and again.
+    #[test]
+    fn a_passed_budget_costs_the_watch_thread_a_bounded_number_of_wakeups() {
+        let dir = std::env::temp_dir().join(format!("embed-watch-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
+        let inner = Arc::new(Inner {
+            host: crate::types::HostName::new("w").unwrap(),
+            root: crate::root::Root::new(dir.clone()).unwrap(),
+            bin: "/nonexistent".into(),
+            limits: Default::default(),
+            accounts: Box::new(crate::accounts::Interim),
+            events: crate::events::Events::new().unwrap(),
+            kq: crate::kq::Kq::new().unwrap(),
+            table: Default::default(),
+            stop: Default::default(),
+            tickets: Default::default(),
+            jobs: Default::default(),
+            wakeups: Default::default(),
+        });
+        let mut child = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let mut l = live(child.id() as i32, State::Busy);
+        l.meta.config_dir = dir.join("config");
+        l.meta.resident = false;
+        l.meta.started_at = std::time::SystemTime::now() - Duration::from_secs(10);
+        l.meta.helper = Some(crate::meta::HelperMeta {
+            parent: crate::helper_types::Parent::Host,
+            tag: None,
+            budget: Some(Duration::from_secs(1)),
+        });
+        {
+            let mut t = inner.table();
+            // nothing to publish: no table is written to a real registry
+            t.names = Some(Vec::new());
+            t.sessions.insert(1, l);
+        }
+        let w = Arc::clone(&inner);
+        let thread = std::thread::spawn(move || run(w));
+        std::thread::sleep(Duration::from_secs(2));
+        inner.stop.store(true, Ordering::Release);
+        inner.kq.wake();
+        thread.join().unwrap();
+        let wakeups = inner.wakeups.load(Ordering::Relaxed);
+        assert_eq!(inner.jobs.next(), Some(Job::EndHelper(1, EndWhy::Budget)), "its end was queued");
+        assert!(wakeups <= 3, "the watch thread spun on a passed deadline: {wakeups} wakeups in 2 s");
+        let _ = child.kill();
+        let _ = child.wait();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
