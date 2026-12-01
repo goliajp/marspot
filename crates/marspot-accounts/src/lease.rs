@@ -191,7 +191,7 @@ fn file_name(l: &Lease) -> String {
 pub fn write(dir: &Dir, mut lease: Lease) -> io::Result<Lease> {
     lease.name = file_name(&lease);
     let tmp = dir.leases().join(format!(".{}.tmp", lease.name));
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    let mut f = crate::dir::file_options().write(true).create_new(true).open(&tmp)?;
     f.write_all(lease.to_json().as_bytes())?;
     drop(f);
     std::fs::rename(&tmp, dir.leases().join(&lease.name))?;
