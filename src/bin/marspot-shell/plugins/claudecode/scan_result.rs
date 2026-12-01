@@ -120,5 +120,8 @@ pub(super) fn quota_inputs(
     meta: &HashMap<u64, BindMeta>,
 ) -> (Option<marspot::cc_usage::CcUsage>, HashMap<u64, CliChoice>) {
     let choices = meta.iter().map(|(sid, m)| (*sid, super::launch_model::bound_choice(m))).collect();
-    (marspot::cc_usage::read(), choices)
+    let usage = marspot::cc_usage::read();
+    // the shared accounts directory, read and written here for the same reason
+    super::quota::helper_pick::leases::on_scan(usage.as_ref());
+    (usage, choices)
 }

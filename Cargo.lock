@@ -181,6 +181,7 @@ dependencies = [
  "libc",
  "madcawl-compositor",
  "madcawl-wire",
+ "marspot-accounts",
  "marspot-adapters",
  "marspot-agent",
  "marspot-json",

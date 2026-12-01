@@ -113,9 +113,18 @@ pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, mo
     }
     // only Claude's choices are logged: `alloc_events` is Claude's
     let events = (agent == Agent::Claude).then(helper_pick::events_dir);
-    // the tally's lock is held through the whole choice: starts at the
-    // same moment are weighed one after another, each seeing the last
-    helper_pick::placed(pool, |placed| choose(agent, &homes, &accounts, &scene, model, &want, placed, now, events.as_deref()))
+    // the shared directory's lock, then the tally's, are held through the
+    // whole choice: starts at the same moment, in this process or
+    // another, are weighed one after another, each seeing the last
+    let lock = match helper_pick::leases::pick_lock() {
+        Ok(lock) => lock,
+        Err(why) => return Pick::NoAccount(vec![Recovery { number: 0, at: None, why: Some(why), stale: false }]),
+    };
+    let pick = helper_pick::placed(pool, |placed| choose(agent, &homes, &accounts, &scene, model, &want, placed, now, events.as_deref()));
+    if let Some(lock) = &lock {
+        helper_pick::leases::flush(pool, lock);
+    }
+    pick
 }
 
 /// The pick among `homes` by what `accounts` says and what the core
