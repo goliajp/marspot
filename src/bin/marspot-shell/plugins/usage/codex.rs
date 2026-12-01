@@ -12,7 +12,7 @@ use marspot_agent::types::wallet::Cap;
 use marspot::agent_resets::AccountResets;
 use marspot_peer::json::{self, Value};
 
-use super::feed::{own_window, Account, Credits, OwnWindow, Reading, Window};
+use super::feed::{own_window, Account, Credits, OwnWindow, ReadState, Reading, StoredResets, Window};
 
 const PROFILE_PREFIX: &str = ".codex-profile-";
 /// How long one app-server gets to answer before it is stopped.
@@ -222,6 +222,11 @@ const CAP_KEYS: [&str; 5] = ["individualLimit", "spendControlReached", "rateLimi
 /// never was stays out of the feed, since there is nothing to say whose
 /// it is.
 pub(super) fn apply(account: &mut Account, outcome: Outcome, now: i64) {
+    account.read = match &outcome {
+        Outcome::Read { .. } => ReadState::Ok,
+        Outcome::AuthError => ReadState::AuthFailed,
+        Outcome::Nothing => ReadState::Unreachable,
+    };
     match outcome {
         Outcome::Read { email, tier, reading } => {
             account.email = email;
@@ -244,11 +249,17 @@ pub(super) fn pass(home: &Path, held: Vec<Account>, now: i64, resets: &mut Vec<A
             Some(i) => held.swap_remove(i),
             None => Account { name: h.name.clone(), ..Account::default() },
         };
+        account.read = ReadState::NotCollected;
         if let Some(bin) = cli(&h.path) {
+            account.account_id = crate::plugins::codex::account_id_of(&h.path);
             let replies = ask(&bin, &h.path);
             let profile = super::samples::profile_of(&h.name);
-            if let (Some(r), Some(profile)) = (super::codex_resets::of_replies(&replies, now), profile) {
-                resets.push(AccountResets { agent: "codex".into(), profile, name: h.name.clone(), resets: r });
+            if let Some(r) = super::codex_resets::of_replies(&replies, now) {
+                let live = r.clone().live(now);
+                account.stored = Some(StoredResets { available: live.left_total(), nearest_expiry: live.next_expiry() });
+                if let Some(profile) = profile {
+                    resets.push(AccountResets { agent: "codex".into(), profile, name: h.name.clone(), resets: r });
+                }
             }
             apply(&mut account, outcome(&replies, now), now);
         }

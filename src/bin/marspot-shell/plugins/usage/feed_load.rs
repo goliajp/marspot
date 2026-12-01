@@ -35,6 +35,8 @@ fn account_of(row: &Value) -> Account {
     let credits = row.get("credits").filter(|c| **c != Value::Null).map(credits_of);
     let mut a = Account {
         name: row.str_at("name").unwrap_or_default().to_string(),
+        // only a version 0 row has one; later ones are matched to theirs
+        // from the address file
         email: row.str_at("email").unwrap_or_default().to_string(),
         tier: row.str_at("tier").unwrap_or_default().to_string(),
         auth_error: row.str_at("status") == Some("auth_error"),
@@ -46,7 +48,9 @@ fn account_of(row: &Value) -> Account {
         credits_seen: if credits.is_some() { collected } else { 0 },
         credits,
         last_read: collected,
+        ..Account::default()
     };
+    super::feed_v1::from_row(row, &mut a);
     // a refusal the windows do not account for was the provider's word
     a.limit_reached = row.str_at("status") == Some("rejected") && a.status() != "rejected";
     a

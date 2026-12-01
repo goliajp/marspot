@@ -21,7 +21,7 @@ pub fn account_name(n: u8) -> String {
 
 /// Read + parse the Kimi feed. `None` on missing file / parse failure.
 pub fn read() -> Option<CcUsage> {
-    cc_usage::parse(&std::fs::read_to_string(own_feed_path()).ok()?)
+    cc_usage::read_at(&own_feed_path())
 }
 
 /// The Kimi accounts as panel rows.

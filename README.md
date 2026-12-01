@@ -43,6 +43,7 @@ Everything is under `~/Library/Application Support/marspot`:
 | `sessions/<id>/` | one directory per pane: its scrollback, its byte log |
 | `binaries/` | the version running now, and the one staged next |
 | `settings.toml` | your settings, read live — edit it and the next sweep uses it |
+| `usage/<agent>-usage.json` | how much of each agent account is used, for other programs too — format in [docs/usage-feed.md](docs/usage-feed.md) |
 
 An older version kept this under `~/Library/Caches/marspot`, and a
 symlink is left there so anything that still computes the old path

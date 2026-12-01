@@ -309,7 +309,8 @@ for (( i = 0; i < 120; i++ )); do [[ "$(feed 'Kimi 4' utilization_7d)" == 0.3 ]]
 [[ "$(feed Kimi utilization_5h)/$(feed Kimi utilization_7d)" == 0.1/0.2 ]] || fail "no usage for the default account in the feed: $(cat "$USAGE_FEED" 2>&1)"
 [[ "$(feed 'Kimi 2' utilization_5h)/$(feed 'Kimi 2' utilization_7d)" == 0.1/0.3 ]] || fail "no usage for account 2 in the feed: $(cat "$USAGE_FEED" 2>&1)"
 [[ "$(feed 'Kimi 2' status)" == allowed && "$(feed 'Kimi 2' reset_7d)" =~ ^[0-9]+$ ]] || fail "account 2's row has no status or no reset: $(cat "$USAGE_FEED")"
-[[ "$(feed 'Kimi 2' email)" == e2e-account-2 ]] || fail "account 2 is not labelled with the name the service gave: $(feed 'Kimi 2' email)"
+label="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1])).get("Kimi 2"))' "$MARSPOT_STATE_DIR/usage/kimi-emails.json" 2>&1)"
+[[ "$label" == e2e-account-2 && "$(feed 'Kimi 2' email)" == None ]] || fail "account 2 is not labelled with the name the service gave, beside the feed and not in it: $label"
 ok "the usage feed has the five-hour and seven-day windows of every kimi account, labelled"
 
 # 9. a refusal is recorded against the account, and the next goes elsewhere

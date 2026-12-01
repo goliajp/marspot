@@ -77,7 +77,7 @@ pub(super) struct Scanned {
 
 /// The account id of the login at `home`; `None` without one.  Nothing
 /// else of the login is kept.
-pub(super) fn account_of(home: &Path) -> Option<String> {
+pub(crate) fn account_of(home: &Path) -> Option<String> {
     let mut text = String::new();
     fs::File::open(home.join("auth.json")).ok()?.take(MAX_LOGIN).read_to_string(&mut text).ok()?;
     let id = json::parse(&text).ok()?.at(&["tokens", "account_id"])?.str()?.to_string();
