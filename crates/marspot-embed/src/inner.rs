@@ -32,8 +32,12 @@ pub(crate) struct Live {
     pub tag: Option<String>,
     /// the build the L3's entry names
     pub build: String,
-    /// directory and transcript watches; closing one ends it
+    /// the transcript's watch; closing one ends it
     pub watches: Vec<OwnedFd>,
+    /// the project directory and the account's session registry,
+    /// watched only until the transcript and the agent's record are
+    /// found: both are shared with every other session of the account
+    pub dir_watches: Vec<OwnedFd>,
     pub transcript_watched: bool,
     /// the session's entry file, watched by inode: it is replaced by a
     /// rename, and the snapshot saved beside it must not wake the host
@@ -61,6 +65,7 @@ impl Live {
             tag: None,
             build,
             watches: Vec::new(),
+            dir_watches: Vec::new(),
             transcript_watched: false,
             entry_watch: None,
             backlog: 0,
@@ -133,7 +138,8 @@ impl Inner {
             let _ = self.kq.watch_read(c.as_raw_fd());
         }
         let dirs = crate::claude::watched_dirs(&live.meta);
-        live.watches = dirs.iter().filter_map(|d| self.kq.watch_path(d).ok()).collect();
+        live.dir_watches = dirs.iter().filter_map(|d| self.kq.watch_path(d).ok()).collect();
+        live.watches.clear();
         self.watch_entry(live);
         // a transcript already there is written to without its directory
         // changing, so it is watched itself from the start

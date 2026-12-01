@@ -96,16 +96,26 @@ pub(crate) fn transcript(m: &Meta) -> PathBuf {
     project_dir(&m.config_dir, &m.cwd).join(format!("{}.jsonl", m.conversation))
 }
 
-/// The directories whose changes can change what the session is doing:
-/// its project directory (the transcript appears there) and the session
-/// registry (the agent's record appears there).  Made if missing, so
-/// they can be watched from the start.
+/// The directories whose changes can change what the session is doing
+/// until it has a transcript and a record: its project directory (the
+/// transcript appears there) and the session registry (the agent's
+/// record appears there).  Made if missing, so they can be watched from
+/// the start.  Every session of the account writes the registry, and
+/// every session in the same directory the project directory, so they
+/// are watched only until both are found ([`settled`]); after that the
+/// transcript alone says what the agent does.
 pub(crate) fn watched_dirs(m: &Meta) -> Vec<PathBuf> {
     let dirs = vec![project_dir(&m.config_dir, &m.cwd), registry_dir(m)];
     for d in &dirs {
         let _ = std::fs::create_dir_all(d);
     }
     dirs
+}
+
+/// Whether the session's transcript and its agent's record are both
+/// there, so its shared directories need no watching.
+pub(crate) fn settled(m: &Meta) -> bool {
+    transcript(m).exists() && record(m).is_some()
 }
 
 pub(crate) fn registry_dir(m: &Meta) -> PathBuf {

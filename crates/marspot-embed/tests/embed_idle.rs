@@ -1,5 +1,6 @@
 //! Acceptance 9: a host with two idle sessions; over 60 seconds the
-//! library's own threads never run.  A thread that wakes, for anything,
+//! library's own threads never run, while other sessions of the same
+//! account write the directories the hosted ones live in.  A thread that wakes, for anything,
 //! is charged CPU time, so its user and system time, as the kernel
 //! keeps them per thread, must not move.  The same reading must move
 //! when the sessions are given work, or it proves nothing.
@@ -66,12 +67,29 @@ fn embed_idle_sessions_cost_the_library_no_wakeup_in_a_minute() {
     for id in ids {
         h.wait_state_from(mark, id, "AwaitingInput", 20);
     }
+    // a turn each, so each has its transcript and record and watches
+    // the directories it shares with other sessions no more
+    for (n, id) in ids.iter().enumerate() {
+        assert!(h.cmd(&format!("say {id} next w{n} warm")).starts_with("ok say"));
+        h.wait_line(20, |l| l.contains(&format!("state: AwaitingInput, tag: Some(\"w{n}\")")));
+    }
     // what the starts set in motion settles
     std::thread::sleep(Duration::from_secs(5));
     let before = embed_threads(h.pid());
     let names: Vec<&str> = before.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, ["embed-control", "embed-inbox", "embed-slow", "embed-watch"], "every thread is found by name");
-    std::thread::sleep(Duration::from_secs(60));
+    // other sessions of the account, and of the same directory, come
+    // and go meanwhile: none of it is the host's business
+    let account = sb.dir.join("home/.claude-profile-1");
+    let project = std::fs::read_dir(account.join("projects")).unwrap().flatten().next().unwrap().path();
+    for n in 0..6 {
+        std::thread::sleep(Duration::from_secs(10));
+        for dir in [account.join("sessions"), project.clone()] {
+            let f = dir.join(format!("other-{n}.json"));
+            std::fs::write(&f, "{}").unwrap();
+            std::fs::remove_file(&f).unwrap();
+        }
+    }
     let after = embed_threads(h.pid());
     assert_eq!(after, before, "no thread of the library ran in 60 s of idle");
 
