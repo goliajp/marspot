@@ -144,3 +144,20 @@ fn a_claude_a_move_of_marspots_brings_up_is_not_started_by_hand() {
     assert!(plugin.marspot_moving(82, new), "the queue holds the pane");
     pty_op::locks::publish(std::iter::empty());
 }
+
+/// A claude started long before it is first seen (one already running
+/// across a day boundary) is recorded now, in today's file, with the
+/// time it started as when it happened: a reader of the new lines
+/// finds it.
+#[test]
+fn a_start_is_filed_by_when_it_was_recorded() {
+    let (_home, host, mut plugin) = setup("hand-filed", 83);
+    let started = now() - 3 * 86_400;
+    started_here(&mut plugin, &host, 83, started);
+    let facts = plugin.alloc_moved.log().read_since(now() - 60, now() + 60);
+    let fact = facts.iter().find(|e| e.sid == 83 && e.kind == "started_by_hand").expect("filed today");
+    assert!(fact.detail.contains(&format!("occurred_at={started} ")), "{fact:?}");
+    let then = plugin.alloc_moved.log().read_since(started - 60, started + 60);
+    assert!(!then.iter().any(|e| e.sid == 83), "not in the day it started");
+    assert_eq!(plugin.picks.held(83).map(|(_, at)| at), Some(started), "the hold counts from the start");
+}

@@ -104,8 +104,9 @@ impl ClaudecodePlugin {
             super::switching::refused_timed::call_off(host, t, sid, meta, STARTED);
         }
         super::allocation_exec::picked_now(sid);
-        let detail = format!("pid={} start_us={} source={}", id.pid, id.start_us, allocation_events::word(source));
-        let ev = Event { at, sid, kind: STARTED.into(), profile: Some(profile), class: "-".into(), detail };
+        // filed by when it was recorded; when it happened is the process start
+        let detail = format!("occurred_at={at} pid={} start_us={} source={}", id.pid, id.start_us, allocation_events::word(source));
+        let ev = Event { at: rooms::unix_now(), sid, kind: STARTED.into(), profile: Some(profile), class: "-".into(), detail };
         if let Err(e) = self.alloc_moved.log().append(&ev) {
             host.log(LogLevel::Warn, "alloc.events_failed", &format!("{e}"));
         }
