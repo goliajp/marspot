@@ -2,7 +2,7 @@ use super::*;
 
 const T0: u64 = 1_000_000_000_000;
 
-fn ask(c: &mut Counts, sid: u64, at_ms: u64, typed: Option<i64>) -> Step {
+fn ask(c: &mut Counts, sid: u64, at_ms: u64, typed: Option<u64>) -> Step {
     c.ask(sid, Row::A1, (6, 9), at_ms, typed, true)
 }
 
@@ -26,7 +26,7 @@ fn a_count_runs_five_seconds_then_the_move_goes_ahead() {
 fn typing_starts_the_count_over_but_puts_the_move_off_sixty_seconds_at_most() {
     let mut c = Counts::default();
     ask(&mut c, 1, T0, None);
-    let typed = |ms: u64| Some((ms / 1000) as i64);
+    let typed = Some;
     assert_eq!(ask(&mut c, 1, T0 + 5_000, typed(T0 + 3_000)), Step::Count { restarted: true });
     assert_eq!(c.running[&1].started_ms, T0 + 5_000);
     assert_eq!(ask(&mut c, 1, T0 + 9_000, typed(T0 + 8_000)), Step::Wait);
@@ -47,6 +47,14 @@ fn typing_starts_the_count_over_but_puts_the_move_off_sixty_seconds_at_most() {
         }
     }
     assert_eq!(restarts, 11, "typed through: started over until sixty seconds were spent");
+}
+
+#[test]
+fn a_key_in_the_first_second_of_a_count_starts_it_over() {
+    let mut c = Counts::default();
+    ask(&mut c, 1, T0 + 300, None);
+    // in the same whole second the count started in
+    assert_eq!(ask(&mut c, 1, T0 + 5_300, Some(T0 + 800)), Step::Count { restarted: true });
 }
 
 #[test]

@@ -134,9 +134,9 @@ impl Counts {
     }
 
     /// A path wants to move pane `sid` by `row` from `from` to `to`.
-    /// `typed_at`: the pane's last key (unix s).  With `may_end` false a
-    /// count that ran out waits for the ask that may end it.
-    pub(super) fn ask(&mut self, sid: u64, row: Row, (from, to): (u8, u8), now_ms: u64, typed_at: Option<i64>, may_end: bool) -> Step {
+    /// `typed_ms`: the pane's last key (unix ms).  With `may_end` false
+    /// a count that ran out waits for the ask that may end it.
+    pub(super) fn ask(&mut self, sid: u64, row: Row, (from, to): (u8, u8), now_ms: u64, typed_ms: Option<u64>, may_end: bool) -> Step {
         if self.blocked(sid, row, (now_ms / 1000) as i64).0 {
             return Step::Blocked;
         }
@@ -146,7 +146,7 @@ impl Counts {
                 if now_ms < r.ends_ms() || !may_end {
                     return Step::Wait;
                 }
-                let typed = typed_at.is_some_and(|t| t * 1000 >= r.started_ms as i64);
+                let typed = typed_ms.is_some_and(|t| t >= r.started_ms);
                 if typed && now_ms < r.first_ms + PUSH_MAX_MS {
                     r.started_ms = now_ms;
                     r.shown = false;

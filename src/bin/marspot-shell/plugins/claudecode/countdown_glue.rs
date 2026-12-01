@@ -54,7 +54,7 @@ impl ClaudecodePlugin {
         if !super::countdown::counting() {
             return if may_end { Gate::Go } else { Gate::Wait };
         }
-        let typed = crate::plugins::cold_restore::hub_last_typed(sid);
+        let typed = crate::plugins::cold_restore::hub_last_typed_ms(sid);
         match self.rules.counts.ask(sid, row, (from, to), now_ms(), typed, may_end) {
             Step::Blocked => Gate::Off,
             Step::Wait => Gate::Wait,
