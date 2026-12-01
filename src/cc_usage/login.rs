@@ -134,15 +134,37 @@ pub fn sentence(who: &str, says: LoginSays) -> String {
     text(Arg::Login { who, note })
 }
 
+/// Whether the facts settle that the login needs nobody: `false` also
+/// for a login nothing is known of, such as one whose file was caught
+/// half written.
+pub fn known_fine(agent: LoginAgent, f: &LoginFacts, now: i64) -> bool {
+    let known = match agent {
+        LoginAgent::Claude | LoginAgent::Kimi => f.expires_at.is_some(),
+        LoginAgent::Codex => f.refused || f.last_refresh.is_some(),
+        LoginAgent::Gemini => f.last_refresh.is_some(),
+    };
+    known && f.logged_in != Some(false) && judge(agent, f, now).is_none()
+}
+
 /// A login that needs a person takes the account card's chip and its
 /// address line, in the tone of how soon.
 pub fn mark_card(card: &mut crate::ui::components::cc_usage_modal::CcUsageAccountRender, f: &LoginFacts, now: i64) {
     let Some((tone, says)) = LoginAgent::of_name(&card.name).and_then(|agent| judge(agent, f, now)) else {
         return;
     };
-    card.status_label = crate::ui::strings::t(crate::ui::strings::Msg::StatusLogin).to_string();
-    card.status_severity = tone as u8;
-    card.note = sentence("", says);
+    mark_with(card, tone, sentence("", says));
+}
+
+/// The chip goes to the login only when it is at least as urgent as
+/// what the chip says already: a limit in red stays red beside a login
+/// that is only ending soon.  The address line tells of the login either
+/// way.
+pub fn mark_with(card: &mut crate::ui::components::cc_usage_modal::CcUsageAccountRender, tone: LoginTone, note: String) {
+    if tone as u8 >= card.status_severity {
+        card.status_label = crate::ui::strings::t(crate::ui::strings::Msg::StatusLogin).to_string();
+        card.status_severity = tone as u8;
+    }
+    card.note = note;
     card.note_severity = tone as u8;
 }
 

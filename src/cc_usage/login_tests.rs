@@ -74,3 +74,15 @@ fn accounts_and_plugins_name_their_agent() {
     assert_eq!(LoginAgent::of_plugin("claudecode"), Some(LoginAgent::Claude));
     assert_eq!(LoginAgent::of_plugin("usage"), None);
 }
+
+#[test]
+fn only_known_facts_settle_that_a_login_needs_nobody() {
+    for agent in [LoginAgent::Claude, LoginAgent::Kimi, LoginAgent::Codex, LoginAgent::Gemini] {
+        assert!(!known_fine(agent, &LoginFacts::default(), NOW), "{agent:?}: nothing known");
+        assert!(!known_fine(agent, &LoginFacts { logged_in: Some(true), ..LoginFacts::default() }, NOW), "{agent:?}");
+    }
+    assert!(known_fine(LoginAgent::Claude, &ends(NOW + 20 * DAY), NOW));
+    assert!(!known_fine(LoginAgent::Kimi, &ends(NOW + DAY), NOW), "ending soon needs a person");
+    assert!(known_fine(LoginAgent::Codex, &renewed(2), NOW));
+    assert!(!known_fine(LoginAgent::Gemini, &renewed(160), NOW));
+}
