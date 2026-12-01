@@ -95,7 +95,7 @@ impl Guard {
     pub(crate) fn inbox(&mut self, host: &dyn PluginHost, ours: impl Fn(u64) -> bool, pid_of: impl Fn(u64) -> Option<i32>) {
         let counts = &self.counts;
         let mine = |sid| ours(sid) || counts.running.contains_key(&sid);
-        let (shown, cancels) = (wire::take_shown(&mine), wire::take_cancels(&mine));
+        let (shown, cancels) = (wire::take_shown(mine), wire::take_cancels(mine));
         for (sid, started) in shown {
             self.counts.shown(sid, started);
         }
