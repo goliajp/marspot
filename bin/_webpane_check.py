@@ -13,9 +13,10 @@
         past line AFTER of LOG (scrolled to SCROLL_X,SCROLL_Y when given);
         prints its line number and the line.  Exits 1 when none came.
 
-    scroll-stats LOG OUT.json
+    scroll-stats LOG OUT.json [MIN]
         The latencies the core logged for scrolls drawn (web_pane.scroll):
-        prints and writes their count, median, p99 and largest, in us.
+        prints and writes their count, median, p99 and largest, in us;
+        exits 1 with fewer than MIN (default 1) of them, too few for a p99.
 
     usage NAME=PID...
         Prints `NAME cpu_ns wakeups` per process from proc_pid_rusage, one
@@ -177,13 +178,13 @@ def wait_drawn(log, session, after, secs, scroll=None):
     sys.exit(1)
 
 
-def scroll_stats(log, out):
+def scroll_stats(log, out, least=1):
     import json
     import re
     us = sorted(int(m.group(1)) for line in open(log, errors="replace")
                 if "web_pane.scroll" in line for m in [re.search(r"latency_us=(\d+)", line)] if m)
-    if not us:
-        sys.exit("no scroll was logged as drawn")
+    if len(us) < least:
+        sys.exit(f"{len(us)} scrolls were logged as drawn, fewer than {least}")
     pick = lambda q: us[min(len(us) - 1, int(q * len(us)))]
     r = {"count": len(us), "p50_us": pick(0.5), "p99_us": pick(0.99), "max_us": us[-1]}
     open(out, "w").write(json.dumps(r) + "\n")
@@ -194,8 +195,8 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["wait-drawn"] and len(sys.argv) in (6, 8):
         wait_drawn(sys.argv[2], sys.argv[3], int(sys.argv[4]), float(sys.argv[5]), sys.argv[6:8] or None)
         sys.exit(0)
-    if sys.argv[1:2] == ["scroll-stats"] and len(sys.argv) == 4:
-        scroll_stats(sys.argv[2], sys.argv[3])
+    if sys.argv[1:2] == ["scroll-stats"] and len(sys.argv) in (4, 5):
+        scroll_stats(sys.argv[2], sys.argv[3], *map(int, sys.argv[4:5]))
         sys.exit(0)
     if sys.argv[1:2] == ["diff"] and len(sys.argv) == 11:
         diff(sys.argv[2], sys.argv[3], *map(int, sys.argv[4:8]), sys.argv[8], *map(int, sys.argv[9:11]))

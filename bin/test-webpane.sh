@@ -32,7 +32,8 @@
 # scroll, both ways and by a key, the region read back is compared with
 # `shot --full` of the page at the offset the core says it shows; ten
 # seconds of wheel give the scroll gauge its reading (scroll-<n>x.json:
-# from the wheel event to a commit that drew it, no line yet); a press
+# from the wheel event to a commit that drew it, no line yet; at least
+# WEBPANE_SCROLLS_MIN, default 50, scrolls drawn); a press
 # over the link shows a hand and a drag and Cmd-C copy the words dragged
 # over; Command and a click on the link opens it in a second web pane,
 # and the first, made narrower, shows the page at its new width; a click
@@ -70,6 +71,8 @@ IDLE_SECS="${WEBPANE_IDLE_SECS:-60}"
 # wakeups a second, the line bin/test-idle-wakeups.sh draws for the app at rest
 CORE_BUDGET="${WEBPANE_CORE_WAKEUPS:-1.2}"
 CHECK="$ROOT/bin/_webpane_check.py"
+# drawn scrolls a scale's gauge needs at the least, so its p99 is not its largest
+SCROLLS_MIN="${WEBPANE_SCROLLS_MIN:-50}"
 
 fail() {
   echo "FAIL: $*"
@@ -274,8 +277,8 @@ input_scale() {
   # top may come before the wheel has moved anything: wait for the page
   # to be well down first, then back at the top
   go s5; wheel_down "$sid"; next_drawn "$sid" 60 0 0
-  python3 "$CHECK" scroll-stats "$APPLOG" "$SHOTS/scroll-${scale}x.json" | sed "s/^/  ${scale}x scroll gauge: /" \
-    || fail "${scale}x: no scroll reading"
+  python3 "$CHECK" scroll-stats "$APPLOG" "$SHOTS/scroll-${scale}x.json" "$SCROLLS_MIN" | sed "s/^/  ${scale}x scroll gauge: /" \
+    || fail "${scale}x: too few scrolls for a reading"
   go s6; wait_line 'WEB_PANE_COPIED' 20 || fail "${scale}x: nothing was copied"
   grep -aq $'\tWEB_PANE_COPIED\t.*chars=34' "$APPLOG" || fail "${scale}x: the copy is not the 34 characters dragged over"
   grep -aq $'\tweb_pane.cursor\t.*shape=Hand' "$APPLOG" || fail "${scale}x: no hand over the link"
