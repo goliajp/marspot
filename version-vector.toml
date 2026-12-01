@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1140"  # a run woken between two ticks takes a new stretch of the lock with its own bound
-core    = "0.12.868"  # clear scrollback from the context menu is dropped for a locked pane
+core    = "0.12.869"  # a held /model Enter is dropped, not sent, once marspot locks the pane
 session = "0.11.519"  # marspot-term lists the accounts directory override as ambient (not used by session)

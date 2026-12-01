@@ -10,7 +10,7 @@ use super::*;
 use crate::boot_assembly_tests::Sandbox;
 use crate::context_menu::menu_pick::tests::app_of;
 
-fn busy(started_ms: u64, bound_ms: u32) -> PaneBusy {
+pub(crate) fn busy(started_ms: u64, bound_ms: u32) -> PaneBusy {
     PaneBusy {
         verb: BusyVerb::Restoring,
         why: BusyWhy::MachineRestarted,
@@ -29,7 +29,7 @@ fn busy(started_ms: u64, bound_ms: u32) -> PaneBusy {
     }
 }
 
-fn frame_busy(sid: u64, b: &PaneBusy) -> Frame {
+pub(crate) fn frame_busy(sid: u64, b: &PaneBusy) -> Frame {
     Frame::new(MsgType::PaneBusy, encode_pane_busy(sid, b))
 }
 

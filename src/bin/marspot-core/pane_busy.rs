@@ -286,4 +286,4 @@ impl CoreApp {
 
 #[cfg(test)]
 #[path = "pane_busy_tests.rs"]
-mod tests;
+pub(crate) mod tests;
