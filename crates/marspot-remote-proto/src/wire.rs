@@ -154,7 +154,12 @@ impl<'a> Iterator for Fields<'a> {
         if self.rest.is_empty() {
             return None;
         }
-        Some(self.take())
+        let r = self.take();
+        // after an error nothing past it can be read, so it is the last item
+        if r.is_err() {
+            self.rest = &[];
+        }
+        Some(r)
     }
 }
 
@@ -166,7 +171,6 @@ impl<'a> Fields<'a> {
         let start = n + m;
         let avail = (self.rest.len() - start) as u64;
         if len > avail {
-            self.rest = &[];
             return Err(DecodeError::TooLong);
         }
         let end = start + len as usize;
@@ -244,5 +248,22 @@ mod tests {
         b.extend_from_slice(b"abc");
         let r: Result<Vec<_>, _> = Fields::new(&b).collect();
         assert_eq!(r, Err(DecodeError::TooLong));
+    }
+
+    #[test]
+    fn a_bad_varint_ends_the_fields() {
+        let mut b = Vec::new();
+        put_varint(&mut b, 1);
+        put_varint(&mut b, 1);
+        b.push(b'x');
+        b.push(0x80);
+        let all: Vec<_> = Fields::new(&b).take(5).collect();
+        assert_eq!(
+            all,
+            vec![Ok((1, &b"x"[..])), Err(DecodeError::BadVarint)],
+            "the error is reported once and the iterator ends"
+        );
+        let all: Vec<_> = Fields::new(&[0xff; 11]).take(5).collect();
+        assert_eq!(all, vec![Err(DecodeError::BadVarint)]);
     }
 }
