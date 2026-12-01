@@ -1,6 +1,7 @@
 //! A replayed trace read as the shell read it: resting as the shell's
 //! own busy and rest rows say, the feed in whole points with the window
-//! not capped by the week, helpers marked.
+//! not capped by the week, helpers marked, a pane bound again after a
+//! restart alive on.
 
 use super::acct::{KAPPA, Windowed};
 use super::*;
@@ -38,4 +39,23 @@ fn sched_sim_a_reading_is_whole_points_and_the_window_is_not_capped_by_the_week(
     assert_eq!(q.r, 0.0);
     assert!(!q.open, "an account with its week spent refuses");
     assert!((q.f - KAPPA * 0.6).abs() < 1e-9, "the window left reads as the feed has it, past the week: {}", q.f);
+}
+
+/// The shell let go of pane 9 when it started anew and bound it again:
+/// it lives on to the record's end, not only to its last turn after
+/// the restart's end row.
+#[test]
+fn sched_sim_a_pane_bound_again_after_a_restart_lives_on() {
+    let more = "\
+5000\tpane\tagent=windowed sid=9 acct=P1 class=fable
+5000\tuse\tagent=windowed sid=9 acct=P1 class=fable pts=0.5
+6000\tpane\tagent=windowed sid=9 class=plain end=1
+6100\tpane\tagent=windowed sid=9 acct=P1 class=fable
+9500\tread\tagent=windowed sid=0 acct=P1 week=0.6 fable=0.3 week_renews=90000 fable_renews=90000 open=1 measured_at=9500
+";
+    let s = trace::read(&format!("{TRACE}{more}")).expect("a script");
+    let nine = s.panes.iter().find(|p| p.sid == 9).expect("pane 9");
+    assert_eq!(nine.end, s.end, "alive to the end of the record");
+    let seven = s.panes.iter().find(|p| p.sid == 7).expect("pane 7");
+    assert_eq!(seven.end, 9000 - s.origin, "an end row no binding follows ends the pane");
 }

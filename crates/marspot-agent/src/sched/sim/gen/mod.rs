@@ -20,6 +20,7 @@ pub mod generate;
 pub mod life;
 pub mod line;
 pub mod panes;
+pub mod resets;
 pub mod rng;
 pub mod sample;
 

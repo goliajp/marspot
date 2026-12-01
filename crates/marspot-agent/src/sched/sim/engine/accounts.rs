@@ -47,7 +47,13 @@ impl Run<'_> {
     }
 
     fn reset(&mut self, i: usize, t: i64) {
-        let x = self.cfg.script.resets[i];
+        let mut x = self.cfg.script.resets[i];
+        if x.acct == 0 {
+            // a grant is claimed on the account with the least left now
+            let left = |a: &crate::sched::sim::acct::Windowed| if x.kind == ResetKind::Window { a.v } else { a.w };
+            let Some(a) = self.st.windowed.iter().filter(|a| !a.lost).min_by(|a, b| left(a).total_cmp(&left(b)).then(a.id.cmp(&b.id))) else { return };
+            x.acct = a.id;
+        }
         self.st.out_at.iter_mut().for_each(|o| *o = None);
         match x.kind {
             ResetKind::Full => self.st.windowed_ix(x.acct).into_iter().for_each(|j| self.st.windowed[j].reset_full()),
@@ -78,11 +84,17 @@ impl Run<'_> {
             let p = &mut st.panes[k];
             for (c, class) in [Class::Restricted, Class::Plain].into_iter().enumerate() {
                 if p.unwritten[c] > 0.0 {
-                    p.used.add(t, class, p.unwritten[c]);
+                    if self.cfg.shadow.is_none_or(|sh| sh.uses.is_empty()) {
+                        p.used.add(t, class, p.unwritten[c]);
+                    }
                     self.drv.seen.used(t, p.sid, class, p.unwritten[c]);
                 }
             }
             p.unwritten = [0.0; 2];
+            if let Some(sh) = self.cfg.shadow.filter(|sh| !sh.uses.is_empty()) {
+                // beside the record a pane's speed is what the shell's own lines wrote
+                sh.feed(p, t);
+            }
             p.used.prune(t);
             let class = if p.fable_main { Class::Restricted } else { Class::Plain };
             let (f, n, known) = p.used.rate_or_default(t, class);
@@ -126,9 +138,14 @@ impl Run<'_> {
         let err = self.errs();
         match self.cfg.shadow {
             Some(sh) => {
+                // a shell started anew measures the readings' slopes afresh
+                if sh.restarted(self.drv.seen.feed.at, t) {
+                    self.drv.seen.slopes.clear();
+                }
                 self.drv.seen.feed.quants = sh.quants(t, at, self.st.windowed.iter().map(|a| a.id));
                 self.drv.seen.feed.exact = self.drv.seen.feed.quants.clone();
                 self.drv.seen.feed.at = at;
+                self.drv.seen.feed.kappa = Some(sh.kappa(t));
                 self.drv.seen.note_trends();
             }
             None => self.set_feed(at, &err),

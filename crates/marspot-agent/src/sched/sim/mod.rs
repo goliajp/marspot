@@ -109,7 +109,9 @@ pub fn script(w: &world::World, fit: Option<&r#gen::Fit>, seed: u64, weeks: u32)
         world::Source::Generated => {
             let fit = fit.ok_or_else(|| format!("world {} is generated: it needs a fitted trace", w.name))?;
             let lines: String = r#gen::generate(fit, w, seed, weeks).into_iter().map(|l| l.1).collect();
-            trace::read(&lines)
+            let mut s = trace::read(&lines)?;
+            s.resets = r#gen::resets::draw(fit.resets, w.name, seed, s.end);
+            Ok(s)
         }
     }
 }

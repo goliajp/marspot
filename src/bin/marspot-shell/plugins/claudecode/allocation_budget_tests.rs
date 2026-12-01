@@ -73,6 +73,26 @@ fn allocation_budget_drops_the_noisy_kind_keeps_facts_and_counts_once() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// The gate answers flip with a pane's state every turn and nothing
+/// reads them back: past `SOFT` they stop, and the facts the readers
+/// rebuild from go on.
+#[test]
+fn allocation_budget_drops_gate_rows_past_soft_and_keeps_moves() {
+    let d = dir("gate");
+    let mut log = EventLog::new(d.clone());
+    let big = 64 * 1024;
+    // moves are facts: they go on past the soft size
+    while day_len(&d) <= SOFT {
+        assert!(log.append(&ev(NOW, "moved", big)).unwrap());
+    }
+    assert!(!log.append(&ev(NOW, super::super::alloc_gate::KIND, 80)).unwrap(), "past the soft budget a gate row is dropped");
+    assert!(log.append(&ev(NOW, "moved", 80)).unwrap(), "a move is still written");
+    assert!(log.append(&ev(NOW, "rest", 80)).unwrap(), "a rest is still written");
+    let got = dropped_in(&d.join(format!("{}.tsv", ymd(NOW))));
+    assert_eq!(got, vec![("gate".to_string(), 1, line_len("claude", "gate", 80))]);
+    fs::remove_dir_all(&d).unwrap();
+}
+
 #[test]
 fn allocation_budget_hard_cap_drops_facts_too() {
     let d = dir("hard");

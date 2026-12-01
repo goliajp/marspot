@@ -19,7 +19,7 @@ use super::today::Scene;
 use crate::quota::choose::{MUST_LAST_H, Mover};
 use crate::quota::replay::Why;
 use crate::quota::room::Room;
-use crate::quota::{KAPPA_FABLE, waste};
+use crate::quota::waste;
 
 /// One pane as the main thread reads it, by the scene's order.
 #[derive(Clone, Debug)]
@@ -57,7 +57,7 @@ fn rank_among(s: &Scene, i: usize, from: u8, allowed: &[u8]) -> Option<u8> {
     let x = &s.panes[i];
     let mover = Mover { class: x.class, rate: x.rate(), tokens: x.tokens, fable: Some(x.f) };
     let params = crate::quota::replay::Rule::waste(0).params();
-    waste::pick(&s.accounts, &s.loads(Some(i)), mover, Some(from), Some(KAPPA_FABLE), MUST_LAST_H, &params, |q| allowed.contains(&q.id))
+    waste::pick(&s.accounts, &s.loads(Some(i)), mover, Some(from), Some(s.kappa), MUST_LAST_H, &params, |q| allowed.contains(&q.id))
 }
 
 /// The moves carried out of `decided`, the scene's decision for each

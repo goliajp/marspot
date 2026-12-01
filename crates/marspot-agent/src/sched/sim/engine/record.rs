@@ -96,12 +96,16 @@ impl Run<'_> {
     }
 
     /// A pane open as the run starts takes what the record says of it.
-    pub(super) fn history(&mut self, k: usize) {
+    pub(super) fn history(&mut self, k: usize, t: i64) {
         let Some(h) = self.cfg.before.and_then(|b| b.panes.iter().find(|h| h.sid == self.st.panes[k].sid)) else { return };
         let p = &mut self.st.panes[k];
         p.used = PaneUse::default();
         p.used.watched(h.watched);
-        for (at, u) in &h.uses {
+        if let Some(sh) = self.cfg.shadow.filter(|sh| !sh.uses.is_empty()) {
+            p.live_upto = i64::MIN;
+            sh.feed(p, t);
+        }
+        for (at, u) in h.uses.iter().filter(|_| self.cfg.shadow.is_none_or(|sh| sh.uses.is_empty())) {
             for (c, class) in [Class::Restricted, Class::Plain].into_iter().enumerate() {
                 if u[c] > 0.0 {
                     p.used.add(*at, class, u[c]);
@@ -173,6 +177,11 @@ impl Run<'_> {
         let class = if p.fable_main { Class::Restricted } else { Class::Plain };
         let (f, n, known) = default_rate(class);
         p.speed = (f * self.cfg.bias, n * self.cfg.bias, known);
+        // the shell started anew reads its own use lines back
+        if let Some(sh) = self.cfg.shadow.filter(|sh| !sh.uses.is_empty()) {
+            p.live_upto = i64::MIN;
+            sh.feed(p, t);
+        }
     }
 
     /// An account as recorded after a reset.

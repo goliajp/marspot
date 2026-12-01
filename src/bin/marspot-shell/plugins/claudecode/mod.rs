@@ -70,6 +70,7 @@ mod allocation_turns;
 mod allocation_usage;
 mod allocation_view;
 pub(in crate::plugins) mod allocation_route;
+mod alloc_gate;
 mod alloc_moves;
 mod alloc_order;
 mod worker_loop;
@@ -124,12 +125,10 @@ use crate::plugins::{
 
 pub struct ClaudecodePlugin {
     initialised: bool,
-    /// Lazy shelld client.  None until first successful connect.
-    /// Used to walk shelld's session table → per-session zsh.pid →
-    /// pidtree → cwd → encoded project dir → sessionId.
+    /// Lazy shelld client, None until first connect: shelld's session
+    /// table → zsh.pid → pidtree → cwd → project dir → sessionId.
     shelld: Option<Arc<ShelldClient>>,
-    /// Previous-tick mapping of `shelld_session_id → badge string`
-    /// ("P<n> <uuid>").  Drives transition logs + per-tick re-push.
+    /// Last tick's `session id → badge` ("P<n> <uuid>"): transition logs, re-push.
     last_mapping: HashMap<u64, String>,
     /// Richer per-binding meta we need to act on a badge click:
     /// profile number, sessionId, and the live claude pid.
@@ -173,8 +172,8 @@ pub struct ClaudecodePlugin {
     fable_need: fable_need::Marks,
     /// The allocation's view of the last scan, for a badge click.
     alloc_view: Option<allocation_view::View>,
-    /// Where moves made by the allocation's choice are written.
-    alloc_moved: Option<allocation_events::EventLog>,
+    /// Where moves made by the allocation's choice and the gate's answers are written.
+    alloc_moved: alloc_gate::Facts,
     /// The switches the day leaves the pass under way (`ScanResult::day_left`).
     day_left: marspot_agent::sched::drive::day::DayLeft,
 
@@ -279,7 +278,7 @@ impl ClaudecodePlugin {
             refused: seen::Seen::default(),
             fable_need: fable_need::Marks::default(),
             alloc_view: None,
-            alloc_moved: None,
+            alloc_moved: Default::default(),
             day_left: marspot_agent::sched::drive::day::DayLeft::NONE,
             dormant: Vec::new(),
             armed: std::collections::HashSet::new(),

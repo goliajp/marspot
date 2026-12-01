@@ -5,11 +5,17 @@
 //! against the shell's logged inputs, a difference is one of input,
 //! since the rule itself is the same code (`sched-sim rules`).
 
+use std::collections::BTreeMap;
+
 use crate::quota::Class;
-use crate::quota::replay::{Inputs, Kind};
+use crate::quota::replay::Inputs;
 use crate::sched::drive::{Actions, Obs, Policy};
 
 use super::policy::Driver;
+
+/// One reading of an account as the shell's feed had it: when the row
+/// came, week and Fable used, when the week renews, whether it answers.
+pub type Reading = (i64, f64, f64, i64, bool);
 
 /// What a shadow run is given, simulated seconds.
 #[derive(Clone, Debug, Default)]
@@ -23,30 +29,144 @@ pub struct Shadow {
     /// The record's moves of today's rule that were no refused pane's:
     /// when, pane; ascending.
     pub resting: Vec<(i64, u64)>,
-    /// The feed as the shell read it: when the row came, account, week
-    /// and Fable used, when the week renews; ascending.
-    pub readings: Vec<(i64, u8, f64, f64, i64)>,
+    /// The feed as the shell read it, per account, ascending.
+    pub readings: BTreeMap<u8, Vec<Reading>>,
+    /// The Fable window's worth the shell's decisions read, from each
+    /// moment on; ascending.
+    pub kappas: Vec<(i64, f64)>,
+    /// Each pane's use as the shell's own `used` lines wrote it: when the
+    /// line was written, class, weeks; ascending.  Empty: the run's own.
+    pub uses: BTreeMap<u64, Vec<(i64, Class, f64)>>,
+    /// Each pane's class as the shell's lines report it, from each
+    /// moment on; ascending.
+    pub classes: BTreeMap<u64, Vec<(i64, Class)>>,
+    /// When each pane was told it reached a limit, as the shell logged it.
+    pub refusals: BTreeMap<u64, Vec<i64>>,
+    /// When the shell had each pane, from its first binding to its end:
+    /// a pane's replies are put in five-minute cells, so the run has it
+    /// alive from its first cell to its last cell's end.
+    pub lives: BTreeMap<u64, (i64, i64)>,
+    /// When the shell let go of each pane (`bound` with no account):
+    /// it forgets what the pane used; ascending.
+    pub gone: BTreeMap<u64, Vec<i64>>,
+    /// When the shell bound each pane to an account; ascending.
+    pub binds: BTreeMap<u64, Vec<i64>>,
+    /// When the shell started anew; ascending.
+    pub restarts: Vec<i64>,
+    /// When each pane was marked as needing Fable; ascending.
+    pub marks: BTreeMap<u64, Vec<i64>>,
+    /// Each pane's context as the shell's lines last read it; ascending.
+    pub contexts: BTreeMap<u64, Vec<(i64, u64)>>,
 }
 
+/// A mark holds twelve hours, and the rule keeps a pane marked a day after.
+const MARKED_S: i64 = 36 * 3600;
+
 impl Shadow {
-    /// Account `id` refuses a pane at `t` as the shell's feed had it: its
-    /// week used up, or its Fable for a pane on Fable.
-    pub fn out(&self, t: i64, id: u8, fable: bool) -> bool {
-        let upto = self.readings.partition_point(|r| r.0 <= t);
-        self.readings[..upto].iter().rev().find(|r| r.1 == id).is_some_and(|r| r.2 >= 1.0 || (fable && r.3 >= 1.0))
+    /// Pane `sid` is marked at `t`, or its mark ended under a day ago.
+    pub fn marked(&self, sid: u64, t: i64) -> bool {
+        self.marks.get(&sid).is_some_and(|v| v[..v.partition_point(|m| *m <= t)].last().is_some_and(|m| t - m < MARKED_S))
+    }
+
+    /// The shell started anew in `(from, to]`.
+    pub fn restarted(&self, from: i64, to: i64) -> bool {
+        self.restarts.partition_point(|t| *t <= from) < self.restarts.partition_point(|t| *t <= to)
+    }
+
+    /// The shell had pane `sid` at `t` (a pane the record does not
+    /// place, it had whenever the run has it).
+    pub fn had(&self, sid: u64, t: i64) -> bool {
+        self.lives.get(&sid).is_none_or(|l| l.0 <= t && t < l.1)
+    }
+
+    /// Account `id`'s last reading at `t`.
+    fn last(&self, t: i64, id: u8) -> Option<&Reading> {
+        let v = self.readings.get(&id)?;
+        v[..v.partition_point(|r| r.0 <= t)].last()
+    }
+
+    /// The Fable window's worth the shell read at `t`.
+    pub fn kappa(&self, t: i64) -> f64 {
+        self.kappas[..self.kappas.partition_point(|k| k.0 <= t)].last().map_or(super::acct::KAPPA, |k| k.1)
+    }
+
+    /// Account `id` refuses pane `sid` at `t` as the shell had it: the
+    /// feed has its week used up, or its Fable for a pane on Fable, or
+    /// it refusing for more than another model's window; or the pane was
+    /// refused after the account's last reading.
+    pub fn out(&self, t: i64, id: u8, sid: u64, fable: bool) -> bool {
+        let r = self.last(t, id);
+        let told = self.refusals.get(&sid).and_then(|v| v[..v.partition_point(|x| *x <= t)].last().copied());
+        let refusing = |r: &Reading| !r.4 && !(r.2 >= 1.0 && !fable);
+        r.is_some_and(|r| r.1 >= 1.0 || (fable && r.2 >= 1.0) || refusing(r)) || told.is_some_and(|at| r.is_none_or(|r| at > r.0))
+    }
+
+    /// Pane `sid`'s class as the shell's lines last reported it at `t`.
+    pub fn class(&self, t: i64, sid: u64) -> Option<Class> {
+        let v = self.classes.get(&sid)?;
+        v[..v.partition_point(|c| c.0 <= t)].last().map(|c| c.1)
+    }
+
+    /// Pane `p`'s use lines the shell wrote after `p.live_upto` up to
+    /// `to` go into its measured use, watched from each binding; a pane
+    /// the shell let go of (`gone`) starts over from there, as the shell
+    /// forgets it.  The first feed starts from nothing.
+    pub fn feed(&self, p: &mut super::state::Pane, to: i64) {
+        if to <= p.live_upto {
+            return;
+        }
+        let mut from = p.live_upto;
+        let within = |v: &[i64]| v.partition_point(|x| *x <= from)..v.partition_point(|x| *x <= to);
+        if from == i64::MIN {
+            p.used = crate::quota::speed::PaneUse::default();
+        }
+        if let Some(g) = self.gone.get(&p.sid).and_then(|v| v[within(v)].last().copied()) {
+            p.used = crate::quota::speed::PaneUse::default();
+            from = g;
+        }
+        let within = |v: &[i64]| v.partition_point(|x| *x <= from)..v.partition_point(|x| *x <= to);
+        if let Some(b) = self.binds.get(&p.sid).and_then(|v| v[within(v)].first().copied()) {
+            p.used.watched(b);
+        }
+        for (at, class, w) in self.used(p.sid, from, to) {
+            p.used.add(*at, *class, *w);
+        }
+        p.live_upto = to;
+    }
+
+    /// Each live pane's use as the shell wrote it up to `now`, and its
+    /// speeds at `now`, as the shell reads them at every scan.
+    pub fn refresh(&self, st: &mut super::state::State, now: i64) {
+        for &k in &st.live {
+            st.panes[k].hidden = !self.had(st.panes[k].sid, now);
+        }
+        if self.uses.is_empty() {
+            return;
+        }
+        for &k in &st.live {
+            let p = &mut st.panes[k];
+            self.feed(p, now);
+            let class = self.class(now, p.sid).unwrap_or(if p.fable_main { Class::Restricted } else { Class::Plain });
+            p.speed = p.used.rate_or_default(now, class);
+        }
     }
 
     /// The accounts as the shell's feed last had them at `t`, measured at `at`.
     pub fn quants(&self, t: i64, at: i64, ids: impl Iterator<Item = u8>) -> Vec<crate::quota::Quant> {
-        let upto = self.readings.partition_point(|r| r.0 <= t);
+        let kappa = self.kappa(t);
         ids.map(|id| {
-            let r = self.readings[..upto].iter().rev().find(|r| r.1 == id);
-            let (week, fable, renews) = r.map_or((1.0, 1.0, at), |r| (r.2, r.3, r.4));
+            let (week, fable, renews, open) = self.last(t, id).map_or((1.0, 1.0, at, false), |r| (r.1, r.2, r.3, r.4));
             let left = 1.0 - week;
             let h = (renews - at) as f64 / 3600.0;
-            crate::quota::Quant { id, r: left, f: super::acct::KAPPA * (1.0 - fable), t: h, tf: h, open: left > 0.0, stale: false }
+            crate::quota::Quant { id, r: left, f: kappa * (1.0 - fable), t: h, tf: h, open, stale: false }
         })
         .collect()
+    }
+
+    /// Pane `sid`'s use the shell wrote in `(from, to]`.
+    pub fn used(&self, sid: u64, from: i64, to: i64) -> &[(i64, Class, f64)] {
+        let Some(v) = self.uses.get(&sid) else { return &[] };
+        &v[v.partition_point(|u| u.0 <= from)..v.partition_point(|u| u.0 <= to)]
     }
 
     /// The record moved pane `sid` at `t` and it could answer then.
@@ -68,12 +188,34 @@ impl Driver {
         self.today.keep = !looked.is_empty();
         // a pane is out where the shell's feed had its account refusing it
         let mut scene = o.today.cloned();
-        for x in scene.iter_mut().flat_map(|s| s.panes.iter_mut()) {
-            x.out = sh.out(now, x.profile, x.class == Class::Restricted);
+        for s in scene.iter_mut() {
+            for (x, row) in s.panes.iter_mut().zip(s.table.iter_mut()) {
+                // the shell judges a pane out by its reported class, places it by `class_of`
+                let reported = sh.class(now, x.sid).unwrap_or(x.class);
+                x.class = crate::sched::drive::today::class_of(reported, x.f);
+                row.1 = x.class;
+                x.out = sh.out(now, x.profile, x.sid, reported == Class::Restricted);
+                x.marked = sh.marked(x.sid, now);
+                if let Some(v) = sh.contexts.get(&x.sid)
+                    && let Some(c) = v[..v.partition_point(|c| c.0 <= now)].last()
+                {
+                    x.tokens = Some(c.1);
+                }
+            }
         }
+        let scene = scene.map(|s| s.with_kappa(sh.kappa(now)));
         let o = Obs { today: scene.as_ref(), ..*o };
         let mut out = Actions::default();
         self.today.step(&o, &mut out);
+        if let Some(s) = scene.as_ref().filter(|_| !looked.is_empty()) {
+            // the scan's panes in order, each with where the run sends it
+            let row = |(x, d): (&crate::sched::drive::today::Pane, &(u64, Option<Inputs>, crate::quota::replay::Rule, Option<(u8, crate::quota::replay::Why)>))| {
+                let to = d.3.filter(|t| t.1.resting()).map_or(0, |t| t.0);
+                format!("{}:{}:{}:{}:{to}", x.sid, x.profile, x.f, x.n)
+            };
+            let rows: Vec<String> = s.panes.iter().zip(&self.today.decided).map(row).collect();
+            self.log.push((now, "sim.table", rows.join(";")));
+        }
         for (sid, inputs, rule, to) in std::mem::take(&mut self.today.decided) {
             if !looked.contains(&sid) {
                 continue;
@@ -86,97 +228,4 @@ impl Driver {
             self.log.push((now, "sim.carry", format!("sid={sid} to={to} why={}", why.word())));
         }
     }
-}
-
-/// The inputs two lines read, field by field: the names of the fields
-/// that differ (`acc.P3.r`, `rate`, `day`, …).
-pub fn differ(rec: &str, sim: &str) -> Vec<String> {
-    let mut d = Vec::new();
-    let (Some(a), Some(b)) = (Inputs::decode(rec), Inputs::decode(sim)) else {
-        return vec!["kind".to_string()];
-    };
-    let near = |x: f64, y: f64, tol: f64| (x - y).abs() <= tol.max(1e-9);
-    let mut f = |name: String, same: bool| {
-        if !same {
-            d.push(name);
-        }
-    };
-    f("here".into(), a.here == b.here);
-    f("class".into(), a.mover.class == b.mover.class);
-    f("rate".into(), near(a.mover.rate, b.mover.rate, 0.1 * a.mover.rate.abs()));
-    f("bf".into(), near(a.b_f, b.b_f, 0.1 * a.b_f.abs()));
-    f("bn".into(), near(a.b_n, b.b_n, 0.1 * a.b_n.abs()));
-    for q in &a.accounts {
-        let Some(r) = b.accounts.iter().find(|r| r.id == q.id) else {
-            f(format!("acc.P{}", q.id), false);
-            continue;
-        };
-        f(format!("acc.P{}.r", q.id), near(q.r, r.r, 0.015));
-        f(format!("acc.P{}.f", q.id), near(q.f, r.f, 0.015));
-        f(format!("acc.P{}.t", q.id), near(q.t, r.t, 0.5));
-        f(format!("acc.P{}.open", q.id), q.open == r.open);
-    }
-    let rule = |l: &str, k: &str| l.split(' ').find_map(|w| w.strip_prefix(k)?.strip_prefix('=')).map(str::to_string);
-    f("day".into(), rule(rec, "day") == rule(sim, "day"));
-    match (&a.kind, &b.kind) {
-        (Kind::Rest { keeper, since_move_h, left, band_last_hour, stale_feed, speed_known, keeps_restricted, moves_week, .. }, Kind::Rest { keeper: k2, since_move_h: s2, left: l2, band_last_hour: b2, stale_feed: st2, speed_known: sk2, keeps_restricted: kr2, moves_week: w2, .. }) => {
-            f("keeper".into(), keeper == k2);
-            f("since".into(), match (since_move_h, s2) {
-                (Some(x), Some(y)) => near(*x, *y, 0.1),
-                (x, y) => x.is_none() && y.is_none(),
-            });
-            f("left".into(), left.iter().map(|x| x.0).eq(l2.iter().map(|x| x.0)));
-            f("band".into(), band_last_hour == b2);
-            f("stale_feed".into(), stale_feed == st2);
-            f("known".into(), speed_known == sk2);
-            f("keeps".into(), keeps_restricted == kr2);
-            // lines written before the weekly count carry none
-            f("week".into(), !rec.contains(" week=") || moves_week == w2);
-        }
-        (Kind::Out { .. }, Kind::Out { .. }) => {}
-        _ => f("kind".into(), false),
-    }
-    d
-}
-
-/// The groups of inputs that each alone, taken from `sim` into `rec`,
-/// turn the shell's decision into the run's: what made them differ.
-pub fn attribute(rec: &str, sim: &str) -> Vec<&'static str> {
-    use crate::quota::replay::Rule;
-    let (Some(a), Some(b)) = (Inputs::decode(rec), Inputs::decode(sim)) else { return vec!["kind"] };
-    let decide = |i: &Inputs, rule: Rule| i.decide_by(&i.plan(), rule);
-    let target = decide(&b, Rule::of_line(sim));
-    let mut out = Vec::new();
-    let swap = |g: &str| -> (Inputs, Rule) {
-        let mut x = a.clone();
-        let mut rule = Rule::of_line(rec);
-        let acc = |x: &mut Inputs, f: &dyn Fn(&mut crate::quota::Quant, &crate::quota::Quant)| {
-            for q in x.accounts.iter_mut() {
-                if let Some(r) = b.accounts.iter().find(|r| r.id == q.id) {
-                    f(q, r);
-                }
-            }
-        };
-        match g {
-            "open" => acc(&mut x, &|q, r| q.open = r.open),
-            "f" => acc(&mut x, &|q, r| q.f = r.f),
-            "r" => acc(&mut x, &|q, r| q.r = r.r),
-            "t" => acc(&mut x, &|q, r| (q.t, q.tf) = (r.t, r.tf)),
-            "loads" => x.loads = b.loads.clone(),
-            "demand" => (x.b_f, x.b_n) = (b.b_f, b.b_n),
-            "mover" => x.mover = b.mover,
-            "here" => x.here = b.here,
-            "day" => rule = Rule::of_line(sim),
-            "rest" => x.kind = b.kind.clone(),
-            _ => {}
-        }
-        (x, rule)
-    };
-    for g in ["open", "f", "r", "t", "loads", "demand", "mover", "here", "day", "rest"] {
-        let (x, rule) = swap(g);
-        if decide(&x, rule) == target {
-            out.push(g);
-        }
-    }
-    out
 }
