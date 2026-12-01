@@ -286,6 +286,14 @@ pub(super) fn held_for(held: &[Account], dir: &ConfigDir) -> Option<usize> {
         .or_else(|| held.iter().position(|a| a.email.is_empty() && a.name == dir.name))
 }
 
+/// A held row takes the identity its config gives now: a row found by
+/// id or by name may carry an old or empty address.
+pub(super) fn adopt(account: &mut Account, dir: &ConfigDir) {
+    account.name = dir.name.clone();
+    account.email = dir.email.clone();
+    account.account_id = dir.account_id.clone();
+}
+
 /// One pass over every Claude account under `home`.  `held` is what
 /// earlier passes left; the result holds the accounts that still exist.
 pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> Vec<Account> {
@@ -297,10 +305,9 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
     for dir in config_dirs(home) {
         let mut account = match held_for(&held, &dir) {
             Some(i) => held.swap_remove(i),
-            None => Account { email: dir.email.clone(), ..Account::default() },
+            None => Account::default(),
         };
-        account.name = dir.name.clone();
-        account.account_id = dir.account_id.clone();
+        adopt(&mut account, &dir);
         match poll(&dir, home, &mut account, &waits, now) {
             Ok(outcome) => apply(&mut account, &mut waits, outcome, now),
             Err(state) => account.read = state,

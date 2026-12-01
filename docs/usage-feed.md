@@ -97,7 +97,7 @@ format.
 |---|---|
 | `version` | format version, `1` |
 | `generated_at` | when marspot wrote this file |
-| `accounts` | one object per account marspot asked about or has read, in no particular order. An account asked about and never read successfully has a row with every number `null`, `status` `unknown`, and `collection` saying why (for example `token_expired` or `auth_failed`) |
+| `accounts` | one object per account marspot asked about or has read, in no particular order. An account asked about and never read successfully has a row with every number `null`, `status` `unknown` (or `auth_error` when the provider refused the login), and `collection` saying why (for example `token_expired` or `auth_failed`) |
 
 ### Account fields
 

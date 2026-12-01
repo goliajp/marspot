@@ -260,3 +260,15 @@ fn a_held_account_is_found_by_id_then_address_then_name() {
     let rows = [held("Claude 2", "c@d", None)];
     assert_eq!(held_for(&rows, &dir), None, "another account's row under the same name is not this one");
 }
+
+/// A row found by id or by name takes the address its config has now,
+/// so the address file and the readers that match by address find it.
+#[test]
+fn a_held_row_takes_the_current_address() {
+    let dir = ConfigDir { name: "Claude 2".into(), path: PathBuf::new(), email: "a@b".into(), account_id: Some("id-a".into()) };
+    for (email, id) in [("", None), ("old@b", Some("id-a"))] {
+        let mut row = Account { name: "Claude 2".into(), email: email.into(), account_id: id.map(str::to_string), ..Account::default() };
+        adopt(&mut row, &dir);
+        assert_eq!((row.name.as_str(), row.email.as_str(), row.account_id.as_deref()), ("Claude 2", "a@b", Some("id-a")));
+    }
+}
