@@ -82,14 +82,14 @@ pub(crate) fn fds(inner: &Inner) -> Vec<(u64, RawFd)> {
 }
 
 /// Take every connection waiting on session `id`'s socket.
-pub(crate) fn serve_ready(inner: &Inner, id: u64) {
+pub(crate) fn serve_ready(inner: &Inner, id: u64, round: crate::accept::Round) {
     let conns: Vec<UnixStream> = {
         let d = diverts(inner);
         let Some((_, l)) = d.iter().find(|(have, _)| *have == id) else { return };
-        std::iter::from_fn(|| crate::accept::take(l)).take(64).collect()
+        crate::accept::take_round(l)
     };
     for conn in conns {
-        one(inner, id, &conn);
+        one(inner, id, &conn, round);
     }
 }
 
@@ -112,9 +112,9 @@ fn inside_addresses(inner: &Inner) -> Vec<String> {
     out
 }
 
-fn one(inner: &Inner, id: u64, conn: &UnixStream) {
+fn one(inner: &Inner, id: u64, conn: &UnixStream, round: crate::accept::Round) {
     let by_pid = from_inside(inner, conn);
-    let mut r = std::io::BufReader::new(conn);
+    let mut r = round.reader(conn);
     let mut lines = Vec::new();
     for _ in 0..MAX_LINES {
         let Ok(LineRead::Line(line)) = marspot_peer::control::read_line(&mut r) else { break };
@@ -139,12 +139,20 @@ fn one(inner: &Inner, id: u64, conn: &UnixStream) {
 }
 
 /// Lines from inside the host, into the agent's own inbox as they came.
+/// A message the agent's inbox cannot take now (its record is gone a
+/// moment, as while it restarts) is kept in the host's inbox naming the
+/// session rather than dropped.
 fn pass_on(inner: &Inner, id: u64, lines: &[String]) {
-    let Some(meta) = inner.table().sessions.get(&id).map(|l| l.meta.clone()) else { return };
-    let Some(socket) = crate::claude::record(&meta).and_then(|r| r.socket) else { return };
-    let dirs = [crate::claude::registry_dir(&meta)];
+    let meta = inner.table().sessions.get(&id).map(|l| l.meta.clone());
+    let socket = meta.as_ref().and_then(|m| crate::claude::record(m)?.socket);
     for line in lines {
-        let _ = marspot_peer::inbox::write_in(&dirs, &socket, line);
+        let written = match (&meta, &socket) {
+            (Some(m), Some(s)) => marspot_peer::inbox::write_in(&[crate::claude::registry_dir(m)], s, line).is_ok(),
+            _ => false,
+        };
+        if let (false, Ok(Frame::User(f))) = (written, frame::parse_line(line)) {
+            crate::host_inbox::take_in(inner, crate::peer::arrived(f, Some(SessionId(id))));
+        }
     }
 }
 
@@ -189,6 +197,29 @@ mod tests {
         inner.stop.store(true, std::sync::atomic::Ordering::Release);
         let _ = UnixStream::connect(&host_sock);
         t.join().unwrap();
+        close_all(&inner);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A message from inside the host to a session whose agent has no
+    /// inbox at the moment is kept in the host's inbox, not dropped.
+    #[test]
+    fn a_message_from_inside_the_agent_cannot_take_now_is_kept_for_the_host() {
+        use std::io::Write;
+        let dir = std::env::temp_dir().join(format!("embed-divert-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
+        let inner = Arc::new(Inner::for_test(&dir));
+        sync(&inner, &[9]);
+        let mut c = UnixStream::connect(path(&inner.root, 9)).unwrap();
+        let line = frame::user_line("while-away", "uds:/tmp/x.sock", frame::Priority::Next, "m");
+        c.write_all(format!("{line}\n").as_bytes()).unwrap();
+        drop(c);
+        serve_ready(&inner, 9, crate::accept::Round::start());
+        match inner.events.next(Some(Duration::from_secs(5))) {
+            Some(Event::Inbox { to, .. }) => assert_eq!(to, Some(SessionId(9))),
+            other => panic!("{other:?}"),
+        }
+        let kept: Vec<_> = inner.inbox().read(None, 10).into_iter().map(|m| (m.to, m.text)).collect();
+        assert_eq!(kept, vec![(Some(SessionId(9)), "while-away".to_string())]);
         close_all(&inner);
         std::fs::remove_dir_all(dir).unwrap();
     }

@@ -24,15 +24,14 @@ fn quote(s: &str) -> String {
 /// The line typed into the session's new shell to start the agent, or,
 /// with `resume`, to start it again on the same conversation; `prompt`
 /// is the agent's first message.  `control`: the socket the agent is
-/// told in `MARSPOT_CONTROL`, `None` to take the variable out of its
-/// environment.  `args`: from [`crate::launch_args::launch_args`].  The
-/// class flag comes last of marspot's own and is never taken from the
-/// host's flags or files.
+/// told in `MARSPOT_CONTROL`; `None`: the variable says control is
+/// disabled, so `marspot-peer` refuses rather than fall back to the
+/// app's socket as it does when the variable is unset.  `args`: from
+/// [`crate::launch_args::launch_args`].  The class flag comes last of
+/// marspot's own and is never taken from the host's flags or files.
 pub(crate) fn launch_line(m: &Meta, resume: bool, control: Option<&Path>, args: &[String], prompt: Option<&str>) -> String {
-    let mut words = match control {
-        Some(c) => vec![format!("MARSPOT_CONTROL={}", quote(&c.to_string_lossy()))],
-        None => vec!["env".to_string(), "-u".to_string(), "MARSPOT_CONTROL".to_string()],
-    };
+    let control = control.map_or_else(|| marspot_peer::control::CONTROL_DISABLED.into(), |c| c.to_string_lossy());
+    let mut words = vec![format!("MARSPOT_CONTROL={}", quote(&control))];
     words.extend([
         format!("CLAUDE_CONFIG_DIR={}", quote(&m.config_dir.to_string_lossy())),
         quote(&program()),
@@ -169,13 +168,13 @@ mod tests {
     /// The class flag is always on the line, whatever the host's flags
     /// leave out of the settings claude reads: it never comes from them.
     #[test]
-    fn the_class_is_stated_on_every_line_and_control_none_unsets_the_variable() {
+    fn the_class_is_stated_on_every_line_and_control_none_disables_the_variable() {
         let args = vec!["--setting-sources".to_string(), String::new(), "--settings".into(), "/r/s.json".into()];
         let line = launch_line(&meta(Class::Prompting), false, Some(Path::new("/r/control.sock")), &args, None);
         assert!(line.starts_with("MARSPOT_CONTROL='/r/control.sock' CLAUDE_CONFIG_DIR='/tmp/c' "), "{line}");
         assert!(line.contains(" --permission-mode default '--setting-sources' '' '--settings' '/r/s.json'\r"), "{line}");
         let line = launch_line(&meta(Class::Bypass), true, None, &args, Some("go"));
-        assert!(line.starts_with("env -u MARSPOT_CONTROL CLAUDE_CONFIG_DIR='/tmp/c' "), "{line}");
+        assert!(line.starts_with("MARSPOT_CONTROL='disabled' CLAUDE_CONFIG_DIR='/tmp/c' "), "{line}");
         assert!(line.contains(" --dangerously-skip-permissions '--setting-sources'"), "{line}");
         assert!(line.ends_with(" -- 'go'\r"), "{line}");
     }

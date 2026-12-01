@@ -12,7 +12,7 @@
 //! everything that sends, starts or stops; one with `Control::None` is
 //! told neither.  `embed-control` blocks in `poll` on both.
 
-use std::io::{BufReader, Write};
+use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
@@ -72,7 +72,9 @@ pub(crate) fn serve(inner: Arc<Inner>, ls: Listeners) {
             if !ready[usize::from(read_only)] {
                 continue;
             }
-            while let Some(conn) = crate::accept::take(l) {
+            // each request gets its own round: answering the one before
+            // may have taken a while
+            for conn in crate::accept::take_round(l) {
                 one(&inner, &conn, read_only);
             }
         }
@@ -81,7 +83,7 @@ pub(crate) fn serve(inner: Arc<Inner>, ls: Listeners) {
 
 fn one(inner: &Inner, conn: &UnixStream, read_only: bool) {
     let caller = crate::accept::peer_pid(conn).and_then(|pid| session_of(inner, pid));
-    let mut r = BufReader::new(conn);
+    let mut r = crate::accept::Round::start().reader(conn);
     let Ok(LineRead::Line(line)) = marspot_peer::control::read_line(&mut r) else { return };
     let answer = match request::parse(&line) {
         Ok(req) if read_only && !reads_only(&req.op) => reject(

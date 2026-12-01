@@ -58,7 +58,7 @@ fn meta(args: Vec<String>, marspot_mcp: bool, control: Control) -> Meta {
         agent: Agent::Claude,
         model: None,
         profile: None,
-        config_dir: "/tmp/c".into(),
+        config_dir: "/nonexistent/c".into(),
         cwd: "/tmp".into(),
         args,
         class: Class::Prompting,
@@ -123,5 +123,64 @@ fn the_files_passed_merge_the_host_s_hooks_and_servers_with_marspot_s() {
     std::fs::write(&mcp, r#"{"mcpServers": {"marspot": {"command": "/h/x"}}}"#).unwrap();
     assert!(matches!(refusal(plan(&args, true)), Refusal::LaunchFile { .. }));
     assert!(plan(&args, false).is_ok());
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+/// A relative settings or MCP path is kept absolute, so a restore from
+/// another working directory reads the same file; JSON written out and
+/// other flags are kept as given.
+#[test]
+fn settings_and_mcp_paths_are_kept_absolute() {
+    let here = std::env::current_dir().unwrap();
+    let args = v(&["--settings=s.json", "--mcp-config", "a.json", "/b.json", "--add-dir", "rel", "--setting-sources="]);
+    let out = absolute(&args).unwrap();
+    let want = [
+        "--settings", &here.join("s.json").to_string_lossy(), "--mcp-config", &here.join("a.json").to_string_lossy(), "/b.json",
+        "--add-dir", "rel", "--setting-sources", "",
+    ]
+    .map(String::from);
+    assert_eq!(out, want);
+    let inline = v(&["--settings", "{\"hooks\": {}}"]);
+    assert_eq!(absolute(&inline).unwrap(), inline);
+    assert!(matches!(absolute(&v(&["--model", "x"])), Err(Error::Refused { why: Refusal::FlagNotAllowed { .. } })));
+}
+
+fn ours_count(settings: &str, event: &str) -> usize {
+    let s = read(settings);
+    s.at(&["hooks", event]).map_or(0, |l| l.arr().iter().filter(|e| e.to_json().contains("claude-hook")).count())
+}
+
+/// marspot's hook is not doubled when the host's hooks or the account's
+/// settings, when read, already run it; the files are this user's only;
+/// with no `marspot-peer` the launch is refused rather than run without
+/// the hooks.
+#[test]
+fn marspot_s_hook_runs_once_and_a_launch_without_it_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = dir();
+    let root = Root::new(d.join("root")).unwrap();
+    let peer = Some(Path::new("/x/marspot-peer"));
+    let ours = r#"{"matcher": "SendMessage", "hooks": [{"type": "command", "command": "'/app/marspot-peer' claude-hook"}]}"#;
+    let host = d.join("host.json");
+    std::fs::write(&host, format!(r#"{{"hooks": {{"PreToolUse": [{ours}]}}}}"#)).unwrap();
+    let out = launch_args(&root, &meta(v(&["--settings", host.to_str().unwrap()]), true, Control::Full), peer).unwrap();
+    let s = after(&out, "--settings").unwrap().to_string();
+    assert_eq!((ours_count(&s, "PreToolUse"), ours_count(&s, "PostToolUse")), (1, 1), "the host's own is the one: {}", read(&s).to_json());
+
+    let account = d.join("account");
+    std::fs::create_dir_all(&account).unwrap();
+    std::fs::write(account.join("settings.json"), format!(r#"{{"hooks": {{"PreToolUse": [{ours}]}}}}"#)).unwrap();
+    for (sources, pre) in [(None, 0), (Some("user,project"), 0), (Some(""), 1)] {
+        let args = sources.map_or_else(Vec::new, |s| v(&["--setting-sources", s]));
+        let m = Meta { config_dir: account.clone(), ..meta(args, true, Control::Full) };
+        let out = launch_args(&root, &m, peer).unwrap();
+        let s = after(&out, "--settings").unwrap();
+        assert_eq!((ours_count(s, "PreToolUse"), ours_count(s, "PostToolUse")), (pre, 1), "{sources:?}");
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&root.launch_dir(5)), mode(Path::new(s)), mode(Path::new(after(&out, "--mcp-config").unwrap()))), (0o700, 0o600, 0o600));
+    }
+
+    let r = launch_args(&root, &meta(Vec::new(), true, Control::Full), None);
+    assert!(matches!(r, Err(Error::Refused { why: Refusal::NoPeer })));
     std::fs::remove_dir_all(d).unwrap();
 }

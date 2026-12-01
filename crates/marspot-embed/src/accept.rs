@@ -1,13 +1,58 @@
 //! Serving several listening sockets from one thread: a blocking
 //! `poll` on them and on a pipe that says the set changed, then an
-//! accept that never blocks.
+//! accept that never blocks.  The connections one wake takes are read
+//! within one short [`Round`], so a sender that is slow to write, or
+//! never writes, holds the serving thread up only that long.
 
+use std::io::Read;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// How long one connection may take to send what it sends.
-const READ_LIMIT: Duration = Duration::from_secs(5);
+/// The most connections one wake takes; the rest wait for the next.
+pub(crate) const ROUND_CONNS: usize = 64;
+
+/// How long the connections one wake takes may take, together, to
+/// send what they send.
+const ROUND_LIMIT: Duration = Duration::from_millis(500);
+
+/// What each connection gets even once the round is over: enough to
+/// read what a sender wrote before it was taken.
+const LEAST: Duration = Duration::from_millis(20);
+
+/// The reading time of the connections one wake takes.
+#[derive(Clone, Copy)]
+pub(crate) struct Round(Instant);
+
+impl Round {
+    pub(crate) fn start() -> Round {
+        Round(Instant::now() + ROUND_LIMIT)
+    }
+
+    /// `conn` read until the round is over, or for [`LEAST`] after that.
+    pub(crate) fn reader(self, conn: &UnixStream) -> std::io::BufReader<Bounded<'_>> {
+        let until = self.0.max(Instant::now() + LEAST);
+        std::io::BufReader::new(Bounded { conn, until })
+    }
+}
+
+/// A connection whose reads end at a deadline.
+pub(crate) struct Bounded<'a> {
+    conn: &'a UnixStream,
+    until: Instant,
+}
+
+impl Read for Bounded<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(std::io::ErrorKind::TimedOut.into());
+        }
+        // fails on macOS once the sender has closed, when a read cannot block
+        let _ = self.conn.set_read_timeout(Some(left));
+        (&*self.conn).read(buf)
+    }
+}
 
 /// A pipe that wakes a thread blocked in [`wait_readable`].
 pub(crate) struct Wake {
@@ -78,15 +123,20 @@ pub(crate) fn listen(l: &UnixListener) -> std::io::Result<()> {
     l.set_nonblocking(true)
 }
 
-/// The next connection waiting on `l`, if any, blocking for its reads.
+/// The next connection waiting on `l`, if any, blocking for its reads;
+/// read it through [`Round::reader`].
 pub(crate) fn take(l: &UnixListener) -> Option<UnixStream> {
     let (conn, _) = l.accept().ok()?;
-    // an accepted socket takes the listener's non-blocking flag.  Both
-    // calls fail on macOS once the sender has already closed its end,
-    // and what it wrote is still there to read
+    // an accepted socket takes the listener's non-blocking flag.  This
+    // fails on macOS once the sender has already closed its end, and
+    // what it wrote is still there to read
     let _ = conn.set_nonblocking(false);
-    let _ = conn.set_read_timeout(Some(READ_LIMIT));
     Some(conn)
+}
+
+/// Up to [`ROUND_CONNS`] connections waiting on `l`.
+pub(crate) fn take_round(l: &UnixListener) -> Vec<UnixStream> {
+    std::iter::from_fn(|| take(l)).take(ROUND_CONNS).collect()
 }
 
 /// The pid of the process at the other end of `conn`.
@@ -123,10 +173,36 @@ mod tests {
         c.write_all(b"one line\n").unwrap();
         drop(c);
         assert_eq!(wait_readable(&[l.as_raw_fd(), w.fd()]), vec![true, false]);
-        let mut r = std::io::BufReader::new(take(&l).expect("taken"));
+        let conn = take(&l).expect("taken");
+        let mut r = Round::start().reader(&conn);
         let line = marspot_peer::control::read_line(&mut r).unwrap();
         assert_eq!(line, marspot_peer::control::LineRead::Line("one line".into()));
         assert!(take(&l).is_none(), "nothing more waits");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Senders that connect and never write hold one round up for its
+    /// limit together, not each for its own; one that wrote is read.
+    #[test]
+    fn silent_senders_cost_one_round_together() {
+        let dir = std::env::temp_dir().join(format!("embed-accept-{}-{}", std::process::id(), marspot_peer::rand::hex(4)));
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("s.sock");
+        let l = UnixListener::bind(&p).unwrap();
+        listen(&l).unwrap();
+        let silent: Vec<UnixStream> = (0..8).map(|_| UnixStream::connect(&p).unwrap()).collect();
+        let mut c = UnixStream::connect(&p).unwrap();
+        c.write_all(b"spoken\n").unwrap();
+        let conns = take_round(&l);
+        assert_eq!(conns.len(), 9);
+        let t = Instant::now();
+        let round = Round::start();
+        let lines: Vec<_> = conns.iter().map(|c| marspot_peer::control::read_line(&mut round.reader(c))).collect();
+        let took = t.elapsed();
+        assert!(took < ROUND_LIMIT + LEAST * 9 + Duration::from_millis(200), "{took:?}");
+        assert!(lines[..8].iter().all(|r| r.is_err()), "the silent ones time out");
+        assert_eq!(*lines[8].as_ref().unwrap(), marspot_peer::control::LineRead::Line("spoken".into()));
+        drop((silent, c));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

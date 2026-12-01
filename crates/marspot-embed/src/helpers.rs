@@ -86,7 +86,9 @@ pub(crate) fn start_helper(inner: &Inner, spec: HelperSpec) -> Result<HelperId, 
     if spec.agent != Agent::Claude {
         return Err(refused(Refusal::Unsupported { agent: spec.agent, op: "a helper" }));
     }
+    let spec = HelperSpec { args: crate::launch_args::absolute(&spec.args)?, ..spec };
     crate::launch_args::plan(&spec.args, spec.marspot_mcp && spec.control != crate::types::Control::None)?;
+    crate::launch_args::peer_bin().ok_or(refused(Refusal::NoPeer))?;
     let (class, wait) = {
         let mut t = inner.table();
         let (cap, from) = cap_of(inner, &t, spec.parent)?;

@@ -184,7 +184,10 @@ pub(crate) fn refresh(inner: &Inner) {
         }
     }
     crate::helpers::look(inner, &mut t);
-    crate::names::publish(inner, &mut t);
+    let routed = crate::names::routed(&t);
+    drop(t);
+    crate::divert::sync(inner, &routed);
+    crate::names::publish(inner, &mut inner.table());
 }
 
 #[cfg(test)]

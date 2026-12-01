@@ -109,42 +109,6 @@ pub enum SessionBinary {
     Fixed(PathBuf),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Limits {
-    /// hosted sessions, default 16, at most 64
-    pub sessions: u32,
-    /// helpers at work at once, default 4, at most 8
-    pub helpers_running: u32,
-    /// helpers waiting to start, default 16, at most 16
-    pub helpers_queued: u32,
-    /// `say()`s not yet answered, per session, default 64, at most 64
-    pub say_backlog: u32,
-    /// messages unread in the host's inbox, default 1024, at most 4096
-    pub inbox_messages: u32,
-    /// bytes unread in the host's inbox, default 4 MiB, at most 16 MiB
-    pub inbox_bytes: u32,
-}
-
-impl Default for Limits {
-    fn default() -> Self {
-        Limits { sessions: 16, helpers_running: 4, helpers_queued: 16, say_backlog: 64, inbox_messages: 1024, inbox_bytes: 4 << 20 }
-    }
-}
-
-impl Limits {
-    /// The limits as asked, each held to its maximum.
-    pub(crate) fn capped(self) -> Limits {
-        Limits {
-            sessions: self.sessions.clamp(1, 64),
-            helpers_running: self.helpers_running.clamp(1, 8),
-            helpers_queued: self.helpers_queued.min(16),
-            say_backlog: self.say_backlog.clamp(1, 64),
-            inbox_messages: self.inbox_messages.clamp(1, 4096),
-            inbox_bytes: self.inbox_bytes.clamp(64 << 10, 16 << 20),
-        }
-    }
-}
-
 /// Where a message from outside the host to a hosted session goes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Inbound {
@@ -153,7 +117,15 @@ pub enum Inbound {
     Direct,
     /// to the host's inbox, naming the session; only the
     /// host's own `say()` reaches the agent.  Messages from the host and
-    /// from its other sessions and helpers still go straight in
+    /// from its other sessions and helpers still go straight in.
+    ///
+    /// This covers the peerbus name `<host>.<session>` only.  The agent
+    /// still registers itself in its account's session registry, as
+    /// every Claude session does, with its own inbox socket; a Claude
+    /// session of the same account sees it in `ListAgents` under the
+    /// agent's own name and its `SendMessage` to that name goes straight
+    /// into the agent's inbox.  That socket is the agent's, not the
+    /// library's, so nothing between can filter it
     ViaHost,
 }
 
@@ -167,7 +139,12 @@ pub enum Control {
     /// a socket that answers reads only; a send or a helper start or
     /// stop is refused
     ReadOnly,
-    /// `MARSPOT_CONTROL` is not set in the session at all
+    /// `MARSPOT_CONTROL` says control is disabled: `marspot-peer` in the
+    /// session refuses every control call and never falls back to the
+    /// app's socket.  A process that removes the variable itself, or
+    /// connects to a socket by path, is not stopped: like the rest of
+    /// this, it guards against mistakes, not against a process of the
+    /// same user that means to get around it
     None,
 }
 
@@ -234,7 +211,19 @@ pub struct SessionSpec {
     /// `--tools` list decides what the agent can do: a helper needs a
     /// tool that writes files (Write, Edit or Bash) to leave its result,
     /// messaging peers needs SendMessage and ListAgents, and marspot's
-    /// MCP tools need the MCP tools left in
+    /// MCP tools need the MCP tools left in.
+    ///
+    /// The hooks a host passes run with the agent's rights and can
+    /// decide permission: a `PreToolUse` hook answering
+    /// `permissionDecision: allow`, or a `PermissionRequest` hook, lets a
+    /// tool call through that the class would have asked about.  The
+    /// class caps what the agent may do only as far as the host's hooks
+    /// leave it.  marspot's own hook is added once: an entry of the
+    /// host's, or of the account's settings when they are read, that
+    /// already runs `marspot-peer claude-hook` is not doubled.  Paths in
+    /// `--settings` and `--mcp-config` are made absolute when the session
+    /// starts, against the host's working directory then, and read again
+    /// on every restore
     pub args: Vec<String>,
     pub class: Class,
     /// restored after a host or machine restart
@@ -296,14 +285,5 @@ mod tests {
         assert!(SessionName::new("a.b").is_err());
         assert!(SessionName::new(&"x".repeat(33)).is_err());
     }
-
-    #[test]
-    fn limits_are_held_to_their_maximums() {
-        let l = Limits { sessions: 1000, helpers_running: 99, helpers_queued: 1000, say_backlog: 1000, inbox_messages: 1 << 20, inbox_bytes: u32::MAX }.capped();
-        assert_eq!((l.sessions, l.helpers_running, l.helpers_queued, l.say_backlog), (64, 8, 16, 64));
-        assert_eq!((l.inbox_messages, l.inbox_bytes), (4096, 16 << 20));
-        let l = Limits { sessions: 0, helpers_running: 0, helpers_queued: 0, say_backlog: 0, inbox_messages: 0, inbox_bytes: 0 }.capped();
-        assert_eq!((l.sessions, l.helpers_running, l.helpers_queued, l.say_backlog), (1, 1, 0, 1));
-        assert_eq!((l.inbox_messages, l.inbox_bytes), (1, 64 << 10));
-    }
 }
+

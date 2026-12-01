@@ -18,7 +18,8 @@ use crate::root::Root;
 use crate::helper_types::HelperId;
 pub(crate) use crate::jobs::Job;
 use crate::jobs::Jobs;
-use crate::types::{Event, HostName, Limits, SessionId, SessionName, State};
+use crate::limits::Limits;
+use crate::types::{Event, HostName, SessionId, SessionName, State};
 
 /// One session the host runs now.
 pub(crate) struct Live {

@@ -5,7 +5,7 @@
 //! host's call.  The record names the host's process, so readers drop
 //! it once the host is gone, and the host writes it again on open.
 
-use std::io::{BufRead, BufReader};
+use std::io::BufRead;
 
 use marspot_peer::control::{LineRead, MAX_SEND_BYTES};
 use std::os::fd::AsRawFd;
@@ -101,16 +101,17 @@ pub(crate) fn serve(inner: Arc<Inner>, listener: UnixListener) {
         if ready[1] {
             inner.inbox_wake.drain();
         }
+        let round = crate::accept::Round::start();
         if ready[0] {
-            while let Some(conn) = crate::accept::take(&listener) {
-                for a in read_messages(&mut BufReader::new(conn)) {
+            for conn in crate::accept::take_round(&listener) {
+                for a in read_messages(&mut round.reader(&conn)) {
                     crate::host_inbox::take_in(&inner, a);
                 }
             }
         }
         for (i, (id, _)) in diverts.iter().enumerate() {
             if ready[i + 2] {
-                crate::divert::serve_ready(&inner, *id);
+                crate::divert::serve_ready(&inner, *id, round);
             }
         }
     }

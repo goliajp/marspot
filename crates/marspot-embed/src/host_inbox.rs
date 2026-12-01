@@ -3,18 +3,21 @@
 //! kept under a number that never changes until the host acknowledges
 //! it.  An event only says that one arrived; the host reads them with
 //! `inbox_read` and lets go of them with `inbox_ack`, so a host that
-//! missed events, or was killed, loses none.
+//! missed events, or was killed, loses none that an event announced.
 //!
 //! One file of records (`inbox/messages`, one JSON line each, appended
 //! and synced before the event goes out) and one of the number last
 //! acknowledged (`inbox/acked`).  An acknowledgement writes the
-//! records still unread to a new file in place of the old.  What waits
+//! records still unread to a new file in place of the old.  A record
+//! a crash cut short is removed when the inbox is opened again: no
+//! event had told the host of it.  Readable by this user only.  What waits
 //! unread is held to a count and a size; past either a new message is
 //! refused and its sender told, never dropped unseen.
 
 use std::fs::OpenOptions;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use marspot_json::{Value, obj};
@@ -105,11 +108,41 @@ fn parse(line: &str) -> Option<InboxMessage> {
     })
 }
 
+/// A record cut short by a crash in the middle of an append, removed:
+/// the next append would run on from it and both lines would fail to
+/// read.  No event had told the host of the cut record.
+fn heal(path: &Path) -> io::Result<()> {
+    let text = match std::fs::read(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if text.last().is_none_or(|b| *b == b'\n') {
+        return Ok(());
+    }
+    let keep = text.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
+    let f = OpenOptions::new().write(true).open(path)?;
+    f.set_len(keep as u64)?;
+    f.sync_all()
+}
+
+/// `dir/name` replaced by `text` whole: written and synced under
+/// another name, renamed, and the rename synced.
+fn replace(dir: &Path, name: &str, text: &str) -> io::Result<()> {
+    let tmp = dir.join(format!("{name}.tmp"));
+    let mut f = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    f.write_all(text.as_bytes())?;
+    f.sync_all()?;
+    std::fs::rename(&tmp, dir.join(name))?;
+    std::fs::File::open(dir)?.sync_all()
+}
+
 impl Store {
     /// The inbox of `root` as the last host left it.
     pub(crate) fn open(root: &Root, cap_count: u32, cap_bytes: u64) -> io::Result<Store> {
         let dir = root.path().join("inbox");
-        std::fs::create_dir_all(&dir)?;
+        crate::launch_args::private_dir(&dir)?;
+        heal(&dir.join("messages"))?;
         let acked = std::fs::read_to_string(dir.join("acked")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
         let mut s = Store { dir, next: acked + 1, acked, count: 0, bytes: 0, cap_count, cap_bytes };
         for (m, len) in s.unread_with_len() {
@@ -145,7 +178,7 @@ impl Store {
         if self.count >= self.cap_count || self.bytes + line.len() as u64 > self.cap_bytes {
             return Err(Refused::Full { count: self.count, bytes: self.bytes });
         }
-        let mut f = OpenOptions::new().create(true).append(true).open(self.file()).map_err(Refused::Io)?;
+        let mut f = OpenOptions::new().create(true).append(true).mode(0o600).open(self.file()).map_err(Refused::Io)?;
         f.write_all(line.as_bytes()).and_then(|()| f.sync_data()).map_err(Refused::Io)?;
         self.next += 1;
         self.count += 1;
@@ -166,15 +199,11 @@ impl Store {
         if id <= self.acked {
             return Ok(());
         }
-        let tmp = self.dir.join("acked.tmp");
-        std::fs::write(&tmp, format!("{id}\n"))?;
-        std::fs::rename(&tmp, self.dir.join("acked"))?;
+        replace(&self.dir, "acked", &format!("{id}\n"))?;
         self.acked = id;
         let left = self.unread_with_len();
-        let tmp = self.dir.join("messages.tmp");
         let text: String = left.iter().map(|(m, _)| record(m)).collect();
-        std::fs::write(&tmp, &text)?;
-        std::fs::rename(&tmp, self.file())?;
+        replace(&self.dir, "messages", &text)?;
         self.count = left.len() as u32;
         self.bytes = text.len() as u64;
         Ok(())

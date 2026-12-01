@@ -39,11 +39,15 @@ fn current(inner: &Inner, t: &Table) -> Vec<Pane> {
         .collect()
 }
 
+/// The sessions whose inbound goes through the host, for
+/// [`crate::divert::sync`], which binds and removes sockets and so is
+/// called with the table unlocked, before [`publish`] names them.
+pub(crate) fn routed(t: &Table) -> Vec<u64> {
+    t.sessions.values().filter(|l| l.pid != 0 && l.meta.reach.inbound == Inbound::ViaHost).map(|l| l.meta.id.0).collect()
+}
+
 /// Write the table when the names changed since it was last written.
 pub(crate) fn publish(inner: &Inner, t: &mut Table) {
-    let routed: Vec<u64> =
-        t.sessions.values().filter(|l| l.pid != 0 && l.meta.reach.inbound == Inbound::ViaHost).map(|l| l.meta.id.0).collect();
-    crate::divert::sync(inner, &routed);
     let now = current(inner, t);
     if t.names.as_ref() == Some(&now) {
         return;

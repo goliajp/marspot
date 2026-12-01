@@ -46,12 +46,18 @@ fn embed_via_host_a_message_from_outside_reaches_only_the_host() {
 }
 
 /// A read-only session lists helpers and is refused a send and a helper
-/// start; a session without control has no `MARSPOT_CONTROL` even when
-/// the host's own environment has one.
+/// start; a session without control is told control is disabled even
+/// when the host's own environment names a socket, and `marspot-peer`
+/// in it refuses a helper start and a send without reaching any socket:
+/// not the host's, and not the app's it would fall back to.
 #[test]
 fn embed_a_read_only_session_is_refused_writes_and_one_without_control_has_no_socket() {
     let mut sb = Sandbox::new();
     sb.extra_env.push(("MARSPOT_CONTROL".into(), "/tmp/not-the-host-control.sock".into()));
+    let app_dir = sb.dir.join("home/Library/Application Support/marspot");
+    std::fs::create_dir_all(&app_dir).unwrap();
+    let app = std::os::unix::net::UnixListener::bind(app_dir.join("control.sock")).unwrap();
+    app.set_nonblocking(true).unwrap();
     let mut h = sb.host();
     let mark = h.mark();
     let w1 = start_with(&mut h, &sb, "w1", "p,ro", "");
@@ -62,7 +68,7 @@ fn embed_a_read_only_session_is_refused_writes_and_one_without_control_has_no_so
     let (pid1, pid2) = (starts(&sb, w1)[0].0.clone(), starts(&sb, w2)[0].0.clone());
     let ro = sb.state().join("control-ro.sock");
     wait_log(&sb, "env", &pid1, 5, |l| l.ends_with(&format!("MARSPOT_CONTROL={}", ro.display())));
-    wait_log(&sb, "env", &pid2, 5, |l| l.ends_with("MARSPOT_CONTROL=-"));
+    wait_log(&sb, "env", &pid2, 5, |l| l.ends_with("MARSPOT_CONTROL=disabled"));
 
     assert!(h.cmd(&format!("say {w1} next t1 FAKE-CTL-LIST FAKE-CTL-SEND it-host FAKE-HELPER")).starts_with("ok say"));
     let send = wait_log(&sb, "ctl", &pid1, 20, |l| l.contains("read-only"));
@@ -75,6 +81,13 @@ fn embed_a_read_only_session_is_refused_writes_and_one_without_control_has_no_so
     assert_eq!(h.cmd("helpers").trim_end(), "ok helpers", "no helper was started");
     assert!(!sb.logged("turn").iter().any(|l| l.contains("from inside")), "nothing was sent");
 
-    assert!(h.cmd(&format!("say {w2} next t2 FAKE-CTL-LIST")).starts_with("ok say"));
-    wait_log(&sb, "ctl", &pid2, 20, |l| l.ends_with("no MARSPOT_CONTROL"));
+    assert!(h.cmd(&format!("say {w2} next t2 FAKE-CTL-LIST FAKE-HELPER FAKE-PANE-SEND it-host.w1")).starts_with("ok say"));
+    wait_log(&sb, "ctl", &pid2, 20, |l| l.ends_with("control disabled"));
+    let start = wait_log(&sb, "peer", &pid2, 30, |_| true);
+    assert!(!start.contains(&format!("peer\t{pid2}\t0 ")) && start.contains("control is disabled for this session"), "{start}");
+    let send = wait_log(&sb, "pane", &pid2, 30, |_| true);
+    assert!(!send.contains(&format!("pane\t{pid2}\t0 ")) && send.contains("control is disabled for this session"), "{send}");
+    h.wait_state(w2, "AwaitingInput, tag: Some(\"t2\")", 30);
+    assert_eq!(h.cmd("helpers").trim_end(), "ok helpers", "no helper was started through the host's socket");
+    assert!(app.accept().is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock), "the app's socket was never reached");
 }

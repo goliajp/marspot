@@ -52,6 +52,9 @@ pub enum Refusal {
     /// a `--settings` or `--mcp-config` value that does not read, or
     /// does not have the shape the flag takes
     LaunchFile { flag: String, value: String, why: String },
+    /// no `marspot-peer` to run marspot's hooks: the session's messages
+    /// by pane name and its tools would not work
+    NoPeer,
 }
 
 impl From<std::io::Error> for Error {
@@ -103,6 +106,10 @@ impl fmt::Display for Refusal {
                 write!(f, "settings key {key} is not allowed: --settings may carry hooks only, and the class sets permission")
             }
             Refusal::LaunchFile { flag, value, why } => write!(f, "{flag} {value}: {why}"),
+            Refusal::NoPeer => write!(
+                f,
+                "marspot-peer was not found (MARSPOT_PEER_BIN, beside this program, or ~/.local/bin): the session would run without marspot's hooks"
+            ),
         }
     }
 }

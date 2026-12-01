@@ -27,8 +27,9 @@ impl Embed {
     /// the process to come up; not for a latency-sensitive thread.
     pub fn start(&self, spec: SessionSpec) -> Result<SessionId, Error> {
         let inner = &self.inner;
-        crate::launch_args::plan(&spec.args, spec.marspot_mcp && spec.control != Control::None)?;
-        let args = spec.args.clone();
+        let args = crate::launch_args::absolute(&spec.args)?;
+        crate::launch_args::plan(&args, spec.marspot_mcp && spec.control != Control::None)?;
+        crate::launch_args::peer_bin().ok_or(refused(Refusal::NoPeer))?;
         let cap = inner.accounts.cap_for(&inner.host);
         if spec.class > cap {
             return Err(refused(Refusal::ClassAboveCap { asked: spec.class, cap, from: CapSource::HostsToml }));

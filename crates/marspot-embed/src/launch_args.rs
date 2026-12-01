@@ -181,58 +181,70 @@ pub(crate) fn peer_bin() -> Option<PathBuf> {
     beside.into_iter().chain(home).find(|p| p.is_file())
 }
 
-fn quote(s: &str) -> String {
+pub(crate) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-/// The settings file's text: the host's hooks, then marspot's two.
-fn settings_text(plan: &Plan, peer: Option<&Path>) -> String {
-    let mut hooks = plan.hooks.clone();
-    if let Some(bin) = peer {
-        let command = format!("{} claude-hook", quote(&bin.to_string_lossy()));
-        for (event, tool) in [("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents")] {
-            let entry = obj([
-                ("matcher", Value::from(tool)),
-                ("hooks", Value::Arr(vec![obj([("type", Value::from("command")), ("command", Value::from(command.as_str()))])])),
-            ]);
-            match hooks.iter_mut().find(|(e, _)| e == event) {
-                Some((_, list)) => list.push(entry),
-                None => hooks.push((event.to_string(), vec![entry])),
-            }
+/// `args` as a session keeps them: each flag with its values as
+/// separate words, and the `--settings` and `--mcp-config` files made
+/// absolute against this process's working directory now, so a restore
+/// reads the same files from wherever the host runs then.  A value
+/// written out as JSON is kept as it is.
+pub(crate) fn absolute(args: &[String]) -> Result<Vec<String>, Error> {
+    let mut out = Vec::new();
+    for (flag, values) in groups(args)? {
+        let is_file = flag == "--settings" || flag == "--mcp-config";
+        out.push(flag);
+        for v in values {
+            let keep = !is_file || v.trim_start().starts_with('{') || v.is_empty();
+            out.push(if keep { v } else { std::path::absolute(&v)?.to_string_lossy().into_owned() });
         }
     }
-    let hooks = Value::Obj(hooks.into_iter().map(|(e, l)| (e, Value::Arr(l))).collect());
-    obj([("hooks", hooks)]).to_json()
+    Ok(out)
 }
 
 /// The MCP file's text; `None` when it would name no server.
-fn mcp_text(plan: &Plan, peer: Option<&Path>, with_marspot: bool) -> Option<String> {
+fn mcp_text(plan: &Plan, peer: &Path, with_marspot: bool) -> Option<String> {
     let mut servers = plan.servers.clone();
-    if let (true, Some(bin)) = (with_marspot, peer) {
-        let entry = obj([("command", Value::from(bin.to_string_lossy().as_ref())), ("args", Value::Arr(vec![Value::from("mcp")]))]);
+    if with_marspot {
+        let entry = obj([("command", Value::from(peer.to_string_lossy().as_ref())), ("args", Value::Arr(vec![Value::from("mcp")]))]);
         servers.push((MARSPOT_SERVER.to_string(), entry));
     }
     (!servers.is_empty() || plan.pass.iter().any(|a| a == "--strict-mcp-config"))
         .then(|| obj([("mcpServers", Value::Obj(servers))]).to_json())
 }
 
+/// Written whole or not at all, readable by this user only: an MCP
+/// file may carry a server's token.
 fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, text)?;
+    let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
+    std::io::Write::write_all(&mut f, text.as_bytes())?;
     std::fs::rename(&tmp, path)
+}
+
+/// `dir` made if missing, readable by this user only.
+pub(crate) fn private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(dir)?;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
 }
 
 /// The flags session `m` is launched with beside its class: its own,
 /// read again now, with the files written for this launch in place of
-/// the host's settings and MCP files.  `peer`: what [`peer_bin`] found.
+/// the host's settings and MCP files.  `peer`: what [`peer_bin`] found;
+/// without it the session would run without marspot's hooks, so the
+/// launch is refused.
 pub(crate) fn launch_args(root: &Root, m: &Meta, peer: Option<&Path>) -> Result<Vec<String>, Error> {
+    let peer = peer.ok_or(Error::Refused { why: Refusal::NoPeer })?;
     let with_marspot = wants_server(m);
     let plan = plan(&m.args, with_marspot)?;
     let dir = root.launch_dir(m.id.0);
-    std::fs::create_dir_all(&dir)?;
+    private_dir(&dir)?;
     let mut out = plan.pass.clone();
     let settings = dir.join("settings.json");
-    write_file(&settings, &settings_text(&plan, peer))?;
+    write_file(&settings, &crate::launch_hooks::settings_text(&plan, &crate::launch_hooks::account_hooks(m, &plan), peer))?;
     out.extend(["--settings".to_string(), settings.to_string_lossy().into_owned()]);
     let mcp = dir.join("mcp.json");
     match mcp_text(&plan, peer, with_marspot) {
