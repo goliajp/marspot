@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1133"  # marspot-accounts: the shared directory is made 0700 and its files 0600
+shell   = "0.7.1134"  # the lease writer tries a lock it could not get again after five seconds
 core    = "0.12.865"  # marspot-term lists the accounts directory override as ambient (not used by core)
 session = "0.11.519"  # marspot-term lists the accounts directory override as ambient (not used by session)
