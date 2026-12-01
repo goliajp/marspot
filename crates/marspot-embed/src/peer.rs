@@ -6,6 +6,8 @@
 //! it once the host is gone, and the host writes it again on open.
 
 use std::io::{BufRead, BufReader};
+
+use marspot_peer::control::{LineRead, MAX_SEND_BYTES};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -90,12 +92,39 @@ pub(crate) fn serve(inner: Arc<Inner>, listener: UnixListener) {
         }
         let Ok(conn) = conn else { continue };
         let _ = conn.set_read_timeout(Some(Duration::from_secs(5)));
-        for line in BufReader::new(conn).lines().map_while(Result::ok).take(256) {
-            if let Ok(Inbound::User(f)) = frame::parse_line(&line) {
-                inner.emit(message(f.content, f.from));
-            }
+        for ev in read_messages(&mut BufReader::new(conn)) {
+            inner.emit(ev);
         }
     }
+}
+
+/// The messages of one connection: at most 256 lines, each at most
+/// `MAX_LINE` bytes (a longer one ends the connection), each body cut
+/// to `MAX_SEND_BYTES`.
+fn read_messages(r: &mut impl BufRead) -> Vec<Event> {
+    let mut out = Vec::new();
+    for _ in 0..256 {
+        let Ok(LineRead::Line(line)) = marspot_peer::control::read_line(r) else { break };
+        if let Ok(Inbound::User(f)) = frame::parse_line(&line) {
+            out.push(message(f.content, f.from));
+        }
+    }
+    out
+}
+
+/// `text` held to `MAX_SEND_BYTES`, cut at a character, saying so.
+fn capped(mut text: String) -> String {
+    if text.len() <= MAX_SEND_BYTES {
+        return text;
+    }
+    let len = text.len();
+    let mut at = MAX_SEND_BYTES;
+    while !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    text.truncate(at);
+    text.push_str(&format!("\n[cut at {at} bytes of {len}]"));
+    text
 }
 
 fn message(content: String, from: Option<String>) -> Event {
@@ -106,10 +135,10 @@ fn message(content: String, from: Option<String>) -> Event {
                 Some(Mode::Bypass) => Class::Bypass,
                 _ => Class::Prompting,
             },
-            text: p.body,
+            text: capped(p.body),
             reply_to: p.from,
         },
-        None => Event::Message { from: from.clone().unwrap_or_default(), from_class: Class::Prompting, text: content, reply_to: from },
+        None => Event::Message { from: from.clone().unwrap_or_default(), from_class: Class::Prompting, text: capped(content), reply_to: from },
     }
 }
 
@@ -134,5 +163,27 @@ impl Embed {
         let entries = marspot_peer::peers::live_entries();
         let panes = marspot_peer::panes::live(&entries);
         marspot_peer::peers::send(&me, &entries, &panes, to, text, Priority::Next, false).map(drop).map_err(fail)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use marspot_peer::control::MAX_LINE;
+
+    fn line(text: &str) -> String {
+        format!("{}\n", frame::user_line(text, "uds:/tmp/x.sock", Priority::Next, "m1"))
+    }
+
+    #[test]
+    fn a_line_over_the_cap_ends_the_connection_and_a_long_body_is_cut() {
+        let long = "y".repeat(MAX_SEND_BYTES + 10);
+        let input = format!("{}{}{}", line("short"), line(&long), "z".repeat(MAX_LINE + 2));
+        let evs = read_messages(&mut std::io::Cursor::new(input.clone() + &line("after")));
+        assert_eq!(evs.len(), 2, "the over-long line and what follows it are not read");
+        let Event::Message { text, .. } = &evs[1] else { panic!("{evs:?}") };
+        assert!(text.starts_with(&"y".repeat(MAX_SEND_BYTES)));
+        assert!(text.ends_with(&format!("[cut at {MAX_SEND_BYTES} bytes of {}]", MAX_SEND_BYTES + 10)), "{}", &text[MAX_SEND_BYTES..]);
+        assert_eq!(capped("é".repeat(MAX_SEND_BYTES)).len(), MAX_SEND_BYTES + format!("\n[cut at {MAX_SEND_BYTES} bytes of {}]", 2 * MAX_SEND_BYTES).len());
     }
 }
