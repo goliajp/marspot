@@ -101,25 +101,21 @@ impl Embed {
                 return Err(refused(Refusal::Limit { which: LimitKind::SayBacklog, cap: inner.limits.say_backlog }));
             }
             live.backlog += 1;
-            live.meta.clone()
+            // set before the write: the state change the message causes
+            // may be read before the write returns
+            let before = std::mem::replace(&mut live.tag, tag);
+            (live.meta.clone(), before)
         };
-        let sent = deliver(inner, &meta, text, when);
-        let mut t = inner.table();
-        let live = t.sessions.get_mut(&s.0);
-        match sent {
-            Ok(n) => {
-                if let Some(live) = live {
-                    live.tag = tag;
-                }
-                Ok(Ticket(n))
-            }
-            Err(e) => {
-                if let Some(live) = live {
-                    live.backlog = live.backlog.saturating_sub(1);
-                }
-                Err(e.unwrap_or_else(not_found))
-            }
+        let (meta, before) = meta;
+        let e = match deliver(inner, &meta, text, when) {
+            Ok(n) => return Ok(Ticket(n)),
+            Err(e) => e,
+        };
+        if let Some(live) = inner.table().sessions.get_mut(&s.0) {
+            live.backlog = live.backlog.saturating_sub(1);
+            live.tag = before;
         }
+        Err(e.unwrap_or_else(not_found))
     }
 
     /// End the session: its process is hung up (its agent with it) and
