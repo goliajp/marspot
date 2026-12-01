@@ -1,0 +1,235 @@
+//! A Codex session as a recipient in the message record: the shell
+//! reports what only it sees (the message process keeps the record and
+//! decides what goes back to whom).
+//!
+//! - handed: `thread/queue/add` or `turn/steer` took the message.
+//! - started: a turn took it up (`userMessage.clientId` is its id; a
+//!   steered message is in the turn it was steered into).
+//! - ended: the turn's end and its last text, from which the message
+//!   process relays an answer when the turn sent none itself.
+//!
+//! A turn that ended while the shell was not listening (its image was
+//! replaced, the app-server connection dropped) is read back once the
+//! thread is followed again: every open message for the pane is looked
+//! up in the thread's turns (`thread/read`), and one not yet in a turn
+//! in its queue (`thread/queue/list`).
+
+use marspot_peer::envelope;
+use marspot_peer::frame::UserFrame;
+use marspot_peer::json::{Value, obj};
+use marspot_peer::mail::{letter, report};
+use marspot_term::lx_info;
+
+use super::codex_turns::{client_ids, text_of};
+
+#[path = "codex_fallback.rs"]
+pub(super) mod codex_fallback;
+use super::mail_proc;
+use super::worker::Worker;
+
+/// How long a hand-over may be under way before the shell, reading
+/// back, takes a message neither queued nor in a turn as never handed.
+const HAND_SETTLE_MS: i64 = 150_000;
+/// Pages of a thread's queue read at most.
+const QUEUE_PAGES: usize = 64;
+
+/// The pane to answer `f` at, named for the agent: its sender's pane,
+/// when it came from one and is a question (not a relayed answer, not
+/// marspot's own notice).
+pub(super) fn answer_pane(f: &UserFrame) -> Option<String> {
+    let env = envelope::parse(&f.content)?;
+    let from = env.from.as_deref()?.strip_prefix("uds:")?;
+    if env.from_plugin.as_deref() == Some(letter::RELAY_PLUGIN) {
+        return None;
+    }
+    if !marspot_peer::panes::is_address(from) {
+        // sent from a session's own inbox, around the record
+        return codex_fallback::asker_pane(f).map(|p| p.target().full_name());
+    }
+    env.from_name.filter(|n| !n.is_empty())
+}
+
+/// marspot's own notice: asks for nothing, so its class is not weighed.
+pub(super) fn is_notice(f: &UserFrame) -> bool {
+    envelope::parse(&f.content).is_some_and(|e| {
+        e.from_name.as_deref() == Some("marspot") && e.from.as_deref().is_some_and(|a| a.ends_with(&format!("/{}", letter::NOTICE_SENDER)))
+    })
+}
+
+impl Worker {
+    /// The address of pane `sid`, while the message process serves it.
+    pub(super) fn pane_address(&self, sid: u64) -> Option<String> {
+        self.pane_table.iter().find(|p| p.sid == Some(sid)).and_then(|p| p.address.as_ref()).map(|a| format!("uds:{a}"))
+    }
+
+    /// The message process's answer, None when it gave none.
+    fn report(&self, sid: u64, mut req: Value) -> Option<Value> {
+        self.pane_address(sid)?;
+        req.set("op", Value::from("report"));
+        let answer = report::send(&mail_proc::dir(), &req.to_json());
+        if answer.is_none() {
+            lx_info!("peerbus.mail.report_left", "the message process did not answer; the report waits in its outbox", sid = sid);
+        }
+        answer
+    }
+
+    /// The session a message was handed to is named by its inbox, as the
+    /// pane table names it: a new inbox is a new session.  Whether the
+    /// record has the message; a report left in the outbox counts as
+    /// not, and only a message from a session's own inbox in a pane is
+    /// carried outside the record (`codex_fallback`).
+    pub(super) fn report_handed(&self, sid: u64, id: &str, inbox: &str) -> bool {
+        let answer = self.report(sid, obj([("input", "hand_ok".into()), ("id", id.into()), ("session", inbox.into())]));
+        answer.is_some_and(|v| v.get("known").and_then(Value::bool) != Some(false))
+    }
+
+    pub(super) fn codex_hand_failed(&self, sid: u64, id: &str, reason: &str) {
+        self.report(sid, obj([("input", "hand_failed".into()), ("id", id.into()), ("reason", reason.replace('\n', " ").into())]));
+    }
+
+    /// A turn of a followed thread started, completed an item, or ended.
+    pub(super) fn codex_turn_note(&mut self, home: &std::path::Path, method: &str, params: Option<&Value>, thread: Option<String>) {
+        let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
+        let Some(b) = self.bindings.get_mut(&sid) else { return };
+        if method == "item/completed" {
+            let (Some(turn), Some(item)) = (params.and_then(|p| p.str_at("turnId")), params.and_then(|p| p.get("item"))) else { return };
+            b.turns.fallback.item(turn, item);
+            if let Some(id) = b.turns.item(turn, item) {
+                b.turns.fallback.started(&id, turn);
+                self.codex_turn_started(sid, turn, &[id]);
+            }
+            return;
+        }
+        let turn = params.and_then(|p| p.at(&["turn", "id"])).and_then(Value::str).map(str::to_string);
+        let mut text = None;
+        if method == "turn/completed" {
+            b.turns.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now());
+            text = turn.as_deref().and_then(|t| b.turns.completed(t));
+        }
+        b.active_turn = if method == "turn/started" { turn.clone() } else { None };
+        match (method, turn) {
+            ("turn/started", Some(t)) => self.codex_turn_started(sid, &t, &[]),
+            ("turn/completed", Some(t)) => {
+                self.fallback_turn_ended(sid, &t, text.as_deref());
+                self.codex_turn_ended(sid, &t, text);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn codex_turn_started(&self, sid: u64, turn: &str, ids: &[String]) {
+        let Some(pane) = self.pane_address(sid) else { return };
+        let ids = Value::Arr(ids.iter().map(|i| i.as_str().into()).collect());
+        self.report(sid, obj([("input", "turn_started".into()), ("pane", pane.into()), ("turn", turn.into()), ("ids", ids)]));
+    }
+
+    pub(super) fn codex_turn_ended(&self, sid: u64, turn: &str, text: Option<String>) {
+        let Some(pane) = self.pane_address(sid) else { return };
+        let mut req = obj([("input", "turn_ended".into()), ("pane", pane.into()), ("turn", turn.into())]);
+        if let Some(t) = text {
+            req.set("text", t.into());
+        }
+        self.who(sid, &mut req);
+        self.report(sid, req);
+    }
+
+    /// Who an answer relayed for pane `sid` goes out as; the session is
+    /// told once it reached the asker.
+    fn who(&self, sid: u64, req: &mut Value) {
+        let name = self.pane_table.iter().find(|p| p.sid == Some(sid)).map(|p| p.target().full_name());
+        if let (Some(name), Some(b)) = (name, self.bindings.get(&sid)) {
+            req.set("name", name.into());
+            req.set("mode", b.class.as_str().into());
+            req.set("tell", true.into());
+        }
+    }
+
+    /// Read back what each followed thread did with its open messages
+    /// while nobody listened; once per thread each time it is followed
+    /// again, or a new message process took over.
+    pub(super) fn reconcile_codex(&mut self) {
+        let now_gen = super::mail_client::generation();
+        if self.mail_gen != now_gen {
+            self.mail_gen = now_gen;
+            self.bindings.values_mut().for_each(|b| b.reconciled = false);
+        }
+        let due: Vec<u64> = self.bindings.iter().filter(|(_, b)| b.subscribed && !b.reconciled).map(|(s, _)| *s).collect();
+        if due.is_empty() {
+            return;
+        }
+        let Ok(open) = report::ask(&mail_proc::dir(), r#"{"op":"open"}"#) else { return };
+        for sid in due {
+            if let Some(b) = self.bindings.get_mut(&sid) {
+                b.reconciled = true;
+            }
+            let Some(pane) = self.pane_address(sid) else { continue };
+            let mine: Vec<Value> = open.get("open").map_or(&[][..], Value::arr).iter().filter(|m| m.str_at("to") == Some(pane.as_str())).cloned().collect();
+            if !mine.is_empty() {
+                self.read_back(sid, &pane, &mine);
+            }
+        }
+    }
+
+    fn read_back(&mut self, sid: u64, pane: &str, open: &[Value]) {
+        let Some(b) = self.bindings.get(&sid) else { return };
+        let (home, thread, inbox) = (b.home.clone(), b.thread.clone(), b.inbox.path.to_string_lossy().into_owned());
+        let read = self.call(&home, "thread/read", obj([("threadId", thread.as_str().into()), ("includeTurns", true.into())]));
+        let turns: Vec<Value> = read.ok().and_then(|r| r.at(&["thread", "turns"]).map(|t| t.arr().to_vec())).unwrap_or_default();
+        let mut queued: Option<Option<Vec<String>>> = None;
+        let now = marspot_peer::mail::daemon::now_ms();
+        for m in open {
+            let Some(id) = m.str_at("id") else { continue };
+            if let Some(t) = turns.iter().find(|t| client_ids(t).iter().any(|c| c == id)) {
+                let Some(turn) = t.str_at("id") else { continue };
+                let ended = !matches!(t.str_at("status"), Some("inProgress") | None);
+                lx_info!("peerbus.mail.read_back", "a turn took up an open message while nobody listened", sid = sid, ended = ended);
+                let mut req = obj([("input", "thread_read".into()), ("pane", pane.into()), ("turn", turn.into()), ("ids", Value::Arr(vec![id.into()])), ("ended", ended.into())]);
+                if let Some(text) = text_of(t).filter(|_| ended) {
+                    req.set("text", text.into());
+                }
+                self.who(sid, &mut req);
+                self.report(sid, req);
+                continue;
+            }
+            if m.str_at("phase") == Some("started") && m.str_at("session").is_some_and(|s| s != inbox) && m.get("owes").and_then(Value::bool) == Some(true) {
+                // the session that took it up is gone from the pane and
+                // this one never had it: it is handed to this one
+                self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", false.into()), ("session", inbox.as_str().into())]));
+                continue;
+            }
+            let settled = m.get("attempt_at").and_then(Value::i64).is_some_and(|at| now - at > HAND_SETTLE_MS);
+            if m.str_at("phase") != Some("accepted") || !m.get("attempt_open").and_then(Value::bool).unwrap_or(false) || !settled {
+                continue;
+            }
+            // a queue that could not be read says nothing: a lookup on
+            // it would hand the message over a second time
+            let Some(q) = queued.get_or_insert_with(|| self.queued_ids(&home, &thread)) else { continue };
+            let found = q.iter().any(|c| c == id);
+            self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", found.into()), ("session", inbox.as_str().into())]));
+        }
+    }
+
+    /// The client ids of what waits in a thread's queue, every page of
+    /// it; None when any page could not be read.
+    pub(super) fn queued_ids(&mut self, home: &std::path::Path, thread: &str) -> Option<Vec<String>> {
+        let mut out = Vec::new();
+        let mut cursor: Option<String> = None;
+        // a thread's queue is short; the bound stops a cursor that never ends
+        for _ in 0..QUEUE_PAGES {
+            let mut p = obj([("threadId", thread.into())]);
+            if let Some(c) = &cursor {
+                p.set("cursor", c.as_str().into());
+            }
+            let page = self.call(home, "thread/queue/list", p).ok()?;
+            // the page's one list, whatever the build calls it
+            let Value::Obj(fields) = &page else { return None };
+            let data = fields.iter().find_map(|(_, x)| matches!(x, Value::Arr(_)).then(|| x.arr())).unwrap_or_default();
+            out.extend(data.iter().filter_map(|q| q.str_at("clientUserMessageId").map(str::to_string)));
+            cursor = page.str_at("nextCursor").map(str::to_string);
+            if cursor.is_none() {
+                return Some(out);
+            }
+        }
+        None
+    }
+}

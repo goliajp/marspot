@@ -263,7 +263,7 @@ pub(super) fn deliver_among(entries: &[Entry], panes: &[Pane], (parent, name): (
         Err(e) => return Err(e),
     };
     let line = crate::plugins::claudecode::heads_up::frame_line_from(&socket, body, class);
-    marspot_peer::inbox::write(&socket, &line)
+    marspot_peer::peers::put(&socket, &line).map(drop)
 }
 
 #[cfg(test)]

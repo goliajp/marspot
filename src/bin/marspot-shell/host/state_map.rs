@@ -255,6 +255,10 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("peerbus/mail/mail.err", Runtime, "peerbus mail_proc (the message process's stderr)", "64 KiB of earlier runs, cut at each start", false),
     e("peerbus/mail/mail.lock", Runtime, "marspot-peer mail (one writer)", "empty", true),
     e("peerbus/mail/mail.restart", Runtime, "peerbus mail_proc (wait before the next start)", "one line", true),
+    // reports the message process did not answer, read at its next start
+    e("peerbus/mail/outbox.jsonl", Runtime, "marspot-peer mail report (the shell, the agents' hooks)", "4 MiB, emptied when read", true),
+    e("peerbus/mail/outbox.taking", Runtime, "marspot-peer mail (outbox being read)", "removed once read", true),
+    e("peerbus/mail/turns.state", Derived, "marspot-peer mail turns (what hooks reported)", "512 panes", true),
     e("peerbus/gemini/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("peerbus/kimi/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("claude-mcp.json", Derived, "peerbus claude_mcp (config_apply)", "fixed", true),

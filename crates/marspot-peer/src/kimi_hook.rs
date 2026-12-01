@@ -47,8 +47,21 @@ pub fn answer(input: &str) -> Answer {
     if !EVENTS.contains(&event) {
         return Answer::Nothing;
     }
-    let Some(path) = spool_of(&peers::live_entries(), session) else { return Answer::Nothing };
-    output(event, &spool::take(&path))
+    let entries = peers::live_entries();
+    let Some(path) = spool_of(&entries, session) else { return Answer::Nothing };
+    let taken = spool::take_with_ids(&path);
+    let me = entries.iter().find(|e| e.ours && e.agent == Some(Agent::Kimi) && e.session_id.as_deref() == Some(session));
+    if let Some(me) = me {
+        let ids: Vec<String> = taken.iter().filter_map(|(_, id)| id.clone()).collect();
+        // a stop with nothing waiting ends the turn; one with messages goes on
+        let end = event == "Stop" && taken.is_empty();
+        if end || !ids.is_empty() {
+            let text = if end { crate::kimi_wire::last_text(session) } else { None };
+            let t = crate::hook_report::Turn { pid: me.pid, session, end, ids, transcript: None, text: text.as_deref(), mode: me.class };
+            crate::hook_report::turn(&t);
+        }
+    }
+    output(event, &taken.into_iter().map(|(t, _)| t).collect::<Vec<_>>())
 }
 
 /// The mail file of the Kimi session `session`, from the record marspot

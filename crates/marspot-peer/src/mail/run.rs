@@ -35,7 +35,10 @@ use super::budget::{Budget, MAX_HELD_BYTES};
 use super::control;
 use super::daemon::{Cmd, Daemon, End, now_ms};
 use super::control::Request;
-use super::post::Post;
+use super::courier::Courier;
+use super::pane_box::Submitter;
+use super::post::{Inform, Post};
+use super::turns::Turns;
 use super::relays::Relays;
 use super::side::Side;
 use super::store::RETENTION;
@@ -60,6 +63,11 @@ pub fn pid_path(dir: &Path) -> PathBuf {
     dir.join("mail.pid")
 }
 
+/// Where a reporter leaves what it could not tell the process.
+pub fn outbox_path(dir: &Path) -> PathBuf {
+    dir.join("outbox.jsonl")
+}
+
 /// Serve until the shell goes or says stop.  `hello_wait`: how long a
 /// new image of the shell gets ([`HELLO_WAIT`] but in tests).
 pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
@@ -73,11 +81,20 @@ pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
     let bin = std::env::current_exe()?;
     let cap = std::env::var("MARSPOT_TEST_MAIL_BUDGET_BYTES").ok().and_then(|v| v.parse().ok()).unwrap_or(MAX_HELD_BYTES);
     let budget = Arc::new(Budget::new(cap));
-    let wake = {
+    let submit: Submitter = {
         let tx = tx.clone();
-        Arc::new(move || drop(tx.try_send(Cmd::Wake)))
+        Arc::new(move |s| {
+            let (reply_tx, reply_rx) = sync_channel(1);
+            tx.send(Cmd::Submit(s, reply_tx)).map_err(|_| "the recipient's marspot is stopping".to_string())?;
+            reply_rx.recv().map_err(|_| "the recipient's marspot is stopping".to_string())?
+        })
     };
-    let side = Arc::new(Side { relays: Relays::load(dir.join("relays"), bin, budget.clone())?, post: Post::load(dir, budget, wake) });
+    let inform: Inform = {
+        let tx = tx.clone();
+        Arc::new(move |i| drop(tx.send(Cmd::Input(i))))
+    };
+    let courier = Courier::start(inform.clone())?;
+    let side = Arc::new(Side { relays: Relays::load(dir.join("relays"), bin, budget)?, post: Post::load(dir, submit, inform) });
     // nothing answers on it: a socket file a killed process left
     let _ = std::fs::remove_file(&ctl);
     let listener = marspot_term::uds_path::bind(&ctl)?;
@@ -90,6 +107,9 @@ pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
     };
     let mut daemon = Daemon::new(book, parent, hello_wait.as_millis() as i64);
     daemon.clock = Some(side.post.clone());
+    daemon.courier = Some(courier);
+    daemon.turns = Some(Turns::load(dir));
+    daemon.outbox = Some(outbox_path(dir));
     let end = daemon.serve(&rx);
     // no request is taken from here on; the lock goes last
     closing.store(true, Ordering::SeqCst);

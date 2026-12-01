@@ -12,6 +12,7 @@
 //! the hook does nothing; one written with a code or an agent in front
 //! can only be a pane's, and is refused when no pane fits.
 
+use crate::envelope::Mode;
 use crate::json::{self, Value, obj};
 use crate::panes::{self, Pane};
 use crate::peers;
@@ -23,14 +24,23 @@ use crate::resolve::{self, Target};
 pub fn answer(input: &str) -> Option<String> {
     let v = json::parse(input).ok()?;
     let event = v.str_at("hook_event_name")?;
-    let tool = v.str_at("tool_name")?;
     let entries = peers::live_entries();
+    if event == "Stop" {
+        report_turn(&v, &entries, true);
+        return None;
+    }
+    let tool = v.str_at("tool_name")?;
     let panes = panes::live(&entries);
     if panes.is_empty() {
         return None;
     }
     let out = match (event, tool) {
-        ("PreToolUse", "SendMessage") => before_send(v.get("tool_input")?, &panes)?,
+        ("PreToolUse", "SendMessage") => {
+            // the turn the message is sent in is known before it arrives,
+            // so an answer sent in it is matched to the question
+            report_turn(&v, &entries, false);
+            before_send(v.get("tool_input")?, &panes)?
+        }
         ("PostToolUse", "ListAgents") => {
             let me = v.str_at("session_id").and_then(|s| entries.iter().find(|e| !e.ours && e.session_id.as_deref() == Some(s)));
             obj([("hookEventName", Value::from("PostToolUse")), ("additionalContext", Value::from(pane_context(&entries, &panes, me)))])
@@ -40,34 +50,64 @@ pub fn answer(input: &str) -> Option<String> {
     Some(obj([("hookSpecificOutput", out)]).to_json())
 }
 
+/// Tell the message process of this session's turn: under way (before a
+/// send) or ended (`Stop`, with the turn's last text).  The messages the
+/// turn took up are read from its transcript there.
+fn report_turn(v: &Value, entries: &[Entry], end: bool) {
+    let Some(session) = v.str_at("session_id") else { return };
+    let Some(me) = entries.iter().find(|e| !e.ours && e.session_id.as_deref() == Some(session)) else { return };
+    let transcript = v.str_at("transcript_path").filter(|p| crate::hook_report::is_transcript(p));
+    let mode = v.str_at("permission_mode").map(|m| if m == "bypassPermissions" { Mode::Bypass } else { Mode::Prompting });
+    let t = crate::hook_report::Turn {
+        pid: me.pid,
+        session,
+        end,
+        ids: Vec::new(),
+        transcript,
+        text: v.str_at("last_assistant_message").filter(|_| end),
+        mode,
+    };
+    crate::hook_report::turn(&t);
+}
+
 fn before_send(input: &Value, panes: &[Pane]) -> Option<Value> {
     let to = input.str_at("to")?;
-    if to.starts_with("uds:") {
-        return None;
+    if let Some(path) = to.strip_prefix("uds:") {
+        // a pane's session written to at its own inbox would get the
+        // message around the record, and its answer would go nowhere
+        let p = panes.iter().find(|p| p.has_inbox() && p.socket == path && p.address.is_some())?;
+        return Some(to_pane(input, p, None));
     }
     let targets: Vec<Target> = panes.iter().map(Pane::target).collect();
     match resolve::resolve(to, &targets) {
-        Ok(hit) if !panes[hit.index].has_inbox() => Some(obj([
-            ("hookEventName", Value::from("PreToolUse")),
-            ("permissionDecision", Value::from("deny")),
-            ("permissionDecisionReason", Value::from(panes[hit.index].no_inbox_text())),
-        ])),
-        Ok(hit) => {
-            let mut rewritten = input.clone();
-            rewritten.set("to", Value::from(format!("uds:{}", panes[hit.index].send_to())));
-            let mut out = obj([("hookEventName", Value::from("PreToolUse")), ("updatedInput", rewritten)]);
-            if let Some(note) = hit.note {
-                out.set("additionalContext", Value::from(format!("{note}.")));
-            }
-            Some(out)
-        }
+        Ok(hit) if !panes[hit.index].has_inbox() => Some(deny(panes[hit.index].no_inbox_text())),
+        Ok(hit) => Some(to_pane(input, &panes[hit.index], hit.note)),
         Err(miss) if miss.unknown && !resolve::is_pane_form(to) => None,
-        Err(miss) => Some(obj([
-            ("hookEventName", Value::from("PreToolUse")),
-            ("permissionDecision", Value::from("deny")),
-            ("permissionDecisionReason", Value::from(miss.text)),
-        ])),
+        Err(miss) => Some(deny(miss.text)),
     }
+}
+
+/// The call sent on to pane `p`, or refused while nobody takes
+/// connections at its address: Claude Code writes the socket itself,
+/// and nothing would keep the message for the pane.
+fn to_pane(input: &Value, p: &Pane, note: Option<String>) -> Value {
+    if p.address.is_some() && !p.served_now() {
+        return deny(format!(
+            "{}'s marspot is restarting its message process, so nothing was sent. Send it again in a few seconds",
+            p.target().full_name()
+        ));
+    }
+    let mut rewritten = input.clone();
+    rewritten.set("to", Value::from(format!("uds:{}", p.send_to())));
+    let mut out = obj([("hookEventName", Value::from("PreToolUse")), ("updatedInput", rewritten)]);
+    if let Some(note) = note {
+        out.set("additionalContext", Value::from(format!("{note}.")));
+    }
+    out
+}
+
+fn deny(reason: String) -> Value {
+    obj([("hookEventName", Value::from("PreToolUse")), ("permissionDecision", Value::from("deny")), ("permissionDecisionReason", Value::from(reason))])
 }
 
 /// The panes, one per row: the name to send to, the agent, whether it
@@ -152,11 +192,12 @@ mod tests {
         assert_eq!(refusal(send("kimi:gds#2000", &panes)).unwrap(), "gds#2000 runs claude, not kimi");
     }
 
-    /// A pane whose address the message process serves is sent to at
-    /// that address, which outlives the session in it; one it does not
-    /// serve is sent to at the session's own inbox.
+    /// A pane with an address is sent to at that address, which
+    /// outlives the session in it; while nobody takes connections there
+    /// the call is refused, never sent around it to the session's inbox.
+    /// A pane's session named by its inbox is sent to at its address.
     #[test]
-    fn a_served_pane_address_is_where_a_name_goes() {
+    fn a_pane_address_is_where_a_name_goes() {
         let dir = std::path::PathBuf::from(format!("/tmp/mph-{}", crate::rand::hex(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let served = dir.join("mp-abcdef-2000.sock");
@@ -165,7 +206,11 @@ mod tests {
         let at = |p: Pane, a: &std::path::Path| Pane { address: Some(a.to_str().unwrap().into()), ..p };
         let panes = vec![at(pane("gds", 2000, "claude", "gds", 1), &served), at(pane("spg", 1024, "claude", "spg", 2), &unserved)];
         assert_eq!(address(send("gds", &panes)), Some(format!("uds:{}", served.display())));
-        assert_eq!(address(send("spg", &panes)).as_deref(), Some("uds:/tmp/cc-socks/2.sock"));
+        assert_eq!(address(send("uds:/tmp/cc-socks/1.sock", &panes)), Some(format!("uds:{}", served.display())));
+        let why = refusal(send("spg", &panes)).unwrap();
+        assert_eq!(why, "spg#1024's marspot is restarting its message process, so nothing was sent. Send it again in a few seconds");
+        assert!(refusal(send("uds:/tmp/cc-socks/2.sock", &panes)).is_some());
+        assert!(send("uds:/tmp/cc-socks/9.sock", &panes).is_none(), "a session in no pane is left alone");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

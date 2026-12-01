@@ -41,8 +41,9 @@ use crate::registry::{self, Entry};
 use crate::resolve::Target;
 
 pub use crate::pane_address::{address_for, is_address};
+pub use crate::pane_served::{at_address, mail_dir, served};
 
-const PREFIX: &str = ".marspot-panes-";
+pub(crate) const PREFIX: &str = ".marspot-panes-";
 /// The table's key for panes whose agent has no inbox.
 const NO_INBOX: &str = "noInbox";
 
@@ -85,15 +86,20 @@ impl Pane {
         !self.socket.is_empty()
     }
 
-    /// Where a message for this pane goes: its address while the
-    /// message process serves it, the session's inbox otherwise.  A
-    /// killed message process leaves its socket file behind, so serving
-    /// is judged by a connection being taken, not by the file.
+    /// Where a message for this pane goes: its address when it has one,
+    /// the session's inbox otherwise.  Never the inbox of a pane with an
+    /// address: what goes around the message process is in no record,
+    /// and its answer is owed to nobody.  An address nobody answers on
+    /// is the sender's to deal with (`mail::drop_off`).
     pub fn send_to(&self) -> &str {
-        match &self.address {
-            Some(a) if marspot_term::uds_path::connect(a).is_ok() => a,
-            _ => &self.socket,
-        }
+        self.address.as_deref().unwrap_or(&self.socket)
+    }
+
+    /// Whether the message process takes connections at this pane's
+    /// address now.  A killed one leaves its socket file behind, so this
+    /// is judged by a connection being taken, not by the file.
+    pub fn served_now(&self) -> bool {
+        self.address.as_deref().is_some_and(|a| marspot_term::uds_path::connect(a).is_ok())
     }
 
     /// Whether `path` reaches this pane: its session's inbox or its address.
@@ -180,7 +186,7 @@ impl Table {
         v.to_json()
     }
 
-    fn parse(text: &str) -> Option<Table> {
+    pub(crate) fn parse(text: &str) -> Option<Table> {
         let v = json::parse(text).ok()?;
         let read = |key: &str, with_socket: bool| -> Vec<Pane> {
             v.get(key)
@@ -212,7 +218,7 @@ impl Table {
         })
     }
 
-    fn writer_alive(&self) -> bool {
+    pub(crate) fn writer_alive(&self) -> bool {
         proc::lstart(self.pid).as_deref() == Some(self.proc_start.as_str())
     }
 }
@@ -419,22 +425,24 @@ mod tests {
         let p = &v.get("panes").unwrap().arr()[0];
         assert_eq!((p.str_at("name"), p.str_at("socket")), (Some("q"), Some("/tmp/cc-socks/7.sock")));
         assert!(coded.is_at(&a) && coded.is_at("/tmp/cc-socks/7.sock") && !coded.is_at("/tmp/cc-socks/8.sock"));
-        assert_eq!(coded.send_to(), "/tmp/cc-socks/7.sock", "an address nobody serves is not sent to");
+        assert_eq!(coded.send_to(), a, "an address is sent to whether served or not");
+        assert!(!coded.served_now());
     }
 
     /// The socket file a killed message process left behind is not an
-    /// address anybody serves.
+    /// address anybody serves, and it is still where the message goes.
     #[test]
-    fn a_stale_address_file_is_not_sent_to() {
+    fn a_stale_address_file_is_not_served() {
         let dir = PathBuf::from(format!("/tmp/mpa-{}", crate::rand::hex(6)));
         fs::create_dir_all(&dir).unwrap();
         let addr = address_for(&dir, "/o", 12);
         let listener = std::os::unix::net::UnixListener::bind(&addr).unwrap();
         let p = Pane { code: Some(12), address: Some(addr.to_str().unwrap().into()), ..pane("q", 7) };
-        assert_eq!(p.send_to(), addr.to_str().unwrap(), "served: sent to the address");
+        assert!(p.served_now());
         drop(listener);
         assert!(addr.exists(), "the file stays, as after a kill");
-        assert_eq!(p.send_to(), "/tmp/cc-socks/7.sock");
+        assert!(!p.served_now());
+        assert_eq!(p.send_to(), addr.to_str().unwrap(), "never the session's own inbox");
         fs::remove_dir_all(&dir).unwrap();
     }
 

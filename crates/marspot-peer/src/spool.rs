@@ -4,8 +4,9 @@
 //! outside, so what arrives at its inbox is kept here until the
 //! session's own hook asks for it at a turn boundary (`gemini_hook`,
 //! `kimi_hook`).  One file per
-//! session, one JSON object per line: `{"text": …}`, the text being
-//! what the session is to be shown.
+//! session, one JSON object per line: `{"text": …[, "id": …]}`, the
+//! text being what the session is to be shown and the id the message's
+//! in marspot's record, which the hook reports once it took it.
 //!
 //! marspot appends and the hook takes, from different processes.  Both
 //! hold an exclusive lock on the file while they work, and both check,
@@ -39,6 +40,11 @@ pub fn path_for(dir: &Path, session: &str) -> PathBuf {
 /// Add `text` to the file at `path`, creating it.  False, and nothing
 /// written, when `cap` messages already wait there.
 pub fn append(path: &Path, text: &str, cap: usize) -> io::Result<bool> {
+    append_with_id(path, text, None, cap)
+}
+
+/// [`append`], with the message's id.
+pub fn append_with_id(path: &Path, text: &str, id: Option<&str>, cap: usize) -> io::Result<bool> {
     loop {
         let mut f = OpenOptions::new().read(true).append(true).create(true).mode(0o600).open(path)?;
         lock(&f)?;
@@ -50,7 +56,11 @@ pub fn append(path: &Path, text: &str, cap: usize) -> io::Result<bool> {
         if held.lines().count() >= cap {
             return Ok(false);
         }
-        let mut line = obj([("text", Value::from(text))]).to_json();
+        let mut v = obj([("text", Value::from(text))]);
+        if let Some(id) = id {
+            v.set("id", Value::from(id));
+        }
+        let mut line = v.to_json();
         line.push('\n');
         f.write_all(line.as_bytes())?;
         return Ok(true);
@@ -62,6 +72,11 @@ pub fn append(path: &Path, text: &str, cap: usize) -> io::Result<bool> {
 /// on any failure: a file that could not be removed is not handed
 /// over, since it would be handed over again at every later turn.
 pub fn take(path: &Path) -> Vec<String> {
+    take_with_ids(path).into_iter().map(|(t, _)| t).collect()
+}
+
+/// [`take`], each text with the id it was kept under.
+pub fn take_with_ids(path: &Path) -> Vec<(String, Option<String>)> {
     let Ok(mut f) = File::open(path) else { return Vec::new() };
     if lock(&f).is_err() || !names(path, &f) {
         return Vec::new();
@@ -70,7 +85,12 @@ pub fn take(path: &Path) -> Vec<String> {
     if f.read_to_string(&mut held).is_err() || fs::remove_file(path).is_err() {
         return Vec::new();
     }
-    held.lines().filter_map(|l| json::parse(l).ok()?.str_at("text").map(str::to_string)).collect()
+    held.lines()
+        .filter_map(|l| {
+            let v = json::parse(l).ok()?;
+            Some((v.str_at("text")?.to_string(), v.str_at("id").map(str::to_string)))
+        })
+        .collect()
 }
 
 /// An exclusive lock for as long as `f` stays open.
@@ -117,6 +137,8 @@ mod tests {
         assert_eq!(take(&p), vec!["first\nwith a second line and \"quotes\"".to_string(), "second".to_string()]);
         assert!(!p.exists());
         assert!(take(&p).is_empty());
+        assert!(append_with_id(&p, "third", Some("m-3"), MAX_PENDING).unwrap());
+        assert_eq!(take_with_ids(&p), vec![("third".to_string(), Some("m-3".to_string()))]);
         fs::remove_dir_all(&d).unwrap();
     }
 

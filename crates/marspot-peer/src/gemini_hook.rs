@@ -13,6 +13,10 @@
 //!
 //! With nothing waiting, and on any problem, it prints nothing: Gemini
 //! then carries on exactly as if the hook were not there.
+//!
+//! It also tells marspot's message process of the session's turns
+//! (`hook_report`): which messages a turn took up, and after the turn
+//! (`AfterAgent`) that it ended, with its text.
 
 use std::path::PathBuf;
 
@@ -23,7 +27,10 @@ use crate::spool;
 
 /// The events whose output may carry context for the model, and which
 /// marspot registers this hook for.
-pub const EVENTS: &[&str] = &["BeforeAgent", "AfterTool"];
+pub const EVENTS: &[&str] = &["BeforeAgent", "AfterTool", "AfterAgent"];
+
+/// What Gemini gives as the answer of a turn that said nothing.
+const NO_TEXT: &str = "[no response text]";
 
 /// The hook's answer to one event, as the JSON Gemini reads on stdout;
 /// None to print nothing.
@@ -31,8 +38,23 @@ pub fn answer(input: &str) -> Option<String> {
     let v = json::parse(input).ok()?;
     let event = v.str_at("hook_event_name").filter(|e| EVENTS.contains(e))?;
     let session = v.str_at("session_id").filter(|s| spool::is_session_name(s))?;
-    let path = spool_of(&peers::live_entries(), session)?;
-    output(event, &spool::take(&path))
+    let entries = peers::live_entries();
+    let me = entries.iter().find(|e| e.ours && e.agent == Some(Agent::Gemini) && e.session_id.as_deref() == Some(session))?;
+    let report = |end: bool, ids: Vec<String>, text: Option<&str>| {
+        let t = crate::hook_report::Turn { pid: me.pid, session, end, ids, transcript: None, text, mode: me.class };
+        crate::hook_report::turn(&t);
+    };
+    if event == "AfterAgent" {
+        report(true, Vec::new(), v.str_at("prompt_response").filter(|t| t.trim() != NO_TEXT));
+        return None;
+    }
+    let path = spool_of(&entries, session)?;
+    let taken = spool::take_with_ids(&path);
+    let ids: Vec<String> = taken.iter().filter_map(|(_, id)| id.clone()).collect();
+    if !ids.is_empty() {
+        report(false, ids, None);
+    }
+    output(event, &taken.into_iter().map(|(t, _)| t).collect::<Vec<_>>())
 }
 
 /// The mail file of the Gemini session `session`, from the record
@@ -102,7 +124,7 @@ mod tests {
             "",
             "not json",
             r#"{"hook_event_name":"BeforeAgent"}"#,
-            r#"{"hook_event_name":"AfterAgent","session_id":"s1"}"#,
+            r#"{"hook_event_name":"AfterModel","session_id":"s1"}"#,
             r#"{"hook_event_name":"BeforeAgent","session_id":"../../etc/passwd"}"#,
         ] {
             assert_eq!(answer(input), None, "{input:?}");

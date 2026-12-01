@@ -124,8 +124,12 @@ pub(super) struct Binding {
     /// Idle subscriptions: (reply address, subscription msg_id).
     pub(super) subs: Vec<(String, String)>,
     pub(super) last_delivered: Option<Instant>,
-    /// Askers owed the answer of the turn their message started.
-    pub(super) replies: super::reply::Replies,
+    /// What its turns said, until each ends.
+    pub(super) turns: super::codex_turns::CodexTurns,
+    /// What the thread did while nobody listened was read back.
+    pub(super) reconciled: bool,
+    /// Message ids handed over lately, so one passed twice goes once.
+    pub(super) seen: super::seen::Seen,
 }
 
 pub(crate) struct Worker {
@@ -177,6 +181,8 @@ pub(crate) struct Worker {
     pub(super) moves: super::moving::Moves,
     pub(super) madcawl: crate::platform::madcawl_host::Host,
     pub(super) mail: super::mail_side::MailSide,
+    /// The message process last read back against (`codex_mail`).
+    pub(super) mail_gen: u64,
 }
 
 impl Worker {
@@ -213,6 +219,7 @@ impl Worker {
             moves: Default::default(),
             madcawl: Default::default(),
             mail: Default::default(),
+            mail_gen: 0,
         }
     }
 
@@ -309,6 +316,7 @@ impl Worker {
                 Event::Stop => break,
             }
             self.take_ends();
+            self.reconcile_codex();
             // a steady stream of events never lets the wait time out
             self.timers_due();
             self.publish();
@@ -356,27 +364,7 @@ impl Worker {
                     self.fire(sid, IdleState::Idle);
                 }
             }
-            "turn/started" | "turn/completed" => {
-                let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
-                let turn = params.and_then(|p| p.at(&["turn", "id"])).and_then(Value::str).map(str::to_string);
-                let b = self.bindings.get_mut(&sid).expect("found above");
-                let mut owed = Vec::new();
-                if method == "turn/completed" {
-                    b.replies.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now());
-                    if let Some(t) = &turn {
-                        owed = b.replies.completed(t, super::reply_route::reaches);
-                    }
-                }
-                b.active_turn = if method == "turn/started" { turn } else { None };
-                self.relay_owed(sid, owed);
-            }
-            "item/completed" => {
-                let Some(sid) = thread.and_then(|t| self.find(home, &t)) else { return };
-                let (Some(turn), Some(item)) = (params.and_then(|p| p.str_at("turnId")), params.and_then(|p| p.get("item"))) else {
-                    return;
-                };
-                self.bindings.get_mut(&sid).expect("found above").replies.item(turn, item);
-            }
+            "turn/started" | "turn/completed" | "item/completed" => self.codex_turn_note(home, method, params, thread),
             _ => {}
         }
     }
@@ -395,12 +383,23 @@ impl Worker {
             return self.deliver_gemini(key, &frame, peer_pid);
         };
         let sid = *sid;
+        if b.seen.again(frame.msg_id.as_deref()) {
+            lx_info!("peerbus.deliver.again", "a message handed over already came again; not handing it over twice", sid = sid);
+            // the report of the first may be what got lost
+            let inbox = b.inbox.path.to_string_lossy().into_owned();
+            if let Some(id) = frame.msg_id.as_deref() {
+                self.report_handed(sid, id, &inbox);
+            }
+            return;
+        }
         let address = format!("uds:{}", b.inbox.path.display());
         let relay = b.inbox.relay.clone();
-        let admitted = deliver::admit(&frame, b.class, pair, &mut b.rate, Instant::now());
+        let notice = super::codex_mail::is_notice(&frame);
+        let admitted = deliver::admit(&frame, b.class, pair || notice, &mut b.rate, Instant::now());
         let a = match admitted {
             Ok(a) => a,
             Err(why) => {
+                b.seen.forget(frame.msg_id.as_deref());
                 lx_info!("peerbus.refused", &why.reason(), sid = sid, peer_pid = peer_pid.unwrap_or(0));
                 if let Some(to) = &reply_to {
                     deliver::send_receipt(&relay, to, &address, why.receipt(), frame.msg_id.as_deref(), &why.reason());
@@ -411,8 +410,7 @@ impl Worker {
         let (home, thread) = (b.home.clone(), b.thread.clone());
         let steer_turn = b.active_turn.clone().filter(|_| frame.priority == Priority::Now && b.subscribed);
         let id = frame.msg_id.clone().unwrap_or_else(marspot_peer::rand::uuid_v4);
-        let asker = reply_to.clone().and_then(|to| super::reply_route::asker(&frame, to));
-        let text = deliver::question_text(a.text, asker.as_ref().and_then(|a| a.pane.as_deref()));
+        let text = deliver::question_text(a.text, super::codex_mail::answer_pane(&frame).as_deref());
         let (result, via) = self.hand_over(&home, &thread, text, steer_turn.clone(), id.clone());
         match &result {
             Ok(_) => {
@@ -420,17 +418,22 @@ impl Worker {
                 crate::plugins::helpers::input_seen(sid);
                 if let Some(b) = self.bindings.get_mut(&sid) {
                     b.last_delivered = Some(Instant::now());
-                    // the answer can only be followed on a subscribed thread
-                    match (asker, steer_turn) {
-                        (Some(asker), Some(turn)) if via == "turn/steer" => b.replies.steered(&turn, asker),
-                        (Some(asker), _) if b.subscribed => b.replies.queued(id, asker),
-                        _ => {}
-                    }
+                }
+                let steered = steer_turn.filter(|_| via == "turn/steer");
+                if !self.report_handed(sid, &id, address.trim_start_matches("uds:")) {
+                    self.owe_outside_record(sid, &frame, &id, steered.clone());
+                }
+                if let Some(turn) = steered {
+                    self.codex_turn_started(sid, &turn, std::slice::from_ref(&id));
                 }
             }
             Err(e) => {
+                if let Some(b) = self.bindings.get_mut(&sid) {
+                    b.seen.forget(frame.msg_id.as_deref());
+                }
                 let reason = format!("codex did not accept it: {e}");
                 lx_warn!("peerbus.deliver_failed", &reason, sid = sid, via = via);
+                self.codex_hand_failed(sid, &id, &reason);
                 if let Some(to) = &reply_to {
                     deliver::send_receipt(&relay, to, &address, Receipt::Refused, frame.msg_id.as_deref(), &reason);
                 }

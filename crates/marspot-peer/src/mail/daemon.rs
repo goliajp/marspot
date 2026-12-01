@@ -20,8 +20,12 @@ use crate::json::Value;
 
 use super::book::Book;
 use super::control::{self, Request};
+use super::courier::{Courier, Job, Letter};
 use super::event::Ms;
-use super::step::{Input, Out};
+use super::letter;
+use super::machine::MARSPOT;
+use super::step::{Effect, Input, Out, Submit};
+use super::turns::Turns;
 
 /// What the shell did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +36,10 @@ pub enum Parent {
 
 pub enum Cmd {
     Req(Request, SyncSender<String>),
+    /// A message that arrived at a pane address: its id, or why not.
+    Submit(Submit, SyncSender<Result<String, String>>),
+    /// Something seen beside the control socket, answered to nobody.
+    Input(Input),
     Parent(Parent),
     /// Something beside the record may be due sooner: look again.
     Wake,
@@ -39,10 +47,11 @@ pub enum Cmd {
 
 /// What beside the record comes due at a time of its own: the clock
 /// sleeps until the earliest, and calls `tick` once it has passed.
-/// `tick` must not wait on a socket: the record's writer runs it.
+/// `tick` must not wait on a socket: the record's writer runs it, and
+/// takes what it returns.
 pub trait Clock: Send + Sync {
     fn next_due(&self) -> Option<Ms>;
-    fn tick(&self, now: Ms);
+    fn tick(&self, now: Ms) -> Vec<Input>;
 }
 
 /// Why serving ended.
@@ -73,6 +82,12 @@ pub struct Daemon {
     /// say hello before its exec is seen.
     hello_at: Option<Ms>,
     pub clock: Option<std::sync::Arc<dyn Clock>>,
+    /// Carries out the hand-overs; None in tests of the record alone.
+    pub courier: Option<std::sync::Arc<Courier>>,
+    /// The turns hooks report, when there is a directory to keep them.
+    pub turns: Option<Turns>,
+    /// Where hooks and the shell leave what they could not tell.
+    pub outbox: Option<std::path::PathBuf>,
 }
 
 pub fn now_ms() -> Ms {
@@ -81,17 +96,51 @@ pub fn now_ms() -> Ms {
 
 impl Daemon {
     pub fn new(book: Book, parent: i32, hello_wait: Ms) -> Daemon {
-        Daemon { book, parent, hello_wait, effects: 0, exe: super::run::exe_id(&std::env::current_exe().unwrap_or_default()).unwrap_or_default(), hello_until: None, hello_at: None, clock: None }
+        Daemon { book, parent, hello_wait, effects: 0, exe: super::run::exe_id(&std::env::current_exe().unwrap_or_default()).unwrap_or_default(), hello_until: None, hello_at: None, clock: None, courier: None, turns: None, outbox: None }
     }
 
     fn take(&mut self, input: Input) -> io::Result<Out> {
         let mut new_id = crate::rand::uuid_v4;
         let out = self.book.take(input, now_ms(), &mut new_id)?;
         self.effects += out.effects.len() as u64;
+        self.dispatch(&out.effects);
         Ok(out)
     }
 
+    /// Hand the step's effects to the courier.
+    fn dispatch(&self, effects: &[Effect]) {
+        let Some(c) = &self.courier else { return };
+        for e in effects {
+            let job = match e {
+                Effect::Deliver { id, pane, note } => {
+                    let Some(m) = self.book.mail.open.get(id) else { continue };
+                    let body = match self.book.log.read_body(m.accepted_at, id) {
+                        Ok(b) => b,
+                        Err(e) => {
+                            eprintln!("marspot-peer mail: the text of {id} cannot be read: {e}");
+                            continue;
+                        }
+                    };
+                    let letter = if m.from == MARSPOT {
+                        Letter::Notice(body)
+                    } else {
+                        Letter::Frame(letter::stamped(&body, id, note.as_deref()).unwrap_or(body))
+                    };
+                    Job::Deliver { id: id.clone(), to: pane.clone(), letter }
+                }
+                Effect::Lookup { id, pane, session } => {
+                    // a session that just changed has a transcript nobody reported yet
+                    let transcript = self.turns.as_ref().filter(|_| session.is_none()).and_then(|t| t.transcript(pane));
+                    Job::Lookup { id: id.clone(), pane: pane.clone(), transcript, fresh: session.is_some() }
+                }
+                Effect::Show { pane, text } => Job::Show { pane: pane.clone(), text: text.clone() },
+            };
+            c.push(job);
+        }
+    }
+
     pub fn serve(&mut self, rx: &Receiver<Cmd>) -> io::Result<End> {
+        self.read_outbox()?;
         self.take(Input::Recover)?;
         loop {
             let side = self.clock.as_ref().and_then(|c| c.next_due());
@@ -113,13 +162,20 @@ impl Daemon {
                         return Ok(end);
                     }
                 }
+                Ok(Cmd::Submit(s, reply)) => {
+                    let out = self.take(Input::Submit(s))?;
+                    let _ = reply.send(out.answer.unwrap_or_else(|| Err("not taken".into())));
+                }
+                Ok(Cmd::Input(input)) => drop(self.take(input)?),
                 Ok(Cmd::Parent(Parent::Exit)) | Err(RecvTimeoutError::Disconnected) => return Ok(End::ParentExited),
                 Ok(Cmd::Parent(Parent::Exec)) => self.exec_seen(),
                 Ok(Cmd::Wake) | Err(RecvTimeoutError::Timeout) => {}
             }
             let now = now_ms();
-            if let Some(c) = self.clock.as_ref().filter(|c| c.next_due().is_some_and(|t| t <= now)) {
-                c.tick(now);
+            if let Some(c) = self.clock.clone().filter(|c| c.next_due().is_some_and(|t| t <= now)) {
+                for input in c.tick(now) {
+                    self.take(input)?;
+                }
             }
             if self.hello_until.is_some_and(|t| t <= now) {
                 return Ok(End::NoHello);
@@ -141,7 +197,13 @@ impl Daemon {
         }
     }
 
-    fn hello(&mut self, pid: i32) -> String {
+    fn hello(&mut self, pid: i32) -> io::Result<String> {
+        // the shell is back: what it could not report meanwhile is in the outbox
+        self.read_outbox()?;
+        Ok(self.hello_answer(pid))
+    }
+
+    fn hello_answer(&mut self, pid: i32) -> String {
         if pid != self.parent {
             return control::err(&format!("this message process serves pid {}", self.parent));
         }
@@ -156,9 +218,25 @@ impl Daemon {
         ])
     }
 
-    fn request(&mut self, req: Request) -> io::Result<String> {
+    pub(super) fn request(&mut self, req: Request) -> io::Result<String> {
         Ok(match req {
-            Request::Hello { pid } => self.hello(pid),
+            Request::Hello { pid } => self.hello(pid)?,
+            Request::Outbox => {
+                self.read_outbox()?;
+                control::ok(vec![])
+            }
+            Request::Turn(r) => match self.turns.as_mut().map(|t| t.report(r)) {
+                Some(inputs) => {
+                    let mut ids = Vec::new();
+                    for input in inputs {
+                        let started = if let Input::TurnStarted { ids, .. } = &input { ids.clone() } else { Vec::new() };
+                        self.take(input)?;
+                        ids.extend(started);
+                    }
+                    control::ok(vec![("ids", Value::Arr(ids.into_iter().map(Value::from).collect()))])
+                }
+                None => control::err("no turns are kept here"),
+            },
             Request::Stop | Request::Handover => control::ok(vec![]),
             Request::Side(_) => control::err("not a request for the record"),
             Request::Status => control::ok(vec![
@@ -172,6 +250,9 @@ impl Daemon {
             ]),
             Request::Open => control::ok(vec![("open", Value::Arr(self.open_list()))]),
             Request::Step(input) => {
+                // a hand-over of a message the record never had: whoever
+                // reported it carries what the record would have
+                let unknown = matches!(&input, Input::HandOk { id, .. } if !self.book.mail.open.contains_key(id));
                 let out = self.take(input)?;
                 match out.answer {
                     Some(Ok(id)) => {
@@ -179,6 +260,7 @@ impl Daemon {
                         control::ok(vec![("id", id.into()), ("status", status.into())])
                     }
                     Some(Err(e)) => control::err(&e),
+                    None if unknown => control::ok(vec![("known", false.into())]),
                     None => control::ok(vec![]),
                 }
             }
@@ -197,6 +279,10 @@ impl Daemon {
                     ("to", m.to.as_str().into()),
                     ("phase", m.phase.name().into()),
                     ("attempt_open", m.attempt_open.into()),
+                    ("attempt_at", m.attempt_at.map_or(Value::Null, Value::from)),
+                    ("owes", (m.owes_reply() && m.answer.is_none()).into()),
+                    ("session", m.session.as_deref().map_or(Value::Null, Value::from)),
+                    ("turn", m.turn.as_deref().map_or(Value::Null, Value::from)),
                     ("status", mail.status(&m.id).unwrap_or_default().into()),
                 ])
             })

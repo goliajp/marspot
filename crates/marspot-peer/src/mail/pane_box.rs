@@ -1,65 +1,38 @@
-//! One pane address the message process listens on (`post`): what
-//! arrives is handed to the session the pane runs right then, and a
-//! message waits while the pane has none.
-//!
-//! One thread at a time hands a pane's messages over, oldest first, and
-//! holds no lock while it writes; the message process's clock refuses
-//! what waited too long (`next_due`, `expire_due`).
+//! One pane address the message process listens on (`post`): a message
+//! that arrives goes into the record (`submit`), which hands it to the
+//! session the pane runs when it can, and keeps it while it cannot.
+//! Any other frame is for the session there now, or nobody.
 
-use std::collections::VecDeque;
 use std::os::unix::net::UnixListener;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use crate::bounce;
+use crate::envelope;
+use crate::external;
 use crate::frame::{self, Inbound};
 use crate::panes::Pane;
 
-use super::budget::Budget;
-use super::daemon::now_ms;
-use super::event::Ms;
+use super::event::valid_id;
+use super::letter;
+use super::step::Submit;
 
-/// Messages that wait for a pane's next session.
-pub const MAX_HELD: usize = 64;
-/// Bytes that wait for one pane.
-pub const MAX_HELD_BYTES: usize = 8 << 20;
 const MAX_CONNS: usize = 8;
 const IO_TIMEOUT: Duration = Duration::from_secs(30);
 
-const NO_ROOM: &str = "the pane has no session to take it and no room for more messages; nothing was delivered";
-pub const WAITED: &str = "the pane had no session to take it for too long; nothing was delivered";
-
-pub type Wake = Arc<dyn Fn() + Send + Sync>;
+/// Puts a message into the record: its id, or why it was refused.
+pub type Submitter = Arc<dyn Fn(Submit) -> Result<String, String> + Send + Sync>;
 
 pub struct PaneBox {
     pub path: String,
     closing: AtomicBool,
-    held: Mutex<Held>,
-    budget: Arc<Budget>,
-    hold_for: Ms,
-    /// Tells the clock a wait may have started.
-    wake: Wake,
-}
-
-#[derive(Default)]
-struct Held {
-    q: VecDeque<(u64, Ms, String)>,
-    bytes: usize,
-    next_seq: u64,
-    /// A thread is handing messages over; others leave them to it.
-    flushing: bool,
-    /// Something changed while it was: it looks again.
-    again: bool,
+    submit: Submitter,
 }
 
 impl PaneBox {
-    pub fn new(path: String, budget: Arc<Budget>, hold_for: Ms, wake: Wake) -> PaneBox {
-        PaneBox { path, closing: AtomicBool::new(false), held: Mutex::new(Held::default()), budget, hold_for, wake }
-    }
-
-    fn lock(&self) -> MutexGuard<'_, Held> {
-        self.held.lock().unwrap()
+    pub fn new(path: String, submit: Submitter) -> PaneBox {
+        PaneBox { path, closing: AtomicBool::new(false), submit }
     }
 
     pub fn accept(self: Arc<Self>, listener: UnixListener) {
@@ -90,15 +63,14 @@ impl PaneBox {
         }
     }
 
-    /// One frame for this pane.  A message waits when no session takes
-    /// it; any other frame is for the session there now, or nobody.
     fn arrive(&self, line: &str) {
         let live = super::post::live_panes();
         match frame::parse_line(line) {
             Ok(Inbound::User(f)) => {
                 let line = f.from.as_deref().and_then(|from| super::post::from_pane(line, from, &live)).unwrap_or_else(|| format!("{line}\n"));
-                if self.hold(line) {
-                    self.flush();
+                let Some(s) = submission(&line, &format!("uds:{}", self.path)) else { return };
+                if let Err(why) = (self.submit)(s) {
+                    self.refuse(&line, &why);
                 }
             }
             Ok(Inbound::Control { .. }) => {
@@ -111,112 +83,11 @@ impl PaneBox {
         }
     }
 
-    /// Queue `line`, or refuse it when it does not fit.
-    fn hold(&self, line: String) -> bool {
-        let fits = {
-            let mut h = self.lock();
-            let fits = h.q.len() < MAX_HELD && h.bytes + line.len() <= MAX_HELD_BYTES && self.budget.take(line.len());
-            if fits {
-                let seq = h.next_seq;
-                h.next_seq += 1;
-                h.bytes += line.len();
-                h.q.push_back((seq, now_ms(), line.clone()));
-            }
-            fits
-        };
-        if !fits {
-            self.refuse(&line, NO_ROOM);
-        }
-        fits
-    }
-
-    /// Hand over what waits, oldest first, until the pane has no session
-    /// that takes one; then refuse what waited too long.
-    pub fn flush(&self) {
-        {
-            let mut h = self.lock();
-            if h.flushing {
-                h.again = true;
-                return;
-            }
-            h.flushing = true;
-            h.again = false;
-        }
-        let mut live = super::post::live_panes();
-        loop {
-            let front = self.lock().q.front().map(|(seq, _, l)| (*seq, l.clone()));
-            let handed = front.as_ref().is_some_and(|(_, l)| self.hand(l, &live).is_ok());
-            let mut h = self.lock();
-            if let Some((seq, _)) = front.filter(|_| handed) {
-                if let Some((_, _, l)) = h.q.pop_front_if(|f| f.0 == seq) {
-                    h.bytes -= l.len();
-                    self.budget.give(l.len());
-                }
-                continue;
-            }
-            if std::mem::take(&mut h.again) {
-                drop(h);
-                live = super::post::live_panes();
-                continue;
-            }
-            h.flushing = false;
-            let expired = self.expire(&mut h, now_ms());
-            let waiting = !h.q.is_empty();
-            drop(h);
-            expired.iter().for_each(|l| self.refuse(l, WAITED));
-            if waiting {
-                (self.wake)();
-            }
-            return;
-        }
-    }
-
-    /// When the oldest message has waited long enough; None while
-    /// nothing waits, or while a thread hands messages over (it looks
-    /// when it is done).
-    pub fn next_due(&self) -> Option<Ms> {
-        let h = self.lock();
-        h.q.front().filter(|_| !h.flushing).map(|(_, at, _)| at + self.hold_for)
-    }
-
-    /// Take out what waited too long by `now`, for refusing.
-    pub fn expire_due(&self, now: Ms) -> Vec<String> {
-        let mut h = self.lock();
-        if h.flushing {
-            return Vec::new();
-        }
-        self.expire(&mut h, now)
-    }
-
-    fn expire(&self, h: &mut Held, now: Ms) -> Vec<String> {
-        let mut out = Vec::new();
-        while h.q.front().is_some_and(|(_, at, _)| now - at >= self.hold_for) {
-            let (_, _, l) = h.q.pop_front().expect("checked above");
-            h.bytes -= l.len();
-            self.budget.give(l.len());
-            out.push(l);
-        }
-        out
-    }
-
-    pub fn held(&self) -> usize {
-        self.lock().q.len()
-    }
-
-    /// Stop listening; what waits is refused with `why`.
-    pub fn close(&self, why: &str) {
+    /// Stop listening.
+    pub fn close(&self) {
         self.closing.store(true, Ordering::SeqCst);
         let _ = marspot_term::uds_path::connect(&self.path);
         let _ = std::fs::remove_file(&self.path);
-        let held = {
-            let mut h = self.lock();
-            h.bytes = 0;
-            std::mem::take(&mut h.q)
-        };
-        for (_, _, line) in held {
-            self.budget.give(line.len());
-            self.refuse(&line, why);
-        }
     }
 
     fn hand(&self, line: &str, live: &[Pane]) -> Result<(), String> {
@@ -224,9 +95,52 @@ impl PaneBox {
         crate::inbox::write(&p.socket, line)
     }
 
-    pub fn refuse(&self, line: &str, why: &str) {
+    fn refuse(&self, line: &str, why: &str) {
         if let Some((to, receipt)) = crate::relay::refusal(line, &format!("uds:{}", self.path), why) {
             let _ = crate::inbox::write(&to, &receipt);
         }
+    }
+}
+
+/// The record's view of message frame `line` for the pane at `to`: who
+/// sent it (its pane's address, `external:NAME` for a sender outside
+/// every session, else its own reply address), its id, what it says it
+/// answers, and the frame itself as its text.
+pub fn submission(line: &str, to: &str) -> Option<Submit> {
+    let Ok(Inbound::User(f)) = frame::parse_line(line.trim_end()) else { return None };
+    let env = envelope::parse(&f.content);
+    let name = env.as_ref().and_then(|e| e.from_name.clone());
+    let from = match (&name, &f.from) {
+        (Some(n), _) if external::starts_external(n) => format!("external:{}", &n["external:".len()..]),
+        (_, Some(a)) => a.clone(),
+        _ => "external:unknown".to_string(),
+    };
+    let (in_reply_to, expect_reply) = env.as_ref().map_or((None, true), |e| letter::marks(&e.body));
+    let id = f.msg_id.clone().filter(|i| valid_id(i)).unwrap_or_else(crate::rand::uuid_v4);
+    let body = letter::stamped(line, &id, None)?;
+    Some(Submit { id, from, to: to.to_string(), body, in_reply_to, expect_reply, name, refuse: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::envelope::{Header, Mode};
+    use crate::frame::Priority;
+
+    fn line(name: &str, body: &str, id: &str) -> String {
+        let h = Header { from: "uds:/tmp/cc-socks/mp-abcdef-11.sock".into(), from_name: Some(name.into()), from_mode: Some(Mode::Bypass) };
+        frame::user_line(&envelope::encode(&h, body), "uds:/tmp/cc-socks/mp-abcdef-11.sock", Priority::Next, id)
+    }
+
+    #[test]
+    fn a_message_becomes_a_submission_from_its_pane() {
+        let s = submission(&line("asker#11", "marspot-in-reply-to: q-9\nyes", "m-1"), "uds:/tmp/cc-socks/mp-abcdef-22.sock").unwrap();
+        assert_eq!((s.id.as_str(), s.from.as_str(), s.in_reply_to.as_deref(), s.expect_reply), ("m-1", "uds:/tmp/cc-socks/mp-abcdef-11.sock", Some("q-9"), true));
+        assert_eq!(s.name.as_deref(), Some("asker#11"));
+        let outside = submission(&line("external:cron", "report", "m-2"), "uds:/x.sock").unwrap();
+        assert_eq!(outside.from, "external:cron", "an outside sender is owed nothing");
+        let fresh = submission(&line("a", "hi", "../bad"), "uds:/x.sock").unwrap();
+        assert!(valid_id(&fresh.id) && fresh.body.contains(&fresh.id), "a usable id is given and carried");
+        assert!(submission(r#"{"type":"control","action":"x"}"#, "uds:/x.sock").is_none());
     }
 }

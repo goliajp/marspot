@@ -114,57 +114,6 @@ fn a_sender_in_no_pane_is_left_as_it_wrote() {
     assert_eq!(sender_of(&next(&b_rx)), (o.clone(), o, "someone".to_string()));
 }
 
-/// A plain message of about `mb` megabytes from `from`.
-fn big(from: &Path, mb: usize, id: &str) -> String {
-    frame::user_line(&"x".repeat(mb << 20), &format!("uds:{}", from.display()), Priority::Next, id)
-}
-
-fn refused(rx: &std::sync::mpsc::Receiver<String>) -> (Option<String>, Option<String>) {
-    let r = next(rx);
-    (r.str_at("status_detail").map(str::to_string), r.str_at("orig_msg_id").map(str::to_string))
-}
-
-fn held(f: &Fixture) -> Vec<i64> {
-    f.ask(r#"{"op":"relays"}"#).get("panes").unwrap().arr().iter().filter_map(|p| p.get("held").and_then(Value::i64)).collect()
-}
-
-/// A message for a pane with no session is refused once it has waited
-/// the limit, with nothing else arriving or changing meanwhile.
-#[test]
-fn a_message_that_waits_too_long_for_a_pane_is_refused() {
-    let f = Fixture::with_env(10_000, &[("MARSPOT_TEST_MAIL_POST_HOLD_MS", "800")]);
-    table(&f, &[("empty", 33, None)]);
-    open_panes(&f, &[33]);
-    let sender = f.dir.join("sender.sock");
-    let replies = listen(&sender);
-    send(&panes::address_for(&f.dir, OWNER, 33), &message(&sender, "someone", "hello?", "w-1"));
-    assert!(eventually(|| held(&f) == [1]));
-    assert_eq!(refused(&replies), (Some("refused".into()), Some("w-1".into())));
-    assert_eq!(held(&f), [0]);
-}
-
-/// What waits is bounded in bytes, per pane and for the whole process;
-/// what does not fit is refused to its sender.
-#[test]
-fn what_waits_for_panes_is_bounded_in_bytes() {
-    let f = Fixture::with_env(10_000, &[("MARSPOT_TEST_MAIL_BUDGET_BYTES", &(11usize << 20).to_string())]);
-    table(&f, &[("a", 41, None), ("b", 42, None)]);
-    open_panes(&f, &[41, 42]);
-    let sender = f.dir.join("sender.sock");
-    let replies = listen(&sender);
-    let (a, b) = (panes::address_for(&f.dir, OWNER, 41), panes::address_for(&f.dir, OWNER, 42));
-    send(&a, &big(&sender, 3, "a-1"));
-    send(&a, &big(&sender, 3, "a-2"));
-    assert!(eventually(|| held(&f) == [2, 0]));
-    send(&a, &big(&sender, 3, "a-3"));
-    assert_eq!(refused(&replies), (Some("refused".into()), Some("a-3".into())), "past the pane's 8 MB");
-    send(&b, &big(&sender, 3, "b-1"));
-    assert!(eventually(|| held(&f) == [2, 1]));
-    send(&b, &big(&sender, 3, "b-2"));
-    assert_eq!(refused(&replies), (Some("refused".into()), Some("b-2".into())), "past the process's 11 MB");
-    assert_eq!(held(&f), [2, 1]);
-}
-
 /// A connection to a pane address over the cap gets a dropped receipt
 /// for each message, not a silent close.
 #[test]
@@ -181,4 +130,49 @@ fn a_connection_over_the_cap_at_a_pane_gets_receipts() {
     let r = next(&replies);
     assert_eq!((r.str_at("status"), r.str_at("drop_reason"), r.str_at("orig_msg_id")), (Some("dropped"), Some("queue-full"), Some("c-1")), "{r:?}");
     drop(idle);
+}
+
+/// `marspot-peer send --from` as a person's script runs it, in this
+/// fixture's home, the message process found through the test's dir.
+fn send_cli(f: &Fixture, to: &str, body: &str) -> std::process::Output {
+    let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_marspot-peer"));
+    cmd.args(["send", "--from", "tester", to, body]).env("HOME", f.dir.join("home")).env("MARSPOT_TEST_MAIL_DIR", f.dir.join("mail")).env_remove("CLAUDE_CONFIG_DIR");
+    for k in ["CODEX_THREAD_ID", "CLAUDECODE", "MARSPOT_STATE_DIR"] {
+        cmd.env_remove(k);
+    }
+    cmd.stdin(std::process::Stdio::null()).output().unwrap()
+}
+
+/// A pane address nobody takes connections on is never gone around:
+/// with the message process up but not listening there, the message
+/// goes into the record through its control socket; with it down, into
+/// the outbox the next one reads.  Either way it reaches the pane's
+/// session, once, and never the session's own inbox directly.
+#[test]
+fn a_message_for_an_unserved_pane_address_waits_for_its_record() {
+    let mut f = Fixture::new(10_000);
+    let (b, b_rx) = session(&mut f, "b1");
+    // in the table, and not listened for
+    table(&f, &[("answerer", 22, Some(&b))]);
+    assert!(std::os::unix::net::UnixStream::connect(panes::address_for(&f.dir, OWNER, 22)).is_err());
+
+    let out = send_cli(&f, "answerer", "while it does not listen");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let got = next(&b_rx);
+    assert!(got.at(&["message", "content"]).and_then(Value::str).unwrap().contains("while it does not listen"));
+    let id = got.str_at("msg_id").unwrap().to_string();
+    assert!(f.ask(r#"{"op":"open"}"#).to_json().contains(&id), "the record has it");
+
+    // the message process is gone: the sender is told it waits
+    f.mail.kill().unwrap();
+    let out = send_cli(&f, &format!("uds:{}", b.socket.display()), "while it is down");
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let said = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(said.contains("restarting its message process"), "{said}");
+    assert!(f.dir.join("mail/outbox.jsonl").exists());
+    assert!(b_rx.recv_timeout(std::time::Duration::from_millis(500)).is_err(), "not around the record");
+    f.restart_mail();
+    let late = next(&b_rx);
+    assert!(late.at(&["message", "content"]).and_then(Value::str).unwrap().contains("while it is down"));
+    assert!(b_rx.recv_timeout(std::time::Duration::from_millis(500)).is_err(), "once");
 }

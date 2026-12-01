@@ -1,20 +1,20 @@
 //! Pane addresses: the message process listens on each pane's address
-//! (`panes::address_for`) while the pane is open, and hands what
-//! arrives to the session the pane runs at that moment, looked up in
-//! the pane name table right then (`pane_box`).  A session that
-//! restarts, or a shell that replaces its image, leaves the address
-//! where it was.
+//! (`panes::address_for`) while the pane is open, and puts what arrives
+//! into the record (`pane_box`), which hands it to the session the pane
+//! runs when it can.  A session that restarts, or a shell that replaces
+//! its image, leaves the address where it was.
 //!
 //! A message from a session in a pane is re-addressed to come from that
-//! pane (`rewrite`), so its answer comes back to the pane too.  A
-//! message for a pane that has no session right now waits, up to
-//! `pane_box::MAX_HELD` messages and bytes per pane, the process's
-//! `Budget`, and [`HOLD_FOR`]; then it is refused to its sender.  The
-//! wait ends on the message process's clock (`daemon::Clock`), not on
-//! the next arrival.  The shell says which panes are open (`panes`);
-//! that, and the owner whose table to read, is kept in
-//! `<dir>/panes.state`, so a message process that takes over listens at
-//! once.
+//! pane (`rewrite`), so its answer comes back to the pane too.  The
+//! shell says which panes are open (`panes`); that, and the owner whose
+//! table to read, is kept in `<dir>/panes.state`, so a message process
+//! that takes over listens at once.
+//!
+//! What the record is told from here: a pane's session changed, a pane
+//! closed, and that the table changed so a waiting hand-over may get
+//! through now.  A pane counts as closed only once it has been missing
+//! for [`CLOSE_GRACE`]: a shell that has just started tells an empty
+//! list before it has seen its panes.
 
 use std::collections::HashMap;
 use std::io;
@@ -25,22 +25,25 @@ use std::sync::{Arc, Mutex};
 use crate::json::{self, Value, obj};
 use crate::panes::{self, Pane};
 
-use super::budget::{Budget, test_ms};
-use super::daemon::Clock;
+use super::daemon::{Clock, now_ms};
 use super::event::Ms;
-use super::pane_box::{PaneBox, WAITED, Wake};
+use super::pane_box::{PaneBox, Submitter};
+use super::step::Input;
 
-/// How long one waits.
-pub const HOLD_FOR: Ms = 30 * 60 * 1000;
 /// Panes listened for at once.
 pub const MAX_PANES: usize = 256;
+/// How long a pane is missing before its messages fail.
+pub const CLOSE_GRACE: Ms = 2 * 60 * 1000;
+
+/// Tells the record what was seen.
+pub type Inform = Arc<dyn Fn(Input) + Send + Sync>;
 
 pub struct Post {
     state_file: PathBuf,
     inner: Mutex<Inner>,
-    budget: Arc<Budget>,
-    hold_for: Ms,
-    wake: Wake,
+    submit: Submitter,
+    inform: Inform,
+    grace: Ms,
 }
 
 #[derive(Default)]
@@ -48,14 +51,17 @@ struct Inner {
     owner: Option<String>,
     open: Vec<u16>,
     boxes: HashMap<u16, Arc<PaneBox>>,
+    /// The session socket each pane last ran.
+    sockets: HashMap<u16, String>,
+    /// Panes gone missing: their address and since when.
+    missing: HashMap<u16, (String, Ms)>,
 }
 
 impl Post {
-    /// Listening for the panes `dir/panes.state` names, if any.  `wake`
-    /// tells the clock that a message started waiting.
-    pub fn load(dir: &std::path::Path, budget: Arc<Budget>, wake: Wake) -> Arc<Post> {
-        let hold_for = test_ms("MARSPOT_TEST_MAIL_POST_HOLD_MS", std::time::Duration::from_millis(HOLD_FOR as u64)).as_millis() as Ms;
-        let post = Arc::new(Post { state_file: dir.join("panes.state"), inner: Mutex::new(Inner::default()), budget, hold_for, wake });
+    /// Listening for the panes `dir/panes.state` names, if any.
+    pub fn load(dir: &std::path::Path, submit: Submitter, inform: Inform) -> Arc<Post> {
+        let grace = std::env::var("MARSPOT_TEST_MAIL_CLOSE_GRACE_MS").ok().and_then(|v| v.parse().ok()).unwrap_or(CLOSE_GRACE);
+        let post = Arc::new(Post { state_file: dir.join("panes.state"), inner: Mutex::new(Inner::default()), submit, inform, grace });
         let saved = std::fs::read_to_string(&post.state_file).ok().and_then(|t| json::parse(&t).ok());
         if let Some(v) = saved
             && let Some(owner) = v.str_at("owner")
@@ -67,23 +73,39 @@ impl Post {
     }
 
     /// The shell `owner` has these panes open: listen for each that has
-    /// an address in its table, stop for each that closed, and try what
-    /// waits again.
+    /// an address in its table, stop for each that closed, and tell the
+    /// record what changed.
     pub fn panes(self: &Arc<Self>, owner: &str, open: Vec<u16>) {
         let state = obj([("owner", owner.into()), ("open", Value::Arr(open.iter().map(|c| i64::from(*c).into()).collect()))]);
         let _ = std::fs::write(&self.state_file, state.to_json());
         let table = panes::table_of(owner).map(|t| t.panes).unwrap_or_default();
+        let now = now_ms();
+        let mut told = Vec::new();
         let mut inner = self.inner.lock().unwrap();
-        let mut closed: Vec<Arc<PaneBox>> = Vec::new();
+        let mut closed: Vec<(u16, Arc<PaneBox>)> = Vec::new();
         if inner.owner.as_deref() != Some(owner) {
-            closed.extend(inner.boxes.drain().map(|(_, b)| b));
+            closed.extend(inner.boxes.drain());
+            inner.sockets.clear();
         }
         inner.owner = Some(owner.to_string());
         let gone: Vec<u16> = inner.boxes.keys().filter(|c| !open.contains(c)).copied().collect();
-        closed.extend(gone.iter().filter_map(|c| inner.boxes.remove(c)));
+        closed.extend(gone.iter().filter_map(|c| inner.boxes.remove(c).map(|b| (*c, b))));
+        for (code, b) in &closed {
+            inner.missing.entry(*code).or_insert((format!("uds:{}", b.path), now));
+        }
         for p in &table {
             let (Some(code), Some(addr)) = (p.code, p.address.as_deref()) else { continue };
-            if !open.contains(&code) || inner.boxes.contains_key(&code) || inner.boxes.len() >= MAX_PANES || !panes::is_address(addr) {
+            if !open.contains(&code) || !panes::is_address(addr) {
+                continue;
+            }
+            inner.missing.remove(&code);
+            if p.has_inbox() {
+                let before = inner.sockets.insert(code, p.socket.clone());
+                if before.is_some_and(|s| s != p.socket) {
+                    told.push(Input::SessionChanged { pane: format!("uds:{addr}"), session: p.socket.clone() });
+                }
+            }
+            if inner.boxes.contains_key(&code) || inner.boxes.len() >= MAX_PANES {
                 continue;
             }
             match self.listen(addr) {
@@ -92,60 +114,45 @@ impl Post {
             }
         }
         inner.open = open;
-        let boxes: Vec<Arc<PaneBox>> = inner.boxes.values().cloned().collect();
         drop(inner);
-        closed.iter().for_each(|b| b.close("the pane has closed"));
-        boxes.iter().for_each(|b| b.flush());
+        closed.iter().for_each(|(_, b)| b.close());
+        told.push(Input::Kick);
+        told.into_iter().for_each(|i| (self.inform)(i));
     }
 
     fn listen(&self, addr: &str) -> io::Result<Arc<PaneBox>> {
         let _ = std::fs::remove_file(addr);
         let listener = marspot_term::uds_path::bind(addr)?;
         std::fs::set_permissions(addr, std::fs::Permissions::from_mode(0o600))?;
-        let b = Arc::new(PaneBox::new(addr.to_string(), self.budget.clone(), self.hold_for, self.wake.clone()));
+        let b = Arc::new(PaneBox::new(addr.to_string(), self.submit.clone()));
         let me = b.clone();
         std::thread::Builder::new().name("mail-pane".into()).spawn(move || me.accept(listener))?;
         Ok(b)
     }
 
-    fn boxes(&self) -> Vec<Arc<PaneBox>> {
-        self.inner.lock().unwrap().boxes.values().cloned().collect()
-    }
-
     /// Stop listening on every address.
     pub fn close_all(&self) {
         let all: Vec<Arc<PaneBox>> = self.inner.lock().unwrap().boxes.drain().map(|(_, b)| b).collect();
-        all.iter().for_each(|b| b.close("the recipient's marspot has stopped"));
+        all.iter().for_each(|b| b.close());
     }
 
     pub fn status(&self) -> Value {
         let inner = self.inner.lock().unwrap();
         let mut codes: Vec<&u16> = inner.boxes.keys().collect();
         codes.sort();
-        let rows = codes.into_iter().map(|c| obj([("code", i64::from(*c).into()), ("held", (inner.boxes[c].held() as i64).into())]));
-        Value::Arr(rows.collect())
+        Value::Arr(codes.into_iter().map(|c| obj([("code", i64::from(*c).into())])).collect())
     }
 }
 
 impl Clock for Post {
     fn next_due(&self) -> Option<Ms> {
-        self.boxes().iter().filter_map(|b| b.next_due()).min()
+        self.inner.lock().unwrap().missing.values().map(|(_, at)| at + self.grace).min()
     }
 
-    /// Take out what waited too long; the refusals go out on a thread
-    /// of their own, so the record's writer never waits on a socket.
-    fn tick(&self, now: Ms) {
-        let due: Vec<(Arc<PaneBox>, Vec<String>)> = self.boxes().into_iter().map(|b| {
-            let lines = b.expire_due(now);
-            (b, lines)
-        }).filter(|(_, l)| !l.is_empty()).collect();
-        if due.is_empty() {
-            return;
-        }
-        let refuse = move || due.iter().for_each(|(b, lines)| lines.iter().for_each(|l| b.refuse(l, WAITED)));
-        if let Err(e) = std::thread::Builder::new().name("mail-refuse".into()).spawn(refuse) {
-            eprintln!("marspot-peer mail: cannot refuse what waited: {e}");
-        }
+    fn tick(&self, now: Ms) -> Vec<Input> {
+        let mut inner = self.inner.lock().unwrap();
+        let codes: Vec<u16> = inner.missing.iter().filter(|(_, (_, at))| at + self.grace <= now).map(|(c, _)| *c).collect();
+        codes.iter().filter_map(|c| inner.missing.remove(c)).map(|(pane, _)| Input::PaneClosed { pane }).collect()
     }
 }
 

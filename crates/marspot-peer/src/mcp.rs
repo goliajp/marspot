@@ -93,6 +93,14 @@ fn peer_tools() -> Vec<Value> {
                             ("to", string("Recipient: a name from ListAgents (plain, `name#code` or `kind:name`), or the `from` address of a message you are answering")),
                             ("message", string("Plain text message content")),
                             ("summary", string("A 5-10 word label for your own record; not transmitted")),
+                            ("in_reply_to", string("The message id this answers, when you answer a message (marspot shows it on messages it relays); an answer sent in the turn that took the message up is matched without it")),
+                            (
+                                "expect_reply",
+                                obj([
+                                    ("type", Value::from("boolean")),
+                                    ("description", Value::from("false when you need no answer: the recipient's turn then sends nothing back on its own. Default true")),
+                                ]),
+                            ),
                             (
                                 "notify_when_idle",
                                 obj([
@@ -223,7 +231,10 @@ fn send(me: &Entry, entries: &[Entry], panes: &[crate::panes::Pane], args: Optio
     let message = args.and_then(|a| a.str_at("message")).unwrap_or_default();
     let notify = args.and_then(|a| a.get("notify_when_idle")).and_then(Value::bool).unwrap_or(false);
     let label = args.and_then(|a| a.str_at("summary")).unwrap_or(to);
-    let sent = peers::send(me, entries, panes, to, message, Priority::Next, notify)?;
+    let in_reply_to = args.and_then(|a| a.str_at("in_reply_to")).filter(|i| crate::mail::event::valid_id(i));
+    let expect = args.and_then(|a| a.get("expect_reply")).and_then(Value::bool).unwrap_or(true);
+    let marked = marked(message, in_reply_to, expect);
+    let sent = peers::send(me, entries, panes, to, &marked, Priority::Next, notify)?;
     let mut text = if message.trim().is_empty() {
         format!("Nothing sent to {}", sent.to)
     } else {
@@ -241,6 +252,26 @@ fn send(me: &Entry, entries: &[Entry], panes: &[crate::panes::Pane], args: Optio
         text.push_str(&format!("\nNote: {note}."));
     }
     Ok(text)
+}
+
+/// `message` with what it answers and whether it asks for an answer in
+/// its first lines, where the message process reads them
+/// (`mail::letter::marks`).
+fn marked(message: &str, in_reply_to: Option<&str>, expect: bool) -> String {
+    use crate::mail::letter::{IN_REPLY_TO, NO_REPLY};
+    let mut out = String::new();
+    if !expect {
+        out.push_str(NO_REPLY);
+        out.push('\n');
+    }
+    if let Some(id) = in_reply_to {
+        out.push_str(&format!("{IN_REPLY_TO} {id}\n"));
+    }
+    if out.is_empty() || message.trim().is_empty() {
+        return message.to_string();
+    }
+    out.push_str(message);
+    out
 }
 
 fn reply(id: Value, result: Value) -> Value {

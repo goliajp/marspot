@@ -30,7 +30,7 @@ use std::{collections::HashSet, path::{Path, PathBuf}, time::Instant};
 use marspot_proc as pidtree;
 use marspot_peer::envelope::Mode;
 use marspot_peer::frame::{DropReason, Receipt, UserFrame};
-use marspot_peer::registry::{self, Agent, Record, Status};
+use marspot_peer::registry::{self, Agent, Record};
 use marspot_peer::spool;
 use marspot_term::{lx_info, lx_warn};
 
@@ -39,6 +39,10 @@ use super::inbox::Inbox;
 use super::records::private_dir;
 use super::worker::{now_ms, write_record, Worker};
 use crate::plugins::gemini::{Peer, Peers};
+use gemini_record::{Endpoint, record_for};
+
+#[path = "gemini_record.rs"]
+mod gemini_record;
 
 pub(super) struct GeminiBinding {
     /// Unique per inbox, among the Codex bindings' keys too.
@@ -57,6 +61,7 @@ pub(super) struct GeminiBinding {
     /// The session's last ended turn, where the agent's record numbers
     /// them.
     pub(super) ended: Option<i64>,
+    pub(super) seen: super::seen::Seen,
 }
 
 impl GeminiBinding {
@@ -71,37 +76,6 @@ impl GeminiBinding {
         }
         lx_info!("peerbus.gemini.unbind", "inbox removed", session = self.record.session_id.clone(), name = self.record.name.clone());
         self.inbox.close();
-    }
-}
-
-/// The sockets and files of one binding, as the record names them.
-struct Endpoint {
-    relay_pid: i32,
-    proc_start: String,
-    socket: String,
-    relay: String,
-    spool: String,
-}
-
-/// The record for the Gemini session of `p`.
-fn record_for(p: &Peer, at: Endpoint, name: String, class: Mode, owner: &str, now: i64) -> Record {
-    Record {
-        pid: at.relay_pid,
-        agent: Agent::Gemini,
-        agent_pid: p.gemini.pid,
-        relay: at.relay,
-        session_id: p.session.clone(),
-        cwd: p.cwd.clone(),
-        started_at_ms: now,
-        proc_start: at.proc_start,
-        version: String::new(),
-        name,
-        name_since_ms: now,
-        socket: at.socket,
-        status: Status::Unknown,
-        class,
-        owner: owner.to_string(),
-        spool: Some(at.spool),
     }
 }
 
@@ -128,7 +102,7 @@ pub(super) fn class_of(argv: &[String]) -> Mode {
 /// be told instead.  `pane`: the asker's pane, to answer to.
 fn keep(frame: &UserFrame, class: Mode, pair: bool, rate: &mut Rate, spool: &Path, cap: usize, pane: Option<&str>) -> Result<(), (Receipt, String)> {
     let admitted = deliver::admit(frame, class, pair, rate, Instant::now()).map_err(|why| (why.receipt(), why.reason()))?;
-    match spool::append(spool, &deliver::question_text(admitted.text, pane), cap) {
+    match spool::append_with_id(spool, &deliver::question_text(admitted.text, pane), frame.msg_id.as_deref(), cap) {
         Ok(true) => Ok(()),
         // the words the full channel in front of the inbox uses
         Ok(false) => Err((Receipt::Dropped(DropReason::QueueFull), "recipient inbox is full".to_string())),
@@ -250,7 +224,7 @@ impl Worker {
             class = class.as_str()
         );
         let subs = Vec::new();
-        self.gemini.insert(p.sid, GeminiBinding { key, gemini: p.gemini, class, inbox, record, rate: Rate::default(), spool, subs, ended: None });
+        self.gemini.insert(p.sid, GeminiBinding { key, gemini: p.gemini, class, inbox, record, rate: Rate::default(), spool, subs, ended: None, seen: Default::default() });
         Ok(())
     }
 
@@ -261,14 +235,27 @@ impl Worker {
         let Some((sid, g)) = self.gemini.iter_mut().find(|(_, g)| g.key == key) else {
             return; // the inbox closed after the frame was read
         };
-        let pane = super::reply_route::question_pane(frame);
+        let (sid, session) = (*sid, g.inbox.path.to_string_lossy().into_owned());
+        if g.seen.again(frame.msg_id.as_deref()) {
+            lx_info!("peerbus.deliver.again", "a message kept already came again; not keeping it twice", sid = sid);
+            // the report of the first may be what got lost
+            if let Some(id) = frame.msg_id.as_deref() {
+                self.report_handed(sid, id, &session);
+            }
+            return;
+        }
+        let pane = super::codex_mail::answer_pane(frame);
         match keep(frame, g.class, pair, &mut g.rate, &g.spool, spool::MAX_PENDING, pane.as_deref()) {
             Ok(()) => {
-                lx_info!("peerbus.gemini.kept", "waiting for the session's next turn", sid = *sid, agent = g.record.agent.label(), peer_pid = peer_pid.unwrap_or(0));
-                crate::plugins::helpers::input_seen(*sid);
+                lx_info!("peerbus.gemini.kept", "waiting for the session's next turn", sid = sid, agent = g.record.agent.label(), peer_pid = peer_pid.unwrap_or(0));
+                crate::plugins::helpers::input_seen(sid);
+                if let Some(id) = frame.msg_id.as_deref() {
+                    self.report_handed(sid, id, &session);
+                }
             }
             Err((receipt, reason)) => {
-                lx_info!("peerbus.refused", &reason, sid = *sid, peer_pid = peer_pid.unwrap_or(0));
+                g.seen.forget(frame.msg_id.as_deref());
+                lx_info!("peerbus.refused", &reason, sid = sid, peer_pid = peer_pid.unwrap_or(0));
                 if let Some(to) = deliver::reply_address(frame) {
                     let address = format!("uds:{}", g.inbox.path.display());
                     deliver::send_receipt(&g.inbox.relay, &to, &address, receipt, frame.msg_id.as_deref(), &reason);

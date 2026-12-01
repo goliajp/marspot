@@ -77,6 +77,10 @@ fn to_json(m: &Msg) -> Value {
     v.set("how", m.answer.as_ref().map_or(Value::Null, |(_, h)| h.name().into()));
     v.set("answered_at", opt_ms(m.answered_at));
     v.set("note", opt_str(&m.note));
+    if m.tell {
+        v.set("tell", true.into());
+    }
+    v.set("attempt_at", opt_ms(m.attempt_at));
     v
 }
 
@@ -107,6 +111,8 @@ fn from_json(v: &Value) -> Option<Msg> {
         started_at: t("started_at"),
         answer,
         answered_at: t("answered_at"),
+        tell: v.get("tell").and_then(Value::bool) == Some(true),
+        attempt_at: t("attempt_at"),
         note: s("note"),
     })
 }

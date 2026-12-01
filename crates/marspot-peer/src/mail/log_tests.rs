@@ -39,7 +39,7 @@ fn all_kinds() -> Vec<Event> {
         Ev::Rehand { reason: "r".into() },
         Ev::Started { turn: "t".into() },
         Ev::TurnEnded { turn: "t".into() },
-        Ev::Answered { answer: "x".into(), how: How::Relay },
+        Ev::Answered { answer: "x".into(), how: How::Relay, tell: false },
         Ev::HandedBack,
         Ev::Read,
         Ev::Lapsed,
@@ -75,7 +75,7 @@ fn days_are_utc() {
 }
 
 fn submit(id: &str, from: &str, to: &str, body: &str) -> Input {
-    Input::Submit(Submit { id: id.into(), from: from.into(), to: to.into(), body: body.into(), in_reply_to: None, expect_reply: true, refuse: None })
+    Input::Submit(Submit { id: id.into(), from: from.into(), to: to.into(), body: body.into(), in_reply_to: None, expect_reply: true, name: None, refuse: None })
 }
 
 fn take(b: &mut Book, input: Input, now: Ms, n: &mut u32) {
@@ -95,7 +95,7 @@ fn traffic(b: &mut Book) {
         take(b, Input::HandOk { id: q.clone(), session: "s".into() }, at + 1, &mut n);
         if i == 0 {
             take(b, Input::TurnStarted { pane: "b#2".into(), turn: "t".into(), ids: vec![q.clone()] }, at + 2, &mut n);
-            take(b, Input::TurnEnded { pane: "b#2".into(), turn: "t".into(), text: Some("hi".into()) }, at + 3, &mut n);
+            take(b, Input::TurnEnded { pane: "b#2".into(), turn: "t".into(), text: Some("hi".into()), who: None }, at + 3, &mut n);
         }
     }
 }
@@ -170,7 +170,7 @@ fn a_month_of_traffic_stays_under_the_caps() {
             take(&mut b, submit(&q, "a#1", "b#2", &body), at, &mut n);
             take(&mut b, Input::HandOk { id: q.clone(), session: "s".into() }, at + 1, &mut n);
             take(&mut b, Input::TurnStarted { pane: "b#2".into(), turn: q.clone(), ids: vec![q.clone()] }, at + 2, &mut n);
-            take(&mut b, Input::TurnEnded { pane: "b#2".into(), turn: q.clone(), text: Some(body.clone()) }, at + 3, &mut n);
+            take(&mut b, Input::TurnEnded { pane: "b#2".into(), turn: q.clone(), text: Some(body.clone()), who: None }, at + 3, &mut n);
             let a = format!("gen-{n}");
             take(&mut b, Input::HandOk { id: a.clone(), session: "s".into() }, at + 4, &mut n);
             take(&mut b, Input::TurnStarted { pane: "a#1".into(), turn: a.clone(), ids: vec![a] }, at + 5, &mut n);
