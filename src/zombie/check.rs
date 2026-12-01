@@ -108,7 +108,7 @@ impl Watch {
         for h in &mut hits {
             cap(&mut h.evidence, EVIDENCE);
         }
-        hits.sort_by(|a, b| a.key.cmp(&b.key));
+        marspot_sort::by(&mut hits, |a, b| a.key.cmp(&b.key));
         hits
     }
 

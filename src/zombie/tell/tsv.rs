@@ -14,7 +14,7 @@ pub const ROWS: usize = TOLD_CAP;
 impl Pacer {
     pub fn told_tsv(&self) -> String {
         let mut rows: Vec<(&String, &(u64, u64))> = self.told.iter().collect();
-        rows.sort_by_key(|(id, (sid, at))| (*at, *sid, (*id).clone()));
+        marspot_sort::by_key(&mut rows, |(id, (sid, at))| (*at, *sid, (*id).clone()));
         let mut out = String::from("# sid\tid\tfirst_told_unix\n");
         for (id, (sid, at)) in rows {
             out.push_str(&format!("{sid}\t{id}\t{at}\n"));
@@ -25,7 +25,7 @@ impl Pacer {
     pub fn clock_tsv(&self) -> String {
         let mut out = String::from("# kind\tsid\tunix\n");
         let mut panes: Vec<_> = self.panes.iter().collect();
-        panes.sort_by_key(|(sid, _)| **sid);
+        marspot_sort::by_key(&mut panes, |(sid, _)| **sid);
         for (sid, q) in panes {
             for at in q {
                 out.push_str(&format!("pane\t{sid}\t{at}\n"));
@@ -61,7 +61,7 @@ impl Pacer {
                 _ => {}
             }
         }
-        times.sort_by_key(|(_, at)| *at);
+        marspot_sort::by_key(&mut times, |(_, at)| *at);
         for (sid, at) in times {
             match sid {
                 Some(sid) => p.panes.entry(sid).or_default().push_back(at),

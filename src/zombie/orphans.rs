@@ -74,7 +74,7 @@ fn line(l: &str) -> Option<Orphan> {
 /// newest kept.
 pub fn format(rows: &[Orphan]) -> String {
     let mut sorted: Vec<&Orphan> = rows.iter().collect();
-    sorted.sort_by_key(|o| (o.first_seen, o.id.pid, o.id.start_us));
+    marspot_sort::by_key(&mut sorted, |o| (o.first_seen, o.id.pid, o.id.start_us));
     let skip = sorted.len().saturating_sub(MAX_ROWS);
     let mut out = String::new();
     for o in &sorted[skip..] {

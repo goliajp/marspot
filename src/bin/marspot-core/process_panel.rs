@@ -34,7 +34,7 @@ impl CoreApp {
         // to the pane it shows.
         let mut order: Vec<usize> = (0..panel.panes.len()).collect();
         let key = |p: &PanePidTree| (p.orphans.is_some(), -p.cpu_pct);
-        order.sort_by(|&a, &b| key(&panel.panes[a]).partial_cmp(&key(&panel.panes[b])).unwrap_or(std::cmp::Ordering::Equal));
+        marspot_sort::by(&mut order, |&a, &b| key(&panel.panes[a]).partial_cmp(&key(&panel.panes[b])).unwrap_or(std::cmp::Ordering::Equal));
         let pane_rows: Vec<ProcessPanelPaneRow> = order
             .iter()
             .map(|&i| {
