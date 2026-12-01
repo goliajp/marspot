@@ -148,7 +148,13 @@ pub(super) fn stretch_bound(op: &PtyOp, from: usize) -> Duration {
             None => Duration::from_secs(60),
         })
         .sum();
-    (sum + Duration::from_secs(10)).min(Duration::from_secs(15 * 60))
+    (sum + Duration::from_secs(10)).max(op.wake_bound.unwrap_or_default()).min(Duration::from_secs(15 * 60))
+}
+
+/// Where the stretch of work from step `from` ends: at the next wait on
+/// the person, or past the last step.
+fn stretch_end(op: &PtyOp, from: usize) -> usize {
+    op.steps.iter().skip(from).position(|s| matches!(s.kind, StepKind::AwaitUser)).map_or(op.steps.len(), |i| from + i)
 }
 
 /// How much later than the run's own bound the core lets go.
@@ -158,6 +164,9 @@ pub(super) const CORE_SLACK: Duration = Duration::from_secs(5);
 pub(super) struct Held {
     since: SystemTime,
     bound: Duration,
+    /// The step the stretch ends at; a run past it was woken between
+    /// two ticks and is in a stretch of its own.
+    end: usize,
     /// The card step last told.
     told: Option<u8>,
 }
@@ -206,9 +215,10 @@ impl OpRunner {
             return false;
         }
         let now = self.env.now();
-        let held = match self.held.as_mut() {
+        let at = self.at;
+        let held = match self.held.as_mut().filter(|h| at <= h.end) {
             Some(h) => h,
-            None => self.held.insert(Held { since: now, bound: stretch_bound(&self.op, self.at), told: None }),
+            None => self.held.insert(Held { since: now, bound: stretch_bound(&self.op, at), end: stretch_end(&self.op, at), told: None }),
         };
         let (since, bound, told) = (held.since, held.bound, held.told);
         if now.duration_since(since).unwrap_or_default() >= bound {

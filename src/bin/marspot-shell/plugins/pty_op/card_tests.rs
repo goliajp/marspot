@@ -99,7 +99,7 @@ fn a_failed_step_unlocks_naming_the_step_and_why() {
     r.on_end(&host, EndReason::PluginRequested);
     let last = told().pop();
     let Some(BusyDecl::Free(f)) = last else { panic!("freed last: {last:?}") };
-    assert_eq!((f.end, f.step, f.detail.as_str()), (BusyEnd::TimedOut, 2, "third"));
+    assert_eq!((f.end, f.step, f.detail.as_str()), (BusyEnd::Failed, 2, "a job holds the terminal"), "the reason the step gave");
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn a_closed_pane_unlocks_as_cancelled() {
 #[test]
 fn a_step_with_no_deadline_cannot_hold_the_pane_past_the_bound() {
     let (state, env, host) = setup();
-    let endless = Step { timeout: None, ..Step::settle(Duration::ZERO) };
+    let endless = Step { timeout: None, ..Step::await_process(42, |_| false) };
     let op = PtyOp::new("test.endless").step(endless);
     assert_eq!(stretch_bound(&op, 0), Duration::from_secs(70));
     let mut r = OpRunner::new(op, env);

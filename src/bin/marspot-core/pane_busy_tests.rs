@@ -121,7 +121,8 @@ fn a_failure_leaves_its_card_until_the_next_key_and_a_closed_pane_takes_its_lock
     app.route_pane_control(frame_free(1, BusyEnd::TimedOut));
     let card = app.busy_card(Some(1), "devops").expect("the failure is said");
     assert!(card.contains(t(Msg::BusyEndTimedOut)) && card.contains(t(Msg::BusyInputUnlocked)), "{card:?}");
-    type_text(&mut app, "x");
+    // a key into this vacant slot would start a session; the real one is in the test below
+    app.busy_failure_seen(0);
     assert!(app.busy_card(Some(1), "devops").is_none(), "a key put it away");
 
     app.route_pane_control(frame_busy(2, &busy(now_ms(), 60_000)));
@@ -171,8 +172,11 @@ fn keys_typed_into_a_locked_pane_never_reach_a_real_shell() {
     app.route_pane_control(frame_busy(sid, &busy(now_ms(), 60_000)));
     type_text(&mut app, "echo LOCKED\r");
     std::thread::sleep(Duration::from_millis(500));
-    app.route_pane_control(frame_free(sid, BusyEnd::Done));
+    // a failure: its card stays up until the next key, which goes through
+    app.route_pane_control(frame_free(sid, BusyEnd::TimedOut));
+    assert!(app.busy_card(Some(sid), "p").is_some());
     type_text(&mut app, "echo FR\"\"EE\r");
+    assert!(app.busy_card(Some(sid), "p").is_none(), "the key put the failure's card away");
     let deadline = Instant::now() + Duration::from_secs(15);
     while !screen(&mut app).contains("FREE") && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(100));
