@@ -61,7 +61,7 @@ pub(super) fn settled(p: &mut KeptPlugin, host: &OpsHost, o: &Observation) {
     p.io.as_ref().unwrap().settle();
     p.look(host, o);
     // a start's line is made on the keeper's thread and handed over on the next tick
-    while p.building {
+    while p.building.is_some() {
         p.io.as_ref().unwrap().settle();
         p.look(host, o);
     }
@@ -302,9 +302,9 @@ fn a_start_that_picks_its_account_never_holds_up_the_tick() {
     let t = Instant::now();
     p.look(&w.host, &obs(&[84]));
     assert!(t.elapsed() < Duration::from_secs(1), "the tick waited {:?}", t.elapsed());
-    assert!(p.building, "the start is being made on the keeper's thread");
+    assert!(p.building.is_some(), "the start is being made on the keeper's thread");
     drop(lock);
     settled(&mut p, &w.host, &obs(&[84]));
-    assert!(!p.building);
+    assert!(p.building.is_none());
     assert_eq!(w.host.sent.lock().unwrap().len() + logged(&w.host, "no_line"), 1, "the start came to something once");
 }
