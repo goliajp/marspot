@@ -418,6 +418,18 @@ dependencies = [
  "grpcx-rt",
  "grpcx-wt",
  "libc",
+ "marspot-remote",
+ "marspot-remote-proto",
+]
+
+[[package]]
+name = "marspot-relay-tools"
+version = "0.1.0"
+dependencies = [
+ "grpcx",
+ "grpcx-crypto",
+ "marspot-relay",
+ "marspot-remote",
  "marspot-remote-proto",
 ]
 
@@ -427,12 +439,12 @@ version = "0.1.0"
 dependencies = [
  "grpcx",
  "grpcx-crypto",
+ "grpcx-rt",
  "grpcx-ws",
  "libc",
  "marspot-adapters",
  "marspot-agent",
  "marspot-json",
- "marspot-relay",
  "marspot-remote-proto",
 ]
 

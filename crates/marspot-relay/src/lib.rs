@@ -14,13 +14,13 @@
 //! `hub` holds who is online and the sessions being joined, `service`
 //! is the grpcx service, `bucket` the per-route rate limit, `stats` the
 //! counters, `wt_client` a device's side of WebTransport for tests and
-//! the soak.
+//! the soak.  The studio's side of the calls is in marspot-remote
+//! (`studio_link`), which derives route ids the same way.
 
 pub mod bucket;
 pub mod hub;
 pub mod service;
 pub mod stats;
-pub mod studio;
 pub mod wt_client;
 
 use std::time::Duration;

@@ -4,6 +4,7 @@
 //! again with its key, and resumes the launch kept on disk.  The shell
 //! is not running here; what is tested is the channel.
 
+#[path = "../../marspot-remote/tests/common/mod.rs"]
 mod common;
 
 use std::io;
@@ -20,9 +21,9 @@ use grpcx_crypto::e2e::{DeviceProof, InitiatorConfig, InitiatorMode, LaunchTicke
 use marspot_relay::hub::Hub;
 use marspot_relay::service::Relay;
 use marspot_relay::wt_client::DeviceCall;
+use marspot_relay_tools::{DeviceSink, DeviceSource};
 use marspot_remote::admit::Admission;
 use marspot_remote::link;
-use marspot_remote::relay::device::{DeviceSink, DeviceSource};
 use marspot_remote::{E2E_VERSIONS, keys, pairing, relay, serve};
 use marspot_remote_proto::pairing::Pairing;
 use marspot_remote_proto::relay as rp;
@@ -67,11 +68,14 @@ fn start_relay(dir: &Path) -> (String, TlsConfig) {
 fn start_studio(dir: &Path, relay_addr: &str) {
     let seed = *keys::identity(dir).unwrap().seed();
     let admission = Arc::new(Admission::new(dir.to_path_buf(), seed));
-    let dial = relay::Dial { addr: relay_addr.into(), dir: dir.to_path_buf(), route_key: keys::route_key(&seed).unwrap(), handshake_within: T, write_within: T };
+    let dial =
+        relay::Dial { addr: relay_addr.into(), dir: dir.to_path_buf(), route_key: keys::route_key(&seed).unwrap(), handshake_within: T, write_within: T };
     let control: PathBuf = dir.join("no-shell.sock");
     std::thread::spawn(move || {
         relay::run(&dial, move |mut r, mut w| {
-            let Ok(a) = admission.admit(&mut r, &mut w) else { return };
+            let Ok(a) = admission.admit(&mut r, &mut w) else {
+                return;
+            };
             let (inp, out) = link::split(r, w, a.session).unwrap();
             serve::run(&serve::Device { control: control.clone(), epoch: 1, name: a.name, heartbeat: Duration::from_secs(20), answer_within: T }, inp, out);
         })
@@ -92,7 +96,8 @@ fn visit(p: &Pairing, tls: &TlsConfig, mode: InitiatorMode, pkcs8: &[u8]) -> Lau
     let call = DeviceCall::open(&p.relay, tls, "localhost", rp::SERVICE, rp::DEVICE, &md).unwrap();
     let (mut r, mut w) = (DeviceSource { rx: call.rx, timeout: T }, DeviceSink(call.tx));
     let cfg = InitiatorConfig { responder_identity: p.identity, versions: E2E_VERSIONS, mode };
-    let done = link::initiate(&mut r, &mut w, cfg, |c| EcdsaP256::sign_der(pkcs8, c).map(DeviceProof::Der).map_err(|e| io::Error::other(format!("{e:?}")))).unwrap();
+    let done =
+        link::initiate(&mut r, &mut w, cfg, |c| EcdsaP256::sign_der(pkcs8, c).map(DeviceProof::Der).map_err(|e| io::Error::other(format!("{e:?}")))).unwrap();
     let ticket = done.launch.copy();
     let (mut inp, mut out) = link::split(r, w, done.session).unwrap();
     common::send(&mut out, &Msg::Hello { min_compat: 1, current: 1 });

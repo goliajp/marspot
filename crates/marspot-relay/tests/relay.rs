@@ -1,97 +1,18 @@
 //! The relay on loopback sockets: a studio over the WebSocket mux, devices
 //! over WebTransport, the way they meet, what passes and how either
-//! side's end reaches the other.  The certificate is made by openssl.
+//! side's end reaches the other.
 
-use std::net::{TcpListener, UdpSocket};
-use std::path::PathBuf;
+mod common;
+
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use grpcx::{Metadata, Server, StatusCode};
-use grpcx_crypto::{Ed25519KeyPair, TlsConfig};
-use marspot_relay::hub::Hub;
-use marspot_relay::service::Relay;
-use marspot_relay::studio::{StudioLink, method, recv_within, send_within};
-use marspot_relay::wt_client::{DeviceCall, Event};
+use common::{T, device, end_of, relay};
+use grpcx::{Metadata, StatusCode};
+use grpcx_crypto::Ed25519KeyPair;
+use marspot_relay::wt_client::Event;
+use marspot_remote::studio_link::{StudioLink, method, recv_within, send_within};
 use marspot_remote_proto::relay::{self as rp, StudioMsg};
-
-const T: Duration = Duration::from_secs(10);
-
-struct Fixture {
-    wt: String,
-    ws: String,
-    client_tls: TlsConfig,
-    hub: Arc<Hub>,
-    stop: Arc<AtomicBool>,
-    dir: PathBuf,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        self.stop.store(true, std::sync::atomic::Ordering::Release);
-        let _ = std::fs::remove_dir_all(&self.dir);
-    }
-}
-
-fn cert(dir: &std::path::Path) -> (Vec<u8>, Vec<u8>) {
-    // the helper makes a key again when macOS's LibreSSL writes it a byte
-    // short, which the TLS refuses
-    let ok = std::process::Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../bin/_relay-cert.sh")).arg(dir).output().unwrap();
-    assert!(ok.status.success(), "no certificate: {}", String::from_utf8_lossy(&ok.stderr));
-    let (c, k) = (dir.join("cert.pem"), dir.join("key.pem"));
-    (std::fs::read(c).unwrap(), std::fs::read(k).unwrap())
-}
-
-fn free_port() -> u16 {
-    let u = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let p = u.local_addr().unwrap().port();
-    // the same number free for TCP too, for the mux listener next to it
-    drop(TcpListener::bind(("127.0.0.1", p)).unwrap());
-    p
-}
-
-fn relay(name: &str, capture: bool) -> Fixture {
-    let dir = std::env::temp_dir().join(format!("marspot-relay-t-{}-{name}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let (c, k) = cert(&dir);
-    let mut tls = TlsConfig::server_from_pem(&c, &k).unwrap();
-    tls.set_alpn(&[b"h3"]);
-    let mut client_tls = TlsConfig::client();
-    client_tls.add_root_cert(&grpcx_crypto::pem::certificates(&c).unwrap()[0]).unwrap();
-    client_tls.set_alpn(&[b"h3"]);
-    let mut hub = Hub::default();
-    if capture {
-        hub.capture = Some(std::sync::Mutex::new(std::fs::File::create(dir.join("capture")).unwrap()));
-    }
-    let hub = Arc::new(hub);
-    let mut server = Server::new();
-    server.register_streaming(Box::new(Relay(Arc::clone(&hub))));
-    let p = free_port();
-    let (wt, ws) = (format!("127.0.0.1:{p}"), format!("127.0.0.1:{p}"));
-    let stop = Arc::new(AtomicBool::new(false));
-    let (s1, st1, a1) = (server.clone(), Arc::clone(&stop), ws.clone());
-    std::thread::spawn(move || s1.listen_ws_mux_until(&a1, &st1));
-    let (st2, a2) = (Arc::clone(&stop), wt.clone());
-    std::thread::spawn(move || server.listen_wt_until(&a2, &tls, &st2));
-    std::thread::sleep(Duration::from_millis(200));
-    Fixture { wt, ws, client_tls, hub, stop, dir }
-}
-
-fn device(r: &Fixture, route: &str) -> DeviceCall {
-    let md = Metadata { headers: vec![(rp::ROUTE.into(), route.as_bytes().to_vec())] };
-    DeviceCall::open(&r.wt, &r.client_tls, "localhost", rp::SERVICE, rp::DEVICE, &md).unwrap()
-}
-
-fn end_of(call: &DeviceCall) -> grpcx::Status {
-    loop {
-        match call.recv(T).unwrap() {
-            Event::End(s) => return s,
-            Event::Message(_) => {}
-        }
-    }
-}
 
 #[test]
 fn a_device_for_a_route_nobody_holds_hears_the_studio_is_offline() {
@@ -168,4 +89,14 @@ fn a_route_needs_its_key_and_a_newer_registration_replaces_the_older() {
     assert!(new.next_arrival().unwrap().is_some(), "devices reach the newer one");
     drop(call);
     assert_eq!(r.hub.stats.bad_registrations.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+#[test]
+fn the_studio_and_the_relay_derive_the_same_route_id() {
+    for _ in 0..8 {
+        let k = Ed25519KeyPair::generate().unwrap().public_key();
+        assert_eq!(marspot_relay::route_of(&k), marspot_remote::studio_link::route_of(&k));
+    }
+    // a fixed vector, so the derivation cannot drift on both sides at once
+    assert_eq!(rp::hex(&marspot_relay::route_of(&[7u8; 32])), "c87e0346e82493e5317e49452f8422ed");
 }

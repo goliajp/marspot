@@ -14,12 +14,6 @@ publish = false
 name = "marspot-relay"
 path = "src/main.rs"
 
-# A load for the relay's soak: one studio and devices that keep records
-# flowing through it.  Not part of anything shipped.
-[[bin]]
-name = "marspot-relay-soak"
-path = "src/bin/soak.rs"
-
 [dependencies]
 # The route ids and the calls' messages, shared with every client.
 marspot-remote-proto = { path = "../marspot-remote-proto" }
@@ -36,6 +30,11 @@ grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53
 grpcx-quic = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
 grpcx-h3 = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
 grpcx-wt = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+
+[dev-dependencies]
+# The studio's side of the calls, for the tests: the relay must take
+# what the studio process sends.  In-tree, ours.
+marspot-remote = { path = "../marspot-remote" }
 
 [lints]
 workspace = true

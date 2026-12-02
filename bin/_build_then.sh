@@ -16,8 +16,10 @@ source ~/.cargo/env
 build_secs=$1 suite_secs=$2 features=$3 suite=$4
 [[ $features == - ]] && features=""
 
+# the relay and its tools build in a cargo run of their own: in one run
+# with marspot-remote, grpcx's WebTransport would be built into it too
 bin/_bounded.sh "$build_secs" sh -c "cargo build --release ${features:+--features $features} \
-  --bin marspot-shell --bin marspot-core --bin marspot-session && cargo build --release -p marspot-peer -p marspot-remote -p marspot-relay" 2>&1 | tail -2
+  --bin marspot-shell --bin marspot-core --bin marspot-session && cargo build --release -p marspot-peer -p marspot-remote && cargo build --release -p marspot-relay -p marspot-relay-tools" 2>&1 | tail -2
 [[ ${PIPESTATUS[0]} == 0 ]] || { echo "FAIL: release build" >&2; exit 1; }
 bins=target/release
 # E2E_BENCH_RUN (the bench host): the suite launches copies under the

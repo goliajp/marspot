@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use grpcx_crypto::e2e::{DeviceProof, InitiatorConfig, InitiatorMode, Secret32};
 use grpcx_crypto::{EcdsaP256, TlsConfig};
 use marspot_relay::wt_client::DeviceCall;
-use marspot_remote::relay::device::{DeviceSink, DeviceSource};
+use marspot_relay_tools::{DeviceSink, DeviceSource};
 use marspot_remote::{E2E_VERSIONS, keys, link, ws};
 use marspot_remote_proto::pairing::Pairing;
 use marspot_remote_proto::relay as rp;
@@ -53,7 +53,9 @@ fn main() {
             let (inp, out) = relayed(&a[1], &a[2], &a[3], within).unwrap_or_else(|e| fail(e));
             watch(inp, out, n(4) as usize, within, &a[6], &a[7]).unwrap_or_else(|e| fail(e));
         }
-        _ => fail("usage: keygen <key> <id> | watch <addr> <identity> <key> <id> <want> <seconds> <plain> <raw> | watch-relay <pairing> <cert> <id> <want> <seconds> <plain> <raw>"),
+        _ => fail(
+            "usage: keygen <key> <id> | watch <addr> <identity> <key> <id> <want> <seconds> <plain> <raw> | watch-relay <pairing> <cert> <id> <want> <seconds> <plain> <raw>",
+        ),
     }
 }
 
@@ -136,11 +138,15 @@ fn watch(mut inp: link::In, mut out: link::Out, want: usize, within: Duration, p
             }
             Ok(link::Incoming::Pong) => continue,
             Ok(link::Incoming::Closed) => break,
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => break,
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                break;
+            }
             Err(e) => return Err(e),
         };
         plain_file.write_all(&bytes)?;
-        let Ok(Some((m, _))) = proto::decode(&bytes) else { return Err(bad("a record that is not a wire frame")) };
+        let Ok(Some((m, _))) = proto::decode(&bytes) else {
+            return Err(bad("a record that is not a wire frame"));
+        };
         match m {
             Msg::PanesSnapshot { rows, .. } | Msg::PanesDelta { rows, .. } => {
                 eprintln!("probe: {} pane rows", rows.len());
@@ -163,7 +169,9 @@ fn watch(mut inp: link::In, mut out: link::Out, want: usize, within: Duration, p
                 println!("page\t{req}\t{}\t{expanded}", msgs.len());
                 paged = paged || req == 2;
             }
-            Msg::Refused { req, code, text } => eprintln!("probe: refused req {req} code {code}: {text}"),
+            Msg::Refused { req, code, text } => {
+                eprintln!("probe: refused req {req} code {code}: {text}")
+            }
             _ => {}
         }
         if let (Some(s), false, Some((first, _))) = (&session, asked_page, held.iter().next()) {

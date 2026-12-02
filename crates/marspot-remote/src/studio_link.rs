@@ -1,17 +1,34 @@
 //! The studio's side of the relay: one connection over the grpcx
 //! WebSocket mux, the standing `Studio` call proved with the route key,
 //! and an `Accept` call per arrived device.  Blocking, for threads.
+//!
+//! Only the studio's side of the relay's calls is here: the relay is
+//! built for another machine and none of it is linked into this process.
 
 use std::io;
 use std::time::Duration;
 
 use grpcx::{Liveness, Metadata, Method, RpcError, RpcKind, StreamChannel, StreamRx, StreamTx};
-use grpcx_crypto::Ed25519KeyPair;
-use marspot_remote_proto::relay::{self as rp, StudioMsg, TOKEN_LEN};
+use grpcx_crypto::{Ed25519KeyPair, Hash, Sha256};
+use marspot_remote_proto::relay::{self as rp, ROUTE_LEN, StudioMsg, TOKEN_LEN};
 
-use crate::{JOIN_WITHIN, ROUTE_LEN, route_of};
-
+/// How long the relay has for each step of the registration.
+const JOIN_WITHIN: Duration = Duration::from_secs(10);
 const AUTHORITY: &str = "marspot-relay";
+
+/// The route id of `route_key`: the first 16 bytes of a labelled
+/// SHA-256, so a studio can prove a route is its own without showing
+/// its identity.  The relay derives it the same way.
+pub fn route_of(route_key: &[u8; 32]) -> [u8; ROUTE_LEN] {
+    let mut h = Sha256::new();
+    h.update(b"marspot-relay route\0");
+    h.update(route_key);
+    let mut d = [0u8; 32];
+    h.finalize(&mut d);
+    let mut r = [0u8; ROUTE_LEN];
+    r.copy_from_slice(&d[..ROUTE_LEN]);
+    r
+}
 
 pub fn method(name: &str) -> Method {
     Method { service: rp::SERVICE.into(), method: name.into(), kind: RpcKind::BidirectionalStreaming }
@@ -59,7 +76,9 @@ impl StudioLink {
         let (tx, rx) = ch.open(&method(rp::STUDIO), &md).map_err(rpc)?;
         let challenge = match recv_within(&rx, JOIN_WITHIN)?.as_deref().and_then(StudioMsg::decode) {
             Some(StudioMsg::Challenge(c)) => c,
-            _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "relay: no challenge")),
+            _ => {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "relay: no challenge"));
+            }
         };
         send_within(&tx, &StudioMsg::Proof(key.sign(&rp::registration(&route, &challenge))).encode(), JOIN_WITHIN)?;
         match recv_within(&rx, JOIN_WITHIN)?.as_deref().and_then(StudioMsg::decode) {
@@ -76,7 +95,9 @@ impl StudioLink {
     /// standing call.  Waits as long as it takes.
     pub fn next_arrival(&self) -> io::Result<Option<(u64, [u8; TOKEN_LEN])>> {
         loop {
-            let Some(m) = self.rx.blocking_recv().map_err(rpc)? else { return Ok(None) };
+            let Some(m) = self.rx.blocking_recv().map_err(rpc)? else {
+                return Ok(None);
+            };
             if let Some(StudioMsg::Arrive { session, token }) = StudioMsg::decode(&m) {
                 return Ok(Some((session, token)));
             }

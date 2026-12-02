@@ -16,12 +16,13 @@ use std::time::{Duration, Instant};
 
 use grpcx::{StreamRx, StreamTx};
 use grpcx_crypto::Ed25519KeyPair;
-use marspot_relay::studio::{StudioLink, recv_within, send_within};
 use marspot_remote_proto::relay::{self as rp, LINK_DATA, LINK_PING, LINK_PONG};
 
 use crate::link::{Got, Sink, Source};
+use crate::studio_link::{StudioLink, recv_within, send_within};
 
-fn link_message(m: &[u8]) -> io::Result<Got> {
+/// A message of a relayed call: a kind byte and its body.
+pub fn link_message(m: &[u8]) -> io::Result<Got> {
     match m.split_first() {
         Some((&LINK_DATA, rest)) => Ok(Got::Message(rest.to_vec())),
         Some((&LINK_PING, rest)) => Ok(Got::Ping(rest.to_vec())),
@@ -30,7 +31,7 @@ fn link_message(m: &[u8]) -> io::Result<Got> {
     }
 }
 
-fn link_put(kind: u8, body: &[u8]) -> Vec<u8> {
+pub fn link_put(kind: u8, body: &[u8]) -> Vec<u8> {
     let mut m = Vec::with_capacity(body.len() + 1);
     m.push(kind);
     m.extend_from_slice(body);
@@ -160,52 +161,3 @@ fn serve(d: &Dial, link: &StudioLink, device: &(impl Fn(CallSource, CallSink) + 
     }
 }
 
-/// A device's side of a relayed call, for the probe and the tests.
-pub mod device {
-    use std::io;
-    use std::time::Duration;
-
-    use marspot_relay::wt_client::{DeviceRx, DeviceTx, Event};
-    use marspot_remote_proto::relay::{LINK_DATA, LINK_PING, LINK_PONG};
-
-    use crate::link::{Got, Sink, Source};
-
-    pub struct DeviceSource {
-        pub rx: DeviceRx,
-        pub timeout: Duration,
-    }
-
-    pub struct DeviceSink(pub DeviceTx);
-
-    impl Source for DeviceSource {
-        fn recv(&mut self) -> io::Result<Got> {
-            match self.rx.recv(self.timeout)? {
-                Event::Message(m) => super::link_message(&m),
-                Event::End(_) => Ok(Got::Closed),
-            }
-        }
-
-        fn set_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
-            self.timeout = t.unwrap_or(Duration::from_secs(3600));
-            Ok(())
-        }
-    }
-
-    impl Sink for DeviceSink {
-        fn send(&mut self, m: &[u8]) -> io::Result<()> {
-            self.0.send(&super::link_put(LINK_DATA, m))
-        }
-
-        fn ping(&mut self) -> io::Result<()> {
-            self.0.send(&[LINK_PING])
-        }
-
-        fn pong(&mut self, payload: &[u8]) -> io::Result<()> {
-            self.0.send(&super::link_put(LINK_PONG, payload))
-        }
-
-        fn close(&mut self) {
-            self.0.close();
-        }
-    }
-}

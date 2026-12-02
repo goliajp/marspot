@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use grpcx::Metadata;
 use grpcx_crypto::{Ed25519KeyPair, TlsConfig};
-use marspot_relay::studio::{StudioLink, recv_within, send_within};
 use marspot_relay::wt_client::{DeviceCall, Event};
+use marspot_remote::studio_link::{StudioLink, recv_within, send_within};
 use marspot_remote_proto::relay as rp;
 
 fn fail(e: impl std::fmt::Display) -> ! {
@@ -24,7 +24,9 @@ fn fail(e: impl std::fmt::Display) -> ! {
 
 fn studio(link: Arc<StudioLink>) {
     while let Ok(Some((session, token))) = link.next_arrival() {
-        let Ok((tx, rx)) = link.accept(session, &token) else { continue };
+        let Ok((tx, rx)) = link.accept(session, &token) else {
+            continue;
+        };
         std::thread::spawn(move || {
             while let Ok(Some(m)) = recv_within(&rx, Duration::from_secs(60)) {
                 if send_within(&tx, &m, Duration::from_secs(10)).is_err() {
@@ -63,9 +65,7 @@ fn device(addr: &str, tls: &TlsConfig, route: &str, seed: u64, until: Instant, s
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let [wt, ws, cert, devices, seconds] = a.as_slice() else {
-        fail("usage: marspot-relay-soak <wt addr> <ws addr> <cert pem> <devices> <seconds>")
-    };
+    let [wt, ws, cert, devices, seconds] = a.as_slice() else { fail("usage: marspot-relay-soak <wt addr> <ws addr> <cert pem> <devices> <seconds>") };
     let devices: u64 = devices.parse().unwrap_or_else(|e| fail(e));
     let until = Instant::now() + Duration::from_secs(seconds.parse().unwrap_or_else(|e| fail(e)));
     let pem = std::fs::read(cert).unwrap_or_else(|e| fail(e));

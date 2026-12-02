@@ -13,12 +13,6 @@ publish = false
 name = "marspot-remote"
 path = "src/main.rs"
 
-# A device of its own for the end-to-end tests: pairs nothing, reads
-# its key from a file.  Not part of the app.
-[[bin]]
-name = "marspot-remote-probe"
-path = "src/bin/probe.rs"
-
 [dependencies]
 # The wire format remote clients speak.  In-tree, ours, zero deps.
 marspot-remote-proto = { path = "../marspot-remote-proto" }
@@ -35,12 +29,12 @@ grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53
 # WebSocket framing and the upgrade handshake, sans IO, from grpcx; the
 # transport a device and the relay speak when QUIC is not there.
 grpcx-ws = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
-# The relay: its studio-side calls (`studio`) and route ids; the probe
-# also takes its WebTransport device client.  In-tree, ours.
-marspot-relay = { path = "../marspot-relay" }
 # The calls to the relay ride grpcx streaming calls over its WebSocket
-# mux; same pin as above.
+# mux, waited on with grpcx's runtime; same pin as above.  The relay
+# itself (marspot-relay) is never a dependency here: its WebTransport
+# and QUIC would come along into this binary.
 grpcx = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a", default-features = false, features = ["transport-ws-mux"] }
+grpcx-rt = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
 
 [dev-dependencies]
 # The stand-in control socket of `examples/fixture_shell.rs` folds a

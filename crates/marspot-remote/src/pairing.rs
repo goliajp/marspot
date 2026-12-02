@@ -28,7 +28,7 @@ fn now() -> u64 {
 /// string; `relay` is where devices reach the relay.
 pub fn offer(dir: &Path, relay: &str) -> io::Result<String> {
     let identity = keys::identity(dir)?;
-    let route = marspot_relay::route_of(&keys::route_key(identity.seed())?.public_key());
+    let route = crate::studio_link::route_of(&keys::route_key(identity.seed())?.public_key());
     let mut key = [0u8; 32];
     grpcx_crypto::fill_random(&mut key).map_err(|e| io::Error::other(format!("{e:?}")))?;
     let expires = now() + VALID_FOR_S;
