@@ -138,7 +138,7 @@ fn run(a: Args) -> io::Result<()> {
         }
     });
     if relay_at.is_none() && listener.is_none() {
-        eprintln!("marspot-remote: no relay to dial and no listener: no device can reach this studio");
+        eprintln!("marspot-remote: no relay to dial and no listener: no device can reach this Mac");
     }
     if let Some((target, tls)) = relay_at {
         let dial = relay::Dial {

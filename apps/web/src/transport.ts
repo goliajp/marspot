@@ -9,6 +9,8 @@
 // carries the call's messages as `0 | u32 BE length | message`, and each
 // message is a link message: a kind byte (data, ping, pong) and its body.
 
+import { CLOSED } from "./refusal.js";
+
 export type Link = {
   send(message: Uint8Array<ArrayBuffer>): void;
   // the next message; rejects once the link is gone
@@ -267,7 +269,7 @@ export function carry(reader: ReadableStreamDefaultReader<Uint8Array>, writer: W
         if (type !== TRAILERS && type !== HEADERS) continue;
         const h = readHeaders(payload);
         const code = h.get("grpc-status");
-        if (code === "0") return end("the studio closed the connection");
+        if (code === "0") return end(CLOSED);
         if (code !== undefined) return end(statusText(h) || `the relay refused the call (${code})`);
       }
     }

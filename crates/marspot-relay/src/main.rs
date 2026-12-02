@@ -95,11 +95,11 @@ fn main() {
             }
         });
     }
-    println!("marspot-relay: devices on {} (webtransport), studios on {} (ws-mux)", a.wt, a.ws);
+    println!("marspot-relay: devices on {} (webtransport), Macs on {} (ws-mux)", a.wt, a.ws);
     std::thread::scope(|s| {
         s.spawn(|| server.listen_ws_mux(&a.ws).unwrap_or_else(|e| fail(format!("ws-mux: {e:?}"))));
         if let Some(at) = &a.ws_tls {
-            println!("marspot-relay: studios on {at} (ws-mux over TLS)");
+            println!("marspot-relay: Macs on {at} (ws-mux over TLS)");
             s.spawn(|| server.listen_ws_mux_tls(at, &ws_tls).unwrap_or_else(|e| fail(format!("ws-mux over TLS: {e:?}"))));
         }
         s.spawn(|| server.listen_wt(&a.wt, &tls).unwrap_or_else(|e| fail(format!("webtransport: {e:?}"))));
