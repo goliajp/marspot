@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1301"  # the sim's births draw their lives from the panes born in the trace
+shell   = "0.7.1302"  # sampling the accounts in a sim run leaves the run as it was
 core    = "0.12.928"  # only a release updater stage older than current/ is refused
 session = "0.11.541"  # only a release updater stage older than current/ is refused; utc build time

@@ -38,6 +38,25 @@ fn sim_the_accounts_strand_at_least_what_their_renewals_count() {
 }
 
 #[test]
+fn sim_the_accounts_sampled_leave_the_run_as_it_was() {
+    let s = trace::read(&crate::strand_day::text()).unwrap();
+    let probes = crate::strand_accts::probes(&s);
+    let go = |sampled: bool| {
+        let mut cfg = Config::new(&s, Kind::V5, "trace", 1);
+        (cfg.params, cfg.limits, cfg.warmup) = (Params::of(Profile::Balanced), Limits::of(Profile::Balanced), 0);
+        if sampled {
+            cfg.probes = &probes;
+        }
+        let o = sim::run(&cfg);
+        (o.digest, o.sum.switches, o.record.probes.len())
+    };
+    let (plain, sampled) = (go(false), go(true));
+    assert_eq!(plain.2, 0);
+    assert_eq!(sampled.2, probes.len());
+    assert_eq!((plain.0, plain.1), (sampled.0, sampled.1), "sampling the accounts changed the run");
+}
+
+#[test]
 fn sim_demand_measures_a_script_over_the_span_given() {
     let s = trace::read(&crate::strand_day::text()).unwrap();
     let t0 = crate::strand_day::T0;

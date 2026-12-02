@@ -198,6 +198,30 @@ impl State {
         State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0, live: Vec::new(), ended: Vec::new(), read_once: false, day_moves: Vec::new(), served: vec![[0.0; 2]; s.windowed.len()], five: Vec::new(), by_sid }
     }
 
+    /// Everything but the queue, to run forward and look at without
+    /// touching the run.
+    pub fn look(&self) -> State {
+        State {
+            now: self.now,
+            windowed: self.windowed.clone(),
+            credited: self.credited.clone(),
+            panes: self.panes.clone(),
+            renewals: self.renewals.clone(),
+            out_gen: self.out_gen.clone(),
+            out_at: self.out_at.clone(),
+            q: Queue::default(),
+            refused: self.refused.clone(),
+            notice_gen: self.notice_gen,
+            live: self.live.clone(),
+            ended: self.ended.clone(),
+            read_once: self.read_once,
+            day_moves: self.day_moves.clone(),
+            served: self.served.clone(),
+            five: self.five.clone(),
+            by_sid: self.by_sid.clone(),
+        }
+    }
+
     /// The pane numbered `sid`, by index.
     pub fn ix(&self, sid: u64) -> Option<usize> {
         self.by_sid.get(&sid).copied()
