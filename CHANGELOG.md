@@ -4,6 +4,48 @@ Notable changes for people using Marspot.
 
 Per-layer version numbers live in `version-vector.toml`.
 
+## 0.24.0
+
+- You can read your studio's panes and agent conversations from a
+  browser. Switch remote access on in the settings file
+  (`remote_enabled = true`, `remote_relay = "<relay host:port>"`), make
+  a pairing string with `marspot-remote pair`, and open the web client
+  (`apps/web`) with it. The page reaches the studio through a relay
+  (`marspot-relay`) that passes only sealed messages; everything between
+  the browser and the studio is end-to-end encrypted, and this version
+  is read-only. The studio connects to the relay over TLS. A device that
+  lost its record pairs again with a new string, and a refused pairing
+  says why: the string expired, was used or was replaced, or the studio
+  knows the browser under another key. With remote access off nothing
+  runs and nothing listens.
+- A window you close while Marspot runs stays closed. Before, a closed
+  window that still had running panes came back the next time Marspot
+  started.
+- After the machine restarts, Marspot no longer goes back to an older
+  version. The copy of Marspot it starts from after a restart could be
+  an old one, which then installed the last published release over the
+  newer build you had. Marspot now refuses to apply an update older than
+  the build it runs, and every install refreshes that copy.
+- A helper asked for on a named model starts whenever some account still
+  has that model left, even when every such account is past the default
+  stop line or the room kept for its panes; `marspot-peer helper start`
+  and `marspot-peer run` then say that the helper went past the default
+  stop and how much is left there. A refusal names the limit behind each
+  account: quota used up, a login needed, refused by the service, your
+  own stop, or no fresh reading.
+- Claude accounts with a five-hour limit are planned with it. A pane
+  refused only on its five-hour window may wait for the window to renew
+  when that is soon and its account has its week left; otherwise, and
+  always for a helper, Marspot moves it to an account with room. An
+  account's five-hour refusal ends when its window renews, not five
+  hours after the refusal.
+- Marspot recognises the login screens of Claude Code, Codex, Gemini
+  and Kimi as the CLIs really draw them, so a pane in the middle of a
+  login is not moved, and a login that ends without success, or that
+  wrote its credentials, is noticed at once.
+- `marspot-peer pane open` answers within five seconds even when the
+  app is too busy to publish a fresh view.
+
 ## 0.23.0
 
 - An agent you start yourself in a pane, for example to log in to an
