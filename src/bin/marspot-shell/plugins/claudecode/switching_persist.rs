@@ -4,7 +4,6 @@
 use super::super::*;
 
 const HEADS_UP_FILE: &str = "heads_up.tsv";
-const REFUSED_FILE: &str = "refused.tsv";
 
 impl ClaudecodePlugin {
     /// What is kept per pane, forgotten for the panes the scan did not see.
@@ -30,7 +29,7 @@ impl ClaudecodePlugin {
 
     pub(in crate::plugins::claudecode) fn load_refused(&mut self, host: &dyn PluginHost) {
         let Ok(dir) = host.state_dir() else { return };
-        if let Ok(text) = fs::read_to_string(dir.join(REFUSED_FILE)) {
+        if let Ok(text) = fs::read_to_string(dir.join(seen::FILE)) {
             self.refused = seen::Seen::decode(&text);
         }
     }
@@ -38,7 +37,7 @@ impl ClaudecodePlugin {
     pub(super) fn persist_refused(&mut self, host: &dyn PluginHost) {
         let Some(text) = self.refused.changed() else { return };
         let Ok(dir) = host.state_dir() else { return };
-        if let Err(e) = fs::write(dir.join(REFUSED_FILE), text) {
+        if let Err(e) = fs::write(dir.join(seen::FILE), text) {
             host.log(LogLevel::Warn, "quota.refused_persist_failed", &format!("{e}"));
         }
     }

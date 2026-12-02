@@ -7,6 +7,9 @@ use marspot::cc_usage::CcAccount;
 pub(in crate::plugins) use marspot_agent::quota::seen::Out;
 pub(in crate::plugins) use marspot_agent::quota::seen::{Resets, Seen};
 
+/// The file in the plugin's state directory the refusals seen are kept in.
+pub(super) const FILE: &str = "refused.tsv";
+
 /// The resets of each profile's account; a profile the feed does not
 /// cover has none.
 pub(super) fn resets_for(

@@ -60,3 +60,27 @@ fn allocation_a_session_id_not_shaped_as_a_uuid_finds_no_transcript() {
     assert_eq!(transcript_of(&meta(&root, "/w/\u{1F600}\u{e9}\u{3042}/x", U1), &HashMap::new()), Some(wide.join(format!("{U1}.jsonl"))));
     fs::remove_dir_all(&root).unwrap();
 }
+
+/// A logout a pane met closes the account's five-hour window to the
+/// planner as the feed's `auth_error` does, until the feed reads the
+/// account again after it.
+#[test]
+fn allocation_a_logout_a_pane_met_leaves_the_five_hours_unplanned() {
+    use marspot_agent::quota::room::{Refusal, Window};
+    let dir = std::env::temp_dir().join(format!("marspot-alloc-logouts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mut file = LogoutsFile::new(dir.clone());
+    assert!(file.read().is_empty(), "no file, no logouts");
+    let mut seen = super::super::seen::Seen::default();
+    seen.note(1, &Refusal { at: 1000, model: String::new(), logged_out: true, window: Window::Week });
+    fs::write(dir.join(super::super::seen::FILE), seen.changed().unwrap()).unwrap();
+    let logged_out = file.read().clone();
+    assert_eq!(logged_out.get(&1), Some(&1000));
+    let account = |profile, measured_at| AccountIn { profile, week_used: 0.5, fable_used: None, fable_known: true, week_renews: 9000, fable_renews: 9000, open: true, measured_at, supply: Vec::new(), five: Some((0.5, Some(5000))) };
+    // read before the logout: closed; read after it: logged in again
+    let mut a = [account(1, 900), account(2, 900), account(1, 1100)];
+    seen_logged_out(&mut a, &logged_out);
+    assert_eq!(a.map(|x| x.five.is_some()), [false, true, true]);
+    fs::remove_dir_all(&dir).unwrap();
+}
