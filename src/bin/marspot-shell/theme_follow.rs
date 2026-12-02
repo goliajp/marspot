@@ -83,13 +83,15 @@ pub(crate) fn at_launch() -> (f64, f64, f64) {
 /// it by hand or from the panel and the next sweep is already using the
 /// new values, with nothing restarted.
 pub(super) fn follow_settings() {
-    if !marspot::settings::reload_if_changed() {
+    let Some(changed) = marspot::settings::reload_if_touched() else { return };
+    // remote access is read from the file, not from the settings
+    super::platform::remote::reconcile();
+    if !changed {
         return;
     }
     if let Some(h) = super::pane_control::hub() {
         h.reload_config();
     }
-    super::platform::remote::reconcile();
     let s = marspot::settings::get();
     marspot::lx_event!(
         "SETTINGS_RELOADED",

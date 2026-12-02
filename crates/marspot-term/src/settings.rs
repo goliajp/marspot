@@ -22,13 +22,8 @@
 //! for the same reason: a downgrade, or a build that predates a key,
 //! must not silently delete what it cannot read.
 //!
-//! ## Reading
-//!
-//! [`get`] hands out a cheap `Arc` snapshot; callers on a hot path
-//! take one per frame rather than per cell.  [`reload_if_changed`] is
-//! a `stat` — cheap enough to sit on the once-a-second sweep that
-//! already runs, which is what makes editing the file by hand take
-//! effect without restarting anything.
+//! [`get`] hands out a cheap `Arc` snapshot: on a hot path, one per
+//! frame, not per cell.  [`reload_if_changed`] is the sweep's `stat`.
 
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -306,17 +301,21 @@ fn publish_mirrors(s: &Settings) {
 /// resolved settings actually differ, so callers can log a transition
 /// rather than a heartbeat.
 ///
-/// One `stat` per call.  Deliberately cheap enough to sit on an
-/// existing once-a-second sweep: that is what makes hand-editing the
-/// file take effect without restarting a layer.
-///
-/// The same sweep follows the system's appearance when the theme
-/// setting says to, which is a second `stat` and only then.
+/// One `stat` per call, cheap enough for an existing once-a-second
+/// sweep: hand edits take effect without restarting a layer.  The same
+/// sweep follows the system's appearance when the theme setting says
+/// to, which is a second `stat` and only then.
 pub fn reload_if_changed() -> bool {
+    reload_if_touched().unwrap_or(false)
+}
+
+/// As [`reload_if_changed`], but None when the file was not touched:
+/// a key these settings do not hold changes only the file.
+pub fn reload_if_touched() -> Option<bool> {
     let now = mtime();
     if cache().read().unwrap_or_else(|p| p.into_inner()).seen == now {
         crate::system_theme::poll();
-        return false;
+        return None;
     }
     let parsed = Arc::new(parse(&std::fs::read_to_string(path()).unwrap_or_default()));
     let mut c = cache().write().unwrap_or_else(|p| p.into_inner());
@@ -326,7 +325,7 @@ pub fn reload_if_changed() -> bool {
     c.settings = parsed;
     drop(c);
     crate::system_theme::poll();
-    changed
+    Some(changed)
 }
 
 /// Install a value directly — for tests, and for callers that already
