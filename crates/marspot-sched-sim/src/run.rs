@@ -6,7 +6,8 @@
 //! [--profile steady|balanced|full] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]
 //! [--accounts]`
 //!
-//! `--moves`: each move a valuation made, and every switch and refusal.
+//! `--moves`: each move a valuation made, every switch and refusal, and
+//! each renewal with the week and Fable window it left.
 //!
 //! `--calib`: v5's scenarios every half hour and what the run realized
 //! over the day after (`calib_v5`).
@@ -156,7 +157,7 @@ pub fn run(a: &Args) -> Result<String, String> {
     if a.moves {
         o.log.iter().filter(|l| l.1 == "sim.value").for_each(|(t, _, l)| s.push_str(&format!("move t={t} {l}\n")));
         o.log.iter().filter(|l| l.1 == "sim.v5.target").for_each(|(t, _, l)| s.push_str(&format!("target t={t} {l}\n")));
-        o.log.iter().filter(|l| l.1 == "sim.switch" || l.1 == "sim.refused").for_each(|(t, k, l)| s.push_str(&format!("{} t={t} {l}\n", &k[4..])));
+        o.log.iter().filter(|l| l.1 == "sim.switch" || l.1 == "sim.refused" || l.1 == "sim.renew").for_each(|(t, k, l)| s.push_str(&format!("{} t={t} {l}\n", &k[4..])));
     }
     if a.calib {
         s.push_str(&crate::calib_v5::lines(&script, &o));

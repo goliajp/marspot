@@ -193,7 +193,8 @@ fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -
         add(&mut sum, w);
         h.terms(w);
     }
-    for (t, tag, line) in &drv.log {
+    // a renewal's line reports what the terms already count
+    for (t, tag, line) in drv.log.iter().filter(|l| l.1 != "sim.renew") {
         h.eat(&t.to_le_bytes());
         h.eat(tag.as_bytes());
         h.eat(line.as_bytes());

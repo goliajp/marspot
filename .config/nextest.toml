@@ -101,6 +101,12 @@ threads-required = "num-cpus"
 filter = 'package(marspot-agent) & test(/^sched::sim::/)'
 slow-timeout = { period = "30s", terminate-after = 10 }
 
+# The sampled day is run twice under v5 in a debug build: 41 s on mini2
+# with the runner to itself, past its minute beside other tests.
+[[profile.default.overrides]]
+filter = 'package(marspot-sched-sim) & test(/^strand_tests::sim_/)'
+slow-timeout = { period = "30s", terminate-after = 10 }
+
 # The pane plan's closed-loop weeks run a week to a thread and take half
 # a minute in a debug build on an idle runner; beside the rest of the
 # suite they can pass a minute without hanging.

@@ -18,6 +18,13 @@ impl Run<'_> {
         Ev::Renew(j) => {
             let left = st.windowed[j].renew();
             st.out_at[j] = None;
+            // what lapsed, the panes on the account and the Fable panes out anywhere
+            let id = st.windowed[j].id;
+            let count = |f: &dyn Fn(&crate::sched::sim::state::Pane) -> bool| st.panes.iter().filter(|p| p.alive && f(p)).count();
+            let (fable_on, plain_on) = (count(&|p| p.on == id && p.fable_main), count(&|p| p.on == id && !p.fable_main));
+            let out = count(&|p| p.blocked && p.fable_main);
+            let line = format!("acct=P{id} left_w={:.5} left_f={:.5} stranded={:.5} fable_on={fable_on} plain_on={plain_on} fable_blocked={out}", left.w, left.v, left.stranded);
+            self.drv.log.push((t, "sim.renew", line));
             self.price.renew(j, t, left);
             let next = st.renewals[j].pop().unwrap_or(t + WEEK_S);
             st.windowed[j].renew = next;
