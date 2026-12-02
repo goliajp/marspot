@@ -3,12 +3,17 @@
 //!
 //! `sched-sim run --policy today|planner|value|v5 (--world <name> [--fit <trace>] |
 //! --trace <file>…) [--seed <n>] [--weeks <n>] [--warmup <n>]
-//! [--profile steady|balanced|full] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]`
+//! [--profile steady|balanced|full] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]
+//! [--accounts]`
 //!
 //! `--moves`: each move a valuation made, and every switch and refusal.
 //!
 //! `--calib`: v5's scenarios every half hour and what the run realized
 //! over the day after (`calib_v5`).
+//!
+//! `--accounts`: each account's stranded Fable window and the run's
+//! switches and refusals as counts, for a run shorter than a week
+//! (`strand_accts`).
 //!
 //! `--past-day`: the planner charges each switch past the fleet's day
 //! this many points instead of never planning one (`Limits::past_day`).
@@ -41,16 +46,19 @@ pub struct Args {
     pub measured: bool,
     /// Print v5's predictions beside what the run realized.
     pub calib: bool,
+    /// Print each account's stranded Fable window (`strand_accts`).
+    pub accounts: bool,
     /// Points a switch past the fleet's day is charged; 0: none is made.
     pub past_day: f64,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
-    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false, moves: false, measured: false, calib: false, past_day: 0.0 };
+    let mut a = Args { policy: Kind::Today, world: None, traces: Vec::new(), fit: None, seed: 1, weeks: 40, warmup: None, profile: Profile::Steady, dense: false, moves: false, measured: false, calib: false, accounts: false, past_day: 0.0 };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
-        if flag == "--dense" || flag == "--moves" || flag == "--measured" || flag == "--calib" {
+        if flag == "--dense" || flag == "--moves" || flag == "--measured" || flag == "--calib" || flag == "--accounts" {
             a.calib |= flag == "--calib";
+            a.accounts |= flag == "--accounts";
             a.dense |= flag == "--dense";
             a.moves |= flag == "--moves";
             a.measured |= flag == "--measured";
@@ -123,6 +131,8 @@ pub fn run(a: &Args) -> Result<String, String> {
     cfg.dense = a.dense;
     cfg.probe = a.calib;
     cfg.shares = shares(&script);
+    let probes = if a.accounts { crate::strand_accts::probes(script.end) } else { Vec::new() };
+    cfg.probes = &probes;
     let t0 = Instant::now();
     let o = sim::run(&cfg);
     let secs = t0.elapsed().as_secs_f64();
@@ -150,6 +160,10 @@ pub fn run(a: &Args) -> Result<String, String> {
     }
     if a.calib {
         s.push_str(&crate::calib_v5::lines(&script, &o));
+    }
+    if a.accounts {
+        s.push_str(&crate::strand_accts::lines(&o));
+        s.push_str(&format!("counts switches={} refusals={}\n", o.sum.switches, o.sum.refusals));
     }
     s.push_str(&format!("per_week_s forecast={fc:.4} today={today:.4} planner_input={input:.4} planner_step={step:.4} replayed_checks={checks:.4}\n"));
     Ok(s)

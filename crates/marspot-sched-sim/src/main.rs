@@ -46,6 +46,7 @@ mod records;
 mod rules;
 mod run;
 mod side;
+mod strand_accts;
 mod strand_day;
 mod summary;
 mod words;
@@ -62,7 +63,7 @@ fn usage() -> ! {
     eprintln!("usage: sched-sim demand <trace> [--world W] [--seeds N]");
     eprintln!("usage: sched-sim strand-day > <file>");
     eprintln!("usage: sched-sim rules <events> [--from <unix>] [--to <unix>]");
-    eprintln!("usage: sched-sim run --policy today|planner|value|v5 (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]");
+    eprintln!("usage: sched-sim run --policy today|planner|value|v5 (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense] [--moves] [--measured] [--calib] [--accounts]");
     eprintln!("usage: sched-sim collect --out <dir> [--state <dir>] [--claude <projects dir>]... [--codex <sessions dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]");
     std::process::exit(2)
 }
