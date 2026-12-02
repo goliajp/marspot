@@ -113,6 +113,9 @@ EOF
   cat >"$S/stubs/ssh" <<EOF
 #!/bin/bash
 printf '%s\n' "\$*" >>"$S/ssh.log"
+# \$S/gone-after holds N: the host answers no login after its Nth hold
+# ends, as when it is restarted the moment the lock is let go
+[[ -e "$S/host-gone" ]] && { echo "ssh: connect to host: Operation timed out" >&2; exit 255; }
 # the far side keeps its own clock: a stand-in for this machine's leaves PATH
 studio="$S/studio:"
 PATH="\${PATH//"\$studio"/}"
@@ -128,11 +131,16 @@ case "\$cmd" in
     echo '    bundle path="/System/Library/CoreServices/Dock.app"'
     exit 0 ;;
   *bench-lock*bin/test-*.sh*)
-    exec env HOME="$S/home" E2E_BENCH_LOCK="$S/stubs/bench-lock" E2E_LOCK_LOG="$S/lock.log" perl -e 'setpgrp(0, 0); exec @ARGV or die' bash -c "\$cmd" ;;
+    held=(env HOME="$S/home" E2E_BENCH_LOCK="$S/stubs/bench-lock" E2E_LOCK_LOG="$S/lock.log" perl -e 'setpgrp(0, 0); exec @ARGV or die' bash -c "\$cmd")
+    [[ -e "$S/gone-after" ]] || exec "\${held[@]}"
+    n=\$(( \$(cat "$S/hold.n" 2>/dev/null || echo 0) + 1 ))
+    echo \$n >"$S/hold.n"
+    rc=0
+    "\${held[@]}" || rc=\$?
+    [[ \$n == "\$(cat "$S/gone-after")" ]] && touch "$S/host-gone"
+    exit \$rc ;;
   *"kill -TERM -- -"*)
     exec bash -c "\$cmd" ;;
-  *"cat "*.clean)
-    exec env HOME="$S/home" bash -c "\$cmd" ;;
   *_e2e-own-jobs.py)
     exec env HOME="$S/home" E2E_BENCH_LOCK="$S/stubs/bench-lock" E2E_LOCK_LOG="$S/lock.log" bash -c "\$cmd" ;;
   # the removal of a suite's sandbox, and the listing of earlier runs'

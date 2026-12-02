@@ -35,8 +35,9 @@ run_suite() {
     remote_gui "cd ~/$REMOTE_DIR && bin/_active_iterm.sh close $current_sd/iterm.pids" || true
   fi
   reap_sandbox "$current_sd"
-  # nothing a suite opened may outlive it: the check made inside the hold
-  left_ls="$(read_clean "$current_sd")" || left_rc=$?
+  # nothing a suite opened may outlive it: the check made and printed
+  # inside the hold
+  left_ls="$(held_clean "$HELD_OUT")" || left_rc=$?
   # the suite's own status, where the hold's command gave the check's
   if [[ $left_ls =~ (^|$'\n')suite_rc=([0-9]+) ]]; then
     suite_rc=${BASH_REMATCH[2]}

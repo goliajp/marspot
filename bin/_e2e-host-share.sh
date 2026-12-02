@@ -38,16 +38,16 @@ wait_own_jobs() {
   done
 }
 
-# run_held CMD: CMD (locked_cmd's) through remote_gui once no other job
-# of ours holds the lock, again while the hold finds one that took it
-# first, until MAX_WAIT from now.  Sets suite_rc; OWN_JOB_RC when the
-# suite was never started
+# run_held CMD: CMD (locked_cmd's) through remote_held, its output kept
+# in HELD_OUT, once no other job of ours holds the lock, again while the
+# hold finds one that took it first, until MAX_WAIT from now.  Sets
+# suite_rc; OWN_JOB_RC when the suite was never started
 run_held() {
   local deadline=$(($(date +%s) + MAX_WAIT))
   suite_rc=$OWN_JOB_RC
   while wait_own_jobs "$deadline"; do
     suite_rc=0
-    remote_gui "$1" || suite_rc=$?
+    remote_held "$1" "$HELD_OUT" || suite_rc=$?
     ((suite_rc == OWN_JOB_RC)) || return 0
     echo "==> a job of ours took $HOST's lock first; waiting for it"
     # of two window runs' holds the later yields (bin/_e2e-own-jobs.py);
