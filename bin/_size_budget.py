@@ -319,7 +319,8 @@ def _history_lines(path):
     """The kept lines, re-laid under HISTORY_COLUMNS when the file has other columns."""
     if not os.path.exists(path):
         return []
-    head, *lines = open(path).read().splitlines()
+    # an empty file (a write cut short) has no header and no lines
+    head, *lines = open(path).read().splitlines() or [""]
     cols = head.split("\t")
     if cols == list(HISTORY_COLUMNS):
         return lines
