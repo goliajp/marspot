@@ -66,3 +66,30 @@ fn sched_sim_five_every_policy_runs_a_five_hour_world_alike_twice() {
         assert!(a.sum.used > 0.0, "{:?}", a.sum);
     }
 }
+
+#[test]
+fn sched_sim_five_a_spent_window_is_the_only_reason_as_the_shell_reads_it() {
+    let q = |f: f64| Quant { id: 1, r: 0.5, f, t: 50.0, tf: 50.0, open: false, stale: false };
+    let read = [(1, 0.99, 3600, FIVE_FULL)];
+    assert!(plan(&read, &[q(0.2)], 0).get(1).unwrap().only);
+    // its Fable window spent too: not the window alone, as in the shell
+    assert!(!plan(&read, &[q(0.0)], 0).get(1).unwrap().only);
+    assert!(!plan(&read, &[Quant { r: 0.0, ..q(0.2) }], 0).get(1).unwrap().only);
+}
+
+#[test]
+fn sched_sim_five_the_engine_stops_serving_where_the_feed_reads_closed() {
+    let s = world(&[1], &[], 1);
+    let mut st = State::new(&s);
+    st.five = vec![Some(Acct { left: 0.03 * FIVE_FULL, renew: FIVE_S, full: FIVE_FULL })];
+    assert!(!spent(&st, 0) && give(&st, 0, 0.001 * FIVE_FULL) > 0.99);
+    let closed = |st: &State| {
+        let (mut q, mut e) = (vec![st.windowed[0].read(0, [0.0; 2])], vec![st.windowed[0].read_exact(0, [0.0; 2])]);
+        read(st, &mut q, &mut e);
+        !q[0].open && !e[0].open
+    };
+    assert!(!closed(&st));
+    // at the margin: refused and read closed alike
+    st.five[0].as_mut().unwrap().left = 0.02 * FIVE_FULL;
+    assert!(spent(&st, 0) && give(&st, 0, 0.01) == 0.0 && closed(&st));
+}

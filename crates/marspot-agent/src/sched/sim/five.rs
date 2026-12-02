@@ -4,10 +4,12 @@
 //!
 //! A world names what share of the windowed accounts have one (drawn from
 //! the world's own stream, as is where each one's five hours start) and
-//! how big a full window is.  An account whose window is spent answers
-//! no pane until it renews; the feed reads it closed then, and gives
-//! the window's share used and its end as the shell's feed does.  A
-//! world with no five-hour window plays as before: nothing here runs.
+//! how big a full window is.  A window is spent from the margin the
+//! shell reads as spent (98%): the shell turns panes away from there
+//! on, so its account answers no pane from there until it renews, and
+//! the feed reads it closed from the same moment.  The feed gives the
+//! window's share used and its end as the shell's feed does.  A world
+//! with no five-hour window plays as before: nothing here runs.
 
 use super::r#gen::rng::Stream;
 use super::state::State;
@@ -80,17 +82,22 @@ pub fn renew(st: &mut State, t: i64) {
     }
 }
 
+/// What of a window is left to serve before the margin, weeks.
+fn usable(a: &Acct) -> f64 {
+    (a.left - (1.0 - SPENT) * a.full).max(0.0)
+}
+
 /// Of `x` weeks asked of account `j`, the share its window gives.
 pub fn give(st: &State, j: usize, x: f64) -> f64 {
     match st.five.get(j).copied().flatten() {
-        Some(a) if x > EPS => (a.left / x).clamp(0.0, 1.0),
+        Some(a) if x > EPS => (usable(&a) / x).clamp(0.0, 1.0),
         _ => 1.0,
     }
 }
 
 /// Account `j`'s window is spent.
 pub fn spent(st: &State, j: usize) -> bool {
-    st.five.get(j).copied().flatten().is_some_and(|a| a.left <= EPS)
+    st.five.get(j).copied().flatten().is_some_and(|a| usable(&a) <= EPS)
 }
 
 /// Seconds until account `j`'s window runs out at `d` weeks an hour or
@@ -98,7 +105,7 @@ pub fn spent(st: &State, j: usize) -> bool {
 pub fn out_in(st: &State, j: usize, d: f64) -> Option<f64> {
     let a = st.five.get(j).copied().flatten()?;
     let renews = (a.renew - st.now) as f64;
-    let runs_out = if d > EPS && a.left > EPS { a.left / d * 3600.0 } else { f64::INFINITY };
+    let runs_out = if d > EPS && usable(&a) > EPS { usable(&a) / d * 3600.0 } else { f64::INFINITY };
     Some(renews.min(runs_out))
 }
 
@@ -123,15 +130,16 @@ pub fn read(st: &State, quants: &mut [Quant], exact: &mut [Quant]) -> Vec<(u8, f
     out
 }
 
-/// The windows read at `at` as v5 plans them at `now`; an account read
-/// closed with its week left is closed by its window alone.
+/// The windows read at `at` as v5 plans them at `now`, as the shell's
+/// `fives` does: an account read closed, its window spent, its week and
+/// its Fable window left, is closed by its window alone.
 pub fn plan(read: &[(u8, f64, i64, f64)], quants: &[Quant], now: i64) -> Fives {
     let list: Vec<Five> = read
         .iter()
         .map(|&(id, u, renew, full)| {
             let spent = u >= SPENT;
-            let week = quants.iter().find(|q| q.id == id).is_some_and(|q| q.r > EPS);
-            Five { id, left: if spent { 0.0 } else { (1.0 - u) * full }, renews_h: (renew - now) as f64 / 3600.0, full, only: spent && week }
+            let rest = quants.iter().find(|q| q.id == id).is_some_and(|q| !q.open && q.r > EPS && q.f > EPS);
+            Five { id, left: if spent { 0.0 } else { (1.0 - u) * full }, renews_h: (renew - now) as f64 / 3600.0, full, only: spent && rest }
         })
         .collect();
     Fives::of(&list)
