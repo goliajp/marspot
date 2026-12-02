@@ -93,7 +93,7 @@ pub(crate) fn with_port<R>(caller: Option<u64>, f: impl FnOnce(&mut Port) -> R) 
         caller_name: "marspot".into(),
         obs: observe::shared().fresh(observe::INTERVAL),
         cfg: h.config(),
-        view: |_| observe::shared().fresh(observe::INTERVAL),
+        view: |_, w| observe::shared().fresh_within(w.age, w.wait),
     };
     Some(f(&mut Port { conn: &mut conn, ctx: &ctx, shadow_only: false }))
 }

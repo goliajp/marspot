@@ -17,7 +17,7 @@ use crate::plugins::zombie::attrib::Known;
 use crate::plugins::zombie::stop::tests::{Shell, observe, under};
 
 fn ctx(caller: CallerKey, obs: Observation) -> Ctx {
-    Ctx { caller, caller_name: "a#1".into(), obs: Arc::new(obs), cfg: Arc::new(Config::default()), view: |c| c.obs.clone() }
+    Ctx { caller, caller_name: "a#1".into(), obs: Arc::new(obs), cfg: Arc::new(Config::default()), view: |c, _| c.obs.clone() }
 }
 
 fn args(ids: Vec<String>, force: bool) -> ProcStopArgs {

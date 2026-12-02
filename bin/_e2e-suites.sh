@@ -56,6 +56,7 @@ DEFAULT_SUITES=(
   test-state-map.sh
   test-helper-strip.sh
   test-pane-control.sh
+  test-pane-open-name.sh
   test-pane-peek.sh
   test-agent-control.sh
   test-pane-lock.sh

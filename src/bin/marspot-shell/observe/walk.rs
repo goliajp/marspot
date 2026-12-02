@@ -97,3 +97,22 @@ pub(super) fn run(shared: &Shared, mut build: impl FnMut(&AtomicU64) -> Observat
         }
     }
 }
+
+/// Marks the observer dead when its thread ends, by return or by
+/// unwinding, and wakes everyone waiting on it.
+pub(super) struct Obituary<'a>(pub(super) &'a Shared);
+
+impl Drop for Obituary<'_> {
+    fn drop(&mut self) {
+        let mut g = self.0.state();
+        g.dead = true;
+        if std::thread::panicking() && !g.stop {
+            marspot::lx_error!(
+                "shell.observe.died",
+                "the observer thread panicked; consumers keep the last observation"
+            );
+        }
+        drop(g);
+        self.0.changed.notify_all();
+    }
+}

@@ -76,6 +76,8 @@ expected_secs() {
     # wait for the lock included as above
     test-helper-strip.sh) echo 455 ;;
     test-pane-control.sh) echo 55 ;;
+    # no reading yet: about as long as test-pane-control.sh
+    test-pane-open-name.sh) echo 60 ;;
     # its gui hold in bench-lock's log, one passing run of 2026-11-30
     test-pane-peek.sh) echo 49 ;;
     test-agent-control.sh) echo 507 ;;

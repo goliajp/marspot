@@ -266,3 +266,26 @@ fn a_retired_observer_drops_its_table_and_walks_no_more() {
     assert!(obs.latest().table.rows().is_empty());
     assert_eq!(obs.walks(), walks, "walked after it was put away");
 }
+
+/// A caller with a time limit is not held by a build that is stuck: past
+/// the limit it gets the latest observation.
+#[test]
+fn a_stuck_build_holds_a_bounded_wait_only_as_long_as_its_limit() {
+    let (release, stuck) = marspot_chan::channel::<()>();
+    let mut builds = 0;
+    let obs = Observer::spawn_with(Duration::from_secs(3600), move |_| {
+        builds += 1;
+        if builds > 1 {
+            // held until the test ends
+            let _ = stuck.recv();
+        }
+        Observation::from_parts(Instant::now(), ProcTable::from_rows(Vec::new()), Vec::new(), |_| None)
+    });
+    let first = obs.latest();
+    let asked = Instant::now();
+    let got = obs.fresh_within(Duration::ZERO, Some(Duration::from_millis(200)));
+    let waited = asked.elapsed();
+    assert!(Arc::ptr_eq(&got, &first), "the latest there was");
+    assert!(waited >= Duration::from_millis(200) && waited < Duration::from_secs(5), "waited {waited:?}");
+    drop(release);
+}

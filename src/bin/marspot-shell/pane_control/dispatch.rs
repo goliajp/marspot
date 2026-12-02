@@ -2,6 +2,7 @@
 //! switches and the rates, run the op, write down what was refused.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use marspot_peer::control::{ErrorCode, Op, Reject, Response, request};
 use marspot_peer::json::Value;
@@ -21,15 +22,35 @@ pub(super) struct Ctx {
     pub caller_name: String,
     pub obs: Arc<Observation>,
     pub cfg: Arc<Config>,
-    /// Where a view taken now comes from.
-    pub view: fn(&Ctx) -> Arc<Observation>,
+    /// Where a view as recent as asked comes from.
+    pub view: fn(&Ctx, Want) -> Arc<Observation>,
 }
+
+/// A view at most `age` old, waited for at most `wait` (`None`: until it
+/// comes); past the wait, the latest there is.
+#[derive(Clone, Copy)]
+pub(super) struct Want {
+    pub age: Duration,
+    pub wait: Option<Duration>,
+}
+
+/// How long an open waits for a view taken after it.  Normally that is
+/// the walk under way plus one more, well under a second; five seconds,
+/// two and a half of the observer's intervals, means the walk is stuck
+/// rather than slow, and the open answers without it.
+pub(super) const FROM_NOW_WAIT: Duration = Duration::from_secs(5);
 
 impl Ctx {
     /// A view at most the observer's interval old, for a request that
     /// waited after `obs` was taken.
     pub fn view_now(&self) -> Arc<Observation> {
-        (self.view)(self)
+        (self.view)(self, Want { age: observe::INTERVAL, wait: None })
+    }
+
+    /// A view taken after this call, published for every request that
+    /// comes after it; after [`FROM_NOW_WAIT`], the latest there is.
+    pub fn view_from_now(&self) -> Arc<Observation> {
+        (self.view)(self, Want { age: Duration::ZERO, wait: Some(FROM_NOW_WAIT) })
     }
 }
 
@@ -49,7 +70,7 @@ pub(super) fn handle(conn: &mut Conn, line: &str) -> Response {
         CallerKey::External => "external".into(),
     };
     // walks are shared per interval, so a later view costs at most one more
-    let ctx = Ctx { caller, caller_name, obs, cfg: conn.hub.config(), view: |_| observe::shared().fresh(observe::INTERVAL) };
+    let ctx = Ctx { caller, caller_name, obs, cfg: conn.hub.config(), view: |_, w| observe::shared().fresh_within(w.age, w.wait) };
     let op_name: &'static str = static_name(&req.op);
     match run(conn, &ctx, &req.op) {
         Ok(v) => Response::Ok(v),
