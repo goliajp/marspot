@@ -198,9 +198,12 @@ console.log(`reconnected\t${reconnected}`);
 // With REPAIR_DIR (the remote process's directory) and PAIR_CMD (a JSON
 // argv that prints a fresh pairing string): the studio forgets this device
 // while the page still keeps its record, and a pasted string pairs it
-// again; then a pairing the studio refuses (the device is in its table
-// already) keeps no record; then, forgotten once more, a fresh string
-// pairs it.  Prints `repaired <0|1>`
+// again; then the page loses its record while the studio keeps the device
+// (a pairing cut off before the page saw it let in), and a pasted string
+// pairs it again with the same line; then the studio knows the device's id
+// by another key and refuses a pairing, saying so, with the kept record
+// offered and kept, and without a record keeping none; then, forgotten
+// once more, a fresh string pairs it.  Prints `repaired <0|1>`
 let repaired = 0;
 if (process.env.REPAIR_DIR) {
   const [cmd, ...args] = JSON.parse(process.env.PAIR_CMD);
@@ -208,21 +211,40 @@ if (process.env.REPAIR_DIR) {
   const fresh = () => execFileSync(cmd, args, { encoding: "utf8" }).trim();
   const paired = () => readFileSync(table, "utf8").split("\n").filter((l) => l.endsWith("\tpaired")).length;
   const keeps = () => js(`localStorage.getItem("marspot.studio") !== null`);
+  const said = () => js(`document.getElementById("status").textContent`);
+  const refused = async (what) => {
+    await until(what, async () => {
+      const s = await js(`document.body.dataset.state`);
+      if (s === "connected") fail(`the studio let in a pairing it should refuse: ${what}`);
+      return s === "disconnected";
+    });
+    if (!(await js(`!document.getElementById("pair").hidden`))) fail("the pairing form is not offered after a refused pairing");
+    return said();
+  };
 
   writeFileSync(table, "");
   if (!(await keeps())) fail("the page kept no record before the studio forgot it");
   await connectPage(fresh());
   if (paired() !== 1) fail("a pasted string did not pair the device the studio forgot");
 
+  const line = readFileSync(table, "utf8");
+  await js(`localStorage.clear()`);
+  await connectPage(fresh());
+  if (readFileSync(table, "utf8") !== line) fail("pairing again with the recorded key changed the studio's line");
+  if (!(await keeps())) fail("the page kept no record after pairing again");
+
+  const id = line.split("\t")[0];
+  writeFileSync(table, `${id}\t04${"ab".repeat(64)}\tsig\tother\n`);
+  await submitPage(fresh());
+  let text = await refused("the studio to refuse a pairing under another key");
+  if (!text.includes("another key") || !text.includes("Leave the field empty")) fail(`a refusal with a kept record says: ${text}`);
+  if (!(await keeps())) fail("a refused pairing dropped the record kept from before");
+
   await js(`localStorage.clear()`);
   await submitPage(fresh());
-  await until("the studio to refuse the pairing", async () => {
-    const s = await js(`document.body.dataset.state`);
-    if (s === "connected") fail("the studio let in a pairing of a device it has already");
-    return s === "disconnected";
-  });
+  text = await refused("the studio to refuse a pairing without a record");
+  if (!text.includes("another key") || text.includes("Leave the field empty")) fail(`a refusal without a record says: ${text}`);
   if (await keeps()) fail("the page kept the studio after the studio refused the pairing");
-  if (!(await js(`!document.getElementById("pair").hidden`))) fail("the pairing form is not offered after a refused pairing");
 
   writeFileSync(table, "");
   await connectPage(fresh());

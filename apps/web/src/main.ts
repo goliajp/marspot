@@ -9,6 +9,7 @@ import type { Incoming, Pane } from "./model.js";
 import { Conversation, Panes } from "./model.js";
 import type { Studio } from "./pairing.js";
 import { parsePairing, relayOrigin, relayProblem } from "./pairing.js";
+import { pairingFailed } from "./refusal.js";
 import { Session } from "./session.js";
 import { loadStudio, saveStudio } from "./stored.js";
 import { renderTree } from "./tree.js";
@@ -68,15 +69,23 @@ class App {
     this.drop();
     shown(false);
     status(pairKey ? "Pairing…" : "Connecting…", "connecting");
-    const s = await Session.connect(this.core, studio, this.dev, pairKey);
+    const failed = (e: Error) => status(pairKey ? pairingFailed(e.message, loadStudio() !== null) : `Could not connect: ${e.message}`, "disconnected");
+    let s: Session;
+    try {
+      s = await Session.connect(this.core, studio, this.dev, pairKey);
+    } catch (e) {
+      return failed(e as Error);
+    }
     this.session = s;
     s.followPanes();
     // the studio checks this device's proof, and a pairing's, only after the
     // handshake has left this side: the first record it seals says it let
-    // the device in, and only then is the studio kept as paired.  A refused
-    // pairing so keeps nothing, and a pasted string always pairs, so a drop
-    // between the studio's acceptance and its first record costs one more
-    // pairing string at most
+    // the device in, and only then is the studio kept as paired, so a
+    // refused pairing keeps nothing.  The studio enrols the device before
+    // that record: if the connection drops in between, the studio has the
+    // device and the page has no record.  A new pairing string then pairs
+    // it again, as the studio lets a device that is in its table pair again
+    // with the key it is recorded with
     let accepted = false;
     s.run((m) => {
       if (!accepted) {
@@ -91,7 +100,7 @@ class App {
       this.drop();
       shown(false);
       if (accepted) status(`Disconnected: ${e.message}. Connect again to continue.`, "disconnected");
-      else status(`Could not connect: ${e.message}`, "disconnected");
+      else failed(e);
     });
   }
 

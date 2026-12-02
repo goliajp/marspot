@@ -31,8 +31,11 @@
 #     string; that record holds no pairing key;
 #   - a pasted pairing string always pairs: the studio forgets the device
 #     while the page keeps its record, and a fresh string enrols it
-#     again; a pairing the studio refuses keeps no record, and a fresh
-#     string after it pairs.
+#     again; the page loses its record while the studio keeps the device,
+#     and a fresh string pairs it again with the studio's line unchanged;
+#     the studio knows the device's id by another key, refuses the
+#     pairing and the page says so (offering the kept studio when it has
+#     one) and keeps no new record; a fresh string after it pairs.
 #
 # Runs where a browser is: CHROME names it, else the newest Playwright
 # headless shell, else google-chrome.  Needs bun, node, cargo, openssl
@@ -135,5 +138,5 @@ ok "the relay forwarded $(wc -c < "$SB/capture.bin" | tr -d ' ') bytes and none 
 [[ "$(sed -n 's/^reconnected\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not connect again"
 ok "the remote process went away: the page offered the pairing form again and reconnected as the paired device without a reload or the pairing string"
 [[ "$(sed -n 's/^repaired\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not pair again with a fresh string"
-ok "a pasted string paired the device the studio had forgotten; a refused pairing kept no record; a fresh string after it paired"
+ok "a pasted string paired the device the studio had forgotten, and the device the page had lost its record of; a refusal under another key said why and kept no new record; a fresh string after it paired"
 echo "PASS"

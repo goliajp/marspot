@@ -37,7 +37,13 @@ of them.
    the studio's address and identity (never the pairing key) once the
    studio has let it in. Later, press Connect with the field empty to
    connect as the paired device. A pasted string always pairs; if the
-   studio no longer knows this browser, pair it again with a new string.
+   studio no longer knows this browser, or the page lost its record,
+   pair it again with a new string. The studio refuses a pairing string
+   that has expired, has paired a device already or was replaced by a
+   newer one, and refuses this browser if its device table holds the
+   browser's id under another key; the page says which, and when it
+   still keeps a paired studio, that Connect with the field empty
+   reaches it.
 4. Pick an agent pane in the tree to read its conversation; **Earlier
    messages** reads further back.
 
