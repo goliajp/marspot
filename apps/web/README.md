@@ -21,22 +21,30 @@ as `application/wasm`.
 
 ## Use
 
-1. Switch remote access on in the studio's settings (`remote_enabled = true`,
-   `remote_listen = "127.0.0.1:<port>"`). The remote process writes its
-   identity key to `remote/identity.pub` and where it listens to
-   `remote/listen` in the state directory.
-2. Allow the page's address in the same settings:
-   `remote_origins = "http://127.0.0.1:<page port>"` (the page's scheme, host
-   and port; several are separated by commas).
-3. Open the page. It shows a line for this browser; append it to the studio's
-   `remote/devices.tsv`.
-4. Enter the pairing string `marspot1:<contents of identity.pub>@<contents of
-   listen>` and press Connect.
-5. Pick an agent pane in the tree to read its conversation; **Earlier
+The page reaches the studio through the relay (`marspot-relay`) over
+WebTransport; the studio's remote process keeps a connection to the same
+relay. The relay passes sealed messages between the two and can read none
+of them.
+
+1. Switch remote access on in the studio's settings (`remote_enabled =
+   true`, `remote_relay = "<relay host:port>"`).
+2. On the studio, make a pairing string: `marspot-remote pair --dir
+   <state dir>/remote --relay <relay host:port as devices reach it>`. It
+   is good for five minutes and pairs one device.
+3. Open the page, enter the pairing string and press Connect, or open the
+   page at `…/#pair=<pairing string>`. The first connection pairs this
+   browser: the studio enters it in its device table. Later connections
+   with the same string, or after the string has expired, connect as the
+   paired device.
+4. Pick an agent pane in the tree to read its conversation; **Earlier
    messages** reads further back.
+
+Once the page has a pairing string it connects only to that string's
+relay; to use another relay, load the page again.
 
 ## Test
 
-`apps/web/bin/test-browser.sh` runs the page in headless Chromium against a
-real `marspot-remote` that serves a recorded Claude Code session, and checks
-that the page shows the panes and the whole conversation in order.
+`apps/web/bin/test-browser.sh` runs the page in headless Chromium through a
+real `marspot-relay` against a real `marspot-remote` that serves a recorded
+Claude Code session, and checks that the page pairs, shows the panes and the
+whole conversation in order, and reaches no origin but the relay's.

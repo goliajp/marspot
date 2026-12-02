@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:* ws://localhost:* ws://[::1]:*; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Marspot</title>
 <link rel="stylesheet" href="app.css">
@@ -17,11 +17,9 @@
 <section id="pair">
   <form id="pair-form">
     <label for="pairing">Pairing string from the studio</label>
-    <input id="pairing" autocomplete="off" spellcheck="false" placeholder="marspot1:…@127.0.0.1:…">
+    <input id="pairing" autocomplete="off" spellcheck="false" placeholder="mp1.…">
     <button id="connect" type="submit">Connect</button>
   </form>
-  <p>Add this browser to the studio's device table (<code>remote/devices.tsv</code>) before connecting:</p>
-  <pre id="device-line"></pre>
 </section>
 <main id="main" hidden>
   <nav id="tree" aria-label="Panes"></nav>

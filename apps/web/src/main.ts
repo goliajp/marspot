@@ -1,17 +1,20 @@
-// the page: pair with a studio, then follow its panes and read one
-// conversation at a time
+// the page: pair with a studio through the relay the pairing string
+// names, then follow its panes and read one conversation at a time
 
 import { Core } from "./core.js";
 import { renderConvo } from "./convo.js";
-import { device, deviceLine, hex, unhex } from "./device.js";
+import { device, hex } from "./device.js";
 import type { Device } from "./device.js";
 import type { Incoming, Pane } from "./model.js";
 import { Conversation, Panes } from "./model.js";
-import type { Pairing } from "./session.js";
+import type { Pairing } from "./pairing.js";
+import { parsePairing, relayOrigin } from "./pairing.js";
 import { Session } from "./session.js";
 import { renderTree } from "./tree.js";
 
 const PAIRING_KEY = "marspot.pairing";
+// the identity key (hex) of the studio this device has paired with
+const PAIRED_KEY = "marspot.paired";
 
 function el<T extends HTMLElement>(id: string): T {
   const e = document.getElementById(id);
@@ -19,12 +22,20 @@ function el<T extends HTMLElement>(id: string): T {
   return e as T;
 }
 
-// `marspot1:<studio identity, 64 hex digits>@<host:port>`
-export function parsePairing(s: string): Pairing | null {
-  const m = /^marspot1:([0-9a-f]{64})@([A-Za-z0-9.\-]+|\[[0-9a-f:]+\]):(\d{1,5})$/i.exec(s.trim());
-  const identity = m ? unhex(m[1]) : null;
-  if (!m || !identity) return null;
-  return { identity, url: `ws://${m[2]}:${m[3]}/` };
+// the page connects to one origin only: the relay's.  The page's own
+// policy allows any https origin until the pairing string names the relay;
+// a second policy then narrows connections to it alone, and as policies
+// only ever narrow, another relay needs the page loaded again
+let pinned: string | null = null;
+
+function pinRelay(origin: string): boolean {
+  if (pinned !== null) return pinned === origin;
+  const meta = document.createElement("meta");
+  meta.httpEquiv = "Content-Security-Policy";
+  meta.content = `connect-src ${origin}`;
+  document.head.append(meta);
+  pinned = origin;
+  return true;
 }
 
 function status(text: string, state: string): void {
@@ -49,21 +60,28 @@ class App {
     private readonly dev: Device,
   ) {}
 
-  connect(p: Pairing): Promise<void> {
-    const next = this.attempts.then(() => this.open(p));
+  connect(p: Pairing, pair: boolean): Promise<void> {
+    const next = this.attempts.then(() => this.open(p, pair));
     this.attempts = next.catch(() => {});
     return next;
   }
 
-  private async open(p: Pairing): Promise<void> {
+  private async open(p: Pairing, pair: boolean): Promise<void> {
     this.drop();
-    status("Connecting…", "connecting");
-    const s = await Session.connect(this.core, p, this.dev);
+    status(pair ? "Pairing…" : "Connecting…", "connecting");
+    const s = await Session.connect(this.core, p, this.dev, pair);
     this.session = s;
     status(`Connected · this device ${hex(this.dev.id).slice(0, 8)}`, "connected");
     shown(true);
     s.followPanes();
-    s.run((m) => this.take(m)).catch((e: Error) => {
+    let first = true;
+    s.run((m) => {
+      // the studio sends nothing unless it took the handshake, so a
+      // pairing is done once anything comes
+      if (first && pair) localStorage.setItem(PAIRED_KEY, hex(p.identity));
+      first = false;
+      this.take(m);
+    }).catch((e: Error) => {
       if (this.session !== s) return;
       this.drop();
       shown(false);
@@ -133,18 +151,25 @@ async function boot(): Promise<void> {
   });
   const [core, dev] = await Promise.all([Core.load("core.wasm"), device()]);
   const app = new App(core, dev);
-  el("device-line").textContent = deviceLine(dev);
   const input = el<HTMLInputElement>("pairing");
   input.value = localStorage.getItem(PAIRING_KEY) ?? "";
+  // a pairing link carries the string after `#pair=`, which no server sees
+  if (location.hash.startsWith("#pair=")) {
+    input.value = decodeURIComponent(location.hash.slice(6));
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   const button = el<HTMLButtonElement>("connect");
   el("pair-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const p = parsePairing(input.value);
     if (!p) return status("That is not a pairing string", "unpaired");
+    if (!pinRelay(relayOrigin(p))) return status("This pairing string names another relay: load the page again to use it", "unpaired");
+    const pair = localStorage.getItem(PAIRED_KEY) !== hex(p.identity);
+    if (pair && p.expires * 1000 < Date.now()) return status("This pairing string has expired: make a new one on the studio", "unpaired");
     localStorage.setItem(PAIRING_KEY, input.value.trim());
     button.disabled = true;
     app
-      .connect(p)
+      .connect(p, pair)
       .catch((e: Error) => status(`Could not connect: ${e.message}`, "disconnected"))
       .finally(() => (button.disabled = false));
   });

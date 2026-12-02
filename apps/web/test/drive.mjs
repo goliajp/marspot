@@ -1,41 +1,58 @@
 // drives the page in headless Chromium over the DevTools protocol, the
-// way a person would: enters the pairing string, records the device
-// line in the studio's device table, connects, opens the Claude pane,
-// pages back to the start, and waits for the whole conversation.
+// way a person would: enters the pairing string, pairs through the relay,
+// opens the Claude pane, pages back to the start, and waits for the whole
+// conversation.
 //
-// node drive.mjs <chrome> <page url> <pairing string> <devices.tsv> <messages wanted> <seconds> <profile dir>
+// node drive.mjs <chrome> <page url> <pairing string> <messages wanted> <seconds> <profile dir>
 //
-// With RESTART_PID (the remote process) and RESTART_CMD (a JSON argv that
-// starts it again on the same address), it then stops the remote process,
-// waits for the page to offer the pairing form again, starts a new one and
-// connects again without reloading.
+// CHROME_ARGS: a JSON array of more browser flags (a test relay's
+// certificate).  PANES: the panes the tree must show (default 3); IDLE_PANE:
+// a pane whose state must be idle before the wait ends (default 1; empty
+// for none).
+//
+// With RESTART_PID (the remote process), RESTART_CMD (a JSON argv that
+// starts it again), RESTART_READY (a file the new one writes `registered`
+// to once the relay has it) and RESTART_PIDFILE (where the new one's pid
+// goes, for the caller to end it whatever happens here), it then stops the
+// remote process, waits for the page to offer the pairing form again,
+// starts a new one and connects again, as the paired device, without
+// reloading.
 //
 // prints `pane` lines (id, kind, state, depth, name), `msg` lines (role,
-// tool, status, first line), `csp <violations>`, `pages <clicks>` and
+// tool, status, first line), `csp <violations>`, `pinned <0|1>` (the page
+// may connect to the relay's origin only), `pages <clicks>` and
 // `reconnected <0|1>`; exits non-zero when the page threw or the wait ran out
 
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, openSync, readFileSync } from "node:fs";
-import { connect } from "node:net";
+import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-const [chrome, page, pairing, devices, wantArg, secondsArg, profile] = process.argv.slice(2);
+const [chrome, page, pairing, wantArg, secondsArg, profile] = process.argv.slice(2);
 const want = Number(wantArg);
 const deadline = Date.now() + Number(secondsArg) * 1000;
+const panesWanted = Number(process.env.PANES ?? 3);
+const idlePane = process.env.IDLE_PANE ?? "1";
 
-const flags = [`--user-data-dir=${profile}`, "--headless", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-gpu"];
+const flags = [`--user-data-dir=${profile}`, "--headless", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-gpu", ...JSON.parse(process.env.CHROME_ARGS ?? "[]")];
 if (process.getuid?.() === 0) flags.push("--no-sandbox");
 const browser = spawn(chrome, [...flags, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 let browserLog = "";
 browser.stderr.on("data", (d) => (browserLog = (browserLog + d).slice(-4000)));
 
+// the remote process this started: it ends with this script, however it ends
 let restarted = null;
+process.on("exit", () => {
+  browser.kill();
+  restarted?.kill();
+});
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(sig, () => process.exit(1));
+process.on("uncaughtException", (e) => fail(`uncaught: ${e?.stack ?? e}`));
+process.on("unhandledRejection", (e) => fail(`unhandled: ${e?.stack ?? e}`));
+
 function fail(why) {
   console.error(`drive: ${why}`);
   if (browserLog) console.error(browserLog);
-  browser.kill();
-  restarted?.kill();
   process.exit(1);
 }
 
@@ -87,10 +104,6 @@ await cdp("Page.enable");
 await cdp("Page.navigate", { url: page });
 await until("the page to start", () => js(`document.body?.dataset.state === "unpaired"`));
 
-const line = await js(`document.getElementById("device-line").textContent`);
-if (!/^[0-9a-f]{32}\t04[0-9a-f]{128}\tsig\tweb$/.test(line)) fail(`the device line is ${JSON.stringify(line)}`);
-appendFileSync(devices, `${line}\n`);
-
 async function connectPage() {
   await js(`(() => { const i = document.getElementById("pairing"); i.value = ${JSON.stringify(pairing)}; document.getElementById("pair-form").requestSubmit(); })()`);
   await until("the connection", async () => {
@@ -98,17 +111,7 @@ async function connectPage() {
     if (s === "disconnected" || s === "broken") fail(`the page says: ${await js(`document.getElementById("status").textContent`)}`);
     return s === "connected";
   });
-  await until("the pane tree", () => js(`document.querySelectorAll("#tree .pane").length === 3`));
-}
-
-// whether something accepts connections at `host:port`
-function listening(addr) {
-  const at = addr.lastIndexOf(":");
-  return new Promise((ok) => {
-    const c = connect(Number(addr.slice(at + 1)), addr.slice(0, at).replace(/^\[|\]$/g, ""));
-    c.on("connect", () => (c.destroy(), ok(true)));
-    c.on("error", () => ok(false));
-  });
+  await until("the pane tree", () => js(`document.querySelectorAll("#tree .pane").length === ${panesWanted}`));
 }
 
 await connectPage();
@@ -118,7 +121,7 @@ let pages = 0;
 await until(
   "the whole conversation",
   async () => {
-    const s = await js(`({ n: document.querySelectorAll("#msgs .msg").length, earlier: !document.getElementById("earlier").hidden, idle: document.querySelector('#tree .pane[data-id="1"]')?.dataset.state === "idle", state: document.body.dataset.state })`);
+    const s = await js(`({ n: document.querySelectorAll("#msgs .msg").length, earlier: !document.getElementById("earlier").hidden, idle: ${JSON.stringify(idlePane)} === "" || document.querySelector('#tree .pane[data-id=${JSON.stringify(idlePane)}]')?.dataset.state === "idle", state: document.body.dataset.state })`);
     if (s.state !== "connected") fail("the connection ended");
     if (s.earlier) {
       pages++;
@@ -135,8 +138,19 @@ const panes = await js(`[...document.querySelectorAll("#tree .pane")].map((p) =>
 const msgs = await js(`[...document.querySelectorAll("#msgs .msg")].map((m) => ["msg", m.dataset.role, m.dataset.tool, m.dataset.status, m.querySelector(".body").innerText.split("\\n")[0]].join("\\t"))`);
 const text = await js(`document.body.innerText`);
 const csp = await js(`document.body.dataset.cspViolations ?? "0"`);
+// connected to the relay, the page may reach no other origin
+const pinned = await js(`(async () => {
+  const seen = [];
+  const on = (e) => seen.push(e.effectiveDirective + " " + e.blockedURI);
+  document.addEventListener("securitypolicyviolation", on);
+  try { await fetch("https://127.0.0.2:9/"); } catch {}
+  await new Promise((r) => setTimeout(r, 300));
+  document.removeEventListener("securitypolicyviolation", on);
+  return seen.some((s) => s.startsWith("connect-src https://127.0.0.2:9")) ? 1 : 0;
+})()`);
 for (const l of [...panes, ...msgs]) console.log(l);
 console.log(`csp\t${csp}`);
+console.log(`pinned\t${pinned}`);
 console.log(`pages\t${pages}`);
 const marks = ["QUEUE_MARK", "SYSPROMPT_MARK", "REMINDER_MARK", "THINK_MARK", "FILE_MARK", "EDIT_OLD_MARK", "EDIT_NEW_MARK", "WRITE_MARK", "SIDECHAIN_MARK", "HOOK_MARK", "SUMMARY_MARK"];
 for (const m of marks) if (text.includes(m)) fail(`${m} is on the page`);
@@ -145,20 +159,20 @@ if (thrown.length) fail(`the page threw: ${thrown.join(" | ")}`);
 let reconnected = 0;
 if (process.env.RESTART_PID) {
   const [cmd, ...args] = JSON.parse(process.env.RESTART_CMD);
-  const addr = pairing.slice(pairing.lastIndexOf("@") + 1);
+  const ready = process.env.RESTART_READY;
   process.kill(Number(process.env.RESTART_PID));
   await until("the page to offer the pairing form again", () =>
     js(`document.body.dataset.state === "disconnected" && !document.getElementById("pair").hidden && document.getElementById("main").hidden && document.querySelectorAll("#tree .pane, #msgs .msg").length === 0`),
   );
-  await until("the old remote process to let go of its address", async () => !(await listening(addr)));
+  rmSync(ready, { force: true });
   const log = openSync(process.env.RESTART_LOG ?? "/dev/null", "a");
   restarted = spawn(cmd, args, { stdio: ["ignore", log, log] });
-  await until("the new remote process", () => listening(addr));
+  writeFileSync(process.env.RESTART_PIDFILE, `${restarted.pid}\n`);
+  await until("the new remote process to register with the relay", () => existsSync(ready) && readFileSync(ready, "utf8").startsWith("registered"));
   await connectPage();
   if (thrown.length) fail(`the page threw: ${thrown.join(" | ")}`);
   reconnected = 1;
 }
 console.log(`reconnected\t${reconnected}`);
 ws.close();
-browser.kill();
-restarted?.kill();
+process.exit(0);

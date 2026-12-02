@@ -1,5 +1,5 @@
 // this browser's device: an id and a P-256 key made by WebCrypto that
-// cannot be exported, kept in IndexedDB; the studio records its public half
+// cannot be exported, kept in IndexedDB; pairing hands the studio its public half
 
 export type Device = {
   id: Uint8Array<ArrayBuffer>;
@@ -27,11 +27,6 @@ export function hex(b: Uint8Array<ArrayBuffer>): string {
   return Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-export function unhex(s: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^([0-9a-f]{2})*$/i.test(s)) return null;
-  return Uint8Array.from(s.match(/../g) ?? [], (x) => parseInt(x, 16));
-}
-
 // the device, made the first time
 export async function device(): Promise<Device> {
   const db = await store();
@@ -45,11 +40,6 @@ export async function device(): Promise<Device> {
   };
   await request(db.transaction(STORE, "readwrite").objectStore(STORE).put(made, "self"));
   return made;
-}
-
-// the line the studio's device table takes for this browser
-export function deviceLine(d: Device): string {
-  return `${hex(d.id)}\t${hex(d.publicKey)}\tsig\tweb`;
 }
 
 // ECDSA P-256 over SHA-256 of the challenge, as `r || s`

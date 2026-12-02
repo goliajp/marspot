@@ -35,6 +35,11 @@ const ERRORS = [
 export const PANES = 1;
 export const CONVO = 2;
 
+export type Pair = {
+  key: Uint8Array<ArrayBuffer>;
+  devicePublic: Uint8Array<ArrayBuffer>;
+};
+
 export type Cursor = {
   epoch: string;
   rev: string;
@@ -99,8 +104,11 @@ export class Core {
     return new Uint8Array(this.x.memory.buffer, this.x.mr_output(), this.x.mr_output_len()).slice();
   }
 
-  start(identity: Uint8Array<ArrayBuffer>, ephemeral: Uint8Array<ArrayBuffer>, nonce: Uint8Array<ArrayBuffer>, deviceId: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
-    return this.call(concat(identity, ephemeral, nonce, deviceId), () => this.x.mr_start());
+  // message 1; with `pair`, a pairing handshake proving the pairing key
+  // and sending the device's public key
+  start(identity: Uint8Array<ArrayBuffer>, ephemeral: Uint8Array<ArrayBuffer>, nonce: Uint8Array<ArrayBuffer>, deviceId: Uint8Array<ArrayBuffer>, pair: Pair | null): Uint8Array<ArrayBuffer> {
+    const mode = pair ? concat(Uint8Array.of(1), pair.key, pair.devicePublic) : Uint8Array.of(0);
+    return this.call(concat(identity, ephemeral, nonce, mode, deviceId), () => this.x.mr_start());
   }
 
   hello(dh: Uint8Array<ArrayBuffer>, msg2: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
