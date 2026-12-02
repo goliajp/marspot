@@ -78,7 +78,16 @@ fn shadow_place_of_two_panes_at_once_keeps_one_in_the_window() {
     let (da, db) = (wait_done(&mut app, &rx, 30), wait_done(&mut app, &rx, 31));
     let (moved, kept, refused) = if da.code == DoneCode::Ok { (a, b, &db) } else { (b, a, &da) };
     assert_eq!(app.shadow_index(moved), Some(0), "one of them moved: {da:?} {db:?}");
-    assert_eq!((refused.code, refused.text.as_str()), (DoneCode::Other, LAST_PANE_STAYS));
+    // the refusal depends on the order the two sessions check and write:
+    // the other side's record already written gives "the parent is itself
+    // a child pane"; written between that read and the scan for children
+    // gives "a pane with child panes ..."; both checks passing leaves the
+    // core to refuse the move that would empty the window
+    assert_eq!(refused.code, DoneCode::Other, "{refused:?}");
+    assert!(
+        [LAST_PANE_STAYS, "the parent is itself a child pane", "a pane with child panes cannot become a child pane"].contains(&refused.text.as_str()),
+        "{refused:?}"
+    );
     assert!(app.find_window_pane_by_sid(kept).is_some(), "the last live pane stays in its window");
     assert_eq!(app.windows.len(), 1);
     wait_for("the pane that stayed is no shadow in its session", || {
