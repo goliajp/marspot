@@ -1,0 +1,165 @@
+# binary	marspot-shell
+# version	0.23.0
+# commit	6907ef5d159f872521fa4c48cd7e32f5d505f60b
+# file_bytes	8204736
+# budget	8388608
+# previous_budget	8388608
+# previous	0.22 8048448
+# checksum	sha256:14465860e4a542f490a10ed0adb00ace6819a38d2295d0dd394f2599d2b0298d
+module	bytes	previous	delta
+(__LINKEDIT: symbols, strings, signature)	1192384	1118016	+74368
+marspot_shell::plugins::claudecode	816540	704596	+111944
+core	560159	586951	-26792
+(__TEXT,__eh_frame)	438032	433352	+4680
+marspot_shell::plugins::helpers	403240	407084	-3844
+marspot_shell::plugins::peerbus	387388	323804	+63584
+marspot_shell::plugins::codex	269784	258224	+11560
+marspot_agent	268872	244116	+24756
+marspot_shell::pane_control	237580	213560	+24020
+(__TEXT,__gcc_except_tab)	226896	234732	-7836
+(__TEXT,__const)	197994	186140	+11854
+marspot_shell::plugins::usage	173448	140192	+33256
+std	152656	462328	-309672
+marspot_shell::plugins::handoff	120088	108868	+11220
+hashbrown	112940	105076	+7864
+alloc	112040	99024	+13016
+marspot_shell::plugins::kimi	111936	98824	+13112
+marspot_shell::plugins::gemini	104460	91016	+13444
+core <- marspot_shell	103632	108504	-4872
+(__DATA_CONST,__const)	103016	96416	+6600
+hashbrown <- marspot_shell	92152	84612	+7540
+(__TEXT,__cstring)	84754	77585	+7169
+marspot_shell::plugins::zombie	77980	74720	+3260
+marspot_shell::supervisor_tick	77012	103184	-26172
+marspot::zombie	73776	73332	+444
+marspot_shell::plugins::kept	70380	62508	+7872
+(__TEXT,__unwind_info)	69704	66888	+2816
+marspot_shell::plugins::pty_op	63656	51948	+11708
+marspot_shell::agentsvc	60348	47656	+12692
+marspot_term::terminal	59220	59220	+0
+marspot_shell::main	58540	58440	+100
+alloc <- marspot_shell	52756	46536	+6220
+marspot_shell::pane_upkeep	48320	35988	+12332
+marspot_shell::shell_new	38592	44960	-6368
+(unmapped: headers, padding)	34902	25357	+9545
+marspot_term::scrollback	34372	35716	-1344
+marspot_peer::control	33784	49972	-16188
+gimli	32904	32904	+0
+marspot_term::grid	31368	31348	+20
+marspot_shell::plugins::agents	28096	24352	+3744
+marspot_shell::platform	26924	10820	+16104
+marspot_shell::plugins::switch_guard	25704	0	+25704
+marspot_shell::app_events	24856	30648	-5792
+marspot::app	23204	23176	+28
+marspot_shell::resident	22032	23244	-1212
+marspot_shell::plugins::cold_resume	21756	20500	+1256
+marspot_sort	20936	18492	+2444
+marspot_accounts	20680	0	+20680
+marspot_term::session_registry	20584	20628	-44
+marspot_shell::core_spawn	19964	8988	+10976
+marspot_adapters	19092	0	+19092
+marspot_usage_claude	18272	0	+18272
+marspot_term::(small)	18155	16255	+1900
+(other small)	17536	15040	+2496
+marspot_chan	16988	0	+16988
+rustc_demangle	16936	16936	+0
+marspot_term::async_writer	15940	11364	+4576
+miniz_oxide	15704	15704	+0
+marspot_shell::active_msg	15488	14208	+1280
+marspot_term::kept_panes	15428	15428	+0
+marspot_shell::observe	14752	13076	+1676
+marspot_shell::plugins::host	14628	32032	-17404
+marspot_term::updater	14588	8276	+6312
+marspot::pane_read	14500	14492	+8
+std <- marspot_shell	14440	86232	-71792
+marspot_term::fs_watch	13996	0	+13996
+marspot::cc_usage	13812	14520	-708
+marspot_term::shell_proto	13308	11368	+1940
+marspot_shell::core_update	12960	9276	+3684
+marspot::app_menu	12832	9924	+2908
+marspot_shell::(small)	12244	10340	+1904
+marspot_term::settings	12196	12084	+112
+marspot::agent_resets	12140	12932	-792
+marspot_term::logx	12044	6784	+5260
+marspot_chan <- marspot_shell	12040	0	+12040
+(__TEXT,__text)	11608	3464	+8144
+marspot_shell::ownership	11556	11548	+8
+marspot::ui	10688	7196	+3492
+marspot_shell::plugins::launches	10504	10152	+352
+marspot_shell::apple_events	10332	10112	+220
+addr2line	10160	10200	-40
+core <- marspot_term	10128	15384	-5256
+marspot_json	9600	9388	+212
+marspot_peer::(small)	8932	6968	+1964
+marspot_shell::identity	8880	8964	-84
+marspot_proc	8708	0	+8708
+marspot_shell::cli_socket	8700	5532	+3168
+core <- marspot	8208	4616	+3592
+marspot::(small)	8112	8672	-560
+hashbrown <- marspot	8096	6860	+1236
+std <- marspot_term	8080	13908	-5828
+marspot_shell::instance	8048	7572	+476
+marspot_shell::host	7920	7760	+160
+marspot_term::pane_code	7604	7512	+92
+marspot_peer::peers	7520	0	+7520
+marspot_shell::surfaces	7172	7176	-4
+marspot_shell::plugins::pty_command	7036	6768	+268
+marspot_term::bytelog	6944	6944	+0
+core <- marspot_peer	6912	10416	-3504
+marspot_shell::launch	6720	6720	+0
+marspot_sort <- marspot_shell	6676	5720	+956
+marspot_term::segment	6316	6324	-8
+marspot_term::binary_tree	6308	6308	+0
+marspot_term::pane_names	6212	6212	+0
+marspot_term::grid_shm	6168	6168	+0
+marspot_term::exec_contract	5624	5624	+0
+marspot_term::agent	5564	5528	+36
+objc2	5540	5688	-148
+marspot_term::owner	5532	5384	+148
+alloc <- marspot_term	5208	5452	-244
+marspot_shell::windows	4888	4856	+32
+alloc <- marspot	4812	4424	+388
+marspot_shell::lifecycle	4768	5624	-856
+marspot_peer::registry	4560	9812	-5252
+marspot_shell::ls_records	4532	4532	+0
+marspot_shell::receipts	4388	0	+4388
+marspot::state	4320	4320	+0
+marspot_peer::envelope	4316	9016	-4700
+marspot_peer::rpc	4216	5172	-956
+marspot_shell::dev_seams	4148	2972	+1176
+(__DATA,__data)	3864	3488	+376
+alloc <- marspot_peer	3704	5396	-1692
+object	3688	3688	+0
+marspot_shell::core_icons	3520	0	+3520
+marspot_shell::reclaim	3484	2120	+1364
+marspot_shell::frame_layer	3456	3328	+128
+marspot_peer::frame	3352	6124	-2772
+marspot_shell::theme_follow	3328	3328	+0
+(__TEXT,__stub_helper)	3324	3312	+12
+(__TEXT,__stubs)	3300	3288	+12
+marspot_shell::pane_decls	3228	3772	-544
+marspot::iosurface	3136	3136	+0
+marspot_peer::resolve	3060	6304	-3244
+marspot_shell::window_frames	3056	3036	+20
+marspot_term::osc8	2912	2912	+0
+marspot_shell::plugins::cold_restore	2780	2356	+424
+marspot_shell::plugins::skills	2752	2752	+0
+marspot_peer::panes	2560	5460	-2900
+marspot_shell::pump	2516	0	+2516
+marspot_term::parser	2468	2468	+0
+marspot_shell::present	2268	2268	+0
+(__DATA,__la_symbol_ptr)	2200	2192	+8
+marspot_shell::plugins	2156	2156	+0
+crc32fast	0	16384	-16384
+hashbrown <- marspot_term	0	3052	-3052
+marspot::pidtree	0	8696	-8696
+marspot_peer::inbox	0	2416	-2416
+marspot_peer::json	0	0	+0
+marspot_peer::spool	0	0	+0
+marspot_peer::ws	0	2936	-2936
+marspot_shell::autorun_cli	0	0	+0
+marspot_shell::bounded	0	7132	-7132
+marspot_shell::control_reader	0	18828	-18828
+marspot_shell::pane_status	0	2336	-2336
+marspot_shell::plugins::allocation	0	0	+0
+marspot_shell::self_exec	0	0	+0
