@@ -40,8 +40,23 @@ plist_is_current() {
 # being written again.  The bundle then started a weeks-old shell after
 # a reboot, whose updater pulled in an older release.  `lsof` names the
 # vnode, which is the question asked.
+#
+# lsof exits 1 both when no process has the file open and when it
+# failed; only a silent 1 with no process listed is "not in use".  An
+# lsof that could not answer counts as in use: skipping a write costs a
+# lander, a wrong write kills the app.
 mapped() {
-  [[ -e "$1" ]] && lsof -t -- "$1" >/dev/null 2>&1
+  [[ -e "$1" ]] || return 1
+  local out err rc=0
+  err=$(mktemp)
+  out=$(lsof -w -Fp -- "$1" 2>"$err") || rc=$?
+  if (( rc == 1 )) && [[ -z "$out" && ! -s "$err" ]]; then
+    rm -f "${err:?}"
+    return 1
+  fi
+  (( rc == 0 )) || echo "    lsof could not say whether $1 is in use (exit $rc: $(head -1 "$err")); taking it as in use" >&2
+  rm -f "${err:?}"
+  return 0
 }
 
 # install_bundle_binaries: write the bundle's binaries that no process
@@ -72,8 +87,13 @@ install_bundle_binaries() {
   done
   (( wrote )) || return 0
   if [[ -x "$TARGET/marspot-remote" ]] && ! cmp -s "$TARGET/marspot-remote" "$MACOS/marspot-remote"; then
-    install -m 0755 "$TARGET/marspot-remote" "$MACOS/marspot-remote"
-    xattr -c "$MACOS/marspot-remote" 2>/dev/null || true
+    if mapped "$MACOS/marspot-remote"; then
+      echo "    marspot-remote: skipped bundle overwrite ($MACOS/marspot-remote is in use)"
+      sup_log "INSTALL_BUNDLE_SKIP" "marspot-remote in use; skipped bundle overwrite to avoid AMFI kill"
+    else
+      install -m 0755 "$TARGET/marspot-remote" "$MACOS/marspot-remote"
+      xattr -c "$MACOS/marspot-remote" 2>/dev/null || true
+    fi
   fi
   if ! plist_is_current; then
     echo "==> refreshing Info.plist"

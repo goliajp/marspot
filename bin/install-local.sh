@@ -108,6 +108,8 @@ source "$(dirname "$0")/_install-status.sh"
 source "$(dirname "$0")/_install-layers.sh"
 # the bundle's binaries, plist and signature
 source "$(dirname "$0")/_install-bundle.sh"
+# staging into pending/ and whether the app took it
+source "$(dirname "$0")/_install-pending.sh"
 
 if [[ "$MODE" == status ]]; then
   cmd_status
@@ -236,30 +238,6 @@ mkdir -p "$MACOS"
 # "did this change?" comparison MUST happen first — otherwise the
 # bundle would compare equal to the build we just copied over it and
 # nothing would ever look changed.
-stage() {
-  local bin="$1"
-  mkdir -p "$TREE/pending"
-  cp "$TARGET/$bin" "$TREE/pending/$bin"
-  xattr -d com.apple.quarantine "$TREE/pending/$bin" 2>/dev/null || true
-  xattr -d com.apple.provenance "$TREE/pending/$bin" 2>/dev/null || true
-  echo "    $bin: staged → pending/"
-}
-
-# What pending/ holds is promoted by the app's next start, whoever put
-# it there (the release updater, an earlier install the app never
-# took).  An install stages exactly what it decided, so anything else
-# goes first: a leftover there is what moved the app back to an older
-# release on a restart (2026-12-02).
-clear_pending() {
-  local b
-  for b in marspot-shell marspot-core marspot-session marspot-mail; do
-    [[ -f "$TREE/pending/$b" ]] || continue
-    rm -f "${TREE:?}/pending/${b:?}"
-    echo "    $b: cleared a leftover pending/ stage"
-    sup_log "INSTALL_PENDING_CLEARED" "$b: a stage this install did not make"
-  done
-}
-
 RUNNING=0; prod_shell_running && RUNNING=1
 SHELL_CHANGED=0; changed marspot-shell  && SHELL_CHANGED=1
 CORE_CHANGED=0;  changed marspot-core   && CORE_CHANGED=1
@@ -622,12 +600,14 @@ if (( STAGED )) \
   snapshot_l3_pids
   # quit, with only its shell staying for the sessions: no core to ask
   [[ -n "$(core_pids)" ]] || { echo "    the app is put away: its next core promotes pending/marspot-session and asks the sessions to move"; exit 0; }
+  LOG_AT=$(log_mark)
   ask_core_to_update_sessions || { echo "WARN: no running core to ask" >&2; exit 1; }
   DEADLINE=$(( $(date +%s) + 30 ))
   while [[ -f "$TREE/pending/marspot-session" ]]; do
     (( $(date +%s) >= DEADLINE )) && { echo "WARN: the core never promoted pending/marspot-session" >&2; exit 1; }
     sleep 0.2
   done
+  fail_if_refused "$LOG_AT"
   echo "    promoted current/marspot-session"
   verify_l3_adoption || exit 1
   echo "==> done."
@@ -657,6 +637,7 @@ if (( STAGED )); then
   # Backstop: if pending/ is still there after FALLBACK_RETRIGGER_S,
   # we assume the SIGUSR1 was genuinely lost (rare) and fire once
   # more — not a 3-second drumbeat.
+  LOG_AT=$(log_mark)
   "$MACOS/marspot-shell" --trigger >/dev/null 2>&1 || true
   TRIGGER_AT=$(date +%s)
   RETRIGGERED=0
@@ -676,6 +657,7 @@ if (( STAGED )); then
     fi
     sleep 0.5
   done
+  fail_if_refused "$LOG_AT"
   echo "    applied.  $(tail -1 "$SUP_LOG" 2>/dev/null)"
   land_bundle_after_exec
 
