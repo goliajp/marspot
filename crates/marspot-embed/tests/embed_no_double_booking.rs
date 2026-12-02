@@ -10,11 +10,18 @@
 //! `child_app_picker` selected: a process of its own picking as the app
 //! (`Holder::App`) under the same lock and placement.
 //!
-//! The two sides go in rounds: the host announces round `i` and starts
-//! its pick, the app side picks as soon as it sees the announcement, and
-//! the host announces the next round only after the app side finished
-//! this one.  Each round therefore has both sides picking at once, and
-//! neither can run ahead of the other whatever the load.
+//! The two sides go in rounds, and which side picks first alternates so
+//! that both sides' refusals are exercised whatever the load.  In even
+//! rounds the app side takes the lock and reads the leases, the host then
+//! sends its start, and the app side keeps the lock for `HOLD` more before
+//! it writes its pick and lets go: the host's pick, made early in its
+//! start, has to wait on the lock.  Were the lock not exclusive, both
+//! sides would pick from the same leases, take the same last place, and
+//! the watcher would see the account overfilled.  In odd rounds the
+//! host's start completes before the app side picks.  Each side gives
+//! back only after both picks of the round, and the host starts the next
+//! round only after the app side finished this one, so neither side can
+//! run ahead of the other.
 
 mod support;
 
@@ -35,6 +42,9 @@ const PICKS: usize = 100;
 const KEEP: usize = 4;
 const ACCOUNTS: [(u8, f64); 3] = [(1, 0.95), (2, 0.96), (3, 0.97)];
 const ROLE: &str = "MARSPOT_TEST_EMBED_APP_SIDE";
+/// How long the app side keeps the lock in an even round after the
+/// host's start went out: long enough for the host's pick to reach it.
+const HOLD: Duration = Duration::from_millis(50);
 
 fn readings(used: &[(u8, f64)]) -> Readings {
     let now = marspot_accounts::unix_now();
@@ -81,14 +91,19 @@ fn nanos() -> u128 {
 }
 
 /// The round number `side` last wrote: `host-round` is the round the
-/// host has started, `app-progress` the rounds the app side finished.
+/// host has opened, `app-locked` the round the app side holds the lock
+/// for, `host-sent` the round whose start the host has sent, `host-done`
+/// the rounds the host finished and `app-progress` those the app side
+/// finished.
 fn progress(d: &Dir, side: &str) -> usize {
     std::fs::read_to_string(d.root().join(side)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
 }
 
-/// The app side: pick `i` as soon as the host has started round `i`,
-/// give back, report the round done; then hold its leases until killed.
-/// Each pick's time under the lock goes to `app-picks`.
+/// The app side: in round `i`, pick under the lock (in even rounds
+/// reading the leases, then holding the lock for `HOLD` after the host's
+/// start is in flight before writing), give back once the host finished
+/// the round, report the round done; then hold its leases until killed.
+/// Each round's time under the lock goes to `app-picks`.
 #[test]
 fn child_app_picker() {
     if std::env::var_os(ROLE).is_none() {
@@ -104,6 +119,11 @@ fn child_app_picker() {
         let t0 = nanos();
         let now = marspot_accounts::unix_now();
         let leases = lease::sweep(&d, now, &lock).unwrap();
+        if i % 2 == 0 {
+            std::fs::write(d.root().join("app-locked"), (i + 1).to_string()).unwrap();
+            wait_for(Duration::from_secs(300), || progress(&d, "host-sent") > i);
+            std::thread::sleep(HOLD);
+        }
         match pick_locked(&d, &spec(), &leases, now, &lock) {
             Ok(l) => {
                 placed += 1;
@@ -115,6 +135,7 @@ fn child_app_picker() {
         let t1 = nanos();
         drop(lock);
         windows.push_str(&format!("{t0} {t1}\n"));
+        wait_for(Duration::from_secs(300), || progress(&d, "host-done") > i);
         if held.len() > KEEP || (refused > 0 && i % 2 == 0 && !held.is_empty()) {
             release(&d, &held.pop_front().unwrap()).unwrap();
         }
@@ -192,8 +213,18 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
             app_alive(&mut app);
             progress(&d, "app-progress") >= i
         });
-        std::fs::write(d.root().join("host-round"), (i + 1).to_string()).unwrap();
+        let app_first = i % 2 == 0;
+        if app_first {
+            std::fs::write(d.root().join("host-round"), (i + 1).to_string()).unwrap();
+            wait_for(Duration::from_secs(300), || {
+                app_alive(&mut app);
+                progress(&d, "app-locked") > i
+            });
+        }
         let t0 = nanos();
+        if app_first {
+            std::fs::write(d.root().join("host-sent"), (i + 1).to_string()).unwrap();
+        }
         let a = h.cmd(&format!("start s{i} {} auto 0 p", sb.work().display()));
         match a.strip_prefix("ok start ") {
             Some(id) => {
@@ -208,6 +239,10 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
             let id = mine.pop_front().unwrap();
             assert!(h.cmd(&format!("end {id}")).starts_with("ok end"));
         }
+        std::fs::write(d.root().join("host-done"), (i + 1).to_string()).unwrap();
+        if !app_first {
+            std::fs::write(d.root().join("host-round"), (i + 1).to_string()).unwrap();
+        }
     }
     wait_for(Duration::from_secs(120), || {
         app_alive(&mut app);
@@ -216,6 +251,7 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
     stop.store(true, Ordering::Release);
     let (most, looks) = watcher.join().unwrap();
     let app_done = std::fs::read_to_string(d.root().join("app-done")).unwrap();
+    let (app_placed, app_refused): (usize, usize) = app_done.split_once(' ').map(|(p, r)| (p.parse().unwrap(), r.trim().parse().unwrap())).unwrap();
     let app_windows = std::fs::read_to_string(d.root().join("app-picks")).unwrap();
     let overlapped = app_windows
         .lines()
@@ -225,12 +261,25 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
             a0.parse::<u128>().unwrap() <= *h1 && a1.parse::<u128>().unwrap() >= *h0
         })
         .count();
-    eprintln!("acceptance-7: rooms {rooms:?}, most leases seen {most:?} in {looks} looks; host placed {placed} refused {refused}; app placed/refused {app_done}; in {overlapped} of {PICKS} rounds the app side picked under the lock while the host's start was in flight");
+    // the host's start went out before the app side's hold began, so with
+    // an exclusive lock it cannot return before the app side let go
+    let early: Vec<usize> = app_windows
+        .lines()
+        .zip(&host_windows)
+        .enumerate()
+        .filter(|(i, (l, (_, h1)))| i % 2 == 0 && l.split_once(' ').unwrap().1.parse::<u128>().unwrap() > *h1)
+        .map(|(i, _)| i)
+        .collect();
+    let shortest = host_windows.iter().step_by(2).map(|(h0, h1)| h1 - h0).min().unwrap() / 1_000_000;
+    eprintln!("acceptance-7: rooms {rooms:?}, most leases seen {most:?} in {looks} looks; host placed {placed} refused {refused}; app placed {app_placed} refused {app_refused}; in {overlapped} of {PICKS} rounds the app side held the lock while the host's start was in flight; shortest even-round host start {shortest} ms");
     for (i, (m, r)) in most.iter().zip(&rooms).enumerate() {
         assert!(m <= r, "P{} held {m} leases, room for {r}", ACCOUNTS[i].0);
     }
     assert!(looks > 0 && placed > 0 && refused > 0, "the accounts filled and the host was refused");
-    assert!(!app_done.starts_with("0 "), "the app side placed: {app_done}");
+    assert!(app_placed > 0 && app_refused > 0, "the accounts filled and the app side was refused");
+    assert!(early.is_empty(), "the host's start returned while the app side held the lock in rounds {early:?}");
+    assert!(shortest >= HOLD.as_millis(), "an even-round host start took {shortest} ms, under the app side's hold");
+    assert!(overlapped >= PICKS / 2, "the app side held the lock while the host's start was in flight in only {overlapped} of {PICKS} rounds");
 
     // the app side is killed: the host's next pick removes its leases
     let app_pid = app.0.id() as i32;
