@@ -6,7 +6,8 @@
 // node drive.mjs <chrome> <page url> <pairing string> <messages wanted> <seconds> <profile dir>
 //
 // CHROME_ARGS: a JSON array of more browser flags (a test relay's
-// certificate).  PANES: the panes the tree must show (default 3); IDLE_PANE:
+// certificate).  PANES: the panes the tree must show (default 3; empty for
+// any number with an agent pane among them); IDLE_PANE:
 // a pane whose state must be idle before the wait ends (default 1; empty
 // for none).
 //
@@ -31,10 +32,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 const [chrome, page, pairing, wantArg, secondsArg, profile] = process.argv.slice(2);
 const want = Number(wantArg);
 const deadline = Date.now() + Number(secondsArg) * 1000;
-const panesWanted = Number(process.env.PANES ?? 3);
+const panesWanted = process.env.PANES ?? "3";
 const idlePane = process.env.IDLE_PANE ?? "1";
 
 const flags = [`--user-data-dir=${profile}`, "--headless", "--remote-debugging-port=0", "--no-first-run", "--no-default-browser-check", "--disable-gpu", ...JSON.parse(process.env.CHROME_ARGS ?? "[]")];
+// on macOS the browser would otherwise ask the login keychain for a key
+if (process.platform === "darwin") flags.push("--use-mock-keychain", "--password-store=basic");
 if (process.getuid?.() === 0) flags.push("--no-sandbox");
 const browser = spawn(chrome, [...flags, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
 let browserLog = "";
@@ -111,7 +114,8 @@ async function connectPage() {
     if (s === "disconnected" || s === "broken") fail(`the page says: ${await js(`document.getElementById("status").textContent`)}`);
     return s === "connected";
   });
-  await until("the pane tree", () => js(`document.querySelectorAll("#tree .pane").length === ${panesWanted}`));
+  const tree = panesWanted === "" ? `document.querySelector('#tree .pane[data-kind="agent"]') !== null` : `document.querySelectorAll("#tree .pane").length === ${Number(panesWanted)}`;
+  await until("the pane tree", () => js(tree));
 }
 
 await connectPage();

@@ -22,9 +22,15 @@
 #     out to it, a new device pairs with the pairing string
 #     `marspot-remote pair` prints, follows the same conversation, and
 #     the relay's capture of everything it forwarded holds none of it
-#     readable.
+#     readable;
+#   - the web client does the same in a browser: headless Chromium loads
+#     the built page from loopback, takes a new pairing string, pairs
+#     over WebTransport through the relay, shows the same conversation,
+#     and may connect to the relay's origin and no other.
 #
 # No account and no model: the stand-in is bin/_peerbus_fake_claude.py.
+# The browser is CHROME, else the newest Playwright headless shell; the
+# page is built here (apps/web/bin/build.sh: bun, llvm's clang).
 # Sandbox-only: MARSPOT_STATE_DIR and HOME are redirected.  Opens a
 # window: run it through bin/test-e2e-remote.sh, never on the machine
 # someone is working at.
@@ -45,6 +51,7 @@ fail() {
   echo "  --- remote log:"; tail -20 "$MARSPOT_STATE_DIR/logs/marspot-remote.log" 2>/dev/null | sed 's/^/    /'
   echo "  --- probe:"; tail -40 "$SB/probe.out" "$SB/probe.err" 2>/dev/null | sed 's/^/    /'
   echo "  --- relay:"; tail -10 "$SB/relay.log" "$SB/relay-probe.err" 2>/dev/null | sed 's/^/    /'
+  echo "  --- browser:"; tail -20 "$SB/web-build.log" "$SB/drive.err" 2>/dev/null | sed 's/^/    /'
   echo "  --- shell lines on remote and convo:"; grep -iE 'remote|convo' "$APPLOG" 2>/dev/null | tail -20 | cut -c1-240 | sed 's/^/    /'
   exit 1
 }
@@ -54,6 +61,7 @@ cleanup() {
   local rc=$?
   [[ -n "${FAKE_PID:-}" ]] && kill "$FAKE_PID" 2>/dev/null
   [[ -n "${RELAY_PID:-}" ]] && kill "$RELAY_PID" 2>/dev/null
+  [[ -n "${SERVE_PID:-}" ]] && kill "$SERVE_PID" 2>/dev/null
   dev_kill_shell_core
   dev_sweep_dead_inboxes
   (( rc != 0 )) || rm -rf "$SB"
@@ -65,6 +73,13 @@ for b in marspot-shell marspot-core marspot-session marspot-remote marspot-remot
 done
 
 rm -rf "$SB"; mkdir -p "$SB"
+# the browser and the page's build tools are found under the real home,
+# before HOME moves into the sandbox
+if [[ -z "${CHROME:-}" ]]; then
+  CHROME="$(ls -d "$HOME"/Library/Caches/ms-playwright/chromium_headless_shell-*/*/chrome-headless-shell 2>/dev/null | sort -V | tail -1)"
+fi
+[[ -x "$CHROME" ]] || fail "no headless browser (set CHROME)"
+"$ROOT/apps/web/bin/build.sh" >"$SB/web-build.log" 2>&1 || fail "the web page did not build"
 dev_kill_shell_core
 rm -rf "$MARSPOT_STATE_DIR"; mkdir -p "$MARSPOT_STATE_DIR/logs"
 export HOME="$MARSPOT_STATE_DIR/home"
@@ -188,6 +203,32 @@ for mark in QUEUE_MARK GREP_MARK AGENT_MARK AGENT_PROMPT_MARK FETCH_MARK FETCH_P
 done
 grep -qaF "Please fix the parser" "$SB/relay-plain.bin" || fail "the plain dump through the relay is not the device's plaintext"
 ok "the relay forwarded $(wc -c < "$SB/capture.bin" | tr -d ' ') bytes and none of the conversation was readable in them"
+
+echo "==> a browser pairs through the relay and reads the same conversation"
+node "$ROOT/apps/web/test/serve.mjs" "$ROOT/apps/web/dist" >"$SB/serve.port" 2>"$SB/serve.log" < /dev/null &
+SERVE_PID=$!
+for (( i = 0; i < 50; i++ )); do [[ -s "$SB/serve.port" ]] && break; sleep 0.1; done
+WEB_PORT="$(tr -d '\n' < "$SB/serve.port")"
+[[ -n "$WEB_PORT" ]] || fail "the page's static server did not start"
+PAIRING="$("$BIN/marspot-remote" pair --dir "$REMOTE_DIR" --relay "$RELAY_AT")" || fail "no second pairing string"
+# the browser trusts the run's certificate by its key, which it applies to
+# QUIC only for an origin it is told speaks QUIC
+SPKI="$(openssl x509 -in "$SB/relay/cert.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64)"
+CHROME_ARGS="[\"--ignore-certificate-errors-spki-list=$SPKI\",\"--origin-to-force-quic-on=$RELAY_AT\"]" PANES="" IDLE_PANE="" \
+  node "$ROOT/apps/web/test/drive.mjs" "$CHROME" "http://127.0.0.1:$WEB_PORT/" "$PAIRING" 25 90 "$SB/profile" >"$SB/dom.tsv" 2>"$SB/drive.err" \
+  || fail "the page did not get through"
+[[ "$(grep -c $'\tpaired$' "$REMOTE_DIR/devices.tsv")" == 2 ]] || fail "the browser's pairing did not enter it in the device table"
+ok "the browser paired through the relay and was entered in the device table"
+diff <(grep '^msg' "$ROOT/apps/web/test/expected.tsv") <(grep '^msg' "$SB/dom.tsv") > "$SB/web-diff.txt" || { cat "$SB/web-diff.txt"; fail "the page's conversation is not the record's"; }
+ok "the page shows the same 25 messages in order, with their final statuses"
+[[ "$(sed -n 's/^csp\t//p' "$SB/dom.tsv")" == 0 ]] || fail "the page broke its content security policy"
+[[ "$(sed -n 's/^pinned\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page could reach an origin other than the relay's"
+ok "no CSP violation, nothing thrown, no hidden record text on the page; an origin other than the relay's is refused"
+for mark in "Please fix the parser" "Looking at it." /work/demo; do
+  ! grep -qaF "$mark" "$SB/capture.bin" || fail "the relay saw \"$mark\" after the browser's session"
+done
+ok "after the browser's session too, the relay's capture holds none of the conversation"
+kill "$SERVE_PID" 2>/dev/null
 
 printf 'remote_enabled = false\n' > "$MARSPOT_STATE_DIR/settings.toml"
 for (( i = 0; i < 100; i++ )); do kill -0 "$REMOTE_PID" 2>/dev/null || break; sleep 0.2; done
