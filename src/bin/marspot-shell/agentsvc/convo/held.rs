@@ -40,6 +40,8 @@ pub(crate) struct Convo {
     pub dropped_rev: u64,
     pub ring: VecDeque<Held>,
     fold: ConvoFold,
+    /// Where reading the record started.
+    from: u64,
     /// The record's inode, to tell a new file of the same name.
     ino: u64,
 }
@@ -85,7 +87,7 @@ fn new_epoch() -> u64 {
 
 impl Convo {
     pub fn new(session: String, path: PathBuf, fold_fn: FoldFn) -> Convo {
-        Convo { session, path, fold_fn, epoch: new_epoch(), rev: 0, dropped_rev: 0, ring: VecDeque::new(), fold: ConvoFold::from_start(), ino: 0 }
+        Convo { session, path, fold_fn, epoch: new_epoch(), rev: 0, dropped_rev: 0, ring: VecDeque::new(), fold: ConvoFold::from_start(), from: 0, ino: 0 }
     }
 
     /// Fold what was appended to the record since the last read; true
@@ -114,7 +116,8 @@ impl Convo {
     fn restart(&mut self, ino: u64, len: u64) {
         let had = self.ino != 0;
         self.ino = ino;
-        self.fold = ConvoFold::from(len.saturating_sub(FIRST_BACK));
+        self.from = len.saturating_sub(FIRST_BACK);
+        self.fold = ConvoFold::from(self.from);
         if had {
             self.epoch = new_epoch();
             self.rev = 0;
@@ -134,10 +137,10 @@ impl Convo {
     }
 
     /// The newest `n` messages, and whether older ones exist (in the
-    /// ring or before where reading started).
+    /// ring, let go from it, or before where reading started).
     pub fn newest(&self, n: usize) -> (Vec<ConvoMsg>, bool) {
         let skip = self.ring.len().saturating_sub(n);
-        let older = skip > 0 || self.ring.front().is_some_and(|h| marspot_agent::types::convo::line_of(h.m.seq) > 0);
+        let older = skip > 0 || self.dropped_rev > 0 || self.from > 0;
         (self.ring.iter().skip(skip).map(|h| h.m.clone()).collect(), older)
     }
 }
