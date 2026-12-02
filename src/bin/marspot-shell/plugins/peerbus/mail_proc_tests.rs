@@ -4,8 +4,15 @@
 
 use super::*;
 
-fn bin() -> Option<PathBuf> {
-    Some(marspot_term::test_env::built_binary("marspot-mail"))
+fn bin() -> Option<MailBin> {
+    Some(MailBin { path: marspot_term::test_env::built_binary("marspot-mail"), peer: false })
+}
+
+/// A copy of the binary: the same build seen as another file.
+fn copy(d: &Path) -> Option<MailBin> {
+    let path = d.join("marspot-mail-copy");
+    std::fs::copy(bin().unwrap().path, &path).unwrap();
+    Some(MailBin { path, peer: false })
 }
 
 struct Dir(PathBuf);
@@ -106,10 +113,7 @@ fn an_image_with_another_build_replaces_the_process() {
     let d = dir();
     let m = start(&d.0, bin()).expect("started");
     wait_up(&d.0);
-    // the same file seen as another: a copy of the binary
-    let other = d.0.join("marspot-mail-copy");
-    std::fs::copy(bin().unwrap(), &other).unwrap();
-    let again = start(&d.0, Some(other)).expect("its own started");
+    let again = start(&d.0, copy(&d.0)).expect("its own started");
     assert_ne!(again.pid, m.pid, "replaced");
     let mut old = m;
     assert!(old.ended(), "the old one was stopped and waited for");
@@ -130,9 +134,7 @@ fn a_replaced_process_hands_its_inboxes_to_the_new_one() {
     let up = d.0.join("up.sock");
     let opened = mail_client::open_relay(&d.0, id, "t", &d.0, &up).expect("answered").expect("opened");
     assert!(!opened.adopted);
-    let other = d.0.join("marspot-mail-copy");
-    std::fs::copy(bin().unwrap(), &other).unwrap();
-    let again = start(&d.0, Some(other)).expect("its own started");
+    let again = start(&d.0, copy(&d.0)).expect("its own started");
     assert_ne!(again.pid, m.pid, "replaced");
     assert_eq!(mail_client::relays(&d.0), vec![(opened.id.clone(), opened.relay_pid)], "the inbox was handed over");
     let taken = mail_client::open_relay(&d.0, id, "t", &d.0, &up).unwrap().unwrap();
@@ -171,4 +173,43 @@ fn a_silent_message_process_is_not_taken_for_none() {
     let got = open();
     t.join().unwrap();
     assert!(matches!(got, Some(Err(_))), "it took the request: an error, not None");
+}
+
+/// After a silent update from a release whose updater staged no
+/// marspot-mail, only that release's bundle is there: its marspot-peer
+/// runs the message process as `mail` and a relay as `relay`.  The
+/// stand-in takes exactly those modes and runs this build's
+/// marspot-mail for them.
+#[test]
+fn with_only_an_earlier_bundle_its_marspot_peer_runs_the_process_and_the_relays() {
+    let mut sb = marspot_term::test_env::sandbox_state_dir();
+    let bundle = marspot_term::test_env::TempDir::new("old-bundle");
+    let peer = bundle.join("marspot-peer");
+    let real = bin().unwrap().path;
+    let script = format!(
+        "#!/bin/sh\ncase \"$1\" in\n  mail) shift ;;\n  relay) ;;\n  *) exit 64 ;;\nesac\nexec '{}' \"$@\"\n",
+        real.display()
+    );
+    std::fs::write(&peer, script).unwrap();
+    std::fs::set_permissions(&peer, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    sb.env.set("MARSPOT_BUNDLE_DIR", bundle.path()).remove("MARSPOT_PEER_BIN");
+    let found = super::bin().expect("marspot-peer of the bundle");
+    assert_eq!((found.path.as_path(), found.peer), (peer.as_path(), true));
+
+    // a relay run by the shell itself: there is no message process yet
+    let d = dir();
+    std::fs::create_dir_all(&d.0).unwrap();
+    let agent = marspot_proc::proc_id(std::process::id() as i32).unwrap();
+    let relay = super::super::inbox_relay::start(&d.0, &d.0, agent, "t", 1, &d.0.join("up.sock")).expect("own relay");
+    assert!(matches!(relay.runner, super::super::inbox_relay::Runner::Own { .. }));
+    assert!(relay.path.exists() && relay.send.exists());
+    let public = relay.path.clone();
+    relay.end();
+    assert!(!public.exists());
+
+    let m = start(&d.0, super::bin()).expect("started through marspot-peer mail");
+    wait_up(&d.0);
+    assert_eq!(status(&d.0).unwrap().get("pid").and_then(json::Value::i64), Some(i64::from(m.pid)));
+    m.stop();
+    assert!(status(&d.0).is_none(), "stopped");
 }

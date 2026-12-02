@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1262"  # the updater stages marspot-mail before the shell
+shell   = "0.7.1263"  # with no marspot-mail anywhere, an earlier release's marspot-peer runs the message process and relays
 core    = "0.12.917"  # the updater stages marspot-mail before the shell
 session = "0.11.532"  # the updater stages marspot-mail before the shell
