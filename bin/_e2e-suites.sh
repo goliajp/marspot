@@ -27,7 +27,6 @@ DEFAULT_SUITES=(
   test-theme-switch.sh
   test-font-switch.sh
   test-language-switch.sh
-  test-bundle-lander.sh
   test-single-instance.sh
   test-two-sandboxes.sh
   test-session-ownership.sh

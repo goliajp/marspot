@@ -43,7 +43,6 @@ expected_secs() {
     test-theme-switch.sh) echo 44 ;;
     test-font-switch.sh) echo 110 ;;
     test-language-switch.sh) echo 25 ;;
-    test-bundle-lander.sh) echo 36 ;;
     test-single-instance.sh) echo 61 ;;
     test-two-sandboxes.sh) echo 45 ;;
     test-session-ownership.sh) echo 223 ;;
