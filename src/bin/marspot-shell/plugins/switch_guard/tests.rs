@@ -155,6 +155,27 @@ fn a_screen_login_holds_two_minutes_only_past_a_seen_success() {
 }
 
 #[test]
+fn a_login_process_during_a_screen_login_holds_two_minutes_past_its_end() {
+    let mut l = Logins::default();
+    l.read(1, Some((100, "screen")), 100);
+    assert_eq!(l.read(1, Some((150, "process")), 160), None);
+    assert_eq!(l.screen(1, None, 279), None, "the process last seen at 160");
+    assert!(matches!(l.screen(1, None, 280), Some(Change::Off(_))));
+
+    let host = Host::default();
+    let mut g = Guard::new("codex");
+    g.screen = |_| None;
+    let now = unix_now();
+    g.login(&host, 7, Some(2), Some((now, "screen")));
+    g.login(&host, 7, Some(2), Some((now, "process")));
+    g.login(&host, 7, Some(2), None);
+    assert_eq!(g.person(7, false, None).col(), Col::P4a, "the process ended, its screen gone");
+    g.logins.age(7, 120);
+    g.login(&host, 7, Some(2), None);
+    assert_eq!(g.person(7, false, None).logging_in, None, "two minutes on");
+}
+
+#[test]
 fn a_credential_file_holds_the_pane_only_when_an_account_logged_in() {
     let dir = std::env::temp_dir().join(format!("marspot-guard-creds-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

@@ -116,7 +116,6 @@ fn a_screen_login_ends_two_minutes_past_success_and_at_once_when_cancelled() {
     assert_eq!(ScreenFlow::next(flow, screen_state("claude", shell), at + 1), None);
 }
 
-
 /// What the scan below looks for, each kind once.
 fn leaks(text: &str) -> Vec<String> {
     let mut found = Vec::new();

@@ -159,6 +159,14 @@ impl Guard {
         self.say_login(host, sid, profile, change, now);
     }
 
+    /// Pane `sid`'s credential `files` as `login::seen_now` last read
+    /// them: one written during a screen login completes it.
+    pub(crate) fn creds_written(&mut self, sid: u64, files: &[PathBuf]) {
+        if let Some(at) = files.iter().filter_map(|f| self.creds.written_at(f)).max() {
+            self.logins.written(sid, at);
+        }
+    }
+
     /// What pane `sid`'s screen shows of the agent's login.
     fn shown(&self, sid: u64) -> Option<Screen> {
         (self.screen)(sid).and_then(|s| marspot_adapters::login::screen_state(self.agent, &s))

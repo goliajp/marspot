@@ -4,7 +4,10 @@
 //! or changed account (`creds::CredFiles`), and while its screen shows
 //! a login screen.  A screen login left without a success screen
 //! (cancelled, or the agent gone from the pane) is over at once; one
-//! whose success screen showed counts two minutes past it.  Taken
+//! whose success screen showed counts two minutes past it, and so does
+//! one during which a login process ran, or the credential file was
+//! written (codex and gemini show no success text, so a re-login with
+//! the same account is seen only there).  Taken
 //! generously: a pane wrongly read as logging in only stays where it is
 //! for a while.
 
@@ -36,6 +39,9 @@ pub(crate) struct Login {
     last: i64,
     /// A screen login: when its success screen was first seen.
     done: Option<i64>,
+    /// A screen login: when a login process or the credential file last
+    /// showed it; it counts two minutes past that.
+    after: Option<i64>,
 }
 
 /// The panes in a login flow.  Bounded by the panes.
@@ -62,12 +68,16 @@ impl Logins {
     pub(crate) fn read(&mut self, sid: u64, seen: Option<(i64, &'static str)>, now: i64) -> Option<Change> {
         match (seen, self.on.get_mut(&sid)) {
             (Some((at, by)), None) => {
-                let l = Login { since: at, by, last: if by == "file" { at } else { now }, done: None };
+                let l = Login { since: at, by, last: if by == "file" { at } else { now }, done: None, after: None };
                 self.on.insert(sid, l);
                 Some(Change::On(l))
             }
             (Some((at, by)), Some(l)) => {
-                l.last = l.last.max(if by == "file" { at } else { now });
+                let t = if by == "file" { at } else { now };
+                l.last = l.last.max(t);
+                if l.by == "screen" && by != "screen" {
+                    l.after = l.after.max(Some(t));
+                }
                 None
             }
             (None, Some(l)) if now - l.last >= AFTER_LOGIN_S || now - l.since >= LONGEST_LOGIN_S + AFTER_LOGIN_S => {
@@ -89,11 +99,20 @@ impl Logins {
                 l.done = f.done;
                 None
             }
+            None if l.after.is_some_and(|a| now - a < AFTER_LOGIN_S) => None,
             None => {
                 let l = *l;
                 self.on.remove(&sid);
                 Some(Change::Off(l))
             }
+        }
+    }
+
+    /// Pane `sid`'s credential file was written at `at`: a screen login
+    /// that started by then is done.
+    pub(crate) fn written(&mut self, sid: u64, at: i64) {
+        if let Some(l) = self.on.get_mut(&sid).filter(|l| l.by == "screen" && at >= l.since) {
+            l.after = l.after.max(Some(at));
         }
     }
 
@@ -110,6 +129,7 @@ impl Logins {
             l.since -= secs;
             l.last -= secs;
             l.done = l.done.map(|d| d - secs);
+            l.after = l.after.map(|a| a - secs);
         }
     }
 

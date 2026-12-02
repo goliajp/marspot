@@ -37,7 +37,8 @@ impl ClaudecodePlugin {
     pub(super) fn persist_refused(&mut self, host: &dyn PluginHost) {
         let Some(text) = self.refused.changed() else { return };
         let Ok(dir) = host.state_dir() else { return };
-        if let Err(e) = fs::write(dir.join(seen::FILE), text) {
+        // the scan worker reads this file on its own thread: never let it see half of one
+        if let Err(e) = crate::plugins::handoff::write_atomic(&dir.join(seen::FILE), text.as_bytes()) {
             host.log(LogLevel::Warn, "quota.refused_persist_failed", &format!("{e}"));
         }
     }
