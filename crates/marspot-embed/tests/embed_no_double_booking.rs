@@ -9,6 +9,12 @@
 //! stand-in agent.  The app side is this test binary run again with
 //! `child_app_picker` selected: a process of its own picking as the app
 //! (`Holder::App`) under the same lock and placement.
+//!
+//! The two sides go in rounds: the host announces round `i` and starts
+//! its pick, the app side picks as soon as it sees the announcement, and
+//! the host announces the next round only after the app side finished
+//! this one.  Each round therefore has both sides picking at once, and
+//! neither can run ahead of the other whatever the load.
 
 mod support;
 
@@ -17,7 +23,7 @@ use std::path::Path;
 use std::process::{Child, Command};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use marspot_accounts::usage::{self, AccountUsage, Readings, WindowReading};
 use marspot_accounts::{Agent, Choice, Dir, Error, FileLock, Holder, Spec, lease, pick_locked, release};
@@ -66,16 +72,23 @@ fn wait_for(limit: Duration, mut f: impl FnMut() -> bool) {
     let t = Instant::now();
     while !f() {
         assert!(t.elapsed() < limit, "not within {limit:?}");
-        std::thread::sleep(Duration::from_millis(10));
+        std::thread::sleep(Duration::from_millis(1));
     }
 }
 
-fn progress(d: &Dir) -> usize {
-    std::fs::read_to_string(d.root().join("host-progress")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+fn nanos() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()
 }
 
-/// The app side: pick `i` once the host has made `i` picks, so the two
-/// sides interleave; then hold its leases until killed.
+/// The round number `side` last wrote: `host-round` is the round the
+/// host has started, `app-progress` the rounds the app side finished.
+fn progress(d: &Dir, side: &str) -> usize {
+    std::fs::read_to_string(d.root().join(side)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+}
+
+/// The app side: pick `i` as soon as the host has started round `i`,
+/// give back, report the round done; then hold its leases until killed.
+/// Each pick's time under the lock goes to `app-picks`.
 #[test]
 fn child_app_picker() {
     if std::env::var_os(ROLE).is_none() {
@@ -84,9 +97,11 @@ fn child_app_picker() {
     let d = Dir::from_env().unwrap();
     let mut held = VecDeque::new();
     let (mut placed, mut refused) = (0, 0);
+    let mut windows = String::new();
     for i in 0..PICKS {
-        wait_for(Duration::from_secs(300), || progress(&d) >= i);
+        wait_for(Duration::from_secs(300), || progress(&d, "host-round") > i);
         let lock = FileLock::pick(&d).unwrap();
+        let t0 = nanos();
         let now = marspot_accounts::unix_now();
         let leases = lease::sweep(&d, now, &lock).unwrap();
         match pick_locked(&d, &spec(), &leases, now, &lock) {
@@ -97,11 +112,15 @@ fn child_app_picker() {
             Err(Error::NoAccount { .. }) => refused += 1,
             Err(e) => panic!("app side: {e}"),
         }
+        let t1 = nanos();
         drop(lock);
+        windows.push_str(&format!("{t0} {t1}\n"));
         if held.len() > KEEP || (refused > 0 && i % 2 == 0 && !held.is_empty()) {
             release(&d, &held.pop_front().unwrap()).unwrap();
         }
+        std::fs::write(d.root().join("app-progress"), (i + 1).to_string()).unwrap();
     }
+    std::fs::write(d.root().join("app-picks"), windows).unwrap();
     std::fs::write(d.root().join("app-done"), format!("{placed} {refused}")).unwrap();
     std::thread::sleep(Duration::from_secs(600));
 }
@@ -164,7 +183,17 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
     let mut h = sb.host();
     let mut mine: VecDeque<u64> = VecDeque::new();
     let (mut placed, mut refused) = (0, 0);
+    let mut host_windows = Vec::with_capacity(PICKS);
+    let app_alive = |app: &mut App| assert!(app.0.try_wait().unwrap().is_none(), "the app side exited");
     for i in 0..PICKS {
+        // without this wait a slow-starting app side picks only after the
+        // host is done, and the host alone never fills the accounts
+        wait_for(Duration::from_secs(300), || {
+            app_alive(&mut app);
+            progress(&d, "app-progress") >= i
+        });
+        std::fs::write(d.root().join("host-round"), (i + 1).to_string()).unwrap();
+        let t0 = nanos();
         let a = h.cmd(&format!("start s{i} {} auto 0 p", sb.work().display()));
         match a.strip_prefix("ok start ") {
             Some(id) => {
@@ -174,17 +203,29 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
             None if a.starts_with("err start no Claude account") => refused += 1,
             None => panic!("{a}"),
         }
-        std::fs::write(d.root().join("host-progress"), (i + 1).to_string()).unwrap();
+        host_windows.push((t0, nanos()));
         if mine.len() > KEEP || (refused > 0 && i % 2 == 1 && !mine.is_empty()) {
             let id = mine.pop_front().unwrap();
             assert!(h.cmd(&format!("end {id}")).starts_with("ok end"));
         }
     }
-    wait_for(Duration::from_secs(120), || d.root().join("app-done").exists());
+    wait_for(Duration::from_secs(120), || {
+        app_alive(&mut app);
+        d.root().join("app-done").exists()
+    });
     stop.store(true, Ordering::Release);
     let (most, looks) = watcher.join().unwrap();
     let app_done = std::fs::read_to_string(d.root().join("app-done")).unwrap();
-    eprintln!("acceptance-7: rooms {rooms:?}, most leases seen {most:?} in {looks} looks; host placed {placed} refused {refused}; app placed/refused {app_done}");
+    let app_windows = std::fs::read_to_string(d.root().join("app-picks")).unwrap();
+    let overlapped = app_windows
+        .lines()
+        .zip(&host_windows)
+        .filter(|(l, (h0, h1))| {
+            let (a0, a1) = l.split_once(' ').unwrap();
+            a0.parse::<u128>().unwrap() <= *h1 && a1.parse::<u128>().unwrap() >= *h0
+        })
+        .count();
+    eprintln!("acceptance-7: rooms {rooms:?}, most leases seen {most:?} in {looks} looks; host placed {placed} refused {refused}; app placed/refused {app_done}; in {overlapped} of {PICKS} rounds the app side picked under the lock while the host's start was in flight");
     for (i, (m, r)) in most.iter().zip(&rooms).enumerate() {
         assert!(m <= r, "P{} held {m} leases, room for {r}", ACCOUNTS[i].0);
     }
