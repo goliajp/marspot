@@ -2,8 +2,10 @@
 //! remote process's relay loop and admission dialling the relay over
 //! TLS to a pinned certificate, a device over WebTransport.  A new
 //! device pairs with the pairing string, connects again with its key,
-//! and resumes the launch kept on disk.  The shell is not running here;
-//! what is tested is the channel.
+//! and resumes the launch kept on disk; a device whose handshake
+//! messages each come in time but not all of them is let go at the
+//! deadline from its join.  The shell is not running here; what is
+//! tested is the channel.
 
 #[path = "../../marspot-remote/tests/common/mod.rs"]
 mod common;
@@ -13,18 +15,18 @@ use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use grpcx::{Metadata, Server};
 use grpcx_crypto::EcdsaP256;
 use grpcx_crypto::TlsConfig;
-use grpcx_crypto::e2e::{DeviceProof, InitiatorConfig, InitiatorMode, LaunchTicket, Secret32};
+use grpcx_crypto::e2e::{AfterHello, DeviceProof, Initiator, InitiatorConfig, InitiatorMode, LaunchTicket, Secret32};
 use marspot_relay::hub::Hub;
 use marspot_relay::service::Relay;
 use marspot_relay::wt_client::DeviceCall;
 use marspot_relay_tools::{DeviceSink, DeviceSource};
 use marspot_remote::admit::Admission;
-use marspot_remote::link;
+use marspot_remote::link::{self, Got, Sink, Source};
 use marspot_remote::relay_target::Target;
 use marspot_remote::{E2E_VERSIONS, keys, pairing, relay, serve};
 use marspot_remote_proto::pairing::Pairing;
@@ -69,18 +71,19 @@ fn start_relay(dir: &Path) -> (String, TlsConfig) {
 }
 
 /// The studio side as the remote process runs it, dialling the relay
-/// at `relay_addr` over TLS, its certificate pinned.
-fn start_studio(dir: &Path, relay_addr: &str) {
+/// at `relay_addr` over TLS, its certificate pinned; a joined device's
+/// handshake has `within`.
+fn start_studio(dir: &Path, relay_addr: &str, within: Duration) {
     let seed = *keys::identity(dir).unwrap().seed();
     let admission = Arc::new(Admission::new(dir.to_path_buf(), seed));
     let port = relay_addr.rsplit_once(':').unwrap().1;
     let target = Target::parse(&format!("wss://localhost:{port}")).unwrap();
     let tls = target.tls(Some(&dir.join("cert.pem"))).unwrap();
-    let dial = relay::Dial { target, tls, dir: dir.to_path_buf(), route_key: keys::route_key(&seed).unwrap(), handshake_within: T, write_within: T };
+    let dial = relay::Dial { target, tls, dir: dir.to_path_buf(), route_key: keys::route_key(&seed).unwrap(), handshake_within: within, write_within: T };
     let control: PathBuf = dir.join("no-shell.sock");
     std::thread::spawn(move || {
         relay::run(&dial, move |mut r, mut w| {
-            let Ok(a) = admission.admit(&mut r, &mut w) else {
+            let Ok(a) = admission.admit(&mut r, &mut w, Instant::now() + within) else {
                 return;
             };
             let (inp, out) = link::split(r, w, a.session).unwrap();
@@ -120,7 +123,7 @@ fn visit(p: &Pairing, tls: &TlsConfig, mode: InitiatorMode, pkcs8: &[u8]) -> Lau
 fn a_device_pairs_through_the_relay_connects_again_and_resumes_after_a_restart() {
     let d = common::dir("relay");
     let (addr, tls) = start_relay(&d);
-    start_studio(&d, &addr);
+    start_studio(&d, &addr, T);
     let p = Pairing::decode(&pairing::offer(&d, &addr).unwrap()).unwrap();
     let pkcs8 = EcdsaP256::generate_pkcs8().unwrap();
     let public = EcdsaP256::public_key_of(&pkcs8).unwrap();
@@ -134,10 +137,48 @@ fn a_device_pairs_through_the_relay_connects_again_and_resumes_after_a_restart()
     let call = DeviceCall::open(&p.relay, &tls, "localhost", rp::SERVICE, rp::DEVICE, &md).unwrap();
     let (mut r, mut w) = (DeviceSource { rx: call.rx, timeout: T }, DeviceSink(call.tx));
     let cfg = InitiatorConfig { responder_identity: p.identity, versions: E2E_VERSIONS, mode: again };
-    assert!(link::initiate(&mut r, &mut w, cfg, |_| Err(io::Error::other("not asked"))).is_err(), "a used offer pairs nobody");
+    let refused = link::initiate(&mut r, &mut w, cfg, |_| Err(io::Error::other("not asked"))).err().map(|e| e.to_string());
+    assert_eq!(refused.as_deref(), Some("studio refused: pairing-closed"), "a used offer pairs nobody, and the device is told why");
     let ticket = visit(&p, &tls, InitiatorMode::Full { device_id: vec![7, 7] }, &pkcs8);
     // every handshake reads the launches from disk, as a restarted
     // process does: the one kept resumes without the device key
     visit(&p, &tls, InitiatorMode::Resume(ticket), &[]);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_relayed_handshake_with_each_message_in_time_ends_at_the_deadline_from_its_join() {
+    let within = Duration::from_secs(3);
+    let d = common::dir("relay-deadline");
+    let (_, identity, pkcs8) = common::paired(&d);
+    let (addr, tls) = start_relay(&d);
+    start_studio(&d, &addr, within);
+    let p = Pairing::decode(&pairing::offer(&d, &addr).unwrap()).unwrap();
+    let md = Metadata { headers: vec![(rp::ROUTE.into(), rp::hex(&p.route).into_bytes())] };
+    let at = Instant::now();
+    let call = DeviceCall::open(&p.relay, &tls, "localhost", rp::SERVICE, rp::DEVICE, &md).unwrap();
+    let (mut r, mut w) = (DeviceSource { rx: call.rx, timeout: T }, DeviceSink(call.tx));
+    let cfg = InitiatorConfig { responder_identity: identity, versions: E2E_VERSIONS, mode: InitiatorMode::Full { device_id: vec![10, 11] } };
+    let (state, msg1) = Initiator::start(cfg).unwrap();
+    // two thirds of the time before each message: each is in time, both are not
+    let gap = within * 2 / 3;
+    std::thread::sleep(gap);
+    w.send(&msg1).unwrap();
+    let Got::Message(msg2) = r.recv().unwrap() else { panic!("no message 2") };
+    let AfterHello::NeedProof(proof) = state.on_hello(&msg2).unwrap() else { panic!("no challenge") };
+    r.set_timeout(Some(gap)).unwrap();
+    let ended = match r.recv() {
+        Ok(Got::Closed) => Some(at.elapsed()),
+        Err(e) if e.kind() != io::ErrorKind::TimedOut => Some(at.elapsed()),
+        _ => None,
+    };
+    if ended.is_none() {
+        // the studio still waits: message 3 comes in time for one read
+        let sig = EcdsaP256::sign_der(&pkcs8, proof.challenge()).unwrap();
+        let done = proof.finish(DeviceProof::Der(sig)).unwrap();
+        let _ = w.send(&done.msg3);
+    }
+    let took = ended.expect("the studio held the handshake past its deadline");
+    assert!(took >= within - Duration::from_millis(300) && took < within + Duration::from_secs(1), "{took:?}");
     let _ = std::fs::remove_dir_all(&d);
 }

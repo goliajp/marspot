@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use marspot_remote::admit::Admission;
+use marspot_remote::handshakes::{Handshakes, Slot};
 use marspot_remote::link::{self, Sink, Source};
 use marspot_remote::log_gate::{Line, LogGate};
 use marspot_remote::relay_target::Target;
@@ -122,7 +123,7 @@ fn run(a: Args) -> io::Result<()> {
     let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
     let shared = Arc::new(Shared {
         admission: Admission::new(a.dir.clone(), seed),
-        unauthenticated: AtomicUsize::new(0),
+        handshakes: Handshakes::new(MAX_UNAUTHENTICATED, HANDSHAKE_WITHIN),
         devices: AtomicUsize::new(0),
         next: AtomicU64::new(started),
         gate: Mutex::new(LogGate::new(10, Duration::from_secs(60))),
@@ -151,8 +152,8 @@ fn run(a: Args) -> io::Result<()> {
         let s = Arc::clone(&shared);
         std::thread::Builder::new().name("relay".into()).spawn(move || {
             relay::run(&dial, move |r, w| {
-                if s.enter() {
-                    connection(&s, r, w);
+                if let Some(slot) = s.enter() {
+                    connection(&s, slot, r, w);
                 }
             })
         })?;
@@ -165,23 +166,16 @@ fn run(a: Args) -> io::Result<()> {
     };
     for conn in listener.incoming() {
         let Ok(stream) = conn else { continue };
-        if !shared.enter() {
-            continue;
-        }
+        let Some(slot) = shared.enter() else { continue };
         let s = Arc::clone(&shared);
-        let spawned = std::thread::Builder::new().name("device".into()).spawn(move || {
-            let at = ws::Accept { deadline: Instant::now() + HANDSHAKE_WITHIN, write_within: WRITE_WITHIN, origins: &s.a.origins };
+        // a thread that does not start drops the slot with the closure
+        let _ = std::thread::Builder::new().name("device".into()).spawn(move || {
+            let at = ws::Accept { deadline: slot.deadline, write_within: WRITE_WITHIN, origins: &s.a.origins };
             match ws::accept(stream, &at) {
-                Ok((r, w)) => connection(&s, r, w),
-                Err(e) => {
-                    s.unauthenticated.fetch_sub(1, Ordering::AcqRel);
-                    s.log(&format!("a handshake failed: {e}"));
-                }
+                Ok((r, w)) => connection(&s, slot, r, w),
+                Err(e) => s.log(&format!("a handshake failed: {e}")),
             }
         });
-        if spawned.is_err() {
-            shared.unauthenticated.fetch_sub(1, Ordering::AcqRel);
-        }
     }
     Ok(())
 }
@@ -214,7 +208,7 @@ fn listen(dir: &Path, at: &str) -> io::Result<TcpListener> {
 struct Shared {
     a: Args,
     admission: Admission,
-    unauthenticated: AtomicUsize,
+    handshakes: Arc<Handshakes>,
     devices: AtomicUsize,
     next: AtomicU64,
     gate: Mutex<LogGate>,
@@ -232,23 +226,24 @@ impl Shared {
         }
     }
 
-    /// Take a place among the connections in their handshake: an
-    /// unauthenticated peer holds no device slot, and only a few of these.
-    fn enter(&self) -> bool {
-        if self.unauthenticated.fetch_add(1, Ordering::AcqRel) >= MAX_UNAUTHENTICATED {
-            self.unauthenticated.fetch_sub(1, Ordering::AcqRel);
+    /// Take a place among the connections in their handshake.
+    fn enter(&self) -> Option<Slot> {
+        let slot = self.handshakes.enter();
+        if slot.is_none() {
             self.log("a connection was closed: too many are in their handshake");
-            return false;
         }
-        true
+        slot
     }
 }
 
-/// Handshake on a carrier (a direct WebSocket or a relayed call), then
-/// serve the device until it leaves.
-fn connection(s: &Shared, mut r: impl Source + 'static, mut w: impl Sink + 'static) {
-    let got = s.admission.admit(&mut r, &mut w);
-    s.unauthenticated.fetch_sub(1, Ordering::AcqRel);
+/// Handshake on a carrier (a direct WebSocket or a relayed call) by the
+/// slot's deadline, then serve the device until it leaves.
+fn connection(s: &Shared, slot: Slot, mut r: impl Source + 'static, mut w: impl Sink + 'static) {
+    let got = match r.give_up_by(slot.deadline) {
+        Ok(()) => s.admission.admit(&mut r, &mut w, slot.deadline),
+        Err(e) => Err(e),
+    };
+    drop(slot);
     let adm = match got {
         Ok(a) => a,
         Err(e) => return s.log(&format!("a handshake failed: {e}")),

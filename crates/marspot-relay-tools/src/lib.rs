@@ -7,7 +7,7 @@ use std::time::Duration;
 use marspot_relay::wt_client::{DeviceRx, DeviceTx, Event};
 use marspot_remote::link::{Got, Sink, Source};
 use marspot_remote::relay::{link_message, link_put};
-use marspot_remote_proto::relay::{LINK_DATA, LINK_PING, LINK_PONG};
+use marspot_remote_proto::relay::{LINK_DATA, LINK_PING, LINK_PONG, REFUSED};
 
 pub struct DeviceSource {
     pub rx: DeviceRx,
@@ -20,6 +20,8 @@ impl Source for DeviceSource {
     fn recv(&mut self) -> io::Result<Got> {
         match self.rx.recv(self.timeout)? {
             Event::Message(m) => link_message(&m),
+            // a studio's refusal is an error that says it, as on a direct carrier
+            Event::End(s) if s.message.starts_with(REFUSED) => Err(io::Error::new(io::ErrorKind::PermissionDenied, s.message)),
             Event::End(_) => Ok(Got::Closed),
         }
     }

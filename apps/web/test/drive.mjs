@@ -202,7 +202,8 @@ console.log(`reconnected\t${reconnected}`);
 // (a pairing cut off before the page saw it let in), and a pasted string
 // pairs it again with the same line; then the studio knows the device's id
 // by another key and refuses a pairing, saying so, with the kept record
-// offered and kept, and without a record keeping none; then, forgotten
+// offered and kept, the same string then refused as used, and without a
+// record keeping none; then, forgotten
 // once more, a fresh string pairs it.  Prints `repaired <0|1>`
 let repaired = 0;
 if (process.env.REPAIR_DIR) {
@@ -237,10 +238,15 @@ if (process.env.REPAIR_DIR) {
   writeFileSync(table, `${id}\t04${"ab".repeat(64)}\tsig\tother\n`);
   // the studio's own reason, carried by the relay, not the text for a studio that only closed
   const reason = "knows this device by another key: remove this device on the studio";
-  await submitPage(fresh());
+  const spent = fresh();
+  await submitPage(spent);
   let text = await refused("the studio to refuse a pairing under another key");
   if (!text.includes(reason) || !text.includes("Leave the field empty")) fail(`a refusal with a kept record says: ${text}`);
   if (!(await keeps())) fail("a refused pairing dropped the record kept from before");
+  // the refusal spent the string: the studio says the pairing is closed
+  await submitPage(spent);
+  text = await refused("the studio to refuse the spent string");
+  if (!text.includes("was used already")) fail(`the spent string's refusal says: ${text}`);
 
   await js(`localStorage.clear()`);
   await submitPage(fresh());

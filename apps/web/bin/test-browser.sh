@@ -35,7 +35,8 @@
 #     and a fresh string pairs it again with the studio's line unchanged;
 #     the studio knows the device's id by another key, refuses the
 #     pairing and the page says so (offering the kept studio when it has
-#     one) and keeps no new record; a fresh string after it pairs.
+#     one) and keeps no new record; the refused string is spent and the
+#     page says the studio closed it; a fresh string after it pairs.
 #
 # Runs where a browser is: CHROME names it, else the newest Playwright
 # headless shell, else google-chrome.  Needs bun, node, cargo, openssl
@@ -87,9 +88,6 @@ ok "built (browser: $CHROME)"
 # QUIC only for an origin it is told speaks QUIC; nothing in the page changes
 SPKI="$(openssl x509 -in "$SB/cert.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64)"
 RELAY_PORT="$(node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })')"
-"$TARGET/debug/marspot-relay" --wt "127.0.0.1:$RELAY_PORT" --ws "127.0.0.1:$RELAY_PORT" --cert "$SB/cert.pem" --key "$SB/key.pem" \
-  --capture "$SB/capture.bin" >"$SB/relay.log" 2>&1 < /dev/null &
-PIDS+=($!)
 
 "$TARGET/debug/examples/fixture_shell" "$SB/control.sock" "$FIXTURE" 15 150 4 >"$SB/fixture.log" 2>&1 &
 PIDS+=($!)
@@ -99,6 +97,10 @@ for (( i = 0; i < 100; i++ )); do [[ -s "$SB/serve.port" && -S "$SB/control.sock
 PORT="$(tr -d '\n' < "$SB/serve.port")"
 [[ -n "$PORT" ]] || fail "the static server did not start"
 [[ -S "$SB/control.sock" ]] || fail "the stand-in shell did not start"
+# the relay takes a browser call only from the page it is told of
+"$TARGET/debug/marspot-relay" --wt "127.0.0.1:$RELAY_PORT" --ws "127.0.0.1:$RELAY_PORT" --cert "$SB/cert.pem" --key "$SB/key.pem" \
+  --origin "http://127.0.0.1:$PORT" --capture "$SB/capture.bin" >"$SB/relay.log" 2>&1 < /dev/null &
+PIDS+=($!)
 
 mkdir -m 0700 "$SB/remote"
 REMOTE=("$TARGET/debug/marspot-remote" --dir "$SB/remote" --control "$SB/control.sock" --relay "127.0.0.1:$RELAY_PORT")
@@ -138,5 +140,5 @@ ok "the relay forwarded $(wc -c < "$SB/capture.bin" | tr -d ' ') bytes and none 
 [[ "$(sed -n 's/^reconnected\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not connect again"
 ok "the remote process went away: the page offered the pairing form again and reconnected as the paired device without a reload or the pairing string"
 [[ "$(sed -n 's/^repaired\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not pair again with a fresh string"
-ok "a pasted string paired the device the studio had forgotten, and the device the page had lost its record of; a refusal under another key said why and kept no new record; a fresh string after it paired"
+ok "a pasted string paired the device the studio had forgotten, and the device the page had lost its record of; a refusal under another key said why, kept no new record and spent the string; a fresh string after it paired"
 echo "PASS"

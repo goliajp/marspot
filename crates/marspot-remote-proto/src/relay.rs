@@ -67,7 +67,7 @@ pub const REFUSED: &str = "studio refused";
 /// Why a studio refused a pairing handshake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// No pairing offer is open: it expired, paired a device already, or
+    /// No pairing offer is open: it expired, was used already, or
     /// a newer one replaced it.
     PairingClosed,
     /// The device's proof does not match the open offer.

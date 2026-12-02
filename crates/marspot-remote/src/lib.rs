@@ -13,6 +13,7 @@
 
 pub mod admit;
 pub mod ctl;
+pub mod handshakes;
 pub mod keys;
 pub mod launches;
 pub mod link;
@@ -37,7 +38,9 @@ pub const MAX_DEVICES: usize = 8;
 /// Connections between accept and the end of their handshake at once:
 /// an unauthenticated peer holds no device slot, and only a few of these.
 pub const MAX_UNAUTHENTICATED: usize = 4;
-/// How long a connection has from accept to the end of its handshake.
+/// How long a connection has from accept (or a relayed join) to the end
+/// of its handshake, a refusal and its linger included: one deadline,
+/// not a time per read.
 pub const HANDSHAKE_WITHIN: Duration = Duration::from_secs(10);
 /// How long a write to a device may wait for it to read; a device that
 /// does not read is dropped.

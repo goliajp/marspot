@@ -47,10 +47,12 @@ const FIRST_WAIT: Duration = Duration::from_secs(1);
 const LAST_WAIT: Duration = Duration::from_secs(300);
 const HELD: Duration = Duration::from_secs(60);
 
-/// A joined device's call, receiving.
+/// A joined device's call, receiving.  Its handshake has until
+/// `deadline`, all reads together.
 pub struct CallSource {
     rx: StreamRx,
     timeout: Option<Duration>,
+    deadline: Option<Instant>,
 }
 
 /// A joined device's call, sending; a write the device does not take
@@ -62,7 +64,17 @@ pub struct CallSink {
 
 impl Source for CallSource {
     fn recv(&mut self) -> io::Result<Got> {
-        let m = match self.timeout {
+        let wait = match self.deadline {
+            Some(d) => {
+                let left = d.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "past the deadline"));
+                }
+                Some(self.timeout.map_or(left, |t| t.min(left)))
+            }
+            None => self.timeout,
+        };
+        let m = match wait {
             Some(t) => recv_within(&self.rx, t)?,
             None => self.rx.blocking_recv().map_err(|e| io::Error::new(io::ErrorKind::ConnectionAborted, format!("{e:?}")))?,
         };
@@ -74,6 +86,12 @@ impl Source for CallSource {
 
     fn set_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
         self.timeout = t;
+        self.deadline = None;
+        Ok(())
+    }
+
+    fn give_up_by(&mut self, d: Instant) -> io::Result<()> {
+        self.deadline = Some(self.deadline.map_or(d, |e| e.min(d)));
         Ok(())
     }
 }
@@ -114,7 +132,7 @@ pub struct Dial {
     pub tls: Option<grpcx_crypto::TlsConfig>,
     pub dir: PathBuf,
     pub route_key: Ed25519KeyPair,
-    /// How long the handshake has, per read.
+    /// How long a joined device's handshake has, from the join.
     pub handshake_within: Duration,
     pub write_within: Duration,
 }
@@ -163,7 +181,7 @@ fn serve(d: &Dial, link: &StudioLink, device: &(impl Fn(CallSource, CallSink) + 
             Ok(c) => c,
             Err(e) => return e.to_string(),
         };
-        let (src, sink) = (CallSource { rx, timeout: Some(d.handshake_within) }, CallSink { tx, write_within: d.write_within });
+        let (src, sink) = (CallSource { rx, timeout: None, deadline: Some(Instant::now() + d.handshake_within) }, CallSink { tx, write_within: d.write_within });
         let f = device.clone();
         let spawned = std::thread::Builder::new().name("device".into()).spawn(move || f(src, sink));
         if let Err(e) = spawned {

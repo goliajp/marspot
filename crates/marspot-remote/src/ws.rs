@@ -8,6 +8,7 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 use grpcx_ws::{Frame, Handshake, Opcode, Reassembler, ReassemblyOutput};
+use marspot_remote_proto::relay::{REFUSED, Refusal};
 
 pub use crate::link::Got;
 use crate::link::{Sink, Source};
@@ -76,6 +77,8 @@ pub struct Reader {
     buf: Vec<u8>,
     re: Reassembler,
     deadline: Option<Instant>,
+    /// A client takes a studio's refusal from its close frame.
+    client: bool,
 }
 
 pub struct Writer {
@@ -137,7 +140,7 @@ fn base64(b: &[u8]) -> String {
 fn halves(s: TcpStream, client: bool) -> io::Result<(Reader, Writer)> {
     s.set_nodelay(true)?;
     let w = Writer { stream: s.try_clone()?, client };
-    Ok((Reader { stream: s, buf: Vec::new(), re: Reassembler::with_max_message(MAX_MESSAGE), deadline: None }, w))
+    Ok((Reader { stream: s, buf: Vec::new(), re: Reassembler::with_max_message(MAX_MESSAGE), deadline: None, client }, w))
 }
 
 impl Reader {
@@ -161,7 +164,7 @@ impl Reader {
                     ReassemblyOutput::Message(m) if m.kind == grpcx_ws::MessageKind::Binary => return Ok(Got::Message(m.payload)),
                     ReassemblyOutput::Control(f) if f.opcode == Opcode::Ping => return Ok(Got::Ping(f.payload)),
                     ReassemblyOutput::Control(f) if f.opcode == Opcode::Pong => return Ok(Got::Pong),
-                    ReassemblyOutput::Control(f) if f.opcode == Opcode::Close => return Ok(Got::Closed),
+                    ReassemblyOutput::Control(f) if f.opcode == Opcode::Close => return self.closed(&f.payload),
                     _ => {}
                 }
             }
@@ -171,6 +174,15 @@ impl Reader {
                 return Ok(Got::Closed);
             }
             self.buf.extend_from_slice(&chunk[..n]);
+        }
+    }
+
+    /// A close frame: a studio's refusal is an error that says it, as
+    /// the relay's status does; any other close is the end.
+    fn closed(&self, payload: &[u8]) -> io::Result<Got> {
+        match payload.get(2..).and_then(|r| std::str::from_utf8(r).ok()) {
+            Some(reason) if self.client && reason.starts_with(REFUSED) => Err(io::Error::new(io::ErrorKind::PermissionDenied, reason.to_string())),
+            _ => Ok(Got::Closed),
         }
     }
 
@@ -211,7 +223,11 @@ impl Writer {
 
     /// Say goodbye and end both directions.
     pub fn close(&mut self) {
-        let _ = self.frame(Opcode::Close, &[]);
+        self.close_with(&[]);
+    }
+
+    fn close_with(&mut self, payload: &[u8]) {
+        let _ = self.frame(Opcode::Close, payload);
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
     }
 }
@@ -225,6 +241,11 @@ impl Source for Reader {
     fn set_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
         self.deadline = None;
         Reader::set_timeout(self, t)
+    }
+
+    fn give_up_by(&mut self, d: Instant) -> io::Result<()> {
+        self.deadline = Some(self.deadline.map_or(d, |e| e.min(d)));
+        Ok(())
     }
 }
 
@@ -243,6 +264,14 @@ impl Sink for Writer {
 
     fn close(&mut self) {
         Writer::close(self);
+    }
+
+    // the reason of the close frame says it in the relay's words, with
+    // 1008, the close code for a policy refused
+    fn refuse(&mut self, why: Refusal) {
+        let mut payload = 1008u16.to_be_bytes().to_vec();
+        payload.extend_from_slice(why.status().as_bytes());
+        self.close_with(&payload);
     }
 }
 
