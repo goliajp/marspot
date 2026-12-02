@@ -149,7 +149,7 @@ impl Run {
         let mut table = None;
         // the first loss of a run of them: connections that each end
         // soon after their answer do not move it, so they stop with the
-        // rest at RESUME_WITHIN
+        // rest at RESUME_WITHIN; one that lived that long ends the run
         let mut lost_at: Option<Instant> = None;
         while !self.stopped() {
             let resuming = lost_at.is_some();
@@ -162,12 +162,13 @@ impl Run {
                     Some(s) => self.convo(ctl, s, &mut cursor, resuming),
                 },
             };
+            if opened.elapsed() >= RESUME_WITHIN {
+                lost_at = None;
+            }
             let why = match end {
                 End::Done => return,
                 End::Lost(at) => {
-                    if lost_at.is_none_or(|_| at.duration_since(opened) >= RESUME_WITHIN) {
-                        lost_at = Some(at);
-                    }
+                    lost_at.get_or_insert(at);
                     "the shell keeps ending the subscription".to_string()
                 }
                 End::Unreached(e) => format!("the shell is not reachable: {e}"),
