@@ -32,7 +32,8 @@ impl Drop for ShortRoot {
             // eprint! panics when stderr is gone, and a second panic in a
             // drop during unwinding aborts the test process
             use std::io::Write;
-            let _ = std::io::stderr().write_all(log_tail(&self.0.join("logs").join("marspot.log")).as_bytes());
+            let tail = log_tail(&self.0.join("logs").join("marspot.log"));
+            let _ = std::io::stderr().write_all(tail.as_bytes());
         }
         let _ = std::fs::remove_dir_all(&self.0);
     }

@@ -12,7 +12,7 @@ pub(super) fn l3_never_answered(mut child: std::process::Child, e: std::io::Erro
     let state = match child.try_wait() {
         Ok(Some(status)) => format!("the L3 (pid {pid}) had exited ({status})"),
         Ok(None) => format!("the L3 (pid {pid}) was still running"),
-        Err(w) => format!("the L3's (pid {pid}) state is unknown ({w})"),
+        Err(w) => format!("the state of the L3 (pid {pid}) is unknown ({w})"),
     };
     lx_error!("core.l3.uds_connect_failed", &format!("{e}; {state}"), session_id = session_id, pid = pid);
     // Child's drop neither kills nor reaps: without this the L3 lives
