@@ -65,6 +65,10 @@ BUILD="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || true)"
 # message each other.  It ships here so a machine that has only the
 # app has it, and the shell looks beside itself for it first.
 BINARIES=(marspot-shell marspot-core marspot-session marspot-peer)
+# the remote clients' process: the shell starts it when remote access
+# is on.  Taken when built; sandbox bundles of tests that never switch
+# remote access on are assembled without it.
+OPTIONAL=(marspot-remote)
 if (( SCAFFOLD_ONLY == 0 )); then
   for b in "${BINARIES[@]}"; do
     [[ -f "$BIN_DIR/$b" ]] || { echo "missing $BIN_DIR/$b — build first" >&2; exit 1; }
@@ -132,6 +136,9 @@ cp -R "$ROOT"/assets/lproj/*.lproj "$RES/"
 if (( SCAFFOLD_ONLY == 0 )); then
   for b in "${BINARIES[@]}"; do
     install -m 0755 "$BIN_DIR/$b" "$MACOS/$b"
+  done
+  for b in "${OPTIONAL[@]}"; do
+    if [[ -f "$BIN_DIR/$b" ]]; then install -m 0755 "$BIN_DIR/$b" "$MACOS/$b"; fi
   done
 fi
 

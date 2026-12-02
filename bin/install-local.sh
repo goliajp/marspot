@@ -114,10 +114,10 @@ fi
 
 # ── 1. Build ──────────────────────────────────────────────────────
 if (( BUILD )); then
-  echo "==> building release (shell + core + session + peer cli)"
+  echo "==> building release (shell + core + session + peer cli + remote)"
   # an unstaged edit moves no git file build.rs watches; this variable reruns it so the name follows the tree
   ( cd "$ROOT" && MARSPOT_GIT_SHA="$("$ROOT/bin/_git-sha.sh")" cargo build --release \
-      --bin marspot-shell --bin marspot-core --bin marspot-session --bin marspot-peer 2>&1 | tail -3 )
+      --bin marspot-shell --bin marspot-core --bin marspot-session --bin marspot-peer --bin marspot-remote 2>&1 | tail -3 )
 fi
 # marspot-session is the per-pane L3 engine: core spawns it as its
 # sibling, so it must ship in the bundle (and ride updates) or L3 silently
@@ -242,6 +242,31 @@ if [[ -x "$PEER" ]]; then
 else
   peer_decision "$PEER" "$HOME/.local/bin/marspot-peer"
   echo "==> marspot-peer not built (--no-build): ~/.local/bin/marspot-peer left as it was"
+fi
+
+# ── 1d. marspot-remote ────────────────────────────────────────────
+# The remote clients' process, started by the shell when remote access
+# is on.  Not a layer of the swap: the shell looks for it beside itself,
+# then in binaries/current/ (where a shell update runs from), then in
+# the bundle.  binaries/current/ is outside the sealed bundle, so it is
+# written every install; a running one keeps its inode and is started
+# again from the new file the next time the shell starts it.
+REMOTE="$TARGET/marspot-remote"
+if [[ -x "$REMOTE" ]]; then
+  if [[ -n "$SIGN_ID" ]] && ! out=$(codesign --force --sign "$SIGN_ID" --timestamp=none "$REMOTE" 2>&1); then
+    echo "$out" | sed "s/^/    /" >&2
+    [[ -n "${MARSPOT_ALLOW_ADHOC:-}" ]] || adhoc_bail "codesign failed for marspot-remote."
+  fi
+  mkdir -p "$TREE/current"
+  if cmp -s "$REMOTE" "$TREE/current/marspot-remote"; then
+    echo "==> binaries/current/marspot-remote unchanged"
+  else
+    install -m 0755 "$REMOTE" "$TREE/current/marspot-remote"
+    xattr -c "$TREE/current/marspot-remote" 2>/dev/null || true
+    echo "==> installed binaries/current/marspot-remote"
+  fi
+else
+  echo "==> marspot-remote not built (--no-build): left as it was"
 fi
 
 # ── 2. Scaffold the bundle ────────────────────────────────────────
@@ -406,6 +431,12 @@ done
 # that macOS refuses to launch, and the failure is a SIGKILL with no
 # explanation attached.
 if (( ${BUNDLE_WRITABLE:-0} )); then
+  # written only while the bundle can be signed again below: anything
+  # new in it breaks the seal until then
+  if [[ -x "$TARGET/marspot-remote" ]] && ! cmp -s "$TARGET/marspot-remote" "$MACOS/marspot-remote"; then
+    install -m 0755 "$TARGET/marspot-remote" "$MACOS/marspot-remote"
+    xattr -c "$MACOS/marspot-remote" 2>/dev/null || true
+  fi
   if ! plist_is_current; then
     echo "==> refreshing Info.plist"
     "$ROOT/bin/build-app-bundle.sh" --scaffold-only --out "$APP" >/dev/null
