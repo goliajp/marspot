@@ -139,6 +139,13 @@ fn rung(conn: &mut Conn) -> bool {
     }
 }
 
+/// The last line of a conversation subscription whose pane no longer
+/// holds a conversation (closed, or its agent left), so the subscriber
+/// tells it from the shell going away; None when it may come back.
+fn end_line(w: &Why) -> Option<Value> {
+    matches!(w, Why::NotBound).then(|| obj([("event", "convo".into()), ("gone", true.into())]))
+}
+
 pub(super) fn convo_subscribe(conn: &mut Conn, ctx: &Ctx, a: &ConvoSubscribeArgs) -> Result<Value, Reject> {
     let sid = target(ctx, &a.target)?;
     let page = CONVO_PAGE as usize;
@@ -156,7 +163,15 @@ pub(super) fn convo_subscribe(conn: &mut Conn, ctx: &Ctx, a: &ConvoSubscribeArgs
     let mut at = (first.epoch, first.rev);
     let mut live = ok_line(conn, view_json(sid, &first));
     while live && rung(conn) {
-        let Ok(v) = convo::since(sid, at.0, at.1, page) else { break };
+        let v = match convo::since(sid, at.0, at.1, page) {
+            Ok(v) => v,
+            Err(w) => {
+                if let Some(end) = end_line(&w) {
+                    line(conn, end);
+                }
+                break;
+            }
+        };
         if v.msgs.is_empty() && !v.snapshot {
             continue;
         }
@@ -210,4 +225,18 @@ pub(super) fn events(conn: &mut Conn, ctx: &Ctx) -> Result<Value, Reject> {
     drop(armed);
     conn.hub.remove_bell(bell);
     Ok(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_subscription_ends_with_gone_only_when_the_pane_holds_no_conversation() {
+        let end = end_line(&Why::NotBound).expect("a closed pane ends the subscription for good");
+        assert_eq!(end.get("gone").and_then(Value::bool), Some(true));
+        assert_eq!(end.str_at("event"), Some("convo"));
+        assert!(end_line(&Why::TooMany).is_none());
+        assert!(end_line(&Why::Io("x".into())).is_none());
+    }
 }

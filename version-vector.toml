@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1252"  # the remote process listens on loopback only and is started again when its settings change
+shell   = "0.7.1253"  # a conversation subscription whose pane closed ends with a gone line
 core    = "0.12.911"  # marspot-term: settings say whether the file was touched apart from whether they changed
 session = "0.11.527"  # marspot-term: settings say whether the file was touched apart from whether they changed
