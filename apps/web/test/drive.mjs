@@ -25,7 +25,7 @@
 // (the page kept the studio's record and not the pairing key) and
 // `reconnected <0|1>`; exits non-zero when the page threw or the wait ran out
 
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -109,11 +109,17 @@ await cdp("Page.navigate", { url: page });
 await until("the page to start", () => js(`document.body?.dataset.state === "unpaired"`));
 
 // `text` in the pairing field; empty reaches the studio the page has kept
+// the state is marked first, so a connection from before is not taken for
+// this one
+async function submitPage(text) {
+  await js(`(() => { const i = document.getElementById("pairing"); i.value = ${JSON.stringify(text)}; document.body.dataset.state = "submitted"; document.getElementById("pair-form").requestSubmit(); })()`);
+}
+
 async function connectPage(text) {
-  await js(`(() => { const i = document.getElementById("pairing"); i.value = ${JSON.stringify(text)}; document.getElementById("pair-form").requestSubmit(); })()`);
+  await submitPage(text);
   await until("the connection", async () => {
     const s = await js(`document.body.dataset.state`);
-    if (s === "disconnected" || s === "broken") fail(`the page says: ${await js(`document.getElementById("status").textContent`)}`);
+    if (s === "disconnected" || s === "broken" || s === "unpaired") fail(`the page says: ${await js(`document.getElementById("status").textContent`)}`);
     return s === "connected";
   });
   const tree = panesWanted === "" ? `document.querySelector('#tree .pane[data-kind="agent"]') !== null` : `document.querySelectorAll("#tree .pane").length === ${Number(panesWanted)}`;
@@ -188,5 +194,43 @@ if (process.env.RESTART_PID) {
   reconnected = 1;
 }
 console.log(`reconnected\t${reconnected}`);
+
+// With REPAIR_DIR (the remote process's directory) and PAIR_CMD (a JSON
+// argv that prints a fresh pairing string): the studio forgets this device
+// while the page still keeps its record, and a pasted string pairs it
+// again; then a pairing the studio refuses (the device is in its table
+// already) keeps no record; then, forgotten once more, a fresh string
+// pairs it.  Prints `repaired <0|1>`
+let repaired = 0;
+if (process.env.REPAIR_DIR) {
+  const [cmd, ...args] = JSON.parse(process.env.PAIR_CMD);
+  const table = join(process.env.REPAIR_DIR, "devices.tsv");
+  const fresh = () => execFileSync(cmd, args, { encoding: "utf8" }).trim();
+  const paired = () => readFileSync(table, "utf8").split("\n").filter((l) => l.endsWith("\tpaired")).length;
+  const keeps = () => js(`localStorage.getItem("marspot.studio") !== null`);
+
+  writeFileSync(table, "");
+  if (!(await keeps())) fail("the page kept no record before the studio forgot it");
+  await connectPage(fresh());
+  if (paired() !== 1) fail("a pasted string did not pair the device the studio forgot");
+
+  await js(`localStorage.clear()`);
+  await submitPage(fresh());
+  await until("the studio to refuse the pairing", async () => {
+    const s = await js(`document.body.dataset.state`);
+    if (s === "connected") fail("the studio let in a pairing of a device it has already");
+    return s === "disconnected";
+  });
+  if (await keeps()) fail("the page kept the studio after the studio refused the pairing");
+  if (!(await js(`!document.getElementById("pair").hidden`))) fail("the pairing form is not offered after a refused pairing");
+
+  writeFileSync(table, "");
+  await connectPage(fresh());
+  if (paired() !== 1) fail("a fresh string after a refused pairing did not pair the device");
+  if (!(await keeps())) fail("the page kept no record after pairing again");
+  if (thrown.length) fail(`the page threw: ${thrown.join(" | ")}`);
+  repaired = 1;
+}
+console.log(`repaired\t${repaired}`);
 ws.close();
 process.exit(0);

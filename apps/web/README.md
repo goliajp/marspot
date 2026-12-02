@@ -33,9 +33,11 @@ of them.
    is good for five minutes and pairs one device.
 3. Open the page, enter the pairing string and press Connect, or open the
    page at `…/#pair=<pairing string>`. The first connection pairs this
-   browser: the studio enters it in its device table. Later connections
-   with the same string, or after the string has expired, connect as the
-   paired device.
+   browser: the studio enters it in its device table, and the page keeps
+   the studio's address and identity (never the pairing key) once the
+   studio has let it in. Later, press Connect with the field empty to
+   connect as the paired device. A pasted string always pairs; if the
+   studio no longer knows this browser, pair it again with a new string.
 4. Pick an agent pane in the tree to read its conversation; **Earlier
    messages** reads further back.
 

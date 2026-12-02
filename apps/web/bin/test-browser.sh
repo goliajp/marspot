@@ -28,7 +28,11 @@
 #   - when the remote process goes away the page shows the pairing form
 #     again, and once a new one registers connects to it as the paired
 #     device from the record it kept, without a reload or the pairing
-#     string; that record holds no pairing key.
+#     string; that record holds no pairing key;
+#   - a pasted pairing string always pairs: the studio forgets the device
+#     while the page keeps its record, and a fresh string enrols it
+#     again; a pairing the studio refuses keeps no record, and a fresh
+#     string after it pairs.
 #
 # Runs where a browser is: CHROME names it, else the newest Playwright
 # headless shell, else google-chrome.  Needs bun, node, cargo, openssl
@@ -107,6 +111,7 @@ echo "==> the page pairs through the relay and reads the conversation"
 CHROME_ARGS="$(json "--ignore-certificate-errors-spki-list=$SPKI" "--origin-to-force-quic-on=127.0.0.1:$RELAY_PORT")" \
 RESTART_PID="$REMOTE_PID" RESTART_CMD="$(json "${REMOTE[@]}")" RESTART_LOG="$SB/remote2.log" \
 RESTART_READY="$SB/remote/relay.state" RESTART_PIDFILE="$SB/restarted.pid" \
+REPAIR_DIR="$SB/remote" PAIR_CMD="$(json "$TARGET/debug/marspot-remote" pair --dir "$SB/remote" --relay "127.0.0.1:$RELAY_PORT")" \
 node "$WEB/test/drive.mjs" "$CHROME" "http://127.0.0.1:$PORT/" "$PAIRING" 25 90 "$SB/profile" >"$SB/dom.tsv" 2>"$SB/drive.err" \
   || fail "the page did not get through (see drive.err)"
 [[ "$(grep -c $'\tpaired$' "$SB/remote/devices.tsv" 2>/dev/null)" == 1 ]] || fail "the page's pairing did not enter one device in the device table"
@@ -129,4 +134,6 @@ done
 ok "the relay forwarded $(wc -c < "$SB/capture.bin" | tr -d ' ') bytes and none of the conversation was readable in them"
 [[ "$(sed -n 's/^reconnected\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not connect again"
 ok "the remote process went away: the page offered the pairing form again and reconnected as the paired device without a reload or the pairing string"
+[[ "$(sed -n 's/^repaired\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not pair again with a fresh string"
+ok "a pasted string paired the device the studio had forgotten; a refused pairing kept no record; a fresh string after it paired"
 echo "PASS"

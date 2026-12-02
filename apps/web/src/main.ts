@@ -66,21 +66,32 @@ class App {
 
   private async open(studio: Studio, pairKey: Uint8Array<ArrayBuffer> | null): Promise<void> {
     this.drop();
+    shown(false);
     status(pairKey ? "Pairing…" : "Connecting…", "connecting");
     const s = await Session.connect(this.core, studio, this.dev, pairKey);
-    // the studio's reply is verified: kept now, not at its first message, so
-    // a connection lost before anything arrives can be made again without
-    // the pairing key
-    saveStudio(studio);
     this.session = s;
-    status(`Connected · this device ${hex(this.dev.id).slice(0, 8)}`, "connected");
-    shown(true);
     s.followPanes();
-    s.run((m) => this.take(m)).catch((e: Error) => {
+    // the studio checks this device's proof, and a pairing's, only after the
+    // handshake has left this side: the first record it seals says it let
+    // the device in, and only then is the studio kept as paired.  A refused
+    // pairing so keeps nothing, and a pasted string always pairs, so a drop
+    // between the studio's acceptance and its first record costs one more
+    // pairing string at most
+    let accepted = false;
+    s.run((m) => {
+      if (!accepted) {
+        accepted = true;
+        saveStudio(studio);
+        status(`Connected · this device ${hex(this.dev.id).slice(0, 8)}`, "connected");
+        shown(true);
+      }
+      this.take(m);
+    }).catch((e: Error) => {
       if (this.session !== s) return;
       this.drop();
       shown(false);
-      status(`Disconnected: ${e.message}. Connect again to continue.`, "disconnected");
+      if (accepted) status(`Disconnected: ${e.message}. Connect again to continue.`, "disconnected");
+      else status(`Could not connect: ${e.message}`, "disconnected");
     });
   }
 
@@ -170,18 +181,22 @@ async function boot(): Promise<void> {
   status(loadStudio() ? "Not connected · paired with a studio: Connect reaches it again" : "Not connected", "unpaired");
 }
 
-// what Connect reaches: the studio a pairing string names, paired first
-// unless this device already is, or with no string the paired studio; or
-// why it cannot
+// what Connect reaches: the studio a pairing string names, always paired
+// with it, or with no string the paired studio; or why it cannot.  A kept
+// studio never stands in for a pasted string: the record may outlive the
+// studio's entry for this device, and only the string can enrol it again
 function chosen(text: string): { studio: Studio; pairKey: Uint8Array<ArrayBuffer> | null } | string {
-  const kept = loadStudio();
-  if (text.trim() === "") return kept ? { studio: kept, pairKey: null } : "Paste the pairing string from the studio";
+  if (text.trim() === "") {
+    const kept = loadStudio();
+    return kept ? { studio: kept, pairKey: null } : "Paste the pairing string from the studio";
+  }
   const p = parsePairing(text);
   if (!p) return "That is not a pairing string";
-  const studio: Studio = { relay: p.relay, route: p.route, identity: p.identity };
-  if (kept && hex(kept.identity) === hex(p.identity)) return { studio, pairKey: null };
-  if (p.expires * 1000 < Date.now()) return "This pairing string has expired: make a new one on the studio";
-  return { studio, pairKey: p.key };
+  if (p.expires * 1000 < Date.now()) {
+    const kept = loadStudio() ? ", or leave the field empty to reach the paired studio" : "";
+    return `This pairing string has expired: make a new one on the studio${kept}`;
+  }
+  return { studio: { relay: p.relay, route: p.route, identity: p.identity }, pairKey: p.key };
 }
 
 boot().catch((e: Error) => status(`The page could not start: ${e.message}`, "broken"));
