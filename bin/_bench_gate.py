@@ -27,8 +27,9 @@ Units: MB/s is 10^6 bytes per second in every column and every
 baseline key.
 
 A lanes run (bin/bench.sh --lanes) judges only the rows of the lanes it
-ran: `startup` (bin/measure-startup.sh) and `bps` (the product's MB/s in
-its window, and L3 alone and nine at once).
+ran: `startup` (bin/measure-startup.sh), `bps` (the product's MB/s in
+its window, and L3 alone and nine at once) and `latency` (key to frame,
+and the shell's inbox to present, bin/measure-latency.sh).
 
 Exit: 0 passed, 1 a gating row is over its limit, 3 nothing is over its
 limit but at least one gating row has no valid reading.

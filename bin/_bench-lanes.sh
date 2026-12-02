@@ -8,9 +8,12 @@
 #            warm launch of the shipped three processes
 #   bps      bytes per second: the product in its window, then
 #            marspot-session alone and nine of them at once
+#   latency  key press to frame in a sandbox window, and the shell's
+#            part of it from the core's SurfaceReady entering its inbox
+#            to the present (needs the latency-trace build, made here)
 # A lanes run builds what the fast tier builds, measures only those
 # lanes and judges only their rows; it never re-locks a floor.
-BENCH_LANES_KNOWN="startup bps"
+BENCH_LANES_KNOWN="startup bps latency"
 
 # bench_lanes_check <list>: exits 2 with the reason when the list names
 # an unknown lane or is empty
