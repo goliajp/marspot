@@ -10,7 +10,8 @@
 //! ```
 //!
 //! The table is read again at every handshake, so a line removed takes
-//! effect at the device's next connection.
+//! effect at the device's next connection, its launches (`launches`)
+//! included.  A pairing appends a line (`enroll`).
 
 use std::fs;
 use std::io::{self, Write};
@@ -74,13 +75,25 @@ fn narrow(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The devices of `devices.tsv`; lines that do not parse are left out.
-pub struct Table(Vec<(Vec<u8>, DeviceKey, String)>);
+/// The key the studio proves its relay route with, derived from the
+/// identity so it needs no file of its own; the relay cannot tell the
+/// identity from it.
+pub fn route_key(identity_seed: &[u8; 32]) -> io::Result<Ed25519KeyPair> {
+    let mut seed = [0u8; 32];
+    grpcx_crypto::Hkdf::<grpcx_crypto::Sha256>::extract(b"marspot relay route key", identity_seed)
+        .expand(b"route key", &mut seed)
+        .map_err(|e| io::Error::other(format!("{e:?}")))?;
+    Ed25519KeyPair::from_seed(&seed).map_err(|e| io::Error::other(format!("{e:?}")))
+}
+
+/// The devices of `devices.tsv` and their launches; lines that do not
+/// parse are left out.
+pub struct Table(Vec<(Vec<u8>, DeviceKey, String)>, Vec<crate::launches::Launch>);
 
 impl Table {
     pub fn read(dir: &Path) -> Table {
         let text = fs::read_to_string(dir.join("devices.tsv")).unwrap_or_default();
-        Table(text.lines().filter_map(device).take(MAX_DEVICES).collect())
+        Table(text.lines().filter_map(device).take(MAX_DEVICES).collect(), crate::launches::read(dir))
     }
 
     pub fn name(&self, id: &[u8]) -> Option<&str> {
@@ -105,12 +118,26 @@ impl Devices for Table {
         self.0.iter().find(|(d, _, _)| d == device_id).map(|(_, k, _)| k.clone())
     }
 
-    // a resume handshake needs launch records kept across connections,
-    // which come with reconnecting; until then every connection is a
-    // full handshake
-    fn launch(&self, _resume_id: &[u8; 16]) -> Option<LaunchRecord> {
-        None
+    fn launch(&self, resume_id: &[u8; 16]) -> Option<LaunchRecord> {
+        let l = self.1.iter().find(|l| l.resume_id == *resume_id)?;
+        self.device(&l.device_id).map(|_| l.record())
     }
+}
+
+/// Record a device that paired.  A device id already in the table is
+/// refused, never replaced, and so is a table that is full.
+pub fn enroll(dir: &Path, id: &[u8], key: &DeviceKey, name: &str) -> io::Result<()> {
+    let t = Table::read(dir);
+    if t.device(id).is_some() || t.0.len() >= MAX_DEVICES {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "the device is recorded already, or the table is full"));
+    }
+    let form = match key.form {
+        ProofForm::Signature => "sig".to_string(),
+        ProofForm::WebAuthn { sign_count } => format!("webauthn:{sign_count}"),
+    };
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let mut f = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(dir.join("devices.tsv"))?;
+    writeln!(f, "{}\t{}\t{form}\t{name}", hex(id), hex(&key.public_key))
 }
 
 #[cfg(test)]

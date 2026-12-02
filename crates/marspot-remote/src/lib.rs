@@ -11,10 +11,14 @@
 //! identity key; with no device connected nothing is subscribed, and
 //! the process sleeps in `accept`.
 
+pub mod admit;
 pub mod ctl;
 pub mod keys;
+pub mod launches;
 pub mod link;
 pub mod log_gate;
+pub mod pairing;
+pub mod relay;
 pub mod rows;
 pub mod serve;
 mod subs;

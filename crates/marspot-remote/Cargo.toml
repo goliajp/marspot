@@ -35,6 +35,12 @@ grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53
 # WebSocket framing and the upgrade handshake, sans IO, from grpcx; the
 # transport a device and the relay speak when QUIC is not there.
 grpcx-ws = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+# The relay: its studio-side calls (`studio`) and route ids; the probe
+# also takes its WebTransport device client.  In-tree, ours.
+marspot-relay = { path = "../marspot-relay" }
+# The calls to the relay ride grpcx streaming calls over its WebSocket
+# mux; same pin as above.
+grpcx = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a", default-features = false, features = ["transport-ws-mux"] }
 
 [dev-dependencies]
 # The stand-in control socket of `examples/fixture_shell.rs` folds a

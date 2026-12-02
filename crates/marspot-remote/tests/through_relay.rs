@@ -1,0 +1,136 @@
+//! The studio side reached through a relay on loopback sockets: the
+//! remote process's relay loop and admission, a device over
+//! WebTransport.  A new device pairs with the pairing string, connects
+//! again with its key, and resumes the launch kept on disk.  The shell
+//! is not running here; what is tested is the channel.
+
+mod common;
+
+use std::io;
+use std::net::{TcpListener, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+use grpcx::{Metadata, Server};
+use grpcx_crypto::EcdsaP256;
+use grpcx_crypto::TlsConfig;
+use grpcx_crypto::e2e::{DeviceProof, InitiatorConfig, InitiatorMode, LaunchTicket, Secret32};
+use marspot_relay::hub::Hub;
+use marspot_relay::service::Relay;
+use marspot_relay::wt_client::DeviceCall;
+use marspot_remote::admit::Admission;
+use marspot_remote::link;
+use marspot_remote::relay::device::{DeviceSink, DeviceSource};
+use marspot_remote::{E2E_VERSIONS, keys, pairing, relay, serve};
+use marspot_remote_proto::pairing::Pairing;
+use marspot_remote_proto::relay as rp;
+use marspot_remote_proto::{Msg, refusal};
+
+const T: Duration = Duration::from_secs(10);
+
+fn cert(dir: &Path) -> (Vec<u8>, Vec<u8>) {
+    let (c, k) = (dir.join("c.pem"), dir.join("k.pem"));
+    let ok = std::process::Command::new("openssl")
+        .args(["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "30", "-subj", "/CN=localhost"])
+        .args(["-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE", "-keyout"])
+        .arg(&k)
+        .arg("-out")
+        .arg(&c)
+        .output()
+        .unwrap();
+    assert!(ok.status.success(), "openssl: {}", String::from_utf8_lossy(&ok.stderr));
+    (std::fs::read(c).unwrap(), std::fs::read(k).unwrap())
+}
+
+/// A relay on one loopback port (UDP for devices, TCP for the studio);
+/// the device's TLS config.
+fn start_relay(dir: &Path) -> (String, TlsConfig) {
+    let (c, k) = cert(dir);
+    let mut tls = TlsConfig::server_from_pem(&c, &k).unwrap();
+    tls.set_alpn(&[b"h3"]);
+    let mut client = TlsConfig::client();
+    client.add_root_cert(&grpcx_crypto::pem::certificates(&c).unwrap()[0]).unwrap();
+    client.set_alpn(&[b"h3"]);
+    let mut server = Server::new();
+    server.register_streaming(Box::new(Relay(Arc::new(Hub::default()))));
+    let u = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let addr = u.local_addr().unwrap().to_string();
+    drop(u);
+    drop(TcpListener::bind(&addr).unwrap());
+    let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
+    let (s1, a1) = (server.clone(), addr.clone());
+    std::thread::spawn(move || s1.listen_ws_mux_until(&a1, stop));
+    let a2 = addr.clone();
+    std::thread::spawn(move || server.listen_wt_until(&a2, &tls, stop));
+    std::thread::sleep(Duration::from_millis(200));
+    (addr, client)
+}
+
+/// The studio side as the remote process runs it, dialling `relay`.
+fn start_studio(dir: &Path, relay_addr: &str) {
+    let seed = *keys::identity(dir).unwrap().seed();
+    let admission = Arc::new(Admission::new(dir.to_path_buf(), seed));
+    let dial = relay::Dial { addr: relay_addr.into(), dir: dir.to_path_buf(), route_key: keys::route_key(&seed).unwrap(), handshake_within: T, write_within: T };
+    let control: PathBuf = dir.join("no-shell.sock");
+    std::thread::spawn(move || {
+        relay::run(&dial, move |mut r, mut w| {
+            let Ok(a) = admission.admit(&mut r, &mut w) else { return };
+            let (inp, out) = link::split(r, w, a.session).unwrap();
+            serve::run(&serve::Device { control: control.clone(), epoch: 1, name: a.name, heartbeat: Duration::from_secs(20), answer_within: T }, inp, out);
+        })
+    });
+    for _ in 0..100 {
+        if std::fs::read_to_string(dir.join("relay.state")).is_ok_and(|s| s.starts_with("registered")) {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("the studio never registered with the relay");
+}
+
+/// Connect as a device in `mode`, say hello, ask for the panes and see
+/// the (encrypted) refusal; the launch ticket.
+fn visit(p: &Pairing, tls: &TlsConfig, mode: InitiatorMode, pkcs8: &[u8]) -> LaunchTicket {
+    let md = Metadata { headers: vec![(rp::ROUTE.into(), rp::hex(&p.route).into_bytes())] };
+    let call = DeviceCall::open(&p.relay, tls, "localhost", rp::SERVICE, rp::DEVICE, &md).unwrap();
+    let (mut r, mut w) = (DeviceSource { rx: call.rx, timeout: T }, DeviceSink(call.tx));
+    let cfg = InitiatorConfig { responder_identity: p.identity, versions: E2E_VERSIONS, mode };
+    let done = link::initiate(&mut r, &mut w, cfg, |c| EcdsaP256::sign_der(pkcs8, c).map(DeviceProof::Der).map_err(|e| io::Error::other(format!("{e:?}")))).unwrap();
+    let ticket = done.launch.copy();
+    let (mut inp, mut out) = link::split(r, w, done.session).unwrap();
+    common::send(&mut out, &Msg::Hello { min_compat: 1, current: 1 });
+    assert!(matches!(common::next(&mut inp, &mut out), Msg::Hello { .. }));
+    common::send(&mut out, &Msg::Subscribe { coll: marspot_remote_proto::Coll::Panes, session: String::new(), cursor: None });
+    let Msg::Refused { code, .. } = common::next(&mut inp, &mut out) else { panic!("no refusal") };
+    assert_eq!(code, refusal::BAD_REQUEST, "the shell is not running here");
+    out.close();
+    ticket
+}
+
+#[test]
+fn a_device_pairs_through_the_relay_connects_again_and_resumes_after_a_restart() {
+    let d = common::dir("relay");
+    let (addr, tls) = start_relay(&d);
+    start_studio(&d, &addr);
+    let p = Pairing::decode(&pairing::offer(&d, &addr).unwrap()).unwrap();
+    let pkcs8 = EcdsaP256::generate_pkcs8().unwrap();
+    let public = EcdsaP256::public_key_of(&pkcs8).unwrap();
+    let pair = InitiatorMode::Pair { device_id: vec![7, 7], device_public: public, pairing_key: Secret32::from_bytes(p.key) };
+    visit(&p, &tls, pair, &pkcs8);
+    let table = std::fs::read_to_string(d.join("devices.tsv")).unwrap();
+    assert!(table.starts_with(&format!("0707\t{}\tsig\t", keys::hex(&public))), "{table}");
+    assert_eq!(pairing::open_offer(&d), None, "the offer closed with its pairing");
+    let again = InitiatorMode::Pair { device_id: vec![8], device_public: public, pairing_key: Secret32::from_bytes(p.key) };
+    let md = Metadata { headers: vec![(rp::ROUTE.into(), rp::hex(&p.route).into_bytes())] };
+    let call = DeviceCall::open(&p.relay, &tls, "localhost", rp::SERVICE, rp::DEVICE, &md).unwrap();
+    let (mut r, mut w) = (DeviceSource { rx: call.rx, timeout: T }, DeviceSink(call.tx));
+    let cfg = InitiatorConfig { responder_identity: p.identity, versions: E2E_VERSIONS, mode: again };
+    assert!(link::initiate(&mut r, &mut w, cfg, |_| Err(io::Error::other("not asked"))).is_err(), "a used offer pairs nobody");
+    let ticket = visit(&p, &tls, InitiatorMode::Full { device_id: vec![7, 7] }, &pkcs8);
+    // every handshake reads the launches from disk, as a restarted
+    // process does: the one kept resumes without the device key
+    visit(&p, &tls, InitiatorMode::Resume(ticket), &[]);
+    let _ = std::fs::remove_dir_all(&d);
+}
