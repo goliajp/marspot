@@ -45,6 +45,17 @@ before() { # file, first, then: both present, first earlier
   [[ -n $a && -n $b ]] && ((a < b))
 }
 
+# stub_hosts DIR: the allowlist copied into DIR, the stand-in hosts on it;
+# the lists are only ever widened in such a copy, never through the
+# environment, so a real run cannot widen them by accident
+stub_hosts() {
+  cp "$ROOT/bin/_e2e-hosts.sh" "$1/"
+  sed -i '' -e 's/^E2E_WINDOW_HOSTS=.*/E2E_WINDOW_HOSTS="stub.invalid gui.invalid"/' \
+    -e 's/^E2E_MEASURE_WINDOW_HOSTS=.*/E2E_MEASURE_WINDOW_HOSTS="bench.invalid"/' "$1/_e2e-hosts.sh"
+  grep -q '^E2E_WINDOW_HOSTS="stub.invalid gui.invalid"$' "$1/_e2e-hosts.sh" &&
+    grep -q '^E2E_MEASURE_WINDOW_HOSTS="bench.invalid"$' "$1/_e2e-hosts.sh"
+}
+
 # $1 scenario; writes the stand-ins and the driver's copy under $T/$1
 setup() {
   local S="$T/$1" R="$T/$1/home/work/$NAME"
@@ -53,6 +64,7 @@ setup() {
     "$ROOT/bin/_e2e-host-share.sh" "$ROOT/bin/_lock-mark.sh" "$ROOT/bin/_git-sha.sh" \
     "$ROOT/bin/_e2e-lock-kind.sh" "$ROOT/bin/_e2e-attempt.sh" "$ROOT/bin/_e2e-run-group.sh" \
     "$ROOT/bin/_e2e-measure-host.sh" "$ROOT/bin/_copy-lock.sh" "$S/root/bin/"
+  stub_hosts "$S/root/bin"
   : >"$S/root/bin/test-first.sh"
   [[ $1 != malformed ]] || echo '# e2e-dock-tiles-max: x' >"$S/root/bin/test-first.sh"
   : >"$S/root/bin/test-second.sh"

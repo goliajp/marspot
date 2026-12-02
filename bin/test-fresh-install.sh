@@ -63,6 +63,8 @@ if [[ ${FRESH_VENDOR:-0} == 1 ]]; then
     echo "refusing FRESH_VENDOR=1 on $HOST, a runner: real agent CLIs run only on the interactive machine" >&2
     exit 2
   fi
+else
+  e2e_host_check gui "$HOST" "the fresh install suite"
 fi
 WAIT="${FRESH_WAIT:-420}"
 RUN_ID="fresh-$$-$(date +%s)"
