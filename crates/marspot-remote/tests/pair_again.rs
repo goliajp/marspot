@@ -37,7 +37,7 @@ fn pair_seen(d: &Path, key: [u8; 32], pkcs8: &[u8]) -> (Result<&'static str, Str
     let studio = std::thread::spawn(move || {
         let (s, _) = listener.accept().unwrap();
         let (mut r, mut w) = ws::accept(s, &accept_opts(&[])).unwrap();
-        adm.admit(&mut r, &mut w).map(|a| a.how).map_err(|e| e.to_string())
+        adm.admit(&mut r, &mut w, std::time::Instant::now() + std::time::Duration::from_secs(10)).map(|a| a.how).map_err(|e| e.to_string())
     });
     let (mut r, mut w) = ws::connect(&addr, "/").unwrap();
     let mode = InitiatorMode::Pair { device_id: ID.to_vec(), device_public: EcdsaP256::public_key_of(pkcs8).unwrap(), pairing_key: Secret32::from_bytes(key) };
@@ -83,7 +83,6 @@ fn a_device_pairs_again_with_its_key_and_another_key_is_refused_with_the_reason(
     assert!(got.as_ref().is_err_and(|e| e.contains("pairing-closed")), "{got:?}");
     assert_eq!(seen.as_deref(), Some("studio refused: pairing-closed"), "the spent string is closed to its own device too");
 
-    pairing::close(&d);
     let got = pair(&d, [5; 32], &own);
     assert!(got.as_ref().is_err_and(|e| e.contains("pairing-closed")), "{got:?}");
     let _ = std::fs::remove_dir_all(&d);

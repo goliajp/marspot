@@ -240,7 +240,7 @@ impl Shared {
 /// slot's deadline, then serve the device until it leaves.
 fn connection(s: &Shared, slot: Slot, mut r: impl Source + 'static, mut w: impl Sink + 'static) {
     let got = match r.give_up_by(slot.deadline) {
-        Ok(()) => s.admission.admit(&mut r, &mut w),
+        Ok(()) => s.admission.admit(&mut r, &mut w, slot.deadline),
         Err(e) => Err(e),
     };
     drop(slot);

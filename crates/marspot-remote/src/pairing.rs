@@ -6,7 +6,8 @@
 //! process uses the offer for the first pairing handshake that proves
 //! it, records the device, and removes the offer; a proven handshake it
 //! refuses (the device's id under another key, a full table) removes it
-//! too.  An offer past its time is not used.
+//! too.  An offer opened after the proof stays.  An offer past its time
+//! is not used.
 
 use std::fs;
 use std::io::{self, Write};
@@ -52,9 +53,21 @@ pub fn open_offer(dir: &Path) -> Option<[u8; 32]> {
     unhex(key)?.try_into().ok()
 }
 
-/// The offer paired a device: it is gone.
-pub fn close(dir: &Path) {
-    let _ = fs::remove_file(dir.join(FILE));
+/// The offer with `key` was proven: remove it, unless the file holds a
+/// newer offer by now, which stays open.
+pub fn close(dir: &Path, key: &[u8; 32]) {
+    let (file, aside) = (dir.join(FILE), dir.join(format!("{FILE}.closing")));
+    // taken aside by a rename, as a new offer is written by one: what is
+    // read below is what was removed, never an offer written meanwhile
+    if fs::rename(&file, &aside).is_err() {
+        return;
+    }
+    let text = fs::read_to_string(&aside).unwrap_or_default();
+    if text.split_once(' ').map(|(k, _)| k) != Some(hex(key).as_str()) {
+        // put back, unless a newer offer took its place
+        let _ = fs::hard_link(&aside, &file);
+    }
+    let _ = fs::remove_file(&aside);
 }
 
 #[cfg(test)]
@@ -70,10 +83,26 @@ mod tests {
         assert_eq!(open_offer(&d), Some(p.key));
         assert_eq!(p.identity, keys::identity(&d).unwrap().public_key());
         assert_eq!(p.relay, "relay.example:4433");
-        close(&d);
+        close(&d, &p.key);
         assert_eq!(open_offer(&d), None);
         fs::write(d.join(FILE), format!("{} 5\n", hex(&[1; 32]))).unwrap();
         assert_eq!(open_offer(&d), None, "an offer past its time");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn closing_a_proven_offer_keeps_one_opened_since() {
+        let d = std::env::temp_dir().join(format!("marspot-remote-pairing-close-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let proven = Pairing::decode(&offer(&d, "relay.example:4433").unwrap()).unwrap().key;
+        let newer = Pairing::decode(&offer(&d, "relay.example:4433").unwrap()).unwrap().key;
+        close(&d, &proven);
+        assert_eq!(open_offer(&d), Some(newer), "an offer made after the proof stays open");
+        assert!(!d.join(format!("{FILE}.closing")).exists());
+        close(&d, &newer);
+        assert_eq!(open_offer(&d), None, "the offer proven is closed");
+        close(&d, &newer);
+        assert_eq!(open_offer(&d), None, "no offer: nothing to close");
         let _ = fs::remove_dir_all(&d);
     }
 }

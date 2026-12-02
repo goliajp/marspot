@@ -5,7 +5,7 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use grpcx_crypto::Ed25519KeyPair;
@@ -22,7 +22,7 @@ pub struct Admission {
     pub dir: PathBuf,
     pub seed: [u8; 32],
     /// Pairing handshakes take turns, so an offer pairs one device.
-    pairing: Mutex<()>,
+    pairing: Turns,
 }
 
 /// A device let in.
@@ -35,15 +35,16 @@ pub struct Admitted {
 
 impl Admission {
     pub fn new(dir: PathBuf, seed: [u8; 32]) -> Admission {
-        Admission { dir, seed, pairing: Mutex::new(()) }
+        Admission { dir, seed, pairing: Turns::default() }
     }
 
     /// Run the handshake.  Every failure is a closed connection to the
     /// peer, and the error says which it was, for the log; a refused
     /// pairing also tells the peer why (`Refusal`), as the one holding
-    /// the pairing string needs to know what to do next.
-    pub fn admit(&self, r: &mut dyn Source, w: &mut dyn Sink) -> io::Result<Admitted> {
-        let got = self.shake(r, w);
+    /// the pairing string needs to know what to do next.  `deadline` is
+    /// the handshake's: a pairing waits for its turn no longer.
+    pub fn admit(&self, r: &mut dyn Source, w: &mut dyn Sink, deadline: Instant) -> io::Result<Admitted> {
+        let got = self.shake(r, w, deadline);
         match &got {
             Ok(_) => {}
             Err(e) => match e.get_ref().and_then(|e| e.downcast_ref::<Refused>()) {
@@ -57,10 +58,14 @@ impl Admission {
         got
     }
 
-    fn shake(&self, r: &mut dyn Source, w: &mut dyn Sink) -> io::Result<Admitted> {
+    fn shake(&self, r: &mut dyn Source, w: &mut dyn Sink, deadline: Instant) -> io::Result<Admitted> {
         let msg1 = link::message(r)?;
         let pairs = msg1.get(MSG1_PAIRING) == Some(&1);
-        let _turn = pairs.then(|| self.pairing.lock().unwrap_or_else(|p| p.into_inner()));
+        let _turn = if pairs {
+            Some(self.pairing.take(deadline).ok_or_else(|| io::Error::new(io::ErrorKind::TimedOut, "no turn to pair by the deadline"))?)
+        } else {
+            None
+        };
         let offer = if pairs { pairing::open_offer(&self.dir) } else { None };
         if pairs && offer.is_none() {
             return Err(Refused(Refusal::PairingClosed).into());
@@ -77,7 +82,10 @@ impl Admission {
         let (device_id, how) = match &done.verified {
             Verified::Device { device_id, .. } => (device_id.clone(), "full"),
             Verified::Resumed { device_id } => (device_id.clone(), "resume"),
-            Verified::Paired { device_id, key } => (device_id.clone(), self.enroll(device_id, key, done.session.confirmation_code())?),
+            Verified::Paired { device_id, key } => {
+                let proved = offer.unwrap_or_default();
+                (device_id.clone(), self.enroll(device_id, key, &proved, done.session.confirmation_code())?)
+            }
         };
         let table = keys::Table::read(&self.dir);
         if how != "resume"
@@ -97,8 +105,9 @@ impl Admission {
     /// device refused for its key or a full table closes the offer too:
     /// its holder proved it, and what it must do first (remove a device
     /// on the studio) is followed by a new string either way, so the
-    /// string pairs one device or is spent on one refusal.
-    fn enroll(&self, id: &[u8], key: &DeviceKey, code: u32) -> io::Result<&'static str> {
+    /// string pairs one device or is spent on one refusal.  Only the offer
+    /// `proved` is closed: one opened since stays open.
+    fn enroll(&self, id: &[u8], key: &DeviceKey, proved: &[u8; 32], code: u32) -> io::Result<&'static str> {
         let enrolled = keys::enroll(&self.dir, id, key, "paired");
         let how = match enrolled {
             Ok(keys::Enrolled::New) => "pair",
@@ -109,14 +118,49 @@ impl Admission {
                     Some(keys::NotEnrolled::Full) => Refusal::Full,
                     None => return Err(e),
                 };
-                pairing::close(&self.dir);
+                pairing::close(&self.dir, proved);
                 return Err(Refused(why).into());
             }
         };
-        pairing::close(&self.dir);
+        pairing::close(&self.dir, proved);
         let again = if how == "pair" { "" } else { " again with its recorded key" };
         eprintln!("marspot-remote: device {} paired{again}, confirmation code {code:06}", keys::hex(id));
         Ok(how)
+    }
+}
+
+/// Pairing handshakes one at a time.  A pairing waits for its turn only
+/// until its handshake's deadline, so with every read also ending there
+/// a peer holds its handshake slot at most `HANDSHAKE_WITHIN` (and one
+/// write's `WRITE_WITHIN`), however long another pairing holds the turn.
+#[derive(Default)]
+struct Turns {
+    busy: Mutex<bool>,
+    freed: Condvar,
+}
+
+struct Turn<'a>(&'a Turns);
+
+impl Turns {
+    /// The turn, or None if it is not free by `deadline`.
+    fn take(&self, deadline: Instant) -> Option<Turn<'_>> {
+        let busy = self.busy.lock().unwrap_or_else(|p| p.into_inner());
+        let left = deadline.saturating_duration_since(Instant::now());
+        let (mut busy, _) = self.freed.wait_timeout_while(busy, left, |b| *b).unwrap_or_else(|p| p.into_inner());
+        // a turn freed just as the deadline passed is not taken: the
+        // handshake has no time left for it
+        if *busy || Instant::now() >= deadline {
+            return None;
+        }
+        *busy = true;
+        Some(Turn(self))
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        *self.0.busy.lock().unwrap_or_else(|p| p.into_inner()) = false;
+        self.0.freed.notify_one();
     }
 }
 
@@ -157,5 +201,30 @@ impl std::error::Error for Refused {}
 impl From<Refused> for io::Error {
     fn from(r: Refused) -> io::Error {
         io::Error::new(io::ErrorKind::PermissionDenied, r)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_turn_is_waited_for_until_the_deadline_and_given_back_when_dropped() {
+        let t = Turns::default();
+        let held = t.take(Instant::now() + Duration::from_secs(1)).expect("a free turn");
+        let at = Instant::now();
+        assert!(t.take(at + Duration::from_millis(300)).is_none(), "a busy turn by the deadline");
+        assert!(at.elapsed() >= Duration::from_millis(300) && at.elapsed() < Duration::from_secs(2), "{:?}", at.elapsed());
+        assert!(t.take(Instant::now()).is_none(), "past the deadline");
+        drop(held);
+        assert!(t.take(Instant::now()).is_none(), "a free turn past the deadline is not taken");
+        let waiter = std::thread::scope(|s| {
+            let held = t.take(Instant::now() + Duration::from_secs(1)).unwrap();
+            let w = s.spawn(|| t.take(Instant::now() + Duration::from_secs(5)).is_some());
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+            w.join().unwrap()
+        });
+        assert!(waiter, "a waiter takes a turn given back");
     }
 }
