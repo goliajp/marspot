@@ -24,7 +24,10 @@ _MARSPOT_HOST_FALLBACK_test=mini2
 _MARSPOT_HOST_FALLBACK_gui=mini2
 _MARSPOT_HOST_FALLBACK_bench=mini3
 # runners devops may still offer that this project no longer sends work to
-MARSPOT_RUNNER_SKIP="${MARSPOT_RUNNER_SKIP:-mini}"
+MARSPOT_RUNNER_SKIP="${MARSPOT_RUNNER_SKIP:-}"
+# the runners a window job may use (gui picks are kept to them)
+# shellcheck source=bin/_e2e-hosts.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_e2e-hosts.sh"
 
 # marspot_host_named <kind>: the override or the fallback, without asking
 # devops
@@ -75,6 +78,8 @@ marspot_host() {
     why="devops runner pick gave an answer that is not a host"
   elif [[ " $MARSPOT_RUNNER_SKIP " == *" $dev "* ]]; then
     why="devops picked $dev, which this project no longer uses"
+  elif [[ $kind == gui ]] && ! e2e_host_allowed gui "$dev"; then
+    why="devops picked $dev, where window jobs are not granted file access (bin/_e2e-hosts.sh)"
   elif [[ $dev != "$fb" && $verdict != ok ]]; then
     why="devops picked $dev but does not score it as a $kind runner ($verdict)"
   fi

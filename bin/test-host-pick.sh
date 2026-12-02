@@ -45,7 +45,9 @@ grep -q -- '--kind test --platform macos-arm64 --repo test-marspot --json' "$S/c
 answer mini4 null;            check "bench pick devops scores as bench" mini4 bench bench-marspot
 answer mini2 '"no bench role"'; check "bench pick not a bench runner" mini3 bench bench-marspot
 answer mini3 '"busy"';        check "bench pick is the fallback" mini3 bench
-answer mini null;             check "skipped runner" mini2 test
+answer mini null;             MARSPOT_RUNNER_SKIP=mini check "skipped runner" mini2 test
+answer mini null;             check "test pick of mini" mini test
+answer mini null;             check "gui pick outside the window hosts" mini2 gui
 answer 'a b' null;            check "malformed device" mini2 gui
 echo 'not json' > "$S/answer"; check "not json" mini3 bench
 echo fail > "$S/mode";        check "devops fails" mini2 gui

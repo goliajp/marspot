@@ -43,6 +43,7 @@ BIN="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=/dev/null
 source "$BIN/_lib.sh"
 HOST="${HOST:-$(marspot_host gui)}"
+e2e_host_check gui "$HOST" "the release update suite"
 RUN_ID="relupd-$$-$(date +%s)"
 REMOTE="/tmp/marspot-$RUN_ID"
 TOOLS="$REMOTE-job"

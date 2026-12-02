@@ -106,6 +106,13 @@ measure_split
 # picked before any of the limits below starts; they count only what runs
 # on the runner (bin/_host.sh)
 HOST="${HOST:-$(source "$ROOT/bin/_lib.sh" && marspot_host gui "$REMOTE_NAME")}"
+# shellcheck source=bin/_e2e-hosts.sh
+source "$ROOT/bin/_e2e-hosts.sh"
+if ((measure_run)); then
+  e2e_host_check bench "$HOST" "the measuring window suites"
+else
+  e2e_host_check gui "$HOST" "the window suites"
+fi
 # remote-sync always lands in ~/work/<name>, so that is where the
 # run has to look.
 REMOTE_DIR="work/$REMOTE_NAME"

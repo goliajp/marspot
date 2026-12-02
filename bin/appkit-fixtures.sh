@@ -28,6 +28,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 REMOTE_NAME="${REMOTE_NAME:-appkit-fixtures-marspot}"
 HOST="${HOST:-$(source "$ROOT/bin/_lib.sh" && marspot_host gui "$REMOTE_NAME")}"
+# shellcheck source=bin/_e2e-hosts.sh
+source "$ROOT/bin/_e2e-hosts.sh"
+e2e_host_check gui "$HOST" "the AppKit fixture check"
 write=0
 [[ ${1:-} == --write ]] && write=1
 recorded="$ROOT/tests/fixtures/appkit/RECORDED"
