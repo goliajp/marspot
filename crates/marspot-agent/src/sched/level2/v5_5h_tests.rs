@@ -105,3 +105,11 @@ fn sched_v5_5h_an_account_with_no_window_is_planned_as_before() {
     let other = SP.with_fives(Fives::of(&[five(9, 0.0, 1.0, true)]));
     assert_eq!(j(&i, &SP, &layout(&i), &[]), j(&i, &other, &layout(&i), &[]));
 }
+
+#[test]
+fn sched_v5_5h_windows_past_the_cap_are_counted_not_lost_silently() {
+    let list: Vec<Five> = (1..=20).map(|id| five(id, 0.1, 1.0, false)).collect();
+    let f = Fives::of(&list);
+    assert_eq!((f.get(16).is_some(), f.get(17).is_some(), f.dropped()), (true, false, 4));
+    assert_eq!(Fives::of(&list[..3]).dropped(), 0);
+}

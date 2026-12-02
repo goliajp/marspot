@@ -68,7 +68,8 @@ fn helper(restricted: bool) -> Pane {
 /// running one at `v5::FIVE_FULL` a window, spent from the margin the
 /// choices read it spent at; one with no end read renews five hours on.
 /// An account closed with its week and Fable window left is closed by
-/// its window alone (an account that cannot log in reads the same).
+/// its window alone; one that cannot log in has no window here
+/// (`allocation_inputs::logged_in_window`).
 pub(super) fn fives(accounts: &[AccountIn], now: i64) -> v5::Fives {
     let list: Vec<v5::Five> = accounts
         .iter()
@@ -76,6 +77,8 @@ pub(super) fn fives(accounts: &[AccountIn], now: i64) -> v5::Fives {
             let (used, renews) = a.five?;
             let spent = used >= FIVE_HOUR_SPENT;
             let left = if spent { 0.0 } else { (1.0 - used).max(0.0) * v5::FIVE_FULL };
+            // an end the feed does not give is assumed a whole window
+            // away, the longest a window runs
             let renews_h = renews.map_or(v5::FIVE_H, |at| (at - now) as f64 / 3600.0);
             let only = !a.open && spent && a.week_used < 1.0 && a.fable_used.is_none_or(|u| u < 1.0);
             Some(v5::Five { id: a.profile, left, renews_h, full: v5::FIVE_FULL, only })
@@ -95,8 +98,11 @@ impl Shadow {
             return vec![("sched.v5.pass", format!("skipped pairs={pairs} cap={PAIRS_CAP}"))];
         }
         let t0 = Instant::now();
-        let sp = v5::Spread::of(forecast).with_fives(fives);
         let mut log = Vec::new();
+        if fives.dropped() > 0 {
+            log.push(("sched.v5.fives", format!("dropped={} cap={}", fives.dropped(), v5::Fives::CAP)));
+        }
+        let sp = v5::Spread::of(forecast).with_fives(fives);
         let moves = v5::moves(input, &sp, &[], |_| true, |_, _| true);
         self.said.retain(|sid, _| moves.iter().any(|m| m.sid == *sid));
         for m in &moves {
@@ -190,7 +196,11 @@ mod tests {
         let f = fives(std::slice::from_ref(&back), now + 7200);
         assert_eq!(f.get(1), Some(&v5::Five { id: 1, left: v5::FIVE_FULL, renews_h: v5::FIVE_H, full: v5::FIVE_FULL, only: false }));
         // an account the feed reads no window for has none
-        let none = AccountIn { five: None, ..back };
+        let none = AccountIn { five: None, ..back.clone() };
         assert!(fives(&[none], now).is_empty());
+        // nor has one that cannot log in, whatever its window read
+        let out = super::super::super::allocation_inputs::logged_in_window(at(now), "auth_error");
+        assert!(fives(&[out], now).is_empty());
+        assert!(!fives(&[super::super::super::allocation_inputs::logged_in_window(back, "allowed")], now).is_empty());
     }
 }

@@ -118,9 +118,15 @@ pub(super) fn accounts_of(profiles: &[(u8, Option<String>)], usage: &marspot::cc
         .iter()
         .filter_map(|(p, mail)| {
             let a = usage.accounts.iter().find(|a| Some(&a.email) == mail.as_ref())?;
-            account_in(&account::account(*p, a, None, account::grants(&resets, *p), KAPPA_FABLE, now), now)
+            account_in(&account::account(*p, a, None, account::grants(&resets, *p), KAPPA_FABLE, now), now).map(|x| logged_in_window(x, &a.status))
         })
         .collect()
+}
+
+/// An account that cannot log in is closed until a person logs it in,
+/// not until its five-hour window renews: its window is not planned.
+pub(super) fn logged_in_window(x: AccountIn, status: &str) -> AccountIn {
+    if status == "auth_error" { AccountIn { five: None, ..x } } else { x }
 }
 
 /// The planner's view of account `a`: none without a week reading; a

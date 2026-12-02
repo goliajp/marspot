@@ -61,21 +61,30 @@ const CAP: usize = 16;
 pub struct Fives {
     n: usize,
     at: [Five; CAP],
+    /// Windows read past `CAP`, not planned: the caller says so.
+    dropped: usize,
 }
 
 const ZERO: Five = Five { id: 0, left: 0.0, renews_h: 0.0, full: 0.0, only: false };
 
 impl Fives {
-    pub const NONE: Fives = Fives { n: 0, at: [ZERO; CAP] };
+    pub const NONE: Fives = Fives { n: 0, at: [ZERO; CAP], dropped: 0 };
+    pub const CAP: usize = CAP;
 
-    /// The first `CAP` of `list`.
+    /// The first `CAP` of `list`; the rest are counted in `dropped`.
     pub fn of(list: &[Five]) -> Fives {
         let mut out = Fives::NONE;
         for f in list.iter().take(CAP) {
             out.at[out.n] = *f;
             out.n += 1;
         }
+        out.dropped = list.len() - out.n;
         out
+    }
+
+    /// How many windows read were left out past `CAP`.
+    pub fn dropped(&self) -> usize {
+        self.dropped
     }
 
     pub fn get(&self, id: u8) -> Option<&Five> {

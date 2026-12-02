@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1285"  # a refused pane with no rate moves rather than waits, and waits five hours at most
+shell   = "0.7.1286"  # the v5 shadow plans no five-hour window for a logged-out account and says when windows are left out
 core    = "0.12.925"  # an L3 that never answered says whether it had exited
 session = "0.11.539"  # a new session directory syncs its name into sessions/ before the id is used
