@@ -108,15 +108,16 @@ fn pending_binary_path(bin_name: &str) -> PathBuf {
     cache_dir().join("binaries/pending").join(bin_name)
 }
 
-/// The binaries the release tarball is expected to ship.  Order
-/// matters only for the log, safest-first: marspot-session swaps
-/// per-pane with replay (no session loss, no core restart), core is
-/// next (no session loss), shell last (window flash).  A tarball
-/// missing any of these still stages the rest — `extract_binary` is a
-/// named lookup that soft-skips absentees, so legacy single-binary
-/// releases keep working.  marspot-mail, the message process, is
-/// taken by the shell when it next starts one.
-const STAGED_BINARIES: &[&str] = &["marspot-session", "marspot-core", "marspot-shell", "marspot-mail"];
+/// The binaries the release tarball is expected to ship, staged in
+/// this order: a shell may swap images the moment its own pending slot
+/// fills, so everything it takes from `pending/` at its next start
+/// (marspot-mail, the message process) and every layer below it is
+/// staged first, the shell last.  marspot-session swaps per pane with
+/// replay, core next (no session loss), shell last (window flash).  A
+/// tarball missing any of these still stages the rest:
+/// `extract_binary` is a named lookup that soft-skips absentees, so
+/// legacy single-binary releases keep working.
+const STAGED_BINARIES: &[&str] = &["marspot-session", "marspot-core", "marspot-mail", "marspot-shell"];
 
 fn feed_url() -> String {
     std::env::var("MARSPOT_UPDATE_FEED").unwrap_or_else(|_| DEFAULT_FEED.into())
@@ -498,6 +499,14 @@ mod tests {
             b"NEW-ENGINE"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A shell that swaps as soon as its own slot fills must find the
+    /// message process it starts next already staged.
+    #[test]
+    fn the_shell_is_staged_last() {
+        assert_eq!(STAGED_BINARIES.last(), Some(&"marspot-shell"));
+        assert!(STAGED_BINARIES.contains(&"marspot-mail"));
     }
 
     #[test]
