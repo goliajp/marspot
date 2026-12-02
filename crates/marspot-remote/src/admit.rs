@@ -83,7 +83,10 @@ impl Admission {
             Verified::Device { device_id, .. } => (device_id.clone(), "full"),
             Verified::Resumed { device_id } => (device_id.clone(), "resume"),
             Verified::Paired { device_id, key } => {
-                let proved = offer.unwrap_or_default();
+                // the responder pairs only against the offer it was given
+                let Some(proved) = offer else {
+                    return Err(io::Error::other("a device paired with no offer open"));
+                };
                 (device_id.clone(), self.enroll(device_id, key, &proved, done.session.confirmation_code())?)
             }
         };
@@ -118,14 +121,23 @@ impl Admission {
                     Some(keys::NotEnrolled::Full) => Refusal::Full,
                     None => return Err(e),
                 };
-                pairing::close(&self.dir, proved);
+                close(&self.dir, proved);
                 return Err(Refused(why).into());
             }
         };
-        pairing::close(&self.dir, proved);
+        close(&self.dir, proved);
         let again = if how == "pair" { "" } else { " again with its recorded key" };
         eprintln!("marspot-remote: device {} paired{again}, confirmation code {code:06}", keys::hex(id));
         Ok(how)
+    }
+}
+
+/// Close the proven offer.  The device's outcome is already decided, so
+/// a failure to close is only logged: the offer still runs out in its
+/// time.
+fn close(dir: &std::path::Path, proved: &[u8; 32]) {
+    if let Err(e) = pairing::close(dir, proved) {
+        eprintln!("marspot-remote: the proven pairing offer was not closed: {e}");
     }
 }
 
@@ -155,12 +167,22 @@ impl Turns {
         *busy = true;
         Some(Turn(self))
     }
+
+    /// Free the turn and wake every waiter, returning the lock still
+    /// held.  Not just one: a waiter woken past its deadline leaves
+    /// without the turn and without passing the wake on, and the waiters
+    /// are at most `MAX_UNAUTHENTICATED`.
+    fn give_back(&self) -> std::sync::MutexGuard<'_, bool> {
+        let mut busy = self.busy.lock().unwrap_or_else(|p| p.into_inner());
+        *busy = false;
+        self.freed.notify_all();
+        busy
+    }
 }
 
 impl Drop for Turn<'_> {
     fn drop(&mut self) {
-        *self.0.busy.lock().unwrap_or_else(|p| p.into_inner()) = false;
-        self.0.freed.notify_one();
+        drop(self.0.give_back());
     }
 }
 
@@ -226,5 +248,28 @@ mod tests {
             w.join().unwrap()
         });
         assert!(waiter, "a waiter takes a turn given back");
+    }
+
+    #[test]
+    fn a_waiter_woken_past_its_deadline_leaves_the_turn_to_another() {
+        let t = Turns::default();
+        std::mem::forget(t.take(Instant::now() + Duration::from_secs(1)).unwrap());
+        let (soon, late) = std::thread::scope(|s| {
+            let soon = s.spawn(|| t.take(Instant::now() + Duration::from_millis(300)).is_some());
+            std::thread::sleep(Duration::from_millis(50));
+            let late = s.spawn(|| {
+                let at = Instant::now();
+                (t.take(at + Duration::from_secs(5)).is_some(), at.elapsed())
+            });
+            std::thread::sleep(Duration::from_millis(100));
+            // both are woken while the lock is held past the first one's
+            // deadline, so it wakes with no time left
+            let held = t.give_back();
+            std::thread::sleep(Duration::from_millis(400));
+            drop(held);
+            (soon.join().unwrap(), late.join().unwrap())
+        });
+        assert!(!soon, "a turn taken past its waiter's deadline");
+        assert!(late.0 && late.1 < Duration::from_secs(2), "the other waiter slept on a free turn: {late:?}");
     }
 }

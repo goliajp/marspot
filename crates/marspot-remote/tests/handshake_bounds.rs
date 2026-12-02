@@ -23,15 +23,16 @@ use marspot_remote::{E2E_VERSIONS, HANDSHAKE_WITHIN, MAX_UNAUTHENTICATED, keys, 
 use marspot_remote_proto::pairing::Pairing;
 
 /// A studio-side reader over loopback whose device sends a message
-/// every `every` for 3 s (or nothing), as a peer that will not let go
-/// would.
+/// every `every` (or nothing) for 3 s or five messages, whichever is
+/// longer, as a peer that will not let go would.
 fn peer(deadline: Instant, every: Option<Duration>) -> (ws::Reader, ws::Writer, std::thread::JoinHandle<()>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = l.local_addr().unwrap().to_string();
     let t = std::thread::spawn(move || {
         let (_r, mut w) = ws::connect(&addr, "/").unwrap();
         let at = Instant::now();
-        while at.elapsed() < Duration::from_secs(3) {
+        let lasts = every.map_or(Duration::ZERO, |e| e * 5).max(Duration::from_secs(3));
+        while at.elapsed() < lasts {
             if every.is_some() && w.send(b"x").is_err() {
                 return;
             }
@@ -56,9 +57,10 @@ fn lingered(deadline: Instant, every: Option<Duration>) -> Duration {
 #[test]
 fn a_linger_ends_at_its_cap_or_the_handshake_deadline_however_the_peer_sends() {
     let far = || Instant::now() + Duration::from_secs(30);
-    // a message every 700 ms: each read is well within the cap, so a cap
-    // per read would hold the carrier for four of them, 2.8 s
-    let took = lingered(far(), Some(Duration::from_millis(700)));
+    // a message every 1350 ms: each read is well within the cap, so a cap
+    // per read would hold the carrier for four of them, the first at once
+    // and three intervals after, about 4 s
+    let took = lingered(far(), Some(Duration::from_millis(1350)));
     assert!(took >= LINGER - Duration::from_millis(50) && took < LINGER + Duration::from_secs(1), "{took:?}");
     // a fast peer reaches the cap on reads first, some 200 ms in
     let took = lingered(far(), Some(Duration::from_millis(50)));
@@ -237,6 +239,7 @@ fn a_pairing_waits_for_the_turn_only_until_its_own_deadline() {
     let ended = Instant::now();
     assert!(got.is_err(), "b was let in");
     assert!(ended < soon + Duration::from_secs(1), "b waited for the turn {:?} past its deadline", ended.saturating_duration_since(soon));
+    assert!(ended >= soon - Duration::from_millis(300), "b did not wait for the turn: ended {:?} before its deadline", soon.saturating_duration_since(ended));
     let (a_got, a_ended) = a.join().unwrap();
     assert!(a_got.is_err() && a_ended >= late - Duration::from_millis(500), "a did not hold the turn meanwhile: {a_got:?}");
     let _ = std::fs::remove_dir_all(&d);

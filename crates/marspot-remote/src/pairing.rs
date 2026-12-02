@@ -54,20 +54,26 @@ pub fn open_offer(dir: &Path) -> Option<[u8; 32]> {
 }
 
 /// The offer with `key` was proven: remove it, unless the file holds a
-/// newer offer by now, which stays open.
-pub fn close(dir: &Path, key: &[u8; 32]) {
+/// newer offer by now, which stays open.  No offer file is nothing to
+/// close.  An offer that cannot be put back is left aside, with the
+/// error: removing it would close an offer nobody proved.
+pub fn close(dir: &Path, key: &[u8; 32]) -> io::Result<()> {
     let (file, aside) = (dir.join(FILE), dir.join(format!("{FILE}.closing")));
     // taken aside by a rename, as a new offer is written by one: what is
     // read below is what was removed, never an offer written meanwhile
-    if fs::rename(&file, &aside).is_err() {
-        return;
+    match fs::rename(&file, &aside) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        got => got?,
     }
-    let text = fs::read_to_string(&aside).unwrap_or_default();
+    let text = fs::read_to_string(&aside)?;
     if text.split_once(' ').map(|(k, _)| k) != Some(hex(key).as_str()) {
         // put back, unless a newer offer took its place
-        let _ = fs::hard_link(&aside, &file);
+        match fs::hard_link(&aside, &file) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
     }
-    let _ = fs::remove_file(&aside);
+    fs::remove_file(&aside)
 }
 
 #[cfg(test)]
@@ -83,7 +89,7 @@ mod tests {
         assert_eq!(open_offer(&d), Some(p.key));
         assert_eq!(p.identity, keys::identity(&d).unwrap().public_key());
         assert_eq!(p.relay, "relay.example:4433");
-        close(&d, &p.key);
+        close(&d, &p.key).unwrap();
         assert_eq!(open_offer(&d), None);
         fs::write(d.join(FILE), format!("{} 5\n", hex(&[1; 32]))).unwrap();
         assert_eq!(open_offer(&d), None, "an offer past its time");
@@ -96,12 +102,12 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         let proven = Pairing::decode(&offer(&d, "relay.example:4433").unwrap()).unwrap().key;
         let newer = Pairing::decode(&offer(&d, "relay.example:4433").unwrap()).unwrap().key;
-        close(&d, &proven);
+        close(&d, &proven).unwrap();
         assert_eq!(open_offer(&d), Some(newer), "an offer made after the proof stays open");
         assert!(!d.join(format!("{FILE}.closing")).exists());
-        close(&d, &newer);
+        close(&d, &newer).unwrap();
         assert_eq!(open_offer(&d), None, "the offer proven is closed");
-        close(&d, &newer);
+        close(&d, &newer).unwrap();
         assert_eq!(open_offer(&d), None, "no offer: nothing to close");
         let _ = fs::remove_dir_all(&d);
     }
