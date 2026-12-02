@@ -18,16 +18,23 @@ pub(super) struct CodexTurns {
     pub(super) ends: super::refusal::TurnEnds,
     /// The last turn that took up a message marspot handed.
     pub(super) took: Option<String>,
+    /// The last turn that had an item other than a user message: a
+    /// queued message that comes after one was steered into a turn
+    /// already working, and did not start it.
+    worked: Option<String>,
     /// The questions its turns owe outside the record.
     pub(super) fallback: super::codex_mail::codex_fallback::Fallback,
 }
 
 impl CodexTurns {
     /// An item of `turn` completed: the client id of a user message
-    /// that a queued message became.
-    pub(super) fn item(&mut self, turn: &str, item: &Value) -> Option<String> {
+    /// that a queued message became, and whether it started the turn.
+    pub(super) fn item(&mut self, turn: &str, item: &Value) -> Option<(String, bool)> {
+        if item.str_at("type") != Some("userMessage") {
+            self.worked = Some(turn.to_string());
+        }
         match item.str_at("type") {
-            Some("userMessage") => item.str_at("clientId").map(str::to_string),
+            Some("userMessage") => item.str_at("clientId").map(|c| (c.to_string(), self.worked.as_deref() != Some(turn))),
             Some("agentMessage") => {
                 let text = item.str_at("text").filter(|s| !s.trim().is_empty())?;
                 let fin = item.str_at("phase") == Some("final_answer");
@@ -72,6 +79,13 @@ pub(super) fn client_ids(turn: &Value) -> Vec<String> {
     items.iter().filter(|i| i.str_at("type") == Some("userMessage")).filter_map(|i| i.str_at("clientId").map(str::to_string)).collect()
 }
 
+/// Those that started the turn: before any item that is not a user
+/// message.
+pub(super) fn opened_ids(turn: &Value) -> Vec<String> {
+    let items = turn.get("items").map_or(&[][..], Value::arr);
+    items.iter().take_while(|i| i.str_at("type") == Some("userMessage")).filter_map(|i| i.str_at("clientId").map(str::to_string)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -86,7 +100,7 @@ mod tests {
     fn a_turn_keeps_its_final_answer() {
         let mut t = CodexTurns::default();
         let user = parse(r#"{"type":"userMessage","id":"u","clientId":"c1","content":[]}"#).unwrap();
-        assert_eq!(t.item("t1", &user).as_deref(), Some("c1"));
+        assert_eq!(t.item("t1", &user), Some(("c1".to_string(), true)));
         t.item("t1", &says("commentary", "checking"));
         t.item("t1", &says("final_answer", "Safari, by AppleScript"));
         t.item("t1", &says("commentary", "done"));
@@ -103,5 +117,19 @@ mod tests {
         let turn = parse(r#"{"id":"t","status":"completed","items":[{"type":"userMessage","clientId":"q-1"},{"type":"agentMessage","text":"x","phase":"final_answer"},{"type":"agentMessage","text":"later","phase":"commentary"}]}"#).unwrap();
         assert_eq!(text_of(&turn).as_deref(), Some("x"));
         assert_eq!(client_ids(&turn), vec!["q-1".to_string()]);
+        assert_eq!(opened_ids(&turn), vec!["q-1".to_string()]);
+    }
+
+    /// A message steered into a turn that already said something did
+    /// not start it.
+    #[test]
+    fn a_message_steered_into_a_working_turn_did_not_start_it() {
+        let mut t = CodexTurns::default();
+        let user = |c: &str| parse(&format!(r#"{{"type":"userMessage","id":"u","clientId":"{c}","content":[]}}"#)).unwrap();
+        t.item("t1", &says("commentary", "looking"));
+        assert_eq!(t.item("t1", &user("c2")), Some(("c2".to_string(), false)));
+        assert_eq!(t.item("t2", &user("c3")), Some(("c3".to_string(), true)), "a new turn starts afresh");
+        let turn = parse(r#"{"id":"t","items":[{"type":"agentMessage","text":"x"},{"type":"userMessage","clientId":"q-9"}]}"#).unwrap();
+        assert!(opened_ids(&turn).is_empty());
     }
 }

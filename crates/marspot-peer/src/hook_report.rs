@@ -32,6 +32,8 @@ pub struct Turn<'a> {
     pub session: &'a str,
     pub end: bool,
     pub ids: Vec<String>,
+    /// Those of `ids` that started the turn.
+    pub opened: Vec<String>,
     pub transcript: Option<&'a str>,
     pub text: Option<&'a str>,
     pub mode: Option<Mode>,
@@ -56,6 +58,9 @@ pub fn turn_by(t: &Turn<'_>, sending: Option<&str>, deadline: Instant) -> Option
         ("ids", Value::Arr(t.ids.iter().map(|i| i.as_str().into()).collect())),
         ("name", pane.target().full_name().into()),
     ]);
+    if !t.opened.is_empty() {
+        req.set("opened", Value::Arr(t.opened.iter().map(|i| i.as_str().into()).collect()));
+    }
     if let Some(p) = t.transcript {
         req.set("transcript", p.into());
     }

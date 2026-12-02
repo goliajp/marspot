@@ -57,10 +57,14 @@ impl Mail {
         let Some(m) = self.open.get(id).cloned() else { return };
         self.emit(cx, id, Ev::Failed { reason: reason.clone() });
         if m.kind == Kind::Answer {
-            let Some(q) = m.in_reply_to.as_ref().and_then(|q| self.open.get(q)).cloned() else { return };
-            self.emit(cx, &q.id, Ev::Failed { reason: format!("its answer could not be handed back: {reason}") });
+            let qs: Vec<_> = self.answered_by(id).into_iter().filter_map(|q| self.open.get(&q).cloned()).collect();
+            let Some(q) = qs.first().cloned() else { return };
+            for q in &qs {
+                self.emit(cx, &q.id, Ev::Failed { reason: format!("its answer could not be handed back: {reason}") });
+            }
+            let ids = qs.iter().map(|q| short(&q.id)).collect::<Vec<_>>().join(", ");
             let asker = label(&self.names, &q.from);
-            let text = format!("marspot: your turn's answer to {asker} (message {}) was not delivered: {reason}. {asker} did not get it. If it is still needed, send it to {asker} yourself with SendMessage, or tell the user", short(&q.id));
+            let text = format!("marspot: your turn's answer to {asker} (message {ids}) was not delivered: {reason}. {asker} did not get it. If it is still needed, send it to {asker} yourself with SendMessage, or tell the user");
             cx.out.effects.push(Effect::Show { pane: q.to.clone(), text: text.clone() });
             if closed != Some(q.to.as_str()) {
                 self.notice(cx, &q.to, text);
@@ -82,7 +86,7 @@ impl Mail {
 
     pub(super) fn notice(&mut self, cx: &mut Cx<'_>, to: &str, text: String) {
         let id = (cx.new_id)();
-        let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64 };
+        let ev = Ev::Accepted { kind: Kind::Notice, from: MARSPOT.to_string(), to: to.to_string(), in_reply_to: None, expect_reply: false, len: text.len() as u64, relay: false };
         self.accept(cx, &id, ev, text);
     }
 }

@@ -9,7 +9,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use super::event::{Ev, Event, How, Kind, Ms, clock_of};
+use super::event::{Ev, Event, How, Kind, Ms};
+pub use super::asked::label;
 
 pub const SECOND: Ms = 1_000;
 pub const MINUTE: Ms = 60 * SECOND;
@@ -91,6 +92,8 @@ pub struct Msg {
     pub in_reply_to: Option<String>,
     pub expect_reply: bool,
     pub len: u64,
+    /// A turn's text relayed by marspot, not written by `from`.
+    pub relay: bool,
     pub accepted_at: Ms,
     pub phase: Phase,
     /// When the current wait for a session to take it began: accepted,
@@ -105,6 +108,8 @@ pub struct Msg {
     pub turn: Option<String>,
     /// When a turn took it up.
     pub started_at: Option<Ms>,
+    /// It was what started that turn; None when the record does not say.
+    pub opened: Option<bool>,
     pub answer: Option<(String, How)>,
     pub answered_at: Option<Ms>,
     /// Its session is told once the relayed answer reached the asker.
@@ -117,7 +122,7 @@ pub struct Msg {
 
 impl Msg {
     fn from_accepted(e: &Event) -> Option<Msg> {
-        let Ev::Accepted { kind, from, to, in_reply_to, expect_reply, len } = &e.ev else { return None };
+        let Ev::Accepted { kind, from, to, in_reply_to, expect_reply, len, relay } = &e.ev else { return None };
         Some(Msg {
             id: e.id.clone(),
             kind: *kind,
@@ -126,6 +131,7 @@ impl Msg {
             in_reply_to: in_reply_to.clone(),
             expect_reply: *expect_reply,
             len: *len,
+            relay: *relay,
             accepted_at: e.at,
             phase: Phase::Accepted,
             pending_since: e.at,
@@ -136,6 +142,7 @@ impl Msg {
             handed_at: None,
             turn: None,
             started_at: None,
+            opened: None,
             answer: None,
             answered_at: None,
             tell: false,
@@ -203,31 +210,25 @@ pub struct Mail {
     /// What each pane address was last called (`base#code`), as senders
     /// and reporters said; for text only, so never written down.
     pub names: HashMap<String, String>,
-}
-
-/// How text names the pane at `addr`: by what it was last called, else
-/// by the code in its address.
-pub fn label(names: &HashMap<String, String>, addr: &str) -> String {
-    if let Some(n) = names.get(addr) {
-        return n.clone();
-    }
-    let code = addr.strip_suffix(".sock").and_then(|a| a.rsplit_once('-')).map(|(_, c)| c).filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()));
-    match code {
-        Some(c) => format!("pane #{c}"),
-        None => addr.to_string(),
-    }
+    /// `(a, b)` → the turn of pane a that took up an answer pane b wrote
+    /// a, while a has sent b nothing since (`reply`).
+    pub replying: BTreeMap<(String, String), super::reply::Replying>,
 }
 
 impl Mail {
     /// Change the state by one event: the one place it changes.
     pub fn apply(&mut self, e: &Event) {
-        if let Ev::Accepted { .. } = e.ev {
+        if let Ev::Accepted { from, to, .. } = &e.ev {
+            self.replying.remove(&(from.clone(), to.clone()));
             if !self.open.contains_key(&e.id)
                 && let Some(m) = Msg::from_accepted(e)
             {
                 self.open.insert(e.id.clone(), m);
             }
             return;
+        }
+        if let Ev::Started { turn, .. } = &e.ev {
+            self.took_from(&e.id, turn, e.at);
         }
         let Some(m) = self.open.get_mut(&e.id) else { return };
         match &e.ev {
@@ -264,11 +265,12 @@ impl Mail {
                 m.started_at = None;
                 m.note = Some(reason.clone());
             }
-            Ev::Started { turn } => {
+            Ev::Started { turn, opened } => {
                 m.phase = Phase::Started;
                 m.attempt_open = false;
                 m.turn = Some(turn.clone());
                 m.started_at = Some(e.at);
+                m.opened = *opened;
             }
             Ev::TurnEnded { .. } => {}
             Ev::Answered { answer, how, tell } => {
@@ -297,21 +299,5 @@ impl Mail {
 
     pub fn open_to(&self, pane: &str) -> usize {
         self.open.values().filter(|m| m.to == pane).count()
-    }
-
-    /// Where a message stands, in words for a person or the asker.
-    pub fn status(&self, id: &str) -> Option<String> {
-        let m = self.open.get(id)?;
-        let (to, from) = (label(&self.names, &m.to), label(&self.names, &m.from));
-        let busy = self.panes.get(&m.to).and_then(|p| p.busy_since).map(|t| format!(", {to} has been busy since {} UTC and it waits for that turn to end", clock_of(t)));
-        Some(match m.phase {
-            Phase::Accepted if m.failures > 0 => format!("queued: no session in {to} could take it yet ({} tries); it is handed over as soon as one can", m.failures),
-            Phase::Accepted => format!("queued: waiting for a session in {to} to take it"),
-            Phase::Handed => format!("queued, handed to {to} at {} UTC{}", clock_of(m.handed_at.unwrap_or(m.accepted_at)), busy.unwrap_or_default()),
-            Phase::Started => format!("{to} has been working on it since {} UTC", clock_of(m.started_at.unwrap_or(m.accepted_at))),
-            Phase::Answered => format!("answered; the answer is on its way to {from}"),
-            Phase::HandedBack => format!("answered, delivered to {from}"),
-            Phase::Read | Phase::Lapsed | Phase::Failed => return None,
-        })
     }
 }

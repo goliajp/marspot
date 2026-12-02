@@ -48,8 +48,9 @@ impl Log {
             cut_partial_tail(&dir.join(format!("{last}.log")))?;
         }
         let mut mail = Mail::default();
-        let start = snapshot::load(dir, &days).map(|(open, day, pos)| {
-            mail.open = open;
+        let start = snapshot::load(dir, &days).map(|(taken, day, pos)| {
+            mail.open = taken.open;
+            mail.replying = taken.replying;
             (day, pos)
         });
         let (first, mut pos) = start.unwrap_or_else(|| (days.first().cloned().unwrap_or_default(), 0));

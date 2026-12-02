@@ -12,7 +12,7 @@
 //! {"op":"submit","from":…,"to":…,"body":…[,"id":…][,"in_reply_to":…][,"expect_reply":false]}
 //! {"op":"report","input":"hand_ok",…}   an observation (see `input`)
 //! {"op":"stop"[,"keep":true]}     with `keep`, the relays outlive it
-//! {"op":"turn","pane":…,"session":…,"event":"seen"|"end"[,"ids":[…]][,"transcript":…][,"text":…][,"name":…,"mode":…,"tell":…]
+//! {"op":"turn","pane":…,"session":…,"event":"seen"|"end"[,"ids":[…]][,"opened":[…]][,"transcript":…][,"text":…][,"name":…,"mode":…,"tell":…]
 //!   [,"sending":…,"sending_at":ms]}
 //!                                 a hook's word on its session's turn (`turns`);
 //!                                 `sending`: the tool call about to send a message
@@ -116,11 +116,16 @@ fn submit(v: &Value) -> Result<Submit, String> {
 }
 
 fn ids(v: &Value) -> Result<Vec<String>, String> {
-    let a = v.get("ids").map(Value::arr).unwrap_or_default();
+    ids_at(v, "ids")
+}
+
+/// The ids under `key`: none when it is missing.
+fn ids_at(v: &Value, key: &str) -> Result<Vec<String>, String> {
+    let a = v.get(key).map(Value::arr).unwrap_or_default();
     if a.len() > MAX_IDS {
-        return Err("too many ids".into());
+        return Err(format!("too many {key}"));
     }
-    a.iter().map(|x| x.str().filter(|s| valid_id(s)).map(str::to_string).ok_or_else(|| "an entry of `ids` is not an id".to_string())).collect()
+    a.iter().map(|x| x.str().filter(|s| valid_id(s)).map(str::to_string).ok_or_else(|| format!("an entry of `{key}` is not an id"))).collect()
 }
 
 fn text(v: &Value) -> Result<Option<String>, String> {
@@ -151,7 +156,7 @@ fn turn(v: &Value) -> Result<super::turns::Report, String> {
         Some(_) => return Err("`transcript` is not a transcript".into()),
         None => None,
     };
-    Ok(super::turns::Report { pane: name(v, "pane")?, session: name(v, "session")?, end, ids: ids(v)?, transcript, text: text(v)?, who: who(v)? })
+    Ok(super::turns::Report { pane: name(v, "pane")?, session: name(v, "session")?, end, ids: ids(v)?, opened: ids_at(v, "opened")?, transcript, text: text(v)?, who: who(v)? })
 }
 
 /// The send a `turn` report announces: its tool call and the time.
@@ -170,12 +175,13 @@ fn report(v: &Value) -> Result<Input, String> {
             found: v.get("found").and_then(Value::bool).ok_or("no `found`")?,
             session: v.str_at("session").map(|_| name(v, "session")).transpose()?,
         },
-        "turn_started" => Input::TurnStarted { pane: name(v, "pane")?, turn: name(v, "turn")?, ids: ids(v)? },
+        "turn_started" => Input::TurnStarted { pane: name(v, "pane")?, turn: name(v, "turn")?, ids: ids(v)?, opened: ids_at(v, "opened")? },
         "turn_ended" => Input::TurnEnded { pane: name(v, "pane")?, turn: name(v, "turn")?, text: text(v)?, who: who(v)? },
         "thread_read" => Input::ThreadRead {
             pane: name(v, "pane")?,
             turn: name(v, "turn")?,
             ids: ids(v)?,
+            opened: ids_at(v, "opened")?,
             ended: v.get("ended").and_then(Value::bool).unwrap_or(false),
             text: text(v)?,
             who: who(v)?,

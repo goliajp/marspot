@@ -15,6 +15,11 @@
 //!
 //! With nothing waiting, and on any problem, it prints nothing and
 //! exits 0: Kimi then carries on exactly as if the hook were not there.
+//!
+//! The messages a turn took up started it only when they were put in
+//! front of [`WAKE_LINE`], the line marspot types into an idle pane for
+//! its mail; in front of the person's own prompt, a steer, or at a
+//! `Stop` they ride along a turn begun for something else.
 
 use std::path::PathBuf;
 
@@ -22,6 +27,12 @@ use crate::json;
 use crate::peers;
 use crate::registry::{Agent, Entry};
 use crate::spool;
+
+/// What marspot types into an idle Kimi pane that has mail waiting.  It
+/// shows in the conversation as the user's own line, so it says what is
+/// happening; the messages themselves are put in front of it by this
+/// hook.
+pub const WAKE_LINE: &str = "Read the messages that just arrived from other agent sessions.";
 
 /// The events marspot registers this hook for.
 pub const EVENTS: &[&str] = &["UserPromptSubmit", "Stop"];
@@ -57,11 +68,27 @@ pub fn answer(input: &str) -> Answer {
         let end = event == "Stop" && taken.is_empty();
         if end || !ids.is_empty() {
             let text = if end { crate::kimi_wire::last_text(session) } else { None };
-            let t = crate::hook_report::Turn { pid: me.pid, session, end, ids, transcript: None, text: text.as_deref(), mode: me.class };
+            let opened = if woke(&v, event) { ids.clone() } else { Vec::new() };
+            let t = crate::hook_report::Turn { pid: me.pid, session, end, ids, opened, transcript: None, text: text.as_deref(), mode: me.class };
             crate::hook_report::turn(&t);
         }
     }
     output(event, &taken.into_iter().map(|(t, _)| t).collect::<Vec<_>>())
+}
+
+/// Whether hook input `v` for `event` is the prompt marspot's wake line
+/// made.  Kimi gives the prompt as text parts; a plain string is taken
+/// too.
+fn woke(v: &json::Value, event: &str) -> bool {
+    if event != "UserPromptSubmit" || v.get("is_steer").and_then(json::Value::bool) == Some(true) {
+        return false;
+    }
+    let Some(p) = v.get("prompt") else { return false };
+    let text: String = match p.str() {
+        Some(t) => t.to_string(),
+        None => p.arr().iter().filter_map(|x| x.str_at("text")).collect(),
+    };
+    text.trim() == WAKE_LINE
 }
 
 /// The mail file of the Kimi session `session`, from the record marspot
@@ -96,6 +123,22 @@ pub fn output(event: &str, texts: &[String]) -> Answer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the 2.5 build gave a `UserPromptSubmit` hook (recorded), with
+    /// the wake line and with the person's own prompt.
+    #[test]
+    fn only_the_wake_line_s_prompt_is_opened_by_the_mail() {
+        let input = |prompt: &str, steer: bool| {
+            let p = json::Value::from(prompt).to_json();
+            json::parse(&format!(r#"{{"hook_event_name":"UserPromptSubmit","session_id":"s","cwd":"/w","client_type":"kimi_code_cli","prompt":[{{"type":"text","text":{p}}}],"is_steer":{steer}}}"#)).unwrap()
+        };
+        assert!(woke(&input(WAKE_LINE, false), "UserPromptSubmit"));
+        assert!(!woke(&input(WAKE_LINE, true), "UserPromptSubmit"), "a steer joins a turn under way");
+        assert!(!woke(&input("fix the build", false), "UserPromptSubmit"), "the person's prompt");
+        assert!(!woke(&input(WAKE_LINE, false), "Stop"), "a stop goes on with a turn begun for something else");
+        let plain = json::parse(&format!(r#"{{"prompt":{}}}"#, json::Value::from(WAKE_LINE).to_json())).unwrap();
+        assert!(woke(&plain, "UserPromptSubmit") && !woke(&json::parse("{}").unwrap(), "UserPromptSubmit"));
+    }
 
     #[test]
     fn nothing_waiting_says_nothing_for_either_event() {

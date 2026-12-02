@@ -4,6 +4,8 @@
 
 #![allow(dead_code)]
 
+pub mod panes;
+
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};

@@ -4,12 +4,13 @@
 //! its state; the hooks and the MCP server turn the answer into the
 //! lines the asking agent reads after a send and in its session list.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use crate::json::{Value, obj};
 
-use super::event::{Ev, Event, Kind, Ms, short};
-use super::machine::{Mail, Msg, label};
+use super::event::{Ev, Event, Kind, Ms, clock_of, short};
+use super::machine::{Mail, Msg, Phase};
 
 /// Outcomes kept for `asked`: what one listing needs, not a history.
 pub const MAX_ENDED: usize = 256;
@@ -62,6 +63,40 @@ impl Mail {
         let ended: Vec<Value> = self.ended.iter().rev().filter(|e| e.from == from).take(MAX_LISTED).map(|e| row(&e.id, &e.to, e.at, false, e.text.clone())).collect();
         obj([("open", Value::Arr(open)), ("ended", Value::Arr(ended))])
     }
+
+    /// Where a message stands, in words for a person or the asker.
+    pub fn status(&self, id: &str) -> Option<String> {
+        let m = self.open.get(id)?;
+        let (to, from) = (label(&self.names, &m.to), label(&self.names, &m.from));
+        let busy = self.panes.get(&m.to).and_then(|p| p.busy_since).map(|t| format!(", {to} has been busy since {} UTC and it waits for that turn to end", clock_of(t)));
+        let owes = match (&m.in_reply_to, m.kind == Kind::Question && !m.expect_reply) {
+            (Some(r), true) => format!("; it owes no answer: it is the first message you sent {to} in the turn that read {to}'s message {}, so it is taken as your reply to it. If it asks something, send it again: the next message owes an answer", short(r)),
+            (None, true) => "; no answer was asked for".to_string(),
+            _ => String::new(),
+        };
+        Some(match m.phase {
+            Phase::Accepted if m.failures > 0 => format!("queued: no session in {to} could take it yet ({} tries); it is handed over as soon as one can{owes}", m.failures),
+            Phase::Accepted => format!("queued: waiting for a session in {to} to take it{owes}"),
+            Phase::Handed => format!("queued, handed to {to} at {} UTC{}{owes}", clock_of(m.handed_at.unwrap_or(m.accepted_at)), busy.unwrap_or_default()),
+            Phase::Started => format!("{to} has been working on it since {} UTC", clock_of(m.started_at.unwrap_or(m.accepted_at))),
+            Phase::Answered => format!("answered; the answer is on its way to {from}"),
+            Phase::HandedBack => format!("answered, delivered to {from}"),
+            Phase::Read | Phase::Lapsed | Phase::Failed => return None,
+        })
+    }
+}
+
+/// How text names the pane at `addr`: by what it was last called, else
+/// by the code in its address.
+pub fn label(names: &HashMap<String, String>, addr: &str) -> String {
+    if let Some(n) = names.get(addr) {
+        return n.clone();
+    }
+    let code = addr.strip_suffix(".sock").and_then(|a| a.rsplit_once('-')).map(|(_, c)| c).filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()));
+    match code {
+        Some(c) => format!("pane #{c}"),
+        None => addr.to_string(),
+    }
 }
 
 /// The message process's answer about pane `address`'s messages, from
@@ -82,7 +117,17 @@ pub fn request(address: &str, sending: Option<&str>) -> String {
 
 /// Where message `id` stands, from an answer of [`ask`].
 pub fn status_of(answer: &Value, id: &str) -> Option<String> {
-    ["open", "ended"].iter().flat_map(|k| answer.get(k).map_or(&[][..], Value::arr)).find(|r| r.str_at("id") == Some(id)).and_then(|r| r.str_at("status")).map(str::to_string)
+    row_of(answer, id).and_then(|r| r.str_at("status")).map(str::to_string)
+}
+
+/// Whether message `id` owes its sender an answer, from an answer of
+/// [`ask`]; true when the answer does not say.
+pub fn owes_of(answer: &Value, id: &str) -> bool {
+    row_of(answer, id).and_then(|r| r.get("owes")).and_then(Value::bool) != Some(false)
+}
+
+fn row_of<'a>(answer: &'a Value, id: &str) -> Option<&'a Value> {
+    ["open", "ended"].iter().flat_map(|k| answer.get(k).map_or(&[][..], Value::arr)).find(|r| r.str_at("id") == Some(id))
 }
 
 /// The newest message to the pane at `address` in an answer of
@@ -100,10 +145,13 @@ pub fn newest_to(answer: &Value, address: &str, since: Ms) -> Option<(String, St
 }
 
 /// What a sender is told right after a send: the message's id, where it
-/// stands, and that the answer finds this pane whatever session runs in
-/// it then.  `me`: this pane's full name.
-pub fn sent_text(id: &str, status: Option<&str>, me: &str) -> String {
+/// stands, and, when it `owes` an answer, that the answer finds this
+/// pane whatever session runs in it then.  `me`: this pane's full name.
+pub fn sent_text(id: &str, status: Option<&str>, owes: bool, me: &str) -> String {
     let status = status.unwrap_or("sent, not yet in the record");
+    if !owes {
+        return format!("marspot message {}: {status}. Nothing comes back for it unless the recipient writes.", short(id));
+    }
     format!("marspot message {}: {status}. Its answer comes back to this pane ({me}), also if this session restarts; nothing to poll.", short(id))
 }
 
@@ -156,7 +204,7 @@ mod tests {
     fn the_asker_reads_each_message_where_it_stands() {
         let mut m = Mail::default();
         let t0 = 1_800_000_000_000;
-        run(&mut m, Input::TurnStarted { pane: B.into(), turn: "t0".into(), ids: vec![] }, t0);
+        run(&mut m, Input::TurnStarted { pane: B.into(), turn: "t0".into(), ids: vec![], opened: vec![] }, t0);
         run(&mut m, submit("q-1", A, B, true), t0 + 60_000);
         run(&mut m, Input::HandOk { id: "q-1".into(), session: "s".into() }, t0 + 61_000);
         let a = m.asked(A);
@@ -167,7 +215,7 @@ mod tests {
         assert_eq!(newest_to(&a, to, t0 + 60_001), None, "older than the announced send: not this one");
 
         run(&mut m, Input::TurnEnded { pane: B.into(), turn: "t0".into(), text: None, who: None }, t0 + 70_000);
-        run(&mut m, Input::TurnStarted { pane: B.into(), turn: "t1".into(), ids: vec!["q-1".into()] }, t0 + 71_000);
+        run(&mut m, Input::TurnStarted { pane: B.into(), turn: "t1".into(), ids: vec!["q-1".into()], opened: vec![] }, t0 + 71_000);
         run(&mut m, Input::TurnEnded { pane: B.into(), turn: "t1".into(), text: Some("yes".into()), who: None }, t0 + 80_000);
         let answer = m.open["q-1"].answer.clone().unwrap().0;
         run(&mut m, Input::HandOk { id: answer, session: "s2".into() }, t0 + 81_000);
@@ -207,7 +255,7 @@ mod tests {
         let mut events = Vec::new();
         events.extend(m.step(submit("q-1", A, B, false), 1, &mut new_id).events);
         events.extend(m.step(Input::HandOk { id: "q-1".into(), session: "s".into() }, 2, &mut new_id).events);
-        events.extend(m.step(Input::TurnStarted { pane: B.into(), turn: "t".into(), ids: vec!["q-1".into()] }, 3, &mut new_id).events);
+        events.extend(m.step(Input::TurnStarted { pane: B.into(), turn: "t".into(), ids: vec!["q-1".into()], opened: vec![] }, 3, &mut new_id).events);
         let mut again = Mail::default();
         events.iter().for_each(|e| again.apply(e));
         assert_eq!(again.ended, m.ended);

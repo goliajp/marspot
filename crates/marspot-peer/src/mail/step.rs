@@ -2,7 +2,7 @@
 //! as a pure function of the open messages and one observation.
 
 use super::event::{Ev, Event, How, Kind, Ms, clock_of, short};
-use super::letter::{self, Who};
+use super::letter::Who;
 use super::machine::{MAX_OPEN, MAX_OPEN_PER_PANE, Mail, Phase, label};
 
 /// Something observed, or asked for.
@@ -15,13 +15,14 @@ pub enum Input {
     /// Whether the pane's session has the message, asked after a
     /// restart cut an attempt short or a session went mid-turn.
     Lookup { id: String, found: bool, session: Option<String> },
-    TurnStarted { pane: String, turn: String, ids: Vec<String> },
+    /// `opened`: those of `ids` that started the turn.
+    TurnStarted { pane: String, turn: String, ids: Vec<String>, opened: Vec<String> },
     /// `text`: the turn's last text answer, if it gave one; `who`: the
     /// pane and class an answer relayed for it goes out as.
     TurnEnded { pane: String, turn: String, text: Option<String>, who: Option<Who> },
     /// A turn read back after the reporter was away: the ids it took
     /// up, and its last text once it has ended.
-    ThreadRead { pane: String, turn: String, ids: Vec<String>, ended: bool, text: Option<String>, who: Option<Who> },
+    ThreadRead { pane: String, turn: String, ids: Vec<String>, opened: Vec<String>, ended: bool, text: Option<String>, who: Option<Who> },
     SessionChanged { pane: String, session: String },
     PaneClosed { pane: String },
     Busy { pane: String, since: Option<Ms> },
@@ -103,18 +104,18 @@ impl Mail {
                 }
             }
             Input::Lookup { id, found, session } => self.looked_up(&mut cx, &id, found, session),
-            Input::TurnStarted { pane, turn, ids } => {
+            Input::TurnStarted { pane, turn, ids, opened } => {
                 let p = self.panes.entry(pane.clone()).or_default();
                 // busy from the first word of a turn until its end
                 if p.turn.as_deref() != Some(turn.as_str()) && p.busy_since.is_none() {
                     p.busy_since = Some(now);
                 }
                 p.turn = Some(turn.clone());
-                self.started(&mut cx, &pane, &turn, &ids);
+                self.started(&mut cx, &pane, &turn, &ids, &opened);
             }
             Input::TurnEnded { pane, turn, text, who } => self.turn_ended(&mut cx, &pane, &turn, text, who),
-            Input::ThreadRead { pane, turn, ids, ended, text, who } => {
-                self.started(&mut cx, &pane, &turn, &ids);
+            Input::ThreadRead { pane, turn, ids, opened, ended, text, who } => {
+                self.started(&mut cx, &pane, &turn, &ids, &opened);
                 if ended {
                     self.turn_ended(&mut cx, &pane, &turn, text, who);
                 }
@@ -192,52 +193,31 @@ impl Mail {
         if let Some(n) = s.name.take() {
             self.names.insert(s.from.clone(), n);
         }
-        let (kind, answers, in_reply_to) = self.classify(&s);
-        let expect_reply = kind == Kind::Question && s.expect_reply;
+        let c = self.classify(&s);
         let len = s.body.len() as u64;
-        let ev = Ev::Accepted { kind, from: s.from, to: s.to, in_reply_to, expect_reply, len };
+        let ev = Ev::Accepted { kind: c.kind, from: s.from, to: s.to, in_reply_to: c.in_reply_to, expect_reply: c.expect_reply, len, relay: false };
         cx.out.bodies.push((s.id.clone(), s.body));
         self.emit(cx, &s.id, ev);
-        if let Some(q) = answers {
+        for q in c.answers {
             self.emit(cx, &q, Ev::Answered { answer: s.id.clone(), how: How::Explicit, tell: false });
         }
         self.attempt(cx, &s.id);
         cx.out.answer = Some(Ok(s.id));
     }
 
-    /// Whether a message from one pane to another answers a question
-    /// the other asked: by naming it, or by being sent in the turn that
-    /// took it up.  One sent after that question was answered by relay
-    /// is more on it.
-    fn classify(&self, s: &Submit) -> (Kind, Option<String>, Option<String>) {
-        let owed = |m: &super::machine::Msg| m.from == s.to && m.to == s.from && m.owes_reply() && m.answer.is_none();
-        if let Some(q) = &s.in_reply_to {
-            return match self.open.get(q) {
-                Some(m) if owed(m) => (Kind::Answer, Some(q.clone()), Some(q.clone())),
-                _ => (Kind::Followup, None, Some(q.clone())),
-            };
-        }
-        let turn = self.panes.get(&s.from).and_then(|p| p.turn.as_ref());
-        if let Some(m) = self.open.values().find(|m| owed(m) && m.phase == Phase::Started && turn.is_some() && m.turn.as_ref() == turn) {
-            return (Kind::Answer, Some(m.id.clone()), Some(m.id.clone()));
-        }
-        let relayed = |m: &&super::machine::Msg| {
-            m.from == s.to && m.to == s.from && matches!(m.answer, Some((_, How::Relay))) && m.phase < Phase::Read
-        };
-        match self.open.values().find(relayed) {
-            Some(m) => (Kind::Followup, None, Some(m.id.clone())),
-            None => (Kind::Question, None, None),
-        }
-    }
-
     fn hand_ok(&mut self, cx: &mut Cx<'_>, id: &str, session: String) {
-        let Some(m) = self.open.get(id).filter(|m| m.phase == Phase::Accepted) else { return };
-        let back = (m.kind == Kind::Answer).then(|| m.in_reply_to.clone()).flatten();
+        if !self.open.get(id).is_some_and(|m| m.phase == Phase::Accepted) {
+            return;
+        }
         self.emit(cx, id, Ev::Handed { session });
-        let Some(q) = back.and_then(|q| self.open.get(&q)).filter(|q| q.phase == Phase::Answered).cloned() else { return };
-        self.emit(cx, &q.id, Ev::HandedBack);
-        if q.tell && matches!(q.answer, Some((_, How::Relay | How::Notice))) {
-            let text = format!("marspot: your turn's answer to message {} was delivered to {}. No reply needed", short(&q.id), label(&self.names, &q.from));
+        let back: Vec<_> = self.answered_by(id).into_iter().filter_map(|q| self.open.get(&q).filter(|q| q.phase == Phase::Answered).cloned()).collect();
+        for q in &back {
+            self.emit(cx, &q.id, Ev::HandedBack);
+        }
+        // one word to the recipient for the one relayed answer, however many it answered
+        if let Some(q) = back.iter().find(|q| q.tell && matches!(q.answer, Some((_, How::Relay | How::Notice)))) {
+            let ids = back.iter().map(|q| short(&q.id)).collect::<Vec<_>>().join(", ");
+            let text = format!("marspot: your turn's answer to message {ids} was delivered to {}. No reply needed", label(&self.names, &q.from));
             self.notice(cx, &q.to, text);
         }
     }
@@ -256,13 +236,16 @@ impl Mail {
         }
     }
 
-    fn started(&mut self, cx: &mut Cx<'_>, pane: &str, turn: &str, ids: &[String]) {
+    fn started(&mut self, cx: &mut Cx<'_>, pane: &str, turn: &str, ids: &[String], opened: &[String]) {
         for id in ids {
-            let Some(m) = self.open.get(id).filter(|m| m.to == pane && m.phase <= Phase::Handed) else { continue };
-            let read = (m.kind == Kind::Answer).then(|| m.in_reply_to.clone()).flatten();
-            self.emit(cx, id, Ev::Started { turn: turn.to_string() });
-            if let Some(q) = read.filter(|q| self.open.get(q).is_some_and(|q| q.phase >= Phase::Answered)) {
-                self.emit(cx, &q, Ev::Read);
+            if !self.open.get(id).is_some_and(|m| m.to == pane && m.phase <= Phase::Handed) {
+                continue;
+            }
+            self.emit(cx, id, Ev::Started { turn: turn.to_string(), opened: Some(opened.contains(id)) });
+            for q in self.answered_by(id) {
+                if self.open.get(&q).is_some_and(|q| q.phase >= Phase::Answered) {
+                    self.emit(cx, &q, Ev::Read);
+                }
             }
         }
     }
@@ -277,20 +260,8 @@ impl Mail {
         if let Some(w) = &who {
             self.names.insert(pane.to_string(), w.name.clone());
         }
-        let owed = self.ids(|m| m.to == pane && m.phase == Phase::Started && m.turn.as_deref() == Some(turn) && m.owes_reply() && m.answer.is_none());
         let text = text.filter(|t| !t.trim().is_empty());
-        for q in owed {
-            self.emit(cx, &q, Ev::TurnEnded { turn: turn.to_string() });
-            let asker = self.open[&q].from.clone();
-            let how = if text.is_some() { How::Relay } else { How::Notice };
-            let a = (cx.new_id)();
-            let body = letter::relay(pane, who.as_ref(), &q, &a, how, text.as_deref().unwrap_or_default());
-            let ev = Ev::Accepted { kind: Kind::Answer, from: pane.to_string(), to: asker, in_reply_to: Some(q.clone()), expect_reply: false, len: body.len() as u64 };
-            cx.out.bodies.push((a.clone(), body));
-            self.emit(cx, &a, ev);
-            self.emit(cx, &q, Ev::Answered { answer: a.clone(), how, tell: who.as_ref().is_some_and(|w| w.tell) });
-            self.attempt(cx, &a);
-        }
+        self.relay_turn(cx, pane, turn, text.as_deref(), who.as_ref());
     }
 
     fn session_changed(&mut self, cx: &mut Cx<'_>, pane: &str, session: &str) {

@@ -425,7 +425,7 @@ impl Worker {
                     self.owe_outside_record(sid, &frame, &id, steered.clone());
                 }
                 if let Some(turn) = steered {
-                    self.codex_turn_started(sid, &turn, std::slice::from_ref(&id));
+                    self.codex_turn_started(sid, &turn, std::slice::from_ref(&id), false);
                 }
             }
             Err(e) => {

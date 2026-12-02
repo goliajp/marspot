@@ -93,6 +93,7 @@ fn report_turn(v: &Value, entries: &[Entry], end: bool, deadline: Instant) {
         session,
         end,
         ids: Vec::new(),
+        opened: Vec::new(),
         transcript,
         text: v.str_at("last_assistant_message").filter(|_| end),
         mode,
