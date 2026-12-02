@@ -12,8 +12,8 @@ use super::own_image;
 /// Set by whichever of a resume, a leave and a replacement for a lost
 /// Apple event registration goes first: the first two run on the main
 /// thread or on the launch listener's, the last on the check's thread,
-/// and two of them at once would exec twice, or exec while the bundle
-/// lander is handed this pid.  Cleared only by a failed exec.
+/// and two of them at once would exec twice.  Cleared only by a failed
+/// exec.
 static ENDING_IMAGE: AtomicBool = AtomicBool::new(false);
 
 fn claim_image() -> bool {

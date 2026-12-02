@@ -36,11 +36,9 @@ use crate::{launch, ownership, sup_log};
 
 mod claim;
 mod dock_leave;
-mod lander;
 pub(crate) use claim::replace_as_resident;
 use claim::{become_image, wait_for_image};
 pub(crate) use dock_leave::mark_image_start;
-pub(crate) use lander::land_staged_bundle;
 
 /// Set for the app that a resident becomes when an update was staged
 /// while it had no core to hand it to.
@@ -143,7 +141,6 @@ fn resume(why: &'static str) {
 fn leave(why: &'static str) -> ! {
     wait_for_image();
     lx_event!("SHELL_RESIDENT_EXIT", "the resident shell is exiting", why = why);
-    land_staged_bundle();
     std::process::exit(0)
 }
 

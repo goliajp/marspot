@@ -146,7 +146,7 @@ quit_and_check() { # label, sessions that must survive
 
 dev_kill_shell_core
 dev_wipe_state
-rm -rf "$MARSPOT_STATE_DIR/sessions" "$MARSPOT_STATE_DIR/retired" "$MARSPOT_STATE_DIR/pending-bundle"
+rm -rf "$MARSPOT_STATE_DIR/sessions" "$MARSPOT_STATE_DIR/retired"
 mkdir -p "$MARSPOT_STATE_DIR/logs"
 rm -f "$APPLOG"
 > "$RUNLOG"
