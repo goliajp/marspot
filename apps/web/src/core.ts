@@ -27,13 +27,18 @@ const ERRORS = [
   "record did not open",
   "too many streams",
   "counter space used up",
-  "stream ended",
+  "unknown error",
   "step out of order",
   "internal error",
 ];
 
 export const PANES = 1;
 export const CONVO = 2;
+
+export type Pair = {
+  key: Uint8Array<ArrayBuffer>;
+  devicePublic: Uint8Array<ArrayBuffer>;
+};
 
 export type Cursor = {
   epoch: string;
@@ -65,16 +70,19 @@ function parts(buf: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>[] {
 // the clock the core ages keys by, in milliseconds.  performance.now() stops
 // while the machine sleeps, so a page that slept would keep sealing under a
 // key the studio, awake all along, has retired; Date.now() counts sleep but
-// jumps when the wall clock is set.  So: performance.now() plus the time the
-// wall clock ran ahead of it, which is the time slept (a forward clock change
-// counts too and only retires keys early).  A record refused anyway ends the
-// connection and the page offers to connect again.
+// jumps when the wall clock is set.  So: performance.now() plus the most the
+// wall clock has run ahead of it since the clock was made, which is the time
+// slept (a forward clock change counts too and only retires keys early).
+// Both are measured from one fixed origin, so the two clocks' rounding does
+// not add up from call to call, and the result never goes backwards.  A
+// record refused anyway ends the connection and the page offers to connect
+// again.
 export function sleepCountingClock(perf: () => number = () => performance.now(), wall: () => number = () => Date.now()): () => number {
-  let [p0, w0, slept] = [perf(), wall(), 0];
+  const [p0, w0] = [perf(), wall()];
+  let slept = 0;
   return () => {
     const [p, w] = [perf(), wall()];
-    slept += Math.max(0, w - w0 - (p - p0));
-    [p0, w0] = [p, w];
+    slept = Math.max(slept, w - w0 - (p - p0));
     return p + slept;
   };
 }
@@ -96,8 +104,11 @@ export class Core {
     return new Uint8Array(this.x.memory.buffer, this.x.mr_output(), this.x.mr_output_len()).slice();
   }
 
-  start(identity: Uint8Array<ArrayBuffer>, ephemeral: Uint8Array<ArrayBuffer>, nonce: Uint8Array<ArrayBuffer>, deviceId: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {
-    return this.call(concat(identity, ephemeral, nonce, deviceId), () => this.x.mr_start());
+  // message 1; with `pair`, a pairing handshake proving the pairing key
+  // and sending the device's public key
+  start(identity: Uint8Array<ArrayBuffer>, ephemeral: Uint8Array<ArrayBuffer>, nonce: Uint8Array<ArrayBuffer>, deviceId: Uint8Array<ArrayBuffer>, pair: Pair | null): Uint8Array<ArrayBuffer> {
+    const mode = pair ? concat(Uint8Array.of(1), pair.key, pair.devicePublic) : Uint8Array.of(0);
+    return this.call(concat(identity, ephemeral, nonce, mode, deviceId), () => this.x.mr_start());
   }
 
   hello(dh: Uint8Array<ArrayBuffer>, msg2: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer> {

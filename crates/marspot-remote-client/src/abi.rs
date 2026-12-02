@@ -12,7 +12,7 @@ use std::cell::RefCell;
 
 use marspot_remote_proto::{self as proto, Coll, Cursor, Msg};
 
-use crate::handshake::Fresh;
+use crate::handshake::{Fresh, Pair};
 use crate::{Client, Error, json};
 
 #[link(wasm_import_module = "env")]
@@ -79,13 +79,25 @@ pub extern "C" fn mr_output_len() -> usize {
 }
 
 /// Input: the studio's identity key, the device's X25519 public key
-/// for this handshake, a nonce (32 bytes each), then the device id.
+/// for this handshake, a nonce (32 bytes each), then 0 and the device
+/// id, or (pairing) 1, the pairing key (32), the device's public key
+/// (65) and the device id.
 #[unsafe(no_mangle)]
 pub extern "C" fn mr_start() -> u32 {
     with(|cl, i| {
-        let part = |n: usize| -> Result<[u8; 32], Error> { i.get(n * 32..n * 32 + 32).and_then(|b| b.try_into().ok()).ok_or(Error::Malformed) };
+        let get = |at: usize, n: usize| i.get(at..at + n).ok_or(Error::Malformed);
+        let part = |n: usize| -> Result<[u8; 32], Error> { get(n * 32, 32)?.try_into().map_err(|_| Error::Malformed) };
         let fresh = Fresh { ephemeral: part(1)?, nonce: part(2)? };
-        cl.start(part(0)?, i.get(96..).unwrap_or_default(), &fresh)
+        let (pair, id_at) = match get(96, 1)?[0] {
+            0 => (None, 97),
+            1 => {
+                let key = get(97, 32)?.try_into().map_err(|_| Error::Malformed)?;
+                let device_public = get(129, 65)?.try_into().map_err(|_| Error::Malformed)?;
+                (Some(Pair { key, device_public }), 194)
+            }
+            _ => return Err(Error::Malformed),
+        };
+        cl.start(part(0)?, i.get(id_at..).unwrap_or_default(), &fresh, pair)
     })
 }
 

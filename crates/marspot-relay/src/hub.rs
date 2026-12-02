@@ -41,6 +41,9 @@ pub struct Session {
     ended: AtomicBool,
     pub end_device: Notify,
     pub end_studio: Notify,
+    /// Why the studio refused the device's handshake, set before the
+    /// session ends: the device's call ends with it.
+    pub refused: Mutex<Option<marspot_remote_proto::relay::Refusal>>,
     pub bucket: Arc<Bucket>,
     sessions: Arc<AtomicUsize>,
 }
@@ -184,6 +187,7 @@ impl Hub {
             ended: AtomicBool::new(false),
             end_device: Notify::new(),
             end_studio: Notify::new(),
+            refused: Mutex::new(None),
             bucket: Arc::clone(&studio.bucket),
             sessions: Arc::clone(&studio.sessions),
         });

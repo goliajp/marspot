@@ -24,6 +24,12 @@
 //! end-to-end handshake message or one record (`stream id u32 BE` and
 //! the sealed record), [`LINK_PING`] asks the other end for a
 //! [`LINK_PONG`] with the same payload.  Ending the call ends the link.
+//!
+//! A studio that refuses a pairing handshake sends [`LINK_REFUSED`] with
+//! a [`Refusal`] code as its last message on the `Accept` call.  The
+//! relay forwards it to nobody: it ends the device's call with status
+//! `PERMISSION_DENIED` and the message `<REFUSED>: <code>`, so the
+//! device learns why while the sealed records stay as they are.
 
 /// The relay's service name.
 pub const SERVICE: &str = "marspot.relay.v1.Relay";
@@ -52,6 +58,47 @@ pub const OFFLINE: &str = "studio offline";
 pub const LINK_DATA: u8 = 0;
 pub const LINK_PING: u8 = 1;
 pub const LINK_PONG: u8 = 2;
+/// Studio to relay only: why the studio refused the handshake.
+pub const LINK_REFUSED: u8 = 3;
+
+/// The start of the status message of a call the studio refused.
+pub const REFUSED: &str = "studio refused";
+
+/// Why a studio refused a pairing handshake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// No pairing offer is open: it expired, paired a device already, or
+    /// a newer one replaced it.
+    PairingClosed,
+    /// The device's proof does not match the open offer.
+    PairingProof,
+    /// The device id is recorded with another key.
+    OtherKey,
+    /// The device table is full.
+    Full,
+}
+
+impl Refusal {
+    const ALL: [Refusal; 4] = [Refusal::PairingClosed, Refusal::PairingProof, Refusal::OtherKey, Refusal::Full];
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Refusal::PairingClosed => "pairing-closed",
+            Refusal::PairingProof => "pairing-proof",
+            Refusal::OtherKey => "device-other-key",
+            Refusal::Full => "devices-full",
+        }
+    }
+
+    pub fn from_code(b: &[u8]) -> Option<Refusal> {
+        Refusal::ALL.into_iter().find(|r| r.code().as_bytes() == b)
+    }
+
+    /// The status message the relay ends the device's call with.
+    pub fn status(self) -> String {
+        format!("{REFUSED}: {}", self.code())
+    }
+}
 
 /// The largest link message: a wire frame at its cap, sealed, with room
 /// to spare.  The relay ends a session that sends a larger one.
@@ -140,6 +187,15 @@ mod tests {
         assert_eq!(StudioMsg::decode(&[1, 2, 3]), None, "a short challenge");
         assert_eq!(StudioMsg::decode(&[3, 0]), None);
         assert_eq!(StudioMsg::decode(&[9]), None);
+    }
+
+    #[test]
+    fn refusal_codes_round_trip_and_others_are_not_taken() {
+        for r in Refusal::ALL {
+            assert_eq!(Refusal::from_code(r.code().as_bytes()), Some(r));
+        }
+        assert_eq!(Refusal::from_code(b"anything else"), None);
+        assert_eq!(Refusal::OtherKey.status(), "studio refused: device-other-key");
     }
 
     #[test]

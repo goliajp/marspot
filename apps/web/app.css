@@ -28,7 +28,6 @@ h1 { font-size: 1rem; margin: 0; }
 #pair { padding: 1rem; max-width: 48rem; }
 #pair-form { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; }
 #pairing { flex: 1; min-width: 20rem; font: inherit; padding: 0.3rem 0.5rem; }
-#device-line { white-space: pre-wrap; word-break: break-all; background: var(--panel); padding: 0.5rem; }
 main { flex: 1; display: flex; min-height: 0; }
 main[hidden] { display: none; }
 #tree { width: 18rem; overflow-y: auto; border-right: 1px solid var(--line); background: var(--panel); padding: 0.5rem; }

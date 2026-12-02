@@ -38,6 +38,11 @@ pub trait Sink: Send {
     fn pong(&mut self, payload: &[u8]) -> io::Result<()>;
     /// Say goodbye and end both directions.
     fn close(&mut self);
+    /// End a handshake the studio refused, saying why where the carrier
+    /// has a way to; a direct WebSocket only closes.
+    fn refuse(&mut self, _why: marspot_remote_proto::relay::Refusal) {
+        self.close();
+    }
 }
 
 pub const CONTROL: usize = 0;

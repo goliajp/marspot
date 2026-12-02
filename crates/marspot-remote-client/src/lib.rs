@@ -29,7 +29,7 @@ pub enum Error {
     BadRecord = 8,
     StreamInUse = 9,
     Exhausted = 10,
-    Ended = 11,
+    // 11 was a stream that had ended, which the record counters already refuse
     /// A step out of order (a message before the handshake, say).
     State = 12,
     Internal = 13,

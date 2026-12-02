@@ -55,6 +55,33 @@ test("while the window is back, new messages wait and held ones still update", (
   expect(c.older).toBe(true);
 });
 
+test("a change to a message before the window leaves no gap; paging back reads it again", () => {
+  const c = new Conversation("s");
+  c.apply(convo("snapshot", range(1000, 10), { older: true }));
+  c.apply(convo("delta", [msg(400, "changed"), msg(1010)]));
+  expect(seqs(c)).toEqual([1000, 1010, 11]);
+  expect(c.oldest()).toBe("1000");
+  c.apply(convo("page", [msg(399), msg(400, "changed")].concat(range(401, 599)), { older: true }));
+  expect(c.msgs.find((m) => m.seq === "400")?.text).toBe("changed");
+  expect(c.oldest()).toBe("399");
+});
+
+test("the clock does not gather the two clocks' rounding from call to call", () => {
+  let [p, w] = [0.4, 1_000_000];
+  const now = sleepCountingClock(
+    () => p,
+    () => w,
+  );
+  // performance.now() has fractions, Date.now() whole milliseconds: each
+  // step the wall clock looks 0.6 ms ahead and then 0.4 ms behind
+  for (let i = 1; i <= 1000; i++) {
+    p = 0.4 + i;
+    w = 1_000_000 + i + (i % 2 ? 1 : 0);
+    now();
+  }
+  expect(now() - p).toBeLessThanOrEqual(1);
+});
+
 test("the clock counts the time the wall clock ran ahead, never goes back", () => {
   let [p, w] = [0, 1_000_000];
   const now = sleepCountingClock(

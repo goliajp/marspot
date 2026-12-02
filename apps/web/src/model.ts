@@ -76,12 +76,16 @@ export class Conversation {
 
   constructor(readonly session: string) {}
 
+  // a change to a message before the window is not held: held alone it
+  // would leave a gap before the window that paging back reads past; the
+  // page that reaches it reads the changed message again
   private merge(incoming: Message[], back: boolean): void {
     const at = new Map(this.msgs.map((m, i) => [m.seq, i]));
-    const last = this.msgs[this.msgs.length - 1];
+    const [first, last] = [this.msgs[0], this.msgs[this.msgs.length - 1]];
     for (const m of incoming) {
       const i = at.get(m.seq);
       if (i !== undefined) this.msgs[i] = m;
+      else if (!back && this.older && first && bySeq(m, first) < 0) continue;
       else if (!this.newer || !last || bySeq(m, last) < 0) this.msgs.push(m);
     }
     this.msgs.sort(bySeq);

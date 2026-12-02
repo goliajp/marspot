@@ -71,10 +71,10 @@ pub fn expand32(prk: &[u8; 32], label: &[u8], ctx: &[u8]) -> Secret {
     s
 }
 
-/// The handshake secret: HKDF-Extract with an all-zero salt (no pairing
-/// key), then Expand under "handshake".
-pub fn handshake_secret(dh: &[u8]) -> Secret {
-    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, &[0u8; 32]).extract(dh);
+/// The handshake secret: HKDF-Extract salted with the pairing key (all
+/// zeroes when not pairing), then Expand under "handshake".
+pub fn handshake_secret(dh: &[u8], salt: &[u8; 32]) -> Secret {
+    let prk = hkdf::Salt::new(hkdf::HKDF_SHA256, salt).extract(dh);
     let mut s = Secret([0u8; 32]);
     fill(&prk, &info(b"handshake", &[]), &mut s.0);
     s

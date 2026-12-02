@@ -50,7 +50,7 @@ impl Session {
     /// The opener for the studio's stream `id`; the caller makes at
     /// most one per id for the session's life (`streams::OpenedIds`).
     pub fn opener(&self, id: u32) -> Opener {
-        Opener { chain: Chain::new(&self.r2i, id), last: None, since: None, ended: false }
+        Opener { chain: Chain::new(&self.r2i, id), last: None, since: None }
     }
 }
 
@@ -132,18 +132,16 @@ pub struct Opener {
     last: Option<u64>,
     /// When the current key opened its first record.
     since: Option<f64>,
-    ended: bool,
 }
 
 impl Opener {
     /// Authenticate and decrypt one record in place; its plaintext, which
     /// is empty for the end-of-stream record.  A refused record changes
     /// no state here, but the caller must treat the stream as ended:
-    /// records are never sent again, so nothing after it can open.
+    /// records are never sent again, so nothing after it can open.  The
+    /// end-of-stream record carries the highest counter, so anything
+    /// after it is refused as a replay.
     pub fn open<'a>(&mut self, now_ms: f64, record: &'a mut [u8]) -> Result<&'a [u8], Error> {
-        if self.ended {
-            return Err(Error::Ended);
-        }
         if record.len() < HEADER + TAG {
             return Err(Error::Malformed);
         }
@@ -159,9 +157,7 @@ impl Opener {
         let body = &mut record[HEADER..];
         let generation = counter >> GENERATION_SHIFT;
         let n = if counter == END_COUNTER {
-            let n = crate::prim::open(&self.chain.end, nonce, &aad, body);
-            self.ended = n.is_some();
-            n
+            crate::prim::open(&self.chain.end, nonce, &aad, body)
         } else if generation == self.chain.generation {
             crate::prim::open(&self.chain.aead, nonce, &aad, body)
         } else if generation == self.chain.generation + 1 {

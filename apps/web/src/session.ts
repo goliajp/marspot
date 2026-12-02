@@ -3,16 +3,11 @@
 
 import { Core, CONVO, PANES } from "./core.js";
 import type { Device } from "./device.js";
-import { sign } from "./device.js";
+import { hex, sign } from "./device.js";
 import type { Incoming } from "./model.js";
+import type { Studio } from "./pairing.js";
 import type { Link } from "./transport.js";
 import { open } from "./transport.js";
-
-export type Pairing = {
-  // the studio's Ed25519 identity key
-  identity: Uint8Array<ArrayBuffer>;
-  url: string;
-};
 
 // a page of conversation asks for this many messages
 const PAGE = 50;
@@ -38,14 +33,16 @@ export class Session {
     private readonly link: Link,
   ) {}
 
-  // connect and prove who both sides are; the studio sends nothing
-  // before the handshake is done
-  static async connect(core: Core, pairing: Pairing, dev: Device): Promise<Session> {
-    const link = await open(pairing.url);
+  // connect through the relay and prove who both sides are; the studio
+  // sends nothing before the handshake is done.  A pairing key proves this
+  // device may pair, so the studio records it
+  static async connect(core: Core, studio: Studio, dev: Device, pairKey: Uint8Array<ArrayBuffer> | null): Promise<Session> {
+    const link = await open(studio.relay, hex(studio.route));
     try {
       const eph = await ephemeral();
       const nonce = crypto.getRandomValues(new Uint8Array(32));
-      link.send(core.start(pairing.identity, eph.publicKey, nonce, dev.id));
+      const proof = pairKey ? { key: pairKey, devicePublic: dev.publicKey } : null;
+      link.send(core.start(studio.identity, eph.publicKey, nonce, dev.id, proof));
       const msg2 = await link.next();
       const challenge = core.hello(await eph.dh(msg2), msg2);
       link.send(core.finish(await sign(dev, challenge)));

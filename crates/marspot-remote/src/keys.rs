@@ -13,7 +13,8 @@
 //! effect at the device's next connection, its launches (`launches`)
 //! included: a launch counts only while its device id is in the table
 //! with the key the launch was made under.  A pairing appends a line
-//! (`enroll`) and drops any launches left under that id.
+//! (`enroll`), or keeps the line of a device that pairs again with the
+//! key it is recorded with, and drops any launches left under that id.
 
 use std::fs;
 use std::io::{self, Write};
@@ -98,6 +99,11 @@ impl Table {
         Table(text.lines().filter_map(device).take(MAX_DEVICES).collect(), crate::launches::read(dir))
     }
 
+    /// No devices and no launches.
+    pub fn empty() -> Table {
+        Table(Vec::new(), Vec::new())
+    }
+
     pub fn name(&self, id: &[u8]) -> Option<&str> {
         self.0.iter().find(|(d, _, _)| d == id).map(|(_, _, n)| n.as_str())
     }
@@ -126,12 +132,48 @@ impl Devices for Table {
     }
 }
 
-/// Record a device that paired.  A device id already in the table is
-/// refused, never replaced, and so is a table that is full.
-pub fn enroll(dir: &Path, id: &[u8], key: &DeviceKey, name: &str) -> io::Result<()> {
+/// What a pairing did to the table.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Enrolled {
+    /// The device is new: its line was added.
+    New,
+    /// The device paired again with the key it is recorded with (a
+    /// pairing it never saw finish): its line is kept as it is.
+    Again,
+}
+
+/// A pairing the table refuses, carried in the `io::Error`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum NotEnrolled {
+    /// The id is recorded with another key; a line is never replaced.
+    OtherKey,
+    Full,
+}
+
+impl std::fmt::Display for NotEnrolled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            NotEnrolled::OtherKey => "the device is recorded with another key",
+            NotEnrolled::Full => "the device table is full",
+        })
+    }
+}
+
+impl std::error::Error for NotEnrolled {}
+
+/// Record a device that paired.  Either way the id is left with no
+/// launches: the pairing's own launch is kept after this.
+pub fn enroll(dir: &Path, id: &[u8], key: &DeviceKey, name: &str) -> io::Result<Enrolled> {
     let t = Table::read(dir);
-    if t.device(id).is_some() || t.0.len() >= MAX_DEVICES {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "the device is recorded already, or the table is full"));
+    let refused = |why: NotEnrolled| Err(io::Error::new(io::ErrorKind::AlreadyExists, why));
+    match t.device(id) {
+        Some(k) if k.public_key != key.public_key => return refused(NotEnrolled::OtherKey),
+        Some(_) => {
+            crate::launches::forget_device(dir, id)?;
+            return Ok(Enrolled::Again);
+        }
+        None if t.0.len() >= MAX_DEVICES => return refused(NotEnrolled::Full),
+        None => {}
     }
     let form = match key.form {
         ProofForm::Signature => "sig".to_string(),
@@ -140,7 +182,8 @@ pub fn enroll(dir: &Path, id: &[u8], key: &DeviceKey, name: &str) -> io::Result<
     let name: String = name.chars().filter(|c| !c.is_control()).collect();
     crate::launches::forget_device(dir, id)?;
     let mut f = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(dir.join("devices.tsv"))?;
-    writeln!(f, "{}\t{}\t{form}\t{name}", hex(id), hex(&key.public_key))
+    writeln!(f, "{}\t{}\t{form}\t{name}", hex(id), hex(&key.public_key))?;
+    Ok(Enrolled::New)
 }
 
 #[cfg(test)]
@@ -180,6 +223,27 @@ mod tests {
         fs::write(d.join("devices.tsv"), "").unwrap();
         enroll(&d, &[7], &key(4), "again").unwrap();
         assert!(Table::read(&d).launch(&[3; 16]).is_none(), "a pairing starts the id with no launches");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_device_pairs_again_with_its_own_key_and_never_with_another() {
+        use grpcx_crypto::e2e::{LaunchRecord, Secret32};
+        let d = std::env::temp_dir().join(format!("marspot-remote-repair-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        private_dir(&d).unwrap();
+        let key = |b: u8| DeviceKey { public_key: [b; 65], form: ProofForm::Signature };
+        assert_eq!(enroll(&d, &[7], &key(4), "phone").unwrap(), Enrolled::New);
+        let table = fs::read_to_string(d.join("devices.tsv")).unwrap();
+        let rec = LaunchRecord { device_id: vec![7], resume_id: [3; 16], key: Secret32::from_bytes([5; 32]) };
+        crate::launches::keep(&d, &rec, &[4; 65], MAX_DEVICES).unwrap();
+        assert_eq!(enroll(&d, &[7], &key(4), "again").unwrap(), Enrolled::Again);
+        assert_eq!(fs::read_to_string(d.join("devices.tsv")).unwrap(), table, "the line is kept, name and all");
+        assert!(Table::read(&d).launch(&[3; 16]).is_none(), "pairing again starts the id with no launches");
+        let e = enroll(&d, &[7], &key(9), "other").unwrap_err();
+        assert_eq!(e.get_ref().and_then(|r| r.downcast_ref::<NotEnrolled>()), Some(&NotEnrolled::OtherKey));
+        assert_eq!(fs::read_to_string(d.join("devices.tsv")).unwrap(), table, "another key changes nothing");
+        assert_eq!(Table::read(&d).device(&[7]).unwrap().public_key, [4; 65]);
         let _ = fs::remove_dir_all(&d);
     }
 
