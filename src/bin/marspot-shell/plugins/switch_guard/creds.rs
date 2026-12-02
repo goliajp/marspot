@@ -22,6 +22,10 @@ struct Cred {
     modified: Option<SystemTime>,
     identity: Option<u64>,
     login_at: Option<i64>,
+    /// A hash of the whole text, to tell a write that changed it.
+    content: Option<u64>,
+    /// When the text last changed after the first reading.
+    written: Option<i64>,
 }
 
 /// The credential files read so far.
@@ -45,6 +49,12 @@ fn identity_of(text: &str) -> Option<u64> {
     Some(h.finish())
 }
 
+fn hash(text: &str) -> u64 {
+    let mut h = DefaultHasher::new();
+    text.hash(&mut h);
+    h.finish()
+}
+
 fn unix(t: SystemTime) -> i64 {
     t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
 }
@@ -62,15 +72,21 @@ impl CredFiles {
             return recent(prev.as_ref());
         }
         let next = match modified {
-            None => Cred { modified: None, identity: None, login_at: prev.and_then(|p| p.login_at) },
+            None => Cred { modified: None, identity: None, login_at: prev.and_then(|p| p.login_at), content: None, written: prev.and_then(|p| p.written) },
             Some(m) => {
-                let Some(identity) = std::fs::read_to_string(path).ok().and_then(|t| identity_of(&t)) else { return recent(prev.as_ref()) };
+                let text = std::fs::read_to_string(path).ok();
+                let Some((identity, content)) = text.and_then(|t| Some((identity_of(&t)?, hash(&t)))) else { return recent(prev.as_ref()) };
                 let login_at = match prev {
                     None => None,
                     Some(p) if p.modified.is_none() || p.identity != Some(identity) => Some(unix(m)),
                     Some(p) => p.login_at,
                 };
-                Cred { modified, identity: Some(identity), login_at }
+                let written = match prev {
+                    None => None,
+                    Some(p) if p.content != Some(content) => Some(unix(m)),
+                    Some(p) => p.written,
+                };
+                Cred { modified, identity: Some(identity), login_at, content: Some(content), written }
             }
         };
         if self.by_path.len() >= CAP && prev.is_none() {
@@ -78,6 +94,13 @@ impl CredFiles {
         }
         self.by_path.insert(path.to_path_buf(), next);
         recent(Some(&next))
+    }
+
+    /// When `path`'s text last changed, as `login_at` last read it: a
+    /// token refresh as well as a login, so this is a login only for a
+    /// pane already seen in one.
+    pub(crate) fn written_at(&self, path: &Path) -> Option<i64> {
+        self.by_path.get(path).and_then(|c| c.written)
     }
 }
 
@@ -106,8 +129,12 @@ mod tests {
         let mut c = CredFiles::default();
         write(&path, r#"{"access_token":"a1","refresh_token":"r-one","expiry_date":1}"#, t - 30);
         assert_eq!(c.login_at(&path, t), None, "a file already there when first read");
+        assert_eq!(c.written_at(&path), None);
         write(&path, r#"{"access_token":"a2","refresh_token":"r-one","expiry_date":2}"#, t - 10);
         assert_eq!(c.login_at(&path, t), None, "a refresh rewrites the file for the same account");
+        assert_eq!(c.written_at(&path), Some(t - 10), "but its text changed");
+        write(&path, r#"{"access_token":"a2","refresh_token":"r-one","expiry_date":2}"#, t - 8);
+        assert_eq!((c.login_at(&path, t), c.written_at(&path)), (None, Some(t - 10)), "touched, same text");
         write(&path, r#"{"access_token":"a3","refresh_token":"r-two","expiry_date":3}"#, t - 5);
         assert_eq!(c.login_at(&path, t), Some(t - 5), "another account");
         assert_eq!(c.login_at(&path, t + AFTER_LOGIN_S - 6), Some(t - 5));

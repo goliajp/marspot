@@ -52,8 +52,9 @@ impl GeminiPlugin {
         if let Some(at) = refused_at {
             self.guard.refused(host, sid, at);
         }
-        let creds = config_dir(root).join("oauth_creds.json");
-        let seen = login::seen_now("gemini", s, &mut self.guard.creds, &[creds], unix_now());
+        let files = [config_dir(root).join("oauth_creds.json")];
+        let seen = login::seen_now("gemini", s, &mut self.guard.creds, &files, unix_now());
+        self.guard.creds_written(sid, &files);
         self.guard.login(host, sid, profile, seen);
     }
 
