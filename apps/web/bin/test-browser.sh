@@ -87,9 +87,6 @@ ok "built (browser: $CHROME)"
 # QUIC only for an origin it is told speaks QUIC; nothing in the page changes
 SPKI="$(openssl x509 -in "$SB/cert.pem" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | base64)"
 RELAY_PORT="$(node -e 'const s = require("net").createServer().listen(0, "127.0.0.1", () => { console.log(s.address().port); s.close(); })')"
-"$TARGET/debug/marspot-relay" --wt "127.0.0.1:$RELAY_PORT" --ws "127.0.0.1:$RELAY_PORT" --cert "$SB/cert.pem" --key "$SB/key.pem" \
-  --capture "$SB/capture.bin" >"$SB/relay.log" 2>&1 < /dev/null &
-PIDS+=($!)
 
 "$TARGET/debug/examples/fixture_shell" "$SB/control.sock" "$FIXTURE" 15 150 4 >"$SB/fixture.log" 2>&1 &
 PIDS+=($!)
@@ -99,6 +96,10 @@ for (( i = 0; i < 100; i++ )); do [[ -s "$SB/serve.port" && -S "$SB/control.sock
 PORT="$(tr -d '\n' < "$SB/serve.port")"
 [[ -n "$PORT" ]] || fail "the static server did not start"
 [[ -S "$SB/control.sock" ]] || fail "the stand-in shell did not start"
+# the relay takes a browser call only from the page it is told of
+"$TARGET/debug/marspot-relay" --wt "127.0.0.1:$RELAY_PORT" --ws "127.0.0.1:$RELAY_PORT" --cert "$SB/cert.pem" --key "$SB/key.pem" \
+  --origin "http://127.0.0.1:$PORT" --capture "$SB/capture.bin" >"$SB/relay.log" 2>&1 < /dev/null &
+PIDS+=($!)
 
 mkdir -m 0700 "$SB/remote"
 REMOTE=("$TARGET/debug/marspot-remote" --dir "$SB/remote" --control "$SB/control.sock" --relay "127.0.0.1:$RELAY_PORT")
