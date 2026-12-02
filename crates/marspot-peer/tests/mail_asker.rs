@@ -128,7 +128,7 @@ fn a_send_while_the_message_process_is_down_waits_for_it() {
     f.mail.wait().unwrap();
     let out = hook(&f, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "later then")).unwrap();
     let why = out.str_at("permissionDecisionReason").unwrap();
-    assert!(why.starts_with("Delivered by marspot as message ") && why.contains("restarting its message process") && why.ends_with("Do not send it again"), "{why}");
+    assert!(why.starts_with("Handed to marspot as message ") && why.contains("restarting its message process") && !why.contains("Do not send it again"), "{why}");
     assert!(f.dir.join("mail/outbox.jsonl").exists());
     f.restart_mail();
     let got = next(&b_rx);
@@ -187,7 +187,7 @@ fn a_hung_message_process_holds_no_send_hook_past_its_bound() {
     let (out, took) = hook_at(&f, &hung, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "anyone?"));
     assert!(took < bound, "PreToolUse took {took:?}");
     let why = out.unwrap().str_at("permissionDecisionReason").unwrap().to_string();
-    assert!(why.starts_with("Delivered by marspot as message ") && why.ends_with("Do not send it again"), "{why}");
+    assert!(why.starts_with("Handed to marspot as message ") && why.contains("not yet confirmed"), "{why}");
     for (event, tool) in [("PostToolUse", "SendMessage"), ("PostToolUse", "ListAgents")] {
         let (_, took) = hook_at(&f, &hung, &a, event, tool, "c1", send_input("answerer", "anyone?"));
         assert!(took < bound, "{event} {tool} took {took:?}");
@@ -196,4 +196,104 @@ fn a_hung_message_process_holds_no_send_hook_past_its_bound() {
     assert!(eventually(|| outbox(2)), "the turn report and the message wait for the process");
     let text = std::fs::read_to_string(hung.join("outbox.jsonl")).unwrap();
     assert!(text.contains(r#""op":"submit""#) && text.contains("anyone?"), "{text}");
+}
+
+/// A stand-in message process in `dir`: each request line arrives on
+/// the receiver; a submit is refused after `delay`, anything else is
+/// answered `ok` at once.
+fn refusing(dir: &Path, delay: Duration) -> std::sync::mpsc::Receiver<String> {
+    use std::io::{BufRead, BufReader, Write};
+    std::fs::create_dir_all(dir).unwrap();
+    let l = UnixListener::bind(dir.join("ctl.sock")).unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for c in l.incoming().flatten() {
+            let tx = tx.clone();
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                let _ = BufReader::new(&c).read_line(&mut line);
+                let answer: &[u8] = if line.contains(r#""op":"submit""#) {
+                    std::thread::sleep(delay);
+                    b"{\"ok\":false,\"error\":\"too many open messages (4096)\"}\n"
+                } else {
+                    b"{\"ok\":true,\"ids\":[]}\n"
+                };
+                let _ = (&c).write_all(answer);
+                let _ = tx.send(line);
+            });
+        }
+    });
+    rx
+}
+
+fn refused_receipt(rx: &std::sync::mpsc::Receiver<String>, id: &str) -> Value {
+    let r = next(rx);
+    assert_eq!((r.str_at("action"), r.str_at("status"), r.str_at("status_detail")), (Some("peer_message_status"), Some("expired"), Some("refused")), "{r:?}");
+    assert!(r.str_at("orig_msg_id").unwrap().starts_with(id), "{r:?}");
+    r
+}
+
+/// The record refuses the message only after the hook has answered:
+/// the model was told it is not confirmed, never that it was delivered,
+/// and the refusal reaches the sending session with its reason.
+#[test]
+fn a_refusal_after_the_hook_answered_comes_back_to_the_sender() {
+    let mut f = Fixture::new(10_000);
+    let (a, a_rx) = session(&mut f, "a1");
+    let (b, _b_rx) = session(&mut f, "b1");
+    table(&f, &[("asker", 11, &a), ("answerer", 22, &b)]);
+    let slow = f.dir.join("slow");
+    let _seen = refusing(&slow, Duration::from_millis(300));
+    let (out, took) = hook_at(&f, &slow, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "too late?"));
+    assert!(took < Duration::from_millis(400), "{took:?}");
+    let why = out.unwrap().str_at("permissionDecisionReason").unwrap().to_string();
+    assert!(why.starts_with("Handed to marspot as message ") && !why.contains("Do not send it again"), "{why}");
+    let id = &why["Handed to marspot as message ".len()..][..8];
+    let r = refused_receipt(&a_rx, id);
+    let reason = r.str_at("reason").unwrap();
+    assert!(reason.contains(&format!("message {id} was not delivered")) && reason.contains("too many open messages (4096)"), "{reason}");
+}
+
+/// A message left in the outbox that the next process refuses: its
+/// sender is told, from the record of the pane it was meant for.
+#[test]
+fn a_refusal_read_from_the_outbox_comes_back_to_the_sender() {
+    let mut f = Fixture::new(10_000);
+    let (a, a_rx) = session(&mut f, "a1");
+    // nobody listens at the answerer's inbox, so what it is sent stays open
+    let b = Session { pid: f.agent().pid, socket: f.dir.join("b1.sock") };
+    f.record(b.pid, &b.socket);
+    table(&f, &[("asker", 11, &a), ("answerer", 22, &b)]);
+    let to = format!("uds:{}", panes::address_for(&f.dir, OWNER, 22).display());
+    for n in 0..256 {
+        f.ask(&format!(r#"{{"op":"submit","from":"uds:/tmp/filler.sock","to":"{to}","body":"filler {n}"}}"#));
+    }
+    f.mail.kill().unwrap();
+    f.mail.wait().unwrap();
+    let out = hook(&f, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "one too many")).unwrap();
+    let why = out.str_at("permissionDecisionReason").unwrap().to_string();
+    assert!(why.starts_with("Handed to marspot as message "), "{why}");
+    let id = &why["Handed to marspot as message ".len()..][..8];
+    f.restart_mail();
+    let r = refused_receipt(&a_rx, id);
+    assert!(r.str_at("reason").unwrap().contains("256 messages not yet dealt with"), "{r:?}");
+    assert_eq!(r.str_at("from"), Some(to.as_str()));
+}
+
+/// Claude Code probes its matchers with an empty tool call id: the turn
+/// is reported all the same, without announcing a send.
+#[test]
+fn an_empty_tool_call_id_does_not_sink_the_turn_report() {
+    let mut f = Fixture::new(10_000);
+    let (a, _a_rx) = session(&mut f, "a1");
+    let (b, _b_rx) = session(&mut f, "b1");
+    table(&f, &[("asker", 11, &a), ("answerer", 22, &b)]);
+    let stand_in = f.dir.join("stand-in");
+    let seen = refusing(&stand_in, Duration::ZERO);
+    hook_at(&f, &stand_in, &a, "PreToolUse", "SendMessage", "", send_input("answerer", "probe"));
+    let turn = std::iter::from_fn(|| seen.recv_timeout(Duration::from_secs(5)).ok()).find(|l| l.contains(r#""op":"turn""#)).expect("a turn report");
+    assert!(!turn.contains("\"sending\""), "{turn}");
+    assert!(marspot_peer::mail::control::parse(turn.trim_end()).is_ok(), "{turn}");
+    let (after, _) = hook_at(&f, &stand_in, &a, "PostToolUse", "SendMessage", "", send_input("answerer", "probe"));
+    assert!(after.is_none());
 }

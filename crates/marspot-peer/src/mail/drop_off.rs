@@ -35,6 +35,20 @@ pub fn answered(answer: Option<Value>) -> Result<Dropped, String> {
     }
 }
 
+/// The receipt that tells the sender of message `id`, meant for the pane
+/// at `to` (`uds:` form), that the record refused it and why.
+pub fn refused(to: &str, id: &str, why: &str) -> String {
+    let short = id.get(..8).unwrap_or(id);
+    let reason = format!("message {short} was not delivered: marspot's record of that pane refused it ({why}). Send it again later");
+    crate::frame::receipt_line(crate::frame::Receipt::Refused, to, Some(id), &reason)
+}
+
+/// Why an answer to a submit refuses it, if it does.
+pub fn refusal(answer: &str) -> Option<String> {
+    let v = crate::json::parse(answer.trim_end()).ok()?;
+    answered(Some(v)).err()
+}
+
 /// The message process's directory for the pane at `address`, and the
 /// submit request that puts message frame `line` into its record.
 pub fn request(address: &str, line: &str) -> Result<(std::path::PathBuf, String), String> {

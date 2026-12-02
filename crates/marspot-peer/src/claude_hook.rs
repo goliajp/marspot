@@ -65,7 +65,7 @@ pub fn answer(input: &str) -> Option<String> {
             // Claude Code's own result says only that the message reached
             // an inbox; where it stands is the record's to say
             let to = v.get("tool_input")?.str_at("to")?;
-            let call = v.str_at("tool_use_id")?;
+            let call = tool_call(&v)?;
             let text = crate::asker::after_send_to(me(&v, &entries)?.pid, to, &panes, call, deadline)?;
             obj([("hookEventName", Value::from("PostToolUse")), ("additionalContext", Value::from(text))])
         }
@@ -97,8 +97,14 @@ fn report_turn(v: &Value, entries: &[Entry], end: bool, deadline: Instant) {
         text: v.str_at("last_assistant_message").filter(|_| end),
         mode,
     };
-    let sending = v.str_at("tool_use_id").filter(|_| !end);
-    crate::hook_report::turn_by(&t, sending, deadline);
+    crate::hook_report::turn_by(&t, tool_call(v).filter(|_| !end), deadline);
+}
+
+/// The tool call an event is about; Claude Code probes its hook
+/// matchers with an empty one, which the record would refuse as a name
+/// and with it the whole report.
+fn tool_call(v: &Value) -> Option<&str> {
+    v.str_at("tool_use_id").filter(|c| !c.is_empty())
 }
 
 fn before_send(input: &Value, panes: &[Pane], sender: Option<&Sender>, deadline: Instant) -> Option<Value> {

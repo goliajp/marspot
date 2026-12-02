@@ -88,6 +88,12 @@ pub enum Handed {
 /// `req` to the message process in `dir`: its answer when it came by
 /// `deadline`, otherwise the rest left to a child.
 pub fn hand(dir: &Path, req: &str, deadline: Instant) -> Handed {
+    hand_then(dir, req, deadline, |_| {})
+}
+
+/// [`hand`]; `refused` gets the reason when the answer the child waited
+/// for refuses the request, since nobody else hears of it then.
+pub fn hand_then(dir: &Path, req: &str, deadline: Instant, refused: impl FnOnce(&str)) -> Handed {
     let start = Instant::now();
     let leave = || report::leave(dir, req).map_or_else(Handed::Lost, |()| Handed::Later);
     let Ok(stream) = marspot_term::uds_path::connect(run::ctl_path(dir)) else {
@@ -106,9 +112,18 @@ pub fn hand(dir: &Path, req: &str, deadline: Instant) -> Handed {
     match unsafe { marspot_sys::fork() } {
         0 => {
             detach_stdio();
-            if !matches!(call.run(start + report::WAIT), Step::Answer(_)) && report::leave(dir, req).is_ok() {
-                // a process that is up but was slow reads it now
-                let _ = report::ask(dir, r#"{"op":"outbox"}"#);
+            match call.run(start + report::WAIT) {
+                Step::Answer(v) => {
+                    if v.get("ok").and_then(Value::bool) == Some(false) {
+                        refused(v.str_at("error").unwrap_or("refused"));
+                    }
+                }
+                Step::Broken | Step::Late => {
+                    if report::leave(dir, req).is_ok() {
+                        // a process that is up but was slow reads it now
+                        let _ = report::ask(dir, r#"{"op":"outbox"}"#);
+                    }
+                }
             }
             // SAFETY: ends the child without running the parent's exit work
             unsafe { marspot_sys::_exit(0) }
