@@ -19,7 +19,7 @@ const ERRORS = [
   "",
   "malformed message",
   "no common protocol version",
-  "not the studio this page was paired with",
+  "not the Mac this page was paired with",
   "bad signature",
   "bad MAC",
   "message 2 did not open",

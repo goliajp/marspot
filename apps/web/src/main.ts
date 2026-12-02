@@ -9,7 +9,7 @@ import type { Incoming, Pane } from "./model.js";
 import { Conversation, Panes } from "./model.js";
 import type { Studio } from "./pairing.js";
 import { parsePairing, relayOrigin, relayProblem } from "./pairing.js";
-import { pairingFailed } from "./refusal.js";
+import { pairingFailed, readable } from "./refusal.js";
 import { Session } from "./session.js";
 import { loadStudio, saveStudio } from "./stored.js";
 import { renderTree } from "./tree.js";
@@ -69,7 +69,7 @@ class App {
     this.drop();
     shown(false);
     status(pairKey ? "Pairing…" : "Connecting…", "connecting");
-    const failed = (e: Error) => status(pairKey ? pairingFailed(e.message, loadStudio() !== null) : `Could not connect: ${e.message}`, "disconnected");
+    const failed = (e: Error) => status(pairKey ? pairingFailed(e.message, loadStudio() !== null) : `Could not connect: ${readable(e.message)}`, "disconnected");
     let s: Session;
     try {
       s = await Session.connect(this.core, studio, this.dev, pairKey);
@@ -99,7 +99,7 @@ class App {
       if (this.session !== s) return;
       this.drop();
       shown(false);
-      if (accepted) status(`Disconnected: ${e.message}. Connect again to continue.`, "disconnected");
+      if (accepted) status(`Disconnected: ${readable(e.message)}. Connect again to continue.`, "disconnected");
       else failed(e);
     });
   }
@@ -126,7 +126,7 @@ class App {
       this.convo.apply(m);
       this.drawConvo();
     } else if (m.t === "refused") {
-      el("notice").textContent = `The studio said: ${m.text}`;
+      el("notice").textContent = `Your Mac said: ${m.text}`;
     }
   }
 
@@ -184,10 +184,10 @@ async function boot(): Promise<void> {
     button.disabled = true;
     app
       .connect(target.studio, target.pairKey)
-      .catch((e: Error) => status(`Could not connect: ${e.message}`, "disconnected"))
+      .catch((e: Error) => status(`Could not connect: ${readable(e.message)}`, "disconnected"))
       .finally(() => (button.disabled = false));
   });
-  status(loadStudio() ? "Not connected · paired with a studio: Connect reaches it again" : "Not connected", "unpaired");
+  status(loadStudio() ? "Not connected · paired with your Mac: Connect reaches it again" : "Not connected", "unpaired");
 }
 
 // what Connect reaches: the studio a pairing string names, always paired
@@ -197,13 +197,13 @@ async function boot(): Promise<void> {
 function chosen(text: string): { studio: Studio; pairKey: Uint8Array<ArrayBuffer> | null } | string {
   if (text.trim() === "") {
     const kept = loadStudio();
-    return kept ? { studio: kept, pairKey: null } : "Paste the pairing string from the studio";
+    return kept ? { studio: kept, pairKey: null } : "Paste the pairing string from your Mac";
   }
   const p = parsePairing(text);
   if (!p) return "That is not a pairing string";
   if (p.expires * 1000 < Date.now()) {
-    const kept = loadStudio() ? ", or leave the field empty to reach the paired studio" : "";
-    return `This pairing string has expired: make a new one on the studio${kept}`;
+    const kept = loadStudio() ? ", or leave the field empty to reach the paired Mac" : "";
+    return `This pairing string has expired: make a new one on your Mac${kept}`;
   }
   return { studio: { relay: p.relay, route: p.route, identity: p.identity }, pairKey: p.key };
 }

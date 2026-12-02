@@ -58,7 +58,7 @@ fn a_device_whose_studio_does_not_join_in_time_is_refused() {
     let link = studio(&r);
     let call = device(&r, &rp::hex(&link.route()));
     let s = end_of(&call);
-    assert_eq!((s.code, s.message.as_str()), (StatusCode::Unavailable, "the studio did not answer"));
+    assert_eq!((s.code, s.message.as_str()), (StatusCode::Unavailable, "your Mac did not answer"));
     assert_eq!(r.hub.pending(), 0);
 }
 
@@ -71,7 +71,7 @@ fn a_studio_that_leaves_ends_the_devices_waiting_for_it_at_once() {
     let t0 = Instant::now();
     drop(link);
     let s = end_of(&call);
-    assert_eq!((s.code, s.message.as_str()), (StatusCode::Unavailable, "the studio left"));
+    assert_eq!((s.code, s.message.as_str()), (StatusCode::Unavailable, "your Mac left"));
     assert!(t0.elapsed() < Limits::default().join_within, "ended before the join time ran out");
     assert_eq!(r.hub.pending(), 0);
 }

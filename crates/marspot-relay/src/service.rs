@@ -110,7 +110,7 @@ async fn studio(hub: &Hub, md: &Metadata, src: Source, tx: StreamTx, rx: StreamR
         return Err(status(StatusCode::PermissionDenied, "the route is not proved"));
     }
     let _share = hub.gate.route(src).map_err(|r| refused(hub, r))?;
-    let reg = hub.register(route).ok_or_else(|| status(StatusCode::ResourceExhausted, "the relay holds as many studios as it may"))?;
+    let reg = hub.register(route).ok_or_else(|| status(StatusCode::ResourceExhausted, "the relay holds as many Macs as it may"))?;
     let served = serve_studio(&tx, &rx, &reg).await;
     hub.unregister(route, reg.generation);
     served
@@ -210,18 +210,18 @@ async fn wait_for_join(w: &Waiting<'_>, rx: &StreamRx) -> Result<Option<Vec<u8>>
     let s = w.s;
     let got = grpcx_rt::timeout(left(), race(s.joined.notified(), race(s.end_device.notified(), rx.recv()))).await;
     let first = match got {
-        Err(_) => return Err(refused("the studio did not answer")),
+        Err(_) => return Err(refused("your Mac did not answer")),
         Ok(Either::Left(())) => return Ok(None),
-        Ok(Either::Right(Either::Left(()))) => return Err(refused("the studio left")),
+        Ok(Either::Right(Either::Left(()))) => return Err(refused("your Mac left")),
         Ok(Either::Right(Either::Right(Ok(Some(m))))) => m,
         Ok(Either::Right(Either::Right(_))) => {
             return Err(status(StatusCode::Cancelled, "the device left"));
         }
     };
     match grpcx_rt::timeout(left(), race(s.joined.notified(), race(s.end_device.notified(), rx.closed()))).await {
-        Err(_) => Err(refused("the studio did not answer")),
+        Err(_) => Err(refused("your Mac did not answer")),
         Ok(Either::Left(())) => Ok(Some(first)),
-        Ok(Either::Right(Either::Left(()))) => Err(refused("the studio left")),
+        Ok(Either::Right(Either::Left(()))) => Err(refused("your Mac left")),
         Ok(Either::Right(Either::Right(()))) => Err(status(StatusCode::Cancelled, "the device left")),
     }
 }

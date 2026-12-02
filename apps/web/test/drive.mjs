@@ -220,7 +220,10 @@ if (process.env.REPAIR_DIR) {
       return s === "disconnected";
     });
     if (!(await js(`!document.getElementById("pair").hidden`))) fail("the pairing form is not offered after a refused pairing");
-    return said();
+    const text = await said();
+    // the page names the machine as a person knows it, never by its role
+    if (/studio/i.test(text)) fail(`a refusal names the studio: ${text}`);
+    return text;
   };
 
   writeFileSync(table, "");
@@ -237,7 +240,7 @@ if (process.env.REPAIR_DIR) {
   const id = line.split("\t")[0];
   writeFileSync(table, `${id}\t04${"ab".repeat(64)}\tsig\tother\n`);
   // the studio's own reason, carried by the relay, not the text for a studio that only closed
-  const reason = "knows this device by another key: remove this device on the studio";
+  const reason = "knows this device by another key: remove this device on your Mac";
   const spent = fresh();
   await submitPage(spent);
   let text = await refused("the studio to refuse a pairing under another key");
