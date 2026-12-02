@@ -260,6 +260,7 @@ def main():
         for title, a, b in (("TOTAL event -> present returned", "event", "present_end"),
                             ("TOTAL event -> a capture of the window shows it", "event", "on_screen"),
                             ("of which inside the core (read -> announced)", "core_read", "surface_sent"),
+                            ("of which the shell (inbox message -> present returned)", "shell_read", "present_end"),
                             ("of which the session (handled -> grid ready)", "core_handled", "grid_ready")):
             s = summary(us(a, b, rows))
             if s:

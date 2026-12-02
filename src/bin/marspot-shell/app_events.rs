@@ -64,10 +64,12 @@ impl MarspotApp for ShellApp {
 
     fn user_event(&mut self, ctx: &MarspotAppCtx) {
         // Drain both cores' inboxes — each reader thread calls
-        // `proxy.wake()` after a push, so at least one message is ready.
-        // Active and pending get separate routing: the active core
-        // drives what's on screen (resize swap, caret, healthcheck);
-        // the pending core only reports its probation progress.
+        // `proxy.wake()` after a push; wakes coalesce, so one pass takes
+        // every message queued so far (per-frame behaviour: the note
+        // above `drain_into` in core_conn.rs).  Active and pending get
+        // separate routing: the active core drives what's on screen
+        // (resize swap, caret, healthcheck); the pending core only
+        // reports its probation progress.
         let mut active_inbox = self.take_inbox();
         let owed = self.frame_owed();
         let knocked = self.knocked(&active_inbox);

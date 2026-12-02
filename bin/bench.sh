@@ -13,8 +13,8 @@
 #                          app and through L3, the key-to-frame latency
 #                          of one pane (a few minutes), AND the Phase 9
 #                          SSIM gate.  Use before merging to develop.
-#   bin/bench.sh --lanes=startup,bps   only those --full lanes, judged
-#                          alone (bin/_bench-lanes.sh); never re-locks.
+#   bin/bench.sh --lanes=startup,bps,latency   only those --full lanes,
+#                          judged alone (bin/_bench-lanes.sh); never re-locks.
 #   bin/bench.sh --ssim    add the Phase 9 SSIM gate (font rendering);
 #                          implied by --full.
 #   bin/bench.sh --update-baseline   rewrite the floors in
@@ -154,7 +154,7 @@ fi
 # under an uncontended lock, written out only while the process idles.
 # Its own target dir, so the shipped build next to it stays untouched.
 LAT_TARGET="$(_mars_target_dir)/latency-trace"
-if (( DO_BUILD )) && [[ $MODE == full ]]; then
+if (( DO_BUILD )) && bench_lane latency; then
   echo "==> building marspot-shell and marspot-core with latency-trace"
   _lat_t0=$(date +%s)
   ( cd "$ROOT" && CARGO_TARGET_DIR="$LAT_TARGET" cargo build --release --features latency-trace \
@@ -340,6 +340,9 @@ if bench_lane bps; then bench_bps; fi
 if bench_lane startup && [[ $MODE == lanes ]]; then
   bench_console_check
   bench_window_gauge startup measure-startup.sh STARTUP_OUT
+fi
+if bench_lane latency && [[ $MODE == lanes ]]; then
+  bench_key_latency
 fi
 if [[ $MODE == "full" ]]; then
   bench_key_latency

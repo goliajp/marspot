@@ -87,6 +87,9 @@ def relock_targets(baseline):
     kf = baseline.get("key_to_frame", {})
     yield kf, "p99_us_max", "key-to-frame p99", "max", 1.30
     yield kf, "p50_us_max", "key-to-frame p50", "max", 1.20
+    ip = baseline.get("inbox_to_present", {})
+    yield ip, "p99_us_max", "inbox-to-present p99", "max", 1.30
+    yield ip, "p50_us_max", "inbox-to-present p50", "max", 1.20
     m = baseline.get("multi_session_l3", {})
     if m:
         short = m.get("scenario", "").removeprefix("cat-")

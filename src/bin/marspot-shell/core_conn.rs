@@ -209,22 +209,52 @@ impl CoreConn {
 /// How long a core being retired has to answer its last ping.
 const RETIRE_PONG_WAIT: Duration = Duration::from_millis(250);
 
+// What happens to the core's messages on every frame.
+//
+// The reader thread decodes a frame, pushes its message into
+// `control_rx`'s channel (one mutex lock) and signals the run loop
+// source.  Signals coalesce: however many messages arrive before the
+// main thread runs, it gets one `user_event`, which drains everything
+// queued in arrival order into the reused `inbox` buffer (one lock per
+// message, one more to find the queue empty) and handles it all in
+// that pass.  A message pushed while the pass runs signals again and
+// is taken by the next pass, never lost.
+//
+// Per frame the core sends one `SurfaceReady` per window, put on the
+// window in the pass that drains it.  A pacing core draws that window
+// nothing new until the shell reports the surface shown, so at most
+// one `SurfaceReady` per window waits in the queue; the queue's length
+// is bounded by what the core sends between two passes, not by time.
+// The buffer is kept between passes so a pass allocates nothing; one
+// that a burst grew past `INBOX_KEEP` is dropped instead of kept.
+
+/// The largest inbox buffer a pass keeps for the next one.
+pub(super) const INBOX_KEEP: usize = 256;
+
+/// Append everything queued on `rx` to `buf`, oldest first.
+pub(super) fn drain_into(mut buf: Vec<ShellInbox>, rx: Option<&Receiver<ShellInbox>>) -> Vec<ShellInbox> {
+    if let Some(rx) = rx {
+        buf.extend(rx.try_iter());
+    }
+    buf
+}
+
+/// The emptied buffer to keep for the next pass, unless a burst grew it.
+pub(super) fn reusable(buf: Vec<ShellInbox>) -> Vec<ShellInbox> {
+    debug_assert!(buf.is_empty());
+    if buf.capacity() <= INBOX_KEEP { buf } else { Vec::new() }
+}
+
 impl ShellApp {
     /// What the active core has sent since the last wake, in the buffer
     /// every wake reuses.
     pub(super) fn take_inbox(&mut self) -> Vec<ShellInbox> {
-        let mut inbox = std::mem::take(&mut self.inbox);
-        if let Some(conn) = self.active.as_ref() {
-            inbox.extend(conn.control_rx.try_iter());
-        }
-        inbox
+        drain_into(std::mem::take(&mut self.inbox), self.active.as_ref().map(|c| &c.control_rx))
     }
 
     /// Give the emptied buffer back, unless a burst grew it past use.
     pub(super) fn keep_inbox(&mut self, inbox: Vec<ShellInbox>) {
-        if inbox.capacity() <= 256 {
-            self.inbox = inbox;
-        }
+        self.inbox = reusable(inbox);
     }
 }
 

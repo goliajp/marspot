@@ -13,9 +13,21 @@
 //!
 //! Every operation takes the mutex, so this is for code off the
 //! per-frame and per-byte paths.
+//!
+//! As with the standard channel, a `Receiver` moves between threads but
+//! is not shared between them: it is `Send` and not `Sync`, so two
+//! threads cannot wait on one receiver at once.
+//!
+//! ```compile_fail
+//! fn shared<T: Sync>(_: &T) {}
+//! let (_tx, rx) = marspot_chan::channel::<u8>();
+//! shared(&rx);
+//! ```
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::fmt;
+use std::marker::PhantomData;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -142,14 +154,14 @@ impl<T> Shared<T> {
 /// `std::sync::mpsc::channel`
 pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
     let shared = Shared::new(usize::MAX);
-    (Sender { shared: Arc::clone(&shared) }, Receiver { shared })
+    (Sender { shared: Arc::clone(&shared) }, Receiver::new(shared))
 }
 
 /// `std::sync::mpsc::sync_channel`; `bound` is at least one
 pub fn sync_channel<T>(bound: usize) -> (SyncSender<T>, Receiver<T>) {
     assert!(bound > 0, "marspot-chan has no rendezvous channel");
     let shared = Shared::new(bound);
-    (SyncSender { shared: Arc::clone(&shared) }, Receiver { shared })
+    (SyncSender { shared: Arc::clone(&shared) }, Receiver::new(shared))
 }
 
 pub struct Sender<T> {
@@ -218,9 +230,15 @@ impl<T> fmt::Debug for SyncSender<T> {
 
 pub struct Receiver<T> {
     shared: Arc<Shared<T>>,
+    // the shared state alone would make it Sync; std's is not
+    _not_sync: PhantomData<Cell<()>>,
 }
 
 impl<T> Receiver<T> {
+    fn new(shared: Arc<Shared<T>>) -> Self {
+        Receiver { shared, _not_sync: PhantomData }
+    }
+
     pub fn recv(&self) -> Result<T, RecvError> {
         self.shared.pop(None).map_err(|_| RecvError)
     }
