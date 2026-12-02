@@ -6,16 +6,16 @@ Per-layer version numbers live in `version-vector.toml`.
 
 ## 0.24.0
 
-- You can read your studio's panes and agent conversations from a
+- You can read your Mac's panes and agent conversations from a
   browser. Switch remote access on in the settings file
   (`remote_enabled = true`, `remote_relay = "<relay host:port>"`), make
   a pairing string with `marspot-remote pair`, and open the web client
-  (`apps/web`) with it. The page reaches the studio through a relay
+  (`apps/web`) with it. The page reaches your Mac through a relay
   (`marspot-relay`) that passes only sealed messages; everything between
-  the browser and the studio is end-to-end encrypted, and this version
-  is read-only. The studio connects to the relay over TLS. A device that
+  the browser and your Mac is end-to-end encrypted, and this version
+  is read-only. Your Mac connects to the relay over TLS. A device that
   lost its record pairs again with a new string, and a refused pairing
-  says why: the string expired, was used or was replaced, or the studio
+  says why: the string expired, was used or was replaced, or your Mac
   knows the browser under another key. With remote access off nothing
   runs and nothing listens.
 - A window you close while Marspot runs stays closed. Before, a closed
