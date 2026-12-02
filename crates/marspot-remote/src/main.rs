@@ -1,7 +1,8 @@
 //! `marspot-remote --dir <remote dir> --control <control.sock> [--relay <host:port>] [--listen <host:port>] [--origin <web origin>]...`
 //!
 //! Started by the shell; ends with it.  Devices reach it through the
-//! relay at `--relay`, which it dials out to.  `--listen` serves devices
+//! relay at `--relay`, which it dials out to; a relay that is not on
+//! this machine is refused for now (`relay::dialable`).  `--listen` serves devices
 //! directly on a loopback address as well, for tests, and writes where
 //! it listens to `<dir>/listen` once bound.
 //!
@@ -62,7 +63,14 @@ fn follow_parent() {
     if kq < 0 || ppid <= 1 {
         std::process::exit(0);
     }
-    let ev = libc::kevent { ident: ppid as usize, filter: libc::EVFILT_PROC, flags: libc::EV_ADD | libc::EV_ONESHOT, fflags: libc::NOTE_EXIT, data: 0, udata: std::ptr::null_mut() };
+    let ev = libc::kevent {
+        ident: ppid as usize,
+        filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT,
+        fflags: libc::NOTE_EXIT,
+        data: 0,
+        udata: std::ptr::null_mut(),
+    };
     // SAFETY: one change registered on our own kqueue
     if unsafe { libc::kevent(kq, &ev, 1, std::ptr::null_mut(), 0, std::ptr::null()) } < 0 {
         std::process::exit(0);
@@ -116,8 +124,19 @@ fn run(a: Args) -> io::Result<()> {
         a,
     });
     let listener = shared.a.listen.as_deref().map(|at| listen(&shared.a.dir, at)).transpose()?;
-    if let Some(addr) = shared.a.relay.clone() {
-        let dial = relay::Dial { addr, dir: shared.a.dir.clone(), route_key: keys::route_key(&seed)?, handshake_within: HANDSHAKE_WITHIN, write_within: WRITE_WITHIN };
+    let relay_at = shared.a.relay.clone().filter(|addr| match relay::dialable(addr) {
+        Ok(()) => true,
+        Err(why) => {
+            eprintln!("marspot-remote: remote.relay_refused {why}; remote access stays off");
+            false
+        }
+    });
+    if relay_at.is_none() && listener.is_none() {
+        eprintln!("marspot-remote: no relay to dial and no listener: no device can reach this studio");
+    }
+    if let Some(addr) = relay_at {
+        let dial =
+            relay::Dial { addr, dir: shared.a.dir.clone(), route_key: keys::route_key(&seed)?, handshake_within: HANDSHAKE_WITHIN, write_within: WRITE_WITHIN };
         let s = Arc::clone(&shared);
         std::thread::Builder::new().name("relay".into()).spawn(move || {
             relay::run(&dial, move |r, w| {
