@@ -123,11 +123,14 @@ async fn device(hub: &Hub, md: &Metadata, tx: StreamTx, rx: StreamRx) -> Result<
         None => true,
     };
     if go_on {
-        pump(hub, &s, &rx, &studio_tx, &s.end_device).await;
+        pump(hub, &s, &rx, &studio_tx, &s.end_device, false).await;
     }
     s.end();
     stats::sub(&hub.stats.sessions);
-    Ok(())
+    match *s.refused.lock().unwrap_or_else(|p| p.into_inner()) {
+        Some(why) => Err(status(StatusCode::PermissionDenied, why.status())),
+        None => Ok(()),
+    }
 }
 
 /// A device waiting for its studio.  However the wait ends short of the
@@ -192,18 +195,24 @@ async fn accept(hub: &Hub, md: &Metadata, tx: StreamTx, rx: StreamRx) -> Result<
     };
     *s.studio_tx.lock().unwrap_or_else(|p| p.into_inner()) = Some(tx);
     s.joined.notify();
-    pump(hub, &s, &rx, &device_tx, &s.end_studio).await;
+    pump(hub, &s, &rx, &device_tx, &s.end_studio, true).await;
     Ok(())
 }
 
 /// Forward `from` to `to` until `from` ends, `to` stops taking, a
-/// message is over the cap, or the other pump ended the session.
-async fn pump(hub: &Hub, s: &Session, from: &StreamRx, to: &StreamTx, ended: &Notify) {
+/// message is over the cap, or the other pump ended the session.  From
+/// the studio, a refusal ends the session instead and is kept for the
+/// device's call to end with.
+async fn pump(hub: &Hub, s: &Session, from: &StreamRx, to: &StreamTx, ended: &Notify, from_studio: bool) {
     while !s.is_ended() {
         let m = match race(from.recv(), ended.notified()).await {
             Either::Left(Ok(Some(m))) if m.len() <= rp::MAX_LINK_MESSAGE => m,
             _ => break,
         };
+        if from_studio && let Some((&rp::LINK_REFUSED, code)) = m.split_first() {
+            *s.refused.lock().unwrap_or_else(|p| p.into_inner()) = rp::Refusal::from_code(code);
+            break;
+        }
         if !forward(hub, s, m, to, ended).await {
             break;
         }

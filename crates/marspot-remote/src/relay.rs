@@ -113,6 +113,11 @@ impl Sink for CallSink {
     fn close(&mut self) {
         self.tx.close();
     }
+
+    fn refuse(&mut self, why: rp::Refusal) {
+        let _ = self.put(rp::LINK_REFUSED, why.code().as_bytes());
+        self.tx.close();
+    }
 }
 
 /// Where and how to reach the relay.

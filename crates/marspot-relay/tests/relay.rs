@@ -70,6 +70,25 @@ fn the_studio_ending_a_session_ends_the_device_call() {
 }
 
 #[test]
+fn a_studio_refusal_ends_the_device_call_with_its_reason_and_is_not_forwarded() {
+    let r = relay("refused", false);
+    let key = Ed25519KeyPair::generate().unwrap();
+    let link = StudioLink::connect(&r.ws, &key, Duration::from_secs(240)).unwrap();
+    let call = device(&r, &rp::hex(&link.route()));
+    let (session, token) = link.next_arrival().unwrap().unwrap();
+    let (tx, _rx) = link.accept(session, &token).unwrap();
+    send_within(&tx, b"\x00joined", T).unwrap();
+    assert!(matches!(call.recv(T).unwrap(), Event::Message(m) if m == b"\x00joined"));
+    let mut refusal = vec![rp::LINK_REFUSED];
+    refusal.extend_from_slice(rp::Refusal::OtherKey.code().as_bytes());
+    send_within(&tx, &refusal, T).unwrap();
+    match call.recv(T).unwrap() {
+        Event::End(s) => assert_eq!((s.code, s.message), (StatusCode::PermissionDenied, "studio refused: device-other-key".to_string())),
+        Event::Message(m) => panic!("the refusal was forwarded: {m:?}"),
+    }
+}
+
+#[test]
 fn a_route_needs_its_key_and_a_newer_registration_replaces_the_older() {
     let r = relay("register", false);
     let key = Ed25519KeyPair::generate().unwrap();
