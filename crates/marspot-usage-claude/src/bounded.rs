@@ -5,7 +5,7 @@
 use std::io::{Read, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::channel;
+use marspot_chan::channel;
 use std::time::{Duration, Instant};
 
 /// What is kept of each output stream: its end.

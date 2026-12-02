@@ -4,7 +4,7 @@
 
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-use std::sync::mpsc::SyncSender;
+use marspot_chan::SyncSender;
 
 use marspot_sys as sys;
 

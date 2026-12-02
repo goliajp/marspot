@@ -29,6 +29,9 @@ marspot-sort = { path = "../marspot-sort" }
 # and not a later process with its pid.  In-tree, ours, zero deps
 # beyond marspot-sys.
 marspot-proc = { path = "../marspot-proc" }
+# The std::sync::mpsc API with one small implementation per message
+# type instead of three.  In-tree, ours, std-only.
+marspot-chan = { path = "../marspot-chan" }
 
 [lints]
 workspace = true

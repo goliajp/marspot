@@ -23,6 +23,9 @@ marspot-linkify = { path = "../marspot-linkify" }
 # A stable sort compiled once instead of once per comparison closure,
 # for the cold paths.  In-tree, ours, zero deps.
 marspot-sort = { path = "../marspot-sort" }
+# The std::sync::mpsc API with one small implementation per message
+# type instead of three.  In-tree, ours, std-only.
+marspot-chan = { path = "../marspot-chan" }
 # Rotated-log compression: the deflate itself (writing a compressor is
 # unreasonable for one cold path). Already transitive via the GUI crate's
 # `png`, so it costs zero new entries in Cargo.lock. `logx::gz` writes

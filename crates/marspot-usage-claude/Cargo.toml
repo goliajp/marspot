@@ -20,6 +20,9 @@ seams = []
 [dependencies]
 # kill and flock, bound by hand.  In-tree, ours, zero deps.
 marspot-sys = { path = "../marspot-sys" }
+# The std::sync::mpsc API with one small implementation per message
+# type instead of three.  In-tree, ours, std-only.
+marspot-chan = { path = "../marspot-chan" }
 # the usage body, the login and the configs are JSON.  In-tree, ours,
 # zero deps.
 marspot-json = { path = "../marspot-json" }
