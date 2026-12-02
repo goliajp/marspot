@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::os::unix::io::AsRawFd;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use marspot_chan::Sender;
+use super::bell::ReplyTx;
 use std::sync::{Mutex, OnceLock};
 
 use super::Reply;
@@ -27,7 +27,7 @@ struct Watcher {
     /// event is delivered only when its token is the one in the table:
     /// one taken off the queue just before its socket's watch ended
     /// must not reach a later connection that got the same fd.
-    socks: Mutex<HashMap<RawFd, (usize, Sender<Reply>)>>,
+    socks: Mutex<HashMap<RawFd, (usize, ReplyTx)>>,
     next: AtomicUsize,
 }
 
@@ -78,14 +78,14 @@ fn change(kq: RawFd, fd: RawFd, flags: u16, token: usize) -> bool {
 }
 
 impl Watcher {
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<RawFd, (usize, Sender<Reply>)>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<RawFd, (usize, ReplyTx)>> {
         self.socks.lock().unwrap_or_else(|p| p.into_inner())
     }
 
     /// Tell the connection watching `fd` under `token` that it hung up.
     fn deliver(&self, fd: RawFd, token: usize) -> bool {
         let socks = self.lock();
-        socks.get(&fd).is_some_and(|(t, tx)| *t == token && tx.send(Reply::HungUp).is_ok())
+        socks.get(&fd).is_some_and(|(t, tx)| *t == token && tx.try_send(Reply::HungUp).is_ok())
     }
 
     fn run(&self) {
@@ -117,7 +117,7 @@ impl Watcher {
 
 /// Watch `fd` for its far end closing until the guard drops.  A socket
 /// already closed at the far end is reported at once.
-pub(super) fn watch(fd: RawFd, tx: Sender<Reply>) -> Option<Armed> {
+pub(super) fn watch(fd: RawFd, tx: ReplyTx) -> Option<Armed> {
     let w = watcher()?;
     let token = w.next.fetch_add(1, Ordering::Relaxed);
     w.lock().insert(fd, (token, tx));

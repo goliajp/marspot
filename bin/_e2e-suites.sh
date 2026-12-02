@@ -46,6 +46,7 @@ DEFAULT_SUITES=(
   test-codex-auto-switch.sh
   test-agent-handoff.sh
   test-peerbus.sh
+  test-remote-convo.sh
   test-kimi.sh
   test-zombie-watch.sh
   test-model-guard.sh
@@ -60,6 +61,7 @@ DEFAULT_SUITES=(
   test-pane-lock.sh
   test-codex-thread-locks.sh
   test-idle-wakeups.sh
+  test-remote-idle.sh
   test-idle-exit-codes.sh
   test-awake-cost.sh
 )
@@ -102,7 +104,7 @@ excluded_reason() {
 # bin/measure-idle-marspot.sh: 1 is over budget, 2 the instrument
 # failing, 3 a host too busy to read.
 is_measurement() {
-  [[ $1 == test-idle-wakeups.sh || $1 == measure-idle-marspot.sh || $1 == test-awake-cost.sh \
+  [[ $1 == test-idle-wakeups.sh || $1 == test-remote-idle.sh || $1 == measure-idle-marspot.sh || $1 == test-awake-cost.sh \
     || $1 == measure-active.sh || $1 == test-presenting-footprint.sh ]]
 }
 

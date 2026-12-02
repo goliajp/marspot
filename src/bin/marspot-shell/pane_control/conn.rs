@@ -3,13 +3,16 @@
 //! on that are in `wait`.
 
 use std::os::fd::RawFd;
-use marspot_chan::{Receiver, RecvTimeoutError, Sender};
+use marspot_chan::{Receiver, RecvTimeoutError};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use marspot::shell_proto::{DoneCode, MsgType, PaneType, PaneWatchFired, encode_pane_type};
 use marspot_peer::control::{ErrorCode, Reject};
 
 use super::caller::Peer;
+use super::bell::{Doorbell, ReplyTx, reply_channel};
 use super::{Hub, MainCmd, Reply};
 
 /// How long an answer to anything but `PaneSpawn` may take.
@@ -31,13 +34,20 @@ pub(super) enum Asked {
 pub(super) struct Conn<'h> {
     pub hub: &'h Hub,
     pub peer: Peer,
-    pub(super) tx: Sender<Reply>,
+    pub(super) tx: ReplyTx,
     pub(super) rx: Receiver<Reply>,
+    /// A ring is waiting in `rx`: what this connection follows changed
+    /// since it last looked.
+    pub(super) rang: Arc<AtomicBool>,
     /// Reports for this connection's registered watches that came while
     /// it waited for something else.
     pub(super) fired: Vec<PaneWatchFired>,
     /// The caller's socket, watched for a hang-up during long waits.
     pub(super) sock: Option<RawFd>,
+    /// Where a subscription writes the lines after its answer.
+    pub(super) out: Option<std::os::unix::net::UnixStream>,
+    /// A subscription answered and ended: nothing more is written.
+    pub(super) streamed: bool,
     /// Whether a session is still running; the registry's answer.
     pub(super) alive: fn(u64) -> bool,
     /// The longest a watch is registered again and again while its
@@ -69,8 +79,13 @@ pub(super) fn done_reject(code: DoneCode, text: &str) -> Reject {
 
 impl<'h> Conn<'h> {
     pub fn new(hub: &'h Hub, peer: Peer, sock: Option<RawFd>) -> Self {
-        let (tx, rx) = marspot_chan::channel();
-        Self { hub, peer, tx, rx, fired: Vec::new(), sock, alive: super::dispatch::alive, regrace: Duration::from_secs(30) }
+        let (tx, rx) = reply_channel();
+        Self { hub, peer, tx, rx, rang: Arc::new(AtomicBool::new(false)), fired: Vec::new(), sock, out: None, streamed: false, alive: super::dispatch::alive, regrace: Duration::from_secs(30) }
+    }
+
+    /// What rings this connection when something it follows changed.
+    pub(super) fn doorbell(&self) -> Doorbell {
+        Doorbell::new(self.tx.clone(), Arc::clone(&self.rang))
     }
 
     /// The core does what `bit` says, or why not.
@@ -152,7 +167,7 @@ fn reply_id(r: &Reply) -> Option<u32> {
         Reply::Typed(t) => Some(t.req_id),
         Reply::Done(d) => Some(d.req_id),
         Reply::Spawned(s) => Some(s.req_id),
-        Reply::Fired(_) | Reply::Refused(..) | Reply::HungUp => None,
+        Reply::Fired(_) | Reply::Refused(..) | Reply::HungUp | Reply::Rang => None,
     }
 }
 

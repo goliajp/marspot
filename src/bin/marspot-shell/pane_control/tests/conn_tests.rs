@@ -171,7 +171,7 @@ fn pane_control_caller_hanging_up_ends_its_wait() {
 #[test]
 fn pane_control_half_closed_caller_is_not_hung_up() {
     let (ours, theirs) = std::os::unix::net::UnixStream::pair().unwrap();
-    let (tx, rx) = marspot_chan::channel();
+    let (tx, rx) = crate::pane_control::bell::reply_channel();
     let _armed = hangup::watch(ours.as_raw_fd(), tx).unwrap();
     theirs.shutdown(std::net::Shutdown::Write).unwrap();
     assert!(rx.recv_timeout(Duration::from_millis(300)).is_err(), "a caller still reading is not gone");
@@ -183,12 +183,12 @@ fn pane_control_half_closed_caller_is_not_hung_up() {
 fn pane_control_hangup_of_an_ended_watch_does_not_reach_the_fd_s_next_owner() {
     let (ours, _theirs) = std::os::unix::net::UnixStream::pair().unwrap();
     let fd = ours.as_raw_fd();
-    let (old_tx, _old_rx) = marspot_chan::channel();
+    let (old_tx, _old_rx) = crate::pane_control::bell::reply_channel();
     let old = hangup::watch(fd, old_tx).unwrap();
     let stale = old.token();
     drop(old);
     // the same fd number, watched again for another connection
-    let (tx, rx) = marspot_chan::channel();
+    let (tx, rx) = crate::pane_control::bell::reply_channel();
     let now = hangup::watch(fd, tx).unwrap();
     assert!(!hangup::deliver_for_test(fd, stale));
     assert!(rx.try_recv().is_err());
@@ -223,7 +223,7 @@ fn pane_control_late_reports_are_kept_only_for_live_watches() {
 #[test]
 fn pane_control_resync_skips_waits_not_yet_counting() {
     let (hub, _rx) = hub_at(&temp("resync"));
-    let (tx, _r) = marspot_chan::channel();
+    let (tx, _r) = crate::pane_control::bell::reply_channel();
     let id = hub.links.add_watch(7, CallerKey::Pane(1), change(), tx, (8, 64)).unwrap();
     assert!(hub.links.watch_bodies().is_empty(), "a wait from now is its connection's to register");
     hub.links.set_since(id, 42);

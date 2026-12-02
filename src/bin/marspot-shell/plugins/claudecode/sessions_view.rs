@@ -40,7 +40,33 @@ pub(super) fn publish(meta: &HashMap<u64, BindMeta>) {
         })
         .collect();
     marspot_sort::by_key(&mut panes, |p| p.sid);
-    PANES.publish(panes);
+    put(panes);
+}
+
+/// Publish `panes` (sorted by pane).  A pane that lost its conversation
+/// or holds another one rings its conversation's subscribers: no write
+/// to the old record need follow to tell them.
+pub(crate) fn put(panes: Vec<ClaudePane>) {
+    let was = sessions();
+    let released: Vec<u64> = was.iter().filter(|p| !panes.contains(p)).map(|p| p.sid).collect();
+    if PANES.publish(panes) {
+        released.into_iter().for_each(crate::agentsvc::convo::released);
+        crate::pane_control::panes_changed();
+    }
+}
+
+/// The record pane `sid`'s claude session writes, for the convo service.
+pub(crate) fn convo_source(sid: u64) -> Option<crate::agentsvc::convo::Bound> {
+    let panes = sessions();
+    let p = panes.iter().find(|p| p.sid == sid)?;
+    let name = format!("{}.jsonl", p.uuid);
+    let by_dir = p.transcripts.as_ref().map(|d| d.join(&name)).filter(|f| f.is_file());
+    // the directory name is a guess for paths with characters other than `/`
+    let path = by_dir.or_else(|| {
+        let config = p.transcripts.as_deref()?.parent()?.parent()?;
+        is_uuid(&p.uuid).then(|| crate::plugins::handoff::history::claude_transcript(config, &p.uuid)).flatten()
+    })?;
+    Some(crate::agentsvc::convo::Bound { session: p.uuid.clone(), path, fold: marspot_adapters::claude::convo::convo_fold })
 }
 
 /// The pane whose conversation is `session`, or the one `session`'s

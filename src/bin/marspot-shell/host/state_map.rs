@@ -166,6 +166,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     // a size cap before starting madcawl
     e("logs/madcawl-host.log", External, "the madcawl host (its output), L1 platform madcawl_host (opens, empties past the cap)", "1 MiB", true),
     // madcawl writes its audit itself; no marspot build reads it
+    e("logs/marspot-remote.log", Runtime, "marspot-remote (its output), L1 platform remote (opens, empties past the cap)", "1 MiB", true),
     e("logs/madcawl-audit.log", External, "madcawl-content or madcawl-shell (started by platform madcawl_host)", "madcawl's own", false),
     // services
     e("helpers/events.log", Fact, "helpers (lifetimes read by claudecode allocation_forecast)", "8 MiB, rotated", true),
@@ -271,6 +272,12 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     // the madcawl host listens; the L1 of the next build reconnects to it
     e("madcawl.sock", Runtime, "platform madcawl_host", "socket", true),
     e("madcawl-host.pid", Runtime, "platform madcawl_host", "one number", true),
+    // the remote clients' process: its pid for the next image, its keys and devices
+    e("remote/remote.pid", Runtime, "platform remote", "one line", true),
+    e("remote/identity.key", Draft, "marspot-remote (made once)", "32 bytes", true),
+    e("remote/identity.pub", Derived, "marspot-remote", "one line", true),
+    e("remote/devices.tsv", Draft, "the device pairing (written outside marspot-remote today)", "a line per device", true),
+    e("remote/listen", Runtime, "marspot-remote", "one line", true),
     // bound and renamed in one call
     e(".madcawl-bind-<n>/s", Runtime, "platform madcawl_host (bind, then rename)", "one socket", false),
     e("agents/gemini.tag", Draft, "agents (gemini install)", "one tag", true),

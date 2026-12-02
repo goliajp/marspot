@@ -1,0 +1,40 @@
+[package]
+name = "marspot-remote"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# The process that serves remote clients (`marspot-remote`), started by
+# the shell when remote access is switched on.  It reads only through
+# the shell's control socket: no terminal engine, no shared memory.
+
+[[bin]]
+name = "marspot-remote"
+path = "src/main.rs"
+
+# A device of its own for the end-to-end tests: pairs nothing, reads
+# its key from a file.  Not part of the app.
+[[bin]]
+name = "marspot-remote-probe"
+path = "src/bin/probe.rs"
+
+[dependencies]
+# The wire format remote clients speak.  In-tree, ours, zero deps.
+marspot-remote-proto = { path = "../marspot-remote-proto" }
+# The control socket's JSON.  In-tree, ours, zero deps.
+marspot-json = { path = "../marspot-json" }
+libc = "0.2"
+# The end-to-end channel to a device: the handshake, the record layer
+# and the device keys, written in our own grpcx.  Its primitives come
+# from ring: writing ChaCha20-Poly1305, X25519 or ECDSA ourselves
+# carries more risk than the dependency costs, since their
+# constant-time correctness is hard to establish without outside
+# review.  Pinned to a commit so a clean checkout builds the same thing.
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+# WebSocket framing and the upgrade handshake, sans IO, from grpcx; the
+# transport a device and the relay speak when QUIC is not there.
+grpcx-ws = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+
+[lints]
+workspace = true

@@ -114,7 +114,9 @@ use monitors::MonitorState;
 use cycle_op::*;
 use bind_meta::*;
 pub(crate) use {api_error::retryable_error_kind, cycle_op::badge_menu_for, idle::is_resting_helper};
-pub(crate) use sessions_view::{ClaudePane, pane_of_session, sessions};
+pub(crate) use sessions_view::{ClaudePane, convo_source, pane_of_session, sessions};
+#[cfg(test)]
+pub(crate) use sessions_view::put as put_sessions;
 pub(crate) use reach::{PaneReach, reach};
 #[cfg(test)]
 use api_error::strip_ansi;

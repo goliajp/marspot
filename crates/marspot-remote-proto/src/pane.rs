@@ -1,6 +1,6 @@
 //! The `panes` collection: one row per pane, as the sidebar shows it.
 
-use crate::caps::{BADGE_BYTES, BADGES, LABEL_BYTES, cut_bytes};
+use crate::caps::{BADGE_BYTES, BADGES, LABEL_BYTES, SESSION_ID_BYTES, cut_bytes};
 use crate::wire::{Body, DecodeError, Fields, text, uint, uint_as};
 
 /// What runs in a pane.  Values are frozen; one this side does not know
@@ -111,6 +111,9 @@ pub struct PaneRow {
     pub agent: u8,
     pub state: PaneState,
     pub badges: Vec<Badge>,
+    /// The agent session the pane holds (its conversation's name);
+    /// empty for none.
+    pub session: String,
     pub rev: u64,
 }
 
@@ -126,6 +129,7 @@ const STATE: u64 = 9;
 const REASON: u64 = 10;
 const BADGE: u64 = 11;
 const REV: u64 = 12;
+const SESSION: u64 = 13;
 
 const B_TEXT: u64 = 1;
 const B_RGBA: u64 = 2;
@@ -150,6 +154,7 @@ impl PaneRow {
             b.nested(BADGE, &inner);
         }
         b.uint(REV, self.rev);
+        b.text(SESSION, cut_bytes(&self.session, SESSION_ID_BYTES));
     }
 
     pub(crate) fn decode(body: &[u8]) -> Result<Self, DecodeError> {
@@ -164,6 +169,7 @@ impl PaneRow {
             agent: 0,
             state: PaneState::Other(0),
             badges: Vec::new(),
+            session: String::new(),
             rev: 0,
         };
         let (mut state, mut reason) = (0, 0);
@@ -182,6 +188,7 @@ impl PaneRow {
                 REASON => reason = uint(c)?,
                 BADGE if r.badges.len() < BADGES => r.badges.push(badge(c)?),
                 REV => r.rev = uint(c)?,
+                SESSION => r.session = text(c)?,
                 _ => {}
             }
         }

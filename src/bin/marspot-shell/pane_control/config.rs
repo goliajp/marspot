@@ -104,6 +104,9 @@ impl Config {
                 _ => {}
             }
         }
+        // a connection's waits report through its reply channel, which
+        // must keep room for an answer and a ring besides them
+        c.watches_per_caller = c.watches_per_caller.min(super::bell::REPLIES - 4);
         c
     }
 }
@@ -125,5 +128,12 @@ mod tests {
         let cfg = Config::default();
         assert!((4..=24).contains(&cfg.shadows_total));
         assert_eq!(Config::parse("control_shadows_total = 40\n").shadows_total, 40, "settings still decide");
+    }
+
+    #[test]
+    fn a_caller_waits_on_fewer_than_its_connection_holds_replies() {
+        assert_eq!(Config::parse("control_watches_per_caller = 12\n").watches_per_caller, 12);
+        let most = Config::parse("control_watches_per_caller = 64\n").watches_per_caller;
+        assert!(most < super::super::bell::REPLIES - 1, "{most} waits would leave no room for an answer and a ring");
     }
 }

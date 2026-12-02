@@ -15,6 +15,7 @@ use super::*;
 
 mod audit_tests;
 mod conn_tests;
+mod convo_tests;
 mod keep_tests;
 mod list_tests;
 mod name_tests;
@@ -55,6 +56,7 @@ fn hub_at(dir: &std::path::Path) -> (Hub, marspot_chan::Receiver<MainCmd>) {
         views_stale: std::sync::atomic::AtomicBool::new(false),
         views_owed: (Mutex::new(false), std::sync::Condvar::new()),
         open_windows: RwLock::new(Arc::new(Vec::new())),
+        bells: Mutex::new((0, Vec::new())),
         audit: audit_log::Audit::at(dir.join("audit.log"), audit_log::ROTATE_BYTES),
         main_tx,
         wake: Arc::new(|| {}),
@@ -247,7 +249,7 @@ fn switched_off_and_denied_and_typing() {
 #[test]
 fn watch_table_shares_and_reply_routing() {
     let links = links::Links::new();
-    let (tx, rx) = marspot_chan::channel();
+    let (tx, rx) = crate::pane_control::bell::reply_channel();
     let body = marspot::shell_proto::WatchBody {
         watch_id: 0,
         kind: marspot::shell_proto::WatchKind::Change,
@@ -319,4 +321,43 @@ fn pane_control_matched_line_by_absolute_row_across_history_and_wraps() {
     assert_eq!(matched::logical_line(g, 0).as_deref(), Some("0123456789abcdef"));
     assert_eq!(matched::logical_line(g, 3).as_deref(), Some("y"));
     assert_eq!(matched::logical_line(g, 9), None);
+}
+
+#[test]
+fn pane_control_subscriptions_are_rung_when_the_panes_change() {
+    let d = std::env::temp_dir().join(format!("marspot-bells-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let (hub, _rx) = hub_at(&d);
+    let (tx, rx) = crate::pane_control::bell::reply_channel();
+    let waiting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let id = hub.add_bell(crate::pane_control::bell::Doorbell::new(tx, std::sync::Arc::clone(&waiting))).unwrap();
+    let mut views = panes::PaneViews::default();
+    views.insert(7, panes::PaneView { state: "awaiting_user".into(), busy: None, dormant: false });
+    hub.publish_panes(views.clone());
+    assert!(matches!(rx.try_recv(), Ok(Reply::Rang)));
+    hub.publish_panes(views);
+    assert!(rx.try_recv().is_err(), "the same panes again ring nobody");
+    // nobody looked yet: a thousand more changes leave one ring waiting
+    waiting.store(false, std::sync::atomic::Ordering::Release);
+    for n in 0..1000u64 {
+        let mut v = panes::PaneViews::default();
+        v.insert(n + 100, panes::PaneView { state: "awaiting_user".into(), busy: None, dormant: false });
+        hub.publish_panes(v);
+    }
+    assert!(matches!(rx.try_recv(), Ok(Reply::Rang)));
+    assert!(rx.try_recv().is_err(), "rings are not queued one per change");
+    waiting.store(false, std::sync::atomic::Ordering::Release);
+    hub.remove_bell(id);
+    hub.publish_panes(panes::PaneViews::default());
+    assert!(rx.try_recv().is_err(), "a subscription that ended is not rung");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn the_remote_process_may_only_read() {
+    use marspot_peer::control::{Op, request::parse};
+    assert!(ops_remote::remote_may(&Op::EventsSubscribe));
+    assert!(ops_remote::remote_may(&parse(r#"{"op":"convo.read","args":{"target":"1"}}"#).unwrap().op));
+    assert!(!ops_remote::remote_may(&parse(r#"{"op":"pane.send","args":{"target":"1","text":"x"}}"#).unwrap().op));
+    assert!(!ops_remote::remote_may(&parse(r#"{"op":"pane.close","args":{"target":"1"}}"#).unwrap().op));
 }
