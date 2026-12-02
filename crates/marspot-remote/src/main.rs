@@ -36,6 +36,14 @@ fn args() -> Option<Args> {
 
 /// Exit when the shell that started this process does: an execv keeps
 /// the shell's pid and is no exit, so an update does not end it.
+#[cfg(target_os = "linux")]
+fn follow_parent() {
+    // the protocol code also builds where the relay and its tests run;
+    // SAFETY: prctl with an integer signal only
+    unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) };
+}
+
+#[cfg(not(target_os = "linux"))]
 fn follow_parent() {
     // SAFETY: getppid and kqueue take nothing and cannot fail harmfully
     let (ppid, kq) = unsafe { (libc::getppid(), libc::kqueue()) };
