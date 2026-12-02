@@ -187,6 +187,20 @@ name = "golia-ui-core"
 version = "0.1.0"
 
 [[package]]
+name = "grpcx"
+version = "0.25.0"
+source = "git+https://github.com/doracawl/grpcx?rev=8929a92b45c53d8052911ed30ec261825a7dd43a#8929a92b45c53d8052911ed30ec261825a7dd43a"
+dependencies = [
+ "grpcx-crypto",
+ "grpcx-h3",
+ "grpcx-io",
+ "grpcx-quic",
+ "grpcx-rt",
+ "grpcx-ws",
+ "grpcx-wt",
+]
+
+[[package]]
 name = "grpcx-crypto"
 version = "1.3.1"
 source = "git+https://github.com/doracawl/grpcx?rev=8929a92b45c53d8052911ed30ec261825a7dd43a#8929a92b45c53d8052911ed30ec261825a7dd43a"
@@ -199,9 +213,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "grpcx-h3"
+version = "1.8.0"
+source = "git+https://github.com/doracawl/grpcx?rev=8929a92b45c53d8052911ed30ec261825a7dd43a#8929a92b45c53d8052911ed30ec261825a7dd43a"
+dependencies = [
+ "grpcx-crypto",
+ "grpcx-io",
+ "grpcx-quic",
+ "grpcx-rt",
+]
+
+[[package]]
 name = "grpcx-io"
 version = "1.4.0"
 source = "git+https://github.com/doracawl/grpcx?rev=8929a92b45c53d8052911ed30ec261825a7dd43a#8929a92b45c53d8052911ed30ec261825a7dd43a"
+
+[[package]]
+name = "grpcx-quic"
+version = "1.9.1"
+source = "git+https://github.com/doracawl/grpcx?rev=8929a92b45c53d8052911ed30ec261825a7dd43a#8929a92b45c53d8052911ed30ec261825a7dd43a"
+dependencies = [
+ "grpcx-crypto",
+ "grpcx-io",
+ "grpcx-rt",
+]
 
 [[package]]
 name = "grpcx-rt"
@@ -220,6 +255,18 @@ dependencies = [
  "byte-cursor",
  "http1-syntax",
  "sha1-rfc3174",
+]
+
+[[package]]
+name = "grpcx-wt"
+version = "1.0.0"
+source = "git+https://github.com/doracawl/grpcx?rev=8929a92b45c53d8052911ed30ec261825a7dd43a#8929a92b45c53d8052911ed30ec261825a7dd43a"
+dependencies = [
+ "grpcx-crypto",
+ "grpcx-h3",
+ "grpcx-io",
+ "grpcx-quic",
+ "grpcx-rt",
 ]
 
 [[package]]
@@ -361,15 +408,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "marspot-relay"
+version = "0.1.0"
+dependencies = [
+ "grpcx",
+ "grpcx-crypto",
+ "grpcx-h3",
+ "grpcx-quic",
+ "grpcx-rt",
+ "grpcx-wt",
+ "libc",
+ "marspot-remote-proto",
+]
+
+[[package]]
 name = "marspot-remote"
 version = "0.1.0"
 dependencies = [
+ "grpcx",
  "grpcx-crypto",
  "grpcx-ws",
  "libc",
  "marspot-adapters",
  "marspot-agent",
  "marspot-json",
+ "marspot-relay",
  "marspot-remote-proto",
 ]
 
