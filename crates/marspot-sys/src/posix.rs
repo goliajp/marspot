@@ -82,6 +82,7 @@ unsafe extern "C" {
     pub fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
     pub fn ioctl(fd: c_int, request: crate::c_ulong, ...) -> c_int;
     pub fn ftruncate(fd: c_int, length: off_t) -> c_int;
+    pub fn fsync(fd: c_int) -> c_int;
     pub fn flock(fd: c_int, operation: c_int) -> c_int;
     pub fn mkfifo(path: *const c_char, mode: crate::mode_t) -> c_int;
     pub fn chdir(dir: *const c_char) -> c_int;
