@@ -22,6 +22,8 @@ name: ci
 on:
   push:
     branches: ['**']
+    # tags run the web job only: release.yml runs the test job's gate
+    tags: ['**']
   pull_request:
 
 concurrency:
@@ -33,6 +35,7 @@ permissions:
 
 jobs:
   test:
+    if: github.ref_type != 'tag'
     strategy:
       fail-fast: false
       matrix:
@@ -183,7 +186,8 @@ jobs:
     # Android (iOS is checked on the macOS leg).  The macOS leg already
     # builds and tests these crates natively with the rest of the
     # workspace; this leg is their browser and phone side, a few minutes
-    # on Linux, and runs only when something it checks changed.
+    # on Linux.  On develop, master and tags it always runs; elsewhere only
+    # when something it checks changed.
     runs-on: ubuntu-26.04
     name: Web client (wasm)
     steps:
@@ -196,8 +200,8 @@ jobs:
       - name: Changed paths
         id: paths
         run: |
-          bin/_ci-paths.sh "${{ github.event.pull_request.base.sha || github.event.before }}" \
-            '^(apps/web/|crates/marspot-remote|crates/marspot-json/|Cargo\.(toml|lock)$|\.github/workflows/ci\.yml$|bin/(ci-remote|_ci-paths)\.sh$)' \
+          bin/_ci-paths.sh "${{ github.ref }}" "${{ github.event.pull_request.base.sha || github.event.before }}" \
+            '^(apps/web/|crates/marspot-remote|crates/marspot-json/|\.cargo/|Cargo\.(toml|lock)$|\.github/workflows/ci\.yml$|bin/(ci-remote|_ci-paths)\.sh$)' \
             | tee -a "$GITHUB_OUTPUT"
 
       - name: Toolchain
