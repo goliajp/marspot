@@ -56,8 +56,6 @@ struct Entry {
     subs: Vec<(u64, Bell)>,
     watch: Option<marspot_term::fs_watch::Watcher>,
     used: Instant,
-    /// its subscribers were rung for the pane's end
-    ended: bool,
 }
 
 #[derive(Default)]
@@ -113,7 +111,7 @@ fn entry(st: &mut State, sid: u64) -> Result<&mut Entry, Why> {
             st.entries.remove(&idle.ok_or(Why::TooMany)?);
         }
         let convo = Convo::new(b.session, b.path, b.fold);
-        st.entries.insert(sid, Entry { convo, subs: Vec::new(), watch: None, used: Instant::now(), ended: false });
+        st.entries.insert(sid, Entry { convo, subs: Vec::new(), watch: None, used: Instant::now() });
     }
     let e = st.entries.get_mut(&sid).ok_or(Why::NotBound)?;
     e.used = Instant::now();
@@ -199,25 +197,24 @@ pub(crate) fn released(sid: u64) {
 /// `alive` is the judgement a subscription ends by when it is rung for
 /// nothing.  An entry nobody subscribes to is let go once unlisted; the
 /// subscribers of a pane that is unlisted and no longer alive are rung
-/// once.  A pane unlisted while its L3 still runs (opened after the
-/// observation, or not yet read back) rings nobody: its subscription
-/// would only find it alive and wait again.
+/// on every sweep until they leave, which each does on its first ring
+/// with nothing new.  Ringing only once is not enough: a doorbell
+/// merges that ring with one for a last write, whose messages the
+/// subscription sends before it waits again, and a subscriber that
+/// comes after the ring would never hear it.  A pane unlisted while its
+/// L3 still runs (opened after the observation, or not yet read back)
+/// rings nobody: its subscription would only find it alive and wait
+/// again.
 pub(crate) fn panes_closed(listed: &dyn Fn(u64) -> bool, alive: &dyn Fn(u64) -> bool) {
     let unlisted: Vec<u64> = with(|st| {
         st.entries.retain(|sid, e| listed(*sid) || !e.subs.is_empty());
-        st.entries.iter().filter(|(sid, e)| !e.ended && !listed(**sid)).map(|(sid, _)| *sid).collect()
+        st.entries.keys().filter(|sid| !listed(**sid)).copied().collect()
     });
     // the registry is read outside the lock
     let ended: Vec<u64> = unlisted.into_iter().filter(|sid| !alive(*sid)).collect();
     let bells: Vec<Bell> = with(|st| {
-        let mut bells = Vec::new();
-        for sid in ended {
-            if let Some(e) = st.entries.get_mut(&sid) {
-                e.ended = true;
-                bells.extend(e.subs.iter().map(|(_, b)| Arc::clone(b)));
-            }
-        }
-        bells
+        let subs = ended.iter().filter_map(|sid| st.entries.get(sid)).flat_map(|e| e.subs.iter());
+        subs.map(|(_, b)| Arc::clone(b)).collect()
     });
     bells.iter().for_each(|b| b());
 }
