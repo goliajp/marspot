@@ -42,7 +42,8 @@ echo ok > "$S/mode"
 answer mini2 null;            check "test pick" mini2 test test-marspot
 grep -q -- '--kind test --platform macos-arm64 --repo test-marspot --json' "$S/calls" \
   || { echo "FAIL  pick args: $(cat "$S/calls")"; fails=$((fails + 1)); }
-answer mini4 null;            check "bench pick devops scores as bench" mini4 bench bench-marspot
+answer mini3 null;            check "bench pick devops scores as bench" mini3 bench bench-marspot
+answer mini4 null;            check "bench pick outside the bench hosts" mini3 bench bench-marspot
 answer mini2 '"no bench role"'; check "bench pick not a bench runner" mini3 bench bench-marspot
 answer mini3 '"busy"';        check "bench pick is the fallback" mini3 bench
 answer mini null;             MARSPOT_RUNNER_SKIP=mini check "skipped runner" mini2 test
