@@ -6,12 +6,16 @@
 //! {"op":"hello","pid":N}          the shell's new image, after an exec
 //! {"op":"status"}                 pid, parent, open count
 //! {"op":"open"}                   the open messages and where each stands
-//! {"op":"asked","from":…}         what pane `from` sent: open, and ended lately
+//! {"op":"asked","from":…[,"sending":…]}
+//!                                 what pane `from` sent: open, and ended lately;
+//!                                 with `sending`, when that send was announced
 //! {"op":"submit","from":…,"to":…,"body":…[,"id":…][,"in_reply_to":…][,"expect_reply":false]}
 //! {"op":"report","input":"hand_ok",…}   an observation (see `input`)
 //! {"op":"stop"[,"keep":true]}     with `keep`, the relays outlive it
-//! {"op":"turn","pane":…,"session":…,"event":"seen"|"end"[,"ids":[…]][,"transcript":…][,"text":…][,"name":…,"mode":…,"tell":…]}
-//!                                 a hook's word on its session's turn (`turns`)
+//! {"op":"turn","pane":…,"session":…,"event":"seen"|"end"[,"ids":[…]][,"transcript":…][,"text":…][,"name":…,"mode":…,"tell":…]
+//!   [,"sending":…,"sending_at":ms]}
+//!                                 a hook's word on its session's turn (`turns`);
+//!                                 `sending`: the tool call about to send a message
 //! {"op":"outbox"}                 take what was left in the outbox now
 //! {"op":"idle_notice","sub":…,"to":…,"line":…}
 //!                                 send an idle notice to a subscriber, its
@@ -25,7 +29,7 @@ use crate::json::{self, Value, obj};
 
 use crate::envelope::Mode;
 
-use super::event::valid_id;
+use super::event::{Ms, valid_id};
 use super::letter::Who;
 use super::side::{self, SideReq};
 use super::step::{Input, Submit};
@@ -40,13 +44,15 @@ pub enum Request {
     Hello { pid: i32 },
     Status,
     Open,
-    Asked { from: String },
+    /// `sending`: the tool call whose send the asker wants told apart.
+    Asked { from: String, sending: Option<String> },
     Stop,
     /// Stop, leaving the relays to the message process that takes over.
     Handover,
     /// A submit without an id gets a new one.
     Step(Input),
-    Turn(super::turns::Report),
+    /// With the tool call about to send a message, and when.
+    Turn(super::turns::Report, Option<(String, Ms)>),
     Outbox,
     Side(SideReq),
 }
@@ -60,12 +66,12 @@ pub fn parse(line: &str) -> Result<Request, String> {
         "hello" => Request::Hello { pid: v.get("pid").and_then(Value::i64).filter(|p| *p > 0 && *p <= i64::from(i32::MAX)).ok_or("no `pid`")? as i32 },
         "status" => Request::Status,
         "open" => Request::Open,
-        "asked" => Request::Asked { from: name(&v, "from")? },
+        "asked" => Request::Asked { from: name(&v, "from")?, sending: v.str_at("sending").map(|_| name(&v, "sending")).transpose()? },
         "stop" if v.get("keep").and_then(Value::bool) == Some(true) => Request::Handover,
         "stop" => Request::Stop,
         "submit" => Request::Step(Input::Submit(submit(&v)?)),
         "report" => Request::Step(report(&v)?),
-        "turn" => Request::Turn(turn(&v)?),
+        "turn" => Request::Turn(turn(&v)?, sending(&v)?),
         "outbox" => Request::Outbox,
         "idle_notice" => Request::Step(idle_notice(&v)?),
         other => Request::Side(side::parse(other, &v)?),
@@ -146,6 +152,13 @@ fn turn(v: &Value) -> Result<super::turns::Report, String> {
         None => None,
     };
     Ok(super::turns::Report { pane: name(v, "pane")?, session: name(v, "session")?, end, ids: ids(v)?, transcript, text: text(v)?, who: who(v)? })
+}
+
+/// The send a `turn` report announces: its tool call and the time.
+fn sending(v: &Value) -> Result<Option<(String, Ms)>, String> {
+    let Some(_) = v.str_at("sending") else { return Ok(None) };
+    let at = v.get("sending_at").and_then(Value::i64).filter(|t| *t > 0).ok_or("no `sending_at`")?;
+    Ok(Some((name(v, "sending")?, at)))
 }
 
 fn report(v: &Value) -> Result<Input, String> {

@@ -29,7 +29,7 @@ impl Daemon {
         let text = std::fs::read_to_string(taken).unwrap_or_default();
         for line in text.lines() {
             match control::parse(line) {
-                Ok(req @ (Request::Step(_) | Request::Turn(_))) => drop(self.request(req)?),
+                Ok(req @ (Request::Step(_) | Request::Turn(..))) => drop(self.request(req)?),
                 Ok(_) => {}
                 Err(e) => eprintln!("marspot-peer mail: an outbox line is not a report: {e}"),
             }

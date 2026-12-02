@@ -67,8 +67,17 @@ impl Mail {
 /// The message process's answer about pane `address`'s messages, from
 /// the record in `dir`; None when it cannot be asked.
 pub fn ask(dir: &Path, address: &str) -> Option<Value> {
-    let req = obj([("op", "asked".into()), ("from", format!("uds:{address}").into())]);
-    super::report::ask(dir, &req.to_json()).ok().filter(|v| v.get("ok").and_then(Value::bool) == Some(true))
+    super::report::ask(dir, &request(address, None)).ok().filter(|v| v.get("ok").and_then(Value::bool) == Some(true))
+}
+
+/// The request for [`ask`]; `sending`: the tool call whose send was
+/// announced, so the answer says when.
+pub fn request(address: &str, sending: Option<&str>) -> String {
+    let mut req = obj([("op", "asked".into()), ("from", format!("uds:{address}").into())]);
+    if let Some(s) = sending {
+        req.set("sending", s.into());
+    }
+    req.to_json()
 }
 
 /// Where message `id` stands, from an answer of [`ask`].
@@ -77,10 +86,14 @@ pub fn status_of(answer: &Value, id: &str) -> Option<String> {
 }
 
 /// The newest message to the pane at `address` in an answer of
-/// [`ask`]: its id and where it stands.
-pub fn newest_to(answer: &Value, address: &str) -> Option<(String, String)> {
+/// [`ask`] recorded at `since` or later: its id and where it stands.
+pub fn newest_to(answer: &Value, address: &str, since: Ms) -> Option<(String, String)> {
     let to = format!("uds:{address}");
-    let mut rows: Vec<&Value> = ["open", "ended"].iter().flat_map(|k| answer.get(k).map_or(&[][..], Value::arr)).filter(|r| r.str_at("address") == Some(to.as_str())).collect();
+    let mut rows: Vec<&Value> = ["open", "ended"]
+        .iter()
+        .flat_map(|k| answer.get(k).map_or(&[][..], Value::arr))
+        .filter(|r| r.str_at("address") == Some(to.as_str()) && r.get("at").and_then(Value::i64).is_some_and(|at| at >= since))
+        .collect();
     rows.sort_by_key(|r| std::cmp::Reverse(r.get("at").and_then(Value::i64).unwrap_or(0)));
     let r = rows.first()?;
     Some((r.str_at("id")?.to_string(), r.str_at("status")?.to_string()))
@@ -149,7 +162,9 @@ mod tests {
         let a = m.asked(A);
         let st = status_of(&a, "q-1").unwrap();
         assert!(st.starts_with("queued, handed to pane #22 at ") && st.contains("pane #22 has been busy since ") && st.ends_with("it waits for that turn to end"), "{st}");
-        assert_eq!(newest_to(&a, "/tmp/cc-socks/mp-abcdef-22.sock").map(|(id, _)| id).as_deref(), Some("q-1"));
+        let to = "/tmp/cc-socks/mp-abcdef-22.sock";
+        assert_eq!(newest_to(&a, to, t0 + 60_000).map(|(id, _)| id).as_deref(), Some("q-1"));
+        assert_eq!(newest_to(&a, to, t0 + 60_001), None, "older than the announced send: not this one");
 
         run(&mut m, Input::TurnEnded { pane: B.into(), turn: "t0".into(), text: None, who: None }, t0 + 70_000);
         run(&mut m, Input::TurnStarted { pane: B.into(), turn: "t1".into(), ids: vec!["q-1".into()] }, t0 + 71_000);

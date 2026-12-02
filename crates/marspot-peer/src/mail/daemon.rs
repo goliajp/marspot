@@ -226,18 +226,12 @@ impl Daemon {
                 self.read_outbox()?;
                 control::ok(vec![])
             }
-            Request::Turn(r) => match self.turns.as_mut().map(|t| t.report(r)) {
-                Some(inputs) => {
-                    let mut ids = Vec::new();
-                    for input in inputs {
-                        let started = if let Input::TurnStarted { ids, .. } = &input { ids.clone() } else { Vec::new() };
-                        self.take(input)?;
-                        ids.extend(started);
-                    }
-                    control::ok(vec![("ids", Value::Arr(ids.into_iter().map(Value::from).collect()))])
+            Request::Turn(r, sending) => {
+                if sending.is_some() {
+                    self.book.mail.panes.entry(r.pane.clone()).or_default().sending = sending;
                 }
-                None => control::err("no turns are kept here"),
-            },
+                self.turn(r)?
+            }
             Request::Stop | Request::Handover => control::ok(vec![]),
             Request::Side(_) => control::err("not a request for the record"),
             Request::Status => control::ok(vec![
@@ -250,25 +244,46 @@ impl Daemon {
                 ("pinned_by", self.book.log.pinned_by(&self.book.mail).filter(|_| self.book.log.full).map_or(Value::Null, |s| Value::from(s.as_str()))),
             ]),
             Request::Open => control::ok(vec![("open", Value::Arr(self.open_list()))]),
-            Request::Asked { from } => {
+            Request::Asked { from, sending } => {
                 let a = self.book.mail.asked(&from);
-                control::ok(vec![("open", a.get("open").cloned().unwrap_or(Value::Null)), ("ended", a.get("ended").cloned().unwrap_or(Value::Null))])
-            }
-            Request::Step(input) => {
-                // a hand-over of a message the record never had: whoever
-                // reported it carries what the record would have
-                let unknown = matches!(&input, Input::HandOk { id, .. } if !self.book.mail.open.contains_key(id));
-                let out = self.take(input)?;
-                match out.answer {
-                    Some(Ok(id)) => {
-                        let status = self.book.mail.status(&id).unwrap_or_default();
-                        control::ok(vec![("id", id.into()), ("status", status.into())])
-                    }
-                    Some(Err(e)) => control::err(&e),
-                    None if unknown => control::ok(vec![("known", false.into())]),
-                    None => control::ok(vec![]),
+                let mut fields = vec![("open", a.get("open").cloned().unwrap_or(Value::Null)), ("ended", a.get("ended").cloned().unwrap_or(Value::Null))];
+                // only for the send asked about: an older announcement
+                // would let an older message pass for it
+                let at = self.book.mail.panes.get(&from).and_then(|p| p.sending.as_ref()).filter(|(id, _)| sending.as_ref() == Some(id)).map(|(_, at)| *at);
+                if let Some(at) = at {
+                    fields.push(("sending_at", at.into()));
                 }
+                control::ok(fields)
             }
+            Request::Step(input) => self.step_request(input)?,
+        })
+    }
+
+    /// A hook's report of its session's turn.
+    fn turn(&mut self, r: super::turns::Report) -> io::Result<String> {
+        let Some(inputs) = self.turns.as_mut().map(|t| t.report(r)) else { return Ok(control::err("no turns are kept here")) };
+        let mut ids = Vec::new();
+        for input in inputs {
+            let started = if let Input::TurnStarted { ids, .. } = &input { ids.clone() } else { Vec::new() };
+            self.take(input)?;
+            ids.extend(started);
+        }
+        Ok(control::ok(vec![("ids", Value::Arr(ids.into_iter().map(Value::from).collect()))]))
+    }
+
+    fn step_request(&mut self, input: Input) -> io::Result<String> {
+        // a hand-over of a message the record never had: whoever
+        // reported it carries what the record would have
+        let unknown = matches!(&input, Input::HandOk { id, .. } if !self.book.mail.open.contains_key(id));
+        let out = self.take(input)?;
+        Ok(match out.answer {
+            Some(Ok(id)) => {
+                let status = self.book.mail.status(&id).unwrap_or_default();
+                control::ok(vec![("id", id.into()), ("status", status.into())])
+            }
+            Some(Err(e)) => control::err(&e),
+            None if unknown => control::ok(vec![("known", false.into())]),
+            None => control::ok(vec![]),
         })
     }
 

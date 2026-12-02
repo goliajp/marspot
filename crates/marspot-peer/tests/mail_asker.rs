@@ -7,9 +7,13 @@
 
 mod common;
 
-use std::path::PathBuf;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
-use common::{Fixture, listen, next};
+use common::{Fixture, eventually, listen, next, send};
+use marspot_peer::envelope::{self, Header, Mode};
+use marspot_peer::frame::{self, Priority};
 use marspot_peer::json::{self, Value};
 use marspot_peer::panes;
 
@@ -39,17 +43,25 @@ fn session(f: &mut Fixture, name: &str) -> (Session, std::sync::mpsc::Receiver<S
 }
 
 /// `marspot-peer claude-hook` run as Claude Code runs it, for session
-/// `s`: its answer on stdout, parsed.
-fn hook(f: &Fixture, s: &Session, event: &str, tool: &str, input: Value) -> Option<Value> {
+/// `s` in tool call `call`: its answer on stdout, parsed.
+fn hook(f: &Fixture, s: &Session, event: &str, tool: &str, call: &str, input: Value) -> Option<Value> {
+    hook_at(f, &f.dir.join("mail"), s, event, tool, call, input).0
+}
+
+/// [`hook`] with `mail` as the message process's directory; also how
+/// long it held the session (until its stdout closed).
+fn hook_at(f: &Fixture, mail: &Path, s: &Session, event: &str, tool: &str, call: &str, input: Value) -> (Option<Value>, Duration) {
+    let start = Instant::now();
     let req = json::obj([
         ("hook_event_name", event.into()),
         ("tool_name", tool.into()),
+        ("tool_use_id", call.into()),
         ("session_id", format!("s{}", s.pid).into()),
         ("permission_mode", "bypassPermissions".into()),
         ("tool_input", input),
     ]);
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_marspot-peer"));
-    cmd.arg("claude-hook").env("HOME", f.dir.join("home")).env("MARSPOT_TEST_MAIL_DIR", f.dir.join("mail")).env_remove("CLAUDE_CONFIG_DIR");
+    cmd.arg("claude-hook").env("HOME", f.dir.join("home")).env("MARSPOT_TEST_MAIL_DIR", mail).env_remove("CLAUDE_CONFIG_DIR");
     for k in ["CODEX_THREAD_ID", "CLAUDECODE", "MARSPOT_STATE_DIR"] {
         cmd.env_remove(k);
     }
@@ -58,8 +70,10 @@ fn hook(f: &Fixture, s: &Session, event: &str, tool: &str, input: Value) -> Opti
     std::io::Write::write_all(child.stdin.as_mut().unwrap(), req.to_json().as_bytes()).unwrap();
     drop(child.stdin.take());
     let out = child.wait_with_output().unwrap();
+    let took = start.elapsed();
+    assert_eq!(out.status.code(), Some(0));
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    (!text.trim().is_empty()).then(|| json::parse(text.trim()).unwrap().get("hookSpecificOutput").cloned().unwrap())
+    ((!text.trim().is_empty()).then(|| json::parse(text.trim()).unwrap().get("hookSpecificOutput").cloned().unwrap()), took)
 }
 
 fn send_input(to: &str, body: &str) -> Value {
@@ -80,10 +94,10 @@ fn an_unserved_pane_gets_the_message_through_its_record_and_the_asker_sees_where
     f.ask(&format!(r#"{{"op":"panes","owner":"{OWNER}","open":[11]}}"#));
     assert!(std::os::unix::net::UnixStream::connect(panes::address_for(&f.dir, OWNER, 22)).is_err());
 
-    let out = hook(&f, &a, "PreToolUse", "SendMessage", send_input("answerer", "are you there")).unwrap();
+    let out = hook(&f, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "are you there")).unwrap();
     assert_eq!(out.str_at("permissionDecision"), Some("deny"));
     let why = out.str_at("permissionDecisionReason").unwrap();
-    assert!(why.contains("at most 256 panes") && why.ends_with("Do not send it again"), "{why}");
+    assert!(why.starts_with("Delivered by marspot as message ") && why.contains("at most 256 panes") && why.ends_with("Do not send it again"), "{why}");
     let got = next(&b_rx);
     assert!(got.at(&["message", "content"]).and_then(Value::str).unwrap().contains("are you there"));
     let want_from = format!("uds:{}", panes::address_for(&f.dir, OWNER, 11).display());
@@ -91,12 +105,12 @@ fn an_unserved_pane_gets_the_message_through_its_record_and_the_asker_sees_where
     let id = got.str_at("msg_id").unwrap().to_string();
     assert!(why.contains(&id[..8]), "{why}");
 
-    let after = hook(&f, &a, "PostToolUse", "SendMessage", send_input("answerer", "are you there")).unwrap();
+    let after = hook(&f, &a, "PostToolUse", "SendMessage", "c1", send_input("answerer", "are you there")).unwrap();
     let said = after.str_at("additionalContext").unwrap();
     assert!(said.starts_with(&format!("marspot message {}: queued, handed to answerer#22 at ", &id[..8])), "{said}");
     assert!(said.contains("comes back to this pane (asker#11)"), "{said}");
 
-    let list = hook(&f, &a, "PostToolUse", "ListAgents", json::obj([])).unwrap();
+    let list = hook(&f, &a, "PostToolUse", "ListAgents", "c2", json::obj([])).unwrap();
     let text = list.str_at("additionalContext").unwrap();
     assert!(text.contains("Messages this pane sent that are still open (1):") && text.contains(&id[..8]), "{text}");
 }
@@ -112,12 +126,74 @@ fn a_send_while_the_message_process_is_down_waits_for_it() {
     table(&f, &[("asker", 11, &a), ("answerer", 22, &b)]);
     f.mail.kill().unwrap();
     f.mail.wait().unwrap();
-    let out = hook(&f, &a, "PreToolUse", "SendMessage", send_input("answerer", "later then")).unwrap();
+    let out = hook(&f, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "later then")).unwrap();
     let why = out.str_at("permissionDecisionReason").unwrap();
-    assert!(why.contains("restarting its message process") && why.ends_with("Do not send it again"), "{why}");
+    assert!(why.starts_with("Delivered by marspot as message ") && why.contains("restarting its message process") && why.ends_with("Do not send it again"), "{why}");
     assert!(f.dir.join("mail/outbox.jsonl").exists());
     f.restart_mail();
     let got = next(&b_rx);
     assert!(got.at(&["message", "content"]).and_then(Value::str).unwrap().contains("later then"));
-    assert!(b_rx.recv_timeout(std::time::Duration::from_millis(500)).is_err(), "once");
+    assert!(b_rx.recv_timeout(Duration::from_millis(500)).is_err(), "once");
+}
+
+/// Right after a send whose message the record has not taken yet, the
+/// asker is told nothing, never where an older question stands; a send
+/// the hook never announced is not matched to any row either.
+#[test]
+fn an_older_question_is_never_reported_as_the_one_just_sent() {
+    let mut f = Fixture::new(10_000);
+    let (a, _a_rx) = session(&mut f, "a1");
+    let (b, b_rx) = session(&mut f, "b1");
+    table(&f, &[("asker", 11, &a), ("answerer", 22, &b)]);
+    f.ask(&format!(r#"{{"op":"panes","owner":"{OWNER}","open":[11,22]}}"#));
+    let from = format!("uds:{}", panes::address_for(&f.dir, OWNER, 11).display());
+    let h = Header { from: from.clone(), from_name: Some("asker".into()), from_mode: Some(Mode::Bypass) };
+    send(&panes::address_for(&f.dir, OWNER, 22), &frame::user_line(&envelope::encode(&h, "first?"), &from, Priority::Next, "q-old"));
+    next(&b_rx);
+
+    // the hook sends the next one on to the served address; Claude Code
+    // would write it, and here it has not yet
+    let out = hook(&f, &a, "PreToolUse", "SendMessage", "c2", send_input("answerer", "second?")).unwrap();
+    assert!(out.get("updatedInput").is_some(), "{out:?}");
+    assert_eq!(hook(&f, &a, "PostToolUse", "SendMessage", "c2", send_input("answerer", "second?")), None);
+    assert_eq!(hook(&f, &a, "PostToolUse", "SendMessage", "c9", send_input("answerer", "second?")), None, "never announced");
+
+    send(&panes::address_for(&f.dir, OWNER, 22), &frame::user_line(&envelope::encode(&h, "second?"), &from, Priority::Next, "q-new"));
+    next(&b_rx);
+    let after = hook(&f, &a, "PostToolUse", "SendMessage", "c2", send_input("answerer", "second?")).unwrap();
+    let said = after.str_at("additionalContext").unwrap();
+    assert!(said.starts_with("marspot message q-new"), "{said}");
+}
+
+/// A message process that takes connections and never answers: every
+/// hook the asker runs is back within its bound, the PreToolUse
+/// decision is made in the hook itself, and the message and the turn
+/// report wait in the outbox afterwards.
+#[test]
+fn a_hung_message_process_holds_no_send_hook_past_its_bound() {
+    let mut f = Fixture::new(10_000);
+    let (a, _a_rx) = session(&mut f, "a1");
+    let (b, _b_rx) = session(&mut f, "b1");
+    table(&f, &[("asker", 11, &a), ("answerer", 22, &b)]);
+    f.ask(&format!(r#"{{"op":"panes","owner":"{OWNER}","open":[11]}}"#));
+    let hung = f.dir.join("hung");
+    std::fs::create_dir_all(&hung).unwrap();
+    let l = UnixListener::bind(hung.join("ctl.sock")).unwrap();
+    std::thread::spawn(move || {
+        let held: Vec<UnixStream> = l.incoming().flatten().collect();
+        drop(held);
+    });
+    let bound = Duration::from_millis(400);
+    let (out, took) = hook_at(&f, &hung, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "anyone?"));
+    assert!(took < bound, "PreToolUse took {took:?}");
+    let why = out.unwrap().str_at("permissionDecisionReason").unwrap().to_string();
+    assert!(why.starts_with("Delivered by marspot as message ") && why.ends_with("Do not send it again"), "{why}");
+    for (event, tool) in [("PostToolUse", "SendMessage"), ("PostToolUse", "ListAgents")] {
+        let (_, took) = hook_at(&f, &hung, &a, event, tool, "c1", send_input("answerer", "anyone?"));
+        assert!(took < bound, "{event} {tool} took {took:?}");
+    }
+    let outbox = |n: usize| std::fs::read_to_string(hung.join("outbox.jsonl")).is_ok_and(|t| t.lines().count() == n);
+    assert!(eventually(|| outbox(2)), "the turn report and the message wait for the process");
+    let text = std::fs::read_to_string(hung.join("outbox.jsonl")).unwrap();
+    assert!(text.contains(r#""op":"submit""#) && text.contains("anyone?"), "{text}");
 }

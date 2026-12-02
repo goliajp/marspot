@@ -188,6 +188,9 @@ pub fn backoff(failures: u32) -> Ms {
 pub struct PaneNow {
     pub turn: Option<String>,
     pub busy_since: Option<Ms>,
+    /// The tool call last announced as about to send from this pane,
+    /// and when: a row older than that is not the message it sent.
+    pub sending: Option<(String, Ms)>,
 }
 
 #[derive(Debug, Default)]

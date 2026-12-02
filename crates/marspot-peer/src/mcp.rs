@@ -199,7 +199,7 @@ impl Server {
             "ListAgents" => {
                 let me = me.as_ref().and_then(|m| m.as_ref().ok().copied());
                 let mut text = peers::listing(&entries, &panes, me, now_ms);
-                if let Some(more) = me.and_then(|m| crate::asker::pending(m.pid)) {
+                if let Some(more) = me.and_then(|m| crate::asker::pending(m.pid, None)) {
                     text.push('\n');
                     text.push_str(&more);
                 }

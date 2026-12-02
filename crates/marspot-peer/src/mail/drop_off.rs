@@ -22,6 +22,22 @@ pub enum Dropped {
 /// Put message frame `line` for the pane at `address` into that pane's
 /// record.  `Err` says why it went nowhere.
 pub fn submit(address: &str, line: &str) -> Result<Dropped, String> {
+    let (dir, req) = request(address, line)?;
+    answered(report::send_or_leave(&dir, &req)?)
+}
+
+/// What an answer to a submit says; None: it waits in the outbox.
+pub fn answered(answer: Option<Value>) -> Result<Dropped, String> {
+    match answer {
+        Some(v) if v.get("ok").and_then(Value::bool) == Some(true) => Ok(Dropped::Taken),
+        Some(v) => Err(v.str_at("error").unwrap_or("refused").to_string()),
+        None => Ok(Dropped::Queued),
+    }
+}
+
+/// The message process's directory for the pane at `address`, and the
+/// submit request that puts message frame `line` into its record.
+pub fn request(address: &str, line: &str) -> Result<(std::path::PathBuf, String), String> {
     let (_, owner) = panes::at_address(address).ok_or("no live marspot lists that pane address")?;
     let live = post::live_panes();
     let from = crate::frame::parse_line(line.trim_end()).ok().and_then(|f| match f {
@@ -44,9 +60,5 @@ pub fn submit(address: &str, line: &str) -> Result<Dropped, String> {
     if let Some(n) = &s.name {
         req.set("name", n.as_str().into());
     }
-    match report::send_or_leave(&panes::mail_dir(&owner), &req.to_json())? {
-        Some(v) if v.get("ok").and_then(Value::bool) == Some(true) => Ok(Dropped::Taken),
-        Some(v) => Err(v.str_at("error").unwrap_or("refused").to_string()),
-        None => Ok(Dropped::Queued),
-    }
+    Ok((panes::mail_dir(&owner), req.to_json()))
 }
