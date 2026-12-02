@@ -350,6 +350,7 @@ mod tests {
 
     mod acting;
     mod refused;
+    mod five_wait;
     mod settings_file;
     mod telling;
     mod leaving;

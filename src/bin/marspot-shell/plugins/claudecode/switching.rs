@@ -263,7 +263,11 @@ impl ClaudecodePlugin {
                 }
                 return;
             }
-            quota::Move::To(target) => target,
+            quota::Move::To(target) => {
+                // a wait said before is over: the pane will answer elsewhere
+                tally.hold_said = None;
+                target
+            }
         };
         let went = refused_timed::go(host, tally, sid, from, target, meta.claude.pid);
         let told_at = tally.told.map(|t| t.1);
