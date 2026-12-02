@@ -49,10 +49,9 @@ fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: 
     let name = |what: &str, k: usize| format!("pane/{}/{}/{what}{k}", g.agent, g.proj);
     for (k, left) in g.initial_left.iter().enumerate() {
         let mut s = Stream::new(world, seed, &name("i", k));
-        let attend = Stream::new(world, seed, &format!("attend/{}", name("i", k)));
         // still open when the trace ended: a life longer than what was seen
         let life = left.or_else(|| g.lives.draw_beyond(seen, &mut s)).unwrap_or(span + 1.0);
-        run.pane(g, &mut s, &mut Spawn { sid: sid0 + k as u64, born: from, life, initial: true, attend });
+        run.pane(g, &mut s, &mut Spawn::new((world, seed, &name("i", k)), sid0 + k as u64, from, life, true));
         if left.is_none() {
             seat(run, g, (world, seed), (sid0, k), from as f64 + life, seen);
         }
@@ -63,13 +62,13 @@ fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: 
     while t < run.end {
         if births.chance(g.births.at(t), STEP as f64) {
             let born = t + (births.uniform() * STEP as f64) as i64;
-            let mut s = Stream::new(world, seed, &name("b", k));
-            let attend = Stream::new(world, seed, &format!("attend/{}", name("b", k)));
-            let life = g.lives.draw(&mut s).unwrap_or(span + 1.0);
+            let what = name("b", k);
+            let mut s = Stream::new(world, seed, &what);
+            let life = g.birth_lives.draw(&mut s).unwrap_or(span + 1.0);
             let sid = sid0 + (g.initial_left.len() + k) as u64;
             k += 1;
             if born < run.end && sid < sid0 + SEAT_SIDS {
-                run.pane(g, &mut s, &mut Spawn { sid, born, life, initial: false, attend });
+                run.pane(g, &mut s, &mut Spawn::new((world, seed, &what), sid, born, life, false));
             }
         }
         t += STEP;
@@ -90,13 +89,12 @@ fn seat(run: &mut Run<'_>, g: &Group, (world, seed): (&str, u64), (sid0, k): (u6
     while at < run.end as f64 && j < SEAT_MAX && base + j < sid0 + SID_GROUP {
         let what = format!("pane/{}/{}/s{k}.{j}", g.agent, g.proj);
         let mut s = Stream::new(world, seed, &what);
-        let attend = Stream::new(world, seed, &format!("attend/{what}"));
         let born = at as i64 + g.rests.draw(&mut s).unwrap_or(0.0) as i64;
         let life = g.lives.draw_beyond(seen, &mut s).unwrap_or(span + 1.0);
         if born >= run.end {
             break;
         }
-        run.pane(g, &mut s, &mut Spawn { sid: base + j, born, life, initial: false, attend });
+        run.pane(g, &mut s, &mut Spawn::new((world, seed, &what), base + j, born, life, false));
         at = born as f64 + life;
         j += 1;
     }

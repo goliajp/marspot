@@ -26,11 +26,12 @@ fn group_line(g: &Group) -> String {
     let n = |v: Option<f64>| v.map_or("-".to_string(), |x| format!("{x:.0}"));
     let usage = match &g.usage {
         Usage::Points { rate, phi, fable_panes } => format!(
-            "pts/busy-h fable-panes n={} p50={:.3} other-panes n={} p50={:.3} fable-pane share={fable_panes:.2} phi fable-panes n={} p50={:.2} other-panes n={} p50={:.2}",
+            "pts/busy-h fable-panes n={} p50={:.3} other-panes n={} p50={:.3} fable-pane share={} phi fable-panes n={} p50={:.2} other-panes n={} p50={:.2}",
             rate[0].len(),
             rate[0].quantile(0.5).unwrap_or(0.0),
             rate[1].len(),
             rate[1].quantile(0.5).unwrap_or(0.0),
+            fable_panes.map_or("-".to_string(), |x| format!("{x:.2}")),
             phi[0].len(),
             phi[0].quantile(0.5).unwrap_or(0.0),
             phi[1].len(),

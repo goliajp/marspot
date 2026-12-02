@@ -12,6 +12,7 @@ use crate::sched::drive::{clock, today};
 use crate::sched::sim::acct::KAPPA;
 use crate::sched::sim::fleet;
 use crate::sched::sim::obs;
+use crate::sched::sim::price::Price;
 use crate::sched::sim::state::Ev;
 
 const EPS: f64 = 1e-12;
@@ -117,10 +118,14 @@ impl Run<'_> {
         p.rest_moves = h.rest_moves.clone();
     }
 
-    /// The accounts at probe `i`: the fleet is run up to it, nothing else.
+    /// The accounts at probe `i`: a copy of the fleet is run up to it.
+    /// Running the fleet itself up to it would split its span there, and
+    /// the split (a pane's context grows in whole tokens a span, its last
+    /// reply moves to the probe) changes what a policy reads and decides.
     pub(super) fn probe(&mut self, t: i64) {
-        fleet::advance(&mut self.st, self.cfg.script, t, &mut self.price);
-        let st = &self.st;
+        let mut st = self.st.look();
+        let mut scratch = Price::new(self.price.params, self.price.shares, st.windowed.len(), 1);
+        fleet::advance(&mut st, self.cfg.script, t, &mut scratch);
         let accounts = st.windowed.iter().zip(&st.served).map(|(a, s)| Sample { id: a.id, w: a.w, v: a.v, served: *s }).collect();
         self.rec.probes.push((t, accounts));
     }

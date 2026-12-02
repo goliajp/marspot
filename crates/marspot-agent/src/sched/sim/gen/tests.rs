@@ -127,7 +127,7 @@ fn sim_fit_reads_panes_turns_use_attendance_helpers_and_accounts() {
     assert!(steps.len() == 1 && steps[0].0 == 20.0 * H as f64 && (steps[0].1 - 0.2).abs() < 1e-12, "{steps:?}");
     assert_eq!((g.turns.quantile(0.5), g.rests.quantile(0.5)), (Some(60.0), Some(240.0)));
     let Usage::Points { rate, phi, fable_panes } = &g.usage else { panic!("alpha panes have points") };
-    assert_eq!((phi[0].values(), phi[1].values(), *fable_panes), (&[0.5, 0.5, 0.5][..], &[0.0, 0.0][..], 0.6));
+    assert_eq!((phi[0].values(), phi[1].values(), *fable_panes), (&[0.5, 0.5, 0.5][..], &[0.0, 0.0][..], Some(0.6)));
     assert!((rate[0].quantile(0.5).unwrap() - 1.0).abs() < 1e-6);
     assert!(!fit.attend_lines);
     assert!(g.attend.iter().any(|a| *a > 0.0));

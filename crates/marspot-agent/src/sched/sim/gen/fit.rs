@@ -14,9 +14,11 @@ pub enum Usage {
     /// Points per busy hour by the pane's class (`[fable, other]`: the
     /// class its pane line names, else Fable when its Fable share φ is
     /// at least a half), φ per pane of each class, and the share of
-    /// panes that are Fable panes.  A Fable pane's φ is often well
-    /// under one: its helpers and subagents run on other models.
-    Points { rate: [Empirical; 2], phi: [Empirical; 2], fable_panes: f64 },
+    /// panes that are Fable panes, `None` when no pane's class is known
+    /// (none named one and none used anything).  A Fable pane's φ is
+    /// often well under one: its helpers and subagents run on other
+    /// models.
+    Points { rate: [Empirical; 2], phi: [Empirical; 2], fable_panes: Option<f64> },
     /// An agent metered in tokens: whole busy hours of `[in, cached, out]` tokens.
     Tokens { hours: Vec<[f64; 3]> },
 }
@@ -33,8 +35,14 @@ pub struct Group {
     /// New panes per hour, by hour of the week.
     pub births: Rates,
     /// Pane lifetimes, the panes still open at the end counted as
-    /// lower bounds; a group with no pane ended takes its agent's.
+    /// lower bounds; a group with no pane ended takes its agent's.  An
+    /// initial pane and its seat's successors draw from these.
     pub lives: Lives,
+    /// The lifetimes of the panes born inside the trace alone, which
+    /// births draw from.  The initial panes' long lives belong to the
+    /// seats, which keep them open for the whole run already; drawn by
+    /// births too, they kept a share of every birth open for days.
+    pub birth_lives: Lives,
     pub turns: Empirical,
     pub rests: Empirical,
     pub usage: Usage,
@@ -103,9 +111,18 @@ pub fn fit(text: &str) -> Option<Fit> {
         let all: Vec<(f64, bool)> = by_group.iter().filter(|(k, _)| k.0 == g.agent).flat_map(|(_, ps)| lives(ps, start, end)).collect();
         g.lives = Lives::fit(&all);
     }
+    for g in groups.iter_mut().filter(|g| g.birth_lives.ended() == 0) {
+        let born: Vec<(f64, bool)> = by_group.iter().filter(|(k, _)| k.0 == g.agent).flat_map(|(_, ps)| lives(&born_in(ps, start), start, end)).collect();
+        g.birth_lives = Lives::fit(&born);
+    }
     super::fit_more::helpers(&recs, &all, &mut groups);
     let resets = super::resets::rates(text);
     Some(Fit { start, end, groups, accounts: super::fit_more::accounts(&recs), growth: 0.0, attend_lines, resets })
+}
+
+/// The panes of `ps` born inside a trace that starts at `start`.
+fn born_in<'a>(ps: &[&'a Pane], start: i64) -> Vec<&'a Pane> {
+    ps.iter().filter(|p| p.first > start + SNAPSHOT).copied().collect()
 }
 
 fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), attend_lines: bool) -> Group {
@@ -122,6 +139,7 @@ fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), at
         initial_left,
         births: Rates::fit(&events, &watched(start, end)),
         lives: Lives::fit(&lives(ps, start, end)),
+        birth_lives: Lives::fit(&lives(&born_in(ps, start), start, end)),
         turns: Empirical::new(ps.iter().flat_map(|p| p.turns.iter().map(|(a, b)| (b - a) as f64)).collect()),
         rests: Empirical::new(ps.iter().flat_map(|p| p.rests.iter().copied()).collect()),
         usage,
@@ -169,19 +187,24 @@ fn usage(points: bool, busy: &[(Option<bool>, Vec<[f64; 3]>)]) -> Usage {
         return Usage::Tokens { hours: busy.iter().flat_map(|b| b.1.iter().copied()).collect() };
     }
     let (mut rate, mut phi) = ([Vec::new(), Vec::new()], [Vec::new(), Vec::new()]);
+    let mut known = [0usize; 2];
     for (fable, hours) in busy {
         let (f, o) = hours.iter().fold((0.0, 0.0), |a, h| (a.0 + h[0], a.1 + h[1]));
         // a pane that used nothing still had its busy hours
         if f + o <= 0.0 {
             rate[usize::from(*fable != Some(true))].extend(hours.iter().map(|_| 0.0));
+            if let Some(x) = fable {
+                known[usize::from(!x)] += 1;
+            }
             continue;
         }
         let share = f / (f + o);
         let class = usize::from(!fable.unwrap_or(share >= 0.5));
+        known[class] += 1;
         phi[class].push(share);
         rate[class].extend(hours.iter().map(|h| h[0] + h[1]));
     }
-    let n = (phi[0].len() + phi[1].len()) as f64;
-    let fable_panes = if n > 0.0 { phi[0].len() as f64 / n } else { 0.0 };
+    let n = known[0] + known[1];
+    let fable_panes = (n > 0).then(|| known[0] as f64 / n as f64);
     Usage::Points { rate: rate.map(Empirical::new), phi: phi.map(Empirical::new), fable_panes }
 }
