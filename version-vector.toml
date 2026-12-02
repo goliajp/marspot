@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1238"  # a Claude send hook waits 100 ms at most and reports only the message it sent
+shell   = "0.7.1239"  # a full stash keeps notices, subscriptions and the ends of things
 core    = "0.12.910"  # the settings hit-density test lists the installed fonts once
 session = "0.11.526"  # the shell and core speak countdown frames

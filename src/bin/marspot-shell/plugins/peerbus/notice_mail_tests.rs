@@ -118,3 +118,34 @@ fn an_older_message_process_leaves_the_notice_to_the_relay() {
     BufReader::new(c).read_line(&mut got).unwrap();
     assert_eq!(parse(&got).unwrap().str_at("orig_msg_id"), Some("sub-9"));
 }
+
+/// A full stash of messages drops nothing else: a subscription is
+/// taken at once, an idle notice goes to the pane's record, and the
+/// worker's end is kept past the cap.
+#[test]
+fn a_full_stash_keeps_notices_subscriptions_and_the_end() {
+    use super::super::worker::{Event, MAX_STASH};
+    use marspot_peer::frame::UserFrame;
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    let key = w.bindings[&SID].key;
+    let from = format!("uds:{}", asker.socket.display());
+    let h = Header { from: from.clone(), from_name: Some("asker".into()), from_mode: Some(Mode::Bypass) };
+    for i in 0..MAX_STASH {
+        let frame = UserFrame { content: envelope::encode(&h, "held"), from: Some(from.clone()), priority: Priority::Next, msg_id: Some(format!("held-{i}")) };
+        w.stash.push_back(Event::Inbound { key, frame, peer_pid: None });
+    }
+    w.set_aside(Event::Subscribe { key, from: from.clone(), msg_id: "sub-1".into() });
+    assert!(w.bindings[&SID].subs.iter().any(|(_, id)| id == "sub-1"), "taken at once");
+    w.set_aside(Event::Notice { key, from: from.clone(), state: "idle".into(), finished_at: None });
+    let codex = format!("uds:{}", w0.addr(CODEX));
+    let open = w0.ask(r#"{"op":"open"}"#);
+    let held = open.get("open").unwrap().arr().iter().any(|m| m.str_at("from") == Some("marspot") && m.str_at("to") == Some(codex.as_str()));
+    assert!(held, "the record holds the notice: {}", open.to_json());
+    assert_eq!(w.stash.len(), MAX_STASH);
+    w.set_aside(Event::Stop);
+    assert_eq!(w.stash.len(), MAX_STASH + 1);
+    assert!(matches!(w.stash.back(), Some(Event::Stop)));
+}

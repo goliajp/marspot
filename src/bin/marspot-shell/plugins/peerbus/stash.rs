@@ -6,7 +6,9 @@
 //! pass or a check is run again anyway.  Only a stash made all of
 //! messages turns the new one away, and says so: a message the record
 //! holds is tried again by the record, any other gets a full-queue
-//! receipt.
+//! receipt.  Nothing else is dropped: a subscription is taken at once,
+//! an idle notice goes to the pane's record, and the end of the worker,
+//! of a connection or a move is kept past the cap.
 
 use marspot_peer::frame::{DropReason, Receipt};
 use marspot_term::lx_warn;
@@ -47,9 +49,18 @@ impl Worker {
     }
 
     fn turn_away(&mut self, ev: Event) {
-        let Event::Inbound { key, frame, .. } = ev else {
-            lx_warn!("peerbus.stash.full", "turned away an event: the stash holds nothing but messages");
-            return;
+        let (key, frame) = match ev {
+            Event::Inbound { key, frame, .. } => (key, frame),
+            // only touches what this side holds, so it is safe mid-call
+            Event::Subscribe { key, from, msg_id } => return self.subscribe(key, from, msg_id),
+            Event::Notice { key, from, state, finished_at } => return self.notice_by_record(key, &from, &state, finished_at),
+            // one per worker, per connection, per move a person asked
+            // for: these pass the cap by few, and none can be had again
+            Event::Stop | Event::RpcClosed { .. } | Event::Move(_) => return self.stash.push_back(ev),
+            _ => {
+                lx_warn!("peerbus.stash.full", "turned away an event: the stash holds nothing but messages");
+                return;
+            }
         };
         let sid = self.bindings.iter().map(|(s, b)| (*s, b.key, &b.inbox)).chain(self.gemini.iter().map(|(s, g)| (*s, g.key, &g.inbox))).find(|(_, k, _)| *k == key);
         let Some((sid, _, inbox)) = sid else { return };
@@ -60,6 +71,17 @@ impl Worker {
             self.codex_hand_failed(sid, id, reason);
         } else if let Some(to) = deliver::reply_address(&frame) {
             deliver::send_receipt(&relay, &to, &address, Receipt::Dropped(DropReason::QueueFull), frame.msg_id.as_deref(), reason);
+        }
+    }
+
+    /// An idle notice for a session here that cannot be set aside: the
+    /// pane's record takes it and hands it over when the session can.
+    fn notice_by_record(&mut self, key: u64, from: &str, state: &str, finished_at: Option<i64>) {
+        let sid = self.bindings.iter().map(|(s, b)| (*s, b.key)).chain(self.gemini.iter().map(|(s, g)| (*s, g.key))).find(|(_, k)| *k == key).map(|(s, _)| s);
+        let Some(sid) = sid else { return };
+        let Some(text) = super::idle::notice_text(sid, from, state, finished_at) else { return };
+        if !self.notice_to_record(sid, &text) {
+            lx_warn!("peerbus.stash.full", "an idle notice found neither room nor a record to take it", sid = sid);
         }
     }
 }
