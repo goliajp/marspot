@@ -12,10 +12,13 @@
 //!
 //! The two sides go in rounds, and which side picks first alternates so
 //! that both sides' refusals are exercised whatever the load.  In even
-//! rounds the app side takes the lock and picks, the host then sends its
-//! start, and the app side lets go of the lock only once that start is in
-//! flight: the host's pick waits on the app side's lock.  In odd rounds
-//! the host's start completes before the app side picks.  Each side gives
+//! rounds the app side takes the lock and reads the leases, the host then
+//! sends its start, and the app side keeps the lock for `HOLD` more before
+//! it writes its pick and lets go: the host's pick, made early in its
+//! start, has to wait on the lock.  Were the lock not exclusive, both
+//! sides would pick from the same leases, take the same last place, and
+//! the watcher would see the account overfilled.  In odd rounds the
+//! host's start completes before the app side picks.  Each side gives
 //! back only after both picks of the round, and the host starts the next
 //! round only after the app side finished this one, so neither side can
 //! run ahead of the other.
@@ -39,6 +42,9 @@ const PICKS: usize = 100;
 const KEEP: usize = 4;
 const ACCOUNTS: [(u8, f64); 3] = [(1, 0.95), (2, 0.96), (3, 0.97)];
 const ROLE: &str = "MARSPOT_TEST_EMBED_APP_SIDE";
+/// How long the app side keeps the lock in an even round after the
+/// host's start went out: long enough for the host's pick to reach it.
+const HOLD: Duration = Duration::from_millis(50);
 
 fn readings(used: &[(u8, f64)]) -> Readings {
     let now = marspot_accounts::unix_now();
@@ -94,9 +100,10 @@ fn progress(d: &Dir, side: &str) -> usize {
 }
 
 /// The app side: in round `i`, pick under the lock (in even rounds
-/// holding it until the host's start is in flight), give back once the
-/// host finished the round, report the round done; then hold its leases
-/// until killed.  Each round's time under the lock goes to `app-picks`.
+/// reading the leases, then holding the lock for `HOLD` after the host's
+/// start is in flight before writing), give back once the host finished
+/// the round, report the round done; then hold its leases until killed.
+/// Each round's time under the lock goes to `app-picks`.
 #[test]
 fn child_app_picker() {
     if std::env::var_os(ROLE).is_none() {
@@ -112,6 +119,11 @@ fn child_app_picker() {
         let t0 = nanos();
         let now = marspot_accounts::unix_now();
         let leases = lease::sweep(&d, now, &lock).unwrap();
+        if i % 2 == 0 {
+            std::fs::write(d.root().join("app-locked"), (i + 1).to_string()).unwrap();
+            wait_for(Duration::from_secs(300), || progress(&d, "host-sent") > i);
+            std::thread::sleep(HOLD);
+        }
         match pick_locked(&d, &spec(), &leases, now, &lock) {
             Ok(l) => {
                 placed += 1;
@@ -119,10 +131,6 @@ fn child_app_picker() {
             }
             Err(Error::NoAccount { .. }) => refused += 1,
             Err(e) => panic!("app side: {e}"),
-        }
-        if i % 2 == 0 {
-            std::fs::write(d.root().join("app-locked"), (i + 1).to_string()).unwrap();
-            wait_for(Duration::from_secs(300), || progress(&d, "host-sent") > i);
         }
         let t1 = nanos();
         drop(lock);
@@ -253,13 +261,25 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
             a0.parse::<u128>().unwrap() <= *h1 && a1.parse::<u128>().unwrap() >= *h0
         })
         .count();
-    eprintln!("acceptance-7: rooms {rooms:?}, most leases seen {most:?} in {looks} looks; host placed {placed} refused {refused}; app placed {app_placed} refused {app_refused}; in {overlapped} of {PICKS} rounds the app side held the lock while the host's start was in flight");
+    // the host's start went out before the app side's hold began, so with
+    // an exclusive lock it cannot return before the app side let go
+    let early: Vec<usize> = app_windows
+        .lines()
+        .zip(&host_windows)
+        .enumerate()
+        .filter(|(i, (l, (_, h1)))| i % 2 == 0 && l.split_once(' ').unwrap().1.parse::<u128>().unwrap() > *h1)
+        .map(|(i, _)| i)
+        .collect();
+    let shortest = host_windows.iter().step_by(2).map(|(h0, h1)| h1 - h0).min().unwrap() / 1_000_000;
+    eprintln!("acceptance-7: rooms {rooms:?}, most leases seen {most:?} in {looks} looks; host placed {placed} refused {refused}; app placed {app_placed} refused {app_refused}; in {overlapped} of {PICKS} rounds the app side held the lock while the host's start was in flight; shortest even-round host start {shortest} ms");
     for (i, (m, r)) in most.iter().zip(&rooms).enumerate() {
         assert!(m <= r, "P{} held {m} leases, room for {r}", ACCOUNTS[i].0);
     }
     assert!(looks > 0 && placed > 0 && refused > 0, "the accounts filled and the host was refused");
     assert!(app_placed > 0 && app_refused > 0, "the accounts filled and the app side was refused");
-    assert!(overlapped >= PICKS / 2, "the app side held the lock during the host's start in every even round");
+    assert!(early.is_empty(), "the host's start returned while the app side held the lock in rounds {early:?}");
+    assert!(shortest >= HOLD.as_millis(), "an even-round host start took {shortest} ms, under the app side's hold");
+    assert!(overlapped >= PICKS / 2, "the app side held the lock while the host's start was in flight in only {overlapped} of {PICKS} rounds");
 
     // the app side is killed: the host's next pick removes its leases
     let app_pid = app.0.id() as i32;
