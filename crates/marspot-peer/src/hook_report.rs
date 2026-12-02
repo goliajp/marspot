@@ -40,6 +40,12 @@ pub struct Turn<'a> {
 /// Report `t`; the ids the message process took as started, None when
 /// nothing was reported or no answer came.
 pub fn turn(t: &Turn<'_>) -> Option<Vec<String>> {
+    turn_by(t, None, Instant::now() + HOLD)
+}
+
+/// [`turn`], waiting for the answer until `deadline`; `sending`: the
+/// tool call about to send a message, announced with the time.
+pub fn turn_by(t: &Turn<'_>, sending: Option<&str>, deadline: Instant) -> Option<Vec<String>> {
     let (pane, owner) = panes::served(t.pid)?;
     let addr = pane.address.as_deref()?;
     let mut req = obj([
@@ -59,27 +65,46 @@ pub fn turn(t: &Turn<'_>) -> Option<Vec<String>> {
     if let Some(m) = t.mode {
         req.set("mode", m.as_str().into());
     }
-    let answer = deliver(&panes::mail_dir(&owner), &req.to_json())?;
+    if let Some(s) = sending {
+        req.set("sending", s.into());
+        req.set("sending_at", crate::mcp::now_ms().into());
+    }
+    let Handed::Answer(answer) = hand(&panes::mail_dir(&owner), &req.to_json(), deadline) else { return None };
     Some(answer.get("ids").map_or(&[][..], Value::arr).iter().filter_map(|i| i.str().map(str::to_string)).collect())
 }
 
-/// `req` to the message process in `dir`: its answer when it came
-/// within [`HOLD`], otherwise None and the rest left to a child.
-fn deliver(dir: &Path, req: &str) -> Option<Value> {
+/// What became of a request handed to the message process.
+#[derive(Debug)]
+pub enum Handed {
+    /// Its answer, in time.
+    Answer(Value),
+    /// Left in the outbox, or carried on by a child that leaves it
+    /// there unless the process answers within [`report::WAIT`].
+    Later,
+    /// It could not even be left in the outbox: why.
+    Lost(String),
+}
+
+/// `req` to the message process in `dir`: its answer when it came by
+/// `deadline`, otherwise the rest left to a child.
+pub fn hand(dir: &Path, req: &str, deadline: Instant) -> Handed {
+    hand_then(dir, req, deadline, |_| {})
+}
+
+/// [`hand`]; `refused` gets the reason when the answer the child waited
+/// for refuses the request, since nobody else hears of it then.
+pub fn hand_then(dir: &Path, req: &str, deadline: Instant, refused: impl FnOnce(&str)) -> Handed {
     let start = Instant::now();
+    let leave = || report::leave(dir, req).map_or_else(Handed::Lost, |()| Handed::Later);
     let Ok(stream) = marspot_term::uds_path::connect(run::ctl_path(dir)) else {
         // nobody takes connections there: a process reads its outbox
         // when it starts
-        let _ = report::leave(dir, req);
-        return None;
+        return leave();
     };
-    let mut call = Call { stream, out: format!("{}\n", req.trim_end()).into_bytes(), sent: 0, answer: Vec::new() };
-    match call.run(start + HOLD) {
-        Step::Answer(v) => return Some(v),
-        Step::Broken => {
-            let _ = report::leave(dir, req);
-            return None;
-        }
+    let mut call = Call::new(stream, req);
+    match call.run(deadline) {
+        Step::Answer(v) => return Handed::Answer(v),
+        Step::Broken => return leave(),
         Step::Late => {}
     }
     // SAFETY: a hook runs on one thread, so the child holds no lock
@@ -87,18 +112,34 @@ fn deliver(dir: &Path, req: &str) -> Option<Value> {
     match unsafe { marspot_sys::fork() } {
         0 => {
             detach_stdio();
-            if !matches!(call.run(start + report::WAIT), Step::Answer(_)) && report::leave(dir, req).is_ok() {
-                // a process that is up but was slow reads it now
-                let _ = report::ask(dir, r#"{"op":"outbox"}"#);
+            match call.run(start + report::WAIT) {
+                Step::Answer(v) => {
+                    if v.get("ok").and_then(Value::bool) == Some(false) {
+                        refused(v.str_at("error").unwrap_or("refused"));
+                    }
+                }
+                Step::Broken | Step::Late => {
+                    if report::leave(dir, req).is_ok() {
+                        // a process that is up but was slow reads it now
+                        let _ = report::ask(dir, r#"{"op":"outbox"}"#);
+                    }
+                }
             }
             // SAFETY: ends the child without running the parent's exit work
             unsafe { marspot_sys::_exit(0) }
         }
-        pid if pid < 0 => {
-            let _ = report::leave(dir, req);
-            None
-        }
-        _ => None,
+        pid if pid < 0 => leave(),
+        _ => Handed::Later,
+    }
+}
+
+/// A question to the message process in `dir` whose answer is worth
+/// nothing after `deadline`: None past it, and nothing left behind.
+pub fn ask_by(dir: &Path, req: &str, deadline: Instant) -> Option<Value> {
+    let stream = marspot_term::uds_path::connect(run::ctl_path(dir)).ok()?;
+    match Call::new(stream, req).run(deadline) {
+        Step::Answer(v) => Some(v),
+        Step::Broken | Step::Late => None,
     }
 }
 
@@ -136,6 +177,10 @@ enum Step {
 }
 
 impl Call {
+    fn new(stream: UnixStream, req: &str) -> Call {
+        Call { stream, out: format!("{}\n", req.trim_end()).into_bytes(), sent: 0, answer: Vec::new() }
+    }
+
     /// Write the rest of the request and read the answer line, until
     /// `deadline`.
     fn run(&mut self, deadline: Instant) -> Step {

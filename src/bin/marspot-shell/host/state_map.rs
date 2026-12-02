@@ -259,6 +259,12 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("peerbus/mail/outbox.jsonl", Runtime, "marspot-peer mail report (the shell, the agents' hooks)", "4 MiB, emptied when read", true),
     e("peerbus/mail/outbox.taking", Runtime, "marspot-peer mail (outbox being read)", "removed once read", true),
     e("peerbus/mail/turns.state", Derived, "marspot-peer mail turns (what hooks reported)", "512 panes", true),
+    // the panes the shell last said were open, so a process that takes over listens at once
+    e("peerbus/mail/panes.state", Derived, "marspot-peer mail post (the shell's last word on open panes)", "one code per open pane", true),
+    // the inboxes the message process keeps across the shell's updates
+    e("peerbus/mail/relays/*.json", Runtime, "marspot-peer mail relays (one per kept inbox)", "256 inboxes", true),
+    e("peerbus/mail/relays/*-in.sock", Runtime, "marspot-peer mail relays", "one per kept inbox", true),
+    e("peerbus/mail/relays/*-send.sock", Runtime, "marspot-peer mail relays", "one per kept inbox", true),
     e("peerbus/gemini/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("peerbus/kimi/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("claude-mcp.json", Derived, "peerbus claude_mcp (config_apply)", "fixed", true),

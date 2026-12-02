@@ -10,7 +10,8 @@ impl Mail {
     pub(super) fn pane_closed(&mut self, cx: &mut Cx<'_>, pane: &str) {
         self.panes.remove(pane);
         let name = label(&self.names, pane);
-        for id in self.ids(|m| m.to == pane) {
+        // a question already answered waits only for its asker now
+        for id in self.ids(|m| m.to == pane && m.phase < Phase::Answered) {
             self.fail(cx, &id, format!("{name} closed"), Some(pane));
         }
         for id in self.ids(|m| m.from == pane && m.owes_reply() && m.answer.is_none()) {
@@ -52,7 +53,7 @@ impl Mail {
 
     /// Fail message `id`, and tell whoever is waiting on it.  `closed`:
     /// a pane that just closed, which is told nothing.
-    fn fail(&mut self, cx: &mut Cx<'_>, id: &str, reason: String, closed: Option<&str>) {
+    pub(super) fn fail(&mut self, cx: &mut Cx<'_>, id: &str, reason: String, closed: Option<&str>) {
         let Some(m) = self.open.get(id).cloned() else { return };
         self.emit(cx, id, Ev::Failed { reason: reason.clone() });
         if m.kind == Kind::Answer {
@@ -67,8 +68,16 @@ impl Mail {
             return;
         }
         if m.kind != Kind::Notice && m.from_pane() && closed != Some(m.from.as_str()) {
-            self.notice(cx, &m.from, format!("your message {} to {} was not delivered: {reason}", short(id), label(&self.names, &m.to)));
+            self.notice(cx, &m.from, format!("marspot: your message {} to {} failed: {reason}. It was not delivered; send it again if it is still needed", short(id), label(&self.names, &m.to)));
         }
+    }
+
+    /// Message `id` was turned away by the session it was handed to:
+    /// for good, unlike a hand-over that failed and is tried again.
+    pub(super) fn refused(&mut self, cx: &mut Cx<'_>, id: &str, reason: String) {
+        let Some(m) = self.open.get(id).filter(|m| m.phase <= Phase::Handed) else { return };
+        let reason = format!("{} turned it away: {reason}", label(&self.names, &m.to));
+        self.fail(cx, id, reason, None);
     }
 
     pub(super) fn notice(&mut self, cx: &mut Cx<'_>, to: &str, text: String) {

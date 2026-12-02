@@ -9,7 +9,6 @@ use marspot_peer::frame::{self, IdleState};
 use marspot_peer::registry::Status;
 use marspot_term::{lx_info, lx_warn};
 
-use super::deliver;
 use super::worker::{now_ms, Binding, Worker};
 
 /// Subscriptions one inbox holds at once.
@@ -73,9 +72,11 @@ impl Worker {
             return self.notice_gemini(key, from, state, finished_at);
         };
         let Some(text) = notice_text(sid, from, state, finished_at) else { return };
-        let (result, via) = self.hand_over(&home, &thread, text, None, marspot_peer::rand::uuid_v4());
+        let (result, via) = self.hand_over(&home, &thread, text.clone(), None, marspot_peer::rand::uuid_v4());
         match result {
             Ok(_) => lx_info!("peerbus.notice", "idle notice queued for the codex session", sid = sid, via = via),
+            // the record keeps it and hands it over when the session can take it
+            Err(e) if self.notice_to_record(sid, &text) => lx_info!("peerbus.notice", &format!("codex did not take it ({e}); left to the message record"), sid = sid),
             Err(e) => lx_warn!("peerbus.notice_failed", &e.to_string(), sid = sid),
         }
     }
@@ -102,10 +103,7 @@ pub(super) fn send_notices(sid: u64, b: &mut Binding, state: IdleState) {
     for (to, orig) in b.subs.drain(..) {
         let line = frame::idle_notice_line(&orig, state, now_ms(), &from, mode, &marspot_peer::rand::uuid_v4());
         // a subscriber that is gone was the only one the notice meant
-        // anything to: logged, nothing more
-        match deliver::send_line(&b.inbox.relay, &to, &line) {
-            Ok(()) => lx_info!("peerbus.idle_notice", "sent", sid = sid, state = state.as_str()),
-            Err(e) => lx_info!("peerbus.idle_notice_failed", &e, sid = sid, state = state.as_str(), to = to),
-        }
+        // anything to: its outcome is written down, nothing more
+        super::notice_mail::idle_notice(&b.inbox.relay, &to, &orig, &line, &format!("pane {sid} {}", state.as_str()));
     }
 }

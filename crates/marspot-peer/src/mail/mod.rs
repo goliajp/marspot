@@ -14,9 +14,11 @@
 //!   `budget`: what it does beside the record: the inboxes it keeps
 //!   across the shell's updates, the pane addresses it serves, and the
 //!   bytes it holds for both.
+//! - `asked`: what a sending pane is told of its messages.
 //! - `drop_off`: a message for a pane whose address nobody takes
 //!   connections on, put into the record all the same.
 
+pub mod asked;
 pub mod book;
 pub mod budget;
 pub mod control;

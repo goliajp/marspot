@@ -75,12 +75,17 @@ impl Worker {
 
     /// The session a message was handed to is named by its inbox, as the
     /// pane table names it: a new inbox is a new session.  Whether the
-    /// record has the message; a report left in the outbox counts as
-    /// not, and only a message from a session's own inbox in a pane is
-    /// carried outside the record (`codex_fallback`).
+    /// record has the message, or may have: only its explicit word that
+    /// it does not (`known: false`), or a pane with no address, has the
+    /// shell carry the answer outside the record (`codex_fallback`).  A
+    /// report left in the outbox is read by the next message process,
+    /// which may well have the message.
     pub(super) fn report_handed(&self, sid: u64, id: &str, inbox: &str) -> bool {
+        if self.pane_address(sid).is_none() {
+            return false;
+        }
         let answer = self.report(sid, obj([("input", "hand_ok".into()), ("id", id.into()), ("session", inbox.into())]));
-        answer.is_some_and(|v| v.get("known").and_then(Value::bool) != Some(false))
+        answer.is_none_or(|v| v.get("known").and_then(Value::bool) != Some(false))
     }
 
     pub(super) fn codex_hand_failed(&self, sid: u64, id: &str, reason: &str) {

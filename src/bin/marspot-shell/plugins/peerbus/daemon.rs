@@ -9,9 +9,9 @@ use std::time::Instant;
 use marspot_peer::json::Value;
 use marspot_peer::registry::Status;
 use marspot_peer::rpc::{self, Rpc, RpcError};
-use marspot_term::{lx_info, lx_warn};
+use marspot_term::lx_info;
 
-use super::worker::{Conn, Event, Worker, CALL_TIMEOUT, MAX_STASH, OPT_OUT, RETRY_MAX};
+use super::worker::{Conn, Event, Worker, CALL_TIMEOUT, OPT_OUT, RETRY_MAX};
 
 impl Worker {
     pub(super) fn conn(&mut self, home: &Path) -> Result<&Conn, RpcError> {
@@ -68,14 +68,6 @@ impl Worker {
                 Err(RecvTimeoutError::Disconnected) => return Err(RpcError::Closed),
             }
         }
-    }
-
-    pub(super) fn set_aside(&mut self, ev: Event) {
-        if self.stash.len() == MAX_STASH {
-            self.stash.pop_front();
-            lx_warn!("peerbus.stash.full", "dropped an event set aside during a call");
-        }
-        self.stash.push_back(ev);
     }
 
     pub(super) fn schedule_retry(&mut self) {

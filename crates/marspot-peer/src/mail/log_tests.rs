@@ -44,6 +44,8 @@ fn all_kinds() -> Vec<Event> {
         Ev::Read,
         Ev::Lapsed,
         Ev::Failed { reason: "r".into() },
+        Ev::Notified { to: "uds:/s.sock".into(), reason: None },
+        Ev::Notified { to: "uds:/s.sock".into(), reason: Some("gone".into()) },
     ]
     .into_iter()
     .map(|ev| Event::new(T0, "m-1", ev))
@@ -65,6 +67,21 @@ fn a_reader_skips_unknown_events_and_fields_and_other_versions() {
     assert_eq!(Event::parse(r#"{"v":2,"at":5,"id":"m","ev":"read"}"#), None);
     assert_eq!(Event::parse(r#"{"v":0,"at":5,"id":"m","ev":"read"}"#), None);
     assert_eq!(Event::parse(r#"{"v":1,"at":5,"id":"m","ev":"read""#), None);
+}
+
+/// An idle notice's outcome is a fact of its own, on no open message:
+/// this build's replay keeps no state for it, and a build from before
+/// it skips the line as an event it does not know.
+#[test]
+fn a_notified_line_opens_nothing_and_an_older_reader_skips_it() {
+    let line = Event::new(5, "sub-1", Ev::Notified { to: "uds:/s.sock".into(), reason: Some("gone".into()) }).to_line();
+    let mut m = super::machine::Mail::default();
+    m.apply(&Event::parse(&line).unwrap());
+    assert!(m.open.is_empty() && m.ended.is_empty());
+    // the reader before it knew the same versions and these events only
+    let known = ["accepted", "attempt", "handed", "attempt_failed", "rehand", "started", "turn_ended", "answered", "handed_back", "read", "lapsed", "failed"];
+    let ev = crate::json::parse(&line).unwrap().str_at("ev").unwrap().to_string();
+    assert!(!known.contains(&ev.as_str()), "an older reader drops it as it drops any event it does not know");
 }
 
 #[test]

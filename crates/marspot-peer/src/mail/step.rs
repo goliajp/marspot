@@ -25,6 +25,16 @@ pub enum Input {
     SessionChanged { pane: String, session: String },
     PaneClosed { pane: String },
     Busy { pane: String, since: Option<Ms> },
+    /// Send idle notice `line` for subscription `sub` to subscriber `to`.
+    IdleNotice { sub: String, to: String, line: String },
+    /// What became of it: `reason` when it did not get there.
+    Notified { sub: String, to: String, reason: Option<String> },
+    /// The recipient's session turned message `id` away for good (its
+    /// class, its rate): it fails, and its sender is told why.
+    Refused { id: String, reason: String },
+    /// What the pane table calls each pane address (`base#code`), for
+    /// text only.
+    Names(Vec<(String, String)>),
     /// Something changed that may let a waiting hand-over through: the
     /// pane table, the shell coming back, a session registering.
     Kick,
@@ -54,6 +64,8 @@ pub enum Effect {
     /// said before its text.
     Deliver { id: String, pane: String, note: Option<String> },
     Lookup { id: String, pane: String, session: Option<String> },
+    /// Idle notice `line` for subscription `sub`, to subscriber `to`.
+    Notify { sub: String, to: String, line: String },
     /// A line to show on `pane` for the person.
     Show { pane: String, text: String },
 }
@@ -92,7 +104,12 @@ impl Mail {
             }
             Input::Lookup { id, found, session } => self.looked_up(&mut cx, &id, found, session),
             Input::TurnStarted { pane, turn, ids } => {
-                self.panes.entry(pane.clone()).or_default().turn = Some(turn.clone());
+                let p = self.panes.entry(pane.clone()).or_default();
+                // busy from the first word of a turn until its end
+                if p.turn.as_deref() != Some(turn.as_str()) && p.busy_since.is_none() {
+                    p.busy_since = Some(now);
+                }
+                p.turn = Some(turn.clone());
                 self.started(&mut cx, &pane, &turn, &ids);
             }
             Input::TurnEnded { pane, turn, text, who } => self.turn_ended(&mut cx, &pane, &turn, text, who),
@@ -105,6 +122,10 @@ impl Mail {
             Input::SessionChanged { pane, session } => self.session_changed(&mut cx, &pane, &session),
             Input::PaneClosed { pane } => self.pane_closed(&mut cx, &pane),
             Input::Busy { pane, since } => self.panes.entry(pane).or_default().busy_since = since,
+            Input::Names(names) => self.names.extend(names),
+            Input::IdleNotice { sub, to, line } => cx.out.effects.push(Effect::Notify { sub, to, line }),
+            Input::Notified { sub, to, reason } => self.emit(&mut cx, &sub, Ev::Notified { to, reason }),
+            Input::Refused { id, reason } => self.refused(&mut cx, &id, reason),
             Input::Kick => {
                 for id in self.ids(|m| m.phase == Phase::Accepted && !m.attempt_open) {
                     self.attempt(&mut cx, &id);
@@ -251,6 +272,7 @@ impl Mail {
             && p.turn.as_deref() == Some(turn)
         {
             p.turn = None;
+            p.busy_since = None;
         }
         if let Some(w) = &who {
             self.names.insert(pane.to_string(), w.name.clone());
@@ -272,6 +294,11 @@ impl Mail {
     }
 
     fn session_changed(&mut self, cx: &mut Cx<'_>, pane: &str, session: &str) {
+        // a session that stopped without ending its turn leaves nothing busy behind
+        if let Some(p) = self.panes.get_mut(pane) {
+            p.turn = None;
+            p.busy_since = None;
+        }
         for id in self.ids(|m| m.to == pane) {
             let m = &self.open[&id];
             match m.phase {

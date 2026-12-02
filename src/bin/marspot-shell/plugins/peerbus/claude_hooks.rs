@@ -2,9 +2,10 @@
 //! marspot pane name (`marspot_peer::claude_hook`), kept in every
 //! Claude Code settings file the way the status-line hook is.
 //!
-//! Three entries, all ours and nobody else's: before `SendMessage` and
-//! after `ListAgents`, and at the end of each turn (`Stop`), which tells
-//! the message process the turn ended and with what text.  Every other entry, and the rest of the file, is
+//! Three entries, all ours and nobody else's: before `SendMessage`,
+//! after `ListAgents` and `SendMessage` (the pane names, and where the
+//! pane's messages stand), and at the end of each turn (`Stop`), which
+//! tells the message process the turn ended and with what text.  Every other entry, and the rest of the file, is
 //! left as it was, value for value.  The file is written in the form
 //! Claude Code itself writes (`JSON.stringify(…, null, 2)`): one
 //! already in that form changes in nothing but our entries, and a
@@ -58,7 +59,7 @@ pub(super) fn config_files() -> Vec<PathBuf> {
 }
 
 /// The hook entries: event, the tool it matches (none for `Stop`).
-const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents"), ("Stop", "")];
+const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents|SendMessage"), ("Stop", "")];
 
 /// Install or repoint the hooks in every settings file, or take them
 /// out while marspot-peer is not installed.  Returns lines worth logging.
@@ -274,7 +275,7 @@ mod tests {
         assert_eq!(pre.len(), 2, "the other hook stays");
         assert_eq!(pre[0].str_at("matcher"), Some("Bash"));
         assert_eq!(pre[1].str_at("matcher"), Some("SendMessage"));
-        assert_eq!(v.at(&["hooks", "PostToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("ListAgents"));
+        assert_eq!(v.at(&["hooks", "PostToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("ListAgents|SendMessage"));
         assert!(text.starts_with("{\n  \"model\": \"opus\",\n  \"hooks\": {\n    \"PreToolUse\": [\n      {\n        \"matcher\": \"Bash\""));
         assert!(text.ends_with("}\n"));
         // nothing to do the second time
@@ -305,7 +306,7 @@ mod tests {
         assert_eq!((stop.len(), Some(&stop[0])), (2, before.at(&["hooks", "Stop"]).map(|s| &s.arr()[0])), "theirs stays, ours goes after");
         assert!(stop[1].to_json().contains("claude-hook") && stop[1].get("matcher").is_none());
         assert_eq!(after.at(&["hooks", "PreToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("SendMessage"));
-        assert_eq!(after.at(&["hooks", "PostToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("ListAgents"));
+        assert_eq!(after.at(&["hooks", "PostToolUse"]).unwrap().arr()[0].str_at("matcher"), Some("ListAgents|SendMessage"));
         // now in Claude Code's own layout, trailing newline kept
         assert_eq!(text, format!("{}\n", pretty(&after)));
         assert_eq!(reconcile_file(&f, "'/a/marspot-peer' claude-hook"), None);

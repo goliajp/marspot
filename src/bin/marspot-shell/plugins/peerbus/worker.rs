@@ -404,6 +404,7 @@ impl Worker {
                 if let Some(to) = &reply_to {
                     deliver::send_receipt(&relay, to, &address, why.receipt(), frame.msg_id.as_deref(), &why.reason());
                 }
+                self.report_refused(sid, frame.msg_id.as_deref(), &why.reason());
                 return;
             }
         };

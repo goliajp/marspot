@@ -403,8 +403,32 @@ TH1="$(cut -f3 <<<"$R1C")"; TH2="$(cut -f3 <<<"$R2C")"
 [[ "$N1" != "$N2" ]] || fail "both panes carry one code: $N1"
 ok "two panes in one directory show their full names: $N1 and $N2"
 
-relayed() { # answers relayed from one of the two Codex panes to the other
-  grep answer_relayed "$APPLOG" | grep -cF -e "to=uds:$S1" -e "to=uds:$S2" || true
+pane_address() { # the address the pane table gives pane $1
+  python3 - "$REGISTRY" "$1" <<'PY'
+import glob, json, os, sys
+for p in glob.glob(os.path.join(sys.argv[1], ".marspot-panes-*.json")):
+    for row in json.load(open(p)).get("panes", []):
+        if str(row.get("sid")) == sys.argv[2] and row.get("address"):
+            print(row["address"])
+PY
+}
+A1="$(pane_address "$P1")"; A2="$(pane_address "$P2")"
+[[ -n "$A1" && -n "$A2" ]] || fail "panes $P1 and $P2 have no addresses: '$A1' '$A2'"
+relayed() { # answers the message record took from one of the two Codex panes to the other
+  python3 - "$MARSPOT_STATE_DIR/peerbus/mail" "uds:$A1" "uds:$A2" <<'PY'
+import glob, json, os, sys
+pair = set(sys.argv[2:4])
+n = 0
+for day in glob.glob(os.path.join(sys.argv[1], "*.log")):
+    for line in open(day):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("ev") == "accepted" and e.get("kind") == "answer" and {e.get("from"), e.get("to")} == pair:
+            n += 1
+print(n)
+PY
 }
 RELAYED0="$(relayed)"
 python3 "$ROOT/bin/_peerbus_claude_side.py" "$S2" 30 "" "Send $N1 the text PEERBUS-C2C-ONE" >/dev/null \
@@ -430,7 +454,7 @@ for to in proj codex:proj; do
 done
 (( $(seen "$P1" PEERBUS-REFUSED) == 0 )) || fail "a refused message was delivered"
 ok "proj and codex:proj are refused on both paths, each listing $N1 and $N2 as codex"
-[[ "$(hook_to "$N1")" == "uds:$S1" && "$(hook_to "$N2")" == "uds:$S2" ]] || fail "the hook does not send each full name to its pane: $(hook_send "$N1") $(hook_send "$N2")"
+[[ "$(hook_to "$N1")" == "uds:$A1" && "$(hook_to "$N2")" == "uds:$A2" ]] || fail "the hook does not send each full name to its pane: $(hook_send "$N1") $(hook_send "$N2")"
 mcp_send "$TH2" "$N1" PEERBUS-MCP-FULL >/dev/null || fail "the MCP tool refused $N1"
 shows "$P1" PEERBUS-MCP-FULL "an MCP send to $N1"
 ok "each full name reaches its own pane on both paths"
@@ -473,9 +497,9 @@ grep -qF "$N1 (codex)" <<<"$out" && grep -qF "$N2 (claude)" <<<"$out" && grep -q
 out="$(hook_refusal proj)"
 grep -qF "$N1 (codex)" <<<"$out" && grep -qF "$N2 (claude)" <<<"$out" && grep -qF "claude:proj" <<<"$out" \
   || fail "the hook's refusal of proj does not name both panes and their agents: $(hook_send proj)"
-[[ "$(hook_to codex:proj)" == "uds:$S1" && "$(hook_to claude:proj)" == "uds:$FAKE_SOCK" ]] \
+[[ "$(hook_to codex:proj)" == "uds:$A1" && "$(hook_to claude:proj)" == "uds:$A2" ]] \
   || fail "the hook does not pick the pane by its agent: $(hook_send codex:proj) $(hook_send claude:proj)"
-[[ "$(hook_to "$N1")" == "uds:$S1" && "$(hook_to "$N2")" == "uds:$FAKE_SOCK" ]] || fail "the hook does not send each full name to its pane"
+[[ "$(hook_to "$N1")" == "uds:$A1" && "$(hook_to "$N2")" == "uds:$A2" ]] || fail "the hook does not send each full name to its pane"
 mcp_send "$TH1" claude:proj PEERBUS-MCP-KIND >/dev/null || fail "the MCP tool refused claude:proj"
 got PEERBUS-MCP-KIND || fail "an MCP send to claude:proj did not reach the Claude session in pane $P2"
 mcp_send "$TH1" "$N2" PEERBUS-MCP-FULL-TWO >/dev/null || fail "the MCP tool refused $N2"
@@ -509,7 +533,7 @@ NEW2="other#${N2#proj#}"
 wait_name "$P1" '^proj$' 25 >/dev/null || fail "pane $P1 does not show the plain name once it is the only proj: $(record_of_pane "$P1")"
 ok "pane $P2 is other with its code unchanged, and pane $P1 shows proj again"
 for to in proj "$N1" codex:proj; do
-  [[ "$(hook_to "$to")" == "uds:$S1" ]] || fail "the hook does not send $to to the only proj: $(hook_send "$to")"
+  [[ "$(hook_to "$to")" == "uds:$A1" ]] || fail "the hook does not send $to to the only proj: $(hook_send "$to")"
 done
 for to in other "$NEW2" claude:other; do
   mcp_send "$TH1" "$to" "PEERBUS-LONE-$to" >/dev/null || fail "the MCP tool refused $to"
@@ -519,7 +543,7 @@ ok "a pane alone under its name answers to the plain name, the full name and kin
 out="$(mcp_send "$TH1" "$N2" PEERBUS-MOVED)" || fail "the MCP tool refused the full name $N2 the pane had before it moved: $out"
 got PEERBUS-MOVED || fail "an MCP send to $N2 did not follow the pane to its new directory"
 grep -qF "$N2 is now called $NEW2" <<<"$out" || fail "the MCP answer does not say what $N2 is called now: $out"
-[[ "$(hook_to "$N2")" == "uds:$FAKE_SOCK" ]] || fail "the hook does not send $N2 to the pane that moved: $(hook_send "$N2")"
+[[ "$(hook_to "$N2")" == "uds:$A2" ]] || fail "the hook does not send $N2 to the pane that moved: $(hook_send "$N2")"
 grep -qF "$N2 is now called $NEW2" <<<"$(hook_send "$N2")" || fail "the hook does not say what $N2 is called now: $(hook_send "$N2")"
 ok "the full name $N2 still reaches the pane as $NEW2, and the answer says so"
 
@@ -531,7 +555,7 @@ for to in "$N2" "$NEW2"; do
   grep -qF "no pane is named \"$to\"" <<<"$out" || fail "the MCP refusal of $to is not that no pane has the name: $out"
   grep -qF "no pane is named \"$to\"" <<<"$(hook_refusal "$to")" || fail "the hook did not refuse $to as unknown: $(hook_send "$to")"
 done
-[[ "$(hook_to "$N1")" == "uds:$S1" ]] || fail "the remaining pane's full name $N1 stopped working"
+[[ "$(hook_to "$N1")" == "uds:$A1" ]] || fail "the remaining pane's full name $N1 stopped working"
 ok "the names of the pane whose session ended are unknown on both paths, and $N1 still reaches pane $P1"
 FAKE_PID=""
 

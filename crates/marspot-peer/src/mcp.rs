@@ -196,7 +196,15 @@ impl Server {
         let panes = crate::panes::live(&entries);
         let me = me(&entries, thread);
         let outcome = match tool {
-            "ListAgents" => Ok(peers::listing(&entries, &panes, me.as_ref().and_then(|m| m.as_ref().ok().copied()), now_ms)),
+            "ListAgents" => {
+                let me = me.as_ref().and_then(|m| m.as_ref().ok().copied());
+                let mut text = peers::listing(&entries, &panes, me, now_ms);
+                if let Some(more) = me.and_then(|m| crate::asker::pending(m.pid, None)) {
+                    text.push('\n');
+                    text.push_str(&more);
+                }
+                Ok(text)
+            }
             "SendMessage" => match me {
                 None => Err("the call carried no thread id and this server does not run under a session marspot has bound to a pane, so the sending session is unknown and nothing was sent".to_string()),
                 Some(Err(e)) => Err(e),
@@ -238,7 +246,10 @@ fn send(me: &Entry, entries: &[Entry], panes: &[crate::panes::Pane], args: Optio
     let mut text = if message.trim().is_empty() {
         format!("Nothing sent to {}", sent.to)
     } else {
-        format!("“{label}” → {} (in that session's inbox, not yet read by it)", sent.to)
+        match crate::asker::after_send_id(me.pid, &sent.msg_id) {
+            Some(status) => format!("“{label}” → {}\n{status}", sent.to),
+            None => format!("“{label}” → {} (in that session's inbox, not yet read by it)", sent.to),
+        }
     };
     match sent.subscribed {
         Some(true) => text.push_str(&format!(

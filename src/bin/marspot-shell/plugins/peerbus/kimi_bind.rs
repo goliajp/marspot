@@ -19,9 +19,8 @@ use std::time::Instant;
 use marspot_peer::envelope::Mode;
 use marspot_peer::frame::{self, IdleState};
 use marspot_peer::registry::{self, Agent, Status};
-use marspot_term::{lx_info, lx_warn};
+use marspot_term::lx_warn;
 
-use super::deliver;
 use super::gemini_bind::GeminiBinding;
 use super::idle::{MAX_SUBS, QUIET_FOR};
 use super::worker::{now_ms, write_record, Worker};
@@ -47,11 +46,8 @@ impl GeminiBinding {
         let from = format!("uds:{}", self.inbox.path.display());
         for (to, orig) in self.subs.drain(..) {
             let line = frame::idle_notice_line(&orig, state, now_ms(), &from, self.class.as_str(), &marspot_peer::rand::uuid_v4());
-            let session = self.record.session_id.clone();
-            match deliver::send_line(&self.inbox.relay, &to, &line) {
-                Ok(()) => lx_info!("peerbus.idle_notice", "sent", session = session, state = state.as_str()),
-                Err(e) => lx_info!("peerbus.idle_notice_failed", &e, session = session, state = state.as_str(), to = to),
-            }
+            let session = format!("{} {}", self.record.session_id, state.as_str());
+            super::notice_mail::idle_notice(&self.inbox.relay, &to, &orig, &line, &session);
         }
     }
 }

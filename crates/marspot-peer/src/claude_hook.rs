@@ -7,11 +7,16 @@
 //! `uds:` address of that pane (of the session in it, while no message
 //! process serves the pane's address), which Claude Code takes
 //! as it takes a reply address.  After `ListAgents`, the pane names are
-//! attached to the listing as context.  A name no pane has is left
+//! attached to the listing as context, with where the messages this
+//! pane sent stand; after `SendMessage`, where the one just sent stands.  A name no pane has is left
 //! exactly as it was, so outside marspot, and for every other name,
 //! the hook does nothing; one written with a code or an agent in front
 //! can only be a pane's, and is refused when no pane fits.
 
+use std::time::Instant;
+
+use crate::claude_drop::Sender;
+use crate::hook_report::HOLD;
 use crate::envelope::Mode;
 use crate::json::{self, Value, obj};
 use crate::panes::{self, Pane};
@@ -22,11 +27,13 @@ use crate::resolve::{self, Target};
 /// The hook's answer to one event, as the JSON Claude Code reads on
 /// stdout; None to leave the call alone.
 pub fn answer(input: &str) -> Option<String> {
+    // every wait on the message process below shares this one bound
+    let deadline = Instant::now() + HOLD;
     let v = json::parse(input).ok()?;
     let event = v.str_at("hook_event_name")?;
     let entries = peers::live_entries();
     if event == "Stop" {
-        report_turn(&v, &entries, true);
+        report_turn(&v, &entries, true, deadline);
         return None;
     }
     let tool = v.str_at("tool_name")?;
@@ -38,22 +45,45 @@ pub fn answer(input: &str) -> Option<String> {
         ("PreToolUse", "SendMessage") => {
             // the turn the message is sent in is known before it arrives,
             // so an answer sent in it is matched to the question
-            report_turn(&v, &entries, false);
-            before_send(v.get("tool_input")?, &panes)?
+            report_turn(&v, &entries, false, deadline);
+            let sender = me(&v, &entries).and_then(|e| {
+                let mode = if v.str_at("permission_mode") == Some("bypassPermissions") { Mode::Bypass } else { Mode::Prompting };
+                Some(Sender { socket: e.socket.clone()?, name: peers::display_name(e, &panes), mode })
+            });
+            before_send(v.get("tool_input")?, &panes, sender.as_ref(), deadline)?
         }
         ("PostToolUse", "ListAgents") => {
-            let me = v.str_at("session_id").and_then(|s| entries.iter().find(|e| !e.ours && e.session_id.as_deref() == Some(s)));
-            obj([("hookEventName", Value::from("PostToolUse")), ("additionalContext", Value::from(pane_context(&entries, &panes, me)))])
+            let me = me(&v, &entries);
+            let mut text = pane_context(&entries, &panes, me);
+            if let Some(more) = me.and_then(|m| crate::asker::pending(m.pid, Some(deadline))) {
+                text.push('\n');
+                text.push_str(&more);
+            }
+            obj([("hookEventName", Value::from("PostToolUse")), ("additionalContext", Value::from(text))])
+        }
+        ("PostToolUse", "SendMessage") => {
+            // Claude Code's own result says only that the message reached
+            // an inbox; where it stands is the record's to say
+            let to = v.get("tool_input")?.str_at("to")?;
+            let call = tool_call(&v)?;
+            let text = crate::asker::after_send_to(me(&v, &entries)?.pid, to, &panes, call, deadline)?;
+            obj([("hookEventName", Value::from("PostToolUse")), ("additionalContext", Value::from(text))])
         }
         _ => return None,
     };
     Some(obj([("hookSpecificOutput", out)]).to_json())
 }
 
+/// The calling session's record.
+fn me<'a>(v: &Value, entries: &'a [Entry]) -> Option<&'a Entry> {
+    v.str_at("session_id").and_then(|s| entries.iter().find(|e| !e.ours && e.session_id.as_deref() == Some(s)))
+}
+
 /// Tell the message process of this session's turn: under way (before a
 /// send) or ended (`Stop`, with the turn's last text).  The messages the
-/// turn took up are read from its transcript there.
-fn report_turn(v: &Value, entries: &[Entry], end: bool) {
+/// turn took up are read from its transcript there.  Before a send the
+/// tool call is announced, so the send is told apart from older ones.
+fn report_turn(v: &Value, entries: &[Entry], end: bool, deadline: Instant) {
     let Some(session) = v.str_at("session_id") else { return };
     let Some(me) = entries.iter().find(|e| !e.ours && e.session_id.as_deref() == Some(session)) else { return };
     let transcript = v.str_at("transcript_path").filter(|p| crate::hook_report::is_transcript(p));
@@ -67,21 +97,28 @@ fn report_turn(v: &Value, entries: &[Entry], end: bool) {
         text: v.str_at("last_assistant_message").filter(|_| end),
         mode,
     };
-    crate::hook_report::turn(&t);
+    crate::hook_report::turn_by(&t, tool_call(v).filter(|_| !end), deadline);
 }
 
-fn before_send(input: &Value, panes: &[Pane]) -> Option<Value> {
+/// The tool call an event is about; Claude Code probes its hook
+/// matchers with an empty one, which the record would refuse as a name
+/// and with it the whole report.
+fn tool_call(v: &Value) -> Option<&str> {
+    v.str_at("tool_use_id").filter(|c| !c.is_empty())
+}
+
+fn before_send(input: &Value, panes: &[Pane], sender: Option<&Sender>, deadline: Instant) -> Option<Value> {
     let to = input.str_at("to")?;
     if let Some(path) = to.strip_prefix("uds:") {
         // a pane's session written to at its own inbox would get the
         // message around the record, and its answer would go nowhere
         let p = panes.iter().find(|p| p.has_inbox() && p.socket == path && p.address.is_some())?;
-        return Some(to_pane(input, p, None));
+        return Some(to_pane(input, p, None, sender, deadline));
     }
     let targets: Vec<Target> = panes.iter().map(Pane::target).collect();
     match resolve::resolve(to, &targets) {
         Ok(hit) if !panes[hit.index].has_inbox() => Some(deny(panes[hit.index].no_inbox_text())),
-        Ok(hit) => Some(to_pane(input, &panes[hit.index], hit.note)),
+        Ok(hit) => Some(to_pane(input, &panes[hit.index], hit.note, sender, deadline)),
         Err(miss) if miss.unknown && !resolve::is_pane_form(to) => None,
         Err(miss) => Some(deny(miss.text)),
     }
@@ -89,13 +126,13 @@ fn before_send(input: &Value, panes: &[Pane]) -> Option<Value> {
 
 /// The call sent on to pane `p`, or refused while nobody takes
 /// connections at its address: Claude Code writes the socket itself,
-/// and nothing would keep the message for the pane.
-fn to_pane(input: &Value, p: &Pane, note: Option<String>) -> Value {
+/// so the hook puts the message into the pane's record instead.
+fn to_pane(input: &Value, p: &Pane, note: Option<String>, sender: Option<&Sender>, deadline: Instant) -> Value {
     if p.address.is_some() && !p.served_now() {
-        return deny(format!(
-            "{}'s marspot is restarting its message process, so nothing was sent. Send it again in a few seconds",
-            p.target().full_name()
-        ));
+        return deny(match sender {
+            Some(s) => crate::claude_drop::refusal(input, p, s, deadline),
+            None => format!("{}'s marspot is restarting its message process, so nothing was sent. Send it again in a few seconds", p.target().full_name()),
+        });
     }
     let mut rewritten = input.clone();
     rewritten.set("to", Value::from(format!("uds:{}", p.send_to())));
@@ -155,7 +192,7 @@ mod tests {
     }
 
     fn send(to: &str, panes: &[Pane]) -> Option<Value> {
-        before_send(&obj([("to", Value::from(to)), ("message", Value::from("hi")), ("summary", Value::from("s"))]), panes)
+        before_send(&obj([("to", Value::from(to)), ("message", Value::from("hi")), ("summary", Value::from("s"))]), panes, None, Instant::now())
     }
 
     fn address(out: Option<Value>) -> Option<String> {

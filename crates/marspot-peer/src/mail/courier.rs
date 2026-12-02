@@ -40,6 +40,8 @@ pub enum Job {
     /// unless its own transcript shows it.
     Lookup { id: String, pane: String, transcript: Option<PathBuf>, fresh: bool },
     Show { pane: String, text: String },
+    /// An idle notice for subscription `sub`, to the subscriber at `to`.
+    Notify { sub: String, to: String, line: String },
 }
 
 pub type Report = Arc<dyn Fn(Input) + Send + Sync>;
@@ -130,6 +132,11 @@ pub fn carry(job: Job, live: &[Pane]) -> Option<Input> {
             let session = p.map(|p| p.socket.clone());
             let found = transcript.is_some_and(|t| super::turns::took_up(&t, &id)) || (!fresh && busy(p));
             Some(Input::Lookup { id, found, session })
+        }
+        Job::Notify { sub, to, line } => {
+            // a subscriber named by its pane's address is the session there now
+            let reason = target(&to, live).and_then(|(socket, _)| crate::inbox::write(&socket, &line)).err();
+            Some(Input::Notified { sub, to, reason })
         }
         Job::Show { pane, text } => {
             eprintln!("marspot-peer mail: for {pane}: {text}");

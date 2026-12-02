@@ -23,8 +23,10 @@
 //! - `mail`: the record of every message between panes and the state
 //!   of the ones still open.
 
+pub mod asker;
 pub mod bound;
 pub mod bounce;
+mod claude_drop;
 pub mod claude_hook;
 pub mod control;
 pub mod envelope;
