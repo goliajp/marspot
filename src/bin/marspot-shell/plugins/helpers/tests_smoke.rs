@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::io::BufRead;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
@@ -27,7 +27,7 @@ fn helpers_a_recorded_turn_end_is_told_while_the_screen_still_draws() {
     let dir = temp("recorded");
     let (s, rx) = shared_at(&dir);
     feed(&s, 1, vec![Event::started(started(10, "claude", AgentKind::Claude)), Event::TaskDelivered]);
-    let (mut in_turn, mut parked) = (HashMap::new(), tick::Parked::default());
+    let (mut in_turn, mut parked) = (IdMap::default(), tick::Parked::default());
     let mut ticks = |status: PaneStatus, n: usize| {
         for _ in 0..n {
             tick::tick(&s, &host_with(&[(1, status.clone())]), &mut in_turn, &mut parked);
@@ -83,7 +83,7 @@ fn helpers_a_recorded_turn_end_is_told_once_over_a_restart() {
 struct Ticked {
     s: std::sync::Arc<super::Shared>,
     rx: marspot_chan::Receiver<Job>,
-    in_turn: HashMap<u64, turn::Turn>,
+    in_turn: IdMap<u64, turn::Turn>,
     dir: std::path::PathBuf,
 }
 
@@ -95,7 +95,7 @@ impl Ticked {
         if child {
             feed(&s, 2, vec![Event::started(started(1, "claude", AgentKind::Codex)), Event::TaskDelivered]);
         }
-        Ticked { s, rx, in_turn: HashMap::new(), dir }
+        Ticked { s, rx, in_turn: IdMap::default(), dir }
     }
 
     /// The stops three ticks with the pane in `status` tell.

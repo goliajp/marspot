@@ -5,6 +5,7 @@
 //! (`Layout::with_strips`); drawing and the pointer read where it is
 //! from the same place.
 
+use marspot_term::id_hash::{IdMap, IdSet};
 use super::helper_strip_records::Records;
 use super::*;
 use compose::{Arrow, List, Pick, Row, State};
@@ -37,7 +38,7 @@ const NO_ROW: Row = Row { name: "", named: false, task: "", state: State::Done, 
 
 #[derive(Default)]
 pub(super) struct Strips {
-    by_sid: std::collections::HashMap<u64, Strip>,
+    by_sid: IdMap<u64, Strip>,
     /// Dev seam only (`MARSPOT_DEV_HELPER_STRIP=n`): every pane gets a
     /// strip of n rows.
     dev: Option<u16>,
@@ -46,7 +47,7 @@ pub(super) struct Strips {
     /// The setting as last seen.
     on: bool,
     /// The panes with helpers, or with the rows helpers had.
-    hosts: std::collections::HashMap<u64, host::Host>,
+    hosts: IdMap<u64, host::Host>,
     /// What the counts were last followed from, and each window's of them.
     counted_from: (u64, u64),
     counts_shown: Vec<(u32, u64)>,
@@ -59,11 +60,11 @@ pub(super) struct Strips {
     /// When this core started: sessions are found for a while only.
     born: Option<Instant>,
     /// Sessions that had their first look at a layout.
-    met: std::collections::HashSet<u64>,
+    met: IdSet<u64>,
     /// When the user last typed in a session's pane.
-    typed: std::collections::HashMap<u64, Instant>,
+    typed: IdMap<u64, Instant>,
     /// Shadows that were given the size they have.
-    sized: std::collections::HashSet<u64>,
+    sized: IdSet<u64>,
     /// When something is owed, if nothing happens before.
     due: Option<Instant>,
     clocks: clock::Clocks,

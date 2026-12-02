@@ -1,6 +1,7 @@
 //! What the saved layout says of sessions, settled before the boot
 //! assembly reads it.
 
+use marspot_term::id_hash::IdSet;
 use super::*;
 
 /// Empty, in the saved layout, the slots of the sessions whose close was
@@ -11,7 +12,7 @@ use super::*;
 /// sweep may go: when the layout could not be written back, the closes
 /// are left for a later core to finish.
 pub(super) fn forget_closed_slots(saved: &mut Option<marspot::state::SavedState>) -> Sweep {
-    let closed: std::collections::HashSet<u64> = session_registry::closed_session_ids().into_iter().collect();
+    let closed: IdSet<u64> = session_registry::closed_session_ids().into_iter().collect();
     let Some(state) = saved.as_mut() else { return Sweep::Full };
     let mut emptied = false;
     for w in &mut state.windows {
@@ -28,7 +29,7 @@ pub(super) fn forget_closed_slots(saved: &mut Option<marspot::state::SavedState>
 /// window left with only such slots keeps one that starts a shell.
 pub(super) fn empty_closed_slots(
     w: &mut marspot::state::SavedWindowLayout,
-    closed: &std::collections::HashSet<u64>,
+    closed: &IdSet<u64>,
 ) -> bool {
     use marspot::state::PANE_FLAG_DORMANT;
     let mut first = None;
@@ -51,7 +52,7 @@ pub(super) fn empty_closed_slots(
 /// for their own window to be opened.
 pub(super) fn reserved_sids(
     saved_windows: &std::collections::VecDeque<(usize, marspot::state::SavedWindowLayout)>,
-) -> std::collections::HashSet<u64> {
+) -> IdSet<u64> {
     let panes = saved_windows.iter().flat_map(|(_, w)| w.panes.iter());
     panes.map(|p| p.sid).filter(|sid| *sid != 0).collect()
 }
@@ -71,7 +72,7 @@ pub(super) fn slot_specs<'a>(
     saved_state: Option<&marspot::state::SavedWindowLayout>,
     n_sessions: usize,
     registered: impl Iterator<Item = &'a u64>,
-    closed: &std::collections::HashSet<u64>,
+    closed: &IdSet<u64>,
 ) -> Vec<SlotSpec> {
     let mut specs: Vec<SlotSpec> = match saved_state {
         Some(s) => s

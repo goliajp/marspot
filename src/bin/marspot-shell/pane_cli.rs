@@ -1,6 +1,7 @@
 //! Naming and finding panes for the CLI, and reading from or typing into
 //! one on its behalf.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 impl ShellApp {
@@ -22,7 +23,7 @@ impl ShellApp {
     /// reader having to work out the numbering.
     pub(super) fn addressed_panes() -> Vec<(u64, String, String)> {
         let refs = Self::pane_refs();
-        let named: std::collections::HashMap<u64, String> =
+        let named: IdMap<u64, String> =
             marspot::pane_name::assign(&refs).into_iter().collect();
         let cells = pane_control::names::layout_cells();
         refs.into_iter()

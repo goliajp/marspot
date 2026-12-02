@@ -1,7 +1,7 @@
 //! The per-process and per-file readings a check takes, behind a trait
 //! so a replay can answer them from a saved scene.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
@@ -35,7 +35,7 @@ struct Fixed {
 /// pruned to the processes of the table the check ran on.
 #[derive(Default)]
 pub struct Live {
-    fixed: HashMap<ProcId, Fixed>,
+    fixed: IdMap<ProcId, Fixed>,
     /// Syscalls made, for the cost tests.
     pub calls: u64,
 }

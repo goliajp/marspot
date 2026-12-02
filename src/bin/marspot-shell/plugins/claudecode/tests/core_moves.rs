@@ -1,6 +1,7 @@
 //! A resting pane moved by the allocation's objective: written down
 //! with everything that chose it under `dryrun`, moved under `live`.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 use crate::plugins::allocation::replay::replay;
 use crate::plugins::claudecode::allocation_adapter::{Allocation, events_dir};
@@ -50,7 +51,7 @@ fn scan(plugin: &ClaudecodePlugin, sid: u64, alloc: &mut Allocation) -> ScanResu
         result.new_meta.insert(*s, m.clone());
     }
     (result.usage, result.choices) = quota_inputs(&result.new_meta);
-    let none = HashMap::new();
+    let none = IdMap::default();
     alloc.observe(&snapshot(&result, &HashMap::new(), &none, FED - 9000));
     alloc.observe(&snapshot(&result, &HashMap::new(), &none, FED + 60));
     result.alloc = alloc.view.take();

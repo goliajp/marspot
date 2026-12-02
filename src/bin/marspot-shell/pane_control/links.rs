@@ -6,7 +6,7 @@
 //! caller's share of watches, and takes its entries out when it stops
 //! waiting, answered or not.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 use super::bell::ReplyTx;
@@ -38,13 +38,13 @@ pub(super) struct WatchEntry {
 pub(super) struct Links {
     next_req: AtomicU32,
     next_watch: AtomicU32,
-    pending: Mutex<HashMap<u32, ReplyTx>>,
-    watches: Mutex<HashMap<u32, WatchEntry>>,
-    inflight: Mutex<HashMap<u64, u8>>,
+    pending: Mutex<IdMap<u32, ReplyTx>>,
+    watches: Mutex<IdMap<u32, WatchEntry>>,
+    inflight: Mutex<IdMap<u64, u8>>,
     /// When and at which output position a `pane.run` last saw its
     /// command end, per pane: the shell is still drawing its prompt for
     /// a while after.
-    ends: Mutex<HashMap<u64, (Instant, u64)>>,
+    ends: Mutex<IdMap<u64, (Instant, u64)>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -64,10 +64,10 @@ impl Links {
         Self {
             next_req: AtomicU32::new(1),
             next_watch: AtomicU32::new(first_watch_id()),
-            pending: Mutex::new(HashMap::new()),
-            watches: Mutex::new(HashMap::new()),
-            inflight: Mutex::new(HashMap::new()),
-            ends: Mutex::new(HashMap::new()),
+            pending: Mutex::new(IdMap::default()),
+            watches: Mutex::new(IdMap::default()),
+            inflight: Mutex::new(IdMap::default()),
+            ends: Mutex::new(IdMap::default()),
         }
     }
 

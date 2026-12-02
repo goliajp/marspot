@@ -31,7 +31,7 @@ use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use marspot_term::idle_pages::Given;
@@ -181,7 +181,7 @@ impl PtyReader {
         let lending = Arc::clone(&lend);
         let resting = Arc::new(AtomicBool::new(false));
         let mut rest = Rest::new(Arc::clone(&resting));
-        let thread = thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name(format!("l3-pty-reader-{id}"))
             .spawn(move || {
                 let master = pty.raw_master();
@@ -531,9 +531,9 @@ pub(crate) mod tests {
             reader.recycle(chunk);
         }
         // long enough for the flood's last wait to have run out
-        thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(50));
         let before = cpu_used();
-        thread::sleep(Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(250));
         let spent = cpu_used() - before;
         reader.stop();
         assert!(spent < Duration::from_millis(5), "the reader used {spent:?} of cpu in a quarter second of silence");
@@ -627,10 +627,10 @@ pub(crate) mod tests {
                 reader.recycle(chunk);
             }
             assert!(Instant::now() < deadline, "the reader never queued for a turn");
-            thread::yield_now();
+            std::thread::yield_now();
         }
         // most likely inside `fcntl` by now; right either way
-        thread::sleep(Duration::from_millis(20));
+        std::thread::sleep(Duration::from_millis(20));
         let started = Instant::now();
         reader.stop();
         assert!(started.elapsed() < lease::tests::LONG / 2, "the reader stopped when its wait for a turn ran out");
@@ -649,7 +649,7 @@ pub(crate) mod tests {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !nonblocking(pty.raw_master()) {
             assert!(Instant::now() < deadline, "the reader never started");
-            thread::sleep(Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5));
         }
         reader.stop();
         assert!(!nonblocking(pty.raw_master()));

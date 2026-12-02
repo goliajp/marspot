@@ -9,7 +9,8 @@
 //! machine's load not read.  A pane's share of its account's replies is
 //! its measured speed's share.
 
-use std::collections::{BTreeMap, HashMap};
+use marspot_term::id_hash::IdMap;
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::obs::{Feed, Seen, window_panes};
@@ -92,7 +93,7 @@ pub fn desk(st: &State, s: &Desks, seen: &Seen, now: i64) -> Desk {
     let rows = usages(&seen.feed, seen.origin);
     let rooms = rooms(&seen.feed, &rows);
     let profiles = seen.feed.quants.iter().map(|q| (q.id, Some(mail(q.id)))).collect();
-    let tokens: HashMap<u64, f64> = window_panes(st).map(|k| (st.panes[k].sid, st.panes[k].speed.0 + st.panes[k].speed.1)).collect();
+    let tokens: IdMap<u64, f64> = window_panes(st).map(|k| (st.panes[k].sid, st.panes[k].speed.0 + st.panes[k].speed.1)).collect();
     let at = seen.origin + now;
     Desk { panes, speeds: seen.trends.speeds(at), feed: rows, rooms, profiles, tokens, now: at, busy: f64::INFINITY, dry: false, waste: true }
 }

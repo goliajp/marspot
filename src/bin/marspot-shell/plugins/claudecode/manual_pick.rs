@@ -22,7 +22,7 @@
 //! starts a new process, and a pick lost there lets the next pass move
 //! the pane after all.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::quota::Refusal;
 use crate::plugins::pidtree::ProcId;
@@ -66,7 +66,7 @@ struct Pick {
 /// closed is forgotten.
 #[derive(Debug, Default)]
 pub(super) struct Picks {
-    by_pane: HashMap<u64, Pick>,
+    by_pane: IdMap<u64, Pick>,
     missing: closed_panes::Missing,
     dirty: bool,
 }

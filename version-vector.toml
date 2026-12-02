@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1258"  # the messaging crate is optimised for size
-core    = "0.12.913"  # the messaging crate is optimised for size
-session = "0.11.529"  # marspot-term: the update poller runs on marspot-chan
+shell   = "0.7.1259"  # maps and sets keyed by our own integer ids share one hasher
+core    = "0.12.914"  # maps and sets keyed by our own integer ids share one hasher
+session = "0.11.530"  # maps and sets keyed by our own integer ids share one hasher

@@ -1,6 +1,7 @@
 //! Fixtures the claudecode tests share: a home of their own, a host
 //! that records what it was asked, and scans built by hand.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 /// A `HOME` of the test's own, with the state root inside it, both
@@ -80,10 +81,10 @@ pub(super) fn ctx_for_test(projects_root: PathBuf) -> WorkerCtx {
         statusline_state: None,
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     }
 }
 
@@ -148,7 +149,7 @@ impl crate::plugins::PaneSessionHost for FakePaneSessionHost {
 /// A `PluginHost` that records what the plugin asked it to do; only the methods the idle policy touches do anything.
 pub(super) struct FakeHost {
     pub(super) state_dir: PathBuf,
-    pub(super) status: std::sync::Mutex<HashMap<u64, crate::plugins::PaneStatusView>>,
+    pub(super) status: std::sync::Mutex<IdMap<u64, crate::plugins::PaneStatusView>>,
     pub(super) begun: std::sync::Mutex<Vec<u64>>,
     /// The sessions handed over, kept so a test can tick them.
     /// The real host does exactly this; dropping them on the floor
@@ -182,7 +183,7 @@ impl FakeHost {
     pub(super) fn with_io(dir: PathBuf, io: Arc<dyn pty_op::PtyIo>) -> Self {
         Self {
             state_dir: dir,
-            status: std::sync::Mutex::new(HashMap::new()),
+            status: std::sync::Mutex::new(IdMap::default()),
             begun: std::sync::Mutex::new(Vec::new()),
             sessions: std::sync::Mutex::new(Vec::new()),
             ops: std::sync::Mutex::new(pty_op::PtyOps::new(io).with_after_typed(crate::plugins::launches::after_typed())),
@@ -338,7 +339,7 @@ pub(super) fn scan_with(sid: u64, claude_pid: i32, uuid: &str) -> ScanResult {
     if !uuid.is_empty() {
         record_known_model(uuid);
     }
-    let mut new_meta = HashMap::new();
+    let mut new_meta = IdMap::default();
     new_meta.insert(
         sid,
         BindMeta {
@@ -356,22 +357,22 @@ pub(super) fn scan_with(sid: u64, claude_pid: i32, uuid: &str) -> ScanResult {
             has_transcript: true,
         },
     );
-    let mut new_cpu = HashMap::new();
+    let mut new_cpu = IdMap::default();
     new_cpu.insert(sid, (1_000u64, SystemTime::now()));
     let choices = quota_inputs(&new_meta).1;
     ScanResult {
-        new_mapping: HashMap::new(),
-        new_models: HashMap::from([(sid, "opus-5-5".to_string())]),
+        new_mapping: IdMap::default(),
+        new_models: IdMap::from_iter([(sid, "opus-5-5".to_string())]),
         new_meta,
-        new_activity: HashMap::new(),
+        new_activity: IdMap::default(),
         new_cpu,
-        new_vetoes: HashMap::from([(sid, (false, false))]),
-        agent_refused: HashMap::new(),
-        fable_refused: HashMap::new(),
-        logins: HashMap::new(),
-        turns_done: HashMap::new(),
+        new_vetoes: IdMap::from_iter([(sid, (false, false))]),
+        agent_refused: IdMap::default(),
+        fable_refused: IdMap::default(),
+        logins: IdMap::default(),
+        turns_done: IdMap::default(),
         helpers: Default::default(),
-        pane_tokens: HashMap::new(),
+        pane_tokens: IdMap::default(),
         speeds: Default::default(),
         alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0, day_left: FULL_DAY,
         scanned_at: SystemTime::now(),
@@ -440,18 +441,18 @@ pub(super) fn pane_on_p1(home: &std::path::Path, uuid: &str) -> BindMeta {
 
 pub(super) fn scan_of(sid: u64, activity: CcActivity) -> ScanResult {
     let mut result = ScanResult {
-        new_mapping: HashMap::new(),
-        new_models: HashMap::new(),
-        new_meta: HashMap::new(),
-        new_activity: HashMap::new(),
-        new_cpu: HashMap::new(),
-        new_vetoes: HashMap::new(),
-        agent_refused: HashMap::new(),
-        fable_refused: HashMap::new(),
-        logins: HashMap::new(),
-        turns_done: HashMap::new(),
+        new_mapping: IdMap::default(),
+        new_models: IdMap::default(),
+        new_meta: IdMap::default(),
+        new_activity: IdMap::default(),
+        new_cpu: IdMap::default(),
+        new_vetoes: IdMap::default(),
+        agent_refused: IdMap::default(),
+        fable_refused: IdMap::default(),
+        logins: IdMap::default(),
+        turns_done: IdMap::default(),
         helpers: Default::default(),
-        pane_tokens: HashMap::new(),
+        pane_tokens: IdMap::default(),
         speeds: Default::default(),
         alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0, day_left: FULL_DAY,
         scanned_at: SystemTime::now(),
@@ -459,7 +460,7 @@ pub(super) fn scan_of(sid: u64, activity: CcActivity) -> ScanResult {
         log_lines: Vec::new(),
         profiles: profiles::ProfileCache::default().read(),
         usage: None,
-        choices: HashMap::new(),
+        choices: IdMap::default(),
     };
     result.new_activity.insert(sid, activity);
     result.new_vetoes.insert(sid, (false, false));

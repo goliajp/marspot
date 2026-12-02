@@ -1,7 +1,7 @@
 //! Putting gemini and kimi back in panes whose session process started
 //! afresh.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -64,7 +64,7 @@ fn a_new_shell_gets_its_gemini_session_back_on_its_model_under_its_home() {
     let dir = TempDir::new("gemini-cold");
     let host = host(&dir);
     let mut c = cold(gemini(), vec![row(31, GEMINI_ID, "/Users/x/.gemini-profile-2", Some("gemini-3-pro"))]);
-    c.restore(&host, &obs(&[31]), &[], &HashSet::new(), new_shell);
+    c.restore(&host, &obs(&[31]), &[], &IdSet::default(), new_shell);
     let sent = host.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
     let line = &sent[0].1;
@@ -78,7 +78,7 @@ fn a_new_shell_gets_its_gemini_session_back_on_its_model_under_its_home() {
     let logged = host.logged.lock().unwrap().clone();
     assert!(logged.iter().any(|(e, l)| e == "cold_restore.start" && l.contains("pane 31") && l.contains("on P2")), "{logged:?}");
     c.pace.set_last_start(None);
-    c.restore(&host, &obs(&[31]), &[], &HashSet::new(), new_shell);
+    c.restore(&host, &obs(&[31]), &[], &IdSet::default(), new_shell);
     assert_eq!(host.sent.lock().unwrap().len(), 1, "once per pane in one process");
 }
 
@@ -87,7 +87,7 @@ fn a_kimi_session_comes_back_by_its_id_and_keeps_its_own_model() {
     let dir = TempDir::new("kimi-cold");
     let host = host(&dir);
     let mut c = cold(kimi(), vec![row(32, "session_7", "/Users/x/.kimi-code-profile-3", None)]);
-    c.restore(&host, &obs(&[32]), &[], &HashSet::new(), new_shell);
+    c.restore(&host, &obs(&[32]), &[], &IdSet::default(), new_shell);
     let line = host.sent.lock().unwrap()[0].1.clone();
     assert!(line.contains("KIMI_CODE_HOME='/Users/x/.kimi-code-profile-3'") && line.contains("kimi --session session_7"), "{line}");
     assert!(!line.contains(" -m "), "a resumed kimi session restores its own model: {line}");
@@ -99,7 +99,7 @@ fn restores_are_staggered_and_skip_open_typed_and_busy_panes() {
     let host = host(&dir);
     let home = "/Users/x/.gemini-profile-2";
     let mut c = cold(gemini(), (1..=4).map(|s| row(s, &format!("s-{s}"), home, None)).collect());
-    let with: HashSet<u64> = [3].into();
+    let with: IdSet<u64> = [3].into_iter().collect();
     let bound = [Bound { sid: 9, session: "s-2".into(), home: home.into(), cwd: None, model: None }];
     let o = obs(&[1, 2, 3, 4, 9]);
     c.restore(&host, &o, &bound, &with, new_shell);
@@ -125,14 +125,14 @@ fn a_bound_session_is_written_read_back_and_forgotten_when_its_pane_closes() {
     let host = host(&dir);
     let mut c = cold(kimi(), Vec::new());
     let bound = [Bound { sid: 7, session: "session_1".into(), home: "/Users/x/.kimi-code".into(), cwd: Some("/w".into()), model: None }];
-    c.note(&host, &obs(&[7]), &bound, &[7].into());
+    c.note(&host, &obs(&[7]), &bound, &[7].into_iter().collect());
     let saved = std::fs::read_to_string(dir.join("state").join("last_bound.tsv")).unwrap();
     assert!(saved.starts_with("7\tsession_1\t4242\t") && saved.ends_with("\t/Users/x/.kimi-code\t/w\t\n"), "{saved}");
     let mut next = Cold::new(kimi());
     next.load(&host);
     assert_eq!(next.rows, c.rows);
     marspot_term::session_registry::mark_closed(7).unwrap();
-    c.note(&host, &obs(&[7]), &[], &HashSet::new());
+    c.note(&host, &obs(&[7]), &[], &IdSet::default());
     assert!(c.rows.is_empty());
 }
 

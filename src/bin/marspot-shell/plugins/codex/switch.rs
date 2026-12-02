@@ -7,7 +7,7 @@
 //! that is idle, has no sub-agent at work and no mail queued, and
 //! peerbus keeps messages away from the old home while it happens.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -63,13 +63,13 @@ struct Back {
 /// What the switch keeps between ticks.
 #[derive(Default)]
 pub(super) struct Switches {
-    moves: HashMap<u64, Move>,
-    hints: HashMap<u64, (Msg, Instant)>,
+    moves: IdMap<u64, Move>,
+    hints: IdMap<u64, (Msg, Instant)>,
     /// Panes whose op has ended, told from the op's own thread, and
     /// whether it ended because the old home kept the session.
     ended: Arc<Mutex<Vec<(u64, bool)>>>,
     /// When each pane's last switch began, kept while the pane is.
-    begun: HashMap<u64, Instant>,
+    begun: IdMap<u64, Instant>,
 }
 
 impl Switches {

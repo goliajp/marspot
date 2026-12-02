@@ -1,5 +1,6 @@
 //! What one scan pass reads: banners, cleared sessions, and every profile under its own config dir.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 /// The banner is the only place a just-opened pane says its model.
@@ -103,10 +104,10 @@ fn a_cleared_session_supersedes_the_one_named_in_argv() {
         statusline_state: None,
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     };
     // argv's session, and the one `/clear` started after it.
     ctx.seen.insert(PathBuf::from("/tmp/argv.jsonl"), mk("argv-uuid", 10));
@@ -186,10 +187,10 @@ fn a_second_profile_is_scanned_under_its_own_config_dir() {
         statusline_state: None,
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     };
     let mut logs = Vec::new();
     // The default root alone sees only the default profile's file.

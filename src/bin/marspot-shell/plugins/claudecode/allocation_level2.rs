@@ -17,7 +17,7 @@
 //! today's rule would move it to (its standing would-move), so a plan
 //! line reads next to the `would_move` facts of the same panes.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::{Path, PathBuf};
 
 use marspot_agent::sched::drive::{Obs, Planner, Refusals, planner};
@@ -55,11 +55,11 @@ pub(super) struct PanePlan {
     /// The planner as a pass drives it, and the refusals it is judged by.
     drive: Planner,
     refusals: Refusals,
-    kept_said: HashMap<u64, i64>,
+    kept_said: IdMap<u64, i64>,
     status_path: PathBuf,
     status_said: String,
     /// Panes seen by the routing table's shadow, and whether a scan has run.
-    seen: HashSet<u64>,
+    seen: IdSet<u64>,
     seen_once: bool,
     route_said: String,
     /// The executor and what the last pass handed it.
@@ -80,10 +80,10 @@ impl PanePlan {
         PanePlan {
             drive: Planner::default(),
             refusals: Refusals::default(),
-            kept_said: HashMap::new(),
+            kept_said: IdMap::default(),
             status_path: state_root.join("sched").join("status.json"),
             status_said: String::new(),
-            seen: HashSet::new(),
+            seen: IdSet::default(),
             seen_once: false,
             route_said: String::new(),
             run: ExecRun::new(state_root),

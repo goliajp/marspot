@@ -1,3 +1,4 @@
+use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Instant;
@@ -101,7 +102,7 @@ pub(in crate::plugins::zombie) fn known(transcripts: Option<PathBuf>) -> Known {
     Known {
         codex_threads: [("thread-of-pane-9".to_string(), 9)].into(),
         claude: vec![ClaudePane { sid: 7, uuid: U7.into(), transcripts }],
-        helper_parents: HashMap::new(),
+        helper_parents: IdMap::default(),
     }
 }
 

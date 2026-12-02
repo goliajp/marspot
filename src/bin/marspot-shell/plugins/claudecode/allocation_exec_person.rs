@@ -10,7 +10,7 @@
 //! a switch is told to carry on.  The applied stamp is kept in
 //! `gate.txt`, so a restart neither applies it again nor forgets it.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot::settings::SchedSettings;
 use marspot_agent::sched::level2::ladder::{LADDER_MAX, Step, Word};
@@ -50,7 +50,7 @@ impl Exec {
     /// back from c or above tells its sessions before a cap could hold it
     /// at b, and a reset stamped after a rollback read on the same scan
     /// releases it.
-    pub(super) fn take_person(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, p: &Person, log: &mut Vec<(&'static str, String)>) {
+    pub(super) fn take_person(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &IdMap<u64, Hold>, p: &Person, log: &mut Vec<(&'static str, String)>) {
         if let Some((stamp, word)) = p.rollback {
             let c = self.ladder.manual(stamp, word, snap.now);
             if c.is_some_and(|c| c.from >= Step::C) {

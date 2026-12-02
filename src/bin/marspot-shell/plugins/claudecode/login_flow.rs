@@ -10,7 +10,7 @@
 //! it showed one.  A login's start and end are facts in the event log
 //! (`login_flow`) and lines of `svc.switch.person`.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot_adapters::login;
 use marspot_agent::switch::rules::{self, PersonState, Row, Verdict};
@@ -37,14 +37,14 @@ pub(super) fn read(tail: Option<&str>, session: Option<&crate::observe::Session>
 /// The panes in a login flow, as last said.  Bounded by the panes.
 pub(super) struct Logins {
     /// Since when, what showed it, and on which account.
-    on: HashMap<u64, (i64, &'static str, u8)>,
+    on: IdMap<u64, (i64, &'static str, u8)>,
     /// What a pane shows; a test gives its own.
     pub(super) screen: fn(u64) -> Option<String>,
 }
 
 impl Default for Logins {
     fn default() -> Self {
-        Logins { on: HashMap::new(), screen: |sid| marspot::pane_read::screen(sid, 0).ok() }
+        Logins { on: IdMap::default(), screen: |sid| marspot::pane_read::screen(sid, 0).ok() }
     }
 }
 

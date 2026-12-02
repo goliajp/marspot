@@ -1,7 +1,7 @@
 //! The pane plan's side of the executor: what each pass hands it, and
 //! the small helpers of the plan that touch the shell.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::Path;
 
 use marspot_agent::sched::drive::notices;
@@ -45,7 +45,7 @@ impl PanePlan {
     /// The executor on this scan: the switches for the main thread, and
     /// whether it acts.  A switch it called off pins its pane, and so
     /// does a person placing a pane by hand, for as long as that holds.
-    pub(in crate::plugins::claudecode) fn execute(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, setting_live: bool, person: Person) -> (Vec<Order>, bool, Vec<(&'static str, String)>) {
+    pub(in crate::plugins::claudecode) fn execute(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &IdMap<u64, Hold>, setting_live: bool, person: Person) -> (Vec<Order>, bool, Vec<(&'static str, String)>) {
         let mut log = Vec::new();
         let now = snap.now;
         let unforeseen = self.refusals.unforeseen(now);

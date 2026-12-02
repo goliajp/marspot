@@ -1,5 +1,6 @@
 //! What a kimi pane's badge says, and the one place it is published.
 
+use marspot_term::id_hash::IdMap;
 use super::super::{LogLevel, PluginHost};
 
 /// `P2@k3·high` — the shape the claude and codex badges have for
@@ -26,7 +27,7 @@ pub(super) fn badge_text(profile: Option<u8>, model: Option<&str>, thinking: Opt
 /// plugin still remembers having sent one; the core ignores a repeat.
 pub(super) fn publish_badge(
     host: &dyn PluginHost,
-    last: &mut std::collections::HashMap<u64, String>,
+    last: &mut IdMap<u64, String>,
     sid: u64,
     text: &str,
 ) {

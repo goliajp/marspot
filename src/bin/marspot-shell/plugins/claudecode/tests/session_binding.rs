@@ -1,5 +1,6 @@
 //! Which session a pane is bound to, and which claude a hook record belongs to.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 /// The fence moves only when the owning process is replaced.
@@ -67,10 +68,10 @@ fn ctx_with_sessions(sessions: &[(&str, &str, SystemTime)]) -> WorkerCtx {
         caches: Default::default(),
         seen,
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     }
 }
 
@@ -151,10 +152,10 @@ fn seen_keeps_the_newest_few_per_live_project_and_prunes_the_rest() {
         statusline_state: None,
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     };
     let mut logs = Vec::new();
     // Two panes in alpha: the project is walked once, not twice.
@@ -228,10 +229,10 @@ fn model_cutoff_tracks_the_owning_pid() {
         statusline_state: None,
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     };
 
     // First sighting: nothing is fenced — those records belong to
@@ -272,10 +273,10 @@ fn a_switched_profile_keeps_showing_the_last_model_it_saw() {
         statusline_state: None,
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     };
     assert_eq!(rendered(ctx.model_for(&path, 111, 0)).as_deref(), Some("fable-5"));
 

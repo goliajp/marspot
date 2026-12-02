@@ -1,6 +1,6 @@
 //! The process panel: rendering it, refreshing its rows, and killing what it lists.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::*;
 
@@ -150,7 +150,7 @@ impl CoreApp {
         let Some(panel) = w.process_panel.as_mut() else { return };
         let all = marspot_proc::list_all_procs();
         let now = Instant::now();
-        let mut sampler = Sampler { prev: &panel.prev_pid_stats, now, cur: HashMap::new() };
+        let mut sampler = Sampler { prev: &panel.prev_pid_stats, now, cur: IdMap::default() };
         let mut panes = Vec::new();
         for (pane_idx, pane) in w.panes.iter().enumerate() {
             let Some(sid) = pane.shelld_session_id() else { continue };
@@ -219,9 +219,9 @@ fn pane_trees(pane: &PanePidTree) -> Vec<(Option<&String>, &marspot_proc::ProcNo
 /// F3+4 — samples CPU and RSS of every process a pane shows, and its
 /// CPU% from the delta against the previous refresh.
 struct Sampler<'a> {
-    prev: &'a HashMap<i32, (u64, Instant)>,
+    prev: &'a IdMap<i32, (u64, Instant)>,
     now: Instant,
-    cur: HashMap<i32, marspot_proc::ProcStat>,
+    cur: IdMap<i32, marspot_proc::ProcStat>,
 }
 
 impl Sampler<'_> {

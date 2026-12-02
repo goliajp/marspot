@@ -473,7 +473,7 @@ mod tests {
     #[test]
     fn a_profile_a_pane_could_not_log_in_to_is_no_destination_until_it_is_read_again() {
         use super::super::refusal::mark_logged_out;
-        use std::collections::HashMap;
+        use marspot_term::id_hash::IdMap;
         let read_at = |at| Room::Known {
             status: "allowed".into(),
             util_5h: Some(0.18),
@@ -483,7 +483,7 @@ mod tests {
             models_measured_at: at,
             measured_at: at,
         };
-        let seen = HashMap::from([(5, 2_000)]);
+        let seen = IdMap::from_iter([(5, 2_000)]);
         let mut rooms = vec![(5, read_at(1_000)), (6, room(0.5, 0.9, 900, &[]))];
         mark_logged_out(&mut rooms, &seen);
         let s = Situation { current: 8, ..situation(&rooms) };

@@ -18,6 +18,7 @@
 //! its next scan calls off a notice it sent the pane and drops an order
 //! not started (`drop_picked`).
 
+use marspot_term::id_hash::IdMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -206,7 +207,7 @@ impl Exec {
     /// Each pane a person placed by hand: a notice sent it is called off
     /// with a word to carry on, an order not started is dropped, and the
     /// plan pins the pane.
-    pub(super) fn drop_picked(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &std::collections::HashMap<u64, super::Hold>, log: &mut Vec<(&'static str, String)>) {
+    pub(super) fn drop_picked(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &IdMap<u64, super::Hold>, log: &mut Vec<(&'static str, String)>) {
         let mut sids: Vec<u64> = self.noticed.keys().copied().chain(self.pending.iter().map(|p| p.order.sid)).filter(|sid| by_hand(*sid)).collect();
         marspot_sort::all(&mut sids);
         sids.dedup();

@@ -4,6 +4,7 @@
 //! one place that checks the two-level rule decides it, and its
 //! `PanePlace` comes back to the core to be carried out.
 
+use marspot_term::id_hash::IdMap;
 use marspot::shell_proto::{CwdControl, HelperPanelAct, PanelAct, encode_helper_panel_act};
 use marspot::ui::components::MenuItem;
 
@@ -54,7 +55,7 @@ impl CoreApp {
     }
 
     /// `#4145 smix`: a pane's code and name, as a menu lists it.
-    pub(crate) fn coded_name(&self, sid: u64, names: &std::collections::HashMap<u64, String>) -> String {
+    pub(crate) fn coded_name(&self, sid: u64, names: &IdMap<u64, String>) -> String {
         let name = names.get(&sid).map_or("", String::as_str);
         match marspot_term::pane_code::known(sid) {
             Some(code) => format!("#{code:04} {}", crate::draw::labels::without_code(name, code)),

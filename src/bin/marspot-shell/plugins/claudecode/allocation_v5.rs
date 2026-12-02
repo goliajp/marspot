@@ -8,7 +8,7 @@
 //! Each pass logs what it took (`sched.v5.pass`); a layout past
 //! `PAIRS_CAP` pane-account pairs is skipped and said so.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::time::Instant;
 
 use marspot_agent::sched::forecast::Forecast;
@@ -32,7 +32,7 @@ pub(super) fn on(s: &marspot::settings::SchedSettings) -> bool {
 #[derive(Debug, Default)]
 pub(super) struct Shadow {
     at: Option<i64>,
-    said: HashMap<u64, String>,
+    said: IdMap<u64, String>,
     placed: [Option<u8>; 2],
 }
 

@@ -1,5 +1,6 @@
 //! Starting L3 session processes for panes, with a cwd, inline or on a worker thread.
 
+use marspot_term::id_hash::IdSet;
 use super::*;
 
 /// Absolute ceiling on live `marspot-session` processes this state
@@ -289,7 +290,7 @@ pub(super) fn assemble_restore_window_async(
                 rows,
                 &inner_tx,
                 Sweep::Off,
-                &std::collections::HashSet::new(),
+                &IdSet::default(),
             );
             let _ = tx.send(CoreEvent::WindowRestoreFinished(
                 window_id,

@@ -6,7 +6,8 @@
 //! module every line a run types at a shell (`after_typed`), and the
 //! launch is logged when it is typed, not when it was planned.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use marspot_term::id_hash::{IdMap, IdSet};
+use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -212,8 +213,8 @@ pub(crate) struct Seen {
     primed: bool,
     /// Agents already running when the first pass ended: this process
     /// did not see them start.
-    before: HashSet<ProcId>,
-    procs: HashMap<u64, ProcId>,
+    before: IdSet<ProcId>,
+    procs: IdMap<u64, ProcId>,
 }
 
 impl Seen {

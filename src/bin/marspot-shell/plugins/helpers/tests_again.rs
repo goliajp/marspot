@@ -1,7 +1,7 @@
 //! What is waited for after a stop that was told, and what is told
 //! again after a start.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use marspot_chan::Receiver;
 
 use marspot_agent::state::{BusyKind, PaneStatus};
@@ -41,7 +41,7 @@ fn helpers_one_given_keys_that_open_no_turn_is_not_waited_for() {
     feed(&s, 2, vec![Event::Carried(Box::new(child))]);
     let over = turns::Look::Over { began: None, at: now + 60_000, quiet_after: None };
     turns::publish(vec![(1, over)]);
-    let mut in_turn = HashMap::new();
+    let mut in_turn = IdMap::default();
     let mut tick_at = |at: u64, child: PaneStatus| {
         let host = host_with(&[(1, PaneStatus::AwaitingUser), (2, child)]);
         for sid in [2, 1] {

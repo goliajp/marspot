@@ -15,7 +15,8 @@
 //! the target changes, with every input, and `via=resume` when the
 //! target home holds the session, `via=handoff` when it does not.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use super::quota::{Refusal, Scope, pacific_midnight_after};
@@ -85,8 +86,8 @@ pub(super) struct GeminiAlloc {
     dir: PathBuf,
     rebuilt: bool,
     pub(super) refused: HashMap<(u8, Scope), Refused>,
-    would: HashMap<u64, u8>,
-    stuck: HashSet<u64>,
+    would: IdMap<u64, u8>,
+    stuck: IdSet<u64>,
     sched: crate::agentsvc::sched::Shadow,
     /// The accounts in the account model, as last logged.
     pub(super) accounts: Vec<marspot_agent::types::account::Account>,
@@ -118,7 +119,7 @@ pub(super) fn quants(refused: &HashMap<(u8, Scope), Refused>, ids: &[u8], model:
 
 impl GeminiAlloc {
     pub(super) fn new(dir: PathBuf) -> Self {
-        GeminiAlloc { events: EventLog::for_agent(dir.clone(), "gemini"), dir, rebuilt: false, refused: HashMap::new(), would: HashMap::new(), stuck: HashSet::new(), sched: Default::default(), accounts: Vec::new() }
+        GeminiAlloc { events: EventLog::for_agent(dir.clone(), "gemini"), dir, rebuilt: false, refused: HashMap::new(), would: IdMap::default(), stuck: IdSet::default(), sched: Default::default(), accounts: Vec::new() }
     }
 
     /// The refusals kept in the last two days' rows, so a restart neither
@@ -178,7 +179,7 @@ impl GeminiAlloc {
             }
         }
         self.refused.retain(|_, k| k.resets_at > now);
-        let live: HashSet<u64> = snap.panes.iter().map(|p| p.sid).collect();
+        let live: IdSet<u64> = snap.panes.iter().map(|p| p.sid).collect();
         self.would.retain(|sid, _| live.contains(sid));
         self.stuck.retain(|sid| live.contains(sid));
         let mut moves = Vec::new();

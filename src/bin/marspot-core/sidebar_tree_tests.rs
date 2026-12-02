@@ -1,5 +1,5 @@
+use marspot_term::id_hash::IdMap;
 use super::*;
-use std::collections::HashMap;
 
 use RowPane::{Other, Slot};
 use SidebarTree::{Child, LastChild, Parent, Top};
@@ -7,7 +7,7 @@ use SidebarTree::{Child, LastChild, Parent, Top};
 /// The rows of a window holding `here`, with every pane in `all`, of
 /// these parents, on screen when in `shown`.
 fn rows(here: &[Option<u64>], all: &[u64], parents: &[(u64, u64)], shown: &[u64]) -> Vec<(RowPane, SidebarTree, bool)> {
-    let parents: HashMap<u64, u64> = parents.iter().copied().collect();
+    let parents: IdMap<u64, u64> = parents.iter().copied().collect();
     build(here, all, |s| parents.get(&s).copied(), |s| shown.contains(&s))
         .into_iter()
         .map(|r| (r.pane, r.tree, r.hollow))

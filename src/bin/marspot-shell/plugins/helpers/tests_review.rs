@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -38,7 +38,7 @@ fn helpers_tick_due_leaves_a_parked_parent_alone() {
     feed(&s, 1, vec![Event::started(started(10, "claude", AgentKind::Codex)), Event::TaskDelivered]);
     let now = records::now_ms();
     let shell = panes(&[(10, 0)]);
-    let none = HashSet::new();
+    let none = IdSet::default();
     let kept = [
         PaneStatus::Busy(BusyKind::StoppedJobs),
         PaneStatus::Busy(BusyKind::BackgroundJobs),
@@ -102,10 +102,10 @@ fn helpers_wake_takes_one_slot_and_a_dropped_close_frees_its_helper() {
     let h = Helper { delivered_ms: Some(1_000), ..Helper::new(7, started(10, "shell", AgentKind::Codex), 500) };
     let mut t = super::table::Table::default();
     t.map.insert(7, h);
-    let closing: HashSet<u64> = [7].into();
-    assert_eq!(timers::next_ms(&t, &closing, &HashMap::new(), &HashMap::new(), 5_000), None);
-    let retry: HashMap<u64, (u64, u32)> = [(7, (9_000, 1))].into();
-    assert_eq!(timers::next_ms(&t, &closing, &retry, &HashMap::new(), 5_000), Some(9_000));
+    let closing: IdSet<u64> = [7].into_iter().collect();
+    assert_eq!(timers::next_ms(&t, &closing, &IdMap::default(), &IdMap::default(), 5_000), None);
+    let retry: IdMap<u64, (u64, u32)> = [(7, (9_000, 1))].into_iter().collect();
+    assert_eq!(timers::next_ms(&t, &closing, &retry, &IdMap::default(), 5_000), Some(9_000));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -144,7 +144,7 @@ fn helpers_claude_and_kimi_stop_at_an_approval_once() {
     let dir = temp("approval");
     let (s, rx) = shared_at(&dir);
     feed(&s, 1, vec![Event::started(started(10, "shell", AgentKind::Claude)), Event::TaskDelivered]);
-    let mut in_turn = HashMap::new();
+    let mut in_turn = IdMap::default();
     for _ in 0..3 {
         tick::tick(&s, &host_with(&[(1, PaneStatus::Busy(BusyKind::ToolAwaitingApproval))]), &mut in_turn, &mut tick::Parked::default());
     }

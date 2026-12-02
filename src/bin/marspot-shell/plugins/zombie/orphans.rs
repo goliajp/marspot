@@ -9,7 +9,7 @@
 //! (a closed helper's processes are its parent's while the parent
 //! runs), for a week, in `names.tsv`.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::Path;
 
 use marspot_proc::{ProcId, ProcRow};
@@ -34,13 +34,13 @@ struct Seen {
 /// The panes seen lately: their names, and the parent of each helper.
 #[derive(Default)]
 pub(super) struct Names {
-    rows: HashMap<u64, Seen>,
+    rows: IdMap<u64, Seen>,
 }
 
 impl Names {
     pub fn load(dir: &Path) -> Names {
         let body = std::fs::read_to_string(dir.join("names.tsv")).unwrap_or_default();
-        let mut rows = HashMap::new();
+        let mut rows = IdMap::default();
         for l in body.lines() {
             let mut f = l.split('\t');
             let (Some(sid), Some(last), Some(parent), Some(name)) = (f.next(), f.next(), f.next(), f.next()) else { continue };
@@ -75,7 +75,7 @@ impl Names {
         self.rows.get(&sid).map_or("", |s| s.name.as_str())
     }
 
-    pub fn parents(&self) -> HashMap<u64, u64> {
+    pub fn parents(&self) -> IdMap<u64, u64> {
         self.rows.iter().filter_map(|(sid, s)| Some((*sid, s.parent?))).collect()
     }
 
@@ -97,12 +97,12 @@ impl Names {
 /// the ones whose placement waits for a later check.
 pub(super) fn closed<'a>(
     obs: &'a Observation,
-    in_pane: &HashSet<i32>,
+    in_pane: &IdSet<i32>,
     known: &Known,
     attrib: &mut Attributor,
-) -> (Vec<OutsideIn<'a>>, HashSet<ProcId>) {
+) -> (Vec<OutsideIn<'a>>, IdSet<ProcId>) {
     let outside = |r: &&ProcRow| r.pid > 1 && !in_pane.contains(&r.pid);
-    let (mut out, mut later) = (Vec::new(), HashSet::new());
+    let (mut out, mut later) = (Vec::new(), IdSet::default());
     for r in obs.table.rows().iter().filter(outside) {
         if r.comm.starts_with("marspot") || !attrib.is_root(obs, r) {
             continue;
@@ -142,14 +142,14 @@ pub(super) fn closed<'a>(
 pub(super) fn record(
     before: &[Orphan],
     found: &[OutsideIn],
-    later: &HashSet<ProcId>,
+    later: &IdSet<ProcId>,
     scene: &Scene,
     watch: &mut Watch,
     probe: &mut dyn Probe,
     names: &Names,
 ) -> Vec<Orphan> {
     let hits = watch.hits(scene, probe);
-    let first: HashMap<ProcId, u64> = before.iter().map(|o| (o.id, o.first_seen)).collect();
+    let first: IdMap<ProcId, u64> = before.iter().map(|o| (o.id, o.first_seen)).collect();
     let mut rows: Vec<Orphan> = found
         .iter()
         .map(|o| {
@@ -167,7 +167,7 @@ pub(super) fn record(
             }
         })
         .collect();
-    let have: HashSet<ProcId> = rows.iter().map(|o| o.id).collect();
+    let have: IdSet<ProcId> = rows.iter().map(|o| o.id).collect();
     let lives = |id: ProcId| scene.table.get(id.pid).is_some_and(|r| r.id() == id);
     rows.extend(before.iter().filter(|o| later.contains(&o.id) && !have.contains(&o.id) && lives(o.id)).cloned());
     rows

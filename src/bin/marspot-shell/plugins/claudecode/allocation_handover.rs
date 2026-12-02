@@ -19,7 +19,7 @@
 //! counting what earlier scans handed over; that pass makes every switch
 //! out of it.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use marspot_agent::sched::drive::day::DayLeft;
@@ -44,7 +44,7 @@ pub(super) fn last_swept() -> u64 {
 /// that handed each.
 #[derive(Debug, Default)]
 pub(super) struct Handover {
-    pending: HashMap<u64, u64>,
+    pending: IdMap<u64, u64>,
     scan: u64,
 }
 

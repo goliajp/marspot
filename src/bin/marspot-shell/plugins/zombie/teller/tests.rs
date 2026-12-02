@@ -1,3 +1,4 @@
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 
 use marspot::zombie::check::{Hit, Key};
@@ -19,7 +20,7 @@ fn waiting(sid: u64) -> PaneReach {
 
 struct Run {
     dir: PathBuf,
-    reach: HashMap<u64, PaneReach>,
+    reach: IdMap<u64, PaneReach>,
     sent: Vec<(i32, String)>,
     fail: Option<String>,
 }

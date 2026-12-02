@@ -6,7 +6,7 @@
 //! only that model is spent everywhere: what it runs is the user's
 //! choice, so it is told when the model returns instead.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::{Class, Quant};
 
@@ -36,7 +36,7 @@ pub fn stranded(accounts: &[Quant], class: Class) -> Option<Stranded> {
 /// Which panes have been told, so each hears it once per stretch.
 #[derive(Debug, Default)]
 pub struct Told {
-    told: HashMap<u64, bool>,
+    told: IdMap<u64, bool>,
 }
 
 impl Told {

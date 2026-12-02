@@ -112,7 +112,7 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
     draft_shown(sid, "the draft in its input box");
 
     let view = crate::plugins::peerbus::ThreadView { codex: old, home: account.clone(), thread: thread.into(), idle: !turn_running, turn_running, ends: Default::default() };
-    crate::plugins::peerbus::publish_threads([(sid, view)].into());
+    crate::plugins::peerbus::publish_threads([(sid, view)].into_iter().collect());
     let pane = PaneCodex { sid: 0, codex: old, shell_pid: shell_pid.pid, profile: Some(1), argv: None };
     let release = super::update::Release::parse("0.172.0").unwrap();
     let op = refresh_op(&pane, &account, thread, Some(work.display().to_string()), release).expect("op builds");

@@ -1,6 +1,6 @@
 //! What the open process monitor holds between frames.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::time::{Duration, Instant};
 
 use marspot_proc::{ProcId, ProcNode};
@@ -36,9 +36,9 @@ pub(crate) struct ProcessPanelState {
     /// used to derive CPU% via delta.  Pids that don't reappear on
     /// the next refresh get dropped.  Cleared when the panel is
     /// closed so idle has no carrying state.
-    pub(crate) prev_pid_stats: HashMap<i32, (u64, Instant)>,
+    pub(crate) prev_pid_stats: IdMap<i32, (u64, Instant)>,
     /// Each listed process's start time, from the walk its tree came from.
-    pub(crate) starts: HashMap<i32, u64>,
+    pub(crate) starts: IdMap<i32, u64>,
     /// Where everything in the frame on screen is; clicks, the
     /// pointer and the wheel are all answered from it.  `None` until
     /// the first frame is built.
@@ -56,8 +56,8 @@ impl ProcessPanelState {
             row_ids: Vec::new(),
             pending_kills: Vec::new(),
             selected_pane: 0,
-            prev_pid_stats: HashMap::new(),
-            starts: HashMap::new(),
+            prev_pid_stats: IdMap::default(),
+            starts: IdMap::default(),
             layout: None,
             surface: Default::default(),
             scroll_y: Default::default(),

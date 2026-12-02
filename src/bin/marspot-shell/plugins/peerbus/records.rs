@@ -1,7 +1,7 @@
 //! The files the worker keeps outside its own memory: registry records,
 //! and the directories its sockets live in.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -37,7 +37,7 @@ impl Worker {
 
 /// The pid each record of ours is filed under (its relay's) and when it
 /// was made, by the pid of the agent it stands for: one per binding.
-static FILED: Mutex<Option<HashMap<i32, (i32, i64)>>> = Mutex::new(None);
+static FILED: Mutex<Option<IdMap<i32, (i32, i64)>>> = Mutex::new(None);
 
 pub(super) fn write_record(dirs: &[PathBuf], r: &Record) {
     for d in dirs {

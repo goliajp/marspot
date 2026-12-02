@@ -76,6 +76,7 @@ mod quit_first_l3_tests;
 pub(crate) use credit_scan::account_of as account_id_of;
 pub(crate) use update::{install as install_cli, installed_cli, path_with_local_bin, tail};
 
+use marspot_term::id_hash::{IdMap, IdSet};
 use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION};
 use crate::plugins::{handoff, pidtree};
 
@@ -91,10 +92,10 @@ pub struct CodexPlugin {
     initialised: bool,
     /// Last badge published per session, so an unchanged scan does not
     /// republish — a badge write invalidates the pane's render cache.
-    last_badge: std::collections::HashMap<u64, String>,
+    last_badge: IdMap<u64, String>,
     rollouts: RolloutIndex,
     /// What each codex pane is running, for the badge menu.
-    panes: std::collections::HashMap<u64, PaneCodex>,
+    panes: IdMap<u64, PaneCodex>,
     /// `CODEX_HOME` of each codex process, read once per process.
     env: crate::observe::EnvCache,
     follower: update::Follower,
@@ -115,9 +116,9 @@ impl CodexPlugin {
     pub fn new() -> Self {
         Self {
             initialised: false,
-            last_badge: std::collections::HashMap::new(),
+            last_badge: IdMap::default(),
             rollouts: RolloutIndex::default(),
-            panes: std::collections::HashMap::new(),
+            panes: IdMap::default(),
             env: crate::observe::EnvCache::default(),
             follower: update::Follower::default(),
             refresher: update::Refresher::default(),
@@ -226,7 +227,7 @@ impl Plugin for CodexPlugin {
         }
         let live = |sid: u64| obs.sessions.iter().any(|s| s.entry.id == sid);
         if self.last_badge.is_empty() && !obs.live().any(|s| pane_codex(s).is_some()) {
-            self.cold_tick(host, &obs, &[], &std::collections::HashSet::new());
+            self.cold_tick(host, &obs, &[], &IdSet::default());
             self.seen.end_pass(live);
             self.rules_end(host, live);
             self.refresh_stale(host, &[]);
@@ -241,7 +242,7 @@ impl Plugin for CodexPlugin {
         let mut codex_panes = Vec::new();
         let mut alloc_seen = Vec::new();
         let mut threads_bound = Vec::new();
-        let mut with_codex = std::collections::HashSet::new();
+        let mut with_codex = IdSet::default();
         let mut running = Vec::new();
         let views = crate::plugins::peerbus::threads();
 

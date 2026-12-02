@@ -8,7 +8,8 @@
 //! that home's daemon and rollouts, and another account would have to
 //! take it over the way a switch does.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -26,12 +27,12 @@ const FILE: &str = "last_bound.tsv";
 /// The plugin's cold-restore state.
 pub(super) struct Cold {
     pub(super) rows: Vec<LastThread>,
-    gone_since: HashMap<u64, Instant>,
+    gone_since: IdMap<u64, Instant>,
     /// Threads a restore was started for by this process: once each.
     /// Panes are claimed on the pace, shared with every agent.
     tried_threads: HashSet<String>,
     /// Panes whose restore this plugin started and has not seen end.
-    running: HashSet<u64>,
+    running: IdSet<u64>,
     pub(super) pace: Pace,
     pub(super) last_input: fn(u64) -> Option<SystemTime>,
     pub(super) ends: Arc<Mutex<Vec<(u64, pty_op::OpOutcome)>>>,
@@ -41,9 +42,9 @@ impl Default for Cold {
     fn default() -> Self {
         Cold {
             rows: Vec::new(),
-            gone_since: HashMap::new(),
+            gone_since: IdMap::default(),
             tried_threads: HashSet::new(),
-            running: HashSet::new(),
+            running: IdSet::default(),
             pace: Pace::default(),
             last_input: cold::hub_last_input,
             ends: Arc::default(),
@@ -92,7 +93,7 @@ impl CodexPlugin {
 
     /// Everything this module does on a tick; `bound` the codex panes
     /// whose thread is known, `with_codex` every pane running codex.
-    pub(super) fn cold_tick(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_codex: &HashSet<u64>) {
+    pub(super) fn cold_tick(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_codex: &IdSet<u64>) {
         self.settle_cold_ends(host);
         self.note_threads(host, obs, bound, with_codex);
         let last_input = self.cold.last_input;
@@ -108,7 +109,7 @@ impl CodexPlugin {
 
     /// Keep each bound pane's row current and drop the rows that no
     /// longer owe anything.
-    pub(super) fn note_threads(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_codex: &HashSet<u64>) {
+    pub(super) fn note_threads(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_codex: &IdSet<u64>) {
         let shell = |sid: u64| obs.session(sid).and_then(|s| s.shell);
         let mut dirty = false;
         let helpers = (!bound.is_empty()).then(|| crate::plugins::claudecode::with_helpers::HelperRoles::of_observation(obs));
@@ -139,7 +140,7 @@ impl CodexPlugin {
     }
 
     /// Start the restore of at most one pane that is owed one.
-    pub(super) fn cold_restore(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_codex: &HashSet<u64>, pane: impl Fn(u64) -> Option<PaneNow>) {
+    pub(super) fn cold_restore(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_codex: &IdSet<u64>, pane: impl Fn(u64) -> Option<PaneNow>) {
         // a thread already open in a pane, or already being resumed, is
         // not resumed in another
         let open: HashSet<&str> = bound.iter().map(|b| b.thread.as_str()).collect();

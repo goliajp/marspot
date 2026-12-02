@@ -20,7 +20,7 @@
 //! start, until this shell sees it turn busy again.  The first shell to
 //! write the files sums back `CATCH_UP` hours from the facts kept.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -101,7 +101,7 @@ impl Hours {
 /// been up since `up_since`.
 pub(super) fn sum(facts: &[Event], from: i64, to: i64, up_since: i64) -> Vec<Hour> {
     let mut rows: Vec<Hour> = (0..=(to - from) / HOUR).map(|k| from + k * HOUR).map(|at| Hour { at, known: at + HOUR > up_since, ..Hour::default() }).collect();
-    let mut seen: Vec<HashSet<u64>> = vec![HashSet::new(); rows.len()];
+    let mut seen: Vec<IdSet<u64>> = vec![IdSet::default(); rows.len()];
     let slot = |at: i64| (at >= from && at < to + HOUR).then(|| ((at - from) / HOUR) as usize);
     // the old shell's last sign of life: a span busy from before the start
     // counts to there, and again from the start on (the new shell restores
@@ -115,7 +115,7 @@ pub(super) fn sum(facts: &[Event], from: i64, to: i64, up_since: i64) -> Vec<Hou
             add_busy(rows, s, e);
         }
     };
-    let mut busy_since: HashMap<u64, i64> = HashMap::new();
+    let mut busy_since: IdMap<u64, i64> = IdMap::default();
     for e in facts {
         if let Some(k) = slot(e.at) {
             rows[k].known = true;

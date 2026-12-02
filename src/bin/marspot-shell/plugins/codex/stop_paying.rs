@@ -18,6 +18,7 @@
 //! place in the hour back, and the pane is not asked again for `RETRY_S`.
 //! `hold` and `free` move nothing.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::{HashMap, VecDeque};
 use std::time::Duration;
 
@@ -81,9 +82,9 @@ pub(super) struct StopPaying {
     /// fleet's hourly cap.
     orders: VecDeque<(i64, u64)>,
     /// Per pane, why it could not move last time, said once per change.
-    held: HashMap<u64, &'static str>,
+    held: IdMap<u64, &'static str>,
     /// Per pane whose ordered move did not start, when and why.
-    backoff: HashMap<u64, (i64, &'static str)>,
+    backoff: IdMap<u64, (i64, &'static str)>,
     afters: VecDeque<After>,
     /// Ordered moves whose session was told, waiting for their minute.
     pub(super) waiting: Vec<Waiting>,

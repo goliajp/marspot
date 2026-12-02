@@ -3,7 +3,7 @@
 //! and the rule over a plugin: peerbus's verdict, the switch it starts,
 //! the settings file, and the minute between a move's notice and its start.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -160,7 +160,7 @@ fn plugin(home: &TempDir) -> (CodexPlugin, Listener) {
     let mut p = CodexPlugin::new();
     p.panes.insert(SID, PaneCodex { sid: SID, codex: CODEX, shell_pid: i32::MAX, profile: Some(2), argv: Some(vec!["codex".into()]) });
     let home2 = home.path().join(".codex-profile-2");
-    publish_threads(HashMap::from([(SID, ThreadView { codex: CODEX, home: home2, thread: THREAD.into(), idle: true, turn_running: false, ends: Default::default() })]));
+    publish_threads(IdMap::from_iter([(SID, ThreadView { codex: CODEX, home: home2, thread: THREAD.into(), idle: true, turn_running: false, ends: Default::default() })]));
     (p, Listener::connect())
 }
 
@@ -226,7 +226,7 @@ fn a_busy_codex_is_told_and_switched_a_minute_later() {
     marspot::settings::set_for_test(Settings::default());
     let (mut p, asks) = plugin(&home);
     let home2 = home.path().join(".codex-profile-2");
-    publish_threads(HashMap::from([(SID, ThreadView { codex: CODEX, home: home2, thread: THREAD.into(), idle: false, turn_running: false, ends: Default::default() })]));
+    publish_threads(IdMap::from_iter([(SID, ThreadView { codex: CODEX, home: home2, thread: THREAD.into(), idle: false, turn_running: false, ends: Default::default() })]));
     let host = Host::default();
     p.stop_paying(&host, credit(NOW), bound);
     deliver(&p);
@@ -262,7 +262,7 @@ fn a_thread_peerbus_does_not_know_is_held_as_unknown() {
     let (home, _env) = sandbox();
     marspot::settings::set_for_test(Settings::default());
     let (mut p, asks) = plugin(&home);
-    publish_threads(HashMap::new());
+    publish_threads(IdMap::default());
     let host = Host::default();
     p.stop_paying(&host, credit(NOW), bound);
     deliver(&p);

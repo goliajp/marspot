@@ -7,7 +7,8 @@
 //! Derived from the events alone, at the times they carry, so replaying
 //! the log gives the batches the shell had before it started over.
 
-use std::collections::{BTreeSet, HashMap};
+use marspot_term::id_hash::IdMap;
+use std::collections::BTreeSet;
 
 use marspot::shell_proto::HELPER_STRIP_ROWS;
 
@@ -67,7 +68,7 @@ pub(super) struct Batch {
 pub(in crate::plugins::helpers) struct Batches {
     ended: Vec<Ended>,
     /// By top pane.
-    of: HashMap<u64, Batch>,
+    of: IdMap<u64, Batch>,
     /// The number last given out.
     last: u64,
 }
@@ -214,7 +215,7 @@ impl Batches {
         &self.ended
     }
 
-    pub(super) fn open(&self) -> &HashMap<u64, Batch> {
+    pub(super) fn open(&self) -> &IdMap<u64, Batch> {
         &self.of
     }
 }

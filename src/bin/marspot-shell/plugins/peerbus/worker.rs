@@ -13,7 +13,8 @@
 //! Calls to a daemon block this thread for up to `CALL_TIMEOUT`; events
 //! that arrive meanwhile are set aside and handled after.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use marspot_term::id_hash::{IdMap, IdSet};
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use marspot_chan::{Receiver, RecvTimeoutError, SyncSender};
 use std::time::{Duration, Instant};
@@ -139,10 +140,10 @@ pub(crate) struct Worker {
     pub(super) owner: String,
     pub(super) sock_dir: Option<PathBuf>,
     pub(super) conns: HashMap<PathBuf, Conn>,
-    pub(super) bindings: HashMap<u64, Binding>,
+    pub(super) bindings: IdMap<u64, Binding>,
     /// The Gemini and Kimi panes' inboxes (`gemini_bind`), by pane like
     /// `bindings`.
-    pub(super) gemini: HashMap<u64, super::gemini_bind::GeminiBinding>,
+    pub(super) gemini: IdMap<u64, super::gemini_bind::GeminiBinding>,
     pub(super) wants: Vec<Want>,
     pub(super) titles: super::title::Titles,
     /// `titles` as last written to its file.
@@ -161,14 +162,14 @@ pub(crate) struct Worker {
     /// (see `bind::user_thread_cwd`).  Neither ever changes.
     pub(super) cwds: HashMap<(PathBuf, String), Option<String>>,
     /// Last reason logged per unbound pane, so it is logged once.
-    pub(super) unbound: HashMap<u64, Unbound>,
+    pub(super) unbound: IdMap<u64, Unbound>,
     pub(super) next_key: u64,
     pub(super) retry_at: Option<Instant>,
     pub(super) backoff: Duration,
     /// Idle subscriptions waiting to see whether a turn comes (`idle`).
     pub(super) idle_checks: Vec<(u64, Instant)>,
     /// Panes running two agents, logged once each.
-    pub(super) crowded: HashSet<u64>,
+    pub(super) crowded: IdSet<u64>,
     pub(super) names_passes: u64,
     /// The pane names last written (`names`).
     pub(super) pane_table: Vec<marspot_peer::panes::Pane>,
@@ -194,23 +195,23 @@ impl Worker {
             owner,
             sock_dir: None,
             conns: HashMap::new(),
-            bindings: HashMap::new(),
-            gemini: HashMap::new(),
+            bindings: IdMap::default(),
+            gemini: IdMap::default(),
             wants: Vec::new(),
-            titles: HashMap::new(),
-            titles_saved: HashMap::new(),
+            titles: IdMap::default(),
+            titles_saved: IdMap::default(),
             titles_at: None,
             codexes: Default::default(),
             geminis: Default::default(),
             gemini_waiting: Vec::new(),
             kimi_waiting: Vec::new(),
             cwds: HashMap::new(),
-            unbound: HashMap::new(),
+            unbound: IdMap::default(),
             next_key: 1,
             retry_at: None,
             backoff: RETRY_MIN,
             idle_checks: Vec::new(),
-            crowded: HashSet::new(),
+            crowded: IdSet::default(),
             pane_table: Vec::new(),
             hook_notes: Vec::new(),
             skill_notes: Vec::new(),
@@ -258,7 +259,7 @@ impl Worker {
         self.reconcile_config();
         self.serve();
         self.teardown();
-        super::publish_threads(HashMap::new());
+        super::publish_threads(IdMap::default());
     }
 
     /// Handle events until told to stop or the channel closes.

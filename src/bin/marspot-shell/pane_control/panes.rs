@@ -3,7 +3,7 @@
 //! pane sits in the windows (read from the layout L2 saves), and which
 //! sessions are shadow panes.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -20,7 +20,7 @@ pub(crate) struct PaneView {
     pub dormant: bool,
 }
 
-pub(crate) type PaneViews = HashMap<u64, PaneView>;
+pub(crate) type PaneViews = IdMap<u64, PaneView>;
 
 /// The parent of a child pane, 0 for a top one.  Whose child a pane is
 /// says nothing of whether it is in a window: see [`in_window`].
@@ -32,13 +32,13 @@ pub(super) fn shadow_of(entry: &SessionEntry) -> u64 {
 /// again only when the file changed.
 pub(super) struct Cells {
     stamp: Option<SystemTime>,
-    cells: HashMap<u64, (usize, Option<(usize, usize)>)>,
+    cells: IdMap<u64, (usize, Option<(usize, usize)>)>,
 }
 
 static CELLS: std::sync::LazyLock<std::sync::Mutex<Cells>> =
-    std::sync::LazyLock::new(|| std::sync::Mutex::new(Cells { stamp: None, cells: HashMap::new() }));
+    std::sync::LazyLock::new(|| std::sync::Mutex::new(Cells { stamp: None, cells: IdMap::default() }));
 
-pub(super) fn cells() -> HashMap<u64, (usize, Option<(usize, usize)>)> {
+pub(super) fn cells() -> IdMap<u64, (usize, Option<(usize, usize)>)> {
     fresh_cells().cells.clone()
 }
 

@@ -7,7 +7,7 @@
 //! move is decided until the old binding is gone, nothing is handed to
 //! that daemon and senders are told so.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use marspot_chan::SyncSender;
 use std::sync::Mutex;
@@ -132,10 +132,10 @@ pub(super) struct Mark {
 /// watched for letting go of the session.
 #[derive(Default)]
 pub(crate) struct Moves {
-    pub(super) marked: HashMap<u64, Mark>,
+    pub(super) marked: IdMap<u64, Mark>,
     /// With the objective of the goal the old home had on the session.
-    go_on: HashMap<u64, (ProcId, Instant, Option<String>)>,
-    pub(super) releases: HashMap<u64, Release>,
+    go_on: IdMap<u64, (ProcId, Instant, Option<String>)>,
+    pub(super) releases: IdMap<u64, Release>,
 }
 
 impl Moves {

@@ -12,7 +12,7 @@
 //! shell reads it back, so it is one of the kinds a day's budget drops
 //! past its soft size.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::allocation_adapter::{class_word, events_dir};
 use super::allocation_events::{Event, EventLog};
@@ -38,7 +38,7 @@ struct Said {
 #[derive(Debug, Default)]
 pub(super) struct Facts {
     log: Option<EventLog>,
-    said: HashMap<u64, Said>,
+    said: IdMap<u64, Said>,
 }
 
 impl Facts {

@@ -5,6 +5,7 @@
 //! done once for every session, goes through `panes_mut`; anything
 //! about what is drawn (render, layout, hit-testing) walks `windows`.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 impl CoreApp {
@@ -27,7 +28,7 @@ impl CoreApp {
     /// window alone, and a shadow pane is named the way L1 names it.
     /// Drawing asks this every frame, so only codes already known are
     /// used (`note_pane_code`).
-    pub(super) fn pane_names(&self) -> std::collections::HashMap<u64, String> {
+    pub(super) fn pane_names(&self) -> IdMap<u64, String> {
         let drawn = self.windows.iter().flat_map(|w| w.panes.iter()).map(|p| (p, false));
         let refs: Vec<marspot::pane_name::PaneRef> = drawn
             .chain(self.shadows.iter().map(|p| (p, true)))

@@ -6,7 +6,7 @@
 //! and watch the same switches when `due` names every moment at which a
 //! pass would do more than re-time the standing plan.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::{Obs, Planner, Policy, Watch};
 use crate::sched::level2::trigger::Why;
@@ -49,7 +49,7 @@ pub type Said = (i64, bool, Vec<(&'static str, String)>);
 pub struct Driven {
     pub planner: Planner,
     pub said: Vec<Said>,
-    pub watched: HashMap<i64, Vec<Watch>>,
+    pub watched: IdMap<i64, Vec<Watch>>,
     /// The passes that searched because the standing structure stopped holding.
     pub unheld: Vec<i64>,
     /// Re-times on inputs only the clock moved since the pass before that

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -68,7 +68,7 @@ fn helpers_a_stop_not_queued_is_queued_on_the_next_tick() {
     let (tx, rx) = marspot_chan::sync_channel(1);
     s.arm(tx);
     feed(&s, 1, vec![Event::started(started(10, "shell", AgentKind::Claude)), Event::TaskDelivered]);
-    let mut in_turn = HashMap::new();
+    let mut in_turn = IdMap::default();
     let mut parked = tick::Parked::default();
     let _ = rx.try_iter().count();
     for (status, stop) in [(PaneStatus::Busy(BusyKind::ToolAwaitingApproval), Stop::Blocked), (PaneStatus::AwaitingUser, Stop::Idle)] {

@@ -1,7 +1,7 @@
 //! The badge menu's account switch submits a switch only once peerbus
 //! has said the session may move, and resumes the thread by id.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -76,7 +76,7 @@ fn world(argv: &[&str], bound: bool) -> World {
     let mut plugin = CodexPlugin::new();
     let argv = Some(argv.iter().map(|a| a.to_string()).collect());
     plugin.panes.insert(SID, PaneCodex { sid: SID, codex: CODEX, shell_pid: i32::MAX, profile: Some(1), argv });
-    let mut views = HashMap::new();
+    let mut views = IdMap::default();
     if bound {
         let home1 = home.path().join(".codex-profile-1");
         views.insert(SID, ThreadView { codex: CODEX, home: home1, thread: THREAD.into(), idle: true, turn_running: false, ends: Default::default() });

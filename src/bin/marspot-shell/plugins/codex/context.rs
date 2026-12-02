@@ -1,7 +1,7 @@
 //! How large a thread's context is, as its rollout says: found by the
 //! thread's id, and read on from where the last read stopped.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -103,7 +103,7 @@ struct Followed {
 
 /// The rollouts followed, by pane.
 #[derive(Default)]
-pub(in crate::plugins) struct Contexts(HashMap<u64, Followed>);
+pub(in crate::plugins) struct Contexts(IdMap<u64, Followed>);
 
 impl Contexts {
     pub fn retain(&mut self, keep: impl Fn(u64) -> bool) {

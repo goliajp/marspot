@@ -1,6 +1,6 @@
 //! What other plugins may read of the worker's bindings.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -29,14 +29,14 @@ pub(crate) struct ThreadView {
     pub ends: TurnEnds,
 }
 
-static THREADS: Published<HashMap<u64, ThreadView>> = Published::new();
+static THREADS: Published<IdMap<u64, ThreadView>> = Published::new();
 
 /// Every bound codex pane's thread, by session id.
-pub(crate) fn threads() -> Arc<HashMap<u64, ThreadView>> {
+pub(crate) fn threads() -> Arc<IdMap<u64, ThreadView>> {
     THREADS.get().unwrap_or_default()
 }
 
-pub(crate) fn publish_threads(views: HashMap<u64, ThreadView>) {
+pub(crate) fn publish_threads(views: IdMap<u64, ThreadView>) {
     THREADS.publish(views);
 }
 

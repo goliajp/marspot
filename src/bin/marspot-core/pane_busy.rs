@@ -27,7 +27,7 @@
 //! made again only when its second, its state or the pane's name
 //! changes: nothing is built per frame.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::time::Instant;
 
 use card::Drawn;
@@ -56,7 +56,7 @@ enum State {
 /// One entry per pane at most, and a pane's entry goes with the pane;
 /// the cards' texts likewise.
 #[derive(Default)]
-pub(crate) struct Busies(HashMap<u64, State>, HashMap<u64, Drawn>);
+pub(crate) struct Busies(IdMap<u64, State>, IdMap<u64, Drawn>);
 
 impl Busies {
     /// Whether `sid` is locked at `at`.

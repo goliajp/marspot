@@ -14,7 +14,7 @@
 //! `agents/main/wire.jsonl` in the session's directory is the record:
 //! one JSON object per line, read here from its tail only.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -300,8 +300,8 @@ struct Bound {
 /// process and cut back to the live ones every tick.
 #[derive(Default)]
 pub(super) struct SessionIndex {
-    bound: HashMap<ProcId, Bound>,
-    searched_at: HashMap<ProcId, Instant>,
+    bound: IdMap<ProcId, Bound>,
+    searched_at: IdMap<ProcId, Instant>,
 }
 
 impl SessionIndex {

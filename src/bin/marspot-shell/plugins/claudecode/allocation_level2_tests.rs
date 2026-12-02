@@ -1,3 +1,4 @@
+use marspot_term::id_hash::IdMap;
 use super::super::allocation_adapter::events_dir;
 use super::super::allocation_inputs::{AccountIn, PaneIn};
 use super::super::allocation_level1::ClassPlan;
@@ -200,7 +201,7 @@ fn allocation_level2_a_notice_read_back_after_a_restart_is_called_off_when_the_r
     let mut log = Vec::new();
     a.event(NOW - 20, w.sid, "told", Some(w.from), Class::Plain, "to=P5 switch_in_s=60".into(), &mut log);
     a.event(NOW - 18, w.sid, "delivered", Some(w.from), Class::Plain, format!("to=P5 told_at={}", NOW - 20), &mut log);
-    let holds: HashMap<u64, Hold> = snap.panes.iter().map(|p| (p.sid, Hold::default())).collect();
+    let holds: IdMap<u64, Hold> = snap.panes.iter().map(|p| (p.sid, Hold::default())).collect();
     let (orders, live, _) = pp.execute(&mut a, &snap, &holds, true, crate::plugins::claudecode::allocation_exec::Person::default());
     assert!(live && orders.is_empty());
     let sw: Vec<_> = a.events.read_since(NOW - 30, NOW + 10).into_iter().filter(|e| e.kind == "switch" && e.sid == w.sid).collect();

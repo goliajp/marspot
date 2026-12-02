@@ -3,7 +3,7 @@
 //! has its container removed once more, and the shell's start removes
 //! those whose helper is gone.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,7 +68,7 @@ pub(super) fn orphans(listing: &str, kept: impl Fn(u64) -> bool) -> Vec<String> 
 /// At the shell's start: remove this state directory's containers whose
 /// session is gone, and the directories that waited for that.  docker is
 /// asked only where there ever was a container.
-pub(in super::super) fn sweep(s: &Arc<Shared>, live: HashSet<u64>) {
+pub(in super::super) fn sweep(s: &Arc<Shared>, live: IdSet<u64>) {
     if !pending::place(&s.root()).is_dir() {
         return;
     }

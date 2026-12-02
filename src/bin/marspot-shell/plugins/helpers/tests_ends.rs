@@ -1,7 +1,7 @@
 //! What is left when a helper ends, and what a start makes of what went
 //! on while nothing ran.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -56,7 +56,7 @@ fn helpers_a_start_removes_the_directory_of_one_that_ended_and_still_runs() {
         make(&s.dir_of(sid));
     }
     // 2 was closed, and its session has not gone yet; 3 is gone
-    assert_eq!(rebuild::rebuild(&s, || HashSet::from([1, 2])), 1);
+    assert_eq!(rebuild::rebuild(&s, || IdSet::from_iter([1, 2])), 1);
     assert!(s.dir_of(1).exists() && !s.dir_of(2).exists() && !s.dir_of(3).exists());
     s.park();
     std::fs::remove_dir_all(&dir).unwrap();
@@ -67,14 +67,14 @@ fn helpers_one_that_went_with_its_parent_is_still_ticked() {
     let dir = temp("with");
     let (s, _rx) = shared_at(&dir);
     feed(&s, 1, begun(AgentKind::Codex));
-    let (none, gone) = (HashSet::new(), panes(&[]));
+    let (none, gone) = (IdSet::default(), panes(&[]));
     let t = s.table();
     let past = records::now_ms() + tick::START_GRACE_MS + 1_000;
     assert_eq!(tick::due(&t, &none, &tick::Parked::default(), &gone, false, past), TickDue::Event, "its parent asks for none");
     assert_eq!(tick::gone_due(&t, &none, &gone, past), TickDue::Cadence);
     let soon = Instant::now() + Duration::from_secs(61);
     assert!(matches!(tick::gone_due(&t, &none, &gone, records::now_ms()), TickDue::At(at) if at < soon), "not before it may be missed");
-    assert_eq!(tick::gone_due(&t, &HashSet::from([1]), &gone, past), TickDue::Event, "being closed");
+    assert_eq!(tick::gone_due(&t, &IdSet::from_iter([1]), &gone, past), TickDue::Event, "being closed");
     assert_eq!(tick::gone_due(&t, &none, &panes(&[(1, 5)]), past), TickDue::Event);
     let (a, b) = (Instant::now(), Instant::now() + Duration::from_secs(1));
     assert_eq!(tick::sooner(TickDue::At(b), TickDue::At(a)), TickDue::At(a));

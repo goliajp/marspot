@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use marspot_chan::{TrySendError, sync_channel};
@@ -101,7 +101,7 @@ fn helpers_a_carried_helper_past_its_deadline_is_closed_at_the_start() {
     let h = Helper { delivered_ms: Some(1_000), ..Helper::new(sid, started(10, "shell", AgentKind::Claude), 500) };
     records::append(&s.log, records::ROTATE_AT, &s.table(), sid, 1, &Event::Carried(Box::new(h)));
     // the worker may close it before `begin` returns, or once woken by it
-    let n = super::rebuild::begin(&s, || HashSet::from([sid]));
+    let n = super::rebuild::begin(&s, || IdSet::from_iter([sid]));
     assert_eq!(n.unwrap(), 1, "carried over");
     assert!(within(|| s.table().map.is_empty()), "its budget ran out long ago");
     assert!(records::replay(&s.log, &|_| None).unwrap().table.map.is_empty());
@@ -148,7 +148,7 @@ fn helpers_a_parked_parent_is_noted_once_its_jobs_end() {
     let dir = temp("jobs");
     let (s, _rx) = shared_at(&dir);
     feed(&s, 1, vec![Event::started(started(10, "claude", AgentKind::Codex)), Event::TaskDelivered]);
-    let none = HashSet::new();
+    let none = IdSet::default();
     let t0 = records::now_ms();
     let see = |state: PaneStatus, at: u64, obs: &Observation, p: &mut tick::Parked| tick::reclaim(&s, &host_with(&[(10, state)]), &s.table(), at, obs, p);
     let due = |p: &tick::Parked, obs: &Observation, at: u64| tick::due(&s.table(), &none, p, obs, false, at);
@@ -178,7 +178,7 @@ fn helpers_a_parked_parent_is_looked_at_once_more() {
     let dir = temp("recheck");
     let (s, _rx) = shared_at(&dir);
     feed(&s, 1, vec![Event::started(started(10, "claude", AgentKind::Codex)), Event::TaskDelivered]);
-    let none = HashSet::new();
+    let none = IdSet::default();
     let t0 = records::now_ms();
     let recheck = t0 + tick::SETTLE_MS + tick::RECHECK_MS;
     let shell = panes(&[(10, 0)]);
@@ -226,7 +226,7 @@ fn helpers_a_second_start_takes_over_what_the_first_left() {
 fn helpers_a_second_start_ends_the_first_worker_and_loses_no_fact() {
     let dir = temp("second");
     let s = Arc::new(Shared::at(dir.join("events.log")));
-    super::rebuild::begin(&s, HashSet::new).unwrap();
+    super::rebuild::begin(&s, IdSet::default).unwrap();
     let first = s.epoch.load(Ordering::Acquire);
     let old = s.jobs.lock().unwrap().clone().unwrap();
     feed(&s, 100, vec![Event::started(started(10, "shell", AgentKind::Claude)), Event::TaskDelivered]);
@@ -237,7 +237,7 @@ fn helpers_a_second_start_ends_the_first_worker_and_loses_no_fact() {
             s2.record(100, Event::AccountChanged(format!("P{i}")));
         }
     });
-    assert_eq!(super::rebuild::begin(&s, || HashSet::from([100])).unwrap(), 1);
+    assert_eq!(super::rebuild::begin(&s, || IdSet::from_iter([100])).unwrap(), 1);
     writer.join().unwrap();
     assert_eq!(s.table().map[&100].account, "P399");
     assert_eq!(*s.table(), records::replay(&s.log, &|_| None).unwrap().table);

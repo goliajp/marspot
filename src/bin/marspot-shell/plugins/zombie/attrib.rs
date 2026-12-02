@@ -20,6 +20,7 @@
 //! the user may signal any other, so it keeps a session from hitting
 //! another pane's work by mistake; it is not a security boundary.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::HashMap;
 
 use marspot_proc::{ProcId, ProcRow};
@@ -60,13 +61,13 @@ pub(crate) struct Known {
     pub claude: Vec<ClaudePane>,
     /// Helper pane → its parent pane, for helpers seen lately, closed
     /// ones included.
-    pub helper_parents: HashMap<u64, u64>,
+    pub helper_parents: IdMap<u64, u64>,
 }
 
 impl Known {
     pub fn current() -> Known {
         let codex_threads = crate::plugins::peerbus::threads().iter().map(|(sid, v)| (v.thread.clone(), *sid)).collect();
-        Known { codex_threads, claude: crate::plugins::claudecode::sessions().to_vec(), helper_parents: HashMap::new() }
+        Known { codex_threads, claude: crate::plugins::claudecode::sessions().to_vec(), helper_parents: IdMap::default() }
     }
 }
 
@@ -78,7 +79,7 @@ pub(crate) struct Attributor {
     argv: ArgvCache,
     /// pid → (start time, pane) for every live pane's shell and
     /// descendants, as of this check.
-    in_pane: HashMap<i32, (u64, u64)>,
+    in_pane: IdMap<i32, (u64, u64)>,
     /// The bindings and live panes the placements in `roots` were made
     /// against.
     known: Known,
@@ -86,7 +87,7 @@ pub(crate) struct Attributor {
     /// Outside processes placed, kept across checks while `known` and
     /// `live` stay the same: placing one can cost a stat per claude
     /// pane.
-    roots: HashMap<ProcId, Owner>,
+    roots: IdMap<ProcId, Owner>,
     /// Outside processes whose environment was read in this check.
     new: usize,
     /// Outside processes placed in this check rather than taken from

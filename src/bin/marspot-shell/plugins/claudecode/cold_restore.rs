@@ -8,6 +8,7 @@
 //! read again from its first line), on the model it ran on.  One pane at
 //! a time, `STAGGER` apart: each resume reads a whole transcript.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::HashSet;
 use std::sync::Mutex;
 use std::time::SystemTime;
@@ -25,7 +26,7 @@ const OP_NAME: &str = "cc.cold_restore";
 /// The plugin's cold-restore state.
 pub(super) struct Cold {
     pub(super) rows: Vec<LastBound>,
-    gone_since: HashMap<u64, Instant>,
+    gone_since: IdMap<u64, Instant>,
     /// Sessions a restore was started for by this process: once each.
     /// Panes are claimed on the pace, shared with every agent.
     tried_uuids: HashSet<String>,
@@ -40,7 +41,7 @@ impl Default for Cold {
     fn default() -> Self {
         Cold {
             rows: Vec::new(),
-            gone_since: HashMap::new(),
+            gone_since: IdMap::default(),
             tried_uuids: HashSet::new(),
             pace: Pace::default(),
             last_input: crate::plugins::cold_restore::hub_last_input,

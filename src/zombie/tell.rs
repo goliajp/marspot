@@ -5,6 +5,7 @@
 //! same conditions and the same pacing, so the dry run's log shows how
 //! many messages would have gone out.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::{HashMap, VecDeque};
 
 use super::check::Suspect;
@@ -30,7 +31,7 @@ pub struct Pacer {
     /// Every window is divided by this (0 reads as 1); see `limits::scale`.
     pub scale: u64,
     /// sid → when it was told, within the last day.
-    panes: HashMap<u64, VecDeque<u64>>,
+    panes: IdMap<u64, VecDeque<u64>>,
     host: VecDeque<u64>,
     /// Items already in a message, never in another: id → (sid, when
     /// first told).  Forgotten only when the item is gone.

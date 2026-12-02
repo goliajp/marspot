@@ -1,5 +1,6 @@
 //! Reading which model and effort a pane runs at: status line, hook record, transcript, banner.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 /// A real status-line payload, captured from claude 2.1.239 by
@@ -132,10 +133,10 @@ fn claudes_own_report_beats_the_transcripts_last_word() {
         statusline_state: None,
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     };
     assert_eq!(rendered(ctx.model_for(&path, 111, 0)).as_deref(), Some("opus-5"));
 
@@ -273,10 +274,10 @@ fn a_record_too_old_to_carry_the_effort_takes_it_from_the_transcript() {
         caches: Default::default(),
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     };
 
     // The old two-line shape.
@@ -358,10 +359,10 @@ fn a_resumed_pane_reads_its_banner_before_falling_back() {
         statusline_state: None,
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     };
     // First sighting: the transcript is this process's own.
     assert_eq!(rendered(ctx.model_for(&path, 111, sid)).as_deref(), Some("opus-5"));

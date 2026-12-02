@@ -7,7 +7,7 @@
 //! Each watch is a thread of its own that sleeps on quiet waits in the
 //! pane, for a bounded time.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -30,7 +30,7 @@ static WATCHED: Mutex<Option<Watched>> = Mutex::new(None);
 #[derive(Default)]
 struct Watched {
     /// pane -> (generation, may answer)
-    panes: HashMap<u64, (u64, bool)>,
+    panes: IdMap<u64, (u64, bool)>,
     next: u64,
 }
 

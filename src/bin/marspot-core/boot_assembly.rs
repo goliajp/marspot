@@ -1,5 +1,6 @@
 //! Assembling the panes of the first window at boot from saved slots and live sessions.
 
+use marspot_term::id_hash::{IdMap, IdSet};
 use super::*;
 use super::saved_slots::slot_specs;
 pub(super) use super::saved_slots::Sweep;
@@ -17,12 +18,12 @@ pub(super) fn assemble_panes_at_boot(
     boot_rows: u16,
     event_tx: &Sender<CoreEvent>,
     sweep: Sweep,
-    reserved_sids: &std::collections::HashSet<u64>,
+    reserved_sids: &IdSet<u64>,
 ) -> (Vec<Pane>, Vec<u64>) {
     // entry.toml titles, collected during the registry scan below.
     // Last resort of the title fallback chain at the end of assembly.
-    let mut session_titles: std::collections::HashMap<u64, String> =
-        std::collections::HashMap::new();
+    let mut session_titles: IdMap<u64, String> =
+        IdMap::default();
     let mut panes: Vec<Pane> = Vec::with_capacity(n_sessions);
     // RFC-004 B.1 — identity-keyed slot assembly.  Every saved
     // slot is processed IN ORDER and ALWAYS yields a pane:
@@ -41,7 +42,7 @@ pub(super) fn assemble_panes_at_boot(
     // save_session_state locked the damage in) and resurrected
     // dead ids in readdir order (错位 after a full crash).
     // Closed sessions are no slot's and nobody's orphans.
-    let closed: std::collections::HashSet<u64> =
+    let closed: IdSet<u64> =
         session_registry::closed_session_ids().into_iter().collect();
     let sweeps_registry = sweep != Sweep::Off;
     if sweep == Sweep::Full {
@@ -53,34 +54,33 @@ pub(super) fn assemble_panes_at_boot(
             session_titles.insert(e.id, e.title.clone());
         }
     }
-    let entry_by_id: std::collections::HashMap<
-        u64,
+    let entry_by_id: IdMap<u64,
         &marspot_term::session_registry::SessionEntry,
     > = raw_list.iter().map(|e| (e.id, e)).collect();
     // Liveness = the pid runs a marspot-session image that started
     // before its entry was written: a recycled pid cannot impersonate
     // a live session, nor eat a SIGKILL meant for one.
-    let alive_ids: std::collections::HashSet<u64> = raw_list
+    let alive_ids: IdSet<u64> = raw_list
         .iter()
         .filter(|e| session_registry::entry_is_live(e))
         .map(|e| e.id)
         .collect();
-    let dir_ids: std::collections::HashSet<u64> =
+    let dir_ids: IdSet<u64> =
         raw_list.iter().map(|e| e.id).collect();
     // panes in no window stay there unless a saved slot names them
     let shadow_ids = shadow_boot::stay_hidden(&raw_list);
 
     let slot_specs = slot_specs(saved_state, n_sessions, dir_ids.difference(&shadow_ids), &closed);
 
-    let mut claimed: std::collections::HashSet<u64> =
-        std::collections::HashSet::new();
+    let mut claimed: IdSet<u64> =
+        IdSet::default();
     let mut reattached_ids: Vec<u64> = Vec::new();
     // Fresh-id allocation that can't collide with a claimed sid:
     // the allocator floors at max(existing dir id) (A.1), but a
     // claimed sid whose dir hasn't been recreated yet is invisible
     // to that floor — skip by hand.  64 tries is unreachable in
     // practice (each miss burns one monotonic id).
-    let allocate_fresh = |claimed: &std::collections::HashSet<u64>| -> Option<u64> {
+    let allocate_fresh = |claimed: &IdSet<u64>| -> Option<u64> {
         for _ in 0..64 {
             match allocate_next_session_id() {
                 Ok(id) if !claimed.contains(&id) => return Some(id),

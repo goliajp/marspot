@@ -18,6 +18,9 @@ marspot-json = { path = "../marspot-json" }
 # our own stable sort that is instantiated once instead of once per
 # comparison closure; std-only.
 marspot-sort = { path = "../marspot-sort" }
+# the hasher for maps keyed by our own ids, shared with every binary
+# that links this crate so their maps instantiate one hash function.
+marspot-term = { path = "../marspot-term", default-features = false }
 
 [features]
 # the scheduler simulation (engine, worlds, generated load); a

@@ -9,6 +9,7 @@
 //! A pane's use is written as the tokens each model used, never as
 //! weeks: a token's price is derived again on every read.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -57,9 +58,9 @@ type Pending = (i64, Vec<(String, i64, Tokens)>);
 
 pub(super) struct Allocation {
     pub(super) events: EventLog,
-    pub(super) last: HashMap<u64, Last>,
-    pub(super) used: HashMap<u64, PaneUse>,
-    pending: HashMap<u64, Pending>,
+    pub(super) last: IdMap<u64, Last>,
+    pub(super) used: IdMap<u64, PaneUse>,
+    pending: IdMap<u64, Pending>,
     readers: Readers,
     /// By profile, ordered: the Fable slope sums them, and a hash order changes its last bits.
     pub(super) slopes: BTreeMap<u8, (Slope, Slope)>,
@@ -100,9 +101,9 @@ impl Allocation {
         let dir_hours = dir.with_file_name("alloc_hours");
         Allocation {
             events: EventLog::new(dir),
-            last: HashMap::new(),
-            used: HashMap::new(),
-            pending: HashMap::new(),
+            last: IdMap::default(),
+            used: IdMap::default(),
+            pending: IdMap::default(),
             readers: Readers::default(),
             slopes: BTreeMap::new(),
             told: Told::default(),

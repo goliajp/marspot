@@ -10,6 +10,7 @@
 //! `PaneDone`.  Moving a pane between a window and the shadows is in
 //! `shadow_place`.
 
+use marspot_term::id_hash::IdMap;
 use super::pane_control::Route;
 use super::spawn::{ShadowEnv, spawn_l3_pane_async_as};
 use super::*;
@@ -17,7 +18,6 @@ use marspot::shell_proto::{
     DoneCode, IN_A_WINDOW_TEXT, PaneRetire, PaneSpawn, PaneSpawned, RetireMode, decode_pane_retire, decode_pane_size,
     decode_pane_spawn, encode_pane_spawned,
 };
-use std::collections::HashMap;
 
 /// A shadow pane opened without a size gets this one.
 pub(super) const DEFAULT_COLS: u16 = 120;
@@ -31,7 +31,7 @@ pub(super) struct Shadows {
     /// Session id → (L1's request id, opened as a shadow), until the
     /// session's spawn lands.  One entry per open L1 asked for, which
     /// L1 rate-limits; each leaves when its spawn reports back.
-    spawning: HashMap<u64, (u32, bool)>,
+    spawning: IdMap<u64, (u32, bool)>,
     pub(super) unsaid: super::spawn_said::SpawnsUnsaid,
     pub(super) early: super::spawn_said::EarlySays,
     pub(super) closed: ClosedSlots,

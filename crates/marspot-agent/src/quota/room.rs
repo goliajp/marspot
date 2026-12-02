@@ -1,7 +1,7 @@
 //! What is known about one account when choosing where a pane goes,
 //! and what a pane was told by the API when it was refused.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 /// What is known about a profile when choosing.
 #[derive(Debug, Clone, PartialEq)]
@@ -253,7 +253,7 @@ pub fn same_model(want: &str, label: &str) -> bool {
 /// -- it cannot tell it from an idle one -- so without this every
 /// refused pane would be sent back to it. A newer reading means
 /// someone has logged in again, and the feed is believed once more.
-pub fn mark_logged_out(rooms: &mut [(u8, Room)], seen: &HashMap<u8, i64>) {
+pub fn mark_logged_out(rooms: &mut [(u8, Room)], seen: &IdMap<u8, i64>) {
     for (p, room) in rooms.iter_mut() {
         if let Room::Known { status, measured_at, .. } = room
             && seen.get(p).is_some_and(|at| at > measured_at)

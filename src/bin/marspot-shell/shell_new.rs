@@ -1,6 +1,7 @@
 //! Building the ShellApp at launch: the binary tree, the plugin host and
 //! registry, and the channels the supervisor drains.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 impl ShellApp {
@@ -63,7 +64,7 @@ impl ShellApp {
             wake_queue: std::collections::VecDeque::new(),
             wake_next_at: None,
             app_focused: true,
-            pending_frame_index: std::collections::HashMap::new(),
+            pending_frame_index: IdMap::default(),
             next_window_id: marspot::shell_proto::FIRST_WINDOW_ID + 1,
             active: None,
             pump: None,
@@ -157,7 +158,7 @@ impl ShellApp {
             .with_after_typed(plugins::launches::after_typed())
             .publishing_locks(),
             inject_input_rx,
-            active_pane_sessions: std::collections::HashMap::new(),
+            active_pane_sessions: IdMap::default(),
         }
     }
 

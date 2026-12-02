@@ -7,7 +7,7 @@
 //! two columns do not read is skipped, and anything after the third
 //! column is ignored.
 
-use std::collections::HashMap;
+use crate::id_hash::IdMap;
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd;
@@ -32,8 +32,8 @@ const PRUNE_GRACE: Duration = Duration::from_secs(10);
 mod claim;
 pub use claim::{claim, refresh};
 
-fn seen() -> &'static Mutex<HashMap<u64, u16>> {
-    static SEEN: OnceLock<Mutex<HashMap<u64, u16>>> = OnceLock::new();
+fn seen() -> &'static Mutex<IdMap<u64, u16>> {
+    static SEEN: OnceLock<Mutex<IdMap<u64, u16>>> = OnceLock::new();
     SEEN.get_or_init(Mutex::default)
 }
 

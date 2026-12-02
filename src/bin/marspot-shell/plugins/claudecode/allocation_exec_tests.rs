@@ -1,3 +1,4 @@
+use marspot_term::id_hash::IdMap;
 use std::fs;
 use std::sync::atomic::Ordering;
 
@@ -42,9 +43,9 @@ fn watch() -> Watch { watch_of(441) }
 
 fn hold(focus: bool, child: bool) -> Hold { Hold { child: Some(child), timer: Some(false), helpers: false, focus, claude_pid: 0, typed_at: None } }
 
-fn quiet(focus: bool) -> HashMap<u64, Hold> { HashMap::from([(441, hold(focus, false))]) }
+fn quiet(focus: bool) -> IdMap<u64, Hold> { IdMap::from_iter([(441, hold(focus, false))]) }
 
-fn working() -> HashMap<u64, Hold> { HashMap::from([(441, Hold { helpers: true, ..hold(false, true) })]) }
+fn working() -> IdMap<u64, Hold> { IdMap::from_iter([(441, Hold { helpers: true, ..hold(false, true) })]) }
 
 fn at(step: Step) -> Ladder { Ladder { step, ..Ladder::default() } }
 
@@ -65,7 +66,7 @@ fn deliver(x: &Exec) {
 
 /// One scan under balanced with switching live; every notice it sends
 /// is delivered.
-fn scan(x: &mut Exec, a: &mut Allocation, s: &Snapshot, holds: &HashMap<u64, Hold>, w: &[Watch], log: &mut Vec<(&'static str, String)>) -> Vec<Order> {
+fn scan(x: &mut Exec, a: &mut Allocation, s: &Snapshot, holds: &IdMap<u64, Hold>, w: &[Watch], log: &mut Vec<(&'static str, String)>) -> Vec<Order> {
     let sc = Scan { watches: w, lim: &Limits::BALANCED, unforeseen: 0, refused: &[], waits: &[], setting_live: true, person: Person::default(), full: 0 };
     let o = x.step(a, s, holds, &sc, log);
     deliver(x);
@@ -182,7 +183,7 @@ fn allocation_exec_c_switches_only_unattended_panes_up_to_the_profiles_fleet_day
     // fleet takes four a day, the fifth not even told
     let sids = [1u64, 2, 3, 4, 5];
     let panes: Vec<(u64, u8, bool)> = sids.iter().map(|s| (*s, 3, true)).collect();
-    let holds: HashMap<u64, Hold> = sids.iter().map(|s| (*s, hold(false, false))).collect();
+    let holds: IdMap<u64, Hold> = sids.iter().map(|s| (*s, hold(false, false))).collect();
     let ws: Vec<Watch> = sids.iter().map(|s| watch_of(*s)).collect();
     for (lim, n) in [(Limits::BALANCED, 5), (Limits { fleet_per_day: 4, ..Limits::BALANCED }, 4)] {
         let (mut y, mut b) = (exec_at(&r, at(Step::C), Step::E), Allocation::new(events_dir(&r.join(format!("cap{n}")))));

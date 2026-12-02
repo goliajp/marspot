@@ -2,6 +2,7 @@
 //! each binding owns: created when a pane's thread is certain, removed
 //! when the pane, its process or its thread goes.
 
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -51,7 +52,7 @@ impl Worker {
     pub(super) fn refresh(&mut self) {
         self.look_at_processes(LOOK_AGE);
         let mut panes = Vec::new();
-        let mut procs: HashMap<u64, (pidtree::ProcId, Vec<String>)> = HashMap::new();
+        let mut procs: IdMap<u64, (pidtree::ProcId, Vec<String>)> = IdMap::default();
         self.follow_titles();
         for w in &self.wants {
             // the observation may be two seconds old
@@ -98,7 +99,7 @@ impl Worker {
 
         // a binding is its process's: the next Codex in the pane does
         // not inherit the thread of the one before
-        let current: HashMap<u64, String> = self
+        let current: IdMap<u64, String> = self
             .bindings
             .iter()
             .filter(|(sid, b)| procs.get(*sid).is_some_and(|(codex, _)| *codex == b.codex))
@@ -140,7 +141,7 @@ impl Worker {
                 None => {}
             }
         }
-        let live: HashSet<u64> = panes.iter().map(|p| p.sid).collect();
+        let live: IdSet<u64> = panes.iter().map(|p| p.sid).collect();
         self.unbound.retain(|sid, _| live.contains(sid));
         if failed.is_empty() {
             self.backoff = RETRY_MIN;

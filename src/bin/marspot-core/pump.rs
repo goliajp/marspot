@@ -1,5 +1,6 @@
 //! Reading every pane's newest frame once per loop turn.
 
+use marspot_term::id_hash::IdSet;
 use super::*;
 
 impl CoreApp {
@@ -16,7 +17,7 @@ impl CoreApp {
         // Snapshot which session ids are frozen by an L1 PaneSession:
         // the loop holds `&mut` on the window's panes, and reading the
         // map through `self` inside it would overlap that borrow.
-        let frozen: std::collections::HashSet<u64> = self
+        let frozen: IdSet<u64> = self
             .pane_sessions
             .iter()
             .filter_map(|(sid, st)| {
@@ -97,7 +98,7 @@ impl CoreApp {
 
 /// Read pane `p`'s newest frame: whether it took one, and how many rows
 /// that pushed into its history.
-fn read_frame(p: &mut Pane, frozen: &std::collections::HashSet<u64>) -> (usize, u64) {
+fn read_frame(p: &mut Pane, frozen: &IdSet<u64>) -> (usize, u64) {
     // FREEZE_GRID: skip the pump entirely so the grid the
     // renderer sees stays exactly as it was when the plugin
     // took over.  PTY bytes still queue (shelld + client

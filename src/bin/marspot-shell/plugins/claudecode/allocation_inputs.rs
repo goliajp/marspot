@@ -10,6 +10,7 @@
 //! from the file it keeps them in: the scan worker shares no memory
 //! with it.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::SystemTime;
@@ -92,7 +93,7 @@ pub(super) struct Snapshot {
     pub live: Vec<u64>,
 }
 
-pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>, marks: &HashMap<u64, i64>, now: i64) -> Snapshot {
+pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>, marks: &IdMap<u64, i64>, now: i64) -> Snapshot {
     let Some(usage) = result.usage.as_ref() else {
         return Snapshot { now, live: result.sessions_seen.clone(), ..Snapshot::default() };
     };
@@ -141,7 +142,7 @@ pub(super) fn account_in(a: &Account, now: i64) -> Option<AccountIn> {
 }
 
 #[allow(clippy::too_many_arguments)] // one pane's view of the whole scan
-fn pane_in(sid: u64, m: &BindMeta, result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>, marks: &HashMap<u64, i64>, rooms: &[(u8, Room)], now: i64) -> Option<PaneIn> {
+fn pane_in(sid: u64, m: &BindMeta, result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>, marks: &IdMap<u64, i64>, rooms: &[(u8, Room)], now: i64) -> Option<PaneIn> {
     m.config_dir.as_ref()?;
     let model = result.new_models.get(&sid).map(String::as_str);
     let marked_at = marks.get(&sid).copied().filter(|since| now - since < MARK_FOR.as_secs() as i64);
@@ -207,16 +208,16 @@ pub(super) fn at_of(detail: &str) -> Option<i64> {
 pub(super) struct MarksFile {
     path: PathBuf,
     mtime: Option<SystemTime>,
-    marks: HashMap<u64, i64>,
+    marks: IdMap<u64, i64>,
 }
 
 impl MarksFile {
     pub(super) fn new(state_dir: PathBuf) -> Self {
-        MarksFile { path: state_dir.join(fable_need::FILE), mtime: None, marks: HashMap::new() }
+        MarksFile { path: state_dir.join(fable_need::FILE), mtime: None, marks: IdMap::default() }
     }
 
     /// Each marked pane and since when, as of `now`.
-    pub(super) fn read(&mut self, now: i64) -> &HashMap<u64, i64> {
+    pub(super) fn read(&mut self, now: i64) -> &IdMap<u64, i64> {
         let mtime = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
         if mtime != self.mtime {
             self.mtime = mtime;

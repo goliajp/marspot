@@ -9,7 +9,7 @@
 //! shell walks the same order with its own bookkeeping; a caller that
 //! has the scan's facts as values (the simulator) walks it here.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::burn::{Speeds, Usage};
 use super::day::DayLeft;
@@ -41,7 +41,7 @@ pub struct Desk {
     /// Each profile's address in the feed.
     pub profiles: Vec<(u8, Option<String>)>,
     /// Each pane's share of its account's recent replies.
-    pub tokens: HashMap<u64, f64>,
+    pub tokens: IdMap<u64, f64>,
     pub now: i64,
     /// The load above which the machine is overloaded.
     pub busy: f64,

@@ -1,6 +1,6 @@
 //! What a start and an end may remove, and what is told again.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::path::Path;
 
 use marspot_agent::state::{BusyKind, PaneStatus};
@@ -61,7 +61,7 @@ fn helpers_a_start_that_cannot_read_the_log_removes_nothing() {
     std::fs::create_dir(&s.log).unwrap();
     make(&s.dir_of(1));
     assert!(records::replay(&s.log, &|_| None).is_err());
-    assert_eq!(rebuild::rebuild(&s, HashSet::new), 0);
+    assert_eq!(rebuild::rebuild(&s, IdSet::default), 0);
     assert!(s.dir_of(1).exists());
     s.park();
     std::fs::remove_dir_all(&dir).unwrap();

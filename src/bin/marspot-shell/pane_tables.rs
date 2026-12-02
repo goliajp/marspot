@@ -5,7 +5,7 @@
 //! longer lists is a closed pane: `retain` is where all of them forget
 //! it, so none grows by one entry per pane ever opened.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use crate::plugins::autorun::Memory;
 use crate::plugins::host::PaneWheelKeysUpdate;
@@ -21,18 +21,18 @@ pub struct PaneTables {
     /// (2026-09-06: codex declared 1s after L1 re-execed, core was
     /// mid-boot, the wheel then did nothing at all).  So the shell
     /// keeps the mapping and replays it on every handshake.
-    pub wheel_keys: HashMap<u64, PaneWheelKeysUpdate>,
+    pub wheel_keys: IdMap<u64, PaneWheelKeysUpdate>,
     /// Last agent-TUI declaration per pane, so the heartbeat is
     /// only logged when it changes.
-    pub agent_tui: HashMap<u64, bool>,
+    pub agent_tui: IdMap<u64, bool>,
     /// The markup declarations in force, replayed on every handshake
     /// for the same reason the wheel ones are: a plugin says it once.
-    pub render_markup: HashMap<u64, bool>,
+    pub render_markup: IdMap<u64, bool>,
     /// Per-pane memory for the autorun policy.
-    pub autorun_mem: HashMap<u64, Memory>,
+    pub autorun_mem: IdMap<u64, Memory>,
     /// The last autorun reason logged for each pane, so a steady state
     /// is one line rather than one every thirty seconds.
-    pub autorun_why: HashMap<u64, String>,
+    pub autorun_why: IdMap<u64, String>,
 }
 
 impl PaneTables {

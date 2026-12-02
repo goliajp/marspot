@@ -4,6 +4,7 @@
 //! screen and a new shell, and the pane's thread is resumed in it under
 //! the home it ran under.
 
+use marspot_term::id_hash::IdSet;
 use super::*;
 use std::fs;
 use std::path::PathBuf;
@@ -43,7 +44,7 @@ fn a_restarted_session_gets_its_codex_thread_back_under_the_home_it_ran_on() {
     let mut before = CodexPlugin::new();
     let host = OpsHost::new(plugin_state.clone(), Arc::new(crate::plugins::l3_support_tests::NoPane));
     let ran = Bound { sid, thread: thread.into(), home: account.display().to_string(), cwd: Some(work.display().to_string()), model: Some("gpt-5.5".into()) };
-    before.note_threads(&host, &now(), &[ran], &[sid].into());
+    before.note_threads(&host, &now(), &[ran], &[sid].into_iter().collect());
     let saved = fs::read_to_string(plugin_state.join("last_bound.tsv")).unwrap();
     assert!(saved.contains(&format!("\t{thread}\t{}\t", old_shell.pid)), "{saved}");
 
@@ -52,7 +53,7 @@ fn a_restarted_session_gets_its_codex_thread_back_under_the_home_it_ran_on() {
     let state_bin = marspot_term::session_registry::session_dir(sid).join("state.bin");
     until("the hung-up session to save its screen", || state_bin.exists().then_some(()));
     drop(first);
-    before.note_threads(&host, &now(), &[], &HashSet::new());
+    before.note_threads(&host, &now(), &[], &IdSet::default());
     assert!(fs::read_to_string(plugin_state.join("last_bound.tsv")).unwrap().contains(thread), "the row outlives the session process");
 
     // it comes back on the same id, from the saved screen, with a new shell
@@ -66,7 +67,7 @@ fn a_restarted_session_gets_its_codex_thread_back_under_the_home_it_ran_on() {
     plugin.cold.pace = Pace::own();
     plugin.load_last_bound(&host);
     let restored = until("codex to be put back", || {
-        plugin.cold_tick(&host, &now(), &[], &HashSet::new());
+        plugin.cold_tick(&host, &now(), &[], &IdSet::default());
         host.drive();
         codex_in(sid)
     });
@@ -96,7 +97,7 @@ fn a_restarted_session_gets_its_codex_thread_back_under_the_home_it_ran_on() {
     // a second pass of the same process does not type into the pane again
     for _ in 0..3 {
         plugin.cold.pace.set_last_start(None);
-        plugin.cold_tick(&host, &now(), &[], &[sid].into());
+        plugin.cold_tick(&host, &now(), &[], &[sid].into_iter().collect());
         host.drive();
     }
     assert_eq!(host.sent.lock().unwrap().len(), 1, "one restore per pane");

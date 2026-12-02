@@ -20,6 +20,7 @@
 //!
 //! One count per pane, one retry per pane and row, at most `RETRY_CAP`.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::HashMap;
 
 use marspot_agent::switch::rules::Row;
@@ -123,13 +124,13 @@ pub(in crate::plugins) enum Step {
 
 #[derive(Debug, Default)]
 pub(in crate::plugins) struct Counts {
-    pub(in crate::plugins) running: HashMap<u64, Running>,
+    pub(in crate::plugins) running: IdMap<u64, Running>,
     pub(in crate::plugins) retry: HashMap<(u64, Row), Retry>,
     /// The retry table changed since it was last written.
     pub(in crate::plugins) dirty: bool,
     pub(in crate::plugins) late: super::countdown_late::Late,
     /// Panes whose count is declined, until when (wall clock ms).
-    declined: HashMap<u64, u64>,
+    declined: IdMap<u64, u64>,
 }
 
 impl Counts {

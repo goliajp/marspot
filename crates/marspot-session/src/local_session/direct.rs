@@ -267,7 +267,7 @@ mod tests {
         let stopping = Arc::clone(&stop);
         let (bytes, done) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicBool::new(false)));
         let (written, finished) = (Arc::clone(&bytes), Arc::clone(&done));
-        let thread = thread::spawn(move || {
+        let thread = std::thread::spawn(move || {
             // SAFETY: sets this thread's own QoS.
             assert_eq!(unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) }, 0);
             match feed {

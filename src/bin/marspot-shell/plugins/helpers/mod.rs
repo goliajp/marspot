@@ -18,7 +18,7 @@
 //! next start of the plugin (in this process or the next) starts a new
 //! worker, rebuilds the table and acts on what came due.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use marspot_chan::SyncSender;
@@ -138,61 +138,61 @@ pub(super) struct Shared {
 struct State {
     table: Table,
     /// One watcher of each helper's result file.
-    watchers: HashMap<u64, marspot_term::fs_watch::Watcher>,
+    watchers: IdMap<u64, marspot_term::fs_watch::Watcher>,
     /// Helpers being closed: no second close is queued, and their
     /// budgets are not waited on.
-    closing: HashSet<u64>,
+    closing: IdSet<u64>,
     /// Closes that failed with the pane still there: when to try again
     /// (ms after the epoch) and how many tries went.
-    close_retry: HashMap<u64, (u64, u32)>,
+    close_retry: IdMap<u64, (u64, u32)>,
     /// Of those, the ones closed for a parent with no agent: told as lost
     /// once the close goes.
-    losing: HashSet<u64>,
+    losing: IdSet<u64>,
     /// Parent panes seen with no agent, since when (ms after the epoch).
-    no_agent: HashMap<u64, u64>,
+    no_agent: IdMap<u64, u64>,
     /// The last turn's end that was told of each claude helper
     /// (`Shared::turn_told`).
-    turn_told: HashMap<u64, turn::Told>,
+    turn_told: IdMap<u64, turn::Told>,
     /// When the last helper of each helper went (ms after the epoch).
-    child_gone: HashMap<u64, u64>,
+    child_gone: IdMap<u64, u64>,
     /// Notices that could not be delivered, to try again on an event.
     undelivered: pending::Undelivered,
     /// Claude and kimi helpers given something after a stop that was
     /// told, when (ms after the epoch): no turn of theirs was seen since.
-    poked: HashMap<u64, u64>,
+    poked: IdMap<u64, u64>,
     /// Helpers that stopped, while their session or directory may be
     /// there (`dirs`).
-    stopped: HashSet<u64>,
+    stopped: IdSet<u64>,
     /// What stopped and is still listed in a strip.
     batches: strip::batch::Batches,
     /// Where each turn is, as of the last tick.
-    turns: HashMap<u64, turn::Turn>,
+    turns: IdMap<u64, turn::Turn>,
     /// Claude and kimi helpers whose plugin has reported a turn.
-    turned: HashSet<u64>,
+    turned: IdSet<u64>,
     /// Those of them whose plugin reports one now.
-    at_work: HashSet<u64>,
+    at_work: IdSet<u64>,
     /// Helpers at a prompt whose screen could not be read: when it is
     /// read again (ms after the epoch).
-    prompt_unread: HashMap<u64, u64>,
+    prompt_unread: IdMap<u64, u64>,
     /// Claude helpers at a tool call no result follows: what their
     /// screen showed (`Shared::at_prompt`).
-    asking: HashMap<u64, asking::Asked>,
+    asking: IdMap<u64, asking::Asked>,
     /// Claude helpers whose tool call open when last told of a prompt
     /// has ended since: a prompt like it now is another.
-    answered: HashSet<u64>,
+    answered: IdSet<u64>,
     /// Parent panes handed to another agent, not yet written down.
     moves: pair::Moves,
     /// Parent panes whose helpers wait for the name of a conversation.
     names: names::Names,
     /// What the records of the helpers' agents say of their context.
-    used: HashMap<u64, strip::used::Known>,
+    used: IdMap<u64, strip::used::Known>,
     /// When the table was taken from the log (ms after the epoch).
     began_ms: u64,
     /// When the readings of the helpers with a stop were last looked
     /// at (ms after the epoch), and why each one at its stop was
     /// stopped, until its notice says so (`stop_at`).
     stop_at_last: u64,
-    stop_at_why: HashMap<u64, String>,
+    stop_at_why: IdMap<u64, String>,
 }
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();

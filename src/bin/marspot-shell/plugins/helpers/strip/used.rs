@@ -1,7 +1,7 @@
 //! How large each helper's context is, as the plugins that read its
 //! agent's records find it.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 
@@ -81,7 +81,7 @@ impl Shared {
 
     /// Read what the rollouts of the codex helpers say, each by the
     /// thread its pane is bound to.
-    pub(in crate::plugins::helpers) fn look_at_contexts(&self, threads: &HashMap<u64, ThreadView>) {
+    pub(in crate::plugins::helpers) fn look_at_contexts(&self, threads: &IdMap<u64, ThreadView>) {
         self.contexts_queued.store(false, Ordering::Release);
         let table = self.table();
         let mut contexts = self.contexts.lock().unwrap_or_else(|p| p.into_inner());

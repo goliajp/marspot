@@ -86,6 +86,7 @@ pub(crate) mod model_guard;
 pub(in crate::plugins) mod with_helpers;
 pub(crate) mod reset_claim;
 
+use marspot_term::id_hash::{IdMap, IdSet};
 use transcript::{activity_of, has_conversation, parse_session_id, tail_last_message_type};
 #[cfg(test)]
 use transcript::{tail_activity, tail_window};
@@ -142,34 +143,34 @@ pub struct ClaudecodePlugin {
     /// table → zsh.pid → pidtree → cwd → project dir → sessionId.
     shelld: Option<Arc<ShelldClient>>,
     /// Last tick's `session id → badge` ("P<n> <uuid>"): transition logs, re-push.
-    last_mapping: HashMap<u64, String>,
+    last_mapping: IdMap<u64, String>,
     /// Richer per-binding meta we need to act on a badge click:
     /// profile number, sessionId, and the live claude pid.
-    last_meta: HashMap<u64, BindMeta>,
+    last_meta: IdMap<u64, BindMeta>,
     /// Per pane: the model it is working in, as the scan last read it.
     ///
     /// Only the quota chooser reads this. Fable carries a cap of its
     /// own on top of the account's 5h/7d windows, so for a pane
     /// pinned to it a profile with a fresh week is not necessarily a
     /// profile with room.
-    last_model: HashMap<u64, String>,
+    last_model: IdMap<u64, String>,
     /// Per pane: `(work running under claude, own timer)`, as the scan
     /// last read it, for a switch someone asks for between scans.
-    last_vetoes: HashMap<u64, (bool, bool)>,
+    last_vetoes: IdMap<u64, (bool, bool)>,
     /// The machine's one-minute load, which holds a resting pane's move
     /// on an overloaded machine. A test gives its own.
     host_load: fn() -> Option<f64>,
     /// Panes stranded on an account that is out: how many moves have
     /// been spent on each, and where the last one was aimed.  An entry
     /// disappears when the account answers again.
-    stranded: HashMap<u64, Stranding>,
+    stranded: IdMap<u64, Stranding>,
     /// When each pane was last moved off a refused account.
-    moved_at: HashMap<u64, Instant>,
+    moved_at: IdMap<u64, Instant>,
     /// Resting panes moved onto a better account: when, and to which profile,
     /// so a move on its way is not made twice nor repeated within `COOLDOWN`.
-    rebalanced: HashMap<u64, (Instant, u8)>,
+    rebalanced: IdMap<u64, (Instant, u8)>,
     /// What was last logged about moving each resting pane.
-    rebalance_said: HashMap<u64, String>,
+    rebalance_said: IdMap<u64, String>,
     /// Standing targets and the rests watched for `rebalance.boundary`.
     boundaries: rebalance_boundary::Boundaries,
     /// Busy panes told their account was nearly out, so each is told once each time its account runs low.
@@ -178,7 +179,7 @@ pub struct ClaudecodePlugin {
     leave: leave_early::State,
     /// Panes left out of the sweep because their model or effort could not be
     /// confirmed, kept so the reason is logged once, not every pass.
-    unjudged: std::collections::HashSet<u64>,
+    unjudged: IdSet<u64>,
     /// What panes have been told about their accounts.
     refused: seen::Seen,
     /// Panes refused Fable, judged as Fable panes for a while.
@@ -200,7 +201,7 @@ pub struct ClaudecodePlugin {
     /// Dormant panes that currently have a live `HibernatePaneSession`
     /// attached.  Split from `dormant` so a re-arm after an execv
     /// doesn't stack a second session onto a pane that still has one.
-    armed: std::collections::HashSet<u64>,
+    armed: IdSet<u64>,
     /// Panes this plugin has asked L3 to hold, and the look each one
     /// is frozen at.  Tracked so a hold can be undone even if the
     /// session that asked for it is gone (see the sweep in
@@ -211,7 +212,7 @@ pub struct ClaudecodePlugin {
     /// claude going away drops the pane out of the scan's mapping, and
     /// the mapping is what clears badges.  A parked pane would blank
     /// its corner, which is the reclamation announcing itself.
-    held: HashMap<u64, FrozenLook>,
+    held: IdMap<u64, FrozenLook>,
     /// How each reclaim run ended; see `wake`.
     wake_ends: wake::WakeEnds,
     /// `shelld_session_id → (the claude sampled, its subtree CPU ns,
@@ -219,10 +220,10 @@ pub struct ClaudecodePlugin {
     /// at a delta rather than an absolute.  A sample of another process
     /// is no baseline: a claude that replaced the old one is not idle
     /// because its counter started low.
-    cpu_samples: HashMap<u64, (pidtree::ProcId, u64, SystemTime)>,
+    cpu_samples: IdMap<u64, (pidtree::ProcId, u64, SystemTime)>,
     /// Last logged "why not yet" per candidate pane, so the reason is
     /// logged on change rather than every scan.
-    blocked_reason: HashMap<u64, String>,
+    blocked_reason: IdMap<u64, String>,
     /// The pane the user's cursor is in, from `on_pane_focused`.
     ///
     /// The seat they left.  Reclamation is otherwise blind to where
@@ -235,7 +236,7 @@ pub struct ClaudecodePlugin {
     /// RFC-003 C7 auto-retry monitor: one entry per shelld session
     /// currently running claudecode.  Created when a session first
     /// binds, dropped when the bind goes away.  See `MonitorState`.
-    monitors: HashMap<u64, MonitorState>,
+    monitors: IdMap<u64, MonitorState>,
     /// F2+2a — set true after the first `attach_raw_only` call returns
     /// `ErrorKind::Unsupported`, so subsequent ticks skip the attach
     /// loop entirely instead of retrying for every (pane, tick) pair.
@@ -278,19 +279,19 @@ impl ClaudecodePlugin {
         Self {
             initialised: false,
             shelld: None,
-            last_mapping: HashMap::new(),
-            last_meta: HashMap::new(),
-            last_model: HashMap::new(),
-            last_vetoes: HashMap::new(),
+            last_mapping: IdMap::default(),
+            last_meta: IdMap::default(),
+            last_model: IdMap::default(),
+            last_vetoes: IdMap::default(),
             host_load: marspot::host_load::load1,
-            stranded: HashMap::new(),
-            moved_at: HashMap::new(),
-            rebalanced: HashMap::new(),
-            rebalance_said: HashMap::new(),
+            stranded: IdMap::default(),
+            moved_at: IdMap::default(),
+            rebalanced: IdMap::default(),
+            rebalance_said: IdMap::default(),
             boundaries: Default::default(),
             heads_up: heads_up::Ledger::default(),
             leave: Default::default(),
-            unjudged: std::collections::HashSet::new(),
+            unjudged: IdSet::default(),
             refused: seen::Seen::default(),
             fable_need: fable_need::Marks::default(),
             picks: Default::default(),
@@ -299,13 +300,13 @@ impl ClaudecodePlugin {
             alloc_moved: Default::default(),
             day_left: marspot_agent::sched::drive::day::DayLeft::NONE,
             dormant: Vec::new(),
-            armed: std::collections::HashSet::new(),
-            held: HashMap::new(),
+            armed: IdSet::default(),
+            held: IdMap::default(),
             wake_ends: Default::default(),
-            cpu_samples: HashMap::new(),
-            blocked_reason: HashMap::new(),
+            cpu_samples: IdMap::default(),
+            blocked_reason: IdMap::default(),
             focused_sid: None,
-            monitors: HashMap::new(),
+            monitors: IdMap::default(),
             monitor_unsupported: false,
             worker: None,
             scan_req_tx: None,

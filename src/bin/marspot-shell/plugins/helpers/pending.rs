@@ -21,7 +21,7 @@
 //! Whatever waits, a notice is given up [`GIVE_UP_MS`] after it was
 //! first refused, or at once when its parent pane is gone (`give_up`).
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::table::Event;
 use crate::observe::Observation;
@@ -131,7 +131,7 @@ impl Notice {
 /// One undelivered notice per helper; a newer one replaces it.
 #[derive(Debug, Default)]
 pub(super) struct Undelivered {
-    map: HashMap<u64, Notice>,
+    map: IdMap<u64, Notice>,
 }
 
 pub(super) fn front_of(obs: &Observation, parent: u64) -> Option<i32> {

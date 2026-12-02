@@ -1,5 +1,6 @@
 //! What a codex pane's badge says, and the one place it is published.
 
+use marspot_term::id_hash::IdMap;
 use super::super::{LogLevel, PluginHost};
 
 /// `P2@gpt6a·high` — the shape claudecode's badge already uses
@@ -32,7 +33,7 @@ pub(super) fn badge_text(profile: Option<u8>, model: Option<&str>, effort: Optio
 /// anything worth a log line.
 pub(super) fn publish_badge(
     host: &dyn PluginHost,
-    last: &mut std::collections::HashMap<u64, String>,
+    last: &mut IdMap<u64, String>,
     sid: u64,
     text: &str,
 ) {
@@ -81,7 +82,7 @@ mod badge_publish_tests {
     #[test]
     fn an_unchanged_badge_is_still_sent() {
         let host = FakeHost::default();
-        let mut last = std::collections::HashMap::new();
+        let mut last = IdMap::default();
         for _ in 0..3 {
             publish_badge(&host, &mut last, 7, "gpt-6-astra\u{b7}medium");
         }
@@ -110,7 +111,7 @@ mod badge_publish_tests {
                 Err(PluginError::Other("no".into()))
             }
         }
-        let mut last = std::collections::HashMap::new();
+        let mut last = IdMap::default();
         publish_badge(&Refusing, &mut last, 7, "codex");
         assert!(last.is_empty(), "nothing reached the pane, so nothing is remembered");
     }

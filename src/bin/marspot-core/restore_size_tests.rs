@@ -2,7 +2,7 @@
 //! size.  Real sessions with real shells in the boot-assembly sandbox;
 //! the size is what `stty` reads in the shell.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::time::{Duration, Instant};
 
 use super::*;
@@ -88,12 +88,12 @@ fn restored_sessions_drive_their_pty_at_their_pane_size_before_and_after_a_core_
     let second = [dead_with_screen((64, 18)), dead_with_screen((40, 10))];
     let cells: [(u16, u16); 4] = [(81, 23), BOOT, (66, 14), (47, 31)];
     let (w1, w2) = (window(&first), window(&second));
-    let reserved: HashSet<u64> = second.iter().copied().collect();
+    let reserved: IdSet<u64> = second.iter().copied().collect();
 
     let (mut panes, reattached) =
         assemble_panes_at_boot(Some(&w1), 2, BOOT.0, BOOT.1, &tx, Sweep::Full, &reserved);
     assert!(reattached.is_empty(), "nothing was alive");
-    let (more, _) = assemble_panes_at_boot(Some(&w2), 2, BOOT.0, BOOT.1, &tx, Sweep::Off, &HashSet::new());
+    let (more, _) = assemble_panes_at_boot(Some(&w2), 2, BOOT.0, BOOT.1, &tx, Sweep::Off, &IdSet::default());
     panes.extend(more);
     assert_eq!(pane_sids(&panes), [first, second].concat());
     for pane in &mut panes {
@@ -113,7 +113,7 @@ fn restored_sessions_drive_their_pty_at_their_pane_size_before_and_after_a_core_
     let (mut panes, reattached) =
         assemble_panes_at_boot(Some(&w1), 2, BOOT.0, BOOT.1, &tx, Sweep::Full, &reserved);
     let (more, more_reattached) =
-        assemble_panes_at_boot(Some(&w2), 2, BOOT.0, BOOT.1, &tx, Sweep::Off, &HashSet::new());
+        assemble_panes_at_boot(Some(&w2), 2, BOOT.0, BOOT.1, &tx, Sweep::Off, &IdSet::default());
     assert_eq!([reattached, more_reattached].concat(), [first, second].concat(), "all taken over");
     panes.extend(more);
     for (i, (pane, &cell)) in panes.iter_mut().zip(&cells).enumerate() {
@@ -150,7 +150,7 @@ fn a_taken_over_session_is_told_its_pane_size_even_when_its_frames_show_it() {
         BOOT.1,
         &tx,
         Sweep::Full,
-        &HashSet::new(),
+        &IdSet::default(),
     );
     assert_eq!(reattached, [sid]);
     let mut pane = panes.remove(0);

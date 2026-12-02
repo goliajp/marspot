@@ -8,7 +8,7 @@
 //! pane could rest dozens of times for 90 s or longer in a day with a
 //! move standing and never be moved, and the log could not say why.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::time::{Duration, Instant};
 
 use super::rebalance::Veto;
@@ -90,11 +90,11 @@ impl Rest {
 /// live pane at most.
 #[derive(Default)]
 pub(super) struct Boundaries {
-    standing: HashMap<u64, Target>,
-    open: HashMap<u64, Rest>,
+    standing: IdMap<u64, Target>,
+    open: IdMap<u64, Rest>,
     /// The start of the rest a move closed: the sweeps until the scan
     /// binds the new claude still see that rest, and it has its line.
-    closed: HashMap<u64, Instant>,
+    closed: IdMap<u64, Instant>,
 }
 
 impl Boundaries {

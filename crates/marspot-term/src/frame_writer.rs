@@ -39,7 +39,6 @@ use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::thread;
 
 use crate::shell_proto::Frame;
 
@@ -121,7 +120,7 @@ impl<T: Queued> BoundedWriter<T> {
         let pending = Arc::new(AtomicUsize::new(0));
         let dropped = Arc::new(AtomicUsize::new(0));
         let pending_thread = Arc::clone(&pending);
-        thread::Builder::new()
+        std::thread::Builder::new()
             .name(name.to_string())
             .spawn(move || {
                 // Ends when the owner drops its Sender.

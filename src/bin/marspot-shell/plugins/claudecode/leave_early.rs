@@ -5,19 +5,19 @@
 //! half hour between ordinary moves, by their one per pass, nor by the
 //! switch that turns ordinary moves off or to a dry run.
 
+use marspot_term::id_hash::{IdMap, IdSet};
 use super::burn::SHORT_H;
 use super::*;
 pub(super) use super::leave_plan::{plan, Part, Plan, Taking, RECOVERED_H, TARGET_H};
 use marspot::cc_usage::CcUsage;
-use std::collections::HashSet;
 
 /// What persists of this between passes.
 #[derive(Default)]
 pub(super) struct State {
     /// Accounts last logged as short, with the pane staying on each.
-    said: HashMap<u8, Option<u64>>,
+    said: IdMap<u8, Option<u64>>,
     /// The last line logged for each pane moved off the wrong kind of room.
-    pub(super) spread_said: HashMap<u64, String>,
+    pub(super) spread_said: IdMap<u64, String>,
     /// The one such move noticed and not yet made: pane, target, when
     /// told, whether its inbox took the notice.
     pub(super) spread_told: Option<(u64, u8, Instant, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
@@ -47,7 +47,7 @@ fn shorter(a: Option<f64>, b: Option<f64>) -> Option<f64> {
 /// the load that stays there, and every other pane on that account
 /// leaves, the slowest too.
 pub(super) fn hold_picked(plan: &mut Plan, picked: impl Fn(u64) -> bool) {
-    let held: HashSet<u8> = plan.parts.iter().filter(|(sid, p)| p.short && picked(**sid)).map(|(_, p)| p.profile).collect();
+    let held: IdSet<u8> = plan.parts.iter().filter(|(sid, p)| p.short && picked(**sid)).map(|(_, p)| p.profile).collect();
     for (sid, part) in plan.parts.iter_mut().filter(|(_, p)| held.contains(&p.profile)) {
         part.stays = picked(*sid);
     }
@@ -86,8 +86,8 @@ impl ClaudecodePlugin {
     /// `RECOVERED_H` again, so a speed read either side of the line
     /// does not flap.
     pub(super) fn say_short(&mut self, host: &dyn PluginHost, plan: &Plan) {
-        let mut now: HashMap<u8, (Option<u64>, Option<f64>, usize)> = HashMap::new();
-        let mut recovered: HashSet<u8> = HashSet::new();
+        let mut now: IdMap<u8, (Option<u64>, Option<f64>, usize)> = IdMap::default();
+        let mut recovered: IdSet<u8> = IdSet::default();
         for (sid, part) in &plan.parts {
             if !part.short {
                 if part.hours.is_none_or(|h| h >= RECOVERED_H) {

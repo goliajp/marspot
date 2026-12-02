@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -185,14 +185,14 @@ fn session_cap_follows_the_test_switch() {
 #[test]
 fn caller_found_by_ancestry_or_external() {
     // 900 (agent tool) → 800 (claude) → 700 (pane 42's shell) → 1
-    let table: HashMap<i32, (i32, u64)> = [(900, (800, 9)), (800, (700, 8)), (700, (1, 7)), (600, (1, 6))].into();
+    let table: IdMap<i32, (i32, u64)> = [(900, (800, 9)), (800, (700, 8)), (700, (1, 7)), (600, (1, 6))].into_iter().collect();
     let parent_of = |p: i32| table.get(&p).copied();
-    let shells: HashMap<i32, (u64, u64)> = [(700, (7, 42))].into();
+    let shells: IdMap<i32, (u64, u64)> = [(700, (7, 42))].into_iter().collect();
     assert_eq!(by_ancestry(900, parent_of, &shells), Some(42));
     assert_eq!(by_ancestry(700, parent_of, &shells), Some(42));
     assert_eq!(by_ancestry(600, parent_of, &shells), None);
     // a reused pid with another start time is not the shell
-    let reused: HashMap<i32, (u64, u64)> = [(700, (99, 42))].into();
+    let reused: IdMap<i32, (u64, u64)> = [(700, (99, 42))].into_iter().collect();
     assert_eq!(by_ancestry(900, parent_of, &reused), None);
     let peer = Peer { pid: Some(900), exe: String::new(), pane: by_ancestry(900, parent_of, &shells) };
     assert_eq!(caller::identify(&peer, None, Vec::new), CallerKey::Pane(42));

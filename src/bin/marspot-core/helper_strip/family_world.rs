@@ -2,6 +2,7 @@
 //! sessions shown in tall windows, the first under Claude with its own
 //! list of subagents on the screen, and every step a path takes.
 
+use marspot_term::id_hash::IdMap;
 use super::super::keys_tests::claude_screen;
 use super::super::*;
 use crate::pane_control::Route;
@@ -42,7 +43,7 @@ pub(super) struct World {
     /// swapped in.
     pub said: Vec<HelperStrip>,
     /// The run the shell gives each pane; a pane runs again when it grows.
-    pub runs: std::collections::HashMap<u64, u64>,
+    pub runs: IdMap<u64, u64>,
 }
 
 pub(super) fn all_panes(app: &CoreApp) -> Vec<u64> {

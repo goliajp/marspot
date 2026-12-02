@@ -13,7 +13,7 @@
 //! - `expiry`: what an account's cycle left unused, when it is spent
 //!   and when it renews (`allocation_expiry`).
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::Path;
 
 use super::allocation_adapter::Allocation;
@@ -67,9 +67,9 @@ struct PaneTurn {
 #[derive(Debug)]
 pub(super) struct More {
     turns: Turns,
-    panes: HashMap<u64, PaneTurn>,
+    panes: IdMap<u64, PaneTurn>,
     /// Per account, the reading last written; `None` before the files are read.
-    readings: Option<HashMap<u8, String>>,
+    readings: Option<IdMap<u8, String>>,
     pub(super) hours: Hours,
     /// The roll-up failed and said so; quiet until it works again.
     hours_failing: bool,
@@ -78,13 +78,13 @@ pub(super) struct More {
 
 impl More {
     pub(super) fn new(hours: Hours) -> Self {
-        More { turns: Turns::default(), panes: HashMap::new(), readings: None, hours, hours_failing: false, expiry: Default::default() }
+        More { turns: Turns::default(), panes: IdMap::default(), readings: None, hours, hours_failing: false, expiry: Default::default() }
     }
 }
 
 impl Allocation {
     /// One scan's turn ends, compactions, readings and hours.
-    pub(super) fn record_more(&mut self, snap: &Snapshot, holds: &HashMap<u64, Hold>) -> Vec<(&'static str, String)> {
+    pub(super) fn record_more(&mut self, snap: &Snapshot, holds: &IdMap<u64, Hold>) -> Vec<(&'static str, String)> {
         let mut log = Vec::new();
         let now = snap.now;
         for p in &snap.panes {
@@ -136,7 +136,7 @@ impl Allocation {
 
     fn readings(&mut self, accounts: &[AccountIn], now: i64, log: &mut Vec<(&'static str, String)>) {
         if self.more.readings.is_none() {
-            let mut last = HashMap::new();
+            let mut last = IdMap::default();
             for e in self.events.read_since(now - DAY, now).into_iter().filter(|e| e.kind == "reading") {
                 if let Some(p) = e.profile {
                     last.insert(p, reading_key(&e.detail).to_string());
@@ -162,7 +162,7 @@ impl Allocation {
             if let Err(e) = self.events.append(&ev) {
                 log.push(("alloc.events_failed", format!("{e}")));
             }
-            self.more.readings.get_or_insert_with(HashMap::new).insert(a.profile, key);
+            self.more.readings.get_or_insert_with(Default::default).insert(a.profile, key);
         }
     }
 }

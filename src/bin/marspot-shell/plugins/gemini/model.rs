@@ -19,7 +19,7 @@
 //! names the variable, a settings file with comments or placeholders,
 //! one written after the process started.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
@@ -163,7 +163,7 @@ pub(super) fn started_with(l: &Launch) -> Option<String> {
 /// on a thread of its own and kept for as long as the process lives.
 #[derive(Default)]
 pub(super) struct Starts {
-    found: HashMap<ProcId, Arc<OnceLock<Option<String>>>>,
+    found: IdMap<ProcId, Arc<OnceLock<Option<String>>>>,
 }
 
 impl Starts {

@@ -2,7 +2,7 @@
 //! a core the test plays that takes its time to answer, so the
 //! requests overlap.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use marspot_chan::Receiver;
 use std::sync::{Barrier, Mutex};
@@ -48,7 +48,7 @@ fn pane_control_shadow_crossed_places_cannot_make_a_loop() {
     let (hub, rx) = hub_at(&temp("cross"));
     let window = || vec![entry(1, "/w"), entry(2, "/w"), entry(3, "/w")];
     // where the core put each pane it moved: sid → parent
-    let placed: Mutex<HashMap<u64, u64>> = Mutex::new(HashMap::new());
+    let placed: Mutex<IdMap<u64, u64>> = Mutex::new(IdMap::default());
     let answer = |hub: &Hub, msg: MsgType, p: &[u8]| {
         let Some(Ok(m)) = (msg == MsgType::PanePlace).then(|| decode_pane_place(p)) else { return };
         placed.lock().unwrap().insert(m.sid, m.host_sid);

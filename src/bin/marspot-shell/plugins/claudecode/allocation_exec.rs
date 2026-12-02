@@ -47,7 +47,8 @@
 //! `sched.gate_reset = <unix seconds>`: a stamp newer than the last one
 //! applied resets the ladder at its step (`person`).
 
-use std::collections::{HashMap, VecDeque};
+use marspot_term::id_hash::IdMap;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use marspot_agent::sched::level2::evidence::Pending as Held;
@@ -144,7 +145,7 @@ pub(super) struct Exec {
     top: Step,
     /// The cap a person set, as last applied.
     capped: Step,
-    noticed: HashMap<u64, Noticed>,
+    noticed: IdMap<u64, Noticed>,
     /// Notices sent before a start have been read back.
     told_seeded: bool,
     /// Dry-run records written in the last day.
@@ -187,7 +188,7 @@ impl Exec {
         let held = Held::with_counted(text.as_deref().unwrap_or_default());
         let saved = text.unwrap_or_default();
         let said = (ladder.words(), 0);
-        Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, capped: LADDER_MAX, noticed: HashMap::new(), told_seeded: false, written: written::Written::default(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), handed: handed::Handed::default(), held, dropped: 0 }
+        Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, capped: LADDER_MAX, noticed: IdMap::default(), told_seeded: false, written: written::Written::default(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), handed: handed::Handed::default(), held, dropped: 0 }
     }
 
     fn changed(&mut self, c: Option<Change>, log: &mut Vec<(&'static str, String)>) {
@@ -206,7 +207,7 @@ impl Exec {
     }
 
     /// One scan: the orders for the main thread.
-    pub(super) fn step(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, s: &Scan, log: &mut Vec<(&'static str, String)>) -> Vec<Order> {
+    pub(super) fn step(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &IdMap<u64, Hold>, s: &Scan, log: &mut Vec<(&'static str, String)>) -> Vec<Order> {
         let now = snap.now;
         let before = self.ladder.step;
         self.setting_live = s.setting_live;
@@ -249,7 +250,7 @@ impl Exec {
     }
 
     #[allow(clippy::too_many_arguments)] // one scan and the switches it watches
-    fn watch_all(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, s: &Scan, kept: &[Watch], log: &mut Vec<(&'static str, String)>) -> Vec<Order> {
+    fn watch_all(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &IdMap<u64, Hold>, s: &Scan, kept: &[Watch], log: &mut Vec<(&'static str, String)>) -> Vec<Order> {
         let (dry, acting) = (self.ladder.dry_run(), self.live());
         let mut orders = Vec::new();
         if !dry && !acting {

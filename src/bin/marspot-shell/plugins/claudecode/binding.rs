@@ -159,6 +159,7 @@ impl WorkerCtx {
 #[cfg(test)]
 mod tests {
     use std::collections::{HashMap, HashSet};
+    use marspot_term::id_hash::IdMap;
 
     use super::*;
 
@@ -180,10 +181,10 @@ mod tests {
             statusline_state: None,
             seen: sessions.into_iter().map(|s| (s.jsonl_path.clone(), s)).collect(),
             model_cutoff: HashMap::new(),
-            banner_tried: HashMap::new(),
+            banner_tried: IdMap::default(),
             last_refusal: HashMap::new(),
             last_model: HashMap::new(),
-            last_model_by_pane: HashMap::new(),
+            last_model_by_pane: IdMap::default(),
         }
     }
 

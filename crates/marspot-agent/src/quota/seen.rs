@@ -11,6 +11,7 @@
 //! The panes that saw it move off, so it has to outlive them; the
 //! next pane to be moved must not be sent back there either.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::HashMap;
 
 use super::room::{Refusal, Room, Window, mark_logged_out, same_model};
@@ -31,7 +32,7 @@ pub struct Resets {
 #[derive(Debug, Default)]
 pub struct Seen {
     /// Per profile, the newest login failure a pane met there.
-    pub logged_out: HashMap<u8, i64>,
+    pub logged_out: IdMap<u8, i64>,
     /// Per profile and the model a refusal named (empty: the account's
     /// own windows), the newest refusal a pane met there. Bounded by
     /// profiles times models.

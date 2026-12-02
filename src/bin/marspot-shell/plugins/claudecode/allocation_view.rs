@@ -11,7 +11,7 @@
 //! each choice, so a pane is not sent back to an account that just
 //! refused it.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::allocation_inputs::{AccountIn, Snapshot};
 use super::fable_need::FABLE;
@@ -45,20 +45,20 @@ pub(super) struct View {
     pub panes: Vec<PaneRow>,
     /// The resting moves the core decided this scan, each with every
     /// input that decided it.
-    pub rest: HashMap<u64, (u8, Why, Inputs)>,
+    pub rest: IdMap<u64, (u8, Why, Inputs)>,
     /// The rule the choices are made by, with what it read of the
     /// last day's resting moves.
     pub rule: Rule,
     /// Each pane's context where the scan read one, tokens.
-    pub tokens: HashMap<u64, u64>,
+    pub tokens: IdMap<u64, u64>,
     /// Each pane's restricted speed where the scan measured one; the
     /// rest of its speed is the other models'.
-    pub fable: HashMap<u64, f64>,
+    pub fable: IdMap<u64, f64>,
     /// What other processes' leases hold on each account (account,
     /// restricted and other speed): load no choice here can move.
     pub fixed: Vec<(u8, f64, f64)>,
     /// Each pane's last change of account: the account it left, and when.
-    pub left: HashMap<u64, (u8, i64)>,
+    pub left: IdMap<u64, (u8, i64)>,
     /// The moves off the wrong kind of room the pane plan valued, best first.
     pub spread: Vec<marspot_agent::sched::level2::value::Valued>,
 }
@@ -79,7 +79,7 @@ impl View {
         b_f += fixed.iter().map(|x| x.1).sum::<f64>();
         b_n += fixed.iter().map(|x| x.2).sum::<f64>();
         let fable = snap.panes.iter().zip(rates).map(|(p, (f, _))| (p.sid, *f)).collect();
-        View { accounts, b_f, b_n, panes, rest: HashMap::new(), rule: Rule::waste(0), tokens: HashMap::new(), fable, fixed, left: HashMap::new(), spread: Vec::new() }
+        View { accounts, b_f, b_n, panes, rest: IdMap::default(), rule: Rule::waste(0), tokens: IdMap::default(), fable, fixed, left: IdMap::default(), spread: Vec::new() }
     }
 
     /// The same with every pane at the default speed of its class.

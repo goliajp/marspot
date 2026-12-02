@@ -59,7 +59,7 @@ fn kimi_a_month_with_less_left_than_the_week_binds_the_plan() {
     let d = a.observe(&Snap { now: NOW, feed_at: Some(usage.generated_at), rooms: &r, extras: &extras, panes: vec![PaneIn { out: true, ..resting(7, false) }] });
     assert_eq!(d.iter().map(|d| d.to).collect::<Vec<_>>(), vec![3]);
     // read by its week alone P2 would have been the target
-    let week_only = a.observe(&Snap { now: NOW, feed_at: Some(usage.generated_at), rooms: &r, extras: &Extras::new(), panes: vec![PaneIn { out: true, ..resting(7, false) }] });
+    let week_only = a.observe(&Snap { now: NOW, feed_at: Some(usage.generated_at), rooms: &r, extras: &Extras::default(), panes: vec![PaneIn { out: true, ..resting(7, false) }] });
     assert_eq!(week_only.iter().map(|d| d.to).collect::<Vec<_>>(), vec![2]);
 }
 
@@ -68,7 +68,7 @@ fn kimi_an_account_seen_paying_stays_shut_through_its_five_hours() {
     // a moment ago P2's five hours were spent with money in its wallet
     let earlier = Extra { five_hour: Some((1.0, Some(NOW + 3_600))), wallet_left: Some(1_000.0), ..Extra::default() };
     let mut paying = Paying::default();
-    paying.carry(&mut Extras::from([(2, earlier)]), NOW - 600);
+    paying.carry(&mut Extras::from_iter([(2, earlier)]), NOW - 600);
     // now its five hours read 0.1 within the same window: today's rule sends a refused P1 pane there
     let (text, seen) = scene(Row { wallet: Some(1_000.0), ..row(2, 0.2, 2) });
     let usage = marspot::cc_usage::parse(&text).unwrap();
@@ -89,7 +89,7 @@ fn kimi_an_account_seen_paying_stays_shut_through_its_five_hours() {
     // an empty wallet pays nothing
     let mut empty = extra::parse(&feed(&[Row { wallet: Some(0.0), ..row(2, 0.2, 2) }]));
     let mut p = Paying::default();
-    p.carry(&mut Extras::from([(2, Extra { wallet_left: Some(1_000.0), rejected: true, ..Extra::default() })]), NOW - 60);
+    p.carry(&mut Extras::from_iter([(2, Extra { wallet_left: Some(1_000.0), rejected: true, ..Extra::default() })]), NOW - 60);
     p.carry(&mut empty, NOW);
     assert_eq!(empty[&2].shut(NOW), None);
 }

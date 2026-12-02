@@ -1,7 +1,7 @@
 //! `sched.credits = last`: a pane on an account spending paid credits
 //! moves, between turns, to the account with the most plan left.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::alloc_rollout::{notes_of, Note};
 use super::credits::{feed_balances, Acct, Credit, Wallets};
@@ -31,7 +31,7 @@ pub(super) fn mv(sid: u64, from: u8) -> Mover {
 }
 
 pub(super) fn credit(now: i64) -> Option<Credit> {
-    Some(Credit { now, accts: fleet(), rates: HashMap::new() })
+    Some(Credit { now, accts: fleet(), rates: IdMap::default() })
 }
 
 fn tags(log: &Log) -> Vec<&'static str> {

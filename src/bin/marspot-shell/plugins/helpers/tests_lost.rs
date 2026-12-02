@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -85,7 +85,7 @@ fn helpers_a_helper_gone_at_a_start_is_lost_once_and_told_after_the_next_start_t
     feed(&s, 2, vec![Event::started(started(10, "shell", AgentKind::Codex)), Event::TaskDelivered]);
     std::fs::create_dir_all(s.dir_of(1)).unwrap();
     std::fs::write(s.result_path(1), "half").unwrap();
-    super::rebuild::rebuild(&s, HashSet::new);
+    super::rebuild::rebuild(&s, IdSet::default);
     let t = s.table();
     assert!(t.map.is_empty());
     assert_eq!(t.lost.keys().copied().collect::<Vec<_>>(), vec![1], "a helper the shell started has nobody to tell");
@@ -93,12 +93,12 @@ fn helpers_a_helper_gone_at_a_start_is_lost_once_and_told_after_the_next_start_t
     assert!(rx.try_iter().any(|j| matches!(j, Job::TellLost { sid: 1 })));
     assert!(s.result_path(1).exists(), "its result goes with the notice");
     let (again, rx2) = shared_at(&dir);
-    super::rebuild::rebuild(&again, HashSet::new);
+    super::rebuild::rebuild(&again, IdSet::default);
     assert!(rx2.try_iter().any(|j| matches!(j, Job::TellLost { sid: 1 })), "the next start tells it too");
     assert_eq!(lines(&again, "lost"), 1);
     lost::done(&again, 1, "delivered");
     let (third, rx3) = shared_at(&dir);
-    super::rebuild::rebuild(&third, HashSet::new);
+    super::rebuild::rebuild(&third, IdSet::default);
     assert!(third.table().lost.is_empty() && !rx3.try_iter().any(|j| matches!(j, Job::TellLost { .. })), "told once");
     assert!(!s.dir_of(1).exists(), "its directory went once it was told");
     std::fs::remove_dir_all(&dir).unwrap();

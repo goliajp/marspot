@@ -7,7 +7,7 @@
 //! anything running for `o2_age`.  Placing reads an environment, and
 //! there are hundreds of processes launchd adopted.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 
 use marspot_proc::{ProcId, ProcRow};
 use marspot::zombie::check::{OutsideIn, PaneIn};
@@ -19,8 +19,8 @@ use crate::observe::Observation;
 use crate::plugins::claudecode::{pane_claude, pane_of_session};
 
 /// The panes' processes: shells and everything under them.
-pub(super) fn in_panes(obs: &Observation) -> HashSet<i32> {
-    let mut pids = HashSet::new();
+pub(super) fn in_panes(obs: &Observation) -> IdSet<i32> {
+    let mut pids = IdSet::default();
     for s in obs.live() {
         if let Some(shell) = s.shell {
             pids.insert(shell.pid);
@@ -32,7 +32,7 @@ pub(super) fn in_panes(obs: &Observation) -> HashSet<i32> {
 
 /// Bring each claude pane's records up to date; drop the panes gone.
 /// Returns each pane's claude process.
-pub(super) fn refresh(obs: &Observation, known: &Known, files: &mut HashMap<u64, PaneFiles>) -> Vec<(u64, ProcId)> {
+pub(super) fn refresh(obs: &Observation, known: &Known, files: &mut IdMap<u64, PaneFiles>) -> Vec<(u64, ProcId)> {
     let mut agents = Vec::new();
     for cp in &known.claude {
         let Some(s) = obs.session(cp.sid).filter(|s| s.live) else { continue };
@@ -49,7 +49,7 @@ pub(super) fn refresh(obs: &Observation, known: &Known, files: &mut HashMap<u64,
     agents
 }
 
-pub(super) fn panes<'a>(obs: &'a Observation, agents: &[(u64, ProcId)], files: &'a HashMap<u64, PaneFiles>) -> Vec<PaneIn<'a>> {
+pub(super) fn panes<'a>(obs: &'a Observation, agents: &[(u64, ProcId)], files: &'a IdMap<u64, PaneFiles>) -> Vec<PaneIn<'a>> {
     agents
         .iter()
         .filter_map(|(sid, id)| {
@@ -63,13 +63,13 @@ pub(super) fn panes<'a>(obs: &'a Observation, agents: &[(u64, ProcId)], files: &
 /// O2 may name.
 pub(super) fn outside<'a>(
     obs: &'a Observation,
-    in_pane: &HashSet<i32>,
+    in_pane: &IdSet<i32>,
     known: &Known,
     attrib: &mut Attributor,
     now: u64,
     l: &Limits,
 ) -> Vec<OutsideIn<'a>> {
-    let claude: HashSet<u64> = known.claude.iter().map(|c| c.sid).collect();
+    let claude: IdSet<u64> = known.claude.iter().map(|c| c.sid).collect();
     let outside = |r: &&ProcRow| r.pid > 1 && !in_pane.contains(&r.pid);
     let mut out = Vec::new();
     for r in obs.table.rows().iter().filter(outside) {

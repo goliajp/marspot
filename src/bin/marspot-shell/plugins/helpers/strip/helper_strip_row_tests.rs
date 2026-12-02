@@ -1,5 +1,6 @@
 //! What a strip row calls a helper and says it does.
 
+use marspot_term::id_hash::IdMap;
 use marspot::shell_proto::StripAgent;
 use marspot_peer::control::AgentKind;
 
@@ -71,7 +72,7 @@ fn a_row_at_a_question_its_helper_asked_awaits_an_answer() {
     let (s, _rx) = shared_at(&d);
     begin(&s, 1, 10, AgentKind::Claude);
     let obs = panes(&[(10, 0), (1, 10)]);
-    s.publish_turns(&HashMap::from([(1, Turn::BlockedTold)]));
+    s.publish_turns(&IdMap::from_iter([(1, Turn::BlockedTold)]));
     let at = |since: u64, question: bool| {
         s.at_prompt(1, Some(Look::Asking { since, question }), since + 5_000, None, |_| false);
         strips(&s, &mut Memory::default(), &obs)[0].rows[0].state

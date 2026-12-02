@@ -2,7 +2,7 @@
 //! told to the parent: by claude's own record of them, else by the
 //! per-pane state the shell samples.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::time::Duration;
 
 use marspot_agent::state::{BusyKind, PaneStatus};
@@ -55,7 +55,7 @@ pub(super) fn in_later_turn(h: &Helper) -> bool {
 /// rate is told of that one.  One last told of at an approval prompt
 /// may still be at it.  One in a turn after the stop that was told is
 /// in it until it is seen to have ended.
-pub(super) fn turns_at_start(t: &Table) -> HashMap<u64, Turn> {
+pub(super) fn turns_at_start(t: &Table) -> IdMap<u64, Turn> {
     let turn = |h: &Helper| {
         let untold = h.delivered_ms.is_some() && !h.noticed && h.suppressed == 0;
         if untold || in_later_turn(h) { Some(Turn::Working) } else { h.blocked_told.then_some(Turn::BlockedBefore) }
@@ -71,7 +71,7 @@ pub(super) fn pokes(h: &Helper, ev: &Event) -> bool {
 
 /// The helpers [`pokes`] was true of, as far as the table of a start
 /// says: one in a turn shows it soon.
-pub(super) fn poked_at_start(t: &Table, now_ms: u64) -> HashMap<u64, u64> {
+pub(super) fn poked_at_start(t: &Table, now_ms: u64) -> IdMap<u64, u64> {
     let told_before = t.map.values().filter(|h| turn_reported(h) && !h.noticed && !h.notices.is_empty() && h.suppressed == 0);
     told_before.map(|h| (h.sid, now_ms)).collect()
 }
@@ -131,7 +131,7 @@ pub(super) fn turn_reported(h: &Helper) -> bool {
 
 /// A claude or kimi helper's turn ended (it waits for input), it waits
 /// on an approval, or its program left the pane.
-pub(super) fn turn(s: &Shared, host: &dyn PluginHost, t: &Table, h: &Helper, now_ms: u64, in_turn: &mut HashMap<u64, Turn>) {
+pub(super) fn turn(s: &Shared, host: &dyn PluginHost, t: &Table, h: &Helper, now_ms: u64, in_turn: &mut IdMap<u64, Turn>) {
     let Ok(Some(mut v)) = host.pane_status(h.sid) else { return };
     let claude = h.started.agent == AgentKind::Claude;
     let look = if claude && v.status != PaneStatus::Empty { turns::look(h.sid) } else { None };

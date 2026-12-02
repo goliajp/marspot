@@ -9,7 +9,7 @@
 //! than the pick or the week renewing.  Bounded by the panes: a pane
 //! gone is forgotten.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot_proc::ProcId;
 
@@ -62,7 +62,7 @@ impl End {
 
 #[derive(Debug, Default)]
 pub(crate) struct Holds {
-    by_pane: HashMap<u64, Hold>,
+    by_pane: IdMap<u64, Hold>,
     pub(crate) dirty: bool,
 }
 

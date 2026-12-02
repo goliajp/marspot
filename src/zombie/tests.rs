@@ -1,5 +1,6 @@
 //! What the watch's tests share: a probe answered from maps, and rows.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,11 +15,11 @@ mod replay;
 /// Readings from maps, keyed by pid and path.
 #[derive(Default)]
 pub(super) struct MapProbe {
-    pub argv: HashMap<i32, Vec<String>>,
-    pub stdout: HashMap<i32, PathBuf>,
-    pub cwd: HashMap<i32, PathBuf>,
-    pub exe: HashMap<i32, PathBuf>,
-    pub cpu: HashMap<i32, u64>,
+    pub argv: IdMap<i32, Vec<String>>,
+    pub stdout: IdMap<i32, PathBuf>,
+    pub cwd: IdMap<i32, PathBuf>,
+    pub exe: IdMap<i32, PathBuf>,
+    pub cpu: IdMap<i32, u64>,
     pub written: HashMap<PathBuf, u64>,
 }
 

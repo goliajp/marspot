@@ -1,6 +1,6 @@
 //! argv of the processes under the panes, cached per process image.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::Arc;
 
 use marspot_proc::{self as pidtree, ProcId, ProcRow, ProcTable};
@@ -16,7 +16,7 @@ use marspot_proc::{self as pidtree, ProcId, ProcRow, ProcTable};
 /// so it is bounded by the live process set.
 #[derive(Default)]
 pub struct ArgvCache {
-    map: HashMap<ProcId, (String, bool, Arc<[String]>)>,
+    map: IdMap<ProcId, (String, bool, Arc<[String]>)>,
     reads: u64,
 }
 

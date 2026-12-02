@@ -11,7 +11,7 @@
 //! pane that has mail (`mail_waiting`); the prompt that makes is what
 //! the hook then puts the mail in front of.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -26,7 +26,7 @@ use super::idle::{MAX_SUBS, QUIET_FOR};
 use super::worker::{now_ms, write_record, Worker};
 use crate::plugins::{gemini, kimi};
 
-static SPOOLS: Mutex<Option<HashMap<u64, PathBuf>>> = Mutex::new(None);
+static SPOOLS: Mutex<Option<IdMap<u64, PathBuf>>> = Mutex::new(None);
 
 /// Whether mail waits for the Kimi session in pane `sid`.  One `stat`:
 /// the hook removes the file when it takes the mail.

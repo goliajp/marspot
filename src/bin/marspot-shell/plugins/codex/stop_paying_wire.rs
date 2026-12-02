@@ -2,7 +2,7 @@
 //! target, whether it may switch, telling the sessions of the moves
 //! ordered and starting each a minute later.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot_proc::ProcId;
 
@@ -104,7 +104,7 @@ impl CodexPlugin {
 fn auto_ready(
     switches: &Switches,
     bound: &impl Fn(u64, ProcId) -> Option<bool>,
-    panes: &HashMap<u64, PaneCodex>,
+    panes: &IdMap<u64, PaneCodex>,
     sid: u64,
 ) -> Result<(), &'static str> {
     let pane = panes.get(&sid).ok_or("gone")?;

@@ -3,7 +3,7 @@
 //! which, once its window is laid out, claims back the page madcawl's
 //! host kept for it, or opens it anew where it was.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
@@ -13,8 +13,8 @@ use marspot::web_pane::{registry, WebPane};
 use super::*;
 
 /// The record the last core left, each entry taken once.
-fn record() -> std::sync::MutexGuard<'static, HashMap<u64, registry::Entry>> {
-    static R: OnceLock<Mutex<HashMap<u64, registry::Entry>>> = OnceLock::new();
+fn record() -> std::sync::MutexGuard<'static, IdMap<u64, registry::Entry>> {
+    static R: OnceLock<Mutex<IdMap<u64, registry::Entry>>> = OnceLock::new();
     let m = R.get_or_init(|| Mutex::new(registry::read().into_iter().map(|e| (e.session, e)).collect()));
     m.lock().unwrap_or_else(|p| p.into_inner())
 }

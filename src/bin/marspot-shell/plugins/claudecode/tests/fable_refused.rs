@@ -2,6 +2,7 @@
 //! told what to start again, and is not moved off such an account to
 //! leave Fable to others.
 
+use marspot_term::id_hash::IdMap;
 use super::super::fable_need::Ask;
 use super::*;
 
@@ -149,7 +150,7 @@ fn a_pane_refused_fable_is_not_moved_off_to_leave_fable_to_others() {
         result.new_meta.insert(*s, m.clone());
     }
     (result.usage, result.choices) = quota_inputs(&result.new_meta);
-    let marks: HashMap<u64, i64> = plugin.fable_need.since_by_pane().collect();
+    let marks: IdMap<u64, i64> = plugin.fable_need.since_by_pane().collect();
     let mut alloc = super::super::allocation_adapter::Allocation::new(super::super::allocation_adapter::events_dir(&marspot::paths::state_root()));
     for at in [now() - 9000, now()] {
         alloc.observe(&super::super::allocation_inputs::snapshot(&result, &HashMap::new(), &marks, at));
@@ -294,8 +295,8 @@ fn the_executor_reads_a_pane_whose_agents_were_refused_fable_as_out_only_when_ju
     let mut result = agent_refused_fable(sid);
     result.new_meta.insert(sid, pane_on_p1(&home, "u-84"));
     (result.usage, result.choices) = quota_inputs(&result.new_meta);
-    let snap = |marks: &HashMap<u64, i64>| super::super::allocation_inputs::snapshot(&result, &HashMap::new(), marks, now());
-    let out = |marks: &HashMap<u64, i64>| snap(marks).panes.iter().find(|p| p.sid == sid).map(|p| p.out);
-    assert_eq!(out(&HashMap::from([(sid, now())])), Some(true), "marked as needing Fable");
-    assert_eq!(out(&HashMap::new()), Some(false), "an Opus pane with room on P1");
+    let snap = |marks: &IdMap<u64, i64>| super::super::allocation_inputs::snapshot(&result, &HashMap::new(), marks, now());
+    let out = |marks: &IdMap<u64, i64>| snap(marks).panes.iter().find(|p| p.sid == sid).map(|p| p.out);
+    assert_eq!(out(&IdMap::from_iter([(sid, now())])), Some(true), "marked as needing Fable");
+    assert_eq!(out(&IdMap::default()), Some(false), "an Opus pane with room on P1");
 }

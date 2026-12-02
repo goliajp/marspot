@@ -21,7 +21,8 @@ mod seen;
 pub(crate) mod state;
 pub(crate) mod trust;
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use marspot_term::kept_panes::Kept;
@@ -80,7 +81,7 @@ pub struct KeptPlugin {
     rows: Vec<Kept>,
     read_at: Option<Instant>,
     /// The kept panes still open, as the keeper's thread last looked.
-    open: HashSet<u64>,
+    open: IdSet<u64>,
     /// The pane.keep change count last acted on.
     changes: u64,
     /// The observer's count of walks that found the panes changed, as
@@ -88,19 +89,19 @@ pub struct KeptPlugin {
     /// is a reason to look again before any deadline.
     walks: u64,
     /// Panes the keeper opened in this process.
-    opened_here: HashSet<u64>,
+    opened_here: IdSet<u64>,
     /// Panes the keeper is done starting an agent in, in this process:
     /// started, or found started by the cold restore.  Once each.
-    started: HashSet<u64>,
+    started: IdSet<u64>,
     /// Panes it said it leaves alone, so that is said once.
-    left: HashSet<u64>,
+    left: IdSet<u64>,
     /// Shells typed into, kept across shell processes.
     touched: Touched,
     tries: HashMap<Ident, Tries>,
     /// When each kept pane was first seen gone.
     gone: HashMap<Ident, Instant>,
     /// When each kept pane was first seen with no session process.
-    dead: HashMap<u64, Instant>,
+    dead: IdMap<u64, Instant>,
     pace: Pace,
     /// The pane whose start line is being made on the keeper's thread.
     building: Option<u64>,
@@ -116,16 +117,16 @@ impl Default for KeptPlugin {
             opener: io::real_opener(),
             rows: Vec::new(),
             read_at: None,
-            open: HashSet::new(),
+            open: IdSet::default(),
             changes: crate::pane_control::ops_keep::changes(),
             walks: crate::observe::changes(),
-            opened_here: HashSet::new(),
-            started: HashSet::new(),
-            left: HashSet::new(),
+            opened_here: IdSet::default(),
+            started: IdSet::default(),
+            left: IdSet::default(),
             touched: Touched::default(),
             tries: HashMap::new(),
             gone: HashMap::new(),
-            dead: HashMap::new(),
+            dead: IdMap::default(),
             pace: Pace::default(),
             building: None,
             capped_said: false,

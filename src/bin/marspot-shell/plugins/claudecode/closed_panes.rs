@@ -5,7 +5,7 @@
 //! and a fact about a pane dropped then is lost for good.  A pane is
 //! taken as closed once no scan has seen it for `CLOSED_AFTER_S`.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 pub(super) const CLOSED_AFTER_S: i64 = 600;
 
@@ -13,7 +13,7 @@ pub(super) const CLOSED_AFTER_S: i64 = 600;
 /// those panes: a pane seen again, or no longer kept, is forgotten.
 #[derive(Debug, Default)]
 pub(super) struct Missing {
-    since: HashMap<u64, i64>,
+    since: IdMap<u64, i64>,
 }
 
 impl Missing {

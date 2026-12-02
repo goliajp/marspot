@@ -21,7 +21,7 @@
 //! that live here, the session registry is readable here, and nothing
 //! has to cross a wire.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use marspot_agent::state::{Activity, Change, Generic, Observation, PaneMachine, PaneStatus};
@@ -96,11 +96,11 @@ const MAX_PERSISTED_AGE: Duration = Duration::from_secs(7 * 24 * 3600);
 /// to disk.  Labels rather than the enum: this file outlives the build
 /// that wrote it, and a label that no longer exists simply fails to
 /// match, which is the correct outcome.
-type ClockFile = HashMap<u64, (String, SystemTime)>;
+type ClockFile = IdMap<u64, (String, SystemTime)>;
 
 /// `sid → bytelog size when the clocks were last written`.  Restored
 /// alongside them; see [`PaneStateTracker::pty_quiet`].
-type ByteFile = HashMap<u64, u64>;
+type ByteFile = IdMap<u64, u64>;
 
 /// One machine per live session, plus the sweep clock.
 ///
@@ -109,14 +109,14 @@ type ByteFile = HashMap<u64, u64>;
 /// next tick rather than accumulating for the life of the shell
 /// (bounded growth).
 pub struct PaneStateTracker {
-    machines: HashMap<u64, PaneMachine>,
+    machines: IdMap<u64, PaneMachine>,
     /// `sid → (bytelog size, when it last changed)`.  The pane's own
     /// output, which is the bluntest "is anything happening" signal
     /// there is.
-    pty_bytes: HashMap<u64, (u64, Instant)>,
+    pty_bytes: IdMap<u64, (u64, Instant)>,
     /// Sessions whose bytelog could not be stat'ed for a reason other
     /// than its absence, so the failure is logged once per spell.
-    stat_failing: std::collections::HashSet<u64>,
+    stat_failing: IdSet<u64>,
     /// Clocks an earlier process left behind, consumed as each pane's
     /// state is re-confirmed.  Entries are removed once used or once
     /// contradicted, so a stale one cannot be applied twice.
@@ -129,7 +129,7 @@ pub struct PaneStateTracker {
     restorable_bytes: ByteFile,
     /// What each plugin last reported per session.  Absent key = no
     /// plugin has spoken for that pane.
-    reported: HashMap<u64, Activity>,
+    reported: IdMap<u64, Activity>,
     /// True once any plugin has reported anything at all.  Before
     /// that, a pane with no report is `Unknown` rather than `Absent` —
     /// claiming "there is no claude here" while the scanner is still
@@ -149,12 +149,12 @@ pub struct PaneStateTracker {
 impl PaneStateTracker {
     pub fn new() -> Self {
         Self {
-            machines: HashMap::new(),
-            pty_bytes: HashMap::new(),
-            stat_failing: std::collections::HashSet::new(),
-            restorable: HashMap::new(),
-            restorable_bytes: HashMap::new(),
-            reported: HashMap::new(),
+            machines: IdMap::default(),
+            pty_bytes: IdMap::default(),
+            stat_failing: IdSet::default(),
+            restorable: IdMap::default(),
+            restorable_bytes: IdMap::default(),
+            reported: IdMap::default(),
             any_report_seen: false,
             last_sweep: None,
             dirty: false,
@@ -321,7 +321,7 @@ impl PaneStateTracker {
 
     /// Current composed status + how long it has held, for every live
     /// session — what `PluginHost::pane_status` serves.
-    pub fn snapshot(&self, now: Instant) -> HashMap<u64, (PaneStatus, Duration, bool)> {
+    pub fn snapshot(&self, now: Instant) -> IdMap<u64, (PaneStatus, Duration, bool)> {
         self.machines
             .iter()
             .map(|(sid, m)| (*sid, (m.status().clone(), m.age(now), m.quiescent())))

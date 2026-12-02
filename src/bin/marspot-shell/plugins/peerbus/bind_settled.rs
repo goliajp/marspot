@@ -1,6 +1,7 @@
 //! The title a Codex process has run under for hours, as a source of
 //! its thread when nothing shows the process wrote that title itself.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 
@@ -23,7 +24,7 @@ use super::bind::{Pane, TITLE_SETTLED_MS, Unbound};
 pub(super) fn settled_titles(
     panes: &[Pane],
     threads: &HashMap<PathBuf, Vec<(String, String)>>,
-    current: &HashMap<u64, String>,
+    current: &IdMap<u64, String>,
     out: &mut BTreeMap<u64, Result<String, Unbound>>,
     taken: &mut Vec<(PathBuf, String)>,
 ) {

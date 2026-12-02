@@ -23,7 +23,7 @@
 //! one 180 days.  The grant came no later than the sighting, so the end
 //! is the latest it can be.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -137,14 +137,14 @@ pub(super) struct LotLog {
     scan: Option<JoinHandle<credit_scan::Scanned>>,
     progress: ScanProgress,
     /// Accounts scanned for, or found unscannable, by this process.
-    scanned: HashSet<u8>,
+    scanned: IdSet<u8>,
 }
 
 impl LotLog {
     pub(super) fn new(path: PathBuf, homes: PathBuf) -> LotLog {
         let lines = fs::read_to_string(&path).unwrap_or_default().lines().filter_map(parse).take(LINES_KEPT).collect();
         let progress = ScanProgress::load(path.with_file_name("credit_scan.tsv"));
-        LotLog { path, homes, lines, scan: None, progress, scanned: HashSet::new() }
+        LotLog { path, homes, lines, scan: None, progress, scanned: IdSet::default() }
     }
 
     pub(super) fn lot(&self, profile: u8) -> Option<Lot> {

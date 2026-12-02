@@ -7,7 +7,8 @@
 //! prices the next switch for the context the pane has
 //! (`sched::switch_cost::weeks`).
 
-use std::collections::{HashMap, VecDeque};
+use marspot_term::id_hash::IdMap;
+use std::collections::VecDeque;
 
 use marspot_agent::sched::switch_cost::{self, AFTER, BASE, Fit, Sample, Turn, sample};
 
@@ -30,7 +31,7 @@ struct Watch {
 
 #[derive(Debug, Default)]
 pub(in crate::plugins::claudecode) struct SwitchCosts {
-    panes: HashMap<u64, Watch>,
+    panes: IdMap<u64, Watch>,
     pub(in crate::plugins::claudecode) fit: Fit,
 }
 

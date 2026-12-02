@@ -124,7 +124,7 @@ fn container_directory_stays_until_a_start_could_remove_the_container() {
     std::fs::write(dir.join("rm-says"), "No such container: x").unwrap();
     cleanup::sweep_now(&root, Some(&d), |sid| sid == 42);
     assert!(!root.join("41").exists() && root.join("42").is_dir());
-    assert_eq!(pending::all(&root), [42].into());
+    assert_eq!(pending::all(&root), [42].into_iter().collect());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -1,5 +1,6 @@
 //! The plugin as the host drives it: init, tick, badge clicks and menus, stop.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 impl Default for ClaudecodePlugin {
@@ -73,10 +74,10 @@ impl Plugin for ClaudecodePlugin {
             statusline_state: None,
             seen: HashMap::new(),
             model_cutoff: HashMap::new(),
-            banner_tried: HashMap::new(),
+            banner_tried: IdMap::default(),
             last_refusal: HashMap::new(),
             last_model: HashMap::new(),
-            last_model_by_pane: HashMap::new(),
+            last_model_by_pane: IdMap::default(),
         };
         let handle = std::thread::Builder::new()
             .name("claudecode-scan".into())

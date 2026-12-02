@@ -9,7 +9,8 @@
 //! per pane in the table, `QUEUE_CAP` in a queue, the oldest dropped,
 //! and an answer no plugin took within `ANSWER_TTL` is dropped.
 
-use std::collections::{HashMap, VecDeque};
+use marspot_term::id_hash::IdMap;
+use std::collections::VecDeque;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -31,13 +32,13 @@ const ANSWER_TTL: Duration = Duration::from_secs(60);
 
 type Queue<T> = Mutex<VecDeque<(Instant, u64, T)>>;
 
-static PENDING: Mutex<Option<HashMap<u64, CountdownDecl>>> = Mutex::new(None);
+static PENDING: Mutex<Option<IdMap<u64, CountdownDecl>>> = Mutex::new(None);
 static CANCELS: Queue<CancelBy> = Mutex::new(VecDeque::new());
 static SHOWN: Queue<u64> = Mutex::new(VecDeque::new());
 
 /// Say what pane `sid` shows; replaces what was said and not yet taken.
 pub fn declare(sid: u64, decl: CountdownDecl) {
-    PENDING.lock().unwrap().get_or_insert_with(HashMap::new).insert(sid, decl);
+    PENDING.lock().unwrap().get_or_insert_with(Default::default).insert(sid, decl);
 }
 
 /// Everything declared since the last call, emptied.

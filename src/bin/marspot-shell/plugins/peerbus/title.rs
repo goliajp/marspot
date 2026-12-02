@@ -1,7 +1,7 @@
 //! What a pane's window title says about the Codex in it, and what is
 //! kept of it over a restart of marspot.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
 
 use marspot_proc::{self as pidtree, ProcId};
@@ -12,7 +12,7 @@ use super::records::private_dir;
 use super::worker::Worker;
 
 /// Each pane's title since its process was first seen.
-pub(super) type Titles = HashMap<u64, TitleWatch<ProcId>>;
+pub(super) type Titles = IdMap<u64, TitleWatch<ProcId>>;
 
 impl Worker {
     /// Follow the wanted panes' titles.  A process the observer has not
@@ -194,7 +194,7 @@ mod tests {
         let t = |s: &str| Some(s.to_string());
         let before = TitleWatch::seen(Some(TitleWatch::seen(None, me, &t(T1))), me, &t(T2));
         assert!(before.moved);
-        let titles = HashMap::from([(437, before), (5, TitleWatch::seen(None, other, &None))]);
+        let titles = IdMap::from_iter([(437, before), (5, TitleWatch::seen(None, other, &None))]);
         let dir = std::env::temp_dir().join(format!("marspot-titles-{}-{}", std::process::id(), marspot_peer::rand::hex(6)));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("titles.tsv");

@@ -6,7 +6,8 @@
 //! strip's rows, the title's `+N` and the helper panel are all read
 //! from it, so none of them can list a child the others do not.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use marspot_term::id_hash::{IdMap, IdSet};
+use std::collections::VecDeque;
 
 use marspot_term::session_registry;
 
@@ -19,10 +20,10 @@ const ENDED_CAP: usize = 64;
 
 #[derive(Default)]
 pub(crate) struct Family {
-    pub(crate) parents: HashMap<u64, u64>,
+    pub(crate) parents: IdMap<u64, u64>,
     /// What each pane's directory is called, as the registry said when
     /// it was counted: a row the shell said nothing of yet is named so.
-    pub(crate) names: HashMap<u64, String>,
+    pub(crate) names: IdMap<u64, String>,
     /// The strip rows the user cleared.
     pub(crate) dismissed: Dismissed,
     /// Panes that ended here, the last at the back: a helper's row stays
@@ -33,7 +34,7 @@ pub(crate) struct Family {
     /// What the panel about to open is of.
     pub(crate) opening: u64,
     /// Shadow panes the panel failed to move to a window, until tried again.
-    pub(crate) unmoved: HashSet<u64>,
+    pub(crate) unmoved: IdSet<u64>,
     /// The panes in no window as last written for the next boot.
     recorded: Option<Vec<u64>>,
     /// Bumped on every change of a parent or a count.

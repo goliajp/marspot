@@ -1,6 +1,7 @@
 //! Helpers refused by their account move by the allocation's rule for
 //! helpers, and each move is reported for the helpers' record.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 use super::super::with_helpers::{drain_account_changes, AccountChanged, HelperRoles};
 
@@ -151,10 +152,10 @@ fn helpers_a_scan_reads_the_end_of_a_turn_claude_recorded() {
         statusline_state: None,
         seen: HashMap::new(),
         model_cutoff: HashMap::new(),
-        banner_tried: HashMap::new(),
+        banner_tried: IdMap::default(),
         last_refusal: HashMap::new(),
         last_model: HashMap::new(),
-        last_model_by_pane: HashMap::new(),
+        last_model_by_pane: IdMap::default(),
     };
     let mut transcript = format!(
         "{{\"type\":\"user\",\"message\":{{\"role\":\"user\",\"content\":\"go\"}},\"timestamp\":\"2026-11-23T15:14:52.000Z\",\"sessionId\":\"{uuid}\"}}\n\

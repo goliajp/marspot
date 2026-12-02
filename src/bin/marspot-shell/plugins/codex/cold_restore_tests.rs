@@ -1,6 +1,6 @@
 //! Putting codex back in panes whose session process started afresh.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -77,7 +77,7 @@ fn a_new_shell_gets_its_codex_thread_back_under_the_home_it_ran_on() {
     let dir = TempDir::new("codex-cold-same");
     let host = host(&dir);
     let mut plugin = plugin_with(vec![row(483)]);
-    let none = HashSet::new();
+    let none = IdSet::default();
     plugin.cold_restore(&host, &obs(&[483]), &[], &none, new_shell);
     let sent = host.sent.lock().unwrap().clone();
     assert_eq!(sent.len(), 1);
@@ -105,7 +105,7 @@ fn restores_are_staggered_and_skip_panes_with_codex_or_a_thread_open_elsewhere()
     let dir = TempDir::new("codex-cold-stagger");
     let host = host(&dir);
     let mut plugin = plugin_with((1..=4).map(row).collect());
-    let with_codex: HashSet<u64> = [3].into();
+    let with_codex: IdSet<u64> = [3].into_iter().collect();
     // pane 9 runs pane 2's thread now
     let bound = [Bound { sid: 9, thread: thread(2), home: "/Users/x/.codex-profile-2".into(), cwd: None, model: None }];
     let o = obs(&[1, 2, 3, 4, 9]);
@@ -129,7 +129,7 @@ fn a_thread_is_resumed_once_and_a_pane_not_back_yet_waits() {
     let mut plugin = plugin_with(vec![row(1), twin, row(5)]);
     let mut o = obs(&[1, 3, 5]);
     o.sessions[2].live = false;
-    let none = HashSet::new();
+    let none = IdSet::default();
     for _ in 0..3 {
         plugin.cold_restore(&host, &o, &[], &none, new_shell);
         plugin.cold.pace.set_last_start(None);
@@ -144,7 +144,7 @@ fn a_pane_typed_into_since_its_shell_started_is_left_alone() {
     let dir = TempDir::new("codex-cold-typed");
     let host = host(&dir);
     let mut plugin = plugin_with(vec![row(5)]);
-    let none = HashSet::new();
+    let none = IdSet::default();
     let typed = |_: u64| Some(PaneNow { shell: young_shell(), idle_shell: true, last_input: Some(SystemTime::now()) });
     plugin.cold_restore(&host, &obs(&[5]), &[], &none, typed);
     assert!(host.sent.lock().unwrap().is_empty());
@@ -164,7 +164,7 @@ fn a_bound_thread_is_written_and_read_back() {
     let host = host(&dir);
     let mut plugin = plugin_with(Vec::new());
     let bound = [Bound { sid: 7, thread: thread(7), home: "/Users/x/.codex-profile-3".into(), cwd: Some("/w".into()), model: Some("gpt-5.5".into()) }];
-    let with_codex: HashSet<u64> = [7].into();
+    let with_codex: IdSet<u64> = [7].into_iter().collect();
     plugin.note_threads(&host, &obs(&[7]), &bound, &with_codex);
     let saved = std::fs::read_to_string(dir.join("state").join("last_bound.tsv")).unwrap();
     assert!(saved.starts_with(&format!("7\t{}\t4242\t", thread(7))) && saved.contains("/Users/x/.codex-profile-3\t/w\tgpt-5.5"), "{saved}");
@@ -174,7 +174,7 @@ fn a_bound_thread_is_written_and_read_back() {
 
     // the app closed the pane: its row goes
     marspot_term::session_registry::mark_closed(7).unwrap();
-    plugin.note_threads(&host, &obs(&[7]), &[], &HashSet::new());
+    plugin.note_threads(&host, &obs(&[7]), &[], &IdSet::default());
     assert!(plugin.cold.rows.is_empty());
     assert_eq!(std::fs::read_to_string(dir.join("state").join("last_bound.tsv")).unwrap(), "");
 }
@@ -220,13 +220,13 @@ fn a_row_keeps_only_its_own_threads_model_and_a_resume_names_no_other() {
     let home_s = home.to_str().unwrap().to_string();
     let unknown = LastThread { home: home_s.clone(), model: None, ..row(2) };
     let mut plugin = plugin_with(vec![unknown]);
-    plugin.cold_restore(&host, &obs(&[2]), &[], &HashSet::new(), new_shell);
+    plugin.cold_restore(&host, &obs(&[2]), &[], &IdSet::default(), new_shell);
     let line = host.sent.lock().unwrap()[0].1.clone();
     assert!(line.contains(&format!("codex resume {}", thread(2))) && !line.contains(" -m "), "no model of its own, none named: {line}");
 
     let known = LastThread { home: home_s, model: None, ..row(1) };
     let mut plugin = plugin_with(vec![known]);
-    plugin.cold_restore(&host, &obs(&[1]), &[], &HashSet::new(), new_shell);
+    plugin.cold_restore(&host, &obs(&[1]), &[], &IdSet::default(), new_shell);
     let line = host.sent.lock().unwrap()[1].1.clone();
     assert!(line.contains(&format!("codex resume {} -m gpt-5.5", thread(1))), "its own rollout's model: {line}");
 }
@@ -242,7 +242,7 @@ fn a_pane_restored_by_another_agent_is_not_restored_again() {
     assert!(claude.claim(6));
     let o = obs(&[6]);
     assert!(!plugin.cold_pending(&o));
-    plugin.cold_restore(&host, &o, &[], &HashSet::new(), new_shell);
+    plugin.cold_restore(&host, &o, &[], &IdSet::default(), new_shell);
     assert!(host.sent.lock().unwrap().is_empty());
 }
 
@@ -269,7 +269,7 @@ fn a_refused_restore_drops_the_row() {
     let mut plugin = plugin_with(vec![row(4)]);
     let o = obs(&[4]);
     assert!(plugin.cold_pending(&o));
-    plugin.cold_restore(&host, &o, &[], &HashSet::new(), new_shell);
+    plugin.cold_restore(&host, &o, &[], &IdSet::default(), new_shell);
     assert!(plugin.cold.rows.is_empty());
     assert!(!plugin.cold_pending(&o));
     assert_eq!(std::fs::read_to_string(dir.join("state").join("last_bound.tsv")).unwrap(), "");

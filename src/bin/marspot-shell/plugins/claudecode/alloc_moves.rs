@@ -10,6 +10,7 @@
 //! Leaving an account that runs short is `leave_early`'s, live in every
 //! mode, and not taken from here.
 
+use marspot_term::id_hash::IdMap;
 use super::allocation_adapter::class_word;
 use super::alloc_gate::Answer;
 use super::allocation_events::Event;
@@ -44,7 +45,7 @@ impl ClaudecodePlugin {
         let view = match &result.alloc {
             Some(v) => v.clone(),
             None => {
-                let marks: HashMap<u64, i64> = self.fable_need.since_by_pane().collect();
+                let marks: IdMap<u64, i64> = self.fable_need.since_by_pane().collect();
                 View::of_defaults(&snapshot(result, &HashMap::new(), &marks, rooms::unix_now()))
             }
         };

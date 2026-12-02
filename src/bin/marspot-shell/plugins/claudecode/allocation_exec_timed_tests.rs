@@ -2,6 +2,7 @@
 //! whatever runs in the pane, the one guard of a person typing, and a
 //! notice the inbox never took.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 /// An executor at C that told 441 at `NOW` it moves from P3 to P7.
@@ -16,8 +17,8 @@ fn told(name: &str) -> (PathBuf, Allocation, Exec, Vec<(&'static str, String)>) 
     (r, a, x, log)
 }
 
-fn typed(at: i64) -> HashMap<u64, Hold> {
-    HashMap::from([(441, Hold { typed_at: Some(at), ..hold(false, false) })])
+fn typed(at: i64) -> IdMap<u64, Hold> {
+    IdMap::from_iter([(441, Hold { typed_at: Some(at), ..hold(false, false) })])
 }
 
 #[test]
