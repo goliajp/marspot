@@ -38,14 +38,21 @@ fn renewed(host: &FakeHost) -> Vec<String> {
     host.logged.lock().unwrap().iter().filter(|(e, _)| e == "quota.five.renewed").map(|(_, l)| l.clone()).collect()
 }
 
-/// Waiting on P1 for its window: no move; P1 answering again tells it so.
-fn waiting(tag: &str) -> (TestHome, FakeHost, ClaudecodePlugin, ScanResult) {
-    marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Off, ..Default::default() });
+/// P1 shut by its five hours alone, the pane refused on it; settings for
+/// this test's thread only, so tests on other threads read their own.
+fn shut(tag: &str) -> (TestHome, FakeHost, ClaudecodePlugin, ScanResult) {
+    marspot::settings::set_for_thread(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Off, ..Default::default() });
     let home = quota_home(tag);
     feed(&home, tag, "rejected", 0.99, 0.4);
     let host = FakeHost::new(home.join("state"));
-    let mut plugin = stranded_plugin(on(&home, 1), SID);
-    let mut result = scan_of(SID, CcActivity::AwaitingUser);
+    let plugin = stranded_plugin(on(&home, 1), SID);
+    let result = scan_of(SID, CcActivity::AwaitingUser);
+    (home, host, plugin, result)
+}
+
+/// Waiting on P1 for its window: no move; P1 answering again tells it so.
+fn waiting(tag: &str) -> (TestHome, FakeHost, ClaudecodePlugin, ScanResult) {
+    let (home, host, mut plugin, mut result) = shut(tag);
     sweep_after_notice(&mut plugin, &host, &mut result);
     assert_eq!(plugin.stranded.get(&SID).and_then(|s| s.hold_said), Some(FIVE_WAITS));
     assert!(host.submitted.lock().unwrap().is_empty(), "it waits on P1");
@@ -77,4 +84,17 @@ fn a_wait_that_turns_into_a_move_says_nothing_of_the_window_on_the_new_account()
     sweep(&mut plugin, &host, &mut result);
     assert!(plugin.stranded.is_empty());
     assert!(renewed(&host).is_empty(), "P2 had no window to renew: {:?}", renewed(&host));
+}
+
+#[test]
+fn settings_set_for_this_thread_are_not_read_on_another() {
+    let off = marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Off, ..Default::default() };
+    let live = marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() };
+    marspot::settings::set_for_thread(off);
+    let other = std::thread::spawn(move || {
+        marspot::settings::set_for_thread(live);
+        marspot::settings::get().cc_rebalance
+    });
+    assert_eq!(other.join().unwrap(), marspot::settings::Rebalance::Live);
+    assert_eq!(marspot::settings::get().cc_rebalance, marspot::settings::Rebalance::Off);
 }

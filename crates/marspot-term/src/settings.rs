@@ -259,7 +259,25 @@ fn mtime() -> Option<SystemTime> {
 /// or per tick and **not** fine per byte.  A value read on a per-byte
 /// path gets a mirror like [`circled_wide`] instead.
 pub fn get() -> Arc<Settings> {
+    #[cfg(feature = "thread-settings")]
+    if let Some(s) = THREAD.with(|t| t.borrow().clone()) {
+        return s;
+    }
     Arc::clone(&cache().read().unwrap_or_else(|p| p.into_inner()).settings)
+}
+
+#[cfg(feature = "thread-settings")]
+thread_local! {
+    static THREAD: std::cell::RefCell<Option<Arc<Settings>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// What [`get`] returns on this thread alone, until the thread ends, for
+/// a test that must not change what tests on other threads read.  The
+/// per-byte mirrors are not touched: they stay process-wide.
+#[cfg(feature = "thread-settings")]
+#[doc(hidden)]
+pub fn set_for_thread(s: Settings) {
+    THREAD.with(|t| *t.borrow_mut() = Some(Arc::new(s)));
 }
 
 /// Per-byte mirror of `appearance.circled_wide`.

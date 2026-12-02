@@ -57,6 +57,9 @@ test-update-key = []
 # The counting allocator the zero-allocation tests install.  Test code
 # only: the GUI crate turns it on for its own tests as a dev-dependency.
 alloc-count = []
+# Settings a test installs for its own thread only.  Test code only, as
+# alloc-count: shipped builds read the process-wide settings alone.
+thread-settings = []
 
 [lints]
 workspace = true
