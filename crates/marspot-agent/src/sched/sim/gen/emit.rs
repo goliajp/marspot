@@ -28,13 +28,25 @@ pub struct Run<'a> {
 
 /// A pane to make: its number, birth, lifetime, whether it was open
 /// before the run started (its first rest is then partly over), and the
-/// stream its attendance is drawn from, apart from its load's.
+/// streams its attendance and its class are drawn from, apart from its
+/// load's: drawing the class from the load's stream would move every
+/// later draw of the pane.
 pub struct Spawn {
     pub sid: u64,
     pub born: i64,
     pub life: f64,
     pub initial: bool,
     pub attend: Stream,
+    pub class: Stream,
+}
+
+impl Spawn {
+    /// Pane `what` of `world`'s run for `seed`.
+    pub fn new((world, seed, what): (&str, u64, &str), sid: u64, born: i64, life: f64, initial: bool) -> Spawn {
+        let attend = Stream::new(world, seed, &format!("attend/{what}"));
+        let class = Stream::new(world, seed, &format!("class/{what}"));
+        Spawn { sid, born, life, initial, attend, class }
+    }
 }
 
 impl Run<'_> {
@@ -49,16 +61,20 @@ impl Run<'_> {
     pub fn pane(&mut self, g: &Group, s: &mut Stream, sp: &mut Spawn) {
         let death = (sp.born + sp.life as i64).min(self.end);
         let (fable, phi) = match (&g.usage, self.load.phi) {
-            (Usage::Points { .. }, Some(phi)) => (phi >= 0.5, phi),
+            (Usage::Points { .. }, Some(phi)) => (Some(phi >= 0.5), phi),
             (Usage::Points { phi, fable_panes, .. }, None) => {
-                let fable = s.uniform() < *fable_panes;
-                let k = usize::from(!fable);
+                // no pane's class known: every pane used nothing, so its φ is moot
+                let fable = fable_panes.map(|f| sp.class.uniform() < f);
+                let k = usize::from(fable != Some(true));
                 (fable, phi[k].draw(s).or_else(|| phi[1 - k].draw(s)).unwrap_or(0.0))
             }
-            (Usage::Tokens { .. }, _) => (false, 0.0),
+            (Usage::Tokens { .. }, _) => (Some(false), 0.0),
         };
-        let class = if fable { "fable" } else { "plain" };
-        self.push(self.line(sp.born, "pane", g, sp.sid).kv("proj", &g.proj).kv("class", class));
+        let line = self.line(sp.born, "pane", g, sp.sid).kv("proj", &g.proj);
+        self.push(match fable {
+            Some(f) => line.kv("class", if f { "fable" } else { "plain" }),
+            None => line,
+        });
         let turns = turns(g, s, sp.born, death, sp.initial);
         for (a, b) in &turns {
             self.push(self.line(*a, "turn", g, sp.sid).kv("state", "busy"));
@@ -77,7 +93,7 @@ impl Run<'_> {
         }
     }
 
-    fn usage(&mut self, g: &Group, s: &mut Stream, sid: u64, (fable, phi): (bool, f64), turns: &[(i64, i64)]) {
+    fn usage(&mut self, g: &Group, s: &mut Stream, sid: u64, (fable, phi): (Option<bool>, f64), turns: &[(i64, i64)]) {
         let mut cells: BTreeMap<i64, f64> = BTreeMap::new();
         for (a, b) in turns {
             let mut t = *a;
@@ -166,11 +182,12 @@ impl Run<'_> {
 }
 
 /// One busy hour's use: points by the pane's class (the other class's
-/// when that one has nothing), or a recorded hour of tokens.
-fn draw_hour(u: &Usage, s: &mut Stream, fable: bool) -> Option<[f64; 3]> {
+/// when that one has nothing, or the class is unknown), or a recorded
+/// hour of tokens.
+fn draw_hour(u: &Usage, s: &mut Stream, fable: Option<bool>) -> Option<[f64; 3]> {
     match u {
         Usage::Points { rate, .. } => {
-            let main = usize::from(!fable);
+            let main = usize::from(fable != Some(true));
             let r = if rate[main].is_empty() { &rate[1 - main] } else { &rate[main] };
             r.draw(s).map(|p| [p, 0.0, 0.0])
         }

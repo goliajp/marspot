@@ -1,9 +1,13 @@
-//! `sched-sim demand <trace> [--world W] [--seeds N]`: the demand a run
-//! is handed, from the trace itself and from worlds generated off its
-//! fit over the same span, both read through the trace reader as a run
+//! `sched-sim demand <trace> [--world W] [--seeds N] [--holdout-days D]`:
+//! the demand a run is handed, from the trace itself and from worlds
+//! generated off its fit, both read through the trace reader as a run
 //! reads them.  Per day: the fleet's points, its Fable and other-model
 //! points, and the other-model points of Fable panes; per hour: the
 //! fleet's points at the 10th, 50th and 90th percentiles.
+//!
+//! Without `--holdout-days` the fit and the check see the same span
+//! (in-sample, said in the output); with it the fit sees all but the
+//! trace's last `D` days and both sides are measured over those days.
 
 use std::path::Path;
 
@@ -85,20 +89,34 @@ pub fn table(real: &Measures, made: &[Measures]) -> (bool, String) {
     (pass, s)
 }
 
+/// The lines of `text` stamped before `cut`.
+fn before(text: &str, cut: i64) -> String {
+    text.lines().filter(|l| l.split('\t').next().and_then(|t| t.parse::<i64>().ok()).is_some_and(|t| t < cut)).flat_map(|l| [l, "\n"]).collect()
+}
+
 pub fn cmd(args: &[String]) -> Result<(bool, String), String> {
-    let path = args.first().ok_or("usage: sched-sim demand <trace> [--world W] [--seeds N]")?;
+    let path = args.first().ok_or("usage: sched-sim demand <trace> [--world W] [--seeds N] [--holdout-days D]")?;
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1));
     let seeds: u64 = flag("--seeds").map_or(Ok(10), |v| v.parse().map_err(|_| format!("not a number: {v}")))?;
+    let holdout: f64 = flag("--holdout-days").map_or(Ok(0.0), |v| v.parse().ok().filter(|d: &f64| *d > 0.0).ok_or(format!("not a number of days: {v}")))?;
     let name = flag("--world").map_or("base", String::as_str);
     let w = world::world(name).ok_or_else(|| format!("no world {name}"))?;
     let text = crate::genload::read_trace(Path::new(path)).map_err(|e| format!("{path}: {e}"))?;
-    let fit = sim::r#gen::fit(&text).ok_or_else(|| format!("{path}: no pane lines"))?;
-    let real = measures(&sim::trace::read(&text)?, fit.start, fit.end);
+    let all = sim::r#gen::fit(&text).ok_or_else(|| format!("{path}: no pane lines"))?;
+    let (start, end) = (all.start, all.end);
+    let (fit, from, sample) = if holdout > 0.0 {
+        let cut = end - (holdout * DAY_S as f64) as i64;
+        let fit = sim::r#gen::fit(&before(&text, cut)).ok_or_else(|| format!("{path}: no pane lines before the held-out {holdout} days"))?;
+        (fit, cut, format!("out-of-sample: fit before the last {holdout} days, checked on them"))
+    } else {
+        (all, start, "in-sample: fit and checked on the same span".to_string())
+    };
+    let real = measures(&sim::trace::read(&text)?, from, end);
     let mut made = Vec::new();
     for seed in 0..seeds {
-        let lines: String = sim::r#gen::generate_span(&fit, w, seed, fit.start, fit.end).into_iter().map(|l| l.1).collect();
-        made.push(measures(&sim::trace::read(&lines)?, fit.start, fit.end));
+        let lines: String = sim::r#gen::generate_span(&fit, w, seed, from, end).into_iter().map(|l| l.1).collect();
+        made.push(measures(&sim::trace::read(&lines)?, from, end));
     }
     let (pass, t) = table(&real, &made);
-    Ok((pass, format!("world={name} seeds={seeds} span_days={:.2}\n{t}", (fit.end - fit.start) as f64 / DAY_S as f64)))
+    Ok((pass, format!("world={name} seeds={seeds} span_days={:.2} {sample}\n{t}", (end - from) as f64 / DAY_S as f64)))
 }

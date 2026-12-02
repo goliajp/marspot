@@ -14,9 +14,11 @@ pub enum Usage {
     /// Points per busy hour by the pane's class (`[fable, other]`: the
     /// class its pane line names, else Fable when its Fable share φ is
     /// at least a half), φ per pane of each class, and the share of
-    /// panes that are Fable panes.  A Fable pane's φ is often well
-    /// under one: its helpers and subagents run on other models.
-    Points { rate: [Empirical; 2], phi: [Empirical; 2], fable_panes: f64 },
+    /// panes that are Fable panes, `None` when no pane's class is known
+    /// (none named one and none used anything).  A Fable pane's φ is
+    /// often well under one: its helpers and subagents run on other
+    /// models.
+    Points { rate: [Empirical; 2], phi: [Empirical; 2], fable_panes: Option<f64> },
     /// An agent metered in tokens: whole busy hours of `[in, cached, out]` tokens.
     Tokens { hours: Vec<[f64; 3]> },
 }
@@ -169,19 +171,24 @@ fn usage(points: bool, busy: &[(Option<bool>, Vec<[f64; 3]>)]) -> Usage {
         return Usage::Tokens { hours: busy.iter().flat_map(|b| b.1.iter().copied()).collect() };
     }
     let (mut rate, mut phi) = ([Vec::new(), Vec::new()], [Vec::new(), Vec::new()]);
+    let mut known = [0usize; 2];
     for (fable, hours) in busy {
         let (f, o) = hours.iter().fold((0.0, 0.0), |a, h| (a.0 + h[0], a.1 + h[1]));
         // a pane that used nothing still had its busy hours
         if f + o <= 0.0 {
             rate[usize::from(*fable != Some(true))].extend(hours.iter().map(|_| 0.0));
+            if let Some(x) = fable {
+                known[usize::from(!x)] += 1;
+            }
             continue;
         }
         let share = f / (f + o);
         let class = usize::from(!fable.unwrap_or(share >= 0.5));
+        known[class] += 1;
         phi[class].push(share);
         rate[class].extend(hours.iter().map(|h| h[0] + h[1]));
     }
-    let n = (phi[0].len() + phi[1].len()) as f64;
-    let fable_panes = if n > 0.0 { phi[0].len() as f64 / n } else { 0.0 };
+    let n = known[0] + known[1];
+    let fable_panes = (n > 0).then(|| known[0] as f64 / n as f64);
     Usage::Points { rate: rate.map(Empirical::new), phi: phi.map(Empirical::new), fable_panes }
 }

@@ -28,7 +28,8 @@ use super::{Bands, Spread};
 /// The longest any account's room is held, hours.
 pub const WEEK_H: f64 = 168.0;
 
-/// The other work and Fable work pane `p` draws an hour, weeks.
+/// The Fable work and other work pane `p` draws an hour, weeks: a
+/// Fable pane draws both, any other pane draws all its use from the week.
 fn draw(p: &Pane) -> [f64; 2] {
     let x = p.mean;
     if p.restricted { [x[0], x[1]] } else { [0.0, x[0] + x[1]] }
@@ -49,7 +50,8 @@ impl Week {
     }
 }
 
-/// The week's losses with pane `k` of `input` on `on[k]`.
+/// The week's losses with pane `k` of `input` on `on[k]`; `on` names
+/// an account for every pane.
 pub fn week(input: &Input, sp: &Spread, on: &[u8]) -> Week {
     let mut w = Week::default();
     let (mut fable_room, mut room, mut need) = (0.0, 0.0, [0.0; 2]);
@@ -58,7 +60,7 @@ pub fn week(input: &Input, sp: &Spread, on: &[u8]) -> Week {
         let hold = q.t.clamp(0.0, WEEK_H);
         let mut drawn = [0.0; 2];
         for (k, p) in input.panes.iter().enumerate() {
-            if on.get(k).copied().unwrap_or(p.on) == q.id {
+            if on[k] == q.id {
                 let d = draw(p);
                 drawn = [drawn[0] + d[0] * hold, drawn[1] + d[1] * hold];
             }

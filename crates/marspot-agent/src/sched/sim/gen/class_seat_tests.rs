@@ -1,5 +1,6 @@
 //! The generator keeps a pane's recorded class with its other-model use,
-//! and keeps the seats of panes open at a trace's end taken.
+//! keeps the seats of panes open at a trace's end taken, and with its
+//! births holds no more panes open than the trace did.
 
 use super::line::{Out, records};
 use super::*;
@@ -56,4 +57,42 @@ fn sim_a_seat_open_at_the_end_is_taken_again_for_the_whole_run() {
     assert!((last_week - want).abs() < 0.25 * want, "the last week's use {last_week:.1} against {want:.1}");
     let births = recs.iter().filter(|r| r.kind == "pane" && r.get("end").is_none()).count();
     assert!(births > 2, "the seats were taken again ({births} panes)");
+}
+
+/// Open panes of `text` averaged over [from, to), from its pane lines: a
+/// pane is open from its birth to its `end` line, or to `to`.
+fn mean_open(text: &str, from: i64, to: i64) -> f64 {
+    let recs = records(text);
+    let mut open = 0.0;
+    for r in recs.iter().filter(|r| r.kind == "pane" && r.get("end").is_none()) {
+        let end = recs.iter().find(|e| e.kind == "pane" && e.get("end").is_some() && e.get("sid") == r.get("sid")).map_or(to, |e| e.at);
+        open += (end.min(to) - r.at.max(from)).max(0) as f64;
+    }
+    open / (to - from) as f64
+}
+
+#[test]
+fn sim_seats_and_births_hold_no_more_panes_open_than_the_record() {
+    let hours = 72;
+    let mut l: Vec<(i64, String)> = trace(&["plain", "plain"], 0.0, hours).lines().map(|x| (x.split('\t').next().unwrap().parse().unwrap(), format!("{x}\n"))).collect();
+    // a pane born every six hours lives two: a third of a pane on average
+    for k in 0..hours / 6 {
+        let (born, sid) = (MON + H + k * 6 * H, 200 + k);
+        let base = |at: i64, kind: &str| Out::new(at, kind).kv("agent", "alpha").kv("sid", sid);
+        l.push(base(born, "pane").kv("acct", "P1").kv("class", "plain").kv("proj", "proj-00").done());
+        l.push(base(born + 60, "turn").kv("state", "busy").done());
+        l.push(base(born + 60, "use").kv("class", "other").kv("pts", 0.01).done());
+        l.push(base(born + 120, "turn").kv("state", "rest").done());
+        l.push(base(born + 2 * H, "pane").kv("end", 1).done());
+    }
+    marspot_sort::by_key(&mut l, |x| x.0);
+    let text: String = l.into_iter().map(|x| x.1).collect();
+    let record = mean_open(&text, MON, MON + hours * H);
+    assert!((record - 7.0 / 3.0).abs() < 0.1, "the record keeps {record:.2} panes open");
+    let fit = fit(&text).unwrap();
+    for seed in 1..=4 {
+        let made: String = generate(&fit, world("base").unwrap(), seed, 6).into_iter().map(|l| l.1).collect();
+        let open = mean_open(&made, MON + WEEK, MON + 6 * WEEK);
+        assert!(open <= 1.25 * record && open >= 0.75 * record, "seed {seed}: {open:.2} panes open against the record's {record:.2}");
+    }
 }

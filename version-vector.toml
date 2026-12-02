@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1299"  # no bundle lander at a quit: an install writes the bundle directly
+shell   = "0.7.1300"  # the sim generator draws a pane's class from a stream of its own and keeps an unknown class unknown
 core    = "0.12.928"  # only a release updater stage older than current/ is refused
 session = "0.11.541"  # only a release updater stage older than current/ is refused; utc build time
