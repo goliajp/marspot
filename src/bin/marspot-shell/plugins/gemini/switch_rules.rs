@@ -3,17 +3,19 @@
 //! and counted down when the table says so.
 //!
 //! What the person is doing is read on the tick that sees the panes: a
-//! gemini started by hand (`launches::Seen`) holds its pane until it
-//! finished a turn (its session file written and then quiet), a refusal
-//! newer than the start reached it, or another process took its place;
-//! a switch from the badge menu holds the pane over the new gemini it
-//! starts, until a refusal newer than the switch.  A pane whose
-//! `oauth_creds.json` appeared or changed account in the last two
-//! minutes (not a token refresh), or whose screen shows gemini's sign
-//! in, is not moved.
+//! gemini started by hand (`launches::Seen`) holds its pane until a
+//! turn ended after the start (gemini's `AfterAgent` hook, as the
+//! message process keeps it; a message never starts a gemini turn, so
+//! every turn there is the person's), a refusal newer than the start
+//! reached it, or another process took its place; a switch from the
+//! badge menu, or a hand-off to gemini from another agent's menu, holds
+//! the pane over the new gemini, until a refusal newer than the switch.
+//! A pane whose `oauth_creds.json` appeared or changed account in the
+//! last two minutes (not a token refresh), or whose screen shows
+//! gemini's sign in, is not moved; an account whose login the feed
+//! reads as lapsed or about to is the P4b column.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
 
 use marspot::shell_proto::BusyWhy;
 use marspot_agent::switch::rules::{Permit, Row};
@@ -22,11 +24,8 @@ use marspot_proc::ProcId;
 use super::pane::{config_dir, profile_dirs, profile_switch_op, PaneGemini};
 use super::{session_by_id, GeminiPlugin};
 use crate::plugins::claudecode::rooms::unix_now;
-use crate::plugins::switch_guard::login;
+use crate::plugins::switch_guard::{lapse, login};
 use crate::plugins::{LogLevel, PluginHost};
-
-/// A session file written this recently means a turn is under way.
-const TURN_QUIET: Duration = Duration::from_secs(20);
 
 /// A key this recent counts as the person at work (P3).
 const TYPED_S: i64 = 5;
@@ -37,19 +36,19 @@ pub(super) struct Saw<'a> {
     pub gemini: ProcId,
     pub profile: Option<u8>,
     pub root: &'a Path,
-    pub written: Option<SystemTime>,
+    pub session: Option<&'a str>,
     pub refused_at: Option<i64>,
 }
 
 impl GeminiPlugin {
     /// One gemini pane as the tick saw it, in shell session `s`.
     pub(super) fn rules_saw(&mut self, host: &dyn PluginHost, s: Option<&crate::observe::Session>, saw: Saw) {
-        let Saw { sid, gemini, profile, root, written, refused_at } = saw;
+        let Saw { sid, gemini, profile, root, session, refused_at } = saw;
         let account = crate::plugins::launches::account_of_profile(profile.unwrap_or(0));
         let locked = crate::plugins::pty_op::locks::held_since(sid).is_some();
         let source = self.launched.saw(sid, "gemini", gemini, &account, locked);
-        let busy = written.map(|w| w.elapsed().is_ok_and(|e| e < TURN_QUIET));
-        self.guard.saw(host, sid, gemini, profile, source, busy);
+        let done = self.guard.hook_done(sid, session, true);
+        self.guard.saw(host, sid, gemini, profile, source, done);
         if let Some(at) = refused_at {
             self.guard.refused(host, sid, at);
         }
@@ -89,12 +88,17 @@ impl GeminiPlugin {
 
     /// The table's leave for row C1 to move pane `sid` off `from`.
     pub(super) fn permit(&mut self, host: &dyn PluginHost, sid: u64, from: u8) -> Option<Permit> {
-        let typed = crate::plugins::cold_restore::hub_last_typed(sid).is_some_and(|t| unix_now() - t < TYPED_S);
-        let mut p = self.guard.person(sid, typed, None);
+        let now = unix_now();
+        let typed = crate::plugins::cold_restore::hub_last_typed(sid).is_some_and(|t| now - t < TYPED_S);
+        let feed = marspot::paths::state_root().join("usage/gemini-usage.json");
+        let name = if from == 0 { "Gemini".to_string() } else { format!("Gemini {from}") };
+        let lapsed = lapse::lapsed(&feed, marspot::cc_usage::login::LoginAgent::Gemini, &name, now);
+        let mut p = self.guard.person(sid, typed, lapsed);
         self.guard.judge(host, sid, Row::C1, Some(from), &mut p)
     }
 
     pub(super) fn rules_inbox(&mut self, host: &dyn PluginHost) {
+        self.guard.take_handed(host, crate::plugins::handoff::Agent::Gemini);
         let panes = &self.panes;
         self.guard.inbox(host, |sid| panes.contains_key(&sid), |sid| panes.get(&sid).map(|p| p.worker.pid));
     }

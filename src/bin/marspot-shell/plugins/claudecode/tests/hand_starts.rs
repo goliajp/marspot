@@ -175,3 +175,18 @@ fn a_start_is_filed_by_when_it_was_recorded() {
     assert!(!then.iter().any(|e| e.sid == 83), "not in the day it started");
     assert_eq!(plugin.picks.held(83).map(|(_, at)| at), Some(started), "the hold counts from the start");
 }
+
+/// A pane a person handed to claude from another agent's menu (M4) is a
+/// pick of the account handed to: the spent account does not move it.
+#[test]
+fn a_pane_handed_to_claude_by_hand_is_held_as_a_pick() {
+    use crate::plugins::handoff::{handed, Agent};
+    let (_home, host, mut plugin) = setup("hand-handed", 84);
+    handed::handed(handed::Handed { sid: 84, to: Agent::Claude, profile: 1, at: now() });
+    sweep_after_notice(&mut plugin, &host, &mut scan_of(84, CcActivity::AwaitingUser));
+    assert_eq!(said(&host, 84, "svc.switch.handed"), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(matches!(plugin.picks.held(84), Some((By::Pick, _))));
+    assert_eq!(said(&host, 84, "quota.moving.told"), 0, "{:?}", host.logged.lock().unwrap());
+    assert!(host.submitted.lock().unwrap().is_empty(), "not moved");
+    assert!(rule_said(&host, 84, "row=A1 col=P2 verdict=hold why=picked"), "{:?}", host.logged.lock().unwrap());
+}

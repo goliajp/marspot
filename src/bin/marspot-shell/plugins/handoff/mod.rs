@@ -6,6 +6,7 @@ mod codex;
 mod codex_stop;
 pub(crate) use codex_stop::running_turn;
 mod gemini;
+pub(crate) mod handed;
 mod kimi;
 pub(crate) mod launch_flags;
 pub(crate) mod launch_line;

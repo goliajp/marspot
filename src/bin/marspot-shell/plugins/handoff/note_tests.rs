@@ -28,6 +28,7 @@ fn leaving_codex(home: PathBuf) -> Leaving {
         session_id: None,
         cwd: Some("/w/a".into()),
         go_on: false,
+        asked: false,
     }
 }
 

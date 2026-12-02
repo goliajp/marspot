@@ -4,11 +4,15 @@
 //! when the table says so.
 //!
 //! What the person is doing is read on the tick that sees the panes: a
-//! kimi started by hand (`launches::Seen`) holds its pane until it
-//! finished a turn, a quota refusal newer than the start reached it,
-//! its account's week renewed or another process took its place; a
-//! switch from the badge menu holds the pane the same way, over the new
-//! kimi it starts.  A pane in `kimi login` is not moved, and an account
+//! kimi started by hand (`launches::Seen`) holds its pane until a turn
+//! the person started ended (kimi's `Stop` hook with nothing left to
+//! hand over, as the message process keeps it, of a turn that took up
+//! no message: the line marspot types to wake a pane for its mail
+//! starts a turn that takes the mail), a quota refusal newer than the
+//! start reached it, its account's week renewed or another process
+//! took its place; a switch from the badge menu, or a hand-off to kimi
+//! from another agent's menu, holds the pane the same way, over the new
+//! kimi.  A pane in `kimi login` is not moved, and an account
 //! the feed reads as signed out or about to be is the P4b column.
 
 use marspot_agent::switch::rules::{Permit, Row};
@@ -36,7 +40,8 @@ impl KimiPlugin {
         let account = crate::plugins::launches::account_of_profile(pane.profile.unwrap_or(0));
         let locked = crate::plugins::pty_op::locks::held_since(sid).is_some();
         let source = self.launched.saw(sid, "kimi", pane.proc, &account, locked);
-        self.guard.saw(host, sid, pane.proc, pane.profile, source, busy(pane));
+        let done = self.guard.hook_done(sid, pane.session.as_deref(), false);
+        self.guard.saw(host, sid, pane.proc, pane.profile, source, done);
         if let Some(f) = pane.facts.as_ref().and_then(|f| f.failure.as_ref()).filter(|f| quota::is_quota(f)) {
             self.guard.refused(host, sid, f.at);
         }
@@ -69,6 +74,7 @@ impl KimiPlugin {
     }
 
     pub(super) fn rules_inbox(&mut self, host: &dyn PluginHost) {
+        self.guard.take_handed(host, crate::plugins::handoff::Agent::Kimi);
         let panes = &self.panes;
         self.guard.inbox(host, |sid| panes.contains_key(&sid), |sid| panes.get(&sid).map(|p| p.proc.pid));
     }

@@ -50,7 +50,7 @@ pub(super) struct Read<'a> {
     pub grants: &'a [(u8, Option<Vec<Grant>>)],
 }
 
-fn named(n: u8) -> String {
+pub(super) fn named(n: u8) -> String {
     if n == 0 { "Codex".into() } else { format!("Codex {n}") }
 }
 

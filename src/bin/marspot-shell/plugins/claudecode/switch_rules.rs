@@ -66,6 +66,13 @@ impl ClaudecodePlugin {
     /// before this scan's moves are judged; and the end of the hold of
     /// each one whose pane now runs another process.
     pub(super) fn note_hand_starts(&mut self, host: &dyn PluginHost, result: &ScanResult) {
+        // a pane a person handed to claude from another agent's menu
+        // stays where they put it, as a pick
+        for h in crate::plugins::handoff::handed::take(crate::plugins::handoff::Agent::Claude) {
+            let line = format!("sid={} agent=claude account=P{} at={}: handed here by hand, held as a pick", h.sid, h.profile, h.at);
+            host.log(LogLevel::Info, "svc.switch.handed", &line);
+            self.picked_by_hand(host, h.sid, h.at, Some(h.profile));
+        }
         let mut sids: Vec<u64> = result.new_meta.keys().copied().collect();
         marspot_sort::all(&mut sids);
         for sid in sids {

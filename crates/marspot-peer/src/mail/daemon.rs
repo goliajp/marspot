@@ -261,7 +261,7 @@ impl Daemon {
 
     /// A hook's report of its session's turn.
     fn turn(&mut self, r: super::turns::Report) -> io::Result<String> {
-        let Some(inputs) = self.turns.as_mut().map(|t| t.report(r)) else { return Ok(control::err("no turns are kept here")) };
+        let Some(inputs) = self.turns.as_mut().map(|t| t.report(r, now_ms())) else { return Ok(control::err("no turns are kept here")) };
         let mut ids = Vec::new();
         for input in inputs {
             let started = if let Input::TurnStarted { ids, .. } = &input { ids.clone() } else { Vec::new() };

@@ -5,13 +5,17 @@
 //!
 //! What the person is doing is read here, on the tick that sees the
 //! panes: a codex started by hand (`launches::Seen`) holds its pane
-//! until it finished a turn, a refusal newer than the start reached it,
-//! its week renewed or another process took its place; a switch from
-//! the badge menu holds the pane the same way but over the switch's own
-//! new codex.  A pane in `codex login`, or whose home's `auth.json` was
-//! written in the last two minutes, or whose screen shows codex's sign
-//! in, is not moved.  The switch's own ten-minute cool-down still holds
-//! a pane as before, as one of the B rows' inputs.
+//! until a turn the person started ended (the daemon's `turn/completed`
+//! of a turn that took up no message marspot queued or steered), a
+//! refusal newer than the start reached it, its week renewed or another
+//! process took its place; a switch from the badge menu, or a hand-off
+//! to codex from another agent's menu, holds the pane the same way but
+//! over the new codex.  A pane in `codex login`, or whose home's
+//! `auth.json` was written in the last two minutes, or whose screen
+//! shows codex's sign in, is not moved; an account whose login the feed
+//! reads as lapsed or about to is the P4b column.  The switch's own
+//! ten-minute cool-down still holds a pane as before, as one of the B
+//! rows' inputs.
 
 use std::path::Path;
 
@@ -20,7 +24,9 @@ use marspot_proc::ProcId;
 
 use super::switch::By;
 use super::CodexPlugin;
-use crate::plugins::switch_guard::login;
+use marspot::cc_usage::login::LoginAgent;
+
+use crate::plugins::switch_guard::{lapse, login};
 use crate::plugins::claudecode::rooms::unix_now;
 use crate::plugins::PluginHost;
 
@@ -65,7 +71,7 @@ impl CodexPlugin {
     pub(super) fn rules_saw(&mut self, host: &dyn PluginHost, s: &crate::observe::Session, (sid, id): (u64, ProcId), profile: Option<u8>, home: &Path, source: Option<String>) {
         let views = crate::plugins::peerbus::threads();
         let view = views.get(&sid).filter(|v| v.codex == id);
-        self.guard.saw(host, sid, id, profile, source, view.map(|v| v.turn_running));
+        self.guard.saw(host, sid, id, profile, source, view.and_then(|v| v.ends.own_done_at));
         if let Some((at, _)) = view.and_then(|v| v.ends.refused.clone()) {
             self.guard.refused(host, sid, at);
         }
@@ -76,22 +82,26 @@ impl CodexPlugin {
         self.guard.login(host, sid, profile, seen);
     }
 
-    /// What the person at pane `sid` is doing: at work while its turn
-    /// runs or a key came in the last five seconds.
-    pub(super) fn person(&self, sid: u64) -> PersonState {
+    /// What the person at pane `sid`, on account `from`, is doing: at
+    /// work while its turn runs or a key came in the last five seconds.
+    pub(super) fn person(&self, sid: u64, from: Option<u8>) -> PersonState {
+        let now = unix_now();
         let running = crate::plugins::peerbus::threads().get(&sid).is_some_and(|v| v.turn_running);
-        let typed = crate::plugins::cold_restore::hub_last_typed(sid).is_some_and(|t| unix_now() - t < TYPED_S);
-        self.guard.person(sid, running || typed, None)
+        let typed = crate::plugins::cold_restore::hub_last_typed(sid).is_some_and(|t| now - t < TYPED_S);
+        let feed = marspot::cc_usage::own_codex_feed_path();
+        let lapsed = from.and_then(|n| lapse::lapsed(&feed, LoginAgent::Codex, &super::account::named(n), now));
+        self.guard.person(sid, running || typed, lapsed)
     }
 
     /// The table's leave for `row` to move pane `sid` off `from`.
     pub(super) fn permit(&mut self, host: &dyn PluginHost, sid: u64, row: Row, from: u8) -> Option<Permit> {
-        let mut p = self.person(sid);
+        let mut p = self.person(sid, Some(from));
         self.guard.judge(host, sid, row, Some(from), &mut p)
     }
 
     /// Before a tick judges anything: the core's answers about counts.
     pub(super) fn rules_inbox(&mut self, host: &dyn PluginHost) {
+        self.guard.take_handed(host, crate::plugins::handoff::Agent::Codex);
         let panes = &self.panes;
         self.guard.inbox(host, |sid| panes.contains_key(&sid), |sid| panes.get(&sid).map(|p| p.codex.pid));
     }

@@ -47,7 +47,7 @@ pub(super) struct Keeper {
 }
 
 /// `<state>/peerbus/mail`: its record, control socket and pid file.
-pub(super) fn dir() -> PathBuf {
+pub(crate) fn dir() -> PathBuf {
     marspot_term::paths::state_root().join("peerbus").join("mail")
 }
 

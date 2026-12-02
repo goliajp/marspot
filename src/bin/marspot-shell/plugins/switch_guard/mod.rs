@@ -14,7 +14,10 @@
 mod count;
 pub(crate) mod creds;
 pub(crate) mod holds;
+mod inputs;
+pub(crate) mod lapse;
 pub(crate) mod login;
+pub(crate) mod turn_ends;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]
@@ -50,6 +53,8 @@ pub(crate) struct Guard {
     events: Option<EventLog>,
     /// What a pane shows; a test gives its own.
     pub(crate) screen: fn(u64) -> Option<String>,
+    /// gemini's and kimi's turn ends, as their hooks reported them.
+    pub(crate) turns: turn_ends::HookTurns,
 }
 
 impl Guard {
@@ -64,6 +69,7 @@ impl Guard {
             protected: None,
             events: None,
             screen: |sid| marspot::pane_read::screen(sid, 0).ok(),
+            turns: turn_ends::HookTurns::default(),
         }
     }
 
@@ -87,10 +93,11 @@ impl Guard {
         }
     }
 
-    /// Pane `sid` runs agent `id` on `profile`, busy or not when known;
-    /// `source` says how a person started it, when one did (`Seen`).
-    pub(crate) fn saw(&mut self, host: &dyn PluginHost, sid: u64, id: ProcId, profile: Option<u8>, source: Option<String>, busy: Option<bool>) {
-        if let Some(end) = self.holds.saw(sid, id, busy) {
+    /// Pane `sid` runs agent `id` on `profile`; the last turn there that
+    /// the person started ended at `done`, when known; `source` says how
+    /// a person started it, when one did (`Seen`).
+    pub(crate) fn saw(&mut self, host: &dyn PluginHost, sid: u64, id: ProcId, profile: Option<u8>, source: Option<String>, done: Option<i64>) {
+        if let Some(end) = self.holds.saw(sid, id, done) {
             self.lift(host, sid, end);
         }
         let Some(source) = source else { return };

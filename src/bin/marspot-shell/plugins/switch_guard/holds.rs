@@ -1,9 +1,10 @@
 //! The panes of one agent a person placed, from its badge or menu, or
 //! started the agent in themselves: the switch rules' P2 and P1.
 //!
-//! A start by hand holds until that process is gone, it finished a
-//! turn (it went busy and came back), a refusal newer than the start
-//! reached it, or the week of its account renewed.  A pick holds over
+//! A start by hand holds until that process is gone, a turn the person
+//! started ended after it (the agent's own word of the turn's end), a
+//! refusal newer than the start reached it, or the week of its account
+//! renewed.  A pick holds over
 //! the new process the switch itself starts, until a refusal newer
 //! than the pick or the week renewing.  Bounded by the panes: a pane
 //! gone is forgotten.
@@ -37,8 +38,6 @@ struct Hold {
     profile: Option<u8>,
     /// When the account's week ends, as first read after the hold.
     renews: Option<i64>,
-    /// The agent started by hand was seen at work since.
-    busy_seen: bool,
 }
 
 /// Why a hold ended.
@@ -69,7 +68,7 @@ pub(crate) struct Holds {
 
 impl Holds {
     pub(crate) fn note(&mut self, sid: u64, at: i64, by: By, profile: Option<u8>) {
-        let h = Hold { at, by, profile, renews: None, busy_seen: false };
+        let h = Hold { at, by, profile, renews: None };
         self.dirty |= self.by_pane.insert(sid, h) != Some(h);
     }
 
@@ -83,22 +82,15 @@ impl Holds {
         Some(h.by)
     }
 
-    /// Pane `sid` runs `id`, busy or not when known: whether a start by
-    /// hand there has ended.
-    pub(crate) fn saw(&mut self, sid: u64, id: ProcId, busy: Option<bool>) -> Option<End> {
-        let h = self.by_pane.get_mut(&sid)?;
+    /// Pane `sid` runs `id`, whose last turn the person started ended
+    /// at `done`, when known: whether a start by hand there has ended.
+    pub(crate) fn saw(&self, sid: u64, id: ProcId, done: Option<i64>) -> Option<End> {
+        let h = self.by_pane.get(&sid)?;
         let By::Hand(started) = h.by else { return None };
         if started != id {
             return Some(End::Exited);
         }
-        match busy {
-            Some(true) if !h.busy_seen => {
-                h.busy_seen = true;
-                None
-            }
-            Some(false) if h.busy_seen => Some(End::TurnDone),
-            _ => None,
-        }
+        done.filter(|d| *d > h.at).map(|_| End::TurnDone)
     }
 
     /// A refusal at `at` reached pane `sid`: whether it ends the hold.
@@ -169,7 +161,7 @@ impl Holds {
                         By::Hand(ProcId { pid: id.next()?.parse().ok()?, start_us: id.next()?.parse().ok()? })
                     }
                 };
-                Some((sid, Hold { at, by, profile, renews, busy_seen: false }))
+                Some((sid, Hold { at, by, profile, renews }))
             })
             .collect();
         Holds { by_pane, dirty: false }

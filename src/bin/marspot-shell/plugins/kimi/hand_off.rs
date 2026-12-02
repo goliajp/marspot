@@ -21,7 +21,7 @@ impl KimiPlugin {
     /// another with an empty handoff would not be what the row said.
     /// `leave`: the person's ask, or the switch rules' leave for a move
     /// nobody asked for.  Whether the hand-off was put in the pane's queue.
-    pub(super) fn hand_off(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneKimi, (to, n): (handoff::Agent, u8), _leave: Leave) -> bool {
+    pub(super) fn hand_off(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneKimi, (to, n): (handoff::Agent, u8), leave: Leave) -> bool {
         let Some(session) = pane.session.clone() else {
             host.log(LogLevel::Warn, "handoff.no_session", &format!("pane {sid}: kimi has no session yet"));
             return false;
@@ -40,6 +40,7 @@ impl KimiPlugin {
             // told it was nearly out, it kept working and may have
             // stopped only for the switch, by hand or not
             go_on: self.balance.told(sid, pane.profile.unwrap_or(0)),
+            asked: matches!(leave, Leave::Asked),
         };
         host.log(LogLevel::Info, "handoff.start", &format!("pane {sid} kimi → {} P{n}: {leaving:?}", to.key()));
         // a model named by environment variables exists in this process only

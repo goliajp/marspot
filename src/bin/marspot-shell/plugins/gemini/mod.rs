@@ -233,7 +233,7 @@ impl Plugin for GeminiPlugin {
         };
         let profile = match pick {
             handoff::Pick::HandOff(to, n) => {
-                self.hand_off(host, shelld_session_id, &pane, to, n);
+                self.hand_off(host, shelld_session_id, &pane, (to, n), true);
                 return;
             }
             handoff::Pick::Profile(n) => n,
@@ -323,6 +323,7 @@ impl Plugin for GeminiPlugin {
                 None => (None, None),
             };
             publish_badge(host, &mut self.last_badge, s.sid, &badge_text(profile, shown.as_deref()));
+            let session = facts.as_ref().map(|f| f.session.clone());
             self.panes.insert(
                 s.sid,
                 PaneGemini {
@@ -336,7 +337,7 @@ impl Plugin for GeminiPlugin {
                     model: carried,
                 },
             );
-            let saw = switch_rules::Saw { sid: s.sid, gemini: s.gemini, profile, root: &s.root, written: self.sessions.written(s.gemini), refused_at };
+            let saw = switch_rules::Saw { sid: s.sid, gemini: s.gemini, profile, root: &s.root, session: session.as_deref(), refused_at };
             self.rules_saw(host, obs.session(s.sid), saw);
         }
         peer::publish(peers);

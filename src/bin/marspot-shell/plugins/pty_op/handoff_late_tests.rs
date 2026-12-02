@@ -1,10 +1,12 @@
 //! The cross-agent switch run end to end on the fake pane: a first
 //! frame that is still drawing at its deadline fails the switch before
 //! the ledger is committed, so the turns not yet handed over are
-//! handed over again by the next switch.
+//! handed over again by the next switch.  A switch the person asked for
+//! leaves the pane to the new agent's plugin as placed by hand only once
+//! the new agent is up.
 
 use super::*;
-use crate::plugins::handoff::{switch_op, Agent, Leaving};
+use crate::plugins::handoff::{handed, switch_op, Agent, Leaving};
 use marspot_term::test_env::{EnvGuard, TempDir};
 
 const SID: u64 = 1;
@@ -50,6 +52,7 @@ fn switch_to_claude(late: bool) -> (Option<OpOutcome>, bool, Vec<String>) {
         session_id: None,
         cwd: None,
         go_on: false,
+        asked: true,
     };
     let op = switch_op(SID, leaving, Agent::Claude, 2, root.join("claude-home")).expect("switch op");
     let (state, fake, host) = setup();
@@ -66,6 +69,7 @@ fn a_late_first_frame_fails_the_switch_and_leaves_the_ledger_uncommitted() {
     let (outcome, committed, logs) = switch_to_claude(true);
     assert!(matches!(outcome, Some(OpOutcome::TimedOut { label: "first_frame", .. })), "{outcome:?} {logs:?}");
     assert!(!committed, "a switch that did not hand over its turns does not mark them handed over");
+    assert!(handed::take(Agent::Claude).iter().all(|h| h.sid != SID), "the new claude never came up");
 }
 
 /// The same switch with a first frame that stops drawing commits it,
@@ -75,4 +79,6 @@ fn a_first_frame_that_stops_drawing_commits_the_ledger() {
     let (outcome, committed, logs) = switch_to_claude(false);
     assert_eq!(outcome, Some(OpOutcome::Done), "{logs:?}");
     assert!(committed, "{logs:?}");
+    let to_claude: Vec<(u64, u8)> = handed::take(Agent::Claude).iter().map(|h| (h.sid, h.profile)).collect();
+    assert_eq!(to_claude, [(SID, 2)], "held as a pick of claude P2");
 }
