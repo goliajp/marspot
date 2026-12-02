@@ -5,7 +5,7 @@ use marspot_chan::{Receiver, Sender};
 
 use super::allocation_adapter::{Allocation, events_dir};
 use super::allocation_forecast::Forecasting;
-use super::allocation_inputs::{MarksFile, snapshot};
+use super::allocation_inputs::{LogoutsFile, MarksFile, seen_logged_out, snapshot};
 use super::allocation_level1::ClassPlan;
 use super::allocation_level2::PanePlan;
 use super::allocation_more::Hold;
@@ -25,6 +25,7 @@ pub(super) fn worker_main(
     let mut class_plan = ClassPlan::default();
     let mut pane_plan = PanePlan::new(&state);
     let mut marks = MarksFile::new(state.join("plugins").join("claudecode"));
+    let mut logouts = LogoutsFile::new(state.join("plugins").join("claudecode"));
     while let Ok(focus) = req_rx.recv() {
         // Deliberately outside `scan_once`: this one reaches out of
         // marspot and edits Claude Code's settings, and `scan_once`
@@ -38,7 +39,8 @@ pub(super) fn worker_main(
         let settings = marspot::settings::get();
         let setting_live = settings.cc_rebalance == marspot::settings::Rebalance::Live;
         allocation.set_live(setting_live, now);
-        let snap = snapshot(&result, &ctx.seen, marks.read(now), now);
+        let mut snap = snapshot(&result, &ctx.seen, marks.read(now), now);
+        seen_logged_out(&mut snap.accounts, logouts.read());
         let mut lines = allocation.observe(&snap);
         allocation.attended(now, &mut lines);
         let held = holds(&result, focus);

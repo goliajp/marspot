@@ -129,6 +129,15 @@ pub(super) fn logged_in_window(x: AccountIn, status: &str) -> AccountIn {
     if status == "auth_error" { AccountIn { five: None, ..x } } else { x }
 }
 
+/// The same for the logouts panes met (`logged_out`, profile to when),
+/// each one standing while it is newer than the account's reading, as
+/// the refused-pane sweep reads them (`quota::room::mark_logged_out`).
+pub(super) fn seen_logged_out(accounts: &mut [AccountIn], logged_out: &IdMap<u8, i64>) {
+    for a in accounts.iter_mut().filter(|a| logged_out.get(&a.profile).is_some_and(|at| *at > a.measured_at)) {
+        a.five = None;
+    }
+}
+
 /// The planner's view of account `a`: none without a week reading; a
 /// Fable cap listed with no reading leaves the account no target for
 /// Fable.
@@ -235,6 +244,32 @@ impl MarksFile {
             self.marks = Marks::decode(&text, now).since_by_pane().collect();
         }
         &self.marks
+    }
+}
+
+/// The logouts the main thread's refused-pane sweep has met, read again
+/// from the file it keeps them in when that changes.
+#[derive(Debug)]
+pub(super) struct LogoutsFile {
+    path: PathBuf,
+    mtime: Option<SystemTime>,
+    logged_out: IdMap<u8, i64>,
+}
+
+impl LogoutsFile {
+    pub(super) fn new(state_dir: PathBuf) -> Self {
+        LogoutsFile { path: state_dir.join(super::seen::FILE), mtime: None, logged_out: IdMap::default() }
+    }
+
+    /// Each profile a pane met logged out, and when.
+    pub(super) fn read(&mut self) -> &IdMap<u8, i64> {
+        let mtime = std::fs::metadata(&self.path).and_then(|m| m.modified()).ok();
+        if mtime != self.mtime {
+            self.mtime = mtime;
+            let text = std::fs::read_to_string(&self.path).unwrap_or_default();
+            self.logged_out = super::seen::Seen::decode(&text).logged_out;
+        }
+        &self.logged_out
     }
 }
 

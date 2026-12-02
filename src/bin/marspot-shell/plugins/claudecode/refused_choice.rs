@@ -79,8 +79,11 @@ impl ClaudecodePlugin {
     }
 
     /// Whether pane `r` waits on its account for that account's five-hour
-    /// window to renew.
+    /// window to renew.  A helper never does: it only moves.
     fn five_waits(&self, rooms: &[(u8, quota::Room)], view: &View, r: &Refused) -> bool {
+        if r.helper {
+            return false;
+        }
         let now = crate::plugins::claudecode::rooms::unix_now();
         let from = r.meta.profile_num;
         let email = |p: u8| r.result.profiles.iter().find(|(n, _)| *n == p).and_then(|(_, e)| e.clone());

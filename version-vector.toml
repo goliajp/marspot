@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1290"  # a remote device's launch counts only under the device key it was made with
-core    = "0.12.925"  # an L3 that never answered says whether it had exited
-session = "0.11.539"  # a new session directory syncs its name into sessions/ before the id is used
+shell   = "0.7.1293"  # a refused helper never waits for its five-hour window: it moves
+core    = "0.12.926"  # settings take a per-thread override in test builds only
+session = "0.11.540"  # settings take a per-thread override in test builds only

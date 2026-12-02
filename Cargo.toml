@@ -189,8 +189,9 @@ png = "0.18"
 
 [dev-dependencies]
 # The same engine, with the counting allocator the zero-allocation tests
-# of the shell and the core install.  Not in any shipped build.
-marspot-term = { path = "crates/marspot-term", features = ["alloc-count"] }
+# of the shell and the core install, and settings a test installs for its
+# own thread.  Not in any shipped build.
+marspot-term = { path = "crates/marspot-term", features = ["alloc-count", "thread-settings"] }
 # The same reader, with the stand-ins for curl and the keychain the
 # shell's tests arm.  Not in any shipped build.
 marspot-usage-claude = { path = "crates/marspot-usage-claude", features = ["seams"] }
