@@ -145,7 +145,7 @@ pub fn run(a: &Args) -> Result<String, String> {
     s.push_str(&row("sum", &o.sum));
     let days = o.weeks.len().max(1) as f64 * 7.0;
     s.push_str(&format!("switches_per_day={:.2} refusals_per_week={:.2} stranded_fable_pts_per_day={:.2}\n", f64::from(o.sum.switches) / days, f64::from(o.sum.refusals) * 7.0 / days, 100.0 * o.sum.stranded / days));
-    s.push_str(&format!("digest={:016x} lines={} passes={} searches={} events={} wall_s={secs:.3} policy_s={:.3}\n", o.digest, o.log.len(), o.passes, o.searches, o.events, o.policy_s));
+    s.push_str(&format!("digest={:016x} lines={} passes={} searches={} events={} wall_s={secs:.3} policy_s={:.3}\n", o.digest, o.log.iter().filter(|l| l.1 != "sim.renew").count(), o.passes, o.searches, o.events, o.policy_s));
     let weeks = script.end as f64 / 604_800.0;
     s.push_str(&format!("per_week_s={:.4} engine_per_week_s={:.4}\n", secs / weeks, (secs - o.policy_s) / weeks));
     // use from outside this machine is estimated, not run: a world has none

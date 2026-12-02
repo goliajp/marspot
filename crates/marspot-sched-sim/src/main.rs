@@ -60,7 +60,7 @@ const CAP_MB: u64 = 200;
 fn usage() -> ! {
     eprintln!("usage: sched-sim fit|gen|gen-check <trace> ...");
     eprintln!("usage: sched-sim calibrate <trace> [--to <unix>] [--events <alloc_events>] [--log <shell log>] [--beside <alloc_events> [--lines]]");
-    eprintln!("usage: sched-sim demand <trace> [--world W] [--seeds N]");
+    eprintln!("usage: sched-sim demand <trace> [--world W] [--seeds N] [--holdout-days D]");
     eprintln!("usage: sched-sim strand-day > <file>");
     eprintln!("usage: sched-sim rules <events> [--from <unix>] [--to <unix>]");
     eprintln!("usage: sched-sim run --policy today|planner|value|v5 (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense] [--moves] [--measured] [--calib] [--accounts]");
