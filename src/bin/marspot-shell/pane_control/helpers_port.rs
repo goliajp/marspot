@@ -185,7 +185,7 @@ impl Port<'_, '_> {
         let build = |req_id| Ok(encode_pane_retire(&PaneRetire { req_id, sid, mode: RetireMode::Delete, shadow_only }));
         let out = ops_pane::ask_done(self.conn, sid, MsgType::PaneRetire, build, ops_pane::Again::Gone);
         if out.is_ok() {
-            self.conn.hub.recent.lock().unwrap_or_else(|p| p.into_inner()).closed(sid, Instant::now());
+            self.conn.pane_closed(sid);
         }
         audit(self.conn, self.ctx, "pane.close", sid, None, false, out.as_ref().map_or_else(|r| r.code.as_str(), |_| "closed"));
         out

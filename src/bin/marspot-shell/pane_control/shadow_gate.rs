@@ -10,7 +10,9 @@
 //! the gate is kept here for a while and laid over any view taken
 //! before it.  A new pane the core did not answer for is kept too,
 //! under a session id no session can have, so the counts stay on the
-//! safe side until it expires.
+//! safe side until it expires.  A pane closed is kept too, outside
+//! the gate (a close cannot raise a count), and laid over every view,
+//! so it stops counting the moment the core answers.
 //!
 //! One window is left open: a move answered `unknown` after 5 s is
 //! kept, but a core stuck longer than that can still carry the move
@@ -55,6 +57,9 @@ struct State {
     busy: bool,
     changes: VecDeque<Change>,
     unanswered: u64,
+    /// Panes the core closed, and when.  Full, the oldest is dropped:
+    /// a pane forgotten here only counts until a newer view.
+    closed: VecDeque<(Instant, u64)>,
 }
 
 #[derive(Default)]
@@ -95,6 +100,16 @@ impl Gate {
         g.busy = true;
         Ok(Held { gate: self })
     }
+
+    /// The core closed pane `sid`: no view counts it from now on.
+    pub(super) fn closed(&self, sid: u64) {
+        let now = Instant::now();
+        let mut g = self.lock();
+        while g.closed.front().is_some_and(|c| now.saturating_duration_since(c.0) > KEEP_FOR) || g.closed.len() >= KEEP_CAP {
+            g.closed.pop_front();
+        }
+        g.closed.push_back((now, sid));
+    }
 }
 
 impl Held<'_> {
@@ -104,8 +119,16 @@ impl Held<'_> {
     /// tick, and the view's registry read may then have missed it.
     pub(super) fn tree(&self, obs: &Observation) -> Tree {
         let mut panes: IdMap<u64, (u64, bool)> = obs.sessions.iter().map(|s| (s.entry.id, (s.entry.shadow_of, s.live))).collect();
-        for c in self.gate.lock().changes.iter().filter(|c| c.at >= obs.at) {
+        let g = self.gate.lock();
+        for c in g.changes.iter().filter(|c| c.at >= obs.at) {
             panes.insert(c.sid, (c.parent, true));
+        }
+        // a closed session never comes back, so a view taken after the
+        // close that still lists it (the session not yet gone) is wrong too
+        for (_, sid) in &g.closed {
+            if let Some(p) = panes.get_mut(sid) {
+                p.1 = false;
+            }
         }
         Tree { panes }
     }
@@ -159,101 +182,5 @@ impl Tree {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shadow_gate_waits_are_bounded() {
-        let gate = Gate::default();
-        let held = gate.enter(GATE_WITHIN).unwrap();
-        let t = Instant::now();
-        let r = std::thread::scope(|s| s.spawn(|| gate.enter(Duration::from_millis(50)).map(|_| ())).join().unwrap());
-        assert_eq!(r.unwrap_err().code, ErrorCode::LimitRate);
-        assert!(t.elapsed() < Duration::from_secs(2));
-        drop(held);
-        gate.enter(Duration::ZERO).unwrap();
-    }
-
-    fn view(at: Instant, sessions: &[(u64, u64)]) -> Observation {
-        let entries = sessions
-            .iter()
-            .map(|&(id, shadow_of)| {
-                let e = marspot_term::session_registry::SessionEntry {
-                    id,
-                    pid: 0,
-                    socket: "/nonexistent".into(),
-                    cols: 80,
-                    rows: 24,
-                    title: String::new(),
-                    cwd: "/w".into(),
-                    proto_version: 0,
-                    created_at_unix: 0,
-                    shm_name: String::new(),
-                    shell_child_pid: 0,
-                    build: String::new(),
-                    stamps_regions: false,
-                    shadow_of,
-                };
-                (e, true)
-            })
-            .collect();
-        Observation::from_parts(at, marspot_proc::ProcTable::from_rows(Vec::new()), entries, |_| None)
-    }
-
-    #[test]
-    fn shadow_gate_change_older_than_the_view_is_ignored() {
-        let gate = Gate::default();
-        let held = gate.enter(GATE_WITHIN).unwrap();
-        let before = Instant::now();
-        held.record(2, 1);
-        std::thread::sleep(Duration::from_millis(5));
-        // the newer view shows pane 2 back in a window: it wins
-        let newer = held.tree(&view(Instant::now(), &[(1, 0), (2, 0)]));
-        assert_eq!(newer.parent_of(2), 0);
-        let older = held.tree(&view(before, &[(1, 0), (2, 0)]));
-        assert_eq!(older.parent_of(2), 1);
-    }
-
-    #[test]
-    fn shadow_gate_change_on_the_same_tick_as_the_view_counts() {
-        let gate = Gate::default();
-        let held = gate.enter(GATE_WITHIN).unwrap();
-        held.record(2, 1);
-        let at = gate.lock().changes.back().unwrap().at;
-        assert_eq!(held.tree(&view(at, &[(1, 0), (2, 0)])).parent_of(2), 1);
-    }
-
-    #[test]
-    fn shadow_gate_full_of_live_changes_refuses_and_keeps_the_oldest() {
-        let gate = Gate::default();
-        for sid in 0..KEEP_CAP as u64 {
-            gate.enter(GATE_WITHIN).unwrap().record(100 + sid, 1);
-        }
-        let r = gate.enter(GATE_WITHIN).map(|_| ()).unwrap_err();
-        assert_eq!(r.code, ErrorCode::LimitRate);
-        assert!(r.retry_after_ms.is_some_and(|ms| ms > 25_000 && ms <= 30_000), "{r:?}");
-        // the refusal left the gate free, and nothing was dropped
-        assert!(!gate.lock().busy);
-        assert_eq!(gate.lock().changes.front().map(|c| c.sid), Some(100));
-        // once the oldest has expired there is room again
-        gate.lock().changes.front_mut().unwrap().at = Instant::now().checked_sub(KEEP_FOR + Duration::from_secs(1)).unwrap();
-        let held = gate.enter(Duration::ZERO).unwrap();
-        assert_eq!(held.tree(&view(Instant::now().checked_sub(KEEP_FOR).unwrap(), &[])).parent_of(100), 0);
-        assert_eq!(held.tree(&view(Instant::now().checked_sub(KEEP_FOR).unwrap(), &[])).parent_of(101), 1);
-    }
-
-    #[test]
-    fn shadow_gate_unanswered_open_counts_until_expired() {
-        let gate = Gate::default();
-        let held = gate.enter(GATE_WITHIN).unwrap();
-        let obs = view(Instant::now(), &[(1, 0)]);
-        std::thread::sleep(Duration::from_millis(5));
-        held.record_unanswered(1);
-        held.record_unanswered(1);
-        let tree = held.tree(&obs);
-        assert_eq!(tree.live(), 3);
-        let shadows = tree.shadows();
-        assert_eq!(shadows.len(), 2);
-        assert!(shadows.iter().all(|s| *s >= UNANSWERED_SIDS && tree.parent_of(*s) == 1), "{shadows:?}");
-    }
-}
+#[path = "shadow_gate_tests.rs"]
+mod tests;

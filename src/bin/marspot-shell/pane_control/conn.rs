@@ -160,6 +160,13 @@ impl<'h> Conn<'h> {
     pub fn cast(&self, sid: u64, msg: MsgType, payload: Vec<u8>) {
         self.hub.queue(MainCmd::Send { sid, msg, payload, guard_ops: false, reply: None });
     }
+
+    /// The core closed pane `sid`: a list right after leaves it out,
+    /// and the count limits stop counting it now.
+    pub(super) fn pane_closed(&self, sid: u64) {
+        self.hub.recent.lock().unwrap_or_else(|p| p.into_inner()).closed(sid, Instant::now());
+        self.hub.shadow_gate.closed(sid);
+    }
 }
 
 fn reply_id(r: &Reply) -> Option<u32> {

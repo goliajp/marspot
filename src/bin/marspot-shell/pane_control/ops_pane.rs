@@ -267,7 +267,7 @@ fn close_as(conn: &mut Conn, ctx: &Ctx, sid: u64, shadow_only: bool) -> Result<V
     let mode = if hidden_child && mine { RetireMode::Delete } else { RetireMode::Recycle };
     let out = ask_done(conn, sid, MsgType::PaneRetire, |req_id| Ok(encode_pane_retire(&PaneRetire { req_id, sid, mode, shadow_only })), Again::Gone);
     if out.is_ok() {
-        conn.hub.recent.lock().unwrap_or_else(|p| p.into_inner()).closed(sid, Instant::now());
+        conn.pane_closed(sid);
     }
     audit(conn, ctx, "pane.close", sid, None, false, out.as_ref().map_or_else(|r| r.code.as_str(), |_| "closed"));
     out.map(|_| obj([("id", (sid as i64).into()), ("recycled", (mode == RetireMode::Recycle).into())]))
