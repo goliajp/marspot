@@ -4,8 +4,14 @@
 //! message of every device it joins; `devices` devices keep sending
 //! messages of 64 bytes to 16 KiB and check each echo, and every device
 //! ends its call after a few hundred messages and opens a new one, so
-//! sessions come and go all the time.  Prints a progress line every 30
-//! seconds and exits non-zero on the first wrong echo.
+//! sessions come and go all the time.  Next to that load, `edges` keeps
+//! taking the relay's other paths: refusals, waits that end without a
+//! join, the size cap's cut and a device that does not read.  Prints a
+//! progress line every 30 seconds and exits non-zero on the first wrong
+//! echo or answer.
+
+#[path = "soak/edges.rs"]
+mod edges;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -77,6 +83,15 @@ fn main() {
     let link = Arc::new(StudioLink::connect(ws, &key, Duration::from_secs(240)).unwrap_or_else(|e| fail(e)));
     let route = rp::hex(&link.route());
     std::thread::spawn(move || studio(link));
+    let lazy_key = Ed25519KeyPair::generate().unwrap_or_else(|e| fail(format!("{e:?}")));
+    let lazy = StudioLink::connect(ws, &lazy_key, Duration::from_secs(240)).unwrap_or_else(|e| fail(e));
+    let lazy_route = rp::hex(&lazy.route());
+    std::thread::spawn(move || edges::lazy_studio(lazy));
+    let seen = Arc::new(edges::Seen::default());
+    let edge_worker = {
+        let (wt, tls, echo, seen) = (wt.clone(), tls.clone(), route.clone(), Arc::clone(&seen));
+        std::thread::spawn(move || edges::run(&edges::Edges { wt: &wt, tls: &tls, echo: &echo, lazy: &lazy_route, seen: &seen }, until))
+    };
     let sent = Arc::new(AtomicU64::new(0));
     let started = Instant::now();
     let workers: Vec<_> = (0..devices)
@@ -87,10 +102,11 @@ fn main() {
         .collect();
     while Instant::now() < until {
         std::thread::sleep(Duration::from_secs(30).min(until.saturating_duration_since(Instant::now())));
-        println!("soak t={}s echoed_bytes={}", started.elapsed().as_secs(), sent.load(Ordering::Relaxed));
+        println!("soak t={}s echoed_bytes={} {}", started.elapsed().as_secs(), sent.load(Ordering::Relaxed), seen.line());
     }
     for w in workers {
         let _ = w.join();
     }
-    println!("soak done echoed_bytes={}", sent.load(Ordering::Relaxed));
+    let _ = edge_worker.join();
+    println!("soak done echoed_bytes={} {}", sent.load(Ordering::Relaxed), seen.line());
 }
