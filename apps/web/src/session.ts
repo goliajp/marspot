@@ -62,11 +62,17 @@ export class Session {
     for (const p of parts) this.link.send(p);
   }
 
-  // the studio's messages until the connection ends
+  // the studio's messages until the connection ends; a record the core
+  // refuses ends the stream it came on, so the connection is closed too
   async run(on: (m: Incoming) => void): Promise<never> {
-    for (;;) {
-      const m = this.core.recv(await this.link.next());
-      if (m !== null) on(m as Incoming);
+    try {
+      for (;;) {
+        const m = this.core.recv(await this.link.next());
+        if (m !== null) on(m as Incoming);
+      }
+    } catch (e) {
+      this.link.close();
+      throw e;
     }
   }
 

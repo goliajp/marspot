@@ -47,7 +47,7 @@ main[hidden] { display: none; }
 #convo { flex: 1; display: flex; flex-direction: column; min-width: 0; padding: 0 1rem; }
 #convo-title { font-size: 1rem; margin: 0.75rem 0 0.25rem; }
 #notice:empty { display: none; }
-#earlier { align-self: center; margin: 0.25rem; }
+#earlier, #latest { align-self: center; margin: 0.25rem; }
 #msgs { flex: 1; overflow-y: auto; list-style: none; margin: 0; padding: 0 0 1rem; }
 .msg { padding: 0.4rem 0; border-bottom: 1px solid var(--line); }
 .msg .who { font-size: 0.8em; color: var(--muted); }

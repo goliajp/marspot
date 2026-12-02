@@ -32,28 +32,57 @@ function status(text: string, state: string): void {
   document.body.dataset.state = state;
 }
 
+function shown(paired: boolean): void {
+  el("pair").hidden = paired;
+  el("main").hidden = !paired;
+}
+
 class App {
   private session: Session | null = null;
   private panes = new Panes();
   private convo: Conversation | null = null;
+  // the wasm core holds one handshake at a time: attempts run one after another
+  private attempts: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly core: Core,
     private readonly dev: Device,
   ) {}
 
-  async connect(p: Pairing): Promise<void> {
+  connect(p: Pairing): Promise<void> {
+    const next = this.attempts.then(() => this.open(p));
+    this.attempts = next.catch(() => {});
+    return next;
+  }
+
+  private async open(p: Pairing): Promise<void> {
+    this.drop();
     status("Connecting…", "connecting");
     const s = await Session.connect(this.core, p, this.dev);
     this.session = s;
     status(`Connected · this device ${hex(this.dev.id).slice(0, 8)}`, "connected");
-    el("pair").hidden = true;
-    el("main").hidden = false;
+    shown(true);
     s.followPanes();
     s.run((m) => this.take(m)).catch((e: Error) => {
-      this.session = null;
-      status(`Disconnected: ${e.message}`, "disconnected");
+      if (this.session !== s) return;
+      this.drop();
+      shown(false);
+      status(`Disconnected: ${e.message}. Connect again to continue.`, "disconnected");
     });
+  }
+
+  // forget the connection and everything shown from it
+  private drop(): void {
+    this.session?.close();
+    this.session = null;
+    this.panes = new Panes();
+    this.convo = null;
+    el("tree").replaceChildren();
+    el("msgs").replaceChildren();
+    el("notice").textContent = "";
+    el("convo-title").textContent = "Pick an agent pane";
+    el("earlier").hidden = true;
+    el("latest").hidden = true;
   }
 
   private take(m: Incoming): void {
@@ -85,11 +114,13 @@ class App {
   private drawConvo(): void {
     const c = this.convo;
     if (!c) return;
-    renderConvo(el<HTMLOListElement>("msgs"), el<HTMLButtonElement>("earlier"), c, {
+    renderConvo(el<HTMLOListElement>("msgs"), el<HTMLButtonElement>("earlier"), el<HTMLButtonElement>("latest"), c, {
       earlier: () => {
         const first = c.oldest();
         if (first !== null) this.session?.readBefore(c.session, first);
       },
+      // following again starts over from a snapshot of the newest
+      latest: () => this.session?.follow(c.session),
       expand: (seq) => this.session?.expand(c.session, seq),
     });
   }
@@ -105,12 +136,17 @@ async function boot(): Promise<void> {
   el("device-line").textContent = deviceLine(dev);
   const input = el<HTMLInputElement>("pairing");
   input.value = localStorage.getItem(PAIRING_KEY) ?? "";
+  const button = el<HTMLButtonElement>("connect");
   el("pair-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
     const p = parsePairing(input.value);
     if (!p) return status("That is not a pairing string", "unpaired");
     localStorage.setItem(PAIRING_KEY, input.value.trim());
-    app.connect(p).catch((e: Error) => status(`Could not connect: ${e.message}`, "disconnected"));
+    button.disabled = true;
+    app
+      .connect(p)
+      .catch((e: Error) => status(`Could not connect: ${e.message}`, "disconnected"))
+      .finally(() => (button.disabled = false));
   });
   status("Not connected", "unpaired");
 }

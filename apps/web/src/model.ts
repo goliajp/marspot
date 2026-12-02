@@ -63,22 +63,33 @@ function bySeq(a: Message, b: Message): number {
   return d < 0n ? -1 : d > 0n ? 1 : 0;
 }
 
+// the held messages are a window of at most KEEP: reading live it keeps the
+// newest and drops the oldest; paging back it keeps the oldest and drops the
+// newest, and new messages wait until the reader jumps back to the latest
 export class Conversation {
   msgs: Message[] = [];
+  // messages before the window exist
   older = false;
+  // messages after the window exist; deltas are not held until a new snapshot
+  newer = false;
   cursor: Cursor | null = null;
 
   constructor(readonly session: string) {}
 
-  private merge(incoming: Message[]): void {
+  private merge(incoming: Message[], back: boolean): void {
     const at = new Map(this.msgs.map((m, i) => [m.seq, i]));
+    const last = this.msgs[this.msgs.length - 1];
     for (const m of incoming) {
       const i = at.get(m.seq);
-      if (i === undefined) this.msgs.push(m);
-      else this.msgs[i] = m;
+      if (i !== undefined) this.msgs[i] = m;
+      else if (!this.newer || !last || bySeq(m, last) < 0) this.msgs.push(m);
     }
     this.msgs.sort(bySeq);
-    if (this.msgs.length > KEEP) {
+    if (this.msgs.length <= KEEP) return;
+    if (back) {
+      this.msgs.length = KEEP;
+      this.newer = true;
+    } else {
       this.msgs.splice(0, this.msgs.length - KEEP);
       this.older = true;
     }
@@ -88,15 +99,14 @@ export class Conversation {
     if (m.kind === "snapshot") {
       this.msgs = [];
       this.older = m.older ?? false;
-      this.merge(m.msgs);
-    } else if (m.kind === "delta") {
-      this.merge(m.msgs);
-    } else if (m.expanded) {
-      this.merge(m.msgs);
+      this.newer = false;
+      this.merge(m.msgs, false);
+    } else if (m.kind === "delta" || m.expanded) {
+      this.merge(m.msgs, false);
     } else {
       // a page of messages before the oldest held
       this.older = m.older ?? false;
-      this.merge(m.msgs);
+      this.merge(m.msgs, true);
     }
     if (m.cursor) this.cursor = m.cursor;
   }

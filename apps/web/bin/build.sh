@@ -6,6 +6,11 @@
 #
 # Needs bun, cargo with the wasm32-unknown-unknown target, and a clang
 # that can build for wasm32 (on macOS, Homebrew's llvm).
+#
+# The one dependency in package.json is TypeScript, as a devDependency:
+# self-building is unreasonable because it is a whole type checker and
+# compiler.  None of it reaches the page, which loads only tsc's output
+# and the wasm core.
 set -euo pipefail
 
 WEB="$(cd "$(dirname "$0")/.." && pwd)"

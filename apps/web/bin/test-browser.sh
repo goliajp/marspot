@@ -16,7 +16,9 @@
 #     and follows a state change;
 #   - the conversation on the page is the record's, in order, with the
 #     tool calls' final statuses, paged back past the first snapshot;
-#   - nothing the fold hides is on the page; no CSP violation; nothing thrown.
+#   - nothing the fold hides is on the page; no CSP violation; nothing thrown;
+#   - when the remote process goes away the page shows the pairing form
+#     again, and connects to a new one without a reload.
 #
 # Runs where a browser is: CHROME names it, else the newest Playwright
 # headless shell, else google-chrome.  Needs bun, node, cargo and a clang
@@ -32,7 +34,7 @@ PIDS=()
 
 fail() {
   echo "FAIL: $*"
-  for f in fixture.log remote.log serve.log drive.err; do
+  for f in fixture.log remote.log remote2.log serve.log drive.err; do
     [[ -s "$SB/$f" ]] && { echo "  --- $f:"; tail -20 "$SB/$f" | sed 's/^/    /'; }
   done
   exit 1
@@ -67,13 +69,17 @@ PORT="$(tr -d '\n' < "$SB/serve.port")"
 
 mkdir -m 0700 "$SB/remote"
 "$TARGET/debug/marspot-remote" --dir "$SB/remote" --control "$SB/control.sock" --listen 127.0.0.1:0 --origin "http://127.0.0.1:$PORT" >"$SB/remote.log" 2>&1 &
-PIDS+=($!)
+REMOTE_PID=$!
+PIDS+=("$REMOTE_PID")
 for (( i = 0; i < 100; i++ )); do [[ -s "$SB/remote/listen" && -s "$SB/remote/identity.pub" ]] && break; sleep 0.1; done
 [[ -s "$SB/remote/listen" ]] || fail "marspot-remote never said where it listens"
 PAIRING="marspot1:$(tr -d '\n' < "$SB/remote/identity.pub")@$(tr -d '\n' < "$SB/remote/listen")"
 ok "page on 127.0.0.1:$PORT, remote process on $(cat "$SB/remote/listen")"
 
 echo "==> the page pairs, connects and reads the conversation"
+LISTEN="$(tr -d '\n' < "$SB/remote/listen")"
+RESTART_PID="$REMOTE_PID" RESTART_LOG="$SB/remote2.log" \
+RESTART_CMD="$(node -e 'console.log(JSON.stringify(process.argv.slice(1)))' "$TARGET/debug/marspot-remote" --dir "$SB/remote" --control "$SB/control.sock" --listen "$LISTEN" --origin "http://127.0.0.1:$PORT")" \
 node "$WEB/test/drive.mjs" "$CHROME" "http://127.0.0.1:$PORT/" "$PAIRING" "$SB/remote/devices.tsv" 25 90 "$SB/profile" >"$SB/dom.tsv" 2>"$SB/drive.err" \
   || fail "the page did not get through (see drive.err)"
 grep -q 'connected' "$SB/remote.log" || fail "the remote process saw no device"
@@ -86,4 +92,6 @@ pages="$(sed -n 's/^pages\t//p' "$SB/dom.tsv")"
 ok "paged back past the first snapshot ($pages clicks on Earlier messages)"
 [[ "$(sed -n 's/^csp\t//p' "$SB/dom.tsv")" == 0 ]] || fail "the page broke its content security policy"
 ok "no CSP violation, nothing thrown, no hidden record text on the page"
+[[ "$(sed -n 's/^reconnected\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not connect again"
+ok "the remote process went away: the page closed its side, offered the pairing form again and reconnected without a reload"
 echo "PASS"

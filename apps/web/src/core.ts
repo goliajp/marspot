@@ -62,11 +62,28 @@ function parts(buf: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>[] {
   return out;
 }
 
+// the clock the core ages keys by, in milliseconds.  performance.now() stops
+// while the machine sleeps, so a page that slept would keep sealing under a
+// key the studio, awake all along, has retired; Date.now() counts sleep but
+// jumps when the wall clock is set.  So: performance.now() plus the time the
+// wall clock ran ahead of it, which is the time slept (a forward clock change
+// counts too and only retires keys early).  A record refused anyway ends the
+// connection and the page offers to connect again.
+export function sleepCountingClock(perf: () => number = () => performance.now(), wall: () => number = () => Date.now()): () => number {
+  let [p0, w0, slept] = [perf(), wall(), 0];
+  return () => {
+    const [p, w] = [perf(), wall()];
+    slept += Math.max(0, w - w0 - (p - p0));
+    [p0, w0] = [p, w];
+    return p + slept;
+  };
+}
+
 export class Core {
   private constructor(private readonly x: Exports) {}
 
   static async load(url: string): Promise<Core> {
-    const imports = { env: { mr_now: () => performance.now() } };
+    const imports = { env: { mr_now: sleepCountingClock() } };
     const { instance } = await WebAssembly.instantiateStreaming(fetch(url), imports);
     return new Core(instance.exports as unknown as Exports);
   }

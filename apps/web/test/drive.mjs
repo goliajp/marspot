@@ -5,12 +5,18 @@
 //
 // node drive.mjs <chrome> <page url> <pairing string> <devices.tsv> <messages wanted> <seconds> <profile dir>
 //
+// With RESTART_PID (the remote process) and RESTART_CMD (a JSON argv that
+// starts it again on the same address), it then stops the remote process,
+// waits for the page to offer the pairing form again, starts a new one and
+// connects again without reloading.
+//
 // prints `pane` lines (id, kind, state, depth, name), `msg` lines (role,
-// tool, status, first line), `csp <violations>` and `pages <clicks>`;
-// exits non-zero when the page threw or the wait ran out
+// tool, status, first line), `csp <violations>`, `pages <clicks>` and
+// `reconnected <0|1>`; exits non-zero when the page threw or the wait ran out
 
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, openSync, readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -24,10 +30,12 @@ const browser = spawn(chrome, [...flags, "about:blank"], { stdio: ["ignore", "ig
 let browserLog = "";
 browser.stderr.on("data", (d) => (browserLog = (browserLog + d).slice(-4000)));
 
+let restarted = null;
 function fail(why) {
   console.error(`drive: ${why}`);
   if (browserLog) console.error(browserLog);
   browser.kill();
+  restarted?.kill();
   process.exit(1);
 }
 
@@ -83,13 +91,27 @@ const line = await js(`document.getElementById("device-line").textContent`);
 if (!/^[0-9a-f]{32}\t04[0-9a-f]{128}\tsig\tweb$/.test(line)) fail(`the device line is ${JSON.stringify(line)}`);
 appendFileSync(devices, `${line}\n`);
 
-await js(`(() => { const i = document.getElementById("pairing"); i.value = ${JSON.stringify(pairing)}; document.getElementById("pair-form").requestSubmit(); })()`);
-await until("the connection", async () => {
-  const s = await js(`document.body.dataset.state`);
-  if (s === "disconnected" || s === "broken") fail(`the page says: ${await js(`document.getElementById("status").textContent`)}`);
-  return s === "connected";
-});
-await until("the pane tree", () => js(`document.querySelectorAll("#tree .pane").length === 3`));
+async function connectPage() {
+  await js(`(() => { const i = document.getElementById("pairing"); i.value = ${JSON.stringify(pairing)}; document.getElementById("pair-form").requestSubmit(); })()`);
+  await until("the connection", async () => {
+    const s = await js(`document.body.dataset.state`);
+    if (s === "disconnected" || s === "broken") fail(`the page says: ${await js(`document.getElementById("status").textContent`)}`);
+    return s === "connected";
+  });
+  await until("the pane tree", () => js(`document.querySelectorAll("#tree .pane").length === 3`));
+}
+
+// whether something accepts connections at `host:port`
+function listening(addr) {
+  const at = addr.lastIndexOf(":");
+  return new Promise((ok) => {
+    const c = connect(Number(addr.slice(at + 1)), addr.slice(0, at).replace(/^\[|\]$/g, ""));
+    c.on("connect", () => (c.destroy(), ok(true)));
+    c.on("error", () => ok(false));
+  });
+}
+
+await connectPage();
 await js(`document.querySelector('#tree .pane[data-kind="agent"] > .row').click()`);
 
 let pages = 0;
@@ -119,5 +141,24 @@ console.log(`pages\t${pages}`);
 const marks = ["QUEUE_MARK", "SYSPROMPT_MARK", "REMINDER_MARK", "THINK_MARK", "FILE_MARK", "EDIT_OLD_MARK", "EDIT_NEW_MARK", "WRITE_MARK", "SIDECHAIN_MARK", "HOOK_MARK", "SUMMARY_MARK"];
 for (const m of marks) if (text.includes(m)) fail(`${m} is on the page`);
 if (thrown.length) fail(`the page threw: ${thrown.join(" | ")}`);
+
+let reconnected = 0;
+if (process.env.RESTART_PID) {
+  const [cmd, ...args] = JSON.parse(process.env.RESTART_CMD);
+  const addr = pairing.slice(pairing.lastIndexOf("@") + 1);
+  process.kill(Number(process.env.RESTART_PID));
+  await until("the page to offer the pairing form again", () =>
+    js(`document.body.dataset.state === "disconnected" && !document.getElementById("pair").hidden && document.getElementById("main").hidden && document.querySelectorAll("#tree .pane, #msgs .msg").length === 0`),
+  );
+  await until("the old remote process to let go of its address", async () => !(await listening(addr)));
+  const log = openSync(process.env.RESTART_LOG ?? "/dev/null", "a");
+  restarted = spawn(cmd, args, { stdio: ["ignore", log, log] });
+  await until("the new remote process", () => listening(addr));
+  await connectPage();
+  if (thrown.length) fail(`the page threw: ${thrown.join(" | ")}`);
+  reconnected = 1;
+}
+console.log(`reconnected\t${reconnected}`);
 ws.close();
 browser.kill();
+restarted?.kill();

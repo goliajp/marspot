@@ -6,6 +6,7 @@ import type { Conversation, Message } from "./model.js";
 
 export type ConvoActions = {
   earlier: () => void;
+  latest: () => void;
   expand: (seq: string) => void;
 };
 
@@ -54,10 +55,12 @@ function message(m: Message, act: ConvoActions): HTMLLIElement {
   return li;
 }
 
-export function renderConvo(list: HTMLOListElement, earlier: HTMLButtonElement, c: Conversation, act: ConvoActions): void {
-  const stick = list.scrollHeight - list.scrollTop - list.clientHeight < 8;
+export function renderConvo(list: HTMLOListElement, earlier: HTMLButtonElement, latest: HTMLButtonElement, c: Conversation, act: ConvoActions): void {
+  const stick = !c.newer && list.scrollHeight - list.scrollTop - list.clientHeight < 8;
   earlier.hidden = !c.older;
   earlier.onclick = () => act.earlier();
+  latest.hidden = !c.newer;
+  latest.onclick = () => act.latest();
   list.replaceChildren(...c.msgs.map((m) => message(m, act)));
   if (stick) list.scrollTop = list.scrollHeight;
 }
