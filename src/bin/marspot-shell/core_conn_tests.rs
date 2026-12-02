@@ -145,3 +145,50 @@ fn a_frame_layer_report_that_times_out_stops_the_conn_too() {
 fn a_conn_send_that_times_out_stops_the_frame_layer_reports_too() {
     both_writers_stop_after_one_timeout(false);
 }
+
+fn surface_ids(inbox: &[ShellInbox]) -> Vec<u32> {
+    inbox
+        .iter()
+        .map(|m| match m {
+            ShellInbox::SurfaceReady(id) => *id,
+            _ => u32::MAX,
+        })
+        .collect()
+}
+
+#[test]
+fn one_pass_takes_every_queued_message_in_order_and_leaves_later_ones() {
+    let (tx, rx) = mpsc::channel();
+    for id in 1..=3 {
+        tx.send(ShellInbox::SurfaceReady(id)).unwrap();
+    }
+    let mut inbox = drain_into(Vec::new(), Some(&rx));
+    assert_eq!(surface_ids(&inbox), vec![1, 2, 3]);
+    // sent while the pass runs: the next pass has it
+    tx.send(ShellInbox::SurfaceReady(4)).unwrap();
+    inbox.clear();
+    let inbox = drain_into(reusable(inbox), Some(&rx));
+    assert_eq!(surface_ids(&inbox), vec![4]);
+    assert!(drain_into(Vec::new(), None).is_empty());
+}
+
+#[test]
+fn a_pass_reuses_the_buffer_unless_a_burst_grew_it() {
+    let (tx, rx) = mpsc::channel();
+    let kept = reusable(Vec::with_capacity(8));
+    let at = kept.as_ptr();
+    for id in 0..8 {
+        tx.send(ShellInbox::SurfaceReady(id)).unwrap();
+    }
+    let mut inbox = drain_into(kept, Some(&rx));
+    assert_eq!(inbox.as_ptr(), at, "a pass within the kept capacity allocated");
+    inbox.clear();
+    assert_eq!(reusable(inbox).capacity(), 8);
+    for id in 0..INBOX_KEEP as u32 + 1 {
+        tx.send(ShellInbox::SurfaceReady(id)).unwrap();
+    }
+    let mut burst = drain_into(Vec::new(), Some(&rx));
+    assert_eq!(burst.len(), INBOX_KEEP + 1);
+    burst.clear();
+    assert_eq!(reusable(burst).capacity(), 0);
+}
