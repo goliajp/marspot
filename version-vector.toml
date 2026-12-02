@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1273"  # the shell's inbox pass is written down where it lives, with tests
-core    = "0.12.917"  # the updater stages marspot-mail before the shell
-session = "0.11.532"  # the updater stages marspot-mail before the shell
+shell   = "0.7.1274"  # the message record syncs a body's directory and a new day's before the sender is answered
+core    = "0.12.918"  # marspot-term gains to_drive, an fsync of a file or a directory
+session = "0.11.533"  # marspot-term gains to_drive, an fsync of a file or a directory
