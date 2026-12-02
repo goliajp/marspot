@@ -385,13 +385,16 @@ fn the_uninstall_names_the_directory_the_code_uses() {
 
 #[test]
 fn the_uninstall_removes_every_launch_agent_the_installer_writes() {
-    // Whatever labels install-local.sh writes plists for, the README
-    // has to say how to remove.  Comments do not count: the retired L4
-    // daemon is discussed at length in this file and installed by
-    // nothing, and counting it would have the uninstall tell people to
-    // delete a file they do not have.
+    // Whatever labels the installer names a plist for, the README has
+    // to say how to remove: the ones it writes, and the ones an earlier
+    // install wrote that this one takes down (the bundle lander).
+    // Comments do not count: the retired L4 daemon is discussed at
+    // length in install-local.sh and installed by nothing, and counting
+    // it would have the uninstall tell people to delete a file they do
+    // not have.
+    const INSTALL_BUNDLE_SH: &str = include_str!("../../bin/_install-bundle.sh");
     let mut labels: Vec<&str> = Vec::new();
-    for line in INSTALL_SH.lines() {
+    for line in INSTALL_SH.lines().chain(INSTALL_BUNDLE_SH.lines()) {
         let code = line.trim_start();
         if code.starts_with('#') {
             continue;
@@ -407,7 +410,7 @@ fn the_uninstall_removes_every_launch_agent_the_installer_writes() {
     }
     assert!(
         !labels.is_empty(),
-        "no LaunchAgent found in the installer -- has it moved, or has this stopped looking?"
+        "no LaunchAgent named in the installer -- has it moved, or has this stopped looking?"
     );
     let uninstall = README
         .split("## Uninstalling")
@@ -416,7 +419,7 @@ fn the_uninstall_removes_every_launch_agent_the_installer_writes() {
     for label in labels {
         assert!(
             uninstall.contains(label),
-            "the installer writes ~/Library/LaunchAgents/{label}.plist \
+            "the installer names ~/Library/LaunchAgents/{label}.plist \
              and the uninstall never removes it"
         );
     }
