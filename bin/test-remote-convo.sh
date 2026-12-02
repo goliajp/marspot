@@ -177,8 +177,15 @@ ok "nothing the fold hides reached the device, and the socket carried no readabl
 echo "==> the same through the relay"
 mkdir -p "$SB/relay" && "$ROOT/bin/_relay-cert.sh" "$SB/relay" || fail "no certificate for the relay"
 RELAY_AT="127.0.0.1:$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
+# the page a browser call may come from is served before the relay starts,
+# as the relay takes browser calls only from the page it is told of
+node "$ROOT/apps/web/test/serve.mjs" "$ROOT/apps/web/dist" >"$SB/serve.port" 2>"$SB/serve.log" < /dev/null &
+SERVE_PID=$!
+for (( i = 0; i < 50; i++ )); do [[ -s "$SB/serve.port" ]] && break; sleep 0.1; done
+WEB_PORT="$(tr -d '\n' < "$SB/serve.port")"
+[[ -n "$WEB_PORT" ]] || fail "the page's static server did not start"
 "$BIN/marspot-relay" --wt "$RELAY_AT" --ws "$RELAY_AT" --cert "$SB/relay/cert.pem" --key "$SB/relay/key.pem" \
-  --capture "$SB/capture.bin" >"$SB/relay.log" 2>&1 < /dev/null &
+  --origin "http://127.0.0.1:$WEB_PORT" --capture "$SB/capture.bin" >"$SB/relay.log" 2>&1 < /dev/null &
 RELAY_PID=$!
 printf 'remote_enabled = true\nremote_relay = "%s"\n' "$RELAY_AT" > "$MARSPOT_STATE_DIR/settings.toml"
 for (( i = 0; i < 150; i++ )); do
@@ -205,11 +212,6 @@ grep -qaF "Please fix the parser" "$SB/relay-plain.bin" || fail "the plain dump 
 ok "the relay forwarded $(wc -c < "$SB/capture.bin" | tr -d ' ') bytes and none of the conversation was readable in them"
 
 echo "==> a browser pairs through the relay and reads the same conversation"
-node "$ROOT/apps/web/test/serve.mjs" "$ROOT/apps/web/dist" >"$SB/serve.port" 2>"$SB/serve.log" < /dev/null &
-SERVE_PID=$!
-for (( i = 0; i < 50; i++ )); do [[ -s "$SB/serve.port" ]] && break; sleep 0.1; done
-WEB_PORT="$(tr -d '\n' < "$SB/serve.port")"
-[[ -n "$WEB_PORT" ]] || fail "the page's static server did not start"
 PAIRING="$("$BIN/marspot-remote" pair --dir "$REMOTE_DIR" --relay "$RELAY_AT")" || fail "no second pairing string"
 # the browser trusts the run's certificate by its key, which it applies to
 # QUIC only for an origin it is told speaks QUIC
