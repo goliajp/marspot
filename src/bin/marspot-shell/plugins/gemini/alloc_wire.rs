@@ -275,7 +275,7 @@ impl GeminiPlugin {
         let (Some(pane), Some((_, dir))) = (self.panes.get(&m.sid).cloned(), homes.iter().find(|(n, _)| *n == m.to)) else { return false };
         host.log(LogLevel::Info, "gemini.alloc.move", &format!("sid={} P{} → P{} ({})", m.sid, m.from, m.to, if m.resume { "resume" } else { "handoff" }));
         if !m.resume {
-            return self.hand_off(host, m.sid, &pane, handoff::Agent::Gemini, m.to);
+            return self.hand_off(host, m.sid, &pane, (handoff::Agent::Gemini, m.to), false);
         }
         let (Some(session), Some(home)) = (pane.session.as_deref(), std::env::var_os("HOME").map(PathBuf::from)) else { return false };
         let Some(op) = profile_switch_op(&pane, m.to, dir, session, &home).map(|op| op.card(super::switch_rules::switch_card(&pane, m.to, BusyWhy::AccountMoved, session))) else { return false };

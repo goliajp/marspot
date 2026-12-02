@@ -141,6 +141,7 @@ fn a_switch_starts_the_agent_with_the_pane_s_flags() {
         session_id: None,
         cwd: None,
         go_on: false,
+        asked: false,
     };
     let op = switch_op(31, leaving, Agent::Claude, 3, dir.join(".claude-profile-3")).expect("a line");
     let line = typed(&op).into_iter().find(|t| t.contains(" claude ")).expect("the claude line");

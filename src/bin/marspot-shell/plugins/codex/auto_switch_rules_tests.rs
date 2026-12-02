@@ -39,7 +39,7 @@ fn turn_running(w: &World) {
 #[test]
 fn a_codex_started_by_hand_is_not_moved_until_its_hold_ends() {
     let mut w = world(AgentAllocation::Live, &["codex"], true, true);
-    w.plugin.guard.saw(&w.host, SID, CODEX, Some(2), Some("shell".into()), Some(false));
+    w.plugin.guard.saw(&w.host, SID, CODEX, Some(2), Some("shell".into()), None);
     run(&mut w, Some(vec![WANT]), NOW);
     assert!(!begun(&w), "held");
     assert!(rule(&w, "agent=codex row=B1 col=P1 verdict=hold why=started_by_hand"), "{:?}", w.host.logged("svc.switch.rule"));

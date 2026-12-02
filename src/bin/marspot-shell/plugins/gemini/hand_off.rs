@@ -12,7 +12,8 @@ impl GeminiPlugin {
     /// could not be told has nothing that can be read for the next
     /// agent, and stopping it to start another with an empty handoff
     /// would lose the conversation the menu row promised to carry.
-    pub(super) fn hand_off(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneGemini, to: handoff::Agent, n: u8) -> bool {
+    /// `asked`: the person picked it from the menu.
+    pub(super) fn hand_off(&mut self, host: &dyn PluginHost, sid: u64, pane: &PaneGemini, (to, n): (handoff::Agent, u8), asked: bool) -> bool {
         let Some(session) = pane.session.clone() else {
             host.log(LogLevel::Warn, "handoff.no_session", &format!("pane {sid}: gemini's session could not be told"));
             return false;
@@ -31,6 +32,7 @@ impl GeminiPlugin {
             cwd: pane.cwd.clone(),
             // gemini panes are not sent the heads-up
             go_on: false,
+            asked,
         };
         // read back if the pane is handed to gemini again and resumes this session
         if let Err(e) = handoff::remember_gemini_model(sid, &session, pane.model.as_deref()) {

@@ -37,6 +37,9 @@ pub struct Leaving {
     /// working, so the receiver is asked to go on with the task rather
     /// than to wait for an instruction.
     pub go_on: bool,
+    /// The person asked for it from the pane's menu: the new agent is
+    /// then held where they put it (`handed`).
+    pub asked: bool,
 }
 
 /// Where the leaving agent's history is.  May read file tails, so it
@@ -197,13 +200,19 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
         Agent::Gemini => gemini::looks_like_gemini,
         Agent::Kimi => kimi::looks_like_kimi,
     };
-    let commit: pty_op::CallFn = Arc::new(move || match pending.lock().unwrap().take() {
-        Some((l, moved)) => {
-            // the new agent is up, whatever becomes of the ledger
-            helpers::moved(moved, leaving.shell_pid, predicate);
-            l.save(&dir, sid).map_err(|e| format!("ledger: {e}"))
+    let by_hand = (leaving.asked && to != leaving.agent).then_some(to_profile);
+    let commit: pty_op::CallFn = Arc::new(move || {
+        // the new agent is up, whatever becomes of the ledger
+        if let Some(profile) = by_hand {
+            super::handed::handed(super::handed::Handed { sid, to, profile, at: claudecode::rooms::unix_now() });
         }
-        None => Ok(()),
+        match pending.lock().unwrap().take() {
+            Some((l, moved)) => {
+                helpers::moved(moved, leaving.shell_pid, predicate);
+                l.save(&dir, sid).map_err(|e| format!("ledger: {e}"))
+            }
+            None => Ok(()),
+        }
     });
     flags.op(
         PtyOp::new("handoff.switch")

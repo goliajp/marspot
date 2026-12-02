@@ -41,7 +41,7 @@ fn rule(host: &Host, what: &str) -> bool {
 fn a_kimi_started_by_hand_or_switched_from_the_menu_is_not_moved() {
     let host = Host::default();
     let mut k = plugin(Status::Idle);
-    k.guard.saw(&host, SID, KIMI, Some(1), Some("shell".into()), Some(false));
+    k.guard.saw(&host, SID, KIMI, Some(1), Some("shell".into()), None);
     assert!(k.may_go(&host, SID, Row::D1, (1, 2)).is_none() && k.may_go(&host, SID, Row::D2, (1, 2)).is_none());
     assert!(rule(&host, "agent=kimi row=D1 col=P1 verdict=hold why=started_by_hand"));
     let mut k = plugin(Status::Idle);

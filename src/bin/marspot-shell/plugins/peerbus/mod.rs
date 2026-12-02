@@ -82,6 +82,7 @@ pub(crate) use refusal::TurnEnds;
 pub(crate) use views::{ThreadView, publish_threads, threads};
 pub(crate) use codex_locks::cli_main as codex_locks_main;
 pub(crate) use kimi_bind::mail_waiting as kimi_mail_waiting;
+pub(crate) use mail_proc::dir as mail_dir;
 pub(in crate::plugins) use pair::{Conversation, conversation_of, conversation_of_agent, record_files};
 
 #[derive(Default)]

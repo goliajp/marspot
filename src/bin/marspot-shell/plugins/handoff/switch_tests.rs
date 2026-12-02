@@ -19,6 +19,7 @@ fn a_kimi_pane_hands_over_its_session_and_is_resumed_in_the_same_home() {
         session_id: Some(ID.into()),
         cwd: Some("/w/a".into()),
         go_on: false,
+        asked: false,
     };
     let dir = tmp("switch-kimi-ledger");
     let o = prepare_in(7, &dir, &leaving, Agent::Claude, None, &Ledger::default(), history_of(&leaving), &switched()).unwrap();
@@ -50,6 +51,7 @@ fn a_told_kimi_pane_is_asked_to_go_on_on_the_new_account() {
         session_id: Some(ID.into()),
         cwd: Some("/w/a".into()),
         go_on,
+        asked: false,
     };
     let said = |go_on| {
         let l = leaving(go_on);
@@ -128,6 +130,7 @@ fn leaving_claude(home: &Path, uuid: &str) -> Leaving {
         session_id: Some(uuid.into()),
         cwd: None,
         go_on: false,
+        asked: false,
     }
 }
 
@@ -209,6 +212,7 @@ fn a_codex_pane_without_a_session_id_is_found_by_its_session_meta() {
         session_id: None,
         cwd: Some("/w/a".into()),
         go_on: false,
+        asked: false,
     };
 
     let home = tmp("switch-codex-meta");
@@ -272,6 +276,7 @@ fn a_gemini_pane_hands_over_the_session_it_was_bound_to() {
         session_id: session.map(str::to_string),
         cwd: Some(cwd.into()),
         go_on: false,
+        asked: false,
     };
     assert_eq!(history_of(&leaving(None, "/w/a")), None, "no session named, none guessed");
     assert_eq!(history_of(&leaving(Some(id), "/w/other")), None);

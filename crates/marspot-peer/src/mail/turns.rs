@@ -9,7 +9,10 @@
 //! `origin.msg_id` the transcript gained since the last report.
 //!
 //! What is kept here is a cache of what hooks said (`turns.state`): a
-//! lost file only means the next turn starts counting again.
+//! lost file only means the next turn starts counting again.  It also
+//! says when each session's last turn ended, and its last turn that
+//! took up no message: the shell reads that (`ends`) as the end of a
+//! turn the person at the pane started.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -18,6 +21,7 @@ use std::path::{Path, PathBuf};
 
 use crate::json::{self, Value, obj};
 
+use super::event::Ms;
 use super::letter::Who;
 use super::step::Input;
 
@@ -33,6 +37,19 @@ struct Pane {
     transcript: Option<PathBuf>,
     /// How far the transcript was read.
     offset: u64,
+    /// The turn under way took up a message.
+    took: bool,
+    /// When the last turn ended, and the last that took up no message.
+    ended_at: Option<Ms>,
+    own_ended_at: Option<Ms>,
+}
+
+/// When a session's turns ended, as its hooks reported.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Ends {
+    pub ended_at: Option<Ms>,
+    /// The last end of a turn that took up no message.
+    pub own_ended_at: Option<Ms>,
 }
 
 /// One hook report.
@@ -64,7 +81,10 @@ impl Turns {
                 let n = p.get("n").and_then(Value::i64).unwrap_or(0).max(0) as u64;
                 let offset = p.get("offset").and_then(Value::i64).unwrap_or(0).max(0) as u64;
                 let transcript = p.str_at("transcript").map(PathBuf::from);
-                panes.insert(pane.to_string(), Pane { session: session.to_string(), n, transcript, offset });
+                let ends = ends_of(p);
+                let took = p.get("took").and_then(Value::bool) == Some(true);
+                let pane_state = Pane { session: session.to_string(), n, transcript, offset, took, ended_at: ends.ended_at, own_ended_at: ends.own_ended_at };
+                panes.insert(pane.to_string(), pane_state);
             }
         }
         Turns { file, panes }
@@ -76,6 +96,12 @@ impl Turns {
             if let Some(t) = &p.transcript {
                 v.set("transcript", t.to_string_lossy().as_ref().into());
             }
+            v.set("took", p.took.into());
+            for (key, at) in [("ended_at", p.ended_at), ("own_ended_at", p.own_ended_at)] {
+                if let Some(at) = at {
+                    v.set(key, at.into());
+                }
+            }
             v
         });
         let tmp = self.file.with_extension("tmp");
@@ -84,8 +110,8 @@ impl Turns {
         }
     }
 
-    /// The inputs for the record that `r` makes.
-    pub fn report(&mut self, r: Report) -> Vec<Input> {
+    /// The inputs for the record that `r`, made at `now`, makes.
+    pub fn report(&mut self, r: Report, now: Ms) -> Vec<Input> {
         if !self.panes.contains_key(&r.pane) && self.panes.len() >= MAX_PANES {
             let any = self.panes.keys().next().cloned().expect("full");
             self.panes.remove(&any);
@@ -111,9 +137,14 @@ impl Turns {
             }
         }
         let turn = format!("{}:{}", p.session, p.n);
+        p.took |= !ids.is_empty();
         let mut out = vec![Input::TurnStarted { pane: r.pane.clone(), turn: turn.clone(), ids }];
         if r.end {
             p.n += 1;
+            p.ended_at = Some(now);
+            if !std::mem::take(&mut p.took) {
+                p.own_ended_at = Some(now);
+            }
             out.push(Input::TurnEnded { pane: r.pane, turn, text: r.text, who: r.who });
         }
         self.save();
@@ -124,6 +155,19 @@ impl Turns {
     pub fn transcript(&self, pane: &str) -> Option<PathBuf> {
         self.panes.get(pane).and_then(|p| p.transcript.clone())
     }
+}
+
+fn ends_of(p: &Value) -> Ends {
+    let at = |key: &str| p.get(key).and_then(Value::i64);
+    Ends { ended_at: at("ended_at"), own_ended_at: at("own_ended_at") }
+}
+
+/// What `turns.state` in `dir` says of each session's turn ends; empty
+/// when there is no such file or it does not read.
+pub fn ends(dir: &Path) -> HashMap<String, Ends> {
+    let Some(v) = std::fs::read_to_string(dir.join("turns.state")).ok().and_then(|t| json::parse(&t).ok()) else { return HashMap::new() };
+    let rows = v.get("panes").map_or(&[][..], Value::arr);
+    rows.iter().filter_map(|p| Some((p.str_at("session")?.to_string(), ends_of(p)))).collect()
 }
 
 /// The peer message ids a Claude transcript gained after `from`, and
@@ -195,9 +239,9 @@ mod tests {
         std::fs::write(&t, format!("{}\n{{\"type\":\"assistant\"}}\n", peer_line("q-1"))).unwrap();
         let mut turns = Turns::load(&d);
         let r = |end: bool, text: Option<&str>| Report { pane: "uds:/p.sock".into(), session: "s".into(), end, ids: vec![], transcript: Some(t.clone()), text: text.map(Into::into), who: None };
-        assert_eq!(turns.report(r(false, None)), vec![Input::TurnStarted { pane: "uds:/p.sock".into(), turn: "s:0".into(), ids: vec!["q-1".into()] }]);
+        assert_eq!(turns.report(r(false, None), 1), vec![Input::TurnStarted { pane: "uds:/p.sock".into(), turn: "s:0".into(), ids: vec!["q-1".into()] }]);
         std::fs::write(&t, format!("{}\n{{\"type\":\"assistant\"}}\n{}\n{{\"half", peer_line("q-1"), peer_line("q-2"))).unwrap();
-        let out = turns.report(r(true, Some("done")));
+        let out = turns.report(r(true, Some("done")), 2);
         assert_eq!(out[0], Input::TurnStarted { pane: "uds:/p.sock".into(), turn: "s:0".into(), ids: vec!["q-2".into()] }, "only what is new, only whole lines");
         assert_eq!(out[1], Input::TurnEnded { pane: "uds:/p.sock".into(), turn: "s:0".into(), text: Some("done".into()), who: None });
         let again = Turns::load(&d);
@@ -211,9 +255,28 @@ mod tests {
         let d = dir();
         let mut turns = Turns::load(&d);
         let r = |session: &str, end: bool| Report { pane: "p".into(), session: session.into(), end, ids: vec!["m".into()], transcript: None, text: None, who: None };
-        turns.report(r("a", true));
-        let out = turns.report(r("b", false));
+        turns.report(r("a", true), 1);
+        let out = turns.report(r("b", false), 2);
         assert_eq!(out, vec![Input::TurnStarted { pane: "p".into(), turn: "b:0".into(), ids: vec!["m".into()] }]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A turn that took up a message is not the person's; one that took
+    /// none is, and both ends are read back by session.
+    #[test]
+    fn a_turn_that_took_no_message_ends_as_the_persons_own() {
+        let d = dir();
+        let mut turns = Turns::load(&d);
+        let r = |end: bool, ids: &[&str]| Report { pane: "p".into(), session: "g".into(), end, ids: ids.iter().map(|i| i.to_string()).collect(), transcript: None, text: None, who: None };
+        turns.report(r(false, &["m-1"]), 10);
+        turns.report(r(true, &[]), 20);
+        assert_eq!(ends(&d)["g"], Ends { ended_at: Some(20), own_ended_at: None }, "the turn took up m-1");
+        turns.report(r(true, &[]), 30);
+        assert_eq!(ends(&d)["g"], Ends { ended_at: Some(30), own_ended_at: Some(30) });
+        turns.report(r(false, &["m-2"]), 40);
+        let again = Turns::load(&d);
+        assert!(again.panes["p"].took, "a turn under way keeps what it took across a restart");
+        assert!(ends(&d.join("none")).is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

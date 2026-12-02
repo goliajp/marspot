@@ -25,14 +25,23 @@ pub(crate) struct TurnEnds {
     pub refused: Option<(i64, Option<String>)>,
     /// The last turn that ended without that.
     pub done_at: Option<i64>,
+    /// The last such turn that took up no message marspot queued or
+    /// steered: one the person at the pane started.
+    pub own_done_at: Option<i64>,
 }
 
 impl TurnEnds {
-    /// A `turn/completed` was heard at `now`; `turn` is its `params.turn`.
-    pub(super) fn completed(&mut self, turn: Option<&Value>, now: i64) {
+    /// A `turn/completed` was heard at `now`; `turn` is its `params.turn`,
+    /// `own` whether it took up no message of marspot's.
+    pub(super) fn completed(&mut self, turn: Option<&Value>, now: i64, own: bool) {
         match turn {
             Some(t) if usage_refused(t) => self.refused = Some((now, t.str_at("id").map(str::to_string))),
-            _ => self.done_at = Some(now),
+            _ => {
+                self.done_at = Some(now);
+                if own {
+                    self.own_done_at = Some(now);
+                }
+            }
         }
     }
 }
@@ -57,10 +66,12 @@ mod tests {
     fn peerbus_turn_ends_record_refused_and_done() {
         let mut e = TurnEnds::default();
         let refused = json::parse(r#"{"id":"t1","status":"failed","error":{"codexErrorInfo":"usageLimitExceeded"}}"#).unwrap();
-        e.completed(Some(&refused), 100);
-        assert_eq!(e, TurnEnds { refused: Some((100, Some("t1".into()))), done_at: None });
+        e.completed(Some(&refused), 100, true);
+        assert_eq!(e, TurnEnds { refused: Some((100, Some("t1".into()))), done_at: None, own_done_at: None });
         let good = json::parse(r#"{"id":"t2","status":"completed","error":null}"#).unwrap();
-        e.completed(Some(&good), 160);
-        assert_eq!(e, TurnEnds { refused: Some((100, Some("t1".into()))), done_at: Some(160) });
+        e.completed(Some(&good), 160, false);
+        assert_eq!(e, TurnEnds { refused: Some((100, Some("t1".into()))), done_at: Some(160), own_done_at: None });
+        e.completed(Some(&good), 170, true);
+        assert_eq!((e.done_at, e.own_done_at), (Some(170), Some(170)));
     }
 }

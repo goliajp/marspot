@@ -306,5 +306,13 @@ fn a_turn_heard_live_relays_its_final_answer() {
     let a = asker.next(10).expect("relayed");
     assert!(content(&a).body.ends_with("seven"));
     assert!(asker.next(1).is_none());
+    // the turn took up a queued message: it ended, but not as one the person started
+    let ends = w.bindings[&SID].turns.ends.clone();
+    assert!(ends.done_at.is_some() && ends.own_done_at.is_none(), "{ends:?}");
+    // a turn on what the person typed, with no message of marspot's in it
+    w.on_note(&home, &note(&format!(r#"{{"method":"turn/started","params":{{"threadId":"{T}","turn":{{"id":"t8"}}}}}}"#)));
+    w.on_note(&home, &note(&format!(r#"{{"method":"item/completed","params":{{"threadId":"{T}","turnId":"t8","item":{{"type":"userMessage","id":"u2","content":[]}}}}}}"#)));
+    w.on_note(&home, &note(&format!(r#"{{"method":"turn/completed","params":{{"threadId":"{T}","turn":{{"id":"t8","status":"completed"}}}}}}"#)));
+    assert!(w.bindings[&SID].turns.ends.own_done_at.is_some(), "the person's turn ended");
 }
 

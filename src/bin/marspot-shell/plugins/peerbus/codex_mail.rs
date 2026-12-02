@@ -100,6 +100,7 @@ impl Worker {
             let (Some(turn), Some(item)) = (params.and_then(|p| p.str_at("turnId")), params.and_then(|p| p.get("item"))) else { return };
             b.turns.fallback.item(turn, item);
             if let Some(id) = b.turns.item(turn, item) {
+                b.turns.took = Some(turn.to_string());
                 b.turns.fallback.started(&id, turn);
                 self.codex_turn_started(sid, turn, &[id]);
             }
@@ -108,7 +109,9 @@ impl Worker {
         let turn = params.and_then(|p| p.at(&["turn", "id"])).and_then(Value::str).map(str::to_string);
         let mut text = None;
         if method == "turn/completed" {
-            b.turns.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now());
+            // a turn that took up no queued or steered message is the person's
+            let own = b.turns.took.take().is_none_or(|t| turn.as_deref() != Some(t.as_str()));
+            b.turns.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now(), own);
             text = turn.as_deref().and_then(|t| b.turns.completed(t));
         }
         b.active_turn = if method == "turn/started" { turn.clone() } else { None };
