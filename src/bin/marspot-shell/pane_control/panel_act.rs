@@ -61,7 +61,7 @@ fn serve(act: HelperPanelAct) {
         caller_name: "user".into(),
         obs: observe::shared().fresh(VIEW),
         cfg: h.config(),
-        view: |_, age| observe::shared().fresh(age.min(VIEW)),
+        view: |_, w| observe::shared().fresh_within(w.age.min(VIEW), w.wait),
     };
     let (done, failed) = run(&mut conn, &ctx, act, &marspot::control_deny::path());
     marspot::lx_event!(

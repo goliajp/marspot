@@ -127,6 +127,37 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
     if a.new_window {
         conn.need_caps(CAP_NEW_WINDOW)?;
     }
+    let s = spawn(conn, ctx, a, asked, within, helper)?;
+    if let Some(want) = code {
+        take_code(s.sid, want);
+    }
+    super::ops_keep::flags::opened(s.sid, flags);
+    let name = settle(conn, ctx, a, &s)?;
+    let pos = conn.probe_pos(s.sid, Duration::from_millis(250));
+    // later requests read a view that has the pane, so the name resolves
+    let before = Instant::now();
+    if ctx.view_from_now().at < before {
+        marspot::lx_warn!("pane_control.open.view_late", "answered without a view that has the new pane", sid = s.sid, name = name.as_str());
+    }
+    Ok(obj([
+        ("id", (s.sid as i64).into()),
+        ("name", name.into()),
+        ("pos", pos.map_or(Value::Null, |p| (p as i64).into())),
+        ("window", if s.window_id == 0 { Value::Null } else { i64::from(s.window_id).into() }),
+    ]))
+}
+
+/// A pane the core opened: its parent if a shadow (else 0), and the
+/// directory it was asked to start in.
+struct Spawned {
+    sid: u64,
+    window_id: u32,
+    shadow_parent: u64,
+    cwd: String,
+}
+
+/// Ask the core for the pane, inside the shadow gate.
+fn spawn(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, asked: u64, within: Duration, helper: bool) -> Result<Spawned, Reject> {
     let gate = conn.hub.shadow_gate.enter(GATE_WITHIN)?;
     // the view from before the wait in the gate can be far behind
     let tree = gate.tree(&ctx.view_now());
@@ -163,18 +194,20 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
         }
     };
     gate.record(sid, shadow_parent);
-    drop(gate);
-    if let Some(want) = code {
-        take_code(sid, want);
-    }
-    super::ops_keep::flags::opened(sid, flags);
+    Ok(Spawned { sid, window_id, shadow_parent, cwd: spawn.cwd })
+}
+
+/// Name, record and audit the new pane, and start what it was asked to
+/// run; the name a list shows next.
+fn settle(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, s: &Spawned) -> Result<String, Reject> {
+    let sid = s.sid;
     if let Some(n) = &a.name {
         super::ops_name::give(sid, Some(n)).map_err(|r| Reject::new(r.code, format!("pane {sid} opened; {}", r.message)))?;
     }
-    // the name a list shows next: the observation may not have the pane yet
-    let cwd = names::cwd_of_entry(sid).unwrap_or_else(|| spawn.cwd.clone());
+    // the observation may not have the pane yet
+    let cwd = names::cwd_of_entry(sid).unwrap_or_else(|| s.cwd.clone());
     let name = marspot::pane_name::PaneRef::new(sid, cwd.clone()).full_name();
-    conn.hub.recent.lock().unwrap_or_else(|p| p.into_inner()).opened(Opened { sid, cwd, parent: shadow_parent }, Instant::now());
+    conn.hub.recent.lock().unwrap_or_else(|p| p.into_inner()).opened(Opened { sid, cwd, parent: s.shadow_parent }, Instant::now());
     conn.hub.limits.lock().unwrap_or_else(|p| p.into_inner()).opened(ctx.caller, sid, a.shadow);
     let placed = match (a.shadow, a.new_window) {
         (true, _) => "shadow",
@@ -183,22 +216,13 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
     };
     audit(conn, ctx, "pane.open", sid, a.command.clone().map(String::into_bytes), false, placed);
     if a.trust_dir && starts_claude(a) {
-        let w = trust::Watch { sid, dir: spawn.cwd.clone().into(), allow: true, starter: ctx.caller.sid(), by: trust::By::Open };
+        let w = trust::Watch { sid, dir: s.cwd.clone().into(), allow: true, starter: ctx.caller.sid(), by: trust::By::Open };
         trust::watch(w);
     }
     if let Some(cmd) = &a.command {
         type_once_at_prompt(conn, ctx, sid, cmd);
     }
-    let pos = conn.probe_pos(sid, Duration::from_millis(250));
-    // every request after the answer reads a view that has the pane, so
-    // the name answered resolves and lists at once
-    ctx.view_from_now();
-    Ok(obj([
-        ("id", (sid as i64).into()),
-        ("name", name.into()),
-        ("pos", pos.map_or(Value::Null, |p| (p as i64).into())),
-        ("window", if window_id == 0 { Value::Null } else { i64::from(window_id).into() }),
-    ]))
+    Ok(name)
 }
 
 /// Give pane `sid` the code `want`; a pane that still holds it keeps it.

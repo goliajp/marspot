@@ -2,6 +2,7 @@
 //! observation taken before either.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use marspot_chan::Receiver;
 use std::time::Duration;
 
@@ -16,8 +17,10 @@ use marspot_peer::json::Value;
 use super::super::caller::{CallerKey, Peer};
 use super::super::config::Config;
 use super::super::conn::Conn;
+use super::super::dispatch::{Ctx, FROM_NOW_WAIT, Want, target};
 use super::super::{Hub, MainCmd, ops_pane, ops_read};
 use super::{ctx, entry, hub_at, temp};
+use crate::observe::Observation;
 
 /// Run `body` while a core answers every frame `answer` takes.
 fn with_core<R>(hub: &Hub, rx: Receiver<MainCmd>, answer: impl Fn(&Hub, MsgType, &[u8]) + Send + Sync, body: impl FnOnce() -> R) -> R {
@@ -71,22 +74,38 @@ fn pane_control_open_answers_the_name_the_next_list_shows() {
 
 /// The open answers only once a view taken after it is published: the
 /// observer's interval-old view would leave the name it answered
-/// unresolved and the pane unlisted for the next request.
+/// unresolved and the pane unlisted for the next request.  The view the
+/// open is handed has the new pane, as the observer's next walk would;
+/// the next request, served from it, finds the pane by that name.
 #[test]
 fn pane_control_open_waits_for_a_view_taken_after_it() {
-    static FROM_NOW: AtomicBool = AtomicBool::new(false);
+    static HANDED: Mutex<Option<(Want, Arc<Observation>)>> = Mutex::new(None);
+    let _sandbox = marspot_term::test_env::sandbox_state_dir();
+    // the new pane's process registers before the core answers the spawn
+    registered(4248, 10);
     let (hub, rx) = hub_at(&temp("openview"));
     let mut c = ctx(CallerKey::Pane(10), vec![entry(10, "/w/spg")], Config::default());
-    c.view = |c, age| {
-        FROM_NOW.fetch_or(age.is_zero(), Ordering::AcqRel);
-        c.obs.clone()
+    c.view = |c, want| {
+        if !want.age.is_zero() {
+            return c.obs.clone();
+        }
+        let after = marspot_term::session_registry::read_session_entry(4248).unwrap();
+        let next = ctx(CallerKey::Pane(10), vec![entry(10, "/w/spg"), after], Config::default()).obs;
+        *HANDED.lock().unwrap() = Some((want, next.clone()));
+        next
     };
     let open = OpenArgs { cwd: None, shadow: true, new_window: false, parent: None, cols: 120, rows: 40, command: None, name: None, agent: None, flags: Vec::new(), trust_dir: false };
-    with_core(&hub, rx, spawn_as(4248), || {
+    let opened = with_core(&hub, rx, spawn_as(4248), || {
         let mut conn = Conn::new(&hub, Peer::default(), None);
-        ops_pane::open(&mut conn, &c, &open).unwrap();
+        ops_pane::open(&mut conn, &c, &open).unwrap()
     });
-    assert!(FROM_NOW.load(Ordering::Acquire), "the open answered before asking for a view from after it");
+    let (want, view) = HANDED.lock().unwrap().take().expect("the open answered without asking for a view from after it");
+    assert_eq!(want.wait, Some(FROM_NOW_WAIT), "the open waits for that view only so long");
+    let name = opened.get("name").and_then(Value::str).unwrap().to_string();
+    let next = Ctx { obs: view, ..ctx(CallerKey::Pane(10), Vec::new(), Config::default()) };
+    assert_eq!(target(&next, &name).map_err(|r| r.message), Ok(4248), "{name:?} in the view the open waited for");
+    let list = ops_read::list(&Conn::new(&hub, Peer::default(), None), &next);
+    assert_eq!(row(&list, 4248).and_then(|r| r.get("name")).and_then(Value::str), Some(name.as_str()), "{list:?}");
 }
 
 /// A pane the registry has, its process this test's own, so it counts

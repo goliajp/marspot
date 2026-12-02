@@ -293,25 +293,6 @@ impl Shared {
     }
 }
 
-/// Marks the observer dead when its thread ends, by return or by
-/// unwinding, and wakes everyone waiting on it.
-struct Obituary<'a>(&'a Shared);
-
-impl Drop for Obituary<'_> {
-    fn drop(&mut self) {
-        let mut g = self.0.state();
-        g.dead = true;
-        if std::thread::panicking() && !g.stop {
-            marspot::lx_error!(
-                "shell.observe.died",
-                "the observer thread panicked; consumers keep the last observation"
-            );
-        }
-        drop(g);
-        self.0.changed.notify_all();
-    }
-}
-
 pub struct Observer {
     shared: Arc<Shared>,
 }
@@ -384,6 +365,13 @@ impl Observer {
     /// come.  Acting on a stale view is safe, because whoever acts
     /// re-checks the `ProcId` first.
     pub fn fresh(&self, max_age: Duration) -> Arc<Observation> {
+        self.fresh_within(max_age, None)
+    }
+
+    /// [`fresh`](Self::fresh), waiting no longer than `wait` (`None`:
+    /// as long as it takes); past it, the latest, however old.  A build
+    /// stuck on the host must not hold a caller that has an answer.
+    pub fn fresh_within(&self, max_age: Duration, wait: Option<Duration>) -> Arc<Observation> {
         let asked = Instant::now();
         let mut g = self.shared.state();
         loop {
@@ -402,7 +390,16 @@ impl Observer {
             }
             g.wanted = true;
             self.shared.changed.notify_all();
-            g = self.shared.changed.wait(g).unwrap_or_else(std::sync::PoisonError::into_inner);
+            let Some(left) = wait.map(|w| w.saturating_sub(asked.elapsed())) else {
+                g = self.shared.changed.wait(g).unwrap_or_else(std::sync::PoisonError::into_inner);
+                continue;
+            };
+            if left.is_zero() {
+                let age_ms = asked.saturating_duration_since(g.latest.at).as_millis() as u64;
+                marspot::lx_warn!("shell.observe.late", "no new observation within the wait; serving the latest", age_ms = age_ms);
+                return g.latest.clone();
+            }
+            g = self.shared.changed.wait_timeout(g, left).unwrap_or_else(std::sync::PoisonError::into_inner).0;
         }
     }
 
@@ -438,7 +435,7 @@ mod walk;
 pub use argv_cache::ArgvCache;
 pub use env_cache::EnvCache;
 pub use walk::{changes, keep_walking};
-use walk::run;
+use walk::{Obituary, run};
 
 #[cfg(test)]
 pub(crate) mod tests;

@@ -12,7 +12,7 @@ use super::super::{Hub, MainCmd};
 use super::super::caller::{CallerKey, Peer};
 use super::super::config::Config;
 use super::super::conn::Conn;
-use super::super::dispatch::Ctx;
+use super::super::dispatch::{Ctx, Want};
 use super::super::panel_act;
 use super::{ctx, entry, hub_at, temp};
 use crate::observe::Observation;
@@ -37,7 +37,7 @@ fn closes(what: HelperPanelAct) -> (Vec<(u64, RetireMode)>, (u32, u32)) {
 /// window by the time it reads the close.
 fn closes_seeing(
     what: HelperPanelAct,
-    view: fn(&Ctx, Duration) -> Arc<Observation>,
+    view: fn(&Ctx, Want) -> Arc<Observation>,
     says: &str,
     windowed: &[u64],
 ) -> (Vec<(u64, RetireMode)>, (u32, u32), String) {

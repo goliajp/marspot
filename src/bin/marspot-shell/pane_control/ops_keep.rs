@@ -182,7 +182,7 @@ pub(crate) fn open_kept(k: &Kept) -> Result<u64, Reject> {
         caller_name: "marspot keep".into(),
         obs: observe::shared().fresh(observe::INTERVAL),
         cfg: h.config(),
-        view: |_, age| observe::shared().fresh(age),
+        view: |_, w| observe::shared().fresh_within(w.age, w.wait),
     };
     let a = open_args(k, super::dispatch::alive);
     let v = ops_pane::open_kept(&mut conn, &ctx, &a, k.extra.code)?;
