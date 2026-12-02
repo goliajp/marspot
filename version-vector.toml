@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1264"  # the message record syncs with fsync, not a full drive flush
+shell   = "0.7.1265"  # a usage pass adds its 429 waits to the shared file instead of replacing it
 core    = "0.12.917"  # the updater stages marspot-mail before the shell
 session = "0.11.532"  # the updater stages marspot-mail before the shell

@@ -112,7 +112,6 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
 /// directories' order, asked for its usage.
 pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> (Vec<ConfigDir>, Vec<Account>) {
     let mut waits = Waits::load(waits_file);
-    let before = waits.to_json();
     waits.prune(now);
     let mut held = held;
     let mut out = Vec::new();
@@ -130,9 +129,7 @@ pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, now
         account.expire(now);
         out.push(account);
     }
-    if waits.to_json() != before {
-        let _ = waits.save(waits_file);
-    }
+    let _ = waits.store(waits_file, now);
     (dirs, out)
 }
 

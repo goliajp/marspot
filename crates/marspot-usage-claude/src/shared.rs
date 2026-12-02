@@ -103,7 +103,6 @@ pub fn waits_file(dir: &Dir) -> PathBuf {
 pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64, limits: Limits) -> Readings {
     let until = Instant::now() + limits.pass;
     let mut waits = Waits::load(waits_file);
-    let had = waits.to_json();
     waits.prune(now);
     let kept = |dir: &ConfigDir, open: Option<bool>| {
         let mut row = before?.accounts.iter().find(|a| a.profile == dir.profile)?.clone();
@@ -128,10 +127,8 @@ pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64,
         };
         accounts.extend(row);
     }
-    if waits.to_json() != had {
-        // the next pass asks again sooner than it should, no worse
-        let _ = waits.save(waits_file);
-    }
+    // on failure the next pass asks again sooner than it should, no worse
+    let _ = waits.store(waits_file, now);
     Readings { agent: Agent::Claude, read_at: now, accounts }
 }
 
