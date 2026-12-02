@@ -61,3 +61,19 @@ fn refused_five_another_limit_moves_the_pane() {
     let s = Shut { pane: Some(Window::FiveHour), ..shut(&rooms, None, NOW + 600) };
     assert!(wait_h(&s, &Seen::default(), NOW).is_some());
 }
+
+#[test]
+fn refused_five_an_end_read_past_five_hours_waits_five_hours_at_most() {
+    let rooms = [(1, room(Some(0.99), 0.4, None))];
+    assert_eq!(wait_h(&shut(&rooms, None, NOW + 10 * 3600), &Seen::default(), NOW), Some(5.0));
+}
+
+#[test]
+fn refused_five_a_pane_the_view_holds_no_rate_for_moves() {
+    let mut view = View::for_click(NOW, Vec::new(), None);
+    assert!(!waits(&view, 5, Class::Plain, 0.01), "no rate: the move rule");
+    view.panes.push((5, 1, Class::Plain, 0.0, false));
+    assert!(waits(&view, 5, Class::Plain, 0.01), "a known idle pane loses nothing by waiting");
+    view.panes[0].3 = 1.0;
+    assert!(!waits(&view, 5, Class::Plain, 3.0), "a busy one loses more than a switch");
+}

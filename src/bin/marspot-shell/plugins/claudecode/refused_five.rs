@@ -61,14 +61,19 @@ pub(super) fn wait_h(s: &Shut, seen: &Seen, now: i64) -> Option<f64> {
         return None;
     }
     let ends = if s.renews_at > now { s.renews_at } else { refused_5h.map(|o| o.at + FIVE_S)? };
+    // a window never runs longer than five hours: a later end read is wrong
+    let ends = ends.min(now + FIVE_S);
     (ends > now).then(|| (ends - now) as f64 / 3600.0)
 }
 
 /// Whether pane `sid` of `class` waits `wait_h` hours rather than
 /// moving: its rate as the view reads it, the switch at the typical
-/// rewrite for the context its last reply read.
+/// rewrite for the context its last reply read.  The view gives every
+/// pane it plans a rate (its class's default when none was measured);
+/// a pane it does not hold has no rate to weigh the wait by and moves,
+/// as every refused pane did before the wait existed.
 pub(super) fn waits(view: &View, sid: u64, class: Class, wait_h: f64) -> bool {
-    let rate = view.panes.iter().find(|p| p.0 == sid).map_or(0.0, |p| p.3);
+    let Some(rate) = view.panes.iter().find(|p| p.0 == sid).map(|p| p.3) else { return false };
     let ctx = view.tokens.get(&sid).copied().unwrap_or(SWITCH_TOKENS as u64);
     v5::waits(rate, wait_h, v5::switch(switch_cost::weeks(None, class, ctx), rate))
 }
