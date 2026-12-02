@@ -64,7 +64,7 @@ fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: 
             let born = t + (births.uniform() * STEP as f64) as i64;
             let what = name("b", k);
             let mut s = Stream::new(world, seed, &what);
-            let life = g.lives.draw(&mut s).unwrap_or(span + 1.0);
+            let life = g.birth_lives.draw(&mut s).unwrap_or(span + 1.0);
             let sid = sid0 + (g.initial_left.len() + k) as u64;
             k += 1;
             if born < run.end && sid < sid0 + SEAT_SIDS {

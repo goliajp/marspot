@@ -35,8 +35,14 @@ pub struct Group {
     /// New panes per hour, by hour of the week.
     pub births: Rates,
     /// Pane lifetimes, the panes still open at the end counted as
-    /// lower bounds; a group with no pane ended takes its agent's.
+    /// lower bounds; a group with no pane ended takes its agent's.  An
+    /// initial pane and its seat's successors draw from these.
     pub lives: Lives,
+    /// The lifetimes of the panes born inside the trace alone, which
+    /// births draw from.  The initial panes' long lives belong to the
+    /// seats, which keep them open for the whole run already; drawn by
+    /// births too, they kept a share of every birth open for days.
+    pub birth_lives: Lives,
     pub turns: Empirical,
     pub rests: Empirical,
     pub usage: Usage,
@@ -105,9 +111,18 @@ pub fn fit(text: &str) -> Option<Fit> {
         let all: Vec<(f64, bool)> = by_group.iter().filter(|(k, _)| k.0 == g.agent).flat_map(|(_, ps)| lives(ps, start, end)).collect();
         g.lives = Lives::fit(&all);
     }
+    for g in groups.iter_mut().filter(|g| g.birth_lives.ended() == 0) {
+        let born: Vec<(f64, bool)> = by_group.iter().filter(|(k, _)| k.0 == g.agent).flat_map(|(_, ps)| lives(&born_in(ps, start), start, end)).collect();
+        g.birth_lives = Lives::fit(&born);
+    }
     super::fit_more::helpers(&recs, &all, &mut groups);
     let resets = super::resets::rates(text);
     Some(Fit { start, end, groups, accounts: super::fit_more::accounts(&recs), growth: 0.0, attend_lines, resets })
+}
+
+/// The panes of `ps` born inside a trace that starts at `start`.
+fn born_in<'a>(ps: &[&'a Pane], start: i64) -> Vec<&'a Pane> {
+    ps.iter().filter(|p| p.first > start + SNAPSHOT).copied().collect()
 }
 
 fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), attend_lines: bool) -> Group {
@@ -124,6 +139,7 @@ fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), at
         initial_left,
         births: Rates::fit(&events, &watched(start, end)),
         lives: Lives::fit(&lives(ps, start, end)),
+        birth_lives: Lives::fit(&lives(&born_in(ps, start), start, end)),
         turns: Empirical::new(ps.iter().flat_map(|p| p.turns.iter().map(|(a, b)| (b - a) as f64)).collect()),
         rests: Empirical::new(ps.iter().flat_map(|p| p.rests.iter().copied()).collect()),
         usage,
