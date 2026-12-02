@@ -7,8 +7,10 @@
 //! connected, and no other wake-up.  When the relay cannot be reached,
 //! or drops the connection, the next try waits twice as long as the
 //! last, from a second up to five minutes; a registration that held a
-//! minute starts the wait over.  `relay.state` in the remote directory
-//! says `registered <route id>` or `down <unix seconds>`.
+//! minute starts the wait over.  Each try resolves the relay's address
+//! once and dials what it resolved to (`relay_target`).  `relay.state`
+//! in the remote directory says `registered <route id>` or `down <unix
+//! seconds>`.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -19,23 +21,8 @@ use grpcx_crypto::Ed25519KeyPair;
 use marspot_remote_proto::relay::{self as rp, LINK_DATA, LINK_PING, LINK_PONG};
 
 use crate::link::{Got, Sink, Source};
+use crate::relay_target::Target;
 use crate::studio_link::{StudioLink, recv_within, send_within};
-
-/// Whether the relay at `addr` may be dialled: only on this machine
-/// for now.  The connection to the relay is plain TCP, and over it an
-/// on-path party could read the route id and pass a live registration
-/// challenge through to the real studio; the records stay sealed either
-/// way, but the route would be its to hold.  Until that connection has
-/// TLS, a relay elsewhere is refused (`Err` says why).
-pub fn dialable(addr: &str) -> Result<(), String> {
-    use std::net::ToSocketAddrs;
-    let at: Vec<_> = addr.to_socket_addrs().map_err(|e| format!("{addr} does not resolve: {e}"))?.collect();
-    match at.iter().find(|a| !a.ip().is_loopback()) {
-        _ if at.is_empty() => Err(format!("{addr} resolves to nothing")),
-        Some(a) => Err(format!("{addr} is not on this machine ({a}); the relay connection has no TLS yet")),
-        None => Ok(()),
-    }
-}
 
 /// A message of a relayed call: a kind byte and its body.
 pub fn link_message(m: &[u8]) -> io::Result<Got> {
@@ -122,7 +109,9 @@ impl Sink for CallSink {
 
 /// Where and how to reach the relay.
 pub struct Dial {
-    pub addr: String,
+    pub target: Target,
+    /// The TLS client config of a TLS target.
+    pub tls: Option<grpcx_crypto::TlsConfig>,
     pub dir: PathBuf,
     pub route_key: Ed25519KeyPair,
     /// How long the handshake has, per read.
@@ -143,15 +132,16 @@ pub fn run(d: &Dial, device: impl Fn(CallSource, CallSink) + Send + Sync + Clone
     let mut wait = FIRST_WAIT;
     loop {
         let since = Instant::now();
-        match StudioLink::connect(&d.addr, &d.route_key, KEEPALIVE) {
+        let at = d.target.host();
+        match StudioLink::dial(&d.target, d.tls.as_ref(), &d.route_key, KEEPALIVE) {
             Ok(link) => {
                 let route = rp::hex(&link.route());
                 state(&d.dir, &format!("registered {route}"));
-                eprintln!("marspot-remote: registered with the relay at {} for route {route}", d.addr);
+                eprintln!("marspot-remote: registered with the relay at {at} for route {route}");
                 let why = serve(d, &link, &device);
                 eprintln!("marspot-remote: the relay connection ended: {why}");
             }
-            Err(e) => eprintln!("marspot-remote: the relay at {} is not reachable: {e}", d.addr),
+            Err(e) => eprintln!("marspot-remote: the relay at {at} is not reachable: {e}"),
         }
         state(&d.dir, &format!("down {}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |t| t.as_secs())));
         if since.elapsed() >= HELD {
@@ -179,19 +169,5 @@ fn serve(d: &Dial, link: &StudioLink, device: &(impl Fn(CallSource, CallSink) + 
         if let Err(e) = spawned {
             eprintln!("marspot-remote: no thread for a device: {e}");
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn only_a_relay_on_this_machine_is_dialled() {
-        assert!(dialable("127.0.0.1:4433").is_ok());
-        assert!(dialable("[::1]:4433").is_ok());
-        assert!(dialable("192.0.2.1:4433").is_err(), "an address elsewhere");
-        assert!(dialable("relay.invalid:4433").is_err(), "a name that does not resolve");
-        assert!(dialable("no port").is_err());
     }
 }

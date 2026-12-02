@@ -1,7 +1,7 @@
 //! The relay's caps and time limits on loopback sockets, with small
 //! limits: how many studios it holds, how many devices may wait for a
-//! join, how long they wait, what ends a wait early, and the cut of a
-//! message over the size cap.
+//! join, how long they wait, what ends a wait early, the cut of a
+//! message over the size cap, and what one source address may take.
 
 mod common;
 
@@ -94,4 +94,58 @@ fn a_message_over_the_cap_ends_the_session_and_is_not_passed_on() {
     if let Event::Message(m) = call.recv(T).unwrap() {
         panic!("a message after the cut: {} bytes", m.len());
     }
+}
+
+#[test]
+fn a_device_that_leaves_after_its_first_message_gives_its_place_back_at_once() {
+    let r = relay("left-parked", Limits::default());
+    let link = studio(&r);
+    let call = device(&r, &rp::hex(&link.route()));
+    eventually("the device waits", || r.hub.pending() == 1);
+    // the studio does not join; the device's first message is parked
+    call.send(b"\x00hello").unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let t0 = Instant::now();
+    call.close();
+    eventually("the place is given back", || r.hub.pending() == 0);
+    assert!(t0.elapsed() < Limits::default().join_within / 2, "given back at once, not at the join time: {:?}", t0.elapsed());
+}
+
+#[test]
+fn one_source_takes_only_its_share_of_the_waiting_devices() {
+    let r = relay("share", Limits::default());
+    // a route holds SESSIONS_PER_ROUTE sessions: the share spans routes
+    let links: Vec<_> = (0..3).map(|_| studio(&r)).collect();
+    let routes: Vec<_> = links.iter().map(|l| rp::hex(&l.route())).collect();
+    let share = marspot_relay::gate::PENDING_PER_SOURCE;
+    let waiting: Vec<_> = (0..share).map(|i| device(&r, &routes[i / marspot_relay::SESSIONS_PER_ROUTE])).collect();
+    eventually("the source's share waits", || r.hub.pending() == share);
+    let s = end_of(&device(&r, &routes[2]));
+    assert_eq!((s.code, s.message.as_str()), (StatusCode::ResourceExhausted, "this address holds its share"));
+    assert_eq!(r.hub.pending(), share, "the global cap is far off");
+    drop(waiting);
+    eventually("the share is given back", || r.hub.pending() == 0);
+    let again = device(&r, &routes[2]);
+    eventually("a new device waits", || r.hub.pending() == 1);
+    drop(again);
+}
+
+#[test]
+fn one_source_opens_thirty_calls_a_minute() {
+    let r = relay("rate", Limits::default());
+    let nobody = rp::hex(&[9u8; rp::ROUTE_LEN]);
+    let per_minute = marspot_relay::gate::CALLS_PER_MINUTE;
+    let t0 = Instant::now();
+    let mut let_in = 0;
+    let refused = loop {
+        let s = end_of(&device(&r, &nobody));
+        if s.code != StatusCode::Unavailable || let_in > 2 * per_minute as usize {
+            break s;
+        }
+        let_in += 1;
+    };
+    assert_eq!((refused.code, refused.message.as_str()), (StatusCode::ResourceExhausted, "too many calls from this address"));
+    // the bucket refills by half a call a second while the calls are made
+    let most = per_minute + t0.elapsed().as_secs_f64() * per_minute / 60.0;
+    assert!(let_in >= per_minute as usize && let_in as f64 <= most, "{let_in} calls let in, {most:.1} at most");
 }

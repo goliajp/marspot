@@ -15,12 +15,20 @@
 //! device is out of the device table, or its id is in it with another
 //! key, the launch is not used.  A pairing drops the paired id's
 //! launches (`forget_device`).
+//!
+//! A line of the older format (four fields, no device key) cannot be
+//! bound to a key and is not used: filling in the device's key now
+//! would accept a launch made under a key it has since replaced.  Such
+//! lines, and lines that do not parse, are counted and logged once per
+//! process; that device resumes with its device key and the next write
+//! of the file leaves them out.
 
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use grpcx_crypto::e2e::{LaunchRecord, Secret32};
 
@@ -66,11 +74,40 @@ fn parse(line: &str) -> Option<Launch> {
     Some(Launch { resume_id, device_id, device_key, key, made })
 }
 
+/// What a read of the file found besides the launches.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Skipped {
+    /// Lines of the older format, without the device key.
+    pub older: usize,
+    /// Lines that do not parse at all.
+    pub unreadable: usize,
+}
+
+fn tally(text: &str) -> (Vec<Launch>, Skipped) {
+    let mut skipped = Skipped::default();
+    let mut all = Vec::new();
+    for line in text.lines().filter(|l| !l.is_empty()) {
+        match parse(line) {
+            Some(l) => all.push(l),
+            None if line.split('\t').count() == 4 => skipped.older += 1,
+            None => skipped.unreadable += 1,
+        }
+    }
+    (all, skipped)
+}
+
+static LOGGED: AtomicBool = AtomicBool::new(false);
+
 /// The launches not yet too old.
 pub fn read(dir: &Path) -> Vec<Launch> {
     let text = fs::read_to_string(dir.join(FILE)).unwrap_or_default();
     let cutoff = now().saturating_sub(MAX_AGE_S);
-    text.lines().filter_map(parse).filter(|l| l.made >= cutoff).collect()
+    let (mut all, s) = tally(&text);
+    if s != Skipped::default() && !LOGGED.swap(true, Ordering::Relaxed) {
+        eprintln!("marspot-remote: {FILE}: {} launches of the older format and {} unreadable lines are not used", s.older, s.unreadable);
+    }
+    all.retain(|l| l.made >= cutoff);
+    all
 }
 
 /// Writers of the file in this process take turns.
@@ -152,5 +189,14 @@ mod tests {
         fs::write(d.join(FILE), format!("{}\t01\t{}\t5\t{}\n", hex(&[1; 16]), hex(&[1; 32]), hex(&[1; 65]))).unwrap();
         assert!(read(&d).is_empty(), "a launch past its age is not used");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn older_and_unreadable_lines_are_counted_and_not_used() {
+        let new = format!("{}\t01\t{}\t5\t{}", hex(&[1; 16]), hex(&[1; 32]), hex(&[1; 65]));
+        let old = format!("{}\t02\t{}\t5", hex(&[2; 16]), hex(&[2; 32]));
+        let (all, s) = tally(&format!("{new}\n{old}\nnot a launch\n\n"));
+        assert_eq!(all.len(), 1);
+        assert_eq!(s, Skipped { older: 1, unreadable: 1 });
     }
 }

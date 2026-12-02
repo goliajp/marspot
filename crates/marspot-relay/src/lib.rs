@@ -12,12 +12,14 @@
 //! written down in `marspot_remote_proto::relay`.
 //!
 //! `hub` holds who is online and the sessions being joined, `service`
-//! is the grpcx service, `bucket` the per-route rate limit, `stats` the
+//! is the grpcx service, `gate` what one source address may take and
+//! which pages may connect, `bucket` the per-route rate limit, `stats` the
 //! counters, `wt_client` a device's side of WebTransport for tests and
 //! the soak.  The studio's side of the calls is in marspot-remote
 //! (`studio_link`), which derives route ids the same way.
 
 pub mod bucket;
+pub mod gate;
 pub mod hub;
 pub mod service;
 pub mod stats;

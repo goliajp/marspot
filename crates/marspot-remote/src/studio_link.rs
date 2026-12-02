@@ -9,8 +9,10 @@ use std::io;
 use std::time::Duration;
 
 use grpcx::{Liveness, Metadata, Method, RpcError, RpcKind, StreamChannel, StreamRx, StreamTx};
-use grpcx_crypto::{Ed25519KeyPair, Hash, Sha256};
+use grpcx_crypto::{Ed25519KeyPair, Hash, Sha256, TlsConfig};
 use marspot_remote_proto::relay::{self as rp, ROUTE_LEN, StudioMsg, TOKEN_LEN};
+
+use crate::relay_target::Target;
 
 /// How long the relay has for each step of the registration.
 const JOIN_WITHIN: Duration = Duration::from_secs(10);
@@ -28,6 +30,10 @@ pub fn route_of(route_key: &[u8; 32]) -> [u8; ROUTE_LEN] {
     let mut r = [0u8; ROUTE_LEN];
     r.copy_from_slice(&d[..ROUTE_LEN]);
     r
+}
+
+fn liveness(keepalive: Duration) -> Liveness {
+    Liveness { keepalive, idle_timeout: keepalive + JOIN_WITHIN * 3 }
 }
 
 pub fn method(name: &str) -> Method {
@@ -65,11 +71,36 @@ pub struct StudioLink {
 }
 
 impl StudioLink {
-    /// Connect to the relay at `addr` and register the route of `key`.
-    /// `keepalive` is how often a quiet connection is pinged.
+    /// Connect to a relay on this machine at `addr`, plain, and register
+    /// the route of `key`.  `keepalive` is how often a quiet connection
+    /// is pinged.  For tests and tools; the process dials with `dial`.
     pub fn connect(addr: &str, key: &Ed25519KeyPair, keepalive: Duration) -> io::Result<StudioLink> {
-        let liveness = Liveness { keepalive, idle_timeout: keepalive + JOIN_WITHIN * 3 };
-        let ch = StreamChannel::connect_ws_mux(addr, AUTHORITY, Some(liveness)).map_err(rpc)?;
+        let ch = StreamChannel::connect_ws_mux(addr, AUTHORITY, Some(liveness(keepalive))).map_err(rpc)?;
+        Self::register(ch, key)
+    }
+
+    /// Resolve `target` once and connect to the first of its addresses
+    /// that answers, over TLS with `tls` when the target asks for it,
+    /// then register.
+    pub fn dial(target: &Target, tls: Option<&TlsConfig>, key: &Ed25519KeyPair, keepalive: Duration) -> io::Result<StudioLink> {
+        let addrs = target.resolve().map_err(|e| io::Error::new(io::ErrorKind::NotFound, e))?;
+        let lv = Some(liveness(keepalive));
+        let mut last = io::Error::new(io::ErrorKind::NotFound, "no address");
+        for at in addrs {
+            let ch = match (target, tls) {
+                (Target::Tls { name, .. }, Some(tls)) => StreamChannel::connect_ws_mux_tls(at, tls, name, AUTHORITY, lv),
+                (Target::Tls { .. }, None) => return Err(io::Error::new(io::ErrorKind::InvalidInput, "a TLS relay without a TLS config")),
+                (Target::Plain { .. }, _) => StreamChannel::connect_ws_mux_at(at, &target.host(), AUTHORITY, lv),
+            };
+            match ch {
+                Ok(ch) => return Self::register(ch, key),
+                Err(e) => last = rpc(e),
+            }
+        }
+        Err(last)
+    }
+
+    fn register(ch: StreamChannel, key: &Ed25519KeyPair) -> io::Result<StudioLink> {
         let public = key.public_key();
         let route = route_of(&public);
         let md = Metadata { headers: vec![(rp::ROUTE.into(), rp::hex(&route).into_bytes()), (rp::ROUTE_KEY.into(), rp::hex(&public).into_bytes())] };

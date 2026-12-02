@@ -2,11 +2,14 @@ use super::Want;
 
 #[test]
 fn remote_settings_default_to_off_with_no_relay_and_no_listener() {
-    assert_eq!(Want::parse(""), Want { enabled: false, relay: None, listen: None, origins: vec![] });
+    assert_eq!(Want::parse(""), Want { enabled: false, relay: None, relay_ca: None, listen: None, origins: vec![] });
     let w = Want::parse("remote_enabled = true # on\nremote_relay = \"relay.example:443\"\nremote_listen = \"127.0.0.1:4500\"\ncontrol_enabled = false\nremote_origins = \"https://a.example, https://b.example\"\n");
     let origins = vec!["https://a.example".into(), "https://b.example".into()];
-    assert_eq!(w, Want { enabled: true, relay: Some("relay.example:443".into()), listen: Some("127.0.0.1:4500".into()), origins });
+    assert_eq!(w, Want { enabled: true, relay: Some("relay.example:443".into()), relay_ca: None, listen: Some("127.0.0.1:4500".into()), origins });
     assert_eq!(w.token(), "relay.example:443|127.0.0.1:4500|https://a.example,https://b.example");
+    let tls = Want::parse("remote_relay = \"wss://relay.example\"\nremote_relay_ca = \"/tmp/relay.pem\"\n");
+    assert_eq!(tls.relay_ca.as_deref(), Some("/tmp/relay.pem"));
+    assert_eq!(tls.token(), "wss://relay.example|||/tmp/relay.pem", "a pinned certificate is part of the settings");
     assert!(!Want::parse("remote_enabled = nope\n").enabled);
     assert_eq!(Want::parse("remote_listen = \"\"\n").listen, None, "an empty address listens nowhere");
 }

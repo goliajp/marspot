@@ -52,7 +52,9 @@ fn device(addr: &str, tls: &TlsConfig, route: &str, seed: u64, until: Instant, s
         for _ in 0..300 {
             x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             let len = 64 + (x >> 33) as usize % (16 * 1024);
-            let m: Vec<u8> = (0..len).map(|i| (x >> (i % 56)) as u8).collect();
+            // a link message: the relay reads the kind byte of what the
+            // studio sends, and a refusal kind would end the session
+            let m: Vec<u8> = std::iter::once(rp::LINK_DATA).chain((1..len).map(|i| (x >> (i % 56)) as u8)).collect();
             call.send(&m).unwrap_or_else(|e| fail(e));
             match call.recv(Duration::from_secs(30)) {
                 Ok(Event::Message(back)) if back == m => {}

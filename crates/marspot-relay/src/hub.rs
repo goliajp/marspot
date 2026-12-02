@@ -100,6 +100,8 @@ pub struct Hub {
     /// sees, kept only when a test asks for it.
     pub capture: Option<Mutex<std::fs::File>>,
     pub limits: Limits,
+    /// Each source's rate and share, and the pages allowed.
+    pub gate: crate::gate::Gate,
 }
 
 impl Hub {
@@ -161,8 +163,9 @@ impl Hub {
     }
 
     /// A device asks for `route`: a new session, announced to the
-    /// studio.
-    pub fn arrive(&self, route: Route) -> Result<Arc<Session>, Refusal> {
+    /// studio.  The device's sending half is in the session before the
+    /// studio hears of it, so a join that comes at once finds it.
+    pub fn arrive(&self, route: Route, device_tx: Option<StreamTx>) -> Result<Arc<Session>, Refusal> {
         let mut g = self.lock();
         let Some(studio) = g.studios.get(&route) else {
             return Err(Refusal::Offline(g.seen.get(&route).copied()));
@@ -181,7 +184,7 @@ impl Hub {
             id,
             route,
             token,
-            device_tx: Mutex::new(None),
+            device_tx: Mutex::new(device_tx),
             studio_tx: Mutex::new(None),
             joined: Notify::new(),
             ended: AtomicBool::new(false),
@@ -223,9 +226,9 @@ mod tests {
     fn a_device_reaches_only_a_registered_studio_and_its_last_sighting_is_kept() {
         let hub = Hub::default();
         let r = [1u8; ROUTE_LEN];
-        assert_eq!(hub.arrive(r).err(), Some(Refusal::Offline(None)));
+        assert_eq!(hub.arrive(r, None).err(), Some(Refusal::Offline(None)));
         let reg = hub.register(r).unwrap();
-        let s = hub.arrive(r).unwrap();
+        let s = hub.arrive(r, None).unwrap();
         let Ok(StudioMsg::Arrive { session, token }) = reg.arrivals.try_recv() else { panic!("no arrival") };
         assert_eq!(session, s.id);
         assert!(hub.join(session, &[2u8; ROUTE_LEN], &token).is_none(), "another route");
@@ -233,7 +236,7 @@ mod tests {
         assert!(hub.join(session, &r, &token).is_some());
         assert!(hub.join(session, &r, &token).is_none(), "joined once only");
         hub.unregister(r, reg.generation);
-        assert!(matches!(hub.arrive(r), Err(Refusal::Offline(Some(_)))));
+        assert!(matches!(hub.arrive(r, None), Err(Refusal::Offline(Some(_)))));
     }
 
     #[test]
@@ -241,7 +244,7 @@ mod tests {
         let hub = Hub::default();
         let r = [5u8; ROUTE_LEN];
         let reg = hub.register(r).unwrap();
-        let s = hub.arrive(r).unwrap();
+        let s = hub.arrive(r, None).unwrap();
         assert_eq!(hub.pending(), 1);
         hub.unregister(r, reg.generation);
         assert_eq!(hub.pending(), 0);
@@ -256,9 +259,9 @@ mod tests {
         let new = hub.register(r).unwrap();
         assert!(old.replaced.try_take(), "the older one is told");
         hub.unregister(r, old.generation);
-        assert!(hub.arrive(r).is_ok(), "the newer one still holds the route");
+        assert!(hub.arrive(r, None).is_ok(), "the newer one still holds the route");
         hub.unregister(r, new.generation);
-        assert!(hub.arrive(r).is_err());
+        assert!(hub.arrive(r, None).is_err());
     }
 
     #[test]
@@ -268,14 +271,14 @@ mod tests {
         let reg = hub.register(r).unwrap();
         let mut held = Vec::new();
         for _ in 0..crate::SESSIONS_PER_ROUTE {
-            let s = hub.arrive(r).unwrap();
+            let s = hub.arrive(r, None).unwrap();
             hub.forget(s.id);
             held.push(s);
             let _ = reg.arrivals.try_recv();
         }
-        assert_eq!(hub.arrive(r).err(), Some(Refusal::Busy));
+        assert_eq!(hub.arrive(r, None).err(), Some(Refusal::Busy));
         held.pop();
-        assert!(hub.arrive(r).is_ok());
+        assert!(hub.arrive(r, None).is_ok());
         assert_eq!(hub.pending(), 1);
     }
 }
