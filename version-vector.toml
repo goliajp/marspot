@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1257"  # the updater, the usage reader and the message process run on marspot-chan instead of std mpsc
-core    = "0.12.912"  # the updater uses marspot-chan
+shell   = "0.7.1258"  # the messaging crate is optimised for size
+core    = "0.12.913"  # the messaging crate is optimised for size
 session = "0.11.528"  # the updater uses marspot-chan

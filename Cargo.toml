@@ -210,6 +210,13 @@ codegen-units = 1
 # `true` is a one-line change if binary size becomes a hard concern.
 strip = "debuginfo"
 
+# The messaging crate runs on no per-frame or per-byte path: its
+# binary answers one hook or command and exits, its message process
+# waits on sockets, and what the shell links of it serves control
+# requests.  Optimised for size it is some 190 KB smaller.
+[profile.release.package.marspot-peer]
+opt-level = "z"
+
 [profile.dev]
 # debug=1 (line tables) instead of the default 2 (full DWARF). Backtraces keep
 # file and line; what is lost is variable inspection in a debugger, which this
