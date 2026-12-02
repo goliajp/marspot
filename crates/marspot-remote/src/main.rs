@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use grpcx_crypto::Ed25519KeyPair;
 use grpcx_crypto::e2e::{ResponderConfig, Verified};
 use marspot_remote::log_gate::{Line, LogGate};
-use marspot_remote::{E2E_VERSIONS, HANDSHAKE_WITHIN, HEARTBEAT, MAX_DEVICES, MAX_UNAUTHENTICATED, WRITE_WITHIN, keys, link, serve, ws};
+use marspot_remote::{ANSWER_WITHIN, E2E_VERSIONS, HANDSHAKE_WITHIN, HEARTBEAT, MAX_DEVICES, MAX_UNAUTHENTICATED, WRITE_WITHIN, keys, link, serve, ws};
 
 struct Args {
     dir: PathBuf,
@@ -152,7 +152,7 @@ fn connection(s: &Shared, stream: TcpStream) {
     }
     eprintln!("marspot-remote: device {name:?} ({}) connected", keys::hex(&device_id));
     let epoch = s.next.fetch_add(1, Ordering::Relaxed);
-    serve::run(&serve::Device { control: s.a.control.clone(), epoch, name: name.clone(), heartbeat: HEARTBEAT }, inp, out);
+    serve::run(&serve::Device { control: s.a.control.clone(), epoch, name: name.clone(), heartbeat: HEARTBEAT, answer_within: ANSWER_WITHIN }, inp, out);
     s.devices.fetch_sub(1, Ordering::AcqRel);
     eprintln!("marspot-remote: device {name:?} left");
 }

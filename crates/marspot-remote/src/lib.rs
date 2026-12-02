@@ -38,5 +38,8 @@ pub const WRITE_WITHIN: Duration = Duration::from_secs(10);
 /// A device that sends nothing this long is pinged; one that answers
 /// nothing for as long again is dropped.
 pub const HEARTBEAT: Duration = Duration::from_secs(20);
+/// How long the shell has to answer one request on its control socket:
+/// a page read from a long record included.
+pub const ANSWER_WITHIN: Duration = Duration::from_secs(15);
 /// Conversation pages one device has being read at once.
 pub const READS_PER_DEVICE: usize = 2;

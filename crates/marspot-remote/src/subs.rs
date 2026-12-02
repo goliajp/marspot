@@ -7,7 +7,9 @@
 //! being stopped tries again every `RETRY` for up to `RESUME_WITHIN`,
 //! from what it last sent: the pane list as the difference from the
 //! rows the device holds, a conversation from its cursor (the shell
-//! answers with a fresh snapshot when the cursor is not its own).  A
+//! answers with a fresh snapshot when the cursor is not its own).  The
+//! shell ends a conversation's subscription with a `gone` line when its
+//! pane no longer holds it; that one is not tried again.  A
 //! subscription that ends for good leaves the table, so the device can
 //! ask for it again.
 
@@ -120,8 +122,9 @@ impl Subs {
 enum End {
     /// Nothing more to follow, or the device is gone.
     Done,
-    /// The shell's side ended after the subscription was answered.
-    Lost,
+    /// The shell's side ended after the subscription was answered, at
+    /// the time given.
+    Lost(Instant),
     /// The shell could not be reached or did not answer.
     Unreached(io::Error),
 }
@@ -144,9 +147,13 @@ impl Run {
             What::Convo(s, c) => (c, Some(s)),
         };
         let mut table = None;
+        // the first loss of a run of them: connections that each end
+        // soon after their answer do not move it, so they stop with the
+        // rest at RESUME_WITHIN
         let mut lost_at: Option<Instant> = None;
         while !self.stopped() {
             let resuming = lost_at.is_some();
+            let opened = Instant::now();
             let end = match self.connect() {
                 Err(e) => End::Unreached(e),
                 Ok(None) => End::Done,
@@ -155,26 +162,30 @@ impl Run {
                     Some(s) => self.convo(ctl, s, &mut cursor, resuming),
                 },
             };
-            match end {
+            let why = match end {
                 End::Done => return,
-                End::Lost => lost_at = Some(Instant::now()),
-                End::Unreached(e) => match lost_at {
-                    Some(t) if t.elapsed() < RESUME_WITHIN => std::thread::sleep(RETRY),
-                    _ => {
-                        if !self.stopped() {
-                            refuse(&self.out, 0, refusal::BAD_REQUEST, &format!("the shell is not reachable: {e}"));
-                        }
-                        return;
+                End::Lost(at) => {
+                    if lost_at.is_none_or(|_| at.duration_since(opened) >= RESUME_WITHIN) {
+                        lost_at = Some(at);
                     }
-                },
+                    "the shell keeps ending the subscription".to_string()
+                }
+                End::Unreached(e) => format!("the shell is not reachable: {e}"),
+            };
+            if lost_at.is_none_or(|t| t.elapsed() >= RESUME_WITHIN) {
+                if !self.stopped() {
+                    refuse(&self.out, 0, refusal::BAD_REQUEST, &why);
+                }
+                return;
             }
+            std::thread::sleep(RETRY);
         }
     }
 
     /// A control connection this subscription's `end` can shut; None
     /// when it was stopped meanwhile.
     fn connect(&self) -> io::Result<Option<Ctl>> {
-        let ctl = Ctl::open(&self.dev.control)?;
+        let ctl = Ctl::open(&self.dev.control, self.dev.answer_within)?;
         *lock(&self.conn) = Some(ctl.closer()?);
         Ok((!self.stopped()).then_some(ctl))
     }
@@ -187,6 +198,7 @@ impl Run {
             Ok(Err(r)) => return End::Unreached(refused(r)),
             Err(e) => return End::Unreached(e),
         };
+        ctl.follow();
         let list = first.get("panes").unwrap_or(&Value::Null);
         let fresh = table.is_none();
         let t = table.get_or_insert_with(|| Panes::new(self.dev.epoch));
@@ -209,11 +221,11 @@ impl Run {
                 return End::Done;
             }
         }
-        End::Lost
+        End::Lost(Instant::now())
     }
 
     fn convo(&self, mut ctl: Ctl, session: &str, cursor: &mut Option<Cursor>, resuming: bool) -> End {
-        let pane = match pane_of(&self.dev.control, session) {
+        let pane = match pane_of(&self.dev, session) {
             Ok(Some(p)) => p,
             // after the shell came back its panes may not be listed yet
             Ok(None) if resuming => return End::Unreached(io::Error::other("no pane holds that session")),
@@ -233,7 +245,13 @@ impl Run {
             Ok(Err(r)) => return End::Unreached(refused(r)),
             Err(e) => return End::Unreached(e),
         };
+        ctl.follow();
         loop {
+            // the shell's last line when the pane closed or its agent left
+            if v.get("gone").and_then(Value::bool) == Some(true) {
+                refuse(&self.out, 0, refusal::UNKNOWN_SESSION, "no pane holds that session any more");
+                return End::Done;
+            }
             if v.str_at("session") != Some(session) {
                 refuse(&self.out, 0, refusal::UNKNOWN_SESSION, "the pane moved to another session");
                 return End::Done;
@@ -251,7 +269,7 @@ impl Run {
             *cursor = Some(at);
             match ctl.line() {
                 Ok(Some(next)) => v = next,
-                _ => return End::Lost,
+                _ => return End::Lost(Instant::now()),
             }
         }
     }

@@ -36,6 +36,11 @@ pub fn accept_opts(origins: &[String]) -> ws::Accept<'_> {
 
 /// The studio side of one connection, on a thread; its verdict.
 pub fn studio(d: &Path, seed: [u8; 32], control: PathBuf, heartbeat: Duration) -> (String, std::thread::JoinHandle<io::Result<Verified>>) {
+    studio_with(d, seed, control, heartbeat, Duration::from_secs(10))
+}
+
+/// [`studio`] with how long the shell has to answer a request.
+pub fn studio_with(d: &Path, seed: [u8; 32], control: PathBuf, heartbeat: Duration, answer_within: Duration) -> (String, std::thread::JoinHandle<io::Result<Verified>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap().to_string();
     let d = d.to_path_buf();
@@ -54,7 +59,7 @@ pub fn studio(d: &Path, seed: [u8; 32], control: PathBuf, heartbeat: Duration) -
         r.set_deadline(None);
         let verified = done.verified.clone();
         let (inp, out) = link::split(r, w, done.session)?;
-        serve::run(&serve::Device { control, epoch: 1, name: "t".into(), heartbeat }, inp, out);
+        serve::run(&serve::Device { control, epoch: 1, name: "t".into(), heartbeat, answer_within }, inp, out);
         Ok(verified)
     });
     (addr, t)

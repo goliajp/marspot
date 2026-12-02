@@ -6,6 +6,7 @@
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::time::Duration;
 
 use marspot_json::Value;
 
@@ -30,9 +31,21 @@ pub fn obj(kv: Vec<(&str, Value)>) -> Value {
 }
 
 impl Ctl {
-    pub fn open(sock: &Path) -> io::Result<Ctl> {
+    /// Connect to `sock`; a request or an answer that takes longer than
+    /// `within` fails, so a shell that stopped answering holds no thread.
+    pub fn open(sock: &Path, within: Duration) -> io::Result<Ctl> {
         let w = UnixStream::connect(sock)?;
+        w.set_read_timeout(Some(within))?;
+        w.set_write_timeout(Some(within))?;
         Ok(Ctl { r: BufReader::new(w.try_clone()?), w })
+    }
+
+    /// After a subscription's answer: its changes come when they come,
+    /// so reads wait without a deadline (ending it is a [`Ctl::closer`]'s job).
+    pub fn follow(&self) {
+        // macOS refuses the option once the shell hung up; the next read
+        // then sees the end, as it would have anyway
+        let _ = self.w.set_read_timeout(None);
     }
 
     /// A handle that ends this connection from another thread.

@@ -12,7 +12,7 @@
 //! with no device connected nothing is subscribed.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -37,6 +37,8 @@ pub struct Device {
     pub name: String,
     /// How long the device may be silent before it is pinged.
     pub heartbeat: Duration,
+    /// How long the shell may take to answer a request.
+    pub answer_within: Duration,
 }
 
 pub(crate) type Shared = Arc<Mutex<Out>>;
@@ -145,9 +147,9 @@ fn handle(dev: &Device, out: &Shared, subs: &Subs, reads: &Arc<AtomicUsize>, m: 
                 reads.fetch_sub(1, Ordering::AcqRel);
                 return refuse(out, req, refusal::TOO_MANY, "two pages are being read already; ask again when one came");
             }
-            let (control, o, n) = (dev.control.clone(), Arc::clone(out), Arc::clone(reads));
+            let (d, o, n) = (dev.clone(), Arc::clone(out), Arc::clone(reads));
             let spawned = std::thread::Builder::new().name("remote-read".into()).spawn(move || {
-                if let Err(e) = page(&control, &o, req, &session, before, limit, expand) {
+                if let Err(e) = page(&d, &o, req, &session, before, limit, expand) {
                     refuse(&o, req, refusal::BAD_REQUEST, &e.to_string());
                 }
                 n.fetch_sub(1, Ordering::AcqRel);
@@ -166,15 +168,15 @@ pub(crate) fn refused(r: Refused) -> io::Error {
 }
 
 /// The pane holding `session` now, by a look at the pane list.
-pub(crate) fn pane_of(control: &Path, session: &str) -> io::Result<Option<u64>> {
-    let mut ctl = Ctl::open(control)?;
+pub(crate) fn pane_of(dev: &Device, session: &str) -> io::Result<Option<u64>> {
+    let mut ctl = Ctl::open(&dev.control, dev.answer_within)?;
     let list = ctl.request("events.subscribe", obj(vec![]))?.map_err(refused)?;
     let found = list.get("panes").map(Value::arr).unwrap_or(&[]).iter().find(|r| r.str_at("session") == Some(session) && !session.is_empty());
     Ok(found.and_then(|r| r.get("id")?.i64()).map(|i| i as u64))
 }
 
-fn page(control: &Path, out: &Shared, req: u64, session: &str, before: Option<u64>, limit: u32, expand: Option<u64>) -> io::Result<()> {
-    let pane = pane_of(control, session)?.ok_or_else(|| io::Error::other("no pane holds that session"))?;
+fn page(dev: &Device, out: &Shared, req: u64, session: &str, before: Option<u64>, limit: u32, expand: Option<u64>) -> io::Result<()> {
+    let pane = pane_of(dev, session)?.ok_or_else(|| io::Error::other("no pane holds that session"))?;
     let mut args = vec![("target", Value::from(pane.to_string())), ("limit", i64::from(limit.max(1)).into())];
     if let Some(b) = before {
         args.push(("before", b.to_string().into()));
@@ -182,7 +184,7 @@ fn page(control: &Path, out: &Shared, req: u64, session: &str, before: Option<u6
     if let Some(e) = expand {
         args.push(("expand", e.to_string().into()));
     }
-    let v = Ctl::open(control)?.request("convo.read", obj(args))?.map_err(refused)?;
+    let v = Ctl::open(&dev.control, dev.answer_within)?.request("convo.read", obj(args))?.map_err(refused)?;
     let expanded = v.get("expanded").and_then(Value::bool) == Some(true);
     let older = v.get("older").and_then(Value::bool) == Some(true);
     send(out, BULK, &Msg::ConvoPage { req, session: session.into(), msgs: rows::convo_msgs(&v), older, expanded })
