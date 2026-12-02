@@ -64,9 +64,9 @@ pub(crate) fn busy(name: &str, waking: Option<std::time::Duration>) -> Reject {
         .retry_after(ms)
 }
 
-fn refuse(reply: Option<(u32, marspot_chan::Sender<Reply>)>, r: Reject) {
+fn refuse(reply: Option<(u32, super::bell::ReplyTx)>, r: Reject) {
     if let Some((id, tx)) = reply {
-        let _ = tx.send(Reply::Refused(id, r));
+        let _ = tx.try_send(Reply::Refused(id, r));
     }
 }
 

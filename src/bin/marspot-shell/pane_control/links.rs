@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
-use marspot_chan::Sender;
+use super::bell::ReplyTx;
 use std::time::Instant;
 
 use marspot::shell_proto::{
@@ -32,13 +32,13 @@ pub(super) struct WatchEntry {
     /// now" learns it from the session's answer, and until then only its
     /// own connection may register it.
     pub since: Option<u64>,
-    pub tx: Sender<Reply>,
+    pub tx: ReplyTx,
 }
 
 pub(super) struct Links {
     next_req: AtomicU32,
     next_watch: AtomicU32,
-    pending: Mutex<HashMap<u32, Sender<Reply>>>,
+    pending: Mutex<HashMap<u32, ReplyTx>>,
     watches: Mutex<HashMap<u32, WatchEntry>>,
     inflight: Mutex<HashMap<u64, u8>>,
     /// When and at which output position a `pane.run` last saw its
@@ -90,7 +90,7 @@ impl Links {
         }
     }
 
-    pub fn expect(&self, req_id: u32, tx: Sender<Reply>) {
+    pub fn expect(&self, req_id: u32, tx: ReplyTx) {
         lock(&self.pending).insert(req_id, tx);
     }
 
@@ -105,7 +105,7 @@ impl Links {
         sid: u64,
         caller: CallerKey,
         mut body: WatchBody,
-        tx: Sender<Reply>,
+        tx: ReplyTx,
         (per_caller, total): (usize, usize),
     ) -> Result<u32, Reject> {
         let mut w = lock(&self.watches);
@@ -125,7 +125,7 @@ impl Links {
 
     /// Register a watch of the helpers plugin, within its own share of
     /// `max`; its id carries the bit the session keeps a slot for.
-    pub fn add_helper_watch(&self, sid: u64, mut body: WatchBody, tx: Sender<Reply>, max: usize) -> Result<u32, Reject> {
+    pub fn add_helper_watch(&self, sid: u64, mut body: WatchBody, tx: ReplyTx, max: usize) -> Result<u32, Reject> {
         let mut w = lock(&self.watches);
         if w.keys().filter(|id| *id & HELPER_BIT != 0).count() >= max {
             return Err(Reject::new(ErrorCode::LimitCount, format!("the helpers hold {max} waits, their most")));
@@ -226,14 +226,14 @@ impl Links {
                     && let Some(e) = lock(&self.watches).get(&f.watch_id)
                     && e.sid == f.sid
                 {
-                    let _ = e.tx.send(Reply::Fired(f));
+                    let _ = e.tx.try_send(Reply::Fired(f));
                 }
                 return true;
             }
             _ => return false,
         };
         if let Some(tx) = lock(&self.pending).get(&req_id) {
-            let _ = tx.send(reply);
+            let _ = tx.try_send(reply);
         }
         true
     }

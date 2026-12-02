@@ -248,7 +248,7 @@ fn switched_off_and_denied_and_typing() {
 #[test]
 fn watch_table_shares_and_reply_routing() {
     let links = links::Links::new();
-    let (tx, rx) = marspot_chan::channel();
+    let (tx, rx) = crate::pane_control::bell::reply_channel();
     let body = marspot::shell_proto::WatchBody {
         watch_id: 0,
         kind: marspot::shell_proto::WatchKind::Change,
@@ -327,14 +327,25 @@ fn pane_control_subscriptions_are_rung_when_the_panes_change() {
     let d = std::env::temp_dir().join(format!("marspot-bells-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     let (hub, _rx) = hub_at(&d);
-    let (tx, rx) = marspot_chan::channel();
-    let id = hub.add_bell(tx).unwrap();
+    let (tx, rx) = crate::pane_control::bell::reply_channel();
+    let waiting = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let id = hub.add_bell(crate::pane_control::bell::Doorbell::new(tx, std::sync::Arc::clone(&waiting))).unwrap();
     let mut views = panes::PaneViews::default();
     views.insert(7, panes::PaneView { state: "awaiting_user".into(), busy: None, dormant: false });
     hub.publish_panes(views.clone());
     assert!(matches!(rx.try_recv(), Ok(Reply::Rang)));
     hub.publish_panes(views);
     assert!(rx.try_recv().is_err(), "the same panes again ring nobody");
+    // nobody looked yet: a thousand more changes leave one ring waiting
+    waiting.store(false, std::sync::atomic::Ordering::Release);
+    for n in 0..1000u64 {
+        let mut v = panes::PaneViews::default();
+        v.insert(n + 100, panes::PaneView { state: "awaiting_user".into(), busy: None, dormant: false });
+        hub.publish_panes(v);
+    }
+    assert!(matches!(rx.try_recv(), Ok(Reply::Rang)));
+    assert!(rx.try_recv().is_err(), "rings are not queued one per change");
+    waiting.store(false, std::sync::atomic::Ordering::Release);
     hub.remove_bell(id);
     hub.publish_panes(panes::PaneViews::default());
     assert!(rx.try_recv().is_err(), "a subscription that ended is not rung");

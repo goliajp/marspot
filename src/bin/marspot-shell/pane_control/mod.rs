@@ -24,6 +24,7 @@ use marspot_peer::control::Reject;
 
 pub(crate) mod attend;
 mod audit;
+mod bell;
 pub(crate) mod audit_log;
 pub(crate) mod caller;
 mod config;
@@ -66,7 +67,7 @@ pub(crate) enum MainCmd {
         payload: Vec<u8>,
         /// Refuse while a multi-step script runs on the pane.
         guard_ops: bool,
-        reply: Option<(u32, Sender<Reply>)>,
+        reply: Option<(u32, bell::ReplyTx)>,
     },
     /// A core announced what it does: clear every session's watches,
     /// then register the table's again.
@@ -122,7 +123,7 @@ pub(crate) struct Hub {
     /// Which entries of the saved layout are windows open now.
     open_windows: RwLock<Arc<Vec<usize>>>,
     /// The subscriptions to the panes' changes, by id.
-    bells: Mutex<(u64, Vec<(u64, Sender<Reply>)>)>,
+    bells: Mutex<(u64, Vec<(u64, bell::Doorbell)>)>,
     audit: audit_log::Audit,
     main_tx: Sender<MainCmd>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -279,28 +280,6 @@ impl Hub {
         let (owed, cv) = &self.views_owed;
         *owed.lock().unwrap_or_else(|p| p.into_inner()) = false;
         cv.notify_all();
-    }
-
-    /// Subscribe `tx` to the panes' changes; None past one per connection.
-    fn add_bell(&self, tx: Sender<Reply>) -> Option<u64> {
-        let mut b = self.bells.lock().unwrap_or_else(|p| p.into_inner());
-        if b.1.len() >= self.config().connections {
-            return None;
-        }
-        b.0 += 1;
-        let id = b.0;
-        b.1.push((id, tx));
-        Some(id)
-    }
-
-    fn remove_bell(&self, id: u64) {
-        self.bells.lock().unwrap_or_else(|p| p.into_inner()).1.retain(|(i, _)| *i != id);
-    }
-
-    fn ring_bells(&self) {
-        for (_, tx) in &self.bells.lock().unwrap_or_else(|p| p.into_inner()).1 {
-            let _ = tx.send(Reply::Rang);
-        }
     }
 
     /// Whether the main loop should publish per-pane state: only while

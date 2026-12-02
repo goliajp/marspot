@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1250"  # a settings file edit that changes only remote access reaches the remote clients' process
+shell   = "0.7.1251"  # a control connection holds a bounded number of replies and one ring
 core    = "0.12.911"  # marspot-term: settings say whether the file was touched apart from whether they changed
 session = "0.11.527"  # marspot-term: settings say whether the file was touched apart from whether they changed

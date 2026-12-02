@@ -98,6 +98,15 @@ pub(super) fn convo_read(ctx: &Ctx, a: &ConvoReadArgs) -> Result<Value, Reject> 
     Ok(view_json(sid, &convo::newest(sid, limit).map_err(why)?))
 }
 
+/// A subscriber that does not read a line for this long is let go.
+const WRITE_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn slow_reader_gives_up(conn: &Conn) {
+    if let Some(o) = conn.out.as_ref() {
+        let _ = o.set_write_timeout(Some(WRITE_WITHIN));
+    }
+}
+
 /// Write one line; false once the caller is gone.
 fn line(conn: &mut Conn, v: Value) -> bool {
     let Some(out) = conn.out.as_mut() else { return false };
@@ -110,7 +119,8 @@ fn ok_line(conn: &mut Conn, v: Value) -> bool {
 }
 
 /// Sleep until rung; false when the caller hung up or the shell ends.
-/// Rings that came meanwhile are taken with it.
+/// What came meanwhile is taken with it, and the next change rings
+/// again: the caller looks only after this returns.
 fn rung(conn: &mut Conn) -> bool {
     loop {
         match conn.rx.recv() {
@@ -120,6 +130,7 @@ fn rung(conn: &mut Conn) -> bool {
                         return false;
                     }
                 }
+                conn.rang.store(false, std::sync::atomic::Ordering::Release);
                 return true;
             }
             Ok(Reply::HungUp) | Err(_) => return false,
@@ -136,12 +147,11 @@ pub(super) fn convo_subscribe(conn: &mut Conn, ctx: &Ctx, a: &ConvoSubscribeArgs
         None => convo::newest(sid, page),
     }
     .map_err(why)?;
-    let tx = Mutex::new(conn.tx.clone());
-    let bell: convo::Bell = Arc::new(move || {
-        let _ = tx.lock().map(|t| t.send(Reply::Rang));
-    });
+    let door = Mutex::new(conn.doorbell());
+    let bell: convo::Bell = Arc::new(move || door.lock().unwrap_or_else(|p| p.into_inner()).ring());
     let id = convo::subscribe(sid, bell).map_err(why)?;
     conn.streamed = true;
+    slow_reader_gives_up(conn);
     let armed = conn.sock.and_then(|fd| super::hangup::watch(fd, conn.tx.clone()));
     let mut at = (first.epoch, first.rev);
     let mut live = ok_line(conn, view_json(sid, &first));
@@ -181,8 +191,9 @@ fn rows(conn: &Conn, ctx: &Ctx) -> Value {
 }
 
 pub(super) fn events(conn: &mut Conn, ctx: &Ctx) -> Result<Value, Reject> {
-    let bell = conn.hub.add_bell(conn.tx.clone()).ok_or_else(|| Reject::new(ErrorCode::TooManyConnections, "too many subscriptions"))?;
+    let bell = conn.hub.add_bell(conn.doorbell()).ok_or_else(|| Reject::new(ErrorCode::TooManyConnections, "too many subscriptions"))?;
     conn.streamed = true;
+    slow_reader_gives_up(conn);
     let armed = conn.sock.and_then(|fd| super::hangup::watch(fd, conn.tx.clone()));
     let mut last = rows(conn, ctx);
     let mut live = ok_line(conn, last.clone());
