@@ -235,15 +235,17 @@ if (process.env.REPAIR_DIR) {
 
   const id = line.split("\t")[0];
   writeFileSync(table, `${id}\t04${"ab".repeat(64)}\tsig\tother\n`);
+  // the studio's own reason, carried by the relay, not the text for a studio that only closed
+  const reason = "knows this device by another key: remove this device on the studio";
   await submitPage(fresh());
   let text = await refused("the studio to refuse a pairing under another key");
-  if (!text.includes("another key") || !text.includes("Leave the field empty")) fail(`a refusal with a kept record says: ${text}`);
+  if (!text.includes(reason) || !text.includes("Leave the field empty")) fail(`a refusal with a kept record says: ${text}`);
   if (!(await keeps())) fail("a refused pairing dropped the record kept from before");
 
   await js(`localStorage.clear()`);
   await submitPage(fresh());
   text = await refused("the studio to refuse a pairing without a record");
-  if (!text.includes("another key") || text.includes("Leave the field empty")) fail(`a refusal without a record says: ${text}`);
+  if (!text.includes(reason) || text.includes("Leave the field empty")) fail(`a refusal without a record says: ${text}`);
   if (await keeps()) fail("the page kept the studio after the studio refused the pairing");
 
   writeFileSync(table, "");
