@@ -8,8 +8,8 @@ use std::path::Path;
 
 use crate::json::{Value, obj};
 
-use super::event::{Ev, Event, Kind, Ms, short};
-use super::machine::{Mail, Msg, label};
+use super::event::{Ev, Event, Kind, Ms, clock_of, short};
+use super::machine::{Mail, Msg, Phase, label};
 
 /// Outcomes kept for `asked`: what one listing needs, not a history.
 pub const MAX_ENDED: usize = 256;
@@ -61,6 +61,22 @@ impl Mail {
             .collect();
         let ended: Vec<Value> = self.ended.iter().rev().filter(|e| e.from == from).take(MAX_LISTED).map(|e| row(&e.id, &e.to, e.at, false, e.text.clone())).collect();
         obj([("open", Value::Arr(open)), ("ended", Value::Arr(ended))])
+    }
+
+    /// Where a message stands, in words for a person or the asker.
+    pub fn status(&self, id: &str) -> Option<String> {
+        let m = self.open.get(id)?;
+        let (to, from) = (label(&self.names, &m.to), label(&self.names, &m.from));
+        let busy = self.panes.get(&m.to).and_then(|p| p.busy_since).map(|t| format!(", {to} has been busy since {} UTC and it waits for that turn to end", clock_of(t)));
+        Some(match m.phase {
+            Phase::Accepted if m.failures > 0 => format!("queued: no session in {to} could take it yet ({} tries); it is handed over as soon as one can", m.failures),
+            Phase::Accepted => format!("queued: waiting for a session in {to} to take it"),
+            Phase::Handed => format!("queued, handed to {to} at {} UTC{}", clock_of(m.handed_at.unwrap_or(m.accepted_at)), busy.unwrap_or_default()),
+            Phase::Started => format!("{to} has been working on it since {} UTC", clock_of(m.started_at.unwrap_or(m.accepted_at))),
+            Phase::Answered => format!("answered; the answer is on its way to {from}"),
+            Phase::HandedBack => format!("answered, delivered to {from}"),
+            Phase::Read | Phase::Lapsed | Phase::Failed => return None,
+        })
     }
 }
 
@@ -156,7 +172,7 @@ mod tests {
     fn the_asker_reads_each_message_where_it_stands() {
         let mut m = Mail::default();
         let t0 = 1_800_000_000_000;
-        run(&mut m, Input::TurnStarted { pane: B.into(), turn: "t0".into(), ids: vec![] }, t0);
+        run(&mut m, Input::TurnStarted { pane: B.into(), turn: "t0".into(), ids: vec![], opened: vec![] }, t0);
         run(&mut m, submit("q-1", A, B, true), t0 + 60_000);
         run(&mut m, Input::HandOk { id: "q-1".into(), session: "s".into() }, t0 + 61_000);
         let a = m.asked(A);
@@ -167,7 +183,7 @@ mod tests {
         assert_eq!(newest_to(&a, to, t0 + 60_001), None, "older than the announced send: not this one");
 
         run(&mut m, Input::TurnEnded { pane: B.into(), turn: "t0".into(), text: None, who: None }, t0 + 70_000);
-        run(&mut m, Input::TurnStarted { pane: B.into(), turn: "t1".into(), ids: vec!["q-1".into()] }, t0 + 71_000);
+        run(&mut m, Input::TurnStarted { pane: B.into(), turn: "t1".into(), ids: vec!["q-1".into()], opened: vec![] }, t0 + 71_000);
         run(&mut m, Input::TurnEnded { pane: B.into(), turn: "t1".into(), text: Some("yes".into()), who: None }, t0 + 80_000);
         let answer = m.open["q-1"].answer.clone().unwrap().0;
         run(&mut m, Input::HandOk { id: answer, session: "s2".into() }, t0 + 81_000);
@@ -207,7 +223,7 @@ mod tests {
         let mut events = Vec::new();
         events.extend(m.step(submit("q-1", A, B, false), 1, &mut new_id).events);
         events.extend(m.step(Input::HandOk { id: "q-1".into(), session: "s".into() }, 2, &mut new_id).events);
-        events.extend(m.step(Input::TurnStarted { pane: B.into(), turn: "t".into(), ids: vec!["q-1".into()] }, 3, &mut new_id).events);
+        events.extend(m.step(Input::TurnStarted { pane: B.into(), turn: "t".into(), ids: vec!["q-1".into()], opened: vec![] }, 3, &mut new_id).events);
         let mut again = Mail::default();
         events.iter().for_each(|e| again.apply(e));
         assert_eq!(again.ended, m.ended);

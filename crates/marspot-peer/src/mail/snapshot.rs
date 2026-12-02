@@ -10,22 +10,31 @@ use std::path::Path;
 
 use crate::json::{self, Value, obj};
 
-use super::event::{How, Kind, MIN_COMPAT, VERSION};
+use super::event::{How, Kind, MIN_COMPAT, Ms, VERSION};
 use super::machine::{Mail, Msg, Phase};
 
 const NAME: &str = "open.snapshot";
 
 pub(super) fn save(dir: &Path, mail: &Mail, day: &str, pos: u64) -> io::Result<()> {
     let open: Vec<Value> = mail.open.values().map(to_json).collect();
-    let v = obj([("v", VERSION.into()), ("day", day.into()), ("pos", (pos as i64).into()), ("open", Value::Arr(open))]);
+    let replying = mail.replying.iter().map(|((a, b), t)| Value::Arr(vec![a.as_str().into(), b.as_str().into(), (*t).into()]));
+    let mut v = obj([("v", VERSION.into()), ("day", day.into()), ("pos", (pos as i64).into()), ("open", Value::Arr(open))]);
+    v.set("replying", Value::Arr(replying.collect()));
     let tmp = dir.join(format!(".{NAME}.tmp"));
     std::fs::write(&tmp, v.to_json())?;
     std::fs::rename(&tmp, dir.join(NAME))
 }
 
-/// The open messages and where to go on replaying from, when the
-/// snapshot can be used with the record files `days`.
-pub(super) fn load(dir: &Path, days: &[String]) -> Option<(BTreeMap<String, Msg>, String, u64)> {
+/// What a snapshot holds of the state.
+pub(super) struct Taken {
+    pub open: BTreeMap<String, Msg>,
+    pub replying: BTreeMap<(String, String), Ms>,
+}
+
+/// The state kept and where to go on replaying from, when the snapshot
+/// can be used with the record files `days`.  One written before panes
+/// were kept as replying has none.
+pub(super) fn load(dir: &Path, days: &[String]) -> Option<(Taken, String, u64)> {
     let text = std::fs::read_to_string(dir.join(NAME)).ok()?;
     let v = json::parse(&text).ok()?;
     if !(MIN_COMPAT..=VERSION).contains(&v.get("v")?.i64()?) {
@@ -42,7 +51,12 @@ pub(super) fn load(dir: &Path, days: &[String]) -> Option<(BTreeMap<String, Msg>
         let m = from_json(m)?;
         open.insert(m.id.clone(), m);
     }
-    Some((open, day, pos as u64))
+    let mut replying = BTreeMap::new();
+    for r in v.get("replying").map_or(&[][..], Value::arr) {
+        let (Some(a), Some(b), Some(t)) = (r.arr().first().and_then(Value::str), r.arr().get(1).and_then(Value::str), r.arr().get(2).and_then(Value::i64)) else { return None };
+        replying.insert((a.to_string(), b.to_string()), t);
+    }
+    Some((Taken { open, replying }, day, pos as u64))
 }
 
 fn opt_str(s: &Option<String>) -> Value {
@@ -73,6 +87,9 @@ fn to_json(m: &Msg) -> Value {
         ("turn", opt_str(&m.turn)),
     ]);
     v.set("started_at", opt_ms(m.started_at));
+    if m.opened {
+        v.set("opened", true.into());
+    }
     v.set("answer", m.answer.as_ref().map_or(Value::Null, |(a, _)| a.as_str().into()));
     v.set("how", m.answer.as_ref().map_or(Value::Null, |(_, h)| h.name().into()));
     v.set("answered_at", opt_ms(m.answered_at));
@@ -109,6 +126,7 @@ fn from_json(v: &Value) -> Option<Msg> {
         handed_at: t("handed_at"),
         turn: s("turn"),
         started_at: t("started_at"),
+        opened: v.get("opened").and_then(Value::bool) == Some(true),
         answer,
         answered_at: t("answered_at"),
         tell: v.get("tell").and_then(Value::bool) == Some(true),

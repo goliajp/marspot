@@ -6,23 +6,23 @@ use super::event::{Ev, Event, How, Kind, Ms};
 use super::machine::{HOUR, MAX_OPEN_PER_PANE, MINUTE, Mail, Phase, SECOND};
 use super::step::{Effect, Input, Out, Submit};
 
-const A: &str = "asker#1001";
-const R: &str = "worker#2002";
+pub(super) const A: &str = "asker#1001";
+pub(super) const R: &str = "worker#2002";
 const T0: Ms = 1_700_000_000_000;
 
-struct T {
-    mail: Mail,
+pub(super) struct T {
+    pub mail: Mail,
     now: Ms,
     n: u32,
-    events: Vec<Event>,
+    pub events: Vec<Event>,
 }
 
 impl T {
-    fn new() -> T {
+    pub(super) fn new() -> T {
         T { mail: Mail::default(), now: T0, n: 0, events: Vec::new() }
     }
 
-    fn go(&mut self, input: Input) -> Out {
+    pub(super) fn go(&mut self, input: Input) -> Out {
         let n = &mut self.n;
         let mut new_id = || {
             *n += 1;
@@ -35,6 +35,7 @@ impl T {
             again.apply(e);
         }
         assert_eq!(again.open, self.mail.open, "replaying the events gives the same state");
+        assert_eq!(again.replying, self.mail.replying, "and the same replies owed");
         out
     }
 
@@ -43,7 +44,7 @@ impl T {
         self
     }
 
-    fn send(&mut self, id: &str, from: &str, to: &str, in_reply_to: Option<&str>) -> Out {
+    pub(super) fn send(&mut self, id: &str, from: &str, to: &str, in_reply_to: Option<&str>) -> Out {
         self.go(Input::Submit(Submit {
             id: id.into(),
             from: from.into(),
@@ -55,28 +56,35 @@ impl T {
         }))
     }
 
-    fn handed(&mut self, id: &str, session: &str) -> Out {
+    pub(super) fn handed(&mut self, id: &str, session: &str) -> Out {
         self.go(Input::HandOk { id: id.into(), session: session.into() })
     }
 
-    fn turn(&mut self, pane: &str, turn: &str, ids: &[&str]) -> Out {
-        self.go(Input::TurnStarted { pane: pane.into(), turn: turn.into(), ids: ids.iter().map(|s| s.to_string()).collect() })
+    /// A turn that took up `ids`, all of which started it.
+    pub(super) fn turn(&mut self, pane: &str, turn: &str, ids: &[&str]) -> Out {
+        let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+        self.go(Input::TurnStarted { pane: pane.into(), turn: turn.into(), ids: ids.clone(), opened: ids })
     }
 
-    fn end(&mut self, pane: &str, turn: &str, text: Option<&str>) -> Out {
+    /// A turn already under way that took `ids` in.
+    pub(super) fn turn_mid(&mut self, pane: &str, turn: &str, ids: &[&str]) -> Out {
+        self.go(Input::TurnStarted { pane: pane.into(), turn: turn.into(), ids: ids.iter().map(|s| s.to_string()).collect(), opened: Vec::new() })
+    }
+
+    pub(super) fn end(&mut self, pane: &str, turn: &str, text: Option<&str>) -> Out {
         self.go(Input::TurnEnded { pane: pane.into(), turn: turn.into(), text: text.map(Into::into), who: None })
     }
 
-    fn phase(&self, id: &str) -> Option<Phase> {
+    pub(super) fn phase(&self, id: &str) -> Option<Phase> {
         self.mail.open.get(id).map(|m| m.phase)
     }
 
-    fn answer_of(&self, id: &str) -> Option<(String, How)> {
+    pub(super) fn answer_of(&self, id: &str) -> Option<(String, How)> {
         self.mail.open.get(id).and_then(|m| m.answer.clone())
     }
 
     /// A question from A to R, handed and taken up in turn t1.
-    fn started() -> T {
+    pub(super) fn started() -> T {
         let mut t = T::new();
         t.send("q", A, R, None);
         t.handed("q", "r1");
@@ -86,7 +94,7 @@ impl T {
     }
 }
 
-fn accepted(out: &Out) -> Vec<(String, Kind)> {
+pub(super) fn accepted(out: &Out) -> Vec<(String, Kind)> {
     out.events
         .iter()
         .filter_map(|e| match &e.ev {
@@ -96,7 +104,7 @@ fn accepted(out: &Out) -> Vec<(String, Kind)> {
         .collect()
 }
 
-fn delivers(out: &Out) -> Vec<(String, String, Option<String>)> {
+pub(super) fn delivers(out: &Out) -> Vec<(String, String, Option<String>)> {
     out.effects
         .iter()
         .filter_map(|e| match e {
@@ -137,26 +145,6 @@ fn a_turn_with_no_text_sends_a_notice_saying_so() {
     let out = t.end(R, "t1", Some("  \n"));
     assert_eq!(t.answer_of("q"), Some(("gen-1".into(), How::Notice)));
     assert!(out.bodies[0].1.contains("without a text answer"), "{:?}", out.bodies);
-}
-
-#[test]
-fn a_second_answer_to_an_answered_question_is_a_followup() {
-    let mut t = T::started();
-    t.send("a", R, A, None);
-    let out = t.send("b", R, A, Some("q"));
-    assert_eq!(accepted(&out), [("b".to_string(), Kind::Followup)]);
-    assert_eq!(t.answer_of("q"), Some(("a".into(), How::Explicit)));
-    assert!(delivers(&out)[0].2.as_deref().is_some_and(|n| n.contains("follow-up")));
-}
-
-#[test]
-fn an_answer_after_the_relay_is_a_followup() {
-    let mut t = T::started();
-    t.end(R, "t1", Some("relayed"));
-    t.turn(R, "t2", &[]);
-    let out = t.send("late", R, A, None);
-    assert_eq!(accepted(&out), [("late".to_string(), Kind::Followup)]);
-    assert_eq!(t.answer_of("q"), Some(("gen-1".into(), How::Relay)));
 }
 
 #[test]
@@ -256,7 +244,7 @@ fn a_turn_missed_while_the_shell_was_away_is_read_back() {
     t.send("q", A, R, None);
     t.handed("q", "r1");
     t.go(Input::Kick);
-    let out = t.go(Input::ThreadRead { pane: R.into(), turn: "t1".into(), ids: vec!["q".into()], ended: true, text: Some("late".into()), who: None });
+    let out = t.go(Input::ThreadRead { pane: R.into(), turn: "t1".into(), ids: vec!["q".into()], opened: vec![], ended: true, text: Some("late".into()), who: None });
     assert_eq!(t.answer_of("q"), Some(("gen-1".into(), How::Relay)));
     assert_eq!(accepted(&out), [("gen-1".to_string(), Kind::Answer)]);
 }

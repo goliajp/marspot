@@ -3,8 +3,9 @@
 //! events and folded into the state of the messages still open.
 //!
 //! - `event`: the events and their one-line form.
-//! - `machine`, `step`, `step_end`: the state of each open message,
-//!   and the pure decision of which events an observation writes.
+//! - `machine`, `step`, `step_end`, `reply`: the state of each open
+//!   message, the pure decision of which events an observation writes,
+//!   and which message answers which.
 //! - `book`: the state and its record, stepped and written together.
 //! - `log`, `store`, `snapshot`: the record on disk, how much of it is
 //!   kept, and the snapshot a start replays from.
@@ -34,6 +35,7 @@ mod outbox;
 pub mod pane_box;
 pub mod post;
 pub mod relays;
+mod reply;
 pub mod report;
 pub mod rewrite;
 pub mod run;
@@ -50,3 +52,5 @@ pub(crate) mod watch;
 mod log_tests;
 #[cfg(test)]
 mod machine_tests;
+#[cfg(test)]
+mod reply_tests;

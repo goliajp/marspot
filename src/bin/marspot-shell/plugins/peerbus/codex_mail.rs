@@ -20,7 +20,7 @@ use marspot_peer::json::{Value, obj};
 use marspot_peer::mail::{letter, report};
 use marspot_term::lx_info;
 
-use super::codex_turns::{client_ids, text_of};
+use super::codex_turns::{client_ids, opened_ids, text_of};
 
 #[path = "codex_fallback.rs"]
 pub(super) mod codex_fallback;
@@ -99,10 +99,10 @@ impl Worker {
         if method == "item/completed" {
             let (Some(turn), Some(item)) = (params.and_then(|p| p.str_at("turnId")), params.and_then(|p| p.get("item"))) else { return };
             b.turns.fallback.item(turn, item);
-            if let Some(id) = b.turns.item(turn, item) {
+            if let Some((id, opened)) = b.turns.item(turn, item) {
                 b.turns.took = Some(turn.to_string());
                 b.turns.fallback.started(&id, turn);
-                self.codex_turn_started(sid, turn, &[id]);
+                self.codex_turn_started(sid, turn, std::slice::from_ref(&id), opened);
             }
             return;
         }
@@ -116,7 +116,7 @@ impl Worker {
         }
         b.active_turn = if method == "turn/started" { turn.clone() } else { None };
         match (method, turn) {
-            ("turn/started", Some(t)) => self.codex_turn_started(sid, &t, &[]),
+            ("turn/started", Some(t)) => self.codex_turn_started(sid, &t, &[], false),
             ("turn/completed", Some(t)) => {
                 self.fallback_turn_ended(sid, &t, text.as_deref());
                 self.codex_turn_ended(sid, &t, text);
@@ -125,10 +125,16 @@ impl Worker {
         }
     }
 
-    pub(super) fn codex_turn_started(&self, sid: u64, turn: &str, ids: &[String]) {
+    /// `opened`: the messages `ids` started the turn.
+    pub(super) fn codex_turn_started(&self, sid: u64, turn: &str, ids: &[String], opened: bool) {
         let Some(pane) = self.pane_address(sid) else { return };
         let ids = Value::Arr(ids.iter().map(|i| i.as_str().into()).collect());
-        self.report(sid, obj([("input", "turn_started".into()), ("pane", pane.into()), ("turn", turn.into()), ("ids", ids)]));
+        let mut req = obj([("input", "turn_started".into()), ("pane", pane.into()), ("turn", turn.into())]);
+        if opened {
+            req.set("opened", ids.clone());
+        }
+        req.set("ids", ids);
+        self.report(sid, req);
     }
 
     pub(super) fn codex_turn_ended(&self, sid: u64, turn: &str, text: Option<String>) {
@@ -192,6 +198,9 @@ impl Worker {
                 let ended = !matches!(t.str_at("status"), Some("inProgress") | None);
                 lx_info!("peerbus.mail.read_back", "a turn took up an open message while nobody listened", sid = sid, ended = ended);
                 let mut req = obj([("input", "thread_read".into()), ("pane", pane.into()), ("turn", turn.into()), ("ids", Value::Arr(vec![id.into()])), ("ended", ended.into())]);
+                if opened_ids(t).iter().any(|c| c == id) {
+                    req.set("opened", Value::Arr(vec![id.into()]));
+                }
                 if let Some(text) = text_of(t).filter(|_| ended) {
                     req.set("text", text.into());
                 }

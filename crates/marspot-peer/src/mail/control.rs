@@ -116,11 +116,16 @@ fn submit(v: &Value) -> Result<Submit, String> {
 }
 
 fn ids(v: &Value) -> Result<Vec<String>, String> {
-    let a = v.get("ids").map(Value::arr).unwrap_or_default();
+    ids_at(v, "ids")
+}
+
+/// The ids under `key`: none when it is missing.
+fn ids_at(v: &Value, key: &str) -> Result<Vec<String>, String> {
+    let a = v.get(key).map(Value::arr).unwrap_or_default();
     if a.len() > MAX_IDS {
-        return Err("too many ids".into());
+        return Err(format!("too many {key}"));
     }
-    a.iter().map(|x| x.str().filter(|s| valid_id(s)).map(str::to_string).ok_or_else(|| "an entry of `ids` is not an id".to_string())).collect()
+    a.iter().map(|x| x.str().filter(|s| valid_id(s)).map(str::to_string).ok_or_else(|| format!("an entry of `{key}` is not an id"))).collect()
 }
 
 fn text(v: &Value) -> Result<Option<String>, String> {
@@ -170,12 +175,13 @@ fn report(v: &Value) -> Result<Input, String> {
             found: v.get("found").and_then(Value::bool).ok_or("no `found`")?,
             session: v.str_at("session").map(|_| name(v, "session")).transpose()?,
         },
-        "turn_started" => Input::TurnStarted { pane: name(v, "pane")?, turn: name(v, "turn")?, ids: ids(v)? },
+        "turn_started" => Input::TurnStarted { pane: name(v, "pane")?, turn: name(v, "turn")?, ids: ids(v)?, opened: ids_at(v, "opened")? },
         "turn_ended" => Input::TurnEnded { pane: name(v, "pane")?, turn: name(v, "turn")?, text: text(v)?, who: who(v)? },
         "thread_read" => Input::ThreadRead {
             pane: name(v, "pane")?,
             turn: name(v, "turn")?,
             ids: ids(v)?,
+            opened: ids_at(v, "opened")?,
             ended: v.get("ended").and_then(Value::bool).unwrap_or(false),
             text: text(v)?,
             who: who(v)?,

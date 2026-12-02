@@ -15,7 +15,8 @@ pub const MIN_COMPAT: i64 = 1;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     /// An ordinary message; the recipient owes an answer unless the
-    /// sender said it expects none.
+    /// sender said it expects none, or it is the sender's reply to a
+    /// message of the recipient's it took up (`reply`).
     Question,
     /// The answer to a question.
     Answer,
@@ -85,7 +86,9 @@ pub enum Ev {
     /// The session it was handed to went before reading it: hand it to
     /// the pane's next one.
     Rehand { reason: String },
-    Started { turn: String },
+    /// `opened`: the message was what started the turn, not taken in
+    /// while the turn was already working on something else.
+    Started { turn: String, opened: bool },
     TurnEnded { turn: String },
     /// `tell`: the recipient's session is told once the relayed answer
     /// reached the asker (its reporter asked for that).
@@ -150,7 +153,13 @@ impl Event {
             }
             Ev::Handed { session } => v.set("session", session.as_str().into()),
             Ev::AttemptFailed { reason } | Ev::Rehand { reason } | Ev::Failed { reason } => v.set("reason", reason.as_str().into()),
-            Ev::Started { turn } | Ev::TurnEnded { turn } => v.set("turn", turn.as_str().into()),
+            Ev::Started { turn, opened } => {
+                v.set("turn", turn.as_str().into());
+                if *opened {
+                    v.set("opened", true.into());
+                }
+            }
+            Ev::TurnEnded { turn } => v.set("turn", turn.as_str().into()),
             Ev::Answered { answer, how, tell } => {
                 v.set("answer", answer.as_str().into());
                 v.set("how", how.name().into());
@@ -193,7 +202,7 @@ impl Event {
             "handed" => Ev::Handed { session: s("session")? },
             "attempt_failed" => Ev::AttemptFailed { reason: s("reason")? },
             "rehand" => Ev::Rehand { reason: s("reason")? },
-            "started" => Ev::Started { turn: s("turn")? },
+            "started" => Ev::Started { turn: s("turn")?, opened: v.get("opened").and_then(Value::bool) == Some(true) },
             "turn_ended" => Ev::TurnEnded { turn: s("turn")? },
             "answered" => Ev::Answered { answer: s("answer")?, how: How::parse(v.str_at("how")?)?, tell: v.get("tell").and_then(Value::bool) == Some(true) },
             "handed_back" => Ev::HandedBack,

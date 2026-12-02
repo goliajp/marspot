@@ -37,7 +37,7 @@ fn all_kinds() -> Vec<Event> {
         Ev::Handed { session: "s".into() },
         Ev::AttemptFailed { reason: "r".into() },
         Ev::Rehand { reason: "r".into() },
-        Ev::Started { turn: "t".into() },
+        Ev::Started { turn: "t".into(), opened: true },
         Ev::TurnEnded { turn: "t".into() },
         Ev::Answered { answer: "x".into(), how: How::Relay, tell: false },
         Ev::HandedBack,
@@ -111,7 +111,7 @@ fn traffic(b: &mut Book) {
         take(b, submit(&q, "a#1", "b#2", "hello"), at, &mut n);
         take(b, Input::HandOk { id: q.clone(), session: "s".into() }, at + 1, &mut n);
         if i == 0 {
-            take(b, Input::TurnStarted { pane: "b#2".into(), turn: "t".into(), ids: vec![q.clone()] }, at + 2, &mut n);
+            take(b, Input::TurnStarted { pane: "b#2".into(), turn: "t".into(), ids: vec![q.clone()], opened: vec![] }, at + 2, &mut n);
             take(b, Input::TurnEnded { pane: "b#2".into(), turn: "t".into(), text: Some("hi".into()), who: None }, at + 3, &mut n);
         }
     }
@@ -127,7 +127,7 @@ fn the_snapshot_and_a_whole_replay_give_the_same_state() {
     let mut b = Book::open(&d.0, RETENTION).unwrap();
     traffic(&mut b);
     let mut n = 100;
-    take(&mut b, Input::TurnStarted { pane: "b#2".into(), turn: "t2".into(), ids: vec!["q1".into()] }, T0 + DAY + 5, &mut n);
+    take(&mut b, Input::TurnStarted { pane: "b#2".into(), turn: "t2".into(), ids: vec!["q1".into()], opened: vec![] }, T0 + DAY + 5, &mut n);
     b.log.snapshot(&b.mail).unwrap();
     take(&mut b, submit("after", "a#1", "b#2", "x"), T0 + DAY + 10, &mut n);
     let live = b.mail.open.clone();
@@ -186,11 +186,11 @@ fn a_month_of_traffic_stays_under_the_caps() {
             let q = format!("d{day}-{i}");
             take(&mut b, submit(&q, "a#1", "b#2", &body), at, &mut n);
             take(&mut b, Input::HandOk { id: q.clone(), session: "s".into() }, at + 1, &mut n);
-            take(&mut b, Input::TurnStarted { pane: "b#2".into(), turn: q.clone(), ids: vec![q.clone()] }, at + 2, &mut n);
+            take(&mut b, Input::TurnStarted { pane: "b#2".into(), turn: q.clone(), ids: vec![q.clone()], opened: vec![] }, at + 2, &mut n);
             take(&mut b, Input::TurnEnded { pane: "b#2".into(), turn: q.clone(), text: Some(body.clone()), who: None }, at + 3, &mut n);
             let a = format!("gen-{n}");
             take(&mut b, Input::HandOk { id: a.clone(), session: "s".into() }, at + 4, &mut n);
-            take(&mut b, Input::TurnStarted { pane: "a#1".into(), turn: a.clone(), ids: vec![a] }, at + 5, &mut n);
+            take(&mut b, Input::TurnStarted { pane: "a#1".into(), turn: a.clone(), ids: vec![a], opened: vec![] }, at + 5, &mut n);
         }
         assert!(b.mail.open.is_empty(), "day {day}: everything was read");
         peak = (peak.0.max(b.log.sizes.log_total()), peak.1.max(b.log.sizes.body_total()));
@@ -214,7 +214,7 @@ fn days_past_the_limit_go_but_never_a_day_with_an_open_message() {
         let q = format!("c{day}");
         take(&mut b, submit(&q, "external:x", "b#2", "gone"), T0 + day * DAY, &mut n);
         take(&mut b, Input::HandOk { id: q.clone(), session: "s".into() }, T0 + day * DAY, &mut n);
-        take(&mut b, Input::TurnStarted { pane: "b#2".into(), turn: q.clone(), ids: vec![q] }, T0 + day * DAY, &mut n);
+        take(&mut b, Input::TurnStarted { pane: "b#2".into(), turn: q.clone(), ids: vec![q], opened: vec![] }, T0 + day * DAY, &mut n);
     }
     assert_eq!(super::log::days_in(&d.0).unwrap().len(), 20, "the open message holds its day and every day after");
     take(&mut b, Input::PaneClosed { pane: "b#2".into() }, T0 + 19 * DAY + 1, &mut n);

@@ -36,13 +36,21 @@ pub struct Who {
 }
 
 /// The frame of an answer relayed for the turn of `pane` that took up
-/// question `q`: `text` is that turn's last text, or None when it
-/// gave none.
-pub fn relay(pane: &str, who: Option<&Who>, q: &str, id: &str, how: How, text: &str) -> String {
+/// questions `qs`, all from one asker: `text` is that turn's last text,
+/// or None when it gave none.  `opened`: one of them started the turn;
+/// otherwise the turn was working on something else and its text is
+/// said to be no answer.
+pub fn relay(pane: &str, who: Option<&Who>, qs: &[String], id: &str, how: How, text: &str, opened: bool) -> String {
     let name = who.map_or(pane, |w| w.name.as_str());
+    let q = qs.first().map_or("", String::as_str);
+    let which = match qs {
+        [one] => format!("your message {}", short(one)),
+        _ => format!("your messages {}", qs.iter().map(|q| short(q)).collect::<Vec<_>>().join(", ")),
+    };
     let head = match how {
-        How::Notice => format!("(marspot: {name} ended the turn that took up your message {} without a text answer. {IN_REPLY_TO} {q})", short(q)),
-        _ => format!("(Relayed by marspot: the last text of {name}'s turn that took up your message {}; it sent no answer itself. {IN_REPLY_TO} {q})", short(q)),
+        How::Notice => format!("(marspot: {name} ended the turn that took up {which} without a text answer. {IN_REPLY_TO} {q})"),
+        _ if opened => format!("(Relayed by marspot: the last text of {name}'s turn that took up {which}; it sent no answer itself. {IN_REPLY_TO} {q})"),
+        _ => format!("(marspot: turn text, not an answer: {name} took up {which} while its turn was working on something else and sent you no message. Below is that turn's last text, written for whoever started the turn. {IN_REPLY_TO} {q})"),
     };
     let body = if how == How::Notice { head } else { format!("{head}\n\n{text}") };
     let h = Header { from: pane.to_string(), from_name: who.map(|w| w.name.clone()), from_mode: who.and_then(|w| w.mode) };
@@ -114,13 +122,15 @@ mod tests {
     #[test]
     fn a_relayed_answer_says_what_it_answers_in_its_text_and_nowhere_else() {
         let who = Who { name: "worker#8394".into(), mode: Some(Mode::Bypass), tell: true };
-        let line = relay("uds:/tmp/cc-socks/mp-a-8394.sock", Some(&who), "q-123456789", "a-1", How::Relay, "the answer");
+        let line = relay("uds:/tmp/cc-socks/mp-a-8394.sock", Some(&who), &["q-123456789".into()], "a-1", How::Relay, "the answer", true);
         let p = content(&line);
         assert_eq!((p.from.as_deref(), p.from_name.as_deref(), p.from_mode), (Some("uds:/tmp/cc-socks/mp-a-8394.sock"), Some("worker#8394"), Some(Mode::Bypass)));
         assert_eq!(p.from_plugin.as_deref(), Some(RELAY_PLUGIN));
         assert!(p.body.contains("marspot-in-reply-to: q-123456789") && p.body.ends_with("the answer"), "{}", p.body);
-        let silent = content(&relay("uds:/x.sock", None, "q-1", "a-2", How::Notice, ""));
+        let silent = content(&relay("uds:/x.sock", None, &["q-1".into()], "a-2", How::Notice, "", true));
         assert!(silent.body.contains("without a text answer"), "{}", silent.body);
+        let two = content(&relay("uds:/x.sock", None, &["q-11111111x".into(), "q-22222222y".into()], "a-3", How::Relay, "for my owner", false));
+        assert!(two.body.starts_with("(marspot: turn text, not an answer:") && two.body.contains("q-111111, q-222222") && two.body.contains("marspot-in-reply-to: q-11111111x"), "{}", two.body);
     }
 
     #[test]
