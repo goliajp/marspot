@@ -3,6 +3,7 @@
 
 pub(crate) mod exec_hooks;
 pub(crate) mod madcawl_host;
+pub(crate) mod remote;
 // fact logs and state directories: their first callers are the agent
 // services that move onto them; until then only the tests use them, so
 // no writer of today runs through the off-main check

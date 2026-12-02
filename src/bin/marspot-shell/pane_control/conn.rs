@@ -38,6 +38,10 @@ pub(super) struct Conn<'h> {
     pub(super) fired: Vec<PaneWatchFired>,
     /// The caller's socket, watched for a hang-up during long waits.
     pub(super) sock: Option<RawFd>,
+    /// Where a subscription writes the lines after its answer.
+    pub(super) out: Option<std::os::unix::net::UnixStream>,
+    /// A subscription answered and ended: nothing more is written.
+    pub(super) streamed: bool,
     /// Whether a session is still running; the registry's answer.
     pub(super) alive: fn(u64) -> bool,
     /// The longest a watch is registered again and again while its
@@ -70,7 +74,7 @@ pub(super) fn done_reject(code: DoneCode, text: &str) -> Reject {
 impl<'h> Conn<'h> {
     pub fn new(hub: &'h Hub, peer: Peer, sock: Option<RawFd>) -> Self {
         let (tx, rx) = marspot_chan::channel();
-        Self { hub, peer, tx, rx, fired: Vec::new(), sock, alive: super::dispatch::alive, regrace: Duration::from_secs(30) }
+        Self { hub, peer, tx, rx, fired: Vec::new(), sock, out: None, streamed: false, alive: super::dispatch::alive, regrace: Duration::from_secs(30) }
     }
 
     /// The core does what `bit` says, or why not.
@@ -152,7 +156,7 @@ fn reply_id(r: &Reply) -> Option<u32> {
         Reply::Typed(t) => Some(t.req_id),
         Reply::Done(d) => Some(d.req_id),
         Reply::Spawned(s) => Some(s.req_id),
-        Reply::Fired(_) | Reply::Refused(..) | Reply::HungUp => None,
+        Reply::Fired(_) | Reply::Refused(..) | Reply::HungUp | Reply::Rang => None,
     }
 }
 

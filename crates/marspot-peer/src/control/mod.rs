@@ -30,7 +30,8 @@ pub mod screen;
 pub mod sha256;
 
 pub use request::{
-    AccountPickArgs, AgentKind, HelperStartArgs, HelperStop, Input, Isolation, KeepArgs, Op, OpenArgs, ProcStopArgs, ReadArgs, Request, ResetClaimArgs, RunArgs, SendArgs,
+    AccountPickArgs, AgentKind, CONVO_PAGE, ConvoReadArgs, ConvoSubscribeArgs, HelperStartArgs, HelperStop, Input, Isolation, KeepArgs, Op, OpenArgs, ProcStopArgs, ReadArgs,
+    Request, ResetClaimArgs, RunArgs, SendArgs,
     Wait, Where,
 };
 pub use response::{Reject, Response};

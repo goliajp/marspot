@@ -79,9 +79,12 @@ pub(super) fn run(conn: &mut Conn, ctx: &Ctx, op: &Op) -> Result<Value, Reject> 
             return Err(Reject::new(ErrorCode::Disabled, format!("panes in {cwd} may not control panes (control-deny.tsv)")));
         }
     }
+    if conn.peer.pid.is_some_and(crate::platform::remote::is_remote) && !super::ops_remote::remote_may(op) {
+        return Err(Reject::new(ErrorCode::Disabled, format!("the remote clients' process may not make {}", op.name())));
+    }
     let kind = match op {
         Op::Send(_) | Op::Run(_) => Kind::Input,
-        Op::Read(_) | Op::List | Op::Audit { .. } | Op::HelperList { .. } => Kind::Read,
+        Op::Read(_) | Op::List | Op::Audit { .. } | Op::HelperList { .. } | Op::EventsSubscribe | Op::ConvoRead(_) | Op::ConvoSubscribe(_) => Kind::Read,
         Op::Open(_) => Kind::Spawn,
         _ => Kind::Other,
     };
@@ -106,11 +109,15 @@ pub(super) fn run(conn: &mut Conn, ctx: &Ctx, op: &Op) -> Result<Value, Reject> 
         Op::ResetStatus => Ok(crate::agentsvc::accounts::reset::status()),
         Op::AccountPick(a) => crate::plugins::usage::for_runs::pick(a),
         Op::AccountDone { run } => crate::plugins::usage::for_runs::done(*run),
+        Op::EventsSubscribe => super::ops_remote::events(conn, ctx),
+        Op::ConvoRead(a) => super::ops_remote::convo_read(ctx, a),
+        Op::ConvoSubscribe(a) => super::ops_remote::convo_subscribe(conn, ctx, a),
     }
 }
 
 fn static_name(op: &Op) -> &'static str {
     match op {
+        Op::EventsSubscribe | Op::ConvoRead(_) | Op::ConvoSubscribe(_) => op.name(),
         Op::List => "pane.list",
         Op::Open(_) => "pane.open",
         Op::Send(_) => "pane.send",
@@ -139,6 +146,8 @@ fn target_of(op: &Op) -> Option<&str> {
         Op::Send(a) => Some(&a.target),
         Op::Run(a) => Some(&a.target),
         Op::Read(a) => Some(&a.target),
+        Op::ConvoRead(a) => Some(&a.target),
+        Op::ConvoSubscribe(a) => Some(&a.target),
         Op::Keep(a) => Some(&a.target),
         Op::Resize { target, .. } | Op::Place { target, .. } | Op::Parent { target, .. } | Op::Close { target } | Op::Name { target, .. } => Some(target),
         _ => None,

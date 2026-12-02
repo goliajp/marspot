@@ -95,14 +95,14 @@ pub(super) fn spawn(cfg: &Config, lfd: RawFd) -> io::Result<i32> {
 }
 
 /// Reap our child `pid` if it has exited already.
-pub(super) fn try_reap(pid: i32) -> Option<ExitStatus> {
+pub(in crate::platform) fn try_reap(pid: i32) -> Option<ExitStatus> {
     let mut st = 0;
     // SAFETY: one child of ours, by pid, without blocking
     (unsafe { libc::waitpid(pid, &mut st, libc::WNOHANG) } == pid).then(|| ExitStatus::from_raw(st))
 }
 
 /// Wait for our child `pid` to exit and reap it.
-pub(super) fn reap(pid: i32) -> Option<ExitStatus> {
+pub(in crate::platform) fn reap(pid: i32) -> Option<ExitStatus> {
     let mut st = 0;
     loop {
         // SAFETY: waits for one child of ours, by pid
@@ -118,7 +118,7 @@ pub(super) fn reap(pid: i32) -> Option<ExitStatus> {
 
 /// SIGTERM our child `pid`, SIGKILL it if it is still there after
 /// `GRACE`, and reap it.
-pub(super) fn terminate(pid: i32) -> Option<ExitStatus> {
+pub(in crate::platform) fn terminate(pid: i32) -> Option<ExitStatus> {
     let kq = Kq::new().ok();
     let watched = kq.as_ref().is_some_and(|k| k.exit(pid, 1).is_ok());
     // SAFETY: the pid is our unreaped child, so it cannot have been reused
@@ -194,10 +194,10 @@ pub(super) fn end_previous(pid_file: &Path) {
 }
 
 /// A kqueue of the read and process-exit events the host thread waits on.
-pub(super) struct Kq(OwnedFd);
+pub(in crate::platform) struct Kq(OwnedFd);
 
 impl Kq {
-    pub(super) fn new() -> io::Result<Kq> {
+    pub(in crate::platform) fn new() -> io::Result<Kq> {
         // SAFETY: no arguments; a new fd or -1
         let fd = unsafe { libc::kqueue() };
         if fd < 0 {
@@ -215,17 +215,17 @@ impl Kq {
     }
 
     /// Add, enable or disable the read event of `fd`.
-    pub(super) fn read(&self, fd: usize, flags: u16, token: usize) -> io::Result<()> {
+    pub(in crate::platform) fn read(&self, fd: usize, flags: u16, token: usize) -> io::Result<()> {
         self.change(fd, libc::EVFILT_READ, flags, 0, token)
     }
 
     /// Watch for `pid` exiting, once; ESRCH when it already has.
-    pub(super) fn exit(&self, pid: i32, token: usize) -> io::Result<()> {
+    pub(in crate::platform) fn exit(&self, pid: i32, token: usize) -> io::Result<()> {
         self.change(pid as usize, libc::EVFILT_PROC, libc::EV_ADD | libc::EV_ONESHOT, libc::NOTE_EXIT, token)
     }
 
     /// The token of the next event; None when `timeout` passed first.
-    pub(super) fn wait(&self, timeout: Option<Duration>) -> io::Result<Option<usize>> {
+    pub(in crate::platform) fn wait(&self, timeout: Option<Duration>) -> io::Result<Option<usize>> {
         let ts = timeout.map(|t| libc::timespec { tv_sec: t.as_secs() as libc::time_t, tv_nsec: t.subsec_nanos() as libc::c_long });
         // SAFETY: kevent is plain data; all zeroes is a valid value
         let mut ev: libc::kevent = unsafe { std::mem::zeroed() };

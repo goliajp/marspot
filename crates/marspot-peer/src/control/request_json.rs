@@ -41,6 +41,9 @@ impl Request {
             Op::ResetStatus => {}
             Op::AccountPick(p) => a = super::run::pick_json(p),
             Op::AccountDone { run } => put(&mut a, "run", *run as i64),
+            Op::EventsSubscribe => {}
+            Op::ConvoRead(r) => a = super::remote::read_json(r),
+            Op::ConvoSubscribe(s) => a = super::remote::subscribe_json(s),
             Op::Open(o) => {
                 put_opt(&mut a, "cwd", &o.cwd);
                 put(&mut a, "shadow", o.shadow);

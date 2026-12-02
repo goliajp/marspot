@@ -1,0 +1,204 @@
+//! The remote clients' process (`marspot-remote`), started and ended by
+//! the `remote_enabled` setting.  With the setting off there is no such
+//! process; with it on there is one, beside the shell's binary.
+//!
+//! One thread waits in kqueue with no timeout on the process's exit and
+//! on a wake from the next settings pass, so it costs nothing while the
+//! process runs.  A process that exits three times in ten minutes is not
+//! started again until the setting changes.
+//!
+//! The image that replaces this one by execv finds the running process
+//! by its pid file: one started from the same binary file is kept
+//! (devices stay connected across a shell update), any other is ended
+//! and started again from the new binary.
+
+mod process;
+#[cfg(test)]
+mod tests;
+
+use std::io::Write;
+use std::os::fd::AsRawFd;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use marspot_term::{lx_info, lx_warn};
+
+use super::madcawl_host::process::{Kq, reap, terminate, try_reap};
+
+/// Exits in `BRAKE_WINDOW` after which the process is left stopped.
+const BRAKE: usize = 3;
+const BRAKE_WINDOW: Duration = Duration::from_secs(600);
+
+/// The running process's pid, 0 for none: its control socket connections
+/// may make only what remote clients read.
+static PID: AtomicI32 = AtomicI32::new(0);
+
+pub(crate) fn is_remote(pid: i32) -> bool {
+    pid > 0 && PID.load(Ordering::Acquire) == pid
+}
+
+/// What the settings ask for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Want {
+    pub enabled: bool,
+    /// Where it waits for devices: `host:port`, port 0 for any.
+    pub listen: String,
+}
+
+impl Want {
+    pub fn parse(body: &str) -> Want {
+        let mut w = Want { enabled: false, listen: "127.0.0.1:0".into() };
+        for line in body.lines() {
+            let Some((k, v)) = line.split_once('=') else { continue };
+            let v = v.split('#').next().unwrap_or("").trim().trim_matches('"');
+            match k.trim() {
+                "remote_enabled" => w.enabled = matches!(v, "true" | "on" | "1" | "yes"),
+                "remote_listen" if !v.is_empty() => w.listen = v.to_string(),
+                _ => {}
+            }
+        }
+        w
+    }
+}
+
+/// Where the process is started from and what it is handed.
+#[derive(Clone, Debug)]
+pub(super) struct Config {
+    pub program: PathBuf,
+    pub dir: PathBuf,
+    pub control: PathBuf,
+    pub log: PathBuf,
+    pub want: Want,
+}
+
+impl Config {
+    fn of_env(want: Want) -> Option<Config> {
+        let program = std::env::current_exe().ok()?.parent()?.join("marspot-remote");
+        let root = marspot_term::paths::state_root();
+        Some(Config {
+            program,
+            dir: root.join("remote"),
+            control: root.join("control.sock"),
+            log: marspot_term::paths::log_dir().join("marspot-remote.log"),
+            want,
+        })
+    }
+
+    fn pid_file(&self) -> PathBuf {
+        self.dir.join("remote.pid")
+    }
+}
+
+struct Running {
+    wake: UnixStream,
+    thread: JoinHandle<()>,
+    want: Want,
+}
+
+struct Supervisor {
+    run: Option<Running>,
+    previous_looked: bool,
+}
+
+static SUP: Mutex<Supervisor> = Mutex::new(Supervisor { run: None, previous_looked: false });
+
+/// Read the settings and start, keep or end the process to match; off
+/// the calling thread, which may be the main one.
+pub(crate) fn reconcile() {
+    let spawned = std::thread::Builder::new().name("remote-reconcile".into()).spawn(|| {
+        let body = std::fs::read_to_string(marspot::settings::path()).unwrap_or_default();
+        if let Some(cfg) = Config::of_env(Want::parse(&body)) {
+            SUP.lock().unwrap_or_else(|p| p.into_inner()).apply(cfg);
+        }
+    });
+    if let Err(e) = spawned {
+        lx_warn!("remote.reconcile_failed", &e.to_string());
+    }
+}
+
+impl Supervisor {
+    fn apply(&mut self, cfg: Config) {
+        let adopted = if self.previous_looked { None } else { process::previous(&cfg) };
+        self.previous_looked = true;
+        // a thread that gave up stays given up until the setting changes
+        if self.run.as_ref().is_some_and(|r| r.want == cfg.want) {
+            return;
+        }
+        self.stop();
+        if !cfg.want.enabled {
+            if let Some(pid) = adopted {
+                end(&cfg, pid);
+            }
+            return;
+        }
+        let spawned = UnixStream::pair().and_then(|(wake, waker)| {
+            let want = cfg.want.clone();
+            let thread = std::thread::Builder::new().name("remote-proc".into()).spawn(move || serve(&cfg, waker, adopted))?;
+            Ok(Running { wake, thread, want })
+        });
+        match spawned {
+            Ok(r) => self.run = Some(r),
+            Err(e) => lx_warn!("remote.thread_failed", &e.to_string()),
+        }
+    }
+
+    fn stop(&mut self) {
+        if let Some(r) = self.run.take() {
+            let _ = (&r.wake).write_all(&[0]);
+            let _ = r.thread.join();
+        }
+    }
+}
+
+fn end(cfg: &Config, pid: i32) {
+    PID.store(0, Ordering::Release);
+    let status = terminate(pid).map_or_else(|| "unknown".to_string(), |s| s.to_string());
+    let _ = std::fs::remove_file(cfg.pid_file());
+    lx_info!("remote.ended", "the remote clients' process was ended", pid = pid, status = status);
+}
+
+const WAKE: usize = 1;
+const CHILD: usize = 2;
+
+/// Keep one process running until told to stop or the brake holds.
+fn serve(cfg: &Config, wake: UnixStream, mut running: Option<i32>) {
+    let kq = match Kq::new() {
+        Ok(k) => k,
+        Err(e) => return lx_warn!("remote.kqueue_failed", &e.to_string()),
+    };
+    if let Err(e) = kq.read(wake.as_raw_fd() as usize, libc::EV_ADD, WAKE) {
+        return lx_warn!("remote.kqueue_failed", &e.to_string());
+    }
+    let mut exits: Vec<Instant> = Vec::new();
+    loop {
+        let pid = match running.take() {
+            Some(p) => p,
+            None => match process::spawn(cfg) {
+                Ok(p) => p,
+                Err(e) => return lx_warn!("remote.spawn_failed", &e.to_string(), program = cfg.program.display()),
+            },
+        };
+        PID.store(pid, Ordering::Release);
+        process::write_pid_file(cfg, pid);
+        let registered = kq.exit(pid, CHILD).is_ok();
+        let gone = if registered { try_reap(pid) } else { None };
+        let stop = gone.is_none() && registered && !matches!(kq.wait(None), Ok(Some(CHILD)));
+        if stop {
+            return end(cfg, pid);
+        }
+        let status = gone.or_else(|| reap(pid)).map_or_else(|| "unknown".to_string(), |s| s.to_string());
+        PID.store(0, Ordering::Release);
+        let _ = std::fs::remove_file(cfg.pid_file());
+        let now = Instant::now();
+        exits.retain(|t| now.duration_since(*t) < BRAKE_WINDOW);
+        exits.push(now);
+        lx_warn!("remote.exited", "the remote clients' process exited", pid = pid, status = status, in_window = exits.len());
+        if exits.len() >= BRAKE {
+            return lx_warn!("remote.gave_up", "the remote clients' process kept exiting; not started again until the setting changes");
+        }
+    }
+}

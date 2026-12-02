@@ -55,6 +55,7 @@ fn hub_at(dir: &std::path::Path) -> (Hub, marspot_chan::Receiver<MainCmd>) {
         views_stale: std::sync::atomic::AtomicBool::new(false),
         views_owed: (Mutex::new(false), std::sync::Condvar::new()),
         open_windows: RwLock::new(Arc::new(Vec::new())),
+        bells: Mutex::new((0, Vec::new())),
         audit: audit_log::Audit::at(dir.join("audit.log"), audit_log::ROTATE_BYTES),
         main_tx,
         wake: Arc::new(|| {}),
@@ -319,4 +320,32 @@ fn pane_control_matched_line_by_absolute_row_across_history_and_wraps() {
     assert_eq!(matched::logical_line(g, 0).as_deref(), Some("0123456789abcdef"));
     assert_eq!(matched::logical_line(g, 3).as_deref(), Some("y"));
     assert_eq!(matched::logical_line(g, 9), None);
+}
+
+#[test]
+fn pane_control_subscriptions_are_rung_when_the_panes_change() {
+    let d = std::env::temp_dir().join(format!("marspot-bells-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let (hub, _rx) = hub_at(&d);
+    let (tx, rx) = marspot_chan::channel();
+    let id = hub.add_bell(tx).unwrap();
+    let mut views = panes::PaneViews::default();
+    views.insert(7, panes::PaneView { state: "awaiting_user".into(), busy: None, dormant: false });
+    hub.publish_panes(views.clone());
+    assert!(matches!(rx.try_recv(), Ok(Reply::Rang)));
+    hub.publish_panes(views);
+    assert!(rx.try_recv().is_err(), "the same panes again ring nobody");
+    hub.remove_bell(id);
+    hub.publish_panes(panes::PaneViews::default());
+    assert!(rx.try_recv().is_err(), "a subscription that ended is not rung");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn the_remote_process_may_only_read() {
+    use marspot_peer::control::{Op, request::parse};
+    assert!(ops_remote::remote_may(&Op::EventsSubscribe));
+    assert!(ops_remote::remote_may(&parse(r#"{"op":"convo.read","args":{"target":"1"}}"#).unwrap().op));
+    assert!(!ops_remote::remote_may(&parse(r#"{"op":"pane.send","args":{"target":"1","text":"x"}}"#).unwrap().op));
+    assert!(!ops_remote::remote_may(&parse(r#"{"op":"pane.close","args":{"target":"1"}}"#).unwrap().op));
 }

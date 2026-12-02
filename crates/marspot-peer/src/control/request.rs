@@ -47,6 +47,11 @@ pub enum Op {
     AccountPick(AccountPickArgs),
     /// The command `run` was picked for ended: it stops counting there.
     AccountDone { run: u64 },
+    /// The panes as they change: one answer, then a line per change.
+    EventsSubscribe,
+    ConvoRead(ConvoReadArgs),
+    /// A pane's conversation as it changes: one answer, then a line per change.
+    ConvoSubscribe(ConvoSubscribeArgs),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -147,12 +152,15 @@ impl Op {
             Op::ResetStatus => "reset.status",
             Op::AccountPick(_) => "account.pick",
             Op::AccountDone { .. } => "account.done",
+            Op::EventsSubscribe => "events.subscribe",
+            Op::ConvoRead(_) => "convo.read",
+            Op::ConvoSubscribe(_) => "convo.subscribe",
         }
     }
 
     /// Asking again after a lost answer cannot do anything twice.
     pub fn is_read_only(&self) -> bool {
-        matches!(self, Op::List | Op::Read(_) | Op::Audit { .. } | Op::HelperList { .. } | Op::ResetStatus | Op::AccountDone { .. })
+        matches!(self, Op::List | Op::Read(_) | Op::Audit { .. } | Op::HelperList { .. } | Op::ResetStatus | Op::AccountDone { .. } | Op::ConvoRead(_))
     }
 }
 
@@ -259,6 +267,9 @@ pub fn parse(line: &str) -> Result<Request, Reject> {
         "reset.status" => Op::ResetStatus,
         "account.pick" => Op::AccountPick(run::pick(&a)?),
         "account.done" => Op::AccountDone { run: a.uint("run")?.ok_or_else(|| bad("`run` is required"))? },
+        "events.subscribe" => Op::EventsSubscribe,
+        "convo.read" => Op::ConvoRead(remote::read(&a)?),
+        "convo.subscribe" => Op::ConvoSubscribe(remote::subscribe(&a)?),
         other => return Err(bad(format!("unknown op `{other}`"))),
     };
     if let Op::Resize { cols, rows, .. } = &op
@@ -292,6 +303,10 @@ pub use reset::ResetClaimArgs;
 #[path = "request_run.rs"]
 pub mod run;
 pub use run::AccountPickArgs;
+
+#[path = "request_remote.rs"]
+pub mod remote;
+pub use remote::{CONVO_PAGE, ConvoReadArgs, ConvoSubscribeArgs};
 
 #[path = "request_json.rs"]
 mod encode;

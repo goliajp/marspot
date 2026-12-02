@@ -18,7 +18,7 @@
 //! thread, at its start and on every config pass, off the main thread)
 //! only asks it to look again.
 
-mod process;
+pub(in crate::platform) mod process;
 #[cfg(test)]
 mod tests;
 

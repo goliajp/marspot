@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1245"  # a pane's conversation is held as messages for clients without a screen
+shell   = "0.7.1246"  # the control socket streams the panes and a pane's conversation; the remote process follows the setting
 core    = "0.12.910"  # the settings hit-density test lists the installed fonts once
 session = "0.11.526"  # the shell and core speak countdown frames

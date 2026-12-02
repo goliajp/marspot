@@ -43,6 +43,7 @@ mod ops_pane;
 mod ops_parent;
 mod ops_proc;
 mod ops_read;
+mod ops_remote;
 mod panel_act;
 mod panes;
 mod recent;
@@ -85,6 +86,8 @@ pub(crate) enum Reply {
     Refused(u32, Reject),
     /// The caller's end of the connection closed during a wait.
     HungUp,
+    /// What a subscription follows changed.
+    Rang,
 }
 
 /// Everything the connection threads, the core's reader and the main
@@ -118,6 +121,8 @@ pub(crate) struct Hub {
     views_owed: (Mutex<bool>, Condvar),
     /// Which entries of the saved layout are windows open now.
     open_windows: RwLock<Arc<Vec<usize>>>,
+    /// The subscriptions to the panes' changes, by id.
+    bells: Mutex<(u64, Vec<(u64, Sender<Reply>)>)>,
     audit: audit_log::Audit,
     main_tx: Sender<MainCmd>,
     wake: Arc<dyn Fn() + Send + Sync>,
@@ -132,6 +137,14 @@ pub(crate) fn key_pressed() {
     attend::key_pressed();
     if let Some(h) = HUB.get() {
         h.key_pressed();
+    }
+}
+
+/// Something a pane row shows changed besides its state: the
+/// subscriptions to the panes look again.
+pub(crate) fn panes_changed() {
+    if let Some(h) = HUB.get() {
+        h.ring_bells();
     }
 }
 
@@ -162,6 +175,7 @@ pub(crate) fn start(wake: Arc<dyn Fn() + Send + Sync>) -> Receiver<MainCmd> {
         views_stale: AtomicBool::new(true),
         views_owed: (Mutex::new(false), Condvar::new()),
         open_windows: RwLock::new(Arc::new(Vec::new())),
+        bells: Mutex::new((0, Vec::new())),
         audit: audit_log::Audit::start(),
         main_tx,
         wake,
@@ -254,13 +268,39 @@ impl Hub {
 
     pub(crate) fn publish_panes(&self, views: panes::PaneViews) {
         let mut cur = self.panes.write().unwrap_or_else(|p| p.into_inner());
-        if **cur != views {
+        let changed = **cur != views;
+        if changed {
             *cur = Arc::new(views);
         }
         drop(cur);
+        if changed {
+            self.ring_bells();
+        }
         let (owed, cv) = &self.views_owed;
         *owed.lock().unwrap_or_else(|p| p.into_inner()) = false;
         cv.notify_all();
+    }
+
+    /// Subscribe `tx` to the panes' changes; None past one per connection.
+    fn add_bell(&self, tx: Sender<Reply>) -> Option<u64> {
+        let mut b = self.bells.lock().unwrap_or_else(|p| p.into_inner());
+        if b.1.len() >= self.config().connections {
+            return None;
+        }
+        b.0 += 1;
+        let id = b.0;
+        b.1.push((id, tx));
+        Some(id)
+    }
+
+    fn remove_bell(&self, id: u64) {
+        self.bells.lock().unwrap_or_else(|p| p.into_inner()).1.retain(|(i, _)| *i != id);
+    }
+
+    fn ring_bells(&self) {
+        for (_, tx) in &self.bells.lock().unwrap_or_else(|p| p.into_inner()).1 {
+            let _ = tx.send(Reply::Rang);
+        }
     }
 
     /// Whether the main loop should publish per-pane state: only while

@@ -89,6 +89,7 @@ pub(super) fn follow_settings() {
     if let Some(h) = super::pane_control::hub() {
         h.reload_config();
     }
+    super::platform::remote::reconcile();
     let s = marspot::settings::get();
     marspot::lx_event!(
         "SETTINGS_RELOADED",

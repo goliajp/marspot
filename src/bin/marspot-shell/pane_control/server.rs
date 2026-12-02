@@ -106,6 +106,7 @@ fn serve_conn(hub: &'static Hub, stream: UnixStream) {
     let mut reader = BufReader::new(read_half);
     let mut writer = stream;
     let mut conn = Conn::new(hub, peer, Some(writer.as_raw_fd()));
+    conn.out = writer.try_clone().ok();
     loop {
         let line = match read_line(&mut reader) {
             Ok(LineRead::Line(l)) => l,
@@ -120,6 +121,10 @@ fn serve_conn(hub: &'static Hub, stream: UnixStream) {
             continue;
         }
         let resp = dispatch::handle(&mut conn, &line);
+        // a subscription wrote its own lines and ended with its caller
+        if conn.streamed {
+            return;
+        }
         if writer.write_all(format!("{}\n", resp.to_json()).as_bytes()).is_err() {
             return;
         }

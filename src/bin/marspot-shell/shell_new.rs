@@ -29,6 +29,7 @@ impl ShellApp {
             let p = proxy.clone();
             pane_control::MainSide::start(std::sync::Arc::new(move || p.wake()))
         };
+        crate::platform::remote::reconcile();
         let wake_for_front = proxy.clone();
         instance::serve_front(move || wake_for_front.wake());
         // Best-effort like the command socket above: a shell that
