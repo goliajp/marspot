@@ -215,6 +215,11 @@ impl ShellApp {
                 None => self.draw_core_icons(),
             },
             ShellInbox::WindowRaise(window_id) => marspot::app::raise_window(window_id),
+            ShellInbox::WindowKey(window_id, key) => {
+                if let Some(i) = self.window_index(window_id) {
+                    self.windows[i].key = key;
+                }
+            }
             ShellInbox::WindowCloseRequest(window_id) => {
                 // The core asked because this window emptied out — its
                 // last pane was closed, or moved away.  Either way
@@ -227,9 +232,7 @@ impl ShellApp {
                 // so the next launch opens a default window instead of
                 // reusing the frame of what was just dismantled.
                 if self.another_window_than(window_id) {
-                    // The core only asks when the window emptied out:
-                    // its panes are gone for good, so its slot goes too.
-                    self.close_window_by_id(window_id, true);
+                    self.close_window_by_id(window_id);
                 } else {
                     lx_event!(
                         "WINDOW_CLOSE_LAST_PANE",

@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 #
-# 2026-08-03 report — "whichever window I closed first was the one I
-# lost".
+# A window closed while the app keeps running is gone for good, and a
+# quit keeps every window it closes.
 #
-# Two windows.  Close them one at a time (the last close quits the
-# app), relaunch, and the sessions must all still be there — the same
-# L3 processes, driving the same PTYs, with the same shells in them.
-# Both closing orders have to end up in exactly the same place; that
-# they did not was the bug.
+# Two windows, a 2-pane one and a 1-pane one.
 #
-# What this asserts, per ordering:
-#   1. Closing a window leaves its sessions running (no SIGTERM).
-#   2. Quitting leaves every session running.
-#   3. The relaunch REATTACHES to those exact pids rather than
-#      resurrecting new ones, and both windows come back.
+# Close the second window, then the first (the last close quits):
+#   1. The second window's session ends when its window closes; the
+#      first window's two stay through the quit.
+#   2. The relaunch reattaches those two and opens one window: the
+#      closed window does not come back.
+#   3. A silent update (a core swap) opens no window and leaves the
+#      sessions as they were.
+#
+# Quit outright with both windows open:
+#   4. Every session survives and both windows come back, reattached.
 #
 # The red button cannot be pressed from a script, so the shell presses
 # it for itself in a given order (`MARSPOT_DEV_CLOSE_SEQUENCE`).
@@ -31,6 +32,7 @@ APPLOG="$MARSPOT_STATE_DIR/logs/marspot.log"
 SHELL_BIN="$ROOT/target/release/marspot-shell"
 CORE_BIN="$ROOT/target/release/marspot-core"
 SESSION_BIN="$ROOT/target/release/marspot-session"
+TREE="$MARSPOT_STATE_DIR/binaries"
 
 fail() {
   echo "FAIL: $*"
@@ -82,20 +84,14 @@ all_alive() { # "sid:pid sid:pid …"
   return 0
 }
 
-run_case() { # driver-env (VAR=value), label
-  local driver="$1" label="$2"
-
-  echo
-  echo "════ $label ════"
+seed_two_windows() {
   cleanup
   dev_wipe_state
-  rm -rf "$MARSPOT_STATE_DIR/sessions" "$MARSPOT_STATE_DIR/retired"
+  rm -rf "$MARSPOT_STATE_DIR/sessions" "$MARSPOT_STATE_DIR/retired" "${TREE:?}"
   mkdir -p "$MARSPOT_STATE_DIR/logs"
   rm -f "$APPLOG"
   > "$RUNLOG"
-
-  # Seed two windows: a 2-pane one and a 1-pane one.  sid 0 = every
-  # pane spawns fresh, which is what makes the pids below new.
+  # sid 0 = every pane spawns fresh, which is what makes the pids new
   python3 - "$MARSPOT_STATE_DIR" <<'PY' || exit 1
 import struct, sys, pathlib
 d = pathlib.Path(sys.argv[1]); d.mkdir(parents=True, exist_ok=True)
@@ -111,92 +107,153 @@ frames += struct.pack('<Idddd', 0, 100.0, 400.0, 900.0, 600.0)
 frames += struct.pack('<Idddd', 0, 1050.0, 400.0, 700.0, 500.0)
 (d / 'window-state.bin').write_bytes(frames)
 PY
+}
 
-  echo "==> launching ($label)"
+launch() { # [VAR=value ...]
   MARSPOT_SESSION_BIN="$SESSION_BIN" MARSPOT_CORE_BIN="$CORE_BIN" \
-    env "$driver" \
-    nohup "$SHELL_BIN" >"$RUNLOG" 2>&1 < /dev/null & dev_record_pid $!
+    env "$@" nohup "$SHELL_BIN" >>"$RUNLOG" 2>&1 < /dev/null & dev_record_pid $!
   disown
+}
 
+count() { # tag
+  local n
+  n=$(grep -c $'\t'"$1"$'\t' "$APPLOG" 2>/dev/null)
+  echo "${n:-0}"
+}
+
+# How many windows the saved layout and the saved geometry hold.
+saved_windows() {
+  python3 - "$MARSPOT_STATE_DIR" <<'PY'
+import struct, sys, pathlib
+d = pathlib.Path(sys.argv[1])
+layout = (d / 'shell-state.bin').read_bytes()
+frames = (d / 'window-state.bin').read_bytes()
+print(struct.unpack_from('<H', layout, 10)[0], struct.unpack_from('<H', frames, 8)[0])
+PY
+}
+
+windows_painted() {
+  grep 'WINDOW_FIRST_FRAME' "$APPLOG" | grep -o 'window_id=[0-9]*' | sort -u | grep -c 'window_id='
+}
+
+quit_to_resident() { # label
+  wait_for SHELL_QUIT_CLEANUP 60 || fail "[$1] the app never quit"
+  sleep 2
+  RESIDENT="$(dev_shell_pid)"
+  [[ -n "$RESIDENT" ]] || fail "[$1] the shell exited with sessions kept"
+  wait_for SHELL_RESIDENT 10 || fail "[$1] the shell did not become a resident"
+  sleep 1
+  [[ -z "$(dev_windows_of "$RESIDENT")" ]] || fail "[$1] the resident shell still has a window"
+  [[ -z "$(dev_core_pids)" ]] || fail "[$1] a core is still running after the quit"
+}
+
+relaunch() { # label
+  rm -f "$APPLOG"
+  launch
+  wait_for HELLO_ACK 40 || fail "[$1] the relaunch never got its core"
+  sleep 6
+  [[ "$(dev_shell_pid)" == "$RESIDENT" ]] \
+    || fail "[$1] the relaunch is another process ($(dev_shell_pid)), not the resident $RESIDENT"
+}
+
+no_window_came_back() { # label
+  (( $(count WINDOW_RESTORE) == 0 )) || fail "[$1] L1 was asked to reopen a saved window"
+  (( $(count WINDOW_RESTORED) == 0 )) || fail "[$1] a saved window was assembled"
+  (( $(windows_painted) == 1 )) || fail "[$1] $(windows_painted) windows painted, wanted 1"
+  [[ "$(saved_windows)" == "1 1" ]] || fail "[$1] saved layout/geometry windows: $(saved_windows)"
+}
+
+close_one_then_restart_and_update() {
+  local label="close the second window, then the first"
+  echo
+  echo "════ $label; relaunch; silent update ════"
+  seed_two_windows
+  launch MARSPOT_DEV_CLOSE_SEQUENCE=2,1
   wait_for WINDOW_RESTORED 40 || fail "[$label] the second window never assembled"
-  sleep 3
-
+  sleep 1
   local before
   before="$(session_pids)"
-  local n_before
-  n_before=$(printf '%s' "$before" | wc -w | tr -d ' ')
-  echo "==> sessions before the closes: $before"
-  (( n_before == 3 )) || fail "[$label] expected 3 sessions, got $n_before"
+  (( $(wc -w <<<"$before") == 3 )) || fail "[$label] expected 3 sessions, got [$before]"
   all_alive "$before" || fail "[$label] a session was already dead before we started"
+  echo "==> sessions before the closes: $before"
 
-  # Either the last window of the sequence closed, or the app was told
-  # to quit outright.  A quit that only took the window it landed on
-  # would leave the shell running and never reach this event — which is
-  # exactly the 2026-09-28 report, quitting from the dock with a second
-  # window open.
-  wait_for SHELL_QUIT_CLEANUP 60 || fail "[$label] the app never quit"
-  # Give the old teardown's SIGTERM + 200 ms grace more than its due.
-  sleep 2
+  wait_for "closed one window; app keeps running" 60 || fail "[$label] the second window never closed"
+  quit_to_resident "$label"
+  grep $'\tWINDOW_CLOSED\t' "$APPLOG" | grep -q $'\tpanes_ended=1' \
+    || fail "[$label] the core did not end the closed window's pane"
 
-  # Three sessions are kept, so the shell stays to answer for them:
-  # the same process, with no window and no core.
-  local resident
-  resident="$(dev_shell_pid)"
-  [[ -n "$resident" ]] || fail "[$label] the shell exited with three sessions kept"
-  wait_for SHELL_RESIDENT 10 || fail "[$label] the shell did not become a resident"
-  sleep 1
-  [[ -z "$(dev_windows_of "$resident")" ]] || fail "[$label] the resident shell still has a window"
-  [[ -z "$(dev_core_pids)" ]] || fail "[$label] a core is still running after the quit"
-  echo "==> the shell $resident stays as a resident"
-
-  # 1 + 2 — nothing was killed on the way out.
-  local pair pid dead=""
-  for pair in $before; do
-    pid="${pair#*:}"
-    kill -0 "$pid" 2>/dev/null || dead="$dead $pair"
+  local kept pair gone="" i
+  # the closed window's session dir goes a moment after its process
+  for (( i = 0; i < 100; i++ )); do
+    kept="$(session_pids)"
+    (( $(wc -w <<<"$kept") <= 2 )) && break
+    sleep 0.1
   done
-  [[ -z "$dead" ]] \
-    || fail "[$label] sessions died with the app:$dead — closing a window must not end its work"
-  echo "==> all 3 sessions survived the closes and the quit"
+  (( $(wc -w <<<"$kept") == 2 )) || fail "[$label] expected the first window's 2 sessions, got [$kept]"
+  for pair in $kept; do
+    [[ " $before " == *" $pair "* ]] || fail "[$label] session $pair was not there before the closes"
+  done
+  for pair in $before; do
+    [[ " $kept " == *" $pair "* ]] || gone="$gone $pair"
+  done
+  [[ -n "$gone" ]] || fail "[$label] no session ended with the closed window"
+  [[ -s "$MARSPOT_STATE_DIR/closed-windows.bin" ]] \
+    || fail "[$label] L1 did not write the closed window's key down"
+  ! all_alive "$gone" || fail "[$label] the closed window's session [$gone] still runs"
+  [[ "$(saved_windows)" == "1 1" ]] || fail "[$label] saved layout/geometry windows after the quit: $(saved_windows)"
+  echo "==> the closed window's session ended; the first window's two kept through the quit"
 
-  # 3 — the relaunch reattaches to those exact processes.
-  echo "==> relaunching"
+  relaunch "$label"
+  no_window_came_back "relaunch"
+  [[ "$(session_pids)" == "$kept" ]] || fail "[relaunch] sessions changed: [$kept] -> [$(session_pids)]"
+  (( $(grep -c 'L3_REATTACHED' "$APPLOG") >= 2 )) || fail "[relaunch] the kept sessions were not reattached"
+  echo "==> relaunch: one window, the two kept sessions reattached"
+
+  mkdir -p "$TREE/pending"
+  cp "$CORE_BIN" "$TREE/pending/marspot-core"
+  "$SHELL_BIN" --trigger >/dev/null
+  wait_for $'\tUPDATE_STABLE\t' 300 || fail "[update] the silent update never became stable"
+  sleep 4
+  no_window_came_back "update"
+  (( $(count WINDOW_RESTORE_IGNORED) == 0 )) \
+    || fail "[update] the new core held a record of a window L1 does not have"
+  [[ "$(session_pids)" == "$kept" ]] || fail "[update] sessions changed: [$kept] -> [$(session_pids)]"
+  all_alive "$kept" || fail "[update] a kept session died over the swap"
+  ! all_alive "$gone" || fail "[update] the closed window's session came back"
+  echo "==> silent update: one window, the same two sessions"
+  cleanup
+}
+
+quit_with_both_open() {
+  local label="quit outright with both windows open"
+  echo
+  echo "════ $label ════"
+  seed_two_windows
+  launch MARSPOT_DEV_QUIT_AFTER_PAINT=2
+  wait_for WINDOW_RESTORED 40 || fail "[$label] the second window never assembled"
+  sleep 3
+  local before
+  before="$(session_pids)"
+  (( $(wc -w <<<"$before") == 3 )) || fail "[$label] expected 3 sessions, got [$before]"
+  quit_to_resident "$label"
+  all_alive "$before" || fail "[$label] sessions died with the app"
   rm -f "$APPLOG"
-  MARSPOT_SESSION_BIN="$SESSION_BIN" MARSPOT_CORE_BIN="$CORE_BIN" \
-    nohup "$SHELL_BIN" >"$RUNLOG" 2>&1 < /dev/null & dev_record_pid $!
-  disown
+  launch
   wait_for WINDOW_RESTORED 40 || fail "[$label] the second window did not come back"
   sleep 3
-  [[ "$(dev_shell_pid)" == "$resident" ]] \
-    || fail "[$label] the relaunch is another process ($(dev_shell_pid)), not the resident $resident"
-
-  local after
-  after="$(session_pids)"
-  echo "==> sessions after the relaunch: $after"
-  [[ "$after" == "$before" ]] \
-    || fail "[$label] session pids changed: before [$before] after [$after]"
-
-  local reattached
-  reattached=$(grep -c 'L3_REATTACHED' "$APPLOG")
-  (( reattached >= 3 )) \
-    || fail "[$label] only $reattached session(s) reattached; the rest were respawned"
-
-  local painted
-  painted=$(grep 'WINDOW_FIRST_FRAME' "$APPLOG" | grep -o 'window_id=[0-9]*' \
-    | sort -u | grep -c 'window_id=')
-  (( painted >= 2 )) || fail "[$label] only $painted window(s) came back"
-
+  [[ "$(dev_shell_pid)" == "$RESIDENT" ]] || fail "[$label] the relaunch is not the resident $RESIDENT"
+  [[ "$(session_pids)" == "$before" ]] \
+    || fail "[$label] session pids changed: before [$before] after [$(session_pids)]"
+  (( $(grep -c 'L3_REATTACHED' "$APPLOG") >= 3 )) || fail "[$label] not every session reattached"
+  (( $(windows_painted) >= 2 )) || fail "[$label] only $(windows_painted) window(s) came back"
   echo "==> both windows back, all 3 sessions reattached, same pids"
   cleanup
 }
 
-# The two orderings that used to disagree.
-run_case "MARSPOT_DEV_CLOSE_SEQUENCE=2,1" "close the second window first, then the first"
-run_case "MARSPOT_DEV_CLOSE_SEQUENCE=1,2" "close the FIRST window first, then the second"
-# And the dock's Quit, which is not a close at all.
-run_case "MARSPOT_DEV_QUIT_AFTER_PAINT=2" "quit outright with both windows open"
+close_one_then_restart_and_update
+quit_with_both_open
 
 echo
-echo "PASS — closing order does not change what survives, and a quit"
-echo "       takes the whole app: both windows and all three sessions"
-echo "       come back every way."
+echo "PASS — a window closed while the app runs ends its sessions and never"
+echo "       comes back over a relaunch or a silent update; a quit keeps"
+echo "       both windows and all three sessions."

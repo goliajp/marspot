@@ -26,6 +26,9 @@ pub(super) struct ShellWindow {
     /// wrote over the closed window's geometry and inherited each
     /// other's on the next launch.
     pub(super) frame_index: usize,
+    /// The core's key for this window's saved record (`WindowKey`); 0
+    /// until it says.  What a close writes down, as the slot may move.
+    pub(super) key: u64,
     /// The pair the core is drawing: one half is on the window.
     pub(super) surfaces: Option<SurfacePair>,
     /// Created in `resized` (or `restart_core`) and not yet promoted.
@@ -150,6 +153,7 @@ impl ShellWindow {
         Self {
             window_id,
             frame_index,
+            key: 0,
             surfaces: None,
             pending_surfaces: None,
             minimized: false,
@@ -176,7 +180,36 @@ impl ShellWindow {
             .or_else(|| self.last_attached.map(|g| (g.w_px, g.h_px)))
             .or_else(|| self.last_saved_window.map(|(_, _, w, h, _)| ((w * scale) as usize, (h * scale) as usize)))
     }
+
+    /// What closing this window leaves in the saved lists: the key to
+    /// write down, and the slot to close up.  A core that was never
+    /// told of the window still holds its record waiting at that slot,
+    /// so the slot stays in both lists and nothing is written down: the
+    /// window may come back once, and no later window can claim its
+    /// record.
+    pub(super) fn close_marks(&self) -> (u64, Option<usize>) {
+        if self.announce_owed {
+            return (0, None);
+        }
+        (self.key, Some(self.frame_index))
+    }
+}
+
+/// Hand every window to a core that takes over, `boot` being the one
+/// it starts on.  It pairs saved records with windows its own way (a
+/// crash respawn boots on whichever window raised it, and gives that
+/// window record 0), so a key from the old core may name another
+/// window's record under the new one: none is kept until the new core
+/// says.
+pub(super) fn hand_to_new_core(windows: &mut [ShellWindow], boot: usize) {
+    for (i, w) in windows.iter_mut().enumerate() {
+        w.announce_owed = i != boot;
+        w.key = 0;
+    }
 }
 
 #[cfg(test)]
 mod known_px_tests;
+
+#[cfg(test)]
+mod close_marks_tests;

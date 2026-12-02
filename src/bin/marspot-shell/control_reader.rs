@@ -58,6 +58,8 @@ pub(crate) enum ShellInbox {
     /// 6b — the core knows how many windows the user had, L1 owns the
     /// windows themselves, so the core asks.
     WindowOpenRequest(u32, Option<(f64, f64)>),
+    /// L2 → L1: `(window_id, key)` of the saved record that window is.
+    WindowKey(u32, u64),
     /// L2 → L1: close this window (RFC-005 step 5 — its last pane was
     /// just moved out).  Runs the exact red-button path.
     WindowCloseRequest(u32),
@@ -141,6 +143,9 @@ pub(crate) fn control_reader_loop(mut stream: UnixStream, tx: Sender<ShellInbox>
                             .ok()
                             .map(|(idx, hint)| ShellInbox::WindowOpenRequest(idx, hint))
                     }
+                    MsgType::WindowKey => marspot::shell_proto::decode_window_key(&frame.payload)
+                        .ok()
+                        .map(|(win, key)| ShellInbox::WindowKey(win, key)),
                     MsgType::WindowCloseRequest => {
                         marspot::shell_proto::decode_window_close_request(&frame.payload)
                             .ok()

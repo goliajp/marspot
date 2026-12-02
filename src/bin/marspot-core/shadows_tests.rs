@@ -185,7 +185,7 @@ fn shadow_sessions_go_back_to_the_shadows_at_boot_and_a_saved_window_wins() {
     std::mem::forget((parent, a, b));
     while rx.try_recv().is_ok() {}
 
-    let saved = SavedWindowLayout {
+    let saved = SavedWindowLayout { key: 0,
         grid_cols: 2,
         grid_rows: 1,
         focused_idx: 0,

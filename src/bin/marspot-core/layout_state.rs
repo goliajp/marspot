@@ -221,16 +221,10 @@ impl CoreApp {
         // destructive: the new window became key the instant it
         // appeared, and the next save replaced a 16-pane record with
         // its single pane.
-        //
-        // Parked windows (closed, but still holding live sessions) are
-        // merged back in at the slot they had, so their geometry in
-        // `window-state.bin` still lines up and the next launch brings
-        // them back where they were.
         let mut slots: Vec<(usize, marspot::state::SavedWindowLayout)> = self
             .windows
             .iter()
             .map(|w| (w.frame_index, self.window_layout_record(w)))
-            .chain(self.parked_windows.iter().cloned())
             // Records whose window L1 has not opened yet are part of
             // the layout too.  Without them the boot save — which runs
             // before any restore lands — rewrote the file with just

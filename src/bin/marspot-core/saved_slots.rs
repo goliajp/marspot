@@ -4,7 +4,8 @@
 use marspot_term::id_hash::IdSet;
 use super::*;
 
-/// Empty, in the saved layout, the slots of the sessions whose close was
+/// Drop the saved windows the shell closed (`drop_closed_windows`), then
+/// empty, in the saved layout, the slots of the sessions whose close was
 /// not finished, and write the layout back, before the boot sweep
 /// finishes those closes: the sweep removes what marks them closed, and
 /// a window restored from a layout still naming them, by this core or
@@ -14,7 +15,7 @@ use super::*;
 pub(super) fn forget_closed_slots(saved: &mut Option<marspot::state::SavedState>) -> Sweep {
     let closed: IdSet<u64> = session_registry::closed_session_ids().into_iter().collect();
     let Some(state) = saved.as_mut() else { return Sweep::Full };
-    let mut emptied = false;
+    let mut emptied = drop_closed_windows(state);
     for w in &mut state.windows {
         emptied |= empty_closed_slots(w, &closed);
     }
@@ -23,6 +24,40 @@ pub(super) fn forget_closed_slots(saved: &mut Option<marspot::state::SavedState>
         return Sweep::KeepingCloses;
     }
     Sweep::Full
+}
+
+/// Take out the records of the windows the shell closed while the app
+/// kept running and that no core finished closing (one died, or never
+/// read the frame, first), and end their sessions, before any slot is
+/// counted: so the first window, and every window after the dropped
+/// ones, pairs with the shell's geometry list, which closed up at the
+/// close.  Only a record carrying a key the shell wrote down goes.
+fn drop_closed_windows(state: &mut marspot::state::SavedState) -> bool {
+    let closed = marspot::state::read_closed_windows();
+    let gone = |k: &u64| *k != 0 && closed.contains(k);
+    let kw = state.key_window as usize;
+    let key_gone = state.windows.get(kw).is_some_and(|w| gone(&w.key));
+    let below = state.windows.iter().take(kw).filter(|w| gone(&w.key)).count();
+    let before = state.windows.len();
+    let sids = marspot::state::drop_closed(&mut state.windows, &closed);
+    if state.windows.len() == before {
+        return false;
+    }
+    state.key_window = if key_gone { 0 } else { (kw - below) as u16 };
+    marspot_term::kept_panes::refresh();
+    for &sid in &sids {
+        if marspot_term::kept_panes::known(sid) {
+            crate::notices::close_ask::forget_kept(sid);
+        }
+        marspot::session_close::close_dead_session(sid);
+    }
+    lx_event!(
+        "WINDOW_CLOSE_FINISHED",
+        "saved windows the shell had closed are dropped and their sessions end",
+        windows = before - state.windows.len(),
+        sessions = sids.len()
+    );
+    true
 }
 
 /// A slot whose session was closed keeps its place and nothing else; a

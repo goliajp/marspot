@@ -415,10 +415,10 @@ impl MarspotApp for ShellApp {
         // quit.  Cmd-Q is `quit_requested`, not this.
         let window_id = Self::event_window(ctx);
         if self.another_window_than(window_id) {
-            // The red button / Cmd-W: putting a window away, not
-            // dismantling it.  Its slot is kept so the layout and
-            // the geometry both come back on the next launch.
-            self.close_window_by_id(window_id, false);
+            // The red button / Cmd-W while the app keeps running: the
+            // window is gone for good, its panes end as closing them
+            // would, and nothing brings it back on a later launch.
+            self.close_window_by_id(window_id);
             return;
         }
         self.quit(ctx);

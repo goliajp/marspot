@@ -21,7 +21,8 @@
 #      session still running, and the shell still there for them with
 #      no window and no core.
 #   3. The same with the window the app booted with already closed and
-#      another still open.
+#      another still open: the closed window's sessions ended with it,
+#      the other window's are the ones the quit keeps.
 #   4. Two opens at the same moment leave one app, the shell that was
 #      there.
 #
@@ -207,8 +208,15 @@ launch MARSPOT_DEV_CLOSE_SEQUENCE=1
 wait_count DEV_CLOSE_SEQUENCE 1 60 || fail "the boot window was never closed"
 sleep 3
 [[ -n "$(dev_shell_pid)" ]] || fail "closing one of two windows ended the app"
-[[ "$(session_pids)" == "$SESSIONS" ]] || fail "the relaunch did not reattach the same sessions"
-quit_and_check "boot window closed" "$SESSIONS"
+# the boot window's two sessions end with it; the other window's one stays
+for (( i = 0; i < 100; i++ )); do
+  LEFT="$(session_pids)"
+  (( $(wc -w <<<"$LEFT") == 1 )) && break
+  sleep 0.1
+done
+(( $(wc -w <<<"$LEFT") == 1 )) || fail "the closed boot window's sessions did not end: [$LEFT]"
+[[ " $SESSIONS " == *" ${LEFT% } "* ]] || fail "the session left [$LEFT] is not one of [$SESSIONS]"
+quit_and_check "boot window closed" "$LEFT"
 
 echo "════ 4. two opens at the same moment ════"
 STOOD_ASIDE=$(count SHELL_ALREADY_RUNNING)
@@ -227,7 +235,7 @@ n=$(wc -w <<<"$(ours marspot-core)")
 [[ "$(ours marspot-shell)" == "$RESIDENT" ]] || fail "the app is not the shell that had stayed ($RESIDENT)"
 (( $(count SHELL_ALREADY_RUNNING) == STOOD_ASIDE + 2 )) || fail "more than two launches stood aside"
 (( $(count SHELL_QUIT_CLEANUP) == QUITS )) || fail "the surviving app quit"
-[[ "$(session_pids)" == "$SESSIONS" ]] || fail "sessions changed over the double open"
+[[ "$(session_pids)" == "$LEFT" ]] || fail "sessions changed over the double open"
 echo "==> one shell ($(ours marspot-shell)), one core after two opens at once"
 
 cleanup

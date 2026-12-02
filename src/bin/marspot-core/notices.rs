@@ -11,7 +11,7 @@
 use super::*;
 
 #[path = "close_ask.rs"]
-mod close_ask;
+pub(super) mod close_ask;
 #[path = "pane_busy.rs"]
 pub(super) mod pane_busy;
 #[path = "pane_countdown.rs"]

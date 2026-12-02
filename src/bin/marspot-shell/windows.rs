@@ -19,15 +19,12 @@ impl ShellApp {
         self.open_window_with_frame(None, None);
     }
 
-    /// Close the gap a window discarded for good left behind: drop its
-    /// geometry and move every slot above it down one.
-    ///
-    /// A window that merely *closed* keeps its slot — it is parked and
-    /// coming back.  Only a window whose panes the user closed is
-    /// forgotten, and then both saved lists have to shorten together
-    /// or the windows above it inherit each other's frames.  The core
-    /// runs the same compaction on its half (`CoreApp::forget_slot`).
-    fn forget_slot(&mut self, slot: usize) {
+    /// Close the gap a closed window left behind: drop its geometry and
+    /// move every slot above it down one.  Both saved lists have to
+    /// shorten together or the windows above it inherit each other's
+    /// frames; the core runs the same compaction on its half
+    /// (`CoreApp::forget_slot`).
+    pub(super) fn forget_slot(&mut self, slot: usize) {
         if slot < self.saved_window_frames.len() {
             self.saved_window_frames.remove(slot);
         }
@@ -47,7 +44,7 @@ impl ShellApp {
     /// The slot a brand-new window takes: one past every slot already
     /// spoken for, on disk or in flight.  Monotonic, so a window the
     /// user opens now can never take the geometry entry of a window
-    /// that is merely closed and waiting to be restored.
+    /// waiting to be restored.
     pub(super) fn next_frame_index(&self) -> usize {
         let live = self.windows.iter().map(|w| w.frame_index);
         let pending = self.pending_frame_index.values().copied();
@@ -58,61 +55,6 @@ impl ShellApp {
             .max()
             .map(|m| m + 1)
             .unwrap_or(0)
-    }
-
-    /// RFC-005 step 6b — reopen a window the last session had, at the
-    /// geometry entry `frame_index` of `window-state.bin`.
-    ///
-    /// The core drives this: it read the layout file and knows how
-    /// many windows there were, while L1 owns the windows and their
-    /// ids.  An index past the end of the geometry file (the two files
-    /// disagreeing after a crash between writes) is not an error —
-    /// the window opens at the default rect and the panes still land.
-    pub(super) fn restore_window(&mut self, frame_index: u32) {
-        // Only the FIRST core of this launch restores windows.  A
-        // replacement core (silent update, crash respawn) reads the
-        // same saved file and asks again — honouring that would stack
-        // a second copy of every window on top of the ones already
-        // open.  L1 owns windows, so L1 is where that judgement
-        // belongs; the core cannot tell whether it is the first one.
-        //
-        // Keyed on the core generation rather than on "have we
-        // restored yet", because a cold launch sends the whole batch
-        // in one burst, before any of those windows exist.
-        if self.safe_mode {
-            lx_warn!(
-                "shell.window.restore_refused_safe_mode",
-                "safe-mode boot restores no extra windows",
-                frame_index = frame_index
-            );
-            return;
-        }
-        if self.core_generation > 1 {
-            lx_event!(
-                "WINDOW_RESTORE_IGNORED",
-                "not a cold launch; the windows are already open",
-                frame_index = frame_index,
-                windows = self.windows.len()
-            );
-            return;
-        }
-        let frame = marspot::state::read_windows()
-            .and_then(|v| v.into_iter().nth(frame_index as usize))
-            .filter(|w| w.w > 50.0 && w.h > 50.0)
-            .map(|w| (w.x, w.y, w.w, w.h));
-        if frame.is_none() {
-            lx_warn!(
-                "shell.window.restore_no_frame",
-                "no saved geometry for this window; opening at default rect",
-                frame_index = frame_index
-            );
-        }
-        self.open_window_with_frame(frame, Some(frame_index as usize));
-        lx_event!(
-            "WINDOW_RESTORE",
-            "core asked for a saved window to be reopened",
-            frame_index = frame_index
-        );
     }
 
     /// Allocate an id and ask AppKit for the window.
@@ -151,9 +93,7 @@ impl ShellApp {
     /// into the first one.  Replaying the attaches is what makes a core
     /// swap invisible with more than one window open.
     pub(super) fn announce_windows_to_new_core(&mut self, ctx: &MarspotAppCtx, boot: usize) {
-        for (i, w) in self.windows.iter_mut().enumerate() {
-            w.announce_owed = i != boot;
-        }
+        hand_to_new_core(&mut self.windows, boot);
         self.announce_owed_windows(ctx, true);
         for w in self.windows.iter().filter(|w| w.minimized) {
             self.send(MsgType::WindowMinimized, marspot::shell_proto::encode_window_minimized(w.window_id, true));
@@ -293,19 +233,28 @@ impl ShellApp {
         self.windows.iter().any(|w| w.window_id != window_id)
     }
 
-    pub(super) fn close_window_by_id(&mut self, window_id: u32, discard: bool) {
-        // Tell the core first: it parks or discards the window while
-        // the surfaces are still alive, so nothing renders into a
-        // released pair on the way out.
-        self.send(
+    pub(super) fn close_window_by_id(&mut self, window_id: u32) {
+        // Tell the core first: it ends the window's panes while the
+        // surfaces are still alive, so nothing renders into a released
+        // pair on the way out.
+        let told = self.send_told(
             MsgType::WindowClosed,
             marspot::shell_proto::encode_window_closed(window_id),
         );
         self.pending_frame_index.remove(&window_id);
         if let Some(i) = self.window_index(window_id) {
             let w = self.windows.remove(i);
-            if discard {
-                self.forget_slot(w.frame_index);
+            // a core that never reads the frame leaves the record saved,
+            // and the next core to start drops it by this key before it
+            // counts a slot, so the geometry list closes up now whether
+            // or not one heard; a window the core was never told of
+            // keeps its slot (`close_marks`)
+            let (key, slot) = w.close_marks();
+            if let Err(e) = marspot::state::remember_closed_window(key) {
+                lx_warn!("shell.closed_windows.write_failed", &format!("{e}"), window_id = window_id);
+            }
+            if let Some(slot) = slot {
+                self.forget_slot(slot);
             }
             if let Some(p) = w.surfaces {
                 p.release();
@@ -321,6 +270,7 @@ impl ShellApp {
             "WINDOW_CLOSED",
             "closed one window; app keeps running",
             window_id = window_id,
+            core_told = told as u32,
             shell_windows = self.windows.len()
         );
     }

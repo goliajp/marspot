@@ -657,6 +657,8 @@ pub enum MsgType {
     PaneCountdownEnd = 159,
     CountdownCancel = 160,
     CountdownShown = 161,
+    /// L2 → L1: which saved window a window is; see `window_open`.
+    WindowKey = 162,
     // ── error (200..=255) ──
     Error = 200,
 }
@@ -780,6 +782,7 @@ impl MsgType {
             159 => MsgType::PaneCountdownEnd,
             160 => MsgType::CountdownCancel,
             161 => MsgType::CountdownShown,
+            162 => MsgType::WindowKey,
             200 => MsgType::Error,
             _ => return None,
         })
@@ -816,6 +819,8 @@ mod surface_attach;
 pub use surface_attach::*;
 mod window_frames;
 pub use window_frames::*;
+mod window_open;
+pub use window_open::*;
 mod pane_focus;
 pub use pane_focus::*;
 mod pane_look;
@@ -1071,54 +1076,6 @@ pub fn decode_surface_attach_window(
     ))
 }
 
-/// Ask L1 to reopen a saved window, restoring its geometry from entry
-/// `frame_index` of `window-state.bin`.  An index past the end of that
-/// file is not an error — the window opens at the default rect.
-/// `WindowOpenRequest` with this frame index is a USER action (move a
-/// pane to a brand-new window), not a boot restore: L1 opens it at
-/// the default rect and does NOT apply the crash-loop / generation
-/// gates that guard automatic restores.
-pub const WINDOW_OPEN_USER: u32 = u32::MAX;
-
-pub fn encode_window_open_request(frame_index: u32) -> Vec<u8> {
-    frame_index.to_le_bytes().to_vec()
-}
-
-/// `WINDOW_OPEN_USER` request carrying a placement hint: the window
-/// opens centred on `(x, y)` screen points (drag-to-desktop births a
-/// window where the pane was dropped).  Old readers see only the
-/// leading frame_index.
-pub fn encode_window_open_request_at(frame_index: u32, x: f64, y: f64) -> Vec<u8> {
-    let mut out = frame_index.to_le_bytes().to_vec();
-    out.extend_from_slice(&x.to_le_bytes());
-    out.extend_from_slice(&y.to_le_bytes());
-    out
-}
-
-/// `(frame_index, hint)` — hint is `None` when the tail is absent or
-/// zero (no meaningful screen point is ever exactly (0, 0) for a
-/// centred window; the boot restore path never sends one).
-pub fn decode_window_open_request_at(payload: &[u8]) -> io::Result<(u32, Option<(f64, f64)>)> {
-    let idx = decode_window_open_request(payload)?;
-    if payload.len() >= 20 {
-        let x = f64::from_le_bytes(payload[4..12].try_into().unwrap());
-        let y = f64::from_le_bytes(payload[12..20].try_into().unwrap());
-        if x != 0.0 || y != 0.0 {
-            return Ok((idx, Some((x, y))));
-        }
-    }
-    Ok((idx, None))
-}
-
-pub fn decode_window_open_request(payload: &[u8]) -> io::Result<u32> {
-    if payload.len() < 4 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "WINDOW_OPEN_REQUEST payload < 4 bytes",
-        ));
-    }
-    Ok(u32::from_le_bytes(payload[0..4].try_into().unwrap()))
-}
 
 pub fn encode_resize(new_surface_id: u32, w_phys: f64, h_phys: f64, scale: f64) -> Vec<u8> {
     let mut out = Vec::with_capacity(28);

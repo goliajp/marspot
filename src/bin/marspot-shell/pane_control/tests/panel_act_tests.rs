@@ -162,7 +162,7 @@ fn helper_panel_a_child_shown_in_a_window_is_closed_by_its_row_alone() {
 /// One window holding `sids`, as the core saves it.
 pub(crate) fn in_layout(sids: &[u64]) {
     let panes = sids.iter().map(|&sid| marspot::state::SavedPane { sid, ..Default::default() }).collect();
-    let win = marspot::state::SavedWindowLayout { grid_cols: sids.len() as u16, grid_rows: 1, focused_idx: 0, panes };
+    let win = marspot::state::SavedWindowLayout { key: 0, grid_cols: sids.len() as u16, grid_rows: 1, focused_idx: 0, panes };
     marspot::state::write(&marspot::state::SavedState { windows: vec![win], key_window: 0 }).unwrap();
 }
 

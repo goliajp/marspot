@@ -131,7 +131,7 @@ fn dead_entry(id: u64) -> SessionEntry {
 }
 
 fn saved(panes: &[(u64, &str)]) -> SavedWindowLayout {
-    SavedWindowLayout {
+    SavedWindowLayout { key: 0,
         grid_cols: 3,
         grid_rows: 3,
         focused_idx: 0,
@@ -387,7 +387,7 @@ fn spawning_past_the_session_population_cap_refuses() {
 fn a_dormant_slot_boots_as_a_placeholder() {
     let mut sb = Sandbox::new();
     sb.break_session_bin(); // any spawn attempt would fail loudly
-    let s = SavedWindowLayout {
+    let s = SavedWindowLayout { key: 0,
         grid_cols: 2,
         grid_rows: 1,
         focused_idx: 0,

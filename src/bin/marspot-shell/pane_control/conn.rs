@@ -58,7 +58,7 @@ pub(super) struct Conn<'h> {
 /// A refusal for a `PaneDone` code.
 pub(super) fn done_reject(code: DoneCode, text: &str) -> Reject {
     let (c, m) = match code {
-        DoneCode::NotAttached => (ErrorCode::NotAttached, "the pane's window is closed or its session is not connected"),
+        DoneCode::NotAttached => (ErrorCode::NotAttached, "the pane's session is not connected: it ended, is reconnecting, or is not known to the core"),
         DoneCode::NoSuchSession => (ErrorCode::NoSuchPane, "the core has no such session"),
         DoneCode::WatchTableFull => (ErrorCode::WatchTableFull, "the pane has as many waits as it holds"),
         DoneCode::OldSession => (ErrorCode::OldSession, "the pane's session or the core is an older build; it can after the next update"),

@@ -227,7 +227,7 @@ mod tests {
     fn a_slot_past_the_grid_has_no_cell() {
         let _sandbox = marspot_term::test_env::sandbox_state_dir();
         let panes = (1..=7).map(|sid| marspot::state::SavedPane { sid, ..Default::default() }).collect();
-        let win = marspot::state::SavedWindowLayout { grid_cols: 4, grid_rows: 1, focused_idx: 0, panes };
+        let win = marspot::state::SavedWindowLayout { key: 0, grid_cols: 4, grid_rows: 1, focused_idx: 0, panes };
         marspot::state::write(&marspot::state::SavedState { windows: vec![win], key_window: 0 }).unwrap();
         let cells = layout_cells();
         assert_eq!(cells.get(&4), Some(&(1, Some((4, 1)))));
