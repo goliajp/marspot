@@ -236,7 +236,7 @@ impl ShellApp {
         let since = Instant::now().checked_sub(crate::observe::INTERVAL * 2).unwrap_or_else(Instant::now);
         control_reader::pane_wakes::retain(&open, since);
         Self::forget_closed_for_control(&open);
-        crate::agentsvc::convo::panes_closed(&open);
+        crate::agentsvc::convo::panes_closed(&open, &crate::pane_control::pane_alive);
     }
 
     /// Send the current core every badge, title, recede level and

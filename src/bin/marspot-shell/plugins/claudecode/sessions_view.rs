@@ -57,8 +57,14 @@ pub(crate) fn put(panes: Vec<ClaudePane>) {
 
 /// The record pane `sid`'s claude session writes, for the convo service.
 pub(crate) fn convo_source(sid: u64) -> Option<crate::agentsvc::convo::Bound> {
-    let panes = sessions();
-    let p = panes.iter().find(|p| p.sid == sid)?;
+    #[cfg(test)]
+    if let Some(p) = test_panes::find(sid) {
+        return source_of(&p);
+    }
+    sessions().iter().find(|p| p.sid == sid).and_then(source_of)
+}
+
+fn source_of(p: &ClaudePane) -> Option<crate::agentsvc::convo::Bound> {
     let name = format!("{}.jsonl", p.uuid);
     let by_dir = p.transcripts.as_ref().map(|d| d.join(&name)).filter(|f| f.is_file());
     // the directory name is a guess for paths with characters other than `/`
@@ -85,4 +91,48 @@ pub(crate) fn pane_of_session(panes: &[ClaudePane], session: &str) -> Option<u64
         let carried = dir.join(format!("{session}.jsonl")).is_file() && continued::latest(dir, session) == p.uuid;
         carried.then_some(p.sid)
     })
+}
+
+/// Panes a test binds for itself, apart from what a scan publishes: a
+/// scan in another test running in the same process replaces the whole
+/// published list, and would drop them.
+#[cfg(test)]
+pub(crate) mod test_panes {
+    use super::ClaudePane;
+    use std::sync::Mutex;
+
+    static PANES: Mutex<Vec<ClaudePane>> = Mutex::new(Vec::new());
+
+    fn panes() -> std::sync::MutexGuard<'static, Vec<ClaudePane>> {
+        PANES.lock().unwrap_or_else(|p| p.into_inner())
+    }
+
+    pub(super) fn find(sid: u64) -> Option<ClaudePane> {
+        panes().iter().find(|p| p.sid == sid).cloned()
+    }
+
+    /// Pane `sid` holding a conversation until [`TestPane::leave`] or drop.
+    pub(crate) struct TestPane(u64);
+
+    impl TestPane {
+        pub(crate) fn bind(pane: ClaudePane) -> TestPane {
+            let sid = pane.sid;
+            let mut all = panes();
+            all.retain(|p| p.sid != sid);
+            all.push(pane);
+            TestPane(sid)
+        }
+
+        /// The pane's agent left: as a scan that no longer binds it.
+        pub(crate) fn leave(&self) {
+            panes().retain(|p| p.sid != self.0);
+            crate::agentsvc::convo::released(self.0);
+        }
+    }
+
+    impl Drop for TestPane {
+        fn drop(&mut self) {
+            panes().retain(|p| p.sid != self.0);
+        }
+    }
 }

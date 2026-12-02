@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1265"  # a usage pass adds its 429 waits to the shared file instead of replacing it
+shell   = "0.7.1266"  # a conversation subscription is rung for its pane only once the pane has ended
 core    = "0.12.917"  # the updater stages marspot-mail before the shell
 session = "0.11.532"  # the updater stages marspot-mail before the shell

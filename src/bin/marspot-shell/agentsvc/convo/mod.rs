@@ -56,6 +56,8 @@ struct Entry {
     subs: Vec<(u64, Bell)>,
     watch: Option<marspot_term::fs_watch::Watcher>,
     used: Instant,
+    /// its subscribers were rung for the pane's end
+    ended: bool,
 }
 
 #[derive(Default)]
@@ -111,7 +113,7 @@ fn entry(st: &mut State, sid: u64) -> Result<&mut Entry, Why> {
             st.entries.remove(&idle.ok_or(Why::TooMany)?);
         }
         let convo = Convo::new(b.session, b.path, b.fold);
-        st.entries.insert(sid, Entry { convo, subs: Vec::new(), watch: None, used: Instant::now() });
+        st.entries.insert(sid, Entry { convo, subs: Vec::new(), watch: None, used: Instant::now(), ended: false });
     }
     let e = st.entries.get_mut(&sid).ok_or(Why::NotBound)?;
     e.used = Instant::now();
@@ -193,14 +195,31 @@ pub(crate) fn released(sid: u64) {
     bells.iter().for_each(|b| b());
 }
 
-/// The panes `open` no longer lists closed: an entry nobody subscribes
-/// to is let go, and the subscribers of the others look again.
-pub(crate) fn panes_closed(open: &dyn Fn(u64) -> bool) {
-    let rung: Vec<u64> = with(|st| {
-        st.entries.retain(|sid, e| open(*sid) || !e.subs.is_empty());
-        st.entries.keys().copied().filter(|sid| !open(*sid)).collect()
+/// After a sweep: `listed` says which panes the observation lists, and
+/// `alive` is the judgement a subscription ends by when it is rung for
+/// nothing.  An entry nobody subscribes to is let go once unlisted; the
+/// subscribers of a pane that is unlisted and no longer alive are rung
+/// once.  A pane unlisted while its L3 still runs (opened after the
+/// observation, or not yet read back) rings nobody: its subscription
+/// would only find it alive and wait again.
+pub(crate) fn panes_closed(listed: &dyn Fn(u64) -> bool, alive: &dyn Fn(u64) -> bool) {
+    let unlisted: Vec<u64> = with(|st| {
+        st.entries.retain(|sid, e| listed(*sid) || !e.subs.is_empty());
+        st.entries.iter().filter(|(sid, e)| !e.ended && !listed(**sid)).map(|(sid, _)| *sid).collect()
     });
-    rung.into_iter().for_each(released);
+    // the registry is read outside the lock
+    let ended: Vec<u64> = unlisted.into_iter().filter(|sid| !alive(*sid)).collect();
+    let bells: Vec<Bell> = with(|st| {
+        let mut bells = Vec::new();
+        for sid in ended {
+            if let Some(e) = st.entries.get_mut(&sid) {
+                e.ended = true;
+                bells.extend(e.subs.iter().map(|(_, b)| Arc::clone(b)));
+            }
+        }
+        bells
+    });
+    bells.iter().for_each(|b| b());
 }
 
 /// Ring `bell` whenever pane `sid`'s conversation changes, until
