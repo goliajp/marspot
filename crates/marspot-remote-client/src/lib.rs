@@ -9,6 +9,7 @@ pub mod handshake;
 pub mod json;
 mod prim;
 pub mod record;
+mod streams;
 
 #[cfg(target_arch = "wasm32")]
 mod abi;

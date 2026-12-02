@@ -2,54 +2,14 @@
 //! the handshake completes, records cross both ways and open as wire
 //! messages, and a studio with another identity is refused.
 
+mod common;
+
+use common::{config, device_key, dh, fresh, sign, Table};
 use grpcx_crypto::Ed25519KeyPair;
-use grpcx_crypto::e2e::{DeviceKey, Devices, LaunchRecord, ProofForm, Responder, ResponderConfig, Verified, VersionRange};
-use marspot_remote_client::handshake::{Fresh, studio_ephemeral};
+use grpcx_crypto::e2e::{Responder, Verified};
 use marspot_remote_client::{Client, Error};
 use marspot_remote_proto::{self as proto, Coll, Msg};
-use ring::agreement::{self, EphemeralPrivateKey, UnparsedPublicKey, X25519};
-use ring::rand::{SecureRandom, SystemRandom};
-use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair, KeyPair};
-
-struct Table(Vec<u8>, [u8; 65]);
-
-impl Devices for Table {
-    fn device(&self, id: &[u8]) -> Option<DeviceKey> {
-        (id == self.0).then_some(DeviceKey { public_key: self.1, form: ProofForm::Signature })
-    }
-    fn launch(&self, _: &[u8; 16]) -> Option<LaunchRecord> {
-        None
-    }
-}
-
-fn device_key() -> EcdsaKeyPair {
-    let rng = SystemRandom::new();
-    let pkcs8 = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).unwrap();
-    EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8.as_ref(), &rng).unwrap()
-}
-
-fn sign(k: &EcdsaKeyPair, challenge: &[u8; 32]) -> [u8; 64] {
-    k.sign(&SystemRandom::new(), challenge).unwrap().as_ref().try_into().unwrap()
-}
-
-/// A device ephemeral key and what message 1 carries of it.
-fn fresh() -> (EphemeralPrivateKey, Fresh) {
-    let rng = SystemRandom::new();
-    let k = EphemeralPrivateKey::generate(&X25519, &rng).unwrap();
-    let mut nonce = [0u8; 32];
-    rng.fill(&mut nonce).unwrap();
-    let ephemeral = k.compute_public_key().unwrap().as_ref().try_into().unwrap();
-    (k, Fresh { ephemeral, nonce })
-}
-
-fn dh(k: EphemeralPrivateKey, msg2: &[u8]) -> [u8; 32] {
-    let peer = studio_ephemeral(msg2).unwrap();
-    agreement::agree_ephemeral(k, &UnparsedPublicKey::new(&X25519, &peer), |s| s.try_into().unwrap()).unwrap()
-}
-
-fn config(seed: [u8; 32]) -> ResponderConfig {
-    ResponderConfig { identity: Ed25519KeyPair::from_seed(&seed).unwrap(), versions: VersionRange { min: 1, cur: 1 }, pairing: None, relying_party: None }
-}
+use ring::signature::KeyPair;
 
 #[test]
 fn the_studio_side_accepts_the_handshake_and_records_cross_both_ways() {

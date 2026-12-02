@@ -47,8 +47,8 @@ impl Session {
         Ok((id, Sealer { chain: Chain::new(&self.i2r, id), next: 0, prev: NO_PREVIOUS, since: None }))
     }
 
-    /// The opener for the studio's stream `id`; the caller makes one
-    /// per id for the session's life.
+    /// The opener for the studio's stream `id`; the caller makes at
+    /// most one per id for the session's life (`streams::OpenedIds`).
     pub fn opener(&self, id: u32) -> Opener {
         Opener { chain: Chain::new(&self.r2i, id), last: None, since: None, ended: false }
     }
@@ -138,7 +138,8 @@ pub struct Opener {
 impl Opener {
     /// Authenticate and decrypt one record in place; its plaintext, which
     /// is empty for the end-of-stream record.  A refused record changes
-    /// nothing, and ends the stream: records are never sent again.
+    /// no state here, but the caller must treat the stream as ended:
+    /// records are never sent again, so nothing after it can open.
     pub fn open<'a>(&mut self, now_ms: f64, record: &'a mut [u8]) -> Result<&'a [u8], Error> {
         if self.ended {
             return Err(Error::Ended);

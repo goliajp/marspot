@@ -28,7 +28,7 @@ cd "$WEB"
 [[ -d node_modules/typescript ]] || bun install --frozen-lockfile
 rm -rf "$DIST"
 bunx tsc -p tsconfig.json
-cargo build --manifest-path "$ROOT/Cargo.toml" -p marspot-remote-client --profile wasm --target wasm32-unknown-unknown
+cargo rustc --manifest-path "$ROOT/Cargo.toml" -p marspot-remote-client --lib --crate-type cdylib --profile wasm --target wasm32-unknown-unknown
 cp "$TARGET/wasm32-unknown-unknown/wasm/marspot_remote_client.wasm" "$DIST/core.wasm"
 cp index.html app.css "$DIST/"
 

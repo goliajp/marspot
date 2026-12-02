@@ -10,11 +10,10 @@ use marspot_remote_proto::{self as proto, Msg};
 use crate::Error;
 use crate::handshake::{self, Fresh, Hello, Proof};
 use crate::record::{Opener, Sealer, Session};
+use crate::streams::OpenedIds;
 
 /// The handshake versions this client speaks.
 pub const E2E_VERSIONS: (u16, u16) = (1, 1);
-/// Studio streams taken at once; a well-behaved studio has two.
-const STREAMS: usize = 8;
 
 enum State {
     Idle,
@@ -27,6 +26,9 @@ struct Open {
     sealer: Sealer,
     stream: u32,
     session: Session,
+    ids: OpenedIds,
+    /// the live streams only: one leaves once it ends, is refused, or
+    /// falls below the window, so this holds at most the window's ids
     openers: HashMap<u32, Opener>,
 }
 
@@ -66,7 +68,7 @@ impl Client {
         let State::Proof(p) = std::mem::replace(&mut self.state, State::Idle) else { return Err(Error::State) };
         let (mut session, msg3) = p.finish(sig)?;
         let (stream, sealer) = session.next_sealer()?;
-        self.state = State::Open(Box::new(Open { sealer, stream, session, openers: HashMap::new() }));
+        self.state = State::Open(Box::new(Open { sealer, stream, session, ids: OpenedIds::default(), openers: HashMap::new() }));
         Ok(msg3)
     }
 
@@ -88,26 +90,32 @@ impl Client {
     }
 
     /// Open one transport message; the message it carries, or None for
-    /// an end-of-stream record.
+    /// an end-of-stream record.  Any error ends that stream for good.
     pub fn recv(&mut self, now_ms: f64, message: &mut [u8]) -> Result<Option<Msg>, Error> {
         let State::Open(o) = &mut self.state else { return Err(Error::State) };
-        let (session, openers) = (&o.session, &mut o.openers);
         if message.len() < 4 {
             return Err(Error::Malformed);
         }
         let (head, record) = message.split_at_mut(4);
         let id = u32::from_be_bytes([head[0], head[1], head[2], head[3]]);
-        if !openers.contains_key(&id) && openers.len() >= STREAMS {
-            return Err(Error::StreamInUse);
-        }
-        let opener = openers.entry(id).or_insert_with(|| session.opener(id));
+        let mut opener = match o.openers.remove(&id) {
+            Some(op) => op,
+            None => {
+                o.ids.claim(id)?;
+                let ids = &o.ids;
+                o.openers.retain(|k, _| ids.in_window(*k));
+                o.session.opener(id)
+            }
+        };
         let plain = opener.open(now_ms, record)?;
         if plain.is_empty() {
             return Ok(None);
         }
-        match proto::decode(plain) {
-            Ok(Some((m, used))) if used == plain.len() => Ok(Some(m)),
-            _ => Err(Error::Malformed),
-        }
+        let m = match proto::decode(plain) {
+            Ok(Some((m, used))) if used == plain.len() => m,
+            _ => return Err(Error::Malformed),
+        };
+        o.openers.insert(id, opener);
+        Ok(Some(m))
     }
 }

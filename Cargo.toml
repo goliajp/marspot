@@ -218,8 +218,8 @@ strip = "debuginfo"
 opt-level = "z"
 
 # The web client's wasm core: every byte is downloaded, and nothing in
-# it runs per frame.  `cargo build --profile wasm --target
-# wasm32-unknown-unknown -p marspot-remote-client`.
+# it runs per frame.  Built by apps/web/bin/build.sh (`cargo rustc
+# --crate-type cdylib --profile wasm --target wasm32-unknown-unknown`).
 [profile.wasm]
 inherits = "release"
 opt-level = "z"

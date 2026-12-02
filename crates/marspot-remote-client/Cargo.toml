@@ -10,9 +10,8 @@ publish = false
 # web page loads it as wasm (`wasm32-unknown-unknown`, no JS glue: the
 # page hands it randomness and a clock through two imports of its own);
 # native builds exist for its tests.  None of the app's binaries link it.
-
-[lib]
-crate-type = ["cdylib", "rlib"]
+# Only the wasm build is a cdylib (`cargo rustc --crate-type cdylib`, in
+# apps/web/bin/build.sh), so workspace builds make no empty native one.
 
 [dependencies]
 # The wire format the studio side speaks.  In-tree, ours, zero deps.
@@ -30,9 +29,11 @@ marspot-json = { path = "../marspot-json" }
 ring = "0.17"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-# ring takes its randomness from getrandom; in the page it comes from
-# crypto.getRandomValues through our own import, so no JS glue crate
-# is linked.
+# ring takes its randomness from getrandom, and on wasm32 getrandom
+# needs a source registered (`custom`); nothing here asks it for bytes,
+# the page makes every random value with crypto.getRandomValues.
+# Self-building is unreasonable because ring names this crate itself:
+# the only way to satisfy its import is this crate's registration hook.
 getrandom = { version = "0.2", features = ["custom"] }
 
 [dev-dependencies]
