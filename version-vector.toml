@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1278"  # the message record and the embed inbox sync their directories again when opened
-core    = "0.12.923"  # a new session directory syncs its name into sessions/ before the id is used
-session = "0.11.538"  # a new session directory syncs its name into sessions/ before the id is used
+shell   = "0.7.1279"  # a closed pane stays uncounted until 64 newer closes, with no time limit
+core    = "0.12.924"  # a new session directory syncs its name into sessions/ before the id is used
+session = "0.11.539"  # a new session directory syncs its name into sessions/ before the id is used

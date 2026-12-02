@@ -12,7 +12,10 @@
 //! under a session id no session can have, so the counts stay on the
 //! safe side until it expires.  A pane closed is kept too, outside
 //! the gate (a close cannot raise a count), and laid over every view,
-//! so it stops counting the moment the core answers.
+//! so it stops counting the moment the core answers.  It stays kept,
+//! with no time limit, until 64 newer closes push it out: a session id
+//! is never handed out again, so a closed one cannot be live in any
+//! later view, and marking it not live there is never wrong.
 //!
 //! One window is left open: a move answered `unknown` after 5 s is
 //! kept, but a core stuck longer than that can still carry the move
@@ -57,9 +60,9 @@ struct State {
     busy: bool,
     changes: VecDeque<Change>,
     unanswered: u64,
-    /// Panes the core closed, and when.  Full, the oldest is dropped:
-    /// a pane forgotten here only counts until a newer view.
-    closed: VecDeque<(Instant, u64)>,
+    /// The last `KEEP_CAP` panes the core closed.  Full, the oldest is
+    /// dropped: a pane forgotten here only counts until a newer view.
+    closed: VecDeque<u64>,
 }
 
 #[derive(Default)]
@@ -103,12 +106,11 @@ impl Gate {
 
     /// The core closed pane `sid`: no view counts it from now on.
     pub(super) fn closed(&self, sid: u64) {
-        let now = Instant::now();
         let mut g = self.lock();
-        while g.closed.front().is_some_and(|c| now.saturating_duration_since(c.0) > KEEP_FOR) || g.closed.len() >= KEEP_CAP {
+        if g.closed.len() >= KEEP_CAP {
             g.closed.pop_front();
         }
-        g.closed.push_back((now, sid));
+        g.closed.push_back(sid);
     }
 }
 
@@ -125,7 +127,7 @@ impl Held<'_> {
         }
         // a closed session never comes back, so a view taken after the
         // close that still lists it (the session not yet gone) is wrong too
-        for (_, sid) in &g.closed {
+        for sid in &g.closed {
             if let Some(p) = panes.get_mut(sid) {
                 p.1 = false;
             }

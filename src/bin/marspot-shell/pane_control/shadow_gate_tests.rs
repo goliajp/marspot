@@ -123,6 +123,6 @@ fn shadow_gate_closes_never_fill_the_gate() {
         gate.closed(100 + sid);
     }
     assert_eq!(gate.lock().closed.len(), KEEP_CAP);
-    assert_eq!(gate.lock().closed.front().map(|c| c.1), Some(100 + KEEP_CAP as u64));
+    assert_eq!(gate.lock().closed.front().copied(), Some(100 + KEEP_CAP as u64));
     gate.enter(Duration::ZERO).unwrap();
 }
