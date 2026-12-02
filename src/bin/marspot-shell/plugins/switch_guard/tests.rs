@@ -142,6 +142,19 @@ fn a_login_counts_two_minutes_after_it_was_last_seen() {
 }
 
 #[test]
+fn a_screen_login_holds_two_minutes_only_past_a_seen_success() {
+    use marspot_adapters::login::Screen;
+    let mut l = Logins::default();
+    l.read(1, Some((100, "screen")), 100);
+    assert_eq!(l.screen(1, Some(Screen::Flow), 5_000), None, "no limit while it shows");
+    assert_eq!(l.screen(1, Some(Screen::Done), 5_010), None);
+    assert_eq!(l.screen(1, None, 5_129), None);
+    assert!(matches!(l.screen(1, None, 5_130), Some(Change::Off(_))));
+    l.read(2, Some((100, "screen")), 100);
+    assert!(matches!(l.screen(2, None, 101), Some(Change::Off(_))), "left without success");
+}
+
+#[test]
 fn a_credential_file_holds_the_pane_only_when_an_account_logged_in() {
     let dir = std::env::temp_dir().join(format!("marspot-guard-creds-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();

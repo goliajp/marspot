@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1293"  # a refused helper never waits for its five-hour window: it moves
+shell   = "0.7.1295"  # a screen login left without success ends at once for every agent
 core    = "0.12.926"  # settings take a per-thread override in test builds only
 session = "0.11.540"  # settings take a per-thread override in test builds only

@@ -22,10 +22,13 @@ pub(crate) mod turn_ends;
 pub(crate) mod tests;
 #[cfg(test)]
 mod l3_tests;
+#[cfg(test)]
+mod recorded_tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use marspot_adapters::login::Screen;
 use marspot_agent::switch::rules::{self, Col, Permit, PersonState, Row, Verdict};
 use marspot_proc::ProcId;
 
@@ -142,10 +145,27 @@ impl Guard {
     }
 
     /// What pane `sid` shows of a login now (`login::seen_now`), on
-    /// `profile`: a start or an end is said and written.
+    /// `profile`: a start or an end is said and written.  A login seen
+    /// on the screen is looked for there again while it lasts.
     pub(crate) fn login(&mut self, host: &dyn PluginHost, sid: u64, profile: Option<u8>, seen: Option<(i64, &'static str)>) {
         let now = unix_now();
-        let Some(change) = self.logins.read(sid, seen, now) else { return };
+        let change = match seen {
+            None if self.logins.by(sid) == Some("screen") => {
+                let shown = self.shown(sid);
+                self.logins.screen(sid, shown, now)
+            }
+            _ => self.logins.read(sid, seen, now),
+        };
+        self.say_login(host, sid, profile, change, now);
+    }
+
+    /// What pane `sid`'s screen shows of the agent's login.
+    fn shown(&self, sid: u64) -> Option<Screen> {
+        (self.screen)(sid).and_then(|s| marspot_adapters::login::screen_state(self.agent, &s))
+    }
+
+    fn say_login(&mut self, host: &dyn PluginHost, sid: u64, profile: Option<u8>, change: Option<Change>, now: i64) {
+        let Some(change) = change else { return };
         let (on, l) = match change {
             Change::On(l) => (1, l),
             Change::Off(l) => (0, l),
@@ -157,10 +177,13 @@ impl Guard {
         host.log(LogLevel::Info, "svc.switch.person", &line);
     }
 
-    /// Panes in a login flow not seen this pass end in their own time.
+    /// Panes in a login flow not seen this pass, their agent gone: a
+    /// screen login is over at once, any other ends in its own time.
     pub(crate) fn settle_logins(&mut self, host: &dyn PluginHost, seen: &[u64]) {
+        let now = unix_now();
         for sid in self.logins.sids().into_iter().filter(|s| !seen.contains(s)) {
-            self.login(host, sid, None, None);
+            let change = if self.logins.by(sid) == Some("screen") { self.logins.screen(sid, None, now) } else { self.logins.read(sid, None, now) };
+            self.say_login(host, sid, None, change, now);
         }
     }
 
@@ -184,9 +207,10 @@ impl Guard {
     /// login is in a login flow from now.
     pub(crate) fn judge(&mut self, host: &dyn PluginHost, sid: u64, row: Row, from: Option<u8>, p: &mut PersonState) -> Option<Permit> {
         let mut v = rules::may_move_unasked(row, p);
-        if matches!(v, Verdict::Move(_)) && p.logging_in.is_none() && (self.screen)(sid).is_some_and(|s| marspot_adapters::login::login_screen(self.agent, &s)) {
+        if let Some(shown) = (matches!(v, Verdict::Move(_)) && p.logging_in.is_none()).then(|| self.shown(sid)).flatten() {
             let now = unix_now();
             self.login(host, sid, from, Some((now, "screen")));
+            self.logins.screen(sid, Some(shown), now);
             p.logging_in = Some(now);
             v = rules::may_move_unasked(row, p);
         }

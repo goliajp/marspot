@@ -1,14 +1,17 @@
 //! A pane of codex, gemini or kimi in a login flow (the switch rules'
-//! P4a): while a login process runs in the pane, while its screen shows
-//! a login screen, and for two minutes after either, or after the
-//! account's credential file appeared or changed account
-//! (`creds::CredFiles`).  Taken generously: a pane wrongly read as
-//! logging in only stays where it is for a while.
+//! P4a): while a login process runs in the pane and for two minutes
+//! after, for two minutes after the account's credential file appeared
+//! or changed account (`creds::CredFiles`), and while its screen shows
+//! a login screen.  A screen login left without a success screen
+//! (cancelled, or the agent gone from the pane) is over at once; one
+//! whose success screen showed counts two minutes past it.  Taken
+//! generously: a pane wrongly read as logging in only stays where it is
+//! for a while.
 
 use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 
-use marspot_adapters::login::{self, AFTER_LOGIN_S, LONGEST_LOGIN_S};
+use marspot_adapters::login::{self, AFTER_LOGIN_S, LONGEST_LOGIN_S, Screen, ScreenFlow};
 
 use super::creds::CredFiles;
 
@@ -28,11 +31,20 @@ pub(crate) fn seen_now(agent: &str, session: Option<&crate::observe::Session>, c
 pub(crate) struct Login {
     pub(crate) since: i64,
     pub(crate) by: &'static str,
-    /// When it was last seen; it counts two minutes past that.
+    /// When it was last seen; a process or file login counts two
+    /// minutes past that.
     last: i64,
+    /// A screen login: when its success screen was first seen.
+    done: Option<i64>,
 }
 
 /// The panes in a login flow.  Bounded by the panes.
+///
+/// A screen login has no upper limit in time while its screen keeps
+/// showing: the pane sits idle at a login screen, so holding it costs
+/// nothing, and the login ends as soon as the screen changes or the
+/// agent leaves the pane (`screen`).  Only a process or file login
+/// never seen to end is cut off, `LONGEST_LOGIN_S` after its start.
 #[derive(Debug, Default)]
 pub(crate) struct Logins {
     on: IdMap<u64, Login>,
@@ -50,7 +62,7 @@ impl Logins {
     pub(crate) fn read(&mut self, sid: u64, seen: Option<(i64, &'static str)>, now: i64) -> Option<Change> {
         match (seen, self.on.get_mut(&sid)) {
             (Some((at, by)), None) => {
-                let l = Login { since: at, by, last: if by == "file" { at } else { now } };
+                let l = Login { since: at, by, last: if by == "file" { at } else { now }, done: None };
                 self.on.insert(sid, l);
                 Some(Change::On(l))
             }
@@ -64,6 +76,40 @@ impl Logins {
                 Some(Change::Off(l))
             }
             _ => None,
+        }
+    }
+
+    /// Pane `sid`'s screen login read again at `now`: `shown` is what
+    /// its screen shows of a login, `None` too once the agent has left
+    /// the pane.
+    pub(crate) fn screen(&mut self, sid: u64, shown: Option<Screen>, now: i64) -> Option<Change> {
+        let l = self.on.get_mut(&sid)?;
+        match ScreenFlow::next(Some(ScreenFlow { since: l.since, done: l.done }), shown, now) {
+            Some(f) => {
+                l.done = f.done;
+                None
+            }
+            None => {
+                let l = *l;
+                self.on.remove(&sid);
+                Some(Change::Off(l))
+            }
+        }
+    }
+
+    /// What showed pane `sid`'s login first.
+    pub(crate) fn by(&self, sid: u64) -> Option<&'static str> {
+        self.on.get(&sid).map(|l| l.by)
+    }
+
+    /// Pane `sid`'s login as if it had started and last shown `secs`
+    /// earlier.
+    #[cfg(test)]
+    pub(crate) fn age(&mut self, sid: u64, secs: i64) {
+        if let Some(l) = self.on.get_mut(&sid) {
+            l.since -= secs;
+            l.last -= secs;
+            l.done = l.done.map(|d| d - secs);
         }
     }
 

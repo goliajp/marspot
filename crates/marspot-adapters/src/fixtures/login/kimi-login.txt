@@ -1,0 +1,428 @@
+=== 01
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work
+=== 02
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+=== 03
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+=== 04
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^C
+=== 05
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+=== 06
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+=== 07
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+Login cancelled.
+=== 08
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+Login cancelled.
+➜  work command kimi
+=== 09
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+Login cancelled.
+➜  work command kimi
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  Trust this folder?
+  ↑↓ navigate · Enter select · Esc exit
+
+  /tmp/login-rec/work
+
+  No project integrations or instructions to activate.
+
+  Trust is remembered for this folder, including future project config changes.
+  Tool approvals follow your permission settings.
+
+   ❯ Trust and continue
+     Exit
+ ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+=== 10
+│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+Login cancelled.
+➜  work command kimi
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                  │
+ │  ▐█▛█▛█▌  Welcome to Kimi Code!                                                                                                                                  │
+ │  ▐█████▌  Run /login or /provider to get started.                                                                                                                │
+ │                                                                                                                                                                  │
+ │  Directory: /tmp/login-rec/work                                                               │
+ │  Session:                                                                                                                                                        │
+ │  Model:     not set, run /login or /provider                                                                                                                     │
+ │  Version:   2.7.3                                                                                                                                                │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ✦ Kimi K3.1 Pro is ready - use the model in a fresh session for the best results
+   Standard: Plus/Moderato and above; Highspeed: Pro/Allegretto and above
+
+   No session yet — one will be created on your first message.
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ >                                                                                                                                                                │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ …/T/login-rec/work                                                                                ask Kimi to schedule tasks, e.g. "remind me at 5pm"
+                                                                                                                                                          context: 0%
+=== 11
+│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+Login cancelled.
+➜  work command kimi
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                  │
+ │  ▐█▛█▛█▌  Welcome to Kimi Code!                                                                                                                                  │
+ │  ▐█████▌  Run /login or /provider to get started.                                                                                                                │
+ │                                                                                                                                                                  │
+ │  Directory: /tmp/login-rec/work                                                               │
+ │  Session:                                                                                                                                                        │
+ │  Model:     not set, run /login or /provider                                                                                                                     │
+ │  Version:   2.7.3                                                                                                                                                │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ✦ Kimi K3.1 Pro is ready - use the model in a fresh session for the best results
+   Standard: Plus/Moderato and above; Highspeed: Pro/Allegretto and above
+
+   No session yet — one will be created on your first message.
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ > /exit                                                                                                                                                          │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ …/T/login-rec/work                                                                                             /theme to switch the terminal UI theme
+                                                                                                                                                          context: 0%
+=== 12
+│                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+Login cancelled.
+➜  work command kimi
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                  │
+ │  ▐█▛█▛█▌  Welcome to Kimi Code!                                                                                                                                  │
+ │  ▐█████▌  Run /login or /provider to get started.                                                                                                                │
+ │                                                                                                                                                                  │
+ │  Directory: /tmp/login-rec/work                                                               │
+ │  Session:                                                                                                                                                        │
+ │  Model:     not set, run /login or /provider                                                                                                                     │
+ │  Version:   2.7.3                                                                                                                                                │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ✦ Kimi K3.1 Pro is ready - use the model in a fresh session for the best results
+   Standard: Plus/Moderato and above; Highspeed: Pro/Allegretto and above
+
+   No session yet — one will be created on your first message.
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ >                                                                                                                                                                │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ …/T/login-rec/work                                                                                             /theme to switch the terminal UI theme
+ Shutting down… (running shutdown hooks)                                                                                                                  context: 0%
+ Bye!
+➜  work
+=== 13
+│  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+Login cancelled.
+➜  work command kimi
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                  │
+ │  ▐█▛█▛█▌  Welcome to Kimi Code!                                                                                                                                  │
+ │  ▐█████▌  Run /login or /provider to get started.                                                                                                                │
+ │                                                                                                                                                                  │
+ │  Directory: /tmp/login-rec/work                                                               │
+ │  Session:                                                                                                                                                        │
+ │  Model:     not set, run /login or /provider                                                                                                                     │
+ │  Version:   2.7.3                                                                                                                                                │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ✦ Kimi K3.1 Pro is ready - use the model in a fresh session for the best results
+   Standard: Plus/Moderato and above; Highspeed: Pro/Allegretto and above
+
+   No session yet — one will be created on your first message.
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ >                                                                                                                                                                │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ …/T/login-rec/work                                                                                             /theme to switch the terminal UI theme
+ Shutting down… (running shutdown hooks)                                                                                                                  context: 0%
+ Bye!
+➜  work
+=== 14
+│  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work command kimi login
+
+Opening browser for Kimi device login: https://www.kimi.ai/code/authorize_device?user_code=[masked]
+If the browser did not open, paste the URL above and enter code: [masked]
+Code expires in 1800s.
+Waiting for authorization to complete…
+^Ccommand kimi
+Login cancelled.
+➜  work command kimi
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                  │
+ │  ▐█▛█▛█▌  Welcome to Kimi Code!                                                                                                                                  │
+ │  ▐█████▌  Run /login or /provider to get started.                                                                                                                │
+ │                                                                                                                                                                  │
+ │  Directory: /tmp/login-rec/work                                                               │
+ │  Session:                                                                                                                                                        │
+ │  Model:     not set, run /login or /provider                                                                                                                     │
+ │  Version:   2.7.3                                                                                                                                                │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+ ✦ Kimi K3.1 Pro is ready - use the model in a fresh session for the best results
+   Standard: Plus/Moderato and above; Highspeed: Pro/Allegretto and above
+
+   No session yet — one will be created on your first message.
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │ >                                                                                                                                                                │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+ …/T/login-rec/work                                                                                             /theme to switch the terminal UI theme
+ Shutting down… (running shutdown hooks)                                                                                                                  context: 0%
+ Bye!
+➜  work
+➜  work

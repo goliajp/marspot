@@ -32,6 +32,27 @@ pub(in super::super) struct Refused<'a> {
 }
 
 impl ClaudecodePlugin {
+    /// Each pane's Fable refusal noted, and each account's refusal or
+    /// lost login logged once.
+    pub(in crate::plugins::claudecode) fn note_refusals(&mut self, host: &dyn PluginHost, result: &ScanResult) {
+        for (sid, meta) in &result.new_meta {
+            self.note_fable_refusal(host, *sid, meta, result);
+            let Some(r) = meta.refused_at.as_ref() else { continue };
+            if self.refused.note(meta.profile_num, r) {
+                let what = if r.logged_out {
+                    "could not log in".to_string()
+                } else if r.model.is_empty() {
+                    "refused every model".to_string()
+                } else {
+                    format!("refused {}", r.model)
+                };
+                let event = if r.logged_out { "quota.logged_out" } else { "quota.refused" };
+                host.log(LogLevel::Info, event, &format!("P{} {what} at {}", meta.profile_num, r.at));
+                quota::helper_pick::leases::refused(*sid, meta.profile_num, what, r.at);
+            }
+        }
+    }
+
     /// The move for a refused pane, with the core's inputs when the core
     /// chose it.
     pub(super) fn refused_choice(&self, plan: &leave_early::Plan, view: &View, r: &Refused) -> (quota::Move, Option<Inputs>) {

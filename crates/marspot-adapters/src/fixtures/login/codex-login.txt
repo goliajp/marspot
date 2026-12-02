@@ -1,0 +1,90 @@
+=== 01
+➜  work
+=== 02
+➜  work command codex login
+=== 03
+➜  work command codex login
+Starting local login server on http://localhost:1455.
+If your browser did not open, navigate to this URL to authenticate:
+
+https://auth.openai.com/oauth/authorize?response_type=code&client_id=[masked]&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=[masked]&code_challenge_method=S256&state=[masked]&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=[masked]&codex_cli_simplified_flow=[masked]&originator=[masked]
+
+On a remote or headless machine? Use `codex login --device-auth` instead.
+=== 04
+➜  work command codex login
+Starting local login server on http://localhost:1455.
+If your browser did not open, navigate to this URL to authenticate:
+
+https://auth.openai.com/oauth/authorize?response_type=code&client_id=[masked]&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=[masked]&code_challenge_method=S256&state=[masked]&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=[masked]&codex_cli_simplified_flow=[masked]&originator=[masked]
+
+On a remote or headless machine? Use `codex login --device-auth` instead.
+^C
+=== 05
+➜  work command codex login
+Starting local login server on http://localhost:1455.
+If your browser did not open, navigate to this URL to authenticate:
+
+https://auth.openai.com/oauth/authorize?response_type=code&client_id=[masked]&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=[masked]&code_challenge_method=S256&state=[masked]&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=[masked]&codex_cli_simplified_flow=[masked]&originator=[masked]
+
+On a remote or headless machine? Use `codex login --device-auth` instead.
+^C
+➜  work
+=== 06
+➜  work command codex login
+Starting local login server on http://localhost:1455.
+If your browser did not open, navigate to this URL to authenticate:
+
+https://auth.openai.com/oauth/authorize?response_type=code&client_id=[masked]&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=[masked]&code_challenge_method=S256&state=[masked]&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=[masked]&codex_cli_simplified_flow=[masked]&originator=[masked]
+
+On a remote or headless machine? Use `codex login --device-auth` instead.
+^C
+➜  work command codex login --device-auth
+=== 07
+➜  work command codex login
+Starting local login server on http://localhost:1455.
+If your browser did not open, navigate to this URL to authenticate:
+
+https://auth.openai.com/oauth/authorize?response_type=code&client_id=[masked]&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=[masked]&code_challenge_method=S256&state=[masked]&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=[masked]&codex_cli_simplified_flow=[masked]&originator=[masked]
+
+On a remote or headless machine? Use `codex login --device-auth` instead.
+^C
+➜  work command codex login --device-auth
+
+Welcome to Codex [v0.173.0]
+OpenAI's command-line coding agent
+
+Follow these steps to sign in with ChatGPT using device code authorization:
+
+1. Open this link in your browser and sign in to your account
+   https://auth.openai.com/codex/device
+
+2. Enter this one-time code (expires in 15 minutes)
+   [masked]
+
+Continue only if you started this login in Codex. If a website or another person gave you this code, cancel.
+=== 08
+➜  work command codex login
+Starting local login server on http://localhost:1455.
+If your browser did not open, navigate to this URL to authenticate:
+
+https://auth.openai.com/oauth/authorize?response_type=code&client_id=[masked]&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=[masked]&code_challenge_method=S256&state=[masked]&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=[masked]&codex_cli_simplified_flow=[masked]&originator=[masked]
+
+On a remote or headless machine? Use `codex login --device-auth` instead.
+^C
+➜  work command codex login --device-auth
+
+Welcome to Codex [v0.173.0]
+OpenAI's command-line coding agent
+
+Follow these steps to sign in with ChatGPT using device code authorization:
+
+1. Open this link in your browser and sign in to your account
+   https://auth.openai.com/codex/device
+
+2. Enter this one-time code (expires in 15 minutes)
+   [masked]
+
+Continue only if you started this login in Codex. If a website or another person gave you this code, cancel.
+
+^C
+➜  work
