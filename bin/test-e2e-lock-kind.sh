@@ -22,6 +22,13 @@
 #               by its own login (never one inside another), the build
 #               under heavy, the suite passes on the solo run, and its
 #               result is said and recorded
+#               each hold's check runs before that hold is let go, and
+#               its result is read from the hold's own output, not by
+#               another login afterwards
+#   lock-gone : the host answers no login once a hold ends (restarted
+#               the moment the lock is let go): the result read in the
+#               hold still counts, for the gui hold and the solo rerun
+#               under bench
 #   lock-undecided: the solo rerun gets no bench hold: the suite is
 #               UNDECIDED, the next suite still runs, the run exits 3
 #   lock-failed: a suite that failed itself is not rerun
@@ -148,6 +155,13 @@ run_driver() {
     "$S/root/bin/test-e2e-remote.sh" "$@" >"$S/driver.log" 2>&1 || rc=$?
 }
 rec_of() { printf '%s\n' "$T/$1/root/.dev/research/e2e-isolated-reruns.md"; }
+# check_in_holds EVENTS: every hold taken saw the check before it was let go
+check_in_holds() {
+  awk '/^bench-lock holding / { h++; inh = 1; seen = 0 }
+    /^suite-clean check held=1/ && inh { seen = 1 }
+    /^bench-lock released/ { if (inh && !seen) bad = 1; inh = 0 }
+    END { exit (h == 0 || bad || inh) }' "$1"
+}
 
 echo "lock-rerun: the gui hold's check is unreadable, the solo run is clean"
 before_case=$failed
@@ -170,7 +184,37 @@ check "the second suite held gui" grep -q 'holding gui nested=0 --max-wait 2 --u
 check "the first run's sandbox went" bash -c "! ls -d '$S'/tmp/msp-e2e-*-1 2>/dev/null"
 check "the rerun's result is said" grep -qE '==> isolated rerun of test-first.sh on stub.invalid: PASS  [0-9]+s  test-first.sh$' "$S/driver.log"
 check "a row went into the record" grep -qE '^\| [0-9-]+ [0-9:]+ JST \| test-first.sh on stub.invalid \| dock probe: index 3 before and after \| shared-window \(holding at check: 4242\) \| PASS  [0-9]+s  test-first.sh \|$' "$(rec_of lock-rerun)"
+check "each hold ran its check before it was let go" check_in_holds "$S/events"
+# every login that names a .clean file, less the sandbox removals, is a hold's own command
+check "the check's result was read from the hold's output, no later login" \
+  test "$(grep '\.clean' "$S/ssh.log" | grep -vc "sh -c 'rm -rf ")" -eq "$(grep -c 'bench-lock.*bin/test-' "$S/ssh.log")"
+check "the check's block is not shown twice" test "$(grep -c '^@@e2e-clean' "$S/driver.log")" -eq 0
 ((failed > before_case)) && dump lock-rerun
+
+for when in 1 2; do
+  echo "lock-gone: the host answers no login once hold $when ends"
+  before_case=$failed
+  setup "lock-gone$when"
+  S="$T/lock-gone$when"
+  if ((when == 1)); then
+    printf 'clean=0\n' >"$S/clean.1"
+  else
+    printf '%s\n' "${UNREAD#suite_rc=0$'\n'}" >"$S/clean.1"
+    printf 'clean=0\n' >"$S/clean.2"
+  fi
+  echo "$when" >"$S/gone-after"
+  run_driver "lock-gone$when" test-first.sh
+  check "exit 0 (got $rc)" test "$rc" -eq 0
+  check "the host went away after hold $when" test -e "$S/host-gone"
+  check "each hold ran its check before it was let go" check_in_holds "$S/events"
+  if ((when == 1)); then
+    check "the suite passed in its gui hold" grep -qE '==> PASS  [0-9]+s  test-first.sh$' "$S/driver.log"
+  else
+    check "the suite passed on the solo run" grep -qE 'PASS  [0-9]+s  test-first.sh  \(solo rerun under bench' "$S/driver.log"
+  fi
+  check "not unreadable" bash -c "! grep -q 'could not be read' '$S/driver.log'"
+  ((failed > before_case)) && dump "lock-gone$when"
+done
 
 echo "lock-undecided: the solo rerun gets no bench hold"
 before_case=$failed

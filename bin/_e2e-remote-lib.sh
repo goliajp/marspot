@@ -106,12 +106,34 @@ drop_sandbox() {
     "sh -c 'rm -rf \"\${1:?}\" \"\${1:?}\"-* \"\${1:?}\".before \"\${1:?}\".clean \"\${1:?}\".alive' _ ${1:?}" </dev/null || true
 }
 
-# What bin/_e2e-suite-clean.sh found inside the suite's hold, read from
-# STATE_DIR.clean and printed.  0: nothing left; 4: something left; 5: it
-# could not be read, or the check never ran (a stopped run).
-read_clean() {
+# The lines around what bin/_e2e-suite-clean.sh wrote (STATE_DIR.clean),
+# printed by the suite's hold before it lets go of the lock: read from the
+# hold's own output, never by a later login, since the host may be taken
+# or restarted the moment the hold ends
+CLEAN_BEGIN='@@e2e-clean-begin'
+CLEAN_END='@@e2e-clean-end'
+
+# remote_held CMD OUT: CMD through remote_gui, its output shown as it
+# comes (less the check's block) and kept whole in OUT, which is complete
+# when this returns
+remote_held() {
+  local rc=0 i
+  rm -f "${2:?}" "${2:?}.done"
+  remote_gui "$1" > >(tee "$2" | sed -l "/^$CLEAN_BEGIN\$/,/^$CLEAN_END\$/d"; : >"$2.done") || rc=$?
+  # the tee ends once ssh, its only writer, has exited
+  for ((i = 0; i < 100; i++)); do
+    [[ -e $2.done ]] && break
+    sleep 0.1
+  done
+  return $rc
+}
+
+# held_clean OUT: what the check in the hold found, from the hold's output
+# OUT, printed.  0: nothing left; 4: something left; 5: it could not be
+# read, or the check never ran (a stopped run, a hold never got).
+held_clean() {
   local out
-  out="$(ssh "${SSH_CLEANUP[@]}" "$HOST" "cd ~/$REMOTE_DIR && bin/_bounded.sh 10 cat ${1:?}.clean" </dev/null 2>&1)"
+  out="$(awk -v b="$CLEAN_BEGIN" -v e="$CLEAN_END" '$0 == e { f = 0 } f { print } $0 == b { f = 1 }' "$1" 2>/dev/null)"
   printf '%s\n' "${out:-no result file: the check did not run}"
   case $out in
     *clean=0) return 0 ;;
@@ -121,7 +143,7 @@ read_clean() {
 }
 
 # What LaunchServices lists under this run's paths, before the first
-# suite (each suite's own check runs inside its hold, see read_clean),
+# suite (each suite's own check runs inside its hold, see held_clean),
 # read through gui_cmd; records go a
 # moment after their process, so it is looked at for up to ten seconds.
 # Only this run's paths count: its remote tree, and the state dirs and
@@ -205,8 +227,9 @@ stopped_from_outside() {
 # deletes them; the reap after it is for a stopped run.  Still inside the hold,
 # bin/_e2e-suite-clean.sh compares the runner with what it was before the
 # suite (Dock tiles, app records, TCC requests; $PPID is bench-lock, this
-# suite's holder) and writes STATE_DIR.clean; the command then gives 4
-# when something was left and 5 when that could not be read.
+# suite's holder) and writes STATE_DIR.clean, which the command prints
+# between CLEAN_BEGIN and CLEAN_END, still holding the lock; it then gives
+# 4 when something was left and 5 when that could not be read.
 # A stopped run signals the whole remote group, bench-lock and this sh
 # included: bench-lock lets go only once its command returns, so the sh
 # waits for _bounded.sh to stop what runs and still runs the cleanup, but
@@ -227,7 +250,8 @@ locked_cmd() {
     [ -n \"\$stopped\" ] && exit \$rc; \
     bin/_bounded.sh 150 bin/_e2e-suite-clean.sh check $sd.before $sd.clean --probe /tmp/msp-e2e-$RUN_ID-dockprobe \
       --dock-max $most --suite-rc \$rc --lock-pid \$PPID --alive $sd.alive$KNOWN_ARGS \$HOME/$REMOTE_DIR/ /tmp/msp-e2e-$RUN_ID- >/dev/null; \
-    case \$? in 0) exit \$rc ;; 1) exit 4 ;; *) exit 5 ;; esac'"
+    crc=\$?; echo $CLEAN_BEGIN; cat $sd.clean 2>&1; echo $CLEAN_END; \
+    case \$crc in 0) exit \$rc ;; 1) exit 4 ;; *) exit 5 ;; esac'"
 }
 
 # The run's cached answer of whether the log queries still match anything,

@@ -152,6 +152,8 @@ if ((measure_run)); then
 fi
 copy_lock_take "$LOCK_LOCAL" test-e2e-remote "$lock_wait" || exit 1
 run_group_note "$LOCK_LOCAL"
+# each suite's hold's output, its in-hold check's result among it
+HELD_OUT="$LOCK_LOCAL/held.out"
 
 # shellcheck source=bin/_e2e-remote-lib.sh
 source "$ROOT/bin/_e2e-remote-lib.sh"
