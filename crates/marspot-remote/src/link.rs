@@ -13,7 +13,7 @@ use grpcx_crypto::e2e::{
     ResponderConfig, ResponderDone, Session,
 };
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What a read from a carrier gave.
 pub enum Got {
@@ -29,6 +29,12 @@ pub trait Source: Send {
     /// How long a read may wait; a read that waits longer fails with
     /// `WouldBlock` or `TimedOut` and loses nothing already read.
     fn set_timeout(&mut self, t: Option<Duration>) -> io::Result<()>;
+    /// Reads give up at `d`, or at a deadline already set if that is
+    /// earlier; a later `set_timeout` lifts it.  A carrier with no
+    /// deadline of its own waits what is left of `d` per read.
+    fn give_up_by(&mut self, d: Instant) -> io::Result<()> {
+        self.set_timeout(Some(d.saturating_duration_since(Instant::now()).max(Duration::from_millis(1))))
+    }
 }
 
 /// The sending side of a carrier.
@@ -39,7 +45,7 @@ pub trait Sink: Send {
     /// Say goodbye and end both directions.
     fn close(&mut self);
     /// End a handshake the studio refused, saying why where the carrier
-    /// has a way to; a direct WebSocket only closes.
+    /// has a way to.
     fn refuse(&mut self, _why: marspot_remote_proto::relay::Refusal) {
         self.close();
     }

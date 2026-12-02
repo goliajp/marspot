@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1311"  # helpers: past-stop placement shown by the CLI, ranked room in its text, booked vs spent named
+shell   = "0.7.1312"  # marspot-remote: one handshake deadline, a capped linger, a refused pairing spends its offer and says why on a direct carrier
 core    = "0.12.932"  # an unknown L3 state reads plainly; the sandbox log tail goes through a local
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

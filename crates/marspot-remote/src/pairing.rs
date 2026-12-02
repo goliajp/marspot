@@ -4,8 +4,9 @@
 //! remote directory (mode 0600: `<pairing key, hex> <expires, unix
 //! seconds>`), and prints the pairing string for it.  The running
 //! process uses the offer for the first pairing handshake that proves
-//! it, records the device, and removes the offer; an offer past its time
-//! is not used.
+//! it, records the device, and removes the offer; a proven handshake it
+//! refuses (the device's id under another key, a full table) removes it
+//! too.  An offer past its time is not used.
 
 use std::fs;
 use std::io::{self, Write};

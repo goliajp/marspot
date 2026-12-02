@@ -6,7 +6,7 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use grpcx_crypto::Ed25519KeyPair;
 use grpcx_crypto::e2e::{DeviceKey, Devices, PairingOffer, ResponderConfig, Secret32, Session, Verified};
@@ -93,9 +93,14 @@ impl Admission {
     /// Record a device that proved the open offer, and close the offer.
     /// A device that pairs again with the key it is recorded with is let
     /// in: its first pairing may have been cut off before it learnt the
-    /// studio took it, and its key proves it is the same device.
+    /// studio took it, and its key proves it is the same device.  A
+    /// device refused for its key or a full table closes the offer too:
+    /// its holder proved it, and what it must do first (remove a device
+    /// on the studio) is followed by a new string either way, so the
+    /// string pairs one device or is spent on one refusal.
     fn enroll(&self, id: &[u8], key: &DeviceKey, code: u32) -> io::Result<&'static str> {
-        let how = match keys::enroll(&self.dir, id, key, "paired") {
+        let enrolled = keys::enroll(&self.dir, id, key, "paired");
+        let how = match enrolled {
             Ok(keys::Enrolled::New) => "pair",
             Ok(keys::Enrolled::Again) => "pair again",
             Err(e) => {
@@ -104,6 +109,7 @@ impl Admission {
                     Some(keys::NotEnrolled::Full) => Refusal::Full,
                     None => return Err(e),
                 };
+                pairing::close(&self.dir);
                 return Err(Refused(why).into());
             }
         };
@@ -114,17 +120,21 @@ impl Admission {
     }
 }
 
-/// How long a refused peer's carrier is held for the refusal to leave.
-const LINGER: Duration = Duration::from_secs(2);
+/// How long a refused peer's carrier is held, at most, for the refusal
+/// to leave; never past the handshake's own deadline.
+pub const LINGER: Duration = Duration::from_secs(2);
+/// Messages read while lingering, at most.
+const LINGER_READS: usize = 4;
 
-/// Hold the carrier until the other end has ended it, or `LINGER` per
-/// read: a relayed call dropped at once is cancelled, and the refusal
-/// queued on it with it.
-fn linger(r: &mut dyn Source) {
-    if r.set_timeout(Some(LINGER)).is_err() {
+/// Hold the carrier until the other end has ended it, or `LINGER` in
+/// all: a relayed call dropped at once is cancelled, and the refusal
+/// queued on it with it.  A peer that keeps sending gains nothing: the
+/// reads share one deadline.
+pub fn linger(r: &mut dyn Source) {
+    if r.give_up_by(Instant::now() + LINGER).is_err() {
         return;
     }
-    for _ in 0..4 {
+    for _ in 0..LINGER_READS {
         match r.recv() {
             Ok(Got::Closed) | Err(_) => return,
             Ok(_) => {}

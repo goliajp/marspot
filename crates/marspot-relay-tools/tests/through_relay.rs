@@ -134,7 +134,8 @@ fn a_device_pairs_through_the_relay_connects_again_and_resumes_after_a_restart()
     let call = DeviceCall::open(&p.relay, &tls, "localhost", rp::SERVICE, rp::DEVICE, &md).unwrap();
     let (mut r, mut w) = (DeviceSource { rx: call.rx, timeout: T }, DeviceSink(call.tx));
     let cfg = InitiatorConfig { responder_identity: p.identity, versions: E2E_VERSIONS, mode: again };
-    assert!(link::initiate(&mut r, &mut w, cfg, |_| Err(io::Error::other("not asked"))).is_err(), "a used offer pairs nobody");
+    let refused = link::initiate(&mut r, &mut w, cfg, |_| Err(io::Error::other("not asked"))).err().map(|e| e.to_string());
+    assert_eq!(refused.as_deref(), Some("studio refused: pairing-closed"), "a used offer pairs nobody, and the device is told why");
     let ticket = visit(&p, &tls, InitiatorMode::Full { device_id: vec![7, 7] }, &pkcs8);
     // every handshake reads the launches from disk, as a restarted
     // process does: the one kept resumes without the device key
