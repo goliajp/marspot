@@ -7,12 +7,14 @@ use super::*;
 /// still running.  The two point at different causes, a boot that died
 /// against one too slow for the budget, and a timeout alone says neither.
 pub(super) fn l3_never_answered(mut child: std::process::Child, e: std::io::Error, session_id: u64) -> std::io::Error {
+    // the pid ties the error to what the system logged about the process
+    let pid = child.id();
     let state = match child.try_wait() {
-        Ok(Some(status)) => format!("the L3 had exited ({status})"),
-        Ok(None) => "the L3 was still running".to_string(),
-        Err(w) => format!("the L3's state is unknown ({w})"),
+        Ok(Some(status)) => format!("the L3 (pid {pid}) had exited ({status})"),
+        Ok(None) => format!("the L3 (pid {pid}) was still running"),
+        Err(w) => format!("the L3's (pid {pid}) state is unknown ({w})"),
     };
-    lx_error!("core.l3.uds_connect_failed", &format!("{e}; {state}"), session_id = session_id, pid = child.id());
+    lx_error!("core.l3.uds_connect_failed", &format!("{e}; {state}"), session_id = session_id, pid = pid);
     // Child's drop neither kills nor reaps: without this the L3 lives
     // on as an orphan with its pty
     let _ = child.kill();
@@ -32,9 +34,10 @@ mod tests {
         let r = unsafe { libc::waitid(libc::P_PID, child.id(), &mut info, libc::WEXITED | libc::WNOWAIT) };
         assert_eq!(r, 0);
         let e = std::io::Error::new(std::io::ErrorKind::TimedOut, "never registered");
+        let pid = child.id();
         let got = l3_never_answered(child, e, 1);
         assert_eq!(got.kind(), std::io::ErrorKind::TimedOut);
-        assert!(got.to_string().contains("had exited (exit status: 3)"), "{got}");
+        assert!(got.to_string().contains(&format!("(pid {pid}) had exited (exit status: 3)")), "{got}");
 
         let child = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
         let e = std::io::Error::new(std::io::ErrorKind::TimedOut, "never registered");

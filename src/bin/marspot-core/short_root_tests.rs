@@ -29,16 +29,21 @@ impl Drop for ShortRoot {
     fn drop(&mut self) {
         // the L3s log here, and a runner keeps nothing of the directory
         if std::thread::panicking() {
-            eprint!("{}", log_tail(&self.0.join("logs").join("marspot.log")));
+            // eprint! panics when stderr is gone, and a second panic in a
+            // drop during unwinding aborts the test process
+            use std::io::Write;
+            let _ = std::io::stderr().write_all(log_tail(&self.0.join("logs").join("marspot.log")).as_bytes());
         }
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
 fn log_tail(path: &std::path::Path) -> String {
-    let Ok(text) = std::fs::read_to_string(path) else {
+    // bytes, not a string: a log a killed writer cut mid-character still shows
+    let Ok(bytes) = std::fs::read(path) else {
         return format!("no sandbox log at {}\n", path.display());
     };
+    let text = String::from_utf8_lossy(&bytes);
     let lines: Vec<&str> = text.lines().collect();
     let tail = &lines[lines.len().saturating_sub(LOG_TAIL_LINES)..];
     format!("sandbox log, last {} of {} lines:\n{}\n", tail.len(), lines.len(), tail.join("\n"))
@@ -54,4 +59,8 @@ fn a_failing_test_is_shown_the_end_of_the_sandbox_log() {
     assert!(got.starts_with(&format!("sandbox log, last {LOG_TAIL_LINES} of {} lines:", LOG_TAIL_LINES + 5)), "{got}");
     assert!(!got.contains("line 4\n") && got.contains("line 5\n"), "{got}");
     assert!(log_tail(&root.0.join("none")).starts_with("no sandbox log"));
+    // cut in the middle of a three-byte character
+    std::fs::write(&log, b"first\nhalf \xE2\x82\n").unwrap();
+    let got = log_tail(&log);
+    assert!(got.contains("first\nhalf \u{FFFD}"), "{got}");
 }

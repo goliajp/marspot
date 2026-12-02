@@ -149,8 +149,9 @@ fn spawn_l3_with_cwd(
 
     // RFC-003 step 3b: connect to the L3's UDS instead of inheriting a
     // socketpair.  L3 boots, binds sessions/<id>/sock, writes entry.toml;
-    // we poll for the entry then handshake.  Failure rolls back the
-    // child (Drop sends SIGKILL via std).
+    // we poll for the entry then handshake.  On failure
+    // `fail::l3_never_answered` kills and reaps the child: std's Child
+    // drop does neither.
     // 10 s, explicitly.  This used to read 5 s and get 10 in practice,
     // because `wait_and_connect` ran a fresh deadline for each of its
     // two halves.  Now that the deadline is honestly single, the number
