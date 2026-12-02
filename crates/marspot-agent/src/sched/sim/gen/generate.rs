@@ -13,6 +13,10 @@ const DAY: i64 = 86_400;
 /// Pane numbers of group `k` start at `SID_BASE + k * SID_GROUP`.
 const SID_BASE: u64 = 1_000_000;
 const SID_GROUP: u64 = 100_000;
+/// Inside a group, seat successors are numbered from here, `SEAT_MAX`
+/// to a seat; births stay below it.
+const SEAT_SIDS: u64 = 50_000;
+const SEAT_MAX: u64 = 1_000;
 
 /// `weeks` of `world` from the fit's start.
 pub fn generate(fit: &Fit, world: &World, seed: u64, weeks: u32) -> Vec<(i64, String)> {
@@ -49,6 +53,9 @@ fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: 
         // still open when the trace ended: a life longer than what was seen
         let life = left.or_else(|| g.lives.draw_beyond(seen, &mut s)).unwrap_or(span + 1.0);
         run.pane(g, &mut s, &mut Spawn { sid: sid0 + k as u64, born: from, life, initial: true, attend });
+        if left.is_none() {
+            seat(run, g, (world, seed), (sid0, k), from as f64 + life, seen);
+        }
     }
     let mut births = Stream::new(world, seed, &format!("births/{}/{}", g.agent, g.proj));
     let mut k = 0;
@@ -61,11 +68,37 @@ fn spawn(run: &mut Run<'_>, g: &Group, world: &str, seed: u64, sid0: u64, from: 
             let life = g.lives.draw(&mut s).unwrap_or(span + 1.0);
             let sid = sid0 + (g.initial_left.len() + k) as u64;
             k += 1;
-            if born < run.end && sid < sid0 + SID_GROUP {
+            if born < run.end && sid < sid0 + SEAT_SIDS {
                 run.pane(g, &mut s, &mut Spawn { sid, born, life, initial: false, attend });
             }
         }
         t += STEP;
+    }
+}
+
+/// The panes that take the seat of initial pane `k` after it ends, one
+/// after another, each after a rest.  A pane still open when the trace
+/// ended says the work it stands for went on past it; with no seat, a
+/// group whose panes were all open from the start and never ended (no
+/// births to stand in) dies out a week or two into a run and the
+/// fleet's load with it.  A successor's life is drawn as the initial
+/// pane's was: longer than the trace saw.
+fn seat(run: &mut Run<'_>, g: &Group, (world, seed): (&str, u64), (sid0, k): (u64, usize), mut at: f64, seen: f64) {
+    let span = (run.end - run.start) as f64;
+    let base = sid0 + SEAT_SIDS + k as u64 * SEAT_MAX;
+    let mut j = 0;
+    while at < run.end as f64 && j < SEAT_MAX && base + j < sid0 + SID_GROUP {
+        let what = format!("pane/{}/{}/s{k}.{j}", g.agent, g.proj);
+        let mut s = Stream::new(world, seed, &what);
+        let attend = Stream::new(world, seed, &format!("attend/{what}"));
+        let born = at as i64 + g.rests.draw(&mut s).unwrap_or(0.0) as i64;
+        let life = g.lives.draw_beyond(seen, &mut s).unwrap_or(span + 1.0);
+        if born >= run.end {
+            break;
+        }
+        run.pane(g, &mut s, &mut Spawn { sid: base + j, born, life, initial: false, attend });
+        at = born as f64 + life;
+        j += 1;
     }
 }
 

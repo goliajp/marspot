@@ -25,7 +25,17 @@ pub fn read_trace(path: &Path) -> std::io::Result<String> {
 fn group_line(g: &Group) -> String {
     let n = |v: Option<f64>| v.map_or("-".to_string(), |x| format!("{x:.0}"));
     let usage = match &g.usage {
-        Usage::Points { rate, phi } => format!("pts/busy-h fable-panes n={} p50={:.3} other-panes n={} p50={:.3} phi n={} p50={:.2}", rate[0].len(), rate[0].quantile(0.5).unwrap_or(0.0), rate[1].len(), rate[1].quantile(0.5).unwrap_or(0.0), phi.len(), phi.quantile(0.5).unwrap_or(0.0)),
+        Usage::Points { rate, phi, fable_panes } => format!(
+            "pts/busy-h fable-panes n={} p50={:.3} other-panes n={} p50={:.3} fable-pane share={fable_panes:.2} phi fable-panes n={} p50={:.2} other-panes n={} p50={:.2}",
+            rate[0].len(),
+            rate[0].quantile(0.5).unwrap_or(0.0),
+            rate[1].len(),
+            rate[1].quantile(0.5).unwrap_or(0.0),
+            phi[0].len(),
+            phi[0].quantile(0.5).unwrap_or(0.0),
+            phi[1].len(),
+            phi[1].quantile(0.5).unwrap_or(0.0)
+        ),
         Usage::Tokens { hours } => format!("token busy-hours n={}", hours.len()),
     };
     let births: f64 = g.births.0.iter().sum::<f64>() / 7.0;
