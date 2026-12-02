@@ -25,6 +25,13 @@ pub enum Input {
     SessionChanged { pane: String, session: String },
     PaneClosed { pane: String },
     Busy { pane: String, since: Option<Ms> },
+    /// Send idle notice `line` for subscription `sub` to subscriber `to`.
+    IdleNotice { sub: String, to: String, line: String },
+    /// What became of it: `reason` when it did not get there.
+    Notified { sub: String, to: String, reason: Option<String> },
+    /// The recipient's session turned message `id` away for good (its
+    /// class, its rate): it fails, and its sender is told why.
+    Refused { id: String, reason: String },
     /// What the pane table calls each pane address (`base#code`), for
     /// text only.
     Names(Vec<(String, String)>),
@@ -57,6 +64,8 @@ pub enum Effect {
     /// said before its text.
     Deliver { id: String, pane: String, note: Option<String> },
     Lookup { id: String, pane: String, session: Option<String> },
+    /// Idle notice `line` for subscription `sub`, to subscriber `to`.
+    Notify { sub: String, to: String, line: String },
     /// A line to show on `pane` for the person.
     Show { pane: String, text: String },
 }
@@ -114,6 +123,9 @@ impl Mail {
             Input::PaneClosed { pane } => self.pane_closed(&mut cx, &pane),
             Input::Busy { pane, since } => self.panes.entry(pane).or_default().busy_since = since,
             Input::Names(names) => self.names.extend(names),
+            Input::IdleNotice { sub, to, line } => cx.out.effects.push(Effect::Notify { sub, to, line }),
+            Input::Notified { sub, to, reason } => self.emit(&mut cx, &sub, Ev::Notified { to, reason }),
+            Input::Refused { id, reason } => self.refused(&mut cx, &id, reason),
             Input::Kick => {
                 for id in self.ids(|m| m.phase == Phase::Accepted && !m.attempt_open) {
                     self.attempt(&mut cx, &id);

@@ -176,3 +176,17 @@ fn a_message_for_an_unserved_pane_address_waits_for_its_record() {
     assert!(late.at(&["message", "content"]).and_then(Value::str).unwrap().contains("while it is down"));
     assert!(b_rx.recv_timeout(std::time::Duration::from_millis(500)).is_err(), "once");
 }
+
+/// A receipt or another frame that is no message, sent to a pane's
+/// address, reaches the session the pane runs now.
+#[test]
+fn a_receipt_at_a_pane_address_reaches_its_session() {
+    let mut f = Fixture::new(10_000);
+    let (b, b_rx) = session(&mut f, "b1");
+    table(&f, &[("answerer", 22, Some(&b))]);
+    open_panes(&f, &[22]);
+    let receipt = frame::receipt_line(frame::Receipt::Refused, "uds:/tmp/cc-socks/x.sock", Some("q-1"), "class differs");
+    send(&panes::address_for(&f.dir, OWNER, 22), &receipt);
+    let got = next(&b_rx);
+    assert_eq!((got.str_at("status_detail"), got.str_at("orig_msg_id")), (Some("refused"), Some("q-1")), "{got:?}");
+}

@@ -13,6 +13,9 @@
 //! {"op":"turn","pane":…,"session":…,"event":"seen"|"end"[,"ids":[…]][,"transcript":…][,"text":…][,"name":…,"mode":…,"tell":…]}
 //!                                 a hook's word on its session's turn (`turns`)
 //! {"op":"outbox"}                 take what was left in the outbox now
+//! {"op":"idle_notice","sub":…,"to":…,"line":…}
+//!                                 send an idle notice to a subscriber, its
+//!                                 outcome written to the record
 //! ```
 //!
 //! The inboxes and pane addresses have requests of their own (`side`).
@@ -64,6 +67,7 @@ pub fn parse(line: &str) -> Result<Request, String> {
         "report" => Request::Step(report(&v)?),
         "turn" => Request::Turn(turn(&v)?),
         "outbox" => Request::Outbox,
+        "idle_notice" => Request::Step(idle_notice(&v)?),
         other => Request::Side(side::parse(other, &v)?),
     })
 }
@@ -164,11 +168,27 @@ fn report(v: &Value) -> Result<Input, String> {
             who: who(v)?,
         },
         "session_changed" => Input::SessionChanged { pane: name(v, "pane")?, session: name(v, "session")? },
+        "refused" => Input::Refused { id: id(v, "id")?, reason: name(v, "reason")? },
         "pane_closed" => Input::PaneClosed { pane: name(v, "pane")? },
         "busy" => Input::Busy { pane: name(v, "pane")?, since: v.get("since").and_then(Value::i64) },
         "kick" => Input::Kick,
         other => return Err(format!("unknown input {other:?}")),
     })
+}
+
+/// An idle notice to pass on: only a `peer_idle_notice` frame, only
+/// to a socket address.
+fn idle_notice(v: &Value) -> Result<Input, String> {
+    let to = name(v, "to")?;
+    if !to.starts_with("uds:/") {
+        return Err("`to` is not a socket address".into());
+    }
+    let line = v.str_at("line").ok_or("no `line`")?;
+    match frame::parse_line(line.trim_end()) {
+        Ok(frame::Inbound::Control { action, .. }) if action == "peer_idle_notice" && line.len() <= frame::MAX_LINE => {}
+        _ => return Err("`line` is not an idle notice".into()),
+    }
+    Ok(Input::IdleNotice { sub: id(v, "sub")?, to, line: format!("{}\n", line.trim_end()) })
 }
 
 pub fn ok(fields: Vec<(&str, Value)>) -> String {

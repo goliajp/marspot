@@ -44,6 +44,8 @@ fn all_kinds() -> Vec<Event> {
         Ev::Read,
         Ev::Lapsed,
         Ev::Failed { reason: "r".into() },
+        Ev::Notified { to: "uds:/s.sock".into(), reason: None },
+        Ev::Notified { to: "uds:/s.sock".into(), reason: Some("gone".into()) },
     ]
     .into_iter()
     .map(|ev| Event::new(T0, "m-1", ev))

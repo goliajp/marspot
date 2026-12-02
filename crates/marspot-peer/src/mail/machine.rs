@@ -278,6 +278,7 @@ impl Mail {
             Ev::Read => m.phase = Phase::Read,
             Ev::Lapsed => m.phase = Phase::Lapsed,
             Ev::Failed { .. } => m.phase = Phase::Failed,
+            Ev::Notified { .. } => {}
         }
         if m.closed()
             && let Some(m) = self.open.remove(&e.id)

@@ -1,7 +1,8 @@
 //! One pane address the message process listens on (`post`): a message
 //! that arrives goes into the record (`submit`), which hands it to the
 //! session the pane runs when it can, and keeps it while it cannot.
-//! Any other frame is for the session there now, or nobody.
+//! Any other frame (control, receipt) is for the session there now, or
+//! nobody, which is logged.
 
 use std::os::unix::net::UnixListener;
 use std::sync::Arc;
@@ -73,7 +74,8 @@ impl PaneBox {
                     self.refuse(&line, &why);
                 }
             }
-            Ok(Inbound::Control { .. }) => {
+            // a receipt or notice for the session there now, like a control frame
+            Ok(Inbound::Control { .. } | Inbound::Other) => {
                 if let Err(e) = self.hand(line, &live) {
                     eprintln!("marspot-peer mail: a control frame for {} went nowhere: {e}", self.path);
                 }

@@ -167,6 +167,19 @@ mod tests {
         assert!(text.contains("still open (1):") && text.contains("ended lately (1):") && text.contains("failed: pane #22 closed"), "{text}");
     }
 
+    /// A message its recipient's session turns away for good fails at
+    /// once (no retry), and its sender reads why.
+    #[test]
+    fn a_message_turned_away_fails_with_the_reason() {
+        let mut m = Mail::default();
+        run(&mut m, submit("q-1", A, B, true), 1);
+        run(&mut m, Input::Refused { id: "q-1".into(), reason: "class differs".into() }, 2);
+        assert!(!m.open.contains_key("q-1"));
+        assert_eq!(status_of(&m.asked(A), "q-1").as_deref(), Some("failed: pane #22 turned it away: class differs"));
+        let told = m.open.values().find(|n| n.to == A && n.kind == Kind::Notice);
+        assert!(told.is_some(), "the sender gets a notice");
+    }
+
     /// A replay of the same events ends with the same outcomes.
     #[test]
     fn the_outcomes_are_what_the_events_say() {

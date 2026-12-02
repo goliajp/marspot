@@ -98,3 +98,36 @@ fn a_thread_queue_is_read_page_by_page() {
     w0.daemon.state.lock().unwrap().refused.push("thread/queue/list");
     assert_eq!(w.queued_ids(&home, T), None);
 }
+
+/// A hand-over report the message process could not take at once waits
+/// in its outbox; the record may well have the message, so the shell
+/// does not carry the answer too.  The turn's answer reaches the asker
+/// once, from the record.
+#[test]
+fn a_report_left_in_the_outbox_arms_no_second_answer() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    let dir = crate::plugins::peerbus::mail_proc::dir();
+    let ctl = marspot_peer::mail::run::ctl_path(&dir);
+    let aside = dir.join("ctl.sock.aside");
+    send(&w0.addr(CODEX), &question(&asker, "q-left"));
+    // nobody answers at the control socket while the hand-over is reported
+    std::fs::rename(&ctl, &aside).unwrap();
+    pump(&mut w, 1);
+    std::fs::rename(&aside, &ctl).unwrap();
+    assert!(dir.join("outbox.jsonl").exists(), "the report waits in the outbox");
+    w0.ask(r#"{"op":"outbox"}"#);
+    assert!(wait(|| (w0.phase("q-left").as_deref() == Some("handed")).then_some(())).is_some());
+
+    let note = |m: &str| parse(m).unwrap();
+    let home = w0.home.clone();
+    w.on_note(&home, &note(&format!(r#"{{"method":"turn/started","params":{{"threadId":"{T}","turn":{{"id":"t8"}}}}}}"#)));
+    w.on_note(&home, &note(&format!(r#"{{"method":"item/completed","params":{{"threadId":"{T}","turnId":"t8","item":{{"type":"userMessage","id":"u","clientId":"q-left","content":[]}}}}}}"#)));
+    w.on_note(&home, &note(&format!(r#"{{"method":"item/completed","params":{{"threadId":"{T}","turnId":"t8","item":{{"type":"agentMessage","id":"m","text":"eight","phase":"final_answer"}}}}}}"#)));
+    w.on_note(&home, &note(&format!(r#"{{"method":"turn/completed","params":{{"threadId":"{T}","turn":{{"id":"t8","status":"completed"}}}}}}"#)));
+    let a = asker.next(10).expect("the record relays the answer");
+    assert!(content(&a).body.ends_with("eight"));
+    assert!(asker.next(2).is_none(), "once: the shell did not carry it as well");
+}

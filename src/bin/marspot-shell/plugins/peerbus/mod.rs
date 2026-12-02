@@ -55,10 +55,12 @@ mod moving_tests;
 #[cfg(test)]
 mod mcp_table_tests;
 mod names;
+mod notice_mail;
 mod others;
 mod pair;
 mod records;
 mod seen;
+mod stash;
 mod refusal;
 mod codex_mail;
 mod codex_turns;

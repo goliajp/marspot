@@ -260,6 +260,11 @@ impl Worker {
                     let address = format!("uds:{}", g.inbox.path.display());
                     deliver::send_receipt(&g.inbox.relay, &to, &address, receipt, frame.msg_id.as_deref(), &reason);
                 }
+                // a full spool empties at the next turn; anything else stays refused
+                match (receipt, frame.msg_id.as_deref()) {
+                    (Receipt::Dropped(DropReason::QueueFull), Some(id)) => self.codex_hand_failed(sid, id, &reason),
+                    _ => self.report_refused(sid, frame.msg_id.as_deref(), &reason),
+                }
             }
         }
     }
@@ -282,10 +287,15 @@ impl Worker {
     pub(super) fn notice_gemini(&mut self, key: u64, from: &str, state: &str, finished_at: Option<i64>) {
         let Some((sid, g)) = self.gemini.iter().find(|(_, g)| g.key == key) else { return };
         let Some(text) = super::idle::notice_text(*sid, from, state, finished_at) else { return };
-        match spool::append(&g.spool, &text, spool::MAX_PENDING) {
-            Ok(true) => lx_info!("peerbus.gemini.notice", "idle notice waiting for the gemini session's next turn", sid = *sid),
-            Ok(false) => lx_warn!("peerbus.gemini.notice_dropped", "the session's inbox is full", sid = *sid),
-            Err(e) => lx_warn!("peerbus.gemini.notice_dropped", &e.to_string(), sid = *sid),
+        let sid = *sid;
+        let why = match spool::append(&g.spool, &text, spool::MAX_PENDING) {
+            Ok(true) => return lx_info!("peerbus.gemini.notice", "idle notice waiting for the gemini session's next turn", sid = sid),
+            Ok(false) => "the session's inbox is full".to_string(),
+            Err(e) => e.to_string(),
+        };
+        // the record keeps it and hands it over once the spool has room
+        if !self.notice_to_record(sid, &text) {
+            lx_warn!("peerbus.gemini.notice_dropped", &why, sid = sid);
         }
     }
 }

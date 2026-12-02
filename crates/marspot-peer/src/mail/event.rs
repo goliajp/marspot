@@ -98,6 +98,9 @@ pub enum Ev {
     /// was seen taking it up; the message is closed.
     Lapsed,
     Failed { reason: String },
+    /// An idle notice for subscription `id` went to subscriber `to`,
+    /// or did not (`reason`).  The subscription is no open message.
+    Notified { to: String, reason: Option<String> },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -127,6 +130,7 @@ impl Event {
             Ev::Read => "read",
             Ev::Lapsed => "lapsed",
             Ev::Failed { .. } => "failed",
+            Ev::Notified { .. } => "notified",
         }
     }
 
@@ -152,6 +156,12 @@ impl Event {
                 v.set("how", how.name().into());
                 if *tell {
                     v.set("tell", true.into());
+                }
+            }
+            Ev::Notified { to, reason } => {
+                v.set("to", to.as_str().into());
+                if let Some(r) = reason {
+                    v.set("reason", r.as_str().into());
                 }
             }
             Ev::Attempt | Ev::HandedBack | Ev::Read | Ev::Lapsed => {}
@@ -190,6 +200,7 @@ impl Event {
             "read" => Ev::Read,
             "lapsed" => Ev::Lapsed,
             "failed" => Ev::Failed { reason: s("reason")? },
+            "notified" => Ev::Notified { to: s("to")?, reason: s("reason") },
             _ => return None,
         };
         Some(Event { at, id, ev })

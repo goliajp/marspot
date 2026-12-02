@@ -134,6 +134,7 @@ impl Daemon {
                     Job::Lookup { id: id.clone(), pane: pane.clone(), transcript, fresh: session.is_some() }
                 }
                 Effect::Show { pane, text } => Job::Show { pane: pane.clone(), text: text.clone() },
+                Effect::Notify { sub, to, line } => Job::Notify { sub: sub.clone(), to: to.clone(), line: line.clone() },
             };
             c.push(job);
         }
