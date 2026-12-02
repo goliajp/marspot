@@ -72,7 +72,7 @@ impl World {
                 let profile: u8 = f[2].parse().unwrap();
                 let fable = (f[4] != "-").then(|| f[4].parse().unwrap());
                 let n = |k: usize| f[k].parse::<i64>().unwrap();
-                let a = AccountIn { profile, week_used: f[3].parse().unwrap(), fable_used: fable, fable_known: fable.is_some(), week_renews: n(5), fable_renews: n(6), open: f[7] == "1", measured_at: n(8), supply: Vec::new() };
+                let a = AccountIn { profile, week_used: f[3].parse().unwrap(), fable_used: fable, fable_known: fable.is_some(), week_renews: n(5), fable_renews: n(6), open: f[7] == "1", measured_at: n(8), supply: Vec::new(), five: None };
                 self.accounts.insert(profile, a);
             }
             "pane" => {

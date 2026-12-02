@@ -9,7 +9,7 @@
 
 use marspot::cc_usage::CcAccount;
 
-use super::quota::Room;
+use super::quota::{FIVE_HOUR_SPENT, Room};
 
 /// The windows renew at a fixed time each week.
 const WEEK: i64 = 7 * 24 * 3600;
@@ -85,8 +85,9 @@ pub(super) fn reading(a: &CcAccount, now: i64) -> Reading {
             (m.label.to_ascii_lowercase(), util)
         })
         .collect();
-    let full_before = a.util_5h.is_some_and(|u| u >= 1.0) || a.util_7d.is_some_and(|u| u >= 1.0) || a.model_limits.iter().any(|m| m.util.is_some_and(|u| u >= 1.0));
-    let full_now = util_5h.is_some_and(|u| u >= 1.0) || util_7d.is_some_and(|u| u >= 1.0) || models.iter().any(|(_, u)| u.is_some_and(|u| u >= 1.0));
+    // a five-hour window turns panes away from its margin on
+    let full_before = a.util_5h.is_some_and(|u| u >= FIVE_HOUR_SPENT) || a.util_7d.is_some_and(|u| u >= 1.0) || a.model_limits.iter().any(|m| m.util.is_some_and(|u| u >= 1.0));
+    let full_now = util_5h.is_some_and(|u| u >= FIVE_HOUR_SPENT) || util_7d.is_some_and(|u| u >= 1.0) || models.iter().any(|(_, u)| u.is_some_and(|u| u >= 1.0));
     // The collector writes `rejected` when any window is full, the 5h
     // included.  A full window that has renewed since, with nothing
     // else full, is that and nothing else.

@@ -5,7 +5,9 @@
 //! Where it goes is the allocation core's: rule (a) for a pane of its
 //! own, rule (c) for a helper, with the helpers placed since the feed
 //! was written counted where they went, so helpers refused one after
-//! another do not all land on the same account.
+//! another do not all land on the same account.  A pane its account's
+//! five-hour window alone shuts out may wait for the renewal instead
+//! (`refused_five`).
 
 use super::super::allocation_view::View;
 use super::super::*;
@@ -15,6 +17,10 @@ use crate::plugins::allocation::replay::Inputs;
 use super::refused_timed;
 use super::super::fable_need::Judged;
 
+#[path = "refused_five.rs"]
+mod refused_five;
+pub(in crate::plugins::claudecode) use refused_five::WAITS as FIVE_WAITS;
+
 /// What the sweep read about a refused pane, for the choice.
 pub(in super::super) struct Refused<'a> {
     pub sid: u64,
@@ -22,6 +28,7 @@ pub(in super::super) struct Refused<'a> {
     pub needs_model: Option<&'a str>,
     pub class: Class,
     pub helper: bool,
+    pub result: &'a ScanResult,
 }
 
 impl ClaudecodePlugin {
@@ -41,6 +48,9 @@ impl ClaudecodePlugin {
         };
         if let Some(h) = quota::hold_for(&situation) {
             return (h, None);
+        }
+        if self.five_waits(&rooms, view, r) {
+            return (quota::Move::Hold(refused_five::WAITS), None);
         }
         // the target the session was told of stays while it has room: a
         // choice made again within the minute would tell it twice, and a
@@ -66,6 +76,18 @@ impl ClaudecodePlugin {
             }
             chosen
         })
+    }
+
+    /// Whether pane `r` waits on its account for that account's five-hour
+    /// window to renew.
+    fn five_waits(&self, rooms: &[(u8, quota::Room)], view: &View, r: &Refused) -> bool {
+        let now = crate::plugins::claudecode::rooms::unix_now();
+        let from = r.meta.profile_num;
+        let email = |p: u8| r.result.profiles.iter().find(|(n, _)| *n == p).and_then(|(_, e)| e.clone());
+        let accounts = r.result.usage.as_ref().map_or(&[][..], |u| &u.accounts[..]);
+        let renews_at = seen::resets_for(&[from], accounts, email).first().map_or(0, |(_, x)| x.five_hour);
+        let shut = refused_five::Shut { rooms, from, model: r.needs_model, pane: r.meta.refused_at.as_ref().map(|x| x.window), renews_at };
+        refused_five::wait_h(&shut, &self.refused, now).is_some_and(|h| refused_five::waits(view, r.sid, r.class, h))
     }
 
     /// The `quota.moving` line of a refused pane's move from `from` to

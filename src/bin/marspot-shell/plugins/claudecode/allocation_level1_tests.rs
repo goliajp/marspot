@@ -15,6 +15,7 @@ fn account(profile: u8, week_used: f64, supply: Vec<Supply>) -> AccountIn {
         open: true,
         measured_at: NOW - 60,
         supply,
+        five: None,
     }
 }
 

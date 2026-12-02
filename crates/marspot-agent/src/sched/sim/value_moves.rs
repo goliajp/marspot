@@ -77,7 +77,8 @@ impl Driver {
         };
         let Some(b) = obs::built(st, &mut self.seen, now, &self.limits, &self.planner.standing, rewrite) else { return };
         let input = obs::input(&b, self.limits);
-        let sp = v5::Spread::of(self.seen.forecast.as_ref()).with_resets(self.mover.resets_per_day);
+        let fives = crate::sched::sim::five::plan(&self.seen.feed.fives, &self.seen.feed.quants, now);
+        let sp = v5::Spread::of(self.seen.forecast.as_ref()).with_resets(self.mover.resets_per_day).with_fives(fives);
         if self.mover.probe && self.mover.probed.is_none_or(|at| now - at >= PROBE_S) {
             self.mover.probed = Some(now);
             self.log.push((now, "sim.v5.eval", eval_line(&input, &sp)));

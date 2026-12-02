@@ -3,7 +3,7 @@
 use super::super::super::tests::{acct, input, pane};
 use super::*;
 
-const SP: Spread = Spread { lo: [0.3, 0.6], hi: [1.5, 1.5], resets: [0.0; 2] };
+const SP: Spread = Spread { lo: [0.3, 0.6], hi: [1.5, 1.5], resets: [0.0; 2], fives: super::super::Fives::NONE };
 
 #[test]
 fn sched_v5_other_work_strands_fable_room_only_past_the_week_fable_cannot_use() {

@@ -59,7 +59,7 @@ pub struct World {
 }
 
 const LOAD: Load = Load { use_scale: 1.0, fable_scale: 1.0, phi: None, new_project_day: None, growth: None, twins: false };
-const BASE: World = World { name: "base", source: Source::Generated, load: LOAD, view: View { bias: 1.0 }, loss: None };
+pub(super) const BASE: World = World { name: "base", source: Source::Generated, load: LOAD, view: View { bias: 1.0 }, loss: None };
 
 pub const WORLDS: [World; 10] = [
     BASE,
@@ -75,7 +75,7 @@ pub const WORLDS: [World; 10] = [
 ];
 
 pub fn world(name: &str) -> Option<&'static World> {
-    WORLDS.iter().find(|w| w.name == name)
+    WORLDS.iter().chain(&super::five::WORLDS).find(|w| w.name == name)
 }
 
 const DAY: i64 = 86_400;

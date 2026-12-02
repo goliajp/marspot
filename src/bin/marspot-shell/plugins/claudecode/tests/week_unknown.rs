@@ -112,6 +112,7 @@ fn view_of(rows: &[(&str, &str, &str, &str)], class: Class) -> (View, Vec<(u8, R
                 open: !room.refused_for(None),
                 measured_at: (*measured_at).min(NOW),
                 supply: Vec::new(),
+                five: None,
             })
         })
         .collect();

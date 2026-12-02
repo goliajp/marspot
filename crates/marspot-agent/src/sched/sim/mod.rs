@@ -23,6 +23,7 @@ pub mod acct;
 pub mod calibrate;
 pub mod desk;
 pub mod engine;
+pub mod five;
 pub mod fleet;
 pub mod r#gen;
 pub mod matching;
@@ -89,18 +90,20 @@ pub struct Config<'a> {
     /// Log v5's scenarios of the layout as it stands every half hour
     /// (`sim.v5.eval`), for the value and v5 policies.
     pub probe: bool,
+    /// The accounts' five-hour windows; none in most worlds.
+    pub five: Option<five::FiveWorld>,
 }
 
 impl<'a> Config<'a> {
     pub fn new(script: &'a Script, policy: Kind, world: &'a str, seed: u64) -> Config<'a> {
         let params = Params::STEADY;
-        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None, probe: false }
+        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None, probe: false, five: None }
     }
 
     /// A run of world `w`: its name keys the streams, its view and its
     /// losses are the engine's.
     pub fn of_world(script: &'a Script, policy: Kind, w: &'a world::World, seed: u64) -> Config<'a> {
-        Config { bias: w.view.bias, loss: w.loss, ..Config::new(script, policy, w.name, seed) }
+        Config { bias: w.view.bias, loss: w.loss, five: five::of_world(w.name), ..Config::new(script, policy, w.name, seed) }
     }
 }
 

@@ -146,6 +146,11 @@ impl Seen {
             };
             let none = Resets::default();
             let r = resets.iter().find(|(n, _)| n == p).map_or(&none, |(_, r)| r);
+            // a five-hour end the feed gave after the refusal, since passed,
+            // ends it: the account takes panes again from that renewal
+            if *window == Window::FiveHour && r.five_hour > *at && r.five_hour <= now {
+                continue;
+            }
             let standing = stands(*at, *window, model, r, now);
             if model.is_empty() {
                 // which account window it was does not matter to a
@@ -305,6 +310,22 @@ mod tests {
         let mut rooms = vec![(1, known(NOW - 60))];
         seen.mark(&mut rooms, &renewed, NOW + 4 * 86400);
         assert!(!out(&rooms, Some("opus-5-5")), "a refusal from the week before");
+    }
+
+    /// Refused on the window that ends half an hour later: shut until
+    /// that end, open from it, though the feed has not read the account
+    /// since the refusal.
+    #[test]
+    fn a_five_hour_refusal_ends_at_the_end_the_feed_gave() {
+        let mut seen = Seen::default();
+        seen.note(1, &refusal(NOW, "", Window::FiveHour));
+        let resets = vec![(1, Resets { five_hour: NOW + 1800, ..Default::default() })];
+        let mut rooms = vec![(1, known(NOW - 60))];
+        seen.mark(&mut rooms, &resets, NOW + 1799);
+        assert!(out(&rooms, None));
+        let mut rooms = vec![(1, known(NOW - 60))];
+        seen.mark(&mut rooms, &resets, NOW + 1800);
+        assert!(!out(&rooms, None), "the window renewed");
     }
 
     #[test]

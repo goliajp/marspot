@@ -242,7 +242,7 @@ impl ClaudecodePlugin {
         let helper = result.helpers.is_helper(sid);
         let class = allocation_view::class_of_judged(needs_model.as_deref());
         let from = meta.profile_num;
-        let r = refused_choice::Refused { sid, meta: &meta, needs_model: needs_model.as_deref(), class, helper };
+        let r = refused_choice::Refused { sid, meta: &meta, needs_model: needs_model.as_deref(), class, helper, result };
         let (decision, inputs) = self.refused_choice(plan, view, &r);
         let gone = |to: u8| plan.rooms().iter().find(|(n, _)| *n == to).is_none_or(|(_, room)| room.refused_for(needs_model.as_deref()));
         // a helper in its shadow pane is moved without a countdown: nobody watches it
@@ -263,7 +263,11 @@ impl ClaudecodePlugin {
                 }
                 return;
             }
-            quota::Move::To(target) => target,
+            quota::Move::To(target) => {
+                // a wait said before is over: the pane will answer elsewhere
+                tally.hold_said = None;
+                target
+            }
         };
         let went = refused_timed::go(host, tally, sid, from, target, meta.claude.pid);
         let told_at = tally.told.map(|t| t.1);

@@ -35,6 +35,8 @@ pub struct Feed {
     /// The Fable window's worth the feed's Fable readings are read at;
     /// `None`: the model's.
     pub kappa: Option<f64>,
+    /// The five-hour windows read: account, share used, end, full window.
+    pub fives: Vec<(u8, f64, i64, f64)>,
 }
 
 /// The shell's limits: a feed older than this is stale, an account

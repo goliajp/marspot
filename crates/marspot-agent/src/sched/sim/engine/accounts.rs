@@ -126,8 +126,10 @@ impl Run<'_> {
 
     /// The feed brings the accounts as they are now, measured at `at`.
     fn set_feed(&mut self, at: i64, err: &[[f64; 2]]) {
-        self.drv.seen.feed.quants = self.st.windowed.iter().zip(err).map(|(a, e)| a.read(at, *e)).collect();
-        self.drv.seen.feed.exact = self.st.windowed.iter().zip(err).map(|(a, e)| a.read_exact(at, *e)).collect();
+        let feed = &mut self.drv.seen.feed;
+        feed.quants = self.st.windowed.iter().zip(err).map(|(a, e)| a.read(at, *e)).collect();
+        feed.exact = self.st.windowed.iter().zip(err).map(|(a, e)| a.read_exact(at, *e)).collect();
+        feed.fives = crate::sched::sim::five::read(&self.st, &mut feed.quants, &mut feed.exact);
         self.drv.seen.feed.at = at;
         self.drv.seen.note_trends();
     }

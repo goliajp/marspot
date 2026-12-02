@@ -132,7 +132,7 @@ impl PanePlan {
         let input = Input { accounts: &b.accounts, panes: &b.panes, young: b.young, window_full: KAPPA_FABLE, pi: b.pi, fleet_left: b.fleet_left, notices_left: limits.notices_per_hour, stale_feed: b.stale_feed, limits };
         log.extend(self.spread.scan(&input, now));
         if v5_shadow::on(&marspot::settings::get().sched) {
-            log.extend(self.v5.scan(&input, forecast, now));
+            log.extend(self.v5.scan(&input, forecast, v5_shadow::fives(&snap.accounts, now), now));
         }
         let obs = Obs { now, input: &input, refused, offers: offers_digest(&class.0), outside: &b.outside, digest: None, today: None };
         #[cfg(test)]

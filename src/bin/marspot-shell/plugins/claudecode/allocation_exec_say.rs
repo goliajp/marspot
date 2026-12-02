@@ -36,6 +36,16 @@ pub(in crate::plugins::claudecode) fn carry_on(sid: u64, claude_pid: i32, profil
     send(sid, claude_pid, profile, carry_on_body(), Arc::new(AtomicBool::new(false)));
 }
 
+/// A pane that waited on its account for the five-hour window: it has
+/// renewed, go on.
+pub(in crate::plugins::claudecode) fn five_renewed(sid: u64, claude_pid: i32, profile: u8) {
+    send(sid, claude_pid, profile, five_renewed_body(profile), Arc::new(AtomicBool::new(false)));
+}
+
+pub(super) fn five_renewed_body(profile: u8) -> String {
+    format!("marspot：账号 P{profile} 的 5 小时额度已经恢复。请接着做被拒绝前在做的事；如果你在等用户回答，或者任务已经做完，就继续等用户。这条消息不用回复。")
+}
+
 pub(super) fn carry_on_body() -> String {
     "marspot：之前提醒的账号切换不需要了，请照常继续，后台任务也可以照常启动。这条消息不用回复。".to_string()
 }

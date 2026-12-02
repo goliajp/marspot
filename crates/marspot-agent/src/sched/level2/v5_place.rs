@@ -16,7 +16,7 @@ fn served(input: &Input, sp: &Spread, accounts: &[Account], extra: &[Pane]) -> f
         .map(|(b, w)| {
             let m = sp.at(b);
             let panes: Vec<(u8, [f64; 2])> = all.iter().map(|p| (p.on, v5_run::rates(p, m))).collect();
-            w * v5_run::run(accounts, input.window_full, &panes, [input.young[0] * m[0], input.young[1] * m[1]], sp.resets).served
+            w * v5_run::run(accounts, input.window_full, &panes, [input.young[0] * m[0], input.young[1] * m[1]], sp.resets, &sp.fives).served
         })
         .sum()
 }

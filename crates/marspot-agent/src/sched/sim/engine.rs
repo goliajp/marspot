@@ -60,6 +60,7 @@ pub fn run(cfg: &Config) -> Outcome {
         rec: Record::default(),
     };
     r.drv.probe(cfg.probe);
+    cfg.five.inspect(|w| super::five::init(&mut r.st, w, cfg.world, cfg.seed));
     r.seed_events();
     while let Some((t, ev)) = r.st.q.pop() {
         if t >= s.end {
