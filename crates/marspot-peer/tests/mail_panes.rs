@@ -37,7 +37,7 @@ fn table(f: &Fixture, rows: &[(&str, u16, Option<&Session>)]) {
         with.into_iter().map(row).collect::<Vec<_>>().join(","),
         without.into_iter().map(row).collect::<Vec<_>>().join(",")
     );
-    std::fs::write(panes::path_for(&f.sessions, OWNER), text).unwrap();
+    common::write_whole(&panes::path_for(&f.sessions, OWNER), &text);
 }
 
 fn open_panes(f: &Fixture, codes: &[u16]) {
@@ -99,6 +99,36 @@ fn an_answer_reaches_the_askers_pane_after_its_session_restarted() {
     open_panes(&f, &[22]);
     assert!(eventually(|| !addr_a.exists()));
     assert!(addr_b.exists());
+}
+
+/// The sender's pane is decided when its message arrives, from the
+/// table as it reads then.  A table that cannot be read at that moment
+/// (here: empty, as a writer that truncates in place leaves it for an
+/// instant) finds the sender in no pane, so its own address is kept,
+/// whatever the table says by the time the message is handed over.
+/// The table helpers write in one step for this reason.  This records
+/// today's behaviour; treating an unreadable table as unknown would
+/// change what it expects.
+#[test]
+fn the_senders_pane_is_read_when_its_message_arrives() {
+    let mut f = Fixture::new(10_000);
+    let (a, _a_rx) = session(&mut f, "a1");
+    let (b, _b_rx) = session(&mut f, "b1");
+    table(&f, &[("asker", 11, Some(&a)), ("answerer", 22, Some(&b))]);
+    open_panes(&f, &[11, 22]);
+    f.end(a.pid);
+    table(&f, &[("asker", 11, None), ("answerer", 22, Some(&b))]);
+    open_panes(&f, &[11, 22]);
+
+    common::write_whole(&panes::path_for(&f.sessions, OWNER), "");
+    send(&panes::address_for(&f.dir, OWNER, 11), &message(&b.socket, "answerer", "the answer", "r-2"));
+    assert!(eventually(|| f.ask(r#"{"op":"open"}"#).to_json().contains("r-2")), "the record holds it");
+
+    let (a2, a2_rx) = session(&mut f, "a2");
+    table(&f, &[("asker", 11, Some(&a2)), ("answerer", 22, Some(&b))]);
+    open_panes(&f, &[11, 22]);
+    let raw = format!("uds:{}", b.socket.display());
+    assert_eq!(sender_of(&next(&a2_rx)), (raw.clone(), raw, "answerer".to_string()));
 }
 
 /// A sender outside every pane keeps its own reply address.

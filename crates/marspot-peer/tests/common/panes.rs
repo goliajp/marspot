@@ -37,7 +37,7 @@ pub fn panes_are(f: &Fixture, rows: &[(&str, u16, &str, &Session)]) {
         format!(r#"{{"name":"{base}","pid":{},"socket":"{}","code":{code},"base":"{base}","agent":"{agent}","address":"{}"}}"#, s.pid, s.socket.display(), address.display())
     };
     let text = format!(r#"{{"owner":"{OWNER}","pid":{me},"procStart":"{}","panes":[{}]}}"#, marspot_peer::proc::lstart(me).unwrap(), rows.iter().map(row).collect::<Vec<_>>().join(","));
-    std::fs::write(panes::path_for(&f.sessions, OWNER), text).unwrap();
+    super::write_whole(&panes::path_for(&f.sessions, OWNER), &text);
     let codes: Vec<String> = rows.iter().map(|r| r.1.to_string()).collect();
     f.ask(&format!(r#"{{"op":"panes","owner":"{OWNER}","open":[{}]}}"#, codes.join(",")));
 }

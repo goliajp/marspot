@@ -75,7 +75,7 @@ fn two_panes(f: &mut Fixture) -> (i32, i32, std::sync::mpsc::Receiver<String>, P
     };
     let rows = [row("asker", 11, a, &sa), row("answerer", 22, b, &sb)].join(",");
     let text = format!(r#"{{"owner":"{OWNER}","pid":{me},"procStart":"{}","panes":[{rows}]}}"#, marspot_peer::proc::lstart(me).unwrap());
-    std::fs::write(panes::path_for(&f.sessions, OWNER), text).unwrap();
+    common::write_whole(&panes::path_for(&f.sessions, OWNER), &text);
     f.ask(&format!(r#"{{"op":"panes","owner":"{OWNER}","open":[11,22]}}"#));
     (a, b, rx, sa)
 }

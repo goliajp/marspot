@@ -123,7 +123,7 @@ impl Fixture {
             marspot_peer::proc::lstart(pid).unwrap(),
             socket.display()
         );
-        std::fs::write(self.sessions.join(format!("{pid}.json")), text).unwrap();
+        write_whole(&self.sessions.join(format!("{pid}.json")), &text);
     }
 
     pub fn end(&mut self, pid: i32) {
@@ -201,6 +201,15 @@ pub fn listen_acking(path: &Path, full_once: Option<usize>, delay: Duration) -> 
         }
     });
     (rx, conns)
+}
+
+/// Write `text` to `path` in one step, as the shell and the registry
+/// do: a reader running beside the test sees the old file or the new
+/// one, never an empty or half-written one
+pub fn write_whole(path: &Path, text: &str) {
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, text).unwrap();
+    std::fs::rename(&tmp, path).unwrap();
 }
 
 /// Write `line` to `path` and hang up.
