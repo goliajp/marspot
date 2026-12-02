@@ -39,3 +39,19 @@ fn waits_a_store_keeps_the_later_wait_and_drops_the_ones_over() {
     assert!(!kept.to_json().contains("old@x"), "{}", kept.to_json());
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
+
+#[test]
+fn waits_a_store_with_nothing_told_or_over_takes_no_lock_and_writes_nothing() {
+    let path = file("idle");
+    std::fs::write(&path, format!(r#"{{"a@x":{}}}"#, NOW + 60)).unwrap();
+    let mut idle = Waits::load(&path);
+    idle.prune(NOW);
+    idle.store(&path, NOW).unwrap();
+    assert!(!path.with_extension("json.lock").exists(), "an idle store took the lock");
+
+    let mut later = Waits::load(&path);
+    later.prune(NOW + 60);
+    later.store(&path, NOW + 60).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}", "a wait over stays on disk");
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}

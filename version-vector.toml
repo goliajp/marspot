@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1268"  # an ended pane rings its conversation subscribers on every sweep until they leave
+shell   = "0.7.1269"  # a usage pass that was told of no wait and saw none end leaves the waits file alone
 core    = "0.12.917"  # the updater stages marspot-mail before the shell
 session = "0.11.532"  # the updater stages marspot-mail before the shell

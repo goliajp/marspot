@@ -21,9 +21,15 @@ pub struct Waits {
     /// the waits this copy was told of since it was loaded, which
     /// [`Waits::store`] adds to what the file holds then
     told: BTreeMap<String, i64>,
+    /// [`Waits::prune`] dropped a wait this copy was loaded with, which
+    /// [`Waits::store`] then drops from the file too
+    dropped: bool,
 }
 
-/// Equal when they hold the same waits, however each came by them.
+/// Equal when they hold the same waits.  Which of them were told and
+/// whether any were pruned is not compared, though [`Waits::store`]
+/// writes by those: compare [`Waits::to_json`] where only the waits
+/// matter and the copies themselves where that is meant.
 impl PartialEq for Waits {
     fn eq(&self, other: &Waits) -> bool {
         self.all == other.all
@@ -36,7 +42,7 @@ impl Waits {
             return Waits::default();
         };
         let all = kv.into_iter().filter_map(|(email, until)| Some((email, until.i64()?))).collect();
-        Waits { all, told: BTreeMap::new() }
+        Waits { all, told: BTreeMap::new(), dropped: false }
     }
 
     /// The waits kept in `path`; none when it is missing or unreadable.
@@ -50,6 +56,10 @@ impl Waits {
     /// copy was loaded: its waits stay.  The read and the write are
     /// done under `<path>.lock`.
     pub fn store(&self, path: &Path, now: i64) -> std::io::Result<()> {
+        // nothing to add and nothing this copy saw is over: leave the file
+        if self.told.is_empty() && !self.dropped && self.all.values().all(|until| now < *until) {
+            return Ok(());
+        }
         let lock = path.with_extension("json.lock");
         let _held = marspot_accounts::FileLock::wait(&lock, STORE_WAIT).map_err(std::io::Error::other)?;
         let mut on_disk = Waits::load(path);
@@ -93,7 +103,9 @@ impl Waits {
     /// Forget the waits that are over, so the file holds only accounts
     /// currently refused.
     pub fn prune(&mut self, now: i64) {
+        let had = self.all.len();
         self.all.retain(|_, until| now < *until);
+        self.dropped |= self.all.len() < had;
     }
 }
 
