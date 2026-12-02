@@ -4,11 +4,12 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use grpcx::{CallFuture, Metadata, RpcError, Status, StatusCode, StreamRx, StreamTx, StreamingService};
+use grpcx::{CallFuture, Metadata, Peer, RpcError, Status, StatusCode, StreamRx, StreamTx, StreamingService};
 use grpcx_crypto::Ed25519;
 use grpcx_rt::{Either, Notify, race};
 use marspot_remote_proto::relay::{self as rp, StudioMsg};
 
+use crate::gate::{self, Held, Refused, Source};
 use crate::hub::{Hub, Refusal, Session};
 use crate::stats;
 use crate::{ROUTE_LEN, route_of};
@@ -37,15 +38,50 @@ impl StreamingService for Relay {
     }
 
     fn call(&self, method: &str, md: &Metadata, tx: StreamTx, rx: StreamRx) -> CallFuture {
+        self.call_from(method, md, &Peer::default(), tx, rx)
+    }
+
+    /// A wire message at most; one declaring more fails its call before
+    /// it is buffered.
+    fn max_message(&self) -> usize {
+        rp::MAX_LINK_MESSAGE
+    }
+
+    fn call_from(&self, method: &str, md: &Metadata, peer: &Peer, tx: StreamTx, rx: StreamRx) -> CallFuture {
         let hub = Arc::clone(&self.0);
         let md = md.clone();
+        let src = gate::source(peer);
+        if let Err(r) = admit(&hub, method, peer, src) {
+            return Box::pin(async move { Err(r) });
+        }
         match method {
-            rp::STUDIO => Box::pin(async move { studio(&hub, &md, tx, rx).await.map(|()| Metadata::default()) }),
-            rp::DEVICE => Box::pin(async move { device(&hub, &md, tx, rx).await.map(|()| Metadata::default()) }),
+            rp::STUDIO => Box::pin(async move { studio(&hub, &md, src, tx, rx).await.map(|()| Metadata::default()) }),
+            rp::DEVICE => Box::pin(async move { device(&hub, &md, src, tx, rx).await.map(|()| Metadata::default()) }),
             rp::ACCEPT => Box::pin(async move { accept(&hub, &md, tx, rx).await.map(|()| Metadata::default()) }),
             _ => Box::pin(async { Err(status(StatusCode::Unimplemented, "no such call")) }),
         }
     }
+}
+
+/// The page check for every call, and the source's rate for a new
+/// studio or device call.  A studio's `Accept` is not counted: it needs
+/// a token the relay gave that studio.
+fn admit(hub: &Hub, method: &str, peer: &Peer, src: Source) -> Result<(), Status> {
+    let checked = hub.gate.origin(peer).and_then(|()| match method {
+        rp::STUDIO | rp::DEVICE => hub.gate.call(src, Instant::now()),
+        _ => Ok(()),
+    });
+    checked.map_err(|r| refused(hub, r))
+}
+
+fn refused(hub: &Hub, r: Refused) -> Status {
+    let (counter, code, text) = match r {
+        Refused::Origin => (&hub.stats.origin_refused, StatusCode::PermissionDenied, "this page may not connect"),
+        Refused::Rate => (&hub.stats.rate_refused, StatusCode::ResourceExhausted, "too many calls from this address"),
+        Refused::Share => (&hub.stats.share_refused, StatusCode::ResourceExhausted, "this address holds its share"),
+    };
+    stats::add(counter, 1);
+    status(code, text)
 }
 
 fn gone(_: RpcError) -> Status {
@@ -54,7 +90,7 @@ fn gone(_: RpcError) -> Status {
 
 /// Prove the route, hold it, and pass on each arrival until the studio
 /// leaves or a newer registration of the route replaces this one.
-async fn studio(hub: &Hub, md: &Metadata, tx: StreamTx, rx: StreamRx) -> Result<(), Status> {
+async fn studio(hub: &Hub, md: &Metadata, src: Source, tx: StreamTx, rx: StreamRx) -> Result<(), Status> {
     let route: [u8; ROUTE_LEN] = hex_meta(md, rp::ROUTE)?;
     let key: [u8; 32] = hex_meta(md, rp::ROUTE_KEY)?;
     let mut challenge = [0u8; 32];
@@ -69,6 +105,7 @@ async fn studio(hub: &Hub, md: &Metadata, tx: StreamTx, rx: StreamRx) -> Result<
         stats::add(&hub.stats.bad_registrations, 1);
         return Err(status(StatusCode::PermissionDenied, "the route is not proved"));
     }
+    let _share = hub.gate.route(src).map_err(|r| refused(hub, r))?;
     let reg = hub.register(route).ok_or_else(|| status(StatusCode::ResourceExhausted, "the relay holds as many studios as it may"))?;
     let served = serve_studio(&tx, &rx, &reg).await;
     hub.unregister(route, reg.generation);
@@ -95,8 +132,9 @@ async fn serve_studio(tx: &StreamTx, rx: &StreamRx, reg: &crate::hub::Registrati
 
 /// A device's call: announce it, wait for the studio to join, forward
 /// what the device sends until either side ends.
-async fn device(hub: &Hub, md: &Metadata, tx: StreamTx, rx: StreamRx) -> Result<(), Status> {
+async fn device(hub: &Hub, md: &Metadata, src: Source, tx: StreamTx, rx: StreamRx) -> Result<(), Status> {
     let route: [u8; ROUTE_LEN] = hex_meta(md, rp::ROUTE)?;
+    let share = hub.gate.pending(src).map_err(|r| refused(hub, r))?;
     let s = match hub.arrive(route) {
         Ok(s) => s,
         Err(Refusal::Offline(seen)) => {
@@ -110,9 +148,11 @@ async fn device(hub: &Hub, md: &Metadata, tx: StreamTx, rx: StreamRx) -> Result<
         }
     };
     *s.device_tx.lock().unwrap_or_else(|p| p.into_inner()) = Some(tx);
-    let mut waiting = Waiting { hub, s: &s, joined: false };
+    let mut waiting = Waiting { hub, s: &s, joined: false, _share: share };
     let first = wait_for_join(&waiting, &rx).await?;
     waiting.joined = true;
+    // the source's waiting place is given back at the join
+    drop(waiting);
     let Some(studio_tx) = s.studio_tx.lock().unwrap_or_else(|p| p.into_inner()).take() else {
         return Err(status(StatusCode::Internal, "joined without a studio"));
     };
@@ -141,6 +181,7 @@ struct Waiting<'a> {
     hub: &'a Hub,
     s: &'a Arc<Session>,
     joined: bool,
+    _share: Held<'a>,
 }
 
 impl Drop for Waiting<'_> {
@@ -154,7 +195,8 @@ impl Drop for Waiting<'_> {
 
 /// Wait for the join.  A device may send its first message before it:
 /// that one is held and returned, and nothing more is read until the
-/// join, so a device that leaves is seen at once and nothing piles up.
+/// join; a device that leaves or ends its side meanwhile is seen at
+/// once (`closed`), and nothing piles up.
 async fn wait_for_join(w: &Waiting<'_>, rx: &StreamRx) -> Result<Option<Vec<u8>>, Status> {
     let refused = |text: &str| {
         stats::add(&w.hub.stats.refused, 1);
@@ -168,18 +210,16 @@ async fn wait_for_join(w: &Waiting<'_>, rx: &StreamRx) -> Result<Option<Vec<u8>>
         Err(_) => return Err(refused("the studio did not answer")),
         Ok(Either::Left(())) => return Ok(None),
         Ok(Either::Right(Either::Left(()))) => return Err(refused("the studio left")),
-        Ok(Either::Right(Either::Right(Ok(Some(m))))) if m.len() <= rp::MAX_LINK_MESSAGE => m,
-        Ok(Either::Right(Either::Right(Ok(Some(_))))) => {
-            return Err(status(StatusCode::InvalidArgument, "a message over the cap"));
-        }
+        Ok(Either::Right(Either::Right(Ok(Some(m))))) => m,
         Ok(Either::Right(Either::Right(_))) => {
             return Err(status(StatusCode::Cancelled, "the device left"));
         }
     };
-    match grpcx_rt::timeout(left(), race(s.joined.notified(), s.end_device.notified())).await {
+    match grpcx_rt::timeout(left(), race(s.joined.notified(), race(s.end_device.notified(), rx.closed()))).await {
         Err(_) => Err(refused("the studio did not answer")),
         Ok(Either::Left(())) => Ok(Some(first)),
-        Ok(Either::Right(())) => Err(refused("the studio left")),
+        Ok(Either::Right(Either::Left(()))) => Err(refused("the studio left")),
+        Ok(Either::Right(Either::Right(()))) => Err(status(StatusCode::Cancelled, "the device left")),
     }
 }
 
@@ -199,14 +239,14 @@ async fn accept(hub: &Hub, md: &Metadata, tx: StreamTx, rx: StreamRx) -> Result<
     Ok(())
 }
 
-/// Forward `from` to `to` until `from` ends, `to` stops taking, a
-/// message is over the cap, or the other pump ended the session.  From
-/// the studio, a refusal ends the session instead and is kept for the
-/// device's call to end with.
+/// Forward `from` to `to` until `from` ends (a message over the cap
+/// fails it), `to` stops taking, or the other pump ended the session.
+/// From the studio, a refusal ends the session instead and is kept for
+/// the device's call to end with.
 async fn pump(hub: &Hub, s: &Session, from: &StreamRx, to: &StreamTx, ended: &Notify, from_studio: bool) {
     while !s.is_ended() {
         let m = match race(from.recv(), ended.notified()).await {
-            Either::Left(Ok(Some(m))) if m.len() <= rp::MAX_LINK_MESSAGE => m,
+            Either::Left(Ok(Some(m))) => m,
             _ => break,
         };
         if from_studio && let Some((&rp::LINK_REFUSED, code)) = m.split_first() {

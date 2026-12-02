@@ -100,6 +100,8 @@ pub struct Hub {
     /// sees, kept only when a test asks for it.
     pub capture: Option<Mutex<std::fs::File>>,
     pub limits: Limits,
+    /// Each source's rate and share, and the pages allowed.
+    pub gate: crate::gate::Gate,
 }
 
 impl Hub {

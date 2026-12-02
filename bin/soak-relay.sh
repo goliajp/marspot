@@ -16,6 +16,10 @@
 # of the last SOAK_WINDOW seconds (30 minutes) rises by at most
 # SOAK_GROWTH percent of their mean plus SOAK_FLOOR_KIB per hour.
 #
+# Every party runs from loopback, one source address to the relay, so
+# the relay is started with per-source shares as large as its global
+# caps.
+#
 # Linux only (the heap reading is glibc's).  On a runner:
 #   /usr/local/bin/bench-lock heavy --key marspot:relay:soak nice -n 19 bin/soak-relay.sh
 set -uo pipefail
@@ -33,7 +37,7 @@ cd "$ROOT" && cargo build --release -p marspot-relay -p marspot-relay-tools --bi
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
 
 MALLOC_ARENA_MAX=2 "$ROOT/target/release/marspot-relay" --wt "127.0.0.1:$PORT" --ws "127.0.0.1:$PORT" \
-  --cert "$OUT/cert.pem" --key "$OUT/key.pem" --stats 60 >"$OUT/relay.log" 2>&1 &
+  --cert "$OUT/cert.pem" --key "$OUT/key.pem" --per-source 100000:4096:256 --stats 60 >"$OUT/relay.log" 2>&1 &
 RELAY=$!
 trap 'kill "$RELAY" 2>/dev/null' EXIT
 sleep 1

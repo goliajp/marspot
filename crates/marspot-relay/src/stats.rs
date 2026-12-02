@@ -22,6 +22,12 @@ pub struct Stats {
     pub bad_registrations: AtomicU64,
     /// Times a forward waited on its route's rate.
     pub rate_waits: AtomicU64,
+    /// Calls from a web page that is not allowed.
+    pub origin_refused: AtomicU64,
+    /// Calls past their source's rate.
+    pub rate_refused: AtomicU64,
+    /// Routes or waiting devices past their source's share.
+    pub share_refused: AtomicU64,
 }
 
 pub fn add(c: &AtomicU64, n: u64) {
@@ -37,7 +43,7 @@ impl Stats {
         let g = |c: &AtomicU64| c.load(Ordering::Relaxed);
         let (rss, heap) = memory();
         format!(
-            "stats t={uptime_s}s rss_kib={rss} heap_bytes={heap} studios={} sessions={} joined={} bytes={} offline={} refused={} bad_registrations={} rate_waits={}",
+            "stats t={uptime_s}s rss_kib={rss} heap_bytes={heap} studios={} sessions={} joined={} bytes={} offline={} refused={} bad_registrations={} rate_waits={} origin_refused={} rate_refused={} share_refused={}",
             g(&self.studios),
             g(&self.sessions),
             g(&self.joined),
@@ -45,7 +51,10 @@ impl Stats {
             g(&self.offline),
             g(&self.refused),
             g(&self.bad_registrations),
-            g(&self.rate_waits)
+            g(&self.rate_waits),
+            g(&self.origin_refused),
+            g(&self.rate_refused),
+            g(&self.share_refused)
         )
     }
 }
