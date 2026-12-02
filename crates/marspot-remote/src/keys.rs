@@ -99,6 +99,11 @@ impl Table {
         Table(text.lines().filter_map(device).take(MAX_DEVICES).collect(), crate::launches::read(dir))
     }
 
+    /// No devices and no launches.
+    pub fn empty() -> Table {
+        Table(Vec::new(), Vec::new())
+    }
+
     pub fn name(&self, id: &[u8]) -> Option<&str> {
         self.0.iter().find(|(d, _, _)| d == id).map(|(_, _, n)| n.as_str())
     }

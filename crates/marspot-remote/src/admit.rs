@@ -6,12 +6,13 @@
 use std::io;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use grpcx_crypto::Ed25519KeyPair;
 use grpcx_crypto::e2e::{DeviceKey, Devices, PairingOffer, ResponderConfig, Secret32, Session, Verified};
 use marspot_remote_proto::relay::Refusal;
 
-use crate::link::{self, Sink, Source};
+use crate::link::{self, Got, Sink, Source};
 use crate::{E2E_VERSIONS, keys, launches, pairing};
 
 /// Byte of message 1 that says the device asks to pair.
@@ -46,7 +47,10 @@ impl Admission {
         match &got {
             Ok(_) => {}
             Err(e) => match e.get_ref().and_then(|e| e.downcast_ref::<Refused>()) {
-                Some(Refused(why)) => w.refuse(*why),
+                Some(Refused(why)) => {
+                    w.refuse(*why);
+                    linger(r);
+                }
                 None => w.close(),
             },
         }
@@ -63,7 +67,9 @@ impl Admission {
         }
         let identity = Ed25519KeyPair::from_seed(&self.seed).map_err(|e| io::Error::other(format!("{e:?}")))?;
         let cfg = ResponderConfig { identity, versions: E2E_VERSIONS, pairing: offer.map(|k| PairingOffer::new(Secret32::from_bytes(k))), relying_party: None };
-        let table = keys::Table::read(&self.dir);
+        // a pairing handshake is checked against no devices: the responder
+        // would refuse any id in the table, and `enroll` decides that
+        let table = if pairs { keys::Table::empty() } else { keys::Table::read(&self.dir) };
         let done = match link::respond_to(&msg1, r, w, &cfg, &table) {
             Err(e) if pairs && e.kind() == io::ErrorKind::PermissionDenied => return Err(Refused(Refusal::PairingProof).into()),
             got => got?,
@@ -105,6 +111,24 @@ impl Admission {
         let again = if how == "pair" { "" } else { " again with its recorded key" };
         eprintln!("marspot-remote: device {} paired{again}, confirmation code {code:06}", keys::hex(id));
         Ok(how)
+    }
+}
+
+/// How long a refused peer's carrier is held for the refusal to leave.
+const LINGER: Duration = Duration::from_secs(2);
+
+/// Hold the carrier until the other end has ended it, or `LINGER` per
+/// read: a relayed call dropped at once is cancelled, and the refusal
+/// queued on it with it.
+fn linger(r: &mut dyn Source) {
+    if r.set_timeout(Some(LINGER)).is_err() {
+        return;
+    }
+    for _ in 0..4 {
+        match r.recv() {
+            Ok(Got::Closed) | Err(_) => return,
+            Ok(_) => {}
+        }
     }
 }
 
