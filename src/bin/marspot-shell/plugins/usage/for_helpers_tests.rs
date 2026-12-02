@@ -64,6 +64,7 @@ fn helpers_go_where_the_allocation_has_a_gap_and_get_its_config_dir() {
         env: vec![("CLAUDE_CONFIG_DIR", "/h/.claude-profile-3".to_string())],
         stop_at: None,
         readings: super::readings::Readings { cap: None, week: Some(0.5) },
+        past_stop: None,
     };
     assert_eq!(got, Pick::Account(want));
 }
@@ -91,9 +92,9 @@ fn helpers_get_no_account_with_each_recovery_when_every_one_refuses() {
     let a = accounts(vec![(1, room(1.0, 0.0)), (2, room(0.4, 0.99)), (3, logged_out())], NOW);
     let got = pick(Agent::Claude, &homes(3), &a, None, &mut Placed::default(), NOW);
     let want = vec![
-        Recovery { number: 1, at: Some(NOW + 86_400), why: None, stale: false },
-        Recovery { number: 2, at: Some(NOW + 600), why: None, stale: false },
-        Recovery { number: 3, at: None, why: None, stale: false },
+        Recovery { number: 1, at: Some(NOW + 86_400), why: None, limit: Limit::Unknown },
+        Recovery { number: 2, at: Some(NOW + 600), why: None, limit: Limit::Unknown },
+        Recovery { number: 3, at: None, why: None, limit: Limit::Unknown },
     ];
     assert_eq!(got, Pick::NoAccount(want));
 }
@@ -140,7 +141,7 @@ fn helpers_on_codex_go_by_its_feed() {
     // Spark's five hours are spent on profile 1 and it has no Spark on 2
     let one = Accounts { rooms: a.rooms[..1].to_vec(), resets: a.resets[..1].to_vec(), feed_at: a.feed_at };
     let spark = pick(Agent::Codex, &homes[..1], &one, Some("spark"), &mut placed, NOW);
-    assert_eq!(spark, Pick::NoAccount(vec![Recovery { number: 1, at: Some(1_795_003_000), why: Some("it refuses work now (spent)".into()), stale: false }]));
+    assert_eq!(spark, Pick::NoAccount(vec![Recovery { number: 1, at: Some(1_795_003_000), why: Some("its quota for spark is used up".into()), limit: Limit::UsedUp }]));
 }
 
 /// 2026-11-24 15:00Z: Codex 1 has 0.84 left for 46.6 hours, 1.8 points

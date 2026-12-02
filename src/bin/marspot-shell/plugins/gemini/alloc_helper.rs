@@ -23,7 +23,7 @@ use crate::plugins::allocation::replay::{Rule, Why};
 use crate::plugins::allocation::{Class, Load, RHO0};
 use crate::plugins::claudecode::allocation_events::{Event, EventLog};
 use crate::plugins::handoff::Agent;
-use crate::plugins::usage::for_helpers::{Pick, Recovery, account, take_turns};
+use crate::plugins::usage::for_helpers::{Limit, Pick, Recovery, account, take_turns};
 
 /// Helpers counted as placed for this long; a gemini pane shows up in
 /// the plugin's pass well within it.
@@ -57,7 +57,7 @@ pub(in crate::plugins) fn helper_pick(homes: &[(u8, PathBuf)], model: Option<&st
             None => take_turns(Agent::Gemini, homes),
         },
         HelperChoice::TakeTurns => take_turns(Agent::Gemini, homes),
-        HelperChoice::Nowhere(back) => Pick::NoAccount(back.into_iter().map(|(number, at)| Recovery { number, at: Some(at), why: None, stale: false }).collect()),
+        HelperChoice::Nowhere(back) => Pick::NoAccount(back.into_iter().map(|(number, at)| Recovery { number, at: Some(at), why: None, limit: Limit::Unknown }).collect()),
     }
 }
 
