@@ -9,6 +9,9 @@ mod prompt_jump_tests;
 mod saved_slots_tests;
 #[path = "restore_size_tests.rs"]
 mod restore_size_tests;
+#[path = "short_root_tests.rs"]
+mod short_root;
+use short_root::ShortRoot;
 use marspot::state::{SavedPane, SavedWindowLayout};
 use marspot_term::session_registry::{
     self as reg, write_session_entry, SessionEntry,
@@ -24,33 +27,6 @@ pub(super) struct Sandbox {
     l3s: L3Reaper,
     env: marspot_term::test_env::EnvGuard,
     root: ShortRoot,
-}
-
-/// A state root with a short path.  An L3 binds its socket at
-/// `<root>/sessions/<id>/sock`, macOS caps a socket path at 104
-/// bytes, and the per-user temp dir alone is half of that: under
-/// it the L3 dies at `uds_bind_failed` before it registers.
-struct ShortRoot(std::path::PathBuf);
-
-impl ShortRoot {
-    fn new() -> Self {
-        use std::sync::atomic::{AtomicU32, Ordering};
-        static N: AtomicU32 = AtomicU32::new(0);
-        let dir = std::path::PathBuf::from(format!(
-            "/tmp/mspt-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        Self(dir)
-    }
-}
-
-impl Drop for ShortRoot {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
 }
 
 /// Kills, on drop, every L3 the sandbox's registry names and every
