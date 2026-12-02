@@ -14,7 +14,7 @@ use crate::sched::level2::objective::Params;
 fn sched_sim_a_fable_shortfall_is_charged_once_against_both_lapses() {
     let mut p = Price::new(Params::STEADY, None, 1, 7 * 86_400);
     p.short(3600, 7200, [0.3, 0.0], 0.0);
-    p.renew(0, 86_400, Left { w: 0.5, v: 0.4 });
+    p.renew(0, 86_400, Left { w: 0.5, v: 0.4, ..Left::default() });
     p.finish();
     let t = p.weeks[0];
     assert!((t.lapse_w_charged + t.lapse_f_charged - 0.3).abs() < 1e-9, "{t:?}");

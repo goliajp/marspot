@@ -179,6 +179,7 @@ fn add(a: &mut Terms, b: &Terms) {
     a.total += b.total;
     a.used += b.used;
     a.pane_h += b.pane_h;
+    a.stranded += b.stranded;
 }
 
 fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -> Outcome {

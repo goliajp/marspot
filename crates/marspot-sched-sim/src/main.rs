@@ -5,6 +5,12 @@
 //! `sched-sim calibrate <trace> [--to <unix>] [--events <dir>] [--log <file>]`:
 //! C1 and C2 (`calibrate`).
 //!
+//! `sched-sim demand <trace> [--world W] [--seeds N]`: the demand a run
+//! is handed, the trace's against generated worlds' (`demand`).
+//!
+//! `sched-sim strand-day`: a made-up trace shaped like a day that
+//! stranded Fable room, for `run --trace` (`strand_day`).
+//!
 //! `sched-sim rules <events> [--from <unix>] [--to <unix>]`: today's rule
 //! as built now on the inputs the shell logged with its decisions (`rules`).
 //!
@@ -27,6 +33,7 @@ mod calib_v5;
 mod calibrate;
 mod codex;
 mod collect;
+mod demand;
 mod events;
 mod gate;
 mod genload;
@@ -39,6 +46,7 @@ mod records;
 mod rules;
 mod run;
 mod side;
+mod strand_day;
 mod summary;
 mod words;
 
@@ -51,6 +59,8 @@ const CAP_MB: u64 = 200;
 fn usage() -> ! {
     eprintln!("usage: sched-sim fit|gen|gen-check <trace> ...");
     eprintln!("usage: sched-sim calibrate <trace> [--to <unix>] [--events <alloc_events>] [--log <shell log>] [--beside <alloc_events> [--lines]]");
+    eprintln!("usage: sched-sim demand <trace> [--world W] [--seeds N]");
+    eprintln!("usage: sched-sim strand-day > <file>");
     eprintln!("usage: sched-sim rules <events> [--from <unix>] [--to <unix>]");
     eprintln!("usage: sched-sim run --policy today|planner|value|v5 (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]");
     eprintln!("usage: sched-sim collect --out <dir> [--state <dir>] [--claude <projects dir>]... [--codex <sessions dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]");
@@ -116,6 +126,17 @@ fn main() {
                 std::process::exit(2);
             }
         },
+        Some("demand") => match demand::cmd(&args[1..]) {
+            Ok((pass, s)) => {
+                print!("{s}");
+                std::process::exit(i32::from(!pass));
+            }
+            Err(e) => {
+                eprintln!("sched-sim demand: {e}");
+                std::process::exit(2);
+            }
+        },
+        Some("strand-day") => return print!("{}", strand_day::text()),
         Some("gen-check") => std::process::exit(i32::from(!genload::check_cmd(&args[1..]))),
         Some("run") => match run::parse(&args[1..]).and_then(|a| run::run(&a)) {
             Ok(s) => return print!("{s}"),
@@ -140,3 +161,5 @@ fn main() {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod strand_tests;
