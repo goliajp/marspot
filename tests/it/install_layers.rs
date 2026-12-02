@@ -237,3 +237,37 @@ fn a_dirty_install_then_the_clean_commit_swaps_back() {
     assert_eq!(field(&line, "swap"), "shell,core,session,peer", "{line}");
     assert_eq!(field(&line, "from"), dirty, "{line}");
 }
+
+fn sign_as(bin: &Path, ident: &str) {
+    let out = Command::new("codesign").args(["--force", "--sign", "-", "-i", ident]).arg(bin).output().unwrap();
+    assert!(out.status.success(), "codesign: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+fn same_build(a: &Path, b: &Path) -> bool {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("bin/_install-current.sh");
+    let out = Command::new("bash").arg(script).arg("same").arg(a).arg(b).output().unwrap();
+    assert!(matches!(out.status.code(), Some(0 | 1)), "same: {}", String::from_utf8_lossy(&out.stderr));
+    out.status.success()
+}
+
+/// What install-local writes to binaries/current/ (marspot-mail,
+/// marspot-remote) is replaced only for another build: a signature of
+/// its own, as every install makes, is not one.
+#[test]
+fn a_binary_in_current_is_replaced_for_another_build_not_another_signature() {
+    let tmp = TempDir::new("install-current");
+    let installed = copy_with_commit("marspot-mail", tmp.path(), "aaaaaaaa");
+    let again = tmp.join("again");
+    std::fs::copy(&installed, &again).unwrap();
+    sign_as(&installed, "one");
+    sign_as(&again, "two");
+    assert_ne!(std::fs::read(&installed).unwrap(), std::fs::read(&again).unwrap(), "the signatures differ");
+    assert!(same_build(&installed, &again));
+
+    let other = tmp.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    let other = copy_with_commit("marspot-mail", &other, "bbbbbbbb");
+    sign_as(&other, "one");
+    assert!(!same_build(&installed, &other));
+    assert!(!same_build(&installed, &tmp.join("missing")));
+}
