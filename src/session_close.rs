@@ -88,7 +88,7 @@ pub fn finish_closed() {
 }
 
 fn clean_up_after(sid: u64, id: ProcId) {
-    let spawned = std::thread::Builder::new()
+    let spawned = marspot_term::threads::Builder::new()
         .name(format!("l3-close-{sid}"))
         .spawn(move || clean_up(sid, id, EXIT_WITHIN));
     if let Err(e) = spawned {

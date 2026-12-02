@@ -45,7 +45,7 @@ impl Shell {
         let fd = unsafe { libc::dup(pty.raw_master()) };
         assert!(fd >= 0, "dup the master");
         let o = Arc::clone(&out);
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             let mut buf = [0u8; 4096];
             loop {
                 let n = unsafe { libc::read(fd, buf.as_mut_ptr().cast(), buf.len()) };

@@ -79,7 +79,7 @@ impl Plugin for UsagePlugin {
             return Ok(());
         };
         let (tx, rx) = channel();
-        std::thread::Builder::new()
+        marspot_term::threads::Builder::new()
             .name("usage-feed".into())
             .spawn(move || run(home, rx, sandbox))
             .map_err(|e| PluginError::Other(format!("usage collector: {e}")))?;

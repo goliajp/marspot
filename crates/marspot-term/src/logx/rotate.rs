@@ -114,7 +114,7 @@ fn rotate_now(sink: &mut Sink) -> io::Result<()> {
     // the compressor just leaves an uncompressed `<ts>.log`; GC sweeps
     // it by age the same as a `.log.gz`.
     let dir_for_thread = dir.clone();
-    std::thread::Builder::new()
+    crate::threads::Builder::new()
         .name("marspot-logx-compress".into())
         .spawn(move || {
             let _ = compress_to_gz(&rotated_path);

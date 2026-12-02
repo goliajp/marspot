@@ -282,7 +282,7 @@ mod tests {
         lend.offer();
         assert!(lend.lent());
         let theirs = Arc::clone(&lend);
-        let giver = std::thread::spawn(move || {
+        let giver = marspot_term::threads::spawn(move || {
             thread::sleep(Duration::from_millis(30));
             assert!(theirs.lent(), "the reader took the pty back by itself");
             theirs.give_back();
@@ -591,7 +591,7 @@ mod tests {
         lend.offer();
         assert!(!lend.wanted_back());
         let theirs = Arc::clone(&lend);
-        let giver = std::thread::spawn(move || {
+        let giver = marspot_term::threads::spawn(move || {
             let deadline = Instant::now() + Duration::from_secs(10);
             while !theirs.wanted_back() {
                 assert!(Instant::now() < deadline, "the reader never asked for its pty back");

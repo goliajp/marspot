@@ -124,7 +124,7 @@ fn a_write_that_completes_within_the_settle_is_read_whole() {
     std::fs::write(&file, "").unwrap();
     let writer = {
         let file = file.clone();
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             std::thread::sleep(Duration::from_millis(60));
             std::fs::write(&file, LIGHT).unwrap();
         })

@@ -90,7 +90,7 @@ fn updates_from_several_threads_are_not_lost() {
     let threads: Vec<_> = (0..4)
         .map(|_| {
             let p = Arc::clone(&p);
-            std::thread::spawn(move || {
+            marspot_term::threads::spawn(move || {
                 for _ in 0..250 {
                     p.update(|n| *n += 1);
                 }

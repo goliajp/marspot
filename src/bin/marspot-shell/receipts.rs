@@ -210,7 +210,7 @@ pub fn serve(receipts: Arc<Receipts>) -> std::io::Result<()> {
     }
     let _ = std::fs::remove_file(&path);
     let listener = marspot_term::uds_path::bind(&path)?;
-    std::thread::Builder::new()
+    marspot_term::threads::Builder::new()
         .name("l1-receipts".into())
         .spawn(move || {
             for conn in listener.incoming() {
@@ -365,7 +365,7 @@ mod tests {
         let r = Receipts::new();
         let token = token(42);
         let served = Arc::clone(&r);
-        let t = std::thread::spawn(move || {
+        let t = marspot_term::threads::spawn(move || {
             if let Ok((stream, _)) = listener.accept() {
                 handle(stream, &served);
             }

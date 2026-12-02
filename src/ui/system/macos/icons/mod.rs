@@ -203,7 +203,7 @@ pub fn warm() {
             }
             return;
         }
-        std::thread::spawn(|| {
+        marspot_term::threads::spawn(|| {
             const POINT_PX: u32 = 13;
             let side = mask_side(POINT_PX);
             let mut mask = [0u8; 24 * 24];

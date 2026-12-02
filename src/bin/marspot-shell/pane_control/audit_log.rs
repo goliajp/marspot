@@ -67,7 +67,7 @@ impl Audit {
         let q = Arc::new(Queue::default());
         let dropped = Arc::new(AtomicU64::new(0));
         let (wq, d) = (Arc::clone(&q), Arc::clone(&dropped));
-        let spawned = std::thread::Builder::new().name("control-audit".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("control-audit".into()).spawn(move || {
             let _gone = Gone(Arc::clone(&wq));
             run(&wq, &mut sink, &d);
         });

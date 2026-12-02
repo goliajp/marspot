@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1259"  # maps and sets keyed by our own integer ids share one hasher
-core    = "0.12.914"  # maps and sets keyed by our own integer ids share one hasher
-session = "0.11.530"  # maps and sets keyed by our own integer ids share one hasher
+shell   = "0.7.1260"  # threads that return nothing start through one non-generic spawn
+core    = "0.12.915"  # threads that return nothing start through one non-generic spawn
+session = "0.11.531"  # threads that return nothing start through one non-generic spawn

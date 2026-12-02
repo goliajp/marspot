@@ -150,7 +150,7 @@ fn a_silent_message_process_is_not_taken_for_none() {
     let open = || super::mail_client::open_relay(&d.0, agent, "t", &d.0, &d.0.join("up.sock"));
     assert!(open().is_none(), "nothing listens: no message process");
     let l = std::os::unix::net::UnixListener::bind(marspot_peer::mail::run::ctl_path(&d.0)).unwrap();
-    let t = std::thread::spawn(move || drop(l.accept()));
+    let t = marspot_term::threads::spawn(move || drop(l.accept()));
     let got = open();
     t.join().unwrap();
     assert!(matches!(got, Some(Err(_))), "it took the request: an error, not None");

@@ -155,7 +155,7 @@ impl Follower {
         self.tried = Some((daemon, now));
         lx_info!("codex.update.install", "the cli is behind the daemon; installing", cli = cli.to_string(), daemon = daemon.to_string());
         let home = home.to_path_buf();
-        let spawned = std::thread::Builder::new().name("codex-install".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("codex-install".into()).spawn(move || {
             match install(&home) {
                 Ok(()) => lx_info!(
                     "codex.update.installed",

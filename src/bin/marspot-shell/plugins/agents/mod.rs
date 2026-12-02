@@ -82,7 +82,7 @@ pub(crate) fn start() -> Option<Running> {
         return None;
     }
     let (running, stopped) = consent::wake_channel();
-    let spawned = std::thread::Builder::new().name("agents-install".into()).spawn(move || {
+    let spawned = marspot_term::threads::Builder::new().name("agents-install".into()).spawn(move || {
         let mut failed = Failures::default();
         every(&stopped, FIRST_AFTER, EVERY, || {
             if marspot::settings::get().agents_install {
@@ -340,7 +340,7 @@ mod tests {
         let (stop, stopped) = marspot_chan::sync_channel::<()>(1);
         let passes = Arc::new(AtomicU32::new(0));
         let counted = Arc::clone(&passes);
-        let t = std::thread::spawn(move || {
+        let t = marspot_term::threads::spawn(move || {
             every(&stopped, Duration::ZERO, Duration::from_secs(3600), || {
                 counted.fetch_add(1, Ordering::SeqCst);
             });
@@ -359,7 +359,7 @@ mod tests {
         let (wake, woken) = marspot_chan::sync_channel::<()>(1);
         let passes = Arc::new(AtomicU32::new(0));
         let counted = Arc::clone(&passes);
-        let t = std::thread::spawn(move || {
+        let t = marspot_term::threads::spawn(move || {
             every(&woken, Duration::from_secs(3600), Duration::from_secs(3600), || {
                 counted.fetch_add(1, Ordering::SeqCst);
             });

@@ -66,7 +66,7 @@ impl FrameWriter {
             dropped: AtomicUsize::new(0),
         });
         let theirs = Arc::clone(&shared);
-        std::thread::Builder::new()
+        crate::threads::Builder::new()
             .name(name.to_string())
             .spawn(move || drain(&theirs, &mut sink))
             .expect("spawn frame-writer thread");

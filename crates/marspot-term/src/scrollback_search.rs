@@ -701,7 +701,7 @@ where
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel_w = std::sync::Arc::clone(&cancel);
     let cap = opts.max_total;
-    let handle = std::thread::Builder::new()
+    let handle = crate::threads::Builder::new()
         .name(format!("l3-search-{query_id}"))
         .spawn(move || {
             let mut iter = search_scrollback(source, query, opts);
@@ -756,7 +756,7 @@ where
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let cancel_w = std::sync::Arc::clone(&cancel);
     let cap = opts.max_total;
-    let handle = std::thread::Builder::new()
+    let handle = crate::threads::Builder::new()
         .name(format!("l3-search-merged-{query_id}"))
         .spawn(move || {
             let merged = MergedLiveFileSource::new(file_source, live);

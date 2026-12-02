@@ -89,7 +89,7 @@ pub(super) fn start(s: Arc<Shared>) -> std::io::Result<()> {
     let (tx, rx) = sync_channel(JOBS);
     let epoch = s.arm(tx);
     let w = Arc::clone(&s);
-    let spawned = std::thread::Builder::new().name("helpers".into()).spawn(move || run(&w, rx, epoch));
+    let spawned = marspot_term::threads::Builder::new().name("helpers".into()).spawn(move || run(&w, rx, epoch));
     if spawned.is_err() {
         s.park();
     }

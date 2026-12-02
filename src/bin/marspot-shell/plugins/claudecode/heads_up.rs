@@ -196,7 +196,7 @@ pub(in crate::plugins) fn send_to(
     tag: &'static str,
     inbox: impl FnOnce() -> Option<String> + Send + 'static,
 ) {
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         let outcome = match inbox() {
             None => "the session has no inbox".to_string(),
             Some(inbox) => match marspot_peer::inbox::write(&inbox, &frame_line(&inbox, &body)) {

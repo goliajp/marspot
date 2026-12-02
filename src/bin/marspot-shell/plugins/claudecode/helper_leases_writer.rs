@@ -61,7 +61,7 @@ fn pending() -> std::sync::MutexGuard<'static, Pending> {
 fn start() {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
-        let spawned = std::thread::Builder::new().name("accounts-leases".into()).spawn(run);
+        let spawned = marspot_term::threads::Builder::new().name("accounts-leases".into()).spawn(run);
         if let Err(e) = spawned {
             marspot::lx_warn!("accounts.writer_failed", &format!("{e}"));
         }

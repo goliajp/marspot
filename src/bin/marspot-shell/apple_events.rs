@@ -281,7 +281,7 @@ fn start_check(wake: Option<EventProxy>) {
         let first_look = (since + FIRST_LOOK).max(Instant::now());
         hold_frames_at_most(first_look, PRESENT_MOST, wake.clone());
     }
-    let spawned = std::thread::Builder::new()
+    let spawned = marspot_term::threads::Builder::new()
         .name("ae-check".into())
         .spawn(move || {
             if !child::lost(wake.as_ref()) {
@@ -307,7 +307,7 @@ fn start_check(wake: Option<EventProxy>) {
 /// Show the frames `most` after `from`, plus what the dev seam took,
 /// if the check has not let them be shown by then.
 fn hold_frames_at_most(from: Instant, most: Duration, wake: Option<EventProxy>) {
-    let spawned = std::thread::Builder::new()
+    let spawned = marspot_term::threads::Builder::new()
         .name("ae-present-by".into())
         .spawn(move || {
             loop {

@@ -90,7 +90,7 @@ fn pty() -> (OwnedFd, OwnedFd) {
 /// Keeps the master drained so the shell never blocks on a full terminal.
 fn drain(master: &std::fs::File) {
     let mut m = master.try_clone().unwrap();
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         let mut buf = [0u8; 4096];
         while matches!(std::io::Read::read(&mut m, &mut buf), Ok(n) if n > 0) {}
     });

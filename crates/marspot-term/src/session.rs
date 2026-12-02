@@ -543,7 +543,7 @@ fn spawn_reader<W>(
 where
     W: Fn() + Send + Sync + 'static,
 {
-    std::thread::Builder::new()
+    crate::threads::Builder::new()
         .name("marspot-pty-reader".into())
         .spawn(move || {
             let mut buf = [0u8; READ_BUF];

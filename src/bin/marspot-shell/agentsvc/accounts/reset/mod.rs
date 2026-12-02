@@ -131,7 +131,7 @@ pub(crate) fn from_panel(payload: &[u8]) {
     let Ok(act) = marspot::shell_proto::decode_reset_panel_act(payload) else { return };
     let tx = TX.get_or_init(|| {
         let (tx, rx) = sync_channel::<ResetPanelAct>(4);
-        let spawned = std::thread::Builder::new().name("reset-claim".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("reset-claim".into()).spawn(move || {
             for act in rx {
                 let id = act.request_id.clone();
                 let o = panel_claim(act);

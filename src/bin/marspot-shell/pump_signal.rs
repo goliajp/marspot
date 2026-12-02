@@ -22,7 +22,7 @@ pub(super) fn knock_on_signal(sig: libc::c_int, proxy: EventProxy) -> bool {
         libc::kevent(kq, &ev, 1, std::ptr::null_mut(), 0, std::ptr::null()) == 0
     };
     armed
-        && std::thread::Builder::new()
+        && marspot_term::threads::Builder::new()
             .name("l1-signal-knock".into())
             .spawn(move || loop {
                 // SAFETY: an all-zero kevent is a valid value.

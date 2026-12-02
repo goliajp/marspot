@@ -251,7 +251,7 @@ impl ShellApp {
                 // via mpsc + `EventProxy::wake`.
                 let (tx, rx): (Sender<ShellInbox>, Receiver<ShellInbox>) = mpsc::channel();
                 let proxy = self.proxy.clone();
-                std::thread::spawn(move || control_reader_loop(reader_stream, tx, proxy));
+                marspot_term::threads::spawn(move || control_reader_loop(reader_stream, tx, proxy));
 
                 // Liveness handshake bookkeeping — a fresh core gets a
                 // fresh probe window.  Nonce starts at 0 (bumped to 1

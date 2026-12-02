@@ -147,7 +147,7 @@ impl Pump {
             at_rest: AtomicBool::new(false),
         });
         let (theirs, wake) = (Arc::clone(&shared), proxy.clone());
-        std::thread::Builder::new()
+        marspot_term::threads::Builder::new()
             .name("l1-pump".into())
             .spawn(move || run(&theirs, &wake, beat))
             .expect("spawn the pump thread");

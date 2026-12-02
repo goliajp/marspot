@@ -163,7 +163,7 @@ fn watch_procs(shell: libc::pid_t, queued: Arc<AtomicBool>, tx: Sender<SessionEv
     }
     // after an execv the shell may be running a job already
     watch_children(kq.as_raw_fd(), shell);
-    std::thread::Builder::new().name("l3-awake-procs".into()).spawn(move || {
+    marspot_term::threads::Builder::new().name("l3-awake-procs".into()).spawn(move || {
         // SAFETY: an all-zero kevent is a valid value.
         let mut got: [libc::kevent; 8] = unsafe { std::mem::zeroed() };
         loop {

@@ -22,7 +22,7 @@ fn remove(docker: &Path, name: &str) -> bool {
 }
 
 fn spawn(what: &str, f: impl FnOnce() + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new().name("helpers-container".into()).spawn(f) {
+    if let Err(e) = marspot_term::threads::Builder::new().name("helpers-container".into()).spawn(f) {
         marspot::lx_warn!("helpers.container_remove_failed", &format!("{what}: {e}"));
     }
 }

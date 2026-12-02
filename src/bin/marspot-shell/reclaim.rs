@@ -345,7 +345,7 @@ fn watch_in(delay: std::time::Duration) {
             gone = next;
         }
     };
-    if let Err(e) = std::thread::Builder::new().name("l1-coalition".into()).spawn(look) {
+    if let Err(e) = marspot_term::threads::Builder::new().name("l1-coalition".into()).spawn(look) {
         lx_warn!("shell.reclaim.thread_failed", &format!("{e}"));
     }
 }

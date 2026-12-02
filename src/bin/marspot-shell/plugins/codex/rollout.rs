@@ -403,7 +403,7 @@ impl RolloutIndex {
             .0
             .clone();
         let (path, cwd) = (path.to_path_buf(), cwd.to_string());
-        if std::thread::Builder::new()
+        if marspot_term::threads::Builder::new()
             .name("codex-rollout-scan".into())
             .spawn(move || {
                 let facts = deep_fact_line(&path).and_then(|l| facts_from_line(&l, &cwd));

@@ -113,7 +113,7 @@ impl SessionListener {
         // main loop, but for now a dedicated accept thread keeps the
         // surface simple. One thread per connection is fine at the
         // L3 scale of <100 clients ever.
-        let accept_thread = std::thread::Builder::new()
+        let accept_thread = marspot_term::threads::Builder::new()
             .name(format!("l3-uds-accept-{id}"))
             .spawn(move || accept_loop(id, listener_for_thread, ev_tx))?;
 
@@ -192,7 +192,7 @@ impl SessionListener {
         let listener = unsafe { UnixListener::from_raw_fd(raw_fd) };
         let close_tx = ev_tx.clone();
         let listener_for_thread = listener.try_clone()?;
-        let accept_thread = std::thread::Builder::new()
+        let accept_thread = marspot_term::threads::Builder::new()
             .name(format!("l3-uds-accept-{id}"))
             .spawn(move || accept_loop(id, listener_for_thread, ev_tx))?;
         // Re-write entry.toml so newer schema fields (shell_child_pid,
@@ -373,7 +373,7 @@ fn accept_loop(id: u64, listener: UnixListener, ev_tx: Sender<crate::SessionEven
         match listener.accept() {
             Ok((stream, _addr)) => {
                 let ev_tx_clone = ev_tx.clone();
-                std::thread::Builder::new()
+                marspot_term::threads::Builder::new()
                     .name(format!("l3-uds-conn-{id}"))
                     .spawn(move || {
                         if let Err(e) = handshake_and_handoff(id, stream, ev_tx_clone) {

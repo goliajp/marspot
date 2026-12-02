@@ -292,7 +292,7 @@ fn wait(sessions: Vec<i32>, app: &NSApplication, mtm: MainThreadMarker, keep_til
     }
     crate::apple_events::as_resident();
     crate::reclaim::watch();
-    if let Err(e) = std::thread::Builder::new().name("l1-resident".into()).spawn(move || {
+    if let Err(e) = marspot_term::threads::Builder::new().name("l1-resident".into()).spawn(move || {
         watch(sessions);
     }) {
         lx_warn!("shell.resident.watch_failed", &format!("{e}"));

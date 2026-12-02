@@ -79,7 +79,7 @@ impl Plugin for ClaudecodePlugin {
             last_model: HashMap::new(),
             last_model_by_pane: IdMap::default(),
         };
-        let handle = std::thread::Builder::new()
+        let handle = marspot_term::threads::Builder::new()
             .name("claudecode-scan".into())
             .spawn(move || worker_main(ctx, req_rx, res_tx))
             .map_err(|e| {

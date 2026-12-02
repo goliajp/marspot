@@ -78,7 +78,7 @@ impl Server {
         let (stdin, stdout) = (child.stdin.take()?, child.stdout.take()?);
         let (tx, lines) = channel();
         // ends when the server's stdout closes, which the kill on drop brings about
-        let spawned = std::thread::Builder::new().name("reset-codex-read".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("reset-codex-read".into()).spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
                 if tx.send(line).is_err() {
                     return;

@@ -221,7 +221,7 @@ impl CoreApp {
 /// be held for a moment by the shell.  The shell opens a kept pane that
 /// is gone only after a grace that outlasts this.
 fn forget_kept(sid: u64) {
-    let spawned = std::thread::Builder::new().name("kept-forget".into()).spawn(move || match marspot_term::kept_panes::forget_sid(sid) {
+    let spawned = marspot_term::threads::Builder::new().name("kept-forget".into()).spawn(move || match marspot_term::kept_panes::forget_sid(sid) {
         Ok(gone) => lx_event!("CLOSE_KEPT_FORGOTTEN", "a kept pane the user closed is kept no longer", session = sid, was_kept = gone as u32),
         Err(e) => lx_warn!("CLOSE_KEPT_NOT_FORGOTTEN", &format!("{e}"), session = sid),
     });

@@ -32,7 +32,7 @@ impl Server {
         let asked: Arc<Mutex<Vec<String>>> = Arc::default();
         let stop = Arc::new(AtomicBool::new(false));
         let (f, a, s) = (files.clone(), asked.clone(), stop.clone());
-        let thread = std::thread::spawn(move || {
+        let thread = crate::threads::spawn(move || {
             for conn in listener.incoming() {
                 if s.load(Ordering::Acquire) {
                     return;

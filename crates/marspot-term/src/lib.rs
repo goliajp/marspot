@@ -23,6 +23,7 @@ pub mod bytelog;
 pub mod emoji_presentation;
 pub mod fast_hash;
 pub mod id_hash;
+pub mod threads;
 pub mod frame_writer;
 #[cfg(target_os = "macos")]
 pub mod fs_watch;

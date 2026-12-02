@@ -156,7 +156,7 @@ pub(crate) mod tests {
         let m = std::fs::File::from(master);
         // kept drained, so the shell never blocks on a full terminal
         let mut reader = m.try_clone().unwrap();
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             let mut buf = [0u8; 4096];
             while matches!(std::io::Read::read(&mut reader, &mut buf), Ok(n) if n > 0) {}
         });

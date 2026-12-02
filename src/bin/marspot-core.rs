@@ -2654,7 +2654,7 @@ fn main() {
         marspot_term::frame_writer::cap::L2_TO_L1,
     );
     let reader_tx = event_tx.clone();
-    std::thread::spawn(move || shell_reader::reader_loop(reader_stream, reader_tx));
+    marspot_term::threads::spawn(move || shell_reader::reader_loop(reader_stream, reader_tx));
 
     // SIGUSR2 → per-session silent-update trigger (swaps idle L3 panes).
     install_swap_trigger(event_tx.clone());
@@ -2985,7 +2985,7 @@ fn main() {
                     // tens of seconds.
                     if app.reconnecting.insert(sid) {
                         let tx = app.event_tx.clone();
-                        std::thread::spawn(move || {
+                        marspot_term::threads::spawn(move || {
                             // Off the loop, retries are free, so take
                             // several.  The old single attempt left the
                             // pane permanently mute when it lost the
@@ -3054,7 +3054,7 @@ fn main() {
                             let (selection_tx, selection_rx) =
                                 std::sync::mpsc::channel::<(u32, String)>();
                             pane.session_mut().swap_l3_control(new_control, selection_rx);
-                            std::thread::spawn(move || {
+                            marspot_term::threads::spawn(move || {
                                 l3_reader_loop(rh, sid, tx, selection_tx);
                             });
                             lx_event!(

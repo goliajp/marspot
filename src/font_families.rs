@@ -180,7 +180,7 @@ pub fn refresh() {
     if LISTING.swap(true, Ordering::AcqRel) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("font-families".into()).spawn(|| {
+    let spawned = marspot_term::threads::Builder::new().name("font-families".into()).spawn(|| {
         refresh_now();
         LISTING.store(false, Ordering::Release);
         if let Some(f) = ON_LISTED.get() {
@@ -263,7 +263,7 @@ mod tests {
     /// service fails here instead of at the runner's timeout
     fn within<T: Send + 'static>(secs: u64, what: &str, f: impl FnOnce() -> T + Send + 'static) -> T {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             let _ = tx.send(f());
         });
         let t = std::time::Instant::now();

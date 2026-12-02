@@ -43,7 +43,7 @@ pub(super) fn install_swap_trigger(tx: Sender<CoreEvent>) {
         libc::sigemptyset(&mut sa.sa_mask);
         libc::sigaction(libc::SIGUSR2, &sa, std::ptr::null_mut());
     }
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         let mut buf = [0u8; 64];
         loop {
             let n = unsafe { libc::read(read_fd, buf.as_mut_ptr() as *mut libc::c_void, buf.len()) };

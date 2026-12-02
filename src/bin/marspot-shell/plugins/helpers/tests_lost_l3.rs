@@ -66,7 +66,7 @@ fn inbox(path: &Path) -> Arc<Mutex<Vec<String>>> {
     let l = UnixListener::bind(path).unwrap();
     let got = Arc::new(Mutex::new(Vec::new()));
     let g = Arc::clone(&got);
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         for c in l.incoming().flatten() {
             for line in BufReader::new(c).lines().map_while(Result::ok) {
                 g.lock().unwrap().push(line);

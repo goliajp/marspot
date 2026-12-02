@@ -117,7 +117,7 @@ fn helpers_a_job_from_a_thread_of_its_own_waits_for_room() {
     s.arm(tx);
     assert!(s.queue(Job::Gone { sid: 1 }) && !s.queue(Job::Gone { sid: 2 }), "full");
     let s2 = Arc::clone(&s);
-    let t = std::thread::spawn(move || s2.queue_wait(Job::Stopped { sid: 3, stop: Stop::Exited, by_screen: true }));
+    let t = marspot_term::threads::spawn(move || s2.queue_wait(Job::Stopped { sid: 3, stop: Stop::Exited, by_screen: true }));
     std::thread::sleep(Duration::from_millis(50));
     assert!(!t.is_finished());
     // the main loop's send does not wait with it
@@ -232,7 +232,7 @@ fn helpers_a_second_start_ends_the_first_worker_and_loses_no_fact() {
     feed(&s, 100, vec![Event::started(started(10, "shell", AgentKind::Claude)), Event::TaskDelivered]);
     // facts written while the table is rebuilt stay in it
     let s2 = Arc::clone(&s);
-    let writer = std::thread::spawn(move || {
+    let writer = marspot_term::threads::spawn(move || {
         for i in 0..400 {
             s2.record(100, Event::AccountChanged(format!("P{i}")));
         }

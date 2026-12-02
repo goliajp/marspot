@@ -64,7 +64,7 @@ pub fn serve(tx: Sender<CliRequest>, wake: Wake) -> io::Result<()> {
     }
     let _ = std::fs::remove_file(&path);
     let listener = marspot_term::uds_path::bind(&path)?;
-    std::thread::Builder::new()
+    marspot_term::threads::Builder::new()
         .name("l1-cmd".into())
         .spawn(move || {
             for conn in listener.incoming() {
@@ -75,7 +75,7 @@ pub fn serve(tx: Sender<CliRequest>, wake: Wake) -> io::Result<()> {
                         // A connection per thread: requests are rare,
                         // short, and must not be able to wedge each
                         // other or the accept loop.
-                        std::thread::Builder::new()
+                        marspot_term::threads::Builder::new()
                             .name("l1-cmd-conn".into())
                             .spawn(move || handle(stream, tx, wake))
                             .ok();

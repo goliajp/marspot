@@ -120,7 +120,7 @@ impl<T: Queued> BoundedWriter<T> {
         let pending = Arc::new(AtomicUsize::new(0));
         let dropped = Arc::new(AtomicUsize::new(0));
         let pending_thread = Arc::clone(&pending);
-        std::thread::Builder::new()
+        crate::threads::Builder::new()
             .name(name.to_string())
             .spawn(move || {
                 // Ends when the owner drops its Sender.

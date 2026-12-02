@@ -55,7 +55,7 @@ pub(crate) fn after(at: Instant, ids: Vec<ProcId>, done: Done) -> bool {
         return false;
     }
     if !q.started {
-        let spawned = std::thread::Builder::new().name("proc-stop-force".into()).spawn(|| run(timer()));
+        let spawned = marspot_term::threads::Builder::new().name("proc-stop-force".into()).spawn(|| run(timer()));
         if let Err(e) = spawned {
             marspot::lx_warn!("shell.proc_stop.force_thread_failed", &format!("{e}"));
             return false;

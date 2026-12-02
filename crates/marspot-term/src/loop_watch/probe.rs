@@ -183,7 +183,7 @@ mod tests {
     fn a_sleeping_thread_reads_as_waiting_and_idle() {
         let (tx, rx) = std::sync::mpsc::channel();
         let (let_go, held) = std::sync::mpsc::channel::<()>();
-        let h = std::thread::spawn(move || {
+        let h = crate::threads::spawn(move || {
             tx.send(Probe::this_thread()).unwrap();
             let _ = held.recv();
         });

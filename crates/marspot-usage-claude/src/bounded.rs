@@ -41,16 +41,16 @@ pub fn run(cmd: &mut Command, input: Option<&'static [u8]>, within: Duration) ->
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| format!("{what}: {e}"))?;
     if let (Some(mut w), Some(bytes)) = (child.stdin.take(), input) {
-        std::thread::spawn(move || { let _ = w.write_all(bytes); });
+        marspot_term::threads::spawn(move || { let _ = w.write_all(bytes); });
     }
     let (tx, rx) = channel();
     if let Some(r) = child.stderr.take() {
         let tx = tx.clone();
-        std::thread::spawn(move || { let _ = tx.send((false, drain(r))); });
+        marspot_term::threads::spawn(move || { let _ = tx.send((false, drain(r))); });
     }
     if let Some(r) = child.stdout.take() {
         let tx = tx.clone();
-        std::thread::spawn(move || { let _ = tx.send((true, drain(r))); });
+        marspot_term::threads::spawn(move || { let _ = tx.send((true, drain(r))); });
     }
     drop(tx);
     let (mut stdout, mut stderr) = (String::new(), String::new());

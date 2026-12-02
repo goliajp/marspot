@@ -353,7 +353,7 @@ impl Observer {
         let state = State { latest: Arc::new(first), wanted: false, read: false, awake: false, stop: false, dead: false };
         let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), walks });
         let theirs = Arc::clone(&shared);
-        std::thread::Builder::new()
+        marspot_term::threads::Builder::new()
             .name("l1-observe".into())
             .spawn(move || {
                 let _obituary = Obituary(&theirs);

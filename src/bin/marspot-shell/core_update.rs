@@ -89,7 +89,7 @@ impl ShellApp {
                 .unwrap_or_else(|| "-".into())
         );
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             // Sequential on purpose: two concurrent first-execs just
             // queue behind the same Gatekeeper anyway, and serialising
             // keeps the wall-clock attributable per layer in the log.

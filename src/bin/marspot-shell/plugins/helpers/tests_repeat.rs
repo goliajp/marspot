@@ -40,7 +40,7 @@ impl Told {
         let socket = dir.join("i.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let (tx, inbox) = channel();
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             for conn in listener.incoming().flatten() {
                 for line in BufReader::new(conn).lines().map_while(Result::ok) {
                     let _ = tx.send(line);

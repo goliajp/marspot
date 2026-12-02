@@ -111,7 +111,7 @@ pub(crate) fn watch(w: Watch) {
         return;
     };
     let sid = w.sid;
-    let spawned = std::thread::Builder::new().name("kept-trust".into()).spawn(move || {
+    let spawned = marspot_term::threads::Builder::new().name("kept-trust".into()).spawn(move || {
         run(&w, generation);
         release(w.sid, generation);
     });

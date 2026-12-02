@@ -102,7 +102,7 @@ impl Io {
         let worker = Arc::clone(&s);
         // busy until the first files are loaded, so a settle waits for them
         s.todo.lock().unwrap().busy = true;
-        std::thread::Builder::new().name("kept-io".into()).spawn(move || run(&worker, dir))?;
+        marspot_term::threads::Builder::new().name("kept-io".into()).spawn(move || run(&worker, dir))?;
         Ok(Self { s })
     }
 

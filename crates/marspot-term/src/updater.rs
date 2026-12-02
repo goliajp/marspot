@@ -64,7 +64,7 @@ pub struct Poller {
 /// Spawn the background updater.
 pub fn spawn(version: String) -> Poller {
     let (stop, stopped) = channel();
-    std::thread::Builder::new()
+    crate::threads::Builder::new()
         .name("marspot-updater".into())
         .spawn(move || {
             // Stagger a touch so we don't race the GUI's first paint on
@@ -597,7 +597,7 @@ mod poll_tests {
         let (stop, stopped) = channel();
         let checks = Arc::new(AtomicU32::new(0));
         let counted = Arc::clone(&checks);
-        let t = std::thread::spawn(move || {
+        let t = crate::threads::spawn(move || {
             poll(&stopped, Duration::ZERO, Duration::from_secs(3600), || {
                 counted.fetch_add(1, Ordering::SeqCst);
             });

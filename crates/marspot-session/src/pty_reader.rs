@@ -181,7 +181,7 @@ impl PtyReader {
         let lending = Arc::clone(&lend);
         let resting = Arc::new(AtomicBool::new(false));
         let mut rest = Rest::new(Arc::clone(&resting));
-        let thread = std::thread::Builder::new()
+        let thread = marspot_term::threads::Builder::new()
             .name(format!("l3-pty-reader-{id}"))
             .spawn(move || {
                 let master = pty.raw_master();

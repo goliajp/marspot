@@ -28,7 +28,7 @@ pub(super) fn serve(hub: &'static Hub) -> std::io::Result<()> {
     // the previous owner is this process's predecessor: an execv, a crash
     let _ = std::fs::remove_file(&path);
     let listener = marspot_term::uds_path::bind(&path)?;
-    std::thread::Builder::new().name("control".into()).spawn(move || accept_loop(hub, listener))?;
+    marspot_term::threads::Builder::new().name("control".into()).spawn(move || accept_loop(hub, listener))?;
     marspot::lx_info!("shell.control.listening", "pane control socket bound", path = path.display().to_string());
     Ok(())
 }
@@ -84,7 +84,7 @@ pub(super) fn accept_loop(hub: &'static Hub, listener: UnixListener) {
             let _ = stream.write_all(format!("{}\n", r.to_json()).as_bytes());
             continue;
         }
-        let spawned = std::thread::Builder::new().name("control-conn".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("control-conn".into()).spawn(move || {
             serve_conn(hub, stream);
             hub.conns.fetch_sub(1, Ordering::AcqRel);
         });
