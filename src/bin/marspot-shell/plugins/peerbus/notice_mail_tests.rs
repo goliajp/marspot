@@ -88,3 +88,33 @@ fn a_message_turned_away_fails_and_its_sender_is_told() {
     }
     assert!(told, "the sender heard why");
 }
+
+/// A message process from before idle notices went through it answers
+/// `unknown op`: the shell sends the notice by the session's relay as
+/// it did before, and the subscriber gets it all the same.
+#[test]
+fn an_older_message_process_leaves_the_notice_to_the_relay() {
+    use std::io::{BufRead, BufReader, Write};
+    let r = super::super::moving_tests::rig();
+    let dir = mail_proc::dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let old = std::os::unix::net::UnixListener::bind(marspot_peer::mail::run::ctl_path(&dir)).unwrap();
+    std::thread::spawn(move || {
+        for c in old.incoming().flatten() {
+            let mut line = String::new();
+            let _ = BufReader::new(&c).read_line(&mut line);
+            let _ = (&c).write_all(b"{\"ok\":false,\"error\":\"unknown op \\\"idle_notice\\\"\"}\n");
+        }
+    });
+    let sub = r.root.join("subscriber.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&sub).unwrap();
+    let to = format!("uds:{}", sub.display());
+    let b = &r.w.bindings[&super::super::moving_tests::SID];
+    let line = frame::idle_notice_line("sub-9", IdleState::Idle, 1, &format!("uds:{}", b.inbox.path.display()), "bypass", "n-1");
+    super::idle_notice(&b.inbox.relay, &to, "sub-9", &line, "test");
+    let (c, _) = listener.accept().unwrap();
+    let _ = c.set_read_timeout(Some(std::time::Duration::from_secs(10)));
+    let mut got = String::new();
+    BufReader::new(c).read_line(&mut got).unwrap();
+    assert_eq!(parse(&got).unwrap().str_at("orig_msg_id"), Some("sub-9"));
+}
