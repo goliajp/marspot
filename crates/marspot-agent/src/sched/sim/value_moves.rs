@@ -10,6 +10,7 @@ use super::super::script::{ResetKind, Script};
 use super::super::state::State;
 use super::{Act, Driver, Kind};
 use crate::sched::drive::clock;
+use crate::sched::drive::today::Scene;
 use crate::sched::level2::value::{self, DWELL_H};
 use crate::sched::level2::v5;
 
@@ -45,7 +46,7 @@ impl Driver {
     }
 
     /// The best move worth making that nothing holds back, noticed.
-    pub(super) fn value_moves(&mut self, st: &State, now: i64, rewrite: &impl Fn(usize) -> f64, acts: &mut Vec<Act>) {
+    pub(super) fn value_moves(&mut self, st: &State, now: i64, rewrite: &impl Fn(usize) -> f64, scene: &Scene, acts: &mut Vec<Act>) {
         // a told pane moved or gone before its minute was up
         if self.mover.told.is_some_and(|(sid, _)| st.ix(sid).is_none_or(|k| st.panes[k].notice.is_none())) {
             self.mover.told = None;
@@ -77,7 +78,7 @@ impl Driver {
         let best = match self.kind {
             Kind::V5 => {
                 // a helper is counted where it runs and never moved
-                let m = v5::moves(&input, &sp, &[], |i| free(input.panes[i].sid));
+                let m = v5::moves(&input, &sp, &[], |i| free(input.panes[i].sid), |i, to| today_keeps(scene, input.panes[i].sid, to, now));
                 m.into_iter().find(|m| m.worth()).map(|m| (m.sid, m.to, m.line()))
             }
             _ => {
@@ -93,13 +94,28 @@ impl Driver {
     }
 }
 
+/// Whether today's rule, deciding about pane `sid` once it rests on `to`
+/// (moved there from where it is now, no longer cooling down from the
+/// move), leaves it there.
+fn today_keeps(scene: &Scene, sid: u64, to: u8, now: i64) -> bool {
+    let Some(j) = scene.panes.iter().position(|p| p.sid == sid) else { return true };
+    let mut s = scene.clone();
+    let from = s.panes[j].profile;
+    s.table[j].0 = Some(to);
+    let p = &mut s.panes[j];
+    (p.profile, p.bound_at, p.left, p.resting, p.out) = (to, None, Some((from, now)), true, false);
+    s.desk = None;
+    s.band_last_hour = 0;
+    !s.decide(j, 0).to.is_some_and(|(t, why)| why.resting() && t != to)
+}
+
 /// v5's scenarios of the layout as it stands: the young demand, and per
 /// scenario (Fable band, other band) the demand over the horizon, what
 /// is served, the panes refused and what leaving costs them, weeks.
 fn eval_line(input: &crate::sched::level2::Input, sp: &v5::Spread) -> String {
     let band = |b: usize| ["level", "high", "low"][b.min(2)];
     let sum = |f: &dyn Fn(&crate::sched::level2::Pane) -> [f64; 2]| input.panes.iter().fold([0.0; 2], |a, p| [a[0] + f(p)[0], a[1] + f(p)[1]]);
-    let (lv, hi) = (sum(&|p| p.speed), sum(&|p| p.high));
+    let (lv, hi) = (sum(&|p| p.mean), sum(&|p| p.high));
     let mut s = format!("young={:.5},{:.5} panes={} level={:.5},{:.5} high={:.5},{:.5} spread={:.2},{:.2}/{:.2},{:.2} resets={:.2},{:.2}", input.young[0], input.young[1], input.panes.len(), lv[0], lv[1], hi[0], hi[1], sp.lo[0], sp.hi[0], sp.lo[1], sp.hi[1], sp.resets[0], sp.resets[1]);
     for a in input.accounts {
         let q = &a.q;

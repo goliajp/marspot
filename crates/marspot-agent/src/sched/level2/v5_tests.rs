@@ -65,7 +65,7 @@ fn sched_v5_fable_work_goes_where_the_week_is_past_the_split() {
     let mut p = fable_load(2);
     p.push(pane(9, 1, false, 0.0, 0.004));
     let i = input(&a, &p);
-    let m = moves(&i, &SP, &[], |k| k == 4);
+    let m = moves(&i, &SP, &[], |k| k == 4, |_, _| true);
     assert!(m[0].to == 2 && m[0].value > 0.0, "{m:?}");
 }
 
@@ -98,7 +98,7 @@ fn sched_v5_an_other_model_pane_asking_for_fable_gets_a_helper_where_fable_has_r
     let x = place(&i, &SP, &[], &fable_newcomer(RHO0), |_| true).unwrap();
     assert_eq!(a[x.j].q.id, 2, "{x:?}");
     let helper = Pane { on: 2, ..fable_newcomer(RHO0) };
-    assert!(moves(&i, &SP, &[helper], |_| true).iter().all(|m| m.value <= 0.0));
+    assert!(moves(&i, &SP, &[helper], |_| true, |_, _| true).iter().all(|m| m.value <= 0.0));
 }
 
 #[test]
@@ -113,7 +113,7 @@ fn sched_v5_helpers_are_placed_by_the_same_model_and_counted_never_moved() {
     let helper = Pane { on: 2, ..fable_newcomer(2.0 * RHO0) };
     let on = layout(&i);
     assert!(j(&i, &SP, &on, std::slice::from_ref(&helper)).total > j(&i, &SP, &on, &[]).total);
-    let m = moves(&i, &SP, &[helper], |_| true);
+    let m = moves(&i, &SP, &[helper], |_| true, |_, _| true);
     assert!(m.iter().all(|m| m.sid != 901), "{m:?}");
 }
 
@@ -125,7 +125,7 @@ fn sched_v5_room_renewing_soon_is_used_first() {
     let i = input(&a, &p);
     assert_eq!(place(&i, &SP, &[], &plain_newcomer(0.01), |_| true).map(|x| x.j), Some(0));
     assert_eq!(place(&i, &SP, &[], &fable_newcomer(0.01), |_| true).map(|x| x.j), Some(0));
-    let m = moves(&i, &SP, &[], |_| true);
+    let m = moves(&i, &SP, &[], |_| true, |_, _| true);
     assert_eq!(m.len(), 3, "{m:?}");
     assert!(m.iter().all(|m| m.to == 1 && m.value > 0.0), "{m:?}");
     // once the panes there use its room up before it renews, a newcomer
@@ -141,7 +141,7 @@ fn sched_v5_room_renewing_soon_is_used_first() {
 fn sched_v5_two_accounts_alike_trade_no_panes() {
     let a = [acct(1, 0.5, 0.1, 100.0), acct(2, 0.5, 0.1, 100.0)];
     let p: Vec<Pane> = (1..=6).map(|sid| pane(sid, if sid <= 3 { 1 } else { 2 }, true, RHO0, 0.0)).collect();
-    let m = moves(&input(&a, &p), &SP, &[], |_| true);
+    let m = moves(&input(&a, &p), &SP, &[], |_| true, |_, _| true);
     assert!(m.iter().all(|m| m.value <= 0.0), "{m:?}");
 }
 
@@ -153,7 +153,7 @@ fn sched_v5_a_closed_account_takes_nothing() {
     let p = [pane(1, 2, false, 0.0, 0.01)];
     let i = input(&a, &p);
     assert_eq!(place(&i, &SP, &[], &plain_newcomer(0.01), |_| true).map(|x| x.j), Some(1));
-    assert!(moves(&i, &SP, &[], |_| true).is_empty());
+    assert!(moves(&i, &SP, &[], |_| true, |_, _| true).is_empty());
     assert_eq!(prices(&i, &SP, &[])[0], [0.0, 0.0]);
 }
 
@@ -185,9 +185,22 @@ fn sched_v5_targets_alike_go_to_the_room_renewing_first() {
     // minutes between their renewals goes to the one renewing first
     let a = [acct(1, 0.0, 0.0, 10.0), acct(2, 0.8, 0.4, 100.0), acct(3, 0.8, 0.4, 99.9)];
     let p = [pane(1, 1, false, 0.0, RHO0)];
-    let m = moves(&input(&a, &p), &SP, &[], |_| true);
+    let m = moves(&input(&a, &p), &SP, &[], |_| true, |_, _| true);
     assert_eq!(m.len(), 1, "{m:?}");
     assert_eq!(m[0].to, 3, "{}", m[0].line());
+}
+
+#[test]
+fn sched_v5_no_move_onto_room_that_turns_the_pane_away_within_the_day() {
+    // account 2 holds two hours of the pane's Fable work, account 3 days of it
+    let a = [acct(1, 0.0, 0.0, 10.0), acct(2, 0.8, 0.02, 100.0), acct(3, 0.8, 0.4, 120.0)];
+    let p = [pane(1, 1, true, 0.01, 0.0)];
+    let i = input(&a, &p);
+    assert!(!holds(&i, &SP, &[2], &[], 0) && holds(&i, &SP, &[3], &[], 0));
+    let m = moves(&i, &SP, &[], |_| true, |_, _| true);
+    assert_eq!(m.iter().map(|m| m.to).collect::<Vec<_>>(), vec![3], "{m:?}");
+    // the rule beside would move it off 3: nothing is left to propose
+    assert!(moves(&i, &SP, &[], |_| true, |_, to| to != 3).is_empty());
 }
 
 #[path = "v5_t1_tests.rs"]

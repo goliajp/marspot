@@ -18,6 +18,7 @@ pub(crate) fn pane(sid: u64, on: u8, restricted: bool, a: f64, b: f64) -> Pane {
         speed: [a, b],
         high: [a * 1.5, b * 1.5],
         low: [a * 0.3, b * 0.6],
+        mean: [a, b],
         rewrite: 0.001,
         lost_work: 0.0,
         clean_per_h: 4.0,

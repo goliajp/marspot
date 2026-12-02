@@ -2,21 +2,20 @@
 //! day, and when each switch happens.
 //!
 //! A pane's schedule is at most two switches, six hours apart.  What a
-//! set of schedules costs is found by running every account forward
-//! over the pane horizon at the loads the schedules put on it (`sim`):
-//! plain use taken out of the reserve at `pi`, week quota lapsing at a
-//! renewal inside it or just after it, every switch's rewrite (and the
+//! set of schedules costs is found by running every account forward over
+//! the pane horizon at the loads the schedules put on it (`sim`): plain
+//! use taken out of the reserve at `pi`, week quota lapsing at a renewal
+//! inside it or just after it, every switch's rewrite (and the
 //! background work a notice-switch throws away), every refusal, less
 //! what is left on each account at the end at level 1's prices.
 //!
-//! `search` finds the schedules: proposals ranked by linear prices,
-//! each kept only if the simulated cost falls, then pair swaps and
-//! two-step chains, and an exhaustive pass over joint first switches
-//! when few panes are in play (`exact`).  The fleet's daily count is
-//! met with a charge per counted switch.  `window` gives
-//! each switch its window and kind; `standing` keeps a plan's structure
-//! across passes; `trigger` says when a full search is due.  Nothing
-//! here executes a switch.
+//! `search` finds the schedules: proposals ranked by linear prices, each
+//! kept only if the simulated cost falls, then pair swaps and two-step
+//! chains, and an exhaustive pass over joint first switches when few
+//! panes are in play (`exact`).  The fleet's daily count is met with a
+//! charge per counted switch.  `window` gives each switch its window and
+//! kind; `standing` keeps a plan's structure across passes; `trigger`
+//! says when a full search is due.  Nothing here executes a switch.
 //!
 //! Units: weeks (`0.01` is a point), hours from now.
 
@@ -119,8 +118,7 @@ pub struct Totals {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Account {
     pub q: Quant,
-    /// What the plain class may take before the renewal without
-    /// touching the reserve (level 1).
+    /// What the plain class may take before renewal, reserve untouched (level 1).
     pub spare: f64,
     /// One more point at the end of the pane horizon is worth this
     /// many points, `[usable by every class, plain only]` (level 1).
@@ -139,6 +137,8 @@ pub struct Pane {
     pub speed: [f64; 2],
     pub high: [f64; 2],
     pub low: [f64; 2],
+    /// `[restricted, plain]` 24-hour mean, weeks an hour.
+    pub mean: [f64; 2],
     /// What a switch rewrites, weeks; 0 when the cache has expired.
     pub rewrite: f64,
     /// What a notice-switch throws away of live background work, weeks.
@@ -173,8 +173,7 @@ pub struct Input<'a> {
     /// What a renewed restricted window holds, weeks.
     pub window_full: f64,
     pub pi: f64,
-    /// Planned switches the fleet may still make today, and notices
-    /// this hour.
+    /// Planned switches the fleet may still make today, notices this hour.
     pub fleet_left: usize,
     pub notices_left: usize,
     /// The feed is stale: no window opens.

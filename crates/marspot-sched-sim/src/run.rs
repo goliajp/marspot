@@ -5,6 +5,8 @@
 //! --trace <file>…) [--seed <n>] [--weeks <n>] [--warmup <n>]
 //! [--profile steady|balanced|full] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]`
 //!
+//! `--moves`: each move a valuation made, and every switch and refusal.
+//!
 //! `--calib`: v5's scenarios every half hour and what the run realized
 //! over the day after (`calib_v5`).
 //!
@@ -143,6 +145,7 @@ pub fn run(a: &Args) -> Result<String, String> {
     let [fc, today, input, step, checks] = o.split.map(|x| x / weeks);
     if a.moves {
         o.log.iter().filter(|l| l.1 == "sim.value").for_each(|(t, _, l)| s.push_str(&format!("move t={t} {l}\n")));
+        o.log.iter().filter(|l| l.1 == "sim.switch" || l.1 == "sim.refused").for_each(|(t, k, l)| s.push_str(&format!("{} t={t} {l}\n", &k[4..])));
     }
     if a.calib {
         s.push_str(&crate::calib_v5::lines(&script, &o));

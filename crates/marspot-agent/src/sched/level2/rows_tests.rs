@@ -48,6 +48,7 @@ fn p(sid: u64, on: u8, restricted: bool, a: f64, b: f64, tokens: Option<u64>) ->
         speed: [a, b],
         high: [a * 2.5, b * 1.5],
         low: [a * 0.3, b * 0.6],
+        mean: [a, b],
         rewrite: switch_cost(class, tokens),
         lost_work: 0.0,
         clean_per_h: 0.0,

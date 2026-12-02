@@ -151,7 +151,7 @@ fn plan_world(accounts: u8, panes: u64) -> (Vec<level2::Account>, Vec<level2::Pa
                 on: (k % u64::from(accounts)) as u8 + 1,
                 restricted,
                 speed: [a, b],
-                high: [a * 2.5, b * 1.5], low: [a * 0.3, b * 0.6],
+                high: [a * 2.5, b * 1.5], low: [a * 0.3, b * 0.6], mean: [a, b],
                 rewrite: 0.001,
                 lost_work: 0.0,
                 clean_per_h: 2.0,

@@ -74,6 +74,7 @@ impl W<'_> {
                 speed: sp,
                 high: [sp[0] * 2.5, sp[1] * 1.5],
                 low: [sp[0] * 0.3, sp[1] * 0.6],
+                mean: sp,
                 rewrite: loop_price::cost(PRICING, p.class, ctx),
                 lost_work: 0.0,
                 clean_per_h: self.clean_per_h(sid, now),

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1232"  # a hook child closes the agent's pipes even without /dev/null
+shell   = "0.7.1233"  # v5 scales a pane's day mean and skips targets that refuse the pane within the day
 core    = "0.12.910"  # the settings hit-density test lists the installed fonts once
 session = "0.11.526"  # the shell and core speak countdown frames

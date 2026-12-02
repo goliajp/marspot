@@ -99,6 +99,15 @@ pub fn each(input: &Input, sp: &Spread, on: &[u8], extra: &[Pane]) -> Vec<Scenar
         .collect()
 }
 
+/// Whether pane `i` of the layout `on` is not refused within the horizon
+/// in the scenario that reads every class at its level.
+pub fn holds(input: &Input, sp: &Spread, on: &[u8], extra: &[Pane], i: usize) -> bool {
+    let m = sp.at(Bands { fable: 0, plain: 0 });
+    let panes: Vec<(u8, [f64; 2])> = input.panes.iter().chain(extra).enumerate().map(|(k, p)| (on.get(k).copied().unwrap_or(p.on), v5_run::rates(p, m))).collect();
+    let o = v5_run::run(input.accounts, input.window_full, &panes, [input.young[0] * m[0], input.young[1] * m[1]], sp.resets);
+    !o.refused.iter().any(|(k, _)| *k == i)
+}
+
 /// `J` with pane `i` of `input` on `on[i]` and `extra` where they are.
 pub fn j(input: &Input, sp: &Spread, on: &[u8], extra: &[Pane]) -> J5 {
     let mut out = J5::default();
@@ -151,11 +160,26 @@ impl Move {
 }
 
 /// Each pane `movable` admits (by input order), valued against every
-/// account that takes it and has not refused it: its best move, best
-/// first; values at or below zero are kept.  Targets whose values lie
-/// within `TIE` of the best are equal: the one renewing first is taken,
-/// then the lower id.
-pub fn moves(input: &Input, sp: &Spread, extra: &[Pane], movable: impl Fn(usize) -> bool) -> Vec<Move> {
+/// account that takes it, has not refused it, `keeps` it there (pane,
+/// account id) and `holds` it at the level: its best move, best first;
+/// values at or below zero are kept.  Targets whose values lie within
+/// `TIE` of the best are equal: the one renewing first is taken, then the
+/// lower id.
+///
+/// A target that refuses the pane within the day is no place to work:
+/// J frees its demand there to be served as well as the fleet's room
+/// allows and prices the foreseen run-out as a switch at a rest, so a
+/// move onto room about to run out read as a way into the best of the
+/// fleet; simulated, such panes were refused hours after the move and
+/// then went where the refusal sent them.
+///
+/// `keeps` is for the rule that runs beside: J counts a pane as staying
+/// where it is put until it is refused or its account renews, so a
+/// target the rule beside moves it off again is valued as a place it
+/// stays and costs a second switch J never saw (simulated beside today's
+/// rule: nearly half of the moves were followed within a day by one of
+/// the rule's own, and the rule made as many moves as without them).
+pub fn moves(input: &Input, sp: &Spread, extra: &[Pane], movable: impl Fn(usize) -> bool, keeps: impl Fn(usize, u8) -> bool) -> Vec<Move> {
     let on = layout(input);
     let before = j(input, sp, &on, extra);
     let mut out: Vec<Move> = (0..input.panes.len())
@@ -166,13 +190,16 @@ pub fn moves(input: &Input, sp: &Spread, extra: &[Pane], movable: impl Fn(usize)
             let cands: Vec<(usize, Move)> = (0..input.accounts.len())
                 .filter(|&k| {
                     let id = input.accounts[k].q.id;
-                    id != p.on && p.barred & (1u64 << (id % 64)) == 0 && takes(input, k, p.restricted)
+                    id != p.on && p.barred & (1u64 << (id % 64)) == 0 && takes(input, k, p.restricted) && keeps(i, id)
                 })
-                .map(|k| {
+                .filter_map(|k| {
                     let mut to = on.clone();
                     to[i] = input.accounts[k].q.id;
+                    if !holds(input, sp, &to, extra, i) {
+                        return None;
+                    }
                     let after = j(input, sp, &to, extra);
-                    (k, Move { sid: p.sid, from: p.on, to: to[i], before, after, switch, value: before.total - after.total - switch })
+                    Some((k, Move { sid: p.sid, from: p.on, to: to[i], before, after, switch, value: before.total - after.total - switch }))
                 })
                 .collect();
             let best = cands.iter().map(|c| c.1.value).fold(f64::NEG_INFINITY, f64::max);
