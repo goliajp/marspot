@@ -15,7 +15,15 @@
 #   bin/ci-remote.sh          # check HEAD's tree
 #   MAC=<host> LINUX=lx64 bin/ci-remote.sh
 #   bin/ci-remote.sh --job mac|linux|web   # one job's steps, run on its host
-#                                          # (the Linux job runs web's too)
+#
+# The Linux job here runs the web job's steps after its own, every time:
+# ci.yml runs them as a separate job only when the web client or the
+# remote clients' crates changed, but a local run checks the whole tree
+# it records as passed.  So the Linux host needs what the web job needs:
+# bun, a clang and llvm-ar that build for wasm32, the wasm32 and
+# aarch64-linux-android targets, and the Android NDK (ANDROID_NDK_HOME,
+# or the newest under $ANDROID_HOME/ndk).  The macOS job checks the
+# remote clients' core for iOS (the aarch64-apple-ios target).
 
 set -euo pipefail
 
@@ -30,6 +38,7 @@ job_mac() {
   # the runner's cores, shared with the heavy jobs holding its lock now
   MARSPOT_TEST_JOBS="$(bin/_runner-jobs.sh)" bin/test.sh --no-fail-fast
   cargo clippy --workspace --all-targets -- -D warnings
+  cargo clippy -p marspot-remote-client -p marspot-remote-proto --target aarch64-apple-ios -- -D warnings
   bin/lint-deps.sh
   cargo build --release --bins
   # global: the EXIT trap runs after this function's locals are gone
@@ -40,7 +49,8 @@ job_mac() {
 }
 
 # The web client: type check, unit tests, the core checked and built
-# for wasm32, and the page's size budget (apps/web/bin/build.sh).
+# for wasm32, and the page's size budget (apps/web/bin/build.sh); and the
+# core checked for Android.
 job_web() {
   set -e
   (cd apps/web && bun install --frozen-lockfile && bunx tsc -p tsconfig.json --noEmit && bun test)
@@ -48,6 +58,13 @@ job_web() {
   CC_wasm32_unknown_unknown="${CC_wasm32_unknown_unknown:-clang}" \
     cargo clippy -p marspot-remote-client -p marspot-remote-proto --target wasm32-unknown-unknown -- -D warnings
   apps/web/bin/build.sh
+  # and, for Android, the NDK's
+  local ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+  [[ -n $ndk ]] || ndk="$(ls -d "${ANDROID_HOME:-/opt/android-sdk}"/ndk/* 2>/dev/null | sort -V | tail -1)"
+  [[ -d $ndk ]] || { echo "no Android NDK (set ANDROID_NDK_HOME)" >&2; return 1; }
+  local tc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin"
+  CC_aarch64_linux_android="$tc/aarch64-linux-android24-clang" AR_aarch64_linux_android="$tc/llvm-ar" \
+    cargo clippy -p marspot-remote-client -p marspot-remote-proto --target aarch64-linux-android -- -D warnings
 }
 
 job_linux() {

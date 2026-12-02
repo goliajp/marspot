@@ -126,6 +126,13 @@ jobs:
       - name: Clippy
         run: cargo clippy ${{ matrix.scope }} --all-targets -- -D warnings
 
+      - name: The remote clients' core builds for iOS
+        # Android is checked in the web job, which has the NDK
+        if: matrix.full
+        run: |
+          rustup target add aarch64-apple-ios
+          cargo clippy -p marspot-remote-client -p marspot-remote-proto --target aarch64-apple-ios -- -D warnings
+
       # Built from source once and kept, because the alternative is a
       # third-party action fetching binaries into a signing job.
       - name: Cache dependency-policy tools
@@ -172,25 +179,40 @@ jobs:
   web:
     # The web client and the remote clients' core: the page type-checks,
     # its unit tests pass, the core builds for the browser and the page
-    # stays inside its download budget.  The macOS leg already builds
-    # and tests these crates natively with the rest of the workspace;
-    # this leg is their browser side, a few minutes on Linux.
+    # stays inside its download budget, and the core also builds for
+    # Android (iOS is checked on the macOS leg).  The macOS leg already
+    # builds and tests these crates natively with the rest of the
+    # workspace; this leg is their browser and phone side, a few minutes
+    # on Linux, and runs only when something it checks changed.
     runs-on: ubuntu-26.04
     name: Web client (wasm)
     steps:
       - uses: actions/checkout@v7
+        with:
+          # the changed files are read against the push's or the pull
+          # request's base
+          fetch-depth: 0
+
+      - name: Changed paths
+        id: paths
+        run: |
+          bin/_ci-paths.sh "${{ github.event.pull_request.base.sha || github.event.before }}" \
+            '^(apps/web/|crates/marspot-remote|crates/marspot-json/|Cargo\.(toml|lock)$|\.github/workflows/ci\.yml$|bin/(ci-remote|_ci-paths)\.sh$)' \
+            | tee -a "$GITHUB_OUTPUT"
 
       - name: Toolchain
+        if: steps.paths.outputs.run == 'true'
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
-          rustup target add wasm32-unknown-unknown
+          rustup target add wasm32-unknown-unknown aarch64-linux-android
           rustup component add clippy
           # bun builds the page; pinned, from its own installer
           curl -fsSL https://bun.sh/install | bash -s bun-v1.4.5
           echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
 
       - name: A clang for wasm32
+        if: steps.paths.outputs.run == 'true'
         # ring's C parts are built for wasm32 with clang and llvm-ar;
         # the package mirrors go unreachable for minutes at a time
         run: |
@@ -201,6 +223,7 @@ jobs:
           exit 1
 
       - name: Cache cargo
+        if: steps.paths.outputs.run == 'true'
         uses: actions/cache@v6
         with:
           path: |
@@ -211,4 +234,5 @@ jobs:
           restore-keys: web-cargo-
 
       - name: Check, test and build
+        if: steps.paths.outputs.run == 'true'
         run: bin/ci-remote.sh --job web
