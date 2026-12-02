@@ -7,14 +7,14 @@ use super::machine::Phase;
 use super::machine_tests::{A, R, T, accepted, delivers};
 use super::step::Input;
 
-fn body(out: &super::step::Out, id: &str) -> String {
+pub(super) fn body(out: &super::step::Out, id: &str) -> String {
     let (_, line) = out.bodies.iter().find(|(i, _)| i == id).expect("a body");
     let Ok(crate::frame::Inbound::User(f)) = crate::frame::parse_line(line.trim_end()) else { panic!("a frame") };
     crate::envelope::parse(&f.content).unwrap().body
 }
 
 /// Two questions from one asker, both handed to R.
-fn two_asked() -> T {
+pub(super) fn two_asked() -> T {
     let mut t = T::new();
     t.send("q-earlier1", A, R, None);
     t.send("q-later222", A, R, None);

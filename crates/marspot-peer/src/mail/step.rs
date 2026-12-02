@@ -195,7 +195,7 @@ impl Mail {
         }
         let c = self.classify(&s);
         let len = s.body.len() as u64;
-        let ev = Ev::Accepted { kind: c.kind, from: s.from, to: s.to, in_reply_to: c.in_reply_to, expect_reply: c.expect_reply, len };
+        let ev = Ev::Accepted { kind: c.kind, from: s.from, to: s.to, in_reply_to: c.in_reply_to, expect_reply: c.expect_reply, len, relay: false };
         cx.out.bodies.push((s.id.clone(), s.body));
         self.emit(cx, &s.id, ev);
         for q in c.answers {
@@ -241,7 +241,7 @@ impl Mail {
             if !self.open.get(id).is_some_and(|m| m.to == pane && m.phase <= Phase::Handed) {
                 continue;
             }
-            self.emit(cx, id, Ev::Started { turn: turn.to_string(), opened: opened.contains(id) });
+            self.emit(cx, id, Ev::Started { turn: turn.to_string(), opened: Some(opened.contains(id)) });
             for q in self.answered_by(id) {
                 if self.open.get(&q).is_some_and(|q| q.phase >= Phase::Answered) {
                     self.emit(cx, &q, Ev::Read);

@@ -4,12 +4,13 @@
 //! its state; the hooks and the MCP server turn the answer into the
 //! lines the asking agent reads after a send and in its session list.
 
+use std::collections::HashMap;
 use std::path::Path;
 
 use crate::json::{Value, obj};
 
 use super::event::{Ev, Event, Kind, Ms, clock_of, short};
-use super::machine::{Mail, Msg, Phase, label};
+use super::machine::{Mail, Msg, Phase};
 
 /// Outcomes kept for `asked`: what one listing needs, not a history.
 pub const MAX_ENDED: usize = 256;
@@ -68,15 +69,33 @@ impl Mail {
         let m = self.open.get(id)?;
         let (to, from) = (label(&self.names, &m.to), label(&self.names, &m.from));
         let busy = self.panes.get(&m.to).and_then(|p| p.busy_since).map(|t| format!(", {to} has been busy since {} UTC and it waits for that turn to end", clock_of(t)));
+        let owes = match (&m.in_reply_to, m.kind == Kind::Question && !m.expect_reply) {
+            (Some(r), true) => format!("; it owes no answer: it is the first message you sent {to} in the turn that read {to}'s message {}, so it is taken as your reply to it. If it asks something, send it again: the next message owes an answer", short(r)),
+            (None, true) => "; no answer was asked for".to_string(),
+            _ => String::new(),
+        };
         Some(match m.phase {
-            Phase::Accepted if m.failures > 0 => format!("queued: no session in {to} could take it yet ({} tries); it is handed over as soon as one can", m.failures),
-            Phase::Accepted => format!("queued: waiting for a session in {to} to take it"),
-            Phase::Handed => format!("queued, handed to {to} at {} UTC{}", clock_of(m.handed_at.unwrap_or(m.accepted_at)), busy.unwrap_or_default()),
+            Phase::Accepted if m.failures > 0 => format!("queued: no session in {to} could take it yet ({} tries); it is handed over as soon as one can{owes}", m.failures),
+            Phase::Accepted => format!("queued: waiting for a session in {to} to take it{owes}"),
+            Phase::Handed => format!("queued, handed to {to} at {} UTC{}{owes}", clock_of(m.handed_at.unwrap_or(m.accepted_at)), busy.unwrap_or_default()),
             Phase::Started => format!("{to} has been working on it since {} UTC", clock_of(m.started_at.unwrap_or(m.accepted_at))),
             Phase::Answered => format!("answered; the answer is on its way to {from}"),
             Phase::HandedBack => format!("answered, delivered to {from}"),
             Phase::Read | Phase::Lapsed | Phase::Failed => return None,
         })
+    }
+}
+
+/// How text names the pane at `addr`: by what it was last called, else
+/// by the code in its address.
+pub fn label(names: &HashMap<String, String>, addr: &str) -> String {
+    if let Some(n) = names.get(addr) {
+        return n.clone();
+    }
+    let code = addr.strip_suffix(".sock").and_then(|a| a.rsplit_once('-')).map(|(_, c)| c).filter(|c| !c.is_empty() && c.bytes().all(|b| b.is_ascii_digit()));
+    match code {
+        Some(c) => format!("pane #{c}"),
+        None => addr.to_string(),
     }
 }
 
@@ -98,7 +117,17 @@ pub fn request(address: &str, sending: Option<&str>) -> String {
 
 /// Where message `id` stands, from an answer of [`ask`].
 pub fn status_of(answer: &Value, id: &str) -> Option<String> {
-    ["open", "ended"].iter().flat_map(|k| answer.get(k).map_or(&[][..], Value::arr)).find(|r| r.str_at("id") == Some(id)).and_then(|r| r.str_at("status")).map(str::to_string)
+    row_of(answer, id).and_then(|r| r.str_at("status")).map(str::to_string)
+}
+
+/// Whether message `id` owes its sender an answer, from an answer of
+/// [`ask`]; true when the answer does not say.
+pub fn owes_of(answer: &Value, id: &str) -> bool {
+    row_of(answer, id).and_then(|r| r.get("owes")).and_then(Value::bool) != Some(false)
+}
+
+fn row_of<'a>(answer: &'a Value, id: &str) -> Option<&'a Value> {
+    ["open", "ended"].iter().flat_map(|k| answer.get(k).map_or(&[][..], Value::arr)).find(|r| r.str_at("id") == Some(id))
 }
 
 /// The newest message to the pane at `address` in an answer of
@@ -116,10 +145,13 @@ pub fn newest_to(answer: &Value, address: &str, since: Ms) -> Option<(String, St
 }
 
 /// What a sender is told right after a send: the message's id, where it
-/// stands, and that the answer finds this pane whatever session runs in
-/// it then.  `me`: this pane's full name.
-pub fn sent_text(id: &str, status: Option<&str>, me: &str) -> String {
+/// stands, and, when it `owes` an answer, that the answer finds this
+/// pane whatever session runs in it then.  `me`: this pane's full name.
+pub fn sent_text(id: &str, status: Option<&str>, owes: bool, me: &str) -> String {
     let status = status.unwrap_or("sent, not yet in the record");
+    if !owes {
+        return format!("marspot message {}: {status}. Nothing comes back for it unless the recipient writes.", short(id));
+    }
     format!("marspot message {}: {status}. Its answer comes back to this pane ({me}), also if this session restarts; nothing to poll.", short(id))
 }
 

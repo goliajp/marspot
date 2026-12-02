@@ -36,6 +36,7 @@ pub mod pane_box;
 pub mod post;
 pub mod relays;
 mod reply;
+pub use reply::Replying;
 pub mod report;
 pub mod rewrite;
 pub mod run;
@@ -51,6 +52,10 @@ pub(crate) mod watch;
 #[cfg(test)]
 mod log_tests;
 #[cfg(test)]
+mod log_reply_tests;
+#[cfg(test)]
 mod machine_tests;
+#[cfg(test)]
+mod reply_limits_tests;
 #[cfg(test)]
 mod reply_tests;

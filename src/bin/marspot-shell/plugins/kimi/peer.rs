@@ -38,11 +38,9 @@ pub(crate) struct Peers {
     pub unbound: Vec<(u64, pidtree::ProcId)>,
 }
 
-/// What is typed into an idle kimi pane that has mail waiting.  It
-/// shows in the conversation as the user's own line, so it says what
-/// is happening; the messages themselves are put in front of it by the
-/// hook the line sets off.
-pub(super) const WAKE_LINE: &str = "Read the messages that just arrived from other agent sessions.";
+/// What is typed into an idle kimi pane that has mail waiting; the hook
+/// it sets off knows the line, to tell that the mail started the turn.
+pub(super) const WAKE_LINE: &str = marspot_peer::kimi_hook::WAKE_LINE;
 
 static PEERS: Published<Peers> = Published::new();
 

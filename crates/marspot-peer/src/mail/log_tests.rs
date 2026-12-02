@@ -10,13 +10,13 @@ use super::machine::{HOUR, Mail};
 use super::step::{Input, Submit};
 use super::store::{RETENTION, Retention};
 
-const T0: Ms = 1_700_000_000_000;
+pub(super) const T0: Ms = 1_700_000_000_000;
 const DAY: Ms = 24 * HOUR;
 
-struct Dir(PathBuf);
+pub(super) struct Dir(pub PathBuf);
 
 impl Dir {
-    fn new() -> Dir {
+    pub(super) fn new() -> Dir {
         let d = std::env::temp_dir().join(format!("mail-log-{}", crate::rand::hex(8)));
         fs::create_dir_all(&d).unwrap();
         Dir(d)
@@ -30,14 +30,17 @@ impl Drop for Dir {
 }
 
 fn all_kinds() -> Vec<Event> {
-    let accepted = Ev::Accepted { kind: Kind::Question, from: "a#1".into(), to: "b#2".into(), in_reply_to: Some("p".into()), expect_reply: false, len: 9 };
+    let accepted = |relay| Ev::Accepted { kind: Kind::Question, from: "a#1".into(), to: "b#2".into(), in_reply_to: Some("p".into()), expect_reply: false, len: 9, relay };
     [
-        accepted,
+        accepted(false),
+        accepted(true),
         Ev::Attempt,
         Ev::Handed { session: "s".into() },
         Ev::AttemptFailed { reason: "r".into() },
         Ev::Rehand { reason: "r".into() },
-        Ev::Started { turn: "t".into(), opened: true },
+        Ev::Started { turn: "t".into(), opened: Some(true) },
+        Ev::Started { turn: "t".into(), opened: Some(false) },
+        Ev::Started { turn: "t".into(), opened: None },
         Ev::TurnEnded { turn: "t".into() },
         Ev::Answered { answer: "x".into(), how: How::Relay, tell: false },
         Ev::HandedBack,
@@ -69,6 +72,16 @@ fn a_reader_skips_unknown_events_and_fields_and_other_versions() {
     assert_eq!(Event::parse(r#"{"v":1,"at":5,"id":"m","ev":"read""#), None);
 }
 
+/// Lines from before a field was written: a start that cannot say
+/// whether it opened its turn, and an accepted message that is no relay.
+#[test]
+fn older_lines_read_their_missing_fields_as_unknown_and_no_relay() {
+    let started = Event::parse(r#"{"v":1,"at":5,"id":"m","ev":"started","turn":"t"}"#).unwrap();
+    assert_eq!(started.ev, Ev::Started { turn: "t".into(), opened: None });
+    let accepted = Event::parse(r#"{"v":1,"at":5,"id":"m","ev":"accepted","kind":"answer","from":"a#1","to":"b#2","expect_reply":false,"len":1}"#).unwrap();
+    assert!(matches!(accepted.ev, Ev::Accepted { relay: false, .. }));
+}
+
 /// An idle notice's outcome is a fact of its own, on no open message:
 /// this build's replay keeps no state for it, and a build from before
 /// it skips the line as an event it does not know.
@@ -91,11 +104,11 @@ fn days_are_utc() {
     assert_eq!(day_of(951_782_400_000), "20000229");
 }
 
-fn submit(id: &str, from: &str, to: &str, body: &str) -> Input {
+pub(super) fn submit(id: &str, from: &str, to: &str, body: &str) -> Input {
     Input::Submit(Submit { id: id.into(), from: from.into(), to: to.into(), body: body.into(), in_reply_to: None, expect_reply: true, name: None, refuse: None })
 }
 
-fn take(b: &mut Book, input: Input, now: Ms, n: &mut u32) {
+pub(super) fn take(b: &mut Book, input: Input, now: Ms, n: &mut u32) {
     let mut new_id = || {
         *n += 1;
         format!("gen-{n}")
@@ -117,7 +130,7 @@ fn traffic(b: &mut Book) {
     }
 }
 
-fn reopen(dir: &Dir) -> Mail {
+pub(super) fn reopen(dir: &Dir) -> Mail {
     Book::open(&dir.0, RETENTION).unwrap().mail
 }
 

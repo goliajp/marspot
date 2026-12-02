@@ -219,7 +219,7 @@ fn a_hook_reported_turn_end_ends_a_start_by_hand() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut turns = Turns::load(&dir);
     let report = |turns: &mut Turns, session: &str, end: bool, ids: &[&str], at_s: i64| {
-        let r = Report { pane: format!("uds:/{session}.sock"), session: session.into(), end, ids: ids.iter().map(|i| i.to_string()).collect(), transcript: None, text: None, who: None };
+        let r = Report { pane: format!("uds:/{session}.sock"), session: session.into(), end, ids: ids.iter().map(|i| i.to_string()).collect(), opened: Vec::new(), transcript: None, text: None, who: None };
         turns.report(r, at_s * 1000);
     };
     let started = unix_now() - 100;

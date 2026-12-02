@@ -74,3 +74,24 @@ fn one_message_answers_both_and_the_thanks_for_it_owes_nothing() {
     assert!(quiet(&a.rx), "nothing is relayed for a thanks");
     assert!(record(&f, "ack-1", "answered").is_none());
 }
+
+/// A reporter without a transcript (Kimi) says which messages started
+/// the turn: the relay for a turn its wake line started is no "turn
+/// text", and the record marks the relay as marspot's.
+#[test]
+fn a_turn_the_reporter_saw_started_by_the_messages_relays_unlabelled() {
+    let mut f = Fixture::new(10_000);
+    let (a, _b) = two_asked(&mut f);
+    let pane = addr(&f, 22);
+    let seen = format!(r#"{{"op":"turn","pane":"uds:{}","session":"kb","event":"seen","ids":["q-early","q-later"],"opened":["q-early","q-later"],"name":"pane","mode":"bypass"}}"#, pane.display());
+    assert_eq!(f.ask(&seen).get("ok").and_then(Value::bool), Some(true));
+    turn(&f, &pane, "kb", "end", None, Some("both handled"));
+    let relay = next(&a.rx);
+    let p = body(&relay);
+    assert!(p.body.starts_with("(Relayed by marspot:") && p.body.contains("q-early, q-later"), "{}", p.body);
+    let id = relay.str_at("msg_id").unwrap().to_string();
+    let accepted = record(&f, &id, "accepted").expect("in the record");
+    assert_eq!(accepted.get("relay").and_then(Value::bool), Some(true), "{accepted:?}");
+    let started = record(&f, "q-early", "started").expect("started");
+    assert_eq!(started.get("opened").and_then(Value::bool), Some(true));
+}

@@ -12,7 +12,7 @@
 //! {"op":"submit","from":…,"to":…,"body":…[,"id":…][,"in_reply_to":…][,"expect_reply":false]}
 //! {"op":"report","input":"hand_ok",…}   an observation (see `input`)
 //! {"op":"stop"[,"keep":true]}     with `keep`, the relays outlive it
-//! {"op":"turn","pane":…,"session":…,"event":"seen"|"end"[,"ids":[…]][,"transcript":…][,"text":…][,"name":…,"mode":…,"tell":…]
+//! {"op":"turn","pane":…,"session":…,"event":"seen"|"end"[,"ids":[…]][,"opened":[…]][,"transcript":…][,"text":…][,"name":…,"mode":…,"tell":…]
 //!   [,"sending":…,"sending_at":ms]}
 //!                                 a hook's word on its session's turn (`turns`);
 //!                                 `sending`: the tool call about to send a message
@@ -156,7 +156,7 @@ fn turn(v: &Value) -> Result<super::turns::Report, String> {
         Some(_) => return Err("`transcript` is not a transcript".into()),
         None => None,
     };
-    Ok(super::turns::Report { pane: name(v, "pane")?, session: name(v, "session")?, end, ids: ids(v)?, transcript, text: text(v)?, who: who(v)? })
+    Ok(super::turns::Report { pane: name(v, "pane")?, session: name(v, "session")?, end, ids: ids(v)?, opened: ids_at(v, "opened")?, transcript, text: text(v)?, who: who(v)? })
 }
 
 /// The send a `turn` report announces: its tool call and the time.

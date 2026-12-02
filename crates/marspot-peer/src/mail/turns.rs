@@ -60,8 +60,10 @@ pub struct Report {
     pub pane: String,
     pub session: String,
     pub end: bool,
-    /// Ids the hook itself saw the turn take up.
+    /// Ids the hook itself saw the turn take up, and those of them it
+    /// saw start the turn.
     pub ids: Vec<String>,
+    pub opened: Vec<String>,
     /// A Claude transcript to read the ids from.
     pub transcript: Option<PathBuf>,
     pub text: Option<String>,
@@ -123,7 +125,7 @@ impl Turns {
             *p = Pane { session: r.session.clone(), ..Pane::default() };
         }
         let mut ids = r.ids;
-        let mut opened = Vec::new();
+        let mut opened = r.opened;
         if let Some(t) = r.transcript {
             if p.transcript.as_ref() != Some(&t) {
                 p.transcript = Some(t);
@@ -136,7 +138,7 @@ impl Turns {
                         ids.push(i);
                     }
                 }
-                opened = read.opened;
+                opened.extend(read.opened);
                 p.offset = read.end;
             }
         }
@@ -256,7 +258,7 @@ mod tests {
         let t = d.join("s.jsonl");
         std::fs::write(&t, format!("{}\n{{\"type\":\"assistant\"}}\n", peer_line("q-1"))).unwrap();
         let mut turns = Turns::load(&d);
-        let r = |end: bool, text: Option<&str>| Report { pane: "uds:/p.sock".into(), session: "s".into(), end, ids: vec![], transcript: Some(t.clone()), text: text.map(Into::into), who: None };
+        let r = |end: bool, text: Option<&str>| Report { pane: "uds:/p.sock".into(), session: "s".into(), end, ids: vec![], opened: vec![], transcript: Some(t.clone()), text: text.map(Into::into), who: None };
         assert_eq!(turns.report(r(false, None), 1), vec![Input::TurnStarted { pane: "uds:/p.sock".into(), turn: "s:0".into(), ids: vec!["q-1".into()], opened: vec![] }]);
         std::fs::write(&t, format!("{}\n{{\"type\":\"assistant\"}}\n{}\n{{\"half", peer_line("q-1"), peer_line("q-2"))).unwrap();
         let out = turns.report(r(true, Some("done")), 2);
@@ -279,9 +281,20 @@ mod tests {
         let g = peer_ids(&t, 0).unwrap();
         assert_eq!((g.ids, g.opened), (vec!["q-open".to_string(), "q-mid".to_string()], vec!["q-open".to_string()]));
         let mut turns = Turns::load(&d);
-        let r = Report { pane: "p".into(), session: "s".into(), end: false, ids: vec![], transcript: Some(t.clone()), text: None, who: None };
+        let r = Report { pane: "p".into(), session: "s".into(), end: false, ids: vec![], opened: vec![], transcript: Some(t.clone()), text: None, who: None };
         let out = turns.report(r, 1);
         assert_eq!(out, vec![Input::TurnStarted { pane: "p".into(), turn: "s:0".into(), ids: vec!["q-open".into(), "q-mid".into()], opened: vec!["q-open".into()] }]);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A hook that sees the message start the turn itself (Kimi's wake
+    /// line) says so; the record keeps it.
+    #[test]
+    fn a_hook_says_which_messages_started_the_turn() {
+        let d = dir();
+        let mut turns = Turns::load(&d);
+        let r = Report { pane: "p".into(), session: "k".into(), end: false, ids: vec!["m-1".into()], opened: vec!["m-1".into()], transcript: None, text: None, who: None };
+        assert_eq!(turns.report(r, 1), vec![Input::TurnStarted { pane: "p".into(), turn: "k:0".into(), ids: vec!["m-1".into()], opened: vec!["m-1".into()] }]);
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -289,7 +302,7 @@ mod tests {
     fn a_new_session_in_the_pane_counts_its_turns_afresh() {
         let d = dir();
         let mut turns = Turns::load(&d);
-        let r = |session: &str, end: bool| Report { pane: "p".into(), session: session.into(), end, ids: vec!["m".into()], transcript: None, text: None, who: None };
+        let r = |session: &str, end: bool| Report { pane: "p".into(), session: session.into(), end, ids: vec!["m".into()], opened: vec![], transcript: None, text: None, who: None };
         turns.report(r("a", true), 1);
         let out = turns.report(r("b", false), 2);
         assert_eq!(out, vec![Input::TurnStarted { pane: "p".into(), turn: "b:0".into(), ids: vec!["m".into()], opened: vec![] }]);
@@ -302,7 +315,7 @@ mod tests {
     fn a_turn_that_took_no_message_ends_as_the_persons_own() {
         let d = dir();
         let mut turns = Turns::load(&d);
-        let r = |end: bool, ids: &[&str]| Report { pane: "p".into(), session: "g".into(), end, ids: ids.iter().map(|i| i.to_string()).collect(), transcript: None, text: None, who: None };
+        let r = |end: bool, ids: &[&str]| Report { pane: "p".into(), session: "g".into(), end, ids: ids.iter().map(|i| i.to_string()).collect(), opened: vec![], transcript: None, text: None, who: None };
         turns.report(r(false, &["m-1"]), 10);
         turns.report(r(true, &[]), 20);
         assert_eq!(ends(&d)["g"], Ends { ended_at: Some(20), own_ended_at: None }, "the turn took up m-1");

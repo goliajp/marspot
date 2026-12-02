@@ -37,9 +37,9 @@ pub struct Who {
 
 /// The frame of an answer relayed for the turn of `pane` that took up
 /// questions `qs`, all from one asker: `text` is that turn's last text,
-/// or None when it gave none.  `opened`: one of them started the turn;
-/// otherwise the turn was working on something else and its text is
-/// said to be no answer.
+/// or None when it gave none.  `opened`: one of them started the turn,
+/// or the record cannot say; otherwise the turn was working on
+/// something else and its text is said to be no answer.
 pub fn relay(pane: &str, who: Option<&Who>, qs: &[String], id: &str, how: How, text: &str, opened: bool) -> String {
     let name = who.map_or(pane, |w| w.name.as_str());
     let q = qs.first().map_or("", String::as_str);

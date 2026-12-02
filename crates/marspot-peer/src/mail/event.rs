@@ -78,7 +78,10 @@ impl How {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ev {
-    Accepted { kind: Kind, from: String, to: String, in_reply_to: Option<String>, expect_reply: bool, len: u64 },
+    /// `relay`: a turn's text marspot relays for the pane it names as
+    /// sender, not something that pane wrote; a record from before the
+    /// field reads as false.
+    Accepted { kind: Kind, from: String, to: String, in_reply_to: Option<String>, expect_reply: bool, len: u64, relay: bool },
     /// A hand-over to the recipient's session is about to be made.
     Attempt,
     Handed { session: String },
@@ -87,8 +90,9 @@ pub enum Ev {
     /// the pane's next one.
     Rehand { reason: String },
     /// `opened`: the message was what started the turn, not taken in
-    /// while the turn was already working on something else.
-    Started { turn: String, opened: bool },
+    /// while the turn was already working on something else; None in a
+    /// record from before reporters said so.
+    Started { turn: String, opened: Option<bool> },
     TurnEnded { turn: String },
     /// `tell`: the recipient's session is told once the relayed answer
     /// reached the asker (its reporter asked for that).
@@ -141,7 +145,7 @@ impl Event {
     pub fn to_line(&self) -> String {
         let mut v = obj([("v", VERSION.into()), ("at", self.at.into()), ("id", self.id.as_str().into()), ("ev", self.name().into())]);
         match &self.ev {
-            Ev::Accepted { kind, from, to, in_reply_to, expect_reply, len } => {
+            Ev::Accepted { kind, from, to, in_reply_to, expect_reply, len, relay } => {
                 v.set("kind", kind.name().into());
                 v.set("from", from.as_str().into());
                 v.set("to", to.as_str().into());
@@ -150,13 +154,16 @@ impl Event {
                 }
                 v.set("expect_reply", (*expect_reply).into());
                 v.set("len", (*len as i64).into());
+                if *relay {
+                    v.set("relay", true.into());
+                }
             }
             Ev::Handed { session } => v.set("session", session.as_str().into()),
             Ev::AttemptFailed { reason } | Ev::Rehand { reason } | Ev::Failed { reason } => v.set("reason", reason.as_str().into()),
             Ev::Started { turn, opened } => {
                 v.set("turn", turn.as_str().into());
-                if *opened {
-                    v.set("opened", true.into());
+                if let Some(o) = opened {
+                    v.set("opened", (*o).into());
                 }
             }
             Ev::TurnEnded { turn } => v.set("turn", turn.as_str().into()),
@@ -197,12 +204,13 @@ impl Event {
                 in_reply_to: s("in_reply_to"),
                 expect_reply: v.get("expect_reply").and_then(Value::bool).unwrap_or(true),
                 len: v.get("len").and_then(Value::i64).unwrap_or(0).max(0) as u64,
+                relay: v.get("relay").and_then(Value::bool) == Some(true),
             },
             "attempt" => Ev::Attempt,
             "handed" => Ev::Handed { session: s("session")? },
             "attempt_failed" => Ev::AttemptFailed { reason: s("reason")? },
             "rehand" => Ev::Rehand { reason: s("reason")? },
-            "started" => Ev::Started { turn: s("turn")?, opened: v.get("opened").and_then(Value::bool) == Some(true) },
+            "started" => Ev::Started { turn: s("turn")?, opened: v.get("opened").and_then(Value::bool) },
             "turn_ended" => Ev::TurnEnded { turn: s("turn")? },
             "answered" => Ev::Answered { answer: s("answer")?, how: How::parse(v.str_at("how")?)?, tell: v.get("tell").and_then(Value::bool) == Some(true) },
             "handed_back" => Ev::HandedBack,

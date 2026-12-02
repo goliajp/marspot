@@ -27,7 +27,8 @@ fn ask(pid: i32, sending: Option<&str>, deadline: Option<Instant>) -> Option<(Pa
 /// where it stands, and where its answer comes back.
 pub fn after_send_id(pid: i32, msg_id: &str) -> Option<String> {
     let (pane, answer) = ask(pid, None, None)?;
-    Some(asked::sent_text(msg_id, asked::status_of(&answer, msg_id).as_deref(), &pane.target().full_name()))
+    let owes = asked::owes_of(&answer, msg_id);
+    Some(asked::sent_text(msg_id, asked::status_of(&answer, msg_id).as_deref(), owes, &pane.target().full_name()))
 }
 
 /// For a send just made by session `pid` to `to` (an address or a pane
@@ -41,7 +42,8 @@ pub fn after_send_to(pid: i32, to: &str, live: &[Pane], sending: &str, deadline:
     let (pane, answer) = ask(pid, Some(sending), Some(deadline))?;
     let since = answer.get("sending_at").and_then(Value::i64)?;
     let (id, status) = asked::newest_to(&answer, &address, since)?;
-    Some(asked::sent_text(&id, Some(&status), &pane.target().full_name()))
+    let owes = asked::owes_of(&answer, &id);
+    Some(asked::sent_text(&id, Some(&status), owes, &pane.target().full_name()))
 }
 
 /// The pane address `to` names: an address, a pane's session inbox, or

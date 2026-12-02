@@ -40,8 +40,9 @@ pub fn answer(input: &str) -> Option<String> {
     let session = v.str_at("session_id").filter(|s| spool::is_session_name(s))?;
     let entries = peers::live_entries();
     let me = entries.iter().find(|e| e.ours && e.agent == Some(Agent::Gemini) && e.session_id.as_deref() == Some(session))?;
+    // a message never starts a Gemini turn: it rides along a prompt or a tool result
     let report = |end: bool, ids: Vec<String>, text: Option<&str>| {
-        let t = crate::hook_report::Turn { pid: me.pid, session, end, ids, transcript: None, text, mode: me.class };
+        let t = crate::hook_report::Turn { pid: me.pid, session, end, ids, opened: Vec::new(), transcript: None, text, mode: me.class };
         crate::hook_report::turn(&t);
     };
     if event == "AfterAgent" {
