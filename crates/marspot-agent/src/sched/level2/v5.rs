@@ -40,7 +40,7 @@
 use super::exec::NOTICE_S;
 use super::objective::{LOW, Q, REFUSAL_STALL_S};
 use super::v5_run;
-pub use super::v5_run::{Bands, Spread};
+pub use super::v5_run::{Bands, FIVE_FULL, FIVE_H, Five, Fives, Spread, switch, waits};
 use super::value::switch_measured;
 use super::{Input, MIN_GAIN, Pane, TIE};
 use crate::quota::{Class, EPS};
@@ -92,7 +92,7 @@ pub fn each(input: &Input, sp: &Spread, on: &[u8], extra: &[Pane]) -> Vec<Scenar
         .map(|(b, w)| {
             let m = sp.at(b);
             let panes: Vec<(u8, [f64; 2])> = all.iter().enumerate().map(|(i, p)| (on.get(i).copied().unwrap_or(p.on), v5_run::rates(p, m))).collect();
-            let o = v5_run::run(input.accounts, input.window_full, &panes, [input.young[0] * m[0], input.young[1] * m[1]], sp.resets);
+            let o = v5_run::run(input.accounts, input.window_full, &panes, [input.young[0] * m[0], input.young[1] * m[1]], sp.resets, &sp.fives);
             let exit = o.refused.iter().map(|(i, at)| exit(all[*i], *at)).sum::<f64>();
             Scenario { bands: b, w, demand: o.demand, served: o.served, refused: o.refused.len(), exit }
         })
@@ -104,7 +104,7 @@ pub fn each(input: &Input, sp: &Spread, on: &[u8], extra: &[Pane]) -> Vec<Scenar
 pub fn holds(input: &Input, sp: &Spread, on: &[u8], extra: &[Pane], i: usize) -> bool {
     let m = sp.at(Bands { fable: 0, plain: 0 });
     let panes: Vec<(u8, [f64; 2])> = input.panes.iter().chain(extra).enumerate().map(|(k, p)| (on.get(k).copied().unwrap_or(p.on), v5_run::rates(p, m))).collect();
-    let o = v5_run::run(input.accounts, input.window_full, &panes, [input.young[0] * m[0], input.young[1] * m[1]], sp.resets);
+    let o = v5_run::run(input.accounts, input.window_full, &panes, [input.young[0] * m[0], input.young[1] * m[1]], sp.resets, &sp.fives);
     !o.refused.iter().any(|(k, _)| *k == i)
 }
 

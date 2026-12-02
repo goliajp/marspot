@@ -7,7 +7,7 @@ use super::*;
 use crate::quota::RHO0;
 
 /// The stand-in panes' own bands (`tests::pane`), as the fleet's.
-const SP: Spread = Spread { lo: [0.3, 0.6], hi: [1.5, 1.5], resets: [0.0; 2] };
+const SP: Spread = Spread { lo: [0.3, 0.6], hi: [1.5, 1.5], resets: [0.0; 2], fives: Fives::NONE };
 
 fn plain_newcomer(rate: f64) -> Pane {
     pane(900, 0, false, 0.0, rate)
@@ -173,7 +173,7 @@ fn sched_v5_scenarios_read_the_fleets_day_band_not_a_panes() {
     let fleet: Vec<Pane> = (1..=6).map(|sid| pane(sid, 1, true, 2.0 * RHO0, 0.0)).collect();
     let f = input(&a, &fleet);
     assert!(j(&f, &loose, &layout(&f), &[]).unserved > j(&f, &tight, &layout(&f), &[]).unserved);
-    assert_eq!(Spread::of(None), Spread { lo: [0.3, 0.6], hi: [2.5, 1.5], resets: [0.0; 2] });
+    assert_eq!(Spread::of(None), Spread { lo: [0.3, 0.6], hi: [2.5, 1.5], resets: [0.0; 2], fives: Fives::NONE });
     // a reset expected inside the day is room the short scenarios use
     let with = loose.with_resets([1.0, 0.0]);
     assert!(j(&f, &with, &layout(&f), &[]).unserved < j(&f, &loose, &layout(&f), &[]).unserved);

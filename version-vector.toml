@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1280"  # v5 prices the week past its day: Fable room other work strands, room that lapses
+shell   = "0.7.1281"  # v5 plans each account's five-hour window as a third limit
 core    = "0.12.925"  # an L3 that never answered says whether it had exited
 session = "0.11.539"  # a new session directory syncs its name into sessions/ before the id is used

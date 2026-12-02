@@ -15,11 +15,15 @@
 //! other work going straight to the week epoch.  What a scenario serves
 //! is what the pinned panes drew plus that flow.
 
-use super::flow::Flow;
 use super::{Account, Pane};
 use crate::quota::EPS;
 use crate::sched::forecast::{Forecast, band};
 use crate::sched::level1::H2;
+
+#[path = "v5_5h.rs"]
+mod five;
+use five::{Gate, free};
+pub use five::{FIVE_FULL, FIVE_H, Five, Fives, switch, waits};
 
 /// The horizon, hours: the pane horizon.  The panes' bands are what a
 /// pane may use over about a day; held for the class horizon's week at
@@ -54,6 +58,8 @@ pub struct Spread {
     pub lo: [f64; 2],
     pub hi: [f64; 2],
     pub resets: [f64; 2],
+    /// The accounts' five-hour windows.
+    pub fives: Fives,
 }
 
 /// Of a week, what a window reset gives back.
@@ -65,12 +71,16 @@ impl Spread {
     pub fn of(f: Option<&Forecast>) -> Spread {
         let d = [band::DEFAULT_RESTRICTED, band::DEFAULT_PLAIN];
         let at = |c: usize| f.map_or(d[c], |f| (f.fleet[c].day_band.lo, f.fleet[c].day_band.hi));
-        Spread { lo: [at(0).0, at(1).0], hi: [at(0).1, at(1).1], resets: [0.0; 2] }
+        Spread { lo: [at(0).0, at(1).0], hi: [at(0).1, at(1).1], resets: [0.0; 2], fives: Fives::NONE }
     }
 
     /// With `per_day` resets a day expected, `[full, window]`.
     pub fn with_resets(self, per_day: [f64; 2]) -> Spread {
         Spread { resets: per_day.map(|r| r * H / 24.0), ..self }
+    }
+
+    pub fn with_fives(self, fives: Fives) -> Spread {
+        Spread { fives, ..self }
     }
 
     /// The multipliers of scenario `b`, `[Fable work, other work]`.
@@ -105,11 +115,13 @@ struct Epoch {
 }
 
 /// An account's room over the horizon; each Fable epoch lies inside one
-/// week epoch (the window refills at the week's renewal too).
+/// week epoch (the window refills at the week's renewal too).  `five`:
+/// its five-hour windows, none where it has none (`five`).
 #[derive(Clone, Debug)]
 struct Room {
     week: Vec<Epoch>,
     fable: Vec<(Epoch, usize)>,
+    five: Vec<Epoch>,
 }
 
 fn cuts(points: &[Option<f64>]) -> Vec<f64> {
@@ -124,10 +136,11 @@ fn epochs(c: &[f64], cap: impl Fn(usize) -> f64) -> Vec<Epoch> {
 }
 
 /// An account closed now holds no room over the whole horizon: the
-/// reading cannot say when it opens again.
-fn room(a: &Account, window_full: f64) -> Room {
+/// reading cannot say when it opens again; one closed by its five-hour
+/// window alone opens at that window's renewal.
+fn room(a: &Account, window_full: f64, five: Option<&Five>) -> Room {
     let q = &a.q;
-    let open = if q.open { 1.0 } else { 0.0 };
+    let open = if q.open || five.is_some_and(|f| f.only) { 1.0 } else { 0.0 };
     let inside = |t: f64| (t > EPS && t < H).then_some(t);
     let tf = if q.tf > 0.0 { q.tf } else { q.t };
     let week = epochs(&cuts(&[Some(0.0), inside(q.t), Some(H)]), |k| open * if k == 0 { q.r } else { 1.0 });
@@ -135,7 +148,7 @@ fn room(a: &Account, window_full: f64) -> Room {
         .into_iter()
         .map(|e| (e, week.iter().position(|w| e.from < w.to - 1e-9).unwrap_or(week.len() - 1)))
         .collect();
-    Room { week, fable }
+    Room { week, fable, five: five.map_or_else(Vec::new, five::epochs) }
 }
 
 /// A pinned pane: its index among the run's panes and its rates.
@@ -146,6 +159,7 @@ type Pinned = (usize, [f64; 2]);
 /// Returns what was drawn.
 fn pin(rm: &mut Room, panes: &[Pinned], freed: &mut [(f64, bool)]) -> f64 {
     let end = rm.week[0].to;
+    let mut gate = Gate::new(std::mem::take(&mut rm.five));
     let mut active: Vec<bool> = vec![true; panes.len()];
     let (mut t, mut k, mut drawn) = (0.0, 0, 0.0);
     let (mut r, mut f) = (rm.week[0].cap, rm.fable[0].0.cap);
@@ -172,11 +186,13 @@ fn pin(rm: &mut Room, panes: &[Pinned], freed: &mut [(f64, bool)]) -> f64 {
             break;
         }
         let fe = rm.fable[k].0.to.min(end);
-        let dt = (fe - t).min(r / (a + b)).min(if a > 0.0 { f / a } else { f64::INFINITY });
+        let (dt, on) = gate.step(t, fe, a + b, (fe - t).min(r / (a + b)).min(if a > 0.0 { f / a } else { f64::INFINITY }));
+        let (a, b) = if on { (a, b) } else { (0.0, 0.0) };
         r -= (a + b) * dt;
         f -= a * dt;
         drawn += (a + b) * dt;
         t += dt;
+        gate.draw((a + b) * dt, t);
         if t >= fe - 1e-12 && fe < end {
             rm.fable[k].0.cap = f.max(0.0);
             k += 1;
@@ -185,68 +201,13 @@ fn pin(rm: &mut Room, panes: &[Pinned], freed: &mut [(f64, bool)]) -> f64 {
     }
     rm.fable[k].0.cap = f.max(0.0);
     rm.week[0].cap = r.max(0.0);
+    rm.five = gate.done();
     for (n, (i, _)) in panes.iter().enumerate() {
         if active[n] {
             freed[*i] = (end, false);
         }
     }
     drawn
-}
-
-/// The most free demand the rooms serve: `pieces` are (from, rates) of
-/// each freed pane, `young` demand free from the start.
-fn free(rooms: &[Room], pieces: &[(f64, [f64; 2])], young: [f64; 2]) -> f64 {
-    let mut pts: Vec<Option<f64>> = vec![Some(0.0), Some(H)];
-    for rm in rooms {
-        pts.extend(rm.fable.iter().map(|(e, _)| Some(e.from)));
-    }
-    pts.extend(pieces.iter().map(|(at, _)| (*at < H).then_some(*at)));
-    let c = cuts(&pts);
-    let segs = c.len() - 1;
-    let nf: usize = rooms.iter().map(|r| r.fable.len()).sum();
-    let nw: usize = rooms.iter().map(|r| r.week.len()).sum();
-    let (src, sink) = (0, 1);
-    let dem = |cl: usize, s: usize| 2 + 2 * s + cl;
-    let fin = 2 + 2 * segs;
-    let win = fin + 2 * nf;
-    let mut g = Flow::new(win + nw);
-    let (mut fbase, mut wbase) = (Vec::new(), Vec::new());
-    let (mut kf, mut kw) = (0, 0);
-    for rm in rooms {
-        wbase.push(kw);
-        for e in &rm.week {
-            g.edge(win + kw, sink, e.cap);
-            kw += 1;
-        }
-        fbase.push(kf);
-        for (e, w) in &rm.fable {
-            g.edge(fin + 2 * kf, fin + 2 * kf + 1, e.cap);
-            g.edge(fin + 2 * kf + 1, win + wbase[wbase.len() - 1] + w, f64::INFINITY);
-            kf += 1;
-        }
-    }
-    for s in 0..segs {
-        let (a, b) = (c[s], c[s + 1]);
-        let mut d = young;
-        for (at, x) in pieces {
-            if *at <= a + 1e-9 {
-                d[0] += x[0];
-                d[1] += x[1];
-            }
-        }
-        g.edge(src, dem(0, s), d[0] * (b - a));
-        g.edge(src, dem(1, s), d[1] * (b - a));
-        let mid = 0.5 * (a + b);
-        for (j, rm) in rooms.iter().enumerate() {
-            if let Some(e) = rm.fable.iter().position(|(e, _)| e.from <= mid && mid < e.to) {
-                g.edge(dem(0, s), fin + 2 * (fbase[j] + e), f64::INFINITY);
-            }
-            if let Some(e) = rm.week.iter().position(|e| e.from <= mid && mid < e.to) {
-                g.edge(dem(1, s), win + wbase[j] + e, f64::INFINITY);
-            }
-        }
-    }
-    g.max(src, sink)
 }
 
 /// What one scenario comes to: the demand over the horizon, what is
@@ -259,9 +220,10 @@ pub struct Outcome {
 }
 
 /// One scenario: `panes` are (account id, rates); a pane on no account
-/// of `accounts` is free from the start.
-pub fn run(accounts: &[Account], window_full: f64, panes: &[(u8, [f64; 2])], young: [f64; 2], resets: [f64; 2]) -> Outcome {
-    let mut rooms: Vec<Room> = accounts.iter().map(|a| room(a, window_full)).collect();
+/// of `accounts` is free from the start; `fives` the accounts'
+/// five-hour windows.
+pub fn run(accounts: &[Account], window_full: f64, panes: &[(u8, [f64; 2])], young: [f64; 2], resets: [f64; 2], fives: &Fives) -> Outcome {
+    let mut rooms: Vec<Room> = accounts.iter().map(|a| room(a, window_full, fives.get(a.q.id))).collect();
     let mut freed = vec![(0.0, false); panes.len()];
     let mut drawn = 0.0;
     for (j, a) in accounts.iter().enumerate() {
@@ -272,7 +234,7 @@ pub fn run(accounts: &[Account], window_full: f64, panes: &[(u8, [f64; 2])], you
     }
     if resets[0] + resets[1] > EPS {
         let week = Epoch { cap: resets[0] + resets[1] * WINDOW_RESET_WEEK, from: 0.0, to: H };
-        rooms.push(Room { week: vec![week], fable: vec![(Epoch { cap: (resets[0] + resets[1]) * window_full, ..week }, 0)] });
+        rooms.push(Room { week: vec![week], fable: vec![(Epoch { cap: (resets[0] + resets[1]) * window_full, ..week }, 0)], five: Vec::new() });
     }
     let pieces: Vec<(f64, [f64; 2])> = panes.iter().zip(&freed).map(|(p, f)| (f.0, p.1)).collect();
     let served = drawn + free(&rooms, &pieces, young);
