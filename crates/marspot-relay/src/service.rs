@@ -135,7 +135,7 @@ async fn serve_studio(tx: &StreamTx, rx: &StreamRx, reg: &crate::hub::Registrati
 async fn device(hub: &Hub, md: &Metadata, src: Source, tx: StreamTx, rx: StreamRx) -> Result<(), Status> {
     let route: [u8; ROUTE_LEN] = hex_meta(md, rp::ROUTE)?;
     let share = hub.gate.pending(src).map_err(|r| refused(hub, r))?;
-    let s = match hub.arrive(route) {
+    let s = match hub.arrive(route, Some(tx)) {
         Ok(s) => s,
         Err(Refusal::Offline(seen)) => {
             stats::add(&hub.stats.offline, 1);
@@ -147,7 +147,6 @@ async fn device(hub: &Hub, md: &Metadata, src: Source, tx: StreamTx, rx: StreamR
             return Err(status(StatusCode::ResourceExhausted, "the route is busy"));
         }
     };
-    *s.device_tx.lock().unwrap_or_else(|p| p.into_inner()) = Some(tx);
     let mut waiting = Waiting { hub, s: &s, joined: false, _share: share };
     let first = wait_for_join(&waiting, &rx).await?;
     waiting.joined = true;
