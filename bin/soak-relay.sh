@@ -10,11 +10,24 @@
 # session cap at a studio that joins nobody, devices leaving while they
 # wait, a message over the size cap, a device that does not read).  The
 # relay prints its resident set and its live heap (glibc's in-use bytes)
-# every minute.
+# every SOAK_EVERY seconds (10).
 #
-# Passes when, for both, the straight line fitted through the readings
-# of the last SOAK_WINDOW seconds (30 minutes) rises by at most
-# SOAK_GROWTH percent of their mean plus SOAK_FLOOR_KIB per hour.
+# Each minute's lowest reading is what the relay holds between bursts
+# of in-flight messages; a leak lifts it.  Passes when, for both, the
+# straight line fitted through those minute floors over the last
+# SOAK_WINDOW seconds (150 minutes) rises by at most SOAK_GROWTH percent
+# of their mean plus SOAK_FLOOR_KIB per hour.  The floors' own scatter
+# around that line gives the slope a standard error (widened when
+# neighbouring floors lean the same way); a run where three of those
+# exceed the allowed rise cannot tell growth from noise and judges
+# nothing (exit 2), so a pass or a fail always rests on a slope measured
+# finer than the threshold.  Measured on a Linux runner: single
+# readings scatter by about 1.7 MiB (resident) and 1.1 MiB (heap) around
+# the line, neighbours leaning the same way; a minute's readings over 30
+# minutes left three standard errors at about 4.6 and 3.6 MiB/h against
+# an allowed 0.5 and 0.35.  The minute floors of readings every 10
+# seconds scatter by about 1.1 MiB (resident) and 0.1 MiB (heap), which
+# over 150 minutes brings three standard errors under the allowed rise.
 #
 # Every party runs from loopback, one source address to the relay, so
 # the relay is started with per-source shares as large as its global
@@ -24,9 +37,10 @@
 #   /usr/local/bin/bench-lock heavy --key marspot:relay:soak nice -n 19 bin/soak-relay.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SECONDS_TOTAL="${SOAK_SECONDS:-3900}"
+SECONDS_TOTAL="${SOAK_SECONDS:-9900}"
 DEVICES="${SOAK_DEVICES:-4}"
-WINDOW="${SOAK_WINDOW:-1800}"
+WINDOW="${SOAK_WINDOW:-9000}"
+EVERY="${SOAK_EVERY:-10}"
 GROWTH="${SOAK_GROWTH:-2}"
 FLOOR="${SOAK_FLOOR_KIB:-256}"
 OUT="${SOAK_OUT:-$(mktemp -d /tmp/marspot-relay-soak.XXXXXX)}"
@@ -37,7 +51,7 @@ cd "$ROOT" && cargo build --release -p marspot-relay -p marspot-relay-tools --bi
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
 
 MALLOC_ARENA_MAX=2 "$ROOT/target/release/marspot-relay" --wt "127.0.0.1:$PORT" --ws "127.0.0.1:$PORT" \
-  --cert "$OUT/cert.pem" --key "$OUT/key.pem" --per-source 100000:4096:256 --stats 60 >"$OUT/relay.log" 2>&1 &
+  --cert "$OUT/cert.pem" --key "$OUT/key.pem" --per-source 100000:4096:256 --stats "$EVERY" >"$OUT/relay.log" 2>&1 &
 RELAY=$!
 trap 'kill "$RELAY" 2>/dev/null' EXIT
 sleep 1
@@ -49,37 +63,60 @@ load=$?
 tail -2 "$OUT/soak.log"
 (( load == 0 )) || { echo "FAIL: the load stopped (exit $load)"; exit 1; }
 
-python3 - "$OUT/relay.log" "$SECONDS_TOTAL" "$WINDOW" "$GROWTH" "$FLOOR" <<'PY'
+python3 - "$OUT/relay.log" "$SECONDS_TOTAL" "$WINDOW" "$GROWTH" "$FLOOR" "$EVERY" <<'PY'
 import re, sys
 rows = []
 for line in open(sys.argv[1]):
     m = re.match(r"stats t=(\d+)s rss_kib=(\d+) heap_bytes=(\d+) .* joined=(\d+) bytes=(\d+) offline=(\d+) refused=(\d+)", line)
     if m:
         rows.append(tuple(int(x) for x in m.groups()))
-total, window, growth, floor = int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4]) / 100, float(sys.argv[5])
+total, window, growth, floor, every = int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4]) / 100, float(sys.argv[5]), int(sys.argv[6])
 last = [r for r in rows if r[0] >= total - window]
 first = [r for r in rows if 300 <= r[0] < 900]
-if len(last) < window // 120 or len(first) < 5:
+if len(last) < window // every // 2 or len(first) < 5:
     print(f"FAIL: too few readings ({len(last)} in the last {window}s, {len(first)} in minutes 5-15)")
     sys.exit(2)
 
 def fit(xs, ys):
     n = len(xs)
     mx, my = sum(xs) / n, sum(ys) / n
-    return sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs), my
+    sxx = sum((x - mx) ** 2 for x in xs)
+    slope = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sxx
+    res = [y - my - slope * (x - mx) for x, y in zip(xs, ys)]
+    ss = sum(r * r for r in res)
+    # neighbours leaning the same way carry less news: widen by AR(1)
+    r1 = max(0.0, sum(a * b for a, b in zip(res, res[1:])) / ss) if ss else 0.0
+    return slope, my, (ss / (n - 2) / sxx * (1 + r1) / (1 - min(r1, 0.9))) ** 0.5
 
-ok = True
+per = max(1, 60 // every)
+
+def floors(i, scale):
+    # the lowest reading of each minute: what the relay holds between bursts
+    xs, ys = [], []
+    for k in range(0, len(last) - per + 1, per):
+        c = last[k:k + per]
+        xs.append(sum(r[0] for r in c) / per)
+        ys.append(min(r[i] for r in c) / scale)
+    return xs, ys
+
+ok, judged = True, True
 for name, i, scale in (("rss", 1, 1), ("live heap", 2, 1024)):
-    slope, mean = fit([r[0] for r in last], [r[i] / scale for r in last])
-    per_hour = slope * 3600
+    slope, mean, se = fit(*floors(i, scale))
+    per_hour, se_hour = slope * 3600, se * 3600
     allowed = mean * growth + floor
     early = sum(r[i] / scale for r in first) / len(first)
     flat = per_hour <= allowed
+    sharp = 3 * se_hour < allowed
     ok &= flat
-    print(f"{name}: mean {mean:.0f} KiB over the last {window // 60} min, slope {per_hour:+.0f} KiB/h "
-          f"(allowed {allowed:.0f}); minutes 5-15 mean {early:.0f} KiB; {'flat' if flat else 'GROWING'}")
+    judged &= sharp
+    print(f"{name}: minute floors mean {mean:.0f} KiB over the last {window // 60} min, slope {per_hour:+.0f} ± {se_hour:.0f} KiB/h "
+          f"(allowed {allowed:.0f}, 3 standard errors {3 * se_hour:.0f}); minutes 5-15 mean {early:.0f} KiB; "
+          f"{'flat' if flat else 'GROWING'}{'' if sharp else ', too noisy to judge'}")
 end = rows[-1]
 print(f"relay: {end[3]} sessions joined, {end[4] / 2**20:.0f} MiB forwarded, {end[5]} offline, {end[6]} refused, {len(rows)} readings")
+if not judged:
+    print("NO VERDICT: the readings scatter more than the allowed rise; soak longer (SOAK_SECONDS, SOAK_WINDOW)")
+    sys.exit(2)
 print("PASS" if ok else "FAIL: the relay's memory grows")
 sys.exit(0 if ok else 1)
 PY
