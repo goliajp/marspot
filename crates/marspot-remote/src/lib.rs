@@ -14,12 +14,29 @@
 pub mod ctl;
 pub mod keys;
 pub mod link;
+pub mod log_gate;
 pub mod rows;
 pub mod serve;
+mod subs;
 pub mod ws;
+
+use std::time::Duration;
 
 /// The protocol versions of the end-to-end handshake this build speaks.
 pub const E2E_VERSIONS: grpcx_crypto::e2e::VersionRange = grpcx_crypto::e2e::VersionRange { min: 1, cur: 1 };
 
-/// Devices connected at once.
+/// Devices connected at once, counted from their handshake on.
 pub const MAX_DEVICES: usize = 8;
+/// Connections between accept and the end of their handshake at once:
+/// an unauthenticated peer holds no device slot, and only a few of these.
+pub const MAX_UNAUTHENTICATED: usize = 4;
+/// How long a connection has from accept to the end of its handshake.
+pub const HANDSHAKE_WITHIN: Duration = Duration::from_secs(10);
+/// How long a write to a device may wait for it to read; a device that
+/// does not read is dropped.
+pub const WRITE_WITHIN: Duration = Duration::from_secs(10);
+/// A device that sends nothing this long is pinged; one that answers
+/// nothing for as long again is dropped.
+pub const HEARTBEAT: Duration = Duration::from_secs(20);
+/// Conversation pages one device has being read at once.
+pub const READS_PER_DEVICE: usize = 2;

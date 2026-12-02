@@ -71,19 +71,23 @@ fn watch(addr: &str, identity: &str, key: &str, id: &str, want: usize, within: D
         let _ = (&raw_file).write_all(b);
     }));
     let mut plain_file = OpenOptions::new().create(true).append(true).open(plain)?;
-    let mut send = |m: &Msg| {
+    let send = |out: &mut link::Out, m: &Msg| {
         let mut b = Vec::new();
         proto::encode(m, &mut b);
         out.send(link::CONTROL, &b)
     };
-    send(&Msg::Hello { min_compat: proto::MIN_COMPAT, current: proto::CURRENT })?;
-    send(&Msg::Subscribe { coll: Coll::Panes, session: String::new(), cursor: None })?;
+    send(&mut out, &Msg::Hello { min_compat: proto::MIN_COMPAT, current: proto::CURRENT })?;
+    send(&mut out, &Msg::Subscribe { coll: Coll::Panes, session: String::new(), cursor: None })?;
     let mut held: BTreeMap<u64, ConvoMsg> = BTreeMap::new();
     let (mut session, mut asked_page, mut paged, mut deltas) = (None::<String>, false, false, 0);
     while Instant::now() < deadline && !(paged && held.len() >= want) {
         let bytes = match inp.recv() {
             Ok(link::Incoming::Record(_, b)) => b,
-            Ok(link::Incoming::Ping(_)) => continue,
+            Ok(link::Incoming::Ping(p)) => {
+                out.pong(&p)?;
+                continue;
+            }
+            Ok(link::Incoming::Pong) => continue,
             Ok(link::Incoming::Closed) => break,
             Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => break,
             Err(e) => return Err(e),
@@ -97,7 +101,7 @@ fn watch(addr: &str, identity: &str, key: &str, id: &str, want: usize, within: D
                     && let Some(r) = rows.iter().find(|r| r.agent == 1 && !r.session.is_empty())
                 {
                     eprintln!("probe: following pane {} session {}", r.id, r.session);
-                    send(&Msg::Subscribe { coll: Coll::Convo, session: r.session.clone(), cursor: None })?;
+                    send(&mut out, &Msg::Subscribe { coll: Coll::Convo, session: r.session.clone(), cursor: None })?;
                     session = Some(r.session.clone());
                 }
             }
@@ -118,8 +122,8 @@ fn watch(addr: &str, identity: &str, key: &str, id: &str, want: usize, within: D
         if let (Some(s), false, Some((first, _))) = (&session, asked_page, held.iter().next()) {
             let answer = held.values().find(|m| m.role == proto::Role::Assistant).map(|m| m.seq);
             let last = *held.keys().next_back().unwrap_or(first);
-            send(&Msg::ConvoRead { req: 1, session: s.clone(), before: Some(last), limit: 3, expand: None })?;
-            send(&Msg::ConvoRead { req: 2, session: s.clone(), before: None, limit: 1, expand: answer.or(Some(*first)) })?;
+            send(&mut out, &Msg::ConvoRead { req: 1, session: s.clone(), before: Some(last), limit: 3, expand: None })?;
+            send(&mut out, &Msg::ConvoRead { req: 2, session: s.clone(), before: None, limit: 1, expand: answer.or(Some(*first)) })?;
             asked_page = true;
         }
     }

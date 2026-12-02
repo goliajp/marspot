@@ -1,37 +1,41 @@
-//! `marspot-remote --dir <remote dir> --control <control.sock> --listen <host:port>`
+//! `marspot-remote --dir <remote dir> --control <control.sock> --listen <host:port> [--origin <web origin>]...`
 //!
 //! Started by the shell; ends with it.  Prints where it listens to
-//! `<dir>/listen` once bound.
+//! `<dir>/listen` once bound.  Listens on loopback only.
 
 use std::io;
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use grpcx_crypto::Ed25519KeyPair;
 use grpcx_crypto::e2e::{ResponderConfig, Verified};
-use marspot_remote::{E2E_VERSIONS, MAX_DEVICES, keys, link, serve, ws};
+use marspot_remote::log_gate::{Line, LogGate};
+use marspot_remote::{E2E_VERSIONS, HANDSHAKE_WITHIN, HEARTBEAT, MAX_DEVICES, MAX_UNAUTHENTICATED, WRITE_WITHIN, keys, link, serve, ws};
 
 struct Args {
     dir: PathBuf,
     control: PathBuf,
     listen: String,
+    origins: Vec<String>,
 }
 
 fn args() -> Option<Args> {
     let mut a = std::env::args().skip(1);
-    let (mut dir, mut control, mut listen) = (None, None, None);
+    let (mut dir, mut control, mut listen, mut origins) = (None, None, None, Vec::new());
     while let Some(k) = a.next() {
         let v = a.next()?;
         match k.as_str() {
             "--dir" => dir = Some(PathBuf::from(v)),
             "--control" => control = Some(PathBuf::from(v)),
             "--listen" => listen = Some(v),
+            "--origin" => origins.push(v),
             _ => return None,
         }
     }
-    Some(Args { dir: dir?, control: control?, listen: listen? })
+    Some(Args { dir: dir?, control: control?, listen: listen?, origins })
 }
 
 /// Exit when the shell that started this process does: an execv keeps
@@ -66,7 +70,7 @@ fn follow_parent() {
 
 fn main() {
     let Some(a) = args() else {
-        eprintln!("usage: marspot-remote --dir <dir> --control <control.sock> --listen <host:port>");
+        eprintln!("usage: marspot-remote --dir <dir> --control <control.sock> --listen <host:port> [--origin <origin>]...");
         std::process::exit(2);
     };
     follow_parent();
@@ -79,37 +83,87 @@ fn main() {
 fn run(a: Args) -> io::Result<()> {
     let seed = *keys::identity(&a.dir)?.seed();
     let listener = TcpListener::bind(&a.listen)?;
-    std::fs::write(a.dir.join("listen"), format!("{}\n", listener.local_addr()?))?;
-    eprintln!("marspot-remote: listening on {}", listener.local_addr()?);
-    let a = Arc::new(a);
-    let active = Arc::new(AtomicUsize::new(0));
+    let at = listener.local_addr()?;
+    // devices reach the studio through the relay, which this process
+    // dials out to; a listener is for the machine itself
+    if !at.ip().is_loopback() {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{at} is not a loopback address")));
+    }
+    std::fs::write(a.dir.join("listen"), format!("{at}\n"))?;
+    eprintln!("marspot-remote: listening on {at}");
     let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-    let next = Arc::new(AtomicU64::new(started));
+    let shared = Arc::new(Shared {
+        a,
+        seed,
+        unauthenticated: AtomicUsize::new(0),
+        devices: AtomicUsize::new(0),
+        next: AtomicU64::new(started),
+        gate: Mutex::new(LogGate::new(10, Duration::from_secs(60))),
+    });
     for conn in listener.incoming() {
         let Ok(stream) = conn else { continue };
-        if active.fetch_add(1, Ordering::AcqRel) >= MAX_DEVICES {
-            active.fetch_sub(1, Ordering::AcqRel);
+        if shared.unauthenticated.fetch_add(1, Ordering::AcqRel) >= MAX_UNAUTHENTICATED {
+            shared.unauthenticated.fetch_sub(1, Ordering::AcqRel);
+            shared.log("a connection was closed: too many are in their handshake");
             continue;
         }
-        let (a, held, epoch) = (Arc::clone(&a), Arc::clone(&active), next.fetch_add(1, Ordering::Relaxed));
-        let spawned = std::thread::Builder::new().name("device".into()).spawn(move || {
-            if let Err(e) = device(&a, stream, seed, epoch) {
-                eprintln!("marspot-remote: a connection ended: {e}");
-            }
-            held.fetch_sub(1, Ordering::AcqRel);
-        });
+        let s = Arc::clone(&shared);
+        let spawned = std::thread::Builder::new().name("device".into()).spawn(move || connection(&s, stream));
         if spawned.is_err() {
-            active.fetch_sub(1, Ordering::AcqRel);
+            shared.unauthenticated.fetch_sub(1, Ordering::AcqRel);
         }
     }
     Ok(())
 }
 
-fn device(a: &Args, stream: TcpStream, seed: [u8; 32], epoch: u64) -> io::Result<()> {
-    let (mut r, mut w) = ws::accept(stream)?;
-    let identity = Ed25519KeyPair::from_seed(&seed).map_err(|e| io::Error::other(format!("{e:?}")))?;
+struct Shared {
+    a: Args,
+    seed: [u8; 32],
+    unauthenticated: AtomicUsize,
+    devices: AtomicUsize,
+    next: AtomicU64,
+    gate: Mutex<LogGate>,
+}
+
+impl Shared {
+    /// A line about a connection that did not get in, within the gate.
+    fn log(&self, what: &str) {
+        let mut g = self.gate.lock().unwrap_or_else(|p| p.into_inner());
+        if let Line::Write { left_out } = g.line(Instant::now()) {
+            if left_out > 0 {
+                eprintln!("marspot-remote: {left_out} more such lines were left out");
+            }
+            eprintln!("marspot-remote: {what}");
+        }
+    }
+}
+
+fn connection(s: &Shared, stream: TcpStream) {
+    let shaken = handshake(s, stream);
+    s.unauthenticated.fetch_sub(1, Ordering::AcqRel);
+    let (inp, mut out, device_id, name) = match shaken {
+        Ok(d) => d,
+        Err(e) => return s.log(&format!("a handshake failed: {e}")),
+    };
+    if s.devices.fetch_add(1, Ordering::AcqRel) >= MAX_DEVICES {
+        s.devices.fetch_sub(1, Ordering::AcqRel);
+        out.close();
+        return s.log(&format!("device {name:?} was closed on: {MAX_DEVICES} are connected"));
+    }
+    eprintln!("marspot-remote: device {name:?} ({}) connected", keys::hex(&device_id));
+    let epoch = s.next.fetch_add(1, Ordering::Relaxed);
+    serve::run(&serve::Device { control: s.a.control.clone(), epoch, name: name.clone(), heartbeat: HEARTBEAT }, inp, out);
+    s.devices.fetch_sub(1, Ordering::AcqRel);
+    eprintln!("marspot-remote: device {name:?} left");
+}
+
+/// Upgrade, handshake and check the device, all by one deadline.
+fn handshake(s: &Shared, stream: TcpStream) -> io::Result<(link::In, link::Out, Vec<u8>, String)> {
+    let at = ws::Accept { deadline: Instant::now() + HANDSHAKE_WITHIN, write_within: WRITE_WITHIN, origins: &s.a.origins };
+    let (mut r, mut w) = ws::accept(stream, &at)?;
+    let identity = Ed25519KeyPair::from_seed(&s.seed).map_err(|e| io::Error::other(format!("{e:?}")))?;
     let cfg = ResponderConfig { identity, versions: E2E_VERSIONS, pairing: None, relying_party: None };
-    let table = keys::Table::read(&a.dir);
+    let table = keys::Table::read(&s.a.dir);
     // the peer learns nothing of why: a closed connection for every failure
     let done = match link::respond(&mut r, &mut w, &cfg, &table) {
         Ok(d) => d,
@@ -122,10 +176,8 @@ fn device(a: &Args, stream: TcpStream, seed: [u8; 32], epoch: u64) -> io::Result
         w.close();
         return Err(io::Error::other("only recorded devices connect"));
     };
-    let name = table.name(device_id).unwrap_or("").to_string();
-    eprintln!("marspot-remote: device {name:?} ({}) connected", keys::hex(device_id));
+    let (device_id, name) = (device_id.clone(), table.name(device_id).unwrap_or("").to_string());
+    r.set_deadline(None);
     let (inp, out) = link::split(r, w, done.session)?;
-    serve::run(&serve::Device { control: a.control.clone(), epoch, name: name.clone() }, inp, out);
-    eprintln!("marspot-remote: device {name:?} left");
-    Ok(())
+    Ok((inp, out, device_id, name))
 }

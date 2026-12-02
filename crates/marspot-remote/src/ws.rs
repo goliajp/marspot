@@ -5,6 +5,7 @@
 
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
+use std::time::{Duration, Instant};
 
 use grpcx_ws::{Frame, Handshake, Opcode, Reassembler, ReassemblyOutput};
 
@@ -18,15 +19,28 @@ fn bad(what: impl std::fmt::Debug) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, format!("websocket: {what:?}"))
 }
 
+/// Read from `s`, giving up at `deadline`: each read waits only for
+/// what is left of it, so a peer that trickles bytes gains nothing.
+fn read_by(s: &mut TcpStream, deadline: Option<Instant>, buf: &mut [u8]) -> io::Result<usize> {
+    if let Some(d) = deadline {
+        let left = d.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "past the deadline"));
+        }
+        s.set_read_timeout(Some(left))?;
+    }
+    s.read(buf)
+}
+
 /// Read up to and including the blank line that ends an HTTP head.
-fn read_head(s: &mut TcpStream) -> io::Result<Vec<u8>> {
+fn read_head(s: &mut TcpStream, deadline: Option<Instant>) -> io::Result<Vec<u8>> {
     let mut head = Vec::new();
     let mut b = [0u8; 1];
     while !head.ends_with(b"\r\n\r\n") {
         if head.len() >= MAX_HEAD {
             return Err(bad("head too long"));
         }
-        if s.read(&mut b)? == 0 {
+        if read_by(s, deadline, &mut b)? == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
         head.push(b[0]);
@@ -34,10 +48,31 @@ fn read_head(s: &mut TcpStream) -> io::Result<Vec<u8>> {
     Ok(head)
 }
 
+/// The `Origin` header's value, if the request has one.
+fn origin(head: &[u8]) -> Option<&str> {
+    let text = std::str::from_utf8(head).ok()?;
+    text.split("\r\n").skip(1).find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.trim().eq_ignore_ascii_case("origin").then(|| v.trim())
+    })
+}
+
+/// What an accepted connection must meet before it is upgraded.
+pub struct Accept<'a> {
+    /// When the upgrade and the handshake after it must be done.
+    pub deadline: Instant,
+    /// The longest a write may wait for the peer to read.
+    pub write_within: Duration,
+    /// The web pages that may connect.  A browser names the page it
+    /// runs on in `Origin`; a native client sends none.
+    pub origins: &'a [String],
+}
+
 pub struct Reader {
     stream: TcpStream,
     buf: Vec<u8>,
     re: Reassembler,
+    deadline: Option<Instant>,
 }
 
 pub struct Writer {
@@ -50,16 +85,27 @@ pub struct Writer {
 pub enum Got {
     Message(Vec<u8>),
     Ping(Vec<u8>),
+    Pong,
     Closed,
 }
 
 /// Take the upgrade request on an accepted connection and answer it.
-pub fn accept(mut s: TcpStream) -> io::Result<(Reader, Writer)> {
-    let head = read_head(&mut s)?;
+/// The reader keeps `a.deadline` until [`Reader::set_deadline`] lifts it.
+pub fn accept(mut s: TcpStream, a: &Accept) -> io::Result<(Reader, Writer)> {
+    s.set_write_timeout(Some(a.write_within))?;
+    let head = read_head(&mut s, Some(a.deadline))?;
+    if let Some(o) = origin(&head)
+        && !a.origins.iter().any(|ok| ok == o)
+    {
+        let _ = s.write_all(b"HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n");
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("a page at {o:?} is not one of ours")));
+    }
     let asked = grpcx_ws::parse_client_handshake_request(&head).map_err(bad)?;
     let answer = Handshake { accept_key: grpcx_ws::derive_accept_key(&asked.request_key), ..Handshake::default() };
     s.write_all(grpcx_ws::build_server_handshake_response(&answer).as_bytes())?;
-    halves(s, false)
+    let (mut r, w) = halves(s, false)?;
+    r.deadline = Some(a.deadline);
+    Ok((r, w))
 }
 
 /// Connect to `addr` and upgrade.
@@ -70,7 +116,7 @@ pub fn connect(addr: &str, path: &str) -> io::Result<(Reader, Writer)> {
     let key = base64(&nonce);
     let hs = Handshake { request_key: key.clone(), ..Handshake::default() };
     s.write_all(grpcx_ws::perform_client_handshake_request(addr, path, &hs).as_bytes())?;
-    let head = read_head(&mut s)?;
+    let head = read_head(&mut s, None)?;
     let got = grpcx_ws::parse_server_handshake_response(&head).map_err(bad)?;
     grpcx_ws::verify_accept_key(&key, &got.accept_key).map_err(bad)?;
     halves(s, true)
@@ -95,13 +141,18 @@ fn base64(b: &[u8]) -> String {
 fn halves(s: TcpStream, client: bool) -> io::Result<(Reader, Writer)> {
     s.set_nodelay(true)?;
     let w = Writer { stream: s.try_clone()?, client };
-    Ok((Reader { stream: s, buf: Vec::new(), re: Reassembler::with_max_message(MAX_MESSAGE) }, w))
+    Ok((Reader { stream: s, buf: Vec::new(), re: Reassembler::with_max_message(MAX_MESSAGE), deadline: None }, w))
 }
 
 impl Reader {
     /// How long a read may wait; None for as long as it takes.
-    pub fn set_timeout(&self, t: Option<std::time::Duration>) -> io::Result<()> {
+    pub fn set_timeout(&self, t: Option<Duration>) -> io::Result<()> {
         self.stream.set_read_timeout(t)
+    }
+
+    /// When every read gives up, or None to wait per `set_timeout`.
+    pub fn set_deadline(&mut self, d: Option<Instant>) {
+        self.deadline = d;
     }
 
     /// The next binary message, ping or the end.  Text messages are not
@@ -113,12 +164,13 @@ impl Reader {
                 match self.re.feed(frame).map_err(bad)? {
                     ReassemblyOutput::Message(m) if m.kind == grpcx_ws::MessageKind::Binary => return Ok(Got::Message(m.payload)),
                     ReassemblyOutput::Control(f) if f.opcode == Opcode::Ping => return Ok(Got::Ping(f.payload)),
+                    ReassemblyOutput::Control(f) if f.opcode == Opcode::Pong => return Ok(Got::Pong),
                     ReassemblyOutput::Control(f) if f.opcode == Opcode::Close => return Ok(Got::Closed),
                     _ => {}
                 }
             }
             let mut chunk = [0u8; 16 * 1024];
-            let n = self.stream.read(&mut chunk)?;
+            let n = read_by(&mut self.stream, self.deadline, &mut chunk)?;
             if n == 0 {
                 return Ok(Got::Closed);
             }
@@ -157,6 +209,10 @@ impl Writer {
         self.frame(Opcode::Pong, payload)
     }
 
+    pub fn ping(&mut self) -> io::Result<()> {
+        self.frame(Opcode::Ping, &[])
+    }
+
     /// Say goodbye and end both directions.
     pub fn close(&mut self) {
         let _ = self.frame(Opcode::Close, &[]);
@@ -172,5 +228,12 @@ mod tests {
         assert_eq!(super::base64(b"fo"), "Zm8=");
         assert_eq!(super::base64(b"foo"), "Zm9v");
         assert_eq!(super::base64(&[0xff; 16]).len(), 24);
+    }
+
+    #[test]
+    fn the_origin_header_is_found_in_any_case() {
+        let head = b"GET / HTTP/1.1\r\nHost: x\r\nORIGIN: https://a.example\r\n\r\n";
+        assert_eq!(super::origin(head), Some("https://a.example"));
+        assert_eq!(super::origin(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n"), None);
     }
 }

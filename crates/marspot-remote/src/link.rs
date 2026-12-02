@@ -26,7 +26,7 @@ pub fn e2e(e: E2eError) -> io::Error {
 fn message(r: &mut Reader) -> io::Result<Vec<u8>> {
     match r.recv()? {
         Got::Message(m) => Ok(m),
-        Got::Ping(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "a ping during the handshake")),
+        Got::Ping(_) | Got::Pong => Err(io::Error::new(io::ErrorKind::InvalidData, "a ping during the handshake")),
         Got::Closed => Err(io::ErrorKind::UnexpectedEof.into()),
     }
 }
@@ -75,6 +75,7 @@ pub struct In {
 pub enum Incoming {
     Record(u32, Vec<u8>),
     Ping(Vec<u8>),
+    Pong,
     Closed,
 }
 
@@ -97,18 +98,29 @@ impl Out {
         self.w.pong(payload)
     }
 
+    pub fn ping(&mut self) -> io::Result<()> {
+        self.w.ping()
+    }
+
     pub fn close(&mut self) {
         self.w.close();
     }
 }
 
 impl In {
+    /// How long a read may wait; a read that waits longer fails with
+    /// `WouldBlock` or `TimedOut` and loses nothing already read.
+    pub fn set_timeout(&self, t: Option<std::time::Duration>) -> io::Result<()> {
+        self.r.set_timeout(t)
+    }
+
     /// The next record opened, with the peer's stream id.  A record that
     /// does not open ends the channel: records are never sent again.
     pub fn recv(&mut self) -> io::Result<Incoming> {
         let mut m = match self.r.recv()? {
             Got::Message(m) => m,
             Got::Ping(p) => return Ok(Incoming::Ping(p)),
+            Got::Pong => return Ok(Incoming::Pong),
             Got::Closed => return Ok(Incoming::Closed),
         };
         if let Some(tap) = self.tap.as_mut() {
