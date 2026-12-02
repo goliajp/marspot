@@ -141,11 +141,11 @@ fn a_429_keeps_the_endpoint_uncalled_until_it_said_and_across_a_restart() {
     assert!(!account.has_reading() && !account.auth_error, "a refusal says nothing about the account");
 
     let mut reloaded = Waits::parse(&waits.to_json());
-    assert_eq!(reloaded, waits);
+    assert_eq!(reloaded.to_json(), waits.to_json());
     assert!(reloaded.until("a@b", NOW + 119).is_some());
     reloaded.prune(NOW + 120);
     assert_eq!(reloaded.to_json(), "{}");
-    assert_eq!(Waits::parse("not json"), Waits::default());
+    assert_eq!(Waits::parse("not json").to_json(), Waits::default().to_json());
 }
 
 #[test]

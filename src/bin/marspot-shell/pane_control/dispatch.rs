@@ -191,7 +191,10 @@ fn with_unlisted(n: &str, ctx: &Ctx, found: Result<u64, Reject>) -> Result<u64, 
     Err(r)
 }
 
-pub(super) fn alive(sid: u64) -> bool {
+/// Whether pane `sid` still runs: the registry has it and its process
+/// is alive.  The one judgement of a pane's end for its conversation
+/// subscriptions, here and in the convo service's sweep.
+pub(crate) fn alive(sid: u64) -> bool {
     marspot_term::session_registry::read_session_entry(sid).is_ok_and(|e| e.pid > 1 && marspot_proc::pid_is_alive(e.pid))
 }
 

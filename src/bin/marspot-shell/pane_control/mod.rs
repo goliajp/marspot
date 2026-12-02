@@ -56,6 +56,7 @@ mod typed_in;
 mod wait;
 
 pub(crate) use mainloop::MainSide;
+pub(crate) use dispatch::alive as pane_alive;
 pub(crate) use panes::{PaneView, in_window};
 
 /// A frame for the main loop to send to the core, with how to answer
