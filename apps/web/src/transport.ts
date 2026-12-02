@@ -16,8 +16,11 @@ export type Link = {
   close(): void;
 };
 
-// messages taken and not yet read; past this the page is not keeping up
+// messages taken and not yet read, and their bytes; past either the page is
+// not keeping up.  The bytes: 16 of the relay's 256 KiB stream windows, room
+// for a largest message and many small ones behind it
 const MAX_QUEUED = 4096;
+const MAX_QUEUED_BYTES = 16 * 256 * 1024;
 // the largest link message the relay forwards, and so the largest taken
 const MAX_MESSAGE = 1024 * 1024 + 64;
 
@@ -87,25 +90,62 @@ function linkMessage(kind: number, body: Uint8Array): Uint8Array<ArrayBuffer> {
   return out;
 }
 
-// a growing byte buffer, read from the front
+// bytes as they came, read from the front: chunks are kept as they are and
+// copied once, into the item taken
 class Bytes {
-  private buf = new Uint8Array(0);
+  private chunks: Uint8Array[] = [];
+  size = 0;
 
   push(b: Uint8Array): void {
-    const out = new Uint8Array(this.buf.length + b.length);
-    out.set(this.buf);
-    out.set(b, this.buf.length);
-    this.buf = out;
+    if (b.length === 0) return;
+    this.chunks.push(b);
+    this.size += b.length;
   }
 
-  // the next `n`-byte item after a `head`-byte prefix that gives `n`
-  take(head: number, size: (v: DataView) => number): Uint8Array<ArrayBuffer> | null {
-    if (this.buf.length < head) return null;
-    const n = size(new DataView(this.buf.buffer, this.buf.byteOffset, head));
-    if (this.buf.length < head + n) return null;
-    const item = this.buf.slice(head, head + n);
-    this.buf = this.buf.subarray(head + n);
-    return item;
+  // the first `n` bytes, consumed, each piece handed on as it lies
+  private each(n: number, f: (part: Uint8Array) => void): void {
+    this.size -= n;
+    while (n > 0) {
+      const c = this.chunks[0];
+      if (c.length <= n) {
+        this.chunks.shift();
+        f(c);
+        n -= c.length;
+      } else {
+        f(c.subarray(0, n));
+        this.chunks[0] = c.subarray(n);
+        n = 0;
+      }
+    }
+  }
+
+  // the first `n` bytes, copied and consumed
+  take(n: number): Uint8Array<ArrayBuffer> {
+    const out = new Uint8Array(n);
+    let at = 0;
+    this.each(n, (part) => {
+      out.set(part, at);
+      at += part.length;
+    });
+    return out;
+  }
+
+  // the first `n` bytes, not consumed
+  peek(n: number): DataView {
+    const out = new Uint8Array(n);
+    let at = 0;
+    for (const c of this.chunks) {
+      if (at === n) break;
+      const part = c.subarray(0, n - at);
+      out.set(part, at);
+      at += part.length;
+    }
+    return new DataView(out.buffer);
+  }
+
+  // the first `n` bytes moved to `to` without copying
+  move(n: number, to: Bytes): void {
+    this.each(n, (part) => to.push(part));
   }
 }
 
@@ -122,10 +162,17 @@ export async function open(relay: string, route: string): Promise<Link> {
   } catch (e) {
     throw new Error(`could not reach the relay at ${relay} (${e instanceof Error ? e.message : String(e)})`);
   }
-  const stream = await wt.createBidirectionalStream();
+  let stream: WebTransportBidirectionalStream;
+  try {
+    stream = await wt.createBidirectionalStream();
+  } catch (e) {
+    wt.close();
+    throw new Error(`the relay took no call (${e instanceof Error ? e.message : String(e)})`);
+  }
   const writer = stream.writable.getWriter();
   const reader = stream.readable.getReader();
   const queue: Uint8Array<ArrayBuffer>[] = [];
+  let queued = 0;
   const waiting: { ok: (m: Uint8Array<ArrayBuffer>) => void; fail: (e: Error) => void }[] = [];
   let ended: Error | null = null;
 
@@ -140,13 +187,16 @@ export async function open(relay: string, route: string): Promise<Link> {
 
   const take = (m: Uint8Array<ArrayBuffer>) => {
     const kind = m[0];
-    const body = m.slice(1);
+    const body = m.subarray(1);
     if (kind === LINK_PING) return send(LINK_PONG, body);
     if (kind !== LINK_DATA) return;
     const w = waiting.shift();
     if (w) return w.ok(body);
-    if (queue.length >= MAX_QUEUED) return end("the page fell behind");
+    if (queue.length >= MAX_QUEUED || queued + body.length > MAX_QUEUED_BYTES) {
+      return end(`the page fell behind: ${queue.length} messages, ${queued} bytes not yet read`);
+    }
     queue.push(body);
+    queued += body.length;
   };
 
   const read = async () => {
@@ -156,18 +206,29 @@ export async function open(relay: string, route: string): Promise<Link> {
       const { value, done } = await reader.read();
       if (done) return end("the relay ended the call");
       records.push(value);
-      for (let r; (r = records.take(4, (v) => tooLarge(v.getUint32(0)))); ) {
-        const type = r[4] & 0x7f;
-        const payload = r.subarray(5);
+      while (records.size >= 9) {
+        const head = records.peek(9);
+        const n = tooLarge(head.getUint32(0));
+        if (n < 5) throw new Error("the relay sent a malformed record");
+        if (records.size < 4 + n) break;
+        records.take(9);
+        const type = head.getUint8(8) & 0x7f;
         if (type === DATA) {
-          messages.push(payload);
-          for (let m; (m = messages.take(5, (v) => tooLarge(v.getUint32(1)))); ) take(m);
-        } else if (type === TRAILERS || type === HEADERS) {
-          const h = readHeaders(payload);
-          const code = h.get("grpc-status");
-          if (code === "0") return end("the studio closed the connection");
-          if (code !== undefined) return end(statusText(h) || `the relay refused the call (${code})`);
+          records.move(n - 5, messages);
+          while (messages.size >= 5) {
+            const len = tooLarge(messages.peek(5).getUint32(1));
+            if (messages.size < 5 + len) break;
+            messages.take(5);
+            take(messages.take(len));
+          }
+          continue;
         }
+        const payload = records.take(n - 5);
+        if (type !== TRAILERS && type !== HEADERS) continue;
+        const h = readHeaders(payload);
+        const code = h.get("grpc-status");
+        if (code === "0") return end("the studio closed the connection");
+        if (code !== undefined) return end(statusText(h) || `the relay refused the call (${code})`);
       }
     }
   };
@@ -197,7 +258,10 @@ export async function open(relay: string, route: string): Promise<Link> {
     send: (m) => void send(LINK_DATA, m),
     next: () => {
       const m = queue.shift();
-      if (m) return Promise.resolve(m);
+      if (m) {
+        queued -= m.length;
+        return Promise.resolve(m);
+      }
       if (ended) return Promise.reject(ended);
       return new Promise((ok, fail) => waiting.push({ ok, fail }));
     },

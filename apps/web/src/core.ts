@@ -27,7 +27,7 @@ const ERRORS = [
   "record did not open",
   "too many streams",
   "counter space used up",
-  "",
+  "unknown error",
   "step out of order",
   "internal error",
 ];
