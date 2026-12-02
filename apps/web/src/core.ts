@@ -65,16 +65,19 @@ function parts(buf: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>[] {
 // the clock the core ages keys by, in milliseconds.  performance.now() stops
 // while the machine sleeps, so a page that slept would keep sealing under a
 // key the studio, awake all along, has retired; Date.now() counts sleep but
-// jumps when the wall clock is set.  So: performance.now() plus the time the
-// wall clock ran ahead of it, which is the time slept (a forward clock change
-// counts too and only retires keys early).  A record refused anyway ends the
-// connection and the page offers to connect again.
+// jumps when the wall clock is set.  So: performance.now() plus the most the
+// wall clock has run ahead of it since the clock was made, which is the time
+// slept (a forward clock change counts too and only retires keys early).
+// Both are measured from one fixed origin, so the two clocks' rounding does
+// not add up from call to call, and the result never goes backwards.  A
+// record refused anyway ends the connection and the page offers to connect
+// again.
 export function sleepCountingClock(perf: () => number = () => performance.now(), wall: () => number = () => Date.now()): () => number {
-  let [p0, w0, slept] = [perf(), wall(), 0];
+  const [p0, w0] = [perf(), wall()];
+  let slept = 0;
   return () => {
     const [p, w] = [perf(), wall()];
-    slept += Math.max(0, w - w0 - (p - p0));
-    [p0, w0] = [p, w];
+    slept = Math.max(slept, w - w0 - (p - p0));
     return p + slept;
   };
 }
