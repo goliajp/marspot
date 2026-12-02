@@ -129,7 +129,7 @@ pub fn allocate_next_session_id() -> io::Result<u64> {
     file.seek(SeekFrom::Start(0))?;
     file.set_len(0)?;
     write!(file, "{next}")?;
-    file.sync_all()?;
+    crate::to_drive::file(&file)?;
 
     // Lock released via Drop (file close).
     Ok(next)

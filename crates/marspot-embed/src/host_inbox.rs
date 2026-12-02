@@ -6,7 +6,8 @@
 //! missed events, or was killed, loses none that an event announced.
 //!
 //! One file of records (`inbox/messages`, one JSON line each, appended
-//! and synced before the event goes out) and one of the number last
+//! and synced with `fsync(2)` before the event goes out: past a crash
+//! of the host or the kernel, not a power cut) and one of the number last
 //! acknowledged (`inbox/acked`).  An acknowledgement writes the
 //! records still unread to a new file in place of the old.  A record
 //! a crash cut short is removed when the inbox is opened again: no
@@ -21,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use marspot_json::{Value, obj};
+use marspot_term::to_drive;
 use marspot_peer::frame::{self, DropReason, Receipt};
 
 use crate::error::Error;
@@ -123,7 +125,7 @@ fn heal(path: &Path) -> io::Result<()> {
     let keep = text.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
     let f = OpenOptions::new().write(true).open(path)?;
     f.set_len(keep as u64)?;
-    f.sync_all()
+    to_drive::file(&f)
 }
 
 /// `dir/name` replaced by `text` whole: written and synced under
@@ -132,9 +134,9 @@ fn replace(dir: &Path, name: &str, text: &str) -> io::Result<()> {
     let tmp = dir.join(format!("{name}.tmp"));
     let mut f = OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&tmp)?;
     f.write_all(text.as_bytes())?;
-    f.sync_all()?;
+    to_drive::file(&f)?;
     std::fs::rename(&tmp, dir.join(name))?;
-    std::fs::File::open(dir)?.sync_all()
+    to_drive::dir(dir)
 }
 
 impl Store {
@@ -178,8 +180,12 @@ impl Store {
         if self.count >= self.cap_count || self.bytes + line.len() as u64 > self.cap_bytes {
             return Err(Refused::Full { count: self.count, bytes: self.bytes });
         }
+        let new = !self.file().exists();
         let mut f = OpenOptions::new().create(true).append(true).mode(0o600).open(self.file()).map_err(Refused::Io)?;
-        f.write_all(line.as_bytes()).and_then(|()| f.sync_data()).map_err(Refused::Io)?;
+        f.write_all(line.as_bytes()).and_then(|()| to_drive::file(&f)).map_err(Refused::Io)?;
+        if new {
+            to_drive::dir(&self.dir).map_err(Refused::Io)?;
+        }
         self.next += 1;
         self.count += 1;
         self.bytes += line.len() as u64;

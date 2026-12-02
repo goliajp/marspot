@@ -111,7 +111,7 @@ pub(crate) fn allocate_id(root: &Root) -> io::Result<u64> {
     f.set_len(0)?;
     f.seek(SeekFrom::Start(0))?;
     f.write_all(id.to_string().as_bytes())?;
-    f.sync_all()?;
+    marspot_term::to_drive::file(&f)?;
     Ok(id)
 }
 

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1274"  # the message record syncs a body's directory and a new day's before the sender is answered
-core    = "0.12.918"  # marspot-term gains to_drive, an fsync of a file or a directory
-session = "0.11.533"  # marspot-term gains to_drive, an fsync of a file or a directory
+shell   = "0.7.1275"  # the session registry, log archives and the embed inbox sync with fsync, not a full drive flush
+core    = "0.12.919"  # the session registry, log archives and the embed inbox sync with fsync, not a full drive flush
+session = "0.11.534"  # the session registry, log archives and the embed inbox sync with fsync, not a full drive flush
