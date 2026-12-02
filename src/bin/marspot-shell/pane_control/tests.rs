@@ -15,6 +15,7 @@ use super::*;
 
 mod audit_tests;
 mod conn_tests;
+mod convo_tests;
 mod keep_tests;
 mod list_tests;
 mod name_tests;

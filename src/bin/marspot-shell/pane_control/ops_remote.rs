@@ -143,7 +143,11 @@ fn rung(conn: &mut Conn) -> bool {
 /// holds a conversation (closed, or its agent left), so the subscriber
 /// tells it from the shell going away; None when it may come back.
 fn end_line(w: &Why) -> Option<Value> {
-    matches!(w, Why::NotBound).then(|| obj([("event", "convo".into()), ("gone", true.into())]))
+    matches!(w, Why::NotBound).then(gone_line)
+}
+
+fn gone_line() -> Value {
+    obj([("event", "convo".into()), ("gone", true.into())])
 }
 
 pub(super) fn convo_subscribe(conn: &mut Conn, ctx: &Ctx, a: &ConvoSubscribeArgs) -> Result<Value, Reject> {
@@ -173,6 +177,12 @@ pub(super) fn convo_subscribe(conn: &mut Conn, ctx: &Ctx, a: &ConvoSubscribeArgs
             }
         };
         if v.msgs.is_empty() && !v.snapshot {
+            // rung with nothing new: the pane may have closed while its
+            // binding still stands
+            if !(conn.alive)(sid) {
+                line(conn, gone_line());
+                break;
+            }
             continue;
         }
         at = (v.epoch, v.rev);
