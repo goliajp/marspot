@@ -16,7 +16,13 @@
 #     after the first snapshot;
 #   - nothing the fold hides reaches the device, and nothing readable
 #     crosses the socket;
-#   - a page before a message and one message in full come back.
+#   - a page before a message and one message in full come back;
+#   - the same through a relay (marspot-relay on loopback, as deployed
+#     but with a certificate made for the run): the remote process dials
+#     out to it, a new device pairs with the pairing string
+#     `marspot-remote pair` prints, follows the same conversation, and
+#     the relay's capture of everything it forwarded holds none of it
+#     readable.
 #
 # No account and no model: the stand-in is bin/_peerbus_fake_claude.py.
 # Sandbox-only: MARSPOT_STATE_DIR and HOME are redirected.  Opens a
@@ -38,6 +44,7 @@ fail() {
   echo "FAIL: $*"
   echo "  --- remote log:"; tail -20 "$MARSPOT_STATE_DIR/logs/marspot-remote.log" 2>/dev/null | sed 's/^/    /'
   echo "  --- probe:"; tail -40 "$SB/probe.out" "$SB/probe.err" 2>/dev/null | sed 's/^/    /'
+  echo "  --- relay:"; tail -10 "$SB/relay.log" "$SB/relay-probe.err" 2>/dev/null | sed 's/^/    /'
   echo "  --- shell lines on remote and convo:"; grep -iE 'remote|convo' "$APPLOG" 2>/dev/null | tail -20 | cut -c1-240 | sed 's/^/    /'
   exit 1
 }
@@ -46,13 +53,14 @@ ok() { echo "  ✓ $1"; }
 cleanup() {
   local rc=$?
   [[ -n "${FAKE_PID:-}" ]] && kill "$FAKE_PID" 2>/dev/null
+  [[ -n "${RELAY_PID:-}" ]] && kill "$RELAY_PID" 2>/dev/null
   dev_kill_shell_core
   dev_sweep_dead_inboxes
   (( rc != 0 )) || rm -rf "$SB"
 }
 trap cleanup EXIT
 
-for b in marspot-shell marspot-core marspot-session marspot-remote marspot-remote-probe; do
+for b in marspot-shell marspot-core marspot-session marspot-remote marspot-remote-probe marspot-relay; do
   [[ -x "$BIN/$b" ]] || fail "$BIN/$b is not built (bin/test-e2e-remote.sh builds release first)"
 done
 
@@ -150,6 +158,38 @@ done
 grep -qaF "Please fix the parser" "$SB/plain.bin" || fail "the plain dump is not the device's plaintext"
 ! grep -qaF "Please fix the parser" "$SB/raw.bin" || fail "the conversation crossed the socket readable"
 ok "nothing the fold hides reached the device, and the socket carried no readable text"
+
+echo "==> the same through the relay"
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=localhost \
+  -addext subjectAltName=DNS:localhost -addext basicConstraints=critical,CA:FALSE \
+  -keyout "$SB/relay-key.pem" -out "$SB/relay-cert.pem" >/dev/null 2>&1 || fail "no certificate for the relay"
+RELAY_AT="127.0.0.1:$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
+"$BIN/marspot-relay" --wt "$RELAY_AT" --ws "$RELAY_AT" --cert "$SB/relay-cert.pem" --key "$SB/relay-key.pem" \
+  --capture "$SB/capture.bin" >"$SB/relay.log" 2>&1 < /dev/null &
+RELAY_PID=$!
+printf 'remote_enabled = true\nremote_relay = "%s"\n' "$RELAY_AT" > "$MARSPOT_STATE_DIR/settings.toml"
+for (( i = 0; i < 150; i++ )); do
+  NEW_PID="$(cut -d' ' -f1 "$REMOTE_DIR/remote.pid" 2>/dev/null)"
+  [[ -n "$NEW_PID" && "$NEW_PID" != "$REMOTE_PID" ]] && grep -q '^registered ' "$REMOTE_DIR/relay.state" 2>/dev/null && break
+  sleep 0.2
+done
+[[ "$NEW_PID" != "$REMOTE_PID" ]] || fail "the remote process was not restarted for the relay"
+grep -q '^registered ' "$REMOTE_DIR/relay.state" 2>/dev/null || fail "the remote process never registered with the relay"
+REMOTE_PID="$NEW_PID"
+ok "remote_relay restarted the remote process ($REMOTE_PID), registered with the relay at $RELAY_AT"
+PAIRING="$("$BIN/marspot-remote" pair --dir "$REMOTE_DIR" --relay "$RELAY_AT")" || fail "no pairing string"
+"$BIN/marspot-remote-probe" watch-relay "$PAIRING" "$SB/relay-cert.pem" 0c0d 25 90 "$SB/relay-plain.bin" "$SB/relay-raw.bin" \
+  > "$SB/relay-probe.out" 2> "$SB/relay-probe.err" || fail "the probe through the relay failed"
+grep -q $'^0c0d\t' "$REMOTE_DIR/devices.tsv" || fail "the paired device is not in the device table"
+ok "a new device paired with the pairing string and was entered in the device table"
+diff <(expected) <(grep '^msg' "$SB/relay-probe.out") > "$SB/relay-diff.txt" || { cat "$SB/relay-diff.txt"; fail "the conversation through the relay is not the record's"; }
+ok "through the relay the device holds the same 25 messages"
+[[ -s "$SB/capture.bin" ]] || fail "the relay captured nothing"
+for mark in QUEUE_MARK GREP_MARK AGENT_MARK AGENT_PROMPT_MARK FETCH_MARK FETCH_PROMPT_MARK SYSPROMPT_MARK REMINDER_MARK THINK_MARK FILE_MARK EDIT_OLD_MARK EDIT_NEW_MARK WRITE_MARK SIDECHAIN_MARK HOOK_MARK SUMMARY_MARK "Please fix the parser" "Looking at it." /work/demo; do
+  ! grep -qaF "$mark" "$SB/capture.bin" || fail "the relay saw \"$mark\""
+done
+grep -qaF "Please fix the parser" "$SB/relay-plain.bin" || fail "the plain dump through the relay is not the device's plaintext"
+ok "the relay forwarded $(wc -c < "$SB/capture.bin" | tr -d ' ') bytes and none of the conversation was readable in them"
 
 printf 'remote_enabled = false\n' > "$MARSPOT_STATE_DIR/settings.toml"
 for (( i = 0; i < 100; i++ )); do kill -0 "$REMOTE_PID" 2>/dev/null || break; sleep 0.2; done

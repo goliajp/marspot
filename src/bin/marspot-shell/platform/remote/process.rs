@@ -36,8 +36,8 @@ pub(super) fn spawn(cfg: &Config) -> io::Result<i32> {
         .arg(&cfg.dir)
         .arg("--control")
         .arg(&cfg.control)
-        .arg("--listen")
-        .arg(&cfg.want.listen)
+        .args(cfg.want.relay.iter().flat_map(|r| ["--relay", r.as_str()]))
+        .args(cfg.want.listen.iter().flat_map(|l| ["--listen", l.as_str()]))
         .args(cfg.want.origins.iter().flat_map(|o| ["--origin", o.as_str()]))
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
@@ -53,7 +53,7 @@ pub(super) fn spawn(cfg: &Config) -> io::Result<i32> {
         });
     }
     let pid = cmd.spawn()?.id() as i32;
-    lx_info!("remote.started", "the remote clients' process started", pid = pid, listen = cfg.want.listen.as_str());
+    lx_info!("remote.started", "the remote clients' process started", pid = pid, relay = cfg.want.relay.as_deref().unwrap_or(""), listen = cfg.want.listen.as_deref().unwrap_or(""));
     Ok(pid)
 }
 

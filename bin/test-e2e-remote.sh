@@ -197,7 +197,7 @@ if [[ ${E2E_LOCK:-heavy} != bench ]]; then
   remote_tracked "source ~/.cargo/env && cd ~/$REMOTE_DIR && export MARSPOT_GIT_SHA=$commit && \
     /usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(until_for "$BUILD_TIMEOUT") $(lock_key e2e build) bin/_bounded.sh $BUILD_TIMEOUT \
     sh -c 'cargo build --release ${E2E_FEATURES:+--features $E2E_FEATURES} --bin marspot-shell --bin marspot-core --bin marspot-session \
-      && cargo build --release -p marspot-peer -p marspot-remote'" \
+      && cargo build --release -p marspot-peer -p marspot-remote -p marspot-relay'" \
     >"$LOCK_LOCAL/build.log" 2>&1 || { tail -5 "$LOCK_LOCAL/build.log"; echo "FAIL: release build on $HOST" >&2; exit 1; }
   tail -2 "$LOCK_LOCAL/build.log"
   # macOS assesses a freshly built executable on its first exec, for an

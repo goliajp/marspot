@@ -41,6 +41,8 @@
 #                           device connected; with IDLE_READINGS the remote
 #                           process is also measured alone, under
 #                           IDLE_REMOTE_BUDGET wake-ups per second (0.1)
+#   IDLE_REMOTE_RELAY       with IDLE_REMOTE, host:port of a relay the
+#                           remote process stays registered with
 #   IDLE_LAYOUTS            "1x1,2x2,4x3": measure each layout in turn, a
 #                           fresh sandbox app for each
 #   IDLE_BUSY_LOAD          load1 over which the host counts as busy (5.0)
@@ -115,6 +117,7 @@ dev_wipe_state
 rm -rf "$MARSPOT_STATE_DIR/sessions" "$MARSPOT_STATE_DIR/retired"
 mkdir -p "$MARSPOT_STATE_DIR/logs"
 [[ -z ${IDLE_REMOTE:-} ]] || printf 'remote_enabled = true\n' >> "$MARSPOT_STATE_DIR/settings.toml"
+[[ -z ${IDLE_REMOTE:-} || -z ${IDLE_REMOTE_RELAY:-} ]] || printf 'remote_relay = "%s"\n' "$IDLE_REMOTE_RELAY" >> "$MARSPOT_STATE_DIR/settings.toml"
 
 # One window of COLS x ROWS fresh panes -- the restore format the shell
 # reads at start (see bin/test-close-last-pane.sh for the same seed).
@@ -169,6 +172,8 @@ if [[ -n ${IDLE_READINGS:-} ]]; then
     # its pid from the shell's own record of it; no device ever connects
     rpid="$(cut -d' ' -f1 "$MARSPOT_STATE_DIR/remote/remote.pid" 2>/dev/null)"
     [[ -n $rpid ]] && kill -0 "$rpid" 2>/dev/null || fail "remote access is on but no remote process runs"
+    [[ -z ${IDLE_REMOTE_RELAY:-} ]] || grep -q '^registered ' "$MARSPOT_STATE_DIR/remote/relay.state" 2>/dev/null \
+      || fail "the remote process is not registered with the relay at $IDLE_REMOTE_RELAY"
     "$ROOT/bin/_idle_wakeups.py" --label "marspot-dev remote process, no device" --window "$WINDOW" \
       --readings "$IDLE_READINGS" --budget "${IDLE_REMOTE_BUDGET:-0.1}" \
       --pattern "$BIN_RE/marspot-remote( |\$)"
