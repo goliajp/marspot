@@ -40,8 +40,8 @@ impl Fixture {
 
     /// A message process for this record, not waited for.
     fn spawn(&self, hello_ms: u64) -> Child {
-        Command::new(env!("CARGO_BIN_EXE_marspot-peer"))
-            .args(["mail", self.dir.to_str().unwrap(), &self.shell_pid().to_string()])
+        Command::new(env!("CARGO_BIN_EXE_marspot-mail"))
+            .args([self.dir.to_str().unwrap(), &self.shell_pid().to_string()])
             .env("MARSPOT_TEST_MAIL_HELLO_MS", hello_ms.to_string())
             .env("MARSPOT_STATE_DIR", self.dir.join("state"))
             .stdin(Stdio::null())
@@ -197,7 +197,7 @@ fn a_new_image_that_says_hello_keeps_it() {
             let h = f.ask(&hello);
             assert_eq!(h.get("ok").and_then(Value::bool), Some(true));
             assert_eq!(h.get("proto").and_then(Value::i64), Some(marspot_peer::mail::run::PROTO));
-            let exe = marspot_peer::mail::run::exe_id(Path::new(env!("CARGO_BIN_EXE_marspot-peer")));
+            let exe = marspot_peer::mail::run::exe_id(Path::new(env!("CARGO_BIN_EXE_marspot-mail")));
             assert_eq!(h.str_at("exe"), exe.as_deref(), "names the binary it runs");
             f.shell_execs();
         } else {

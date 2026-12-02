@@ -65,6 +65,7 @@ hdiutil detach "$MNT" -quiet
 APP="$FRESH/Applications/Marspot.app"
 check "app is notarised" notarised --type execute "$APP"
 check "bundle carries marspot-peer" test -x "$APP/Contents/MacOS/marspot-peer"
+check "bundle carries marspot-mail" test -x "$APP/Contents/MacOS/marspot-mail"
 
 echo "==> first launch, empty HOME"
 # The pane's shell, with a note of the environment it was started in:

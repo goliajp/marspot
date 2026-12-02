@@ -33,7 +33,7 @@ pub(super) fn left_in(body: &str, all: &[ProcRow]) -> Option<Vec<(String, ProcNo
     (!out.is_empty()).then_some(out)
 }
 
-/// The message process (`marspot-peer mail`), from the pid file it
+/// The message process (`marspot-mail`), from the pid file it
 /// writes: `<pid> <start in µs>`.  None when it is not running.
 pub(super) fn services(all: &[ProcRow]) -> Option<Vec<(String, ProcNode)>> {
     let body = std::fs::read_to_string(marspot::paths::state_root().join("peerbus").join("mail").join("mail.pid")).ok()?;
@@ -62,5 +62,5 @@ pub(super) fn services_in(body: &str, all: &[ProcRow]) -> Option<Vec<(String, Pr
     let start: u64 = words.next()?.parse().ok()?;
     let row = all.iter().find(|r| r.pid == pid && r.start_us == start)?;
     let tree = marspot_proc::tree_rooted_at(row.pid, all)?;
-    Some(vec![("marspot-peer mail".to_string(), tree)])
+    Some(vec![("marspot-mail".to_string(), tree)])
 }

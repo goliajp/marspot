@@ -16,7 +16,7 @@
 #
 # Options:
 #   --bin-dir DIR   where marspot-shell / marspot-core / marspot-session /
-#                   marspot-peer are
+#                   marspot-peer / marspot-mail are
 #   --out PATH      the .app to create or refresh
 #   --version V     override the product version (default: read from Cargo.toml)
 #   --scaffold-only write the plist and icon but do NOT place binaries
@@ -64,7 +64,9 @@ BUILD="$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || true)"
 # marspot-peer is not a layer of the app: agent sessions run it to
 # message each other.  It ships here so a machine that has only the
 # app has it, and the shell looks beside itself for it first.
-BINARIES=(marspot-shell marspot-core marspot-session marspot-peer)
+# marspot-mail is the message process the shell starts; an update puts
+# a newer one in binaries/current/, which the shell looks in first.
+BINARIES=(marspot-shell marspot-core marspot-session marspot-peer marspot-mail)
 # the remote clients' process: the shell starts it when remote access
 # is on.  Taken when built; sandbox bundles of tests that never switch
 # remote access on are assembled without it.

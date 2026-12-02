@@ -13,7 +13,7 @@ fn bounce(from: &str, to: &str, id: &str, why: &str) {
     let sent = super::courier::target(from, &super::post::live_panes())
         .and_then(|(socket, _)| crate::inbox::write(&socket, &super::drop_off::refused(to, id, why)));
     if let Err(e) = sent {
-        eprintln!("marspot-peer mail: the sender of refused message {id} could not be told: {e}");
+        eprintln!("marspot-mail: the sender of refused message {id} could not be told: {e}");
     }
 }
 
@@ -49,7 +49,7 @@ impl Daemon {
                 }
                 Ok(req @ (Request::Step(_) | Request::Turn(..))) => drop(self.request(req)?),
                 Ok(_) => {}
-                Err(e) => eprintln!("marspot-peer mail: an outbox line is not a report: {e}"),
+                Err(e) => eprintln!("marspot-mail: an outbox line is not a report: {e}"),
             }
         }
         let _ = std::fs::remove_file(taken);

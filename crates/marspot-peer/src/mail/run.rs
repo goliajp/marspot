@@ -1,4 +1,4 @@
-//! `marspot-peer mail <dir> <shell pid>`: the message process.
+//! `marspot-mail <dir> <shell pid>`: the message process.
 //!
 //! The shell starts it and is its owner: it ends when the shell exits,
 //! and when the shell exec's a new image that does not say hello in

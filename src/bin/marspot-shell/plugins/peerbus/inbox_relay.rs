@@ -61,8 +61,9 @@ fn own(dir: &Path, private: &Path, agent: i32, key: u64, upstream: &Path) -> std
     let path = dir.join(format!("{agent}-{}.sock", marspot_peer::rand::hex(8)));
     let send = private.join(format!("{key}-{}-send.sock", marspot_peer::rand::hex(4)));
     let _ = std::fs::remove_file(&send);
-    let bin = super::inbox::peer_bin().ok_or_else(|| std::io::Error::other("marspot-peer is not installed"))?;
-    let mut child = Command::new(bin)
+    let bin = super::mail_proc::bin().ok_or_else(|| std::io::Error::other("neither marspot-mail nor marspot-peer is installed"))?;
+    // `relay` in marspot-mail and in an earlier marspot-peer alike
+    let mut child = Command::new(bin.path)
         .arg("relay")
         .args([&path, upstream, &send])
         .stdin(Stdio::piped())

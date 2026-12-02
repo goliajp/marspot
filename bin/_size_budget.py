@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Binary size budgets: one absolute budget per binary per product minor version.
 
-  _size_budget.py binaries                 the binaries that carry a budget
+  _size_budget.py binaries                 the binaries that carry a budget, then
+                                           the ones only measured (REPORTED)
   _size_budget.py check [root]             is every budget backed by its table
   _size_budget.py raw <map> <bin-file> <name> <out.tsv> [root]
                                            module table from a link map, no budget yet
@@ -53,6 +54,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _size_map  # noqa: E402
 
 BINARIES = ("marspot-shell", "marspot-core", "marspot-session", "marspot-peer")
+# measured and printed by the bench, with a link map table, but carrying
+# no budget yet: no size row, nothing gates on them
+REPORTED = ("marspot-mail",)
 BUDGET_FILE = os.path.join("bench", "size-budget.json")
 TABLE_DIR = os.path.join("bench", "size-tables")
 HISTORY_FILE = "size-history.tsv"
@@ -318,7 +322,7 @@ def append_history(record, hist_dir):
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "binaries":
-        print(" ".join(BINARIES))
+        print(" ".join(BINARIES + REPORTED))
     elif cmd == "check":
         problems = check(argv[2] if len(argv) > 2 else ROOT)
         for p in problems:

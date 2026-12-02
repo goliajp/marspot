@@ -52,9 +52,9 @@ fn process_panel_lists_what_closed_panes_left_as_recorded_and_still_running() {
 
 #[test]
 fn process_panel_lists_the_message_process_while_its_pid_file_names_it() {
-    let all = vec![row(1, 0, "launchd"), row(80, 1, "marspot-peer")];
+    let all = vec![row(1, 0, "launchd"), row(80, 1, "marspot-mail")];
     let got = services_in("80 1080\n", &all).expect("running");
-    assert_eq!(got.iter().map(|(l, t)| (l.as_str(), t.pid)).collect::<Vec<_>>(), vec![("marspot-peer mail", 80)]);
+    assert_eq!(got.iter().map(|(l, t)| (l.as_str(), t.pid)).collect::<Vec<_>>(), vec![("marspot-mail", 80)]);
     assert!(services_in("80 7\n", &all).is_none(), "its pid is another process's now");
     assert!(services_in("90 1090\n", &all).is_none(), "not running");
     assert!(services_in("", &all).is_none());

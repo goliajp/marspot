@@ -31,7 +31,7 @@ fail() {
   exit 2
 }
 trap dev_kill_shell_core EXIT
-for b in marspot-shell marspot-core marspot-session marspot-peer; do
+for b in marspot-shell marspot-core marspot-session marspot-peer marspot-mail; do
   [[ -x $BIN/$b ]] || fail "$BIN/$b is not built"
 done
 mkdir -p "$(dirname "$OUT")"

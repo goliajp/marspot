@@ -265,7 +265,8 @@ mod tests {
         d
     }
 
-    /// The relay built with this test binary: `target/<profile>/marspot-peer`.
+    /// `target/<profile>/marspot-peer`: the relay is the `marspot-mail`
+    /// built beside it.
     fn relay_bin() -> PathBuf {
         marspot_term::test_env::built_binary("marspot-peer")
     }

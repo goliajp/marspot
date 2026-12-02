@@ -114,10 +114,10 @@ fi
 
 # ── 1. Build ──────────────────────────────────────────────────────
 if (( BUILD )); then
-  echo "==> building release (shell + core + session + peer cli + remote)"
+  echo "==> building release (shell + core + session + peer cli + mail + remote)"
   # an unstaged edit moves no git file build.rs watches; this variable reruns it so the name follows the tree
   ( cd "$ROOT" && MARSPOT_GIT_SHA="$("$ROOT/bin/_git-sha.sh")" cargo build --release \
-      --bin marspot-shell --bin marspot-core --bin marspot-session --bin marspot-peer --bin marspot-remote 2>&1 | tail -3 )
+      --bin marspot-shell --bin marspot-core --bin marspot-session --bin marspot-peer --bin marspot-mail --bin marspot-remote 2>&1 | tail -3 )
 fi
 # marspot-session is the per-pane L3 engine: core spawns it as its
 # sibling, so it must ship in the bundle (and ride updates) or L3 silently
@@ -151,41 +151,8 @@ if [[ -z "$SIGN_ID" ]]; then
   SIGN_ID=$(security find-identity -v -p codesigning 2>/dev/null \
             | awk -F'"' '/Developer ID Application/{print $2; exit}')
 fi
-# Signing is not advisory.  An adhoc binary costs the first-run amfid
-# stall AND fails the csreq behind the Developer Tools grant, so the
-# whole app loses its Gatekeeper exemption — every binary the user
-# compiles then pays a scan.  Both used to be a WARN and an install
-# that carried on regardless; a silent downgrade to adhoc is exactly
-# the outcome nobody would have chosen if asked.  Refuse instead, and
-# say what to do.  `MARSPOT_ALLOW_ADHOC=1` makes it a deliberate act.
-adhoc_bail() {
-  echo "" >&2
-  echo "==> REFUSING to install adhoc-signed binaries." >&2
-  echo "    $1" >&2
-  echo "" >&2
-  echo "    An adhoc binary stalls 30-60 s in amfid on first run, and does" >&2
-  echo "    not satisfy the code requirement behind the Developer Tools" >&2
-  echo "    grant — so everything you compile inside marspot pays a" >&2
-  echo "    Gatekeeper scan on ITS first run too." >&2
-  echo "" >&2
-  if [[ -n "${SSH_CONNECTION:-}" ]]; then
-    echo "    You are over ssh, where codesign cannot reach the login" >&2
-    echo "    keychain (errSecInternalComponent, even though" >&2
-    echo "    find-identity lists the cert).  Two ways out:" >&2
-    echo "" >&2
-    echo "      • from your workstation:  bin/install-remote.sh <host>" >&2
-    echo "        (signs locally, ships a signed bundle; no private key" >&2
-    echo "         and no keychain password ever leaves this machine)" >&2
-    echo "      • or on that host, once:" >&2
-    echo "          security unlock-keychain ~/Library/Keychains/login.keychain-db" >&2
-  else
-    echo "    Install a 'Developer ID Application' certificate, or set" >&2
-    echo "    MARSPOT_SIGN_ID to the identity you want used." >&2
-  fi
-  echo "" >&2
-  echo "    MARSPOT_ALLOW_ADHOC=1 proceeds anyway, knowing the above." >&2
-  exit 1
-}
+# adhoc_bail and install_current
+source "$(dirname "$0")/_install-current.sh"
 if [[ -n "$SIGN_ID" ]]; then
   echo "==> signing release binaries"
   echo "    identity: $SIGN_ID"
@@ -244,30 +211,14 @@ else
   echo "==> marspot-peer not built (--no-build): ~/.local/bin/marspot-peer left as it was"
 fi
 
-# ── 1d. marspot-remote ────────────────────────────────────────────
-# The remote clients' process, started by the shell when remote access
-# is on.  Not a layer of the swap: the shell looks for it beside itself,
-# then in binaries/current/ (where a shell update runs from), then in
-# the bundle.  binaries/current/ is outside the sealed bundle, so it is
-# written every install; a running one keeps its inode and is started
-# again from the new file the next time the shell starts it.
-REMOTE="$TARGET/marspot-remote"
-if [[ -x "$REMOTE" ]]; then
-  if [[ -n "$SIGN_ID" ]] && ! out=$(codesign --force --sign "$SIGN_ID" --timestamp=none "$REMOTE" 2>&1); then
-    echo "$out" | sed "s/^/    /" >&2
-    [[ -n "${MARSPOT_ALLOW_ADHOC:-}" ]] || adhoc_bail "codesign failed for marspot-remote."
-  fi
-  mkdir -p "$TREE/current"
-  if cmp -s "$REMOTE" "$TREE/current/marspot-remote"; then
-    echo "==> binaries/current/marspot-remote unchanged"
-  else
-    install -m 0755 "$REMOTE" "$TREE/current/marspot-remote"
-    xattr -c "$TREE/current/marspot-remote" 2>/dev/null || true
-    echo "==> installed binaries/current/marspot-remote"
-  fi
-else
-  echo "==> marspot-remote not built (--no-build): left as it was"
-fi
+# ── 1c'. marspot-mail, marspot-remote ─────────────────────────────
+# Not layers of the swap: the shell starts them from binaries/current/
+# first (marspot-mail, the message process; marspot-remote, the remote
+# clients' process when remote access is on).  A running message
+# process is replaced by the next image of the shell, records and
+# inboxes carried over; a running marspot-remote by its next start.
+install_current marspot-mail
+install_current marspot-remote
 
 # ── 2. Scaffold the bundle ────────────────────────────────────────
 # One builder, shared with the release workflow — see

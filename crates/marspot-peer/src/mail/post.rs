@@ -112,7 +112,7 @@ impl Post {
             }
             match self.listen(addr) {
                 Ok(b) => drop(inner.boxes.insert(code, b)),
-                Err(e) => eprintln!("marspot-peer mail: cannot listen on {addr}: {e}"),
+                Err(e) => eprintln!("marspot-mail: cannot listen on {addr}: {e}"),
             }
         }
         inner.open = open;

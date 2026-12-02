@@ -1,4 +1,4 @@
-//! The message process, `marspot-peer mail`: the one writer of the
+//! The message process, `marspot-mail`: the one writer of the
 //! record of messages between panes.  The shell starts it and owns it:
 //! it ends with the shell.  A silent update exec's the shell and keeps
 //! the process running; the new image says hello to it over its control
@@ -51,6 +51,36 @@ pub(crate) fn dir() -> PathBuf {
     marspot_term::paths::state_root().join("peerbus").join("mail")
 }
 
+/// What starts the message process and the relays a shell runs itself.
+pub(super) struct MailBin {
+    pub(super) path: PathBuf,
+    /// `marspot-peer` of an earlier release, which runs the message
+    /// process as its `mail` mode and relays as its `relay` mode.
+    pub(super) peer: bool,
+}
+
+/// The `marspot-mail` to start: in the binaries tree an update runs
+/// from, where the updater's staged one is moved first, else beside
+/// this binary, in the app bundle, or beside `marspot-peer`.  Failing
+/// those, `marspot-peer` itself: an updater of a release before
+/// marspot-mail does not stage it, and that release's marspot-peer runs
+/// the modes itself.
+pub(super) fn bin() -> Option<MailBin> {
+    if let Err(e) = marspot_term::updater::promote_pending_mail() {
+        lx_warn!("peerbus.mail.promote_failed", &format!("{e}"));
+    }
+    let tree = marspot_term::paths::binaries_root().join("current");
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let bundle = std::env::var_os("MARSPOT_BUNDLE_DIR").map(PathBuf::from);
+    let peer = super::inbox::peer_bin();
+    let peer_dir = peer.as_deref().and_then(Path::parent).map(Path::to_path_buf);
+    let mail = [Some(tree), beside, bundle, peer_dir].into_iter().flatten().map(|d| d.join("marspot-mail")).find(|p| p.is_file());
+    match mail {
+        Some(path) => Some(MailBin { path, peer: false }),
+        None => peer.map(|path| MailBin { path, peer: true }),
+    }
+}
+
 pub(super) fn restart_path(dir: &Path) -> PathBuf {
     dir.join("mail.restart")
 }
@@ -60,13 +90,13 @@ fn backoff(failures: u32) -> Duration {
 }
 
 impl Keeper {
-    pub(super) fn start(dir: PathBuf, bin: Option<PathBuf>) -> Keeper {
+    pub(super) fn start(dir: PathBuf, bin: Option<MailBin>) -> Keeper {
         let mut k = Keeper { dir, proc: None, failures: 0, retry_at: None };
         k.try_start(bin);
         k
     }
 
-    fn try_start(&mut self, bin: Option<PathBuf>) {
+    fn try_start(&mut self, bin: Option<MailBin>) {
         self.proc = start(&self.dir, bin);
         match self.proc {
             Some(_) => {
@@ -89,7 +119,7 @@ impl Keeper {
 
     /// Started again once its wait is over; a process that ran longer
     /// than the longest wait starts again at once.
-    pub(super) fn keep(&mut self, bin: impl FnOnce() -> Option<PathBuf>) {
+    pub(super) fn keep(&mut self, bin: impl FnOnce() -> Option<MailBin>) {
         if let Some(p) = self.proc.as_mut() {
             if !p.ended() {
                 return;
@@ -126,14 +156,14 @@ impl Keeper {
 /// Take over the process an earlier image of this shell started, if it
 /// runs `bin` and this protocol; otherwise stop it and start one.
 /// None when no process could be started.
-pub(super) fn start(dir: &Path, bin: Option<PathBuf>) -> Option<MailProc> {
+pub(super) fn start(dir: &Path, bin: Option<MailBin>) -> Option<MailProc> {
     let me = std::process::id() as i32;
     if let Some(h) = hello(dir, me) {
         // a child of this pid; this image waits for it now, not the
         // pass that reaps what an earlier image left
         let gone = crate::inherited::disown(h.pid);
         let old = MailProc { pid: h.pid, dir: dir.to_path_buf(), started: Instant::now(), gone };
-        let current = bin.as_deref().and_then(exe_id);
+        let current = bin.as_ref().and_then(|b| exe_id(&b.path));
         if h.proto == Some(PROTO) && (current.is_none() || current == h.exe) {
             lx_info!("peerbus.mail.adopted", "the message process an earlier image started answered hello", pid = h.pid);
             return Some(old);
@@ -142,7 +172,7 @@ pub(super) fn start(dir: &Path, bin: Option<PathBuf>) -> Option<MailProc> {
         old.stop_with(r#"{"op":"stop","keep":true}"#);
     }
     let Some(bin) = bin else {
-        lx_warn!("peerbus.mail.no_binary", "marspot-peer is not installed; no message process");
+        lx_warn!("peerbus.mail.no_binary", "neither marspot-mail nor marspot-peer is installed; no message process");
         return None;
     };
     match spawn(dir, &bin, me) {
@@ -160,11 +190,14 @@ pub(super) fn start(dir: &Path, bin: Option<PathBuf>) -> Option<MailProc> {
     }
 }
 
-fn spawn(dir: &Path, bin: &Path, me: i32) -> std::io::Result<i32> {
+fn spawn(dir: &Path, bin: &MailBin, me: i32) -> std::io::Result<i32> {
     std::fs::DirBuilder::new().mode(0o700).recursive(true).create(dir)?;
     let err = err_file(&dir.join("mail.err"))?;
-    let child = Command::new(bin)
-        .arg("mail")
+    let mut cmd = Command::new(&bin.path);
+    if bin.peer {
+        cmd.arg("mail");
+    }
+    let child = cmd
         .arg(dir)
         .arg(me.to_string())
         .stdin(Stdio::null())

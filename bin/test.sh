@@ -81,7 +81,7 @@ export MARSPOT_ACCOUNTS_DIR="${MARSPOT_ACCOUNTS_DIR:-$MARSPOT_STATE_DIR/accounts
 # visible in L3's own log, invisible to the assertion watching for it.
 cargo build --bin marspot-session
 # Same for the peerbus inbox tests, which start a real relay.
-cargo build -p marspot-peer --bin marspot-peer
+cargo build -p marspot-peer --bin marspot-peer --bin marspot-mail
 # The embed tests drive the example host as a separate process.
 cargo build -p marspot-embed --example embed_host
 # The pixel snapshots compare against a committed baseline only under

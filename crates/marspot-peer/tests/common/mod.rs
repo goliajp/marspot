@@ -32,8 +32,8 @@ pub struct Fixture {
 }
 
 fn spawn_mail(dir: &Path, shell: u32, hello_ms: u64, env: &[(String, String)]) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_marspot-peer"))
-        .args(["mail", dir.join("mail").to_str().unwrap(), &shell.to_string()])
+    Command::new(env!("CARGO_BIN_EXE_marspot-mail"))
+        .args([dir.join("mail").to_str().unwrap(), &shell.to_string()])
         .env("MARSPOT_TEST_MAIL_HELLO_MS", hello_ms.to_string())
         .env("MARSPOT_STATE_DIR", dir.join("state"))
         .env("HOME", dir.join("home"))

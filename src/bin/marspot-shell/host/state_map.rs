@@ -246,26 +246,26 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     // the relay is marspot-peer, another binary
     e("peerbus/<n>-in.sock", Runtime, "peerbus inbox relay", "one per relay", true),
     e("peerbus/<n>-send.sock", Runtime, "peerbus inbox relay", "one per relay", true),
-    // the message process is marspot-peer, another binary; a new image
+    // the message process is marspot-mail, another binary; a new image
     // of the shell reconnects to it
-    e("peerbus/mail/<date>.log", Fact, "marspot-peer mail (record)", "15 days and 64 MiB, whole days, never one with an open message", true),
-    e("peerbus/mail/bodies/<date>/*", Fact, "marspot-peer mail (record)", "256 MiB, removed with their day", true),
-    e("peerbus/mail/open.snapshot", Derived, "marspot-peer mail (record)", "the open messages, 4096 at most", true),
-    e("peerbus/mail/ctl.sock", Runtime, "marspot-peer mail", "socket", true),
-    e("peerbus/mail/mail.pid", Runtime, "marspot-peer mail", "one line", true),
+    e("peerbus/mail/<date>.log", Fact, "marspot-mail (record)", "15 days and 64 MiB, whole days, never one with an open message", true),
+    e("peerbus/mail/bodies/<date>/*", Fact, "marspot-mail (record)", "256 MiB, removed with their day", true),
+    e("peerbus/mail/open.snapshot", Derived, "marspot-mail (record)", "the open messages, 4096 at most", true),
+    e("peerbus/mail/ctl.sock", Runtime, "marspot-mail", "socket", true),
+    e("peerbus/mail/mail.pid", Runtime, "marspot-mail", "one line", true),
     e("peerbus/mail/mail.err", Runtime, "peerbus mail_proc (the message process's stderr)", "64 KiB of earlier runs, cut at each start", false),
-    e("peerbus/mail/mail.lock", Runtime, "marspot-peer mail (one writer)", "empty", true),
+    e("peerbus/mail/mail.lock", Runtime, "marspot-mail (one writer)", "empty", true),
     e("peerbus/mail/mail.restart", Runtime, "peerbus mail_proc (wait before the next start)", "one line", true),
     // reports the message process did not answer, read at its next start
-    e("peerbus/mail/outbox.jsonl", Runtime, "marspot-peer mail report (the shell, the agents' hooks)", "4 MiB, emptied when read", true),
-    e("peerbus/mail/outbox.taking", Runtime, "marspot-peer mail (outbox being read)", "removed once read", true),
-    e("peerbus/mail/turns.state", Derived, "marspot-peer mail turns (what hooks reported)", "512 panes", true),
+    e("peerbus/mail/outbox.jsonl", Runtime, "marspot-mail report (the shell, the agents' hooks)", "4 MiB, emptied when read", true),
+    e("peerbus/mail/outbox.taking", Runtime, "marspot-mail (outbox being read)", "removed once read", true),
+    e("peerbus/mail/turns.state", Derived, "marspot-mail turns (what hooks reported)", "512 panes", true),
     // the panes the shell last said were open, so a process that takes over listens at once
-    e("peerbus/mail/panes.state", Derived, "marspot-peer mail post (the shell's last word on open panes)", "one code per open pane", true),
+    e("peerbus/mail/panes.state", Derived, "marspot-mail post (the shell's last word on open panes)", "one code per open pane", true),
     // the inboxes the message process keeps across the shell's updates
-    e("peerbus/mail/relays/*.json", Runtime, "marspot-peer mail relays (one per kept inbox)", "256 inboxes", true),
-    e("peerbus/mail/relays/*-in.sock", Runtime, "marspot-peer mail relays", "one per kept inbox", true),
-    e("peerbus/mail/relays/*-send.sock", Runtime, "marspot-peer mail relays", "one per kept inbox", true),
+    e("peerbus/mail/relays/*.json", Runtime, "marspot-mail relays (one per kept inbox)", "256 inboxes", true),
+    e("peerbus/mail/relays/*-in.sock", Runtime, "marspot-mail relays", "one per kept inbox", true),
+    e("peerbus/mail/relays/*-send.sock", Runtime, "marspot-mail relays", "one per kept inbox", true),
     e("peerbus/gemini/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("peerbus/kimi/*.jsonl", Fact, "peerbus gemini_bind (mail), marspot-peer hook", "removed once delivered", true),
     e("claude-mcp.json", Derived, "peerbus claude_mcp (config_apply)", "fixed", true),
