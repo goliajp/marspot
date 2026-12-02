@@ -38,6 +38,8 @@ RELAY_AT="127.0.0.1:$(python3 -c 'import socket; s=socket.socket(); s.bind(("127
 "$ROOT/target/release/marspot-relay" --wt "$RELAY_AT" --ws "$RELAY_AT" --cert "$OUT/cert.pem" --key "$OUT/key.pem" \
   >"$OUT/relay.log" 2>&1 < /dev/null &
 RELAY_PID=$!
+sleep 1
+kill -0 "$RELAY_PID" 2>/dev/null || { cat "$OUT/relay.log"; echo "the relay did not start"; exit 2; }
 IDLE_REMOTE=1 IDLE_REMOTE_RELAY="$RELAY_AT" IDLE_JSON="$OUT/relay.json" "$ROOT/bin/measure-idle-marspot.sh"
 relay=$?
 kill "$RELAY_PID" 2>/dev/null
