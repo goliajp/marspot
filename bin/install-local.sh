@@ -114,10 +114,10 @@ fi
 
 # ── 1. Build ──────────────────────────────────────────────────────
 if (( BUILD )); then
-  echo "==> building release (shell + core + session + peer cli + remote)"
+  echo "==> building release (shell + core + session + peer cli + mail + remote)"
   # an unstaged edit moves no git file build.rs watches; this variable reruns it so the name follows the tree
   ( cd "$ROOT" && MARSPOT_GIT_SHA="$("$ROOT/bin/_git-sha.sh")" cargo build --release \
-      --bin marspot-shell --bin marspot-core --bin marspot-session --bin marspot-peer --bin marspot-remote 2>&1 | tail -3 )
+      --bin marspot-shell --bin marspot-core --bin marspot-session --bin marspot-peer --bin marspot-mail --bin marspot-remote 2>&1 | tail -3 )
 fi
 # marspot-session is the per-pane L3 engine: core spawns it as its
 # sibling, so it must ship in the bundle (and ride updates) or L3 silently
@@ -242,6 +242,30 @@ if [[ -x "$PEER" ]]; then
 else
   peer_decision "$PEER" "$HOME/.local/bin/marspot-peer"
   echo "==> marspot-peer not built (--no-build): ~/.local/bin/marspot-peer left as it was"
+fi
+
+# ── 1c'. marspot-mail ────────────────────────────────────────────
+# The message process the shell starts.  Not a layer of the swap: the
+# shell looks for it in binaries/current/ first, so it is written there
+# every install.  A running one keeps its inode; the next image of the
+# shell sees another file there and replaces it, records and inboxes
+# carried over.
+MAIL="$TARGET/marspot-mail"
+if [[ -x "$MAIL" ]]; then
+  if [[ -n "$SIGN_ID" ]] && ! out=$(codesign --force --sign "$SIGN_ID" --timestamp=none "$MAIL" 2>&1); then
+    echo "$out" | sed "s/^/    /" >&2
+    [[ -n "${MARSPOT_ALLOW_ADHOC:-}" ]] || adhoc_bail "codesign failed for marspot-mail."
+  fi
+  mkdir -p "$TREE/current"
+  if cmp -s "$MAIL" "$TREE/current/marspot-mail"; then
+    echo "==> binaries/current/marspot-mail unchanged"
+  else
+    install -m 0755 "$MAIL" "$TREE/current/marspot-mail"
+    xattr -c "$TREE/current/marspot-mail" 2>/dev/null || true
+    echo "==> installed binaries/current/marspot-mail"
+  fi
+else
+  echo "==> marspot-mail not built (--no-build): left as it was"
 fi
 
 # ── 1d. marspot-remote ────────────────────────────────────────────

@@ -62,7 +62,7 @@ cleanup() {
 }
 trap cleanup EXIT
 sw_vers | tr '\n' ' '; echo
-for b in "$SHELL_BIN" "$CORE_BIN" "$SESSION_BIN" "$ROOT/target/release/marspot-peer"; do
+for b in "$SHELL_BIN" "$CORE_BIN" "$SESSION_BIN" "$ROOT/target/release/marspot-peer" "$ROOT/target/release/marspot-mail"; do
   [[ -x $b ]] || { echo "FAIL: $b is not built (cargo build --release, and -p marspot-peer)"; exit 1; }
 done
 

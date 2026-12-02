@@ -7,15 +7,17 @@
 #   marspot-aarch64-apple-darwin.tar.gz
 #   ├── marspot-shell
 #   ├── marspot-core
-#   └── marspot-session   (per-pane L3 engine — staged + promoted by
-#                          core so silent updates carry the session
-#                          binary in lockstep with core)
+#   ├── marspot-session   (per-pane L3 engine — staged + promoted by
+#   │                      core so silent updates carry the session
+#   │                      binary in lockstep with core)
+#   └── marspot-mail      (the message process — staged, and promoted
+#                          by the shell before it starts one)
 #
 # Optional: `--marspot` also includes the legacy single-binary
 # `marspot` for backward compat with v1 single-binary tarballs.
 #
 # Usage:
-#   bin/build-release-tarball.sh                 # build all three
+#   bin/build-release-tarball.sh                 # build all four
 #   bin/build-release-tarball.sh --output /tmp/foo.tar.gz
 #   bin/build-release-tarball.sh --strip         # `strip` the
 #                                                 # binaries first
@@ -70,7 +72,7 @@ done
 # silently disabled all three `--real` suites (real / negative /
 # adversarial update), each of which builds a tarball before it can test
 # anything, from 2026-06-17 until 2026-07-29.
-bins=(marspot-shell marspot-core marspot-session)
+bins=(marspot-shell marspot-core marspot-session marspot-mail)
 (( INCLUDE_MARSPOT )) && bins+=(marspot)
 
 echo "==> building release binaries"

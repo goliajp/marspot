@@ -111,13 +111,14 @@ echo "==> what is running"
 procs | awk -F'\t' '{print "  " $1 "  " $2}' | sed "s|$FRESH|~|"
 check "shell process is still the one that was started" kill -0 $SHELL_PID
 check "core runs from the state directory" from_state marspot-core
-for b in marspot-shell marspot-core marspot-session; do
+check "the message process runs from the state directory" from_state marspot-mail
+for b in marspot-shell marspot-core marspot-session marspot-mail; do
   check "$b in place carries the Developer ID" team "$TREE/current/$b"
   check "$b in place has the Hardened Runtime" runtime "$TREE/current/$b"
 done
 echo "==> what is in place"
 ls -la "$TREE/current" 2>&1 | sed 's/^/  /'
-for b in marspot-shell marspot-core marspot-session; do
+for b in marspot-shell marspot-core marspot-session marspot-mail; do
   echo "  $b: $(codesign -dv "$TREE/current/$b" 2>&1 | grep -E '^(Identifier|TeamIdentifier|CodeDirectory)' | tr '\n' ' ')"
 done
 check "the pane and its session process survived" same_pane

@@ -77,7 +77,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-for b in marspot-shell marspot-core marspot-session marspot-peer; do
+for b in marspot-shell marspot-core marspot-session marspot-peer marspot-mail; do
   [[ -x $BIN/$b ]] || die "$BIN/$b is not built"
 done
 

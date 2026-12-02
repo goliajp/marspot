@@ -23,6 +23,7 @@ trap 'rm -rf "$STAGE"' EXIT
 "$ROOT/bin/build-app-bundle.sh" --out "$STAGE/Marspot.app"
 # a machine with only the app must be able to switch remote access on
 [[ -x "$STAGE/Marspot.app/Contents/MacOS/marspot-remote" ]] || { echo "the bundle has no marspot-remote" >&2; exit 1; }
+[[ -x "$STAGE/Marspot.app/Contents/MacOS/marspot-mail" ]] || { echo "the bundle has no marspot-mail" >&2; exit 1; }
 "$ROOT/bin/notarize.sh" "$STAGE/Marspot.app"
 
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$STAGE/Marspot.app/Contents/Info.plist")"

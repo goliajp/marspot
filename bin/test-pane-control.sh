@@ -49,7 +49,7 @@ die() {
 }
 trap dev_kill_shell_core EXIT
 
-for b in marspot-shell marspot-core marspot-session marspot-peer; do
+for b in marspot-shell marspot-core marspot-session marspot-peer marspot-mail; do
   [[ -x $BIN/$b ]] || die "$BIN/$b is not built (cargo build --release --bin marspot-shell --bin marspot-core --bin marspot-session && cargo build --release -p marspot-peer)"
 done
 
