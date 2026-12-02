@@ -22,7 +22,8 @@ name: ci
 on:
   push:
     branches: ['**']
-    # tags run the web job only: release.yml runs the test job's gate
+    # tags run every job: release.yml's gate runs only when a release is
+    # cut from it, and only on macOS
     tags: ['**']
   pull_request:
 
@@ -35,7 +36,6 @@ permissions:
 
 jobs:
   test:
-    if: github.ref_type != 'tag'
     strategy:
       fail-fast: false
       matrix:
