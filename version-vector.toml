@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1248"  # a conversation read from its start has no older page
+shell   = "0.7.1249"  # a pane's agent reaches pane subscribers when the names table is written
 core    = "0.12.910"  # the settings hit-density test lists the installed fonts once
 session = "0.11.526"  # the shell and core speak countdown frames

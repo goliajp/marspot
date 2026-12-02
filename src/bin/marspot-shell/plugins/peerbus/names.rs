@@ -185,6 +185,8 @@ impl Worker {
             Ok(()) => {
                 lx_info!("peerbus.names.table", "pane names written", panes = table.len());
                 self.pane_table = table.to_vec();
+                // a row's agent is read from this table
+                crate::pane_control::panes_changed();
             }
             Err(e) => lx_warn!("peerbus.names.write_failed", &e.to_string()),
         }
