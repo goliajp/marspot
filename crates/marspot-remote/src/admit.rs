@@ -254,8 +254,10 @@ mod tests {
     fn a_waiter_woken_past_its_deadline_leaves_the_turn_to_another() {
         let t = Turns::default();
         std::mem::forget(t.take(Instant::now() + Duration::from_secs(1)).unwrap());
+        // the deadline is fixed before the thread starts, which may start late
+        let by = Instant::now() + Duration::from_millis(300);
         let (soon, late) = std::thread::scope(|s| {
-            let soon = s.spawn(|| t.take(Instant::now() + Duration::from_millis(300)).is_some());
+            let soon = s.spawn(|| t.take(by).is_some());
             std::thread::sleep(Duration::from_millis(50));
             let late = s.spawn(|| {
                 let at = Instant::now();

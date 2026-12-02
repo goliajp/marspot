@@ -55,8 +55,9 @@ pub fn open_offer(dir: &Path) -> Option<[u8; 32]> {
 
 /// The offer with `key` was proven: remove it, unless the file holds a
 /// newer offer by now, which stays open.  No offer file is nothing to
-/// close.  An offer that cannot be put back is left aside, with the
-/// error: removing it would close an offer nobody proved.
+/// close.  An offer that cannot be put back is closed all the same, as
+/// only the offer file is read; its copy stays aside to be looked at,
+/// with the error.
 pub fn close(dir: &Path, key: &[u8; 32]) -> io::Result<()> {
     let (file, aside) = (dir.join(FILE), dir.join(format!("{FILE}.closing")));
     // taken aside by a rename, as a new offer is written by one: what is
