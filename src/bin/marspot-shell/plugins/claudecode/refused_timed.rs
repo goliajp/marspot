@@ -148,9 +148,14 @@ pub(in crate::plugins::claudecode) fn call_off(host: &dyn PluginHost, tally: &mu
 }
 
 /// A stranded pane whose account answers it again leaves the tally:
-/// false, after telling it to carry on if it was told of a move.
+/// false, after telling it to carry on if it was told of a move, or to
+/// go on if it waited there for the five-hour window.
 pub(super) fn released(host: &dyn PluginHost, tally: &mut Stranding, sid: u64, meta: &BindMeta) -> bool {
     call_off(host, tally, sid, meta, "not_refused");
+    if tally.hold_said == Some(super::refused_choice::FIVE_WAITS) {
+        say::five_renewed(sid, meta.claude.pid, meta.profile_num);
+        host.log(LogLevel::Info, "quota.five.renewed", &format!("sid={sid} P{} answers again", meta.profile_num));
+    }
     false
 }
 
