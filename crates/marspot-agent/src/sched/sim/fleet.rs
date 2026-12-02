@@ -5,8 +5,11 @@
 //!
 //! A pane whose main model is Fable is refused where the Fable window
 //! is spent; any other pane's Fable share falls to other models there
-//! and it is refused only where the week is spent.
+//! and it is refused only where the week is spent.  An account with a
+//! five-hour window (`five`) gives nothing while it is spent, and a
+//! renewal of one is a moment the fleet is run up to.
 
+use super::five;
 use super::price::Price;
 use super::script::{Quota, Script};
 use super::state::{Ev, State};
@@ -77,8 +80,18 @@ fn draws(st: &mut State, s: &Script, dt_h: f64, price: &mut Price) -> (Vec<[f64;
     (draw, short, short_att)
 }
 
-/// The fleet from `st.now` to `t1`.
+/// The fleet from `st.now` to `t1`, five-hour renewals on the way taken
+/// as they come.
 pub fn advance(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
+    while let Some(r) = five::due(st, t1) {
+        span(st, s, r, price);
+        five::renew(st, r);
+    }
+    span(st, s, t1, price);
+    five::renew(st, t1);
+}
+
+fn span(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
     let dt_h = (t1 - st.now) as f64 / 3600.0;
     if dt_h <= 0.0 {
         return;
@@ -96,6 +109,7 @@ pub fn advance(st: &mut State, s: &Script, t1: i64, price: &mut Price) {
         if f + n > EPS {
             g = g.min(a.w / (f + n));
         }
+        g = g.min(five::give(st, j, f + n));
         give[j] = g.clamp(0.0, 1.0);
         short[0] += f * (1.0 - give[j]);
         short[1] += n * (1.0 - give[j]);
@@ -136,6 +150,9 @@ fn take(st: &mut State, draw: &[[f64; 2]], give: &[f64], dt_h: f64, price: &mut 
         served += w - a.w;
         st.served[j][0] += w - a.w;
         st.served[j][1] += v - a.v;
+        if let Some(Some(f)) = st.five.get_mut(j) {
+            f.left = (f.left - (w - a.w)).max(0.0);
+        }
     }
     let open = st.live.iter().filter(|k| st.panes[**k].quota == Quota::Window).count();
     price.load(st.now, served, open as f64 * dt_h);
@@ -145,7 +162,8 @@ fn take(st: &mut State, draw: &[[f64; 2]], give: &[f64], dt_h: f64, price: &mut 
 fn answers(st: &State, s: &Script, k: usize, j: usize) -> bool {
     let a = &st.windowed[j];
     let rate = s.panes[k].turns.get(st.panes[k].turn.unwrap_or(usize::MAX)).map_or([0.0, 1.0], |t| t.rate);
-    if st.panes[k].fable_main && rate[0] > 0.0 { a.phi() > EPS } else { a.w > EPS }
+    let room = if st.panes[k].fable_main && rate[0] > 0.0 { a.phi() > EPS } else { a.w > EPS };
+    room && !five::spent(st, j)
 }
 
 /// Panes in a turn that their account can no longer answer are refused
@@ -193,7 +211,12 @@ pub fn schedule_out(st: &mut State, s: &Script) {
         draw[j][1] += d[1];
     }
     for (j, d) in draw.iter().enumerate() {
-        let at = st.windowed[j].runs_out_in(d[0], d[1]).map(|secs| st.now + (secs.ceil() as i64).max(1));
+        let out = st.windowed[j].runs_out_in(d[0], d[1]);
+        let out = match (out, five::out_in(st, j, d[0] + d[1])) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        };
+        let at = out.map(|secs| st.now + (secs.ceil() as i64).max(1));
         if st.out_at[j].is_some_and(|(was, t)| was == *d && t > st.now) {
             continue;
         }

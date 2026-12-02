@@ -151,6 +151,8 @@ pub struct State {
     /// What each windowed account served since the run began, weeks:
     /// from the week, from the window.
     pub served: Vec<[f64; 2]>,
+    /// Each windowed account's five-hour window, where it has one.
+    pub five: Vec<Option<super::five::Acct>>,
     by_sid: BTreeMap<u64, usize>,
 }
 
@@ -193,7 +195,7 @@ impl State {
             .collect();
         let renewals = s.windowed.iter().map(|a| a.renew.iter().skip(1).rev().copied().collect()).collect();
         let by_sid = s.panes.iter().enumerate().map(|(k, p)| (p.sid, k)).collect();
-        State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0, live: Vec::new(), ended: Vec::new(), read_once: false, day_moves: Vec::new(), served: vec![[0.0; 2]; s.windowed.len()], by_sid }
+        State { now: 0, windowed, credited, panes, renewals, out_gen: vec![0; s.windowed.len()], out_at: vec![None; s.windowed.len()], q: Queue::default(), refused: Vec::new(), notice_gen: 0, live: Vec::new(), ended: Vec::new(), read_once: false, day_moves: Vec::new(), served: vec![[0.0; 2]; s.windowed.len()], five: Vec::new(), by_sid }
     }
 
     /// The pane numbered `sid`, by index.
