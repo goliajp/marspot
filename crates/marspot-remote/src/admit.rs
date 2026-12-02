@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use grpcx_crypto::Ed25519KeyPair;
-use grpcx_crypto::e2e::{PairingOffer, ResponderConfig, Secret32, Session, Verified};
+use grpcx_crypto::e2e::{Devices, PairingOffer, ResponderConfig, Secret32, Session, Verified};
 
 use crate::link::{self, Sink, Source};
 use crate::{E2E_VERSIONS, keys, launches, pairing};
@@ -65,12 +65,14 @@ impl Admission {
                 (device_id.clone(), "pair")
             }
         };
+        let table = keys::Table::read(&self.dir);
         if how != "resume"
-            && let Err(e) = launches::keep(&self.dir, &done.launch, keys::MAX_DEVICES)
+            && let Some(key) = table.device(&device_id)
+            && let Err(e) = launches::keep(&self.dir, &done.launch, &key.public_key, keys::MAX_DEVICES)
         {
             eprintln!("marspot-remote: the launch was not kept: {e}");
         }
-        let name = keys::Table::read(&self.dir).name(&device_id).unwrap_or("").to_string();
+        let name = table.name(&device_id).unwrap_or("").to_string();
         Ok(Admitted { session: done.session, device_id, name, how })
     }
 }

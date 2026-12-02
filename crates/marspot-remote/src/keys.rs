@@ -11,7 +11,9 @@
 //!
 //! The table is read again at every handshake, so a line removed takes
 //! effect at the device's next connection, its launches (`launches`)
-//! included.  A pairing appends a line (`enroll`).
+//! included: a launch counts only while its device id is in the table
+//! with the key the launch was made under.  A pairing appends a line
+//! (`enroll`) and drops any launches left under that id.
 
 use std::fs;
 use std::io::{self, Write};
@@ -120,7 +122,7 @@ impl Devices for Table {
 
     fn launch(&self, resume_id: &[u8; 16]) -> Option<LaunchRecord> {
         let l = self.1.iter().find(|l| l.resume_id == *resume_id)?;
-        self.device(&l.device_id).map(|_| l.record())
+        self.device(&l.device_id).filter(|k| k.public_key == l.device_key).map(|_| l.record())
     }
 }
 
@@ -136,6 +138,7 @@ pub fn enroll(dir: &Path, id: &[u8], key: &DeviceKey, name: &str) -> io::Result<
         ProofForm::WebAuthn { sign_count } => format!("webauthn:{sign_count}"),
     };
     let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    crate::launches::forget_device(dir, id)?;
     let mut f = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(dir.join("devices.tsv"))?;
     writeln!(f, "{}\t{}\t{form}\t{name}", hex(id), hex(&key.public_key))
 }
@@ -157,6 +160,27 @@ mod tests {
         assert!(device(&format!("0a\t{key}\tpasskey")).is_none());
         assert_eq!(unhex("0aff"), Some(vec![10, 255]));
         assert_eq!(unhex("0"), None);
+    }
+
+    #[test]
+    fn a_launch_counts_only_while_its_device_is_in_the_table_with_the_same_key() {
+        use grpcx_crypto::e2e::{LaunchRecord, Secret32};
+        let d = std::env::temp_dir().join(format!("marspot-remote-launch-bind-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        private_dir(&d).unwrap();
+        let key = |b: u8| DeviceKey { public_key: [b; 65], form: ProofForm::Signature };
+        enroll(&d, &[7], &key(4), "phone").unwrap();
+        let rec = LaunchRecord { device_id: vec![7], resume_id: [3; 16], key: Secret32::from_bytes([5; 32]) };
+        crate::launches::keep(&d, &rec, &[4; 65], MAX_DEVICES).unwrap();
+        assert!(Table::read(&d).launch(&[3; 16]).is_some());
+        fs::write(d.join("devices.tsv"), "").unwrap();
+        assert!(Table::read(&d).launch(&[3; 16]).is_none(), "the device was removed: its launch is refused");
+        fs::write(d.join("devices.tsv"), format!("07\t{}\tsig\tother\n", hex(&[9; 65]))).unwrap();
+        assert!(Table::read(&d).launch(&[3; 16]).is_none(), "the same id under another key");
+        fs::write(d.join("devices.tsv"), "").unwrap();
+        enroll(&d, &[7], &key(4), "again").unwrap();
+        assert!(Table::read(&d).launch(&[3; 16]).is_none(), "a pairing starts the id with no launches");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
