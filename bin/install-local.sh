@@ -106,6 +106,10 @@ bundle_bin() { echo "$MACOS/$1"; }
 source "$(dirname "$0")/_install-status.sh"
 # the per-layer swap decision and its INSTALL_LAYERS record
 source "$(dirname "$0")/_install-layers.sh"
+# the bundle's binaries, plist and signature
+source "$(dirname "$0")/_install-bundle.sh"
+# staging into pending/ and whether the app took it
+source "$(dirname "$0")/_install-pending.sh"
 
 if [[ "$MODE" == status ]]; then
   cmd_status
@@ -228,43 +232,12 @@ install_current marspot-remote
 # is only here to make sure the bundle and its plist exist and are
 # current before anything compares against them.
 mkdir -p "$MACOS"
-# Only when the binaries alongside it can be replaced in the same
-# breath.  Info.plist is sealed by the signature of the executable
-# beside it, so rewriting it under a bundle whose binaries are pinned
-# (the app is running) leaves the bundle unverifiable and macOS kills
-# anything launched from it.  Measured the hard way, 2026-09-30.
-#
-# When the app is running, the plist waits for the lander, which
-# replaces the binaries and the plist together and re-signs.
-plist_is_current() {
-  local want have
-  want="$(sed -n '/^\[package\]/,/^\[/p' "$ROOT/Cargo.toml" \
-          | sed -n 's/^version = "\(.*\)"/\1/p' | head -1)"
-  have="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST" 2>/dev/null || echo "")"
-  [[ -n "$want" && "$want" == "$have" ]] || return 1
-  # The per-language resources are written by the same builder and
-  # sealed by the same signature; a change to them alone is a bundle
-  # that is not current either.
-  local d
-  for d in "$ROOT"/assets/lproj/*.lproj; do
-    diff -rq "$d" "$APP/Contents/Resources/${d##*/}" >/dev/null 2>&1 || return 1
-  done
-}
 
 # ── 3. Decide the silent update BEFORE overwriting the bundle ─────
 # Order matters: step 4 overwrites the bundle binaries, so any
 # "did this change?" comparison MUST happen first — otherwise the
 # bundle would compare equal to the build we just copied over it and
 # nothing would ever look changed.
-stage() {
-  local bin="$1"
-  mkdir -p "$TREE/pending"
-  cp "$TARGET/$bin" "$TREE/pending/$bin"
-  xattr -d com.apple.quarantine "$TREE/pending/$bin" 2>/dev/null || true
-  xattr -d com.apple.provenance "$TREE/pending/$bin" 2>/dev/null || true
-  echo "    $bin: staged → pending/"
-}
-
 RUNNING=0; prod_shell_running && RUNNING=1
 SHELL_CHANGED=0; changed marspot-shell  && SHELL_CHANGED=1
 CORE_CHANGED=0;  changed marspot-core   && CORE_CHANGED=1
@@ -305,6 +278,7 @@ print_version_vector
 STAGED=0
 if (( RUNNING )); then
   echo "==> staging changed binaries into the running app"
+  clear_pending
   # L1 (marspot-shell) update path: `apply_pending_update` →
   # `try_apply_shell_self_update` → libc::execv, which tears down +
   # recreates the NSWindow (~100 ms visible flash, see
@@ -321,102 +295,11 @@ if (( RUNNING )); then
 fi
 
 # ── 4. Install the bundle binaries (cold-launch fallback) ─────────
-#
-# Bundle binaries are the cold-launch fallback path.  Overwriting them
-# while their process is RUNNING is dangerous:
-#
-#   - `install` does atomic rename → new inode, so the old mmap'd inode
-#     in the running process technically lives until close.  In
-#     practice macOS AMFI / taskgated re-checks the bundle CDHash on
-#     various spot events (page faults, fork, etc), and if the disk
-#     image's CDHash no longer matches the in-kernel record, the
-#     running process gets killed.
-#   - shelld 35237 died at exactly the moment of bundle overwrite on
-#     2026-06-16 (see SHELLD_STOP @ 11:11:42.917).  LaunchAgent
-#     respawned it 47 ms later but session table was empty — the 9
-#     L3 children's ATTACH(id=1..9) hit a brand-new shelld that
-#     didn't know those ids → no StateSnapshot → all 9 panes blank.
-#
-# So: skip bundle overwrite for any binary whose process is running
-# against THIS bundle path.  Cold launch will pick it up next time
-# the running instance exits cleanly.
+# Every bundle binary no process runs from is written now; one that is
+# in use waits (see `mapped` in _install-bundle.sh).
 echo "==> installing bundle binaries"
-# macOS pgrep -f has a known blind spot for LaunchAgent-spawned processes
-# — the production shelld (launched by com.marspot.shelld.plist) doesn't
-# clearly lists it with that exact ARGV[0].  So mirror line 330's pattern:
-# `ps auxww | grep -F "$MACOS/$b"` is the only check that consistently
-# matches both manually-launched and LaunchAgent-launched bundle bins.
-for b in marspot-shell marspot-core marspot-session; do
-  running=0
-  if ps auxww 2>/dev/null | grep -F "$MACOS/$b" | grep -vq grep; then
-    running=1
-  fi
-  if (( running )); then
-    echo "    $b: skipped bundle overwrite ($MACOS/$b is in use; cold launch picks up new bin on next exit)"
-    sup_log "INSTALL_BUNDLE_SKIP" "$b in use; skipped bundle overwrite to avoid AMFI kill"
-    # L1 is special since the redirect was turned off: the process
-    # that runs is the BUNDLE binary, so a new L1 only takes effect
-    # once this one has exited and a later install can write it.
-    # Until then the app keeps its Gatekeeper exemption but runs the
-    # older shell.
-    #
-    # The test is whether the BUNDLE is behind this build, not whether
-    # this install changed L1.  Those differ exactly when an earlier
-    # install already staged the new L1 and armed a lander: this install
-    # sees an unchanged L1, and on 2026-09-17 took that as "the bundle is
-    # current" and disarmed the lander — deleting the only copy that
-    # would ever have landed 0.7.144 in a bundle still running 0.7.137.
-    if [[ "$b" == "marspot-shell" ]] && ! cmp -s "$MACOS/$b" "$TARGET/$b"; then
-      echo "       ↳ bundle L1 is behind this build: arming a one-shot lander for the next full quit."
-      ARM_LANDER=1
-    fi
-  else
-    install -m 0755 "$TARGET/$b" "$MACOS/$b"
-    xattr -c "$MACOS/$b" 2>/dev/null || true   # clear ALL provenance/quarantine
-    BUNDLE_WRITABLE=1
-  fi
-done
-
-# The plist rides with the binaries or not at all.  It is sealed by
-# their signature; writing it while they are pinned leaves a bundle
-# that macOS refuses to launch, and the failure is a SIGKILL with no
-# explanation attached.
-if (( ${BUNDLE_WRITABLE:-0} )); then
-  # written only while the bundle can be signed again below: anything
-  # new in it breaks the seal until then
-  if [[ -x "$TARGET/marspot-remote" ]] && ! cmp -s "$TARGET/marspot-remote" "$MACOS/marspot-remote"; then
-    install -m 0755 "$TARGET/marspot-remote" "$MACOS/marspot-remote"
-    xattr -c "$MACOS/marspot-remote" 2>/dev/null || true
-  fi
-  if ! plist_is_current; then
-    echo "==> refreshing Info.plist"
-    "$ROOT/bin/build-app-bundle.sh" --scaffold-only --out "$APP" >/dev/null
-  fi
-  # Sign the BUNDLE, not the files in it.  Signing each binary on its
-  # own leaves no `Contents/_CodeSignature`, and a bundle without one
-  # fails verification the moment anything it should have sealed — the
-  # plist above, for instance — changes underneath.  That is what made
-  # a cold launch die with nothing but a SIGKILL on 2026-09-30.
-  if [[ -n "${SIGN_ID:-}" ]]; then
-    codesign --force --sign "$SIGN_ID" --timestamp=none "$APP" >/dev/null 2>&1 || true
-  fi
-fi
-
-# Say whether the bundle is launchable, every time.  A broken seal is
-# invisible until someone cold-launches the app and it dies without a
-# message; one line here is cheaper than that.
-if codesign --verify --verbose=2 "$APP" >/dev/null 2>&1; then
-  echo "    bundle signature: ok"
-else
-  # under pipefail the failed verify would end the script right here
-  why=$(codesign --verify --verbose=2 "$APP" 2>&1 | head -1) || true
-  echo "    bundle signature: BROKEN — $why"
-  echo "       ↳ the running app is unaffected (it runs from current/), but a"
-  echo "         cold launch would be killed.  Quit fully to let the lander repair it."
-  sup_log "INSTALL_BUNDLE_UNVERIFIED" "$why"
-fi
-/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/Support/lsregister \
-  -f "$APP" >/dev/null 2>&1 || true
+install_bundle_binaries
+report_bundle
 # Where the app is, for a shell that runs an image outside the bundle
 # and for the sessions: what they start to get another shell has to be
 # the bundle's own executable, or LaunchServices lists it as a second
@@ -586,8 +469,7 @@ elif [[ -d "$LANDER_DIR" ]]; then
   # written or already identical to this build, so anything staged
   # earlier is by definition older than what is now on disk.
   echo "==> disarming a previously-armed lander (this install landed directly)"
-  launchctl bootout "gui/$(id -u)/com.marspot.land-bundle" >/dev/null 2>&1 || true
-  rm -f "$LANDER_PLIST" "$LANDER_DIR"/marspot-*
+  disarm_lander
 fi
 
 # ── 5. shelld LaunchAgent — retired (RFC-003) ─────────────────────
@@ -612,6 +494,7 @@ if (( ! RUNNING )); then
   # just installed and the cold-launched app would run the OLD code.
   # Refresh current/ to the new build (all four) so the launch runs this
   # build regardless of resolve order.
+  clear_pending
   if [[ -d "$TREE/current" ]]; then
     echo "==> refreshing binaries/current/ to match new bundle (was shadowing)"
     for b in marspot-shell marspot-core marspot-session; do
@@ -717,12 +600,14 @@ if (( STAGED )) \
   snapshot_l3_pids
   # quit, with only its shell staying for the sessions: no core to ask
   [[ -n "$(core_pids)" ]] || { echo "    the app is put away: its next core promotes pending/marspot-session and asks the sessions to move"; exit 0; }
+  LOG_AT=$(log_mark)
   ask_core_to_update_sessions || { echo "WARN: no running core to ask" >&2; exit 1; }
   DEADLINE=$(( $(date +%s) + 30 ))
   while [[ -f "$TREE/pending/marspot-session" ]]; do
     (( $(date +%s) >= DEADLINE )) && { echo "WARN: the core never promoted pending/marspot-session" >&2; exit 1; }
     sleep 0.2
   done
+  fail_if_refused "$LOG_AT"
   echo "    promoted current/marspot-session"
   verify_l3_adoption || exit 1
   echo "==> done."
@@ -752,6 +637,7 @@ if (( STAGED )); then
   # Backstop: if pending/ is still there after FALLBACK_RETRIGGER_S,
   # we assume the SIGUSR1 was genuinely lost (rare) and fire once
   # more — not a 3-second drumbeat.
+  LOG_AT=$(log_mark)
   "$MACOS/marspot-shell" --trigger >/dev/null 2>&1 || true
   TRIGGER_AT=$(date +%s)
   RETRIGGERED=0
@@ -771,7 +657,9 @@ if (( STAGED )); then
     fi
     sleep 0.5
   done
+  fail_if_refused "$LOG_AT"
   echo "    applied.  $(tail -1 "$SUP_LOG" 2>/dev/null)"
+  land_bundle_after_exec
 
   # The new core promoted pending/marspot-session at boot and asked
   # every reattached L3 not on it to move; check that they did.

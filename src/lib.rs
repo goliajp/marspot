@@ -46,6 +46,12 @@ pub static MARSPOT_FP: &str = concat!(
 /// it to a release tag, so a tag could never be newer.
 pub const PRODUCT_VERSION: &str = env!("CARGO_PKG_VERSION");
 
+/// The product version in rodata, so the updater can read which
+/// release the installed shell is without running it.
+#[used]
+#[unsafe(no_mangle)]
+pub static MARSPOT_PRODUCT: &str = concat!("MARSPOT_PRODUCT=", env!("CARGO_PKG_VERSION"), "|END");
+
 /// What the three layers were built from.
 ///
 /// Not versions of anything anyone buys — build numbers, and they earn

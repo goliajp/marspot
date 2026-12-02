@@ -38,7 +38,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build_sha.rs");
 
     let build_ts = Command::new("date")
-        .args(["+%Y-%m-%dT%H:%M:%S"])
+        .args(["-u", "+%Y-%m-%dT%H:%M:%SZ"])
         .output()
         .ok()
         .and_then(|o| String::from_utf8(o.stdout).ok())
