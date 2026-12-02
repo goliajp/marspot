@@ -222,14 +222,9 @@ fi
 # them: one of them starts a shell again
 for (( i = 0; i < 50; i++ )); do L1="$(dev_shell_pid)"; [[ -n $L1 && $L1 != "$old" ]] && break; sleep 0.1; done
 
-# the last kept session ends: the resident shell goes too, and that
-# exit is the one an armed bundle lander gets
+# the last kept session ends: the resident shell goes too
 STATE="last kept session closed"; echo; echo "── $STATE ──"
 L1="$(dev_shell_pid)"
-mkdir -p "$MARSPOT_STATE_DIR/pending-bundle"
-printf '#!/bin/sh\nwhile kill -0 "$1" 2>/dev/null; do sleep 0.2; done\necho "landed after $1" > "%s/landed.txt"\n' \
-  "$MARSPOT_STATE_DIR" > "$MARSPOT_STATE_DIR/pending-bundle/land.sh"
-chmod +x "$MARSPOT_STATE_DIR/pending-bundle/land.sh"
 if [[ -n $L1 ]]; then
   [[ -z "$(dev_core_pids)" ]] || { quit_app_unpaced; dock_check || bad "$DOCK_WHY"; sleep 1; }
   kept=($(dev_session_pids))
@@ -240,8 +235,6 @@ if [[ -n $L1 ]]; then
   done
   if wait_gone "$L1" 10; then ok "the resident shell exited with the last session"
   else bad "the resident shell is still running with no session left"; fi
-  if wait_file "$MARSPOT_STATE_DIR/landed.txt" 5; then ok "the bundle lander was handed that exit: $(cat "$MARSPOT_STATE_DIR/landed.txt")"
-  else bad "the armed bundle lander did not land after the resident shell exited"; fi
   sleep 1
   [[ -z "$(shells_running)" ]] || bad "a shell is running with no session left: $(shells_running | tr '\n' ' ')"
   left=""; for p in "$Z1" "$Z2" "$S1" "$S2"; do alive "$p" && left+=" $p"; done

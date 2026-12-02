@@ -27,7 +27,6 @@ DEFAULT_SUITES=(
   test-theme-switch.sh
   test-font-switch.sh
   test-language-switch.sh
-  test-bundle-lander.sh
   test-single-instance.sh
   test-two-sandboxes.sh
   test-session-ownership.sh
@@ -51,6 +50,7 @@ DEFAULT_SUITES=(
   test-zombie-watch.sh
   test-model-guard.sh
   test-real-update.sh
+  test-restart-stale-bundle.sh
   test-negative-update.sh
   test-adversarial-update.sh
   test-state-map.sh

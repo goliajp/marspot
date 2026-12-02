@@ -22,9 +22,8 @@
 #      no window and no core.
 #   3. The same with the window the app booted with already closed and
 #      another still open.
-#   4. The lander's reopen and a reopen by hand at the same moment leave
-#      one app, the shell that was there; the lander lands once, disarms
-#      and does not try again.
+#   4. Two opens at the same moment leave one app, the shell that was
+#      there.
 #
 # Windows are counted from the log: nothing here may ask for
 # accessibility access on the runner.  That the first app's window
@@ -147,7 +146,7 @@ quit_and_check() { # label, sessions that must survive
 
 dev_kill_shell_core
 dev_wipe_state
-rm -rf "$MARSPOT_STATE_DIR/sessions" "$MARSPOT_STATE_DIR/retired" "$MARSPOT_STATE_DIR/pending-bundle"
+rm -rf "$MARSPOT_STATE_DIR/sessions" "$MARSPOT_STATE_DIR/retired"
 mkdir -p "$MARSPOT_STATE_DIR/logs"
 rm -f "$APPLOG"
 > "$RUNLOG"
@@ -211,66 +210,27 @@ sleep 3
 [[ "$(session_pids)" == "$SESSIONS" ]] || fail "the relaunch did not reattach the same sessions"
 quit_and_check "boot window closed" "$SESSIONS"
 
-echo "════ 4. the lander's reopen and a reopen by hand, together ════"
-# The lander as install-local.sh writes it, armed with a stage that
-# matches binaries/current and pointed at a bundle of its own.
-STAGE="$MARSPOT_STATE_DIR/pending-bundle"
-FAKE_APP="$MARSPOT_STATE_DIR/Fake.app"
-mkdir -p "$STAGE" "$MARSPOT_STATE_DIR/binaries/current" "$FAKE_APP/Contents/MacOS"
-for b in marspot-shell marspot-core marspot-session; do
-  install -m 0755 "$ROOT/target/release/$b" "$STAGE/$b"
-  install -m 0755 "$ROOT/target/release/$b" "$MARSPOT_STATE_DIR/binaries/current/$b"
-  printf 'old' > "$FAKE_APP/Contents/MacOS/$b"
-done
-awk '/^  cat > "\$LANDER_DIR\/land.sh" <<.LANDER.$/{f=1;next} /^LANDER$/{f=0} f' \
-  "$ROOT/bin/install-local.sh" > "$STAGE/land.sh"
-[[ -s "$STAGE/land.sh" ]] || fail "could not extract land.sh from install-local.sh"
-chmod +x "$STAGE/land.sh"
-: > "$MARSPOT_STATE_DIR/agent.plist"
-# stands in for `open -n`: starts the app and returns at once
-cat > "$MARSPOT_STATE_DIR/open-sandbox.sh" <<EOF
-#!/bin/sh
-nohup "$SHELL_BIN" >>"$RUNLOG" 2>&1 < /dev/null &
-echo \$! >> "$MARSPOT_STATE_DIR/dev.pids"
-EOF
-chmod +x "$MARSPOT_STATE_DIR/open-sandbox.sh"
+echo "════ 4. two opens at the same moment ════"
 STOOD_ASIDE=$(count SHELL_ALREADY_RUNNING)
 QUITS=$(count SHELL_QUIT_CLEANUP)
-
-MARSPOT_APP="$FAKE_APP" MARSPOT_LANDER_PLIST="$MARSPOT_STATE_DIR/agent.plist" \
-  MARSPOT_LANDER_PROCESS="marspot-lander-test-no-such-process" \
-  MARSPOT_LANDER_OPEN="$MARSPOT_STATE_DIR/open-sandbox.sh" \
-  "$STAGE/land.sh" &
-LANDER=$!
-# the hand: launches as soon as the lander has written the bundle
-for (( i = 0; i < 300; i++ )); do
-  grep -q '^=== landed' "$STAGE/land.log" 2>/dev/null && break
-  sleep 0.05
-done
 launch
-wait "$LANDER"; rc=$?
-(( rc == 0 )) || fail "the lander exited $rc"
-grep -q '^relaunched' "$STAGE/land.log" || fail "the lander did not reopen the app: $(tail -3 "$STAGE/land.log")"
+launch
 # the shell that stayed after the quit is the app again: both launches stand aside
 RESIDENT="$(dev_shell_pid)"
 wait_count SHELL_ALREADY_RUNNING $((STOOD_ASIDE + 2)) 10 \
   || fail "the two launches did not both stand aside for the resident shell"
 sleep 6
 n=$(wc -w <<<"$(ours marspot-shell)")
-(( n == 1 )) || fail "expected one shell after the double reopen, found $n: [$(ours marspot-shell)]"
+(( n == 1 )) || fail "expected one shell after the double open, found $n: [$(ours marspot-shell)]"
 n=$(wc -w <<<"$(ours marspot-core)")
-(( n == 1 )) || fail "expected one core after the double reopen, found $n"
+(( n == 1 )) || fail "expected one core after the double open, found $n"
 [[ "$(ours marspot-shell)" == "$RESIDENT" ]] || fail "the app is not the shell that had stayed ($RESIDENT)"
-(( $(count SHELL_ALREADY_RUNNING) == STOOD_ASIDE + 2 )) \
-  || fail "more than two launches stood aside: the lander tried again"
-[[ ! -e "$STAGE/marspot-shell" && ! -e "$MARSPOT_STATE_DIR/agent.plist" ]] \
-  || fail "the lander is still armed after landing"
-(( $(grep -c '^=== .* land.sh ===' "$STAGE/land.log") == 1 )) || fail "the lander ran more than once"
+(( $(count SHELL_ALREADY_RUNNING) == STOOD_ASIDE + 2 )) || fail "more than two launches stood aside"
 (( $(count SHELL_QUIT_CLEANUP) == QUITS )) || fail "the surviving app quit"
-[[ "$(session_pids)" == "$SESSIONS" ]] || fail "sessions changed over the double reopen"
-echo "==> one shell ($(ours marspot-shell)), one core, the lander landed once and disarmed"
+[[ "$(session_pids)" == "$SESSIONS" ]] || fail "sessions changed over the double open"
+echo "==> one shell ($(ours marspot-shell)), one core after two opens at once"
 
 cleanup
 echo
 echo "PASS — a second launch stands aside and tells the first,"
-echo "       a quit from outside puts the app away, and a double reopen leaves one app."
+echo "       a quit from outside puts the app away, and two opens at once leave one app."

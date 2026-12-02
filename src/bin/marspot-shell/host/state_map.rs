@@ -116,7 +116,6 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("download/marspot-update.pub", Derived, "updater::verify (from the built-in keys)", "fixed", false),
     e("download/marspot-update.<n>.pub", Derived, "updater::verify (from the built-in keys)", "fixed", false),
     e("download/marspot.tar.d/**", Runtime, "updater (the release unpacked)", "one release", false),
-    e("pending-bundle/**", Draft, "install-local.sh, its land.sh", "one bundle", true),
     // trimmed to its last rows in place, so working state rather than a fact
     e("shell_launches.tsv", Draft, "L1 launch (crash-loop journal)", "last rows, trimmed in place", true),
     e("shell.pid", Runtime, "L1 launch", "one number", true),
@@ -296,6 +295,8 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("previous/**", Draft, LEFT_BEHIND, "none written", false),
     e("rescue-<date>/**", Draft, LEFT_BEHIND, "none written", false),
     e("rescue-*/**", Draft, LEFT_BEHIND, "none written", false),
+    // install-local.sh removes it, with the LaunchAgent that ran it
+    e("pending-bundle/**", Draft, LEFT_BEHIND, "none written", false),
     e("retired-land-bundle/**", Draft, LEFT_BEHIND, "none written", false),
     e("retired-launchagent-backup/**", Draft, LEFT_BEHIND, "none written", false),
     e("**/.DS_Store", External, "Finder", "one per directory", false),

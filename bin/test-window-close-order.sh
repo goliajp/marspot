@@ -112,18 +112,6 @@ frames += struct.pack('<Idddd', 0, 1050.0, 400.0, 700.0, 500.0)
 (d / 'window-state.bin').write_bytes(frames)
 PY
 
-  # An armed bundle lander, which the quit below must start and hand
-  # its own pid.  Landing a bundle needs a moment when nothing is
-  # running it, and the exit is the only one there is — the LaunchAgent
-  # that used to be the sole trigger runs at login, finds the app up
-  # again and gives up, which left the real bundle on a 2026-09-07 L1
-  # through eight installs.
-  mkdir -p "$MARSPOT_STATE_DIR/pending-bundle"
-  rm -f "$MARSPOT_STATE_DIR/landed.txt"
-  printf '#!/bin/sh\nwhile kill -0 "$1" 2>/dev/null; do sleep 0.2; done\necho "landed after $1" > "%s/landed.txt"\n' \
-    "$MARSPOT_STATE_DIR" > "$MARSPOT_STATE_DIR/pending-bundle/land.sh"
-  chmod +x "$MARSPOT_STATE_DIR/pending-bundle/land.sh"
-
   echo "==> launching ($label)"
   MARSPOT_SESSION_BIN="$SESSION_BIN" MARSPOT_CORE_BIN="$CORE_BIN" \
     env "$driver" \
@@ -151,8 +139,7 @@ PY
   sleep 2
 
   # Three sessions are kept, so the shell stays to answer for them:
-  # the same process, with no window and no core.  The bundle lander
-  # needs the shell gone and is not started under it.
+  # the same process, with no window and no core.
   local resident
   resident="$(dev_shell_pid)"
   [[ -n "$resident" ]] || fail "[$label] the shell exited with three sessions kept"
@@ -160,9 +147,7 @@ PY
   sleep 1
   [[ -z "$(dev_windows_of "$resident")" ]] || fail "[$label] the resident shell still has a window"
   [[ -z "$(dev_core_pids)" ]] || fail "[$label] a core is still running after the quit"
-  [[ ! -e "$MARSPOT_STATE_DIR/landed.txt" ]] && ! grep -q BUNDLE_LANDER_START "$APPLOG" \
-    || fail "[$label] the bundle lander was started under a running shell"
-  echo "==> the shell $resident stays as a resident; the lander waits for a real exit"
+  echo "==> the shell $resident stays as a resident"
 
   # 1 + 2 — nothing was killed on the way out.
   local pair pid dead=""

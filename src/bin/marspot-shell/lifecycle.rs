@@ -66,10 +66,6 @@ impl ShellApp {
         // The end of the login session is the one quit that is not that.
         if n_kept > 0 && !marspot::app_delegate::quit_ends_the_login_session() {
             resident::stay(n_kept);
-        } else {
-            // Last thing before the process goes: this is the only
-            // moment the bundle's own copy of L1 can be replaced.
-            resident::land_staged_bundle();
         }
         ctx.exit();
     }
