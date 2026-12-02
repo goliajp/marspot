@@ -182,38 +182,50 @@ fn dir_bytes(p: &std::path::Path) -> u64 {
     fs::read_dir(p).unwrap().flatten().map(|e| if e.file_type().unwrap().is_dir() { dir_bytes(&e.path()) } else { e.metadata().unwrap().len() }).sum()
 }
 
+/// A message asked, answered and the answer read, at `at`.
+fn exchange(b: &mut Book, q: &str, body: &str, at: Ms, n: &mut u32) {
+    take(b, submit(q, "a#1", "b#2", body), at, n);
+    take(b, Input::HandOk { id: q.into(), session: "s".into() }, at + 1, n);
+    take(b, Input::TurnStarted { pane: "b#2".into(), turn: q.into(), ids: vec![q.into()], opened: vec![] }, at + 2, n);
+    take(b, Input::TurnEnded { pane: "b#2".into(), turn: q.into(), text: Some(body.into()), who: None }, at + 3, n);
+    let a = format!("gen-{n}");
+    take(b, Input::HandOk { id: a.clone(), session: "s".into() }, at + 4, n);
+    take(b, Input::TurnStarted { pane: "a#1".into(), turn: a.clone(), ids: vec![a], opened: vec![] }, at + 5, n);
+}
+
 /// A month of traffic, every message answered and read, under caps that
-/// hold two or three days of it: the record never passes its caps by more
-/// than one step's writing, and keeps no more days than it should.
+/// hold a few days of it: the record never passes its caps by more than
+/// one step's writing, and keeps no more days than it should.  Large
+/// texts for half the month, so the bodies' cap is the one that removes
+/// days, then small ones, so the record's cap is.  Few messages a day
+/// with caps to match: every message is synced to the drive, and what is
+/// tested is the sizes, not the count.
 #[test]
 fn a_month_of_traffic_stays_under_the_caps() {
     let d = Dir::new();
-    let caps = Retention { days: 15, log_cap: 128 << 10, body_cap: 2 << 20 };
+    let caps = Retention { days: 15, log_cap: 10 << 10, body_cap: 256 << 10 };
     let mut b = Book::open(&d.0, caps).unwrap();
-    let body = "x".repeat(16 << 10);
-    let mut n = 0;
-    let mut peak = (0, 0);
-    for day in 0..30 {
-        for i in 0..30 {
-            let at = T0 + day * DAY + i * 1_200_000;
-            let q = format!("d{day}-{i}");
-            take(&mut b, submit(&q, "a#1", "b#2", &body), at, &mut n);
-            take(&mut b, Input::HandOk { id: q.clone(), session: "s".into() }, at + 1, &mut n);
-            take(&mut b, Input::TurnStarted { pane: "b#2".into(), turn: q.clone(), ids: vec![q.clone()], opened: vec![] }, at + 2, &mut n);
-            take(&mut b, Input::TurnEnded { pane: "b#2".into(), turn: q.clone(), text: Some(body.clone()), who: None }, at + 3, &mut n);
-            let a = format!("gen-{n}");
-            take(&mut b, Input::HandOk { id: a.clone(), session: "s".into() }, at + 4, &mut n);
-            take(&mut b, Input::TurnStarted { pane: "a#1".into(), turn: a.clone(), ids: vec![a], opened: vec![] }, at + 5, &mut n);
+    let (large, per_day, gap) = ("x".repeat(32 << 10), 2, 6 * HOUR);
+    let (mut n, mut peak, mut kept) = (0, (0, 0), Vec::new());
+    for (days, body) in [(0..15, large.as_str()), (15..30, "x")] {
+        for day in days {
+            for i in 0..per_day {
+                exchange(&mut b, &format!("d{day}-{i}"), body, T0 + day * DAY + i * gap, &mut n);
+            }
+            assert!(b.mail.open.is_empty(), "day {day}: everything was read");
+            peak = (peak.0.max(b.log.sizes.log_total()), peak.1.max(b.log.sizes.body_total()));
+            let on_disk = dir_bytes(&d.0);
+            assert!(on_disk <= caps.log_cap + caps.body_cap + (64 << 10), "day {day}: {on_disk} bytes on disk");
         }
-        assert!(b.mail.open.is_empty(), "day {day}: everything was read");
-        peak = (peak.0.max(b.log.sizes.log_total()), peak.1.max(b.log.sizes.body_total()));
-        let on_disk = dir_bytes(&d.0);
-        assert!(on_disk <= caps.log_cap + caps.body_cap + (64 << 10), "day {day}: {on_disk} bytes on disk");
+        kept.push((super::log::days_in(&d.0).unwrap(), b.log.sizes.log_total(), b.log.sizes.body_total()));
     }
-    assert!(peak.0 <= caps.log_cap + (8 << 10), "record peak {}", peak.0);
+    let (large_days, large_log, _) = &kept[0];
+    assert!(large_days.len() <= 3 && *large_log < caps.log_cap, "the bodies' cap removed days: {kept:?}");
+    let (small_days, _, small_bodies) = &kept[1];
+    assert!(small_days.len() > 3 && small_days.len() < 15 && *small_bodies < caps.body_cap / 8, "the record's cap removed days: {kept:?}");
+    assert!(peak.0 <= caps.log_cap + (1 << 10), "record peak {}", peak.0);
     assert!(peak.1 <= caps.body_cap, "bodies peak {}", peak.1);
-    let days = super::log::days_in(&d.0).unwrap();
-    assert!(days.len() < 15 && days.last().map(String::as_str) == Some(day_of(T0 + 29 * DAY + 29 * 1_200_000 + 5).as_str()), "{days:?}");
+    assert_eq!(small_days.last().map(String::as_str), Some(day_of(T0 + 29 * DAY + (per_day - 1) * gap + 5).as_str()));
 }
 
 #[test]
@@ -263,4 +275,3 @@ fn a_full_store_refuses_new_messages() {
     assert!(!b.log.full, "no longer full once the day can go");
     assert_eq!(b.log.full_changes, 2, "and a word when that changes");
 }
-
