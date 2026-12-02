@@ -6,15 +6,19 @@
 //! changed (`sched.v5`) and for each helper class whose account changed
 //! (`sched.v5.place`).  Off by default; nothing here moves or places.
 //! Each pass logs what it took (`sched.v5.pass`); a layout past
-//! `PAIRS_CAP` pane-account pairs is skipped and said so.
+//! `PAIRS_CAP` pane-account pairs is skipped and said so.  Accounts the
+//! feed reads a five-hour window for are planned with it (`fives`).
 
 use marspot_term::id_hash::IdMap;
 use std::time::Instant;
 
 use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level2::v5;
+use marspot_agent::quota::room::FIVE_HOUR_SPENT;
 use marspot_agent::sched::level2::{Input, Pane};
 use crate::plugins::allocation::RHO0;
+
+use super::super::allocation_inputs::AccountIn;
 
 /// At most this often, seconds.
 const EVERY_S: i64 = 60;
@@ -60,8 +64,28 @@ fn helper(restricted: bool) -> Pane {
     }
 }
 
+/// The five-hour windows of `accounts` as of `now`: what is left of the
+/// running one at `v5::FIVE_FULL` a window, spent from the margin the
+/// choices read it spent at; one with no end read renews five hours on.
+/// An account closed with its week and Fable window left is closed by
+/// its window alone (an account that cannot log in reads the same).
+pub(super) fn fives(accounts: &[AccountIn], now: i64) -> v5::Fives {
+    let list: Vec<v5::Five> = accounts
+        .iter()
+        .filter_map(|a| {
+            let (used, renews) = a.five?;
+            let spent = used >= FIVE_HOUR_SPENT;
+            let left = if spent { 0.0 } else { (1.0 - used).max(0.0) * v5::FIVE_FULL };
+            let renews_h = renews.map_or(v5::FIVE_H, |at| (at - now) as f64 / 3600.0);
+            let only = !a.open && spent && a.week_used < 1.0 && a.fable_used.is_none_or(|u| u < 1.0);
+            Some(v5::Five { id: a.profile, left, renews_h, full: v5::FIVE_FULL, only })
+        })
+        .collect();
+    v5::Fives::of(&list)
+}
+
 impl Shadow {
-    pub(super) fn scan(&mut self, input: &Input, forecast: Option<&Forecast>, now: i64) -> Vec<(&'static str, String)> {
+    pub(super) fn scan(&mut self, input: &Input, forecast: Option<&Forecast>, fives: v5::Fives, now: i64) -> Vec<(&'static str, String)> {
         if self.at.is_some_and(|at| now - at < EVERY_S) || input.panes.is_empty() {
             return Vec::new();
         }
@@ -71,7 +95,7 @@ impl Shadow {
             return vec![("sched.v5.pass", format!("skipped pairs={pairs} cap={PAIRS_CAP}"))];
         }
         let t0 = Instant::now();
-        let sp = v5::Spread::of(forecast);
+        let sp = v5::Spread::of(forecast).with_fives(fives);
         let mut log = Vec::new();
         let moves = v5::moves(input, &sp, &[], |_| true, |_, _| true);
         self.said.retain(|sid, _| moves.iter().any(|m| m.sid == *sid));
@@ -122,12 +146,51 @@ mod tests {
         p.push(Pane { sid: 9, on: 1, ..helper(false) });
         let input = Input { accounts: &a, panes: &p, young: [0.0; 2], window_full: 0.5, pi: 0.5, fleet_left: 8, notices_left: 4, stale_feed: false, limits: Limits::STEADY };
         let mut sh = Shadow::default();
-        let log = sh.scan(&input, None, 1000);
+        let log = sh.scan(&input, None, v5::Fives::NONE, 1000);
         assert!(log.iter().any(|(k, l)| *k == "sched.v5" && l.starts_with("sid=9 P1 → P2")), "{log:?}");
         assert!(log.iter().any(|(k, l)| *k == "sched.v5.place" && l.starts_with("helper=plain to=P2")), "{log:?}");
         // within the minute nothing is worked out; after it, nothing changed
-        assert!(sh.scan(&input, None, 1030).is_empty());
-        let again = sh.scan(&input, None, 1100);
+        assert!(sh.scan(&input, None, v5::Fives::NONE, 1030).is_empty());
+        let again = sh.scan(&input, None, v5::Fives::NONE, 1100);
         assert!(again.iter().all(|(k, _)| *k == "sched.v5.pass"), "{again:?}");
+    }
+
+    #[test]
+    fn allocation_v5_a_full_five_hours_closes_the_account_until_its_reset() {
+        use super::super::super::account;
+        use super::super::super::allocation_inputs::account_in;
+        use crate::plugins::allocation::{Class, KAPPA_FABLE};
+        use marspot::cc_usage::CcAccount;
+        let now = 1_796_000_000;
+        let row = CcAccount {
+            tier: String::new(),
+            login: Default::default(),
+            util_5h: Some(0.99),
+            reset_5h: Some(now + 7200),
+            name: "a".into(),
+            email: "a".into(),
+            status: "rejected".into(),
+            util_7d: Some(0.4),
+            reset_7d: Some(now + 3 * 86_400),
+            model_limits: Vec::new(),
+            collected_at: now - 60,
+            limits_as_of: None,
+            as_of_5h: None,
+            as_of_7d: None,
+        };
+        let at = |t: i64| account_in(&account::account(1, &row, None, None, KAPPA_FABLE, t), t).unwrap();
+        // the week and Fable have room; the five hours are spent
+        let shut = at(now);
+        assert!(!shut.reading(now, 0.0).accepts(Class::Plain));
+        let f = fives(std::slice::from_ref(&shut), now);
+        assert_eq!(f.get(1), Some(&v5::Five { id: 1, left: 0.0, renews_h: 2.0, full: v5::FIVE_FULL, only: true }));
+        // the same row read at its reset: open, a whole window
+        let back = at(now + 7200);
+        assert!(back.reading(now + 7200, 0.0).accepts(Class::Plain));
+        let f = fives(std::slice::from_ref(&back), now + 7200);
+        assert_eq!(f.get(1), Some(&v5::Five { id: 1, left: v5::FIVE_FULL, renews_h: v5::FIVE_H, full: v5::FIVE_FULL, only: false }));
+        // an account the feed reads no window for has none
+        let none = AccountIn { five: None, ..back };
+        assert!(fives(&[none], now).is_empty());
     }
 }

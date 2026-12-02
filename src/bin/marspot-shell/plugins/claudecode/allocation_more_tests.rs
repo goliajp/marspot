@@ -20,7 +20,7 @@ fn root(name: &str) -> PathBuf {
 }
 
 fn account(profile: u8, week: f64, measured_at: i64) -> AccountIn {
-    AccountIn { profile, week_used: week, fable_used: None, fable_known: true, week_renews: NOW + 3600, fable_renews: NOW + 3600, open: true, measured_at, supply: Vec::new() }
+    AccountIn { profile, week_used: week, fable_used: None, fable_known: true, week_renews: NOW + 3600, fable_renews: NOW + 3600, open: true, measured_at, supply: Vec::new(), five: None }
 }
 
 fn pane(sid: u64, resting: bool, transcript: &Path) -> PaneIn {

@@ -42,6 +42,9 @@ pub(super) struct AccountIn {
     pub measured_at: i64,
     /// What its stored resets bring back before they end.
     pub supply: Vec<Supply>,
+    /// Its five-hour window where the feed reads one: the share used and
+    /// when it renews, where known.
+    pub five: Option<(f64, Option<i64>)>,
 }
 
 impl AccountIn {
@@ -138,6 +141,7 @@ pub(super) fn account_in(a: &Account, now: i64) -> Option<AccountIn> {
         open: a.refusing != Some(true),
         measured_at: week.observed_at,
         supply: a.supply(None, now),
+        five: a.window(Span::FiveHour, &Scope::All).and_then(|w| Some((w.used?, w.renews_at))),
     })
 }
 

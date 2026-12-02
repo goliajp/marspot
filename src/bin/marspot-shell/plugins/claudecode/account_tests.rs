@@ -100,7 +100,7 @@ fn no_balance_a_balance_of_nothing_and_switched_off_stay_apart() {
 fn before(profile: u8, a: &CcAccount, supply: Vec<Supply>, now: i64) -> Option<AccountIn> {
     let room = room_of(a, now);
     let fable_reset = a.model_limits.iter().find(|m| same_model("fable", &m.label.to_ascii_lowercase())).and_then(|m| m.reset).filter(|r| *r > now);
-    let Room::Known { util_7d: Some(w), reset_7d, models, measured_at, .. } = &room else { return None };
+    let Room::Known { util_5h, util_7d: Some(w), reset_7d, models, measured_at, .. } = &room else { return None };
     let fable_used = models.iter().find(|(l, _)| same_model("fable", l)).and_then(|(_, u)| *u);
     Some(AccountIn {
         profile,
@@ -112,6 +112,7 @@ fn before(profile: u8, a: &CcAccount, supply: Vec<Supply>, now: i64) -> Option<A
         open: !room.refused_for(None),
         measured_at: *measured_at,
         supply,
+        five: util_5h.map(|u| (u, a.reset_5h.filter(|t| *t > now))),
     })
 }
 

@@ -75,7 +75,7 @@ mod tests {
     use super::*;
 
     fn acc(week: f64, fable: Option<f64>, renews: i64) -> AccountIn {
-        AccountIn { profile: 3, week_used: week, fable_used: fable, fable_known: true, week_renews: renews, fable_renews: renews, open: true, measured_at: 0, supply: Vec::new() }
+        AccountIn { profile: 3, week_used: week, fable_used: fable, fable_known: true, week_renews: renews, fable_renews: renews, open: true, measured_at: 0, supply: Vec::new(), five: None }
     }
 
     #[test]
