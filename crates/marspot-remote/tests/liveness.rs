@@ -33,7 +33,8 @@ fn a_peer_that_sends_nothing_is_let_go_at_the_deadline() {
         }
     });
     let err = ws::accept(s, &a).err().expect("no upgrade came");
-    assert_eq!(err.kind(), std::io::ErrorKind::TimedOut, "{err}");
+    // a socket read timeout is WouldBlock on macOS, TimedOut past the deadline
+    assert!(matches!(err.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock), "{err}");
     assert!(t.elapsed() < Duration::from_millis(1500), "{:?}", t.elapsed());
     at.join().unwrap();
 }
