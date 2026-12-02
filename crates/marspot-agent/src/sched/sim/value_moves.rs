@@ -1,6 +1,7 @@
-//! Moves made beside today's rule by a valuation: the one the shell
+//! Moves made by a valuation: beside today's rule the one the shell
 //! runs (`level2::value`: J's own switch charge, the panes on the wrong
-//! kind of room) or v5 (`level2::v5`), carried out as the shell's main
+//! kind of room), or v5's (`level2::v5`) in place of the rule's resting
+//! moves (`v5_targets`), carried out as the shell's main
 //! thread carries them out: one at a time, a resting pane that has not
 //! changed account within the dwell, the fleet's day not used up, told
 //! a minute ahead.  Valued at most once a minute, as the shell does.
@@ -10,7 +11,6 @@ use super::super::script::{ResetKind, Script};
 use super::super::state::State;
 use super::{Act, Driver, Kind};
 use crate::sched::drive::clock;
-use crate::sched::drive::today::Scene;
 use crate::sched::level2::value::{self, DWELL_H};
 use crate::sched::level2::v5;
 
@@ -29,7 +29,7 @@ pub struct Mover {
     probed: Option<i64>,
     /// The world's resets a day, `[full, window]`: its rate, never its
     /// moments (v5 counts the room they bring).
-    resets_per_day: [f64; 2],
+    pub(super) resets_per_day: [f64; 2],
 }
 
 impl Mover {
@@ -41,12 +41,23 @@ impl Mover {
 }
 
 impl Driver {
+    /// A notice's minute is over: the switch it told of, if the last
+    /// pass still watches it.
+    pub fn noticed(&mut self, st: &State, k: usize) -> Option<u8> {
+        let p = &st.panes[k];
+        let (to, _, _) = p.notice?;
+        if self.mover.told.is_some_and(|t| t.0 == p.sid) {
+            return self.mover.told.take().filter(|t| t.1 == to && p.alive).map(|t| t.1);
+        }
+        self.watch.iter().any(|w| w.sid == p.sid && w.to == to && w.from == p.on).then_some(to)
+    }
+
     pub fn probe(&mut self, on: bool) {
         self.mover.probe = on;
     }
 
     /// The best move worth making that nothing holds back, noticed.
-    pub(super) fn value_moves(&mut self, st: &State, now: i64, rewrite: &impl Fn(usize) -> f64, scene: &Scene, acts: &mut Vec<Act>) {
+    pub(super) fn value_moves(&mut self, st: &State, now: i64, rewrite: &impl Fn(usize) -> f64, acts: &mut Vec<Act>) {
         // a told pane moved or gone before its minute was up
         if self.mover.told.is_some_and(|(sid, _)| st.ix(sid).is_none_or(|k| st.panes[k].notice.is_none())) {
             self.mover.told = None;
@@ -78,7 +89,8 @@ impl Driver {
         let best = match self.kind {
             Kind::V5 => {
                 // a helper is counted where it runs and never moved
-                let m = v5::moves(&input, &sp, &[], |i| free(input.panes[i].sid), |i, to| today_keeps(scene, input.panes[i].sid, to, now));
+                // today's rule makes no resting move beside v5 (`v5_targets`)
+                let m = v5::moves(&input, &sp, &[], |i| free(input.panes[i].sid), |_, _| true);
                 m.into_iter().find(|m| m.worth()).map(|m| (m.sid, m.to, m.line()))
             }
             _ => {
@@ -92,21 +104,6 @@ impl Driver {
         self.mover.told = Some((sid, to));
         acts.push(Act::Notice(k, to));
     }
-}
-
-/// Whether today's rule, deciding about pane `sid` once it rests on `to`
-/// (moved there from where it is now, no longer cooling down from the
-/// move), leaves it there.
-fn today_keeps(scene: &Scene, sid: u64, to: u8, now: i64) -> bool {
-    let Some(j) = scene.panes.iter().position(|p| p.sid == sid) else { return true };
-    let mut s = scene.clone();
-    let from = s.panes[j].profile;
-    s.table[j].0 = Some(to);
-    let p = &mut s.panes[j];
-    (p.profile, p.bound_at, p.left, p.resting, p.out) = (to, None, Some((from, now)), true, false);
-    s.desk = None;
-    s.band_last_hour = 0;
-    !s.decide(j, 0).to.is_some_and(|(t, why)| why.resting() && t != to)
 }
 
 /// v5's scenarios of the layout as it stands: the young demand, and per

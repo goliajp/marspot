@@ -215,6 +215,9 @@ pub fn moves(input: &Input, sp: &Spread, extra: &[Pane], movable: impl Fn(usize)
 mod place_;
 pub use place_::{Placed, place, prices};
 
+#[path = "v5_strand.rs"]
+pub mod strand;
+
 #[cfg(test)]
 #[path = "v5_tests.rs"]
 mod tests;

@@ -44,6 +44,9 @@ pub struct Terms {
     /// accounts served, and the hours windowed panes were open.
     pub used: f64,
     pub pane_h: f64,
+    /// Not in the digest either: the Fable window left at renewals past
+    /// what the week had left, weeks (Fable room other work stranded).
+    pub stranded: f64,
 }
 
 pub struct Price {
@@ -160,6 +163,7 @@ impl Price {
         let (w, f) = (left.w.max(0.0), left.v.max(0.0));
         self.at(now).lapse_w += w;
         self.at(now).lapse_f += f;
+        self.at(now).stranded += left.stranded;
         self.lapses.push((k, false, Lapse { amount: w, span: [(self.start[j], self.phi_out[j].unwrap_or(s)), (self.start[j], s)] }));
         self.lapses.push((k, true, Lapse { amount: f, span: [(self.start[j], s), (0, 0)] }));
         self.start[j] = s;

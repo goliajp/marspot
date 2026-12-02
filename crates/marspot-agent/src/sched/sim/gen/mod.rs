@@ -30,3 +30,5 @@ pub use generate::{generate, generate_span};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod class_seat_tests;

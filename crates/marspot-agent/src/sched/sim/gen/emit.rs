@@ -48,11 +48,16 @@ impl Run<'_> {
 
     pub fn pane(&mut self, g: &Group, s: &mut Stream, sp: &mut Spawn) {
         let death = (sp.born + sp.life as i64).min(self.end);
-        let phi = match &g.usage {
-            Usage::Points { phi, .. } => self.load.phi.or_else(|| phi.draw(s)).unwrap_or(0.0),
-            Usage::Tokens { .. } => 0.0,
+        let (fable, phi) = match (&g.usage, self.load.phi) {
+            (Usage::Points { .. }, Some(phi)) => (phi >= 0.5, phi),
+            (Usage::Points { phi, fable_panes, .. }, None) => {
+                let fable = s.uniform() < *fable_panes;
+                let k = usize::from(!fable);
+                (fable, phi[k].draw(s).or_else(|| phi[1 - k].draw(s)).unwrap_or(0.0))
+            }
+            (Usage::Tokens { .. }, _) => (false, 0.0),
         };
-        let class = if phi >= 0.5 { "fable" } else { "plain" };
+        let class = if fable { "fable" } else { "plain" };
         self.push(self.line(sp.born, "pane", g, sp.sid).kv("proj", &g.proj).kv("class", class));
         let turns = turns(g, s, sp.born, death, sp.initial);
         for (a, b) in &turns {
@@ -61,7 +66,7 @@ impl Run<'_> {
                 self.push(self.line(*b, "turn", g, sp.sid).kv("state", "rest"));
             }
         }
-        self.usage(g, s, sp.sid, phi, &turns);
+        self.usage(g, s, sp.sid, (fable, phi), &turns);
         self.attend(g, &mut sp.attend, sp.sid, sp.born, death);
         if matches!(g.usage, Usage::Points { .. }) {
             self.context(g, s, sp.sid, &turns);
@@ -72,7 +77,7 @@ impl Run<'_> {
         }
     }
 
-    fn usage(&mut self, g: &Group, s: &mut Stream, sid: u64, phi: f64, turns: &[(i64, i64)]) {
+    fn usage(&mut self, g: &Group, s: &mut Stream, sid: u64, (fable, phi): (bool, f64), turns: &[(i64, i64)]) {
         let mut cells: BTreeMap<i64, f64> = BTreeMap::new();
         for (a, b) in turns {
             let mut t = *a;
@@ -89,7 +94,7 @@ impl Run<'_> {
         for (h, busy) in hours {
             let weeks = ((h - self.start) / WEEK) as f64;
             let grow = detmath::exp(weeks * detmath::ln(1.0 + self.growth)) * self.load.use_scale;
-            let hour = draw_hour(&g.usage, s, phi).map(|x| x.map(|v| v * grow));
+            let hour = draw_hour(&g.usage, s, fable).map(|x| x.map(|v| v * grow));
             let Some(hour) = hour else { continue };
             for (c, secs) in cells.range(h..h + HOUR) {
                 let share = secs / busy;
@@ -160,12 +165,12 @@ impl Run<'_> {
     }
 }
 
-/// One busy hour's use: points by φ's class (the other class's when that
-/// one has nothing), or a recorded hour of tokens.
-fn draw_hour(u: &Usage, s: &mut Stream, phi: f64) -> Option<[f64; 3]> {
+/// One busy hour's use: points by the pane's class (the other class's
+/// when that one has nothing), or a recorded hour of tokens.
+fn draw_hour(u: &Usage, s: &mut Stream, fable: bool) -> Option<[f64; 3]> {
     match u {
         Usage::Points { rate, .. } => {
-            let main = usize::from(phi < 0.5);
+            let main = usize::from(!fable);
             let r = if rate[main].is_empty() { &rate[1 - main] } else { &rate[main] };
             r.draw(s).map(|p| [p, 0.0, 0.0])
         }

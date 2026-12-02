@@ -11,10 +11,12 @@ use super::sample::{Empirical, HOURS_OF_WEEK, Rates, hour_of_week};
 /// How a group's panes use their accounts in a busy hour.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Usage {
-    /// Points per busy hour by the pane's main class (`[fable,
-    /// other]`: a pane is a Fable pane when its Fable share φ is at
-    /// least a half), and φ per pane.
-    Points { rate: [Empirical; 2], phi: Empirical },
+    /// Points per busy hour by the pane's class (`[fable, other]`: the
+    /// class its pane line names, else Fable when its Fable share φ is
+    /// at least a half), φ per pane of each class, and the share of
+    /// panes that are Fable panes.  A Fable pane's φ is often well
+    /// under one: its helpers and subagents run on other models.
+    Points { rate: [Empirical; 2], phi: [Empirical; 2], fable_panes: f64 },
     /// An agent metered in tokens: whole busy hours of `[in, cached, out]` tokens.
     Tokens { hours: Vec<[f64; 3]> },
 }
@@ -113,7 +115,7 @@ fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), at
     for p in ps.iter().filter(born) {
         events[hour_of_week(p.first)] += 1.0;
     }
-    let busy: Vec<Vec<[f64; 3]>> = ps.iter().map(|p| busy_hours(p)).collect();
+    let busy: Vec<(Option<bool>, Vec<[f64; 3]>)> = ps.iter().map(|p| (p.fable, busy_hours(p))).collect();
     let usage = usage(ps.iter().any(|p| p.points), &busy);
     let (growth, before, after) = super::fit_more::context(ps);
     Group {
@@ -123,7 +125,7 @@ fn group(agent: String, proj: String, ps: &[&Pane], (start, end): (i64, i64), at
         turns: Empirical::new(ps.iter().flat_map(|p| p.turns.iter().map(|(a, b)| (b - a) as f64)).collect()),
         rests: Empirical::new(ps.iter().flat_map(|p| p.rests.iter().copied()).collect()),
         usage,
-        busy_hours: busy.iter().map(Vec::len).sum::<usize>() as f64,
+        busy_hours: busy.iter().map(|b| b.1.len()).sum::<usize>() as f64,
         ctx_growth: growth,
         compact_before: before,
         compact_after: after,
@@ -162,22 +164,24 @@ pub fn watched(start: i64, end: i64) -> [f64; HOURS_OF_WEEK] {
     w
 }
 
-fn usage(points: bool, busy: &[Vec<[f64; 3]>]) -> Usage {
+fn usage(points: bool, busy: &[(Option<bool>, Vec<[f64; 3]>)]) -> Usage {
     if !points {
-        return Usage::Tokens { hours: busy.iter().flatten().copied().collect() };
+        return Usage::Tokens { hours: busy.iter().flat_map(|b| b.1.iter().copied()).collect() };
     }
-    let (mut rate, mut phi) = ([Vec::new(), Vec::new()], Vec::new());
-    for hours in busy {
+    let (mut rate, mut phi) = ([Vec::new(), Vec::new()], [Vec::new(), Vec::new()]);
+    for (fable, hours) in busy {
         let (f, o) = hours.iter().fold((0.0, 0.0), |a, h| (a.0 + h[0], a.1 + h[1]));
         // a pane that used nothing still had its busy hours
         if f + o <= 0.0 {
-            rate[1].extend(hours.iter().map(|_| 0.0));
+            rate[usize::from(*fable != Some(true))].extend(hours.iter().map(|_| 0.0));
             continue;
         }
         let share = f / (f + o);
-        phi.push(share);
-        rate[usize::from(share < 0.5)].extend(hours.iter().map(|h| h[0] + h[1]));
+        let class = usize::from(!fable.unwrap_or(share >= 0.5));
+        phi[class].push(share);
+        rate[class].extend(hours.iter().map(|h| h[0] + h[1]));
     }
-    let [a, b] = rate;
-    Usage::Points { rate: [Empirical::new(a), Empirical::new(b)], phi: Empirical::new(phi) }
+    let n = (phi[0].len() + phi[1].len()) as f64;
+    let fable_panes = if n > 0.0 { phi[0].len() as f64 / n } else { 0.0 };
+    Usage::Points { rate: rate.map(Empirical::new), phi: phi.map(Empirical::new), fable_panes }
 }

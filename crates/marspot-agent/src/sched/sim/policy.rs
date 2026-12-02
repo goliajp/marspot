@@ -29,7 +29,9 @@ pub enum Kind {
     Planner,
     /// Today's rule and the moves the shell values (`value_moves`).
     Value,
-    /// Today's rule and v5's moves.
+    /// v5: today's rule only moves panes that are or soon will be
+    /// refused; v5 picks where they go and makes every other resting
+    /// move (`v5_targets`).
     V5,
     /// Panes stay where the record put them (`Config::moves`); no pass
     /// moves anything.
@@ -98,6 +100,8 @@ pub struct Driver {
 
 #[path = "value_moves.rs"]
 mod value_moves;
+#[path = "v5_targets.rs"]
+mod v5_targets;
 
 impl Driver {
     /// `dense`: passed every two seconds, so `due` is never read.
@@ -215,6 +219,9 @@ impl Driver {
             // a refused pane goes where today's rule's `Out` says; nothing rests in this scene
             Kind::Planner | Kind::Actual => Today::default().step(&o, &mut out),
         }
+        if self.kind == Kind::V5 {
+            self.v5_targets(st, now, &rewrite, &mut out.moves);
+        }
         for (sid, to, why) in out.moves.drain(..) {
             self.log.push((now, "sim.move", format!("sid={sid} to={to} why={}", why.word())));
             acts.extend(ix(st, sid).map(|k| Act::Move(k, to, why)));
@@ -224,7 +231,7 @@ impl Driver {
             self.plan(st, now, refused, &rewrite, &mut acts);
         }
         if matches!(self.kind, Kind::Value | Kind::V5) {
-            self.value_moves(st, now, &rewrite, &scene, &mut acts);
+            self.value_moves(st, now, &rewrite, &mut acts);
         }
         acts
     }
@@ -274,17 +281,6 @@ impl Driver {
     pub fn seed_today(&mut self, day: &[i64], band: &[i64]) {
         self.today.day = day.to_vec();
         self.today.band = band.to_vec();
-    }
-
-    /// A notice's minute is over: the switch it told of, if the last
-    /// pass still watches it.
-    pub fn noticed(&mut self, st: &State, k: usize) -> Option<u8> {
-        let p = &st.panes[k];
-        let (to, _, _) = p.notice?;
-        if self.mover.told.is_some_and(|t| t.0 == p.sid) {
-            return self.mover.told.take().filter(|t| t.1 == to && p.alive).map(|t| t.1);
-        }
-        self.watch.iter().any(|w| w.sid == p.sid && w.to == to && w.from == p.on).then_some(to)
     }
 }
 

@@ -33,11 +33,13 @@ pub struct Windowed {
     pub lost: bool,
 }
 
-/// What a renewal or a reset left behind: week, Fable window usable.
+/// What a renewal or a reset left behind: week, Fable window usable,
+/// and the window the spent week left stranded (window past the week).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Left {
     pub w: f64,
     pub v: f64,
+    pub stranded: f64,
 }
 
 impl Windowed {
@@ -66,7 +68,7 @@ impl Windowed {
     }
 
     pub fn renew(&mut self) -> Left {
-        let left = Left { w: self.w, v: self.phi() };
+        let left = Left { w: self.w, v: self.phi(), stranded: (self.v - self.w.max(0.0)).max(0.0) };
         (self.w, self.v) = if self.lost { (0.0, 0.0) } else { (1.0, KAPPA) };
         left
     }

@@ -17,6 +17,9 @@ pub struct Pane {
     pub agent: String,
     pub sid: String,
     pub proj: Option<String>,
+    /// The class its first `pane` line names, Fable or not: the one a
+    /// run reads it as (none when no line names one).
+    pub fable: Option<bool>,
     pub first: i64,
     pub last: i64,
     pub end: Option<i64>,
@@ -92,7 +95,12 @@ pub fn panes(recs: &[Rec<'_>]) -> BTreeMap<(String, String), Pane> {
         match r.kind {
             "pane" if r.get("end") == Some("1") => p.end = Some(r.at),
             // the collector writes `proj=` with no value when the pane's cwd is unknown
-            "pane" => p.proj = r.get("proj").filter(|v| !v.is_empty()).map(str::to_string).or(p.proj.take()),
+            "pane" => {
+                p.proj = r.get("proj").filter(|v| !v.is_empty()).map(str::to_string).or(p.proj.take());
+                if p.fable.is_none() {
+                    p.fable = r.get("class").map(|c| c == "fable");
+                }
+            }
             "turn" => p.turn(r.at, r.get("state") == Some("busy")),
             "use" => use_line(p, r),
             "boundary" if r.get("user") == Some("1") => p.user.push(hour_of(r.at)),
