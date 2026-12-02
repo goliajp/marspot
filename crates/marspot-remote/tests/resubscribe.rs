@@ -27,8 +27,8 @@ fn panes(ids: &[u64]) -> String {
 }
 
 /// A control socket at `sock` answering `events.subscribe` with `ids`
-/// and leaving `convo.read` unanswered; every connection it took is
-/// kept in the list it returns, open until dropped.
+/// and leaving everything else unanswered; every connection it took is
+/// in the list it returns, for the test to hang up on.
 fn shell(sock: &Path, ids: &'static [u64]) -> Arc<Mutex<Vec<UnixStream>>> {
     let _ = std::fs::remove_file(sock);
     let l = UnixListener::bind(sock).unwrap();
@@ -36,15 +36,18 @@ fn shell(sock: &Path, ids: &'static [u64]) -> Arc<Mutex<Vec<UnixStream>>> {
     let h = Arc::clone(&held);
     std::thread::spawn(move || {
         for c in l.incoming() {
-            let Ok(mut c) = c else { return };
-            let mut line = String::new();
-            if BufReader::new(c.try_clone().unwrap()).read_line(&mut line).is_err() {
-                continue;
-            }
-            if line.contains("\"events.subscribe\"") {
-                let _ = c.write_all(format!("{{\"ok\":true,\"result\":{}}}\n", panes(ids)).as_bytes());
-            }
-            h.lock().unwrap().push(c);
+            let Ok(c) = c else { return };
+            // kept before its request comes, so a test can hang up on it
+            h.lock().unwrap().push(c.try_clone().unwrap());
+            // a connection per thread, as the shell serves them
+            std::thread::spawn(move || {
+                let mut line = String::new();
+                if BufReader::new(c.try_clone().unwrap()).read_line(&mut line).is_ok() && line.contains("\"events.subscribe\"") {
+                    let _ = (&c).write_all(format!("{{\"ok\":true,\"result\":{}}}\n", panes(ids)).as_bytes());
+                }
+                // held open until the test hangs up
+                let _ = BufReader::new(c).read_line(&mut line);
+            });
         }
     });
     held
