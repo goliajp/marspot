@@ -89,35 +89,105 @@ pub fn login_argv(agent: &str, argv: &[String]) -> bool {
 }
 
 /// The lines each agent's login screens start with, in the CLI's own
-/// words.  claude's are read off its login screens; codex's and
-/// gemini's off the text their binaries carry, their layout not yet
-/// recorded from a real login.  kimi logs in only through `kimi login`.
+/// words, as read off real logins.  Only screens the CLI redraws away
+/// when the login ends count: the words `codex login` and `kimi login`
+/// print stay in the shell's scrollback after them, so those logins are
+/// read off their processes.  gemini's "Waiting for authentication..."
+/// stays too, as a history line; only its live box, which names the
+/// keys that cancel it, counts.
 fn screen_lines(agent: &str) -> &'static [&'static str] {
     match agent {
         "claude" => &[
             "Select login method:",
-            "Paste code here if prompted",
-            "Browser didn't open? Use the URL below to sign in",
-            "Waiting for you to sign in with your browser",
             "Opening browser to sign in",
+            "Browser didn't open? Use the URL below to sign in",
+            "Paste code here if prompted",
+            "Waiting for you to sign in with your browser",
+            "Finishing sign-in",
         ],
-        "codex" => &["Sign in with ChatGPT to use Codex"],
-        "gemini" => &["How would you like to authenticate for this project?", "Waiting for authentication..."],
+        "codex" => &["Choose how you want to use Codex.", "Sign in with ChatGPT to use Codex"],
+        "gemini" => &[
+            "How would you like to authenticate for this project?",
+            "Opening authentication page in your browser.",
+            "Waiting for authentication... (Press",
+        ],
         _ => &[],
     }
 }
 
-/// Whether `screen` shows one of `agent`'s login screens: a line that
-/// starts, past a frame's border and a cursor mark, with that screen's
-/// wording.  The same words inside a conversation line do not count.
+/// The lines a finished login's screen starts with.
+fn done_lines(agent: &str) -> &'static [&'static str] {
+    match agent {
+        "claude" => &["Login successful. Press Enter to continue"],
+        _ => &[],
+    }
+}
+
+/// What a pane's screen shows of a login.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    /// The login under way: a method to pick, a browser to finish in.
+    Flow,
+    /// The login just done, waiting for a key.
+    Done,
+}
+
+/// What `screen` shows of `agent`'s login: a line, or a cell of a
+/// framed box (a box drawn wider than the pane comes as one joined
+/// line), that starts past its borders, cursor and spinner marks with
+/// that screen's wording.  The same words inside a conversation line
+/// do not count.
+pub fn screen_state(agent: &str, screen: &str) -> Option<Screen> {
+    let (flow, done) = (screen_lines(agent), done_lines(agent));
+    let mut ended = false;
+    for cell in screen.lines().flat_map(|l| l.split(['│', '┃'])).map(|c| c.trim_start_matches(is_mark)) {
+        if flow.iter().any(|w| cell.starts_with(w)) {
+            return Some(Screen::Flow);
+        }
+        ended |= done.iter().any(|w| cell.starts_with(w));
+    }
+    ended.then_some(Screen::Done)
+}
+
+/// Whether `screen` shows one of `agent`'s login screens, under way or
+/// just done.
 pub fn login_screen(agent: &str, screen: &str) -> bool {
-    let wanted = screen_lines(agent);
-    screen.lines().any(|l| {
-        let l = l.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, '│' | '┃' | '|' | '╭' | '╰' | '❯' | '>' | '⠋'));
-        wanted.iter().any(|w| l.starts_with(w))
-    })
+    screen_state(agent, screen).is_some()
+}
+
+/// Borders, cursors, bullets and spinner frames before a screen's words:
+/// box drawing and geometric shapes, dingbats (`✻ ✶ ✔ ❯`), braille.
+fn is_mark(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '|' | '>' | '*' | '·' | 'ℹ' | '›' | '⏺') || matches!(c as u32, 0x2500..=0x25FF | 0x2700..=0x27BF | 0x2800..=0x28FF)
+}
+
+/// A login read off a pane's screen alone: since when, and when its
+/// done screen was first seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenFlow {
+    pub since: i64,
+    pub done: Option<i64>,
+}
+
+impl ScreenFlow {
+    /// The login after the screen showed `shown` at `now`.  One left
+    /// without its done screen (cancelled, or its agent gone) is over at
+    /// once; a done one counts two minutes past its done screen.
+    pub fn next(prev: Option<ScreenFlow>, shown: Option<Screen>, now: i64) -> Option<ScreenFlow> {
+        match (prev, shown) {
+            (None, None) => None,
+            (None, Some(s)) => Some(ScreenFlow { since: now, done: (s == Screen::Done).then_some(now) }),
+            (Some(f), Some(Screen::Flow)) => Some(ScreenFlow { done: None, ..f }),
+            (Some(f), Some(Screen::Done)) => Some(ScreenFlow { done: Some(f.done.unwrap_or(now)), ..f }),
+            (Some(f), None) => f.done.is_some_and(|d| now - d < AFTER_LOGIN_S).then_some(f),
+        }
+    }
 }
 
 #[cfg(test)]
 #[path = "login_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "login_rec_tests.rs"]
+mod rec_tests;

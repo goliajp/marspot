@@ -1,0 +1,798 @@
+=== 01
+➜  work command codex login
+Starting local login server on http://localhost:1455.
+If your browser did not open, navigate to this URL to authenticate:
+
+https://auth.openai.com/oauth/authorize?response_type=code&client_id=[masked]&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=[masked]&code_challenge_method=S256&state=[masked]&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=[masked]&codex_cli_simplified_flow=[masked]&originator=[masked]
+
+On a remote or headless machine? Use `codex login --device-auth` instead.
+^C
+➜  work command codex login --device-auth
+
+Welcome to Codex [v0.173.0]
+OpenAI's command-line coding agent
+
+Follow these steps to sign in with ChatGPT using device code authorization:
+
+1. Open this link in your browser and sign in to your account
+   https://auth.openai.com/codex/device
+
+2. Enter this one-time code (expires in 15 minutes)
+   [masked]
+
+Continue only if you started this login in Codex. If a website or another person gave you this code, cancel.
+
+^C
+➜  work
+=== 02
+➜  work command codex login
+Starting local login server on http://localhost:1455.
+If your browser did not open, navigate to this URL to authenticate:
+
+https://auth.openai.com/oauth/authorize?response_type=code&client_id=[masked]&redirect_uri=http%3A%2F%2F127.0.0.1%3A1455%2Fauth%2Fcallback&code_challenge=[masked]&code_challenge_method=S256&state=[masked]&scope=openid+profile+email+offline_access+api.connectors.read+api.connectors.invoke&id_token_add_organizations=[masked]&codex_cli_simplified_flow=[masked]&originator=[masked]
+
+On a remote or headless machine? Use `codex login --device-auth` instead.
+^C
+➜  work command codex login --device-auth
+
+Welcome to Codex [v0.173.0]
+OpenAI's command-line coding agent
+
+Follow these steps to sign in with ChatGPT using device code authorization:
+
+1. Open this link in your browser and sign in to your account
+   https://auth.openai.com/codex/device
+
+2. Enter this one-time code (expires in 15 minutes)
+   [masked]
+
+Continue only if you started this login in Codex. If a website or another person gave you this code, cancel.
+
+^C
+➜  work command gemini
+=== 03
+OpenAI's command-line coding agent
+
+Follow these steps to sign in with ChatGPT using device code authorization:
+
+1. Open this link in your browser and sign in to your account
+   https://auth.openai.com/codex/device
+
+2. Enter this one-time code (expires in 15 minutes)
+   [masked]
+
+Continue only if you started this login in Codex. If a website or another person gave you this code, cancel.
+
+^C
+➜  work command gemini
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Skipping project agents due to untrusted folder. To enable, ensure that the project root is trusted.
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                  │
+ │ Do you trust the files in this folder?                                                                                                                           │
+ │                                                                                                                                                                  │
+ │ Trusting a folder allows Gemini CLI to load its local configurations, including custom commands, hooks, MCP servers, agent skills, and settings. These           │
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 04
+Follow these steps to sign in with ChatGPT using device code authorization:
+
+1. Open this link in your browser and sign in to your account
+   https://auth.openai.com/codex/device
+
+2. Enter this one-time code (expires in 15 minutes)
+   [masked]
+
+Continue only if you started this login in Codex. If a website or another person gave you this code, cancel.
+
+^C
+➜  work command gemini
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Skipping project agents due to untrusted folder. To enable, ensure that the project root is trusted.
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                  │
+ │ Do you trust the files in this folder?                                                                                                                           │
+ │                                                                                                                                                                  │
+ │ Trusting a folder allows Gemini CLI to load its local configurations, including custom commands, hooks, MCP servers, agent skills, and settings. These           │
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+=== 05
+   [masked]
+
+Continue only if you started this login in Codex. If a website or another person gave you this code, cancel.
+
+^C
+➜  work command gemini
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Skipping project agents due to untrusted folder. To enable, ensure that the project root is trusted.
+
+ ╭──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+ │                                                                                                                                                                  │
+ │ Do you trust the files in this folder?                                                                                                                           │
+ │                                                                                                                                                                  │
+ │ Trusting a folder allows Gemini CLI to load its local configurations, including custom commands, hooks, MCP servers, agent skills, and settings. These           │
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠋ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 06
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ? Get started                                                                                                                                                      ││                                                                                                                                                                    ││   How would you like to authenticate for this project?                                                                                                             ││                                                                                                                                                                    ││   ● 1. Sign in with Google                                                                                                                                         ││     2. Use Gemini API Key                                                                                                                                          ││     3. Vertex AI                                                                                                                                                   ││                                                                                                                                                                    ││   No authentication method selected.                                                                                                                               ││                                                                                                                                                                    ││   (Use Enter to select)                                                                                                                                            ││                                                                                                                                                                    ││   Terms of Services and Privacy Notice for Gemini CLI                                                                                                              ││                                                                                                                                                                    ││   https://geminicli.com/docs/resources/tos-privacy/                                                                                                                ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 07
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ? Get started                                                                                                                                                      ││                                                                                                                                                                    ││   How would you like to authenticate for this project?                                                                                                             ││                                                                                                                                                                    ││   ● 1. Sign in with Google                                                                                                                                         ││     2. Use Gemini API Key                                                                                                                                          ││     3. Vertex AI                                                                                                                                                   ││                                                                                                                                                                    ││   (Use Enter to select)                                                                                                                                            ││                                                                                                                                                                    ││   Terms of Services and Privacy Notice for Gemini CLI                                                                                                              ││                                                                                                                                                                    ││   https://geminicli.com/docs/resources/tos-privacy/                                                                                                                ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 08
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Opening authentication page in your browser.                                                                                                                      ││                                                                                                                                                                    ││  Do you want to continue?                                                                                                                                          ││                                                                                                                                                                    ││  ● 1. Yes                                                                                                                                                          ││    2. No                                                                                                                                                           ││                                                                                                                                                                    ││  Enter to select · ↑/↓ to navigate · Esc to cancel                                                                                                                 │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 09
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠋ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 10
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠦ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 11
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠸ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 12
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠋ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 13
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠧ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 14
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠼ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 15
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠙ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 16
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠧ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 17
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠼ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 18
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠙ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 19
+ │ configurations could execute code on your behalf or change the behavior of the CLI.                                                                              │
+ │                                                                                                                                                                  │
+ │                                                                                                                                                                  │
+ │ ● 1. Trust folder (work)                                                                                                                                         │
+ │   2. Trust parent folder (login-rec)                                                                                                              │
+ │   3. Don't trust                                                                                                                                                 │
+ │                                                                                                                                                                  │
+ ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ⠇ Waiting for authentication... (Press Esc or Ctrl+C to cancel)                                                                                                    ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 20
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ? Get started                                                                                                                                                      ││                                                                                                                                                                    ││   How would you like to authenticate for this project?                                                                                                             ││                                                                                                                                                                    ││   ● 1. Sign in with Google                                                                                                                                         ││     2. Use Gemini API Key                                                                                                                                          ││     3. Vertex AI                                                                                                                                                   ││                                                                                                                                                                    ││   Authentication cancelled.                                                                                                                                        ││                                                                                                                                                                    ││   (Use Enter to select)                                                                                                                                            ││                                                                                                                                                                    ││   Terms of Services and Privacy Notice for Gemini CLI                                                                                                              ││                                                                                                                                                                    ││   https://geminicli.com/docs/resources/tos-privacy/                                                                                                                ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 21
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││ ? Get started                                                                                                                                                      ││                                                                                                                                                                    ││   How would you like to authenticate for this project?                                                                                                             ││                                                                                                                                                                    ││   ● 1. Sign in with Google                                                                                                                                         ││     2. Use Gemini API Key                                                                                                                                          ││     3. Vertex AI                                                                                                                                                   ││                                                                                                                                                                    ││   Authentication cancelled.                                                                                                                                        ││                                                                                                                                                                    ││   (Use Enter to select)                                                                                                                                            ││                                                                                                                                                                    ││   Terms of Services and Privacy Notice for Gemini CLI                                                                                                              ││                                                                                                                                                                    ││   https://geminicli.com/docs/resources/tos-privacy/                                                                                                                ││                                                                                                                                                                    │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+Press Ctrl+C again to exit.
+=== 22
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+=== 23
+ Gemini CLI is restarting to apply the trust changes...
+
+ ▝▜▄      ▗█▀▀▜▙▝█▛▀▀▌▜██▖▟██▘▜█▘▜██▖▝█▛▝█▛
+   ▝▜▄    █▌     █▙▟  ▐█▝█▛▐█ ▐█ ▐█▝█▖█▌ █▌
+  ▗▟▀     ▜▙ ▝█▛ █▌▝ ▖▐█   ▐█ ▐█ ▐█ ▝██▌ █▌
+ ▝▀        ▀▀▀▀▘▝▀▀▀▀▘▀▀▘  ▀▀▘▀▀▘▀▀▘ ▝▀▀▝▀▀
+
+ Gemini CLI v0.73.0-nightly.20261123.gaafdfdfb5
+
+
+
+Tips for getting started:
+1. Create GEMINI.md files to customize your interactions
+2. /help for more information
+3. Ask coding questions, edit code or run commands
+4. Be specific for the best results
+
+ℹ Positional arguments now default to interactive mode. To run in non-interactive mode, use the --prompt (-p) flag.
+
+ℹ Attempting to open authentication page in your browser.
+  Otherwise navigate to:
+  https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A62911%2Foauth2callback&access_type=offline&scope=https%3A%2F%2Fwww.googleapis.com  %2Fauth%2Fcloud-platform%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.profile&state=[masked]  [masked]&response_type=code&client_id=[masked]
+
+ℹ Waiting for authentication...
+▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄ > /quit
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮│                                                                                                                                                                    ││  Agent powering down. Goodbye!                                                                                                                                     ││                                                                                                                                                                    ││  Interaction Summary                                                                                                                                               ││  Session ID:                 [masked]                                                                                                  ││  Tool Calls:                 0 ( ✓ 0 x 0 )                                                                                                                         ││  Success Rate:               0.0%                                                                                                                                  ││                                                                                                                                                                    ││  Performance                                                                                                                                                       ││  Wall Time:                  30.2s                                                                                                                                 ││  Agent Active:               0s                                                                                                                                    ││    » API Time:               0s (0.0%)                                                                                                                             ││    » Tool Time:              0s (0.0%)                                                                                                                             ││                                                                                                                                                                    ││  To resume this session: gemini --resume [masked]                                                                                      │╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+➜  work

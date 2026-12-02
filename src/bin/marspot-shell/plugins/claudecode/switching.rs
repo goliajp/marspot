@@ -38,6 +38,8 @@ impl ClaudecodePlugin {
         self.take_model_picks(host);
         self.countdown_inbox(host);
         if result.new_meta.is_empty() {
+            // the last claude gone still ends the logins said for it
+            self.settle_logins(host, result);
             return;
         }
         if std::env::var_os("HOME").is_none() {

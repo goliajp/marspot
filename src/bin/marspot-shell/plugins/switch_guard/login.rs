@@ -67,6 +67,21 @@ impl Logins {
         }
     }
 
+    /// What showed pane `sid`'s login first.
+    pub(crate) fn by(&self, sid: u64) -> Option<&'static str> {
+        self.on.get(&sid).map(|l| l.by)
+    }
+
+    /// Pane `sid`'s login as if it had started and last shown `secs`
+    /// earlier.
+    #[cfg(test)]
+    pub(crate) fn age(&mut self, sid: u64, secs: i64) {
+        if let Some(l) = self.on.get_mut(&sid) {
+            l.since -= secs;
+            l.last -= secs;
+        }
+    }
+
     pub(crate) fn since(&self, sid: u64) -> Option<i64> {
         self.on.get(&sid).map(|l| l.since)
     }

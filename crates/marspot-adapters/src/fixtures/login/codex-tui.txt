@@ -1,0 +1,862 @@
+=== 01
+➜  work command claude
+➜  work
+=== 02
+➜  work command claude
+➜  work command codex
+=== 03
+  >_ OpenAI Codex (v0.173.0)
+     /tmp/login-rec/work
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                              ⣀⣤⣤⣤⣀⣀
+                                                                           ⣠⣶⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣤⣤⣤⣤⣤⡀
+                                                                         ⢀⣾⣿⣿⠿⠋⠉⠉⢉⣭⣿⣿⣿⣿⣿⠿⣿⣿⣿⣿⣷⣄
+                                                                        ⣀⣾⣿⣿⠃ ⣀⣴⣾⣿⣿⡿⠟⠋ ⣀⡀ ⠈⠙⢿⣿⣿⣧
+                                                                     ⣀⣶⣿⣿⣿⣿⡇ ⢸⣿⣿⡿⠛⠉⢀⣠⣴⣿⣿⣿⣷⣦⣀⠈⢻⣿⣿⡇
+                                                                    ⣰⣿⣿⡿⢿⣿⣿⡇ ⢸⣿⣿⢀⣤⣶⣿⣿⣿⠟⠛⠻⣿⣿⣿⣿⣮⣿⣿⡷
+                                                                   ⢰⣿⣿⡟⠁⢸⣿⣿⡇ ⢸⣿⣿⣿⣿⠿⠿⣿⣿⣿⣦⣄⡀⠈⠛⠿⣿⣿⣿⣧⡀
+                                                                   ⣾⣿⣿⠃ ⢸⣿⣿⡇ ⢸⣿⣿⠋⠁  ⠈⠙⢻⣿⣿⣿⣶⣤⡀ ⠹⢿⣿⣷⡄
+                                                                   ⢸⣿⣿⣇ ⠸⣿⣿⣷⣦⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡇ ⠘⣿⣿⣿
+                                                                   ⠈⢿⣿⣿⣦⡀⠈⠛⠿⣿⣿⣿⣿⣄⡀  ⢀⣠⣼⣿⣿  ⣿⣿⡇  ⣿⣿⣿⠇
+                                                                     ⢻⣿⣿⣿⣷⣦⣀⠈⠙⠻⣿⣿⣿⣶⣶⣿⣿⣿⣿⣿  ⣿⣿⡇ ⣠⣿⣿⣿
+                                                                     ⢸⣿⣿⡿⢿⣿⣿⣿⣦⣠⣴⣿⣿⣿⡿⠟⠋⢸⣿⣿  ⣿⣿⣷⣴⣿⣿⣿⠃
+                                                                     ⠘⣿⣿⣷ ⠈⠛⢿⣿⣿⣿⠿⠋⠉ ⣠⣴⣿⣿⣿  ⣿⣿⣿⣿⣿⠟⠁
+                                                                      ⠻⣿⣿⣿⣤⣀ ⠈⠉ ⢀⣤⣶⣿⣿⣿⠿⠟⠁ ⣰⣿⣿⡟⠋⠁
+                                                                       ⠈⠿⣿⣿⣿⣿⣶⣾⣿⣿⣿⣿⠟⠋⠁  ⣠⣼⣿⣿⡟
+                                                                          ⠙⠛⠛⠛⠻⠛⢿⣿⣿⣿⣿⣷⣾⣿⣿⣿⡿⠏
+                                                                                 ⠈⠙⠛⠿⠿⠿⠿⠛⠉
+
+
+
+
+
+
+
+
+
+
+
+
+
+› Ask Codex to do anything
+
+  ? for shortcuts
+=== 04
+                        ⢀⣀⣠⣤⣤⣤⣤⣤⣤⣀⣀
+                    ⢀⣠⣴⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣤⣀
+                  ⢠⣴⣿⣿⣿⣿⡿⠿⠛⠛⠉⠛⠛⠛⠻⠿⢿⣿⣿⣿⣿⣷⣦⡀
+                ⢀⣴⣿⣿⣿⡿⠛⠁           ⠙⠻⢿⣿⣿⣿⣷⣄
+               ⢀⣾⣿⣿⡿⠋                 ⠹⣿⣿⣿⣿⣆
+              ⢀⣾⣿⣿⡟⠁   ⣠⣤⡄             ⠘⣿⣿⣿⣿⡆
+              ⣸⣿⣿⡿    ⠸⣿⣿⣿⣆             ⠈⣿⣿⣿⣿⡀
+              ⣿⣿⣿⠇     ⠻⣿⣿⣿⣧             ⢹⣿⣿⣿⡇
+              ⣿⣿⣿       ⣸⣿⣿⣿⡇            ⢸⣿⣿⣿⡇
+              ⣿⣿⣿⡆     ⣴⣿⣿⣿⠟  ⢀⣀⣀⣀⣀⣀⣀⡀   ⢸⣿⣿⣿⡇
+              ⢹⣿⣿⣷    ⢸⣿⣿⣿⠏   ⣿⣿⣿⣿⣿⣿⣿⣿⡇  ⣼⣿⣿⣿⠃
+              ⠈⣿⣿⣿⣧    ⠉⠛⠁    ⠉⠛⠛⠛⠛⠛⠛⠛⠁ ⣸⣿⣿⣿⡟
+               ⠘⢿⣿⣿⣷⡀                 ⢀⣼⣿⣿⣿⣿⠁
+                ⠈⠿⣿⣿⣿⣦⣄             ⢀⣴⣿⣿⣿⣿⡿⠁
+                  ⠙⠿⣿⣿⣿⣿⣶⣤⣀⣀   ⢀⣀⣤⣴⣾⣿⣿⣿⣿⡿⠋
+                    ⠈⠛⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠟⠉
+                       ⠈⠉⠙⠛⠻⠿⠿⠿⠿⠿⠛⠛⠋⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 05
+                         ⢀⣴⣶⣶⣶⣶⣆
+                         ⢸⣿⣿⣿⣿⣿⣿⡆
+                         ⣼⣿⣿⣿⣿⣿⣿⣷
+                         ⢿⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿⡆
+                         ⢸⣿⣿⣿⣿⣿⣿⣿⡇
+                         ⢸⣿⣿⣿⣿⣿⣿⣿⡇
+                         ⠸⣿⣿⣿⣿⣿⣿⣿⡇
+                          ⣿⣿⣿⣿⣿⣿⣿⡷
+                          ⢹⣿⣿⣿⣿⣿⣿⡇
+                           ⠛⠿⠿⠿⠿⠟⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 06
+                        ⣀⣤⣤⣶⣶⣶⣶⣶⣶⣤⣤⣄⡀
+                    ⣠⣴⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣤⡀
+                  ⣠⣾⣿⣿⣿⣿⠿⠛⠉⠉   ⠈⠉⠛⠿⣿⣿⣿⣿⣿⣦⡀
+                ⢀⣾⣿⣿⣿⡿⠋⠁           ⠈⠻⣿⣿⣿⣿⣿⡄
+               ⢀⣾⣿⣿⣿⡟⠁               ⠈⢻⣿⣿⣿⣿⡄
+              ⢀⣿⣿⣿⣿⠏              ⢀⣀⣀⡀ ⢻⣿⣿⣿⣧
+              ⣸⣿⣿⣿⡟              ⣴⣿⣿⣿⣿ ⠘⣿⣿⣿⣿⠄
+              ⣿⣿⣿⣿⠃            ⢀⣾⣿⣿⣿⡿⠃  ⣿⣿⣿⣿⡇
+             ⠘⣿⣿⣿⣿             ⣿⣿⣿⣿⣟⠁   ⣿⣿⣿⣿⡅
+              ⣿⣿⣿⣿   ⢀⣠⣀⣀⣀⣀⣀⣀⡀ ⠹⣿⣿⣿⣿⡄  ⢰⣿⣿⣿⣿
+              ⢿⣿⣿⣿⡆  ⢾⣿⣿⣿⣿⣿⣿⣿⣿  ⠹⣿⣿⣿⣿ ⢀⣾⣿⣿⣿⡇
+              ⠸⣿⣿⣿⣷⡀  ⠉⠛⠛⠛⠛⠛⠛⠉   ⠈⠙⠛⠁⢀⣾⣿⣿⣿⡿⠁
+               ⠸⣿⣿⣿⣷⡀               ⣠⣿⣿⣿⣿⡿⠁
+                ⠘⢿⣿⣿⣿⣦⣄          ⢀⣴⣾⣿⣿⣿⣿⠿⠁
+                  ⠙⢿⣿⣿⣿⣿⣶⣦⣤⣤⣤⣤⣴⣶⣿⣿⣿⣿⣿⣿⡿⠋
+                    ⠉⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠛⠉
+                        ⠈⠉⠙⠛⠛⠛⠋⠉⠉⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 07
+                           ⣀⣤⣤⣤⣄⣀
+                        ⢀⣴⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣦⣄
+                       ⢀⣾⣿⣿⣿⡿⠋⣽⣿⣿⣿⠿⢿⣿⣿⣿⣿⣄
+                      ⢀⣸⣿⣿⣿⡟⣁⣾⣿⠿⠋⠁  ⠹⣿⣿⣿⣿⣇
+                     ⣴⣿⣿⣿⣿⣿⣷⣾⡏⠁  ⠤⣤⣄ ⢸⣿⣿⣿⣿⡆
+                    ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣇⣀⣀  ⠈⢿⣷⣮⣿⣿⣿⣿⡇
+                   ⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠁    ⠹⣿⣿⣿⣿⣿⡇
+                   ⣸⣿⣿⣿⣿⣿⣿⣿⣿⣿⡏  ⢠⠤⠄  ⠈⢿⣿⣿⣿⣿⡄
+                   ⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇ ⢀⣶⣶⡤⣤⣤⡀⠈⣿⣿⣿⣿⣧
+                   ⠈⢿⣿⣿⣿⣿⣿⣿⣿⣿⡄⢀⣾⣿⣿⡇⣼⣿⣷ ⣿⣿⣿⣿⣿
+                    ⣿⣿⣿⣿⣿⣿⡿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿ ⣿⣿⣿⣿⡿
+                    ⢿⣿⣿⣿⣿⣿⣿⣿⡿⠿⣿⣿⣿⣿⣿⣿⣿⡿⣸⣿⣿⣿⣿⠇
+                    ⠸⣿⣿⣿⣿⡍⠉⠁  ⣹⣿⣿⡟⣽⣿⣿⣿⣿⣿⣿⣿⠏
+                     ⠹⣿⣿⣿⣿⣦⣀⣤⣴⡿⠛⠉⢠⣿⣿⣿⣿⣿⣿⠟⠁
+                      ⠘⠿⣿⣿⣿⣿⣿⣯⡀ ⢀⣾⣿⣿⣿⡿⠋⠁
+                        ⠈⠙⢿⣿⣿⣿⣿⣶⣿⣿⣿⣿⠟
+                          ⠈⠙⠿⢿⣿⣿⠿⠟⠋⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 08
+                         ⣀⣠⣤⣤⣄⣀⡀
+                      ⣠⣴⣿⣿⣿⣿⣿⣿⣿⣿⣷⣤⣤⣤⣤⣤⣤⡀
+                     ⣼⣿⣿⡿⠛⠉ ⢀⣨⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣤
+                  ⢀⣀⣼⣿⣿⠏ ⣀⣤⣾⣿⣿⣿⠿⠋⠉   ⠉⠙⢿⣿⣿⣷⡀
+                ⣠⣶⣿⣿⣿⣿⣿ ⢰⣿⣿⡿⠟⠋ ⣀⣤⣾⣿⣿⣷⣤⡀ ⢹⣿⣿⣧
+               ⣰⣿⣿⡿⠏⣿⣿⣿ ⢸⣿⣿⢀⣠⣶⣿⣿⣿⠿⠛⠻⣿⣿⣿⣷⣦⣿⣿⣿
+              ⢰⣿⣿⡿⠁ ⣿⣿⣿ ⢸⣿⣿⣿⣿⡿⠿⣿⣿⣷⣦⣄ ⠉⠻⢿⣿⣿⣿⣿
+              ⢸⣿⣿⡇ ⢀⣿⣿⡇ ⢸⣿⣿⠋⠁  ⠈⠙⢻⣿⣿⣷⣦⣄ ⠈⠻⣿⣿⣷⡀
+              ⠸⣿⣿⣷ ⠘⣿⣿⣿⣶⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡆ ⠘⣿⣿⣷
+               ⠻⣿⣿⣷⣄⡀⠉⠻⢿⣿⣿⣿⣄⡀   ⣠⣼⣿⣿ ⠈⣿⣿⡇  ⣿⣿⣿⠄
+                ⢹⣿⣿⣿⣿⣶⣄⡀⠙⠻⢿⣿⣿⣶⣾⣿⣿⣿⣿⡇  ⣿⣿⡇ ⢠⣿⣿⣿
+                ⢸⣿⣿⡟⠿⣿⣿⣿⣦⣤⣶⣿⣿⣿⠿⠛⠉⣿⣿⡇  ⣿⣿⡇⣤⣿⣿⣿⠏
+                ⠸⣿⣿⣷⡀⠈⠙⢿⣿⣿⡿⠟⠉⠁⢀⣠⣴⣿⣿⡇ ⢀⣿⣿⣿⣿⣿⡿⠃
+                 ⠹⣿⣿⣿⣦⣀  ⠁⢀⣠⣴⣾⣿⣿⣿⡿⠛⠁ ⣼⣿⣿⠿⠛⠁
+                  ⠈⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠋   ⣠⣾⣿⣿⠏
+                     ⠉⠛⠛⠛⠛⠻⣿⣿⣿⣿⣶⣶⣿⣿⣿⣿⡿⠋
+                            ⠉⠛⠻⠿⠿⠿⠻⠛⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 09
+                         ⣀⣠⣤⣤⣄⣀
+                      ⣠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣤⣤⣤⣤⣄⡀
+                    ⢀⣾⣿⣿⠿⠋⠉⠁⢀⣩⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣄
+                   ⣀⣼⣿⣿⠋ ⣀⣴⣶⣿⣿⣿⠿⠋⠁⣀⡀ ⠈⠛⢿⣿⣿⣧
+                ⣠⣶⣿⣿⣿⣿⡇ ⢸⣿⣿⡿⠛⠋⢀⣠⣴⣾⣿⣿⣷⣤⣀ ⢻⣿⣿⡇
+               ⣰⣿⣿⡿⠛⣿⣿⡇ ⢸⣿⣿⢀⣤⣶⣿⣿⣿⠟⠛⠻⢿⣿⣿⣷⣮⣿⣿⡷
+              ⢸⣿⣿⡟⠁⢀⣿⣿⡇ ⢸⣿⣿⣿⣿⠿⠿⣿⣿⣿⣦⣄ ⠉⠛⢿⣿⣿⣿⣧⡀
+              ⢿⣿⣿⡇ ⢸⣿⣿⡇ ⢸⣿⣿⠋⠁  ⠈⠙⢻⣿⣿⣿⣶⣄⡀⠈⠻⣿⣿⣷⡀
+              ⢸⣿⣿⣇ ⠸⣿⣿⣿⣦⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡇ ⠸⣿⣿⣷
+              ⠈⢻⣿⣿⣶⣀⠈⠙⠿⣿⣿⣿⣧⣄⡀  ⢀⣠⣼⣿⣿  ⣿⣿⡇  ⣿⣿⣿⡄
+                ⢹⣿⣿⣿⣷⣦⣄ ⠙⠻⣿⣿⣿⣶⣶⣿⣿⣿⣿⣿  ⣿⣿⡇ ⢰⣿⣿⣿
+                ⢸⣿⣿⡿⢿⣿⣿⣷⣦⣤⣴⣿⣿⣿⡿⠟⠋⣿⣿⣿  ⣿⣿⣇⣴⣿⣿⣿⠃
+                ⠸⣿⣿⣧⡀⠉⠛⢿⣿⣿⡿⠟⠋⠁⢀⣠⣶⣿⣿⣿ ⢀⣿⣿⣿⣿⣿⠟⠁
+                 ⠹⣿⣿⣷⣦⡀ ⠈⠉⢀⣀⣴⣾⣿⣿⣿⡿⠛⠁ ⣼⣿⣿⠟⠋⠁
+                  ⠙⠿⣿⣿⣿⣿⣷⣿⣿⣿⣿⣿⠟⠋⠁ ⢀⣠⣾⣿⣿⡟
+                    ⠈⠙⠛⠛⠛⠛⠛⢿⣿⣿⣿⣷⣶⣾⣿⣿⣿⡿⠋
+                            ⠈⠛⠻⠿⠿⠿⠟⠛⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 10
+                        ⢀⣀⣤⣤⣤⣀⣀
+                     ⢀⣤⣶⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣤⣤⣤⣤⣄⡀
+                    ⢠⣾⣿⣿⠟⠋⠉⠉⣉⣭⣿⣿⣿⣿⡿⢿⣿⣿⣿⣿⣷⣄
+                   ⣀⣿⣿⡿⠁ ⣠⣤⣾⣿⣿⡿⠟⠉ ⣀  ⠈⠹⢿⣿⣿⣧
+                ⣠⣶⣿⣿⣿⣿⡇ ⣾⣿⣿⠿⠛⠁⢀⣠⣴⣿⣿⣿⣶⣤⣀⠈⢿⣿⣿⡇
+               ⣴⣿⣿⡿⢻⣿⣿⡇ ⣿⣿⡇⣀⣤⣶⣿⣿⣿⠟⠛⠻⢿⣿⣿⣿⣾⣿⣿⡇
+              ⢸⣿⣿⡟ ⢸⣿⣿⡇ ⢹⣿⣿⣿⣿⠿⠿⣿⣿⣿⣦⣄⡀⠉⠛⢿⣿⣿⣿⣧⡀
+              ⣾⣿⣿⠁ ⢸⣿⣿⡇ ⢸⣿⡟⠋⠁  ⠈⠙⣿⣿⣿⣿⣶⣤⣀⠈⠹⣿⣿⣿⡄
+              ⢿⣿⣿⡇ ⠸⣿⣿⣷⣤⣸⣿⡇      ⢻⣿⣿⠛⢿⣿⣿⡇ ⠘⣿⣿⣿
+              ⠈⢿⣿⣿⣦⡀⠈⠛⠿⣿⣿⣿⣧⣄⡀  ⢀⣠⣼⣿⣿  ⣿⣿⣇  ⣿⣿⣿⠇
+                ⢻⣿⣿⣿⣷⣤⣀⠈⠙⠻⣿⣿⣿⣶⣶⣿⣿⣿⣿⣿  ⣿⣿⣿ ⣰⣿⣿⡿
+                ⢸⣿⣿⡿⢿⣿⣿⣷⣦⣤⣴⣿⣿⣿⡿⠟⠋⢸⣿⣿  ⣿⣿⣿⣴⣿⣿⡿⠃
+                ⠸⣿⣿⣷ ⠉⠛⢿⣿⣿⣿⠿⠛⠉⢀⣀⣴⣿⣿⣿  ⣿⣿⣿⣿⣿⠟⠁
+                 ⠹⣿⣿⣷⣄⡀ ⠈⠉⠁⢀⣤⣶⣿⣿⣿⡿⠛⠋ ⣸⣿⣿⡟⠉
+                  ⠙⠿⣿⣿⣿⣿⣷⣾⣿⣿⣿⣿⠿⠛⠁  ⣠⣶⣿⣿⡿⠁
+                    ⠈⠙⠻⠿⠿⠿⠟⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠛
+                            ⠈⠙⠛⠿⠿⠿⠛⠛⠋
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 11
+                       ⢀⣀⣤⣤⣤⣤⣄⡀
+                     ⣴⣾⣿⣿⣿⣿⣿⣿⣿⣿⣦⣄⡀
+                   ⢀⣾⣿⣿⣿⠋ ⠉⢙⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤⡀
+                 ⢀⣤⣼⣿⣿⣿⡇⣀⣴⣾⣿⣿⣿⡿⠛⠙⠻⢿⣿⣿⣿⣷⡄
+                ⣴⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⠋⠁⣠⣴⣶⣿⣾⣿⣿⣿⣿⣷
+               ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣧⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇
+              ⠐⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇
+              ⠸⣿⣿⣿⣿⣸⣿⣿⣿⣿⣿⣿⣿⣿⠉⠈⠙⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡄
+               ⣿⣿⣿⣿⣯⣿⣿⣿⣿⣿⣿⣿⣿⡄  ⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿
+               ⠘⢿⣿⣿⣿⣦⡙⠻⣿⣿⣿⣿⣿⣧⣀ ⣸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡆
+                ⠈⢻⣿⣿⣿⣿⣶⣤⡙⠻⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠇
+                 ⣼⣿⣿⣿⣿⣿⣿⣿⣷⣴⣿⣿⣿⣿⣿⢿⣿⣿⣿⣿⣿⣿⣿⣿⡿
+                 ⢸⣿⣿⣿⣿⠙⠻⣿⣿⣿⣿⣿⡿⢛⣵⣿⣿⣿⣿⣿⣿⣿⣿⠟⠁
+                 ⠈⢿⣿⣿⣿⣧⡀ ⠉⠉⠉⣡⣶⣿⣿⣿⣿⡿⣿⣿⣿⣿⡏
+                  ⠈⢻⣿⣿⣿⣿⣶⣤⣶⣾⣿⣿⣿⣿⠟⢁⣼⣿⣿⣿⡿⠁
+                    ⠉⠛⠿⢿⣿⣿⣿⡿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠁
+                             ⠉⠙⠛⠛⠛⠛⠋⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 12
+                           ⣀⣤⣶⣾⣿⣷⣶⣤⣄
+                       ⢀⣀⣀⣾⣿⣿⣿⣿⠿⠿⠿⣿⣿⣿⣆
+                    ⢀⣴⣿⣿⣿⣿⣿⣿⣿⣯⣄⡀  ⠈⢿⣿⣿⣧
+                   ⣼⣿⣿⣿⡿⠛⠉⠉⠛⠿⣿⣿⣿⣷⣦⡄⠈⣿⣿⣿⣿⣶⣤⡀
+                  ⣸⣿⣿⣿⢟⣴⣿⣿⣶⣤⣀ ⠙⢻⣿⣿⣿ ⣿⣿⣿⡿⣿⣿⣿⣧⡀
+                  ⣿⣿⣿⣿⣿⣿⣿⡿⢿⣿⣿⣿⣶⣼⣿⣿⣿ ⣿⣿⣿⡇⠈⢻⣿⣿⣷
+                  ⣿⣿⣿⣿⣿⡿⢋⣴⣿⣿⣿⡿⣿⣿⣿⣿⣿⡆⢿⣿⣿⣿  ⣿⣿⣿⣇
+                 ⣰⣿⣿⣿⡿⣫⣴⣿⣿⣿⣿⠋  ⠉⣿⣿⣿⡇⢸⣿⣿⣿  ⣼⣿⣿⡟
+                ⢠⣿⣿⣿⡟⣶⣿⣿⣿⣿⣿⣿    ⢻⣿⣿⣿⣿⣿⣿⠿ ⢰⣿⣿⣿⠇
+                ⢸⣿⣿⣿⡇⣿⣿⣿⡟⣿⣿⣿⣄⡀ ⣀⣼⣿⣿⣿⡿⠟⠁⢀⣴⣿⣿⣿⠏
+                 ⣿⣿⣿⣧⢿⣿⣿⣧⣿⣿⣿⣿⣿⣾⣿⣿⣿⠟⠁⢀⣤⣶⣿⣿⣿⣿⡏
+                 ⠸⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟⠿⣿⣿⣿⣷⣦⣾⣿⣿⣿⠿⢻⣿⣿⡟
+                  ⠈⠻⣿⣿⣿⣿⣿⢹⣿⣿⣿⣦⣌⠙⠿⣿⣿⣿⠿⠋⠁⢀⣿⣿⣿⡇
+                     ⠉⣿⣿⣿⣧⠙⠻⣿⣿⣿⣿⣦⣌⠉   ⣠⣾⣿⣿⡟⠁
+                      ⠘⣿⣿⣿⣷⣄⡀⠙⢿⣿⣿⣿⣿⣷⣶⣿⣿⣿⡿⠋
+                       ⠈⠻⣿⣿⣿⣿⣿⣿⣿⣿⠿⠿⠿⠿⠿⠛⠉
+                          ⠉⠛⠛⠛⠋⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 13
+                            ⣠⣤⣤⣤⣤
+                          ⢠⣾⣿⣿⣿⣿⣿⡇
+                          ⣿⣿⣿⣿⣿⣿⣿⡇
+                          ⣿⣿⣿⣿⣿⣿⣿⡇
+                          ⣿⣿⣿⣿⣿⣿⣿⡇
+                          ⣿⣿⣿⣿⣿⣿⣿⡇
+                          ⣿⣿⣿⣿⣿⣿⣿⡇
+                          ⣿⣿⣿⣿⣿⣿⣿⠁
+                          ⣿⣿⣿⣿⣿⣿⣿
+                          ⣿⣿⣿⣿⣿⣿⣿
+                          ⣿⣿⣿⣿⣿⣿⣿
+                          ⣿⣿⣿⣿⣿⣿⣿
+                         ⢀⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿
+                         ⠸⣿⣿⣿⣿⣿⣿⡇
+                          ⣿⣿⣿⣿⣿⣿⠃
+                          ⠻⢿⣿⠿⠿⠟
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 14
+                         ⢀⣀⣤⣤⣴⣤⣴⣤⣤⣄⣀
+                      ⣠⣴⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣦⡀
+                   ⢀⣴⣾⣿⣿⣿⣿⠿⠛⠋⠉⠉⠉⠉⠙⠛⠿⣿⣿⣿⣿⣷⣄
+                  ⣠⣿⣿⣿⣿⡿⠋            ⠙⠻⣿⣿⣿⣷⡀
+                ⢀⣼⣿⣿⣿⡟⠃                ⠘⢿⣿⣿⣷⡀
+                ⣼⣿⣿⣿⡟  ⢀⣀⡀               ⢻⣿⣿⣿⡀
+               ⢰⣿⣿⣿⡏   ⣿⣿⣿⣦               ⢿⣿⣿⣇
+               ⣿⣿⣿⣿⠁   ⠙⣿⣿⣿⣧              ⢸⣿⣿⣿
+               ⣿⣿⣿⣿     ⢸⣿⣿⣿⡷             ⠈⣿⣿⣿⠃
+               ⣿⣿⣿⣿    ⢠⣾⣿⣿⡿⠁ ⢀⣀⣀⣀⣀⣀⣀⣀    ⢰⣿⣿⣿
+               ⢸⣿⣿⣿⣇   ⣿⣿⣿⡟⠁  ⣿⣿⣿⣿⣿⣿⣿⣿    ⣾⣿⣿⡏
+               ⠈⢿⣿⣿⣿⣆  ⠙⠛⠋    ⠙⠛⠛⠛⠛⠛⠛⠉   ⣼⣿⣿⣿⠃
+                ⠈⣿⣿⣿⣿⣦⡀                ⢀⣾⣿⣿⣿⠃
+                 ⠈⠻⣿⣿⣿⣿⣦⣀            ⣀⣴⣿⣿⣿⡿⠃
+                   ⠈⠻⣿⣿⣿⣿⣿⣦⣤⣀⣀⣀⣀⣀⣀⣤⣶⣾⣿⣿⣿⡿⠛
+                     ⠈⠛⢿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠋
+                         ⠉⠙⠻⠿⠿⠿⠿⠿⠿⠛⠋⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 15
+                         ⣀⣀⣤⣤⣤⣤⣤⣤⣤⣄⡀
+                     ⢀⣤⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤⡀
+                  ⢀⣠⣾⣿⣿⣿⣿⠿⠟⠛⠉⠉⠉⠙⠛⠛⠿⢿⣿⣿⣿⣿⣷⣄
+                 ⣠⣾⣿⣿⣿⠿⠋⠁           ⠈⠛⢿⣿⣿⣿⣷⡀
+                ⣴⣿⣿⣿⡿⠁                 ⠹⣿⣿⣿⣷⡄
+               ⣸⣿⣿⣿⠏   ⣀⣀               ⠈⣿⣿⣿⣿⡄
+              ⢰⣿⣿⣿⡏   ⢰⣿⣿⣿⡄              ⠘⣿⣿⣿⣇
+              ⢸⣿⣿⣿⠁    ⠹⣿⣿⣿⣆              ⢻⣿⣿⣿
+              ⣾⣿⣿⣿      ⢸⣿⣿⣿⠆             ⢸⣿⣿⣿⠇
+              ⢸⣿⣿⣿     ⢠⣿⣿⣿⠏  ⢀⣀⣀⣀⣀⣀⣀⣀    ⣸⣿⣿⣿
+              ⢸⣿⣿⣿⡇    ⣿⣿⣿⠏   ⢺⣿⣿⣿⣿⣿⣿⣿⡆  ⢀⣿⣿⣿⡿
+               ⢿⣿⣿⣿⣄   ⠙⠛⠁    ⠈⠛⠛⠛⠛⠛⠛⠋⠁ ⢀⣾⣿⣿⣿⠃
+                ⢻⣿⣿⣿⣦⡀                 ⣠⣾⣿⣿⣿⠃
+                 ⠻⣿⣿⣿⣿⣦⡀             ⣠⣶⣿⣿⣿⡿⠋
+                  ⠈⠻⣿⣿⣿⣿⣷⣦⣄⣀⣀⣀⣀⣀⣀⣀⣤⣶⣿⣿⣿⣿⣿⠟
+                    ⠈⠙⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠋
+                        ⠈⠙⠛⠻⠿⠿⠿⠿⠿⠛⠛⠛⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 16
+                         ⢀⣀⣤⣤⣤⣤⣤⣤⣤⣀⣀
+                     ⢀⣤⣶⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤⡀
+                  ⢀⣠⣾⣿⣿⣿⣿⡿⠟⠛⠋⠉⠉⠙⠛⠛⠿⣿⣿⣿⣿⣿⣷⡄
+                 ⣠⣾⣿⣿⣿⠿⠋            ⠉⠛⢿⣿⣿⣿⣧⡀
+                ⣰⣿⣿⣿⡿⠉                 ⠹⣿⣿⣿⣿⡄
+               ⣼⣿⣿⣿⠟   ⣀⣄⡀              ⠘⢿⣿⣿⣷⡀
+              ⢠⣿⣿⣿⡟    ⣿⣿⣿⣄              ⠈⣿⣿⣿⣧
+              ⢸⣿⣿⣿⠁    ⠙⣿⣿⣿⣆              ⢿⣿⣿⣿
+              ⢾⣿⣿⣿      ⢸⣿⣿⣿⠆             ⢸⣿⣿⣿⠆
+              ⣼⣿⣿⣿     ⣠⣿⣿⣿⠏  ⢀⣀⣀⣀⣀⣀⣀⡀    ⢸⣿⣿⣿
+              ⢸⣿⣿⣿⡆   ⢰⣿⣿⣿⠏   ⣿⣿⣿⣿⣿⣿⣿⣿⡆  ⢀⣿⣿⣿⡟
+               ⢻⣿⣿⣿⣄   ⠉⠛⠁    ⠙⠛⠛⠛⠛⠛⠛⠋  ⢀⣼⣿⣿⣿⠃
+               ⠈⢻⣿⣿⣿⣦⡀                 ⣠⣾⣿⣿⣿⠇
+                 ⠻⣿⣿⣿⣿⣤⣀             ⣠⣾⣿⣿⣿⡿⠃
+                  ⠈⠻⣿⣿⣿⣿⣷⣶⣤⣄⣀⣀⣀⢀⣀⣠⣤⣶⣿⣿⣿⣿⡿⠛
+                    ⠈⠙⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠋
+                        ⠉⠙⠛⠻⠿⠿⠿⠿⠿⠿⠛⠋⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 17
+                        ⢀⣀⣠⣤⣤⣤⣤⣤⣄⣀⡀
+                    ⢀⣠⣴⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣶⣤⣀
+                  ⢠⣶⣿⣿⣿⣿⠿⠟⠛⠛⠙⠛⠛⠛⠿⢿⣿⣿⣿⣿⣿⣷⣄
+                ⢀⣼⣿⣿⣿⠟⠋⠁           ⠙⠿⣿⣿⣿⣿⣷⡄
+               ⢠⣿⣿⣿⡿⠃                ⠈⠻⣿⣿⣿⣿⡄
+              ⢠⣿⣿⣿⡟   ⢀⣠⣤⣄             ⠹⣿⣿⣿⣿⡄
+              ⣼⣿⣿⡿    ⢸⣿⣿⣿⣆             ⢹⣿⣿⣿⣧
+              ⣿⣿⣿⡇     ⠻⣿⣿⣿⣧             ⣿⣿⣿⣿
+             ⠘⣿⣿⣿⡇      ⣹⣿⣿⣿⡇            ⣿⣿⣿⣿⡇
+              ⣿⣿⣿⡇     ⣴⣿⣿⣿⠟  ⢀⣀⣀⣀⣀⣀⣀⡀   ⣽⣿⣿⣿⡇
+              ⢹⣿⣿⣷    ⢸⣿⣿⣿⠟   ⣿⣿⣿⣿⣿⣿⣿⣿⡇ ⢀⣿⣿⣿⣿
+              ⠘⣿⣿⣿⣧    ⠉⠛⠁    ⠉⠛⠛⠛⠛⠛⠛⠛⠁⢀⣼⣿⣿⣿⡏
+               ⠘⢿⣿⣿⣷⡀                 ⢀⣾⣿⣿⣿⡿
+                ⠈⢿⣿⣿⣿⣦⣄             ⣀⣴⣿⣿⣿⣿⡟
+                  ⠙⢿⣿⣿⣿⣷⣶⣤⣀⣀   ⢀⣀⣤⣴⣾⣿⣿⣿⣿⡿⠃
+                    ⠉⠛⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿⠟⠁
+                       ⠈⠉⠛⠛⠻⠿⠿⠿⠿⠿⠛⠛⠋⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 18
+                         ⢀⣶⣶⣶⣶⣶⣄
+                         ⣾⣿⣿⣿⣿⣿⣿⡆
+                         ⣿⣿⣿⣿⣿⣿⣿⣿
+                         ⣿⣿⣿⣿⣿⣿⣿⣿
+                         ⣿⣿⣿⣿⣿⣿⣿⣿
+                         ⣿⣿⣿⣿⣿⣿⣿⣿
+                         ⣿⣿⣿⣿⣿⣿⣿⣿
+                         ⢹⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿
+                         ⢸⣿⣿⣿⣿⣿⣿⣿⡆
+                         ⢸⣿⣿⣿⣿⣿⣿⣿⣧
+                         ⢸⣿⣿⣿⣿⣿⣿⣿⡏
+                         ⢸⣿⣿⣿⣿⣿⣿⣿⣧
+                         ⢸⣿⣿⣿⣿⣿⣿⣿⣿
+                         ⠸⣿⣿⣿⣿⣿⣿⣿⣿
+                          ⢻⣿⣿⣿⣿⣿⣿⡟
+                           ⠛⠿⠿⠿⠿⠟⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 19
+                        ⣀⣤⣤⣶⣶⣶⣶⣶⣶⣤⣤⣀⡀
+                    ⢀⣴⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣦⣄
+                  ⢀⣶⣿⣿⣿⣿⣿⠿⠋⠉   ⠈⠙⠻⢿⣿⣿⣿⣿⣷⣄
+                 ⣰⣿⣿⣿⣿⡿⠏           ⠙⢿⣿⣿⣿⣿⣆
+                ⣼⣿⣿⣿⣿⡟⠁              ⢻⣿⣿⣿⣿⡄
+               ⣸⣿⣿⣿⣿⠏            ⢀⣀⣀⣀⡈⣿⣿⣿⣿⣧
+               ⣿⣿⣿⣿⡟            ⣠⣾⣿⣿⣿⡷⢸⣿⣿⣿⣿
+              ⢸⣿⣿⣿⣿⠃           ⣰⣿⣿⣿⣿⡿⠁⢸⣿⣿⣿⣿
+              ⢿⣿⣿⣿⣿           ⢸⣿⣿⣿⣿⡟  ⢸⣿⣿⣿⣿
+              ⣼⣿⣿⣿⣿  ⢀⣀⣀⣀⣀⣀⣀⣀⡀ ⢿⣿⣿⣿⣿⡀ ⣾⣿⣿⣿⡏
+              ⢸⣿⣿⣿⣿⡀ ⢼⣿⣿⣿⣿⣿⣿⣿⣿⡆⠘⣿⣿⣿⣿⡇⣸⣿⣿⣿⣿⠃
+              ⠈⣿⣿⣿⣿⣧ ⠈⠙⠛⠛⠛⠛⠛⠛⠉   ⠉⠉⠉⣱⣿⣿⣿⣿⡏
+               ⠸⣿⣿⣿⣿⣇             ⢀⣴⣿⣿⣿⣿⡟
+                ⠘⢿⣿⣿⣿⣷⣄         ⣀⣴⣿⣿⣿⣿⣿⠟
+                  ⠛⢿⣿⣿⣿⣿⣶⣤⣤⣤⣤⣴⣶⣿⣿⣿⣿⣿⣿⡿⠋
+                    ⠙⠻⠿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠿⠛⠁
+                        ⠉⠉⠛⠛⠛⠛⠋⠉⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 20
+                           ⣀⣤⣤⣤⣄⣀
+                         ⣰⣾⣿⣿⣿⣿⣿⣿⣿⣿⣷⣶⣦⣄
+                        ⣼⣿⣿⣿⡿⠋⣽⣿⣿⣿⠿⢿⣿⣿⣿⣷⣄
+                      ⢀⣸⣿⣿⣿⡿⢁⣾⣿⠿⠋   ⠻⣿⣿⣿⣿⣆
+                     ⣴⣿⣿⣿⣿⣿⣷⣶⡦   ⠢⠤  ⢹⣿⣿⣿⣿⡄
+                    ⣸⣿⣿⣿⣿⣿⣿⣿⣿⣿    ⠘⢿⣷⣼⣿⣿⣿⣿⡇
+                   ⢰⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⡿    ⠈⠻⣿⣿⣿⣿⣿⡇
+                   ⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⡟       ⠘⣿⣿⣿⣿⣷⡀
+                   ⢸⣿⣿⣿⣿⣿⣿⣿⣿⣿⡇ ⢀⣤⣶⡀⣀⣀⡀⢸⣿⣿⣿⣿⣇
+                    ⢿⣿⣿⣿⣿⣿⣿⣿⣿⡄⢀⣿⣿⣿⡇⣽⣿⣧ ⣿⣿⣿⣿⣿
+                    ⣾⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⢠⣿⣿⣿⣿⡿
+                    ⢹⣿⣿⣿⣿⣿⣿⣿⡿⠿⣿⣿⣿⣿⣿⣿⣿⡏⣾⣿⣿⣿⣿⠃
+                    ⠘⣿⣿⣿⣿⣏⠉⠁  ⣿⣿⣿⡟⣿⣿⣿⣿⣿⣿⣿⣿⠋
+                     ⠙⣿⣿⣿⣿⣦⣀⣠⣴⡿⠋⠉⢠⣿⣿⣿⣿⣿⣿⠟⠁
+                      ⠈⠿⣿⣿⣿⣿⣿⣯⡀ ⢠⣿⣿⣿⣿⡟⠋⠁
+                        ⠈⠙⢿⣿⣿⣿⣿⣶⣿⣿⣿⣿⠏
+                          ⠈⠙⠿⢿⣿⣿⠿⠟⠋⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 21
+                         ⣀⣠⣤⣤⣄⣀⡀
+                      ⣠⣴⣿⣿⣿⣿⣿⣿⣿⣿⣷⣤⣤⣤⣤⣤⣤⡀
+                     ⣼⣿⣿⡿⠛⠉ ⢀⣨⣽⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣤
+                  ⢀⣀⣼⣿⣿⠏ ⣀⣤⣾⣿⣿⣿⠿⠋⠉   ⠉⠙⢿⣿⣿⣷⡀
+                ⣠⣴⣿⣿⣿⣿⣿ ⢰⣿⣿⡿⠟⠋ ⣀⣤⣾⣿⣿⣷⣤⡀ ⢹⣿⣿⣧
+               ⣰⣿⣿⡿⠏⣿⣿⣿ ⢸⣿⣿⢀⣠⣶⣿⣿⣿⠿⠛⠻⣿⣿⣿⣷⣦⣿⣿⣿
+              ⢰⣿⣿⣿⠁ ⣿⣿⣿ ⢸⣿⣿⣿⣿⡿⠿⣿⣿⣷⣦⣄ ⠉⠻⢿⣿⣿⣿⣿
+              ⢸⣿⣿⡇ ⢀⣿⣿⡏ ⢸⣿⣿⠋⠁  ⠈⠙⢻⣿⣿⣷⣦⣄ ⠈⠻⣿⣿⣷⡀
+              ⠸⣿⣿⣷ ⠘⣿⣿⣿⣶⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡆ ⠘⣿⣿⣷
+               ⠻⣿⣿⣷⣄⡀⠉⠻⢿⣿⣿⣿⣄⡀   ⣠⣼⣿⡿ ⠈⣿⣿⡇  ⣿⣿⣿⠄
+                ⢹⣿⣿⣿⣿⣶⣄⡀⠙⠻⢿⣿⣿⣶⣾⣿⣿⣿⣿⡇  ⣿⣿⡇ ⢠⣿⣿⣿
+                ⢸⣿⣿⡟⠿⣿⣿⣿⣦⣤⣶⣿⣿⣿⠿⠛⠉⣿⣿⡇  ⣿⣿⡇⣤⣿⣿⣿⠏
+                ⠸⣿⣿⣷⡀⠈⠙⢿⣿⣿⡿⠟⠉⠁⢀⣠⣴⣿⣿⡇ ⢀⣿⣿⣿⣿⣿⡿⠃
+                 ⠹⣿⣿⣿⣦⣀  ⠁⢀⣠⣴⣾⣿⣿⣿⡿⠛⠁ ⣼⣿⣿⠿⠛⠁
+                  ⠈⠻⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⠟⠋   ⣠⣾⣿⣿⠏
+                     ⠉⠛⠛⠛⠛⠻⣿⣿⣿⣿⣶⣶⣿⣿⣿⣿⡿⠋
+                            ⠉⠛⠻⠿⠿⠿⠻⠛⠁
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 22
+                         ⣀⣠⣤⣤⣄⣀
+                      ⣠⣾⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣤⣤⣤⣤⣄⡀
+                    ⢀⣾⣿⣿⠿⠋⠉⠁⢀⣩⣿⣿⣿⣿⣿⣿⣿⣿⣿⣿⣷⣄
+                   ⣀⣼⣿⣿⠋ ⣀⣴⣶⣿⣿⣿⠿⠋⠁⣀⡀ ⠈⠛⢿⣿⣿⣧
+                ⣠⣶⣿⣿⣿⣿⡇ ⢸⣿⣿⡿⠛⠋⢀⣠⣴⣾⣿⣿⣷⣤⣀ ⢻⣿⣿⡇
+               ⣰⣿⣿⡿⠛⣿⣿⡇ ⢸⣿⣿⢀⣤⣶⣿⣿⣿⠟⠛⠻⢿⣿⣿⣷⣮⣿⣿⡷
+              ⢸⣿⣿⡟⠁⢀⣿⣿⡇ ⢸⣿⣿⣿⣿⠿⠿⣿⣿⣿⣦⣄ ⠉⠛⢿⣿⣿⣿⣧⡀
+              ⢿⣿⣿⡇ ⢸⣿⣿⡇ ⢸⣿⣿⠋⠁  ⠈⠙⢻⣿⣿⣿⣶⣄⡀⠈⠻⣿⣿⣷⡀
+              ⢸⣿⣿⣇ ⠸⣿⣿⣿⣦⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡇ ⠸⣿⣿⣷
+              ⠈⢻⣿⣿⣶⣀⠈⠙⠿⣿⣿⣿⣧⣄⡀  ⢀⣠⣼⣿⣿  ⣿⣿⡇  ⣿⣿⣿⡄
+                ⢹⣿⣿⣿⣷⣦⣄ ⠙⠻⣿⣿⣿⣶⣶⣿⣿⣿⣿⣿  ⣿⣿⡇ ⢰⣿⣿⣿
+                ⢸⣿⣿⡿⢿⣿⣿⣷⣦⣤⣴⣿⣿⣿⡿⠟⠋⣿⣿⣿  ⣿⣿⣇⣴⣿⣿⣿⠃
+                ⠸⣿⣿⣧⡀⠉⠛⢿⣿⣿⡿⠟⠋⠁⢀⣠⣶⣿⣿⣿ ⢀⣿⣿⣿⣿⣿⠟⠁
+                 ⠹⣿⣿⣷⣦⡀ ⠈⠉⢀⣀⣴⣾⣿⣿⣿⡿⠛⠁ ⣼⣿⣿⠟⠋⠁
+                  ⠙⠿⣿⣿⣿⣿⣷⣿⣿⣿⣿⣿⠟⠋⠁ ⢀⣠⣾⣿⣿⡟
+                    ⠈⠙⠛⠛⠛⠛⠛⢿⣿⣿⣿⣷⣶⣾⣿⣿⣿⡿⠋
+                            ⠈⠛⠻⠿⠿⠿⠟⠛⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+  1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+> 2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 23
+                         ⣀⣤⣤⣤⣀⣀
+                      ⣠⣶⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣤⣤⣤⣤⣤⡀
+                    ⢀⣾⣿⣿⠿⠋⠉⠉⢉⣭⣿⣿⣿⣿⣿⠿⣿⣿⣿⣿⣷⣄
+                   ⣀⣾⣿⣿⠃ ⣀⣴⣾⣿⣿⡿⠟⠋ ⣀⡀ ⠈⠙⢿⣿⣿⣧
+                ⣀⣶⣿⣿⣿⣿⡇ ⢸⣿⣿⡿⠛⠉⢀⣠⣴⣿⣿⣿⣷⣦⣀⠈⢻⣿⣿⡇
+               ⣰⣿⣿⡿⢿⣿⣿⡇ ⢸⣿⣿⢀⣤⣶⣿⣿⣿⠟⠛⠻⣿⣿⣿⣿⣮⣿⣿⡷
+              ⢰⣿⣿⡟⠁⢸⣿⣿⡇ ⢸⣿⣿⣿⣿⠿⠿⣿⣿⣿⣦⣄⡀⠈⠛⠿⣿⣿⣿⣧⡀
+              ⣾⣿⣿⠃ ⢸⣿⣿⡇ ⢸⣿⣿⠋⠁  ⠈⠙⢻⣿⣿⣿⣶⣤⡀ ⠹⢿⣿⣷⡄
+              ⢸⣿⣿⣇ ⠸⣿⣿⣷⣦⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡇ ⠘⣿⣿⣿
+              ⠈⢿⣿⣿⣦⡀⠈⠛⠿⣿⣿⣿⣿⣄⡀  ⢀⣠⣼⣿⣿  ⣿⣿⡇  ⣿⣿⣿⠇
+                ⢻⣿⣿⣿⣷⣦⣀⠈⠙⠻⣿⣿⣿⣶⣶⣿⣿⣿⣿⣿  ⣿⣿⡇ ⣠⣿⣿⣿
+                ⢸⣿⣿⡿⢿⣿⣿⣿⣦⣠⣴⣿⣿⣿⡿⠟⠋⢸⣿⣿  ⣿⣿⣷⣴⣿⣿⣿⠃
+                ⠘⣿⣿⣷ ⠈⠛⢿⣿⣿⣿⠿⠋⠉ ⣠⣴⣿⣿⣿  ⣿⣿⣿⣿⣿⠟⠁
+                 ⠻⣿⣿⣿⣤⣀ ⠈⠉ ⢀⣤⣶⣿⣿⣿⠿⠟⠁ ⣰⣿⣿⡟⠋⠁
+                  ⠈⠿⣿⣿⣿⣿⣶⣾⣿⣿⣿⣿⠟⠋⠁  ⣠⣼⣿⣿⡟
+                     ⠙⠛⠛⠛⠻⠛⢿⣿⣿⣿⣿⣷⣾⣿⣿⣿⡿⠏
+                            ⠈⠙⠛⠿⠿⠿⠿⠛⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+  1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+> 2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 24
+                         ⣀⣤⣤⣤⣀⣀
+                      ⣠⣶⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣤⣤⣤⣤⣤⡀
+                    ⢀⣾⣿⣿⠿⠋⠉⠉⢉⣭⣿⣿⣿⣿⣿⠿⣿⣿⣿⣿⣷⣄
+                   ⣀⣾⣿⣿⠃ ⣀⣴⣾⣿⣿⡿⠟⠋ ⣀⡀ ⠈⠙⢿⣿⣿⣧
+                ⣀⣶⣿⣿⣿⣿⡇ ⢸⣿⣿⡿⠛⠉⢀⣠⣴⣿⣿⣿⣷⣦⣀⠈⢻⣿⣿⡇
+               ⣰⣿⣿⡿⢿⣿⣿⡇ ⢸⣿⣿⢀⣤⣶⣿⣿⣿⠟⠛⠻⣿⣿⣿⣿⣮⣿⣿⡷
+              ⢰⣿⣿⡟⠁⢸⣿⣿⡇ ⢸⣿⣿⣿⣿⠿⠿⣿⣿⣿⣦⣄⡀⠈⠛⠿⣿⣿⣿⣧⡀
+              ⣾⣿⣿⠃ ⢸⣿⣿⡇ ⢸⣿⣿⠋⠁  ⠈⠙⢻⣿⣿⣿⣶⣤⡀ ⠹⢿⣿⣷⡄
+              ⢸⣿⣿⣇ ⠸⣿⣿⣷⣦⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡇ ⠘⣿⣿⣿
+              ⠈⢿⣿⣿⣦⡀⠈⠛⠿⣿⣿⣿⣿⣄⡀  ⢀⣠⣼⣿⣿  ⣿⣿⡇  ⣿⣿⣿⠇
+                ⢻⣿⣿⣿⣷⣦⣀⠈⠙⠻⣿⣿⣿⣶⣶⣿⣿⣿⣿⣿  ⣿⣿⡇ ⣠⣿⣿⣿
+                ⢸⣿⣿⡿⢿⣿⣿⣿⣦⣠⣴⣿⣿⣿⡿⠟⠋⢸⣿⣿  ⣿⣿⣷⣴⣿⣿⣿⠃
+                ⠘⣿⣿⣷ ⠈⠛⢿⣿⣿⣿⠿⠋⠉ ⣠⣴⣿⣿⣿  ⣿⣿⣿⣿⣿⠟⠁
+                 ⠻⣿⣿⣿⣤⣀ ⠈⠉ ⢀⣤⣶⣿⣿⣿⠿⠟⠁ ⣰⣿⣿⡟⠋⠁
+                  ⠈⠿⣿⣿⣿⣿⣶⣾⣿⣿⣿⣿⠟⠋⠁  ⣠⣼⣿⣿⡟
+                     ⠙⠛⠛⠛⠻⠛⢿⣿⣿⣿⣿⣷⣾⣿⣿⣿⡿⠏
+                            ⠈⠙⠛⠿⠿⠿⠿⠛⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+  1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+> 3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 25
+                         ⣀⣤⣤⣤⣀⣀
+                      ⣠⣶⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣤⣤⣤⣤⣤⡀
+                    ⢀⣾⣿⣿⠿⠋⠉⠉⢉⣭⣿⣿⣿⣿⣿⠿⣿⣿⣿⣿⣷⣄
+                   ⣀⣾⣿⣿⠃ ⣀⣴⣾⣿⣿⡿⠟⠋ ⣀⡀ ⠈⠙⢿⣿⣿⣧
+                ⣀⣶⣿⣿⣿⣿⡇ ⢸⣿⣿⡿⠛⠉⢀⣠⣴⣿⣿⣿⣷⣦⣀⠈⢻⣿⣿⡇
+               ⣰⣿⣿⡿⢿⣿⣿⡇ ⢸⣿⣿⢀⣤⣶⣿⣿⣿⠟⠛⠻⣿⣿⣿⣿⣮⣿⣿⡷
+              ⢰⣿⣿⡟⠁⢸⣿⣿⡇ ⢸⣿⣿⣿⣿⠿⠿⣿⣿⣿⣦⣄⡀⠈⠛⠿⣿⣿⣿⣧⡀
+              ⣾⣿⣿⠃ ⢸⣿⣿⡇ ⢸⣿⣿⠋⠁  ⠈⠙⢻⣿⣿⣿⣶⣤⡀ ⠹⢿⣿⣷⡄
+              ⢸⣿⣿⣇ ⠸⣿⣿⣷⣦⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡇ ⠘⣿⣿⣿
+              ⠈⢿⣿⣿⣦⡀⠈⠛⠿⣿⣿⣿⣿⣄⡀  ⢀⣠⣼⣿⣿  ⣿⣿⡇  ⣿⣿⣿⠇
+                ⢻⣿⣿⣿⣷⣦⣀⠈⠙⠻⣿⣿⣿⣶⣶⣿⣿⣿⣿⣿  ⣿⣿⡇ ⣠⣿⣿⣿
+                ⢸⣿⣿⡿⢿⣿⣿⣿⣦⣠⣴⣿⣿⣿⡿⠟⠋⢸⣿⣿  ⣿⣿⣷⣴⣿⣿⣿⠃
+                ⠘⣿⣿⣷ ⠈⠛⢿⣿⣿⣿⠿⠋⠉ ⣠⣴⣿⣿⣿  ⣿⣿⣿⣿⣿⠟⠁
+                 ⠻⣿⣿⣿⣤⣀ ⠈⠉ ⢀⣤⣶⣿⣿⣿⠿⠟⠁ ⣰⣿⣿⡟⠋⠁
+                  ⠈⠿⣿⣿⣿⣿⣶⣾⣿⣿⣿⣿⠟⠋⠁  ⣠⣼⣿⣿⡟
+                     ⠙⠛⠛⠛⠻⠛⢿⣿⣿⣿⣿⣷⣾⣿⣿⣿⡿⠏
+                            ⠈⠙⠛⠿⠿⠿⠿⠛⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+  1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+> 2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 26
+                         ⣀⣤⣤⣤⣀⣀
+                      ⣠⣶⣿⣿⣿⣿⣿⣿⣿⣿⣦⣤⣤⣤⣤⣤⣤⡀
+                    ⢀⣾⣿⣿⠿⠋⠉⠉⢉⣭⣿⣿⣿⣿⣿⠿⣿⣿⣿⣿⣷⣄
+                   ⣀⣾⣿⣿⠃ ⣀⣴⣾⣿⣿⡿⠟⠋ ⣀⡀ ⠈⠙⢿⣿⣿⣧
+                ⣀⣶⣿⣿⣿⣿⡇ ⢸⣿⣿⡿⠛⠉⢀⣠⣴⣿⣿⣿⣷⣦⣀⠈⢻⣿⣿⡇
+               ⣰⣿⣿⡿⢿⣿⣿⡇ ⢸⣿⣿⢀⣤⣶⣿⣿⣿⠟⠛⠻⣿⣿⣿⣿⣮⣿⣿⡷
+              ⢰⣿⣿⡟⠁⢸⣿⣿⡇ ⢸⣿⣿⣿⣿⠿⠿⣿⣿⣿⣦⣄⡀⠈⠛⠿⣿⣿⣿⣧⡀
+              ⣾⣿⣿⠃ ⢸⣿⣿⡇ ⢸⣿⣿⠋⠁  ⠈⠙⢻⣿⣿⣿⣶⣤⡀ ⠹⢿⣿⣷⡄
+              ⢸⣿⣿⣇ ⠸⣿⣿⣷⣦⣼⣿⣿      ⢸⣿⣿⠻⢿⣿⣿⡇ ⠘⣿⣿⣿
+              ⠈⢿⣿⣿⣦⡀⠈⠛⠿⣿⣿⣿⣿⣄⡀  ⢀⣠⣼⣿⣿  ⣿⣿⡇  ⣿⣿⣿⠇
+                ⢻⣿⣿⣿⣷⣦⣀⠈⠙⠻⣿⣿⣿⣶⣶⣿⣿⣿⣿⣿  ⣿⣿⡇ ⣠⣿⣿⣿
+                ⢸⣿⣿⡿⢿⣿⣿⣿⣦⣠⣴⣿⣿⣿⡿⠟⠋⢸⣿⣿  ⣿⣿⣷⣴⣿⣿⣿⠃
+                ⠘⣿⣿⣷ ⠈⠛⢿⣿⣿⣿⠿⠋⠉ ⣠⣴⣿⣿⣿  ⣿⣿⣿⣿⣿⠟⠁
+                 ⠻⣿⣿⣿⣤⣀ ⠈⠉ ⢀⣤⣶⣿⣿⣿⠿⠟⠁ ⣰⣿⣿⡟⠋⠁
+                  ⠈⠿⣿⣿⣿⣿⣶⣾⣿⣿⣿⣿⠟⠋⠁  ⣠⣼⣿⣿⡟
+                     ⠙⠛⠛⠛⠻⠛⢿⣿⣿⣿⣿⣷⣾⣿⣿⣿⡿⠏
+                            ⠈⠙⠛⠿⠿⠿⠿⠛⠉
+
+
+
+  Welcome to Codex, OpenAI's command-line coding agent
+
+  Choose how you want to use Codex.
+
+> 1. Sign in with ChatGPT
+     Usage included with Plus, Pro, Business, and Enterprise plans
+
+  2. Sign in with Device Code
+     Sign in from another device with a one-time code
+
+  3. Sign in another way
+     Use an API key or another provider
+
+  Press enter to continue
+=== 27
+➜  work

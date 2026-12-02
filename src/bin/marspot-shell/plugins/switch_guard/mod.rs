@@ -22,6 +22,8 @@ pub(crate) mod turn_ends;
 pub(crate) mod tests;
 #[cfg(test)]
 mod l3_tests;
+#[cfg(test)]
+mod recorded_tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -142,9 +144,12 @@ impl Guard {
     }
 
     /// What pane `sid` shows of a login now (`login::seen_now`), on
-    /// `profile`: a start or an end is said and written.
+    /// `profile`: a start or an end is said and written.  A login seen
+    /// on the screen is looked for there again while it lasts.
     pub(crate) fn login(&mut self, host: &dyn PluginHost, sid: u64, profile: Option<u8>, seen: Option<(i64, &'static str)>) {
         let now = unix_now();
+        let on_screen = || self.logins.by(sid) == Some("screen") && (self.screen)(sid).is_some_and(|s| marspot_adapters::login::login_screen(self.agent, &s));
+        let seen = seen.or_else(|| on_screen().then_some((now, "screen")));
         let Some(change) = self.logins.read(sid, seen, now) else { return };
         let (on, l) = match change {
             Change::On(l) => (1, l),

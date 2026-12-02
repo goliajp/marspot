@@ -381,6 +381,7 @@ mod tests {
     mod manual_picks;
     mod hand_starts;
     mod login_holds;
+    mod login_recorded;
     mod relaunch_holds;
     mod boundary_holds;
     mod cold_restores;
