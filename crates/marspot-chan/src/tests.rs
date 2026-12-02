@@ -120,3 +120,57 @@ fn many_senders_one_receiver() {
     got.sort_unstable();
     assert_eq!(got, (0..4000).collect::<Vec<_>>());
 }
+
+// Compile-time: a receiver is Send and not Sync, like std's; the
+// senders are both.  `<Receiver<u8> as NotSync<_>>` names one impl when
+// the type is not Sync and is ambiguous, an error, when it is.
+trait NotSync<A> {
+    fn check() {}
+}
+impl<T: ?Sized> NotSync<()> for T {}
+struct IfSync;
+impl<T: ?Sized + Sync> NotSync<IfSync> for T {}
+const _: fn() = || {
+    fn send_sync<T: Send + Sync>() {}
+    fn send<T: Send>() {}
+    <Receiver<u8> as NotSync<_>>::check();
+    send::<Receiver<u8>>();
+    send_sync::<Sender<u8>>();
+    send_sync::<SyncSender<u8>>();
+};
+
+#[test]
+fn a_receiver_moved_to_another_thread_gets_what_was_sent() {
+    let (tx, rx) = sync_channel(1);
+    let h = thread::spawn(move || rx.iter().collect::<Vec<u32>>());
+    for i in 0..100 {
+        tx.send(i).unwrap();
+    }
+    drop(tx);
+    assert_eq!(h.join().unwrap(), (0..100).collect::<Vec<_>>());
+}
+
+#[test]
+fn a_timed_wait_ends_when_the_last_sender_goes() {
+    let (tx, rx) = channel::<u8>();
+    let h = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(20));
+        drop(tx);
+    });
+    let t = Instant::now();
+    assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Err(RecvTimeoutError::Disconnected));
+    assert!(t.elapsed() < Duration::from_secs(5), "waited {:?}", t.elapsed());
+    h.join().unwrap();
+}
+
+#[test]
+fn try_iter_takes_what_is_queued_and_stops() {
+    let (tx, rx) = channel();
+    for i in 0..5 {
+        tx.send(i).unwrap();
+    }
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![0, 1, 2, 3, 4]);
+    tx.send(5).unwrap();
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), vec![5]);
+    assert_eq!(rx.try_recv(), Err(TryRecvError::Empty));
+}
