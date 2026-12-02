@@ -11,8 +11,17 @@
 //! the receiver, the same error types.  Bounded channels need a bound
 //! of at least one (no rendezvous channel).
 //!
-//! Every operation takes the mutex, so this is for code off the
-//! per-frame and per-byte paths.
+//! Every operation takes the mutex.  The per-byte paths, and the
+//! per-frame paths of core and session, stay on the standard channel.
+//! One per-frame path uses this one: the shell's inbox from the core,
+//! a few messages a frame (a `SurfaceReady` per window and whatever
+//! else the core sent), pushed by one reader thread and drained by the
+//! main thread.  There a lock is held for one push or one pop and is
+//! contended only when the two meet; the queue keeps its capacity, so a
+//! channel at its usual depth allocates nothing per message; and what
+//! the channel costs is inside the inbox-to-present latency the bench
+//! gates.  A path with many messages a frame, or many threads on one
+//! channel, should not use it.
 //!
 //! As with the standard channel, a `Receiver` moves between threads but
 //! is not shared between them: it is `Send` and not `Sync`, so two

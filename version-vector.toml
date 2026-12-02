@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1276"  # a pane closed through pane control stops counting toward the shadow limits at once
-core    = "0.12.920"  # the session registry, log archives and the embed inbox sync with fsync, not a full drive flush
-session = "0.11.535"  # the session registry, log archives and the embed inbox sync with fsync, not a full drive flush
+shell   = "0.7.1277"  # marspot-chan says why the shell's per-frame inbox may use it
+core    = "0.12.921"  # the session registry, log archives and the embed inbox sync with fsync, not a full drive flush
+session = "0.11.536"  # the session registry, log archives and the embed inbox sync with fsync, not a full drive flush
