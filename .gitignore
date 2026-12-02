@@ -28,3 +28,7 @@ bench/remote-runs/
 
 # Python byte code
 __pycache__/
+
+# The web client's dependencies and build output
+/apps/web/node_modules/
+/apps/web/dist/

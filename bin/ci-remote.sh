@@ -14,7 +14,8 @@
 # Usage:
 #   bin/ci-remote.sh          # check HEAD's tree
 #   MAC=<host> LINUX=lx64 bin/ci-remote.sh
-#   bin/ci-remote.sh --job mac|linux   # one job's steps, run on its host
+#   bin/ci-remote.sh --job mac|linux|web   # one job's steps, run on its host
+#                                          # (the Linux job runs web's too)
 
 set -euo pipefail
 
@@ -38,6 +39,17 @@ job_mac() {
   test -x "$BUNDLE_DIR/Marspot.app/Contents/MacOS/marspot-shell"
 }
 
+# The web client: type check, unit tests, the core checked and built
+# for wasm32, and the page's size budget (apps/web/bin/build.sh).
+job_web() {
+  set -e
+  (cd apps/web && bun install --frozen-lockfile && bunx tsc -p tsconfig.json --noEmit && bun test)
+  # ring's C parts need a clang that builds for wasm32
+  CC_wasm32_unknown_unknown="${CC_wasm32_unknown_unknown:-clang}" \
+    cargo clippy -p marspot-remote-client -p marspot-remote-proto --target wasm32-unknown-unknown -- -D warnings
+  apps/web/bin/build.sh
+}
+
 job_linux() {
   set -e
   # marspot-agent: the planner's closed-loop digest must read the same here
@@ -48,6 +60,7 @@ job_linux() {
   cargo nextest run "${s[@]}" --profile shared-runner \
     --test-threads "$(bin/_runner-jobs.sh)" --no-fail-fast
   cargo clippy "${s[@]}" --all-targets -- -D warnings
+  job_web
 }
 
 if [[ ${1:-} == --job ]]; then
@@ -55,7 +68,8 @@ if [[ ${1:-} == --job ]]; then
   case "${2:-}" in
     mac) job_mac ;;
     linux) job_linux ;;
-    *) echo "usage: bin/ci-remote.sh --job mac|linux" >&2; exit 2 ;;
+    web) job_web ;;
+    *) echo "usage: bin/ci-remote.sh --job mac|linux|web" >&2; exit 2 ;;
   esac
   exit
 fi
@@ -194,7 +208,7 @@ echo "==> macOS job on $MAC, Linux job on $LINUX"
 run_job "$MAC" mac 'export PATH=$HOME/.cargo/bin:/usr/local/bin:$PATH' \
   "/usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(lock_until "$TIMEOUT" ci "$NAME") $(lock_key ci remote-mac)" > "$LOGS/mac.log" 2>&1 &
 mac=$!
-run_job "$LINUX" linux 'source ~/.cargo/env' \
+run_job "$LINUX" linux 'source ~/.cargo/env && export PATH=$HOME/.bun/bin:$PATH' \
   "/usr/local/bin/bench-lock heavy --max-wait $MAX_WAIT $(lock_until "$TIMEOUT" ci "$NAME") $(lock_key ci remote-linux) nice -n 19" > "$LOGS/linux.log" 2>&1 &
 linux=$!
 

@@ -9,7 +9,7 @@ license = "Apache-2.0 OR MIT"
 publish = false
 
 [workspace]
-members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-chan", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/marspot-remote", "crates/marspot-sched-sim", "crates/ui/core"]
+members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-chan", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/marspot-remote", "crates/marspot-remote-client", "crates/marspot-sched-sim", "crates/ui/core"]
 # Without this, a bare `cargo build` builds only the root `marspot`
 # package (+ its marspot-term dep) and silently SKIPS marspot-session
 # (nothing depends on it) — so iterating on L3 with `cargo build` runs a
@@ -18,7 +18,7 @@ members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts
 # marspot-sched-sim is left out: it turns on marspot-agent's `sim`
 # feature, and a bare release build of the app's bins would unify that
 # feature into them (bin/lint-app-features.sh fails if it does).
-default-members = [".", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-chan", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/marspot-remote", "crates/ui/core"]
+default-members = [".", "crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-chan", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/marspot-remote", "crates/marspot-remote-client", "crates/ui/core"]
 
 # Clippy's bar, written down rather than argued about.
 #
@@ -216,6 +216,15 @@ strip = "debuginfo"
 # requests.  Optimised for size it is some 190 KB smaller.
 [profile.release.package.marspot-peer]
 opt-level = "z"
+
+# The web client's wasm core: every byte is downloaded, and nothing in
+# it runs per frame.  Built by apps/web/bin/build.sh (`cargo rustc
+# --crate-type cdylib --profile wasm --target wasm32-unknown-unknown`).
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+panic = "abort"
+strip = true
 
 [profile.dev]
 # debug=1 (line tables) instead of the default 2 (full DWARF). Backtraces keep

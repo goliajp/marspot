@@ -168,3 +168,47 @@ jobs:
             echo "::error::bundle says $v, the product is $cargo_v" >&2
             exit 1
           }
+
+  web:
+    # The web client and the remote clients' core: the page type-checks,
+    # its unit tests pass, the core builds for the browser and the page
+    # stays inside its download budget.  The macOS leg already builds
+    # and tests these crates natively with the rest of the workspace;
+    # this leg is their browser side, a few minutes on Linux.
+    runs-on: ubuntu-26.04
+    name: Web client (wasm)
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          rustup component add clippy
+          # bun builds the page; pinned, from its own installer
+          curl -fsSL https://bun.sh/install | bash -s bun-v1.4.5
+          echo "$HOME/.bun/bin" >> "$GITHUB_PATH"
+
+      - name: A clang for wasm32
+        # ring's C parts are built for wasm32 with clang and llvm-ar;
+        # the package mirrors go unreachable for minutes at a time
+        run: |
+          for attempt in 1 2 3 4 5; do
+            sudo apt-get install -y --no-install-recommends clang llvm && exit 0
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+      - name: Cache cargo
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: web-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: web-cargo-
+
+      - name: Check, test and build
+        run: bin/ci-remote.sh --job web

@@ -1,0 +1,14 @@
+{
+  "name": "marspot-web",
+  "private": true,
+  "type": "module",
+  "description": "The Marspot web client: a studio's panes and agent conversations, read-only, end-to-end encrypted.",
+  "license": "Apache-2.0 OR MIT",
+  "scripts": {
+    "build": "bin/build.sh",
+    "check": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

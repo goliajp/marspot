@@ -367,8 +367,21 @@ dependencies = [
  "grpcx-crypto",
  "grpcx-ws",
  "libc",
+ "marspot-adapters",
+ "marspot-agent",
  "marspot-json",
  "marspot-remote-proto",
+]
+
+[[package]]
+name = "marspot-remote-client"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "grpcx-crypto",
+ "marspot-json",
+ "marspot-remote-proto",
+ "ring",
 ]
 
 [[package]]

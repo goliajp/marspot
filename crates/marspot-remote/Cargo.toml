@@ -36,5 +36,11 @@ grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53
 # transport a device and the relay speak when QUIC is not there.
 grpcx-ws = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
 
+[dev-dependencies]
+# The stand-in control socket of `examples/fixture_shell.rs` folds a
+# recorded Claude Code session with the shell's own fold.  In-tree.
+marspot-adapters = { path = "../marspot-adapters" }
+marspot-agent = { path = "../marspot-agent" }
+
 [lints]
 workspace = true

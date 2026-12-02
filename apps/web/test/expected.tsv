@@ -1,0 +1,28 @@
+pane	1	agent	idle	0	claude-demo
+pane	3	shadow	awaiting_approval	1	review
+pane	2	shell	idle	0	build
+msg	user			Please fix the parser
+msg	notice			Thinking…
+msg	assistant			Looking at it.
+msg	tool_call	Read	done	/work/demo/src/lib.rs
+msg	tool_result	Read	done	Read 2 lines
+msg	tool_call	Edit	done	/work/demo/src/lib.rs
+msg	tool_result	Edit	done	The file /work/demo/src/lib.rs has been updated. Here's the result of running `cat -n` on a snippet:
+msg	tool_call	Write	refused	/work/demo/notes.md
+msg	tool_result	Write	refused	The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.
+msg	tool_call	Bash	failed	cargo test -p demo
+msg	tool_result	Bash	failed	test parse ... FAILED
+msg	tool_call	Edit	failed	/work/demo/src/lib.rs
+msg	tool_result	Edit	failed	String to replace not found in file.
+msg	tool_call	Grep	done	parse
+msg	tool_result	Grep	done	Found 2 lines
+msg	tool_call	Task	done	Survey the parser
+msg	tool_result	Task	done	Done (3 tool uses)
+msg	tool_call	WebFetch	done	https://example.com/spec
+msg	tool_result	WebFetch	done	Received 3.1KB (200)
+msg	notice			Conversation compacted
+msg	user			/model demo
+msg	tool_result			Set model to demo
+msg	notice			Thinking…
+msg	assistant			Done.
+msg	notice			Background task finished

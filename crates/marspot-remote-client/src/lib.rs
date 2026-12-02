@@ -1,0 +1,36 @@
+//! marspot-remote-client: what every remote client shares below its
+//! interface: the device side of the end-to-end handshake
+//! (`handshake`), the record layer (`record`), one connection's state
+//! (`client`), and a decoded message as JSON for the web page (`json`).
+//! The web page loads it as wasm through `abi`.
+
+pub mod client;
+pub mod handshake;
+pub mod json;
+mod prim;
+pub mod record;
+mod streams;
+
+#[cfg(target_arch = "wasm32")]
+mod abi;
+
+pub use client::Client;
+
+/// Why a step failed.  The numbers are what the wasm functions return.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Error {
+    Malformed = 1,
+    Version = 2,
+    WrongIdentity = 3,
+    BadSignature = 4,
+    BadMac = 5,
+    Decrypt = 6,
+    Replay = 7,
+    BadRecord = 8,
+    StreamInUse = 9,
+    Exhausted = 10,
+    Ended = 11,
+    /// A step out of order (a message before the handshake, say).
+    State = 12,
+    Internal = 13,
+}
