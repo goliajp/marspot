@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1297"  # a start never promotes a staged build older than current/
-core    = "0.12.927"  # a start never promotes a staged build older than current/
-session = "0.11.540"  # settings take a per-thread override in test builds only
+shell   = "0.7.1298"  # only a release updater stage older than current/ is refused
+core    = "0.12.928"  # only a release updater stage older than current/ is refused
+session = "0.11.541"  # only a release updater stage older than current/ is refused; utc build time

@@ -39,11 +39,14 @@ use marspot_chan::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 mod feed;
+mod fetch;
+mod refused;
 mod verify;
 #[cfg(test)]
 mod stage_tests;
 
 use feed::{is_newer_than, scrape_asset_url, scrape_string};
+use fetch::{download_to, http_get};
 use verify::verify_signature;
 
 /// How long to wait between background polls of the releases API after
@@ -154,7 +157,7 @@ fn check_and_stage(running_version: &str) -> Result<bool, String> {
     let tag =
         scrape_string(body, "\"tag_name\"").ok_or_else(|| "feed missing tag_name".to_string())?;
     let normalized = tag.trim_start_matches('v').to_string();
-    if !is_newer_than(&normalized, &installed_version(running_version)) {
+    if !is_newer_than(&normalized, &installed_version(running_version)) || refused::contains(&normalized) {
         return Ok(false);
     }
     let asset_name = asset_filename();
@@ -191,27 +194,9 @@ fn check_and_stage(running_version: &str) -> Result<bool, String> {
     // binary isn't in the archive.
     let (mut extracted_any, mut staged_any) = (false, false);
     for bin in STAGED_BINARIES {
-        let pending = pending_binary_path(bin);
-        if let Some(parent) = pending.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("mkdir pending: {}", e))?;
-        }
-        match extract_binary(&tmp, bin, &pending) {
-            Ok(()) => {
-                use std::os::unix::fs::PermissionsExt;
-                let mut perms = std::fs::metadata(&pending)
-                    .map_err(|e| format!("stat pending {}: {}", bin, e))?
-                    .permissions();
-                perms.set_mode(0o755);
-                std::fs::set_permissions(&pending, perms)
-                    .map_err(|e| format!("chmod pending {}: {}", bin, e))?;
-                strip_quarantine_xattrs(&pending);
-                let current = cache_dir().join("binaries/current").join(bin);
-                extracted_any = true;
-                staged_any |= !crate::stage_age::refuse_older_pending(&pending, &current, bin);
-            }
-            Err(e) => {
-                eprintln!("[updater] tarball had no {bin}: {e} — skipping");
-            }
+        if let Some(staged) = stage_from(&tmp, bin, &tag)? {
+            extracted_any = true;
+            staged_any |= staged;
         }
     }
     let _ = std::fs::remove_file(&tmp);
@@ -220,8 +205,34 @@ fn check_and_stage(running_version: &str) -> Result<bool, String> {
     }
     if staged_any {
         crate::lx_event!("UPDATE_STAGED", "a release was downloaded, verified and staged", tag = tag.as_str());
+    } else {
+        refused::remember(&normalized);
     }
     Ok(staged_any)
+}
+
+/// Unpack `bin` from the verified `archive` into `pending/`, marked as
+/// the updater's stage before it lands there.  `None` when the archive
+/// has no such binary, otherwise whether it stayed staged (an older
+/// build than `current/` is refused).
+fn stage_from(archive: &Path, bin: &str, tag: &str) -> Result<Option<bool>, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let pending = pending_binary_path(bin);
+    let part = pending.with_extension("part");
+    if let Some(parent) = pending.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("mkdir pending: {}", e))?;
+    }
+    if let Err(e) = extract_binary(archive, bin, &part) {
+        eprintln!("[updater] tarball had no {bin}: {e} — skipping");
+        return Ok(None);
+    }
+    std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))
+        .map_err(|e| format!("chmod pending {}: {}", bin, e))?;
+    strip_quarantine_xattrs(&part);
+    crate::stage_age::mark_updater_stage(&pending, tag).map_err(|e| format!("mark pending {}: {}", bin, e))?;
+    std::fs::rename(&part, &pending).map_err(|e| format!("stage pending {}: {}", bin, e))?;
+    let current = cache_dir().join("binaries/current").join(bin);
+    Ok(Some(!crate::stage_age::refuse_older_pending(&pending, &current, bin)))
 }
 
 /// Strip macOS Gatekeeper / quarantine extended attributes from a
@@ -262,7 +273,7 @@ pub fn promote_pending_mail() -> std::io::Result<bool> {
 fn promote_pending_in(root: &Path, bin: &str) -> std::io::Result<bool> {
     let pending = root.join("binaries/pending").join(bin);
     let current = root.join("binaries/current").join(bin);
-    if !pending.exists() || crate::stage_age::refuse_older_pending(&pending, &current, bin) {
+    if !pending.exists() || crate::stage_age::admit(&pending, &current, bin).is_err() {
         return Ok(false);
     }
     if let Some(parent) = current.parent() {
@@ -278,62 +289,6 @@ fn asset_filename() -> String {
     // tarballs hands us the right one.  Only aarch64 is supported
     // today, but the format anticipates a multi-arch release manifest.
     "marspot-aarch64-apple-darwin.tar.gz".to_string()
-}
-
-/// `curl -sSf -L --max-filesize <cap> <url>`.  Returns the body
-/// bytes.  Stdout is collected; non-zero exit code becomes an Err.
-fn http_get(url: &str, cap: usize) -> Result<Vec<u8>, String> {
-    let out = Command::new("/usr/bin/curl")
-        .args([
-            "-sSfL",
-            "--max-time",
-            "30",
-            "--max-filesize",
-            &cap.to_string(),
-            "-H",
-            "Accept: application/vnd.github+json",
-            "-H",
-            "User-Agent: marspot-updater",
-            url,
-        ])
-        .output()
-        .map_err(|e| format!("spawn curl: {}", e))?;
-    if !out.status.success() {
-        return Err(format!(
-            "curl {} exited {}: {}",
-            url,
-            out.status,
-            String::from_utf8_lossy(&out.stderr)
-        ));
-    }
-    Ok(out.stdout)
-}
-
-fn download_to(url: &str, dst: &Path) -> Result<(), String> {
-    let out = Command::new("/usr/bin/curl")
-        .args([
-            "-sSfL",
-            "--max-time",
-            "120",
-            "--max-filesize",
-            "104857600", // 100 MiB hard cap on downloads
-            "-H",
-            "User-Agent: marspot-updater",
-            "-o",
-        ])
-        .arg(dst)
-        .arg(url)
-        .output()
-        .map_err(|e| format!("spawn curl download: {}", e))?;
-    if !out.status.success() {
-        return Err(format!(
-            "curl download {} exited {}: {}",
-            url,
-            out.status,
-            String::from_utf8_lossy(&out.stderr)
-        ));
-    }
-    Ok(())
 }
 
 /// Extract a named binary out of the downloaded tarball into `dst`.

@@ -31,9 +31,10 @@ fn main() {
     println!("cargo:rerun-if-changed=crates/marspot-term/build_sha.rs");
 
     // Build timestamp — easy "is this really the latest binary?" check
-    // when iterating fast. Emit as ISO-8601 in the local timezone.
+    // when iterating fast. ISO-8601 in UTC with the `Z`: the updater orders
+    // two builds by it, and local times from two machines do not order.
     let build_ts = std::process::Command::new("date")
-        .args(["+%Y-%m-%dT%H:%M:%S"])
+        .args(["-u", "+%Y-%m-%dT%H:%M:%SZ"])
         .output()
         .ok()
         .and_then(|o| String::from_utf8(o.stdout).ok())

@@ -233,12 +233,7 @@ impl BinaryTree {
                 "no pending binary to promote",
             ));
         }
-        if crate::stage_age::refuse_older_pending(&self.pending(), &self.current(), &self.bin_name) {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "the staged binary is older than current/; discarded",
-            ));
-        }
+        crate::stage_age::admit(&self.pending(), &self.current(), &self.bin_name)?;
         for slot in ["current", "prev"] {
             std::fs::create_dir_all(self.root.join(slot))?;
         }
@@ -267,6 +262,7 @@ impl BinaryTree {
     /// around for inspection, which is the whole point of that slot.
     pub fn quarantine_pending(&self) -> io::Result<()> {
         let pending = self.pending();
+        crate::stage_age::forget_origin(&pending);
         if !pending.exists() {
             return Ok(());
         }

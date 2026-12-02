@@ -206,7 +206,9 @@ impl Release {
 fn a_signed_newer_release_is_staged() {
     let r = Release::new("v1.0.1");
     assert_eq!(check_and_stage("1.0.0"), Ok(true));
-    let mut want: Vec<String> = STAGED_BINARIES.iter().map(|s| s.to_string()).collect();
+    // each binary beside the mark that makes it the updater's stage
+    let mut want: Vec<String> =
+        STAGED_BINARIES.iter().flat_map(|s| [s.to_string(), format!("{s}.origin")]).collect();
     want.sort();
     assert_eq!(r.pending(), want);
     for b in STAGED_BINARIES {
@@ -349,7 +351,7 @@ fn a_partial_release_stages_what_it_has() {
     r.server.put(ASSET, only_core);
     r.server.put(&format!("{ASSET}.sig"), std::fs::read(&sig).unwrap());
     assert_eq!(check_and_stage("1.0.0"), Ok(true));
-    assert_eq!(r.pending(), vec!["marspot-core".to_string()]);
+    assert_eq!(r.pending(), vec!["marspot-core".to_string(), "marspot-core.origin".to_string()]);
 
     std::fs::remove_dir_all(r.sandbox.path().join("binaries")).unwrap();
     let none = tarball(&r.sandbox.path().join("keys"), &["README"], "");
@@ -374,4 +376,45 @@ fn download_writes_the_body_and_fails_on_404() {
     assert_eq!(std::fs::read(&dst).unwrap(), body);
     let e = download_to(&server.url("missing"), &sandbox.path().join("missing")).unwrap_err();
     assert!(e.contains("404"), "{e}");
+}
+
+/// A file that reads as a build of every layer, built at `built`.
+fn aged(sha: &str, built: &str) -> String {
+    format!("MARSPOT_FP={sha}|{built}|END MARSPOT_LAYER_VERS=shell:0.7.900|core:0.12.926|session:0.11.600|END")
+}
+
+/// A release older than what `current/` holds, offered as the latest:
+/// every binary is refused and `pending/` is left empty, marks too.  The
+/// next poll does not download it again.
+#[test]
+fn a_release_older_than_current_is_refused_and_not_fetched_again() {
+    let r = Release::new("v1.0.1");
+    let keys = r.sandbox.path().join("keys");
+    let current = r.sandbox.path().join("binaries/current");
+    let src = keys.join("old-src");
+    std::fs::create_dir_all(&current).unwrap();
+    std::fs::create_dir_all(&src).unwrap();
+    let mut cmd = Command::new("/usr/bin/tar");
+    let file = keys.join("old.tar.gz");
+    cmd.arg("-czf").arg(&file).arg("-C").arg(&src);
+    for b in STAGED_BINARIES {
+        std::fs::write(current.join(b), aged("newer001", "2026-12-02T12:00:00Z")).unwrap();
+        std::fs::write(src.join(b), aged("older001", "2026-12-02T02:00:00Z")).unwrap();
+        cmd.arg(b);
+    }
+    assert!(cmd.status().unwrap().success(), "tar");
+    let sig = keys.join("old.sig");
+    sign(&r.sec, &file, &sig);
+    r.server.put(ASSET, std::fs::read(&file).unwrap());
+    r.server.put(&format!("{ASSET}.sig"), std::fs::read(&sig).unwrap());
+
+    assert_eq!(check_and_stage("1.0.0"), Ok(false));
+    r.assert_nothing_staged("older than current/");
+    assert_eq!(r.server.times_asked(ASSET), 1);
+    assert_eq!(check_and_stage("1.0.0"), Ok(false));
+    assert_eq!(r.server.times_asked(ASSET), 1, "the refused release was downloaded again");
+    assert_eq!(r.server.times_asked("feed.json"), 2);
+    for b in STAGED_BINARIES {
+        assert!(std::fs::read_to_string(current.join(b)).unwrap().contains("newer001"));
+    }
 }
