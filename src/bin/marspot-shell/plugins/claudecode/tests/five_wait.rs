@@ -1,5 +1,6 @@
 //! A pane its account's five-hour window alone shuts out waits there,
 //! and hears that the window renewed only on the account it waited on.
+//! A helper never waits: it moves.
 
 use super::super::switching::refused_choice::FIVE_WAITS;
 use super::*;
@@ -84,6 +85,17 @@ fn a_wait_that_turns_into_a_move_says_nothing_of_the_window_on_the_new_account()
     sweep(&mut plugin, &host, &mut result);
     assert!(plugin.stranded.is_empty());
     assert!(renewed(&host).is_empty(), "P2 had no window to renew: {:?}", renewed(&host));
+}
+
+#[test]
+fn a_helper_its_five_hours_shut_out_moves_rather_than_waits() {
+    let (_home, host, mut plugin, mut result) = shut("fh");
+    result.helpers = super::super::with_helpers::HelperRoles::of([(50, 0), (SID, 50)]);
+    sweep_after_notice(&mut plugin, &host, &mut result);
+    assert_ne!(plugin.stranded.get(&SID).and_then(|s| s.hold_said), Some(FIVE_WAITS), "a helper does not wait");
+    let handed = host.submitted.lock().unwrap().clone();
+    assert_eq!(handed.len(), 1, "it moves: {handed:?}");
+    assert!(host.sent.lock().unwrap().iter().any(|(s, t)| *s == SID && t.contains(".claude-profile-2")), "to P2");
 }
 
 #[test]

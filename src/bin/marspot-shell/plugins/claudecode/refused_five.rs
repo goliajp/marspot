@@ -1,7 +1,11 @@
 //! A refused pane its account's five-hour window alone shuts out: it
 //! waits there for the renewal when the work it would not do meanwhile
 //! is worth less than a switch, by v5's rule for one pane
-//! (`v5::waits`), and moves otherwise.
+//! (`v5::waits`), and moves otherwise.  A helper never waits: it only
+//! moves, at once, as it does off any refusal (`refused_choice`).  The
+//! pane that started it waits on its answer, and an hour of the window
+//! held there is an hour that pane waits as well, which the one-pane
+//! rule does not weigh.
 
 use marspot_agent::sched::level2::v5;
 use marspot_agent::sched::switch_cost;
