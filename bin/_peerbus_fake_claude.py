@@ -79,7 +79,9 @@ with open(path, "w") as f:
                "peerFeatures": ["notify_idle"], "kind": "interactive", "entrypoint": "cli",
                "pidDomain": "darwin", "messagingSocketPath": inbox,
                "name": "fake-claude-6a", "nameSource": "derived", "nameSince": now,
-               "status": "idle", "updatedAt": now, "statusUpdatedAt": now}, f)
+               "status": "idle", "updatedAt": now, "statusUpdatedAt": now}, f,
+              # compact, as Claude Code writes it, which the shell's binding reads
+              separators=(",", ":") if os.environ.get("FAKE_TRANSCRIPT") else None)
 
 
 TRANSCRIPT = os.environ.get("FAKE_TRANSCRIPT")
