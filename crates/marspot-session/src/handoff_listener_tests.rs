@@ -1,5 +1,5 @@
 use super::*;
-use marspot_term::session_registry::{mark_closed, read_session_entry};
+use marspot_term::session_registry::{mark_closed, read_session_entry, session_dir};
 use marspot_term::test_env::sandbox_state_dir;
 use std::os::fd::IntoRawFd;
 use std::sync::mpsc::{Receiver, channel};

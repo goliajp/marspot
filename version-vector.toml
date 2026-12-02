@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1277"  # marspot-chan says why the shell's per-frame inbox may use it
-core    = "0.12.921"  # the session registry, log archives and the embed inbox sync with fsync, not a full drive flush
-session = "0.11.536"  # the session registry, log archives and the embed inbox sync with fsync, not a full drive flush
+core    = "0.12.922"  # a new session directory syncs its name into sessions/ before the id is used
+session = "0.11.537"  # a new session directory syncs its name into sessions/ before the id is used

@@ -95,7 +95,7 @@ fn unquote(raw: &str) -> Option<String> {
 /// fsync of the directory.  On any failure the previous entry (or no
 /// entry) is what stays on disk.
 pub fn write_session_entry(entry: &SessionEntry) -> io::Result<()> {
-    std::fs::create_dir_all(session_dir(entry.id))?;
+    super::create_session_dir(entry.id)?;
     rewrite_session_entry(entry)
 }
 
