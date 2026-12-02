@@ -10,7 +10,8 @@ impl Mail {
     pub(super) fn pane_closed(&mut self, cx: &mut Cx<'_>, pane: &str) {
         self.panes.remove(pane);
         let name = label(&self.names, pane);
-        for id in self.ids(|m| m.to == pane) {
+        // a question already answered waits only for its asker now
+        for id in self.ids(|m| m.to == pane && m.phase < Phase::Answered) {
             self.fail(cx, &id, format!("{name} closed"), Some(pane));
         }
         for id in self.ids(|m| m.from == pane && m.owes_reply() && m.answer.is_none()) {
@@ -67,7 +68,7 @@ impl Mail {
             return;
         }
         if m.kind != Kind::Notice && m.from_pane() && closed != Some(m.from.as_str()) {
-            self.notice(cx, &m.from, format!("your message {} to {} was not delivered: {reason}", short(id), label(&self.names, &m.to)));
+            self.notice(cx, &m.from, format!("marspot: your message {} to {} failed: {reason}. It was not delivered; send it again if it is still needed", short(id), label(&self.names, &m.to)));
         }
     }
 

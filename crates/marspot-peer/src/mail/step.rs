@@ -25,6 +25,9 @@ pub enum Input {
     SessionChanged { pane: String, session: String },
     PaneClosed { pane: String },
     Busy { pane: String, since: Option<Ms> },
+    /// What the pane table calls each pane address (`base#code`), for
+    /// text only.
+    Names(Vec<(String, String)>),
     /// Something changed that may let a waiting hand-over through: the
     /// pane table, the shell coming back, a session registering.
     Kick,
@@ -92,7 +95,12 @@ impl Mail {
             }
             Input::Lookup { id, found, session } => self.looked_up(&mut cx, &id, found, session),
             Input::TurnStarted { pane, turn, ids } => {
-                self.panes.entry(pane.clone()).or_default().turn = Some(turn.clone());
+                let p = self.panes.entry(pane.clone()).or_default();
+                // busy from the first word of a turn until its end
+                if p.turn.as_deref() != Some(turn.as_str()) && p.busy_since.is_none() {
+                    p.busy_since = Some(now);
+                }
+                p.turn = Some(turn.clone());
                 self.started(&mut cx, &pane, &turn, &ids);
             }
             Input::TurnEnded { pane, turn, text, who } => self.turn_ended(&mut cx, &pane, &turn, text, who),
@@ -105,6 +113,7 @@ impl Mail {
             Input::SessionChanged { pane, session } => self.session_changed(&mut cx, &pane, &session),
             Input::PaneClosed { pane } => self.pane_closed(&mut cx, &pane),
             Input::Busy { pane, since } => self.panes.entry(pane).or_default().busy_since = since,
+            Input::Names(names) => self.names.extend(names),
             Input::Kick => {
                 for id in self.ids(|m| m.phase == Phase::Accepted && !m.attempt_open) {
                     self.attempt(&mut cx, &id);
@@ -251,6 +260,7 @@ impl Mail {
             && p.turn.as_deref() == Some(turn)
         {
             p.turn = None;
+            p.busy_since = None;
         }
         if let Some(w) = &who {
             self.names.insert(pane.to_string(), w.name.clone());

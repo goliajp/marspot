@@ -93,6 +93,8 @@ impl Post {
         for (code, b) in &closed {
             inner.missing.entry(*code).or_insert((format!("uds:{}", b.path), now));
         }
+        let names = table.iter().filter_map(|p| Some((format!("uds:{}", p.address.as_deref()?), p.target().full_name()))).collect();
+        told.push(Input::Names(names));
         for p in &table {
             let (Some(code), Some(addr)) = (p.code, p.address.as_deref()) else { continue };
             if !open.contains(&code) || !panes::is_address(addr) {

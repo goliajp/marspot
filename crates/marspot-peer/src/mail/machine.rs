@@ -193,6 +193,9 @@ pub struct PaneNow {
 #[derive(Debug, Default)]
 pub struct Mail {
     pub open: BTreeMap<String, Msg>,
+    /// How the last messages from panes ended (`asked`), as their
+    /// events closed them.
+    pub ended: std::collections::VecDeque<super::asked::Ended>,
     pub panes: HashMap<String, PaneNow>,
     /// What each pane address was last called (`base#code`), as senders
     /// and reporters said; for text only, so never written down.
@@ -276,8 +279,10 @@ impl Mail {
             Ev::Lapsed => m.phase = Phase::Lapsed,
             Ev::Failed { .. } => m.phase = Phase::Failed,
         }
-        if m.closed() {
-            self.open.remove(&e.id);
+        if m.closed()
+            && let Some(m) = self.open.remove(&e.id)
+        {
+            self.note_end(&m, e);
         }
     }
 
@@ -294,13 +299,14 @@ impl Mail {
     pub fn status(&self, id: &str) -> Option<String> {
         let m = self.open.get(id)?;
         let (to, from) = (label(&self.names, &m.to), label(&self.names, &m.from));
-        let busy = self.panes.get(&m.to).and_then(|p| p.busy_since).map(|t| format!("; {to} has been busy since {} UTC", clock_of(t)));
+        let busy = self.panes.get(&m.to).and_then(|p| p.busy_since).map(|t| format!(", {to} has been busy since {} UTC and it waits for that turn to end", clock_of(t)));
         Some(match m.phase {
-            Phase::Accepted => format!("waiting for a session in {to} to take it"),
-            Phase::Handed => format!("handed to {to} at {} UTC{}", clock_of(m.handed_at.unwrap_or(m.accepted_at)), busy.unwrap_or_default()),
-            Phase::Started => format!("{to} is working on it"),
+            Phase::Accepted if m.failures > 0 => format!("queued: no session in {to} could take it yet ({} tries); it is handed over as soon as one can", m.failures),
+            Phase::Accepted => format!("queued: waiting for a session in {to} to take it"),
+            Phase::Handed => format!("queued, handed to {to} at {} UTC{}", clock_of(m.handed_at.unwrap_or(m.accepted_at)), busy.unwrap_or_default()),
+            Phase::Started => format!("{to} has been working on it since {} UTC", clock_of(m.started_at.unwrap_or(m.accepted_at))),
             Phase::Answered => format!("answered; the answer is on its way to {from}"),
-            Phase::HandedBack => format!("the answer reached {from}"),
+            Phase::HandedBack => format!("answered, delivered to {from}"),
             Phase::Read | Phase::Lapsed | Phase::Failed => return None,
         })
     }

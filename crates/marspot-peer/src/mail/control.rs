@@ -6,6 +6,7 @@
 //! {"op":"hello","pid":N}          the shell's new image, after an exec
 //! {"op":"status"}                 pid, parent, open count
 //! {"op":"open"}                   the open messages and where each stands
+//! {"op":"asked","from":…}         what pane `from` sent: open, and ended lately
 //! {"op":"submit","from":…,"to":…,"body":…[,"id":…][,"in_reply_to":…][,"expect_reply":false]}
 //! {"op":"report","input":"hand_ok",…}   an observation (see `input`)
 //! {"op":"stop"[,"keep":true]}     with `keep`, the relays outlive it
@@ -36,6 +37,7 @@ pub enum Request {
     Hello { pid: i32 },
     Status,
     Open,
+    Asked { from: String },
     Stop,
     /// Stop, leaving the relays to the message process that takes over.
     Handover,
@@ -55,6 +57,7 @@ pub fn parse(line: &str) -> Result<Request, String> {
         "hello" => Request::Hello { pid: v.get("pid").and_then(Value::i64).filter(|p| *p > 0 && *p <= i64::from(i32::MAX)).ok_or("no `pid`")? as i32 },
         "status" => Request::Status,
         "open" => Request::Open,
+        "asked" => Request::Asked { from: name(&v, "from")? },
         "stop" if v.get("keep").and_then(Value::bool) == Some(true) => Request::Handover,
         "stop" => Request::Stop,
         "submit" => Request::Step(Input::Submit(submit(&v)?)),

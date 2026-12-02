@@ -249,6 +249,10 @@ impl Daemon {
                 ("pinned_by", self.book.log.pinned_by(&self.book.mail).filter(|_| self.book.log.full).map_or(Value::Null, |s| Value::from(s.as_str()))),
             ]),
             Request::Open => control::ok(vec![("open", Value::Arr(self.open_list()))]),
+            Request::Asked { from } => {
+                let a = self.book.mail.asked(&from);
+                control::ok(vec![("open", a.get("open").cloned().unwrap_or(Value::Null)), ("ended", a.get("ended").cloned().unwrap_or(Value::Null))])
+            }
             Request::Step(input) => {
                 // a hand-over of a message the record never had: whoever
                 // reported it carries what the record would have
