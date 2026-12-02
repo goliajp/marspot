@@ -7,9 +7,7 @@ fn win(x: f64) -> SavedWindow {
 
 /// The 2026-08-03 half of the same bug: close the FIRST of two
 /// windows and the survivor used to write itself into slot 0,
-/// overwriting the closed window's geometry — so when the closed
-/// window came back (it is parked, not discarded) the two had
-/// swapped places.
+/// overwriting the geometry saved at that slot.
 #[test]
 fn a_closed_window_keeps_its_slot_for_the_window_still_open() {
     let prev = vec![win(0.0), win(872.0)];

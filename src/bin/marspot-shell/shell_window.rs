@@ -26,6 +26,9 @@ pub(super) struct ShellWindow {
     /// wrote over the closed window's geometry and inherited each
     /// other's on the next launch.
     pub(super) frame_index: usize,
+    /// The core's key for this window's saved record (`WindowKey`); 0
+    /// until it says.  What a close writes down, as the slot may move.
+    pub(super) key: u64,
     /// The pair the core is drawing: one half is on the window.
     pub(super) surfaces: Option<SurfacePair>,
     /// Created in `resized` (or `restart_core`) and not yet promoted.
@@ -150,6 +153,7 @@ impl ShellWindow {
         Self {
             window_id,
             frame_index,
+            key: 0,
             surfaces: None,
             pending_surfaces: None,
             minimized: false,

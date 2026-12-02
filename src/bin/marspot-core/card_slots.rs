@@ -54,6 +54,7 @@ impl CoreApp {
     ) -> marspot::state::SavedWindowLayout {
         use marspot::state::{SavedPane, SavedWindowLayout};
         SavedWindowLayout {
+            key: w.key,
             grid_cols: w.grid_cols as u16,
             grid_rows: w.grid_rows as u16,
             focused_idx: w.focused_idx as u16,

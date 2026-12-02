@@ -74,6 +74,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("settings.toml", UserConfig, "settings panel (marspot_term::settings), the user", "the known keys", true),
     e("shell-state.bin", Draft, "L2 marspot::state (layout)", "one record per window", true),
     e("window-state.bin", Draft, "L2 marspot::state (geometry)", "one record per window", true),
+    e("closed-windows.bin", Draft, "L1 marspot::state (keys of the windows closed while the app ran)", "32 keys", true),
     e("hidden-panes", Draft, "L2 shadow_boot (the panes in no window)", "one row per pane", true),
     e("web-panes", Draft, "L2 web_pane::registry (each web pane's page, claimed back by the next core)", "one row per web pane, the session cap", true),
     e("dismissed-rows", Draft, "L2 helper_dismissed (the strip rows the user cleared)", "64 rows", true),

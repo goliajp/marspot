@@ -9,14 +9,12 @@ pub(super) fn send_to(
     active: Option<&CoreConn>,
     msg_type: MsgType,
     payload: &[u8],
-) {
+) -> bool {
     // whatever the core is sent, short of a ping, is something happening
     if let Some(p) = pump.filter(|_| msg_type != MsgType::Ping) {
         p.touch();
     }
-    if let Some(conn) = active {
-        conn.send(msg_type, payload);
-    }
+    active.is_some_and(|conn| conn.send(msg_type, payload))
 }
 
 impl ShellApp {
@@ -97,6 +95,11 @@ impl ShellApp {
     /// receives none of them (it rebuilds independently from shelld).
     pub(super) fn send(&self, msg_type: MsgType, payload: impl AsRef<[u8]>) {
         send_to(self.pump.as_ref(), self.active.as_ref(), msg_type, payload.as_ref());
+    }
+
+    /// [`Self::send`], saying whether a core took the frame.
+    pub(super) fn send_told(&self, msg_type: MsgType, payload: impl AsRef<[u8]>) -> bool {
+        send_to(self.pump.as_ref(), self.active.as_ref(), msg_type, payload.as_ref())
     }
 
     /// Spawn a core process rendering into `surface_id` and return the

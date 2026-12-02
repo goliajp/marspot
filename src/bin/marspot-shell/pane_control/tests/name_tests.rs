@@ -29,7 +29,7 @@ fn pane_control_a_named_pane_answers_to_its_name_and_keeps_it() {
     let (hub, _rx) = hub_at(&temp("name"));
     // both in a window: a shadow pane answers only to its full name
     let panes = [5101, 5102].map(|sid| marspot::state::SavedPane { sid, ..Default::default() }).to_vec();
-    let win = marspot::state::SavedWindowLayout { grid_cols: 2, grid_rows: 1, focused_idx: 0, panes };
+    let win = marspot::state::SavedWindowLayout { key: 0, grid_cols: 2, grid_rows: 1, focused_idx: 0, panes };
     marspot::state::write(&marspot::state::SavedState { windows: vec![win], key_window: 0 }).unwrap();
     let (a, b) = (live(5101, "/w/roles/cto"), live(5102, "/w/marspot"));
     let c = ctx(CallerKey::Pane(5101), vec![a, b], Config::default());
@@ -72,7 +72,7 @@ fn pane_control_a_bare_name_reaches_its_one_pane_and_two_are_ambiguous() {
     let (hub, _rx) = hub_at(&temp("bare-name"));
     // 5601 is in a window; 5602 is in none (a shadow pane)
     let panes = vec![marspot::state::SavedPane { sid: 5601, ..Default::default() }];
-    let win = marspot::state::SavedWindowLayout { grid_cols: 1, grid_rows: 1, focused_idx: 0, panes };
+    let win = marspot::state::SavedWindowLayout { key: 0, grid_cols: 1, grid_rows: 1, focused_idx: 0, panes };
     marspot::state::write(&marspot::state::SavedState { windows: vec![win], key_window: 0 }).unwrap();
     let (a, b) = (live(5601, "/w/top"), live(5602, "/w/top"));
     let c = ctx(CallerKey::Pane(5601), vec![a, b], Config::default());

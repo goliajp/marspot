@@ -239,13 +239,20 @@ impl ShellApp {
         // Tell the core first: it ends the window's panes while the
         // surfaces are still alive, so nothing renders into a released
         // pair on the way out.
-        self.send(
+        let told = self.send_told(
             MsgType::WindowClosed,
             marspot::shell_proto::encode_window_closed(window_id),
         );
         self.pending_frame_index.remove(&window_id);
         if let Some(i) = self.window_index(window_id) {
             let w = self.windows.remove(i);
+            // a core that never reads the frame leaves the record saved,
+            // and the next core to start drops it by this key before it
+            // counts a slot, so the geometry list closes up now whether
+            // or not one heard
+            if let Err(e) = marspot::state::remember_closed_window(w.key) {
+                lx_warn!("shell.closed_windows.write_failed", &format!("{e}"), window_id = window_id);
+            }
             self.forget_slot(w.frame_index);
             if let Some(p) = w.surfaces {
                 p.release();
@@ -261,6 +268,7 @@ impl ShellApp {
             "WINDOW_CLOSED",
             "closed one window; app keeps running",
             window_id = window_id,
+            core_told = told as u32,
             shell_windows = self.windows.len()
         );
     }

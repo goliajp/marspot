@@ -215,6 +215,11 @@ impl ShellApp {
                 None => self.draw_core_icons(),
             },
             ShellInbox::WindowRaise(window_id) => marspot::app::raise_window(window_id),
+            ShellInbox::WindowKey(window_id, key) => {
+                if let Some(i) = self.window_index(window_id) {
+                    self.windows[i].key = key;
+                }
+            }
             ShellInbox::WindowCloseRequest(window_id) => {
                 // The core asked because this window emptied out — its
                 // last pane was closed, or moved away.  Either way

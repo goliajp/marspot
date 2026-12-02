@@ -30,6 +30,8 @@ impl ShellApp {
             );
             return;
         }
+        // A window closed since is not asked for: the core dropped its
+        // record by key before it counted a slot.
         if self.core_generation > 1 {
             lx_event!(
                 "WINDOW_RESTORE_IGNORED",

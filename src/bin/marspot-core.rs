@@ -529,7 +529,7 @@ mod window_state_tests {
         use marspot::ui::components::{GRID_MAX, GRID_MIN};
         sandbox.env.set("MARSPOT_SESSION_BIN", "/nonexistent/marspot-session");
         for cols in GRID_MIN..=GRID_MAX {
-            let record = marspot::state::SavedWindowLayout {
+            let record = marspot::state::SavedWindowLayout { key: 0,
                 grid_cols: cols as u16,
                 grid_rows: 2,
                 focused_idx: 0,
@@ -556,7 +556,7 @@ mod window_state_tests {
         // Point the assembly worker at a binary that cannot start, so
         // it fails fast instead of spawning real L3s behind the test.
         sandbox.env.set("MARSPOT_SESSION_BIN", "/nonexistent/marspot-session");
-        let record = marspot::state::SavedWindowLayout {
+        let record = marspot::state::SavedWindowLayout { key: 0,
             grid_cols: 2,
             grid_rows: 2,
             focused_idx: 2,
@@ -894,7 +894,7 @@ mod window_state_tests {
             Pane::new_vacant(11, 80, 24),
         ])]);
         // A stale restore record is also waiting — the user action wins.
-        app.saved_windows.push_back((1, marspot::state::SavedWindowLayout {
+        app.saved_windows.push_back((1, marspot::state::SavedWindowLayout { key: 0,
             grid_cols: 2, grid_rows: 2, focused_idx: 0,
             panes: vec![marspot::state::SavedPane { sid: 99, ..Default::default() }],
         }));
@@ -1646,6 +1646,9 @@ struct WindowState {
     /// inherited each other's geometry.  L1 keeps the same invariant
     /// on its side (`ShellWindow::frame_index`).
     frame_index: usize,
+    /// Which saved record this is (`SavedWindowLayout::key`), and the key L1 last heard.
+    key: u64,
+    told_key: u64,
     /// This window's paint target.  `None` between the window's birth
     /// and its first successful attach (a stale id from a mid-spawn
     /// surface rotation), during which the window simply isn't
@@ -1819,6 +1822,8 @@ impl WindowState {
             // Callers that know the slot set it right after; 0 is only
             // ever correct for the boot window, which is entry 0.
             frame_index: 0,
+            key: marspot::state::fresh_key(),
+            told_key: 0,
             surfaces: None,
             last_render_at: None,
             last_bell_at: None,
@@ -1972,6 +1977,8 @@ mod scrollbar_input;
 mod boot_assembly;
 #[path = "marspot-core/saved_slots.rs"]
 mod saved_slots;
+#[path = "marspot-core/window_keys.rs"]
+mod window_keys;
 use boot_assembly::{Sweep, assemble_panes_at_boot};
 #[path = "marspot-core/spawn.rs"]
 mod spawn;
@@ -2503,30 +2510,7 @@ fn main() {
         key_window: 0,
     };
     app.rebuild_layout(0);
-    // RFC-005 step 6b — ask L1 to reopen the windows the last session
-    // had past this one.  Frame index i+1 because the boot window is
-    // entry 0 of `window-state.bin`.  Queued rather than written here:
-    // the control socket is not up yet, and `pending_to_shell` drains
-    // on the first loop iteration.
-    // Safe-mode boot: L1 would refuse these anyway; not asking keeps
-    // the intent visible on both sides of the wire.
-    if std::env::var("MARSPOT_SAFE_MODE").is_err() {
-        let slots: Vec<u32> =
-            app.saved_windows.iter().map(|(slot, _)| *slot as u32).collect();
-        for slot in slots {
-            app.pending_to_shell.push((
-                MsgType::WindowOpenRequest,
-                marspot::shell_proto::encode_window_open_request(slot),
-            ));
-        }
-    }
-    if !app.saved_windows.is_empty() {
-        lx_event!(
-            "WINDOW_RESTORE_REQUESTED",
-            "asked L1 to reopen the rest of the saved windows",
-            windows = app.saved_windows.len()
-        );
-    }
+    window_keys::ask_saved_windows(&mut app, boot_window.as_ref().map(|r| r.key));
     // F3+6 — first save right after boot so a hard kill before any
     // user action still leaves the file populated.  Costs one write
     // (~50us); idempotent if shell-state.bin already matched.
@@ -3112,9 +3096,7 @@ fn main() {
         app.notify_pane_focus_changes();
         // Drain frames queued from inside CoreApp event handlers
         // (mouse_down → PaneBadgeClicked, future similar paths).
-        for (ty, payload) in app.pending_to_shell.drain(..) {
-            send_to_shell(&control_writer, Frame::new(ty, payload), "pending_to_shell");
-        }
+        app.flush_to_shell(&control_writer);
         app.pane_control.flush(&control_writer);
         for (symbol, point_px) in marspot::ui::system::macos::icons::take_wanted() {
             let payload = marspot::shell_proto::encode_icon_mask_wanted(symbol, point_px);

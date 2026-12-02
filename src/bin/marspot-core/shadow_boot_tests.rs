@@ -34,7 +34,7 @@ fn four(with_record: bool) -> (u64, u64, u64, u64, (Sender<CoreEvent>, marspot_t
 }
 
 fn boot(psid: u64, tx: &Sender<CoreEvent>) -> (IdSet<u64>, IdSet<u64>) {
-    let saved = SavedWindowLayout {
+    let saved = SavedWindowLayout { key: 0,
         grid_cols: 1,
         grid_rows: 1,
         focused_idx: 0,

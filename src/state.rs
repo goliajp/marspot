@@ -32,6 +32,9 @@
 use std::io::{self, Cursor, Read, Write};
 use std::path::PathBuf;
 
+mod window_keys;
+pub use window_keys::{CLOSED_CAP, drop_closed, fresh_key, read_closed_windows, remember_closed_window};
+
 const MAGIC: u32 = 0xA5505010;
 const VERSION: u32 = 3;
 /// Sanity ceiling — the modal caps grid at 6×6 = 36 + some headroom.
@@ -65,6 +68,8 @@ pub struct SavedWindowLayout {
     pub grid_rows: u16,
     pub focused_idx: u16,
     pub panes: Vec<SavedPane>,
+    /// Which window this is, whatever its place in the list; 0 = unknown.
+    pub key: u64,
 }
 
 /// `SavedPane.flags` bit 0 — RFC-006 dormant placeholder: the slot a
@@ -298,7 +303,7 @@ fn read_v1_body(cur: &mut Cursor<&[u8]>) -> Option<SavedState> {
     let focused_idx = read_u16(cur)?;
     let panes = read_panes(cur, 1)?;
     Some(SavedState {
-        windows: vec![SavedWindowLayout { grid_cols, grid_rows, focused_idx, panes }],
+        windows: vec![SavedWindowLayout { grid_cols, grid_rows, focused_idx, panes, key: 0 }],
         key_window: 0,
     })
 }
@@ -313,8 +318,9 @@ fn read_v2_body(cur: &mut Cursor<&[u8]>, version: u32) -> Option<SavedState> {
         let grid_rows = read_u16(cur)?;
         let focused_idx = read_u16(cur)?;
         let panes = read_panes(cur, version)?;
-        windows.push(SavedWindowLayout { grid_cols, grid_rows, focused_idx, panes });
+        windows.push(SavedWindowLayout { grid_cols, grid_rows, focused_idx, panes, key: 0 });
     }
+    window_keys::read_trailer(cur, &mut windows);
     Some(SavedState { windows, key_window })
 }
 
@@ -362,6 +368,7 @@ pub fn write(s: &SavedState) -> io::Result<()> {
             write_string(&mut body, &p.last_cwd);
         }
     }
+    window_keys::write_trailer(&mut body, &s.windows[..n_windows as usize]);
     let mut tmp = path.clone();
     tmp.set_extension("bin.tmp");
     {
@@ -439,14 +446,14 @@ mod tests {
         let s = SavedState {
             key_window: 1,
             windows: vec![
-                SavedWindowLayout {
+                SavedWindowLayout { key: 0,
                     grid_cols: 3, grid_rows: 3, focused_idx: 4,
                     panes: vec![
                         pane(100, "spg", "/Users/x/spg"),
                         pane(0, "", "/Users/x"),
                     ],
                 },
-                SavedWindowLayout {
+                SavedWindowLayout { key: 0,
                     grid_cols: 1, grid_rows: 2, focused_idx: 1,
                     panes: vec![pane(200, "notes", "/tmp")],
                 },
@@ -472,7 +479,7 @@ mod tests {
     fn dormant_flag_round_trips_and_v2_reads_as_zero() {
         let s = SavedState {
             key_window: 0,
-            windows: vec![SavedWindowLayout {
+            windows: vec![SavedWindowLayout { key: 0,
                 grid_cols: 2, grid_rows: 1, focused_idx: 0,
                 panes: vec![
                     pane(100, "live", "/x"),

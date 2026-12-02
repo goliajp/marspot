@@ -197,6 +197,8 @@ close_one_then_restart_and_update() {
     [[ " $kept " == *" $pair "* ]] || gone="$gone $pair"
   done
   [[ -n "$gone" ]] || fail "[$label] no session ended with the closed window"
+  [[ -s "$MARSPOT_STATE_DIR/closed-windows.bin" ]] \
+    || fail "[$label] L1 did not write the closed window's key down"
   ! all_alive "$gone" || fail "[$label] the closed window's session [$gone] still runs"
   [[ "$(saved_windows)" == "1 1" ]] || fail "[$label] saved layout/geometry windows after the quit: $(saved_windows)"
   echo "==> the closed window's session ended; the first window's two kept through the quit"
@@ -213,9 +215,8 @@ close_one_then_restart_and_update() {
   wait_for $'\tUPDATE_STABLE\t' 300 || fail "[update] the silent update never became stable"
   sleep 4
   no_window_came_back "update"
-  if grep $'\tWINDOW_RESTORE_IGNORED\t' "$APPLOG" | grep -q $'\topen=0'; then
-    fail "[update] the new core held a record of a window L1 does not have"
-  fi
+  (( $(count WINDOW_RESTORE_IGNORED) == 0 )) \
+    || fail "[update] the new core held a record of a window L1 does not have"
   [[ "$(session_pids)" == "$kept" ]] || fail "[update] sessions changed: [$kept] -> [$(session_pids)]"
   all_alive "$kept" || fail "[update] a kept session died over the swap"
   ! all_alive "$gone" || fail "[update] the closed window's session came back"

@@ -106,3 +106,99 @@ fn closing_a_window_while_a_pane_starts_ends_it_when_it_lands() {
         assert_eq!(saved_sids(), vec![vec![psid]], "fails: {fails}");
     }
 }
+
+/// The shell closed windows the core never heard of: it died first, and
+/// the next core starts on a saved state that still holds them.  That
+/// core drops exactly the records the shell wrote down, ends their
+/// sessions, and leaves every open window's sessions running.  The
+/// boot path runs this for every core, the first of a launch included.
+fn closed_unheard(closed: &[usize], open: &[usize]) {
+    let sb = sandbox();
+    let (mut app, rx, psid) = app_with_parent(&sb);
+    let ppid = reg::read_session_entry(psid).unwrap().pid;
+    let mut sids = vec![psid];
+    let mut pids = vec![ppid];
+    for id in 2..=5u32 {
+        let (p, sid, pid) = live_pane(&app, &sb);
+        app.windows.push(win(id, vec![p]));
+        app.windows[id as usize - 1].frame_index = id as usize - 1;
+        sids.push(sid);
+        pids.push(pid);
+    }
+    app.save_session_state();
+    for &slot in closed {
+        marspot::state::remember_closed_window(app.windows[slot].key).unwrap();
+    }
+    let keys: Vec<u64> = open.iter().map(|&slot| app.windows[slot].key).collect();
+
+    let mut saved = marspot::state::read();
+    saved_slots::forget_closed_slots(&mut saved);
+
+    let want: Vec<Vec<u64>> = open.iter().map(|&slot| vec![sids[slot]]).collect();
+    assert_eq!(saved_sids(), want, "on disk: only the open windows, in order");
+    let left = saved.unwrap().windows;
+    assert_eq!(left.iter().map(|w| w.key).collect::<Vec<_>>(), keys, "each keeps its key");
+    for &slot in closed {
+        let sid = sids[slot];
+        wait_for("a closed window's session and its dir went", || {
+            drive(&mut app, &rx);
+            !session_dirs(&sb).contains(&sid)
+        });
+    }
+    let dirs = session_dirs(&sb);
+    for &slot in open {
+        assert!(dirs.contains(&sids[slot]), "an open window's session is still registered");
+        assert!(!reaped(pids[slot]), "an open window's session runs on");
+    }
+}
+
+#[test]
+fn a_close_the_core_never_heard_of_is_finished_by_the_next_core() {
+    closed_unheard(&[2], &[0, 1, 3, 4]);
+}
+
+#[test]
+fn two_closed_windows_between_open_ones() {
+    closed_unheard(&[1, 3], &[0, 2, 4]);
+}
+
+#[test]
+fn a_closed_first_window_is_not_the_next_boot_window() {
+    closed_unheard(&[0], &[1, 2, 3, 4]);
+}
+
+/// Without a key (a record an older build saved) nothing is dropped,
+/// whatever the closed list holds.
+#[test]
+fn a_record_without_a_key_is_kept() {
+    let sb = sandbox();
+    let (app, _rx, psid) = app_with_parent(&sb);
+    let pane = marspot::state::SavedPane { sid: psid, ..Default::default() };
+    let record = marspot::state::SavedWindowLayout { grid_cols: 1, grid_rows: 1, focused_idx: 0, panes: vec![pane], key: 0 };
+    let state = marspot::state::SavedState { windows: vec![record.clone(), record], key_window: 1 };
+    marspot::state::write(&state).unwrap();
+    marspot::state::remember_closed_window(app.windows[0].key).unwrap();
+    let mut saved = marspot::state::read();
+    saved_slots::forget_closed_slots(&mut saved);
+    assert_eq!(saved.unwrap().windows.len(), 2);
+}
+
+/// L1 hears each window's key once, and again only when it changes.
+#[test]
+fn every_window_s_key_is_told_once() {
+    let sb = sandbox();
+    let (mut app, _rx, _) = app_with_parent(&sb);
+    let (p, _, _) = live_pane(&app, &sb);
+    app.windows.push(win(2, vec![p]));
+    let told = |app: &mut CoreApp| {
+        app.tell_window_keys();
+        let frames = std::mem::take(&mut app.pending_to_shell);
+        let keys = frames.iter().filter(|(ty, _)| *ty == MsgType::WindowKey);
+        keys.map(|(_, b)| marspot::shell_proto::decode_window_key(b).unwrap()).collect::<Vec<_>>()
+    };
+    let want: Vec<(u32, u64)> = app.windows.iter().map(|w| (w.window_id, w.key)).collect();
+    assert_eq!(told(&mut app), want);
+    assert!(told(&mut app).is_empty());
+    app.windows[1].key = 77;
+    assert_eq!(told(&mut app), [(2, 77)]);
+}

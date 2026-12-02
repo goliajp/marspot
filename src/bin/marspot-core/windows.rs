@@ -158,6 +158,10 @@ impl CoreApp {
             h_phys,
         );
         w.frame_index = slot;
+        // a record from an older build has no key: the window keeps its fresh one
+        if record.key != 0 {
+            w.key = record.key;
+        }
         w.render.mark_bg_clear_required();
         self.windows.push(w);
         self.pane_control.shadows.family.counted = false;

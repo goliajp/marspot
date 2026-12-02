@@ -199,7 +199,7 @@ fn pane_family_a_cleared_row_of_a_pane_in_a_window_restored_later_stays_cleared(
     app.helper_panel_tick();
     app.pane_control.shadows.family.dismiss(later, 0);
     let panes = vec![marspot::state::SavedPane { sid: later, ..Default::default() }];
-    app.saved_windows.push_back((1, marspot::state::SavedWindowLayout { grid_cols: 1, grid_rows: 1, focused_idx: 0, panes }));
+    app.saved_windows.push_back((1, marspot::state::SavedWindowLayout { key: 0, grid_cols: 1, grid_rows: 1, focused_idx: 0, panes }));
     app.adopt_window(2, 800.0, 600.0, 1.0, Some(1));
     assert_eq!(app.find_window_pane_by_sid(later), Some((1, 0)), "a placeholder of it, in the restored window");
     assert!(!app.pane_control.shadows.family.counted(), "the restored window's panes are to be counted");

@@ -282,7 +282,7 @@ fn a_cold_restore_keeps_the_saved_directory_exactly() {
     let dir = work_dir(&sb);
     let sid = reg::allocate_next_session_id().unwrap();
     write_entry(sid, 1, std::process::id() as i32);
-    let layout = SavedWindowLayout {
+    let layout = SavedWindowLayout { key: 0,
         grid_cols: 1,
         grid_rows: 1,
         focused_idx: 0,
