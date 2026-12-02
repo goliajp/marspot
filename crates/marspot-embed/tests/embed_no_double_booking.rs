@@ -70,12 +70,14 @@ fn wait_for(limit: Duration, mut f: impl FnMut() -> bool) {
     }
 }
 
-fn progress(d: &Dir) -> usize {
-    std::fs::read_to_string(d.root().join("host-progress")).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
+/// How many turns `side` has finished: picked and given back.
+fn progress(d: &Dir, side: &str) -> usize {
+    std::fs::read_to_string(d.root().join(side)).ok().and_then(|s| s.trim().parse().ok()).unwrap_or(0)
 }
 
-/// The app side: pick `i` once the host has made `i` picks, so the two
-/// sides interleave; then hold its leases until killed.
+/// The app side: pick `i` once the host has finished its turn `i`, and
+/// the host waits for this side's turn `i - 1`, so the two sides take
+/// strict turns whatever the load; then hold its leases until killed.
 #[test]
 fn child_app_picker() {
     if std::env::var_os(ROLE).is_none() {
@@ -85,7 +87,7 @@ fn child_app_picker() {
     let mut held = VecDeque::new();
     let (mut placed, mut refused) = (0, 0);
     for i in 0..PICKS {
-        wait_for(Duration::from_secs(300), || progress(&d) >= i);
+        wait_for(Duration::from_secs(300), || progress(&d, "host-progress") > i);
         let lock = FileLock::pick(&d).unwrap();
         let now = marspot_accounts::unix_now();
         let leases = lease::sweep(&d, now, &lock).unwrap();
@@ -101,6 +103,7 @@ fn child_app_picker() {
         if held.len() > KEEP || (refused > 0 && i % 2 == 0 && !held.is_empty()) {
             release(&d, &held.pop_front().unwrap()).unwrap();
         }
+        std::fs::write(d.root().join("app-progress"), (i + 1).to_string()).unwrap();
     }
     std::fs::write(d.root().join("app-done"), format!("{placed} {refused}")).unwrap();
     std::thread::sleep(Duration::from_secs(600));
@@ -165,6 +168,12 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
     let mut mine: VecDeque<u64> = VecDeque::new();
     let (mut placed, mut refused) = (0, 0);
     for i in 0..PICKS {
+        // without this wait a slow-starting app side picks only after the
+        // host is done, and the host alone never fills the accounts
+        wait_for(Duration::from_secs(300), || {
+            assert!(app.0.try_wait().unwrap().is_none(), "the app side exited");
+            progress(&d, "app-progress") >= i
+        });
         let a = h.cmd(&format!("start s{i} {} auto 0 p", sb.work().display()));
         match a.strip_prefix("ok start ") {
             Some(id) => {
@@ -174,11 +183,11 @@ fn embed_app_and_host_never_overfill_an_account_and_dead_leases_are_removed() {
             None if a.starts_with("err start no Claude account") => refused += 1,
             None => panic!("{a}"),
         }
-        std::fs::write(d.root().join("host-progress"), (i + 1).to_string()).unwrap();
         if mine.len() > KEEP || (refused > 0 && i % 2 == 1 && !mine.is_empty()) {
             let id = mine.pop_front().unwrap();
             assert!(h.cmd(&format!("end {id}")).starts_with("ok end"));
         }
+        std::fs::write(d.root().join("host-progress"), (i + 1).to_string()).unwrap();
     }
     wait_for(Duration::from_secs(120), || d.root().join("app-done").exists());
     stop.store(true, Ordering::Release);
