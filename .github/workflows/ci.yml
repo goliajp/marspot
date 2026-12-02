@@ -111,9 +111,64 @@ jobs:
           # pixel snapshots that do not match are written here
           MARSPOT_SNAPSHOT_OUT: ${{ runner.temp }}/snapshots
         run: |
+          # local time, as `log show --start` reads it
+          date '+%Y-%m-%d %H:%M:%S' > "$RUNNER_TEMP/test-started"
           curl -LsSf https://get.nexte.st/latest/${{ matrix.nextest }} \
             | tar zxf - -C "$CARGO_HOME/bin"
           cargo nextest run ${{ matrix.scope }} --no-fail-fast
+
+      - name: What the system saw while the tests ran
+        # A session process has been killed (SIGKILL) before it wrote a
+        # line, and once took past its ten seconds to register, only on
+        # this runner.  What the kernel, code signing and the memory
+        # pressure killer recorded is gone with the machine, so it is
+        # kept here.  Bounded in time and size, no sudo, and it never
+        # changes the job's result.
+        if: failure() && runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: |
+          out="$RUNNER_TEMP/system-evidence"
+          mkdir -p "$out"
+          cap=20000000
+          bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }
+          start=$(cat "$RUNNER_TEMP/test-started" 2>/dev/null || true)
+          window=(--last 30m)
+          if [ -n "$start" ]; then window=(--start "$start"); fi
+          bounded 240 log show "${window[@]}" --style compact --predicate \
+            'process == "kernel" OR sender == "AppleMobileFileIntegrity" OR eventMessage CONTAINS "marspot-session" OR eventMessage CONTAINS[c] "memorystatus" OR eventMessage CONTAINS[c] "jetsam"' \
+            2>&1 | head -c 200000000 > "$RUNNER_TEMP/log-show.txt" || true
+          grep -iE 'marspot-session|memorystatus|jetsam|CODE SIGNING|AMFI|killed|cs_invalid' "$RUNNER_TEMP/log-show.txt" \
+            | head -c "$cap" > "$out/log-show-matches.txt" || true
+          gzip -c "$RUNNER_TEMP/log-show.txt" | head -c 50000000 > "$out/log-show.txt.gz" || true
+          bounded 60 log show --last 2m --style compact --predicate \
+            'process == "kernel" OR sender == "AppleMobileFileIntegrity" OR eventMessage CONTAINS "marspot-session"' \
+            2>&1 | head -c "$cap" > "$out/log-show-last-2m.txt" || true
+          # crash and jetsam reports written since the tests began
+          for d in "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports; do
+            find "$d" -maxdepth 1 -type f \( -name 'marspot*' -o -name 'JetsamEvent*' -o -name '*.ips' \) \
+              -newer "$RUNNER_TEMP/test-started" -size -2M 2>/dev/null | head -n 20 \
+              | while IFS= read -r f; do cp "$f" "$out/" 2>/dev/null || true; done || true
+          done
+          { vm_stat; sysctl vm.swapusage kern.memorystatus_level hw.memsize; memory_pressure -Q; } \
+            > "$out/memory.txt" 2>&1 || true
+          # a sandbox a killed test could not remove still has its log
+          find /tmp -maxdepth 3 -path '/tmp/mspt-*/logs/*' -type f 2>/dev/null | head -n 20 \
+            | while IFS= read -r f; do
+                d="$out/sandboxes/$(echo "$f" | cut -d/ -f3)"
+                mkdir -p "$d" && tail -c 1000000 "$f" > "$d/$(basename "$f")" || true
+              done || true
+          du -sh "$out" || true
+
+      - name: Keep what the system saw
+        if: failure() && runner.os == 'macOS'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: system-evidence-${{ matrix.os }}
+          path: ${{ runner.temp }}/system-evidence
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Renders that did not match their snapshot
         # A snapshot that draws with system fonts needs a baseline per
