@@ -2,6 +2,7 @@
 //! switches and the rates, run the op, write down what was refused.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use marspot_peer::control::{ErrorCode, Op, Reject, Response, request};
 use marspot_peer::json::Value;
@@ -21,15 +22,21 @@ pub(super) struct Ctx {
     pub caller_name: String,
     pub obs: Arc<Observation>,
     pub cfg: Arc<Config>,
-    /// Where a view taken now comes from.
-    pub view: fn(&Ctx) -> Arc<Observation>,
+    /// Where a view at most the given age comes from.
+    pub view: fn(&Ctx, Duration) -> Arc<Observation>,
 }
 
 impl Ctx {
     /// A view at most the observer's interval old, for a request that
     /// waited after `obs` was taken.
     pub fn view_now(&self) -> Arc<Observation> {
-        (self.view)(self)
+        (self.view)(self, observe::INTERVAL)
+    }
+
+    /// A view taken after this call, published for every request that
+    /// comes after it.
+    pub fn view_from_now(&self) -> Arc<Observation> {
+        (self.view)(self, Duration::ZERO)
     }
 }
 
@@ -49,7 +56,7 @@ pub(super) fn handle(conn: &mut Conn, line: &str) -> Response {
         CallerKey::External => "external".into(),
     };
     // walks are shared per interval, so a later view costs at most one more
-    let ctx = Ctx { caller, caller_name, obs, cfg: conn.hub.config(), view: |_| observe::shared().fresh(observe::INTERVAL) };
+    let ctx = Ctx { caller, caller_name, obs, cfg: conn.hub.config(), view: |_, age| observe::shared().fresh(age) };
     let op_name: &'static str = static_name(&req.op);
     match run(conn, &ctx, &req.op) {
         Ok(v) => Response::Ok(v),

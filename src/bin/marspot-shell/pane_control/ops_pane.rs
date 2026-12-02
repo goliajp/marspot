@@ -190,6 +190,9 @@ fn open_as(conn: &mut Conn, ctx: &Ctx, a: &OpenArgs, within: Duration, helper: b
         type_once_at_prompt(conn, ctx, sid, cmd);
     }
     let pos = conn.probe_pos(sid, Duration::from_millis(250));
+    // every request after the answer reads a view that has the pane, so
+    // the name answered resolves and lists at once
+    ctx.view_from_now();
     Ok(obj([
         ("id", (sid as i64).into()),
         ("name", name.into()),

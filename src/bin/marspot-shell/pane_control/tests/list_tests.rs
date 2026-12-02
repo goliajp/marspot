@@ -69,6 +69,26 @@ fn pane_control_open_answers_the_name_the_next_list_shows() {
     assert_eq!(row.get("shadow").and_then(Value::bool), Some(true));
 }
 
+/// The open answers only once a view taken after it is published: the
+/// observer's interval-old view would leave the name it answered
+/// unresolved and the pane unlisted for the next request.
+#[test]
+fn pane_control_open_waits_for_a_view_taken_after_it() {
+    static FROM_NOW: AtomicBool = AtomicBool::new(false);
+    let (hub, rx) = hub_at(&temp("openview"));
+    let mut c = ctx(CallerKey::Pane(10), vec![entry(10, "/w/spg")], Config::default());
+    c.view = |c, age| {
+        FROM_NOW.fetch_or(age.is_zero(), Ordering::AcqRel);
+        c.obs.clone()
+    };
+    let open = OpenArgs { cwd: None, shadow: true, new_window: false, parent: None, cols: 120, rows: 40, command: None, name: None, agent: None, flags: Vec::new(), trust_dir: false };
+    with_core(&hub, rx, spawn_as(4248), || {
+        let mut conn = Conn::new(&hub, Peer::default(), None);
+        ops_pane::open(&mut conn, &c, &open).unwrap();
+    });
+    assert!(FROM_NOW.load(Ordering::Acquire), "the open answered before asking for a view from after it");
+}
+
 /// A pane the registry has, its process this test's own, so it counts
 /// as alive.
 fn registered(sid: u64, parent: u64) -> SessionEntry {
