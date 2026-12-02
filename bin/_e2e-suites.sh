@@ -50,6 +50,7 @@ DEFAULT_SUITES=(
   test-zombie-watch.sh
   test-model-guard.sh
   test-real-update.sh
+  test-restart-stale-bundle.sh
   test-negative-update.sh
   test-adversarial-update.sh
   test-state-map.sh
