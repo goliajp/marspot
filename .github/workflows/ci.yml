@@ -96,6 +96,7 @@ jobs:
         run: cargo build ${{ matrix.scope }} --all-targets
 
       - name: Test
+        id: test
         # nextest, because that is the gate this project actually runs.
         # `cargo test` puts every test of a binary in one process and
         # runs them on threads, and several of these own a state
@@ -124,7 +125,7 @@ jobs:
         # pressure killer recorded is gone with the machine, so it is
         # kept here.  Bounded in time and size, no sudo, and it never
         # changes the job's result.
-        if: failure() && runner.os == 'macOS'
+        if: steps.test.outcome == 'failure' && runner.os == 'macOS'
         continue-on-error: true
         timeout-minutes: 6
         run: |
@@ -140,20 +141,20 @@ jobs:
             2>&1 | head -c 200000000 > "$RUNNER_TEMP/log-show.txt" || true
           grep -iE 'marspot-session|memorystatus|jetsam|CODE SIGNING|AMFI|killed|cs_invalid' "$RUNNER_TEMP/log-show.txt" \
             | head -c "$cap" > "$out/log-show-matches.txt" || true
-          gzip -c "$RUNNER_TEMP/log-show.txt" | head -c 50000000 > "$out/log-show.txt.gz" || true
+          head -c 50000000 "$RUNNER_TEMP/log-show.txt" | gzip -c > "$out/log-show.txt.gz" || true
           bounded 60 log show --last 2m --style compact --predicate \
             'process == "kernel" OR sender == "AppleMobileFileIntegrity" OR eventMessage CONTAINS "marspot-session"' \
             2>&1 | head -c "$cap" > "$out/log-show-last-2m.txt" || true
           # crash and jetsam reports written since the tests began
           for d in "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports; do
             find "$d" -maxdepth 1 -type f \( -name 'marspot*' -o -name 'JetsamEvent*' -o -name '*.ips' \) \
-              -newer "$RUNNER_TEMP/test-started" -size -2M 2>/dev/null | head -n 20 \
+              -newer "$RUNNER_TEMP/test-started" -size -2048k 2>/dev/null | head -n 20 \
               | while IFS= read -r f; do cp "$f" "$out/" 2>/dev/null || true; done || true
           done
           { vm_stat; sysctl vm.swapusage kern.memorystatus_level hw.memsize; memory_pressure -Q; } \
             > "$out/memory.txt" 2>&1 || true
           # a sandbox a killed test could not remove still has its log
-          find /tmp -maxdepth 3 -path '/tmp/mspt-*/logs/*' -type f 2>/dev/null | head -n 20 \
+          find -H /tmp -maxdepth 3 -path '/tmp/mspt-*/logs/*' -type f 2>/dev/null | head -n 20 \
             | while IFS= read -r f; do
                 d="$out/sandboxes/$(echo "$f" | cut -d/ -f3)"
                 mkdir -p "$d" && tail -c 1000000 "$f" > "$d/$(basename "$f")" || true
@@ -161,7 +162,7 @@ jobs:
           du -sh "$out" || true
 
       - name: Keep what the system saw
-        if: failure() && runner.os == 'macOS'
+        if: steps.test.outcome == 'failure' && runner.os == 'macOS'
         continue-on-error: true
         uses: actions/upload-artifact@v7
         with:
