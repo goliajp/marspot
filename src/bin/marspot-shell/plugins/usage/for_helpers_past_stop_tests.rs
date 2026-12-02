@@ -33,6 +33,11 @@ fn accounts(rooms: Vec<(u8, Room)>) -> Accounts {
 /// `choose` on `a`, with one Fable pane at the usual speed on each of
 /// `busy`.
 fn pick(a: &Accounts, busy: &[u8], want: &Want) -> Pick {
+    pick_with(a, busy, want, &mut Placed::default())
+}
+
+/// [`pick`], with what marspot already `placed`.
+fn pick_with(a: &Accounts, busy: &[u8], want: &Want, placed: &mut Placed) -> Pick {
     let homes: Vec<(u8, PathBuf)> = a.rooms.iter().map(|(n, _)| (*n, PathBuf::from(format!("/h/.claude-profile-{n}")))).collect();
     let mut scene = rooms_scene(&a.rooms, &a.resets, FABLE, NOW);
     for (q, l) in scene.accounts.iter().zip(scene.loads.iter_mut()) {
@@ -40,7 +45,7 @@ fn pick(a: &Accounts, busy: &[u8], want: &Want) -> Pick {
             l.add(Class::Restricted, RHO0);
         }
     }
-    choose(Agent::Claude, &homes, a, &scene, FABLE, want, &mut Placed::default(), NOW, None)
+    choose(Agent::Claude, &homes, a, &scene, FABLE, want, placed, NOW, None)
 }
 
 /// Work that needs 8.1 points of Fable at its speed, as the reported
@@ -69,7 +74,7 @@ fn helpers_past_the_default_stop_go_where_most_is_left() {
     let Pick::Account(acct) = pick(&a, &[8, 9], &want()) else { panic!("refused with Fable left") };
     assert_eq!((acct.number, acct.stop_at), (9, Some(allowance::STOP_MOST)));
     let note = acct.past_stop.expect("no word of the default stop");
-    assert!(note.contains("past the default stop line") && note.contains("P9 has the most fable-5-2 left, 38.3 points at 23%"), "{note}");
+    assert!(note.contains("past the default stop line") && note.contains("P9 has the most room for fable-5-2, 35.8 points of room under 95% at 23% now"), "{note}");
     assert!(note.contains("5.2 points of fable-5-2 left after the panes there, 8.1 needed"), "{note}");
     let asked = Want { stop_at: Some(0.9), ..want() };
     let Pick::Account(acct) = pick(&a, &[8, 9], &asked) else { panic!("a 90% stop was refused") };
@@ -111,4 +116,44 @@ fn helpers_never_go_past_an_asked_stop() {
     assert!(r.iter().all(|x| x.limit == Limit::AskedStop), "{r:?}");
     let text = no_account_text("claude", FABLE, &r);
     assert!(text.contains("(at the stop you asked for on P1, P2)") && text.contains("its stop is 50%, with the stop you asked for"), "{text}");
+}
+
+/// Fable at 60% on the only account: helpers go past the default stop
+/// until the ones placed there book the room under 95% (17.5 points,
+/// 8.1 each, the last one booked at a need of 0); then the refusal says
+/// marspot's own helpers took it, not that the quota is used up.
+#[test]
+fn helpers_refused_for_room_marspot_booked_say_so() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let a = accounts(vec![(1, room(0.3, 0.6, "allowed"))]);
+    let mut placed = Placed::default();
+    let mut started = 0;
+    let r = loop {
+        match pick_with(&a, &[], &want(), &mut placed) {
+            Pick::Account(acct) => assert_eq!(acct.number, 1),
+            Pick::NoAccount(r) => break r,
+        }
+        started += 1;
+        assert!(started < 10, "never refused");
+    };
+    assert_eq!(started, 3);
+    assert_eq!(r.iter().map(|x| x.limit).collect::<Vec<_>>(), [Limit::Booked]);
+    let text = no_account_text("claude", FABLE, &r);
+    assert!(text.contains("(room under 95% taken by helpers/runs marspot placed on P1)") && text.contains("the room under 95% is taken by helpers/runs marspot placed there"), "{text}");
+    assert!(!text.contains("used up"), "{text}");
+}
+
+/// A spent account says which window is spent: five hours, the week or
+/// the model's own cap.
+#[test]
+fn helpers_on_a_spent_account_name_the_window() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let Room::Known { status, util_7d, reset_7d, models, models_measured_at, measured_at, .. } = room(0.3, 0.2, "allowed") else { unreachable!() };
+    let five = Room::Known { status, util_5h: Some(0.99), util_7d, reset_7d, models, models_measured_at, measured_at };
+    let week = room(1.0, 0.2, "allowed");
+    let a = accounts(vec![(1, five), (2, week), (3, room(0.3, 1.0, "allowed"))]);
+    let Pick::NoAccount(r) = pick(&a, &[], &want()) else { panic!("placed on a spent account") };
+    assert!(r.iter().all(|x| x.limit == Limit::UsedUp), "{r:?}");
+    let why = |n: u8| r.iter().find(|x| x.number == n).and_then(|x| x.why.clone()).unwrap_or_default();
+    assert_eq!((why(1), why(2), why(3)), ("its 5-hour window is used up".into(), "its 7-day window is used up".into(), "its fable cap is used up".into()));
 }

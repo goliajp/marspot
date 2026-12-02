@@ -98,31 +98,32 @@ fn span(v: &Value, k: &str) -> String {
     v.get(k).and_then(Value::i64).map_or_else(|| "-".into(), |s| if s < 60 { format!("{s}s") } else { format!("{}m", s / 60) })
 }
 
+/// What `helper start` prints for the answer `v`, one entry a line.
+fn start_lines(v: &Value) -> Vec<String> {
+    let mut out = vec![format!(
+        "started {} (id {}): {} on {}, model {}, mode {} ({}), {}",
+        s(v, "name"),
+        v.get("id").and_then(Value::i64).unwrap_or(0),
+        s(v, "agent"),
+        s(v, "account"),
+        s(v, "model"),
+        s(v, "mode"),
+        s(v, "class"),
+        s(v, "state")
+    )];
+    out.extend(v.get("stop_at").and_then(Value::i64).map(|p| format!("stops at {p}% of its model on that account")));
+    out.extend(v.str_at("placement").map(str::to_string));
+    out.extend(v.str_at("note").map(|n| format!("note: {n}")));
+    let others: Vec<&str> = v.get("others_in_cwd").map(Value::arr).unwrap_or(&[]).iter().filter_map(Value::str).collect();
+    if !others.is_empty() {
+        out.push(format!("already working in that directory: {}", others.join(", ")));
+    }
+    out
+}
+
 pub(super) fn print(op: &Op, v: &Value) {
     match op {
-        Op::HelperStart(_) => {
-            println!(
-                "started {} (id {}): {} on {}, model {}, mode {} ({}), {}",
-                s(v, "name"),
-                v.get("id").and_then(Value::i64).unwrap_or(0),
-                s(v, "agent"),
-                s(v, "account"),
-                s(v, "model"),
-                s(v, "mode"),
-                s(v, "class"),
-                s(v, "state")
-            );
-            if let Some(p) = v.get("stop_at").and_then(Value::i64) {
-                println!("stops at {p}% of its model on that account");
-            }
-            if let Some(n) = v.str_at("note") {
-                println!("note: {n}");
-            }
-            let others: Vec<&str> = v.get("others_in_cwd").map(Value::arr).unwrap_or(&[]).iter().filter_map(Value::str).collect();
-            if !others.is_empty() {
-                println!("already working in that directory: {}", others.join(", "));
-            }
-        }
+        Op::HelperStart(_) => start_lines(v).iter().for_each(|l| println!("{l}")),
         Op::HelperList { .. } => {
             println!("{:<20}  {:<7}  {:<9}  {:<8}  {:>5}  {:>5}  {:>5}  task", "name", "agent", "state", "account", "up", "left", "quiet");
             for h in v.get("helpers").map(Value::arr).unwrap_or(&[]) {
@@ -165,6 +166,19 @@ mod helpers_cli_tests {
     fn helpers_cli_shows_seconds_under_a_minute() {
         let v = crate::json::parse(r#"{"a":0,"b":59,"c":60,"d":1799,"e":null}"#).unwrap();
         assert_eq!(["a", "b", "c", "d", "e", "f"].map(|k| span(&v, k)), ["0s", "59s", "1m", "29m", "-", "-"]);
+    }
+
+    /// A helper placed past the default stop says so on a line of its
+    /// own, after its stop.
+    #[test]
+    fn helpers_cli_start_says_it_went_past_the_default_stop() {
+        let v = crate::json::parse(r#"{"name":"h","id":3,"agent":"claude","account":"P9","model":"claude-fable-5-2","mode":"auto","class":"fable","state":"starting","stop_at":95,"placement":"placed past the default stop line: no account was under it, and P9 has the most room for fable-5-2, 35.8 points of room under 95% at 23% now; it stops at 95%"}"#).unwrap();
+        let lines = start_lines(&v);
+        assert_eq!(lines.len(), 3, "{lines:?}");
+        assert_eq!(lines[1], "stops at 95% of its model on that account");
+        assert!(lines[2].starts_with("placed past the default stop line") && lines[2].contains("35.8 points of room under 95%"), "{lines:?}");
+        let under = crate::json::parse(r#"{"name":"h","id":4,"stop_at":60}"#).unwrap();
+        assert!(start_lines(&under).iter().all(|l| !l.contains("past the default stop")));
     }
 
     #[test]

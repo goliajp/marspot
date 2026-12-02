@@ -88,6 +88,9 @@ fn run(pick: AccountPickArgs, command: &[String], quiet: bool) -> u8 {
     };
     if !quiet {
         eprintln!("{}", landed_line(&model, &v, batch.as_deref()));
+        if let Some(p) = placement_line(&v) {
+            eprintln!("{p}");
+        }
     }
     // an app that counts the run until it ends gives it an id; one that
     // does not is left to its own count, and the command takes this process
@@ -115,6 +118,12 @@ pub fn landed_line(model: &str, v: &Value, batch: Option<&str>) -> String {
     parts.extend(v.get("moved_from").and_then(Value::i64).map(|m| format!("moved from P{m}, which cannot take it")));
     let profile = v.get("profile").and_then(Value::i64).map_or("P?".to_string(), |n| format!("P{n}"));
     format!("marspot-peer: {model} → {profile} ({})", parts.join(", "))
+}
+
+/// The line saying the run went past its account's default stop, and
+/// the room left there, where the answer `v` says it did.
+pub fn placement_line(v: &Value) -> Option<String> {
+    v.str_at("placement").map(|p| format!("marspot-peer: {p}"))
 }
 
 /// `command` with the environment the answer `v` gives: the account's

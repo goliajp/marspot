@@ -141,7 +141,7 @@ fn helpers_on_codex_go_by_its_feed() {
     // Spark's five hours are spent on profile 1 and it has no Spark on 2
     let one = Accounts { rooms: a.rooms[..1].to_vec(), resets: a.resets[..1].to_vec(), feed_at: a.feed_at };
     let spark = pick(Agent::Codex, &homes[..1], &one, Some("spark"), &mut placed, NOW);
-    assert_eq!(spark, Pick::NoAccount(vec![Recovery { number: 1, at: Some(1_795_003_000), why: Some("its quota for spark is used up".into()), limit: Limit::UsedUp }]));
+    assert_eq!(spark, Pick::NoAccount(vec![Recovery { number: 1, at: Some(1_795_003_000), why: Some("its spark cap is used up".into()), limit: Limit::UsedUp }]));
 }
 
 /// 2026-11-24 15:00Z: Codex 1 has 0.84 left for 46.6 hours, 1.8 points

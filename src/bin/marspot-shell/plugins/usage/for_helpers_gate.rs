@@ -14,7 +14,7 @@ use crate::plugins::claudecode::quota::helper_pick::{Accounts, Placed, recovers_
 use crate::plugins::claudecode::seen::Resets;
 use crate::plugins::handoff::Agent;
 
-use super::{Limit, Recovery};
+use super::Recovery;
 
 /// What the work asks of an account besides its model.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,6 +59,9 @@ pub(super) struct Gate {
     /// No account was under its default stop with the room its panes are
     /// expected to use, so `fits` are the accounts with the model left.
     pub past_stop: bool,
+    /// Accounts with their reading under the highest stop that still
+    /// had no room under it: what marspot placed there booked it.
+    pub booked: Vec<u8>,
 }
 
 /// Whether `model` is weighed by what it can still use: a named model,
@@ -121,8 +124,9 @@ pub(super) fn judge(agent: Agent, homes: &[(u8, PathBuf)], accounts: &Accounts, 
         }
     }
     let past_stop = fits.is_empty() && want.named && want.stop_at.is_none();
+    let mut booked = Vec::new();
     if past_stop {
-        fits = past_stop_fits(accounts, &outs, &ask, placed, now);
+        (fits, booked) = past_stop_fits(accounts, &outs, &ask, placed, now);
     }
     let past_stop = past_stop && !fits.is_empty();
     if past_stop {
@@ -139,24 +143,28 @@ pub(super) fn judge(agent: Agent, homes: &[(u8, PathBuf)], accounts: &Accounts, 
     if fits.is_empty() && !outs.is_empty() && outs.iter().all(|(_, o)| matches!(o, Out::Stale(_))) {
         marspot::lx_warn!("helpers.allowance", &format!("{} {}: every account skipped, {}", agent.key(), model.unwrap_or("-"), stale_words()));
     }
-    Gate { fits, outs, scene: kept, past_stop }
+    Gate { fits, outs, scene: kept, past_stop, booked }
 }
 
 /// The accounts of `outs` held back only by the default stop or the room
 /// kept for the panes there, judged with the highest stop and with only
 /// what marspot already placed there taken off: an account with the
 /// model left takes work its caller named rather than have it refused.
-/// `spare` is then the room left, so the most room ranks first.
-fn past_stop_fits(accounts: &Accounts, outs: &[(u8, Out)], ask: &Ask, placed: &Placed, now: i64) -> Vec<(u8, Fit)> {
+/// `spare` is then the room left, so the most room ranks first.  The
+/// others under that stop are `booked`: with nothing of marspot's
+/// there, the room under it is more than nothing.
+fn past_stop_fits(accounts: &Accounts, outs: &[(u8, Out)], ask: &Ask, placed: &Placed, now: i64) -> (Vec<(u8, Fit)>, Vec<u8>) {
     let past = Ask { stop_at: Some(allowance::STOP_MOST), rate: 0.0, ..*ask };
-    outs.iter()
-        .filter(|(_, o)| matches!(o, Out::AtStop { .. } | Out::Short { .. }))
-        .filter_map(|(n, _)| {
-            let room = accounts.rooms.iter().find(|(h, _)| h == n).map(|(_, r)| r)?;
-            let f = allowance::judge(room, &ours(*n, placed), &past, now).ok()?;
-            (f.spare > 0.0).then_some((*n, f))
-        })
-        .collect()
+    let (mut fits, mut booked) = (Vec::new(), Vec::new());
+    for (n, _) in outs.iter().filter(|(_, o)| matches!(o, Out::AtStop { .. } | Out::Short { .. })) {
+        let Some((_, room)) = accounts.rooms.iter().find(|(h, _)| h == n) else { continue };
+        match allowance::judge(room, &ours(*n, placed), &past, now) {
+            Ok(f) if f.spare > 0.0 => fits.push((*n, f)),
+            Err(Out::AtStop { .. }) => {}
+            _ => booked.push(*n),
+        }
+    }
+    (fits, booked)
 }
 
 /// What every account being stale means, as words.
@@ -198,10 +206,10 @@ impl Gate {
         let f = self.fits.iter().find(|(m, _)| *m == n).map(|(_, f)| f).filter(|_| self.past_stop)?;
         let held = self.outs.iter().find(|(m, _)| *m == n).map_or_else(String::new, |(_, o)| format!(" (under its default stop: {})", o.why(name)));
         Some(format!(
-            "placed past the default stop line: no account was under it, and P{n} has the most {name} left, {:.1} points at {:.0}%{held}; it stops at {:.0}%",
-            f.left * 100.0,
+            "placed past the default stop line: no account was under it, and P{n} has the most room for {name}, {:.1} points of room under {stop:.0}% at {:.0}% now{held}; it stops at {stop:.0}%",
+            f.spare * 100.0,
             f.reading * 100.0,
-            f.stop_at * 100.0
+            stop = f.stop_at * 100.0
         ))
     }
 
@@ -214,7 +222,6 @@ impl Gate {
     /// not now and the resets a person could claim there.
     pub fn recoveries(&self, accounts: &Accounts, model: Option<&str>, want: &Want, now: i64) -> Vec<Recovery> {
         let none = Resets::default();
-        let name = model.unwrap_or("the default model");
         let at = |n: u8| {
             let room = accounts.rooms.iter().find(|(h, _)| *h == n).map(|(_, r)| r)?;
             let r = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
@@ -224,34 +231,14 @@ impl Gate {
             .iter()
             .map(|(n, o)| {
                 let kinds: Vec<&str> = want.claimable.iter().filter(|(m, _)| m == n).map(|(_, k)| k.as_str()).collect();
-                let limit = limit_of(o, want.stop_at.is_some());
-                let mut why = match (limit, o) {
-                    (Limit::Login, Out::Refused(w)) => format!("it needs a login ({w})"),
-                    (Limit::UsedUp, Out::Refused(_)) => format!("its quota for {name} is used up"),
-                    (Limit::UsedUp, _) => format!("{}: past the {:.0}% any helper runs to, its quota for {name} is used up", o.why(name), allowance::STOP_MOST * 100.0),
-                    (Limit::AskedStop, _) => format!("{}, with the stop you asked for", o.why(name)),
-                    _ => o.why(name),
-                };
+                let room = accounts.rooms.iter().find(|(h, _)| h == n).map(|(_, r)| r);
+                let (limit, mut why) = super::text::limit_why(o, room, model, want.stop_at.is_some(), self.booked.contains(n));
                 if !kinds.is_empty() {
                     why.push_str(&format!("; P{n} has a claimable {} reset, which only a person claims", kinds.join("/")));
                 }
                 Recovery { number: *n, at: at(*n), why: Some(why), limit }
             })
             .collect()
-    }
-}
-
-/// Which limit `o` is: the caller's own stop where it `asked` one.
-fn limit_of(o: &Out, asked: bool) -> Limit {
-    match o {
-        Out::Unread => Limit::Unread,
-        Out::Stale(_) => Limit::Stale,
-        Out::Refused(w) if w == "auth_error" => Limit::Login,
-        Out::Refused(w) if w == "spent" => Limit::UsedUp,
-        Out::Refused(_) => Limit::Refused,
-        Out::AtStop { .. } | Out::Short { .. } if asked => Limit::AskedStop,
-        // past the stop with no stop asked: the highest stop is reached
-        Out::AtStop { .. } | Out::Short { .. } => Limit::UsedUp,
     }
 }
 

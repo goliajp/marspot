@@ -26,6 +26,16 @@ fn run_line_names_the_account_and_its_readings() {
     );
 }
 
+/// A run placed past the default stop gets one more line, saying so
+/// with the room left; one under it gets none.
+#[test]
+fn run_placed_past_the_default_stop_says_so() {
+    let placement = "placed past the default stop line: no account was under it, and P9 has the most room for fable-5-2, 35.8 points of room under 95% at 23% now; it stops at 95%";
+    let past = answer(&format!(r#"{{"profile":9,"stop_at":95,"placement":"{placement}"}}"#));
+    assert_eq!(placement_line(&past), Some(format!("marspot-peer: {placement}")));
+    assert_eq!(placement_line(&answer(r#"{"profile":1,"stop_at":70}"#)), None);
+}
+
 /// `--quiet` is a flag before `--`; after it, it is the command's.
 #[test]
 fn run_quiet_is_read_before_the_command_only() {

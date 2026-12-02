@@ -49,8 +49,9 @@ impl Account {
 /// The account a helper runs on: `asked` when given, else the one the
 /// allocation's rule for helpers picks for `model`, for work as `want`
 /// says; with the reading of the model it stops at there, where it is
-/// weighed, and why it went past its default stop, where it did.  Reads profiles and usage feeds from disk: not for the
-/// shell's main loop.
+/// weighed, and why it went past its default stop, where it did.
+/// Reads profiles and usage feeds from disk: not for the shell's main
+/// loop.
 pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want) -> Result<(Account, Option<f64>, Option<String>), Reject> {
     if let Some(n) = asked {
         let found = handoff::profiles(agent_of(agent)).into_iter().find(|(p, _)| *p == n);
