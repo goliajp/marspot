@@ -9,6 +9,9 @@ use std::time::{Duration, Instant};
 
 use grpcx_ws::{Frame, Handshake, Opcode, Reassembler, ReassemblyOutput};
 
+pub use crate::link::Got;
+use crate::link::{Sink, Source};
+
 /// The largest message either side takes: one wire frame at its cap,
 /// sealed, with room to spare.
 pub const MAX_MESSAGE: usize = 1024 * 1024;
@@ -81,13 +84,6 @@ pub struct Writer {
     client: bool,
 }
 
-/// What a read gave besides a message.
-pub enum Got {
-    Message(Vec<u8>),
-    Ping(Vec<u8>),
-    Pong,
-    Closed,
-}
 
 /// Take the upgrade request on an accepted connection and answer it.
 /// The reader keeps `a.deadline` until [`Reader::set_deadline`] lifts it.
@@ -217,6 +213,36 @@ impl Writer {
     pub fn close(&mut self) {
         let _ = self.frame(Opcode::Close, &[]);
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+}
+
+impl Source for Reader {
+    fn recv(&mut self) -> io::Result<Got> {
+        Reader::recv(self)
+    }
+
+    // a read timeout replaces the deadline of the upgrade and handshake
+    fn set_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
+        self.deadline = None;
+        Reader::set_timeout(self, t)
+    }
+}
+
+impl Sink for Writer {
+    fn send(&mut self, m: &[u8]) -> io::Result<()> {
+        Writer::send(self, m)
+    }
+
+    fn ping(&mut self) -> io::Result<()> {
+        Writer::ping(self)
+    }
+
+    fn pong(&mut self, payload: &[u8]) -> io::Result<()> {
+        Writer::pong(self, payload)
+    }
+
+    fn close(&mut self) {
+        Writer::close(self);
     }
 }
 

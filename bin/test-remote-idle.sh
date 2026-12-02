@@ -2,11 +2,14 @@
 # bin/test-remote-idle.sh — switching remote access on costs the app
 # nothing while no device is connected.
 #
-# Measures a sandbox window of four idle panes twice, as
+# Measures a sandbox window of four idle panes three times, as
 # bin/test-idle-wakeups.sh does: with remote access off, then on with no
-# device.  The shell, core and sessions must wake as often in both (the
-# remote process holds no subscription without a device), and the remote
-# process itself, measured alone, must not wake on a clock.
+# device, then on and registered with a relay (marspot-relay on loopback)
+# with no device.  The shell, core and sessions must wake as often in
+# all three (the remote process holds no subscription without a device),
+# and the remote process itself, measured alone, must not wake on a
+# clock: its standing connection to the relay is a ping every few
+# minutes.
 #
 # Exit codes as bin/measure-idle-marspot.sh: 0 pass, 1 over budget on a
 # quiet host, 2 no reading, 3 the host was busy.
@@ -29,18 +32,29 @@ off=$?
 echo "════ remote access on, no device ════"
 IDLE_REMOTE=1 IDLE_JSON="$OUT/on.json" "$ROOT/bin/measure-idle-marspot.sh"
 on=$?
+echo "════ remote access on, registered with a relay, no device ════"
+"$ROOT/bin/_relay-cert.sh" "$OUT" || { echo "no certificate for the relay"; exit 2; }
+RELAY_AT="127.0.0.1:$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
+"$ROOT/target/release/marspot-relay" --wt "$RELAY_AT" --ws "$RELAY_AT" --cert "$OUT/cert.pem" --key "$OUT/key.pem" \
+  >"$OUT/relay.log" 2>&1 < /dev/null &
+RELAY_PID=$!
+sleep 1
+kill -0 "$RELAY_PID" 2>/dev/null || { cat "$OUT/relay.log"; echo "the relay did not start"; exit 2; }
+IDLE_REMOTE=1 IDLE_REMOTE_RELAY="$RELAY_AT" IDLE_JSON="$OUT/relay.json" "$ROOT/bin/measure-idle-marspot.sh"
+relay=$?
+kill "$RELAY_PID" 2>/dev/null
 
 rc=0
 for c in 1 2 3; do
-  if [[ $off == "$c" || $on == "$c" ]]; then rc=$c; break; fi
+  if [[ $off == "$c" || $on == "$c" || $relay == "$c" ]]; then rc=$c; break; fi
 done
 if (( rc == 0 )); then
-  python3 - "$OUT/off.json" "$OUT/on.json" "$MAX_GAP" <<'PY'
+  python3 - "$OUT/off.json" "$OUT/on.json" "$OUT/relay.json" "$MAX_GAP" <<'PY'
 import json, sys
-off, on = (json.load(open(p))["readings"][0]["intr_wakeups_per_sec"] for p in sys.argv[1:3])
-gap = float(sys.argv[3])
-print(f"shell, core and sessions: {off:.2f} wake-ups/s with remote access off, {on:.2f} on with no device")
-sys.exit(0 if on - off <= gap else 1)
+off, on, relay = (json.load(open(p))["readings"][0]["intr_wakeups_per_sec"] for p in sys.argv[1:4])
+gap = float(sys.argv[4])
+print(f"shell, core and sessions: {off:.2f} wake-ups/s with remote access off, {on:.2f} on with no device, {relay:.2f} on with a relay and no device")
+sys.exit(0 if max(on, relay) - off <= gap else 1)
 PY
   rc=$?
   (( rc == 0 )) && echo "PASS: remote access with no device adds no wake-ups to the app" \

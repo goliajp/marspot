@@ -12,9 +12,10 @@
 //! settings is kept (devices stay connected across a shell update), any
 //! other is ended and started again.
 //!
-//! It listens on loopback only: devices reach the studio through the
-//! relay, which the process dials out to.  A `remote_listen` on any
-//! other address leaves remote access off, with a log line.
+//! Devices reach the studio through the relay at `remote_relay`, which
+//! the process dials out to.  `remote_listen` also serves devices
+//! directly, for tests, on loopback only: an address on any other
+//! interface leaves remote access off, with a log line.
 
 mod process;
 #[cfg(test)]
@@ -49,8 +50,11 @@ pub(crate) fn is_remote(pid: i32) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Want {
     pub enabled: bool,
-    /// Where it waits for devices: `host:port`, port 0 for any.
-    pub listen: String,
+    /// The relay it dials out to: `host:port`.
+    pub relay: Option<String>,
+    /// Where it also waits for devices itself, for tests: `host:port`,
+    /// port 0 for any.
+    pub listen: Option<String>,
     /// The web pages that may connect (`remote_origins`, comma
     /// separated); none by default.
     pub origins: Vec<String>,
@@ -58,13 +62,14 @@ pub(super) struct Want {
 
 impl Want {
     pub fn parse(body: &str) -> Want {
-        let mut w = Want { enabled: false, listen: "127.0.0.1:0".into(), origins: Vec::new() };
+        let mut w = Want { enabled: false, relay: None, listen: None, origins: Vec::new() };
         for line in body.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let v = v.split('#').next().unwrap_or("").trim().trim_matches('"');
             match k.trim() {
                 "remote_enabled" => w.enabled = matches!(v, "true" | "on" | "1" | "yes"),
-                "remote_listen" if !v.is_empty() => w.listen = v.to_string(),
+                "remote_listen" => w.listen = (!v.is_empty()).then(|| v.to_string()),
+                "remote_relay" => w.relay = (!v.is_empty()).then(|| v.to_string()),
                 "remote_origins" => w.origins = v.split(',').map(str::trim).filter(|o| !o.is_empty()).map(String::from).collect(),
                 _ => {}
             }
@@ -75,7 +80,8 @@ impl Want {
     /// What the running process was started with, as one word for its
     /// pid file.
     pub fn token(&self) -> String {
-        format!("{}|{}", self.listen, self.origins.join(",")).split_whitespace().collect()
+        let (relay, listen) = (self.relay.as_deref().unwrap_or(""), self.listen.as_deref().unwrap_or(""));
+        format!("{relay}|{listen}|{}", self.origins.join(",")).split_whitespace().collect()
     }
 }
 
@@ -107,8 +113,10 @@ pub(super) struct Config {
 
 impl Config {
     fn of_env(mut want: Want) -> Option<Config> {
-        if want.enabled && !loopback(&want.listen) {
-            lx_warn!("remote.listen_refused", "remote_listen is not a loopback address; remote access stays off", listen = want.listen.as_str());
+        if want.enabled
+            && let Some(l) = want.listen.as_deref().filter(|l| !loopback(l))
+        {
+            lx_warn!("remote.listen_refused", "remote_listen is not a loopback address; remote access stays off", listen = l);
             want.enabled = false;
         }
         let program = program()?;

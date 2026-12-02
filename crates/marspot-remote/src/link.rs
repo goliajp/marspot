@@ -1,6 +1,7 @@
-//! The end-to-end channel over a WebSocket: the grpcx-crypto handshake,
-//! then records, one per WebSocket message, each prefixed with its
-//! stream id (`u32` big endian).  Each side sends on two streams of its
+//! The end-to-end channel over a message carrier (a WebSocket, or a
+//! call through the relay): the grpcx-crypto handshake, then records,
+//! one per message, each prefixed with its stream id (`u32` big
+//! endian).  Each side sends on two streams of its
 //! own: control (`CONTROL`) and bulk (`BULK`), in that order, so a long
 //! page never holds up a small change.
 
@@ -12,7 +13,32 @@ use grpcx_crypto::e2e::{
     ResponderConfig, ResponderDone, Session,
 };
 
-use crate::ws::{Got, Reader, Writer};
+use std::time::Duration;
+
+/// What a read from a carrier gave.
+pub enum Got {
+    Message(Vec<u8>),
+    Ping(Vec<u8>),
+    Pong,
+    Closed,
+}
+
+/// The receiving side of a carrier.
+pub trait Source: Send {
+    fn recv(&mut self) -> io::Result<Got>;
+    /// How long a read may wait; a read that waits longer fails with
+    /// `WouldBlock` or `TimedOut` and loses nothing already read.
+    fn set_timeout(&mut self, t: Option<Duration>) -> io::Result<()>;
+}
+
+/// The sending side of a carrier.
+pub trait Sink: Send {
+    fn send(&mut self, m: &[u8]) -> io::Result<()>;
+    fn ping(&mut self) -> io::Result<()>;
+    fn pong(&mut self, payload: &[u8]) -> io::Result<()>;
+    /// Say goodbye and end both directions.
+    fn close(&mut self);
+}
 
 pub const CONTROL: usize = 0;
 pub const BULK: usize = 1;
@@ -23,7 +49,8 @@ pub fn e2e(e: E2eError) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, format!("e2e: {e:?}"))
 }
 
-fn message(r: &mut Reader) -> io::Result<Vec<u8>> {
+/// The next whole message of the handshake: message 1 for a responder.
+pub fn message(r: &mut dyn Source) -> io::Result<Vec<u8>> {
     match r.recv()? {
         Got::Message(m) => Ok(m),
         Got::Ping(_) | Got::Pong => Err(io::Error::new(io::ErrorKind::InvalidData, "a ping during the handshake")),
@@ -33,16 +60,22 @@ fn message(r: &mut Reader) -> io::Result<Vec<u8>> {
 
 /// The responder's half of the handshake.  Every failure is the same
 /// closed connection to the peer; the caller logs which it was.
-pub fn respond(r: &mut Reader, w: &mut Writer, cfg: &ResponderConfig, devices: &dyn Devices) -> io::Result<ResponderDone> {
+pub fn respond(r: &mut dyn Source, w: &mut dyn Sink, cfg: &ResponderConfig, devices: &dyn Devices) -> io::Result<ResponderDone> {
     let msg1 = message(r)?;
-    let (state, msg2) = Responder::accept(cfg, &msg1).map_err(e2e)?;
+    respond_to(&msg1, r, w, cfg, devices)
+}
+
+/// [`respond`] once message 1 was read, so the caller could look at it
+/// first (a pairing handshake asks for the pairing offer).
+pub fn respond_to(msg1: &[u8], r: &mut dyn Source, w: &mut dyn Sink, cfg: &ResponderConfig, devices: &dyn Devices) -> io::Result<ResponderDone> {
+    let (state, msg2) = Responder::accept(cfg, msg1).map_err(e2e)?;
     w.send(&msg2)?;
     let msg3 = message(r)?;
     state.finish(cfg, devices, &msg3).map_err(e2e)
 }
 
 /// The initiator's half; `sign` answers the challenge with the device key.
-pub fn initiate(r: &mut Reader, w: &mut Writer, cfg: InitiatorConfig, sign: impl FnOnce(&[u8; 32]) -> io::Result<DeviceProof>) -> io::Result<InitiatorDone> {
+pub fn initiate(r: &mut dyn Source, w: &mut dyn Sink, cfg: InitiatorConfig, sign: impl FnOnce(&[u8; 32]) -> io::Result<DeviceProof>) -> io::Result<InitiatorDone> {
     let (state, msg1) = Initiator::start(cfg).map_err(e2e)?;
     w.send(&msg1)?;
     let msg2 = message(r)?;
@@ -59,13 +92,13 @@ pub fn initiate(r: &mut Reader, w: &mut Writer, cfg: InitiatorConfig, sign: impl
 
 /// What this side sends on.
 pub struct Out {
-    w: Writer,
+    w: Box<dyn Sink>,
     sealers: [(u32, RecordSealer); 2],
 }
 
 /// What this side receives.
 pub struct In {
-    r: Reader,
+    r: Box<dyn Source>,
     session: Session,
     openers: HashMap<u32, RecordOpener>,
     /// Sees every message as it came, before it is opened.
@@ -80,10 +113,10 @@ pub enum Incoming {
 }
 
 /// Split an established session into its sending and receiving halves.
-pub fn split(r: Reader, w: Writer, mut session: Session) -> io::Result<(In, Out)> {
+pub fn split(r: impl Source + 'static, w: impl Sink + 'static, mut session: Session) -> io::Result<(In, Out)> {
     let control = session.next_sealer().map_err(e2e)?;
     let bulk = session.next_sealer().map_err(e2e)?;
-    Ok((In { r, session, openers: HashMap::new(), tap: None }, Out { w, sealers: [control, bulk] }))
+    Ok((In { r: Box::new(r), session, openers: HashMap::new(), tap: None }, Out { w: Box::new(w), sealers: [control, bulk] }))
 }
 
 impl Out {
@@ -110,7 +143,7 @@ impl Out {
 impl In {
     /// How long a read may wait; a read that waits longer fails with
     /// `WouldBlock` or `TimedOut` and loses nothing already read.
-    pub fn set_timeout(&self, t: Option<std::time::Duration>) -> io::Result<()> {
+    pub fn set_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
         self.r.set_timeout(t)
     }
 

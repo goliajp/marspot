@@ -10,11 +10,16 @@
 //! Collections: `panes` (one row per pane) and one conversation per
 //! agent session.  Every row and message is derived from what the
 //! studio already shows; nothing here is persisted.
+//!
+//! Around the encryption: the relay's calls (`relay`) and the pairing
+//! string a new device starts from (`pairing`).
 
 pub mod caps;
 pub mod convo;
 pub mod msg;
+pub mod pairing;
 pub mod pane;
+pub mod relay;
 pub mod wire;
 
 pub use caps::Limit;

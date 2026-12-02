@@ -11,19 +11,25 @@
 //! identity key; with no device connected nothing is subscribed, and
 //! the process sleeps in `accept`.
 
+pub mod admit;
 pub mod ctl;
 pub mod keys;
+pub mod launches;
 pub mod link;
 pub mod log_gate;
+pub mod pairing;
+pub mod relay;
 pub mod rows;
 pub mod serve;
+pub mod studio_link;
 mod subs;
 pub mod ws;
 
 use std::time::Duration;
 
 /// The protocol versions of the end-to-end handshake this build speaks.
-pub const E2E_VERSIONS: grpcx_crypto::e2e::VersionRange = grpcx_crypto::e2e::VersionRange { min: 1, cur: 1 };
+pub const E2E_VERSIONS: grpcx_crypto::e2e::VersionRange =
+    grpcx_crypto::e2e::VersionRange { min: 1, cur: 1 };
 
 /// Devices connected at once, counted from their handshake on.
 pub const MAX_DEVICES: usize = 8;

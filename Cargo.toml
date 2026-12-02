@@ -9,7 +9,7 @@ license = "Apache-2.0 OR MIT"
 publish = false
 
 [workspace]
-members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-chan", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/marspot-remote", "crates/marspot-remote-client", "crates/marspot-sched-sim", "crates/ui/core"]
+members = ["crates/marspot-term", "crates/marspot-sys", "crates/marspot-accounts", "crates/marspot-usage-claude", "crates/marspot-embed", "crates/marspot-session", "crates/marspot-linkify", "crates/marspot-peer", "crates/marspot-json", "crates/marspot-sort", "crates/marspot-chan", "crates/marspot-proc", "crates/marspot-agent", "crates/marspot-adapters", "crates/marspot-remote-proto", "crates/marspot-remote", "crates/marspot-remote-client", "crates/marspot-relay", "crates/marspot-relay-tools", "crates/marspot-sched-sim", "crates/ui/core"]
 # Without this, a bare `cargo build` builds only the root `marspot`
 # package (+ its marspot-term dep) and silently SKIPS marspot-session
 # (nothing depends on it) — so iterating on L3 with `cargo build` runs a

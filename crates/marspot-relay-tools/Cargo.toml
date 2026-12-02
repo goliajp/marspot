@@ -1,0 +1,32 @@
+[package]
+name = "marspot-relay-tools"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# Stand-ins for the parties around the relay, for tests and the soak: a
+# device for the end-to-end tests (`marspot-remote-probe`) and a load of
+# one studio and many devices (`marspot-relay-soak`).  They need both
+# the studio's side (marspot-remote) and the relay's device client, so
+# they live here and not in either: marspot-remote ships in the app and
+# must not link the relay.  Nothing here is shipped.
+
+[[bin]]
+name = "marspot-remote-probe"
+path = "src/bin/probe.rs"
+
+[[bin]]
+name = "marspot-relay-soak"
+path = "src/bin/soak.rs"
+
+[dependencies]
+marspot-remote = { path = "../marspot-remote" }
+marspot-relay = { path = "../marspot-relay" }
+marspot-remote-proto = { path = "../marspot-remote-proto" }
+# Same pins as the two crates above.
+grpcx = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a", default-features = false, features = ["transport-wt", "transport-ws-mux"] }
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+
+[lints]
+workspace = true

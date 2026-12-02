@@ -1,0 +1,40 @@
+[package]
+name = "marspot-relay"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# The relay between the studio and its remote devices: pairs a studio's
+# standing call with the devices that ask for its route and forwards
+# their end-to-end records, which it cannot read.  Built for the public
+# machine it runs on (Linux); nothing here is linked by the app.
+
+[[bin]]
+name = "marspot-relay"
+path = "src/main.rs"
+
+[dependencies]
+# The route ids and the calls' messages, shared with every client.
+marspot-remote-proto = { path = "../marspot-remote-proto" }
+libc = "0.2"
+# The calls the relay serves, over WebTransport to devices and the
+# WebSocket mux to the studio: our own grpcx, pinned to a commit so a
+# clean checkout builds the same thing.
+grpcx = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a", default-features = false, features = ["transport-wt", "transport-ws-mux"] }
+grpcx-rt = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+# TLS for WebTransport and the route key's signature check: wraps ring
+# and rustls, whose constant-time primitives we do not write ourselves.
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+# A device's side of WebTransport for tests and the soak, sans IO.
+grpcx-quic = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+grpcx-h3 = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+grpcx-wt = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+
+[dev-dependencies]
+# The studio's side of the calls, for the tests: the relay must take
+# what the studio process sends.  In-tree, ours.
+marspot-remote = { path = "../marspot-remote" }
+
+[lints]
+workspace = true

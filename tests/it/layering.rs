@@ -150,3 +150,28 @@ fn the_shipped_binaries_do_not_link_remote_crates() {
         assert!(!closure.iter().any(|d| d == c), "a shipped binary links {c}: {closure:?}");
     }
 }
+
+/// marspot-remote ships in the app too, and links neither the relay
+/// nor its tools: their WebTransport and QUIC would come along, by
+/// cargo's feature unification even where no code of theirs is used.
+/// For the same reason a release build of the whole workspace leaves
+/// both out.
+#[test]
+fn marspot_remote_does_not_link_the_relay() {
+    const RELAY: [&str; 3] = ["marspot-relay", "marspot-relay-tools", "marspot-remote-client"];
+    let closure = path_closure(&path_deps(&root().join("crates/marspot-remote")));
+    assert!(closure.iter().any(|d| d == "marspot-remote-proto"), "the manifest read wrong: {closure:?}");
+    for c in RELAY {
+        assert!(!closure.iter().any(|d| d == c), "marspot-remote links {c}: {closure:?}");
+    }
+    let manifest = read_manifest(&root().join("crates/marspot-remote"));
+    for f in ["transport-wt", "transport-quic", "transport-h3"] {
+        assert!(!manifest.contains(f), "marspot-remote asks grpcx for {f}");
+    }
+    let dmg = std::fs::read_to_string(root().join("bin/build-dmg.sh")).unwrap();
+    for line in dmg.lines().filter(|l| l.contains("cargo build") && l.contains("--workspace")) {
+        for c in ["marspot-relay", "marspot-relay-tools"] {
+            assert!(line.contains(&format!("--exclude {c} ")), "bin/build-dmg.sh builds {c} with the app: {line}");
+        }
+    }
+}

@@ -1,41 +1,50 @@
-//! `marspot-remote --dir <remote dir> --control <control.sock> --listen <host:port> [--origin <web origin>]...`
+//! `marspot-remote --dir <remote dir> --control <control.sock> [--relay <host:port>] [--listen <host:port>] [--origin <web origin>]...`
 //!
-//! Started by the shell; ends with it.  Prints where it listens to
-//! `<dir>/listen` once bound.  Listens on loopback only.
+//! Started by the shell; ends with it.  Devices reach it through the
+//! relay at `--relay`, which it dials out to; a relay that is not on
+//! this machine is refused for now (`relay::dialable`).  `--listen` serves devices
+//! directly on a loopback address as well, for tests, and writes where
+//! it listens to `<dir>/listen` once bound.
+//!
+//! `marspot-remote pair --dir <remote dir> --relay <host:port>` opens a
+//! pairing offer and prints its pairing string; `--relay` there is where
+//! devices reach the relay.
 
 use std::io;
-use std::net::{TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use grpcx_crypto::Ed25519KeyPair;
-use grpcx_crypto::e2e::{ResponderConfig, Verified};
+use marspot_remote::admit::Admission;
+use marspot_remote::link::{self, Sink, Source};
 use marspot_remote::log_gate::{Line, LogGate};
-use marspot_remote::{ANSWER_WITHIN, E2E_VERSIONS, HANDSHAKE_WITHIN, HEARTBEAT, MAX_DEVICES, MAX_UNAUTHENTICATED, WRITE_WITHIN, keys, link, serve, ws};
+use marspot_remote::{ANSWER_WITHIN, HANDSHAKE_WITHIN, HEARTBEAT, MAX_DEVICES, MAX_UNAUTHENTICATED, WRITE_WITHIN, keys, pairing, relay, serve, ws};
 
 struct Args {
     dir: PathBuf,
     control: PathBuf,
-    listen: String,
+    listen: Option<String>,
+    relay: Option<String>,
     origins: Vec<String>,
 }
 
-fn args() -> Option<Args> {
-    let mut a = std::env::args().skip(1);
-    let (mut dir, mut control, mut listen, mut origins) = (None, None, None, Vec::new());
+fn args(argv: &[String]) -> Option<Args> {
+    let mut a = argv.iter().cloned();
+    let (mut dir, mut control, mut listen, mut relay, mut origins) = (None, None, None, None, Vec::new());
     while let Some(k) = a.next() {
         let v = a.next()?;
         match k.as_str() {
             "--dir" => dir = Some(PathBuf::from(v)),
             "--control" => control = Some(PathBuf::from(v)),
             "--listen" => listen = Some(v),
+            "--relay" => relay = Some(v),
             "--origin" => origins.push(v),
             _ => return None,
         }
     }
-    Some(Args { dir: dir?, control: control?, listen: listen?, origins })
+    Some(Args { dir: dir?, control: control?, listen, relay, origins })
 }
 
 /// Exit when the shell that started this process does: an execv keeps
@@ -54,7 +63,14 @@ fn follow_parent() {
     if kq < 0 || ppid <= 1 {
         std::process::exit(0);
     }
-    let ev = libc::kevent { ident: ppid as usize, filter: libc::EVFILT_PROC, flags: libc::EV_ADD | libc::EV_ONESHOT, fflags: libc::NOTE_EXIT, data: 0, udata: std::ptr::null_mut() };
+    let ev = libc::kevent {
+        ident: ppid as usize,
+        filter: libc::EVFILT_PROC,
+        flags: libc::EV_ADD | libc::EV_ONESHOT,
+        fflags: libc::NOTE_EXIT,
+        data: 0,
+        udata: std::ptr::null_mut(),
+    };
     // SAFETY: one change registered on our own kqueue
     if unsafe { libc::kevent(kq, &ev, 1, std::ptr::null_mut(), 0, std::ptr::null()) } < 0 {
         std::process::exit(0);
@@ -68,47 +84,90 @@ fn follow_parent() {
     });
 }
 
+fn fail(e: impl std::fmt::Display, code: i32) -> ! {
+    eprintln!("marspot-remote: {e}");
+    std::process::exit(code);
+}
+
 fn main() {
-    let Some(a) = args() else {
-        eprintln!("usage: marspot-remote --dir <dir> --control <control.sock> --listen <host:port> [--origin <origin>]...");
-        std::process::exit(2);
+    let argv: Vec<String> = std::env::args().skip(1).collect();
+    if argv.first().map(String::as_str) == Some("pair") {
+        return pair(&argv[1..]);
+    }
+    let Some(a) = args(&argv) else {
+        fail("usage: marspot-remote --dir <dir> --control <control.sock> [--relay <host:port>] [--listen <host:port>] [--origin <origin>]...", 2)
     };
     follow_parent();
     if let Err(e) = run(a) {
-        eprintln!("marspot-remote: {e}");
-        std::process::exit(1);
+        fail(e, 1);
+    }
+}
+
+fn pair(argv: &[String]) {
+    let flag = |name: &str| argv.iter().position(|a| a == name).and_then(|i| argv.get(i + 1));
+    let (Some(dir), Some(relay)) = (flag("--dir"), flag("--relay")) else { fail("usage: marspot-remote pair --dir <dir> --relay <host:port>", 2) };
+    match pairing::offer(Path::new(dir), relay) {
+        Ok(s) => println!("{s}"),
+        Err(e) => fail(e, 1),
     }
 }
 
 fn run(a: Args) -> io::Result<()> {
     let seed = *keys::identity(&a.dir)?.seed();
-    let listener = TcpListener::bind(&a.listen)?;
-    let at = listener.local_addr()?;
-    // devices reach the studio through the relay, which this process
-    // dials out to; a listener is for the machine itself
-    if !at.ip().is_loopback() {
-        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{at} is not a loopback address")));
-    }
-    std::fs::write(a.dir.join("listen"), format!("{at}\n"))?;
-    eprintln!("marspot-remote: listening on {at}");
     let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
     let shared = Arc::new(Shared {
-        a,
-        seed,
+        admission: Admission::new(a.dir.clone(), seed),
         unauthenticated: AtomicUsize::new(0),
         devices: AtomicUsize::new(0),
         next: AtomicU64::new(started),
         gate: Mutex::new(LogGate::new(10, Duration::from_secs(60))),
+        a,
     });
+    let listener = shared.a.listen.as_deref().map(|at| listen(&shared.a.dir, at)).transpose()?;
+    let relay_at = shared.a.relay.clone().filter(|addr| match relay::dialable(addr) {
+        Ok(()) => true,
+        Err(why) => {
+            eprintln!("marspot-remote: remote.relay_refused {why}; remote access stays off");
+            false
+        }
+    });
+    if relay_at.is_none() && listener.is_none() {
+        eprintln!("marspot-remote: no relay to dial and no listener: no device can reach this studio");
+    }
+    if let Some(addr) = relay_at {
+        let dial =
+            relay::Dial { addr, dir: shared.a.dir.clone(), route_key: keys::route_key(&seed)?, handshake_within: HANDSHAKE_WITHIN, write_within: WRITE_WITHIN };
+        let s = Arc::clone(&shared);
+        std::thread::Builder::new().name("relay".into()).spawn(move || {
+            relay::run(&dial, move |r, w| {
+                if s.enter() {
+                    connection(&s, r, w);
+                }
+            })
+        })?;
+    }
+    let Some(listener) = listener else {
+        // the relay thread does the work; the process ends with the shell
+        loop {
+            std::thread::park();
+        }
+    };
     for conn in listener.incoming() {
         let Ok(stream) = conn else { continue };
-        if shared.unauthenticated.fetch_add(1, Ordering::AcqRel) >= MAX_UNAUTHENTICATED {
-            shared.unauthenticated.fetch_sub(1, Ordering::AcqRel);
-            shared.log("a connection was closed: too many are in their handshake");
+        if !shared.enter() {
             continue;
         }
         let s = Arc::clone(&shared);
-        let spawned = std::thread::Builder::new().name("device".into()).spawn(move || connection(&s, stream));
+        let spawned = std::thread::Builder::new().name("device".into()).spawn(move || {
+            let at = ws::Accept { deadline: Instant::now() + HANDSHAKE_WITHIN, write_within: WRITE_WITHIN, origins: &s.a.origins };
+            match ws::accept(stream, &at) {
+                Ok((r, w)) => connection(&s, r, w),
+                Err(e) => {
+                    s.unauthenticated.fetch_sub(1, Ordering::AcqRel);
+                    s.log(&format!("a handshake failed: {e}"));
+                }
+            }
+        });
         if spawned.is_err() {
             shared.unauthenticated.fetch_sub(1, Ordering::AcqRel);
         }
@@ -116,9 +175,22 @@ fn run(a: Args) -> io::Result<()> {
     Ok(())
 }
 
+fn listen(dir: &Path, at: &str) -> io::Result<TcpListener> {
+    let listener = TcpListener::bind(at)?;
+    let at = listener.local_addr()?;
+    // devices reach the studio through the relay; a listener is for the
+    // machine itself
+    if !at.ip().is_loopback() {
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("{at} is not a loopback address")));
+    }
+    std::fs::write(dir.join("listen"), format!("{at}\n"))?;
+    eprintln!("marspot-remote: listening on {at}");
+    Ok(listener)
+}
+
 struct Shared {
     a: Args,
-    seed: [u8; 32],
+    admission: Admission,
     unauthenticated: AtomicUsize,
     devices: AtomicUsize,
     next: AtomicU64,
@@ -136,48 +208,41 @@ impl Shared {
             eprintln!("marspot-remote: {what}");
         }
     }
+
+    /// Take a place among the connections in their handshake: an
+    /// unauthenticated peer holds no device slot, and only a few of these.
+    fn enter(&self) -> bool {
+        if self.unauthenticated.fetch_add(1, Ordering::AcqRel) >= MAX_UNAUTHENTICATED {
+            self.unauthenticated.fetch_sub(1, Ordering::AcqRel);
+            self.log("a connection was closed: too many are in their handshake");
+            return false;
+        }
+        true
+    }
 }
 
-fn connection(s: &Shared, stream: TcpStream) {
-    let shaken = handshake(s, stream);
+/// Handshake on a carrier (a direct WebSocket or a relayed call), then
+/// serve the device until it leaves.
+fn connection(s: &Shared, mut r: impl Source + 'static, mut w: impl Sink + 'static) {
+    let got = s.admission.admit(&mut r, &mut w);
     s.unauthenticated.fetch_sub(1, Ordering::AcqRel);
-    let (inp, mut out, device_id, name) = match shaken {
-        Ok(d) => d,
+    let adm = match got {
+        Ok(a) => a,
         Err(e) => return s.log(&format!("a handshake failed: {e}")),
     };
+    let (inp, mut out) = match link::split(r, w, adm.session) {
+        Ok(h) => h,
+        Err(e) => return s.log(&format!("a session would not start: {e}")),
+    };
+    let name = adm.name;
     if s.devices.fetch_add(1, Ordering::AcqRel) >= MAX_DEVICES {
         s.devices.fetch_sub(1, Ordering::AcqRel);
         out.close();
         return s.log(&format!("device {name:?} was closed on: {MAX_DEVICES} are connected"));
     }
-    eprintln!("marspot-remote: device {name:?} ({}) connected", keys::hex(&device_id));
+    eprintln!("marspot-remote: device {name:?} ({}) connected ({})", keys::hex(&adm.device_id), adm.how);
     let epoch = s.next.fetch_add(1, Ordering::Relaxed);
     serve::run(&serve::Device { control: s.a.control.clone(), epoch, name: name.clone(), heartbeat: HEARTBEAT, answer_within: ANSWER_WITHIN }, inp, out);
     s.devices.fetch_sub(1, Ordering::AcqRel);
     eprintln!("marspot-remote: device {name:?} left");
-}
-
-/// Upgrade, handshake and check the device, all by one deadline.
-fn handshake(s: &Shared, stream: TcpStream) -> io::Result<(link::In, link::Out, Vec<u8>, String)> {
-    let at = ws::Accept { deadline: Instant::now() + HANDSHAKE_WITHIN, write_within: WRITE_WITHIN, origins: &s.a.origins };
-    let (mut r, mut w) = ws::accept(stream, &at)?;
-    let identity = Ed25519KeyPair::from_seed(&s.seed).map_err(|e| io::Error::other(format!("{e:?}")))?;
-    let cfg = ResponderConfig { identity, versions: E2E_VERSIONS, pairing: None, relying_party: None };
-    let table = keys::Table::read(&s.a.dir);
-    // the peer learns nothing of why: a closed connection for every failure
-    let done = match link::respond(&mut r, &mut w, &cfg, &table) {
-        Ok(d) => d,
-        Err(e) => {
-            w.close();
-            return Err(e);
-        }
-    };
-    let Verified::Device { device_id, .. } = &done.verified else {
-        w.close();
-        return Err(io::Error::other("only recorded devices connect"));
-    };
-    let (device_id, name) = (device_id.clone(), table.name(device_id).unwrap_or("").to_string());
-    r.set_deadline(None);
-    let (inp, out) = link::split(r, w, done.session)?;
-    Ok((inp, out, device_id, name))
 }

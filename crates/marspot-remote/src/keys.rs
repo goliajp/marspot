@@ -10,7 +10,10 @@
 //! ```
 //!
 //! The table is read again at every handshake, so a line removed takes
-//! effect at the device's next connection.
+//! effect at the device's next connection, its launches (`launches`)
+//! included: a launch counts only while its device id is in the table
+//! with the key the launch was made under.  A pairing appends a line
+//! (`enroll`) and drops any launches left under that id.
 
 use std::fs;
 use std::io::{self, Write};
@@ -74,13 +77,25 @@ fn narrow(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The devices of `devices.tsv`; lines that do not parse are left out.
-pub struct Table(Vec<(Vec<u8>, DeviceKey, String)>);
+/// The key the studio proves its relay route with, derived from the
+/// identity so it needs no file of its own; the relay cannot tell the
+/// identity from it.
+pub fn route_key(identity_seed: &[u8; 32]) -> io::Result<Ed25519KeyPair> {
+    let mut seed = [0u8; 32];
+    grpcx_crypto::Hkdf::<grpcx_crypto::Sha256>::extract(b"marspot relay route key", identity_seed)
+        .expand(b"route key", &mut seed)
+        .map_err(|e| io::Error::other(format!("{e:?}")))?;
+    Ed25519KeyPair::from_seed(&seed).map_err(|e| io::Error::other(format!("{e:?}")))
+}
+
+/// The devices of `devices.tsv` and their launches; lines that do not
+/// parse are left out.
+pub struct Table(Vec<(Vec<u8>, DeviceKey, String)>, Vec<crate::launches::Launch>);
 
 impl Table {
     pub fn read(dir: &Path) -> Table {
         let text = fs::read_to_string(dir.join("devices.tsv")).unwrap_or_default();
-        Table(text.lines().filter_map(device).take(MAX_DEVICES).collect())
+        Table(text.lines().filter_map(device).take(MAX_DEVICES).collect(), crate::launches::read(dir))
     }
 
     pub fn name(&self, id: &[u8]) -> Option<&str> {
@@ -105,12 +120,27 @@ impl Devices for Table {
         self.0.iter().find(|(d, _, _)| d == device_id).map(|(_, k, _)| k.clone())
     }
 
-    // a resume handshake needs launch records kept across connections,
-    // which come with reconnecting; until then every connection is a
-    // full handshake
-    fn launch(&self, _resume_id: &[u8; 16]) -> Option<LaunchRecord> {
-        None
+    fn launch(&self, resume_id: &[u8; 16]) -> Option<LaunchRecord> {
+        let l = self.1.iter().find(|l| l.resume_id == *resume_id)?;
+        self.device(&l.device_id).filter(|k| k.public_key == l.device_key).map(|_| l.record())
     }
+}
+
+/// Record a device that paired.  A device id already in the table is
+/// refused, never replaced, and so is a table that is full.
+pub fn enroll(dir: &Path, id: &[u8], key: &DeviceKey, name: &str) -> io::Result<()> {
+    let t = Table::read(dir);
+    if t.device(id).is_some() || t.0.len() >= MAX_DEVICES {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, "the device is recorded already, or the table is full"));
+    }
+    let form = match key.form {
+        ProofForm::Signature => "sig".to_string(),
+        ProofForm::WebAuthn { sign_count } => format!("webauthn:{sign_count}"),
+    };
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    crate::launches::forget_device(dir, id)?;
+    let mut f = fs::OpenOptions::new().create(true).append(true).mode(0o600).open(dir.join("devices.tsv"))?;
+    writeln!(f, "{}\t{}\t{form}\t{name}", hex(id), hex(&key.public_key))
 }
 
 #[cfg(test)]
@@ -130,6 +160,27 @@ mod tests {
         assert!(device(&format!("0a\t{key}\tpasskey")).is_none());
         assert_eq!(unhex("0aff"), Some(vec![10, 255]));
         assert_eq!(unhex("0"), None);
+    }
+
+    #[test]
+    fn a_launch_counts_only_while_its_device_is_in_the_table_with_the_same_key() {
+        use grpcx_crypto::e2e::{LaunchRecord, Secret32};
+        let d = std::env::temp_dir().join(format!("marspot-remote-launch-bind-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        private_dir(&d).unwrap();
+        let key = |b: u8| DeviceKey { public_key: [b; 65], form: ProofForm::Signature };
+        enroll(&d, &[7], &key(4), "phone").unwrap();
+        let rec = LaunchRecord { device_id: vec![7], resume_id: [3; 16], key: Secret32::from_bytes([5; 32]) };
+        crate::launches::keep(&d, &rec, &[4; 65], MAX_DEVICES).unwrap();
+        assert!(Table::read(&d).launch(&[3; 16]).is_some());
+        fs::write(d.join("devices.tsv"), "").unwrap();
+        assert!(Table::read(&d).launch(&[3; 16]).is_none(), "the device was removed: its launch is refused");
+        fs::write(d.join("devices.tsv"), format!("07\t{}\tsig\tother\n", hex(&[9; 65]))).unwrap();
+        assert!(Table::read(&d).launch(&[3; 16]).is_none(), "the same id under another key");
+        fs::write(d.join("devices.tsv"), "").unwrap();
+        enroll(&d, &[7], &key(4), "again").unwrap();
+        assert!(Table::read(&d).launch(&[3; 16]).is_none(), "a pairing starts the id with no launches");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
