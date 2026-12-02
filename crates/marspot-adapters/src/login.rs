@@ -157,8 +157,9 @@ pub fn login_screen(agent: &str, screen: &str) -> bool {
 
 /// Borders, cursors, bullets and spinner frames before a screen's words:
 /// box drawing and geometric shapes, dingbats (`✻ ✶ ✔ ❯`), braille.
+/// claude's reply bullet `⏺` is not one: a reply is never a login.
 fn is_mark(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '|' | '>' | '*' | '·' | 'ℹ' | '›' | '⏺') || matches!(c as u32, 0x2500..=0x25FF | 0x2700..=0x27BF | 0x2800..=0x28FF)
+    c.is_whitespace() || matches!(c, '|' | '>' | '*' | '·' | 'ℹ' | '›') || matches!(c as u32, 0x2500..=0x25FF | 0x2700..=0x27BF | 0x2800..=0x28FF)
 }
 
 /// A login read off a pane's screen alone: since when, and when its

@@ -1,7 +1,7 @@
 //! The login detector against screens recorded from the real CLIs, one
-//! fixture per recorded step, masked (`bin/_login_fixtures.py`).  Each
-//! frame carries the reading it must get: `.` no login, `L` a login
-//! under way, `D` a login just done.
+//! fixture per recorded step, masked (addresses, ids, codes, hosts, home
+//! and temporary paths).  Each frame carries the reading it must get:
+//! `.` no login, `L` a login under way, `D` a login just done.
 use super::*;
 
 struct Rec {
@@ -116,25 +116,11 @@ fn a_screen_login_ends_two_minutes_past_success_and_at_once_when_cancelled() {
     assert_eq!(ScreenFlow::next(flow, screen_state("claude", shell), at + 1), None);
 }
 
+
 /// What the scan below looks for, each kind once.
 fn leaks(text: &str) -> Vec<String> {
     let mut found = Vec::new();
-    let b = text.as_bytes();
-    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'-';
-    let mut i = 0;
-    while i < b.len() {
-        let mut j = i;
-        while j < b.len() && word(b[j]) {
-            j += 1;
-        }
-        if j - i >= 32 {
-            found.push(format!("long run {}", &text[i..j]));
-        }
-        if j - i == 36 && text[i..j].split('-').map(str::len).eq([8, 4, 4, 4, 12]) {
-            found.push(format!("uuid {}", &text[i..j]));
-        }
-        i = j.max(i + 1);
-    }
+    runs(text, &mut found);
     for (at, _) in text.match_indices('@') {
         let local = text[..at].bytes().rev().take_while(|c| c.is_ascii_alphanumeric() || b"._%+-".contains(c)).count();
         let domain: String = text[at + 1..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').collect();
@@ -153,10 +139,16 @@ fn leaks(text: &str) -> Vec<String> {
             }
         }
     }
+    codes(text, &mut found);
+    hosts(text, &mut found);
     for (at, m) in text.match_indices("/Users/") {
-        if !text[at + m.len()..].starts_with("user") {
-            found.push("home path".into());
+        let name: String = text[at + m.len()..].chars().take_while(|c| !matches!(c, '/' | ' ' | '\n' | '"' | '\'' | ')' | '`')).collect();
+        if name != "user" {
+            found.push(format!("users /Users/{name}"));
         }
+    }
+    if text.contains("/home/") {
+        found.push("linux-home path".into());
     }
     if text.contains("/var/folders/") {
         found.push("temporary path".into());
@@ -164,15 +156,102 @@ fn leaks(text: &str) -> Vec<String> {
     found
 }
 
+/// Runs of word characters: 32 or more long, or shaped as a UUID.
+fn runs(text: &str, found: &mut Vec<String>) {
+    let b = text.as_bytes();
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_' || c == b'-';
+    let mut i = 0;
+    while i < b.len() {
+        let mut j = i;
+        while j < b.len() && word(b[j]) {
+            j += 1;
+        }
+        if j - i >= 32 {
+            found.push(format!("long run {}", &text[i..j]));
+        }
+        if j - i == 36 && text[i..j].split('-').map(str::len).eq([8, 4, 4, 4, 12]) {
+            found.push(format!("uuid {}", &text[i..j]));
+        }
+        i = j.max(i + 1);
+    }
+}
+
+/// A short device or one-time code shown after a prompt for one, on
+/// the prompt's line or one of the two lines below it.
+fn codes(text: &str, found: &mut Vec<String>) {
+    const PROMPTS: [&str; 7] = ["one-time code", "enter code", "enter the code", "user code", "device code", "your code", "code:"];
+    let lines: Vec<&str> = text.lines().collect();
+    for (n, line) in lines.iter().enumerate() {
+        let low = line.to_ascii_lowercase();
+        let Some(end) = PROMPTS.iter().filter_map(|p| low.find(p).map(|at| at + p.len())).max() else { continue };
+        let after = line[end..].trim_start_matches([':', ' ']);
+        let below = lines[n + 1..].iter().take(2).copied();
+        for token in std::iter::once(after).chain(below).filter_map(|l| l.split_whitespace().next()) {
+            if code_shaped(token) {
+                found.push(format!("code {token}"));
+            }
+        }
+    }
+}
+
+/// Upper-case letters, digits and dashes, 4 to 20 long, with a digit
+/// or at least six letters: `WXYZ-1234`, `K7Q2MD`.
+fn code_shaped(t: &str) -> bool {
+    let ok = (4..=20).contains(&t.len()) && t.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '-');
+    ok && (t.chars().any(|c| c.is_ascii_digit()) || t.chars().filter(char::is_ascii_alphabetic).count() >= 6)
+}
+
+/// The public sign-in and API hosts the CLIs show; any other host name
+/// or address is the recording machine's or its network's.
+const PUBLIC_HOSTS: [&str; 10] =
+    ["example.com", "google.com", "googleapis.com", "openai.com", "chatgpt.com", "claude.ai", "anthropic.com", "kimi.ai", "geminicli.com", "github.com"];
+
+/// Dotted host names with a top-level domain, and dotted IPv4
+/// addresses, other than the public hosts and loopback.
+fn hosts(text: &str, found: &mut Vec<String>) {
+    const TLDS: [&str; 16] = ["com", "ai", "org", "net", "io", "jp", "dev", "app", "co", "me", "local", "lan", "internal", "home", "corp", "localdomain"];
+    let text = text.replace("%2F", "/").replace("%2f", "/").replace("%3A", ":").replace("%3a", ":");
+    let host_char = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
+    for token in text.split(|c: char| !host_char(c)).map(|t| t.trim_matches('.')).filter(|t| t.contains('.')) {
+        let labels: Vec<&str> = token.split('.').collect();
+        if labels.iter().any(|l| l.is_empty()) {
+            continue;
+        }
+        let ipv4 = labels.len() == 4 && labels.iter().all(|l| l.len() <= 3 && l.bytes().all(|b| b.is_ascii_digit()));
+        if ipv4 {
+            if !matches!(token, "127.0.0.1" | "0.0.0.0") {
+                found.push(format!("host {token}"));
+            }
+            continue;
+        }
+        let tld = labels[labels.len() - 1].to_ascii_lowercase();
+        let public = PUBLIC_HOSTS.iter().any(|p| token == *p || token.ends_with(&format!(".{p}")));
+        if TLDS.contains(&tld.as_str()) && !public {
+            found.push(format!("host {token}"));
+        }
+    }
+}
+
 #[test]
-fn no_fixture_carries_an_address_an_id_a_code_or_a_home_path() {
+fn no_fixture_carries_an_address_an_id_a_code_a_host_or_a_home_path() {
     let planted = "x a.b@corp.example.org 123e4567-e89b-12d3-a456-426614174000 \
         https://h/a?code=abc&state=s1 /Users/someone/x /private/var/folders/ab/cd/T/x \
-        abcdefghijklmnopqrstuvwxyzABCDEF0123";
+        abcdefghijklmnopqrstuvwxyzABCDEF0123 /home/someone/x\n\
+        Enter this one-time code (expires in 15 minutes)\n   WXYZ-1234\n\
+        http://build-box.lan:8080/ http%3A%2F%2F10.0.4.7%3A9000";
     let kinds: Vec<String> = leaks(planted).iter().map(|l| l.split(' ').next().unwrap().to_string()).collect();
-    for kind in ["email", "uuid", "param", "home", "temporary", "long"] {
+    for kind in ["email", "uuid", "param", "users", "linux-home", "temporary", "long", "code", "host"] {
         assert!(kinds.iter().any(|k| k == kind), "the scan finds a planted {kind}: {kinds:?}");
     }
+    let hosts: Vec<String> = leaks(planted).into_iter().filter(|l| l.starts_with("host ")).collect();
+    for h in ["corp.example.org", "build-box.lan", "10.0.4.7"] {
+        assert!(hosts.iter().any(|l| l == &format!("host {h}")), "{h}: {hosts:?}");
+    }
+    assert_eq!(leaks("enter code: K7Q2MD"), ["code K7Q2MD"]);
+    assert_eq!(leaks("/Users/username/x"), ["users /Users/username"], "only the placeholder itself");
+    let clean = "/Users/user/x https://auth.openai.com/codex/device http://127.0.0.1:1455 user@example.com \
+        Sign in with Device Code\n  Sign in from another device with a one-time code\n\n  3. Sign in another way";
+    assert_eq!(leaks(clean), Vec::<String>::new());
     let mut masked = 0;
     for r in &RECS {
         assert!(r.text.len() > 1_000, "{}: a fixture is there to scan", r.name);

@@ -1,12 +1,12 @@
 //! codex's and gemini's login screens as recorded from the real CLIs,
 //! shown in a pane the table would move: the idle screen lets it go,
-//! each login screen holds it (P4a) for as long as it shows, and two
-//! minutes after the last one showed (cancelled or not) the pane is
-//! judged as any other.
+//! each login screen holds it (P4a) for as long as it shows, however
+//! long, and a login left without success (cancelled, or the agent gone
+//! from the pane) is over at once.
 
 use std::cell::Cell;
 
-use marspot_adapters::login::AFTER_LOGIN_S;
+use marspot_adapters::login::LONGEST_LOGIN_S;
 use marspot_agent::switch::rules::{Col, Row};
 
 use super::tests::Host;
@@ -56,13 +56,18 @@ fn codexs_idle_screen_lets_the_pane_go_and_its_sign_in_chooser_holds_it_while_it
     let host = Host::default();
     assert!(walk(&mut g, &host, 22, Row::B1, &frames[3..26]).iter().all(|m| !m));
     assert_eq!(host.said("svc.switch.person").len(), 1, "one login: {:?}", host.said("svc.switch.person"));
-    g.logins.age(22, AFTER_LOGIN_S + 1);
-    assert!(!moves(&mut g, &host, 22, Row::B1, frames[25]), "still showing past two minutes from its start");
+    g.logins.age(22, 4 * LONGEST_LOGIN_S);
+    assert!(!moves(&mut g, &host, 22, Row::B1, frames[25]), "still showing long past any limit");
 
-    assert!(!moves(&mut g, &host, 22, Row::B1, frames[26]), "back at the shell: two minutes yet");
-    g.logins.age(22, AFTER_LOGIN_S);
-    assert!(moves(&mut g, &host, 22, Row::B1, frames[26]));
+    assert!(moves(&mut g, &host, 22, Row::B1, frames[26]), "back at the shell: cancelled, over at once");
     assert!(host.said("svc.switch.person").iter().any(|l| l.contains("col=P4a on=0")));
+
+    let host = Host::default();
+    let mut g = guard("codex");
+    assert!(!moves(&mut g, &host, 23, Row::B1, frames[10]));
+    g.settle_logins(&host, &[]);
+    assert_eq!(g.person(23, false, None).logging_in, None, "codex gone from the pane, its screen still up");
+    assert!(host.said("svc.switch.person").iter().any(|l| l.contains("sid=23 col=P4a on=0")));
 }
 
 /// gemini's live wait and its chooser hold the pane; quitting leaves
@@ -75,8 +80,7 @@ fn geminis_wait_and_chooser_hold_the_pane_and_its_history_line_does_not() {
     assert_eq!(walk(&mut g, &host, 31, Row::C1, &frames[..4]), [true; 4], "the shell and the trust dialog");
     assert!(walk(&mut g, &host, 31, Row::C1, &frames[4..21]).iter().all(|m| !m));
     assert_eq!(g.person(31, false, None).col(), Col::P4a);
-    g.logins.age(31, AFTER_LOGIN_S);
-    assert!(moves(&mut g, &host, 31, Row::C1, frames[21]), "quit: only the history line is left");
+    assert!(moves(&mut g, &host, 31, Row::C1, frames[21]), "quit: only the history line is left, over at once");
 
     let mut g = guard("gemini");
     assert!(moves(&mut g, &host, 32, Row::C1, frames[22]), "the shell after it, history and all");

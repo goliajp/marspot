@@ -24,6 +24,7 @@
 ╰──────────────────────────────────────────────╯
 ⏺ It is the first screen of /login, and
   "Paste code here if prompted" comes after it.
+⏺ Select login method: is the line it starts with.
 === prompt
 ╭──────────────────────────────────────────────╮
 │ >                                            │
