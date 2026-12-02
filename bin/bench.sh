@@ -21,7 +21,7 @@
 #       bench/baseline.json from this run (never a size budget).  On
 #       a machine other than the floors' it re-locks every limit and
 #       needs --full.
-#   bin/bench.sh --size-tables   link the four binaries with a map
+#   bin/bench.sh --size-tables   link the budgeted binaries with a map
 #       and write raw module tables to bench/results/size-tables/
 #       instead of measuring (bin/_size_budget.py says what for).
 #

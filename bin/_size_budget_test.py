@@ -264,6 +264,16 @@ def _raise_checks(root, work, failures):
         _refused(root, "previous_budget none, but 0.18", "a second first budget", failures)
 
 
+def _history_checks(work, failures):
+    # a history written before a binary got its budget keeps its readings under their own columns
+    path = os.path.join(work, "old-history.tsv")
+    old = [c for c in sb.HISTORY_COLUMNS if c != sb.BINARIES[-1]]
+    open(path, "w").write("\t".join(old) + "\n" + "\t".join(str(i) for i in range(len(old))) + "\n")
+    got = dict(zip(sb.HISTORY_COLUMNS, sb._history_lines(path)[0].split("\t")))
+    want = dict(zip(old, (str(i) for i in range(len(old)))), **{sb.BINARIES[-1]: ""})
+    _expect(got == want, f"old history re-laid as {got}", failures)
+
+
 def _rule_checks(root, work, failures):
     _expect(sb.check(root) == [], f"fresh budgets refused: {sb.check(root)}", failures)
     _table_checks(root, failures)
@@ -283,7 +293,7 @@ def _gate_checks(root, work, failures):
     hist = os.path.join(work, "history", sb.HISTORY_FILE)
     lines = open(hist).read().splitlines() if os.path.exists(hist) else []
     _expect(len(lines) == 2 and lines[0].split("\t") == list(sb.HISTORY_COLUMNS)
-            and lines[1].split("\t")[2:6] == [str(0x20000)] * 4,
+            and lines[1].split("\t")[2:2 + len(sb.BINARIES)] == [str(0x20000)] * len(sb.BINARIES),
             f"size history: {lines}", failures)
     rc, out = _gate(root, work, _all(0x20000), update="1")
     _expect(rc == 0 and "wrote" in out and _digest(root) == before,
@@ -311,6 +321,7 @@ def run():
         root = _make_root(work, _map_checks(work, failures))
         _rule_checks(root, work, failures)
         _gate_checks(root, work, failures)
+        _history_checks(work, failures)
     finally:
         shutil.rmtree(work, ignore_errors=True)
     for f in failures:

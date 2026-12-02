@@ -3,7 +3,7 @@
 #
 #   build    the shipped `cargo build --release` of bin/bench.sh, then
 #            the same build in its own target dir with bin/_size_link.sh
-#            as the linker, so each of the four budgeted binaries is
+#            as the linker, so each budgeted binary is
 #            linked with a map (the shipped build is not relinked)
 #   tables   sum each map by crate and module into
 #            bench/results/size-tables/<binary>.tsv (bin/_size_budget.py

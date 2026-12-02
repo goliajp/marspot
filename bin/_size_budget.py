@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Binary size budgets: one absolute budget per binary per product minor version.
 
-  _size_budget.py binaries                 the binaries that carry a budget, then
-                                           the ones only measured (REPORTED)
+  _size_budget.py binaries                 the binaries that carry a budget
   _size_budget.py check [root]             is every budget backed by its table
   _size_budget.py raw <map> <bin-file> <name> <out.tsv> [root]
                                            module table from a link map, no budget yet
@@ -33,7 +32,7 @@ entry replaced: a budget above it is accepted only when `measured`
 is above it too (a raise must be needed by the build), and `none`
 only when no lower minor has a budget for B.  So raising a budget is
 one commit with the new number and the table of the build that
-needed it: `bin/bench-remote.sh --size-tables` links the four
+needed it: `bin/bench-remote.sh --size-tables` links the budgeted
 binaries with a map on the bench host and brings back raw tables in
 bench/remote-runs/<ts>/size-tables/; `set` turns one into the
 committed table, with the change per module against the table it
@@ -53,10 +52,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _size_map  # noqa: E402
 
-BINARIES = ("marspot-shell", "marspot-core", "marspot-session", "marspot-peer")
-# measured and printed by the bench, with a link map table, but carrying
-# no budget yet: no size row, nothing gates on them
-REPORTED = ("marspot-mail",)
+BINARIES = ("marspot-shell", "marspot-core", "marspot-session", "marspot-peer", "marspot-mail")
 BUDGET_FILE = os.path.join("bench", "size-budget.json")
 TABLE_DIR = os.path.join("bench", "size-tables")
 HISTORY_FILE = "size-history.tsv"
@@ -304,13 +300,13 @@ def shell_prod_lines(root):
 
 
 def append_history(record, hist_dir):
-    """One line per run with any size reading: ts, commit, the four sizes, L1 production lines."""
+    """One line per run with any size reading: ts, commit, the sizes, L1 production lines."""
     sizes = {r["metric"][5:]: r.get("value") for r in record.get("rows", [])
              if r["metric"].startswith("size ")}
     if not sizes:
         return
     path = os.path.join(hist_dir, HISTORY_FILE)
-    lines = open(path).read().splitlines()[1:] if os.path.exists(path) else []
+    lines = _history_lines(path)
     vals = [record.get("ts"), record.get("commit")] + [sizes.get(b) for b in BINARIES]
     vals.append(record.get("shell_prod_lines"))
     lines.append("\t".join("" if v is None else str(v) for v in vals))
@@ -319,10 +315,22 @@ def append_history(record, hist_dir):
         f.write("\t".join(HISTORY_COLUMNS) + "\n" + "\n".join(lines[-HISTORY_KEEP:]) + "\n")
 
 
+def _history_lines(path):
+    """The kept lines, re-laid under HISTORY_COLUMNS when the file has other columns."""
+    if not os.path.exists(path):
+        return []
+    head, *lines = open(path).read().splitlines()
+    cols = head.split("\t")
+    if cols == list(HISTORY_COLUMNS):
+        return lines
+    return ["\t".join(dict(zip(cols, line.split("\t"))).get(c, "") for c in HISTORY_COLUMNS)
+            for line in lines]
+
+
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else ""
     if cmd == "binaries":
-        print(" ".join(BINARIES + REPORTED))
+        print(" ".join(BINARIES))
     elif cmd == "check":
         problems = check(argv[2] if len(argv) > 2 else ROOT)
         for p in problems:
