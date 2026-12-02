@@ -39,7 +39,7 @@ pub(super) fn stop_all(s: &Arc<Shared>, caller: u64, named: Vec<(u64, String)>) 
     let mut waiting: Vec<(u64, String)> = Vec::new();
     for (sid, name) in named {
         let (s2, tx2) = (Arc::clone(s), tx.clone());
-        let spawned = std::thread::Builder::new().name("helpers-stop".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("helpers-stop".into()).spawn(move || {
             let out = stop_one(&s2, sid, || with_port(Some(caller), |p| p.close(sid)).unwrap_or_else(|| Err(Reject::new(ErrorCode::Internal, "the control socket is not running"))));
             let _ = tx2.send((sid, out));
         });

@@ -1,6 +1,7 @@
 //! `boundary`, `compacted` and `reading` rows, each written once per
 //! change, and every rest that lasts `BOUNDARY_GAP` with its row.
 
+use marspot_term::id_hash::IdMap;
 use std::fs;
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -44,7 +45,7 @@ fn allocation_boundary_one_row_per_turn_end_at_most_one_per_gap_and_none_lost() 
     let t = d.join("s.jsonl");
     fs::write(&t, "").unwrap();
     let mut a = Allocation::new(d.join("alloc_events"));
-    let holds: HashMap<u64, Hold> = [(481, Hold { child: Some(true), timer: Some(false), focus: true, claude_pid: 7, ..Hold::default() })].into();
+    let holds: IdMap<u64, Hold> = [(481, Hold { child: Some(true), timer: Some(false), focus: true, claude_pid: 7, ..Hold::default() })].into_iter().collect();
     let step = |a: &mut Allocation, at: i64, resting: bool| {
         a.record_more(&snap(at, vec![pane(481, resting, &t)], Vec::new()), &holds);
     };
@@ -80,7 +81,7 @@ fn allocation_boundary_names_live_tasks_and_a_person_writing_and_a_compaction_is
     writeln!(f, r#"{{"type":"user","timestamp":"{}","message":{{"content":"keep going"}}}}"#, at(-100)).unwrap();
     writeln!(f, r#"{{"type":"user","timestamp":"{}","message":{{"content":[{{"type":"tool_result","content":"ok"}}]}},"toolUseResult":{{"isAsync":true,"agentId":"a1"}}}}"#, at(-90)).unwrap();
     let mut a = Allocation::new(d.join("alloc_events"));
-    let holds: HashMap<u64, Hold> = [(441, Hold { child: Some(false), timer: Some(false), claude_pid: 9, ..Hold::default() })].into();
+    let holds: IdMap<u64, Hold> = [(441, Hold { child: Some(false), timer: Some(false), claude_pid: 9, ..Hold::default() })].into_iter().collect();
     a.record_more(&snap(NOW, vec![pane(441, true, &t)], Vec::new()), &holds);
     let got = rows(&a, "boundary");
     assert_eq!(got[0].1, "holds=tasks,user tasks=1 oldest_s=90 helpers=0 child=0 timer=0 user=1 focus=0 tokens=-");
@@ -96,7 +97,7 @@ fn allocation_reading_written_when_it_changes_not_when_only_polled_again_and_kno
     let d = root("reading");
     let events = d.join("alloc_events");
     let mut a = Allocation::new(events.clone());
-    let none = HashMap::new();
+    let none = IdMap::default();
     a.record_more(&snap(NOW, Vec::new(), vec![account(3, 0.94, NOW), account(5, 0.09, NOW)]), &none);
     a.record_more(&snap(NOW + 300, Vec::new(), vec![account(3, 0.94, NOW + 300), account(5, 0.09, NOW + 300)]), &none);
     a.record_more(&snap(NOW + 600, Vec::new(), vec![account(3, 0.95, NOW + 600), account(5, 0.09, NOW + 600)]), &none);
@@ -124,7 +125,7 @@ fn allocation_boundary_unread_process_tree_is_unknown_and_holds() {
     let mut f = fs::File::create(&t).unwrap();
     writeln!(f, r#"{{"type":"user","timestamp":"{}","message":{{"content":[{{"type":"tool_result","content":"ok"}}]}},"toolUseResult":{{"backgroundTaskId":"b1"}}}}"#, stamp(-90)).unwrap();
     let mut a = Allocation::new(d.join("alloc_events"));
-    let holds: HashMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into();
+    let holds: IdMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into_iter().collect();
     a.record_more(&snap(NOW, vec![pane(441, true, &t)], Vec::new()), &holds);
     let got = rows(&a, "boundary");
     assert_eq!(got[0].1, "holds=tasks,child,timer tasks=1 oldest_s=90 helpers=0 child=- timer=- user=0 focus=0 tokens=-");
@@ -141,7 +142,7 @@ fn allocation_turns_kept_through_a_scan_without_the_usage_feed() {
     let mut f = fs::File::create(&t).unwrap();
     writeln!(f, r#"{{"type":"user","timestamp":"{}","message":{{"content":"go"}}}}"#, stamp(-100)).unwrap();
     let mut a = Allocation::new(d.join("alloc_events"));
-    let holds: HashMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into();
+    let holds: IdMap<u64, Hold> = [(441, Hold { claude_pid: 9, ..Hold::default() })].into_iter().collect();
     a.record_more(&snap(NOW, vec![pane(441, false, &t)], Vec::new()), &holds);
     writeln!(f, r#"{{"type":"system","subtype":"compact_boundary","timestamp":"{}","compactMetadata":{{"trigger":"auto","preTokens":300000}}}}"#, stamp(5)).unwrap();
     writeln!(f, r#"{{"type":"assistant","timestamp":"{}","message":{{"usage":{{"input_tokens":10,"output_tokens":5}}}}}}"#, stamp(8)).unwrap();
@@ -160,7 +161,7 @@ fn allocation_hours_failure_logged_once_until_it_works() {
     let blocker = d.join("alloc_hours");
     fs::write(&blocker, "").unwrap();
     let mut a = Allocation::new(d.join("alloc_events"));
-    let none = HashMap::new();
+    let none = IdMap::default();
     let fails = |a: &mut Allocation, at: i64| a.record_more(&snap(at, Vec::new(), Vec::new()), &none).iter().filter(|(t, _)| *t == "alloc.hours_failed").count();
     assert_eq!(fails(&mut a, NOW + 60), 1);
     assert_eq!(fails(&mut a, NOW + 120), 0, "still failing, already said");

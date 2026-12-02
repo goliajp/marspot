@@ -15,7 +15,7 @@
 //! card would come down by itself, `GRACE` after its end, should the
 //! shell never say.  Its text is made again only when its second turns.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::time::Duration;
 
 use marspot::input::{KeyState, LogicalKey};
@@ -47,7 +47,7 @@ impl Count {
 
 /// One entry per pane at most; a pane's entry goes with the pane.
 #[derive(Default)]
-pub(crate) struct Countdowns(HashMap<u64, Count>);
+pub(crate) struct Countdowns(IdMap<u64, Count>);
 
 impl Countdowns {
     pub(crate) fn start(&mut self, sid: u64, c: PaneCountdown) {

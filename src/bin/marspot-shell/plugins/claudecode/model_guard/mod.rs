@@ -155,7 +155,7 @@ static WATCH: Mutex<Option<watch::Watch>> = Mutex::new(None);
 /// Start watching, off the calling thread: finding the files reads the
 /// home directory.
 pub(crate) fn start() {
-    let spawned = std::thread::Builder::new().name("cc-model-watch-start".into()).spawn(|| {
+    let spawned = marspot_term::threads::Builder::new().name("cc-model-watch-start".into()).spawn(|| {
         let files = watch::files();
         let w = watch::Watch::start(files);
         *WATCH.lock().unwrap_or_else(|p| p.into_inner()) = w;

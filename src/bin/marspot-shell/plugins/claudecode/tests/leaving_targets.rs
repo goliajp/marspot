@@ -2,6 +2,7 @@
 //! that would be left again, and not all onto one that cannot hold
 //! them all.
 
+use marspot_term::id_hash::IdMap;
 use super::leaving::{account, measured, moved, panes_on, rebalance_mode, write_feed, RENEWS};
 use super::*;
 
@@ -53,7 +54,7 @@ fn rebalance_an_idle_pane_is_not_moved_onto_an_account_running_short() {
             result.new_meta.insert(*s, m.clone());
         }
         (result.usage, result.choices) = quota_inputs(&result.new_meta);
-        let snap = super::super::allocation_inputs::snapshot(&result, &HashMap::new(), &HashMap::new(), now);
+        let snap = super::super::allocation_inputs::snapshot(&result, &HashMap::new(), &IdMap::default(), now);
         let mut view = super::super::allocation_view::View::of_defaults(&snap);
         let rooms = rooms::rooms_for(&[2, 3], &result.usage.as_ref().unwrap().accounts, |p| Some(mail(tag, p)), now);
         let (_, inputs) = view.by_hand(&rooms, 301, 2, crate::plugins::allocation::Class::Plain, None).unwrap();

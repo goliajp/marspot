@@ -92,7 +92,7 @@ pub(crate) fn off_main(f: impl FnOnce() + Send + 'static) {
 
 /// Whether the thread started.
 pub(crate) fn spawn(f: impl FnOnce() + Send + 'static) -> bool {
-    match std::thread::Builder::new().name("l1-launch-flags".into()).spawn(f) {
+    match marspot_term::threads::Builder::new().name("l1-launch-flags".into()).spawn(f) {
         Ok(_) => true,
         Err(e) => {
             marspot::lx_warn!("launch_flags.no_thread", &e.to_string());

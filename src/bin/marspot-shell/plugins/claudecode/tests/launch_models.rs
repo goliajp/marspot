@@ -1,5 +1,6 @@
 //! The model every claude marspot starts is named with, and where it is read from.
 
+use marspot_term::id_hash::IdMap;
 use super::dormant::dormant_choice;
 use super::launch_model::{self, Source};
 use super::*;
@@ -136,7 +137,7 @@ fn a_pane_without_a_hook_record_switches_on_its_transcript_model() {
     let uuid = "u-nohook";
     let mut meta = pane_on_p1(home.path(), uuid);
     let sid = 5;
-    let choices = |meta: &BindMeta| quota_inputs(&HashMap::from([(sid, meta.clone())])).1;
+    let choices = |meta: &BindMeta| quota_inputs(&IdMap::from_iter([(sid, meta.clone())])).1;
     assert_eq!(choices(&meta)[&sid], CliChoice::default(), "nothing recorded, no transcript");
 
     let t = home.join(".claude-profile-1/projects/-w").join(format!("{uuid}.jsonl"));

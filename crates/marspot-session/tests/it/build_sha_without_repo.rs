@@ -22,9 +22,10 @@ use crate::support::{COLS, ROWS, Session};
 const PASSED: &str = "0123456789abcdef0123456789abcdef01234567-dirty";
 const NAMED: &str = "01234567-dirty";
 
-const CRATES: [&str; 5] = [
+const CRATES: [&str; 6] = [
     "marspot-term",
     "marspot-sys",
+    "marspot-chan",
     "marspot-linkify",
     "marspot-sort",
     "marspot-session",

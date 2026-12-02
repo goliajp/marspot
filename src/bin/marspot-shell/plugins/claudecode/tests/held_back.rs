@@ -1,6 +1,7 @@
 //! A refused plain pane is not held back for the Fable panes, nor is a
 //! helper, which goes where the allocation's rule for helpers says.
 
+use marspot_term::id_hash::IdMap;
 use super::leaving::{rebalance_mode, write_feed};
 use super::*;
 use super::super::allocation_inputs::snapshot;
@@ -48,7 +49,7 @@ fn view(plugin: &ClaudecodePlugin, r: &mut ScanResult) -> View {
         r.new_meta.insert(*s, m.clone());
     }
     (r.usage, r.choices) = quota_inputs(&r.new_meta);
-    View::of_defaults(&snapshot(r, &HashMap::new(), &HashMap::new(), rooms::unix_now()))
+    View::of_defaults(&snapshot(r, &HashMap::new(), &IdMap::default(), rooms::unix_now()))
 }
 
 /// A sweep, then the looks the same tick publishes.

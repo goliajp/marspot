@@ -65,7 +65,7 @@ fn close_waits_for_the_exit_of_an_l3_that_removes_nothing() {
     let _sandbox = sandbox_state_dir();
     let (mut child, id) = l3();
     register(id.pid);
-    let cleaning = std::thread::spawn(move || clean_up(SID, id, Duration::from_secs(20)));
+    let cleaning = marspot_term::threads::spawn(move || clean_up(SID, id, Duration::from_secs(20)));
     std::thread::sleep(Duration::from_millis(300));
     assert!(session_dir(SID).exists(), "not while its L3 may write");
     child.kill().unwrap();

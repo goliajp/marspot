@@ -199,7 +199,7 @@ fn kimi_dryrun_writes_one_would_move_per_change_and_each_replays_the_same() {
     let usage = marspot::cc_usage::parse(&text).unwrap();
     let r = rooms(&[1, 2, 3, 4], Some(&usage), &Seen::default(), NOW);
     let panes = vec![PaneIn { sid: 7, profile: 1, idle: true, helper: false, out: true }];
-    live.observe(&Snap { now: NOW, feed_at: Some(usage.generated_at), rooms: &r, extras: &Extras::new(), panes });
+    live.observe(&Snap { now: NOW, feed_at: Some(usage.generated_at), rooms: &r, extras: &Extras::default(), panes });
     assert!(would_lines(&tmp.path().join("live")).is_empty());
 }
 

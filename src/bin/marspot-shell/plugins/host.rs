@@ -11,7 +11,7 @@
 //! plugins reading them get a snapshot, not live state.  This avoids
 //! cross-process query latency on every plugin call.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use marspot_chan::Sender;
 use std::sync::{Arc, Mutex};
@@ -114,7 +114,7 @@ pub struct ShellPluginHost {
     /// last sweep, which runs only when a pane's state can have moved:
     /// how long a state has held is read when it is asked for.  Keyed by
     /// session id, which is what plugins hold; pane indices shift.
-    pane_status: Arc<Mutex<HashMap<u64, (PaneStatus, Instant, bool)>>>,
+    pane_status: Arc<Mutex<IdMap<u64, (PaneStatus, Instant, bool)>>>,
     /// Current plugin being invoked — used for the log namespace and
     /// permission lookup.  Set/cleared by the registry around each
     /// hook.  Set by `dispatch::with`, which is the only thing that can.
@@ -193,7 +193,7 @@ struct ActivePlugin {
 impl ShellPluginHost {
     pub fn new() -> Self {
         Self {
-            pane_status: Arc::new(Mutex::new(HashMap::new())),
+            pane_status: Arc::new(Mutex::new(IdMap::default())),
             active_plugin: Arc::new(Mutex::new(None)),
             pane_badge_tx: Mutex::new(None),
             pane_wheel_keys_tx: Mutex::new(None),
@@ -297,7 +297,7 @@ impl ShellPluginHost {
     /// its own copy of badges and titles against the same map in the
     /// same sweep, which is what keeps the two from disagreeing: a
     /// repeat this memo swallows is always one the shell still holds.
-    pub fn publish_pane_status(&self, map: HashMap<u64, (PaneStatus, Duration, bool)>) {
+    pub fn publish_pane_status(&self, map: IdMap<u64, (PaneStatus, Duration, bool)>) {
         self.declared
             .lock()
             .unwrap()
@@ -657,7 +657,7 @@ mod knock_tests {
         let (tx, rx) = marspot_chan::channel();
         host.attach_pane_badge_tx(tx);
         as_plugin(&host, || { let _ = host.set_pane_badge(7, "x"); });
-        host.publish_pane_status(HashMap::new());
+        host.publish_pane_status(IdMap::default());
         as_plugin(&host, || { let _ = host.set_pane_badge(7, "x"); });
         assert_eq!(rx.try_iter().count(), 2);
     }

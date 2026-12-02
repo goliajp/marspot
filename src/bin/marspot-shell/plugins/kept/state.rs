@@ -11,7 +11,7 @@
 //! The marks: kept panes whose agent does not run and that the keeper
 //! leaves alone, drawn in the sidebar (`PaneKept`).
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -22,7 +22,7 @@ use crate::pane_decls::PaneDecls;
 #[derive(Default)]
 pub(crate) struct Touched {
     path: Option<PathBuf>,
-    shells: HashMap<u64, ProcId>,
+    shells: IdMap<u64, ProcId>,
 }
 
 impl Touched {
@@ -30,7 +30,7 @@ impl Touched {
     pub(crate) fn load(dir: PathBuf) -> Self {
         let path = dir.join("touched.tsv");
         let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let mut shells = HashMap::new();
+        let mut shells = IdMap::default();
         for line in text.lines() {
             let f: Vec<&str> = line.split('\t').collect();
             let [sid, pid, start] = f[..] else { continue };

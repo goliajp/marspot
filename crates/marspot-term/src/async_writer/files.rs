@@ -202,7 +202,7 @@ pub fn behind(job: Job) {
             let job = std::sync::Arc::new(std::sync::Mutex::new(Some(job)));
             let theirs = std::sync::Arc::clone(&job);
             let take = |j: &std::sync::Mutex<Option<Job>>| j.lock().unwrap_or_else(|p| p.into_inner()).take();
-            let spawned = std::thread::Builder::new().name("marspot-behind".into()).spawn(move || {
+            let spawned = crate::threads::Builder::new().name("marspot-behind".into()).spawn(move || {
                 if let Some(job) = take(&theirs) {
                     job();
                 }

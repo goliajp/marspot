@@ -14,6 +14,7 @@
 //! security boundary: a caller that sends another pane's Codex thread
 //! id is taken for that pane.
 
+use marspot_term::id_hash::IdSet;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
@@ -78,7 +79,7 @@ pub(crate) struct Guard {
     /// The agent's foreground group and name.
     pub agent_group: Option<(i32, String)>,
     /// The calling process and its ancestors up to launchd.
-    pub ancestors: HashSet<ProcId>,
+    pub ancestors: IdSet<ProcId>,
 }
 
 impl Guard {
@@ -86,7 +87,7 @@ impl Guard {
     /// `peer`.
     pub fn of(obs: &Observation, sid: u64, peer: Option<i32>) -> Guard {
         let s = obs.session(sid);
-        let mut ancestors = HashSet::new();
+        let mut ancestors = IdSet::default();
         let mut at = peer.unwrap_or(0);
         // a process table is a tree; the bound is for one that changes under the walk
         while at > 1 && ancestors.len() < 64 {

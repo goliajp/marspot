@@ -259,7 +259,7 @@ impl LoopWatch {
         // Poll fast enough that a "the pane is frozen" report and the
         // log line land in the same breath.
         let tick = (threshold / 4).max(Duration::from_millis(25));
-        let handle = std::thread::Builder::new()
+        let handle = crate::threads::Builder::new()
             .name("loop-watchdog".into())
             .spawn(move || {
                 let mut warned_for: u64 = 0;

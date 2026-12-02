@@ -9,7 +9,7 @@
 //! checkout) fail the second, and a process that only mentions
 //! `marspot-session` in its arguments fails the first.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::path::{Path, PathBuf};
 
 use marspot::lx_warn;
@@ -83,7 +83,7 @@ pub fn shares_our_state_dir(pid: i32) -> bool {
 /// The L3s of `install` among `rows` whose pid no registry entry names.
 pub fn orphans<'a>(
     rows: impl IntoIterator<Item = &'a ProcRow>,
-    registered: &HashSet<i32>,
+    registered: &IdSet<i32>,
     install: &Install,
     exe: impl Fn(i32) -> Option<PathBuf>,
     state_dir: impl Fn(i32) -> Option<Option<String>>,
@@ -112,7 +112,7 @@ pub fn stop(install: &Install) -> (usize, usize) {
     // registered by now is found registered
     let mut registry = RegistryCache::default();
     let entries = registry.list();
-    let registered: HashSet<i32> = entries.iter().map(|e| e.pid).collect();
+    let registered: IdSet<i32> = entries.iter().map(|e| e.pid).collect();
     let kept = entries.iter().filter(|e| !is_closed(e.id)).count();
     if !registry.complete() {
         lx_warn!("shell.quit.registry_unreadable", "no orphan is looked for", problems = registry.problems().len());
@@ -192,7 +192,7 @@ mod tests {
         let rows = t.rows().iter().filter(|r| pids.contains(&r.pid));
         let mut got: Vec<i32> = orphans(
             rows,
-            &HashSet::new(),
+            &IdSet::default(),
             install,
             marspot_term::platform::pid_exe_path,
             state_dir_of,
@@ -247,7 +247,7 @@ mod tests {
             11 => None,
             _ => Some(None),
         };
-        let registered: HashSet<i32> = [12].into();
+        let registered: IdSet<i32> = [12].into_iter().collect();
         let default = Install::new(vec![l3.clone()], &paths::default_state_root());
         let got: Vec<i32> =
             orphans(&rows, &registered, &default, exe, state).into_iter().map(|i| i.pid).collect();

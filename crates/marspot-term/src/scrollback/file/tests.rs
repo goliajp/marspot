@@ -118,7 +118,7 @@ fn a_drop_waits_for_the_segment_being_made() {
         push(&mut sb, &mut pushed);
     }
     assert!(sb.pending.is_some(), "the next segment is being made");
-    let releaser = std::thread::spawn(move || {
+    let releaser = crate::threads::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(200));
         release.send(()).unwrap();
     });

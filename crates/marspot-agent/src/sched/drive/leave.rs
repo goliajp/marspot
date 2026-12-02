@@ -9,7 +9,7 @@
 //! early instead leaves the last of the account to lapse at its renewal
 //! with nobody on it.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::burn::{Load, Outlook, Speeds, Usage, nearly_out};
 use crate::quota::room::{Room, needs_fable};
@@ -42,11 +42,11 @@ pub type Taking<'a> = (u64, u8, Option<&'a str>);
 /// Everything one pass decides by.
 pub struct Plan<'a> {
     speeds: &'a Speeds,
-    pub parts: HashMap<u64, Part>,
+    pub parts: IdMap<u64, Part>,
     /// Panes on each account taking part, all and on Fable.
-    on: HashMap<u8, (usize, usize)>,
+    on: IdMap<u8, (usize, usize)>,
     /// What the panes sent this pass add to each account.
-    placed: HashMap<u8, Load>,
+    placed: IdMap<u8, Load>,
     rooms: Vec<(u8, Room)>,
     accounts: Vec<(u8, Usage)>,
     now: i64,
@@ -66,22 +66,22 @@ pub fn plan<'a>(
     feed: &[Usage],
     profiles: &[(u8, Option<String>)],
     panes: &[Taking],
-    tokens: &HashMap<u64, f64>,
+    tokens: &IdMap<u64, f64>,
     now: i64,
 ) -> Plan<'a> {
     let accounts: Vec<(u8, Usage)> = profiles
         .iter()
         .filter_map(|(p, mail)| Some((*p, feed.iter().find(|a| Some(&a.email) == mail.as_ref())?.clone())))
         .collect();
-    let mut plan = Plan { speeds, parts: HashMap::new(), on: HashMap::new(), placed: HashMap::new(), rooms: rooms.to_vec(), accounts, now };
-    let mut used: HashMap<u8, f64> = HashMap::new();
+    let mut plan = Plan { speeds, parts: IdMap::default(), on: IdMap::default(), placed: IdMap::default(), rooms: rooms.to_vec(), accounts, now };
+    let mut used: IdMap<u8, f64> = IdMap::default();
     for (sid, p, model) in panes {
         let on = plan.on.entry(*p).or_default();
         on.0 += 1;
         on.1 += usize::from(needs_fable(*model));
         *used.entry(*p).or_default() += tokens.get(sid).copied().unwrap_or(0.0);
     }
-    let mut slowest: HashMap<u8, (f64, u64)> = HashMap::new();
+    let mut slowest: IdMap<u8, (f64, u64)> = IdMap::default();
     for (sid, p, model) in panes {
         let n = plan.on[p].0 as f64;
         let mine = tokens.get(sid).copied().unwrap_or(0.0);

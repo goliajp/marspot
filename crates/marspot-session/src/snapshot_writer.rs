@@ -44,7 +44,7 @@ impl SnapshotWriter {
     /// again -- the turn that follows hands it over.
     pub fn spawn(session_id: u64, wake: Sender<crate::SessionEvent>) -> Self {
         let (tx, rx) = channel::<Job>();
-        std::thread::Builder::new()
+        marspot_term::threads::Builder::new()
             .name(format!("l3-snapshot-writer-{session_id}"))
             .spawn(move || {
                 while let Ok(first) = rx.recv() {

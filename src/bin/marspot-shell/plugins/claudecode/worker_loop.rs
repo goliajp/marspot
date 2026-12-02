@@ -1,5 +1,6 @@
 //! The scan worker's thread.
 
+use marspot_term::id_hash::IdMap;
 use marspot_chan::{Receiver, Sender};
 
 use super::allocation_adapter::{Allocation, events_dir};
@@ -79,7 +80,7 @@ pub(super) fn worker_main(
 }
 
 /// What each bound pane has that would hold a move, besides its transcript.
-pub(super) fn holds(result: &ScanResult, focus: Option<u64>) -> HashMap<u64, Hold> {
+pub(super) fn holds(result: &ScanResult, focus: Option<u64>) -> IdMap<u64, Hold> {
     let hold = |sid: u64, m: &BindMeta| {
         let vetoes = result.new_vetoes.get(&sid).copied();
         let typed_at = crate::plugins::cold_restore::hub_last_typed(sid);

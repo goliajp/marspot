@@ -13,6 +13,7 @@
 //! A pane in a login flow is not moved either (`login_flow`), nor is a
 //! lost login a reason to end a pick or a start by hand.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -39,7 +40,7 @@ pub(super) struct State {
     /// changes.
     said: HashMap<(u64, Row), String>,
     /// Moves marspot started: when, and the claude they replace.
-    cycled: HashMap<u64, (Instant, pidtree::ProcId)>,
+    cycled: IdMap<u64, (Instant, pidtree::ProcId)>,
     /// Panes held by P1 and by P2, as last said.
     protected: Option<(usize, usize)>,
     pub(super) logins: super::login_flow::Logins,

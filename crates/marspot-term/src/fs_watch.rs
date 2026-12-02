@@ -164,7 +164,7 @@ impl Watcher {
         }
         let alive = Arc::new(AtomicBool::new(true));
         let (thread_kq, thread_alive) = (Arc::clone(&kq), Arc::clone(&alive));
-        std::thread::Builder::new().name("fs-watch".into()).spawn(move || {
+        crate::threads::Builder::new().name("fs-watch".into()).spawn(move || {
             let kq = thread_kq;
             'wait: loop {
                 // SAFETY: an all-zero kevent is a valid value.

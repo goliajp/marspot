@@ -35,7 +35,7 @@ fn live_codex_round_trip() {
 
     let (tx, rx) = sync_channel(CHANNEL);
     let worker = Worker::new(tx.clone(), rx, owner.clone());
-    let handle = std::thread::spawn(move || worker.run());
+    let handle = marspot_term::threads::spawn(move || worker.run());
     tx.send(Event::Want(vec![Want { sid: 1, codex, argv, title_thread: None }])).unwrap();
 
     // the record appears once the worker has bound the thread
@@ -56,7 +56,7 @@ fn live_codex_round_trip() {
     let me = dir.join(format!("{}-{}.sock", std::process::id(), marspot_peer::rand::hex(8)));
     let listener = UnixListener::bind(&me).unwrap();
     let (got_tx, got_rx) = channel();
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         for conn in listener.incoming().flatten() {
             for line in BufReader::new(conn).lines().map_while(Result::ok) {
                 let _ = got_tx.send(line);

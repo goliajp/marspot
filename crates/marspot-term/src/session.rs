@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
-use std::thread::{self, JoinHandle};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// Once-per-process: write the ZDOTDIR shim that disables zsh's
@@ -543,7 +543,7 @@ fn spawn_reader<W>(
 where
     W: Fn() + Send + Sync + 'static,
 {
-    thread::Builder::new()
+    crate::threads::Builder::new()
         .name("marspot-pty-reader".into())
         .spawn(move || {
             let mut buf = [0u8; READ_BUF];

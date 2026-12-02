@@ -12,7 +12,8 @@
 //! naming the limit), or the inbox did not take it
 //! (`zombie.tell.undelivered`).
 
-use std::collections::{BTreeMap, HashMap};
+use marspot_term::id_hash::IdMap;
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use marspot::lx_info;
@@ -30,7 +31,7 @@ pub(super) struct Cx<'a> {
     pub scale: u64,
     /// `<state>/zombie`.
     pub dir: &'a Path,
-    pub reach: &'a HashMap<u64, PaneReach>,
+    pub reach: &'a IdMap<u64, PaneReach>,
     /// The pane's main session has ended its turn.
     pub turn_ended: &'a dyn Fn(u64) -> bool,
 }
@@ -38,7 +39,7 @@ pub(super) struct Cx<'a> {
 #[derive(Default)]
 pub(super) struct Teller {
     /// The reason last logged for each pane whose message is due but did not go out.
-    said: HashMap<u64, String>,
+    said: IdMap<u64, String>,
 }
 
 impl Teller {

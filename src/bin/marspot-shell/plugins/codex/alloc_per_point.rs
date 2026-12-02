@@ -12,7 +12,7 @@
 //! `wallet_periods.tsv`, written at most every five minutes, so a
 //! restart loses at most that much of it.  Nothing decides from it yet.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -90,7 +90,7 @@ fn add(cost: &mut Vec<(String, f64)>, model: &str, dollars: f64) {
 
 pub(super) struct PeriodStore {
     dir: PathBuf,
-    open: HashMap<u8, Period>,
+    open: IdMap<u8, Period>,
     dirty: bool,
     saved_at: i64,
 }

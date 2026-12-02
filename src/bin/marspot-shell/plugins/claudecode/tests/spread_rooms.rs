@@ -6,6 +6,7 @@
 //! making is called off.  Unless `sched.value_moves` says `live` the
 //! moves are only logged.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 use crate::plugins::claudecode::allocation_adapter::{Allocation, events_dir};
 use crate::plugins::claudecode::allocation_inputs::snapshot;
@@ -114,7 +115,7 @@ fn scan(plugin: &ClaudecodePlugin, alloc: &mut Allocation, day_left: DayLeft, mo
     }
     (result.usage, result.choices) = quota_inputs(&result.new_meta);
     let now = crate::plugins::claudecode::rooms::unix_now();
-    alloc.observe(&snapshot(&result, &HashMap::new(), &HashMap::new(), now));
+    alloc.observe(&snapshot(&result, &HashMap::new(), &IdMap::default(), now));
     let mut view = alloc.view.take().expect("a view");
     view.rest.clear();
     view.spread = moves.iter().map(|&(sid, to, value)| Valued { sid, from: 7, to, need: Need::Fable, before: J::default(), after: J::default(), switch: 0.001, value }).collect();

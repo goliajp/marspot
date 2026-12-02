@@ -364,7 +364,6 @@ mod tests {
     use crate::test_env::sandbox_state_dir;
     use super::*;
     use std::sync::{Arc, Barrier};
-    use std::thread;
 
     /// Each call to `allocate_next_session_id` returns a fresh,
     /// monotonically increasing value starting at 1.
@@ -443,7 +442,7 @@ mod tests {
         let mut handles = Vec::with_capacity(N);
         for _ in 0..N {
             let b = Arc::clone(&barrier);
-            handles.push(thread::spawn(move || {
+            handles.push(std::thread::spawn(move || {
                 b.wait();
                 allocate_next_session_id().expect("allocate")
             }));

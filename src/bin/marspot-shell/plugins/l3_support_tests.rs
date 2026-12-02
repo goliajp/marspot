@@ -64,7 +64,7 @@ pub(crate) fn spawn_l3(sid: u64, shell: &Path, path: &str, env: &[(&str, &str)])
     // what the session says on its socket is not read here; left unread
     // it would fill the socket and stall the session
     let mut drain = control.try_clone().unwrap();
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         let mut buf = [0u8; 8192];
         while drain.read(&mut buf).is_ok_and(|n| n > 0) {}
     });

@@ -6,7 +6,7 @@
 //! (worth making or not) changed.
 //! The main thread makes the moves (`room_spread`).
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot_agent::sched::level2::Input;
 use marspot_agent::sched::level2::value::{self, Valued};
@@ -21,7 +21,7 @@ pub(super) struct Spread {
     moves: Vec<Valued>,
     /// This scan reached the valuation: what it holds is current.
     fresh: bool,
-    said: HashMap<u64, String>,
+    said: IdMap<u64, String>,
 }
 
 impl Spread {

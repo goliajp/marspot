@@ -2,7 +2,7 @@
 //! by default, each refusal said with its reason, and every line it
 //! writes read back to the same decision.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -94,7 +94,7 @@ fn world(mode: AgentAllocation, argv: &[&str], bound: bool, shared: bool) -> Wor
     let mut plugin = CodexPlugin::new();
     let argv = Some(argv.iter().map(|a| a.to_string()).collect());
     plugin.panes.insert(SID, PaneCodex { sid: SID, codex: CODEX, shell_pid: i32::MAX, profile: Some(2), argv });
-    let mut views = HashMap::new();
+    let mut views = IdMap::default();
     if bound {
         let h = home.path().join(".codex-profile-2");
         views.insert(SID, ThreadView { codex: CODEX, home: h, thread: THREAD.into(), idle: true, turn_running: false, ends: Default::default() });

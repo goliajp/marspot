@@ -1,7 +1,7 @@
 //! Putting gemini back in panes whose session process started afresh,
 //! on the session each pane last ran (`plugins::cold_resume`).
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 
 use super::GeminiPlugin;
 use crate::observe::Observation;
@@ -15,7 +15,7 @@ impl GeminiPlugin {
             .iter()
             .filter_map(|(sid, p)| Some(Bound { sid: *sid, session: p.session.clone()?, home: p.root.to_str()?.to_string(), cwd: p.cwd.clone(), model: p.model.clone() }))
             .collect();
-        let with: HashSet<u64> = self.panes.keys().copied().collect();
+        let with: IdSet<u64> = self.panes.keys().copied().collect();
         self.cold.tick(host, obs, &bound, &with);
     }
 }

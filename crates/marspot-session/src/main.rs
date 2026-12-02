@@ -1028,7 +1028,7 @@ const PERIODIC_SNAPSHOT_TAIL_CAP: usize = 256;
                                     by = if is_update { "frame" } else { "sigterm" }
                                 );
                                 let tx = ev_tx.clone();
-                                std::thread::spawn(move || {
+                                marspot_term::threads::spawn(move || {
                                     let ok = marspot_term::binary_tree::can_start(&target);
                                     let _ = tx.send(SessionEvent::ExecvProbeDone(ok));
                                 });

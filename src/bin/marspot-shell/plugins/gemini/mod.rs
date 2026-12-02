@@ -39,6 +39,7 @@ mod switch_rules;
 mod see;
 mod cold;
 
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -124,10 +125,10 @@ pub struct GeminiPlugin {
     initialised: bool,
     /// Last badge published per session, for the log and for knowing
     /// which badges are this plugin's to clear.
-    last_badge: std::collections::HashMap<u64, String>,
+    last_badge: IdMap<u64, String>,
     sessions: SessionIndex,
     /// What each gemini pane is running, for the badge menu.
-    panes: std::collections::HashMap<u64, PaneGemini>,
+    panes: IdMap<u64, PaneGemini>,
     /// What each gemini process's environment says about its home and
     /// its model, read once per process.
     env: crate::observe::EnvCache,
@@ -154,9 +155,9 @@ impl GeminiPlugin {
     pub fn new() -> Self {
         Self {
             initialised: false,
-            last_badge: std::collections::HashMap::new(),
+            last_badge: IdMap::default(),
             sessions: SessionIndex::default(),
-            panes: std::collections::HashMap::new(),
+            panes: IdMap::default(),
             env: crate::observe::EnvCache::default(),
             starts: model::Starts::default(),
             looked: false,

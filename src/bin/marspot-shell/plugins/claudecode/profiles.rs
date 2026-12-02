@@ -1,7 +1,7 @@
 //! The account profiles on this machine and the address each one is
 //! logged in as.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -64,7 +64,7 @@ fn stamp(path: &Path) -> Option<Stamp> {
 #[derive(Default)]
 pub(super) struct ProfileCache {
     home: Option<(PathBuf, Stamp, Vec<u8>)>,
-    emails: HashMap<u8, (Stamp, Option<String>)>,
+    emails: IdMap<u8, (Stamp, Option<String>)>,
     pub(super) reads: u64,
 }
 

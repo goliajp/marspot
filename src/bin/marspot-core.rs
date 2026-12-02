@@ -18,7 +18,7 @@ use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::os::unix::process::CommandExt;
 use std::process::Command;
-use marspot_term::mailbox::{Receiver, RecvTimeoutError, Sender};
+use marspot_term::{id_hash::{IdMap, IdSet}, mailbox::{Receiver, RecvTimeoutError, Sender}};
 use std::time::{Duration, Instant};
 
 use objc2::runtime::ProtocolObject;
@@ -342,25 +342,25 @@ mod window_state_tests {
         let (event_tx, _rx) = marspot_term::mailbox::channel();
         CoreApp {
             renderer: MetalRenderer::new_headless().expect("headless renderer"),
-            pane_badges: std::collections::HashMap::new(),
-            pane_wheel_keys: std::collections::HashMap::new(),
-            pane_agent_tui: std::collections::HashMap::new(),
-            pane_wheel_enter_at: std::collections::HashMap::new(),
-            pane_wheel_open: std::collections::HashMap::new(),
+            pane_badges: IdMap::default(),
+            pane_wheel_keys: IdMap::default(),
+            pane_agent_tui: IdMap::default(),
+            pane_wheel_enter_at: IdMap::default(),
+            pane_wheel_open: IdMap::default(),
             wheel_sel_path: None,
-            pane_titles: std::collections::HashMap::new(),
-            pane_cwds: std::collections::HashMap::new(),
+            pane_titles: IdMap::default(),
+            pane_cwds: IdMap::default(),
             pending_to_shell: Vec::new(),
-            last_focus_notified: std::collections::HashMap::new(),
+            last_focus_notified: IdMap::default(),
             terminal_focus: None,
             user_told: Default::default(),
-            pane_sessions: std::collections::HashMap::new(),
-            esc_history: std::collections::HashMap::new(),
-            shell_child_pids: std::collections::HashMap::new(),
+            pane_sessions: IdMap::default(),
+            esc_history: IdMap::default(),
+            shell_child_pids: IdMap::default(),
             last_cwd_sweep: Instant::now() - CWD_SWEEP_INTERVAL,
             last_cwd_save: Instant::now() - CWD_SAVE_MIN_GAP,
             cwd_save_pending: false,
-            reconnecting: std::collections::HashSet::new(),
+            reconnecting: IdSet::default(),
             all_exited: false,
             saw_window_aware_attach: false,
             event_tx,
@@ -2110,12 +2110,12 @@ struct CoreApp {
     renderer: MetalRenderer,
     /// Per-shelld-session right-side badge, set by L1 plugins via
     /// `MsgType::PaneBadge`.  Empty string clears via removal.
-    pane_badges: std::collections::HashMap<u64, String>,
+    pane_badges: IdMap<u64, String>,
     /// RFC-008 — per-session wheel key declarations from a plugin.
     /// Whether the view is open is read from the screen (`marker`),
     /// never remembered.  Nothing here ever closes it: the user asked
     /// for the wheel to take them in but never to throw them out.
-    pane_wheel_keys: std::collections::HashMap<u64, WheelKeys>,
+    pane_wheel_keys: IdMap<u64, WheelKeys>,
     /// A plugin's explicit "an agent TUI paints this pane" declaration
     /// (`MsgType::PaneAgentTui`), re-issued every tick.  Replaces
     /// inferring it from a wheel-key declaration or a non-empty badge:
@@ -2124,17 +2124,17 @@ struct CoreApp {
     /// scanning until something happened to change.  Absent means an
     /// L1 that does not send it yet — the old inference is the
     /// fallback, so a mixed-version pair still behaves.
-    pane_agent_tui: std::collections::HashMap<u64, bool>,
+    pane_agent_tui: IdMap<u64, bool>,
     /// When this pane was last sent the plugin's `enter` key.  The
     /// marker that says the view opened takes a repaint to appear —
     /// 59 ms in the best case measured — and a trackpad delivers ticks
     /// far faster than that, so without this every tick inside the
     /// window sent the toggle again and closed what the one before it
     /// opened.  See `wheel_marker::should_send_enter`.
-    pane_wheel_enter_at: std::collections::HashMap<u64, std::time::Instant>,
+    pane_wheel_enter_at: IdMap<u64, std::time::Instant>,
     /// Last observed open/closed state per pane, so the log carries one
     /// line per transition instead of one per wheel event.
-    pane_wheel_open: std::collections::HashMap<u64, bool>,
+    pane_wheel_open: IdMap<u64, bool>,
     /// Dev-cycle only — which wheel path a pane with a live selection
     /// took, logged once per change rather than once per tick (a
     /// momentum scroll is hundreds of ticks).  Here because the report
@@ -2145,19 +2145,19 @@ struct CoreApp {
     /// Per-shelld-session plugin-set title, set via `MsgType::PaneTitle`.
     /// Inserts into the title resolution chain ABOVE cwd basename,
     /// BELOW user-set custom title.  Empty payload removes the entry.
-    pane_titles: std::collections::HashMap<u64, String>,
+    pane_titles: IdMap<u64, String>,
     /// Last-known cwd of each pane's shell, keyed by shelld_session_id.
     /// Read by the title placeholder chain (`Path::file_name` of the
     /// cached path → basename string) and persisted as `last_cwd` so a
     /// pane whose L3 died respawns in the same project.  Written only
     /// by `resolve_pane_cwd`, which the sweep drives — the render path
     /// is a pure reader and never issues a syscall.
-    pane_cwds: std::collections::HashMap<u64, String>,
+    pane_cwds: IdMap<u64, String>,
     /// `entry.toml`'s `(shell_child_pid, pid)` per session, cached so
     /// the sweep does not re-read the registry entry each time.  Dropped
     /// as soon as the shell stops resolving as that L3's child, which
     /// makes the next sweep re-read the entry.
-    shell_child_pids: std::collections::HashMap<u64, (i32, i32)>,
+    shell_child_pids: IdMap<u64, (i32, i32)>,
     /// Frames queued by event handlers (mouse_down etc.) to be
     /// written to the control socket by the main loop.  Avoids
     /// reaching the writer from inside the trait callbacks where
@@ -2166,7 +2166,7 @@ struct CoreApp {
     /// Per window: the focused session id L1 has already been told
     /// about, so `PaneFocused` is emitted on change rather than every
     /// loop iteration.
-    last_focus_notified: std::collections::HashMap<usize, u64>,
+    last_focus_notified: IdMap<usize, u64>,
     /// The session whose L3 was last told it has the keyboard.
     terminal_focus: Option<u64>,
     user_told: user_input::Told,
@@ -2177,7 +2177,7 @@ struct CoreApp {
     ///   * FREEZE_GRID cap → render keeps the last-painted instance
     ///     buffer for that pane (C6)
     ///   * INPUT cap → informational; plugin writes via shelld
-    pane_sessions: std::collections::HashMap<u64, PaneSessionState>,
+    pane_sessions: IdMap<u64, PaneSessionState>,
     /// Rolling timestamps of recent Escape presses per locked session;
     /// 3 within 5 s force-ends THAT session regardless of plugin
     /// opinion.  Bounded to the last 3 entries per session, and the
@@ -2187,7 +2187,7 @@ struct CoreApp {
     /// pane refusing to give the keyboard back, and with two windows a
     /// global deque let presses aimed at one pane satisfy the
     /// threshold for another.
-    esc_history: std::collections::HashMap<u64, std::collections::VecDeque<std::time::Instant>>,
+    esc_history: IdMap<u64, std::collections::VecDeque<std::time::Instant>>,
     /// When the last `sweep_pane_cwds` ran.  Gates the sweep to
     /// `CWD_SWEEP_INTERVAL` regardless of how often the loop wakes.
     last_cwd_sweep: Instant,
@@ -2202,7 +2202,7 @@ struct CoreApp {
     cwd_save_pending: bool,
     /// Sessions with a reconnect already in flight.  Without this, a
     /// burst of EOFs for one session would spawn a thread each.
-    reconnecting: std::collections::HashSet<u64>,
+    reconnecting: IdSet<u64>,
     /// Every pane's session is lost (see `every_session_lost`): the
     /// loop exits and L1 starts a core that resurrects them.
     all_exited: bool,
@@ -2489,7 +2489,7 @@ fn main() {
         &reserved_sids,
     );
     let mut panes = assembled;
-    let taken: std::collections::HashSet<u64> =
+    let taken: IdSet<u64> =
         panes.iter().filter_map(Pane::shelld_session_id).chain(reserved_sids.iter().copied()).collect();
     let mut boot_shadows = shadow_boot::adopt_shadows_at_boot(&taken, &event_tx);
     // Every reattached L3 not on current/'s build is asked to move, not
@@ -2521,28 +2521,28 @@ fn main() {
         renderer,
         mouse_report_press: None,
         mouse_report_last_cell: None,
-        pane_badges: std::collections::HashMap::new(),
-        pane_wheel_keys: std::collections::HashMap::new(),
-        pane_agent_tui: std::collections::HashMap::new(),
-        pane_wheel_enter_at: std::collections::HashMap::new(),
-        pane_wheel_open: std::collections::HashMap::new(),
+        pane_badges: IdMap::default(),
+        pane_wheel_keys: IdMap::default(),
+        pane_agent_tui: IdMap::default(),
+        pane_wheel_enter_at: IdMap::default(),
+        pane_wheel_open: IdMap::default(),
         wheel_sel_path: None,
-        pane_titles: std::collections::HashMap::new(),
-        pane_cwds: std::collections::HashMap::new(),
+        pane_titles: IdMap::default(),
+        pane_cwds: IdMap::default(),
         pending_to_shell: Vec::new(),
-        last_focus_notified: std::collections::HashMap::new(),
+        last_focus_notified: IdMap::default(),
         terminal_focus: None,
         user_told: Default::default(),
-        pane_sessions: std::collections::HashMap::new(),
-        esc_history: std::collections::HashMap::new(),
-        shell_child_pids: std::collections::HashMap::new(),
+        pane_sessions: IdMap::default(),
+        esc_history: IdMap::default(),
+        shell_child_pids: IdMap::default(),
         // Both clocks start "already due" so the first main-loop
         // iteration resolves every pane's cwd (boot titles land on the
         // first paint) and the first change it finds is persisted.
         last_cwd_sweep: Instant::now() - CWD_SWEEP_INTERVAL,
         last_cwd_save: Instant::now() - CWD_SAVE_MIN_GAP,
         cwd_save_pending: false,
-        reconnecting: std::collections::HashSet::new(),
+        reconnecting: IdSet::default(),
         all_exited: false,
         saw_window_aware_attach: false,
         event_tx: event_tx.clone(),
@@ -2654,7 +2654,7 @@ fn main() {
         marspot_term::frame_writer::cap::L2_TO_L1,
     );
     let reader_tx = event_tx.clone();
-    std::thread::spawn(move || shell_reader::reader_loop(reader_stream, reader_tx));
+    marspot_term::threads::spawn(move || shell_reader::reader_loop(reader_stream, reader_tx));
 
     // SIGUSR2 → per-session silent-update trigger (swaps idle L3 panes).
     install_swap_trigger(event_tx.clone());
@@ -2985,7 +2985,7 @@ fn main() {
                     // tens of seconds.
                     if app.reconnecting.insert(sid) {
                         let tx = app.event_tx.clone();
-                        std::thread::spawn(move || {
+                        marspot_term::threads::spawn(move || {
                             // Off the loop, retries are free, so take
                             // several.  The old single attempt left the
                             // pane permanently mute when it lost the
@@ -3054,7 +3054,7 @@ fn main() {
                             let (selection_tx, selection_rx) =
                                 std::sync::mpsc::channel::<(u32, String)>();
                             pane.session_mut().swap_l3_control(new_control, selection_rx);
-                            std::thread::spawn(move || {
+                            marspot_term::threads::spawn(move || {
                                 l3_reader_loop(rh, sid, tx, selection_tx);
                             });
                             lx_event!(

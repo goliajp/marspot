@@ -13,7 +13,7 @@
 //! sleep until the next one is computed again after every wakeup.
 
 use std::io;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender};
+use marspot_chan::{Receiver, RecvTimeoutError, SyncSender};
 use std::time::Duration;
 
 use crate::json::Value;

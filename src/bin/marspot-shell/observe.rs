@@ -16,7 +16,7 @@
 //! process (signals it, types at it) must re-check the `ProcId` at the
 //! moment it acts; the observation is for deciding, not for acting.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -208,7 +208,7 @@ struct Builder {
     /// `sid → (L3 identity, entry written_us, live)`: the liveness rule
     /// looks up the executable path, which only needs asking again when
     /// the process or the entry changed.
-    live: HashMap<u64, (ProcId, u64, bool)>,
+    live: IdMap<u64, (ProcId, u64, bool)>,
 }
 
 impl Builder {
@@ -353,7 +353,7 @@ impl Observer {
         let state = State { latest: Arc::new(first), wanted: false, read: false, awake: false, stop: false, dead: false };
         let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), walks });
         let theirs = Arc::clone(&shared);
-        std::thread::Builder::new()
+        marspot_term::threads::Builder::new()
             .name("l1-observe".into())
             .spawn(move || {
                 let _obituary = Obituary(&theirs);

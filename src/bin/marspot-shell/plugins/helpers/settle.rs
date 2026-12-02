@@ -39,7 +39,7 @@ pub(super) fn resume(s: &Arc<Shared>, sid: u64, agent: AgentKind) {
 }
 
 fn spawn(sid: u64, f: impl FnOnce() + Send + 'static) {
-    if let Err(e) = std::thread::Builder::new().name("helpers-settle".into()).spawn(f) {
+    if let Err(e) = marspot_term::threads::Builder::new().name("helpers-settle".into()).spawn(f) {
         marspot::lx_warn!("helpers.settle_spawn_failed", &format!("sid={sid}: {e}"));
     }
 }

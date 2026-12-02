@@ -15,7 +15,7 @@
 //! even when a later reading of those five hours is below full, as long
 //! as its wallet still holds money (see `Paying`).
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot_peer::json::{self, Value};
 
@@ -84,7 +84,7 @@ impl Extra {
 /// The accounts seen paying, each until the end of the five hours it
 /// was seen in; at most one entry per profile number.
 #[derive(Debug, Default)]
-pub(super) struct Paying(HashMap<u8, i64>);
+pub(super) struct Paying(IdMap<u8, i64>);
 
 impl Paying {
     /// Take in a fresh read of the feed, and mark each account still
@@ -103,7 +103,7 @@ impl Paying {
     }
 }
 
-pub(super) type Extras = HashMap<u8, Extra>;
+pub(super) type Extras = IdMap<u8, Extra>;
 
 /// The profile a feed row names: `Kimi` is the default home, `Kimi N`
 /// profile N.
@@ -157,7 +157,7 @@ pub(super) fn read() -> Extras {
 /// a time in it.
 pub(super) fn read_dated() -> (Extras, Option<i64>) {
     let text = std::fs::read_to_string(marspot::kimi_usage::own_feed_path()).unwrap_or_default();
-    let Ok(v) = json::parse(&text) else { return (Extras::new(), None) };
+    let Ok(v) = json::parse(&text) else { return (Extras::default(), None) };
     let at = v.str_at("generated_at").and_then(|t| marspot::cc_usage::parse_iso_utc(t.to_string()));
     (rows(&v), at)
 }

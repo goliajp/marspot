@@ -99,7 +99,7 @@ fn an_older_message_process_leaves_the_notice_to_the_relay() {
     let dir = mail_proc::dir();
     std::fs::create_dir_all(&dir).unwrap();
     let old = std::os::unix::net::UnixListener::bind(marspot_peer::mail::run::ctl_path(&dir)).unwrap();
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         for c in old.incoming().flatten() {
             let mut line = String::new();
             let _ = BufReader::new(&c).read_line(&mut line);

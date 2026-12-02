@@ -1,14 +1,14 @@
 //! What each pane of a window is called on screen, in its title and in
 //! the sidebar.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::*;
 
 impl CoreApp {
     /// What each pane of the window is called on screen, given every
     /// pane's name (`pane_names`).
-    pub(super) fn pane_labels(&self, wi: usize, pane_names: &HashMap<u64, String>) -> Vec<String> {
+    pub(super) fn pane_labels(&self, wi: usize, pane_names: &IdMap<u64, String>) -> Vec<String> {
         // Pane numbers from the static table: this used to be a `Vec`
         // and one `String` per pane, rebuilt every frame for text that
         // never changes.
@@ -77,7 +77,7 @@ impl CoreApp {
         &self,
         wi: usize,
         resolved: &[String],
-        names: &HashMap<u64, String>,
+        names: &IdMap<u64, String>,
     ) -> Vec<(String, SessionState, Option<u16>)> {
         use super::sidebar_tree::RowPane;
         let rows = self.sidebar_rows(wi);
@@ -96,7 +96,7 @@ impl CoreApp {
     }
 
     /// What a pane of no slot of this window is called on screen.
-    fn label_of<'a>(&'a self, sid: u64, names: &'a HashMap<u64, String>) -> &'a str {
+    fn label_of<'a>(&'a self, sid: u64, names: &'a IdMap<u64, String>) -> &'a str {
         let named = names.get(&sid).filter(|n| !n.is_empty() && *n != "?");
         let basename = || {
             let path = self.pane_cwds.get(&sid)?;

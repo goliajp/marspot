@@ -2,7 +2,7 @@
 //! a pane's running script or a missing core rules out, and publish
 //! the per-pane state the connections read.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use marspot_chan::Receiver;
 
 use marspot::shell_proto::{MsgType, PaneWatch, WatchBody, WatchKind, encode_pane_watch};
@@ -12,7 +12,7 @@ use super::{MainCmd, PaneView, Reply, hub};
 use crate::ShellApp;
 use crate::plugins::{PaneSession, PaneSessionHost};
 
-type Snapshot = HashMap<u64, (marspot_agent::state::PaneStatus, std::time::Duration, bool)>;
+type Snapshot = IdMap<u64, (marspot_agent::state::PaneStatus, std::time::Duration, bool)>;
 
 pub(crate) struct MainSide {
     rx: Receiver<MainCmd>,

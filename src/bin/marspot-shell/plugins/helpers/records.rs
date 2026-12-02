@@ -9,7 +9,7 @@
 //! sums up did.  `started` alone would not do: the next start of the
 //! shell would find no `task_delivered` and close every helper.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -187,7 +187,7 @@ pub(super) fn parse(l: &str) -> Option<(u64, u64, Event)> {
 pub(super) struct Replayed {
     pub table: Table,
     /// The helpers it says stopped.
-    pub stopped: HashSet<u64>,
+    pub stopped: IdSet<u64>,
     /// What stopped and is still listed in a strip.
     pub batches: Batches,
 }

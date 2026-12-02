@@ -677,7 +677,7 @@ mod tests {
 
         let stop_w = stop.clone();
         let published_w = published.clone();
-        let writer_thread = std::thread::spawn(move || {
+        let writer_thread = crate::threads::spawn(move || {
             let mut round = 0u32;
             while !stop_w.load(Ordering::Relaxed) {
                 let (cols, rows) = dims[round as usize % dims.len()];
@@ -779,7 +779,7 @@ mod tests {
 
         let stop_w = stop.clone();
         let published_w = published.clone();
-        let writer_thread = std::thread::spawn(move || {
+        let writer_thread = crate::threads::spawn(move || {
             let mut grid = Grid::new(cols, rows);
             let mut round = 0u32;
             while !stop_w.load(Ordering::Relaxed) {

@@ -1,5 +1,6 @@
 //! What a gemini pane's badge says, and the one place it is published.
 
+use marspot_term::id_hash::IdMap;
 use super::super::{LogLevel, PluginHost};
 
 /// `P2@gem3p` — the shape the claude and codex badges use, so the
@@ -24,7 +25,7 @@ pub(super) fn badge_text(profile: Option<u8>, model: Option<&str>) -> String {
 /// so the cache decides only whether there is anything worth a log line.
 pub(super) fn publish_badge(
     host: &dyn PluginHost,
-    last: &mut std::collections::HashMap<u64, String>,
+    last: &mut IdMap<u64, String>,
     sid: u64,
     text: &str,
 ) {
@@ -77,7 +78,7 @@ mod tests {
     #[test]
     fn an_unchanged_gemini_badge_is_still_sent() {
         let host = FakeHost::default();
-        let mut last = std::collections::HashMap::new();
+        let mut last = IdMap::default();
         for _ in 0..3 {
             publish_badge(&host, &mut last, 7, "P1@gemini");
         }

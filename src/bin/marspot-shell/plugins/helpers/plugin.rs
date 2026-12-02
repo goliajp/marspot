@@ -1,7 +1,7 @@
 //! The plugin the shell runs: it starts the worker and the table,
 //! ticks, and parks all of it when the app is put away.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::Arc;
 
 use super::super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION, TickDue};
@@ -9,14 +9,14 @@ use super::{rebuild, records, service, shared, tick, turn};
 
 pub struct HelpersPlugin {
     /// Claude and kimi helpers: where their turn is, since their last stop.
-    in_turn: HashMap<u64, turn::Turn>,
+    in_turn: IdMap<u64, turn::Turn>,
     /// Parents no tick watches, as none would close their helpers.
     parked_parents: tick::Parked,
 }
 
 impl HelpersPlugin {
     pub fn new() -> Self {
-        Self { in_turn: HashMap::new(), parked_parents: tick::Parked::default() }
+        Self { in_turn: IdMap::default(), parked_parents: tick::Parked::default() }
     }
 }
 

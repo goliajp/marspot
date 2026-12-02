@@ -103,7 +103,7 @@ fn queue() -> Option<libc::c_int> {
             lx_warn!("l3.reap.no_wake", &format!("{e}"));
             return None;
         }
-        match std::thread::Builder::new().name("l3-reaper".into()).spawn(move || run(kq)) {
+        match marspot_term::threads::Builder::new().name("l3-reaper".into()).spawn(move || run(kq)) {
             Ok(_) => Some(kq),
             Err(e) => {
                 lx_warn!("l3.reap.no_thread", &format!("{e}"));

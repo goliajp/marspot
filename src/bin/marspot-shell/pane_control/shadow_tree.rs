@@ -96,10 +96,10 @@ pub(super) fn check_adopt(cfg: &Config, parent_of: &dyn Fn(u64) -> u64, shadows:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
+    use marspot_term::id_hash::IdMap;
 
     fn tree(edges: &[(u64, u64)]) -> (impl Fn(u64) -> u64 + use<>, Vec<u64>) {
-        let m: HashMap<u64, u64> = edges.iter().copied().collect();
+        let m: IdMap<u64, u64> = edges.iter().copied().collect();
         let shadows = edges.iter().map(|e| e.0).collect();
         (move |s| m.get(&s).copied().unwrap_or(0), shadows)
     }

@@ -62,7 +62,7 @@ fn start(device: Device) -> Result<Hub, String> {
     let gpu = Gpu { device, queue };
     let arrivals = Arrivals::default();
     let theirs = arrivals.clone();
-    std::thread::Builder::new()
+    marspot_term::threads::Builder::new()
         .name("web-compositor".into())
         .spawn(move || run(read, gpu, &theirs))
         .map_err(|e| format!("no compositor thread: {e}"))?;

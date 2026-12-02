@@ -269,7 +269,7 @@ static PROBE: OnceLock<&'static LinkProbe> = OnceLock::new();
 pub fn install() {
     PROBE.get_or_init(|| {
         let probe: &'static LinkProbe = Box::leak(Box::new(LinkProbe::new()));
-        std::thread::Builder::new()
+        marspot_term::threads::Builder::new()
             .name("link-probe".into())
             .spawn(move || probe.run())
             .expect("spawn link-probe worker");
@@ -402,7 +402,7 @@ mod tests {
     #[test]
     fn worker_result_becomes_visible_and_bumps_generation() {
         let probe: &'static LinkProbe = Box::leak(Box::new(LinkProbe::new()));
-        std::thread::spawn(move || probe.run());
+        marspot_term::threads::spawn(move || probe.run());
         let g0 = probe.generation();
 
         assert_eq!(probe.probe("/"), PathVerdict::Unknown);
@@ -419,7 +419,7 @@ mod tests {
     #[test]
     fn missing_paths_are_cached_as_missing() {
         let probe: &'static LinkProbe = Box::leak(Box::new(LinkProbe::new()));
-        std::thread::spawn(move || probe.run());
+        marspot_term::threads::spawn(move || probe.run());
         let p = "/nope-marspot-link-probe-test";
         assert_eq!(probe.probe(p), PathVerdict::Unknown);
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn unchanged_verdict_does_not_bump_generation() {
         let probe: &'static LinkProbe = Box::leak(Box::new(LinkProbe::new()));
-        std::thread::spawn(move || probe.run());
+        marspot_term::threads::spawn(move || probe.run());
 
         // First answer: new information, so it must bump.
         let g0 = probe.generation();

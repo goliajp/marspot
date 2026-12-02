@@ -25,6 +25,7 @@
 //! at the end of the sections it knows and applies the rest as it
 //! always did, and a snapshot from before it simply has no trailer.
 
+use crate::id_hash::IdMap;
 use std::io::{self, Cursor, Read};
 
 use super::Terminal;
@@ -141,7 +142,7 @@ fn history(out: &mut Vec<u8>, grid: &Grid, cap: usize, and_screen: bool) {
 }
 
 type Screen = Vec<(u16, u16, String)>;
-type History = std::collections::HashMap<u32, Vec<(u16, String)>>;
+type History = IdMap<u32, Vec<(u16, String)>>;
 
 /// A snapshot's trailer, read.  Empty for a snapshot without one.
 #[derive(Default)]
@@ -168,7 +169,7 @@ fn read_screen(cur: &mut Cursor<&[u8]>) -> io::Result<Screen> {
 }
 
 fn read_history(cur: &mut Cursor<&[u8]>) -> io::Result<History> {
-    let mut lines = History::new();
+    let mut lines = History::default();
     for _ in 0..read_u32(cur)? {
         let (line, col) = (read_u32(cur)?, read_u16(cur)?);
         lines.entry(line).or_default().push((col, read_text(cur)?));

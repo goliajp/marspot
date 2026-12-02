@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::Path;
 
 use marspot_agent::state::{BusyKind, PaneStatus};
@@ -54,7 +54,7 @@ fn helpers_a_turn_that_ended_over_a_restart_is_told() {
     feed(&s, 4, vec![Event::started(started(10, "shell", AgentKind::Kimi))]);
     feed(&s, 5, [delivered(AgentKind::Claude), vec![Event::NoticeSuppressed { blocked: false }]].concat());
     let mut turns = turn::turns_at_start(&s.table());
-    assert_eq!(turns, HashMap::from([(1, turn::Turn::Working), (2, turn::Turn::Working)]), "told, not delivered and held ones are left out");
+    assert_eq!(turns, IdMap::from_iter([(1, turn::Turn::Working), (2, turn::Turn::Working)]), "told, not delivered and held ones are left out");
     let _ = rx.try_iter().count();
     for _ in 0..3 {
         let host = host_with(&[(1, PaneStatus::AwaitingUser), (2, PaneStatus::Busy(BusyKind::Working)), (3, PaneStatus::AwaitingUser)]);
@@ -222,7 +222,7 @@ fn helpers_a_result_whose_stop_was_written_is_told_after_a_restart() {
     }
     // the shell starts again: what was held in memory is gone
     let (again, rx) = shared_at(&dir);
-    rebuild::rebuild(&again, || HashSet::from([1, 2]));
+    rebuild::rebuild(&again, || IdSet::from_iter([1, 2]));
     let retold: Vec<u64> = rx.try_iter().filter_map(|j| if let Job::Retell { sid } = j { Some(sid) } else { None }).collect();
     assert_eq!(retold, vec![1], "codex is told again by its screen");
     for _ in 0..2 {

@@ -7,7 +7,7 @@
 //! what it last ran there and under which shell; a pane whose shell is
 //! new, idle, young and untouched gets that agent resumed.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -93,7 +93,7 @@ pub(crate) struct Unbound<'a> {
 /// Drop the rows of closed panes, of panes whose own shell has been
 /// without the agent for `GONE_GRACE`, and of new shells past `WINDOW`
 /// or typed into; the sids dropped.
-pub(crate) fn forget<R: ColdRow>(rows: &mut Vec<R>, gone_since: &mut HashMap<u64, Instant>, u: &Unbound) -> Vec<u64> {
+pub(crate) fn forget<R: ColdRow>(rows: &mut Vec<R>, gone_since: &mut IdMap<u64, Instant>, u: &Unbound) -> Vec<u64> {
     let mut dropped = Vec::new();
     rows.retain(|r| {
         let sid = r.sid();
@@ -146,7 +146,7 @@ struct PaceState {
     capped_said: bool,
     /// Panes a restore was started for, by any agent's plugin: once
     /// each.  One per pane with a row, and rows are capped.
-    claimed: HashSet<u64>,
+    claimed: IdSet<u64>,
 }
 
 /// The pace restores start at: one every `STAGGER`, `CAP` in all.  One

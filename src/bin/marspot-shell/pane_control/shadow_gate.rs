@@ -19,7 +19,8 @@
 //! pane the core creates only after its answer timed out is likewise
 //! left uncounted once a newer view replaces the placeholder.
 
-use std::collections::{HashMap, VecDeque};
+use marspot_term::id_hash::IdMap;
+use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -102,7 +103,7 @@ impl Held<'_> {
     /// the clock is coarse enough that the two often read the same
     /// tick, and the view's registry read may then have missed it.
     pub(super) fn tree(&self, obs: &Observation) -> Tree {
-        let mut panes: HashMap<u64, (u64, bool)> = obs.sessions.iter().map(|s| (s.entry.id, (s.entry.shadow_of, s.live))).collect();
+        let mut panes: IdMap<u64, (u64, bool)> = obs.sessions.iter().map(|s| (s.entry.id, (s.entry.shadow_of, s.live))).collect();
         for c in self.gate.lock().changes.iter().filter(|c| c.at >= obs.at) {
             panes.insert(c.sid, (c.parent, true));
         }
@@ -135,7 +136,7 @@ impl Drop for Held<'_> {
 
 /// The sessions as the checks see them: `sid → (shadow parent, live)`.
 pub(super) struct Tree {
-    panes: HashMap<u64, (u64, bool)>,
+    panes: IdMap<u64, (u64, bool)>,
 }
 
 impl Tree {

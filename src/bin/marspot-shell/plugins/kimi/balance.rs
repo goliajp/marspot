@@ -19,7 +19,7 @@
 //! the month and paid use over the accounts, sends a pane that has to
 //! move where the allocation says, and moves resting panes as it plans.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -61,7 +61,7 @@ struct Tally {
 pub(super) struct Balance {
     pub(super) refused: Seen,
     told: heads_up::Ledger,
-    tallies: HashMap<u64, Tally>,
+    tallies: IdMap<u64, Tally>,
     pub(super) usage: Option<CcUsage>,
     /// The accounts a pane can be moved to.
     targets: Vec<(u8, PathBuf)>,
@@ -109,7 +109,7 @@ impl Balance {
         self.read_at = Some(Instant::now());
         self.usage = marspot::kimi_usage::read();
         self.targets = handoff::profiles(handoff::Agent::Kimi);
-        let (extras, feed_at) = if mode == AgentAllocation::Off { (Extras::new(), None) } else { extra::read_dated() };
+        let (extras, feed_at) = if mode == AgentAllocation::Off { (Extras::default(), None) } else { extra::read_dated() };
         if let Some(feed_at) = feed_at {
             let accounts = super::account::accounts(&extras, feed_at, at);
             if accounts != self.accounts {

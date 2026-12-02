@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::sync::Arc;
 
 use marspot_proc::ProcId;
@@ -142,7 +142,7 @@ fn helpers_two_moves_before_the_worker_comes_to_them_are_one() {
 fn helpers_a_move_is_written_down_by_the_worker_with_its_queue_full() {
     let dir = temp("movefull");
     let s = Arc::new(Shared::at(dir.join("events.log")));
-    rebuild::begin(&s, HashSet::new).unwrap();
+    rebuild::begin(&s, IdSet::default).unwrap();
     feed(&s, 10, vec![by("one")]);
     while s.queue(Job::Wake) {}
     note_move(&s, moved(Some("one"), OLD, NEW, None));
@@ -197,7 +197,7 @@ fn helpers_waiting_for_a_name_at_a_start_follow_none() {
     handed(&s, moved(Some("one"), OLD, NEW, None));
     // the user may have cleared it while no shell ran
     let again = Arc::new(Shared::at(s.log.clone()));
-    rebuild::begin(&again, || HashSet::from([10])).unwrap();
+    rebuild::begin(&again, || IdSet::from_iter([10])).unwrap();
     assert_eq!(again.table().map[&10].heir, Some(NEW));
     assert!(again.lock().names.unnamed.is_empty() && !again.lock().names.watching());
     look(&again, Some((NEW, "after-clear")));

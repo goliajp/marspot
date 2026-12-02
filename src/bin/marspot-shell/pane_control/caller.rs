@@ -9,7 +9,7 @@
 //! which that is a session's shell, matched by pid and start time; else
 //! `external`, everything outside the panes, all sharing one entry.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 
@@ -68,7 +68,7 @@ fn exe_of(pid: i32) -> String {
 pub(super) fn by_ancestry(
     pid: i32,
     parent_of: impl Fn(i32) -> Option<(i32, u64)>,
-    shells: &HashMap<i32, (u64, u64)>,
+    shells: &IdMap<i32, (u64, u64)>,
 ) -> Option<u64> {
     let mut at = pid;
     // a process table is a tree; the bound is for one that changes under the walk
@@ -106,7 +106,7 @@ pub(crate) fn chain(pid: i32, row_of: impl Fn(i32) -> Option<ProcRow>, shell: i3
 }
 
 /// Each live session's shell: pid → (start time, session).
-pub(super) fn shells_of(obs: &Observation) -> HashMap<i32, (u64, u64)> {
+pub(super) fn shells_of(obs: &Observation) -> IdMap<i32, (u64, u64)> {
     obs.live().filter_map(|s| s.shell.map(|id| (id.pid, (id.start_us, s.entry.id)))).collect()
 }
 

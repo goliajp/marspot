@@ -57,10 +57,10 @@ impl Daemon {
         let listener = marspot_term::uds_path::bind(dir.join("app-server-control.sock")).unwrap();
         let state = Arc::new(Mutex::new(State::default()));
         let s = Arc::clone(&state);
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             for c in listener.incoming().flatten() {
                 let s = Arc::clone(&s);
-                std::thread::spawn(move || serve(c, &s));
+                marspot_term::threads::spawn(move || serve(c, &s));
             }
         });
         Daemon { state }

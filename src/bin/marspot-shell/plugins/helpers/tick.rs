@@ -3,7 +3,7 @@
 //! queues work; nothing here touches a file or waits.  What comes due
 //! on a clock is the worker's (`timers`).
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -49,7 +49,7 @@ struct AtShell {
 /// shell's jobs change, or they are due one more look.
 #[derive(Debug, Default)]
 pub(super) struct Parked {
-    map: HashMap<u64, AtShell>,
+    map: IdMap<u64, AtShell>,
 }
 
 impl Parked {
@@ -87,7 +87,7 @@ fn jobs_of(obs: &Observation, parent: u64) -> u64 {
     jobs.fold(0, |sum, p| sum.wrapping_add(one(p.row.pid, p.row.start_us)))
 }
 
-pub(super) fn tick(s: &Arc<Shared>, host: &dyn PluginHost, in_turn: &mut HashMap<u64, Turn>, parked: &mut Parked) {
+pub(super) fn tick(s: &Arc<Shared>, host: &dyn PluginHost, in_turn: &mut IdMap<u64, Turn>, parked: &mut Parked) {
     let t = s.table();
     let now_ms = records::now_ms();
     in_turn.retain(|sid, _| t.map.contains_key(sid));
@@ -116,7 +116,7 @@ pub(super) fn tick(s: &Arc<Shared>, host: &dyn PluginHost, in_turn: &mut HashMap
 /// When the next tick is wanted for helpers whose session is missing
 /// from `obs` and which nobody closes yet: nothing else may ever bring
 /// one, as a pane that went changes no more.
-pub(super) fn gone_due(t: &Table, closing: &HashSet<u64>, obs: &Observation, now_ms: u64) -> TickDue {
+pub(super) fn gone_due(t: &Table, closing: &IdSet<u64>, obs: &Observation, now_ms: u64) -> TickDue {
     let missing = t.map.values().filter(|h| !closing.contains(&h.sid) && obs.session(h.sid).is_none());
     match missing.map(|h| h.started_ms + START_GRACE_MS + 1).min() {
         Some(at) if at <= now_ms => TickDue::Cadence,
@@ -149,7 +149,7 @@ pub(super) fn shell_in_front(obs: &Observation, parent: u64) -> bool {
 /// when one is back; the worker closes them ten minutes on.  Parents at
 /// their shell with a state that is not `Empty` go into `parked`.
 pub(super) fn reclaim(s: &Shared, host: &dyn PluginHost, t: &Table, now_ms: u64, obs: &Observation, parked: &mut Parked) {
-    let parents: HashSet<u64> = t.map.values().filter(|h| h.started.agent_caller()).map(|h| h.started.parent).collect();
+    let parents: IdSet<u64> = t.map.values().filter(|h| h.started.agent_caller()).map(|h| h.started.parent).collect();
     parked.map.retain(|p, _| parents.contains(p) && shell_in_front(obs, *p));
     let mut st = s.lock();
     st.no_agent.retain(|p, _| parents.contains(p));
@@ -183,7 +183,7 @@ pub(super) fn reclaim(s: &Shared, host: &dyn PluginHost, t: &Table, now_ms: u64,
 /// parent's shell is no longer in front or its jobs changed, and once
 /// at its recheck; once when a notice waits on a parent whose program
 /// changed (`retry`).
-pub(super) fn due(t: &Table, noted: &HashSet<u64>, parked: &Parked, obs: &Observation, retry: bool, now_ms: u64) -> TickDue {
+pub(super) fn due(t: &Table, noted: &IdSet<u64>, parked: &Parked, obs: &Observation, retry: bool, now_ms: u64) -> TickDue {
     let converging = |p: u64| !noted.contains(&p) && shell_in_front(obs, p) && !parked.contains(p);
     let mut held = parked.map.iter().filter(|(_, x)| x.parked);
     let watching = retry

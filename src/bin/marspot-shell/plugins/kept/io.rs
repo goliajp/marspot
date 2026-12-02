@@ -7,7 +7,8 @@
 //! its account reads the feeds and takes the accounts lock) all run here.  A job whose
 //! outcome the main thread has to act on knocks for a pass.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::IdSet;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -72,7 +73,7 @@ pub(crate) struct Found {
     pub(crate) read_at: Option<Instant>,
     /// Of the rows' sessions and the pending binds' panes, the ones
     /// still open (`cold_restore::pane_open`) as of that read.
-    pub(crate) open: HashSet<u64>,
+    pub(crate) open: IdSet<u64>,
     /// Opens that came to something since the main thread last looked.
     pub(crate) opened: Vec<(Ident, Result<u64, String>)>,
     /// Rows whose pane was opened again and whose bind is not written.
@@ -101,7 +102,7 @@ impl Io {
         let worker = Arc::clone(&s);
         // busy until the first files are loaded, so a settle waits for them
         s.todo.lock().unwrap().busy = true;
-        std::thread::Builder::new().name("kept-io".into()).spawn(move || run(&worker, dir))?;
+        marspot_term::threads::Builder::new().name("kept-io".into()).spawn(move || run(&worker, dir))?;
         Ok(Self { s })
     }
 
@@ -272,7 +273,7 @@ fn read(s: &Shared, rows: &mut Vec<Kept>, sig: &mut Option<Sig>, force: bool, bi
     }
     let mut news = binds.keep_rows(rows);
     let sids = rows.iter().filter_map(|k| k.sid).chain(binds.retries.values().map(|r| r.sid));
-    let open: HashSet<u64> = sids.filter(|s| cold::pane_open(*s)).collect();
+    let open: IdSet<u64> = sids.filter(|s| cold::pane_open(*s)).collect();
     let mut f = s.found.lock().unwrap();
     news |= f.rows != *rows || f.open != open;
     f.rows.clone_from(rows);

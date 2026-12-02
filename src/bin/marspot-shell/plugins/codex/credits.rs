@@ -6,7 +6,7 @@
 //! refusal and without saying so; a balance that falls in that state is
 //! the only sign of it.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot_peer::json;
 
@@ -36,7 +36,7 @@ struct Wallet {
 /// Per account, its newest balance and whether it fell; keyed by
 /// profile number, so bounded by it.
 #[derive(Debug, Default)]
-pub(super) struct Wallets(HashMap<u8, Wallet>);
+pub(super) struct Wallets(IdMap<u8, Wallet>);
 
 impl Wallets {
     /// A balance read at `at`; `spent` is the renewal of the account's
@@ -125,7 +125,7 @@ impl Acct {
 pub(super) struct Credit {
     pub now: i64,
     pub accts: Vec<Acct>,
-    pub rates: HashMap<u64, f64>,
+    pub rates: IdMap<u64, f64>,
 }
 
 /// The renewal of `a`'s week when the feed reads it as used up at `now`.
@@ -135,7 +135,7 @@ pub(super) fn spent_week(a: &AccountIn, now: i64) -> Option<i64> {
 
 /// Every account of the snapshot, judged by the newer of the feed's and
 /// a rollout's week reading.
-pub(super) fn accounts(snap: &Snapshot, limits: &HashMap<u8, (i64, f64, i64)>, wallets: &Wallets) -> Vec<Acct> {
+pub(super) fn accounts(snap: &Snapshot, limits: &IdMap<u8, (i64, f64, i64)>, wallets: &Wallets) -> Vec<Acct> {
     snap.accounts
         .iter()
         .map(|a| {

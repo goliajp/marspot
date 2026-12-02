@@ -5,6 +5,7 @@
 //! [`STABLE`] before this one and in every check since; one check
 //! without it starts it over.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 
@@ -86,7 +87,7 @@ pub struct Watch {
     pub limits: Limits,
     /// `STABLE` is divided by this (0 reads as 1); see `limits::scale`.
     pub scale: u64,
-    cpu: HashMap<ProcId, VecDeque<(u64, u64)>>,
+    cpu: IdMap<ProcId, VecDeque<(u64, u64)>>,
     seen: HashMap<Key, u64>,
 }
 

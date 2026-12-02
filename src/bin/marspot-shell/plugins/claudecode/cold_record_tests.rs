@@ -1,3 +1,4 @@
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 fn shell(pid: i32) -> pidtree::ProcId {
@@ -67,7 +68,7 @@ struct World {
     typed: Vec<(u64, SystemTime)>,
 }
 
-fn forget_in(rows: &mut Vec<LastBound>, gone: &mut HashMap<u64, Instant>, w: &World, now: Instant, wall: SystemTime) -> Vec<u64> {
+fn forget_in(rows: &mut Vec<LastBound>, gone: &mut IdMap<u64, Instant>, w: &World, now: Instant, wall: SystemTime) -> Vec<u64> {
     let shell = |sid: u64| w.shells.iter().find(|(s, _)| *s == sid).map(|e| e.1);
     let typed = |sid: u64| w.typed.iter().find(|(s, _)| *s == sid).map(|e| e.1);
     let u = Unbound { bound: &|sid| sid == 3, listed: &|sid| w.listed.contains(&sid), shell: &shell, last_input: &typed, now, wall };
@@ -81,7 +82,7 @@ fn forget_in(rows: &mut Vec<LastBound>, gone: &mut HashMap<u64, Instant>, w: &Wo
 fn rows_go_when_claude_left_the_same_shell_or_the_pane_was_closed() {
     let (t0, wall) = (Instant::now(), SystemTime::now());
     let mut rows = vec![row(1, 10), row(2, 20), row(3, 30), row(4, 40)];
-    let mut gone = HashMap::new();
+    let mut gone = IdMap::default();
     let w = World {
         listed: vec![1, 2, 3],
         shells: vec![(1, shell(10)), (2, shell_at(99, wall, Duration::from_secs(10))), (3, shell(30))],
@@ -100,7 +101,7 @@ fn rows_go_when_claude_left_the_same_shell_or_the_pane_was_closed() {
 fn a_session_process_gone_before_the_shell_keeps_its_row() {
     let (t0, wall) = (Instant::now(), SystemTime::now());
     let mut rows = vec![row(1, 10)];
-    let mut gone = HashMap::new();
+    let mut gone = IdMap::default();
     let w = World { listed: vec![1], shells: vec![], typed: vec![] };
     for later in [t0, t0 + Duration::from_secs(3600), t0 + Duration::from_secs(86_400)] {
         assert!(forget_in(&mut rows, &mut gone, &w, later, wall + later.duration_since(t0)).is_empty());
@@ -122,7 +123,7 @@ fn a_new_shell_past_the_window_or_typed_into_drops_its_row() {
         shells: vec![(1, young), (2, old), (4, typed)],
         typed: vec![(1, wall - Duration::from_secs(60)), (4, wall - Duration::from_secs(5))],
     };
-    assert_eq!(forget_in(&mut rows, &mut HashMap::new(), &w, t0, wall), vec![2, 4]);
+    assert_eq!(forget_in(&mut rows, &mut IdMap::default(), &w, t0, wall), vec![2, 4]);
     assert_eq!(rows[0].sid, 1, "input before the shell started does not count");
 }
 

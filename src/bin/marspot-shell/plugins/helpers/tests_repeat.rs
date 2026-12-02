@@ -2,7 +2,7 @@
 //! helper's next turn: from claude's records through the tick, the
 //! worker and a real inbox.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
 use marspot_chan::{Receiver, channel};
@@ -24,7 +24,7 @@ struct Told {
     _sandbox: StateSandbox,
     s: std::sync::Arc<Shared>,
     inbox: Receiver<String>,
-    in_turn: HashMap<u64, turn::Turn>,
+    in_turn: IdMap<u64, turn::Turn>,
     transcript: Vec<String>,
     ended: u32,
     notices: usize,
@@ -40,7 +40,7 @@ impl Told {
         let socket = dir.join("i.sock");
         let listener = UnixListener::bind(&socket).unwrap();
         let (tx, inbox) = channel();
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             for conn in listener.incoming().flatten() {
                 for line in BufReader::new(conn).lines().map_while(Result::ok) {
                     let _ = tx.send(line);
@@ -55,7 +55,7 @@ impl Told {
         feed(&s, 1, vec![Event::started(started(10, "claude", AgentKind::Claude)), Event::TaskDelivered]);
         std::fs::create_dir_all(s.dir_of(1)).unwrap();
         work::start(std::sync::Arc::clone(&s)).unwrap();
-        Told { _sandbox: sandbox, s, inbox, in_turn: HashMap::new(), transcript: Vec::new(), ended: 0, notices: 0 }
+        Told { _sandbox: sandbox, s, inbox, in_turn: IdMap::default(), transcript: Vec::new(), ended: 0, notices: 0 }
     }
 
     fn result(&self, text: &str) {

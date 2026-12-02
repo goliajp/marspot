@@ -102,7 +102,7 @@ pub(super) fn created_ms(thread: &str) -> Option<u64> {
 pub(super) fn assign(
     panes: &[Pane],
     threads: &HashMap<PathBuf, Vec<(String, String)>>,
-    current: &HashMap<u64, String>,
+    current: &marspot_term::id_hash::IdMap<u64, String>,
 ) -> BTreeMap<u64, Result<String, Unbound>> {
     let mut out: BTreeMap<u64, Result<String, Unbound>> = BTreeMap::new();
     let mut taken: Vec<(PathBuf, String)> = Vec::new();
@@ -374,24 +374,24 @@ mod tests {
         let stale = born(51_000, 1);
         let p = Pane { started_ms: 61_000, ..pane(2, "/p", None) };
         let ts = loaded(&[(stale.as_str(), "/p")]);
-        assert_eq!(assign(std::slice::from_ref(&p), &ts, &HashMap::new())[&2], Err(Unbound::NoThread));
+        assert_eq!(assign(std::slice::from_ref(&p), &ts, &Default::default())[&2], Err(Unbound::NoThread));
         // its own arrives: that one, and only that one
         let own = born(65_000, 2);
         let ts = loaded(&[(stale.as_str(), "/p"), (own.as_str(), "/p")]);
-        assert_eq!(assign(&[p], &ts, &HashMap::new())[&2], Ok(own));
+        assert_eq!(assign(&[p], &ts, &Default::default())[&2], Ok(own));
     }
 
     #[test]
     fn a_thread_is_a_processs_own_only_when_created_after_it_started() {
         let t = born(5_000, 1);
         let ts = loaded(&[(t.as_str(), "/p")]);
-        let at = |started_ms| assign(&[Pane { started_ms, ..pane(1, "/p", None) }], &ts, &HashMap::new())[&1].clone();
+        let at = |started_ms| assign(&[Pane { started_ms, ..pane(1, "/p", None) }], &ts, &Default::default())[&1].clone();
         assert_eq!(at(4_999), Ok(t.clone()));
         assert_eq!(at(5_000), Err(Unbound::NoThread), "the same millisecond is not after");
         assert_eq!(at(5_001), Err(Unbound::NoThread));
         // an id that carries no time is never guessed at
         let ts = loaded(&[("0f0e0d0c-0b0a-4000-8000-000000000001", "/p")]);
-        assert_eq!(assign(&[pane(1, "/p", None)], &ts, &HashMap::new())[&1], Err(Unbound::NoThread));
+        assert_eq!(assign(&[pane(1, "/p", None)], &ts, &Default::default())[&1], Err(Unbound::NoThread));
     }
 
     /// Where the title is to show the thread, a pane waits for it,
@@ -400,13 +400,13 @@ mod tests {
     fn nothing_is_guessed_where_the_title_will_say() {
         let ts = loaded(&[(N1, "/p")]);
         let p = Pane { title_expected: true, ..pane(1, "/p", None) };
-        assert_eq!(assign(std::slice::from_ref(&p), &ts, &HashMap::new())[&1], Err(Unbound::AwaitingTitle));
+        assert_eq!(assign(std::slice::from_ref(&p), &ts, &Default::default())[&1], Err(Unbound::AwaitingTitle));
         let shown = Pane { title_thread: thread_in_title(&format!("p | {N1}")), ..p.clone() };
-        assert_eq!(assign(&[shown], &ts, &HashMap::new())[&1], Ok(N1.into()));
+        assert_eq!(assign(&[shown], &ts, &Default::default())[&1], Ok(N1.into()));
         // a binding its process already has is not a guess
-        assert_eq!(assign(std::slice::from_ref(&p), &ts, &HashMap::from([(1, N1.to_string())]))[&1], Ok(N1.into()));
+        assert_eq!(assign(std::slice::from_ref(&p), &ts, &FromIterator::from_iter([(1, N1.to_string())]))[&1], Ok(N1.into()));
         // nor is the thread its command line resumes
-        assert_eq!(assign(&[Pane { argv_thread: Some(N1.into()), ..p }], &ts, &HashMap::new())[&1], Ok(N1.into()));
+        assert_eq!(assign(&[Pane { argv_thread: Some(N1.into()), ..p }], &ts, &Default::default())[&1], Ok(N1.into()));
     }
 
     /// A Codex whose title never says anything, alone in its directory.
@@ -415,7 +415,7 @@ mod tests {
         let first = born(1_001_500, 1);
         let ts = loaded(&[(first.as_str(), "/p")]);
         let p = Pane { title_expected: true, started_ms: 1_000_000, up_ms: TITLE_SILENT_MS, ..pane(1, "/p", None) };
-        let one = |p: &Pane, ts: &_| assign(std::slice::from_ref(p), ts, &HashMap::new())[&1].clone();
+        let one = |p: &Pane, ts: &_| assign(std::slice::from_ref(p), ts, &Default::default())[&1].clone();
         assert_eq!(one(&p, &ts), Ok(first.clone()));
         // its time is not up
         let early = Pane { up_ms: TITLE_SILENT_MS - 1, ..p.clone() };
@@ -435,14 +435,14 @@ mod tests {
         // it has named another since, and says nothing now
         assert_eq!(one(&Pane { title_moved: true, ..p.clone() }, &ts), Err(Unbound::AwaitingTitle));
         // two panes in the directory
-        let r = assign(&[p.clone(), Pane { sid: 2, ..p.clone() }], &ts, &HashMap::new());
+        let r = assign(&[p.clone(), Pane { sid: 2, ..p.clone() }], &ts, &Default::default());
         assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Err(Unbound::AwaitingTitle)));
     }
 
     #[test]
     fn a_pairing_made_under_a_silent_title_yields_to_a_second_thread_and_to_the_title() {
         let first = born(1_001_500, 1);
-        let cur = HashMap::from([(1, first.clone())]);
+        let cur = marspot_term::id_hash::IdMap::from_iter([(1, first.clone())]);
         let p = Pane { title_expected: true, started_ms: 1_000_000, up_ms: TITLE_SILENT_MS, ..pane(1, "/p", None) };
         let one = loaded(&[(first.as_str(), "/p")]);
         assert_eq!(assign(std::slice::from_ref(&p), &one, &cur)[&1], Ok(first.clone()));
@@ -466,7 +466,7 @@ mod tests {
             up_ms: TITLE_SETTLED_MS,
             ..pane(1, "/p", None)
         };
-        let one = |p: &Pane, ts: &_| assign(std::slice::from_ref(p), ts, &HashMap::new())[&1].clone();
+        let one = |p: &Pane, ts: &_| assign(std::slice::from_ref(p), ts, &Default::default())[&1].clone();
         assert_eq!(one(&p, &ts), Ok(old.into()));
         let early = Pane { up_ms: TITLE_SETTLED_MS - 1, ..p.clone() };
         assert_eq!(one(&early, &ts), Err(Unbound::AwaitingTitle));
@@ -483,11 +483,11 @@ mod tests {
         assert_eq!(one(&p, &loaded(&[(first.as_str(), "/p")])), Err(Unbound::NoThread));
         // another pane has it by a title that process wrote
         let other = Pane { sid: 2, cwd: "/q".into(), title_moved: true, ..p.clone() };
-        let r = assign(&[p.clone(), other], &ts, &HashMap::new());
+        let r = assign(&[p.clone(), other], &ts, &Default::default());
         assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Ok(old.to_string())));
         // a second pane in its directory, its title saying nothing yet
         let beside = Pane { sid: 2, title_thread: None, up_ms: 0, ..p.clone() };
-        assert_eq!(assign(&[p, beside], &ts, &HashMap::new())[&1], Ok(old.into()));
+        assert_eq!(assign(&[p, beside], &ts, &Default::default())[&1], Ok(old.into()));
     }
 
     /// Pane 487 on 2026-11-28: `codex` started after a reboot, on a
@@ -508,10 +508,10 @@ mod tests {
             ..pane(487, "/m", None)
         };
         let ts = HashMap::from([(PathBuf::from("/h2"), vec![(thread.to_string(), "/m".to_string()), (N1.to_string(), "/m".to_string())])]);
-        assert_eq!(assign(std::slice::from_ref(&p), &ts, &HashMap::new())[&487], Ok(thread.into()));
+        assert_eq!(assign(std::slice::from_ref(&p), &ts, &Default::default())[&487], Ok(thread.into()));
         // before its hours were up it waited, and said so
         let young = Pane { up_ms: TITLE_SETTLED_MS - 1, ..p };
-        assert_eq!(assign(&[young], &ts, &HashMap::new())[&487], Err(Unbound::AwaitingTitle));
+        assert_eq!(assign(&[young], &ts, &Default::default())[&487], Err(Unbound::AwaitingTitle));
     }
 
     /// A pane whose hours-old title an earlier codex left names the
@@ -534,11 +534,11 @@ mod tests {
         let a = stale_title_pane(x);
         // the other pane runs `codex resume <x>`, its title not yet seen
         let resumes = Pane { started_ms: 1_795_008_900_000, ..pane(2, "/q", Some(x)) };
-        let r = assign(&[a.clone(), resumes], &ts, &HashMap::new());
+        let r = assign(&[a.clone(), resumes], &ts, &Default::default());
         assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Ok(x.to_string())));
         // the other pane is bound to it from an earlier scan
         let bound = Pane { title_expected: true, started_ms: 1_795_008_900_000, ..pane(2, "/q", None) };
-        let cur = HashMap::from([(2, x.to_string())]);
+        let cur = marspot_term::id_hash::IdMap::from_iter([(2, x.to_string())]);
         let r = assign(&[a.clone(), bound.clone()], &ts, &cur);
         assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Ok(x.to_string())));
         // a binding whose thread has left that pane's directory holds nothing
@@ -552,7 +552,7 @@ mod tests {
         let ts = loaded(&[(x, "/p")]);
         let a = stale_title_pane(x);
         let c = Pane { sid: 2, cwd: "/q".into(), ..a.clone() };
-        let r = assign(&[a, c], &ts, &HashMap::new());
+        let r = assign(&[a, c], &ts, &Default::default());
         assert_eq!((&r[&1], &r[&2]), (&Err(Unbound::AwaitingTitle), &Err(Unbound::AwaitingTitle)));
     }
 
@@ -563,18 +563,18 @@ mod tests {
         let left = born(51_000, 1);
         let ts = loaded(&[(left.as_str(), "/p")]);
         let p = Pane { started_ms: 61_000, title_thread: thread_in_title(&format!("p | {left}")), ..pane(1, "/p", None) };
-        assert_eq!(assign(std::slice::from_ref(&p), &ts, &HashMap::new())[&1], Err(Unbound::AwaitingTitle));
+        assert_eq!(assign(std::slice::from_ref(&p), &ts, &Default::default())[&1], Err(Unbound::AwaitingTitle));
         // the process writes its own
         let own = born(65_000, 2);
         let ts = loaded(&[(left.as_str(), "/p"), (own.as_str(), "/p")]);
         let wrote = Pane { title_thread: thread_in_title(&format!("p | {own}")), title_moved: true, ..p.clone() };
-        assert_eq!(assign(&[wrote], &ts, &HashMap::new())[&1], Ok(own));
+        assert_eq!(assign(&[wrote], &ts, &Default::default())[&1], Ok(own));
         // and `/resume` back to the older one is then its own doing
         let back = Pane { title_moved: true, ..p.clone() };
-        assert_eq!(assign(&[back], &ts, &HashMap::new())[&1], Ok(left.clone()));
+        assert_eq!(assign(&[back], &ts, &Default::default())[&1], Ok(left.clone()));
         // `codex resume <id>` shows an older thread from the start
         let resumed = Pane { argv_thread: Some(left.clone()), ..p };
-        assert_eq!(assign(&[resumed], &ts, &HashMap::new())[&1], Ok(left));
+        assert_eq!(assign(&[resumed], &ts, &Default::default())[&1], Ok(left));
     }
 
     fn titled(sid: u64, cwd: &str, title: &str) -> Pane {
@@ -586,14 +586,14 @@ mod tests {
 
     #[test]
     fn one_pane_one_thread_binds() {
-        let r = assign(&[pane(1, "/p", None)], &loaded(&[(N1, "/p"), (N2, "/q")]), &HashMap::new());
+        let r = assign(&[pane(1, "/p", None)], &loaded(&[(N1, "/p"), (N2, "/q")]), &Default::default());
         assert_eq!(r[&1], Ok(N1.into()));
     }
 
     #[test]
     fn two_panes_in_one_directory_stay_unbound_without_ids() {
         let ts = loaded(&[(N1, "/p"), (N2, "/p")]);
-        let r = assign(&[pane(1, "/p", None), pane(2, "/p", None)], &ts, &HashMap::new());
+        let r = assign(&[pane(1, "/p", None), pane(2, "/p", None)], &ts, &Default::default());
         assert_eq!(r[&1], Err(Unbound::Shared));
         assert_eq!(r[&2], Err(Unbound::Shared));
     }
@@ -605,11 +605,11 @@ mod tests {
     fn nothing_is_paired_in_a_directory_another_codex_has_run_in() {
         let ts = loaded(&[(N1, "/p")]);
         let p = Pane { alone: false, ..pane(1, "/p", None) };
-        assert_eq!(assign(std::slice::from_ref(&p), &ts, &HashMap::new())[&1], Err(Unbound::Shared));
-        assert_eq!(assign(&[Pane { alone: true, ..p.clone() }], &ts, &HashMap::new())[&1], Ok(N1.into()));
+        assert_eq!(assign(std::slice::from_ref(&p), &ts, &Default::default())[&1], Err(Unbound::Shared));
+        assert_eq!(assign(&[Pane { alone: true, ..p.clone() }], &ts, &Default::default())[&1], Ok(N1.into()));
         // a title settles it all the same
         let shown = Pane { title_thread: thread_in_title(&format!("p | {N1}")), ..p };
-        assert_eq!(assign(&[shown], &ts, &HashMap::new())[&1], Ok(N1.into()));
+        assert_eq!(assign(&[shown], &ts, &Default::default())[&1], Ok(N1.into()));
     }
 
     /// Paired while it was alone; then a second thread its process
@@ -617,7 +617,7 @@ mod tests {
     /// longer known, and the pairing is not kept on a guess.
     #[test]
     fn a_pairing_is_given_up_when_a_second_thread_could_be_the_processs() {
-        let cur = HashMap::from([(1, N1.to_string())]);
+        let cur = marspot_term::id_hash::IdMap::from_iter([(1, N1.to_string())]);
         let p = pane(1, "/p", None);
         assert_eq!(assign(std::slice::from_ref(&p), &loaded(&[(N1, "/p")]), &cur)[&1], Ok(N1.into()));
         let two = loaded(&[(N1, "/p"), (N2, "/p")]);
@@ -625,11 +625,11 @@ mod tests {
         // one older than the process is not its own, and changes nothing
         let late = Pane { started_ms: 70_000, ..p.clone() };
         let older = born(51_000, 9);
-        let cur = HashMap::from([(1, born(80_000, 1))]);
+        let cur = marspot_term::id_hash::IdMap::from_iter([(1, born(80_000, 1))]);
         let ts = loaded(&[(cur[&1].as_str(), "/p"), (older.as_str(), "/p")]);
         assert_eq!(assign(&[late], &ts, &cur)[&1], Ok(cur[&1].clone()));
         // a thread the command line names is kept whatever else is there
-        let cur = HashMap::from([(1, N1.to_string())]);
+        let cur = marspot_term::id_hash::IdMap::from_iter([(1, N1.to_string())]);
         assert_eq!(assign(&[Pane { argv_thread: Some(N1.into()), ..p }], &two, &cur)[&1], Ok(N1.into()));
     }
 
@@ -637,7 +637,7 @@ mod tests {
     /// at either.
     #[test]
     fn one_pane_two_threads_stays_unbound() {
-        let r = assign(&[pane(1, "/p", None)], &loaded(&[(N1, "/p"), (N2, "/p")]), &HashMap::new());
+        let r = assign(&[pane(1, "/p", None)], &loaded(&[(N1, "/p"), (N2, "/p")]), &Default::default());
         assert_eq!(r[&1], Err(Unbound::Ambiguous { panes: 1, threads: 2 }));
     }
 
@@ -645,7 +645,7 @@ mod tests {
     fn a_named_thread_settles_its_pane_and_not_the_other_in_its_directory() {
         let ts = loaded(&[(N1, "/p"), (N2, "/p")]);
         let other = Pane { alone: false, ..pane(2, "/p", None) };
-        let r = assign(&[pane(1, "/p", Some(N2)), other], &ts, &HashMap::new());
+        let r = assign(&[pane(1, "/p", Some(N2)), other], &ts, &Default::default());
         assert_eq!(r[&1], Ok(N2.into()));
         assert_eq!(r[&2], Err(Unbound::Shared), "the thread left over is not the other pane's for being left over");
     }
@@ -653,7 +653,7 @@ mod tests {
     #[test]
     fn an_existing_binding_is_kept_and_dropped_when_its_thread_goes() {
         let ts = loaded(&[(N1, "/p"), (N2, "/q")]);
-        let cur = HashMap::from([(1, N1.to_string())]);
+        let cur = marspot_term::id_hash::IdMap::from_iter([(1, N1.to_string())]);
         assert_eq!(assign(&[pane(1, "/p", None)], &ts, &cur)[&1], Ok(N1.into()));
         let gone = loaded(&[(N3, "/p")]);
         assert_eq!(assign(&[pane(1, "/p", None)], &gone, &cur)[&1], Ok(N3.into()));
@@ -670,7 +670,7 @@ mod tests {
         let stale = "01a10000-0000-7000-8000-000000000000";
         let ts = loaded(&[(T1, "/p"), (T2, "/p"), (stale, "/p")]);
         let panes = [titled(1, "/p", "p | 01a161ee-50e9-7b50-8ad6-4bcae..."), titled(2, "/p", &format!("p | {T2}"))];
-        let r = assign(&panes, &ts, &HashMap::new());
+        let r = assign(&panes, &ts, &Default::default());
         assert_eq!(r[&1], Ok(T1.into()));
         assert_eq!(r[&2], Ok(T2.into()));
     }
@@ -678,7 +678,7 @@ mod tests {
     #[test]
     fn a_title_overrides_an_old_binding_and_names_nothing_it_cannot_find() {
         let ts = loaded(&[(T1, "/p"), (T2, "/q")]);
-        let cur = HashMap::from([(1, T1.to_string())]);
+        let cur = marspot_term::id_hash::IdMap::from_iter([(1, T1.to_string())]);
         let moved = titled(1, "/p", &format!("p | {T2}"));
         assert_eq!(assign(&[moved], &ts, &cur)[&1], Ok(T2.into()), "another directory is fine");
         let gone = titled(1, "/p", "p | 01a19999-0000-7000-8000-0000...");
@@ -691,7 +691,7 @@ mod tests {
     #[test]
     fn a_thread_claimed_by_a_title_is_not_given_to_another_pane() {
         let ts = loaded(&[(T1, "/p")]);
-        let cur = HashMap::from([(2, T1.to_string())]);
+        let cur = marspot_term::id_hash::IdMap::from_iter([(2, T1.to_string())]);
         let r = assign(&[titled(1, "/p", &format!("p | {T1}")), pane(2, "/p", Some(T1))], &ts, &cur);
         assert_eq!(r[&1], Ok(T1.into()));
         assert_eq!(r[&2], Err(Unbound::NoThread));

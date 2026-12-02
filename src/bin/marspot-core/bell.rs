@@ -79,7 +79,7 @@ mod tests {
         let (mut session, core) = UnixStream::pair().unwrap();
         let (tx, rx) = marspot_term::mailbox::channel();
         let (selection_tx, _selection_rx) = mpsc::channel();
-        let reader = std::thread::spawn(move || l3_reader_loop(core, 7, tx, selection_tx));
+        let reader = marspot_term::threads::spawn(move || l3_reader_loop(core, 7, tx, selection_tx));
         let bell = Frame::new(MsgType::PaneBell, Vec::new());
         bell.write_to(&mut session).unwrap();
         session.write_all(&frame_of_type(250)).unwrap();
@@ -127,8 +127,8 @@ mod tests {
         let (mut session, core) = UnixStream::pair().unwrap();
         let (tx, rx) = marspot_term::mailbox::channel();
         let (selection_tx, _selection_rx) = mpsc::channel();
-        let reader = std::thread::spawn(move || l3_reader_loop(core, 7, tx, selection_tx));
-        let writer = std::thread::spawn(move || {
+        let reader = marspot_term::threads::spawn(move || l3_reader_loop(core, 7, tx, selection_tx));
+        let writer = marspot_term::threads::spawn(move || {
             let bell = Frame::new(MsgType::PaneBell, Vec::new());
             for _ in 0..1000 {
                 bell.write_to(&mut session).unwrap();

@@ -185,7 +185,7 @@ pub(super) fn sqlite3_with(bin: &str, opts: &[&str], db: &Path, query: &str, lim
     let exited = Arc::new(Mutex::new(false));
     let (tx, rx) = marspot_chan::sync_channel(1);
     let flag = Arc::clone(&exited);
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         // waits for the exit and leaves the child unreaped
         unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT) };

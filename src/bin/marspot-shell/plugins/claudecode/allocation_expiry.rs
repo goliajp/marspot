@@ -10,7 +10,7 @@
 //! the middle of a cycle writes nothing for it until its next renewal
 //! or exhaustion.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::super::allocation_inputs::AccountIn;
 use crate::plugins::allocation::KAPPA_FABLE;
@@ -30,7 +30,7 @@ struct Cycle {
 
 #[derive(Debug, Default)]
 pub(super) struct Expiry {
-    cycles: HashMap<u8, Cycle>,
+    cycles: IdMap<u8, Cycle>,
 }
 
 /// `why=… week_left=… fable_lapsed=… plain_in_phi=… fable=…`, points.

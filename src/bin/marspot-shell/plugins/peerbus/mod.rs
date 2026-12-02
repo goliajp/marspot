@@ -166,7 +166,7 @@ impl Plugin for PeerbusPlugin {
         self.mail = Some(mail_proc::Keeper::start(mail_proc::dir(), inbox::peer_bin()));
         let (tx, rx) = sync_channel(CHANNEL);
         let w = Worker::new(tx.clone(), rx, owner);
-        let handle = std::thread::Builder::new()
+        let handle = marspot_term::threads::Builder::new()
             .name("peerbus".into())
             .spawn(move || w.run())
             .map_err(|e| PluginError::Other(format!("peerbus worker: {e}")))?;

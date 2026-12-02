@@ -2,7 +2,7 @@
 //! zombie watch tells a process outside every pane by the session id it
 //! inherited.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -27,7 +27,7 @@ pub(crate) fn sessions() -> Arc<Vec<ClaudePane>> {
     PANES.get().unwrap_or_default()
 }
 
-pub(super) fn publish(meta: &HashMap<u64, BindMeta>) {
+pub(super) fn publish(meta: &IdMap<u64, BindMeta>) {
     let mut panes: Vec<ClaudePane> = meta
         .iter()
         .filter(|(_, m)| !m.uuid.is_empty())

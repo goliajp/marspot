@@ -4,7 +4,7 @@
 //! Until then the helper's directory stays, as the container may write
 //! into it.  `containers/` itself stays: it says there ever was one.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::ffi::OsStr;
 use std::io::ErrorKind;
 use std::os::unix::ffi::OsStrExt;
@@ -33,7 +33,7 @@ pub(in super::super) fn pending(root: &Path, sid: u64) -> bool {
     file_of(root, sid).symlink_metadata().is_ok()
 }
 
-pub(super) fn all(root: &Path) -> HashSet<u64> {
+pub(super) fn all(root: &Path) -> IdSet<u64> {
     let rd = std::fs::read_dir(place(root)).into_iter().flatten().flatten();
     rd.filter_map(|e| e.file_name().to_str()?.parse().ok()).collect()
 }

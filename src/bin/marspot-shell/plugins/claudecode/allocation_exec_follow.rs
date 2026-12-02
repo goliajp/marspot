@@ -10,7 +10,7 @@
 //! (`counting`) the order is not declined, and each scan hands it over
 //! again so the pass that sees the count run out still has it.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::Mutex;
 
 use marspot_agent::sched::level2::exec::NOTICE_S;
@@ -61,7 +61,7 @@ pub(in crate::plugins::claudecode) fn take_counting() -> Vec<u64> {
 impl Exec {
     /// Orders the main thread started, landed or declined; the panes it
     /// counts down over, whose orders wait on.
-    pub(super) fn follow_pending(&mut self, a: &mut super::super::allocation_adapter::Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, log: &mut Vec<(&'static str, String)>) -> Vec<u64> {
+    pub(super) fn follow_pending(&mut self, a: &mut super::super::allocation_adapter::Allocation, snap: &Snapshot, holds: &IdMap<u64, Hold>, log: &mut Vec<(&'static str, String)>) -> Vec<u64> {
         let now = snap.now;
         let reports = take_started();
         let counting = take_counting();

@@ -21,6 +21,7 @@
 //! in a cell tall enough, and only the moment its rows are taken waits
 //! (the user typing, the agent's own list settling, the pane held).
 
+use marspot_term::id_hash::IdMap;
 use super::host::Sources;
 use super::*;
 use marspot::shell_proto::{StripAgent, StripRow, StripState};
@@ -74,7 +75,7 @@ impl CoreApp {
     }
 }
 
-type Names = std::collections::HashMap<u64, String>;
+type Names = IdMap<u64, String>;
 
 /// The row of a pane the shell has said nothing of yet: what the
 /// sidebar calls it, else its directory (as it was when the pane was

@@ -9,6 +9,7 @@
 //! Nothing here asks for a redraw; the only cost is the wake that
 //! carried the frame in.
 
+use marspot_term::id_hash::IdSet;
 use super::pane_reports::Reports;
 use super::*;
 use marspot::pane::ControlReach;
@@ -36,7 +37,7 @@ pub(super) struct PaneControl {
     pub(super) shadows: super::shadows::Shadows,
     pub(super) strips: super::helper_strip_records::Records,
     /// Kept panes whose agent does not run, as L1 marks them.
-    pub(super) kept_marks: std::collections::HashSet<u64>,
+    pub(super) kept_marks: IdSet<u64>,
     /// Dev seam only (`MARSPOT_DEV_PANE_CONTROL`): when to play one
     /// `PaneType` and one `PaneWatch` for the first session pane.
     dev_at: Option<Instant>,

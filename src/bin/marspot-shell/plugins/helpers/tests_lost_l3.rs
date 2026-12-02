@@ -3,7 +3,7 @@
 //! stand-in agent there has an inbox, exactly once, also across a start
 //! of the shell in between.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
@@ -66,7 +66,7 @@ fn inbox(path: &Path) -> Arc<Mutex<Vec<String>>> {
     let l = UnixListener::bind(path).unwrap();
     let got = Arc::new(Mutex::new(Vec::new()));
     let g = Arc::clone(&got);
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         for c in l.incoming().flatten() {
             for line in BufReader::new(c).lines().map_while(Result::ok) {
                 g.lock().unwrap().push(line);
@@ -88,7 +88,7 @@ fn start_claude(p: &Pane, socket: &Path) {
 /// What the plugin's tick and the worker would do for a while: notices
 /// to try again, and losses to tell.
 fn pump(s: &Arc<Shared>, rx: &marspot_chan::Receiver<Job>, for_: Duration, done: impl Fn() -> bool) {
-    let (host, mut in_turn, mut parked) = (host_with(&[]), HashMap::new(), tick::Parked::default());
+    let (host, mut in_turn, mut parked) = (host_with(&[]), IdMap::default(), tick::Parked::default());
     let until = Instant::now() + for_;
     while Instant::now() < until && !done() {
         tick::tick(s, &host, &mut in_turn, &mut parked);
@@ -125,13 +125,13 @@ fn helpers_a_helper_lost_to_a_restart_is_told_once_to_the_agent_that_comes_back(
     std::fs::create_dir_all(s.dir_of(helper)).unwrap();
     std::fs::write(s.result_path(helper), "lost-result-7731").unwrap();
     // the shell starts with the helper's session gone
-    super::super::rebuild::rebuild(&s, std::collections::HashSet::new);
+    super::super::rebuild::rebuild(&s, IdSet::default);
     pump(&s, &rx, Duration::from_secs(2), || s.lock().undelivered.holds(helper));
     assert!(s.lock().undelivered.holds(helper), "refused by the parent's shell, and kept");
     // and starts once more before the parent has an agent
     s.park();
     let (s, rx) = shared_at(&log_dir);
-    super::super::rebuild::rebuild(&s, std::collections::HashSet::new);
+    super::super::rebuild::rebuild(&s, IdSet::default);
     pump(&s, &rx, Duration::from_secs(2), || s.lock().undelivered.holds(helper));
     assert!(s.lock().undelivered.holds(helper) && s.table().lost.contains_key(&helper));
     let socket = p.root.0.join("i.sock");
@@ -143,7 +143,7 @@ fn helpers_a_helper_lost_to_a_restart_is_told_once_to_the_agent_that_comes_back(
     assert_eq!(told(&got, "is gone"), 1);
     assert!(std::fs::read_to_string(&s.log).unwrap().contains("lost_told\thow=delivered"));
     let (s, rx) = shared_at(&log_dir);
-    super::super::rebuild::rebuild(&s, std::collections::HashSet::new);
+    super::super::rebuild::rebuild(&s, IdSet::default);
     assert!(!rx.try_iter().any(|j| matches!(j, Job::TellLost { .. })), "not told again at the next start");
     drop(p.l3);
 }

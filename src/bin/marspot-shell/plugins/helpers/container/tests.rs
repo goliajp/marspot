@@ -273,7 +273,7 @@ fn container_sweep_takes_only_sessions_that_are_gone() {
     s.record(42, Event::started(started(3, "claude", AgentKind::Claude)));
     assert!(!pending::place(&s.root()).exists(), "no container ever: docker is not asked");
     begin(&s, 41, &args(AgentKind::Claude), "p", "auto", &ready(AgentKind::Claude, &dir)).unwrap();
-    assert_eq!(pending::all(&s.root()), [41].into());
+    assert_eq!(pending::all(&s.root()), [41].into_iter().collect());
     pending::gone(&s.root(), 41);
     assert!(pending::place(&s.root()).is_dir() && pending::all(&s.root()).is_empty() && !s.dir_of(41).exists());
     std::fs::remove_dir_all(&dir).unwrap();

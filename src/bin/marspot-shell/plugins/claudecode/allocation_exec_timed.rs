@@ -12,7 +12,7 @@
 //! made or called off, the plan is told not to call its window missed
 //! before the notice's minute and the typing grace are over.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -68,7 +68,7 @@ fn open(a: &Allocation, p: &PaneIn, hold: Hold, now: i64) -> (u32, Option<i64>) 
 /// scan, for the refusal path on the main thread to log with its move.
 static OPEN: Mutex<Vec<(u64, u32, Option<i64>)>> = Mutex::new(Vec::new());
 
-pub(in crate::plugins::claudecode) fn publish_open(a: &Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>) {
+pub(in crate::plugins::claudecode) fn publish_open(a: &Allocation, snap: &Snapshot, holds: &IdMap<u64, Hold>) {
     let v = snap.panes.iter().take(CAP).map(|p| {
         let (tasks, oldest) = open(a, p, holds.get(&p.sid).copied().unwrap_or_default(), snap.now);
         (p.sid, tasks, oldest)
@@ -144,7 +144,7 @@ impl Exec {
     /// switch; an open window to the same account, and that window carries
     /// it; anything else (another account, a window not open yet), and the
     /// switch is called off as `no_longer_planned`.
-    pub(super) fn kept_watches(&mut self, a: &mut Allocation, watches: &[Watch], holds: &HashMap<u64, Hold>, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) -> Vec<Watch> {
+    pub(super) fn kept_watches(&mut self, a: &mut Allocation, watches: &[Watch], holds: &IdMap<u64, Hold>, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) -> Vec<Watch> {
         let mut v = Vec::new();
         let mut off = Vec::new();
         for (sid, n) in self.noticed.iter_mut().filter(|(_, n)| n.kept && n.sent) {

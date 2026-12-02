@@ -1,3 +1,4 @@
+use marspot_term::id_hash::IdSet;
 use std::process::{Child, Command, Stdio};
 use marspot_chan::channel;
 use std::time::{Duration, Instant};
@@ -236,7 +237,7 @@ fn a_same_name_process_in_the_agents_group_is_the_agent() {
     // a row of this process renamed: the test binary's own name reads as a marspot process
     let me = ProcRow { comm: "gemini".into(), ..pidtree::proc_row(std::process::id() as i32).unwrap() };
     let group = Some((me.pgid, me.comm.clone()));
-    let guard = Guard { sid: 1, shell: None, agent: None, agent_group: group, ancestors: HashSet::new() };
+    let guard = Guard { sid: 1, shell: None, agent: None, agent_group: group, ancestors: IdSet::default() };
     assert_eq!(guard.forbids(&me), Some("it is your pane's agent"));
     let other = ProcRow { comm: "node".into(), ..me.clone() };
     assert_eq!(guard.forbids(&other), None, "another name in the group is not the agent");

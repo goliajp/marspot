@@ -14,7 +14,7 @@ mod page;
 #[cfg(test)]
 mod tests;
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -60,7 +60,7 @@ struct Entry {
 
 #[derive(Default)]
 struct State {
-    entries: HashMap<u64, Entry>,
+    entries: IdMap<u64, Entry>,
     next_sub: u64,
 }
 

@@ -2,7 +2,8 @@
 //! Runs on the watch's own thread (`plugin`): it reads transcripts and
 //! stats files, which may block for seconds on a network mount.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
+use std::collections::HashSet;
 use std::path::PathBuf;
 
 use marspot::lx_info;
@@ -24,7 +25,7 @@ pub(super) struct Checker {
     attrib: Attributor,
     probe: Live,
     watch: Watch,
-    files: HashMap<u64, PaneFiles>,
+    files: IdMap<u64, PaneFiles>,
     pacers: store::Pacers,
     /// Suspects already logged, while what they name lives.
     logged: HashSet<Key>,
@@ -53,7 +54,7 @@ impl Checker {
             attrib: Attributor::default(),
             probe: Live::default(),
             watch: Watch::default(),
-            files: HashMap::new(),
+            files: IdMap::default(),
             pacers,
             logged: HashSet::new(),
             teller: Teller::default(),
@@ -100,7 +101,7 @@ impl Checker {
         let turn_ended = |sid: u64| files.get(&sid).is_some_and(|f| f.log.main.turn_ended.is_some());
         let cx = Cx { notify, now, scale, dir: &self.dir, reach: &reach, turn_ended: &turn_ended };
         let told = self.teller.tell(&cx, &suspects, self.pacers.of(notify), &mut deliver::deliver);
-        let open: HashSet<u64> = known.claude.iter().map(|c| c.sid).collect();
+        let open: IdSet<u64> = known.claude.iter().map(|c| c.sid).collect();
         let before = self.pacers.tsv();
         let alive = |id: &str| alive(id, &obs.table, &self.files);
         self.logged.retain(|k| alive(&k.id));
@@ -138,7 +139,7 @@ impl Checker {
 
     /// Record the processes closed panes left, after the claude panes'
     /// own placements have had this check's reads.
-    fn orphans(&mut self, obs: &crate::observe::Observation, in_pane: &HashSet<i32>, known: &Known, now: u64, l: &Limits) {
+    fn orphans(&mut self, obs: &crate::observe::Observation, in_pane: &IdSet<i32>, known: &Known, now: u64, l: &Limits) {
         let (found, later) = orphans::closed(obs, in_pane, known, &mut self.attrib);
         let s = scene(now, &obs.table, Vec::new(), found);
         self.orphan_watch.limits = l.clone();
@@ -160,7 +161,7 @@ impl Checker {
 
     /// Z0: unreaped children of the shell and of the panes' processes,
     /// logged when the counts change.
-    fn z0(&mut self, in_pane: &HashSet<i32>) {
+    fn z0(&mut self, in_pane: &IdSet<i32>) {
         let counts = rules::z0(&marspot_proc::zombies(), std::process::id() as i32, |p| in_pane.contains(&p));
         if counts != self.unreaped {
             let total: usize = counts.iter().map(|(_, n)| n).sum();
@@ -187,7 +188,7 @@ fn scene<'a>(now: u64, table: &'a ProcTable, panes: Vec<PaneIn<'a>>, outside: Ve
 /// What item `id` names still lives: the process `pid@start_us` runs,
 /// or the subagent `agent:<id>` is of a pane's claude process and not
 /// finished.
-fn alive(id: &str, table: &ProcTable, files: &HashMap<u64, PaneFiles>) -> bool {
+fn alive(id: &str, table: &ProcTable, files: &IdMap<u64, PaneFiles>) -> bool {
     if let Some(sub) = id.strip_prefix("agent:") {
         return files.values().any(|f| f.has_sub(sub));
     }
@@ -225,7 +226,7 @@ mod tests {
         let me = std::process::id() as i32;
         let table = ProcTable::take();
         let start = table.get(me).unwrap().start_us;
-        let files = HashMap::new();
+        let files = IdMap::default();
         assert!(alive(&format!("{me}@{start}"), &table, &files));
         assert!(!alive(&format!("{me}@{}", start + 1), &table, &files), "another process with the pid");
         assert!(!alive("agent:a1", &table, &files), "no pane reads that subagent");

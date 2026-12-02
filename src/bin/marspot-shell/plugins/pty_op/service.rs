@@ -1,6 +1,7 @@
 //! The queue every scripted pane operation goes through: one run at a
 //! time per pane.
 
+use marspot_term::id_hash::IdMap;
 use std::sync::Arc;
 
 use super::after_typed::{self, AfterTyped};
@@ -71,8 +72,8 @@ pub(super) const MAX_QUEUED_PER_PANE: usize = 8;
 pub struct PtyOps {
     io: Arc<dyn PtyIo>,
     receipts: Option<Arc<crate::receipts::Receipts>>,
-    queued: std::collections::HashMap<u64, std::collections::VecDeque<(OpId, PtyOp, usize)>>,
-    active: std::collections::HashMap<u64, (OpId, &'static str)>,
+    queued: IdMap<u64, std::collections::VecDeque<(OpId, PtyOp, usize)>>,
+    active: IdMap<u64, (OpId, &'static str)>,
     /// Where runners post their outcomes; drained by `pump`.
     sink: Arc<std::sync::Mutex<Vec<OpReport>>>,
     next_id: u64,
@@ -87,8 +88,8 @@ impl PtyOps {
         Self {
             io,
             receipts: None,
-            queued: std::collections::HashMap::new(),
-            active: std::collections::HashMap::new(),
+            queued: IdMap::default(),
+            active: IdMap::default(),
             sink: Arc::new(std::sync::Mutex::new(Vec::new())),
             next_id: 1,
             after_typed: None,

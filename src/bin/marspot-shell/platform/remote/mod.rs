@@ -143,7 +143,7 @@ static SUP: Mutex<Supervisor> = Mutex::new(Supervisor { run: None, previous_look
 /// Read the settings and start, keep or end the process to match; off
 /// the calling thread, which may be the main one.
 pub(crate) fn reconcile() {
-    let spawned = std::thread::Builder::new().name("remote-reconcile".into()).spawn(|| {
+    let spawned = marspot_term::threads::Builder::new().name("remote-reconcile".into()).spawn(|| {
         let body = std::fs::read_to_string(marspot::settings::path()).unwrap_or_default();
         if let Some(cfg) = Config::of_env(Want::parse(&body)) {
             SUP.lock().unwrap_or_else(|p| p.into_inner()).apply(cfg);
@@ -171,7 +171,7 @@ impl Supervisor {
         }
         let spawned = UnixStream::pair().and_then(|(wake, waker)| {
             let want = cfg.want.clone();
-            let thread = std::thread::Builder::new().name("remote-proc".into()).spawn(move || serve(&cfg, waker, adopted))?;
+            let thread = marspot_term::threads::Builder::new().name("remote-proc".into()).spawn(move || serve(&cfg, waker, adopted))?;
             Ok(Running { wake, thread, want })
         });
         match spawned {

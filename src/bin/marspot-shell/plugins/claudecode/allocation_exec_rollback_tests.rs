@@ -3,6 +3,7 @@
 //! reported, and the calls-off that answer a notice so that no rollback
 //! follows.
 
+use marspot_term::id_hash::IdMap;
 use marspot_agent::sched::level2::exec_gate::{NOTICE_ANSWER_S, RESUME_S, Rollback};
 
 use super::*;
@@ -160,7 +161,7 @@ fn allocation_exec_a_retargeted_notice_that_meets_typing_rolls_nothing_back() {
     let mut log = Vec::new();
     scan(&mut x, &mut a, &snap(NOW, &[(441, 3, true)]), &quiet(false), &[watch()], &mut log);
     let eight = Watch { to: 8, ..watch() };
-    let typed = |t: i64| HashMap::from([(441, Hold { typed_at: Some(t), ..hold(false, false) })]);
+    let typed = |t: i64| IdMap::from_iter([(441, Hold { typed_at: Some(t), ..hold(false, false) })]);
     scan(&mut x, &mut a, &snap(NOW + 30, &[(441, 3, true)]), &quiet(false), &[eight], &mut log);
     assert_eq!(cancels(&a, "retargeted"), 1, "{:?}", events(&a, "switch"));
     assert_eq!(events(&a, "told").len(), 2, "told again, of P8");

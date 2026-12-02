@@ -10,7 +10,8 @@
 //! it: in the file's notes for a file-backed pane, in `sb_links` for one
 //! kept in RAM.
 
-use std::collections::{HashMap, VecDeque};
+use crate::id_hash::IdMap;
+use std::collections::VecDeque;
 use std::hash::{BuildHasher, RandomState};
 
 use super::{Cell, Grid};
@@ -44,7 +45,7 @@ pub(super) struct LinkPool {
     /// pieces -- a program redrawing a line, or a URI split across a
     /// wrap -- takes one id rather than one per piece.  A collision
     /// only costs a second entry for the same text.
-    index: HashMap<u64, u16>,
+    index: IdMap<u64, u16>,
     hasher: RandomState,
     /// What the last sweep left.
     kept: usize,

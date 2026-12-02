@@ -1,6 +1,7 @@
 //! The shell's whole state: its windows, the live core, the supervisor's
 //! bookkeeping, the plugin host and the channels the main loop drains.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 pub(crate) struct ShellApp {
@@ -31,7 +32,7 @@ pub(crate) struct ShellApp {
     /// opened yet, keyed by the id it will carry.  A restore knows its
     /// slot (the core named it); a Cmd-N window takes the next free
     /// one.  Consumed by `window_opened`.
-    pub(crate) pending_frame_index: std::collections::HashMap<u32, usize>,
+    pub(crate) pending_frame_index: IdMap<u32, usize>,
     /// Next id to hand a window.  Monotonic and never reused within a
     /// run: the core keys `WindowState` off it, and a recycled id
     /// would let a closed window's frames land in its successor.
@@ -211,7 +212,7 @@ pub(crate) struct ShellApp {
     /// Active PaneSessions held by L1 plugins, keyed by shelld
     /// session_id.  At most one per pane.
     pub(crate) active_pane_sessions:
-        std::collections::HashMap<u64, ActivePaneSession>,
+        IdMap<u64, ActivePaneSession>,
     /// In-memory mirror of `window-state.bin`, seeded from disk at
     /// startup and updated on every save.
     ///

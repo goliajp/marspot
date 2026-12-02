@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1256"  # a conversation subscription whose pane closed ends with a gone line though its binding stands
-core    = "0.12.911"  # marspot-term: settings say whether the file was touched apart from whether they changed
-session = "0.11.527"  # marspot-term: settings say whether the file was touched apart from whether they changed
+shell   = "0.7.1260"  # threads that return nothing start through one non-generic spawn
+core    = "0.12.915"  # threads that return nothing start through one non-generic spawn
+session = "0.11.531"  # threads that return nothing start through one non-generic spawn

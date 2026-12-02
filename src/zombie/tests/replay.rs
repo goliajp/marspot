@@ -11,7 +11,7 @@
 //! which commands are the same, which files a tail follows, which kind of
 //! place a working directory is.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::fs;
 use std::path::PathBuf;
 
@@ -33,8 +33,8 @@ struct Fixture {
     now: u64,
     table: ProcTable,
     probe: MapProbe,
-    env: HashMap<i32, Env>,
-    argv: HashMap<i32, Vec<String>>,
+    env: IdMap<i32, Env>,
+    argv: IdMap<i32, Vec<String>>,
     /// (sid, shell, agent kind, session or thread)
     panes: Vec<(u64, i32, String, String)>,
 }
@@ -49,8 +49,8 @@ fn load() -> Fixture {
         now: 0,
         table: ProcTable::from_rows(Vec::new()),
         probe: MapProbe::default(),
-        env: HashMap::new(),
-        argv: HashMap::new(),
+        env: IdMap::default(),
+        argv: IdMap::default(),
         panes: Vec::new(),
     };
     let mut rows = Vec::new();
@@ -125,7 +125,7 @@ struct Run {
 
 fn run(f: &Fixture, watch: &mut Watch, probe: &mut MapProbe, now: u64) -> Run {
     let claude: Vec<&(u64, i32, String, String)> = f.panes.iter().filter(|p| p.2 == "claude").collect();
-    let mut in_pane: HashSet<i32> = HashSet::new();
+    let mut in_pane: IdSet<i32> = IdSet::default();
     for p in &f.panes {
         in_pane.insert(p.1);
         in_pane.extend(f.table.descendants(p.1).iter().map(|r| r.pid));

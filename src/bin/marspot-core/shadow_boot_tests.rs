@@ -1,6 +1,7 @@
 //! Which panes a core starting up keeps in no window, against real
 //! `marspot-session` processes.
 
+use marspot_term::id_hash::IdSet;
 use super::super::shadows::tests::{app_with_parent, drive, open_shadow, sandbox, wait_for};
 use crate::pane_control::Route;
 use marspot::shell_proto::decode_pane_spawned;
@@ -10,7 +11,7 @@ use marspot::shell_proto::SHADOW_IDLE_DEFAULT_S;
 use marspot::state::{SavedPane, SavedWindowLayout};
 use marspot_term::session_registry as reg;
 
-fn sids(panes: &[Pane]) -> HashSet<u64> {
+fn sids(panes: &[Pane]) -> IdSet<u64> {
     panes.iter().filter_map(Pane::shelld_session_id).collect()
 }
 
@@ -32,7 +33,7 @@ fn four(with_record: bool) -> (u64, u64, u64, u64, (Sender<CoreEvent>, marspot_t
     (psid, top, shown, hidden, (tx, rx))
 }
 
-fn boot(psid: u64, tx: &Sender<CoreEvent>) -> (HashSet<u64>, HashSet<u64>) {
+fn boot(psid: u64, tx: &Sender<CoreEvent>) -> (IdSet<u64>, IdSet<u64>) {
     let saved = SavedWindowLayout {
         grid_cols: 1,
         grid_rows: 1,
@@ -52,8 +53,8 @@ fn shadow_boot_a_top_pane_in_no_window_stays_hidden_and_a_shown_child_is_shown()
     let _sb = sandbox();
     let (psid, top, shown, hidden, (tx, _rx)) = four(true);
     let (window, shadows) = boot(psid, &tx);
-    assert_eq!(window, [psid, shown].into(), "the child that was shown is back in a window");
-    assert_eq!(shadows, [top, hidden].into(), "the top pane in no window stays in none");
+    assert_eq!(window, [psid, shown].into_iter().collect(), "the child that was shown is back in a window");
+    assert_eq!(shadows, [top, hidden].into_iter().collect(), "the top pane in no window stays in none");
     assert_eq!(reg::read_session_entry(shown).unwrap().shadow_of, psid, "still its parent's child");
 }
 
@@ -64,11 +65,11 @@ fn shadow_boot_without_a_record_children_go_to_the_shadows() {
     let _sb = sandbox();
     let (psid, top, shown, hidden, (tx, _rx)) = four(false);
     let (window, shadows) = boot(psid, &tx);
-    assert_eq!(window, [psid, top].into());
-    assert_eq!(shadows, [shown, hidden].into());
+    assert_eq!(window, [psid, top].into_iter().collect());
+    assert_eq!(shadows, [shown, hidden].into_iter().collect());
 }
 
-fn recorded() -> HashSet<u64> {
+fn recorded() -> IdSet<u64> {
     hidden_record().expect("the core keeps a record")
 }
 
@@ -80,14 +81,14 @@ fn shadow_boot_record_loses_a_pane_when_it_ends() {
     let (mut app, rx, psid) = app_with_parent(&sb);
     let sid = open_shadow(&mut app, &rx, 7, psid);
     let other = open_shadow(&mut app, &rx, 8, psid);
-    assert_eq!(recorded(), [sid, other].into());
+    assert_eq!(recorded(), [sid, other].into_iter().collect());
     app.inject_input(sid, b"q\r");
     wait_for("the ended pane left the record", || {
         drive(&mut app, &rx);
         app.pump_all();
         !recorded().contains(&sid)
     });
-    assert_eq!(recorded(), [other].into(), "the live one stays");
+    assert_eq!(recorded(), [other].into_iter().collect(), "the live one stays");
 }
 
 /// The record lists only panes the core holds, and a spawn past the
@@ -100,7 +101,7 @@ fn shadow_boot_record_stays_within_the_session_cap() {
     sb.set("MARSPOT_SESSION_CAP", &CAP.to_string());
     let (mut app, rx, psid) = app_with_parent(&sb);
     let lines = || std::fs::read_to_string(record_path()).unwrap().lines().count();
-    let hidden: HashSet<u64> = (0..CAP as u32 - 1).map(|r| open_shadow(&mut app, &rx, 10 + r, psid)).collect();
+    let hidden: IdSet<u64> = (0..CAP as u32 - 1).map(|r| open_shadow(&mut app, &rx, 10 + r, psid)).collect();
     assert_eq!(recorded(), hidden, "the parent and three panes in no window fill the cap");
     assert_eq!(lines(), CAP - 1);
     assert_eq!(app.dev_open_shadow(20, psid), Route::Forwarded, "the spawn is tried");

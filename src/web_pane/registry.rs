@@ -110,7 +110,7 @@ fn changed(mut b: MutexGuard<'static, Book>, urgent: bool) {
     drop(b);
     static WRITER: Once = Once::new();
     WRITER.call_once(|| {
-        let spawned = std::thread::Builder::new().name("web-panes-writer".into()).spawn(|| loop {
+        let spawned = marspot_term::threads::Builder::new().name("web-panes-writer".into()).spawn(|| loop {
             wait_due();
             write_pending();
         });

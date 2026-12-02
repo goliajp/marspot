@@ -112,7 +112,7 @@ pub fn init(component: &'static str) {
         .map(|v| v != "0")
         .unwrap_or(true)
     {
-        std::thread::Builder::new()
+        crate::threads::Builder::new()
             .name("marspot-logx-gc-startup".into())
             .spawn(gc::sweep_startup)
             .ok();

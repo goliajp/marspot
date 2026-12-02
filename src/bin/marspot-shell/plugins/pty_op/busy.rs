@@ -9,7 +9,7 @@
 //! entry per pane, the latest, so the table is as big as the number of
 //! panes and no bigger.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::Mutex;
 
 use marspot::shell_proto::{PaneBusy, PaneFree};
@@ -24,12 +24,12 @@ pub enum BusyDecl {
     Free(PaneFree),
 }
 
-static PENDING: Mutex<Option<HashMap<u64, BusyDecl>>> = Mutex::new(None);
+static PENDING: Mutex<Option<IdMap<u64, BusyDecl>>> = Mutex::new(None);
 
 /// Say what pane `sid` is; replaces what was said of it and not yet
 /// taken.
 pub fn declare(sid: u64, decl: BusyDecl) {
-    PENDING.lock().unwrap().get_or_insert_with(HashMap::new).insert(sid, decl);
+    PENDING.lock().unwrap().get_or_insert_with(Default::default).insert(sid, decl);
 }
 
 /// Everything declared since the last call, emptied.

@@ -8,7 +8,7 @@
 //! [`ADOPT_WITHIN`] is closed and its record removed: its session ended
 //! or moved while the shell was being replaced.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::time::{Duration, Instant};
 
 use marspot_peer::panes::Pane;
@@ -33,7 +33,7 @@ pub(super) struct MailSide {
 impl Worker {
     /// The pids of the relays the message process keeps from an
     /// earlier image: their records are not leftovers.
-    pub(super) fn relays_kept(&mut self) -> HashSet<i32> {
+    pub(super) fn relays_kept(&mut self) -> IdSet<i32> {
         self.mail.adoptable = mail_client::relays(&mail_proc::dir());
         if !self.mail.adoptable.is_empty() {
             lx_info!("peerbus.inbox.kept", "inboxes an earlier image left are waiting to be taken back", count = self.mail.adoptable.len());
@@ -45,7 +45,7 @@ impl Worker {
     /// Close each kept inbox no binding took back.
     pub(super) fn adopt_due(&mut self) {
         self.mail.adopt_until = None;
-        let taken: HashSet<i32> = self.bindings.values().map(|b| b.inbox.relay_pid()).chain(self.gemini.values().map(|g| g.inbox.relay_pid())).collect();
+        let taken: IdSet<i32> = self.bindings.values().map(|b| b.inbox.relay_pid()).chain(self.gemini.values().map(|g| g.inbox.relay_pid())).collect();
         for (id, pid) in std::mem::take(&mut self.mail.adoptable) {
             if taken.contains(&pid) {
                 continue;

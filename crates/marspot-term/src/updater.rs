@@ -34,8 +34,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
-use std::thread;
+use marspot_chan::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 mod verify;
@@ -65,7 +64,7 @@ pub struct Poller {
 /// Spawn the background updater.
 pub fn spawn(version: String) -> Poller {
     let (stop, stopped) = channel();
-    thread::Builder::new()
+    crate::threads::Builder::new()
         .name("marspot-updater".into())
         .spawn(move || {
             // Stagger a touch so we don't race the GUI's first paint on
@@ -598,13 +597,13 @@ mod poll_tests {
         let (stop, stopped) = channel();
         let checks = Arc::new(AtomicU32::new(0));
         let counted = Arc::clone(&checks);
-        let t = thread::spawn(move || {
+        let t = crate::threads::spawn(move || {
             poll(&stopped, Duration::ZERO, Duration::from_secs(3600), || {
                 counted.fetch_add(1, Ordering::SeqCst);
             });
         });
         while checks.load(Ordering::SeqCst) == 0 {
-            thread::yield_now();
+            std::thread::yield_now();
         }
         drop(stop);
         t.join().expect("the thread ends");

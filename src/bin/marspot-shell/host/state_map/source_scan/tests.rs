@@ -89,7 +89,7 @@ fn a_hole_is_registered_when_a_placeholder_takes_it() {
 fn a_test_only_field_variant_or_arm_hides_nothing_after_it() {
     let got = scan(&[(
         "x/sidecar.rs",
-        "struct LineExtras {\n a: u8,\n #[cfg(test)]\n probe: HashMap<u8, Vec<u8>>,\n b: u8,\n}\nimpl LineExtras { fn open() { state_root().join(\"after-a-field\"); } }\nenum E { A, #[cfg(test)] B(u8), C }\nfn g() { state_root().join(\"after-a-variant\"); }\nstruct L { #[cfg(test)] last: u8 }\nfn h(e: E) { match e { #[cfg(test)] E::B(_) => state_root().join(\"test-arm\"), _ => state_root().join(\"after-an-arm\") }; }",
+        "struct LineExtras {\n a: u8,\n #[cfg(test)]\n probe: IdMap<u8, Vec<u8>>,\n b: u8,\n}\nimpl LineExtras { fn open() { state_root().join(\"after-a-field\"); } }\nenum E { A, #[cfg(test)] B(u8), C }\nfn g() { state_root().join(\"after-a-variant\"); }\nstruct L { #[cfg(test)] last: u8 }\nfn h(e: E) { match e { #[cfg(test)] E::B(_) => state_root().join(\"test-arm\"), _ => state_root().join(\"after-an-arm\") }; }",
     )]);
     assert_eq!(got, ["after-a-field", "after-a-variant", "after-an-arm"]);
 }

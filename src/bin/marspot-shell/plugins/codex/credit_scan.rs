@@ -18,7 +18,7 @@
 //! deadline and says it did not finish; the accounts of a directory read
 //! to its end, or to the stop above, are settled.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -63,10 +63,10 @@ pub(super) struct Want {
 #[derive(Debug, Default)]
 pub(super) struct Scanned {
     pub wants: Vec<Want>,
-    pub found: HashMap<u8, Found>,
+    pub found: IdMap<u8, Found>,
     /// The accounts whose directory was read to the end or to the stop,
     /// each with the start of the newest day opened, if any was.
-    pub settled: HashMap<u8, Option<i64>>,
+    pub settled: IdMap<u8, Option<i64>>,
     pub complete: bool,
     /// Whether the scan ran at background priority.
     pub background: bool,

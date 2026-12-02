@@ -4,7 +4,7 @@
 //! clock.  The first conversation the agent is seen in is the one the
 //! helpers follow, so one it moves to later (a `/clear`) is not.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -17,7 +17,7 @@ use crate::plugins::peerbus::{Conversation, conversation_of_agent, record_files}
 #[derive(Default)]
 pub(super) struct Names {
     /// The parents waiting.
-    pub unnamed: HashSet<u64>,
+    pub unnamed: IdSet<u64>,
     /// Something they wait on changed, or one was added: look.
     due: bool,
     watch: Option<Watch>,

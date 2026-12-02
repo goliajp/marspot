@@ -1,7 +1,7 @@
 //! A claude helper's approval prompt, by its record and its screen.
 
+use marspot_term::id_hash::IdMap;
 use std::cell::Cell;
-use std::collections::HashMap;
 
 use marspot_agent::state::{BusyKind, PaneStatus};
 use marspot_peer::control::AgentKind;
@@ -156,7 +156,7 @@ fn helpers_a_prompt_on_the_screen_is_a_stop_before_the_pane_falls_quiet() {
     let dir = temp("askstop");
     let (s, rx) = shared_at(&dir);
     feed(&s, 1, vec![Event::started(started(10, "claude", AgentKind::Claude)), Event::TaskDelivered]);
-    let (mut in_turn, mut parked) = (HashMap::new(), tick::Parked::default());
+    let (mut in_turn, mut parked) = (IdMap::default(), tick::Parked::default());
     let busy = host_with(&[(1, PaneStatus::Busy(BusyKind::Output))]);
     let blocked = |rx: &marspot_chan::Receiver<Job>| rx.try_iter().filter(|j| matches!(j, Job::Stopped { sid: 1, stop: Stop::Blocked, .. })).count();
     let since = records::now_ms() - 2_000;

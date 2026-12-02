@@ -61,7 +61,7 @@ impl CoreIcons {
         self.drawing = true;
         let batch = std::mem::take(&mut self.waiting);
         let (tx, proxy) = (self.tx.clone(), proxy.clone());
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             let _ = tx.send(run_drawer(&drawer, &batch));
             proxy.wake();
         });

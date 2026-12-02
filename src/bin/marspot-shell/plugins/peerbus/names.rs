@@ -13,7 +13,7 @@
 //! twice would give both the same name, so such a pane is left out of
 //! the table.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 
 use marspot_peer::panes::{self, Pane, Table};
 use marspot_peer::registry;
@@ -24,12 +24,12 @@ use super::worker::{now_ms, write_record, Worker};
 /// What naming needs from one look at the panes.
 pub(super) struct Panes {
     /// Pane id → its name as drawn.
-    pub names: HashMap<u64, String>,
+    pub names: IdMap<u64, String>,
     /// Pane id → its base name (given, else its directory's), its code, and whether it is a
     /// shadow pane.
-    ids: HashMap<u64, (String, Option<u16>, bool)>,
+    ids: IdMap<u64, (String, Option<u16>, bool)>,
     /// The claude in front of a pane → that pane.
-    claude: HashMap<i32, u64>,
+    claude: IdMap<i32, u64>,
 }
 
 impl Panes {
@@ -80,16 +80,16 @@ impl Panes {
 
 /// Which Claude sessions go in the table: `(pane, pid)` pairs, and the
 /// panes holding more than one agent.  Pure, for the tests.
-pub(super) fn plan(claude_pids: &[i32], codex_panes: &[u64], pane_of: impl Fn(i32) -> Option<u64>) -> (Vec<(u64, i32)>, HashSet<u64>) {
+pub(super) fn plan(claude_pids: &[i32], codex_panes: &[u64], pane_of: impl Fn(i32) -> Option<u64>) -> (Vec<(u64, i32)>, IdSet<u64>) {
     let claude: Vec<(u64, i32)> = claude_pids.iter().filter_map(|&pid| pane_of(pid).map(|sid| (sid, pid))).collect();
-    let mut count: HashMap<u64, usize> = HashMap::new();
+    let mut count: IdMap<u64, usize> = IdMap::default();
     for (sid, _) in &claude {
         *count.entry(*sid).or_default() += 1;
     }
     for sid in codex_panes {
         *count.entry(*sid).or_default() += 1;
     }
-    let crowded: HashSet<u64> = count.into_iter().filter(|(_, n)| *n > 1).map(|(sid, _)| sid).collect();
+    let crowded: IdSet<u64> = count.into_iter().filter(|(_, n)| *n > 1).map(|(sid, _)| sid).collect();
     (claude.into_iter().filter(|(sid, _)| !crowded.contains(sid)).collect(), crowded)
 }
 
@@ -98,7 +98,7 @@ pub(super) fn plan(claude_pids: &[i32], codex_panes: &[u64], pane_of: impl Fn(i3
 /// binding is not one of them, whatever a view a tick older says.
 pub(super) fn without_inbox(
     seen: impl Iterator<Item = (u64, i32, &'static str)>,
-    bound: &HashSet<u64>,
+    bound: &IdSet<u64>,
 ) -> Vec<(u64, i32, &'static str)> {
     let mut out: Vec<(u64, i32, &'static str)> = seen.filter(|(sid, _, _)| !bound.contains(sid)).collect();
     marspot_sort::all(&mut out);
@@ -121,7 +121,7 @@ impl Worker {
             }
         }
         let pids: Vec<i32> = claude.iter().map(|(p, _)| *p).collect();
-        let bound: HashSet<u64> = self.bindings.keys().chain(self.gemini.keys()).copied().collect();
+        let bound: IdSet<u64> = self.bindings.keys().chain(self.gemini.keys()).copied().collect();
         let codex = self.wants.iter().map(|w| (w.sid, w.codex.pid, "codex"));
         let gemini = self.gemini_waiting.iter().map(|(sid, g)| (*sid, g.pid, "gemini"));
         let kimi = self.kimi_waiting.iter().map(|(sid, k)| (*sid, k.pid, "kimi"));
@@ -207,7 +207,7 @@ mod tests {
         };
         let (rename, crowded) = plan(&[10, 11, 20, 30, 99], &[2, 4], pane_of);
         assert_eq!(rename, vec![(3, 30)]);
-        assert_eq!(crowded, HashSet::from([1, 2]));
+        assert_eq!(crowded, IdSet::from_iter([1, 2]));
     }
 
     /// A claude that the claude in front of the pane started is not
@@ -254,11 +254,11 @@ mod tests {
     #[test]
     fn an_agent_pane_without_a_binding_is_listed_without_an_inbox() {
         let seen = [(1, 100, "codex"), (2, 200, "codex"), (3, 300, "gemini"), (4, 400, "kimi")];
-        let bound = HashSet::from([1, 3]);
+        let bound = IdSet::from_iter([1, 3]);
         assert_eq!(without_inbox(seen.into_iter(), &bound), vec![(2, 200, "codex"), (4, 400, "kimi")]);
         // a pane with two agents and no binding counts twice, and so is crowded
-        let both = without_inbox([(5, 500, "codex"), (5, 501, "kimi")].into_iter(), &HashSet::new());
+        let both = without_inbox([(5, 500, "codex"), (5, 501, "kimi")].into_iter(), &IdSet::default());
         let (_, crowded) = plan(&[], &both.iter().map(|(sid, _, _)| *sid).collect::<Vec<_>>(), |_| None);
-        assert_eq!(crowded, HashSet::from([5]));
+        assert_eq!(crowded, IdSet::from_iter([5]));
     }
 }

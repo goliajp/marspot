@@ -11,6 +11,7 @@
 //! reads it once more just before it is made.  A move never answers the dialog: the gemini
 //! behind it is stopped, so no paid choice is ever made.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -105,10 +106,10 @@ struct Look {
 pub(super) struct AllocPass {
     core: Option<GeminiAlloc>,
     pub(super) dir: Option<PathBuf>,
-    looks: HashMap<u64, Look>,
+    looks: IdMap<u64, Look>,
     /// When each pane's quota dialog was first seen, while it stays up.
-    dialog_since: HashMap<u64, (Scope, i64)>,
-    moved_at: HashMap<u64, Instant>,
+    dialog_since: IdMap<u64, (Scope, i64)>,
+    moved_at: IdMap<u64, Instant>,
     pub(super) focused: Option<u64>,
     pub(super) screen: fn(u64) -> Option<String>,
 }
@@ -116,7 +117,7 @@ pub(super) struct AllocPass {
 impl Default for AllocPass {
     fn default() -> AllocPass {
         let screen: fn(u64) -> Option<String> = |sid| marspot::pane_read::screen(sid, 0).ok();
-        AllocPass { core: None, dir: None, looks: HashMap::new(), dialog_since: HashMap::new(), moved_at: HashMap::new(), focused: None, screen }
+        AllocPass { core: None, dir: None, looks: IdMap::default(), dialog_since: IdMap::default(), moved_at: IdMap::default(), focused: None, screen }
     }
 }
 

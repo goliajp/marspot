@@ -5,7 +5,7 @@
 //! [`CHECK_MS`] while such a helper is at work, and not at all while
 //! none is.
 
-use std::collections::HashSet;
+use marspot_term::id_hash::IdSet;
 use std::sync::Arc;
 
 use super::notify::Stop;
@@ -20,13 +20,13 @@ pub(super) const CHECK_MS: u64 = 60_000;
 
 /// The helpers with a stop that are at work: given their task, not
 /// being closed.
-fn watched<'a>(t: &'a Table, closing: &'a HashSet<u64>) -> impl Iterator<Item = &'a Helper> {
+fn watched<'a>(t: &'a Table, closing: &'a IdSet<u64>) -> impl Iterator<Item = &'a Helper> {
     t.map.values().filter(|h| h.started.stop_at.is_some() && h.delivered_ms.is_some() && !closing.contains(&h.sid))
 }
 
 /// When the next look is due (ms after the epoch), the last one having
 /// been at `last_ms`; None while no helper has a stop.
-pub(super) fn next_ms(t: &Table, closing: &HashSet<u64>, last_ms: u64) -> Option<u64> {
+pub(super) fn next_ms(t: &Table, closing: &IdSet<u64>, last_ms: u64) -> Option<u64> {
     watched(t, closing).next().map(|_| last_ms + CHECK_MS)
 }
 

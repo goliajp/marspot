@@ -14,7 +14,7 @@
 //! from then on goes only where Fable is left and is never moved off
 //! such an account to save Fable for others.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::time::Duration;
 
 use super::quota::{needs_fable, Refusal, Room};
@@ -61,7 +61,7 @@ pub(super) fn ask_of(own: Option<&Refusal>, agent: Option<&Refusal>, agent_name:
 /// without Fable on the next rebalance.
 #[derive(Debug, Default)]
 pub(super) struct Marks {
-    by_pane: HashMap<u64, Mark>,
+    by_pane: IdMap<u64, Mark>,
     dirty: bool,
 }
 

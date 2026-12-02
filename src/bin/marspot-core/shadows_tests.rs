@@ -249,7 +249,7 @@ fn shadow_clipboard_writes_bells_and_frames_are_dropped() {
         let (mut session, core) = UnixStream::pair().unwrap();
         let (tx, rx) = marspot_term::mailbox::channel();
         let (selection_tx, _selection_rx) = std::sync::mpsc::channel();
-        let reader = std::thread::spawn(move || l3_reader_loop(core, sid, tx, selection_tx));
+        let reader = marspot_term::threads::spawn(move || l3_reader_loop(core, sid, tx, selection_tx));
         for (t, p) in [
             (MsgType::GridReady, Vec::new()),
             (MsgType::PaneBell, Vec::new()),

@@ -4,7 +4,7 @@
 //! worker sleeps until the soonest of these and no longer; the shell's
 //! main loop may be resting then, so none of it waits for a tick.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +16,7 @@ use super::{NO_AGENT_FOR, Shared, records};
 /// When the next of them comes due (ms after the epoch); None when
 /// nothing is waiting on a clock.  Helpers being closed are left out:
 /// their close is under way, or comes back through `retry`.
-pub(super) fn next_ms(t: &Table, closing: &HashSet<u64>, retry: &HashMap<u64, (u64, u32)>, no_agent: &HashMap<u64, u64>, now_ms: u64) -> Option<u64> {
+pub(super) fn next_ms(t: &Table, closing: &IdSet<u64>, retry: &IdMap<u64, (u64, u32)>, no_agent: &IdMap<u64, u64>, now_ms: u64) -> Option<u64> {
     let helpers = t
         .map
         .values()

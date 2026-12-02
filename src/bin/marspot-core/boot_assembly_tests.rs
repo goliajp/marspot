@@ -1,3 +1,4 @@
+use marspot_term::id_hash::IdSet;
 use super::*;
 
 #[path = "reattach_tests.rs"]
@@ -366,7 +367,7 @@ fn sessions_owned_by_another_saved_window_are_left_for_it() {
     write_session_entry(&dead_entry(41)).unwrap();
 
     sb.break_session_bin();
-    let reserved: std::collections::HashSet<u64> = [live_sid, 41].into_iter().collect();
+    let reserved: IdSet<u64> = [live_sid, 41].into_iter().collect();
     let s = saved(&[(700, "")]);
     let (panes, reattached) =
         assemble_panes_at_boot(Some(&s), 1, 60, 16, &tx, Sweep::Full, &reserved);

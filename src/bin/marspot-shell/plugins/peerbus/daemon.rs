@@ -25,7 +25,7 @@ impl Worker {
             let (wtx, h) = (self.tx.clone(), home.to_path_buf());
             // Detached: `teardown` shuts the socket down, which ends the
             // read, and the send after it fails once the worker is gone.
-            std::thread::Builder::new()
+            marspot_term::threads::Builder::new()
                 .name("peerbus-daemon".into())
                 .spawn(move || loop {
                     match events.recv() {

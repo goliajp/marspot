@@ -29,7 +29,7 @@ mod session;
 mod switch_rules;
 mod wake;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -88,7 +88,7 @@ fn activity_of(status: Option<Status>) -> Activity {
     }
 }
 
-static ACTIVITY: Published<HashMap<u64, Activity>> = Published::new();
+static ACTIVITY: Published<marspot_term::id_hash::IdMap<u64, Activity>> = Published::new();
 
 /// What the kimi in pane `sid` is doing; None for a pane without one.
 ///
@@ -157,9 +157,9 @@ struct PaneKimi {
 
 pub struct KimiPlugin {
     initialised: bool,
-    last_badge: HashMap<u64, String>,
+    last_badge: marspot_term::id_hash::IdMap<u64, String>,
     sessions: SessionIndex,
-    panes: HashMap<u64, PaneKimi>,
+    panes: marspot_term::id_hash::IdMap<u64, PaneKimi>,
     /// `KIMI_CODE_HOME` and `KIMI_MODEL_NAME` of each kimi process,
     /// read once per process.
     env: crate::observe::EnvCache,
@@ -168,7 +168,7 @@ pub struct KimiPlugin {
     before: HashMap<pidtree::ProcId, Shown>,
     /// Panes that were woken for the mail now waiting, so one inbox is
     /// one line typed.
-    woken: HashSet<u64>,
+    woken: marspot_term::id_hash::IdSet<u64>,
     /// What is known against each account, and what was done about it.
     balance: balance::Balance,
     /// Every kimi there has been, in a pane or not, by home and
@@ -199,12 +199,12 @@ impl KimiPlugin {
     pub fn new() -> Self {
         Self {
             initialised: false,
-            last_badge: HashMap::new(),
+            last_badge: Default::default(),
             sessions: SessionIndex::default(),
-            panes: HashMap::new(),
+            panes: Default::default(),
             env: crate::observe::EnvCache::default(),
             before: HashMap::new(),
-            woken: HashSet::new(),
+            woken: Default::default(),
             balance: balance::Balance::default(),
             beside: Beside::default(),
             looked: false,

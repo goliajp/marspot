@@ -211,7 +211,7 @@ mod deadline_tests {
         // (2026-09-28).  The timeout is the safety net for a panic
         // before the signal.
         let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
-        let accepted = std::thread::spawn(move || {
+        let accepted = crate::threads::spawn(move || {
             // Hold the accepted stream so the peer stays connected and
             // silent rather than getting an EOF.
             let _held = listener.accept();

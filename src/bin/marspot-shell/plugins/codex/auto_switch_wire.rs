@@ -13,7 +13,7 @@
 //! `MAX_FAILURES` in a row the pane is left where it is until the
 //! allocation wants another move of it.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot_proc::ProcId;
 use marspot::settings::AgentAllocation;
@@ -64,7 +64,7 @@ struct Pending {
 /// The moves being looked at, one per pane.
 #[derive(Debug, Default)]
 pub(super) struct AutoSwitch {
-    pending: HashMap<u64, Pending>,
+    pending: IdMap<u64, Pending>,
     /// The time of the latest pass, which an answer arriving between
     /// passes is dated by.
     last_now: i64,

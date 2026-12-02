@@ -237,7 +237,7 @@ fn a_dead_observer_serves_its_last_observation_instead_of_hanging() {
     let (tx, rx) = marspot_chan::channel();
     let waiter = Arc::clone(&obs);
     // detached, so a hang fails the test instead of hanging it
-    std::thread::spawn(move || tx.send(waiter.fresh(Duration::ZERO)).unwrap());
+    marspot_term::threads::spawn(move || tx.send(waiter.fresh(Duration::ZERO)).unwrap());
     let got = rx
         .recv_timeout(Duration::from_secs(10))
         .expect("fresh() returns after the observer died");

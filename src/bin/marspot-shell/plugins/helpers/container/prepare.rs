@@ -24,7 +24,7 @@ const NOT_TYPED: &str = "was closed: its container image is there, but the line 
 /// Build the image, then hand helper `sid` its task.
 pub(in super::super) fn prepare(s: &Arc<Shared>, sid: u64, agent: AgentKind) {
     let (me, epoch) = (Arc::clone(s), s.epoch());
-    let spawned = std::thread::Builder::new().name("helpers-image".into()).spawn(move || {
+    let spawned = marspot_term::threads::Builder::new().name("helpers-image".into()).spawn(move || {
         let built = docker::up(Instant::now() + docker::ANSWER).map_err(|r| r.message).and_then(|d| image::ready(&d));
         // put away or started again: the next start builds anew
         if !me.runs(epoch) || !me.table().map.contains_key(&sid) {

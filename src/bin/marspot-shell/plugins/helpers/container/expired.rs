@@ -88,7 +88,7 @@ pub(in super::super) fn at_stop(s: &Shared, h: &Helper, stop: Stop, screen: Opti
 /// watch tells of.
 pub(in super::super) fn restart(s: &Arc<Shared>, sid: u64, agent: AgentKind, account: String) {
     let me = Arc::clone(s);
-    let spawned = std::thread::Builder::new().name("helpers-container".into()).spawn(move || match again(&me, sid, agent, &account, docker::find()) {
+    let spawned = marspot_term::threads::Builder::new().name("helpers-container".into()).spawn(move || match again(&me, sid, agent, &account, docker::find()) {
         Ok(()) => marspot::lx_info!("helpers.container_restarted", &format!("sid={sid}: with a newer login")),
         Err(e) => marspot::lx_warn!("helpers.container_restart_failed", &format!("sid={sid}: {e}")),
     });

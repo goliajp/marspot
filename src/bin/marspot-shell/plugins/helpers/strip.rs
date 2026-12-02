@@ -7,7 +7,7 @@
 //! only when a record differs from what the core has.  How long a
 //! helper has run is the core's to work out.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
@@ -50,13 +50,13 @@ use rows::Live;
 struct Memory {
     from: Option<(Arc<Table>, u64, Option<Arc<Observation>>)>,
     /// The code of each listed helper's pane, asked once while it is open.
-    numbers: HashMap<u64, Option<u16>>,
+    numbers: IdMap<u64, Option<u16>>,
     /// Those composed since the table was taken from the log, and when
     /// that was.
-    looked: HashSet<u64>,
+    looked: IdSet<u64>,
     began_ms: u64,
     /// Panes with a record that is not empty.
-    roots: HashSet<u64>,
+    roots: IdSet<u64>,
 }
 
 static MEMORY: Mutex<Option<Memory>> = Mutex::new(None);
@@ -86,7 +86,7 @@ impl Shared {
     }
 
     /// Where the turns are after a tick.
-    pub(super) fn publish_turns(&self, turns: &HashMap<u64, Turn>) {
+    pub(super) fn publish_turns(&self, turns: &IdMap<u64, Turn>) {
         let mut st = self.lock();
         if st.turns != *turns {
             st.turns.clone_from(turns);
@@ -152,7 +152,7 @@ fn declare_in(decls: &mut PaneDecls<HelperStrip>, s: &Shared, m: &mut Memory, ob
             marspot::lx_warn!("helpers.queue_full", &format!("sid={sid}: {word} not queued"));
         }
     }
-    let roots: HashSet<u64> = strips.iter().map(|x| x.root_sid).collect();
+    let roots: IdSet<u64> = strips.iter().map(|x| x.root_sid).collect();
     for root in m.roots.difference(&roots).filter(|r| obs.session(**r).is_some()) {
         decls.declare(*root, HelperStrip::empty(*root));
     }
@@ -219,7 +219,7 @@ fn ended_at(h: &Helper, since: u64, first_look: bool, began_ms: u64) -> Option<u
     told.or_else(recorded)
 }
 
-fn live_of<'a>(turns: &HashMap<u64, Turn>, turned: &HashSet<u64>, at_work: &HashSet<u64>, undelivered: &'a Undelivered, asking: &HashMap<u64, Asked>, sid: u64) -> Live<'a> {
+fn live_of<'a>(turns: &IdMap<u64, Turn>, turned: &IdSet<u64>, at_work: &IdSet<u64>, undelivered: &'a Undelivered, asking: &IdMap<u64, Asked>, sid: u64) -> Live<'a> {
     let question = asking.get(&sid).is_some_and(Asked::question);
     Live { turn: turns.get(&sid).copied(), turned: turned.contains(&sid), at_work: at_work.contains(&sid), undelivered: undelivered.get(sid), question }
 }
@@ -232,7 +232,7 @@ fn compose(st: &mut State, obs: &Observation, m: &mut Memory, now_ms: u64, panes
         m.looked.clear();
     }
     let facts = bring_up(st, obs, m, now_ms);
-    let listed: HashSet<u64> = st.table.map.keys().copied().chain(st.batches.ended().iter().map(|e| e.helper.sid)).collect();
+    let listed: IdSet<u64> = st.table.map.keys().copied().chain(st.batches.ended().iter().map(|e| e.helper.sid)).collect();
     let others = plain::sids(st, obs);
     m.numbers.retain(|sid, _| listed.contains(sid) || others.contains(sid));
     st.used.retain(|sid, _| listed.contains(sid));

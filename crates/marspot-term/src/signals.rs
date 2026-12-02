@@ -80,7 +80,7 @@ pub fn watch(
     }
     let (r_fd, w_fd) = (fds[0], fds[1]);
     WATCH_W.store(w_fd, std::sync::atomic::Ordering::Relaxed);
-    std::thread::Builder::new().name("signal-watcher".to_string()).spawn(move || {
+    crate::threads::Builder::new().name("signal-watcher".to_string()).spawn(move || {
         let mut msg = [0u8; 8];
         // SAFETY: reads into a buffer of the length passed.
         while unsafe { marspot_sys::read(r_fd, msg.as_mut_ptr().cast(), msg.len()) } == msg.len() as isize {

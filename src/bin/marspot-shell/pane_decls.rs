@@ -7,7 +7,7 @@
 //! once, to a core that has just come up: a new core starts knowing
 //! nothing, and that is the case the restatements were for.
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 
 use marspot::shell_proto::{self, CAP_HELPER_STRIP, HelperStrip, MsgType};
 
@@ -117,18 +117,18 @@ fn send_strip(send: &mut impl FnMut(MsgType, Vec<u8>) -> bool, strip: &HelperStr
 /// counts as delivered, so a value declared while no core is attached
 /// goes out as soon as one is.
 pub struct PaneDecls<V> {
-    declared: HashMap<u64, V>,
-    delivered: HashMap<u64, V>,
+    declared: IdMap<u64, V>,
+    delivered: IdMap<u64, V>,
     /// Sessions whose declared value may differ from the delivered one.
-    pending: HashSet<u64>,
+    pending: IdSet<u64>,
 }
 
 impl<V: Clone + PartialEq> PaneDecls<V> {
     pub fn new() -> Self {
         Self {
-            declared: HashMap::new(),
-            delivered: HashMap::new(),
-            pending: HashSet::new(),
+            declared: IdMap::default(),
+            delivered: IdMap::default(),
+            pending: IdSet::default(),
         }
     }
 

@@ -1,6 +1,7 @@
 //! Waking an idle kimi that has mail: the wake line typed at its input
 //! box, once per inbox.
 
+use marspot_term::id_hash::IdSet;
 use std::time::Duration;
 
 use super::{peer, KimiPlugin, Status};
@@ -58,7 +59,7 @@ impl KimiPlugin {
             .iter()
             .filter_map(|(sid, p)| Some(Bound { sid: *sid, session: p.session.clone()?, home: p.home.to_str()?.to_string(), cwd: p.cwd.clone(), model: None }))
             .collect();
-        let with: std::collections::HashSet<u64> = self.panes.keys().copied().collect();
+        let with: IdSet<u64> = self.panes.keys().copied().collect();
         self.cold.tick(host, obs, &bound, &with);
     }
 }

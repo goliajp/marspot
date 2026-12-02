@@ -9,7 +9,6 @@
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::thread;
 
 use crate::shell_proto::{Frame, HEADER_LEN, MsgType, frame_header};
 
@@ -67,7 +66,7 @@ impl FrameWriter {
             dropped: AtomicUsize::new(0),
         });
         let theirs = Arc::clone(&shared);
-        thread::Builder::new()
+        crate::threads::Builder::new()
             .name(name.to_string())
             .spawn(move || drain(&theirs, &mut sink))
             .expect("spawn frame-writer thread");

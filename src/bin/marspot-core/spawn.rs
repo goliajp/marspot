@@ -1,5 +1,6 @@
 //! Starting L3 session processes for panes, with a cwd, inline or on a worker thread.
 
+use marspot_term::id_hash::IdSet;
 use super::*;
 
 /// Absolute ceiling on live `marspot-session` processes this state
@@ -181,7 +182,7 @@ fn spawn_l3_with_cwd(
     let reader_stream = control.try_clone()?;
     let tx = event_tx.clone();
     let (selection_tx, selection_rx) = std::sync::mpsc::channel::<(u32, String)>();
-    std::thread::spawn(move || l3_reader_loop(reader_stream, session_id, tx, selection_tx));
+    marspot_term::threads::spawn(move || l3_reader_loop(reader_stream, session_id, tx, selection_tx));
 
     Ok(L3Spawn {
         child,
@@ -244,7 +245,7 @@ pub(super) fn spawn_l3_pane_async_as(
     event_tx: &Sender<CoreEvent>,
 ) -> Pane {
     let tx = event_tx.clone();
-    std::thread::Builder::new()
+    marspot_term::threads::Builder::new()
         .name(format!("l2-spawn-{session_id}"))
         .spawn(move || {
             let inner_tx = tx.clone();
@@ -277,7 +278,7 @@ pub(super) fn assemble_restore_window_async(
     event_tx: &Sender<CoreEvent>,
 ) {
     let tx = event_tx.clone();
-    std::thread::Builder::new()
+    marspot_term::threads::Builder::new()
         .name(format!("l2-restore-w{window_id}"))
         .spawn(move || {
             let n = record.panes.len().clamp(1, SESSION_COUNT_HARD_CAP);
@@ -289,7 +290,7 @@ pub(super) fn assemble_restore_window_async(
                 rows,
                 &inner_tx,
                 Sweep::Off,
-                &std::collections::HashSet::new(),
+                &IdSet::default(),
             );
             let _ = tx.send(CoreEvent::WindowRestoreFinished(
                 window_id,

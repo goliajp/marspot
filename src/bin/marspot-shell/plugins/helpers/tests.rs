@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -264,7 +264,7 @@ fn helpers_reclaim_only_what_an_agent_started_once_its_parent_has_none() {
     tick::reclaim(&s, &host_with(&[(10, PaneStatus::Empty)]), &s.table(), now, &no_panes(), &mut tick::Parked::default());
     assert_eq!(s.lock().no_agent.get(&10), Some(&now), "the clock starts");
     assert!(matches!(rx.try_recv(), Ok(Job::Wake)), "and the worker works out its sleep again");
-    assert_eq!(timers::next_ms(&s.table(), &HashSet::new(), &HashMap::new(), &s.lock().no_agent.clone(), now), Some(now + wait));
+    assert_eq!(timers::next_ms(&s.table(), &IdSet::default(), &IdMap::default(), &s.lock().no_agent.clone(), now), Some(now + wait));
     assert!(timers::due_jobs(&s, s.epoch(), now + wait - 1, |_| true).is_empty());
     // an agent came back and left again in between: looked at once more
     assert!(timers::due_jobs(&s, s.epoch(), now + wait, |_| false).is_empty());
@@ -290,7 +290,7 @@ fn helpers_expired_budget_goes_at_the_first_tick() {
     let (s, rx) = shared_at(&dir);
     s.record(1, Event::Carried(Box::new(Helper { delivered_ms: Some(1_000), ..Helper::new(1, started(10, "shell", AgentKind::Codex), 500) })));
     let now = records::now_ms();
-    assert_eq!(timers::next_ms(&s.table(), &HashSet::new(), &HashMap::new(), &HashMap::new(), now), Some(1_000 + 30 * 60_000));
+    assert_eq!(timers::next_ms(&s.table(), &IdSet::default(), &IdMap::default(), &IdMap::default(), now), Some(1_000 + 30 * 60_000));
     let jobs = timers::due_jobs(&s, s.epoch(), now, |_| true);
     assert!(matches!(jobs.as_slice(), [Job::Stopped { sid: 1, stop: Stop::Budget, .. }]));
     // once, however often the worker wakes
@@ -304,7 +304,7 @@ fn helpers_turn_end_of_a_claude_helper_is_one_stop() {
     let dir = temp("turn");
     let (s, rx) = shared_at(&dir);
     feed(&s, 1, vec![Event::started(started(10, "shell", AgentKind::Claude)), Event::TaskDelivered]);
-    let mut in_turn = HashMap::new();
+    let mut in_turn = IdMap::default();
     tick::tick(&s, &host_with(&[(1, PaneStatus::AwaitingUser)]), &mut in_turn, &mut tick::Parked::default());
     assert!(rx.try_iter().all(|j| !matches!(j, Job::Stopped { .. })), "no turn seen yet");
     tick::tick(&s, &host_with(&[(1, PaneStatus::Busy(marspot_agent::state::BusyKind::ForegroundJob))]), &mut in_turn, &mut tick::Parked::default());

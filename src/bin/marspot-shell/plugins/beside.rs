@@ -12,7 +12,7 @@
 //! a sample: a process that started and exited between two of them is
 //! in neither.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot_proc::{ProcId, ProcRow, ProcTable};
 
@@ -20,7 +20,7 @@ use marspot_proc::{ProcId, ProcRow, ProcTable};
 /// telling takes the command line, and the name the kernel keeps for
 /// a process changes when it execs.
 #[derive(Default)]
-pub(crate) struct Kinds(HashMap<ProcId, (String, bool)>);
+pub(crate) struct Kinds(IdMap<ProcId, (String, bool)>);
 
 impl Kinds {
     /// The rows of `table` that `is` says yes to.  What was asked
@@ -51,7 +51,7 @@ impl Kinds {
 /// place.
 #[derive(Default)]
 pub(crate) struct Beside {
-    procs: HashMap<ProcId, (Option<String>, u64)>,
+    procs: IdMap<ProcId, (Option<String>, u64)>,
     /// When the last look was taken.
     looked_ms: u64,
 }

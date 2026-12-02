@@ -1,6 +1,6 @@
 //! What one scan hands the tick.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::time::SystemTime;
 
 use super::*;
@@ -13,7 +13,7 @@ pub(super) struct ScanCaches {
     pub(super) profiles: super::profiles::ProfileCache,
     /// Per pane: the processes under its claude last reported as work,
     /// so the log says when that set changes and not every pass.
-    pub(super) work: HashMap<u64, Vec<String>>,
+    pub(super) work: IdMap<u64, Vec<String>>,
     pub(super) tokens: super::pane_tokens::TokenCache,
     pub(super) trends: super::burn::TrendCache,
 }
@@ -21,10 +21,10 @@ pub(super) struct ScanCaches {
 pub(super) struct ScanResult {
     /// `shelld_session_id → badge string ("P<n> <uuid>")`.  Replaces
     /// `last_mapping` on the main side every time it arrives.
-    pub(super) new_mapping: HashMap<u64, String>,
+    pub(super) new_mapping: IdMap<u64, String>,
     /// `shelld_session_id → what cc is doing there`.  Reported to the
     /// shell, which folds it into the pane's state machine.
-    pub(super) new_activity: HashMap<u64, CcActivity>,
+    pub(super) new_activity: IdMap<u64, CcActivity>,
     /// `shelld_session_id → the model it is working in`, short token
     /// (`fable-5`, `opus-5-5`).
     ///
@@ -33,15 +33,15 @@ pub(super) struct ScanResult {
     /// Fable has a cap of its own on top of the account's windows, so
     /// moving such a pane to an account with a fresh week but a spent
     /// Fable moves it nowhere.
-    pub(super) new_models: HashMap<u64, String>,
+    pub(super) new_models: IdMap<u64, String>,
     /// `shelld_session_id → (claude subtree CPU ns, sampled at)`.
     /// Taken in the same pass as the bindings so the idle policy
     /// compares like with like.
-    pub(super) new_cpu: HashMap<u64, (u64, SystemTime)>,
+    pub(super) new_cpu: IdMap<u64, (u64, SystemTime)>,
     /// `shelld_session_id → (work of its own running, waiting on its
     /// own timer)`.  Both are vetoes on reclamation that the clock and
     /// the CPU sample cannot see.
-    pub(super) new_vetoes: HashMap<u64, (bool, bool)>,
+    pub(super) new_vetoes: IdMap<u64, (bool, bool)>,
     /// When this scan's facts were gathered.  A dormant record newer
     /// than this must not be judged by it — see `DormantRecord`.
     pub(super) scanned_at: SystemTime,
@@ -53,7 +53,7 @@ pub(super) struct ScanResult {
     pub(super) sessions_seen: Vec<u64>,
     /// `shelld_session_id → BindMeta`.  Drives `on_pane_badge_click`'s
     /// profile-cycle dispatch on the main side.
-    pub(super) new_meta: HashMap<u64, BindMeta>,
+    pub(super) new_meta: IdMap<u64, BindMeta>,
     /// Log lines the worker wanted to emit but can't (host is main-
     /// thread-only).  `tick` replays them through `host.log`.  Stays
     /// near-empty in steady state — only transitions add lines.
@@ -65,24 +65,24 @@ pub(super) struct ScanResult {
     pub(super) usage: Option<marspot::cc_usage::CcUsage>,
     /// Each bound pane's model and effort as its status-line hook last
     /// pushed them, else its transcript's model (`bound_choice`), by pane.
-    pub(super) choices: HashMap<u64, CliChoice>,
+    pub(super) choices: IdMap<u64, CliChoice>,
     /// Per pane: the quota refusal its newest background-agent report
     /// ended on, when that agent was refused under this claude.
-    pub(super) agent_refused: HashMap<u64, quota::Refusal>,
+    pub(super) agent_refused: IdMap<u64, quota::Refusal>,
     /// Per pane: the newest request for Fable that was refused under
     /// its claude, its own or a background agent's.
-    pub(super) fable_refused: HashMap<u64, super::fable_need::Ask>,
+    pub(super) fable_refused: IdMap<u64, super::fable_need::Ask>,
     /// Per pane: since when its claude has been in a login flow, and
     /// what showed it (`records`, `process`).
-    pub(super) logins: HashMap<u64, (i64, &'static str)>,
+    pub(super) logins: IdMap<u64, (i64, &'static str)>,
     /// Per pane: when its claude last finished a turn a person started.
-    pub(super) turns_done: HashMap<u64, i64>,
+    pub(super) turns_done: IdMap<u64, i64>,
     /// Which live sessions are helpers or have helpers, from the
     /// registry this pass read.
     pub(super) helpers: super::with_helpers::HelperRoles,
     /// Per pane: what its responses of the last ninety minutes weighed,
     /// in input-token equivalents.
-    pub(super) pane_tokens: HashMap<u64, f64>,
+    pub(super) pane_tokens: IdMap<u64, f64>,
     /// Every account window's speed, from the readings the scan keeps.
     pub(super) speeds: super::burn::Speeds,
     /// The allocation core's view of this scan, filled in by the worker
@@ -122,8 +122,8 @@ impl ScanResult {
 /// sweep, reading these itself, held the shell's main thread for up to
 /// 1.8 s while the machine was busy).
 pub(super) fn quota_inputs(
-    meta: &HashMap<u64, BindMeta>,
-) -> (Option<marspot::cc_usage::CcUsage>, HashMap<u64, CliChoice>) {
+    meta: &IdMap<u64, BindMeta>,
+) -> (Option<marspot::cc_usage::CcUsage>, IdMap<u64, CliChoice>) {
     let choices = meta.iter().map(|(sid, m)| (*sid, super::launch_model::bound_choice(m))).collect();
     let usage = marspot::cc_usage::read();
     // the shared accounts directory, read and written here for the same reason

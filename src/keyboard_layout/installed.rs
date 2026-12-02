@@ -112,7 +112,7 @@ fn live_appkit_lookup_survives_being_called_from_everywhere_at_once() {
     // than failing a test
     let hands: Vec<_> = (0..8)
         .map(|_| {
-            std::thread::spawn(|| {
+            marspot_term::threads::spawn(|| {
                 for code in 0u16..0x33 {
                     let _ = super::typed_live(code, 0);
                 }

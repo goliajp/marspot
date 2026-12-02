@@ -181,7 +181,7 @@ pub fn switch_op(sid: u64, leaving: Leaving, to: Agent, to_profile: u8, to_home:
     {
         let (j, pending, dir, leaving, resume) =
             (Arc::clone(&job), Arc::clone(&pending), dir.clone(), leaving.clone(), resume.clone());
-        let spawned = std::thread::Builder::new().name("handoff".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("handoff".into()).spawn(move || {
             let from = helpers::leaving(sid).or_else(|| leaving.session_id.clone());
             let moved = helpers::Moved { pane: sid, from, left: leaving.proc, resumed: resume.clone() };
             let r = prepare(sid, &dir, &leaving, to, resume.as_deref(), &ledger);

@@ -1,8 +1,8 @@
 //! The table at the shell's start: from the log and the sessions still
 //! running.
 
+use marspot_term::id_hash::IdSet;
 use std::cell::OnceCell;
-use std::collections::HashSet;
 use std::sync::Arc;
 
 use super::Shared;
@@ -12,14 +12,14 @@ use crate::observe::Observation;
 use crate::pane_control::names::full_name_or_entry as full_name;
 
 /// The shadow panes running now.
-pub(super) fn live_shadows() -> HashSet<u64> {
+pub(super) fn live_shadows() -> IdSet<u64> {
     let obs = crate::observe::shared().fresh(std::time::Duration::ZERO);
     obs.live().filter(|x| x.entry.shadow_of != 0).map(|x| x.entry.id).collect()
 }
 
 /// Start the worker and rebuild the table; how many helpers carried
 /// over.
-pub(super) fn begin(s: &Arc<Shared>, live: impl FnOnce() -> HashSet<u64>) -> std::io::Result<usize> {
+pub(super) fn begin(s: &Arc<Shared>, live: impl FnOnce() -> IdSet<u64>) -> std::io::Result<usize> {
     super::work::start(Arc::clone(s))?;
     let n = rebuild(s, live);
     super::names::at_start(s);
@@ -34,7 +34,7 @@ pub(super) fn begin(s: &Arc<Shared>, live: impl FnOnce() -> HashSet<u64>) -> std
 /// looked up once the log is read, so that a helper in it that is not
 /// among them is gone.  The worker may close one before this is done:
 /// it counts as carried over all the same.
-pub(super) fn rebuild(s: &Arc<Shared>, live: impl FnOnce() -> HashSet<u64>) -> usize {
+pub(super) fn rebuild(s: &Arc<Shared>, live: impl FnOnce() -> IdSet<u64>) -> usize {
     let known = reload(s, &|| crate::observe::shared().fresh(crate::observe::INTERVAL));
     let sids: Vec<u64> = s.table().map.keys().copied().collect();
     let live = live();

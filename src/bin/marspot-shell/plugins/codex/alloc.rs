@@ -12,6 +12,7 @@
 //! A refusal counts only when it happened after the pane's codex
 //! started: what the rollout says of an earlier process is history.
 
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
@@ -110,11 +111,11 @@ pub(super) struct CodexAlloc {
     pub(super) events: EventLog,
     pub(super) rebuilt: bool,
     tails: Tails,
-    pub(super) last: HashMap<u64, Last>,
-    pub(super) used: HashMap<u64, PaneUse>,
-    pending: HashMap<u64, (i64, CxTokens)>,
+    pub(super) last: IdMap<u64, Last>,
+    pub(super) used: IdMap<u64, PaneUse>,
+    pending: IdMap<u64, (i64, CxTokens)>,
     /// Per account, the newest reading a rollout gave: when, week used, renewal.
-    pub(super) limits: HashMap<u8, (i64, f64, i64)>,
+    pub(super) limits: IdMap<u8, (i64, f64, i64)>,
     pub(super) band_moves: VecDeque<i64>,
     pub(super) stranded: Told,
     pub(super) said: Option<String>,
@@ -124,7 +125,7 @@ pub(super) struct CodexAlloc {
     pub(super) told: HashMap<(u64, u8), i64>,
     /// Per pane, kept like `told`: a pane back after a scan away reads
     /// its tail again and must know the refusals in it.
-    pub(super) refusals: HashMap<u64, Refusals>,
+    pub(super) refusals: IdMap<u64, Refusals>,
     /// What the last decision was made from; an unchanged one is not decided again.
     pub(super) decided: Option<u64>,
     pub(super) sched: crate::agentsvc::sched::Shadow,
@@ -162,15 +163,15 @@ impl CodexAlloc {
             events: EventLog::for_agent(dir, "codex"),
             rebuilt: false,
             tails: Tails::default(),
-            last: HashMap::new(),
-            used: HashMap::new(),
-            pending: HashMap::new(),
-            limits: HashMap::new(),
+            last: IdMap::default(),
+            used: IdMap::default(),
+            pending: IdMap::default(),
+            limits: IdMap::default(),
             band_moves: VecDeque::new(),
             stranded: Told::default(),
             said: None,
             told: HashMap::new(),
-            refusals: HashMap::new(),
+            refusals: IdMap::default(),
             decided: None,
             sched: Default::default(),
             credit_seen: Default::default(),
@@ -210,7 +211,7 @@ impl CodexAlloc {
     }
 
     fn forget_gone(&mut self, snap: &Snapshot, log: &mut Log) {
-        let live: HashSet<u64> = snap.panes.iter().map(|p| p.sid).collect();
+        let live: IdSet<u64> = snap.panes.iter().map(|p| p.sid).collect();
         let gone: Vec<u64> = self.last.keys().copied().filter(|sid| !live.contains(sid)).collect();
         for sid in gone {
             if self.last.remove(&sid).is_some_and(|l| l.profile.is_some()) {

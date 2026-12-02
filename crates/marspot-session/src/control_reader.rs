@@ -45,7 +45,7 @@ impl ControlReaders {
         self.threads.retain(|t| !t.is_finished());
         let stop = Arc::clone(&self.stop_rx);
         self.threads
-            .push(std::thread::spawn(move || read_frames(stream, &stop, tx, generation)));
+            .push(marspot_term::threads::spawn(move || read_frames(stream, &stop, tx, generation)));
     }
 
     /// Stop every reader between two frames and wait for it.
@@ -146,7 +146,7 @@ mod tests {
         }
 
         let (done_tx, done_rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             readers.stop();
             let _ = done_tx.send(());
         });

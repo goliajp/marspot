@@ -108,7 +108,7 @@ fn ask(bin: &Path, codex_home: &Path) -> Replies {
     let (tx, rx) = mpsc::channel::<String>();
     // Detached: it ends when the server's stdout closes, which the kill
     // below brings about.
-    let reader = std::thread::Builder::new().name("usage-codex-read".into()).spawn(move || {
+    let reader = marspot_term::threads::Builder::new().name("usage-codex-read".into()).spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             if tx.send(line).is_err() {
                 return;

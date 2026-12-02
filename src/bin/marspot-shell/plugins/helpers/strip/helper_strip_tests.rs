@@ -1,3 +1,4 @@
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::Path;
 use std::time::Instant;
 
@@ -170,7 +171,7 @@ fn turn_reported_helpers_follow_their_turn() {
     assert_eq!(at(Some(Turn::Working)), StripState::Working);
     assert_eq!(at(Some(Turn::Idle)), StripState::Idle);
     let before = s.strip_gen.load(Ordering::Acquire);
-    s.publish_turns(&HashMap::from([(1, Turn::Idle)]));
+    s.publish_turns(&IdMap::from_iter([(1, Turn::Idle)]));
     assert_eq!(s.strip_gen.load(Ordering::Acquire), before, "the same turns are no change");
     dir_gone(&d);
 }
@@ -282,7 +283,7 @@ fn a_batch_survives_a_start_of_the_shell_and_one_long_over_does_not() {
     assert_eq!(before.iter().map(|x| x.root_sid).collect::<Vec<_>>(), [10, 20]);
     assert_eq!(before[0].batch, t + 10_002);
     let (again, _rx2) = shared_at(&d);
-    rebuild::rebuild(&again, || HashSet::from([3, 4, 7]));
+    rebuild::rebuild(&again, || IdSet::from_iter([3, 4, 7]));
     let after = strips_at(&again, &mut Memory::default(), &obs, now);
     assert_eq!(states(&after[0]), [(3, StripState::Working, false), (4, StripState::Working, false), (5, StripState::Stopped, true)]);
     assert_eq!(states(&after[1]), [(7, StripState::Idle, false)], "idle, its pane open");

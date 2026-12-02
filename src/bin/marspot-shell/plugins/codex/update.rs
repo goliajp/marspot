@@ -8,7 +8,7 @@
 //! it, on the same thread.  Neither touches the daemon: it holds every
 //! thread and every tool run, so taking a TUI down loses no work.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -155,7 +155,7 @@ impl Follower {
         self.tried = Some((daemon, now));
         lx_info!("codex.update.install", "the cli is behind the daemon; installing", cli = cli.to_string(), daemon = daemon.to_string());
         let home = home.to_path_buf();
-        let spawned = std::thread::Builder::new().name("codex-install".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("codex-install".into()).spawn(move || {
             match install(&home) {
                 Ok(()) => lx_info!(
                     "codex.update.installed",
@@ -284,11 +284,11 @@ pub(crate) fn plain_argv(argv: &[String]) -> bool {
 pub(crate) struct Refresher {
     /// The release each TUI process runs; an executable does not change
     /// under a running process, so it is read once.
-    exe: HashMap<ProcId, Option<Release>>,
+    exe: IdMap<ProcId, Option<Release>>,
     /// Pane → the installed release it was last restarted toward.
-    pub(crate) tried: HashMap<u64, Release>,
+    pub(crate) tried: IdMap<u64, Release>,
     /// Last hold reason logged per pane, so each is logged once.
-    pub(crate) held: HashMap<u64, &'static str>,
+    pub(crate) held: IdMap<u64, &'static str>,
     /// A restart is running; one at a time across every pane.
     pub(crate) busy: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -302,8 +302,8 @@ impl Refresher {
     }
 
     /// Forget what belongs to panes and processes that are gone.
-    pub(crate) fn prune(&mut self, live: &HashMap<u64, ProcId>) {
-        let procs: std::collections::HashSet<ProcId> = live.values().copied().collect();
+    pub(crate) fn prune(&mut self, live: &IdMap<u64, ProcId>) {
+        let procs: IdSet<ProcId> = live.values().copied().collect();
         self.exe.retain(|p, _| procs.contains(p));
         self.tried.retain(|sid, _| live.contains_key(sid));
         self.held.retain(|sid, _| live.contains_key(sid));

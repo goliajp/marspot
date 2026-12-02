@@ -19,7 +19,7 @@
 //! names the variable, a settings file with comments or placeholders,
 //! one written after the process started.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
@@ -163,7 +163,7 @@ pub(super) fn started_with(l: &Launch) -> Option<String> {
 /// on a thread of its own and kept for as long as the process lives.
 #[derive(Default)]
 pub(super) struct Starts {
-    found: HashMap<ProcId, Arc<OnceLock<Option<String>>>>,
+    found: IdMap<ProcId, Arc<OnceLock<Option<String>>>>,
 }
 
 impl Starts {
@@ -180,7 +180,7 @@ impl Starts {
     pub(super) fn resolve(&mut self, proc: ProcId, launch: Launch) {
         let slot = Arc::new(OnceLock::new());
         self.found.insert(proc, Arc::clone(&slot));
-        let _ = std::thread::Builder::new().name("gemini-model".into()).spawn(move || {
+        let _ = marspot_term::threads::Builder::new().name("gemini-model".into()).spawn(move || {
             let _ = slot.set(started_with(&launch));
         });
     }

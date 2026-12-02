@@ -160,7 +160,7 @@ pub(crate) fn serve_front(wake: impl Fn() + Send + 'static) {
     }
     let Some(listener) = LISTENER.get() else { return };
     let serve = move || serve_on(listener, |pid, seams| answer(pid, seams, &wake));
-    if let Err(e) = std::thread::Builder::new().name("l1-front".into()).spawn(serve) {
+    if let Err(e) = marspot_term::threads::Builder::new().name("l1-front".into()).spawn(serve) {
         lx_warn!("shell.front.thread_failed", &format!("{e}"));
     }
 }

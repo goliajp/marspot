@@ -58,7 +58,7 @@ impl Claude {
         let rec = format!(r#"{{"pid":{pid},"procStart":"{start}","sessionId":"{tag}","messagingSocketPath":"{}"}}"#, socket.display());
         std::fs::write(w.root.join(".claude").join("sessions").join(format!("{pid}.json")), rec).unwrap();
         let (tx, got) = channel();
-        std::thread::spawn(move || {
+        marspot_term::threads::spawn(move || {
             for c in listener.incoming().flatten() {
                 for l in BufReader::new(c).lines().map_while(Result::ok) {
                     let _ = tx.send(l);

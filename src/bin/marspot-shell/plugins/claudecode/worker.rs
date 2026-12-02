@@ -34,7 +34,7 @@ pub(super) struct WorkerCtx {
     /// When this pane's screen was last searched for a startup banner.
     /// Bounds `model_from_banner` to one bytelog replay per pane per
     /// window, so a pane that will never show one costs nothing.
-    pub(super) banner_tried: HashMap<u64, Instant>,
+    pub(super) banner_tried: IdMap<u64, Instant>,
     /// Per-jsonl: when this session was last refused for want of
     /// quota, remembered rather than re-derived.
     ///
@@ -63,7 +63,7 @@ pub(super) struct WorkerCtx {
     /// necessarily run — and a badge that follows that blinks between
     /// `P7` and `P7@opus-5-5` twice a second (2026-09-23 report).
     /// What was true a moment ago is the better answer.
-    pub(super) last_model_by_pane: HashMap<u64, ModelBadge>,
+    pub(super) last_model_by_pane: IdMap<u64, ModelBadge>,
 }
 
 /// How many of a project's session files stay in `seen`.
@@ -355,19 +355,19 @@ impl WorkerCtx {
         let mut log_lines: Vec<(LogLevel, &'static str, String)> = Vec::new();
 
         // -- per-session mapping: BFS each shelld session ------------
-        let mut new_mapping: HashMap<u64, String> = HashMap::new();
-        let mut new_meta: HashMap<u64, BindMeta> = HashMap::new();
-        let mut new_activity: HashMap<u64, CcActivity> = HashMap::new();
+        let mut new_mapping: IdMap<u64, String> = IdMap::default();
+        let mut new_meta: IdMap<u64, BindMeta> = IdMap::default();
+        let mut new_activity: IdMap<u64, CcActivity> = IdMap::default();
         let mut turn_looks: Vec<(u64, turns::Look)> = Vec::new();
         let mut sessions_seen: Vec<u64> = Vec::new();
         let scanned_at = SystemTime::now();
-        let mut new_cpu: HashMap<u64, (u64, SystemTime)> = HashMap::new();
-        let mut new_vetoes: HashMap<u64, (bool, bool)> = HashMap::new();
-        let mut agent_refused: HashMap<u64, super::quota::Refusal> = HashMap::new();
-        let mut pane_tokens: HashMap<u64, f64> = HashMap::new();
-        let mut fable_refused: HashMap<u64, super::fable_need::Ask> = HashMap::new();
-        let mut logins: HashMap<u64, (i64, &'static str)> = HashMap::new();
-        let mut turns_done: HashMap<u64, i64> = HashMap::new();
+        let mut new_cpu: IdMap<u64, (u64, SystemTime)> = IdMap::default();
+        let mut new_vetoes: IdMap<u64, (bool, bool)> = IdMap::default();
+        let mut agent_refused: IdMap<u64, super::quota::Refusal> = IdMap::default();
+        let mut pane_tokens: IdMap<u64, f64> = IdMap::default();
+        let mut fable_refused: IdMap<u64, super::fable_need::Ask> = IdMap::default();
+        let mut logins: IdMap<u64, (i64, &'static str)> = IdMap::default();
+        let mut turns_done: IdMap<u64, i64> = IdMap::default();
         self.caches.env.prune(obs);
         // Pass 1 — the per-pane facts, gathered before anything is
         // bound.  Binding needs to be a decision over the whole set:
@@ -507,7 +507,7 @@ impl WorkerCtx {
         }
         // Models that came from the hook rather than from a transcript
         // — see pass 3.
-        let mut pushed_model_by_pane: HashMap<usize, ModelBadge> = HashMap::new();
+        let mut pushed_model_by_pane: IdMap<usize, ModelBadge> = IdMap::default();
         for (i, f) in facts.iter().enumerate() {
             if bound.iter().any(|(j, ..)| *j == i) {
                 continue;
@@ -577,7 +577,7 @@ impl WorkerCtx {
         // honest badge in that window is `P1`: the account is known,
         // the model is not, and `@model` fills in on the tick after
         // the session file appears.
-        let bound: HashMap<usize, (String, Option<PathBuf>, &'static str)> = bound
+        let bound: IdMap<usize, (String, Option<PathBuf>, &'static str)> = bound
             .into_iter()
             .map(|(i, uuid, path, by)| (i, (uuid, path, by)))
             .collect();

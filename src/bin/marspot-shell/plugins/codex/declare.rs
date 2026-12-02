@@ -2,12 +2,12 @@
 //! markup rendering and no wheel keys while codex runs, a shell again
 //! once it has left.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use super::badge::publish_badge;
 use crate::plugins::PluginHost;
 
-pub(super) fn declare(host: &dyn PluginHost, last_badge: &mut HashMap<u64, String>, sid: u64, has_codex: bool, text: &str) {
+pub(super) fn declare(host: &dyn PluginHost, last_badge: &mut IdMap<u64, String>, sid: u64, has_codex: bool, text: &str) {
     if has_codex {
         // Declare how the wheel reaches codex.  Verified by
         // injecting into a real pty: `PageUp` alone changes

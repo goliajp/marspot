@@ -77,7 +77,7 @@ impl ZombiePlugin {
 /// last one still running skips its own.
 pub(super) fn spawn(dir: std::path::PathBuf, now: u64) -> std::io::Result<(SyncSender<u64>, JoinHandle<()>)> {
     let (tx, rx) = mpsc::sync_channel(1);
-    let handle = std::thread::Builder::new().name("l1-zombie".into()).spawn(move || run(dir, now, rx))?;
+    let handle = marspot_term::threads::Builder::new().name("l1-zombie".into()).spawn(move || run(dir, now, rx))?;
     Ok((tx, handle))
 }
 

@@ -66,7 +66,7 @@ fn invisible(c: char) -> bool {
 pub(super) fn open(link: &LinkContext, reveal: bool) {
     let Some(arg) = open_arg_for(link.kind, link.actionable()) else { return };
     let (file, declared) = (link.kind == LinkKind::File, link.declared);
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         let reveal = reveal || (file && file_open_for(&arg, declared) == FileOpen::Reveal);
         spawn_open_with(&arg, reveal);
     });

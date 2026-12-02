@@ -11,7 +11,8 @@
 //! plugin acts on it and writes `moved` instead.  A move is a new
 //! session with a handoff, never a resume in another home.
 
-use std::collections::{HashMap, VecDeque};
+use marspot_term::id_hash::IdMap;
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use crate::plugins::allocation::choose::{HELPER_LAST_H, MUST_LAST_H, Mover, loads_of};
@@ -82,7 +83,7 @@ pub(super) struct KimiAlloc {
     /// Acts (`moved` rows count) rather than writing what it would do.
     live: bool,
     rebuilt: bool,
-    pub(super) last: HashMap<u64, Last>,
+    pub(super) last: IdMap<u64, Last>,
     band_moves: VecDeque<i64>,
     decided: Option<(u64, bool)>,
     decisions: Vec<Decision>,
@@ -95,7 +96,7 @@ pub(super) fn events_dir(state_root: &Path) -> PathBuf {
 
 impl KimiAlloc {
     pub(super) fn new(dir: PathBuf, live: bool) -> Self {
-        KimiAlloc { events: EventLog::for_agent(dir, "kimi"), live, rebuilt: false, last: HashMap::new(), band_moves: VecDeque::new(), decided: None, decisions: Vec::new() }
+        KimiAlloc { events: EventLog::for_agent(dir, "kimi"), live, rebuilt: false, last: IdMap::default(), band_moves: VecDeque::new(), decided: None, decisions: Vec::new() }
     }
 
     pub(super) fn live(&self) -> bool {

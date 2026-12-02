@@ -53,7 +53,7 @@ fn watcher() -> Option<&'static Watcher> {
 fn start_thread() {
     static STARTED: OnceLock<()> = OnceLock::new();
     STARTED.get_or_init(|| {
-        let spawned = std::thread::Builder::new().name("control-hangup".into()).spawn(|| {
+        let spawned = marspot_term::threads::Builder::new().name("control-hangup".into()).spawn(|| {
             if let Some(w) = WATCHER.get().and_then(Option::as_ref) {
                 w.run();
             }

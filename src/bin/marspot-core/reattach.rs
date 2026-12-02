@@ -79,7 +79,7 @@ pub(super) fn reattach_l3_pane(
             must_update,
         )?,
     };
-    std::thread::spawn(move || l3_reader_loop(reader_stream, session_id, tx, selection_tx));
+    marspot_term::threads::spawn(move || l3_reader_loop(reader_stream, session_id, tx, selection_tx));
     lx_event!(
         "L3_REATTACHED",
         "took over surviving L3 from previous L2 image",

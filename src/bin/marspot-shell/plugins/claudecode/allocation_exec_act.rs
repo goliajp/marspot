@@ -2,7 +2,7 @@
 //! run, or act on it once live; and the word to carry on to every
 //! session told of a switch that is not coming.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -164,7 +164,7 @@ impl Exec {
     /// refusal path holds is left to it), whose pane left the account it
     /// was to leave, or whose deadline and typing grace passed while the
     /// usage feed was out, is told to carry on.
-    pub(super) fn answer_gone(&mut self, a: &mut Allocation, watches: &[Watch], holds: &HashMap<u64, Hold>, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
+    pub(super) fn answer_gone(&mut self, a: &mut Allocation, watches: &[Watch], holds: &IdMap<u64, Hold>, snap: &Snapshot, log: &mut Vec<(&'static str, String)>) {
         // a window moved past now is never watched until it opens again,
         // so the switch its notice promised would not come in its minute
         let planned = |sid: u64, n: &Noticed| n.kept || watches.iter().any(|w| w.sid == sid && w.to == n.to && w.w.open_at <= snap.now);
@@ -194,7 +194,7 @@ impl Exec {
 
     /// Every session told of a switch is told to carry on: the executor
     /// stopped acting.
-    pub(super) fn answer_all(&mut self, a: &mut Allocation, holds: &HashMap<u64, Hold>, snap: &Snapshot, why: &str, log: &mut Vec<(&'static str, String)>) {
+    pub(super) fn answer_all(&mut self, a: &mut Allocation, holds: &IdMap<u64, Hold>, snap: &Snapshot, why: &str, log: &mut Vec<(&'static str, String)>) {
         // one the refusal path took over stays for its next scan
         let mut told: Vec<(u64, u8, u8, bool)> = self.noticed.iter().filter(|(s, n)| n.sent && handed::untell(**s)).map(|(s, n)| (*s, n.from, n.to, n.heard())).collect();
         marspot_sort::all(&mut told);
@@ -208,7 +208,7 @@ impl Exec {
     /// notice: the session is told to carry on, and a `switch` fact says
     /// so, so that a start does not read the notice back as live.
     #[allow(clippy::too_many_arguments)] // the pane, the switch and why
-    pub(super) fn tell_carry_on(&mut self, a: &mut Allocation, sid: u64, ft: (u8, u8), holds: &HashMap<u64, Hold>, snap: &Snapshot, why: &str, heard: bool, log: &mut Vec<(&'static str, String)>) {
+    pub(super) fn tell_carry_on(&mut self, a: &mut Allocation, sid: u64, ft: (u8, u8), holds: &IdMap<u64, Hold>, snap: &Snapshot, why: &str, heard: bool, log: &mut Vec<(&'static str, String)>) {
         let (from, to) = ft;
         let pane = snap.panes.iter().find(|p| p.sid == sid);
         // a session that never received the notice is not told anything
@@ -222,7 +222,7 @@ impl Exec {
     /// At E under strict protection: each wait the plan would impose,
     /// written once as a `would_wait` fact; one that would hold an
     /// attended pane is recorded by the ladder.
-    pub(super) fn rehearse_waits(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &HashMap<u64, Hold>, s: &Scan, log: &mut Vec<(&'static str, String)>) {
+    pub(super) fn rehearse_waits(&mut self, a: &mut Allocation, snap: &Snapshot, holds: &IdMap<u64, Hold>, s: &Scan, log: &mut Vec<(&'static str, String)>) {
         if !self.ladder.protects() || s.lim.fable != FableGuard::Strict {
             return;
         }

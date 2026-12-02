@@ -6,6 +6,7 @@
 //! The tables are keyed by session and cleared when the pane closes;
 //! every caller outside the panes shares one entry.
 
+use marspot_term::id_hash::IdMap;
 use std::collections::HashMap;
 
 use marspot_peer::control::{ErrorCode, Reject};
@@ -54,13 +55,13 @@ pub(super) struct Limits {
     global: Option<Bucket>,
     input: HashMap<CallerKey, Bucket>,
     read: HashMap<CallerKey, Bucket>,
-    spawn: HashMap<u64, Bucket>,
+    spawn: IdMap<u64, Bucket>,
     spawn_global: Option<Bucket>,
-    pane_bytes: HashMap<u64, Bucket>,
+    pane_bytes: IdMap<u64, Bucket>,
     /// Panes in windows each caller opened that are still open.
     window_panes: HashMap<CallerKey, Vec<u64>>,
     /// Who opened each pane opened through the socket that is still open.
-    created: HashMap<u64, CallerKey>,
+    created: IdMap<u64, CallerKey>,
 }
 
 fn rate_limited(what: &str, ms: u64) -> Reject {

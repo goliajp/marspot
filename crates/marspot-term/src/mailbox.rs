@@ -191,7 +191,7 @@ mod tests {
             rx.recv_timeout(Duration::from_millis(5)),
             Err(RecvTimeoutError::Timeout)
         );
-        let t = std::thread::spawn(move || tx2.send(3).unwrap());
+        let t = crate::threads::spawn(move || tx2.send(3).unwrap());
         assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(3));
         t.join().unwrap();
         drop(tx);
@@ -209,7 +209,7 @@ mod tests {
     #[test]
     fn a_timeout_too_long_for_an_instant_waits_for_the_message() {
         let (tx, rx) = channel();
-        let t = std::thread::spawn(move || {
+        let t = crate::threads::spawn(move || {
             std::thread::sleep(Duration::from_millis(20));
             tx.send(5).unwrap();
         });

@@ -1,5 +1,6 @@
 //! The reclamation itself, run against a real process.
 
+use marspot_term::id_hash::IdMap;
 use super::*;
 
 // ── the reclamation itself, against a real process ────────────
@@ -163,18 +164,18 @@ fn a_held_pane_keeps_the_badge_it_was_frozen_with() {
 
 fn empty_scan() -> ScanResult {
     ScanResult {
-        new_mapping: HashMap::new(),
-        new_models: HashMap::new(),
-        new_meta: HashMap::new(),
-        new_activity: HashMap::new(),
-        new_cpu: HashMap::new(),
-        new_vetoes: HashMap::new(),
-        agent_refused: HashMap::new(),
-        fable_refused: HashMap::new(),
-        logins: HashMap::new(),
-        turns_done: HashMap::new(),
+        new_mapping: IdMap::default(),
+        new_models: IdMap::default(),
+        new_meta: IdMap::default(),
+        new_activity: IdMap::default(),
+        new_cpu: IdMap::default(),
+        new_vetoes: IdMap::default(),
+        agent_refused: IdMap::default(),
+        fable_refused: IdMap::default(),
+        logins: IdMap::default(),
+        turns_done: IdMap::default(),
         helpers: Default::default(),
-        pane_tokens: HashMap::new(),
+        pane_tokens: IdMap::default(),
         speeds: Default::default(),
         alloc: None, plan_orders: Vec::new(), plan_live: false, scan: 0, day_left: super::FULL_DAY,
         scanned_at: SystemTime::now(),
@@ -182,7 +183,7 @@ fn empty_scan() -> ScanResult {
         log_lines: Vec::new(),
         profiles: Vec::new(),
         usage: None,
-        choices: HashMap::new(),
+        choices: IdMap::default(),
     }
 }
 

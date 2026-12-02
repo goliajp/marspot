@@ -2,7 +2,8 @@
 //! whether the plan before it foresaw it, and how many foreseen ones
 //! the executor reached only after the refusal.
 
-use std::collections::{HashMap, VecDeque};
+use marspot_term::id_hash::IdMap;
+use std::collections::VecDeque;
 
 use crate::sched::level2::Plan;
 
@@ -16,7 +17,7 @@ pub struct Refusals {
     /// When a refused pane's switch came after its refusal, a notice
     /// already running: foreseen, but late.
     late: VecDeque<i64>,
-    seen: HashMap<u64, i64>,
+    seen: IdMap<u64, i64>,
     /// Panes the last plan foresaw a refusal or held a switch for.
     pub(super) foreseen: Vec<u64>,
     /// Panes refused since the executor last took them.

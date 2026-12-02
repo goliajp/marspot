@@ -8,7 +8,8 @@
 //! `MARSPOT_TEST_SCHED_FIXTURE` names another day in the same rows to run
 //! as well; its digests are printed, not checked.
 
-use std::collections::{BTreeMap, HashMap};
+use marspot_term::id_hash::IdMap;
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -182,7 +183,7 @@ fn run_with(fixture: &str, live: bool, framed: bool) -> (String, Vec<Frame>) {
         }
         w.refuse(now);
         let snap = w.snapshot(now, &tx);
-        let held: HashMap<u64, Hold> = snap.panes.iter().map(|p| (p.sid, Hold { child: Some(!p.resting), timer: Some(false), helpers: false, focus: false, claude_pid: 0, typed_at: None })).collect();
+        let held: IdMap<u64, Hold> = snap.panes.iter().map(|p| (p.sid, Hold { child: Some(!p.resting), timer: Some(false), helpers: false, focus: false, claude_pid: 0, typed_at: None })).collect();
         a.set_live(live, now);
         let mut lines = a.observe(&snap);
         lines.extend(a.record_more(&snap, &held));

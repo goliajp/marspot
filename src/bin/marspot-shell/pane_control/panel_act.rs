@@ -38,7 +38,7 @@ pub(super) fn take(payload: &[u8]) {
     let Ok(act) = decode_helper_panel_act(payload) else { return };
     let tx = TX.get_or_init(|| {
         let (tx, rx) = sync_channel::<HelperPanelAct>(QUEUE);
-        let spawned = std::thread::Builder::new().name("helper-panel".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("helper-panel".into()).spawn(move || {
             for act in rx {
                 serve(act);
             }

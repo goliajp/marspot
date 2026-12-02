@@ -2,6 +2,7 @@
 //! socket and the command socket (`marspot-shell --send / --read /
 //! --panes`), so a name means one pane everywhere.
 
+use marspot_term::id_hash::IdMap;
 use marspot_peer::control::{ErrorCode, Reject};
 
 use super::super::observe::Observation;
@@ -96,8 +97,8 @@ pub fn pane_refs_in(obs: &Observation) -> Vec<marspot::pane_name::PaneRef> {
 /// `sid → (window, its cell (x, y))`, 1-based, from the layout L2
 /// persists; no cell for a pane in a slot past the grid's cells, which
 /// its window holds and draws nowhere.
-pub fn layout_cells() -> std::collections::HashMap<u64, (usize, Option<(usize, usize)>)> {
-    let mut out = std::collections::HashMap::new();
+pub fn layout_cells() -> IdMap<u64, (usize, Option<(usize, usize)>)> {
+    let mut out = IdMap::default();
     let Some(saved) = marspot::state::read() else {
         return out;
     };

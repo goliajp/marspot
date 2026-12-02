@@ -306,6 +306,7 @@ version = "0.1.0"
 dependencies = [
  "marspot-json",
  "marspot-sort",
+ "marspot-term",
 ]
 
 [[package]]
@@ -341,6 +342,7 @@ version = "0.1.0"
 name = "marspot-peer"
 version = "0.1.0"
 dependencies = [
+ "marspot-chan",
  "marspot-json",
  "marspot-proc",
  "marspot-sort",
@@ -406,6 +408,7 @@ dependencies = [
 name = "marspot-term"
 version = "0.2.12"
 dependencies = [
+ "marspot-chan",
  "marspot-linkify",
  "marspot-sort",
  "marspot-sys",
@@ -419,6 +422,7 @@ dependencies = [
  "marspot-accounts",
  "marspot-adapters",
  "marspot-agent",
+ "marspot-chan",
  "marspot-json",
  "marspot-peer",
  "marspot-sort",

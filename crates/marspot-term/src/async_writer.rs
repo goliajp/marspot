@@ -121,7 +121,7 @@ impl AsyncWriter {
         // two free buffers, so the first few hand-overs don't allocate
         let queue = Arc::new(Queue::new(depth, 2, cap));
         let taken = Arc::clone(&queue);
-        let handle = std::thread::Builder::new()
+        let handle = crate::threads::Builder::new()
             .name("marspot-async-writer".into())
             .spawn(move || files::write_queued(files, depth, &taken, retry))
             .expect("spawn async writer");

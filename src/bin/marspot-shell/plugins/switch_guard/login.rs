@@ -5,7 +5,7 @@
 //! (`creds::CredFiles`).  Taken generously: a pane wrongly read as
 //! logging in only stays where it is for a while.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::path::PathBuf;
 
 use marspot_adapters::login::{self, AFTER_LOGIN_S, LONGEST_LOGIN_S};
@@ -35,7 +35,7 @@ pub(crate) struct Login {
 /// The panes in a login flow.  Bounded by the panes.
 #[derive(Debug, Default)]
 pub(crate) struct Logins {
-    on: HashMap<u64, Login>,
+    on: IdMap<u64, Login>,
 }
 
 /// A login's start or end, to be said.

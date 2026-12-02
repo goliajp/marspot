@@ -19,7 +19,8 @@
 //! `credit_lots.tsv`, and the account's lot is dated from it or from an
 //! earlier sighting in the shared rollouts (`credit_lots`).
 
-use std::collections::{HashMap, VecDeque};
+use marspot_term::id_hash::{IdMap, IdSet};
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
 use super::alloc::{CodexAlloc, Log, Snapshot};
@@ -74,8 +75,8 @@ struct Acct {
 pub(super) struct Wallets {
     pending: Vec<Seen>,
     /// Per pane, the model its last turn started on.
-    models: HashMap<u64, String>,
-    accounts: HashMap<u8, Acct>,
+    models: IdMap<u64, String>,
+    accounts: IdMap<u8, Acct>,
     pub(super) periods: PeriodStore,
     pub(super) lots: LotLog,
 }
@@ -86,7 +87,7 @@ impl Wallets {
     pub(super) fn new(events: &Path) -> Wallets {
         let dir = events.parent().unwrap_or(events);
         let lots = LotLog::new(dir.join("credit_lots.tsv"), homes(dir));
-        Wallets { pending: Vec::new(), models: HashMap::new(), accounts: HashMap::new(), periods: PeriodStore::new(dir), lots }
+        Wallets { pending: Vec::new(), models: IdMap::default(), accounts: IdMap::default(), periods: PeriodStore::new(dir), lots }
     }
 
     pub(super) fn seen(&mut self, s: Seen) {
@@ -185,7 +186,7 @@ impl CodexAlloc {
                 a.drops.pop_front();
             }
         }
-        let live: std::collections::HashSet<u64> = snap.panes.iter().map(|p| p.sid).collect();
+        let live: IdSet<u64> = snap.panes.iter().map(|p| p.sid).collect();
         self.wallets.models.retain(|sid, _| live.contains(sid));
         if let Err(e) = self.wallets.periods.save(now) {
             log.push(("codex.wallet.periods_failed", e.to_string()));

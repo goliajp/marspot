@@ -1,3 +1,4 @@
+use marspot_term::id_hash::IdMap;
 use std::cell::Cell;
 use marspot_chan::Receiver;
 
@@ -36,16 +37,16 @@ fn a_later_turn_goes_on_over_a_start_of_the_shell() {
         at(&s, sid, t, vec![Event::started(started(10, "claude", agent)), Event::TaskDelivered]);
         s.at_work(sid, true);
     }
-    s.publish_turns(&HashMap::from([(1, Turn::Working), (2, Turn::Working)]));
+    s.publish_turns(&IdMap::from_iter([(1, Turn::Working), (2, Turn::Working)]));
     strips_at(&s, &mut m, &obs, t + 10);
     for sid in [1, 2] {
         at(&s, sid, t + 5_000, vec![Event::IdleNoticed]);
         s.lock().turned.insert(sid);
     }
-    s.publish_turns(&HashMap::from([(1, Turn::Idle), (2, Turn::Idle)]));
+    s.publish_turns(&IdMap::from_iter([(1, Turn::Idle), (2, Turn::Idle)]));
     assert!(strips_at(&s, &mut m, &obs, t + 5_000)[0].rows.iter().all(|r| r.running_since_ms.is_none()));
     // a message opens another turn: no input is seen here
-    s.publish_turns(&HashMap::from([(1, Turn::Working), (2, Turn::Working)]));
+    s.publish_turns(&IdMap::from_iter([(1, Turn::Working), (2, Turn::Working)]));
     let before = strips_at(&s, &mut m, &obs, t + 60_000);
     assert!(s.table().map.values().all(|h| h.noticed && h.clock.since_ms == Some(t + 60_000)));
     let (s, _rx) = again(&d, &[1, 2]);
@@ -207,7 +208,7 @@ fn one_drawing_after_its_recorded_end_is_no_change_each_tick() {
     begin(&s, 1, 10, AgentKind::Claude);
     let now = records::now_ms();
     over(1, now + 1_000);
-    let (mut in_turn, t) = (HashMap::new(), s.table());
+    let (mut in_turn, t) = (IdMap::default(), s.table());
     let mut tick = || {
         turn(&s, &host_with(&[(1, PaneStatus::Busy(BusyKind::Working))]), &t, &t.map[&1], now, &mut in_turn);
         s.publish_turns(&in_turn);

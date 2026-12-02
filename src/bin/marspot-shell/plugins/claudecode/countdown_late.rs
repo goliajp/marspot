@@ -3,7 +3,7 @@
 //! `KEEP_MS`, for a cancel then on its way to be known as late, and a
 //! late cancel is shown on the pane's badge for as long.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 
 use marspot_agent::switch::rules::Row;
 
@@ -13,11 +13,11 @@ const CAP: usize = 128;
 
 #[derive(Debug, Default)]
 pub(in crate::plugins) struct Late {
-    ran_out: HashMap<u64, (Row, u64)>,
-    said: HashMap<u64, u64>,
+    ran_out: IdMap<u64, (Row, u64)>,
+    said: IdMap<u64, u64>,
 }
 
-fn put<V>(m: &mut HashMap<u64, V>, sid: u64, v: V) {
+fn put<V>(m: &mut IdMap<u64, V>, sid: u64, v: V) {
     if m.len() < CAP || m.contains_key(&sid) {
         m.insert(sid, v);
     }

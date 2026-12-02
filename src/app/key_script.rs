@@ -109,7 +109,7 @@ mod on {
         INTERVAL_MS.set(interval);
         if capture {
             let (tx, rx) = std::sync::mpsc::channel();
-            std::thread::spawn(move || super::capture::watch(rx));
+            marspot_term::threads::spawn(move || super::capture::watch(rx));
             WATCHER.set(Some(tx));
         }
         let target: Retained<KeyScript> = {

@@ -66,7 +66,7 @@ impl Inbox {
         let address = format!("uds:{}", r.path.display());
         let accept = {
             let (stop, relay) = (stop.clone(), r.send.clone());
-            std::thread::Builder::new()
+            marspot_term::threads::Builder::new()
                 .name(format!("peerbus-inbox-{}", agent.pid))
                 .spawn(move || accept_loop(listener, stop, key, address, relay, tx))?
         };
@@ -136,7 +136,7 @@ fn accept_loop(listener: UnixListener, stop: Arc<AtomicBool>, key: u64, address:
         active.fetch_add(1, Ordering::SeqCst);
         let peer = peer_pid(&conn);
         let (active, address, relay, tx) = (active.clone(), address.clone(), relay.clone(), tx.clone());
-        let spawned = std::thread::Builder::new().name("peerbus-conn".into()).spawn(move || {
+        let spawned = marspot_term::threads::Builder::new().name("peerbus-conn".into()).spawn(move || {
             serve(conn, peer, key, &address, &relay, &tx);
             active.fetch_sub(1, Ordering::SeqCst);
         });
@@ -276,7 +276,7 @@ mod tests {
     fn the_message_process_is_answered_frame_by_frame() {
         let (mut a, b) = UnixStream::pair().unwrap();
         let (tx, rx) = sync_channel(1);
-        let t = std::thread::spawn(move || serve(b, None, 3, "uds:/tmp/pub.sock", Path::new("/nonexistent/send.sock"), &tx));
+        let t = marspot_term::threads::spawn(move || serve(b, None, 3, "uds:/tmp/pub.sock", Path::new("/nonexistent/send.sock"), &tx));
         let msg = |n: u32| frame::user_line(&format!("m{n}"), "uds:/tmp/s.sock", frame::Priority::Next, &format!("id-{n}"));
         a.write_all(format!("{{\"type\":\"control\",\"action\":\"{ACKS_ACTION}\"}}\n").as_bytes()).unwrap();
         a.write_all((msg(1) + &msg(2)).as_bytes()).unwrap();

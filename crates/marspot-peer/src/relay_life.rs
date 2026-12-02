@@ -8,7 +8,7 @@
 //! A relay nobody claims in time ends: its inbox has nobody to pass
 //! messages to, and it would otherwise stay until its agent exits.
 
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use marspot_chan::{Receiver, SyncSender, sync_channel};
 use std::time::Duration;
 
 use crate::mail::daemon::Parent;
@@ -36,7 +36,7 @@ pub fn orphan_wait() -> Duration {
 /// relay after it) has been gone for `orphan_wait` unclaimed.
 #[cfg(target_os = "macos")]
 pub fn wait(agent: i32, owner: Option<i32>, tx: SyncSender<Ev>, rx: Receiver<Ev>, orphan_wait: Duration) {
-    use std::sync::mpsc::RecvTimeoutError;
+    use marspot_chan::RecvTimeoutError;
     use std::time::Instant;
     if crate::mail::watch::start(agent, tx.clone(), Ev::Agent).is_err() {
         return;

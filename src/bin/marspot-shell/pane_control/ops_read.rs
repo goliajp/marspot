@@ -5,6 +5,7 @@
 //! at all, so it answers no `pos`: a caller that needs one to wait
 //! from gets it from its send, run or wait.
 
+use marspot_term::id_hash::IdSet;
 use std::time::{Duration, Instant};
 
 use marspot::shell_proto::{WatchBody, WatchKind, WatchReason};
@@ -28,7 +29,7 @@ pub(super) fn list(conn: &Conn, ctx: &Ctx) -> Value {
     let cells = panes::cells();
     let open = conn.hub.open_windows();
     let table = marspot_peer::panes::live(&marspot_peer::peers::live_entries());
-    let kept: std::collections::HashSet<u64> = marspot_term::kept_panes::read().iter().filter_map(|k| k.sid).collect();
+    let kept: IdSet<u64> = marspot_term::kept_panes::read().iter().filter_map(|k| k.sid).collect();
     let agent_of = |code: Option<u16>| {
         table.iter().find(|p| p.code.is_some() && p.code == code).and_then(|p| p.agent.clone()).map_or(Value::Null, Value::from)
     };
@@ -55,7 +56,7 @@ pub(super) fn list(conn: &Conn, ctx: &Ctx) -> Value {
             ("kept", kept.contains(&sid).into()),
         ])
     };
-    let live: std::collections::HashSet<u64> = ctx.obs.live().map(|s| s.entry.id).collect();
+    let live: IdSet<u64> = ctx.obs.live().map(|s| s.entry.id).collect();
     let recent = conn.hub.recent.lock().unwrap_or_else(|p| p.into_inner());
     let now = Instant::now();
     let mut out = Vec::new();

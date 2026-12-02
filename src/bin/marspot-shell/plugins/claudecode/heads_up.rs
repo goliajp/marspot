@@ -10,7 +10,7 @@
 //! the session's own inbox, never into the composer, so what the
 //! person is typing is not touched.
 
-use std::collections::HashMap;
+use marspot_term::id_hash::IdMap;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -58,7 +58,7 @@ impl Sent {
 /// once when the account runs out.
 #[derive(Default)]
 pub(in crate::plugins) struct Ledger {
-    sent: HashMap<u64, Sent>,
+    sent: IdMap<u64, Sent>,
     /// What was last written, so a pass writes only on a change. The
     /// delivered flag is set by the sending thread, so a change can
     /// arrive between passes without the map itself being touched.
@@ -66,7 +66,7 @@ pub(in crate::plugins) struct Ledger {
 }
 
 impl Deref for Ledger {
-    type Target = HashMap<u64, Sent>;
+    type Target = IdMap<u64, Sent>;
     fn deref(&self) -> &Self::Target {
         &self.sent
     }
@@ -196,7 +196,7 @@ pub(in crate::plugins) fn send_to(
     tag: &'static str,
     inbox: impl FnOnce() -> Option<String> + Send + 'static,
 ) {
-    std::thread::spawn(move || {
+    marspot_term::threads::spawn(move || {
         let outcome = match inbox() {
             None => "the session has no inbox".to_string(),
             Some(inbox) => match marspot_peer::inbox::write(&inbox, &frame_line(&inbox, &body)) {

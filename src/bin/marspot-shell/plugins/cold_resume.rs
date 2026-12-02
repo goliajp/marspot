@@ -9,7 +9,8 @@
 //! under.  When a row goes and the pace restores start at are the same
 //! for every agent (`plugins::cold_restore`).
 
-use std::collections::{HashMap, HashSet};
+use marspot_term::id_hash::{IdMap, IdSet};
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
@@ -74,11 +75,11 @@ use rows::upsert;
 pub(crate) struct Cold {
     pub(crate) kind: Kind,
     pub(crate) rows: Vec<LastSession>,
-    gone_since: HashMap<u64, Instant>,
+    gone_since: IdMap<u64, Instant>,
     /// Sessions a restore was started for by this process: once each.
     tried: HashSet<String>,
     /// Panes whose restore this plugin started and has not seen end.
-    running: HashSet<u64>,
+    running: IdSet<u64>,
     pub(crate) pace: Pace,
     pub(crate) last_input: fn(u64) -> Option<SystemTime>,
     pub(crate) ends: Arc<Mutex<Vec<(u64, pty_op::OpOutcome)>>>,
@@ -89,9 +90,9 @@ impl Cold {
         Cold {
             kind,
             rows: Vec::new(),
-            gone_since: HashMap::new(),
+            gone_since: IdMap::default(),
             tried: HashSet::new(),
-            running: HashSet::new(),
+            running: IdSet::default(),
             pace: Pace::default(),
             last_input: cold::hub_last_input,
             ends: Arc::default(),
@@ -124,7 +125,7 @@ impl Cold {
 
     /// Everything a tick does; `bound` the panes whose session is known,
     /// `with_agent` every pane running the agent.
-    pub(crate) fn tick(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_agent: &HashSet<u64>) {
+    pub(crate) fn tick(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_agent: &IdSet<u64>) {
         self.settle(host);
         self.note(host, obs, bound, with_agent);
         let (last_input, in_pane) = (self.last_input, self.kind.in_pane);
@@ -141,7 +142,7 @@ impl Cold {
         self.restore(host, obs, bound, with_agent, fresh);
     }
 
-    pub(crate) fn note(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_agent: &HashSet<u64>) {
+    pub(crate) fn note(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_agent: &IdSet<u64>) {
         let shell = |sid: u64| obs.session(sid).and_then(|s| s.shell);
         let mut dirty = false;
         let helpers = (!bound.is_empty()).then(|| crate::plugins::claudecode::with_helpers::HelperRoles::of_observation(obs));
@@ -161,7 +162,7 @@ impl Cold {
     }
 
     /// Start the restore of at most one pane that is owed one.
-    pub(crate) fn restore(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_agent: &HashSet<u64>, pane: impl Fn(u64) -> Option<PaneNow>) {
+    pub(crate) fn restore(&mut self, host: &dyn PluginHost, obs: &Observation, bound: &[Bound], with_agent: &IdSet<u64>, pane: impl Fn(u64) -> Option<PaneNow>) {
         let open: HashSet<&str> = bound.iter().map(|b| b.session.as_str()).collect();
         let mut waiting: Vec<&LastSession> = self
             .rows
