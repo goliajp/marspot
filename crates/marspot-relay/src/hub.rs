@@ -14,7 +14,7 @@ use marspot_remote_proto::relay::{StudioMsg, TOKEN_LEN};
 
 use crate::bucket::Bucket;
 use crate::stats::{self, Stats};
-use crate::{ARRIVALS, BURST, MAX_PENDING, MAX_ROUTES, RATE, ROUTE_LEN, SEEN, SESSIONS_PER_ROUTE, unix_now};
+use crate::{ARRIVALS, BURST, Limits, RATE, ROUTE_LEN, SEEN, unix_now};
 
 type Route = [u8; ROUTE_LEN];
 
@@ -96,9 +96,14 @@ pub struct Hub {
     /// Every forwarded message, appended as it passed: what the relay
     /// sees, kept only when a test asks for it.
     pub capture: Option<Mutex<std::fs::File>>,
+    pub limits: Limits,
 }
 
 impl Hub {
+    pub fn with_limits(limits: Limits) -> Hub {
+        Hub { limits, ..Hub::default() }
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
@@ -107,7 +112,7 @@ impl Hub {
     /// to end.  `None` when the relay holds as many routes as it may.
     pub fn register(&self, route: Route) -> Option<Registration> {
         let mut g = self.lock();
-        if !g.studios.contains_key(&route) && g.studios.len() >= MAX_ROUTES {
+        if !g.studios.contains_key(&route) && g.studios.len() >= self.limits.max_routes {
             return None;
         }
         g.generation += 1;
@@ -128,13 +133,16 @@ impl Hub {
         Some(Registration { generation, arrivals: rx, replaced })
     }
 
-    /// The studio of `generation` left; remember when.
+    /// The studio of `generation` left; remember when.  The devices
+    /// still waiting for it to join are ended.
     pub fn unregister(&self, route: Route, generation: u64) {
         let mut g = self.lock();
         if g.studios.get(&route).is_none_or(|s| s.generation != generation) {
             return;
         }
         g.studios.remove(&route);
+        let waiting: Vec<u64> = g.pending.iter().filter(|(_, s)| s.route == route).map(|(id, _)| *id).collect();
+        let waiting: Vec<Arc<Session>> = waiting.into_iter().filter_map(|id| g.pending.remove(&id)).collect();
         stats::sub(&self.stats.studios);
         if g.seen.len() >= SEEN && !g.seen.contains_key(&route) {
             let oldest = g.seen.iter().min_by_key(|(_, t)| **t).map(|(r, _)| *r);
@@ -143,6 +151,10 @@ impl Hub {
             }
         }
         g.seen.insert(route, unix_now());
+        drop(g);
+        for s in waiting {
+            s.end();
+        }
     }
 
     /// A device asks for `route`: a new session, announced to the
@@ -152,7 +164,7 @@ impl Hub {
         let Some(studio) = g.studios.get(&route) else {
             return Err(Refusal::Offline(g.seen.get(&route).copied()));
         };
-        if studio.sessions.load(Ordering::Acquire) >= SESSIONS_PER_ROUTE || g.pending.len() >= MAX_PENDING {
+        if studio.sessions.load(Ordering::Acquire) >= self.limits.sessions_per_route || g.pending.len() >= self.limits.max_pending {
             return Err(Refusal::Busy);
         }
         let mut token = [0u8; TOKEN_LEN];
@@ -193,8 +205,8 @@ impl Hub {
         self.lock().pending.remove(&id);
     }
 
-    #[cfg(test)]
-    pub(crate) fn pending(&self) -> usize {
+    /// Devices waiting for their studio to join.
+    pub fn pending(&self) -> usize {
         self.lock().pending.len()
     }
 }
@@ -221,6 +233,18 @@ mod tests {
     }
 
     #[test]
+    fn a_studio_leaving_ends_the_devices_still_waiting_for_it() {
+        let hub = Hub::default();
+        let r = [5u8; ROUTE_LEN];
+        let reg = hub.register(r).unwrap();
+        let s = hub.arrive(r).unwrap();
+        assert_eq!(hub.pending(), 1);
+        hub.unregister(r, reg.generation);
+        assert_eq!(hub.pending(), 0);
+        assert!(s.is_ended());
+    }
+
+    #[test]
     fn a_newer_registration_replaces_the_older_which_cannot_unregister_it() {
         let hub = Hub::default();
         let r = [3u8; ROUTE_LEN];
@@ -239,7 +263,7 @@ mod tests {
         let r = [4u8; ROUTE_LEN];
         let reg = hub.register(r).unwrap();
         let mut held = Vec::new();
-        for _ in 0..SESSIONS_PER_ROUTE {
+        for _ in 0..crate::SESSIONS_PER_ROUTE {
             let s = hub.arrive(r).unwrap();
             hub.forget(s.id);
             held.push(s);

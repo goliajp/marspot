@@ -51,6 +51,22 @@ pub const ARRIVALS: usize = 16;
 /// before the relay drops it: the studio pings every four minutes.
 pub const STUDIO_IDLE: Duration = Duration::from_secs(600);
 
+/// The caps and the join time the hub works to: the constants above,
+/// smaller in tests.
+#[derive(Clone, Copy, Debug)]
+pub struct Limits {
+    pub max_routes: usize,
+    pub max_pending: usize,
+    pub sessions_per_route: usize,
+    pub join_within: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits { max_routes: MAX_ROUTES, max_pending: MAX_PENDING, sessions_per_route: SESSIONS_PER_ROUTE, join_within: JOIN_WITHIN }
+    }
+}
+
 /// The route id of `route_key`: the first 16 bytes of a labelled
 /// SHA-256, so a studio can prove a route is its own without showing
 /// its identity.
