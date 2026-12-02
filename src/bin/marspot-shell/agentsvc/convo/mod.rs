@@ -186,6 +186,23 @@ fn changed(sid: u64) {
     bells.iter().for_each(|b| b());
 }
 
+/// Pane `sid` closed, its agent left, or it holds another session: its
+/// subscribers look again, since its record may never be written again.
+pub(crate) fn released(sid: u64) {
+    let bells: Vec<Bell> = with(|st| st.entries.get(&sid).map(|e| e.subs.iter().map(|(_, b)| Arc::clone(b)).collect()).unwrap_or_default());
+    bells.iter().for_each(|b| b());
+}
+
+/// The panes `open` no longer lists closed: an entry nobody subscribes
+/// to is let go, and the subscribers of the others look again.
+pub(crate) fn panes_closed(open: &dyn Fn(u64) -> bool) {
+    let rung: Vec<u64> = with(|st| {
+        st.entries.retain(|sid, e| open(*sid) || !e.subs.is_empty());
+        st.entries.keys().copied().filter(|sid| !open(*sid)).collect()
+    });
+    rung.into_iter().for_each(released);
+}
+
 /// Ring `bell` whenever pane `sid`'s conversation changes, until
 /// [`unsubscribe`] with the id returned.
 pub(crate) fn subscribe(sid: u64, bell: Bell) -> Result<u64, Why> {

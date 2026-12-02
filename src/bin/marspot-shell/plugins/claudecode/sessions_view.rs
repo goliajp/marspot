@@ -40,7 +40,17 @@ pub(super) fn publish(meta: &HashMap<u64, BindMeta>) {
         })
         .collect();
     marspot_sort::by_key(&mut panes, |p| p.sid);
+    put(panes);
+}
+
+/// Publish `panes` (sorted by pane).  A pane that lost its conversation
+/// or holds another one rings its conversation's subscribers: no write
+/// to the old record need follow to tell them.
+pub(crate) fn put(panes: Vec<ClaudePane>) {
+    let was = sessions();
+    let released: Vec<u64> = was.iter().filter(|p| !panes.contains(p)).map(|p| p.sid).collect();
     if PANES.publish(panes) {
+        released.into_iter().for_each(crate::agentsvc::convo::released);
         crate::pane_control::panes_changed();
     }
 }
