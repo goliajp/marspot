@@ -23,7 +23,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use marspot_term::{lx_error, lx_event, lx_info, lx_warn};
 use marspot_term::session_registry::{
-    cleanup_stale_socket, session_dir, session_socket_path,
+    cleanup_stale_socket, session_socket_path,
     rewrite_session_entry, write_session_entry, SessionEntry, PROTO_VERSION,
 };
 use marspot_term::shell_proto::{
@@ -76,8 +76,7 @@ impl SessionListener {
         shadow_of: u64,
         ev_tx: Sender<crate::SessionEvent>,
     ) -> io::Result<Self> {
-        let dir = session_dir(id);
-        std::fs::create_dir_all(&dir)?;
+        marspot_term::session_registry::create_session_dir(id)?;
         // RFC-004 A.3 — take exclusive ownership of the session dir
         // BEFORE touching anything in it.  If another L3 holds the
         // lock, unlinking its socket / overwriting its entry.toml

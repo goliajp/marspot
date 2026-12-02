@@ -272,6 +272,14 @@ def _history_checks(work, failures):
     got = dict(zip(sb.HISTORY_COLUMNS, sb._history_lines(path)[0].split("\t")))
     want = dict(zip(old, (str(i) for i in range(len(old)))), **{sb.BINARIES[-1]: ""})
     _expect(got == want, f"old history re-laid as {got}", failures)
+    # an empty history file reads as no lines, and the next run writes a whole one
+    hist = os.path.join(work, "empty-history")
+    os.makedirs(hist)
+    open(os.path.join(hist, sb.HISTORY_FILE), "w").close()
+    _expect(sb._history_lines(os.path.join(hist, sb.HISTORY_FILE)) == [], "empty history read as lines", failures)
+    sb.append_history({"ts": "t", "commit": "c", "rows": [{"metric": f"size {sb.BINARIES[0]}", "value": 1}]}, hist)
+    lines = open(os.path.join(hist, sb.HISTORY_FILE)).read().splitlines()
+    _expect(len(lines) == 2 and lines[0].split("\t") == list(sb.HISTORY_COLUMNS), f"history after an empty one: {lines}", failures)
 
 
 def _rule_checks(root, work, failures):

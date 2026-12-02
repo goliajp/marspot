@@ -52,8 +52,9 @@ rm -rf "$SD/sessions" "$SD/retired"
 mkdir -p "$SD/logs" "$SD/zdot"
 printf 'PS1="%%# "\nunsetopt BEEP\n' > "$SD/zdot/.zshrc"
 # opens far faster than an agent would: the spawn and read rates out of the
-# way, and the shadow counts too, which a close a moment ago is still in
-printf 'control_spawn_per_minute = 600\ncontrol_rate_read = 200\ncontrol_rate_global = 1000\ncontrol_shadows_per_parent = 100\ncontrol_shadows_total = 100\n' > "$SD/settings.toml"
+# way.  The shadow counts keep their defaults: each round's close stops
+# counting at once, so 30 rounds stay under 8 shadows per parent
+printf 'control_spawn_per_minute = 600\ncontrol_rate_read = 200\ncontrol_rate_global = 1000\n' > "$SD/settings.toml"
 
 python3 - "$SD" <<'PY' || die "could not write the layout"
 import struct, sys, pathlib

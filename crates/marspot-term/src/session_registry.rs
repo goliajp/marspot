@@ -129,10 +129,24 @@ pub fn allocate_next_session_id() -> io::Result<u64> {
     file.seek(SeekFrom::Start(0))?;
     file.set_len(0)?;
     write!(file, "{next}")?;
-    file.sync_all()?;
+    crate::to_drive::file(&file)?;
 
     // Lock released via Drop (file close).
     Ok(next)
+}
+
+/// Make `sessions/<id>/` if it is not there, and sync its name into
+/// `sessions/` before returning: the directories floor the id counter,
+/// so a directory whose name was lost would let its id be handed out
+/// again.  Once per session, off every hot path.
+pub fn create_session_dir(id: u64) -> io::Result<()> {
+    let root = sessions_dir();
+    std::fs::create_dir_all(&root)?;
+    match std::fs::create_dir(session_dir(id)) {
+        Ok(()) => crate::to_drive::dir(&root),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// RFC-004 A.3 — per-session-dir owner lock.  Exactly one L3 process
@@ -152,7 +166,7 @@ pub fn allocate_next_session_id() -> io::Result<u64> {
 /// process owns the dir.
 pub fn try_lock_session_dir(id: u64) -> io::Result<std::fs::File> {
     let dir = session_dir(id);
-    std::fs::create_dir_all(&dir)?;
+    create_session_dir(id)?;
     let path = dir.join(".lock");
     let file = OpenOptions::new()
         .create(true)

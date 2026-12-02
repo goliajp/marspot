@@ -13,8 +13,9 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
+
+use marspot_term::to_drive;
 
 use super::event::{Event, Ms, day_of};
 use super::machine::Mail;
@@ -43,7 +44,15 @@ impl Log {
     /// Open the record in `dir` and replay it: from the snapshot when
     /// there is one this build reads, from the first file otherwise.
     pub fn open(dir: &Path, retention: Retention) -> io::Result<(Log, Mail)> {
+        let made = !dir.exists();
         fs::create_dir_all(dir.join("bodies"))?;
+        if let Some(parent) = dir.parent().filter(|_| made) {
+            to_drive::dir(parent)?;
+        }
+        // a name made by a run that ended before syncing it is never
+        // synced by a later run, which finds it already there
+        to_drive::dir(dir)?;
+        sync_newest_body_day(&dir.join("bodies"))?;
         let days = days_in(dir)?;
         if let Some(last) = days.last() {
             cut_partial_tail(&dir.join(format!("{last}.log")))?;
@@ -88,7 +97,13 @@ impl Log {
     }
 
     fn switch(&mut self, day: &str) -> io::Result<()> {
-        let f = OpenOptions::new().create(true).append(true).open(self.dir.join(format!("{day}.log")))?;
+        let path = self.dir.join(format!("{day}.log"));
+        let new = !path.exists();
+        let f = OpenOptions::new().create(true).append(true).open(&path)?;
+        if new {
+            // the new name, or a synced line in a file nobody can find
+            to_drive::dir(&self.dir)?;
+        }
         self.sizes.ensure(day);
         self.day = day.to_string();
         self.file = Some(f);
@@ -108,10 +123,12 @@ impl Log {
     }
 
     /// Put what was appended on disk, before a sender hears its
-    /// message was taken.
+    /// message was taken: past the message process and the kernel,
+    /// not a power cut (a line whose text did not survive is skipped
+    /// where it is delivered).
     pub fn sync(&mut self) -> io::Result<()> {
         match self.file.as_ref() {
-            Some(f) => to_drive(f),
+            Some(f) => to_drive::file(f),
             None => Ok(()),
         }
     }
@@ -119,13 +136,20 @@ impl Log {
     /// Write message `id`'s text once, under the day it is accepted.
     pub fn write_body(&mut self, at: Ms, id: &str, text: &str) -> io::Result<()> {
         let day = day_of(at);
-        let dir = self.dir.join("bodies").join(&day);
-        fs::create_dir_all(&dir)?;
+        let bodies = self.dir.join("bodies");
+        let dir = bodies.join(&day);
+        if !dir.is_dir() {
+            fs::create_dir_all(&dir)?;
+            to_drive::dir(&bodies)?;
+        }
         let tmp = dir.join(format!(".{id}.tmp"));
         let mut f = File::create(&tmp)?;
         f.write_all(text.as_bytes())?;
-        to_drive(&f)?;
+        to_drive::file(&f)?;
         fs::rename(&tmp, dir.join(id))?;
+        // the rename is an entry of the day's directory: on disk before
+        // any event names the text
+        to_drive::dir(&dir)?;
         self.sizes.ensure(&day);
         self.sizes.add_body(&day, text.len() as u64);
         Ok(())
@@ -159,25 +183,6 @@ impl Log {
     }
 }
 
-/// `fsync(2)`: what was written handed to the drive.  std's `sync_data`
-/// is `F_FULLFSYNC` on macOS, a flush of the drive's whole cache that
-/// waits behind every other writer on the machine; two of them per
-/// submit held a sender past its 100 ms on a busy machine.  The record
-/// must outlive the message process and the kernel, which this does;
-/// a power cut may lose the last messages still in the drive's cache
-fn to_drive(f: &File) -> io::Result<()> {
-    loop {
-        // SAFETY: a descriptor `f` owns and keeps open
-        if unsafe { marspot_sys::fsync(f.as_raw_fd()) } == 0 {
-            return Ok(());
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
-        }
-    }
-}
-
 /// The days that have a record file, oldest first.
 pub(super) fn days_in(dir: &Path) -> io::Result<Vec<String>> {
     let mut days: Vec<String> = fs::read_dir(dir)?
@@ -186,6 +191,20 @@ pub(super) fn days_in(dir: &Path) -> io::Result<Vec<String>> {
         .collect();
     days.sort();
     Ok(days)
+}
+
+/// `bodies/` and its newest day directory synced: the last run may
+/// have ended between making a name there and syncing it.
+fn sync_newest_body_day(bodies: &Path) -> io::Result<()> {
+    to_drive::dir(bodies)?;
+    let newest = fs::read_dir(bodies)?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.len() == 8 && n.bytes().all(|b| b.is_ascii_digit()))
+        .max();
+    match newest {
+        Some(day) => to_drive::dir(&bodies.join(day)),
+        None => Ok(()),
+    }
 }
 
 /// Apply every whole line of `path` from byte `from` on.

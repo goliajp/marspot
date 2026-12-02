@@ -134,7 +134,7 @@ fn compress_to_gz(src: &Path) -> io::Result<()> {
     {
         let mut f_out = File::create(&tmp)?;
         super::gz::gzip(&mut f_in, &mut f_out)?;
-        f_out.sync_all()?;
+        crate::to_drive::file(&f_out)?;
     }
     let final_path = path_with_suffix(src, ".gz");
     std::fs::rename(&tmp, &final_path)?;

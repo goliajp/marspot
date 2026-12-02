@@ -95,7 +95,7 @@ fn unquote(raw: &str) -> Option<String> {
 /// fsync of the directory.  On any failure the previous entry (or no
 /// entry) is what stays on disk.
 pub fn write_session_entry(entry: &SessionEntry) -> io::Result<()> {
-    std::fs::create_dir_all(session_dir(entry.id))?;
+    super::create_session_dir(entry.id)?;
     rewrite_session_entry(entry)
 }
 
@@ -130,14 +130,12 @@ pub fn rewrite_session_entry(entry: &SessionEntry) -> io::Result<()> {
     }
     let mut f = std::fs::File::create(&tmp)?;
     f.write_all(s.as_bytes())?;
-    f.sync_all()?;
+    crate::to_drive::file(&f)?;
     drop(f);
     std::fs::rename(&tmp, &path)?;
     // the rename itself survives a crash only once the directory is synced;
     // failing that is not worth failing a write that already landed
-    if let Ok(d) = std::fs::File::open(&dir) {
-        let _ = d.sync_all();
-    }
+    let _ = crate::to_drive::dir(&dir);
     Ok(())
 }
 
