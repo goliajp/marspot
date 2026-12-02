@@ -40,7 +40,9 @@ pub(super) fn publish(meta: &HashMap<u64, BindMeta>) {
         })
         .collect();
     marspot_sort::by_key(&mut panes, |p| p.sid);
-    PANES.publish(panes);
+    if PANES.publish(panes) {
+        crate::pane_control::panes_changed();
+    }
 }
 
 /// The record pane `sid`'s claude session writes, for the convo service.
