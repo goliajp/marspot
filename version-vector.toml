@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1305"  # marspot-remote counts and logs launch records of the older format
-core    = "0.12.928"  # only a release updater stage older than current/ is refused
+shell   = "0.7.1306"  # a window closed while the app runs is gone for good
+core    = "0.12.929"  # a closed window ends its panes and leaves nothing saved
 session = "0.11.541"  # only a release updater stage older than current/ is refused; utc build time

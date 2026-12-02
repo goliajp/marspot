@@ -19,9 +19,9 @@ impl ShellApp {
     /// any is kept this process does not exit either: it goes on as a
     /// resident with no window (`resident`), and opening the app
     /// brings this same process back.  That is
-    /// what makes "close the windows, come back tomorrow" keep the
-    /// sessions — and it has to hold whichever window was closed last,
-    /// which is why closing a window parks it rather than retiring it.
+    /// what makes quitting and coming back tomorrow keep the sessions
+    /// of every window open at the quit.  A window closed earlier, while
+    /// the app kept running, is not among them: its panes ended then.
     ///
     /// This used to SIGTERM every L3 on the way out (RFC-003 §6
     /// Amendment 15, "user-driven quit = clean account").  The panes

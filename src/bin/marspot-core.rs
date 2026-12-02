@@ -372,7 +372,6 @@ mod window_state_tests {
             drop_target: None,
             pending_move_sid: None,
             saved_windows: std::collections::VecDeque::new(),
-            parked_windows: Vec::new(),
             dev_close_panes: 0,
             dev_close_panes_at: None,
             dev_open_settings_at: None,
@@ -808,70 +807,8 @@ mod window_state_tests {
         );
     }
 
-    /// Closing a window is putting it away, not throwing it out.
-    ///
-    /// The 2026-08-03 report: two windows, close either one, quit,
-    /// come back — and the closed window's sessions were gone, while
-    /// the other window's survived.  Whichever window you closed first
-    /// was the one you lost, which is not a rule anybody can hold in
-    /// their head.  A closed window's layout is parked and saved, so
-    /// the next launch reattaches it exactly like the window that was
-    /// still open at quit.
-    #[test]
-    fn closing_a_window_parks_it_for_the_next_launch() {
-        let sandbox = sandbox_state_dir();
-        let mut app = app_with(&sandbox, vec![
-            win(1, vec![Pane::new_vacant(10, 80, 24)]),
-            win(2, vec![Pane::new_vacant(20, 80, 24), Pane::new_vacant(21, 80, 24)]),
-        ]);
-        app.windows[1].frame_index = 1;
-
-        app.close_window(2);
-
-        assert_eq!(app.windows.len(), 1, "the window is gone from the live set");
-        assert_eq!(app.parked_windows.len(), 1, "…and parked, not discarded");
-        assert_eq!(app.parked_windows[0].0, 1, "parked at the slot it held");
-
-        let saved = marspot::state::read().expect("state written");
-        assert_eq!(saved.windows.len(), 2, "both windows are still saved");
-        let sids: Vec<Vec<u64>> = saved
-            .windows
-            .iter()
-            .map(|w| w.panes.iter().map(|p| p.sid).collect())
-            .collect();
-        assert_eq!(sids, vec![vec![10], vec![20, 21]], "in slot order");
-    }
-
-    /// The slot, not the position: a parked window holds its entry in
-    /// the saved list, so the windows that stayed open keep their own
-    /// geometry (`window-state.bin` is paired by index).
-    #[test]
-    fn a_parked_window_holds_its_slot() {
-        let sandbox = sandbox_state_dir();
-        let mut app = app_with(&sandbox, vec![
-            win(1, vec![Pane::new_vacant(10, 80, 24)]),
-            win(2, vec![Pane::new_vacant(20, 80, 24)]),
-            win(3, vec![Pane::new_vacant(30, 80, 24)]),
-        ]);
-        app.windows[1].frame_index = 1;
-        app.windows[2].frame_index = 2;
-
-        app.close_window(2);
-
-        let saved = marspot::state::read().expect("state written");
-        let sids: Vec<u64> =
-            saved.windows.iter().map(|w| w.panes[0].sid).collect();
-        assert_eq!(sids, vec![10, 20, 30], "the middle window keeps slot 1");
-        assert_eq!(
-            app.next_frame_index(),
-            3,
-            "a new window goes past the parked one, never on top of it"
-        );
-    }
-
-    /// Closing panes is the destructive gesture — that is how a window
-    /// is actually got rid of.  A window whose last pane closes is not
-    /// parked, and asks L1 to close it.
+    /// A window whose last pane closes asks L1 to close it, and is
+    /// saved no more once L1 has.
     #[test]
     fn closing_the_last_pane_closes_the_window() {
         let sandbox = sandbox_state_dir();
@@ -880,23 +817,11 @@ mod window_state_tests {
             win(2, vec![Pane::new_vacant(20, 80, 24)]),
         ]);
         app.windows[1].frame_index = 1;
-
         app.close_session(1, 0);
-
-        assert!(
-            app.pending_to_shell
-                .iter()
-                .any(|(ty, _)| *ty == MsgType::WindowCloseRequest),
-            "the emptied window asks L1 to close it"
-        );
-        assert!(
-            app.windows[1].panes.iter().all(|p| p.is_dormant()),
-            "a placeholder holds the window together until L1 answers"
-        );
-
-        // L1 answers.  Nothing is parked: the user dismantled it.
+        let asked = app.pending_to_shell.iter().any(|(ty, _)| *ty == MsgType::WindowCloseRequest);
+        assert!(asked, "the emptied window asks L1 to close it");
+        assert!(app.windows[1].panes.iter().all(|p| p.is_dormant()), "a placeholder holds it until L1 answers");
         app.close_window(2);
-        assert!(app.parked_windows.is_empty(), "an emptied window is not parked");
         let saved = marspot::state::read().expect("state written");
         assert_eq!(saved.windows.len(), 1, "only the surviving window is saved");
     }
@@ -2254,16 +2179,6 @@ struct CoreApp {
     /// pops the front record, so the queue is also what distinguishes
     /// "restoring a window" from "the user pressed Cmd-N".
     saved_windows: std::collections::VecDeque<(usize, marspot::state::SavedWindowLayout)>,
-    /// Windows the user closed while they still held live panes,
-    /// keyed by the slot they occupied.
-    ///
-    /// Closing a window is *putting it away*, not throwing it out: its
-    /// L3s keep running and its record keeps being written to
-    /// `shell-state.bin`, so the next launch brings the window back
-    /// with its sessions attached.  The way to actually be rid of a
-    /// window is to close its panes — a window whose last pane closed
-    /// has nothing to park and is discarded.
-    parked_windows: Vec<(usize, marspot::state::SavedWindowLayout)>,
     /// Dev seam only (`MARSPOT_DEV_CLOSE_PANES`): how many more panes
     /// to close, and when the next one is due.  Unset in the installed
     /// app; see `dev_drive_close_panes`.
@@ -2417,8 +2332,7 @@ fn main() {
     let mut saved_state = marspot::state::read();
     let boot_sweep = saved_slots::forget_closed_slots(&mut saved_state);
     // Each record keeps the slot it was read from — that index is what
-    // pairs it with `window-state.bin`'s geometry list, and it has to
-    // survive windows being closed and parked.
+    // pairs it with `window-state.bin`'s geometry list.
     let mut saved_windows: std::collections::VecDeque<(usize, marspot::state::SavedWindowLayout)> =
         saved_state
             .map(|s| s.windows.into_iter().enumerate().collect())
@@ -2552,7 +2466,6 @@ fn main() {
         drop_target: None,
         pending_move_sid: None,
         saved_windows,
-        parked_windows: Vec::new(),
         dev_close_panes: std::env::var("MARSPOT_DEV_CLOSE_PANES")
             .ok()
             .and_then(|v| v.parse().ok())

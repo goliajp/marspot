@@ -69,6 +69,7 @@ mod supervisor_profile;
 mod surfaces;
 mod theme_follow;
 mod windows;
+mod window_restore;
 mod core_spawn;
 mod core_update;
 mod lifecycle;

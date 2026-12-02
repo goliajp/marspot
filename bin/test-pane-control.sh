@@ -13,8 +13,8 @@
 #      its timeout says so without failing.
 #   4. The command socket's `marspot-shell --panes / --send / --read`
 #      behave as before.
-#   5. Input to a session whose window was closed is answered
-#      `not_attached`.
+#   5. Closing a window ends the session of its pane: none is left
+#      running without a window.
 #   6. A wait in progress still comes true across a restart of the core
 #      and across the session moving to another build.
 #   7. Shadow panes (`pane open` → `run` → `read` → `resize` → `close`,
@@ -78,8 +78,8 @@ frames = struct.pack('<IIH', 0xA5505011, 2, 1) + struct.pack('<Idddd', 0, 80.0, 
 (d / 'window-state.bin').write_bytes(frames)
 PY
 
-# an extra window that opens a fresh pane and closes again leaves that
-# pane's session running with no window: the `not_attached` case
+# an extra window that opens a fresh pane and closes again: closing it
+# ends that pane's session
 env SHELL=/bin/zsh ZDOTDIR="$SD/zdot" MARSPOT_SESSION_BIN="$BIN/marspot-session" \
   MARSPOT_DEV_EXTRA_WINDOWS=1 MARSPOT_DEV_CLOSE_EXTRA=1 \
   nohup "$CLI" > "$(dev_run_log pane-control)" 2>&1 < /dev/null &
@@ -198,24 +198,27 @@ type_in_pane "$SD" "$P1" 'echo OLD-$((1+1))Y'
 check "--send typed and --read reads it back" wait_shows "$SD" "$P1" "OLD-2Y" 15
 
 echo "════ 5. a session whose window is closed ════"
-DETACHED=""
-for (( i = 0; i < 60; i++ )); do
-  DETACHED=$(pc list --json 2>/dev/null | python3 -c "
+closed_ended() { grep -a $'\tWINDOW_CLOSED\t' "$LOG" | grep -q $'\tpanes_ended=1'; }
+detached() {
+  pc list --json 2>/dev/null | python3 -c "
 import json,sys
 ps = json.load(sys.stdin)['result']['panes']
-print(' '.join(str(p['id']) for p in ps if p['detached']))" 2>/dev/null)
-  [[ -n $DETACHED ]] && (( $(count "$SD" DEV_CLOSE_EXTRA) > 0 )) && break
+print(' '.join(str(p['id']) for p in ps if p['detached']))"
+}
+none_detached() {
+  local i
+  for (( i = 0; i < 20; i++ )); do
+    [[ -z $(detached) ]] && return 0
+    sleep 0.5
+  done
+  return 1
+}
+for (( i = 0; i < 60; i++ )); do
+  (( $(count "$SD" DEV_CLOSE_EXTRA) > 0 )) && closed_ended && break
   sleep 0.5
 done
-D=${DETACHED%% *}
-sleep 2
-if [[ -n $D ]]; then
-  check "input to session $D answers not_attached" bash -c "$(printf '%q' "$PEER") pane send $D 'echo x' 2>&1 | grep -q not_attached"
-  check "and so does a wait on it" bash -c "$(printf '%q' "$PEER") pane read $D --wait-change --timeout 3 2>&1 | grep -q not_attached"
-else
-  check "a session outlived its closed window (listed as detached)" false
-  pc list
-fi
+check "closing the extra window ended its pane's session" closed_ended
+check "and no session is left running without a window" none_detached
 
 echo "════ 6. waits across a core restart and a session update ════"
 WAITED="$SD/wait-a.out"

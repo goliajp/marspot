@@ -84,8 +84,8 @@ impl CoreApp {
         // Prefer the record L1 named.  Arrival order is only a valid
         // pairing while every saved window is being reopened, which is
         // a cold boot; a core swap re-announces the windows that are
-        // already up, so a window merely parked would otherwise hand
-        // its record to the next live window that showed up.
+        // already up, so a record L1 has no window for would otherwise
+        // hand itself to the next live window that showed up.
         let queued = slot
             .and_then(|s| self.saved_windows.iter().position(|(q, _)| *q == s))
             .and_then(|i| self.saved_windows.remove(i))
@@ -330,19 +330,12 @@ impl CoreApp {
             .or_else(|| self.window_index(frame_window))
     }
 
-    /// A window closed: park its layout (if it still held live panes)
-    /// and drop its `WindowState`.
-    ///
-    /// Closing a window does NOT retire its sessions.  The window is
-    /// being put away, so its L3s keep running, its record keeps being
-    /// saved, and the next launch reattaches them — which is what
-    /// makes "close the windows, quit, come back" lossless regardless
-    /// of the order the windows were closed in.  Discarding a window
-    /// for good is what closing its *panes* does.
-    ///
-    /// A window with nothing but dormant placeholders left (its last
-    /// live pane was moved out, or its last pane was closed) has
-    /// nothing worth restoring and is not parked.
+    /// A window closed while the app keeps running: it is gone for
+    /// good.  Each of its panes ends exactly as closing that pane ends
+    /// it (session retired, a kept pane kept no longer), and its slot
+    /// goes, so nothing brings it back on a restart, a core swap or an
+    /// update.  A quit does not come through here: it leaves every
+    /// window open in the saved layout.
     ///
     /// The last window is left alone — L1 owns app teardown, and
     /// tearing the state down here first would race it.
@@ -359,30 +352,23 @@ impl CoreApp {
             );
             return;
         }
-        (0..win!(self, i).panes.len()).for_each(|idx| _ = self.unview(i, idx));
+        let ended = self.end_window_panes(i);
         let gone = self.windows.remove(i);
         self.pane_control.shadows.minimized.retain(|id| *id != window_id);
         for at in [&mut self.mouse_report_press, &mut self.mouse_report_last_cell] {
             *at = at.filter(|a| a.0 != i).map(|(w, p, c, r)| (w - (w > i) as usize, p, c, r));
         }
-        let parked = gone.panes.iter().any(|p| !p.is_dormant());
-        if parked {
-            let record = self.window_layout_record(&gone);
-            self.parked_windows.push((gone.frame_index, record));
-        } else {
-            // Discarded for good, so its slot goes too — both saved
-            // lists are positional, and a hole in one of them would
-            // hand every window above it the geometry of its
-            // neighbour.  L1 compacts its own list to match.
-            self.forget_slot(gone.frame_index);
-        }
+        // both saved lists are positional: a hole in one would hand
+        // every window above it the geometry of its neighbour.  L1
+        // compacts its own list to match
+        self.forget_slot(gone.frame_index);
         self.key_window = self.key_window.min(self.windows.len() - 1);
         lx_event!(
             "WINDOW_CLOSED",
-            "window closed",
+            "window closed; its panes ended",
             window_id = window_id,
             remaining = self.windows.len(),
-            parked = parked as u32
+            panes_ended = ended as u32
         );
         self.save_session_state();
     }

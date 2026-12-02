@@ -13,11 +13,6 @@ impl CoreApp {
                 w.frame_index -= 1;
             }
         }
-        for (s, _) in &mut self.parked_windows {
-            if *s > slot {
-                *s -= 1;
-            }
-        }
         for (s, _) in &mut self.saved_windows {
             if *s > slot {
                 *s -= 1;
@@ -30,7 +25,6 @@ impl CoreApp {
     pub(super) fn slot_for_new_window(&self, announced: Option<usize>) -> usize {
         let taken = |s: usize| {
             self.windows.iter().any(|w| w.frame_index == s)
-                || self.parked_windows.iter().any(|(q, _)| *q == s)
                 || self.saved_windows.iter().any(|(q, _)| *q == s)
         };
         match announced {
@@ -40,24 +34,20 @@ impl CoreApp {
     }
 
     /// The slot a brand-new window takes: one past every slot spoken
-    /// for, whether by an open window, a parked one, or a saved record
-    /// still waiting for L1 to reopen it.  Monotonic, so a new window
-    /// can never land on top of a window that is merely away.
+    /// for, whether by an open window or a saved record still waiting
+    /// for L1 to reopen it.  Monotonic, so a new window can never land
+    /// on top of a window that is about to be reopened.
     pub(super) fn next_frame_index(&self) -> usize {
         let live = self.windows.iter().map(|w| w.frame_index);
-        let parked = self.parked_windows.iter().map(|(slot, _)| *slot);
         let pending = self.saved_windows.iter().map(|(slot, _)| *slot);
-        live.chain(parked)
-            .chain(pending)
+        live.chain(pending)
             .max()
             .map(|m| m + 1)
             .unwrap_or(0)
     }
 
     /// One window's persistable shape — grid, focus, and its panes in
-    /// slot order.  Shared by the live save and by the snapshot taken
-    /// when a window is parked, so a parked window is byte-identical
-    /// to what it would have saved while open.
+    /// slot order.
     pub(super) fn window_layout_record(
         &self,
         w: &WindowState,

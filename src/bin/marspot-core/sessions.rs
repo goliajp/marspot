@@ -120,6 +120,41 @@ impl CoreApp {
         self.esc_history.remove(&id);
     }
 
+    /// End the session behind `panes[idx]` of window `wi`, the pane
+    /// itself left in place: what closing a pane and closing its
+    /// window both do to it.
+    pub(super) fn end_pane_session(&mut self, wi: usize, idx: usize) {
+        let Some(id) = win!(self, wi).panes[idx].shelld_session_id() else { return };
+        let pane = &win!(self, wi).panes[idx];
+        let (is_l3, gone) = (pane.is_l3(), pane.is_exited());
+        self.retire_pane_session(id, is_l3);
+        // a spawn may still land, and is closed then
+        if !is_l3 {
+            self.pane_control.shadows.closed.note(id);
+        }
+        // a slot whose session is lost
+        if !is_l3 && gone {
+            marspot::session_close::close_dead_session(id);
+        }
+    }
+
+    /// End every pane of window `wi` as closing it would; how many
+    /// had a session.
+    pub(super) fn end_window_panes(&mut self, wi: usize) -> usize {
+        marspot_term::kept_panes::refresh();
+        let mut ended = 0;
+        for idx in 0..win!(self, wi).panes.len() {
+            self.unview(wi, idx);
+            let Some(sid) = win!(self, wi).panes[idx].shelld_session_id() else { continue };
+            if marspot_term::kept_panes::known(sid) {
+                crate::notices::close_ask::forget_kept(sid);
+            }
+            self.end_pane_session(wi, idx);
+            ended += 1;
+        }
+        ended
+    }
+
     /// Terminate `panes[idx]` and keep all parallel state in sync.
     /// Caller refuses the call when it would leave zero sessions.
     pub(super) fn close_session(&mut self, wi: usize, idx: usize) {
@@ -130,19 +165,7 @@ impl CoreApp {
             return;
         }
         self.unview(wi, idx);
-        if let Some(id) = win!(self, wi).panes[idx].shelld_session_id() {
-            let pane = &win!(self, wi).panes[idx];
-            let (is_l3, gone) = (pane.is_l3(), pane.is_exited());
-            self.retire_pane_session(id, is_l3);
-            // a spawn may still land, and is closed then
-            if !is_l3 {
-                self.pane_control.shadows.closed.note(id);
-            }
-            // a slot whose session is lost
-            if !is_l3 && gone {
-                marspot::session_close::close_dead_session(id);
-            }
-        }
+        self.end_pane_session(wi, idx);
         let (pc, pr) = {
             let g = win!(self, wi).panes[idx].session().grid();
             (g.cols(), g.rows())
@@ -154,8 +177,7 @@ impl CoreApp {
             // window is still on screen and still being rendered, and
             // every pane lookup here indexes rather than `get`s — so
             // leave the same dormant placeholder a moved-out pane
-            // leaves.  It renders as an empty slot, it is not parked,
-            // and it is not restored.
+            // leaves.  It renders as an empty slot and is not restored.
             win!(self, wi).panes.push(Pane::new_dormant(pc, pr));
         }
         if !win!(self, wi).panes.is_empty() {
@@ -185,9 +207,7 @@ impl CoreApp {
     /// A window whose last pane the user just closed goes away with it
     /// — and if it was the last window, so does marspot.
     ///
-    /// Closing panes is the deliberate, destructive gesture (closing
-    /// the *window* parks it instead), so nothing here is remembered:
-    /// the window is not parked, and emptying the last window wipes
+    /// Nothing here is remembered: emptying the last window wipes
     /// the saved layout so the next launch opens a fresh default
     /// window rather than resurrecting what was just dismantled.
     ///
@@ -226,3 +246,7 @@ impl CoreApp {
         ));
     }
 }
+
+#[cfg(test)]
+#[path = "close_window_tests.rs"]
+mod close_window_tests;

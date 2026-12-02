@@ -102,44 +102,8 @@ fn close_of_a_shadow_still_starting_leaves_no_session() {
     wait_for("the session's dir went", || left(&sb, "sessions") == [psid.to_string()]);
 }
 
-/// A window that is put away while a pane in it starts: nobody closed
-/// the pane, and its session is there when the window comes back.
-#[test]
-fn close_of_a_window_while_a_pane_starts_keeps_its_session() {
-    let sb = sandbox();
-    let (mut app, rx, _psid) = app_with_parent(&sb);
-    let tx = app.event_tx.clone();
-    let history = |sid| reg::session_dir(sid).join("scrollback.bin");
-    for (window, fails) in [(2, false), (3, true)] {
-        let sid = reg::allocate_next_session_id().unwrap();
-        std::fs::create_dir_all(reg::session_dir(sid)).unwrap();
-        std::fs::write(history(sid), b"").unwrap();
-        let pane = match fails {
-            true => Pane::new_pending(sid, 60, 16),
-            false => spawn_l3_pane_async(60, 16, sid, String::new(), &tx),
-        };
-        app.windows.push(crate::window_state_tests::win(window, vec![pane]));
-        app.close_window(window);
-        if fails {
-            app.adopt_spawn_outcome(sid, SpawnOutcome(Err("no".into())));
-        } else {
-            wait_for("its spawn landed", || match rx.try_recv() {
-                Ok(CoreEvent::L3SpawnFinished(s, o)) => {
-                    sb.own(reg::read_session_entry(s).expect("the session started").pid);
-                    app.adopt_spawn_outcome(s, o);
-                    true
-                }
-                _ => false,
-            });
-            std::thread::sleep(Duration::from_millis(500));
-            assert!(reg::entry_is_live(&reg::read_session_entry(sid).unwrap()), "it still runs");
-        }
-        assert!(history(sid).exists(), "fails: {fails}");
-        assert!(!reg::is_closed(sid));
-    }
-}
-
-/// The same for a window pane the user closed, and only once.
+/// A window pane the user closed while it starts: closed once it lands,
+/// and only once.
 #[test]
 fn close_of_a_window_pane_still_starting_leaves_no_session() {
     let sb = sandbox();

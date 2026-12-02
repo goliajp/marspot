@@ -92,8 +92,7 @@ impl CoreApp {
     /// exactly the retry this needs.
     pub(super) fn adopt_spawn_outcome(&mut self, sid: u64, outcome: SpawnOutcome) {
         // the pane was closed while the spawn ran, when there was no L3
-        // to tell: it is told now.  A pane nobody closed is in a window
-        // that was put away, and its session waits for that window
+        // to tell, or its window was closed then: it is told now
         let closed = self.pane_control.shadows.closed.take(sid);
         let Some(pane) = self
             .panes_mut()
