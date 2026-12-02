@@ -81,6 +81,8 @@ expected_secs() {
     test-pane-peek.sh) echo 49 ;;
     test-agent-control.sh) echo 507 ;;
     test-codex-thread-locks.sh) echo 71 ;;
+    # one passing run of 2026-12-02, the driver's seconds as above
+    test-restart-stale-bundle.sh) echo 80 ;;
   esac
 }
 

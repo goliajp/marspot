@@ -3,7 +3,8 @@
 # Writing the app bundle's binaries, plist and signature.
 #
 # Sourced by install-local.sh, which sets ROOT, TARGET, APP, MACOS,
-# PLIST, SIGN_ID, LANDER_DIR and LANDER_PLIST.
+# PLIST, SIGN_ID and STATE_ROOT and defines sup_log; same_build comes
+# from _install-current.sh.
 
 # Info.plist is sealed by the signature of the executable beside it, so
 # rewriting it without re-signing leaves the bundle unverifiable and
@@ -35,9 +36,9 @@ plist_is_current() {
 put() {
   local tmp
   tmp="$(dirname "$2")/.${2##*/}.new"
-  install -m 0755 "$1" "$tmp"
+  install -m 0755 "$1" "$tmp" || return 1
   xattr -c "$tmp" 2>/dev/null || true   # clear ALL provenance/quarantine
-  mv -f "$tmp" "$2"
+  mv -f "$tmp" "$2" || { rm -f "${tmp:?}"; return 1; }
 }
 
 # install_bundle_binaries: write the bundle's binaries that are another
@@ -52,12 +53,12 @@ install_bundle_binaries() {
   local b wrote=0
   for b in marspot-shell marspot-core marspot-session; do
     same_build "$MACOS/$b" "$TARGET/$b" && continue
-    put "$TARGET/$b" "$MACOS/$b"
+    put "$TARGET/$b" "$MACOS/$b" || return 1
     echo "    $b: written into the bundle"
     wrote=1
   done
   if [[ -x "$TARGET/marspot-remote" ]] && ! same_build "$MACOS/marspot-remote" "$TARGET/marspot-remote"; then
-    put "$TARGET/marspot-remote" "$MACOS/marspot-remote"
+    put "$TARGET/marspot-remote" "$MACOS/marspot-remote" || return 1
     wrote=1
   fi
   if ! plist_is_current; then
@@ -101,7 +102,10 @@ report_bundle() {
 # when the bundle's shell was never written while it ran.  Whatever it
 # staged is older than what this install wrote.
 disarm_lander() {
+  local dir="${STATE_ROOT:?}/pending-bundle" plist="$HOME/Library/LaunchAgents/com.marspot.land-bundle.plist"
+  [[ -e "$dir" || -e "$plist" ]] || return 0
+  echo "==> disarming a lander an earlier install armed (the bundle is written directly now)"
   launchctl bootout "gui/$(id -u)/com.marspot.land-bundle" >/dev/null 2>&1 || true
-  rm -f "${LANDER_PLIST:?}"
-  rm -rf "${LANDER_DIR:?}"
+  rm -f "${plist:?}"
+  rm -rf "${dir:?}"
 }

@@ -214,19 +214,23 @@ echo "evidence: current/ sha256 after 1-3: $AFTER"
 OLD_INODE=$(stat -f %i "$MACOS/marspot-shell")
 lsof -w -a -p "$L1" -d txt -Fi 2>/dev/null | grep -q "^i$OLD_INODE$" || fail "shell $L1 does not run the bundle's shell"
 (
-  TARGET="$SB/cur" PLIST="$APP/Contents/Info.plist" SIGN_ID=- LANDER_DIR="$SB/none" LANDER_PLIST="$SB/none.plist"
+  TARGET="$SB/cur" PLIST="$APP/Contents/Info.plist" SIGN_ID=-
   source "$ROOT/bin/_install-bundle.sh"
   source "$ROOT/bin/_install-current.sh"
   install_bundle_binaries
 ) || fail "the install's bundle step failed"
 NEW_INODE=$(stat -f %i "$MACOS/marspot-shell")
+NEW_IDENT="$(ident "$MACOS/marspot-shell")"
+[[ $NEW_INODE != "$OLD_INODE" ]] || fail "the bundle's shell was not written: still inode $OLD_INODE"
+[[ $NEW_IDENT == *MARSPOT_PRODUCT=9* && $NEW_IDENT == *shell:9* ]] \
+  || fail "the bundle's shell is not current/'s build: $NEW_IDENT"
 codesign --verify --strict "$APP" 2>"$SB/verify.err" || fail "the bundle does not verify: $(cat "$SB/verify.err")"
 sleep 5
 kill -0 "$L1" 2>/dev/null || fail "the running shell $L1 died when its bundle file was replaced"
 "$CLI" --panes >/dev/null 2>&1 || fail "the running shell no longer answers"
 lsof -w -a -p "$L1" -d txt -Fi 2>/dev/null | grep -q "^i$OLD_INODE$" || fail "shell $L1 lost its image"
 echo "evidence: [4] bundle shell inode $OLD_INODE -> $NEW_INODE while pid $L1 runs it; pid alive, answers, still maps $OLD_INODE; bundle verifies"
-echo "evidence: [4] bundle shell now $(ident "$MACOS/marspot-shell")"
+echo "evidence: [4] bundle shell now $NEW_IDENT"
 stop_app
 start_bundle between.json
 lsof -w -a -p "$L1" -d txt -Fi 2>/dev/null | grep -q "^i$NEW_INODE$" || fail "the next start did not run the new bundle shell"

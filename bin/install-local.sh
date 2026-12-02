@@ -308,12 +308,7 @@ report_bundle
 mkdir -p "$STATE_ROOT" && printf '%s\n' "$APP" > "$STATE_ROOT/bundle"
 
 # ── 4b. A lander an older install armed ──────────────────────────
-LANDER_DIR="$STATE_ROOT/pending-bundle"
-LANDER_PLIST="$HOME/Library/LaunchAgents/com.marspot.land-bundle.plist"
-if [[ -e "$LANDER_DIR" || -e "$LANDER_PLIST" ]]; then
-  echo "==> disarming a lander an earlier install armed (the bundle is written directly now)"
-  disarm_lander
-fi
+disarm_lander
 
 # ── 5. shelld LaunchAgent — retired (RFC-003) ─────────────────────
 # F2+2b — L4 marspot-shelld was retired by RFC-003 (L3 owns its own
