@@ -45,6 +45,12 @@ impl ShellApp {
         // started twice: knowing the core is good before we exec means
         // the successor shell spawns it directly, instead of booting
         // the outgoing core and swapping it out seconds later.
+        // a start must never take an older build than current/ holds
+        if let Ok(t) = supervisor::BinaryTree::for_shell() {
+            marspot_term::stage_age::refuse_older_pending(&t.pending(), &t.current(), "marspot-shell");
+        }
+        let core = &self.binaries;
+        marspot_term::stage_age::refuse_older_pending(&core.pending(), &core.current(), "marspot-core");
         let shell_candidate = supervisor::BinaryTree::for_shell()
             .ok()
             .filter(|t| t.has_pending())

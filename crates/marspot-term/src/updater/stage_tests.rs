@@ -287,6 +287,24 @@ fn the_same_or_an_older_version_is_left_alone() {
     assert_eq!(r.server.times_asked("feed.json"), 2);
 }
 
+/// A cold start runs the app bundle's shell, which can be far behind the
+/// installed one.  A release is judged against the installed shell's
+/// version too, so an old running image does not pull in a release the
+/// installed build is already past.
+#[test]
+fn a_release_the_installed_shell_is_past_is_left_alone() {
+    let r = Release::new("v0.23.0");
+    let current = r.sandbox.path().join("binaries/current");
+    std::fs::create_dir_all(&current).unwrap();
+    let shell = current.join("marspot-shell");
+    std::fs::write(&shell, b"MARSPOT_PRODUCT=|END\x00MARSPOT_PRODUCT=0.23.0|END").unwrap();
+    assert_eq!(check_and_stage("0.18.0"), Ok(false), "the installed shell is 0.23.0");
+    r.assert_nothing_staged("installed shell already there");
+    assert_eq!(r.server.times_asked(ASSET), 0);
+    std::fs::write(&shell, b"MARSPOT_PRODUCT=0.22.0|END").unwrap();
+    assert_eq!(check_and_stage("0.18.0"), Ok(true), "0.23.0 is past the installed 0.22.0");
+}
+
 /// Signed with the test key, but the key is not trusted in this run:
 /// rejected like any other stranger's release.
 #[test]

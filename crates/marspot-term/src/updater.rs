@@ -2,7 +2,8 @@
 //!
 //! Once per launch + every `POLL_INTERVAL` afterward, polls the
 //! GitHub Releases API for the project's latest tag.  If newer than
-//! `CARGO_PKG_VERSION`, downloads the matching asset plus its
+//! both the running product version and the installed shell's
+//! (`installed_version`), downloads the matching asset plus its
 //! detached `.sig`, verifies the signature against the public key
 //! compiled into this binary, and stages each binary into the
 //! supervisor's pending slot under
@@ -37,10 +38,12 @@ use std::process::Command;
 use marspot_chan::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
+mod feed;
 mod verify;
 #[cfg(test)]
 mod stage_tests;
 
+use feed::{is_newer_than, scrape_asset_url, scrape_string};
 use verify::verify_signature;
 
 /// How long to wait between background polls of the releases API after
@@ -119,6 +122,24 @@ fn pending_binary_path(bin_name: &str) -> PathBuf {
 /// legacy single-binary releases keep working.
 const STAGED_BINARIES: &[&str] = &["marspot-session", "marspot-core", "marspot-mail", "marspot-shell"];
 
+/// The version to judge a release against: the newer of the running
+/// image's and the installed shell's.  The running image can be far
+/// behind what `current/` holds (a cold start runs the app bundle's
+/// shell), and judged against it an old release looks new.
+fn installed_version(running: &str) -> String {
+    let shell = cache_dir().join("binaries/current/marspot-shell");
+    let installed = std::fs::read(shell).ok().and_then(|buf| {
+        crate::stage_age::marker(&buf, b"MARSPOT_PRODUCT=", |s| {
+            !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        })
+        .map(str::to_string)
+    });
+    match installed {
+        Some(v) if is_newer_than(&v, running) => v,
+        _ => running.to_string(),
+    }
+}
+
 fn feed_url() -> String {
     std::env::var("MARSPOT_UPDATE_FEED").unwrap_or_else(|_| DEFAULT_FEED.into())
 }
@@ -133,7 +154,7 @@ fn check_and_stage(running_version: &str) -> Result<bool, String> {
     let tag =
         scrape_string(body, "\"tag_name\"").ok_or_else(|| "feed missing tag_name".to_string())?;
     let normalized = tag.trim_start_matches('v').to_string();
-    if !is_newer_than(&normalized, running_version) {
+    if !is_newer_than(&normalized, &installed_version(running_version)) {
         return Ok(false);
     }
     let asset_name = asset_filename();
@@ -168,7 +189,7 @@ fn check_and_stage(running_version: &str) -> Result<bool, String> {
     // with only `marspot-core` (legacy single-binary releases) still
     // works — the shell/shelld extracts will silently no-op when the
     // binary isn't in the archive.
-    let mut staged_any = false;
+    let (mut extracted_any, mut staged_any) = (false, false);
     for bin in STAGED_BINARIES {
         let pending = pending_binary_path(bin);
         if let Some(parent) = pending.parent() {
@@ -184,7 +205,9 @@ fn check_and_stage(running_version: &str) -> Result<bool, String> {
                 std::fs::set_permissions(&pending, perms)
                     .map_err(|e| format!("chmod pending {}: {}", bin, e))?;
                 strip_quarantine_xattrs(&pending);
-                staged_any = true;
+                let current = cache_dir().join("binaries/current").join(bin);
+                extracted_any = true;
+                staged_any |= !crate::stage_age::refuse_older_pending(&pending, &current, bin);
             }
             Err(e) => {
                 eprintln!("[updater] tarball had no {bin}: {e} — skipping");
@@ -192,10 +215,13 @@ fn check_and_stage(running_version: &str) -> Result<bool, String> {
         }
     }
     let _ = std::fs::remove_file(&tmp);
-    if !staged_any {
+    if !extracted_any {
         return Err("tarball contained none of the expected binaries".to_string());
     }
-    Ok(true)
+    if staged_any {
+        crate::lx_event!("UPDATE_STAGED", "a release was downloaded, verified and staged", tag = tag.as_str());
+    }
+    Ok(staged_any)
 }
 
 /// Strip macOS Gatekeeper / quarantine extended attributes from a
@@ -235,10 +261,10 @@ pub fn promote_pending_mail() -> std::io::Result<bool> {
 
 fn promote_pending_in(root: &Path, bin: &str) -> std::io::Result<bool> {
     let pending = root.join("binaries/pending").join(bin);
-    if !pending.exists() {
+    let current = root.join("binaries/current").join(bin);
+    if !pending.exists() || crate::stage_age::refuse_older_pending(&pending, &current, bin) {
         return Ok(false);
     }
-    let current = root.join("binaries/current").join(bin);
     if let Some(parent) = current.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -252,105 +278,6 @@ fn asset_filename() -> String {
     // tarballs hands us the right one.  Only aarch64 is supported
     // today, but the format anticipates a multi-arch release manifest.
     "marspot-aarch64-apple-darwin.tar.gz".to_string()
-}
-
-/// Tiny "parse what I need" scraper.  Given a substring of the
-/// shape `"tag_name": "value"`, returns `value`.  Sufficient for the
-/// two top-level fields we care about (tag_name, name).  Tolerant of
-/// whitespace; respects backslash escapes only enough to detect end
-/// of string.
-fn scrape_string(body: &str, key: &str) -> Option<String> {
-    let i = body.find(key)?;
-    let after = &body[i + key.len()..];
-    let colon = after.find(':')?;
-    let after = &after[colon + 1..];
-    // Skip whitespace
-    let after = after.trim_start();
-    if !after.starts_with('"') {
-        return None;
-    }
-    let after = &after[1..];
-    let mut out = String::new();
-    let mut chars = after.chars();
-    while let Some(c) = chars.next() {
-        if c == '\\' {
-            if let Some(next) = chars.next() {
-                match next {
-                    'n' => out.push('\n'),
-                    't' => out.push('\t'),
-                    '"' => out.push('"'),
-                    '\\' => out.push('\\'),
-                    other => {
-                        out.push('\\');
-                        out.push(other);
-                    }
-                }
-            }
-            continue;
-        }
-        if c == '"' {
-            return Some(out);
-        }
-        out.push(c);
-    }
-    None
-}
-
-/// Locate the asset block matching `asset_name`, then pull its
-/// `browser_download_url`.  We scan for `"name": "<asset_name>"`
-/// and walk forward from there.
-fn scrape_asset_url(body: &str, asset_name: &str) -> Option<String> {
-    let needle = format!("\"name\":\"{}\"", asset_name);
-    let i = body.replace(' ', "").find(&needle).map(|i| (i, true));
-    let pos = i.or_else(|| {
-        // Fallback: search with one space variant
-        let needle = format!("\"name\": \"{}\"", asset_name);
-        body.find(&needle).map(|i| (i, false))
-    })?;
-    let (start, was_compact) = pos;
-    let slice = if was_compact {
-        // Re-find in original body to map back accurately.  This
-        // path is rare; GitHub returns spaces.
-        let i = body.find(asset_name)?;
-        &body[i..]
-    } else {
-        &body[start..]
-    };
-    scrape_string(slice, "\"browser_download_url\"")
-}
-
-/// Compare semver-shaped strings.  Returns true when `candidate`
-/// strictly orders later than `current`.  Strict enough for the
-/// `MAJOR.MINOR.PATCH` strings cargo produces; tolerant of an
-/// optional `-suffix` for pre-release tags.
-fn is_newer_than(candidate: &str, current: &str) -> bool {
-    fn split(s: &str) -> (Vec<u64>, bool) {
-        let (core, has_pre) = match s.find('-') {
-            Some(i) => (&s[..i], true),
-            None => (s, false),
-        };
-        let parts = core
-            .split('.')
-            .map(|p| p.parse::<u64>().unwrap_or(0))
-            .collect();
-        (parts, has_pre)
-    }
-    let (c_parts, c_pre) = split(candidate);
-    let (r_parts, r_pre) = split(current);
-    let n = c_parts.len().max(r_parts.len());
-    for i in 0..n {
-        let a = c_parts.get(i).copied().unwrap_or(0);
-        let b = r_parts.get(i).copied().unwrap_or(0);
-        if a > b {
-            return true;
-        }
-        if a < b {
-            return false;
-        }
-    }
-    // Numeric parts equal; semver precedence puts a pre-release tag
-    // below its base release (so 0.3.0 > 0.3.0-rc1).
-    !c_pre && r_pre
 }
 
 /// `curl -sSf -L --max-filesize <cap> <url>`.  Returns the body

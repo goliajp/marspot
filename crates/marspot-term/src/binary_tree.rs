@@ -233,6 +233,12 @@ impl BinaryTree {
                 "no pending binary to promote",
             ));
         }
+        if crate::stage_age::refuse_older_pending(&self.pending(), &self.current(), &self.bin_name) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "the staged binary is older than current/; discarded",
+            ));
+        }
         for slot in ["current", "prev"] {
             std::fs::create_dir_all(self.root.join(slot))?;
         }

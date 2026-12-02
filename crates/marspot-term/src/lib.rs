@@ -39,6 +39,7 @@ pub mod loop_watch;
 pub mod scrollback_search;
 pub(crate) mod segment;
 pub mod signals;
+pub mod stage_age;
 pub mod unicode_data;
 pub mod uds_path;
 
