@@ -45,6 +45,7 @@ pub fn identity(dir: &Path) -> io::Result<Ed25519KeyPair> {
     let path = dir.join("identity.key");
     let key = match fs::read(&path) {
         Ok(seed) => {
+            narrow(&path)?;
             let seed: [u8; 32] = seed.try_into().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "identity.key is not 32 bytes"))?;
             Ed25519KeyPair::from_seed(&seed).map_err(|e| io::Error::other(format!("{e:?}")))?
         }
@@ -58,6 +59,19 @@ pub fn identity(dir: &Path) -> io::Result<Ed25519KeyPair> {
     };
     fs::write(dir.join("identity.pub"), format!("{}\n", hex(&key.public_key())))?;
     Ok(key)
+}
+
+/// A key file others may read is made private again before it is used:
+/// the directory around it is the owner's alone, so nobody else could
+/// have read it through there, and refusing would leave remote access
+/// off with nothing the owner can do but this.
+fn narrow(path: &Path) -> io::Result<()> {
+    let mode = fs::metadata(path)?.permissions().mode() & 0o777;
+    if mode & 0o077 != 0 {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+        eprintln!("marspot-remote: identity.key was mode {mode:o}; made 600");
+    }
+    Ok(())
 }
 
 /// The devices of `devices.tsv`; lines that do not parse are left out.
@@ -128,6 +142,10 @@ mod tests {
         let mode = fs::metadata(d.join("identity.key")).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600);
         assert_eq!(fs::read_to_string(d.join("identity.pub")).unwrap().trim(), hex(&a));
+        fs::set_permissions(d.join("identity.key"), fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(identity(&d).unwrap().public_key(), a);
+        let mode = fs::metadata(d.join("identity.key")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "a key others could read is made private again");
         let _ = fs::remove_dir_all(&d);
     }
 }
