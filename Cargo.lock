@@ -11,7 +11,7 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 [[package]]
 name = "base64-rfc4648"
 version = "0.2.0"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 
 [[package]]
 name = "bitflags"
@@ -31,7 +31,7 @@ dependencies = [
 [[package]]
 name = "byte-cursor"
 version = "0.1.1"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 
 [[package]]
 name = "cc"
@@ -189,7 +189,7 @@ version = "0.1.0"
 [[package]]
 name = "grpcx"
 version = "0.25.0"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 dependencies = [
  "grpcx-crypto",
  "grpcx-h3",
@@ -203,7 +203,7 @@ dependencies = [
 [[package]]
 name = "grpcx-crypto"
 version = "1.3.1"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 dependencies = [
  "base64-rfc4648",
  "ring",
@@ -213,7 +213,7 @@ dependencies = [
 [[package]]
 name = "grpcx-h3"
 version = "1.8.0"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 dependencies = [
  "grpcx-crypto",
  "grpcx-io",
@@ -224,12 +224,12 @@ dependencies = [
 [[package]]
 name = "grpcx-io"
 version = "1.4.0"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 
 [[package]]
 name = "grpcx-quic"
 version = "1.9.1"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 dependencies = [
  "grpcx-crypto",
  "grpcx-io",
@@ -239,7 +239,7 @@ dependencies = [
 [[package]]
 name = "grpcx-rt"
 version = "1.0.0"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 dependencies = [
  "grpcx-io",
 ]
@@ -247,7 +247,7 @@ dependencies = [
 [[package]]
 name = "grpcx-ws"
 version = "1.1.0"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 dependencies = [
  "base64-rfc4648",
  "byte-cursor",
@@ -258,7 +258,7 @@ dependencies = [
 [[package]]
 name = "grpcx-wt"
 version = "1.0.0"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 dependencies = [
  "grpcx-crypto",
  "grpcx-h3",
@@ -270,7 +270,7 @@ dependencies = [
 [[package]]
 name = "http1-syntax"
 version = "0.1.0"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 dependencies = [
  "byte-cursor",
 ]
@@ -786,7 +786,7 @@ dependencies = [
 [[package]]
 name = "sha1-rfc3174"
 version = "0.2.0"
-source = "git+https://github.com/doracawl/grpcx?rev=011a70f1ac866c0aa2f071dfee7f7f61fc876280#011a70f1ac866c0aa2f071dfee7f7f61fc876280"
+source = "git+https://github.com/doracawl/grpcx?rev=535f1a83c37c3937b1c02e9f6382ee7e82f60957#535f1a83c37c3937b1c02e9f6382ee7e82f60957"
 
 [[package]]
 name = "shlex"

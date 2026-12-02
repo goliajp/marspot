@@ -6,9 +6,16 @@
 //! A source is the remote address of the connection, an IPv6 address
 //! counted by its /64 (one household or host usually holds a whole
 //! /64).  A connection from this machine is a front end that ends TLS
-//! (Caddy): its source is the last address of its `X-Forwarded-For`,
-//! the one that front end saw.  From anywhere else that header is the
-//! peer's own word and is ignored.
+//! (Caddy): its source is the last address across all its
+//! `X-Forwarded-For` lines, the one that front end added (grpcx joins
+//! repeated lines in order).  A last entry that is no address refuses
+//! the call rather than count every such caller as one source.  From
+//! anywhere else that header is the peer's own word and is ignored.
+//!
+//! Limits of the design: one holder of a /48 has 65536 /64 sources,
+//! each with its own share, and 16 sources fill the 256 global waiting
+//! slots.  The per-source shares slow one address down; they do not
+//! stop a caller with many addresses.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv6Addr};
@@ -24,10 +31,10 @@ pub const ROUTES_PER_SOURCE: usize = 64;
 /// Devices from one source waiting for their studio: 1/16 of
 /// `MAX_PENDING`.
 pub const PENDING_PER_SOURCE: usize = 16;
-/// Sources tracked at once.  Only routes and waiting devices keep a
-/// source's entry from being dropped, and there are at most
-/// `MAX_ROUTES + MAX_PENDING` of those, so a full table always has
-/// room to clear.
+/// Sources tracked at once, a hard cap.  A full table first drops the
+/// entries that hold nothing; if every entry holds a route or a waiting
+/// device (at most `MAX_ROUTES + MAX_PENDING` can, so this needs a
+/// smaller table or larger shares) a new source is refused.
 pub const MAX_SOURCES: usize = 8192;
 /// The web page allowed by default (RFC 6454 serialisation).
 pub const WEB_ORIGIN: &str = "https://app.marspot.com";
@@ -42,31 +49,39 @@ pub enum Refused {
     Rate,
     /// The source holds its share already.
     Share,
+    /// The front end's `X-Forwarded-For` names no address.
+    Forwarded,
+    /// The source table is full of sources that hold something.
+    Full,
 }
 
-/// The source of a call.
-pub fn source(peer: &Peer) -> Source {
-    let addr = peer.addr.map_or(IpAddr::from([0u8; 4]), |a| a.ip());
-    let fwd = || {
-        peer.forwarded_for
-            .as_deref()?
-            .rsplit(',')
-            .next()?
-            .trim()
-            .parse::<IpAddr>()
-            .ok()
+/// The source of a call; `Err(Refused::Forwarded)` when a local front
+/// end's `X-Forwarded-For` ends in something that is not an address.
+pub fn source(peer: &Peer) -> Result<Source, Refused> {
+    // a listener on [::] sees a local IPv4 front end as ::ffff:127.0.0.1
+    let addr = peer
+        .addr
+        .map_or(IpAddr::from([0u8; 4]), |a| a.ip().to_canonical());
+    let ip = match peer.forwarded_for.as_deref() {
+        Some(fwd) if addr.is_loopback() => forwarded(fwd).ok_or(Refused::Forwarded)?,
+        _ => addr,
     };
-    let ip = if addr.is_loopback() {
-        fwd().unwrap_or(addr)
-    } else {
-        addr
+    let IpAddr::V6(v6) = ip.to_canonical() else {
+        return Ok(ip.to_canonical());
     };
-    let IpAddr::V6(v6) = ip else { return ip };
-    if let Some(v4) = v6.to_ipv4_mapped() {
-        return IpAddr::V4(v4);
-    }
     let s = v6.segments();
-    IpAddr::V6(Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
+    Ok(IpAddr::V6(Ipv6Addr::new(
+        s[0], s[1], s[2], s[3], 0, 0, 0, 0,
+    )))
+}
+
+/// The last entry of an `X-Forwarded-For` list: an address, or an
+/// address with a port (`192.0.2.1:443`, `[2001:db8::1]:443`).
+fn forwarded(list: &str) -> Option<IpAddr> {
+    let last = list.rsplit(',').next()?.trim();
+    last.parse::<IpAddr>()
+        .ok()
+        .or_else(|| last.parse::<std::net::SocketAddr>().ok().map(|a| a.ip()))
 }
 
 /// What one source may take: the constants above, larger for a load
@@ -164,11 +179,20 @@ impl Gate {
     }
 
     /// Run `f` on `src`'s entry, made if need be.  A full table first
-    /// drops every entry that holds nothing; only its rate is lost.
-    fn with<T>(&self, src: Source, now: Instant, f: impl FnOnce(&mut Entry) -> T) -> T {
+    /// drops every entry that holds nothing (only its rate is lost);
+    /// still full, a new source is refused.
+    fn with(
+        &self,
+        src: Source,
+        now: Instant,
+        f: impl FnOnce(&mut Entry) -> Result<(), Refused>,
+    ) -> Result<(), Refused> {
         let mut g = self.lock();
         if g.len() >= MAX_SOURCES && !g.contains_key(&src) {
             g.retain(|_, e| e.routes > 0 || e.pending > 0);
+            if g.len() >= MAX_SOURCES {
+                return Err(Refused::Full);
+            }
         }
         let e = g.entry(src).or_insert(Entry {
             tokens: self.shares.calls_per_minute,
@@ -232,38 +256,75 @@ mod tests {
     use std::time::Duration;
 
     fn peer(addr: &str, fwd: Option<&str>, origin: Option<&str>) -> Peer {
-        Peer {
-            addr: Some(addr.parse().unwrap()),
-            origin: origin.map(String::from),
-            forwarded_for: fwd.map(String::from),
-        }
+        let mut p = Peer::default();
+        p.addr = Some(addr.parse().unwrap());
+        p.origin = origin.map(String::from);
+        p.forwarded_for = fwd.map(String::from);
+        p
+    }
+
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
     }
 
     #[test]
     fn a_source_is_the_address_a_local_front_end_saw_or_else_the_peer() {
-        let ip = |s: &str| s.parse::<IpAddr>().unwrap();
+        let src = |a: &str, f: Option<&str>| source(&peer(a, f, None));
         assert_eq!(
-            source(&peer("203.0.113.5:9", Some("198.51.100.1"), None)),
-            ip("203.0.113.5"),
+            src("203.0.113.5:9", Some("198.51.100.1")),
+            Ok(ip("203.0.113.5")),
             "a remote peer's header is ignored"
         );
         assert_eq!(
-            source(&peer("127.0.0.1:9", Some("10.0.0.1, 198.51.100.7"), None)),
-            ip("198.51.100.7")
+            src("127.0.0.1:9", Some("10.0.0.1, 198.51.100.7")),
+            Ok(ip("198.51.100.7"))
         );
         assert_eq!(
-            source(&peer("127.0.0.1:9", Some("junk"), None)),
-            ip("127.0.0.1")
+            src("127.0.0.1:9", None),
+            Ok(ip("127.0.0.1")),
+            "a local caller with no front end"
         );
         assert_eq!(
-            source(&peer("[2001:db8:1:2:3:4:5:6]:9", None, None)),
-            ip("2001:db8:1:2::"),
+            src("[2001:db8:1:2:3:4:5:6]:9", None),
+            Ok(ip("2001:db8:1:2::")),
             "a /64"
         );
+        assert_eq!(src("[::ffff:192.0.2.9]:9", None), Ok(ip("192.0.2.9")));
+    }
+
+    /// A front end that adds its own line leaves the client's forged
+    /// line first; grpcx joins the lines in order, so the last entry
+    /// is the one the front end added.
+    #[test]
+    fn the_front_ends_line_wins_over_a_forged_one_before_it() {
+        let joined = "1.2.3.4, 198.51.100.7";
         assert_eq!(
-            source(&peer("[::ffff:192.0.2.9]:9", None, None)),
-            ip("192.0.2.9")
+            source(&peer("127.0.0.1:9", Some(joined), None)),
+            Ok(ip("198.51.100.7"))
         );
+    }
+
+    #[test]
+    fn a_front_end_on_a_v6_listener_is_still_local() {
+        assert_eq!(
+            source(&peer("[::ffff:127.0.0.1]:9", Some("198.51.100.7"), None)),
+            Ok(ip("198.51.100.7"))
+        );
+        assert_eq!(
+            source(&peer("[::1]:9", Some("2001:db8:9:9:1::1"), None)),
+            Ok(ip("2001:db8:9:9::"))
+        );
+    }
+
+    #[test]
+    fn a_forwarded_entry_with_a_port_is_read_and_junk_is_refused() {
+        let src = |f: &str| source(&peer("127.0.0.1:9", Some(f), None));
+        assert_eq!(src("198.51.100.7:443"), Ok(ip("198.51.100.7")));
+        assert_eq!(src("[2001:db8:1:2::5]:443"), Ok(ip("2001:db8:1:2::")));
+        assert_eq!(src("::ffff:192.0.2.9"), Ok(ip("192.0.2.9")));
+        for junk in ["junk", "198.51.100.7, unknown", "", "1.2.3.4, "] {
+            assert_eq!(src(junk), Err(Refused::Forwarded), "{junk:?}");
+        }
     }
 
     #[test]
@@ -344,5 +405,25 @@ mod tests {
         g.call("192.0.2.1".parse().unwrap(), t).unwrap();
         assert_eq!(g.sources(), 2, "the holder and the newcomer");
         drop(held);
+    }
+
+    #[test]
+    fn a_table_full_of_holders_refuses_a_new_source() {
+        let g = Gate::default();
+        let t = Instant::now();
+        let held: Vec<_> = (0..MAX_SOURCES as u32)
+            .map(|i| {
+                g.route(IpAddr::from((0x0b00_0000 + i).to_be_bytes()))
+                    .unwrap()
+            })
+            .collect();
+        let new = ip("192.0.2.1");
+        assert_eq!(g.call(new, t), Err(Refused::Full));
+        assert_eq!(g.route(new).err(), Some(Refused::Full));
+        assert_eq!(g.sources(), MAX_SOURCES);
+        let known = IpAddr::from(0x0b00_0000u32.to_be_bytes());
+        assert_eq!(g.call(known, t), Ok(()), "a known source still gets in");
+        drop(held);
+        assert_eq!(g.call(new, t), Ok(()), "room once the holders leave");
     }
 }

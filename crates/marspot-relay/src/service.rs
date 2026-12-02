@@ -50,10 +50,13 @@ impl StreamingService for Relay {
     fn call_from(&self, method: &str, md: &Metadata, peer: &Peer, tx: StreamTx, rx: StreamRx) -> CallFuture {
         let hub = Arc::clone(&self.0);
         let md = md.clone();
-        let src = gate::source(peer);
-        if let Err(r) = admit(&hub, method, peer, src) {
-            return Box::pin(async move { Err(r) });
-        }
+        let src = match gate::source(peer).and_then(|src| admit(&hub, method, peer, src).map(|()| src)) {
+            Ok(src) => src,
+            Err(r) => {
+                let s = refused(&hub, r);
+                return Box::pin(async move { Err(s) });
+            }
+        };
         match method {
             rp::STUDIO => Box::pin(async move { studio(&hub, &md, src, tx, rx).await.map(|()| Metadata::default()) }),
             rp::DEVICE => Box::pin(async move { device(&hub, &md, src, tx, rx).await.map(|()| Metadata::default()) }),
@@ -66,12 +69,11 @@ impl StreamingService for Relay {
 /// The page check for every call, and the source's rate for a new
 /// studio or device call.  A studio's `Accept` is not counted: it needs
 /// a token the relay gave that studio.
-fn admit(hub: &Hub, method: &str, peer: &Peer, src: Source) -> Result<(), Status> {
-    let checked = hub.gate.origin(peer).and_then(|()| match method {
+fn admit(hub: &Hub, method: &str, peer: &Peer, src: Source) -> Result<(), Refused> {
+    hub.gate.origin(peer).and_then(|()| match method {
         rp::STUDIO | rp::DEVICE => hub.gate.call(src, Instant::now()),
         _ => Ok(()),
-    });
-    checked.map_err(|r| refused(hub, r))
+    })
 }
 
 fn refused(hub: &Hub, r: Refused) -> Status {
@@ -79,6 +81,8 @@ fn refused(hub: &Hub, r: Refused) -> Status {
         Refused::Origin => (&hub.stats.origin_refused, StatusCode::PermissionDenied, "this page may not connect"),
         Refused::Rate => (&hub.stats.rate_refused, StatusCode::ResourceExhausted, "too many calls from this address"),
         Refused::Share => (&hub.stats.share_refused, StatusCode::ResourceExhausted, "this address holds its share"),
+        Refused::Forwarded => (&hub.stats.source_refused, StatusCode::InvalidArgument, "the front end named no client address"),
+        Refused::Full => (&hub.stats.source_refused, StatusCode::ResourceExhausted, "the relay tracks as many addresses as it may"),
     };
     stats::add(counter, 1);
     status(code, text)

@@ -25,8 +25,8 @@ marspot-remote = { path = "../marspot-remote" }
 marspot-relay = { path = "../marspot-relay" }
 marspot-remote-proto = { path = "../marspot-remote-proto" }
 # Same pins as the two crates above.
-grpcx = { git = "https://github.com/doracawl/grpcx", rev = "011a70f1ac866c0aa2f071dfee7f7f61fc876280", default-features = false, features = ["transport-wt", "transport-ws-mux-tls"] }
-grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "011a70f1ac866c0aa2f071dfee7f7f61fc876280" }
+grpcx = { git = "https://github.com/doracawl/grpcx", rev = "535f1a83c37c3937b1c02e9f6382ee7e82f60957", default-features = false, features = ["transport-wt", "transport-ws-mux-tls"] }
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "535f1a83c37c3937b1c02e9f6382ee7e82f60957" }
 
 [lints]
 workspace = true
