@@ -7,14 +7,11 @@ import { device, hex } from "./device.js";
 import type { Device } from "./device.js";
 import type { Incoming, Pane } from "./model.js";
 import { Conversation, Panes } from "./model.js";
-import type { Pairing } from "./pairing.js";
-import { parsePairing, relayOrigin } from "./pairing.js";
+import type { Studio } from "./pairing.js";
+import { parsePairing, relayOrigin, relayProblem } from "./pairing.js";
 import { Session } from "./session.js";
+import { loadStudio, saveStudio } from "./stored.js";
 import { renderTree } from "./tree.js";
-
-const PAIRING_KEY = "marspot.pairing";
-// the identity key (hex) of the studio this device has paired with
-const PAIRED_KEY = "marspot.paired";
 
 function el<T extends HTMLElement>(id: string): T {
   const e = document.getElementById(id);
@@ -60,28 +57,26 @@ class App {
     private readonly dev: Device,
   ) {}
 
-  connect(p: Pairing, pair: boolean): Promise<void> {
-    const next = this.attempts.then(() => this.open(p, pair));
+  // `pairKey` pairs this device first; without it the studio must know it
+  connect(studio: Studio, pairKey: Uint8Array<ArrayBuffer> | null): Promise<void> {
+    const next = this.attempts.then(() => this.open(studio, pairKey));
     this.attempts = next.catch(() => {});
     return next;
   }
 
-  private async open(p: Pairing, pair: boolean): Promise<void> {
+  private async open(studio: Studio, pairKey: Uint8Array<ArrayBuffer> | null): Promise<void> {
     this.drop();
-    status(pair ? "Pairing…" : "Connecting…", "connecting");
-    const s = await Session.connect(this.core, p, this.dev, pair);
+    status(pairKey ? "Pairing…" : "Connecting…", "connecting");
+    const s = await Session.connect(this.core, studio, this.dev, pairKey);
+    // the studio's reply is verified: kept now, not at its first message, so
+    // a connection lost before anything arrives can be made again without
+    // the pairing key
+    saveStudio(studio);
     this.session = s;
     status(`Connected · this device ${hex(this.dev.id).slice(0, 8)}`, "connected");
     shown(true);
     s.followPanes();
-    let first = true;
-    s.run((m) => {
-      // the studio sends nothing unless it took the handshake, so a
-      // pairing is done once anything comes
-      if (first && pair) localStorage.setItem(PAIRED_KEY, hex(p.identity));
-      first = false;
-      this.take(m);
-    }).catch((e: Error) => {
+    s.run((m) => this.take(m)).catch((e: Error) => {
       if (this.session !== s) return;
       this.drop();
       shown(false);
@@ -152,7 +147,6 @@ async function boot(): Promise<void> {
   const [core, dev] = await Promise.all([Core.load("core.wasm"), device()]);
   const app = new App(core, dev);
   const input = el<HTMLInputElement>("pairing");
-  input.value = localStorage.getItem(PAIRING_KEY) ?? "";
   // a pairing link carries the string after `#pair=`, which no server sees
   if (location.hash.startsWith("#pair=")) {
     input.value = decodeURIComponent(location.hash.slice(6));
@@ -161,19 +155,33 @@ async function boot(): Promise<void> {
   const button = el<HTMLButtonElement>("connect");
   el("pair-form").addEventListener("submit", (ev) => {
     ev.preventDefault();
-    const p = parsePairing(input.value);
-    if (!p) return status("That is not a pairing string", "unpaired");
-    if (!pinRelay(relayOrigin(p))) return status("This pairing string names another relay: load the page again to use it", "unpaired");
-    const pair = localStorage.getItem(PAIRED_KEY) !== hex(p.identity);
-    if (pair && p.expires * 1000 < Date.now()) return status("This pairing string has expired: make a new one on the studio", "unpaired");
-    localStorage.setItem(PAIRING_KEY, input.value.trim());
+    const target = chosen(input.value);
+    if (typeof target === "string") return status(target, "unpaired");
+    const why = relayProblem(target.studio);
+    if (why) return status(why, "unpaired");
+    if (!pinRelay(relayOrigin(target.studio))) return status("This pairing string names another relay: load the page again to use it", "unpaired");
+    input.value = "";
     button.disabled = true;
     app
-      .connect(p, pair)
+      .connect(target.studio, target.pairKey)
       .catch((e: Error) => status(`Could not connect: ${e.message}`, "disconnected"))
       .finally(() => (button.disabled = false));
   });
-  status("Not connected", "unpaired");
+  status(loadStudio() ? "Not connected · paired with a studio: Connect reaches it again" : "Not connected", "unpaired");
+}
+
+// what Connect reaches: the studio a pairing string names, paired first
+// unless this device already is, or with no string the paired studio; or
+// why it cannot
+function chosen(text: string): { studio: Studio; pairKey: Uint8Array<ArrayBuffer> | null } | string {
+  const kept = loadStudio();
+  if (text.trim() === "") return kept ? { studio: kept, pairKey: null } : "Paste the pairing string from the studio";
+  const p = parsePairing(text);
+  if (!p) return "That is not a pairing string";
+  const studio: Studio = { relay: p.relay, route: p.route, identity: p.identity };
+  if (kept && hex(kept.identity) === hex(p.identity)) return { studio, pairKey: null };
+  if (p.expires * 1000 < Date.now()) return "This pairing string has expired: make a new one on the studio";
+  return { studio, pairKey: p.key };
 }
 
 boot().catch((e: Error) => status(`The page could not start: ${e.message}`, "broken"));

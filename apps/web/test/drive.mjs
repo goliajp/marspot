@@ -17,11 +17,12 @@
 // goes, for the caller to end it whatever happens here), it then stops the
 // remote process, waits for the page to offer the pairing form again,
 // starts a new one and connects again, as the paired device, without
-// reloading.
+// reloading and with the pairing field left empty.
 //
 // prints `pane` lines (id, kind, state, depth, name), `msg` lines (role,
 // tool, status, first line), `csp <violations>`, `pinned <0|1>` (the page
-// may connect to the relay's origin only), `pages <clicks>` and
+// may connect to the relay's origin only), `pages <clicks>`, `stored <0|1>`
+// (the page kept the studio's record and not the pairing key) and
 // `reconnected <0|1>`; exits non-zero when the page threw or the wait ran out
 
 import { spawn } from "node:child_process";
@@ -107,8 +108,9 @@ await cdp("Page.enable");
 await cdp("Page.navigate", { url: page });
 await until("the page to start", () => js(`document.body?.dataset.state === "unpaired"`));
 
-async function connectPage() {
-  await js(`(() => { const i = document.getElementById("pairing"); i.value = ${JSON.stringify(pairing)}; document.getElementById("pair-form").requestSubmit(); })()`);
+// `text` in the pairing field; empty reaches the studio the page has kept
+async function connectPage(text) {
+  await js(`(() => { const i = document.getElementById("pairing"); i.value = ${JSON.stringify(text)}; document.getElementById("pair-form").requestSubmit(); })()`);
   await until("the connection", async () => {
     const s = await js(`document.body.dataset.state`);
     if (s === "disconnected" || s === "broken") fail(`the page says: ${await js(`document.getElementById("status").textContent`)}`);
@@ -118,7 +120,14 @@ async function connectPage() {
   await until("the pane tree", () => js(tree));
 }
 
-await connectPage();
+await connectPage(pairing);
+
+// what the page keeps once paired: the studio's record, never the pairing
+// string or its pairing key (bytes 49 to 81 of the decoded string)
+const pairKey = Buffer.from(pairing.trim().slice(4), "base64url").subarray(49, 81).toString("hex");
+const kept = await js(`JSON.stringify(Object.fromEntries(Object.entries(localStorage)))`);
+const stored = kept.includes('"marspot.studio"') && !kept.includes(pairKey) && !kept.includes(pairing.trim().slice(4, 40)) ? 1 : 0;
+
 await js(`document.querySelector('#tree .pane[data-kind="agent"] > .row').click()`);
 
 let pages = 0;
@@ -156,6 +165,7 @@ for (const l of [...panes, ...msgs]) console.log(l);
 console.log(`csp\t${csp}`);
 console.log(`pinned\t${pinned}`);
 console.log(`pages\t${pages}`);
+console.log(`stored\t${stored}`);
 const marks = ["QUEUE_MARK", "SYSPROMPT_MARK", "REMINDER_MARK", "THINK_MARK", "FILE_MARK", "EDIT_OLD_MARK", "EDIT_NEW_MARK", "WRITE_MARK", "SIDECHAIN_MARK", "HOOK_MARK", "SUMMARY_MARK"];
 for (const m of marks) if (text.includes(m)) fail(`${m} is on the page`);
 if (thrown.length) fail(`the page threw: ${thrown.join(" | ")}`);
@@ -173,7 +183,7 @@ if (process.env.RESTART_PID) {
   restarted = spawn(cmd, args, { stdio: ["ignore", log, log] });
   writeFileSync(process.env.RESTART_PIDFILE, `${restarted.pid}\n`);
   await until("the new remote process to register with the relay", () => existsSync(ready) && readFileSync(ready, "utf8").startsWith("registered"));
-  await connectPage();
+  await connectPage("");
   if (thrown.length) fail(`the page threw: ${thrown.join(" | ")}`);
   reconnected = 1;
 }

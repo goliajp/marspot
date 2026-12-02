@@ -27,7 +27,8 @@
 #     violation; nothing thrown;
 #   - when the remote process goes away the page shows the pairing form
 #     again, and once a new one registers connects to it as the paired
-#     device without a reload.
+#     device from the record it kept, without a reload or the pairing
+#     string; that record holds no pairing key.
 #
 # Runs where a browser is: CHROME names it, else the newest Playwright
 # headless shell, else google-chrome.  Needs bun, node, cargo, openssl
@@ -110,6 +111,8 @@ node "$WEB/test/drive.mjs" "$CHROME" "http://127.0.0.1:$PORT/" "$PAIRING" 25 90 
   || fail "the page did not get through (see drive.err)"
 [[ "$(grep -c $'\tpaired$' "$SB/remote/devices.tsv" 2>/dev/null)" == 1 ]] || fail "the page's pairing did not enter one device in the device table"
 ok "the page paired through the relay: the studio entered device $(cut -f1 "$SB/remote/devices.tsv" | head -c 8)… in its table"
+[[ "$(sed -n 's/^stored\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page kept the pairing key, or no record of the studio"
+ok "the page kept the studio's relay, route and identity, and not the pairing key"
 
 diff "$WEB/test/expected.tsv" <(grep -E '^(pane|msg)	' "$SB/dom.tsv") >"$SB/diff.txt" || { cat "$SB/diff.txt"; fail "the page is not the record"; }
 ok "3 panes with their kinds, nesting and final states; 25 messages in order with their final statuses"
@@ -125,5 +128,5 @@ for mark in "Please fix the parser" "Looking at it." /work/demo SYSPROMPT_MARK T
 done
 ok "the relay forwarded $(wc -c < "$SB/capture.bin" | tr -d ' ') bytes and none of the conversation was readable in them"
 [[ "$(sed -n 's/^reconnected\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page did not connect again"
-ok "the remote process went away: the page offered the pairing form again and reconnected as the paired device without a reload"
+ok "the remote process went away: the page offered the pairing form again and reconnected as the paired device without a reload or the pairing string"
 echo "PASS"

@@ -219,6 +219,8 @@ CHROME_ARGS="[\"--ignore-certificate-errors-spki-list=$SPKI\",\"--origin-to-forc
   || fail "the page did not get through"
 [[ "$(grep -c $'\tpaired$' "$REMOTE_DIR/devices.tsv")" == 2 ]] || fail "the browser's pairing did not enter it in the device table"
 ok "the browser paired through the relay and was entered in the device table"
+[[ "$(sed -n 's/^stored\t//p' "$SB/dom.tsv")" == 1 ]] || fail "the page kept the pairing key, or no record of the studio"
+ok "the page kept the studio's relay, route and identity, and not the pairing key"
 diff <(grep '^msg' "$ROOT/apps/web/test/expected.tsv") <(grep '^msg' "$SB/dom.tsv") > "$SB/web-diff.txt" || { cat "$SB/web-diff.txt"; fail "the page's conversation is not the record's"; }
 ok "the page shows the same 25 messages in order, with their final statuses"
 [[ "$(sed -n 's/^csp\t//p' "$SB/dom.tsv")" == 0 ]] || fail "the page broke its content security policy"

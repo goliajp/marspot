@@ -4,10 +4,14 @@
 //   | expires u64 BE | web key fingerprint len u8 | fingerprint
 //   | relay address len u8 | relay address (host:port)
 
-export type Pairing = {
+// what a paired device keeps to reach its studio again: never the pairing key
+export type Studio = {
   relay: string;
   route: Uint8Array<ArrayBuffer>;
   identity: Uint8Array<ArrayBuffer>;
+};
+
+export type Pairing = Studio & {
   key: Uint8Array<ArrayBuffer>;
   // unix seconds
   expires: number;
@@ -64,6 +68,16 @@ export function parsePairing(text: string): Pairing | null {
 }
 
 // where the page reaches the relay, and the one origin its connections may go to
-export function relayOrigin(p: Pairing): string {
+export function relayOrigin(p: Studio): string {
   return `https://${p.relay}`;
+}
+
+// why the page cannot use this pairing string's relay, if it cannot: a
+// content security policy's host-source has no form for an IPv6 literal, so
+// the page could not restrict its connections to that relay alone
+export function relayProblem(p: Studio): string | null {
+  if (p.relay.startsWith("[")) {
+    return "This pairing string names its relay by an IPv6 address, which the page cannot limit its connections to: run the relay under a name or an IPv4 address";
+  }
+  return null;
 }

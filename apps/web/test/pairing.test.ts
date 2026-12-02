@@ -2,7 +2,7 @@
 
 import { expect, test } from "bun:test";
 
-import { parsePairing, relayOrigin } from "../src/pairing.ts";
+import { parsePairing, relayOrigin, relayProblem } from "../src/pairing.ts";
 
 // the studio side's test encodes the same fields to the same string
 const FIXED = "mp1.AQEBAQEBAQEBAQEBAQEBAQECAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAAAAAHE_swAAEnJlbGF5LmV4YW1wbGU6NDQzMw";
@@ -25,4 +25,13 @@ test("damaged strings are refused", () => {
   expect(parsePairing(`${FIXED}AAAA`)).toBeNull();
   expect(parsePairing("mp1.!!!!")).toBeNull();
   expect(parsePairing("marspot1:00@127.0.0.1:1")).toBeNull();
+});
+
+test("a relay named by an IPv6 address is refused with the reason, others are taken", () => {
+  const p = parsePairing(FIXED);
+  expect(p).not.toBeNull();
+  if (!p) return;
+  expect(relayProblem(p)).toBeNull();
+  expect(relayProblem({ ...p, relay: "127.0.0.1:4433" })).toBeNull();
+  expect(relayProblem({ ...p, relay: "[::1]:4433" })).toContain("IPv6");
 });

@@ -5,7 +5,7 @@ import { Core, CONVO, PANES } from "./core.js";
 import type { Device } from "./device.js";
 import { hex, sign } from "./device.js";
 import type { Incoming } from "./model.js";
-import type { Pairing } from "./pairing.js";
+import type { Studio } from "./pairing.js";
 import type { Link } from "./transport.js";
 import { open } from "./transport.js";
 
@@ -34,15 +34,15 @@ export class Session {
   ) {}
 
   // connect through the relay and prove who both sides are; the studio
-  // sends nothing before the handshake is done.  `pair` proves the pairing
-  // key too, so the studio records this device
-  static async connect(core: Core, pairing: Pairing, dev: Device, pair: boolean): Promise<Session> {
-    const link = await open(pairing.relay, hex(pairing.route));
+  // sends nothing before the handshake is done.  A pairing key proves this
+  // device may pair, so the studio records it
+  static async connect(core: Core, studio: Studio, dev: Device, pairKey: Uint8Array<ArrayBuffer> | null): Promise<Session> {
+    const link = await open(studio.relay, hex(studio.route));
     try {
       const eph = await ephemeral();
       const nonce = crypto.getRandomValues(new Uint8Array(32));
-      const proof = pair ? { key: pairing.key, devicePublic: dev.publicKey } : null;
-      link.send(core.start(pairing.identity, eph.publicKey, nonce, dev.id, proof));
+      const proof = pairKey ? { key: pairKey, devicePublic: dev.publicKey } : null;
+      link.send(core.start(studio.identity, eph.publicKey, nonce, dev.id, proof));
       const msg2 = await link.next();
       const challenge = core.hello(await eph.dh(msg2), msg2);
       link.send(core.finish(await sign(dev, challenge)));
