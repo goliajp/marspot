@@ -3,6 +3,9 @@
 use marspot_term::id_hash::IdSet;
 use super::*;
 
+#[path = "spawn_fail.rs"]
+mod fail;
+
 /// Absolute ceiling on live `marspot-session` processes this state
 /// root may hold, counted against the registry at spawn time.
 ///
@@ -160,24 +163,7 @@ fn spawn_l3_with_cwd(
         std::time::Duration::from_secs(10),
     ) {
         Ok(s) => s,
-        Err(e) => {
-            lx_error!(
-                "core.l3.uds_connect_failed",
-                &format!("{e}"),
-                session_id = session_id
-            );
-            // RFC-003 §6 Amendment 15.2 — std::process::Child::drop
-            // is a no-op (Rust deliberately doesn't reap behind your
-            // back); on this error path the just-spawned L3 would
-            // otherwise live on forever as an orphan.  Explicit
-            // SIGKILL + reap so we don't leak processes (and the
-            // associated PTY + vault deposit, which the kernel
-            // collects when the last reference drops).
-            let mut child = child;
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(e);
-        }
+        Err(e) => return Err(fail::l3_never_answered(child, e, session_id)),
     };
     let reader_stream = control.try_clone()?;
     let tx = event_tx.clone();
