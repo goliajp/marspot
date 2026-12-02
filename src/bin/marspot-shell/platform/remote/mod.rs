@@ -8,9 +8,13 @@
 //! started again until the setting changes.
 //!
 //! The image that replaces this one by execv finds the running process
-//! by its pid file: one started from the same binary file is kept
-//! (devices stay connected across a shell update), any other is ended
-//! and started again from the new binary.
+//! by its pid file: one started from the same binary file with the same
+//! settings is kept (devices stay connected across a shell update), any
+//! other is ended and started again.
+//!
+//! It listens on loopback only: devices reach the studio through the
+//! relay, which the process dials out to.  A `remote_listen` on any
+//! other address leaves remote access off, with a log line.
 
 mod process;
 #[cfg(test)]
@@ -47,22 +51,48 @@ pub(super) struct Want {
     pub enabled: bool,
     /// Where it waits for devices: `host:port`, port 0 for any.
     pub listen: String,
+    /// The web pages that may connect (`remote_origins`, comma
+    /// separated); none by default.
+    pub origins: Vec<String>,
 }
 
 impl Want {
     pub fn parse(body: &str) -> Want {
-        let mut w = Want { enabled: false, listen: "127.0.0.1:0".into() };
+        let mut w = Want { enabled: false, listen: "127.0.0.1:0".into(), origins: Vec::new() };
         for line in body.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let v = v.split('#').next().unwrap_or("").trim().trim_matches('"');
             match k.trim() {
                 "remote_enabled" => w.enabled = matches!(v, "true" | "on" | "1" | "yes"),
                 "remote_listen" if !v.is_empty() => w.listen = v.to_string(),
+                "remote_origins" => w.origins = v.split(',').map(str::trim).filter(|o| !o.is_empty()).map(String::from).collect(),
                 _ => {}
             }
         }
         w
     }
+
+    /// What the running process was started with, as one word for its
+    /// pid file.
+    pub fn token(&self) -> String {
+        format!("{}|{}", self.listen, self.origins.join(",")).split_whitespace().collect()
+    }
+}
+
+/// Whether `listen` names an address on this machine only.
+pub(super) fn loopback(listen: &str) -> bool {
+    let Some((host, _)) = listen.rsplit_once(':') else { return false };
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host == "localhost" || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+/// Where the program is: beside this binary, else in the binaries tree
+/// a shell update runs from, else in the app bundle.
+fn program() -> Option<PathBuf> {
+    let beside = std::env::current_exe().ok()?.parent()?.join("marspot-remote");
+    let tree = marspot_term::paths::binaries_root().join("current").join("marspot-remote");
+    let bundle = std::env::var_os("MARSPOT_BUNDLE_DIR").map(|d| PathBuf::from(d).join("marspot-remote"));
+    [Some(beside.clone()), Some(tree), bundle].into_iter().flatten().find(|p| p.is_file()).or(Some(beside))
 }
 
 /// Where the process is started from and what it is handed.
@@ -76,8 +106,12 @@ pub(super) struct Config {
 }
 
 impl Config {
-    fn of_env(want: Want) -> Option<Config> {
-        let program = std::env::current_exe().ok()?.parent()?.join("marspot-remote");
+    fn of_env(mut want: Want) -> Option<Config> {
+        if want.enabled && !loopback(&want.listen) {
+            lx_warn!("remote.listen_refused", "remote_listen is not a loopback address; remote access stays off", listen = want.listen.as_str());
+            want.enabled = false;
+        }
+        let program = program()?;
         let root = marspot_term::paths::state_root();
         Some(Config {
             program,

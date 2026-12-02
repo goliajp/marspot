@@ -38,6 +38,7 @@ pub(super) fn spawn(cfg: &Config) -> io::Result<i32> {
         .arg(&cfg.control)
         .arg("--listen")
         .arg(&cfg.want.listen)
+        .args(cfg.want.origins.iter().flat_map(|o| ["--origin", o.as_str()]))
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
@@ -59,17 +60,26 @@ pub(super) fn spawn(cfg: &Config) -> io::Result<i32> {
 pub(super) fn write_pid_file(cfg: &Config, pid: i32) {
     let start = marspot_proc::proc_row(pid).map_or(0, |r| r.start_us);
     let (ino, mtime) = program_stamp(&cfg.program).unwrap_or((0, 0));
-    if let Err(e) = fs::write(cfg.pid_file(), format!("{pid} {start} {ino} {mtime}\n")) {
+    if let Err(e) = fs::write(cfg.pid_file(), format!("{pid} {start} {ino} {mtime} {}\n", cfg.want.token())) {
         lx_warn!("remote.pid_file_failed", &e.to_string());
     }
 }
 
+/// A pid file's pid, start time, program inode and mtime, and the
+/// settings token (empty when an older image wrote none).
+pub(super) fn parse_pid_file(text: &str) -> Option<(i64, i64, i64, i64, String)> {
+    let mut w = text.split_whitespace();
+    let mut n = || w.next()?.parse::<i64>().ok();
+    let (pid, start, ino, mtime) = (n()?, n()?, n()?, n()?);
+    Some((pid, start, ino, mtime, w.next().unwrap_or("").to_string()))
+}
+
 /// The process a previous image of this one started, if it is still our
-/// child: kept when it runs the binary there is now, else ended.
+/// child: kept when it runs the binary there is now with the settings
+/// asked for now, else ended.
 pub(super) fn previous(cfg: &Config) -> Option<i32> {
     let text = fs::read_to_string(cfg.pid_file()).ok()?;
-    let w: Vec<i64> = text.split_whitespace().filter_map(|s| s.parse().ok()).collect();
-    let [pid, start, ino, mtime] = w[..] else { return None };
+    let (pid, start, ino, mtime, token) = parse_pid_file(&text)?;
     // a pid of 0 or below would name a whole group
     let pid = i32::try_from(pid).ok().filter(|p| *p > 0)?;
     // an inherited child: from here on this module alone waits for it
@@ -82,7 +92,7 @@ pub(super) fn previous(cfg: &Config) -> Option<i32> {
     if r != 0 || marspot_proc::proc_row(pid).map(|p| p.start_us as i64) != Some(start) {
         return None;
     }
-    if program_stamp(&cfg.program) == Some((ino as u64, mtime)) && cfg.want.enabled {
+    if program_stamp(&cfg.program) == Some((ino as u64, mtime)) && cfg.want.enabled && token == cfg.want.token() {
         lx_info!("remote.kept", "the previous image's remote process runs this build; kept", pid = pid);
         return Some(pid);
     }
