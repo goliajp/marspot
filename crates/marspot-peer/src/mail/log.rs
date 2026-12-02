@@ -13,6 +13,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::os::fd::AsRawFd;
 use std::path::{Path, PathBuf};
 
 use super::event::{Event, Ms, day_of};
@@ -110,7 +111,7 @@ impl Log {
     /// message was taken.
     pub fn sync(&mut self) -> io::Result<()> {
         match self.file.as_ref() {
-            Some(f) => f.sync_data(),
+            Some(f) => to_drive(f),
             None => Ok(()),
         }
     }
@@ -123,7 +124,7 @@ impl Log {
         let tmp = dir.join(format!(".{id}.tmp"));
         let mut f = File::create(&tmp)?;
         f.write_all(text.as_bytes())?;
-        f.sync_data()?;
+        to_drive(&f)?;
         fs::rename(&tmp, dir.join(id))?;
         self.sizes.ensure(&day);
         self.sizes.add_body(&day, text.len() as u64);
@@ -155,6 +156,25 @@ impl Log {
     /// The day being appended to, if any.
     pub(super) fn current_day(&self) -> &str {
         &self.day
+    }
+}
+
+/// `fsync(2)`: what was written handed to the drive.  std's `sync_data`
+/// is `F_FULLFSYNC` on macOS, a flush of the drive's whole cache that
+/// waits behind every other writer on the machine; two of them per
+/// submit held a sender past its 100 ms on a busy machine.  The record
+/// must outlive the message process and the kernel, which this does;
+/// a power cut may lose the last messages still in the drive's cache
+fn to_drive(f: &File) -> io::Result<()> {
+    loop {
+        // SAFETY: a descriptor `f` owns and keeps open
+        if unsafe { marspot_sys::fsync(f.as_raw_fd()) } == 0 {
+            return Ok(());
+        }
+        let e = io::Error::last_os_error();
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
     }
 }
 
