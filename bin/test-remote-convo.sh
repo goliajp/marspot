@@ -160,11 +160,9 @@ grep -qaF "Please fix the parser" "$SB/plain.bin" || fail "the plain dump is not
 ok "nothing the fold hides reached the device, and the socket carried no readable text"
 
 echo "==> the same through the relay"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=localhost \
-  -addext subjectAltName=DNS:localhost -addext basicConstraints=critical,CA:FALSE \
-  -keyout "$SB/relay-key.pem" -out "$SB/relay-cert.pem" >/dev/null 2>&1 || fail "no certificate for the relay"
+mkdir -p "$SB/relay" && "$ROOT/bin/_relay-cert.sh" "$SB/relay" || fail "no certificate for the relay"
 RELAY_AT="127.0.0.1:$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
-"$BIN/marspot-relay" --wt "$RELAY_AT" --ws "$RELAY_AT" --cert "$SB/relay-cert.pem" --key "$SB/relay-key.pem" \
+"$BIN/marspot-relay" --wt "$RELAY_AT" --ws "$RELAY_AT" --cert "$SB/relay/cert.pem" --key "$SB/relay/key.pem" \
   --capture "$SB/capture.bin" >"$SB/relay.log" 2>&1 < /dev/null &
 RELAY_PID=$!
 printf 'remote_enabled = true\nremote_relay = "%s"\n' "$RELAY_AT" > "$MARSPOT_STATE_DIR/settings.toml"
@@ -178,7 +176,7 @@ grep -q '^registered ' "$REMOTE_DIR/relay.state" 2>/dev/null || fail "the remote
 REMOTE_PID="$NEW_PID"
 ok "remote_relay restarted the remote process ($REMOTE_PID), registered with the relay at $RELAY_AT"
 PAIRING="$("$BIN/marspot-remote" pair --dir "$REMOTE_DIR" --relay "$RELAY_AT")" || fail "no pairing string"
-"$BIN/marspot-remote-probe" watch-relay "$PAIRING" "$SB/relay-cert.pem" 0c0d 25 90 "$SB/relay-plain.bin" "$SB/relay-raw.bin" \
+"$BIN/marspot-remote-probe" watch-relay "$PAIRING" "$SB/relay/cert.pem" 0c0d 25 90 "$SB/relay-plain.bin" "$SB/relay-raw.bin" \
   > "$SB/relay-probe.out" 2> "$SB/relay-probe.err" || fail "the probe through the relay failed"
 grep -q $'^0c0d\t' "$REMOTE_DIR/devices.tsv" || fail "the paired device is not in the device table"
 ok "a new device paired with the pairing string and was entered in the device table"

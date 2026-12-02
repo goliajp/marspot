@@ -31,16 +31,11 @@ use marspot_remote_proto::{Msg, refusal};
 const T: Duration = Duration::from_secs(10);
 
 fn cert(dir: &Path) -> (Vec<u8>, Vec<u8>) {
-    let (c, k) = (dir.join("c.pem"), dir.join("k.pem"));
-    let ok = std::process::Command::new("openssl")
-        .args(["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "30", "-subj", "/CN=localhost"])
-        .args(["-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE", "-keyout"])
-        .arg(&k)
-        .arg("-out")
-        .arg(&c)
-        .output()
-        .unwrap();
-    assert!(ok.status.success(), "openssl: {}", String::from_utf8_lossy(&ok.stderr));
+    // the helper makes a key again when macOS's LibreSSL writes it a byte
+    // short, which the TLS refuses
+    let ok = std::process::Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../bin/_relay-cert.sh")).arg(dir).output().unwrap();
+    assert!(ok.status.success(), "no certificate: {}", String::from_utf8_lossy(&ok.stderr));
+    let (c, k) = (dir.join("cert.pem"), dir.join("key.pem"));
     (std::fs::read(c).unwrap(), std::fs::read(k).unwrap())
 }
 

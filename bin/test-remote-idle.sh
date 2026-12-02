@@ -33,9 +33,7 @@ echo "════ remote access on, no device ════"
 IDLE_REMOTE=1 IDLE_JSON="$OUT/on.json" "$ROOT/bin/measure-idle-marspot.sh"
 on=$?
 echo "════ remote access on, registered with a relay, no device ════"
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 -subj /CN=localhost \
-  -addext subjectAltName=DNS:localhost -addext basicConstraints=critical,CA:FALSE \
-  -keyout "$OUT/key.pem" -out "$OUT/cert.pem" >/dev/null 2>&1 || { echo "no certificate for the relay"; exit 2; }
+"$ROOT/bin/_relay-cert.sh" "$OUT" || { echo "no certificate for the relay"; exit 2; }
 RELAY_AT="127.0.0.1:$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
 "$ROOT/target/release/marspot-relay" --wt "$RELAY_AT" --ws "$RELAY_AT" --cert "$OUT/cert.pem" --key "$OUT/key.pem" \
   >"$OUT/relay.log" 2>&1 < /dev/null &
