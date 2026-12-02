@@ -2,6 +2,7 @@
 //! is checked against.
 
 pub(crate) mod published;
+pub(crate) mod roster;
 // read by the platform services' debug checks and by tests until the
 // services run on it
 #[cfg_attr(not(test), allow(dead_code))]

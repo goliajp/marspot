@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1243"  # a reply is the first message of the turn that read an answer, relays are marked, kimi says when mail opened its turn
+shell   = "0.7.1244"  # the roster lists each agent's conversation source
 core    = "0.12.910"  # the settings hit-density test lists the installed fonts once
 session = "0.11.526"  # the shell and core speak countdown frames
