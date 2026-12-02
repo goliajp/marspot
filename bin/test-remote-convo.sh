@@ -1,0 +1,158 @@
+#!/usr/bin/env bash
+#
+# A remote client reads a Claude Code conversation end to end: a sandbox
+# marspot with remote access switched on, a stand-in Claude session in
+# its pane writing a recorded session (its first half at once, the rest
+# a line at a time later), and a test device (marspot-remote-probe) that
+# connects to the remote process, does the end-to-end handshake with a
+# key from the device table, follows the panes and that pane's
+# conversation, reads a page back and one message in full.
+#
+# What it proves:
+#   - the remote process starts with the setting, and ends when the
+#     setting is cleared;
+#   - the device receives the conversation the record folds into, in
+#     order, with the tool calls' final statuses, part of it as changes
+#     after the first snapshot;
+#   - nothing the fold hides reaches the device, and nothing readable
+#     crosses the socket;
+#   - a page before a message and one message in full come back.
+#
+# No account and no model: the stand-in is bin/_peerbus_fake_claude.py.
+# Sandbox-only: MARSPOT_STATE_DIR and HOME are redirected.  Opens a
+# window: run it through bin/test-e2e-remote.sh, never on the machine
+# someone is working at.
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+source "$ROOT/bin/_dev-sandbox.sh"
+
+SB="$(dev_tmp marspot-remote)"
+RUNLOG=$SB/run.log
+APPLOG="$MARSPOT_STATE_DIR/logs/marspot.log"
+REMOTE_DIR="$MARSPOT_STATE_DIR/remote"
+BIN="$ROOT/target/release"
+FIXTURE="$ROOT/crates/marspot-adapters/src/claude/fixtures/convo_session.jsonl"
+
+fail() {
+  echo "FAIL: $*"
+  echo "  --- remote log:"; tail -20 "$MARSPOT_STATE_DIR/logs/marspot-remote.log" 2>/dev/null | sed 's/^/    /'
+  echo "  --- probe:"; tail -40 "$SB/probe.out" "$SB/probe.err" 2>/dev/null | sed 's/^/    /'
+  echo "  --- shell lines on remote and convo:"; grep -iE 'remote|convo' "$APPLOG" 2>/dev/null | tail -20 | cut -c1-240 | sed 's/^/    /'
+  exit 1
+}
+ok() { echo "  ✓ $1"; }
+
+cleanup() {
+  local rc=$?
+  [[ -n "${FAKE_PID:-}" ]] && kill "$FAKE_PID" 2>/dev/null
+  dev_kill_shell_core
+  dev_sweep_dead_inboxes
+  (( rc != 0 )) || rm -rf "$SB"
+}
+trap cleanup EXIT
+
+for b in marspot-shell marspot-core marspot-session marspot-remote marspot-remote-probe; do
+  [[ -x "$BIN/$b" ]] || fail "$BIN/$b is not built (bin/test-e2e-remote.sh builds release first)"
+done
+
+rm -rf "$SB"; mkdir -p "$SB"
+dev_kill_shell_core
+rm -rf "$MARSPOT_STATE_DIR"; mkdir -p "$MARSPOT_STATE_DIR/logs"
+export HOME="$MARSPOT_STATE_DIR/home"
+CLAUDE_HOME="$HOME/.claude"
+REGISTRY="$CLAUDE_HOME/sessions"
+mkdir -p "$REGISTRY"
+printf 'remote_enabled = true\nremote_listen = "127.0.0.1:0"\n' > "$MARSPOT_STATE_DIR/settings.toml"
+mkdir -p -m 0700 "$REMOTE_DIR"
+"$BIN/marspot-remote-probe" keygen "$SB/device.key" 0a0b > "$REMOTE_DIR/devices.tsv" || fail "no device key"
+
+echo "==> launching"
+MARSPOT_SESSION_BIN="$BIN/marspot-session" MARSPOT_CORE_BIN="$BIN/marspot-core" \
+  nohup "$BIN/marspot-shell" >>"$RUNLOG" 2>&1 < /dev/null & dev_record_pid $!
+disown
+
+for (( i = 0; i < 300; i++ )); do [[ -s "$REMOTE_DIR/listen" && -s "$REMOTE_DIR/identity.pub" ]] && break; sleep 0.2; done
+[[ -s "$REMOTE_DIR/listen" ]] || fail "the remote process never said where it listens"
+ADDR="$(tr -d '\n' < "$REMOTE_DIR/listen")"
+IDENTITY="$(tr -d '\n' < "$REMOTE_DIR/identity.pub")"
+REMOTE_PID="$(cut -d' ' -f1 "$REMOTE_DIR/remote.pid" 2>/dev/null)"
+[[ -n "$REMOTE_PID" ]] && kill -0 "$REMOTE_PID" 2>/dev/null || fail "no remote process is recorded"
+ok "remote_enabled started the remote process ($REMOTE_PID), listening on $ADDR"
+
+P1=""
+for (( i = 0; i < 150; i++ )); do
+  P1="$("$BIN/marspot-shell" --panes 2>/dev/null | awk 'NR>1 {print $1}' | sort -n | head -1)"
+  [[ -n "$P1" ]] && break
+  sleep 0.4
+done
+[[ -n "$P1" ]] || fail "no pane came up"
+for (( attempt = 1; attempt <= 10; attempt++ )); do
+  "$BIN/marspot-shell" --send "$P1" "echo reading > $SB/ready" >/dev/null 2>&1 || { sleep 0.5; continue; }
+  for (( i = 0; i < 15; i++ )); do [[ -f "$SB/ready" ]] && break 2; sleep 0.2; done
+done
+[[ -f "$SB/ready" ]] || fail "pane $P1's shell never ran anything typed into it"
+
+"$BIN/marspot-shell" --send "$P1" "FAKE_TRANSCRIPT=$FIXTURE FAKE_TRANSCRIPT_AFTER=15 python3 $ROOT/bin/_peerbus_fake_claude.py $REGISTRY 150" >/dev/null \
+  || fail "could not start the stand-in Claude session"
+for (( i = 0; i < 60; i++ )); do
+  FAKE_PID="$(ls "$REGISTRY" 2>/dev/null | sed -n 's/\.json$//p' | head -1)"
+  [[ -n "$FAKE_PID" ]] && break
+  sleep 0.5
+done
+[[ -n "$FAKE_PID" ]] || fail "the stand-in Claude session never registered"
+ok "a stand-in Claude session ($FAKE_PID) writes its record in pane $P1"
+
+echo "==> a device follows the conversation"
+"$BIN/marspot-remote-probe" watch "$ADDR" "$IDENTITY" "$SB/device.key" 0a0b 25 90 "$SB/plain.bin" "$SB/raw.bin" \
+  > "$SB/probe.out" 2> "$SB/probe.err" || fail "the probe failed"
+
+expected() {
+  local d=done r=refused f=failed
+  printf 'msg\t%s\t%s\t%s\t%s\n' \
+    user "" "" "Please fix the parser" \
+    notice "" "" "Thinking…" \
+    assistant "" "" "Looking at it." \
+    toolcall Read $d /work/demo/src/lib.rs \
+    toolresult Read $d "Read 2 lines" \
+    toolcall Edit $d /work/demo/src/lib.rs \
+    toolresult Edit $d "The file /work/demo/src/lib.rs has been updated. Here's the result of running \`cat -n\` on a snippet:" \
+    toolcall Write $r /work/demo/notes.md \
+    toolresult Write $r "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed." \
+    toolcall Bash $f "cargo test -p demo" \
+    toolresult Bash $f "test parse ... FAILED" \
+    toolcall Edit $f /work/demo/src/lib.rs \
+    toolresult Edit $f "String to replace not found in file." \
+    toolcall Grep $d parse \
+    toolresult Grep $d "Found 2 lines" \
+    toolcall Task $d "Survey the parser" \
+    toolresult Task $d "Done (3 tool uses)" \
+    toolcall WebFetch $d https://example.com/spec \
+    toolresult WebFetch $d "Received 3.1KB (200)" \
+    notice "" "" "Conversation compacted" \
+    user "" "" "/model demo" \
+    toolresult "" "" "Set model to demo" \
+    notice "" "" "Thinking…" \
+    assistant "" "" "Done." \
+    notice "" "" "Background task finished"
+}
+diff <(expected) <(grep '^msg' "$SB/probe.out") > "$SB/diff.txt" || { cat "$SB/diff.txt"; fail "the device's conversation is not the record's"; }
+ok "the device holds the 25 messages the record folds into, in order, with their final statuses"
+deltas="$(sed -n 's/^deltas\t//p' "$SB/probe.out")"
+(( ${deltas:-0} >= 1 )) || fail "no message came as a change after the snapshot"
+ok "$deltas changes came after the first snapshot"
+grep -qx $'page\t1\t3\tfalse' "$SB/probe.out" || fail "no page of three before the newest message"
+grep -qx $'page\t2\t1\ttrue' "$SB/probe.out" || fail "no message in full"
+ok "a page back and one message in full came on the bulk stream"
+for mark in QUEUE_MARK GREP_MARK AGENT_MARK AGENT_PROMPT_MARK FETCH_MARK FETCH_PROMPT_MARK SYSPROMPT_MARK REMINDER_MARK THINK_MARK FILE_MARK EDIT_OLD_MARK EDIT_NEW_MARK WRITE_MARK SIDECHAIN_MARK HOOK_MARK SUMMARY_MARK; do
+  ! grep -qaF "$mark" "$SB/plain.bin" || fail "$mark reached the device"
+done
+grep -qaF "Please fix the parser" "$SB/plain.bin" || fail "the plain dump is not the device's plaintext"
+! grep -qaF "Please fix the parser" "$SB/raw.bin" || fail "the conversation crossed the socket readable"
+ok "nothing the fold hides reached the device, and the socket carried no readable text"
+
+printf 'remote_enabled = false\n' > "$MARSPOT_STATE_DIR/settings.toml"
+for (( i = 0; i < 100; i++ )); do kill -0 "$REMOTE_PID" 2>/dev/null || break; sleep 0.2; done
+! kill -0 "$REMOTE_PID" 2>/dev/null || fail "the remote process outlived its setting"
+ok "clearing remote_enabled ended the remote process"
+echo "PASS"

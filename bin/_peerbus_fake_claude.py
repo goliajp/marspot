@@ -18,7 +18,10 @@ it draws Claude Code's empty input box, redrawn at each SIGWINCH, takes
 no key, and appends what it reads from the terminal to that file, one
 read a line, as hex.  FAKE_OWN_LIST names a file: the box is drawn
 too, and while that file is there Claude's own list of subagents under
-it, a `main` and one subagent at work.
+it, a `main` and one subagent at work.  FAKE_TRANSCRIPT names a session
+record (JSONL): its first half is written at once as this session's
+transcript, in Claude Code's projects dir under $HOME, and the rest a line every half
+second from FAKE_TRANSCRIPT_AFTER seconds on (default 10).
 """
 import fcntl
 import json
@@ -70,13 +73,26 @@ listener.bind(inbox)
 listener.listen(8)
 listener.settimeout(0.5)
 with open(path, "w") as f:
-    json.dump({"pid": pid, "sessionId": str(uuid.uuid4()), "cwd": os.getcwd(), "startedAt": now,
+    session_id = str(uuid.uuid4())
+    json.dump({"pid": pid, "sessionId": session_id, "cwd": os.getcwd(), "startedAt": now,
                "procStart": lstart, "version": "2.1.308", "peerProtocol": 1,
                "peerFeatures": ["notify_idle"], "kind": "interactive", "entrypoint": "cli",
                "pidDomain": "darwin", "messagingSocketPath": inbox,
                "name": "fake-claude-6a", "nameSource": "derived", "nameSince": now,
                "status": "idle", "updatedAt": now, "statusUpdatedAt": now}, f)
 
+
+TRANSCRIPT = os.environ.get("FAKE_TRANSCRIPT")
+later = []
+if TRANSCRIPT:
+    project = os.path.join(os.path.expanduser("~"), ".claude", "projects", os.getcwd().replace("/", "-"))
+    os.makedirs(sandboxed(project), exist_ok=True)
+    record_path = os.path.join(project, session_id + ".jsonl")
+    lines = open(TRANSCRIPT).read().splitlines(keepends=True)
+    with open(record_path, "a") as f:
+        f.writelines(lines[:len(lines) // 2])
+    later = lines[len(lines) // 2:]
+    later_from = time.time() + float(os.environ.get("FAKE_TRANSCRIPT_AFTER", "10"))
 
 KEYS = os.environ.get("FAKE_KEYS_LOG")
 OWN_LIST = os.environ.get("FAKE_OWN_LIST")
@@ -122,6 +138,9 @@ signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 deadline = time.time() + seconds
 try:
     while time.time() < deadline:
+        if later and time.time() >= later_from:
+            with open(record_path, "a") as f:
+                f.write(later.pop(0))
         if OWN_LIST and os.path.exists(OWN_LIST) != listed:
             listed = not listed
             draw_box(size()[1])

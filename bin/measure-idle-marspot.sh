@@ -37,6 +37,10 @@
 #                           no window) under the first pane, through the
 #                           core's dev seam, and measure them with the rest
 
+#   IDLE_REMOTE             switch remote access on (remote_enabled) with no
+#                           device connected; with IDLE_READINGS the remote
+#                           process is also measured alone, under
+#                           IDLE_REMOTE_BUDGET wake-ups per second (0.1)
 #   IDLE_LAYOUTS            "1x1,2x2,4x3": measure each layout in turn, a
 #                           fresh sandbox app for each
 #   IDLE_BUSY_LOAD          load1 over which the host counts as busy (5.0)
@@ -110,6 +114,7 @@ cleanup
 dev_wipe_state
 rm -rf "$MARSPOT_STATE_DIR/sessions" "$MARSPOT_STATE_DIR/retired"
 mkdir -p "$MARSPOT_STATE_DIR/logs"
+[[ -z ${IDLE_REMOTE:-} ]] || printf 'remote_enabled = true\n' >> "$MARSPOT_STATE_DIR/settings.toml"
 
 # One window of COLS x ROWS fresh panes -- the restore format the shell
 # reads at start (see bin/test-close-last-pane.sh for the same seed).
@@ -160,6 +165,15 @@ if [[ -n ${IDLE_READINGS:-} ]]; then
     --pattern "$BIN_RE/marspot(-shell|-core|-session)?( |\$)"
   rc=$?
   echo "    lock: $(/usr/local/bin/bench-lock status 2>/dev/null | grep -c waiting) waiting"
+  if [[ -n ${IDLE_REMOTE:-} ]]; then
+    # its pid from the shell's own record of it; no device ever connects
+    rpid="$(cut -d' ' -f1 "$MARSPOT_STATE_DIR/remote/remote.pid" 2>/dev/null)"
+    [[ -n $rpid ]] && kill -0 "$rpid" 2>/dev/null || fail "remote access is on but no remote process runs"
+    "$ROOT/bin/_idle_wakeups.py" --label "marspot-dev remote process, no device" --window "$WINDOW" \
+      --readings "$IDLE_READINGS" --budget "${IDLE_REMOTE_BUDGET:-0.1}" \
+      --pattern "$BIN_RE/marspot-remote( |\$)"
+    rc=$(both "$rc" $?)
+  fi
   if [[ -n ${IDLE_RESIDENT:-} ]]; then
     # the app quit with its sessions kept: the shell stays with no window
     l1="$(dev_shell_pid)"
