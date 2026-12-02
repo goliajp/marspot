@@ -1,5 +1,7 @@
 //! The device's half of the end-to-end handshake (grpcx's `e2e`
-//! layout, full mode: a recorded device signs with its key).
+//! layout): full mode, where a recorded device signs with its key, and
+//! pairing, where a new device also proves the one-time pairing key from
+//! the pairing string and sends its public key for the studio to record.
 //!
 //! 1. `start` makes message 1: the version range, an X25519 public key
 //!    for this handshake only and a nonce, both made by the caller.
@@ -11,6 +13,10 @@
 //!    signs (ECDSA P-256 over SHA-256, `r || s`, WebCrypto's form).
 //! 3. `Proof::finish` takes the signature and makes message 3; both
 //!    sides then derive the traffic keys from the whole transcript.
+//!
+//! Pairing mixes the pairing key into the handshake secret as its HKDF
+//! salt, and MACs the transcript up to the proof with a key expanded
+//! from it, so only a holder of the pairing string can pair.
 //!
 //! The ephemeral key stays with the caller: the page makes it with
 //! WebCrypto, where a page's randomness is, and ring on
@@ -28,6 +34,7 @@ const BODY2_LEN: usize = 128;
 const MSG2_LEN: usize = MSG2_HEADER_LEN + BODY2_LEN + 16;
 const DEVICE_ID_MAX: usize = 64;
 const KIND_FULL: u8 = 0;
+const KIND_PAIR: u8 = 2;
 const PROOF_RAW: u8 = 0;
 
 /// The highest version both ranges hold; None when they do not meet.
@@ -44,6 +51,19 @@ pub struct Fresh {
     pub nonce: [u8; 32],
 }
 
+/// A new device's pairing: the pairing key from the pairing string and
+/// the device key's public half (65 bytes, uncompressed P-256).
+pub struct Pair {
+    pub key: [u8; 32],
+    pub device_public: [u8; 65],
+}
+
+impl Drop for Pair {
+    fn drop(&mut self) {
+        prim::zero(&mut self.key);
+    }
+}
+
 /// The studio's X25519 public key in message 2, for the caller's key
 /// agreement.
 pub fn studio_ephemeral(msg2: &[u8]) -> Option<[u8; 32]> {
@@ -56,6 +76,7 @@ pub struct Hello {
     device_id: Vec<u8>,
     versions: (u16, u16),
     msg1: [u8; MSG1_LEN],
+    pair: Option<Pair>,
 }
 
 /// Message 2 checked; waiting for the device key's signature.
@@ -67,11 +88,13 @@ pub struct Proof {
     transcript: Vec<u8>,
     body: Vec<u8>,
     challenge: [u8; 32],
+    pair_mac: Option<Secret>,
 }
 
-/// Begin a full handshake with the studio whose identity key is
-/// `identity`, as device `device_id`; the state and message 1.
-pub fn start(identity: [u8; 32], device_id: &[u8], versions: (u16, u16), fresh: &Fresh) -> Result<(Hello, [u8; MSG1_LEN]), Error> {
+/// Begin a handshake with the studio whose identity key is `identity`,
+/// as device `device_id`, pairing when `pair` is given; the state and
+/// message 1.
+pub fn start(identity: [u8; 32], device_id: &[u8], versions: (u16, u16), fresh: &Fresh, pair: Option<Pair>) -> Result<(Hello, [u8; MSG1_LEN]), Error> {
     if device_id.is_empty() || device_id.len() > DEVICE_ID_MAX || versions.0 > versions.1 {
         return Err(Error::Malformed);
     }
@@ -79,9 +102,10 @@ pub fn start(identity: [u8; 32], device_id: &[u8], versions: (u16, u16), fresh: 
     msg1[0] = 1;
     msg1[1..3].copy_from_slice(&versions.0.to_be_bytes());
     msg1[3..5].copy_from_slice(&versions.1.to_be_bytes());
+    msg1[5] = u8::from(pair.is_some());
     msg1[6..38].copy_from_slice(&fresh.ephemeral);
     msg1[38..70].copy_from_slice(&fresh.nonce);
-    Ok((Hello { identity, device_id: device_id.to_vec(), versions, msg1 }, msg1))
+    Ok((Hello { identity, device_id: device_id.to_vec(), versions, msg1, pair }, msg1))
 }
 
 fn be16(b: &[u8], at: usize) -> u16 {
@@ -102,7 +126,7 @@ impl Hello {
         if dh.iter().all(|&b| b == 0) {
             return Err(Error::Malformed);
         }
-        let secret = prim::handshake_secret(dh);
+        let secret = prim::handshake_secret(dh, self.pair.as_ref().map_or(&[0u8; 32], |p| &p.key));
         let th_hello = sha256(&[&self.msg1, hdr]);
         let r2i = expand32(&secret.0, b"hs r2i", &th_hello);
         let mut body2 = sealed.to_vec();
@@ -124,8 +148,12 @@ impl Hello {
         let mut transcript = self.msg1.to_vec();
         transcript.extend_from_slice(hdr);
         transcript.extend_from_slice(&body2);
-        let mut body = vec![KIND_FULL, self.device_id.len() as u8];
+        let kind = if self.pair.is_some() { KIND_PAIR } else { KIND_FULL };
+        let mut body = vec![kind, self.device_id.len() as u8];
         body.extend_from_slice(&self.device_id);
+        if let Some(p) = &self.pair {
+            body.extend_from_slice(&p.device_public);
+        }
         let challenge = sha256(&[&prim::info(b"initiator proof", &sha256(&[&transcript, &body]))]);
         Ok(Proof {
             i2r: expand32(&secret.0, b"hs i2r", &th_hello),
@@ -135,6 +163,7 @@ impl Hello {
             transcript,
             body,
             challenge,
+            pair_mac: self.pair.as_ref().map(|p| expand32(&p.key, b"pair mac", &[])),
         })
     }
 }
@@ -149,6 +178,10 @@ impl Proof {
     pub fn finish(mut self, sig: &[u8; 64]) -> Result<(Session, Vec<u8>), Error> {
         self.body.push(PROOF_RAW);
         self.body.extend_from_slice(sig);
+        if let Some(k) = &self.pair_mac {
+            let tag = mac(&k.0, b"pair", &sha256(&[&self.transcript, &self.body]));
+            self.body.extend_from_slice(&tag);
+        }
         let tag = mac(&self.fin_i.0, b"finished", &sha256(&[&self.transcript, &self.body]));
         self.body.extend_from_slice(&tag);
         let th_final = sha256(&[&self.transcript, &self.body]);

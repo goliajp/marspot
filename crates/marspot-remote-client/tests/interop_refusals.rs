@@ -55,7 +55,7 @@ fn reseal(msg1: &[u8], msg2: &mut [u8], dh: &[u8; 32], change: impl FnOnce(&mut 
 fn hello_after(change: impl FnOnce(&mut [u8])) -> Result<[u8; 32], Error> {
     let mut cl = Client::default();
     let (k, f) = fresh();
-    let msg1 = cl.start(identity(), &[1], &f).unwrap();
+    let msg1 = cl.start(identity(), &[1], &f, None).unwrap();
     let (_, mut msg2) = Responder::accept(&config(SEED), &msg1).unwrap();
     let secret = dh(k, &msg2);
     reseal(&msg1, &mut msg2, &secret, change);
@@ -73,7 +73,7 @@ fn the_right_studio_with_a_wrong_signature_or_finished_mac_is_refused() {
 fn a_downgraded_version_is_refused() {
     let cfg = ResponderConfig { versions: VersionRange { min: 1, cur: 2 }, ..config(SEED) };
     let (k, f) = fresh();
-    let (h, msg1): (Hello, _) = handshake::start(identity(), &[1], (1, 2), &f).unwrap();
+    let (h, msg1): (Hello, _) = handshake::start(identity(), &[1], (1, 2), &f, None).unwrap();
     let (_, mut msg2) = Responder::accept(&cfg, &msg1).unwrap();
     assert_eq!(u16::from_be_bytes([msg2[1], msg2[2]]), 2);
     msg2[2] = 1;

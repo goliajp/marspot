@@ -65,7 +65,7 @@ pub fn connected() -> (Client, StudioSession) {
     let table = Table(DEVICE.to_vec(), key.public_key().as_ref().try_into().unwrap());
     let mut cl = Client::default();
     let (k, f) = fresh();
-    let msg1 = cl.start(identity(), &DEVICE, &f).unwrap();
+    let msg1 = cl.start(identity(), &DEVICE, &f, None).unwrap();
     let (state, msg2) = Responder::accept(&cfg, &msg1).unwrap();
     let challenge = cl.hello(&msg2, &dh(k, &msg2)).unwrap();
     let msg3 = cl.finish(&sign(&key, &challenge)).unwrap();

@@ -112,6 +112,13 @@ mod tests {
         }
     }
 
+    // the web client's tests decode this same string
+    #[test]
+    fn a_fixed_string_is_what_the_web_client_reads() {
+        let s = "mp1.AQEBAQEBAQEBAQEBAQEBAQECAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAAAAAHE_swAAEnJlbGF5LmV4YW1wbGU6NDQzMw";
+        assert_eq!(sample("relay.example:4433", 0).encode(), s);
+    }
+
     #[test]
     fn damaged_strings_are_refused() {
         let s = sample("relay.example:4433", 0).encode();

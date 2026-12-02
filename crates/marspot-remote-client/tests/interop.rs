@@ -21,7 +21,7 @@ fn the_studio_side_accepts_the_handshake_and_records_cross_both_ways() {
 
     let mut cl = Client::default();
     let (k, f) = fresh();
-    let msg1 = cl.start(identity, &[0xab, 0xcd], &f).unwrap();
+    let msg1 = cl.start(identity, &[0xab, 0xcd], &f, None).unwrap();
     let (state, msg2) = Responder::accept(&cfg, &msg1).unwrap();
     let challenge = cl.hello(&msg2, &dh(k, &msg2)).unwrap();
     let msg3 = cl.finish(&sign(&key, &challenge)).unwrap();
@@ -64,13 +64,13 @@ fn another_studio_is_refused_and_a_tampered_hello_does_not_open() {
     let cfg = config([9u8; 32]);
     let mut cl = Client::default();
     let (k, f) = fresh();
-    let msg1 = cl.start([1u8; 32], &[1], &f).unwrap();
+    let msg1 = cl.start([1u8; 32], &[1], &f, None).unwrap();
     let (_, msg2) = Responder::accept(&cfg, &msg1).unwrap();
     assert_eq!(cl.hello(&msg2, &dh(k, &msg2)), Err(Error::WrongIdentity));
 
     let identity = Ed25519KeyPair::from_seed(&[9u8; 32]).unwrap().public_key();
     let (k, f) = fresh();
-    let msg1 = cl.start(identity, &[1], &f).unwrap();
+    let msg1 = cl.start(identity, &[1], &f, None).unwrap();
     let (_, mut msg2) = Responder::accept(&cfg, &msg1).unwrap();
     let secret = dh(k, &msg2);
     let last = msg2.len() - 1;

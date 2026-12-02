@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use marspot_remote_proto::{self as proto, Msg};
 
 use crate::Error;
-use crate::handshake::{self, Fresh, Hello, Proof};
+use crate::handshake::{self, Fresh, Hello, Pair, Proof};
 use crate::record::{Opener, Sealer, Session};
 use crate::streams::OpenedIds;
 
@@ -43,11 +43,12 @@ impl Default for Client {
 }
 
 impl Client {
-    /// Begin a handshake with the studio `identity` as `device_id`;
-    /// message 1.  Whatever the client held before is dropped.
-    pub fn start(&mut self, identity: [u8; 32], device_id: &[u8], fresh: &Fresh) -> Result<Vec<u8>, Error> {
+    /// Begin a handshake with the studio `identity` as `device_id`,
+    /// pairing when `pair` is given; message 1.  Whatever the client
+    /// held before is dropped.
+    pub fn start(&mut self, identity: [u8; 32], device_id: &[u8], fresh: &Fresh, pair: Option<Pair>) -> Result<Vec<u8>, Error> {
         self.state = State::Idle;
-        let (h, msg1) = handshake::start(identity, device_id, E2E_VERSIONS, fresh)?;
+        let (h, msg1) = handshake::start(identity, device_id, E2E_VERSIONS, fresh, pair)?;
         self.state = State::Hello(h);
         Ok(msg1.to_vec())
     }
