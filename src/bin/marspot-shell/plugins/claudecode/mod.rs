@@ -42,6 +42,9 @@ mod argv;
 mod records;
 mod context;
 mod continued;
+mod cli_shape;
+pub(crate) use cli_shape::{config_dir_or_default, looks_like_claudecode, pane_claude};
+use cli_shape::encode_project_dir;
 mod sessions_view;
 mod reach;
 mod wake;
@@ -319,40 +322,6 @@ impl ClaudecodePlugin {
 
 }
 
-/// `CLAUDE_CONFIG_DIR` as a path, or the CLI's default when unset.
-pub(crate) fn config_dir_or_default(config_dir: Option<&str>) -> PathBuf {
-    match config_dir {
-        Some(d) => PathBuf::from(d),
-        None => PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".claude"),
-    }
-}
-
-/// Encode a filesystem path into claude's project directory naming
-/// convention (`/Users/foo/bar` → `-Users-foo-bar`).
-fn encode_project_dir(cwd: &std::path::Path) -> String {
-    cwd.to_string_lossy().replace('/', "-")
-}
-
-/// Heuristic: is this descendant the `claude` CLI?  Walks argv —
-/// the comm fast-path was a dead end because recent claude builds
-/// mangle the process name to the version string ("2.1.177") via
-/// `exec -a`, so a `comm == "claude"` prefilter would miss every
-/// real claudecode process.  argv[0] survives the rename (it's the
-/// original exec path), so cmdline → split → check argv[0]'s
-/// basename equals "claude" is the reliable signal.
-pub(crate) fn looks_like_claudecode(d: &pidtree::ProcRow) -> bool {
-    let Some(line) = pidtree::proc_cmdline(d.pid) else { return false };
-    let argv0 = line.split(' ').next().unwrap_or("");
-    argv0.rsplit('/').next() == Some("claude")
-}
-
-/// The claude a pane is running, by the rule in
-/// [`Session::agent`](crate::observe::Session::agent): the program in
-/// front of the pane, and nothing a program there started.
-pub(crate) fn pane_claude(s: &crate::observe::Session) -> Option<&crate::observe::Proc> {
-    s.agent(|p| p.name() == "claude")
-}
-
 /// What `WorkerCtx::scan_once` returns to `tick`.  Owned, Send-safe.
 /// Alias for the shared alphabet: what claudecode reports about a
 /// pane.  The variants live in `marspot_agent::state` because the shell
@@ -417,6 +386,8 @@ mod tests {
     mod carried_flags;
     mod countdowns;
     mod support;
+    mod pty_inject;
+    use pty_inject::PtyInject;
     use support::*;
 
     use marspot_term::test_env::{sandbox_state_dir, ChildGuard, EnvGuard, TempDir};
@@ -426,64 +397,4 @@ mod tests {
 
     use std::io::Write;
     use std::path::Path;
-
-    // ── the whole loop, on a PTY this test owns ───────────────────
-    //
-    // Everything below runs against real machinery: a real zsh on a
-    // real PTY, a real registry entry, the real scan, the real state
-    // machine, a real signal, and the real wake path writing into the
-    // real PTY.  The master fd IS the keyboard here — no window, no
-    // synthetic events, nothing of the user's touched.
-    //
-    // What it cannot cover is claude's own behaviour on `--resume`;
-    // that belongs to claude, and the byte path it arrives on is the
-    // one the profile cycle has used in production every day.
-
-    /// Wake injections land here instead of going L1 → L2 → L3, so the
-    /// test can assert on exactly what would reach the PTY — and then
-    /// actually put it there.
-    struct PtyInject {
-        master: std::os::fd::RawFd,
-        sent: std::sync::Mutex<Vec<u8>>,
-        /// Every hold/release the session asked for, in order — the
-        /// sequence is the whole point (hold before the kill, release
-        /// only once the new picture is ready).
-        holds: std::sync::Mutex<Vec<bool>>,
-        /// Every "the foreground program is gone" the op sent, so a
-        /// test can assert the kill was followed by one.
-        mouse_resets: std::sync::Mutex<Vec<u64>>,
-    }
-
-    impl InjectInputProxy for PtyInject {
-        fn inject_input(&self, _sid: u64, bytes: &[u8]) -> std::io::Result<()> {
-            self.sent.lock().unwrap().extend_from_slice(bytes);
-            let n = unsafe {
-                libc::write(
-                    self.master,
-                    bytes.as_ptr() as *const libc::c_void,
-                    bytes.len(),
-                )
-            };
-            (n > 0).then_some(()).ok_or_else(|| {
-                std::io::Error::other("write to pty master failed")
-            })
-        }
-
-        fn hold_grid(&self, _sid: u64, on: bool) -> std::io::Result<()> {
-            self.holds.lock().unwrap().push(on);
-            Ok(())
-        }
-
-        fn paste(&self, _sid: u64, text: &str) -> std::io::Result<()> {
-            // Same destination as `inject_input` for the test's
-            // purposes: what matters is the bytes that reach the PTY.
-            self.inject_input(0, text.as_bytes())
-        }
-
-        fn reset_mouse_reporting(&self, sid: u64) -> std::io::Result<()> {
-            self.mouse_resets.lock().unwrap().push(sid);
-            Ok(())
-        }
-    }
-
 }
