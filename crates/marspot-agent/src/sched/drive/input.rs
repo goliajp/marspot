@@ -106,6 +106,7 @@ pub fn build(s: &Scan, rows: &[Row]) -> Built {
             speed,
             high: [speed[0] * band[0], speed[1] * band[1]],
             low: [speed[0] * lo[0], speed[1] * lo[1]],
+            mean: [0, 1].map(|c| if fp.day[c] > 0.0 { fp.day[c] } else { speed[c] }),
             rewrite: r.rewrite,
             lost_work: speed[1] * f64::from(fp.background_s.unwrap_or(0)) / 3600.0,
             clean_per_h: fp.clean_per_h,

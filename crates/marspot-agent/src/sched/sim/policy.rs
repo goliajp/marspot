@@ -224,7 +224,7 @@ impl Driver {
             self.plan(st, now, refused, &rewrite, &mut acts);
         }
         if matches!(self.kind, Kind::Value | Kind::V5) {
-            self.value_moves(st, now, &rewrite, &mut acts);
+            self.value_moves(st, now, &rewrite, &scene, &mut acts);
         }
         acts
     }

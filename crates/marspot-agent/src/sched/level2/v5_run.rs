@@ -86,9 +86,14 @@ impl Spread {
 
 /// A pane's demand under the multipliers `m`, `[Fable work, other work]`,
 /// weeks an hour.  The Fable bits of a pane on another model are other
-/// work: the other models take them when Fable is out.
+/// work: the other models take them when Fable is out.  The multipliers
+/// are the fleet's next day against its last, so they scale the pane's
+/// 24-hour mean, not its level: on a pane in a burst the level is the
+/// burst already, and the high band on top of it asked of the fleet
+/// what its next day never brought.
 pub fn rates(p: &Pane, m: [f64; 2]) -> [f64; 2] {
-    if p.restricted { [p.speed[0] * m[0], p.speed[1] * m[1]] } else { [0.0, (p.speed[0] + p.speed[1]) * m[1]] }
+    let x = p.mean;
+    if p.restricted { [x[0] * m[0], x[1] * m[1]] } else { [0.0, (x[0] + x[1]) * m[1]] }
 }
 
 /// One epoch of one resource: cap, from, to (hours).

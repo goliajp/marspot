@@ -248,6 +248,7 @@ impl W {
                     speed: [x.1, x.2],
                     high: [x.1 * 2.5, x.2 * 1.5],
                     low: [x.1 * 0.3, x.2 * 0.6],
+                    mean: [x.1, x.2],
                     rewrite: switch_cost(p.class, None),
                     lost_work: 0.0,
                     clean_per_h: 0.0,

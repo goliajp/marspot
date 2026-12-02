@@ -46,6 +46,7 @@ fn helper(restricted: bool) -> Pane {
         speed,
         high: speed.map(|x| 1.5 * x),
         low: speed.map(|x| 0.3 * x),
+        mean: speed,
         rewrite: 0.0,
         lost_work: 0.0,
         clean_per_h: 0.0,
@@ -72,7 +73,7 @@ impl Shadow {
         let t0 = Instant::now();
         let sp = v5::Spread::of(forecast);
         let mut log = Vec::new();
-        let moves = v5::moves(input, &sp, &[], |_| true);
+        let moves = v5::moves(input, &sp, &[], |_| true, |_, _| true);
         self.said.retain(|sid, _| moves.iter().any(|m| m.sid == *sid));
         for m in &moves {
             let decision = format!("{}|{}", m.to, m.worth());

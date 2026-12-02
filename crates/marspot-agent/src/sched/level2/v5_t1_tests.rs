@@ -49,7 +49,7 @@ fn sched_v5_t1_fable_panes_end_on_fable_room_and_the_other_model_pane_stays() {
     // the crowded account refuses every Fable pane within the hour in
     // every scenario: being refused there costs what a switch now does,
     // give or take the seconds between the notice and the stall
-    let m = moves(&i, &SP, &[], |_| true);
+    let m = moves(&i, &SP, &[], |_| true, |_, _| true);
     let other = m.iter().find(|m| m.sid == 87).unwrap();
     assert!(other.value <= 0.0, "{}", other.line());
     for m in m.iter().filter(|m| m.sid != 87) {
