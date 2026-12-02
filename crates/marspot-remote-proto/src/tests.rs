@@ -43,6 +43,7 @@ fn row(id: u64) -> PaneRow {
             text: "P2".into(),
             rgba: 0x11223344,
         }],
+        session: "c0ffee".into(),
         rev: 9,
     }
 }

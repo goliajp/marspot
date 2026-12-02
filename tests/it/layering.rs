@@ -137,7 +137,7 @@ fn the_core_does_not_link_agent_crates() {
 /// shell, the core, a session or the peer tool.
 #[test]
 fn the_shipped_binaries_do_not_link_remote_crates() {
-    const REMOTE: [&str; 3] = ["marspot-remote-client", "marspot-relay", "marspot-remote-proto"];
+    const REMOTE: [&str; 4] = ["marspot-remote-client", "marspot-relay", "marspot-remote-proto", "marspot-remote"];
     let mut start = path_deps(root());
     start.extend(path_deps(&root().join("crates/marspot-session")));
     start.extend(path_deps(&root().join("crates/marspot-peer")));
