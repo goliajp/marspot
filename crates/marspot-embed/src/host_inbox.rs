@@ -144,6 +144,10 @@ impl Store {
     pub(crate) fn open(root: &Root, cap_count: u32, cap_bytes: u64) -> io::Result<Store> {
         let dir = root.path().join("inbox");
         crate::launch_args::private_dir(&dir)?;
+        // names an earlier host made and was killed before syncing
+        // are synced by no later append, which finds them there
+        to_drive::dir(root.path())?;
+        to_drive::dir(&dir)?;
         heal(&dir.join("messages"))?;
         let acked = std::fs::read_to_string(dir.join("acked")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
         let mut s = Store { dir, next: acked + 1, acked, count: 0, bytes: 0, cap_count, cap_bytes };

@@ -44,8 +44,15 @@ impl Log {
     /// Open the record in `dir` and replay it: from the snapshot when
     /// there is one this build reads, from the first file otherwise.
     pub fn open(dir: &Path, retention: Retention) -> io::Result<(Log, Mail)> {
+        let made = !dir.exists();
         fs::create_dir_all(dir.join("bodies"))?;
+        if let Some(parent) = dir.parent().filter(|_| made) {
+            to_drive::dir(parent)?;
+        }
+        // a name made by a run that ended before syncing it is never
+        // synced by a later run, which finds it already there
         to_drive::dir(dir)?;
+        sync_newest_body_day(&dir.join("bodies"))?;
         let days = days_in(dir)?;
         if let Some(last) = days.last() {
             cut_partial_tail(&dir.join(format!("{last}.log")))?;
@@ -184,6 +191,20 @@ pub(super) fn days_in(dir: &Path) -> io::Result<Vec<String>> {
         .collect();
     days.sort();
     Ok(days)
+}
+
+/// `bodies/` and its newest day directory synced: the last run may
+/// have ended between making a name there and syncing it.
+fn sync_newest_body_day(bodies: &Path) -> io::Result<()> {
+    to_drive::dir(bodies)?;
+    let newest = fs::read_dir(bodies)?
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .filter(|n| n.len() == 8 && n.bytes().all(|b| b.is_ascii_digit()))
+        .max();
+    match newest {
+        Some(day) => to_drive::dir(&bodies.join(day)),
+        None => Ok(()),
+    }
 }
 
 /// Apply every whole line of `path` from byte `from` on.
