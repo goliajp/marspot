@@ -214,12 +214,15 @@ fn the_observer_does_not_walk_for_nobody() {
     assert_eq!(walks, 2, "the walk the read asked for, and no more");
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(obs.walks(), walks, "walked with nobody reading");
-    // a read after a quiet spell gets a new observation on the next beat
+    // a read after a quiet spell gets a new observation on the next beat.
+    // wait for the observation, not the count: a walk is counted when its
+    // table is taken, before the observation built from it is published
     let stale = obs.latest();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while obs.walks() == walks && Instant::now() < deadline {
+    while Arc::ptr_eq(&obs.latest(), &stale) && Instant::now() < deadline {
         std::thread::sleep(Duration::from_millis(5));
     }
+    assert!(obs.walks() > walks, "the read asked for a walk");
     assert!(obs.latest().at > stale.at);
 }
 
