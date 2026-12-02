@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use super::super::{Pick, Recovery, choose};
+use super::super::{Limit, Pick, Recovery, choose};
 use super::*;
 use crate::plugins::claudecode::quota::Room;
 use crate::plugins::claudecode::quota::helper_pick::{Placed, rooms_scene};
@@ -59,9 +59,10 @@ fn helpers_fable_goes_where_fable_is_left() {
 }
 
 /// Two helpers asked for at once, on accounts with room for only one:
-/// the second sees the first counted and is turned away, with each
-/// account's reason, the time it takes work again and a reset a person
-/// could claim.
+/// the second sees the first counted, so it goes past P1's default
+/// stop, the only account with Fable left, and says so; once P1 is past
+/// the highest stop it is turned away, with each account's reason, the
+/// time it takes work again and a reset a person could claim.
 #[test]
 fn helpers_two_at_once_never_share_room_for_one() {
     let _state = marspot_term::test_env::sandbox_state_dir();
@@ -70,11 +71,15 @@ fn helpers_two_at_once_never_share_room_for_one() {
     let a = accounts(vec![(1, room(0.3, 0.94, "allowed", 60)), (2, room(0.2, 0.1, "rejected", 60))]);
     let mut want = Want::new(HELPER_HOURS, true);
     let mut placed = Placed::default();
-    assert_eq!(number(&pick(&a, &want, &mut placed)), 1);
+    let Pick::Account(first) = pick(&a, &want, &mut placed) else { panic!("the first helper was refused") };
+    assert_eq!((first.number, first.past_stop.is_none()), (1, true));
+    let Pick::Account(second) = pick(&a, &want, &mut placed) else { panic!("the second helper was refused with Fable left") };
+    assert!(second.number == 1 && second.past_stop.as_deref().is_some_and(|w| w.contains("left after the panes there")), "{second:?}");
+    let spent = accounts(vec![(1, room(0.3, 0.96, "allowed", 60)), (2, room(0.2, 0.1, "rejected", 60))]);
     want.claimable = vec![(2, "claude_fable".into())];
-    let Pick::NoAccount(r) = pick(&a, &want, &mut placed) else { panic!("the second helper fit too") };
+    let Pick::NoAccount(r) = pick(&spent, &want, &mut placed) else { panic!("a helper went past the highest stop") };
     assert_eq!(r.len(), 2);
-    assert!(matches!(&r[0], Recovery { number: 1, why: Some(w), .. } if w.contains("left after the panes there")), "{r:?}");
+    assert!(matches!(&r[0], Recovery { number: 1, why: Some(w), limit: Limit::UsedUp, .. } if w.contains("is used up")), "{r:?}");
     let Recovery { number: 2, why: Some(w), .. } = &r[1] else { panic!("{r:?}") };
     assert!(w.contains("refuses work now (rejected)") && w.contains("claimable claude_fable reset"), "{w}");
 }
@@ -130,7 +135,7 @@ fn helpers_every_account_stale_says_so() {
     let _state = marspot_term::test_env::sandbox_state_dir();
     let a = accounts(vec![(1, room(0.1, 0.1, "allowed", 20 * 60)), (2, room(0.2, 0.2, "allowed", 30 * 60))]);
     let Pick::NoAccount(r) = pick(&a, &Want::new(HELPER_HOURS, true), &mut Placed::default()) else { panic!("a stale account was taken") };
-    assert!(r.len() == 2 && r.iter().all(|x| x.stale), "{r:?}");
+    assert!(r.len() == 2 && r.iter().all(|x| x.limit == Limit::Stale), "{r:?}");
     let text = super::super::no_account_text("claude", FABLE, &r);
     assert!(text.contains("every account was skipped, usage readings older than 15 min"), "{text}");
     let one_short = accounts(vec![(1, room(0.1, 0.1, "allowed", 20 * 60)), (2, room(0.2, 0.99, "allowed", 60))]);

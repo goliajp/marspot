@@ -20,7 +20,7 @@ use crate::plugins::handoff::{self, Agent};
 
 #[path = "for_helpers_text.rs"]
 mod text;
-pub(in crate::plugins) use text::{earliest_text, no_account_text, recoveries_text};
+pub(in crate::plugins) use text::{Limit, earliest_text, no_account_text, recoveries_text};
 use text::recoveries;
 #[path = "for_helpers_gate.rs"]
 mod gate;
@@ -30,6 +30,7 @@ mod codex;
 pub(in crate::plugins) use codex::codex_accounts;
 #[path = "for_helpers_readings.rs"]
 pub(in crate::plugins) mod readings;
+pub(in crate::plugins) use readings::feed_model;
 
 /// The account a helper is started on.
 #[derive(Debug, Clone, PartialEq)]
@@ -45,6 +46,8 @@ pub(in crate::plugins) struct HelperAccount {
     pub stop_at: Option<f64>,
     /// What the feed read of it when it was picked.
     pub readings: readings::Readings,
+    /// Why it was taken past its default stop, where it was.
+    pub past_stop: Option<String>,
 }
 
 pub(in crate::plugins) use super::claude::Login;
@@ -63,8 +66,8 @@ pub(in crate::plugins) struct Recovery {
     pub at: Option<i64>,
     /// Why it does not take it now, where that was weighed.
     pub why: Option<String>,
-    /// Passed over only because its usage reading is too old to weigh.
-    pub stale: bool,
+    /// Which limit turns it away.
+    pub limit: Limit,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -118,7 +121,7 @@ pub(in crate::plugins) fn pick_among(agent: Agent, homes: Vec<(u8, PathBuf)>, mo
     // another, are weighed one after another, each seeing the last
     let lock = match helper_pick::leases::pick_lock() {
         Ok(lock) => lock,
-        Err(why) => return Pick::NoAccount(vec![Recovery { number: 0, at: None, why: Some(why), stale: false }]),
+        Err(why) => return Pick::NoAccount(vec![Recovery { number: 0, at: None, why: Some(why), limit: Limit::Unknown }]),
     };
     let pick = helper_pick::placed(pool, |placed| choose(agent, &homes, &accounts, &scene, model, &want, placed, now, events.as_deref()));
     if let Some(lock) = &lock {
@@ -186,7 +189,8 @@ pub(in crate::plugins) fn choose(
             },
         },
     };
-    let fits = |n: &u8| gate.as_ref().is_none_or(|g| g.fits(*n));
+    // past the default stop the most room decides, not the table
+    let fits = |n: &u8| gate.as_ref().is_none_or(|g| g.fits(*n) && !g.past_stop);
     let open = |n: &u8| homes.iter().any(|(h, _)| h == n) && accounts.rooms.iter().any(|(h, r)| h == n && !r.refused_for(model)) && fits(n);
     let to = (agent == Agent::Claude && events.is_some()).then(|| crate::plugins::claudecode::allocation_route::shadow_helper(class, rate, to, now)).flatten().filter(open).inspect(|n| crate::plugins::claudecode::allocation_route::used(*n, now)).or(to);
     match to {
@@ -197,7 +201,8 @@ pub(in crate::plugins) fn choose(
             }
             let dir = homes.iter().find(|(h, _)| *h == n).map(|(_, d)| d.clone()).unwrap_or_default();
             let readings = readings::of(agent, accounts.rooms.iter().find(|(h, _)| *h == n).map(|(_, r)| r), model);
-            Pick::Account(HelperAccount { stop_at: gate.as_ref().and_then(|g| g.stop_at(n)), readings, ..account(agent, n, dir) })
+            let past_stop = gate.as_ref().and_then(|g| g.past_stop_text(n, model));
+            Pick::Account(HelperAccount { stop_at: gate.as_ref().and_then(|g| g.stop_at(n)), readings, past_stop, ..account(agent, n, dir) })
         }
         None if gate.is_some() => Pick::NoAccount(gate.as_ref().map(|g| g.recoveries(accounts, model, want, now)).unwrap_or_default()),
         None => Pick::NoAccount(recoveries(accounts, model, now)),
@@ -273,7 +278,7 @@ pub(in crate::plugins) fn account(agent: Agent, number: u8, dir: PathBuf) -> Hel
         Some(d) if !default => vec![(var, d.to_string())],
         _ => Vec::new(),
     };
-    HelperAccount { number, dir, env, stop_at: None, readings: Default::default() }
+    HelperAccount { number, dir, env, stop_at: None, readings: Default::default(), past_stop: None }
 }
 
 /// No profile of `agent` exists: its own default home, which is where
@@ -284,7 +289,7 @@ fn default_home(agent: Agent) -> Pick {
         Agent::Codex => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".codex"),
         Agent::Gemini | Agent::Kimi => return Pick::NoAccount(Vec::new()),
     };
-    Pick::Account(HelperAccount { number: 0, dir, env: Vec::new(), stop_at: None, readings: Default::default() })
+    Pick::Account(HelperAccount { number: 0, dir, env: Vec::new(), stop_at: None, readings: Default::default(), past_stop: None })
 }
 
 static GEMINI_NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -296,17 +301,6 @@ pub(in crate::plugins) fn take_turns(agent: Agent, homes: &[(u8, PathBuf)]) -> P
     let i = GEMINI_NEXT.fetch_add(1, Ordering::Relaxed) % homes.len();
     let (n, dir) = homes[i].clone();
     Pick::Account(account(agent, n, dir))
-}
-
-/// The model as the feed labels its cap.  Codex buckets are named by
-/// the model's last word (`gpt-5.3-codex-spark` is `spark`).
-pub(in crate::plugins) fn feed_model(agent: Agent, model: Option<&str>) -> Option<String> {
-    let m = model?.to_ascii_lowercase();
-    Some(match agent {
-        Agent::Codex => m.rsplit('-').next().unwrap_or(&m).to_string(),
-        Agent::Claude => m.strip_prefix("claude-").unwrap_or(&m).to_string(),
-        _ => m,
-    })
 }
 
 #[cfg(test)]

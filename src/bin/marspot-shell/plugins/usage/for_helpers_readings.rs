@@ -35,6 +35,17 @@ pub(in crate::plugins) fn of(agent: Agent, room: Option<&Room>, model: Option<&s
     }
 }
 
+/// The model as the feed labels its cap.  Codex buckets are named by
+/// the model's last word (`gpt-5.3-codex-spark` is `spark`).
+pub(in crate::plugins) fn feed_model(agent: Agent, model: Option<&str>) -> Option<String> {
+    let m = model?.to_ascii_lowercase();
+    Some(match agent {
+        Agent::Codex => m.rsplit('-').next().unwrap_or(&m).to_string(),
+        Agent::Claude => m.strip_prefix("claude-").unwrap_or(&m).to_string(),
+        _ => m,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

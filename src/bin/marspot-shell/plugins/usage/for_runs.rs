@@ -112,6 +112,9 @@ pub(crate) fn pick(a: &AccountPickArgs) -> Result<Value, Reject> {
             if let Some(m) = moved {
                 v.set("moved_from", i64::from(m).into());
             }
+            if let Some(p) = &acct.past_stop {
+                v.set("placement", p.as_str().into());
+            }
             set_readings(&mut v, &acct.readings);
             Ok(v)
         }

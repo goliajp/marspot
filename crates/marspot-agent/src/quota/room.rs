@@ -73,7 +73,7 @@ pub const FIVE_HOUR_SPENT: f64 = 0.98;
 /// moved off it.  A pane that does run out first is caught by its own
 /// refusal (`refused_for_now`), which did not exist when the margin
 /// was chosen.
-const WINDOW_SPENT: f64 = 1.0;
+pub const WINDOW_SPENT: f64 = 1.0;
 
 /// The model with a cap of its own, as the feed labels it, lower case.
 const FABLE: &str = "fable";

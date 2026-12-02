@@ -56,6 +56,12 @@ pub(super) struct Gate {
     pub fits: Vec<(u8, Fit)>,
     pub outs: Vec<(u8, Out)>,
     pub scene: Scene,
+    /// No account was under its default stop with the room its panes are
+    /// expected to use, so `fits` are the accounts with the model left.
+    pub past_stop: bool,
+    /// Accounts with their reading under the highest stop that still
+    /// had no room under it: what marspot placed there booked it.
+    pub booked: Vec<u8>,
 }
 
 /// Whether `model` is weighed by what it can still use: a named model,
@@ -85,6 +91,18 @@ fn around(n: u8, accounts: &Accounts, scene: &Scene, placed: &Placed, model: Opt
             Around { load: Load::default(), week_h, cap_h: cap.filter(|at| *at > now).map_or(week_h, hours), held: Load::default() }
         }
     };
+    let ours = ours(n, placed);
+    a.load.add(Class::Restricted, ours.load.restricted);
+    a.load.add(Class::Plain, ours.load.plain);
+    a.held = ours.held;
+    a
+}
+
+/// What marspot itself placed on account `n` and the readings do not
+/// show yet: the helpers `placed` there, as panes, and its runs, each
+/// held for its own length.
+fn ours(n: u8, placed: &Placed) -> Around {
+    let mut a = Around::default();
     for (_, class, k) in placed.helper_counts().iter().filter(|(id, _, _)| *id == n) {
         a.load.add(*class, RHO0 * f64::from(*k));
     }
@@ -105,6 +123,15 @@ pub(super) fn judge(agent: Agent, homes: &[(u8, PathBuf)], accounts: &Accounts, 
             Err(o) => outs.push((*n, o)),
         }
     }
+    let past_stop = fits.is_empty() && want.named && want.stop_at.is_none();
+    let mut booked = Vec::new();
+    if past_stop {
+        (fits, booked) = past_stop_fits(accounts, &outs, &ask, placed, now);
+    }
+    let past_stop = past_stop && !fits.is_empty();
+    if past_stop {
+        marspot::lx_info!("helpers.allowance", &format!("{} {}: none under its default stop, past it [{}]", agent.key(), model.unwrap_or("-"), fits.iter().map(|(n, f)| format!("P{n} {:.1} left", f.left * 100.0)).collect::<Vec<_>>().join(", ")));
+    }
     let keep: Vec<bool> = scene.accounts.iter().map(|q| fits.iter().any(|(n, _)| *n == q.id)).collect();
     let mut kept = scene.clone();
     kept.accounts = scene.accounts.iter().zip(&keep).filter(|(_, k)| **k).map(|(q, _)| q.clone()).collect();
@@ -116,7 +143,28 @@ pub(super) fn judge(agent: Agent, homes: &[(u8, PathBuf)], accounts: &Accounts, 
     if fits.is_empty() && !outs.is_empty() && outs.iter().all(|(_, o)| matches!(o, Out::Stale(_))) {
         marspot::lx_warn!("helpers.allowance", &format!("{} {}: every account skipped, {}", agent.key(), model.unwrap_or("-"), stale_words()));
     }
-    Gate { fits, outs, scene: kept }
+    Gate { fits, outs, scene: kept, past_stop, booked }
+}
+
+/// The accounts of `outs` held back only by the default stop or the room
+/// kept for the panes there, judged with the highest stop and with only
+/// what marspot already placed there taken off: an account with the
+/// model left takes work its caller named rather than have it refused.
+/// `spare` is then the room left, so the most room ranks first.  The
+/// others under that stop are `booked`: with nothing of marspot's
+/// there, the room under it is more than nothing.
+fn past_stop_fits(accounts: &Accounts, outs: &[(u8, Out)], ask: &Ask, placed: &Placed, now: i64) -> (Vec<(u8, Fit)>, Vec<u8>) {
+    let past = Ask { stop_at: Some(allowance::STOP_MOST), rate: 0.0, ..*ask };
+    let (mut fits, mut booked) = (Vec::new(), Vec::new());
+    for (n, _) in outs.iter().filter(|(_, o)| matches!(o, Out::AtStop { .. } | Out::Short { .. })) {
+        let Some((_, room)) = accounts.rooms.iter().find(|(h, _)| h == n) else { continue };
+        match allowance::judge(room, &ours(*n, placed), &past, now) {
+            Ok(f) if f.spare > 0.0 => fits.push((*n, f)),
+            Err(Out::AtStop { .. }) => {}
+            _ => booked.push(*n),
+        }
+    }
+    (fits, booked)
 }
 
 /// What every account being stale means, as words.
@@ -143,8 +191,26 @@ impl Gate {
     }
 
     /// The account the rest of the batch is on, while it still fits.
+    /// Past the default stop, the account with the most of the model left.
     pub fn preferred(&self, want: &Want) -> Option<u8> {
+        if self.past_stop {
+            return self.best();
+        }
         want.prefer.filter(|n| self.fits(*n))
+    }
+
+    /// Why work went to `n` past its default stop, as words; `None` where
+    /// it went under it.
+    pub fn past_stop_text(&self, n: u8, model: Option<&str>) -> Option<String> {
+        let name = model.unwrap_or("the default model");
+        let f = self.fits.iter().find(|(m, _)| *m == n).map(|(_, f)| f).filter(|_| self.past_stop)?;
+        let held = self.outs.iter().find(|(m, _)| *m == n).map_or_else(String::new, |(_, o)| format!(" (under its default stop: {})", o.why(name)));
+        Some(format!(
+            "placed past the default stop line: no account was under it, and P{n} has the most room for {name}, {:.1} points of room under {stop:.0}% at {:.0}% now{held}; it stops at {stop:.0}%",
+            f.spare * 100.0,
+            f.reading * 100.0,
+            stop = f.stop_at * 100.0
+        ))
     }
 
     /// Where the rule finds none: the fit with the most to spare.
@@ -156,7 +222,6 @@ impl Gate {
     /// not now and the resets a person could claim there.
     pub fn recoveries(&self, accounts: &Accounts, model: Option<&str>, want: &Want, now: i64) -> Vec<Recovery> {
         let none = Resets::default();
-        let name = model.unwrap_or("the default model");
         let at = |n: u8| {
             let room = accounts.rooms.iter().find(|(h, _)| *h == n).map(|(_, r)| r)?;
             let r = accounts.resets.iter().find(|(h, _)| *h == n).map_or(&none, |(_, r)| r);
@@ -166,11 +231,12 @@ impl Gate {
             .iter()
             .map(|(n, o)| {
                 let kinds: Vec<&str> = want.claimable.iter().filter(|(m, _)| m == n).map(|(_, k)| k.as_str()).collect();
-                let mut why = o.why(name);
+                let room = accounts.rooms.iter().find(|(h, _)| h == n).map(|(_, r)| r);
+                let (limit, mut why) = super::text::limit_why(o, room, model, want.stop_at.is_some(), self.booked.contains(n));
                 if !kinds.is_empty() {
                     why.push_str(&format!("; P{n} has a claimable {} reset, which only a person claims", kinds.join("/")));
                 }
-                Recovery { number: *n, at: at(*n), why: Some(why), stale: matches!(o, Out::Stale(_)) }
+                Recovery { number: *n, at: at(*n), why: Some(why), limit }
             })
             .collect()
     }
@@ -210,3 +276,7 @@ mod tests;
 #[cfg(test)]
 #[path = "for_helpers_runs_tests.rs"]
 mod runs_tests;
+
+#[cfg(test)]
+#[path = "for_helpers_past_stop_tests.rs"]
+mod past_stop_tests;

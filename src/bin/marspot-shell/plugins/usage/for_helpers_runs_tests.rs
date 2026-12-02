@@ -72,7 +72,8 @@ fn runs_one_run_does_not_hold_back_the_next_on_its_account() {
 }
 
 /// A helper placed there still counts as a pane until the renewal: the
-/// next one finds P5's stop below its reading.
+/// next one finds P5's stop below its reading, and goes past it, saying
+/// so, while P5 has the week left.
 #[test]
 fn runs_helpers_keep_the_pane_horizon() {
     let _state = marspot_term::test_env::sandbox_state_dir();
@@ -80,7 +81,7 @@ fn runs_helpers_keep_the_pane_horizon() {
     let mut placed = Placed::default();
     assert!(matches!(pick(&a, &Want::new(RUN_H, true), &mut placed), Pick::Account(_)));
     match pick(&a, &Want::new(RUN_H, true), &mut placed) {
-        Pick::NoAccount(r) => assert!(r[0].why.as_deref().is_some_and(|w| w.contains("its stop is 74%")), "{r:?}"),
+        Pick::Account(acct) => assert!(acct.past_stop.as_deref().is_some_and(|w| w.contains("its stop is 74%")), "{acct:?}"),
         other => panic!("{other:?}"),
     }
 }

@@ -49,17 +49,18 @@ impl Account {
 /// The account a helper runs on: `asked` when given, else the one the
 /// allocation's rule for helpers picks for `model`, for work as `want`
 /// says; with the reading of the model it stops at there, where it is
-/// weighed.  Reads profiles and usage feeds from disk: not for the
-/// shell's main loop.
-pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want) -> Result<(Account, Option<f64>), Reject> {
+/// weighed, and why it went past its default stop, where it did.
+/// Reads profiles and usage feeds from disk: not for the shell's main
+/// loop.
+pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want) -> Result<(Account, Option<f64>, Option<String>), Reject> {
     if let Some(n) = asked {
         let found = handoff::profiles(agent_of(agent)).into_iter().find(|(p, _)| *p == n);
         return found
-            .map(|(n, home)| (Account { n, home }, want.stop_at))
+            .map(|(n, home)| (Account { n, home }, want.stop_at, None))
             .ok_or_else(|| Reject::new(ErrorCode::NoAccount, format!("{} has no account P{n} on this machine", agent.as_str())));
     }
     match for_helpers::pick_account(agent_of(agent), model, want) {
-        Pick::Account(a) => Ok((Account { n: a.number, home: a.dir }, a.stop_at)),
+        Pick::Account(a) => Ok((Account { n: a.number, home: a.dir }, a.stop_at, a.past_stop)),
         Pick::NoAccount(r) => Err(Reject::new(ErrorCode::NoAccount, for_helpers::no_account_text(agent.as_str(), model, &r))),
     }
 }
