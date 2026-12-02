@@ -117,7 +117,7 @@ impl Daemon {
                     let body = match self.book.log.read_body(m.accepted_at, id) {
                         Ok(b) => b,
                         Err(e) => {
-                            eprintln!("marspot-peer mail: the text of {id} cannot be read: {e}");
+                            eprintln!("marspot-mail: the text of {id} cannot be read: {e}");
                             continue;
                         }
                     };

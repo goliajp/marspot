@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1260"  # threads that return nothing start through one non-generic spawn
-core    = "0.12.915"  # threads that return nothing start through one non-generic spawn
+shell   = "0.7.1261"  # the message process and the inbox relays run as marspot-mail, taken from binaries/current first
+core    = "0.12.916"  # the process monitor names the message process marspot-mail
 session = "0.11.531"  # threads that return nothing start through one non-generic spawn

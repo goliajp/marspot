@@ -163,7 +163,7 @@ impl Plugin for PeerbusPlugin {
         let root = marspot_term::paths::state_root();
         let owner = root.canonicalize().unwrap_or(root).to_string_lossy().into_owned();
         // first: the worker takes back the inboxes it keeps
-        self.mail = Some(mail_proc::Keeper::start(mail_proc::dir(), inbox::peer_bin()));
+        self.mail = Some(mail_proc::Keeper::start(mail_proc::dir(), mail_proc::bin()));
         let (tx, rx) = sync_channel(CHANNEL);
         let w = Worker::new(tx.clone(), rx, owner);
         let handle = marspot_term::threads::Builder::new()
@@ -202,7 +202,7 @@ impl Plugin for PeerbusPlugin {
 
     fn tick(&mut self, host: &dyn PluginHost) {
         if let Some(m) = self.mail.as_mut() {
-            m.keep(inbox::peer_bin);
+            m.keep(mail_proc::bin);
         }
         let Some(tx) = &self.tx else { return };
         let obs = crate::observe::shared().latest();

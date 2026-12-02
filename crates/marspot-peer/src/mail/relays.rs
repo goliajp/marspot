@@ -95,7 +95,7 @@ impl Relays {
                 Some((row, up)) if marspot_proc::proc_id(row.relay.pid) == Some(row.relay) && kept.len() < MAX_RELAYS => {
                     let fwd = Forward::start(inlet(&dir, &row.id), &row.public, row.send.clone(), up, budget.clone())?;
                     if let Err(e) = crate::relay_life::claim(&row.send) {
-                        eprintln!("marspot-peer mail: relay {} not claimed: {e}", row.id);
+                        eprintln!("marspot-mail: relay {} not claimed: {e}", row.id);
                     }
                     kept.insert(row.id.clone(), Kept { row, fwd, child: None });
                 }

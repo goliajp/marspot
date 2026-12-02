@@ -1,4 +1,4 @@
-//! The message process, `marspot-peer mail`: the one writer of the
+//! The message process, `marspot-mail`: the one writer of the
 //! record of messages between panes.  The shell starts it and owns it:
 //! it ends with the shell.  A silent update exec's the shell and keeps
 //! the process running; the new image says hello to it over its control
@@ -49,6 +49,20 @@ pub(super) struct Keeper {
 /// `<state>/peerbus/mail`: its record, control socket and pid file.
 pub(crate) fn dir() -> PathBuf {
     marspot_term::paths::state_root().join("peerbus").join("mail")
+}
+
+/// The `marspot-mail` to start: in the binaries tree an update runs
+/// from, where the updater's staged one is moved first, else beside
+/// this binary, in the app bundle, or beside `marspot-peer`.
+pub(super) fn bin() -> Option<PathBuf> {
+    if let Err(e) = marspot_term::updater::promote_pending_mail() {
+        lx_warn!("peerbus.mail.promote_failed", &format!("{e}"));
+    }
+    let tree = marspot_term::paths::binaries_root().join("current");
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
+    let bundle = std::env::var_os("MARSPOT_BUNDLE_DIR").map(PathBuf::from);
+    let peer = super::inbox::peer_bin().and_then(|p| p.parent().map(Path::to_path_buf));
+    [Some(tree), beside, bundle, peer].into_iter().flatten().map(|d| d.join("marspot-mail")).find(|p| p.is_file())
 }
 
 pub(super) fn restart_path(dir: &Path) -> PathBuf {
@@ -142,7 +156,7 @@ pub(super) fn start(dir: &Path, bin: Option<PathBuf>) -> Option<MailProc> {
         old.stop_with(r#"{"op":"stop","keep":true}"#);
     }
     let Some(bin) = bin else {
-        lx_warn!("peerbus.mail.no_binary", "marspot-peer is not installed; no message process");
+        lx_warn!("peerbus.mail.no_binary", "marspot-mail is not installed; no message process");
         return None;
     };
     match spawn(dir, &bin, me) {
@@ -164,7 +178,6 @@ fn spawn(dir: &Path, bin: &Path, me: i32) -> std::io::Result<i32> {
     std::fs::DirBuilder::new().mode(0o700).recursive(true).create(dir)?;
     let err = err_file(&dir.join("mail.err"))?;
     let child = Command::new(bin)
-        .arg("mail")
         .arg(dir)
         .arg(me.to_string())
         .stdin(Stdio::null())

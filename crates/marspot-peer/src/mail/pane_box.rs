@@ -77,11 +77,11 @@ impl PaneBox {
             // a receipt or notice for the session there now, like a control frame
             Ok(Inbound::Control { .. } | Inbound::Other) => {
                 if let Err(e) = self.hand(line, &live) {
-                    eprintln!("marspot-peer mail: a control frame for {} went nowhere: {e}", self.path);
+                    eprintln!("marspot-mail: a control frame for {} went nowhere: {e}", self.path);
                 }
             }
             Ok(_) => {}
-            Err(e) => eprintln!("marspot-peer mail: a bad frame for {}: {e}", self.path),
+            Err(e) => eprintln!("marspot-mail: a bad frame for {}: {e}", self.path),
         }
     }
 

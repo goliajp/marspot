@@ -63,7 +63,7 @@ impl Courier {
     pub fn push(&self, job: Job) {
         let mut q = self.jobs.lock().unwrap();
         if q.len() >= MAX_JOBS {
-            eprintln!("marspot-peer mail: the courier is {MAX_JOBS} jobs behind; one is left to its message's limit");
+            eprintln!("marspot-mail: the courier is {MAX_JOBS} jobs behind; one is left to its message's limit");
             return;
         }
         q.push_back(job);
@@ -106,7 +106,7 @@ pub fn carry(job: Job, live: &[Pane]) -> Option<Input> {
         Job::Deliver { id, to, letter } => {
             if !to.starts_with("uds:") {
                 // no way to it: the message waits out its limit
-                eprintln!("marspot-peer mail: {id} is for {to}, which is no address");
+                eprintln!("marspot-mail: {id} is for {to}, which is no address");
                 return None;
             }
             let (socket, reported) = match target(&to, live) {
@@ -139,7 +139,7 @@ pub fn carry(job: Job, live: &[Pane]) -> Option<Input> {
             Some(Input::Notified { sub, to, reason })
         }
         Job::Show { pane, text } => {
-            eprintln!("marspot-peer mail: for {pane}: {text}");
+            eprintln!("marspot-mail: for {pane}: {text}");
             None
         }
     }

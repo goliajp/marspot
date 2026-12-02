@@ -1,11 +1,11 @@
 //! The shell's side of the message process, with the real
-//! `marspot-peer` built beside this test and this test process as the
+//! `marspot-mail` built beside this test and this test process as the
 //! shell.
 
 use super::*;
 
 fn bin() -> Option<PathBuf> {
-    Some(marspot_term::test_env::built_binary("marspot-peer"))
+    Some(marspot_term::test_env::built_binary("marspot-mail"))
 }
 
 struct Dir(PathBuf);
@@ -49,6 +49,23 @@ fn the_shell_starts_it_a_new_image_takes_it_over_and_quitting_stops_it() {
     assert!(!d.0.join("mail.pid").exists());
 }
 
+/// A shell of an earlier build starts `marspot-peer mail`: it becomes
+/// `marspot-mail` under the same pid, and an image of this build takes
+/// it over as its own.
+#[test]
+fn one_started_the_earlier_way_runs_this_binary_and_is_taken_over() {
+    let d = dir();
+    let peer = marspot_term::test_env::built_binary("marspot-peer");
+    let mut child = std::process::Command::new(peer).arg("mail").arg(&d.0).arg(std::process::id().to_string()).spawn().unwrap();
+    wait_up(&d.0);
+    let again = start(&d.0, bin()).expect("adopted");
+    assert_eq!(again.pid, child.id() as i32, "the same process, not replaced");
+    again.stop();
+    // reaped by stop already
+    let _ = child.wait();
+    assert!(status(&d.0).is_none(), "stopped");
+}
+
 #[test]
 fn one_that_ended_is_started_again_after_a_wait_that_doubles() {
     let d = dir();
@@ -90,7 +107,7 @@ fn an_image_with_another_build_replaces_the_process() {
     let m = start(&d.0, bin()).expect("started");
     wait_up(&d.0);
     // the same file seen as another: a copy of the binary
-    let other = d.0.join("marspot-peer-copy");
+    let other = d.0.join("marspot-mail-copy");
     std::fs::copy(bin().unwrap(), &other).unwrap();
     let again = start(&d.0, Some(other)).expect("its own started");
     assert_ne!(again.pid, m.pid, "replaced");
@@ -113,7 +130,7 @@ fn a_replaced_process_hands_its_inboxes_to_the_new_one() {
     let up = d.0.join("up.sock");
     let opened = mail_client::open_relay(&d.0, id, "t", &d.0, &up).expect("answered").expect("opened");
     assert!(!opened.adopted);
-    let other = d.0.join("marspot-peer-copy");
+    let other = d.0.join("marspot-mail-copy");
     std::fs::copy(bin().unwrap(), &other).unwrap();
     let again = start(&d.0, Some(other)).expect("its own started");
     assert_ne!(again.pid, m.pid, "replaced");

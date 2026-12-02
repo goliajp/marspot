@@ -120,7 +120,7 @@ pub(super) fn world() -> World {
     let mut env = EnvGuard::new();
     env.set("HOME", &root).set("MARSPOT_STATE_DIR", root.join("s")).set("MARSPOT_PEER_BIN", marspot_term::test_env::built_binary("marspot-peer")).remove("CLAUDE_CONFIG_DIR");
     let err = std::fs::File::create(root.join("mail.err")).unwrap();
-    let mail = Command::new(marspot_term::test_env::built_binary("marspot-peer")).arg("mail").arg(mail_dir()).arg(std::process::id().to_string()).stdout(std::process::Stdio::null()).stderr(err).spawn().unwrap();
+    let mail = Command::new(marspot_term::test_env::built_binary("marspot-mail")).arg(mail_dir()).arg(std::process::id().to_string()).stdout(std::process::Stdio::null()).stderr(err).spawn().unwrap();
     wait(|| UnixStream::connect(marspot_peer::mail::run::ctl_path(&mail_dir())).ok()).expect("the message process answers");
     let daemon = Daemon::start(&home);
     let cwd = cwd.to_string_lossy().into_owned();

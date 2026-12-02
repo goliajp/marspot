@@ -21,14 +21,13 @@
 //! under, found by `CODEX_THREAD_ID` (Codex sets it for every command
 //! it runs).  `--from` is for a sender outside every session (a
 //! scheduled job): recipients see it as `external:NAME`.  `mcp` serves the same over stdio as MCP tools, where each
-//! call names its thread instead.  `relay` is started by marspot, one
-//! per Codex session (see `marspot_peer::relay`).  `claude-hook` is the
+//! call names its thread instead.  `claude-hook` is the
 //! Claude Code hook that lets a Claude session use pane names
 //! (`marspot_peer::claude_hook`).  `gemini-hook` is the Gemini CLI hook
 //! that hands a Gemini session its waiting messages
 //! (`marspot_peer::gemini_hook`), and `kimi-hook` the same for Kimi
-//! Code (`marspot_peer::kimi_hook`).  `mail` is the message process
-//! the shell starts (`marspot_peer::mail::run`).
+//! Code (`marspot_peer::kimi_hook`).  `mail` and `relay` hand over to
+//! `marspot-mail`, for a shell of an earlier build.
 
 use std::io::Read;
 use std::process::ExitCode;
@@ -104,13 +103,8 @@ fn main() -> ExitCode {
             }
             Ok(())
         }
-        Top::Mail { dir, parent } => mail(&dir, &parent),
-        Top::Relay { public, upstream, send, agent } => {
-            match agent.map(|a| a.parse::<i32>().ok().filter(|p| *p > 0).ok_or(a)).transpose() {
-                Ok(agent) => marspot_peer::relay::run(public.as_ref(), upstream.as_ref(), send.as_ref(), agent).map_err(|e| Fail(1, format!("relay: {e}"))),
-                Err(a) => Err(Fail(1, format!("relay: {a:?} is not a pid"))),
-            }
-        }
+        Top::Mail { dir, parent } => to_mail(&[dir, parent]),
+        Top::Relay { public, upstream, send, agent } => to_mail(&[vec!["relay".into(), public, upstream, send], agent.into_iter().collect()].concat()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -202,17 +196,19 @@ fn report(sent: &peers::Sent) -> Result<(), Fail> {
     Ok(())
 }
 
-fn mail(dir: &str, parent: &str) -> Result<(), Fail> {
-    let parent: i32 = parent.parse().map_err(|_| Fail(1, format!("mail: {parent:?} is not a pid")))?;
-    marspot_term::logx::init("mail");
-    // the tests' shorter wait for a new image's hello
-    let wait = std::env::var("MARSPOT_TEST_MAIL_HELLO_MS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .map_or(marspot_peer::mail::run::HELLO_WAIT, std::time::Duration::from_millis);
-    let end = marspot_peer::mail::run::run(std::path::Path::new(dir), parent, wait).map_err(|e| Fail(1, format!("mail: {e}")))?;
-    eprintln!("marspot-peer mail: ended: {end:?}");
-    Ok(())
+/// The message process and the relays are `marspot-mail` now; a shell
+/// of an earlier build still starts them as `marspot-peer mail` and
+/// `marspot-peer relay`, and gets the one beside this binary, else the
+/// one in the binaries tree an update runs from, under the same pid.
+fn to_mail(args: &[String]) -> Result<(), Fail> {
+    use std::os::unix::process::CommandExt;
+    let beside = std::env::current_exe().ok().map(|e| e.with_file_name("marspot-mail"));
+    let tree = marspot_term::paths::binaries_root().join("current").join("marspot-mail");
+    let Some(mail) = beside.into_iter().chain([tree]).find(|p| p.is_file()) else {
+        return Err(Fail(1, "no marspot-mail beside marspot-peer or in the binaries tree".into()));
+    };
+    let err = std::process::Command::new(&mail).args(args).exec();
+    Err(Fail(1, format!("{}: {err}", mail.display())))
 }
 
 fn now_ms() -> i64 {
