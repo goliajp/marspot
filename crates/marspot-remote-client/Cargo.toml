@@ -1,0 +1,45 @@
+[package]
+name = "marspot-remote-client"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0 OR MIT"
+publish = false
+
+# The remote clients' core: the device side of the end-to-end
+# handshake and record layer, and the wire codec, in one place.  The
+# web page loads it as wasm (`wasm32-unknown-unknown`, no JS glue: the
+# page hands it randomness and a clock through two imports of its own);
+# native builds exist for its tests.  None of the app's binaries link it.
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The wire format the studio side speaks.  In-tree, ours, zero deps.
+marspot-remote-proto = { path = "../marspot-remote-proto" }
+# What the page reads a decoded message as.  In-tree, ours, zero deps.
+marspot-json = { path = "../marspot-json" }
+# ChaCha20-Poly1305, HKDF and HMAC over SHA-256, X25519 ephemeral keys
+# and Ed25519 verification, the same primitives the studio side uses
+# through grpcx.  Writing them ourselves carries more risk than the
+# dependency costs: their constant-time correctness is hard to
+# establish without outside review.  grpcx's own handshake code does
+# not build for wasm32 yet (its crypto crate links its IO runtime), so
+# the device side of the handshake is written here against the same
+# message layout, and the tests run it against grpcx's responder.
+ring = "0.17"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+# ring takes its randomness from getrandom; in the page it comes from
+# crypto.getRandomValues through our own import, so no JS glue crate
+# is linked.
+getrandom = { version = "0.2", features = ["custom"] }
+
+[dev-dependencies]
+# The studio side's handshake, for the tests: this crate's device side
+# must agree with it byte for byte.  Pinned to the commit the studio
+# side builds.
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+
+[lints]
+workspace = true
