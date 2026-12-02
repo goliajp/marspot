@@ -101,7 +101,7 @@ use frame_layer::FrameLayers;
 use surfaces::SurfacePair;
 use core_conn::{CoreConn, Retire};
 use shell_app::ShellApp;
-use shell_window::{resize_work, AttachedGeometry, ResizeWork, ShellWindow};
+use shell_window::{hand_to_new_core, resize_work, AttachedGeometry, ResizeWork, ShellWindow};
 use supervisor::{BinaryTree, ProbeVerdict, SupervisorState};
 use supervisor_deadlines::{
     forgive_stall, pong_overdue, restart_cooldown, CRASH_WINDOW, HELLO_TIMEOUT,

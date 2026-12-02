@@ -93,9 +93,7 @@ impl ShellApp {
     /// into the first one.  Replaying the attaches is what makes a core
     /// swap invisible with more than one window open.
     pub(super) fn announce_windows_to_new_core(&mut self, ctx: &MarspotAppCtx, boot: usize) {
-        for (i, w) in self.windows.iter_mut().enumerate() {
-            w.announce_owed = i != boot;
-        }
+        hand_to_new_core(&mut self.windows, boot);
         self.announce_owed_windows(ctx, true);
         for w in self.windows.iter().filter(|w| w.minimized) {
             self.send(MsgType::WindowMinimized, marspot::shell_proto::encode_window_minimized(w.window_id, true));
@@ -249,11 +247,15 @@ impl ShellApp {
             // a core that never reads the frame leaves the record saved,
             // and the next core to start drops it by this key before it
             // counts a slot, so the geometry list closes up now whether
-            // or not one heard
-            if let Err(e) = marspot::state::remember_closed_window(w.key) {
+            // or not one heard; a window the core was never told of
+            // keeps its slot (`close_marks`)
+            let (key, slot) = w.close_marks();
+            if let Err(e) = marspot::state::remember_closed_window(key) {
                 lx_warn!("shell.closed_windows.write_failed", &format!("{e}"), window_id = window_id);
             }
-            self.forget_slot(w.frame_index);
+            if let Some(slot) = slot {
+                self.forget_slot(slot);
+            }
             if let Some(p) = w.surfaces {
                 p.release();
             }
