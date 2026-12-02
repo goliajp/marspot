@@ -124,7 +124,7 @@ fn spooled(f: &Fixture, s: &Session, agent: &str, session: &str) -> PathBuf {
         s.socket.display(),
         spool.display()
     );
-    std::fs::write(f.sessions.join(format!("{}.json", s.pid)), rec).unwrap();
+    common::write_whole(&f.sessions.join(format!("{}.json", s.pid)), &rec);
     spool
 }
 

@@ -31,7 +31,7 @@ fn table(f: &Fixture, rows: &[(&str, u16, &Session)]) {
         format!(r#"{{"name":"{base}","pid":{},"socket":"{}","code":{code},"base":"{base}","agent":"claude","address":"{}"}}"#, s.pid, s.socket.display(), address.display())
     };
     let text = format!(r#"{{"owner":"{OWNER}","pid":{me},"procStart":"{}","panes":[{}]}}"#, marspot_peer::proc::lstart(me).unwrap(), rows.iter().map(row).collect::<Vec<_>>().join(","));
-    std::fs::write(panes::path_for(&f.sessions, OWNER), text).unwrap();
+    common::write_whole(&panes::path_for(&f.sessions, OWNER), &text);
 }
 
 fn session(f: &mut Fixture, name: &str) -> (Session, std::sync::mpsc::Receiver<String>) {
