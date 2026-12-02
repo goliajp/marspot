@@ -131,7 +131,7 @@ pub fn run(a: &Args) -> Result<String, String> {
     cfg.dense = a.dense;
     cfg.probe = a.calib;
     cfg.shares = shares(&script);
-    let probes = if a.accounts { crate::strand_accts::probes(script.end) } else { Vec::new() };
+    let probes = if a.accounts { crate::strand_accts::probes(&script) } else { Vec::new() };
     cfg.probes = &probes;
     let t0 = Instant::now();
     let o = sim::run(&cfg);

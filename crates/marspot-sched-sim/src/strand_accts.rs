@@ -1,5 +1,6 @@
 //! `sched-sim run --accounts`: each account's stranded Fable window over
-//! a run, points, read off the accounts sampled every five minutes.
+//! a run, points, read off the accounts sampled every five minutes and
+//! just before every renewal and reset.
 //!
 //! The window past the week (`v − w`, when positive) is Fable room no
 //! Fable work can use any more: other work spent the week under it.  An
@@ -13,15 +14,27 @@
 //! the run itself stranded.
 
 use marspot_agent::sched::sim::Outcome;
+use marspot_agent::sched::sim::script::{Script, WEEK_S};
 
 /// Sampled this often, seconds.
 pub const EVERY_S: i64 = 300;
 /// A week this much fuller than at the last sample came back, weeks.
 const BACK: f64 = 0.01;
 
-/// The moments to sample a run of `end` simulated seconds at.
-pub fn probes(end: i64) -> Vec<i64> {
-    (1..).map(|k| k * EVERY_S).take_while(|t| *t <= end).collect()
+/// The moments to sample a run of `s` at: every `EVERY_S`, and a second
+/// before each renewal and reset, where the excess it ends is largest.
+pub fn probes(s: &Script) -> Vec<i64> {
+    let mut v: Vec<i64> = (1..).map(|k| k * EVERY_S).take_while(|t| *t <= s.end).collect();
+    for a in &s.windowed {
+        let last = a.renew.last().copied();
+        let later = last.into_iter().flat_map(|r| (1..).map(move |k| r + k * WEEK_S));
+        v.extend(a.renew.iter().copied().chain(later).take_while(|r| *r <= s.end).map(|r| r - 1));
+    }
+    v.extend(s.resets.iter().map(|r| r.at - 1));
+    v.retain(|t| (0..=s.end).contains(t));
+    marspot_sort::by_key(&mut v, |t| *t);
+    v.dedup();
+    v
 }
 
 /// One account's stranded window over a run, weeks.
