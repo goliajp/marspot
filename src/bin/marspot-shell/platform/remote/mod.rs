@@ -13,7 +13,9 @@
 //! other is ended and started again.
 //!
 //! Devices reach the studio through the relay at `remote_relay`, which
-//! the process dials out to.  `remote_listen` also serves devices
+//! the process dials out to: `wss://<name>` over TLS, checked against
+//! the system's roots or the certificate file `remote_relay_ca`; a
+//! plain `host:port` only on this machine.  `remote_listen` also serves devices
 //! directly, for tests, on loopback only: an address on any other
 //! interface leaves remote access off, with a log line.
 
@@ -50,8 +52,12 @@ pub(crate) fn is_remote(pid: i32) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Want {
     pub enabled: bool,
-    /// The relay it dials out to: `host:port`.
+    /// The relay it dials out to: `wss://<name>[:<port>]`, or a plain
+    /// `host:port` on this machine.
     pub relay: Option<String>,
+    /// A PEM certificate the relay's must be, instead of the system's
+    /// roots (a test relay's).
+    pub relay_ca: Option<String>,
     /// Where it also waits for devices itself, for tests: `host:port`,
     /// port 0 for any.
     pub listen: Option<String>,
@@ -62,7 +68,7 @@ pub(super) struct Want {
 
 impl Want {
     pub fn parse(body: &str) -> Want {
-        let mut w = Want { enabled: false, relay: None, listen: None, origins: Vec::new() };
+        let mut w = Want { enabled: false, relay: None, relay_ca: None, listen: None, origins: Vec::new() };
         for line in body.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             let v = v.split('#').next().unwrap_or("").trim().trim_matches('"');
@@ -70,6 +76,7 @@ impl Want {
                 "remote_enabled" => w.enabled = matches!(v, "true" | "on" | "1" | "yes"),
                 "remote_listen" => w.listen = (!v.is_empty()).then(|| v.to_string()),
                 "remote_relay" => w.relay = (!v.is_empty()).then(|| v.to_string()),
+                "remote_relay_ca" => w.relay_ca = (!v.is_empty()).then(|| v.to_string()),
                 "remote_origins" => w.origins = v.split(',').map(str::trim).filter(|o| !o.is_empty()).map(String::from).collect(),
                 _ => {}
             }
@@ -81,7 +88,10 @@ impl Want {
     /// pid file.
     pub fn token(&self) -> String {
         let (relay, listen) = (self.relay.as_deref().unwrap_or(""), self.listen.as_deref().unwrap_or(""));
-        format!("{relay}|{listen}|{}", self.origins.join(",")).split_whitespace().collect()
+        // no `|ca` part without one, so settings without it keep the
+        // token a running process was started with
+        let ca = self.relay_ca.as_deref().map_or(String::new(), |c| format!("|{c}"));
+        format!("{relay}|{listen}|{}{ca}", self.origins.join(",")).split_whitespace().collect()
     }
 }
 

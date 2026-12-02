@@ -1,8 +1,9 @@
 //! The studio side reached through a relay on loopback sockets: the
-//! remote process's relay loop and admission, a device over
-//! WebTransport.  A new device pairs with the pairing string, connects
-//! again with its key, and resumes the launch kept on disk.  The shell
-//! is not running here; what is tested is the channel.
+//! remote process's relay loop and admission dialling the relay over
+//! TLS to a pinned certificate, a device over WebTransport.  A new
+//! device pairs with the pairing string, connects again with its key,
+//! and resumes the launch kept on disk.  The shell is not running here;
+//! what is tested is the channel.
 
 #[path = "../../marspot-remote/tests/common/mod.rs"]
 mod common;
@@ -24,6 +25,7 @@ use marspot_relay::wt_client::DeviceCall;
 use marspot_relay_tools::{DeviceSink, DeviceSource};
 use marspot_remote::admit::Admission;
 use marspot_remote::link;
+use marspot_remote::relay_target::Target;
 use marspot_remote::{E2E_VERSIONS, keys, pairing, relay, serve};
 use marspot_remote_proto::pairing::Pairing;
 use marspot_remote_proto::relay as rp;
@@ -45,7 +47,9 @@ fn cert(dir: &Path) -> (Vec<u8>, Vec<u8>) {
 fn start_relay(dir: &Path) -> (String, TlsConfig) {
     let (c, k) = cert(dir);
     let mut tls = TlsConfig::server_from_pem(&c, &k).unwrap();
+    let mut ws_tls = tls.clone();
     tls.set_alpn(&[b"h3"]);
+    ws_tls.set_alpn(&[b"http/1.1"]);
     let mut client = TlsConfig::client();
     client.add_root_cert(&grpcx_crypto::pem::certificates(&c).unwrap()[0]).unwrap();
     client.set_alpn(&[b"h3"]);
@@ -57,19 +61,22 @@ fn start_relay(dir: &Path) -> (String, TlsConfig) {
     drop(TcpListener::bind(&addr).unwrap());
     let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
     let (s1, a1) = (server.clone(), addr.clone());
-    std::thread::spawn(move || s1.listen_ws_mux_until(&a1, stop));
+    std::thread::spawn(move || s1.listen_ws_mux_tls_until(&a1, &ws_tls, stop));
     let a2 = addr.clone();
     std::thread::spawn(move || server.listen_wt_until(&a2, &tls, stop));
     std::thread::sleep(Duration::from_millis(200));
     (addr, client)
 }
 
-/// The studio side as the remote process runs it, dialling `relay`.
+/// The studio side as the remote process runs it, dialling the relay
+/// at `relay_addr` over TLS, its certificate pinned.
 fn start_studio(dir: &Path, relay_addr: &str) {
     let seed = *keys::identity(dir).unwrap().seed();
     let admission = Arc::new(Admission::new(dir.to_path_buf(), seed));
-    let dial =
-        relay::Dial { addr: relay_addr.into(), dir: dir.to_path_buf(), route_key: keys::route_key(&seed).unwrap(), handshake_within: T, write_within: T };
+    let port = relay_addr.rsplit_once(':').unwrap().1;
+    let target = Target::parse(&format!("wss://localhost:{port}")).unwrap();
+    let tls = target.tls(Some(&dir.join("cert.pem"))).unwrap();
+    let dial = relay::Dial { target, tls, dir: dir.to_path_buf(), route_key: keys::route_key(&seed).unwrap(), handshake_within: T, write_within: T };
     let control: PathBuf = dir.join("no-shell.sock");
     std::thread::spawn(move || {
         relay::run(&dial, move |mut r, mut w| {

@@ -40,7 +40,7 @@ getrandom = { version = "0.2", features = ["custom"] }
 # The studio side's handshake, for the tests: this crate's device side
 # must agree with it byte for byte.  Pinned to the commit the studio
 # side builds.
-grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "011a70f1ac866c0aa2f071dfee7f7f61fc876280" }
 
 [lints]
 workspace = true

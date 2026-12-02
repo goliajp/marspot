@@ -19,6 +19,7 @@ pub mod link;
 pub mod log_gate;
 pub mod pairing;
 pub mod relay;
+pub mod relay_target;
 pub mod rows;
 pub mod serve;
 pub mod studio_link;

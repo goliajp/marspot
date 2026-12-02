@@ -37,6 +37,7 @@ pub(super) fn spawn(cfg: &Config) -> io::Result<i32> {
         .arg("--control")
         .arg(&cfg.control)
         .args(cfg.want.relay.iter().flat_map(|r| ["--relay", r.as_str()]))
+        .args(cfg.want.relay_ca.iter().flat_map(|c| ["--relay-ca", c.as_str()]))
         .args(cfg.want.listen.iter().flat_map(|l| ["--listen", l.as_str()]))
         .args(cfg.want.origins.iter().flat_map(|o| ["--origin", o.as_str()]))
         .stdin(Stdio::null())

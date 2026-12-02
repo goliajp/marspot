@@ -1,8 +1,10 @@
-//! `marspot-remote --dir <remote dir> --control <control.sock> [--relay <host:port>] [--listen <host:port>] [--origin <web origin>]...`
+//! `marspot-remote --dir <remote dir> --control <control.sock> [--relay <wss://name[:port] | host:port>] [--relay-ca <pem>] [--listen <host:port>] [--origin <web origin>]...`
 //!
 //! Started by the shell; ends with it.  Devices reach it through the
-//! relay at `--relay`, which it dials out to; a relay that is not on
-//! this machine is refused for now (`relay::dialable`).  `--listen` serves devices
+//! relay at `--relay`, which it dials out to: over TLS to a `wss://`
+//! relay, checked against the system's roots or the one certificate in
+//! `--relay-ca`; plain only to a relay on this machine
+//! (`relay_target`).  `--listen` serves devices
 //! directly on a loopback address as well, for tests, and writes where
 //! it listens to `<dir>/listen` once bound.
 //!
@@ -20,6 +22,7 @@ use std::time::{Duration, Instant};
 use marspot_remote::admit::Admission;
 use marspot_remote::link::{self, Sink, Source};
 use marspot_remote::log_gate::{Line, LogGate};
+use marspot_remote::relay_target::Target;
 use marspot_remote::{ANSWER_WITHIN, HANDSHAKE_WITHIN, HEARTBEAT, MAX_DEVICES, MAX_UNAUTHENTICATED, WRITE_WITHIN, keys, pairing, relay, serve, ws};
 
 struct Args {
@@ -27,12 +30,13 @@ struct Args {
     control: PathBuf,
     listen: Option<String>,
     relay: Option<String>,
+    relay_ca: Option<PathBuf>,
     origins: Vec<String>,
 }
 
 fn args(argv: &[String]) -> Option<Args> {
     let mut a = argv.iter().cloned();
-    let (mut dir, mut control, mut listen, mut relay, mut origins) = (None, None, None, None, Vec::new());
+    let (mut dir, mut control, mut listen, mut relay, mut relay_ca, mut origins) = (None, None, None, None, None, Vec::new());
     while let Some(k) = a.next() {
         let v = a.next()?;
         match k.as_str() {
@@ -40,11 +44,12 @@ fn args(argv: &[String]) -> Option<Args> {
             "--control" => control = Some(PathBuf::from(v)),
             "--listen" => listen = Some(v),
             "--relay" => relay = Some(v),
+            "--relay-ca" => relay_ca = Some(PathBuf::from(v)),
             "--origin" => origins.push(v),
             _ => return None,
         }
     }
-    Some(Args { dir: dir?, control: control?, listen, relay, origins })
+    Some(Args { dir: dir?, control: control?, listen, relay, relay_ca, origins })
 }
 
 /// Exit when the shell that started this process does: an execv keeps
@@ -95,7 +100,7 @@ fn main() {
         return pair(&argv[1..]);
     }
     let Some(a) = args(&argv) else {
-        fail("usage: marspot-remote --dir <dir> --control <control.sock> [--relay <host:port>] [--listen <host:port>] [--origin <origin>]...", 2)
+        fail("usage: marspot-remote --dir <dir> --control <control.sock> [--relay <wss://name[:port] | host:port>] [--relay-ca <pem>] [--listen <host:port>] [--origin <origin>]...", 2)
     };
     follow_parent();
     if let Err(e) = run(a) {
@@ -124,19 +129,25 @@ fn run(a: Args) -> io::Result<()> {
         a,
     });
     let listener = shared.a.listen.as_deref().map(|at| listen(&shared.a.dir, at)).transpose()?;
-    let relay_at = shared.a.relay.clone().filter(|addr| match relay::dialable(addr) {
-        Ok(()) => true,
+    let relay_at = shared.a.relay.as_deref().and_then(|spec| match relay_setting(spec, shared.a.relay_ca.as_deref()) {
+        Ok(t) => Some(t),
         Err(why) => {
             eprintln!("marspot-remote: remote.relay_refused {why}; remote access stays off");
-            false
+            None
         }
     });
     if relay_at.is_none() && listener.is_none() {
         eprintln!("marspot-remote: no relay to dial and no listener: no device can reach this studio");
     }
-    if let Some(addr) = relay_at {
-        let dial =
-            relay::Dial { addr, dir: shared.a.dir.clone(), route_key: keys::route_key(&seed)?, handshake_within: HANDSHAKE_WITHIN, write_within: WRITE_WITHIN };
+    if let Some((target, tls)) = relay_at {
+        let dial = relay::Dial {
+            target,
+            tls,
+            dir: shared.a.dir.clone(),
+            route_key: keys::route_key(&seed)?,
+            handshake_within: HANDSHAKE_WITHIN,
+            write_within: WRITE_WITHIN,
+        };
         let s = Arc::clone(&shared);
         std::thread::Builder::new().name("relay".into()).spawn(move || {
             relay::run(&dial, move |r, w| {
@@ -173,6 +184,18 @@ fn run(a: Args) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The relay of the setting and the TLS it needs.  A plain relay is
+/// checked now as well as on every try, so one elsewhere leaves remote
+/// access off with a log line instead of failing quietly forever.
+fn relay_setting(spec: &str, ca: Option<&Path>) -> Result<(Target, Option<grpcx_crypto::TlsConfig>), String> {
+    let target = Target::parse(spec)?;
+    if let Target::Plain { .. } = target {
+        target.resolve()?;
+    }
+    let tls = target.tls(ca)?;
+    Ok((target, tls))
 }
 
 fn listen(dir: &Path, at: &str) -> io::Result<TcpListener> {

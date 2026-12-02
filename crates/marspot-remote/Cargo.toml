@@ -25,16 +25,18 @@ libc = "0.2"
 # carries more risk than the dependency costs, since their
 # constant-time correctness is hard to establish without outside
 # review.  Pinned to a commit so a clean checkout builds the same thing.
-grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "011a70f1ac866c0aa2f071dfee7f7f61fc876280" }
 # WebSocket framing and the upgrade handshake, sans IO, from grpcx; the
 # transport a device and the relay speak when QUIC is not there.
-grpcx-ws = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+grpcx-ws = { git = "https://github.com/doracawl/grpcx", rev = "011a70f1ac866c0aa2f071dfee7f7f61fc876280" }
 # The calls to the relay ride grpcx streaming calls over its WebSocket
-# mux, waited on with grpcx's runtime; same pin as above.  The relay
+# mux, on TLS 1.3 to a relay elsewhere (rustls through grpcx-crypto,
+# checked against the system's roots), waited on with grpcx's runtime;
+# same pin as above.  The relay
 # itself (marspot-relay) is never a dependency here: its WebTransport
 # and QUIC would come along into this binary.
-grpcx = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a", default-features = false, features = ["transport-ws-mux"] }
-grpcx-rt = { git = "https://github.com/doracawl/grpcx", rev = "8929a92b45c53d8052911ed30ec261825a7dd43a" }
+grpcx = { git = "https://github.com/doracawl/grpcx", rev = "011a70f1ac866c0aa2f071dfee7f7f61fc876280", default-features = false, features = ["transport-ws-mux-tls"] }
+grpcx-rt = { git = "https://github.com/doracawl/grpcx", rev = "011a70f1ac866c0aa2f071dfee7f7f61fc876280" }
 
 [dev-dependencies]
 # The stand-in control socket of `examples/fixture_shell.rs` folds a
