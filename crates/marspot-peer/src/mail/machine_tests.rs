@@ -213,6 +213,18 @@ fn a_session_that_goes_mid_turn_is_asked_about_and_found_it_is_not_sent_again() 
 }
 
 #[test]
+fn a_new_session_does_not_inherit_the_busy_time_of_the_one_before() {
+    let mut t = T::started();
+    assert_eq!(t.mail.panes[R].busy_since, Some(T0));
+    t.at(2 * HOUR).go(Input::SessionChanged { pane: R.into(), session: "r2".into() });
+    assert_eq!(t.mail.panes[R], Default::default(), "the stopped session's turn is gone");
+    t.at(3 * HOUR).turn(R, "t2", &[]);
+    assert_eq!(t.mail.panes[R].busy_since, Some(T0 + 3 * HOUR));
+    t.end(R, "t2", None);
+    assert_eq!(t.mail.panes[R].busy_since, None);
+}
+
+#[test]
 fn the_recipients_pane_closing_fails_it_and_tells_the_asker() {
     let mut t = T::new();
     t.send("q", A, R, None);

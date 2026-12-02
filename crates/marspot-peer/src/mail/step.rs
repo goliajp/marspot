@@ -294,6 +294,11 @@ impl Mail {
     }
 
     fn session_changed(&mut self, cx: &mut Cx<'_>, pane: &str, session: &str) {
+        // a session that stopped without ending its turn leaves nothing busy behind
+        if let Some(p) = self.panes.get_mut(pane) {
+            p.turn = None;
+            p.busy_since = None;
+        }
         for id in self.ids(|m| m.to == pane) {
             let m = &self.open[&id];
             match m.phase {
