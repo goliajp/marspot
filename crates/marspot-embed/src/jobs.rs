@@ -5,6 +5,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex};
+use std::time::Duration;
 
 use crate::helper_types::EndWhy;
 
@@ -67,6 +68,12 @@ impl Jobs {
             }
             l = self.ready.wait(l).unwrap_or_else(|e| e.into_inner());
         }
+    }
+
+    /// Let `d` go by, or the time until the list is closed; whether it is.
+    pub(crate) fn closed_within(&self, d: Duration) -> bool {
+        let l = self.list.lock().unwrap_or_else(|e| e.into_inner());
+        self.ready.wait_timeout_while(l, d, |l| !l.closed).unwrap_or_else(|e| e.into_inner()).0.closed
     }
 
     pub(crate) fn close(&self) {

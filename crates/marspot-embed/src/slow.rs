@@ -49,7 +49,7 @@ const HELD_AGAIN: Duration = Duration::from_secs(60);
 /// are.  A failure is logged and looked at again a period later.
 fn poll(inner: &Inner) {
     let now = marspot_accounts::unix_now();
-    let next = match inner.accounts.poll_usage(now) {
+    let next = match inner.accounts.poll_usage(now, &mut |d| !inner.jobs.closed_within(d)) {
         Ok(due) => Duration::from_secs(due.saturating_sub(now).max(0) as u64).max(HELD_AGAIN),
         Err(e) => {
             let _ = crate::root::log_fact(&inner.root, &format!("usage-poll-failed\t{e}"));

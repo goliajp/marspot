@@ -51,7 +51,7 @@ fn one_refusal_followed_by_an_answer_changes_nothing_but_two_log_lines() {
     p.refuse("tok-a", 401);
     p.pass(NOW + 300, |p| std::fs::remove_file(tmp.join("stand-ins/answer-tok-a")).unwrap_or_else(|e| panic!("{e}: {:?}", p.asked())));
     let a = &p.held[0];
-    assert!(matches!(a.auth, Auth::Doubted { since } if (NOW + 300..NOW + 310).contains(&since)), "{:?}", a.auth);
+    assert!(matches!(a.auth, Auth::Doubted { since, missed: false } if (NOW + 300..NOW + 310).contains(&since)), "{:?}", a.auth);
     assert_eq!((a.status(), a.read.clone()), ("allowed", ReadState::Unreachable));
     assert_eq!((a.last_read, &a.seven_day), (NOW, &week), "the last numbers and their age");
 
@@ -108,6 +108,79 @@ fn a_second_refusal_of_the_stored_login_is_a_logout_in_the_same_pass() {
     assert_eq!((p.held[0].status(), p.held[0].auth), ("allowed", Auth::Ok));
     let tags: Vec<String> = said().into_iter().map(|(t, _)| t).collect();
     assert_eq!(tags, ["usage.auth.failed", "usage.auth.logged_out", "usage.auth.recovered"]);
+}
+
+/// Refused, and the login stored no more from the second look on: out
+/// on the next pass, whose one miss more rules out a slow keychain.
+#[test]
+fn a_refused_login_then_stored_no_more_is_a_logout_on_the_second_miss() {
+    let _state = sandbox_state_dir();
+    crate::test_log::open();
+    let tmp = TempDir::new("auth-removed");
+    let mut p = read_once(&tmp);
+    p.refuse("tok-a", 401);
+    p.pass(NOW + 300, |p| p.logout(1));
+    let a = &p.held[0];
+    assert!(matches!(a.auth, Auth::Doubted { missed: true, .. }), "{:?}", a.auth);
+    assert_eq!((a.status(), a.read.clone()), ("allowed", ReadState::AuthFailed), "one miss closes nothing");
+
+    p.pass(NOW + 600, |_| panic!("nothing new is in doubt"));
+    assert_eq!((p.held[0].status(), p.held[0].auth), ("auth_error", Auth::LoggedOut));
+    assert_eq!(p.asked(), ["tok-a", "tok-a"], "there was nothing to ask with");
+    let tags: Vec<String> = said().into_iter().map(|(t, _)| t).collect();
+    assert_eq!(tags, ["usage.auth.failed", "usage.auth.logged_out"]);
+}
+
+#[test]
+fn one_miss_after_a_refusal_is_forgotten_when_the_login_is_found_again() {
+    let _state = sandbox_state_dir();
+    let tmp = TempDir::new("auth-miss");
+    let mut p = read_once(&tmp);
+    p.refuse("tok-a", 401);
+    p.pass(NOW + 300, |p| p.logout(1));
+    // found, and no answer; then a miss again, which is the first one
+    p.login(1, "tok-b", ENDS + 28_800);
+    p.pass(NOW + 600, |_| panic!("nothing new is in doubt"));
+    p.logout(1);
+    p.pass(NOW + 900, |_| panic!("nothing new is in doubt"));
+    assert!(matches!(p.held[0].auth, Auth::Doubted { missed: true, .. }), "{:?}", p.held[0].auth);
+    assert_eq!(p.held[0].status(), "allowed");
+}
+
+/// An idle account's token runs out with nobody there to renew it.
+#[test]
+fn a_refused_token_that_then_runs_out_closes_nothing_and_settles_once_renewed() {
+    let _state = sandbox_state_dir();
+    let tmp = TempDir::new("auth-ran-out");
+    let mut p = read_once(&tmp);
+    p.refuse("tok-a", 401);
+    p.pass(NOW + 300, |p| p.login(1, "tok-a", NOW + 310));
+    for later in [600, 900, 7_200] {
+        p.pass(NOW + later, |_| panic!("nothing new is in doubt"));
+        let a = &p.held[0];
+        assert_eq!((a.status(), a.read.clone()), ("allowed", ReadState::TokenExpired(super::super::feed::Renew::Pending)));
+    }
+    assert_eq!(p.asked(), ["tok-a", "tok-a"], "a token that ran out is not sent");
+
+    // renewed, and refused: the old doubt is no first refusal, this is
+    p.login(1, "tok-b", ENDS + 28_800);
+    p.refuse("tok-b", 401);
+    p.pass(NOW + 7_500, |_| {});
+    assert_eq!((p.held[0].status(), p.held[0].auth), ("auth_error", Auth::LoggedOut));
+}
+
+#[test]
+fn a_clock_set_back_does_not_lengthen_the_wait() {
+    let mut waited = Vec::new();
+    let mut a = Account { name: "Claude 1".into(), auth: Auth::Doubted { since: NOW + 3_600, missed: false }, ..Account::default() };
+    let mut clock = Clock::with_wait(NOW, |d| waited.push(d));
+    assert!(clock.second_look(std::slice::from_ref(&a)));
+    let at = clock.at();
+    assert!((NOW + LOOK_AGAIN_S..NOW + LOOK_AGAIN_S + 10).contains(&at), "the pass's time follows the clock: {at}");
+    refused(&mut a, Some(401), true, at);
+    assert_eq!(a.auth, Auth::Doubted { since: at, missed: false }, "a first refusal by this clock");
+    drop(clock);
+    assert_eq!(waited, [Duration::from_secs(LOOK_AGAIN_S as u64)]);
 }
 
 /// A real logout reaches the feed in the pass that met it.  The wait
@@ -201,11 +274,11 @@ fn one_codex_refusal_does_not_close_its_account_and_two_do() {
 
 #[test]
 fn no_answer_settles_nothing_and_only_a_logout_has_its_word_in_the_feed() {
-    let mut a = Account { name: "Claude 1".into(), auth: Auth::Doubted { since: NOW }, ..Account::default() };
+    let mut a = Account { name: "Claude 1".into(), auth: Auth::Doubted { since: NOW, missed: false }, ..Account::default() };
     let mut waits = claude::Waits::default();
     claude::apply(&mut a, &mut waits, claude::outcome(None, NOW), NOW);
-    assert_eq!(a.auth, Auth::Doubted { since: NOW }, "no answer settles nothing");
-    for (auth, word) in [(Auth::Doubted { since: NOW }, "unknown"), (Auth::LoggedOut, "auth_error")] {
+    assert_eq!(a.auth, Auth::Doubted { since: NOW, missed: false }, "no answer settles nothing");
+    for (auth, word) in [(Auth::Doubted { since: NOW, missed: false }, "unknown"), (Auth::LoggedOut, "auth_error")] {
         a.auth = auth;
         assert_eq!(a.status(), word);
     }

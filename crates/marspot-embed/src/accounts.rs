@@ -150,8 +150,9 @@ impl Shared {
     /// Take up the Claude usage readings if they are due and no other
     /// process is reading them; when they are next due.  Only Claude:
     /// it is the one agent a hosted session or helper is placed for.
-    pub(crate) fn poll_usage(&self, now: i64) -> Result<i64, Error> {
-        marspot_usage_claude::shared::poll_if_due(&self.dir, &self.home, now).map_err(error_of)?;
+    /// `wait` lets time go by, and is false once the host is closing.
+    pub(crate) fn poll_usage(&self, now: i64, wait: &mut marspot_usage_claude::shared::Wait) -> Result<i64, Error> {
+        marspot_usage_claude::shared::poll_if_due(&self.dir, &self.home, now, wait).map_err(error_of)?;
         marspot_usage_claude::shared::next_due(&self.dir).map_err(error_of)
     }
 

@@ -37,11 +37,15 @@ pub(super) fn apply(account: &mut Account, waits: &mut Waits, outcome: Outcome, 
             account.absorb(reading, now)
         }
         Outcome::Wait(until) => {
+            auth::silent(account, now);
             account.read = ReadState::RateLimited(until);
             waits.wait(&account.email, until)
         }
         Outcome::AuthError { http, current } => auth::refused(account, Some(http), current, now),
-        Outcome::Nothing => account.read = ReadState::Unreachable,
+        Outcome::Nothing => {
+            auth::silent(account, now);
+            account.read = ReadState::Unreachable
+        }
     }
 }
 
@@ -60,9 +64,22 @@ fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, 
         // a refusal is dated when it came: the second look counts from it
         Ok(refused @ Outcome::AuthError { .. }) => apply(account, waits, refused, clock.at()),
         Ok(outcome) => apply(account, waits, outcome, now),
-        Err(Skip::NoLogin) => account.read = ReadState::AuthFailed,
-        Err(Skip::Expired) => account.read = ReadState::TokenExpired(Renew::Pending),
-        Err(Skip::Waiting(until)) => account.read = ReadState::RateLimited(until),
+        Err(Skip::NoLogin) => auth::missing(account, clock.at()),
+        // Not evidence of a logout, also not after a refusal: an access
+        // token runs out every few hours on an account no CLI runs on, and
+        // the next CLI started there renews it.  Closed for that, the
+        // account would get no pane to renew it and stay closed.  A login
+        // that cannot be renewed is refused in the pane using it, which
+        // closes the account by itself, or removed by the CLI, which the
+        // next two looks see.
+        Err(Skip::Expired) => {
+            auth::silent(account, now);
+            account.read = ReadState::TokenExpired(Renew::Pending)
+        }
+        Err(Skip::Waiting(until)) => {
+            auth::silent(account, now);
+            account.read = ReadState::RateLimited(until)
+        }
     }
 }
 
@@ -100,23 +117,28 @@ pub(super) fn waits_file(own_feed: &Path) -> PathBuf {
 /// One pass over every Claude account under `home`.  `held` is what
 /// earlier passes left; the result holds the accounts that still exist.
 pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> Vec<Account> {
-    let mut clock = Clock::new(now);
-    let (dirs, mut out) = read_usage(home, waits_file, held, &clock);
+    let cli = super::login_read::claude_cli(std::env::var_os("PATH").as_deref(), home);
+    pass_by(home, waits_file, held, &mut Clock::new(now), cli.as_deref())
+}
+
+/// [`pass`] by `clock`, `cli` the one asked about each login.
+pub(super) fn pass_by(home: &Path, waits_file: &Path, held: Vec<Account>, clock: &mut Clock, cli: Option<&Path>) -> Vec<Account> {
+    let now = clock.began;
+    let (dirs, mut out) = read_usage(home, waits_file, held, clock);
     // after every account's usage: a slow CLI holds up no reading, and
     // all of its calls together take at most one call's limit
-    let cli = super::login_read::claude_cli(std::env::var_os("PATH").as_deref(), home);
     let until = std::time::Instant::now() + super::login_read::CLAUDE_WITHIN;
     for (dir, account) in dirs.iter().zip(out.iter_mut()) {
-        super::login_read::claude(cli.as_deref(), &dir.path, home, &dir.name, &mut account.login, now, until);
+        super::login_read::claude(cli, &dir.path, home, &dir.name, &mut account.login, now, until);
     }
     // the calls above take up the time before it
-    look_again(&dirs, home, waits_file, &mut out, &mut clock);
+    look_again(&dirs, home, waits_file, &mut out, clock);
     out
 }
 
 /// The second look at each login that came in doubt in this pass: the
 /// CLI may have renewed it since.
-pub(super) fn look_again(dirs: &[ConfigDir], home: &Path, waits_file: &Path, accounts: &mut [Account], clock: &mut Clock) {
+fn look_again(dirs: &[ConfigDir], home: &Path, waits_file: &Path, accounts: &mut [Account], clock: &mut Clock) {
     if !clock.second_look(accounts) {
         return;
     }

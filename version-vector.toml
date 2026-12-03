@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1331"  # one refused usage reading no longer closes an account or moves its panes
+shell   = "0.7.1332"  # a refused login that is then removed closes its account
 core    = "0.12.932"  # an unknown L3 state reads plainly; the sandbox log tail goes through a local
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

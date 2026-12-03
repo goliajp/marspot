@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use marspot_term::{lx_info, lx_warn};
-use marspot_usage_claude::auth::Look;
+use marspot_usage_claude::auth::{Look, LOOK_AGAIN_S};
 
 use super::feed::{iso_utc, Account, Auth, ReadState};
 
@@ -41,11 +41,13 @@ impl<'a> Clock<'a> {
         let Some(due) = accounts.iter().filter_map(|a| a.auth.look_again_at(self.began)).max() else {
             return false;
         };
-        let left = due - self.at();
+        let at = self.at();
+        // a doubt dated ahead by a clock since set back waits no longer
+        let left = (due - at).clamp(0, LOOK_AGAIN_S);
         if left > 0 {
             (self.wait)(Duration::from_secs(left as u64));
         }
-        self.reached = due;
+        self.reached = at + left;
         true
     }
 }
@@ -63,6 +65,17 @@ pub(super) fn refused(a: &mut Account, http: Option<u16>, current: bool, at: i64
     a.read = if a.auth == Auth::LoggedOut { ReadState::AuthFailed } else { ReadState::Unreachable };
 }
 
+/// No login of `a` was found stored.
+pub(super) fn missing(a: &mut Account, at: i64) {
+    looked(a, Look::Missing, None, at);
+    a.read = ReadState::AuthFailed;
+}
+
+/// A login of `a` is stored and this look said nothing about it.
+pub(super) fn silent(a: &mut Account, at: i64) {
+    looked(a, Look::Silent, None, at);
+}
+
 fn looked(a: &mut Account, look: Look, http: Option<u16>, at: i64) {
     let was = a.auth;
     a.auth = was.after(look, at);
@@ -77,7 +90,8 @@ fn looked(a: &mut Account, look: Look, http: Option<u16>, at: i64) {
             lx_info!("usage.auth.failed", "login refused once; asked again before it counts", account = account, http = http, token_ends = token_ends);
         }
         (Auth::Ok | Auth::Doubted { .. }, Auth::LoggedOut) => {
-            lx_warn!("usage.auth.logged_out", "login refused again with the login stored", account = account, http = http, token_ends = token_ends);
+            let why = if look == Look::Missing { "login refused, then found stored no more" } else { "login refused again with the login stored" };
+            lx_warn!("usage.auth.logged_out", why, account = account, http = http, token_ends = token_ends);
         }
         (Auth::Doubted { .. } | Auth::LoggedOut, Auth::Ok) => {
             lx_info!("usage.auth.recovered", "login taken again", account = account, http = http, token_ends = token_ends);

@@ -64,6 +64,20 @@ fn an_account_in_doubt_keeps_its_panes() {
     assert_left_alone(&host);
 }
 
+/// The login is removed between the two looks: the next reading finds
+/// it gone, and the panes leave.
+#[test]
+fn a_login_refused_and_then_removed_moves_every_pane_after_the_next_reading() {
+    let (_home, host, mut plugin, mut result, mut usage, now) = read_and_resting("ar");
+    usage.refuse("tok-1", 401);
+    usage.pass(now - 300, |u| u.logout(1));
+    sweep_after_notice(&mut plugin, &host, &mut result);
+    assert_left_alone(&host);
+    usage.pass(now, |_| {});
+    sweep_after_notice(&mut plugin, &host, &mut result);
+    assert_eq!(moved(&host), PANES.map(|p| p.0), "{:?}", host.logged.lock().unwrap());
+}
+
 /// Within one notice of the reading that found it, as before.
 #[test]
 fn a_login_refused_twice_moves_every_pane_after_the_notice() {

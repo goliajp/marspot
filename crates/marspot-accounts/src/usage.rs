@@ -11,7 +11,9 @@
 //!
 //! `used` is the share of the window used, 0 to 1.  Window names:
 //! `week`, `five_hour`, and `model:<label>` for a model's own window.
-//! An account's `read_at` defaults to the file's.  An entry that does
+//! An account's `read_at` defaults to the file's.  `refused_at`, only
+//! on an account whose login was refused once and not settled since, is
+//! when that was; a reader that does not know it loses nothing.  An entry that does
 //! not read (a field missing or of the wrong type, a share outside 0 to
 //! 10) is left out on its own; a file that does not read at all is as
 //! if there were none; a `v` above `V.1` is `Error::Version`.  Only the
@@ -47,6 +49,8 @@ pub struct AccountUsage {
     pub open: bool,
     pub read_at: i64,
     pub windows: Vec<WindowReading>,
+    /// When its login was refused, while one refusal is all there is.
+    pub refused_at: Option<i64>,
 }
 
 impl AccountUsage {
@@ -87,13 +91,17 @@ impl Readings {
                 }
                 o
             });
-            obj([
+            let mut o = obj([
                 ("profile", Value::from(i64::from(a.profile))),
                 ("label", Value::from(a.label.as_str())),
                 ("open", Value::from(a.open)),
                 ("read_at", Value::from(a.read_at)),
                 ("windows", Value::Arr(windows.collect())),
-            ])
+            ]);
+            if let Some(at) = a.refused_at {
+                o.set("refused_at", Value::from(at));
+            }
+            o
         });
         obj([
             ("v", Value::from(i64::from(V.1))),
@@ -128,6 +136,7 @@ fn account(a: &Value, file_read_at: i64) -> Option<AccountUsage> {
             Some(_) => int(a, "read_at", 9e15)?,
         },
         windows,
+        refused_at: int(a, "refused_at", 9e15),
     })
 }
 

@@ -24,6 +24,7 @@ fn readings(sb: &Sandbox, used: &[(u8, f64)]) {
             open: true,
             read_at: now,
             windows: vec![WindowReading { name: "week".into(), used: *u, resets_at: Some(now + 50 * 3600) }],
+            refused_at: None,
         })
         .collect();
     accounts(sb).create().unwrap();
@@ -129,6 +130,15 @@ fn fresh_since(sb: &Sandbox, since: i64, secs: u64) -> Readings {
     }
 }
 
+/// Readings of P1, open and a tenth used, that are due a pass at `now`.
+fn stale(sb: &Sandbox, now: i64) {
+    let read_at = now - usage::STALE_S - 60;
+    let windows = vec![WindowReading { name: "week".into(), used: 0.1, resets_at: Some(now + 50 * 3600) }];
+    let row = AccountUsage { profile: 1, label: "P1".into(), open: true, read_at, windows, refused_at: None };
+    accounts(sb).create().unwrap();
+    usage::write(&accounts(sb), &Readings { agent: marspot_accounts::Agent::Claude, read_at, accounts: vec![row] }).unwrap();
+}
+
 /// With nothing else keeping them fresh, the library reads the usage
 /// itself: at open the stale readings are read again through the
 /// stand-in curl, once per account, and an automatic pick goes to the
@@ -139,15 +149,7 @@ fn embed_reads_stale_readings_itself_and_a_pick_goes_where_there_is_room() {
     sb.login(1, 95, 10);
     sb.login(2, 10, 10);
     let now = marspot_accounts::unix_now();
-    let stale = AccountUsage {
-        profile: 1,
-        label: "P1".into(),
-        open: true,
-        read_at: now - usage::STALE_S - 60,
-        windows: vec![WindowReading { name: "week".into(), used: 0.1, resets_at: Some(now + 50 * 3600) }],
-    };
-    accounts(&sb).create().unwrap();
-    usage::write(&accounts(&sb), &Readings { agent: marspot_accounts::Agent::Claude, read_at: stale.read_at, accounts: vec![stale] }).unwrap();
+    stale(&sb, now);
 
     let mut h = sb.host();
     let r = fresh_since(&sb, now, 15);
@@ -168,4 +170,30 @@ fn embed_reads_stale_readings_itself_and_a_pick_goes_where_there_is_room() {
     std::thread::sleep(std::time::Duration::from_secs(2));
     assert_eq!(sb.curl_calls().len(), 2, "fresh readings are not read again");
     assert_eq!(fresh_since(&sb, now, 0).read_at, r.read_at);
+}
+
+/// A refused login is looked at again 20 s later; a host closed
+/// meanwhile does not wait for that, and the refusal is kept for the
+/// next pass.
+#[test]
+fn embed_close_does_not_wait_for_the_second_look_at_a_refused_login() {
+    let sb = Sandbox::new();
+    sb.login(1, 10, 10);
+    std::fs::write(sb.dir.join("usage/tok-1.refused"), "").unwrap();
+    let now = marspot_accounts::unix_now();
+    stale(&sb, now);
+    let mut h = sb.host();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while sb.curl_calls().is_empty() {
+        assert!(std::time::Instant::now() < until, "P1 was not asked");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // into the wait
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let closing = std::time::Instant::now();
+    h.cmd("close");
+    assert!(closing.elapsed() < std::time::Duration::from_secs(8), "{:?}", closing.elapsed());
+    assert_eq!(sb.curl_calls(), ["tok-1"], "no second look on the way out");
+    let r = fresh_since(&sb, now, 0);
+    assert!(r.accounts[0].open && r.accounts[0].refused_at.is_some_and(|at| at >= now), "{r:?}");
 }

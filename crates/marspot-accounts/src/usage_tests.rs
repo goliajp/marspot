@@ -14,13 +14,17 @@ fn sample() -> Readings {
                 WindowReading { name: "week".into(), used: 0.42, resets_at: Some(1_795_400_000) },
                 WindowReading { name: "model:fable-5-2".into(), used: 0.3, resets_at: None },
             ],
+            refused_at: None,
         }],
     }
 }
 
 #[test]
 fn readings_read_back_as_written() {
-    let r = sample();
+    let mut r = sample();
+    assert!(!r.to_json().contains("refused_at"), "only where there is one");
+    assert_eq!(parse(&r.to_json()).unwrap(), Some(r.clone()));
+    r.accounts[0].refused_at = Some(1_795_000_200);
     assert_eq!(parse(&r.to_json()).unwrap(), Some(r));
 }
 

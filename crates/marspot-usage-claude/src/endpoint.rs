@@ -3,7 +3,7 @@
 //! that is a paid call, and this runs unattended.
 
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use marspot_json::{self as json, Value};
 
@@ -140,10 +140,13 @@ pub struct Asked {
 /// Ask the endpoint about the account at `dir`, unless there is no
 /// login, it has run out or the endpoint said to stay away.  The
 /// keychain is given `within` to answer, curl its own limit.  After a
-/// refusal the login is read once more: the CLI may have replaced it
-/// while the request was out.
+/// refusal the login is read once more, in what is left of `within`: the
+/// CLI may have replaced it while the request was out.
 pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64, within: Duration) -> Asked {
-    let Some(login) = crate::login::read_login_within(&dir.path, home, within) else {
+    let started = Instant::now();
+    let read = crate::login::read_login_within(&dir.path, home, within);
+    let left = within.saturating_sub(started.elapsed());
+    let Some(login) = read else {
         return Asked { login: None, got: Err(Skip::NoLogin) };
     };
     let facts = LoginFacts { tier: login.tier.clone(), expires_at: login.expires_at.map(|ms| ms / 1000) };
@@ -154,10 +157,14 @@ pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64, within: Durati
     } else {
         let mut got = outcome(http::get(USAGE_URL, &login.token).as_ref(), now);
         if let Outcome::AuthError { current, .. } = &mut got {
-            let stored = crate::login::read_login_within(&dir.path, home, within);
+            let stored = crate::login::read_login_within(&dir.path, home, left);
             *current = stored.is_some_and(|s| s.token == login.token);
         }
         Ok(got)
     };
     Asked { login: Some(facts), got }
 }
+
+#[cfg(test)]
+#[path = "endpoint_tests.rs"]
+mod tests;

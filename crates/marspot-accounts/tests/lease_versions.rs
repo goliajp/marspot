@@ -89,7 +89,7 @@ fn a_newer_format_stops_every_pick_and_is_left_for_its_writer() {
     let d = dir("newer");
     let now = marspot_accounts::unix_now();
     let w = WindowReading { name: "week".into(), used: 0.1, resets_at: Some(now + 3600) };
-    let acct = AccountUsage { profile: 1, label: "P1".into(), open: true, read_at: now, windows: vec![w] };
+    let acct = AccountUsage { profile: 1, label: "P1".into(), open: true, read_at: now, windows: vec![w], refused_at: None };
     usage::write(&d, &Readings { agent: Agent::Claude, read_at: now, accounts: vec![acct] }).unwrap();
     std::fs::write(d.leases().join("embed.other-1-1-0.lease"), fixture("lease-v2.lease")).unwrap();
     let me = std::process::id() as i32;

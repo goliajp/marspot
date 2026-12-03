@@ -44,6 +44,11 @@ impl Passes {
         std::fs::write(self.home.join(format!(".claude-profile-{n}/.credentials.json")), login).unwrap();
     }
 
+    /// No login is stored for profile `n` any more.
+    pub(in crate::plugins) fn logout(&self, n: u8) {
+        std::fs::remove_file(self.home.join(format!(".claude-profile-{n}/.credentials.json"))).unwrap();
+    }
+
     /// `token` is refused with `status` from now on.
     pub(in crate::plugins) fn refuse(&self, token: &str, status: u16) {
         std::fs::write(self.dir.join(format!("answer-{token}")), format!("HTTP/2 {status} \r\n\r\n{{}}\n{status}")).unwrap();
@@ -67,9 +72,8 @@ impl Passes {
         let accounts = http::with_curl(self.dir.join("curl"), || {
             with_keychain(self.dir.join("security"), || {
                 let mut clock = Clock::with_wait(now, |_| between(self));
-                let (dirs, mut accounts) = claude::read_usage(&self.home, &waits, held, &clock);
-                claude::look_again(&dirs, &self.home, &waits, &mut accounts, &mut clock);
-                accounts
+                // no CLI: the runner's own is never asked
+                claude::pass_by(&self.home, &waits, held, &mut clock, None)
             })
         });
         super::write("claude", &self.feed, &accounts, now);

@@ -34,7 +34,7 @@ const FABLE_WINDOW: &str = "model:fable";
 /// How long a pass may take.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// one keychain read
+    /// the keychain reads of one look at an account, together
     pub login: Duration,
     /// the whole pass: no account is started after it, and one started
     /// just before adds at most its curl call's own limit
@@ -44,6 +44,10 @@ pub struct Limits {
 impl Limits {
     pub const DEFAULT: Limits = Limits { login: crate::login::KEYCHAIN_WITHIN, pass: Duration::from_secs(60) };
 }
+
+/// Lets the time before a second look go by; false when the caller is
+/// closing and the pass is to end now.
+pub type Wait<'a> = dyn FnMut(Duration) -> bool + 'a;
 
 /// What [`poll_if_due`] did.
 #[derive(Debug, PartialEq)]
@@ -69,14 +73,15 @@ pub fn next_due(dir: &Dir) -> Result<i64, Error> {
 }
 
 /// Read every account under `home` once and write the readings, unless
-/// they are not due at `now` or another process is reading them.
-pub fn poll_if_due(dir: &Dir, home: &Path, now: i64) -> Result<Polled, Error> {
-    poll_if_due_within(dir, home, now, Limits::DEFAULT)
+/// they are not due at `now` or another process is reading them.  `wait`
+/// is [`pass`]'s.
+pub fn poll_if_due(dir: &Dir, home: &Path, now: i64, wait: &mut Wait) -> Result<Polled, Error> {
+    poll_if_due_within(dir, home, now, Limits::DEFAULT, wait)
 }
 
 /// [`poll_if_due`], the pass held to `limits`: the poll lock is held
 /// no longer than the pass.
-pub fn poll_if_due_within(dir: &Dir, home: &Path, now: i64, limits: Limits) -> Result<Polled, Error> {
+pub fn poll_if_due_within(dir: &Dir, home: &Path, now: i64, limits: Limits, wait: &mut Wait) -> Result<Polled, Error> {
     if now < next_due(dir)? {
         return Ok(Polled::Fresh);
     }
@@ -86,7 +91,7 @@ pub fn poll_if_due_within(dir: &Dir, home: &Path, now: i64, limits: Limits) -> R
     if before.as_ref().is_some_and(|r| now < due_at(r.read_at)) {
         return Ok(Polled::Fresh);
     }
-    let r = pass(home, &waits_file(dir), before.as_ref(), now, limits);
+    let r = pass(home, &waits_file(dir), before.as_ref(), now, limits, wait);
     usage::write(dir, &r)?;
     Ok(Polled::Read(r.accounts.len()))
 }
@@ -100,13 +105,10 @@ pub fn waits_file(dir: &Dir) -> PathBuf {
 /// One read of every account under `home`, as readings.  An account
 /// that could not be read, or was not reached within the pass's limit,
 /// keeps its row in `before` with its old time, and is shut when its
-/// login is missing or expired, or was refused twice ([`Auth`]).
-pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64, limits: Limits) -> Readings {
-    pass_with(home, waits_file, before, now, limits, std::thread::sleep)
-}
-
-/// [`pass`], `wait` letting the time before the second look go by.
-fn pass_with(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64, limits: Limits, mut wait: impl FnMut(Duration)) -> Readings {
+/// login is missing or expired, or was refused twice ([`Auth`]).  A
+/// refusal this pass has no time to look at again is kept in the row:
+/// the next pass, whichever process makes it, is the second look.
+pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64, limits: Limits, wait: &mut Wait) -> Readings {
     let started = Instant::now();
     let until = started + limits.pass;
     let mut waits = Waits::load(waits_file);
@@ -130,11 +132,14 @@ fn pass_with(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64
                 waits.wait(&dir.email, until);
                 kept(&dir, None)
             }
-            Ok(Outcome::AuthError { .. }) => {
-                let row = kept(&dir, None);
+            Ok(Outcome::AuthError { current, .. }) => {
+                let mut row = kept(&dir, None);
                 // a row already shut stays so whatever a second look says
-                if row.as_ref().is_some_and(|r| r.open) {
-                    doubted.push((dir, started.elapsed()));
+                if let Some(row) = row.as_mut().filter(|r| r.open) {
+                    let after = started.elapsed();
+                    if refused(row, current, now + after.as_secs() as i64).look_again_at(now).is_some() {
+                        doubted.push((dir, after));
+                    }
                 }
                 row
             }
@@ -143,27 +148,40 @@ fn pass_with(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64
         };
         accounts.extend(row);
     }
-    for (dir, refused) in doubted {
-        let due = refused + Duration::from_secs(LOOK_AGAIN_S as u64);
-        // no time for it in this pass: the account counts as before
+    for (dir, after) in doubted {
+        let due = after + Duration::from_secs(LOOK_AGAIN_S as u64);
+        // no time for it in this pass: the next one looks
         if due >= limits.pass {
             continue;
         }
-        wait(due.saturating_sub(started.elapsed()));
+        if !wait(due.saturating_sub(started.elapsed())) {
+            break;
+        }
         let left = until.saturating_duration_since(Instant::now());
         let Some(row) = accounts.iter_mut().find(|a| a.profile == dir.profile).filter(|_| !left.is_zero()) else { continue };
-        look_again(&dir, home, &mut waits, now + refused.as_secs() as i64, left.min(limits.login), row);
+        look_again(&dir, home, &mut waits, now + after.as_secs() as i64 + LOOK_AGAIN_S, left.min(limits.login), row);
     }
     // on failure the next pass asks again sooner than it should, no worse
     let _ = waits.store(waits_file, now);
     Readings { agent: Agent::Claude, read_at: now, accounts }
 }
 
-/// The second look at a login refused at `refused`: `row` is shut only
-/// when it is refused again.
-fn look_again(dir: &ConfigDir, home: &Path, waits: &mut Waits, refused: i64, within: Duration, row: &mut AccountUsage) {
-    let doubted = Auth::Ok.after(Look::Refused { current: true }, refused);
-    let at = refused + LOOK_AGAIN_S;
+/// `row`'s login was refused at `at`: what that makes of it, kept in the
+/// row.
+fn refused(row: &mut AccountUsage, current: bool, at: i64) -> Auth {
+    let known = row.refused_at.map_or(Auth::Ok, |since| Auth::Doubted { since, missed: false });
+    let auth = known.after(Look::Refused { current }, at);
+    row.open = auth != Auth::LoggedOut;
+    row.refused_at = match auth {
+        Auth::Doubted { since, .. } => Some(since),
+        Auth::Ok | Auth::LoggedOut => None,
+    };
+    auth
+}
+
+/// The second look at the login of `row`, at `at`: it is shut only when
+/// refused again.
+fn look_again(dir: &ConfigDir, home: &Path, waits: &mut Waits, at: i64, within: Duration, row: &mut AccountUsage) {
     match ask(dir, home, waits, at, within).got {
         Ok(Outcome::Read(r)) => {
             if let Some(read) = row_of(dir.profile, &r) {
@@ -171,7 +189,10 @@ fn look_again(dir: &ConfigDir, home: &Path, waits: &mut Waits, refused: i64, wit
             }
         }
         Ok(Outcome::Wait(until)) => waits.wait(&dir.email, until),
-        Ok(Outcome::AuthError { current, .. }) => row.open = doubted.after(Look::Refused { current }, at) != Auth::LoggedOut,
+        Ok(Outcome::AuthError { current, .. }) => {
+            refused(row, current, at);
+        }
+        // a login gone by now is shut by the next pass, if it still is
         Ok(Outcome::Nothing) | Err(_) => {}
     }
 }
@@ -191,7 +212,7 @@ pub fn row_of(profile: u8, r: &Reading) -> Option<AccountUsage> {
     if let Some(f) = fable {
         windows.push(WindowReading { name: FABLE_WINDOW.into(), used: f.window.util.clamp(0.0, 10.0), resets_at: f.window.reset.or(week.reset) });
     }
-    Some(AccountUsage { profile, label: format!("P{profile}"), open: !refused, read_at: week.seen, windows })
+    Some(AccountUsage { profile, label: format!("P{profile}"), open: !refused, read_at: week.seen, windows, refused_at: None })
 }
 
 #[cfg(test)]

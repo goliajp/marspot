@@ -60,9 +60,11 @@ impl Sandbox {
             std::fs::create_dir_all(dir.join(d)).unwrap();
         }
         // curl answers a token `t` with `usage/t.json` when there is one,
-        // writing each call down; the keychain has nothing
+        // refuses it when there is a `usage/t.refused`, writing each call
+        // down; the keychain has nothing
         let curl = format!(
             "#!/bin/sh\nc=$(cat)\nt=${{c#*Bearer }}\nt=${{t%%\\\"*}}\necho \"$t\" >> '{d}/curl.log'\n\
+             [ -f '{d}/usage/'\"$t\".refused ] && {{ printf 'HTTP/2 401 \r\n\r\n{{}}\n401'; exit 0; }}\n\
              [ -f '{d}/usage/'\"$t\".json ] || exit 7\nprintf 'HTTP/2 200 \\r\\n\\r\\n'; cat '{d}/usage/'\"$t\".json; printf '\\n200'\n",
             d = dir.display()
         );
