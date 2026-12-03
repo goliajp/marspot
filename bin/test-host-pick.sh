@@ -15,6 +15,7 @@ echo "\$*" >> "$S/calls"
 case "\$(cat "$S/mode")" in
   fail) exit 1 ;;
   hang) sleep 30 ;;
+  full) [[ "\$*" == *--wait* ]] && exit 75 ;;
 esac
 cat "$S/answer"
 STUB
@@ -53,6 +54,21 @@ answer 'a b' null;            check "malformed device" mini2 gui
 echo 'not json' > "$S/answer"; check "not json" mini3 bench
 echo fail > "$S/mode";        check "devops fails" mini2 gui
 echo hang > "$S/mode";        check "devops hangs" mini2 test
+# a waiting pick: one call, in the control plane's line
+echo ok > "$S/mode"; : > "$S/calls"
+answer mini null;             check "waiting pick" mini test ci-marspot 30
+[[ $(wc -l < "$S/calls") -eq 1 ]] && grep -q -- '--repo ci-marspot --wait --max-wait 30 --json' "$S/calls" \
+  || { echo "FAIL  waiting pick args: $(cat "$S/calls")"; fails=$((fails + 1)); }
+# no runner had room in time: the pick made without waiting
+echo full > "$S/mode"; : > "$S/calls"
+answer mini2 null;            check "waiting pick gave up" mini2 test ci-marspot 30
+[[ $(wc -l < "$S/calls") -eq 2 ]] && grep -qv -- '--wait' <<<"$(tail -1 "$S/calls")" \
+  || { echo "FAIL  after giving up: $(cat "$S/calls")"; fails=$((fails + 1)); }
+grep -q 'had room within 30s' "$S/err" || { echo "FAIL  giving up is not said: $(cat "$S/err")"; fails=$((fails + 1)); }
+echo fail > "$S/mode";        check "waiting pick fails" mini2 test ci-marspot 30
+echo ok > "$S/mode"
+answer mini null;             MARSPOT_TEST_HOST=elsewhere check "override with a wait" elsewhere test ci-marspot 30
+check "max-wait not a number" "" test ci-marspot soon
 : > "$S/calls"
 MARSPOT_BENCH_HOST=elsewhere check "override" elsewhere bench
 [[ ! -s $S/calls ]] || { echo "FAIL  override still called devops"; fails=$((fails + 1)); }

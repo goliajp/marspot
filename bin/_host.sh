@@ -13,13 +13,19 @@
 # Call it once per run and keep the answer: the sync, the run and the
 # fetch-back have to reach the same machine, and a second pick may not.
 #
-# The pick never waits in the control plane's line (no --wait; that wait
-# is what `remote-sync auto --pick` does, for up to 30 minutes, and no
-# script of ours uses it) and is cut at 10 s.  It runs before the sync,
-# outside every job's own limit: a job's limit (bin/_bounded.sh on the
-# runner) and its --max-wait for the lock start only once the job is on
-# the runner, so no time spent choosing the runner is taken from them.
-# The queueing happens at the runner's bench lock instead.
+# marspot_host <kind> <copy-name> <max-wait> first waits in the control
+# plane's line (`devops runner pick --wait`, as `remote-sync auto --pick`
+# does) until a runner can start the job at once, for up to <max-wait>
+# seconds, and then takes the pick made without waiting.  The bench lock
+# only queues a job behind other jobs: a runner loaded to twice its cores
+# holds no lock, takes the job at once, and its timed tests fail there.
+# bin/ci-remote.sh waits so.
+#
+# Without <max-wait> the pick never waits and is cut at 10 s.  Either way
+# it runs before the sync, outside every job's own limit: a job's limit
+# (bin/_bounded.sh on the runner) and its --max-wait for the lock start
+# only once the job is on the runner, so no time spent choosing the
+# runner is taken from them.
 _MARSPOT_HOST_FALLBACK_test=mini2
 _MARSPOT_HOST_FALLBACK_gui=mini2
 _MARSPOT_HOST_FALLBACK_bench=mini3
@@ -60,9 +66,25 @@ print(dev, "ok" if why is None else str(why).replace(" ", "_"))
 '
 }
 
+# _marspot_pick <kind> <repo> [max-wait]: devops's answer as JSON; exit 75
+# when it waited <max-wait> seconds and no runner had room
+_marspot_pick() {
+  local wait=() bound=10
+  if [[ -n ${3:-} ]]; then
+    wait=(--wait --max-wait "$3")
+    bound=$(($3 + 30))
+  fi
+  "$ROOT/bin/_bounded.sh" "$bound" devops runner pick --kind "$1" \
+    --platform macos-arm64 ${2:+--repo "$2"} ${wait[@]+"${wait[@]}"} --json </dev/null
+}
+
 marspot_host() {
-  local kind=${1:-} repo=${2:-} var fb out dev verdict why=""
+  local kind=${1:-} repo=${2:-} max_wait=${3:-} var fb out="" dev verdict rc why=""
   marspot_host_named "$kind" >/dev/null || return 2
+  if [[ -n $max_wait && ! $max_wait =~ ^[0-9]+$ ]]; then
+    echo "marspot_host: max-wait is a number of seconds, not '$max_wait'" >&2
+    return 2
+  fi
   var="MARSPOT_$(tr '[:lower:]' '[:upper:]' <<<"$kind")_HOST"
   if [[ -n ${!var:-} ]]; then
     echo "${!var}"
@@ -70,10 +92,19 @@ marspot_host() {
   fi
   fb="_MARSPOT_HOST_FALLBACK_$kind"
   fb=${!fb}
+  if [[ -n $max_wait ]] && command -v devops >/dev/null 2>&1; then
+    echo "==> waiting up to ${max_wait}s for a $kind runner with room (devops runner pick --wait)" >&2
+    out=$(_marspot_pick "$kind" "$repo" "$max_wait") && rc=0 || rc=$?
+    case $rc in
+      0) ;;
+      75) echo "==> no $kind runner had room within ${max_wait}s; taking the pick made without waiting" >&2 ;;
+      *) echo "==> the waiting pick failed (exit $rc); taking the pick made without waiting" >&2 ;;
+    esac
+    ((rc == 0)) || out=""
+  fi
   if ! command -v devops >/dev/null 2>&1; then
     why="devops is not on PATH"
-  elif ! out=$("$ROOT/bin/_bounded.sh" 10 devops runner pick --kind "$kind" \
-      --platform macos-arm64 ${repo:+--repo "$repo"} --json </dev/null 2>/dev/null); then
+  elif [[ -z $out ]] && ! out=$(_marspot_pick "$kind" "$repo" 2>/dev/null); then
     why="devops runner pick failed or did not answer within 10 s"
   elif ! read -r dev verdict < <(_marspot_pick_parse <<<"$out" 2>/dev/null) || [[ -z $dev ]]; then
     why="devops runner pick gave an answer that is not a host"

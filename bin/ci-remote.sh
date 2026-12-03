@@ -111,12 +111,13 @@ source "$ROOT/bin/_lib.sh"
 # checkouts do not wait for each other; the copy is a full build tree on
 # both runners and is forgotten with `remote-sync <host> --name <it> --forget`
 NAME="${CI_REMOTE_NAME:-ci-marspot}"
-# picked before TIMEOUT starts, which counts only each job on its runner
-# (bin/_host.sh)
-MAC="${MAC:-$(marspot_host test "$NAME")}"
-LINUX="${LINUX:-lx64}"
 TIMEOUT="${CI_JOB_TIMEOUT:-3600}"
 MAX_WAIT="${CI_MAX_WAIT:-3600}"
+# picked before TIMEOUT starts, which counts only each job on its runner,
+# after waiting up to MAX_WAIT for a runner with room: the suite's timed
+# tests fail on one loaded to twice its cores (bin/_host.sh)
+MAC="${MAC:-$(marspot_host test "$NAME" "$MAX_WAIT")}"
+LINUX="${LINUX:-lx64}"
 LOGS="$(mktemp -d)"
 RUN_ID="$(date +%H%M%S)$$"
 PIDF="/tmp/marspot-ci-$RUN_ID.pgid"
