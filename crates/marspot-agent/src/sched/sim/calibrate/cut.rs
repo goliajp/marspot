@@ -132,6 +132,8 @@ pub fn cut(text: &str, from: Option<i64>, to: Option<i64>) -> Result<Cut, String
     let rs: Vec<Reading> = rs.into_iter().filter(|r| r.row >= t0 && r.row <= t1).collect();
     let (_, breaks) = segments(&rs);
     let mut script = script;
+    // the account after a reset is the reading after it (`sets`), not a fresh grant
+    script.resets.clear();
     renewed_at(&mut script, &breaks, origin);
     let moves = moves(&lines, t0, t1, origin);
     let external = external(&all, &agent, &moves, origin);

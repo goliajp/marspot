@@ -14,13 +14,17 @@
 //! rests as they say, not between its cells.  A `helper` row that
 //! starts one marks its pane a helper, on Fable when its model is.  `switch_cost` rows are the rewrite
 //! samples.  Where a pane sits afterwards is the policy's, so `move`
-//! rows are not read.  Use on a credited account is recorded in tokens, with no price,
+//! rows are not read.  A reset is where the account's readings show one
+//! (a share used falling with no renewal to explain it,
+//! `calibrate::readings`), on that account and of that kind, at the
+//! first reading after it.  Use on a credited account is recorded in tokens, with no price,
 //! so panes on credited accounts are left out.
 
 use std::collections::BTreeMap;
 
 use super::acct::KAPPA;
-use super::script::{Quota, WindowInit, PaneScript, Script, Turn};
+use super::calibrate::readings::{Break, readings, segments};
+use super::script::{Quota, Reset, ResetKind, WindowInit, PaneScript, Script, Turn};
 use crate::sched::switch_cost::Sample;
 
 const CELL_S: i64 = 300;
@@ -116,9 +120,29 @@ pub fn read(text: &str) -> Result<Script, String> {
         let pend = p.end.map_or(end, |e| (e - start).max(turns.last().map_or(0, |t| t.until)));
         out.push(PaneScript { sid, quota: Quota::Window, on, fable_main, born: (born - start).min(turns.first().map_or(i64::MAX, |t| t.at)), end: pend.min(end), ctx: p.ctx.unwrap_or(200_000), ctx_per_week: 1e7, turns });
     }
-    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets: Vec::new(), samples, hours, origin: start, desks, states, helpers };
+    let resets = resets(&rows, agent, start, &windowed);
+    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets, samples, hours, origin: start, desks, states, helpers };
     s.check()?;
     Ok(s)
+}
+
+/// The resets the windowed agent's readings show on the accounts the
+/// run has, by time from `start`.
+fn resets(rows: &[(i64, &str, &str)], agent: &str, start: i64, windowed: &[WindowInit]) -> Vec<Reset> {
+    let (rs, _) = readings(rows, agent);
+    let (_, breaks) = segments(&rs);
+    breaks
+        .into_iter()
+        .filter(|b| b.0 > start && windowed.iter().any(|a| a.id == b.1))
+        .filter_map(|(at, acct, kind, _)| {
+            let kind = match kind {
+                Break::ResetFull => ResetKind::Full,
+                Break::ResetWindow => ResetKind::Window,
+                Break::Renewal => return None,
+            };
+            Some(Reset { acct, kind, at: at - start })
+        })
+        .collect()
 }
 
 /// What the rows say, by account and by pane.

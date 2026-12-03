@@ -4,6 +4,7 @@
 //! restart alive on.
 
 use super::acct::{KAPPA, Windowed};
+use super::script::{Reset, ResetKind};
 use super::*;
 
 const TRACE: &str = "\
@@ -58,4 +59,23 @@ fn sched_sim_a_pane_bound_again_after_a_restart_lives_on() {
     assert_eq!(nine.end, s.end, "alive to the end of the record");
     let seven = s.panes.iter().find(|p| p.sid == 7).expect("pane 7");
     assert_eq!(seven.end, 9000 - s.origin, "an end row no binding follows ends the pane");
+}
+
+/// Account 1's readings fall to nothing with its renewal unchanged (a
+/// full reset), account 2's Fable share falls alone (a window reset); a
+/// reading naming a later renewal is a renewal, not a reset.
+#[test]
+fn sched_sim_a_replay_resets_an_account_where_its_readings_show_a_reset() {
+    let more = "\
+3610\tread\tagent=windowed sid=0 acct=P2 week=0.4 fable=0.9 week_renews=90000 fable_renews=90000 open=1 measured_at=3600
+5000\tread\tagent=windowed sid=0 acct=P1 week=0.95 fable=0.6 week_renews=90000 fable_renews=90000 open=1 measured_at=5000
+6000\tread\tagent=windowed sid=0 acct=P2 week=0.45 fable=0.1 week_renews=90000 fable_renews=90000 open=1 measured_at=6000
+8000\tread\tagent=windowed sid=0 acct=P1 week=0.0 fable=0.0 week_renews=90000 fable_renews=90000 open=1 measured_at=7990
+8500\tread\tagent=windowed sid=0 acct=P2 week=0.0 fable=0.0 week_renews=700000 fable_renews=700000 open=1 measured_at=8500
+";
+    let s = trace::read(&format!("{TRACE}{more}")).expect("a script");
+    let origin = s.origin;
+    assert_eq!(s.resets, vec![Reset { acct: 2, kind: ResetKind::Window, at: 6000 - origin }, Reset { acct: 1, kind: ResetKind::Full, at: 7990 - origin }]);
+    // without the rows the record ran with no reset at all
+    assert!(trace::read(TRACE).expect("a script").resets.is_empty());
 }
