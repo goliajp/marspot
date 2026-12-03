@@ -116,7 +116,9 @@ export KIMI_CODE_NO_AUTO_UPDATE=1 KIMI_DISABLE_TELEMETRY=1 KIMI_CODE_TRUST_WORKS
 KIMI="$HOME/.kimi-code/bin/kimi"
 
 # ── quota: four accounts the stand-in answers for ─────────────────
-# Each home holds a login that never runs out, with a made-up token;
+# Each home holds a login that never runs out, with a made-up token,
+# and a refresh token as kimi has one while signed in (a JWT good to
+# 2100): an empty one is a login that was signed out;
 # the stand-in serves that token's usage from a file this test writes.
 # The week of account 2 renews first, so it is the first choice of
 # every move until it has refused a pane.
@@ -138,10 +140,11 @@ os.replace(path + ".tmp", path)
 PY
 }
 mkdir -p "$SB/accounts"
+REFRESH=eyJhbGciOiJub25lIn0.eyJleHAiOjQxMDI0NDQ4MDB9.e2e
 for n in 0 2 3 4; do
   home="$HOME/.kimi-code-profile-$n"; (( n == 0 )) && home="$HOME/.kimi-code"
   mkdir -p "$home/credentials"
-  printf '{"access_token":"e2e-token-%s","refresh_token":"","expires_at":4102444800,"scope":"","token_type":"Bearer","expires_in":900}\n' "$n" \
+  printf '{"access_token":"e2e-token-%s","refresh_token":"%s","expires_at":4102444800,"scope":"","token_type":"Bearer","expires_in":900}\n' "$n" "$REFRESH" \
     > "$home/credentials/kimi-code.json"
   printf '{"user_id":"u_e2e_%s","nickname":"e2e-account-%s"}\n' "$n" "$n" > "$SB/accounts/e2e-token-$n.me.json"
 done
