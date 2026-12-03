@@ -222,3 +222,33 @@ fn a_kimi_home_logged_in_to_another_account_keeps_nothing_of_the_last_one() {
     assert_eq!((out[0].seven_day.clone(), out[0].email.as_str(), out[0].account_id.as_deref(), out[0].last_read), (None, "", None, 0), "another login");
     assert_eq!(out[0].name, "Kimi 10");
 }
+
+/// The login each home held survives a restart, as a hash of its
+/// subject and nothing of the token: a login changed while marspot was
+/// not running is seen on the first pass after, one unchanged keeps its
+/// row.
+#[test]
+fn a_kimi_login_changed_while_marspot_was_not_running_is_seen_after_a_restart() {
+    let dir = marspot_term::test_env::TempDir::new("usage-kimi-relogin-restart");
+    let home = std::fs::canonicalize(dir.path()).unwrap();
+    let profile = home.join(".kimi-code-profile-10");
+    std::fs::create_dir_all(profile.join("credentials")).unwrap();
+    let log_in = |sub: &str| {
+        let body = format!(r#"{{"access_token":"tok-secret","refresh_token":"h.{sub}.s","expires_at":{}}}"#, NOW + 600);
+        std::fs::write(profile.join("credentials/kimi-code.json"), body).unwrap();
+    };
+    let (a, b) = ("eyJzdWIiOiJhIn0", "eyJzdWIiOiJiIn0");
+    let read = Account { name: "Kimi 10".into(), seven_day: Some(Window::new(0.9, Some(NOW + 3_600), NOW - 60)), last_read: NOW - 60, ..Account::default() };
+    let waits = home.join("kimi-waits.json");
+    log_in(a);
+    let out = Kimi::default().pass(&home, &waits, vec![read.clone()], NOW, true);
+    let kept = std::fs::read_to_string(home.join("kimi-logins.tsv")).unwrap();
+    assert!(kept.starts_with("Kimi 10\t") && !kept.contains("tok-secret") && !kept.contains(a), "{kept}");
+    // a restart on the same login keeps the row
+    let out = Kimi::default().pass(&home, &waits, out, NOW, true);
+    assert_eq!(out[0].seven_day, read.seven_day);
+    // logged in to another account while not running: the first pass drops the row
+    log_in(b);
+    let out = Kimi::default().pass(&home, &waits, out, NOW, true);
+    assert_eq!((out[0].seven_day.clone(), out[0].last_read), (None, 0));
+}

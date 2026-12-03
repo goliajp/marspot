@@ -201,7 +201,7 @@ pub(super) struct Kimi {
     /// Per account, when its name was last read.
     labelled: HashMap<String, i64>,
     /// Per account, the subject of the login read last.
-    subjects: HashMap<String, String>,
+    subjects: login::Subjects,
 }
 
 impl Kimi {
@@ -217,7 +217,7 @@ impl Kimi {
         for h in homes(home) {
             let config = managed(&h.path);
             let file = credentials(&h.path, config.oauth_key.as_deref());
-            if login::relogged(&mut self.subjects, &mut held, &h.name, &file) {
+            if self.subjects.relogged(waits_file, &mut held, &h.name, &file) {
                 self.labelled.remove(&h.name);
             }
             let mut account = match held.iter().position(|a| a.name == h.name) {
@@ -245,7 +245,7 @@ impl Kimi {
         self.states.retain(|name, _| known(name));
         self.refused.retain(|name, _| known(name));
         self.labelled.retain(|name, _| known(name));
-        self.subjects.retain(|name, _| known(name));
+        self.subjects.keep(waits_file, known);
         if waits.to_json() != before {
             let _ = super::feed::write_atomic(waits_file, &waits.to_json());
         }
