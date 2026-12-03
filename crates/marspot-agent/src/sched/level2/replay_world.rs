@@ -258,7 +258,6 @@ impl W<'_> {
                 }
             }
             Ev::Out(..) => {}
-            // a pane still on an account that went is refused at its next use and moves on
             Ev::Join(id, r, f, renew, renew_f) => {
                 if !self.accs.iter().any(|a| a.q.id == id) {
                     let mut a = Acc::new(id, r, f, renew, renew_f);
@@ -266,6 +265,7 @@ impl W<'_> {
                     self.accs.push(a);
                 }
             }
+            // a pane still on an account that went is refused at its next use and moves on
             Ev::Leave(id) => self.accs.retain(|a| a.q.id != id),
         }
     }
