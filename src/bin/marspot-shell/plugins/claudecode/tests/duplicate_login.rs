@@ -1,5 +1,7 @@
 //! One login at two numbers is one account with one allowance: the
-//! panes on both count on it, and neither is moved for the duplication.
+//! panes on both count on it, and neither is moved for the duplication;
+//! a pane on the second number leaves the account when it runs short,
+//! told of the number it is really on.
 
 use marspot_term::id_hash::IdMap;
 use super::*;
@@ -78,4 +80,93 @@ fn rebalance_one_login_at_two_numbers_is_one_account_and_moves_no_pane() {
     plugin.sweep_unusable_profiles(&host, &result);
     plugin.sweep_unusable_profiles(&host, &result);
     assert!(host.submitted.lock().unwrap().is_empty(), "{:?}", host.logged.lock().unwrap());
+}
+
+/// P3 and P7 logged in to one account with 3% of its week left, P5 to
+/// one nearly unused, as of now.
+fn short_feed(home: &Path) {
+    let now = crate::plugins::claudecode::rooms::unix_now();
+    let (at, renews) = (crate::plugins::usage::iso_utc(now), now + 100 * 3600);
+    let row = |mail: &str, week: f64| {
+        format!(
+            r#"{{"name":"{mail}","email":"{mail}","status":"allowed","utilization_5h":null,"utilization_7d":{week},
+                "reset_5h":null,"reset_7d":{renews},"tier":"default_claude_max_20x","collected_at":"{at}",
+                "model_limits":[{{"label":"Fable","utilization":0.0,"reset":{renews}}}]}}"#
+        )
+    };
+    let text = format!(r#"{{"generated_at":"{at}","accounts":[{},{}]}}"#, row("dup3@example", 0.97), row("dup5@example", 0.10));
+    fs::write(usage_feed(home), text).unwrap();
+}
+
+/// Pane 80 resting on P7, the second number of the short account, and
+/// the scan as the worker hands it over with the plan's own moves left
+/// out.
+fn on_second_number() -> (TestHome, FakeHost, ClaudecodePlugin, ScanResult) {
+    let home = quota_home("dupleave");
+    for (n, mail) in [(3, "dup3@example"), (7, "dup3@example"), (5, "dup5@example")] {
+        log_in(&home, n, mail);
+    }
+    short_feed(&home);
+    let host = FakeHost::new(home.join("state"));
+    let mut meta = pane_on_p1(&home, "u-80");
+    meta.profile_num = 7;
+    meta.config_dir = Some(home.join(".claude-profile-7").to_string_lossy().into_owned());
+    let mut plugin = stranded_plugin(meta, 80);
+    plugin.host_load = || None;
+    let resting = crate::plugins::PaneStatusView { status: marspot_agent::state::PaneStatus::AwaitingUser, held: Duration::from_secs(600), quiescent: true };
+    host.status.lock().unwrap().insert(80, resting);
+    let mut result = scan_of(80, CcActivity::AwaitingUser);
+    for (s, m) in &plugin.last_meta {
+        result.new_meta.insert(*s, m.clone());
+    }
+    (result.usage, result.choices) = quota_inputs(&result.new_meta);
+    let mut alloc = Allocation::new(events_dir(&marspot::paths::state_root()));
+    let now = crate::plugins::claudecode::rooms::unix_now();
+    alloc.observe(&snapshot(&result, &HashMap::new(), &IdMap::default(), now));
+    let mut view = alloc.view.take().expect("a plan");
+    assert_eq!(view.panes.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(), [(80, 3)], "the planner names the account by P3");
+    view.rest.clear();
+    view.spread.clear();
+    result.alloc = Some(view);
+    (home, host, plugin, result)
+}
+
+fn lines(host: &FakeHost, tag: &str) -> Vec<String> {
+    host.logged.lock().unwrap().iter().filter(|(e, _)| e == tag).map(|(_, l)| l.clone()).collect()
+}
+
+#[test]
+fn rebalance_a_pane_on_the_second_number_leaves_the_short_account_by_the_plan_s_order() {
+    let (_home, host, mut plugin, mut result) = on_second_number();
+    result.plan_orders = vec![crate::plugins::claudecode::allocation_exec::Order { sid: 80, from: 3, to: 5, noticed_at: None }];
+    marspot::settings::set_for_test(marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() });
+    plugin.sweep_unusable_profiles(&host, &result);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(host.sent.lock().unwrap()[0].1.contains(".claude-profile-5"));
+    assert_eq!(lines(&host, "sched.switch.done"), ["sid=80 P7 → P5 timed"]);
+}
+
+#[test]
+fn rebalance_a_pane_on_the_second_number_is_told_its_own_number_and_leaves_by_the_value_spread() {
+    use crate::plugins::claudecode::allocation_exec::say::SAID;
+    let (_home, host, mut plugin, mut result) = on_second_number();
+    let mut s = marspot::settings::Settings { cc_rebalance: marspot::settings::Rebalance::Live, ..Default::default() };
+    s.sched.value_moves = marspot::settings::AgentAllocation::Live;
+    marspot::settings::set_for_test(s);
+    let need = marspot_agent::sched::drive::spread::Need::Fable;
+    let j = marspot_agent::sched::level2::objective::J::default();
+    let v = marspot_agent::sched::level2::value::Valued { sid: 80, from: 3, to: 5, need, before: j, after: j, switch: 0.001, value: 0.003 };
+    result.alloc.as_mut().unwrap().spread = vec![v];
+    SAID.with(|s| s.borrow_mut().clear());
+    plugin.sweep_unusable_profiles(&host, &result);
+    let told = lines(&host, "quota.spread_told");
+    assert!(told.len() == 1 && told[0].starts_with("sid=80 P7 → P5 "), "{told:?} {:?}", host.logged.lock().unwrap());
+    let said = SAID.with(|s| s.borrow().clone());
+    assert!(said.len() == 1 && (said[0].0, said[0].1) == (80, 7) && said[0].2.contains("从账号 P7 切换到 P5"), "{said:?}");
+    // the notice's minute passes
+    plugin.leave.spread_told.as_mut().expect("a move is noticed").2 = Instant::now().checked_sub(Duration::from_secs(61)).unwrap();
+    plugin.sweep_unusable_profiles(&host, &result);
+    assert_eq!(host.submitted.lock().unwrap().len(), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(host.sent.lock().unwrap()[0].1.contains(".claude-profile-5"));
+    assert!(lines(&host, "quota.spreading").iter().any(|l| l.starts_with("sid=80 P7 → P5 ")));
 }

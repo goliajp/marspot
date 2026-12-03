@@ -118,6 +118,7 @@ fn an_account_that_refused_a_pane_is_no_destination() {
     let pane = super::super::allocation_inputs::PaneIn {
         sid: 1,
         profile: 2,
+        number: 2,
         class: crate::plugins::allocation::Class::Plain,
         marked_at: None,
         refused_at: None,

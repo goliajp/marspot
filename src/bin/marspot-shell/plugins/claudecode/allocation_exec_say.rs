@@ -13,7 +13,15 @@ use super::super::heads_up;
 
 const TAG: &str = "sched.exec.told";
 
+#[cfg(test)]
+thread_local! {
+    /// What this thread told sessions: (sid, number, body).
+    pub(in crate::plugins::claudecode) static SAID: std::cell::RefCell<Vec<(u64, u8, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn send(sid: u64, claude_pid: i32, profile: u8, body: String, delivered: Arc<AtomicBool>) {
+    #[cfg(test)]
+    SAID.with(|s| s.borrow_mut().push((sid, profile, body.clone())));
     heads_up::send_to(sid, profile, body, delivered, TAG, move || heads_up::inbox_of(claude_pid));
 }
 

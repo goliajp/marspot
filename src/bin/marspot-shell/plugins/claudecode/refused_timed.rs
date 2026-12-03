@@ -88,11 +88,12 @@ pub(super) fn go(host: &dyn PluginHost, tally: &mut Stranding, sid: u64, from: u
 /// again every other pass, before the deadline or inside the typing
 /// grace after it.  A taken-over notice whose target is gone gives way
 /// to the choice made now: a new target is told once, a hold tells the
-/// session to carry on.
-pub(super) fn steer(host: &dyn PluginHost, tally: &mut Stranding, sid: u64, from: u8, refused_at: Option<i64>, decision: Move, gone: impl Fn(u8) -> bool) -> Move {
+/// session to carry on.  `from`: the number the pane is on; `account`:
+/// the same account as the planner names it.
+pub(super) fn steer(host: &dyn PluginHost, tally: &mut Stranding, sid: u64, (from, account): (u8, u8), refused_at: Option<i64>, decision: Move, gone: impl Fn(u8) -> bool) -> Move {
     let now = rooms::unix_now();
     if tally.told.is_none()
-        && let Some(t) = take_over(sid, from, |at| late_s(at, refused_at, now))
+        && let Some(t) = take_over(sid, account, |at| late_s(at, refused_at, now))
     {
         tally.told = Some((t.to, t.at));
         tally.delivered = t.delivered;

@@ -126,7 +126,7 @@ impl Exec {
             log.push(("sched.switch.cancelled", format!("sid={} to=P{was} why=retargeted told=1", w.sid)));
         }
         let n = Noticed::new(w.from, w.to, now, true);
-        say::notice(w.sid, claude_pid, w.from, w.to, Arc::clone(&n.delivered));
+        say::notice(w.sid, claude_pid, p.number, w.to, Arc::clone(&n.delivered));
         handed::tell(handed::Told { sid: w.sid, from: w.from, to: w.to, at: now, delivered: Arc::clone(&n.delivered) });
         self.noticed.insert(w.sid, n);
         if self.notices.len() >= CAP {
@@ -146,7 +146,7 @@ impl Exec {
         // a notice the inbox never took is called off in silence
         let told = self.noticed.remove(&p.sid).is_some_and(|n| n.heard());
         if told {
-            say::carry_on(p.sid, claude_pid, p.profile);
+            say::carry_on(p.sid, claude_pid, p.number);
         }
         self.answered(p.sid);
         self.cancelled.push(p.sid);
@@ -212,7 +212,7 @@ impl Exec {
         let (from, to) = ft;
         let pane = snap.panes.iter().find(|p| p.sid == sid);
         // a session that never received the notice is not told anything
-        let told = heard && holds.get(&sid).map(|h| say::carry_on(sid, h.claude_pid, pane.map_or(from, |p| p.profile))).is_some();
+        let told = heard && holds.get(&sid).map(|h| say::carry_on(sid, h.claude_pid, pane.map_or(from, |p| p.number))).is_some();
         let class = pane.map_or(crate::plugins::allocation::Class::Plain, |p| p.class);
         a.event(snap.now, sid, "switch", Some(pane.map_or(from, |p| p.profile)), class, format!("to=P{to} cancelled why={why} told={}", u8::from(told)), log);
         log.push(("sched.switch.cancelled", format!("sid={sid} to=P{to} why={why} told={}", u8::from(told))));

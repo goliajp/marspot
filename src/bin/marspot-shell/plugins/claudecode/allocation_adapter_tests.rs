@@ -26,7 +26,7 @@ fn account(profile: u8) -> AccountIn {
 }
 
 fn pane(sid: u64, profile: u8, resting: bool) -> PaneIn {
-    PaneIn { sid, profile, class: Class::Plain, marked_at: None, refused_at: None, resting, helper: false, out: false, transcript: None, session: None, cwd: None }
+    PaneIn { sid, profile, number: profile, class: Class::Plain, marked_at: None, refused_at: None, resting, helper: false, out: false, transcript: None, session: None, cwd: None }
 }
 
 fn snap(now: i64, panes: Vec<PaneIn>, live: Vec<u64>) -> Snapshot {

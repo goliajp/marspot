@@ -15,7 +15,7 @@ fn account(profile: u8, week_used: f64) -> AccountIn {
 }
 
 fn pane(sid: u64, profile: u8) -> PaneIn {
-    PaneIn { sid, profile, class: Class::Plain, marked_at: None, refused_at: None, resting: true, helper: false, out: false, transcript: None, session: None, cwd: None }
+    PaneIn { sid, profile, number: profile, class: Class::Plain, marked_at: None, refused_at: None, resting: true, helper: false, out: false, transcript: None, session: None, cwd: None }
 }
 
 fn root(name: &str) -> PathBuf {

@@ -24,7 +24,7 @@ fn account(profile: u8, week: f64, measured_at: i64) -> AccountIn {
 }
 
 fn pane(sid: u64, resting: bool, transcript: &Path) -> PaneIn {
-    PaneIn { sid, profile: 3, class: Class::Plain, marked_at: None, refused_at: None, resting, helper: false, out: false, transcript: Some(transcript.to_path_buf()), session: None, cwd: None }
+    PaneIn { sid, profile: 3, number: 3, class: Class::Plain, marked_at: None, refused_at: None, resting, helper: false, out: false, transcript: Some(transcript.to_path_buf()), session: None, cwd: None }
 }
 
 fn snap(now: i64, panes: Vec<PaneIn>, accounts: Vec<AccountIn>) -> Snapshot {

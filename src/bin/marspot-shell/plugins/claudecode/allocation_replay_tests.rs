@@ -40,7 +40,7 @@ fn account(profile: u8, week_used: f64, fable_used: f64, renews_h: i64) -> Accou
 }
 
 fn pane(sid: u64, profile: u8, class: Class, resting: bool, out: bool) -> PaneIn {
-    PaneIn { sid, profile, class, marked_at: None, refused_at: None, resting, helper: false, out, transcript: None, session: None, cwd: None }
+    PaneIn { sid, profile, number: profile, class, marked_at: None, refused_at: None, resting, helper: false, out, transcript: None, session: None, cwd: None }
 }
 
 /// Every account a pane might go to and every pane on them, watched
