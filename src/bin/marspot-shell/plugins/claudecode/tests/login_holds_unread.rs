@@ -62,8 +62,8 @@ fn a_login_to_an_account_never_read_holds_the_pane() {
 fn a_login_as_an_account_the_feed_never_saw_holds_the_pane() {
     let (tag, status) = ("login-other", "auth_error");
     released_once_read(tag, 4_390, status, true);
-    released_after_a_newer_login_failure(tag, 4_391, status, true);
-    released_at_ten_minutes(tag, 4_392, status, true);
+    released_after_a_newer_login_failure(tag, 4_401, status, true);
+    released_at_ten_minutes(tag, 4_402, status, true);
 }
 
 #[test]
@@ -76,6 +76,19 @@ fn a_quota_refusal_after_the_login_ends_its_hold_at_once() {
     assert_eq!(past_it(&mut plugin, &host, sid), (0, 0), "from before the login, and of a model it does not run");
     meets(&mut plugin, sid, met(ended + 60, false, ""));
     assert_eq!(past_it(&mut plugin, &host, sid), (1, 1));
+}
+
+/// A pane that needs Fable is out when the account refuses Fable,
+/// whatever model it runs at the moment.
+#[test]
+fn a_fable_refusal_after_the_login_ends_the_hold_of_a_pane_that_needs_it() {
+    let (tag, sid) = ("login-quota-fable", 4_389);
+    let ended = now() - 130;
+    let (_home, host, mut plugin) = logged_in(tag, sid, ended);
+    plugin.fable_need.note(sid, &super::super::fable_need::Ask { at: ended - 600, agent: None }, ended - 600);
+    assert_eq!(past_it(&mut plugin, &host, sid).0, 0, "nothing refused yet");
+    plugin.refused.note(1, &met(ended + 5, false, "fable"));
+    assert_eq!(past_it(&mut plugin, &host, sid).0, 1);
 }
 
 /// Within the two minutes as well, while the record still shows the login.
