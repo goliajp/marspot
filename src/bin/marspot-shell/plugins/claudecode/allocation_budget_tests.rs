@@ -107,6 +107,22 @@ fn allocation_budget_keeps_gate_rows_on_a_big_day() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// The `session` lines that name a helper's session once it is known
+/// have a share of their own, twice what a kind not named gets: a busy
+/// helper day keeps them.
+#[test]
+fn allocation_budget_session_lines_have_their_own_share() {
+    let d = dir("session");
+    let mut log = EventLog::new(d.clone());
+    // a session line's detail: `session=<uuid> cwd=<path>`
+    let n = 100;
+    let kept = fill(&mut log, "session", n);
+    assert_eq!(share("session"), 32 << 10);
+    assert_eq!(kept, share("session") / line_len("claude", "session", n), "{kept}");
+    assert!(kept > OTHER / line_len("claude", "session", n), "{kept}");
+    fs::remove_dir_all(&d).unwrap();
+}
+
 /// Another process's lines count to `HARD`: past it every kind is
 /// dropped, and the day stays within it.
 #[test]
@@ -139,7 +155,7 @@ fn allocation_budget_hard_cap_drops_facts_too() {
 #[test]
 fn allocation_budget_shares_fit_the_day_and_the_disk_bound_is_stated() {
     let named: u64 = SHARES.iter().map(|s| s.1).sum();
-    assert!(named + OTHER * OTHER_KINDS <= HARD, "{named}");
+    assert_eq!(HARD - (named + OTHER * OTHER_KINDS), 32 << 10, "the shares leave 32 KiB of a day: {named}");
     assert!(SHARES.iter().all(|s| s.1 > OTHER), "a named kind has more than one not named");
     assert_eq!(KEEP_DAYS as u64 * HARD, 60 << 20, "the directory's bound");
 }

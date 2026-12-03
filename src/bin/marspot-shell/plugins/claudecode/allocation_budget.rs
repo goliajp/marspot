@@ -38,8 +38,9 @@ const KIB: u64 = 1 << 10;
 /// KiB: would_move 590, used 371, boundary 214, reading 185, gate 168
 /// (34 of it dropped past the old 1 MiB a day), plan 76, placed 57,
 /// busy and rest 54, bound 24, moved 15; leave_plan at most
-/// `LEAVE_PLAN_DAY` by its own rate.
-pub(super) const SHARES: [(&str, u64); 12] = [
+/// `LEAVE_PLAN_DAY` by its own rate; session, a helper's session named
+/// once it is known, twice `OTHER` so a busy helper day keeps them.
+pub(super) const SHARES: [(&str, u64); 13] = [
     ("would_move", 1024 * KIB),
     ("used", 768 * KIB),
     ("boundary", 448 * KIB),
@@ -52,6 +53,7 @@ pub(super) const SHARES: [(&str, u64); 12] = [
     ("bound", 64 * KIB),
     ("moved", 64 * KIB),
     (marspot_agent::sched::drive::leave_record::KIND, LEAVE_PLAN_DAY),
+    ("session", 32 * KIB),
 ];
 /// The `leave_plan` lines' share: ten accounts' lines at their most
 /// a busy day, about twice over.
