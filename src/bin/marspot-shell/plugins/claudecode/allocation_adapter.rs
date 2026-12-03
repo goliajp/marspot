@@ -43,8 +43,8 @@ pub(super) struct Last {
     pub refused_at: Option<i64>,
     pub marked_at: Option<i64>,
     pub would: Option<u8>,
-    /// The accounts a would-move of this stretch on `profile` went to, a bit per profile < 64.
-    pub would_seen: u64,
+    /// The accounts a would-move of this stretch on `profile` went to.
+    pub would_seen: marspot_agent::quota::Ids,
     /// When its resting would-moves were written in the last week,
     /// oldest first; no more than the weekly limit are needed.
     pub rest_moves: VecDeque<i64>,
@@ -204,7 +204,7 @@ impl Allocation {
             next.profile = Some(p.profile);
             next.bound_at = Some(now);
             next.would = None;
-            next.would_seen = 0;
+            next.would_seen = Default::default();
             self.used.entry(p.sid).or_default().watched(now);
         }
         if last.resting != Some(p.resting) {

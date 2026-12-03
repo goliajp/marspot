@@ -74,7 +74,7 @@ fn helper(restricted: bool) -> Pane {
         long_background: false,
         earliest_h: 0.0,
         left: None,
-        barred: 0,
+        barred: Default::default(),
         switches_left: 0,
         disturb_left: 0,
         attended: false,

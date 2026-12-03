@@ -66,7 +66,7 @@ fn best(input: &Input, sp: &Spread, on: &[u8], i: usize, rule: u8) -> Option<(u8
     let cands: Vec<(usize, u8, f64, f64)> = (0..input.accounts.len())
         .filter_map(|k| {
             let id = input.accounts[k].q.id;
-            let ok = id != p.on && id != rule && p.barred & (1u64 << (id % 64)) == 0 && v5::takes(input, k, p.restricted);
+            let ok = id != p.on && id != rule && !p.barred.has(id) && v5::takes(input, k, p.restricted);
             ok.then(|| at(id)).filter(|x| x.0 && x.1 <= j_rule + TIE).map(|x| (k, id, x.1, x.2))
         })
         .collect();

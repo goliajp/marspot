@@ -81,7 +81,7 @@ impl W<'_> {
                 long_background: false,
                 earliest_h: (lim.dwell_h - since).clamp(0.0, H2),
                 left: p.left.map(|(id, at)| (id, lim.dwell_h - hours(at))),
-                barred: 0,
+                barred: Default::default(),
                 switches_left: lim.switches_left(planned(WEEK), planned(DAY_S)),
                 disturb_left: 4,
                 attended: p.user_at.is_some_and(|t| now - t < 3600),

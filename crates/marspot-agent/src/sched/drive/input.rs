@@ -113,7 +113,7 @@ pub fn build(s: &Scan, rows: &[Row]) -> Built {
             long_background: fp.background_s.is_some_and(|s| s >= LONG_BACKGROUND_S),
             earliest_h: (lim.dwell_h - since).max(0.0).max(pinned).min(H2),
             left: r.left.map(|(id, at)| (id, lim.dwell_h - hours(at))),
-            barred: 0,
+            barred: Default::default(),
             switches_left: lim.switches_left(r.moved[0], r.moved[1]),
             disturb_left: DISTURB_PER_DAY,
             attended: r.attended,

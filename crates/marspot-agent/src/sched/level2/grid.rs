@@ -202,7 +202,7 @@ impl Grid {
         if Some(j) == self.on[p] || !q.open || q.stale || q.r <= EPS || (pane.restricted && q.phi() <= EPS) {
             return false;
         }
-        if q.id < 64 && pane.barred & (1u64 << q.id) != 0 {
+        if pane.barred.has(q.id) {
             return false;
         }
         if pane.left.is_some_and(|(id, h)| id == q.id && h > 0.0) {
@@ -216,7 +216,7 @@ impl Grid {
     pub fn admits_after_renewal(&self, input: &Input, p: usize, k: usize) -> bool {
         let q = &input.accounts[k].q;
         let pane = &input.panes[p];
-        q.open && !q.stale && !(q.id < 64 && pane.barred & (1u64 << q.id) != 0) && !pane.left.is_some_and(|(id, h)| id == q.id && h > q.t)
+        q.open && !q.stale && !pane.barred.has(q.id) && !pane.left.is_some_and(|(id, h)| id == q.id && h > q.t)
     }
 
     /// Every target of pane `p`, ascending by index.

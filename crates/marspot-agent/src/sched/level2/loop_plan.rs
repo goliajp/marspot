@@ -232,7 +232,7 @@ fn with_input(read: &Read, panes: &[P], now: i64, bias: [f64; 2], factor: f64, (
                 long_background: false,
                 earliest_h: (lim.dwell_h - since).max(0.0),
                 left: p.left.map(|(id, at)| (id, lim.dwell_h - (now - at) as f64 / 3600.0)),
-                barred: 0,
+                barred: Default::default(),
                 switches_left: lim.switches_left(p.planned.iter().filter(|t| now - **t < WEEK).count(), p.planned.iter().filter(|t| now - **t < 86_400).count()),
                 disturb_left: 4,
                 attended: p.attended,

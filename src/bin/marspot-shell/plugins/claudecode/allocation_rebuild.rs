@@ -29,7 +29,7 @@ impl Allocation {
                     l.profile = e.profile;
                     l.bound_at = Some(e.at);
                     l.would = None;
-                    l.would_seen = 0;
+                    l.would_seen = Default::default();
                 }
                 "switch_cost" => {
                     if let Some(got) = Sample::parse(e.at, &e.detail) {

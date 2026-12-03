@@ -55,7 +55,7 @@ fn p(sid: u64, on: u8, restricted: bool, a: f64, b: f64, tokens: Option<u64>) ->
         long_background: sid == 441,
         earliest_h: 0.0,
         left: None,
-        barred: 0,
+        barred: Default::default(),
         switches_left: 6,
         disturb_left: 4,
         attended: false,
