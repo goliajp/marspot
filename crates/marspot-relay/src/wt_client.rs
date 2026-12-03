@@ -21,6 +21,29 @@ use grpcx_h3::{Connection as H3, Settings};
 use grpcx_quic::{QuicConnection, StreamId, TransportParams};
 use grpcx_wt::Session;
 
+/// A WebTransport session that answers the relay and makes no call.
+pub struct Silent {
+    h3: H3,
+    session: Session,
+    sock: UdpSocket,
+    epoch: Instant,
+}
+
+impl Silent {
+    pub fn open(addr: &str, tls: &TlsConfig, server_name: &str) -> io::Result<Silent> {
+        let (h3, sock, epoch) = dial("0.0.0.0:0", addr, tls, server_name)?;
+        let (h3, session) = establish(h3, &sock, epoch, server_name)?;
+        Ok(Silent { h3, session, sock, epoch })
+    }
+
+    /// Answer what came; `true` once the relay closed the session.
+    pub fn closed(&mut self) -> io::Result<bool> {
+        pump(&mut self.h3, &self.sock, self.epoch)?;
+        self.session.poll(&mut self.h3).map_err(|_| bad("session"))?;
+        Ok(self.session.is_closed())
+    }
+}
+
 /// What the call gave.
 #[derive(Debug)]
 pub enum Event {
@@ -78,14 +101,9 @@ impl DeviceCall {
     /// [`open`](Self::open) from the local address `local`: a load
     /// test's way to appear as many sources.
     pub fn open_from(local: &str, addr: &str, tls: &TlsConfig, server_name: &str, service: &str, method: &str, md: &Metadata) -> io::Result<DeviceCall> {
-        let sock = UdpSocket::bind(local)?;
-        sock.connect(addr)?;
-        sock.set_read_timeout(Some(Duration::from_millis(5)))?;
-        let quic = QuicConnection::new_client(tls, server_name, TransportParams::default().encode()).map_err(|_| bad("quic client"))?;
-        let settings = Settings { enable_connect_protocol: true, h3_datagram: true, webtransport: true, ..Settings::default() };
-        let h3 = H3::new_client(quic, settings).map_err(|_| bad("h3 client"))?;
-        let epoch = Instant::now();
-        let (h3, session, sid) = establish(h3, &sock, epoch, server_name)?;
+        let (h3, sock, epoch) = dial(local, addr, tls, server_name)?;
+        let (mut h3, mut session) = establish(h3, &sock, epoch, server_name)?;
+        let sid = session.open_bi(&mut h3).map_err(|_| bad("stream open"))?.stream_id();
         let (etx, events) = mpsc::channel();
         let mut d = Driver { h3, session, sid, sock, epoch, raw: Vec::new(), data: Vec::new(), events: etx, closed: false };
         let hdrs = encode_request_headers(service, method, server_name, md);
@@ -152,7 +170,17 @@ fn pump(h3: &mut H3, sock: &UdpSocket, epoch: Instant) -> io::Result<()> {
     Ok(())
 }
 
-fn establish(mut h3: H3, sock: &UdpSocket, epoch: Instant, authority: &str) -> io::Result<(H3, Session, StreamId)> {
+fn dial(local: &str, addr: &str, tls: &TlsConfig, server_name: &str) -> io::Result<(H3, UdpSocket, Instant)> {
+    let sock = UdpSocket::bind(local)?;
+    sock.connect(addr)?;
+    sock.set_read_timeout(Some(Duration::from_millis(5)))?;
+    let quic = QuicConnection::new_client(tls, server_name, TransportParams::default().encode()).map_err(|_| bad("quic client"))?;
+    let settings = Settings { enable_connect_protocol: true, h3_datagram: true, webtransport: true, ..Settings::default() };
+    let h3 = H3::new_client(quic, settings).map_err(|_| bad("h3 client"))?;
+    Ok((h3, sock, Instant::now()))
+}
+
+fn establish(mut h3: H3, sock: &UdpSocket, epoch: Instant, authority: &str) -> io::Result<(H3, Session)> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let late = |what: &str| io::Error::new(io::ErrorKind::TimedOut, what.to_string());
     while !h3.peer_settings().is_some_and(|s| s.webtransport) {
@@ -168,8 +196,7 @@ fn establish(mut h3: H3, sock: &UdpSocket, epoch: Instant, authority: &str) -> i
         }
         pump(&mut h3, sock, epoch)?;
     }
-    let sid = session.open_bi(&mut h3).map_err(|_| bad("stream open"))?.stream_id();
-    Ok((h3, session, sid))
+    Ok((h3, session))
 }
 
 impl Driver {

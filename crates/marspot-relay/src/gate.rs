@@ -24,22 +24,39 @@
 //! grpcx keeps them in a pool of its own (1024 per listener, the
 //! oldest dropped for a new one).
 //!
-//! The front end's connections count toward the global cap and toward
-//! `FRONT_END_CONNECTIONS`, not toward any source: it carries many
-//! clients, whose addresses are known only at their calls.  It must
-//! limit the connections of each of its clients itself.  The relay
-//! closes a TCP connection that starts no call within
-//! `FIRST_CALL_WITHIN` of its accept, which ends silent ones; one that
-//! made a call, let in or not, stays until it is idle for
-//! `STUDIO_IDLE`.
+//! QUIC connections count toward the global cap and toward
+//! `QUIC_CONNECTIONS`.  The front end's connections count toward the
+//! global cap and toward `FRONT_END_CONNECTIONS`, not toward any
+//! source: it carries many clients, whose addresses are known only at
+//! their calls.  It must limit the connections of each of its clients
+//! itself.  Both caps together leave 1024 connections for studios on
+//! the relay's own TLS port.
 //!
-//! Limits of the design: one holder of a /48 has 65536 /64 sources,
-//! each with its own share, and 16 sources fill the 256 global waiting
-//! slots.  The per-source shares slow one address down; they do not
-//! stop a caller with many addresses.
+//! The relay closes a connection that starts no call within
+//! `FIRST_CALL_WITHIN` of its accept, which ends silent ones.  After a
+//! call, let in or not, a TCP connection stays until it is idle for
+//! `STUDIO_IDLE`, a QUIC one while its client answers keepalives.
+//!
+//! Limits of the design, which slows one address down and does not
+//! stop a caller with many:
+//!
+//! - One holder of a /48 has 65536 /64 sources, each with its own share.
+//! - 16 sources fill the 256 global waiting slots.
+//! - 24 sources with 128 connections each, every one kept by a single
+//!   call, fill `QUIC_CONNECTIONS`, and no new device gets in over QUIC.
+//!   Studios and the front end are not affected.
+//! - 64 such sources on the TLS port fill `MAX_CONNECTIONS`, and nobody
+//!   new gets in at all.
+//! - Forged client Initials take nothing here, but they can keep new
+//!   devices out over QUIC: a device is dropped from grpcx's pool when
+//!   1024 newer Initials arrive before its answer, so about 1024 of them
+//!   per round trip (and the time its task waits to run) are enough.
+//!   Connections already let in go on.  The remedy would be a stateless
+//!   Retry (RFC 9000 8.1.2) in grpcx, which keeps nothing for a client
+//!   before its address is validated.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -64,6 +81,10 @@ pub const CONNECTIONS_PER_SOURCE: usize = 128;
 pub const HANDSHAKES_PER_MINUTE: f64 = 60.0;
 /// Connections open at once, all sources and the front end together.
 pub const MAX_CONNECTIONS: usize = 8192;
+/// QUIC connections (devices) open at once: below the 4096 grpcx keeps
+/// per listener, and with the front end's below the global cap, so
+/// devices cannot take what studios need.
+pub const QUIC_CONNECTIONS: usize = MAX_CONNECTIONS / 8 * 3;
 /// Connections from the front end open at once: half the global cap,
 /// so clients through it cannot take what devices over QUIC and
 /// studios on the relay's own TLS port need.
@@ -81,6 +102,9 @@ pub type Source = IpAddr;
 mod parts;
 use parts::{Rate, key};
 pub use parts::{Shares, source};
+#[path = "gate_conns.rs"]
+mod conns;
+pub use conns::{Conn, Via};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
@@ -95,7 +119,8 @@ pub enum Refused {
     /// The source table is full of sources that hold something.
     Full,
     /// The source holds its connections already, the front end holds
-    /// `FRONT_END_CONNECTIONS`, or the relay holds `MAX_CONNECTIONS`.
+    /// `FRONT_END_CONNECTIONS`, the QUIC listener `QUIC_CONNECTIONS`,
+    /// or the relay `MAX_CONNECTIONS`.
     Connections,
     /// The source opened connections faster than its handshake rate.
     Handshakes,
@@ -120,8 +145,9 @@ struct Table {
     sources: HashMap<Source, Entry>,
     /// Connections open, all sources and the front end.
     connections: usize,
-    /// Of them, the front end's.
+    /// Of them, the front end's and those over QUIC.
     front_end: usize,
+    quic: usize,
     /// The most sources tracked at once since start.
     peak: usize,
 }
@@ -155,28 +181,6 @@ impl Drop for Held<'_> {
         if let Some(e) = g.sources.get_mut(&self.src) {
             let n = if self.route { &mut e.routes } else { &mut e.pending };
             *n = n.saturating_sub(1);
-        }
-    }
-}
-
-/// An open connection; counted out when dropped (grpcx drops it when
-/// the connection ends).  `src` is `None` for the local front end.
-pub struct Conn {
-    table: Arc<Mutex<Table>>,
-    src: Option<Source>,
-}
-
-impl Drop for Conn {
-    fn drop(&mut self) {
-        let mut g = lock(&self.table);
-        g.connections = g.connections.saturating_sub(1);
-        match self.src {
-            Some(s) => {
-                if let Some(e) = g.sources.get_mut(&s) {
-                    e.connections = e.connections.saturating_sub(1);
-                }
-            }
-            None => g.front_end = g.front_end.saturating_sub(1),
         }
     }
 }
@@ -218,38 +222,6 @@ impl Gate {
         r
     }
 
-    /// A new connection from `peer`, before its TLS handshake (for
-    /// QUIC, once its address is validated): within the global cap,
-    /// for the front end within `FRONT_END_CONNECTIONS`, and for any
-    /// other peer within its source's connections and handshake rate.
-    pub fn connection(&self, peer: SocketAddr, now: Instant) -> Result<Conn, Refused> {
-        let mut g = lock(&self.table);
-        if g.connections >= MAX_CONNECTIONS {
-            return Err(Refused::Connections);
-        }
-        let ip = peer.ip().to_canonical();
-        let src = (!ip.is_loopback()).then(|| key(ip));
-        if src.is_none() && g.front_end >= FRONT_END_CONNECTIONS {
-            return Err(Refused::Connections);
-        }
-        if let Some(src) = src {
-            let (cap, per_minute) = (self.shares.connections, self.shares.handshakes_per_minute);
-            self.with(&mut g, src, now, |e| {
-                if e.connections >= cap {
-                    return Err(Refused::Connections);
-                }
-                if !e.handshakes.take(per_minute, now) {
-                    return Err(Refused::Handshakes);
-                }
-                e.connections += 1;
-                Ok(())
-            })?;
-        }
-        g.connections += 1;
-        g.front_end += usize::from(src.is_none());
-        Ok(Conn { table: Arc::clone(&self.table), src })
-    }
-
     /// One new call from `src`, within its rate.
     pub fn call(&self, src: Source, now: Instant) -> Result<(), Refused> {
         let per_minute = self.shares.calls_per_minute;
@@ -286,16 +258,6 @@ impl Gate {
     /// The most sources tracked at once since start.
     pub fn sources_peak(&self) -> usize {
         lock(&self.table).peak
-    }
-
-    /// Connections open now.
-    pub fn connections(&self) -> usize {
-        lock(&self.table).connections
-    }
-
-    /// Of them, the front end's.
-    pub fn front_end_connections(&self) -> usize {
-        lock(&self.table).front_end
     }
 
     /// Sources tracked now that hold a route, a waiting device or a

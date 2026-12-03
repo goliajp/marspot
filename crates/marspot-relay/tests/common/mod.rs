@@ -13,7 +13,8 @@ use std::time::Duration;
 use grpcx::{Metadata, Server};
 use grpcx_crypto::TlsConfig;
 use marspot_relay::hub::Hub;
-use marspot_relay::service::Relay;
+use marspot_relay::gate::Via;
+use marspot_relay::service::{Relay, admitting};
 use marspot_relay::wt_client::{DeviceCall, Event};
 use marspot_remote_proto::relay as rp;
 
@@ -80,14 +81,16 @@ pub fn serve(dir: PathBuf, hub: Hub) -> Fixture {
     let hub = Arc::new(hub);
     let mut server = Server::new();
     server.register_streaming(Box::new(Relay(Arc::clone(&hub))));
-    marspot_relay::service::admit_connections(&mut server, &hub);
+    let (tcp, quic) = (admitting(&server, Via::Tcp, &hub), admitting(&server, Via::Quic, &hub));
     let p = free_port();
     let (wt, ws) = (format!("127.0.0.1:{p}"), format!("127.0.0.1:{p}"));
     let stop = Arc::new(AtomicBool::new(false));
-    let (s1, st1, a1) = (server.clone(), Arc::clone(&stop), ws.clone());
-    std::thread::spawn(move || s1.listen_ws_mux_until(&a1, &st1));
+    // bound here: a studio that connects before the thread runs waits
+    // in the backlog, and no other test takes the port in between
+    let (st1, listener) = (Arc::clone(&stop), TcpListener::bind(&ws).unwrap());
+    std::thread::spawn(move || tcp.listen_ws_mux_on_until(listener, &st1));
     let (st2, a2) = (Arc::clone(&stop), wt.clone());
-    std::thread::spawn(move || server.listen_wt_until(&a2, &tls, &st2));
+    std::thread::spawn(move || quic.listen_wt_until(&a2, &tls, &st2));
     std::thread::sleep(Duration::from_millis(200));
     Fixture { wt, ws, client_tls, hub, stop, dir }
 }

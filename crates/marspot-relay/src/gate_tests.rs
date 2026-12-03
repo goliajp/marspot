@@ -1,6 +1,7 @@
 //! The gate's rules, case by case.
 
 use super::*;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 fn peer(addr: &str, fwd: Option<&str>, origin: Option<&str>) -> Peer {
@@ -180,12 +181,12 @@ fn a_source_holds_its_connections_and_gets_them_back() {
     // a handshake rate that does not get in the way
     let g = Gate::new(vec![], Shares { handshakes_per_minute: 1000.0, ..Shares::default() });
     let t = Instant::now();
-    let open: Vec<_> = (0..CONNECTIONS_PER_SOURCE as u16).map(|p| g.connection(sock(&format!("192.0.2.1:{}", 1000 + p)), t).unwrap()).collect();
-    assert_eq!(g.connection(sock("192.0.2.1:9"), t).err(), Some(Refused::Connections));
-    assert!(g.connection(sock("192.0.2.2:9"), t).is_ok(), "another source is not held back");
+    let open: Vec<_> = (0..CONNECTIONS_PER_SOURCE as u16).map(|p| g.connection(Via::Tcp, sock(&format!("192.0.2.1:{}", 1000 + p)), t).unwrap()).collect();
+    assert_eq!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).err(), Some(Refused::Connections));
+    assert!(g.connection(Via::Tcp, sock("192.0.2.2:9"), t).is_ok(), "another source is not held back");
     drop(open);
     assert_eq!(g.connections(), 0);
-    assert!(g.connection(sock("192.0.2.1:9"), t).is_ok(), "room once they closed");
+    assert!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).is_ok(), "room once they closed");
 }
 
 #[test]
@@ -193,10 +194,10 @@ fn a_v6_source_counts_its_connections_by_its_64() {
     let shares = Shares { connections: 2, ..Shares::default() };
     let g = Gate::new(vec![], shares);
     let t = Instant::now();
-    let _a = g.connection(sock("[2001:db8:1:2::1]:9"), t).unwrap();
-    let _b = g.connection(sock("[2001:db8:1:2:ffff::9]:9"), t).unwrap();
-    assert_eq!(g.connection(sock("[2001:db8:1:2::77]:9"), t).err(), Some(Refused::Connections));
-    assert!(g.connection(sock("[2001:db8:1:3::1]:9"), t).is_ok(), "the next /64 is another source");
+    let _a = g.connection(Via::Tcp, sock("[2001:db8:1:2::1]:9"), t).unwrap();
+    let _b = g.connection(Via::Tcp, sock("[2001:db8:1:2:ffff::9]:9"), t).unwrap();
+    assert_eq!(g.connection(Via::Tcp, sock("[2001:db8:1:2::77]:9"), t).err(), Some(Refused::Connections));
+    assert!(g.connection(Via::Tcp, sock("[2001:db8:1:3::1]:9"), t).is_ok(), "the next /64 is another source");
 }
 
 #[test]
@@ -205,12 +206,12 @@ fn a_source_starts_sixty_handshakes_a_minute() {
     let t = Instant::now();
     for _ in 0..HANDSHAKES_PER_MINUTE as usize {
         // each connection closes at once: only the rate holds it back
-        drop(g.connection(sock("192.0.2.1:9"), t).unwrap());
+        drop(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).unwrap());
     }
-    assert_eq!(g.connection(sock("192.0.2.1:9"), t).err(), Some(Refused::Handshakes));
-    assert!(g.connection(sock("192.0.2.2:9"), t).is_ok(), "another source is not held back");
-    assert!(g.connection(sock("192.0.2.1:9"), t + Duration::from_secs(1)).is_ok(), "one more a second later");
-    assert_eq!(g.connection(sock("192.0.2.1:9"), t + Duration::from_secs(1)).err(), Some(Refused::Handshakes));
+    assert_eq!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).err(), Some(Refused::Handshakes));
+    assert!(g.connection(Via::Tcp, sock("192.0.2.2:9"), t).is_ok(), "another source is not held back");
+    assert!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t + Duration::from_secs(1)).is_ok(), "one more a second later");
+    assert_eq!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t + Duration::from_secs(1)).err(), Some(Refused::Handshakes));
 }
 
 #[test]
@@ -220,7 +221,7 @@ fn handshakes_and_calls_are_separate_rates() {
     for _ in 0..CALLS_PER_MINUTE as usize {
         g.call(a, t).unwrap();
     }
-    assert!(g.connection(sock("192.0.2.1:9"), t).is_ok());
+    assert!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).is_ok());
 }
 
 #[test]
@@ -228,16 +229,16 @@ fn the_front_end_counts_toward_no_source_and_has_a_cap_of_its_own() {
     let g = Gate::default();
     let t = Instant::now();
     let local = ["127.0.0.1:9", "[::1]:9", "[::ffff:127.0.0.1]:9"];
-    let mut held: Vec<_> = (0..FRONT_END_CONNECTIONS).map(|i| g.connection(sock(local[i % 3]), t).unwrap()).collect();
+    let mut held: Vec<_> = (0..FRONT_END_CONNECTIONS).map(|i| g.connection(Via::Tcp, sock(local[i % 3]), t).unwrap()).collect();
     assert_eq!(g.sources(), 0, "no source entry for the front end");
     assert_eq!((g.connections(), g.front_end_connections()), (FRONT_END_CONNECTIONS, FRONT_END_CONNECTIONS));
     for a in local {
-        assert_eq!(g.connection(sock(a), t).err(), Some(Refused::Connections));
+        assert_eq!(g.connection(Via::Tcp, sock(a), t).err(), Some(Refused::Connections));
     }
-    let remote = g.connection(sock("192.0.2.1:9"), t).unwrap();
+    let remote = g.connection(Via::Tcp, sock("192.0.2.1:9"), t).unwrap();
     assert_eq!((g.connections(), g.holders()), (FRONT_END_CONNECTIONS + 1, 1), "other sources still get in");
     held.pop();
-    held.push(g.connection(sock("127.0.0.1:9"), t).unwrap());
+    held.push(g.connection(Via::Tcp, sock("127.0.0.1:9"), t).unwrap());
     drop(held);
     assert_eq!((g.connections(), g.front_end_connections()), (1, 0));
     drop(remote);
@@ -249,13 +250,13 @@ fn past_the_global_cap_every_connection_is_refused_until_one_closes() {
     let g = Gate::default();
     let t = Instant::now();
     let remote = |i: usize| SocketAddr::from(((0x0b00_0000 + i as u32).to_be_bytes(), 9));
-    let mut held: Vec<_> = (0..MAX_CONNECTIONS).map(|i| g.connection(remote(i % (MAX_SOURCES - 1)), t).unwrap()).collect();
+    let mut held: Vec<_> = (0..MAX_CONNECTIONS).map(|i| g.connection(Via::Tcp, remote(i % (MAX_SOURCES - 1)), t).unwrap()).collect();
     let sources = g.sources();
-    assert_eq!(g.connection(sock("127.0.0.1:9"), t).err(), Some(Refused::Connections));
-    assert_eq!(g.connection(sock("192.0.2.1:9"), t).err(), Some(Refused::Connections));
+    assert_eq!(g.connection(Via::Tcp, sock("127.0.0.1:9"), t).err(), Some(Refused::Connections));
+    assert_eq!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).err(), Some(Refused::Connections));
     assert_eq!(g.sources(), sources, "a refusal at the global cap tracks no source");
     held.pop();
-    assert!(g.connection(sock("192.0.2.1:9"), t).is_ok());
+    assert!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).is_ok());
 }
 
 #[test]
@@ -263,7 +264,7 @@ fn a_source_with_an_open_connection_is_kept_when_the_table_is_full() {
     let shares = Shares { handshakes_per_minute: 1.0, ..Shares::default() };
     let g = Gate::new(vec![], shares);
     let t = Instant::now();
-    let conn = g.connection(sock("10.0.0.1:9"), t).unwrap();
+    let conn = g.connection(Via::Tcp, sock("10.0.0.1:9"), t).unwrap();
     for i in 1..MAX_SOURCES as u32 {
         g.call(IpAddr::from((0x0b00_0000 + i).to_be_bytes()), t).unwrap();
     }
@@ -271,7 +272,7 @@ fn a_source_with_an_open_connection_is_kept_when_the_table_is_full() {
     g.call(ip("192.0.2.1"), t).unwrap();
     assert_eq!(g.sources(), 2, "the holder and the newcomer");
     // the holder kept its spent handshake rate
-    assert_eq!(g.connection(sock("10.0.0.1:9"), t).err(), Some(Refused::Handshakes));
+    assert_eq!(g.connection(Via::Tcp, sock("10.0.0.1:9"), t).err(), Some(Refused::Handshakes));
     drop(conn);
     assert_eq!(g.sources_peak(), MAX_SOURCES, "never more than the cap");
 }
@@ -282,13 +283,48 @@ fn a_table_full_of_connection_holders_refuses_a_new_source_and_frees_up_as_they_
     let t = Instant::now();
     // half the table holds a connection, half a route
     let half = MAX_SOURCES as u32 / 2;
-    let conns: Vec<_> = (0..half).map(|i| g.connection(SocketAddr::from(((0x0b00_0000 + i).to_be_bytes(), 9)), t).unwrap()).collect();
+    let conns: Vec<_> = (0..half).map(|i| g.connection(Via::Tcp, SocketAddr::from(((0x0b00_0000 + i).to_be_bytes(), 9)), t).unwrap()).collect();
     let routes: Vec<_> = (half..2 * half).map(|i| g.route(IpAddr::from((0x0b00_0000 + i).to_be_bytes())).unwrap()).collect();
-    assert_eq!(g.connection(sock("192.0.2.1:9"), t).err(), Some(Refused::Full));
+    assert_eq!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).err(), Some(Refused::Full));
     assert_eq!(g.call(ip("192.0.2.1"), t), Err(Refused::Full));
     assert_eq!(g.connections(), half as usize, "a refused connection is not counted");
     drop(conns);
     drop(routes);
-    assert!(g.connection(sock("192.0.2.1:9"), t).is_ok());
+    assert!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).is_ok());
     assert_eq!(g.sources_peak(), MAX_SOURCES);
+}
+
+#[test]
+fn quic_has_a_cap_of_its_own_that_leaves_room_for_the_others() {
+    let g = Gate::default();
+    let t = Instant::now();
+    let remote = |i: usize| SocketAddr::from(((0x0b00_0000 + i as u32).to_be_bytes(), 9));
+    let mut held: Vec<_> = (0..QUIC_CONNECTIONS).map(|i| g.connection(Via::Quic, remote(i), t).unwrap()).collect();
+    assert_eq!((g.connections(), g.quic_connections(), g.front_end_connections()), (QUIC_CONNECTIONS, QUIC_CONNECTIONS, 0));
+    let sources = g.sources();
+    for a in ["192.0.2.1:9", "127.0.0.1:9"] {
+        assert_eq!(g.connection(Via::Quic, sock(a), t).err(), Some(Refused::Connections));
+    }
+    assert_eq!(g.sources(), sources, "a refusal at the cap tracks no source");
+    let front: Vec<_> = (0..FRONT_END_CONNECTIONS).map(|_| g.connection(Via::Tcp, sock("127.0.0.1:9"), t).unwrap()).collect();
+    let studio = g.connection(Via::Tcp, sock("192.0.2.1:9"), t).unwrap();
+    held.pop();
+    held.push(g.connection(Via::Quic, sock("192.0.2.2:9"), t).unwrap());
+    drop(held);
+    assert_eq!((g.connections(), g.quic_connections()), (FRONT_END_CONNECTIONS + 1, 0));
+    drop((front, studio));
+    assert_eq!((g.connections(), g.front_end_connections(), g.holders()), (0, 0, 0));
+}
+
+#[test]
+fn a_sources_connections_over_tcp_and_quic_are_one_share() {
+    let g = Gate::new(vec![], Shares { connections: 2, ..Shares::default() });
+    let t = Instant::now();
+    let _tcp = g.connection(Via::Tcp, sock("192.0.2.1:9"), t).unwrap();
+    let quic = g.connection(Via::Quic, sock("192.0.2.1:9"), t).unwrap();
+    for via in [Via::Tcp, Via::Quic] {
+        assert_eq!(g.connection(via, sock("192.0.2.1:9"), t).err(), Some(Refused::Connections));
+    }
+    drop(quic);
+    assert!(g.connection(Via::Tcp, sock("192.0.2.1:9"), t).is_ok());
 }

@@ -9,7 +9,7 @@ use grpcx_crypto::Ed25519;
 use grpcx_rt::{Either, Notify, race};
 use marspot_remote_proto::relay::{self as rp, StudioMsg};
 
-use crate::gate::{self, Held, Refused, Source};
+use crate::gate::{self, Held, Refused, Source, Via};
 use crate::hub::{Hub, Refusal, Session};
 use crate::stats;
 use crate::{ROUTE_LEN, route_of};
@@ -73,20 +73,23 @@ fn admit(hub: &Hub, peer: &Peer, src: Source) -> Result<(), Refused> {
     hub.gate.origin(peer).and_then(|()| hub.gate.call(src, Instant::now()))
 }
 
-/// Check every new connection of `server` at the hub's gate, a TCP one
-/// before its TLS handshake and a QUIC one once its address is
-/// validated; a refusal closes it and is counted.  A TCP connection
-/// that then starts no call in time is closed too.
-pub fn admit_connections(server: &mut Server, hub: &Arc<Hub>) {
+/// `server` for the listeners of one kind, checking every new
+/// connection at the hub's gate, a TCP one before its TLS handshake and
+/// a QUIC one once its address is validated; a refusal closes it and is
+/// counted.  A connection that then starts no call in time is closed
+/// too.
+pub fn admitting(server: &Server, via: Via, hub: &Arc<Hub>) -> Server {
+    let mut server = server.clone();
     server.set_first_call_within(Some(hub.limits.first_call_within));
     let hub = Arc::clone(hub);
-    server.set_admit(move |peer| match hub.gate.connection(peer, Instant::now()) {
+    server.set_admit(move |peer| match hub.gate.connection(via, peer, Instant::now()) {
         Ok(conn) => Some(Box::new(conn) as Admitted),
         Err(_) => {
             stats::add(&hub.stats.connection_refused, 1);
             None
         }
     });
+    server
 }
 
 fn refused(hub: &Hub, r: Refused) -> Status {

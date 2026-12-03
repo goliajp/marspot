@@ -23,17 +23,23 @@
 //! end's address when a connection opens: it holds 4096 from there,
 //! half of its 8192, and closes one that starts no call within 10
 //! seconds, but a single client that fills those 4096 shuts out the
-//! front end's other clients (not devices on `--wt` or studios on
-//! `--ws-tls`).
+//! front end's other clients (not devices on `--wt`, of which it holds
+//! 3072, or studios on `--ws-tls`).
+//!
+//! The relay needs 8448 open files, one for each connection it may hold
+//! and 256 of its own.  It raises its soft limit to that itself, and
+//! does not start when the hard limit is lower: a service file must
+//! then allow it (systemd: `LimitNOFILE=8448`; launchd:
+//! `HardResourceLimits` with `NumberOfFiles`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use grpcx::Server;
 use grpcx_crypto::TlsConfig;
-use marspot_relay::gate::{Gate, MAX_CONNECTIONS, Shares, WEB_ORIGIN};
+use marspot_relay::gate::{Gate, MAX_CONNECTIONS, Shares, Via, WEB_ORIGIN};
 use marspot_relay::hub::Hub;
-use marspot_relay::service::{Relay, admit_connections};
+use marspot_relay::service::{Relay, admitting};
 use marspot_relay::STUDIO_IDLE;
 
 struct Args {
@@ -76,12 +82,13 @@ fn fail(e: impl std::fmt::Display) -> ! {
 }
 
 /// Open files the relay needs: one for each connection the gate lets
-/// in, and room for its own sockets, logs and runtime.
+/// in, and room for its own sockets, logs and runtime.  The number is
+/// in the module notes.
 const FILES: libc::rlim_t = MAX_CONNECTIONS as libc::rlim_t + 256;
 
 /// Raise the soft limit on open files to `FILES`.  The usual one (1024
-/// on Linux, 256 on macOS) is far below the connection cap, and an
-/// accept past it ends the relay.
+/// on Linux, 256 on macOS) is far below the connection cap, and past it
+/// the relay accepts nobody until a connection closes.
 fn allow_open_files() {
     let mut l = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
     // SAFETY: `l` is a valid rlimit to fill
@@ -119,10 +126,10 @@ fn main() {
     let hub = Arc::new(hub);
     let mut server = Server::new();
     server.register_streaming(Box::new(Relay(Arc::clone(&hub))));
-    admit_connections(&mut server, &hub);
     // a studio that vanished without a word holds a connection until
     // this; a live one pings well within it
     server.set_max_connection_idle(Some(STUDIO_IDLE));
+    let (tcp, quic) = (admitting(&server, Via::Tcp, &hub), admitting(&server, Via::Quic, &hub));
     let started = Instant::now();
     if let Some(every) = a.stats.filter(|s| *s > 0) {
         let h = Arc::clone(&hub);
@@ -135,11 +142,11 @@ fn main() {
     }
     println!("marspot-relay: devices on {} (webtransport), Macs on {} (ws-mux)", a.wt, a.ws);
     std::thread::scope(|s| {
-        s.spawn(|| server.listen_ws_mux(&a.ws).unwrap_or_else(|e| fail(format!("ws-mux: {e:?}"))));
+        s.spawn(|| tcp.listen_ws_mux(&a.ws).unwrap_or_else(|e| fail(format!("ws-mux: {e:?}"))));
         if let Some(at) = &a.ws_tls {
             println!("marspot-relay: Macs on {at} (ws-mux over TLS)");
-            s.spawn(|| server.listen_ws_mux_tls(at, &ws_tls).unwrap_or_else(|e| fail(format!("ws-mux over TLS: {e:?}"))));
+            s.spawn(|| tcp.listen_ws_mux_tls(at, &ws_tls).unwrap_or_else(|e| fail(format!("ws-mux over TLS: {e:?}"))));
         }
-        s.spawn(|| server.listen_wt(&a.wt, &tls).unwrap_or_else(|e| fail(format!("webtransport: {e:?}"))));
+        s.spawn(|| quic.listen_wt(&a.wt, &tls).unwrap_or_else(|e| fail(format!("webtransport: {e:?}"))));
     });
 }

@@ -53,8 +53,9 @@ pub const ARRIVALS: usize = 16;
 /// before the relay drops it: the studio pings every four minutes.
 pub const STUDIO_IDLE: Duration = Duration::from_secs(600);
 
-/// How long a TCP connection may stay without starting a call, its
-/// handshakes included: a studio registers as soon as it is connected.
+/// How long a connection may stay without starting a call, its
+/// handshakes included: a studio registers and a device calls as soon
+/// as it is connected.
 pub const FIRST_CALL_WITHIN: Duration = Duration::from_secs(10);
 
 /// The caps and the time limits the relay works to: the constants above,

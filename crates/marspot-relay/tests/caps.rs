@@ -13,7 +13,7 @@ use grpcx::StatusCode;
 use grpcx_crypto::Ed25519KeyPair;
 use marspot_relay::Limits;
 use marspot_relay::hub::Hub;
-use marspot_relay::wt_client::Event;
+use marspot_relay::wt_client::{Event, Silent};
 use marspot_remote::studio_link::{StudioLink, recv_within};
 use marspot_remote_proto::relay as rp;
 
@@ -180,6 +180,26 @@ fn a_connection_that_never_calls_is_closed_and_counted_out() {
     let call = device(&r, &rp::hex(&link.route()));
     assert!(link.next_arrival().unwrap().is_some(), "the studio is still there");
     drop(call);
+}
+
+#[test]
+fn a_device_connection_that_answers_but_never_calls_is_closed_and_counted_out() {
+    let r = relay("silent-quic", Limits { first_call_within: Duration::from_secs(1), ..Limits::default() });
+    let link = studio(&r);
+    let call = device(&r, &rp::hex(&link.route()));
+    let mut quiet = Silent::open(&r.wt, &r.client_tls, "localhost").unwrap();
+    let t0 = Instant::now();
+    assert_eq!((r.hub.gate.quic_connections(), r.hub.gate.front_end_connections()), (2, 1));
+    while !quiet.closed().unwrap() {
+        assert!(t0.elapsed() < T, "still open");
+    }
+    eventually("the silent one is counted out", || r.hub.gate.quic_connections() == 1);
+    // well past the deadline of the device that called
+    std::thread::sleep(Duration::from_millis(500));
+    let (session, token) = link.next_arrival().unwrap().unwrap();
+    let (_tx, rx) = link.accept(session, &token).unwrap();
+    call.send(b"\x00hi").unwrap();
+    assert_eq!(recv_within(&rx, T).unwrap().unwrap(), b"\x00hi", "the one that called is still there");
 }
 
 #[test]
