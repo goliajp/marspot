@@ -46,20 +46,20 @@ start() { # want (in its command line), command...
   for (( i = 0; i < 50; i++ )); do [[ "$(ps -ww -o command= -p "$pid")" == "$want"* ]] && return 0; sleep 0.1; done
   echo "FAIL: $want did not start"; exit 1
 }
-# the last one started has ended; its number may be another's from now on
-gone() {
-  wait "$1" 2>/dev/null
-  kill -0 "$1" 2>/dev/null && return 1
+# sig ends the last one started: signalled, then gone by that signal.  Its
+# number may be another's from then on, so the trap no longer has it.
+ended() { # what
+  local st
+  sig -TERM "$pid" || { echo "FAIL  $1: refused"; fails=$((fails + 1)); return; }
+  wait "$pid" 2>/dev/null; st=$?
   unset "MADE[${#MADE[@]}-1]"
+  check "$1" test "$st" = 143
 }
 alive() { kill -0 "$1" 2>/dev/null; }
 
-start "$SB/ownprobe" "$SB/ownprobe"; check "ours: a program of the scratch directory is signalled" sig -TERM "$pid"
-check "ours: and it ends" gone "$pid"
-start "/bin/sh $SB/launcher.sh" /bin/sh "$SB/launcher.sh"; check "ours: the launcher is signalled" sig -TERM "$pid"
-check "ours: and it ends" gone "$pid"
-start "sleep $BY_SECS" sleep "$BY_SECS"; check "ours: the bystander is signalled" sig -TERM "$pid"
-check "ours: and it ends" gone "$pid"
+start "$SB/ownprobe" "$SB/ownprobe"; ended "ours: a program of the scratch directory is ended"
+start "/bin/sh $SB/launcher.sh" /bin/sh "$SB/launcher.sh"; ended "ours: the launcher is ended"
+start "sleep $BY_SECS" sleep "$BY_SECS"; ended "ours: the bystander is ended"
 
 start "sleep 100000" sleep 100000; check "foreign: a sleep of another length is refused" not sig -TERM "$pid"
 sleep 0.2; check "foreign: and it runs on" alive "$pid"
