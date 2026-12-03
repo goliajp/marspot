@@ -730,8 +730,7 @@ impl WorkerCtx {
             .iter()
             .map(|(sid, m)| (*sid, m.model.clone()))
             .collect();
-        let profiles = self.caches.profiles.read();
-        let (usage, choices) = quota_inputs(&new_meta);
+        let (profiles, (usage, choices)) = (super::profiles::logins(), quota_inputs(&new_meta));
         let speeds = self.caches.trends.take(usage.as_ref(), super::rooms::unix_now(), &mut log_lines);
         ScanResult {
             new_mapping, new_meta, new_activity, new_models, new_cpu, new_vetoes,

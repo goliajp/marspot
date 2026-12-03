@@ -57,6 +57,20 @@ fn stamp(path: &Path) -> Option<Stamp> {
     })
 }
 
+/// The one [`ProfileCache`]: the scan and every menu ask it.
+static SHARED: std::sync::Mutex<Option<ProfileCache>> = std::sync::Mutex::new(None);
+
+/// Every profile in `$HOME`, in order, with the address logged in there:
+/// a stat of each, a file read only where one changed since anyone asked.
+pub(crate) fn logins() -> Vec<(u8, Option<String>)> {
+    SHARED.lock().unwrap().get_or_insert_with(ProfileCache::default).read()
+}
+
+/// The directory of claude's profile `profile` under `home`.
+pub(crate) fn profile_dir(home: &Path, profile: u8) -> PathBuf {
+    home.join(format!(".claude-profile-{profile}"))
+}
+
 /// [`discover_profiles`] and [`profile_email`] for the scan, which asks
 /// every two seconds: `$HOME` is listed again only when its mtime moved,
 /// and a `.claude.json` (about 300 KB each here) is read again only

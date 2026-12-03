@@ -318,7 +318,7 @@ impl Plugin for ClaudecodePlugin {
             );
             return Vec::new();
         };
-        let profiles: Vec<u8> = crate::plugins::handoff::signed_in(crate::plugins::handoff::Agent::Claude).iter().map(|(n, _)| *n).collect();
+        let profiles = crate::plugins::handoff::signed_in_with(crate::plugins::handoff::Agent::Claude, Some(meta.profile_num));
         let mut items = badge_menu_for(meta.profile_num, &profiles);
         items.extend(crate::plugins::handoff::menu_rows(crate::plugins::handoff::Agent::Claude));
         if items.is_empty() {

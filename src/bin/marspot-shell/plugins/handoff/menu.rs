@@ -27,20 +27,33 @@ pub fn profiles(a: Agent) -> Vec<(u8, PathBuf)> {
 /// The profiles of `a` someone is logged in to.  Whatever offers or
 /// picks an account takes it from here: an agent started on any other
 /// stops at its login screen.  Read again at every call, so a profile
-/// counts from the moment its login is written.
+/// counts from the moment its login is written.  Claude's addresses
+/// come from the cache the scan reads too: a menu opened stats each
+/// profile and reads only a config that changed.
 pub fn signed_in(a: Agent) -> Vec<(u8, PathBuf)> {
+    if a == Agent::Claude {
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
+        return claudecode::logins().into_iter().filter(|(_, who)| who.is_some()).map(|(n, _)| (n, claudecode::profile_dir(&home, n))).collect();
+    }
     let who = crate::plugins::usage::login_read::signed_in::who;
     profiles(a).into_iter().filter(|(_, home)| who(a, home).is_some()).collect()
+}
+
+/// The numbers of [`signed_in`] with `own`, the one a pane is on, in order.
+pub fn signed_in_with(a: Agent, own: Option<u8>) -> Vec<u8> {
+    let mut n: Vec<u8> = signed_in(a).into_iter().map(|(n, _)| n).chain(own).collect();
+    marspot_sort::all(&mut n);
+    n.dedup();
+    n
 }
 
 /// The numbered profiles of `a` a pane on `current` offers to switch
 /// among, its own with them, marked as the one it is on.
 pub fn own_rows(a: Agent, current: Option<u8>) -> Vec<marspot::shell_proto::PaneBadgeMenuItem> {
-    let in_use = |n: u8, home: &std::path::Path| current == Some(n) || crate::plugins::usage::login_read::signed_in::who(a, home).is_some();
-    profiles(a)
+    signed_in_with(a, current)
         .into_iter()
-        .filter(|(n, home)| *n != 0 && in_use(*n, home))
-        .map(|(n, _)| marspot::shell_proto::PaneBadgeMenuItem {
+        .filter(|n| *n != 0)
+        .map(|n| marspot::shell_proto::PaneBadgeMenuItem {
             // the number, not the row: a profile made between the menu
             // and the click cannot shift what is picked
             tag: profile_tag(a, n),

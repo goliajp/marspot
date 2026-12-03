@@ -34,10 +34,7 @@ impl ClaudecodePlugin {
             return;
         };
         // the pane's own with those that can take it
-        let mut profiles: Vec<u8> = crate::plugins::handoff::signed_in(crate::plugins::handoff::Agent::Claude).iter().map(|(n, _)| *n).collect();
-        if !profiles.contains(&meta.profile_num) {
-            profiles.push(meta.profile_num);
-        }
+        let profiles = crate::plugins::handoff::signed_in_with(crate::plugins::handoff::Agent::Claude, Some(meta.profile_num));
         // One account, or none numbered: there is nowhere to switch to,
         // and that is not a fault to flag on the pane.
         if profiles.len() < 2 || meta.config_dir.is_none() {

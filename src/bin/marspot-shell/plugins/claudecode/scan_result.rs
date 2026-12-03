@@ -10,7 +10,6 @@ use super::*;
 pub(super) struct ScanCaches {
     pub(super) env: crate::observe::EnvCache,
     pub(super) tails: super::transcript::TailCache,
-    pub(super) profiles: super::profiles::ProfileCache,
     /// Per pane: the processes under its claude last reported as work,
     /// so the log says when that set changes and not every pass.
     pub(super) work: IdMap<u64, Vec<String>>,

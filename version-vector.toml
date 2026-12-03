@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1346"  # a number is forgotten only once seen logged in
+shell   = "0.7.1347"  # the badge menu reads claude's logins from the scan's cache and keeps the pane's own number
 core    = "0.12.934"  # marspot-term says which directories are an account's
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record
