@@ -8,6 +8,8 @@ use marspot_term::exec_contract::ExecKind;
 use crate::platform::exec_hooks;
 use crate::{apple_events, sup_log, supervisor, Retire, ShellApp};
 
+pub(crate) mod version_from;
+
 impl ShellApp {
     /// Task C — shell self-update.  Detect a pending shell binary,
     /// promote it into `current/`, and `execv` over ourselves so the
@@ -57,7 +59,7 @@ impl ShellApp {
         // fresh.  Core child gets killed; control socket is dropped;
         // IOSurface is released.  Anything left would be inherited as
         // dangling fds in the new process — clean now.
-        self.shutdown_active("shell self-update execv prep", Retire::Live);
+        self.retire_for_update("shell self-update execv prep");
         // Every window's surfaces, not just one: anything left behind
         // is inherited by the new image as a dangling fd.
         for w in &mut self.windows {
@@ -100,6 +102,9 @@ impl ShellApp {
             .env("MARSPOT_SHELL_SELF_UPDATE", "1")
             .env("MARSPOT_BUNDLE_DIR", &bundle_dir)
             .env("MARSPOT_RESTORE_FRAME", format!("{fx},{fy},{fw},{fh}"));
+        if let Some(line) = &self.version_from {
+            cmd.env(version_from::ENV, line);
+        }
         apple_events::mark(&mut cmd);
         let err = exec_hooks::exec_prepared(ExecKind::ShellUpdate, &mut cmd);
         lx_event!(
@@ -164,6 +169,7 @@ impl ShellApp {
 /// Whether the image before this one was the shell applying an update;
 /// the mark leaves the environment.  Before any thread is started.
 pub(crate) fn arrived_by_update() -> bool {
+    version_from::take_env();
     if std::env::var_os("MARSPOT_SHELL_SELF_UPDATE").is_none() {
         return false;
     }

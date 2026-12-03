@@ -273,6 +273,7 @@ impl ShellApp {
                     last_ping_nonce: 0,
                     last_pong_at: now, // freebie until first ping
                     stalled,
+                    version: None,
                 };
 
                 // Send HELLO on this core's own socket so it can echo

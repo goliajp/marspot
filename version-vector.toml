@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1340"  # an account whose renewal the feed omits is a week from the scan again, as before 0.7.1317
-core    = "0.12.935"  # after an update the version label reads old -> new for three seconds, breathing
-session = "0.11.542"  # shell_proto: WindowKey names a window's saved record
+shell   = "0.7.1341"  # a core retired for an update hands its version line to the next core
+core    = "0.12.936"  # the core says its version after the handshake and shows the one it took over from
+session = "0.11.543"  # shell_proto: CoreVersion and VersionFrom

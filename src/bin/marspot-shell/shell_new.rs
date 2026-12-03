@@ -94,6 +94,7 @@ impl ShellApp {
             budget_trips: 0,
             last_tick_at: None,
             banner_kind: None,
+            version_from: crate::self_exec::version_from::handed_over(),
             core_boot_ring: std::collections::VecDeque::with_capacity(16),
             plugin_host: {
                 let h = ShellPluginHost::new();
