@@ -92,6 +92,7 @@ fn report_turn(v: &Value, entries: &[Entry], end: bool, deadline: Instant) {
         pid: me.pid,
         session,
         end,
+        failed: false,
         ids: Vec::new(),
         opened: Vec::new(),
         transcript,

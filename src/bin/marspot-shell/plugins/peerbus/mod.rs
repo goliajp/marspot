@@ -58,12 +58,16 @@ mod names;
 mod notice_mail;
 mod others;
 mod pair;
+mod peer_age;
 mod records;
 mod seen;
 mod stash;
 mod refusal;
 mod codex_mail;
 mod codex_turns;
+mod codex_unheard;
+#[cfg(test)]
+mod codex_first_turn_tests;
 #[cfg(test)]
 mod codex_mail_tests;
 #[cfg(test)]
@@ -81,7 +85,7 @@ use worker::{Event, Want, Worker, CHANNEL};
 pub(crate) use refusal::TurnEnds;
 pub(crate) use views::{ThreadView, publish_threads, threads};
 pub(crate) use codex_locks::cli_main as codex_locks_main;
-pub(crate) use kimi_bind::mail_waiting as kimi_mail_waiting;
+pub(crate) use kimi_bind::{Waiting as KimiWaiting, mail_waiting as kimi_mail_waiting};
 pub(crate) use mail_proc::dir as mail_dir;
 pub(in crate::plugins) use pair::{Conversation, conversation_of, conversation_of_agent, record_files};
 
@@ -163,7 +167,7 @@ impl Plugin for PeerbusPlugin {
         let root = marspot_term::paths::state_root();
         let owner = root.canonicalize().unwrap_or(root).to_string_lossy().into_owned();
         // first: the worker takes back the inboxes it keeps
-        self.mail = Some(mail_proc::Keeper::start(mail_proc::dir(), mail_proc::bin()));
+        self.mail = Some(mail_proc::Keeper::start(mail_proc::dir(), mail_proc::bin));
         let (tx, rx) = sync_channel(CHANNEL);
         let w = Worker::new(tx.clone(), rx, owner);
         let handle = marspot_term::threads::Builder::new()
@@ -201,8 +205,10 @@ impl Plugin for PeerbusPlugin {
     }
 
     fn tick(&mut self, host: &dyn PluginHost) {
+        // read once: a change noted after this is the next tick's, for both
+        let noted = super::agents::changes::count();
         if let Some(m) = self.mail.as_mut() {
-            m.keep(mail_proc::bin);
+            m.keep(noted, mail_proc::bin);
         }
         let Some(tx) = &self.tx else { return };
         let obs = crate::observe::shared().latest();
@@ -250,7 +256,7 @@ impl Plugin for PeerbusPlugin {
                 None => gone = true,
             }
         }
-        gone = gone || !self.ask(std::time::Instant::now(), super::agents::changes::count());
+        gone = gone || !self.ask(std::time::Instant::now(), noted);
         if gone {
             host.log(LogLevel::Warn, "worker_gone", "peerbus worker exited; inboxes are down");
             self.tx = None;

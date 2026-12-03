@@ -157,7 +157,7 @@ async fn device(hub: &Hub, md: &Metadata, src: Source, tx: StreamTx, rx: StreamR
     // the source's waiting place is given back at the join
     drop(waiting);
     let Some(studio_tx) = s.studio_tx.lock().unwrap_or_else(|p| p.into_inner()).take() else {
-        return Err(status(StatusCode::Internal, "joined without a studio"));
+        return Err(status(StatusCode::Internal, "joined without a Mac"));
     };
     stats::add(&hub.stats.sessions, 1);
     stats::add(&hub.stats.joined, 1);

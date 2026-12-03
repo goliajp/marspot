@@ -68,6 +68,8 @@ impl Log {
             replay_file(&dir.join(format!("{day}.log")), pos, &mut mail)?;
             pos = 0;
         }
+        // what an earlier build kept open and this one's rules call over
+        mail.open.retain(|_, m| !m.closed());
         let sizes = Sizes::scan(dir, &days)?;
         let log = Log { dir: dir.to_path_buf(), day: String::new(), file: None, sizes, retention, since_snapshot: 0, full: false, full_changes: 0 };
         Ok((log, mail))

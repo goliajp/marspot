@@ -102,7 +102,8 @@ pub enum Ev {
     /// The asker's session took the answer up in a turn.
     Read,
     /// The answer was handed back long ago and no turn of the asker
-    /// was seen taking it up; the message is closed.
+    /// was seen taking it up; the message is closed.  Or the message was
+    /// handed to a pane that never says what its turns take up.
     Lapsed,
     Failed { reason: String },
     /// An idle notice for subscription `id` went to subscriber `to`,

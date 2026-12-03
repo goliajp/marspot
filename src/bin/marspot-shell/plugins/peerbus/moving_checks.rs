@@ -94,8 +94,12 @@ impl Worker {
     /// to and able, queued as the next input otherwise.  Never into a
     /// session that is moving: its daemon is the one being left.
     pub(super) fn hand_over(&mut self, home: &Path, thread: &str, text: String, steer_turn: Option<String>, id: String) -> (Result<Value, RpcError>, &'static str) {
-        if self.find(home, thread).is_some_and(|sid| self.moving(sid)) {
+        let sid = self.find(home, thread);
+        if sid.is_some_and(|sid| self.moving(sid)) {
             return (Err(RpcError::Protocol("the session is moving to another account".into())), "moving");
+        }
+        if let Some(b) = sid.and_then(|sid| self.bindings.get_mut(&sid)) {
+            b.turns.handed.again(Some(&id));
         }
         let input = Value::Arr(vec![obj([("type", Value::from("text")), ("text", Value::from(text))])]);
         if let Some(turn) = steer_turn {

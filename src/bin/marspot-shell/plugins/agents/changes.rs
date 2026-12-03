@@ -25,6 +25,13 @@ pub(crate) fn note() {
     crate::pump::knock();
 }
 
+/// Binaries an update had left out are in place now: whoever lacked one
+/// looks again.
+pub(crate) fn binaries_placed() {
+    crate::platform::remote::reconcile();
+    note();
+}
+
 /// How many changes have been noted.
 pub(crate) fn count() -> u64 {
     COUNT.load(Ordering::Acquire)

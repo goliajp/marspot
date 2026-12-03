@@ -159,6 +159,42 @@ fn a_gemini_turn_reports_what_it_took_and_its_answer() {
     assert!(quiet(&a.rx));
 }
 
+/// Gemini runs `AfterAgent` after a failed turn too: the mail takes the
+/// end, and the turn is no end of one a person started.  A record that
+/// cannot be read, or an older hook's report, keeps the mail going.
+#[test]
+fn a_failed_gemini_turn_ends_for_the_mail_and_not_for_the_person() {
+    let mut f = Fixture::new(10_000);
+    let (a, b) = (session(&mut f, "a"), session(&mut f, "b"));
+    panes_are(&f, &[("asker", 11, "claude", &a), ("gem", 22, "gemini", &b)]);
+    let spool = spooled(&f, &b, "gemini", "gs2");
+    let mail = f.dir.join("mail");
+    let env = [("MARSPOT_TEST_MAIL_DIR", mail.as_path())];
+    let record = f.dir.join("session-gs2-record.jsonl");
+    let (user, reply, error) = (r#"{"id":"u","type":"user","content":[{"text":"hi"}]}"#, r#"{"id":"g","type":"gemini","content":"a"}"#, r#"{"id":"e","type":"error","content":"[API Error: it failed]"}"#);
+    let after = |said: &str| hook(&f, "gemini-hook", &format!(r#"{{"hook_event_name":"AfterAgent","session_id":"gs2","transcript_path":"{}","prompt_response":"{said}"}}"#, record.display()), &env);
+    let ended = || marspot_peer::mail::turns::ends(&mail).get("gs2").and_then(|e| e.ended_at);
+
+    send(&addr(&f, 22), &ask(&a, "asker", "q", "q-7"));
+    keep_for_hook(&f, &b, &spool, "q-7");
+    hook(&f, "gemini-hook", r#"{"hook_event_name":"BeforeAgent","session_id":"gs2"}"#, &env);
+    std::fs::write(&record, format!("{user}\n{error}\n")).unwrap();
+    after("as far as it got");
+    assert!(body(&next(&a.rx)).body.ends_with("as far as it got"), "the asker hears of the failed turn");
+    assert_eq!(ended(), None, "failed");
+    std::fs::remove_file(&record).unwrap();
+    after("x");
+    assert!(events(&f, "q-7").contains(&"turn_ended".to_string()));
+    assert_eq!(ended(), None, "no record to tell by");
+    std::fs::write(&record, format!("{user}\n{error}\n{user}\n{reply}\n")).unwrap();
+    after("x");
+    let good = ended();
+    assert!(good.is_some(), "the next turn went well");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    turn(&f, &addr(&f, 22), "gs2", "end", None, Some("x"));
+    assert!(ended() > good, "an older hook does not say how its turn went");
+}
+
 /// Kimi: its `Stop` says nothing of the answer, which is read from the
 /// session's own record; a stop with mail waiting goes on instead.
 #[test]

@@ -178,7 +178,7 @@ impl World {
         let me = std::process::id() as i32;
         panes::write(&Table { owner: w.owner.clone(), pid: me, proc_start: marspot_peer::proc::lstart(me).unwrap(), panes: table.clone() }).unwrap();
         w.pane_table = table;
-        assert!(super::mail_client::tell_panes(&mail_dir(), &w.owner, &[CODEX, ASKER]));
+        assert!(super::mail_client::tell_panes(&mail_dir(), &w.owner, &[CODEX, ASKER], false));
     }
 
     pub(super) fn ask(&self, req: &str) -> Value {
@@ -309,9 +309,9 @@ fn a_turn_heard_live_relays_its_final_answer() {
     // the turn took up a queued message: it ended, but not as one the person started
     let ends = w.bindings[&SID].turns.ends.clone();
     assert!(ends.done_at.is_some() && ends.own_done_at.is_none(), "{ends:?}");
-    // a turn on what the person typed, with no message of marspot's in it
+    // a turn on what the person typed, which codex gives an id of its own
     w.on_note(&home, &note(&format!(r#"{{"method":"turn/started","params":{{"threadId":"{T}","turn":{{"id":"t8"}}}}}}"#)));
-    w.on_note(&home, &note(&format!(r#"{{"method":"item/completed","params":{{"threadId":"{T}","turnId":"t8","item":{{"type":"userMessage","id":"u2","content":[]}}}}}}"#)));
+    w.on_note(&home, &note(&format!(r#"{{"method":"item/completed","params":{{"threadId":"{T}","turnId":"t8","item":{{"type":"userMessage","id":"u2","clientId":"d7c4511a","content":[]}}}}}}"#)));
     w.on_note(&home, &note(&format!(r#"{{"method":"turn/completed","params":{{"threadId":"{T}","turn":{{"id":"t8","status":"completed"}}}}}}"#)));
     assert!(w.bindings[&SID].turns.ends.own_done_at.is_some(), "the person's turn ended");
 }

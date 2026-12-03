@@ -69,7 +69,7 @@ pub fn answer(input: &str) -> Answer {
         if end || !ids.is_empty() {
             let text = if end { crate::kimi_wire::last_text(session) } else { None };
             let opened = if woke(&v, event) { ids.clone() } else { Vec::new() };
-            let t = crate::hook_report::Turn { pid: me.pid, session, end, ids, opened, transcript: None, text: text.as_deref(), mode: me.class };
+            let t = crate::hook_report::Turn { pid: me.pid, session, end, failed: false, ids, opened, transcript: None, text: text.as_deref(), mode: me.class };
             crate::hook_report::turn(&t);
         }
     }

@@ -217,6 +217,11 @@ impl GeminiPlugin {
             let (profile, model) = (pane.profile.unwrap_or(0), pane.model.clone());
             let quiet = quiet_for(&s).is_some_and(|q| q >= QUIET);
             let on_screen = look.and_then(|l| l.dialog);
+            // "Stop" in the dialog leaves no refusal in the session file that
+            // would end a start by hand
+            if let Some(d) = &on_screen {
+                self.guard.refused(host, s.sid, d.at);
+            }
             panes.push(PaneIn { sid: s.sid, profile, started_at: s.started_at, model, refused: s.refused, on_screen, quiet, held, helper: s.helper });
         }
         let snap = Snapshot { now, homes: homes.iter().map(|(n, _)| *n).collect(), panes };

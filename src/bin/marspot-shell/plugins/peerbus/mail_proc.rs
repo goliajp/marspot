@@ -10,7 +10,11 @@
 //!
 //! When it cannot be started, or ends, it is started again after a wait
 //! that doubles from [`RETRY_FIRST`] to [`RETRY_CAP`]; the wait is
-//! written to `<dir>/mail.restart` for the process monitor.
+//! written to `<dir>/mail.restart` for the process monitor.  After an
+//! update from a release before marspot-mail there is no such binary
+//! until the updater has fetched it: that is said once, and the binary
+//! looked for when the updater says it came (`agents::changes`), on no
+//! clock.
 
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::DirBuilderExt;
@@ -44,6 +48,9 @@ pub(super) struct Keeper {
     failures: u32,
     /// When to start it again; None while one runs.
     retry_at: Option<Instant>,
+    /// There was no binary at the last look; the count of noted changes
+    /// (`agents::changes`) then, another count being another look.
+    missing: Option<u64>,
 }
 
 /// `<state>/peerbus/mail`: its record, control socket and pid file.
@@ -54,17 +61,15 @@ pub(crate) fn dir() -> PathBuf {
 /// What starts the message process and the relays a shell runs itself.
 pub(super) struct MailBin {
     pub(super) path: PathBuf,
-    /// `marspot-peer` of an earlier release, which runs the message
-    /// process as its `mail` mode and relays as its `relay` mode.
+    /// `marspot-peer` of an earlier release, which runs relays as its
+    /// `relay` mode; no release's runs the message process.
     pub(super) peer: bool,
 }
 
 /// The `marspot-mail` to start: in the binaries tree an update runs
 /// from, where the updater's staged one is moved first, else beside
 /// this binary, in the app bundle, or beside `marspot-peer`.  Failing
-/// those, `marspot-peer` itself: an updater of a release before
-/// marspot-mail does not stage it, and that release's marspot-peer runs
-/// the modes itself.
+/// those, `marspot-peer`, for the relays alone.
 pub(super) fn bin() -> Option<MailBin> {
     if let Err(e) = marspot_term::updater::promote_pending_mail() {
         lx_warn!("peerbus.mail.promote_failed", &format!("{e}"));
@@ -90,13 +95,24 @@ fn backoff(failures: u32) -> Duration {
 }
 
 impl Keeper {
-    pub(super) fn start(dir: PathBuf, bin: Option<MailBin>) -> Keeper {
-        let mut k = Keeper { dir, proc: None, failures: 0, retry_at: None };
-        k.try_start(bin);
+    pub(super) fn start(dir: PathBuf, bin: impl FnOnce() -> Option<MailBin>) -> Keeper {
+        let mut k = Keeper { dir, proc: None, failures: 0, retry_at: None, missing: None };
+        // read before the look: a binary that comes after it is a change
+        k.try_start(super::super::agents::changes::count(), bin);
         k
     }
 
-    fn try_start(&mut self, bin: Option<MailBin>) {
+    fn try_start(&mut self, noted: u64, bin: impl FnOnce() -> Option<MailBin>) {
+        let bin = bin().filter(|b| !b.peer);
+        if bin.is_none() && hello(&self.dir, std::process::id() as i32).is_none() {
+            if self.missing.replace(noted).is_none() {
+                lx_warn!("peerbus.mail.no_binary", "marspot-mail is not installed; no message process until it is");
+            }
+            let _ = std::fs::remove_file(restart_path(&self.dir));
+            self.retry_at = None;
+            return;
+        }
+        self.missing = None;
         self.proc = start(&self.dir, bin);
         match self.proc {
             Some(_) => {
@@ -118,8 +134,9 @@ impl Keeper {
     }
 
     /// Started again once its wait is over; a process that ran longer
-    /// than the longest wait starts again at once.
-    pub(super) fn keep(&mut self, bin: impl FnOnce() -> Option<MailBin>) {
+    /// than the longest wait starts again at once.  `noted` is the count of
+    /// noted changes, read before this.
+    pub(super) fn keep(&mut self, noted: u64, bin: impl FnOnce() -> Option<MailBin>) {
         if let Some(p) = self.proc.as_mut() {
             if !p.ended() {
                 return;
@@ -134,8 +151,8 @@ impl Keeper {
                 self.wait_to_retry();
             }
         }
-        if self.retry_at.is_some_and(|t| Instant::now() >= t) {
-            self.try_start(bin());
+        if self.missing.is_some_and(|seen| seen != noted) || self.retry_at.is_some_and(|t| Instant::now() >= t) {
+            self.try_start(noted, bin);
         }
     }
 
@@ -171,11 +188,7 @@ pub(super) fn start(dir: &Path, bin: Option<MailBin>) -> Option<MailProc> {
         lx_info!("peerbus.mail.replacing", "the message process runs another build; starting this one's", pid = h.pid, proto = h.proto.unwrap_or(0));
         old.stop_with(r#"{"op":"stop","keep":true}"#);
     }
-    let Some(bin) = bin else {
-        lx_warn!("peerbus.mail.no_binary", "neither marspot-mail nor marspot-peer is installed; no message process");
-        return None;
-    };
-    match spawn(dir, &bin, me) {
+    match spawn(dir, &bin?, me) {
         Ok(pid) => {
             let mut p = MailProc { pid, dir: dir.to_path_buf(), started: Instant::now(), gone: false };
             // the inboxes about to be opened are asked of it
@@ -193,11 +206,7 @@ pub(super) fn start(dir: &Path, bin: Option<MailBin>) -> Option<MailProc> {
 fn spawn(dir: &Path, bin: &MailBin, me: i32) -> std::io::Result<i32> {
     std::fs::DirBuilder::new().mode(0o700).recursive(true).create(dir)?;
     let err = err_file(&dir.join("mail.err"))?;
-    let mut cmd = Command::new(&bin.path);
-    if bin.peer {
-        cmd.arg("mail");
-    }
-    let child = cmd
+    let child = Command::new(&bin.path)
         .arg(dir)
         .arg(me.to_string())
         .stdin(Stdio::null())

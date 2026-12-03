@@ -6,7 +6,7 @@ use marspot_peer::envelope::{self, Header, Mode};
 use marspot_peer::frame::{self, Priority};
 
 /// The socket name marspot's own messages say they are from.
-pub(in crate::plugins) const SENDER: &str = "marspot-quota.sock";
+pub(in crate::plugins) use marspot_peer::mail::letter::SHELL_SENDER as SENDER;
 
 /// The frame for `inbox`, from marspot.
 ///

@@ -149,7 +149,7 @@ class Daemon:
         if method == "thread/resume":
             return self.resume(c, p)
         if method == "thread/read":
-            return {"thread": self.loaded(tid).view(False)}
+            return {"thread": self.loaded(tid).view(bool(p.get("includeTurns")))}
         if method == "thread/loaded/list":
             with self.mu:
                 return {"data": list(self.threads), "nextCursor": None}
@@ -180,7 +180,7 @@ class Daemon:
             t = self.loaded(tid)
             if not t.materialized():
                 raise th.Refused("thread %s is not materialized yet; thread/turns/list is unavailable before first user message" % tid)
-            return {"data": t.turns, "nextCursor": None}
+            return {"data": t.listed(p.get("limit"), p.get("itemsView") or "summary"), "nextCursor": None}
         if method == "config/read":
             return {"config": self.config()}
         raise th.Refused("%s: not served by this app-server" % method)

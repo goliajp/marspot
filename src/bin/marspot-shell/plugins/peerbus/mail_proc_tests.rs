@@ -15,6 +15,10 @@ fn copy(d: &Path) -> Option<MailBin> {
     Some(MailBin { path, peer: false })
 }
 
+fn noted() -> u64 {
+    crate::plugins::agents::changes::count()
+}
+
 struct Dir(PathBuf);
 
 impl Drop for Dir {
@@ -76,7 +80,7 @@ fn one_started_the_earlier_way_runs_this_binary_and_is_taken_over() {
 #[test]
 fn one_that_ended_is_started_again_after_a_wait_that_doubles() {
     let d = dir();
-    let mut k = Keeper::start(d.0.clone(), bin());
+    let mut k = Keeper::start(d.0.clone(), bin);
     wait_up(&d.0);
     let first = k.proc.as_ref().unwrap().pid;
     // SAFETY: a signal to the child this test just started.
@@ -86,20 +90,21 @@ fn one_that_ended_is_started_again_after_a_wait_that_doubles() {
         assert!(Instant::now() < until);
         std::thread::sleep(Duration::from_millis(10));
     }
-    k.keep(|| panic!("not again so soon"));
+    k.keep(noted(), || panic!("not again so soon"));
     assert!(k.proc.is_none());
     let wait = k.retry_at().expect("a retry is due") - Instant::now();
     assert!(wait > Duration::from_secs(25) && wait <= RETRY_FIRST, "{wait:?}");
     let note = std::fs::read_to_string(restart_path(&d.0)).unwrap();
     assert!(note.starts_with("1 "), "the monitor reads the wait: {note:?}");
     k.retry_at = Some(Instant::now());
-    k.keep(|| None);
-    assert!(k.proc.is_none(), "no binary: not started");
+    let broken = d.0.join("gone");
+    k.keep(noted(), || Some(MailBin { path: broken, peer: false }));
+    assert!(k.proc.is_none(), "it cannot be run: not started");
     let wait = k.retry_at().unwrap() - Instant::now();
     assert!(wait > RETRY_FIRST && wait <= 2 * RETRY_FIRST, "doubled: {wait:?}");
     assert_eq!(backoff(10), RETRY_CAP);
     k.retry_at = Some(Instant::now());
-    k.keep(bin);
+    k.keep(noted(), bin);
     let again = k.proc.as_ref().expect("started again").pid;
     assert_ne!(again, first);
     assert!(!restart_path(&d.0).exists());
@@ -177,17 +182,17 @@ fn a_silent_message_process_is_not_taken_for_none() {
 
 /// After a silent update from a release whose updater staged no
 /// marspot-mail, only that release's bundle is there: its marspot-peer
-/// runs the message process as `mail` and a relay as `relay`.  The
-/// stand-in takes exactly those modes and runs this build's
-/// marspot-mail for them.
+/// runs a relay as `relay` and knows no message process, so none is
+/// tried on it.  The process starts once marspot-mail is in place.
 #[test]
-fn with_only_an_earlier_bundle_its_marspot_peer_runs_the_process_and_the_relays() {
+fn with_only_an_earlier_bundle_its_marspot_peer_runs_relays_until_marspot_mail_is_there() {
     let mut sb = marspot_term::test_env::sandbox_state_dir();
     let bundle = marspot_term::test_env::TempDir::new("old-bundle");
     let peer = bundle.join("marspot-peer");
     let real = bin().unwrap().path;
     let script = format!(
-        "#!/bin/sh\ncase \"$1\" in\n  mail) shift ;;\n  relay) ;;\n  *) exit 64 ;;\nesac\nexec '{}' \"$@\"\n",
+        "#!/bin/sh\ncase \"$1\" in\n  relay) ;;\n  *) echo \"$1\" >> '{}'; exit 64 ;;\nesac\nexec '{}' \"$@\"\n",
+        bundle.join("asked").display(),
         real.display()
     );
     std::fs::write(&peer, script).unwrap();
@@ -207,9 +212,42 @@ fn with_only_an_earlier_bundle_its_marspot_peer_runs_the_process_and_the_relays(
     relay.end();
     assert!(!public.exists());
 
-    let m = start(&d.0, super::bin()).expect("started through marspot-peer mail");
+    let mut k = Keeper::start(d.0.clone(), super::bin);
+    assert!(k.proc.is_none() && k.missing.is_some() && k.failures == 0);
+    assert_eq!(k.retry_at(), None, "nothing wakes for it");
+    for _ in 0..3 {
+        crate::plugins::agents::changes::note();
+        k.keep(noted(), super::bin);
+        assert!(k.proc.is_none() && k.missing.is_some());
+        assert_eq!(k.retry_at(), None, "still nothing wakes for it");
+    }
+    assert!(!bundle.join("asked").exists(), "marspot-peer was run as a message process");
+
+    let current = sb.path().join("binaries/current");
+    std::fs::create_dir_all(&current).unwrap();
+    std::fs::copy(&real, current.join("marspot-mail")).unwrap();
+    // noted between a tick's reading of the count and its look: that tick
+    // has not seen it, the next one does
+    let before = k.missing.unwrap();
+    crate::plugins::agents::changes::note();
+    k.keep(before, || panic!("no change by the count this tick read"));
+    k.keep(noted(), super::bin);
     wait_up(&d.0);
-    assert_eq!(status(&d.0).unwrap().get("pid").and_then(json::Value::i64), Some(i64::from(m.pid)));
-    m.stop();
+    let pid = k.proc.as_ref().expect("started from current/").pid;
+    assert_eq!(status(&d.0).unwrap().get("pid").and_then(json::Value::i64), Some(i64::from(pid)));
+    k.stop();
     assert!(status(&d.0).is_none(), "stopped");
+}
+
+/// The wake a note is: the plugin is due at once until a tick has seen
+/// it, not at its next names pass, which a resting clock drops.
+#[test]
+fn a_noted_change_makes_the_next_tick_due() {
+    use crate::plugins::{Plugin, TickDue};
+    let (tx, _rx) = marspot_chan::sync_channel(4);
+    let names = Instant::now() + Duration::from_secs(10);
+    let p = super::super::PeerbusPlugin { tx: Some(tx), names_at: Some(names), config_seen: noted(), ..Default::default() };
+    assert_eq!(p.tick_due(), TickDue::At(names));
+    crate::plugins::agents::changes::note();
+    assert_eq!(p.tick_due(), TickDue::Cadence);
 }

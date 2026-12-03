@@ -36,6 +36,9 @@ pub enum Input {
     /// What the pane table calls each pane address (`base#code`), for
     /// text only.
     Names(Vec<(String, String)>),
+    /// The panes whose hooks say nothing of their turns, all of them;
+    /// what is handed to them from now on ends there (`step_end`).
+    Silent(Vec<String>),
     /// Something changed that may let a waiting hand-over through: the
     /// pane table, the shell coming back, a session registering.
     Kick,
@@ -124,6 +127,7 @@ impl Mail {
             Input::PaneClosed { pane } => self.pane_closed(&mut cx, &pane),
             Input::Busy { pane, since } => self.panes.entry(pane).or_default().busy_since = since,
             Input::Names(names) => self.names.extend(names),
+            Input::Silent(panes) => self.silent = panes.into_iter().collect(),
             Input::IdleNotice { sub, to, line } => cx.out.effects.push(Effect::Notify { sub, to, line }),
             Input::Notified { sub, to, reason } => self.emit(&mut cx, &sub, Ev::Notified { to, reason }),
             Input::Refused { id, reason } => self.refused(&mut cx, &id, reason),
@@ -161,6 +165,7 @@ impl Mail {
             (None, Kind::Followup, Some(q)) => Some(format!("a follow-up to {}, which already has its answer", short(q))),
             _ => None,
         };
+        let note = self.ask_for_a_message(m, note);
         cx.out.effects.push(Effect::Deliver { id: id.to_string(), pane: m.to.clone(), note });
     }
 
@@ -220,6 +225,7 @@ impl Mail {
             let text = format!("marspot: your turn's answer to message {ids} was delivered to {}. No reply needed", label(&self.names, &q.from));
             self.notice(cx, &q.to, text);
         }
+        self.unheard(cx, id);
     }
 
     fn looked_up(&mut self, cx: &mut Cx<'_>, id: &str, found: bool, session: Option<String>) {

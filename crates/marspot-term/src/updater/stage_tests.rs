@@ -6,17 +6,19 @@
 
 use super::verify::ENV_TEST_UPDATE_PUBKEY;
 use super::verify::testkey::{keypair, sign};
+use super::unpack::extract_binary;
 use super::*;
 use crate::test_env::{StateSandbox, sandbox_state_dir};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// A one-thread HTTP server on an ephemeral loopback port, serving
 /// fixed bodies by path and recording every path asked for.
-struct Server {
+pub(super) struct Server {
     port: u16,
     files: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     asked: Arc<Mutex<Vec<String>>>,
@@ -51,15 +53,15 @@ impl Server {
         }
     }
 
-    fn url(&self, path: &str) -> String {
+    pub(super) fn url(&self, path: &str) -> String {
         format!("http://127.0.0.1:{}/{path}", self.port)
     }
 
-    fn put(&self, path: &str, body: impl Into<Vec<u8>>) {
+    pub(super) fn put(&self, path: &str, body: impl Into<Vec<u8>>) {
         self.files.lock().unwrap().insert(format!("/{path}"), body.into());
     }
 
-    fn times_asked(&self, path: &str) -> usize {
+    pub(super) fn times_asked(&self, path: &str) -> usize {
         let want = format!("/{path}");
         self.asked.lock().unwrap().iter().filter(|p| **p == want).count()
     }
@@ -105,11 +107,11 @@ fn serve(conn: TcpStream, files: &Mutex<HashMap<String, Vec<u8>>>, asked: &Mutex
     };
 }
 
-const ASSET: &str = "marspot-aarch64-apple-darwin.tar.gz";
+pub(super) const ASSET: &str = "marspot-aarch64-apple-darwin.tar.gz";
 
 /// A tarball of stand-in binaries, each holding its own name, at
 /// `prefix` inside the archive.
-fn tarball(dir: &Path, bins: &[&str], prefix: &str) -> Vec<u8> {
+pub(super) fn tarball(dir: &Path, bins: &[&str], prefix: &str) -> Vec<u8> {
     let src = dir.join("tar-src");
     let _ = std::fs::remove_dir_all(&src);
     std::fs::create_dir_all(src.join(prefix)).unwrap();
@@ -143,15 +145,15 @@ fn feed(server: &Server, tag: &str, with_sig: bool) -> String {
 
 /// A sandbox that trusts a fresh test key, a server, and a release of
 /// all three binaries signed with that key, offered as `tag`.
-struct Release {
-    sandbox: StateSandbox,
-    server: Server,
-    sec: PathBuf,
-    tarball: Vec<u8>,
+pub(super) struct Release {
+    pub(super) sandbox: StateSandbox,
+    pub(super) server: Server,
+    pub(super) sec: PathBuf,
+    pub(super) tarball: Vec<u8>,
 }
 
 impl Release {
-    fn new(tag: &str) -> Self {
+    pub(super) fn new(tag: &str) -> Self {
         let mut sandbox = sandbox_state_dir();
         let keys = sandbox.path().join("keys");
         std::fs::create_dir_all(&keys).unwrap();
@@ -172,7 +174,7 @@ impl Release {
 
     /// Serve `body` as the asset, its signature by the trusted key over
     /// the release's real tarball, and a feed naming them.
-    fn offer(&self, tag: &str, body: Vec<u8>, with_sig: bool) {
+    pub(super) fn offer(&self, tag: &str, body: Vec<u8>, with_sig: bool) {
         let dir = self.sandbox.path().join("keys");
         let signed = dir.join("signed.tar.gz");
         std::fs::write(&signed, &self.tarball).unwrap();
@@ -183,7 +185,7 @@ impl Release {
         self.server.put("feed.json", feed(&self.server, tag, with_sig));
     }
 
-    fn pending(&self) -> Vec<String> {
+    pub(super) fn pending(&self) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(self.sandbox.path().join("binaries/pending"))
             .into_iter()
             .flatten()
@@ -194,7 +196,7 @@ impl Release {
         names
     }
 
-    fn assert_nothing_staged(&self, what: &str) {
+    pub(super) fn assert_nothing_staged(&self, what: &str) {
         assert_eq!(self.pending(), Vec::<String>::new(), "{what}: something was staged");
     }
 }
@@ -319,7 +321,8 @@ fn without_the_test_key_trusted_its_release_is_rejected() {
 }
 
 /// The archive's layout is not fixed: a binary is found wherever it
-/// sits, and one the archive lacks is an error the caller can skip.
+/// sits, and one the archive lacks is told from an archive that cannot
+/// be unpacked.
 #[test]
 fn extract_finds_a_binary_anywhere_in_the_archive() {
     let sandbox = sandbox_state_dir();
@@ -327,11 +330,10 @@ fn extract_finds_a_binary_anywhere_in_the_archive() {
     let archive = dir.join("nested.tar.gz");
     std::fs::write(&archive, tarball(dir, &["marspot-core"], "release/bin")).unwrap();
     let dst = dir.join("core-out");
-    extract_binary(&archive, "marspot-core", &dst).unwrap();
+    assert_eq!(extract_binary(&archive, "marspot-core", &dst), Ok(true));
     assert_eq!(std::fs::read_to_string(&dst).unwrap(), "#!/bin/sh\n# marspot-core\n");
     assert!(!dir.join("nested.tar.d").exists(), "the unpacked tree is cleaned up");
-    let e = extract_binary(&archive, "marspot-shell", &dir.join("shell-out")).unwrap_err();
-    assert!(e.contains("no 'marspot-shell'"), "{e}");
+    assert_eq!(extract_binary(&archive, "marspot-shell", &dir.join("shell-out")), Ok(false));
     assert!(!dir.join("shell-out").exists());
     let garbage = dir.join("garbage.tar.gz");
     std::fs::write(&garbage, b"not a tarball").unwrap();

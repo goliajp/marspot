@@ -10,7 +10,9 @@
 //! The image that replaces this one by execv finds the running process
 //! by its pid file: one started from the same binary file with the same
 //! settings is kept (devices stay connected across a shell update), any
-//! other is ended and started again.
+//! other is ended and started again.  An update from a release before
+//! marspot-remote leaves the program out; the updater fetches it and
+//! calls for another pass, which starts it.
 //!
 //! Devices reach the studio through the relay at `remote_relay`, which
 //! the process dials out to: `wss://<name>` over TLS, checked against
@@ -149,6 +151,17 @@ struct Running {
     wake: UnixStream,
     thread: JoinHandle<()>,
     want: Want,
+    /// The program was not there when this began.
+    missing: bool,
+}
+
+impl Running {
+    /// Whether a pass asking for `cfg` leaves it: the settings are the
+    /// same, and it is not waiting for a program that has arrived.  One
+    /// that gave up stays given up until the setting changes.
+    fn serves(&self, cfg: &Config) -> bool {
+        self.want == cfg.want && !(self.missing && cfg.program.is_file())
+    }
 }
 
 struct Supervisor {
@@ -162,9 +175,17 @@ static SUP: Mutex<Supervisor> = Mutex::new(Supervisor { run: None, previous_look
 /// the calling thread, which may be the main one.
 pub(crate) fn reconcile() {
     let spawned = marspot_term::threads::Builder::new().name("remote-reconcile".into()).spawn(|| {
+        let mut sup = SUP.lock().unwrap_or_else(|p| p.into_inner());
+        // what an update staged is for the image it started: taken once,
+        // before this one looks for its program
+        if !sup.previous_looked
+            && let Err(e) = marspot_term::updater::promote_pending_remote()
+        {
+            lx_warn!("remote.promote_failed", &e.to_string());
+        }
         let body = std::fs::read_to_string(marspot::settings::path()).unwrap_or_default();
         if let Some(cfg) = Config::of_env(Want::parse(&body)) {
-            SUP.lock().unwrap_or_else(|p| p.into_inner()).apply(cfg);
+            sup.apply(cfg);
         }
     });
     if let Err(e) = spawned {
@@ -176,8 +197,7 @@ impl Supervisor {
     fn apply(&mut self, cfg: Config) {
         let adopted = if self.previous_looked { None } else { process::previous(&cfg) };
         self.previous_looked = true;
-        // a thread that gave up stays given up until the setting changes
-        if self.run.as_ref().is_some_and(|r| r.want == cfg.want) {
+        if self.run.as_ref().is_some_and(|r| r.serves(&cfg)) {
             return;
         }
         self.stop();
@@ -188,9 +208,9 @@ impl Supervisor {
             return;
         }
         let spawned = UnixStream::pair().and_then(|(wake, waker)| {
-            let want = cfg.want.clone();
+            let (want, missing) = (cfg.want.clone(), !cfg.program.is_file());
             let thread = marspot_term::threads::Builder::new().name("remote-proc".into()).spawn(move || serve(&cfg, waker, adopted))?;
-            Ok(Running { wake, thread, want })
+            Ok(Running { wake, thread, want, missing })
         });
         match spawned {
             Ok(r) => self.run = Some(r),

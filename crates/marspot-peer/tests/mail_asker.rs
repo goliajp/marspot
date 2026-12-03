@@ -83,7 +83,9 @@ fn send_input(to: &str, body: &str) -> Value {
 /// The answerer's pane is not listened on (the message process is
 /// past its cap there): the hook puts the message into that pane's
 /// record and says so; the answerer gets it once, from the asker's
-/// pane.  After the send the asker is told where it stands, and its
+/// pane.  A record that has not answered within the hook's hold, as its
+/// first message's may not on a busy disk, is said to be not confirmed
+/// yet, and that message arrives too.  After the send the asker is told where it stands, and its
 /// session list carries it too.
 #[test]
 fn an_unserved_pane_gets_the_message_through_its_record_and_the_asker_sees_where_it_stands() {
@@ -94,16 +96,27 @@ fn an_unserved_pane_gets_the_message_through_its_record_and_the_asker_sees_where
     f.ask(&format!(r#"{{"op":"panes","owner":"{OWNER}","open":[11]}}"#));
     assert!(std::os::unix::net::UnixStream::connect(panes::address_for(&f.dir, OWNER, 22)).is_err());
 
-    let out = hook(&f, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "are you there")).unwrap();
-    assert_eq!(out.str_at("permissionDecision"), Some("deny"));
-    let why = out.str_at("permissionDecisionReason").unwrap();
-    assert!(why.starts_with("Delivered by marspot as message ") && why.contains("at most 256 panes") && why.ends_with("Do not send it again"), "{why}");
-    let got = next(&b_rx);
-    assert!(got.at(&["message", "content"]).and_then(Value::str).unwrap().contains("are you there"));
     let want_from = format!("uds:{}", panes::address_for(&f.dir, OWNER, 11).display());
-    assert_eq!(got.str_at("from"), Some(want_from.as_str()), "from the asker's pane");
-    let id = got.str_at("msg_id").unwrap().to_string();
-    assert!(why.contains(&id[..8]), "{why}");
+    let mut sent = 0;
+    let id = loop {
+        sent += 1;
+        assert!(sent <= 20, "the record took none of them while the hook waited");
+        let body = format!("are you there {sent}");
+        let out = hook(&f, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", &body)).unwrap();
+        assert_eq!(out.str_at("permissionDecision"), Some("deny"));
+        let why = out.str_at("permissionDecisionReason").unwrap();
+        let got = next(&b_rx);
+        assert!(got.at(&["message", "content"]).and_then(Value::str).unwrap().contains(&body), "each once, in order");
+        assert_eq!(got.str_at("from"), Some(want_from.as_str()), "from the asker's pane");
+        let id = got.str_at("msg_id").unwrap().to_string();
+        assert!(why.contains(&id[..8]), "{why}");
+        if why.starts_with("Delivered by marspot as message ") {
+            assert!(why.contains("at most 256 panes") && why.ends_with("Do not send it again"), "{why}");
+            break id;
+        }
+        assert!(why.starts_with("Handed to marspot as message ") && why.contains("not yet confirmed"), "{why}");
+    };
+    assert!(b_rx.recv_timeout(Duration::from_millis(500)).is_err(), "once");
 
     let after = hook(&f, &a, "PostToolUse", "SendMessage", "c1", send_input("answerer", "are you there")).unwrap();
     let said = after.str_at("additionalContext").unwrap();
@@ -112,7 +125,7 @@ fn an_unserved_pane_gets_the_message_through_its_record_and_the_asker_sees_where
 
     let list = hook(&f, &a, "PostToolUse", "ListAgents", "c2", json::obj([])).unwrap();
     let text = list.str_at("additionalContext").unwrap();
-    assert!(text.contains("Messages this pane sent that are still open (1):") && text.contains(&id[..8]), "{text}");
+    assert!(text.contains(&format!("Messages this pane sent that are still open ({sent}):")) && text.contains(&id[..8]), "{text}");
 }
 
 /// With the message process down the message waits in its outbox for

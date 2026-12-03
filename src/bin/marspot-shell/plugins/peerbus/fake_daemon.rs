@@ -40,7 +40,8 @@ pub(in crate::plugins) struct State {
     pub inputs: Vec<String>,
     /// The `clientUserMessageId` of every `thread/queue/add`, in order.
     pub client_ids: Vec<String>,
-    /// `thread/read`'s turns with `includeTurns`, per thread.
+    /// The thread's finished turns, oldest first, per thread: what
+    /// `thread/read` gives with `includeTurns`, and `thread/turns/list`.
     pub read_turns: Vec<(String, Value)>,
     /// What `thread/queue/list` lists, per thread: client ids.
     pub queue: Vec<(String, String)>,
@@ -165,7 +166,8 @@ fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<
         "thread/goal/get" => Ok(obj([("goal", s.goals.iter().find(|(t, _)| *t == id).map_or(Value::Null, |(_, g)| g.clone()))])),
         "thread/turns/list" => {
             let running = s.turns.iter().filter(|(t, _)| *t == id).map(|(_, turn)| obj([("id", Value::from(turn.as_str())), ("status", Value::from("inProgress"))]));
-            Ok(obj([("data", Value::Arr(running.collect()))]))
+            let finished = s.read_turns.iter().filter(|(t, _)| *t == id).flat_map(|(_, v)| v.arr().iter().rev().cloned());
+            Ok(obj([("data", Value::Arr(running.chain(finished).collect()))]))
         }
         _ => Err(format!("{method}: not served here")),
     }

@@ -20,6 +20,9 @@ pub const RELAY_PLUGIN: &str = "marspot-relay";
 /// The socket name marspot's notices say they are from; nothing
 /// listens on it.
 pub const NOTICE_SENDER: &str = "marspot-mail.sock";
+/// The socket name of what the shell says to a session of its own accord
+/// (a helper stopped, an account runs out); nothing listens on it.
+pub const SHELL_SENDER: &str = "marspot-quota.sock";
 /// The first line of a message that answers another, written by a
 /// sender that can say so: `marspot-in-reply-to: <id>`.
 pub const IN_REPLY_TO: &str = "marspot-in-reply-to:";
@@ -55,6 +58,12 @@ pub fn relay(pane: &str, who: Option<&Who>, qs: &[String], id: &str, how: How, t
     let body = if how == How::Notice { head } else { format!("{head}\n\n{text}") };
     let h = Header { from: pane.to_string(), from_name: who.map(|w| w.name.clone()), from_mode: who.and_then(|w| w.mode) };
     frame::user_line(&envelope::encode_from_plugin(&h, Some(RELAY_PLUGIN), &body), pane, Priority::Next, id)
+}
+
+/// Whether the address `from` is marspot's own: no answer to it can
+/// arrive anywhere.
+pub fn from_marspot(from: &str) -> bool {
+    from.starts_with("uds:") && from.rsplit('/').next().is_some_and(|f| f == NOTICE_SENDER || f == SHELL_SENDER)
 }
 
 /// A notice from marspot to the session at `socket`.  marspot acts for

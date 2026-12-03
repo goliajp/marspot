@@ -116,7 +116,9 @@ export KIMI_CODE_NO_AUTO_UPDATE=1 KIMI_DISABLE_TELEMETRY=1 KIMI_CODE_TRUST_WORKS
 KIMI="$HOME/.kimi-code/bin/kimi"
 
 # ── quota: four accounts the stand-in answers for ─────────────────
-# Each home holds a login that never runs out, with a made-up token;
+# Each home holds a login that never runs out, with a made-up token,
+# and a refresh token as kimi has one while signed in (a JWT good to
+# 2100): an empty one is a login that was signed out;
 # the stand-in serves that token's usage from a file this test writes.
 # The week of account 2 renews first, so it is the first choice of
 # every move until it has refused a pane.
@@ -138,10 +140,11 @@ os.replace(path + ".tmp", path)
 PY
 }
 mkdir -p "$SB/accounts"
+REFRESH=eyJhbGciOiJub25lIn0.eyJleHAiOjQxMDI0NDQ4MDB9.e2e
 for n in 0 2 3 4; do
   home="$HOME/.kimi-code-profile-$n"; (( n == 0 )) && home="$HOME/.kimi-code"
   mkdir -p "$home/credentials"
-  printf '{"access_token":"e2e-token-%s","refresh_token":"","expires_at":4102444800,"scope":"","token_type":"Bearer","expires_in":900}\n' "$n" \
+  printf '{"access_token":"e2e-token-%s","refresh_token":"%s","expires_at":4102444800,"scope":"","token_type":"Bearer","expires_in":900}\n' "$n" "$REFRESH" \
     > "$home/credentials/kimi-code.json"
   printf '{"user_id":"u_e2e_%s","nickname":"e2e-account-%s"}\n' "$n" "$n" > "$SB/accounts/e2e-token-$n.me.json"
 done
@@ -238,8 +241,18 @@ hook_to() { # recipient → the address the Claude Code SendMessage hook turns i
     | "$PEER_BIN" claude-hook \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["updatedInput"]["to"])' 2>/dev/null
 }
-for (( i = 0; i < 50; i++ )); do [[ "$(hook_to kimi:proj)" == "uds:$SOCK" ]] && break; sleep 0.5; done
-[[ "$(hook_to kimi:proj)" == "uds:$SOCK" ]] || fail "kimi:proj is not the kimi pane's inbox: $(hook_to kimi:proj)"
+pane_address() { # the address the pane table gives pane $P1's row, which names the kimi's inbox
+  python3 - "$REGISTRY" "$P1" "$SOCK" <<'PY'
+import glob, json, os, sys
+for p in glob.glob(os.path.join(sys.argv[1], ".marspot-panes-*.json")):
+    for row in json.load(open(p)).get("panes", []):
+        if str(row.get("sid")) == sys.argv[2] and row.get("socket") == sys.argv[3] and row.get("address"):
+            print(row["address"])
+PY
+}
+for (( i = 0; i < 50; i++ )); do ADDR="$(pane_address)"; [[ -n "$ADDR" && "$(hook_to kimi:proj)" == "uds:$ADDR" ]] && break; sleep 0.5; done
+[[ -S "$ADDR" ]] || fail "pane $P1 has no address of its own that is served: '$ADDR'"
+[[ "$(hook_to kimi:proj)" == "uds:$ADDR" ]] || fail "kimi:proj is not pane $P1's address $ADDR: $(hook_to kimi:proj)"
 [[ -z "$(hook_to codex:proj)" ]] || fail "codex:proj reached the kimi pane"
 ok "the pane is addressed as kimi:proj, and not as another agent's"
 
@@ -252,6 +265,13 @@ grep -qF "\"from\": \"uds:$SOCK\"" <<<"$out" || fail "the reply did not come fro
 grep -qF 'TAG-IDLE' "$REQUESTS" || fail "the message never reached the model"
 grep -qF 'Read the messages that just arrived from other agent sessions.' "$REQUESTS" || fail "the wake line was not what was submitted"
 ok "an idle kimi is woken once, the model sees the message, and its reply and idle notice come back"
+
+# the address the pane's name stands for reaches the same kimi
+for (( i = 0; i < 60; i++ )); do [[ "$(record status)" == idle ]] && break; sleep 0.5; done
+out="$(env -u PEERBUS_REGISTRY python3 "$ROOT/bin/_peerbus_claude_side.py" "$ADDR" 120 KIMI-E2E-REPLY TAG-ADDR)" \
+  || fail "no reply to a message sent to the pane's address $ADDR: $out"
+grep -qF 'TAG-ADDR' "$REQUESTS" || fail "the message sent to the pane's address never reached the model"
+ok "a message to the pane's own address reaches its kimi and is answered"
 
 # ── 5. a message to a busy kimi waits for the turn's end ──────────
 for (( i = 0; i < 60; i++ )); do [[ "$(record status)" == idle ]] && break; sleep 0.5; done

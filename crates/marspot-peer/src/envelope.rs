@@ -125,6 +125,12 @@ pub fn clean_name(s: &str) -> String {
         .to_string()
 }
 
+/// Whether `content` starts as a message in this envelope does, with
+/// whatever was added after it.
+pub fn starts(content: &str) -> bool {
+    content.strip_prefix('<').and_then(|r| r.strip_prefix(TAG)).is_some_and(|r| r.starts_with([' ', '>']))
+}
+
 pub fn parse(content: &str) -> Option<Parsed> {
     let mut rest = content.strip_prefix('<')?.strip_prefix(TAG)?;
     let mut attr = |name: &str, ok: &dyn Fn(&str) -> bool| -> Option<Option<String>> {

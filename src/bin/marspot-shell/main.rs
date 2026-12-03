@@ -431,11 +431,9 @@ Usage:\n\
     // `ps` lists first.  execv on self-update keeps the same pid, so
     // the file stays valid across a shell swap.
     write_shell_pid();
-    // The silent-update poller: downloads new releases into
-    // `binaries/pending/` in the background, for as long as this is kept.
-    // The product version, not a layer's build number: the updater
-    // compares against a release tag.
-    let updater = marspot::updater::spawn(marspot::PRODUCT_VERSION.to_string());
+    // The silent-update poller, for as long as this is kept.  The product
+    // version, not a layer's build number: releases are tagged with it.
+    let updater = marspot::updater::spawn(marspot::PRODUCT_VERSION.to_string(), plugins::agents::changes::binaries_placed);
 
     let restore_frame = self_exec::take_restore_frame();
     // F3+6.1 — fall back to the persisted window-state.bin when the

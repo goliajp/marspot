@@ -18,7 +18,9 @@ SB="$(mktemp -d "$(dev_tmp "$OWN_SCRATCH").XXXXXX")"
 APP="$SB/Marspot.app"
 PROBE="$SB/ownprobe"
 source "$ROOT/bin/_lsregister.sh"
-FAILED=() STRANGERS=()
+FAILED=()
+# how long the bystander sleeps: a number of this run's own, which _own-signal.sh knows it by
+BY_SECS=$((100000 + $$))
 
 die() {
   echo "FAIL: $*"
@@ -29,17 +31,8 @@ die() {
 bad() { echo "  FAIL  [$STATE] $*"; FAILED+=("[$STATE] $*"); }
 ok() { echo "  ok    [$STATE] $*"; }
 
-# Signals a process this run started, and no other: a pid read from a
-# file can have gone to someone else.
-sig() { # -SIG pid
-  local born
-  [[ $2 =~ ^[0-9]+$ ]] && (( $2 > 300 )) || { echo "    (refused to signal '$2')" >&2; return 1; }
-  born="$(LC_ALL=C ps -o lstart= -p "$2" 2>/dev/null)"
-  [[ -n $born ]] || return 1
-  born="$(LC_ALL=C date -j -f '%a %b %d %T %Y' "$born" +%s 2>/dev/null)"
-  [[ $born =~ ^[0-9]+$ ]] && (( born >= RUN_START )) || { echo "    (refused to signal $2: started '$born', this run at $RUN_START)" >&2; return 1; }
-  kill "$1" "$2" 2>/dev/null
-}
+# shellcheck source=bin/_own-signal.sh
+source "$ROOT/bin/_own-signal.sh"
 
 cleanup() {
   local p
@@ -51,9 +44,11 @@ cleanup() {
       | grep -E 'Setting coalitionID|Another running|previously exited|ClearCoalitions' \
       | sed -E 's/launchservicesd\[[^]]*\] \[com.apple.launchservices:cas\] //' | cut -c1-260 | tail -80 | sed 's/^/    ls| /'
   fi
-  for p in ${STRANGERS[@]+"${STRANGERS[@]}"} $(cat "$SB/launcher.pid" "$SB/by.pid" 2>/dev/null); do
-    sig -9 "$p"
-  done
+  # the launcher first, so that it starts nothing more; then every program
+  # it started, also one the walk gave up waiting for
+  for p in $(cat "$SB/launcher.pid" "$SB/by.pid" 2>/dev/null); do sig -9 "$p"; done
+  sleep 0.2
+  for p in $(cat "$SB/started.pids" 2>/dev/null); do sig -9 "$p"; done
   dev_kill_shell_core
   # a shell a session started while the sandbox was going down
   sleep 0.5; dev_kill_shell_core
@@ -240,7 +235,7 @@ check_stranger() {
   [[ -p $SB/go ]] || { bad "stranger: the launcher's fifo is gone"; return; }
   ( echo 600 > "$SB/go" ) & local w=$!
   wait_file "$SB/gui.pid" 10 || { kill "$w" 2>/dev/null; bad "stranger: the launcher in pane $P1 did not start the program"; return; }
-  gui="$(cat "$SB/gui.pid")"; STRANGERS+=("$gui")
+  gui="$(cat "$SB/gui.pid")"
   for (( i = 0; i < 100; i++ )); do [[ -n "$(ls_record "$gui")" ]] && break; sleep 0.1; done
   sleep 0.7
   listed="$(ls_coalition_pids "$gui" | tr '\n' ' ')"
@@ -293,11 +288,12 @@ while [ -p $SB/go ] && [ \$n -lt 80 ]; do
   read -r secs kind < $SB/go || { sleep 1; continue; }
   n=\$((n + 1))
   if [ "\$kind" = agent ]; then $SB/ownagent agent "\$secs" & else $PROBE gui "\$secs" & fi
+  echo \$! >> $SB/started.pids
   echo \$! > $SB/gui.pid
 done
 EOF
   send_once "$P1" "/bin/sh $SB/launcher.sh &"
-  send_once "$P2" "sleep 100000 & echo \$! > $SB/by.pid"
+  send_once "$P2" "sleep $BY_SECS & echo \$! > $SB/by.pid"
   wait_file "$SB/launcher.pid" 15 && wait_file "$SB/by.pid" 15 || die "the panes' shells never ran what was typed"
   LAUNCHER="$(cat "$SB/launcher.pid")"; BY="$(cat "$SB/by.pid")"
   echo "==> app $L1 in coalition $C0; panes $P1 $P2: sessions $S1 $S2, shells $Z1 $Z2, launcher $LAUNCHER, bystander $BY"

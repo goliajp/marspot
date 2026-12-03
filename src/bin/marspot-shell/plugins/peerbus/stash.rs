@@ -2,9 +2,9 @@
 //! a cap.  At the cap something must give, and it is never a message:
 //! the oldest event that can be had again goes first.  A Codex note
 //! dropped means a turn may have started or ended unheard, so the
-//! threads of that home are read back once more (`reconcile_codex`); a
-//! pass or a check is run again anyway.  Only a stash made all of
-//! messages turns the new one away, and says so: a message the record
+//! threads of that home are read back once more (`reconcile_codex`,
+//! `read_unheard_ends`); a pass or a check is run again anyway.  Only
+//! a stash made all of messages turns the new one away, and says so: a message the record
 //! holds is tried again by the record, any other gets a full-queue
 //! receipt.  Nothing else is dropped: a subscription is taken at once,
 //! an idle notice goes to the pane's record, and the end of the worker,
@@ -43,7 +43,10 @@ impl Worker {
         lx_warn!("peerbus.stash.full", "dropped an event set aside during a call that can be had again");
         if let Event::Rpc { home, .. } = gone {
             // what it said is read back from the thread itself
-            self.bindings.values_mut().filter(|b| b.home == home).for_each(|b| b.reconciled = false);
+            self.bindings.values_mut().filter(|b| b.home == home).for_each(|b| {
+                b.reconciled = false;
+                b.turns.ends_read = false;
+            });
         }
         true
     }

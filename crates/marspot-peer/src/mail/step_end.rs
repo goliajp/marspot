@@ -3,7 +3,7 @@
 //! answer that could not be handed back also sees it on its pane.
 
 use super::event::{Ev, Kind, short};
-use super::machine::{MARSPOT, Mail, Phase, label};
+use super::machine::{MARSPOT, Mail, Msg, Phase, label};
 use super::step::{Cx, Effect};
 
 impl Mail {
@@ -49,6 +49,35 @@ impl Mail {
                 self.attempt(cx, &id);
             }
         }
+    }
+
+    /// `note` for handing over `m`, and for a question to a silent pane
+    /// how to answer it: nobody brings back what its turn says at its end.
+    /// Only if it asks something: an old program's answer is recorded as
+    /// a question of its own, and two such panes would go on for good.
+    pub(super) fn ask_for_a_message(&self, m: &Msg, note: Option<String>) -> Option<String> {
+        if !m.owes_reply() || !self.silent.contains(&m.to) {
+            return note;
+        }
+        let how = format!("if this asks you something, answer with the SendMessage tool, to=\"{}\"; the text your turn ends with does not reach the sender. An answer or a thank-you needs no reply", m.from);
+        Some(note.map_or(how.clone(), |n| format!("{n}. {how}")))
+    }
+
+    /// Message `id` was just handed over.  To a pane whose hooks never say
+    /// what a turn took up (a marspot-peer of 0.23.0 or earlier beside a
+    /// newer shell) that is the last word on it: it is over, neither
+    /// handed over again nor called undelivered later.  With it goes what
+    /// it answered, which waits only to be seen read.
+    pub(super) fn unheard(&mut self, cx: &mut Cx<'_>, id: &str) {
+        if !self.open.get(id).is_some_and(|m| m.phase == Phase::Handed && self.silent.contains(&m.to)) {
+            return;
+        }
+        for q in self.answered_by(id) {
+            if self.open.get(&q).is_some_and(|q| q.phase == Phase::HandedBack) {
+                self.emit(cx, &q, Ev::Lapsed);
+            }
+        }
+        self.emit(cx, id, Ev::Lapsed);
     }
 
     /// Fail message `id`, and tell whoever is waiting on it.  `closed`:

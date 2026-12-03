@@ -31,6 +31,8 @@ pub struct Turn<'a> {
     pub pid: i32,
     pub session: &'a str,
     pub end: bool,
+    /// The turn that ended failed.
+    pub failed: bool,
     pub ids: Vec<String>,
     /// Those of `ids` that started the turn.
     pub opened: Vec<String>,
@@ -58,6 +60,10 @@ pub fn turn_by(t: &Turn<'_>, sending: Option<&str>, deadline: Instant) -> Option
         ("ids", Value::Arr(t.ids.iter().map(|i| i.as_str().into()).collect())),
         ("name", pane.target().full_name().into()),
     ]);
+    if t.failed {
+        // an older message process passes over it
+        req.set("failed", true.into());
+    }
     if !t.opened.is_empty() {
         req.set("opened", Value::Arr(t.opened.iter().map(|i| i.as_str().into()).collect()));
     }

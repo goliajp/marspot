@@ -12,6 +12,7 @@
 //! the hook then puts the mail in front of.
 
 use marspot_term::id_hash::IdMap;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Instant;
@@ -28,15 +29,20 @@ use crate::plugins::{gemini, kimi};
 
 static SPOOLS: Mutex<Option<IdMap<u64, PathBuf>>> = Mutex::new(None);
 
-/// Whether mail waits for the Kimi session in pane `sid`.  One `stat`:
-/// the hook removes the file when it takes the mail.
-pub(crate) fn mail_waiting(sid: u64) -> bool {
+/// The file the mail waiting for the Kimi session in pane `sid` is in.
+/// The hook removes it when it takes the mail, so what arrives later is
+/// in another one.
+pub(crate) type Waiting = (u64, std::time::SystemTime);
+
+/// The mail waiting for the Kimi session in pane `sid`.  One `stat`.
+pub(crate) fn mail_waiting(sid: u64) -> Option<Waiting> {
     let path = SPOOLS.lock().unwrap().as_ref().and_then(|m| m.get(&sid).cloned());
-    path.is_some_and(|p| waiting(&p))
+    path.and_then(|p| waiting(&p))
 }
 
-fn waiting(spool: &std::path::Path) -> bool {
-    std::fs::metadata(spool).is_ok_and(|m| m.len() > 0)
+fn waiting(spool: &std::path::Path) -> Option<Waiting> {
+    let m = std::fs::metadata(spool).ok().filter(|m| m.len() > 0)?;
+    Some((m.ino(), m.created().ok()?))
 }
 
 impl GeminiBinding {
@@ -82,7 +88,7 @@ impl Worker {
             }
             // with mail waiting the pane is about to be woken for it,
             // and the turn that follows ends in a notice of its own
-            if turn_ended && !waiting(&g.spool) {
+            if turn_ended && waiting(&g.spool).is_none() {
                 g.notify(IdleState::Idle);
             }
         }
@@ -112,7 +118,7 @@ impl Worker {
     pub(super) fn kimi_quiet(&mut self, sid: u64) {
         if let Some(g) = self.gemini.get_mut(&sid).filter(|g| g.record.agent == Agent::Kimi)
             && g.record.status == Status::Idle
-            && !waiting(&g.spool)
+            && waiting(&g.spool).is_none()
         {
             g.notify(IdleState::Idle);
         }
@@ -128,11 +134,16 @@ mod tests {
         let d = std::env::temp_dir().join(format!("pb-kimi-{}", marspot_peer::rand::hex(6)));
         std::fs::create_dir_all(&d).unwrap();
         let spool = marspot_peer::spool::path_for(&d, "session_1");
-        assert!(!waiting(&spool), "no file, no mail");
+        assert_eq!(waiting(&spool), None, "no file, no mail");
         marspot_peer::spool::append(&spool, "hello", 4).unwrap();
-        assert!(waiting(&spool));
-        assert_eq!(marspot_peer::spool::take(&spool), vec!["hello".to_string()]);
-        assert!(!waiting(&spool), "taken by the hook");
+        let first = waiting(&spool);
+        assert!(first.is_some());
+        marspot_peer::spool::append(&spool, "again", 4).unwrap();
+        assert_eq!(waiting(&spool), first, "more in the same inbox, for which the pane was woken");
+        assert_eq!(marspot_peer::spool::take(&spool).len(), 2);
+        assert_eq!(waiting(&spool), None, "taken by the hook");
+        marspot_peer::spool::append(&spool, "later", 4).unwrap();
+        assert!(waiting(&spool).is_some_and(|w| Some(w) != first), "a pane nobody looked at in between has to be woken again");
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

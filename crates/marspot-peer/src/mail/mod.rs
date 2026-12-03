@@ -20,6 +20,7 @@
 //!   connections on, put into the record all the same.
 
 pub mod asked;
+mod backoff;
 pub mod book;
 pub mod budget;
 pub mod control;
@@ -56,6 +57,10 @@ mod log_reply_tests;
 #[cfg(test)]
 mod machine_tests;
 #[cfg(test)]
+mod own_sender_tests;
+#[cfg(test)]
 mod reply_limits_tests;
 #[cfg(test)]
 mod reply_tests;
+#[cfg(test)]
+mod silent_tests;

@@ -1,6 +1,7 @@
 """What a stand-in thread does with its input: the model behind it (any
 Responses endpoint, here the test's model stand-in), the MCP servers of
 its config, and the rollout file Codex keeps for it."""
+import calendar
 import glob
 import json
 import os
@@ -24,6 +25,10 @@ def uuid7():
 def iso(t=None):
     t = time.time() if t is None else t
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + ".%03dZ" % int((t % 1) * 1000)
+
+
+def unix(stamp):
+    return calendar.timegm(time.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S"))
 
 
 class Mcp:
@@ -140,7 +145,10 @@ def read_rollout(path):
         if d.get("type") == "session_meta":
             meta = p
         elif d.get("type") == "event_msg" and p.get("type") == "task_started":
-            turns.append({"id": p.get("turn_id"), "status": "completed", "items": []})
+            turns.append({"id": p.get("turn_id"), "status": "completed", "items": [], "error": None,
+                          "startedAt": unix(d["timestamp"]), "completedAt": unix(d["timestamp"])})
+        elif d.get("type") == "event_msg" and p.get("type") == "task_complete" and turns:
+            turns[-1]["completedAt"] = unix(d["timestamp"])
         elif d.get("type") == "response_item" and p.get("type") == "message" and turns:
             text = "".join(c.get("text", "") for c in p.get("content") or [])
             if p.get("role") == "user":

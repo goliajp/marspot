@@ -39,7 +39,7 @@ impl T {
         out
     }
 
-    fn at(&mut self, ms: Ms) -> &mut T {
+    pub(super) fn at(&mut self, ms: Ms) -> &mut T {
         self.now = T0 + ms;
         self
     }
@@ -298,8 +298,8 @@ fn failed_hand_overs_back_off_and_give_up_after_30_minutes() {
 
 #[test]
 fn retries_stop_doubling_at_five_minutes() {
-    assert_eq!(super::machine::backoff(9), 5 * MINUTE);
-    assert_eq!(super::machine::backoff(40), 5 * MINUTE);
+    assert_eq!(super::backoff::backoff(9), 5 * MINUTE);
+    assert_eq!(super::backoff::backoff(40), 5 * MINUTE);
 }
 
 #[test]

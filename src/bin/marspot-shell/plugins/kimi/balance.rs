@@ -150,8 +150,9 @@ impl KimiPlugin {
             let Some(failure) = pane.facts.as_ref().and_then(|f| f.failure.as_ref()).filter(|f| quota::is_quota(f)) else { continue };
             let account = pane.profile.unwrap_or(0);
             let window = accounts::refused_window(self.balance.usage.as_ref(), account, now);
-            let logged_out = accounts::logged_out(self.balance.usage.as_ref(), account, now);
-            let refusal = Refusal { at: failure.at, model: String::new(), logged_out, window };
+            // the service knew whose quota it was, whatever the feed says
+            // of the login: a home on an API key has no login file
+            let refusal = Refusal { at: failure.at, model: String::new(), logged_out: false, window };
             if self.balance.refused.note(account, &refusal) {
                 host.log(LogLevel::Info, "quota.refused", &format!("sid={sid}: account {account} refused a turn at {}", failure.at));
                 news = true;

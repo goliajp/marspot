@@ -22,6 +22,14 @@
 # window shows, whose pixels are not all black (read from the window's
 # buffer: the runner's screen may be locked).
 #
+# With several windows a Codex (the stand-in) runs in one pane and the
+# other sends to it all through the update (bin/_release-update-messages.sh):
+# what was accepted has to arrive, and it says how long nothing was.
+#
+# Afterwards every binary the release holds has to be in the state
+# directory, signed, the message process and the remote clients' running
+# from there, and a pairing can be started.
+#
 # It opens windows and a Dock tile, so it runs under the runner's gui
 # lock (one such job per host at a time), and only while no other job of
 # ours holds the lock: it waits for one (E2E_MAX_WAIT, default 1800 s),
@@ -55,9 +63,9 @@ source "$BIN/_runner-job.sh"
 TAR="marspot-aarch64-apple-darwin.tar.gz"
 WINDOWS="${WINDOWS:-1}"
 GRID="${GRID:-1x1}"
-# the hold, as long as it lasted on mini2 (38-43 s, 2026-11-28..30, one to
-# three windows), rounded up with room to spare
-HOLD="+2m"
+# the hold: 38-43 s on mini2 (2026-11-28..30) without messages, and with
+# several windows as long again as the sender sends, 80 s
+HOLD="+4m"
 
 for f in "$REL/$TAR" "$REL/$TAR.sig" "$REL/feed.json"; do
   [[ -f "$f" ]] || { echo "missing $f — run bin/publish-release.sh --rehearse $REL" >&2; exit 1; }
@@ -69,7 +77,11 @@ rj_ssh "mkdir -p $REMOTE/serve $TOOLS" || { rj_drop; exit 1; }
 scp -q "$DMG" "$HOST:$REMOTE/old.dmg" || { rj_drop; exit 1; }
 scp -q "$REL/$TAR" "$REL/$TAR.sig" "$HOST:$REMOTE/serve/" || { rj_drop; exit 1; }
 scp -q "${RJ_TOOLS[@]/#/$BIN/}" "$BIN/_release-update-runner.sh" "$BIN/_release-update-windows.sh" \
+  "$BIN/_release-update-messages.sh" \
   "$BIN/_surface-png.py" "$HOST:$TOOLS/" || { rj_drop; exit 1; }
+
+rj_ssh "mkdir -p $TOOLS/bin" || { rj_drop; exit 1; }
+scp -qr "$BIN/_codex-standin.sh" "$BIN/codex-standin" "$BIN/_peerbus_mock_model.py" "$HOST:$TOOLS/bin/" || { rj_drop; exit 1; }
 
 if ! rj_wait_own "$MAX_WAIT"; then
   echo "NOT STARTED: a job of ours held $HOST's lock for ${MAX_WAIT}s; nothing was run" >&2

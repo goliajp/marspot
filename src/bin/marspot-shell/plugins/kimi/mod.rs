@@ -168,7 +168,7 @@ pub struct KimiPlugin {
     before: HashMap<pidtree::ProcId, Shown>,
     /// Panes that were woken for the mail now waiting, so one inbox is
     /// one line typed.
-    woken: marspot_term::id_hash::IdSet<u64>,
+    woken: marspot_term::id_hash::IdMap<u64, wake::Mail>,
     /// What is known against each account, and what was done about it.
     balance: balance::Balance,
     /// Every kimi there has been, in a pane or not, by home and
