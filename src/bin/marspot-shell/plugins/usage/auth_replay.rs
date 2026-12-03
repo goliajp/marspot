@@ -49,6 +49,17 @@ impl Passes {
         std::fs::remove_file(self.home.join(format!(".claude-profile-{n}/.credentials.json"))).unwrap();
     }
 
+    /// The keychain answers every read with exit code `code` from now on;
+    /// 44, as at the start, is that it has no such item.
+    pub(in crate::plugins) fn keychain_exits(&self, code: i32) {
+        script(&self.dir.join("security"), &format!("#!/bin/sh\nexit {code}\n"));
+    }
+
+    /// The app starts again: what it holds is what the feed has.
+    pub(super) fn restart(&mut self) {
+        self.held = super::feed_load::load(&std::fs::read_to_string(&self.feed).unwrap());
+    }
+
     /// `token` is refused with `status` from now on.
     pub(in crate::plugins) fn refuse(&self, token: &str, status: u16) {
         std::fs::write(self.dir.join(format!("answer-{token}")), format!("HTTP/2 {status} \r\n\r\n{{}}\n{status}")).unwrap();

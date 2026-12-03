@@ -42,7 +42,7 @@ impl<'a> Clock<'a> {
             return false;
         };
         let at = self.at();
-        // a doubt dated ahead by a clock since set back waits no longer
+        // also for a doubt no look of this pass has dated again
         let left = (due - at).clamp(0, LOOK_AGAIN_S);
         if left > 0 {
             (self.wait)(Duration::from_secs(left as u64));
@@ -71,7 +71,7 @@ pub(super) fn missing(a: &mut Account, at: i64) {
     a.read = ReadState::AuthFailed;
 }
 
-/// A login of `a` is stored and this look said nothing about it.
+/// This look said nothing about the login of `a`.
 pub(super) fn silent(a: &mut Account, at: i64) {
     looked(a, Look::Silent, None, at);
 }
@@ -86,11 +86,11 @@ fn looked(a: &mut Account, look: Look, http: Option<u16>, at: i64) {
     let http = http.map_or_else(|| "-".to_string(), |s| s.to_string());
     let token_ends = a.login.access_expires_at.map_or_else(|| "-".to_string(), iso_utc);
     match (was, a.auth) {
-        (Auth::Ok, Auth::Doubted { .. }) => {
+        (Auth::Ok | Auth::Missed { .. }, Auth::Doubted { .. }) => {
             lx_info!("usage.auth.failed", "login refused once; asked again before it counts", account = account, http = http, token_ends = token_ends);
         }
-        (Auth::Ok | Auth::Doubted { .. }, Auth::LoggedOut) => {
-            let why = if look == Look::Missing { "login refused, then found stored no more" } else { "login refused again with the login stored" };
+        (Auth::Ok | Auth::Missed { .. } | Auth::Doubted { .. }, Auth::LoggedOut) => {
+            let why = if look == Look::Missing { "no login found stored, twice in a row" } else { "login refused again with the login stored" };
             lx_warn!("usage.auth.logged_out", why, account = account, http = http, token_ends = token_ends);
         }
         (Auth::Doubted { .. } | Auth::LoggedOut, Auth::Ok) => {

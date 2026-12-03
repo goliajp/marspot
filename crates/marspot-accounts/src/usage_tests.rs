@@ -15,6 +15,7 @@ fn sample() -> Readings {
                 WindowReading { name: "model:fable-5-2".into(), used: 0.3, resets_at: None },
             ],
             refused_at: None,
+            missed_at: None,
         }],
     }
 }
@@ -22,9 +23,10 @@ fn sample() -> Readings {
 #[test]
 fn readings_read_back_as_written() {
     let mut r = sample();
-    assert!(!r.to_json().contains("refused_at"), "only where there is one");
+    assert!(!r.to_json().contains("refused_at") && !r.to_json().contains("missed_at"), "only where there is one");
     assert_eq!(parse(&r.to_json()).unwrap(), Some(r.clone()));
     r.accounts[0].refused_at = Some(1_795_000_200);
+    r.accounts[0].missed_at = Some(1_795_000_220);
     assert_eq!(parse(&r.to_json()).unwrap(), Some(r));
 }
 

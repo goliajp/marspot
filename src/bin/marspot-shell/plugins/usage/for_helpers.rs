@@ -55,7 +55,7 @@ pub(in crate::plugins) use super::claude::Login;
 /// The login of the claude account at `dir`, as the keychain has it
 /// when it answers `within`.
 pub(in crate::plugins) fn claude_login(dir: &Path, within: std::time::Duration) -> Option<Login> {
-    super::claude::read_login_within(dir, &PathBuf::from(std::env::var_os("HOME")?), within)
+    super::claude::read_login_within(dir, &PathBuf::from(std::env::var_os("HOME")?), within).login()
 }
 
 /// When an account can take a helper again.

@@ -50,8 +50,8 @@ pub(super) fn apply(account: &mut Account, waits: &mut Waits, outcome: Outcome, 
 }
 
 /// Ask the endpoint about one account, with the login stored now, and
-/// keep what it says; or why it was not asked: there is no login, it has
-/// run out or the endpoint said to stay away.
+/// keep what it says; or why it was not asked: there is no login, it
+/// could not be read or has run out, or the endpoint said to stay away.
 fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, now: i64, clock: &Clock) {
     let asked = ask(dir, home, waits, now, KEYCHAIN_WITHIN);
     if let Some(login) = asked.login {
@@ -65,13 +65,17 @@ fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, 
         Ok(refused @ Outcome::AuthError { .. }) => apply(account, waits, refused, clock.at()),
         Ok(outcome) => apply(account, waits, outcome, now),
         Err(Skip::NoLogin) => auth::missing(account, clock.at()),
+        Err(Skip::Unreadable) => {
+            auth::silent(account, now);
+            account.read = ReadState::Unreachable
+        }
         // Not evidence of a logout, also not after a refusal: an access
         // token runs out every few hours on an account no CLI runs on, and
         // the next CLI started there renews it.  Closed for that, the
         // account would get no pane to renew it and stay closed.  A login
         // that cannot be renewed is refused in the pane using it, which
-        // closes the account by itself, or removed by the CLI, which the
-        // next two looks see.
+        // closes the account by itself, or removed by the CLI, which
+        // closes it once two looks in a row find none stored.
         Err(Skip::Expired) => {
             auth::silent(account, now);
             account.read = ReadState::TokenExpired(Renew::Pending)

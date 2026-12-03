@@ -1,0 +1,121 @@
+//! A login that is not there any more, and a keychain that cannot be
+//! read, which is not the same.
+
+use super::*;
+
+/// A locked keychain, as `security` ends when it may not ask.
+const LOCKED: i32 = 36;
+
+#[test]
+fn a_locked_keychain_closes_no_account_also_after_a_refusal() {
+    let _state = sandbox_state_dir();
+    let tmp = TempDir::new("auth-locked");
+    let mut p = read_once(&tmp);
+    p.logout(1);
+    p.keychain_exits(LOCKED);
+    for later in [300, 600, 900] {
+        p.pass(NOW + later, |_| panic!("nothing is in doubt"));
+        let a = &p.held[0];
+        assert_eq!((a.status(), a.auth, a.read.clone()), ("allowed", Auth::Ok, ReadState::Unreachable));
+    }
+
+    // refused once, and locked from the second look on
+    p.login(1, "tok-a", ENDS);
+    p.refuse("tok-a", 401);
+    p.pass(NOW + 1_200, |p| p.logout(1));
+    for later in [1_500, 1_800, 2_100] {
+        p.pass(NOW + later, |_| panic!("nothing new is in doubt"));
+        let a = &p.held[0];
+        assert!(matches!(a.auth, Auth::Doubted { missed: None, .. }), "{:?}", a.auth);
+        assert_eq!((a.status(), a.read.clone()), ("allowed", ReadState::Unreachable));
+    }
+    // it opens again, and the login was there all along
+    p.login(1, "tok-b", ENDS + 28_800);
+    p.answer("tok-b", 17, 9, 31, NOW);
+    p.pass(NOW + 2_400, |_| panic!("it was taken"));
+    assert_eq!((p.held[0].status(), p.held[0].auth), ("allowed", Auth::Ok));
+}
+
+#[test]
+fn a_login_removed_without_a_refusal_is_a_logout_on_the_second_miss_in_a_row() {
+    let _state = sandbox_state_dir();
+    crate::test_log::open();
+    let tmp = TempDir::new("auth-gone");
+    let mut p = read_once(&tmp);
+    p.logout(1);
+    p.pass(NOW + 300, |_| panic!("nothing is in doubt"));
+    assert!(matches!(p.held[0].auth, Auth::Missed { .. }), "{:?}", p.held[0].auth);
+    assert_eq!((p.held[0].status(), p.held[0].read.clone()), ("allowed", ReadState::AuthFailed), "one miss closes nothing");
+
+    // one that could not be read comes between: not in a row
+    p.keychain_exits(LOCKED);
+    p.pass(NOW + 600, |_| panic!("nothing is in doubt"));
+    p.keychain_exits(44);
+    p.pass(NOW + 900, |_| panic!("nothing is in doubt"));
+    assert_eq!(p.held[0].status(), "allowed");
+
+    p.pass(NOW + 1_200, |_| panic!("nothing is in doubt"));
+    assert_eq!((p.held[0].status(), p.held[0].auth), ("auth_error", Auth::LoggedOut));
+    let tags: Vec<String> = said().into_iter().map(|(t, _)| t).collect();
+    assert_eq!(tags, ["usage.auth.logged_out"]);
+}
+
+#[test]
+fn a_login_removed_across_a_restart_closes_its_account() {
+    let _state = sandbox_state_dir();
+    let tmp = TempDir::new("auth-gone-restart");
+    let mut p = read_once(&tmp);
+    p.refuse("tok-a", 401);
+    p.pass(NOW + 300, |p| p.logout(1));
+    p.restart();
+    assert_eq!((p.held[0].status(), p.held[0].auth), ("allowed", Auth::Ok), "a doubt is not in the feed");
+    p.pass(NOW + 310, |_| panic!("nothing is in doubt"));
+    assert_eq!(p.held[0].status(), "allowed");
+    p.pass(NOW + 610, |_| panic!("nothing is in doubt"));
+    assert_eq!((p.held[0].status(), p.held[0].auth), ("auth_error", Auth::LoggedOut));
+    p.restart();
+    assert_eq!(p.held[0].auth, Auth::LoggedOut);
+}
+
+/// The clock was set back an hour after a refusal, and no look since
+/// answers: one pass waits for its second look, not each one.
+#[test]
+fn a_doubt_dated_ahead_is_waited_for_in_one_pass_at_most() {
+    let _state = sandbox_state_dir();
+    let tmp = TempDir::new("auth-ahead");
+    let mut p = read_once(&tmp);
+    p.logout(1);
+    p.keychain_exits(LOCKED);
+    p.held[0].auth = Auth::Doubted { since: NOW + 3_600, missed: None };
+    let waits = std::cell::Cell::new(0);
+    for later in [300, 600, 900] {
+        p.pass(NOW + later, |_| waits.set(waits.get() + 1));
+    }
+    assert!(waits.get() <= 1, "{}", waits.get());
+    assert!(matches!(p.held[0].auth, Auth::Doubted { since, .. } if since <= NOW + 330), "{:?}", p.held[0].auth);
+}
+
+/// The same for a codex home: whose app-server says nothing of its
+/// login, and whose CLI is not there any more.
+#[test]
+fn a_codex_doubt_dated_ahead_is_waited_for_in_one_pass_at_most() {
+    let _state = sandbox_state_dir();
+    let tmp = TempDir::new("auth-codex-ahead");
+    let home = std::fs::canonicalize(tmp.path()).unwrap();
+    let dir = codex_home(&home);
+    let nothing = CODEX_REFUSED.replace("401 Unauthorized", "connection reset");
+    std::fs::write(home.join("said"), nothing).unwrap();
+    for gone in [false, true] {
+        if gone {
+            std::fs::remove_file(dir.join("packages/standalone/current/bin/codex")).unwrap();
+        }
+        let ahead = Auth::Doubted { since: NOW + 3_600, missed: None };
+        let mut held = vec![Account { name: "Codex 1".into(), auth: ahead, last_read: NOW, ..Account::default() }];
+        let mut waits = 0;
+        for later in [300, 600, 900] {
+            held = codex::pass_by(&home, held, &mut Clock::with_wait(NOW + later, |_| waits += 1), &mut Vec::new());
+            assert!(matches!(held[0].auth, Auth::Doubted { .. }), "{:?}", held[0].auth);
+        }
+        assert!(waits <= 1, "{waits}, CLI gone: {gone}");
+    }
+}

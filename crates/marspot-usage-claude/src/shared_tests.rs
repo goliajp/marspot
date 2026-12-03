@@ -82,7 +82,7 @@ fn calls(t: &Path) -> usize {
 
 fn stale(dir: &Dir, now: i64) {
     dir.create().unwrap();
-    let old = AccountUsage { profile: 3, label: "P3".into(), open: true, read_at: now - 3_000, windows: vec![], refused_at: None };
+    let old = AccountUsage { profile: 3, label: "P3".into(), open: true, read_at: now - 3_000, windows: vec![], refused_at: None, missed_at: None };
     usage::write(dir, &Readings { agent: Agent::Claude, read_at: now - STALE_S, accounts: vec![old] }).unwrap();
 }
 
@@ -103,7 +103,7 @@ fn a_pass_writes_each_read_account_and_keeps_the_rest_as_they_were() {
     assert_eq!(p1.window("week").map(|w| (w.used, w.resets_at)), Some((0.62, Some(1_795_064_400))));
     assert_eq!(p1.window(FABLE_WINDOW).map(|w| w.used), Some(0.82));
     assert_eq!(r.accounts.iter().map(|a| a.profile).collect::<Vec<_>>(), [1, 3], "P2 was refused and had no row; P3 has no login");
-    assert_eq!((r.accounts[1].open, r.accounts[1].read_at), (false, now - 3_000), "kept as it was, and shut");
+    assert_eq!((r.accounts[1].open, r.accounts[1].read_at), (true, now - 3_000), "kept as it was: one look shuts nothing");
     assert_eq!(calls(&t.0), 2, "the account without a login was not asked");
     let waits = std::fs::read_to_string(waits_file(&dir)).unwrap();
     assert_eq!(waits, format!(r#"{{"2@x":{}}}"#, now + 120));
@@ -213,103 +213,5 @@ fn a_keychain_that_never_answers_holds_the_poll_lock_no_longer_than_the_pass() {
     assert!(FileLock::poll(&dir).unwrap().is_some(), "the poll lock was let go");
 }
 
-/// P1 logged in with a token that is refused; `tok-new` would be read.
-struct Refusing {
-    t: Tmp,
-    now: i64,
-    curl: PathBuf,
-    security: PathBuf,
-}
-
-impl Refusing {
-    fn new(name: &str) -> Refusing {
-        let t = Tmp::new(name);
-        let now = marspot_accounts::unix_now();
-        account(&t.0.join("home"), 1, Some(now + 3_600));
-        std::fs::write(t.0.join("body"), BODY).unwrap();
-        let curl = format!(
-            "#!/bin/sh\nc=$(cat)\necho x >> '{calls}'\ncase \"$c\" in\n\
-             *'Bearer tok-new\"'*) printf 'HTTP/2 200 \\r\\n\\r\\n'; cat '{body}'; printf '\\n200' ;;\n\
-             *) printf 'HTTP/2 401 \\r\\n\\r\\n{{}}\\n401' ;;\nesac\n",
-            calls = t.0.join("calls").display(),
-            body = t.0.join("body").display(),
-        );
-        let curl = script(&t.0.join("curl"), &curl);
-        let security = script(&t.0.join("security"), "#!/bin/sh\nexit 44\n");
-        Refusing { now, curl, security, t }
-    }
-
-    fn renew(&self) {
-        let login = format!(r#"{{"claudeAiOauth":{{"accessToken":"tok-new","expiresAt":{}}}}}"#, (self.now + 28_800) * 1000);
-        std::fs::write(self.t.0.join("home/.claude-profile-1/.credentials.json"), login).unwrap();
-    }
-
-    /// P1 as the passes before left it: open, its login refused at
-    /// `refused_at` if ever.
-    fn row(&self, refused_at: Option<i64>) -> AccountUsage {
-        AccountUsage { profile: 1, label: "P1".into(), open: true, read_at: self.now - 600, windows: vec![], refused_at }
-    }
-
-    /// P1's row after a pass over `row` at `now`, and the requests that
-    /// took.  `wait` stands for the time before the second look.
-    fn pass(&self, row: AccountUsage, now: i64, limits: Limits, wait: &mut Wait) -> (AccountUsage, usize) {
-        let before = Readings { agent: Agent::Claude, read_at: row.read_at, accounts: vec![row] };
-        let had = calls(&self.t.0);
-        let pass = || pass(&self.t.0.join("home"), &self.t.0.join("waits"), Some(&before), now, limits, wait);
-        let got = crate::seams::with_curl(self.curl.clone(), || crate::seams::with_keychain(self.security.clone(), pass));
-        (got.accounts[0].clone(), calls(&self.t.0) - had)
-    }
-}
-
-/// Too short for a second look.
-const SHORT: Limits = Limits { pass: Duration::from_secs(15), ..Limits::DEFAULT };
-
-#[test]
-fn a_row_is_shut_by_the_second_refusal_of_its_login_not_the_first() {
-    let r = Refusing::new("twice");
-    let (row, asked) = r.pass(r.row(None), r.now, Limits::DEFAULT, &mut |_| true);
-    assert_eq!((row.open, row.refused_at, asked), (false, None, 2));
-
-    let r = Refusing::new("renewed");
-    let renew = &mut |_| {
-        r.renew();
-        true
-    };
-    let (row, asked) = r.pass(r.row(None), r.now, Limits::DEFAULT, renew);
-    assert_eq!((row.open, row.refused_at, asked, row.window("week").map(|w| w.used)), (true, None, 2, Some(0.62)));
-}
-
-/// A pass whose refusals all come too late for a second look, one after
-/// another: the next pass is the second look.
-#[test]
-fn a_refusal_with_no_time_for_a_second_look_is_settled_by_the_next_pass() {
-    let r = Refusing::new("late");
-    let (row, asked) = r.pass(r.row(None), r.now, SHORT, &mut no_wait);
-    assert!(row.open && asked == 1, "one refusal alone shuts nothing");
-    assert!(row.refused_at.is_some_and(|at| (r.now..r.now + 15).contains(&at)), "{row:?}");
-    let next = due_at(r.now);
-    let (shut, asked) = r.pass(row.clone(), next, SHORT, &mut no_wait);
-    assert_eq!((shut.open, shut.refused_at, asked), (false, None, 1));
-
-    r.renew();
-    let (read, _) = r.pass(row, next, SHORT, &mut no_wait);
-    assert_eq!((read.open, read.refused_at), (true, None), "answered: the doubt is over");
-}
-
-#[test]
-fn a_doubt_too_old_to_be_the_first_refusal_starts_again() {
-    let r = Refusing::new("old-doubt");
-    let (row, _) = r.pass(r.row(Some(r.now - crate::auth::DOUBT_STANDS_S - 60)), r.now, SHORT, &mut no_wait);
-    assert!(row.open && row.refused_at.is_some_and(|at| at >= r.now), "{row:?}");
-}
-
-#[test]
-fn a_pass_told_to_end_takes_no_second_look_and_keeps_the_doubt() {
-    let r = Refusing::new("closing");
-    let mut waited = 0;
-    let (row, asked) = r.pass(r.row(None), r.now, Limits::DEFAULT, &mut |_| {
-        waited += 1;
-        false
-    });
-    assert_eq!((waited, asked, row.open, row.refused_at.is_some()), (1, 1, true, true));
-}
+#[path = "shared_login_tests.rs"]
+mod login;

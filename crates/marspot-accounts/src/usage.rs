@@ -13,11 +13,13 @@
 //! `week`, `five_hour`, and `model:<label>` for a model's own window.
 //! An account's `read_at` defaults to the file's.  `refused_at`, only
 //! on an account whose login was refused once and not settled since, is
-//! when that was; a reader that does not know it loses nothing.  An entry that does
-//! not read (a field missing or of the wrong type, a share outside 0 to
-//! 10) is left out on its own; a file that does not read at all is as
-//! if there were none; a `v` above `V.1` is `Error::Version`.  Only the
-//! process holding `usage/poll.lock` writes it.
+//! when that was, and `missed_at`, only on one whose login the last look
+//! did not find stored, when that was first so; a reader that does not
+//! know them loses nothing.  An entry that does not read (a field
+//! missing or of the wrong type, a share outside 0 to 10) is left out on
+//! its own; a file that does not read at all is as if there were none; a
+//! `v` above `V.1` is `Error::Version`.  Only the process holding
+//! `usage/poll.lock` writes it.
 
 use std::io::{self, Write as _};
 
@@ -51,6 +53,9 @@ pub struct AccountUsage {
     pub windows: Vec<WindowReading>,
     /// When its login was refused, while one refusal is all there is.
     pub refused_at: Option<i64>,
+    /// When its login was first not found stored, while one look is all
+    /// there is.
+    pub missed_at: Option<i64>,
 }
 
 impl AccountUsage {
@@ -101,6 +106,9 @@ impl Readings {
             if let Some(at) = a.refused_at {
                 o.set("refused_at", Value::from(at));
             }
+            if let Some(at) = a.missed_at {
+                o.set("missed_at", Value::from(at));
+            }
             o
         });
         obj([
@@ -137,6 +145,7 @@ fn account(a: &Value, file_read_at: i64) -> Option<AccountUsage> {
         },
         windows,
         refused_at: int(a, "refused_at", 9e15),
+        missed_at: int(a, "missed_at", 9e15),
     })
 }
 

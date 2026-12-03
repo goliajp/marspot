@@ -57,6 +57,7 @@ fn readings(used: &[(u8, f64)]) -> Readings {
             read_at: now,
             windows: vec![WindowReading { name: "week".into(), used: *u, resets_at: Some(now + 90 * 3600) }],
             refused_at: None,
+            missed_at: None,
         })
         .collect();
     Readings { agent: Agent::Claude, read_at: now, accounts }

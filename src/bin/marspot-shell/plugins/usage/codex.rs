@@ -235,7 +235,10 @@ pub(super) fn apply(account: &mut Account, outcome: Outcome, now: i64) {
         }
         Outcome::AuthError { http, current } if account.has_reading() => auth::refused(account, http, current, now),
         Outcome::AuthError { .. } => account.read = ReadState::AuthFailed,
-        Outcome::Nothing => account.read = ReadState::Unreachable,
+        Outcome::Nothing => {
+            auth::silent(account, now);
+            account.read = ReadState::Unreachable
+        }
     }
 }
 
@@ -274,7 +277,7 @@ pub(super) fn pass_by(home: &Path, mut held: Vec<Account>, clock: &mut Clock, re
 
 /// Ask one home, when its CLI is installed.
 fn poll(h: &Home, account: &mut Account, now: i64, clock: &Clock, resets: &mut Vec<AccountResets>) {
-    let Some(bin) = cli(&h.path) else { return };
+    let Some(bin) = cli(&h.path) else { return auth::silent(account, now) };
     account.account_id = crate::plugins::codex::account_id_of(&h.path);
     let replies = ask(&bin, &h.path);
     if let Some(r) = super::codex_resets::of_replies(&replies, now) {

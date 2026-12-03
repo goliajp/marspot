@@ -105,46 +105,38 @@ pub fn waits_file(dir: &Dir) -> PathBuf {
 /// One read of every account under `home`, as readings.  An account
 /// that could not be read, or was not reached within the pass's limit,
 /// keeps its row in `before` with its old time, and is shut when its
-/// login is missing or expired, or was refused twice ([`Auth`]).  A
-/// refusal this pass has no time to look at again is kept in the row:
-/// the next pass, whichever process makes it, is the second look.
+/// login is gone ([`Auth`]): refused twice, or twice not found stored.
+/// What one look found, and this pass has no time to look at again, is
+/// kept in the row: the next pass, whichever process makes it, is the
+/// second look.
 pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64, limits: Limits, wait: &mut Wait) -> Readings {
     let started = Instant::now();
     let until = started + limits.pass;
     let mut waits = Waits::load(waits_file);
     waits.prune(now);
-    let kept = |dir: &ConfigDir, open: Option<bool>| {
-        let mut row = before?.accounts.iter().find(|a| a.profile == dir.profile)?.clone();
-        row.open = open.unwrap_or(row.open);
-        Some(row)
-    };
+    let kept = |dir: &ConfigDir| before?.accounts.iter().find(|a| a.profile == dir.profile).cloned();
     let mut accounts: Vec<AccountUsage> = Vec::new();
     let mut doubted: Vec<(ConfigDir, Duration)> = Vec::new();
     for dir in config_dirs(home) {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            accounts.extend(kept(&dir, None));
+            accounts.extend(kept(&dir));
             continue;
         }
         let row = match ask(&dir, home, &waits, now, left.min(limits.login)).got {
             Ok(Outcome::Read(r)) => row_of(dir.profile, &r),
-            Ok(Outcome::Wait(until)) => {
-                waits.wait(&dir.email, until);
-                kept(&dir, None)
-            }
-            Ok(Outcome::AuthError { current, .. }) => {
-                let mut row = kept(&dir, None);
-                // a row already shut stays so whatever a second look says
-                if let Some(row) = row.as_mut().filter(|r| r.open) {
-                    let after = started.elapsed();
-                    if refused(row, current, now + after.as_secs() as i64).look_again_at(now).is_some() {
-                        doubted.push((dir, after));
-                    }
+            got => {
+                if let Ok(Outcome::Wait(until)) = got {
+                    waits.wait(&dir.email, until);
+                }
+                let after = started.elapsed();
+                let mut row = kept(&dir);
+                let known = row.as_mut().map(|r| looked(r, &got, now + after.as_secs() as i64));
+                if known.is_some_and(|k| k.look_again_at(now).is_some()) {
+                    doubted.push((dir, after));
                 }
                 row
             }
-            Err(Skip::NoLogin | Skip::Expired) => kept(&dir, Some(false)),
-            Ok(Outcome::Nothing) | Err(Skip::Waiting(_)) => kept(&dir, None),
         };
         accounts.extend(row);
     }
@@ -166,21 +158,35 @@ pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64,
     Readings { agent: Agent::Claude, read_at: now, accounts }
 }
 
-/// `row`'s login was refused at `at`: what that makes of it, kept in the
-/// row.
-fn refused(row: &mut AccountUsage, current: bool, at: i64) -> Auth {
-    let known = row.refused_at.map_or(Auth::Ok, |since| Auth::Doubted { since, missed: false });
-    let auth = known.after(Look::Refused { current }, at);
+/// What a look at `at` that read nothing makes of the login of `row`,
+/// kept in the row.  A row already shut stays so until a read.
+///
+/// A token that has run out shuts nothing: it does so every few hours on
+/// an account no CLI runs on, and a session started there renews it.
+fn looked(row: &mut AccountUsage, got: &Result<Outcome, Skip>, at: i64) -> Auth {
+    let look = match got {
+        Ok(Outcome::AuthError { current, .. }) => Look::Refused { current: *current },
+        Err(Skip::NoLogin) => Look::Missing,
+        Ok(Outcome::Read(_)) => Look::Taken,
+        Ok(Outcome::Wait(_) | Outcome::Nothing) | Err(Skip::Unreadable | Skip::Expired | Skip::Waiting(_)) => Look::Silent,
+    };
+    let known = match (row.open, row.refused_at, row.missed_at) {
+        (false, ..) => Auth::LoggedOut,
+        (true, Some(since), missed) => Auth::Doubted { since, missed },
+        (true, None, Some(at)) => Auth::Missed { at },
+        (true, None, None) => Auth::Ok,
+    };
+    let auth = known.after(look, at);
     row.open = auth != Auth::LoggedOut;
-    row.refused_at = match auth {
-        Auth::Doubted { since, .. } => Some(since),
-        Auth::Ok | Auth::LoggedOut => None,
+    (row.refused_at, row.missed_at) = match auth {
+        Auth::Doubted { since, missed } => (Some(since), missed),
+        Auth::Missed { at } => (None, Some(at)),
+        Auth::Ok | Auth::LoggedOut => (None, None),
     };
     auth
 }
 
-/// The second look at the login of `row`, at `at`: it is shut only when
-/// refused again.
+/// The second look at the login of `row`, at `at`.
 fn look_again(dir: &ConfigDir, home: &Path, waits: &mut Waits, at: i64, within: Duration, row: &mut AccountUsage) {
     match ask(dir, home, waits, at, within).got {
         Ok(Outcome::Read(r)) => {
@@ -188,12 +194,12 @@ fn look_again(dir: &ConfigDir, home: &Path, waits: &mut Waits, at: i64, within: 
                 *row = read;
             }
         }
-        Ok(Outcome::Wait(until)) => waits.wait(&dir.email, until),
-        Ok(Outcome::AuthError { current, .. }) => {
-            refused(row, current, at);
+        got => {
+            if let Ok(Outcome::Wait(until)) = got {
+                waits.wait(&dir.email, until);
+            }
+            looked(row, &got, at);
         }
-        // a login gone by now is shut by the next pass, if it still is
-        Ok(Outcome::Nothing) | Err(_) => {}
     }
 }
 
@@ -212,7 +218,7 @@ pub fn row_of(profile: u8, r: &Reading) -> Option<AccountUsage> {
     if let Some(f) = fable {
         windows.push(WindowReading { name: FABLE_WINDOW.into(), used: f.window.util.clamp(0.0, 10.0), resets_at: f.window.reset.or(week.reset) });
     }
-    Some(AccountUsage { profile, label: format!("P{profile}"), open: !refused, read_at: week.seen, windows, refused_at: None })
+    Some(AccountUsage { profile, label: format!("P{profile}"), open: !refused, read_at: week.seen, windows, refused_at: None, missed_at: None })
 }
 
 #[cfg(test)]

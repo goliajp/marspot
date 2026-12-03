@@ -9,6 +9,7 @@ use marspot_json::{self as json, Value};
 
 use crate::dirs::ConfigDir;
 use crate::http::{self, Response};
+use crate::login::Stored;
 use crate::reading::{Credits, ModelWindow, Reading, WEEK_MINUTES, Window};
 use crate::waits::Waits;
 
@@ -124,7 +125,10 @@ pub struct LoginFacts {
 /// Why the endpoint was not asked.
 #[derive(Debug, PartialEq)]
 pub enum Skip {
+    /// None is stored.
     NoLogin,
+    /// What is stored could not be read.
+    Unreadable,
     Expired,
     /// It said to stay away until this unix time.
     Waiting(i64),
@@ -132,13 +136,13 @@ pub enum Skip {
 
 #[derive(Debug, PartialEq)]
 pub struct Asked {
-    /// None when no login was found.
+    /// None when no login was read.
     pub login: Option<LoginFacts>,
     pub got: Result<Outcome, Skip>,
 }
 
-/// Ask the endpoint about the account at `dir`, unless there is no
-/// login, it has run out or the endpoint said to stay away.  The
+/// Ask the endpoint about the account at `dir`, unless no login could
+/// be read, it has run out or the endpoint said to stay away.  The
 /// keychain is given `within` to answer, curl its own limit.  After a
 /// refusal the login is read once more, in what is left of `within`: the
 /// CLI may have replaced it while the request was out.
@@ -146,8 +150,10 @@ pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64, within: Durati
     let started = Instant::now();
     let read = crate::login::read_login_within(&dir.path, home, within);
     let left = within.saturating_sub(started.elapsed());
-    let Some(login) = read else {
-        return Asked { login: None, got: Err(Skip::NoLogin) };
+    let login = match read {
+        Stored::Login(login) => login,
+        Stored::Absent => return Asked { login: None, got: Err(Skip::NoLogin) },
+        Stored::Unreadable => return Asked { login: None, got: Err(Skip::Unreadable) },
     };
     let facts = LoginFacts { tier: login.tier.clone(), expires_at: login.expires_at.map(|ms| ms / 1000) };
     let got = if login.expired(now) {
@@ -158,7 +164,7 @@ pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64, within: Durati
         let mut got = outcome(http::get(USAGE_URL, &login.token).as_ref(), now);
         if let Outcome::AuthError { current, .. } = &mut got {
             let stored = crate::login::read_login_within(&dir.path, home, left);
-            *current = stored.is_some_and(|s| s.token == login.token);
+            *current = stored.login().is_some_and(|s| s.token == login.token);
         }
         Ok(got)
     };

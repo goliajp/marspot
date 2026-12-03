@@ -13,7 +13,7 @@ fn w(name: &str, used: f64) -> WindowReading {
 fn account(profile: u8, week: f64, fable: Option<f64>, read_at: i64) -> AccountUsage {
     let mut windows = vec![w("week", week)];
     windows.extend(fable.map(|f| w("model:fable-5-2", f)));
-    AccountUsage { profile, label: format!("P{profile}"), open: true, read_at, windows, refused_at: None }
+    AccountUsage { profile, label: format!("P{profile}"), open: true, read_at, windows, refused_at: None, missed_at: None }
 }
 
 fn readings(accounts: Vec<AccountUsage>) -> Readings {

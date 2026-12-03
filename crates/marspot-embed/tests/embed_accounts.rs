@@ -25,6 +25,7 @@ fn readings(sb: &Sandbox, used: &[(u8, f64)]) {
             read_at: now,
             windows: vec![WindowReading { name: "week".into(), used: *u, resets_at: Some(now + 50 * 3600) }],
             refused_at: None,
+            missed_at: None,
         })
         .collect();
     accounts(sb).create().unwrap();
@@ -134,7 +135,7 @@ fn fresh_since(sb: &Sandbox, since: i64, secs: u64) -> Readings {
 fn stale(sb: &Sandbox, now: i64) {
     let read_at = now - usage::STALE_S - 60;
     let windows = vec![WindowReading { name: "week".into(), used: 0.1, resets_at: Some(now + 50 * 3600) }];
-    let row = AccountUsage { profile: 1, label: "P1".into(), open: true, read_at, windows, refused_at: None };
+    let row = AccountUsage { profile: 1, label: "P1".into(), open: true, read_at, windows, refused_at: None, missed_at: None };
     accounts(sb).create().unwrap();
     usage::write(&accounts(sb), &Readings { agent: marspot_accounts::Agent::Claude, read_at, accounts: vec![row] }).unwrap();
 }

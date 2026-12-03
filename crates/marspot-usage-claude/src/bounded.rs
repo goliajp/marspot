@@ -13,6 +13,8 @@ const KEEP: usize = 64 * 1024;
 
 pub struct Out {
     pub ok: bool,
+    /// What it exited with; none when a signal ended it.
+    pub code: Option<i32>,
     pub stdout: String,
     pub stderr: String,
 }
@@ -64,7 +66,7 @@ pub fn run(cmd: &mut Command, input: Option<&'static [u8]>, within: Duration) ->
     // its output closed, it is at its end: the sleep is for one that is not
     loop {
         match child.try_wait().map_err(|e| format!("{what}: {e}"))? {
-            Some(status) => return Ok(Out { ok: status.success(), stdout, stderr }),
+            Some(status) => return Ok(Out { ok: status.success(), code: status.code(), stdout, stderr }),
             None if Instant::now() >= until => return Err(end(&mut child, &what, within)),
             None => std::thread::sleep(Duration::from_millis(5)),
         }
@@ -97,6 +99,6 @@ mod tests {
         assert!(r.ok);
         assert_eq!(r.stdout, "hello");
         let r = run(Command::new("/bin/sh").args(["-c", "echo no >&2; exit 3"]), None, Duration::from_secs(20)).unwrap();
-        assert!(!r.ok && r.stderr == "no\n");
+        assert!(!r.ok && r.code == Some(3) && r.stderr == "no\n");
     }
 }
