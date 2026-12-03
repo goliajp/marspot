@@ -2,6 +2,7 @@
 
 use super::Run;
 use crate::quota::Class;
+use crate::sched::sim::acct::{KAPPA, Windowed};
 use crate::sched::sim::script::{Quota, ResetKind, WEEK_S};
 use crate::sched::sim::state::Ev;
 
@@ -56,9 +57,7 @@ impl Run<'_> {
     fn reset(&mut self, i: usize, t: i64) {
         let mut x = self.cfg.script.resets[i];
         if x.acct == 0 {
-            // a grant is claimed on the account with the least left now
-            let left = |a: &crate::sched::sim::acct::Windowed| if x.kind == ResetKind::Window { a.v } else { a.w };
-            let Some(a) = self.st.windowed.iter().filter(|a| !a.lost).min_by(|a, b| left(a).total_cmp(&left(b)).then(a.id.cmp(&b.id))) else { return };
+            let Some(a) = claimed(&self.st.windowed, x.kind, t) else { return };
             x.acct = a.id;
         }
         self.st.out_at.iter_mut().for_each(|o| *o = None);
@@ -162,6 +161,17 @@ impl Run<'_> {
     }
 }
 
+/// The account a grant is claimed on: where what it gives back has the
+/// longest to be used, the room given back times the time to the renewal
+/// that would give it back anyway.
+fn claimed(accounts: &[Windowed], kind: ResetKind, t: i64) -> Option<&Windowed> {
+    let worth = |a: &Windowed| {
+        let back = if kind == ResetKind::Window { KAPPA - a.v } else { 1.0 - a.w };
+        back.max(0.0) * (a.renew - t).clamp(0, WEEK_S) as f64
+    };
+    accounts.iter().filter(|a| !a.lost).max_by(|a, b| worth(a).total_cmp(&worth(b)).then(b.id.cmp(&a.id)))
+}
+
 /// A credited pane whose week is spent goes to the other account while
 /// that one has week; it stays and pays otherwise, under every policy.
 fn credited_spent(st: &mut crate::sched::sim::state::State) {
@@ -175,5 +185,22 @@ fn credited_spent(st: &mut crate::sched::sim::state::State) {
         if let Some(o) = st.credited.iter().find(|a| a.w > 0.0) {
             st.panes[k].on = o.id;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sched_sim_a_reset_is_claimed_where_its_room_has_time_to_be_used() {
+        let a = |id: u8, w: f64, v: f64, renew_h: i64| Windowed { id, w, v, renew: renew_h * 3600, lost: false };
+        let on = |accounts: &[Windowed], kind: ResetKind| claimed(accounts, kind, 0).map(|a| a.id);
+        // spent on the eve of its renewal: the one half spent with days to go
+        assert_eq!(on(&[a(1, 0.0, 0.0, 2), a(2, 0.5, 0.25, 96)], ResetKind::Full), Some(2));
+        // the same time left: the one with less left, then the lower number
+        assert_eq!(on(&[a(1, 0.5, 0.0, 96), a(2, 0.1, 0.0, 96), a(3, 0.1, 0.0, 96)], ResetKind::Full), Some(2));
+        assert_eq!(on(&[a(1, 0.0, KAPPA, 96), a(2, 0.9, 0.1, 96)], ResetKind::Window), Some(2));
+        assert_eq!(on(&[Windowed { lost: true, ..a(1, 0.0, 0.0, 96) }], ResetKind::Full), None);
     }
 }
