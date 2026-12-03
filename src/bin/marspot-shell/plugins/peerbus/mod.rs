@@ -58,6 +58,7 @@ mod names;
 mod notice_mail;
 mod others;
 mod pair;
+mod peer_age;
 mod records;
 mod seen;
 mod stash;

@@ -37,6 +37,7 @@ impl Mail {
         let text = match &e.ev {
             Ev::Failed { reason } => format!("failed: {reason}"),
             Ev::Read => format!("answered, delivered to {from} and read"),
+            Ev::Lapsed if m.answer.is_none() => format!("handed to {}; whether it was read is not known", label(&self.names, &m.to)),
             Ev::Lapsed => format!("answered, delivered to {from}"),
             _ if m.owes_reply() => return,
             _ => format!("taken up by {}; no answer was asked for", label(&self.names, &m.to)),

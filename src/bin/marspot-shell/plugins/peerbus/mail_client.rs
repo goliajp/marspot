@@ -118,9 +118,10 @@ pub(super) fn relays(dir: &Path) -> Vec<(String, i32)> {
         .collect()
 }
 
-/// The panes of `owner` that are open; false when not told.
-pub(super) fn tell_panes(dir: &Path, owner: &str, open: &[u16]) -> bool {
+/// The panes of `owner` that are open, and whether their hooks report
+/// no turns (`peer_age`); false when not told.
+pub(super) fn tell_panes(dir: &Path, owner: &str, open: &[u16], silent_hooks: bool) -> bool {
     let codes = Value::Arr(open.iter().map(|c| i64::from(*c).into()).collect());
-    let req = obj([("op", "panes".into()), ("owner", owner.into()), ("open", codes)]);
+    let req = obj([("op", "panes".into()), ("owner", owner.into()), ("open", codes), ("silent_hooks", silent_hooks.into())]);
     ask(dir, &req.to_json(), ANSWER).is_some_and(|v| answer(v).is_ok())
 }

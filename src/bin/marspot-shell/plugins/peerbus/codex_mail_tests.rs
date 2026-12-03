@@ -178,7 +178,7 @@ impl World {
         let me = std::process::id() as i32;
         panes::write(&Table { owner: w.owner.clone(), pid: me, proc_start: marspot_peer::proc::lstart(me).unwrap(), panes: table.clone() }).unwrap();
         w.pane_table = table;
-        assert!(super::mail_client::tell_panes(&mail_dir(), &w.owner, &[CODEX, ASKER]));
+        assert!(super::mail_client::tell_panes(&mail_dir(), &w.owner, &[CODEX, ASKER], false));
     }
 
     pub(super) fn ask(&self, req: &str) -> Value {

@@ -51,6 +51,23 @@ impl Mail {
         }
     }
 
+    /// Message `id` was just handed over.  To a pane whose hooks never say
+    /// what a turn took up (a marspot-peer of 0.23.0 or earlier beside a
+    /// newer shell) that is the last word on it: it is over, neither
+    /// handed over again nor called undelivered later.  With it goes what
+    /// it answered, which waits only to be seen read.
+    pub(super) fn unheard(&mut self, cx: &mut Cx<'_>, id: &str) {
+        if !self.open.get(id).is_some_and(|m| m.phase == Phase::Handed && self.silent.contains(&m.to)) {
+            return;
+        }
+        for q in self.answered_by(id) {
+            if self.open.get(&q).is_some_and(|q| q.phase == Phase::HandedBack) {
+                self.emit(cx, &q, Ev::Lapsed);
+            }
+        }
+        self.emit(cx, id, Ev::Lapsed);
+    }
+
     /// Fail message `id`, and tell whoever is waiting on it.  `closed`:
     /// a pane that just closed, which is told nothing.
     pub(super) fn fail(&mut self, cx: &mut Cx<'_>, id: &str, reason: String, closed: Option<&str>) {

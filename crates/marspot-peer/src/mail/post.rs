@@ -67,16 +67,18 @@ impl Post {
             && let Some(owner) = v.str_at("owner")
         {
             let open = v.get("open").map_or(&[][..], Value::arr).iter().filter_map(|c| c.i64().and_then(|c| u16::try_from(c).ok())).collect();
-            post.panes(owner, open);
+            post.panes(owner, open, v.get("silent_hooks").and_then(Value::bool) == Some(true));
         }
         post
     }
 
     /// The shell `owner` has these panes open: listen for each that has
     /// an address in its table, stop for each that closed, and tell the
-    /// record what changed.
-    pub fn panes(self: &Arc<Self>, owner: &str, open: Vec<u16>) {
-        let state = obj([("owner", owner.into()), ("open", Value::Arr(open.iter().map(|c| i64::from(*c).into()).collect()))]);
+    /// record what changed.  `silent`: the hooks of the agents that have
+    /// them report no turns; codex's are told by the shell.
+    pub fn panes(self: &Arc<Self>, owner: &str, open: Vec<u16>, silent: bool) {
+        let codes = Value::Arr(open.iter().map(|c| i64::from(*c).into()).collect());
+        let state = obj([("owner", owner.into()), ("open", codes), ("silent_hooks", silent.into())]);
         let _ = std::fs::write(&self.state_file, state.to_json());
         let table = panes::table_of(owner).map(|t| t.panes).unwrap_or_default();
         let now = now_ms();
@@ -95,6 +97,8 @@ impl Post {
         }
         let names = table.iter().filter_map(|p| Some((format!("uds:{}", p.address.as_deref()?), p.target().full_name()))).collect();
         told.push(Input::Names(names));
+        let hooked = table.iter().filter(|p| silent && matches!(p.agent.as_deref(), Some("claude" | "gemini" | "kimi")));
+        told.push(Input::Silent(hooked.filter_map(|p| Some(format!("uds:{}", p.address.as_deref()?))).collect()));
         for p in &table {
             let (Some(code), Some(addr)) = (p.code, p.address.as_deref()) else { continue };
             if !open.contains(&code) || !panes::is_address(addr) {

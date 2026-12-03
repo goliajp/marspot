@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1324"  # no message process is tried on an earlier marspot-peer; marspot-mail is looked for when it has come
+shell   = "0.7.1325"  # a message read through 0.23.0's marspot-peer is not handed over again
 core    = "0.12.930"  # saved windows carry a key; a boot drops the records of windows the shell closed
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

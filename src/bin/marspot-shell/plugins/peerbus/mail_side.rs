@@ -26,8 +26,9 @@ pub(super) struct MailSide {
     /// Relays an earlier image left: (id, relay pid).
     adoptable: Vec<(String, i32)>,
     pub(super) adopt_until: Option<Instant>,
-    /// The message process, the open panes and the table last told.
-    told: Option<(u64, Vec<u16>, Vec<Pane>)>,
+    /// The message process, the open panes, the table and whether the
+    /// hooks are silent (`peer_age`), as last told.
+    told: Option<(u64, Vec<u16>, Vec<Pane>, bool)>,
 }
 
 impl Worker {
@@ -61,14 +62,15 @@ impl Worker {
     }
 
     /// Tell the message process which panes are open, after the table
-    /// it reads them from was written; again whenever either changed or
-    /// another message process took over.
+    /// it reads them from was written; again whenever either changed,
+    /// another marspot-peer was installed or another message process took
+    /// over.
     pub(super) fn tell_mail(&mut self, open: Vec<u16>, table: &[Pane]) {
-        let now = (mail_client::generation(), open, table.to_vec());
+        let now = (mail_client::generation(), open, table.to_vec(), super::peer_age::silent_hooks());
         if self.mail.told.as_ref() == Some(&now) {
             return;
         }
-        if mail_client::tell_panes(&mail_proc::dir(), &self.owner, &now.1) {
+        if mail_client::tell_panes(&mail_proc::dir(), &self.owner, &now.1, now.3) {
             self.mail.told = Some(now);
         }
     }

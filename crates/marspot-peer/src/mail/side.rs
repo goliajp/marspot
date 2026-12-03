@@ -28,7 +28,8 @@ pub enum SideReq {
     RelayOpen(Open),
     RelayClose { id: String },
     Relays,
-    Panes { owner: String, open: Vec<u16> },
+    /// `silent`: the installed marspot-peer's hooks report no turns.
+    Panes { owner: String, open: Vec<u16>, silent: bool },
 }
 
 pub struct Side {
@@ -76,7 +77,7 @@ pub fn parse(op: &str, v: &Value) -> Result<SideReq, String> {
                 return Err("too many panes".into());
             }
             let open = codes.iter().map(|c| c.i64().and_then(|c| u16::try_from(c).ok()).ok_or("an entry of `open` is not a code")).collect::<Result<_, _>>()?;
-            SideReq::Panes { owner: owner.to_string(), open }
+            SideReq::Panes { owner: owner.to_string(), open, silent: v.get("silent_hooks").and_then(Value::bool) == Some(true) }
         }
         other => return Err(format!("unknown op {other:?}")),
     })
@@ -100,8 +101,8 @@ impl Side {
                 false => err("no such relay"),
             },
             SideReq::Relays => ok(vec![("relays", Value::Arr(self.relays.list())), ("panes", self.post.status())]),
-            SideReq::Panes { owner, open } => {
-                self.post.panes(&owner, open);
+            SideReq::Panes { owner, open, silent } => {
+                self.post.panes(&owner, open, silent);
                 ok(vec![("panes", self.post.status())])
             }
         }

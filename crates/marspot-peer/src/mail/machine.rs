@@ -7,8 +7,9 @@
 //! what was observed, and applies each event as it writes it.  A closed
 //! message leaves the state: what is kept is only what is open.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use super::backoff::backoff;
 use super::event::{Ev, Event, How, Kind, Ms};
 pub use super::asked::label;
 
@@ -28,10 +29,6 @@ pub const START_LIMIT: Ms = 24 * HOUR;
 pub const STARTED_LIMIT: Ms = 24 * HOUR;
 /// How long a handed-back answer stays open waiting to be seen read.
 pub const READ_LIMIT: Ms = 7 * 24 * HOUR;
-/// The first retry after a failed hand-over; each next one doubles.
-pub const RETRY_FIRST: Ms = 2 * SECOND;
-pub const RETRY_CAP: Ms = 5 * MINUTE;
-
 /// Open messages, all together and per recipient pane.
 pub const MAX_OPEN: usize = 4096;
 pub const MAX_OPEN_PER_PANE: usize = 256;
@@ -185,10 +182,6 @@ impl Msg {
     }
 }
 
-pub fn backoff(failures: u32) -> Ms {
-    RETRY_FIRST.saturating_mul(1 << failures.saturating_sub(1).min(20)).min(RETRY_CAP)
-}
-
 /// What is known of a pane right now; reported again after a restart,
 /// so never written down.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -210,6 +203,9 @@ pub struct Mail {
     /// What each pane address was last called (`base#code`), as senders
     /// and reporters said; for text only, so never written down.
     pub names: HashMap<String, String>,
+    /// Panes whose hooks say nothing of their turns (`step_end`), as the
+    /// shell says; never written down.
+    pub silent: HashSet<String>,
     /// `(a, b)` → the turn of pane a that took up an answer pane b wrote
     /// a, while a has sent b nothing since (`reply`).
     pub replying: BTreeMap<(String, String), super::reply::Replying>,
