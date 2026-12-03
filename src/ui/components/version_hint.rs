@@ -97,23 +97,25 @@ pub fn alpha(level: u8) -> f32 {
     1.0 - DEPTH * level.min(LEVELS) as f32 / LEVELS as f32
 }
 
-/// The clock the frames read, which a test may move on.
+/// The clock the frames read, which a test may set.
 pub fn now() -> Instant {
-    let now = Instant::now();
     #[cfg(test)]
-    let now = now + AHEAD.get();
-    now
+    if let Some(at) = CLOCK.get() {
+        return at;
+    }
+    Instant::now()
 }
 
 #[cfg(test)]
 thread_local! {
-    static AHEAD: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+    static CLOCK: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
-/// Move [`now`] on by `by` on this thread.
+/// Make [`now`] read `at` on this thread, however long the frames take
+/// to draw; `None` gives it back to the real clock.
 #[cfg(test)]
-pub(crate) fn run_ahead(by: Duration) {
-    AHEAD.set(by);
+pub(crate) fn clock_at(at: Option<Instant>) {
+    CLOCK.set(at);
 }
 
 /// One window's hint: when its toolbar first showed it.
