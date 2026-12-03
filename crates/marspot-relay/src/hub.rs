@@ -112,8 +112,9 @@ impl Hub {
     /// The counters, then the gate's source table and connections.
     pub fn stats_line(&self, uptime_s: u64) -> String {
         let g = &self.gate;
-        let (cap, n) = (crate::gate::MAX_SOURCES, g.connections());
-        format!("{} sources={} sources_peak={} source_cap={cap} connections={n}", self.stats.line(uptime_s), g.sources(), g.sources_peak())
+        let (cap, n, fe) = (crate::gate::MAX_SOURCES, g.connections(), g.front_end_connections());
+        let (now, peak, held) = (g.sources(), g.sources_peak(), g.holders());
+        format!("{} sources={now} sources_peak={peak} source_cap={cap} source_holders={held} connections={n} front_end_connections={fe}", self.stats.line(uptime_s))
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {

@@ -8,19 +8,30 @@
 //! from an `--origin` (default `https://app.marspot.com`).  One source
 //! address opens 30 calls a minute, holds 64 routes and 16 waiting
 //! devices, and holds 128 connections and opens 60 a minute, each a
-//! TLS handshake (a local front end's connections count only toward
-//! the relay's 8192); `--per-source` sets other numbers, for a load
-//! test that runs every party from one address.  With `--stats` it
-//! prints its counters and memory to stdout every that many seconds;
-//! without it, it keeps no clock of its own.  `--capture` appends every
-//! message it forwards to a file: what the relay can see, for tests.
+//! TLS handshake; `--per-source` sets other numbers, for a load test
+//! that runs every party from one address.  With `--stats` it prints
+//! its counters and memory to stdout every that many seconds; without
+//! it, it keeps no clock of its own.  `--capture` appends every message
+//! it forwards to a file: what the relay can see, for tests.
+//!
+//! The TLS front end on `--ws` must limit how many connections each of
+//! its clients holds; 128, as on the relay's own ports, is plenty.  In
+//! nginx that is `limit_conn_zone $binary_remote_addr zone=relay:1m;`
+//! and `limit_conn relay 128;`.  Caddy has no such limit built in, so
+//! the firewall in front of it does it, in nftables with a set filled
+//! by `ip saddr ct count over 128`.  The relay knows only the front
+//! end's address when a connection opens: it holds 4096 from there,
+//! half of its 8192, and closes one that starts no call within 10
+//! seconds, but a single client that fills those 4096 shuts out the
+//! front end's other clients (not devices on `--wt` or studios on
+//! `--ws-tls`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use grpcx::Server;
 use grpcx_crypto::TlsConfig;
-use marspot_relay::gate::{Gate, Shares, WEB_ORIGIN};
+use marspot_relay::gate::{Gate, MAX_CONNECTIONS, Shares, WEB_ORIGIN};
 use marspot_relay::hub::Hub;
 use marspot_relay::service::{Relay, admit_connections};
 use marspot_relay::STUDIO_IDLE;
@@ -64,11 +75,35 @@ fn fail(e: impl std::fmt::Display) -> ! {
     std::process::exit(1);
 }
 
+/// Open files the relay needs: one for each connection the gate lets
+/// in, and room for its own sockets, logs and runtime.
+const FILES: libc::rlim_t = MAX_CONNECTIONS as libc::rlim_t + 256;
+
+/// Raise the soft limit on open files to `FILES`.  The usual one (1024
+/// on Linux, 256 on macOS) is far below the connection cap, and an
+/// accept past it ends the relay.
+fn allow_open_files() {
+    let mut l = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: `l` is a valid rlimit to fill
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut l) } != 0 {
+        fail(format!("open files limit: {}", std::io::Error::last_os_error()));
+    }
+    if l.rlim_cur >= FILES {
+        return;
+    }
+    l.rlim_cur = FILES;
+    // SAFETY: `l` is a valid rlimit; past the hard limit the call fails
+    if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &l) } != 0 {
+        fail(format!("the relay needs {FILES} open files (hard limit {}): {}", l.rlim_max, std::io::Error::last_os_error()));
+    }
+}
+
 fn main() {
     let Some(a) = args() else {
         eprintln!("usage: marspot-relay --wt <udp addr> --cert <pem> --key <pem> --ws <tcp addr> [--ws-tls <tcp addr>] [--origin <origin>]... [--per-source <c:r:w[:n:h]>] [--stats <seconds>] [--capture <file>]");
         std::process::exit(2);
     };
+    allow_open_files();
     let read = |p: &str| std::fs::read(p).unwrap_or_else(|e| fail(format!("{p}: {e}")));
     let mut tls = TlsConfig::server_from_pem(&read(&a.cert), &read(&a.key)).unwrap_or_else(|e| fail(e));
     let mut ws_tls = tls.clone();

@@ -73,9 +73,12 @@ fn admit(hub: &Hub, peer: &Peer, src: Source) -> Result<(), Refused> {
     hub.gate.origin(peer).and_then(|()| hub.gate.call(src, Instant::now()))
 }
 
-/// Check every new connection of `server` at the hub's gate before its
-/// TLS handshake; a refusal closes it and is counted.
+/// Check every new connection of `server` at the hub's gate, a TCP one
+/// before its TLS handshake and a QUIC one once its address is
+/// validated; a refusal closes it and is counted.  A TCP connection
+/// that then starts no call in time is closed too.
 pub fn admit_connections(server: &mut Server, hub: &Arc<Hub>) {
+    server.set_first_call_within(Some(hub.limits.first_call_within));
     let hub = Arc::clone(hub);
     server.set_admit(move |peer| match hub.gate.connection(peer, Instant::now()) {
         Ok(conn) => Some(Box::new(conn) as Admitted),

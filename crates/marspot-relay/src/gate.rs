@@ -13,10 +13,25 @@
 //! the call rather than count every such caller as one source.  From
 //! anywhere else that header is the peer's own word and is ignored.
 //!
-//! Connections are checked when they are accepted, before their TLS
-//! handshake, by the peer address alone.  A connection from this
-//! machine counts only toward the global cap: the front end carries
-//! many clients, whose addresses are known only at their calls.
+//! TCP connections are checked when they are accepted, before their
+//! TLS handshake, by the peer address alone.  QUIC connections are
+//! checked once grpcx has validated the client's address (its first
+//! packet to the connection id the relay picked, which only a client
+//! that got the relay's first flight at that address knows): the
+//! source of a client Initial is the sender's claim, and Initials
+//! with forged sources must neither fill the global cap, make their
+//! claimed source a holder, nor spend its handshakes.  Until then
+//! grpcx keeps them in a pool of its own (1024 per listener, the
+//! oldest dropped for a new one).
+//!
+//! The front end's connections count toward the global cap and toward
+//! `FRONT_END_CONNECTIONS`, not toward any source: it carries many
+//! clients, whose addresses are known only at their calls.  It must
+//! limit the connections of each of its clients itself.  The relay
+//! closes a TCP connection that starts no call within
+//! `FIRST_CALL_WITHIN` of its accept, which ends silent ones; one that
+//! made a call, let in or not, stays until it is idle for
+//! `STUDIO_IDLE`.
 //!
 //! Limits of the design: one holder of a /48 has 65536 /64 sources,
 //! each with its own share, and 16 sources fill the 256 global waiting
@@ -24,13 +39,17 @@
 //! stop a caller with many addresses.
 
 use std::collections::HashMap;
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use grpcx::Peer;
 
-/// New studio, device or `Accept` calls one source may open per minute.
+/// New studio, device or `Accept` calls one source may open per
+/// minute.  A studio's `Accept` of each device counts, so a studio
+/// joins about this many devices a minute at most (less its own
+/// registrations), and a device past that is refused: intended, a
+/// token from the relay does not make joins free.
 pub const CALLS_PER_MINUTE: f64 = 30.0;
 /// Routes one source may hold: 1/64 of `MAX_ROUTES`.
 pub const ROUTES_PER_SOURCE: usize = 64;
@@ -45,6 +64,10 @@ pub const CONNECTIONS_PER_SOURCE: usize = 128;
 pub const HANDSHAKES_PER_MINUTE: f64 = 60.0;
 /// Connections open at once, all sources and the front end together.
 pub const MAX_CONNECTIONS: usize = 8192;
+/// Connections from the front end open at once: half the global cap,
+/// so clients through it cannot take what devices over QUIC and
+/// studios on the relay's own TLS port need.
+pub const FRONT_END_CONNECTIONS: usize = MAX_CONNECTIONS / 2;
 /// Sources tracked at once, a hard cap.  A full table first drops the
 /// entries that hold nothing; if every entry holds a route, a waiting
 /// device or a connection a new source is refused.
@@ -53,6 +76,11 @@ pub const MAX_SOURCES: usize = 8192;
 pub const WEB_ORIGIN: &str = "https://app.marspot.com";
 
 pub type Source = IpAddr;
+
+#[path = "gate_parts.rs"]
+mod parts;
+use parts::{Rate, key};
+pub use parts::{Shares, source};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refused {
@@ -66,98 +94,11 @@ pub enum Refused {
     Forwarded,
     /// The source table is full of sources that hold something.
     Full,
-    /// The source holds its connections already, or the relay holds
-    /// `MAX_CONNECTIONS`.
+    /// The source holds its connections already, the front end holds
+    /// `FRONT_END_CONNECTIONS`, or the relay holds `MAX_CONNECTIONS`.
     Connections,
     /// The source opened connections faster than its handshake rate.
     Handshakes,
-}
-
-/// An address counted as a source: IPv4 as it is, IPv6 by its /64.
-fn key(ip: IpAddr) -> Source {
-    let IpAddr::V6(v6) = ip.to_canonical() else {
-        return ip.to_canonical();
-    };
-    let s = v6.segments();
-    IpAddr::V6(Ipv6Addr::new(s[0], s[1], s[2], s[3], 0, 0, 0, 0))
-}
-
-/// The source of a call; `Err(Refused::Forwarded)` when a local front
-/// end's `X-Forwarded-For` ends in something that is not an address.
-pub fn source(peer: &Peer) -> Result<Source, Refused> {
-    // a listener on [::] sees a local IPv4 front end as ::ffff:127.0.0.1
-    let addr = peer.addr.map_or(IpAddr::from([0u8; 4]), |a| a.ip().to_canonical());
-    let ip = match peer.forwarded_for.as_deref() {
-        Some(fwd) if addr.is_loopback() => forwarded(fwd).ok_or(Refused::Forwarded)?,
-        _ => addr,
-    };
-    Ok(key(ip))
-}
-
-/// The last entry of an `X-Forwarded-For` list: an address, or an
-/// address with a port (`192.0.2.1:443`, `[2001:db8::1]:443`).
-fn forwarded(list: &str) -> Option<IpAddr> {
-    let last = list.rsplit(',').next()?.trim();
-    last.parse::<IpAddr>().ok().or_else(|| last.parse::<SocketAddr>().ok().map(|a| a.ip()))
-}
-
-/// What one source may take: the constants above, larger for a load
-/// test that runs every party from one address.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Shares {
-    pub calls_per_minute: f64,
-    pub routes: usize,
-    pub pending: usize,
-    pub connections: usize,
-    pub handshakes_per_minute: f64,
-}
-
-impl Default for Shares {
-    fn default() -> Shares {
-        Shares {
-            calls_per_minute: CALLS_PER_MINUTE,
-            routes: ROUTES_PER_SOURCE,
-            pending: PENDING_PER_SOURCE,
-            connections: CONNECTIONS_PER_SOURCE,
-            handshakes_per_minute: HANDSHAKES_PER_MINUTE,
-        }
-    }
-}
-
-impl Shares {
-    /// `<calls per minute>:<routes>:<waiting devices>`, optionally
-    /// followed by `:<connections>:<handshakes per minute>`.
-    pub fn parse(s: &str) -> Option<Shares> {
-        let n: Vec<&str> = s.split(':').collect();
-        if n.len() != 3 && n.len() != 5 {
-            return None;
-        }
-        let mut shares = Shares { calls_per_minute: n[0].parse().ok()?, routes: n[1].parse().ok()?, pending: n[2].parse().ok()?, ..Shares::default() };
-        if n.len() == 5 {
-            shares.connections = n[3].parse().ok()?;
-            shares.handshakes_per_minute = n[4].parse().ok()?;
-        }
-        (shares.calls_per_minute >= 1.0 && shares.handshakes_per_minute >= 1.0).then_some(shares)
-    }
-}
-
-/// A token bucket refilled at `per_minute`, holding at most that many.
-struct Rate {
-    tokens: f64,
-    at: Instant,
-}
-
-impl Rate {
-    fn take(&mut self, per_minute: f64, now: Instant) -> bool {
-        let refill = now.saturating_duration_since(self.at).as_secs_f64() * per_minute / 60.0;
-        self.tokens = (self.tokens + refill).min(per_minute);
-        self.at = now;
-        if self.tokens < 1.0 {
-            return false;
-        }
-        self.tokens -= 1.0;
-        true
-    }
 }
 
 struct Entry {
@@ -179,6 +120,8 @@ struct Table {
     sources: HashMap<Source, Entry>,
     /// Connections open, all sources and the front end.
     connections: usize,
+    /// Of them, the front end's.
+    front_end: usize,
     /// The most sources tracked at once since start.
     peak: usize,
 }
@@ -227,8 +170,13 @@ impl Drop for Conn {
     fn drop(&mut self) {
         let mut g = lock(&self.table);
         g.connections = g.connections.saturating_sub(1);
-        if let Some(e) = self.src.and_then(|s| g.sources.get_mut(&s)) {
-            e.connections = e.connections.saturating_sub(1);
+        match self.src {
+            Some(s) => {
+                if let Some(e) = g.sources.get_mut(&s) {
+                    e.connections = e.connections.saturating_sub(1);
+                }
+            }
+            None => g.front_end = g.front_end.saturating_sub(1),
         }
     }
 }
@@ -270,9 +218,10 @@ impl Gate {
         r
     }
 
-    /// A new connection from `peer`, before its TLS handshake: within
-    /// the global cap, and for a remote peer within its source's
-    /// connections and handshake rate.
+    /// A new connection from `peer`, before its TLS handshake (for
+    /// QUIC, once its address is validated): within the global cap,
+    /// for the front end within `FRONT_END_CONNECTIONS`, and for any
+    /// other peer within its source's connections and handshake rate.
     pub fn connection(&self, peer: SocketAddr, now: Instant) -> Result<Conn, Refused> {
         let mut g = lock(&self.table);
         if g.connections >= MAX_CONNECTIONS {
@@ -280,6 +229,9 @@ impl Gate {
         }
         let ip = peer.ip().to_canonical();
         let src = (!ip.is_loopback()).then(|| key(ip));
+        if src.is_none() && g.front_end >= FRONT_END_CONNECTIONS {
+            return Err(Refused::Connections);
+        }
         if let Some(src) = src {
             let (cap, per_minute) = (self.shares.connections, self.shares.handshakes_per_minute);
             self.with(&mut g, src, now, |e| {
@@ -294,6 +246,7 @@ impl Gate {
             })?;
         }
         g.connections += 1;
+        g.front_end += usize::from(src.is_none());
         Ok(Conn { table: Arc::clone(&self.table), src })
     }
 
@@ -338,6 +291,17 @@ impl Gate {
     /// Connections open now.
     pub fn connections(&self) -> usize {
         lock(&self.table).connections
+    }
+
+    /// Of them, the front end's.
+    pub fn front_end_connections(&self) -> usize {
+        lock(&self.table).front_end
+    }
+
+    /// Sources tracked now that hold a route, a waiting device or a
+    /// connection.
+    pub fn holders(&self) -> usize {
+        lock(&self.table).sources.values().filter(|e| e.holds()).count()
     }
 }
 

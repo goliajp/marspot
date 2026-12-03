@@ -53,7 +53,11 @@ pub const ARRIVALS: usize = 16;
 /// before the relay drops it: the studio pings every four minutes.
 pub const STUDIO_IDLE: Duration = Duration::from_secs(600);
 
-/// The caps and the join time the hub works to: the constants above,
+/// How long a TCP connection may stay without starting a call, its
+/// handshakes included: a studio registers as soon as it is connected.
+pub const FIRST_CALL_WITHIN: Duration = Duration::from_secs(10);
+
+/// The caps and the time limits the relay works to: the constants above,
 /// smaller in tests.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
@@ -61,11 +65,18 @@ pub struct Limits {
     pub max_pending: usize,
     pub sessions_per_route: usize,
     pub join_within: Duration,
+    pub first_call_within: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Limits {
-        Limits { max_routes: MAX_ROUTES, max_pending: MAX_PENDING, sessions_per_route: SESSIONS_PER_ROUTE, join_within: JOIN_WITHIN }
+        Limits {
+            max_routes: MAX_ROUTES,
+            max_pending: MAX_PENDING,
+            sessions_per_route: SESSIONS_PER_ROUTE,
+            join_within: JOIN_WITHIN,
+            first_call_within: FIRST_CALL_WITHIN,
+        }
     }
 }
 

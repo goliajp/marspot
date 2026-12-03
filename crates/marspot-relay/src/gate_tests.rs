@@ -224,23 +224,36 @@ fn handshakes_and_calls_are_separate_rates() {
 }
 
 #[test]
-fn the_front_end_counts_only_toward_the_global_cap() {
+fn the_front_end_counts_toward_no_source_and_has_a_cap_of_its_own() {
     let g = Gate::default();
     let t = Instant::now();
-    let held: Vec<_> = (0..CONNECTIONS_PER_SOURCE + HANDSHAKES_PER_MINUTE as usize).map(|_| g.connection(sock("127.0.0.1:9"), t).unwrap()).collect();
-    let v6: Vec<_> = (0..4).map(|_| g.connection(sock("[::ffff:127.0.0.1]:9"), t).unwrap()).collect();
+    let local = ["127.0.0.1:9", "[::1]:9", "[::ffff:127.0.0.1]:9"];
+    let mut held: Vec<_> = (0..FRONT_END_CONNECTIONS).map(|i| g.connection(sock(local[i % 3]), t).unwrap()).collect();
     assert_eq!(g.sources(), 0, "no source entry for the front end");
-    assert_eq!(g.connections(), held.len() + v6.len());
+    assert_eq!((g.connections(), g.front_end_connections()), (FRONT_END_CONNECTIONS, FRONT_END_CONNECTIONS));
+    for a in local {
+        assert_eq!(g.connection(sock(a), t).err(), Some(Refused::Connections));
+    }
+    let remote = g.connection(sock("192.0.2.1:9"), t).unwrap();
+    assert_eq!((g.connections(), g.holders()), (FRONT_END_CONNECTIONS + 1, 1), "other sources still get in");
+    held.pop();
+    held.push(g.connection(sock("127.0.0.1:9"), t).unwrap());
+    drop(held);
+    assert_eq!((g.connections(), g.front_end_connections()), (1, 0));
+    drop(remote);
+    assert_eq!((g.connections(), g.holders()), (0, 0));
 }
 
 #[test]
 fn past_the_global_cap_every_connection_is_refused_until_one_closes() {
     let g = Gate::default();
     let t = Instant::now();
-    let mut held: Vec<_> = (0..MAX_CONNECTIONS).map(|_| g.connection(sock("127.0.0.1:9"), t).unwrap()).collect();
+    let remote = |i: usize| SocketAddr::from(((0x0b00_0000 + i as u32).to_be_bytes(), 9));
+    let mut held: Vec<_> = (0..MAX_CONNECTIONS).map(|i| g.connection(remote(i % (MAX_SOURCES - 1)), t).unwrap()).collect();
+    let sources = g.sources();
     assert_eq!(g.connection(sock("127.0.0.1:9"), t).err(), Some(Refused::Connections));
     assert_eq!(g.connection(sock("192.0.2.1:9"), t).err(), Some(Refused::Connections));
-    assert_eq!(g.sources(), 0, "a refusal at the global cap tracks no source");
+    assert_eq!(g.sources(), sources, "a refusal at the global cap tracks no source");
     held.pop();
     assert!(g.connection(sock("192.0.2.1:9"), t).is_ok());
 }

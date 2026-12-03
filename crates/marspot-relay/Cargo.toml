@@ -21,15 +21,15 @@ libc = "0.2"
 # The calls the relay serves, over WebTransport to devices and the
 # WebSocket mux to the studio: our own grpcx, pinned to a commit so a
 # clean checkout builds the same thing.
-grpcx = { git = "https://github.com/doracawl/grpcx", rev = "16389a10879869e47675a5784b398e1ae3ba78b1", default-features = false, features = ["transport-wt", "transport-ws-mux-tls"] }
-grpcx-rt = { git = "https://github.com/doracawl/grpcx", rev = "16389a10879869e47675a5784b398e1ae3ba78b1" }
+grpcx = { git = "https://github.com/doracawl/grpcx", rev = "af2070384d0e183efa82644cb9ef2cd5fba1a33e", default-features = false, features = ["transport-wt", "transport-ws-mux-tls"] }
+grpcx-rt = { git = "https://github.com/doracawl/grpcx", rev = "af2070384d0e183efa82644cb9ef2cd5fba1a33e" }
 # TLS for WebTransport and the route key's signature check: wraps ring
 # and rustls, whose constant-time primitives we do not write ourselves.
-grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "16389a10879869e47675a5784b398e1ae3ba78b1" }
+grpcx-crypto = { git = "https://github.com/doracawl/grpcx", rev = "af2070384d0e183efa82644cb9ef2cd5fba1a33e" }
 # A device's side of WebTransport for tests and the soak, sans IO.
-grpcx-quic = { git = "https://github.com/doracawl/grpcx", rev = "16389a10879869e47675a5784b398e1ae3ba78b1" }
-grpcx-h3 = { git = "https://github.com/doracawl/grpcx", rev = "16389a10879869e47675a5784b398e1ae3ba78b1" }
-grpcx-wt = { git = "https://github.com/doracawl/grpcx", rev = "16389a10879869e47675a5784b398e1ae3ba78b1" }
+grpcx-quic = { git = "https://github.com/doracawl/grpcx", rev = "af2070384d0e183efa82644cb9ef2cd5fba1a33e" }
+grpcx-h3 = { git = "https://github.com/doracawl/grpcx", rev = "af2070384d0e183efa82644cb9ef2cd5fba1a33e" }
+grpcx-wt = { git = "https://github.com/doracawl/grpcx", rev = "af2070384d0e183efa82644cb9ef2cd5fba1a33e" }
 
 [dev-dependencies]
 # The studio's side of the calls, for the tests: the relay must take

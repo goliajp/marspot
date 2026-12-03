@@ -161,11 +161,25 @@ fn every_connection_is_counted_at_the_gate_while_it_is_open() {
     eventually("the device's connection is counted", || r.hub.gate.connections() == 2);
     drop(call);
     drop(link);
-    // the studio's TCP connection ends at once; the device's QUIC one
-    // may wait for its idle time
-    eventually("the studio's connection is counted out", || r.hub.gate.connections() <= 1);
+    eventually("both are counted out", || r.hub.gate.connections() == 0);
     assert_eq!(r.hub.gate.sources(), 1, "loopback, one source for the calls");
     assert_eq!(r.hub.stats.connection_refused.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn a_connection_that_never_calls_is_closed_and_counted_out() {
+    use std::io::Read;
+    let r = relay("silent", Limits { first_call_within: Duration::from_millis(500), ..Limits::default() });
+    // a studio's standing call keeps its connection past the deadline
+    let link = studio(&r);
+    let mut quiet = std::net::TcpStream::connect(&r.ws).unwrap();
+    quiet.set_read_timeout(Some(T)).unwrap();
+    eventually("both are counted", || r.hub.gate.front_end_connections() == 2);
+    assert_eq!(quiet.read(&mut [0u8; 16]).unwrap(), 0, "closed by the relay");
+    eventually("the silent one is counted out", || r.hub.gate.front_end_connections() == 1);
+    let call = device(&r, &rp::hex(&link.route()));
+    assert!(link.next_arrival().unwrap().is_some(), "the studio is still there");
+    drop(call);
 }
 
 #[test]

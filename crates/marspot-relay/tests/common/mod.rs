@@ -35,7 +35,7 @@ impl Drop for Fixture {
     }
 }
 
-fn cert(dir: &std::path::Path) -> (Vec<u8>, Vec<u8>) {
+pub fn cert(dir: &std::path::Path) -> (Vec<u8>, Vec<u8>) {
     // the helper makes a key again when macOS's LibreSSL writes it a byte
     // short, which the TLS refuses
     let ok = std::process::Command::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../bin/_relay-cert.sh")).arg(dir).output().unwrap();
@@ -44,7 +44,7 @@ fn cert(dir: &std::path::Path) -> (Vec<u8>, Vec<u8>) {
     (std::fs::read(c).unwrap(), std::fs::read(k).unwrap())
 }
 
-fn free_port() -> u16 {
+pub fn free_port() -> u16 {
     let u = UdpSocket::bind("127.0.0.1:0").unwrap();
     let p = u.local_addr().unwrap().port();
     // the same number free for TCP too, for the mux listener next to it

@@ -31,9 +31,9 @@ pub struct Stats {
     /// Calls whose front end named no client address, or new sources
     /// past a source table full of holders.
     pub source_refused: AtomicU64,
-    /// Connections refused before their handshake: past their source's
-    /// connections or handshake rate, the global cap, or a source
-    /// table full of holders.
+    /// Connections refused at the gate: past their source's connections
+    /// or handshake rate, the front end's or the global cap, or a
+    /// source table full of holders.
     pub connection_refused: AtomicU64,
 }
 
