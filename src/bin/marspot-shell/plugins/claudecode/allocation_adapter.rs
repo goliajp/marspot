@@ -48,6 +48,8 @@ pub(super) struct Last {
     /// When its resting would-moves were written in the last week,
     /// oldest first; no more than the weekly limit are needed.
     pub rest_moves: VecDeque<i64>,
+    /// The session the last `bound` or `session` line named.
+    pub session: Option<String>,
 }
 
 /// The span the resting-move limit counts over.
@@ -205,7 +207,12 @@ impl Allocation {
             next.bound_at = Some(now);
             next.would = None;
             next.would_seen = 0;
+            next.session = p.session.clone();
             self.used.entry(p.sid).or_default().watched(now);
+        } else if p.session.is_some() && p.session != last.session {
+            // a session known after the bind (a helper's): the account it runs on, from now
+            self.event(now, p.sid, "session", Some(p.profile), p.class, bind_words(p.session.as_deref(), p.cwd.as_deref()).trim_start().to_string(), log);
+            next.session = p.session.clone();
         }
         if last.resting != Some(p.resting) {
             let kind = if p.resting { "rest" } else { "busy" };
