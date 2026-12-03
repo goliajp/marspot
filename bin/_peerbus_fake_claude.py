@@ -4,7 +4,7 @@ for the peerbus end-to-end test: one record in <registry>, named the
 way Claude names a session from its directory, and an inbox socket
 that takes whatever is written to it.
 
-Usage: _peerbus_fake_claude.py <registry-dir> <seconds> [<log-file>]
+Usage: _as-claude.sh _peerbus_fake_claude.py <registry-dir> <seconds> [<log-file>]
 
 Every line that arrives on the inbox is appended to <log-file>.
 <registry-dir> must be under /tmp or $MARSPOT_STATE_DIR: anywhere else
@@ -43,11 +43,9 @@ def ps(field):
 
 
 # marspot names a pane's Claude session only when the program in front
-# of the pane is `claude` by argv[0], so take that name: exec the
-# interpreter image itself (`comm`), as a launcher such as macOS's
-# python3 would re-exec under its own name, keeping this pid
-if os.path.basename(ps("args").split(" ")[0]) != "claude":
-    os.execv(ps("comm"), ["claude"] + sys.argv)
+# of the pane is `claude` by argv[0]
+if ps("args").split(" ")[0] != "claude":
+    sys.exit("start this through _as-claude.sh")
 
 def sandboxed(path):
     """`path`, once known to be under /tmp or the sandbox's state

@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use support::Sandbox;
 
-fn stand_in() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin/_peerbus_fake_claude.py")
+fn bin(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bin").join(name)
 }
 
 #[test]
@@ -35,8 +35,8 @@ fn embed_the_host_takes_messages_by_its_name_and_sends_by_a_session_s_name() {
     let registry = sb.dir.join("home/.claude-profile-1/sessions");
     std::fs::create_dir_all(&registry).unwrap();
     let log = sb.dir.join("peer.log");
-    let mut fake = Command::new("/usr/bin/python3")
-        .arg(stand_in())
+    let mut fake = Command::new(bin("_as-claude.sh"))
+        .arg(bin("_peerbus_fake_claude.py"))
         .args([registry.to_str().unwrap(), "60", log.to_str().unwrap()])
         .stdout(Stdio::null())
         .spawn()

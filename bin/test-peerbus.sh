@@ -462,7 +462,7 @@ ok "each full name reaches its own pane on both paths"
 # ── a Claude session beside a Codex one, in one directory ─────────
 start_fake() { # → FAKE_PID and FAKE_SOCK of a stand-in Claude session started in pane $P2
   local before="${FAKE_PID:-}" i
-  send_once "$P2" "python3 $ROOT/bin/_peerbus_fake_claude.py $REGISTRY 240 $SB/fake-inbox.log"
+  send_once "$P2" "$ROOT/bin/_as-claude.sh $ROOT/bin/_peerbus_fake_claude.py $REGISTRY 240 $SB/fake-inbox.log"
   for (( i = 0; i < 40; i++ )); do
     FAKE_PID="$(grep -lE '"entrypoint": *"cli"' "$REGISTRY"/*.json 2>/dev/null | head -1 | xargs -n1 basename 2>/dev/null | sed 's/\.json$//')"
     [[ -n "$FAKE_PID" && "$FAKE_PID" != "$before" ]] && break

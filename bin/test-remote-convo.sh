@@ -116,7 +116,7 @@ for (( attempt = 1; attempt <= 10; attempt++ )); do
 done
 [[ -f "$SB/ready" ]] || fail "pane $P1's shell never ran anything typed into it"
 
-"$BIN/marspot-shell" --send "$P1" "FAKE_TRANSCRIPT=$FIXTURE FAKE_TRANSCRIPT_AFTER=15 python3 $ROOT/bin/_peerbus_fake_claude.py $REGISTRY 150" >/dev/null \
+"$BIN/marspot-shell" --send "$P1" "FAKE_TRANSCRIPT=$FIXTURE FAKE_TRANSCRIPT_AFTER=15 $ROOT/bin/_as-claude.sh $ROOT/bin/_peerbus_fake_claude.py $REGISTRY 150" >/dev/null \
   || fail "could not start the stand-in Claude session"
 for (( i = 0; i < 60; i++ )); do
   FAKE_PID="$(ls "$REGISTRY" 2>/dev/null | sed -n 's/\.json$//p' | head -1)"

@@ -86,7 +86,8 @@ mkdir -p "$SB/bin" "$SB/proj" "$REGISTRY"
 mkdir -p "$CLAUDE_HOME/projects"
 for p in .claude-profile-1 .codex-profile-1; do mkdir -p "$SB/home/$p"; done
 ln -s "$CLAUDE_HOME/projects" "$SB/home/.claude-profile-1/projects"
-for a in claude codex; do ln -s "$ROOT/bin/_fake-helper-agent.py" "$SB/bin/$a"; done
+ln -s "$ROOT/bin/_fake-claude.sh" "$SB/bin/claude"
+ln -s "$ROOT/bin/_fake-helper-agent.py" "$SB/bin/codex"
 chmod +x "$ROOT/bin/_fake-helper-agent.py"
 # the stand-ins write where claude would: never into a real profile
 export HOME="$SB/home" CLAUDE_CONFIG_DIR="$CLAUDE_HOME" PATH="$SB/bin:$PATH"
