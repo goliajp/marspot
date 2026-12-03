@@ -2,6 +2,11 @@
 //! automatic move takes it while the person logs in, nor for two
 //! minutes after (then a claude started by hand holds it as P1).
 //!
+//! An account closed for the login it lacked stays closed until it is
+//! read with the new one, and the next reading may be five minutes
+//! away.  Until it comes the login goes on holding the pane, at most
+//! [`UNREAD_S`] past its end.
+//!
 //! Three readings, taken generously: the session record's `/login`
 //! (read on the scan thread from the tail it already has), a login
 //! process anywhere in the pane (`claude auth login`), and the pane's
@@ -23,24 +28,28 @@ use super::*;
 
 const KIND: &str = "login_flow";
 
+/// How long after a login ended its pane is held at most for an account
+/// not read since: two readings, five minutes apart.
+pub(super) const UNREAD_S: i64 = 600;
+
 /// Since when pane `session`'s claude has been in a login flow at
-/// `now`, and what shows it: its record's `tail`, or a login process
-/// in the pane.
-pub(super) fn read(tail: Option<&str>, session: Option<&crate::observe::Session>, now: i64) -> Option<(i64, &'static str)> {
+/// `now`, what shows it (its record's `tail`, or a login process in the
+/// pane), and when it ended, if it has.
+pub(super) fn read(tail: Option<&str>, session: Option<&crate::observe::Session>, now: i64) -> Option<(i64, &'static str, Option<i64>)> {
     let procs = session.into_iter().flat_map(|s| s.descendants.iter());
     let by_proc = procs.filter(|p| p.argv.as_deref().is_some_and(|a| login::login_argv("claude", a))).map(|p| p.row.start_unix as i64).min();
-    let by_records = tail.and_then(login::claude_records).and_then(|f| f.since(now));
+    let by_records = tail.and_then(login::claude_records).and_then(|f| Some((f.since(now)?, f.over())));
     match (by_proc, by_records) {
-        (Some(p), r) if r.is_none_or(|r| p <= r) => Some((p, "process")),
-        (_, Some(r)) => Some((r, "records")),
+        (Some(p), r) if r.is_none_or(|r| p <= r.0) => Some((p, "process", None)),
+        (_, Some((since, over))) => Some((since, "records", over)),
         _ => None,
     }
 }
 
 /// The panes in a login flow, as last said.  Bounded by the panes.
 pub(super) struct Logins {
-    /// Since when, what showed it, on which account, and when a
-    /// screen login's success screen was first seen.
+    /// Since when, what showed it, on which account, and when it ended:
+    /// for a screen login, when its success screen was first seen.
     on: IdMap<u64, (i64, &'static str, u8, Option<i64>)>,
     /// What a pane shows; a test gives its own.
     pub(super) screen: fn(u64) -> Option<String>,
@@ -80,6 +89,17 @@ impl Logins {
         Some((flow.since, "screen"))
     }
 
+    /// Pane `sid`'s login, which nothing shows any more at `now`: since
+    /// when, what showed it, on which account, and when it ended.  None
+    /// of one given up.  A login process ended when it is first gone.
+    fn over(&mut self, sid: u64, now: i64) -> Option<(i64, &'static str, u8, i64)> {
+        let e = self.on.get_mut(&sid)?;
+        if e.1 == "process" {
+            e.3.get_or_insert(now);
+        }
+        Some((e.0, e.1, e.2, e.3?))
+    }
+
     /// Pane `sid`'s login as if it had started and ended `secs` earlier.
     #[cfg(test)]
     pub(super) fn age(&mut self, sid: u64, secs: i64) {
@@ -104,12 +124,35 @@ impl ClaudecodePlugin {
     /// is looked for again while it lasts.
     pub(super) fn login_of(&mut self, host: &dyn PluginHost, sid: u64, profile: u8, result: &ScanResult) -> Option<i64> {
         let now = rooms::unix_now();
-        let seen = match result.logins.get(&sid) {
-            Some(&l) => Some(l),
-            None => self.rules.logins.screen_again(sid, result.new_meta.contains_key(&sid), now),
+        let read = result.logins.get(&sid).copied();
+        let seen = match read {
+            Some((since, by, _)) => Some((since, by)),
+            None => {
+                let shown = self.rules.logins.screen_again(sid, result.new_meta.contains_key(&sid), now);
+                shown.or_else(|| self.until_read(sid, result, now))
+            }
         };
         self.say_login(host, sid, profile, seen, now);
+        if let (Some((_, _, ended)), Some(e)) = (read, self.rules.logins.on.get_mut(&sid)) {
+            e.3 = ended;
+        }
         seen.map(|(since, _)| since)
+    }
+
+    /// Pane `sid`'s login past its two minutes: still on, while the pane
+    /// is on the account logged in to and that one is closed for a login
+    /// from before, not read since.
+    fn until_read(&mut self, sid: u64, result: &ScanResult, now: i64) -> Option<(i64, &'static str)> {
+        let (since, by, profile, ended) = self.rules.logins.over(sid, now)?;
+        if now - ended >= UNREAD_S || result.new_meta.get(&sid)?.profile_num != profile {
+            return None;
+        }
+        let mail = result.profiles.iter().find(|(n, _)| *n == profile)?.1.as_ref()?;
+        let a = result.usage.as_ref()?.accounts.iter().find(|a| a.email == *mail)?;
+        // what a claude there met itself, which the feed may not know yet
+        let failed = self.refused.logged_out.get(&profile).copied().unwrap_or(i64::MIN);
+        let closed = a.status == "auth_error" || failed > a.collected_at;
+        (closed && a.collected_at < ended && failed <= ended).then_some((since, by))
     }
 
     /// Every login last said is read again on each scan, so one whose

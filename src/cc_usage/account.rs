@@ -95,16 +95,17 @@ pub struct CcWindow {
 
 pub(super) const WEEK_SECS: i64 = 7 * 86_400;
 
-/// Whether a feed row holds anything read: the collector writes
-/// `unknown` exactly for an account it asked and never read, and such a
-/// row is treated as no row.
+/// Whether a feed row says anything of its account.  The collector
+/// writes `unknown` for one never read and not known to be logged out,
+/// as one that never had a stored login is; such a row is treated as no
+/// row, so nothing moves off the account for it.
 pub(super) fn was_read(obj: &str) -> bool {
     str_field(obj, "status").as_deref() != Some("unknown")
 }
 
 impl CcAccount {
-    /// One account object of the feed; none for a row of an account
-    /// that has never been read, whose numbers are all unknown.
+    /// One account object of the feed; none for an `unknown` row, whose
+    /// numbers are all unknown.
     pub(super) fn from_feed(obj: &str) -> Option<CcAccount> {
         was_read(obj).then(|| CcAccount {
             name: str_field(obj, "name").unwrap_or_default(),

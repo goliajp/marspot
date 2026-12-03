@@ -15,13 +15,18 @@ use super::*;
 const NOW: i64 = 1_794_290_114;
 const ENDS: i64 = NOW + 1_800;
 
-/// One account, read once at `NOW`.
-fn read_once(tmp: &TempDir) -> Passes {
+/// One account, no login stored for it.
+fn unread(tmp: &TempDir) -> Passes {
     let home = tmp.join("home");
     let profile = home.join(".claude-profile-1");
     std::fs::create_dir_all(&profile).unwrap();
     std::fs::write(profile.join(".claude.json"), r#"{"oauthAccount":{"emailAddress":"one@example"}}"#).unwrap();
-    let mut p = Passes::new(&home, &tmp.join("stand-ins"), &tmp.join("feed.json"));
+    Passes::new(&home, &tmp.join("stand-ins"), &tmp.join("feed.json"))
+}
+
+/// One account, read once at `NOW`.
+fn read_once(tmp: &TempDir) -> Passes {
+    let mut p = unread(tmp);
     p.login(1, "tok-a", ENDS);
     p.answer("tok-a", 16, 9, 30, NOW);
     p.pass(NOW, |_| panic!("nothing is in doubt"));

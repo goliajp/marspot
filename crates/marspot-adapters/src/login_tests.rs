@@ -23,11 +23,13 @@ fn a_login_in_the_record_counts_from_its_queueing_to_two_minutes_after_it_ends()
     let first = SESSION.lines().next().unwrap();
     let only_queued = claude_records(first).unwrap();
     assert_eq!(only_queued, Flow { started: Some(queued), ended: None });
+    assert_eq!(only_queued.over(), None);
     assert_eq!(only_queued.since(queued + 30), Some(queued), "the person is in the browser");
     assert_eq!(only_queued.since(queued + LONGEST_LOGIN_S), None, "an abandoned login stops counting");
 
     let flow = claude_records(SESSION).unwrap();
     assert_eq!(flow, Flow { started: Some(queued), ended: Some(ended) });
+    assert_eq!(flow.over(), Some(ended));
     assert_eq!(flow.since(ended + 1), Some(queued));
     assert_eq!(flow.since(ended + AFTER_LOGIN_S - 1), Some(queued));
     assert_eq!(flow.since(ended + AFTER_LOGIN_S), None);
@@ -46,7 +48,7 @@ fn a_login_seen_only_by_its_end_counts_from_that_end() {
 
     let again = format!("{SESSION}{}\n", SESSION.lines().next().unwrap().replace("09:00:00.300Z", "09:10:00.000Z"));
     let flow = claude_records(&again).unwrap();
-    assert!(flow.started > flow.ended);
+    assert!(flow.started > flow.ended && flow.over().is_none());
     assert_eq!(flow.since(ended + 3_600), None, "the new one is older than the longest login by then");
     assert!(flow.since(unix_of_iso("2026-01-10T09:11:00Z").unwrap()).is_some());
 }

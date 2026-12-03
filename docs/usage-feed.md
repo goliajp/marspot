@@ -110,7 +110,7 @@ format.
 | `name` | marspot's label for the account: `Claude 2`, or `Claude` for the default home |
 | `profile` | the profile number: `2` for `~/.claude-profile-2`, `0` for the agent's default home |
 | `account_id` | the provider's own id for the account, `null` when marspot has none (see below) |
-| `status` | marspot's reading of the numbers: `allowed`, `rejected` (a window is used up, or the provider says the account is refused), `auth_error` (the provider refused the login twice, or a Claude login is not stored any more, see `collection`), `unknown` (nothing was read) |
+| `status` | marspot's reading of the numbers: `allowed`, `rejected` (a window is used up, or the provider says the account is refused), `auth_error` (the provider refused the login twice, or a Claude login is not stored any more, see `collection`), `unknown` (nothing was read; a Claude account marspot never found a stored login for, as one that uses an API key, stays so) |
 | `utilization_5h`, `reset_5h` | the five-hour window and when it resets |
 | `utilization_7d`, `reset_7d` | the weekly window and when it resets |
 | `utilization_month`, `reset_month` | the monthly allowance, present only where one was read |
@@ -135,7 +135,7 @@ says how the most recent attempt went.
 | `ok` | the last attempt read the account |
 | `rate_limited` | the provider said not to ask before `until` |
 | `token_expired` | the login's token has run out; the agent's CLI renews it the next time it is used, and marspot waits for that. `cli_renew` is `pending`, or `rejected` when the provider turned down a token that had not run out yet and marspot waits for the CLI to write a new one |
-| `auth_failed` | there is no login, or the provider refuses it: someone has to log in again. One refusal is not enough, since the CLI may be renewing its token at that moment: for Claude and Codex marspot reads the stored login again and asks once more 20 seconds later, and only a second refusal of the login stored then counts. A Claude login that two looks in a row, at least 20 seconds apart, find stored no more counts as well, refused before or not; at the first of them `collection` already says `auth_failed` and the account's `status` stays as it was. One that ran out does not count, nor does a keychain that is locked, fails or does not answer |
+| `auth_failed` | there is no login, or the provider refuses it: someone has to log in again. One refusal is not enough, since the CLI may be renewing its token at that moment: for Claude and Codex marspot reads the stored login again and asks once more 20 seconds later, and only a second refusal of the login stored then counts. A Claude login that two looks in a row, at least 20 seconds apart, find stored no more counts as well, refused before or not, if marspot had found one stored for that account before; at the first of them `collection` already says `auth_failed` and the account's `status` stays as it was. One that ran out does not count, nor does a keychain that is locked, fails or does not answer |
 | `unreachable` | the attempt got no usable answer (network error, server error, a body marspot could not read, or a single refusal of the login that is not confirmed), or none was made because the stored login could not be read, as with a locked keychain |
 | `not_collected` | marspot did not ask (see Gemini below) |
 

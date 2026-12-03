@@ -93,7 +93,8 @@ pub enum Outcome {
     /// Refused for now; do not ask again before this unix time.
     Wait(i64),
     /// The login was refused, with this status.  `current`: it is still
-    /// the one stored, as [`ask`] reads it after the refusal.
+    /// the one stored, as [`ask`] reads it after the refusal; never so
+    /// of one from the file while the keychain could not be read.
     AuthError { http: u16, current: bool },
     /// No answer, or one that says nothing about the account.
     Nothing,
@@ -150,8 +151,9 @@ pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64, within: Durati
     let started = Instant::now();
     let read = crate::login::read_login_within(&dir.path, home, within);
     let left = within.saturating_sub(started.elapsed());
-    let login = match read {
-        Stored::Login(login) => login,
+    let (login, sure) = match read {
+        Stored::Login(login) => (login, true),
+        Stored::Leftover(login) => (login, false),
         Stored::Absent => return Asked { login: None, got: Err(Skip::NoLogin) },
         Stored::Unreadable => return Asked { login: None, got: Err(Skip::Unreadable) },
     };
@@ -163,8 +165,8 @@ pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64, within: Durati
     } else {
         let mut got = outcome(http::get(USAGE_URL, &login.token).as_ref(), now);
         if let Outcome::AuthError { current, .. } = &mut got {
-            let stored = crate::login::read_login_within(&dir.path, home, left);
-            *current = stored.login().is_some_and(|s| s.token == login.token);
+            let again = || crate::login::read_login_within(&dir.path, home, left);
+            *current = sure && matches!(again(), Stored::Login(s) if s.token == login.token);
         }
         Ok(got)
     };

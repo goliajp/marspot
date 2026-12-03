@@ -366,7 +366,7 @@ impl WorkerCtx {
         let mut agent_refused: IdMap<u64, super::quota::Refusal> = IdMap::default();
         let mut pane_tokens: IdMap<u64, f64> = IdMap::default();
         let mut fable_refused: IdMap<u64, super::fable_need::Ask> = IdMap::default();
-        let mut logins: IdMap<u64, (i64, &'static str)> = IdMap::default();
+        let mut logins = IdMap::default();
         let mut turns_done: IdMap<u64, i64> = IdMap::default();
         self.caches.env.prune(obs);
         // Pass 1 — the per-pane facts, gathered before anything is

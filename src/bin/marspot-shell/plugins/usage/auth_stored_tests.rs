@@ -119,3 +119,64 @@ fn a_codex_doubt_dated_ahead_is_waited_for_in_one_pass_at_most() {
         assert!(waits <= 1, "{waits}, CLI gone: {gone}");
     }
 }
+
+/// It uses an API key or a token from the environment.
+#[test]
+fn an_account_that_never_had_a_stored_login_stays_unknown() {
+    let _state = sandbox_state_dir();
+    crate::test_log::open();
+    let tmp = TempDir::new("auth-never");
+    let mut p = unread(&tmp);
+    for later in [0, 300, 600] {
+        p.pass(NOW + later, |_| panic!("nothing is in doubt"));
+        assert_eq!((p.held[0].status(), p.held[0].auth, p.held[0].read.clone()), ("unknown", Auth::Ok, ReadState::AuthFailed));
+    }
+    p.restart();
+    for later in [900, 1_200] {
+        p.pass(NOW + later, |_| panic!("nothing is in doubt"));
+        assert_eq!((p.held[0].status(), p.held[0].auth), ("unknown", Auth::Ok));
+    }
+    assert!(said().is_empty(), "{:?}", said());
+}
+
+/// Found stored once, its token run out, so never read: that is kept
+/// over a restart, and the login gone after it is a logout.
+#[test]
+fn a_login_found_once_and_never_read_is_a_logout_when_it_is_gone() {
+    let _state = sandbox_state_dir();
+    for restart in [false, true] {
+        let tmp = TempDir::new("auth-found");
+        let mut p = unread(&tmp);
+        p.login(1, "tok-a", NOW - 60);
+        p.pass(NOW, |_| panic!("nothing is in doubt"));
+        assert_eq!((p.held[0].status(), p.asked().len()), ("unknown", 0));
+        p.logout(1);
+        if restart {
+            p.restart();
+        }
+        p.pass(NOW + 300, |_| panic!("nothing is in doubt"));
+        assert_eq!(p.held[0].status(), "unknown", "one miss closes nothing");
+        p.pass(NOW + 600, |_| panic!("nothing is in doubt"));
+        assert_eq!((p.held[0].status(), p.held[0].auth), ("auth_error", Auth::LoggedOut), "restart: {restart}");
+    }
+}
+
+/// The token in a file left over from before the keychain held the
+/// login, read while the keychain is locked, is refused every time.
+#[test]
+fn a_leftover_file_refused_while_the_keychain_is_locked_closes_no_account() {
+    let _state = sandbox_state_dir();
+    let tmp = TempDir::new("auth-leftover");
+    let mut p = read_once(&tmp);
+    p.refuse("tok-a", 401);
+    p.keychain_exits(LOCKED);
+    for later in [300, 600, 900, 1_300] {
+        p.pass(NOW + later, |_| {});
+        assert!(matches!(p.held[0].auth, Auth::Doubted { .. }), "{:?}", p.held[0].auth);
+        assert_eq!(p.held[0].status(), "allowed");
+    }
+    // the keychain opens, and has none: the file's is the stored one
+    p.keychain_exits(44);
+    p.pass(NOW + 1_600, |_| {});
+    assert_eq!(p.held[0].status(), "auth_error");
+}

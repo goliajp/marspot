@@ -213,3 +213,93 @@ fn a_login_ends_though_its_pane_is_no_longer_judged() {
     assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=0"), 1, "{:?}", host.logged.lock().unwrap());
     assert!(plugin.logging_in_now(&host, sid, 1).is_none(), "no longer logging in");
 }
+
+/// The feed has P1 as `status`, read at `read`, with most of its week
+/// left; P2 has room.
+fn feed(home: &TestHome, tag: &str, status: &str, read: i64) {
+    let p1 = leaving::account(&format!("{tag}1@example"), 0.3, leaving::RENEWS, read);
+    let p2 = leaving::account(&format!("{tag}2@example"), 0.2, leaving::RENEWS, now());
+    leaving::write_feed(home, &[p1.replace("allowed", status), p2]);
+}
+
+/// P1 is closed for the login it lacked, last read twenty minutes ago; the
+/// person in the pane on it logged in, done at `ended`, and the scan saw
+/// that login.
+fn logged_in(tag: &str, sid: u64, ended: i64) -> (TestHome, FakeHost, ClaudecodePlugin) {
+    let (home, host, mut plugin) = setup(tag, sid);
+    feed(&home, tag, "auth_error", now() - 1_200);
+    let mut during = scan_reading(sid, &record(ended - 30, Some(ended)), ended + 1);
+    sweep_after_notice(&mut plugin, &host, &mut during);
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P4a on=1"), 1, "{:?}", host.logged.lock().unwrap());
+    (home, host, plugin)
+}
+
+/// Two sweeps of a scan that shows no login any more.
+fn past_it(plugin: &mut ClaudecodePlugin, host: &FakeHost, sid: u64) -> (usize, usize) {
+    sweep_after_notice(plugin, host, &mut scan_of(sid, CcActivity::AwaitingUser));
+    (lines(host, sid, "svc.switch.person", "col=P4a on=0"), lines(host, sid, "quota.moving.told", ""))
+}
+
+#[test]
+fn a_pane_just_logged_in_is_held_until_its_account_is_read() {
+    let (tag, sid) = ("login-unread", 4_379);
+    let ended = now() - 130;
+    let (home, host, mut plugin) = logged_in(tag, sid, ended);
+    assert_eq!(past_it(&mut plugin, &host, sid), (0, 0), "two minutes past it, not read since");
+    assert!(plugin.logging_in_now(&host, sid, 1).is_some(), "nor by a move on its own way");
+
+    feed(&home, tag, "allowed", now());
+    assert_eq!(past_it(&mut plugin, &host, sid), (1, 0), "read with the new login: over, and nothing to leave for");
+}
+
+/// A logout only the pane met: the feed has the old numbers still.
+#[test]
+fn a_pane_logged_in_after_a_logout_it_met_itself_is_held_unless_it_meets_another() {
+    let (tag, sid) = ("login-met", 4_380);
+    let ended = now() - 130;
+    let (home, host, mut plugin) = logged_in(tag, sid, ended);
+    feed(&home, tag, "allowed", now() - 600);
+    let met = |at| Some(quota::Refusal { at, model: String::new(), logged_out: true, window: quota::Window::Week });
+    plugin.last_meta.get_mut(&sid).unwrap().refused_at = met(ended - 60);
+    assert_eq!(past_it(&mut plugin, &host, sid), (0, 0));
+    plugin.last_meta.get_mut(&sid).unwrap().refused_at = met(ended + 60);
+    assert_eq!(past_it(&mut plugin, &host, sid), (1, 1), "it could not log in after it either");
+}
+
+#[test]
+fn a_login_that_did_not_open_its_account_stops_holding_the_pane() {
+    let (tag, sid) = ("login-read", 4_381);
+    let ended = now() - 130;
+    let (home, host, mut plugin) = logged_in(tag, sid, ended);
+    feed(&home, tag, "auth_error", ended + 10);
+    assert_eq!(past_it(&mut plugin, &host, sid), (1, 1), "read since, and closed again");
+}
+
+#[test]
+fn an_account_never_read_after_a_login_holds_the_pane_ten_minutes_and_no_longer() {
+    let sid = 4_382;
+    let (_home, host, mut plugin) = logged_in("login-limit", sid, now() - super::super::login_flow::UNREAD_S);
+    assert_eq!(past_it(&mut plugin, &host, sid), (1, 1));
+}
+
+#[test]
+fn a_login_to_an_account_out_of_quota_holds_the_pane_two_minutes_as_before() {
+    let (tag, sid) = ("login-spent", 4_383);
+    let (home, host, mut plugin) = logged_in(tag, sid, now() - 130);
+    feed(&home, tag, "rejected", now() - 600);
+    assert_eq!(past_it(&mut plugin, &host, sid), (1, 1));
+}
+
+/// `claude auth login` in the pane: it ended when it is first gone.
+#[test]
+fn a_login_process_holds_the_pane_until_its_account_is_read() {
+    let (tag, sid) = ("login-proc", 4_384);
+    let (home, host, mut plugin) = setup(tag, sid);
+    feed(&home, tag, "auth_error", now() - 1_200);
+    let mut during = scan_of(sid, CcActivity::AwaitingUser);
+    during.logins.insert(sid, (now() - 900, "process", None));
+    sweep_after_notice(&mut plugin, &host, &mut during);
+    assert_eq!(past_it(&mut plugin, &host, sid), (0, 0));
+    feed(&home, tag, "allowed", now());
+    assert_eq!(past_it(&mut plugin, &host, sid), (1, 0));
+}

@@ -26,6 +26,11 @@ pub struct Flow {
 }
 
 impl Flow {
+    /// When its newest login ended, if that one has.
+    pub fn over(self) -> Option<i64> {
+        self.ended.filter(|e| self.started.is_none_or(|s| s <= *e))
+    }
+
     /// Since when the pane counts as logging in at `now`, if it does.
     pub fn since(self, now: i64) -> Option<i64> {
         match (self.started, self.ended) {

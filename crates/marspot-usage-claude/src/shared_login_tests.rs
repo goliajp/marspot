@@ -198,3 +198,32 @@ fn a_doubt_dated_ahead_is_waited_for_in_one_pass_at_most() {
     assert!(waited <= 1, "{waited}");
     assert!(row.open && row.refused_at.is_some_and(|at| (r.now..r.now + 60).contains(&at)), "{row:?}");
 }
+
+/// One with no row was never read: it uses an API key, or keeps its
+/// login elsewhere.
+#[test]
+fn an_account_that_never_had_a_stored_login_is_not_shut() {
+    let r = Refusing::new("never");
+    r.logout();
+    let mut before = Readings { agent: Agent::Claude, read_at: r.now, accounts: vec![] };
+    for at in [r.now, r.now + 780, r.now + 1_560] {
+        let pass = || pass(&r.t.0.join("home"), &r.t.0.join("waits"), Some(&before), at, SHORT, &mut no_wait);
+        before = crate::seams::with_keychain(r.security.clone(), pass);
+        assert_eq!(before.accounts, [], "nothing to shut");
+    }
+    // a row without a time of any read says no more
+    let row = r.passes(AccountUsage { read_at: 0, ..r.row(None) }, r.now, 3, SHORT);
+    assert_eq!((row.open, row.missed_at), (true, None));
+}
+
+#[test]
+fn a_leftover_file_refused_while_the_keychain_is_locked_shuts_nothing() {
+    let r = Refusing::new("leftover");
+    r.keychain("exit 36");
+    let row = r.passes(r.row(None), r.now, 4, SHORT);
+    assert!(row.open && row.refused_at.is_some() && calls(&r.t.0) == 4, "{row:?}");
+    // the keychain opens, and has none: the file's is the stored one
+    r.keychain("exit 44");
+    let row = AccountUsage { refused_at: Some(r.now), ..row };
+    assert!(!r.pass(row, r.now + 300, SHORT, &mut no_wait).0.open);
+}

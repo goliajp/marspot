@@ -65,9 +65,11 @@ pub(super) fn refused(a: &mut Account, http: Option<u16>, current: bool, at: i64
     a.read = if a.auth == Auth::LoggedOut { ReadState::AuthFailed } else { ReadState::Unreachable };
 }
 
-/// No login of `a` was found stored.
+/// No login of `a` was found stored.  One was before if it was ever
+/// read or the end of its token is known; the feed keeps both.
 pub(super) fn missing(a: &mut Account, at: i64) {
-    looked(a, Look::Missing, None, at);
+    let seen = a.has_reading() || a.login.access_expires_at.is_some();
+    looked(a, Look::Missing { seen }, None, at);
     a.read = ReadState::AuthFailed;
 }
 
@@ -90,7 +92,7 @@ fn looked(a: &mut Account, look: Look, http: Option<u16>, at: i64) {
             lx_info!("usage.auth.failed", "login refused once; asked again before it counts", account = account, http = http, token_ends = token_ends);
         }
         (Auth::Ok | Auth::Missed { .. } | Auth::Doubted { .. }, Auth::LoggedOut) => {
-            let why = if look == Look::Missing { "no login found stored, twice in a row" } else { "login refused again with the login stored" };
+            let why = if matches!(look, Look::Missing { .. }) { "no login found stored, twice in a row" } else { "login refused again with the login stored" };
             lx_warn!("usage.auth.logged_out", why, account = account, http = http, token_ends = token_ends);
         }
         (Auth::Doubted { .. } | Auth::LoggedOut, Auth::Ok) => {

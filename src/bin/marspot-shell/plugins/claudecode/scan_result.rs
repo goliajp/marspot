@@ -73,8 +73,8 @@ pub(super) struct ScanResult {
     /// its claude, its own or a background agent's.
     pub(super) fable_refused: IdMap<u64, super::fable_need::Ask>,
     /// Per pane: since when its claude has been in a login flow, and
-    /// what showed it (`records`, `process`).
-    pub(super) logins: IdMap<u64, (i64, &'static str)>,
+    /// what showed it (`records`, `process`) and when it ended, if it has.
+    pub(super) logins: IdMap<u64, (i64, &'static str, Option<i64>)>,
     /// Per pane: when its claude last finished a turn a person started.
     pub(super) turns_done: IdMap<u64, i64>,
     /// Which live sessions are helpers or have helpers, from the

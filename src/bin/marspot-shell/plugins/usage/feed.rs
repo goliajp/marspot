@@ -90,7 +90,9 @@ impl Account {
         if self.auth == Auth::LoggedOut {
             "auth_error"
         } else if !self.has_reading() {
-            // only a row nothing is collected for gets this far unread
+            // nothing is collected for it, no read of it succeeded yet, or
+            // it never had a stored login (it uses an API key, say),
+            // which is no logout
             "unknown"
         } else if self.limit_reached
             || self.five_hour.as_ref().is_some_and(full)

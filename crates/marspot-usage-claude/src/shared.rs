@@ -106,6 +106,7 @@ pub fn waits_file(dir: &Dir) -> PathBuf {
 /// that could not be read, or was not reached within the pass's limit,
 /// keeps its row in `before` with its old time, and is shut when its
 /// login is gone ([`Auth`]): refused twice, or twice not found stored.
+/// One never read has no row, and is not shut for having no login.
 /// What one look found, and this pass has no time to look at again, is
 /// kept in the row: the next pass, whichever process makes it, is the
 /// second look.
@@ -166,7 +167,8 @@ pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64,
 fn looked(row: &mut AccountUsage, got: &Result<Outcome, Skip>, at: i64) -> Auth {
     let look = match got {
         Ok(Outcome::AuthError { current, .. }) => Look::Refused { current: *current },
-        Err(Skip::NoLogin) => Look::Missing,
+        // it was read once, which took a login
+        Err(Skip::NoLogin) => Look::Missing { seen: row.read_at > 0 },
         Ok(Outcome::Read(_)) => Look::Taken,
         Ok(Outcome::Wait(_) | Outcome::Nothing) | Err(Skip::Unreadable | Skip::Expired | Skip::Waiting(_)) => Look::Silent,
     };

@@ -93,3 +93,22 @@ fn a_login_refused_twice_moves_every_pane_after_the_notice() {
     assert_eq!(moved(&host), PANES.map(|p| p.0), "{:?}", host.logged.lock().unwrap());
     assert!(host.sent.lock().unwrap().iter().all(|(_, s)| s.contains(".claude-profile-2")));
 }
+
+/// P1 uses an API key: no login was ever stored for it, and every
+/// reading finds none.
+#[test]
+fn an_account_that_never_had_a_stored_login_keeps_its_panes() {
+    rebalance_mode(marspot::settings::Rebalance::Off);
+    let home = quota_home("an");
+    let now = rooms::unix_now();
+    let mut usage = Passes::new(&home, &home.join("stand-ins"), &usage_feed(&home));
+    usage.login(2, "tok-2", now + 20_000);
+    usage.answer("tok-2", 20, 10, 5, now);
+    let host = FakeHost::new(home.join("state"));
+    let (mut plugin, mut result) = panes_on(&home, "an", &host, 1, &PANES);
+    for ago in [900, 600, 300, 0] {
+        usage.pass(now - ago, |_| {});
+        sweep_after_notice(&mut plugin, &host, &mut result);
+        assert_left_alone(&host);
+    }
+}

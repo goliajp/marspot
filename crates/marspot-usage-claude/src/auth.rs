@@ -12,7 +12,10 @@
 //! A login that is not stored any more is gone as well, refused before
 //! or not, once two looks in a row, [`LOOK_AGAIN_S`] or more apart,
 //! found none.  A keychain that did not answer, is locked or failed is
-//! not one without the login: such a look says nothing.
+//! not one without the login: such a look says nothing.  Nor does one
+//! that finds none for an account no login was ever found for: it may
+//! use an API key or a token from the environment, or keep its login
+//! under a name this does not look for.
 
 /// How long after a refusal the login is read and tried again, and how
 /// far apart two looks that find none stored have to be.  A renewal
@@ -46,8 +49,9 @@ pub enum Look {
     Taken,
     /// `current`: the login refused is still the one stored.
     Refused { current: bool },
-    /// No login is stored.
-    Missing,
+    /// No login is stored.  `seen`: one was found for the account
+    /// before, at any time.
+    Missing { seen: bool },
     /// Nothing is known of it: what is stored could not be read or has
     /// run out, or the endpoint gave no answer or said to wait.
     Silent,
@@ -61,12 +65,12 @@ impl Auth {
         match (self.dated_by(at), look) {
             (_, Look::Taken) => Auth::Ok,
             (Auth::LoggedOut, _) => Auth::LoggedOut,
-            (Auth::Ok | Auth::Missed { .. }, Look::Silent) => Auth::Ok,
+            (Auth::Ok | Auth::Missed { .. }, Look::Silent) | (Auth::Ok, Look::Missing { seen: false }) => Auth::Ok,
             (Auth::Doubted { since, .. }, Look::Silent) => Auth::Doubted { since, missed: None },
-            (Auth::Missed { at: first } | Auth::Doubted { missed: Some(first), .. }, Look::Missing) if twice(first) => Auth::LoggedOut,
-            (Auth::Ok, Look::Missing) => Auth::Missed { at },
-            (Auth::Doubted { since, missed: None }, Look::Missing) => Auth::Doubted { since, missed: Some(at) },
-            (known, Look::Missing) => known,
+            (Auth::Missed { at: first } | Auth::Doubted { missed: Some(first), .. }, Look::Missing { .. }) if twice(first) => Auth::LoggedOut,
+            (Auth::Ok, Look::Missing { seen: true }) => Auth::Missed { at },
+            (Auth::Doubted { since, missed: None }, Look::Missing { .. }) => Auth::Doubted { since, missed: Some(at) },
+            (known, Look::Missing { .. }) => known,
             (Auth::Doubted { since, .. }, Look::Refused { current }) if at - since <= DOUBT_STANDS_S => {
                 if current && twice(since) { Auth::LoggedOut } else { Auth::Doubted { since, missed: None } }
             }
@@ -102,6 +106,7 @@ mod tests {
     const T: i64 = 1_794_290_114;
     const CURRENT: Look = Look::Refused { current: true };
     const REPLACED: Look = Look::Refused { current: false };
+    const MISSING: Look = Look::Missing { seen: true };
 
     const fn doubt(since: i64) -> Auth {
         Auth::Doubted { since, missed: None }
@@ -123,15 +128,15 @@ mod tests {
             (doubted, Look::Silent, second, doubted, "the second look said nothing"),
             (doubted, CURRENT, T + 300, Auth::LoggedOut, "the next reading settles it then"),
             (doubted, CURRENT, late, doubt(late), "an old doubt is not a first refusal"),
-            (doubted, Look::Missing, second, missed, "one miss closes nothing"),
-            (missed, Look::Missing, second + 1, missed, "nor does one right after it"),
-            (missed, Look::Missing, T + 300, Auth::LoggedOut, "gone"),
-            (missed, Look::Missing, late, Auth::LoggedOut, "gone, however long the next look took"),
+            (doubted, MISSING, second, missed, "one miss closes nothing"),
+            (missed, MISSING, second + 1, missed, "nor does one right after it"),
+            (missed, MISSING, T + 300, Auth::LoggedOut, "gone"),
+            (missed, MISSING, late, Auth::LoggedOut, "gone, however long the next look took"),
             (missed, Look::Silent, T + 300, doubted, "not two in a row"),
             (missed, REPLACED, T + 300, doubted, "stored and renewed"),
             (missed, CURRENT, T + 300, Auth::LoggedOut, "stored and refused again"),
             (missed, Look::Taken, T + 300, Auth::Ok, "someone logged in"),
-            (Auth::LoggedOut, Look::Missing, T, Auth::LoggedOut, "still"),
+            (Auth::LoggedOut, MISSING, T, Auth::LoggedOut, "still"),
             (doubted, Look::Taken, second, Auth::Ok, "it answered"),
             (Auth::LoggedOut, CURRENT, T, Auth::LoggedOut, "still"),
             (Auth::LoggedOut, REPLACED, T, Auth::LoggedOut, "a new token has to be taken first"),
@@ -147,9 +152,9 @@ mod tests {
         let missed = Auth::Missed { at: T };
         let second = T + LOOK_AGAIN_S;
         for (from, look, at, want, why) in [
-            (Auth::Ok, Look::Missing, T, missed, "one miss closes nothing"),
-            (missed, Look::Missing, T + 1, missed, "nor does one right after it"),
-            (missed, Look::Missing, second, Auth::LoggedOut, "gone"),
+            (Auth::Ok, MISSING, T, missed, "one miss closes nothing"),
+            (missed, MISSING, T + 1, missed, "nor does one right after it"),
+            (missed, MISSING, second, Auth::LoggedOut, "gone"),
             (missed, Look::Silent, second, Auth::Ok, "not two in a row"),
             (missed, Look::Taken, second, Auth::Ok, "stored again"),
             (missed, CURRENT, second, doubt(second), "stored again, and refused once"),
@@ -159,13 +164,20 @@ mod tests {
     }
 
     #[test]
+    fn an_account_no_login_was_found_for_is_not_logged_out() {
+        let none = Look::Missing { seen: false };
+        assert_eq!(Auth::Ok.after(none, T).after(none, T + 300).after(none, T + 600), Auth::Ok);
+        assert_eq!(Auth::LoggedOut.after(none, T), Auth::LoggedOut, "still, until one is taken");
+    }
+
+    #[test]
     fn a_time_ahead_of_the_clock_is_the_next_looks_own() {
         let (ahead, missed) = (doubt(T + 3_600), Auth::Missed { at: T + 3_600 });
         for look in [CURRENT, REPLACED, Look::Silent] {
             assert_eq!(ahead.after(look, T), doubt(T), "{look:?}");
         }
-        assert_eq!(ahead.after(Look::Missing, T), Auth::Doubted { since: T, missed: Some(T) });
-        assert_eq!(missed.after(Look::Missing, T), Auth::Missed { at: T });
+        assert_eq!(ahead.after(MISSING, T), Auth::Doubted { since: T, missed: Some(T) });
+        assert_eq!(missed.after(MISSING, T), Auth::Missed { at: T });
         assert_eq!(ahead.after(Look::Silent, T).look_again_at(T + 300), None, "no doubt of the next pass");
     }
 

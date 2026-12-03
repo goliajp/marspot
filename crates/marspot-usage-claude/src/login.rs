@@ -43,6 +43,9 @@ impl Login {
 /// What is stored as a config directory's login.
 pub enum Stored {
     Login(Login),
+    /// In the file, with the keychain not readable: the CLI may hold
+    /// another by now, in the keychain.
+    Leftover(Login),
     /// Neither the keychain nor the file has one.
     Absent,
     /// Not known: the keychain did not answer, is locked or failed, or
@@ -53,7 +56,7 @@ pub enum Stored {
 impl Stored {
     pub fn login(self) -> Option<Login> {
         match self {
-            Stored::Login(l) => Some(l),
+            Stored::Login(l) | Stored::Leftover(l) => Some(l),
             Stored::Absent | Stored::Unreadable => None,
         }
     }
@@ -91,10 +94,10 @@ pub fn read_login_within(dir: &Path, home: &Path, within: Duration) -> Stored {
         Ok(_) | Err(_) => Stored::Unreadable,
     };
     match keychain {
-        Stored::Login(_) => keychain,
         Stored::Absent => in_file(dir),
         // the CLI uses the file too when it cannot read the keychain
-        Stored::Unreadable => in_file(dir).login().map_or(Stored::Unreadable, Stored::Login),
+        Stored::Unreadable => in_file(dir).login().map_or(Stored::Unreadable, Stored::Leftover),
+        Stored::Login(_) | Stored::Leftover(_) => keychain,
     }
 }
 
@@ -159,9 +162,8 @@ mod tests {
             assert!(matches!(read(body), Stored::Unreadable), "{why}");
         }
         std::fs::write(t.join(".credentials.json"), r#"{"claudeAiOauth":{"accessToken":"tok"}}"#).unwrap();
-        for body in ["exit 44", "exit 36"] {
-            assert!(read(body).login().is_some_and(|l| l.token == "tok"), "{body}: from the file");
-        }
+        assert!(matches!(read("exit 44"), Stored::Login(l) if l.token == "tok"), "from the file");
+        assert!(matches!(read("exit 36"), Stored::Leftover(l) if l.token == "tok"), "from the file, the keychain locked");
         let _ = std::fs::remove_dir_all(&t);
     }
 }
