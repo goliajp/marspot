@@ -63,10 +63,13 @@ fn typing_output_while_the_input_waits_is_not_its_echo() {
     let mut sandbox = sandbox_state_dir();
     let log = sandbox.dir.join("log");
     let pl = sandbox.dir.join("log.pl");
+    // the busy output redraws one line rather than scrolling: scrolled,
+    // READY left the screen within a quarter second, and a test thread
+    // that looked later never saw it
     let script = format!(
         r#"use Time::HiRes qw(time sleep);
 system("stty raw -echo"); $| = 1; print "READY\r\n";
-my $end = time + 0.8; while (time < $end) {{ print "busy\r\n"; sleep 0.01; }}
+my $end = time + 0.8; my $i = 0; while (time < $end) {{ printf "busy %d\r", $i++; sleep 0.01; }}
 sleep 0.2;
 open(my $f, ">", "{}") or die; select((select($f), $| = 1)[0]);
 printf $f "%.6f\n", time;
