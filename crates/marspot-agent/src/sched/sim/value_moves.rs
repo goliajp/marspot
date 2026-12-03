@@ -28,7 +28,8 @@ pub struct Mover {
     pub(super) at: Option<i64>,
     /// The move told and not yet made: pane, account.
     pub told: Option<(u64, u8)>,
-    /// Log v5's scenarios every half hour (`Config::probe`), and when last.
+    /// Log v5's scenarios every half hour (`Config::probe`), and when last,
+    /// and at each valuation the panes free to move with their best moves.
     probe: bool,
     /// The pane v5 is asked about (`asked`).
     pub(super) ask: Option<u64>,
@@ -100,6 +101,11 @@ impl Driver {
                 // a helper is counted where it runs and never moved
                 // today's rule makes no resting move beside v5 (`v5_targets`)
                 let m = v5::moves(&input, &sp, &[], |i| free(input.panes[i].sid), |_, _| true);
+                if self.mover.probe {
+                    let free: Vec<String> = input.panes.iter().filter(|p| free(p.sid)).map(|p| p.sid.to_string()).collect();
+                    self.log.push((now, "sim.v5.free", format!("panes={}", free.join(","))));
+                    self.log.extend(m.iter().map(|m| (now, "sim.v5.free", m.line())));
+                }
                 m.into_iter().find(|m| m.worth()).map(|m| (m.sid, m.to, m.line()))
             }
             _ => {

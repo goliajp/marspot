@@ -9,6 +9,8 @@
 //! Unlike the run's `stranded_fable_pts_per_day`, which counts only at
 //! renewals, this counts a day that ends before the account renews.
 //!
+//! After them each hour's week and window left of every account, points.
+//!
 //! The excess an account already had at the first sample was stranded
 //! before the run, whatever the policy does; `made` is the rest, what
 //! the run itself stranded.
@@ -82,5 +84,9 @@ pub fn lines(o: &Outcome) -> String {
     let mut s: String = v.iter().map(|x| format!("stranded acct=P{} pts={:.2} at_start={:.2} made={:.2}\n", x.id, pts(x.total), pts(x.at_start), pts(x.made()))).collect();
     let sum = |f: &dyn Fn(&Strand) -> f64| pts(v.iter().map(f).sum::<f64>());
     s.push_str(&format!("stranded total_pts={:.2} at_start={:.2} made={:.2}\n", sum(&|x| x.total), sum(&|x| x.at_start), sum(&|x| x.made())));
+    for (t, accts) in o.record.probes.iter().filter(|p| p.0 % 3600 == 0) {
+        let each: Vec<String> = accts.iter().map(|a| format!("P{}={:.1}/{:.1}", a.id, pts(a.w), pts(a.v))).collect();
+        s.push_str(&format!("left t={t} {}\n", each.join(" ")));
+    }
     s
 }

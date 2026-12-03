@@ -5,13 +5,14 @@
 //! A pane's background work can hold back every move, and the move's
 //! value is then on no record.  Each `sim.v5.pane` line gives v5's best
 //! move for the pane with its value, or none where no account that takes
-//! the pane would keep it for the day.
+//! the pane would keep it for the day, then what the layout loses over
+//! the week past the day before and after it (`strand_line`).
 
 use super::super::obs;
 use super::super::state::State;
 use super::Driver;
 use super::value_moves::V5_EVERY_S;
-use crate::sched::level2::v5;
+use crate::sched::level2::{Input, v5};
 
 impl Driver {
     pub fn ask(&mut self, sid: Option<u64>) {
@@ -31,7 +32,21 @@ impl Driver {
         let Some(p) = input.panes.iter().find(|p| p.sid == sid) else { return };
         let room = |id: u8| input.accounts.iter().find(|a| a.q.id == id).map_or_else(|| "-".into(), |a| format!("{:.3}/{:.3}/{:.1}", a.q.r, a.q.f, a.q.t));
         let m = v5::moves(&input, &sp, &[], |i| input.panes[i].sid == sid, |_, _| true).into_iter().next();
+        let lost = strand_line(&input, &sp, m.as_ref());
         let what = m.map_or_else(|| "to=- worth=0".into(), |m| format!("to=P{} worth={} there={} {}", m.to, u8::from(m.worth()), room(m.to), m.line()));
-        self.log.push((now, "sim.v5.pane", format!("on=P{} mean={:.5},{:.5} here={} {what}", p.on, p.mean[0], p.mean[1], room(p.on))));
+        self.log.push((now, "sim.v5.pane", format!("on=P{} mean={:.5},{:.5} here={} {what} {lost}", p.on, p.mean[0], p.mean[1], room(p.on))));
     }
+}
+
+/// What the layout loses over the week past the day as it stands and
+/// after `m`, points: `J` does not hold it, and no resting move is valued
+/// by it (`v5::strand`).
+fn strand_line(input: &Input, sp: &v5::Spread, m: Option<&v5::Move>) -> String {
+    let on = v5::layout(input);
+    let to: Vec<u8> = input.panes.iter().zip(&on).map(|(p, on)| m.filter(|m| m.sid == p.sid).map_or(*on, |m| m.to)).collect();
+    let of = |on: &[u8]| {
+        let w = v5::strand::week(input, sp, on);
+        format!("stranded={:.5} lapsed={:.5} price={:.2}/{:.2} cost={:.5}", w.stranded, w.lapsed, w.price_f, w.price_w, w.cost())
+    };
+    format!("week_before[{}] week_after[{}]", of(&on), of(&to))
 }

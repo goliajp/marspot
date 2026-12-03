@@ -9,7 +9,7 @@ use crate::sched::level2::{Limits, Profile};
 
 fn spec(fit: &super::r#gen::Fit, threads: usize) -> Spec<'_> {
     let worlds = vec![world::world("base").unwrap(), world::world("slack").unwrap()];
-    Spec { fit, worlds, seeds: vec![1, 2], weeks: 1, warmup: 0, policies: vec![Kind::Today], params: Params::of(Profile::Balanced), limits: Limits::of(Profile::Balanced), threads }
+    Spec { fit, worlds, seeds: vec![1, 2], noise: 0, weeks: 1, warmup: 0, policies: vec![Kind::Today], params: Params::of(Profile::Balanced), limits: Limits::of(Profile::Balanced), threads }
 }
 
 #[test]
@@ -29,6 +29,14 @@ fn sched_sim_world_check_cells_do_not_depend_on_the_threads() {
         assert_eq!(v.fails(), vec!["seeds"], "{w}: {v:?}");
         assert!(v.diffs.iter().all(|d| d.mean == 0.0 && d.lo == 0.0 && d.hi == 0.0), "{w}: {v:?}");
     }
+}
+
+#[test]
+fn sched_sim_world_check_noise_changes_the_run_and_not_its_demand() {
+    let fit = made_up_fit();
+    let (a, b) = (run(&spec(&fit, 2)).unwrap(), run(&Spec { noise: 1 << 32, ..spec(&fit, 2) }).unwrap());
+    assert!(a.iter().zip(&b).all(|(x, y)| x.seed == y.seed) && a.iter().zip(&b).any(|(x, y)| x.digest != y.digest));
+    assert!(a.iter().zip(&b).all(|(x, y)| (x.sum.pane_h - y.sum.pane_h).abs() < 1e-6), "the same panes open as long");
 }
 
 #[test]
@@ -61,4 +69,20 @@ fn sched_sim_world_check_rates_are_over_the_time_counted() {
     for warmup in [2, 3] {
         assert!(run(&Spec { worlds: vec![base], weeks: 2, warmup, ..spec(&fit, 1) }).is_err(), "nothing counted");
     }
+}
+
+/// Every refusal and switch is listed with what it was charged.
+#[test]
+fn sched_sim_charges_add_up_to_the_refusals_and_switches_of_a_run() {
+    let fit = made_up_fit();
+    let base = world::world("base").unwrap();
+    let script = super::script(base, Some(&fit), 1, 2).unwrap();
+    let mut c = super::Config::of_world(&script, Kind::Today, base, 1);
+    (c.warmup, c.params) = (0, Params::of(Profile::Balanced));
+    let o = super::run(&c);
+    let of = |switch: bool| o.charges.iter().filter(move |c| c.switch == switch);
+    assert_eq!((of(false).count(), of(true).count()), (o.sum.refusals as usize, o.sum.switches as usize));
+    assert!(o.sum.refusals > 0 && o.sum.switches > 0, "{:?}", o.sum);
+    assert!((of(false).map(|c| c.cost).sum::<f64>() - o.sum.refusal_cost).abs() < 1e-9);
+    assert!((of(true).map(|c| c.cost).sum::<f64>() - o.sum.switch_cost).abs() < 1e-9);
 }

@@ -31,6 +31,9 @@ pub struct Spec<'a> {
     pub fit: &'a Fit,
     pub worlds: Vec<&'static world::World>,
     pub seeds: Vec<u64>,
+    /// Added to each seed for the streams a run draws itself (reading
+    /// errors, feed outages), not for its demand: 0 but for `self_check`.
+    pub noise: u64,
     pub weeks: u32,
     /// Weeks run and not counted.
     pub warmup: usize,
@@ -65,7 +68,7 @@ fn one(spec: &Spec, w: &'static world::World, seed: u64) -> Result<Vec<Cell>, St
         .policies
         .iter()
         .map(|&policy| {
-            let mut c = Config::of_world(&script, policy, w, seed);
+            let mut c = Config::of_world(&script, policy, w, seed + spec.noise);
             c.params = spec.params;
             c.limits = spec.limits;
             c.shares = sh;

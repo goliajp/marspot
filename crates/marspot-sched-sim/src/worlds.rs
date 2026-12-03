@@ -1,12 +1,16 @@
 //! `sched-sim worlds --fit <trace> [--worlds base,pure,twins,slack]
 //! [--seeds N] [--weeks N] [--warmup N] [--policies today,value,v5]
-//! [--profile steady|balanced|full] [--threads N]`: the
+//! [--profile steady|balanced|full] [--threads N] [--self-check N]`: the
 //! world check (`sim::gauge`, `sim::verdict`).
 //!
 //! Prints each run, each world's mean per policy with J's parts, and for every policy
 //! but today's rule each world's difference from it with its 95%
 //! interval and the verdict.  Exits 0 when every world passes for every
 //! policy judged, 1 otherwise.
+//!
+//! `--self-check N` judges no policy: it runs the check N times on today's
+//! rule against a copy of itself and prints how often each world fails
+//! (`sim::self_check`).
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -15,7 +19,7 @@ use marspot_agent::sched::level2::objective::Params;
 use marspot_agent::sched::level2::{Limits, Profile};
 use marspot_agent::sched::sim::gauge::{self, Cell, Spec};
 use marspot_agent::sched::sim::verdict::{self, METRICS};
-use marspot_agent::sched::sim::{self, Kind, world};
+use marspot_agent::sched::sim::{self, Kind, self_check, world};
 
 pub struct Args {
     fit: PathBuf,
@@ -26,12 +30,14 @@ pub struct Args {
     policies: Vec<Kind>,
     profile: Profile,
     threads: usize,
+    /// Checks of today's rule against itself; 0: none.
+    self_check: u64,
 }
 
 pub fn parse(args: &[String]) -> Result<Args, String> {
     let names = |v: &str| v.split(',').map(|w| world::world(w).ok_or_else(|| format!("no world {w}"))).collect::<Result<Vec<_>, _>>();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2).max(1));
-    let mut a = Args { fit: PathBuf::new(), worlds: names("base,pure,twins,slack")?, seeds: 20, weeks: 4, warmup: 1, policies: vec![Kind::Today, Kind::Value, Kind::V5], profile: Profile::Balanced, threads };
+    let mut a = Args { fit: PathBuf::new(), worlds: names("base,pure,twins,slack")?, seeds: 20, weeks: 4, warmup: 1, policies: vec![Kind::Today, Kind::Value, Kind::V5], profile: Profile::Balanced, threads, self_check: 0 };
     let mut it = args.iter();
     while let Some(flag) = it.next() {
         let v = it.next().ok_or_else(|| format!("{flag} needs a value"))?;
@@ -43,6 +49,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--weeks" => a.weeks = n()? as u32,
             "--warmup" => a.warmup = n()? as usize,
             "--threads" => a.threads = n()?.max(1) as usize,
+            "--self-check" => a.self_check = n()?,
             "--policies" => a.policies = v.split(',').map(|p| Kind::parse(p).ok_or_else(|| format!("no policy {p}"))).collect::<Result<_, _>>()?,
             "--profile" => a.profile = [Profile::Steady, Profile::Balanced, Profile::Full].into_iter().find(|p| p.word() == v).ok_or_else(|| format!("no profile {v}"))?,
             _ => return Err(format!("unknown flag {flag}")),
@@ -57,6 +64,10 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     if a.seeds < verdict::MIN_SEEDS as u64 {
         return Err(format!("--seeds {}: an interval needs {}", a.seeds, verdict::MIN_SEEDS));
     }
+    if a.self_check > 0 {
+        a.policies = vec![Kind::Today];
+        return Ok(a);
+    }
     if a.policies.iter().all(|p| *p == Kind::Today) {
         return Err("--policies: nothing to judge against today's rule".into());
     }
@@ -66,10 +77,34 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
+/// How far the copy's streams are from any seed's own.
+const COPY: u64 = 1 << 32;
+
+/// Today's rule against itself, `a.self_check` checks a world each way.
+fn against_itself(a: &Args, spec: &Spec) -> Result<String, String> {
+    let copy = Spec { noise: COPY, seeds: spec.seeds.clone(), worlds: spec.worlds.clone(), policies: spec.policies.clone(), ..*spec };
+    let (own, copied) = (gauge::run(spec)?, gauge::run(&copy)?);
+    let n = a.seeds as usize;
+    let mut s = format!("self-check checks={} seeds={n} weeks={} warmup={} profile={}\n", a.self_check, a.weeks, a.warmup, a.profile.word());
+    for w in &a.worlds {
+        let rows = |c: &[Cell]| c.iter().filter(|c| c.world == w.name).map(Cell::metrics).collect::<Vec<_>>();
+        let (o, c) = (rows(&own), rows(&copied));
+        for (how, b) in [("other_errors", c), ("other_demand", self_check::shifted(&o, n))] {
+            let t = self_check::tally(w.name, n, &o, &b);
+            let each = |v: [usize; METRICS.len()]| METRICS.iter().zip(v).map(|(m, k)| format!("{m}={k}")).collect::<Vec<_>>().join(" ");
+            s.push_str(&format!("self\t{}\t{how}\tfailed={}/{}\thi>0: {}\tlo>0: {}\tall zero: {}\n", w.name, t.failed, t.checks, each(t.by), each(t.worse), each(t.same)));
+        }
+    }
+    Ok(s)
+}
+
 pub fn run(a: &Args) -> Result<(bool, String), String> {
     let text = crate::genload::read_trace(&a.fit).map_err(|e| format!("{}: {e}", a.fit.display()))?;
     let fit = sim::r#gen::fit(&text).ok_or_else(|| format!("{}: no pane lines", a.fit.display()))?;
-    let spec = Spec { fit: &fit, worlds: a.worlds.clone(), seeds: (1..=a.seeds).collect(), weeks: a.weeks, warmup: a.warmup, policies: a.policies.clone(), params: Params::of(a.profile), limits: Limits::of(a.profile), threads: a.threads };
+    let spec = Spec { fit: &fit, worlds: a.worlds.clone(), seeds: (1..=a.seeds * a.self_check.max(1)).collect(), noise: 0, weeks: a.weeks, warmup: a.warmup, policies: a.policies.clone(), params: Params::of(a.profile), limits: Limits::of(a.profile), threads: a.threads };
+    if a.self_check > 0 {
+        return Ok((true, against_itself(a, &spec)?));
+    }
     let t0 = Instant::now();
     let cells = gauge::run(&spec)?;
     let mut s = format!("worlds seeds={} weeks={} warmup={} profile={} threads={} wall_s={:.1}\n", a.seeds, a.weeks, a.warmup, a.profile.word(), a.threads, t0.elapsed().as_secs_f64());
@@ -120,5 +155,6 @@ mod tests {
         }
         let a = with(&["--policies", "v5", "--seeds", "6"]).unwrap();
         assert_eq!(a.policies, vec![Kind::Today, Kind::V5]);
+        assert_eq!(with(&["--self-check", "20"]).unwrap().policies, vec![Kind::Today]);
     }
 }

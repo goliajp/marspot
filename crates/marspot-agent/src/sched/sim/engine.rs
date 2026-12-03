@@ -71,7 +71,7 @@ pub fn run(cfg: &Config) -> Outcome {
     }
     fleet::advance(&mut r.st, s, s.end, &mut r.price);
     r.price.finish();
-    Outcome { record: r.rec, short: r.price.short_bins().to_vec(), ..super::outcome(cfg, std::mem::take(&mut r.price.weeks), &r.drv, r.events) }
+    Outcome { record: r.rec, short: r.price.short_bins().to_vec(), charges: std::mem::take(&mut r.price.charges), ..super::outcome(cfg, std::mem::take(&mut r.price.weeks), &r.drv, r.events) }
 }
 
 impl Run<'_> {

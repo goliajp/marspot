@@ -36,6 +36,7 @@ pub mod shadow;
 pub mod state;
 pub mod synth;
 pub mod trace;
+pub mod self_check;
 pub mod verdict;
 pub mod world;
 
@@ -153,6 +154,9 @@ pub struct Outcome {
     /// The demand short in each five minutes, `[Fable, other]` weeks (not
     /// part of the digest).
     pub short: Vec<[f64; 2]>,
+    /// Every refusal and switch with its price, warmup included (not part
+    /// of the digest).
+    pub charges: Vec<price::Charge>,
 }
 
 struct Fnv(u64);
@@ -210,7 +214,7 @@ fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -
         h.eat(line.as_bytes());
     }
     let days = (cfg.script.end - cfg.warmup as i64 * script::WEEK_S).max(0) as f64 / 86_400.0;
-    Outcome { weeks, days, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent, split: drv.split, record: engine::Record::default(), short: Vec::new() }
+    Outcome { weeks, days, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent, split: drv.split, record: engine::Record::default(), short: Vec::new(), charges: Vec::new() }
 }
 
 /// One run of `cfg`.

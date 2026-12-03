@@ -60,6 +60,24 @@ impl Terms {
     }
 }
 
+/// One refusal or switch and what `J` was charged for it, weeks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Charge {
+    pub at: i64,
+    pub sid: u64,
+    pub switch: bool,
+    /// The account it was on then.
+    pub on: u8,
+    pub fable_main: bool,
+    pub helper: bool,
+    pub attended: bool,
+    /// The context's rewrite before `lambda`; none once its cache is dead.
+    pub rewrite: f64,
+    /// Its speed then, weeks an hour.
+    pub rate: f64,
+    pub cost: f64,
+}
+
 fn refusal_cost(q: &Params, rewrite: f64, rate: f64, attended: bool) -> f64 {
     q.lambda * rewrite + q.tau_ref_h * rate + if attended { q.rho_att } else { 0.0 } + q.kappa0
 }
@@ -72,6 +90,8 @@ pub struct Price {
     pub params: Params,
     pub shares: Option<[Shares; 4]>,
     pub weeks: Vec<Terms>,
+    /// Every refusal and switch, in order.
+    pub charges: Vec<Charge>,
     short: Vec<[f64; 2]>,
     lapses: Vec<(usize, bool, Lapse)>,
     /// Per windowed account: the bin its period began, the bin its window ran out.
@@ -85,7 +105,7 @@ fn week(t: i64) -> usize {
 
 impl Price {
     pub fn new(params: Params, shares: Option<[Shares; 4]>, accounts: usize, end: i64) -> Price {
-        Price { params, shares, weeks: vec![Terms::default(); week(end - 1) + 1], short: vec![[0.0; 2]; (end / BIN_S + 1) as usize], lapses: Vec::new(), start: vec![0; accounts], phi_out: vec![None; accounts] }
+        Price { params, shares, weeks: vec![Terms::default(); week(end - 1) + 1], charges: Vec::new(), short: vec![[0.0; 2]; (end / BIN_S + 1) as usize], lapses: Vec::new(), start: vec![0; accounts], phi_out: vec![None; accounts] }
     }
 
     fn at(&mut self, t: i64) -> &mut Terms {
@@ -117,8 +137,14 @@ impl Price {
         weeks(sh, class, p.ctx)
     }
 
+    fn charge(&mut self, now: i64, p: &Pane, rate: [f64; 2], switch: bool, cost: f64) {
+        let rewrite = self.rewrite(p, now);
+        self.charges.push(Charge { at: now, sid: p.sid, switch, on: p.on, fable_main: p.fable_main, helper: p.helper, attended: p.attended, rewrite, rate: rate[0] + rate[1], cost });
+    }
+
     pub fn refusal(&mut self, now: i64, p: &Pane, rate: [f64; 2]) {
         let [c, m] = [self.params, Params::MEASURED].map(|q| refusal_cost(&q, self.rewrite(p, now), rate[0] + rate[1], p.attended));
+        self.charge(now, p, rate, false, c);
         let t = self.at(now);
         t.refusals += 1;
         t.refusal_cost += c;
@@ -128,6 +154,7 @@ impl Price {
     /// A switch of `p` at `now`; `cut`: the use of a turn it cut off, weeks.
     pub fn switch(&mut self, now: i64, p: &Pane, rate: [f64; 2], cut: f64) {
         let [c, m] = [self.params, Params::MEASURED].map(|q| switch_cost(&q, self.rewrite(p, now), rate[0] + rate[1], cut));
+        self.charge(now, p, rate, true, c);
         let t = self.at(now);
         t.switches += 1;
         t.switch_cost += c;

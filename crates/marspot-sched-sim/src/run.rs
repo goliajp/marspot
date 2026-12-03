@@ -6,11 +6,12 @@
 //! [--profile steady|balanced|full] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]
 //! [--accounts]`
 //!
-//! `--moves`: each move a valuation made, every switch and refusal, and
-//! each renewal with the week and Fable window it left.
+//! `--moves`: each move a valuation made, every switch and refusal with
+//! its price in J, and each renewal with the week and Fable window it left.
 //!
 //! `--calib`: v5's scenarios every half hour and what the run realized
-//! over the day after (`calib_v5`).
+//! over the day after (`calib_v5`); with `--moves` also the panes free to
+//! move at each valuation and their best moves.
 //!
 //! `--accounts`: each account's stranded Fable window and the run's
 //! switches and refusals as counts, for a run shorter than a week
@@ -154,6 +155,10 @@ pub fn run(a: &Args) -> Result<String, String> {
         o.log.iter().filter(|l| l.1 == "sim.v5.target").for_each(|(t, _, l)| s.push_str(&format!("target t={t} {l}\n")));
         o.log.iter().filter(|l| l.1 == "sim.switch" || l.1 == "sim.refused" || l.1 == "sim.renew").for_each(|(t, k, l)| s.push_str(&format!("{} t={t} {l}\n", &k[4..])));
     }
+    if a.moves {
+        o.charges.iter().for_each(|c| s.push_str(&charge(c)));
+        o.log.iter().filter(|l| l.1 == "sim.v5.free").for_each(|(t, _, l)| s.push_str(&format!("free t={t} {l}\n")));
+    }
     if a.calib {
         s.push_str(&crate::calib_v5::lines(&script, &o));
     }
@@ -163,6 +168,13 @@ pub fn run(a: &Args) -> Result<String, String> {
     }
     s.push_str(&format!("per_week_s forecast={fc:.4} today={today:.4} planner_input={input:.4} planner_step={step:.4} replayed_checks={checks:.4}\n"));
     Ok(s)
+}
+
+/// One refusal or switch: points, the speed points an hour.
+fn charge(c: &sim::price::Charge) -> String {
+    let what = if c.switch { "switch" } else { "refusal" };
+    let class = if c.fable_main { "fable" } else { "other" };
+    format!("charge t={} {what} sid={} on=P{} class={class} helper={} attended={} rewrite={:.3} rate={:.2} pts={:.3}\n", c.at, c.sid, c.on, u8::from(c.helper), u8::from(c.attended), 100.0 * c.rewrite, 100.0 * c.rate, 100.0 * c.cost)
 }
 
 fn row(k: &str, w: &Terms) -> String {
