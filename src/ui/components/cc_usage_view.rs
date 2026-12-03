@@ -5,25 +5,34 @@
 //! Where everything in a card is comes from `cc_usage_layout`, on the
 //! terminal font's cell; each name, address, label, percentage and bar
 //! is a node standing on the rectangle that layout gives it.  The
-//! timeline is a plot: one node, drawn by `cc_usage_paint`.
+//! timeline is a plot: a card of nodes, one per part of it, each drawn
+//! by `cc_usage_paint`.
+//!
+//! Everything under the header scrolls when it is taller than the
+//! panel; the header and its close button stay where they are.
 
-use crate::ui::components::cc_usage_layout::{card_rows, cards_and_timeline, Cell, Shape};
-use crate::ui::components::cc_usage_modal::{fit_measured_into, metric, CcUsageAccountRender, CcUsageRender, Clock};
+use crate::ui::components::cc_usage_layout::{card_rows, cards_and_timeline, content_height, Cell, Shape, Timeline};
+use crate::ui::components::cc_usage_modal::{fit_measured_into, metric, CcUsageAccountRender, CcUsageRender};
 use crate::ui::components::cc_usage_paint as paint;
 use crate::ui::components::controls::{self, Measure};
 use crate::ui::components::panel_chrome::PanelChrome;
 use crate::ui::core::text_fit::cells;
-use crate::ui::core::ViewPainter;
 use crate::ui::strings;
 use crate::ui::theme::spec::{self, card as card_spec, content};
 use crate::ui::theme::PanelText;
-use crate::ui::tree::kept::Place;
-use crate::ui::tree::{FontMeasure, KeptSurface, Tone, font_of, panel, preset};
+use crate::ui::tree::{FontMeasure, Tone, font_of, panel, preset};
 use golia_ui_core::{Align, AlignCross, Edges, Length, TextFont, Ui};
 use marspot_term::layout::Rect;
 
-/// The timeline's card.
-pub const TIMELINE: u32 = preset::CUSTOM + 1;
+pub use super::cc_usage_surface::CcUsageSurface;
+
+/// The scroll slot everything under the header is in.
+pub const SCROLL: u8 = 0;
+/// The timeline's `NOW` line, one account's row of it (its index in
+/// the node's data), and its dates.
+pub const TIMELINE_NOW: u32 = preset::CUSTOM + 1;
+pub const TIMELINE_ROW: u32 = preset::CUSTOM + 2;
+pub const TIMELINE_AXIS: u32 = preset::CUSTOM + 3;
 
 /// A gap of `px` pixels down a column.
 fn down(ui: &mut Ui<'_>, px: f64) {
@@ -39,6 +48,38 @@ pub(super) fn placed(ui: &mut Ui<'_>, at: (f64, f64), f: impl FnOnce(&mut Ui<'_>
         right: none,
         bottom: none,
         left: Length::Px(at.0.max(0.0)),
+    });
+}
+
+/// A card `w × h` with `f`'s nodes laid over its corner.  A container,
+/// not a leaf: half out of view it is cut at the edge of the view,
+/// where a leaf would go whole.
+fn card_box(ui: &mut Ui<'_>, (w, h): (f64, f64), f: impl FnOnce(&mut Ui<'_>)) {
+    ui.zstack(Align::TopLeading, f)
+        .width(Length::Px(w))
+        .height(Length::Px(h))
+        .fill(Tone::CardBg.into())
+        .border(Length::Px(card_spec::BORDER_PX as f64), Tone::CardBorder.into())
+        .radius(Length::Pt(card_spec::RADIUS));
+}
+
+/// The timeline's card, with a node for each part of the plot from
+/// the `NOW` line down to the dates.  Each is a container, so a part
+/// half in view is drawn, as a card is; what is inside it is cut or
+/// left out by `cc_usage_paint`.
+fn timeline_card(ui: &mut Ui<'_>, t: &Timeline, cell_h: f64) {
+    let w = Length::Px(t.card.w);
+    let part = |ui: &mut Ui<'_>, (top, bottom): (f64, f64), tag: u32, data: u32| {
+        placed(ui, (0.0, top - t.card.y_top), |ui| {
+            ui.zstack(Align::TopLeading, |_| {}).width(w).height(Length::Px(bottom - top)).leaf(tag, [data, 0]);
+        });
+    };
+    card_box(ui, (t.card.w, t.card.h), |ui| {
+        part(ui, (t.now_top, t.rows_top), TIMELINE_NOW, 0);
+        for row in 0..t.rows {
+            part(ui, (t.row_top(row), t.row_top(row) + t.row_h), TIMELINE_ROW, row as u32);
+        }
+        part(ui, (t.rows_bottom(), t.axis_top + cell_h), TIMELINE_AXIS, 0);
     });
 }
 
@@ -97,12 +138,7 @@ fn account(
     (cell, window_rows, reset_rows): (Cell, usize, usize),
     scratch: &mut String,
 ) {
-    placed(ui, (card.x, card.y_top), |ui| {
-        ui.leaf(0, Length::Px(card.w), Length::Px(card.h))
-            .fill(Tone::CardBg.into())
-            .border(Length::Px(card_spec::BORDER_PX as f64), Tone::CardBorder.into())
-            .radius(Length::Pt(card_spec::RADIUS));
-    });
+    placed(ui, (card.x, card.y_top), |ui| card_box(ui, (card.w, card.h), |_| {}));
     let rows = card_rows(card, cell.h, window_rows + reset_rows);
 
     // The chip takes what it needs first; the name gets the rest of
@@ -214,102 +250,37 @@ pub fn describe(
             return;
         }
         let shape = Shape::of(&cc.accounts);
-        let (cards, timeline) = cards_and_timeline(area, cell, &shape);
-        heading(ui, strings::t(metric::ACCOUNTS_HEADING), Some(cc.accounts.len()));
-        let mut y = area.y_top + spec::px(content::HEADING.cap());
-        // the cards over one corner, each on its own rectangle
-        let mut cards = cards.peekable();
-        if let Some(first) = cards.peek() {
-            let top = first.y_top;
-            let mut bottom = top;
-            down(ui, top - y);
-            let over = ui.zstack(Align::TopLeading, |ui| {
-                for (index, (a, card)) in cc.accounts.iter().zip(cards).enumerate() {
-                    bottom = card.y_top + card.h;
-                    let card = Rect { x: card.x - area.x, y_top: card.y_top - top, ..card };
-                    account(ui, &mut *m, (index, a), card, (cell, shape.window_rows, shape.reset_rows), scratch);
-                }
-            });
-            over.width(Length::Pct(1.0)).height(Length::Px(bottom - top));
-            y = bottom;
-        }
-        if let Some(t) = &timeline {
-            down(ui, t.heading_top - y);
-            heading(ui, strings::t(metric::TIMELINE_HEADING), None);
-            y = t.heading_top + spec::px(content::HEADING.cap());
-            down(ui, t.card.y_top - y);
-            ui.leaf(TIMELINE, Length::Px(t.card.w), Length::Px(t.card.h));
-        }
-    });
-}
-
-/// What the panel was last described from.
-struct Described {
-    frame: Rect,
-    backdrop_top: f64,
-    cell: (f64, f64, f64),
-    updated_label: String,
-    accounts: Vec<CcUsageAccountRender>,
-    clock: Clock,
-}
-
-/// The accounts panel's surface.
-#[derive(Default)]
-pub struct CcUsageSurface {
-    pub kept: KeptSurface,
-    described: Option<Described>,
-    data_rev: u64,
-    scratch: String,
-    /// What the timeline's labels are composed in.
-    labels: String,
-}
-
-impl CcUsageSurface {
-    /// Add the panel to the frame `p` is painting.
-    pub fn frame(&mut self, p: &mut ViewPainter<'_>, cc: &CcUsageRender, top_inset: f64) {
-        let cell = Cell { w: p.cell_w as f64, h: p.cell_h as f64, ascent: p.ascent as f64 };
-        let key = (cell.w, cell.h, cell.ascent);
-        let same = self.described.as_ref().is_some_and(|d| {
-            d.frame == cc.rect
-                && d.backdrop_top == top_inset
-                && d.cell == key
-                && d.clock == cc.clock
-                && d.updated_label == cc.updated_label
-                && d.accounts == cc.accounts
-        });
-        if !same {
-            // the copy kept from last time is refreshed where it is
-            let d = self.described.get_or_insert_with(|| Described {
-                frame: cc.rect,
-                backdrop_top: 0.0,
-                cell: key,
-                updated_label: String::new(),
-                accounts: Vec::new(),
-                clock: cc.clock,
-            });
-            (d.frame, d.backdrop_top, d.cell, d.clock) = (cc.rect, top_inset, key, cc.clock);
-            d.updated_label.clone_from(&cc.updated_label);
-            d.accounts.clone_from(&cc.accounts);
-            self.data_rev += 1;
-        }
-        let size = (cc.rect.w, cc.rect.h);
-        let at = Place { data_rev: self.data_rev, origin: (cc.rect.x, cc.rect.y_top), avail: size };
-        // the timeline is drawn on the rect the layout gives it in the
-        // window, the one its node stands on
-        let area = PanelChrome::new(cc.rect, top_inset).content;
-        let labels = &mut self.labels;
-        let mut inside = |p: &mut ViewPainter<'_>, _tag: u32, _data: [u32; 2]| {
-            if let Some(t) = &cards_and_timeline(area, cell, &Shape::of(&cc.accounts)).1 {
-                paint::paint_timeline(p, cc, t, cell, labels)
+        // laid out whole, however tall: the scroll region shows the
+        // part of it the frame has room for
+        let content_h = content_height(area.w, cell.h, shape.accounts, (shape.window_rows, shape.reset_rows));
+        let (cards, timeline) = cards_and_timeline(Rect { h: content_h, ..area }, cell, &shape);
+        ui.scroll(SCROLL, |ui| {
+            heading(ui, strings::t(metric::ACCOUNTS_HEADING), Some(cc.accounts.len()));
+            let mut y = area.y_top + spec::px(content::HEADING.cap());
+            // the cards over one corner, each on its own rectangle
+            let mut cards = cards.peekable();
+            if let Some(first) = cards.peek() {
+                let top = first.y_top;
+                let mut bottom = top;
+                down(ui, top - y);
+                let over = ui.zstack(Align::TopLeading, |ui| {
+                    for (index, (a, card)) in cc.accounts.iter().zip(cards).enumerate() {
+                        bottom = card.y_top + card.h;
+                        let card = Rect { x: card.x - area.x, y_top: card.y_top - top, ..card };
+                        account(ui, &mut *m, (index, a), card, (cell, shape.window_rows, shape.reset_rows), scratch);
+                    }
+                });
+                over.width(Length::Pct(1.0)).height(Length::Px(bottom - top));
+                y = bottom;
             }
-        };
-        let scratch = &mut self.scratch;
-        self.kept.frame_with(
-            p,
-            at,
-            cc.pointer,
-            |ui, fm| describe(ui, fm, size, top_inset, cc, cell, scratch),
-            &mut inside,
-        );
-    }
+            if let Some(t) = &timeline {
+                down(ui, t.heading_top - y);
+                heading(ui, strings::t(metric::TIMELINE_HEADING), None);
+                y = t.heading_top + spec::px(content::HEADING.cap());
+                down(ui, t.card.y_top - y);
+                timeline_card(ui, t, cell.h);
+            }
+        })
+        .width(Length::Pct(1.0));
+    });
 }

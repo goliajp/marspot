@@ -136,6 +136,8 @@ impl super::CoreApp {
                 }
             }
         }
+        // an accounts panel's scrollbar starts to fade
+        wait = sooner(wait, self.accounts_bar_wait(now));
         wait = sooner(wait, self.pane_control.wait());
         wait = sooner(wait, self.strips_wait(now));
         wait = sooner(wait, self.notices.wait(now));
