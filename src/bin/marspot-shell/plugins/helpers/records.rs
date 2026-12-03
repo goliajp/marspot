@@ -65,6 +65,10 @@ fn kv(ev: &Event) -> Vec<(&'static str, String)> {
         Event::Started(s) => Started::kv(s),
         Event::ResultDelivered { sha } if !sha.is_empty() => vec![("sha256", sha.clone())],
         Event::AccountChanged(a) => vec![("account", a.clone())],
+        Event::Extended { minutes } => vec![("minutes", minutes.to_string())],
+        Event::OwnConv(c) => vec![("conv", c.clone())],
+        Event::Reminded { end_ms } => vec![("end_ms", end_ms.to_string())],
+        Event::Past(p) => p.kv(),
         Event::BlockedNoticed { prompt } if !prompt.is_empty() => vec![("prompt", prompt.clone())],
         Event::ParentAgent(p) => vec![("agent_proc", proc_text(p))],
         Event::ConversationChanged(c) => vec![("conv", c.clone())],
@@ -98,6 +102,9 @@ fn kv(ev: &Event) -> Vec<(&'static str, String)> {
             v.extend(h.root.map(|r| ("now_root", r.to_string())));
             v.extend(h.conv.clone().map(|c| ("now_conv", c)));
             v.extend(h.heir.as_ref().map(|p| ("heir", proc_text(p))));
+            v.extend((h.extra_min > 0).then(|| ("extra_min", h.extra_min.to_string())));
+            v.extend(h.own_conv.clone().map(|c| ("own_conv", c)));
+            v.extend(h.reminded_for.map(|t| ("reminded_for", t.to_string())));
             v
         }
         _ => Vec::new(),
@@ -137,6 +144,9 @@ fn carried_of(sid: u64, get: &dyn Fn(&str) -> Option<String>) -> Option<Helper> 
     h.exited = flag("exited");
     h.root = get("now_root").and_then(|r| r.parse().ok()).or(h.root);
     let num = |k: &str| get(k).and_then(|t| t.parse().ok());
+    h.extra_min = get("extra_min").and_then(|t| t.parse().ok()).unwrap_or(0);
+    h.own_conv = get("own_conv");
+    h.reminded_for = num("reminded_for");
     // a line of an older build has none of them
     if let (Some(worked_ms), Some(ended_ms)) = (num("worked_ms"), num("ended_ms")) {
         h.clock = Clock { worked_ms, since_ms: num("since_ms"), ended_ms };
@@ -177,6 +187,10 @@ pub(super) fn parse(l: &str) -> Option<(u64, u64, Event)> {
         "carried" => Event::Carried(Box::new(carried_of(sid, &get)?)),
         "lost" => Event::Lost(Box::new(super::lost::Lost::of(&get)?)),
         "lost_told" => Event::LostTold { how: get("how").unwrap_or_default() },
+        "extended" => Event::Extended { minutes: get("minutes")?.parse().ok()? },
+        "own_conv" => Event::OwnConv(get("conv")?),
+        "reminded" => Event::Reminded { end_ms: get("end_ms")?.parse().ok()? },
+        "past" => Event::Past(Box::new(super::past::Past::of(&get)?)),
         _ => return None,
     };
     Some((at, sid, ev))
@@ -255,7 +269,8 @@ fn append_to(path: &Path, mut body: String) -> std::io::Result<()> {
 
 /// Append `ev`, rotating first when the file would pass `rotate_at`:
 /// the new file opens with a `carried` line per helper in `table` (the
-/// table before `ev` applies) and a `lost` line per loss not yet told.
+/// table before `ev` applies), a `lost` line per loss not yet told and
+/// a `past` line per stopped helper kept by its conversation.
 pub(super) fn append(path: &Path, rotate_at: u64, table: &Table, sid: u64, at_ms: u64, ev: &Event) {
     let now = now_ms();
     let mut body = line(now, at_ms, sid, ev);
@@ -264,6 +279,7 @@ pub(super) fn append(path: &Path, rotate_at: u64, table: &Table, sid: u64, at_ms
         crate::pane_control::audit_log::rotate(path);
         let mut carried: String = table.map.values().map(|h| line(now, now, h.sid, &Event::Carried(Box::new(h.clone()))) + "\n").collect();
         carried.extend(table.lost.iter().map(|(sid, l)| line(now, now, *sid, &Event::Lost(Box::new(l.clone()))) + "\n"));
+        carried.extend(table.past.iter().map(|(sid, p)| line(now, p.last_ms, *sid, &Event::Past(Box::new(p.clone()))) + "\n"));
         carried.push_str(&body);
         body = carried;
     }

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use marspot_proc::ProcRow;
 use marspot::shell_proto::{CAP_HELPER_STRIP, CAP_SHADOWS, MsgType, PaneRetire, PaneType, RetireMode, WatchBody, WatchKind, WatchReason, encode_pane_retire};
-use marspot_peer::control::{ErrorCode, HelperStartArgs, HelperStop, Op, OpenArgs, Reject};
+use marspot_peer::control::{ErrorCode, HelperExtend, HelperStartArgs, HelperStop, Op, OpenArgs, Reject};
 use marspot_peer::json::Value;
 
 use super::super::observe;
@@ -23,6 +23,7 @@ pub(crate) trait HelperService: Send + Sync {
     /// Answered on the connection's thread from what was published.
     fn list(&self, caller: Option<u64>, all: bool) -> Value;
     fn stop(&self, port: &mut Port, which: &HelperStop) -> Result<Value, Reject>;
+    fn extend(&self, port: &mut Port, e: &HelperExtend) -> Result<Value, Reject>;
     /// Stop `sid` as the user asked in the window; None when it is not
     /// a helper.
     fn stop_sid(&self, _port: &mut Port, _sid: u64) -> Option<Result<(), Reject>> {
@@ -52,6 +53,7 @@ pub(super) fn serve(conn: &mut Conn, ctx: &Ctx, op: &Op) -> Result<Value, Reject
         Op::HelperStart(a) => s.start(&mut port, a),
         Op::HelperList { all } => Ok(s.list(ctx.caller.sid(), *all)),
         Op::HelperStop(w) => s.stop(&mut port, w),
+        Op::HelperExtend(e) => s.extend(&mut port, e),
         _ => Err(Reject::new(ErrorCode::Internal, "not a helper request")),
     }
 }

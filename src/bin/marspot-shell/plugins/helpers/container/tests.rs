@@ -21,7 +21,7 @@ pub(super) fn args(agent: AgentKind) -> HelperStartArgs {
         profile: None,
         isolation: Isolation::Container,
         mode: None,
-        resume_last: false,
+        resume: None,
         budget_minutes: 30,
         name: None,
         title: None,
@@ -176,7 +176,7 @@ fn container_refuses_what_cannot_go_on_the_line() {
     assert!(write_files(&dir, 41, &a, "p", "auto", &r).is_err());
     assert!(write_files(&dir, 41, &args(AgentKind::Claude), "p", "-c 'x", &r).is_err());
     let mut a = args(AgentKind::Claude);
-    a.resume_last = true;
+    a.resume = Some(marspot_peer::control::Resume::Last);
     assert!(check(&a, true, "/w").is_err_and(|e| e.code == ErrorCode::NotSupported));
     std::fs::remove_dir_all(&dir).unwrap();
 }

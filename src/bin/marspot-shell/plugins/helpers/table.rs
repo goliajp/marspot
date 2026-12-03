@@ -5,7 +5,9 @@ use std::collections::BTreeMap;
 
 use marspot_proc::ProcId;
 
+pub(super) use super::event::Event;
 pub(super) use super::lost::{self, Lost};
+pub(super) use super::past::{self, Past};
 pub(super) use super::started::Started;
 use super::strip::clock::Clock;
 use super::turn::turn_reported;
@@ -55,6 +57,12 @@ pub(super) struct Helper {
     pub root: Option<u64>,
     /// How long it has been at work.
     pub clock: Clock,
+    /// Minutes added to its budget since it started (`budget`).
+    pub extra_min: u32,
+    /// The conversation it is in itself, once known.
+    pub own_conv: Option<String>,
+    /// The end of the budget it was last reminded of.
+    pub reminded_for: Option<u64>,
 }
 
 impl Helper {
@@ -82,12 +90,10 @@ impl Helper {
             exited: false,
             root,
             clock: Clock::started(at_ms),
+            extra_min: 0,
+            own_conv: None,
+            reminded_for: None,
         }
-    }
-
-    /// When its budget runs out, once its task went in.
-    pub fn deadline_ms(&self) -> Option<u64> {
-        self.delivered_ms.map(|d| d + u64::from(self.started.budget_min) * 60_000)
     }
 
     /// Whether one more notice fits in the window ending at `now_ms`.
@@ -116,84 +122,15 @@ impl Helper {
     }
 }
 
-/// One fact about one helper.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) enum Event {
-    Started(Box<Started>),
-    Preparing,
-    TaskDelivered,
-    ResultChanged,
-    /// `sha`: the digest of its text.
-    ResultDelivered { sha: String },
-    InputSeen,
-    IdleNoticed,
-    /// `prompt`: the digest of the prompt it is at; empty: not known.
-    BlockedNoticed { prompt: String },
-    ExitedNoticed,
-    /// A stop the rate held back; `blocked`: at a prompt.
-    NoticeSuppressed { blocked: bool },
-    AccountChanged(String),
-    /// Its parent was handed to this agent.
-    ParentAgent(ProcId),
-    /// Its parent conversation goes on as this one.
-    ConversationChanged(String),
-    /// Seen at work again after it had finished, and the other way.
-    TurnBegan,
-    TurnEnded,
-    /// It is under this pane now.
-    Rooted(u64),
-    BudgetExpired,
-    /// Stopped at its usage limit (`stop_at`).
-    LimitReached,
-    /// `exited`: its session was gone; nobody closed it.
-    Stopped { exited: bool },
-    /// Everything the events before a rotation said, in one line.
-    Carried(Box<Helper>),
-    /// It went without a word to its parent, which is to be told.
-    Lost(Box<Lost>),
-    /// The parent was told of its loss, or will not be; `how` says which.
-    LostTold { how: String },
-}
-
-impl Event {
-    pub fn started(s: Started) -> Self {
-        Event::Started(Box::new(s))
-    }
-
-    pub fn word(&self) -> &'static str {
-        match self {
-            Event::Started(_) => "started",
-            Event::Preparing => "preparing",
-            Event::TaskDelivered => "task_delivered",
-            Event::ResultChanged => "result_changed",
-            Event::ResultDelivered { .. } => "result_delivered",
-            Event::InputSeen => "input_seen",
-            Event::IdleNoticed => "idle_noticed",
-            Event::BlockedNoticed { .. } => "blocked_noticed",
-            Event::ExitedNoticed => "exited_noticed",
-            Event::NoticeSuppressed { .. } => "notice_suppressed",
-            Event::AccountChanged(_) => "account_changed",
-            Event::ParentAgent(_) => "parent_agent",
-            Event::ConversationChanged(_) => "conversation_changed",
-            Event::TurnBegan => "turn_began",
-            Event::TurnEnded => "turn_ended",
-            Event::Rooted(_) => "rooted",
-            Event::BudgetExpired => "budget_expired",
-            Event::LimitReached => "limit_reached",
-            Event::Stopped { .. } => "stopped",
-            Event::Carried(_) => "carried",
-            Event::Lost(_) => "lost",
-            Event::LostTold { .. } => "lost_told",
-        }
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Table {
     pub map: BTreeMap<u64, Helper>,
     /// Losses not yet told, at most [`lost::CAP`]: past it the one seen
     /// first goes.
     pub lost: BTreeMap<u64, Lost>,
+    /// Helpers that stopped in a known conversation, at most
+    /// [`past::CAP`].
+    pub past: BTreeMap<u64, Past>,
 }
 
 impl Table {
@@ -211,9 +148,14 @@ impl Table {
                 return;
             }
             Event::Stopped { .. } => {
-                self.map.remove(&sid);
+                if let Some(p) = self.map.remove(&sid).and_then(|h| Past::of_helper(&h, at_ms)) {
+                    past::keep(&mut self.past, sid, p);
+                }
                 return;
             }
+            Event::Past(p) => return past::keep(&mut self.past, sid, (**p).clone()),
+            // a conversation a helper is in again is not one that stopped
+            Event::OwnConv(c) => self.past.retain(|_, p| p.conv != *c),
             Event::Lost(l) => {
                 if self.lost.len() >= lost::CAP && !self.lost.contains_key(&sid) {
                     let first = self.lost.iter().min_by_key(|(_, l)| l.noted_ms).map(|(k, _)| *k);
@@ -281,7 +223,10 @@ impl Table {
             Event::TurnBegan => h.clock.begin(at_ms),
             Event::TurnEnded => h.clock.end(at_ms),
             Event::Rooted(r) => h.root = Some(*r),
-            Event::BudgetExpired | Event::LimitReached | Event::Started(_) | Event::Carried(_) | Event::Stopped { .. } | Event::Lost(_) | Event::LostTold { .. } => {}
+            Event::Extended { minutes } => h.extra_min = h.extra_min.saturating_add(*minutes),
+            Event::Reminded { end_ms } => h.reminded_for = Some(*end_ms),
+            Event::OwnConv(c) => h.own_conv = Some(c.clone()),
+            Event::BudgetExpired | Event::LimitReached | Event::Started(_) | Event::Carried(_) | Event::Stopped { .. } | Event::Lost(_) | Event::LostTold { .. } | Event::Past(_) => {}
         }
     }
 

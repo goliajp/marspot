@@ -51,7 +51,7 @@ pub fn print(op: &Op, v: &Value) {
         Op::Keep(k) if k.off => println!("{} is kept no longer", s(v, "name")),
         Op::Keep(_) => println!("{} is kept: {} in {}", s(v, "name"), s(v, "agent"), s(v, "cwd")),
         Op::Name { .. } => println!("{} is now {} (id {})", s(v, "was"), s(v, "name"), n(v, "id")),
-        Op::HelperStart(_) | Op::HelperList { .. } | Op::HelperStop(_) => super::cli_helper::print(op, v),
+        Op::HelperStart(_) | Op::HelperList { .. } | Op::HelperStop(_) | Op::HelperExtend(_) => super::cli_helper::print(op, v),
         Op::ProcStop(_) => super::cli_proc::print(v),
         Op::ResetClaim(_) | Op::ResetStatus | Op::AccountPick(_) | Op::AccountDone { .. } | Op::EventsSubscribe | Op::ConvoRead(_) | Op::ConvoSubscribe(_) => {
             println!("{}", v.to_json())

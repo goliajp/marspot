@@ -2,7 +2,8 @@
 //! `-h` asks for the usage and an option the command does not know is a
 //! usage mistake; both are decided here, before anything is sent.
 //! Everything after `--` is taken whole, so a value that starts with
-//! `-` goes there.
+//! `-` goes there.  `--option=value` gives a value in one word, which is
+//! how an option that is also a flag (`--resume`) takes one.
 
 /// Why a command line asks nothing of the app.
 #[derive(Debug, PartialEq, Eq)]
@@ -117,8 +118,11 @@ pub fn split(args: &[String], spec: &Spec) -> Result<Args, Stop> {
         if (a == "--help" || a == "-h") && !after_target {
             return Err(Stop::Help);
         }
+        let joined = a.split_once('=').and_then(|(name, val)| Some((spec.values.iter().find(|v| **v == name)?, val)));
         if let Some(f) = spec.flags.iter().find(|f| **f == a) {
             out.flags.push(f);
+        } else if let Some((v, val)) = joined.filter(|_| a.starts_with("--")) {
+            out.values.push((v, val.to_string()));
         } else if let Some(v) = spec.values.iter().find(|v| **v == a) {
             match it.next() {
                 Some(val) => out.values.push((v, val.clone())),

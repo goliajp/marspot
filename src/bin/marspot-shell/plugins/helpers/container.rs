@@ -92,7 +92,7 @@ pub(super) struct Ready {
 
 /// What has to be so before a pane is opened for it.
 pub(super) fn check(a: &HelperStartArgs, named: bool, cwd: &str) -> Result<Ready, Reject> {
-    if a.resume_last {
+    if a.resumes() {
         let why = "a helper in a container cannot go on with a conversation of the host; leave `resume` out, or use isolation host";
         return Err(Reject::new(ErrorCode::NotSupported, why));
     }

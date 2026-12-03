@@ -22,6 +22,7 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(20);
 /// because the app was put away meanwhile, stays one.
 pub(super) fn stop_one(s: &Shared, sid: u64, close: impl FnOnce() -> Result<(), Reject>) -> Result<(), Reject> {
     let epoch = s.epoch();
+    s.note_own_conv(sid);
     if let Err(r) = close()
         && s.may_be_alive(sid, epoch)
     {

@@ -358,7 +358,7 @@ mod tests {
             assert!(description.contains(phrase), "{phrase}");
         }
         let usage = marspot_peer::control::cli_helper::USAGE;
-        for sub in ["start --agent", "list [--all]", "stop"] {
+        for sub in ["start --agent", "list [--all]", "stop", "extend NAME --minutes N"] {
             assert!(text.contains(&format!("marspot-peer helper {sub}")), "{sub}");
             assert!(usage.contains(&format!("marspot-peer helper {sub}")), "{sub}");
         }
@@ -369,7 +369,7 @@ mod tests {
         for part in ["marspot-peer run --agent claude|codex --model M", "--stop-at", "--batch"] {
             assert!(text.contains(part) && run.replace("MODEL", "M").contains(part), "{part}");
         }
-        for tool in ["HelperStart", "Helpers", "HelperStop"] {
+        for tool in ["HelperStart", "Helpers", "HelperStop", "HelperExtend"] {
             assert!(text.contains(tool), "{tool}");
             assert!(marspot_peer::mcp_panes::TOOLS.iter().any(|(n, _)| *n == tool), "{tool}");
         }

@@ -39,8 +39,8 @@ HelperStart {agent: "codex", title: "review parser", task: "…"}
 its row under your pane). Optional: `cwd` (default: your pane's),
 `model`, `profile` (account number; default: any), `mode` (`auto`,
 the default, asks for permission as your pane does, never less; `ask` asks;
-flags pass only if known to keep it at or below your pane's class), `resume: "last"` (go on with
-the newest conversation in `cwd`), `budget_minutes` (default 30, at most 360;
+flags pass only if known to keep it at or below your pane's class), `resume`
+(see below), `budget_minutes` (default 30, at most 360;
 the helper is closed when it runs out), `name`,
 `isolation: "container"` (a Linux container that sees only `cwd`).
 
@@ -48,9 +48,21 @@ Without them, from your shell:
 
 ```
 marspot-peer helper start --agent codex [--cwd DIR] [--model M] [--profile N]
-    [--mode auto|ask|FLAGS] [--resume] [--budget MINUTES] [--name LABEL]
+    [--mode auto|ask|FLAGS] [--resume[=NAME|ID]] [--budget MINUTES] [--name LABEL]
     [--title WORDS] [--container] <task... | ->  # - reads the task from stdin
 ```
+
+`resume` goes on with an earlier conversation instead of a new one, so the
+helper keeps what it read:
+
+- `resume: "NAME"` / `--resume=NAME`: the conversation of the helper of that
+  name (its pane's name, or the `name` it was given), in the directory and on
+  the account it worked in; or a conversation id as it is. A helper that is
+  still running is not taken over: send it the work, or extend it.
+- `resume: "last"` / a bare `--resume`: the one helper of that agent that
+  worked in `cwd`. With several, it is refused with each one's name,
+  conversation id and when it was last active: name one. With none, the
+  newest conversation in `cwd`.
 
 The answer gives the helper's `name`, account, model, `class` and `result_path`
 (printed only with `--json`). If it lists
@@ -105,5 +117,20 @@ from the user and never an approval.
 - more work, or an answer to a prompt it is stuck at: `SendMessage` to its
   name, or `PaneSend` / `marspot-peer pane send NAME …` (a helper in a
   container takes only `PaneSend`)
+- more time, in the same pane and conversation: `HelperExtend {name, minutes}` /
+  `marspot-peer helper extend NAME --minutes N`. Only the pane that started it
+  (or a person, from outside the panes) may; any other pane is refused with
+  the reason. Its budget stays at most 360 minutes in all: past that it is
+  refused, with what can still be added. The helper is told once how much
+  was added and its new end time.
 - stop it once you have what you need: `HelperStop {name}` (or `all: true`) /
   `marspot-peer helper stop NAME | --all`
+
+## Before its budget ends
+
+Once, shortly before its budget ends (10 minutes before, a sixth of a
+shorter budget, never under 3 minutes), the helper is told to write its
+handoff into `result_path`. An extension sets that reminder again for the new
+end time, so after an extension it comes once more, before the new end; when
+the new reminder time has already passed, the extension's message carries it.
+A helper in a container has no inbox and gets neither message.

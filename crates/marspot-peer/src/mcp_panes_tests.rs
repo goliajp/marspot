@@ -76,6 +76,8 @@ fn mcp_pane_args_pass_through_unchanged() {
         ("HelperStart", "helper.start", r#"{"agent":"codex","task":"review","cwd":"/w","resume":"last","budget_minutes":10}"#),
         ("Helpers", "helper.list", r#"{"all":true}"#),
         ("HelperStop", "helper.stop", r#"{"name":"spg#5521"}"#),
+        ("HelperExtend", "helper.extend", r#"{"name":"spg#5521","minutes":60}"#),
+        ("HelperStart", "helper.start", r#"{"agent":"claude","task":"go on","resume":"design-a"}"#),
         ("ProcStop", "proc.stop", r#"{"ids":["36160@1795584627123456"],"tree":true,"force":false}"#),
     ] {
         assert_eq!(request_for(tool, &args(a), Some("th-1"), 55).unwrap(), direct(op, Some("th-1"), a), "{tool} {a}");

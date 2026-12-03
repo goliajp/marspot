@@ -106,7 +106,7 @@ pub(super) fn with_default_model(a: &HelperStartArgs) -> Option<HelperStartArgs>
 /// Whether the allocation decides between Fable and a plain model for
 /// this call (see [`with_default_model`]).
 pub(super) fn decides_fable(a: &HelperStartArgs) -> bool {
-    matches!(a.agent, AgentKind::Claude) && a.model.is_none() && a.profile.is_none() && a.isolation == Isolation::Host && !a.resume_last
+    matches!(a.agent, AgentKind::Claude) && a.model.is_none() && a.profile.is_none() && a.isolation == Isolation::Host && !a.resumes()
 }
 
 /// A Claude helper started on account `n` because the call asked for
@@ -214,8 +214,8 @@ pub(super) fn task_text(parent: &str, cwd: &str, budget_min: u32, result: &Path,
 
 /// The script a helper's pane runs: the agent under its account, with
 /// the task as its first prompt (none for kimi).
-pub(super) fn run_script(agent: AgentKind, account: &Account, model: Option<&str>, flags: &[String], resume_last: bool, task_file: &Path) -> Result<String, Reject> {
-    let l = Launch { resume: if resume_last { Resume::Last } else { Resume::New }, model, flags };
+pub(super) fn run_script(agent: AgentKind, account: &Account, model: Option<&str>, flags: &[String], resume: Resume, task_file: &Path) -> Result<String, Reject> {
+    let l = Launch { resume, model, flags };
     let mut cmd = launch_line::agent_command(agent_of(agent), &account.home, &l)
         .ok_or_else(|| Reject::new(ErrorCode::BadRequest, "the model or the account's home cannot go on a command line"))?;
     if agent == AgentKind::Gemini {
@@ -256,7 +256,7 @@ mod default_model_tests {
             profile,
             isolation,
             mode: None,
-            resume_last: false,
+            resume: None,
             budget_minutes: 30,
             name: None,
             title: None,
@@ -293,7 +293,7 @@ mod default_model_tests {
         assert_eq!(with_default_model(&args(AgentKind::Claude, None, Some(3), Isolation::Host)), None);
         assert_eq!(with_default_model(&args(AgentKind::Claude, None, None, Isolation::Container)), None);
         assert_eq!(with_default_model(&args(AgentKind::Codex, None, None, Isolation::Host)), None);
-        let resumed = HelperStartArgs { resume_last: true, ..args(AgentKind::Claude, None, None, Isolation::Host) };
+        let resumed = HelperStartArgs { resume: Some(marspot_peer::control::Resume::Last), ..args(AgentKind::Claude, None, None, Isolation::Host) };
         assert_eq!(with_default_model(&resumed), None);
     }
 }

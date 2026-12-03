@@ -4,12 +4,13 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use marspot_peer::control::{ErrorCode, HelperStartArgs, HelperStop, Isolation, Reject, sha256};
+use marspot_peer::control::{ErrorCode, HelperExtend, HelperStartArgs, HelperStop, Isolation, Reject, sha256};
 use marspot_peer::envelope::Mode;
 use marspot_peer::json::{Value, obj};
 
 use super::table::{Event, Helper, Started};
-use super::{Shared, caller_kind, container, launch, model_pick, records, stop_all};
+use super::{Shared, caller_kind, container, launch, model_pick, records, resume, stop_all};
+use crate::plugins::handoff::launch_line::Resume;
 use crate::pane_control::helpers_port::{HelperService, Port};
 
 #[path = "others.rs"]
@@ -53,7 +54,7 @@ pub(super) fn first_line(task: &str) -> String {
 
 impl Service {
     /// Write the task and the script; the result file's path.
-    fn write_files(&self, sid: u64, a: &HelperStartArgs, (parent, by_result): (&str, bool), cwd: &str, account: &launch::Account, (mode, own): (&str, &[String]), resume: bool) -> Result<(), Reject> {
+    fn write_files(&self, sid: u64, a: &HelperStartArgs, (parent, by_result): (&str, bool), cwd: &str, account: &launch::Account, (mode, own): (&str, &[String]), resume: Resume) -> Result<(), Reject> {
         let dir = self.0.dir_of(sid);
         std::fs::create_dir_all(&dir).map_err(internal)?;
         let (task_file, result) = (dir.join("task.md"), dir.join("result.md"));
@@ -95,6 +96,10 @@ impl HelperService for Service {
         let early = model_pick::early(a, parent, plain);
         let a = early.as_ref().unwrap_or(a);
         let cwd = a.cwd.clone().or_else(|| port.cwd_of(parent)).ok_or_else(|| Reject::new(ErrorCode::BadRequest, "no `cwd`, and the parent pane's is not known"))?;
+        let choice = a.resume.as_ref().map(|r| resume::choose(&self.0.table(), a.agent, &cwd, r)).transpose()?;
+        let (cwd, placed) = resume::placed(a, cwd, choice.as_ref());
+        let asked_profile = a.profile.is_some();
+        let a = placed.as_ref().unwrap_or(a);
         if !Path::new(&cwd).is_dir() {
             return Err(Reject::new(ErrorCode::BadRequest, format!("{cwd} is not a directory")));
         }
@@ -104,19 +109,11 @@ impl HelperService for Service {
             Some(b) => (b.account.clone(), b.stop_at, None),
             None => launch::pick_account(a.agent, a.profile, a.model.as_deref(), launch::want_of(a, named))?,
         };
-        if a.profile.is_some() {
+        if asked_profile {
             launch::note_asked(a.agent, account.n, a.model.as_deref());
         }
-        let mut note = None;
-        let resume = a.resume_last
-            && match launch::has_last(a.agent, &account.home, &cwd) {
-                Some(false) => {
-                    note = Some(format!("no {} conversation in {cwd} to go on with; this is a new one", a.agent.as_str()));
-                    false
-                }
-                _ => true,
-            };
-        let late = model_pick::late(a, parent, &account.home, &cwd, resume, plain);
+        let (resume, note) = resume::launch_of(choice.as_ref(), a.agent, &cwd, || launch::has_last(a.agent, &account.home, &cwd));
+        let late = resume::model_of_conv(a, &account.home, resume).or_else(|| model_pick::late(a, parent, &account.home, &cwd, resume == Resume::Last, plain));
         let a = late.as_ref().unwrap_or(a);
         let parent_name = port.full_name(parent);
         let caller = caller_kind::of(port);
@@ -141,10 +138,15 @@ impl HelperService for Service {
             root: Some(self.0.root_over(parent)),
             stop_at: stop_at.map(|s| (s * 100.0).round() as u8),
             class,
+            cwd: Some(cwd.clone()),
+            pane: name.clone(),
         };
         // written before anything runs in the pane: a shell started over
         // between the two would otherwise find an agent nobody accounts for
         self.0.record(sid, Event::started(started));
+        if let Resume::Id(id) = resume {
+            self.0.record(sid, Event::OwnConv(id.to_string()));
+        }
         let written = match &boxed {
             Some(b) => container::begin(&self.0, sid, a, &parent_name, &mode, b),
             None => self.write_files(sid, a, (&parent_name, launch::by_result(caller, class, parent_class)), &cwd, &account, (&mode, &own), resume),
@@ -183,6 +185,9 @@ impl HelperService for Service {
         }
         if let Some(n) = note {
             v.set("note", n.into());
+        }
+        if let Resume::Id(id) = resume {
+            v.set("resumed", id.into());
         }
         Ok(v)
     }
@@ -247,6 +252,10 @@ impl HelperService for Service {
             stopped.push(Value::from(name));
         }
         Ok(obj([("stopped", Value::Arr(stopped))]))
+    }
+
+    fn extend(&self, port: &mut Port, e: &HelperExtend) -> Result<Value, Reject> {
+        super::extend::extend(&self.0, port, e)
     }
 
     fn stop_sid(&self, port: &mut Port, sid: u64) -> Option<Result<(), Reject>> {
