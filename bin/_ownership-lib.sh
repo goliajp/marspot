@@ -29,17 +29,8 @@ die() {
 bad() { echo "  FAIL  [$STATE] $*"; FAILED+=("[$STATE] $*"); }
 ok() { echo "  ok    [$STATE] $*"; }
 
-# Signals a process this run started, and no other: a pid read from a
-# file can have gone to someone else.
-sig() { # -SIG pid
-  local born
-  [[ $2 =~ ^[0-9]+$ ]] && (( $2 > 300 )) || { echo "    (refused to signal '$2')" >&2; return 1; }
-  born="$(LC_ALL=C ps -o lstart= -p "$2" 2>/dev/null)"
-  [[ -n $born ]] || return 1
-  born="$(LC_ALL=C date -j -f '%a %b %d %T %Y' "$born" +%s 2>/dev/null)"
-  [[ $born =~ ^[0-9]+$ ]] && (( born >= RUN_START )) || { echo "    (refused to signal $2: started '$born', this run at $RUN_START)" >&2; return 1; }
-  kill "$1" "$2" 2>/dev/null
-}
+# shellcheck source=bin/_own-signal.sh
+source "$ROOT/bin/_own-signal.sh"
 
 cleanup() {
   local p
