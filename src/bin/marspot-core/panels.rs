@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "reset_panel.rs"]
 mod reset_panel;
+#[path = "accounts_scroll.rs"]
+mod accounts_scroll;
 
 /// State behind the toolbar's accounts (usage) panel.
 pub(super) struct CcUsageModalState {

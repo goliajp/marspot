@@ -265,7 +265,7 @@ impl CoreApp {
         // Cleared here, then set again if a dim is still on its way:
         // the order matters, because this reset runs after the frame
         // and would otherwise wipe the request for the next one.
-        win!(self, wi).needs_render = fading;
+        win!(self, wi).needs_render = fading || self.accounts_bar_fading(wi, Instant::now());
         frames::note_drawn(&mut win!(self, wi), cell_count);
 
         self.shown_pane(wi, focused).and_then(|pane| {

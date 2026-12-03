@@ -150,15 +150,10 @@ impl CoreApp {
                 }
                 true
             }
-            Some(SurfaceKind::Settings) => {
-                self.settings_scroll(wi, dy_phys);
-                true
-            }
-            Some(SurfaceKind::Helpers) => {
-                self.helpers_scroll(wi, dy_phys);
-                true
-            }
-            Some(SurfaceKind::Layout | SurfaceKind::Accounts | SurfaceKind::Shortcuts) => true,
+            Some(SurfaceKind::Settings) => { self.settings_scroll(wi, dy_phys); true }
+            Some(SurfaceKind::Helpers) => { self.helpers_scroll(wi, dy_phys); true }
+            Some(SurfaceKind::Accounts) => self.accounts_scroll(wi, dy_phys),
+            Some(SurfaceKind::Layout | SurfaceKind::Shortcuts) => true,
             None => false,
         }
     }
