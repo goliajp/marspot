@@ -72,7 +72,9 @@ fn cmd_up_and_down_put_the_prompts_on_the_top_row_of_the_pane() {
     ] {
         let before = pane.view_offset();
         pane.jump_to_prompt(dir);
-        wait(&mut pane, &rx, &format!("no jump to {want}"), |p| p.view_offset() != before && top_row(p) == want);
+        // the scroll can reach the pane before the answer that marks the row
+        let mut answers = 0;
+        wait_counting(&mut pane, &rx, &format!("no jump to {want}"), &mut answers, |p, n| n > 0 && p.view_offset() != before && top_row(p) == want);
         assert!(pane.prompt_flash_until().is_some(), "the row the jump put on top is not marked");
         offsets.push(pane.view_offset());
     }
