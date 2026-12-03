@@ -51,12 +51,15 @@ impl ContentScroll {
     }
 
     /// The wheel moved `dy` pixels (down is positive) at `now`.  False
-    /// when there is nothing to scroll, and nothing to draw again.
+    /// when the content did not move, which leaves the bar as it was
+    /// and is nothing to draw again: momentum running on at an end
+    /// redraws no still picture.
     pub fn wheel(&mut self, dy: f64, now: Instant) -> bool {
-        if self.max <= 0.0 {
+        let y = (self.y + dy).clamp(0.0, self.max);
+        if y == self.y {
             return false;
         }
-        self.y = (self.y + dy).clamp(0.0, self.max);
+        self.y = y;
         self.moved = Some(now);
         true
     }
@@ -154,6 +157,21 @@ mod tests {
         s.fit(300.0, 700.0);
         assert_eq!((s.y(), s.max()), (0.0, 0.0));
         assert_eq!(s.bar_alpha(t0), 0.0, "nothing to scroll, no bar");
+    }
+
+    /// Momentum at either end moves nothing: no frame is asked for and
+    /// the bar's fade is not put off.
+    #[test]
+    fn the_wheel_at_an_end_does_nothing() {
+        let t0 = Instant::now();
+        let mut s = scrolled(1000.0, 400.0);
+        assert!(!s.wheel(-30.0, t0), "already at the top");
+        assert_eq!((s.bar_alpha(t0), s.bar_wake(t0)), (0.0, None), "no bar for a move that did not happen");
+        assert!(s.wheel(10_000.0, t0));
+        let later = t0 + BAR_HOLD / 2;
+        assert!(!s.wheel(40.0, later), "already at the end");
+        assert_eq!(s.bar_wake(later), Some(t0 + BAR_HOLD), "the hold still ends when it did");
+        assert_eq!(s.y(), 600.0);
     }
 
     #[test]
