@@ -27,12 +27,17 @@ fn pane_control_view_is_not_changed_while_the_user_types_there() {
         vec![entry(10, "/w"), shadow(11, 10), shadow(12, 11), entry(20, "/w"), shadow(21, 20)],
         Config::default(),
     );
-    let refused = |sid, w, force| {
+    let place = |sid, w, force| {
         let mut conn = Conn::new(&hub, Peer::default(), None);
         place_sid(&mut conn, &c, sid, w, force).unwrap_err().code == ErrorCode::UserTyping
     };
+    // a key just before each ask: the test says nothing of how long
+    // typing lasts, and a busy host may take that long between asks
+    let refused = |sid, w, force| {
+        hub.key_pressed();
+        place(sid, w, force)
+    };
     let unpeek = Where::Unpeek;
-    hub.key_pressed();
     // into the host, or into what is shown in its place
     for at in [10, 11, 12] {
         hub.focused(at);
@@ -45,6 +50,6 @@ fn pane_control_view_is_not_changed_while_the_user_types_there() {
         assert!(!refused(11, unpeek, true));
     }
     hub.last_key_ms.store(0, Ordering::Relaxed);
-    assert!(!refused(11, Where::Peek, false), "nothing typed");
+    assert!(!place(11, Where::Peek, false), "nothing typed");
     assert_eq!(done_reject(DoneCode::Other, USER_TYPING_TEXT).code, ErrorCode::UserTyping, "nor while it waits in the core");
 }
