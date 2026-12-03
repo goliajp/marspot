@@ -168,6 +168,7 @@ fi
 if [[ -n ${IDLE_UPDATED_FROM:-} ]]; then
   for (( i = 0; i < 100; i++ )); do grep -q $'\tVERSION_HINT\t' "$APPLOG" && break; sleep 0.1; done
   grep -q $'\tVERSION_HINT\t' "$APPLOG" || fail "the core was not told the version it took over from"
+  echo "==> the core's hint line: $(grep -a $'\tVERSION_HINT\t' "$APPLOG" | tail -1)"
   (( SETTLE > 3 )) || fail "IDLE_SETTLE must outlast the three seconds of the update hint"
 fi
 echo "==> $N panes and $SHADOWS shadow panes up ($(dev_session_pids | wc -l | tr -d ' ') L3), settling ${SETTLE}s"
