@@ -99,7 +99,7 @@ fn a_question_to_a_silent_pane_says_how_to_answer_it() {
     let note = |out: &super::step::Out| super::machine_tests::delivers(out).pop().unwrap().2;
     let mut t = silent();
     let said = note(&t.send("q", A, R, None)).unwrap();
-    assert!(said.contains("SendMessage tool, to=\"asker#1001\"") && said.contains("does not reach the one who asked"), "{said}");
+    assert!(said.starts_with("if this asks you something, ") && said.contains("SendMessage tool, to=\"asker#1001\"") && said.contains("needs no reply"), "{said}");
     t.handed("q", "r1");
     assert_eq!(note(&t.send("n", QUOTA, R, None)), None, "a notice asks for no answer");
     assert!(t.send("a", R, A, Some("q")).answer.is_some_and(|a| a.is_ok()));

@@ -53,11 +53,13 @@ impl Mail {
 
     /// `note` for handing over `m`, and for a question to a silent pane
     /// how to answer it: nobody brings back what its turn says at its end.
+    /// Only if it asks something: an old program's answer is recorded as
+    /// a question of its own, and two such panes would go on for good.
     pub(super) fn ask_for_a_message(&self, m: &Msg, note: Option<String>) -> Option<String> {
         if !m.owes_reply() || !self.silent.contains(&m.to) {
             return note;
         }
-        let how = format!("answer this with the SendMessage tool, to=\"{}\"; the text your turn ends with does not reach the one who asked", m.from);
+        let how = format!("if this asks you something, answer with the SendMessage tool, to=\"{}\"; the text your turn ends with does not reach the sender. An answer or a thank-you needs no reply", m.from);
         Some(note.map_or(how.clone(), |n| format!("{n}. {how}")))
     }
 
