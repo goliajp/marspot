@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1318"  # the first turn of a codex session, and any typed one, ends the hold of a start by hand
+shell   = "0.7.1319"  # only a typed codex turn that ran to its end ends the hold of a start by hand
 core    = "0.12.930"  # saved windows carry a key; a boot drops the records of windows the shell closed
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

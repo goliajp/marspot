@@ -4,8 +4,8 @@
 
 use std::collections::HashMap;
 
-use marspot_peer::envelope;
 use marspot_peer::json::Value;
+use marspot_peer::{envelope, notice};
 
 /// Turns followed at once; one thread runs one turn at a time, so more
 /// are only turns whose end was never seen.
@@ -36,9 +36,10 @@ impl CodexTurns {
     /// `item` is a user message marspot queued or steered.  Having a
     /// `clientId` says nothing: codex gives what is typed into its TUI
     /// one too.  A steered message has none, and the ids are this
-    /// shell's only: those are told by the envelope they came in.
+    /// shell's only: those are told by the envelope they came in, or as
+    /// a notice by how it begins.
     fn ours(&self, item: &Value) -> bool {
-        let text = |c: &Value| c.str_at("text").is_some_and(envelope::starts);
+        let text = |c: &Value| c.str_at("text").is_some_and(|t| envelope::starts(t) || notice::starts(t));
         item.str_at("clientId").is_some_and(|c| self.handed.has(c)) || item.get("content").map_or(&[][..], Value::arr).iter().any(text)
     }
 
@@ -66,7 +67,10 @@ impl CodexTurns {
             // is only read here
             t.get("items").map_or(&[][..], Value::arr).iter().for_each(|i| self.prompt(id, i));
             if let Some(at) = t.get("completedAt").and_then(Value::i64) {
-                self.ends.listed(t, at, self.own(id));
+                // one no message started, such as codex going on with a
+                // goal, is nobody's
+                let typed = self.prompted.as_ref().is_some_and(|(t, typed)| t == id && *typed);
+                self.ends.listed(t, at, typed);
             }
         }
     }

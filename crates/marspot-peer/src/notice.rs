@@ -30,6 +30,13 @@ fn local_hms(ms: i64) -> String {
     format!("{:02}:{:02}:{:02}", tm.tm_hour, tm.tm_min, tm.tm_sec)
 }
 
+/// Whether `text` starts as a notice marspot puts into a session itself
+/// does: one of an idle session, or of what became of an answer or a
+/// message of this session's.
+pub fn starts(text: &str) -> bool {
+    ["[Cross-session idle notice] ", "marspot: your turn's answer to ", "marspot: your message "].iter().any(|p| text.starts_with(p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

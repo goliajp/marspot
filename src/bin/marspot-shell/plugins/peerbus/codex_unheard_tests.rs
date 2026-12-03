@@ -12,6 +12,11 @@ use super::super::worker::Event;
 use crate::plugins::switch_guard::Guard;
 use crate::plugins::switch_guard::tests::Host;
 
+/// `turn` that ended as `status`.
+fn ended(turn: String, status: &str) -> String {
+    turn.replace(r#""status":"completed""#, &format!(r#""status":"{status}""#))
+}
+
 /// A finished turn as `thread/turns/list` gives it: codex gives what is
 /// typed into its TUI a `clientId` of its own.
 fn turn(id: &str, client: &str, text: &str, at: i64, error: &str) -> String {
@@ -89,6 +94,31 @@ fn a_turn_on_a_message_of_marspots_is_not_the_persons() {
     assert_eq!((ends.done_at, ends.own_done_at), (Some(1_100), Some(900)));
 }
 
+/// The same for the notices marspot puts in without an envelope, whose
+/// ids a restarted shell no longer has.
+#[test]
+fn a_turn_on_a_notice_of_marspots_is_not_the_persons() {
+    use super::super::codex_mail::codex_fallback::{delivered_text, undelivered_text};
+    let idle = marspot_peer::notice::idle_text("gds", "idle", None).unwrap();
+    for text in [idle, delivered_text("gds", "0123456789", false), undelivered_text("gds", "0123456789", "gone")] {
+        let mut r = rig();
+        let said = text.replace('"', "\\\"");
+        ran(&r, &[turn("t1", "m-before", &said, 1_000, "null")]);
+        let ends = serve(&mut r, vec![Event::MoveEnded]);
+        assert_eq!((ends.done_at, ends.own_done_at), (Some(1_000), None), "{text}");
+    }
+}
+
+/// A turn no message started (codex going on with a goal) is nobody's.
+#[test]
+fn a_listed_turn_without_a_user_message_is_not_the_persons() {
+    let mut r = rig();
+    let bare = r#"{"id":"t1","items":[{"type":"agentMessage","id":"m","text":"done"}],"itemsView":"summary","status":"completed","error":null,"startedAt":1000,"completedAt":1000}"#;
+    ran(&r, &[bare.into()]);
+    let ends = serve(&mut r, vec![Event::MoveEnded]);
+    assert_eq!((ends.done_at, ends.own_done_at), (Some(1_000), None));
+}
+
 /// One event of a turn on the rig's thread.
 fn heard(r: &Rig, method: &str, rest: &str) -> Event {
     Event::Rpc { home: r.home.clone(), msg: json::parse(&format!(r#"{{"method":"{method}","params":{{"threadId":"{T}",{rest}}}}}"#)).unwrap() }
@@ -96,9 +126,14 @@ fn heard(r: &Rig, method: &str, rest: &str) -> Event {
 
 /// A turn heard live, on the user messages `prompts` (their client ids).
 fn live(r: &Rig, id: &str, prompts: &[&str]) -> Vec<Event> {
+    live_as(r, id, prompts, "completed")
+}
+
+/// One that ended as `status`.
+fn live_as(r: &Rig, id: &str, prompts: &[&str], status: &str) -> Vec<Event> {
     let mut ev = vec![heard(r, "turn/started", &format!(r#""turn":{{"id":"{id}"}}"#))];
     ev.extend(prompts.iter().map(|c| heard(r, "item/completed", &format!(r#""turnId":"{id}","item":{{"type":"userMessage","id":"u","clientId":"{c}","content":[]}}"#))));
-    ev.push(heard(r, "turn/completed", &format!(r#""turn":{{"id":"{id}","status":"completed","error":null}}"#)));
+    ev.push(heard(r, "turn/completed", &format!(r#""turn":{{"id":"{id}","status":"{status}","error":null}}"#)));
     ev
 }
 
@@ -129,6 +164,33 @@ fn a_codex_a_person_started_is_let_go_after_their_turn() {
         let more = live(&r, &format!("t{n}"), &["d7c4511b"]);
         serve(&mut r, more);
         assert_eq!(tick(&r, &mut g, &host, None), (Col::P0, 1), "turn {n}: let go once, and for good");
+    }
+}
+
+/// A prompt stopped with Esc, or one that failed on something else than
+/// usage such as an expired login, leaves the hold, heard or read.
+#[test]
+fn a_turn_that_was_stopped_or_failed_leaves_the_hold() {
+    for status in ["interrupted", "failed"] {
+        for heard_live in [true, false] {
+            let mut r = rig();
+            let (host, mut g) = (Host::default(), Guard::new("codex"));
+            r.codex.start_us -= 60_000_000;
+            let started = (r.codex.start_us / 1_000_000) as i64;
+            let events = if heard_live {
+                live_as(&r, "t1", &["d7c4511a"], status)
+            } else {
+                ran(&r, &[ended(turn("t1", "d7c4511a", "say hello", started + 5, "null"), status)]);
+                vec![Event::MoveEnded]
+            };
+            let ends = serve(&mut r, events);
+            assert!(ends.done_at.is_some_and(|t| t > started), "{status}, live={heard_live}: {ends:?}");
+            tick(&r, &mut g, &host, Some("shell"));
+            assert_eq!(tick(&r, &mut g, &host, None), (Col::P1, 0), "{status}, live={heard_live}");
+            let typed = live(&r, "t2", &["d7c4511b"]);
+            serve(&mut r, typed);
+            assert_eq!(tick(&r, &mut g, &host, None), (Col::P0, 1), "a turn that ran to its end");
+        }
     }
 }
 

@@ -18,6 +18,11 @@ pub(super) fn usage_refused(turn: &Value) -> bool {
     }
 }
 
+/// `turn` ran to its end: not interrupted, and not failed.
+fn ran_to_end(turn: &Value) -> bool {
+    turn.str_at("status") == Some("completed")
+}
+
 /// How a thread's last turns ended, stamped when the daemon said so.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct TurnEnds {
@@ -25,8 +30,9 @@ pub(crate) struct TurnEnds {
     pub refused: Option<(i64, Option<String>)>,
     /// The last turn that ended without that.
     pub done_at: Option<i64>,
-    /// The last such turn the person at the pane typed into: not one
-    /// that took up only messages marspot queued or steered.
+    /// The last turn that ran to its end and that the person at the pane
+    /// typed into: not one that took up only messages marspot queued or
+    /// steered.
     pub own_done_at: Option<i64>,
 }
 
@@ -38,7 +44,7 @@ impl TurnEnds {
             Some(t) if usage_refused(t) => self.refused = Some((now, t.str_at("id").map(str::to_string))),
             _ => {
                 self.done_at = Some(now);
-                if own {
+                if own && turn.is_some_and(ran_to_end) {
                     self.own_done_at = Some(now);
                 }
             }
@@ -50,7 +56,7 @@ impl TurnEnds {
     pub(super) fn listed(&mut self, turn: &Value, at: i64, own: bool) {
         if !usage_refused(turn) {
             self.done_at = self.done_at.max(Some(at));
-            if own {
+            if own && ran_to_end(turn) {
                 self.own_done_at = self.own_done_at.max(Some(at));
             }
         } else if self.refused.as_ref().is_none_or(|(was, _)| *was < at) {
