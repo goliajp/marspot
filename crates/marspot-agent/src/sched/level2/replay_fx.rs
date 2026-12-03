@@ -37,6 +37,10 @@ pub(in super::super) enum Ev {
     Boundary(u64, Bound),
     /// Today's rule moved a refused pane off this account.
     Out(u64, u8),
+    /// An account logged in during the window: as `Fx::start` gives one.
+    Join(u8, f64, f64, i64, i64),
+    /// An account removed or logged out during the window.
+    Leave(u8),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -74,6 +78,8 @@ pub(in super::super) fn fixture() -> Fx {
             "X" | "R" => fx.events.push((at(1), Ev::Busy(sid(2), w[0] == "X"))),
             "C" => fx.events.push((at(1), Ev::Boundary(sid(2), Bound { live: w[3] == "1", user: w[4] == "1", quiet: n(5), ctx: n(6) as u64 }))),
             "O" => fx.events.push((at(1), Ev::Out(sid(2), n(3) as u8))),
+            "J" => fx.events.push((at(1), Ev::Join(n(2) as u8, x(3), x(4), at(5), at(6)))),
+            "L" => fx.events.push((at(1), Ev::Leave(n(2) as u8))),
             "U" => fx.usage.entry(n(1)).or_default().push((sid(2), class_of(w[3]), x(4), n(5) as u64)),
             _ => panic!("unknown fixture line {line}"),
         }
