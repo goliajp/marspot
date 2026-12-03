@@ -73,7 +73,9 @@ fn sched_sim_a_replay_resets_an_account_where_its_readings_show_a_reset() {
 8000\tread\tagent=windowed sid=0 acct=P1 week=0.0 fable=0.0 week_renews=90000 fable_renews=90000 open=1 measured_at=7990
 8500\tread\tagent=windowed sid=0 acct=P2 week=0.0 fable=0.0 week_renews=700000 fable_renews=700000 open=1 measured_at=8500
 ";
-    let s = trace::read(&format!("{TRACE}{more}")).expect("a script");
+    let feed = "3700\tread\tsrc=feed agent=windowed acct=P7 window=7d used=0.00 limit=pct resets_at=90000\n";
+    let s = trace::read(&format!("{TRACE}{more}{feed}")).expect("a script");
+    assert!(s.windowed.iter().all(|a| a.id != 7), "an account only the feed's window rows name is not a full account");
     let origin = s.origin;
     assert_eq!(s.resets, vec![Reset { acct: 2, kind: ResetKind::Window, at: 6000 - origin }, Reset { acct: 1, kind: ResetKind::Full, at: 7990 - origin }]);
     assert_eq!(s.resets_per_day, [0.0; 2], "a policy is not told the resets to come");

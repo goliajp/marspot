@@ -177,7 +177,9 @@ impl Folded {
                     renewal(self.reads.entry(id).or_default(), kv, start);
                 }
             }
-            "read" => {
+            // the feed's own rows read one window each and name accounts no
+            // pane can be on: an account they alone name is not a full one
+            "read" if get(kv, "src").is_none() => {
                 if let Some(id) = acct(kv) {
                     reading(self.reads.entry(id).or_default(), kv, start);
                 }
@@ -187,6 +189,7 @@ impl Folded {
                     self.panes.entry(id).or_default().helper = Some(get(kv, "model").is_some_and(|m| m.contains("fable")));
                 }
             }
+            "read" => {}
             _ => {
                 // pane 0 is no pane: an account's row, or a helper placed
                 if let Some(sid) = get(kv, "sid").and_then(|x| x.parse::<u64>().ok()).filter(|s| *s != 0) {
