@@ -53,6 +53,7 @@ pub fn report(c: &Calibration) -> String {
     let mut s = String::new();
     let standing = c.standing();
     let _ = writeln!(s, "span {}..{} ({:.2} days) readings_repeated={}", c.span.0, c.span.1, (c.span.1 - c.span.0) as f64 / 86_400.0, c.dropped);
+    let _ = writeln!(s, "{}", marspot_agent::sched::sim::calibrate::gaps::note(&c.gaps));
     let renew: Vec<String> = c.renewals.iter().map(|(id, n)| format!("P{id}:{n}")).collect();
     let _ = writeln!(s, "renewals {} (need {RENEWALS} each) -> {}", renew.join(" "), if standing { "STANDING" } else { "PROVISIONAL" });
     for (t, id, b) in &c.resets {

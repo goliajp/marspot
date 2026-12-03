@@ -1,12 +1,14 @@
-//! A day's budget on real files: the droppable kinds stop at `SOFT`,
-//! facts go on to `HARD`, one counter line per dropped kind is raised in
-//! place, and a new process picks the counts up from the file.
+//! A day's budget on real files: each kind stops at its own share, the
+//! others go on, nothing goes past `HARD`, one counter line per dropped
+//! kind is raised in place, and a new process picks the bytes and the
+//! counts up from the file.
 
 use std::fs;
+use std::io::Write;
 use std::path::PathBuf;
 
 use super::*;
-use crate::plugins::claudecode::allocation_events::{Event, EventLog, ymd};
+use crate::plugins::claudecode::allocation_events::{Event, EventLog, KEEP_DAYS, ymd};
 
 const NOW: i64 = 1_795_530_644;
 
@@ -34,37 +36,43 @@ fn counter_lines(d: &std::path::Path) -> Vec<String> {
     text.lines().filter(|l| l.split('\t').nth(3) == Some(DROPPED)).map(str::to_string).collect()
 }
 
+/// Lines of `kind` of `n` bytes' detail appended until one is dropped;
+/// how many were kept.
+fn fill(log: &mut EventLog, kind: &str, n: usize) -> u64 {
+    let mut kept = 0;
+    while log.append(&ev(NOW, kind, n)).unwrap() {
+        kept += 1;
+    }
+    kept
+}
+
+/// A kind past its share is dropped and counted, the rest of the day;
+/// the other kinds go on; a new process rebuilds the bytes and counts.
 #[test]
-fn allocation_budget_drops_the_noisy_kind_keeps_facts_and_counts_once() {
-    let d = dir("soft");
+fn allocation_budget_drops_a_kind_past_its_share_and_keeps_the_others() {
+    let d = dir("share");
     let path = d.join(format!("{}.tsv", ymd(NOW)));
     let mut log = EventLog::new(d.clone());
-    let big = 64 * 1024;
-    while day_len(&d) + line_len("claude", "would_refuse_new", big) <= SOFT {
-        assert!(log.append(&ev(NOW, "would_refuse_new", big)).unwrap());
-    }
-    let before = day_len(&d);
-    assert!(!log.append(&ev(NOW, "would_refuse_new", big)).unwrap(), "past the soft budget a would_refuse_new is dropped");
-    assert!(!log.append(&ev(NOW, "plan", big)).unwrap());
-    assert!(log.append(&ev(NOW, "used", big)).unwrap(), "a fact is kept past the soft budget");
+    let big = 4 * 1024;
+    let kept = fill(&mut log, "would_refuse_new", big);
+    assert_eq!(kept, OTHER / line_len("claude", "would_refuse_new", big), "a kind not named stops at `OTHER`");
+    assert!(log.append(&ev(NOW, "used", big)).unwrap(), "another kind goes on");
     assert!(log.append(&ev(NOW, "bound", 10)).unwrap());
     assert!(!log.append(&ev(NOW, "would_refuse_new", 10)).unwrap(), "a short line of a dropped kind stays out the rest of the day");
-    let mut got = dropped_in(&path);
-    got.sort();
-    let (wm, wm_small) = (line_len("claude", "would_refuse_new", big), line_len("claude", "would_refuse_new", 10));
-    assert_eq!(got, vec![("plan".to_string(), 1, line_len("claude", "plan", big)), ("would_refuse_new".to_string(), 2, wm + wm_small)]);
-    assert_eq!(counter_lines(&d).len(), 2, "one counter line per dropped kind");
-    let counters: u64 = counter_lines(&d).iter().map(|l| l.len() as u64 + 1).sum();
-    let facts = line_len("claude", "used", big) + line_len("claude", "bound", 10);
-    assert_eq!(day_len(&d) - before, counters + facts, "only the facts and the two counter lines were added");
+    let (wr, wr_small) = (line_len("claude", "would_refuse_new", big), line_len("claude", "would_refuse_new", 10));
+    assert_eq!(dropped_in(&path), vec![("would_refuse_new".to_string(), 2, wr + wr_small)]);
+    assert_eq!(counter_lines(&d).len(), 1, "one counter line per dropped kind");
 
     // a new process: the counts come back from the file and the same line is raised
     forget();
     let mut again = EventLog::new(d.clone());
     assert!(!again.append(&ev(NOW + 1, "would_refuse_new", 10)).unwrap());
-    let got: Vec<_> = dropped_in(&path).into_iter().filter(|k| k.0 == "would_refuse_new").collect();
-    assert_eq!(got, vec![("would_refuse_new".to_string(), 3, wm + 2 * wm_small)]);
-    assert_eq!(counter_lines(&d).len(), 2, "no second counter line after the restart");
+    assert_eq!(dropped_in(&path), vec![("would_refuse_new".to_string(), 3, wr + 2 * wr_small)]);
+    assert_eq!(counter_lines(&d).len(), 1, "no second counter line after the restart");
+    // and the bytes of a kind still under its share: `bound` stops where it would have
+    let b = line_len("claude", "bound", big);
+    let left = share("bound") - line_len("claude", "bound", 10);
+    assert_eq!(fill(&mut again, "bound", big), left / b);
 
     // readers see the facts, never the counter lines
     let kinds: Vec<String> = again.read_since(NOW - 10, NOW + 10).into_iter().map(|e| e.kind).collect();
@@ -73,47 +81,59 @@ fn allocation_budget_drops_the_noisy_kind_keeps_facts_and_counts_once() {
     fs::remove_dir_all(&d).unwrap();
 }
 
-/// The gate answers flip with a pane's state every turn and nothing
-/// reads them back: past `SOFT` they stop, and the facts the readers
-/// rebuild from go on.
+/// A day already past a mebibyte of other kinds, as the busiest days
+/// were, still takes its gate and plan rows: no kind is dropped for
+/// what the others wrote.
 #[test]
-fn allocation_budget_drops_gate_rows_past_soft_and_keeps_moves() {
+fn allocation_budget_keeps_gate_rows_on_a_big_day() {
     let d = dir("gate");
     let mut log = EventLog::new(d.clone());
     let big = 64 * 1024;
-    // moves are facts: they go on past the soft size
-    while day_len(&d) <= SOFT {
-        assert!(log.append(&ev(NOW, "moved", big)).unwrap());
-    }
-    assert!(!log.append(&ev(NOW, super::super::alloc_gate::KIND, 80)).unwrap(), "past the soft budget a gate row is dropped");
-    assert!(log.append(&ev(NOW, "moved", 80)).unwrap(), "a move is still written");
-    assert!(log.append(&ev(NOW, "rest", 80)).unwrap(), "a rest is still written");
-    let got = dropped_in(&d.join(format!("{}.tsv", ymd(NOW))));
-    assert_eq!(got, vec![("gate".to_string(), 1, line_len("claude", "gate", 80))]);
+    fill(&mut log, "would_move", big);
+    fill(&mut log, "used", big);
+    assert!(day_len(&d) > 1 << 20, "{}", day_len(&d));
+    assert!(log.append(&ev(NOW, super::super::alloc_gate::KIND, 80)).unwrap(), "a gate row is written");
+    assert!(log.append(&ev(NOW, "plan", 80)).unwrap(), "a plan row is written");
+    assert!(log.append(&ev(NOW, "moved", 80)).unwrap(), "a move is written");
+    let mut got: Vec<String> = dropped_in(&d.join(format!("{}.tsv", ymd(NOW)))).into_iter().map(|k| k.0).collect();
+    got.sort();
+    assert_eq!(got, ["used", "would_move"], "only the kinds past their own share");
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// Another process's lines count to `HARD`: past it every kind is
+/// dropped, and the day stays within it.
 #[test]
 fn allocation_budget_hard_cap_drops_facts_too() {
     let d = dir("hard");
+    fs::create_dir_all(&d).unwrap();
+    let path = d.join(format!("{}.tsv", ymd(NOW)));
+    let other = HARD - 1000;
+    let mut f = fs::File::create(&path).unwrap();
+    f.write_all(format!("{NOW}\tcodex\t1\tused\t3\tplain\t{}\n", "y".repeat(other as usize - 40)).as_bytes()).unwrap();
     let mut log = EventLog::for_agent(d.clone(), "codex");
-    let big = 256 * 1024;
-    let mut kept = 0;
-    while log.append(&ev(NOW, "used", big)).unwrap() {
-        kept += 1;
-        assert!(kept <= 16, "the hard cap holds");
-    }
-    assert_eq!(kept, (HARD / line_len("codex", "used", big)) as usize);
-    assert!(!log.append(&ev(NOW, "busy", big)).unwrap(), "past the hard cap every kind is dropped");
+    assert!(log.append(&ev(NOW, "busy", 100)).unwrap());
+    assert!(!log.append(&ev(NOW, "busy", 2000)).unwrap(), "past the hard cap every kind is dropped");
+    assert!(!log.append(&ev(NOW, "used", 2000)).unwrap());
     assert!(!log.append(&ev(NOW, "used", 0)).unwrap(), "and stays dropped that day");
     let len = day_len(&d);
     assert!(len <= HARD + 2 * 128, "{len}");
-    let path = d.join(format!("{}.tsv", ymd(NOW)));
     let mut got: Vec<String> = dropped_in(&path).into_iter().map(|k| k.0).collect();
     got.sort();
     assert_eq!(got, ["busy", "used"]);
     assert!(counter_lines(&d).iter().all(|l| l.starts_with("1795530644\tcodex\t0\tdropped\t-\t-\tkind=")));
     // the next day starts empty
-    assert!(log.append(&ev(NOW + 86_400, "used", big)).unwrap());
+    assert!(log.append(&ev(NOW + 86_400, "used", 64 * 1024)).unwrap());
     fs::remove_dir_all(&d).unwrap();
+}
+
+/// The bound on disk: every share and `OTHER_KINDS` kinds not named fit
+/// in `HARD`, the most a day holds, and `KEEP_DAYS` days of it are what
+/// one agent's directory holds at most.
+#[test]
+fn allocation_budget_shares_fit_the_day_and_the_disk_bound_is_stated() {
+    let named: u64 = SHARES.iter().map(|s| s.1).sum();
+    assert!(named + OTHER * OTHER_KINDS <= HARD, "{named}");
+    assert!(SHARES.iter().all(|s| s.1 > OTHER), "a named kind has more than one not named");
+    assert_eq!(KEEP_DAYS as u64 * HARD, 60 << 20, "the directory's bound");
 }

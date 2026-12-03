@@ -1,23 +1,26 @@
 //! The day budget of an event log directory.
 //!
-//! A day's file holds at most `SOFT` bytes of everything.  Past it the
-//! kinds in `DROPPABLE` (the plan digest, the dry-run record of a
-//! refused new pane and the main thread's gate answers, which nothing
-//! reads back; `would_move` is not one: a dry run rebuilds its move caps
-//! from it) are no longer written that
-//! day; every other kind is a fact some reader rebuilds from and goes
-//! on up to `HARD`, past which nothing is written; a kind dropped once
-//! is dropped for the rest of that day.  A kind's first drop of a day
-//! appends one `dropped` line, `kind=<k> lines=<n> bytes=<n>` with fixed-width
-//! digits, and each later drop of it raises the counts in that line in
-//! place, so the counts are on disk at every drop.
+//! Each kind has a share of a day (`SHARES`, `OTHER` for a kind not
+//! named), sized at about twice the most one busy day wrote of it, so a
+//! kind that suddenly writes far more than usual stops at its own share
+//! and cannot crowd the others out.  A day's file holds at most `HARD`
+//! bytes of everything, past which nothing is written; the shares fit
+//! in it with room for `OTHER_KINDS` kinds not named.  So the disk holds
+//! at most `KEEP_DAYS` whole days of `HARD` each: old days go whole,
+//! never a part of one.  A kind dropped once is dropped for the rest of
+//! that day, and its first drop of a day appends one `dropped` line,
+//! `kind=<k> lines=<n> bytes=<n>` with fixed-width digits; each later
+//! drop of it raises the counts in that line in place, so the counts
+//! are on disk at every drop and a reader of the day knows it is
+//! incomplete and by how much.
 //!
 //! The counts are kept in memory for every log on a directory in this
 //! process, so the several logs that append to one directory share a
 //! day; the file's length is taken from the open file at each append,
-//! so another process's lines count too.  The first append of a day
-//! scans that day's file once to rebuild the per-kind counts, and
-//! deletes the day files older than `KEEP_DAYS`.
+//! so another process's lines count to `HARD` too, though not to a
+//! kind's share.  The first append of a day scans that day's file once
+//! to rebuild the per-kind bytes and counts, and deletes the day files
+//! older than `KEEP_DAYS`.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Seek, Write};
@@ -27,12 +30,51 @@ use std::sync::{Mutex, PoisonError};
 
 use super::allocation_events::prune_days;
 
-/// Bytes of a day past which the droppable kinds are not written.
-pub(super) const SOFT: u64 = 1 << 20;
 /// Bytes of a day past which nothing is written.
 pub(super) const HARD: u64 = 4 << 20;
-/// The kinds dropped past `SOFT`.
-pub(super) const DROPPABLE: [&str; 3] = ["plan", "would_refuse_new", super::alloc_gate::KIND];
+const KIB: u64 = 1 << 10;
+/// Each named kind's bytes a day.  The most one day wrote of each, in
+/// KiB: would_move 590, used 371, boundary 214, reading 185, gate 168
+/// (34 of it dropped past the old 1 MiB a day), plan 76, placed 57,
+/// busy and rest 54, bound 24, moved 15; leave_plan at most
+/// `LEAVE_PLAN_DAY` by its own rate.
+pub(super) const SHARES: [(&str, u64); 12] = [
+    ("would_move", 1024 * KIB),
+    ("used", 768 * KIB),
+    ("boundary", 448 * KIB),
+    ("reading", 384 * KIB),
+    (super::alloc_gate::KIND, 384 * KIB),
+    ("plan", 192 * KIB),
+    ("placed", 128 * KIB),
+    ("busy", 128 * KIB),
+    ("rest", 128 * KIB),
+    ("bound", 64 * KIB),
+    ("moved", 64 * KIB),
+    (marspot_agent::sched::drive::leave_record::KIND, LEAVE_PLAN_DAY),
+];
+/// The `leave_plan` lines' share: ten accounts' lines at their most
+/// a busy day, about twice over.
+pub(super) const LEAVE_PLAN_DAY: u64 = 64 * KIB;
+/// The share of a kind `SHARES` does not name; the most one day wrote
+/// of any of them is 9 KiB.
+pub(super) const OTHER: u64 = 16 * KIB;
+/// Kinds not named the shares leave room for under `HARD`.
+pub(super) const OTHER_KINDS: u64 = 16;
+
+const fn named() -> u64 {
+    let (mut i, mut sum) = (0, 0);
+    while i < SHARES.len() {
+        sum += SHARES[i].1;
+        i += 1;
+    }
+    sum
+}
+const _: () = assert!(named() + OTHER * OTHER_KINDS <= HARD, "the shares fit in a day");
+
+/// A kind's share of a day.
+pub(super) fn share(kind: &str) -> u64 {
+    SHARES.iter().find(|s| s.0 == kind).map_or(OTHER, |s| s.1)
+}
 
 /// The kind of the counter line.
 pub(in crate::plugins) const DROPPED: &str = "dropped";
@@ -50,6 +92,8 @@ const COUNTS_LEN: usize = LINES_W + " bytes=".len() + BYTES_W;
 #[derive(Debug)]
 struct Kind {
     name: String,
+    /// Bytes of it in the day's file.
+    written: u64,
     dropped_lines: u64,
     dropped_bytes: u64,
     /// Where the digits of today's `dropped` line for this kind start.
@@ -75,12 +119,14 @@ pub(super) fn append(dir: &Path, day: &str, at: i64, agent: &str, kind: &str, li
     let mut f = OpenOptions::new().create(true).append(true).open(&path)?;
     let len = f.metadata()?.len();
     let n = line.len() as u64;
-    let room = if DROPPABLE.contains(&kind) { SOFT } else { HARD };
-    let k = d.kind(kind);
+    let mut k = d.kind(kind);
     // a kind dropped once stays out for the rest of the day, though a
     // shorter line of it would still fit
-    if len + n <= room && k.as_ref().is_none_or(|k| k.count_at.is_none()) {
+    if len + n <= HARD && k.as_ref().is_none_or(|k| k.count_at.is_none() && k.written + n <= share(kind)) {
         f.write_all(line)?;
+        if let Some(k) = k.as_mut() {
+            k.written += n;
+        }
         return Ok(true);
     }
     let Some(k) = k else { return Ok(false) };
@@ -132,18 +178,24 @@ fn day_of<'a>(days: &'a mut Vec<Day>, dir: &Path, day: &str, path: &Path, at: i6
 
 impl Day {
     fn kind(&mut self, name: &str) -> Option<&mut Kind> {
-        match self.kinds.iter().position(|k| k.name == name) {
-            Some(i) => Some(&mut self.kinds[i]),
-            None if self.kinds.len() < KINDS_CAP => {
-                self.kinds.push(Kind { name: name.to_string(), dropped_lines: 0, dropped_bytes: 0, count_at: None });
-                self.kinds.last_mut()
-            }
-            None => None,
-        }
+        kind_in(&mut self.kinds, name)
     }
 }
 
-/// The `dropped` lines of a day's file, read once; no file is no line.
+/// Kind `name` of `kinds`, added if new while there is room for it.
+fn kind_in<'a>(kinds: &'a mut Vec<Kind>, name: &str) -> Option<&'a mut Kind> {
+    match kinds.iter().position(|k| k.name == name) {
+        Some(i) => Some(&mut kinds[i]),
+        None if kinds.len() < KINDS_CAP => {
+            kinds.push(Kind { name: name.to_string(), written: 0, dropped_lines: 0, dropped_bytes: 0, count_at: None });
+            kinds.last_mut()
+        }
+        None => None,
+    }
+}
+
+/// Each kind's bytes in a day's file and its `dropped` line, read once;
+/// no file is no kind.
 fn scan(path: &Path) -> io::Result<Vec<Kind>> {
     let text = match fs::read(path) {
         Ok(t) => t,
@@ -153,9 +205,12 @@ fn scan(path: &Path) -> io::Result<Vec<Kind>> {
     let mut kinds: Vec<Kind> = Vec::new();
     let mut start = 0usize;
     for line in text.split_inclusive(|b| *b == b'\n').filter(|l| l.ends_with(b"\n")) {
-        if let Some((k, at)) = counter(line).filter(|_| kinds.len() < KINDS_CAP) {
-            kinds.retain(|x| x.name != k.name);
-            kinds.push(Kind { count_at: Some((start + at) as u64), ..k });
+        if let Some((k, at)) = counter(line) {
+            if let Some(x) = kind_in(&mut kinds, &k.name) {
+                *x = Kind { written: x.written, count_at: Some((start + at) as u64), ..k };
+            }
+        } else if let Some(x) = line.split(|b| *b == b'\t').nth(3).and_then(|n| std::str::from_utf8(n).ok()).and_then(|n| kind_in(&mut kinds, n)) {
+            x.written += line.len() as u64;
         }
         start += line.len();
     }
@@ -181,7 +236,7 @@ fn counter(line: &[u8]) -> Option<(Kind, usize)> {
     if !line.get(..at)?.ends_with("lines=") {
         return None;
     }
-    let k = Kind { name: name.to_string(), dropped_lines: lines_word.parse().ok()?, dropped_bytes: bytes_word.parse().ok()?, count_at: None };
+    let k = Kind { name: name.to_string(), written: 0, dropped_lines: lines_word.parse().ok()?, dropped_bytes: bytes_word.parse().ok()?, count_at: None };
     Some((k, at))
 }
 
@@ -189,7 +244,7 @@ fn counter(line: &[u8]) -> Option<(Kind, usize)> {
 /// bytes).
 #[cfg(test)]
 pub(super) fn dropped_in(path: &Path) -> Vec<(String, u64, u64)> {
-    scan(path).unwrap().into_iter().map(|k| (k.name, k.dropped_lines, k.dropped_bytes)).collect()
+    scan(path).unwrap().into_iter().filter(|k| k.count_at.is_some()).map(|k| (k.name, k.dropped_lines, k.dropped_bytes)).collect()
 }
 
 /// Forget every day in memory, as a new process would.
