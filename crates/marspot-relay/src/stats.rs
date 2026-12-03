@@ -31,6 +31,10 @@ pub struct Stats {
     /// Calls whose front end named no client address, or new sources
     /// past a source table full of holders.
     pub source_refused: AtomicU64,
+    /// Connections refused before their handshake: past their source's
+    /// connections or handshake rate, the global cap, or a source
+    /// table full of holders.
+    pub connection_refused: AtomicU64,
 }
 
 pub fn add(c: &AtomicU64, n: u64) {
@@ -46,7 +50,7 @@ impl Stats {
         let g = |c: &AtomicU64| c.load(Ordering::Relaxed);
         let (rss, heap) = memory();
         format!(
-            "stats t={uptime_s}s rss_kib={rss} heap_bytes={heap} studios={} sessions={} joined={} bytes={} offline={} refused={} bad_registrations={} rate_waits={} origin_refused={} rate_refused={} share_refused={} source_refused={}",
+            "stats t={uptime_s}s rss_kib={rss} heap_bytes={heap} studios={} sessions={} joined={} bytes={} offline={} refused={} bad_registrations={} rate_waits={} origin_refused={} rate_refused={} share_refused={} source_refused={} connection_refused={}",
             g(&self.studios),
             g(&self.sessions),
             g(&self.joined),
@@ -58,7 +62,8 @@ impl Stats {
             g(&self.origin_refused),
             g(&self.rate_refused),
             g(&self.share_refused),
-            g(&self.source_refused)
+            g(&self.source_refused),
+            g(&self.connection_refused)
         )
     }
 }

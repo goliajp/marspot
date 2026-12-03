@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use grpcx::{CallFuture, Metadata, Peer, RpcError, Status, StatusCode, StreamRx, StreamTx, StreamingService};
+use grpcx::{Admitted, CallFuture, Metadata, Peer, RpcError, Server, Status, StatusCode, StreamRx, StreamTx, StreamingService};
 use grpcx_crypto::Ed25519;
 use grpcx_rt::{Either, Notify, race};
 use marspot_remote_proto::relay::{self as rp, StudioMsg};
@@ -50,7 +50,7 @@ impl StreamingService for Relay {
     fn call_from(&self, method: &str, md: &Metadata, peer: &Peer, tx: StreamTx, rx: StreamRx) -> CallFuture {
         let hub = Arc::clone(&self.0);
         let md = md.clone();
-        let src = match gate::source(peer).and_then(|src| admit(&hub, method, peer, src).map(|()| src)) {
+        let src = match gate::source(peer).and_then(|src| admit(&hub, peer, src).map(|()| src)) {
             Ok(src) => src,
             Err(r) => {
                 let s = refused(&hub, r);
@@ -66,14 +66,24 @@ impl StreamingService for Relay {
     }
 }
 
-/// The page check for every call, and the source's rate for a new
-/// studio or device call.  A studio's `Accept` is not counted: it needs
-/// a token the relay gave that studio.
-fn admit(hub: &Hub, method: &str, peer: &Peer, src: Source) -> Result<(), Refused> {
-    hub.gate.origin(peer).and_then(|()| match method {
-        rp::STUDIO | rp::DEVICE => hub.gate.call(src, Instant::now()),
-        _ => Ok(()),
-    })
+/// The page check and the source's call rate for every call, an
+/// `Accept` included: a token from the relay does not make a studio's
+/// joins free.
+fn admit(hub: &Hub, peer: &Peer, src: Source) -> Result<(), Refused> {
+    hub.gate.origin(peer).and_then(|()| hub.gate.call(src, Instant::now()))
+}
+
+/// Check every new connection of `server` at the hub's gate before its
+/// TLS handshake; a refusal closes it and is counted.
+pub fn admit_connections(server: &mut Server, hub: &Arc<Hub>) {
+    let hub = Arc::clone(hub);
+    server.set_admit(move |peer| match hub.gate.connection(peer, Instant::now()) {
+        Ok(conn) => Some(Box::new(conn) as Admitted),
+        Err(_) => {
+            stats::add(&hub.stats.connection_refused, 1);
+            None
+        }
+    });
 }
 
 fn refused(hub: &Hub, r: Refused) -> Status {
@@ -83,6 +93,7 @@ fn refused(hub: &Hub, r: Refused) -> Status {
         Refused::Share => (&hub.stats.share_refused, StatusCode::ResourceExhausted, "this address holds its share"),
         Refused::Forwarded => (&hub.stats.source_refused, StatusCode::InvalidArgument, "the front end named no client address"),
         Refused::Full => (&hub.stats.source_refused, StatusCode::ResourceExhausted, "the relay tracks as many addresses as it may"),
+        Refused::Connections | Refused::Handshakes => (&hub.stats.connection_refused, StatusCode::ResourceExhausted, "too many connections from this address"),
     };
     stats::add(counter, 1);
     status(code, text)

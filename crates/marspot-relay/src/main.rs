@@ -1,4 +1,4 @@
-//! `marspot-relay --wt <udp host:port> --cert <pem> --key <pem> --ws <tcp host:port> [--ws-tls <tcp host:port>] [--origin <web origin>]... [--per-source <calls/min>:<routes>:<waiting>] [--stats <seconds>] [--capture <file>]`
+//! `marspot-relay --wt <udp host:port> --cert <pem> --key <pem> --ws <tcp host:port> [--ws-tls <tcp host:port>] [--origin <web origin>]... [--per-source <calls/min>:<routes>:<waiting>[:<connections>:<handshakes/min>]] [--stats <seconds>] [--capture <file>]`
 //!
 //! Serves devices over WebTransport (`--wt`, at grpcx's WebTransport
 //! path) and studios over the grpcx WebSocket mux: plain on `--ws`,
@@ -6,9 +6,11 @@
 //! `X-Forwarded-For` names the source), and over TLS with the same
 //! certificate on `--ws-tls`.  A call from a web page is let in only
 //! from an `--origin` (default `https://app.marspot.com`).  One source
-//! address opens 30 studio or device calls a minute and holds 64 routes
-//! and 16 waiting devices; `--per-source` sets other numbers, for a
-//! load test that runs every party from one address.  With `--stats` it
+//! address opens 30 calls a minute, holds 64 routes and 16 waiting
+//! devices, and holds 128 connections and opens 60 a minute, each a
+//! TLS handshake (a local front end's connections count only toward
+//! the relay's 8192); `--per-source` sets other numbers, for a load
+//! test that runs every party from one address.  With `--stats` it
 //! prints its counters and memory to stdout every that many seconds;
 //! without it, it keeps no clock of its own.  `--capture` appends every
 //! message it forwards to a file: what the relay can see, for tests.
@@ -20,7 +22,7 @@ use grpcx::Server;
 use grpcx_crypto::TlsConfig;
 use marspot_relay::gate::{Gate, Shares, WEB_ORIGIN};
 use marspot_relay::hub::Hub;
-use marspot_relay::service::Relay;
+use marspot_relay::service::{Relay, admit_connections};
 use marspot_relay::STUDIO_IDLE;
 
 struct Args {
@@ -64,7 +66,7 @@ fn fail(e: impl std::fmt::Display) -> ! {
 
 fn main() {
     let Some(a) = args() else {
-        eprintln!("usage: marspot-relay --wt <udp addr> --cert <pem> --key <pem> --ws <tcp addr> [--ws-tls <tcp addr>] [--origin <origin>]... [--per-source <c:r:w>] [--stats <seconds>] [--capture <file>]");
+        eprintln!("usage: marspot-relay --wt <udp addr> --cert <pem> --key <pem> --ws <tcp addr> [--ws-tls <tcp addr>] [--origin <origin>]... [--per-source <c:r:w[:n:h]>] [--stats <seconds>] [--capture <file>]");
         std::process::exit(2);
     };
     let read = |p: &str| std::fs::read(p).unwrap_or_else(|e| fail(format!("{p}: {e}")));
@@ -82,6 +84,7 @@ fn main() {
     let hub = Arc::new(hub);
     let mut server = Server::new();
     server.register_streaming(Box::new(Relay(Arc::clone(&hub))));
+    admit_connections(&mut server, &hub);
     // a studio that vanished without a word holds a connection until
     // this; a live one pings well within it
     server.set_max_connection_idle(Some(STUDIO_IDLE));
@@ -91,7 +94,7 @@ fn main() {
         std::thread::spawn(move || {
             loop {
                 std::thread::sleep(Duration::from_secs(every));
-                println!("{}", h.stats.line(started.elapsed().as_secs()));
+                println!("{}", h.stats_line(started.elapsed().as_secs()));
             }
         });
     }

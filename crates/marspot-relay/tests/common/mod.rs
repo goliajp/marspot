@@ -80,6 +80,7 @@ pub fn serve(dir: PathBuf, hub: Hub) -> Fixture {
     let hub = Arc::new(hub);
     let mut server = Server::new();
     server.register_streaming(Box::new(Relay(Arc::clone(&hub))));
+    marspot_relay::service::admit_connections(&mut server, &hub);
     let p = free_port();
     let (wt, ws) = (format!("127.0.0.1:{p}"), format!("127.0.0.1:{p}"));
     let stop = Arc::new(AtomicBool::new(false));

@@ -1,7 +1,8 @@
 //! The relay's caps and time limits on loopback sockets, with small
 //! limits: how many studios it holds, how many devices may wait for a
 //! join, how long they wait, what ends a wait early, the cut of a
-//! message over the size cap, and what one source address may take.
+//! message over the size cap, what one source address may take, and
+//! the connections the gate counts.
 
 mod common;
 
@@ -148,4 +149,38 @@ fn one_source_opens_thirty_calls_a_minute() {
     // the bucket refills by half a call a second while the calls are made
     let most = per_minute + t0.elapsed().as_secs_f64() * per_minute / 60.0;
     assert!(let_in >= per_minute as usize && let_in as f64 <= most, "{let_in} calls let in, {most:.1} at most");
+}
+
+#[test]
+fn every_connection_is_counted_at_the_gate_while_it_is_open() {
+    let r = relay("connections", Limits::default());
+    assert_eq!(r.hub.gate.connections(), 0);
+    let link = studio(&r);
+    eventually("the studio's connection is counted", || r.hub.gate.connections() == 1);
+    let call = device(&r, &rp::hex(&link.route()));
+    eventually("the device's connection is counted", || r.hub.gate.connections() == 2);
+    drop(call);
+    drop(link);
+    // the studio's TCP connection ends at once; the device's QUIC one
+    // may wait for its idle time
+    eventually("the studio's connection is counted out", || r.hub.gate.connections() <= 1);
+    assert_eq!(r.hub.gate.sources(), 1, "loopback, one source for the calls");
+    assert_eq!(r.hub.stats.connection_refused.load(std::sync::atomic::Ordering::Relaxed), 0);
+}
+
+#[test]
+fn a_studios_accept_counts_toward_its_call_rate() {
+    // three calls a minute: the studio's, a device's and the accept
+    let shares = marspot_relay::gate::Shares { calls_per_minute: 3.0, ..Default::default() };
+    let mut hub = Hub::default();
+    hub.gate = marspot_relay::gate::Gate::new(vec![], shares);
+    let r = serve(dir("accept-rate"), hub);
+    let link = studio(&r);
+    let call = device(&r, &rp::hex(&link.route()));
+    let (session, token) = link.next_arrival().unwrap().unwrap();
+    let (_tx, rx) = link.accept(session, &token).unwrap();
+    call.send(b"\x00hi").unwrap();
+    assert_eq!(recv_within(&rx, T).unwrap().unwrap(), b"\x00hi", "the accept was let in");
+    let s = end_of(&device(&r, &rp::hex(&link.route())));
+    assert_eq!((s.code, s.message.as_str()), (StatusCode::ResourceExhausted, "too many calls from this address"));
 }
