@@ -22,15 +22,13 @@ impl Seen {
     /// The numbers whose login changed or which are gone, with what was
     /// learnt there forgotten. `profiles` are every number there is with
     /// who is logged in there, `None` where nobody is: a number nobody is
-    /// logged in to keeps what it had until someone logs in.
+    /// logged in to keeps what it had until someone logs in. Only a
+    /// number seen logged in can go: what is known of one never listed
+    /// here, as the default home, stays.
     pub fn logins(&mut self, profiles: &[(u8, Option<String>)]) -> Vec<u8> {
-        let mut changed: Vec<u8> = Vec::new();
-        let known: Vec<u8> = self.who.keys().chain(self.logged_out.keys()).chain(self.out.keys().map(|(p, _)| p)).copied().collect();
-        for p in known.into_iter().filter(|p| !profiles.iter().any(|(n, _)| n == p)) {
-            if !changed.contains(&p) {
-                self.forget(p);
-                changed.push(p);
-            }
+        let mut changed: Vec<u8> = self.who.keys().copied().filter(|p| !profiles.iter().any(|(n, _)| n == p)).collect();
+        for p in &changed {
+            self.forget(*p);
         }
         for (p, who) in profiles {
             let Some(who) = who else { continue };
@@ -70,9 +68,11 @@ mod tests {
         let mut seen = Seen::default();
         let first = [(9, Some("a".to_string())), (10, Some("b".to_string()))];
         assert!(seen.logins(&first).is_empty(), "the first look only learns who is there");
-        refused(&mut seen, 9);
-        refused(&mut seen, 10);
+        for p in [0, 9, 10, 255] {
+            refused(&mut seen, p);
+        }
         assert!(seen.logins(&first).is_empty());
+        assert!(at(&seen, 0) && at(&seen, 255), "numbers never listed keep what is known of them");
         // P10 logged out: what it had stays until someone logs in
         assert!(seen.logins(&[(9, Some("a".into())), (10, None)]).is_empty());
         assert!(at(&seen, 10));
