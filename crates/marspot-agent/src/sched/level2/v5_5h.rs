@@ -71,9 +71,10 @@ impl Fives {
     pub const CAP: usize = CAP;
 
     /// The first `CAP` of `list`; the rest are counted in `dropped`.
-    pub fn of(list: &[Five]) -> Fives {
-        let at: Vec<Five> = list.iter().take(CAP).copied().collect();
-        Fives { dropped: list.len() - at.len(), at }
+    pub fn of(mut list: Vec<Five>) -> Fives {
+        let dropped = list.len().saturating_sub(CAP);
+        list.truncate(CAP);
+        Fives { at: list, dropped }
     }
 
     /// How many windows read were left out past `CAP`.
