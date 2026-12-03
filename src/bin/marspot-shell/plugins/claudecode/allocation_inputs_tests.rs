@@ -122,10 +122,11 @@ fn allocation_accounts_follow_the_profiles_from_nine_to_twelve() {
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join(".claude.json"), format!("{{\n  \"oauthAccount\": {{\n    \"emailAddress\": \"{mail}\"\n  }}\n}}")).unwrap();
     };
+    let profiles_now = || -> Vec<(u8, Option<String>)> {
+        discover_profiles_in(tmp.path()).into_iter().map(|n| (n, email_in(&tmp.join(format!(".claude-profile-{n}/.claude.json"))))).collect()
+    };
     let plan = || {
-        let profiles: Vec<(u8, Option<String>)> =
-            discover_profiles_in(tmp.path()).into_iter().map(|n| (n, email_in(&tmp.join(format!(".claude-profile-{n}/.claude.json"))))).collect();
-        let accounts = accounts_of(&profiles, &usage, now);
+        let accounts = accounts_of(&profiles_now(), &usage, now);
         let left: f64 = accounts.iter().map(|a| 1.0 - a.week_used).sum();
         (accounts.iter().map(|a| a.profile).collect::<Vec<u8>>(), (left * 100.0).round() as i64)
     };
@@ -143,8 +144,10 @@ fn allocation_accounts_follow_the_profiles_from_nine_to_twelve() {
     log_in(12, "p12@example");
     let twelve = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12];
     assert_eq!(plan(), (twelve.to_vec(), room(&twelve)));
-    // P12 logged in again to P3's account: it stays in the table, the
-    // account's room counts once
+    // P12 logged in again to P3's account: one account, planned under
+    // P3, its room counted once
     log_in(12, "p3@example");
-    assert_eq!(plan(), (twelve.to_vec(), room(&[1, 2, 3, 4, 6, 7, 8, 9, 10, 11])));
+    let eleven = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11];
+    assert_eq!(plan(), (eleven.to_vec(), room(&eleven)));
+    assert_eq!(first_of(&profiles_now(), 12), 3, "P12's panes count on P3");
 }

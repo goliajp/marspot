@@ -104,6 +104,7 @@ pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>
     let accounts = accounts_of(&result.profiles, usage, now);
     let rooms: Vec<(u8, Room)> = rooms::rooms_for(&result.profiles.iter().map(|(n, _)| *n).collect::<Vec<_>>(), &usage.accounts, email, now);
     let mut panes: Vec<PaneIn> = result.new_meta.iter().filter_map(|(sid, m)| pane_in(*sid, m, result, seen, marks, &rooms, now)).collect();
+    panes.iter_mut().for_each(|p| p.profile = first_of(&result.profiles, p.profile));
     marspot_sort::by_key(&mut panes, |p| p.sid);
     Snapshot { now, feed_at: Some(usage.generated_at), accounts, panes, live: result.sessions_seen.clone() }
 }
@@ -114,21 +115,23 @@ pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>
 /// wallet is read here.
 pub(super) fn accounts_of(profiles: &[(u8, Option<String>)], usage: &marspot::cc_usage::CcUsage, now: i64) -> Vec<AccountIn> {
     let resets = marspot::agent_resets::read(now);
-    let first = |p: u8, mail: &String| profiles.iter().find(|(_, m)| m.as_ref() == Some(mail)).is_some_and(|(n, _)| *n == p);
     profiles
         .iter()
+        .filter(|(p, _)| first_of(profiles, *p) == *p)
         .filter_map(|(p, mail)| {
             let a = usage.accounts.iter().find(|a| Some(&a.email) == mail.as_ref())?;
-            let x = account_in(&account::account(*p, a, None, account::grants(&resets, *p), KAPPA_FABLE, now), now).map(|x| logged_in_window(x, &a.status))?;
-            Some(if first(*p, &a.email) { x } else { counted_once(x) })
+            account_in(&account::account(*p, a, None, account::grants(&resets, *p), KAPPA_FABLE, now), now).map(|x| logged_in_window(x, &a.status))
         })
         .collect()
 }
 
-/// One login at a second number: the panes there are on it, but its
-/// room is the first number's, counted there once.
-fn counted_once(x: AccountIn) -> AccountIn {
-    AccountIn { week_used: 1.0, fable_used: x.fable_used.map(|_| 1.0), supply: Vec::new(), five: None, ..x }
+/// The number an account is planned under: one login at several numbers
+/// is one account with one allowance, named by the first of them.  The
+/// panes at the others count on it and are where they should be when it
+/// is their target.
+pub(super) fn first_of(profiles: &[(u8, Option<String>)], p: u8) -> u8 {
+    let mail = profiles.iter().find(|(n, _)| *n == p).and_then(|(_, m)| m.as_ref());
+    mail.and_then(|m| profiles.iter().find(|(_, x)| x.as_ref() == Some(m))).map_or(p, |(n, _)| *n)
 }
 
 /// An account that cannot log in is closed until a person logs it in,
