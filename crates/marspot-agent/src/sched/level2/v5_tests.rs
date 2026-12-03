@@ -205,3 +205,6 @@ fn sched_v5_no_move_onto_room_that_turns_the_pane_away_within_the_day() {
 
 #[path = "v5_t1_tests.rs"]
 mod t1;
+
+#[path = "v5_busy_tests.rs"]
+mod busy;

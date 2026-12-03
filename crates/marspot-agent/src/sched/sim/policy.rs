@@ -100,6 +100,8 @@ pub struct Driver {
 
 #[path = "value_moves.rs"]
 mod value_moves;
+#[path = "asked.rs"]
+mod asked;
 #[path = "v5_targets.rs"]
 mod v5_targets;
 
@@ -189,6 +191,7 @@ impl Driver {
         }
         let mut acts = Vec::new();
         if self.kind == Kind::Actual {
+            self.asked(st, now, &rewrite);
             return acts;
         }
         let ix = |st: &State, sid: u64| st.ix(sid);

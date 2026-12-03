@@ -19,17 +19,19 @@ use crate::sched::level2::v5;
 const EVERY_S: i64 = 60;
 /// v5 values once a reading: between two it reads the same accounts and
 /// the same day means.
-const V5_EVERY_S: i64 = 300;
+pub(super) const V5_EVERY_S: i64 = 300;
 /// v5's scenarios are logged at most this often (`Driver::probe`), seconds.
 const PROBE_S: i64 = 1800;
 
 #[derive(Debug, Default)]
 pub struct Mover {
-    at: Option<i64>,
+    pub(super) at: Option<i64>,
     /// The move told and not yet made: pane, account.
     pub told: Option<(u64, u8)>,
     /// Log v5's scenarios every half hour (`Config::probe`), and when last.
     probe: bool,
+    /// The pane v5 is asked about (`asked`).
+    pub(super) ask: Option<u64>,
     probed: Option<i64>,
     /// The resets a day the script lets a policy count on, `[full, window]`
     /// (v5 counts the room they bring).

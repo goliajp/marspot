@@ -92,6 +92,9 @@ pub struct Config<'a> {
     /// Log v5's scenarios of the layout as it stands every half hour
     /// (`sim.v5.eval`), for the value and v5 policies.
     pub probe: bool,
+    /// Beside the record's moves, ask v5 about this pane at each reading
+    /// (`sim.v5.pane`), for the `actual` policy.
+    pub ask: Option<u64>,
     /// The accounts' five-hour windows; none in most worlds.
     pub five: Option<five::FiveWorld>,
 }
@@ -99,7 +102,7 @@ pub struct Config<'a> {
 impl<'a> Config<'a> {
     pub fn new(script: &'a Script, policy: Kind, world: &'a str, seed: u64) -> Config<'a> {
         let params = Params::STEADY;
-        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None, probe: false, five: None }
+        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None, probe: false, ask: None, five: None }
     }
 
     /// A run of world `w`: its name keys the streams, its view and its

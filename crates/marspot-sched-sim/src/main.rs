@@ -11,6 +11,9 @@
 //! `sched-sim worlds --fit <trace> …`: the world check, every world on
 //! many seeds, each policy against today's rule with an interval (`worlds`).
 //!
+//! `sched-sim pane <trace> --sid N --from <unix> --to <unix>`: what v5
+//! would have done with one recorded pane, and when (`pane`).
+//!
 //! `sched-sim strand-day`: a made-up trace shaped like a day that
 //! stranded Fable room, for `run --trace` (`strand_day`).
 //!
@@ -41,6 +44,7 @@ mod events;
 mod gate;
 mod genload;
 mod helper_use;
+mod pane;
 mod panes;
 mod projects;
 mod raw;
@@ -65,6 +69,7 @@ fn usage() -> ! {
     eprintln!("usage: sched-sim fit|gen|gen-check <trace> ...");
     eprintln!("usage: sched-sim calibrate <trace> [--to <unix>] [--events <alloc_events>] [--log <shell log>] [--beside <alloc_events> [--lines]]");
     eprintln!("usage: sched-sim demand <trace> [--world W] [--seeds N] [--holdout-days D]");
+    eprintln!("usage: sched-sim pane <trace> --sid N --from <unix> --to <unix> [--fit <trace>]");
     eprintln!("usage: sched-sim strand-day > <file>");
     eprintln!("usage: sched-sim rules <events> [--from <unix>] [--to <unix>]");
     eprintln!("usage: sched-sim run --policy today|planner|value|v5 (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense] [--moves] [--measured] [--calib] [--accounts]");
@@ -149,6 +154,13 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("sched-sim worlds: {e}");
+                std::process::exit(2);
+            }
+        },
+        Some("pane") => match pane::cmd(&args[1..]) {
+            Ok(s) => return print!("{s}"),
+            Err(e) => {
+                eprintln!("sched-sim pane: {e}");
                 std::process::exit(2);
             }
         },
