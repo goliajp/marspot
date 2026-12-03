@@ -49,7 +49,7 @@ give_away() {
   open -n -g -j -W "$APP" --args --ls-refresh 2>/dev/null; sleep 0.5
   rm -f "$SB/gui.pid"; ( echo 600 > "$SB/go" ) & w=$!
   wait_file "$SB/gui.pid" 10 || { kill "$w" 2>/dev/null; bad "could not make the state: the launcher did not start the program"; return 1; }
-  GUI="$(cat "$SB/gui.pid")"; STRANGERS+=("$GUI")
+  GUI="$(cat "$SB/gui.pid")"
   for (( i = 0; i < 100; i++ )); do [[ -n "$(ls_record "$GUI")" ]] && break; sleep 0.1; done
   sleep 0.7
   if ls_coalition_pids "$GUI" | grep -q -x "$S1"; then echo "    made: the program $GUI in pane $P1 has the sessions' coalition $(coalition "$S1")"
@@ -75,7 +75,7 @@ if give_away; then
 
   STATE="the program was run again"; echo; echo "── $STATE ──"
   before="$L1"
-  "$PROBE" gui 3 & again=$!; STRANGERS+=("$again")
+  "$PROBE" gui 3 & again=$!; echo "$again" >> "$SB/started.pids"
   for (( i = 0; i < 150; i++ )); do
     L1="$(dev_shell_pid)"
     [[ -n $L1 && $L1 != "$before" ]] && [[ " $(ls_coalition_pids "$L1" | tr '\n' ' ')" == *" $S1 "* ]] && break

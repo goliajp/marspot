@@ -28,7 +28,7 @@ check() { # what, command...
 not() { ! "$@"; }
 
 _dev_is_ours() { return 1; }
-SB="$T/sb" RUN_START="$(date +%s)"
+SB="$T/sb" RUN_START="$(date +%s)" BY_SECS=$((100000 + $$))
 mkdir -p "$SB"
 # shellcheck source=bin/_own-signal.sh
 source "$ROOT/bin/_own-signal.sh"
@@ -46,16 +46,23 @@ start() { # want (in its command line), command...
   for (( i = 0; i < 50; i++ )); do [[ "$(ps -ww -o command= -p "$pid")" == "$want"* ]] && return 0; sleep 0.1; done
   echo "FAIL: $want did not start"; exit 1
 }
-gone() { local i; for (( i = 0; i < 30; i++ )); do kill -0 "$1" 2>/dev/null || return 0; wait "$1" 2>/dev/null; sleep 0.1; done; return 1; }
+# the last one started has ended; its number may be another's from now on
+gone() {
+  wait "$1" 2>/dev/null
+  kill -0 "$1" 2>/dev/null && return 1
+  unset "MADE[${#MADE[@]}-1]"
+}
 alive() { kill -0 "$1" 2>/dev/null; }
 
 start "$SB/ownprobe" "$SB/ownprobe"; check "ours: a program of the scratch directory is signalled" sig -TERM "$pid"
 check "ours: and it ends" gone "$pid"
 start "/bin/sh $SB/launcher.sh" /bin/sh "$SB/launcher.sh"; check "ours: the launcher is signalled" sig -TERM "$pid"
 check "ours: and it ends" gone "$pid"
-start "sleep 100000" sleep 100000; check "ours: the bystander is signalled" sig -TERM "$pid"
+start "sleep $BY_SECS" sleep "$BY_SECS"; check "ours: the bystander is signalled" sig -TERM "$pid"
 check "ours: and it ends" gone "$pid"
 
+start "sleep 100000" sleep 100000; check "foreign: a sleep of another length is refused" not sig -TERM "$pid"
+sleep 0.2; check "foreign: and it runs on" alive "$pid"
 start "$T/other" "$T/other"; check "foreign: a program of another path is refused" not sig -TERM "$pid"
 sleep 0.2; check "foreign: and it runs on" alive "$pid"
 start "$SB/ownprobe" "$SB/ownprobe"; RUN_START=$((RUN_START + 100))
@@ -76,6 +83,7 @@ RUN_START=$((RUN_START - 100))
   : >"$SENT"; : >"$T/asked"
   PROGRAM="$SB/ownprobe"; sig -TERM 209 || exit 1
   [[ "$(cat "$SENT")" == "-TERM 209" ]] || exit 2
+  : >"$SENT"; PROGRAM="/private$SB/ownprobe"; sig -TERM 209 || exit 7
   : >"$SENT"; PROGRAM="/usr/libexec/standin"; sig -TERM 209 && exit 3
   [[ -s $SENT ]] && exit 4
   : >"$T/asked"; PROGRAM="$SB/ownprobe"

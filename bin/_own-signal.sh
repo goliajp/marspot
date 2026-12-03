@@ -3,7 +3,8 @@
 # sig -SIG PID for the suites that walk the app through its states:
 # signals a process this run started, and no other.  Sourced by
 # _ownership-lib.sh after _dev-sandbox.sh, with SB (the run's scratch
-# directory) and RUN_START (epoch seconds) set.
+# directory), RUN_START (epoch seconds) and BY_SECS (how long the
+# bystander sleeps, the run's own number) set.
 #
 # A pid read from a file or a record can have gone to someone else by the
 # time it is used, so what runs under it is read at that moment: it
@@ -11,7 +12,8 @@
 # session (_dev_is_ours), one below SB, the launcher script of SB, or the
 # bystander start_walk leaves in pane 2.  The number itself says nothing:
 # pids start over at 100 once they reach 99999, and a limit of 300 here
-# left a program with pid 209 in the Dock.  Test: bin/test-own-signal.sh.
+# left a program with pid 209 in the Dock.  (`ps -o comm=` is argv[0]: good
+# enough with SB's random name in it.)  Test: bin/test-own-signal.sh.
 
 # the program of PID is one this run starts
 _own_program() {
@@ -21,7 +23,7 @@ _own_program() {
   args="$(ps -ww -o command= -p "$1" 2>/dev/null)"
   [[ -n $sb && ${exe#/private} == "$sb"/?* ]] && return 0
   [[ -n $sb && $args == "/bin/sh $SB/launcher.sh" ]] && return 0
-  [[ $args == "sleep 100000" ]]
+  [[ -n ${BY_SECS:-} && $args == "sleep $BY_SECS" ]]
 }
 
 sig() { # -SIG pid

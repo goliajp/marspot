@@ -219,7 +219,7 @@ else
   for (( t = 0; t < 4; t++ )); do
     rm -f "$SB/gui.pid"; ( echo 600 > "$SB/go" ) & w=$!
     wait_file "$SB/gui.pid" 10 || { kill "$w" 2>/dev/null; bad "could not make the state: the launcher did not start the program"; break; }
-    gui="$(cat "$SB/gui.pid")"; STRANGERS+=("$gui")
+    gui="$(cat "$SB/gui.pid")"
     for (( i = 0; i < 100; i++ )); do [[ -n "$(ls_record "$gui")" ]] && break; sleep 0.1; done
     sleep 0.7
     ls_coalition_pids "$gui" | grep -q -x "$S1" && given=1

@@ -65,7 +65,7 @@ stop_ghostty() {
   [[ -f $GHOSTTY_PIDS ]] || return 0
   local pid comm began began_s
   while read -r pid; do
-    [[ $pid =~ ^[0-9]+$ ]] && (( pid > 300 )) || continue
+    [[ $pid =~ ^[0-9]+$ ]] && (( pid > 1 )) || continue
     comm="$(ps -o comm= -p "$pid" 2>/dev/null || true)"
     [[ $comm == */Ghostty.app/Contents/MacOS/ghostty ]] || continue
     # lstart and its parse follow the locale
