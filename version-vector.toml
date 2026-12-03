@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1354"  # a pane on the second number of a shared login is ordered and told by the number it is on
+shell   = "0.7.1355"  # the kimi login file says why its subject hash has no key
 core    = "0.12.934"  # marspot-term says which directories are an account's
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

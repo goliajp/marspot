@@ -49,6 +49,8 @@ impl Subjects {
             self.by_name = self.written.lines().filter_map(|l| l.split_once('\t')).filter_map(|(n, h)| Some((n.to_string(), u64::from_str_radix(h, 16).ok()?))).collect();
         }
         let Some(subject) = super::super::login_read::kimi_subject(file) else { return false };
+        // unkeyed: whoever can read this file in the state dir can read kimi's
+        // own credentials too, which hold the subject in plain form
         let hash = fnv1a(subject.as_bytes());
         let other = self.by_name.insert(name.to_string(), hash).is_some_and(|was| was != hash);
         if other {
