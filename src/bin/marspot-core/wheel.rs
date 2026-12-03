@@ -4,7 +4,7 @@ use super::*;
 
 impl CoreApp {
     pub(super) fn scroll(&mut self, wi: usize, dy_phys: f64, precise: bool) {
-        if self.panel_takes_wheel(wi, dy_phys) {
+        if self.panel_takes_wheel(wi, dy_phys, precise) {
             return;
         }
         // A plugin-held PaneSession that took the keyboard owns the
@@ -137,9 +137,10 @@ impl CoreApp {
     }
 
     /// Whether the open panel took the wheel.
-    fn panel_takes_wheel(&mut self, wi: usize, dy_phys: f64) -> bool {
+    fn panel_takes_wheel(&mut self, wi: usize, dy: f64, precise: bool) -> bool {
         // While a panel is open the wheel is its own, whether or not
         // it has anywhere to go: nothing scrolls under a panel.
+        let dy_phys = marspot::ui::components::scroll_view::wheel_px(dy, precise, self.renderer.cell_dims().1);
         match win!(self, wi).panels.open() {
             Some(SurfaceKind::Processes) => {
                 if let Some(panel) = win!(self, wi).process_panel.as_mut() {

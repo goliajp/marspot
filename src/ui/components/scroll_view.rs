@@ -6,6 +6,13 @@
 
 use marspot_term::layout::Rect;
 
+/// Pixels a panel's content moves for a wheel delta `dy`: a trackpad's
+/// is pixels already; a mouse wheel's is lines, and a line moves it
+/// the three rows of `cell_h` a pane moves for one.
+pub fn wheel_px(dy: f64, precise: bool, cell_h: f64) -> f64 {
+    if precise { dy } else { dy * 3.0 * cell_h }
+}
+
 #[derive(Debug, Clone)]
 pub struct ScrollView {
     pub viewport: Rect,
