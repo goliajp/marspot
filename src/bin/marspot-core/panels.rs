@@ -160,7 +160,7 @@ impl CoreApp {
     /// cc — build the `Cc` usage modal render data.  Re-reads the
     /// feed at most every 5 s while the modal is open.
     pub(super) fn build_cc_usage_render(&mut self, wi: usize) -> Option<marspot::ui::components::cc_usage_modal::CcUsageRender> {
-        use marspot::ui::components::cc_usage_modal::{CcUsageAccountRender, CcUsageRender, Clock};
+        use marspot::ui::components::cc_usage_modal::{CcUsageRender, Clock};
         let modal = win!(self, wi).cc_usage_modal.as_mut()?;
         if modal.loaded_at.elapsed() > std::time::Duration::from_secs(5) {
             modal.data = marspot::cc_usage::read();
@@ -175,75 +175,11 @@ impl CoreApp {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        let md_hm = |unix: i64| {
-            let (month, day, hour, minute) = marspot::cc_usage::local_mdhm(unix);
-            strings::MonthDayTime { month, day, hour, minute }
-        };
-        let fmt_hm = |unix: i64| -> String {
-            let (_, _, h, mi) = marspot::cc_usage::local_mdhm(unix);
-            format!("{h:02}:{mi:02}")
-        };
-        // Windows carry their own reset, so the bar-end labels are
-        // formatted per window rather than per account.
-        let window = |w: &marspot::cc_usage::CcWindow| marspot::ui::components::cc_usage_modal::CcUsageWindowRender {
-            label: w.label.clone(),
-            util: w.util.map(|u| u as f32),
-            reset_unix: w.reset,
-            span_secs: w.span_secs,
-            reset_hm: w.reset.map(fmt_hm).unwrap_or_default(),
-        };
-        // The card's footer names one reset, and the useful one is the
-        // window that turns over first — that is when the account can
-        // be used again.
-        let soonest_reset = |ws: &[marspot::cc_usage::CcWindow]| -> String {
-            match ws.iter().filter_map(|w| w.reset).min() {
-                Some(at) => strings::text(Arg::ResetAt(md_hm(at))),
-                None => String::new(),
-            }
-        };
-        let severity = |status: &str| match marspot::cc_usage::CcStatusKind::classify(status) {
-            marspot::cc_usage::CcStatusKind::Ok => 0,
-            marspot::cc_usage::CcStatusKind::Warn => 1,
-            _ => 2,
-        };
-
+        let md_hm = marspot::ui::components::cc_usage_rows::month_day_time;
         let modal = win!(self, wi).cc_usage_modal.as_ref()?;
-        let mut accounts: Vec<CcUsageAccountRender> = Vec::new();
-        if let Some(d) = modal.data.as_ref() {
-            accounts.extend(d.accounts.iter().map(|a| {
-                let ws = a.windows();
-                CcUsageAccountRender {
-                    name: a.name.clone(),
-                    email: a.email.clone(),
-                    status_label: marspot::cc_usage::CcStatusKind::classify(&a.status)
-                        .label(&a.status),
-                    status_severity: severity(&a.status),
-                    reset_label: soonest_reset(&ws),
-                    note: String::new(),
-                    note_severity: 0,
-                    windows: ws.iter().map(window).collect(),
-                    resets: reset_panel::lines_for(modal, account_of(&modal.resets, &["claude"], &a.name), &ws, now_unix),
-                }
-            }));
-        }
-        if let Some(d) = modal.codex.as_ref() {
-            accounts.extend(d.accounts.iter().map(|a| CcUsageAccountRender {
-                name: a.name.clone(),
-                email: a.email.clone(),
-                status_label: marspot::cc_usage::CcStatusKind::classify(&a.status).label(&a.status),
-                status_severity: severity(&a.status),
-                reset_label: soonest_reset(&a.windows),
-                note: String::new(),
-                note_severity: 0,
-                windows: a.windows.iter().map(window).collect(),
-                resets: reset_panel::lines_for(modal, account_of(&modal.resets, &["codex", "kimi"], &a.name), &a.windows, now_unix),
-            }));
-        }
-        let claude = modal.data.iter().flat_map(|d| d.accounts.iter().map(|a| a.login));
-        let logins = claude.chain(modal.codex.iter().flat_map(|d| d.accounts.iter().map(|a| a.login)));
-        for (card, login) in accounts.iter_mut().zip(logins) {
-            marspot::cc_usage::login::mark_card(card, &login, now_unix);
-        }
+        let accounts = marspot::ui::components::cc_usage_rows::account_cards(modal.data.as_ref(), modal.codex.as_ref(), now_unix, |agents, name, ws| {
+            reset_panel::lines_for(modal, account_of(&modal.resets, agents, name), ws, now_unix)
+        });
         if accounts.is_empty() {
             return Some(CcUsageRender {
                 rect,

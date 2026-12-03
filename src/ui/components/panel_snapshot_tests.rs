@@ -370,7 +370,7 @@ pub(super) fn open_process(
 
 /// 2026-11-10 09:00 UTC, so the timeline lands in the same place
 /// every run.
-const ACCOUNTS_NOW: i64 = 1_794_301_200;
+pub(crate) const ACCOUNTS_NOW: i64 = 1_794_301_200;
 /// The time zone the accounts panel's dates are read in: nine hours
 /// east, where 09:00 UTC is the 18:00 of the "updated" line.  Handed
 /// to the panel rather than taken from the machine, so the day rules

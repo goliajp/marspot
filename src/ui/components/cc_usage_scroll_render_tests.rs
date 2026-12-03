@@ -9,31 +9,78 @@ use std::time::Instant;
 
 use super::super::chrome_snapshot_tests::{pane, scene_rgba};
 use super::super::density_kit;
-use super::super::panel_snapshot_tests::accounts_data;
+use super::super::panel_snapshot_tests::{accounts_data, ACCOUNTS_NOW};
+use crate::cc_usage::login::LoginFacts;
+use crate::cc_usage::{CcAccount, CcModelLimit, CcUsage, CcWindow, CodexUsage, CxAccount};
 use crate::render_metal::{MetalRenderer, WindowRender};
 use crate::session::SessionState;
 use crate::ui::components::cc_usage_layout::{cards_and_timeline, content_height, Cell, Shape};
+use crate::ui::components::cc_usage_rows;
 use crate::ui::components::cc_usage_modal::{self, CcUsageAccountRender, CcUsageRender};
 use crate::ui::components::cc_usage_surface::CcUsageSurface;
 use crate::ui::components::panel_chrome::PanelChrome;
 use marspot_term::layout::Rect;
 
-/// `n` accounts, the last one named `last`.
+/// How many of `n` accounts are Codex ones: they come last, as in the
+/// panel.
+fn codex_count(n: usize) -> usize {
+    if n == 2 { 1 } else { 2 }
+}
+
+/// A window of the week that resets `hours` from now.
+fn week(label: &str, util: f64, hours: i64) -> CcWindow {
+    CcWindow { label: label.into(), util: Some(util), reset: Some(ACCOUNTS_NOW + hours * 3_600), span_secs: 7 * 86_400 }
+}
+
+/// The feeds of `n` accounts, Claude ones then Codex ones, the last
+/// Codex one named `last`.
+fn feeds(n: usize, last: &str) -> (CcUsage, CodexUsage) {
+    let codex = codex_count(n);
+    let claude = (0..n - codex).map(|i| {
+        let hours = 20 + (i as i64 * 23) % 140;
+        let util = (i % 5) as f64 * 0.25;
+        CcAccount {
+            name: format!("Claude {}", i + 1),
+            email: format!("claude{}@example.com", i + 1),
+            status: "allowed".into(),
+            util_5h: None,
+            util_7d: Some(util),
+            reset_5h: None,
+            reset_7d: Some(ACCOUNTS_NOW + hours * 3_600),
+            model_limits: vec![CcModelLimit { label: "Fable".into(), util: Some(util * 0.8), reset: Some(ACCOUNTS_NOW + hours * 3_600) }],
+            collected_at: ACCOUNTS_NOW - 60,
+            limits_as_of: None,
+            as_of_5h: None,
+            as_of_7d: None,
+            tier: String::new(),
+            login: LoginFacts::default(),
+        }
+    });
+    let codex = (0..codex).map(|i| CxAccount {
+        name: if i + 1 == codex { last.to_string() } else { format!("Codex {}", i + 1) },
+        email: format!("codex{}@example.com", i + 1),
+        status: "allowed".into(),
+        // two windows, so its row has a bar on either side of a cut
+        windows: vec![week("astra", 0.64, 35 + i as i64 * 40), week("spark", 0.3, 129 - i as i64 * 30)],
+        login: LoginFacts::default(),
+    });
+    (
+        CcUsage { generated_at: ACCOUNTS_NOW, accounts: claude.collect() },
+        CodexUsage { generated_at: ACCOUNTS_NOW, accounts: codex.collect() },
+    )
+}
+
+/// `n` accounts as the panel makes their cards from the feeds, the last
+/// (a Codex one) named `last`.
 fn accounts(n: usize, last: &str) -> Vec<CcUsageAccountRender> {
-    let base = accounts_data().0;
-    let mut all: Vec<CcUsageAccountRender> = (0..n)
-        .map(|i| CcUsageAccountRender { name: format!("Claude {}", i + 1), ..base[i % base.len()].clone() })
-        .collect();
-    all[n - 1].name = last.to_string();
-    // two windows, so its row has a bar on either side of a cut
-    all[n - 1].windows = base[0].windows.clone();
-    all
+    let (claude, codex) = feeds(n, last);
+    cc_usage_rows::account_cards(Some(&claude), Some(&codex), ACCOUNTS_NOW, |_, _, _| Vec::new())
 }
 
 /// One frame of the panel with `n` accounts over two panes, and the
 /// panel's frame.
 fn draw(renderer: &mut MetalRenderer, surface: &Rc<RefCell<CcUsageSurface>>, n: usize, last: &str) -> (Vec<u8>, usize, Rect) {
-    draw_with(renderer, surface, n, |a| a[n - 1].name = last.to_string())
+    draw_with(renderer, surface, n, |a| *a = accounts(n, last))
 }
 
 /// [`draw`] of the accounts as `edit` leaves them.
@@ -47,7 +94,7 @@ fn draw_with(renderer: &mut MetalRenderer, surface: &Rc<RefCell<CcUsageSurface>>
         let l = shape.layout;
         let at = cc_usage_modal::panel_rect(n, 2, l.window_w, l.window_h, cw, ch, l.top_inset);
         rect = Some(at);
-        let mut accounts = accounts(n, "Kimi A");
+        let mut accounts = accounts(n, "Codex A");
         edit(&mut accounts);
         r.set_cc_usage(Some(CcUsageRender { rect: at, updated_label, accounts, clock, pointer: None, surface: Rc::clone(surface) }));
     })
@@ -82,29 +129,35 @@ struct Seen {
 
 fn look(renderer: &mut MetalRenderer, n: usize) -> Seen {
     let surface = Rc::new(RefCell::new(CcUsageSurface::default()));
-    let (a, w, rect) = draw(renderer, &surface, n, "Kimi A");
-    let (b, _, _) = draw(renderer, &surface, n, "Kimi B");
+    let (a, w, rect) = draw(renderer, &surface, n, "Codex A");
+    let (b, _, _) = draw(renderer, &surface, n, "Codex B");
     let renamed_at_top = changed(&a, &b, w);
     let (cw, ch) = renderer.cell_dims();
     let cell = Cell { w: cw, h: ch, ascent: 0.0 };
     let view = PanelChrome::new(rect, 0.0).content;
-    let shape = Shape::of(&accounts(n, "Kimi A"));
+    let cards = accounts(n, "Codex A");
+    let (claude, codex) = feeds(n, "Codex A");
+    let (claude, codex) = (claude.accounts.len(), codex.accounts.len());
+    assert_eq!((claude, codex), (n - codex_count(n), codex_count(n)));
+    assert_eq!(cards.len(), claude + codex, "a card for every Claude and every Codex account");
+    assert!(cards[claude..].iter().all(|c| c.name.starts_with("Codex")), "the Codex cards come last");
+    let shape = Shape::of(&cards);
     let content_h = content_height(view.w, ch, n, (shape.window_rows, shape.reset_rows));
     let row = |y: f64| {
         let t = cards_and_timeline(Rect { y_top: view.y_top - y, h: content_h, ..view }, cell, &shape).1.expect("a timeline");
-        assert_eq!(t.rows, n, "every account has a row");
+        assert_eq!(t.rows, claude + codex, "the chart has a row for every Claude and every Codex account");
         Rect { x: t.left, y_top: t.row_top(n - 1), w: t.plot_x - t.left, h: t.row_h }
     };
     // to the end, with the bar held on screen
     surface.borrow_mut().wheel(1e9, Instant::now());
     surface.borrow_mut().scroll.pin_bar();
-    let (a, _, _) = draw(renderer, &surface, n, "Kimi A");
-    let (b, _, _) = draw(renderer, &surface, n, "Kimi B");
+    let (a, _, _) = draw(renderer, &surface, n, "Codex A");
+    let (b, _, _) = draw(renderer, &surface, n, "Codex B");
     let renamed_at_end = changed(&a, &b, w);
     let s = surface.borrow().scroll;
     let extent = surface.borrow().kept.surface.layout().scroll_extent(super::super::cc_usage_view::SCROLL as usize);
     surface.borrow_mut().scroll.drop_bar();
-    let (bare, _, _) = draw(renderer, &surface, n, "Kimi A");
+    let (bare, _, _) = draw(renderer, &surface, n, "Codex A");
     Seen {
         rect,
         view,
@@ -123,8 +176,9 @@ fn inside(((x0, x1), (y0, y1)): ((usize, usize), (usize, usize)), r: Rect) -> bo
     x0 as f64 >= r.x - 1.0 && (x1 as f64) < r.x + r.w + 1.0 && y0 as f64 >= r.y_top - 1.0 && (y1 as f64) < r.y_top + r.h + 1.0
 }
 
-/// 2, 12 and 20 accounts at 1x and 2x: scrolled to the end, the last
-/// account's row is whole inside the panel and is drawn there.
+/// 2, 12 and 20 accounts, Claude ones then Codex ones, at 1x and 2x:
+/// scrolled to the end, the last (Codex) account's row is whole inside
+/// the panel and is drawn there.
 #[test]
 fn chrome_the_accounts_panel_scrolls_to_its_last_account() {
     let Ok(mut renderer) = MetalRenderer::new_headless() else {
@@ -172,10 +226,10 @@ fn chrome_the_accounts_panel_scrolls_to_its_last_account() {
 /// between the row's two bars.  Also the row and the view.
 fn half_row(renderer: &mut MetalRenderer, n: usize) -> (Ink, Ink, Rect, Rect) {
     let surface = Rc::new(RefCell::new(CcUsageSurface::default()));
-    let (_, w, rect) = draw(renderer, &surface, n, "Kimi A");
+    let (_, w, rect) = draw(renderer, &surface, n, "Codex A");
     let (cw, ch) = renderer.cell_dims();
     let view = PanelChrome::new(rect, 0.0).content;
-    let shape = Shape::of(&accounts(n, "Kimi A"));
+    let shape = Shape::of(&accounts(n, "Codex A"));
     let content_h = content_height(view.w, ch, n, (shape.window_rows, shape.reset_rows));
     let t = cards_and_timeline(Rect { h: content_h, ..view }, Cell { w: cw, h: ch, ascent: 0.0 }, &shape).1.expect("a timeline");
     let first = t.bar(n - 1, 0, 2, ch, 0.0, 1.0);
