@@ -116,6 +116,7 @@ fn an_unserved_pane_gets_the_message_through_its_record_and_the_asker_sees_where
         }
         assert!(why.starts_with("Handed to marspot as message ") && why.contains("not yet confirmed"), "{why}");
     };
+    assert!(b_rx.recv_timeout(Duration::from_millis(500)).is_err(), "once");
 
     let after = hook(&f, &a, "PostToolUse", "SendMessage", "c1", send_input("answerer", "are you there")).unwrap();
     let said = after.str_at("additionalContext").unwrap();
