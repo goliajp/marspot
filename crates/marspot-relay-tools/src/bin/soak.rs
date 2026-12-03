@@ -8,7 +8,8 @@
 //! taking the relay's other paths: refusals, waits that end without a
 //! join, the size cap's cut and a device that does not read.  With a
 //! rate of new sources, `sources` makes device calls from that many new
-//! loopback addresses a second, past the relay's source cap.  Prints a
+//! addresses a second, past the relay's source cap; they must be local
+//! to this machine, as `bin/soak-relay.sh` makes them.  Prints a
 //! progress line every 30 seconds and exits non-zero on the first wrong
 //! echo or answer.
 

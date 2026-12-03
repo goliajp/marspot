@@ -9,11 +9,21 @@
 # through the other paths (a route nobody holds, a burst past a route's
 # session cap at a studio that joins nobody, devices leaving while they
 # wait, a message over the size cap, a device that does not read), and
-# SOAK_SOURCES (40) device calls a second from new loopback addresses
-# (127.1.0.0 onward, twice the relay's source cap of them in turn), so
-# the relay's source table runs at its hard cap for the whole run.  The
-# relay prints its resident set and its live heap (glibc's in-use bytes)
-# every SOAK_EVERY seconds (10).
+# SOAK_SOURCES (40) device calls a second from new addresses (198.18.0.0
+# onward, twice the relay's source cap of them in turn), so the relay's
+# source table runs at its hard cap for the whole run.  The relay prints
+# its resident set and its live heap (glibc's in-use bytes) every
+# SOAK_EVERY seconds (10).
+#
+# What the new addresses exercise: each call comes on a QUIC connection
+# of its own, which the relay admits for its source (its handshake rate,
+# its open connections; the source is a holder while it is open), and
+# then counts as one of that source's calls.  They cannot be loopback
+# addresses: those are the front end to the relay, whose connections
+# belong to no source.  The run therefore happens in a network namespace
+# of its own where 198.18.0.0/18 is local; nothing of the machine's
+# network is changed, and the namespace goes with the run.  What they do
+# not exercise: TCP connections from many sources, and X-Forwarded-For.
 #
 # Each minute gives one value per reading: the live heap's lowest, what
 # the relay holds between bursts of in-flight messages, and the resident
@@ -33,13 +43,15 @@
 # 348, and 665 and 41 over 120 minutes.  180 minutes leaves the resident
 # set about a third of its allowed rise in hand.
 #
-# The echo load and the edge rounds run from 127.0.0.1, one source
-# address to the relay, so the relay is started with per-source shares
-# as large as its global caps; the calls from new addresses each stay
-# within the default shares.  The table is judged too: the most sources
-# it held at once must equal its cap (reached, never passed), and no
-# call may be refused for a full table, which would mean the sources
-# holding nothing were not dropped.  Set SOAK_SOURCES=0 to leave it out.
+# The echo load and the edge rounds run from 127.0.0.1, the front end to
+# the relay and one source for all their calls, so the relay is started
+# with per-source shares as large as its global caps; the calls from new
+# addresses each stay within the default shares.  The table is judged
+# too: the most sources it held at once must equal its cap (reached,
+# never passed), sources other than 127.0.0.1 must have been seen
+# holding a connection, and no call or connection may be refused for a
+# full table, which would mean the sources holding nothing were not
+# dropped.  Set SOAK_SOURCES=0 to leave it out.
 #
 # Warm-up: the first SECONDS_TOTAL - SOAK_WINDOW seconds (15 minutes)
 # are not judged, and the verdict says so.  In them the relay's tables
@@ -49,7 +61,8 @@
 # bounded and stops; a leak shows as a slope over the window after it.
 # Minutes 5-15 are printed for comparison only.
 #
-# Linux only (the heap reading is glibc's).  On a runner:
+# Linux only (the heap reading is glibc's, the namespace is unshare's).
+# On a runner:
 #   /usr/local/bin/bench-lock heavy --key marspot:relay:soak nice -n 19 bin/soak-relay.sh
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -63,8 +76,12 @@ SOURCES="${SOAK_SOURCES:-40}"
 OUT="${SOAK_OUT:-$(mktemp -d /tmp/marspot-relay-soak.XXXXXX)}"
 mkdir -p "$OUT"
 
-cd "$ROOT" && cargo build --release -p marspot-relay -p marspot-relay-tools --bins >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; echo "FAIL: build"; exit 2; }
-"$ROOT/bin/_relay-cert.sh" "$OUT" || { echo "FAIL: no certificate"; exit 2; }
+if [[ ${1:-} != --in-namespace ]]; then
+  cd "$ROOT" && cargo build --release -p marspot-relay -p marspot-relay-tools --bins >"$OUT/build.log" 2>&1 || { tail -20 "$OUT/build.log"; echo "FAIL: build"; exit 2; }
+  "$ROOT/bin/_relay-cert.sh" "$OUT" || { echo "FAIL: no certificate"; exit 2; }
+  SOAK_OUT="$OUT" exec unshare --map-root-user --net "$ROOT/bin/soak-relay.sh" --in-namespace
+fi
+ip link set lo up && ip route add local 198.18.0.0/18 dev lo || { echo "FAIL: no addresses for the new sources"; exit 2; }
 PORT="$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1])')"
 
 MALLOC_ARENA_MAX=2 "$ROOT/target/release/marspot-relay" --wt "127.0.0.1:$PORT" --ws "127.0.0.1:$PORT" \
@@ -88,10 +105,11 @@ for line in open(sys.argv[1]):
     if m:
         rows.append(tuple(int(x) for x in m.groups()))
 total, window, growth, floor, every, sources = int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4]) / 100, float(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7])
-table = {}
+table, holders = {}, 0
 for line in open(sys.argv[1]):
     if line.startswith("stats "):
         table = dict(kv.split("=", 1) for kv in line.split()[1:] if "=" in kv)
+        holders = max(holders, int(table["source_holders"]))
 last = [r for r in rows if r[0] >= total - window]
 first = [r for r in rows if 300 <= r[0] < 900]
 if len(last) < window // every // 2 or len(first) < 5:
@@ -135,10 +153,15 @@ for name, i, scale, pick, what in (("rss", 1, 1, statistics.median, "medians"), 
 end = rows[-1]
 print(f"relay: {end[3]} sessions joined, {end[4] / 2**20:.0f} MiB forwarded, {end[5]} offline, {end[6]} refused, {len(rows)} readings")
 print(f"warm-up: the first {(total - window) // 60} min are not judged (the tables grow to their working size there by design)")
-peak, cap, full = int(table.get("sources_peak", -1)), int(table.get("source_cap", -1)), int(table.get("source_refused", -1))
-print(f"source table: {table.get('sources')} now, at most {peak} of its cap {cap}; {full} calls refused for a full table or no address")
-if sources and (peak != cap or full != 0):
-    print("FAIL: the source table did not run at its cap" if peak != cap else "FAIL: calls were refused for a full source table")
+peak, cap, full, conns = (int(table[k]) for k in ("sources_peak", "source_cap", "source_refused", "connection_refused"))
+print(f"source table: {table['sources']} now, at most {peak} of its cap {cap}, up to {holders} holding something at a reading (127.0.0.1 is one); "
+      f"{full} calls refused for a full table or no address, {conns} connections refused at the gate")
+wrong = [what for what, bad in (
+    ("the source table did not run at its cap", peak != cap),
+    ("no source but 127.0.0.1 was seen holding a connection", holders < 2),
+    ("calls or connections were refused at the source table", full + conns != 0)) if bad]
+if sources and wrong:
+    print("FAIL: " + "; ".join(wrong))
     sys.exit(1)
 if not judged:
     print("NO VERDICT: the readings scatter more than the allowed rise; soak longer (SOAK_SECONDS, SOAK_WINDOW)")

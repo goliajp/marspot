@@ -1,11 +1,15 @@
 //! Many sources next to the echo load: device calls from ever new
-//! loopback addresses (127.1.0.0 and up, which Linux answers on without
-//! any setup), each for a route nobody holds, so the relay's source
-//! table fills to its hard cap and keeps dropping the sources that hold
-//! nothing.  Twice the cap's worth of addresses are cycled, so every
-//! pass brings sources the table has dropped.  Each call must hear that
-//! the studio is offline: a refusal for the table being full would mean
-//! the drop did not happen.
+//! addresses, each on a QUIC connection of its own and for a route
+//! nobody holds.  The addresses are 198.18.0.0 and up (set aside for
+//! benchmarks, and made local by `bin/soak-relay.sh`), not loopback
+//! ones: the relay takes a loopback peer for its front end and tracks
+//! no source for its connections.  So each call takes its source's
+//! handshake, holds one of its connections while it runs, then takes
+//! one of its calls, and the source table fills to its hard cap and
+//! keeps dropping the sources that hold nothing.  Twice the cap's worth
+//! of addresses are cycled, so every pass brings sources the table has
+//! dropped.  Each call must hear that the studio is offline: a refusal
+//! for the table being full would mean the drop did not happen.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -20,9 +24,9 @@ use super::fail;
 
 const ADDRESSES: u32 = 2 * MAX_SOURCES as u32;
 
-/// The `n`th source address, 127.1.0.0 onward.
+/// The `n`th source address, 198.18.0.0 onward.
 fn address(n: u32) -> String {
-    let a = 0x7f01_0000 + n % ADDRESSES;
+    let a = 0xc612_0000 + n % ADDRESSES;
     format!("{}:0", std::net::Ipv4Addr::from(a))
 }
 
