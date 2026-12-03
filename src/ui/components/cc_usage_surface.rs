@@ -92,6 +92,7 @@ impl CcUsageSurface {
         let full = Rect { y_top: view.y_top - self.scroll.y(), h: content_h, ..view };
         let timeline = (!cc.accounts.is_empty()).then(|| cards_and_timeline(full, cell, &shape).1).flatten();
         let span = paint::plot_span(cc);
+        let shown = (view.y_top, view.y_top + view.h);
         let labels = &mut self.labels;
         let mut inside = |p: &mut ViewPainter<'_>, tag: u32, data: [u32; 2]| {
             let part = match tag {
@@ -101,7 +102,7 @@ impl CcUsageSurface {
                 _ => return,
             };
             if let Some(t) = &timeline {
-                paint::paint_timeline_part(p, cc, (t, span), cell, part, labels);
+                paint::paint_timeline_part(p, cc, (t, span, shown), cell, part, labels);
             }
         };
         let scratch = &mut self.scratch;

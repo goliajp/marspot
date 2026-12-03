@@ -80,11 +80,12 @@ pub(crate) fn plot_span(cc: &CcUsageRender) -> (f64, f64) {
 
 /// One part of the timeline, which shows each account's windows as
 /// bars from when the window opened to when it renews, on one time
-/// axis running `span`.  `scratch` is what each label is composed in.
+/// axis running `span`, in a panel whose content shows `view` (top
+/// and bottom).  `scratch` is what each label is composed in.
 pub(crate) fn paint_timeline_part(
     p: &mut ViewPainter,
     cc: &CcUsageRender,
-    (t, span): (&Timeline, (f64, f64)),
+    (t, span, view): (&Timeline, (f64, f64), (f64, f64)),
     cell: Cell,
     part: Part,
     scratch: &mut String,
@@ -110,7 +111,7 @@ pub(crate) fn paint_timeline_part(
         Part::Row(row) => {
             let Some(a) = cc.accounts.get(row) else { return };
             let (top, bottom) = (t.row_top(row), t.row_top(row) + t.row_h);
-            paint_day_rules(p, t, (cell, &cc.clock), span, (top, bottom));
+            paint_day_rules(p, t, (cell, &cc.clock), span, (row, view));
             scratch.clear();
             scratch.push_str(&a.name);
             cut_to_columns(scratch, t.name_cols);
@@ -135,10 +136,11 @@ pub(crate) fn paint_timeline_part(
     }
 }
 
-/// A dashed rule up through the rows at every midnight, where it
-/// crosses the band `top .. bottom`.  The dashes keep the one rhythm
-/// that starts at the first row, so rows drawn one at a time join up
-/// into whole rules.
+/// A dashed rule up through the rows at every midnight: the dashes
+/// that start in `row`, in the one rhythm that starts at the first
+/// row, so rows drawn one at a time make whole rules.  A dash that
+/// comes down from a row out of view is drawn from this row's top, and
+/// none runs past the bottom of the `view`.
 ///
 /// The rules carry each date up into the plot, so a bar's end is read
 /// against a date in place.  Dashed and faint because they are
@@ -148,25 +150,30 @@ fn paint_day_rules(
     t: &Timeline,
     (cell, clock): (Cell, &Clock),
     (t0, t1): (f64, f64),
-    (top, bottom): (f64, f64),
+    (row, (view_top, view_bottom)): (usize, (f64, f64)),
 ) {
     let dash = cell.h * metric::GRID_DASH_CELLS;
     let pitch = dash + cell.h * metric::GRID_GAP_CELLS;
-    let end = t.rows_bottom();
-    let first = ((top - t.rows_top) / pitch).floor().max(0.0);
+    // the first dash starting at or below `y`, counted the same way for
+    // every row so that each dash has exactly one
+    let first_at = |y: f64| ((y - t.rows_top) / pitch - 1e-9).ceil().max(0.0) as usize;
+    let top = t.row_top(row);
+    let above_shown = row == 0 || t.row_top(row - 1) >= view_top;
+    let from = first_at(if above_shown { top } else { top - dash });
+    let to = first_at(t.row_top(row + 1));
+    let end = t.rows_bottom().min(view_bottom);
     let mut day = t0 as i64;
     while day as f64 <= t1 {
         let x = t.x_of((day as f64 - t0) / (t1 - t0));
-        let mut y = t.rows_top + first * pitch;
-        while y < bottom {
-            let (a, b) = (y.max(top), (y + dash).min(end).min(bottom));
+        for k in from..to {
+            let y = t.rows_top + k as f64 * pitch;
+            let (a, b) = (y.max(top), (y + dash).min(end));
             if b > a {
                 p.fill_rounded_rect(
                     Rect { x, y_top: a, w: metric::DAY_RULE_PX, h: b - a },
                     palette::grid(), 0.0, (palette::none(), 0.0),
                 );
             }
-            y += pitch;
         }
         day = clock.next_day_start(day);
     }

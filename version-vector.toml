@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1356"  # the five-hour windows are read only on a pass the shadow works out, and handed over without a copy
-core    = "0.12.935"  # the accounts panel scrolls, and its timeline has a row for every account
+core    = "0.12.936"  # a day rule's dash is drawn whole by the row it starts in
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

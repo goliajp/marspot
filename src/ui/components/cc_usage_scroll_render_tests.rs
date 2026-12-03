@@ -34,7 +34,7 @@ fn draw(renderer: &mut MetalRenderer, surface: &Rc<RefCell<CcUsageSurface>>, n: 
     let panes = [pane("api", "", SessionState::Idle), pane("web", "", SessionState::Idle)];
     let mut rect = None;
     let mut wr = WindowRender::new();
-    let (rgba, (w, _), _) = scene_rgba(renderer, &mut wr, None, (1700, 1300), (2, 1), &panes, 1, |r, _, shape| {
+    let (rgba, (w, _), _) = scene_rgba(renderer, &mut wr, None, (1700, 1000), (2, 1), &panes, 1, |r, _, shape| {
         let (_, updated_label, clock) = accounts_data();
         let (cw, ch) = r.cell_dims();
         let l = shape.layout;
