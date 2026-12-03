@@ -174,3 +174,29 @@ fn sched_calib_an_account_no_pane_was_on_is_left_out() {
     assert_eq!(c.factor(), 1.0);
     assert!(c.ratio.is_some_and(|r| (r - 1.0).abs() < 0.05), "{:?}", c.ratio);
 }
+
+/// An account added while the planner runs has no readings of its own:
+/// its panes' speeds are scaled by what the others taught, and a window
+/// with it counts it as soon as it was read through.
+#[test]
+fn sched_calib_a_new_account_takes_the_factor_the_others_taught() {
+    let mut c = Calib::default();
+    let mut lost = 0.0;
+    window_on(&mut c, 0, &mut lost, 0.03, 0.01);
+    let taught = c.factor();
+    assert!((taught - 1.0 / 3.0).abs() < 1e-6, "{taught}");
+    // P10 appears: the window opens again on three accounts, the factor stays
+    let from = 6 * 3600;
+    for k in 0..=72 {
+        let at = from + k * 300;
+        let h = at as f64 / 3600.0;
+        let run = 0.01 * k as f64 / 12.0;
+        let a = [q(1, 0.8 - lost - run, 100.0 - h), q(2, 0.6 - lost - run, 50.0 - h), q(10, 1.0 - run, 160.0 - h)];
+        c.observe(at, &a, &[0.03; 3], false);
+        assert!((c.factor() - taught).abs() < 1e-9, "at {k}: {}", c.factor());
+    }
+    assert_eq!(c.closed.accounts.iter().map(|a| a.0).collect::<Vec<_>>(), [1, 2, 10], "a window later P10 counts");
+    // P2 removed: the factor stays as it was
+    c.observe(from + 73 * 300, &[q(1, 0.5, 80.0), q(10, 0.9, 140.0)], &[0.03; 2], false);
+    assert!((c.factor() - taught).abs() < 1e-9);
+}
