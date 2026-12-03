@@ -143,8 +143,8 @@ fn allocation_accounts_follow_the_profiles_from_nine_to_twelve() {
     log_in(12, "p12@example");
     let twelve = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12];
     assert_eq!(plan(), (twelve.to_vec(), room(&twelve)));
-    // P12 logged in again to P3's account: that account counts once
+    // P12 logged in again to P3's account: it stays in the table, the
+    // account's room counts once
     log_in(12, "p3@example");
-    let one = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11];
-    assert_eq!(plan(), (one.to_vec(), room(&one)));
+    assert_eq!(plan(), (twelve.to_vec(), room(&[1, 2, 3, 4, 6, 7, 8, 9, 10, 11])));
 }
