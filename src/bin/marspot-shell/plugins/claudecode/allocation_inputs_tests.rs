@@ -77,10 +77,21 @@ fn allocation_a_logout_a_pane_met_leaves_the_five_hours_unplanned() {
     fs::write(dir.join(super::super::seen::FILE), seen.changed().unwrap()).unwrap();
     let logged_out = file.read().clone();
     assert_eq!(logged_out.get(&1), Some(&1000));
-    let account = |profile, measured_at| AccountIn { profile, week_used: 0.5, fable_used: None, fable_known: true, week_renews: 9000, fable_renews: 9000, open: true, measured_at, supply: Vec::new(), five: Some((0.5, Some(5000))) };
+    let account = |profile, measured_at| AccountIn { profile, week_used: 0.5, fable_used: None, fable_known: true, week_renews: Some(9000), fable_renews: Some(9000), open: true, measured_at, supply: Vec::new(), five: Some((0.5, Some(5000))) };
     // read before the logout: closed; read after it: logged in again
     let mut a = [account(1, 900), account(2, 900), account(1, 1100)];
     seen_logged_out(&mut a, &logged_out);
     assert_eq!(a.map(|x| x.five.is_some()), [false, true, true]);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn allocation_an_account_whose_renewal_the_feed_omits_keeps_it_unknown() {
+    let now = 1_795_000_000;
+    let week = Window { span: Span::Week, scope: Scope::All, used: Some(0.3), renews_at: None, observed_at: now, inside: None };
+    let a = Account { agent: "claude", profile: 1, billing_group: None, windows: vec![week], grants: None, wallet: None, refusing: Some(false) };
+    let x = account_in(&a, now).unwrap();
+    assert_eq!((x.week_renews, x.fable_renews), (None, None));
+    let q = x.reading(now, 0.0);
+    assert_eq!((q.t, q.tf), (168.0, 168.0), "planned as a week away");
 }

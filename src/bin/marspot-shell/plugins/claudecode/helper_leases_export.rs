@@ -40,9 +40,9 @@ pub(super) fn readings_of(accounts: &[AccountIn], read_at: i64) -> Readings {
     let accounts = accounts
         .iter()
         .map(|a| {
-            let mut windows = vec![WindowReading { name: "week".into(), used: a.week_used.clamp(0.0, 10.0), resets_at: Some(a.week_renews) }];
+            let mut windows = vec![WindowReading { name: "week".into(), used: a.week_used.clamp(0.0, 10.0), resets_at: a.week_renews }];
             if let Some(u) = a.fable_used.filter(|_| a.fable_known) {
-                windows.push(WindowReading { name: FABLE_WINDOW.into(), used: u.clamp(0.0, 10.0), resets_at: Some(a.fable_renews) });
+                windows.push(WindowReading { name: FABLE_WINDOW.into(), used: u.clamp(0.0, 10.0), resets_at: a.fable_renews });
             }
             AccountUsage { profile: a.profile, label: format!("P{}", a.profile), open: a.open, read_at: a.measured_at, windows, refused_at: None, missed_at: None }
         })

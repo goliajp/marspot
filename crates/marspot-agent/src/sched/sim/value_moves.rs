@@ -7,7 +7,7 @@
 //! a minute ahead.  Valued at most once a minute, as the shell does.
 
 use super::super::obs;
-use super::super::script::{ResetKind, Script};
+use super::super::script::Script;
 use super::super::state::State;
 use super::{Act, Driver, Kind};
 use crate::sched::drive::clock;
@@ -27,16 +27,14 @@ pub struct Mover {
     /// Log v5's scenarios every half hour (`Config::probe`), and when last.
     probe: bool,
     probed: Option<i64>,
-    /// The world's resets a day, `[full, window]`: its rate, never its
-    /// moments (v5 counts the room they bring).
+    /// The resets a day the script lets a policy count on, `[full, window]`
+    /// (v5 counts the room they bring).
     pub(super) resets_per_day: [f64; 2],
 }
 
 impl Mover {
     pub fn new(s: &Script) -> Mover {
-        let days = (s.end as f64 / 86_400.0).max(1.0);
-        let n = |k: ResetKind| s.resets.iter().filter(|r| r.kind == k).count() as f64 / days;
-        Mover { resets_per_day: [n(ResetKind::Full), n(ResetKind::Window)], ..Mover::default() }
+        Mover { resets_per_day: s.resets_per_day, ..Mover::default() }
     }
 }
 

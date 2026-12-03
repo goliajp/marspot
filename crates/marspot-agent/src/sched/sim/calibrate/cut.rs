@@ -132,13 +132,14 @@ pub fn cut(text: &str, from: Option<i64>, to: Option<i64>) -> Result<Cut, String
     let rs: Vec<Reading> = rs.into_iter().filter(|r| r.row >= t0 && r.row <= t1).collect();
     let (_, breaks) = segments(&rs);
     let mut script = script;
-    // the account after a reset is the reading after it (`sets`), not a fresh grant
+    // the account after a reset is the reading after it (`sets`), not a
+    // fresh grant; what a policy counts on is `resets_per_day` either way
     script.resets.clear();
     renewed_at(&mut script, &breaks, origin);
     let moves = moves(&lines, t0, t1, origin);
     let external = external(&all, &agent, &moves, origin);
     let rebinds = rebinds(&all, &agent, (t0, t1), origin);
-    let sets = breaks.iter().filter(|b| b.2 != Break::Renewal).map(|b| (b.0 - origin, b.1, 1.0 - b.3.week, KAPPA * (1.0 - b.3.fable))).collect();
+    let sets = breaks.iter().filter(|b| b.2.reset()).map(|b| (b.0 - origin, b.1, 1.0 - b.3.week, KAPPA * (1.0 - b.3.fable))).collect();
     let mut probes: Vec<i64> = rs.iter().map(|r| (r.at - origin).max(0)).collect();
     probes.dedup();
     let mut feeds: Vec<(i64, i64)> = rs.iter().map(|r| ((r.row - origin).max(0), (r.at - origin).max(0))).collect();

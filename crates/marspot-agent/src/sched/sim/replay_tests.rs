@@ -76,6 +76,7 @@ fn sched_sim_a_replay_resets_an_account_where_its_readings_show_a_reset() {
     let s = trace::read(&format!("{TRACE}{more}")).expect("a script");
     let origin = s.origin;
     assert_eq!(s.resets, vec![Reset { acct: 2, kind: ResetKind::Window, at: 6000 - origin }, Reset { acct: 1, kind: ResetKind::Full, at: 7990 - origin }]);
+    assert_eq!(s.resets_per_day, [0.0; 2], "a policy is not told the resets to come");
     // without the rows the record ran with no reset at all
     assert!(trace::read(TRACE).expect("a script").resets.is_empty());
 }

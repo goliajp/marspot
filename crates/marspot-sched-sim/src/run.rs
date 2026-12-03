@@ -2,7 +2,7 @@
 //! printed as each counted week's J terms, their sum and the digest.
 //!
 //! `sched-sim run --policy today|planner|value|v5 (--world <name> [--fit <trace>] |
-//! --trace <file>…) [--seed <n>] [--weeks <n>] [--warmup <n>]
+//! --trace <file>… [--fit <trace>]) [--seed <n>] [--weeks <n>] [--warmup <n>]
 //! [--profile steady|balanced|full] [--past-day <points>] [--dense] [--moves] [--measured] [--calib]
 //! [--accounts]`
 //!
@@ -20,7 +20,9 @@
 //! this many points instead of never planning one (`Limits::past_day`).
 //!
 //! A generated world is drawn from the load fitted to `--fit` (a file or
-//! a directory of day files); the old world needs none.
+//! a directory of day files); the old world needs none.  A replayed
+//! trace's policy counts on resets at `--fit`'s rate, which should be
+//! fitted to what came before the trace; on none without one.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -119,7 +121,11 @@ pub fn run(a: &Args) -> Result<String, String> {
                 trace_text.push_str(&std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?);
                 trace_text.push('\n');
             }
-            (sim::trace::read(&trace_text)?, "trace", a.warmup.unwrap_or(0))
+            let mut s = sim::trace::read(&trace_text)?;
+            if let Some(f) = fitted(a)? {
+                s.resets_per_day = f.resets;
+            }
+            (s, "trace", a.warmup.unwrap_or(0))
         }
     };
     let mut cfg = match def {

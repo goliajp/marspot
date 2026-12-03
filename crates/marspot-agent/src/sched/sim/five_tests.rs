@@ -21,7 +21,7 @@ fn world(accounts: &[u8], panes: &[(u8, f64)], hours: i64) -> Script {
             PaneScript { sid: k as u64 + 1, quota: Quota::Window, on, fable_main: false, born: 0, end, ctx: 200_000, ctx_per_week: 0.0, turns }
         })
         .collect();
-    Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![fleet; hours as usize], origin: 0, desks: Default::default(), states: Default::default(), helpers: Default::default() }
+    Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), resets_per_day: [0.0; 2], samples: Vec::new(), hours: vec![fleet; hours as usize], origin: 0, desks: Default::default(), states: Default::default(), helpers: Default::default() }
 }
 
 fn go(s: &Script, policy: Kind, five: Option<FiveWorld>) -> Outcome {

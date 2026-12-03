@@ -117,6 +117,7 @@ pub fn script(w: &world::World, fit: Option<&r#gen::Fit>, seed: u64, weeks: u32)
             let lines: String = r#gen::generate(fit, w, seed, weeks).into_iter().map(|l| l.1).collect();
             let mut s = trace::read(&lines)?;
             s.resets = r#gen::resets::draw(fit.resets, w.name, seed, s.end);
+            s.resets_per_day = fit.resets;
             Ok(s)
         }
     }

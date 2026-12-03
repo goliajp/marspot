@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use super::cut::{self, Cut};
 use super::{cascade, differ, live};
 use crate::sched::drive::clock::counts_today;
+use crate::sched::sim::script::WEEK_S;
 use crate::sched::sim::shadow::{self, Shadow};
 use crate::sched::sim::trace::get;
 use crate::sched::sim::{Config, Kind, Outcome};
@@ -70,7 +71,8 @@ fn shadow_of(c: &Cut, all: &[(i64, &str, &str)], events: &str, logs: &[live::Log
     looks.dedup();
     let mut readings: BTreeMap<u8, Vec<shadow::Reading>> = BTreeMap::new();
     for r in &c.readings {
-        readings.entry(r.acct).or_default().push(((r.row - c.origin).max(0), r.week, r.fable, r.renews - c.origin, r.open));
+        // the shell plans an unknown renewal as a week away
+        readings.entry(r.acct).or_default().push(((r.row - c.origin).max(0), r.week, r.fable, r.renews.unwrap_or(r.at + WEEK_S) - c.origin, r.open));
     }
     readings.values_mut().for_each(|v| v.sort_by_key(|r| r.0));
     let kappas = live::kappas(events, &c.agent, c.origin);

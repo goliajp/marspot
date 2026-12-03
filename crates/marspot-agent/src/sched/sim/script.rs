@@ -97,6 +97,9 @@ pub struct Script {
     pub credited: Vec<CreditInit>,
     pub panes: Vec<PaneScript>,
     pub resets: Vec<Reset>,
+    /// The resets a fleet day a policy may count on, `[full, window]`:
+    /// a fitted load's rate, never read off this run's own resets.
+    pub resets_per_day: [f64; 2],
     /// Switch-cost samples the rewrite is fitted from.
     pub samples: Vec<Sample>,
     /// The fleet's recorded hours, `[restricted, plain]` weeks an hour:

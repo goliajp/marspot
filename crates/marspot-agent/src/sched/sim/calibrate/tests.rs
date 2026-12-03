@@ -60,11 +60,34 @@ fn sched_sim_calibration_fails_on_the_account_of_a_missing_pane() {
 
 #[test]
 fn sched_sim_readings_tell_renewals_from_resets() {
-    let r = |at: i64, week: f64, fable: f64, renews: i64| Reading { at, row: at, acct: 1, week, fable, renews, open: true };
+    let r = |at: i64, week: f64, fable: f64, renews: i64| Reading { at, row: at, acct: 1, week, fable, renews: Some(renews), fable_renews: Some(renews), open: true };
     assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.0, 0.0, 605_800)), Some(Break::Renewal));
     assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.9, 0.8, 1001)), None, "a renewal moment a second off");
     assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.0, 0.01, 1000)), Some(Break::ResetFull));
     assert_eq!(between(&r(0, 0.9, 0.8, 1000), &r(10, 0.45, 0.0, 1000)), Some(Break::ResetWindow));
+    // the week alone falling: in part with the Fable share at nothing is a
+    // window reset, to nothing a full one; a window reset leaves no Fable used
+    assert_eq!(between(&r(0, 0.8, 0.03, 1000), &r(10, 0.4, 0.0, 1000)), Some(Break::ResetWindow));
+    assert_eq!(between(&r(0, 0.8, 0.0, 1000), &r(10, 0.0, 0.0, 1000)), Some(Break::ResetFull));
+    assert_eq!(between(&r(0, 0.8, 0.5, 1000), &r(10, 0.3, 0.5, 1000)), Some(Break::ResetFull));
+    // readings a few points apart either way are noise
+    assert_eq!(between(&r(0, 0.5, 0.5, 1000), &r(10, 0.46, 0.46, 1000)), None);
+}
+
+#[test]
+fn sched_sim_readings_split_over_a_renewal_show_no_reset() {
+    let r = |at: i64, week: f64, fable: f64, renews: Option<i64>, fable_renews: Option<i64>| Reading { at, row: at, acct: 1, week, fable, renews, fable_renews, open: true };
+    let kinds = |rs: &[Reading]| readings::segments(rs).1.into_iter().map(|b| (b.0, b.2)).collect::<Vec<_>>();
+    // the week renewed in one reading, the Fable share in the next
+    let split = [r(0, 1.0, 0.2, Some(1000), Some(1000)), r(600, 0.0, 0.2, Some(605_800), Some(1000)), r(1200, 0.0, 0.0, Some(605_800), Some(605_800))];
+    assert_eq!(kinds(&split), vec![(600, Break::Renewal), (1200, Break::FableRenewal)]);
+    assert_eq!(readings::renewals(&readings::segments(&split).1, [1]), vec![(1, 1)]);
+    // an unknown renewal is no later one: the shares falling are a reset
+    let unknown = [r(0, 0.9, 0.8, Some(90_000), Some(90_000)), r(600, 0.0, 0.0, None, None), r(1200, 0.1, 0.0, Some(90_000), Some(90_000))];
+    assert_eq!(kinds(&unknown), vec![(600, Break::ResetFull)]);
+    // unless the known one has come
+    let come = [r(0, 0.9, 0.8, Some(1000), Some(1000)), r(1200, 0.0, 0.0, None, None), r(1800, 0.01, 0.0, Some(606_000), Some(606_000))];
+    assert_eq!(kinds(&come), vec![(1000, Break::Renewal)]);
 }
 
 #[test]

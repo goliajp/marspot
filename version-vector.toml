@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1338"  # a replayed trace resets an account where its readings show a reset
+shell   = "0.7.1339"  # an account whose renewal the feed omits is recorded as unknown, not a week away
 core    = "0.12.934"  # marspot-term says which directories are an account's
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

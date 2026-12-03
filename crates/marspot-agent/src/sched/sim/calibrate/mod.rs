@@ -166,7 +166,7 @@ pub fn calibrate_with(text: &str, to: Option<i64>, src: Sources<'_>) -> Result<C
     let est = external::estimate(&whole.readings, |id, a, b| local.get(&id).map_or([0.0; 2], |c| external::local_in(c, a, b)));
     let given = external::add(&mut whole.script, &est, whole.origin);
     let c1_ext = self::c1(&whole, &run(&whole, Kind::Actual, true), &refused);
-    let resets = whole.breaks.iter().filter(|b| b.2 != Break::Renewal).map(|b| (b.0, b.1, b.2)).collect();
+    let resets = whole.breaks.iter().filter(|b| b.2.reset()).map(|b| (b.0, b.1, b.2)).collect();
     let mut ids: Vec<u8> = whole.readings.iter().map(|r| r.acct).collect();
     marspot_sort::all(&mut ids);
     ids.dedup();

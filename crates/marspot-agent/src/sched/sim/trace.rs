@@ -17,7 +17,8 @@
 //! rows are not read.  A reset is where the account's readings show one
 //! (a share used falling with no renewal to explain it,
 //! `calibrate::readings`), on that account and of that kind, at the
-//! first reading after it.  Use on a credited account is recorded in tokens, with no price,
+//! first reading after it; a policy is told none of them, nor their
+//! rate (`Script::resets_per_day`).  Use on a credited account is recorded in tokens, with no price,
 //! so panes on credited accounts are left out.
 
 use std::collections::BTreeMap;
@@ -121,7 +122,7 @@ pub fn read(text: &str) -> Result<Script, String> {
         out.push(PaneScript { sid, quota: Quota::Window, on, fable_main, born: (born - start).min(turns.first().map_or(i64::MAX, |t| t.at)), end: pend.min(end), ctx: p.ctx.unwrap_or(200_000), ctx_per_week: 1e7, turns });
     }
     let resets = resets(&rows, agent, start, &windowed);
-    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets, samples, hours, origin: start, desks, states, helpers };
+    let s = Script { end, windowed, credited: Vec::new(), panes: out, resets, resets_per_day: [0.0; 2], samples, hours, origin: start, desks, states, helpers };
     s.check()?;
     Ok(s)
 }
@@ -138,7 +139,7 @@ fn resets(rows: &[(i64, &str, &str)], agent: &str, start: i64, windowed: &[Windo
             let kind = match kind {
                 Break::ResetFull => ResetKind::Full,
                 Break::ResetWindow => ResetKind::Window,
-                Break::Renewal => return None,
+                Break::Renewal | Break::FableRenewal => return None,
             };
             Some(Reset { acct, kind, at: at - start })
         })

@@ -34,7 +34,7 @@ fn refused(attended: bool) -> Outcome {
     let windowed = vec![WindowInit { id: 1, w: 0.01, v: KAPPA, renew: vec![30 * 86_400] }];
     let turns = vec![Turn { at: 1, until: end - 1, rate: [0.0, 0.01], attended, rest: false }];
     let panes = vec![PaneScript { sid: 1, quota: Quota::Window, on: 1, fable_main: false, born: 0, end, ctx: 100_000, ctx_per_week: 0.0, turns }];
-    let s = Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), samples: Vec::new(), hours: vec![[0.0; 2]; 4], origin: 0, desks: Default::default(), states: Default::default(), helpers: Default::default() };
+    let s = Script { end, windowed, credited: Vec::new(), panes, resets: Vec::new(), resets_per_day: [0.0; 2], samples: Vec::new(), hours: vec![[0.0; 2]; 4], origin: 0, desks: Default::default(), states: Default::default(), helpers: Default::default() };
     let mut c = Config::new(&s, Kind::Today, "unit", 1);
     c.warmup = 0;
     run(&c)

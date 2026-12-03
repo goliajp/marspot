@@ -36,8 +36,10 @@ pub(super) struct AccountIn {
     pub fable_used: Option<f64>,
     /// The Fable cap is read, or there is none: not listed with no reading.
     pub fable_known: bool,
-    pub week_renews: i64,
-    pub fable_renews: i64,
+    /// When the week and the Fable window renew; `None` where the feed
+    /// does not say.
+    pub week_renews: Option<i64>,
+    pub fable_renews: Option<i64>,
     pub open: bool,
     pub measured_at: i64,
     /// What its stored resets bring back before they end.
@@ -61,7 +63,8 @@ impl AccountIn {
         let w = if stale { self.week_used + rate_since * age as f64 / 3600.0 } else { self.week_used };
         let f = if self.fable_known { KAPPA_FABLE * (1.0 - self.fable_used.unwrap_or(0.0)).max(0.0) } else { 0.0 };
         let r = (1.0 - w).max(0.0);
-        let hours = |at: i64| (at - now) as f64 / 3600.0;
+        // an unknown renewal is planned as a whole week away
+        let hours = |at: Option<i64>| at.map_or(WEEK_S, |t| t - now) as f64 / 3600.0;
         Quant { id: self.profile, r, f, t: hours(self.week_renews), tf: hours(self.fable_renews), open: self.open, stale }
     }
 }
@@ -145,14 +148,13 @@ pub(super) fn account_in(a: &Account, now: i64) -> Option<AccountIn> {
     let week = a.window(Span::Week, &Scope::All)?;
     let fable = |w: &&Window| matches!(&w.scope, Scope::Model(l) if quota::same_model(fable_need::FABLE, l));
     let cap = a.windows.iter().find(fable);
-    let week_renews = week.renews_at.unwrap_or(now + WEEK_S);
     Some(AccountIn {
         profile: a.profile,
         week_used: week.used?,
         fable_used: cap.and_then(|w| w.used),
         fable_known: !a.windows.iter().filter(fable).any(|w| w.used.is_none()),
-        week_renews,
-        fable_renews: cap.and_then(|w| w.renews_at).unwrap_or(week_renews),
+        week_renews: week.renews_at,
+        fable_renews: cap.and_then(|w| w.renews_at).or(week.renews_at),
         open: a.refusing != Some(true),
         measured_at: week.observed_at,
         supply: a.supply(None, now),
