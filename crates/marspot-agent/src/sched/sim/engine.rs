@@ -102,12 +102,7 @@ impl Run<'_> {
             q.push(0, Ev::Tick);
         }
         self.seed_record();
-        if let Some(loss) = self.cfg.loss {
-            let ids: Vec<String> = self.st.windowed.iter().map(|a| format!("P{}", a.id)).collect();
-            let (at, lost) = loss.draw(self.cfg.world, self.cfg.seed, 0, &ids);
-            self.lost = lost.iter().filter_map(|x| x.strip_prefix('P')?.parse().ok()).collect();
-            self.st.q.push(at, Ev::Lose);
-        }
+        self.seed_roster();
     }
 
     fn event(&mut self, t: i64, ev: Ev) {
@@ -179,7 +174,7 @@ impl Run<'_> {
                     None => st.panes[k].resting |= rests,
                 }
             }
-            Ev::Renew(_) | Ev::RenewCredited(_) | Ev::Lot(_) | Ev::Reset(_) | Ev::Read | Ev::Feed(_) | Ev::Lose => self.accounts(t, ev),
+            Ev::Renew(_) | Ev::RenewCredited(_) | Ev::Lot(_) | Ev::Reset(_) | Ev::Read | Ev::Feed(_) | Ev::Lose | Ev::Roster(_) => self.accounts(t, ev),
             Ev::Notice(k, g) => {
                 if st.panes[k].notice.is_some_and(|n| n.2 == g) {
                     let to = self.drv.noticed(&self.st, k);

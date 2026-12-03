@@ -163,3 +163,21 @@ fn sched_sim_v5_moves_other_work_off_room_fable_needs() {
     assert!(o.log.iter().any(|l| l.1 == "sim.value"));
     assert_eq!(go(&s, Kind::V5).digest, o.digest);
 }
+
+/// Accounts come and go while the run goes on: P10, logged in at hour
+/// six, takes no pane before it; P1, logged out at hour twenty-four,
+/// takes none after and its panes leave it.
+#[test]
+fn sched_sim_accounts_come_and_go_during_the_run() {
+    let s = world(&[(1, 0.6, 0.0, 200), (2, 0.3, 0.0, 200), (10, 1.0, KAPPA, 200)], &[(1, false, [0.0, 0.01], false), (1, false, [0.0, 0.01], false), (2, false, [0.0, 0.01], false)], 48);
+    let roster = [(6 * H, 10, true), (24 * H, 1, false)];
+    for policy in [Kind::Today, Kind::Planner] {
+        let mut c = Config::new(&s, policy, "small", 1);
+        (c.warmup, c.roster) = (0, &roster);
+        let o = run(&c);
+        let moves: Vec<(i64, u8)> = o.log.iter().filter(|l| l.1 == "sim.switch").filter_map(|l| Some((l.0, l.2.split(' ').find_map(|w| w.strip_prefix("to="))?.parse().ok()?))).collect();
+        assert!(moves.iter().all(|&(t, to)| to != 10 || t >= 6 * H), "{policy:?}: P10 before it came: {moves:?}");
+        assert!(moves.iter().all(|&(t, to)| to != 1 || t < 24 * H), "{policy:?}: P1 after it went: {moves:?}");
+        assert!(moves.iter().any(|&(t, _)| t >= 24 * H), "{policy:?}: P1's panes leave it: {moves:?}");
+    }
+}

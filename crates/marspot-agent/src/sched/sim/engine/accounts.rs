@@ -50,7 +50,32 @@ impl Run<'_> {
                 }
             }
         }
+        Ev::Roster(i) => {
+            let (_, id, comes) = self.cfg.roster[i];
+            if let Some(j) = st.windowed_ix(id) {
+                if comes { st.windowed[j].join() } else { st.windowed[j].lose() }
+                st.out_at[j] = None;
+            }
+        }
             _ => {}
+        }
+    }
+
+    /// The world's losses and the run's roster: an account whose first
+    /// roster line brings it is not there until then.
+    pub(super) fn seed_roster(&mut self) {
+        if let Some(loss) = self.cfg.loss {
+            let ids: Vec<String> = self.st.windowed.iter().map(|a| format!("P{}", a.id)).collect();
+            let (at, lost) = loss.draw(self.cfg.world, self.cfg.seed, 0, &ids);
+            self.lost = lost.iter().filter_map(|x| x.strip_prefix('P')?.parse().ok()).collect();
+            self.st.q.push(at, Ev::Lose);
+        }
+        for (i, &(at, id, comes)) in self.cfg.roster.iter().enumerate() {
+            let first = self.cfg.roster.iter().filter(|r| r.1 == id).min_by_key(|r| r.0).is_some_and(|r| r.0 == at);
+            if let Some(j) = self.st.windowed_ix(id).filter(|_| comes && first) {
+                self.st.windowed[j].lose();
+            }
+            self.st.q.push(at, Ev::Roster(i));
         }
     }
 

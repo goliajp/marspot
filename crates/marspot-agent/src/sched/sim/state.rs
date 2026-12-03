@@ -34,6 +34,8 @@ pub enum Ev {
     Reset(usize),
     /// The world's lost accounts stop serving.
     Lose,
+    /// An account comes or goes (index into the run's roster).
+    Roster(usize),
     /// A recorded move is made (index into the run's moves).
     Moved(usize),
     /// An account is set as recorded after a reset (index into the
