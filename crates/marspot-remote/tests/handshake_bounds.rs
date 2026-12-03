@@ -91,8 +91,9 @@ fn remote(d: &std::path::Path) -> (Remote, String) {
     let proc = Remote(child);
     let at = Instant::now();
     while at.elapsed() < Duration::from_secs(10) {
-        if let Ok(s) = std::fs::read_to_string(d.join("listen")) {
-            return (proc, s.trim().to_string());
+        // the file is there before its line is
+        if let Some(at) = std::fs::read_to_string(d.join("listen")).ok().as_deref().and_then(|s| s.strip_suffix('\n')) {
+            return (proc, at.to_string());
         }
         std::thread::sleep(Duration::from_millis(20));
     }
