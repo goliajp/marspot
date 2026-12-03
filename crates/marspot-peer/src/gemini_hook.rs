@@ -16,9 +16,14 @@
 //!
 //! It also tells marspot's message process of the session's turns
 //! (`hook_report`): which messages a turn took up, and after the turn
-//! (`AfterAgent`) that it ended, with its text.
+//! (`AfterAgent`) that it ended, with its text.  Gemini runs
+//! `AfterAgent` after a turn an API error stopped as well, and says
+//! nothing of the error in it; by then the interface has written the
+//! error into the session's record, which is where it is looked for.
 
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 
 use crate::json::{self, Value, obj};
 use crate::peers;
@@ -32,6 +37,9 @@ pub const EVENTS: &[&str] = &["BeforeAgent", "AfterTool", "AfterAgent"];
 /// What Gemini gives as the answer of a turn that said nothing.
 const NO_TEXT: &str = "[no response text]";
 
+/// The most of a session's record read from its end.
+const TAIL: u64 = 4 << 20;
+
 /// The hook's answer to one event, as the JSON Gemini reads on stdout;
 /// None to print nothing.
 pub fn answer(input: &str) -> Option<String> {
@@ -41,21 +49,50 @@ pub fn answer(input: &str) -> Option<String> {
     let entries = peers::live_entries();
     let me = entries.iter().find(|e| e.ours && e.agent == Some(Agent::Gemini) && e.session_id.as_deref() == Some(session))?;
     // a message never starts a Gemini turn: it rides along a prompt or a tool result
-    let report = |end: bool, ids: Vec<String>, text: Option<&str>| {
-        let t = crate::hook_report::Turn { pid: me.pid, session, end, ids, opened: Vec::new(), transcript: None, text, mode: me.class };
+    let report = |end: bool, failed: bool, ids: Vec<String>, text: Option<&str>| {
+        let t = crate::hook_report::Turn { pid: me.pid, session, end, failed, ids, opened: Vec::new(), transcript: None, text, mode: me.class };
         crate::hook_report::turn(&t);
     };
     if event == "AfterAgent" {
-        report(true, Vec::new(), v.str_at("prompt_response").filter(|t| t.trim() != NO_TEXT));
+        // a record that cannot be read leaves a start by hand held, which
+        // the next good turn ends; the mail takes the turn's end either way
+        let transcript = v.str_at("transcript_path").filter(|p| crate::hook_report::is_transcript(p));
+        let failed = !transcript.is_some_and(|p| went_well(Path::new(p)));
+        report(true, failed, Vec::new(), v.str_at("prompt_response").filter(|t| t.trim() != NO_TEXT));
         return None;
     }
     let path = spool_of(&entries, session)?;
     let taken = spool::take_with_ids(&path);
     let ids: Vec<String> = taken.iter().filter_map(|(_, id)| id.clone()).collect();
     if !ids.is_empty() {
-        report(false, ids, None);
+        report(false, false, ids, None);
     }
     output(event, &taken.into_iter().map(|(t, _)| t).collect::<Vec<_>>())
+}
+
+/// Whether the session's record at `path` shows no error since its last
+/// `user` line: a prompt, or the tool results the turn went on with.
+/// False when that line cannot be read.
+fn went_well(path: &Path) -> bool {
+    let tail = || {
+        let mut f = File::open(path).ok()?;
+        let len = f.metadata().ok()?.len();
+        f.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
+        let mut buf = Vec::new();
+        f.take(TAIL).read_to_end(&mut buf).ok()?;
+        Some(buf)
+    };
+    let Some(buf) = tail() else { return false };
+    let text = String::from_utf8_lossy(&buf);
+    let last = text.lines().rev().find_map(|l| {
+        // cheap test first: a reply can be long
+        if !l.contains(r#""type":"error""#) && !l.contains(r#""type":"user""#) {
+            return None;
+        }
+        let v = json::parse(l).ok()?;
+        v.str_at("type").filter(|t| matches!(*t, "error" | "user")).map(|t| t == "user")
+    });
+    last == Some(true)
 }
 
 /// The mail file of the Gemini session `session`, from the record
@@ -94,6 +131,29 @@ mod tests {
         let v = json::parse(out).unwrap();
         let s = v.get("hookSpecificOutput").unwrap();
         (s.str_at("hookEventName").unwrap().to_string(), s.str_at("additionalContext").unwrap().to_string())
+    }
+
+    #[test]
+    fn a_turn_went_well_when_no_error_follows_its_last_user_line() {
+        let f = std::env::temp_dir().join(format!("gemini-turn-{}.jsonl", crate::rand::hex(6)));
+        let head = r#"{"sessionId":"s","kind":"main"}"#;
+        let user = r#"{"id":"u","type":"user","content":[{"text":"hi"}]}"#;
+        let reply = r#"{"id":"g","type":"gemini","content":"a","toolCalls":[{"args":{"type":"error"}}]}"#;
+        let error = r#"{"id":"e","type":"error","content":"[API Error: it failed]"}"#;
+        let info = r#"{"id":"i","type":"info","content":"a note"}"#;
+        let set = r#"{"$set":{"lastUpdated":"2026-01-10T09:00:00Z"}}"#;
+        for (lines, well) in [
+            (&[head, user, set, reply, set][..], true),
+            (&[head, user, set, error, set, info, set], false),
+            (&[head, user, reply, error, set, user, reply, set], true),
+            (&[head, user, reply, user, error], false),
+            (&[head, set], false),
+        ] {
+            std::fs::write(&f, lines.join("\n") + "\n").unwrap();
+            assert_eq!(went_well(&f), well, "{lines:?}");
+        }
+        std::fs::remove_file(&f).unwrap();
+        assert!(!went_well(&f), "no record to read");
     }
 
     #[test]

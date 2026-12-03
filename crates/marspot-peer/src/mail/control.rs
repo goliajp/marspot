@@ -13,8 +13,9 @@
 //! {"op":"report","input":"hand_ok",…}   an observation (see `input`)
 //! {"op":"stop"[,"keep":true]}     with `keep`, the relays outlive it
 //! {"op":"turn","pane":…,"session":…,"event":"seen"|"end"[,"ids":[…]][,"opened":[…]][,"transcript":…][,"text":…][,"name":…,"mode":…,"tell":…]
-//!   [,"sending":…,"sending_at":ms]}
+//!   [,"sending":…,"sending_at":ms][,"failed":true]}
 //!                                 a hook's word on its session's turn (`turns`);
+//!                                 `failed`: the turn that ended failed;
 //!                                 `sending`: the tool call about to send a message
 //! {"op":"outbox"}                 take what was left in the outbox now
 //! {"op":"idle_notice","sub":…,"to":…,"line":…}
@@ -156,7 +157,9 @@ fn turn(v: &Value) -> Result<super::turns::Report, String> {
         Some(_) => return Err("`transcript` is not a transcript".into()),
         None => None,
     };
-    Ok(super::turns::Report { pane: name(v, "pane")?, session: name(v, "session")?, end, ids: ids(v)?, opened: ids_at(v, "opened")?, transcript, text: text(v)?, who: who(v)? })
+    // an older hook never says so
+    let failed = v.get("failed").and_then(Value::bool) == Some(true);
+    Ok(super::turns::Report { pane: name(v, "pane")?, session: name(v, "session")?, end, ids: ids(v)?, opened: ids_at(v, "opened")?, transcript, text: text(v)?, who: who(v)?, failed })
 }
 
 /// The send a `turn` report announces: its tool call and the time.

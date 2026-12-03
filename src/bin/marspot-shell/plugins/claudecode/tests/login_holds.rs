@@ -147,6 +147,36 @@ fn a_lost_login_does_not_end_a_pick_or_a_start_by_hand() {
     }
 }
 
+/// The turn that lost the login ended with a `turn_duration` too: the
+/// start by hand holds the pane until a turn of the person's goes well.
+#[test]
+fn a_turn_that_failed_on_a_lost_login_does_not_end_a_start_by_hand() {
+    let sid = 4_379;
+    let (_home, host, mut plugin) = setup("login-failed-turn", sid);
+    let start = now() - 40;
+    let id = plugin.last_meta[&sid].claude;
+    plugin.started_by_hand(&host, sid, id, start, 1, "shell");
+    let prompt = |at| format!(r#"{{"isSidechain":false,"type":"user","message":{{"role":"user","content":"go on"}},"timestamp":"{}","origin":{{"kind":"human"}}}}"#, iso_utc(at));
+    let end = |at| format!(r#"{{"isSidechain":false,"type":"system","subtype":"turn_duration","durationMs":900,"timestamp":"{}"}}"#, iso_utc(at));
+    let error = format!(r#"{{"isSidechain":false,"type":"assistant","timestamp":"{}","message":{{"model":"<synthetic>","role":"assistant","content":[{{"type":"text","text":"Login expired · Please run /login"}}]}},"error":"authentication_failed","isApiErrorMessage":true}}"#, iso_utc(start + 11));
+    let failed = [prompt(start + 10), error, end(start + 11)].join("\n");
+    let scan = |tail: &str| {
+        let mut scan = scan_of(sid, CcActivity::AwaitingUser);
+        scan.turns_done.extend(marspot_adapters::claude::person_turn::PersonTurns::default().read(tail, start).map(|t| (sid, t)));
+        scan
+    };
+    plugin.last_meta.get_mut(&sid).unwrap().refused_at = super::super::refusal::last_quota_refusal(&failed);
+    assert!(plugin.last_meta[&sid].refused_at.as_ref().is_some_and(|r| r.logged_out));
+    sweep_after_notice(&mut plugin, &host, &mut scan(&failed));
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P1 on=0"), 0, "{:?}", host.logged.lock().unwrap());
+    assert_eq!(lines(&host, sid, "svc.switch.rule", "row=A2 col=P1 verdict=hold"), 1, "{:?}", host.logged.lock().unwrap());
+    assert!(host.submitted.lock().unwrap().is_empty(), "not moved");
+
+    let good = [failed, prompt(start + 20), end(start + 29)].join("\n");
+    sweep_after_notice(&mut plugin, &host, &mut scan(&good));
+    assert_eq!(lines(&host, sid, "svc.switch.person", "col=P1 on=0 why=turn_done"), 1, "{:?}", host.logged.lock().unwrap());
+}
+
 /// A turn finished during the login ends the start by hand's hold, but
 /// the login itself still holds the pane until it is two minutes past.
 #[test]

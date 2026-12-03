@@ -4,7 +4,7 @@
 //!
 //! What the person is doing is read on the tick that sees the panes: a
 //! gemini started by hand (`launches::Seen`) holds its pane until a
-//! turn ended after the start (gemini's `AfterAgent` hook, as the
+//! turn that did not fail ended after the start (gemini's `AfterAgent` hook, as the
 //! message process keeps it; a message never starts a gemini turn, so
 //! every turn there is the person's), a refusal newer than the start
 //! reached it, or another process took its place; a switch from the
