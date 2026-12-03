@@ -22,6 +22,21 @@ fn a_gemini_started_by_hand_stays_until_a_refusal_newer_than_the_start() {
     assert_eq!(w.pass(AgentAllocation::Live), [(SID, "gemini.profile_switch")]);
 }
 
+/// The turn that met the limit failed, so its end lets nothing go, and
+/// the session file has no refusal: the dialog is the one sign of it.
+#[test]
+fn a_quota_dialog_on_screen_ends_a_start_by_hand() {
+    let mut w = World::new("gemini-rules-dialog", true);
+    let host = Recorder::default();
+    w.plugin.guard.screen = |_| None;
+    w.plugin.guard.saw(&host, SID, GEMINI, Some(1), Some("shell".into()), None);
+    let (now, quiet) = (crate::plugins::claudecode::rooms::unix_now() + 1, Duration::from_secs(120));
+    assert!(w.pass_with(AgentAllocation::Live, seen(None, quiet), now).is_empty(), "no refusal seen");
+    w.plugin.alloc.looks.clear();
+    w.plugin.alloc.screen = |_| Some("│ Usage limit reached for gemini-3-pro-preview. Your quota will reset after 2h. │\n│ ● 1. Stop │".into());
+    assert_eq!(w.pass_with(AgentAllocation::Live, seen(None, quiet), now), [(SID, "gemini.profile_switch")]);
+}
+
 #[test]
 fn a_menu_switch_is_a_pick_the_allocation_leaves() {
     let mut w = World::new("gemini-rules-pick", true);
