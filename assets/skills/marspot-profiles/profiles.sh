@@ -288,55 +288,29 @@ cmd_add() {
   printf "  open a new shell, $LOGIN\n" "$n"
 }
 
-zsh_block() {
-  cat <<'BLOCK'
-# >>> marspot-profiles: derived aliases >>>
-# claudeN / codexN / geminiN / kimiN exist for every ~/.<agent>-profile-N that exists.
+# the block for one shell; $1 is zsh's mark for a pattern that may match nothing.
+# bash leaves such a pattern as it is, and that ends in no number either.
+alias_block() {
+  cat <<HEAD
+$BEGIN
+# claudeN / codexN / geminiN / kimiN exist for every ~/.<agent>-profile-N that exists, N from 1 to 255.
 # Creating the directory creates the alias in the next shell; nothing to edit.
-for _mp_dir in "$HOME"/.claude-profile-<1-255>(N); do
-  alias "claude${_mp_dir##*-}=CLAUDE_CONFIG_DIR='$_mp_dir' claude"
+for _mp_dir in "\$HOME"/.{claude,codex,gemini,kimi-code}-profile-*$1; do
+HEAD
+  cat <<'BODY'
+  _mp_n=${_mp_dir##*/}; _mp_n=${_mp_n#*-profile-}
+  case "$_mp_n" in '' | 0* | *[!0-9]* | ????*) continue ;; esac
+  [ "$_mp_n" -le 255 ] || continue
+  case "${_mp_dir##*/}" in
+    .claude-*) alias "claude$_mp_n=CLAUDE_CONFIG_DIR='$_mp_dir' claude" ;;
+    .codex-*) alias "codex$_mp_n=CODEX_HOME='$_mp_dir' codex" ;;
+    .gemini-*) alias "gemini$_mp_n=GEMINI_CLI_HOME='$_mp_dir' gemini" ;;
+    .kimi-*) alias "kimi$_mp_n=KIMI_CODE_HOME='$_mp_dir' kimi" ;;
+  esac
 done
-for _mp_dir in "$HOME"/.codex-profile-<1-255>(N); do
-  alias "codex${_mp_dir##*-}=CODEX_HOME='$_mp_dir' codex"
-done
-for _mp_dir in "$HOME"/.gemini-profile-<1-255>(N); do
-  alias "gemini${_mp_dir##*-}=GEMINI_CLI_HOME='$_mp_dir' gemini"
-done
-for _mp_dir in "$HOME"/.kimi-code-profile-<1-255>(N); do
-  alias "kimi${_mp_dir##*-}=KIMI_CODE_HOME='$_mp_dir' kimi"
-done
-unset _mp_dir
-# <<< marspot-profiles: derived aliases <<<
-BLOCK
-}
-
-bash_block() {
-  cat <<'BLOCK'
-# >>> marspot-profiles: derived aliases >>>
-# claudeN / codexN / geminiN / kimiN exist for every ~/.<agent>-profile-N that exists.
-# Creating the directory creates the alias in the next shell; nothing to edit.
-_mp_nullglob=$(shopt -p nullglob)
-shopt -s nullglob
-for _mp_dir in "$HOME"/.claude-profile-*; do
-  case "${_mp_dir##*-}" in '' | *[!0-9]*) continue ;; esac
-  alias "claude${_mp_dir##*-}=CLAUDE_CONFIG_DIR='$_mp_dir' claude"
-done
-for _mp_dir in "$HOME"/.codex-profile-*; do
-  case "${_mp_dir##*-}" in '' | *[!0-9]*) continue ;; esac
-  alias "codex${_mp_dir##*-}=CODEX_HOME='$_mp_dir' codex"
-done
-for _mp_dir in "$HOME"/.gemini-profile-*; do
-  case "${_mp_dir##*-}" in '' | *[!0-9]*) continue ;; esac
-  alias "gemini${_mp_dir##*-}=GEMINI_CLI_HOME='$_mp_dir' gemini"
-done
-for _mp_dir in "$HOME"/.kimi-code-profile-*; do
-  case "${_mp_dir##*-}" in '' | *[!0-9]*) continue ;; esac
-  alias "kimi${_mp_dir##*-}=KIMI_CODE_HOME='$_mp_dir' kimi"
-done
-eval "$_mp_nullglob"
-unset _mp_dir _mp_nullglob
-# <<< marspot-profiles: derived aliases <<<
-BLOCK
+unset _mp_dir _mp_n
+BODY
+  echo "$END"
 }
 
 # put the block from file $2 into rc file $1, replacing the one already there
@@ -376,10 +350,10 @@ install_block() {
 cmd_aliases() {
   local block
   block=$(mktemp)
-  zsh_block >"$block"
+  alias_block '(N)' >"$block"
   install_block "$HOME/.zshrc" "$block"
   if [ -f "$HOME/.bashrc" ]; then
-    bash_block >"$block"
+    alias_block '' >"$block"
     install_block "$HOME/.bashrc" "$block"
   fi
   rm -f "$block"

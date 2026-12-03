@@ -10,6 +10,11 @@
 //! and all of it stays.  The directory itself is Claude Code's, which
 //! removes it at its next renewal once it is empty.
 //!
+//! A temp file that a crash of one of marspot's own writers left there
+//! (`.marspot-settings-*.tmp`, `.SKILL.md.*.tmp`) counts as foreign as
+//! well, and keeps that directory as it is for good: it may hold half a
+//! text, which no comparison shows to be ours.
+//!
 //! Held is a matter of age: the holder sets the directory's mtime every
 //! 5 seconds, and the others take a lock not touched for 60 to be
 //! abandoned.  Removing an entry sets the mtime as well, which would
@@ -26,17 +31,20 @@ use marspot_peer::json::{self, Value, obj};
 use marspot_term::agent::AgentKind;
 use marspot_term::lx_info;
 
-use super::claude_hooks::{HOOKS, command_of, pretty, with_hooks};
+use super::claude_hooks::{command_of, pretty, with_hooks};
 use crate::plugins::{claudecode, skills};
 
 /// Twice the age at which Claude Code takes a lock to be abandoned.
 const HELD: Duration = Duration::from_secs(120);
 /// How many looks a lock that stays held is given.
 const LOOKS: u8 = 60;
-/// The hook entries earlier builds wrote, where they were others.
-const PAST_HOOKS: [&[(&str, &str)]; 2] = [
+/// Every set of hook entries written up to shell 0.7.1329, the last
+/// build that wrote into lock directories.  Frozen, and so not taken
+/// from what is written today.
+const PAST_HOOKS: [&[(&str, &str)]; 3] = [
     &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents")],
     &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents"), ("Stop", "")],
+    &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents|SendMessage"), ("Stop", "")],
 ];
 /// Nothing marspot wrote there is near this long.
 const LONGEST: u64 = 64 * 1024;
@@ -206,6 +214,11 @@ fn read(path: &Path) -> io::Result<Option<Vec<u8>>> {
 /// path of the program differs from one install to another, so it is
 /// read from the file and the text is made again around it.
 fn is_our_settings(bytes: &[u8]) -> bool {
+    is_settings_with(bytes, &PAST_HOOKS)
+}
+
+/// The same, with the hooks one of `sets`.
+fn is_settings_with(bytes: &[u8], sets: &[&[(&str, &str)]]) -> bool {
     let Ok(text) = std::str::from_utf8(bytes) else { return false };
     let Ok(v) = json::parse(text) else { return false };
     let mut base = obj([]);
@@ -220,7 +233,7 @@ fn is_our_settings(bytes: &[u8]) -> bool {
     }
     let first = v.at(&["hooks", "PreToolUse"]).and_then(|l| l.arr().first()?.get("hooks")?.arr().first());
     let Some(bin) = first.and_then(|h| program(h, "marspot-peer")) else { return false };
-    PAST_HOOKS.into_iter().chain([HOOKS]).any(|hooks| {
+    sets.iter().any(|hooks| {
         let mut again = base.clone();
         with_hooks(&mut again, hooks, &command_of(&bin));
         same(&again)

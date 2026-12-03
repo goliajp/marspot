@@ -49,8 +49,8 @@ pub(crate) fn is_skill(skill: &str) -> bool {
     SKILLS.iter().any(|(s, _)| *s == skill)
 }
 
-/// Whether `bytes` is what this build or an earlier one wrote as the
-/// file `name` of `skill`.
+/// Whether `bytes` is the file `name` of `skill` as compiled in, or one
+/// of the frozen `past::TEXTS`.
 pub(crate) fn wrote(skill: &str, name: &str, bytes: &[u8]) -> bool {
     all_files().any(|(s, n, text, _)| (s, n) == (skill, name) && (bytes == text.as_bytes() || past::has(past::TEXTS, skill, name, bytes)))
 }

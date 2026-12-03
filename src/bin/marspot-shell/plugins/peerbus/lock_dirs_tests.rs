@@ -1,5 +1,9 @@
+use super::super::claude_hooks::HOOKS;
 use super::*;
 use marspot_term::test_env::TempDir;
+
+/// The last hooks written into lock directories.
+const LAST: &[(&str, &str)] = PAST_HOOKS[2];
 
 /// A home with the lock directory of account 3, and what a build that
 /// took it for an account's directory left in it.
@@ -37,7 +41,7 @@ impl Bench {
             fs::create_dir_all(&dir).unwrap();
             fs::write(dir.join(name), skill_text(skill, name)).unwrap();
         }
-        fs::write(lock.join("settings.json"), settings(HOOKS, true)).unwrap();
+        fs::write(lock.join("settings.json"), settings(LAST, true)).unwrap();
         let b = Bench { home, lock };
         b.touched(SystemTime::now() - OLD);
         b
@@ -119,9 +123,9 @@ fn lock_dirs_with_one_foreign_entry_keep_everything() {
     let changes: [(&str, Change); 10] = [
         ("a file", |l| fs::write(l.join("owner"), "1").unwrap()),
         ("a directory", |l| fs::create_dir(l.join("sessions")).unwrap()),
-        ("a key in the settings", |l| fs::write(l.join("settings.json"), settings(HOOKS, true).replacen('{', "{\n  \"model\": \"opus\",", 1)).unwrap()),
-        ("a status line of someone's chained", |l| fs::write(l.join("settings.json"), settings(HOOKS, true).replace("--cc-statusline", "--cc-statusline --chain 'mine'")).unwrap()),
-        ("other programs", |l| fs::write(l.join("settings.json"), settings(HOOKS, true).replace("marspot-peer", "other-peer")).unwrap()),
+        ("a key in the settings", |l| fs::write(l.join("settings.json"), settings(LAST, true).replacen('{', "{\n  \"model\": \"opus\",", 1)).unwrap()),
+        ("a status line of someone's chained", |l| fs::write(l.join("settings.json"), settings(LAST, true).replace("--cc-statusline", "--cc-statusline --chain 'mine'")).unwrap()),
+        ("other programs", |l| fs::write(l.join("settings.json"), settings(LAST, true).replace("marspot-peer", "other-peer")).unwrap()),
         ("no settings at all", |l| fs::write(l.join("settings.json"), "").unwrap()),
         ("a link", |l| {
             fs::rename(l.join("settings.json"), l.with_extension("moved")).unwrap();
@@ -138,7 +142,7 @@ fn lock_dirs_with_one_foreign_entry_keep_everything() {
         let (all, before) = (b.entries(), b.mtime());
         let clean = b.home.join(".claude-profile-4.lock");
         fs::create_dir(&clean).unwrap();
-        fs::write(clean.join("settings.json"), settings(HOOKS, false)).unwrap();
+        fs::write(clean.join("settings.json"), settings(LAST, false)).unwrap();
         File::open(&clean).unwrap().set_times(FileTimes::new().set_modified(before)).unwrap();
         let mut s = Sweep::default();
         let notes = b.look(&mut s);
@@ -152,13 +156,31 @@ fn lock_dirs_with_one_foreign_entry_keep_everything() {
 
 #[test]
 fn lock_dirs_settings_are_known_in_every_form_marspot_wrote() {
-    for hooks in PAST_HOOKS.into_iter().chain([HOOKS, &[]]) {
+    for hooks in PAST_HOOKS.into_iter().chain([&[][..]]) {
         for status in [true, false] {
             let text = settings(hooks, status);
             assert!(is_our_settings(text.as_bytes()), "{text}");
             assert!(!is_our_settings(text.trim_end().as_bytes()), "{text}");
         }
     }
+}
+
+/// The past's hooks are written out, whatever `HOOKS` is today.
+#[test]
+fn lock_dirs_know_the_three_past_sets_of_hooks() {
+    let entry = |tool: &str| {
+        let matcher = if tool.is_empty() { String::new() } else { format!("        \"matcher\": \"{tool}\",\n") };
+        format!("      {{\n{matcher}        \"hooks\": [\n          {{\n            \"type\": \"command\",\n            \"command\": \"'/h/marspot-peer' claude-hook\"\n          }}\n        ]\n      }}")
+    };
+    let text = |events: &[(&str, &str)]| {
+        let events: Vec<String> = events.iter().map(|(event, tool)| format!("    \"{event}\": [\n{}\n    ]", entry(tool))).collect();
+        format!("{{\n  \"hooks\": {{\n{}\n  }}\n}}\n", events.join(",\n"))
+    };
+    let (pre, stop) = (("PreToolUse", "SendMessage"), ("Stop", ""));
+    for events in [&[pre, ("PostToolUse", "ListAgents")][..], &[pre, ("PostToolUse", "ListAgents"), stop], &[pre, ("PostToolUse", "ListAgents|SendMessage"), stop]] {
+        assert!(is_our_settings(text(events).as_bytes()), "{}", text(events));
+    }
+    assert!(!is_our_settings(text(&[pre, ("PostToolUse", "ListAgents|Later"), stop]).as_bytes()));
 }
 
 /// The form really written: by the code that writes it, into a
@@ -172,7 +194,8 @@ fn lock_dirs_settings_are_what_the_writers_write() {
         let f = d.join(format!("{hooks_first}.json"));
         let hooks = || super::super::claude_hooks::reconcile_file(&f, &peer);
         let status = || claudecode::reconcile_statusline_in(true, Some(shell), std::slice::from_ref(&f));
-        let ours = || is_our_settings(&fs::read(&f).unwrap());
+        // what is written today, which is not the past's once HOOKS changes
+        let ours = || is_settings_with(&fs::read(&f).unwrap(), &[HOOKS]);
         if hooks_first {
             hooks();
             assert!(ours());

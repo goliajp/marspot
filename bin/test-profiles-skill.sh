@@ -268,15 +268,19 @@ out="$(HOME="$H" /bin/bash -c 'shopt -s expand_aliases; source "$HOME/.bashrc"; 
 echo "$out" | grep -q "CODEX_HOME=.*$H/.codex-profile-5" || fail "bash alias codex5 is wrong: $out"
 echo "$out" | grep -q "nullglob.*off" || fail "the bash block left nullglob on: $out"
 ok
-# claude holds ~/.claude-profile-N.lock while it renews a login: no account, no alias
-mkdir "$H/.claude-profile-2.lock" "$H/.kimi-code-profile-2x"
+# claude holds ~/.claude-profile-N.lock while it renews a login: no account, no alias.
+# nor is a number written with a leading zero or over 255 one, in either shell
+no_account=("$H/.claude-profile-2.lock" "$H/.kimi-code-profile-2x" "$H/.codex-profile-0" "$H/.codex-profile-07" "$H/.gemini-profile-256" "$H/.kimi-code-profile-99999999999999999999")
+mkdir "${no_account[@]}" "$H/.codex-profile-255"
 out="$(HOME="$H" zsh -f -c 'source "$HOME/.zshrc" && alias')"
 echo "$out" | grep -q '^claude2=' || fail "zsh has no claude2 beside a lock directory: $out"
-if echo "$out" | grep -qE '2\.lock|2x'; then fail "zsh made an alias of what is no account: $out"; fi
+echo "$out" | grep -q '^codex255=' || fail "zsh has no codex255: $out"
+if echo "$out" | grep -qE '2\.lock|2x|codex0|gemini256|kimi9'; then fail "zsh made an alias of what is no account: $out"; fi
 out="$(HOME="$H" /bin/bash -c 'shopt -s expand_aliases; source "$HOME/.bashrc"; alias')"
 echo "$out" | grep -q 'claude2=' || fail "bash has no claude2 beside a lock directory: $out"
-if echo "$out" | grep -qE '2\.lock|2x'; then fail "bash made an alias of what is no account: $out"; fi
-rmdir "$H/.claude-profile-2.lock" "$H/.kimi-code-profile-2x"
+echo "$out" | grep -q 'codex255=' || fail "bash has no codex255: $out"
+if echo "$out" | grep -qE '2\.lock|2x|codex0|gemini256|kimi9'; then fail "bash made an alias of what is no account: $out"; fi
+rmdir "${no_account[@]}" "$H/.codex-profile-255"
 ok
 # a home with no profiles: the block must not error
 mkdir -p "$SCRATCH/empty"
