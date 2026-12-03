@@ -107,9 +107,11 @@ fn sched_v5_5h_an_account_with_no_window_is_planned_as_before() {
 }
 
 #[test]
-fn sched_v5_5h_windows_past_the_cap_are_counted_not_lost_silently() {
-    let list: Vec<Five> = (1..=20).map(|id| five(id, 0.1, 1.0, false)).collect();
+fn sched_v5_5h_every_account_s_window_is_held_whatever_its_number() {
+    let list: Vec<Five> = (0..=u8::MAX).map(|id| five(id, 0.1, 1.0, false)).collect();
     let f = Fives::of(&list);
-    assert_eq!((f.get(16).is_some(), f.get(17).is_some(), f.dropped()), (true, false, 4));
-    assert_eq!(Fives::of(&list[..3]).dropped(), 0);
+    assert_eq!((f.get(9).is_some(), f.get(10).is_some(), f.get(u8::MAX).is_some(), f.dropped()), (true, true, true, 0));
+    // read twice, the second is counted past the cap, not lost silently
+    let twice: Vec<Five> = list.iter().chain(&list[..2]).copied().collect();
+    assert_eq!(Fives::of(&twice).dropped(), 2);
 }

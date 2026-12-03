@@ -52,8 +52,9 @@ pub struct Five {
     pub only: bool,
 }
 
-/// At most this many accounts' windows.
-const CAP: usize = 16;
+/// At most this many accounts' windows: one for every id an account can
+/// have, so no account's window is left out.
+const CAP: usize = 1 << u8::BITS;
 
 /// The accounts' five-hour windows, by id; an account not listed has
 /// none.
