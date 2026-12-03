@@ -4,6 +4,7 @@
 
 #![allow(dead_code)]
 
+pub mod asker;
 pub mod panes;
 
 use std::io::{BufRead, BufReader, Read, Write};
@@ -221,6 +222,41 @@ pub fn send(path: &Path, line: &str) {
 pub fn next(rx: &Receiver<String>) -> Value {
     let line = rx.recv_timeout(Duration::from_secs(10)).expect("nothing arrived");
     json::parse(&line).unwrap()
+}
+
+/// A process stopped, as a busy host leaves a process off the
+/// processors, until this is dropped: the test slows its own peer
+/// instead of loading the machine.
+pub struct Stopped(u32);
+
+impl Stopped {
+    pub fn new(pid: u32) -> Stopped {
+        signal(pid, "-STOP");
+        Stopped(pid)
+    }
+
+    /// Let it go again `held` from now.
+    pub fn until(self, held: Duration) {
+        std::thread::spawn(move || {
+            std::thread::sleep(held);
+            drop(self);
+        });
+    }
+}
+
+impl Drop for Stopped {
+    fn drop(&mut self) {
+        signal(self.0, "-CONT");
+    }
+}
+
+fn signal(pid: u32, s: &str) {
+    assert!(Command::new("/bin/kill").args([s, &pid.to_string()]).status().unwrap().success());
+}
+
+/// Process `pid` stopped now and let go again after `held`.
+pub fn stall(pid: u32, held: Duration) {
+    Stopped::new(pid).until(held);
 }
 
 /// Until `f` holds, for up to five seconds.

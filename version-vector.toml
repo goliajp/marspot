@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1358"  # merge of the accounts panel scrolling: the usage rows it draws are shared ui code
-core    = "0.12.943"  # merge of the accounts panel scrolling: every account has a timeline row
+shell   = "0.7.1359"  # merge of the tests that no longer race the host: the send hook holds for a test-set time
+core    = "0.12.944"  # merge of the tests that no longer race the host: the send hook holds for a test-set time
 session = "0.11.544"  # a version line handed between images is printable ASCII only

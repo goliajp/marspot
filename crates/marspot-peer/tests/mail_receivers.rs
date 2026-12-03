@@ -113,6 +113,13 @@ fn hook(f: &Fixture, which: &str, input: &str, env: &[(&str, &Path)]) -> String 
     String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
 }
 
+/// How many turns of `session` the record in `mail` saw end.
+fn turns_ended(mail: &Path, session: &str) -> Option<i64> {
+    let v = marspot_peer::json::parse(&std::fs::read_to_string(mail.join("turns.state")).ok()?).ok()?;
+    let row = v.get("panes")?.arr().iter().find(|p| p.str_at("session") == Some(session))?;
+    row.get("n").and_then(Value::i64)
+}
+
 /// A Gemini or Kimi session as marspot records it: its mail waits in
 /// `spool` for the session's hook.
 fn spooled(f: &Fixture, s: &Session, agent: &str, session: &str) -> PathBuf {
@@ -172,8 +179,17 @@ fn a_failed_gemini_turn_ends_for_the_mail_and_not_for_the_person() {
     let env = [("MARSPOT_TEST_MAIL_DIR", mail.as_path())];
     let record = f.dir.join("session-gs2-record.jsonl");
     let (user, reply, error) = (r#"{"id":"u","type":"user","content":[{"text":"hi"}]}"#, r#"{"id":"g","type":"gemini","content":"a"}"#, r#"{"id":"e","type":"error","content":"[API Error: it failed]"}"#);
-    let after = |said: &str| hook(&f, "gemini-hook", &format!(r#"{{"hook_event_name":"AfterAgent","session_id":"gs2","transcript_path":"{}","prompt_response":"{said}"}}"#, record.display()), &env);
     let ended = || marspot_peer::mail::turns::ends(&mail).get("gs2").and_then(|e| e.ended_at);
+    // the hook holds Gemini 100 ms at most and a child of its carries the
+    // rest, so a turn's end is read once the record counted it: here with
+    // the message process held past the hook's wait, as a busy host may
+    let mut ends = 0;
+    let mut after = |said: &str| {
+        common::stall(f.mail.id(), std::time::Duration::from_millis(300));
+        hook(&f, "gemini-hook", &format!(r#"{{"hook_event_name":"AfterAgent","session_id":"gs2","transcript_path":"{}","prompt_response":"{said}"}}"#, record.display()), &env);
+        ends += 1;
+        assert!(eventually(|| turns_ended(&mail, "gs2") == Some(ends)), "end {ends} counted");
+    };
 
     send(&addr(&f, 22), &ask(&a, "asker", "q", "q-7"));
     keep_for_hook(&f, &b, &spool, "q-7");

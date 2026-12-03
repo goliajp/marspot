@@ -41,7 +41,7 @@ use super::post::{Inform, Post};
 use super::turns::Turns;
 use super::relays::Relays;
 use super::side::Side;
-use super::store::RETENTION;
+use super::store::{RETENTION, Retention};
 
 /// What a hello answer carries and means; a shell that expects
 /// another stops this process and starts its own.
@@ -74,7 +74,10 @@ pub fn run(dir: &Path, parent: i32, hello_wait: Duration) -> io::Result<End> {
     std::fs::DirBuilder::new().mode(0o700).recursive(true).create(dir)?;
     let _lock = lock(dir)?;
     let ctl = ctl_path(dir);
-    let mut book = Book::open(dir, RETENTION)?;
+    // a test fills the store with one message instead of hundreds of
+    // synced writes
+    let body_cap = std::env::var("MARSPOT_TEST_MAIL_BODY_CAP_BYTES").ok().and_then(|v| v.parse().ok()).unwrap_or(RETENTION.body_cap);
+    let mut book = Book::open(dir, Retention { body_cap, ..RETENTION })?;
     book.settle(now_ms())?;
     let (tx, rx) = sync_channel(CHANNEL);
     watch_parent(parent, tx.clone())?;

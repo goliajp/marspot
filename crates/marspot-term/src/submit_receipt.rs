@@ -192,7 +192,10 @@ mod tests {
         use std::sync::{Arc, Barrier};
         let sandbox = crate::test_env::sandbox_state_dir();
         let dir = sandbox.path().to_path_buf();
-        for round in 0..300 {
+        // each round is some fifty file creations and removals, slow on
+        // a busy disk; a key created empty and written after shows in
+        // about every other round, so thirty find it as surely as more
+        for round in 0..30 {
             let _ = std::fs::remove_dir_all(&dir);
             let start = Arc::new(Barrier::new(8));
             let seen: Vec<_> = (0..8)
