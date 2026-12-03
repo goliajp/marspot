@@ -4,6 +4,7 @@
 //! follows, or the conversation itself; with several helpers of one
 //! agent in a directory, "the last one" is not guessed.
 
+use marspot_peer::control::request::helper::is_conversation_id;
 use marspot_peer::control::{AgentKind, ErrorCode, HelperStartArgs, Reject};
 
 use super::Shared;
@@ -92,6 +93,16 @@ fn named(t: &Table, agent: AgentKind, name: &str) -> Vec<Candidate> {
     candidates(t, agent).into_iter().filter(|c| live.contains(&c.conv.as_str()) || past.contains(&c.conv.as_str())).collect()
 }
 
+/// `name` is neither a helper's nor a conversation id of `agent`.
+fn unknown(t: &Table, agent: AgentKind, name: &str) -> Reject {
+    let a = agent.as_str();
+    let known = candidates(t, agent);
+    if known.is_empty() {
+        return Reject::new(ErrorCode::BadRequest, format!("no {a} helper named {name}, and it is not a {a} conversation id; no {a} helper's conversation is known"));
+    }
+    refuse(format!("no {a} helper named {name}, and it is not a {a} conversation id; the known ones"), &known)
+}
+
 fn refuse(lead: String, found: &[Candidate]) -> Reject {
     let list: Vec<String> = found.iter().map(Candidate::line).collect();
     Reject::new(ErrorCode::BadRequest, format!("{lead}: {}", list.join("; ")))
@@ -156,11 +167,21 @@ pub(super) fn choose(t: &Table, agent: AgentKind, cwd: &str, want: &Asked) -> Re
             let mut found = named(t, agent, name);
             match found.len() {
                 1 => one(found.remove(0)),
-                0 if name.contains('#') => Err(Reject::new(ErrorCode::BadRequest, format!("no {a} helper named {name} whose conversation is known"))),
-                // not a helper's name: a conversation id as it is
-                0 => Ok(Choice::Conv { id: name.clone(), cwd: None, account: None, from: None }),
+                // no helper's: taken as it is only when shaped as the agent's ids
+                0 if is_conversation_id(agent, name) => Ok(Choice::Conv { id: name.clone(), cwd: None, account: None, from: None }),
+                0 => Err(unknown(t, agent, name)),
                 n => Err(refuse(format!("{n} {a} helpers are named {name}; give `resume` the conversation id of one"), &found)),
             }
         }
+    }
+}
+
+/// The conversation `choice` goes on with when a helper was seen in it:
+/// the one the new helper is written down as in from its start.  Any
+/// other is read off the agent's own record once it runs.
+pub(super) fn seen_conv(choice: Option<&Choice>) -> Option<&str> {
+    match choice {
+        Some(Choice::Conv { id, from: Some(_), .. }) => Some(id),
+        _ => None,
     }
 }

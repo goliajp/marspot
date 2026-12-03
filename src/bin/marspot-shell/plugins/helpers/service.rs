@@ -144,7 +144,7 @@ impl HelperService for Service {
         // written before anything runs in the pane: a shell started over
         // between the two would otherwise find an agent nobody accounts for
         self.0.record(sid, Event::started(started));
-        if let Resume::Id(id) = resume {
+        if let Some(id) = resume::seen_conv(choice.as_ref()) {
             self.0.record(sid, Event::OwnConv(id.to_string()));
         }
         let written = match &boxed {

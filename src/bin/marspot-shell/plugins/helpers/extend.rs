@@ -1,11 +1,11 @@
 //! `helper.extend`: more minutes for a running helper, in the same pane
-//! and conversation.  Only the pane that started it may ask (or a
-//! person, from outside the panes), and the budget stays within
+//! and conversation.  Of the panes only the one that started it may
+//! ask (a process under no pane is not checked), and the budget stays within
 //! [`MAX_BUDGET_MIN`] in all.  The helper is told once how much was
 //! added and when it ends now; an extension arms its reminder for the
 //! new end, and when that is already due the one message carries it.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use marspot_peer::control::{ErrorCode, HelperExtend, Reject};
 use marspot_peer::json::{Value, obj};
@@ -20,7 +20,7 @@ use crate::pane_control::helpers_port::Port;
 /// called `name`, `minutes` more; why not, when it may not.
 pub(super) fn may_extend(h: &Helper, name: &str, caller: Option<u64>, parent_name: &str, minutes: u32) -> Result<(), Reject> {
     if caller.is_some_and(|c| c != h.started.parent) {
-        let why = format!("only {parent_name}, the pane that started {name}, may extend it (or a person, from outside the panes)");
+        let why = format!("of the panes, only {parent_name}, the pane that started {name}, may extend it");
         return Err(Reject::new(ErrorCode::Disabled, why));
     }
     let has = h.budget_min();
@@ -43,17 +43,33 @@ pub(super) fn told(h: &Helper, minutes: u32, end_ms: u64, now_ms: u64, remind: O
     text
 }
 
+/// One extension at a time, so the cap is checked against the budget
+/// the record then adds to.
+static EXTENDING: Mutex<()> = Mutex::new(());
+
+/// Give helper `sid`, called `name`, `minutes` more when pane `caller`
+/// may; `parent_name`: the name of a pane.  The check and the record
+/// are one step.
+pub(super) fn add(s: &Shared, sid: u64, name: &str, caller: Option<u64>, parent_name: impl FnOnce(u64) -> String, minutes: u32) -> Result<Helper, Reject> {
+    let _one = EXTENDING.lock().unwrap_or_else(|p| p.into_inner());
+    let h = {
+        let st = s.lock();
+        if st.closing.contains(&sid) {
+            return Err(Reject::new(ErrorCode::BadRequest, format!("{name} is being closed already")));
+        }
+        st.table.map.get(&sid).cloned()
+    };
+    let h = h.ok_or_else(|| Reject::new(ErrorCode::NoSuchPane, format!("{name} is not a helper")))?;
+    may_extend(&h, name, caller, &parent_name(h.started.parent), minutes)?;
+    s.record(sid, Event::Extended { minutes });
+    s.table().map.get(&sid).cloned().ok_or_else(|| Reject::new(ErrorCode::NoSuchPane, format!("{name} stopped meanwhile")))
+}
+
 pub(super) fn extend(s: &Arc<Shared>, port: &mut Port, e: &HelperExtend) -> Result<Value, Reject> {
     let sid = port.target(&e.name)?;
     let name = port.full_name(sid);
-    let h = s.table().map.get(&sid).cloned().ok_or_else(|| Reject::new(ErrorCode::NoSuchPane, format!("{} is not a helper", e.name)))?;
-    may_extend(&h, &name, port.caller(), &port.full_name(h.started.parent), e.minutes)?;
-    if s.lock().closing.contains(&sid) {
-        return Err(Reject::new(ErrorCode::BadRequest, format!("{name} is being closed already")));
-    }
-    s.record(sid, Event::Extended { minutes: e.minutes });
+    let h = add(s, sid, &name, port.caller(), |p| port.full_name(p), e.minutes)?;
     let now = super::records::now_ms();
-    let h = s.table().map.get(&sid).cloned().ok_or_else(|| Reject::new(ErrorCode::NoSuchPane, format!("{name} stopped meanwhile")))?;
     port.audit("helper.extend", sid, &format!("+{} min, {} in all", e.minutes, h.budget_min()), "extended");
     let mut v = obj([("name", name.into()), ("added_min", i64::from(e.minutes).into()), ("budget_min", i64::from(h.budget_min()).into())]);
     let Some(end) = h.deadline_ms() else {

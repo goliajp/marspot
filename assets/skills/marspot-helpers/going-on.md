@@ -5,8 +5,10 @@
 `HelperExtend {name, minutes}` / `marspot-peer helper extend NAME --minutes N`
 gives a running helper more minutes in the same pane and conversation.
 
-- Only the pane that started it may extend it, or a person from outside the
-  panes; any other pane is refused, with the reason.
+- A request from a pane is taken only from the pane that started the helper;
+  any other pane is refused, with the reason. A request from a process that
+  runs under no pane's shell (another terminal, a script, a scheduled job) is
+  not checked this way: whoever can run `marspot-peer` there may extend it.
 - Its budget is at most 360 minutes in all, start and extensions together.
   Past that the extension is refused, with how many minutes the helper has and
   how many can still be added.
@@ -30,9 +32,13 @@ it keeps what it read:
 
 - `resume: "NAME"` / `--resume=NAME`: the conversation of the helper of that
   name (its pane's name, or the `name` it was given), in the directory and on
-  the account it last worked in, unless you give `cwd` or `profile`. A name
-  no helper had is taken as a conversation id. A helper still running is not
-  taken over: send it the work, or extend it.
+  the account it last worked in, unless you give `cwd` or `profile`. An agent
+  keeps its conversations by directory and account, so with another `cwd` or
+  `profile` than the earlier helper's it will most likely not find the
+  conversation. A value that is no helper's name is taken only when it is
+  shaped as that agent's conversation ids (a uuid; `session_<uuid>` for
+  kimi); otherwise it is refused with the names that are known. A helper
+  still running is not taken over: send it the work, or extend it.
 - `resume: "last"` / a bare `--resume`: the one helper of that agent that
   worked in `cwd`. With several it is refused, listing each one's name,
   conversation id and when it was last active: name one of them. With none,

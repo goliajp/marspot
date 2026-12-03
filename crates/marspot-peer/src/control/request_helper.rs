@@ -13,6 +13,18 @@ pub const MAX_BUDGET_MIN: u32 = 360;
 /// The agent command lines a helper can run.
 pub use marspot_term::agent::AgentKind;
 
+/// Whether `s` is shaped as `agent` names a conversation: a lowercase
+/// or uppercase uuid, after `session_` for kimi.  Nothing else that no
+/// helper was seen in goes on an agent's command line, where a word
+/// starting with `-` would be read as a flag.
+pub fn is_conversation_id(agent: AgentKind, s: &str) -> bool {
+    let uuid = match agent {
+        AgentKind::Kimi => s.strip_prefix("session_"),
+        _ => Some(s),
+    };
+    uuid.is_some_and(|u| u.len() == 36 && u.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() }))
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Isolation {
     Host,
@@ -99,7 +111,7 @@ pub(super) fn start(a: &Args) -> Result<HelperStartArgs, Reject> {
     let resume = match a.str("resume")?.as_deref().map(str::trim) {
         None | Some("") => None,
         Some("last") => Some(Resume::Last),
-        Some(r) if r.len() <= 200 && r.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:#@".contains(c)) => Some(Resume::From(r.to_string())),
+        Some(r) if r.len() <= 200 && !r.starts_with('-') && r.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:#@".contains(c)) => Some(Resume::From(r.to_string())),
         Some(_) => return Err(bad("`resume` is \"last\", a helper's name or a conversation id")),
     };
     let profile = match a.0.get("profile") {

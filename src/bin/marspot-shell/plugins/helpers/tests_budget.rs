@@ -43,7 +43,7 @@ fn helpers_extend_from_another_pane_is_refused() {
     assert_eq!(r.code, ErrorCode::Disabled);
     assert!(r.message.contains("only proj#p, the pane that started proj#h, may extend it"), "{}", r.message);
     assert!(may_extend(&h, "proj#h", Some(10), "proj#p", 10).is_ok(), "the pane that started it");
-    assert!(may_extend(&h, "proj#h", None, "proj#p", 10).is_ok(), "a person from outside the panes");
+    assert!(may_extend(&h, "proj#h", None, "proj#p", 10).is_ok(), "a process under no pane is not checked");
 }
 
 /// Two helpers in one directory, each resumed by its name, go on with
@@ -66,7 +66,7 @@ fn helpers_two_in_one_directory_resume_by_name_each_their_own() {
     assert_eq!(conv("design-a"), ("c-1".into(), Some("/w".into()), Some("P2".into())));
     assert_eq!(conv("proj#b2"), ("c-2".into(), Some("/w".into()), Some("P5".into())));
     assert_eq!(conv("c-2").0, "c-2", "by its conversation id");
-    assert_eq!(conv("0b9e-77").0, "0b9e-77", "a conversation no helper had is taken as it is");
+    assert_eq!(conv(U).0, U, "a conversation id no helper had is taken as it is");
     let r = resume::choose(&t, AgentKind::Codex, "/w", &Asked::From("proj#zz".into())).unwrap_err();
     assert!(r.message.contains("no codex helper named proj#zz"), "{}", r.message);
     // each script goes on with its own
@@ -151,4 +151,102 @@ fn helpers_new_facts_read_back_from_their_lines() {
         let line = records::line(1, 2, 4, &ev);
         assert_eq!(records::parse(&line), Some((2, 4, ev)), "{line}");
     }
+}
+
+const U: &str = "0b9e77a1-3c4d-4e5f-8a9b-0c1d2e3f4a5b";
+
+/// A resume value shaped like a flag never reaches an agent's command
+/// line: not at the request, not as a conversation id of any agent.
+#[test]
+fn helpers_resume_refuses_a_flag_shaped_value_for_every_agent() {
+    use marspot_peer::control::request::helper::is_conversation_id;
+    let t = super::table::Table::default();
+    let flags = ["--dangerously-skip-permissions", "-c", "--yolo", "-s", "danger-full-access", "--session=x"];
+    for agent in [AgentKind::Claude, AgentKind::Codex, AgentKind::Gemini, AgentKind::Kimi] {
+        for f in flags {
+            assert!(resume::choose(&t, agent, "/w", &Asked::From(f.into())).is_err(), "{agent:?} {f}");
+            assert!(!is_conversation_id(agent, f), "{agent:?} {f}");
+            let line = format!(r#"{{"op":"helper.start","args":{{"agent":"{}","task":"t","resume":"{f}"}}}}"#, agent.as_str());
+            assert!(!f.starts_with('-') || marspot_peer::control::request::parse(&line).is_err(), "{line}");
+        }
+    }
+    let kimi = format!("session_{U}");
+    for (agent, ok, not) in [(AgentKind::Claude, U, kimi.as_str()), (AgentKind::Codex, U, kimi.as_str()), (AgentKind::Gemini, U, kimi.as_str()), (AgentKind::Kimi, kimi.as_str(), U)] {
+        assert!(matches!(resume::choose(&t, agent, "/w", &Asked::From(ok.into())), Ok(Choice::Conv { ref id, from: None, .. }) if id == ok), "{agent:?}");
+        assert!(resume::choose(&t, agent, "/w", &Asked::From(not.into())).is_err(), "{agent:?} {not}");
+    }
+}
+
+/// A name no helper had and no id shape is refused with the names that
+/// are known; only a conversation a helper was seen in is written down
+/// for the new helper at its start.
+#[test]
+fn helpers_resume_of_an_unknown_name_is_refused_with_the_known_ones() {
+    let dir = temp("resume-unknown");
+    let (s, _rx) = shared_at(&dir);
+    let r = resume::choose(&s.table(), AgentKind::Codex, "/w", &Asked::From("design-z".into())).unwrap_err();
+    assert!(r.message.contains("no codex helper named design-z") && r.message.contains("no codex helper's conversation is known"), "{}", r.message);
+    feed(&s, 1, vec![Event::started(in_w(AgentKind::Codex, "proj#a1", "design-a")), Event::OwnConv("c-1".into()), Event::Stopped { exited: false }]);
+    let r = resume::choose(&s.table(), AgentKind::Codex, "/w", &Asked::From("design-z".into())).unwrap_err();
+    assert_eq!(r.code, ErrorCode::BadRequest);
+    assert!(r.message.contains("not a codex conversation id") && r.message.contains("proj#a1 \"design-a\" (conversation c-1"), "{}", r.message);
+    let named = resume::choose(&s.table(), AgentKind::Codex, "/w", &Asked::From("design-a".into())).unwrap();
+    assert_eq!(resume::seen_conv(Some(&named)), Some("c-1"));
+    let raw = resume::choose(&s.table(), AgentKind::Codex, "/w", &Asked::From(U.into())).unwrap();
+    assert_eq!(resume::seen_conv(Some(&raw)), None, "an id nobody was seen in is not written down");
+    assert_eq!(resume::seen_conv(Some(&Choice::Newest)), None);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Extensions asked at once never take a budget past the cap.
+#[test]
+fn helpers_extends_at_once_stay_within_the_cap() {
+    let dir = temp("extend-race");
+    let (s, _rx) = shared_at(&dir);
+    feed(&s, 1, vec![Event::started(started(10, "claude", AgentKind::Codex)), Event::TaskDelivered]);
+    let gate = std::sync::Barrier::new(12);
+    let ok = std::thread::scope(|sc| {
+        let runs: Vec<_> = (0..12).map(|_| sc.spawn(|| {
+            gate.wait();
+            super::extend::add(&s, 1, "proj#h", Some(10), |_| "proj#p".into(), 50).is_ok()
+        })).collect();
+        runs.into_iter().map(|r| r.join().unwrap()).filter(|ok| *ok).count()
+    });
+    assert_eq!((ok, s.table().map[&1].budget_min()), (6, 330), "30 + 6 x 50");
+    assert_eq!(records::replay(&s.log, &|_| None).unwrap().table.map[&1].budget_min(), 330);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn past(n: u64) -> super::past::Past {
+    super::past::Past { agent: AgentKind::Codex, cwd: "/w".into(), pane: format!("proj#{n}"), label: String::new(), conv: format!("c-{n}"), account: "P2".into(), last_ms: 1_000 + n }
+}
+
+/// The newest 64 stopped helpers are kept, the oldest go first.
+#[test]
+fn helpers_past_keeps_the_newest_sixty_four() {
+    let mut t = super::table::Table::default();
+    for n in (1..=70).rev() {
+        t.apply(n, 1_000 + n, &Event::Past(Box::new(past(n))));
+    }
+    assert_eq!(t.past.len(), 64);
+    assert_eq!((t.past.keys().min(), t.past.keys().max()), (Some(&7), Some(&70)), "1 to 6 were the oldest");
+    t.apply(71, 2_000, &Event::Past(Box::new(past(71))));
+    assert!(t.past.len() == 64 && !t.past.contains_key(&7) && t.past.contains_key(&71));
+}
+
+/// A rotation of the log carries what is kept of stopped helpers.
+#[test]
+fn helpers_past_rides_a_rotation() {
+    let dir = temp("past-rotate");
+    let (s, _rx) = shared_at(&dir);
+    for n in 1..=3 {
+        feed(&s, n, vec![Event::started(in_w(AgentKind::Codex, &format!("proj#{n}"), "")), Event::OwnConv(format!("c-{n}")), Event::Stopped { exited: false }]);
+    }
+    let kept = s.table().past.clone();
+    assert_eq!(kept.len(), 3);
+    records::append(&s.log, 1, &s.table(), 9, records::now_ms(), &Event::TaskDelivered);
+    let text = std::fs::read_to_string(&s.log).unwrap();
+    assert!(!text.contains("\tstarted\t") && text.matches("\tpast\t").count() == 3, "{text}");
+    assert_eq!(records::replay(&s.log, &|_| None).unwrap().table.past, kept);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

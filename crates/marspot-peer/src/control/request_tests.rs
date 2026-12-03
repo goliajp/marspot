@@ -159,6 +159,8 @@ fn helpers_start_defaults_and_refusals() {
         r#"{"op":"helper.start","args":{"agent":"codex","task":"  "}}"#,
         r#"{"op":"helper.start","args":{"agent":"codex","task":"t","isolation":"vm"}}"#,
         r#"{"op":"helper.start","args":{"agent":"codex","task":"t","resume":"a b"}}"#,
+        r#"{"op":"helper.start","args":{"agent":"claude","task":"t","resume":"--dangerously-skip-permissions"}}"#,
+        r#"{"op":"helper.start","args":{"agent":"codex","task":"t","resume":" -c"}}"#,
         r#"{"op":"helper.extend","args":{"name":"h"}}"#,
         r#"{"op":"helper.extend","args":{"name":"h","minutes":0}}"#,
         r#"{"op":"helper.extend","args":{"name":"h","minutes":361}}"#,

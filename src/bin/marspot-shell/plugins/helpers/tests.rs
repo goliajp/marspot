@@ -32,12 +32,9 @@ pub(super) fn started(parent: u64, caller: &str, agent: AgentKind) -> Started {
         task_sha: "ab".repeat(32),
         label: String::new(),
         title: String::new(),
-        conv: None,
-        root: None,
-        stop_at: None,
+        conv: None, root: None, stop_at: None,
         class: Some(marspot_peer::envelope::Mode::Prompting),
-        cwd: None,
-        pane: String::new(),
+        cwd: None, pane: String::new(),
     }
 }
 
@@ -290,10 +287,9 @@ fn helpers_reclaim_only_what_an_agent_started_once_its_parent_has_none() {
 fn helpers_expired_budget_goes_at_the_first_tick() {
     let dir = temp("budget");
     let (s, rx) = shared_at(&dir);
-    // reminded already: only the budget is on the clock
-    s.record(1, Event::Carried(Box::new(Helper { delivered_ms: Some(1_000), reminded_for: Some(1_000 + 30 * 60_000), ..Helper::new(1, started(10, "shell", AgentKind::Codex), 500) })));
+    s.record(1, Event::Carried(Box::new(Helper { delivered_ms: Some(1_000), ..Helper::new(1, started(10, "shell", AgentKind::Codex), 500) })));
     let now = records::now_ms();
-    assert_eq!(timers::next_ms(&s.table(), &IdSet::default(), &IdMap::default(), &IdMap::default(), now), Some(1_000 + 30 * 60_000));
+    assert_eq!(timers::next_ms(&s.table(), &IdSet::default(), &IdMap::default(), &IdMap::default(), now), Some(1_000 + 25 * 60_000), "its reminder, never sent once the end is past");
     let jobs = timers::due_jobs(&s, s.epoch(), now, |_| true);
     assert!(matches!(jobs.as_slice(), [Job::Stopped { sid: 1, stop: Stop::Budget, .. }]));
     // once, however often the worker wakes
