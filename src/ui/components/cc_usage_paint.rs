@@ -91,14 +91,17 @@ pub(crate) fn paint_timeline_part(
     scratch: &mut String,
 ) {
     let (t0, t1) = span;
+    let view = Shown(view.0, view.1);
     let frac = |time: f64| (time - t0) / (t1 - t0);
     let now_x = t.x_of(frac(cc.clock.now_unix as f64));
     // the present: a solid line through every row, named above them
     let now_line = |p: &mut ViewPainter, top: f64, bottom: f64| {
-        p.fill_rounded_rect(
-            Rect { x: now_x, y_top: top, w: spec::px(metric::NOW_W), h: bottom - top },
-            palette::now(), 0.0, (palette::none(), 0.0),
-        );
+        if let Some((a, b)) = view.cut(top, bottom) {
+            p.fill_rounded_rect(
+                Rect { x: now_x, y_top: a, w: spec::px(metric::NOW_W), h: b - a },
+                palette::now(), 0.0, (palette::none(), 0.0),
+            );
+        }
     };
     match part {
         Part::Now => {
@@ -106,7 +109,7 @@ pub(crate) fn paint_timeline_part(
             let label = strings::t(Msg::TimelineNow);
             let w = cell.text_w(label);
             let x = (now_x - w * 0.5).clamp(t.left, (t.right - w).max(t.left));
-            mono(p, cell, x, t.now_top, cell.h, label, palette::now());
+            view.mono(p, cell, x, (t.now_top, cell.h), label, palette::now());
         }
         Part::Row(row) => {
             let Some(a) = cc.accounts.get(row) else { return };
@@ -115,60 +118,84 @@ pub(crate) fn paint_timeline_part(
             scratch.clear();
             scratch.push_str(&a.name);
             cut_to_columns(scratch, t.name_cols);
-            mono(p, cell, t.left, top, t.row_h, scratch, palette::fg());
+            view.mono(p, cell, t.left, (top, t.row_h), scratch, palette::fg());
             for (idx, w) in a.windows.iter().enumerate() {
                 // No reset means no extent: the card still names the
                 // window, but there is nothing here to draw it against.
                 let Some(reset) = w.reset_unix else { continue };
                 let (start, end) = ((reset - w.span_secs) as f64, reset as f64);
                 // The track is the window's whole extent; the colour
-                // covers the used part of it.
+                // covers the used part of it.  Whole or not at all, as
+                // a card's bars are.
                 let bar = t.bar(row, idx, a.windows.len(), cell.h, frac(start), frac(end));
-                paint_bar(p, bar, w.util);
+                if view.holds(bar.y_top, bar.h) {
+                    paint_bar(p, bar, w.util);
+                }
                 scratch.clear();
                 w.write_tag(scratch);
                 let x = t.cut_tag(scratch, bar.x + bar.w, cell.w);
-                mono(p, cell, x, bar.y_top, bar.h, scratch, palette::fg_sec());
+                view.mono(p, cell, x, (bar.y_top, bar.h), scratch, palette::fg_sec());
             }
             now_line(p, top, bottom);
         }
-        Part::Axis => paint_dates(p, cc, t, cell, span, scratch),
+        Part::Axis => paint_dates(p, cc, (t, view), cell, span, scratch),
+    }
+}
+
+/// The band of the window the panel's content shows, top and bottom.
+/// A part of the timeline half in it is drawn, as a card half in it
+/// is: its lines cut at the band's edges, each line of text and each
+/// bar shown whole or not at all, as glyphs and rounded bars cannot
+/// be cut.
+#[derive(Debug, Clone, Copy)]
+struct Shown(f64, f64);
+
+impl Shown {
+    fn holds(&self, top: f64, h: f64) -> bool {
+        top >= self.0 - 1e-6 && top + h <= self.1 + 1e-6
+    }
+
+    /// `top .. bottom` cut to the band, `None` when none of it is in.
+    fn cut(&self, top: f64, bottom: f64) -> Option<(f64, f64)> {
+        let (a, b) = (top.max(self.0), bottom.min(self.1));
+        (b > a).then_some((a, b))
+    }
+
+    /// [`mono`] for a line whole in the band.
+    fn mono(&self, p: &mut ViewPainter, cell: Cell, x: f64, (top, h): (f64, f64), s: &str, color: [f32; 4]) {
+        if self.holds(top + (h - cell.h) * 0.5, cell.h) {
+            mono(p, cell, x, top, h, s, color);
+        }
     }
 }
 
 /// A dashed rule up through the rows at every midnight: the dashes
 /// that start in `row`, in the one rhythm that starts at the first
 /// row, so rows drawn one at a time make whole rules.  A dash that
-/// comes down from a row out of view is drawn from this row's top, and
-/// none runs past the bottom of the `view`.
+/// comes down from a row not drawn at all (one scrolled wholly out of
+/// view) is drawn from the top of the view, and every dash is cut at
+/// the view's edges.
 ///
 /// The rules carry each date up into the plot, so a bar's end is read
 /// against a date in place.  Dashed and faint because they are
 /// reference: the one line that has to stay solid is the present.
-fn paint_day_rules(
-    p: &mut ViewPainter,
-    t: &Timeline,
-    (cell, clock): (Cell, &Clock),
-    (t0, t1): (f64, f64),
-    (row, (view_top, view_bottom)): (usize, (f64, f64)),
-) {
+fn paint_day_rules(p: &mut ViewPainter, t: &Timeline, (cell, clock): (Cell, &Clock), (t0, t1): (f64, f64), (row, view): (usize, Shown)) {
     let dash = cell.h * metric::GRID_DASH_CELLS;
     let pitch = dash + cell.h * metric::GRID_GAP_CELLS;
     // the first dash starting at or below `y`, counted the same way for
     // every row so that each dash has exactly one
     let first_at = |y: f64| ((y - t.rows_top) / pitch - 1e-9).ceil().max(0.0) as usize;
     let top = t.row_top(row);
-    let above_shown = row == 0 || t.row_top(row - 1) >= view_top;
-    let from = first_at(if above_shown { top } else { top - dash });
+    // as the tree finds it: a row with any of it in view is drawn
+    let above_drawn = row == 0 || view.cut(t.row_top(row - 1), top).is_some();
+    let from = first_at(if above_drawn { top } else { top - dash });
     let to = first_at(t.row_top(row + 1));
-    let end = t.rows_bottom().min(view_bottom);
     let mut day = t0 as i64;
     while day as f64 <= t1 {
         let x = t.x_of((day as f64 - t0) / (t1 - t0));
         for k in from..to {
             let y = t.rows_top + k as f64 * pitch;
-            let (a, b) = (y.max(top), (y + dash).min(end));
-            if b > a {
+            if let Some((a, b)) = view.cut(y, (y + dash).min(t.rows_bottom())) {
                 p.fill_rounded_rect(
                     Rect { x, y_top: a, w: metric::DAY_RULE_PX, h: b - a },
                     palette::grid(), 0.0, (palette::none(), 0.0),
@@ -180,7 +207,7 @@ fn paint_day_rules(
 }
 
 /// The date under every day rule that has room for one.
-fn paint_dates(p: &mut ViewPainter, cc: &CcUsageRender, t: &Timeline, cell: Cell, (t0, t1): (f64, f64), scratch: &mut String) {
+fn paint_dates(p: &mut ViewPainter, cc: &CcUsageRender, (t, view): (&Timeline, Shown), cell: Cell, (t0, t1): (f64, f64), scratch: &mut String) {
     let day_w = t.plot_w * 86_400.0 / (t1 - t0);
     let stride = Timeline::axis_stride(day_w, cell.w);
     // The range starts and ends on midnights, so the first rule is its
@@ -195,7 +222,7 @@ fn paint_dates(p: &mut ViewPainter, cc: &CcUsageRender, t: &Timeline, cell: Cell
             let _ = write!(scratch, "{month}/{d}");
             // A date that would cross the card's padding is left out.
             if let Some(lx) = t.centred_label_x(x, cell.text_w(scratch)) {
-                mono(p, cell, lx, t.axis_top, cell.h, scratch, palette::fg_muted());
+                view.mono(p, cell, lx, (t.axis_top, cell.h), scratch, palette::fg_muted());
             }
         }
         day = cc.clock.next_day_start(day);

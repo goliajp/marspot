@@ -64,12 +64,14 @@ fn card_box(ui: &mut Ui<'_>, (w, h): (f64, f64), f: impl FnOnce(&mut Ui<'_>)) {
 }
 
 /// The timeline's card, with a node for each part of the plot from
-/// the `NOW` line down to the dates.
+/// the `NOW` line down to the dates.  Each is a container, so a part
+/// half in view is drawn, as a card is; what is inside it is cut or
+/// left out by `cc_usage_paint`.
 fn timeline_card(ui: &mut Ui<'_>, t: &Timeline, cell_h: f64) {
     let w = Length::Px(t.card.w);
     let part = |ui: &mut Ui<'_>, (top, bottom): (f64, f64), tag: u32, data: u32| {
         placed(ui, (0.0, top - t.card.y_top), |ui| {
-            ui.leaf(tag, w, Length::Px(bottom - top)).leaf(tag, [data, 0]);
+            ui.zstack(Align::TopLeading, |_| {}).width(w).height(Length::Px(bottom - top)).leaf(tag, [data, 0]);
         });
     };
     card_box(ui, (t.card.w, t.card.h), |ui| {

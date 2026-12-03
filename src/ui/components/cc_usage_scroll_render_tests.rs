@@ -25,12 +25,19 @@ fn accounts(n: usize, last: &str) -> Vec<CcUsageAccountRender> {
         .map(|i| CcUsageAccountRender { name: format!("Claude {}", i + 1), ..base[i % base.len()].clone() })
         .collect();
     all[n - 1].name = last.to_string();
+    // two windows, so its row has a bar on either side of a cut
+    all[n - 1].windows = base[0].windows.clone();
     all
 }
 
 /// One frame of the panel with `n` accounts over two panes, and the
 /// panel's frame.
 fn draw(renderer: &mut MetalRenderer, surface: &Rc<RefCell<CcUsageSurface>>, n: usize, last: &str) -> (Vec<u8>, usize, Rect) {
+    draw_with(renderer, surface, n, |a| a[n - 1].name = last.to_string())
+}
+
+/// [`draw`] of the accounts as `edit` leaves them.
+fn draw_with(renderer: &mut MetalRenderer, surface: &Rc<RefCell<CcUsageSurface>>, n: usize, edit: impl FnOnce(&mut Vec<CcUsageAccountRender>)) -> (Vec<u8>, usize, Rect) {
     let panes = [pane("api", "", SessionState::Idle), pane("web", "", SessionState::Idle)];
     let mut rect = None;
     let mut wr = WindowRender::new();
@@ -40,7 +47,8 @@ fn draw(renderer: &mut MetalRenderer, surface: &Rc<RefCell<CcUsageSurface>>, n: 
         let l = shape.layout;
         let at = cc_usage_modal::panel_rect(n, 2, l.window_w, l.window_h, cw, ch, l.top_inset);
         rect = Some(at);
-        let accounts = accounts(n, last);
+        let mut accounts = accounts(n, "Kimi A");
+        edit(&mut accounts);
         r.set_cc_usage(Some(CcUsageRender { rect: at, updated_label, accounts, clock, pointer: None, surface: Rc::clone(surface) }));
     })
     .expect("a frame");
@@ -156,5 +164,57 @@ fn chrome_the_accounts_panel_scrolls_to_its_last_account() {
             assert!(inside(bar, thumb), "{case}: the bar's ink {bar:?} is not on its thumb {thumb:?}");
             assert!(thumb.y_top + thumb.h > view_bottom - s.view.h * 0.1, "{case}: at the end the thumb is at the bottom");
         }
+    }
+}
+
+/// Where a change to the last account's first window, and one to its
+/// second, show inside its timeline row, with the view's bottom edge
+/// between the row's two bars.  Also the row and the view.
+fn half_row(renderer: &mut MetalRenderer, n: usize) -> (Ink, Ink, Rect, Rect) {
+    let surface = Rc::new(RefCell::new(CcUsageSurface::default()));
+    let (_, w, rect) = draw(renderer, &surface, n, "Kimi A");
+    let (cw, ch) = renderer.cell_dims();
+    let view = PanelChrome::new(rect, 0.0).content;
+    let shape = Shape::of(&accounts(n, "Kimi A"));
+    let content_h = content_height(view.w, ch, n, (shape.window_rows, shape.reset_rows));
+    let t = cards_and_timeline(Rect { h: content_h, ..view }, Cell { w: cw, h: ch, ascent: 0.0 }, &shape).1.expect("a timeline");
+    let first = t.bar(n - 1, 0, 2, ch, 0.0, 1.0);
+    let cut_at = first.y_top + first.h + ch * cc_usage_modal::metric::TIMELINE_BAR_GAP_CELLS * 0.5;
+    surface.borrow_mut().wheel(cut_at - (view.y_top + view.h), Instant::now());
+    let y = surface.borrow().scroll.y();
+    let row = Rect { x: t.card.x, y_top: t.row_top(n - 1) - y, w: t.card.w, h: t.row_h };
+    let util = |window: usize, u: f32| move |a: &mut Vec<CcUsageAccountRender>| a[n - 1].windows[window].util = Some(u);
+    let (low, _, _) = draw_with(renderer, &surface, n, util(0, 0.1));
+    let (high, _, _) = draw_with(renderer, &surface, n, util(0, 0.9));
+    let (other, _, _) = draw_with(renderer, &surface, n, util(1, 0.1));
+    let (other_high, _, _) = draw_with(renderer, &surface, n, util(1, 0.9));
+    let within = |a: &[u8], b: &[u8]| {
+        let (x0, x1) = (row.x.max(0.0) as usize, (row.x + row.w) as usize);
+        let (y0, y1) = (row.y_top.max(0.0) as usize, ((row.y_top + row.h) as usize).min(a.len() / 4 / w));
+        let px = (y0..y1).flat_map(|py| (x0..x1).map(move |px| (px, py))).filter(|&(px, py)| a[(py * w + px) * 4..(py * w + px) * 4 + 3] != b[(py * w + px) * 4..(py * w + px) * 4 + 3]);
+        px.fold(None, |s, (x, y)| Some(s.map_or(((x, x), (y, y)), |((x0, x1), (y0, y1)): ((usize, usize), (usize, usize))| ((x0.min(x), x1.max(x)), (y0.min(y), y1.max(y))))))
+    };
+    (within(&low, &high), within(&other, &other_high), row, view)
+}
+
+/// The columns and rows a change was seen in, first and last.
+type Ink = Option<((usize, usize), (usize, usize))>;
+
+/// A timeline row half in view is drawn as a card half in view is: the
+/// bar wholly inside the view is there, the one across its edge is
+/// left out, and nothing of the row reaches below the view.
+#[test]
+fn chrome_a_timeline_row_half_in_view_is_cut_at_the_edge() {
+    let Ok(mut renderer) = MetalRenderer::new_headless() else {
+        eprintln!("SKIPPED: no Metal device");
+        return;
+    };
+    for scale in [1.0, 2.0] {
+        let (first, second, row, view) = density_kit::at_scale(scale, || half_row(&mut renderer, 20));
+        let view_bottom = view.y_top + view.h;
+        assert!(row.y_top < view_bottom && row.y_top + row.h > view_bottom, "{scale}x: the row {row:?} is not across the view's bottom {view_bottom}");
+        let first = first.unwrap_or_else(|| panic!("{scale}x: the bar inside the view was not drawn"));
+        assert!((first.1.1 as f64) < view_bottom, "{scale}x: the row is drawn down to {}, below the view at {view_bottom}", first.1.1);
+        assert_eq!(second, None, "{scale}x: the bar across the view's edge was drawn");
     }
 }

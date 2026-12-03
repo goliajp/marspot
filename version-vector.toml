@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1356"  # the five-hour windows are read only on a pass the shadow works out, and handed over without a copy
-core    = "0.12.938"  # the wheel at an end of the accounts panel draws nothing again
+core    = "0.12.939"  # a timeline row half in view is cut at the edge, as a card is
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record
