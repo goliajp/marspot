@@ -3,9 +3,17 @@ use crate::shell_proto::FrameReader;
 use std::os::unix::net::UnixStream;
 use std::time::{Duration, Instant};
 
+/// A connected pair whose reading end gives up after 20 s.  The timeout is
+/// set here, before the writer can close its end: macOS refuses
+/// SO_RCVTIMEO on a socket whose peer is gone (EINVAL).
+fn pair() -> (UnixStream, UnixStream) {
+    let (a, b) = UnixStream::pair().unwrap();
+    b.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    (a, b)
+}
+
 /// Every frame `peer` gets until the writer's end closes.
 fn read_all(mut peer: UnixStream) -> Vec<(MsgType, Vec<u8>)> {
-    peer.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
     let mut reader = FrameReader::new();
     let mut got = Vec::new();
     while let Some(f) = reader.read_known(&mut peer, |t, p| (t, p.to_vec())).unwrap() {
@@ -38,7 +46,7 @@ fn payload(out: &mut Vec<u8>, sender: u8, seq: u32) {
 fn frames_from_many_threads_arrive_whole_and_each_senders_in_order() {
     const SENDERS: u8 = 6;
     const EACH: u32 = 2000;
-    let (a, b) = UnixStream::pair().unwrap();
+    let (a, b) = pair();
     let reading = std::thread::spawn(move || read_all(b));
     let w = Arc::new(FrameWriter::new("test-writer", a, 4 * 1024 * 1024));
     let threads: Vec<_> = (0..SENDERS)
@@ -106,7 +114,7 @@ fn a_refused_frame_does_not_leave_the_queue_large() {
 
 #[test]
 fn a_panic_while_encoding_leaves_no_part_of_a_frame() {
-    let (a, b) = UnixStream::pair().unwrap();
+    let (a, b) = pair();
     let reading = std::thread::spawn(move || read_all(b));
     let w = FrameWriter::new("test-writer", a, 1024 * 1024);
     assert!(w.send_with(MsgType::KeyEvent, |out| out.push(1)));
@@ -127,7 +135,7 @@ fn a_panic_while_encoding_leaves_no_part_of_a_frame() {
 
 #[test]
 fn close_writes_everything_queued_before_the_end() {
-    let (a, b) = UnixStream::pair().unwrap();
+    let (a, b) = pair();
     let mut w = FrameWriter::new("test-writer", a, 4 * 1024 * 1024);
     // far more than the socket holds, with nobody reading yet
     for seq in 0..400u32 {
