@@ -247,7 +247,7 @@ impl ShellApp {
         // motivated this rewrite — it's harmless here but cleaner to
         // make the ordering explicit).  shutdown_active blocks until
         // the active core process is reaped.
-        self.shutdown_active("retiring active for single-core swap (UPDATE_SWAP)", Retire::Live);
+        self.retire_for_update("retiring active for single-core swap (UPDATE_SWAP)");
         // A fresh core knows nothing about the panes, so the memo of
         // what each pane has already been told has to go with the old
         // one -- see `ShellPluginHost::declared`.

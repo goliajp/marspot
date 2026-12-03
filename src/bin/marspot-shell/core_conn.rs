@@ -59,6 +59,8 @@ pub(super) struct CoreConn {
     /// supervisor takes it for hung.  Shared with the frame layer,
     /// which writes its reports on a clone of the same socket.
     pub(super) stalled: Arc<AtomicBool>,
+    /// The version line the core said it runs, after its handshake.
+    pub(super) version: Option<String>,
 }
 
 /// How long a write to a core's control socket may make no progress.

@@ -57,6 +57,7 @@ impl ShellApp {
                     self.flush_pane_decls();
                     self.show_early_frames();
                     self.send_install_asks(true);
+                    self.send_version_from();
                 } else {
                     lx_event!(
                         "HELLO_MISMATCH",
@@ -89,6 +90,11 @@ impl ShellApp {
                 }
             }
             ShellInbox::PointerShape(shape) => marspot::app_pointer::set_shape(shape),
+            ShellInbox::CoreVersion(line) => {
+                if let Some(c) = self.active.as_mut() {
+                    c.version = Some(line);
+                }
+            }
             ShellInbox::CaretRect(rect, window_id) => {
                 // NOT `ctx` — the control socket is drained in
                 // `user_event`, which is an event about the process and

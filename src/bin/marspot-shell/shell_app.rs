@@ -84,6 +84,9 @@ pub(crate) struct ShellApp {
     /// transitions and call `presenter.set_banner` only when it
     /// actually changes.
     pub(crate) banner_kind: Option<banner::Shown>,
+    /// The version line of the core retired for an update, for the next
+    /// core to finish its handshake; see `self_exec::version_from`.
+    pub(crate) version_from: Option<String>,
     /// This boot came up under the crash-loop brake: reattach only,
     /// spawn nothing fresh, restore no extra windows.  Read once from
     /// `MARSPOT_SAFE_MODE` (set in `main`, inherited by the core).

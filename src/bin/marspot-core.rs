@@ -1405,6 +1405,8 @@ enum CoreEvent {
     ShellPaneControl(Frame),
     HelperStrip(marspot::shell_proto::HelperStrip),
     Notice(String),
+    /// The version line of the core this one replaced.
+    VersionFrom(String),
     InstallAsk(marspot::shell_proto::InstallAsk),
     PaneReport(u64, Frame),
     /// A background reconnect finished.  `Some(stream)` swaps the
@@ -1952,6 +1954,8 @@ mod bell;
 mod l3_reader;
 #[path = "marspot-core/shell_reader.rs"]
 mod shell_reader;
+#[path = "marspot-core/shell_said.rs"]
+mod shell_said;
 #[path = "marspot-core/pane_control.rs"]
 mod pane_control;
 #[path = "marspot-core/helper_strip_records.rs"]
@@ -2978,31 +2982,15 @@ fn main() {
                     // one pane's output.
                 }
                 CoreEvent::SwapIdleL3 => app.swap_idle_l3(),
-                CoreEvent::Hello(v) => {
-                    to_ack.push((MsgType::HelloAck, encode_hello_ack(v.min(PROTO_VERSION))));
-                    app.pane_control.caps_after_hello();
-                }
+                CoreEvent::Hello(v) => app.hello(v, to_ack),
+                CoreEvent::VersionFrom(old) => app.version_from(&old),
                 CoreEvent::Ping(nonce, retire) => web_panes::ping(&app.event_tx, nonce, retire, to_ack),
                 CoreEvent::FramePace => {
                     frames::pace();
                     to_ack.push((MsgType::FramePaceAck, Vec::new()));
                 }
                 CoreEvent::FrameShown(window, surface) => frames::shown(app, window, surface),
-                CoreEvent::IconMask(symbol, point_px, side, mask) => {
-                    if marspot::ui::system::macos::icons::deliver(symbol, point_px, side, mask) {
-                        for w in app.windows.iter_mut() {
-                            w.needs_render = true;
-                        }
-                    } else {
-                        lx_warn!(
-                            "core.icon.refused",
-                            "an icon from the shell that was not asked for",
-                            symbol = symbol,
-                            point_px = point_px,
-                            side = side
-                        );
-                    }
-                }
+                CoreEvent::IconMask(symbol, point_px, side, mask) => app.icon_mask(symbol, point_px, side, mask),
                 CoreEvent::PaneBadge(sid, text) => {
                     app.set_pane_badge(sid, text);
                 }

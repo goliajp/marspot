@@ -58,6 +58,9 @@ pub const MENU_TIP: u32 = 22;
 pub const TOOLBAR_SLOT: u32 = 14;
 /// The version label.  `data` is its x and baseline, as `f32` bits.
 pub const VERSION: u32 = 15;
+/// The update hint in the version label's place, at the node's x.
+/// `data` is its baseline, as `f32` bits, and its brightness step.
+pub const VERSION_HINT: u32 = 23;
 /// The sidebar's add button.  See `sidebar_view`.
 pub const SIDEBAR_ADD: u32 = 16;
 /// A sidebar row and its close button, which is the row's spot; its
@@ -254,6 +257,7 @@ pub(super) fn paint(
         MENU_TIP => crate::ui::components::context_menu_view::paint_tip(p, rect, label),
         TOOLBAR_SLOT => crate::ui::components::toolbar_view::paint_button(p, rect, data, state),
         VERSION => crate::ui::components::toolbar_view::paint_version(p, data),
+        VERSION_HINT => crate::ui::components::toolbar_view::paint_version_hint(p, rect, data),
         SIDEBAR_ADD => crate::ui::components::sidebar_view::paint_add(p, rect, data, state),
         SIDEBAR_ROW => crate::ui::components::sidebar_view::paint_row(p, rect, spot, label, data, state),
         SIDEBAR_HELPERS => crate::ui::components::sidebar_view::paint_helpers(p, rect, label, data, state),

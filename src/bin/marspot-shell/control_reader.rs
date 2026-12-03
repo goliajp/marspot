@@ -73,6 +73,8 @@ pub(crate) enum ShellInbox {
     CountdownCancel(u64, marspot::shell_proto::CancelBy),
     /// The core drew the countdown over this pane that started then.
     CountdownShown(u64, u64),
+    /// The version line the core runs.
+    CoreVersion(String),
 }
 
 pub(crate) mod pane_wakes;
@@ -163,6 +165,9 @@ pub(crate) fn control_reader_loop(mut stream: UnixStream, tx: Sender<ShellInbox>
                     MsgType::CountdownCancel => marspot::shell_proto::decode_countdown_cancel(&frame.payload)
                         .ok()
                         .map(|(sid, by)| ShellInbox::CountdownCancel(sid, by)),
+                    MsgType::CoreVersion => {
+                        marspot::shell_proto::decode_version_line(&frame.payload).ok().map(ShellInbox::CoreVersion)
+                    }
                     MsgType::CountdownShown => marspot::shell_proto::decode_countdown_shown(&frame.payload)
                         .ok()
                         .map(|(sid, at)| ShellInbox::CountdownShown(sid, at)),

@@ -37,6 +37,11 @@
 #                           no window) under the first pane, through the
 #                           core's dev seam, and measure them with the rest
 
+#   IDLE_UPDATED_FROM       start the shell as a self update hands over to
+#                           it, the core before it having run this version
+#                           line: the toolbar shows the update hint, which
+#                           has to have come and gone before the settling
+#                           ends, so what is measured is the idle after it
 #   IDLE_REMOTE             switch remote access on (remote_enabled) with no
 #                           device connected; with IDLE_READINGS the remote
 #                           process is also measured alone, under
@@ -140,6 +145,7 @@ PY
 env SHELL="$IDLE_SHELL" MARSPOT_SESSION_BIN="$SESSION_BIN" MARSPOT_CORE_BIN="$CORE_BIN" \
   ${IDLE_WINDOW_STATE:+MARSPOT_DEV_WINDOW_STATE="$IDLE_WINDOW_STATE"} \
   ${IDLE_SHADOWS:+MARSPOT_DEV_SHADOWS="$IDLE_SHADOWS"} \
+  ${IDLE_UPDATED_FROM:+MARSPOT_UPDATED_FROM="$IDLE_UPDATED_FROM"} \
   nohup "$SHELL_BIN" >"$RUNLOG" 2>&1 < /dev/null & dev_record_pid $!
 disown
 
@@ -158,6 +164,11 @@ fi
 if [[ -n ${IDLE_WINDOW_STATE:-} ]]; then
   for (( i = 0; i < 200; i++ )); do grep -q $'\tDEV_WINDOW_STATE\t' "$APPLOG" && break; sleep 0.1; done
   grep -q $'\tDEV_WINDOW_STATE\t' "$APPLOG" || fail "the window was not put out of sight ($IDLE_WINDOW_STATE)"
+fi
+if [[ -n ${IDLE_UPDATED_FROM:-} ]]; then
+  for (( i = 0; i < 100; i++ )); do grep -q $'\tVERSION_HINT\t' "$APPLOG" && break; sleep 0.1; done
+  grep -q $'\tVERSION_HINT\t' "$APPLOG" || fail "the core was not told the version it took over from"
+  (( SETTLE > 3 )) || fail "IDLE_SETTLE must outlast the three seconds of the update hint"
 fi
 echo "==> $N panes and $SHADOWS shadow panes up ($(dev_session_pids | wc -l | tr -d ' ') L3), settling ${SETTLE}s"
 sleep "$SETTLE"

@@ -130,6 +130,7 @@ pub(super) fn decode_frame(t: MsgType, payload: &[u8]) -> Option<CoreEvent> {
         | MsgType::PaneCountdown
         | MsgType::PaneCountdownEnd => Some(CoreEvent::ShellPaneControl(Frame::new(t, payload.to_vec()))),
         MsgType::Notice => marspot::shell_proto::decode_notice(payload).ok().map(CoreEvent::Notice),
+        MsgType::VersionFrom => marspot::shell_proto::decode_version_line(payload).ok().map(CoreEvent::VersionFrom),
         MsgType::InstallAsk => marspot::shell_proto::decode_install_ask(payload).ok().map(CoreEvent::InstallAsk),
         MsgType::HelperStrip => marspot::shell_proto::decode_helper_strip(payload)
             .ok()

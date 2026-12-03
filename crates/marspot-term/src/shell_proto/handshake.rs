@@ -77,9 +77,47 @@ pub fn decode_frame_cells(payload: &[u8]) -> Option<u32> {
     payload.try_into().ok().map(u32::from_le_bytes)
 }
 
+/// The longest version line either side sends or takes.
+pub const VERSION_LINE_MAX: usize = 64;
+
+/// CORE_VERSION (core → shell) and VERSION_FROM (shell → core): a
+/// version line as the toolbar shows it, `0.24.0 (core 0.12.930)`, in
+/// UTF-8.  A core sends its own after its `HelloAck`; the shell sends a
+/// new core the line of the core it replaced, after that core's
+/// `HelloAck`.  Each is sent once, and an image from before them skips
+/// the type, so either side may be the older one.
+pub fn encode_version_line(line: &str) -> Vec<u8> {
+    line.as_bytes().to_vec()
+}
+/// Refuses an empty or overlong line and anything but printable ASCII:
+/// the label is laid out one cell per character.
+pub fn decode_version_line(payload: &[u8]) -> io::Result<String> {
+    let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, format!("version line {why}"));
+    if payload.is_empty() || payload.len() > VERSION_LINE_MAX {
+        return Err(bad("empty or longer than the limit"));
+    }
+    let line = std::str::from_utf8(payload).map_err(|_| bad("not UTF-8"))?;
+    if !line.bytes().all(|b| b == b' ' || b.is_ascii_graphic()) {
+        return Err(bad("has a character other than printable ASCII"));
+    }
+    Ok(line.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_version_line_round_trips_and_a_bad_one_is_refused() {
+        let line = "0.24.0 (core 0.12.930)";
+        assert_eq!(decode_version_line(&encode_version_line(line)).unwrap(), line);
+        assert!(decode_version_line(b"").is_err());
+        assert!(decode_version_line(&[b'1'; VERSION_LINE_MAX + 1]).is_err());
+        assert!(decode_version_line(&[0xff, 0xfe]).is_err());
+        assert!(decode_version_line(b"0.24.0\n(core)").is_err());
+        assert!(decode_version_line("0.24.0 (core\u{ff10})".as_bytes()).is_err());
+        assert!(decode_version_line("0.24.0\u{202e}".as_bytes()).is_err());
+    }
 
     #[test]
     fn a_retire_ping_carries_its_nonce_and_its_flag() {
