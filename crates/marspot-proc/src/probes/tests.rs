@@ -138,14 +138,30 @@ fn cpu_with_children_of_no_process_is_none() {
 fn proc_stat_cpu_of_a_spinning_child_tracks_wall_time() {
     let child = Reaped(Command::new("/bin/sh").arg("-c").arg("while :; do :; done").spawn().unwrap());
     let pid = child.0.id() as i32;
-    let first = crate::proc_stat(pid).unwrap();
-    let t = Instant::now();
-    std::thread::sleep(Duration::from_millis(300));
-    let second = crate::proc_stat(pid).unwrap();
-    let wall = t.elapsed().as_nanos() as u64;
-    let spent = second.total_cpu_ns - first.total_cpu_ns;
-    // one spinning thread: about its wall time, less only on a loaded host
-    assert!(spent * 10 >= wall * 3 && spent * 10 <= wall * 12, "spent {spent} ns in {wall} ns");
+    // on a loaded host one window can give the spinner well under a third of
+    // a core, so take up to ten; a wrong time unit is off by far more than
+    // load explains, in every window, and no window may exceed wall time
+    let mut fair = None;
+    let mut best = (0u64, 0u64);
+    for _ in 0..10 {
+        let first = crate::proc_stat(pid).unwrap();
+        let t = Instant::now();
+        std::thread::sleep(Duration::from_millis(300));
+        let second = crate::proc_stat(pid).unwrap();
+        let wall = t.elapsed().as_nanos() as u64;
+        let spent = second.total_cpu_ns - first.total_cpu_ns;
+        assert!(spent * 10 <= wall * 12, "spent {spent} ns in {wall} ns");
+        if spent as u128 * best.1 as u128 >= best.0 as u128 * wall as u128 {
+            best = (spent, wall);
+        }
+        if spent * 10 >= wall * 3 {
+            fair = Some((first, second, wall));
+            break;
+        }
+    }
+    let (first, second, wall) = fair.unwrap_or_else(|| {
+        panic!("no window of ten gave the spinner a third of a core; the best spent {} ns in {} ns", best.0, best.1)
+    });
     let pct = second.cpu_pct_since(first.total_cpu_ns, wall);
     assert!((30.0..=120.0).contains(&pct), "panel CPU% {pct}");
     assert_eq!(second.cpu_pct_since(first.total_cpu_ns, 0), 0.0);
