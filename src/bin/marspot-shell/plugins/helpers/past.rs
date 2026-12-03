@@ -77,9 +77,14 @@ impl Past {
 pub(super) fn keep(past: &mut BTreeMap<u64, Past>, sid: u64, p: Past) {
     past.retain(|_, q| q.conv != p.conv);
     if past.len() >= CAP && !past.contains_key(&sid) {
-        let first = past.iter().min_by_key(|(_, q)| q.last_ms).map(|(k, _)| *k);
-        if let Some(k) = first {
-            past.remove(&k);
+        let first = past.iter().min_by_key(|(_, q)| q.last_ms).map(|(k, q)| (*k, q.last_ms));
+        match first {
+            // older than all it would join: it is the one out
+            Some((_, oldest)) if p.last_ms < oldest => return,
+            Some((k, _)) => {
+                past.remove(&k);
+            }
+            None => {}
         }
     }
     past.insert(sid, p);
