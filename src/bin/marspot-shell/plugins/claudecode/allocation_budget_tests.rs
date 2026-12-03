@@ -58,6 +58,13 @@ fn allocation_budget_drops_a_kind_past_its_share_and_keeps_the_others() {
     assert_eq!(kept, OTHER / line_len("claude", "would_refuse_new", big), "a kind not named stops at `OTHER`");
     assert!(log.append(&ev(NOW, "used", big)).unwrap(), "another kind goes on");
     assert!(log.append(&ev(NOW, "bound", 10)).unwrap());
+    // `bound` filled to within two lines of its share
+    let b = line_len("claude", "bound", big);
+    let mut bound = line_len("claude", "bound", 10);
+    while bound + 2 * b <= share("bound") {
+        assert!(log.append(&ev(NOW, "bound", big)).unwrap());
+        bound += b;
+    }
     assert!(!log.append(&ev(NOW, "would_refuse_new", 10)).unwrap(), "a short line of a dropped kind stays out the rest of the day");
     let (wr, wr_small) = (line_len("claude", "would_refuse_new", big), line_len("claude", "would_refuse_new", 10));
     assert_eq!(dropped_in(&path), vec![("would_refuse_new".to_string(), 2, wr + wr_small)]);
@@ -69,10 +76,9 @@ fn allocation_budget_drops_a_kind_past_its_share_and_keeps_the_others() {
     assert!(!again.append(&ev(NOW + 1, "would_refuse_new", 10)).unwrap());
     assert_eq!(dropped_in(&path), vec![("would_refuse_new".to_string(), 3, wr + 2 * wr_small)]);
     assert_eq!(counter_lines(&d).len(), 1, "no second counter line after the restart");
-    // and the bytes of a kind still under its share: `bound` stops where it would have
-    let b = line_len("claude", "bound", big);
-    let left = share("bound") - line_len("claude", "bound", 10);
-    assert_eq!(fill(&mut again, "bound", big), left / b);
+    // and the bytes of a kind still under its share: `bound` takes one more line, not a new share
+    assert_eq!(fill(&mut again, "bound", big), (share("bound") - bound) / b);
+    assert!((share("bound") - bound) / b <= 1);
 
     // readers see the facts, never the counter lines
     let kinds: Vec<String> = again.read_since(NOW - 10, NOW + 10).into_iter().map(|e| e.kind).collect();

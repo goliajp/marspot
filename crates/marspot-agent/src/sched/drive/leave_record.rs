@@ -10,9 +10,12 @@
 //! `TARGET_H`, where the plan acts (by `BAND`), at most one line every
 //! `CHANGE_GAP_S`; or the hours moved by a fifth (a quarter hour at
 //! least) or the panes on it changed since the last line, at most one
-//! every `GAP_S`.  An account writes at most 288 lines a day; all the
-//! accounts together wrote 33 KB on the busiest recorded day.  The
-//! event log's share for the kind bounds the day whatever happens.
+//! every `GAP_S`.  An account writes at most 288 lines a day while the
+//! shell runs; a restart or a silent update forgets the last lines and
+//! writes one per account at once, so across restarts that is not
+//! strict, and the event log's share for the kind (64 KiB a day) is the
+//! cap.  All the accounts together wrote 33 KB on the busiest recorded
+//! day.
 
 use marspot_term::id_hash::IdMap;
 
@@ -129,10 +132,11 @@ pub struct Recorder {
 
 impl Recorder {
     /// Of `accounts`, a plan's at `now` (unix seconds), those a line is
-    /// due for, each remembered as written; an account the plan no
-    /// longer has is forgotten.
+    /// due for, each remembered as written; an account the plan has
+    /// not had for `GAP_S` is forgotten, so one left out of a pass or
+    /// two (its room unread) still keeps its gap.
     pub fn due(&mut self, accounts: Vec<Account>, now: i64) -> Vec<Account> {
-        self.last.retain(|p, _| accounts.iter().any(|a| a.profile == *p));
+        self.last.retain(|p, (at, _)| now - *at < GAP_S || accounts.iter().any(|a| a.profile == *p));
         let mut out = Vec::new();
         for a in accounts {
             if self.last.get(&a.profile).is_none_or(|(at, w)| a.due_after(w, now - at)) {

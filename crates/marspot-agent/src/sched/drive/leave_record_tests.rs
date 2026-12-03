@@ -97,15 +97,26 @@ fn sched_leave_record_a_real_change_writes_a_line() {
     assert_eq!(due(&mut r, 1.1, &[7, 8], 9 * GAP_S), 0, "nothing changed");
 }
 
-/// An account the plan no longer has is forgotten: when it comes back
-/// its line is written at once.
+/// An account the plan leaves out for a pass (its room unread) and has
+/// again within the gap writes nothing new: the gap still holds.
+#[test]
+fn sched_leave_record_an_account_back_within_the_gap_writes_nothing() {
+    let mut r = Recorder::default();
+    assert_eq!(r.due(vec![acct(1, 3.0, &[7]), acct(2, 3.0, &[8])], T0).len(), 2);
+    assert_eq!(r.due(vec![acct(1, 3.0, &[7])], T0 + 30).len(), 0);
+    assert_eq!(r.due(vec![acct(1, 3.0, &[7]), acct(2, 3.0, &[8])], T0 + 60).len(), 0, "back within the gap");
+    assert_eq!(r.due(vec![acct(1, 3.0, &[7]), acct(2, 1.5, &[8])], T0 + 120).len(), 0, "a crossing still waits for its gap");
+}
+
+/// An account the plan has not had for `GAP_S` is forgotten: when it
+/// comes back its line is written at once.
 #[test]
 fn sched_leave_record_a_pruned_account_is_forgotten() {
     let mut r = Recorder::default();
     assert_eq!(r.due(vec![acct(1, 3.0, &[7]), acct(2, 3.0, &[8])], T0).len(), 2);
-    assert_eq!(r.due(vec![acct(1, 3.0, &[7])], T0 + 30).len(), 0);
+    assert_eq!(r.due(vec![acct(1, 3.0, &[7])], T0 + GAP_S).len(), 0);
     assert_eq!(r.len(), 1);
-    assert_eq!(r.due(vec![acct(1, 3.0, &[7]), acct(2, 3.0, &[8])], T0 + 60).len(), 1);
+    assert_eq!(r.due(vec![acct(1, 3.0, &[7]), acct(2, 3.0, &[8])], T0 + GAP_S + 60).len(), 1);
 }
 
 #[test]

@@ -183,7 +183,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("helpers/<id>/result.md", External, "the helper agent", "the agent's", true),
     // the agent's own home; marspot reads no file in it
     e("helpers/<id>/**", External, "the helper agent, its container home", "removed with the helper", false),
-    e("plugins/claudecode/alloc_events/<date>.tsv", Fact, "claudecode allocation_events (alloc, sched)", "15 days, each kind its share of a day, 4 MiB a day", true),
+    e("plugins/claudecode/alloc_events/<date>.tsv", Fact, "claudecode allocation_events (alloc, sched; its plan, gate and leave_plan lines are derived records of what the shell decided)", "15 days, each kind its share of a day, 4 MiB a day", true),
     // summed from each hour's events once that hour ends, never rewritten,
     // and kept past the events it was summed from
     e("plugins/claudecode/alloc_hours/<n>.tsv", Fact, "claudecode allocation_hours (alloc)", "60 days, one file a month", true),
