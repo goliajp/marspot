@@ -138,7 +138,7 @@ PY
 }
 start_parent() { # environment of the session
   local i
-  pc send "$P1" "cd $SB/proj && FAKE_SIZE_LOG=$SIZES $* python3 $ROOT/bin/_peerbus_fake_claude.py $REGISTRY 1500 $SB/inbox.log" >/dev/null \
+  pc send "$P1" "cd $SB/proj && FAKE_SIZE_LOG=$SIZES $* $ROOT/bin/_as-claude.sh $ROOT/bin/_peerbus_fake_claude.py $REGISTRY 1500 $SB/inbox.log" >/dev/null \
     || die "could not start the stand-in Claude session"
   for (( i = 0; i < 60; i++ )); do
     pc list --json | python3 -c "import json,sys; ps=json.load(sys.stdin)['result']['panes']; sys.exit(0 if any(p['id']==$P1 and p['agent']=='claude' for p in ps) else 1)" && break

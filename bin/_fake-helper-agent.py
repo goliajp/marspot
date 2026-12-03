@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for claude, codex, gemini and kimi as a helper runs them,
-for bin/test-agent-control.sh.  Linked under each agent's name; which
-one it is comes from argv[0].
+for bin/test-agent-control.sh.  Linked under each agent's name, claude's
+link to _fake-claude.sh; which one it is comes from FAKE_AGENT or argv[0].
 
 It takes its task the way that agent does: claude after `--`, codex as
 its last argument, gemini after `-i`, kimi typed in once its screen is
@@ -50,7 +50,7 @@ import time
 import tty
 import uuid
 
-name = os.path.basename(sys.argv[0])
+name = os.environ.get("FAKE_AGENT") or os.path.basename(sys.argv[0])
 args = sys.argv[1:]
 
 
@@ -212,9 +212,8 @@ model = re.search(r"FAKE-MODEL=(\S+)", task)
 model = model and model.group(1)
 transcript = None
 if "FAKE-TOKENS" in task or model:
-    # what reads the record takes only a program called claude for one
-    if os.path.basename(ps("args").split(" ")[0]) != "claude":
-        os.execv(ps("comm"), ["claude"] + sys.argv)
+    if ps("args").split(" ")[0] != "claude":
+        sys.exit("a task that registers a Claude session starts this through _fake-claude.sh")
     transcript = register(model)
 cue = re.search(r"FAKE-(IDLE|APPROVE)=(\S+)", task)
 if cue and transcript:

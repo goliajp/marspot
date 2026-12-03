@@ -86,7 +86,8 @@ done
 rm -rf "$SB"
 mkdir -p "$SB/bin" "$SB/proj" "$REGISTRY"
 for p in .claude-profile-1 .codex-profile-1 .gemini-profile-1 .kimi-code-profile-1; do mkdir -p "$SB/home/$p"; done
-for a in claude codex gemini kimi; do ln -s "$ROOT/bin/_fake-helper-agent.py" "$SB/bin/$a"; done
+ln -s "$ROOT/bin/_fake-claude.sh" "$SB/bin/claude"
+for a in codex gemini kimi; do ln -s "$ROOT/bin/_fake-helper-agent.py" "$SB/bin/$a"; done
 ln -s "$ROOT/bin/_fake-docker.sh" "$SB/bin/docker"
 chmod +x "$ROOT/bin/_fake-helper-agent.py"
 export HOME="$SB/home"
@@ -177,7 +178,7 @@ done
 for (( i = 0; i < 30; i++ )); do pc run "$P1" --timeout 10 true >/dev/null 2>&1 && break; sleep 0.5; done
 
 echo "════ the parent: a Claude session with an inbox ════"
-pc send "$P1" "cd $SB/proj && python3 $ROOT/bin/_peerbus_fake_claude.py $REGISTRY 1500 $INBOX" >/dev/null || die "could not start the stand-in Claude session"
+pc send "$P1" "cd $SB/proj && $ROOT/bin/_as-claude.sh $ROOT/bin/_peerbus_fake_claude.py $REGISTRY 1500 $INBOX" >/dev/null || die "could not start the stand-in Claude session"
 for (( i = 0; i < 60; i++ )); do
   pc list --json | python3 -c "import json,sys; ps=json.load(sys.stdin)['result']['panes']; sys.exit(0 if any(p['id']==$P1 and p['agent']=='claude' for p in ps) else 1)" && break
   sleep 0.5
