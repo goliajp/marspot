@@ -67,6 +67,8 @@ mod codex_mail;
 mod codex_turns;
 mod codex_unheard;
 #[cfg(test)]
+mod codex_first_turn_tests;
+#[cfg(test)]
 mod codex_mail_tests;
 #[cfg(test)]
 mod live_tests;

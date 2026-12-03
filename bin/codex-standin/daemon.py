@@ -149,7 +149,7 @@ class Daemon:
         if method == "thread/resume":
             return self.resume(c, p)
         if method == "thread/read":
-            return {"thread": self.loaded(tid).view(False)}
+            return {"thread": self.loaded(tid).view(bool(p.get("includeTurns")))}
         if method == "thread/loaded/list":
             with self.mu:
                 return {"data": list(self.threads), "nextCursor": None}
