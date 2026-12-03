@@ -25,6 +25,7 @@ pub mod desk;
 pub mod engine;
 pub mod five;
 pub mod fleet;
+pub mod gauge;
 pub mod r#gen;
 pub mod matching;
 pub mod obs;
@@ -35,6 +36,7 @@ pub mod shadow;
 pub mod state;
 pub mod synth;
 pub mod trace;
+pub mod verdict;
 pub mod world;
 
 use crate::sched::level2::Limits;
@@ -184,6 +186,7 @@ fn add(a: &mut Terms, b: &Terms) {
     a.used += b.used;
     a.pane_h += b.pane_h;
     a.stranded += b.stranded;
+    a.measured += b.measured;
 }
 
 fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -> Outcome {
@@ -220,3 +223,5 @@ mod replay_tests;
 mod tests;
 #[cfg(test)]
 mod worlds_tests;
+#[cfg(test)]
+mod gauge_tests;

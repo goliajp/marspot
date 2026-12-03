@@ -30,7 +30,6 @@ use std::time::Instant;
 use marspot_agent::sched::level2::objective::Params;
 use marspot_agent::sched::level2::{Limits, Profile};
 use marspot_agent::sched::sim::{self, Config, Kind, Terms, world};
-use marspot_agent::sched::switch_cost::{Fit, Shares};
 
 pub struct Args {
     pub policy: Kind,
@@ -88,19 +87,6 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     Ok(a)
 }
 
-/// The rewrite shares fitted from the trace's samples by context where
-/// every bucket has enough, else one fit over all of them.
-fn shares(s: &sim::Script) -> Option<[Shares; 4]> {
-    let fits = marspot_agent::sched::switch_cost::by_length(&s.samples);
-    let each: Option<Vec<Shares>> = fits.iter().map(Fit::measured).collect();
-    if let Some(v) = each {
-        return Some([v[0], v[1], v[2], v[3]]);
-    }
-    let mut all = Fit::default();
-    s.samples.iter().for_each(|x| all.add(x));
-    all.measured().map(|x| [x; 4])
-}
-
 /// The load fitted to `--fit`, if given.
 fn fitted(a: &Args) -> Result<Option<sim::r#gen::Fit>, String> {
     let Some(p) = &a.fit else { return Ok(None) };
@@ -137,7 +123,7 @@ pub fn run(a: &Args) -> Result<String, String> {
     cfg.warmup = warmup;
     cfg.dense = a.dense;
     cfg.probe = a.calib;
-    cfg.shares = shares(&script);
+    cfg.shares = sim::gauge::shares(&script);
     let probes = if a.accounts { crate::strand_accts::probes(&script) } else { Vec::new() };
     cfg.probes = &probes;
     let t0 = Instant::now();

@@ -47,6 +47,25 @@ pub struct Terms {
     /// Not in the digest either: the Fable window left at renewals past
     /// what the week had left, weeks (Fable room other work stranded).
     pub stranded: f64,
+    /// Not in the digest: the refusals and switches at their measured
+    /// costs alone (`Params::MEASURED`), whatever profile the run is
+    /// priced by.
+    pub measured: f64,
+}
+
+impl Terms {
+    /// The total with refusals and switches at their measured costs.
+    pub fn total_measured(&self) -> f64 {
+        self.total - self.refusal_cost - self.switch_cost + self.measured
+    }
+}
+
+fn refusal_cost(q: &Params, rewrite: f64, rate: f64, attended: bool) -> f64 {
+    q.lambda * rewrite + q.tau_ref_h * rate + if attended { q.rho_att } else { 0.0 } + q.kappa0
+}
+
+fn switch_cost(q: &Params, rewrite: f64, rate: f64, cut: f64) -> f64 {
+    q.lambda * (rewrite + rate * q.tau_resume_h + cut) + q.kappa0
 }
 
 pub struct Price {
@@ -99,21 +118,20 @@ impl Price {
     }
 
     pub fn refusal(&mut self, now: i64, p: &Pane, rate: [f64; 2]) {
-        let q = self.params;
-        let c = q.lambda * self.rewrite(p, now) + q.tau_ref_h * (rate[0] + rate[1]) + if p.attended { q.rho_att } else { 0.0 } + q.kappa0;
+        let [c, m] = [self.params, Params::MEASURED].map(|q| refusal_cost(&q, self.rewrite(p, now), rate[0] + rate[1], p.attended));
         let t = self.at(now);
         t.refusals += 1;
         t.refusal_cost += c;
+        t.measured += m;
     }
 
     /// A switch of `p` at `now`; `cut`: the use of a turn it cut off, weeks.
     pub fn switch(&mut self, now: i64, p: &Pane, rate: [f64; 2], cut: f64) {
-        let q = self.params;
-        let b = (rate[0] + rate[1]) * q.tau_resume_h + cut;
-        let c = q.lambda * (self.rewrite(p, now) + b) + q.kappa0;
+        let [c, m] = [self.params, Params::MEASURED].map(|q| switch_cost(&q, self.rewrite(p, now), rate[0] + rate[1], cut));
         let t = self.at(now);
         t.switches += 1;
         t.switch_cost += c;
+        t.measured += m;
     }
 
     pub fn credits(&mut self, now: i64, paid: f64, unserved: f64) {

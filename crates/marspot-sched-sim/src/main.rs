@@ -8,6 +8,9 @@
 //! `sched-sim demand <trace> [--world W] [--seeds N]`: the demand a run
 //! is handed, the trace's against generated worlds' (`demand`).
 //!
+//! `sched-sim worlds --fit <trace> …`: the world check, every world on
+//! many seeds, each policy against today's rule with an interval (`worlds`).
+//!
 //! `sched-sim strand-day`: a made-up trace shaped like a day that
 //! stranded Fable room, for `run --trace` (`strand_day`).
 //!
@@ -50,6 +53,7 @@ mod strand_accts;
 mod strand_day;
 mod summary;
 mod words;
+mod worlds;
 
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -64,6 +68,7 @@ fn usage() -> ! {
     eprintln!("usage: sched-sim strand-day > <file>");
     eprintln!("usage: sched-sim rules <events> [--from <unix>] [--to <unix>]");
     eprintln!("usage: sched-sim run --policy today|planner|value|v5 (--world <name> | --trace <file>...) [--seed <n>] [--weeks <n>] [--warmup <n>] [--profile <p>] [--past-day <points>] [--dense] [--moves] [--measured] [--calib] [--accounts]");
+    eprintln!("usage: sched-sim worlds --fit <trace> [--worlds base,pure,twins,slack] [--seeds N] [--weeks N] [--warmup N] [--policies today,value,v5] [--profile p] [--threads N]");
     eprintln!("usage: sched-sim collect --out <dir> [--state <dir>] [--claude <projects dir>]... [--codex <sessions dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]");
     std::process::exit(2)
 }
@@ -134,6 +139,16 @@ fn main() {
             }
             Err(e) => {
                 eprintln!("sched-sim demand: {e}");
+                std::process::exit(2);
+            }
+        },
+        Some("worlds") => match worlds::parse(&args[1..]).and_then(|a| worlds::run(&a)) {
+            Ok((pass, s)) => {
+                print!("{s}");
+                std::process::exit(i32::from(!pass));
+            }
+            Err(e) => {
+                eprintln!("sched-sim worlds: {e}");
                 std::process::exit(2);
             }
         },
