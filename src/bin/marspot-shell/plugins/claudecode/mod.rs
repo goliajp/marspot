@@ -305,6 +305,7 @@ mod tests {
     use super::refusal::last_quota_refusal;
 
     mod acting;
+    mod auth_blip;
     mod refused;
     mod five_wait;
     mod settings_file;

@@ -12,6 +12,7 @@ use marspot_agent::types::wallet::Cap;
 use marspot::agent_resets::AccountResets;
 use marspot_peer::json::{self, Value};
 
+use super::auth::{self, Clock};
 use super::feed::{own_window, Account, Credits, OwnWindow, ReadState, Reading, StoredResets, Window};
 
 const PROFILE_PREFIX: &str = ".codex-profile-";
@@ -137,8 +138,10 @@ fn ask(bin: &Path, codex_home: &Path) -> Replies {
 #[allow(clippy::large_enum_variant)]
 pub(super) enum Outcome {
     Read { email: String, tier: String, reading: Reading },
-    /// Nobody is logged in there, or the login is refused.
-    AuthError,
+    /// Nobody is logged in there, or the login is refused: with this
+    /// status, where the error names one.  `current`: the home still has
+    /// the login it had when it was asked.
+    AuthError { http: Option<u16>, current: bool },
     Nothing,
 }
 
@@ -153,28 +156,28 @@ fn present<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     v.get(key).filter(|x| **x != Value::Null)
 }
 
-/// Is this message an error about the login, as opposed to any other
-/// failure?  The server has no error code for it, only the wording.
-fn auth_failed(msg: &Value) -> bool {
-    let Some(text) = msg.at(&["error", "message"]).and_then(Value::str) else {
-        return false;
-    };
-    let text = text.to_ascii_lowercase();
-    ["auth", "log in", "login", "401"].iter().any(|w| text.contains(w))
+/// The refusal in a message that is an error about the login, as
+/// opposed to any other failure.  The server has no error code for it,
+/// only the wording.
+fn auth_failed(msg: &Value) -> Option<Outcome> {
+    let text = msg.at(&["error", "message"]).and_then(Value::str)?.to_ascii_lowercase();
+    let about_login = ["auth", "log in", "login", "401"].iter().any(|w| text.contains(w));
+    let http = [401, 403].into_iter().find(|s: &u16| text.contains(&s.to_string()));
+    about_login.then_some(Outcome::AuthError { http, current: true })
 }
 
 pub(super) fn outcome(replies: &Replies, now: i64) -> Outcome {
     let (Some(account), Some(limits)) = (&replies.account, &replies.limits) else {
         return Outcome::Nothing;
     };
-    if auth_failed(account) || auth_failed(limits) {
-        return Outcome::AuthError;
+    if let Some(refused) = auth_failed(account).or_else(|| auth_failed(limits)) {
+        return refused;
     }
     let Some(result) = account.get("result") else {
         return Outcome::Nothing;
     };
     let Some(email) = result.at(&["account", "email"]).and_then(Value::str) else {
-        return Outcome::AuthError;
+        return Outcome::AuthError { http: None, current: true };
     };
     let Some(rate) = limits.at(&["result", "rateLimits"]) else {
         return Outcome::Nothing;
@@ -218,23 +221,21 @@ fn credits_of(c: &Value) -> Credits {
 /// The app-server's spelling of the cap fields.
 const CAP_KEYS: [&str; 5] = ["individualLimit", "spendControlReached", "rateLimitReachedType", "limit", "remainingPercent"];
 
-/// An auth error marks a home that has been read before; one that
-/// never was stays out of the feed, since there is nothing to say whose
-/// it is.
+/// An auth error puts the login of a home that has been read before in
+/// doubt; one that never was stays out of the feed, since there is
+/// nothing to say whose it is.
 pub(super) fn apply(account: &mut Account, outcome: Outcome, now: i64) {
-    account.read = match &outcome {
-        Outcome::Read { .. } => ReadState::Ok,
-        Outcome::AuthError => ReadState::AuthFailed,
-        Outcome::Nothing => ReadState::Unreachable,
-    };
     match outcome {
         Outcome::Read { email, tier, reading } => {
+            account.read = ReadState::Ok;
+            auth::taken(account, None, now);
             account.email = email;
             account.tier = tier;
             account.absorb(reading, now);
         }
-        Outcome::AuthError => account.auth_error = account.has_reading(),
-        Outcome::Nothing => {}
+        Outcome::AuthError { http, current } if account.has_reading() => auth::refused(account, http, current, now),
+        Outcome::AuthError { .. } => account.read = ReadState::AuthFailed,
+        Outcome::Nothing => account.read = ReadState::Unreachable,
     }
 }
 
@@ -242,32 +243,59 @@ pub(super) fn apply(account: &mut Account, outcome: Outcome, now: i64) {
 /// not installed is not asked and keeps what it had.  The stored
 /// resets each answer lists go to `resets`.
 pub(super) fn pass(home: &Path, held: Vec<Account>, now: i64, resets: &mut Vec<AccountResets>) -> Vec<Account> {
-    let mut held = held;
+    pass_by(home, held, &mut Clock::new(now), resets)
+}
+
+pub(super) fn pass_by(home: &Path, mut held: Vec<Account>, clock: &mut Clock, resets: &mut Vec<AccountResets>) -> Vec<Account> {
+    let now = clock.began;
     let mut out = Vec::new();
-    for h in homes(home) {
+    let homes = homes(home);
+    for h in &homes {
         let mut account = match held.iter().position(|a| a.name == h.name) {
             Some(i) => held.swap_remove(i),
             None => Account { name: h.name.clone(), ..Account::default() },
         };
         account.read = ReadState::NotCollected;
         account.login = super::login_read::codex(&h.path, now);
-        if let Some(bin) = cli(&h.path) {
-            account.account_id = crate::plugins::codex::account_id_of(&h.path);
-            let replies = ask(&bin, &h.path);
-            let profile = super::samples::profile_of(&h.name);
-            if let Some(r) = super::codex_resets::of_replies(&replies, now) {
-                let live = r.clone().live(now);
-                account.stored = Some(StoredResets { available: live.left_total(), nearest_expiry: live.next_expiry() });
-                if let Some(profile) = profile {
-                    resets.push(AccountResets { agent: "codex".into(), profile, name: h.name.clone(), resets: r });
-                }
-            }
-            apply(&mut account, outcome(&replies, now), now);
-        }
+        poll(h, &mut account, now, clock, resets);
         account.expire(now);
         out.push(account);
     }
+    // a second look at each login refused in this pass
+    if clock.second_look(&out) {
+        for (h, account) in homes.iter().zip(&mut out).filter(|(_, a)| a.auth.look_again_at(clock.began).is_some()) {
+            account.login = super::login_read::codex(&h.path, clock.at());
+            poll(h, account, clock.at(), clock, resets);
+            account.expire(clock.at());
+        }
+    }
     out
+}
+
+/// Ask one home, when its CLI is installed.
+fn poll(h: &Home, account: &mut Account, now: i64, clock: &Clock, resets: &mut Vec<AccountResets>) {
+    let Some(bin) = cli(&h.path) else { return };
+    account.account_id = crate::plugins::codex::account_id_of(&h.path);
+    let replies = ask(&bin, &h.path);
+    if let Some(r) = super::codex_resets::of_replies(&replies, now) {
+        let live = r.clone().live(now);
+        account.stored = Some(StoredResets { available: live.left_total(), nearest_expiry: live.next_expiry() });
+        if let Some(profile) = super::samples::profile_of(&h.name) {
+            resets.retain(|r| r.profile != profile);
+            resets.push(AccountResets { agent: "codex".into(), profile, name: h.name.clone(), resets: r });
+        }
+    }
+    match outcome(&replies, now) {
+        // codex reads its login from the home itself: the one it was
+        // refused is still there when neither date of it moved
+        Outcome::AuthError { http, .. } => {
+            let stored = super::login_read::codex(&h.path, now);
+            let dates = |l: &super::login::Login| (l.access_expires_at, l.last_refresh);
+            let current = dates(&stored) == dates(&account.login);
+            apply(account, Outcome::AuthError { http, current }, clock.at());
+        }
+        got => apply(account, got, now),
+    }
 }
 
 #[cfg(test)]
@@ -275,6 +303,7 @@ mod tests {
     use super::*;
 
     const NOW: i64 = 1_794_290_114;
+    const REFUSED: Outcome = Outcome::AuthError { http: Some(401), current: true };
 
     /// What `codex app-server` 0.167.0 printed for a logged-in account
     /// on 2026-11-10, trimmed of the reset-credit list.
@@ -358,14 +387,14 @@ mod tests {
             r#"{"type":"chatgpt","email":"ada@example.jp","planType":"pro"}"#,
             "null",
         );
-        assert_eq!(outcome(&replies(&logged_out), NOW), Outcome::AuthError);
+        assert_eq!(outcome(&replies(&logged_out), NOW), Outcome::AuthError { http: None, current: true });
 
         let refused = concat!(
             r#"{"id":"acct","result":{"account":{"email":"ada@example.jp"}}}"#,
             "\n",
             r#"{"id":"rl","error":{"code":-32603,"message":"failed to fetch codex rate limits: 401 Unauthorized"}}"#,
         );
-        assert_eq!(outcome(&replies(refused), NOW), Outcome::AuthError);
+        assert_eq!(outcome(&replies(refused), NOW), REFUSED);
 
         let broken = refused.replace("401 Unauthorized", "connection reset");
         assert_eq!(outcome(&replies(&broken), NOW), Outcome::Nothing, "not every error is about the login");
@@ -377,16 +406,19 @@ mod tests {
     #[test]
     fn an_auth_error_marks_only_a_home_that_was_read_before() {
         let mut never = Account { name: "Codex 2".into(), ..Account::default() };
-        apply(&mut never, Outcome::AuthError, NOW);
-        assert!(!never.auth_error && !never.has_reading(), "nothing known, no row");
+        apply(&mut never, REFUSED, NOW);
+        apply(&mut never, REFUSED, NOW + 300);
+        assert!(never.status() == "unknown" && !never.has_reading(), "nothing known, no row");
 
         let mut known = Account { name: "Codex 1".into(), ..Account::default() };
         apply(&mut known, outcome(&replies(LINES), NOW), NOW);
         assert_eq!((known.email.as_str(), known.tier.as_str(), known.status()), ("ada@example.jp", "pro", "rejected"));
         apply(&mut known, Outcome::Nothing, NOW + 300);
         assert_eq!(known.status(), "rejected", "a pass with no answer changes nothing");
-        apply(&mut known, Outcome::AuthError, NOW + 600);
-        assert_eq!(known.status(), "auth_error");
+        apply(&mut known, REFUSED, NOW + 600);
+        assert_eq!((known.status(), known.read.clone()), ("rejected", ReadState::Unreachable), "one refusal is a doubt");
+        apply(&mut known, REFUSED, NOW + 620);
+        assert_eq!((known.status(), known.read.clone()), ("auth_error", ReadState::AuthFailed));
         assert_eq!(known.seven_day.as_ref().map(|w| w.util), Some(1.0), "its last numbers stay");
     }
 

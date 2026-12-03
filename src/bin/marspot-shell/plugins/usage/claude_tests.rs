@@ -117,14 +117,18 @@ fn answer(status: u16, retry_after: Option<i64>, body: &str) -> Response {
     Response { status, retry_after, body: body.into() }
 }
 
+fn refused(http: u16) -> Outcome {
+    Outcome::AuthError { http, current: true }
+}
+
 #[test]
 fn each_status_is_read_for_what_it_says_about_the_account() {
     assert!(matches!(outcome(Some(&answer(200, None, BODY)), NOW), Outcome::Read(_)));
     assert_eq!(outcome(Some(&answer(200, None, "{}")), NOW), Outcome::Nothing);
     assert_eq!(outcome(Some(&answer(429, Some(120), "")), NOW), Outcome::Wait(NOW + 120));
     assert_eq!(outcome(Some(&answer(429, None, "")), NOW), Outcome::Wait(NOW + 300));
-    assert_eq!(outcome(Some(&answer(401, None, "")), NOW), Outcome::AuthError);
-    assert_eq!(outcome(Some(&answer(403, None, "")), NOW), Outcome::AuthError);
+    assert_eq!(outcome(Some(&answer(401, None, "")), NOW), refused(401));
+    assert_eq!(outcome(Some(&answer(403, None, "")), NOW), refused(403));
     assert_eq!(outcome(Some(&answer(500, None, BODY)), NOW), Outcome::Nothing);
     assert_eq!(outcome(None, NOW), Outcome::Nothing);
 }
@@ -138,7 +142,7 @@ fn a_429_keeps_the_endpoint_uncalled_until_it_said_and_across_a_restart() {
     assert!(waits.until("a@b", NOW + 119).is_some());
     assert!(!waits.until("a@b", NOW + 120).is_some());
     assert!(!waits.until("c@d", NOW).is_some(), "the refusal was this account's");
-    assert!(!account.has_reading() && !account.auth_error, "a refusal says nothing about the account");
+    assert!(!account.has_reading() && account.auth == super::super::feed::Auth::Ok, "a refusal says nothing about the account");
 
     let mut reloaded = Waits::parse(&waits.to_json());
     assert_eq!(reloaded.to_json(), waits.to_json());
@@ -149,13 +153,15 @@ fn a_429_keeps_the_endpoint_uncalled_until_it_said_and_across_a_restart() {
 }
 
 #[test]
-fn an_auth_failure_marks_the_account_until_it_reads_again() {
+fn a_second_auth_failure_marks_the_account_until_it_reads_again() {
     let mut account = Account { email: "a@b".into(), ..Account::default() };
     let mut waits = Waits::default();
     apply(&mut account, &mut waits, outcome(Some(&answer(200, None, BODY)), NOW), NOW);
     assert_eq!(account.status(), "allowed");
-    apply(&mut account, &mut waits, Outcome::AuthError, NOW + 300);
-    assert_eq!(account.status(), "auth_error");
+    apply(&mut account, &mut waits, refused(401), NOW + 300);
+    assert_eq!((account.status(), account.read.clone()), ("allowed", ReadState::Unreachable), "one refusal is a doubt");
+    apply(&mut account, &mut waits, refused(401), NOW + 320);
+    assert_eq!((account.status(), account.read.clone()), ("auth_error", ReadState::AuthFailed));
     assert_eq!(account.seven_day.as_ref().map(|w| w.util), Some(0.62), "its last numbers stay");
     apply(&mut account, &mut waits, Outcome::Nothing, NOW + 600);
     assert_eq!(account.status(), "auth_error");

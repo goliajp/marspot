@@ -9,6 +9,7 @@ use std::path::Path;
 
 use marspot_peer::json::{obj, Value};
 
+pub(super) use marspot_usage_claude::auth::Auth;
 pub(super) use marspot_usage_claude::reading::{Credits, ModelWindow, Reading, WEEK_MINUTES, Window};
 
 pub(super) use super::feed_v1::{ReadState, Renew, StoredResets};
@@ -22,7 +23,8 @@ pub(super) struct Account {
     pub name: String,
     pub email: String,
     pub tier: String,
-    pub auth_error: bool,
+    /// Whether its login works; only `LoggedOut` closes the account.
+    pub auth: Auth,
     pub limit_reached: bool,
     pub five_hour: Option<Window>,
     pub seven_day: Option<Window>,
@@ -47,7 +49,6 @@ impl Account {
     /// Take a successful read: each window it carries replaces the one
     /// held, and a window it does not carry stays until it expires.
     pub(super) fn absorb(&mut self, r: Reading, now: i64) {
-        self.auth_error = false;
         self.limit_reached = r.limit_reached;
         self.last_read = now;
         if r.five_hour.is_some() {
@@ -86,7 +87,7 @@ impl Account {
 
     pub(super) fn status(&self) -> &'static str {
         let full = |w: &Window| w.util >= 1.0;
-        if self.auth_error {
+        if self.auth == Auth::LoggedOut {
             "auth_error"
         } else if !self.has_reading() {
             // only a row nothing is collected for gets this far unread
@@ -185,7 +186,7 @@ fn credits_value(c: &Credits) -> Value {
 /// say and gets no row.  No row carries an address: [`super::emails`]
 /// keeps those for marspot's own readers.
 pub(super) fn render(accounts: &[Account], now: i64) -> String {
-    let says = |a: &&Account| a.has_reading() || a.auth_error || a.read != ReadState::NotCollected || a.login.logged_in.is_some();
+    let says = |a: &&Account| a.has_reading() || a.auth == Auth::LoggedOut || a.read != ReadState::NotCollected || a.login.logged_in.is_some();
     render_rows(accounts.iter().filter(says), now)
 }
 

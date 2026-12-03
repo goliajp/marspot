@@ -10,6 +10,9 @@
 //! keychain, runs curl and starts an app-server per codex home, any of
 //! which can take seconds.
 
+mod auth;
+#[cfg(test)]
+pub(in crate::plugins) mod auth_replay;
 mod claude;
 pub(crate) mod codex;
 pub(crate) mod codex_resets;

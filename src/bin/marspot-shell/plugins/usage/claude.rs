@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
+use super::auth::{self, Clock};
 use super::feed::{Account, ReadState, Renew};
 
 pub(super) use marspot_usage_claude::dirs::ConfigDir;
@@ -24,14 +25,10 @@ use marspot_usage_claude::{dirs::account_id_in, endpoint::parse_usage, http::Res
 /// Take what one request came to.  A refusal or an error leaves every
 /// number and its `collected_at` as the last good read left them.
 pub(super) fn apply(account: &mut Account, waits: &mut Waits, outcome: Outcome, now: i64) {
-    account.read = match &outcome {
-        Outcome::Read(_) => ReadState::Ok,
-        Outcome::Wait(until) => ReadState::RateLimited(*until),
-        Outcome::AuthError => ReadState::AuthFailed,
-        Outcome::Nothing => ReadState::Unreachable,
-    };
     match outcome {
         Outcome::Read(reading) => {
+            account.read = ReadState::Ok;
+            auth::taken(account, Some(200), now);
             // the endpoint lists the session window exactly while the
             // account is held to it: one it left out is not carried
             if reading.five_hour.is_none() {
@@ -39,16 +36,19 @@ pub(super) fn apply(account: &mut Account, waits: &mut Waits, outcome: Outcome, 
             }
             account.absorb(reading, now)
         }
-        Outcome::Wait(until) => waits.wait(&account.email, until),
-        Outcome::AuthError => account.auth_error = true,
-        Outcome::Nothing => {}
+        Outcome::Wait(until) => {
+            account.read = ReadState::RateLimited(until);
+            waits.wait(&account.email, until)
+        }
+        Outcome::AuthError { http, current } => auth::refused(account, Some(http), current, now),
+        Outcome::Nothing => account.read = ReadState::Unreachable,
     }
 }
 
-
-/// Ask the endpoint about one account, unless there is no login, it has
-/// run out or the endpoint said to stay away: then why not.
-fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &Waits, now: i64) -> Result<Outcome, ReadState> {
+/// Ask the endpoint about one account, with the login stored now, and
+/// keep what it says; or why it was not asked: there is no login, it has
+/// run out or the endpoint said to stay away.
+fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, now: i64, clock: &Clock) {
     let asked = ask(dir, home, waits, now, KEYCHAIN_WITHIN);
     if let Some(login) = asked.login {
         if let Some(tier) = login.tier {
@@ -56,11 +56,14 @@ fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &Waits, now:
         }
         account.login.access_expires_at = login.expires_at;
     }
-    asked.got.map_err(|skip| match skip {
-        Skip::NoLogin => ReadState::AuthFailed,
-        Skip::Expired => ReadState::TokenExpired(Renew::Pending),
-        Skip::Waiting(until) => ReadState::RateLimited(until),
-    })
+    match asked.got {
+        // a refusal is dated when it came: the second look counts from it
+        Ok(refused @ Outcome::AuthError { .. }) => apply(account, waits, refused, clock.at()),
+        Ok(outcome) => apply(account, waits, outcome, now),
+        Err(Skip::NoLogin) => account.read = ReadState::AuthFailed,
+        Err(Skip::Expired) => account.read = ReadState::TokenExpired(Renew::Pending),
+        Err(Skip::Waiting(until)) => account.read = ReadState::RateLimited(until),
+    }
 }
 
 /// Which of the held accounts is the one logged in at `dir`: by the
@@ -97,7 +100,8 @@ pub(super) fn waits_file(own_feed: &Path) -> PathBuf {
 /// One pass over every Claude account under `home`.  `held` is what
 /// earlier passes left; the result holds the accounts that still exist.
 pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> Vec<Account> {
-    let (dirs, mut out) = read_usage(home, waits_file, held, now);
+    let mut clock = Clock::new(now);
+    let (dirs, mut out) = read_usage(home, waits_file, held, &clock);
     // after every account's usage: a slow CLI holds up no reading, and
     // all of its calls together take at most one call's limit
     let cli = super::login_read::claude_cli(std::env::var_os("PATH").as_deref(), home);
@@ -105,12 +109,29 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
     for (dir, account) in dirs.iter().zip(out.iter_mut()) {
         super::login_read::claude(cli.as_deref(), &dir.path, home, &dir.name, &mut account.login, now, until);
     }
+    // the calls above take up the time before it
+    look_again(&dirs, home, waits_file, &mut out, &mut clock);
     out
+}
+
+/// The second look at each login that came in doubt in this pass: the
+/// CLI may have renewed it since.
+pub(super) fn look_again(dirs: &[ConfigDir], home: &Path, waits_file: &Path, accounts: &mut [Account], clock: &mut Clock) {
+    if !clock.second_look(accounts) {
+        return;
+    }
+    let mut waits = Waits::load(waits_file);
+    for (dir, account) in dirs.iter().zip(accounts).filter(|(_, a)| a.auth.look_again_at(clock.began).is_some()) {
+        poll(dir, home, account, &mut waits, clock.at(), clock);
+        account.expire(clock.at());
+    }
+    let _ = waits.store(waits_file, clock.at());
 }
 
 /// The usage half of a pass: each config directory's account, in the
 /// directories' order, asked for its usage.
-pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64) -> (Vec<ConfigDir>, Vec<Account>) {
+pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, clock: &Clock) -> (Vec<ConfigDir>, Vec<Account>) {
+    let now = clock.began;
     let mut waits = Waits::load(waits_file);
     waits.prune(now);
     let mut held = held;
@@ -122,10 +143,7 @@ pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, now
             None => Account::default(),
         };
         adopt(&mut account, dir);
-        match poll(dir, home, &mut account, &waits, now) {
-            Ok(outcome) => apply(&mut account, &mut waits, outcome, now),
-            Err(state) => account.read = state,
-        }
+        poll(dir, home, &mut account, &mut waits, now, clock);
         account.expire(now);
         out.push(account);
     }

@@ -91,7 +91,9 @@ pub enum Outcome {
     Read(Reading),
     /// Refused for now; do not ask again before this unix time.
     Wait(i64),
-    AuthError,
+    /// The login was refused, with this status.  `current`: it is still
+    /// the one stored, as [`ask`] reads it after the refusal.
+    AuthError { http: u16, current: bool },
     /// No answer, or one that says nothing about the account.
     Nothing,
 }
@@ -106,7 +108,7 @@ pub fn outcome_with(resp: Option<&Response>, now: i64, parse: impl Fn(&str, i64)
     match resp {
         Some(r) if r.status == 200 => parse(&r.body, now).map_or(Outcome::Nothing, Outcome::Read),
         Some(r) if r.status == 429 => Outcome::Wait(now + r.retry_after.unwrap_or(DEFAULT_RETRY_SECS)),
-        Some(r) if r.status == 401 || r.status == 403 => Outcome::AuthError,
+        Some(r) if r.status == 401 || r.status == 403 => Outcome::AuthError { http: r.status, current: true },
         _ => Outcome::Nothing,
     }
 }
@@ -137,7 +139,9 @@ pub struct Asked {
 
 /// Ask the endpoint about the account at `dir`, unless there is no
 /// login, it has run out or the endpoint said to stay away.  The
-/// keychain is given `within` to answer, curl its own limit.
+/// keychain is given `within` to answer, curl its own limit.  After a
+/// refusal the login is read once more: the CLI may have replaced it
+/// while the request was out.
 pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64, within: Duration) -> Asked {
     let Some(login) = crate::login::read_login_within(&dir.path, home, within) else {
         return Asked { login: None, got: Err(Skip::NoLogin) };
@@ -148,7 +152,12 @@ pub fn ask(dir: &ConfigDir, home: &Path, waits: &Waits, now: i64, within: Durati
     } else if let Some(until) = waits.until(&dir.email, now) {
         Err(Skip::Waiting(until))
     } else {
-        Ok(outcome(http::get(USAGE_URL, &login.token).as_ref(), now))
+        let mut got = outcome(http::get(USAGE_URL, &login.token).as_ref(), now);
+        if let Outcome::AuthError { current, .. } = &mut got {
+            let stored = crate::login::read_login_within(&dir.path, home, within);
+            *current = stored.is_some_and(|s| s.token == login.token);
+        }
+        Ok(got)
     };
     Asked { login: Some(facts), got }
 }

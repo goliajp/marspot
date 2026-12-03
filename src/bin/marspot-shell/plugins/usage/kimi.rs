@@ -283,7 +283,7 @@ impl Kimi {
             // the row keeps its numbers: a login that is really gone is
             // for the session there to find out, not for a feed to
             // empty the account on
-            Outcome::AuthError => {
+            Outcome::AuthError { .. } => {
                 if let Some(at) = written {
                     self.refused.insert(account.name.clone(), at);
                 }

@@ -1,0 +1,91 @@
+//! A refused login in a usage pass: the account's state moved on, each
+//! change of it logged once, and the time before the second look.
+//! What counts as logged out is `marspot_usage_claude::auth`'s; what is
+//! logged of the token is when it ends.
+
+use std::time::{Duration, Instant};
+
+use marspot_term::{lx_info, lx_warn};
+use marspot_usage_claude::auth::Look;
+
+use super::feed::{iso_utc, Account, Auth, ReadState};
+
+/// The time of one pass, in which a refusal and its second look are
+/// told apart.
+pub(super) struct Clock<'a> {
+    /// When the pass began, unix seconds.
+    pub began: i64,
+    started: Instant,
+    /// The latest time waited for.
+    reached: i64,
+    wait: Box<dyn FnMut(Duration) + 'a>,
+}
+
+impl<'a> Clock<'a> {
+    pub(super) fn new(now: i64) -> Clock<'a> {
+        Clock::with_wait(now, std::thread::sleep)
+    }
+
+    /// `wait` lets the time before the second look go by.
+    pub(super) fn with_wait(now: i64, wait: impl FnMut(Duration) + 'a) -> Clock<'a> {
+        Clock { began: now, started: Instant::now(), reached: now, wait: Box::new(wait) }
+    }
+
+    pub(super) fn at(&self) -> i64 {
+        self.reached.max(self.began + self.started.elapsed().as_secs() as i64)
+    }
+
+    /// Let the time go by until every login that came in doubt in this
+    /// pass may be looked at again; false, at once, when none did.
+    pub(super) fn second_look(&mut self, accounts: &[Account]) -> bool {
+        let Some(due) = accounts.iter().filter_map(|a| a.auth.look_again_at(self.began)).max() else {
+            return false;
+        };
+        let left = due - self.at();
+        if left > 0 {
+            (self.wait)(Duration::from_secs(left as u64));
+        }
+        self.reached = due;
+        true
+    }
+}
+
+/// A read of `a` succeeded: its login works.
+pub(super) fn taken(a: &mut Account, http: Option<u16>, at: i64) {
+    looked(a, Look::Taken, http, at);
+}
+
+/// The login of `a` was refused at `at`.  Its numbers stay as the last
+/// good read left them, and until the refusal is confirmed it counts as
+/// an attempt that said nothing.
+pub(super) fn refused(a: &mut Account, http: Option<u16>, current: bool, at: i64) {
+    looked(a, Look::Refused { current }, http, at);
+    a.read = if a.auth == Auth::LoggedOut { ReadState::AuthFailed } else { ReadState::Unreachable };
+}
+
+fn looked(a: &mut Account, look: Look, http: Option<u16>, at: i64) {
+    let was = a.auth;
+    a.auth = was.after(look, at);
+    if was == a.auth {
+        return;
+    }
+    let account = a.name.clone();
+    let http = http.map_or_else(|| "-".to_string(), |s| s.to_string());
+    let token_ends = a.login.access_expires_at.map_or_else(|| "-".to_string(), iso_utc);
+    match (was, a.auth) {
+        (Auth::Ok, Auth::Doubted { .. }) => {
+            lx_info!("usage.auth.failed", "login refused once; asked again before it counts", account = account, http = http, token_ends = token_ends);
+        }
+        (Auth::Ok | Auth::Doubted { .. }, Auth::LoggedOut) => {
+            lx_warn!("usage.auth.logged_out", "login refused again with the login stored", account = account, http = http, token_ends = token_ends);
+        }
+        (Auth::Doubted { .. } | Auth::LoggedOut, Auth::Ok) => {
+            lx_info!("usage.auth.recovered", "login taken again", account = account, http = http, token_ends = token_ends);
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+#[path = "auth_tests.rs"]
+mod tests;

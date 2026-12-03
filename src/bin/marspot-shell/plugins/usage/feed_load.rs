@@ -2,7 +2,7 @@
 
 use marspot_peer::json::{self, Value};
 
-use super::feed::{Account, Credits, ModelWindow, Window, WEEK_MINUTES};
+use super::feed::{Account, Auth, Credits, ModelWindow, Window, WEEK_MINUTES};
 
 /// The accounts in a feed file this module wrote, so a restart carries
 /// on from the last observations instead of from nothing.
@@ -40,7 +40,8 @@ fn account_of(row: &Value) -> Account {
         // from the address file
         email: row.str_at("email").unwrap_or_default().to_string(),
         tier: row.str_at("tier").unwrap_or_default().to_string(),
-        auth_error: row.str_at("status") == Some("auth_error"),
+        // a doubt is not written: the first pass after a restart looks for itself
+        auth: if row.str_at("status") == Some("auth_error") { Auth::LoggedOut } else { Auth::Ok },
         limit_reached: false,
         five_hour: own("utilization_5h", "reset_5h", "as_of_5h"),
         seven_day: own("utilization_7d", "reset_7d", "as_of_7d"),

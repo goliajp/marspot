@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use marspot_accounts::usage::{self, AccountUsage, Readings, STALE_S, WindowReading};
 use marspot_accounts::{Agent, Dir, Error, FileLock};
 
+use crate::auth::{Auth, LOOK_AGAIN_S, Look};
 use crate::dirs::{ConfigDir, config_dirs};
 use crate::endpoint::{Outcome, Skip, ask};
 use crate::reading::Reading;
@@ -99,9 +100,15 @@ pub fn waits_file(dir: &Dir) -> PathBuf {
 /// One read of every account under `home`, as readings.  An account
 /// that could not be read, or was not reached within the pass's limit,
 /// keeps its row in `before` with its old time, and is shut when its
-/// login is missing, expired or refused.
+/// login is missing or expired, or was refused twice ([`Auth`]).
 pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64, limits: Limits) -> Readings {
-    let until = Instant::now() + limits.pass;
+    pass_with(home, waits_file, before, now, limits, std::thread::sleep)
+}
+
+/// [`pass`], `wait` letting the time before the second look go by.
+fn pass_with(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64, limits: Limits, mut wait: impl FnMut(Duration)) -> Readings {
+    let started = Instant::now();
+    let until = started + limits.pass;
     let mut waits = Waits::load(waits_file);
     waits.prune(now);
     let kept = |dir: &ConfigDir, open: Option<bool>| {
@@ -109,7 +116,8 @@ pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64,
         row.open = open.unwrap_or(row.open);
         Some(row)
     };
-    let mut accounts = Vec::new();
+    let mut accounts: Vec<AccountUsage> = Vec::new();
+    let mut doubted: Vec<(ConfigDir, Duration)> = Vec::new();
     for dir in config_dirs(home) {
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -122,14 +130,50 @@ pub fn pass(home: &Path, waits_file: &Path, before: Option<&Readings>, now: i64,
                 waits.wait(&dir.email, until);
                 kept(&dir, None)
             }
-            Ok(Outcome::AuthError) | Err(Skip::NoLogin | Skip::Expired) => kept(&dir, Some(false)),
+            Ok(Outcome::AuthError { .. }) => {
+                let row = kept(&dir, None);
+                // a row already shut stays so whatever a second look says
+                if row.as_ref().is_some_and(|r| r.open) {
+                    doubted.push((dir, started.elapsed()));
+                }
+                row
+            }
+            Err(Skip::NoLogin | Skip::Expired) => kept(&dir, Some(false)),
             Ok(Outcome::Nothing) | Err(Skip::Waiting(_)) => kept(&dir, None),
         };
         accounts.extend(row);
     }
+    for (dir, refused) in doubted {
+        let due = refused + Duration::from_secs(LOOK_AGAIN_S as u64);
+        // no time for it in this pass: the account counts as before
+        if due >= limits.pass {
+            continue;
+        }
+        wait(due.saturating_sub(started.elapsed()));
+        let left = until.saturating_duration_since(Instant::now());
+        let Some(row) = accounts.iter_mut().find(|a| a.profile == dir.profile).filter(|_| !left.is_zero()) else { continue };
+        look_again(&dir, home, &mut waits, now + refused.as_secs() as i64, left.min(limits.login), row);
+    }
     // on failure the next pass asks again sooner than it should, no worse
     let _ = waits.store(waits_file, now);
     Readings { agent: Agent::Claude, read_at: now, accounts }
+}
+
+/// The second look at a login refused at `refused`: `row` is shut only
+/// when it is refused again.
+fn look_again(dir: &ConfigDir, home: &Path, waits: &mut Waits, refused: i64, within: Duration, row: &mut AccountUsage) {
+    let doubted = Auth::Ok.after(Look::Refused { current: true }, refused);
+    let at = refused + LOOK_AGAIN_S;
+    match ask(dir, home, waits, at, within).got {
+        Ok(Outcome::Read(r)) => {
+            if let Some(read) = row_of(dir.profile, &r) {
+                *row = read;
+            }
+        }
+        Ok(Outcome::Wait(until)) => waits.wait(&dir.email, until),
+        Ok(Outcome::AuthError { current, .. }) => row.open = doubted.after(Look::Refused { current }, at) != Auth::LoggedOut,
+        Ok(Outcome::Nothing) | Err(_) => {}
+    }
 }
 
 /// Account `profile`'s row from one read: the week, and Fable's cap

@@ -123,7 +123,7 @@ fn a_restart_reloads_the_last_observations_from_the_feed() {
     stale_models.models[0].window.seen = NOW - 3_600;
     let mut refused = sample();
     refused.email = "c@d".into();
-    refused.auth_error = true;
+    refused.auth = Auth::LoggedOut;
     let mut codex = sample();
     codex.email = "e@f".into();
     codex.limit_reached = true;
@@ -162,7 +162,7 @@ fn an_account_asked_and_never_read_has_a_row_of_nulls_with_its_state() {
         assert!(marspot::cc_usage::parse(&body).is_none(), "marspot's reader sees no row");
         assert!(marspot::cc_usage::parse_codex(&body).is_none());
     }
-    let refused = Account { auth_error: true, read: ReadState::AuthFailed, ..unasked };
+    let refused = Account { auth: Auth::LoggedOut, read: ReadState::AuthFailed, ..unasked };
     let u = marspot::cc_usage::parse(&render(&[refused], NOW)).expect("one row");
     assert_eq!(u.accounts[0].status, "auth_error");
 }
@@ -255,7 +255,7 @@ fn the_status_is_auth_error_then_rejected_then_allowed() {
     assert_eq!(a.status(), "allowed");
     a.models[0].window.util = 1.0;
     assert_eq!(a.status(), "rejected");
-    a.auth_error = true;
+    a.auth = Auth::LoggedOut;
     assert_eq!(a.status(), "auth_error");
     let provider_says = Account { limit_reached: true, ..sample() };
     assert_eq!(provider_says.status(), "rejected");

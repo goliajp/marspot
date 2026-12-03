@@ -207,3 +207,45 @@ fn a_keychain_that_never_answers_holds_the_poll_lock_no_longer_than_the_pass() {
     }
     assert!(FileLock::poll(&dir).unwrap().is_some(), "the poll lock was let go");
 }
+
+/// P1 open in the readings before, its token refused; what `between`
+/// does happens before the second look.  P1's row after the pass, and
+/// the requests it took.
+fn refused_once(name: &str, limits: Limits, between: impl Fn(&Path)) -> (AccountUsage, usize) {
+    let t = Tmp::new(name);
+    let home = t.0.join("home");
+    let now = marspot_accounts::unix_now();
+    account(&home, 1, Some(now + 3_600));
+    std::fs::write(t.0.join("body"), BODY).unwrap();
+    let curl = format!(
+        "#!/bin/sh\nc=$(cat)\necho x >> '{calls}'\ncase \"$c\" in\n\
+         *'Bearer tok-new\"'*) printf 'HTTP/2 200 \\r\\n\\r\\n'; cat '{body}'; printf '\\n200' ;;\n\
+         *) printf 'HTTP/2 401 \\r\\n\\r\\n{{}}\\n401' ;;\nesac\n",
+        calls = t.0.join("calls").display(),
+        body = t.0.join("body").display(),
+    );
+    let curl = script(&t.0.join("curl"), &curl);
+    let security = script(&t.0.join("security"), "#!/bin/sh\nexit 44\n");
+    let row = AccountUsage { profile: 1, label: "P1".into(), open: true, read_at: now - 600, windows: vec![] };
+    let before = Readings { agent: Agent::Claude, read_at: now - 600, accounts: vec![row] };
+    let pass = || pass_with(&home, &t.0.join("waits"), Some(&before), now, limits, |_| between(&home));
+    let got = crate::seams::with_curl(curl, || crate::seams::with_keychain(security, pass));
+    (got.accounts[0].clone(), calls(&t.0))
+}
+
+#[test]
+fn a_row_is_shut_by_the_second_refusal_of_its_login_not_the_first() {
+    let (row, asked) = refused_once("twice", Limits::DEFAULT, |_| {});
+    assert_eq!((row.open, asked), (false, 2));
+
+    let renewed = |home: &Path| {
+        let login = format!(r#"{{"claudeAiOauth":{{"accessToken":"tok-new","expiresAt":{}}}}}"#, (marspot_accounts::unix_now() + 28_800) * 1000);
+        std::fs::write(home.join(".claude-profile-1/.credentials.json"), login).unwrap();
+    };
+    let (row, asked) = refused_once("renewed", Limits::DEFAULT, renewed);
+    assert_eq!((row.open, asked, row.window("week").map(|w| w.used)), (true, 2, Some(0.62)));
+
+    let short = Limits { pass: Duration::from_secs(15), ..Limits::DEFAULT };
+    let (row, asked) = refused_once("short", short, |_| panic!("no time for a second look"));
+    assert_eq!((row.open, asked), (true, 1), "one refusal alone shuts nothing");
+}

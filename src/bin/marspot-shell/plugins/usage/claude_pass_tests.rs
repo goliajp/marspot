@@ -63,7 +63,7 @@ fn a_claude_usage_pass_writes_the_same_feed_text() {
         ..Account::default()
     }];
     let waits = tmp.join("claude-waits.json");
-    let (dirs, accounts) = http::with_curl(curl, || with_keychain(security, || read_usage(&home, &waits, held, NOW)));
+    let (dirs, accounts) = http::with_curl(curl, || with_keychain(security, || read_usage(&home, &waits, held, &Clock::new(NOW))));
     assert_eq!(dirs.len(), 4);
     let text = feed::render(&accounts, NOW);
     assert_eq!(text, include_str!("fixtures/claude-pass-feed.json").trim_end());

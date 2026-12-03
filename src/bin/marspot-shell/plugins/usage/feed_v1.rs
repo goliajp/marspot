@@ -8,7 +8,7 @@
 
 use marspot_peer::json::{obj, Value};
 
-use super::feed::{iso_utc, Account, Window};
+use super::feed::{iso_utc, Account, Auth, Window};
 
 pub(super) const VERSION: i64 = 1;
 
@@ -24,7 +24,8 @@ pub(super) enum ReadState {
     TokenExpired(Renew),
     /// No login, or one the provider refuses: a person has to log in.
     AuthFailed,
-    /// The attempt got no answer that says anything about the account.
+    /// The attempt got no answer that says anything about the account,
+    /// one refusal of its login among them ([`Auth`]).
     Unreachable,
     /// Nothing was asked.
     #[default]
@@ -126,7 +127,7 @@ pub(super) fn from_row(row: &Value, a: &mut Account) {
     a.login = super::login::Login::of_row(row);
     a.read = match row.get("collection").and_then(ReadState::of_value) {
         Some(state) => state,
-        None if a.auth_error => ReadState::AuthFailed,
+        None if a.auth == Auth::LoggedOut => ReadState::AuthFailed,
         None => ReadState::NotCollected,
     };
     a.next_read_at = iso_at(row, "next_read_at");
