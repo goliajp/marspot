@@ -1,4 +1,4 @@
-//! `marspot-relay-soak <wt addr> <ws addr> <cert pem> <devices> <seconds>`
+//! `marspot-relay-soak <wt addr> <ws addr> <cert pem> <devices> <seconds> [<new sources per second>]`
 //!
 //! Load for the relay's soak.  One studio registers and echoes every
 //! message of every device it joins; `devices` devices keep sending
@@ -6,12 +6,16 @@
 //! ends its call after a few hundred messages and opens a new one, so
 //! sessions come and go all the time.  Next to that load, `edges` keeps
 //! taking the relay's other paths: refusals, waits that end without a
-//! join, the size cap's cut and a device that does not read.  Prints a
+//! join, the size cap's cut and a device that does not read.  With a
+//! rate of new sources, `sources` makes device calls from that many new
+//! loopback addresses a second, past the relay's source cap.  Prints a
 //! progress line every 30 seconds and exits non-zero on the first wrong
 //! echo or answer.
 
 #[path = "soak/edges.rs"]
 mod edges;
+#[path = "soak/sources.rs"]
+mod sources;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -73,7 +77,11 @@ fn device(addr: &str, tls: &TlsConfig, route: &str, seed: u64, until: Instant, s
 
 fn main() {
     let a: Vec<String> = std::env::args().skip(1).collect();
-    let [wt, ws, cert, devices, seconds] = a.as_slice() else { fail("usage: marspot-relay-soak <wt addr> <ws addr> <cert pem> <devices> <seconds>") };
+    let (a, rate) = match a.as_slice() {
+        [head @ .., rate] if a.len() == 6 => (head, rate.parse::<u32>().unwrap_or_else(|e| fail(e))),
+        _ => (a.as_slice(), 0),
+    };
+    let [wt, ws, cert, devices, seconds] = a else { fail("usage: marspot-relay-soak <wt addr> <ws addr> <cert pem> <devices> <seconds> [<new sources per second>]") };
     let devices: u64 = devices.parse().unwrap_or_else(|e| fail(e));
     let until = Instant::now() + Duration::from_secs(seconds.parse().unwrap_or_else(|e| fail(e)));
     let pem = std::fs::read(cert).unwrap_or_else(|e| fail(e));
@@ -94,6 +102,11 @@ fn main() {
         let (wt, tls, echo, seen) = (wt.clone(), tls.clone(), route.clone(), Arc::clone(&seen));
         std::thread::spawn(move || edges::run(&edges::Edges { wt: &wt, tls: &tls, echo: &echo, lazy: &lazy_route, seen: &seen }, until))
     };
+    let new_sources = Arc::new(AtomicU64::new(0));
+    let source_worker = (rate > 0).then(|| {
+        let (wt, tls, calls) = (wt.clone(), tls.clone(), Arc::clone(&new_sources));
+        std::thread::spawn(move || sources::run(&wt, &tls, rate, until, &calls))
+    });
     let sent = Arc::new(AtomicU64::new(0));
     let started = Instant::now();
     let workers: Vec<_> = (0..devices)
@@ -104,11 +117,16 @@ fn main() {
         .collect();
     while Instant::now() < until {
         std::thread::sleep(Duration::from_secs(30).min(until.saturating_duration_since(Instant::now())));
-        println!("soak t={}s echoed_bytes={} {}", started.elapsed().as_secs(), sent.load(Ordering::Relaxed), seen.line());
+        let (t, echoed, from_new) = (started.elapsed().as_secs(), sent.load(Ordering::Relaxed), new_sources.load(Ordering::Relaxed));
+        println!("soak t={t}s echoed_bytes={echoed} {} new_source_calls={from_new}", seen.line());
     }
     for w in workers {
         let _ = w.join();
     }
     let _ = edge_worker.join();
-    println!("soak done echoed_bytes={} {}", sent.load(Ordering::Relaxed), seen.line());
+    if let Some(w) = source_worker {
+        let _ = w.join();
+    }
+    let (echoed, from_new) = (sent.load(Ordering::Relaxed), new_sources.load(Ordering::Relaxed));
+    println!("soak done echoed_bytes={echoed} {} new_source_calls={from_new}", seen.line());
 }

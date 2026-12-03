@@ -8,7 +8,10 @@
 # session every few hundred, and next to them a round every few seconds
 # through the other paths (a route nobody holds, a burst past a route's
 # session cap at a studio that joins nobody, devices leaving while they
-# wait, a message over the size cap, a device that does not read).  The
+# wait, a message over the size cap, a device that does not read), and
+# SOAK_SOURCES (40) device calls a second from new loopback addresses
+# (127.1.0.0 onward, twice the relay's source cap of them in turn), so
+# the relay's source table runs at its hard cap for the whole run.  The
 # relay prints its resident set and its live heap (glibc's in-use bytes)
 # every SOAK_EVERY seconds (10).
 #
@@ -30,9 +33,21 @@
 # 348, and 665 and 41 over 120 minutes.  180 minutes leaves the resident
 # set about a third of its allowed rise in hand.
 #
-# Every party runs from loopback, one source address to the relay, so
-# the relay is started with per-source shares as large as its global
-# caps.
+# The echo load and the edge rounds run from 127.0.0.1, one source
+# address to the relay, so the relay is started with per-source shares
+# as large as its global caps; the calls from new addresses each stay
+# within the default shares.  The table is judged too: the most sources
+# it held at once must equal its cap (reached, never passed), and no
+# call may be refused for a full table, which would mean the sources
+# holding nothing were not dropped.  Set SOAK_SOURCES=0 to leave it out.
+#
+# Warm-up: the first SECONDS_TOTAL - SOAK_WINDOW seconds (15 minutes)
+# are not judged, and the verdict says so.  In them the relay's tables
+# grow to their working size by design (the source table reaches its
+# cap after 2 * cap / SOAK_SOURCES seconds, about 7 minutes; the
+# allocator's arenas and the runtimes' buffers settle), growth that is
+# bounded and stops; a leak shows as a slope over the window after it.
+# Minutes 5-15 are printed for comparison only.
 #
 # Linux only (the heap reading is glibc's).  On a runner:
 #   /usr/local/bin/bench-lock heavy --key marspot:relay:soak nice -n 19 bin/soak-relay.sh
@@ -44,6 +59,7 @@ WINDOW="${SOAK_WINDOW:-10800}"
 EVERY="${SOAK_EVERY:-10}"
 GROWTH="${SOAK_GROWTH:-2}"
 FLOOR="${SOAK_FLOOR_KIB:-256}"
+SOURCES="${SOAK_SOURCES:-40}"
 OUT="${SOAK_OUT:-$(mktemp -d /tmp/marspot-relay-soak.XXXXXX)}"
 mkdir -p "$OUT"
 
@@ -58,20 +74,24 @@ trap 'kill "$RELAY" 2>/dev/null' EXIT
 sleep 1
 kill -0 "$RELAY" 2>/dev/null || { cat "$OUT/relay.log"; echo "FAIL: the relay did not start"; exit 2; }
 
-echo "soak: relay pid $RELAY on 127.0.0.1:$PORT, $DEVICES devices, ${SECONDS_TOTAL}s, logs in $OUT"
-"$ROOT/target/release/marspot-relay-soak" "127.0.0.1:$PORT" "127.0.0.1:$PORT" "$OUT/cert.pem" "$DEVICES" "$SECONDS_TOTAL" >"$OUT/soak.log" 2>&1
+echo "soak: relay pid $RELAY on 127.0.0.1:$PORT, $DEVICES devices, $SOURCES new sources/s, ${SECONDS_TOTAL}s, logs in $OUT"
+"$ROOT/target/release/marspot-relay-soak" "127.0.0.1:$PORT" "127.0.0.1:$PORT" "$OUT/cert.pem" "$DEVICES" "$SECONDS_TOTAL" "$SOURCES" >"$OUT/soak.log" 2>&1
 load=$?
 tail -2 "$OUT/soak.log"
 (( load == 0 )) || { echo "FAIL: the load stopped (exit $load)"; exit 1; }
 
-python3 - "$OUT/relay.log" "$SECONDS_TOTAL" "$WINDOW" "$GROWTH" "$FLOOR" "$EVERY" <<'PY'
+python3 - "$OUT/relay.log" "$SECONDS_TOTAL" "$WINDOW" "$GROWTH" "$FLOOR" "$EVERY" "$SOURCES" <<'PY'
 import re, statistics, sys
 rows = []
 for line in open(sys.argv[1]):
     m = re.match(r"stats t=(\d+)s rss_kib=(\d+) heap_bytes=(\d+) .* joined=(\d+) bytes=(\d+) offline=(\d+) refused=(\d+)", line)
     if m:
         rows.append(tuple(int(x) for x in m.groups()))
-total, window, growth, floor, every = int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4]) / 100, float(sys.argv[5]), int(sys.argv[6])
+total, window, growth, floor, every, sources = int(sys.argv[2]), int(sys.argv[3]), float(sys.argv[4]) / 100, float(sys.argv[5]), int(sys.argv[6]), int(sys.argv[7])
+table = {}
+for line in open(sys.argv[1]):
+    if line.startswith("stats "):
+        table = dict(kv.split("=", 1) for kv in line.split()[1:] if "=" in kv)
 last = [r for r in rows if r[0] >= total - window]
 first = [r for r in rows if 300 <= r[0] < 900]
 if len(last) < window // every // 2 or len(first) < 5:
@@ -114,6 +134,12 @@ for name, i, scale, pick, what in (("rss", 1, 1, statistics.median, "medians"), 
           f"{'flat' if flat else 'GROWING'}{'' if sharp else ', too noisy to judge'}")
 end = rows[-1]
 print(f"relay: {end[3]} sessions joined, {end[4] / 2**20:.0f} MiB forwarded, {end[5]} offline, {end[6]} refused, {len(rows)} readings")
+print(f"warm-up: the first {(total - window) // 60} min are not judged (the tables grow to their working size there by design)")
+peak, cap, full = int(table.get("sources_peak", -1)), int(table.get("source_cap", -1)), int(table.get("source_refused", -1))
+print(f"source table: {table.get('sources')} now, at most {peak} of its cap {cap}; {full} calls refused for a full table or no address")
+if sources and (peak != cap or full != 0):
+    print("FAIL: the source table did not run at its cap" if peak != cap else "FAIL: calls were refused for a full source table")
+    sys.exit(1)
 if not judged:
     print("NO VERDICT: the readings scatter more than the allowed rise; soak longer (SOAK_SECONDS, SOAK_WINDOW)")
     sys.exit(2)

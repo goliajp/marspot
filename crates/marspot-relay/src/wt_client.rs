@@ -71,7 +71,14 @@ struct Driver {
 impl DeviceCall {
     /// Open `service/method` at `addr` (UDP), trusting `tls`.
     pub fn open(addr: &str, tls: &TlsConfig, server_name: &str, service: &str, method: &str, md: &Metadata) -> io::Result<DeviceCall> {
-        let sock = UdpSocket::bind(if addr.starts_with('[') { "[::]:0" } else { "0.0.0.0:0" })?;
+        let local = if addr.starts_with('[') { "[::]:0" } else { "0.0.0.0:0" };
+        DeviceCall::open_from(local, addr, tls, server_name, service, method, md)
+    }
+
+    /// [`open`](Self::open) from the local address `local`: a load
+    /// test's way to appear as many sources.
+    pub fn open_from(local: &str, addr: &str, tls: &TlsConfig, server_name: &str, service: &str, method: &str, md: &Metadata) -> io::Result<DeviceCall> {
+        let sock = UdpSocket::bind(local)?;
         sock.connect(addr)?;
         sock.set_read_timeout(Some(Duration::from_millis(5)))?;
         let quic = QuicConnection::new_client(tls, server_name, TransportParams::default().encode()).map_err(|_| bad("quic client"))?;
