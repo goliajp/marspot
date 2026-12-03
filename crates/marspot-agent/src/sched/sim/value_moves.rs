@@ -4,7 +4,8 @@
 //! moves (`v5_targets`), carried out as the shell's main
 //! thread carries them out: one at a time, a resting pane that has not
 //! changed account within the dwell, the fleet's day not used up, told
-//! a minute ahead.  Valued at most once a minute, as the shell does.
+//! a minute ahead.  Valued at most once a minute, as the shell does; v5
+//! once a reading.
 
 use super::super::obs;
 use super::super::script::Script;
@@ -16,6 +17,9 @@ use crate::sched::level2::v5;
 
 /// At most this often, seconds.
 const EVERY_S: i64 = 60;
+/// v5 values once a reading: between two it reads the same accounts and
+/// the same day means.
+const V5_EVERY_S: i64 = 300;
 /// v5's scenarios are logged at most this often (`Driver::probe`), seconds.
 const PROBE_S: i64 = 1800;
 
@@ -39,6 +43,10 @@ impl Mover {
 }
 
 impl Driver {
+    fn every(&self) -> i64 {
+        if self.kind == Kind::V5 { V5_EVERY_S } else { EVERY_S }
+    }
+
     /// A notice's minute is over: the switch it told of, if the last
     /// pass still watches it.
     pub fn noticed(&mut self, st: &State, k: usize) -> Option<u8> {
@@ -60,7 +68,7 @@ impl Driver {
         if self.mover.told.is_some_and(|(sid, _)| st.ix(sid).is_none_or(|k| st.panes[k].notice.is_none())) {
             self.mover.told = None;
         }
-        if self.mover.told.is_some() || self.mover.at.is_some_and(|at| now - at < EVERY_S) {
+        if self.mover.told.is_some() || self.mover.at.is_some_and(|at| now - at < self.every()) {
             return;
         }
         let day = st.day_moves.iter().filter(|at| clock::within(now, **at, clock::DAY_S)).count();
