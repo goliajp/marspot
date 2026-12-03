@@ -16,6 +16,7 @@ case "\$(cat "$S/mode")" in
   fail) exit 1 ;;
   hang) sleep 30 ;;
   full) [[ "\$*" == *--wait* ]] && exit 75 ;;
+  full-once) [[ "\$*" == *--wait* && ! -e "$S/once" ]] && { : > "$S/once"; exit 75; } ;;
 esac
 cat "$S/answer"
 STUB
@@ -30,6 +31,7 @@ check() {  # check <name> <expected host> <kind> [repo]
   shift 2
   got="$(cd "$S" && PATH="$S/stubs:${CHECK_PATH:-$PATH}" bash -c 'ROOT=$1; shift; source "$ROOT/bin/_host.sh"; marspot_host "$@"' \
     _ "$ROOT" "$@" 2>"$S/err")"
+  echo $? > "$S/rc"
   if [[ $got == "$want" ]]; then
     echo "ok    $name: $got  ($(tail -1 "$S/err"))"
   else
@@ -59,14 +61,30 @@ echo ok > "$S/mode"; : > "$S/calls"
 answer mini null;             check "waiting pick" mini test ci-marspot 30
 [[ $(wc -l < "$S/calls") -eq 1 ]] && grep -q -- '--repo ci-marspot --wait --max-wait 30 --json' "$S/calls" \
   || { echo "FAIL  waiting pick args: $(cat "$S/calls")"; fails=$((fails + 1)); }
-# no runner had room in time: the pick made without waiting
+# a waiting pick never falls back to a busy runner: devops is asked
+# again, only ever waiting, until the whole wait is used, and then no
+# host is given
+refused() {  # refused <name> <stderr pattern>: no host, a non-zero exit, said why
+  [[ $(cat "$S/rc") != 0 ]] && grep -q -- "$2" "$S/err" \
+    || { echo "FAIL  $1: exit $(cat "$S/rc"), stderr: $(cat "$S/err")"; fails=$((fails + 1)); }
+  ! grep -qv -- '--wait' "$S/calls" || { echo "FAIL  $1 asked without waiting: $(cat "$S/calls")"; fails=$((fails + 1)); }
+}
+export MARSPOT_PICK_RETRY_PAUSE=1
+echo full-once > "$S/mode"; : > "$S/calls"; rm -f "$S/once"
+answer mini null;             check "waiting pick asked again" mini test ci-marspot 30
+[[ $(grep -c -- '--wait' "$S/calls") -eq 2 && $(wc -l < "$S/calls") -eq 2 ]] && grep -q 'asking again' "$S/err" \
+  || { echo "FAIL  asked again: $(cat "$S/calls"); stderr: $(cat "$S/err")"; fails=$((fails + 1)); }
 echo full > "$S/mode"; : > "$S/calls"
-answer mini2 null;            check "waiting pick gave up" mini2 test ci-marspot 30
-[[ $(wc -l < "$S/calls") -eq 2 ]] && grep -qv -- '--wait' <<<"$(tail -1 "$S/calls")" \
-  || { echo "FAIL  after giving up: $(cat "$S/calls")"; fails=$((fails + 1)); }
-grep -q 'had room within 30s' "$S/err" || { echo "FAIL  giving up is not said: $(cat "$S/err")"; fails=$((fails + 1)); }
-echo fail > "$S/mode";        check "waiting pick fails" mini2 test ci-marspot 30
-echo ok > "$S/mode"
+answer mini2 null;            check "waiting pick gave up" "" test ci-marspot 3
+refused "waiting pick gave up" 'no test runner had room within 3s'
+[[ $(wc -l < "$S/calls") -ge 2 ]] || { echo "FAIL  gave up after one ask: $(cat "$S/calls")"; fails=$((fails + 1)); }
+echo fail > "$S/mode"; : > "$S/calls"
+check "waiting pick fails" "" test ci-marspot 30
+refused "waiting pick fails" 'the waiting pick failed (exit 1)'
+echo ok > "$S/mode"; : > "$S/calls"
+answer mini4 '"no test role"'; check "waiting pick not a runner" "" test ci-marspot 30
+refused "waiting pick not a runner" 'does not score it as a test runner'
+unset MARSPOT_PICK_RETRY_PAUSE
 answer mini null;             MARSPOT_TEST_HOST=elsewhere check "override with a wait" elsewhere test ci-marspot 30
 check "max-wait not a number" "" test ci-marspot soon
 : > "$S/calls"
@@ -75,6 +93,9 @@ MARSPOT_BENCH_HOST=elsewhere check "override" elsewhere bench
 # a PATH without the stub and without any real devops
 mv "$S/stubs/devops" "$S/devops.off"
 CHECK_PATH=/usr/bin:/bin check "devops missing" mini2 gui
+: > "$S/calls"
+CHECK_PATH=/usr/bin:/bin check "devops missing with a wait" "" test ci-marspot 30
+refused "devops missing with a wait" 'devops is not on PATH'
 
 (( fails == 0 )) && echo "PASS" || echo "FAIL: $fails"
 (( fails == 0 ))
