@@ -61,8 +61,11 @@ Per-layer version numbers live in `version-vector.toml`.
   the one from an earlier release messages are handed over as before:
   Marspot does not learn whether a Claude Code, Gemini or Kimi agent
   read one, so it does not hand it to the next agent after a restart,
-  and the text its turn ends with is not sent back. Install the disk
-  image of this release once to get all of this.
+  and the text its turn ends with is not sent back. Also missing then:
+  what became of a message, told after `SendMessage`; the answers still
+  owed, in `ListAgents`; and `helper start` and `run` saying that a
+  helper went past the default stop. To get all of this on your Mac,
+  install the disk image of this release once.
 
 ## 0.23.0
 
