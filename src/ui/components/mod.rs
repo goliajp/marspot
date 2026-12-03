@@ -55,6 +55,7 @@ pub mod layout_view;
 pub mod context_menu;
 pub mod context_menu_view;
 pub mod toolbar_view;
+pub mod version_hint;
 pub mod view_line;
 #[cfg(test)]
 mod view_line_tests;
@@ -76,6 +77,8 @@ mod centring_tests;
 pub(crate) mod panel_snapshot_tests;
 #[cfg(test)]
 mod chrome_snapshot_tests;
+#[cfg(test)]
+mod version_hint_snapshot_tests;
 #[cfg(test)]
 mod reset_snapshot_tests;
 #[cfg(test)]

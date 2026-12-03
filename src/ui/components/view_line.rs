@@ -73,6 +73,13 @@ impl ViewLine {
         true
     }
 
+    /// Where the line ends in a window laid out as `layout`, when it is
+    /// drawn there.
+    pub(crate) fn right(&self, layout: &Layout, cell: (f32, f32, f32)) -> Option<f32> {
+        let p = place(layout, &self.0, cell)?;
+        Some(p.x + (cells(&self.0[..p.bytes]) + usize::from(p.clipped)) as f32 * cell.0)
+    }
+
     pub(crate) fn paint(&self, p: &mut ViewPainter<'_>, layout: &Layout) {
         paint(p, layout, &self.0);
     }

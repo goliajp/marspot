@@ -24,6 +24,7 @@ use crate::ui::system::macos::icons::Symbol;
 use crate::ui::theme::spec::chrome;
 use crate::ui::components::sidebar_view::{selected_row, SidebarFrame, SidebarSurface};
 use crate::ui::components::toolbar_view::{Toolbar, ToolbarSurface};
+use crate::ui::components::version_hint;
 
 /// The parts of the chrome drawn from trees, kept from frame to frame.
 #[derive(Default)]
@@ -68,7 +69,9 @@ pub(crate) fn paint_chrome(
     surfaces.sidebar.frame(painter, &SidebarFrame { layout, rows: &sidebar, selected, quiet: state.quiet, cell_w });
     paint_region_seams(painter, layout);
     let cell = (painter.cell_w, painter.cell_h, painter.ascent);
-    surfaces.toolbar.frame(painter, &Toolbar::of(layout, state.on, cell));
+    let view = &surfaces.view_line;
+    let t = surfaces.toolbar.hinted(Toolbar::of(layout, state.on, cell), layout, cell.0, version_hint::now(), || view.right(layout, cell));
+    surfaces.toolbar.frame(painter, &t);
     surfaces.view_line.paint(painter, layout);
 }
 

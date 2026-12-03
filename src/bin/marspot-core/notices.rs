@@ -104,6 +104,11 @@ impl CoreApp {
             lx_event!("NOTICE_GONE", "the shell's notice came down");
             self.windows.iter_mut().for_each(|w| w.needs_render = true);
         }
+        // the update hint breathes while a window shows it, and the
+        // plain label is drawn once after
+        if marspot::ui::components::version_hint::tick(Instant::now()) {
+            self.windows.iter_mut().for_each(|w| w.needs_render = true);
+        }
     }
 }
 

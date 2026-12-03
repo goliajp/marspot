@@ -10,6 +10,7 @@
 use crate::font_cache::FontCache;
 use crate::layout::Layout;
 use crate::ui::components::panel_palette as palette;
+use crate::ui::components::version_hint;
 use crate::ui::components::{Button, ButtonStyle, IconPosition};
 use crate::ui::core::ViewPainter;
 use crate::ui::system::macos::icons::Symbol;
@@ -18,6 +19,7 @@ use crate::ui::tree::kept::Place;
 use crate::ui::tree::{KeptSurface, preset};
 use golia_ui_core::{Action, Length, Ui, WidgetId, WidgetState};
 use marspot_term::layout::Rect;
+use std::time::Instant;
 
 /// The toolbar's buttons, in `Layout::toolbar_buttons` order.
 const SYMBOLS: [Symbol; 5] = [Symbol::Sidebar, Symbol::Layout, Symbol::Processes, Symbol::Usage, Symbol::Settings];
@@ -37,6 +39,8 @@ pub struct Toolbar {
     /// The label's x and baseline, as the painter takes them; `None`
     /// in a window with no header.
     pub label: Option<(f32, f32)>,
+    /// The update hint in the label's place: its x and brightness step.
+    pub hint: Option<(f32, u8)>,
 }
 
 impl Toolbar {
@@ -54,9 +58,29 @@ impl Toolbar {
             let row_center = marspot_term::layout::TRAFFIC_LIGHT_CENTER_Y_LOGICAL as f32 * scale;
             (x, (row_center - cell_h * 0.5).max(0.0) + ascent)
         });
-        Self { buttons: layout.toolbar_buttons(), on, label }
+        Self { buttons: layout.toolbar_buttons(), on, label, hint: None }
     }
 
+    /// This toolbar with the update hint, `cells` wide at brightness
+    /// step `level`, in the label's place: it ends where the label ends
+    /// and grows to the left.  Left as it is when the hint would reach
+    /// left of `clear_of`, where the row's other content ends.
+    pub fn with_hint(mut self, level: u8, cells: usize, cell_w: f32, clear_of: f32) -> Self {
+        let Some((x, _)) = self.label else { return self };
+        let right = x + version_label().chars().count() as f32 * cell_w;
+        let hint_x = right - cells as f32 * cell_w;
+        if hint_x >= clear_of {
+            self.hint = Some((hint_x, level));
+        }
+        self
+    }
+}
+
+/// Where the toolbar row's other content ends, the gap before the label
+/// included: the buttons, and the view line when it ends at `view_right`.
+pub fn clear_of(layout: &Layout, view_right: Option<f32>) -> f32 {
+    let buttons = layout.toolbar_buttons().iter().filter(|b| b.w > 0.0).map(|b| (b.x + b.w) as f32).fold(0.0, f32::max);
+    buttons.max(view_right.unwrap_or(0.0)) + chrome::px(chrome::TITLE_GAP) as f32
 }
 
 /// The running binary's version, e.g. `0.12.67 (core 0.12.494)`, made
@@ -81,10 +105,19 @@ pub fn describe(ui: &mut Ui<'_>, t: &Toolbar) {
                     .pressable(WidgetId(i as u32), Action::new(PRESS, i as u32));
             });
         }
-        if let Some((x, baseline)) = t.label {
-            ui.float(0.0, 0.0, |ui| {
-                ui.leaf(preset::VERSION, Length::ZERO, Length::ZERO).leaf(preset::VERSION, [x.to_bits(), baseline.to_bits()]);
-            });
+        match (t.label, t.hint) {
+            (Some((_, baseline)), Some((x, level))) => {
+                ui.float(x as f64, 0.0, |ui| {
+                    ui.leaf(preset::VERSION_HINT, Length::ZERO, Length::ZERO)
+                        .leaf(preset::VERSION_HINT, [baseline.to_bits(), level as u32]);
+                });
+            }
+            (Some((x, baseline)), None) => {
+                ui.float(0.0, 0.0, |ui| {
+                    ui.leaf(preset::VERSION, Length::ZERO, Length::ZERO).leaf(preset::VERSION, [x.to_bits(), baseline.to_bits()]);
+                });
+            }
+            (None, _) => {}
         }
     });
 }
@@ -107,11 +140,20 @@ pub(crate) fn paint_version(p: &mut ViewPainter<'_>, data: [u32; 2]) {
     p.text(f32::from_bits(data[0]), f32::from_bits(data[1]), version_label(), palette::chrome_icon());
 }
 
+/// The update hint at the x the node was put at, on the baseline and
+/// at the brightness step it carries.
+pub(crate) fn paint_version_hint(p: &mut ViewPainter<'_>, rect: Rect, data: [u32; 2]) {
+    let mut color = palette::chrome_icon();
+    color[3] *= version_hint::alpha(data[1] as u8);
+    version_hint::with_text(|text| p.text(rect.x as f32, f32::from_bits(data[0]), text, color));
+}
+
 /// The toolbar's surface: its tree, its layout and the instances it
 /// last painted.
 #[derive(Default)]
 pub struct ToolbarSurface {
     pub kept: KeptSurface,
+    hint: version_hint::WindowHint,
     described: Option<(Toolbar, (f64, f64))>,
     /// The generation of the last layout input found the buttons in
     /// the places they were described in.
@@ -126,6 +168,15 @@ impl ToolbarSurface {
             self.data_rev += 1;
         }
         Place { data_rev: self.data_rev, origin: (0.0, 0.0), avail: window }
+    }
+
+    /// `t` as this window shows it at `now`: with the update hint while
+    /// the window shows it.  `view_right` is where the view line ends.
+    pub fn hinted(&mut self, t: Toolbar, layout: &Layout, cell_w: f32, now: Instant, view_right: impl FnOnce() -> Option<f32>) -> Toolbar {
+        match self.hint.at(now) {
+            Some((level, cells)) => t.with_hint(level, cells, cell_w, clear_of(layout, view_right())),
+            None => t,
+        }
     }
 
     /// Add the toolbar to the frame `p` is painting.
