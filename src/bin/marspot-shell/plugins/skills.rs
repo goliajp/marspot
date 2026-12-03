@@ -36,7 +36,7 @@ const SKILLS: &[Skill] = &[
         ],
     ),
     ("marspot-panes", &[("SKILL.md", include_str!("../../../../assets/skills/marspot-panes/SKILL.md"), 0o644)]),
-    ("marspot-helpers", &[("SKILL.md", include_str!("../../../../assets/skills/marspot-helpers/SKILL.md"), 0o644)]),
+    ("marspot-helpers", &[("SKILL.md", include_str!("../../../../assets/skills/marspot-helpers/SKILL.md"), 0o644), ("going-on.md", include_str!("../../../../assets/skills/marspot-helpers/going-on.md"), 0o644)]),
 ];
 
 /// Every file of every skill, under its skill's directory name.
@@ -173,7 +173,7 @@ mod tests {
         let h = home();
         fs::create_dir_all(h.join(".claude")).unwrap();
         let notes = install_into(&skills_dirs(&h, None));
-        assert_eq!(notes.len(), 4, "{notes:?}");
+        assert_eq!(notes.len(), 5, "{notes:?}");
         let (md, sh) = installed(&h.join(".claude/skills"));
         assert_eq!(fs::read_to_string(&md).unwrap(), text_of(PROFILES, "SKILL.md"));
         assert_eq!(fs::read_to_string(&sh).unwrap(), text_of(PROFILES, "profiles.sh"));
@@ -257,7 +257,7 @@ mod tests {
         std::os::unix::fs::symlink(h.join(".codex-profile-1"), h.join(".codex")).unwrap();
         let dirs = skills_dirs(&h, None);
         assert_eq!(dirs, vec![h.join(".claude-shared/skills"), h.join(".codex-profile-1/skills")]);
-        assert_eq!(install_into(&dirs).len(), 8);
+        assert_eq!(install_into(&dirs).len(), 10);
         // reached through either profile, and still a symlink
         assert!(h.join(".claude-profile-2/skills").join(PROFILES).join("profiles.sh").is_file());
         assert!(h.join(".claude-profile-1/skills").symlink_metadata().unwrap().file_type().is_symlink());

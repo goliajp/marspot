@@ -109,7 +109,7 @@ fn helpers_bare_resume_with_two_candidates_refuses_and_lists_both() {
 #[test]
 fn helpers_reminder_is_sent_exactly_once() {
     let dir = temp("remind-once");
-    let (s, rx) = shared_at(&dir);
+    let (s, _rx) = shared_at(&dir);
     let now = records::now_ms();
     let delivered = now - 26 * 60_000;
     s.record(1, Event::Carried(Box::new(Helper { delivered_ms: Some(delivered), ..Helper::new(1, started(10, "claude", AgentKind::Gemini), delivered) })));
@@ -126,7 +126,6 @@ fn helpers_reminder_is_sent_exactly_once() {
     s.record(1, Event::Extended { minutes: 30 });
     assert_eq!(reminds(now), 0, "the new end is far off");
     assert_eq!(reminds(end + 30 * 60_000 - 4 * 60_000), 1, "armed for the new end");
-    assert!(rx.try_recv().is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

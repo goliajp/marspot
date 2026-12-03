@@ -26,10 +26,10 @@ pub const TOOLS: &[(&str, &str)] = &[
     ("PaneRun", "Run one command at a pane's shell prompt and wait for it: exit_status and the screen. On reason:timeout, wait on with PaneRead wait:{command_end:true} since:pos."),
     ("PaneRead", "Read a pane's screen, history_lines more above it. wait: first wait, after since (a pos), for one of {text}, {quiet_ms}, {command_end:true}, {prompt:true}, {change:true}, {exit:true}; reason says what ended it."),
     ("PaneSet", "Change a pane: cols+rows resize a shadow pane; where: window, shadow, or peek/unpeek (shown in its parent's place); close:true; name: a name of its own for its dir's (\"\" undoes), kept across restarts."),
-    ("HelperStart", "Start an agent (claude, codex, gemini, kimi) on a task in a shadow pane under yours; its result reaches your inbox when it stops. Use it, not codex exec / claude -p in your shell, for work of over a minute or two, in parallel, with follow-ups or for the user to watch: it does not block you, gets its own account. A one-shot exec suits a few-second answer. title: a few words shown on its row under your pane. Optional: cwd, model, profile, mode (auto/ask), resume (a helper's name or a conversation id to go on with; \"last\": the one helper of that agent in cwd, refused with the candidates when there are several), budget_minutes (30; 360 at most), stop_at. It is reminded to write a handoff shortly before its budget ends. If others_in_cwd names a session, SendMessage it first."),
-    ("Helpers", "List your helpers (all:true: every one): name, agent, account, state, time left, result_path."),
-    ("HelperStop", "Stop a helper by name, or all:true for all of yours."),
-    ("HelperExtend", "Give a helper of yours more minutes in the same pane and conversation: name, minutes. Its budget stays at most 360 minutes in all; the helper is told the new end time once."),
+    ("HelperStart", "Start an agent on a task in a shadow pane under yours; its result reaches your inbox when it stops. Use it, not codex exec / claude -p, for work of over a minute or two, in parallel, with follow-ups: it does not block you. A one-shot exec suits a few-second answer. title: a few words shown on its row under your pane. Optional: cwd, model, profile, mode (auto/ask), resume (helper name, conversation id or \"last\"), budget_minutes (30), stop_at. If others_in_cwd names a session, SendMessage it first."),
+    ("Helpers", "List your helpers (all:true: all): name, state, time left, result_path."),
+    ("HelperStop", "Stop a helper by name, or all:true: all yours."),
+    ("HelperExtend", "Give a helper of yours more minutes: same pane and conversation, 360 in all."),
     ("ProcStop", "End processes of your pane by pid@start_us, as a marspot reminder lists them: SIGTERM to each and what runs under it (tree:false: only it); force:true adds SIGKILL 5 s later. Never your agent, shell or marspot."),
 ];
 

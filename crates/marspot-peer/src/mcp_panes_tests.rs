@@ -4,7 +4,7 @@ use crate::json;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 
-/// What the ten tools may spend of every session's context.
+/// What the eleven tools may spend of every session's context.
 const BUDGET: usize = 2304;
 /// The helper tools' part: HelperStart also says when a helper beats a
 /// one-shot exec, for a session that never loads the helpers skill.
@@ -21,7 +21,7 @@ fn mcp_pane_tool_descriptions_fit_the_budget() {
     let panes: usize = all.iter().filter(|t| !helper(t) && !proc(t)).map(len).sum();
     let helpers: usize = all.iter().filter(|t| helper(t)).map(len).sum();
     let procs: usize = all.iter().filter(|t| proc(t)).map(len).sum();
-    assert_eq!(all.iter().filter(|t| helper(t)).count(), 3);
+    assert_eq!(all.iter().filter(|t| helper(t)).count(), 4);
     assert!(panes <= BUDGET - HELPER_SHARE - PROC_SHARE, "{panes} bytes of pane tool descriptions");
     assert!(procs <= PROC_SHARE, "{procs} bytes of the ProcStop description");
     assert!(helpers <= HELPER_SHARE, "{helpers} bytes of helper tool descriptions");
