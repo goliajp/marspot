@@ -35,23 +35,30 @@ fn kimi_login(home: &Path) -> Option<String> {
     kimi::has_key(home).then(String::new)
 }
 
-/// Gemini's login file; without one its login may be in the keychain or
-/// be a key, and then it is the way to log in its settings name that
-/// says one was made.
+/// Gemini's login file; without one, a key or Vertex chosen in its
+/// settings, or its own record of the Google account in use.  The
+/// settings may be shared by every profile, so a Google login they name
+/// says nothing of this one.
 fn gemini_login(config: &Path) -> Option<String> {
+    let active = || {
+        let own = config.join("google_accounts.json");
+        let own = std::fs::symlink_metadata(&own).is_ok_and(|m| m.is_file()).then_some(own)?;
+        super::read_json(&own)?.str_at("active").filter(|a| !a.is_empty()).map(str::to_string)
+    };
     match super::gemini(config, 0).logged_in {
-        Some(true) => {
-            let accounts = super::read_json(&config.join("google_accounts.json"));
-            Some(accounts.as_ref().and_then(|v| v.str_at("active")).unwrap_or_default().to_string())
-        }
+        Some(true) => Some(active().unwrap_or_default()),
         Some(false) => None,
         None => {
-            let settings = super::read_json(&config.join("settings.json"))?;
-            let chosen = settings.at(&["security", "auth", "selectedType"]).or_else(|| settings.get("selectedAuthType"));
-            chosen.and_then(Value::str).is_some_and(|t| !t.is_empty()).then(String::new)
+            // the profiles share one settings file through a link: read where it points
+            let settings = std::fs::canonicalize(config.join("settings.json")).ok().and_then(|f| super::read_json(&f));
+            let chosen = settings.as_ref().and_then(|s| s.at(&["security", "auth", "selectedType"]).or_else(|| s.get("selectedAuthType")));
+            if chosen.and_then(Value::str).is_some_and(|t| KEYED.contains(&t)) { Some(String::new()) } else { active() }
         }
     }
 }
+
+/// The ways to log in to gemini that need no Google login of the profile's own.
+const KEYED: [&str; 2] = ["gemini-api-key", "vertex-ai"];
 
 /// Logins as the CLIs write them, for tests; no token in them is one.
 #[cfg(test)]

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1344"  # the scheduler holds every account's five-hour window and table line
+shell   = "0.7.1345"  # a fresh gemini profile on shared settings is not logged in
 core    = "0.12.934"  # marspot-term says which directories are an account's
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

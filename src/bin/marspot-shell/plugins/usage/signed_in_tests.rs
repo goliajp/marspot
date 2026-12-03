@@ -124,6 +124,8 @@ fn signed_in_a_key_or_a_keychain_login_counts() {
     assert_eq!(who(Agent::Gemini, &gemini), Some(String::new()));
     let kimi = profile(&dir, Agent::Kimi, 9);
     assert_eq!(who(Agent::Kimi, &kimi), None);
+    std::fs::write(kimi.join("config.toml"), "api_key = \"k\"\n[services.\"search\"]\napi_key = \"k\"\n").unwrap();
+    assert_eq!(who(Agent::Kimi, &kimi), None, "a key that is no provider's");
     std::fs::write(kimi.join("config.toml"), "[providers.\"own\"]\napi_key = \"k\"\n").unwrap();
     assert_eq!(who(Agent::Kimi, &kimi), Some(String::new()));
     // who is logged in is named where the login says
@@ -132,4 +134,40 @@ fn signed_in_a_key_or_a_keychain_login_counts() {
     }
     let named: Vec<Option<String>> = ALL.iter().map(|a| who(*a, &profile(&dir, *a, 10))).collect();
     assert_eq!(named, [Some("ten".into()), Some("ten".into()), Some("ten".into()), Some("ten".into())]);
+}
+
+/// Gemini profiles share one settings file: a Google login it names is
+/// another profile's, so a fresh profile on it is not logged in until
+/// its own record names an account.
+#[test]
+fn signed_in_a_fresh_gemini_profile_on_shared_settings_is_not_logged_in() {
+    let (dir, _env) = home("signed-in-gemini-shared");
+    let shared = dir.join(".gemini-shared/settings.json");
+    std::fs::create_dir_all(shared.parent().unwrap()).unwrap();
+    std::fs::write(&shared, r#"{"security":{"auth":{"selectedType":"oauth-personal"}}}"#).unwrap();
+    let nine = profile(&dir, Agent::Gemini, 9);
+    let ten = profile(&dir, Agent::Gemini, 10);
+    log_in(Agent::Gemini, &nine, "nine");
+    for p in [&nine, &ten] {
+        std::fs::create_dir_all(gemini::config_dir(p)).unwrap();
+        std::os::unix::fs::symlink(&shared, gemini::config_dir(p).join("settings.json")).unwrap();
+    }
+    assert_eq!(who(Agent::Gemini, &nine), Some("nine".into()));
+    assert_eq!(who(Agent::Gemini, &ten), None, "the shared settings name P9's way of logging in");
+    assert_eq!(numbers(handoff::signed_in(Agent::Gemini)), [9]);
+    // P9's record of its account, linked in, is not P10's own
+    let record = gemini::config_dir(&ten).join("google_accounts.json");
+    std::os::unix::fs::symlink(gemini::config_dir(&nine).join("google_accounts.json"), &record).unwrap();
+    assert_eq!(who(Agent::Gemini, &ten), None);
+    std::fs::remove_file(&record).unwrap();
+    // its own record: the login itself is in the keychain
+    std::fs::write(&record, r#"{"active":"ten","old":[]}"#).unwrap();
+    assert_eq!(who(Agent::Gemini, &ten), Some("ten".into()));
+    assert_eq!(numbers(handoff::signed_in(Agent::Gemini)), [9, 10]);
+    // a key or Vertex chosen in the shared settings is every profile's
+    std::fs::remove_file(&record).unwrap();
+    for way in ["gemini-api-key", "vertex-ai"] {
+        std::fs::write(&shared, format!(r#"{{"security":{{"auth":{{"selectedType":"{way}"}}}}}}"#)).unwrap();
+        assert_eq!(who(Agent::Gemini, &ten), Some(String::new()), "{way}");
+    }
 }
