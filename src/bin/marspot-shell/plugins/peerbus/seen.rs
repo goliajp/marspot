@@ -26,6 +26,10 @@ impl Seen {
         false
     }
 
+    pub(super) fn has(&self, id: &str) -> bool {
+        self.ids.iter().any(|s| s == id)
+    }
+
     /// Forget `id`: it was not handed over after all.
     pub(super) fn forget(&mut self, id: Option<&str>) {
         if let Some(id) = id {

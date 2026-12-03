@@ -83,6 +83,18 @@ class Thread:
                   "turns": copy.deepcopy(self.turns) if with_turns else []})
         return v
 
+    def listed(self, limit, items_view):
+        """`thread/turns/list`: newest first, each with its first prompt
+        and its last answer unless another view is asked for."""
+        out = []
+        with self.d.mu:
+            for t in self.turns[::-1][:limit]:
+                user = [i for i in t["items"] if i["type"] == "userMessage"][:1]
+                said = [i for i in t["items"] if i["type"] == "agentMessage"][-1:]
+                items = {"notLoaded": [], "summary": user + said}.get(items_view, t["items"])
+                out.append(dict(copy.deepcopy(t), items=copy.deepcopy(items), itemsView=items_view))
+        return out
+
     def status_value(self):
         return {"type": "active", "activeFlags": []} if self.status == "active" else {"type": self.status}
 
@@ -140,7 +152,8 @@ class Thread:
         inputs.append({"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}]})
 
     def _turn(self, texts, client_id):
-        turn = {"id": turns.uuid7(), "status": "inProgress", "items": []}
+        turn = {"id": turns.uuid7(), "status": "inProgress", "items": [], "error": None,
+                "startedAt": int(time.time()), "completedAt": None}
         with self.d.mu:
             self.turns.append(turn)
             self.active = turn["id"]
@@ -155,7 +168,7 @@ class Thread:
         last = self._run(turn, inputs)
         self.rollout.write("event_msg", {"type": "task_complete", "turn_id": turn["id"], "last_agent_message": last})
         with self.d.mu:
-            turn["status"] = "completed"
+            turn["status"], turn["completedAt"] = "completed", int(time.time())
             self.active = None
         self._note("turn/completed", {"turn": {"id": turn["id"], "status": "completed", "items": [], "error": None}})
         self._set_status("idle")

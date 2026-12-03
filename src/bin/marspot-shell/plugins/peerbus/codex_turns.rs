@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use marspot_peer::envelope;
 use marspot_peer::json::Value;
 
 /// Turns followed at once; one thread runs one turn at a time, so more
@@ -16,8 +17,13 @@ pub(super) struct CodexTurns {
     texts: HashMap<String, (String, bool)>,
     /// How the thread's turns ended, for the thread view.
     pub(super) ends: super::refusal::TurnEnds,
-    /// The last turn that took up a message marspot handed.
-    pub(super) took: Option<String>,
+    /// The last turn a user message was seen in, and whether the person
+    /// typed one of them.
+    prompted: Option<(String, bool)>,
+    /// The ids of the messages marspot handed the thread lately.
+    pub(super) handed: super::seen::Seen,
+    /// The turns that ended unheard were read (`codex_unheard`).
+    pub(super) ends_read: bool,
     /// The last turn that had an item other than a user message: a
     /// queued message that comes after one was steered into a turn
     /// already working, and did not start it.
@@ -27,6 +33,44 @@ pub(super) struct CodexTurns {
 }
 
 impl CodexTurns {
+    /// `item` is a user message marspot queued or steered.  Having a
+    /// `clientId` says nothing: codex gives what is typed into its TUI
+    /// one too.  A steered message has none, and the ids are this
+    /// shell's only: those are told by the envelope they came in.
+    fn ours(&self, item: &Value) -> bool {
+        let text = |c: &Value| c.str_at("text").is_some_and(envelope::starts);
+        item.str_at("clientId").is_some_and(|c| self.handed.has(c)) || item.get("content").map_or(&[][..], Value::arr).iter().any(text)
+    }
+
+    /// `turn` took up `item`.
+    pub(super) fn prompt(&mut self, turn: &str, item: &Value) {
+        if item.str_at("type") != Some("userMessage") {
+            return;
+        }
+        let before = self.prompted.take().is_some_and(|(t, typed)| t == turn && typed);
+        self.prompted = Some((turn.to_string(), before || !self.ours(item)));
+    }
+
+    /// Whether `turn` was the person's: they typed into it, or no
+    /// message was seen in it at all.
+    pub(super) fn own(&self, turn: &str) -> bool {
+        self.prompted.as_ref().is_none_or(|(t, typed)| t != turn || *typed)
+    }
+
+    /// The thread's `turns`, newest first, as `thread/turns/list` gives
+    /// them: those that ended unheard, each dated by the daemon.
+    pub(super) fn listed(&mut self, turns: &[Value]) {
+        for t in turns.iter().rev() {
+            let Some(id) = t.str_at("id") else { continue };
+            // a running turn's end will be heard, what it took up before
+            // is only read here
+            t.get("items").map_or(&[][..], Value::arr).iter().for_each(|i| self.prompt(id, i));
+            if let Some(at) = t.get("completedAt").and_then(Value::i64) {
+                self.ends.listed(t, at, self.own(id));
+            }
+        }
+    }
+
     /// An item of `turn` completed: the client id of a user message
     /// that a queued message became, and whether it started the turn.
     pub(super) fn item(&mut self, turn: &str, item: &Value) -> Option<(String, bool)> {

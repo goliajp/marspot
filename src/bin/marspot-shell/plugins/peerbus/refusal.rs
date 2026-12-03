@@ -25,14 +25,14 @@ pub(crate) struct TurnEnds {
     pub refused: Option<(i64, Option<String>)>,
     /// The last turn that ended without that.
     pub done_at: Option<i64>,
-    /// The last such turn that took up no message marspot queued or
-    /// steered: one the person at the pane started.
+    /// The last such turn the person at the pane typed into: not one
+    /// that took up only messages marspot queued or steered.
     pub own_done_at: Option<i64>,
 }
 
 impl TurnEnds {
     /// A `turn/completed` was heard at `now`; `turn` is its `params.turn`,
-    /// `own` whether it took up no message of marspot's.
+    /// `own` whether it was the person's (`CodexTurns::own`).
     pub(super) fn completed(&mut self, turn: Option<&Value>, now: i64, own: bool) {
         match turn {
             Some(t) if usage_refused(t) => self.refused = Some((now, t.str_at("id").map(str::to_string))),
@@ -42,6 +42,19 @@ impl TurnEnds {
                     self.own_done_at = Some(now);
                 }
             }
+        }
+    }
+
+    /// `turn` ended at `at`, read from the thread and perhaps heard
+    /// before: only what is newer counts.
+    pub(super) fn listed(&mut self, turn: &Value, at: i64, own: bool) {
+        if !usage_refused(turn) {
+            self.done_at = self.done_at.max(Some(at));
+            if own {
+                self.own_done_at = self.own_done_at.max(Some(at));
+            }
+        } else if self.refused.as_ref().is_none_or(|(was, _)| *was < at) {
+            self.refused = Some((at, turn.str_at("id").map(str::to_string)));
         }
     }
 }

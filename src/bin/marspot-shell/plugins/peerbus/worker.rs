@@ -317,6 +317,7 @@ impl Worker {
                 Event::Stop => break,
             }
             self.take_ends();
+            self.read_unheard_ends();
             self.reconcile_codex();
             // a steady stream of events never lets the wait time out
             self.timers_due();

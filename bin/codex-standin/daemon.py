@@ -180,7 +180,7 @@ class Daemon:
             t = self.loaded(tid)
             if not t.materialized():
                 raise th.Refused("thread %s is not materialized yet; thread/turns/list is unavailable before first user message" % tid)
-            return {"data": t.turns, "nextCursor": None}
+            return {"data": t.listed(p.get("limit"), p.get("itemsView") or "summary"), "nextCursor": None}
         if method == "config/read":
             return {"config": self.config()}
         raise th.Refused("%s: not served by this app-server" % method)

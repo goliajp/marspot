@@ -11,6 +11,7 @@ import sys
 import termios
 import time
 import tty
+import uuid
 
 import screen as sc
 import toml_lite
@@ -175,7 +176,8 @@ class Tui:
             return
         if self.s.name is None:
             self.s.name = text.strip().split("\n")[0][:50]
-        self.c.call("turn/start", {"threadId": self.s.thread, "input": [{"type": "text", "text": text}]})
+        self.c.call("turn/start", {"threadId": self.s.thread, "input": [{"type": "text", "text": text}],
+                                   "clientUserMessageId": str(uuid.uuid4())})
 
     def show(self, item):
         k = item.get("type")

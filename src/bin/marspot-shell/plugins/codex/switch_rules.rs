@@ -5,8 +5,8 @@
 //!
 //! What the person is doing is read here, on the tick that sees the
 //! panes: a codex started by hand (`launches::Seen`) holds its pane
-//! until a turn the person started ended (the daemon's `turn/completed`
-//! of a turn that took up no message marspot queued or steered), a
+//! until a turn the person typed into ended (the daemon's word of a turn
+//! that took up more than messages marspot queued or steered), a
 //! refusal newer than the start reached it, its week renewed or another
 //! process took its place; a switch from the badge menu, or a hand-off
 //! to codex from another agent's menu, holds the pane the same way but

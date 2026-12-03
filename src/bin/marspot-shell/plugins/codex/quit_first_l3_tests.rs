@@ -150,9 +150,9 @@ fn refresh_carrying_the_draft(turn_running: bool, want: &str) {
 fn write_long_turn(home: &std::path::Path, thread: &str) {
     let path = home.join(format!("sessions/2026/11/28/rollout-2026-11-28T00-00-00-{thread}.jsonl"));
     let text = "the quick brown fox jumps over the lazy dog ".repeat(30);
-    let started = r#"{"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}"#;
+    let started = r#"{"timestamp":"2026-11-28T00:00:01.000Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}"#;
     let user = format!(
-        r#"{{"type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"{}"}}]}}}}"#,
+        r#"{{"timestamp":"2026-11-28T00:00:01.000Z","type":"response_item","payload":{{"type":"message","role":"user","content":[{{"type":"input_text","text":"{}"}}]}}}}"#,
         text.trim_end()
     );
     let mut f = fs::OpenOptions::new().append(true).open(path).unwrap();

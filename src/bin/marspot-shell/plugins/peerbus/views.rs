@@ -50,6 +50,7 @@ impl super::worker::Binding {
         self.subscribed = false;
         self.active_turn = None;
         self.reconciled = false;
+        self.turns.ends_read = false;
     }
 }
 

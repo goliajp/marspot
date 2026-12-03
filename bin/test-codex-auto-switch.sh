@@ -224,6 +224,11 @@ out="$(rpc "$H2" thread/goal/set "{\"threadId\":\"$T\",\"objective\":\"$GOAL\"}"
 got="$(rpc "$H2" thread/goal/get "{\"threadId\":\"$T\"}" | field 'r["result"]["goal"]["objective"]')"
 [[ "$got" == "$GOAL" ]] || fail "P2's home reads the goal as $got"
 ok "the thread ran a turn and has a goal in P2's home"
+# the codex was started by hand, and stays where it was until a turn
+# typed into it ended: here its first one, which the shell does not hear
+wait_for "svc\.switch\.person.*sid=$P col=P1 on=1 why=started_by_hand" 20 || fail "the codex was not taken as started by hand"
+wait_for "svc\.switch\.person.*sid=$P col=P1 on=0 why=turn_done" 20 || fail "the end of the first turn did not end the hold of the start by hand"
+ok "the start by hand held the pane until its first turn ended"
 
 # only now the feed: before the turn there was no rollout to resume
 mkdir -p "$MARSPOT_STATE_DIR/usage"
