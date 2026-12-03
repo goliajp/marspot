@@ -6,18 +6,20 @@ Per-layer version numbers live in `version-vector.toml`.
 
 ## 0.24.0
 
-- You can read your Mac's panes and agent conversations from a
-  browser. Switch remote access on in the settings file
-  (`remote_enabled = true`, `remote_relay = "<relay host:port>"`), make
-  a pairing string with `marspot-remote pair`, and open the web client
-  (`apps/web`) with it. The page reaches your Mac through a relay
-  (`marspot-relay`) that passes only sealed messages; everything between
-  the browser and your Mac is end-to-end encrypted, and this version
-  is read-only. Your Mac connects to the relay over TLS. A device that
-  lost its record pairs again with a new string, and a refused pairing
-  says why: the string expired, was used or was replaced, or your Mac
-  knows the browser under another key. With remote access off nothing
-  runs and nothing listens.
+- You can read your Mac's panes and agent conversations from a browser.
+  Switch remote access on in the settings file (`remote_enabled = true`,
+  `remote_relay = "<relay host:port>"`), make a pairing string with
+  `marspot-remote pair` (its options are in `apps/web/README.md`), and
+  open the web client (`apps/web`) with it. The program is in
+  `Marspot.app/Contents/MacOS`, and after an update from within Marspot
+  in `~/Library/Caches/marspot/binaries/current`. The page reaches your
+  Mac through a relay (`marspot-relay`) that passes only sealed
+  messages; everything between the browser and your Mac is end-to-end
+  encrypted, and this version is read-only. Your Mac connects to the
+  relay over TLS. A device that lost its record pairs again with a new
+  string, and a refused pairing says why: the string expired, was used
+  or was replaced, or your Mac knows the browser under another key. With
+  remote access off nothing runs and nothing listens.
 - A window you close while Marspot runs stays closed. Before, a closed
   window that still had running panes came back the next time Marspot
   started.
@@ -30,21 +32,37 @@ Per-layer version numbers live in `version-vector.toml`.
   has that model left, even when every such account is past the default
   stop line or the room kept for its panes; `marspot-peer helper start`
   and `marspot-peer run` then say that the helper went past the default
-  stop and how much is left there. A refusal names the limit behind each
-  account: quota used up, a login needed, refused by the service, your
-  own stop, or no fresh reading.
+  stop and how much is left there (they say so only with the
+  `marspot-peer` of this release, see the last entry). A refusal names
+  the limit behind each account: quota used up, a login needed, refused
+  by the service, your own stop, or no fresh reading.
 - Claude accounts with a five-hour limit are planned with it. A pane
   refused only on its five-hour window may wait for the window to renew
   when that is soon and its account has its week left; otherwise, and
   always for a helper, Marspot moves it to an account with room. An
   account's five-hour refusal ends when its window renews, not five
   hours after the refusal.
-- Marspot recognises the login screens of Claude Code, Codex, Gemini
-  and Kimi as the CLIs really draw them, so a pane in the middle of a
-  login is not moved, and a login that ends without success, or that
-  wrote its credentials, is noticed at once.
-- `marspot-peer pane open` answers within five seconds even when the
-  app is too busy to publish a fresh view.
+- Marspot recognises the login screens of Claude Code, Codex, Gemini and
+  Kimi as the CLIs really draw them, so a pane in the middle of a login
+  is not moved, and a login that ends without success, or that wrote its
+  credentials, is noticed at once.
+- `marspot-peer pane open` answers within five seconds even when the app
+  is too busy to publish a fresh view.
+- Marspot keeps each message that one agent's pane sends to another
+  until it was read there. If the agent it was handed to restarts before
+  reading it, the next one in that pane gets it; if it cannot be
+  delivered, the sender is told why. An agent that ends its turn without
+  answering a question has the text of that turn sent back to the pane
+  that asked.
+- A message for an idle Kimi that arrives just after it took the one
+  before wakes it too. It could wait until you sent the next prompt.
+- An update from within Marspot does not replace `marspot-peer`, the
+  program behind the agents' hooks and the `marspot-peer` command. With
+  the one from an earlier release messages are handed over as before:
+  Marspot does not learn whether a Claude Code, Gemini or Kimi agent
+  read one, so it does not hand it to the next agent after a restart,
+  and the text its turn ends with is not sent back. Install the disk
+  image of this release once to get all of this.
 
 ## 0.23.0
 
