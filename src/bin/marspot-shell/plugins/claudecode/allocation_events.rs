@@ -35,13 +35,13 @@ impl Event {
         format!("{}\t{agent}\t{}\t{}\t{}\t{}\t{}\n", self.at, self.sid, self.kind, profile, self.class, clean(&self.detail))
     }
 
-    /// An event of a line; a budget's counter line and a `gate` answer, read by no one here, are none.
+    /// An event of a line; the budget's counter, `gate` and `leave_plan` lines, read by no one here, are none.
     fn parse(line: &str) -> Option<Event> {
         let mut f = line.splitn(7, '\t');
-        let at = f.next()?.parse().ok()?;
-        let _agent = f.next()?;
+        let (at, _agent) = (f.next()?.parse().ok()?, f.next()?);
         let sid = f.next()?.parse().ok()?;
-        let kind = f.next().filter(|k| *k != allocation_budget::DROPPED && *k != super::alloc_gate::KIND)?.to_string();
+        let unread = [allocation_budget::DROPPED, super::alloc_gate::KIND, marspot_agent::sched::drive::leave_record::KIND];
+        let kind = f.next().filter(|k| !unread.contains(k))?.to_string();
         let profile = match f.next()? {
             "-" => None,
             p => Some(p.parse().ok()?),

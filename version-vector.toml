@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1342"  # a version line handed between images is printable ASCII only
+shell   = "0.7.1343"  # the leave plan's hours and speeds per account are facts in the event log
 core    = "0.12.937"  # a version line handed between images is printable ASCII only
 session = "0.11.544"  # a version line handed between images is printable ASCII only

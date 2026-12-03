@@ -273,3 +273,26 @@ fn countdown_leaving_a_short_account_counts_down_across_fresh_scans() {
     sweep(&mut plugin, &host, &mut fresh(&host));
     assert_eq!(moved(&host), vec![261]);
 }
+
+/// Each pass's plan is a `leave_plan` fact per account, written again
+/// only when what it says of the account changes.
+#[test]
+fn rebalance_leave_plan_is_written_once_per_change() {
+    dryrun();
+    let home = quota_home("lr");
+    feed(&home, "lr", 0.91);
+    let host = FakeHost::new(home.join("state"));
+    let (mut plugin, mut result) = panes_on_p1(&home, "lr", &host, &[(201, 900.0, true), (202, 100.0, true)]);
+    p1_trend(&mut result, "lr");
+    sweep(&mut plugin, &host, &mut result);
+    sweep(&mut plugin, &host, &mut result);
+    let dir = super::super::allocation_adapter::events_dir(&marspot::paths::state_root());
+    let text: String = fs::read_dir(&dir).unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+    let p1: Vec<&str> = text.lines().filter(|l| l.split('\t').nth(3) == Some("leave_plan") && l.split('\t').nth(4) == Some("1")).collect();
+    assert_eq!(p1.len(), 1, "{text}");
+    let a = marspot_agent::sched::drive::leave_record::Account::parse(1, p1[0].split('\t').nth(6).unwrap()).unwrap();
+    assert!((a.hours.unwrap() - 1.5).abs() < 0.01, "{}", p1[0]);
+    assert!((a.speeds[0].unwrap() - 0.06).abs() < 1e-4, "{}", p1[0]);
+    assert_eq!(a.panes.iter().map(|p| p.0).collect::<Vec<_>>(), [201, 202]);
+    assert!((a.panes[0].1 - 0.054).abs() < 1e-4, "the speed shared by tokens: {}", p1[0]);
+}
