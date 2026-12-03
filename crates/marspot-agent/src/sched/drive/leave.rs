@@ -164,6 +164,23 @@ impl Plan<'_> {
         Some((to, self.lasts(to, model, speed)))
     }
 
+    /// What this plan says of each account it read, by profile, before
+    /// any pane was sent anywhere (`leave_record`).
+    pub fn record(&self) -> Vec<super::leave_record::Account> {
+        let mut out: Vec<super::leave_record::Account> = self
+            .accounts
+            .iter()
+            .filter_map(|(p, a)| {
+                let room = self.rooms.iter().find(|(q, _)| q == p).map(|(_, r)| r)?;
+                let mut panes: Vec<(u64, f64)> = self.parts.iter().filter(|(_, x)| x.profile == *p).map(|(s, x)| (*s, x.speed)).collect();
+                panes.sort_unstable_by_key(|x| x.0);
+                Some(super::leave_record::of(*p, self.speeds, a, room, self.now, panes))
+            })
+            .collect();
+        out.sort_unstable_by_key(|a| a.profile);
+        out
+    }
+
     /// A pane of `speed` on `model` was sent to `profile` this pass.
     pub fn place(&mut self, profile: u8, model: Option<&str>, speed: f64) {
         let mine = load_of(model, speed);

@@ -46,7 +46,7 @@ pub fn cmd(args: &[String]) -> Result<String, String> {
         return Err(format!("pane {sid} is not in the span"));
     }
     let mine = format!("sid={sid} ");
-    let mut out = format!("from={} span_h={:.2}\n", c.from, (c.to - c.from) as f64 / 3600.0);
+    let mut out = format!("from={} span_h={:.2}\n{}\n", c.from, (c.to - c.from) as f64 / 3600.0, marspot_agent::sched::sim::calibrate::gaps::note(&c.gaps));
     for (t, _, l) in play(&c, Kind::Actual, sid).log.iter().filter(|l| l.1 == "sim.v5.pane") {
         out.push_str(&format!("asked t={t} {l}\n"));
     }

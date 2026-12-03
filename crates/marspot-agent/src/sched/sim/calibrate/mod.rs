@@ -18,6 +18,7 @@ pub mod compare;
 pub mod cut;
 pub mod differ;
 pub mod external;
+pub mod gaps;
 pub mod live;
 pub mod onrecord;
 pub mod readings;
@@ -78,6 +79,8 @@ pub struct Sources<'a> {
 pub struct Calibration {
     pub span: (i64, i64),
     pub dropped: usize,
+    /// Rows the shell's event log kept out of the span's days.
+    pub gaps: Vec<gaps::Gap>,
     pub resets: Vec<(i64, u8, Break)>,
     pub renewals: Vec<(u8, usize)>,
     pub c1: C1,
@@ -176,7 +179,7 @@ pub fn calibrate_with(text: &str, to: Option<i64>, src: Sources<'_>) -> Result<C
         Some(t1) => Some((t1, c2(text, &all, t1, &est, src)?)),
         None => None,
     };
-    Ok(Calibration { span, dropped: whole.dropped, resets, renewals, c1, c1_ext, external, c2 })
+    Ok(Calibration { span, dropped: whole.dropped, gaps: whole.gaps.clone(), resets, renewals, c1, c1_ext, external, c2 })
 }
 
 fn c2(text: &str, all: &[(i64, &str, &str)], t1: i64, est: &external::Estimates, src: Sources<'_>) -> Result<C2, String> {

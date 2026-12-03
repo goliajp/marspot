@@ -109,6 +109,8 @@ impl Fold {
             "compacted" => base("compacted").keep(e.detail, &["before", "after", "trigger"]),
             // the shell's count of lines a day's budget kept out of the log
             "dropped" => base("dropped").keep(e.detail, &["kind", "lines", "bytes"]),
+            // the leave plan's hours and speeds per account, as the shell decided by them
+            "leave_plan" => Line::new(e.at, "leave").kv("agent", e.agent).kv("acct", acct(e.profile)).keep(e.detail, &["hours", "fable_h", "w", "h5", "f", "panes"]),
             "expiry" => base("expiry").keep(e.detail, &["why", "week_left", "fable_lapsed", "plain_in_phi"]),
             _ => return,
         };

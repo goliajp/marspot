@@ -30,7 +30,9 @@ impl Allocation {
                     l.bound_at = Some(e.at);
                     l.would = None;
                     l.would_seen = Default::default();
+                    l.session = session_of(&e.detail);
                 }
+                "session" => l.session = session_of(&e.detail),
                 "switch_cost" => {
                     if let Some(got) = Sample::parse(e.at, &e.detail) {
                         self.switch.fit.add(&got);
@@ -63,4 +65,9 @@ impl Allocation {
             u.prune(now);
         }
     }
+}
+
+/// The session a `bound` or `session` line names.
+fn session_of(detail: &str) -> Option<String> {
+    detail.split(' ').find_map(|w| w.strip_prefix("session=")).map(str::to_string)
 }

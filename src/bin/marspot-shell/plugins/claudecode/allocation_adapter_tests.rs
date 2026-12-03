@@ -328,6 +328,25 @@ fn allocation_bound_names_session_and_cwd() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// A pane bound before its session is known (a helper just started)
+/// gets a `session` line the moment it is, once, and a restart reads it
+/// back so it is not written again.
+#[test]
+fn allocation_a_session_known_after_the_bind_is_written_when_known() {
+    let d = dir("latesession");
+    let mut a = Allocation::new(d.clone());
+    a.observe(&snap(NOW, vec![pane(1, 1, false)], vec![1]));
+    let known = PaneIn { session: Some("u-2".into()), cwd: Some("/w/h".into()), ..pane(1, 1, false) };
+    a.observe(&snap(NOW + 2, vec![known.clone()], vec![1]));
+    a.observe(&snap(NOW + 4, vec![known.clone()], vec![1]));
+    let mut again = Allocation::new(d.clone());
+    again.rebuild(NOW + 6);
+    again.observe(&snap(NOW + 6, vec![known], vec![1]));
+    let rows: Vec<String> = lines(&d).into_iter().filter(|l| matches!(l.split('\t').nth(3), Some("bound" | "session"))).map(|l| l.split('\t').skip(3).collect::<Vec<_>>().join(" ")).collect();
+    assert_eq!(rows, ["bound 1 plain ", "session 1 plain session=u-2 cwd=/w/h"], "{rows:?}");
+    fs::remove_dir_all(&d).unwrap();
+}
+
 /// An ended hour's key counts become one `attend` line a pane, and a
 /// restart does not take them for a pane it knew.
 #[test]

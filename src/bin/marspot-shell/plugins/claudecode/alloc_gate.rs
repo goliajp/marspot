@@ -9,8 +9,8 @@
 //! state only, never once per pass, and once (`to=-`) when no move
 //! stands for the pane any more: the gate said so, or a pass of the
 //! sweep went by without asking it about the pane.  Nothing in the
-//! shell reads it back, so it is one of the kinds a day's budget drops
-//! past its soft size.
+//! shell reads it back; a replay does, so it has a day's share of its
+//! own like every kind.
 
 use marspot_term::id_hash::IdMap;
 

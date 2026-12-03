@@ -23,6 +23,8 @@ pub(super) struct State {
     pub(super) spread_told: Option<(u64, u8, Instant, std::sync::Arc<std::sync::atomic::AtomicBool>)>,
     /// The last such move made: pane, target, when.
     pub(super) spread_moved: Option<(u64, u8, Instant)>,
+    /// The last `leave_plan` line of each account.
+    recorded: marspot_agent::sched::drive::leave_record::Recorder,
 }
 
 fn hours(h: Option<f64>) -> String {
@@ -84,7 +86,7 @@ impl ClaudecodePlugin {
     /// One line when an account starts running short, and when the pane
     /// staying on it changes; one when a pane on it is seen to last
     /// `RECOVERED_H` again, so a speed read either side of the line
-    /// does not flap.
+    /// does not flap.  Then the plan's `leave_plan` lines.
     pub(super) fn say_short(&mut self, host: &dyn PluginHost, plan: &Plan) {
         let mut now: IdMap<u8, (Option<u64>, Option<f64>, usize)> = IdMap::default();
         let mut recovered: IdSet<u8> = IdSet::default();
@@ -118,6 +120,21 @@ impl ClaudecodePlugin {
         for p in over {
             self.leave.said.remove(&p);
             host.log(LogLevel::Info, "quota.short_over", &format!("P{p} lasts {RECOVERED_H}h or more again"));
+        }
+        self.record_plan(host, plan);
+    }
+
+    /// A `leave_plan` line for each account whose plan changed enough
+    /// since the last one written, so a replay reads the hours and speeds
+    /// this pass decided by.
+    fn record_plan(&mut self, host: &dyn PluginHost, plan: &Plan) {
+        let now = rooms::unix_now();
+        for a in self.leave.recorded.due(plan.record(), now) {
+            let kind = marspot_agent::sched::drive::leave_record::KIND;
+            let ev = super::allocation_events::Event { at: now, sid: 0, kind: kind.into(), profile: Some(a.profile), class: "-".into(), detail: a.detail() };
+            if let Err(e) = self.alloc_moved.log().append(&ev) {
+                host.log(LogLevel::Warn, "alloc.events_failed", &format!("{e}"));
+            }
         }
     }
 
