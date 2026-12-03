@@ -57,30 +57,23 @@ pub struct Five {
 const CAP: usize = 1 << u8::BITS;
 
 /// The accounts' five-hour windows, by id; an account not listed has
-/// none.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// none.  Held on the heap, so a `Spread` carrying them stays small to
+/// move whatever the number of accounts.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Fives {
-    n: usize,
-    at: [Five; CAP],
+    at: Vec<Five>,
     /// Windows read past `CAP`, not planned: the caller says so.
     dropped: usize,
 }
 
-const ZERO: Five = Five { id: 0, left: 0.0, renews_h: 0.0, full: 0.0, only: false };
-
 impl Fives {
-    pub const NONE: Fives = Fives { n: 0, at: [ZERO; CAP], dropped: 0 };
+    pub const NONE: Fives = Fives { at: Vec::new(), dropped: 0 };
     pub const CAP: usize = CAP;
 
     /// The first `CAP` of `list`; the rest are counted in `dropped`.
     pub fn of(list: &[Five]) -> Fives {
-        let mut out = Fives::NONE;
-        for f in list.iter().take(CAP) {
-            out.at[out.n] = *f;
-            out.n += 1;
-        }
-        out.dropped = list.len() - out.n;
-        out
+        let at: Vec<Five> = list.iter().take(CAP).copied().collect();
+        Fives { dropped: list.len() - at.len(), at }
     }
 
     /// How many windows read were left out past `CAP`.
@@ -89,11 +82,11 @@ impl Fives {
     }
 
     pub fn get(&self, id: u8) -> Option<&Five> {
-        self.at[..self.n].iter().find(|f| f.id == id)
+        self.at.iter().find(|f| f.id == id)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.n == 0
+        self.at.is_empty()
     }
 }
 

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1352"  # a kimi login changed while marspot was not running is seen after a restart
+shell   = "0.7.1353"  # the accounts' five-hour windows are held on the heap, not inside every copy of the plan's spread
 core    = "0.12.934"  # marspot-term says which directories are an account's
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

@@ -175,7 +175,7 @@ fn sched_v5_scenarios_read_the_fleets_day_band_not_a_panes() {
     assert!(j(&f, &loose, &layout(&f), &[]).unserved > j(&f, &tight, &layout(&f), &[]).unserved);
     assert_eq!(Spread::of(None), Spread { lo: [0.3, 0.6], hi: [2.5, 1.5], resets: [0.0; 2], fives: Fives::NONE });
     // a reset expected inside the day is room the short scenarios use
-    let with = loose.with_resets([1.0, 0.0]);
+    let with = loose.clone().with_resets([1.0, 0.0]);
     assert!(j(&f, &with, &layout(&f), &[]).unserved < j(&f, &loose, &layout(&f), &[]).unserved);
 }
 

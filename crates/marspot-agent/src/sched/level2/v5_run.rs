@@ -53,7 +53,7 @@ pub struct Bands {
 /// the fleet runs short, so the model counts it as room any freed demand
 /// may use: a full reset a week and a window, a window reset a window
 /// and `WINDOW_RESET_WEEK` of a week.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Spread {
     pub lo: [f64; 2],
     pub hi: [f64; 2],
