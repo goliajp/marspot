@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1341"  # a core retired for an update hands its version line to the next core
-core    = "0.12.936"  # the core says its version after the handshake and shows the one it took over from
-session = "0.11.543"  # shell_proto: CoreVersion and VersionFrom
+shell   = "0.7.1342"  # a version line handed between images is printable ASCII only
+core    = "0.12.937"  # a version line handed between images is printable ASCII only
+session = "0.11.544"  # a version line handed between images is printable ASCII only

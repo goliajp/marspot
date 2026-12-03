@@ -89,15 +89,16 @@ pub const VERSION_LINE_MAX: usize = 64;
 pub fn encode_version_line(line: &str) -> Vec<u8> {
     line.as_bytes().to_vec()
 }
-/// Refuses an empty or overlong line and one with control characters.
+/// Refuses an empty or overlong line and anything but printable ASCII:
+/// the label is laid out one cell per character.
 pub fn decode_version_line(payload: &[u8]) -> io::Result<String> {
     let bad = |why: &str| io::Error::new(io::ErrorKind::InvalidData, format!("version line {why}"));
     if payload.is_empty() || payload.len() > VERSION_LINE_MAX {
         return Err(bad("empty or longer than the limit"));
     }
     let line = std::str::from_utf8(payload).map_err(|_| bad("not UTF-8"))?;
-    if line.chars().any(char::is_control) {
-        return Err(bad("has a control character"));
+    if !line.bytes().all(|b| b == b' ' || b.is_ascii_graphic()) {
+        return Err(bad("has a character other than printable ASCII"));
     }
     Ok(line.to_string())
 }
@@ -114,6 +115,8 @@ mod tests {
         assert!(decode_version_line(&[b'1'; VERSION_LINE_MAX + 1]).is_err());
         assert!(decode_version_line(&[0xff, 0xfe]).is_err());
         assert!(decode_version_line(b"0.24.0\n(core)").is_err());
+        assert!(decode_version_line("0.24.0 (core\u{ff10})".as_bytes()).is_err());
+        assert!(decode_version_line("0.24.0\u{202e}".as_bytes()).is_err());
     }
 
     #[test]
