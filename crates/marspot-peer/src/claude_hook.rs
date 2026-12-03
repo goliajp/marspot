@@ -16,7 +16,7 @@
 use std::time::Instant;
 
 use crate::claude_drop::Sender;
-use crate::hook_report::HOLD;
+use crate::hook_report::hold;
 use crate::envelope::Mode;
 use crate::json::{self, Value, obj};
 use crate::panes::{self, Pane};
@@ -28,7 +28,7 @@ use crate::resolve::{self, Target};
 /// stdout; None to leave the call alone.
 pub fn answer(input: &str) -> Option<String> {
     // every wait on the message process below shares this one bound
-    let deadline = Instant::now() + HOLD;
+    let deadline = Instant::now() + hold();
     let v = json::parse(input).ok()?;
     let event = v.str_at("hook_event_name")?;
     let entries = peers::live_entries();

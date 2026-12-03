@@ -25,6 +25,13 @@ use crate::panes;
 /// The longest a report keeps the agent waiting.
 pub const HOLD: Duration = Duration::from_millis(100);
 
+/// [`HOLD`], or `MARSPOT_TEST_HOOK_HOLD_MS` in tests: what the hook says
+/// once the message process answered is then tested on any host, not
+/// only on one that answers within 100 ms.
+pub fn hold() -> Duration {
+    std::env::var("MARSPOT_TEST_HOOK_HOLD_MS").ok().and_then(|v| v.parse().ok()).map_or(HOLD, Duration::from_millis)
+}
+
 /// One report from a hook.
 pub struct Turn<'a> {
     /// The pid the session's registry record is under.
@@ -44,7 +51,7 @@ pub struct Turn<'a> {
 /// Report `t`; the ids the message process took as started, None when
 /// nothing was reported or no answer came.
 pub fn turn(t: &Turn<'_>) -> Option<Vec<String>> {
-    turn_by(t, None, Instant::now() + HOLD)
+    turn_by(t, None, Instant::now() + hold())
 }
 
 /// [`turn`], waiting for the answer until `deadline`; `sending`: the

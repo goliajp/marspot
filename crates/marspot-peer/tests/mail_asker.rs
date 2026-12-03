@@ -51,6 +51,12 @@ fn hook(f: &Fixture, s: &Session, event: &str, tool: &str, call: &str, input: Va
 /// [`hook`] with `mail` as the message process's directory; also how
 /// long it held the session (until its stdout closed).
 fn hook_at(f: &Fixture, mail: &Path, s: &Session, event: &str, tool: &str, call: &str, input: Value) -> (Option<Value>, Duration) {
+    hook_held(f, mail, s, (event, tool, call), input, None)
+}
+
+/// [`hook_at`], waiting up to `hold` ms for the message process instead
+/// of the hook's own 100 ms.
+fn hook_held(f: &Fixture, mail: &Path, s: &Session, (event, tool, call): (&str, &str, &str), input: Value, hold: Option<u64>) -> (Option<Value>, Duration) {
     let start = Instant::now();
     let req = json::obj([
         ("hook_event_name", event.into()),
@@ -62,8 +68,11 @@ fn hook_at(f: &Fixture, mail: &Path, s: &Session, event: &str, tool: &str, call:
     ]);
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_marspot-peer"));
     cmd.arg("claude-hook").env("HOME", f.dir.join("home")).env("MARSPOT_TEST_MAIL_DIR", mail).env_remove("CLAUDE_CONFIG_DIR");
-    for k in ["CODEX_THREAD_ID", "CLAUDECODE", "MARSPOT_STATE_DIR"] {
+    for k in ["CODEX_THREAD_ID", "CLAUDECODE", "MARSPOT_STATE_DIR", "MARSPOT_TEST_HOOK_HOLD_MS"] {
         cmd.env_remove(k);
+    }
+    if let Some(ms) = hold {
+        cmd.env("MARSPOT_TEST_HOOK_HOLD_MS", ms.to_string());
     }
     cmd.stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped());
     let mut child = cmd.spawn().unwrap();
@@ -83,10 +92,10 @@ fn send_input(to: &str, body: &str) -> Value {
 /// The answerer's pane is not listened on (the message process is
 /// past its cap there): the hook puts the message into that pane's
 /// record and says so; the answerer gets it once, from the asker's
-/// pane.  A record that has not answered within the hook's hold, as its
-/// first message's may not on a busy disk, is said to be not confirmed
-/// yet, and that message arrives too.  After the send the asker is told where it stands, and its
-/// session list carries it too.
+/// pane.  A record that has not answered within the hook's 100 ms, as on
+/// a busy host, is said to be not confirmed yet, and that message
+/// arrives too.  After the send the asker is told where it stands, and
+/// its session list carries it too.
 #[test]
 fn an_unserved_pane_gets_the_message_through_its_record_and_the_asker_sees_where_it_stands() {
     let mut f = Fixture::new(10_000);
@@ -97,33 +106,38 @@ fn an_unserved_pane_gets_the_message_through_its_record_and_the_asker_sees_where
     assert!(std::os::unix::net::UnixStream::connect(panes::address_for(&f.dir, OWNER, 22)).is_err());
 
     let want_from = format!("uds:{}", panes::address_for(&f.dir, OWNER, 11).display());
-    let mut sent = 0;
-    let id = loop {
-        sent += 1;
-        assert!(sent <= 20, "the record took none of them while the hook waited");
-        let body = format!("are you there {sent}");
-        let out = hook(&f, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", &body)).unwrap();
+    let mail = f.dir.join("mail");
+    // each time the message process is held past the hook's 100 ms; the
+    // hooks that are to hear its answer wait for it as long as it takes
+    let long = Some(20_000);
+    let send = |n: usize, hold: Option<u64>| {
+        let body = format!("are you there {n}");
+        common::stall(f.mail.id(), Duration::from_millis(300));
+        let out = hook_held(&f, &mail, &a, ("PreToolUse", "SendMessage", "c1"), send_input("answerer", &body), hold).0.unwrap();
         assert_eq!(out.str_at("permissionDecision"), Some("deny"));
-        let why = out.str_at("permissionDecisionReason").unwrap();
+        let why = out.str_at("permissionDecisionReason").unwrap().to_string();
         let got = next(&b_rx);
         assert!(got.at(&["message", "content"]).and_then(Value::str).unwrap().contains(&body), "each once, in order");
         assert_eq!(got.str_at("from"), Some(want_from.as_str()), "from the asker's pane");
         let id = got.str_at("msg_id").unwrap().to_string();
         assert!(why.contains(&id[..8]), "{why}");
-        if why.starts_with("Delivered by marspot as message ") {
-            assert!(why.contains("at most 256 panes") && why.ends_with("Do not send it again"), "{why}");
-            break id;
-        }
-        assert!(why.starts_with("Handed to marspot as message ") && why.contains("not yet confirmed"), "{why}");
+        (id, why)
     };
+    let (_, why) = send(1, None);
+    assert!(why.starts_with("Handed to marspot as message ") && why.contains("not yet confirmed"), "{why}");
+    let (id, why) = send(2, long);
+    assert!(why.starts_with("Delivered by marspot as message "), "{why}");
+    assert!(why.contains("at most 256 panes") && why.ends_with("Do not send it again"), "{why}");
+    let sent = 2;
     assert!(b_rx.recv_timeout(Duration::from_millis(500)).is_err(), "once");
 
-    let after = hook(&f, &a, "PostToolUse", "SendMessage", "c1", send_input("answerer", "are you there")).unwrap();
+    let post = |tool, call, input| hook_held(&f, &mail, &a, ("PostToolUse", tool, call), input, long).0.unwrap();
+    let after = post("SendMessage", "c1", send_input("answerer", "are you there"));
     let said = after.str_at("additionalContext").unwrap();
     assert!(said.starts_with(&format!("marspot message {}: queued, handed to answerer#22 at ", &id[..8])), "{said}");
     assert!(said.contains("comes back to this pane (asker#11)"), "{said}");
 
-    let list = hook(&f, &a, "PostToolUse", "ListAgents", "c2", json::obj([])).unwrap();
+    let list = post("ListAgents", "c2", json::obj([]));
     let text = list.str_at("additionalContext").unwrap();
     assert!(text.contains(&format!("Messages this pane sent that are still open ({sent}):")) && text.contains(&id[..8]), "{text}");
 }
@@ -268,28 +282,25 @@ fn a_refusal_after_the_hook_answered_comes_back_to_the_sender() {
 }
 
 /// A message left in the outbox that the next process refuses: its
-/// sender is told, from the record of the pane it was meant for.
+/// sender is told, from the record of the pane it was meant for.  The
+/// store's room is cut to a byte, so the record refuses the message
+/// without hundreds of synced writes to fill it first.
 #[test]
 fn a_refusal_read_from_the_outbox_comes_back_to_the_sender() {
-    let mut f = Fixture::new(10_000);
+    let mut f = Fixture::with_env(10_000, &[("MARSPOT_TEST_MAIL_BODY_CAP_BYTES", "1")]);
     let (a, a_rx) = session(&mut f, "a1");
-    // nobody listens at the answerer's inbox, so what it is sent stays open
-    let b = Session { pid: f.agent().pid, socket: f.dir.join("b1.sock") };
-    f.record(b.pid, &b.socket);
+    let (b, _b_rx) = session(&mut f, "b1");
     table(&f, &[("asker", 11, &a), ("answerer", 22, &b)]);
     let to = format!("uds:{}", panes::address_for(&f.dir, OWNER, 22).display());
-    for n in 0..256 {
-        f.ask(&format!(r#"{{"op":"submit","from":"uds:/tmp/filler.sock","to":"{to}","body":"filler {n}"}}"#));
-    }
     f.mail.kill().unwrap();
     f.mail.wait().unwrap();
-    let out = hook(&f, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "one too many")).unwrap();
+    let out = hook(&f, &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "no room")).unwrap();
     let why = out.str_at("permissionDecisionReason").unwrap().to_string();
     assert!(why.starts_with("Handed to marspot as message "), "{why}");
     let id = &why["Handed to marspot as message ".len()..][..8];
     f.restart_mail();
     let r = refused_receipt(&a_rx, id);
-    assert!(r.str_at("reason").unwrap().contains("256 messages not yet dealt with"), "{r:?}");
+    assert!(r.str_at("reason").unwrap().contains("the message store is full"), "{r:?}");
     assert_eq!(r.str_at("from"), Some(to.as_str()));
 }
 

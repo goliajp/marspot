@@ -223,6 +223,18 @@ pub fn next(rx: &Receiver<String>) -> Value {
     json::parse(&line).unwrap()
 }
 
+/// Process `pid` stopped now and let go again after `held`, as a busy
+/// host leaves a process off the processors: the test slows its own
+/// peer instead of loading the machine.
+pub fn stall(pid: u32, held: Duration) {
+    let signal = move |s: &str| assert!(Command::new("/bin/kill").args([s, &pid.to_string()]).status().unwrap().success());
+    signal("-STOP");
+    std::thread::spawn(move || {
+        std::thread::sleep(held);
+        signal("-CONT");
+    });
+}
+
 /// Until `f` holds, for up to five seconds.
 pub fn eventually(mut f: impl FnMut() -> bool) -> bool {
     let until = Instant::now() + Duration::from_secs(5);
