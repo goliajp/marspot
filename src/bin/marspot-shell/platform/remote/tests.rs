@@ -40,3 +40,40 @@ fn a_previous_process_is_kept_only_with_the_same_settings() {
     assert_ne!(moved.token(), w.token());
     assert_eq!(super::process::parse_pid_file("42 7 9 11\n").map(|p| p.4), Some(String::new()), "an older pid file names no settings");
 }
+
+/// An update from a release before marspot-remote leaves it out: the
+/// pass made once it is in place starts it, under the same path and the
+/// same settings, and a further pass leaves it running.
+#[test]
+fn a_program_that_was_missing_is_started_once_it_is_there() {
+    use super::{Config, Supervisor};
+    let d = marspot_term::test_env::TempDir::new("remote-missing");
+    let cfg = || Config {
+        program: d.join("marspot-remote"),
+        dir: d.join("remote"),
+        control: d.join("control.sock"),
+        log: d.join("remote.log"),
+        want: Want::parse("remote_enabled = true\n"),
+    };
+    let started = || std::fs::read_to_string(d.join("started")).unwrap_or_default().lines().count();
+    let mut sup = Supervisor { run: None, previous_looked: false };
+    sup.apply(cfg());
+    sup.apply(cfg());
+    assert_eq!(started(), 0);
+    let part = d.join("part");
+    std::fs::write(&part, format!("#!/bin/sh\necho up >> '{}'\nexec sleep 60\n", d.join("started").display())).unwrap();
+    std::fs::set_permissions(&part, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::rename(&part, d.join("marspot-remote")).unwrap();
+    sup.apply(cfg());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while started() == 0 {
+        assert!(std::time::Instant::now() < until, "never started");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    sup.apply(cfg());
+    let mut off = cfg();
+    off.want.enabled = false;
+    sup.apply(off);
+    assert_eq!(started(), 1, "the same settings left it running, and it was ended once");
+    assert!(sup.run.is_none() && !d.join("remote/remote.pid").exists());
+}

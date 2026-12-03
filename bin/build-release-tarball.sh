@@ -10,14 +10,16 @@
 #   ├── marspot-session   (per-pane L3 engine — staged + promoted by
 #   │                      core so silent updates carry the session
 #   │                      binary in lockstep with core)
-#   └── marspot-mail      (the message process — staged, and promoted
-#                          by the shell before it starts one)
+#   ├── marspot-mail      (the message process — staged, and promoted
+#   │                      by the shell before it starts one)
+#   └── marspot-remote    (the remote clients' process — staged, and
+#                          promoted by the shell as it starts)
 #
 # Optional: `--marspot` also includes the legacy single-binary
 # `marspot` for backward compat with v1 single-binary tarballs.
 #
 # Usage:
-#   bin/build-release-tarball.sh                 # build all four
+#   bin/build-release-tarball.sh                 # build all five
 #   bin/build-release-tarball.sh --output /tmp/foo.tar.gz
 #   bin/build-release-tarball.sh --strip         # `strip` the
 #                                                 # binaries first
@@ -72,7 +74,7 @@ done
 # silently disabled all three `--real` suites (real / negative /
 # adversarial update), each of which builds a tarball before it can test
 # anything, from 2026-06-17 until 2026-07-29.
-bins=(marspot-shell marspot-core marspot-session marspot-mail)
+bins=(marspot-shell marspot-core marspot-session marspot-mail marspot-remote)
 (( INCLUDE_MARSPOT )) && bins+=(marspot)
 
 echo "==> building release binaries"

@@ -34,19 +34,27 @@
 //! are rejected outright.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use marspot_chan::{channel, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 
 mod feed;
 mod fetch;
+mod place;
 mod refused;
+mod unpack;
 mod verify;
+#[cfg(test)]
+mod left_out_tests;
 #[cfg(test)]
 mod stage_tests;
 
+use unpack::unpack;
 use feed::{is_newer_than, scrape_asset_url, scrape_string};
 use fetch::{download_to, http_get};
+use place::{left_out, place_new};
+pub use place::{promote_pending_mail, promote_pending_remote, promote_pending_session};
+#[cfg(test)]
+use place::promote_pending_in;
 use verify::verify_signature;
 
 /// How long to wait between background polls of the releases API after
@@ -67,17 +75,25 @@ pub struct Poller {
     _stop: Sender<()>,
 }
 
-/// Spawn the background updater.
-pub fn spawn(version: String) -> Poller {
+/// Spawn the background updater.  `arrived` is called on its thread when
+/// binaries an update had left out (`place::left_out`) came into place.
+pub fn spawn(version: String, arrived: impl Fn() + Send + 'static) -> Poller {
     let (stop, stopped) = channel();
     crate::threads::Builder::new()
         .name("marspot-updater".into())
         .spawn(move || {
             // Stagger a touch so we don't race the GUI's first paint on
             // startup; 30s is enough for shell prompts to land first.
-            poll(&stopped, Duration::from_secs(30), POLL_INTERVAL, || {
+            // What the update left out is waited for, so that is looked for
+            // at once.
+            let first = if left_out(&cache_dir()).is_empty() { 30 } else { 1 };
+            poll(&stopped, Duration::from_secs(first), POLL_INTERVAL, || {
+                let missing = left_out(&cache_dir()).len();
                 if let Err(e) = check_and_stage(&version) {
                     eprintln!("[updater] check failed: {}", e);
+                }
+                if left_out(&cache_dir()).len() < missing {
+                    arrived();
                 }
             })
         })
@@ -97,7 +113,7 @@ fn poll(stopped: &Receiver<()>, first: Duration, period: Duration, mut check: im
 
 #[cfg(test)]
 fn pending_already_staged() -> bool {
-    // Any one of the three binaries having a pending entry counts —
+    // Any one of the binaries having a pending entry counts —
     // the shell will pick them up next focus-loss / SIGUSR1.
     STAGED_BINARIES
         .iter()
@@ -117,13 +133,13 @@ fn pending_binary_path(bin_name: &str) -> PathBuf {
 /// The binaries the release tarball is expected to ship, staged in
 /// this order: a shell may swap images the moment its own pending slot
 /// fills, so everything it takes from `pending/` at its next start
-/// (marspot-mail, the message process) and every layer below it is
-/// staged first, the shell last.  marspot-session swaps per pane with
+/// (marspot-mail, the message process; marspot-remote, the remote
+/// clients') and every layer below it is staged first, the shell last.  marspot-session swaps per pane with
 /// replay, core next (no session loss), shell last (window flash).  A
 /// tarball missing any of these still stages the rest:
 /// `extract_binary` is a named lookup that soft-skips absentees, so
 /// legacy single-binary releases keep working.
-const STAGED_BINARIES: &[&str] = &["marspot-session", "marspot-core", "marspot-mail", "marspot-shell"];
+const STAGED_BINARIES: &[&str] = &["marspot-session", "marspot-core", "marspot-mail", "marspot-remote", "marspot-shell"];
 
 /// The version to judge a release against: the newer of the running
 /// image's and the installed shell's.  The running image can be far
@@ -149,15 +165,23 @@ fn feed_url() -> String {
 
 /// Top-level orchestration: fetch the feed, decide whether it points
 /// to a version newer than the running one, download / verify /
-/// stage if so.  Returns `true` when a binary was staged this
-/// iteration.
+/// stage if so.  The running version's own release is fetched only for
+/// what the update to it left out, which goes straight into `current/`.
+/// Returns `true` when a binary was staged or placed this iteration.
 fn check_and_stage(running_version: &str) -> Result<bool, String> {
     let json = http_get(&feed_url(), 8 * 1024 * 1024)?;
     let body = std::str::from_utf8(&json).map_err(|e| format!("non-utf8 feed: {}", e))?;
     let tag =
         scrape_string(body, "\"tag_name\"").ok_or_else(|| "feed missing tag_name".to_string())?;
     let normalized = tag.trim_start_matches('v').to_string();
-    if !is_newer_than(&normalized, &installed_version(running_version)) || refused::contains(&normalized) {
+    let newer = is_newer_than(&normalized, &installed_version(running_version));
+    let bins = match () {
+        _ if refused::contains(&normalized) => Vec::new(),
+        _ if newer => STAGED_BINARIES.to_vec(),
+        _ if normalized == running_version => left_out(&cache_dir()),
+        _ => Vec::new(),
+    };
+    if bins.is_empty() {
         return Ok(false);
     }
     let asset_name = asset_filename();
@@ -187,23 +211,27 @@ fn check_and_stage(running_version: &str) -> Result<bool, String> {
         return Err(format!("signature verification failed: {}", e));
     }
     let _ = std::fs::remove_file(&tmp_sig);
-    // Extract each layer's binary out of the tarball into its own
-    // pending slot.  `extract_binary` is named-lookup, so a tarball
-    // with only `marspot-core` (legacy single-binary releases) still
-    // works — the shell/shelld extracts will silently no-op when the
-    // binary isn't in the archive.
+    // Each binary into its own pending slot, or straight into place.
+    // The lookup is by name, so a tarball with only `marspot-core`
+    // (legacy single-binary releases) still works.
     let (mut extracted_any, mut staged_any) = (false, false);
-    for bin in STAGED_BINARIES {
-        if let Some(staged) = stage_from(&tmp, bin, &tag)? {
-            extracted_any = true;
-            staged_any |= staged;
-        }
-    }
+    let taken = bins.iter().try_for_each(|bin| {
+        let took = if newer { stage_from(&tmp, bin, &tag)? } else { place_from(&tmp, bin)? };
+        extracted_any |= took.is_some();
+        staged_any |= took == Some(true);
+        Ok::<(), String>(())
+    });
     let _ = std::fs::remove_file(&tmp);
+    taken?;
     if !extracted_any {
+        if !newer {
+            refused::remember(&normalized);
+        }
         return Err("tarball contained none of the expected binaries".to_string());
     }
-    if staged_any {
+    if staged_any && !newer {
+        crate::lx_event!("UPDATE_LEFT_OUT_PLACED", "binaries the update could not bring came from this version's release", tag = tag.as_str(), bins = bins.join(" "));
+    } else if staged_any {
         crate::lx_event!("UPDATE_STAGED", "a release was downloaded, verified and staged", tag = tag.as_str());
     } else {
         refused::remember(&normalized);
@@ -216,72 +244,20 @@ fn check_and_stage(running_version: &str) -> Result<bool, String> {
 /// has no such binary, otherwise whether it stayed staged (an older
 /// build than `current/` is refused).
 fn stage_from(archive: &Path, bin: &str, tag: &str) -> Result<Option<bool>, String> {
-    use std::os::unix::fs::PermissionsExt;
     let pending = pending_binary_path(bin);
-    let part = pending.with_extension("part");
-    if let Some(parent) = pending.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| format!("mkdir pending: {}", e))?;
-    }
-    if let Err(e) = extract_binary(archive, bin, &part) {
-        eprintln!("[updater] tarball had no {bin}: {e} — skipping");
-        return Ok(None);
-    }
-    std::fs::set_permissions(&part, std::fs::Permissions::from_mode(0o755))
-        .map_err(|e| format!("chmod pending {}: {}", bin, e))?;
-    strip_quarantine_xattrs(&part);
+    let Some(part) = unpack(archive, bin)? else { return Ok(None) };
     crate::stage_age::mark_updater_stage(&pending, tag).map_err(|e| format!("mark pending {}: {}", bin, e))?;
     std::fs::rename(&part, &pending).map_err(|e| format!("stage pending {}: {}", bin, e))?;
     let current = cache_dir().join("binaries/current").join(bin);
     Ok(Some(!crate::stage_age::refuse_older_pending(&pending, &current, bin)))
 }
 
-/// Strip macOS Gatekeeper / quarantine extended attributes from a
-/// freshly-staged binary.  Without this, the first launch of a
-/// binary that didn't come from the App Store or a notarised DMG
-/// stalls in `_dyld_start` for ~30-60 s while LaunchServices
-/// runs a synchronous provenance check — fatal for a "silent"
-/// upgrade because the new core / shell appears hung.
-fn strip_quarantine_xattrs(path: &Path) {
-    for attr in &["com.apple.quarantine", "com.apple.provenance"] {
-        let _ = Command::new("/usr/bin/xattr")
-            .args(["-d", attr])
-            .arg(path)
-            .output();
-    }
-}
-
-/// Consume a staged `pending/marspot-session` by promoting it into
-/// `current/`.  marspot-core (the only spawner of session engines)
-/// calls this at boot and on a session-only live swap (SIGUSR2), so the
-/// session binary tracks core in lockstep without the supervisor having
-/// to know about it.  No probation: the per-pane swap is self-guarding
-/// (`L3Conn::try_promote` adopts the replacement only once it has
-/// replayed and published a frame, so a session binary that can't boot
-/// leaves the old child serving), and the binary was signature-verified
-/// before it ever reached `pending/`.  Returns `Ok(true)` when a
-/// promotion happened, `Ok(false)` when nothing was staged.
-pub fn promote_pending_session() -> std::io::Result<bool> {
-    promote_pending_in(&cache_dir(), "marspot-session")
-}
-
-/// The same for `pending/marspot-mail`, which the shell takes before it
-/// starts a message process.
-pub fn promote_pending_mail() -> std::io::Result<bool> {
-    promote_pending_in(&cache_dir(), "marspot-mail")
-}
-
-fn promote_pending_in(root: &Path, bin: &str) -> std::io::Result<bool> {
-    let pending = root.join("binaries/pending").join(bin);
-    let current = root.join("binaries/current").join(bin);
-    if !pending.exists() || crate::stage_age::admit(&pending, &current, bin).is_err() {
-        return Ok(false);
-    }
-    if let Some(parent) = current.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::rename(&pending, &current)?;
-    strip_quarantine_xattrs(&current);
-    Ok(true)
+/// Unpack `bin` into `current/`, never through its pending slot, which
+/// a starting image or message process empties.  `None` as in
+/// [`stage_from`], otherwise whether it was placed.
+fn place_from(archive: &Path, bin: &str) -> Result<Option<bool>, String> {
+    let Some(part) = unpack(archive, bin)? else { return Ok(None) };
+    place_new(&part, &cache_dir().join("binaries/current").join(bin)).map(Some)
 }
 
 fn asset_filename() -> String {
@@ -291,58 +267,11 @@ fn asset_filename() -> String {
     "marspot-aarch64-apple-darwin.tar.gz".to_string()
 }
 
-/// Extract a named binary out of the downloaded tarball into `dst`.
-/// We don't care where in the archive it lives — `find_named_file`
-/// recurses.  A v1-style tarball (only `marspot-core`) returns an
-/// error for the shell + shelld lookups; callers treat that as a
-/// soft skip.
-fn extract_binary(archive: &Path, bin_name: &str, dst: &Path) -> Result<(), String> {
-    // Extract to a sibling dir.
-    let extract_dir = archive.with_extension("d");
-    let _ = std::fs::remove_dir_all(&extract_dir);
-    std::fs::create_dir_all(&extract_dir).map_err(|e| format!("mkdir extract: {}", e))?;
-    let out = Command::new("/usr/bin/tar")
-        .args(["-xzf"])
-        .arg(archive)
-        .arg("-C")
-        .arg(&extract_dir)
-        .output()
-        .map_err(|e| format!("spawn tar: {}", e))?;
-    if !out.status.success() {
-        return Err(format!(
-            "tar failed: {}",
-            String::from_utf8_lossy(&out.stderr)
-        ));
-    }
-    let bin = find_named_file(&extract_dir, bin_name)
-        .ok_or_else(|| format!("extracted tar contained no '{}' binary", bin_name))?;
-    std::fs::rename(&bin, dst)
-        .or_else(|_| std::fs::copy(&bin, dst).map(|_| ()))
-        .map_err(|e| format!("stage extracted binary: {}", e))?;
-    let _ = std::fs::remove_dir_all(&extract_dir);
-    Ok(())
-}
-
-fn find_named_file(dir: &Path, name: &str) -> Option<PathBuf> {
-    let entries = std::fs::read_dir(dir).ok()?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_file() && path.file_name().and_then(|s| s.to_str()) == Some(name) {
-            return Some(path);
-        }
-        if path.is_dir()
-            && let Some(p) = find_named_file(&path, name)
-        {
-            return Some(p);
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::verify::{UPDATE_PUBKEY_PEM, verify_signature_with};
     use super::*;
+    use std::process::Command;
 
     #[test]
     fn scrape_simple_string_field() {

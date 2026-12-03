@@ -22,7 +22,7 @@ stage() {
 # is the owner's and is applied as given, older or not.
 clear_pending() {
   local b x
-  for b in marspot-shell marspot-core marspot-session marspot-mail; do
+  for b in marspot-shell marspot-core marspot-session marspot-mail marspot-remote; do
     for x in origin part; do
       rm -f "${TREE:?}/pending/${b:?}.$x"
     done

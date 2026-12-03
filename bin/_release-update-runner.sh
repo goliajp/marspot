@@ -63,14 +63,19 @@ HTTP_PID=$!
 # process, at its own pace
 run_note "$HTTP_PID" Python
 
-# no agent installs here: this run is about the update alone
+# no agent installs here: this run is about the update alone.  Remote
+# access is on, which a release before it does not know
 mkdir -p "$STATE"
-printf 'agents.install = false\n' > "$STATE/settings.toml"
+printf 'agents.install = false\nremote_enabled = true\nremote_listen = "127.0.0.1:0"\n' > "$STATE/settings.toml"
 if [ "$WINDOWS" -gt 1 ]; then
   # shellcheck source=bin/_release-update-windows.sh
   source "$TOOLS/_release-update-windows.sh"
   seed_windows
+  # shellcheck source=bin/_release-update-messages.sh
+  source "$TOOLS/_release-update-messages.sh"
 fi
+# what the release holds, by its tarball
+BINS="$(tar -tzf "$REMOTE/serve/$TAR" | sort)"
 
 env -i HOME="$FRESH" USER="$(id -un)" LOGNAME="$(id -un)" SHELL=/bin/zsh \
   PATH=/usr/bin:/bin:/usr/sbin:/sbin TMPDIR="$FRESH/tmp" LANG=en_US.UTF-8 \
@@ -90,12 +95,19 @@ check "it finds, verifies and stages the release (30 s after start)" wait_for 15
 [ "$WINDOWS" -gt 1 ] && check "all $WINDOWS windows show their pane before the update" wait_for 60 content_in 0
 # read once every window is up: with several, their sessions come up one by one
 PANE_BEFORE="$(ls "$STATE/sessions")"
+MESSAGES=0
+if [ "$WINDOWS" -gt 1 ]; then
+  MESSAGES=40
+  check "a message from one pane reaches the other before the update" messages_begin
+  [ "$fail" = 0 ] || MESSAGES=0
+fi
 SESSION_BEFORE="$(procs | awk -F'\t' '$2 ~ /\/marspot-session$/ {print $1}' | head -1)"
 MARK=$(wc -l < "$LOG")
 # what leaving the window does; nobody is at this console to do it
 env -i HOME="$FRESH" PATH=/usr/bin:/bin "$APP/Contents/MacOS/marspot-shell" --trigger >/dev/null 2>&1
 check "it comes back up on the release" wait_for 300 restarted
 [ "$WINDOWS" -gt 1 ] && check_windows
+SWAPPED=$(date +%s)
 
 # read whole before matching: under pipefail, grep -q quitting early
 # hands codesign a SIGPIPE and fails the pipe on a match
@@ -111,21 +123,39 @@ echo "==> what is running"
 procs | awk -F'\t' '{print "  " $1 "  " $2}' | sed "s|$FRESH|~|"
 check "shell process is still the one that was started" kill -0 $SHELL_PID
 check "core runs from the state directory" from_state marspot-core
-check "the message process runs from the state directory" from_state marspot-mail
-for b in marspot-shell marspot-core marspot-session marspot-mail; do
+# an updater stages the binaries it knows by name; what a release added
+# since, the new shell fetches from its own release after the swap.
+# PLACED is how long that may take: from 0.23.0 on mini2 (2026-12-03) the
+# binaries were there 1.1 s after the new shell's start and the message
+# process ran after 5.1 s
+PLACED=30
+in_place() { local b; for b in $BINS; do [ -x "$TREE/current/$b" ] || return 1; done; }
+since_swap() { echo "    $(( $(date +%s) - SWAPPED )) s after the windows were back"; }
+[ "$(wc -w <<<"$BINS")" -ge 3 ] || { echo "  FAIL  the release's tarball lists no binaries"; fail=1; }
+check "every binary of the release is in the state directory (within $PLACED s)" wait_for "$PLACED" in_place
+since_swap
+check "the message process runs from the state directory" wait_for "$PLACED" from_state marspot-mail
+since_swap
+check "the remote clients' process runs from the state directory" wait_for "$PLACED" from_state marspot-remote
+since_swap
+check "it listens" wait_for 20 test -s "$STATE/remote/listen"
+pairing() { [ -n "$(env -i HOME="$FRESH" PATH=/usr/bin:/bin "$TREE/current/marspot-remote" pair --dir "$STATE/remote" --relay 127.0.0.1:9)" ]; }
+check "a pairing can be started" pairing
+[ "$MESSAGES" -eq 0 ] || messages_end
+for b in $BINS; do
   check "$b in place carries the Developer ID" team "$TREE/current/$b"
   check "$b in place has the Hardened Runtime" runtime "$TREE/current/$b"
 done
 echo "==> what is in place"
 ls -la "$TREE/current" 2>&1 | sed 's/^/  /'
-for b in marspot-shell marspot-core marspot-session marspot-mail; do
+for b in $BINS; do
   echo "  $b: $(codesign -dv "$TREE/current/$b" 2>&1 | grep -E '^(Identifier|TeamIdentifier|CodeDirectory)' | tr '\n' ' ')"
 done
 check "the pane and its session process survived" same_pane
 check "no panic" no_panic
 check "no ERROR lines" no_errors
 echo "==> the update, as the log tells it"
-grep -E $'\t(STARTUP|CORE_BOOT|UPDATE_[A-Z_]*|SHELL_SELF_UPDATE|PROBE_[A-Z_]*)\t' "$LOG" | awk -F'\t' '{print "  " $1 "  " $4 "  " $7 "  " substr($8,1,70)}' | head -24
+grep -E $'\t(STARTUP|CORE_BOOT|peerbus\.mail\.[a-z_]*|remote\.[a-z_]*|UPDATE_[A-Z_]*|SHELL_SELF_UPDATE|PROBE_[A-Z_]*)\t' "$LOG" | awk -F'\t' '{print "  " $1 "  " $4 "  " $7 "  " substr($8,1,70)}' | head -24
 echo "==> warnings"
 awk -F'\t' '$3=="WARN"{print "  " $7 "  " substr($8,1,140)}' "$LOG" | sort | uniq -c | sort -rn | head
 echo "==> stdout/stderr (tail)"

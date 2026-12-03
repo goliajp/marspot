@@ -25,6 +25,12 @@ use marspot_remote::log_gate::{Line, LogGate};
 use marspot_remote::relay_target::Target;
 use marspot_remote::{ANSWER_WITHIN, HANDSHAKE_WITHIN, HEARTBEAT, MAX_DEVICES, MAX_UNAUTHENTICATED, WRITE_WITHIN, keys, pairing, relay, serve, ws};
 
+/// The build this binary is, as in the other binaries: the updater
+/// refuses a release older than the one in place by it.
+#[used]
+#[unsafe(no_mangle)]
+pub static MARSPOT_FP_REMOTE: &str = concat!("MARSPOT_FP=", env!("MARSPOT_GIT_SHA"), "|", env!("MARSPOT_BUILD_TS"), "|END");
+
 struct Args {
     dir: PathBuf,
     control: PathBuf,
