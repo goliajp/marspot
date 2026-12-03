@@ -18,6 +18,18 @@ impl ClaudecodePlugin {
         self.retain_boundaries(host, result);
         self.heads_up.retain(|sid, _| seen(sid));
         self.unjudged.retain(|sid| seen(sid));
+        self.forget_logins(host, result);
+    }
+
+    /// What panes met at a number logged in to another account since, or
+    /// gone, is not that account's: it is forgotten.
+    fn forget_logins(&mut self, host: &dyn PluginHost, result: &ScanResult) {
+        if result.profiles.is_empty() {
+            return;
+        }
+        for p in self.refused.logins(&result.profiles) {
+            host.log(LogLevel::Info, "quota.login_changed", &format!("profile={p} refusals=forgotten"));
+        }
     }
 
     pub(in crate::plugins::claudecode) fn load_heads_up(&mut self, host: &dyn PluginHost) {

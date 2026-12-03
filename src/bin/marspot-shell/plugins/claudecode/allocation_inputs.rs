@@ -114,8 +114,11 @@ pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>
 /// wallet is read here.
 pub(super) fn accounts_of(profiles: &[(u8, Option<String>)], usage: &marspot::cc_usage::CcUsage, now: i64) -> Vec<AccountIn> {
     let resets = marspot::agent_resets::read(now);
+    // one login at two numbers is one account: its quota counts once
+    let first = |p: u8, mail: &String| profiles.iter().find(|(_, m)| m.as_ref() == Some(mail)).is_some_and(|(n, _)| *n == p);
     profiles
         .iter()
+        .filter(|(p, mail)| mail.as_ref().is_some_and(|m| first(*p, m)))
         .filter_map(|(p, mail)| {
             let a = usage.accounts.iter().find(|a| Some(&a.email) == mail.as_ref())?;
             account_in(&account::account(*p, a, None, account::grants(&resets, *p), KAPPA_FABLE, now), now).map(|x| logged_in_window(x, &a.status))

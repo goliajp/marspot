@@ -37,8 +37,14 @@ pub struct Seen {
     /// own windows), the newest refusal a pane met there. Bounded by
     /// profiles times models.
     pub out: HashMap<(u8, String), Out>,
+    /// Per profile, who was logged in there when this was learnt.
+    who: IdMap<u8, u64>,
     dirty: bool,
 }
+
+#[path = "seen_logins.rs"]
+mod logins;
+pub use logins::login_hash;
 
 /// The newest refusal one account gave for one model, and what the feed
 /// has read of the window it was about since.
@@ -183,10 +189,10 @@ impl Seen {
         if !std::mem::take(&mut self.dirty) {
             return None;
         }
-        let mut lines: Vec<String> = self
-            .logged_out
-            .iter()
-            .map(|(p, at)| format!("login\t{p}\t{at}\n"))
+        let logins = self.logged_out.iter().map(|(p, at)| format!("login\t{p}\t{at}\n"));
+        let who = self.who.iter().map(|(p, h)| format!("who\t{p}\t{}\n", *h as i64));
+        let mut lines: Vec<String> = logins
+            .chain(who)
             .chain(self.out.iter().map(|((p, model), out)| {
                 let w = if out.window == Window::FiveHour { "5h" } else { "week" };
                 let at = out.at;
@@ -213,9 +219,8 @@ impl Seen {
                 continue;
             };
             match (f[0], f.get(3), f.get(4)) {
-                ("login", _, _) => {
-                    seen.logged_out.insert(p, at);
-                }
+                ("login", _, _) => _ = seen.logged_out.insert(p, at),
+                ("who", _, _) => _ = seen.who.insert(p, at as u64),
                 ("out", Some(w), Some(model)) => {
                     let w = if *w == "5h" { Window::FiveHour } else { Window::Week };
                     let mut out = Out::new(at, w);

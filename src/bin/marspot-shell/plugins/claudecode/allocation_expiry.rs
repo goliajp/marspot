@@ -68,6 +68,10 @@ impl Expiry {
     pub(super) fn retain(&mut self, profiles: &[u8]) {
         self.cycles.retain(|p, _| profiles.contains(p));
     }
+
+    pub(super) fn forget(&mut self, profile: u8) {
+        self.cycles.remove(&profile);
+    }
 }
 
 #[cfg(test)]

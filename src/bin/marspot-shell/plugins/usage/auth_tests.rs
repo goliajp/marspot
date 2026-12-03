@@ -291,3 +291,29 @@ fn no_answer_settles_nothing_and_only_a_logout_has_its_word_in_the_feed() {
         assert_eq!(a.status(), word);
     }
 }
+
+/// Another account logged in at the same home is read afresh: nothing
+/// read of the last one, its usage or its refusals, is carried over.
+#[test]
+fn a_codex_home_logged_in_to_another_account_keeps_nothing_of_the_last_one() {
+    let _state = sandbox_state_dir();
+    let tmp = TempDir::new("auth-codex-other");
+    let home = std::fs::canonicalize(tmp.path()).unwrap();
+    let dir = codex_home(&home);
+    let login = |id: &str| std::fs::write(dir.join("auth.json"), format!(r#"{{"tokens":{{"refresh_token":"made-up","account_id":"{id}"}}}}"#)).unwrap();
+    let say = |text: &str| std::fs::write(home.join("said"), text).unwrap();
+    let pass = |held: Vec<Account>, now: i64| codex::pass_by(&home, held, &mut Clock::with_wait(now, |_| {}), &mut Vec::new());
+    login("acct-a");
+    say(CODEX_READ);
+    let held = pass(Vec::new(), NOW);
+    assert_eq!((held[0].status(), held[0].account_id.as_deref()), ("allowed", Some("acct-a")));
+    assert!(held[0].seven_day.is_some());
+    // the same login refused: the reading it had stands
+    say(CODEX_REFUSED);
+    let same = pass(held.clone(), NOW + 300);
+    assert!(same[0].seven_day.is_some() && same[0].last_read == NOW);
+    login("acct-b");
+    let fresh = pass(held, NOW + 300);
+    assert!(fresh[0].seven_day.is_none() && fresh[0].last_read == 0, "the last login's reading is not this one's");
+    assert_eq!(fresh[0].account_id.as_deref(), Some("acct-b"));
+}

@@ -100,3 +100,51 @@ fn allocation_a_renewal_the_feed_omits_is_a_week_from_the_scan() {
         assert_eq!((q.t, q.tf), (168.0, 168.0));
     }
 }
+
+/// The accounts the plan reads follow the profile directories while it
+/// runs: nine, a tenth, the fifth removed, then up to twelve; one login
+/// at two numbers counts once.
+#[test]
+fn allocation_accounts_follow_the_profiles_from_nine_to_twelve() {
+    use crate::plugins::claudecode::{discover_profiles_in, email_in};
+    let tmp = marspot_term::test_env::TempDir::new("alloc-nine-to-twelve");
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("HOME", tmp.path()).set("MARSPOT_STATE_DIR", tmp.join("state"));
+    let now = 1_794_300_000;
+    let at = crate::plugins::usage::iso_utc(now);
+    let row = |n: u8| {
+        format!(r#"{{"name":"P{n}","email":"p{n}@example","status":"allowed","utilization_5h":null,"utilization_7d":{},"reset_5h":null,"reset_7d":{},"collected_at":"{at}","model_limits":[]}}"#, f64::from(n) / 100.0, now + 86_400)
+    };
+    let rows: Vec<String> = (1..=12).map(row).collect();
+    let usage = marspot::cc_usage::parse(&format!(r#"{{"generated_at":"{at}","accounts":[{}]}}"#, rows.join(","))).unwrap();
+    let log_in = |n: u8, mail: &str| {
+        let dir = tmp.join(format!(".claude-profile-{n}"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join(".claude.json"), format!("{{\n  \"oauthAccount\": {{\n    \"emailAddress\": \"{mail}\"\n  }}\n}}")).unwrap();
+    };
+    let plan = || {
+        let profiles: Vec<(u8, Option<String>)> =
+            discover_profiles_in(tmp.path()).into_iter().map(|n| (n, email_in(&tmp.join(format!(".claude-profile-{n}/.claude.json"))))).collect();
+        let accounts = accounts_of(&profiles, &usage, now);
+        let left: f64 = accounts.iter().map(|a| 1.0 - a.week_used).sum();
+        (accounts.iter().map(|a| a.profile).collect::<Vec<u8>>(), (left * 100.0).round() as i64)
+    };
+    let room = |ns: &[u8]| ns.iter().map(|n| 100 - i64::from(*n)).sum::<i64>();
+    for n in 1..=9 {
+        log_in(n, &format!("p{n}@example"));
+    }
+    assert_eq!(plan(), ((1..=9).collect(), room(&[1, 2, 3, 4, 5, 6, 7, 8, 9])));
+    log_in(10, "p10@example");
+    assert_eq!(plan(), ((1..=10).collect(), room(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10])), "9 before 10");
+    fs::remove_dir_all(tmp.join(".claude-profile-5")).unwrap();
+    let without_five = [1, 2, 3, 4, 6, 7, 8, 9, 10];
+    assert_eq!(plan(), (without_five.to_vec(), room(&without_five)));
+    log_in(11, "p11@example");
+    log_in(12, "p12@example");
+    let twelve = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12];
+    assert_eq!(plan(), (twelve.to_vec(), room(&twelve)));
+    // P12 logged in again to P3's account: that account counts once
+    log_in(12, "p3@example");
+    let one = [1, 2, 3, 4, 6, 7, 8, 9, 10, 11];
+    assert_eq!(plan(), (one.to_vec(), room(&one)));
+}

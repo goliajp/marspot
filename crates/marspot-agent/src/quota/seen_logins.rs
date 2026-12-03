@@ -1,0 +1,90 @@
+//! Who is logged in at each number, so that what was learnt of one
+//! login is not read as the next one's when the same number is logged
+//! in again to another account, or the number goes.
+
+use super::Seen;
+
+/// A fixed hash of who is logged in: the same in every build, so the
+/// file it is kept in reads the same after an update.
+pub fn login_hash(who: &str) -> u64 {
+    who.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+}
+
+impl Seen {
+    /// Everything learnt at `profile`.
+    pub fn forget(&mut self, profile: u8) {
+        let had = self.logged_out.remove(&profile).is_some() | self.who.remove(&profile).is_some();
+        let before = self.out.len();
+        self.out.retain(|(p, _), _| *p != profile);
+        self.dirty |= had || self.out.len() != before;
+    }
+
+    /// The numbers whose login changed or which are gone, with what was
+    /// learnt there forgotten. `profiles` are every number there is with
+    /// who is logged in there, `None` where nobody is: a number nobody is
+    /// logged in to keeps what it had until someone logs in.
+    pub fn logins(&mut self, profiles: &[(u8, Option<String>)]) -> Vec<u8> {
+        let mut changed: Vec<u8> = Vec::new();
+        let known: Vec<u8> = self.who.keys().chain(self.logged_out.keys()).chain(self.out.keys().map(|(p, _)| p)).copied().collect();
+        for p in known.into_iter().filter(|p| !profiles.iter().any(|(n, _)| n == p)) {
+            if !changed.contains(&p) {
+                self.forget(p);
+                changed.push(p);
+            }
+        }
+        for (p, who) in profiles {
+            let Some(who) = who else { continue };
+            let h = login_hash(who);
+            match self.who.get(p) {
+                Some(was) if *was == h => continue,
+                Some(_) => {
+                    self.forget(*p);
+                    changed.push(*p);
+                }
+                None => {}
+            }
+            self.who.insert(*p, h);
+            self.dirty = true;
+        }
+        marspot_sort::all(&mut changed);
+        changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Refusal, Window};
+    use super::*;
+
+    fn refused(seen: &mut Seen, p: u8) {
+        seen.note(p, &Refusal { at: 100, model: String::new(), logged_out: true, window: Window::Week });
+        seen.note(p, &Refusal { at: 100, model: "fable".into(), logged_out: false, window: Window::Week });
+    }
+
+    fn at(seen: &Seen, p: u8) -> bool {
+        seen.logged_out.contains_key(&p) || seen.out.keys().any(|(n, _)| *n == p)
+    }
+
+    #[test]
+    fn seen_another_login_at_the_same_number_starts_with_nothing_learnt() {
+        let mut seen = Seen::default();
+        let first = [(9, Some("a".to_string())), (10, Some("b".to_string()))];
+        assert!(seen.logins(&first).is_empty(), "the first look only learns who is there");
+        refused(&mut seen, 9);
+        refused(&mut seen, 10);
+        assert!(seen.logins(&first).is_empty());
+        // P10 logged out: what it had stays until someone logs in
+        assert!(seen.logins(&[(9, Some("a".into())), (10, None)]).is_empty());
+        assert!(at(&seen, 10));
+        // another account at P10
+        assert_eq!(seen.logins(&[(9, Some("a".into())), (10, Some("c".into()))]), [10]);
+        assert!(!at(&seen, 10) && at(&seen, 9), "P9 keeps its refusals");
+        // kept across a restart, the same login is the same
+        let text = seen.changed().unwrap();
+        let mut back = Seen::decode(&text);
+        assert!(back.logins(&[(9, Some("a".into())), (10, Some("c".into()))]).is_empty());
+        // P9 removed: forgotten
+        assert_eq!(back.logins(&[(10, Some("c".into()))]), [9]);
+        assert!(!at(&back, 9));
+    }
+}
