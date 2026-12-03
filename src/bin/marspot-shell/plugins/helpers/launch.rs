@@ -72,8 +72,19 @@ fn named_account(agent: AgentKind, n: u8) -> Result<Account, Reject> {
     let a = Account { n, home };
     match crate::plugins::usage::login_read::signed_in::who(kind, &a.home) {
         Some(_) => Ok(a),
-        None => Err(no(format!("{name} {} is not logged in: run {name} there and log in first, then ask again", a.label()))),
+        None => Err(no(format!("{name} {} is not logged in: log in first with `{}`, then ask again", a.label(), login_command(agent, &a.home)))),
     }
+}
+
+/// The command that starts `agent` on the account at `home`, where its login is made.
+fn login_command(agent: AgentKind, home: &std::path::Path) -> String {
+    let (var, cmd) = match agent {
+        AgentKind::Claude => ("CLAUDE_CONFIG_DIR", "claude"),
+        AgentKind::Codex => ("CODEX_HOME", "codex login"),
+        AgentKind::Gemini => ("GEMINI_CLI_HOME", "gemini"),
+        AgentKind::Kimi => ("KIMI_CODE_HOME", "kimi"),
+    };
+    format!("{var}={} {cmd}", home.display())
 }
 
 /// What helper `a` asks of its account besides its model: its budget,
@@ -267,6 +278,7 @@ mod default_model_tests {
             let want = || Want::new(0.5, true);
             let err = pick_account(k, Some(10), None, want()).expect_err("nobody is logged in to P10");
             assert!(err.message.contains("P10 is not logged in") && err.message.contains("log in first"), "{}", err.message);
+            assert!(err.message.contains(&format!("={} ", ten.display())), "names the command: {}", err.message);
             assert!(pick_account(k, Some(11), None, want()).expect_err("no P11").message.contains("no account P11"));
             log_in(agent_of(k), &ten, "ten");
             assert_eq!(pick_account(k, Some(10), None, want()).ok().map(|(a, ..)| a.n), Some(10), "{k:?}");
