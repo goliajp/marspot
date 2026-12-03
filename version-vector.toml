@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1361"  # merge of helper extend, resume by name, and the reminder before a budget ends
-core    = "0.12.945"  # merge of helper extend: the peer request and MCP tools it links
+shell   = "0.7.1362"  # the update hint's test clock is set outright (test-only, the built binary is the same)
+core    = "0.12.946"  # the update hint's test clock is set outright (test-only, the built binary is the same)
 session = "0.11.544"  # a version line handed between images is printable ASCII only

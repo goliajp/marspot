@@ -5,11 +5,11 @@
 use super::chrome_snapshot_tests::{pane, scene_rgba};
 use super::density_kit::at_scale;
 use super::toolbar_view::{clear_of, Toolbar};
-use super::version_hint::{self, run_ahead, LEVELS, RUN};
+use super::version_hint::{self, clock_at, LEVELS, RUN};
 use crate::layout::Layout;
 use crate::render_metal::{MetalRenderer, WindowRender};
 use crate::session::SessionState;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Frame = (Vec<u8>, (u32, u32), Layout);
 
@@ -56,7 +56,11 @@ fn holds_at(scale: f64) {
         let label_x = Toolbar::of(l, [false; 5], cell).label.expect("a header").0;
         let clear = clear_of(l, None);
 
-        assert!(version_hint::hand_over("0.23.0 (core 0.12.900)", version_hint::now()));
+        // the hint reads only this clock: how long a frame takes to draw
+        // moves no frame along the breath
+        let t0 = Instant::now();
+        clock_at(Some(t0));
+        assert!(version_hint::hand_over("0.23.0 (core 0.12.900)", t0));
         let cells = version_hint::with_text(|t| t.chars().count()).unwrap();
         let hint_x = Toolbar::of(l, [false; 5], cell)
             .with_hint(0, cells, cell.0, clear)
@@ -66,11 +70,11 @@ fn holds_at(scale: f64) {
         assert!(hint_x >= clear && hint_x < label_x);
         let mut wr = WindowRender::new();
         let bright = draw(&mut renderer, &mut wr);
-        run_ahead(Duration::from_millis(750));
+        clock_at(Some(t0 + Duration::from_millis(750)));
         let dim = draw(&mut renderer, &mut wr);
-        run_ahead(RUN + Duration::from_millis(100));
+        clock_at(Some(t0 + RUN + Duration::from_millis(100)));
         let after = draw(&mut renderer, &mut wr);
-        run_ahead(Duration::ZERO);
+        clock_at(None);
 
         let header = l.top_inset.ceil() as usize;
         let row = (0, header);
