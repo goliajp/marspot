@@ -170,7 +170,12 @@ mod tests {
     use std::path::PathBuf;
 
     const CHILD_ENV: &str = "MARSPOT_PANE_CODE_CHILD";
-    const PER_CHILD: u64 = 150;
+    const PER_CHILD: u64 = 40;
+
+    /// A file the test and its children meet at, beside `codes`.
+    fn sync_file(codes: impl AsRef<Path>, name: &str) -> PathBuf {
+        codes.as_ref().with_extension(name)
+    }
 
     fn file(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("marspot-pane-codes-{tag}-{}", std::process::id()));
@@ -227,6 +232,11 @@ mod tests {
         // tick; two processes allocating back to back can keep one of
         // them waiting past the timeout on a slow machine
         let give_up = Instant::now() + Duration::from_secs(120);
+        fs::write(sync_file(path, &format!("ready.{first}")), "").unwrap();
+        while !sync_file(path, "go").exists() {
+            assert!(Instant::now() < give_up, "never told to go");
+            std::thread::sleep(Duration::from_millis(1));
+        }
         for sid in first..first + PER_CHILD {
             loop {
                 match code_in(Path::new(path), sid, PRUNE_GRACE, Vec::new, entropy) {
@@ -249,6 +259,15 @@ mod tests {
                 .unwrap()
         };
         let mut both = [child(1), child(100_000)];
+        // both start allocating together, so a few dozen rows each
+        // contend as hard as a long run did, at a fraction of its file
+        // writes, which a busy disk makes slow
+        let give_up = Instant::now() + Duration::from_secs(30);
+        while !(sync_file(&path, "ready.1").exists() && sync_file(&path, "ready.100000").exists()) {
+            assert!(Instant::now() < give_up, "a child never started");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        fs::write(sync_file(&path, "go"), "").unwrap();
         for c in &mut both {
             assert!(c.wait().unwrap().success());
         }
