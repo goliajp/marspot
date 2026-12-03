@@ -186,3 +186,39 @@ fn homes_are_listed_once_and_an_expired_or_distant_account_is_not_asked() {
     assert_eq!(kimi.states.get("Kimi 2"), Some(&State::TokenExpired), "not asked, so nothing new is known");
     assert!(!waits.exists());
 }
+
+/// A kimi home logged in to another account at the same number keeps
+/// nothing of the last one: the next pass starts its row afresh.  The
+/// same login renewed keeps its row.
+#[test]
+fn a_kimi_home_logged_in_to_another_account_keeps_nothing_of_the_last_one() {
+    let dir = marspot_term::test_env::TempDir::new("usage-kimi-relogin");
+    let home = std::fs::canonicalize(dir.path()).unwrap();
+    let profile = home.join(".kimi-code-profile-10");
+    std::fs::create_dir_all(profile.join("credentials")).unwrap();
+    let log_in = |sub: &str, token: &str| {
+        let body = format!(r#"{{"access_token":"{token}","refresh_token":"h.{sub}.s","expires_at":{}}}"#, NOW + 600);
+        std::fs::write(profile.join("credentials/kimi-code.json"), body).unwrap();
+    };
+    // subjects "a" and "b"
+    let (a, b) = ("eyJzdWIiOiJhIn0", "eyJzdWIiOiJiIn0");
+    let read = Account {
+        name: "Kimi 10".into(),
+        email: "a@example".into(),
+        account_id: Some("u_a".into()),
+        seven_day: Some(Window::new(0.9, Some(NOW + 3_600), NOW - 60)),
+        last_read: NOW - 60,
+        ..Account::default()
+    };
+    let (mut kimi, waits) = (Kimi::default(), home.join("kimi-waits.json"));
+    log_in(a, "tok-1");
+    let out = kimi.pass(&home, &waits, vec![read.clone()], NOW, true);
+    assert_eq!(out[0].seven_day, read.seven_day, "the first login read keeps what was held");
+    log_in(a, "tok-2");
+    let out = kimi.pass(&home, &waits, out, NOW, true);
+    assert_eq!((out[0].seven_day.clone(), out[0].email.as_str()), (read.seven_day.clone(), "a@example"), "the same login renewed");
+    log_in(b, "tok-3");
+    let out = kimi.pass(&home, &waits, out, NOW, true);
+    assert_eq!((out[0].seven_day.clone(), out[0].email.as_str(), out[0].account_id.as_deref(), out[0].last_read), (None, "", None, 0), "another login");
+    assert_eq!(out[0].name, "Kimi 10");
+}
