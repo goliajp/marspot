@@ -268,6 +268,16 @@ out="$(HOME="$H" /bin/bash -c 'shopt -s expand_aliases; source "$HOME/.bashrc"; 
 echo "$out" | grep -q "CODEX_HOME=.*$H/.codex-profile-5" || fail "bash alias codex5 is wrong: $out"
 echo "$out" | grep -q "nullglob.*off" || fail "the bash block left nullglob on: $out"
 ok
+# claude holds ~/.claude-profile-N.lock while it renews a login: no account, no alias
+mkdir "$H/.claude-profile-2.lock" "$H/.kimi-code-profile-2x"
+out="$(HOME="$H" zsh -f -c 'source "$HOME/.zshrc" && alias')"
+echo "$out" | grep -q '^claude2=' || fail "zsh has no claude2 beside a lock directory: $out"
+if echo "$out" | grep -qE '2\.lock|2x'; then fail "zsh made an alias of what is no account: $out"; fi
+out="$(HOME="$H" /bin/bash -c 'shopt -s expand_aliases; source "$HOME/.bashrc"; alias')"
+echo "$out" | grep -q 'claude2=' || fail "bash has no claude2 beside a lock directory: $out"
+if echo "$out" | grep -qE '2\.lock|2x'; then fail "bash made an alias of what is no account: $out"; fi
+rmdir "$H/.claude-profile-2.lock" "$H/.kimi-code-profile-2x"
+ok
 # a home with no profiles: the block must not error
 mkdir -p "$SCRATCH/empty"
 HOME="$SCRATCH/empty" /bin/bash "$SCRIPT" aliases >/dev/null

@@ -19,6 +19,11 @@ use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+use marspot_term::agent::AgentKind;
+
+#[path = "skills_past.rs"]
+mod past;
+
 /// Skill name, and its files: file name, text, mode.
 type Skill = (&'static str, &'static [(&'static str, &'static str, u32)]);
 
@@ -37,6 +42,17 @@ const SKILLS: &[Skill] = &[
 /// Every file of every skill, under its skill's directory name.
 fn all_files() -> impl Iterator<Item = (&'static str, &'static str, &'static str, u32)> {
     SKILLS.iter().flat_map(|(skill, files)| files.iter().map(move |(name, text, mode)| (*skill, *name, *text, *mode)))
+}
+
+/// Whether `skill` is the name of a skill marspot ships.
+pub(crate) fn is_skill(skill: &str) -> bool {
+    SKILLS.iter().any(|(s, _)| *s == skill)
+}
+
+/// Whether `bytes` is what this build or an earlier one wrote as the
+/// file `name` of `skill`.
+pub(crate) fn wrote(skill: &str, name: &str, bytes: &[u8]) -> bool {
+    all_files().any(|(s, n, text, _)| (s, n) == (skill, name) && (bytes == text.as_bytes() || past::has(past::TEXTS, skill, name, bytes)))
 }
 
 /// Bring every agent's copy of the skills in line with the compiled-in
@@ -64,20 +80,11 @@ fn skills_dirs(home: &Path, gemini_home: Option<&Path>) -> Vec<PathBuf> {
     // `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `KIMI_CODE_HOME` name the
     // config directory itself; `GEMINI_CLI_HOME` names a home with
     // `.gemini` inside
-    let mut configs = vec![home.join(".claude"), home.join(".codex"), home.join(".gemini"), home.join(".kimi-code")];
-    if let Some(g) = gemini_home {
-        configs.push(g.join(".gemini"));
-    }
-    if let Ok(rd) = fs::read_dir(home) {
-        for e in rd.flatten() {
-            let name = e.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if name.starts_with(".claude-profile-") || name.starts_with(".codex-profile-") || name.starts_with(".kimi-code-profile-") {
-                configs.push(e.path());
-            } else if name.starts_with(".gemini-profile-") {
-                configs.push(e.path().join(".gemini"));
-            }
-        }
+    let mut configs: Vec<PathBuf> = gemini_home.map(|g| g.join(AgentKind::Gemini.home_name())).into_iter().collect();
+    for k in AgentKind::ALL {
+        configs.push(home.join(k.home_name()));
+        let config = |d: PathBuf| if k == AgentKind::Gemini { d.join(k.home_name()) } else { d };
+        configs.extend(k.profile_dirs(home).into_iter().map(|(_, d)| config(d)));
     }
     marspot_sort::all(&mut configs);
     let mut out: Vec<PathBuf> = Vec::new();
@@ -174,6 +181,21 @@ mod tests {
         assert_eq!(fs::metadata(&md).unwrap().permissions().mode() & 0o777, 0o644);
         // nothing of the write is left beside them
         assert_eq!(fs::read_dir(md.parent().unwrap()).unwrap().count(), 2);
+        fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// What an agent keeps beside its directory under a name that
+    /// begins the same is not written into, for any of the four.
+    #[test]
+    fn skills_are_not_written_into_what_is_no_account_directory() {
+        let h = home();
+        for k in AgentKind::ALL {
+            for rest in ["-profile-1.lock", "-profile-", "-profile-2x"] {
+                fs::create_dir_all(h.join(format!("{}{rest}", k.home_name())).join(".gemini")).unwrap();
+            }
+            fs::write(h.join(format!("{}-profile-3", k.home_name())), "").unwrap();
+        }
+        assert!(skills_dirs(&h, None).is_empty(), "{:?}", skills_dirs(&h, None));
         fs::remove_dir_all(&h).unwrap();
     }
 

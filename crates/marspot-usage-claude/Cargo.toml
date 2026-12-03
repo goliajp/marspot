@@ -26,8 +26,6 @@ marspot-chan = { path = "../marspot-chan" }
 # the usage body, the login and the configs are JSON.  In-tree, ours,
 # zero deps.
 marspot-json = { path = "../marspot-json" }
-# the profile numbers in order.  In-tree, ours, std-only.
-marspot-sort = { path = "../marspot-sort" }
 # the wallet types credits carry, and model labels compared.  In-tree,
 # ours.
 marspot-agent = { path = "../marspot-agent" }

@@ -102,7 +102,9 @@ use argv::argv_session_uuid;
 use argv::{flag_uuid, is_uuid};
 pub use statusline::statusline_ingest;
 // the settings-file plumbing the peerbus hooks share with the status line
-pub(crate) use settings_hook::{cc_settings_files, sh_quote};
+pub(crate) use settings_hook::{cc_settings_files, hook_command, sh_quote, sh_split};
+#[cfg(test)]
+pub(crate) use settings_hook::reconcile_statusline_in;
 pub(crate) use settings_write::write_through_symlink;
 use {idle::*, idle_rule::*, model::*};
 use {settings_hook::*, statusline::*};

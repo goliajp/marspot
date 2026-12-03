@@ -4,6 +4,8 @@
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 
+use marspot_term::agent::AgentKind;
+
 use crate::plugins::pty_op;
 
 /// The directory kimi keeps everything in: its `KIMI_CODE_HOME`, or
@@ -17,32 +19,16 @@ pub(super) fn home_from(kimi_code_home: Option<String>, user_home: &Path) -> Pat
 }
 
 pub(crate) fn default_home(user_home: &Path) -> PathBuf {
-    user_home.join(".kimi-code")
+    user_home.join(AgentKind::Kimi.home_name())
 }
 
 /// Account profiles: `~/.kimi-code-profile-N` is a whole kimi home
 /// with its own login, settings and sessions, the convention the other
 /// agents' profiles follow.
-const KIMI_PROFILE_PREFIX: &str = ".kimi-code-profile-";
-
-/// Every numbered profile under `user_home`, in order.  Profile 0 is
-/// not a profile: that number stands for the default home.
+///
+/// Every numbered profile under `user_home`, in order.
 pub(crate) fn profile_dirs_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
-    let mut out: Vec<(u8, PathBuf)> = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(user_home) {
-        for e in rd.flatten() {
-            let name = e.file_name();
-            let Some(rest) = name.to_str().and_then(|n| n.strip_prefix(KIMI_PROFILE_PREFIX)) else {
-                continue;
-            };
-            let Ok(n) = rest.parse::<u8>() else { continue };
-            if n > 0 && e.path().is_dir() {
-                out.push((n, e.path()));
-            }
-        }
-    }
-    marspot_sort::by_key(&mut out, |(n, _)| *n);
-    out
+    AgentKind::Kimi.profile_dirs(user_home)
 }
 
 /// The homes a conversation can be handed to: every numbered profile,
@@ -106,8 +92,7 @@ pub(crate) fn launch(home: &Path, resume: Option<&str>) -> Option<pty_op::PtyCom
 /// through symlinks, so a home that links to a profile reads as it.
 pub(super) fn profile_of(home: &Path) -> Option<u8> {
     let real = std::fs::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
-    let n: u8 = real.file_name()?.to_str()?.strip_prefix(KIMI_PROFILE_PREFIX)?.parse().ok()?;
-    (n > 0).then_some(n)
+    AgentKind::Kimi.profile_of(&real)
 }
 
 #[cfg(test)]

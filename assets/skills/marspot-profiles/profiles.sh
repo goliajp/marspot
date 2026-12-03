@@ -293,16 +293,16 @@ zsh_block() {
 # >>> marspot-profiles: derived aliases >>>
 # claudeN / codexN / geminiN / kimiN exist for every ~/.<agent>-profile-N that exists.
 # Creating the directory creates the alias in the next shell; nothing to edit.
-for _mp_dir in "$HOME"/.claude-profile-*(N); do
+for _mp_dir in "$HOME"/.claude-profile-<1-255>(N); do
   alias "claude${_mp_dir##*-}=CLAUDE_CONFIG_DIR='$_mp_dir' claude"
 done
-for _mp_dir in "$HOME"/.codex-profile-*(N); do
+for _mp_dir in "$HOME"/.codex-profile-<1-255>(N); do
   alias "codex${_mp_dir##*-}=CODEX_HOME='$_mp_dir' codex"
 done
-for _mp_dir in "$HOME"/.gemini-profile-*(N); do
+for _mp_dir in "$HOME"/.gemini-profile-<1-255>(N); do
   alias "gemini${_mp_dir##*-}=GEMINI_CLI_HOME='$_mp_dir' gemini"
 done
-for _mp_dir in "$HOME"/.kimi-code-profile-*(N); do
+for _mp_dir in "$HOME"/.kimi-code-profile-<1-255>(N); do
   alias "kimi${_mp_dir##*-}=KIMI_CODE_HOME='$_mp_dir' kimi"
 done
 unset _mp_dir
@@ -318,15 +318,19 @@ bash_block() {
 _mp_nullglob=$(shopt -p nullglob)
 shopt -s nullglob
 for _mp_dir in "$HOME"/.claude-profile-*; do
+  case "${_mp_dir##*-}" in '' | *[!0-9]*) continue ;; esac
   alias "claude${_mp_dir##*-}=CLAUDE_CONFIG_DIR='$_mp_dir' claude"
 done
 for _mp_dir in "$HOME"/.codex-profile-*; do
+  case "${_mp_dir##*-}" in '' | *[!0-9]*) continue ;; esac
   alias "codex${_mp_dir##*-}=CODEX_HOME='$_mp_dir' codex"
 done
 for _mp_dir in "$HOME"/.gemini-profile-*; do
+  case "${_mp_dir##*-}" in '' | *[!0-9]*) continue ;; esac
   alias "gemini${_mp_dir##*-}=GEMINI_CLI_HOME='$_mp_dir' gemini"
 done
 for _mp_dir in "$HOME"/.kimi-code-profile-*; do
+  case "${_mp_dir##*-}" in '' | *[!0-9]*) continue ;; esac
   alias "kimi${_mp_dir##*-}=KIMI_CODE_HOME='$_mp_dir' kimi"
 done
 eval "$_mp_nullglob"

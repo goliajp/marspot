@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use marspot_term::agent::AgentKind;
+
 use super::looks_like_gemini;
 use super::model::{is_model, Named};
 use crate::plugins::{pidtree, pty_op};
@@ -86,27 +88,10 @@ pub(crate) fn config_dir(root: &Path) -> PathBuf {
 /// Account profiles, the `GEMINI_CLI_HOME` kind: `~/.gemini-profile-N`
 /// is a whole home with its own login, settings and sessions, the same
 /// convention the claude and codex profiles follow.
-const GEMINI_PROFILE_PREFIX: &str = ".gemini-profile-";
-
-/// Every numbered profile under `user_home`, in order.  Profile 0 is
-/// not a profile: that number stands for the default home in a handoff
-/// row.
+///
+/// Every numbered profile under `user_home`, in order.
 pub(crate) fn profile_dirs_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
-    let mut out: Vec<(u8, PathBuf)> = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(user_home) {
-        for e in rd.flatten() {
-            let name = e.file_name();
-            let Some(rest) = name.to_str().and_then(|n| n.strip_prefix(GEMINI_PROFILE_PREFIX)) else {
-                continue;
-            };
-            let Ok(n) = rest.parse::<u8>() else { continue };
-            if n > 0 && e.path().is_dir() {
-                out.push((n, e.path()));
-            }
-        }
-    }
-    marspot_sort::by_key(&mut out, |(n, _)| *n);
-    out
+    AgentKind::Gemini.profile_dirs(user_home)
 }
 
 pub(crate) fn profile_dirs() -> Vec<(u8, PathBuf)> {
@@ -134,8 +119,7 @@ pub(crate) fn handoff_homes() -> Vec<(u8, PathBuf)> {
 /// as profile 1.
 pub(super) fn profile_of(root: &Path) -> Option<u8> {
     let real = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
-    let n: u8 = real.file_name()?.to_str()?.strip_prefix(GEMINI_PROFILE_PREFIX)?.parse().ok()?;
-    (n > 0).then_some(n)
+    AgentKind::Gemini.profile_of(&real)
 }
 
 /// `gemini` under the home `root`.  The variable is left off for the

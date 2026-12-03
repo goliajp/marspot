@@ -3,6 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
+use marspot_term::agent::AgentKind;
+
 /// One config directory and the account logged in there.
 #[derive(Debug, PartialEq)]
 pub struct ConfigDir {
@@ -18,16 +20,7 @@ pub struct ConfigDir {
 /// The `N` of every `.claude-profile-N` directory under `home`, in
 /// order.
 pub fn discover_profiles_in(home: &Path) -> Vec<u8> {
-    let Ok(rd) = std::fs::read_dir(home) else {
-        return Vec::new();
-    };
-    let mut nums: Vec<u8> = rd
-        .filter_map(|e| e.ok())
-        .filter(|e| e.path().is_dir())
-        .filter_map(|e| e.file_name().to_str()?.strip_prefix(".claude-profile-")?.parse::<u8>().ok())
-        .collect();
-    marspot_sort::all(&mut nums);
-    nums
+    AgentKind::Claude.profile_dirs(home).into_iter().map(|(n, _)| n).collect()
 }
 
 /// The address of `oauthAccount` in a CLI config's text.

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1335"  # the hold after a login also covers an account with no usage row
-core    = "0.12.933"  # cc_usage says which usage rows are unknown
+shell   = "0.7.1336"  # only ~/.<agent>-profile-N is an account directory; what was written into the lock directories is taken back
+core    = "0.12.934"  # marspot-term says which directories are an account's
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

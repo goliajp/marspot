@@ -177,6 +177,7 @@ pub(crate) struct Worker {
     pub(super) hook_notes: Vec<String>,
     /// What the last skills reconcile reported.
     skill_notes: Vec<String>,
+    lock_dirs: super::lock_dirs::Sweep,
     /// Notes a change to the configuration that nobody here made.
     config_watch: Option<changes::Watch>,
     pub(super) moves: super::moving::Moves,
@@ -215,6 +216,7 @@ impl Worker {
             pane_table: Vec::new(),
             hook_notes: Vec::new(),
             skill_notes: Vec::new(),
+            lock_dirs: Default::default(),
             config_watch: None,
             names_passes: 0,
             moves: Default::default(),
@@ -241,6 +243,7 @@ impl Worker {
     fn reconcile_config(&mut self) {
         self.reconcile_hooks();
         self.reconcile_skills();
+        self.lock_dirs.reconcile();
         self.madcawl.reconcile();
         if let Some(w) = &mut self.config_watch {
             w.follow(super::claude_hooks::config_files(), changes::note);

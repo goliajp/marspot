@@ -11,11 +11,11 @@ use std::time::{Duration, Instant};
 use marspot_agent::types::wallet::Cap;
 use marspot::agent_resets::AccountResets;
 use marspot_peer::json::{self, Value};
+use marspot_term::agent::AgentKind;
 
 use super::auth::{self, Clock};
 use super::feed::{own_window, Account, Credits, OwnWindow, ReadState, Reading, StoredResets, Window};
 
-const PROFILE_PREFIX: &str = ".codex-profile-";
 /// How long one app-server gets to answer before it is stopped.
 pub(super) const ANSWER_WITHIN: Duration = Duration::from_secs(30);
 
@@ -40,20 +40,14 @@ pub(super) struct Home {
 /// link to a numbered profile; a home is known by where it really is,
 /// and named after that.
 pub(super) fn homes(home: &Path) -> Vec<Home> {
-    let mut numbered: Vec<(u8, PathBuf)> = std::fs::read_dir(home)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| Some((e.file_name().to_str()?.strip_prefix(PROFILE_PREFIX)?.parse().ok()?, e.path())))
-        .collect();
-    marspot_sort::all(&mut numbered);
+    let numbered = AgentKind::Codex.profile_dirs(home);
     let mut out: Vec<Home> = Vec::new();
     for candidate in numbered.into_iter().map(|(_, p)| p).chain([home.join(".codex")]) {
         let Ok(real) = std::fs::canonicalize(&candidate) else { continue };
         if !real.is_dir() || out.iter().any(|h| h.path == real) {
             continue;
         }
-        let number = real.file_name().and_then(|n| n.to_str()?.strip_prefix(PROFILE_PREFIX)?.parse::<u8>().ok());
+        let number = AgentKind::Codex.profile_of(&real);
         let name = number.map_or("Codex".to_string(), |n| format!("Codex {n}"));
         out.push(Home { name, path: real });
     }

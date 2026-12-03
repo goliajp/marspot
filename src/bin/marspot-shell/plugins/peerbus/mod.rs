@@ -38,6 +38,7 @@ mod inbox_relay;
 mod kimi_bind;
 mod kimi_config;
 mod leftovers;
+mod lock_dirs;
 mod lifecycle;
 mod mail_client;
 mod mail_proc;

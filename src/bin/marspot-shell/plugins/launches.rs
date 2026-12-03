@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use marspot_proc::ProcId;
+use marspot_term::agent::AgentKind;
 
 use crate::plugins::pty_op::{AfterTyped, CallFn};
 
@@ -65,7 +66,7 @@ pub(crate) fn reason_of(op_name: &'static str) -> &'static str {
 pub(crate) fn account_of_home(home: Option<&str>) -> String {
     let Some(home) = home else { return "default".into() };
     let base = home.trim_end_matches('/').rsplit('/').next().unwrap_or(home);
-    match base.rsplit_once("-profile-").and_then(|(_, n)| n.parse::<u8>().ok()) {
+    match AgentKind::ALL.into_iter().find_map(|k| k.profile_number(base)) {
         Some(n) => format!("P{n}"),
         None => base.to_string(),
     }

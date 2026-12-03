@@ -511,7 +511,6 @@ dependencies = [
  "marspot-chan",
  "marspot-json",
  "marspot-peer",
- "marspot-sort",
  "marspot-sys",
  "marspot-term",
 ]

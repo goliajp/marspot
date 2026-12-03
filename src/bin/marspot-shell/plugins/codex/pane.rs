@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use marspot_term::agent::AgentKind;
+
 use super::looks_like_codex;
 use crate::plugins::{pidtree, pty_op};
 
@@ -52,29 +54,10 @@ pub(super) fn home_from(codex_home: Option<String>) -> Option<PathBuf> {
 /// SYMLINK to `.codex-profile-1`; a link is followed so the default and
 /// the profile it points at are not offered as two separate things
 /// that do the same.
-const CODEX_PROFILE_PREFIX: &str = ".codex-profile-";
-
-/// Which profile a directory is: `None` for the default `~/.codex`.
+///
+/// Every numbered directory there is, by number.
 pub(crate) fn profile_dirs() -> Vec<(u8, std::path::PathBuf)> {
-    let Some(home) = std::env::var_os("HOME").map(std::path::PathBuf::from) else {
-        return Vec::new();
-    };
-    let mut out: Vec<(u8, std::path::PathBuf)> = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(&home) {
-        for e in rd.flatten() {
-            let name = e.file_name();
-            let Some(name) = name.to_str() else { continue };
-            let Some(rest) = name.strip_prefix(CODEX_PROFILE_PREFIX) else {
-                continue;
-            };
-            let Ok(n) = rest.parse::<u8>() else { continue };
-            if e.path().is_dir() {
-                out.push((n, e.path()));
-            }
-        }
-    }
-    marspot_sort::by_key(&mut out, |(n, _)| *n);
-    out
+    std::env::var_os("HOME").map(|h| AgentKind::Codex.profile_dirs(std::path::Path::new(&h))).unwrap_or_default()
 }
 
 /// The profile a live codex belongs to, read off the process rather
@@ -94,8 +77,7 @@ pub(super) fn profile_from(codex_home: Option<String>) -> Option<u8> {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| home.join(".codex"));
     let real = std::fs::canonicalize(&raw).unwrap_or(raw);
-    let name = real.file_name()?.to_str()?;
-    name.strip_prefix(CODEX_PROFILE_PREFIX)?.parse().ok()
+    AgentKind::Codex.profile_of(&real)
 }
 
 /// What the pane is running, remembered so a menu pick knows what it
@@ -234,7 +216,7 @@ pub(super) const RELEASED: &str = "old_home_released";
 
 #[cfg(test)]
 mod profile_menu_tests {
-    use super::{profile_switch_op, Carry, PaneCodex, CODEX_PROFILE_PREFIX};
+    use super::{profile_switch_op, Carry, PaneCodex};
     use std::path::Path;
     use std::sync::Arc;
 
@@ -360,12 +342,5 @@ mod profile_menu_tests {
         let release = super::super::update::Release::parse("0.164.0").unwrap();
         let op = super::refresh_op(&pane(1), Path::new("/Users/x/.codex-profile-1"), "x; rm -rf ~", None, release);
         assert!(op.is_none());
-    }
-
-    #[test]
-    fn the_prefix_is_the_one_the_directories_use() {
-        // The discovery scan and the alias the user types have to agree
-        // on the name, and there is nothing else pinning that.
-        assert_eq!(CODEX_PROFILE_PREFIX, ".codex-profile-");
     }
 }

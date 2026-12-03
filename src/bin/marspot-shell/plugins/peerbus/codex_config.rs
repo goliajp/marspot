@@ -17,6 +17,8 @@
 
 use std::path::{Path, PathBuf};
 
+use marspot_term::agent::AgentKind;
+
 use super::codex_entry::{with_entry, without_entry};
 pub(super) use super::codex_scan::{Table, scan_named};
 use super::mcp_servers::{PEER, Servers, servers};
@@ -77,21 +79,10 @@ pub(super) fn config_files(home: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// `~/.codex` and every `~/.codex-profile-N`, by name, whether or not
-/// they exist.
+/// `~/.codex`, whether or not it exists, and every `~/.codex-profile-N`.
 pub(super) fn home_dirs(home: &Path) -> Vec<PathBuf> {
-    let mut dirs = vec![home.join(".codex")];
-    if let Ok(rd) = std::fs::read_dir(home) {
-        let mut profiles: Vec<PathBuf> = rd
-            .flatten()
-            .filter(|e| {
-                e.file_name().to_str().and_then(|n| n.strip_prefix(".codex-profile-")).is_some_and(|n| n.parse::<u8>().is_ok())
-            })
-            .map(|e| e.path())
-            .collect();
-        marspot_sort::all(&mut profiles);
-        dirs.extend(profiles);
-    }
+    let mut dirs = vec![home.join(AgentKind::Codex.home_name())];
+    dirs.extend(AgentKind::Codex.profile_dirs(home).into_iter().map(|(_, d)| d));
     dirs
 }
 

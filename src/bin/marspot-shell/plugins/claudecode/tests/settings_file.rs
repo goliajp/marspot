@@ -218,3 +218,17 @@ fn the_registration_is_looked_at_again_on_a_noted_change_without_waiting_out_the
     assert!(statusline_due(Some((true, t0, 0)), (false, soon, 0)), "the switch was flipped");
     assert!(statusline_due(Some((true, t0, 0)), (true, t0 + Duration::from_secs(60), 0)), "a minute passed");
 }
+
+/// Claude Code's lock directory of an account begins the same as the
+/// account's own, and is no place for settings.
+#[test]
+fn settings_are_looked_for_only_in_account_directories() {
+    let home = marspot_term::test_env::TempDir::new("cc-settings-files");
+    for name in [".claude", ".claude-profile-2", ".claude-profile-2.lock", ".claude-profile-", ".claude-profile-2x"] {
+        fs::create_dir(home.join(name)).unwrap();
+    }
+    fs::write(home.join(".claude-profile-3"), "").unwrap();
+    std::os::unix::fs::symlink(home.join(".claude-profile-2"), home.join(".claude-profile-4")).unwrap();
+    let real = home.path().canonicalize().unwrap();
+    assert_eq!(settings_files_in(home.path()), [".claude", ".claude-profile-2"].map(|d| real.join(d).join("settings.json")));
+}

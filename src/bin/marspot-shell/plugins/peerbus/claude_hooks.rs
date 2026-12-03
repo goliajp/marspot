@@ -59,7 +59,7 @@ pub(super) fn config_files() -> Vec<PathBuf> {
 }
 
 /// The hook entries: event, the tool it matches (none for `Stop`).
-const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents|SendMessage"), ("Stop", "")];
+pub(super) const HOOKS: &[(&str, &str)] = &[("PreToolUse", "SendMessage"), ("PostToolUse", "ListAgents|SendMessage"), ("Stop", "")];
 
 /// Install or repoint the hooks in every settings file, or take them
 /// out while marspot-peer is not installed.  Returns lines worth logging.
@@ -69,7 +69,7 @@ pub(super) fn reconcile() -> Vec<String> {
     if std::env::var_os("MARSPOT_DEV_SANDBOX").is_some() {
         return Vec::new();
     }
-    let command = super::inbox::peer_bin().map(|bin| format!("{} claude-hook", crate::plugins::claudecode::sh_quote(&bin.to_string_lossy())));
+    let command = super::inbox::peer_bin().map(|bin| command_of(&bin));
     let mut notes = Vec::new();
     if command.is_none() {
         notes.push("marspot-peer is not installed; no Claude Code hooks".to_string());
@@ -86,8 +86,13 @@ pub(super) fn reconcile() -> Vec<String> {
     notes
 }
 
-fn reconcile_file(path: &Path, command: &str) -> Option<String> {
-    edit_file(path, true, |v| with_hooks(v, command), "pane-name hooks installed")
+/// What the hooks run.
+pub(super) fn command_of(bin: &Path) -> String {
+    format!("{} claude-hook", crate::plugins::claudecode::sh_quote(&bin.to_string_lossy()))
+}
+
+pub(super) fn reconcile_file(path: &Path, command: &str) -> Option<String> {
+    edit_file(path, true, |v| with_hooks(v, HOOKS, command), "pane-name hooks installed")
 }
 
 /// Our entries taken out of the file at `path`, nothing else changed.
@@ -153,12 +158,12 @@ fn without_hooks(v: &mut Value) -> bool {
     changed
 }
 
-/// Our entry for `tool` under `event` in `v`, added or repointed at
+/// Our entry for each tool and event of `wanted` in `v`, added or repointed at
 /// `command`.  True when anything changed.
-fn with_hooks(v: &mut Value, command: &str) -> bool {
+pub(super) fn with_hooks(v: &mut Value, wanted: &[(&str, &str)], command: &str) -> bool {
     let mut changed = false;
     let hooks = slot(v, "hooks", || obj([]));
-    for (event, tool) in HOOKS {
+    for (event, tool) in wanted {
         let list = slot(hooks, event, || Value::Arr(Vec::new()));
         let Value::Arr(entries) = list else { continue };
         let hook = Value::Arr(vec![obj([("type", Value::from("command")), ("command", Value::from(command))])]);

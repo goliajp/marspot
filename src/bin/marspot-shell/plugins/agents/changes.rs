@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use marspot::fs_watch::Watcher;
+use marspot_term::agent::AgentKind;
 use marspot_term::lx_warn;
 
 static COUNT: AtomicU64 = AtomicU64::new(0);
@@ -39,11 +40,10 @@ pub(crate) fn count() -> u64 {
 
 /// `.claude`, `.codex-profile-2`, `.kimi-code`: a name an agent's
 /// config directory goes by.  Not `.claude.json`, which Claude Code
-/// rewrites by the minute.
+/// rewrites by the minute, nor `.claude-profile-3.lock`, which it makes
+/// and removes around each renewal of a login.
 fn is_config_dir(name: &str) -> bool {
-    [".claude", ".codex", ".gemini", ".kimi-code"]
-        .iter()
-        .any(|base| name.strip_prefix(base).is_some_and(|rest| rest.is_empty() || rest.starts_with("-profile-")))
+    AgentKind::ALL.into_iter().any(|k| name == k.home_name() || k.profile_number(name).is_some())
 }
 
 fn config_dirs(home: &Path) -> Vec<String> {
@@ -118,7 +118,7 @@ mod tests {
         for name in [".claude", ".claude-profile-3", ".codex", ".codex-profile-12", ".gemini-profile-2", ".kimi-code", ".kimi-code-profile-1"] {
             assert!(is_config_dir(name), "{name}");
         }
-        for name in [".claude.json", ".claude.json.backup", ".codexrc", ".zsh_history", "claude", ".kimi"] {
+        for name in [".claude.json", ".claude.json.backup", ".claude-profile-3.lock", ".codex-profile-1.lock", ".claude-profile-", ".gemini-profile-2x", ".codexrc", ".zsh_history", "claude", ".kimi"] {
             assert!(!is_config_dir(name), "{name}");
         }
     }

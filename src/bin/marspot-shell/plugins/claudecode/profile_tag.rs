@@ -3,6 +3,8 @@
 
 use std::path::PathBuf;
 
+use marspot_term::agent::AgentKind;
+
 use super::idle::PROFILE_UNKNOWN;
 
 /// The profile number of a claude started with no `CLAUDE_CONFIG_DIR`:
@@ -31,7 +33,7 @@ pub(super) fn tag_and_profile(config_dir: Option<&str>, env_read: bool) -> (Opti
     let base = std::path::Path::new(dir).file_name().map(|b| b.to_string_lossy().into_owned());
     match base.as_deref() {
         Some(".claude") => (Some("P0".into()), PROFILE_DEFAULT),
-        Some(b) => match b.strip_prefix(".claude-profile-").and_then(|n| n.parse::<u8>().ok()) {
+        Some(b) => match AgentKind::Claude.profile_number(b) {
             Some(n) => (Some(format!("P{n}")), n),
             // an unrecognised directory: say so, rather than show no
             // tag, which reads as the default account

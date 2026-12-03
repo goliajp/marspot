@@ -24,7 +24,9 @@
 //! would not have.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use marspot_term::agent::AgentKind;
 
 use super::write_through_symlink;
 
@@ -44,16 +46,12 @@ pub(crate) fn cc_settings_files() -> Vec<PathBuf> {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return Vec::new();
     };
-    let mut dirs = vec![home.join(".claude")];
-    if let Ok(rd) = fs::read_dir(&home) {
-        for e in rd.flatten() {
-            let name = e.file_name();
-            let Some(name) = name.to_str() else { continue };
-            if name.starts_with(".claude-profile-") {
-                dirs.push(e.path());
-            }
-        }
-    }
+    settings_files_in(&home)
+}
+
+pub(super) fn settings_files_in(home: &Path) -> Vec<PathBuf> {
+    let mut dirs = vec![home.join(AgentKind::Claude.home_name())];
+    dirs.extend(AgentKind::Claude.profile_dirs(home).into_iter().map(|(_, d)| d));
     let mut out: Vec<PathBuf> = Vec::new();
     for d in dirs {
         let f = d.join("settings.json");
@@ -129,7 +127,7 @@ pub(crate) fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
-pub(super) fn hook_command(bin: &std::path::Path, chained: &str) -> String {
+pub(crate) fn hook_command(bin: &std::path::Path, chained: &str) -> String {
     let base = format!("{} --cc-statusline", sh_quote(&bin.to_string_lossy()));
     if chained.is_empty() {
         base
@@ -148,7 +146,7 @@ pub(super) fn chained_out_of(cmd: &str) -> String {
 }
 
 /// Enough of a shell word split to read back what `sh_quote` wrote.
-pub(super) fn sh_split(s: &str) -> Vec<String> {
+pub(crate) fn sh_split(s: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut quote: Option<char> = None;
@@ -275,7 +273,7 @@ pub(super) fn reconcile_statusline_hook(want: bool) -> Vec<String> {
 /// machine — which binary to name, and which files to edit — handed
 /// in, so it can be exercised against a settings file that is not the
 /// user's.
-pub(super) fn reconcile_statusline_in(
+pub(crate) fn reconcile_statusline_in(
     want: bool,
     bin: Option<&std::path::Path>,
     files: &[PathBuf],

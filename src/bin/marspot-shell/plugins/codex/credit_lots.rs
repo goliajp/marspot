@@ -30,6 +30,7 @@ use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
 use marspot_agent::types::wallet::Lot;
+use marspot_term::agent::AgentKind;
 
 use super::alloc::Log;
 use super::credit_scan::{self, Found, Want};
@@ -249,20 +250,8 @@ fn home(homes: &Path, profile: u8) -> PathBuf {
 
 /// The account id of every login under `homes`, by profile.
 fn accounts(homes: &Path) -> Vec<(u8, String)> {
-    let mut out = Vec::new();
-    for e in fs::read_dir(homes).into_iter().flatten().flatten() {
-        let name = e.file_name();
-        let profile = match name.to_str() {
-            Some(".codex") => Some(0),
-            Some(n) => n.strip_prefix(".codex-profile-").and_then(|n| n.parse::<u8>().ok()),
-            None => None,
-        };
-        if let Some(account) = profile.and_then(|p| credit_scan::account_of(&home(homes, p)).map(|a| (p, a))) {
-            out.push(account);
-        }
-    }
-    marspot_sort::all(&mut out);
-    out
+    let numbers = [0].into_iter().chain(AgentKind::Codex.profile_dirs(homes).into_iter().map(|(n, _)| n));
+    numbers.filter_map(|p| Some((p, credit_scan::account_of(&home(homes, p))?))).collect()
 }
 
 fn append(path: &Path, line: &str) -> std::io::Result<()> {

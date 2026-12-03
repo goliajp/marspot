@@ -7,6 +7,7 @@
 
 use crate::shell_proto::StripAgent;
 
+mod homes;
 mod short_label;
 #[cfg(test)]
 mod short_label_tests;
