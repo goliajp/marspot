@@ -29,6 +29,12 @@ use crate::host::published::Published;
 
 mod asking;
 mod blocked;
+mod budget;
+mod event;
+mod extend;
+mod past;
+mod remind;
+mod resume;
 mod caller_kind;
 mod close;
 mod container;
@@ -65,38 +71,23 @@ pub(crate) mod titles;
 mod timers;
 mod turn;
 mod work;
-#[cfg(test)]
-mod tests;
-#[cfg(test)]
-mod tests_review;
-#[cfg(test)]
-mod tests_retry;
-#[cfg(test)]
-mod tests_notice;
-#[cfg(test)]
-mod tests_restart;
-#[cfg(test)]
-mod tests_lost;
-#[cfg(test)]
-mod tests_away;
-#[cfg(test)]
-mod tests_trust;
-#[cfg(test)]
-mod tests_passing;
-#[cfg(test)]
-mod tests_smoke;
-#[cfg(test)]
-mod tests_repeat;
-#[cfg(test)]
-mod tests_keys;
-#[cfg(test)]
-mod tests_ends;
-#[cfg(test)]
-mod tests_again;
-#[cfg(test)]
-mod tests_follow;
-#[cfg(test)]
-mod state_golden_tests;
+#[cfg(test)] mod tests;
+#[cfg(test)] mod tests_review;
+#[cfg(test)] mod tests_retry;
+#[cfg(test)] mod tests_notice;
+#[cfg(test)] mod tests_restart;
+#[cfg(test)] mod tests_lost;
+#[cfg(test)] mod tests_away;
+#[cfg(test)] mod tests_trust;
+#[cfg(test)] mod tests_passing;
+#[cfg(test)] mod tests_smoke;
+#[cfg(test)] mod tests_repeat;
+#[cfg(test)] mod tests_keys;
+#[cfg(test)] mod tests_ends;
+#[cfg(test)] mod tests_again;
+#[cfg(test)] mod tests_follow;
+#[cfg(test)] mod state_golden_tests;
+#[cfg(test)] mod tests_budget;
 
 pub(in crate::plugins) use strip::used;
 pub(in crate::plugins) use pair::{Moved, is_pair, leaving, moved};
@@ -292,7 +283,7 @@ impl Shared {
             container::remove_later(sid, self.root());
         }
         // a new deadline, or a notice held back: the worker's sleep changes
-        if matches!(ev, Event::TaskDelivered | Event::NoticeSuppressed { .. }) {
+        if matches!(ev, Event::TaskDelivered | Event::NoticeSuppressed { .. } | Event::Extended { .. }) {
             self.wake();
         }
         // when the plugin next wants a tick may have changed

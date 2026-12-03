@@ -36,6 +36,7 @@ impl Request {
             Op::HelperStart(h) => a = super::helper::start_json(h),
             Op::HelperList { all } => put(&mut a, "all", *all),
             Op::HelperStop(h) => a = super::helper::stop_json(h),
+            Op::HelperExtend(e) => a = super::helper::extend_json(e),
             Op::ProcStop(p) => a = super::proc::stop_json(p),
             Op::ResetClaim(c) => a = super::reset::claim_json(c),
             Op::ResetStatus => {}

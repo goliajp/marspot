@@ -26,9 +26,10 @@ pub const TOOLS: &[(&str, &str)] = &[
     ("PaneRun", "Run one command at a pane's shell prompt and wait for it: exit_status and the screen. On reason:timeout, wait on with PaneRead wait:{command_end:true} since:pos."),
     ("PaneRead", "Read a pane's screen, history_lines more above it. wait: first wait, after since (a pos), for one of {text}, {quiet_ms}, {command_end:true}, {prompt:true}, {change:true}, {exit:true}; reason says what ended it."),
     ("PaneSet", "Change a pane: cols+rows resize a shadow pane; where: window, shadow, or peek/unpeek (shown in its parent's place); close:true; name: a name of its own for its dir's (\"\" undoes), kept across restarts."),
-    ("HelperStart", "Start an agent (claude, codex, gemini, kimi) on a task in a shadow pane under yours; its result reaches your inbox when it stops. Use it, not codex exec / claude -p in your shell, for work of over a minute or two, in parallel, with follow-ups or for the user to watch: it does not block you, gets its own account. A one-shot exec suits a few-second answer. title: a few words shown on its row under your pane. Optional: cwd, model, profile, mode (auto/ask), resume:\"last\", budget_minutes (30), stop_at. If others_in_cwd names a session, SendMessage it first."),
-    ("Helpers", "List your helpers (all:true: every one): name, agent, account, state, time left, result_path."),
-    ("HelperStop", "Stop a helper by name, or all:true for all of yours."),
+    ("HelperStart", "Start an agent on a task in a shadow pane under yours; its result reaches your inbox when it stops. Use it, not codex exec / claude -p, for work of over a minute or two, in parallel, with follow-ups: it does not block you. A one-shot exec suits a few-second answer. title: a few words shown on its row under your pane. Optional: cwd, model, profile, mode (auto/ask), resume (helper name, conversation id or \"last\"), budget_minutes (30), stop_at. If others_in_cwd names a session, SendMessage it first."),
+    ("Helpers", "List your helpers (all:true: all): name, state, time left, result_path."),
+    ("HelperStop", "Stop a helper by name, or all:true: all yours."),
+    ("HelperExtend", "Give a helper of yours more minutes: same pane and conversation, 360 in all."),
     ("ProcStop", "End processes of your pane by pid@start_us, as a marspot reminder lists them: SIGTERM to each and what runs under it (tree:false: only it); force:true adds SIGKILL 5 s later. Never your agent, shell or marspot."),
 ];
 
@@ -110,12 +111,14 @@ fn schema(tool: &str, cap_s: u32) -> Value {
         ],
         "Helpers" => vec![("all", prop("boolean"))],
         "HelperStop" => vec![("name", prop("string")), ("all", prop("boolean"))],
+        "HelperExtend" => vec![("name", prop("string")), ("minutes", obj([("type", Value::from("integer")), ("minimum", 1i64.into()), ("maximum", 360i64.into())]))],
         "ProcStop" => vec![("ids", obj([("type", Value::from("array")), ("items", prop("string"))])), ("tree", prop("boolean")), ("force", prop("boolean"))],
         _ => Vec::new(),
     };
     let required = match tool {
         "HelperStart" => vec![Value::from("agent"), Value::from("task")],
         "ProcStop" => vec![Value::from("ids")],
+        "HelperExtend" => vec![Value::from("name"), Value::from("minutes")],
         _ if props.iter().any(|(k, _)| *k == "target") => vec![Value::from("target")],
         _ => Vec::new(),
     };
@@ -175,6 +178,7 @@ pub fn request_for(tool: &str, args: &Value, thread: Option<&str>, cap_s: u32) -
         "HelperStart" => "helper.start",
         "Helpers" => "helper.list",
         "HelperStop" => "helper.stop",
+        "HelperExtend" => "helper.extend",
         "ProcStop" => "proc.stop",
         other => return Err(bad(&format!("unknown tool {other:?}"))),
     };

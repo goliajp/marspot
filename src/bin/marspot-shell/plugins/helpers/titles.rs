@@ -158,6 +158,8 @@ mod tests {
                 root: None,
                 stop_at: None,
                 class: None,
+                cwd: None,
+                pane: String::new(),
             },
             0,
         );

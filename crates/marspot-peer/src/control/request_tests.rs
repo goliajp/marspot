@@ -99,6 +99,7 @@ fn pane_control_every_request_round_trips() {
         Op::Audit { limit: 7 },
         Op::HelperList { all: true },
         Op::HelperStop(HelperStop::All),
+        Op::HelperExtend(HelperExtend { name: "spg#5521".into(), minutes: 60 }),
         Op::HelperStop(HelperStop::Name("spg#5521".into())),
         Op::HelperStart(HelperStartArgs {
             agent: AgentKind::Codex,
@@ -109,7 +110,7 @@ fn pane_control_every_request_round_trips() {
             profile: Some(3),
             isolation: Isolation::Host,
             mode: Some("ask".into()),
-            resume_last: true,
+            resume: Some(Resume::From("design-a".into())),
             budget_minutes: 45,
             name: Some("reviewer".into()),
             title: Some("review the parser".into()),
@@ -148,7 +149,7 @@ fn pane_control_only_reads_are_retried() {
 fn helpers_start_defaults_and_refusals() {
     let r = parse(r#"{"op":"helper.start","args":{"agent":"kimi","task":"t","budget_minutes":9999,"profile":"P2"}}"#).unwrap();
     let Op::HelperStart(a) = r.op else { panic!() };
-    assert_eq!((a.agent, a.isolation, a.budget_minutes, a.profile, a.resume_last), (AgentKind::Kimi, Isolation::Host, 360, Some(2), false));
+    assert_eq!((a.agent, a.isolation, a.budget_minutes, a.profile, a.resume), (AgentKind::Kimi, Isolation::Host, 360, Some(2), None));
     let r = parse(r#"{"op":"helper.start","args":{"agent":"claude","task":"t"}}"#).unwrap();
     let Op::HelperStart(a) = r.op else { panic!() };
     assert_eq!(a.budget_minutes, 30);
@@ -157,7 +158,13 @@ fn helpers_start_defaults_and_refusals() {
         r#"{"op":"helper.start","args":{"agent":"gpt","task":"t"}}"#,
         r#"{"op":"helper.start","args":{"agent":"codex","task":"  "}}"#,
         r#"{"op":"helper.start","args":{"agent":"codex","task":"t","isolation":"vm"}}"#,
-        r#"{"op":"helper.start","args":{"agent":"codex","task":"t","resume":"first"}}"#,
+        r#"{"op":"helper.start","args":{"agent":"codex","task":"t","resume":"a b"}}"#,
+        r#"{"op":"helper.start","args":{"agent":"claude","task":"t","resume":"--dangerously-skip-permissions"}}"#,
+        r#"{"op":"helper.start","args":{"agent":"codex","task":"t","resume":" -c"}}"#,
+        r#"{"op":"helper.extend","args":{"name":"h"}}"#,
+        r#"{"op":"helper.extend","args":{"name":"h","minutes":0}}"#,
+        r#"{"op":"helper.extend","args":{"name":"h","minutes":361}}"#,
+        r#"{"op":"helper.extend","args":{"minutes":5}}"#,
         r#"{"op":"helper.stop","args":{}}"#,
         r#"{"op":"helper.fly"}"#,
     ] {

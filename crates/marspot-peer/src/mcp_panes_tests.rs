@@ -4,7 +4,7 @@ use crate::json;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 
-/// What the ten tools may spend of every session's context.
+/// What the eleven tools may spend of every session's context.
 const BUDGET: usize = 2304;
 /// The helper tools' part: HelperStart also says when a helper beats a
 /// one-shot exec, for a session that never loads the helpers skill.
@@ -21,7 +21,7 @@ fn mcp_pane_tool_descriptions_fit_the_budget() {
     let panes: usize = all.iter().filter(|t| !helper(t) && !proc(t)).map(len).sum();
     let helpers: usize = all.iter().filter(|t| helper(t)).map(len).sum();
     let procs: usize = all.iter().filter(|t| proc(t)).map(len).sum();
-    assert_eq!(all.iter().filter(|t| helper(t)).count(), 3);
+    assert_eq!(all.iter().filter(|t| helper(t)).count(), 4);
     assert!(panes <= BUDGET - HELPER_SHARE - PROC_SHARE, "{panes} bytes of pane tool descriptions");
     assert!(procs <= PROC_SHARE, "{procs} bytes of the ProcStop description");
     assert!(helpers <= HELPER_SHARE, "{helpers} bytes of helper tool descriptions");
@@ -76,6 +76,8 @@ fn mcp_pane_args_pass_through_unchanged() {
         ("HelperStart", "helper.start", r#"{"agent":"codex","task":"review","cwd":"/w","resume":"last","budget_minutes":10}"#),
         ("Helpers", "helper.list", r#"{"all":true}"#),
         ("HelperStop", "helper.stop", r#"{"name":"spg#5521"}"#),
+        ("HelperExtend", "helper.extend", r#"{"name":"spg#5521","minutes":60}"#),
+        ("HelperStart", "helper.start", r#"{"agent":"claude","task":"go on","resume":"design-a"}"#),
         ("ProcStop", "proc.stop", r#"{"ids":["36160@1795584627123456"],"tree":true,"force":false}"#),
     ] {
         assert_eq!(request_for(tool, &args(a), Some("th-1"), 55).unwrap(), direct(op, Some("th-1"), a), "{tool} {a}");

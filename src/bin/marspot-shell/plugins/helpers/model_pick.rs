@@ -19,7 +19,7 @@ use crate::plugins::claudecode::launch_model::{self, Source};
 /// runs on its parent pane's, so the pick sees the model it will run.
 /// `plain`: the allocation chose a plain model over Fable for this call.
 pub(super) fn early(a: &HelperStartArgs, parent: u64, plain: bool) -> Option<HelperStartArgs> {
-    let ours = a.agent == AgentKind::Claude && a.model.is_none() && !a.resume_last;
+    let ours = a.agent == AgentKind::Claude && a.model.is_none() && !a.resumes();
     let model = ours.then(|| inherited(launch_model::pane_model(parent), plain)).flatten()?;
     marspot::lx_info!("helpers.model_from", &format!("parent={parent} {model} (pane)"));
     Some(HelperStartArgs { model: Some(model), ..a.clone() })
@@ -107,7 +107,7 @@ mod tests {
             profile: None,
             isolation: Isolation::Host,
             mode: None,
-            resume_last,
+            resume: resume_last.then_some(marspot_peer::control::Resume::Last),
             budget_minutes: 30,
             name: None,
             title: None,
@@ -152,9 +152,9 @@ mod tests {
         let a = late(&fresh, 999_999, home.path(), "/w/proj", false, false).unwrap();
         let acct = super::super::launch::test_account(&home.path().to_string_lossy());
         let task = home.path().join("task.md");
-        let line = super::super::launch::run_script(AgentKind::Claude, &acct, a.model.as_deref(), &[], false, &task).unwrap();
+        let line = super::super::launch::run_script(AgentKind::Claude, &acct, a.model.as_deref(), &[], crate::plugins::handoff::launch_line::Resume::New, &task).unwrap();
         assert!(line.contains("--model claude-opus-5-5 --"), "{line}");
-        assert!(super::super::launch::run_script(AgentKind::Claude, &acct, None, &[], false, &task).is_err(), "no claude line without a model");
+        assert!(super::super::launch::run_script(AgentKind::Claude, &acct, None, &[], crate::plugins::handoff::launch_line::Resume::New, &task).is_err(), "no claude line without a model");
     }
 
     /// Once the allocation chose a plain model for a helper, it does not

@@ -52,36 +52,12 @@ pub(super) enum Job {
     Lose { sid: u64 },
     /// Tell of a loss written before.
     TellLost { sid: u64 },
+    /// Remind a helper that its budget is about to end (`remind`).
+    Remind { sid: u64 },
 }
 
-impl Job {
-    /// The helper it is about; 0 for none.
-    pub fn sid(&self) -> u64 {
-        match self {
-            Job::Wake | Job::Contexts | Job::StopAt => 0,
-            Job::Stopped { sid, .. } | Job::StillBlocked { sid } | Job::Release { sid } | Job::Close { sid, .. } | Job::Gone { sid } | Job::Fact { sid, .. } | Job::Redeliver { sid } | Job::Retell { sid } | Job::ReadPrompt { sid, .. } | Job::Lose { sid } | Job::TellLost { sid } => *sid,
-        }
-    }
-
-    pub fn name(&self) -> &'static str {
-        match self {
-            Job::Wake => "wake",
-            Job::Stopped { .. } => "stopped",
-            Job::StillBlocked { .. } => "still_blocked",
-            Job::Release { .. } => "release",
-            Job::Close { .. } => "close",
-            Job::Gone { .. } => "gone",
-            Job::Contexts => "contexts",
-            Job::StopAt => "stop_at",
-            Job::Fact { .. } => "fact",
-            Job::Redeliver { .. } => "redeliver",
-            Job::Retell { .. } => "retell",
-            Job::ReadPrompt { .. } => "read_prompt",
-            Job::Lose { .. } => "lose",
-            Job::TellLost { .. } => "tell_lost",
-        }
-    }
-}
+#[path = "job.rs"]
+mod job;
 
 /// Start a worker for this start of the plugin, and queue to it from now
 /// on; one from an earlier start ends after the job it is at.
@@ -199,6 +175,7 @@ fn handle(s: &Arc<Shared>, job: Job) {
         Job::ReadPrompt { sid, since } => s.read_prompt(sid, since),
         Job::Lose { sid } => super::lost::lose(s, sid),
         Job::TellLost { sid } => super::lost::tell(s, sid),
+        Job::Remind { sid } => super::remind::send(s, sid),
         Job::Retell { sid } => super::tell::retell(s, sid, &crate::observe::shared().fresh(crate::observe::INTERVAL)),
         Job::Redeliver { sid } => {
             let n = s.lock().undelivered.take(sid);

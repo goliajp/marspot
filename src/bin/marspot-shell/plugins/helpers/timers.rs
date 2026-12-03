@@ -1,4 +1,5 @@
-//! What comes due on a clock: a helper's budget, the notices the rate
+//! What comes due on a clock: a helper's budget and the reminder before
+//! it, the notices the rate
 //! held back, a close to try again, a notice waiting on a parent's
 //! inbox, a parent pane that has had no agent for ten minutes.  The
 //! worker sleeps until the soonest of these and no longer; the shell's
@@ -9,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::notify::Stop;
-use super::table::Table;
+use super::table::{Event, Table};
 use super::work::Job;
 use super::{NO_AGENT_FOR, Shared, records};
 
@@ -21,7 +22,7 @@ pub(super) fn next_ms(t: &Table, closing: &IdSet<u64>, retry: &IdMap<u64, (u64, 
         .map
         .values()
         .filter(|h| !closing.contains(&h.sid))
-        .flat_map(|h| [h.deadline_ms(), h.window_opens_ms(now_ms).filter(|_| h.suppressed > 0)])
+        .flat_map(|h| [h.deadline_ms(), h.reminder_ms(), h.window_opens_ms(now_ms).filter(|_| h.suppressed > 0)])
         .flatten();
     let parents = no_agent.values().map(|since| since + NO_AGENT_FOR.as_millis() as u64);
     helpers.chain(parents).chain(retry.values().map(|(at, _)| *at)).min()
@@ -48,7 +49,11 @@ pub(super) fn due_jobs(s: &Arc<Shared>, epoch: u64, now_ms: u64, no_agent: impl 
         return jobs;
     }
     let t = s.table();
+    let mut remind = Vec::new();
     for h in t.map.values() {
+        if let Some(end) = super::remind::due(h, now_ms).filter(|_| !st.closing.contains(&h.sid)) {
+            remind.push((h.sid, end));
+        }
         if h.deadline_ms().is_some_and(|d| d <= now_ms) {
             if st.closing.insert(h.sid) {
                 marspot::lx_info!("helpers.budget_due", &format!("sid={}", h.sid));
@@ -77,6 +82,11 @@ pub(super) fn due_jobs(s: &Arc<Shared>, epoch: u64, now_ms: u64, no_agent: impl 
         st.no_agent.remove(p);
     }
     drop(st);
+    // written before it is sent: once, whatever the sending does
+    for (sid, end) in remind {
+        s.record(sid, Event::Reminded { end_ms: end });
+        jobs.push(Job::Remind { sid });
+    }
     for parent in expired {
         if !no_agent(parent) {
             continue;

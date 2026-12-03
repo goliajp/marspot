@@ -1,21 +1,24 @@
 //! `marspot-peer helper …`: start an agent in a shadow pane under a
-//! pane, list the helpers, stop them.  Exit codes as `pane`.
+//! pane, list the helpers, stop them, give one more time.  Exit codes
+//! as `pane`.
 
 use super::cli::{ask, number, text_or_stdin};
 use super::cli_args::{self, Args, Spec, Stop};
-use super::request::helper::{AgentKind, DEFAULT_BUDGET_MIN, HelperStartArgs, HelperStop, Isolation};
+use super::request::helper::{AgentKind, DEFAULT_BUDGET_MIN, HelperExtend, HelperStartArgs, HelperStop, Isolation, MAX_BUDGET_MIN, Resume};
 use super::Op;
 use crate::json::Value;
 
 pub const USAGE: &str = "usage:
   marspot-peer helper start --agent claude|codex|gemini|kimi [--parent PANE] [--model M] [--cwd DIR]
-                            [--profile N] [--mode auto|ask|FLAGS] [--resume] [--budget MINUTES]
+                            [--profile N] [--mode auto|ask|FLAGS] [--resume[=NAME|ID]] [--budget MINUTES]
                             [--name LABEL] [--title WORDS] [--stop-at PERCENT] [--container]
                             <task... | - | -- TASK...>
                             (--stop-at: stopped once its model's reading on its account gets there;
-                             95 at most, by default what the account's other panes leave)
+                             95 at most, by default what the account's other panes leave;
+                             --resume=NAME|ID: the conversation of that helper, or that conversation id)
   marspot-peer helper list [--all]
   marspot-peer helper stop <NAME | --all>
+  marspot-peer helper extend NAME --minutes N   (360 minutes in all at most)
 any of them takes --json for the answer as the app sent it, and -h / --help for this;
 words after the first word of a text, task or command are taken as they are;
 a first word that starts with - goes after --";
@@ -37,9 +40,11 @@ pub fn parse_cmd(args: &[String]) -> Result<(Op, bool), Stop> {
     let Some((sub, rest)) = args.split_first() else { return Err(Stop::Usage(String::new())) };
     let spec = match sub.as_str() {
         "list" | "stop" => Spec::flags(&["--json", "--all"]),
+        "extend" => Spec { flags: &["--json"], values: &["--minutes"], whole_after: None, text_after: None },
         "start" => Spec {
             flags: &["--json", "--container", "--resume"],
-            values: &["--agent", "--parent", "--model", "--cwd", "--mode", "--name", "--title", "--profile", "--budget", "--stop-at"],
+            // `--resume` takes a value only as `--resume=NAME`
+            values: &["--agent", "--parent", "--model", "--cwd", "--mode", "--name", "--title", "--profile", "--budget", "--stop-at", "--resume"],
             // options stop at the task's first word
             whole_after: Some(1),
             text_after: None,
@@ -54,6 +59,13 @@ pub fn parse_cmd(args: &[String]) -> Result<(Op, bool), Stop> {
         ("stop", []) if all => Op::HelperStop(HelperStop::All),
         ("stop", [name]) if !all => Op::HelperStop(HelperStop::Name(name.clone())),
         ("start", _) => Op::HelperStart(start(&a)?),
+        ("extend", [name]) => {
+            let minutes = number(a.value("--minutes"), "--minutes")?.ok_or("--minutes is required")?;
+            if !(1..=MAX_BUDGET_MIN).contains(&minutes) {
+                return Err(format!("--minutes is from 1 to {MAX_BUDGET_MIN}").into());
+            }
+            Op::HelperExtend(HelperExtend { name: name.clone(), minutes })
+        }
         _ => return Err(Stop::Usage(String::new())),
     };
     Ok((op, a.flag("--json")))
@@ -82,7 +94,11 @@ fn start(a: &Args) -> Result<HelperStartArgs, Stop> {
         profile,
         isolation,
         mode: a.value("--mode"),
-        resume_last: a.flag("--resume"),
+        resume: match a.value("--resume") {
+            Some(r) if r.is_empty() || r == "last" => Some(Resume::Last),
+            Some(r) => Some(Resume::From(r)),
+            None => a.flag("--resume").then_some(Resume::Last),
+        },
         budget_minutes,
         name: a.value("--name"),
         title: a.value("--title"),
@@ -112,6 +128,7 @@ fn start_lines(v: &Value) -> Vec<String> {
         s(v, "state")
     )];
     out.extend(v.get("stop_at").and_then(Value::i64).map(|p| format!("stops at {p}% of its model on that account")));
+    out.extend(v.str_at("resumed").map(|c| format!("goes on with conversation {c}")));
     out.extend(v.str_at("placement").map(str::to_string));
     out.extend(v.str_at("note").map(|n| format!("note: {n}")));
     let others: Vec<&str> = v.get("others_in_cwd").map(Value::arr).unwrap_or(&[]).iter().filter_map(Value::str).collect();
@@ -140,6 +157,14 @@ pub(super) fn print(op: &Op, v: &Value) {
                 );
             }
         }
+        Op::HelperExtend(_) => println!(
+            "extended {} by {} minutes: {} minutes in all, ends at {} ({} left)",
+            s(v, "name"),
+            v.get("added_min").and_then(Value::i64).unwrap_or(0),
+            v.get("budget_min").and_then(Value::i64).unwrap_or(0),
+            s(v, "ends_at"),
+            span(v, "left_s")
+        ),
         _ => {
             let stopped: Vec<&str> = v.get("stopped").map(Value::arr).unwrap_or(&[]).iter().filter_map(Value::str).collect();
             println!("stopped: {}", if stopped.is_empty() { "none".to_string() } else { stopped.join(", ") });
@@ -184,7 +209,7 @@ mod helpers_cli_tests {
     #[test]
     fn helpers_cli_parses_the_three_commands() {
         let Op::HelperStart(a) = parse(&words("start --agent codex --budget 5 --resume --profile 2 fix the bug")).unwrap() else { panic!() };
-        assert_eq!((a.agent, a.budget_minutes, a.resume_last, a.profile, a.task.as_str()), (AgentKind::Codex, 5, true, Some(2), "fix the bug"));
+        assert_eq!((a.agent, a.budget_minutes, a.resume, a.profile, a.task.as_str()), (AgentKind::Codex, 5, Some(Resume::Last), Some(2), "fix the bug"));
         let Op::HelperStart(a) = parse(&words("start --agent claude --title fix-parser --name p fix it")).unwrap() else { panic!() };
         assert_eq!((a.title.as_deref(), a.name.as_deref(), a.task.as_str()), (Some("fix-parser"), Some("p"), "fix it"));
         assert_eq!(parse(&words("list --all")).unwrap(), Op::HelperList { all: true });
@@ -193,5 +218,29 @@ mod helpers_cli_tests {
         assert!(parse(&words("start fix")).is_err());
         assert!(parse(&words("start --agent codex")).is_err());
         assert!(parse(&words("stop")).is_err());
+    }
+
+    /// `--resume=NAME` names the helper whose conversation goes on; a
+    /// bare `--resume` before the task leaves the task's words alone.
+    #[test]
+    fn helpers_cli_resume_takes_a_name_or_an_id() {
+        let Op::HelperStart(a) = parse(&words("start --agent codex --resume=design-a go on")).unwrap() else { panic!() };
+        assert_eq!((a.resume, a.task.as_str()), (Some(Resume::From("design-a".into())), "go on"));
+        let Op::HelperStart(a) = parse(&words("start --agent claude --resume=0b1c-22 go on")).unwrap() else { panic!() };
+        assert_eq!(a.resume, Some(Resume::From("0b1c-22".into())));
+        let Op::HelperStart(a) = parse(&words("start --agent claude --resume design-a")).unwrap() else { panic!() };
+        assert_eq!((a.resume, a.task.as_str()), (Some(Resume::Last), "design-a"));
+        let Op::HelperStart(a) = parse(&words("start --agent claude fix --resume=x")).unwrap() else { panic!() };
+        assert_eq!((a.resume, a.task.as_str()), (None, "fix --resume=x"), "past the task's first word it is the task");
+    }
+
+    #[test]
+    fn helpers_cli_extend_takes_a_name_and_minutes() {
+        assert_eq!(parse(&words("extend spg#1 --minutes 60")).unwrap(), Op::HelperExtend(HelperExtend { name: "spg#1".into(), minutes: 60 }));
+        assert_eq!(parse(&words("extend --minutes=5 spg#1")).unwrap(), Op::HelperExtend(HelperExtend { name: "spg#1".into(), minutes: 5 }));
+        for bad in ["extend spg#1", "extend --minutes 5", "extend spg#1 --minutes 0", "extend spg#1 --minutes 361", "extend a b --minutes 5"] {
+            assert!(parse(&words(bad)).is_err(), "{bad}");
+        }
+        assert!(USAGE.contains("marspot-peer helper extend NAME --minutes N"));
     }
 }

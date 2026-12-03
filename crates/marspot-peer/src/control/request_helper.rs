@@ -1,5 +1,5 @@
 //! The `helper.*` requests: start an agent in a shadow pane under a
-//! pane, list them, stop them.
+//! pane, list them, stop them, give one more time.
 
 use super::{Args, bad};
 use crate::control::{ErrorCode, Reject};
@@ -12,6 +12,18 @@ pub const MAX_BUDGET_MIN: u32 = 360;
 
 /// The agent command lines a helper can run.
 pub use marspot_term::agent::AgentKind;
+
+/// Whether `s` is shaped as `agent` names a conversation: a lowercase
+/// or uppercase uuid, after `session_` for kimi.  Nothing else that no
+/// helper was seen in goes on an agent's command line, where a word
+/// starting with `-` would be read as a flag.
+pub fn is_conversation_id(agent: AgentKind, s: &str) -> bool {
+    let uuid = match agent {
+        AgentKind::Kimi => s.strip_prefix("session_"),
+        _ => Some(s),
+    };
+    uuid.is_some_and(|u| u.len() == 36 && u.bytes().enumerate().all(|(i, b)| if matches!(i, 8 | 13 | 18 | 23) { b == b'-' } else { b.is_ascii_hexdigit() }))
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Isolation {
@@ -40,8 +52,8 @@ pub struct HelperStartArgs {
     pub isolation: Isolation,
     /// `auto`, `ask`, or flags passed to the command line as they are.
     pub mode: Option<String>,
-    /// Go on with the newest conversation in `cwd`.
-    pub resume_last: bool,
+    /// Go on with a conversation rather than start one.
+    pub resume: Option<Resume>,
     pub budget_minutes: u32,
     /// A short label for people.
     pub name: Option<String>,
@@ -50,6 +62,30 @@ pub struct HelperStartArgs {
     /// The reading of its model, in percent, at which it is stopped;
     /// none for what the account's other panes leave it.
     pub stop_at: Option<u8>,
+}
+
+impl HelperStartArgs {
+    /// Whether it goes on with a conversation.
+    pub fn resumes(&self) -> bool {
+        self.resume.is_some()
+    }
+}
+
+/// Which conversation a helper goes on with.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Resume {
+    /// That of the one helper of its agent in `cwd` there is; the newest
+    /// conversation there when there is none.
+    Last,
+    /// That of the helper of this name, or this conversation id.
+    From(String),
+}
+
+/// `helper.extend`: more minutes for a helper's budget.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HelperExtend {
+    pub name: String,
+    pub minutes: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,10 +108,11 @@ pub(super) fn start(a: &Args) -> Result<HelperStartArgs, Reject> {
         Some("container") => Isolation::Container,
         Some(_) => return Err(bad("`isolation` is host or container")),
     };
-    let resume_last = match a.str("resume")?.as_deref() {
-        None => false,
-        Some("last") => true,
-        Some(_) => return Err(bad("`resume` is \"last\" or absent")),
+    let resume = match a.str("resume")?.as_deref().map(str::trim) {
+        None | Some("") => None,
+        Some("last") => Some(Resume::Last),
+        Some(r) if r.len() <= 200 && !r.starts_with('-') && r.chars().all(|c| c.is_ascii_alphanumeric() || "-_.:#@".contains(c)) => Some(Resume::From(r.to_string())),
+        Some(_) => return Err(bad("`resume` is \"last\", a helper's name or a conversation id")),
     };
     let profile = match a.0.get("profile") {
         None | Some(Value::Null) => None,
@@ -98,12 +135,31 @@ pub(super) fn start(a: &Args) -> Result<HelperStartArgs, Reject> {
         profile,
         isolation,
         mode: a.str("mode")?.filter(|m| !m.trim().is_empty()),
-        resume_last,
+        resume,
         budget_minutes,
         name: a.str("name")?.filter(|n| !n.trim().is_empty()),
         title: a.str("title")?.filter(|t| !t.trim().is_empty()),
         stop_at,
     })
+}
+
+/// One of the `helper.*` ops, by its name.
+pub(super) fn op(name: &str, a: &Args) -> Result<super::Op, Reject> {
+    use super::Op;
+    Ok(match name {
+        "helper.start" => Op::HelperStart(start(a)?),
+        "helper.list" => Op::HelperList { all: a.bool("all", false)? },
+        "helper.stop" => Op::HelperStop(stop(a)?),
+        _ => Op::HelperExtend(extend(a)?),
+    })
+}
+
+fn extend(a: &Args) -> Result<HelperExtend, Reject> {
+    let name = a.str("name")?.or(a.str("target")?).filter(|n| !n.trim().is_empty()).ok_or_else(|| bad("give the helper's `name`"))?;
+    match a.uint("minutes")? {
+        Some(m) if (1..=u64::from(MAX_BUDGET_MIN)).contains(&m) => Ok(HelperExtend { name, minutes: m as u32 }),
+        _ => Err(bad(format!("`minutes` is a number of minutes from 1 to {MAX_BUDGET_MIN}"))),
+    }
 }
 
 pub(super) fn stop(a: &Args) -> Result<HelperStop, Reject> {
@@ -134,8 +190,10 @@ pub(super) fn start_json(h: &HelperStartArgs) -> Vec<(String, Value)> {
         kv.push(("profile".into(), i64::from(p).into()));
     }
     kv.push(("isolation".into(), h.isolation.as_str().into()));
-    if h.resume_last {
-        kv.push(("resume".into(), "last".into()));
+    match &h.resume {
+        Some(Resume::Last) => kv.push(("resume".into(), "last".into())),
+        Some(Resume::From(r)) => kv.push(("resume".into(), r.as_str().into())),
+        None => {}
     }
     kv.push(("budget_minutes".into(), i64::from(h.budget_minutes).into()));
     if let Some(p) = h.stop_at {
@@ -149,4 +207,8 @@ pub(super) fn stop_json(s: &HelperStop) -> Vec<(String, Value)> {
         HelperStop::All => vec![("all".into(), true.into())],
         HelperStop::Name(n) => vec![("name".into(), n.as_str().into())],
     }
+}
+
+pub(super) fn extend_json(e: &HelperExtend) -> Vec<(String, Value)> {
+    vec![("name".into(), e.name.as_str().into()), ("minutes".into(), i64::from(e.minutes).into())]
 }

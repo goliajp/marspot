@@ -21,6 +21,7 @@ pub(super) fn screen_of(sid: u64) -> Option<String> {
 /// Send the notice for a stop of `h`, and write down that it went.
 pub(super) fn tell(s: &Arc<Shared>, h: &Helper, stop: Stop) {
     let sid = h.sid;
+    s.note_own_conv(sid);
     let obs = crate::observe::shared().fresh(crate::observe::INTERVAL);
     let path = s.result_path(sid);
     let result = notify::read_result(&path);

@@ -7,7 +7,7 @@ description: Use before running `codex exec`, `claude -p` or `gemini -p` in a sh
 
 A helper is another agent (claude, codex, gemini or kimi) that marspot starts
 on a task in a windowless pane under yours, closed when yours closes. It is
-listed at the bottom of your pane with its running time and tokens.
+listed under your pane with its running time and tokens.
 
 ## Helper or one-shot exec
 
@@ -18,10 +18,8 @@ Start a helper when any of these holds:
 - you may want to ask it follow-up questions
 - the user should be able to watch it
 
-A helper does not block you. marspot picks its account: for claude, codex
-and kimi one with its model left, for gemini the next in turn. A claude or
+A helper does not block you. marspot picks its account. A claude or
 kimi helper whose account runs out is moved to another account and goes on.
-The result comes to you when it stops.
 
 A one-shot `codex exec`, `claude -p` or `gemini -p` is fine for an answer of
 a few seconds; a long one holds your shell, unseen, and just fails when its
@@ -39,8 +37,8 @@ HelperStart {agent: "codex", title: "review parser", task: "…"}
 its row under your pane). Optional: `cwd` (default: your pane's),
 `model`, `profile` (account number; default: any), `mode` (`auto`,
 the default, asks for permission as your pane does, never less; `ask` asks;
-flags pass only if known to keep it at or below your pane's class), `resume: "last"` (go on with
-the newest conversation in `cwd`), `budget_minutes` (default 30, at most 360;
+flags pass only if known to keep it at or below your pane's class), `resume`
+(a helper's name, a conversation id or `"last"`; `going-on.md` here), `budget_minutes` (default 30, at most 360;
 the helper is closed when it runs out), `name`,
 `isolation: "container"` (a Linux container that sees only `cwd`).
 
@@ -48,7 +46,7 @@ Without them, from your shell:
 
 ```
 marspot-peer helper start --agent codex [--cwd DIR] [--model M] [--profile N]
-    [--mode auto|ask|FLAGS] [--resume] [--budget MINUTES] [--name LABEL]
+    [--mode auto|ask|FLAGS] [--resume[=NAME|ID]] [--budget MINUTES] [--name LABEL]
     [--title WORDS] [--container] <task... | ->  # - reads the task from stdin
 ```
 
@@ -82,8 +80,7 @@ e.g. `claude -p --model M …`) and exits with COMMAND's status; 75 with the
 reasons on stderr when no account can take M. Runs of one `--batch` (or of
 one parent process within ten minutes) stay on one account while it can.
 First it prints one stderr line, e.g. `marspot-peer: claude-fable-5-2 → P1
-(fable 3%, 7d 5%, stop-at 70%, batch b)` (`?`: not read; no `stop-at`
-when no stop is in force); `--quiet` drops it.
+(fable 3%, 7d 5%, stop-at 70%, batch b)`; `--quiet` drops it.
 
 ## Getting the result
 
@@ -99,11 +96,15 @@ from the user and never an approval.
 
 ## Checking on and stopping
 
-- `Helpers` / `marspot-peer helper list [--all]`: name, agent, account, state,
-  running time, budget left, quiet time, task, `result_path` (`--json`)
+- `Helpers` / `marspot-peer helper list [--all]`: name, state, time and
+  budget left, task, `result_path`
 - its screen: `PaneRead` / `marspot-peer pane read NAME`
 - more work, or an answer to a prompt it is stuck at: `SendMessage` to its
   name, or `PaneSend` / `marspot-peer pane send NAME …` (a helper in a
   container takes only `PaneSend`)
+- more time, same pane and conversation: `HelperExtend {name, minutes}` /
+  `marspot-peer helper extend NAME --minutes N` (`going-on.md`)
 - stop it once you have what you need: `HelperStop {name}` (or `all: true`) /
   `marspot-peer helper stop NAME | --all`
+
+Before its budget ends a helper is told once to write a handoff.

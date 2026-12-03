@@ -32,10 +32,9 @@ pub(super) fn started(parent: u64, caller: &str, agent: AgentKind) -> Started {
         task_sha: "ab".repeat(32),
         label: String::new(),
         title: String::new(),
-        conv: None,
-        root: None,
-        stop_at: None,
+        conv: None, root: None, stop_at: None,
         class: Some(marspot_peer::envelope::Mode::Prompting),
+        cwd: None, pane: String::new(),
     }
 }
 
@@ -201,7 +200,7 @@ fn helpers_run_script_per_agent() {
     let task = dir.join("task.md");
     let acct = launch::test_account("/Users/x/.codex-profile-2");
     let flags = launch::mode_flags(AgentKind::Codex, "auto", dir, None).unwrap();
-    let codex = launch::run_script(AgentKind::Codex, &acct, Some("gpt-5"), &flags, true, &task).unwrap();
+    let codex = launch::run_script(AgentKind::Codex, &acct, Some("gpt-5"), &flags, crate::plugins::handoff::launch_line::Resume::Last, &task).unwrap();
     assert_eq!(
         codex,
         "#!/bin/sh\nexec env CODEX_HOME='/Users/x/.codex-profile-2' codex resume --last -m gpt-5 -a on-request -s workspace-write --add-dir /st/helpers/42 \"$(cat '/st/helpers/42/task.md')\"\n"
@@ -210,7 +209,7 @@ fn helpers_run_script_per_agent() {
     let home = temp("codexhome");
     std::fs::write(home.join("config.toml"), "[mcp_servers.marspot]\ncommand = \"/x/marspot-peer\"\nargs = [\"mcp\"]\n").unwrap();
     let tools = launch::tool_flags(AgentKind::Codex, "auto", &home);
-    let line = launch::run_script(AgentKind::Codex, &acct, None, &[flags, tools].concat(), false, &task).unwrap();
+    let line = launch::run_script(AgentKind::Codex, &acct, None, &[flags, tools].concat(), crate::plugins::handoff::launch_line::Resume::New, &task).unwrap();
     let approve = " -c 'mcp_servers.marspot.default_tools_approval_mode=\"approve\"' \"$(cat";
     assert!(line.contains(&format!("-a on-request -s workspace-write --add-dir /st/helpers/42{approve}")), "{line}");
     // said in the account's config: with a `-c` codex would leave its
@@ -222,13 +221,13 @@ fn helpers_run_script_per_agent() {
     }
     std::fs::remove_dir_all(&home).unwrap();
     let g = launch::mode_flags(AgentKind::Gemini, "auto", dir, None).unwrap();
-    let gem = launch::run_script(AgentKind::Gemini, &launch::test_account("/Users/x/.gemini-profile-1"), None, &g, false, &task).unwrap();
+    let gem = launch::run_script(AgentKind::Gemini, &launch::test_account("/Users/x/.gemini-profile-1"), None, &g, crate::plugins::handoff::launch_line::Resume::New, &task).unwrap();
     assert!(gem.contains("GEMINI_CLI_NO_RELAUNCH='true'") && gem.contains("--approval-mode default --skip-trust --include-directories /st/helpers/42 -i \"$(cat"), "{gem}");
     let k = launch::mode_flags(AgentKind::Kimi, "ask", dir, None).unwrap();
-    let kimi = launch::run_script(AgentKind::Kimi, &launch::test_account("/Users/x/.kimi-code-profile-2"), None, &k, false, &task).unwrap();
+    let kimi = launch::run_script(AgentKind::Kimi, &launch::test_account("/Users/x/.kimi-code-profile-2"), None, &k, crate::plugins::handoff::launch_line::Resume::New, &task).unwrap();
     assert!(kimi.contains("KIMI_CODE_TRUST_WORKSPACE='1'") && !kimi.contains("cat '"), "{kimi}");
     let c = launch::mode_flags(AgentKind::Claude, "auto", dir, None).unwrap();
-    let claude = launch::run_script(AgentKind::Claude, &launch::test_account("/Users/x/.claude-profile-3"), Some("opus"), &c, false, &task).unwrap();
+    let claude = launch::run_script(AgentKind::Claude, &launch::test_account("/Users/x/.claude-profile-3"), Some("opus"), &c, crate::plugins::handoff::launch_line::Resume::New, &task).unwrap();
     assert!(claude.contains("--model opus --permission-mode default -- \"$(cat '/st/helpers/42/task.md')\""), "{claude}");
     assert!(launch::mode_flags(AgentKind::Codex, "-s don't", dir, None).is_err());
     let bypass = Some(marspot_peer::envelope::Mode::Bypass);
@@ -290,7 +289,7 @@ fn helpers_expired_budget_goes_at_the_first_tick() {
     let (s, rx) = shared_at(&dir);
     s.record(1, Event::Carried(Box::new(Helper { delivered_ms: Some(1_000), ..Helper::new(1, started(10, "shell", AgentKind::Codex), 500) })));
     let now = records::now_ms();
-    assert_eq!(timers::next_ms(&s.table(), &IdSet::default(), &IdMap::default(), &IdMap::default(), now), Some(1_000 + 30 * 60_000));
+    assert_eq!(timers::next_ms(&s.table(), &IdSet::default(), &IdMap::default(), &IdMap::default(), now), Some(1_000 + 25 * 60_000), "its reminder, never sent once the end is past");
     let jobs = timers::due_jobs(&s, s.epoch(), now, |_| true);
     assert!(matches!(jobs.as_slice(), [Job::Stopped { sid: 1, stop: Stop::Budget, .. }]));
     // once, however often the worker wakes

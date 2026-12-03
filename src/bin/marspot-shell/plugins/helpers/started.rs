@@ -35,6 +35,10 @@ pub(super) struct Started {
     /// The permission class its flags run it in; None: one they leave
     /// to a config marspot cannot read, or an older build started it.
     pub class: Option<Mode>,
+    /// Its working directory; None: an older build started it.
+    pub cwd: Option<String>,
+    /// Its pane's full name when it started; empty: not known.
+    pub pane: String,
 }
 
 impl Started {
@@ -64,6 +68,8 @@ impl Started {
         v.extend(self.root.map(|r| ("root", r.to_string())));
         v.extend(self.stop_at.map(|p| ("stop_at", p.to_string())));
         v.extend(self.class.map(|c| ("class", c.as_str().to_string())));
+        v.extend(self.cwd.clone().map(|c| ("cwd", c)));
+        v.extend(Some(self.pane.clone()).filter(|p| !p.is_empty()).map(|p| ("pane", p)));
         v
     }
 
@@ -86,6 +92,8 @@ impl Started {
             root: get("root").and_then(|r| r.parse().ok()),
             stop_at: get("stop_at").and_then(|p| p.parse().ok()),
             class: get("class").as_deref().and_then(Mode::parse),
+            cwd: get("cwd"),
+            pane: get("pane").unwrap_or_default(),
         })
     }
 }

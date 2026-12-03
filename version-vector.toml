@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1360"  # merge of the leave plan record: the event log keeps a share per kind and names a helper's session once known
-core    = "0.12.944"  # merge of the tests that no longer race the host: the send hook holds for a test-set time
+shell   = "0.7.1361"  # merge of helper extend, resume by name, and the reminder before a budget ends
+core    = "0.12.945"  # merge of helper extend: the peer request and MCP tools it links
 session = "0.11.544"  # a version line handed between images is printable ASCII only

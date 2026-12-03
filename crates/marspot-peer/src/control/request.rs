@@ -40,6 +40,7 @@ pub enum Op {
     /// `all`: every helper, not only the caller's.
     HelperList { all: bool },
     HelperStop(HelperStop),
+    HelperExtend(HelperExtend),
     ProcStop(ProcStopArgs),
     ResetClaim(ResetClaimArgs),
     ResetStatus,
@@ -147,6 +148,7 @@ impl Op {
             Op::HelperStart(_) => "helper.start",
             Op::HelperList { .. } => "helper.list",
             Op::HelperStop(_) => "helper.stop",
+            Op::HelperExtend(_) => "helper.extend",
             Op::ProcStop(_) => "proc.stop",
             Op::ResetClaim(_) => "reset.claim",
             Op::ResetStatus => "reset.status",
@@ -259,9 +261,7 @@ pub fn parse(line: &str) -> Result<Request, Reject> {
         "pane.name" => pane::name(&a)?,
         "pane.keep" => pane::keep(&a)?,
         "pane.audit" => Op::Audit { limit: a.uint("limit")?.map_or(50, |n| n.clamp(1, 1000) as u32) },
-        "helper.start" => Op::HelperStart(helper::start(&a)?),
-        "helper.list" => Op::HelperList { all: a.bool("all", false)? },
-        "helper.stop" => Op::HelperStop(helper::stop(&a)?),
+        "helper.start" | "helper.list" | "helper.stop" | "helper.extend" => helper::op(op, &a)?,
         "proc.stop" => Op::ProcStop(proc::stop(&a)?),
         "reset.claim" => Op::ResetClaim(reset::claim(&a)?),
         "reset.status" => Op::ResetStatus,
@@ -290,7 +290,7 @@ pub use pane::{KeepArgs, MAX_FLAG_BYTES, MAX_FLAG_WORDS, NONE, OpenArgs, flags_o
 
 #[path = "request_helper.rs"]
 pub mod helper;
-pub use helper::{AgentKind, HelperStartArgs, HelperStop, Isolation};
+pub use helper::{AgentKind, HelperExtend, HelperStartArgs, HelperStop, Isolation, Resume};
 
 #[path = "request_proc.rs"]
 pub mod proc;

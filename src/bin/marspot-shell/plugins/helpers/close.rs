@@ -27,6 +27,7 @@ pub(super) fn close(s: &Arc<Shared>, sid: u64) -> bool {
 /// is written down.
 pub(super) fn close_then(s: &Arc<Shared>, sid: u64, closed: impl FnOnce()) -> bool {
     let epoch = s.epoch();
+    s.note_own_conv(sid);
     let until = Instant::now() + Duration::from_secs(60);
     let failed = loop {
         match with_port(None, |p| p.close(sid)) {
