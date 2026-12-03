@@ -5,7 +5,10 @@
 //!
 //! A pane whose main model is Fable is refused where the Fable window
 //! is spent; any other pane's Fable share falls to other models there
-//! and it is refused only where the week is spent.  An account with a
+//! and it is refused only where the week is spent.  Once refused a pane
+//! stays so until its account has room for its main model again or it is
+//! moved: between its turns it asks for nothing, and no turn starts
+//! again before then.  An account with a
 //! five-hour window (`five`) gives nothing while it is spent, and a
 //! renewal of one is a moment the fleet is run up to.
 
@@ -162,7 +165,7 @@ fn take(st: &mut State, draw: &[[f64; 2]], give: &[f64], dt_h: f64, price: &mut 
 fn answers(st: &State, s: &Script, k: usize, j: usize) -> bool {
     let a = &st.windowed[j];
     let rate = s.panes[k].turns.get(st.panes[k].turn.unwrap_or(usize::MAX)).map_or([0.0, 1.0], |t| t.rate);
-    let room = if st.panes[k].fable_main && rate[0] > 0.0 { a.phi() > EPS } else { a.w > EPS };
+    let room = if st.panes[k].fable_main && (rate[0] > 0.0 || st.panes[k].blocked) { a.phi() > EPS } else { a.w > EPS };
     room && !five::spent(st, j)
 }
 

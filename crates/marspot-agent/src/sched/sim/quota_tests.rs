@@ -86,3 +86,20 @@ fn sched_sim_an_account_runs_out_at_the_second_worked_out() {
 fn o_lines(s: &Script) -> Vec<(i64, &'static str, String)> {
     ran(s).log
 }
+
+/// Refused at its first turn, with nowhere to go: the turns after it ask
+/// for nothing new, and are no refusals of their own.
+#[test]
+fn sched_sim_a_refused_pane_is_refused_once_until_it_has_room() {
+    let mut s = one(true, [0.01, 0.0], (0.5, 0.0));
+    s.windowed.truncate(1);
+    s.panes[0].turns = (0..5).map(|k| Turn { at: 1 + k * 3600, until: 1801 + k * 3600, rate: [0.01, 0.0], attended: false, rest: false }).collect();
+    let o = ran(&s);
+    assert_eq!(o.sum.refusals, 1, "{:?}", o.sum);
+    // all it asked but the refusal's quarter of an hour, priced there
+    close(o.sum.unmet, 0.0225, "short");
+    s.windowed[0].renew = vec![9000];
+    let o = ran(&s);
+    assert_eq!(o.sum.refusals, 1, "served again from the renewal on: {:?}", o.sum);
+    assert!((o.sum.unmet - 0.0125).abs() < 1e-4, "{:?}", o.sum);
+}
