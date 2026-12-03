@@ -43,13 +43,12 @@ use crate::plugins::beside::{self, Beside};
 use crate::plugins::helpers::used;
 use crate::plugins::{handoff, pidtree};
 use crate::host::published::Published;
-use marspot::ui::strings::{self, Arg};
 
 use badge::{badge_text, publish_badge};
 use pane::{home_from, profile_of};
 use session::{Asker, Facts, SessionIndex, ENV_ALIAS};
 
-pub(crate) use config::managed;
+pub(crate) use config::{has_key, managed};
 pub(crate) use pane::{default_home, handoff_homes, launch, profile_dirs_in};
 pub(crate) use peer::{peers, Peer, Peers};
 #[cfg(test)]
@@ -303,13 +302,7 @@ impl Plugin for KimiPlugin {
     /// pane.
     fn pane_badge_menu(&mut self, _host: &dyn PluginHost, shelld_session_id: u64) -> Vec<marspot::shell_proto::PaneBadgeMenuItem> {
         let Some(pane) = self.panes.get(&shelld_session_id) else { return Vec::new() };
-        let mut rows: Vec<_> = pane::profile_dirs()
-            .iter()
-            .map(|(n, _)| marspot::shell_proto::PaneBadgeMenuItem {
-                tag: handoff::profile_tag(handoff::Agent::Kimi, *n),
-                label: strings::text(Arg::ProfileRow { n: *n, current: pane.profile == Some(*n) }),
-            })
-            .collect();
+        let mut rows = handoff::own_rows(handoff::Agent::Kimi, pane.profile);
         rows.extend(handoff::menu_rows(handoff::Agent::Kimi));
         rows
     }

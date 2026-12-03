@@ -22,6 +22,10 @@ use super::http;
 use crate::plugins::kimi::{default_home, managed, profile_dirs_in};
 use crate::plugins::plain_file;
 
+#[path = "kimi_login.rs"]
+mod login;
+pub(super) use login::{parse_label, parse_user_id};
+
 const MAINLAND_BASE: &str = "https://api.kimi.com/coding/v1";
 const GLOBAL_BASE: &str = "https://api.kimi.ai/coding/v1";
 /// The name a login's token is kept under when its config names none.
@@ -187,22 +191,6 @@ fn wallet(v: &Value) -> Option<Credits> {
     Some(Credits { enabled: Some(true), balance: Some(left), limit: amount("amount"), ..Credits::default() })
 }
 
-/// What a `/me` body calls the account: its address, or else its
-/// nickname.
-pub(super) fn parse_label(body: &str) -> Option<String> {
-    let v = json::parse(body).ok()?;
-    v.str_at("user_id").filter(|id| !id.is_empty())?;
-    let field = |key: &str| v.str_at(key).filter(|s| !s.is_empty() && s.len() <= 128 && !s.chars().any(char::is_control));
-    field("email").or(field("nickname")).map(str::to_string)
-}
-
-/// The account's id in a `/me` body.
-pub(super) fn parse_user_id(body: &str) -> Option<String> {
-    let v = json::parse(body).ok()?;
-    let id = v.str_at("user_id").filter(|id| !id.is_empty() && id.len() <= 128 && !id.chars().any(char::is_control))?;
-    Some(id.to_string())
-}
-
 /// What the collector remembers about kimi between passes.
 #[derive(Default)]
 pub(super) struct Kimi {
@@ -212,6 +200,8 @@ pub(super) struct Kimi {
     refused: HashMap<String, SystemTime>,
     /// Per account, when its name was last read.
     labelled: HashMap<String, i64>,
+    /// Per account, the subject of the login read last.
+    subjects: login::Subjects,
 }
 
 impl Kimi {
@@ -225,15 +215,18 @@ impl Kimi {
         let mut held = held;
         let mut out = Vec::new();
         for h in homes(home) {
+            let config = managed(&h.path);
+            let file = credentials(&h.path, config.oauth_key.as_deref());
+            if self.subjects.relogged(waits_file, &mut held, &h.name, &file) {
+                self.labelled.remove(&h.name);
+            }
             let mut account = match held.iter().position(|a| a.name == h.name) {
                 Some(i) => held.swap_remove(i),
                 None => Account { name: h.name.clone(), ..Account::default() },
             };
-            let config = managed(&h.path);
             let marker = std::fs::read_to_string(h.path.join("region")).ok();
             let base = base_url(env_base.as_deref(), config.base_url.as_deref(), marker.as_deref());
             account.read = ReadState::NotCollected;
-            let file = credentials(&h.path, config.oauth_key.as_deref());
             account.login = super::login_read::kimi(&file, now);
             if let Some(base) = base.filter(|b| !local_only || is_local(b)) {
                 let state = self.poll(&base, &file, &mut account, &mut waits, now);
@@ -252,6 +245,7 @@ impl Kimi {
         self.states.retain(|name, _| known(name));
         self.refused.retain(|name, _| known(name));
         self.labelled.retain(|name, _| known(name));
+        self.subjects.keep(waits_file, known);
         if waits.to_json() != before {
             let _ = super::feed::write_atomic(waits_file, &waits.to_json());
         }

@@ -6,7 +6,6 @@
 //! the profiles and feeds from disk: off the shell's main loop.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::plugins::allocation::choose::{HELPER_LAST_H, Mover};
 use crate::plugins::allocation::helper::{Placement, Scene, place_by};
@@ -18,6 +17,10 @@ use crate::plugins::claudecode::quota::Room;
 use crate::plugins::claudecode::rooms::unix_now;
 use crate::plugins::handoff::{self, Agent};
 
+#[path = "for_helpers_homes.rs"]
+mod homes;
+pub(in crate::plugins) use homes::{account, pick_account, take_turns};
+use homes::default_home;
 #[path = "for_helpers_text.rs"]
 mod text;
 pub(in crate::plugins) use text::{Limit, earliest_text, no_account_text, recoveries_text};
@@ -75,13 +78,6 @@ pub(in crate::plugins) enum Pick {
     Account(HelperAccount),
     /// Every account refuses the model, or the agent has none.
     NoAccount(Vec<Recovery>),
-}
-
-/// Pick an account for a helper of `agent` on `model` (as the agent
-/// names it; `None` for its default), and count the helper as placed
-/// there until the feed is next written.
-pub(in crate::plugins) fn pick_account(agent: Agent, model: Option<&str>, want: Want) -> Pick {
-    pick_among(agent, handoff::profiles(agent), model, want)
 }
 
 /// [`pick_account`] among `homes` only.
@@ -215,7 +211,7 @@ pub(in crate::plugins) fn choose(
 /// its own, else none (the account's own default).  Only for helpers: a
 /// pane the person started keeps the model it was started with.
 pub(in crate::plugins) fn claude_helper_model() -> Option<String> {
-    let numbers: Vec<u8> = handoff::profiles(Agent::Claude).iter().map(|(n, _)| *n).collect();
+    let numbers: Vec<u8> = handoff::signed_in(Agent::Claude).iter().map(|(n, _)| *n).collect();
     if numbers.is_empty() {
         return None;
     }
@@ -249,7 +245,7 @@ fn class_of(agent: Agent, rooms: &[(u8, Room)], model: Option<&str>) -> Class {
 /// refuses `model`; None while one can take it.  Reads the feed and
 /// places nothing.
 pub(in crate::plugins) fn claude_all_refused(model: Option<&str>) -> Option<Vec<Recovery>> {
-    let homes = handoff::profiles(Agent::Claude);
+    let homes = handoff::signed_in(Agent::Claude);
     let numbers: Vec<u8> = homes.iter().map(|(n, _)| *n).collect();
     if numbers.is_empty() {
         return None;
@@ -262,45 +258,6 @@ pub(in crate::plugins) fn claude_all_refused(model: Option<&str>) -> Option<Vec<
         Pick::NoAccount(r) => Some(r),
         Pick::Account(_) => None,
     }
-}
-
-pub(in crate::plugins) fn account(agent: Agent, number: u8, dir: PathBuf) -> HelperAccount {
-    let var = match agent {
-        Agent::Claude => "CLAUDE_CONFIG_DIR",
-        Agent::Codex => "CODEX_HOME",
-        Agent::Gemini => "GEMINI_CLI_HOME",
-        Agent::Kimi => "KIMI_CODE_HOME",
-    };
-    // gemini's and kimi's number 0 is the default home, which takes no
-    // variable; claude and codex list numbered profiles only
-    let default = number == 0 && matches!(agent, Agent::Gemini | Agent::Kimi);
-    let env = match dir.to_str() {
-        Some(d) if !default => vec![(var, d.to_string())],
-        _ => Vec::new(),
-    };
-    HelperAccount { number, dir, env, stop_at: None, readings: Default::default(), past_stop: None }
-}
-
-/// No profile of `agent` exists: its own default home, which is where
-/// the user's plain `claude` or `codex` runs.
-fn default_home(agent: Agent) -> Pick {
-    let dir = match agent {
-        Agent::Claude => crate::plugins::claudecode::config_dir_or_default(None),
-        Agent::Codex => std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default().join(".codex"),
-        Agent::Gemini | Agent::Kimi => return Pick::NoAccount(Vec::new()),
-    };
-    Pick::Account(HelperAccount { number: 0, dir, env: Vec::new(), stop_at: None, readings: Default::default(), past_stop: None })
-}
-
-static GEMINI_NEXT: AtomicUsize = AtomicUsize::new(0);
-
-pub(in crate::plugins) fn take_turns(agent: Agent, homes: &[(u8, PathBuf)]) -> Pick {
-    if homes.is_empty() {
-        return Pick::NoAccount(Vec::new());
-    }
-    let i = GEMINI_NEXT.fetch_add(1, Ordering::Relaxed) % homes.len();
-    let (n, dir) = homes[i].clone();
-    Pick::Account(account(agent, n, dir))
 }
 
 #[cfg(test)]

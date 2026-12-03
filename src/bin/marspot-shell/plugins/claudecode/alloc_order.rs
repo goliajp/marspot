@@ -30,7 +30,8 @@ impl ClaudecodePlugin {
     pub(super) fn follow_plan(&mut self, host: &dyn PluginHost, view: &mut View, plan: &mut leave_early::Plan, result: &ScanResult, sid: u64, meta: &BindMeta, model: Option<&str>, choice: &CliChoice, in_flight: bool, mode: Rebalance) -> bool {
         let Some(o) = result.plan_orders.iter().find(|o| o.sid == sid).copied() else { return false };
         let from = meta.profile_num;
-        if mode != Rebalance::Live || from != o.from {
+        // the order names the account as the planner does: the first number logged in to it
+        if mode != Rebalance::Live || super::allocation_inputs::first_of(&result.profiles, from) != o.from {
             return false;
         }
         let status = host.pane_status(o.sid).ok().flatten();

@@ -28,7 +28,7 @@ fn sched_v5_5h_other_work_is_served_window_by_window() {
     // after: 0.02 an hour of other work for a day is served 0.05 in each of
     // the four whole windows and 0.05 of the last three hours' 0.06
     let a = [acct(1, 1.0, 0.5, 200.0)];
-    let fives = Fives::of(&[Five { full: 0.05, ..five(1, 0.0, 1.0, false) }]);
+    let fives = Fives::of(vec![Five { full: 0.05, ..five(1, 0.0, 1.0, false) }]);
     let o = run(&a, 0.5, &[], [0.0, 0.02], [0.0; 2], &fives);
     assert!((o.served - 0.25).abs() < 1e-9, "{o:?}");
     // with no window the week serves the whole day
@@ -41,7 +41,7 @@ fn sched_v5_5h_a_pinned_pane_waits_for_the_window_and_is_not_refused() {
     // Fable work on an account whose window is spent for two hours: not
     // refused, two hours of its work undone, the rest served there
     let a = [acct(1, 0.8, 0.4, 100.0)];
-    let fives = Fives::of(&[five(1, 0.0, 2.0, true)]);
+    let fives = Fives::of(vec![five(1, 0.0, 2.0, true)]);
     let mut closed = a.clone();
     closed[0].q.open = false;
     let o = run(&closed, 0.5, &[(1, [0.01, 0.0])], [0.0; 2], [0.0; 2], &fives);
@@ -67,13 +67,13 @@ fn sched_v5_5h_a_full_window_takes_no_pane_until_it_renews() {
     // 3 has its week and its Fable window but its five hours are spent
     let mut shut = fleet();
     shut[2].q.open = false;
-    let sp = SP.with_fives(Fives::of(&[five(3, 0.0, 2.0, true)]));
+    let sp = SP.with_fives(Fives::of(vec![five(3, 0.0, 2.0, true)]));
     let m = moves(&input(&shut, &p), &sp, &[], |_| true, |_, _| true);
     assert_eq!(m.iter().map(|m| m.to).collect::<Vec<_>>(), vec![2], "{m:?}");
     let x = place(&input(&shut, &p), &sp, &[], &newcomer, |_| true).unwrap();
     assert_eq!(shut[x.j].q.id, 2);
     // renewed: a whole window, open again, first again
-    let sp = SP.with_fives(Fives::of(&[five(3, FIVE_FULL, 5.0, false)]));
+    let sp = SP.with_fives(Fives::of(vec![five(3, FIVE_FULL, 5.0, false)]));
     assert_eq!(moves(&input(&a, &p), &sp, &[], |_| true, |_, _| true)[0].to, 3);
     let x = place(&input(&a, &p), &sp, &[], &newcomer, |_| true).unwrap();
     assert_eq!(a[x.j].q.id, 3);
@@ -86,7 +86,7 @@ fn sched_v5_5h_a_pane_its_window_shut_out_waits_when_the_renewal_is_near() {
     let mut a = fleet();
     a[2].q.open = false;
     let p = [pane(1, 3, false, 0.0, RHO0)];
-    let at = |h: f64| SP.with_fives(Fives::of(&[five(3, 0.0, h, true)]));
+    let at = |h: f64| SP.with_fives(Fives::of(vec![five(3, 0.0, h, true)]));
     let far = moves(&input(&a, &p), &at(3.0), &[], |_| true, |_, _| true);
     assert!(far.first().is_some_and(|m| m.to == 2 && m.worth()), "{far:?}");
     let near = moves(&input(&a, &p), &at(0.05), &[], |_| true, |_, _| true);
@@ -102,14 +102,16 @@ fn sched_v5_5h_an_account_with_no_window_is_planned_as_before() {
     let a = fleet();
     let p = [pane(1, 1, false, 0.0, RHO0), pane(2, 2, true, RHO0, 0.0)];
     let i = input(&a, &p);
-    let other = SP.with_fives(Fives::of(&[five(9, 0.0, 1.0, true)]));
+    let other = SP.with_fives(Fives::of(vec![five(9, 0.0, 1.0, true)]));
     assert_eq!(j(&i, &SP, &layout(&i), &[]), j(&i, &other, &layout(&i), &[]));
 }
 
 #[test]
-fn sched_v5_5h_windows_past_the_cap_are_counted_not_lost_silently() {
-    let list: Vec<Five> = (1..=20).map(|id| five(id, 0.1, 1.0, false)).collect();
-    let f = Fives::of(&list);
-    assert_eq!((f.get(16).is_some(), f.get(17).is_some(), f.dropped()), (true, false, 4));
-    assert_eq!(Fives::of(&list[..3]).dropped(), 0);
+fn sched_v5_5h_every_account_s_window_is_held_whatever_its_number() {
+    let list: Vec<Five> = (0..=u8::MAX).map(|id| five(id, 0.1, 1.0, false)).collect();
+    let f = Fives::of(list.clone());
+    assert_eq!((f.get(9).is_some(), f.get(10).is_some(), f.get(u8::MAX).is_some(), f.dropped()), (true, true, true, 0));
+    // read twice, the second is counted past the cap, not lost silently
+    let twice: Vec<Five> = list.iter().chain(&list[..2]).copied().collect();
+    assert_eq!(Fives::of(twice).dropped(), 2);
 }

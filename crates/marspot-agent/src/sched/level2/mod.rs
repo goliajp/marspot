@@ -152,8 +152,8 @@ pub struct Pane {
     pub earliest_h: f64,
     /// An account it left, and the hours until it may go back.
     pub left: Option<(u8, f64)>,
-    /// Accounts that refused it since the feed was written, by id bit.
-    pub barred: u64,
+    /// Accounts that refused it since the feed was written.
+    pub barred: crate::quota::Ids,
     /// Planned switches it may still take this week, and disturbing
     /// actions today.
     pub switches_left: u8,

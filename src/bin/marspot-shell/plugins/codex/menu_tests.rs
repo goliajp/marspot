@@ -45,6 +45,9 @@ fn a_pick_on_claude_s_badge_makes_codex_submit_nothing() {
     }
     let mut env = EnvGuard::new();
     env.set("HOME", home.path()).set("MARSPOT_STATE_DIR", home.join("state"));
+    for (agent, d) in [(Agent::Claude, ".claude-profile-1"), (Agent::Claude, ".claude-profile-2"), (Agent::Codex, ".codex-profile-1"), (Agent::Codex, ".codex-profile-2")] {
+        crate::plugins::usage::login_read::signed_in::fixture::log_in(agent, &home.join(d), "someone");
+    }
 
     // the incident's state: the codex plugin holds the pane as a codex
     // pane on profile 1, as it wrongly did for pane 484

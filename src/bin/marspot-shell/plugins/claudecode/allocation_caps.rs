@@ -33,10 +33,9 @@ impl Last {
     /// flap between two near-equal accounts every few seconds; each is
     /// written and counted once a stretch.
     pub(in super::super) fn would_news(&mut self, to: u8) -> bool {
-        let bit = 1u64.checked_shl(u32::from(to)).filter(|_| to < 64).unwrap_or(0);
-        let news = self.would != Some(to) && (bit == 0 || self.would_seen & bit == 0);
+        let news = self.would != Some(to) && !self.would_seen.has(to);
         self.would = Some(to);
-        self.would_seen |= bit;
+        self.would_seen.add(to);
         news
     }
 }

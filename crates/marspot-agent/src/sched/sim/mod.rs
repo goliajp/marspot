@@ -72,6 +72,9 @@ pub struct Config<'a> {
     pub bias: f64,
     /// Accounts lost for good.
     pub loss: Option<world::Loss>,
+    /// Accounts that come (true) or go (false) while the run goes on:
+    /// when, account.
+    pub roster: &'a [(i64, u8, bool)],
     /// Recorded moves played as they happened: when, pane, account.
     pub moves: &'a [(i64, u64, u8)],
     /// Moments the accounts are sampled at (`Outcome::record`).
@@ -103,7 +106,7 @@ pub struct Config<'a> {
 impl<'a> Config<'a> {
     pub fn new(script: &'a Script, policy: Kind, world: &'a str, seed: u64) -> Config<'a> {
         let params = Params::STEADY;
-        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None, probe: false, ask: None, five: None }
+        Config { script, policy, world, seed, dense: false, warmup: 1, params, limits: Limits::STEADY, shares: None, tau_ref_s: (params.tau_ref_h * 3600.0) as i64, theta: acct::THETA, read_s: 300, bias: 1.0, loss: None, roster: &[], moves: &[], probes: &[], sets: &[], before: None, feeds: &[], rebinds: &[], shadow: None, probe: false, ask: None, five: None }
     }
 
     /// A run of world `w`: its name keys the streams, its view and its

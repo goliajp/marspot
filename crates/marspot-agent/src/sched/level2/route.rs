@@ -38,8 +38,8 @@ use crate::quota::{Class, EPS};
 
 /// A newcomer under this many hours is short-lived.
 pub const SHORT_H: f64 = 0.5;
-/// Accounts in a table at most; more are left out.
-pub const ACCOUNTS_CAP: usize = 32;
+/// Accounts in a table at most: one for every id an account can have.
+pub const ACCOUNTS_CAP: usize = 1 << u8::BITS;
 /// Other agents' lines at most.
 pub const OTHERS_CAP: usize = 4;
 /// Unattended panes a table knows at most.

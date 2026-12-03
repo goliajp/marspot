@@ -74,7 +74,7 @@ fn helper(restricted: bool) -> Pane {
         long_background: false,
         earliest_h: 0.0,
         left: None,
-        barred: 0,
+        barred: Default::default(),
         switches_left: 0,
         disturb_left: 0,
         attended: false,
@@ -103,11 +103,11 @@ pub(super) fn fives(accounts: &[AccountIn], now: i64) -> Windows {
             Some(v5::Five { id: a.profile, left, renews_h, full: v5::FIVE_FULL, only })
         })
         .collect();
-    Windows { fives: v5::Fives::of(&list), guessed }
+    Windows { fives: v5::Fives::of(list), guessed }
 }
 
 impl Shadow {
-    pub(super) fn scan(&mut self, input: &Input, forecast: Option<&Forecast>, w: Windows, now: i64) -> Vec<(&'static str, String)> {
+    pub(super) fn scan(&mut self, input: &Input, forecast: Option<&Forecast>, windows: impl FnOnce() -> Windows, now: i64) -> Vec<(&'static str, String)> {
         if self.at.is_some_and(|at| now - at < EVERY_S) || input.panes.is_empty() {
             return Vec::new();
         }
@@ -117,6 +117,7 @@ impl Shadow {
             return vec![("sched.v5.pass", format!("skipped pairs={pairs} cap={PAIRS_CAP}"))];
         }
         let t0 = Instant::now();
+        let w = windows();
         let mut log = Vec::new();
         if w.fives.dropped() > 0 || w.guessed != self.guessed {
             self.guessed = w.guessed;
@@ -172,12 +173,13 @@ mod tests {
         p.push(Pane { sid: 9, on: 1, ..helper(false) });
         let input = Input { accounts: &a, panes: &p, young: [0.0; 2], window_full: 0.5, pi: 0.5, fleet_left: 8, notices_left: 4, stale_feed: false, limits: Limits::STEADY };
         let mut sh = Shadow::default();
-        let log = sh.scan(&input, None, Windows::NONE, 1000);
+        let log = sh.scan(&input, None, || Windows::NONE, 1000);
         assert!(log.iter().any(|(k, l)| *k == "sched.v5" && l.starts_with("sid=9 P1 → P2")), "{log:?}");
         assert!(log.iter().any(|(k, l)| *k == "sched.v5.place" && l.starts_with("helper=plain to=P2")), "{log:?}");
-        // within the minute nothing is worked out; after it, nothing changed
-        assert!(sh.scan(&input, None, Windows::NONE, 1030).is_empty());
-        let again = sh.scan(&input, None, Windows::NONE, 1100);
+        // within the minute nothing is worked out, the windows not even read;
+        // after it, nothing changed
+        assert!(sh.scan(&input, None, || unreachable!("windows read inside the minute"), 1030).is_empty());
+        let again = sh.scan(&input, None, || Windows::NONE, 1100);
         assert!(again.iter().all(|(k, _)| *k == "sched.v5.pass"), "{again:?}");
     }
 
@@ -243,10 +245,10 @@ mod tests {
         let input = Input { accounts: &a, panes: &p, young: [0.0; 2], window_full: 0.5, pi: 0.5, fleet_left: 8, notices_left: 4, stale_feed: false, limits: Limits::STEADY };
         let said = |log: Vec<(&str, String)>| log.into_iter().filter(|(k, _)| *k == "sched.v5.fives").map(|(_, l)| l).collect::<Vec<_>>();
         let mut sh = Shadow::default();
-        assert_eq!(said(sh.scan(&input, None, w(true), now)), [format!("dropped=0 cap={} guessed=1", v5::Fives::CAP)]);
+        assert_eq!(said(sh.scan(&input, None, || w(true), now)), [format!("dropped=0 cap={} guessed=1", v5::Fives::CAP)]);
         // logged when the count changes only
-        assert!(said(sh.scan(&input, None, w(true), now + 60)).is_empty());
-        assert_eq!(said(sh.scan(&input, None, w(false), now + 120)), [format!("dropped=0 cap={} guessed=0", v5::Fives::CAP)]);
-        assert!(said(sh.scan(&input, None, w(false), now + 180)).is_empty());
+        assert!(said(sh.scan(&input, None, || w(true), now + 60)).is_empty());
+        assert_eq!(said(sh.scan(&input, None, || w(false), now + 120)), [format!("dropped=0 cap={} guessed=0", v5::Fives::CAP)]);
+        assert!(said(sh.scan(&input, None, || w(false), now + 180)).is_empty());
     }
 }

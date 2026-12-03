@@ -28,7 +28,7 @@ mod iso_time;
 pub(in crate::plugins) mod jwt;
 mod kimi;
 mod login;
-mod login_read;
+pub(in crate::plugins) mod login_read;
 pub(crate) mod login_tone;
 mod resets;
 mod resets_store;

@@ -248,7 +248,10 @@ pub(super) fn pass_by(home: &Path, mut held: Vec<Account>, clock: &mut Clock, re
     let mut out = Vec::new();
     let homes = homes(home);
     for h in &homes {
-        let mut account = match held.iter().position(|a| a.name == h.name) {
+        // a home logged in to another account since starts with nothing of the last one's
+        let id = crate::plugins::codex::account_id_of(&h.path);
+        let same = |a: &Account| a.name == h.name && (a.account_id.is_none() || id.is_none() || a.account_id == id);
+        let mut account = match held.iter().position(same) {
             Some(i) => held.swap_remove(i),
             None => Account { name: h.name.clone(), ..Account::default() },
         };

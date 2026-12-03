@@ -116,7 +116,7 @@ fn view_of(rows: &[(&str, &str, &str, &str)], class: Class) -> (View, Vec<(u8, R
             })
         })
         .collect();
-    let pane = PaneIn { sid: 1, profile: 1, class, marked_at: None, refused_at: None, resting: true, helper: false, out: false, transcript: None, session: None, cwd: None };
+    let pane = PaneIn { sid: 1, profile: 1, number: 1, class, marked_at: None, refused_at: None, resting: true, helper: false, out: false, transcript: None, session: None, cwd: None };
     let snap = Snapshot { now: NOW, feed_at: Some(NOW), accounts, panes: vec![pane], live: vec![1] };
     (View::of_defaults(&snap), r)
 }

@@ -255,7 +255,7 @@ impl W {
                     long_background: false,
                     earliest_h: (DWELL_H - since).max(0.0),
                     left: p.left.map(|(id, at)| (id, DWELL_H - (now - at) as f64 / 3600.0)),
-                    barred: 0,
+                    barred: Default::default(),
                     switches_left: 6usize.saturating_sub(p.planned.iter().filter(|t| now - **t < WEEK_S).count()) as u8,
                     disturb_left: 4,
                     attended: false,

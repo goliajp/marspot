@@ -20,6 +20,8 @@ use super::allocation_usage::Readers;
 use marspot_agent::sched::switch_cost::Sample;
 use crate::plugins::allocation::Class;
 use crate::plugins::allocation::notice::Told;
+#[path = "allocation_logins.rs"]
+mod logins;
 use crate::plugins::allocation::speed::{PaneUse, Slope, WINDOW_S};
 
 /// A pane's use is written at most this often, summed per model and cell.
@@ -43,8 +45,8 @@ pub(super) struct Last {
     pub refused_at: Option<i64>,
     pub marked_at: Option<i64>,
     pub would: Option<u8>,
-    /// The accounts a would-move of this stretch on `profile` went to, a bit per profile < 64.
-    pub would_seen: u64,
+    /// The accounts a would-move of this stretch on `profile` went to.
+    pub would_seen: marspot_agent::quota::Ids,
     /// When its resting would-moves were written in the last week,
     /// oldest first; no more than the weekly limit are needed.
     pub rest_moves: VecDeque<i64>,
@@ -82,6 +84,8 @@ pub(super) struct Allocation {
     pub(super) sched: crate::agentsvc::sched::Shadow,
     pub(super) more: super::allocation_more::More,
     pub(super) switch: switch_cost::SwitchCosts,
+    /// Who is logged in at each number, as `allocation_logins` hashes it.
+    pub(super) who: IdMap<u8, u64>,
 }
 
 /// Events in `dir` under the claudecode plugin's state directory.
@@ -118,6 +122,7 @@ impl Allocation {
             sched: Default::default(),
             more: super::allocation_more::More::new(super::allocation_hours::Hours::new(dir_hours)),
             switch: Default::default(),
+            who: IdMap::default(),
         }
     }
 
@@ -204,7 +209,7 @@ impl Allocation {
             next.profile = Some(p.profile);
             next.bound_at = Some(now);
             next.would = None;
-            next.would_seen = 0;
+            next.would_seen = Default::default();
             self.used.entry(p.sid).or_default().watched(now);
         }
         if last.resting != Some(p.resting) {

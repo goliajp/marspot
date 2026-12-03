@@ -190,7 +190,7 @@ pub fn moves(input: &Input, sp: &Spread, extra: &[Pane], movable: impl Fn(usize)
             let cands: Vec<(usize, Move)> = (0..input.accounts.len())
                 .filter(|&k| {
                     let id = input.accounts[k].q.id;
-                    id != p.on && p.barred & (1u64 << (id % 64)) == 0 && takes(input, k, p.restricted) && keeps(i, id)
+                    id != p.on && !p.barred.has(id) && takes(input, k, p.restricted) && keeps(i, id)
                 })
                 .filter_map(|k| {
                     let mut to = on.clone();

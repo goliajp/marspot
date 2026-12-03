@@ -142,7 +142,7 @@ pub fn plan(read: &[(u8, f64, i64, f64)], quants: &[Quant], now: i64) -> Fives {
             Five { id, left: if spent { 0.0 } else { (1.0 - u) * full }, renews_h: (renew - now) as f64 / 3600.0, full, only: spent && rest }
         })
         .collect();
-    Fives::of(&list)
+    Fives::of(list)
 }
 
 #[cfg(test)]

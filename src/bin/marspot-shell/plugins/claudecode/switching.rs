@@ -234,7 +234,7 @@ impl ClaudecodePlugin {
             return;
         }
         let tally = self.stranded.entry(sid).or_default();
-        let target = match refused_timed::steer(host, tally, sid, from, meta.refused_at.as_ref().map(|x| x.at), decision, gone) {
+        let target = match refused_timed::steer(host, tally, sid, (from, super::allocation_inputs::first_of(&result.profiles, from)), meta.refused_at.as_ref().map(|x| x.at), decision, gone) {
             quota::Move::Hold(why) => {
                 refused_timed::held(host, tally, sid, &meta, why);
                 if tally.hold_said != Some(why) {

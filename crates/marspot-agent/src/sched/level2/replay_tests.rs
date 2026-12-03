@@ -245,3 +245,29 @@ fn sched_replay_priced_placement_report() {
         detail(&o);
     }
 }
+
+/// An account that is logged in during the recorded day serves from
+/// then on, and one that goes serves nothing more: the pane on it is
+/// refused there, and under the planner moved to the account that came.
+#[test]
+fn sched_replay_takes_an_account_that_comes_or_goes_in_the_day() {
+    use super::fx::Ev;
+    use crate::quota::Class;
+    const H: i64 = 3600;
+    let week = super::WEEK;
+    let mut fx = Fx { t0: 0, len: 4 * H, step: 300, start: vec![(9, 1.0, 0.25, week, week)], bounds_from: i64::MAX, ..Fx::default() };
+    fx.events = vec![(0, Ev::Bind(7, 9, Class::Plain)), (H, Ev::Join(10, 1.0, 0.25, week, week)), (H, Ev::Bind(7, 10, Class::Plain)), (2 * H, Ev::Leave(10))];
+    for k in 0..fx.len / fx.step {
+        fx.usage.insert(k, vec![(7, Class::Plain, 0.001, 0)]);
+    }
+    let actual = run(&fx, Mode::Actual);
+    assert_eq!(actual.refusals.first().map(|r| (r.0 >= 2 * H, r.1)), Some((true, 10)), "{:?}", actual.refusals);
+    assert!(actual.refusals.iter().all(|r| r.0 >= 2 * H && r.1 == 10), "P10 served while it was there");
+    assert!(actual.unmet > 0.0);
+    // under the planner the pane stays where it is placed: P9 goes instead
+    fx.events[3] = (2 * H, Ev::Leave(9));
+    let planned = run(&fx, Mode::Planner(Limits::STEADY));
+    assert!(planned.moves.iter().any(|m| m.0 >= H && m.1 == 7), "moved onto the account that came");
+    assert!(planned.unmet <= 0.001 + crate::quota::EPS, "at most one step unserved: {}", planned.unmet);
+    assert!(planned.planned.iter().all(|p| p.0 < 2 * H || p.3 != 9), "nothing planned onto P9 once it went");
+}

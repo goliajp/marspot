@@ -84,6 +84,12 @@ impl Windowed {
         (self.lost, self.w, self.v) = (true, 0.0, 0.0);
     }
 
+    /// It starts serving: an account logged in anew, its week and
+    /// window full.
+    pub fn join(&mut self) {
+        (self.lost, self.w, self.v) = (false, 1.0, KAPPA);
+    }
+
     pub fn reset_fable(&mut self, theta: f64) {
         if self.lost {
             return;

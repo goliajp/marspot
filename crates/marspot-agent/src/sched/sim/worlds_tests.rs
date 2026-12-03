@@ -163,3 +163,35 @@ fn sched_sim_v5_moves_other_work_off_room_fable_needs() {
     assert!(o.log.iter().any(|l| l.1 == "sim.value"));
     assert_eq!(go(&s, Kind::V5).digest, o.digest);
 }
+
+/// Accounts come and go while the run goes on: P10, logged in at hour
+/// six, takes no pane before it; P1, logged out at hour twenty-four,
+/// takes none after and its panes leave it.
+#[test]
+fn sched_sim_accounts_come_and_go_during_the_run() {
+    let s = world(&[(1, 0.6, 0.0, 200), (2, 0.3, 0.0, 200), (10, 1.0, KAPPA, 200)], &[(1, false, [0.0, 0.01], false), (1, false, [0.0, 0.01], false), (2, false, [0.0, 0.01], false)], 48);
+    let roster = [(6 * H, 10, true), (24 * H, 1, false)];
+    for policy in [Kind::Today, Kind::Planner] {
+        let mut c = Config::new(&s, policy, "small", 1);
+        (c.warmup, c.roster) = (0, &roster);
+        let o = run(&c);
+        let get = |l: &str, k: &str| l.split(' ').find_map(|w| w.strip_prefix(k)?.strip_prefix('='))?.parse::<u64>().ok();
+        let moves: Vec<(i64, u64, u8)> = o.log.iter().filter(|l| l.1 == "sim.switch").filter_map(|l| Some((l.0, get(&l.2, "sid")?, get(&l.2, "to")? as u8))).collect();
+        assert!(moves.iter().all(|&(t, _, to)| to != 10 || t >= 6 * H), "{policy:?}: P10 before it came: {moves:?}");
+        assert!(moves.iter().all(|&(t, _, to)| to != 1 || t < 24 * H), "{policy:?}: P1 after it went: {moves:?}");
+        // where each pane is, from where the script puts it and the moves made
+        let at = |until: i64| {
+            let mut on: Vec<(u64, u8)> = vec![(1, 1), (2, 1), (3, 2)];
+            for &(_, sid, to) in moves.iter().filter(|m| m.0 <= until) {
+                on.iter_mut().filter(|p| p.0 == sid).for_each(|p| p.1 = to);
+            }
+            on
+        };
+        let left_on_one: Vec<u64> = at(24 * H - 1).iter().filter(|p| p.1 == 1).map(|p| p.0).collect();
+        assert!(!left_on_one.is_empty(), "{policy:?}: some pane is on P1 when it goes: {moves:?}");
+        for sid in left_on_one {
+            assert!(moves.iter().any(|&(t, s, to)| s == sid && t >= 24 * H && to != 1), "{policy:?}: pane {sid} moves away from P1: {moves:?}");
+        }
+        assert!(at(48 * H).iter().all(|p| p.1 != 1), "{policy:?}: no pane is left on P1: {moves:?}");
+    }
+}

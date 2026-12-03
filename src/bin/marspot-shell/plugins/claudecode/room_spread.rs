@@ -16,6 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use super::super::allocation_exec::say;
+use super::super::allocation_inputs::first_of;
 use super::super::allocation_view::{View, class_of_judged};
 use super::super::*;
 use marspot::settings::{AgentAllocation, Rebalance};
@@ -67,7 +68,10 @@ impl ClaudecodePlugin {
     fn spread_pick(&mut self, host: &dyn PluginHost, result: &ScanResult, plan: &leave_early::Plan, view: &View, mode: Rebalance, cands: &[Candidate]) {
         let now = rooms::unix_now();
         for v in view.spread.iter().filter(|v| v.value > 0.0) {
-            let Some(c) = cands.iter().find(|c| c.sid == v.sid && c.meta.profile_num == v.from) else { continue };
+            // the value names the account as the planner does: the first number logged in to it
+            let Some(c) = cands.iter().find(|c| c.sid == v.sid && first_of(&result.profiles, c.meta.profile_num) == v.from) else { continue };
+            // what the pane is told and the log name the number it is on
+            let v = &Valued { from: c.meta.profile_num, ..*v };
             if self.countdown_blocked(host, c.sid, marspot_agent::switch::rules::Row::A7) {
                 continue;
             }
@@ -113,6 +117,7 @@ impl ClaudecodePlugin {
         let Some(v) = view.spread.iter().find(|v| v.sid == sid && v.to == to && v.value > 0.0).copied() else {
             return self.spread_call_off(host, "it is no longer worth making");
         };
+        let v = Valued { from: c.meta.profile_num, ..v };
         let row = marspot_agent::switch::rules::Row::A7;
         let from = c.meta.profile_num;
         let elapsed = at.elapsed().as_secs();

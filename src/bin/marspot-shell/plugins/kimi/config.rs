@@ -78,6 +78,20 @@ pub(super) fn managed_in(text: &str) -> Managed {
     }
 }
 
+/// A provider in the home's config carries a key of its own, which kimi
+/// uses with nobody logged in.
+pub(crate) fn has_key(home: &Path) -> bool {
+    let text = std::fs::read_to_string(home.join("config.toml")).unwrap_or_default();
+    let mut in_provider = false;
+    text.lines().map(str::trim).any(|l| {
+        if l.starts_with('[') {
+            in_provider = l.starts_with("[providers.");
+            return false;
+        }
+        in_provider && value(std::iter::once(l), "api_key").and_then(string).is_some_and(|k| !k.is_empty())
+    })
+}
+
 /// An alias or an effort short and plain enough for a badge and a
 /// command line.
 pub(super) fn plain(s: &str) -> bool {

@@ -52,6 +52,12 @@ pub(super) struct Acc {
     spare: f64,
 }
 
+impl Acc {
+    fn new(id: u8, r: f64, f: f64, renew: i64, renew_f: i64) -> Acc {
+        Acc { q: Quant { id, r, f, t: 0.0, tf: 0.0, open: true, stale: false }, renew, renew_f, taken: 0.0, taken_reserve: 0.0, spare: 0.0 }
+    }
+}
+
 pub(super) struct P {
     pub on: u8,
     pub class: Class,
@@ -157,7 +163,7 @@ pub(super) fn run_holding(fx: &Fx, mode: Mode, hold: bool) -> Out {
 }
 
 fn run_with(fx: &Fx, mode: Mode, hold: bool, priced: bool) -> Out {
-    let accs = fx.start.iter().map(|&(id, r, f, renew, renew_f)| Acc { q: Quant { id, r, f, t: 0.0, tf: 0.0, open: true, stale: false }, renew, renew_f, taken: 0.0, taken_reserve: 0.0, spare: 0.0 }).collect();
+    let accs = fx.start.iter().map(|&(id, r, f, renew, renew_f)| Acc::new(id, r, f, renew, renew_f)).collect();
     let mut w = W { fx, mode, accs, panes: BTreeMap::new(), out: Out::default(), planner: Planner::default(), refused: false, table: None, watch: Vec::new(), notices: Vec::new(), hours_r: Vec::new(), waits: Vec::new(), hold, stuck: false, priced };
     let mut next = 0;
     for k in 0..fx.len / fx.step {
@@ -252,6 +258,15 @@ impl W<'_> {
                 }
             }
             Ev::Out(..) => {}
+            Ev::Join(id, r, f, renew, renew_f) => {
+                if !self.accs.iter().any(|a| a.q.id == id) {
+                    let mut a = Acc::new(id, r, f, renew, renew_f);
+                    (a.q.t, a.q.tf) = ((renew - at) as f64 / 3600.0, (renew_f - at) as f64 / 3600.0);
+                    self.accs.push(a);
+                }
+            }
+            // a pane still on an account that went is refused at its next use and moves on
+            Ev::Leave(id) => self.accs.retain(|a| a.q.id != id),
         }
     }
 

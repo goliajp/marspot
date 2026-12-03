@@ -130,7 +130,7 @@ pub fn flagged(input: &Input) -> Vec<(usize, Need, Vec<u8>)> {
 /// The panes `costs` values and the accounts each could go to.
 pub fn flagged_by(input: &Input, costs: Costs) -> Vec<(usize, Need, Vec<u8>)> {
     let quants: Vec<Quant> = input.accounts.iter().map(|a| a.q.clone()).collect();
-    let open = |p: &super::Pane, to: u8| p.barred & (1u64 << (to % 64)) == 0;
+    let open = |p: &super::Pane, to: u8| !p.barred.has(to);
     if costs.every_pane() {
         return input
             .panes

@@ -10,7 +10,6 @@
 //! listed, and if that is one, it is one.
 
 use marspot::shell_proto::PaneBadgeMenuItem;
-use marspot::ui::strings::{self, Arg};
 
 use super::{profile_dirs, CodexPlugin};
 use crate::plugins::{handoff, LogLevel, PluginHost};
@@ -24,23 +23,11 @@ impl CodexPlugin {
             host.log(LogLevel::Warn, "badge_menu.no_codex", &format!("shelld_session={sid} has a badge but no codex"));
             return Vec::new();
         };
-        let dirs = profile_dirs();
-        if dirs.is_empty() {
+        if profile_dirs().is_empty() {
             host.log(LogLevel::Warn, "badge_menu.no_profiles", "no ~/.codex-profile-N directories; nothing to switch between");
             return Vec::new();
         }
-        let current = pane.profile;
-        let mut rows: Vec<_> = dirs
-            .iter()
-            .map(|(n, _)| PaneBadgeMenuItem {
-                // The tag carries the profile number, so a menu built
-                // from one directory listing and acted on against
-                // another (a profile created between the two) cannot
-                // pick the wrong row by index.
-                tag: handoff::profile_tag(handoff::Agent::Codex, *n),
-                label: strings::text(Arg::ProfileRow { n: *n, current: current == Some(*n) }),
-            })
-            .collect();
+        let mut rows = handoff::own_rows(handoff::Agent::Codex, pane.profile);
         rows.extend(handoff::menu_rows(handoff::Agent::Codex));
         rows
     }

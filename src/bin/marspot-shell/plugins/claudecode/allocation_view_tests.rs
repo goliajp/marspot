@@ -33,7 +33,7 @@ fn row(n: u8, status: &str, u7: f64, reset: i64, fable: f64) -> CcAccount {
 }
 
 fn pane(sid: u64, profile: u8, class: Class) -> PaneIn {
-    PaneIn { sid, profile, class, marked_at: None, refused_at: None, resting: true, helper: false, out: false, transcript: None, session: None, cwd: None }
+    PaneIn { sid, profile, number: profile, class, marked_at: None, refused_at: None, resting: true, helper: false, out: false, transcript: None, session: None, cwd: None }
 }
 
 /// The view and the rooms of `feed`, with `panes` on it.

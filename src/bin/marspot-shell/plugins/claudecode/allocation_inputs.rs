@@ -69,7 +69,10 @@ impl AccountIn {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct PaneIn {
     pub sid: u64,
+    /// The account it counts on, as the planner names it (`first_of`).
     pub profile: u8,
+    /// The number it is on, which what it is told names.
+    pub number: u8,
     pub class: Class,
     /// When the main thread marked it as needing Fable, while marked.
     pub marked_at: Option<i64>,
@@ -104,6 +107,7 @@ pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>
     let accounts = accounts_of(&result.profiles, usage, now);
     let rooms: Vec<(u8, Room)> = rooms::rooms_for(&result.profiles.iter().map(|(n, _)| *n).collect::<Vec<_>>(), &usage.accounts, email, now);
     let mut panes: Vec<PaneIn> = result.new_meta.iter().filter_map(|(sid, m)| pane_in(*sid, m, result, seen, marks, &rooms, now)).collect();
+    panes.iter_mut().for_each(|p| p.profile = first_of(&result.profiles, p.number));
     marspot_sort::by_key(&mut panes, |p| p.sid);
     Snapshot { now, feed_at: Some(usage.generated_at), accounts, panes, live: result.sessions_seen.clone() }
 }
@@ -116,11 +120,21 @@ pub(super) fn accounts_of(profiles: &[(u8, Option<String>)], usage: &marspot::cc
     let resets = marspot::agent_resets::read(now);
     profiles
         .iter()
+        .filter(|(p, _)| first_of(profiles, *p) == *p)
         .filter_map(|(p, mail)| {
             let a = usage.accounts.iter().find(|a| Some(&a.email) == mail.as_ref())?;
             account_in(&account::account(*p, a, None, account::grants(&resets, *p), KAPPA_FABLE, now), now).map(|x| logged_in_window(x, &a.status))
         })
         .collect()
+}
+
+/// The number an account is planned under: one login at several numbers
+/// is one account with one allowance, named by the first of them.  The
+/// panes at the others count on it and are where they should be when it
+/// is their target.
+pub(super) fn first_of(profiles: &[(u8, Option<String>)], p: u8) -> u8 {
+    let mail = profiles.iter().find(|(n, _)| *n == p).and_then(|(_, m)| m.as_ref());
+    mail.and_then(|m| profiles.iter().find(|(_, x)| x.as_ref() == Some(m))).map_or(p, |(n, _)| *n)
 }
 
 /// An account that cannot log in is closed until a person logs it in,
@@ -172,6 +186,7 @@ fn pane_in(sid: u64, m: &BindMeta, result: &ScanResult, seen: &HashMap<PathBuf, 
     Some(PaneIn {
         sid,
         profile: m.profile_num,
+        number: m.profile_num,
         class,
         marked_at,
         refused_at: m.refused_at.as_ref().map(|r| r.at),

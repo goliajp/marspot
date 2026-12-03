@@ -33,7 +33,8 @@ impl ClaudecodePlugin {
             );
             return;
         };
-        let profiles = discover_profiles();
+        // the pane's own with those that can take it
+        let profiles = crate::plugins::handoff::signed_in_with(crate::plugins::handoff::Agent::Claude, Some(meta.profile_num));
         // One account, or none numbered: there is nowhere to switch to,
         // and that is not a fault to flag on the pane.
         if profiles.len() < 2 || meta.config_dir.is_none() {

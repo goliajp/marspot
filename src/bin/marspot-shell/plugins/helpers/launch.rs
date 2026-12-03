@@ -54,15 +54,37 @@ impl Account {
 /// loop.
 pub(super) fn pick_account(agent: AgentKind, asked: Option<u8>, model: Option<&str>, want: Want) -> Result<(Account, Option<f64>, Option<String>), Reject> {
     if let Some(n) = asked {
-        let found = handoff::profiles(agent_of(agent)).into_iter().find(|(p, _)| *p == n);
-        return found
-            .map(|(n, home)| (Account { n, home }, want.stop_at, None))
-            .ok_or_else(|| Reject::new(ErrorCode::NoAccount, format!("{} has no account P{n} on this machine", agent.as_str())));
+        return named_account(agent, n).map(|a| (a, want.stop_at, None));
     }
     match for_helpers::pick_account(agent_of(agent), model, want) {
         Pick::Account(a) => Ok((Account { n: a.number, home: a.dir }, a.stop_at, a.past_stop)),
         Pick::NoAccount(r) => Err(Reject::new(ErrorCode::NoAccount, for_helpers::no_account_text(agent.as_str(), model, &r))),
     }
+}
+
+/// `agent`'s account `n`, asked for by its number: one nobody is logged
+/// in to would stop at its login screen with the task unread.
+fn named_account(agent: AgentKind, n: u8) -> Result<Account, Reject> {
+    let (name, kind) = (agent.as_str(), agent_of(agent));
+    let no = |why: String| Reject::new(ErrorCode::NoAccount, why);
+    let found = handoff::profiles(kind).into_iter().find(|(p, _)| *p == n);
+    let (n, home) = found.ok_or_else(|| no(format!("{name} has no account P{n} on this machine")))?;
+    let a = Account { n, home };
+    match crate::plugins::usage::login_read::signed_in::who(kind, &a.home) {
+        Some(_) => Ok(a),
+        None => Err(no(format!("{name} {} is not logged in: log in first with `{}`, then ask again", a.label(), login_command(agent, &a.home)))),
+    }
+}
+
+/// The command that starts `agent` on the account at `home`, where its login is made.
+fn login_command(agent: AgentKind, home: &std::path::Path) -> String {
+    let (var, cmd) = match agent {
+        AgentKind::Claude => ("CLAUDE_CONFIG_DIR", "claude"),
+        AgentKind::Codex => ("CODEX_HOME", "codex login"),
+        AgentKind::Gemini => ("GEMINI_CLI_HOME", "gemini"),
+        AgentKind::Kimi => ("KIMI_CODE_HOME", "kimi"),
+    };
+    format!("{var}={} {cmd}", home.display())
 }
 
 /// What helper `a` asks of its account besides its model: its budget,
@@ -239,6 +261,27 @@ mod default_model_tests {
             name: None,
             title: None,
             stop_at: None,
+        }
+    }
+
+    /// An account asked for by number that nobody is logged in to is
+    /// refused with what to do; once logged in it is taken.
+    #[test]
+    fn helpers_a_named_account_without_a_login_says_to_log_in_first() {
+        use crate::plugins::usage::login_read::signed_in::fixture::log_in;
+        let dir = marspot_term::test_env::TempDir::new("named-ten");
+        let mut env = marspot_term::test_env::EnvGuard::new();
+        env.set("HOME", dir.path()).set("MARSPOT_STATE_DIR", dir.join("state"));
+        for (k, name) in [(AgentKind::Claude, ".claude"), (AgentKind::Codex, ".codex"), (AgentKind::Gemini, ".gemini"), (AgentKind::Kimi, ".kimi-code")] {
+            let ten = dir.join(format!("{name}-profile-10"));
+            std::fs::create_dir_all(&ten).unwrap();
+            let want = || Want::new(0.5, true);
+            let err = pick_account(k, Some(10), None, want()).expect_err("nobody is logged in to P10");
+            assert!(err.message.contains("P10 is not logged in") && err.message.contains("log in first"), "{}", err.message);
+            assert!(err.message.contains(&format!("={} ", ten.display())), "names the command: {}", err.message);
+            assert!(pick_account(k, Some(11), None, want()).expect_err("no P11").message.contains("no account P11"));
+            log_in(agent_of(k), &ten, "ten");
+            assert_eq!(pick_account(k, Some(10), None, want()).ok().map(|(a, ..)| a.n), Some(10), "{k:?}");
         }
     }
 

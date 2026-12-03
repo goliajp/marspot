@@ -16,6 +16,9 @@ use super::jwt;
 use super::login::Login;
 use crate::plugins::plain_file;
 
+#[path = "signed_in.rs"]
+pub(in crate::plugins) mod signed_in;
+
 /// Larger than any login file a CLI writes.
 const MAX_FILE: u64 = 64 * 1024;
 /// `claude auth status` is asked at most this often per account.
@@ -24,7 +27,7 @@ pub(super) const CLAUDE_EVERY_SECS: i64 = 3_600;
 /// pass together.
 pub(super) const CLAUDE_WITHIN: Duration = Duration::from_secs(20);
 
-fn read_json(file: &Path) -> Option<Value> {
+pub(super) fn read_json(file: &Path) -> Option<Value> {
     let (bytes, _) = plain_file::read(file, MAX_FILE)?;
     json::parse(std::str::from_utf8(&bytes).ok()?.trim()).ok()
 }
@@ -61,6 +64,11 @@ pub(super) fn kimi(file: &Path, now: i64) -> Login {
         logged_in: Some(non_empty(v, "refresh_token").is_some()),
         ..Login::default()
     })
+}
+
+/// The id of the user whose kimi login `file` holds.
+pub(super) fn kimi_subject(file: &Path) -> Option<String> {
+    jwt::subject(non_empty(&read_json(file)?, "refresh_token")?)
 }
 
 /// Codex: `auth.json` of the home.  Its refresh token carries no date.

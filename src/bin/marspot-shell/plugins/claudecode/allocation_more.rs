@@ -77,6 +77,14 @@ pub(super) struct More {
 }
 
 impl More {
+    /// What was kept of the account at `profile`, for another login there.
+    pub(super) fn forget(&mut self, profile: u8) {
+        self.expiry.forget(profile);
+        if let Some(r) = self.readings.as_mut() {
+            r.remove(&profile);
+        }
+    }
+
     pub(super) fn new(hours: Hours) -> Self {
         More { turns: Turns::default(), panes: IdMap::default(), readings: None, hours, hours_failing: false, expiry: Default::default() }
     }

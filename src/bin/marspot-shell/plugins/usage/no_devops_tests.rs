@@ -112,6 +112,7 @@ fn two_ways(home: &Path, now: i64) {
         let codex = home.join(format!(".codex-profile-{n}"));
         std::fs::create_dir_all(&codex).unwrap();
         std::fs::write(codex.join("config.toml"), "model = \"gpt-6-astra\"\n").unwrap();
+        super::login_read::signed_in::fixture::log_in(crate::plugins::handoff::Agent::Codex, &codex, &format!("cx{n}"));
     }
     let claude = |name: &str, a: f64, b: f64| feed(&[row(&format!("{name} 1"), "own1@example", a, now), row(&format!("{name} 2"), "own2@example", b, now)], now);
     let codex = |a: f64, b: f64| feed(&[row("Codex 1", "cx1@example", a, now), row("Codex 2", "cx2@example", b, now)], now);

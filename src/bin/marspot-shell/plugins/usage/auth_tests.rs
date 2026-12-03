@@ -212,74 +212,6 @@ fn the_second_look_adds_no_wait_to_the_longest_pass() {
     assert!(waited[0] <= Duration::from_secs(LOOK_AGAIN_S as u64), "{waited:?}");
 }
 
-/// A codex home whose app-server prints what `said` holds.
-fn codex_home(home: &Path) -> PathBuf {
-    let codex = home.join(".codex-profile-1");
-    let standalone = codex.join("packages/standalone");
-    let bin = standalone.join("releases/0.167.0-aarch64-apple-darwin/bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    std::os::unix::fs::symlink("releases/0.167.0-aarch64-apple-darwin", standalone.join("current")).unwrap();
-    let said = home.join("said");
-    std::fs::write(bin.join("codex"), format!("#!/bin/sh\ncat '{}'\nexec sleep 60\n", said.display())).unwrap();
-    std::fs::set_permissions(bin.join("codex"), std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    codex_login(&codex, "2026-11-10T00:00:00Z");
-    codex
-}
-
-fn codex_login(codex: &Path, refreshed: &str) {
-    let login = format!(r#"{{"tokens":{{"refresh_token":"made-up"}},"last_refresh":"{refreshed}"}}"#);
-    std::fs::write(codex.join("auth.json"), login).unwrap();
-}
-
-const CODEX_READ: &str = concat!(
-    r#"{"id":"acct","result":{"account":{"email":"cx@example","planType":"pro"}}}"#,
-    "\n",
-    r#"{"id":"rl","result":{"rateLimits":{"primary":{"usedPercent":20,"windowDurationMins":10080,"resetsAt":1794700000}}}}"#,
-    "\n",
-);
-const CODEX_REFUSED: &str = concat!(
-    r#"{"id":"acct","result":{"account":{"email":"cx@example","planType":"pro"}}}"#,
-    "\n",
-    r#"{"id":"rl","error":{"code":-32603,"message":"failed to fetch codex rate limits: 401 Unauthorized"}}"#,
-    "\n",
-);
-
-#[test]
-fn one_codex_refusal_does_not_close_its_account_and_two_do() {
-    let _state = sandbox_state_dir();
-    let tmp = TempDir::new("auth-codex");
-    let home = std::fs::canonicalize(tmp.path()).unwrap();
-    let dir = codex_home(&home);
-    let say = |text: &str| std::fs::write(home.join("said"), text).unwrap();
-    let pass = |held: Vec<Account>, now: i64, between: &dyn Fn()| {
-        codex::pass_by(&home, held, &mut Clock::with_wait(now, |_| between()), &mut Vec::new())
-    };
-
-    say(CODEX_READ);
-    let held = pass(Vec::new(), NOW, &|| panic!("nothing is in doubt"));
-    assert_eq!((held[0].status(), held[0].auth), ("allowed", Auth::Ok));
-
-    say(CODEX_REFUSED);
-    let held = pass(held, NOW + 300, &|| say(CODEX_READ));
-    assert_eq!((held[0].status(), held[0].auth), ("allowed", Auth::Ok), "a blip");
-
-    // the login is replaced while the second look is out
-    say(CODEX_REFUSED);
-    let slow = format!("#!/bin/sh\nprintf '{{\"tokens\":{{\"refresh_token\":\"made-up\"}},\"last_refresh\":\"2026-11-11T00:00:00Z\"}}' > '{}'\ncat '{}'\nexec sleep 60\n", dir.join("auth.json").display(), home.join("said").display());
-    let bin = dir.join("packages/standalone/current/bin/codex");
-    let plain = std::fs::read_to_string(&bin).unwrap();
-    let held = pass(held, NOW + 600, &|| std::fs::write(&bin, &slow).unwrap());
-    assert!(matches!(held[0].auth, Auth::Doubted { .. }), "{:?}", held[0].auth);
-    assert_eq!(held[0].status(), "allowed");
-
-    std::fs::write(&bin, plain).unwrap();
-    say(CODEX_READ);
-    let held = pass(held, NOW + 900, &|| panic!("it answered"));
-    say(CODEX_REFUSED);
-    let held = pass(held, NOW + 1_200, &|| {});
-    assert_eq!((held[0].status(), held[0].auth, held[0].read.clone()), ("auth_error", Auth::LoggedOut, ReadState::AuthFailed));
-}
-
 #[test]
 fn no_answer_settles_nothing_and_only_a_logout_has_its_word_in_the_feed() {
     let mut a = Account { name: "Claude 1".into(), auth: Auth::Doubted { since: NOW, missed: None }, ..Account::default() };
@@ -291,3 +223,7 @@ fn no_answer_settles_nothing_and_only_a_logout_has_its_word_in_the_feed() {
         assert_eq!(a.status(), word);
     }
 }
+
+#[path = "auth_codex_tests.rs"]
+mod codex_homes;
+use codex_homes::{CODEX_REFUSED, codex_home};

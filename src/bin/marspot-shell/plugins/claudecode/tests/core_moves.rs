@@ -288,3 +288,6 @@ fn countdown_a_resting_move_counts_down_across_fresh_scans_and_is_made() {
     assert_eq!(host.submitted.lock().unwrap().len(), 1, "{:?}", host.logged.lock().unwrap());
     assert!(super::countdowns::said(&host, "svc.switch.countdown.done").iter().any(|l| l.starts_with("sid=81 row=A6 ")));
 }
+
+#[path = "duplicate_login.rs"]
+mod duplicate_login;
