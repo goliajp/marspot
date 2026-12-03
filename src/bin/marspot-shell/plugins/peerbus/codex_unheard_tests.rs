@@ -220,6 +220,82 @@ fn a_session_a_person_resumed_is_let_go_after_their_turn_only() {
     }
 }
 
+/// A codex a person resumed a while back, held, whose next turns are
+/// heard live; and when it was started.
+fn resumed(r: &mut Rig) -> (Host, Guard, i64) {
+    let (host, mut g) = (Host::default(), Guard::new("codex"));
+    r.codex.start_us -= 60_000_000;
+    let started = (r.codex.start_us / 1_000_000) as i64;
+    serve(r, vec![Event::MoveEnded]);
+    tick(r, &mut g, &host, Some("shell"));
+    assert_eq!(tick(r, &mut g, &host, None), (Col::P1, 0));
+    (host, g, started)
+}
+
+/// What `thread/turns/list` gives of a turn still running: `done` as it
+/// will have ended.
+fn running(done: String, at: i64) -> String {
+    ended(done, "inProgress").replace(&format!(r#""completedAt":{at}"#), r#""completedAt":null"#)
+}
+
+/// Codex going on with a goal of the resumed session is no turn of the
+/// person's, heard live either; the next one they type is.
+#[test]
+fn a_goal_turn_heard_live_leaves_the_hold() {
+    let mut r = rig();
+    let (host, mut g, started) = resumed(&mut r);
+    let goal = live(&r, "t1", &[]);
+    let ends = serve(&mut r, goal);
+    assert!(ends.done_at.is_some_and(|t| t > started) && ends.own_done_at.is_none(), "{ends:?}");
+    assert_eq!(tick(&r, &mut g, &host, None), (Col::P1, 0), "a goal turn");
+    let typed = live(&r, "t2", &["d7c4511b"]);
+    serve(&mut r, typed);
+    assert_eq!(tick(&r, &mut g, &host, None), (Col::P0, 1), "a typed turn");
+}
+
+/// A typed turn listened to only from its middle is the person's by what
+/// the thread says it took up: read while it ran, or once it ended when
+/// the running one was listed without its items.
+#[test]
+fn a_typed_turn_heard_from_its_middle_ends_the_hold() {
+    for items_while_running in [true, false] {
+        let mut r = rig();
+        let (host, mut g, started) = resumed(&mut r);
+        let done = turn("t1", "d7c4511a", "say hello", started + 5, "null");
+        if items_while_running {
+            ran(&r, &[running(done.clone(), started + 5)]);
+        } else {
+            r.daemon.state.lock().unwrap().turns.push((T.into(), "t1".into()));
+        }
+        r.w.bindings.get_mut(&SID).unwrap().turns.ends_read = false;
+        assert_eq!(serve(&mut r, vec![Event::MoveEnded]), TurnEnds::default(), "it still runs");
+        if !items_while_running {
+            r.daemon.state.lock().unwrap().turns.clear();
+            ran(&r, &[done]);
+        }
+        let end = heard(&r, "turn/completed", r#""turn":{"id":"t1","status":"completed","error":null}"#);
+        serve(&mut r, vec![end]);
+        assert_eq!(tick(&r, &mut g, &host, None), (Col::P0, 1), "items while running: {items_while_running}");
+    }
+}
+
+/// Reading the thread while a typed turn runs does not forget what was
+/// heard of it.
+#[test]
+fn a_typed_turn_stays_the_persons_when_the_thread_is_read_meanwhile() {
+    let mut r = rig();
+    let (host, mut g, started) = resumed(&mut r);
+    let mut events = live(&r, "t2", &["d7c4511b"]);
+    let end = events.pop().unwrap();
+    ran(&r, &[turn("t1", "d7c4511a", "say hello", started - 500, "null")]);
+    r.daemon.state.lock().unwrap().turns.push((T.into(), "t2".into()));
+    serve(&mut r, events);
+    r.w.bindings.get_mut(&SID).unwrap().turns.ends_read = false;
+    serve(&mut r, vec![Event::MoveEnded]);
+    serve(&mut r, vec![end]);
+    assert_eq!(tick(&r, &mut g, &host, None), (Col::P0, 1));
+}
+
 /// One marspot started or resumed (`launches::Seen` names no source) is
 /// not held before or after its turns, and ends the hold of the codex
 /// it takes the place of.

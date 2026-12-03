@@ -1,5 +1,6 @@
 //! Turns of a Codex thread that ended while the shell was not
-//! listening, read from the thread once it is followed.
+//! listening, read from the thread once it is followed, and turns heard
+//! only from their middle.
 //!
 //! A thread cannot be subscribed to before its first user message, so
 //! the first turn of every new session starts and ends unheard.  So
@@ -17,7 +18,8 @@ use super::worker::Worker;
 const TURNS_READ: i64 = 16;
 
 impl Worker {
-    /// Once per thread each time it is followed, after every event.
+    /// Once per thread each time it is followed, and after a turn heard to
+    /// end in which no user message was; looked at after every event.
     pub(super) fn read_unheard_ends(&mut self) {
         let due: Vec<u64> = self.bindings.iter().filter(|(_, b)| b.subscribed && !b.turns.ends_read).map(|(s, _)| *s).collect();
         for sid in due {

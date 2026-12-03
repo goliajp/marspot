@@ -22,7 +22,8 @@ pub(super) struct CodexTurns {
     prompted: Option<(String, bool)>,
     /// The ids of the messages marspot handed the thread lately.
     pub(super) handed: super::seen::Seen,
-    /// The turns that ended unheard were read (`codex_unheard`).
+    /// The turns that ended unheard, or whose start was, were read
+    /// (`codex_unheard`).
     pub(super) ends_read: bool,
     /// The last turn that had an item other than a user message: a
     /// queued message that comes after one was steered into a turn
@@ -52,10 +53,21 @@ impl CodexTurns {
         self.prompted = Some((turn.to_string(), before || !self.ours(item)));
     }
 
-    /// Whether `turn` was the person's: they typed into it, or no
-    /// message was seen in it at all.
+    /// Whether `turn` was the person's: they were seen to type into it.
+    /// One no message started, such as codex going on with a goal, is
+    /// nobody's.
     pub(super) fn own(&self, turn: &str) -> bool {
-        self.prompted.as_ref().is_none_or(|(t, typed)| t != turn || *typed)
+        self.prompted.as_ref().is_some_and(|(t, typed)| t == turn && *typed)
+    }
+
+    /// `turn` ended, heard live: whether it was the person's.  With no
+    /// user message seen in it, it had none or took it up before this
+    /// was listening; the thread is read again, which knows.
+    pub(super) fn heard_end(&mut self, turn: &str) -> bool {
+        if self.prompted.as_ref().is_none_or(|(t, _)| t != turn) {
+            self.ends_read = false;
+        }
+        self.own(turn)
     }
 
     /// The thread's `turns`, newest first, as `thread/turns/list` gives
@@ -63,14 +75,14 @@ impl CodexTurns {
     pub(super) fn listed(&mut self, turns: &[Value]) {
         for t in turns.iter().rev() {
             let Some(id) = t.str_at("id") else { continue };
-            // a running turn's end will be heard, what it took up before
-            // is only read here
-            t.get("items").map_or(&[][..], Value::arr).iter().for_each(|i| self.prompt(id, i));
+            let items = t.get("items").map_or(&[][..], Value::arr);
             if let Some(at) = t.get("completedAt").and_then(Value::i64) {
-                // one no message started, such as codex going on with a
-                // goal, is nobody's
-                let typed = self.prompted.as_ref().is_some_and(|(t, typed)| t == id && *typed);
+                let typed = self.own(id) || items.iter().any(|i| i.str_at("type") == Some("userMessage") && !self.ours(i));
                 self.ends.listed(t, at, typed);
+            } else {
+                // a running turn's end will be heard, what it took up
+                // before is only read here
+                items.iter().for_each(|i| self.prompt(id, i));
             }
         }
     }

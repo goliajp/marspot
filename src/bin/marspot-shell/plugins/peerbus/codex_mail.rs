@@ -109,7 +109,7 @@ impl Worker {
         let turn = params.and_then(|p| p.at(&["turn", "id"])).and_then(Value::str).map(str::to_string);
         let mut text = None;
         if method == "turn/completed" {
-            let own = turn.as_deref().is_none_or(|t| b.turns.own(t));
+            let own = turn.as_deref().is_some_and(|t| b.turns.heard_end(t));
             b.turns.ends.completed(params.and_then(|p| p.get("turn")), crate::plugins::claudecode::rooms::unix_now(), own);
             text = turn.as_deref().and_then(|t| b.turns.completed(t));
         }
