@@ -101,20 +101,28 @@ fn chrome_the_menu_row_for_profile_ten_is_drawn_whole() {
     }
 }
 
-/// The quota panel names account 10 whole at both display scales: the
-/// card named `Claude 10` and one named `Claude 19` differ only in their
-/// last digit, wherever the panel shows the name, so neither is cut to
-/// `Claude 1`.
+/// The ink two frames of width `w` differ by inside `area` (x0, x1,
+/// y0, y1): its columns and its rows, first and last.
+fn changed_in(a: &[u8], b: &[u8], w: usize, area: (usize, usize, usize, usize)) -> Option<((usize, usize), (usize, usize))> {
+    let px = (area.2..area.3).flat_map(|y| (area.0..area.1).map(move |x| (x, y))).filter(|&(x, y)| a[(y * w + x) * 4..(y * w + x) * 4 + 3] != b[(y * w + x) * 4..(y * w + x) * 4 + 3]);
+    px.fold(None, |s, (x, y)| Some(s.map_or(((x, x), (y, y)), |((x0, x1), (y0, y1)): ((usize, usize), (usize, usize))| ((x0.min(x), x1.max(x)), (y0.min(y), y1.max(y))))))
+}
+
+/// The quota panel names account 10 whole at both display scales.  On
+/// the first card's name line, "Claude 10" against "Claude 1" adds the
+/// `0`: as tall as the `1` before it ("Claude 1" against "Claude "), at
+/// least half a cell wide, and ending inside the card's own right edge.
 #[test]
 fn chrome_the_quota_panel_names_profile_ten_whole() {
+    use crate::ui::components::cc_usage_layout::{Cell, Shape, card_rows, cards_and_timeline};
     use crate::ui::components::cc_usage_modal::{self, CcUsageRender};
     let Ok(mut renderer) = crate::render_metal::MetalRenderer::new_headless() else {
         eprintln!("SKIPPED: no Metal device");
         return;
     };
     for scale in [1.0, 2.0] {
-        let (changed, span, rect, cell_w) = density_kit::at_scale(scale, || {
-            let mut rect = None;
+        let (zero, one, inside, cell_w) = density_kit::at_scale(scale, || {
+            let mut line = None;
             let mut draw = |name: &str| {
                 frame(&mut renderer, |r, shape| {
                     let (mut accounts, updated_label, clock) = super::super::panel_snapshot_tests::accounts_data();
@@ -122,19 +130,24 @@ fn chrome_the_quota_panel_names_profile_ten_whole() {
                     let (cw, ch) = r.cell_dims();
                     let l = shape.layout;
                     let at = cc_usage_modal::panel_rect(accounts.len(), 2, l.window_w, l.window_h, cw, ch, l.top_inset);
-                    rect = Some((at.x, at.x + at.w));
+                    let content = crate::ui::components::panel_chrome::PanelChrome::new(at, 0.0).content;
+                    let s = Shape::of(&accounts);
+                    let card = cards_and_timeline(content, Cell { w: cw, h: ch, ascent: 0.0 }, &s).0.next().expect("a first card");
+                    let rows = card_rows(card, ch, s.window_rows + s.reset_rows);
+                    line = Some((rows.left, card.x + card.w, rows.right, rows.name_line));
                     r.set_cc_usage(Some(CcUsageRender { rect: at, updated_label, accounts, clock, pointer: None, surface: Default::default() }));
                 })
             };
-            let ((ten, w), (nineteen, _)) = (draw("Claude 10"), draw("Claude 19"));
-            let mut cols: Vec<usize> = (0..ten.len() / 4).filter(|i| ten[i * 4..i * 4 + 3] != nineteen[i * 4..i * 4 + 3]).map(|i| i % w).collect();
-            marspot_sort::all(&mut cols);
-            cols.dedup();
-            (cols.len(), changed_columns(&ten, &nineteen, w), rect.expect("a panel"), renderer.cell_dims().0)
+            let ((ten, w), (one, _), (bare, _)) = (draw("Claude 10"), draw("Claude 1"), draw("Claude "));
+            let (left, card_right, inner_right, name) = line.expect("a card");
+            let area = (left as usize, card_right as usize, name.y_top as usize, (name.y_top + name.h).ceil() as usize);
+            (changed_in(&ten, &one, w, area), changed_in(&one, &bare, w, area), inner_right, renderer.cell_dims().0)
         });
-        let (lo, hi) = span.expect("the last digit is drawn");
-        let cells = changed as f64 / cell_w;
-        assert!((0.3..=3.0).contains(&cells), "at {scale}x the last digit takes {cells:.2} cells of columns");
-        assert!(lo as f64 >= rect.0 && (hi as f64) < rect.1, "at {scale}x the last digit at {lo}..{hi} is outside the panel {rect:?}");
+        let ((x0, x1), (y0, y1)) = zero.expect("the 0 is drawn on the name line");
+        let (_, (o0, o1)) = one.expect("the 1 is drawn on the name line");
+        let (wide, tall, one_tall) = ((x1 - x0 + 1) as f64 / cell_w, y1 - y0 + 1, o1 - o0 + 1);
+        assert!(wide >= 0.5, "at {scale}x the 0 is {wide:.2} cells wide: cut");
+        assert!(tall + 1 >= one_tall, "at {scale}x the 0 is {tall} px tall, the 1 {one_tall}: cut");
+        assert!((x1 as f64) < inside, "at {scale}x the 0 ends at {x1}, past the card's inner right edge {inside}");
     }
 }
