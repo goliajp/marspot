@@ -68,8 +68,11 @@ fn a_running_turn_holds_a_resting_move_only() {
 fn a_quota_refusal_on_a_home_without_a_login_file_moves_the_pane() {
     crate::plugins::claudecode::countdown::count_in_this_test();
     let home = crate::plugins::handoff::history::tmp("kimi-key-home");
-    std::fs::create_dir_all(home.join(".kimi-code-profile-1")).unwrap();
-    std::fs::create_dir_all(home.join(".kimi-code-profile-2")).unwrap();
+    for n in [1, 2] {
+        let dir = home.join(format!(".kimi-code-profile-{n}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.toml"), "[providers.\"own\"]\napi_key = \"k\"\n").unwrap();
+    }
     let mut env = marspot_term::test_env::EnvGuard::new();
     env.set("HOME", &home).set("MARSPOT_STATE_DIR", home.join("state"));
     let now = unix_now();

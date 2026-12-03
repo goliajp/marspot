@@ -108,7 +108,7 @@ impl Balance {
         }
         self.read_at = Some(Instant::now());
         self.usage = marspot::kimi_usage::read();
-        self.targets = handoff::profiles(handoff::Agent::Kimi);
+        self.targets = handoff::signed_in(handoff::Agent::Kimi);
         let (extras, feed_at) = if mode == AgentAllocation::Off { (Extras::default(), None) } else { extra::read_dated() };
         if let Some(feed_at) = feed_at {
             let accounts = super::account::accounts(&extras, feed_at, at);

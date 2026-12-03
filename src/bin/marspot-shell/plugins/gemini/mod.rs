@@ -46,7 +46,6 @@ use std::time::SystemTime;
 use super::{Plugin, PluginError, PluginHost, PluginMetadata, PLUGIN_API_VERSION};
 use crate::observe::Proc;
 use crate::plugins::{handoff, pidtree};
-use marspot::ui::strings::{self, Arg};
 
 use badge::{badge_text, publish_badge};
 use pane::{profile_of, ArgvFacts, PaneGemini};
@@ -55,7 +54,7 @@ use session::{Asker, SessionIndex};
 pub(in crate::plugins) use alloc_helper::helper_pick;
 pub(crate) use model::is_model;
 pub(crate) use others::look as look_at_processes;
-pub(crate) use pane::{config_dir, handoff_homes, launch, profile_dirs, profile_dirs_in};
+pub(crate) use pane::{config_dir, handoff_homes, launch, profile_dirs_in};
 pub(crate) use peer::{peers, Peer, Peers};
 pub(crate) use session::{by_id as session_by_id, head_id as session_id_of};
 #[cfg(test)]
@@ -209,16 +208,7 @@ impl Plugin for GeminiPlugin {
         let Some(pane) = self.panes.get(&shelld_session_id) else {
             return Vec::new();
         };
-        let mut rows: Vec<_> = profile_dirs()
-            .iter()
-            .map(|(n, _)| marspot::shell_proto::PaneBadgeMenuItem {
-                // the tag carries the profile number, so a profile
-                // created between the menu and the click cannot shift
-                // the rows
-                tag: handoff::profile_tag(handoff::Agent::Gemini, *n),
-                label: strings::text(Arg::ProfileRow { n: *n, current: pane.profile == Some(*n) }),
-            })
-            .collect();
+        let mut rows = handoff::own_rows(handoff::Agent::Gemini, pane.profile);
         rows.extend(handoff::menu_rows(handoff::Agent::Gemini));
         rows
     }

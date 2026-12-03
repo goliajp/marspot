@@ -1,0 +1,135 @@
+use std::path::PathBuf;
+
+use marspot_term::test_env::{EnvGuard, TempDir};
+
+use super::fixture::{log_in, log_out};
+use super::*;
+use crate::plugins::handoff::{self, Pick as Row};
+use crate::plugins::usage::for_helpers::{self, HELPER_HOURS, Limit, Pick, Want};
+
+const ALL: [Agent; 4] = [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Kimi];
+
+/// A throwaway home with profiles 9 and 10 of every agent, nobody
+/// logged in to any.
+fn home(tag: &str) -> (TempDir, EnvGuard) {
+    let dir = TempDir::new(tag);
+    let mut env = EnvGuard::new();
+    env.set("HOME", dir.path()).set("MARSPOT_STATE_DIR", dir.join("state"));
+    for a in ALL {
+        for n in [10, 9] {
+            std::fs::create_dir_all(profile(&dir, a, n)).unwrap();
+        }
+    }
+    (dir, env)
+}
+
+fn profile(dir: &TempDir, a: Agent, n: u8) -> PathBuf {
+    dir.join(format!("{}-profile-{n}", handoff::launch_flags::kind(a).home_name()))
+}
+
+fn numbers(v: Vec<(u8, PathBuf)>) -> Vec<u8> {
+    v.into_iter().map(|(n, _)| n).collect()
+}
+
+/// The numbers of `to`'s rows in the hand-off menu of a pane on `from`.
+fn offered(from: Agent, to: Agent) -> Vec<u8> {
+    let rows = handoff::menu_rows(from).into_iter().filter_map(|r| match handoff::parse_tag(from, r.tag)? {
+        Row::HandOff(t, n) if t == to => Some(n),
+        _ => None,
+    });
+    rows.collect()
+}
+
+/// The numbers of the switch rows of a pane of `a` on `current`.
+fn own(a: Agent, current: Option<u8>) -> Vec<u8> {
+    let rows = handoff::own_rows(a, current).into_iter().filter_map(|r| match handoff::parse_tag(a, r.tag)? {
+        Row::Profile(n) => Some(n),
+        Row::HandOff(..) => None,
+    });
+    rows.collect()
+}
+
+fn picked(a: Agent) -> Pick {
+    for_helpers::pick_account(a, None, Want::new(HELPER_HOURS, false))
+}
+
+fn number(p: &Pick) -> Option<u8> {
+    match p {
+        Pick::Account(acct) => Some(acct.number),
+        Pick::NoAccount(_) => None,
+    }
+}
+
+/// P10 has a directory and nobody logged in: no helper goes there, no
+/// menu offers it; once its login is written it counts at once, and
+/// nine comes before ten in every list.
+#[test]
+fn signed_in_a_profile_without_a_login_is_never_offered_or_picked_until_one_is_written() {
+    let (dir, _env) = home("signed-in-ten");
+    for a in ALL {
+        log_in(a, &profile(&dir, a, 9), "nine");
+    }
+    for a in ALL {
+        assert_eq!(numbers(handoff::profiles(a)), [9, 10], "{a:?}: both directories are there");
+        assert_eq!(numbers(handoff::signed_in(a)), [9], "{a:?}");
+        assert_eq!(own(a, Some(9)), [9], "{a:?}: P10 is not in the switch menu");
+        for from in a.others() {
+            assert_eq!(offered(from, a), [9], "{from:?} hands off to {a:?}");
+        }
+        for _ in 0..3 {
+            assert_eq!(number(&picked(a)), Some(9), "{a:?}: a helper never starts on P10");
+        }
+    }
+    // a pane already on P10 still shows where it is
+    assert_eq!(own(Agent::Codex, Some(10)), [9, 10]);
+    for a in ALL {
+        log_in(a, &profile(&dir, a, 10), "ten");
+        assert_eq!(numbers(handoff::signed_in(a)), [9, 10], "{a:?}: counted without a restart");
+        assert_eq!(own(a, None), [9, 10], "{a:?}: 9 before 10");
+        for from in a.others() {
+            assert_eq!(offered(from, a), [9, 10]);
+        }
+        log_out(a, &profile(&dir, a, 9));
+        assert_eq!(numbers(handoff::signed_in(a)), [10], "{a:?}: logged out of P9");
+        assert_eq!(number(&picked(a)), Some(10), "{a:?}");
+    }
+}
+
+/// With nobody logged in anywhere, a helper is refused and told to log
+/// in, account by account.
+#[test]
+fn signed_in_with_no_login_a_helper_is_told_to_log_in_first() {
+    let (_dir, _env) = home("signed-in-none");
+    for a in ALL {
+        let Pick::NoAccount(r) = picked(a) else { panic!("{a:?} picked an account nobody is logged in to") };
+        let got: Vec<(u8, Limit)> = r.iter().map(|x| (x.number, x.limit)).collect();
+        assert_eq!(got, [(9, Limit::Login), (10, Limit::Login)], "{a:?}");
+        let text = for_helpers::no_account_text(a.key(), None, &r);
+        assert!(text.contains("P10") && text.contains("log in first"), "{text}");
+    }
+}
+
+/// Gemini's login may be in the keychain, and kimi may run on a key in
+/// its config: the settings that chose that way count as a login; a
+/// bare directory does not.
+#[test]
+fn signed_in_a_key_or_a_keychain_login_counts() {
+    let (dir, _env) = home("signed-in-ways");
+    let gemini = profile(&dir, Agent::Gemini, 9);
+    assert_eq!(who(Agent::Gemini, &gemini), None);
+    std::fs::create_dir_all(gemini::config_dir(&gemini)).unwrap();
+    std::fs::write(gemini::config_dir(&gemini).join("settings.json"), "{}").unwrap();
+    assert_eq!(who(Agent::Gemini, &gemini), None, "settings that chose nothing");
+    std::fs::write(gemini::config_dir(&gemini).join("settings.json"), r#"{"security":{"auth":{"selectedType":"gemini-api-key"}}}"#).unwrap();
+    assert_eq!(who(Agent::Gemini, &gemini), Some(String::new()));
+    let kimi = profile(&dir, Agent::Kimi, 9);
+    assert_eq!(who(Agent::Kimi, &kimi), None);
+    std::fs::write(kimi.join("config.toml"), "[providers.\"own\"]\napi_key = \"k\"\n").unwrap();
+    assert_eq!(who(Agent::Kimi, &kimi), Some(String::new()));
+    // who is logged in is named where the login says
+    for a in ALL {
+        log_in(a, &profile(&dir, a, 10), "ten");
+    }
+    let named: Vec<Option<String>> = ALL.iter().map(|a| who(*a, &profile(&dir, *a, 10))).collect();
+    assert_eq!(named, [Some("ten".into()), Some("ten".into()), Some("ten".into()), Some("ten".into())]);
+}

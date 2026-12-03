@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1340"  # an account whose renewal the feed omits is a week from the scan again, as before 0.7.1317
+shell   = "0.7.1341"  # an account nobody is logged in to is offered in no menu and picked for no helper
 core    = "0.12.934"  # marspot-term says which directories are an account's
 session = "0.11.542"  # shell_proto: WindowKey names a window's saved record

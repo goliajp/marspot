@@ -94,7 +94,7 @@ use marspot_term::id_hash::{IdMap, IdSet};
 use transcript::{activity_of, has_conversation, parse_session_id, tail_last_message_type};
 #[cfg(test)]
 use transcript::{tail_activity, tail_window};
-pub(crate) use profiles::discover_profiles;
+pub(crate) use profiles::{discover_profiles, email_in};
 #[cfg(test)]
 pub(crate) use profiles::discover_profiles_in;
 use argv::argv_session_uuid;
