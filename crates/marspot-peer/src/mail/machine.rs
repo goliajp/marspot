@@ -82,7 +82,8 @@ impl Phase {
 pub struct Msg {
     pub id: String,
     pub kind: Kind,
-    /// The sender's pane address, `external:NAME`, or [`MARSPOT`].
+    /// The sender's pane address, `external:NAME`, [`MARSPOT`], or the
+    /// address the shell's own messages name.
     pub from: String,
     /// The recipient's pane address.
     pub to: String,
@@ -150,15 +151,15 @@ impl Msg {
 
     /// The sender is a pane that can take an answer.
     pub fn from_pane(&self) -> bool {
-        self.from != MARSPOT && !self.from.starts_with("external:")
+        self.from != MARSPOT && !self.from.starts_with("external:") && !super::letter::from_marspot(&self.from)
     }
 
     pub fn owes_reply(&self) -> bool {
         self.kind == Kind::Question && self.expect_reply && self.from_pane()
     }
 
-    fn closed(&self) -> bool {
-        matches!(self.phase, Phase::Read | Phase::Lapsed | Phase::Failed) || (!self.owes_reply() && self.phase >= Phase::Started)
+    pub(super) fn closed(&self) -> bool {
+        matches!(self.phase, Phase::Read | Phase::Lapsed | Phase::Failed) || (!self.owes_reply() && self.phase >= Phase::Started) || (self.kind == Kind::Answer && super::letter::from_marspot(&self.to))
     }
 
     /// When nothing reaching it by then means it fails.

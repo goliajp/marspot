@@ -165,6 +165,7 @@ impl Mail {
             (None, Kind::Followup, Some(q)) => Some(format!("a follow-up to {}, which already has its answer", short(q))),
             _ => None,
         };
+        let note = self.ask_for_a_message(m, note);
         cx.out.effects.push(Effect::Deliver { id: id.to_string(), pane: m.to.clone(), note });
     }
 

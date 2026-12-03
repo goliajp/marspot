@@ -29,7 +29,8 @@ fn a_message_is_over_once_handed_and_the_next_session_does_not_get_it() {
         assert!(out.events.is_empty() && out.effects.is_empty(), "{out:?}");
         let out = t.go(Input::PaneClosed { pane: R.into() });
         assert!(out.events.is_empty() && out.effects.is_empty(), "nobody hears it was not delivered: {out:?}");
-        assert!(t.mail.asked(from).to_json().contains("whether it was read is not known"));
+        // the address marspot writes from asks nothing, a pane reads what to do
+        assert_eq!(t.mail.asked(from).to_json().contains("read worker#2002's pane or ask again"), from == A);
     }
 }
 
@@ -89,4 +90,20 @@ fn one_handed_before_the_pane_was_silent_is_handed_to_the_next_session() {
     assert!(out.events.iter().any(|e| matches!(e.ev, Ev::Rehand { .. })), "{out:?}");
     t.handed("q", "claude");
     assert_eq!(t.phase("q"), None);
+}
+
+/// Nobody brings back the text such a pane's turn ends with, so the
+/// question itself says how to answer; the answer sent that way arrives.
+#[test]
+fn a_question_to_a_silent_pane_says_how_to_answer_it() {
+    let note = |out: &super::step::Out| super::machine_tests::delivers(out).pop().unwrap().2;
+    let mut t = silent();
+    let said = note(&t.send("q", A, R, None)).unwrap();
+    assert!(said.contains("SendMessage tool, to=\"asker#1001\"") && said.contains("does not reach the one who asked"), "{said}");
+    t.handed("q", "r1");
+    assert_eq!(note(&t.send("n", QUOTA, R, None)), None, "a notice asks for no answer");
+    assert!(t.send("a", R, A, Some("q")).answer.is_some_and(|a| a.is_ok()));
+    t.handed("a", "a1");
+    let mut t = T::new();
+    assert_eq!(note(&t.send("q", A, R, None)), None, "a pane that reports its turns");
 }
