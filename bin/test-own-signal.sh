@@ -46,11 +46,17 @@ start() { # want (in its command line), command...
   for (( i = 0; i < 50; i++ )); do [[ "$(ps -ww -o command= -p "$pid")" == "$want"* ]] && return 0; sleep 0.1; done
   echo "FAIL: $want did not start"; exit 1
 }
+# a child that ended and was not waited for yet is a zombie, or no longer
+# in ps at all once bash reaped it
+running() { local s; s="$(ps -o stat= -p "$1")"; [[ -n $s && $s != *Z* ]]; }
 # sig ends the last one started: signalled, then gone by that signal.  Its
-# number may be another's from then on, so the trap no longer has it.
+# number may be another's once it is waited for, so the trap no longer has
+# it then; one still running after five seconds is the trap's to end.
 ended() { # what
-  local st
+  local st i
   sig -TERM "$pid" || { echo "FAIL  $1: refused"; fails=$((fails + 1)); return; }
+  for (( i = 0; i < 50; i++ )); do running "$pid" || break; sleep 0.1; done
+  running "$pid" && { echo "FAIL  $1: still running 5 s after TERM"; fails=$((fails + 1)); return; }
   wait "$pid" 2>/dev/null; st=$?
   unset "MADE[${#MADE[@]}-1]"
   check "$1" test "$st" = 143
