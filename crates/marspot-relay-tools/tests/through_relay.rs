@@ -11,10 +11,10 @@
 mod common;
 
 use std::io;
-use std::net::{TcpListener, UdpSocket};
+use std::net::{SocketAddr, TcpListener, ToSocketAddrs, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use grpcx::{Metadata, Server};
@@ -57,17 +57,45 @@ fn start_relay(dir: &Path) -> (String, TlsConfig) {
     client.set_alpn(&[b"h3"]);
     let mut server = Server::new();
     server.register_streaming(Box::new(Relay(Arc::new(Hub::default()))));
+    for _ in 0..5 {
+        if let Some(addr) = serve_relay(&server, &tls, &ws_tls) {
+            return (addr, client);
+        }
+    }
+    panic!("no loopback port the relay could hold");
+}
+
+/// `server` on a port free for UDP on 127.0.0.1 and for TCP on every
+/// address `localhost` names, its address for devices; `None` when a
+/// listener could not bind (another process took the port).  The
+/// studio dials `localhost`, which names ::1 before 127.0.0.1 on macOS
+/// and takes the first address that accepts: listening on 127.0.0.1
+/// alone, another process listening on the IPv6 wildcard at the same
+/// port would get the studio's connection.
+fn serve_relay(server: &Server, tls: &TlsConfig, ws_tls: &TlsConfig) -> Option<String> {
     let u = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let addr = u.local_addr().unwrap().to_string();
+    let port = u.local_addr().unwrap().port();
     drop(u);
-    drop(TcpListener::bind(&addr).unwrap());
+    let names: Vec<SocketAddr> = ("localhost", port).to_socket_addrs().unwrap().collect();
+    if names.iter().any(|a| TcpListener::bind(a).is_err()) {
+        return None;
+    }
     let stop: &'static AtomicBool = Box::leak(Box::new(AtomicBool::new(false)));
-    let (s1, a1) = (server.clone(), addr.clone());
-    std::thread::spawn(move || s1.listen_ws_mux_tls_until(&a1, &ws_tls, stop));
-    let a2 = addr.clone();
-    std::thread::spawn(move || server.listen_wt_until(&a2, &tls, stop));
+    let mut listeners = Vec::new();
+    for a in names {
+        let (s, t) = (server.clone(), ws_tls.clone());
+        listeners.push(std::thread::spawn(move || s.listen_ws_mux_tls_until(&a.to_string(), &t, stop)));
+    }
+    let (s, t, addr) = (server.clone(), tls.clone(), format!("127.0.0.1:{port}"));
+    let a = addr.clone();
+    listeners.push(std::thread::spawn(move || s.listen_wt_until(&a, &t, stop)));
     std::thread::sleep(Duration::from_millis(200));
-    (addr, client)
+    // a listener ends before `stop` only when it could not bind
+    if listeners.iter().any(|l| l.is_finished()) {
+        stop.store(true, Ordering::Release);
+        return None;
+    }
+    Some(addr)
 }
 
 /// The studio side as the remote process runs it, dialling the relay
