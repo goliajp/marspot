@@ -119,9 +119,13 @@ fn typing_the_ninth_queued_is_refused() {
 fn typing_into_a_program_that_does_not_read_gives_up_after_two_seconds_without_the_return() {
     let mut sandbox = sandbox_state_dir();
     let got = sandbox.dir.join("got");
+    // the program reads once the test says so, never on a clock a busy
+    // host could run past before the input is typed
+    let go = sandbox.dir.join("go");
+    assert!(std::process::Command::new("/usr/bin/mkfifo").arg(&go).status().unwrap().success());
     let s = with_script(
         &mut sandbox,
-        &format!("stty raw -echo; printf READY; sleep 3; exec cat > {}", got.display()),
+        &format!("stty raw -echo; printf READY; read _ < {}; exec cat > {}", go.display(), got.display()),
     );
     let mut l = Link::new(&s);
     let started = Instant::now();
@@ -131,6 +135,7 @@ fn typing_into_a_program_that_does_not_read_gives_up_after_two_seconds_without_t
     assert_eq!(t.result, TypedResult::NotReading);
     assert!(took >= Duration::from_millis(1900) && took < Duration::from_millis(2900), "answered after {took:?}");
     assert!(t.written < 4096, "{} bytes reported written to a program that reads nothing", t.written);
+    std::fs::write(&go, "\n").unwrap();
     wait(10.0, "the program to read the input", || std::fs::metadata(&got).is_ok_and(|m| m.len() >= 4096));
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(std::fs::read(&got).unwrap(), vec![b'a'; 4096], "the input and no return");
