@@ -7,6 +7,10 @@
 //! away.  Until it comes the login goes on holding the pane, at most
 //! [`UNREAD_S`] past its end.
 //!
+//! A refusal for quota of the pane's model, met on the account after the
+//! login ended, ends all of this at once: the account has no room, and
+//! the pane must be free to leave it.
+//!
 //! Three readings, taken generously: the session record's `/login`
 //! (read on the scan thread from the tail it already has), a login
 //! process anywhere in the pane (`claude auth login`), and the pane's
@@ -32,10 +36,14 @@ const KIND: &str = "login_flow";
 /// not read since: two readings, five minutes apart.
 pub(super) const UNREAD_S: i64 = 600;
 
+/// Since when a pane has been in a login flow, what shows it, and when
+/// it ended, if it has.
+type Login = (i64, &'static str, Option<i64>);
+
 /// Since when pane `session`'s claude has been in a login flow at
 /// `now`, what shows it (its record's `tail`, or a login process in the
 /// pane), and when it ended, if it has.
-pub(super) fn read(tail: Option<&str>, session: Option<&crate::observe::Session>, now: i64) -> Option<(i64, &'static str, Option<i64>)> {
+pub(super) fn read(tail: Option<&str>, session: Option<&crate::observe::Session>, now: i64) -> Option<Login> {
     let procs = session.into_iter().flat_map(|s| s.descendants.iter());
     let by_proc = procs.filter(|p| p.argv.as_deref().is_some_and(|a| login::login_argv("claude", a))).map(|p| p.row.start_unix as i64).min();
     let by_records = tail.and_then(login::claude_records).and_then(|f| Some((f.since(now)?, f.over())));
@@ -76,9 +84,10 @@ impl Logins {
         (self.screen)(sid).and_then(|s| login::screen_state("claude", &s))
     }
 
-    /// The screen login of pane `sid` read again at `now`; `shows` is
-    /// false once claude is gone from the pane.
-    fn screen_again(&mut self, sid: u64, shows: bool, now: i64) -> Option<(i64, &'static str)> {
+    /// The screen login of pane `sid` read again at `now`, over only once
+    /// its screen is gone; `shows` is false once claude is gone from the
+    /// pane.
+    fn screen_again(&mut self, sid: u64, shows: bool, now: i64) -> Option<Login> {
         let &(since, by, _, done) = self.on.get(&sid)?;
         if by != "screen" {
             return None;
@@ -86,7 +95,7 @@ impl Logins {
         let shown = if shows { self.on_screen(sid) } else { None };
         let flow = login::ScreenFlow::next(Some(login::ScreenFlow { since, done }), shown, now)?;
         self.on.get_mut(&sid)?.3 = flow.done;
-        Some((flow.since, "screen"))
+        Some((flow.since, "screen", flow.done.filter(|_| shown.is_none())))
     }
 
     /// Pane `sid`'s login, which nothing shows any more at `now`: since
@@ -124,14 +133,14 @@ impl ClaudecodePlugin {
     /// is looked for again while it lasts.
     pub(super) fn login_of(&mut self, host: &dyn PluginHost, sid: u64, profile: u8, result: &ScanResult) -> Option<i64> {
         let now = rooms::unix_now();
-        let read = result.logins.get(&sid).copied();
-        let seen = match read {
-            Some((since, by, _)) => Some((since, by)),
-            None => {
-                let shown = self.rules.logins.screen_again(sid, result.new_meta.contains_key(&sid), now);
-                shown.or_else(|| self.until_read(sid, result, now))
-            }
-        };
+        let holds = |p: &Self, l: &Login| l.2.is_none_or(|ended| !p.out_since(sid, profile, result, ended));
+        // one a refusal ended may be followed by another, on the screen only
+        let read = result.logins.get(&sid).copied().filter(|l| holds(self, l));
+        let login = read.or_else(|| {
+            let shown = self.rules.logins.screen_again(sid, result.new_meta.contains_key(&sid), now);
+            shown.or_else(|| self.until_read(sid, result, now)).filter(|l| holds(self, l))
+        });
+        let seen = login.map(|(since, by, _)| (since, by));
         self.say_login(host, sid, profile, seen, now);
         if let (Some((_, _, ended)), Some(e)) = (read, self.rules.logins.on.get_mut(&sid)) {
             e.3 = ended;
@@ -139,20 +148,32 @@ impl ClaudecodePlugin {
         seen.map(|(since, _)| since)
     }
 
+    /// Whether `profile` refused the model pane `sid` runs, or the Fable
+    /// it was refused before, for quota after `ended`.
+    fn out_since(&self, sid: u64, profile: u8, result: &ScanResult, ended: i64) -> bool {
+        let model = result.new_models.get(&sid).map(|m| m.to_ascii_lowercase());
+        let fable = self.fable_need.marked(sid).then_some(fable_need::FABLE);
+        let runs = |refused: &str| refused.is_empty() || model.as_deref().into_iter().chain(fable).any(|m| quota::same_model(m, refused));
+        self.refused.out.iter().any(|((p, refused), out)| *p == profile && out.at > ended && runs(refused))
+    }
+
     /// Pane `sid`'s login past its two minutes: still on, while the pane
     /// is on the account logged in to and that one is closed for a login
-    /// from before, not read since.
-    fn until_read(&mut self, sid: u64, result: &ScanResult, now: i64) -> Option<(i64, &'static str)> {
+    /// from before, not read since.  An account the feed has no row for
+    /// was never read, and only a login that failed there closes it.
+    fn until_read(&mut self, sid: u64, result: &ScanResult, now: i64) -> Option<Login> {
         let (since, by, profile, ended) = self.rules.logins.over(sid, now)?;
         if now - ended >= UNREAD_S || result.new_meta.get(&sid)?.profile_num != profile {
             return None;
         }
-        let mail = result.profiles.iter().find(|(n, _)| *n == profile)?.1.as_ref()?;
-        let a = result.usage.as_ref()?.accounts.iter().find(|a| a.email == *mail)?;
+        let accounts = &result.usage.as_ref()?.accounts;
+        let mail = result.profiles.iter().find(|(n, _)| *n == profile).and_then(|(_, mail)| mail.as_ref());
+        let row = mail.and_then(|mail| accounts.iter().find(|a| a.email == *mail));
+        let (read, shut) = row.map_or((i64::MIN, false), |a| (a.collected_at, a.status == "auth_error"));
         // what a claude there met itself, which the feed may not know yet
         let failed = self.refused.logged_out.get(&profile).copied().unwrap_or(i64::MIN);
-        let closed = a.status == "auth_error" || failed > a.collected_at;
-        (closed && a.collected_at < ended && failed <= ended).then_some((since, by))
+        let closed = shut || failed > read;
+        (closed && read < ended && failed <= ended).then_some((since, by, Some(ended)))
     }
 
     /// Every login last said is read again on each scan, so one whose
