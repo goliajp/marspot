@@ -137,6 +137,11 @@ impl Price {
         weeks(sh, class, p.ctx)
     }
 
+    /// What was charged from week `first` on.
+    pub fn charges_from(&mut self, first: usize) -> Vec<Charge> {
+        self.charges.drain(..).filter(|c| week(c.at) >= first).collect()
+    }
+
     fn charge(&mut self, now: i64, p: &Pane, rate: [f64; 2], switch: bool, cost: f64) {
         let rewrite = self.rewrite(p, now);
         self.charges.push(Charge { at: now, sid: p.sid, switch, on: p.on, fable_main: p.fable_main, helper: p.helper, attended: p.attended, rewrite, rate: rate[0] + rate[1], cost });

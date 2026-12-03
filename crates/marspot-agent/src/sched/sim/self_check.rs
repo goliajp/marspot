@@ -23,6 +23,14 @@ pub struct Tally {
     pub same: [usize; METRICS.len()],
 }
 
+impl Tally {
+    /// Whether the two sides of every check were the same runs, which a
+    /// rule of any kind passes.
+    pub fn nothing_differed(&self) -> bool {
+        self.same == [self.checks; METRICS.len()]
+    }
+}
+
 /// `a[s]` against `b[s]`, `seeds` of them a check; a rest too short for a
 /// check is left out.
 pub fn tally(world: &str, seeds: usize, a: &[Row], b: &[Row]) -> Tally {
@@ -61,9 +69,11 @@ mod tests {
         let a: Vec<Row> = (0..40 * 20).map(|_| row()).collect();
         let same = tally("w", 20, &a, &a);
         assert_eq!((same.checks, same.failed, same.same), (40, 0, [40; 4]));
+        assert!(same.nothing_differed());
+        assert!(tally("w", 20, &a[..20], &shifted(&a[..20], 20)).nothing_differed(), "one check has no other seeds to take");
         let t = tally("w", 20, &a, &shifted(&a, 20));
         assert_eq!(t.checks, 40);
-        assert!(t.failed >= 38, "{t:?}");
+        assert!(t.failed >= 38 && !t.nothing_differed(), "{t:?}");
         // no difference: the bound is above zero nearly always, the whole interval rarely
         assert!(t.by.iter().all(|n| *n >= 33) && t.worse.iter().all(|n| *n <= 6), "{t:?}");
         // a copy better by more than chance passes

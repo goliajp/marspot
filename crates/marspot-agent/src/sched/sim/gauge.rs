@@ -32,7 +32,8 @@ pub struct Spec<'a> {
     pub worlds: Vec<&'static world::World>,
     pub seeds: Vec<u64>,
     /// Added to each seed for the streams a run draws itself (reading
-    /// errors, feed outages), not for its demand: 0 but for `self_check`.
+    /// errors, feed outages, which accounts are lost, the five-hour
+    /// windows), not for its demand: 0 but for `self_check`.
     pub noise: u64,
     pub weeks: u32,
     /// Weeks run and not counted.

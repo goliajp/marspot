@@ -64,6 +64,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     if a.seeds < verdict::MIN_SEEDS as u64 {
         return Err(format!("--seeds {}: an interval needs {}", a.seeds, verdict::MIN_SEEDS));
     }
+    if a.self_check == 1 {
+        return Err("--self-check 1: a check is set beside the next one's demand, so it takes two".into());
+    }
     if a.self_check > 0 {
         a.policies = vec![Kind::Today];
         return Ok(a);
@@ -91,6 +94,9 @@ fn against_itself(a: &Args, spec: &Spec) -> Result<String, String> {
         let (o, c) = (rows(&own), rows(&copied));
         for (how, b) in [("other_errors", c), ("other_demand", self_check::shifted(&o, n))] {
             let t = self_check::tally(w.name, n, &o, &b);
+            if t.checks != a.self_check as usize || t.nothing_differed() {
+                return Err(format!("{} {how}: nothing was measured: {t:?}", w.name));
+            }
             let each = |v: [usize; METRICS.len()]| METRICS.iter().zip(v).map(|(m, k)| format!("{m}={k}")).collect::<Vec<_>>().join(" ");
             s.push_str(&format!("self\t{}\t{how}\tfailed={}/{}\thi>0: {}\tlo>0: {}\tall zero: {}\n", w.name, t.failed, t.checks, each(t.by), each(t.worse), each(t.same)));
         }
@@ -150,7 +156,7 @@ mod tests {
     #[test]
     fn worlds_refuses_a_check_that_would_measure_nothing() {
         let with = |v: &[&str]| parse(&["--fit", "x"].iter().chain(v).map(|s| s.to_string()).collect::<Vec<_>>());
-        for bad in [&["--weeks", "4", "--warmup", "4"][..], &["--weeks", "0"], &["--seeds", "5"], &["--seeds", "0"], &["--policies", "today"], &["--policies", "today,today"]] {
+        for bad in [&["--weeks", "4", "--warmup", "4"][..], &["--weeks", "0"], &["--seeds", "5"], &["--seeds", "0"], &["--policies", "today"], &["--policies", "today,today"], &["--self-check", "1"]] {
             assert!(with(bad).is_err(), "{bad:?}");
         }
         let a = with(&["--policies", "v5", "--seeds", "6"]).unwrap();

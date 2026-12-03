@@ -154,8 +154,8 @@ pub struct Outcome {
     /// The demand short in each five minutes, `[Fable, other]` weeks (not
     /// part of the digest).
     pub short: Vec<[f64; 2]>,
-    /// Every refusal and switch with its price, warmup included (not part
-    /// of the digest).
+    /// Every refusal and switch of the counted weeks with its price (not
+    /// part of the digest).
     pub charges: Vec<price::Charge>,
 }
 

@@ -121,8 +121,9 @@ pub fn run(a: &Args) -> Result<String, String> {
     };
     cfg.params = if a.measured { Params::MEASURED } else { Params::of(a.profile) };
     cfg.limits = Limits { past_day: a.past_day / 100.0, ..Limits::of(a.profile) };
-    if warmup as i64 * sim::script::WEEK_S >= script.end {
-        return Err(format!("--warmup {warmup}: no week of the run is counted"));
+    // a run may go on for minutes past its last whole week
+    if warmup > 0 && warmup as i64 * sim::script::WEEK_S + 86_400 > script.end {
+        return Err(format!("--warmup {warmup}: less than a day of the run is counted"));
     }
     cfg.warmup = warmup;
     cfg.dense = a.dense;

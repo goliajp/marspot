@@ -78,11 +78,17 @@ fn sched_sim_charges_add_up_to_the_refusals_and_switches_of_a_run() {
     let base = world::world("base").unwrap();
     let script = super::script(base, Some(&fit), 1, 2).unwrap();
     let mut c = super::Config::of_world(&script, Kind::Today, base, 1);
-    (c.warmup, c.params) = (0, Params::of(Profile::Balanced));
-    let o = super::run(&c);
-    let of = |switch: bool| o.charges.iter().filter(move |c| c.switch == switch);
-    assert_eq!((of(false).count(), of(true).count()), (o.sum.refusals as usize, o.sum.switches as usize));
-    assert!(o.sum.refusals > 0 && o.sum.switches > 0, "{:?}", o.sum);
-    assert!((of(false).map(|c| c.cost).sum::<f64>() - o.sum.refusal_cost).abs() < 1e-9);
-    assert!((of(true).map(|c| c.cost).sum::<f64>() - o.sum.switch_cost).abs() < 1e-9);
+    c.params = Params::of(Profile::Balanced);
+    let mut listed = Vec::new();
+    for warmup in [0, 1] {
+        c.warmup = warmup;
+        let o = super::run(&c);
+        let of = |switch: bool| o.charges.iter().filter(move |c| c.switch == switch);
+        assert_eq!((of(false).count(), of(true).count()), (o.sum.refusals as usize, o.sum.switches as usize), "warmup {warmup}");
+        assert!(o.sum.refusals > 0, "{:?}", o.sum);
+        assert!((of(false).map(|c| c.cost).sum::<f64>() - o.sum.refusal_cost).abs() < 1e-9);
+        assert!((of(true).map(|c| c.cost).sum::<f64>() - o.sum.switch_cost).abs() < 1e-9);
+        listed.push((of(false).count(), of(true).count()));
+    }
+    assert!(listed[0].1 > 0 && listed[1].0 < listed[0].0 && listed[1].1 < listed[0].1, "the week left out had some of each: {listed:?}");
 }
