@@ -9,7 +9,7 @@ use crate::ui::components::cc_usage_paint::{self as paint, Part};
 use crate::ui::components::cc_usage_scroll::ContentScroll;
 use crate::ui::components::cc_usage_view::{describe, SCROLL, TIMELINE_AXIS, TIMELINE_NOW, TIMELINE_ROW};
 use crate::ui::components::panel_chrome::PanelChrome;
-use crate::ui::components::controls;
+use crate::ui::components::scroll_thumb;
 use crate::ui::core::ViewPainter;
 use crate::ui::tree::kept::Place;
 use crate::ui::tree::KeptSurface;
@@ -122,6 +122,6 @@ impl CcUsageSurface {
         self.scroll.settle(now);
         let alpha = self.scroll.bar_alpha(now);
         let Some(thumb) = self.scroll.thumb(view, frame.x + frame.w).filter(|_| alpha > 0.0) else { return };
-        controls::paint_scroll_thumb(p, thumb, alpha);
+        scroll_thumb::paint(p, thumb, alpha);
     }
 }

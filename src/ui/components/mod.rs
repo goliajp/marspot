@@ -27,6 +27,7 @@ pub mod helpers_view;
 pub mod title_helpers;
 pub mod shortcuts_panel;
 pub mod shortcuts_view;
+pub mod scroll_thumb;
 pub mod scroll_view;
 pub mod scrollbar;
 pub mod process_panel;

@@ -384,14 +384,6 @@ pub fn paint_keycap_ending_at(p: &mut ViewPainter, right: f64, top: f64, h: f64,
     rect.x
 }
 
-/// A scrolling panel's thumb at `thumb`, a pill, at `alpha` of its
-/// colour: a bar that is fading out passes less than 1.
-pub fn paint_scroll_thumb(p: &mut ViewPainter, thumb: Rect, alpha: f32) {
-    let mut ink = palette::scroll_thumb();
-    ink[3] *= alpha;
-    p.fill_rounded_rect(thumb, ink, (thumb.w * 0.5) as f32, (palette::none(), 0.0));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
