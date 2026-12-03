@@ -16,26 +16,27 @@ impl KimiPlugin {
     /// box with nothing typed in it, which rules out a dialog and the
     /// person's own half-written line.  Once per inbox: a pane stays
     /// marked until its mail has been taken, so a hook that does not
-    /// run is not typed at again.
+    /// run is not typed at again; mail that came between that and the
+    /// next look is other mail.
     pub(super) fn wake(&mut self, host: &dyn PluginHost) {
         for (sid, pane) in &self.panes {
             let idle = pane.facts.as_ref().is_some_and(|f| f.status == Status::Idle);
-            if !idle || !crate::plugins::peerbus::kimi_mail_waiting(*sid) {
+            let Some(mail) = crate::plugins::peerbus::kimi_mail_waiting(*sid).filter(|_| idle) else {
                 self.woken.remove(sid);
                 continue;
-            }
-            if self.woken.contains(sid) || !matches!(marspot::pane_read::composer_box_now(*sid), Ok(Some(typed)) if typed.is_empty()) {
+            };
+            if self.woken.get(sid) == Some(&mail) || !matches!(marspot::pane_read::composer_box_now(*sid), Ok(Some(typed)) if typed.is_empty()) {
                 continue;
             }
             match host.submit_pty_op(*sid, wake_op()) {
                 Ok(()) => {
-                    self.woken.insert(*sid);
+                    self.woken.insert(*sid, mail);
                     host.log(LogLevel::Info, "wake", &format!("sid={sid}: mail is waiting for an idle session"));
                 }
                 Err(e) => host.log(LogLevel::Warn, "wake.submit_failed", &format!("sid={sid}: {e}")),
             }
         }
-        self.woken.retain(|sid| self.panes.contains_key(sid));
+        self.woken.retain(|sid, _| self.panes.contains_key(sid));
     }
 }
 
