@@ -59,6 +59,13 @@ fn a_program_that_was_missing_is_started_once_it_is_there() {
     let mut sup = Supervisor { run: None, previous_looked: false };
     sup.apply(cfg());
     sup.apply(cfg());
+    // its thread looks for the program when it gets to run: had it not yet,
+    // it would start what is put there below, to be ended for the next pass
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while !sup.run.as_ref().unwrap().thread.is_finished() {
+        assert!(std::time::Instant::now() < until, "never gave up on the missing program");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     assert_eq!(started(), 0);
     let part = d.join("part");
     std::fs::write(&part, format!("#!/bin/sh\necho up >> '{}'\nexec sleep 60\n", d.join("started").display())).unwrap();
