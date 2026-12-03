@@ -6,9 +6,10 @@
 //! A pane whose main model is Fable is refused where the Fable window
 //! is spent; any other pane's Fable share falls to other models there
 //! and it is refused only where the week is spent.  Once refused a pane
-//! stays so until its account has room for its main model again or it is
-//! moved: between its turns it asks for nothing, and no turn starts
-//! again before then.  An account with a
+//! stays so until the account it is on has room for its main model: its
+//! own again, or the one it is moved to.  Moved to one with no such room
+//! it stays refused and is not refused anew.  Until then it is served
+//! nothing.  An account with a
 //! five-hour window (`five`) gives nothing while it is spent, and a
 //! renewal of one is a moment the fleet is run up to.
 

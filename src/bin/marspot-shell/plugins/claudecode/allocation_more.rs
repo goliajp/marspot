@@ -195,8 +195,7 @@ fn boundary_detail(turns: &Turns, transcript: &Path, h: Hold, tokens: Option<u64
 /// The reading as the feed gives it, and when it was taken.
 fn reading_detail(a: &AccountIn) -> String {
     let fable = a.fable_used.map_or_else(|| "-".to_string(), |f| format!("{f}"));
-    let when = |t: Option<i64>| t.map_or_else(|| "-".to_string(), |t| t.to_string());
-    format!("week={} fable={fable} week_renews={} fable_renews={} open={} measured_at={}", a.week_used, when(a.week_renews), when(a.fable_renews), u8::from(a.open), a.measured_at)
+    format!("week={} fable={fable} week_renews={} fable_renews={} open={} measured_at={}", a.week_used, a.week_renews, a.fable_renews, u8::from(a.open), a.measured_at)
 }
 
 /// A reading without the time it was taken: a poll that reads the same

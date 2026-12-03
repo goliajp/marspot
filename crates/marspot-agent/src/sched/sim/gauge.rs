@@ -71,13 +71,16 @@ fn one(spec: &Spec, w: &'static world::World, seed: u64) -> Result<Vec<Cell>, St
             c.shares = sh;
             c.warmup = spec.warmup;
             let o = super::run(&c);
-            Cell { world: w.name, seed, policy, sum: o.sum, days: o.weeks.len().max(1) as f64 * 7.0, digest: o.digest }
+            Cell { world: w.name, seed, policy, sum: o.sum, days: o.days, digest: o.digest }
         })
         .collect())
 }
 
 /// Every cell, ordered by world, seed and policy whatever the threads.
 pub fn run(spec: &Spec) -> Result<Vec<Cell>, String> {
+    if spec.warmup >= spec.weeks as usize {
+        return Err(format!("{} weeks with {} of them warmup: none is counted", spec.weeks, spec.warmup));
+    }
     let jobs: Vec<(&'static world::World, u64)> = spec.worlds.iter().flat_map(|w| spec.seeds.iter().map(move |s| (*w, *s))).collect();
     let next = AtomicUsize::new(0);
     let out: Mutex<Vec<(usize, Result<Vec<Cell>, String>)>> = Mutex::new(Vec::with_capacity(jobs.len()));

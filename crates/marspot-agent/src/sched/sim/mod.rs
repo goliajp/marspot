@@ -133,6 +133,9 @@ pub fn script(w: &world::World, fit: Option<&r#gen::Fit>, seed: u64, weeks: u32)
 #[derive(Clone, Debug)]
 pub struct Outcome {
     pub weeks: Vec<Terms>,
+    /// The days `weeks` cover: the run's end is rarely a week's end, so
+    /// the last of them is mostly a part.
+    pub days: f64,
     pub sum: Terms,
     pub digest: u64,
     /// What the policy logged and the moves made, with when.
@@ -206,7 +209,8 @@ fn outcome(cfg: &Config, weeks: Vec<Terms>, drv: &policy::Driver, events: u64) -
         h.eat(tag.as_bytes());
         h.eat(line.as_bytes());
     }
-    Outcome { weeks, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent, split: drv.split, record: engine::Record::default(), short: Vec::new() }
+    let days = (cfg.script.end - cfg.warmup as i64 * script::WEEK_S).max(0) as f64 / 86_400.0;
+    Outcome { weeks, days, sum, digest: h.0, log: drv.log.clone(), passes: drv.passes, searches: drv.searches, events, policy_s: drv.spent, split: drv.split, record: engine::Record::default(), short: Vec::new() }
 }
 
 /// One run of `cfg`.

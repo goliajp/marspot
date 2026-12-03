@@ -227,7 +227,7 @@ mod tests {
     #[test]
     fn allocation_v5_a_window_renews_within_five_hours_and_an_unread_end_is_counted() {
         let now = 1_796_000_000;
-        let five = |profile, five| AccountIn { profile, week_used: 0.5, fable_used: Some(0.0), fable_known: true, week_renews: Some(now + 100 * 3600), fable_renews: Some(now + 100 * 3600), open: true, measured_at: now, supply: Vec::new(), five: Some(five) };
+        let five = |profile, five| AccountIn { profile, week_used: 0.5, fable_used: Some(0.0), fable_known: true, week_renews: now + 100 * 3600, fable_renews: now + 100 * 3600, open: true, measured_at: now, supply: Vec::new(), five: Some(five) };
         // an end read further out than a window runs is read as a window
         let far = fives(&[five(1, (0.5, Some(now + 9 * 3600)))], now);
         assert_eq!(far.fives.get(1).map(|f| f.renews_h), Some(v5::FIVE_H));

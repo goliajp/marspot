@@ -10,8 +10,8 @@ fn account(profile: u8, week_used: f64, supply: Vec<Supply>) -> AccountIn {
         week_used,
         fable_used: Some(0.9),
         fable_known: true,
-        week_renews: Some(NOW + 58 * 3600),
-        fable_renews: Some(NOW + 58 * 3600),
+        week_renews: NOW + 58 * 3600,
+        fable_renews: NOW + 58 * 3600,
         open: true,
         measured_at: NOW - 60,
         supply,
@@ -128,4 +128,24 @@ fn allocation_level1_every_line_for_16_accounts_fits_under_the_loggers_cap() {
         fits(tag, line);
         assert!(!line.contains("…"), "{line}");
     }
+}
+
+/// An account whose renewal the feed omits is read as renewing a week
+/// from each scan, so the plan's key moves with the scan.
+#[test]
+fn allocation_level1_key_of_an_account_without_a_renewal_moves_with_the_scan() {
+    use marspot_agent::types::account::{Account, Scope, Span, Window};
+    let read = |at| {
+        let week = Window { span: Span::Week, scope: Scope::All, used: Some(0.5), renews_at: None, observed_at: NOW - 60, inside: None };
+        let a = Account { agent: "claude", profile: 3, billing_group: None, windows: vec![week], grants: None, wallet: None, refusing: Some(false) };
+        super::super::allocation_inputs::account_in(&a, at).unwrap()
+    };
+    let named = |at| AccountIn { fable_used: None, week_renews: at + 604_800, fable_renews: at + 604_800, ..account(3, 0.5, Vec::new()) };
+    let of = |a: AccountIn| {
+        let a = [a];
+        key(&a, None, &inputs(&a, &view(&a, 0.012, 0.03), None, 0.0, NOW))
+    };
+    assert_eq!(of(read(NOW)), of(named(NOW)));
+    assert_eq!(of(read(NOW + 2)), of(named(NOW + 2)));
+    assert_ne!(of(read(NOW)), of(read(NOW + 2)));
 }

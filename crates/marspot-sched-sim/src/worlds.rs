@@ -39,7 +39,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
         match flag.as_str() {
             "--fit" => a.fit = PathBuf::from(v),
             "--worlds" => a.worlds = names(v)?,
-            "--seeds" => a.seeds = n()?.max(1),
+            "--seeds" => a.seeds = n()?,
             "--weeks" => a.weeks = n()? as u32,
             "--warmup" => a.warmup = n()? as usize,
             "--threads" => a.threads = n()?.max(1) as usize,
@@ -50,6 +50,15 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
     }
     if a.fit.as_os_str().is_empty() {
         return Err("--fit is needed: the worlds are generated from it".into());
+    }
+    if a.warmup >= a.weeks as usize {
+        return Err(format!("--warmup {} of --weeks {}: no week is counted", a.warmup, a.weeks));
+    }
+    if a.seeds < verdict::MIN_SEEDS as u64 {
+        return Err(format!("--seeds {}: an interval needs {}", a.seeds, verdict::MIN_SEEDS));
+    }
+    if a.policies.iter().all(|p| *p == Kind::Today) {
+        return Err("--policies: nothing to judge against today's rule".into());
     }
     if !a.policies.contains(&Kind::Today) {
         a.policies.insert(0, Kind::Today);
@@ -97,4 +106,19 @@ pub fn run(a: &Args) -> Result<(bool, String), String> {
         s.push_str(&format!("verdict {}: {passed}/{} worlds pass\n", p.name(), vs.len()));
     }
     Ok((all, s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worlds_refuses_a_check_that_would_measure_nothing() {
+        let with = |v: &[&str]| parse(&["--fit", "x"].iter().chain(v).map(|s| s.to_string()).collect::<Vec<_>>());
+        for bad in [&["--weeks", "4", "--warmup", "4"][..], &["--weeks", "0"], &["--seeds", "5"], &["--seeds", "0"], &["--policies", "today"], &["--policies", "today,today"]] {
+            assert!(with(bad).is_err(), "{bad:?}");
+        }
+        let a = with(&["--policies", "v5", "--seeds", "6"]).unwrap();
+        assert_eq!(a.policies, vec![Kind::Today, Kind::V5]);
+    }
 }

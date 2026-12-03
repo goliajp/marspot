@@ -20,7 +20,7 @@ fn root(name: &str) -> PathBuf {
 }
 
 fn account(profile: u8, week: f64, measured_at: i64) -> AccountIn {
-    AccountIn { profile, week_used: week, fable_used: None, fable_known: true, week_renews: Some(NOW + 3600), fable_renews: Some(NOW + 3600), open: true, measured_at, supply: Vec::new(), five: None }
+    AccountIn { profile, week_used: week, fable_used: None, fable_known: true, week_renews: NOW + 3600, fable_renews: NOW + 3600, open: true, measured_at, supply: Vec::new(), five: None }
 }
 
 fn pane(sid: u64, resting: bool, transcript: &Path) -> PaneIn {
@@ -179,4 +179,21 @@ fn allocation_attended_is_focus_or_a_prompt_within_the_hour() {
     assert!(attended(false, Some(NOW - ATTENDED_S + 1), NOW));
     assert!(!attended(false, Some(NOW - ATTENDED_S), NOW));
     assert!(!attended(false, None, NOW));
+}
+
+/// A renewal the feed omits is read as a week from each scan: a reading
+/// row at each, and no renewal of the cycle.
+#[test]
+fn allocation_a_renewal_a_week_from_each_scan_is_a_reading_a_scan() {
+    let d = root("unnamed");
+    let mut a = Allocation::new(d.join("alloc_events"));
+    let none = IdMap::default();
+    for at in [NOW, NOW + 2] {
+        let x = AccountIn { week_renews: at + 604_800, fable_renews: at + 604_800, ..account(3, 0.5, NOW) };
+        a.record_more(&snap(at, Vec::new(), vec![x]), &none);
+    }
+    let want = |at: i64| (at, format!("week=0.5 fable=- week_renews={0} fable_renews={0} open=1 measured_at={NOW}", at + 604_800));
+    assert_eq!(rows(&a, "reading"), vec![want(NOW), want(NOW + 2)]);
+    assert!(rows(&a, "expiry").is_empty());
+    fs::remove_dir_all(&d).unwrap();
 }

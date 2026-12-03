@@ -120,6 +120,9 @@ pub fn run(a: &Args) -> Result<String, String> {
     };
     cfg.params = if a.measured { Params::MEASURED } else { Params::of(a.profile) };
     cfg.limits = Limits { past_day: a.past_day / 100.0, ..Limits::of(a.profile) };
+    if warmup as i64 * sim::script::WEEK_S >= script.end {
+        return Err(format!("--warmup {warmup}: no week of the run is counted"));
+    }
     cfg.warmup = warmup;
     cfg.dense = a.dense;
     cfg.probe = a.calib;
@@ -129,13 +132,13 @@ pub fn run(a: &Args) -> Result<String, String> {
     let t0 = Instant::now();
     let o = sim::run(&cfg);
     let secs = t0.elapsed().as_secs_f64();
-    let mut s = format!("policy={} world={name} seed={} weeks={} counted={} profile={} past_day={} measured={}\n", a.policy.name(), a.seed, script.end as f64 / 604_800.0, o.weeks.len(), a.profile.word(), a.past_day, a.measured);
+    let mut s = format!("policy={} world={name} seed={} weeks={} counted_days={:.2} profile={} past_day={} measured={}\n", a.policy.name(), a.seed, script.end as f64 / 604_800.0, o.days, a.profile.word(), a.past_day, a.measured);
     s.push_str("week\tlapse_w\tlapse_f\tlapse_w_chg\tlapse_f_chg\tunmet\tunmet_att\trefusals\trefusal_pts\tswitches\tswitch_pts\tcredits_pts\ttotal_pts\tused_pts\tpanes\n");
     for (k, w) in o.weeks.iter().enumerate() {
         s.push_str(&row(&(k + warmup).to_string(), w));
     }
     s.push_str(&row("sum", &o.sum));
-    let days = o.weeks.len().max(1) as f64 * 7.0;
+    let days = o.days;
     s.push_str(&format!("switches_per_day={:.2} refusals_per_week={:.2} stranded_fable_pts_per_day={:.2}\n", f64::from(o.sum.switches) / days, f64::from(o.sum.refusals) * 7.0 / days, 100.0 * o.sum.stranded / days));
     s.push_str(&format!("digest={:016x} lines={} passes={} searches={} events={} wall_s={secs:.3} policy_s={:.3}\n", o.digest, o.log.iter().filter(|l| l.1 != "sim.renew").count(), o.passes, o.searches, o.events, o.policy_s));
     let weeks = script.end as f64 / 604_800.0;

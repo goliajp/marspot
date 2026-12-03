@@ -1,11 +1,11 @@
 //! Resets in a generated world.  A reset is a grant the fleet claims
 //! where it binds: the trace's readings show each (a week or a Fable
-//! window given back between two readings that no renewal explains), on
-//! an account spent or nearly.  The generator draws the grants as a
-//! Poisson process at the trace's rate per kind and fleet day; the run
-//! applies each where what it gives back has the longest to be used at
-//! that moment (`Reset::acct` 0): every recorded one came two to five days
-//! before its account's renewal, none on the eve of it.
+//! window given back between two readings that no renewal explains).
+//! The generator draws the grants as a Poisson process at the trace's
+//! rate per kind and fleet day.  The run claims each on the account where
+//! the room given back, times the time left to its renewal, is most
+//! (`Reset::acct` 0), spent or not; the recorded ones were on accounts
+//! whose week or Fable window was spent, days before their renewals.
 
 use super::super::calibrate::readings::{Break, readings, segments};
 use super::super::script::{Reset, ResetKind};

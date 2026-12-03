@@ -11,7 +11,7 @@ use std::fs;
 const NOW: i64 = 1_795_716_000;
 
 fn account(profile: u8, week_used: f64) -> AccountIn {
-    AccountIn { profile, week_used, fable_used: Some(0.9), fable_known: true, week_renews: Some(NOW + 60 * 3600), fable_renews: Some(NOW + 60 * 3600), open: true, measured_at: NOW - 60, supply: Vec::new(), five: None }
+    AccountIn { profile, week_used, fable_used: Some(0.9), fable_known: true, week_renews: NOW + 60 * 3600, fable_renews: NOW + 60 * 3600, open: true, measured_at: NOW - 60, supply: Vec::new(), five: None }
 }
 
 fn pane(sid: u64, profile: u8) -> PaneIn {

@@ -22,7 +22,7 @@ const SAME_RENEWAL_S: i64 = 3600;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Cycle {
-    renews: Option<i64>,
+    renews: i64,
     spent_said: bool,
     week: f64,
     fable: Option<f64>,
@@ -51,13 +51,7 @@ impl Expiry {
             self.cycles.insert(a.profile, Cycle { spent_said: a.week_used >= SPENT, ..now });
             return None;
         };
-        let renewed = match (c.renews, a.week_renews) {
-            (Some(was), Some(now)) => now - was >= SAME_RENEWAL_S,
-            // the next renewal may not be known until the week is used
-            (Some(was), None) => was <= a.measured_at,
-            (None, _) => false,
-        };
-        if renewed {
+        if a.week_renews - c.renews >= SAME_RENEWAL_S {
             let row = detail("renewed", c.week, c.fable);
             *c = now;
             return Some(row);
@@ -81,7 +75,7 @@ mod tests {
     use super::*;
 
     fn acc(week: f64, fable: Option<f64>, renews: i64) -> AccountIn {
-        AccountIn { profile: 3, week_used: week, fable_used: fable, fable_known: true, week_renews: Some(renews), fable_renews: Some(renews), open: true, measured_at: 0, supply: Vec::new(), five: None }
+        AccountIn { profile: 3, week_used: week, fable_used: fable, fable_known: true, week_renews: renews, fable_renews: renews, open: true, measured_at: 0, supply: Vec::new(), five: None }
     }
 
     #[test]
@@ -99,10 +93,5 @@ mod tests {
         assert_eq!(e.note(&acc(0.6, Some(0.95), 1_604_800)), None);
         let left = e.note(&acc(0.0, Some(0.0), 2_209_600)).unwrap();
         assert!(left.starts_with("why=renewed week_left=40.0 fable_lapsed=2.5 plain_in_phi=0.0 "), "{left}");
-        // a renewal the feed stops naming is no renewal until its moment
-        let unknown = |measured_at| AccountIn { week_renews: None, fable_renews: None, measured_at, ..acc(0.2, Some(0.1), 0) };
-        assert_eq!(e.note(&unknown(2_209_000)), None);
-        assert!(e.note(&unknown(2_209_700)).unwrap().starts_with("why=renewed week_left=80.0 "));
-        assert_eq!(e.note(&unknown(2_210_000)), None);
     }
 }

@@ -15,6 +15,9 @@
 use super::r#gen::rng::Stream;
 
 pub const RESAMPLES: usize = 10_000;
+/// Fewer seeds than this bound nothing at 2.5% a side: a policy no
+/// different from today's rule is below it on all of `n` with chance 2⁻ⁿ.
+pub const MIN_SEEDS: usize = 6;
 
 /// What the check compares, per run: `J` at the profile's charges and
 /// with refusals and switches at their measured costs alone, the Fable
@@ -50,6 +53,7 @@ pub fn paired(d: &[f64], key: &str) -> Diff {
 /// today's rule, in `METRICS` order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Verdict {
+    pub seeds: usize,
     pub diffs: [Diff; METRICS.len()],
 }
 
@@ -60,12 +64,14 @@ impl Verdict {
             let d: Vec<f64> = rows.iter().map(|(p, t)| p[m] - t[m]).collect();
             paired(&d, &format!("{world}/{policy}/{}", METRICS[m]))
         });
-        Verdict { diffs }
+        Verdict { seeds: rows.len(), diffs }
     }
 
-    /// The metrics whose interval reaches above zero.
+    /// The metrics whose interval reaches above zero, and `seeds` where
+    /// there are too few for an interval.
     pub fn fails(&self) -> Vec<&'static str> {
-        METRICS.iter().zip(&self.diffs).filter(|(_, d)| d.hi > 0.0).map(|(m, _)| *m).collect()
+        let few = (self.seeds < MIN_SEEDS).then_some("seeds");
+        METRICS.iter().zip(&self.diffs).filter(|(_, d)| d.hi > 0.0).map(|(m, _)| *m).chain(few).collect()
     }
 
     pub fn passes(&self) -> bool {
