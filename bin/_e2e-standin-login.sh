@@ -27,7 +27,7 @@ standin_login() { # agent, account dir
         > "$dir/.claude.json" ;;
     codex)
       mkdir -p "$dir"
-      printf '{"tokens":{"refresh_token":"%s","account_id":"standin-p%s"}}\n' "$STANDIN_TOKEN" "$n" > "$dir/auth.json" ;;
+      printf '{"tokens":{"refresh_token":"%s"}}\n' "$STANDIN_TOKEN" > "$dir/auth.json" ;;
     gemini)
       mkdir -p "$dir/.gemini"
       printf '{"refresh_token":"%s"}\n' "$STANDIN_TOKEN" > "$dir/.gemini/oauth_creds.json" ;;
@@ -51,8 +51,9 @@ import json, os, re, sys
 agent, home = sys.argv[1:]
 
 def load(path):
+    # codex's, gemini's and kimi's readers open with O_NOFOLLOW: a link is no login
     try:
-        with open(path) as f:
+        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW)) as f:
             return json.load(f)
     except (OSError, ValueError):
         return None
@@ -61,10 +62,12 @@ def filled(v, key):
     return isinstance(v, dict) and isinstance(v.get(key), str) and v[key] != ""
 
 def claude():
-    # email_in_text: the first quoted value after "emailAddress" past "oauthAccount"
+    # email_in_text: the first quoted value after "emailAddress" past
+    # "oauthAccount"; email_in reads through a link
     try:
-        body = open(os.path.join(home, ".claude.json")).read()
-    except OSError:
+        with open(os.path.join(home, ".claude.json")) as f:
+            body = f.read()
+    except (OSError, ValueError):
         return False
     at = body.find('"oauthAccount"')
     return at >= 0 and re.search(r'"emailAddress"[^"]*"[^"]*"', body[at:]) is not None
@@ -72,7 +75,9 @@ def claude():
 def codex():
     # login_read::codex: tokens.refresh_token or OPENAI_API_KEY, not empty
     v = load(os.path.join(home, "auth.json"))
-    return filled(v and v.get("tokens"), "refresh_token") or filled(v, "OPENAI_API_KEY")
+    if not isinstance(v, dict):
+        return False
+    return filled(v.get("tokens"), "refresh_token") or filled(v, "OPENAI_API_KEY")
 
 def gemini():
     # login_read::gemini: .gemini/oauth_creds.json with a refresh_token
