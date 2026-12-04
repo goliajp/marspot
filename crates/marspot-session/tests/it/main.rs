@@ -9,6 +9,7 @@ mod close_dir;
 mod embed_owner;
 mod control_fd_across_update;
 mod exec_contract_across_update;
+mod fd_table;
 mod flood_frames;
 mod flood_interrupt;
 mod focus_reporting;
