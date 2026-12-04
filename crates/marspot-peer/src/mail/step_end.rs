@@ -1,6 +1,7 @@
 //! How messages end without an answer: a pane closes, a limit passes.
-//! Who should hear of it hears through a notice; the recipient of an
-//! answer that could not be handed back also sees it on its pane.
+//! Who should hear of it hears through a notice: the sender, and the
+//! pane the message was for; the recipient of an answer that could not
+//! be handed back also sees it on its pane.
 
 use super::event::{Ev, Kind, short};
 use super::machine::{MARSPOT, Mail, Msg, Phase, label};
@@ -34,7 +35,6 @@ impl Mail {
                     Phase::Started => {
                         let reason = format!("{to_name} did not finish the turn that took it up in 24 hours");
                         let (to, from, from_pane) = (m.to.clone(), m.from.clone(), m.from_pane());
-                        cx.out.effects.push(Effect::Show { pane: to.clone(), text: format!("message {} from {from} failed: {reason}", short(&id)) });
                         if from_pane {
                             cx.out.effects.push(Effect::Show { pane: from, text: format!("your message {} to {to} failed: {reason}", short(&id)) });
                         }
@@ -100,8 +100,18 @@ impl Mail {
             }
             return;
         }
-        if m.kind != Kind::Notice && m.from_pane() && closed != Some(m.from.as_str()) {
+        if m.kind == Kind::Notice {
+            // a notice that failed is told to nobody: telling would be
+            // another notice
+            return;
+        }
+        if m.from_pane() && closed != Some(m.from.as_str()) {
             self.notice(cx, &m.from, format!("marspot: your message {} to {} failed: {reason}. It was not delivered; send it again if it is still needed", short(id), label(&self.names, &m.to)));
+        }
+        if closed != Some(m.to.as_str()) && !m.to.starts_with("external:") {
+            let text = format!("marspot: a message {} from {} could not be delivered to this pane: {reason}", short(id), label(&self.names, &m.from));
+            cx.out.effects.push(Effect::Show { pane: m.to.clone(), text: text.clone() });
+            self.notice(cx, &m.to, text);
         }
     }
 

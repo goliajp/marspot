@@ -383,8 +383,9 @@ fn a_turn_whose_end_is_never_seen_fails_its_question_after_24_hours() {
             _ => None,
         })
         .collect();
-    assert_eq!(shown, [R, A], "a failure line on both panes");
+    assert_eq!(shown, [A, R], "a failure line on both panes, once each");
     assert!(delivers(&out).iter().any(|(_, p, _)| p == A), "the asker's session hears");
+    assert!(delivers(&out).iter().any(|(_, p, _)| p == R), "the recipient's session hears");
 }
 
 /// The shell asks to be told when its turn's relayed answer arrived; a
@@ -445,4 +446,20 @@ fn an_attempt_nobody_finishes_fails_in_time_and_tells_the_asker() {
     let out = t.at(super::machine::HAND_LIMIT).go(Input::Tick);
     assert_eq!(t.phase("q"), None, "failed");
     assert!(delivers(&out).iter().any(|(_, p, _)| p == A), "the asker hears");
+}
+
+/// A message that fails is told to the pane it was for as well, once:
+/// which sender's message, by its id, could not be delivered.
+#[test]
+fn a_failed_message_is_told_once_to_the_pane_it_was_for() {
+    let mut t = T::new();
+    t.send("q", A, R, None);
+    let out = t.at(super::machine::HAND_LIMIT).go(Input::Tick);
+    assert_eq!(t.phase("q"), None, "failed");
+    let to_r: Vec<_> = delivers(&out).into_iter().filter(|(_, p, _)| p == R).collect();
+    assert_eq!(to_r.len(), 1, "the recipient's pane hears, once: {to_r:?}");
+    let text = &out.bodies.iter().find(|(id, _)| *id == to_r[0].0).expect("its text").1;
+    assert!(text.contains("could not be delivered") && text.contains(&super::event::short("q")), "{text}");
+    let later = t.at(super::machine::HAND_LIMIT + MINUTE).go(Input::Tick);
+    assert!(!delivers(&later).iter().any(|(id, p, _)| p == R && *id != to_r[0].0), "not again on a later tick");
 }
