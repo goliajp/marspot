@@ -35,7 +35,7 @@ const HAND_SETTLE_MS: i64 = 150_000;
 /// After a thread could not be read: when to read it again, and how many
 /// reads in a row are tried before it is left to the next takeover.
 const READ_AGAIN_MS: i64 = 15_000;
-const READ_TRIES: u8 = 5;
+pub(super) const READ_TRIES: u8 = 5;
 /// Pages of a thread's queue read at most.
 const QUEUE_PAGES: usize = 64;
 
@@ -223,7 +223,7 @@ impl Worker {
         }
         let born = self.born_ms;
         let mut recheck: Option<i64> = None;
-        let mut queued: Option<Option<Vec<String>>> = None;
+        let mut queued: Option<Result<Vec<String>, QueueUnread>> = None;
         for m in open {
             let Some(id) = m.str_at("id") else { continue };
             if let Some(t) = turns.iter().find(|t| client_ids(t).iter().any(|c| c == id)) {
@@ -258,12 +258,28 @@ impl Worker {
                 continue;
             }
             // a queue that could not be read says nothing: a lookup on
-            // it would hand the message over a second time
-            let Some(q) = queued.get_or_insert_with(|| self.queued_ids(&home, &thread)) else {
-                lx_info!("peerbus.mail.read_back_unqueued", "the thread's queue could not be read", sid = sid, id = id);
-                recheck = Some(recheck.map_or(now + READ_AGAIN_MS, |r| r.min(now + READ_AGAIN_MS)));
-                continue;
+            // it would hand the message over a second time.  The message
+            // is then left to fail at the message process's limit, which
+            // tells both panes
+            let q = match queued.get_or_insert_with(|| self.queued_ids(&home, &thread)) {
+                Ok(q) => q,
+                Err(QueueUnread::NotServed) => {
+                    lx_warn!("peerbus.mail.queue_not_served", "queue not served by this app-server: a hand-over cut short cannot be looked up (codex 0.148.0 or newer serves it)", sid = sid, id = id);
+                    continue;
+                }
+                Err(QueueUnread::Failed) => {
+                    let Some(b) = self.bindings.get_mut(&sid) else { continue };
+                    b.queue_fails = b.queue_fails.saturating_add(1);
+                    lx_warn!("peerbus.mail.read_back_unqueued", "the thread's queue could not be read", sid = sid, id = id, tries = b.queue_fails);
+                    if b.queue_fails < READ_TRIES {
+                        recheck = Some(recheck.map_or(now + READ_AGAIN_MS, |r| r.min(now + READ_AGAIN_MS)));
+                    }
+                    continue;
+                }
             };
+            if let Some(b) = self.bindings.get_mut(&sid) {
+                b.queue_fails = 0;
+            }
             let found = q.iter().any(|c| c == id);
             lx_info!("peerbus.mail.read_back_lookup", "an open hand-over from before this image is looked up", sid = sid, id = id, found = found, queued = q.len(), at = at, born = born);
             self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", found.into()), ("session", inbox.as_str().into())]));
@@ -272,8 +288,8 @@ impl Worker {
     }
 
     /// The client ids of what waits in a thread's queue, every page of
-    /// it; None when any page could not be read.
-    pub(super) fn queued_ids(&mut self, home: &std::path::Path, thread: &str) -> Option<Vec<String>> {
+    /// it, or why it could not be read.
+    pub(super) fn queued_ids(&mut self, home: &std::path::Path, thread: &str) -> Result<Vec<String>, QueueUnread> {
         let mut out = Vec::new();
         let mut cursor: Option<String> = None;
         // a thread's queue is short; the bound stops a cursor that never ends
@@ -282,16 +298,35 @@ impl Worker {
             if let Some(c) = &cursor {
                 p.set("cursor", c.as_str().into());
             }
-            let page = self.call(home, "thread/queue/list", p).ok()?;
+            let page = self.call(home, "thread/queue/list", p).map_err(|e| QueueUnread::of(&e))?;
             // the page's one list, whatever the build calls it
-            let Value::Obj(fields) = &page else { return None };
+            let Value::Obj(fields) = &page else { return Err(QueueUnread::Failed) };
             let data = fields.iter().find_map(|(_, x)| matches!(x, Value::Arr(_)).then(|| x.arr())).unwrap_or_default();
             out.extend(data.iter().filter_map(|q| q.str_at("clientUserMessageId").map(str::to_string)));
             cursor = page.str_at("nextCursor").map(str::to_string);
             if cursor.is_none() {
-                return Some(out);
+                return Ok(out);
             }
         }
-        None
+        Err(QueueUnread::Failed)
+    }
+}
+
+/// Why a thread's queue could not be read.
+#[derive(Debug, PartialEq)]
+pub(super) enum QueueUnread {
+    /// The app-server has no such method: a build from before codex
+    /// 0.148.0, which will not gain it by asking again.
+    NotServed,
+    Failed,
+}
+
+impl QueueUnread {
+    fn of(e: &marspot_peer::rpc::RpcError) -> QueueUnread {
+        match e {
+            // a request codex cannot parse names its method an unknown variant
+            marspot_peer::rpc::RpcError::Remote { code, message } if *code == -32601 || message.contains("unknown variant") || message.contains("not served") => QueueUnread::NotServed,
+            _ => QueueUnread::Failed,
+        }
     }
 }

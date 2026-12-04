@@ -216,7 +216,7 @@ pub(super) fn pump(w: &mut Worker, want: usize) {
     assert_eq!(n, want, "frames that reached the codex inbox");
 }
 
-fn question(from: &Claude, id: &str) -> String {
+pub(super) fn question(from: &Claude, id: &str) -> String {
     let f = format!("uds:{}", from.socket.display());
     let h = Header { from: f.clone(), from_name: Some("asker".into()), from_mode: Some(Mode::Bypass) };
     frame::user_line(&envelope::encode(&h, "how is the mail migration going?"), &f, Priority::Next, id)
@@ -355,41 +355,6 @@ fn a_message_in_flight_when_the_image_was_replaced_is_handed_over_again() {
     pump(&mut w, 1);
     assert_eq!(w0.daemon.state.lock().unwrap().client_ids, ["q-31"], "queued once, by the new image");
     assert!(wait(|| (w0.phase("q-31").as_deref() == Some("handed")).then_some(())).is_some());
-}
-
-/// The update replaces the message process too: the old one opened the
-/// attempt and was stopped before the shell handed the message over, the
-/// new one starts from the same record, and the new image's worker binds
-/// and reads back.  The message is handed over once, by the new image.
-#[test]
-fn a_message_whose_message_process_was_replaced_mid_hand_over_is_handed_over_once() {
-    let mut w0 = world();
-    let asker = Claude::start(&w0, "asker-1");
-    let mut w = w0.worker();
-    w0.panes(&mut w, &asker);
-    send(&w0.addr(CODEX), &question(&asker, "q-51"));
-    let attempted = wait(|| {
-        let open = w0.ask(r#"{"op":"open"}"#);
-        open.get("open").unwrap().arr().iter().find(|m| m.str_at("id") == Some("q-51") && m.get("attempt_open").and_then(Value::bool) == Some(true)).cloned()
-    });
-    assert!(attempted.is_some(), "the attempt was opened");
-
-    // the image goes before it read the frame, and the new image
-    // replaces the message process before its worker binds
-    drop(w);
-    w0.replace_mail();
-    let open = w0.ask(r#"{"op":"open"}"#);
-    let q = open.get("open").unwrap().arr().iter().find(|m| m.str_at("id") == Some("q-51")).cloned();
-    assert_eq!(q.as_ref().and_then(|m| m.get("attempt_open")).and_then(Value::bool), Some(true), "the new process still has it open: {q:?}");
-    let mut w = w0.worker();
-    w0.panes(&mut w, &asker);
-    w.reconcile_codex();
-    pump(&mut w, 1);
-    assert_eq!(w0.daemon.state.lock().unwrap().client_ids, ["q-51"], "queued once, by the new image");
-    assert!(wait(|| (w0.phase("q-51").as_deref() == Some("handed")).then_some(())).is_some());
-    w.reconcile_codex();
-    pump(&mut w, 1);
-    assert_eq!(w0.daemon.state.lock().unwrap().client_ids, ["q-51"], "not again");
 }
 
 /// The earlier image queued the message and went before it could say
