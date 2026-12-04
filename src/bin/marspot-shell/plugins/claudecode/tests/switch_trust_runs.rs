@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use marspot::shell_proto::BusyEnd;
+
 use super::*;
 use crate::plugins::claudecode::switch_trust::{self, Before, config_of};
 use crate::plugins::pty_op::OpOutcome;
@@ -62,6 +64,7 @@ fn trust_question(dir: &str) -> Question {
         ),
         options: vec!["1. Yes, I trust this folder".into(), "2. No, exit".into()],
         yes: 0,
+        stuck: false,
     }
 }
 
@@ -70,6 +73,7 @@ fn bypass_question() -> Question {
         text: " WARNING: Claude Code running in Bypass Permissions mode\n\n By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.".into(),
         options: vec!["1. No, exit".into(), "2. Yes, I accept".into()],
         yes: 1,
+        stuck: false,
     }
 }
 
@@ -121,40 +125,138 @@ fn switch_trust_a_lost_key_is_answered_on_screen() {
     assert!(ran.logs.iter().any(|l| l.starts_with("cc.profile_cycle.answered ") && l.contains("trust")), "{:?}", ran.logs);
 }
 
-/// A folder no profile trusts is never trusted for the person: the
-/// config is left byte for byte and the question stays on screen.
+/// The switch left a dialog to the person: it ended failed at once with
+/// `note`, not on a timeout; the pane was locked while it ran, and the
+/// lock came off with the note for the card; nothing was pressed.
+fn left_with_note(ran: &DialogRan, note: &[&str]) {
+    let Some(OpOutcome::Failed { label: "first_frame", err, .. }) = &ran.outcome else {
+        panic!("{:?} {:?}", ran.outcome, ran.logs);
+    };
+    let freed = ran.freed.as_ref().expect("the lock came off");
+    assert_eq!(freed.end, BusyEnd::Failed, "{freed:?}");
+    assert_eq!(&freed.detail, err);
+    for want in note {
+        assert!(err.contains(want), "{want} missing: {err}");
+    }
+    assert!(ran.locked, "the pane was locked while the switch ran");
+    assert!(ran.keys.is_empty(), "{:?}", ran.keys);
+    assert_eq!((ran.open, ran.refused), (1, false), "the dialog is still up, unanswered");
+}
+
+/// A folder no profile trusts is never trusted for the person: both
+/// configs stay byte for byte, nothing is pressed, and the pane is
+/// unlocked with a note naming the folder to trust by hand.
 #[test]
 fn switch_trust_a_folder_no_profile_trusts_is_never_trusted() {
     let f = Fixture::new("none", &[]);
     let (four, six) = (f.config(4), f.config(6));
-    let ran = run_dialogs(f.op(true), CLAUDE, reads_config(f.home.clone(), f.dir.clone()));
+    let ran = run_dialogs(f.op(false), CLAUDE, reads_config(f.home.clone(), f.dir.clone()));
     assert_eq!((f.config(4), f.config(6)), (four, six));
-    assert!(ran.keys.is_empty(), "{:?}", ran.keys);
-    assert_eq!(ran.open, 1);
-    assert!(!matches!(ran.outcome, Some(OpOutcome::Done)), "{:?}", ran.outcome);
-    assert_eq!(switch_trust::trusted_by(&f.home, 4, Path::new(&f.dir)), None);
+    left_with_note(&ran, &[f.dir.as_str(), "needs trusting by hand"]);
+    assert_eq!(switch_trust::trusted_by(&f.home, 4, &f.dir), None);
 }
 
-/// Bypass mode is confirmed only for a session that ran in it: the
-/// cursor is moved off "No, exit" first.  Otherwise it is left alone.
+/// A session's record and status line, in bypass mode or not.
+fn session(f: &Fixture, mode: &str) -> (PathBuf, &'static str) {
+    let config = f.root.join("before");
+    std::fs::create_dir_all(config.join("projects/-work-muji")).unwrap();
+    let line = format!("{{\"type\":\"user\",\"permissionMode\":\"{mode}\",\"message\":{{}}}}\n");
+    std::fs::write(config.join("projects/-work-muji/u-1.jsonl"), line).unwrap();
+    let screen = if mode == "bypassPermissions" { "> \n ⏵⏵ bypass permissions on (shift+tab to cycle)\n" } else { "> \n ⏵⏵ accept edits on (shift+tab to cycle)\n" };
+    (config, screen)
+}
+
+/// A session that ran in bypass mode before the switch has the bypass
+/// question confirmed after it: the cursor moved off "No, exit", then
+/// Enter.
 #[test]
-fn switch_trust_bypass_is_answered_only_for_a_session_that_ran_in_it() {
+fn switch_trust_a_session_in_bypass_has_the_bypass_dialog_answered() {
     let f = Fixture::new("bypass", &[4, 6]);
-    let ran = run_dialogs(f.op(true), CLAUDE, || vec![bypass_question()]);
+    let (config, screen) = session(&f, "bypassPermissions");
+    let bypass = switch_trust::bypass_in(&config, "u-1", Some(screen));
+    assert!(bypass);
+    let ran = run_dialogs(f.op(bypass), CLAUDE, || vec![bypass_question()]);
     reached_the_conversation(&ran);
     assert_eq!(ran.keys, vec![b"\x1b[B".to_vec(), b"\r".to_vec()], "{:?}", ran.logs);
-
-    let ran = run_dialogs(f.op(false), CLAUDE, || vec![bypass_question()]);
-    assert!(ran.keys.is_empty(), "{:?}", ran.keys);
-    assert_eq!((ran.open, ran.refused), (1, false));
+    assert_eq!(ran.freed.as_ref().map(|f| f.end), Some(BusyEnd::Done));
 }
 
-/// Trust in a directory above counts as trust in the folder.
+/// A session not in bypass mode has the question left to the person,
+/// with a note and the pane unlocked.  Either reading alone saying
+/// bypass is not enough.
 #[test]
-fn switch_trust_a_directory_above_counts() {
+fn switch_trust_a_session_not_in_bypass_leaves_the_bypass_dialog() {
+    let f = Fixture::new("nobypass", &[4, 6]);
+    let (config, screen) = session(&f, "acceptEdits");
+    let bypass = switch_trust::bypass_in(&config, "u-1", Some(screen));
+    assert!(!bypass);
+    let other = Fixture::new("halfbypass", &[]);
+    let (written, shown) = session(&other, "bypassPermissions");
+    assert!(!switch_trust::bypass_in(&written, "u-1", Some(screen)), "the record says bypass, the screen does not");
+    assert!(!switch_trust::bypass_in(&config, "u-1", Some(shown)), "the screen says bypass, the record does not");
+    assert!(!switch_trust::bypass_in(&written, "u-1", None), "no screen read");
+    let ran = run_dialogs(f.op(bypass), CLAUDE, || vec![bypass_question()]);
+    left_with_note(&ran, &["bypass permissions mode needs confirming by hand"]);
+}
+
+/// Only the folder's own record counts.  Claude itself stops walking up
+/// at the repository's root, so a profile trusting a directory above a
+/// repository (the folder here is one) does not trust the folder: no
+/// write, no key, and the note.
+#[test]
+fn switch_trust_a_directory_above_the_repository_does_not_count() {
     let f = Fixture::new("above", &[]);
+    std::fs::create_dir_all(Path::new(&f.dir).join(".git")).unwrap();
     let parent = Path::new(&f.dir).parent().unwrap().to_str().unwrap().to_string();
     let text = format!("{{\"projects\":{{\"{parent}\":{{\"hasTrustDialogAccepted\":true}}}}}}");
     std::fs::write(config_of(&f.home, 6), text).unwrap();
-    assert_eq!(switch_trust::trusted_by(&f.home, 4, Path::new(&f.dir)), Some(6));
+    let (four, six) = (f.config(4), f.config(6));
+    assert_eq!(switch_trust::trusted_by(&f.home, 4, &f.dir), None);
+    let ran = run_dialogs(f.op(false), CLAUDE, reads_config(f.home.clone(), f.dir.clone()));
+    assert_eq!((f.config(4), f.config(6)), (four, six));
+    left_with_note(&ran, &[f.dir.as_str(), "needs trusting by hand"]);
+}
+
+/// A trusted folder, but the dialog asks about another one: no key.
+#[test]
+fn switch_trust_a_dialog_about_another_folder_is_left() {
+    let f = Fixture::new("another", &[6]);
+    let elsewhere = f.root.join("work/other");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let asked = elsewhere.to_str().unwrap().to_string();
+    let ran = run_dialogs(f.op(false), CLAUDE, move || vec![trust_question(&asked)]);
+    left_with_note(&ran, &["claude asks to trust", "other", "answer it in the pane"]);
+}
+
+/// A dialog whose cursor will not move is pressed at most as many times
+/// as it has choices, then left with a note.
+#[test]
+fn switch_trust_arrow_keys_are_capped_at_the_choices() {
+    let f = Fixture::new("stuck", &[4, 6]);
+    let stuck = Question { stuck: true, ..bypass_question() };
+    let ran = run_dialogs(f.op(true), CLAUDE, move || vec![stuck]);
+    let Some(OpOutcome::Failed { err, .. }) = &ran.outcome else { panic!("{:?} {:?}", ran.outcome, ran.logs) };
+    assert!(err.contains("does not reach yes"), "{err}");
+    assert_eq!(ran.keys, vec![b"\x1b[B".to_vec(); 2], "{:?}", ran.logs);
+    assert_eq!(ran.freed.as_ref().map(|f| f.end), Some(BusyEnd::Failed));
+}
+
+/// The record's mode is the last one written, read from a tail that
+/// starts mid-line; a record that cannot be found is not bypass.
+#[test]
+fn switch_trust_bypass_reads_the_last_mode_in_a_long_record() {
+    let f = Fixture::new("tail", &[]);
+    let (config, shown) = session(&f, "bypassPermissions");
+    let record = config.join("projects/-work-muji/u-1.jsonl");
+    let filler = format!("{{\"type\":\"assistant\",\"text\":\"{}\"}}\n", "x".repeat(1000));
+    let early = "{\"type\":\"user\",\"permissionMode\":\"acceptEdits\"}\n";
+    let late = "{\"type\":\"user\",\"permissionMode\":\"bypassPermissions\"}\n";
+    // over 256 KB, so the tail read starts inside a line
+    std::fs::write(&record, format!("{early}{}{late}{}", filler.repeat(300), filler.repeat(3))).unwrap();
+    assert!(switch_trust::bypass_in(&config, "u-1", Some(shown)));
+    std::fs::write(&record, format!("{late}{}{early}{}", filler.repeat(300), filler.repeat(3))).unwrap();
+    assert!(!switch_trust::bypass_in(&config, "u-1", Some(shown)), "switched out of bypass since");
+    std::fs::write(&record, format!("{late}{}", filler.repeat(300))).unwrap();
+    assert!(!switch_trust::bypass_in(&config, "u-1", Some(shown)), "the only bypass mark is before the tail");
+    assert!(!switch_trust::bypass_in(&config, "no-such-session", Some(shown)), "no record");
 }

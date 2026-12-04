@@ -14,12 +14,6 @@ pub(super) fn accepted(v: &Value, dir: &str) -> bool {
     v.get("projects").and_then(|p| p.get(dir)).and_then(|e| e.get(KEY)).and_then(Value::bool) == Some(true)
 }
 
-/// Whether `v` has it accepted for `dir` or a directory above it,
-/// which claude takes as covering `dir` too.
-pub(super) fn covered(v: &Value, dir: &std::path::Path) -> bool {
-    dir.ancestors().filter_map(|d| d.to_str()).any(|d| accepted(v, d))
-}
-
 /// `text` with the key set to true for `dir`; None when the text is
 /// not shaped as claude writes it (no top-level object, or `projects`
 /// or the directory's entry is not an object).

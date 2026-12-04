@@ -6,14 +6,20 @@
 //! with the pane held and its keys locked by the switch.
 //!
 //! The pane was running claude in that folder before the switch, and a
-//! folder some profile trusted (itself or a directory above it) is
-//! carried to the new profile before claude starts there: the one key,
-//! written by rename.  Claude rewrites that file at any time and may
-//! lose the key again, so the dialog is also answered on screen, inside
-//! the switch, under the same rule.  A folder no profile trusts is never
-//! answered.  The bypass-permissions question is answered only when the
-//! session ran in bypass mode before the switch.
+//! folder some profile has a trust record for, under exactly that path,
+//! is carried to the new profile before claude starts there: the one
+//! key, written by rename.  A record for a directory above is not
+//! counted: claude walks up from the folder only as far as its
+//! repository's root, a bound this does not reproduce.  Claude rewrites
+//! that file at any time and may lose the key again, so the dialog is
+//! also answered on screen, inside the switch, under the same rule.
+//! The bypass-permissions question is answered only when the session ran
+//! in bypass mode before the switch.  A dialog neither rule answers ends
+//! the switch with a note on the pane naming what to answer by hand, and
+//! the pane unlocked.
 
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +27,7 @@ use std::sync::Mutex;
 
 use marspot_peer::control::AgentKind;
 
-use super::trust_json::{accepted, covered, with_accepted};
+use super::trust_json::{accepted, with_accepted};
 use crate::plugins::helpers::dialogs::{Ask, Look, Press, look};
 use crate::plugins::pty_op::{self, PtyOp, answer::{Answer, Answerer}};
 
@@ -33,12 +39,12 @@ fn read(path: &Path) -> Option<marspot_json::Value> {
     marspot_json::parse(&std::fs::read_to_string(path).ok()?).ok()
 }
 
-/// The profile whose config trusts `dir`: another one first, else `to`
-/// itself through a directory above.  None: no profile trusts it.
-pub(super) fn trusted_by(home: &Path, to: u8, dir: &Path) -> Option<u8> {
+/// The profile whose config trusts exactly `dir`: another one first,
+/// else `to` itself.  None: no profile trusts it.
+pub(super) fn trusted_by(home: &Path, to: u8, dir: &str) -> Option<u8> {
     let profiles = super::profiles::discover_profiles_in(home);
     let others = profiles.iter().copied().filter(|&n| n != to);
-    others.chain([to]).find(|&n| read(&config_of(home, n)).is_some_and(|v| covered(&v, dir)))
+    others.chain([to]).find(|&n| read(&config_of(home, n)).is_some_and(|v| accepted(&v, dir)))
 }
 
 /// What carrying the key into a profile's config did.
@@ -60,10 +66,17 @@ pub(super) fn carry(config: &Path, dir: &str) -> Result<Carried, String> {
         return Ok(Carried::Already);
     }
     let new = with_accepted(&old, dir).ok_or("not shaped as claude writes it")?;
-    let perms = std::fs::metadata(&real).map_err(|e| e.to_string())?.permissions();
+    let mode = std::fs::metadata(&real).map_err(|e| e.to_string())?.permissions().mode() & 0o7777;
     let tmp = real.with_file_name(format!(".claude.json.marspot-{}.tmp", std::process::id()));
-    let written = std::fs::write(&tmp, &new)
-        .and_then(|()| std::fs::set_permissions(&tmp, perms))
+    let written = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(&tmp)
+        .and_then(|mut f| {
+            f.write_all(new.as_bytes())?;
+            f.sync_all()
+        })
         .map_err(|e| e.to_string())
         // claude may have saved it meanwhile; its write stands
         .and_then(|()| match std::fs::read(&real) {
@@ -91,6 +104,11 @@ pub(super) struct Before {
 /// Whether session `uuid` of pane `sid`, recorded under `config`, runs
 /// in bypass mode: its record and its status line both say so.
 pub(super) fn ran_in_bypass(config: &Path, uuid: &str, sid: u64) -> bool {
+    bypass_in(config, uuid, marspot::pane_read::screen(sid, 0).ok().as_deref())
+}
+
+/// [`ran_in_bypass`] with the pane's screen as read: `screen`.
+pub(super) fn bypass_in(config: &Path, uuid: &str, screen: Option<&str>) -> bool {
     use marspot_adapters::claude::permission::{mode_in, mode_shown};
     use marspot_agent::types::class::{Class, lower};
     const TAIL: u64 = 256 * 1024;
@@ -102,7 +120,7 @@ pub(super) fn ran_in_bypass(config: &Path, uuid: &str, sid: u64) -> bool {
         f.read_to_end(&mut raw).ok()?;
         mode_in(&String::from_utf8_lossy(&raw))
     });
-    let shown = marspot::pane_read::screen(sid, 0).ok().as_deref().and_then(mode_shown);
+    let shown = screen.and_then(mode_shown);
     lower(written, shown) == Some(Class::Bypass)
 }
 
@@ -126,7 +144,7 @@ pub(super) fn arm(op: PtyOp, b: Before) -> PtyOp {
 
 /// The carry itself; a failure leaves the dialog to the screen.
 fn prepare(home: &Path, to: u8, dir: &str, trusted: &AtomicBool) {
-    let Some(by) = trusted_by(home, to, Path::new(dir)) else {
+    let Some(by) = trusted_by(home, to, dir) else {
         marspot::lx_info!("cc.switch_trust", &format!("P{to}: no profile trusts {dir}; not carried"));
         return;
     };
@@ -140,28 +158,45 @@ fn prepare(home: &Path, to: u8, dir: &str, trusted: &AtomicBool) {
 }
 
 /// The on-screen answers: one Enter per question, and only the two
-/// questions this switch may answer.
+/// questions this switch may answer; any other one, or one still up
+/// after its Enter, is the person's, and the note says which.
 fn answers(dir: PathBuf, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answer::LookFn {
-    let entered: Mutex<Vec<Ask>> = Mutex::new(Vec::new());
-    let told = AtomicBool::new(false);
+    // questions Enter went to, and the arrow keys pressed in each
+    let state: Mutex<(Vec<Ask>, Vec<(Ask, usize)>)> = Mutex::new((Vec::new(), Vec::new()));
     Arc::new(move |screen: &str| {
         let Look::Ask(d) = look(AgentKind::Claude, screen, None) else { return Answer::Nothing };
-        let ours = match d.ask {
-            Ask::Trust => trusted.load(Ordering::Relaxed) && d.is_about(&dir),
-            Ask::Bypass => bypass,
+        let mut state = state.lock().unwrap();
+        let (entered, arrows) = &mut *state;
+        let moved = arrows.iter().find(|(a, _)| *a == d.ask).map_or(0, |(_, n)| *n);
+        let folder = dir.display();
+        let left = match d.ask {
+            _ if entered.contains(&d.ask) => {
+                Some(format!("claude asks about {} again after it was answered; answer it in the pane", d.ask.word()))
+            }
+            _ if d.press() != Press::Enter && moved >= d.options.len() => {
+                Some(format!("the cursor of the {} dialog does not reach yes; answer it in the pane", d.ask.word()))
+            }
+            Ask::Trust if !trusted.load(Ordering::Relaxed) => {
+                Some(format!("{folder} needs trusting by hand: no account has trusted it; answer the trust dialog in the pane"))
+            }
+            Ask::Trust if !d.is_about(&dir) => {
+                Some(format!("claude asks to trust {}, not {folder}; answer it in the pane", d.dirs_text()))
+            }
+            Ask::Bypass if !bypass => Some(
+                "bypass permissions mode needs confirming by hand: the session did not run in it; answer it in the pane"
+                    .to_string(),
+            ),
+            _ => None,
         };
-        let mut entered = entered.lock().unwrap();
-        if !ours || entered.contains(&d.ask) {
-            return if told.swap(true, Ordering::Relaxed) {
-                Answer::Nothing
-            } else {
-                Answer::Say(format!("{} dialog about {} left for the person", d.ask.word(), dir.display()))
-            };
+        if let Some(note) = left {
+            return Answer::Stop(note);
         }
         let press = d.press();
-        if press == Press::Enter {
-            entered.push(d.ask);
+        match arrows.iter_mut().find(|(a, _)| *a == d.ask) {
+            _ if press == Press::Enter => entered.push(d.ask),
+            Some((_, n)) => *n += 1,
+            None => arrows.push((d.ask, 1)),
         }
-        Answer::Press(press.bytes(), format!("{} dialog about {}: {press:?}", d.ask.word(), dir.display()))
+        Answer::Press(press.bytes(), format!("{} dialog about {folder}: {press:?}", d.ask.word()))
     })
 }

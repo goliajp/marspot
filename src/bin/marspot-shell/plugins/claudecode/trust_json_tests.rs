@@ -49,12 +49,13 @@ fn trust_json_leaves_other_shapes_alone() {
     }
 }
 
-/// A directory above counts; a sibling with the same prefix does not.
+/// Only the folder's own record counts: not one above it, not a false.
 #[test]
-fn trust_json_covers_from_a_directory_above() {
-    let v = marspot_json::parse("{\"projects\":{\"/Users/ada/work\":{\"hasTrustDialogAccepted\":true},\"/Users/ada/wor\":{\"hasTrustDialogAccepted\":true}}}").unwrap();
-    assert!(covered(&v, std::path::Path::new(DIR)));
+fn trust_json_accepted_is_the_folder_itself() {
+    let v = marspot_json::parse("{\"projects\":{\"/Users/ada/work\":{\"hasTrustDialogAccepted\":true}}}").unwrap();
     assert!(!accepted(&v, DIR));
-    let v = marspot_json::parse("{\"projects\":{\"/Users/ada/wor\":{\"hasTrustDialogAccepted\":true}}}").unwrap();
-    assert!(!covered(&v, std::path::Path::new(DIR)));
+    let v = marspot_json::parse("{\"projects\":{\"/Users/ada/work/muji\":{\"hasTrustDialogAccepted\":false}}}").unwrap();
+    assert!(!accepted(&v, DIR));
+    let v = marspot_json::parse("{\"projects\":{\"/Users/ada/work/muji\":{\"hasTrustDialogAccepted\":true}}}").unwrap();
+    assert!(accepted(&v, DIR));
 }
