@@ -9,6 +9,7 @@
 //! once however often it is asked; asked to update to the build it runs,
 //! nothing may happen; closed, it must go whatever is staged.
 
+use crate::fd_table::settled_fd_table;
 use crate::support;
 
 use std::os::unix::net::UnixStream;
@@ -660,25 +661,6 @@ fn the_registry_entry_names_the_running_build() {
     s.kill();
 }
 
-/// The fewest descriptors `pid` holds over 300 ms: one opened for a
-/// moment (a log write, a file read at boot) is gone by then, one that
-/// leaked is not.
-fn open_fds(pid: u32) -> usize {
-    let deadline = Instant::now() + Duration::from_millis(300);
-    let mut fewest = usize::MAX;
-    while Instant::now() < deadline {
-        // PROC_PIDLISTFDS: one 8-byte `proc_fdinfo` per open descriptor
-        let mut buf = vec![0u8; 8 * 4096];
-        let n = unsafe {
-            libc::proc_pidinfo(pid as i32, 1, 0, buf.as_mut_ptr().cast(), buf.len() as i32)
-        };
-        assert!(n > 0, "list the fds of {pid}");
-        fewest = fewest.min(n as usize / 8);
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    fewest
-}
-
 pub(crate) fn count_in_log(state: &Path, tag: &str) -> usize {
     std::fs::read_to_string(state.join("logs/marspot.log"))
         .unwrap_or_default()
@@ -698,22 +680,33 @@ fn updates_do_not_accumulate_descriptors() {
     let state = sandbox.path().to_path_buf();
     let pid = s.pid();
     // two builds in turn, so every request is a real move
-    let swap = |s: &mut Session, n: usize| {
+    let mut typed = String::new();
+    let mut swap = |s: &mut Session, n: usize| {
         stage(&state, n % 2 == 1);
-        // the last thing a new image does at boot, after its file
-        // watcher has opened what it holds for good
+        // the last line a new image logs at boot
         let before = count_in_log(&state, "SESSION_OWNER");
         s.send_frame(MsgType::SessionUpdate, Vec::new());
         wait_for(20, &format!("update {n} to finish its boot"), || {
             assert_eq!(s.child.try_wait().unwrap(), None, "the L3 exited");
             (count_in_log(&state, "SESSION_OWNER") > before).then_some(())
         });
+        // the pty reader's kqueue is opened by its own thread, on a busy
+        // machine after that line; a key's echo comes only through it
+        let key = char::from(b'a' + n as u8);
+        typed.push(key);
+        s.send_char(key);
+        wait_for(20, &format!("the echo of {key:?} after update {n}"), || {
+            let (rows, (_, row)) = s.try_screen_and_cursor(COLS, ROWS)?;
+            rows[row as usize].trim_end().ends_with(typed.as_str()).then_some(())
+        });
     };
     swap(&mut s, 1);
-    let after_one = open_fds(pid);
+    let after_one = settled_fd_table(pid);
     for n in 2..=6 {
         swap(&mut s, n);
     }
-    assert_eq!(open_fds(s.pid()), after_one, "open descriptors after five more updates");
+    let after_six = settled_fd_table(pid);
+    let diff = after_one.against(&after_six);
+    assert_eq!(after_six.len(), after_one.len(), "open descriptors after five more updates\n{diff}the sandbox's logs:\n{}", log_tail(&state));
     s.kill();
 }
