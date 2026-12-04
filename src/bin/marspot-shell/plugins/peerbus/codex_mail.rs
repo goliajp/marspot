@@ -178,14 +178,22 @@ impl Worker {
         if due.is_empty() {
             return;
         }
-        let Ok(open) = report::ask(&mail_proc::dir(), r#"{"op":"open"}"#) else { return };
+        let Ok(open) = report::ask(&mail_proc::dir(), r#"{"op":"open"}"#) else {
+            lx_info!("peerbus.mail.reconcile_unasked", "the message process gave no open list", due = due.len());
+            return;
+        };
         for sid in due {
             if let Some(b) = self.bindings.get_mut(&sid) {
                 b.reconciled = true;
                 b.recheck_at = None;
             }
-            let Some(pane) = self.pane_address(sid) else { continue };
-            let mine: Vec<Value> = open.get("open").map_or(&[][..], Value::arr).iter().filter(|m| m.str_at("to") == Some(pane.as_str())).cloned().collect();
+            let Some(pane) = self.pane_address(sid) else {
+                lx_info!("peerbus.mail.reconcile_no_address", "a due codex pane has no address yet", sid = sid);
+                continue;
+            };
+            let all = open.get("open").map_or(&[][..], Value::arr);
+            let mine: Vec<Value> = all.iter().filter(|m| m.str_at("to") == Some(pane.as_str())).cloned().collect();
+            lx_info!("peerbus.mail.reconcile", "open messages looked at for a codex pane", sid = sid, pane = pane.as_str(), open = all.len(), mine = mine.len());
             if !mine.is_empty() {
                 let recheck = self.read_back(sid, &pane, &mine, now);
                 if let Some(b) = self.bindings.get_mut(&sid) {
@@ -244,6 +252,7 @@ impl Worker {
             }
             let at = m.get("attempt_at").and_then(Value::i64).unwrap_or(now);
             if at >= born && now - at <= HAND_SETTLE_MS {
+                lx_info!("peerbus.mail.read_back_settle", "an open hand-over of this image is left to settle", sid = sid, id = id, at = at, born = born);
                 // this image may still be handing it over
                 recheck = Some(recheck.map_or(at + HAND_SETTLE_MS + 1, |r| r.min(at + HAND_SETTLE_MS + 1)));
                 continue;
@@ -251,10 +260,12 @@ impl Worker {
             // a queue that could not be read says nothing: a lookup on
             // it would hand the message over a second time
             let Some(q) = queued.get_or_insert_with(|| self.queued_ids(&home, &thread)) else {
+                lx_info!("peerbus.mail.read_back_unqueued", "the thread's queue could not be read", sid = sid, id = id);
                 recheck = Some(recheck.map_or(now + READ_AGAIN_MS, |r| r.min(now + READ_AGAIN_MS)));
                 continue;
             };
             let found = q.iter().any(|c| c == id);
+            lx_info!("peerbus.mail.read_back_lookup", "an open hand-over from before this image is looked up", sid = sid, id = id, found = found, queued = q.len(), at = at, born = born);
             self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", found.into()), ("session", inbox.as_str().into())]));
         }
         recheck

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1365"  # a failed message is told to the pane it was for as well
+shell   = "0.7.1366"  # the Codex read-back says what it looked at and what it found
 core    = "0.12.947"  # the workspace manifest moved the shell out (the core's code is the same)
 session = "0.11.545"  # the workspace manifest moved the shell out (the session's code is the same)
