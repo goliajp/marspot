@@ -143,19 +143,23 @@ fn typing_run_end_survives_an_image_swap_behind_another_end() {
 }
 
 /// An image that knows the mark and saw none hands over that it saw
-/// none: a hook's end before the swap stands for no run's.
+/// none, and the hook's end keeps its position: a run typed after that
+/// end is not ended by it, however long the shell stays quiet.  A run
+/// typed before it is (`typing_a_run_that_was_interrupted_before_an_image_swap_ends_after_it`).
 #[test]
-fn typing_run_end_is_not_a_hooks_end_from_before_an_image_swap() {
+fn typing_run_end_after_a_swap_is_not_a_hooks_end_from_before_its_position() {
     let mut sandbox = crate::self_execv::Sandbox::new();
     let s = crate::self_execv::start(&mut sandbox);
     let mut l = Link::new(&s);
     let p0 = l.pos();
     l.inject("printf '\\033]133;D;%s\\007' 9\r");
     l.armed(body(1, WatchKind::CommandEnd, p0));
-    assert_eq!(l.fired(1, 10.0).status, Some(9));
+    let hook = l.fired(1, 10.0);
+    assert_eq!(hook.status, Some(9));
     let mut l = swap(&sandbox, &s, l);
-    l.armed(run_end(4, p0));
-    assert!(l.try_fired(4, 0.3).is_none(), "an unmarked end before the swap");
+    l.armed(run_end(4, hook.pos));
+    // past the second of quiet that lets a hook's end stand for a run's
+    assert!(l.try_fired(4, 1.5).is_none(), "an unmarked end before the run's position");
     l.inject("printf '\\033]133;D;%s;marspot=run\\007' 6\r");
     assert_eq!(l.fired(4, 10.0).status, Some(6));
 }
