@@ -130,9 +130,13 @@ pub(super) struct Binding {
     /// What the thread did while nobody listened was read back.
     pub(super) reconciled: bool,
     /// When to read back again: a hand-over still settling, or a read
-    /// that failed; and how many reads in a row failed.
+    /// that failed; and how many reads of the thread, and of its queue,
+    /// failed in a row.
     pub(super) recheck_at: Option<i64>,
     pub(super) read_fails: u8,
+    pub(super) queue_fails: u8,
+    /// The app-server answered that it has no queue to read.
+    pub(super) queue_unserved: bool,
     /// Message ids handed over lately, so one passed twice goes once.
     pub(super) seen: super::seen::Seen,
 }

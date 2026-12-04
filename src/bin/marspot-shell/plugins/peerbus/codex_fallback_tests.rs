@@ -94,9 +94,11 @@ fn a_thread_queue_is_read_page_by_page() {
         s.queue = ["c-1", "c-2", "c-3"].iter().map(|c| (T.to_string(), c.to_string())).collect();
     }
     let home = w0.home.clone();
-    assert_eq!(w.queued_ids(&home, T), Some(vec!["c-1".to_string(), "c-2".to_string(), "c-3".to_string()]));
+    assert_eq!(w.queued_ids(&home, T), Ok(vec!["c-1".to_string(), "c-2".to_string(), "c-3".to_string()]));
     w0.daemon.state.lock().unwrap().refused.push("thread/queue/list");
-    assert_eq!(w.queued_ids(&home, T), None);
+    assert_eq!(w.queued_ids(&home, T), Err(crate::plugins::peerbus::codex_mail::QueueUnread::Failed));
+    w0.daemon.state.lock().unwrap().unserved.push("thread/queue/list");
+    assert_eq!(w.queued_ids(&home, T), Err(crate::plugins::peerbus::codex_mail::QueueUnread::NotServed), "an app-server from before the queue APIs");
 }
 
 /// A hand-over report the message process could not take at once waits

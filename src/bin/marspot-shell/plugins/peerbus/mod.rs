@@ -72,6 +72,8 @@ mod codex_first_turn_tests;
 #[cfg(test)]
 mod codex_mail_tests;
 #[cfg(test)]
+mod codex_rehand_tests;
+#[cfg(test)]
 mod live_tests;
 mod title;
 mod views;

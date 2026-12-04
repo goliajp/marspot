@@ -181,6 +181,17 @@ impl World {
         assert!(super::mail_client::tell_panes(&mail_dir(), &w.owner, &[CODEX, ASKER], false));
     }
 
+    /// The message process replaced as a newer shell replaces it: asked
+    /// to stop keeping its relays, and a new one started on the same
+    /// record.
+    pub(super) fn replace_mail(&mut self) {
+        let _ = marspot_peer::mail::report::ask(&mail_dir(), r#"{"op":"stop","keep":true}"#);
+        assert!(wait(|| self.mail.try_wait().ok().flatten()).is_some(), "the old message process ended");
+        let err = std::fs::OpenOptions::new().append(true).open(self.root.join("mail.err")).unwrap();
+        self.mail = Command::new(marspot_term::test_env::built_binary("marspot-mail")).arg(mail_dir()).arg(std::process::id().to_string()).stdout(std::process::Stdio::null()).stderr(err).spawn().unwrap();
+        wait(|| UnixStream::connect(marspot_peer::mail::run::ctl_path(&mail_dir())).ok()).expect("the new message process answers");
+    }
+
     pub(super) fn ask(&self, req: &str) -> Value {
         marspot_peer::mail::report::ask(&mail_dir(), req).unwrap()
     }
@@ -205,7 +216,7 @@ pub(super) fn pump(w: &mut Worker, want: usize) {
     assert_eq!(n, want, "frames that reached the codex inbox");
 }
 
-fn question(from: &Claude, id: &str) -> String {
+pub(super) fn question(from: &Claude, id: &str) -> String {
     let f = format!("uds:{}", from.socket.display());
     let h = Header { from: f.clone(), from_name: Some("asker".into()), from_mode: Some(Mode::Bypass) };
     frame::user_line(&envelope::encode(&h, "how is the mail migration going?"), &f, Priority::Next, id)

@@ -26,6 +26,8 @@ pub(in crate::plugins) struct State {
     pub asked: Vec<String>,
     /// Methods answered with an error.
     pub refused: Vec<&'static str>,
+    /// Methods answered as an app-server too old for them answers.
+    pub unserved: Vec<&'static str>,
     /// How long each answer takes.
     pub delay: std::time::Duration,
     /// The turn in progress of a thread, as `thread/turns/list` gives it.
@@ -117,6 +119,9 @@ fn serve(mut c: UnixStream, state: &Mutex<State>) {
 fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<Value, String> {
     let mut s = state.lock().unwrap();
     s.asked.push(method.to_string());
+    if s.unserved.contains(&method) {
+        return Err(format!("unknown variant `{method}`, expected one of `initialize`, `thread/start`"));
+    }
     if s.refused.contains(&method) {
         return Err(format!("{method}: refused here"));
     }

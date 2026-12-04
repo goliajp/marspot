@@ -160,6 +160,13 @@ class Daemon:
             texts = [i.get("text", "") for i in p.get("input") or [] if i.get("type") == "text"]
             t.enqueue(texts, p.get("clientUserMessageId"))
             return {} if method == "thread/queue/add" else {"turn": {"id": None, "status": "inProgress"}}
+        if method == "thread/queue/list":
+            # what waits for the running turn to end; a turn's own input
+            # leaves the queue when the turn starts
+            t = self.loaded(tid)
+            with self.mu:
+                data = [{"id": "queued-%d" % n, "clientUserMessageId": c} for n, (_, c) in enumerate(t.queue) if c]
+            return {"data": data, "nextCursor": None}
         if method == "turn/steer":
             return {"turnId": self.loaded(tid).steer(p)}
         if method == "turn/interrupt":
