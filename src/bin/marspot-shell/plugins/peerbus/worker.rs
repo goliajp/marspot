@@ -129,6 +129,10 @@ pub(super) struct Binding {
     pub(super) turns: super::codex_turns::CodexTurns,
     /// What the thread did while nobody listened was read back.
     pub(super) reconciled: bool,
+    /// When to read back again: a hand-over still settling, or a read
+    /// that failed; and how many reads in a row failed.
+    pub(super) recheck_at: Option<i64>,
+    pub(super) read_fails: u8,
     /// Message ids handed over lately, so one passed twice goes once.
     pub(super) seen: super::seen::Seen,
 }
@@ -185,6 +189,9 @@ pub(crate) struct Worker {
     pub(super) mail: super::mail_side::MailSide,
     /// The message process last read back against (`codex_mail`).
     pub(super) mail_gen: u64,
+    /// When this image's worker began: a hand-over the message process
+    /// opened before it was begun by an earlier image.
+    pub(super) born_ms: i64,
 }
 
 impl Worker {
@@ -223,6 +230,7 @@ impl Worker {
             madcawl: Default::default(),
             mail: Default::default(),
             mail_gen: 0,
+            born_ms: now_ms(),
         }
     }
 

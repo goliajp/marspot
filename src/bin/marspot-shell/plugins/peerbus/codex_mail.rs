@@ -18,18 +18,24 @@ use marspot_peer::envelope;
 use marspot_peer::frame::UserFrame;
 use marspot_peer::json::{Value, obj};
 use marspot_peer::mail::{letter, report};
-use marspot_term::lx_info;
+use marspot_term::{lx_info, lx_warn};
 
 use super::codex_turns::{client_ids, opened_ids, text_of};
 
 #[path = "codex_fallback.rs"]
 pub(super) mod codex_fallback;
 use super::mail_proc;
-use super::worker::Worker;
+use super::worker::{Binding, Worker};
 
 /// How long a hand-over may be under way before the shell, reading
 /// back, takes a message neither queued nor in a turn as never handed.
+/// One the message process opened before this image began was never this
+/// image's to finish: it is looked up at once.
 const HAND_SETTLE_MS: i64 = 150_000;
+/// After a thread could not be read: when to read it again, and how many
+/// reads in a row are tried before it is left to the next takeover.
+const READ_AGAIN_MS: i64 = 15_000;
+const READ_TRIES: u8 = 5;
 /// Pages of a thread's queue read at most.
 const QUEUE_PAGES: usize = 64;
 
@@ -166,7 +172,9 @@ impl Worker {
             self.mail_gen = now_gen;
             self.bindings.values_mut().for_each(|b| b.reconciled = false);
         }
-        let due: Vec<u64> = self.bindings.iter().filter(|(_, b)| b.subscribed && !b.reconciled).map(|(s, _)| *s).collect();
+        let now = marspot_peer::mail::daemon::now_ms();
+        let again = |b: &Binding| b.recheck_at.is_some_and(|t| now >= t);
+        let due: Vec<u64> = self.bindings.iter().filter(|(_, b)| b.subscribed && (!b.reconciled || again(b))).map(|(s, _)| *s).collect();
         if due.is_empty() {
             return;
         }
@@ -174,22 +182,40 @@ impl Worker {
         for sid in due {
             if let Some(b) = self.bindings.get_mut(&sid) {
                 b.reconciled = true;
+                b.recheck_at = None;
             }
             let Some(pane) = self.pane_address(sid) else { continue };
             let mine: Vec<Value> = open.get("open").map_or(&[][..], Value::arr).iter().filter(|m| m.str_at("to") == Some(pane.as_str())).cloned().collect();
             if !mine.is_empty() {
-                self.read_back(sid, &pane, &mine);
+                let recheck = self.read_back(sid, &pane, &mine, now);
+                if let Some(b) = self.bindings.get_mut(&sid) {
+                    b.recheck_at = recheck;
+                }
             }
         }
     }
 
-    fn read_back(&mut self, sid: u64, pane: &str, open: &[Value]) {
-        let Some(b) = self.bindings.get(&sid) else { return };
+    /// When to read this thread back again, if a message is still to be
+    /// looked at then.
+    fn read_back(&mut self, sid: u64, pane: &str, open: &[Value], now: i64) -> Option<i64> {
+        let b = self.bindings.get(&sid)?;
         let (home, thread, inbox) = (b.home.clone(), b.thread.clone(), b.inbox.path.to_string_lossy().into_owned());
         let read = self.call(&home, "thread/read", obj([("threadId", thread.as_str().into()), ("includeTurns", true.into())]));
-        let turns: Vec<Value> = read.ok().and_then(|r| r.at(&["thread", "turns"]).map(|t| t.arr().to_vec())).unwrap_or_default();
+        // a thread that could not be read says nothing of its turns: taken
+        // for one without any, a message a turn took up would be handed
+        // over again
+        let Some(turns) = read.ok().and_then(|r| r.at(&["thread", "turns"]).map(|t| t.arr().to_vec())) else {
+            let b = self.bindings.get_mut(&sid)?;
+            b.read_fails = b.read_fails.saturating_add(1);
+            lx_warn!("peerbus.mail.read_back_failed", "a followed thread could not be read back", sid = sid, tries = b.read_fails);
+            return (b.read_fails < READ_TRIES).then_some(now + READ_AGAIN_MS);
+        };
+        if let Some(b) = self.bindings.get_mut(&sid) {
+            b.read_fails = 0;
+        }
+        let born = self.born_ms;
+        let mut recheck: Option<i64> = None;
         let mut queued: Option<Option<Vec<String>>> = None;
-        let now = marspot_peer::mail::daemon::now_ms();
         for m in open {
             let Some(id) = m.str_at("id") else { continue };
             if let Some(t) = turns.iter().find(|t| client_ids(t).iter().any(|c| c == id)) {
@@ -213,16 +239,25 @@ impl Worker {
                 self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", false.into()), ("session", inbox.as_str().into())]));
                 continue;
             }
-            let settled = m.get("attempt_at").and_then(Value::i64).is_some_and(|at| now - at > HAND_SETTLE_MS);
-            if m.str_at("phase") != Some("accepted") || !m.get("attempt_open").and_then(Value::bool).unwrap_or(false) || !settled {
+            if m.str_at("phase") != Some("accepted") || !m.get("attempt_open").and_then(Value::bool).unwrap_or(false) {
+                continue;
+            }
+            let at = m.get("attempt_at").and_then(Value::i64).unwrap_or(now);
+            if at >= born && now - at <= HAND_SETTLE_MS {
+                // this image may still be handing it over
+                recheck = Some(recheck.map_or(at + HAND_SETTLE_MS + 1, |r| r.min(at + HAND_SETTLE_MS + 1)));
                 continue;
             }
             // a queue that could not be read says nothing: a lookup on
             // it would hand the message over a second time
-            let Some(q) = queued.get_or_insert_with(|| self.queued_ids(&home, &thread)) else { continue };
+            let Some(q) = queued.get_or_insert_with(|| self.queued_ids(&home, &thread)) else {
+                recheck = Some(recheck.map_or(now + READ_AGAIN_MS, |r| r.min(now + READ_AGAIN_MS)));
+                continue;
+            };
             let found = q.iter().any(|c| c == id);
             self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", found.into()), ("session", inbox.as_str().into())]));
         }
+        recheck
     }
 
     /// The client ids of what waits in a thread's queue, every page of

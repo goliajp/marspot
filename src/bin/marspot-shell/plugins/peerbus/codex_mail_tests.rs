@@ -316,3 +316,99 @@ fn a_turn_heard_live_relays_its_final_answer() {
     assert!(w.bindings[&SID].turns.ends.own_done_at.is_some(), "the person's turn ended");
 }
 
+
+/// The shell replaced its image while a message to the Codex pane was on
+/// its way into the pane's inbox: the message process had opened the
+/// attempt, and the image that would have queued it was gone.  The new
+/// image reads back at once and hands it over again, rather than waiting
+/// for the hand-over it never began to settle.
+#[test]
+fn a_message_in_flight_when_the_image_was_replaced_is_handed_over_again() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    send(&w0.addr(CODEX), &question(&asker, "q-31"));
+    let open = |id: &str| {
+        let open = w0.ask(r#"{"op":"open"}"#);
+        open.get("open").unwrap().arr().iter().find(|m| m.str_at("id") == Some(id)).cloned()
+    };
+    let attempted = wait(|| open("q-31").filter(|m| m.get("attempt_open").and_then(Value::bool) == Some(true)));
+    assert!(attempted.is_some(), "the attempt was opened");
+
+    // the image goes before it read the frame from the inbox
+    drop(w);
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    w.reconcile_codex();
+    pump(&mut w, 1);
+    assert_eq!(w0.daemon.state.lock().unwrap().client_ids, ["q-31"], "queued once, by the new image");
+    assert!(wait(|| (w0.phase("q-31").as_deref() == Some("handed")).then_some(())).is_some());
+}
+
+/// The earlier image queued the message and went before it could say
+/// so, and a turn took it up; the new image cannot read the thread.  A
+/// thread that could not be read is not one without turns: nothing is
+/// handed over a second time, and the thread is read again later.
+#[test]
+fn a_thread_that_cannot_be_read_back_hands_nothing_over_twice() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    send(&w0.addr(CODEX), &question(&asker, "q-41"));
+    let attempted = wait(|| {
+        let open = w0.ask(r#"{"op":"open"}"#);
+        open.get("open").unwrap().arr().iter().find(|m| m.str_at("id") == Some("q-41") && m.get("attempt_open").and_then(Value::bool) == Some(true)).cloned()
+    });
+    assert!(attempted.is_some(), "the attempt was opened");
+    drop(w);
+    // what the gone image queued, and the turn that took it up
+    let turns = parse(r#"[{"id":"t41","status":"inProgress","items":[{"type":"userMessage","clientId":"q-41"}]}]"#).unwrap();
+    {
+        let mut s = w0.daemon.state.lock().unwrap();
+        s.read_turns.push((T.into(), turns));
+        s.refused.push("thread/read");
+    }
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    w.reconcile_codex();
+    let again = w.rx.recv_timeout(Duration::from_secs(2));
+    assert!(!matches!(again, Ok(Event::Inbound { .. })), "handed over again while its thread could not be read");
+    assert!(w.bindings[&SID].recheck_at.is_some(), "read again later");
+
+    // read again once the thread can be read: the turn has it
+    w0.daemon.state.lock().unwrap().refused.clear();
+    w.bindings.get_mut(&SID).unwrap().recheck_at = Some(0);
+    w.reconcile_codex();
+    assert!(wait(|| (w0.phase("q-41").as_deref() == Some("started")).then_some(())).is_some());
+    assert!(w0.daemon.state.lock().unwrap().client_ids.is_empty(), "never queued by this image");
+}
+
+/// The earlier image's frame did land and a turn took the message up,
+/// but the image went before the hand-over was reported.  The new image
+/// reads the thread back before anything is handed over again: the turn
+/// has it, so it is started, and handed over once.
+#[test]
+fn a_message_a_turn_took_up_before_the_image_was_replaced_is_not_handed_over_again() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    send(&w0.addr(CODEX), &question(&asker, "q-51"));
+    let attempted = wait(|| {
+        let open = w0.ask(r#"{"op":"open"}"#);
+        open.get("open").unwrap().arr().iter().find(|m| m.str_at("id") == Some("q-51") && m.get("attempt_open").and_then(Value::bool) == Some(true)).cloned()
+    });
+    assert!(attempted.is_some(), "the attempt was opened");
+    drop(w);
+    let turns = parse(r#"[{"id":"t51","status":"inProgress","items":[{"type":"userMessage","clientId":"q-51"}]}]"#).unwrap();
+    w0.daemon.state.lock().unwrap().read_turns.push((T.into(), turns));
+    let mut w = w0.worker();
+    w0.panes(&mut w, &asker);
+    w.reconcile_codex();
+    assert!(wait(|| (w0.phase("q-51").as_deref() == Some("started")).then_some(())).is_some());
+    let again = w.rx.recv_timeout(Duration::from_secs(2));
+    assert!(!matches!(again, Ok(Event::Inbound { .. })), "handed over a second time");
+    assert!(w0.daemon.state.lock().unwrap().client_ids.is_empty(), "never queued by this image");
+}

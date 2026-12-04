@@ -278,6 +278,8 @@ impl Worker {
             last_delivered: None,
             turns: Default::default(),
             reconciled: false,
+            recheck_at: None,
+            read_fails: 0,
             seen: Default::default(),
         };
         let record = b.record.clone();
