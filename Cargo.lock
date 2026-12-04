@@ -307,16 +307,11 @@ dependencies = [
  "libc",
  "madcawl-compositor",
  "madcawl-wire",
- "marspot-accounts",
- "marspot-adapters",
- "marspot-agent",
- "marspot-chan",
  "marspot-json",
  "marspot-peer",
  "marspot-proc",
  "marspot-sort",
  "marspot-term",
- "marspot-usage-claude",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -477,6 +472,34 @@ version = "0.2.12"
 dependencies = [
  "libc",
  "marspot-term",
+]
+
+[[package]]
+name = "marspot-shell"
+version = "0.0.0"
+dependencies = [
+ "block2",
+ "core-foundation",
+ "core-graphics",
+ "core-text",
+ "foreign-types",
+ "libc",
+ "marspot",
+ "marspot-accounts",
+ "marspot-adapters",
+ "marspot-agent",
+ "marspot-chan",
+ "marspot-json",
+ "marspot-peer",
+ "marspot-proc",
+ "marspot-sort",
+ "marspot-term",
+ "marspot-usage-claude",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-metal",
+ "objc2-quartz-core",
 ]
 
 [[package]]

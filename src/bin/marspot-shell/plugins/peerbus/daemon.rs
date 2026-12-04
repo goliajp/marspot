@@ -17,7 +17,7 @@ impl Worker {
     pub(super) fn conn(&mut self, home: &Path) -> Result<&Conn, RpcError> {
         if !self.conns.contains_key(home) {
             let sock = home.join("app-server-control/app-server-control.sock");
-            let rpc = Rpc::connect(&sock, "marspot-peerbus", env!("CARGO_PKG_VERSION"), OPT_OUT, CALL_TIMEOUT)?;
+            let rpc = Rpc::connect(&sock, "marspot-peerbus", marspot::PRODUCT_VERSION, OPT_OUT, CALL_TIMEOUT)?;
             // "codex-tui/0.163.0 (…)" → "0.163.0"
             let version = rpc.user_agent.split([' ', '/']).nth(1).unwrap_or_default().to_string();
             let (tx, mut events) = rpc.into_split();

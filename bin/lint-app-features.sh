@@ -27,7 +27,7 @@ features() {
     | sed -n "s/^$crate feature \"\([^\"]*\)\".*/\1/p" | sort -u
 }
 
-APP_SELECTIONS=("" "--workspace --exclude marspot-sched-sim --exclude marspot-relay --exclude marspot-relay-tools" "-p marspot -p marspot-session -p marspot-peer -p marspot-remote")
+APP_SELECTIONS=("" "--workspace --exclude marspot-sched-sim --exclude marspot-relay --exclude marspot-relay-tools" "-p marspot -p marspot-shell -p marspot-session -p marspot-peer -p marspot-remote")
 
 fail=0
 for check in "marspot-agent sim" "marspot-usage-claude seams"; do

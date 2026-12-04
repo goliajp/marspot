@@ -140,7 +140,7 @@ fn is_tmp_of_registered(path: &str) -> bool {
 
 #[test]
 fn state_paths_in_source_are_registered() {
-    let srcs = sources(Path::new(env!("CARGO_MANIFEST_DIR")));
+    let srcs = sources(Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")));
     assert!(srcs.len() > 300, "read {} sources, so this test is looking in the wrong place", srcs.len());
     let found = paths(&srcs);
     assert!(found.len() > 50, "found {} paths, so the scan no longer reads the source's shapes", found.len());

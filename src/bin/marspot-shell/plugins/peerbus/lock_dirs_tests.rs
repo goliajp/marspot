@@ -15,7 +15,7 @@ struct Bench {
 const OLD: Duration = Duration::from_secs(3600);
 
 fn skill_text(skill: &str, name: &str) -> Vec<u8> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/skills");
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("assets/skills");
     fs::read(root.join(skill).join(name)).unwrap()
 }
 

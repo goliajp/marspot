@@ -242,7 +242,7 @@ fn check(mode: &str, (digest, count): (u64, usize)) {
 #[test]
 fn allocation_fixture_named_day_prints_its_digests() {
     let Some(path) = std::env::var_os("MARSPOT_TEST_SCHED_FIXTURE") else { return };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(path);
     let fixture = fs::read_to_string(&path).unwrap();
     for live in [false, true] {
         let text = run(&fixture, live);

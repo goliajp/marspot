@@ -36,7 +36,7 @@ pub(super) struct Stopped {
 /// daemon of the codex home it belongs to.
 pub(super) fn stop_thread(home: &Path, thread: &str) -> Result<Stopped, String> {
     let sock = home.join("app-server-control/app-server-control.sock");
-    let mut rpc = match Rpc::connect(&sock, "marspot-handoff", env!("CARGO_PKG_VERSION"), &[], CALL_TIMEOUT) {
+    let mut rpc = match Rpc::connect(&sock, "marspot-handoff", marspot::PRODUCT_VERSION, &[], CALL_TIMEOUT) {
         Ok(rpc) => rpc,
         Err(RpcError::Io(e)) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
             return Ok(Stopped { daemon_running: false, goal_paused: false, turn_interrupted: false });
