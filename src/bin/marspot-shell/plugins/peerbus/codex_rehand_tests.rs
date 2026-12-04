@@ -6,7 +6,8 @@ use std::time::Duration;
 
 use marspot_peer::json::Value;
 
-use super::codex_mail_tests::{CODEX, Claude, SID, pump, question, send, wait, world};
+use super::codex_mail::READ_TRIES;
+use super::codex_mail_tests::{CODEX, Claude, SID, T, World, pump, question, send, wait, world};
 use super::worker::Event;
 
 /// The update replaces the message process too: the old one opened the
@@ -45,46 +46,98 @@ fn a_message_whose_message_process_was_replaced_mid_hand_over_is_handed_over_onc
     assert_eq!(w0.daemon.state.lock().unwrap().client_ids, ["q-51"], "not queued again");
 }
 
-/// A hand-over cut short whose thread's queue cannot be read is looked
-/// at again a few times and then left alone: the message process fails
-/// it at its limit and tells both panes.  An app-server that does not
-/// serve the queue at all is not asked again.
+/// The message process's record of one message.
+fn open_row(w0: &World, id: &str) -> Option<Value> {
+    let open = w0.ask(r#"{"op":"open"}"#);
+    open.get("open").unwrap().arr().iter().find(|m| m.str_at("id") == Some(id)).cloned()
+}
+
+/// Questions whose hand-over the old image began, the old image then
+/// gone, and a new worker bound: what the new image does next.
+fn cut_short(w0: &World, asker: &Claude, ids: &[&str]) -> super::worker::Worker {
+    let mut w = w0.worker();
+    w0.panes(&mut w, asker);
+    for id in ids {
+        send(&w0.addr(CODEX), &question(asker, id));
+    }
+    for id in ids {
+        let open = wait(|| open_row(w0, id).filter(|m| m.get("attempt_open").and_then(Value::bool) == Some(true)));
+        assert!(open.is_some(), "the attempt on {id} was opened");
+    }
+    drop(w);
+    let mut w = w0.worker();
+    w0.panes(&mut w, asker);
+    w
+}
+
+fn asked(w0: &World, method: &str) -> usize {
+    w0.daemon.state.lock().unwrap().asked.iter().filter(|m| *m == method).count()
+}
+
+/// A queue that cannot be read is read again a few times, once per
+/// read-back however many hand-overs wait on it, and then left alone;
+/// nothing is handed over, and the messages stay open for the message
+/// process's limit to fail them (its own tests cover that).
 #[test]
-fn a_queue_that_cannot_be_read_is_asked_a_few_times_and_one_not_served_once() {
+fn a_queue_that_cannot_be_read_is_read_five_times_however_many_messages_wait() {
     let w0 = world();
     let asker = Claude::start(&w0, "asker-1");
-    let mut w = w0.worker();
-    w0.panes(&mut w, &asker);
-    send(&w0.addr(CODEX), &question(&asker, "q-61"));
-    let attempted = wait(|| {
-        let open = w0.ask(r#"{"op":"open"}"#);
-        open.get("open").unwrap().arr().iter().find(|m| m.str_at("id") == Some("q-61") && m.get("attempt_open").and_then(Value::bool) == Some(true)).cloned()
-    });
-    assert!(attempted.is_some(), "the attempt was opened");
-    drop(w);
     w0.daemon.state.lock().unwrap().refused.push("thread/queue/list");
-    let mut w = w0.worker();
-    w0.panes(&mut w, &asker);
+    let mut w = cut_short(&w0, &asker, &["q-61", "q-62"]);
+    let before = asked(&w0, "thread/queue/list");
+    let tries = READ_TRIES as usize;
     let mut asked_again = Vec::new();
-    for _ in 0..super::codex_mail::READ_TRIES {
+    for _ in 0..tries {
         w.reconcile_codex();
         asked_again.push(w.bindings[&SID].recheck_at.is_some());
         w.bindings.get_mut(&SID).unwrap().recheck_at = Some(0);
     }
-    let tries = super::codex_mail::READ_TRIES as usize;
     assert_eq!(asked_again, [vec![true; tries - 1], vec![false]].concat(), "again after each failure but the last");
-    assert_eq!(w.bindings[&SID].queue_fails, super::codex_mail::READ_TRIES);
+    assert_eq!(asked(&w0, "thread/queue/list") - before, tries, "one read per pass, not one per message");
     assert!(w0.daemon.state.lock().unwrap().client_ids.is_empty(), "nothing handed over on a queue it did not read");
+    for id in ["q-61", "q-62"] {
+        assert_eq!(open_row(&w0, id).and_then(|m| m.str_at("phase").map(str::to_string)).as_deref(), Some("accepted"), "{id} left open");
+    }
+}
 
+/// An app-server from before the queue APIs: asked once, never again,
+/// and not counted as a failed read.
+#[test]
+fn a_queue_the_app_server_does_not_serve_is_asked_once() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    w0.daemon.state.lock().unwrap().unserved.push("thread/queue/list");
+    let mut w = cut_short(&w0, &asker, &["q-71"]);
+    let before = asked(&w0, "thread/queue/list");
+    w.reconcile_codex();
+    assert_eq!(w.bindings[&SID].recheck_at, None, "nothing to look at again");
+    assert!(w.bindings[&SID].queue_unserved);
+    assert_eq!(w.bindings[&SID].queue_fails, 0, "not a failed read");
+    w.bindings.get_mut(&SID).unwrap().recheck_at = Some(0);
+    w.reconcile_codex();
+    assert_eq!(asked(&w0, "thread/queue/list") - before, 1, "asked once");
+    assert!(w0.daemon.state.lock().unwrap().client_ids.is_empty());
+}
+
+/// The old image did queue the message before it went: the new image
+/// reads the queue before the thread, finds it there and does not queue
+/// it again.
+#[test]
+fn a_message_the_old_image_queued_is_found_and_not_queued_again() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = cut_short(&w0, &asker, &["q-81"]);
     {
         let mut s = w0.daemon.state.lock().unwrap();
-        s.refused.clear();
-        s.unserved.push("thread/queue/list");
+        s.queue.push((T.into(), "q-81".into()));
+        s.asked.clear();
     }
-    w.bindings.get_mut(&SID).unwrap().queue_fails = 0;
     w.reconcile_codex();
-    assert_eq!(w.bindings[&SID].recheck_at, None, "a queue the app-server does not serve is not asked again");
-    assert_eq!(w.bindings[&SID].queue_fails, 0, "and is not counted as a failed read");
-    assert!(w0.daemon.state.lock().unwrap().client_ids.is_empty());
-    assert_eq!(w0.phase("q-61").as_deref(), Some("accepted"), "left open, for the message process's limit");
+    let again = w.rx.recv_timeout(Duration::from_secs(1));
+    assert!(!matches!(again, Ok(Event::Inbound { .. })), "nothing reaches the inbox again");
+    assert!(w0.daemon.state.lock().unwrap().client_ids.is_empty(), "not queued again");
+    let s = w0.daemon.state.lock().unwrap().asked.clone();
+    let pos = |m: &str| s.iter().position(|x| x == m);
+    assert!(pos("thread/queue/list").is_some() && pos("thread/queue/list") < pos("thread/read"), "the queue is read before the thread: {s:?}");
+    assert!(wait(|| (w0.phase("q-81").as_deref() == Some("handed")).then_some(())).is_some(), "the hand-over the old image made is taken as made");
 }

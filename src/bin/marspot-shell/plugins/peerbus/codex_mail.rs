@@ -170,7 +170,11 @@ impl Worker {
         let now_gen = super::mail_client::generation();
         if self.mail_gen != now_gen {
             self.mail_gen = now_gen;
-            self.bindings.values_mut().for_each(|b| b.reconciled = false);
+            self.bindings.values_mut().for_each(|b| {
+                b.reconciled = false;
+                b.read_fails = 0;
+                b.queue_fails = 0;
+            });
         }
         let now = marspot_peer::mail::daemon::now_ms();
         let again = |b: &Binding| b.recheck_at.is_some_and(|t| now >= t);
@@ -189,6 +193,9 @@ impl Worker {
             }
             let Some(pane) = self.pane_address(sid) else {
                 lx_info!("peerbus.mail.reconcile_no_address", "a due codex pane has no address yet", sid = sid);
+                if let Some(b) = self.bindings.get_mut(&sid) {
+                    b.recheck_at = Some(now + READ_AGAIN_MS);
+                }
                 continue;
             };
             let all = open.get("open").map_or(&[][..], Value::arr);
@@ -208,6 +215,12 @@ impl Worker {
     fn read_back(&mut self, sid: u64, pane: &str, open: &[Value], now: i64) -> Option<i64> {
         let b = self.bindings.get(&sid)?;
         let (home, thread, inbox) = (b.home.clone(), b.thread.clone(), b.inbox.path.to_string_lossy().into_owned());
+        let born = self.born_ms;
+        // the queue is read before the thread: an item that leaves the
+        // queue for its turn in between is then in the turn the thread
+        // read shows; read after, it would be in neither and handed over
+        // a second time
+        let queued = (!b.queue_unserved && open.iter().any(|m| cut_short(m, born, now))).then(|| self.queue_pass(sid, &home, &thread));
         let read = self.call(&home, "thread/read", obj([("threadId", thread.as_str().into()), ("includeTurns", true.into())]));
         // a thread that could not be read says nothing of its turns: taken
         // for one without any, a message a turn took up would be handed
@@ -221,9 +234,7 @@ impl Worker {
         if let Some(b) = self.bindings.get_mut(&sid) {
             b.read_fails = 0;
         }
-        let born = self.born_ms;
         let mut recheck: Option<i64> = None;
-        let mut queued: Option<Result<Vec<String>, QueueUnread>> = None;
         for m in open {
             let Some(id) = m.str_at("id") else { continue };
             if let Some(t) = turns.iter().find(|t| client_ids(t).iter().any(|c| c == id)) {
@@ -247,44 +258,55 @@ impl Worker {
                 self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", false.into()), ("session", inbox.as_str().into())]));
                 continue;
             }
-            if m.str_at("phase") != Some("accepted") || !m.get("attempt_open").and_then(Value::bool).unwrap_or(false) {
+            if !open_attempt(m) {
                 continue;
             }
             let at = m.get("attempt_at").and_then(Value::i64).unwrap_or(now);
-            if at >= born && now - at <= HAND_SETTLE_MS {
+            if !cut_short(m, born, now) {
                 lx_info!("peerbus.mail.read_back_settle", "an open hand-over of this image is left to settle", sid = sid, id = id, at = at, born = born);
                 // this image may still be handing it over
                 recheck = Some(recheck.map_or(at + HAND_SETTLE_MS + 1, |r| r.min(at + HAND_SETTLE_MS + 1)));
                 continue;
             }
             // a queue that could not be read says nothing: a lookup on
-            // it would hand the message over a second time.  The message
-            // is then left to fail at the message process's limit, which
-            // tells both panes
-            let q = match queued.get_or_insert_with(|| self.queued_ids(&home, &thread)) {
-                Ok(q) => q,
-                Err(QueueUnread::NotServed) => {
-                    lx_warn!("peerbus.mail.queue_not_served", "queue not served by this app-server: a hand-over cut short cannot be looked up (codex 0.148.0 or newer serves it)", sid = sid, id = id);
-                    continue;
-                }
-                Err(QueueUnread::Failed) => {
-                    let Some(b) = self.bindings.get_mut(&sid) else { continue };
-                    b.queue_fails = b.queue_fails.saturating_add(1);
-                    lx_warn!("peerbus.mail.read_back_unqueued", "the thread's queue could not be read", sid = sid, id = id, tries = b.queue_fails);
-                    if b.queue_fails < READ_TRIES {
+            // it would hand the message over a second time.  Given up on,
+            // the message is left to fail at the message process's limit,
+            // which tells both panes
+            let q = match &queued {
+                Some(Ok(q)) => q,
+                Some(Err(QueueUnread::Failed)) => {
+                    if self.bindings.get(&sid).is_some_and(|b| b.queue_fails < READ_TRIES) {
                         recheck = Some(recheck.map_or(now + READ_AGAIN_MS, |r| r.min(now + READ_AGAIN_MS)));
                     }
                     continue;
                 }
+                Some(Err(QueueUnread::NotServed)) | None => continue,
             };
-            if let Some(b) = self.bindings.get_mut(&sid) {
-                b.queue_fails = 0;
-            }
             let found = q.iter().any(|c| c == id);
             lx_info!("peerbus.mail.read_back_lookup", "an open hand-over from before this image is looked up", sid = sid, id = id, found = found, queued = q.len(), at = at, born = born);
             self.report(sid, obj([("input", "lookup".into()), ("id", id.into()), ("found", found.into()), ("session", inbox.as_str().into())]));
         }
         recheck
+    }
+
+    /// One read of a thread's queue for a read-back pass, counted once
+    /// however many messages wait on it.
+    fn queue_pass(&mut self, sid: u64, home: &std::path::Path, thread: &str) -> Result<Vec<String>, QueueUnread> {
+        let got = self.queued_ids(home, thread);
+        let b = self.bindings.get_mut(&sid);
+        match (&got, b) {
+            (Ok(_), Some(b)) => b.queue_fails = 0,
+            (Err(QueueUnread::Failed), Some(b)) => {
+                b.queue_fails = b.queue_fails.saturating_add(1);
+                lx_warn!("peerbus.mail.read_back_unqueued", "the thread's queue could not be read", sid = sid, tries = b.queue_fails);
+            }
+            (Err(QueueUnread::NotServed), Some(b)) => {
+                b.queue_unserved = true;
+                lx_warn!("peerbus.mail.queue_not_served", "queue not served by this app-server: a hand-over cut short cannot be looked up (codex 0.148.0 or newer serves it)", sid = sid);
+            }
+            (_, None) => {}
+        }
+        got
     }
 
     /// The client ids of what waits in a thread's queue, every page of
@@ -310,6 +332,18 @@ impl Worker {
         }
         Err(QueueUnread::Failed)
     }
+}
+
+/// An accepted message whose hand-over was begun and never reported.
+fn open_attempt(m: &Value) -> bool {
+    m.str_at("phase") == Some("accepted") && m.get("attempt_open").and_then(Value::bool).unwrap_or(false)
+}
+
+/// An open hand-over this image did not begin, or began long enough ago
+/// that it will not finish now.
+fn cut_short(m: &Value, born: i64, now: i64) -> bool {
+    let at = m.get("attempt_at").and_then(Value::i64).unwrap_or(now);
+    open_attempt(m) && !(at >= born && now - at <= HAND_SETTLE_MS)
 }
 
 /// Why a thread's queue could not be read.

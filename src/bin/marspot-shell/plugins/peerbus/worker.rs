@@ -135,6 +135,8 @@ pub(super) struct Binding {
     pub(super) recheck_at: Option<i64>,
     pub(super) read_fails: u8,
     pub(super) queue_fails: u8,
+    /// The app-server answered that it has no queue to read.
+    pub(super) queue_unserved: bool,
     /// Message ids handed over lately, so one passed twice goes once.
     pub(super) seen: super::seen::Seen,
 }
