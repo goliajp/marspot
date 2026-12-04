@@ -610,7 +610,7 @@ pub struct PtyOp {
     pub wake_bound: Option<Duration>,
     /// What the card over the locked pane says; see [`card`].
     pub card: Option<card::Card>,
-    /// Dialogs answered while a first frame is awaited.
+    /// Dialogs answered during every quiet wait.
     pub answer: Option<answer::Answerer>,
 }
 

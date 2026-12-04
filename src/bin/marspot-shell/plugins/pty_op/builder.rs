@@ -63,7 +63,7 @@ impl PtyOp {
         self.card = Some(card);
         self
     }
-    /// Answer the dialogs `a` takes on while a first frame is awaited;
+    /// Answer the dialogs `a` takes on during every quiet wait;
     /// see [`answer`].
     pub fn answering(mut self, a: answer::Answerer) -> Self {
         self.answer = Some(a);

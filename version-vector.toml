@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1370"  # an account switch carries folder trust to the new profile and answers its dialog
+shell   = "0.7.1371"  # a dialog a pty op will not answer ends the run with a note
 core    = "0.12.947"  # the workspace manifest moved the shell out (the core's code is the same)
 session = "0.11.545"  # the workspace manifest moved the shell out (the session's code is the same)
