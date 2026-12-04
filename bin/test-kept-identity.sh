@@ -23,6 +23,7 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/bin/_dev-sandbox.sh"
+source "$ROOT/bin/_e2e-standin-login.sh"
 
 SB="$(dev_tmp marspot-kept-identity)"
 RUNLOG=$SB/run.log
@@ -136,6 +137,9 @@ export HOME="$SB/home"
 ENCODED="$(printf %s "$WORK" | tr / -)"
 for n in 1 2; do
   mkdir -p "$HOME/.claude-profile-$n/projects/$ENCODED" "$HOME/.claude-profile-$n/sessions"
+  # the keeper starts claude on an account it picks, among those someone
+  # is logged in to
+  standin_login claude "$HOME/.claude-profile-$n" || fail "no stand-in claude login on profile $n"
 done
 printf '{"type":"assistant","sessionId":"%s","timestamp":"2026-11-30T00:00:00.000Z"}\n' \
   "$UUID" > "$HOME/.claude-profile-1/projects/$ENCODED/$UUID.jsonl"
