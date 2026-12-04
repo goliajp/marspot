@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1367"  # a hand-over cut short is looked up in the queue before the thread
+shell   = "0.7.1368"  # a codex app-server that comes back is asked for its queue again
 core    = "0.12.947"  # the workspace manifest moved the shell out (the core's code is the same)
 session = "0.11.545"  # the workspace manifest moved the shell out (the session's code is the same)

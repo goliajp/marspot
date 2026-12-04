@@ -65,6 +65,8 @@ fn cut_short(w0: &World, asker: &Claude, ids: &[&str]) -> super::worker::Worker 
         assert!(open.is_some(), "the attempt on {id} was opened");
     }
     drop(w);
+    // the new image is born after the attempt, as after a real update
+    std::thread::sleep(Duration::from_millis(5));
     let mut w = w0.worker();
     w0.panes(&mut w, asker);
     w
@@ -117,6 +119,9 @@ fn a_queue_the_app_server_does_not_serve_is_asked_once() {
     w.reconcile_codex();
     assert_eq!(asked(&w0, "thread/queue/list") - before, 1, "asked once");
     assert!(w0.daemon.state.lock().unwrap().client_ids.is_empty());
+    // its app-server goes and comes back, perhaps a newer build
+    w.bindings.get_mut(&SID).unwrap().stop_hearing();
+    assert!(!w.bindings[&SID].queue_unserved, "asked again of the app-server that comes back");
 }
 
 /// The old image did queue the message before it went: the new image
