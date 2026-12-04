@@ -91,6 +91,29 @@ all_arrived() { local i; for i in $(accepted); do arrived "RELUPD-$i" || return 
 # the last messages, sent long after the swap, were taken
 taken_at_the_end() { [ "$(tail -3 "$MSG/sent.tsv" | awk -F'\t' '$3 == 0' | wc -l)" -eq 3 ]; }
 
+# what the runner knows of lost messages, printed into the run's output
+# before the cleanup removes it: when each message was sent, which ones
+# the model saw, each lost one's events in the message record, and the
+# shell's peerbus lines around the swap
+messages_lost() {
+  local swap=$1 i body id from to; shift
+  echo "  sent: number, seconds from the swap, rc, what marspot-peer said"
+  awk -F'\t' -v s="$swap" '{printf "    %s %+d %s %s\n", $1, $2 - s, $3, substr($4, 1, 160)}' "$MSG/sent.tsv"
+  echo "  seen by the model, in the order of its requests:"
+  grep -o 'RELUPD-[0-9A-Z]*' "$MSG/model-requests.log" 2>/dev/null | awk '!seen[$0]++' | tr '\n' ' ' | fold -w 160 | sed 's/^/    /'
+  echo
+  for i in "$@"; do
+    body=$(grep -rlE "RELUPD-$i([^0-9]|$)" "$STATE/peerbus" 2>/dev/null | grep /bodies/ | head -1)
+    id=${body##*/}
+    echo "  RELUPD-$i in the message record: ${id:-no body}"
+    [ -z "$id" ] || grep -rhF "$id" "$STATE/peerbus" --include='*.log' 2>/dev/null | head -40 | cut -c1-400 | sed 's/^/    /'
+  done
+  from=$(date -u -r $(( swap - 20 )) +%Y-%m-%dT%H:%M:%S)
+  to=$(date -u -r $(( swap + 20 )) +%Y-%m-%dT%H:%M:%S)
+  echo "  peerbus, codex and message process lines from 20 s before the swap to 20 s after:"
+  grep -iE 'peerbus|codex|[[:space:]]mail[[:space:]]' "$LOG" | awk -v a="$from" -v b="$to" 'substr($1, 1, 19) >= a && substr($1, 1, 19) <= b' | head -200 | cut -c1-300 | sed 's/^/    /'
+}
+
 messages_end() {
   local swap i lost=""
   check "the sender in the second pane ran to its end" wait_for $(( MESSAGES * 4 )) test -f "$MSG/sender.done"
@@ -106,7 +129,7 @@ messages_end() {
          if (r) printf "  refused from %+d s to %+d s of the swap\n", from, to
          if (first) printf "  first accepted after the swap: within %d s of it\n", first}' "$MSG/sent.tsv"
   awk -F'\t' '$3 != 0 {print "  refused: " substr($4, 1, 200)}' "$MSG/sent.tsv" | sort | uniq -c
-  [ -z "$lost" ] || { echo "  accepted but never arrived:$lost"; grep -i peerbus "$LOG" | tail -20 | cut -c1-240; }
+  [ -z "$lost" ] || { echo "  accepted but never arrived:$lost"; messages_lost "$swap" $lost; }
   check "every message that was accepted arrived" test -z "$lost"
   check "messages go through after the update" taken_at_the_end
 }
