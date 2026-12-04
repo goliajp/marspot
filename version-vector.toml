@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1372"  # switch trust counts only the folder's own record and leaves a note when it cannot answer
+shell   = "0.7.1373"  # a pty op answer no longer has a log-only kind
 core    = "0.12.947"  # the workspace manifest moved the shell out (the core's code is the same)
 session = "0.11.545"  # the workspace manifest moved the shell out (the session's code is the same)

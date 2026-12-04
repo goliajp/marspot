@@ -24,8 +24,6 @@ pub enum Answer {
     Nothing,
     /// Send these bytes; the text goes in the log.
     Press(&'static [u8], String),
-    /// A line for the log, and nothing pressed.
-    Say(String),
     /// A dialog that is the person's to answer: the run ends failed with
     /// this text, which the card left over the unlocked pane shows.
     Stop(String),
@@ -66,10 +64,6 @@ impl OpRunner {
         let Some(screen) = self.screen_since_line(sid, len) else { return false };
         match (a.look)(&screen) {
             Answer::Nothing => false,
-            Answer::Say(text) => {
-                host.log(LogLevel::Info, &format!("{}.dialog", self.op.name), &format!("sid={sid} {text}"));
-                false
-            }
             Answer::Stop(err) => {
                 host.log(LogLevel::Info, &format!("{}.dialog", self.op.name), &format!("sid={sid} {err}"));
                 let label = self.op.steps.get(self.at).map_or("end", |s| s.label);
