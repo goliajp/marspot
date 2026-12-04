@@ -50,6 +50,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/bin/_dev-sandbox.sh"
 source "$ROOT/bin/_sandbox-panes.sh"
 source "$ROOT/bin/_helper-strip-lib.sh"
+source "$ROOT/bin/_e2e-standin-login.sh"
 
 SD="$MARSPOT_STATE_DIR"
 BIN="$ROOT/target/release"
@@ -85,6 +86,9 @@ rm -rf "${SB:?}"
 mkdir -p "$SB/bin" "$SB/proj" "$REGISTRY"
 mkdir -p "$CLAUDE_HOME/projects"
 for p in .claude-profile-1 .codex-profile-1; do mkdir -p "$SB/home/$p"; done
+# a helper is started only on an account someone is logged in to
+standin_login claude "$SB/home/.claude-profile-1" || die "no stand-in claude login"
+standin_login codex "$SB/home/.codex-profile-1" || die "no stand-in codex login"
 ln -s "$CLAUDE_HOME/projects" "$SB/home/.claude-profile-1/projects"
 ln -s "$ROOT/bin/_fake-claude.sh" "$SB/bin/claude"
 ln -s "$ROOT/bin/_fake-helper-agent.py" "$SB/bin/codex"
