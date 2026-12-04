@@ -339,3 +339,6 @@ mod handoff_late_tests;
 
 #[path = "first_frame_drive.rs"]
 pub(in crate::plugins) mod first_frame_drive;
+
+#[path = "dialog_drive.rs"]
+pub(in crate::plugins) mod dialog_drive;

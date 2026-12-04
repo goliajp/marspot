@@ -138,7 +138,13 @@ impl OpRunner {
     /// runs from the line to there, so bytes arriving meanwhile can
     /// neither shift its start into an escape sequence nor stretch it.
     fn box_on_screen(&self, sid: u64, len: u64) -> Option<bool> {
-        let screen = if self.op.hold_screen {
+        self.screen_since_line(sid, len).map(|s| composer_on_screen(&s))
+    }
+
+    /// The pane's screen as the program draws it: for a held pane,
+    /// rebuilt from the output since the line up to `len`.
+    pub(super) fn screen_since_line(&self, sid: u64, len: u64) -> Option<String> {
+        if self.op.hold_screen {
             let from = self.line_start();
             if len.saturating_sub(from) > HELD_REPLAY_MAX {
                 return None;
@@ -146,8 +152,7 @@ impl OpRunner {
             self.env.pane_screen_of_span(sid, from, len)
         } else {
             self.env.pane_screen(sid)
-        };
-        screen.map(|s| composer_on_screen(&s))
+        }
     }
 
     /// One tick of an `AwaitQuiet`; `true` = the pane has finished drawing.
@@ -161,6 +166,10 @@ impl OpRunner {
     ) -> bool {
         let sid = host.shelld_session_id();
         let (len, drawn, painted, quiet) = self.quiet_inputs(sid);
+        // a dialog that is answered is not a first frame
+        if self.answer_dialog(host, len, quiet) {
+            return false;
+        }
         let done = painted && drawn >= min_bytes && quiet >= still;
         if !done && (or_composer || min_bytes > 0) && painted && self.sample(len) {
             let grew = self.grown_over(still, len);

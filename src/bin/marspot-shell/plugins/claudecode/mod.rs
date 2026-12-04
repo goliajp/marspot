@@ -59,6 +59,8 @@ mod cold_record;
 mod cold_restore;
 mod cycle;
 mod cycle_op;
+mod switch_trust;
+mod trust_json;
 mod plugin;
 mod construct;
 mod bind_meta;
@@ -329,6 +331,7 @@ mod tests {
     mod model_read;
     mod profile_list;
     mod cycle_script;
+    mod switch_trust_runs;
     mod launch_models;
     mod moves;
     mod core_moves;

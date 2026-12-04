@@ -258,7 +258,9 @@ impl ClaudecodePlugin {
             meta.project_dir.as_deref(),
             &choice,
             shelld_sid,
-        ).map(|op| op.card(cycle_card(&meta, next_profile, &choice, why))) else {
+        )
+        .map(|op| op.card(cycle_card(&meta, next_profile, &choice, why)))
+        .map(|op| arm_trust(op, &meta, next_profile, shelld_sid)) else {
             host.log(
                 LogLevel::Warn,
                 "cycle.no_command",
@@ -293,4 +295,14 @@ impl ClaudecodePlugin {
         super::quota::helper_pick::leases::moved(shelld_sid, next_profile, class, super::rooms::unix_now());
         true
     }
+}
+
+/// The switch's script with folder trust carried to `next_profile` and
+/// its dialogs answered; unchanged when where claude ran is not known.
+fn arm_trust(op: pty_op::PtyOp, meta: &BindMeta, next_profile: u8, sid: u64) -> pty_op::PtyOp {
+    let (Some(dir), Some(home)) = (meta.project_dir.clone(), std::env::var_os("HOME")) else { return op };
+    let home = PathBuf::from(home);
+    let config = meta.config_dir.clone().map_or_else(|| home.join(".claude"), PathBuf::from);
+    let bypass = super::switch_trust::ran_in_bypass(&config, &meta.uuid, sid);
+    super::switch_trust::arm(op, super::switch_trust::Before { home, to: next_profile, dir, bypass })
 }
