@@ -91,6 +91,7 @@ pub(crate) fn fd_table(pid: u32) -> FdTable {
     // SAFETY: `buf` has `buf.len()` writable bytes
     let n = unsafe { libc::proc_pidinfo(pid as i32, PROC_PIDLISTFDS, 0, buf.as_mut_ptr().cast(), buf.len() as i32) };
     assert!(n > 0, "list the fds of {pid}");
+    assert!((n as usize) < buf.len(), "the fds of {pid} may not all fit in {} slots", buf.len() / 8);
     let rows = buf[..n as usize]
         .chunks_exact(8)
         .map(|c| {
@@ -118,24 +119,27 @@ pub(crate) fn settled_fd_table(pid: u32) -> FdTable {
     fewest.expect("at least one sample in 300 ms")
 }
 
-/// `what` with every `0x…` address blanked.
+/// `what` with the kernel addresses (`so=`, `peer=`, `handle=`) blanked.
 fn shape(what: &str) -> String {
-    let mut out = String::with_capacity(what.len());
-    let mut rest = what;
-    while let Some(at) = rest.find("0x") {
-        out.push_str(&rest[..at + 2]);
-        rest = rest[at + 2..].trim_start_matches(|c: char| c.is_ascii_hexdigit());
-        out.push('_');
-    }
-    out.push_str(rest);
-    out
+    let blank = |w: &str| match w.split_once('=') {
+        Some((k @ ("so" | "peer" | "handle"), _)) => format!("{k}=_"),
+        _ => w.to_string(),
+    };
+    what.split(' ').map(blank).collect::<Vec<_>>().join(" ")
 }
 
-fn info(pid: i32, fd: i32, flavor: i32, size: usize) -> Option<Vec<u8>> {
+/// The `size`-byte struct `proc_pidfdinfo` fills for `fd`, or what to
+/// list in its place: a descriptor closed meanwhile answers nothing, a
+/// short answer is a struct this file has the size of wrong.
+fn info(pid: i32, fd: i32, flavor: i32, size: usize) -> Result<Vec<u8>, String> {
     let mut b = vec![0u8; size];
     // SAFETY: `b` has `size` writable bytes
     let n = unsafe { libc::proc_pidfdinfo(pid, fd, flavor, b.as_mut_ptr().cast(), size as i32) };
-    (n as usize == size).then_some(b)
+    match n {
+        n if n as usize == size => Ok(b),
+        n if n <= 0 => Err(format!("(no answer, closed while listed? {})", std::io::Error::last_os_error())),
+        n => Err(format!("(proc_pidfdinfo flavor {flavor} gave {n} bytes, expected {size})")),
+    }
 }
 
 fn u64_at(b: &[u8], at: usize) -> u64 {
@@ -153,11 +157,10 @@ fn c_str_at(b: &[u8], at: usize, max: usize) -> String {
 }
 
 fn describe(pid: i32, fd: i32, kind: i32) -> String {
-    let gone = || "(closed while listed)".to_string();
     match kind {
         libc::PROX_FDTYPE_VNODE => info(pid, fd, PROC_PIDFDVNODEPATHINFO, VNODE_SIZE)
-            .map_or_else(gone, |b| format!("vnode {}", c_str_at(&b, VNODE_PATH, 1024))),
-        libc::PROX_FDTYPE_SOCKET => info(pid, fd, PROC_PIDFDSOCKETINFO, SOCKET_SIZE).map_or_else(gone, |b| {
+            .map_or_else(|e| e, |b| format!("vnode {}", c_str_at(&b, VNODE_PATH, 1024))),
+        libc::PROX_FDTYPE_SOCKET => info(pid, fd, PROC_PIDFDSOCKETINFO, SOCKET_SIZE).map_or_else(|e| e, |b| {
             let mut s = format!(
                 "socket family={} type={} state={:#x} so={:#x}",
                 i32_at(&b, SOCKET_FAMILY),
@@ -175,11 +178,11 @@ fn describe(pid: i32, fd: i32, kind: i32) -> String {
             }
             s
         }),
-        libc::PROX_FDTYPE_PIPE => info(pid, fd, PROC_PIDFDPIPEINFO, PIPE_SIZE).map_or_else(gone, |b| {
+        libc::PROX_FDTYPE_PIPE => info(pid, fd, PROC_PIDFDPIPEINFO, PIPE_SIZE).map_or_else(|e| e, |b| {
             format!("pipe handle={:#x} peer={:#x}", u64_at(&b, PIPE_HANDLE), u64_at(&b, PIPE_PEER))
         }),
         libc::PROX_FDTYPE_PSHM => info(pid, fd, PROC_PIDFDPSHMINFO, PSHM_SIZE)
-            .map_or_else(gone, |b| format!("pshm {}", c_str_at(&b, PSHM_NAME, 1024))),
+            .map_or_else(|e| e, |b| format!("pshm {}", c_str_at(&b, PSHM_NAME, 1024))),
         libc::PROX_FDTYPE_KQUEUE => "kqueue".to_string(),
         k => format!("type {k}"),
     }
@@ -193,6 +196,9 @@ fn the_difference_names_only_the_descriptor_one_side_lacks() {
     let one = FdTable(vec![(5, "kqueue".into()), pair(11, "0x4331", "0x1a2a"), pair(12, "0x1a2a", "0x4331")]);
     let six = FdTable(vec![(5, "kqueue".into()), pair(7, "0xe09b", "0x63e4"), pair(11, "0x63e4", "0xe09b"), (29, "kqueue".into())]);
     assert!(one.missing_from(&six).0.is_empty());
+    // a state differs where an address does not: it is no match
+    let shut = |fd: i32| (fd, "socket family=1 type=1 state=0x0 so=0x4331 peer=0x0 addr=\"\" peer_addr=\"\"".to_string());
+    assert_eq!(FdTable(vec![shut(11)]).missing_from(&FdTable(vec![pair(11, "0x4331", "0x0")])).0, vec![shut(11)]);
     assert_eq!(six.missing_from(&one).0, vec![(29, "kqueue".to_string())]);
 }
 

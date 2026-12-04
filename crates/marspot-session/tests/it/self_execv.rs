@@ -690,12 +690,12 @@ fn updates_do_not_accumulate_descriptors() {
             assert_eq!(s.child.try_wait().unwrap(), None, "the L3 exited");
             (count_in_log(&state, "SESSION_OWNER") > before).then_some(())
         });
-        // the pty reader's kqueue is opened by its own thread, on a busy
-        // machine after that line; a key's echo comes only through it
-        let key = char::from(b'a' + n as u8);
-        typed.push(key);
-        s.send_char(key);
-        wait_for(20, &format!("the echo of {key:?} after update {n}"), || {
+        // the pty reader's thread opens its kqueue, late on a busy machine; injected
+        // input is not echoed locally, so it shows only once that thread read it
+        typed.push(char::from(b'a' + n as u8));
+        let key = typed.as_bytes()[typed.len() - 1];
+        s.send_frame(MsgType::InjectInput, encode_inject_input(0, &[key]));
+        wait_for(20, &format!("the echo of {:?} after update {n}", key as char), || {
             let (rows, (_, row)) = s.try_screen_and_cursor(COLS, ROWS)?;
             rows[row as usize].trim_end().ends_with(typed.as_str()).then_some(())
         });
