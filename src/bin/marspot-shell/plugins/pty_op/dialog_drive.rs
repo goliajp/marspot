@@ -5,6 +5,7 @@
 //! last one the program paints its conversation and goes still.
 
 use super::*;
+use crate::plugins::pty_op::busy;
 
 /// One question the program asks before its conversation.
 #[derive(Clone)]
@@ -12,6 +13,8 @@ pub(in crate::plugins) struct Question {
     pub text: String,
     pub options: Vec<String>,
     pub yes: usize,
+    /// The arrow keys do not move its cursor (it redraws all the same).
+    pub stuck: bool,
 }
 
 impl Question {
@@ -35,6 +38,10 @@ pub(in crate::plugins) struct DialogRan {
     pub open: usize,
     /// The program ended on a no.
     pub refused: bool,
+    /// The pane was declared busy (its input dropped) at some point.
+    pub locked: bool,
+    /// What the pane was last told when its lock came off.
+    pub freed: Option<marspot::shell_proto::PaneFree>,
 }
 
 /// Run `op`; once the line named `resume` is sent, `program` comes up
@@ -49,6 +56,7 @@ pub(in crate::plugins) fn run_dialogs(op: PtyOp, program: i32, starts: impl FnOn
     let (mut asks, mut cursor, mut seen_keys) = (Vec::new(), 0usize, 0usize);
     let (mut keys, mut drawn, mut refused) = (Vec::new(), 0u64, false);
     let mut repaint: u64 = 0;
+    let (mut locked, mut freed) = (false, None);
     for _ in 0..(120_000 / 16) {
         if *host.ended.lock().unwrap() {
             break;
@@ -77,6 +85,7 @@ pub(in crate::plugins) fn run_dialogs(op: PtyOp, program: i32, starts: impl FnOn
             keys.push(k.clone());
             let Some(q) = asks.first() else { continue };
             match k.as_slice() {
+                b"\x1b[B" | b"\x1b[A" if q.stuck => {}
                 b"\x1b[B" => cursor = (cursor + 1).min(q.options.len() - 1),
                 b"\x1b[A" => cursor = cursor.saturating_sub(1),
                 b"\r" if cursor == q.yes => {
@@ -110,8 +119,21 @@ pub(in crate::plugins) fn run_dialogs(op: PtyOp, program: i32, starts: impl FnOn
         drawn += grow;
         *state.out_len.lock().unwrap() += grow;
         r.on_tick(&host);
+        for (_, d) in busy::take().into_iter().filter(|(sid, _)| *sid == 1) {
+            match d {
+                busy::BusyDecl::Busy(_) => locked = true,
+                busy::BusyDecl::Free(f) => freed = Some(f),
+            }
+        }
         advance(&state, 16);
     }
+    // the host's teardown, which takes the lock off
+    PaneSession::on_end(&mut r, &host, crate::plugins::EndReason::PluginRequested);
+    for (_, d) in busy::take().into_iter().filter(|(sid, _)| *sid == 1) {
+        if let busy::BusyDecl::Free(f) = d {
+            freed = Some(f);
+        }
+    }
     let logs = host.logs.lock().unwrap().clone();
-    DialogRan { outcome: r.finished.clone(), logs, keys, open: asks.len(), refused }
+    DialogRan { outcome: r.finished.clone(), logs, keys, open: asks.len(), refused, locked, freed }
 }
