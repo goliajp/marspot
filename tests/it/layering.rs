@@ -97,10 +97,10 @@ fn the_session_does_not_link_agent_crates() {
     }
 }
 
-/// The core is a binary of the root package, which the shell shares, so
-/// the root manifest names the agent crates; the core still links none
-/// of them: no crate the root links besides them pulls one in, and no
-/// source of the core or of the library names one.
+/// The core is the root package's binary and the shell has a package of
+/// its own, so the root manifest does not name the agent crates; the core
+/// still links none of them: no crate the root links pulls one in, and
+/// no source of the core or of the library names one.
 #[test]
 fn the_core_does_not_link_agent_crates() {
     let others: Vec<(String, PathBuf)> =
@@ -140,6 +140,7 @@ fn the_core_does_not_link_agent_crates() {
 fn the_shipped_binaries_do_not_link_remote_crates() {
     const REMOTE: [&str; 4] = ["marspot-remote-client", "marspot-relay", "marspot-remote-proto", "marspot-remote"];
     let mut start = path_deps(root());
+    start.extend(path_deps(&root().join("crates/marspot-shell")));
     start.extend(path_deps(&root().join("crates/marspot-session")));
     start.extend(path_deps(&root().join("crates/marspot-peer")));
     let closure = path_closure(&start);
