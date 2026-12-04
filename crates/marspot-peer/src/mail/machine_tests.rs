@@ -429,3 +429,20 @@ fn a_pane_is_named_by_what_it_was_called_or_its_code() {
     assert_eq!(super::machine::label(&names, "uds:/tmp/cc-socks/mp-abcdef-4751.sock"), "asker#4751");
     assert_eq!(super::machine::label(&names, "external:x"), "external:x");
 }
+
+/// An attempt nobody ever finished (the process that opened it was
+/// replaced, and no lookup answered for the pane) is not left open: it
+/// fails when the time to hand it over is up, and the asker is told.
+#[test]
+fn an_attempt_nobody_finishes_fails_in_time_and_tells_the_asker() {
+    let mut t = T::new();
+    t.send("q", A, R, None);
+    assert!(t.mail.open["q"].attempt_open, "the attempt is open");
+    t.go(Input::Recover);
+    let out = t.at(super::machine::HAND_LIMIT - SECOND).go(Input::Tick);
+    assert_eq!(t.phase("q"), Some(Phase::Accepted), "still open just before the limit");
+    assert!(delivers(&out).is_empty(), "not handed over twice while the attempt is open");
+    let out = t.at(super::machine::HAND_LIMIT).go(Input::Tick);
+    assert_eq!(t.phase("q"), None, "failed");
+    assert!(delivers(&out).iter().any(|(_, p, _)| p == A), "the asker hears");
+}
