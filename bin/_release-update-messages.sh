@@ -96,7 +96,7 @@ taken_at_the_end() { [ "$(tail -3 "$MSG/sent.tsv" | awk -F'\t' '$3 == 0' | wc -l
 # the model saw, each lost one's events in the message record, and the
 # shell's peerbus lines around the swap
 messages_lost() {
-  local swap=$1 i body id from to; shift
+  local swap=$1 i body id from to sock; shift
   echo "  sent: number, seconds from the swap, rc, what marspot-peer said"
   awk -F'\t' -v s="$swap" '{printf "    %s %+d %s %s\n", $1, $2 - s, $3, substr($4, 1, 160)}' "$MSG/sent.tsv"
   echo "  seen by the model, in the order of its requests:"
@@ -108,6 +108,20 @@ messages_lost() {
     echo "  RELUPD-$i in the message record: ${id:-no body}"
     [ -z "$id" ] || grep -rhF "$id" "$STATE/peerbus" --include='*.log' 2>/dev/null | head -40 | cut -c1-400 | sed 's/^/    /'
   done
+  # the message process's open list, asked while it still runs
+  sock=$(find "$STATE/peerbus" -name ctl.sock -path '*/mail/*' 2>/dev/null | head -1)
+  echo "  the message process's open messages (${sock:-no control socket}):"
+  [ -z "$sock" ] || /usr/bin/python3 -c '
+import socket, sys
+s = socket.socket(socket.AF_UNIX); s.settimeout(5); s.connect(sys.argv[1])
+s.sendall(b"{\"op\":\"open\"}\n"); b = b""
+while not b.endswith(b"\n"):
+    c = s.recv(65536)
+    if not c: break
+    b += c
+print(b.decode(errors="replace").strip())' "$sock" 2>&1 | cut -c1-2000 | sed 's/^/    /'
+  echo "  the shell's read-back lines for Codex panes:"
+  grep -E 'peerbus\.mail\.(reconcile|read_back)' "$LOG" | head -60 | cut -c1-300 | sed 's/^/    /'
   from=$(date -u -r $(( swap - 20 )) +%Y-%m-%dT%H:%M:%S)
   to=$(date -u -r $(( swap + 20 )) +%Y-%m-%dT%H:%M:%S)
   echo "  peerbus, codex and message process lines from 20 s before the swap to 20 s after:"
