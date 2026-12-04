@@ -4,6 +4,12 @@ use std::process::Command;
 mod build_sha;
 
 fn main() {
+    // run for the root package and for crates/marspot-shell: every path is
+    // taken from the workspace root, which holds version-vector.toml
+    let mut root = std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    while !root.join("version-vector.toml").exists() {
+        assert!(root.pop(), "no version-vector.toml above the package");
+    }
     let head = Command::new("git")
         .args(["rev-parse", "--short=8", "HEAD"])
         .output()
@@ -28,7 +34,7 @@ fn main() {
     let tag = build_sha::choose(head.as_deref(), dirty, env.as_deref());
     println!("cargo:rustc-env=MARSPOT_GIT_SHA={}", tag);
     println!("cargo:rerun-if-env-changed=MARSPOT_GIT_SHA");
-    println!("cargo:rerun-if-changed=crates/marspot-term/build_sha.rs");
+    println!("cargo:rerun-if-changed={}", root.join("crates/marspot-term/build_sha.rs").display());
 
     // Build timestamp — easy "is this really the latest binary?" check
     // when iterating fast. ISO-8601 in UTC with the `Z`: the updater orders
@@ -45,7 +51,7 @@ fn main() {
     // Per-layer version vector. Each binary embeds its own layer's
     // version via `env!("MARSPOT_VERSION_<LAYER>")`; the title bar shows
     // the L2 (core) version as THE marspot version.
-    let vv = std::fs::read_to_string("version-vector.toml").unwrap_or_default();
+    let vv = std::fs::read_to_string(root.join("version-vector.toml")).unwrap_or_default();
     for layer in ["shell", "core", "session"] {
         let version = vv
             .lines()
@@ -70,8 +76,8 @@ fn main() {
             version
         );
     }
-    println!("cargo:rerun-if-changed=version-vector.toml");
+    println!("cargo:rerun-if-changed={}", root.join("version-vector.toml").display());
 
-    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed={}", root.join("build.rs").display());
     build_sha::print_git_watch();
 }

@@ -52,7 +52,7 @@ fn production_sources() -> Vec<(String, String)> {
             }
         }
     }
-    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/bin/marspot-shell");
+    let root = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("src/bin/marspot-shell");
     let mut out = Vec::new();
     walk(&root, &root, &mut out);
     assert!(out.len() > 100, "found {} shell sources: looking in the wrong place", out.len());

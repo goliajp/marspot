@@ -125,7 +125,7 @@ fn container_git_config_and_hooks_are_read_only() {
 
 /// A docker that is the stand-in, with its files in `dir`.
 pub(super) fn fake(dir: &Path) -> PathBuf {
-    let (bin, real) = (dir.join("docker"), Path::new(env!("CARGO_MANIFEST_DIR")).join("bin/_fake-docker.sh"));
+    let (bin, real) = (dir.join("docker"), Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("bin/_fake-docker.sh"));
     std::fs::write(&bin, format!("#!/bin/sh\nexport FAKE_DOCKER_DIR='{}' FAKE_DOCKER_BUILD_S=0\nexec bash '{}' \"$@\"\n", dir.display(), real.display())).unwrap();
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     assert!(docker::run(&bin, &["version"], None, docker::ANSWER).unwrap().ok);

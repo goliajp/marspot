@@ -1,0 +1,73 @@
+[package]
+name = "marspot-shell"
+version = "0.0.0"
+edition = "2024"
+# the sources stay under src/bin/marspot-shell beside the core's; the shell is
+# its own package only so the release profile can optimize it for size while
+# the lib's per-frame and per-byte paths, shared with the core, stay at -O3
+build = "../../build.rs"
+license = "Apache-2.0 OR MIT"
+publish = false
+autobins = false
+autotests = false
+autobenches = false
+autoexamples = false
+
+[[bin]]
+name = "marspot-shell"
+path = "../../src/bin/marspot-shell/main.rs"
+
+[lints]
+workspace = true
+
+[features]
+snapshot = ["marspot/snapshot"]
+bench-pty = ["marspot/bench-pty"]
+latency-trace = ["marspot/latency-trace"]
+test-update-key = ["marspot/test-update-key"]
+dev-seams = ["marspot/dev-seams"]
+
+[dependencies]
+marspot = { path = "../.." }
+marspot-term = { path = "../marspot-term" }
+marspot-peer = { path = "../marspot-peer" }
+marspot-json = { path = "../marspot-json" }
+marspot-sort = { path = "../marspot-sort" }
+# The std::sync::mpsc API in a fraction of the machine code per message
+# type (std instantiates three channel kinds for each).  In-tree, ours,
+# zero deps.
+marspot-chan = { path = "../marspot-chan" }
+marspot-proc = { path = "../marspot-proc" }
+# What every agent shares, as pure code (account choice and its
+# simulator).  In-tree, ours, no deps beyond marspot-term.
+marspot-agent = { path = "../marspot-agent" }
+# What is particular to each agent CLI, as pure code (what a session
+# record says the session is doing, an agent's permission prompt and
+# class).  In-tree, ours, no deps beyond marspot-agent and marspot-json.
+marspot-adapters = { path = "../marspot-adapters" }
+# The accounts directory the app shares with every other marspot
+# process (leases, usage readings, facts).  In-tree, ours, no deps
+# beyond marspot-sys, marspot-json, marspot-sort and marspot-agent.
+marspot-accounts = { path = "../marspot-accounts" }
+# Reading Claude accounts' usage (config directories, logins, the usage
+# endpoint through curl), shared with the embed library.  In-tree, ours,
+# no deps beyond in-tree crates.
+marspot-usage-claude = { path = "../marspot-usage-claude" }
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+block2 = "0.6"
+objc2-quartz-core = "0.3"
+objc2-metal = "0.3"
+core-text = "22.0"
+core-graphics = "0.25"
+core-foundation = "0.10"
+foreign-types = "0.5"
+
+[dev-dependencies]
+# the counting allocator the zero-allocation tests install, and settings a
+# test installs for its own thread; not in any shipped build
+marspot-term = { path = "../marspot-term", features = ["alloc-count", "thread-settings"] }
+# the stand-ins for curl and the keychain the tests arm; not in any shipped build
+marspot-usage-claude = { path = "../marspot-usage-claude", features = ["seams"] }

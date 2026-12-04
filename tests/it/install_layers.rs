@@ -27,7 +27,6 @@ const BINS: [&str; 4] = ["marspot-shell", "marspot-core", "marspot-session", "ma
 
 fn built(name: &str) -> PathBuf {
     match name {
-        "marspot-shell" => env!("CARGO_BIN_EXE_marspot-shell").into(),
         "marspot-core" => env!("CARGO_BIN_EXE_marspot-core").into(),
         other => built_binary(other),
     }

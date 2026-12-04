@@ -64,7 +64,7 @@ impl FoldSink for Sink {
 }
 
 pub(super) fn records() -> Vec<PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("tests/fixtures");
     let mut v: Vec<PathBuf> = std::fs::read_dir(root.join("zombie/records")).unwrap().map(|e| e.unwrap().path()).collect();
     v.retain(|p| p.extension().is_some_and(|e| e == "jsonl"));
     v.sort();

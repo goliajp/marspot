@@ -23,7 +23,7 @@ pub(crate) fn codex_in(sid: u64) -> Option<ProcId> {
 
 /// The compiled stand-in `codex` (bin/codex-standin/launcher.c) at `out`.
 pub(crate) fn build_standin(out: &Path) {
-    let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("bin/codex-standin");
+    let src = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("bin/codex-standin");
     let py = std::process::Command::new("/bin/sh").args(["-c", "command -v python3"]).output().unwrap();
     let py = String::from_utf8(py.stdout).unwrap().trim().to_string();
     assert!(!py.is_empty(), "the stand-in needs python3 on PATH");

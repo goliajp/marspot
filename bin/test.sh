@@ -80,6 +80,9 @@ export MARSPOT_ACCOUNTS_DIR="${MARSPOT_ACCOUNTS_DIR:-$MARSPOT_STATE_DIR/accounts
 # Cost the first time this was noticed (2026-09-01): a wire change
 # visible in L3's own log, invisible to the assertion watching for it.
 cargo build --bin marspot-session
+# The install-layers tests read the shell, now in a package of its own,
+# whose binary the root package's tests are not given by cargo.
+cargo build --bin marspot-shell
 # Same for the peerbus inbox tests, which start a real relay.
 cargo build -p marspot-peer --bin marspot-peer --bin marspot-mail
 # The embed tests drive the example host as a separate process.

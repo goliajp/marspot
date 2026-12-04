@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn recorded_masks_are_served_and_the_rest_left_to_a_drawer() {
-        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/appkit/icon-masks.bin")).unwrap();
+        let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/fixtures/appkit/icon-masks.bin")).unwrap();
         let (found, rest) = from_recorded(&file, &[(5, 26), (5, 99)]);
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].0, found[0].1, found[0].2), (5, 26, 46));

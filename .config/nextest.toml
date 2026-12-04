@@ -23,7 +23,7 @@ leak-timeout = "5s"
 # Every child these crates' tests start has an owner that kills it, so
 # here a leak fails the test; elsewhere it is still only reported.
 [[profile.default.overrides]]
-filter = 'package(marspot-term) | package(marspot-session) | package(marspot-linkify) | package(marspot)'
+filter = 'package(marspot-term) | package(marspot-session) | package(marspot-linkify) | package(marspot) | package(marspot-shell)'
 leak-timeout = { period = "5s", result = "fail" }
 
 # A test that asserts a time budget needs the machine to itself.
@@ -74,7 +74,7 @@ filter = 'package(marspot-embed) & test(=embed_app_and_host_never_overfill_an_ac
 slow-timeout = { period = "60s", terminate-after = 6 }
 
 [[profile.default.overrides]]
-filter = 'package(marspot) & test(/^plugins::codex::quit_first_l3_tests::/)'
+filter = 'package(marspot-shell) & test(/^plugins::codex::quit_first_l3_tests::/)'
 slow-timeout = { period = "60s", terminate-after = 6 }
 
 # The cold restore against real session processes waits on the same
@@ -83,7 +83,7 @@ slow-timeout = { period = "60s", terminate-after = 6 }
 # on a busy runner. A test killed on its limit runs no Drop, so what it
 # started outlives it until bin/test.sh ends the run's leftovers.
 [[profile.default.overrides]]
-filter = 'package(marspot) & test(/^plugins::codex::cold_restore::tests::cold_restore_l3::/)'
+filter = 'package(marspot-shell) & test(/^plugins::codex::cold_restore::tests::cold_restore_l3::/)'
 slow-timeout = { period = "60s", terminate-after = 6 }
 
 # The closed loop's term report, run by hand: 320 two-week runs, a
@@ -119,21 +119,21 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 # moments) takes most of a minute in a debug build on an idle runner and
 # passed it on the GitHub macOS runner; four minutes still ends a hang.
 [[profile.default.overrides]]
-filter = 'package(marspot) & test(/due_tests::allocation_fixture_day_passed_at_events_and_due/)'
+filter = 'package(marspot-shell) & test(/due_tests::allocation_fixture_day_passed_at_events_and_due/)'
 slow-timeout = { period = "60s", terminate-after = 4 }
 
 # The same day scanned once in shadow and once live takes 50 s each in a
 # debug build with nothing else on the runner, and ran past its minute
 # beside the rest of the scheduler's tests; four minutes still ends a hang.
 [[profile.default.overrides]]
-filter = 'package(marspot) & test(/fixture_tests::allocation_fixture_day_(in_shadow|live)_logs_and_writes_what_was_recorded/)'
+filter = 'package(marspot-shell) & test(/fixture_tests::allocation_fixture_day_(in_shadow|live)_logs_and_writes_what_was_recorded/)'
 slow-timeout = { period = "60s", terminate-after = 4 }
 
 # The fold-from-a-boundary check reads a whole transcript from every line
 # boundary: 3 s on an idle runner, 33 s and past its minute beside other
 # projects' jobs at load 30; four minutes still ends a hang.
 [[profile.default.overrides]]
-filter = 'package(marspot) & test(/fold_tail_check_tests::claudecode_fold_from_a_line_boundary/)'
+filter = 'package(marspot-shell) & test(/fold_tail_check_tests::claudecode_fold_from_a_line_boundary/)'
 slow-timeout = { period = "60s", terminate-after = 4 }
 
 # Each of the closed-loop tests in `loop_tests` starts a thread per week
