@@ -161,17 +161,25 @@ HOOK
   chmod +x "$hook"
 }
 
+# A runner is named as remote-sync names it; the login it syncs with is
+# the one to run the job as (wx64-debian has no ssh alias, and its user
+# is root, not ours).
+ssh_to() {
+  local f="$HOME/.cache/remote-sync/devices/$1" user addr
+  if [[ -r $f ]] && read -r user addr <"$f" && [[ -n $addr ]]; then echo "$user@$addr"; else echo "$1"; fi
+}
+
 # The login shell leads the job's process group; its pid stays written
 # down only while the job runs, so stopping it never reaches a group
 # that has since been reused.
 run_job() {
   local host=$1 job=$2 env=$3 cmd=$4
-  ssh "$host" "echo \$\$ > $PIDF; cd ~/work/$NAME && $env && export MARSPOT_GIT_SHA=$GIT_SHA && rustc -V && \
+  ssh "$(ssh_to "$host")" "echo \$\$ > $PIDF; cd ~/work/$NAME && $env && export MARSPOT_GIT_SHA=$GIT_SHA && rustc -V && \
     $cmd bin/_bounded.sh $TIMEOUT bin/ci-remote.sh --job $job; rc=\$?; rm -f $PIDF; exit \$rc" </dev/null
 }
 
 stop_job() {
-  ssh -o ConnectTimeout=5 "$1" "
+  ssh -o ConnectTimeout=5 "$(ssh_to "$1")" "
     if [ -f $PIDF ]; then kill -TERM -- -\$(cat $PIDF) 2>/dev/null; rm -f $PIDF; fi" \
     </dev/null >/dev/null 2>&1 || true
 }
