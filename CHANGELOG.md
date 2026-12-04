@@ -4,6 +4,41 @@ Notable changes for people using Marspot.
 
 Per-layer version numbers live in `version-vector.toml`.
 
+## 0.25.0
+
+- After Marspot updates itself, the version label in the toolbar shows
+  the change from the old version to the new one for a few seconds, so
+  you can see that the update arrived.
+- The accounts panel scrolls when it holds more accounts than fit, by
+  three rows per notch of a mouse wheel, and its usage chart has a row
+  for every account, including Codex accounts and account numbers of
+  two digits.
+- A new account is taken up while Marspot runs: once you log in to a new
+  numbered profile, Marspot plans with it, offers it in the menus and
+  can start helpers on it, without a restart. An account nobody is
+  logged in to is offered in no menu and chosen for no helper, and a
+  helper asked for on such an account names the command that logs it
+  in. A login replaced by another one keeps nothing of the old one's
+  usage, and one login reachable under two numbers counts as one
+  account.
+- A running helper can be given more time: `marspot-peer helper extend
+  NAME --minutes N`, or `HelperExtend` from an agent. Of Marspot's panes,
+  only the one that started it can extend it (a command run outside
+  Marspot's panes is not checked), and the total stays within six hours. A helper is reminded once, shortly
+  before its time ends, to write down where it stands. `--resume` takes
+  the helper's name or its conversation id; with several helpers in one
+  directory, a bare `--resume` lists them instead of guessing. These
+  need the `marspot-peer` of this release: install its disk image once
+  (an update from within Marspot does not replace `marspot-peer`).
+- One failed usage reading no longer counts an account as logged out, so
+  its panes are not moved away because of it.
+- A message sent to a Codex pane while Marspot was updating itself could
+  be accepted and then never arrive. It is now handed over again after
+  the update, and only if the pane had not already taken it up. A
+  message that still cannot be delivered is reported as failed to the
+  pane that sent it and, with the `marspot-peer` of this release, also
+  to the pane it was for.
+
 ## 0.24.0
 
 - You can read your Mac's panes and agent conversations from a browser.
