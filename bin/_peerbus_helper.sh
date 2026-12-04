@@ -15,6 +15,11 @@ at = 'args = ["mcp"]\n'
 open(sys.argv[1], "w").write(t.replace(at, at + 'default_tools_approval_mode = "approve"\n'))
 PY
 ln -s .codex "$HOME/.codex-profile-1"
+# a helper is started only on an account someone is logged in to; the
+# login is a plain file in the home the link leads to, as marspot takes
+# no link for one
+source "$ROOT/bin/_e2e-standin-login.sh"
+standin_login codex "$HOME/.codex" || fail "no stand-in codex login"
 
 send_once "$P2" "cd $SB/proj && codex"
 RP="$(wait_record "$P2" "" 60)" || fail "the helper's parent in pane $P2 never got an inbox"

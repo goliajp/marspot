@@ -46,6 +46,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/bin/_dev-sandbox.sh"
 source "$ROOT/bin/_sandbox-panes.sh"
+source "$ROOT/bin/_e2e-standin-login.sh"
 
 SD="$MARSPOT_STATE_DIR"
 BIN="$ROOT/target/release"
@@ -86,6 +87,11 @@ done
 rm -rf "$SB"
 mkdir -p "$SB/bin" "$SB/proj" "$REGISTRY"
 for p in .claude-profile-1 .codex-profile-1 .gemini-profile-1 .kimi-code-profile-1; do mkdir -p "$SB/home/$p"; done
+# a helper is started only on an account someone is logged in to
+standin_login claude "$SB/home/.claude-profile-1" || die "no stand-in claude login"
+standin_login codex "$SB/home/.codex-profile-1" || die "no stand-in codex login"
+standin_login gemini "$SB/home/.gemini-profile-1" || die "no stand-in gemini login"
+standin_login kimi "$SB/home/.kimi-code-profile-1" || die "no stand-in kimi login"
 ln -s "$ROOT/bin/_fake-claude.sh" "$SB/bin/claude"
 for a in codex gemini kimi; do ln -s "$ROOT/bin/_fake-helper-agent.py" "$SB/bin/$a"; done
 ln -s "$ROOT/bin/_fake-docker.sh" "$SB/bin/docker"
@@ -330,6 +336,9 @@ check "docker was told to remove its container" grep -q "^rm -f marspot-helper-.
 check "no container is left" bash -c "[[ -z \$(ls '$FAKE_DOCKER_DIR/ps') ]]"
 for (( i = 0; i < 20; i++ )); do [[ ! -e "$SD/helpers/$S_BOX" ]] && break; sleep 0.5; done
 check "its directory is gone" test ! -e "$SD/helpers/$S_BOX"
+# the checks below are of accounts with no login: codex's and gemini's
+# P1 lose the stand-in logins of the start here
+rm -f "${HOME:?}/.codex-profile-1/auth.json" "${HOME:?}/.gemini-profile-1/.gemini/oauth_creds.json"
 check "codex with no login there: no_account" bash -c "grep -q no_account <<<\"\$1\" && grep -q 'P1 has no login' <<<\"\$1\"" _ "$(start_helper codex 30 --container "Look around.")"
 check "and nothing was made in its account" test ! -e "$HOME/.codex-profile-1/auth.json"
 check "gemini with no login there: no_account" bash -c "grep -q no_account <<<\"\$1\"" _ "$(start_helper gemini 30 --container "Look around.")"
