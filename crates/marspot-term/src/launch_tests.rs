@@ -11,7 +11,7 @@ const SIGXFSZ: sys::c_int = 25;
 /// files and file size (in the 1024-byte blocks sh counts).
 const PROBE: &str = r#"
 use POSIX;
-my @fds = grep { -e "/dev/fd/$_" } 0..63;
+my @fds = grep { is_open($_) } 0..63;
 my $old = POSIX::SigSet->new; sigprocmask(SIG_BLOCK, POSIX::SigSet->new, $old);
 my @blocked = grep { $old->ismember($_) } 1..31;
 my @ignored = sort grep { defined $SIG{$_} && $SIG{$_} eq 'IGNORE' } keys %SIG;
@@ -62,7 +62,7 @@ fn setup(name: &str) -> Setup {
     // SAFETY: the parent's process group
     let pgrp = unsafe { sys::getpgrp() };
     let mut cmd = Command::new("/usr/bin/perl");
-    cmd.arg("-e").arg(PROBE).arg(pgrp.to_string()).current_dir(&dir);
+    cmd.arg("-e").arg(format!("{}{PROBE}", crate::fd_window::IS_OPEN_PL)).arg(pgrp.to_string()).current_dir(&dir);
     cmd.env("LAUNCH_PROBE_SET", "yes").env_remove("LAUNCH_PROBE_GONE");
     // SAFETY: a variable no other code reads; each test runs in a process of its own
     unsafe { std::env::set_var("LAUNCH_PROBE_GONE", "present") };
@@ -112,6 +112,8 @@ fn by_fork(name: &str) -> String {
 
 #[test]
 fn a_launched_child_inherits_what_a_forked_one_did_but_a_blocked_signal() {
+    // a probe in another test process looks up the same numbers meanwhile
+    let _peer = Peer::start();
     let old = by_fork("fork");
     let new = by_launch("launch", false, None);
     // the one difference on purpose: the fork, std's included, passed on
@@ -226,6 +228,35 @@ fn a_child_started_inside_a_creation_window_takes_nothing() {
     use crate::fd_window::{Seen, child_inside_window};
     // plain: the window is real and std's own child lands in it
     assert_eq!(child_inside_window(pipe_in_two_steps), Seen { plain: true, launched: false });
+}
+
+/// Another process looking up `/dev/fd/0` to `/dev/fd/2` over and over,
+/// as a probe in a test running beside this one does: each lookup resets
+/// the type of the node devfs shares between processes for that number.
+/// Ended and reaped when dropped, and gone by itself after 30 s.
+struct Peer(std::process::Child);
+
+impl Peer {
+    fn start() -> Peer {
+        let look = "my $end = time + 30; while (time < $end) { for (0..2) { open(my $h, '<', \"/dev/fd/$_\") and close $h } }";
+        let null = std::process::Stdio::null;
+        Peer(Command::new("/usr/bin/perl").args(["-e", look]).stdin(null()).stdout(null()).stderr(null()).spawn().unwrap())
+    }
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+#[test]
+fn the_open_check_never_reads_an_open_descriptor_as_closed_while_another_process_looks_it_up() {
+    let _peer = Peer::start();
+    let count = "my $miss = 0; for (1..100000) { is_open($_) or $miss++ for 0..2 } print $miss";
+    let out = Command::new("/usr/bin/perl").arg("-e").arg(format!("{}{count}", crate::fd_window::IS_OPEN_PL)).stdin(std::process::Stdio::null()).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "0", "{}", String::from_utf8_lossy(&out.stderr));
 }
 
 /// Spawn-and-reap time of `/usr/bin/true` from a process with 1 GiB

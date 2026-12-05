@@ -441,14 +441,14 @@ mod tests {
             marspot_sys::fcntl(fd, marspot_sys::F_SETFD, flags & !marspot_sys::FD_CLOEXEC);
         }
         let mut pty = Pty::spawn(PtyConfig {
-            program: "/bin/sh".into(),
-            args: vec!["-c".into(), format!("[ -e /dev/fd/{fd} ] && echo LEAKED{fd}; echo DONE")],
+            program: "/usr/bin/perl".into(),
+            args: vec!["-e".into(), format!("{}print \"LEAKED{fd}\\n\" if is_open({fd}); print \"DONE\\n\"", crate::fd_window::IS_OPEN_PL)],
             size: TerminalSize::default(),
             argv0: None,
             cwd: None,
             ..Default::default()
         })
-        .expect("spawn /bin/sh");
+        .expect("spawn perl");
         let out = String::from_utf8_lossy(&drain_until_eof_or_timeout(&mut pty, Duration::from_secs(2))).into_owned();
         assert!(out.contains("DONE"), "{out:?}");
         assert!(!out.contains("LEAKED"), "{out:?}");
