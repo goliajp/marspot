@@ -96,3 +96,34 @@ fn embed_a_helper_past_its_budget_is_ended() {
     assert!(ended.contains("tag: Some(\"ta\")"), "{ended}");
     std::fs::remove_file(sb.hold()).unwrap();
 }
+
+/// A helper starts on its task, so its agent registered but with no
+/// transcript yet has not begun: it reads Starting, never AwaitingInput
+/// on its way to Working.
+#[test]
+fn embed_a_registered_helper_with_no_transcript_is_still_starting() {
+    let mut sb = Sandbox::new();
+    let late = sb.dir.join("late-transcript");
+    sb.extra_env.push(("FAKE_EMBED_LATE_TRANSCRIPT".into(), late.to_string_lossy().into_owned()));
+    let mut h = sb.host();
+    let w1 = h.start(&sb, "w1");
+    h.wait_state(w1, "AwaitingInput", 20);
+    std::fs::write(&late, "").unwrap();
+    let a = helper(&mut h, "helper", &sb, "ta");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while sb.logged("gated").is_empty() {
+        assert!(std::time::Instant::now() < deadline, "the helper's agent never registered: {:?}", sb.logged("start"));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    // a scan that runs after the record is there: the one that sees w1's
+    // turn end; the listing waits for that scan to finish
+    let mark = h.mark();
+    assert!(h.cmd(&format!("say {w1} next t1 hi")).starts_with("ok say"));
+    h.wait_state_from(mark, w1, "AwaitingInput", 20);
+    let listed = h.cmd("helpers");
+    assert!(listed.contains(&format!("{a}:Host:Starting")), "{listed}");
+    std::fs::remove_file(&late).unwrap();
+    h.wait_line(20, |l| l.contains(&working(a)));
+    let waiting = format!("HelperState {{ h: HelperId({a}), state: AwaitingInput");
+    assert!(!h.seen.iter().any(|l| l.contains(&waiting)), "{}", h.seen.join("\n"));
+}

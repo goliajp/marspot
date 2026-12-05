@@ -30,7 +30,8 @@ pub(crate) struct Live {
     pub child: Option<Child>,
     pub control: Option<UnixStream>,
     pub state: State,
-    /// its agent has registered or written a transcript: until then the
+    /// its agent has registered or written a transcript (a helper's:
+    /// written a transcript, its task's turn begun): until then the
     /// terminal shows only the shell taking the launch line
     pub agent_up: bool,
     pub tag: Option<String>,

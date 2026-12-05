@@ -122,11 +122,14 @@ fn young_child(agent_pid: i32, transcript: &Path) -> bool {
 /// session with no transcript yet waits for input once its agent is
 /// registered.  `prompt` numbers a new approval.  The flag says whether
 /// the agent has come up at all: registered, or a transcript written.
+/// A helper starts on its task, so it never waits for input before its
+/// transcript is there: until then it has not come up.
 pub(crate) fn state(m: &Meta, prompt: &mut u64) -> (State, bool) {
     let path = transcript(m);
     let rec = record(m);
     let Some(text) = tail(&path) else {
-        return if rec.is_some() { (State::AwaitingInput, true) } else { (State::Busy, false) };
+        let up = rec.is_some() && m.helper.is_none();
+        return if up { (State::AwaitingInput, true) } else { (State::Busy, false) };
     };
     let first = activity_of(Some(&text), false);
     let activity = match (first, &rec) {
