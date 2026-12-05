@@ -16,12 +16,9 @@
 #     started, and only while they still run with this state dir.
 #   - dev_wipe_state removes the SANDBOX tree only.
 
-# Sandbox state dir.  /tmp keeps the unix socket path short (macOS caps
-# sun_path at 104 bytes) and survives nothing — a fresh box is fine.
-# Callers set ROOT before sourcing this; define it when they have not, so
-# a function here cannot build a path out of an empty variable.  Unset, it
-# expanded to an absolute-looking `/crates/...` that reads as a missing
-# file rather than a missing variable.
+# Sandbox state dir: /tmp keeps the unix socket path short (sun_path <= 104).
+# Callers set ROOT before sourcing this; define it when they have not, so no
+# function here builds a path such as `/crates/...` out of an empty variable.
 ROOT="${ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
 # shellcheck source=bin/_entry-shell.sh
 source "$(dirname "${BASH_SOURCE[0]}")/_entry-shell.sh"

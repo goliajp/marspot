@@ -261,8 +261,10 @@ state() { # name
 # The shell again after it was opened: the same panes on the same sessions.
 reattached() {
   two_panes
-  [[ "$(session_pid "$P1")" == "$S1" && "$(shell_of "$P1")" == "$Z1" && "$(session_pid "$P2")" == "$S2" && "$(shell_of "$P2")" == "$Z2" ]] \
-    || bad "the app did not attach to the sessions it had (now $(session_pid "$P1")/$(shell_of "$P1") $(session_pid "$P2")/$(shell_of "$P2"))"
+  local s1 z1 s2 z2
+  s1="$(session_pid "$P1")"; z1="$(shell_of "$P1")"; s2="$(session_pid "$P2")"; z2="$(shell_of "$P2")"
+  [[ $s1 == "$S1" && $z1 == "$Z1" && $s2 == "$S2" && $z2 == "$Z2" ]] \
+    || bad "the app did not attach to the sessions it had (now $s1/$z1 $s2/$z2)"
 }
 
 # Opens the app with two panes; leaves a launcher in pane 1 that starts
