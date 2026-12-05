@@ -4,6 +4,32 @@
 use marspot_term::id_hash::IdMap;
 use super::*;
 
+/// `marspot-shell --send <pane> <text…>`: the rest of argv is the
+/// message, joined with spaces, so it can be written without quoting in
+/// the common case.  The exit status.
+pub(super) fn send_main(args: &[String]) -> i32 {
+    let target = args.get(2).cloned().unwrap_or_default();
+    let text = args[3.min(args.len())..].join(" ");
+    if target.is_empty() || text.is_empty() {
+        eprintln!("usage: marspot-shell --send <pane> <text…>");
+        return 2;
+    }
+    match cli_socket::send_text(&target, &text) {
+        Ok((true, msg)) => {
+            println!("{msg}");
+            0
+        }
+        Ok((false, msg)) => {
+            eprintln!("{msg}");
+            1
+        }
+        Err(e) => {
+            eprintln!("cannot reach the running shell: {e}");
+            1
+        }
+    }
+}
+
 impl ShellApp {
     /// Every pane in `obs` as `(session id, cwd, title)`.
     pub(super) fn live_panes(obs: &observe::Observation) -> Vec<(u64, String, String)> {
