@@ -27,6 +27,14 @@ pub(in crate::plugins) struct Question {
     pub bytes: u64,
     /// Ms between a key reaching the program and what it draws for it.
     pub takes: u64,
+    /// After a key reaches it, it rewrites its status line in place:
+    /// at each of these ms after the key, this many bytes, the screen as
+    /// it was.
+    pub status: Vec<(u64, u64)>,
+    /// Ms from the program coming up to its first drawing of this, the
+    /// first question; until then it has written only a few bytes
+    /// setting up the screen.
+    pub appears: u64,
 }
 
 impl Question {
@@ -80,12 +88,21 @@ struct Program {
     gone_at: Option<u64>,
     /// Keys on their way in, with the ms each is taken at.
     inbox: VecDeque<(u64, Vec<u8>)>,
+    /// Status line rewrites due: the ms each is written at, its bytes.
+    status_at: VecDeque<(u64, u64)>,
+    /// The ms its first question is first drawn at, and the bytes it
+    /// writes setting up the screen before then.
+    shows_at: u64,
+    setup: u64,
     then: Then,
 }
 
 impl Program {
     fn arrive(&mut self, k: Vec<u8>, ms: u64) {
         let takes = self.asks.first().map_or(0, |q| q.takes);
+        if let Some(q) = self.asks.first() {
+            self.status_at = q.status.iter().map(|&(after, bytes)| (ms + after, bytes)).collect();
+        }
         self.inbox.push_back((ms + takes, k));
         self.take_due(ms);
     }
@@ -121,6 +138,15 @@ impl Program {
             self.asks.remove(0);
             (self.cursor, self.gone_at, self.repaint) = (0, None, 1);
         }
+    }
+
+    /// The bytes of the status line rewrites due by `ms`.
+    fn status(&mut self, ms: u64) -> u64 {
+        let mut n = 0;
+        while let Some((_, bytes)) = self.status_at.pop_front_if(|(t, _)| *t <= ms) {
+            n += bytes;
+        }
+        n
     }
 
     /// Draw what is due onto `screen`; the bytes it took.
@@ -165,7 +191,7 @@ pub(in crate::plugins) fn run_dialogs_then(
     let (state, env, host) = setup();
     let mut r = OpRunner::new(op, env);
     let mut starts = Some(starts);
-    let mut p = Program { asks: Vec::new(), cursor: 0, repaint: 0, refused: false, gone_at: None, inbox: VecDeque::new(), then };
+    let mut p = Program { asks: Vec::new(), cursor: 0, repaint: 0, refused: false, gone_at: None, inbox: VecDeque::new(), status_at: VecDeque::new(), shows_at: 0, setup: 0, then };
     let (mut seen_keys, mut keys, mut drawn) = (0usize, Vec::new(), 0u64);
     let (mut locked, mut freed) = (false, None);
     let (mut ms, mut last_key_ms) = (0u64, None);
@@ -183,6 +209,8 @@ pub(in crate::plugins) fn run_dialogs_then(
             state.present.lock().unwrap().push(program);
             state.alive.lock().unwrap().push(program);
             p.asks = f();
+            let appears = p.asks.first().map_or(0, |q| q.appears);
+            (p.shows_at, p.setup) = (ms + appears, if appears > 0 { 30 } else { 0 });
             seen_keys = state.sent.lock().unwrap().len();
             p.repaint = 1;
         }
@@ -203,7 +231,10 @@ pub(in crate::plugins) fn run_dialogs_then(
         // it draws once the run is waiting for it to, as a real start
         // takes longer than the ticks before that
         if starts.is_none() && !p.refused && r.at >= drawing_from {
-            grow += p.draw(&state.replayed);
+            grow += match ms >= p.shows_at {
+                true => p.draw(&state.replayed) + p.status(ms),
+                false => std::mem::take(&mut p.setup),
+            };
         }
         drawn += grow;
         *state.out_len.lock().unwrap() += grow;

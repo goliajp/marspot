@@ -69,6 +69,8 @@ fn trust_question(dir: &str) -> Question {
         linger: None,
         bytes: 1800,
         takes: 0,
+        status: Vec::new(),
+        appears: 0,
     }
 }
 
@@ -82,6 +84,8 @@ fn bypass_question() -> Question {
         linger: None,
         bytes: 1800,
         takes: 0,
+        status: Vec::new(),
+        appears: 0,
     }
 }
 

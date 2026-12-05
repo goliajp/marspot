@@ -94,6 +94,40 @@ fn switch_trust_a_look_again_holds_the_wait_only_until_it_is_due() {
     assert!(waited <= 5_000, "ended {waited} ms after the Enter");
 }
 
+/// A dialog over the first frame's 2 KB floor, drawn while the first
+/// frame's wait is already sampling the pane (the fake pane's terminal
+/// never declares itself, so the wait before it gives up at 3 s), whose
+/// Enter claude takes 2.5 s to draw.  Meanwhile it rewrites its status
+/// line in place twice (60 B each, 200-250 ms apart, the first 1-1.4 s
+/// after the key) and nothing else: after the second the pane pauses
+/// for longer than a status line tick needs, with the dialog still up
+/// and under 256 B drawn over the first frame's 1.5 s.  The screen
+/// since the key has not been read yet, so no first frame is taken
+/// from the dialog: the switch waits for claude to answer and reaches
+/// the conversation.
+#[test]
+fn switch_trust_a_status_line_rewrite_after_a_key_is_not_a_first_frame() {
+    let (mut off, mut runs) = (Vec::new(), 0);
+    for appears in (4_600..=5_000).step_by(100) {
+        for first in (1_000..=1_400).step_by(25) {
+            for gap in (200..=250).step_by(10) {
+                runs += 1;
+                let f = Fixture::new(&format!("tick-{appears}-{first}-{gap}"), &[6]);
+                let dir = f.dir.clone();
+                let status = vec![(first, 60), (first + gap, 60)];
+                let ran = run_dialogs(f.op(false), CLAUDE, move || {
+                    vec![Question { bytes: 2600, takes: 2_500, status, appears, ..trust_question(&dir) }]
+                });
+                if ran.outcome != Some(OpOutcome::Done) || (ran.open, ran.refused) != (0, false) || ran.keys != [b"\r".to_vec()] {
+                    let quiet: Vec<&String> = ran.logs.iter().filter(|l| l.contains(".quiet")).collect();
+                    off.push(format!("{appears}/{first}/{gap}: {:?} open={} keys={:?} {quiet:?}", ran.outcome, ran.open, ran.keys));
+                }
+            }
+        }
+    }
+    assert!(off.is_empty(), "{} of {runs} runs ended off the conversation:\n{}", off.len(), off.join("\n"));
+}
+
 /// A temp file a write left behind (the writer died before its rename)
 /// is cleared at the next switch into that profile: one of a process
 /// that is gone, and one under this process's own pid that no carry of

@@ -9,7 +9,9 @@
 //! once the pane has gone still and presses what it is told, or ends
 //! the run with the note it gives.  Until the pane draws after a key,
 //! the screen is still the dialog the key went to, and the wait goes
-//! on; a key after which the pane draws nothing at all within
+//! on, as it does until the screen since the key has been read once
+//! (or the key is [`DRAWN_WITHIN`] old); a key after which the pane
+//! draws nothing at all within
 //! [`DRAWN_WITHIN`] did not answer anything: the run ends then, with a
 //! note, rather than at the step's deadline.
 
@@ -97,8 +99,15 @@ impl OpRunner {
             // that never goes still past then is left to the usual ends
             let pending = seen.again_at.is_some_and(|t| now < t);
             let due = seen.again_at.is_some_and(|t| now >= t);
+            // a few bytes after a key (a status line, the cursor) are not
+            // the key drawn: until the screen since the key has been read,
+            // it may still be the dialog, and a pause after those bytes
+            // is no first frame
+            let unread = seen.pressed.as_ref().is_some_and(|(at_len, at, _)| {
+                seen.read_at.is_none_or(|r| r <= *at_len) && now.saturating_duration_since(*at) < DRAWN_WITHIN
+            });
             if quiet < STILL_FOR || (seen.read_at == Some(len) && !due) {
-                return pending;
+                return pending || unread;
             }
             (seen.read_at, seen.again_at) = (Some(len), None);
             seen.pressed.as_ref().map(|(_, at, _)| now.saturating_duration_since(*at))
