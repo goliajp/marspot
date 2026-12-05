@@ -261,7 +261,7 @@ pub(crate) fn stage_from(state: &Path, src: &Path, differ: bool) -> PathBuf {
 }
 
 /// The last lines the sandbox's processes logged, for a failure message.
-fn log_tail(state: &Path) -> String {
+pub(crate) fn log_tail(state: &Path) -> String {
     let mut out = String::new();
     for e in std::fs::read_dir(state.join("logs")).into_iter().flatten().flatten() {
         let body = std::fs::read_to_string(e.path()).unwrap_or_default();

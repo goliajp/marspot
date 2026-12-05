@@ -158,6 +158,12 @@ impl Shadow {
         self.note(pos);
         if looked && !self.parent_gone {
             self.parent_gone = !self.parent.is_some_and(|(pid, start)| alive(pid, start));
+            // a look that finds the parent alive waits for the next report
+            // of its exit; said so a late end can be told from a missed one
+            if !self.parent_gone {
+                lx_event!("L3_SHADOW_PARENT_LIVES", "looked at the parent; it is still there", session_id = self.sid,
+                    parent = self.cfg.parent);
+            }
         }
         if self.parent_gone {
             Some("the parent session is gone")

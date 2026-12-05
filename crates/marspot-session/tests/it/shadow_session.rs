@@ -11,7 +11,7 @@ use marspot_term::session_registry::{read_session_entry, session_dir, session_so
 use marspot_term::shell_proto::{DoneCode, MsgType, SessionShadow, encode_session_shadow};
 
 use crate::pane_link::{Link, Reply, bin, screen_shows, wait};
-use crate::self_execv::{Sandbox, count_in_log, stage};
+use crate::self_execv::{Sandbox, count_in_log, log_tail, stage};
 use crate::support::{COLS, ROWS, Session};
 
 pub(crate) fn sid(n: u64) -> u64 {
@@ -146,9 +146,14 @@ fn shadow_session_started_under_a_child_goes_under_its_parent() {
     assert_eq!(shadow_of(3), sid(1), "under the pane at the top, not the child it named");
     assert!(count_in_log(sandbox.path(), "L3_SHADOW_FLATTENED") >= 1, "said in the log");
     assert!(exits_within(&mut c, 0.5).is_none(), "it lives while its parent does");
+    let killed_at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis();
     kill(&a);
-    exits_within(&mut b, 2.0).expect("one child ends with the top");
-    exits_within(&mut c, 2.0).expect("the other too");
+    let ends = |s: &mut Session, what: &str| {
+        exits_within(s, 2.0)
+            .unwrap_or_else(|| panic!("{what}; the top was killed at {killed_at} ms\n{}", log_tail(sandbox.path())));
+    };
+    ends(&mut b, "one child ends with the top");
+    ends(&mut c, "the other too");
     assert_gone(2, &rb);
     assert_gone(3, &rc);
     let _ = a.child.wait();
@@ -245,3 +250,5 @@ fn shadow_session_moved_to_a_window_stays_normal_across_a_swap() {
     ra.delete();
     rb.delete();
 }
+
+
