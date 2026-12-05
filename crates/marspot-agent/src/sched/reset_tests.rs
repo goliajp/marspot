@@ -88,7 +88,7 @@ fn a_fable_reset_refills_the_window_and_gives_its_use_back_to_the_week() {
 }
 
 /// A grant that refills the window alone and takes a fixed amount off
-/// the week's usage (no Claude reset does; a grant may say so).
+/// the week's usage (no reset kind known today does; a grant may say so).
 fn window_cut(cut: f64, ends_h: Option<f64>) -> Supply {
     Supply { week: false, window: true, gives_back_week: false, week_cut: WeekCut::Fixed(cut), moves_week: false, requires_limit: true, starts_h: 0.0, ends_h, left: 1, usable_below_left: None }
 }
