@@ -81,10 +81,15 @@ pub(crate) struct Shadow {
     parent: Option<(i32, u64)>,
     /// The parent could not be confirmed, or its process went.
     parent_gone: bool,
+    /// Looks that found the parent alive and were logged; capped, as the
+    /// fallback without a watcher looks every few seconds for good.
+    lives_logged: u8,
     /// The output position and input count last seen, and when either moved.
     seen: (u64, u64),
     active_at: Instant,
 }
+
+const LIVES_LOG_CAP: u8 = 32;
 
 impl Shadow {
     pub(crate) fn new(sid: u64, cfg: ShadowCfg, watcher: Option<&Watcher>) -> Self {
@@ -93,6 +98,7 @@ impl Shadow {
             cfg,
             parent: None,
             parent_gone: false,
+            lives_logged: 0,
             seen: (0, crate::input::count()),
             active_at: Instant::now(),
         };
@@ -158,6 +164,13 @@ impl Shadow {
         self.note(pos);
         if looked && !self.parent_gone {
             self.parent_gone = !self.parent.is_some_and(|(pid, start)| alive(pid, start));
+            // a look that finds the parent alive waits for the next report
+            // of its exit; said so a late end can be told from a missed one
+            if !self.parent_gone && self.lives_logged < LIVES_LOG_CAP {
+                self.lives_logged += 1;
+                lx_event!("L3_SHADOW_PARENT_LIVES", "looked at the parent; it is still there", session_id = self.sid,
+                    parent = self.cfg.parent);
+            }
         }
         if self.parent_gone {
             Some("the parent session is gone")
