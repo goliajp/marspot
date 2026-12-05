@@ -31,7 +31,8 @@ struct Setup {
 }
 
 /// A parent holding a descriptor without close-on-exec, a "region" to
-/// hand over as fd 4, SIGXFSZ ignored, SIGUSR1 blocked on this thread,
+/// hand over as fd 4, SIGXFSZ ignored, SIGTERM and SIGUSR1 blocked on
+/// this thread (a session process blocks SIGTERM around its own exec),
 /// and soft limits no runner sets: 300 open files, files up to 1 GiB.
 fn setup(name: &str) -> Setup {
     let dir = std::env::temp_dir().join(format!("launch-probe-{}-{name}", std::process::id()));
@@ -47,6 +48,7 @@ fn setup(name: &str) -> Setup {
         let mut set: sys::sigset_t = std::mem::zeroed();
         sys::sigemptyset(&mut set);
         sys::sigaddset(&mut set, sys::SIGUSR1);
+        sys::sigaddset(&mut set, sys::SIGTERM);
         sys::sigprocmask(sys::SIG_BLOCK, &set, std::ptr::null_mut());
         for (res, soft) in [(sys::RLIMIT_NOFILE, 300), (sys::RLIMIT_FSIZE, 1 << 30)] {
             let mut l = sys::rlimit { rlim_cur: 0, rlim_max: 0 };
@@ -109,19 +111,26 @@ fn by_fork(name: &str) -> String {
 }
 
 #[test]
-fn a_launched_child_inherits_what_a_forked_one_did() {
+fn a_launched_child_inherits_what_a_forked_one_did_but_a_blocked_signal() {
     let old = by_fork("fork");
     let new = by_launch("launch", false, None);
-    // whatever this process inherited from the runner, both children agree
-    assert_eq!(old.replace("-fork", "-launch"), new, "the forked child, then the launched one");
+    // the one difference on purpose: the fork, std's included, passed on
+    // the calling thread's mask (SIGTERM and SIGUSR1); the launch
+    // blocks nothing
+    let blocked = |r: &str| r.lines().find_map(|l| l.strip_prefix("blocked=")).map(str::to_string);
+    let (a, b) = (sys::SIGTERM.min(sys::SIGUSR1), sys::SIGTERM.max(sys::SIGUSR1));
+    assert_eq!(blocked(&old), Some(format!("{a} {b}")), "{old}");
+    assert_eq!(blocked(&new).as_deref(), Some(""), "{new}");
+    // otherwise, whatever this process inherited from the runner, both children agree
+    let unmasked = |r: &str| r.lines().filter(|l| !l.starts_with("blocked=")).map(|l| format!("{l}\n")).collect::<String>();
+    assert_eq!(unmasked(&old).replace("-fork", "-launch"), unmasked(&new), "the forked child, then the launched one");
     // and what this test set is as it set it: SIGXFSZ stays ignored,
-    // SIGPIPE (which the Rust runtime ignores here) is back to its default,
-    // SIGUSR1 (30) blocked on this thread stays blocked
+    // SIGPIPE (which the Rust runtime ignores here) is back to its default
     let ignored: Vec<&str> = new.lines().find_map(|l| l.strip_prefix("ignored=")).unwrap_or_default().split(' ').collect();
     assert!(ignored.contains(&"XFSZ") && !ignored.contains(&"PIPE"), "{new}");
     let pid = std::process::id();
     let rest: String = new.lines().filter(|l| !l.starts_with("ignored=")).map(|l| format!("{l}\n")).collect();
-    let expected = format!("fds=0 1 2 4\nblocked=30\nleader=0\ngroup=parent's\ncwd=launch-probe-{pid}-launch\nset=yes\ngone=-\nlimits=300 1048576\n");
+    let expected = format!("fds=0 1 2 4\nblocked=\nleader=0\ngroup=parent's\ncwd=launch-probe-{pid}-launch\nset=yes\ngone=-\nlimits=300 1048576\n");
     assert_eq!(rest, expected);
 }
 

@@ -58,10 +58,10 @@ pub(super) fn spawn(cmd: &Command, opts: &Opts) -> io::Result<Child> {
                 for sig in [sys::SIGHUP, sys::SIGINT, sys::SIGQUIT, sys::SIGTERM] {
                     sys::signal(sig, sys::SIG_DFL);
                 }
-                let mut none: sys::sigset_t = std::mem::zeroed();
-                sys::sigemptyset(&mut none);
-                sys::sigprocmask(sys::SIG_SETMASK, &none, std::ptr::null_mut());
             }
+            let mut none: sys::sigset_t = std::mem::zeroed();
+            sys::sigemptyset(&mut none);
+            sys::sigprocmask(sys::SIG_SETMASK, &none, std::ptr::null_mut());
             crate::inherited_fds::close_inherited(limit, &keep);
             Ok(())
         });

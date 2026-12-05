@@ -16,8 +16,10 @@
 //! [`Opts`]), descriptors 0-2 as `Opts` says and those in `Opts::fds`,
 //! and nothing else (`POSIX_SPAWN_CLOEXEC_DEFAULT`): a descriptor
 //! another thread holds between its creation and `FD_CLOEXEC` never
-//! reaches it.  The calling thread's signal mask, as a fork gives it,
-//! and SIGPIPE back to its default, as `Command` gives every child.
+//! reaches it.  No signal blocked, whatever the calling thread blocks
+//! (a session process blocks SIGTERM around its own exec, and std's
+//! `Command` would pass that on), and SIGPIPE back to its default, as
+//! `Command` gives every child.
 
 use std::io;
 use std::os::fd::RawFd;
@@ -65,8 +67,8 @@ pub struct Opts<'a> {
     /// The child's environment is only what the `Command` sets, as after
     /// `Command::env_clear` (which a `Command` does not let us read back).
     pub clear_env: bool,
-    /// The child starts with no signal blocked and SIGHUP, SIGINT,
-    /// SIGQUIT and SIGTERM at their defaults too: for a pane's shell,
+    /// The child starts with SIGHUP, SIGINT, SIGQUIT and SIGTERM at
+    /// their defaults too: for a pane's shell,
     /// which must be able to take its hangup whatever this process was
     /// started with.
     pub reset_signals: bool,

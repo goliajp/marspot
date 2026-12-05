@@ -155,14 +155,9 @@ impl Attr {
         let mut flags = sys::POSIX_SPAWN_CLOEXEC_DEFAULT | sys::POSIX_SPAWN_SETSIGMASK | sys::POSIX_SPAWN_SETSIGDEF;
         let mut mask: sys::sigset_t = 0;
         let mut dfl: sys::sigset_t = 0;
-        // SAFETY: plain values; an initialised attribute set.  The mask
-        // read is this thread's, the one a fork here would have passed on
+        // SAFETY: plain values; an initialised attribute set
         unsafe {
-            if opts.reset_signals {
-                sys::sigemptyset(&mut mask);
-            } else {
-                sys::sigprocmask(sys::SIG_BLOCK, std::ptr::null(), &mut mask);
-            }
+            sys::sigemptyset(&mut mask);
             sys::sigemptyset(&mut dfl);
             sys::sigaddset(&mut dfl, sys::SIGPIPE);
             if opts.reset_signals {

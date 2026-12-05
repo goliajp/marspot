@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1406"  # a pane shell trampoline answers with its protocol before its exec
-core    = "0.12.960"  # a pane shell trampoline answers with its protocol before its exec
-session = "0.11.558"  # a pane shell trampoline answers with its protocol before its exec
+shell   = "0.7.1407"  # every launched child starts with no signal blocked
+core    = "0.12.961"  # every launched child starts with no signal blocked
+session = "0.11.559"  # every launched child starts with no signal blocked
