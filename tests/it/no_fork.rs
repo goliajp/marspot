@@ -16,9 +16,6 @@ fn root() -> &'static Path {
 
 /// `(file, uses)`: the files that still fork, and how many times.
 const LEFT: &[(&str, usize)] = &[
-    // the shell starting the madcawl host and the remote clients' process
-    ("src/bin/marspot-shell/platform/madcawl_host/process.rs", 1),
-    ("src/bin/marspot-shell/platform/remote/process.rs", 1),
     // an L3 starting an owner shell
     ("crates/marspot-session/src/owner_watch.rs", 1),
     // curl for the usage reading

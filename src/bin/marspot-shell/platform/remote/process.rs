@@ -4,14 +4,14 @@
 use std::fs;
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::fd::AsRawFd;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use marspot_term::{lx_info, lx_warn};
 
 use super::Config;
 use super::super::madcawl_host::process::terminate;
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// Its own log is cut back to nothing at a start past this.
 const LOG_CAP: u64 = 1 << 20;
@@ -39,11 +39,12 @@ pub(super) fn spawn(cfg: &Config) -> io::Result<i32> {
         .args(cfg.want.relay.iter().flat_map(|r| ["--relay", r.as_str()]))
         .args(cfg.want.relay_ca.iter().flat_map(|c| ["--relay-ca", c.as_str()]))
         .args(cfg.want.listen.iter().flat_map(|l| ["--listen", l.as_str()]))
-        .args(cfg.want.origins.iter().flat_map(|o| ["--origin", o.as_str()]))
-        .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log);
-    let pid = cmd.clean_spawn()?.id() as i32;
+        .args(cfg.want.origins.iter().flat_map(|o| ["--origin", o.as_str()]));
+    // never fork here: the shell has other threads; no descriptor of
+    // the shell's beyond these reaches the child
+    let null = fs::File::open("/dev/null")?;
+    let fds = [(null.as_raw_fd(), 0), (log.as_raw_fd(), 1), (log.as_raw_fd(), 2)];
+    let pid = marspot_term::launch::spawn(&cmd, &marspot_term::launch::Opts { fds: &fds, ..Default::default() })?.id() as i32;
     lx_info!("remote.started", "the remote clients' process started", pid = pid, relay = cfg.want.relay.as_deref().unwrap_or(""), listen = cfg.want.listen.as_deref().unwrap_or(""));
     Ok(pid)
 }
