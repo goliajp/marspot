@@ -301,7 +301,7 @@ dev_pasteboard_set "$MARKER" || fail "could not set the pasteboard"
 
 MENU=(
   # the script starts with the menu bar, well before the panes are up
-  'wait:8000'
+  'wait:8000' 'key:f2'
   # each panel over the one before, the last closed by its own item
   'Settings' 'Layout' 'Processes' 'Accounts' 'Helpers' 'Shortcuts' 'Shortcuts'
   'Settings' 'ClosePanel'
@@ -361,7 +361,7 @@ commands="$(field DEV_MENU_AUDIT commands)"
 grep -q $'\tDEV_MENU_STEP_FAILED\t' "$APPLOG" && fail "a step named an item the menu bar does not have"
 grep $'\tDEV_MENU_STEP\t' "$APPLOG" | grep -Eqv $'\tenabled=1(\t|$)' && fail "an item was greyed out when chosen"
 chosen="$(grep $'\tMENU_COMMAND\t' "$APPLOG" | tr '\t' '\n' | sed -n 's/^command=//p')"
-want_chosen="$(printf '%s\n' "${MENU[@]}" | grep -v '^wait:')"
+want_chosen="$(printf '%s\n' "${MENU[@]}" | grep -Ev '^(wait|key):')"
 [[ "$chosen" == "$want_chosen" ]] || fail "the items that ran are not the ones chosen: $(printf '%s' "$chosen" | tr '\n' ' ')"
 grep $'\tMENU_COMMAND\t' "$APPLOG" | grep -Eqv $'\tdelivered=1(\t|$)' && fail "a chosen item reached no window"
 echo "==> chosen with a key window: $(grep $'\tDEV_MENU_STEP\t' "$APPLOG" | grep -c $'\tkey_window=1') of $(grep -c $'\tDEV_MENU_STEP\t' "$APPLOG") (without one the key-window lookup is not exercised: a script's choice goes to the first window)"
@@ -379,6 +379,11 @@ printf '%s\n' "$menu_events" | sed 's/^/    /'
   printf '%s\n' "$MENU_EXPECTED" | sed 's/^/    /'
   fail "choosing from the menu did not do what the chords do"
 }
+python3 - "$REC_DIR" <<'PYTHON' || fail "AppKit F2 did not reach the pane exactly once"
+import pathlib, sys
+data = [p.read_bytes() for p in pathlib.Path(sys.argv[1]).glob("pane.*.bytes")]
+assert sum(b.count(b"\x1bOQ") for b in data) == 1, data
+PYTHON
 pasted="$(cat "$REC_DIR"/pane.*.bytes | grep -c "$MARKER")"
 (( pasted == 1 )) || fail "Paste from the menu reached a pane $pasted times"
 windows="$(dev_windows_of "$(dev_shell_pid)" | grep -c '^0 ')"

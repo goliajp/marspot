@@ -579,7 +579,10 @@ define_class!(
             // strip's `x` bypass the IME: none depends on it passing them.
             let composing = !self.ivars().marked_text.borrow().is_empty();
             let window = self.ivars().window_id.get();
-            if mods.super_ || mods.control || crate::app_strip_keys::plain_x(window, event.keyCode(), mods, composing) {
+            // AppKit can consume F-keys as unmapped text commands. Outside a
+            // composition they belong to the terminal, including Fn+F2.
+            let function = !composing && crate::app_keys::function_key(event.keyCode()).is_some();
+            if mods.super_ || mods.control || function || crate::app_strip_keys::plain_x(window, event.keyCode(), mods, composing) {
                 if let Some(ev) = nsevent_to_mars_key(event, KeyState::Pressed) {
                     dispatch_event_for(self.ivars().window_id.get(), EventKind::Key(ev, mods));
                 }
