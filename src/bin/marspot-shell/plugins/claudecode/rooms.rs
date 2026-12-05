@@ -140,6 +140,8 @@ mod tests {
             as_of_7d: None,
             tier: "default_claude_max_20x".into(),
             login: Default::default(),
+            read_at_profile: None,
+            account_id: None,
         }
     }
 

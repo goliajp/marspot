@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use super::allocation_attrib::{Found, id_of, row_of};
 use super::fable_need::{self, MARK_FOR, Marks};
 use super::quota::{self, Room};
 use super::{BindMeta, CcActivity, ScanResult, SessionInfo, account, rooms};
@@ -104,7 +105,7 @@ pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>
         return Snapshot { now, live: result.sessions_seen.clone(), ..Snapshot::default() };
     };
     let email = |p: u8| result.profiles.iter().find(|(n, _)| *n == p).and_then(|(_, e)| e.clone());
-    let accounts = accounts_of(&result.profiles, usage, now);
+    let accounts = accounts_of(&result.profiles, &super::profiles::login_ids(), usage, now);
     let rooms: Vec<(u8, Room)> = rooms::rooms_for(&result.profiles.iter().map(|(n, _)| *n).collect::<Vec<_>>(), &usage.accounts, email, now);
     let mut panes: Vec<PaneIn> = result.new_meta.iter().filter_map(|(sid, m)| pane_in(*sid, m, result, seen, marks, &rooms, now)).collect();
     panes.iter_mut().for_each(|p| p.profile = first_of(&result.profiles, p.number));
@@ -113,16 +114,17 @@ pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>
 }
 
 /// Each numbered profile's account as the feed reads it, `profiles`
-/// pairing each with its address: the planner's input made from the
+/// pairing each with its address and `ids` with its account's id (see
+/// `allocation_attrib`): the planner's input made from the
 /// account model's reading.  The planner reads no balance, so no
 /// wallet is read here.
-pub(super) fn accounts_of(profiles: &[(u8, Option<String>)], usage: &marspot::cc_usage::CcUsage, now: i64) -> Vec<AccountIn> {
+pub(super) fn accounts_of(profiles: &[(u8, Option<String>)], ids: &[(u8, Option<String>)], usage: &marspot::cc_usage::CcUsage, now: i64) -> Vec<AccountIn> {
     let resets = marspot::agent_resets::read(now);
     profiles
         .iter()
         .filter(|(p, _)| first_of(profiles, *p) == *p)
         .filter_map(|(p, mail)| {
-            let a = usage.accounts.iter().find(|a| Some(&a.email) == mail.as_ref())?;
+            let Found::Row(a) = row_of(usage, *p, mail.as_deref(), id_of(ids, *p)) else { return None };
             account_in(&account::account(*p, a, None, account::grants(&resets, *p), KAPPA_FABLE, now), now).map(|x| logged_in_window(x, &a.status))
         })
         .collect()

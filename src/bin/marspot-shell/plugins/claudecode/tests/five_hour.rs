@@ -25,6 +25,8 @@ fn ultra(email: &str, status: &str, five: Option<(f64, Option<i64>)>, u7: f64) -
     CcAccount {
         tier: "default_claude_max_20x".into(),
         login: Default::default(),
+        read_at_profile: None,
+        account_id: None,
         util_5h: five.map(|(u, _)| u),
         reset_5h: five.and_then(|(_, reset)| reset),
         name: email.into(),

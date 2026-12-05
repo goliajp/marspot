@@ -65,6 +65,7 @@ mod plugin;
 mod construct;
 mod bind_meta;
 mod allocation_adapter;
+mod allocation_attrib;
 mod allocation_budget;
 mod allocation_decide;
 mod allocation_handover;

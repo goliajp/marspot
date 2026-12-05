@@ -29,7 +29,7 @@ pub(in crate::plugins) fn on_scan(usage: Option<&marspot::cc_usage::CcUsage>) {
     let profiles: Vec<(u8, Option<String>)> =
         handoff::profiles(handoff::Agent::Claude).iter().map(|(n, _)| (*n, crate::plugins::claudecode::profiles::profile_email(&home, *n))).collect();
     let now = marspot_accounts::unix_now();
-    match usage::write(d, &readings_of(&accounts_of(&profiles, usage, now), usage.generated_at)) {
+    match usage::write(d, &readings_of(&accounts_of(&profiles, &crate::plugins::claudecode::profiles::login_ids(), usage, now), usage.generated_at)) {
         Ok(()) => WRITTEN.store(usage.generated_at, Ordering::Relaxed),
         Err(e) => marspot::lx_warn!("accounts.readings_write_failed", &e.to_string()),
     }

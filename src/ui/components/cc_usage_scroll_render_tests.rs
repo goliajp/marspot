@@ -54,6 +54,8 @@ fn feeds(n: usize, last: &str) -> (CcUsage, CodexUsage) {
             as_of_7d: None,
             tier: String::new(),
             login: LoginFacts::default(),
+            read_at_profile: None,
+            account_id: None,
         }
     });
     let codex = (0..codex).map(|i| CxAccount {

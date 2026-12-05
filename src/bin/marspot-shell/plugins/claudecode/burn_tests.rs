@@ -21,6 +21,8 @@ fn row(u7: f64, fable: f64, at: i64, reset: i64) -> CcAccount {
         as_of_7d: None,
         tier: "default_claude_max_20x".into(),
         login: Default::default(),
+        read_at_profile: None,
+        account_id: None,
     }
 }
 

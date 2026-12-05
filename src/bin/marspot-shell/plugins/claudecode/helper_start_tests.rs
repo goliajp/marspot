@@ -67,7 +67,7 @@ fn helper(sid: u64, profile: u8) -> PaneIn {
 fn publish(tag: &str, at: i64, panes: &[(PaneIn, (f64, f64))]) {
     let usage = marspot::cc_usage::read().expect("marspot's own feed");
     let mails: Vec<(u8, Option<String>)> = (1u8..=2).map(|n| (n, Some(format!("{tag}{n}@example")))).collect();
-    let snap = Snapshot { now: at, accounts: accounts_of(&mails, &usage, at), panes: panes.iter().map(|p| p.0.clone()).collect(), ..Snapshot::default() };
+    let snap = Snapshot { now: at, accounts: accounts_of(&mails, &[], &usage, at), panes: panes.iter().map(|p| p.0.clone()).collect(), ..Snapshot::default() };
     let rates: Vec<(f64, f64)> = panes.iter().map(|p| p.1).collect();
     View::from_rates(&snap, &rates, 0.0).publish();
 }
