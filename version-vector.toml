@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1412"  # carries the hook carrier that forks only with one thread (marspot-peer)
-core    = "0.12.964"  # a pane spawn waits for the session, then for its shell, each on its own budget
+core    = "0.12.965"  # a pane spawn decides on its shell only from a whole frame header
 session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core

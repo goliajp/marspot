@@ -32,6 +32,9 @@ pub const MAP_SHARED: c_int = 1;
 pub const MAP_FAILED: *mut c_void = !0 as *mut c_void;
 pub const MADV_DONTNEED: c_int = 4;
 
+pub const SOL_SOCKET: c_int = 1;
+pub const SO_RCVLOWAT: c_int = 18;
+
 pub const POLLIN: c_short = 0x1;
 pub const POLLERR: c_short = 0x8;
 pub const POLLHUP: c_short = 0x10;

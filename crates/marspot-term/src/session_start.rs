@@ -27,12 +27,29 @@ pub const BOOT: Duration = Duration::from_secs(10);
 pub const SHELL: Duration = Duration::from_secs(crate::pty_spawn::EXEC_DEADLINE.as_secs() + BOOT.as_secs());
 
 /// Wait on `stream`, just handshaken with a new session, until it
-/// sends anything, which it does once its loop runs, so once its shell
-/// started.  An `Error` frame first is the session saying its shell did
-/// not start, and is read off as the error; anything else is left
-/// unread for the stream's reader.
+/// sends a whole frame header, which it does once its loop runs, so once
+/// its shell started.  An `Error` frame first is the session saying its
+/// shell did not start, and is read off as the error; anything else is
+/// left unread for the stream's reader.
 pub fn await_shell(stream: &UnixStream, deadline: Instant) -> io::Result<()> {
     let fd = stream.as_raw_fd();
+    // poll then reports the socket readable only once a whole header is
+    // there or the session is gone: a header can arrive in two writes
+    set_lowat(fd, HEADER_LEN)?;
+    let kind = wait_header(fd, deadline);
+    set_lowat(fd, 1)?;
+    if kind? != MsgType::Error as u32 {
+        return Ok(());
+    }
+    stream.set_read_timeout(Some(deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1))))?;
+    let mut s = stream;
+    let said = Frame::read_from(&mut s)?.map(|f| String::from_utf8_lossy(&f.payload).into_owned());
+    Err(io::Error::other(said.unwrap_or_else(|| "it closed its socket before its shell started".into())))
+}
+
+/// The type of the first frame's header on `fd`, peeked once all of it
+/// is there.
+fn wait_header(fd: c_int, deadline: Instant) -> io::Result<u32> {
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -64,16 +81,31 @@ pub fn await_shell(stream: &UnixStream, deadline: Instant) -> io::Result<()> {
         if n == 0 {
             return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "it closed its socket before its shell started"));
         }
-        // a frame is one write, and a header is shorter than any socket
-        // buffer: a peek that saw data saw the whole header
-        let kind = u32::from_le_bytes(head[4..8].try_into().unwrap_or_default());
-        if n as usize == HEADER_LEN && kind == MsgType::Error as u32 {
-            let mut s = stream;
-            let said = Frame::read_from(&mut s)?.map(|f| String::from_utf8_lossy(&f.payload).into_owned());
-            return Err(io::Error::other(said.unwrap_or_default()));
+        if (n as usize) < HEADER_LEN {
+            if pfd.revents & (marspot_sys::POLLHUP | marspot_sys::POLLERR) != 0 {
+                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "it closed its socket inside a frame header"));
+            }
+            // a system whose poll ignores the low-water mark on a unix
+            // socket (Linux): the rest of the header is being written
+            continue;
         }
-        return Ok(());
+        return Ok(u32::from_le_bytes([head[4], head[5], head[6], head[7]]));
     }
+}
+
+fn set_lowat(fd: c_int, bytes: usize) -> io::Result<()> {
+    let v = bytes as c_int;
+    // SAFETY: setsockopt on a socket we hold, with a live c_int
+    let r = unsafe {
+        marspot_sys::setsockopt(
+            fd,
+            marspot_sys::SOL_SOCKET,
+            marspot_sys::SO_RCVLOWAT,
+            (&raw const v).cast(),
+            size_of::<c_int>() as marspot_sys::socklen_t,
+        )
+    };
+    if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
 }
 
 /// What a session whose shell did not start sends its client.
@@ -84,6 +116,7 @@ pub fn shell_failed_frame(cause: &str) -> Frame {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::io::Write;
 
     #[test]
     fn the_first_frame_is_left_for_the_reader_and_an_error_is_the_cause() {
@@ -109,5 +142,42 @@ mod tests {
         let e = await_shell(&a, Instant::now() + Duration::from_millis(200)).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::TimedOut);
         assert!(t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    }
+
+    /// `frame`'s bytes written in two parts, the first `cut` bytes of its
+    /// header now and the rest after a pause, or never with `close`.
+    fn split(frame: Frame, cut: usize, close: bool) -> (UnixStream, std::thread::JoinHandle<()>) {
+        let (a, mut b) = UnixStream::pair().unwrap();
+        let mut bytes = Vec::new();
+        frame.write_to(&mut bytes).unwrap();
+        b.write_all(&bytes[..cut]).unwrap();
+        let rest = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            if !close {
+                b.write_all(&bytes[cut..]).unwrap();
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
+        (a, rest)
+    }
+
+    #[test]
+    fn a_header_in_two_parts_is_read_whole_before_deciding() {
+        let (a, rest) = split(shell_failed_frame("the pane's shell did not start: stalled"), 5, false);
+        let e = await_shell(&a, Instant::now() + Duration::from_secs(5)).unwrap_err();
+        assert_eq!(e.to_string(), "the pane's shell did not start: stalled");
+        rest.join().unwrap();
+
+        let (a, rest) = split(Frame::new(MsgType::GridReady, vec![9]), 3, false);
+        await_shell(&a, Instant::now() + Duration::from_secs(5)).unwrap();
+        let mut r = &a;
+        let f = Frame::read_from(&mut r).unwrap().unwrap();
+        assert_eq!((f.msg_type, f.payload), (MsgType::GridReady, vec![9]), "left unread, whole");
+        rest.join().unwrap();
+
+        let (a, rest) = split(Frame::new(MsgType::GridReady, vec![9]), 3, true);
+        let e = await_shell(&a, Instant::now() + Duration::from_secs(5)).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::UnexpectedEof, "{e}");
+        rest.join().unwrap();
     }
 }
