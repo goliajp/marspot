@@ -118,7 +118,7 @@ pub(crate) struct Lend {
 
 impl Lend {
     pub(super) fn new() -> Self {
-        let (back, back_rx) = UnixStream::pair().expect("a socket pair to give the pty back with");
+        let (back, back_rx) = marspot_term::exec_lock::pair().expect("a socket pair to give the pty back with");
         back_rx.set_nonblocking(true).expect("a non-blocking socket");
         Self {
             lent: AtomicBool::new(false),

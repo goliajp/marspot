@@ -72,26 +72,21 @@ pub(super) fn spawn(cfg: &Config, lfd: RawFd) -> io::Result<i32> {
     if cfg.net {
         cmd.arg("--net");
     }
-    let limit = marspot_term::inherited_fds::close_limit();
     // SAFETY: dup2 and fcntl only, both async-signal-safe; the listener
     // is close-on-exec in the shell and becomes fd 3 without the flag
-    // in this child alone. Any other descriptor another thread of the
-    // shell holds without the flag for a moment (a socketpair before
-    // its flag is set, the instance lock around an execv) is marked so
-    // the host does not keep it for its lifetime.
+    // in this child alone. Everything else is dropped by clean_spawn.
     unsafe {
         cmd.pre_exec(move || {
             let r = if lfd == 3 { libc::fcntl(3, libc::F_SETFD, 0) } else { libc::dup2(lfd, 3) };
             if r < 0 {
                 return Err(io::Error::last_os_error());
             }
-            marspot_term::inherited_fds::close_inherited(limit, &[3]);
             Ok(())
         });
     }
     // the child is waited for by pid (`reap`); dropping the handle
     // neither waits nor kills
-    Ok(cmd.spawn()?.id() as i32)
+    Ok(marspot_term::clean_spawn::spawn_keeping(&mut cmd, &[3])?.id() as i32)
 }
 
 /// Reap our child `pid` if it has exited already.

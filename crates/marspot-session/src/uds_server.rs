@@ -369,8 +369,8 @@ impl Drop for SessionListener {
 /// fd path).
 fn accept_loop(id: u64, listener: UnixListener, ev_tx: Sender<crate::SessionEvent>) {
     loop {
-        match listener.accept() {
-            Ok((stream, _addr)) => {
+        match marspot_term::exec_lock::accept(&listener) {
+            Ok(stream) => {
                 let ev_tx_clone = ev_tx.clone();
                 marspot_term::threads::Builder::new()
                     .name(format!("l3-uds-conn-{id}"))

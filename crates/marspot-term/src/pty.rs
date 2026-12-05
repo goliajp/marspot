@@ -210,61 +210,60 @@ impl Pty {
         // SAFETY: forkpty is the standard POSIX/BSD primitive for spawning a
         // controlling-terminal child.  We pass NULL for the slave name (we
         // don't need it back) and NULL termios (use defaults).
-        let pid = unsafe {
-            marspot_sys::forkpty(
-                &mut master_fd,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &winsize as *const _ as *mut _,
-            )
-        };
-
-        if pid < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        if pid == 0 {
-            // Child.  Only async-signal-safe calls allowed here.
-            // `chdir` is on the AS-safe list (POSIX-2008); falling
-            // through to execvp on chdir failure rather than crashing
-            // means a stale cwd path just leaves the shell wherever
-            // forkpty put us.
-            unsafe {
-                if let Some(ref c) = cwd_cstring {
-                    marspot_sys::chdir(c.as_ptr());
+        // forkpty opens the pty pair without close-on-exec and forks: under
+        // the exec lock no self-exec of this process carries the pair off
+        // half made. The child never leaves the closure (the lock it copied
+        // is never released there): it execs or exits.
+        let pid = crate::exec_lock::creating(|| {
+            let pid = unsafe { marspot_sys::forkpty(&mut master_fd, ptr::null_mut(), ptr::null_mut(), &winsize as *const _ as *mut _) };
+            if pid == 0 {
+                // Child.  Only async-signal-safe calls allowed here.
+                // `chdir` is on the AS-safe list (POSIX-2008); falling
+                // through to execvp on chdir failure rather than crashing
+                // means a stale cwd path just leaves the shell wherever
+                // forkpty put us.
+                unsafe {
+                    if let Some(ref c) = cwd_cstring {
+                        marspot_sys::chdir(c.as_ptr());
+                    }
+                    // the shell needs its terminal and nothing else of ours
+                    crate::inherited_fds::close_inherited(close_limit, &[]);
+                    // nor our signals: this process is Rust and ignores
+                    // SIGPIPE, and an ignored signal survives exec -- the
+                    // shell's `yes | head` would end in "Broken pipe".
+                    // A blocked mask would survive the same way, and so
+                    // does what this process was started with: one that
+                    // ignores SIGHUP (nohup, a background job) had a shell
+                    // that cannot trap it and outlives its pane.
+                    for sig in [marspot_sys::SIGPIPE, marspot_sys::SIGHUP, marspot_sys::SIGINT, marspot_sys::SIGQUIT, marspot_sys::SIGTERM] {
+                        marspot_sys::signal(sig, marspot_sys::SIG_DFL);
+                    }
+                    let mut none: marspot_sys::sigset_t = std::mem::zeroed();
+                    marspot_sys::sigemptyset(&mut none);
+                    marspot_sys::sigprocmask(marspot_sys::SIG_SETMASK, &none, ptr::null_mut());
+                    // Swap in the filtered env before exec.  The pointer
+                    // store is async-signal-safe (no allocation, no locks)
+                    // — this is why the array was fully built pre-fork.
+                    // execvp reads `environ`
+                    // for the child env AND its PATH search, so the
+                    // filtered PATH (kept — only configured prefixes are
+                    // dropped) still resolves relative program names.
+                    if let Some((_, ref ptrs)) = filtered_env {
+                        crate::platform::set_environ(ptrs.as_ptr() as *mut *mut c_char);
+                    }
+                    // execvp does PATH search for relative names (e.g. "tmux")
+                    // while still matching execv's behaviour for absolute
+                    // paths.  Strict execv would refuse "tmux" outright.
+                    marspot_sys::execvp(program.as_ptr(), argv.as_ptr());
+                    // execvp only returns on failure.
+                    marspot_sys::_exit(127);
                 }
-                // the shell needs its terminal and nothing else of ours
-                crate::inherited_fds::close_inherited(close_limit, &[]);
-                // nor our signals: this process is Rust and ignores
-                // SIGPIPE, and an ignored signal survives exec -- the
-                // shell's `yes | head` would end in "Broken pipe".
-                // A blocked mask would survive the same way, and so
-                // does what this process was started with: one that
-                // ignores SIGHUP (nohup, a background job) had a shell
-                // that cannot trap it and outlives its pane.
-                for sig in [marspot_sys::SIGPIPE, marspot_sys::SIGHUP, marspot_sys::SIGINT, marspot_sys::SIGQUIT, marspot_sys::SIGTERM] {
-                    marspot_sys::signal(sig, marspot_sys::SIG_DFL);
-                }
-                let mut none: marspot_sys::sigset_t = std::mem::zeroed();
-                marspot_sys::sigemptyset(&mut none);
-                marspot_sys::sigprocmask(marspot_sys::SIG_SETMASK, &none, ptr::null_mut());
-                // Swap in the filtered env before exec.  The pointer
-                // store is async-signal-safe
-                // (no allocation, no locks) — this is why the array
-                // was fully built pre-fork.  execvp reads `environ`
-                // for the child env AND its PATH search, so the
-                // filtered PATH (kept — only configured prefixes are
-                // dropped) still resolves relative program names.
-                if let Some((_, ref ptrs)) = filtered_env {
-                    crate::platform::set_environ(ptrs.as_ptr() as *mut *mut c_char);
-                }
-                // execvp does PATH search for relative names (e.g. "tmux")
-                // while still matching execv's behaviour for absolute
-                // paths.  Strict execv would refuse "tmux" outright.
-                marspot_sys::execvp(program.as_ptr(), argv.as_ptr());
-                // execvp only returns on failure.
-                marspot_sys::_exit(127);
             }
-        }
+            if pid < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(pid)
+        })?;
 
         Ok(Pty {
             master: master_fd,

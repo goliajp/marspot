@@ -177,7 +177,7 @@ fn write_pid(dir: &Path) -> io::Result<()> {
 
 fn accept(listener: UnixListener, tx: SyncSender<Cmd>, side: &Arc<Side>, closing: &AtomicBool) {
     let active = Arc::new(AtomicUsize::new(0));
-    for conn in listener.incoming() {
+    for conn in marspot_term::exec_lock::incoming(&listener) {
         if closing.load(Ordering::SeqCst) {
             return;
         }

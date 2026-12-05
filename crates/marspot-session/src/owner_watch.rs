@@ -73,6 +73,7 @@ pub(crate) use macos::OwnerWatch;
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use marspot_term::clean_spawn::CleanSpawn;
     use std::fs::File;
     use std::io::{Read, Seek, SeekFrom, Write};
     use std::os::fd::AsRawFd;
@@ -234,16 +235,8 @@ mod macos {
             }
             // a group of its own: the pane's hangup is not for it
             cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
-            let limit = marspot_term::inherited_fds::close_limit();
-            // SAFETY: only fcntl between fork and exec.  The shell must
-            // not hold this pane's terminal or frame region open.
-            unsafe {
-                cmd.pre_exec(move || {
-                    marspot_term::inherited_fds::close_inherited(limit, &[]);
-                    Ok(())
-                });
-            }
-            match cmd.spawn() {
+            // clean_spawn: the shell must not hold this pane's terminal or frame region open
+            match cmd.clean_spawn() {
                 Ok(child) => {
                     let pid = child.id() as i32;
                     // its exit is collected in `look`, whether it became the shell or not

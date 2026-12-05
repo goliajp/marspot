@@ -222,7 +222,7 @@ impl Slave {
         if unsafe { libc::ioctl(master, libc::TIOCPTYGNAME as _, name.as_mut_ptr()) } != 0 {
             return None;
         }
-        let fd = unsafe { libc::open(name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK) };
+        let fd = unsafe { libc::open(name.as_ptr(), libc::O_RDWR | libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_CLOEXEC) };
         (fd >= 0).then_some(Self(fd))
     }
 
@@ -293,6 +293,23 @@ mod tests {
         let mut s = LocalSession::spawn(id, 100, 30, "", || {}).expect("spawn");
         assert!(pump_until(&mut s, |s| s.terminal().grid().cursor() != (0, 0)), "shell should come up");
         s
+    }
+
+    /// The slave is open only for one look, but a child another thread
+    /// starts during that look must not take it along: holding it, the
+    /// child keeps the hangup from reaching the master.
+    #[test]
+    fn a_child_started_while_the_slave_is_open_does_not_inherit_it() {
+        let (mut master, mut slave) = (-1, -1);
+        assert_eq!(unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
+        unsafe { libc::close(slave) };
+        let seen = marspot_term::fd_window::child_inside_window(|between| {
+            let s = super::Slave::open(master).expect("the slave opens");
+            between(s.fd());
+        });
+        unsafe { libc::close(master) };
+        // O_CLOEXEC from the start: not even std's own child takes it
+        assert_eq!(seen, marspot_term::fd_window::Seen { plain: false, clean: false });
     }
 
     /// The screenshot's case: a program asks, never reads, and exits.

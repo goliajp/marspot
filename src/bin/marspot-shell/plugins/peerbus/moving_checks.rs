@@ -13,6 +13,7 @@ use marspot_term::lx_warn;
 
 use super::moving::Held;
 use super::worker::Worker;
+use marspot_term::clean_spawn::CleanSpawn;
 
 /// Pages of `thread/loaded/list` read before giving up on an answer.
 const MAX_PAGES: usize = 64;
@@ -181,7 +182,7 @@ pub(super) fn sqlite3_with(bin: &str, opts: &[&str], db: &Path, query: &str, lim
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
+        .clean_spawn()
         .map_err(|e| format!("sqlite3: {e}"))?;
     let pid = child.id() as i32;
     // set, under the lock, before the waiting thread reaps the child:

@@ -27,6 +27,7 @@ use marspot_peer::mail::run::{PROTO, exe_id};
 use marspot_term::{lx_info, lx_warn};
 
 use super::mail_client::{self, ANSWER};
+use marspot_term::clean_spawn::CleanSpawn;
 const RETRY_FIRST: Duration = Duration::from_secs(30);
 const RETRY_CAP: Duration = Duration::from_secs(600);
 /// What `mail.err` keeps of earlier runs.
@@ -212,7 +213,7 @@ fn spawn(dir: &Path, bin: &MailBin, me: i32) -> std::io::Result<i32> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(err)
-        .spawn()?;
+        .clean_spawn()?;
     Ok(child.id() as i32)
 }
 

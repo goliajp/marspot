@@ -67,7 +67,7 @@ pub fn serve(tx: Sender<CliRequest>, wake: Wake) -> io::Result<()> {
     marspot_term::threads::Builder::new()
         .name("l1-cmd".into())
         .spawn(move || {
-            for conn in listener.incoming() {
+            for conn in marspot_term::exec_lock::incoming(&listener) {
                 match conn {
                     Ok(stream) => {
                         let tx = tx.clone();

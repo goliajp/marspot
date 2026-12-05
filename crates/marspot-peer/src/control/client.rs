@@ -67,7 +67,7 @@ impl Cancel {
     /// A socket that reads as ended once cancelled; None when it is
     /// already, or none could be made.
     pub(crate) fn watch(&self) -> Option<UnixStream> {
-        let (held, mine) = UnixStream::pair().ok()?;
+        let (held, mine) = marspot_term::exec_lock::pair().ok()?;
         self.hold(&held).ok()?.then_some(mine)
     }
 }

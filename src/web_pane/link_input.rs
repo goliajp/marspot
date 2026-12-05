@@ -110,17 +110,20 @@ pub(super) fn scroll(ch: &mut Link, live: &mut Live) -> Result<(), End> {
 /// A pipe whose ends do not block and are not inherited.
 pub(super) fn pipe() -> Option<(OwnedFd, OwnedFd)> {
     let mut fds = [0; 2];
-    // SAFETY: room for two descriptors
-    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
-        return None;
-    }
-    for fd in fds {
-        // SAFETY: descriptors this process just made
-        unsafe {
-            libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK);
+    crate::exec_lock::creating(|| {
+        // SAFETY: room for two descriptors
+        if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+            return None;
         }
-    }
+        for fd in fds {
+            // SAFETY: descriptors this process just made
+            unsafe {
+                libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
+                libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK);
+            }
+        }
+        Some(())
+    })?;
     // SAFETY: as above, owned from here on
     Some(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
 }

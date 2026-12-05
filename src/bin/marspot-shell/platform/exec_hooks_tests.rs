@@ -77,12 +77,13 @@ fn every_exec_goes_through_exec_prepared() {
     let sources = production_sources();
     let execs: Vec<&str> = sources
         .iter()
-        .filter(|(_, t)| t.contains(".exec()") || t.contains("libc::execv"))
+        .filter(|(_, t)| t.contains(".exec()") || t.contains("::exec(") || t.contains("libc::execv"))
         .map(|(p, _)| p.as_str())
         .collect();
     assert_eq!(execs, ["platform/exec_hooks.rs"], "an exec outside the exit");
     let exit = &sources.iter().find(|(p, _)| p == "platform/exec_hooks.rs").unwrap().1;
-    assert_eq!(exit.matches(".exec()").count(), 1);
+    assert_eq!(exit.matches("CommandExt::exec(").count(), 1);
+    assert_eq!(exit.matches("exec_lock::replacing(").count(), 1);
 
     // the sites, each with how many times it replaces the image
     for (file, n) in [("self_exec.rs", 2), ("identity.rs", 1), ("resident/claim.rs", 1), ("launch.rs", 1)] {

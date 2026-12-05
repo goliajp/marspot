@@ -201,13 +201,12 @@ fn report(sent: &peers::Sent) -> Result<(), Fail> {
 /// `marspot-peer relay`, and gets the one beside this binary, else the
 /// one in the binaries tree an update runs from, under the same pid.
 fn to_mail(args: &[String]) -> Result<(), Fail> {
-    use std::os::unix::process::CommandExt;
     let beside = std::env::current_exe().ok().map(|e| e.with_file_name("marspot-mail"));
     let tree = marspot_term::paths::binaries_root().join("current").join("marspot-mail");
     let Some(mail) = beside.into_iter().chain([tree]).find(|p| p.is_file()) else {
         return Err(Fail(1, "no marspot-mail beside marspot-peer or in the binaries tree".into()));
     };
-    let err = std::process::Command::new(&mail).args(args).exec();
+    let err = marspot_term::exec_lock::exec(std::process::Command::new(&mail).args(args));
     Err(Fail(1, format!("{}: {err}", mail.display())))
 }
 

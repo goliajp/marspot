@@ -7,8 +7,8 @@
 //! stderr, so nothing else of the process reaches it either.
 
 use std::io::Write as _;
-use std::os::unix::process::CommandExt as _;
 use std::process::{Command, Stdio};
+use marspot_term::clean_spawn::CleanSpawn;
 
 pub const TIMEOUT_SECS: &str = "20";
 
@@ -83,20 +83,6 @@ fn curl() -> std::path::PathBuf {
     crate::seams::program(crate::seams::Prog::Curl)
 }
 
-/// Mark every descriptor above stderr close-on-exec in the child: std
-/// marks only those it opens, and one opened through libc or handed
-/// over by a parent may lack the mark.
-fn close_ours_on_exec(cmd: &mut Command) {
-    let limit = marspot_term::inherited_fds::close_limit();
-    // SAFETY: the limit is read before the fork; the hook only calls fcntl
-    unsafe {
-        cmd.pre_exec(move || {
-            marspot_term::inherited_fds::close_inherited(limit, &[]);
-            Ok(())
-        });
-    }
-}
-
 /// What curl may still read from the environment: where a proxy is and
 /// which CA bundle to trust, none of which is a secret.
 const PASSED_ENV: [&str; 8] =
@@ -104,7 +90,6 @@ const PASSED_ENV: [&str; 8] =
 
 fn run(config: &str) -> Option<Response> {
     let mut cmd = Command::new(curl());
-    close_ours_on_exec(&mut cmd);
     let mut child = cmd
         // -q first: the user's ~/.curlrc is not part of this request;
         // an absolute path and a config on stdin need no other variable
@@ -114,7 +99,7 @@ fn run(config: &str) -> Option<Response> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .clean_spawn()
         .ok()?;
     let wrote = child.stdin.take()?.write_all(config.as_bytes());
     let out = child.wait_with_output().ok()?;

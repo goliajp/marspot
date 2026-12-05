@@ -58,7 +58,7 @@ pub(super) fn after_accept_error(e: &std::io::Error) -> AfterAccept {
 }
 
 pub(super) fn accept_loop(hub: &'static Hub, listener: UnixListener) {
-    for conn in listener.incoming() {
+    for conn in marspot_term::exec_lock::incoming(&listener) {
         let mut stream = match conn {
             Ok(s) => s,
             Err(e) => match after_accept_error(&e) {

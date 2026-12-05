@@ -207,7 +207,7 @@ impl Supervisor {
             }
             return;
         }
-        let spawned = UnixStream::pair().and_then(|(wake, waker)| {
+        let spawned = marspot_term::exec_lock::pair().and_then(|(wake, waker)| {
             let (want, missing) = (cfg.want.clone(), !cfg.program.is_file());
             let thread = marspot_term::threads::Builder::new().name("remote-proc".into()).spawn(move || serve(&cfg, waker, adopted))?;
             Ok(Running { wake, thread, want, missing })

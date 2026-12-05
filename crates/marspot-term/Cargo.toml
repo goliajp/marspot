@@ -60,6 +60,9 @@ alloc-count = []
 # Settings a test installs for its own thread only.  Test code only, as
 # alloc-count: shipped builds read the process-wide settings alone.
 thread-settings = []
+# `fd_window`, the probe the descriptor-inheritance tests of the shell
+# and the session start children with.  Test code only, as alloc-count.
+test-hooks = []
 
 [lints]
 workspace = true

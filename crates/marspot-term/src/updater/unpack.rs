@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::pending_binary_path;
+use crate::clean_spawn::CleanSpawn;
 
 /// `bin` out of `archive`, executable, at `pending/<bin>.part`; None
 /// when the archive has none.
@@ -34,7 +35,7 @@ pub(super) fn strip_quarantine_xattrs(path: &Path) {
         let _ = Command::new("/usr/bin/xattr")
             .args(["-d", attr])
             .arg(path)
-            .output();
+            .clean_output();
     }
 }
 
@@ -51,7 +52,7 @@ pub(super) fn extract_binary(archive: &Path, bin_name: &str, dst: &Path) -> Resu
         .arg(archive)
         .arg("-C")
         .arg(&extract_dir)
-        .output()
+        .clean_output()
         .map_err(|e| format!("spawn tar: {}", e))?;
     if !out.status.success() {
         return Err(format!(

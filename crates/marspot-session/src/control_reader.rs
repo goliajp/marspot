@@ -28,7 +28,7 @@ pub(crate) struct ControlReaders {
 
 impl ControlReaders {
     pub(crate) fn new() -> std::io::Result<Self> {
-        let (stop_tx, stop_rx) = UnixStream::pair()?;
+        let (stop_tx, stop_rx) = marspot_term::exec_lock::pair()?;
         Ok(Self {
             stop_tx,
             stop_rx: Arc::new(stop_rx),

@@ -7,6 +7,12 @@
 //! state dir under a long sandbox or a long `$HOME` still gets its
 //! sockets: past what std takes, the address is built here at its real
 //! length.  Past what the kernel takes, the error names the path.
+//!
+//! On macOS every socket is made here, short paths too: there is no
+//! `SOCK_CLOEXEC`, and a socket std's bind or connect makes sits without
+//! the flag for a moment outside `exec_lock`, where a self-exec on
+//! another thread could carry it into the next image. Here it is made
+//! and marked under the lock.
 
 use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -29,6 +35,7 @@ pub const KERNEL_MAX: usize = STD_MAX;
 /// `UnixListener::bind`, for any path the kernel takes.
 pub fn bind(path: impl AsRef<Path>) -> io::Result<UnixListener> {
     let path = path.as_ref();
+    #[cfg(not(target_os = "macos"))]
     if path.as_os_str().len() <= STD_MAX {
         return UnixListener::bind(path);
     }
@@ -38,6 +45,7 @@ pub fn bind(path: impl AsRef<Path>) -> io::Result<UnixListener> {
 /// `UnixStream::connect`, for any path the kernel takes.
 pub fn connect(path: impl AsRef<Path>) -> io::Result<UnixStream> {
     let path = path.as_ref();
+    #[cfg(not(target_os = "macos"))]
     if path.as_os_str().len() <= STD_MAX {
         return UnixStream::connect(path);
     }
@@ -103,24 +111,30 @@ mod long {
     }
 
     fn socket() -> io::Result<OwnedFd> {
-        // SAFETY: plain socket(2); the fd is owned from here on
-        let fd = unsafe { marspot_sys::socket(marspot_sys::AF_UNIX, marspot_sys::SOCK_STREAM, 0) };
-        if fd < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: fd was just opened and is owned by nothing else
-        let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+        let fd = crate::exec_lock::creating(|| {
+            // SAFETY: plain socket(2); the fd is owned from here on
+            let fd = unsafe { marspot_sys::socket(marspot_sys::AF_UNIX, marspot_sys::SOCK_STREAM, 0) };
+            if fd < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: fd was just opened and is owned by nothing else
+            let fd = unsafe { OwnedFd::from_raw_fd(fd) };
+            // SAFETY: fcntl on the fd opened above
+            match unsafe { marspot_sys::fcntl(fd.as_raw_fd(), marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC) } {
+                0 => Ok(fd),
+                _ => Err(io::Error::last_os_error()),
+            }
+        })?;
         let one: marspot_sys::c_int = 1;
-        // SAFETY: fcntl and setsockopt on the fd opened above, with a live c_int
+        // SAFETY: setsockopt on the fd opened above, with a live c_int
         let ok = unsafe {
-            marspot_sys::fcntl(fd.as_raw_fd(), marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC) == 0
-                && marspot_sys::setsockopt(
-                    fd.as_raw_fd(),
-                    marspot_sys::SOL_SOCKET,
-                    marspot_sys::SO_NOSIGPIPE,
-                    (&raw const one).cast(),
-                    size_of::<marspot_sys::c_int>() as marspot_sys::socklen_t,
-                ) == 0
+            marspot_sys::setsockopt(
+                fd.as_raw_fd(),
+                marspot_sys::SOL_SOCKET,
+                marspot_sys::SO_NOSIGPIPE,
+                (&raw const one).cast(),
+                size_of::<marspot_sys::c_int>() as marspot_sys::socklen_t,
+            ) == 0
         };
         if !ok {
             return Err(io::Error::last_os_error());

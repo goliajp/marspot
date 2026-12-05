@@ -122,7 +122,7 @@ pub(super) fn peer_bin() -> Option<PathBuf> {
 
 fn accept_loop(listener: UnixListener, stop: Arc<AtomicBool>, key: u64, address: String, relay: PathBuf, tx: SyncSender<Event>) {
     let active = Arc::new(AtomicUsize::new(0));
-    for conn in listener.incoming() {
+    for conn in marspot_term::exec_lock::incoming(&listener) {
         if stop.load(Ordering::SeqCst) {
             return;
         }

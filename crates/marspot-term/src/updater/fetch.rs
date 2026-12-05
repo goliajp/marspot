@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::process::Command;
+use crate::clean_spawn::CleanSpawn;
 
 /// `curl -sSf -L --max-filesize <cap> <url>`.  Returns the body
 /// bytes.  Stdout is collected; non-zero exit code becomes an Err.
@@ -19,7 +20,7 @@ pub(super) fn http_get(url: &str, cap: usize) -> Result<Vec<u8>, String> {
             "User-Agent: marspot-updater",
             url,
         ])
-        .output()
+        .clean_output()
         .map_err(|e| format!("spawn curl: {}", e))?;
     if !out.status.success() {
         return Err(format!(
@@ -46,7 +47,7 @@ pub(super) fn download_to(url: &str, dst: &Path) -> Result<(), String> {
         ])
         .arg(dst)
         .arg(url)
-        .output()
+        .clean_output()
         .map_err(|e| format!("spawn curl download: {}", e))?;
     if !out.status.success() {
         return Err(format!(
