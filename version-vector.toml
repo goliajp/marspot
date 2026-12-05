@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1404"  # a pane's shell starts through a trampoline, never a fork; the launcher builds off macOS too
-core    = "0.12.958"  # a pane's shell starts through a trampoline, never a fork; links open with the launcher
-session = "0.11.556"  # a pane's shell starts through a trampoline of this executable, never a fork
+shell   = "0.7.1405"  # a pane's shell is in front when its spawn returns
+core    = "0.12.959"  # a pane's shell is in front when its spawn returns
+session = "0.11.557"  # a pane's shell is in front when its spawn returns

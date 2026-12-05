@@ -125,6 +125,7 @@ unsafe extern "C" {
     pub fn getpgrp() -> pid_t;
     pub fn getsid(pid: pid_t) -> pid_t;
     pub fn setsid() -> pid_t;
+    pub fn tcgetpgrp(fd: c_int) -> pid_t;
     pub fn fork() -> pid_t;
     pub fn getuid() -> uid_t;
     pub fn geteuid() -> uid_t;

@@ -152,6 +152,7 @@ same_fns!(fns_common:
     getpgrp: fn() -> pid_t;
     getsid: fn(pid_t) -> pid_t;
     setsid: fn() -> pid_t;
+    tcgetpgrp: fn(c_int) -> pid_t;
     fork: fn() -> pid_t;
     getuid: fn() -> uid_t;
     geteuid: fn() -> uid_t;

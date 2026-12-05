@@ -11,6 +11,11 @@
 //! and before any thread of its own: given `FLAG` it takes the terminal
 //! and execs the shell, so the new image never runs a line of its own
 //! `main`.  The process keeps one pid from the spawn to the shell.
+//!
+//! [`spawn`] returns once the trampoline has exec'd (or given up), as a
+//! fork returned with the terminal already the child's: a caller that
+//! asks at once who has the terminal's foreground gets the shell, not
+//! "nobody" for as long as this binary takes to load.
 
 use std::ffi::CStr;
 use std::io;
@@ -23,6 +28,10 @@ use crate::pty::PtyConfig;
 
 /// The first argument that makes a process the trampoline.
 pub const FLAG: &str = "--marspot-pty-exec";
+
+/// The trampoline's end of the pipe its spawner waits on: closed by the
+/// exec, or by the exit when the exec fails.
+const READY_FD: c_int = 3;
 
 /// `argv`: [exe, FLAG, cwd or "", program, argv0, args...].  Takes the
 /// terminal on 0-2, enters the directory (a stale one leaves the shell
@@ -40,6 +49,7 @@ extern "C" fn trampoline(argc: c_int, argv: *const *const c_char, _envp: *const 
         if *cwd != 0 {
             marspot_sys::chdir(cwd);
         }
+        marspot_sys::fcntl(READY_FD, marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC);
         // the environment is the one the spawn gave, the shell's own;
         // execvp searches its PATH for a bare program name
         marspot_sys::execvp(*argv.add(3), argv.add(4));
@@ -67,8 +77,9 @@ pub(crate) fn spawn(config: &PtyConfig) -> io::Result<(OwnedFd, i32)> {
         cmd.envs(environment(config));
     }
     let (master, slave) = open_pair(config)?;
+    let (ready, ready_w) = ready_pipe()?;
     let s = slave.as_raw_fd();
-    let fds = [(s, 0), (s, 1), (s, 2)];
+    let fds = [(s, 0), (s, 1), (s, 2), (ready_w.as_raw_fd(), READY_FD)];
     // nothing of ours but the terminal; no signal blocked and SIGPIPE,
     // SIGHUP, SIGINT, SIGQUIT and SIGTERM at their defaults whatever this
     // process ignores or was started ignoring (nohup, a background job):
@@ -77,7 +88,36 @@ pub(crate) fn spawn(config: &PtyConfig) -> io::Result<(OwnedFd, i32)> {
     let child = launch::spawn(&cmd, &opts)?;
     // our copy of the slave closes here: the pane's hangup needs the shell's alone
     drop(slave);
+    drop(ready_w);
+    // nothing is written: the read ends when the child's copy closes
+    let (mut ready, mut buf) = (std::fs::File::from(ready), [0u8; 1]);
+    while let Err(e) = std::io::Read::read(&mut ready, &mut buf) {
+        if e.kind() != io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
     Ok((master, child.id() as i32))
+}
+
+/// A pipe, both ends close-on-exec, made under the exec lock: ours to
+/// read, the trampoline's to hold until its exec.
+fn ready_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
+    crate::exec_lock::creating(|| {
+        let mut fds = [0; 2];
+        // SAFETY: two ints for pipe to fill
+        if unsafe { marspot_sys::pipe(fds.as_mut_ptr()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: just made, owned by nothing else
+        let pair = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
+        for fd in fds {
+            // SAFETY: fcntl on a descriptor owned above
+            if unsafe { marspot_sys::fcntl(fd, marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC) } != 0 {
+                return Err(io::Error::last_os_error());
+            }
+        }
+        Ok(pair)
+    })
 }
 
 /// The environment the shell gets: this process's, less the prefixes

@@ -47,7 +47,8 @@ fn drain(pty: &mut Pty) -> String {
 /// ignored; it leads a session of its own with the terminal as its
 /// controlling one and is in its foreground; it is in the directory
 /// asked for, keeps this process's limits, and has the pid the spawn
-/// returned (the trampoline execs, it does not start another process).
+/// returned (the trampoline execs, it does not start another process),
+/// and is in front of the terminal as soon as the spawn returns.
 #[test]
 fn the_trampolined_shell_is_set_up_as_the_forked_one_was() {
     // SAFETY: signal and limit calls on this test's own process
@@ -74,6 +75,9 @@ fn the_trampolined_shell_is_set_up_as_the_forked_one_was() {
     })
     .expect("spawn the probe");
     let pid = pty.child_pid();
+    // the shell has the terminal by the time the spawn returns, as after a fork
+    // SAFETY: tcgetpgrp on the master this test owns
+    assert_eq!(unsafe { marspot_sys::tcgetpgrp(pty.raw_master()) }, pid, "the shell is in front at once");
     let out = drain(&mut pty);
     let report = out.lines().find_map(|l| l.strip_prefix("REPORT ")).unwrap_or_else(|| panic!("{out:?}"));
     let field = |k: &str| report.split(' ').find_map(|f| f.strip_prefix(&format!("{k}="))).unwrap_or_else(|| panic!("{k} in {report}"));
