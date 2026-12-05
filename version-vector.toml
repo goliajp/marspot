@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1411"  # a child of a registered session is never taken for an orphan
+shell   = "0.7.1412"  # carries the hook carrier that forks only with one thread (marspot-peer)
 core    = "0.12.964"  # a pane spawn waits for the session, then for its shell, each on its own budget
 session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core
