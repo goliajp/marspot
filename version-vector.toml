@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1392"  # panes leave a closing five-hour window only when staying costs more than the move, one a pass
+shell   = "0.7.1393"  # a number whose login changed is held out of the plan for three feed passes at most, logged at start and end
 core    = "0.12.951"  # lib: a claude_fable reset gives the week back what fable used
 session = "0.11.552"  # an accepted connection that cannot be set up is dropped, the listener kept

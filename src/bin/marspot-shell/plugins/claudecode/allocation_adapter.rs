@@ -86,9 +86,8 @@ pub(super) struct Allocation {
     pub(super) sched: crate::agentsvc::sched::Shadow,
     pub(super) more: super::allocation_more::More,
     pub(super) switch: switch_cost::SwitchCosts,
-    /// Who is logged in at each number, as `allocation_logins` hashes it,
-    /// and when that login replaced another there.
-    pub(super) who: IdMap<u8, (u64, Option<i64>)>,
+    /// Who is logged in at each number (`allocation_logins`).
+    pub(super) who: IdMap<u8, logins::Login>,
 }
 
 /// Events in `dir` under the claudecode plugin's state directory.

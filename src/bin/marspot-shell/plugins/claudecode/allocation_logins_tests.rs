@@ -30,12 +30,18 @@ fn account(profile: u8, week: f64, renews: i64, measured_at: i64) -> AccountIn {
     AccountIn { profile, week_used: week, fable_used: Some(week), fable_known: true, week_renews: renews, fable_renews: renews, open: week < 1.0, measured_at, supply: Vec::new(), five: None }
 }
 
-/// One scan as the worker runs it: the logins, then the readings.
-fn scan(a: &mut Allocation, now: i64, logins: &[(u8, &str)], mut accounts: Vec<AccountIn>) {
+/// One scan as the worker runs it: the logins, then the readings; the
+/// lines it logged.
+fn scan(a: &mut Allocation, now: i64, logins: &[(u8, &str)], mut accounts: Vec<AccountIn>) -> Vec<(&'static str, String)> {
     let profiles: Vec<(u8, Option<String>)> = logins.iter().map(|(p, w)| (*p, Some(w.to_string()))).collect();
-    a.logins(&profiles, now);
-    a.settled(&mut accounts);
+    let mut lines = a.logins(&profiles, now);
+    lines.extend(a.settled(&mut accounts, now));
     a.record_more(&Snapshot { now, feed_at: Some(now), accounts, panes: Vec::new(), live: Vec::new() }, &IdMap::default());
+    lines
+}
+
+fn line(kind: &'static str, words: String) -> (&'static str, String) {
+    (kind, words)
 }
 
 fn rows(a: &Allocation, kind: &str) -> Vec<(u8, String)> {
@@ -77,4 +83,40 @@ fn allocation_a_login_first_seen_is_settled() {
     let mut a = Allocation::new(d.join("alloc_events"));
     scan(&mut a, NOW, &[(3, "three")], vec![account(3, 0.5, NOW + 3600, NOW - 200)]);
     assert_eq!(rows(&a, "reading").len(), 1);
+}
+
+/// Number 1's login changes and the feed never reads it again (its new
+/// login fails to read): after three feed passes it is planned again on
+/// the reading the feed has, rather than left out until a restart.  The
+/// hold logs one line when it starts and one when it ends, none on the
+/// scans between.
+#[test]
+fn allocation_a_number_whose_login_changed_is_planned_again_after_three_feed_passes() {
+    assert_eq!(HOLD_S, 3 * 300);
+    let d = marspot_term::test_env::TempDir::new("alloc-logins-bound");
+    let mut a = Allocation::new(d.join("alloc_events"));
+    let (read_at, changed) = (NOW - 100, NOW + 40);
+    scan(&mut a, NOW, &[(1, "one")], vec![account(1, 0.3, NOW + 86_400, read_at)]);
+    let lines = scan(&mut a, changed, &[(1, "two")], vec![account(1, 0.5, NOW + 2 * 86_400, read_at)]);
+    assert_eq!(lines, [line("alloc.login_changed", "profile=1 why=another_login".into()), line("alloc.login_held", format!("profile=1 until={}", changed + HOLD_S))]);
+    assert_eq!(rows(&a, "reading").len(), 1, "held");
+    let lines = scan(&mut a, changed + HOLD_S - 1, &[(1, "two")], vec![account(1, 0.5, NOW + 2 * 86_400, read_at)]);
+    assert!(lines.is_empty(), "{lines:?}");
+    assert_eq!(rows(&a, "reading").len(), 1, "still held");
+    let lines = scan(&mut a, changed + HOLD_S, &[(1, "two")], vec![account(1, 0.5, NOW + 2 * 86_400, read_at)]);
+    assert_eq!(lines, [line("alloc.login_settled", format!("profile=1 why=unread held_s={HOLD_S}"))]);
+    assert_eq!(rows(&a, "reading").len(), 2, "planned again: {:?}", rows(&a, "reading"));
+    assert!(scan(&mut a, changed + HOLD_S + 300, &[(1, "two")], vec![account(1, 0.5, NOW + 2 * 86_400, read_at)]).is_empty());
+}
+
+/// Read again under the new login, the number is planned at once and
+/// says so.
+#[test]
+fn allocation_a_held_number_read_again_says_it_is_settled() {
+    let d = marspot_term::test_env::TempDir::new("alloc-logins-read");
+    let mut a = Allocation::new(d.join("alloc_events"));
+    scan(&mut a, NOW, &[(1, "one")], vec![account(1, 0.3, NOW + 86_400, NOW - 100)]);
+    scan(&mut a, NOW + 40, &[(1, "two")], vec![account(1, 0.5, NOW + 2 * 86_400, NOW - 100)]);
+    let lines = scan(&mut a, NOW + 300, &[(1, "two")], vec![account(1, 0.5, NOW + 2 * 86_400, NOW + 290)]);
+    assert_eq!(lines, [line("alloc.login_settled", "profile=1 why=read_again held_s=260".into())]);
 }
