@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1401"  # the madcawl host and the remote clients' process start without a fork
-core    = "0.12.955"  # an L3 is started with posix_spawn, never a fork of this multithreaded process
-session = "0.11.553"  # an owner shell is started without a fork
+shell   = "0.7.1402"  # curl for the usage reading is started with posix_spawn, never a fork
+core    = "0.12.956"  # the launcher can start a child with a cleared environment (the core uses it as before)
+session = "0.11.554"  # the launcher can start a child with a cleared environment (the session uses it as before)

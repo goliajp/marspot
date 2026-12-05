@@ -71,7 +71,7 @@ fn report(s: &Setup) -> String {
 fn by_launch(name: &str, setsid: bool, pgroup: Option<sys::pid_t>) -> String {
     let s = setup(name);
     let fds = [(s.out.as_raw_fd(), 1), (s.region.as_raw_fd(), 4)];
-    let mut child = spawn(&s.cmd, &Opts { fds: &fds, setsid, pgroup }).unwrap();
+    let mut child = spawn(&s.cmd, &Opts { fds: &fds, setsid, pgroup, clear_env: false }).unwrap();
     assert!(child.wait().unwrap().success());
     report(&s)
 }
@@ -136,6 +136,20 @@ fn a_child_that_exits_is_reaped_once_and_one_running_is_killed() {
     assert!(c.try_wait().unwrap().is_none());
     c.kill().unwrap();
     assert_eq!(c.wait().unwrap().signal(), Some(sys::SIGKILL));
+}
+
+#[test]
+fn a_cleared_environment_holds_only_what_the_command_sets() {
+    let mut cmd = Command::new("/usr/bin/env");
+    cmd.env_clear().env("ONLY", "this");
+    let (r, w) = std::io::pipe().unwrap();
+    let opts = Opts { fds: &[(w.as_raw_fd(), 1)], clear_env: true, ..Default::default() };
+    let mut c = spawn(&cmd, &opts).unwrap();
+    drop(w);
+    let mut out = String::new();
+    io::Read::read_to_string(&mut { r }, &mut out).unwrap();
+    assert!(c.wait().unwrap().success());
+    assert_eq!(out, "ONLY=this\n");
 }
 
 #[test]

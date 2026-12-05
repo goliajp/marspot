@@ -16,8 +16,6 @@ fn root() -> &'static Path {
 
 /// `(file, uses)`: the files that still fork, and how many times.
 const LEFT: &[(&str, usize)] = &[
-    // curl for the usage reading
-    ("crates/marspot-usage-claude/src/http.rs", 1),
     // the embedded L3
     ("crates/marspot-embed/src/l3.rs", 1),
     // the pane's shell, which needs a controlling terminal

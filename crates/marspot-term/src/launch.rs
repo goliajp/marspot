@@ -34,6 +34,9 @@ pub struct Opts<'a> {
     pub setsid: bool,
     /// The child joins process group `pgid`, or a new one of its own at 0.
     pub pgroup: Option<sys::pid_t>,
+    /// The child's environment is only what the `Command` sets, as after
+    /// `Command::env_clear` (which a `Command` does not let us read back).
+    pub clear_env: bool,
 }
 
 /// A child started by [`spawn`].  Dropping it neither kills nor reaps,
@@ -55,7 +58,7 @@ pub fn spawn(cmd: &Command, opts: &Opts) -> io::Result<Child> {
     for a in cmd.get_args() {
         argv.push(cstr(a)?);
     }
-    let envp = environment(cmd)?;
+    let envp = environment(cmd, opts.clear_env)?;
     let cwd = cmd.get_current_dir().map(|d| cstr(d.as_os_str())).transpose()?;
     let mut actions = Actions::new()?;
     for fd in 0..3 {
@@ -140,9 +143,10 @@ fn cstr(s: &OsStr) -> io::Result<CString> {
     CString::new(s.as_bytes()).map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "nul byte in a spawn argument"))
 }
 
-/// This process's environment with `cmd`'s changes applied.
-fn environment(cmd: &Command) -> io::Result<Vec<CString>> {
-    let mut vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+/// This process's environment, or none at `clear`, with `cmd`'s changes
+/// applied.
+fn environment(cmd: &Command, clear: bool) -> io::Result<Vec<CString>> {
+    let mut vars: Vec<(OsString, OsString)> = if clear { Vec::new() } else { std::env::vars_os().collect() };
     for (k, v) in cmd.get_envs() {
         vars.retain(|(have, _)| have != k);
         if let Some(v) = v {

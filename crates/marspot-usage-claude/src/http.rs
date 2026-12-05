@@ -6,9 +6,9 @@
 //! environment and no descriptor of ours but its stdin, stdout and
 //! stderr, so nothing else of the process reaches it either.
 
-use std::io::Write as _;
-use std::process::{Command, Stdio};
-use marspot_term::clean_spawn::CleanSpawn;
+use std::io::{Read as _, Write as _};
+use std::os::fd::AsRawFd as _;
+use std::process::Command;
 
 pub const TIMEOUT_SECS: &str = "20";
 
@@ -90,24 +90,31 @@ const PASSED_ENV: [&str; 8] =
 
 fn run(config: &str) -> Option<Response> {
     let mut cmd = Command::new(curl());
-    let mut child = cmd
-        // -q first: the user's ~/.curlrc is not part of this request;
-        // an absolute path and a config on stdin need no other variable
-        .args(["-q", "-sS", "-i", "--max-time", TIMEOUT_SECS, "-w", "\\n%{http_code}", "-K", "-"])
-        .env_clear()
-        .envs(PASSED_ENV.iter().filter_map(|k| std::env::var_os(k).map(|v| (*k, v))))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .clean_spawn()
-        .ok()?;
-    let wrote = child.stdin.take()?.write_all(config.as_bytes());
-    let out = child.wait_with_output().ok()?;
+    // -q first: the user's ~/.curlrc is not part of this request;
+    // an absolute path and a config on stdin need no other variable
+    cmd.args(["-q", "-sS", "-i", "--max-time", TIMEOUT_SECS, "-w", "\\n%{http_code}", "-K", "-"])
+        .envs(PASSED_ENV.iter().filter_map(|k| std::env::var_os(k).map(|v| (*k, v))));
+    // never a fork: the process asking has other threads.  The child
+    // gets the two pipes and /dev/null, no other descriptor of ours
+    // (one opened through libc or handed over by a parent may lack the
+    // close-on-exec mark), and only the variables above
+    let (stdin_r, mut stdin_w) = std::io::pipe().ok()?;
+    let (mut stdout_r, stdout_w) = std::io::pipe().ok()?;
+    let null = std::fs::File::open("/dev/null").ok()?;
+    let fds = [(stdin_r.as_raw_fd(), 0), (stdout_w.as_raw_fd(), 1), (null.as_raw_fd(), 2)];
+    let mut child = marspot_term::launch::spawn(&cmd, &marspot_term::launch::Opts { fds: &fds, clear_env: true, ..Default::default() }).ok()?;
+    drop((stdin_r, stdout_w, null));
+    let wrote = stdin_w.write_all(config.as_bytes());
+    drop(stdin_w);
+    let mut out = Vec::new();
+    let read = stdout_r.read_to_end(&mut out);
+    let status = child.wait().ok()?;
     wrote.ok()?;
-    if !out.status.success() {
+    read.ok()?;
+    if !status.success() {
         return None;
     }
-    parse_response(&String::from_utf8_lossy(&out.stdout))
+    parse_response(&String::from_utf8_lossy(&out))
 }
 
 #[cfg(test)]
