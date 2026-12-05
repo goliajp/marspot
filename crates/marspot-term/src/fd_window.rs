@@ -29,7 +29,9 @@ pub fn child_inside_window(create: impl FnOnce(&mut dyn FnMut(RawFd))) -> Seen {
 
 fn looks(fd: RawFd, clean: bool) -> bool {
     let mut sh = Command::new("/bin/sh");
-    sh.arg("-c").arg(format!("ls /dev/fd | grep -qx {fd} && printf open; true"));
+    // the shell's own test, not `ls /dev/fd`: ls opens the directory on
+    // the lowest free number, which can be the very one looked for
+    sh.arg("-c").arg(format!("[ -e /dev/fd/{fd} ] && printf open; true"));
     let out = if clean {
         crate::clean_spawn::output(&mut sh)
     } else {

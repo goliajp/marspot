@@ -30,6 +30,11 @@ const EXEMPT: &[(&str, &str)] = &[
 const ALLOW: &[(&str, &str, &str)] = &[
     ("crates/marspot-term/src/uds_path.rs", "return UnixListener::bind(path);", "std bind off macOS, where SOCK_CLOEXEC is atomic"),
     ("crates/marspot-term/src/uds_path.rs", "return UnixStream::connect(path);", "std connect off macOS, where SOCK_CLOEXEC is atomic"),
+    (
+        "crates/marspot-term/src/exec_lock.rs",
+        "let fd = marspot_sys::accept(lfd, std::ptr::null_mut(), std::ptr::null_mut());",
+        "accept_marked, called only inside creating",
+    ),
 ];
 
 /// Starting a child: through `clean_spawn` only.

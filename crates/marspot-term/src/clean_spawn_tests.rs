@@ -32,7 +32,7 @@ fn a_kept_descriptor_reaches_the_child() {
     let (ours, _theirs) = UnixStream::pair().unwrap();
     let fd = ours.as_raw_fd();
     let mut sh = Command::new("/bin/sh");
-    sh.arg("-c").arg("ls /dev/fd | grep -qx 9 && printf open; true").stdout(Stdio::piped());
+    sh.arg("-c").arg("[ -e /dev/fd/9 ] && printf open; true").stdout(Stdio::piped());
     // SAFETY: dup2 only, async-signal-safe
     unsafe {
         sh.pre_exec(move || {

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1384"  # children drop every descriptor they were not handed; only a self-exec takes a lock
+shell   = "0.7.1385"  # an accept tries first and polls only when nothing is pending
 core    = "0.12.949"  # the shared engine starts children that drop what they were not handed
-session = "0.11.550"  # children drop what they were not handed; the self-execv and accepts share one short lock
+session = "0.11.551"  # an accept tries first and polls only when nothing is pending
