@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1414"  # bind a host Codex helper before applying its requested reasoning effort
+shell   = "0.7.1415"  # carry interrupted work to the same Codex thread after account switching
 core    = "0.12.967"  # lib: a feed row says which number it was read at and the account id
 session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core
