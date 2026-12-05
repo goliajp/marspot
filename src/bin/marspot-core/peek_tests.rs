@@ -73,6 +73,37 @@ pub(super) fn cmd_w(app: &mut CoreApp) {
     app.key(0, chord.key_event(), chord.modifiers());
 }
 
+/// Scroll the host `rows` back as a person does.  The session publishes
+/// at most as far back as it has history, and the pane takes the offset
+/// of every frame that answers its ask, so the host is given the rows
+/// first: its tty echoes typed lines.  A key echoed after the scroll
+/// makes sure a frame published after it is read.
+fn scroll_back(app: &mut CoreApp, rx: &Receiver<CoreEvent>, rows: u16) {
+    let host = &mut app.windows[0].panes[0];
+    let lines = host.session().grid().rows() + rows + 1;
+    let key = |host: &mut Pane, logical| {
+        host.session_mut().forward_key(&ev(logical, KeyState::Pressed, false), Modifiers::default())
+    };
+    for _ in 0..lines {
+        key(host, LogicalKey::Char('1'));
+        key(host, LogicalKey::Named(NamedKey::Enter));
+    }
+    key(host, LogicalKey::Char('z'));
+    wait_for("the host has echoed every line", || {
+        turn(app, rx);
+        text_of(&app.windows[0].panes[0]).contains('z')
+    });
+    let host = &mut app.windows[0].panes[0];
+    assert_eq!(host.scroll_own_view(rows as i32), rows as i32, "history {}", host.session().l3_scrollback_len());
+    let seq = host.grid_seq();
+    key(host, LogicalKey::Char('x'));
+    wait_for("the host publishes after the scroll", || {
+        turn(app, rx);
+        app.windows[0].panes[0].grid_seq() > seq
+    });
+    assert_eq!(app.windows[0].panes[0].view_offset(), rows);
+}
+
 #[test]
 fn peek_is_announced() {
     let mut pc = super::super::pane_control::PaneControl::default();
@@ -91,7 +122,7 @@ fn peek_shows_the_helper_at_the_hosts_size_and_the_host_as_it_was() {
     });
     let cell = app.windows[0].layout.cells[0];
     assert_ne!((cell.cols, cell.rows), (120, 40), "the sizes have to differ for a resize to be seen");
-    app.windows[0].panes[0].set_view_offset(3);
+    scroll_back(&mut app, &rx, 3);
 
     assert_eq!(app.route_pane_control(place(20, sid, PlaceWhere::Peek)), Route::Forwarded, "not before its frame");
     assert!(app.windows[0].panes[0].peek.is_none(), "the host is shown meanwhile");
