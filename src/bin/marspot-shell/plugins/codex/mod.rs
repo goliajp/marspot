@@ -40,6 +40,7 @@ mod cold_record;
 mod credits;
 mod cold_restore;
 mod declare;
+pub(crate) mod document_links;
 mod detect;
 pub(in crate::plugins) mod pane;
 pub(in crate::plugins) mod context;

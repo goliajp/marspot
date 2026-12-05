@@ -65,6 +65,7 @@ impl CoreApp {
         hover_x: f64,
         hover_y: f64,
     ) {
+        self.document_click = None;
         if self.scrollbar_drag_to(y_phys) || self.web_drag(wi, x_phys, y_phys) {
             return;
         }
@@ -173,6 +174,7 @@ impl CoreApp {
     }
 
     pub(super) fn mouse_up(&mut self, wi: usize, drop_window_id: u32, drop_x: f64, drop_y: f64) {
+        self.release_document_click(wi, drop_window_id, drop_x, drop_y);
         if self.scrollbar_release() || self.web_release(wi, drop_x, drop_y) {
             return;
         }

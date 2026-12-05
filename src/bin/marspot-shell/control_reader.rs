@@ -37,6 +37,7 @@ pub(crate) enum ShellInbox {
     /// plugin so whichever set the badge can react (claudecode → cycle
     /// the next profile and rerun `claudeN --resume <uuid>`).
     PaneBadgeClicked(u64),
+    DocumentLinkRequest(String),
     /// core → shell: the user's focus moved to this pane.
     PaneFocused(u64),
     /// L2 → L1: user right-clicked the badge prefix — collect menu
@@ -109,6 +110,7 @@ pub(crate) fn control_reader_loop(mut stream: UnixStream, tx: Sender<ShellInbox>
                     // Mapping it to Some(..) is what makes `proxy.wake()`
                     // fire below → user_event → present.
                     MsgType::FrameRendered => Some(ShellInbox::FrameRendered),
+                    MsgType::DocumentLinkRequest => String::from_utf8(frame.payload.clone()).ok().map(ShellInbox::DocumentLinkRequest),
                     MsgType::PaneBadgeClicked => {
                         marspot::shell_proto::decode_pane_badge_clicked(&frame.payload)
                             .ok()
