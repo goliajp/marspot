@@ -129,6 +129,7 @@ struct Continuation {
     thread: String,
     at: Instant,
     goal: Option<String>,
+    timed: bool,
     interrupted: bool,
 }
 
@@ -230,7 +231,7 @@ impl Worker {
         if let Some(b) = self.bindings.get_mut(&sid) {
             b.stop_hearing();
         }
-        self.moves.go_on.insert(sid, Continuation { old: codex, thread: thread.clone(), at: Instant::now(), goal, interrupted });
+        self.moves.go_on.insert(sid, Continuation { old: codex, thread: thread.clone(), at: Instant::now(), goal, timed, interrupted });
         let released = self.watch_release(sid, codex, &home, &thread);
         Verdict::Go { thread, home, released: Released(released) }
     }
@@ -296,10 +297,11 @@ impl Worker {
         if let Some(objective) = pending.goal {
             self.set_goal(sid, &home, &thread, &objective);
         }
-        let word = std::env::var("MARSPOT_CC_RESUME_WORD").unwrap_or_else(|_| {
-            let state = if pending.interrupted { "切换账号时已中断本线程或其子代理正在执行的回合。" } else { "账号切换完成。" };
-            format!("marspot 自动恢复通知：{state}请核对切换前用户最后交办的任务、已保存的下一步和原作业结果。若还有已授权的工作，请从断点直接继续并收取已有作业；若任务已完成、用户明确暂停或正在等用户决定，请保持等待。")
-        });
+        let word = if pending.timed {
+            crate::plugins::handoff::after_quota_warning(pending.interrupted.then_some("切换账号时已中断本线程或其子代理正在执行的回合。"))
+        } else {
+            crate::plugins::handoff::resume_word()
+        };
         let (r, via) = self.hand_over(&home, &thread, word, None, marspot_peer::rand::uuid_v4());
         match r {
             Ok(_) => lx_info!("peerbus.move.go_on", "the moved session was told to go on", sid = sid, via = via),

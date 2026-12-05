@@ -14,3 +14,16 @@ pub(crate) fn resume_word() -> String {
         "额度恢复了，如果有刚被打断的工作请继续，如果是 idle 状态请保持".to_string()
     })
 }
+
+/// Both hosts use the same continuation rule after a quota warning.
+/// The caller can add an observation about work its own switch ended.
+pub(crate) fn after_quota_warning(ended: Option<&str>) -> String {
+    std::env::var("MARSPOT_CC_RESUME_WORD").unwrap_or_else(|_| {
+        let word = "额度提醒里说的账号切换已经完成。如果你是因为额度提醒停下的，或者在等这次切换，现在就接着做切换前在做的任务。先核对已保存的下一步和原作业结果。\
+                    如果你在等用户回答、用户明确暂停，或者任务已经做完，就继续等用户";
+        match ended {
+            Some(note) => format!("{word}。{note}"),
+            None => word.to_string(),
+        }
+    })
+}
