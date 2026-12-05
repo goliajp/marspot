@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use marspot_peer::control::AgentKind;
 
@@ -163,7 +164,7 @@ fn prepare(home: &Path, to: u8, dir: &str, trusted: &AtomicBool) {
 fn answers(dir: PathBuf, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answer::LookFn {
     // questions Enter went to, and the arrow keys pressed in each
     let state: Mutex<(Vec<Ask>, Vec<(Ask, usize)>)> = Mutex::new((Vec::new(), Vec::new()));
-    Arc::new(move |screen: &str| {
+    Arc::new(move |screen: &str, _since_key: Option<Duration>| {
         let Look::Ask(d) = look(AgentKind::Claude, screen, None) else { return Answer::Nothing };
         let mut state = state.lock().unwrap();
         let (entered, arrows) = &mut *state;

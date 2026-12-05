@@ -7,16 +7,23 @@
 //! answers it, and the lock lifts when the run ends, however it ends.
 //! What to answer is the plugin's to say; this only shows it the screen
 //! once the pane has gone still and presses what it is told, or ends
-//! the run with the note it gives.
+//! the run with the note it gives.  A key after which the pane draws
+//! nothing at all within [`DRAWN_WITHIN`] did not answer anything: the
+//! run ends then, with a note, rather than at the step's deadline.
 
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::{LogLevel, OpOutcome, OpRunner, PaneSessionHost};
 
 /// How long the pane must be still before its screen is read: a
 /// dialog is drawn in one burst.
 const STILL_FOR: Duration = Duration::from_millis(300);
+
+/// How soon a key the program took shows on the pane: an arrow key
+/// moves the cursor and Enter takes the dialog down, each a redraw of
+/// a few ms.  Nothing at all by then is a key not taken or not sent.
+pub const DRAWN_WITHIN: Duration = Duration::from_secs(2);
 
 /// What a still screen calls for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,21 +34,35 @@ pub enum Answer {
     /// A dialog that is the person's to answer: the run ends failed with
     /// this text, which the card left over the unlocked pane shows.
     Stop(String),
+    /// Too soon to tell: look at the screen again once this long has
+    /// passed since the last key, whether or not the pane drew since.
+    Again(Duration),
 }
 
-pub type LookFn = Arc<dyn Fn(&str) -> Answer + Send + Sync>;
+/// What the plugin is shown: the still screen, and how long ago the
+/// last key went in, if one did.
+pub type LookFn = Arc<dyn Fn(&str, Option<Duration>) -> Answer + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Answerer {
     look: LookFn,
+    seen: Arc<Mutex<Seen>>,
+}
+
+#[derive(Default)]
+struct Seen {
     /// The output length the screen was last read at: one read per
     /// still screen.
-    read_at: Arc<Mutex<Option<u64>>>,
+    read_at: Option<u64>,
+    /// A read asked for whatever the output does.
+    again_at: Option<Instant>,
+    /// The last key: the output length when it went in, when, and what.
+    pressed: Option<(u64, Instant, String)>,
 }
 
 impl Answerer {
     pub fn new(look: LookFn) -> Self {
-        Self { look, read_at: Arc::new(Mutex::new(None)) }
+        Self { look, seen: Arc::new(Mutex::new(Seen::default())) }
     }
 }
 
@@ -53,31 +74,55 @@ impl OpRunner {
         if quiet < STILL_FOR {
             return false;
         }
-        {
-            let mut read_at = a.read_at.lock().unwrap();
-            if *read_at == Some(len) {
+        let now = self.env.instant();
+        let since_key = {
+            let mut seen = a.seen.lock().unwrap();
+            if let Some((at_len, at, text)) = &seen.pressed
+                && *at_len == len
+                && now.saturating_duration_since(*at) >= DRAWN_WITHIN
+            {
+                let err = format!(
+                    "{text}: not answered, the pane drew nothing in the {} s after the key; answer it in the pane",
+                    DRAWN_WITHIN.as_secs()
+                );
+                drop(seen);
+                return self.stop_on_dialog(host, err);
+            }
+            let due = seen.again_at.is_some_and(|t| now >= t);
+            if seen.read_at == Some(len) && !due {
                 return false;
             }
-            *read_at = Some(len);
-        }
+            (seen.read_at, seen.again_at) = (Some(len), None);
+            seen.pressed.as_ref().map(|(_, at, _)| now.saturating_duration_since(*at))
+        };
         let sid = host.shelld_session_id();
         let Some(screen) = self.screen_since_line(sid, len) else { return false };
-        match (a.look)(&screen) {
+        match (a.look)(&screen, since_key) {
             Answer::Nothing => false,
-            Answer::Stop(err) => {
-                host.log(LogLevel::Info, &format!("{}.dialog", self.op.name), &format!("sid={sid} {err}"));
-                let label = self.op.steps.get(self.at).map_or("end", |s| s.label);
-                self.finish(host, OpOutcome::Failed { step: self.at, label, err });
-                true
+            Answer::Again(after) => {
+                let mut seen = a.seen.lock().unwrap();
+                let from = seen.pressed.as_ref().map_or(now, |(_, at, _)| *at);
+                seen.again_at = Some(from + after);
+                false
             }
+            Answer::Stop(err) => self.stop_on_dialog(host, err),
             Answer::Press(bytes, text) => {
                 let tag = format!("{}.answered", self.op.name);
                 match self.env.io().send(sid, bytes) {
                     Ok(()) => host.log(LogLevel::Info, &tag, &format!("sid={sid} {text}")),
                     Err(e) => host.log(LogLevel::Warn, &tag, &format!("sid={sid} {text}: key not sent: {e}")),
                 }
+                a.seen.lock().unwrap().pressed = Some((len, now, text));
                 true
             }
         }
+    }
+
+    fn stop_on_dialog(&mut self, host: &dyn PaneSessionHost, err: String) -> bool {
+        let sid = host.shelld_session_id();
+        host.log(LogLevel::Info, &format!("{}.dialog", self.op.name), &format!("sid={sid} {err}"));
+        let label = self.op.steps.get(self.at).map_or("end", |s| s.label);
+        self.finish(host, OpOutcome::Failed { step: self.at, label, err });
+        true
     }
 }

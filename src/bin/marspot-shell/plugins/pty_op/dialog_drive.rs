@@ -15,6 +15,11 @@ pub(in crate::plugins) struct Question {
     pub yes: usize,
     /// The arrow keys do not move its cursor (it redraws all the same).
     pub stuck: bool,
+    /// No key draws anything: the program takes none of them.
+    pub deaf: bool,
+    /// Entered on its yes, it is drawn once more and stays up this many
+    /// ms before it goes (`u64::MAX`: it never goes).
+    pub linger: Option<u64>,
 }
 
 impl Question {
@@ -42,6 +47,10 @@ pub(in crate::plugins) struct DialogRan {
     pub locked: bool,
     /// What the pane was last told when its lock came off.
     pub freed: Option<marspot::shell_proto::PaneFree>,
+    /// Ms from the start to the end of the run, or to the last tick,
+    /// and to the last key the run sent once the program was up.
+    pub ended_ms: u64,
+    pub last_key_ms: Option<u64>,
 }
 
 /// Run `op`; once the line named `resume` is sent, `program` comes up
@@ -57,9 +66,14 @@ pub(in crate::plugins) fn run_dialogs(op: PtyOp, program: i32, starts: impl FnOn
     let (mut keys, mut drawn, mut refused) = (Vec::new(), 0u64, false);
     let mut repaint: u64 = 0;
     let (mut locked, mut freed) = (false, None);
+    let (mut ms, mut gone_at, mut last_key_ms) = (0u64, None::<u64>, None);
     for _ in 0..(120_000 / 16) {
         if *host.ended.lock().unwrap() {
             break;
+        }
+        if gone_at.is_some_and(|t| ms >= t) {
+            asks.remove(0);
+            (cursor, gone_at, repaint) = (0, None, 1);
         }
         r.wake(&host, "focus");
         let mut grow = 0u64;
@@ -83,11 +97,18 @@ pub(in crate::plugins) fn run_dialogs(op: PtyOp, program: i32, starts: impl FnOn
                 break;
             }
             keys.push(k.clone());
+            last_key_ms = Some(ms);
             let Some(q) = asks.first() else { continue };
+            if q.deaf || gone_at.is_some() {
+                continue;
+            }
             match k.as_slice() {
                 b"\x1b[B" | b"\x1b[A" if q.stuck => {}
                 b"\x1b[B" => cursor = (cursor + 1).min(q.options.len() - 1),
                 b"\x1b[A" => cursor = cursor.saturating_sub(1),
+                b"\r" if cursor == q.yes && q.linger.is_some() => {
+                    gone_at = q.linger.map(|l| ms.saturating_add(l));
+                }
                 b"\r" if cursor == q.yes => {
                     asks.remove(0);
                     cursor = 0;
@@ -126,6 +147,7 @@ pub(in crate::plugins) fn run_dialogs(op: PtyOp, program: i32, starts: impl FnOn
             }
         }
         advance(&state, 16);
+        ms += 16;
     }
     // the host's teardown, which takes the lock off
     PaneSession::on_end(&mut r, &host, crate::plugins::EndReason::PluginRequested);
@@ -135,5 +157,5 @@ pub(in crate::plugins) fn run_dialogs(op: PtyOp, program: i32, starts: impl FnOn
         }
     }
     let logs = host.logs.lock().unwrap().clone();
-    DialogRan { outcome: r.finished.clone(), logs, keys, open: asks.len(), refused, locked, freed }
+    DialogRan { outcome: r.finished.clone(), logs, keys, open: asks.len(), refused, locked, freed, ended_ms: ms, last_key_ms }
 }
