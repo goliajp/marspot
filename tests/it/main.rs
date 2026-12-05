@@ -6,6 +6,7 @@ mod display_scale_ratchet;
 mod install_layers;
 mod known_gaps;
 mod layering;
+mod no_fork;
 mod osc8_click;
 mod panels_are_trees;
 mod plugin_action_funnel;

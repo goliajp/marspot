@@ -28,6 +28,8 @@ pub mod to_drive;
 pub mod frame_writer;
 #[cfg(target_os = "macos")]
 pub mod fs_watch;
+#[cfg(target_os = "macos")]
+pub mod launch;
 pub mod grapheme;
 pub mod grid;
 pub mod grid_links;

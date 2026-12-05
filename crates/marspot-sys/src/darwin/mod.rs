@@ -5,8 +5,10 @@ use crate::{c_char, c_int, c_long, c_uint, c_ulong, c_void, gid_t, off_t, pid_t,
 
 mod consts;
 mod fns;
+mod spawn;
 pub use consts::*;
 pub use fns::*;
+pub use spawn::*;
 
 pub type dev_t = i32;
 pub type mode_t = u16;

@@ -289,3 +289,28 @@ same_fns!(fns_darwin:
     ) -> kern_return_t;
     _NSGetEnviron: fn() -> *mut *mut *mut c_char;
 );
+
+same_types!(types_darwin_spawn: posix_spawnattr_t, posix_spawn_file_actions_t);
+
+// POSIX_SPAWN_SETSID, posix_spawn_file_actions_addinherit_np and
+// posix_spawn_file_actions_addchdir_np are not in the libc crate this
+// workspace locks, so they are checked against <spawn.h> by hand only
+same_consts!(consts_darwin_spawn:
+    POSIX_SPAWN_SETPGROUP, POSIX_SPAWN_SETSIGDEF, POSIX_SPAWN_SETSIGMASK, POSIX_SPAWN_CLOEXEC_DEFAULT,
+);
+
+same_fns!(fns_darwin_spawn:
+    posix_spawn: fn(
+        *mut pid_t, *const c_char, *const posix_spawn_file_actions_t, *const posix_spawnattr_t,
+        *const *mut c_char, *const *mut c_char
+    ) -> c_int;
+    posix_spawnattr_init: fn(*mut posix_spawnattr_t) -> c_int;
+    posix_spawnattr_destroy: fn(*mut posix_spawnattr_t) -> c_int;
+    posix_spawnattr_setflags: fn(*mut posix_spawnattr_t, c_short) -> c_int;
+    posix_spawnattr_setpgroup: fn(*mut posix_spawnattr_t, pid_t) -> c_int;
+    posix_spawnattr_setsigmask: fn(*mut posix_spawnattr_t, *const sigset_t) -> c_int;
+    posix_spawnattr_setsigdefault: fn(*mut posix_spawnattr_t, *const sigset_t) -> c_int;
+    posix_spawn_file_actions_init: fn(*mut posix_spawn_file_actions_t) -> c_int;
+    posix_spawn_file_actions_destroy: fn(*mut posix_spawn_file_actions_t) -> c_int;
+    posix_spawn_file_actions_adddup2: fn(*mut posix_spawn_file_actions_t, c_int, c_int) -> c_int;
+);
