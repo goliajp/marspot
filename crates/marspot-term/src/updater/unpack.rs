@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::pending_binary_path;
-use crate::clean_spawn::CleanSpawn;
 
 /// `bin` out of `archive`, executable, at `pending/<bin>.part`; None
 /// when the archive has none.
@@ -32,10 +31,9 @@ pub(super) fn unpack(archive: &Path, bin: &str) -> Result<Option<PathBuf>, Strin
 /// upgrade because the new core / shell appears hung.
 pub(super) fn strip_quarantine_xattrs(path: &Path) {
     for attr in &["com.apple.quarantine", "com.apple.provenance"] {
-        let _ = Command::new("/usr/bin/xattr")
+        let _ = crate::launch::output(Command::new("/usr/bin/xattr")
             .args(["-d", attr])
-            .arg(path)
-            .clean_output();
+            .arg(path));
     }
 }
 
@@ -47,12 +45,11 @@ pub(super) fn extract_binary(archive: &Path, bin_name: &str, dst: &Path) -> Resu
     let extract_dir = archive.with_extension("d");
     let _ = std::fs::remove_dir_all(&extract_dir);
     std::fs::create_dir_all(&extract_dir).map_err(|e| format!("mkdir extract: {}", e))?;
-    let out = Command::new("/usr/bin/tar")
+    let out = crate::launch::output(Command::new("/usr/bin/tar")
         .args(["-xzf"])
         .arg(archive)
         .arg("-C")
-        .arg(&extract_dir)
-        .clean_output()
+        .arg(&extract_dir))
         .map_err(|e| format!("spawn tar: {}", e))?;
     if !out.status.success() {
         return Err(format!(

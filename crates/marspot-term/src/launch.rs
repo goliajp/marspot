@@ -1,4 +1,5 @@
-//! Starting a child process without forking this one.
+//! Starting a child process without forking this one: the one way any
+//! process of this workspace starts a child.
 //!
 //! `fork` in a process with other threads runs libSystem's at-fork
 //! handlers in the child, and they abort the child when another thread
@@ -11,24 +12,50 @@
 //!
 //! What the child gets: the program, arguments, current directory and
 //! environment of a `Command` (built the usual way, never spawned by
-//! it), descriptors 0-2 and those in `Opts::fds`, and nothing else;
-//! the calling thread's signal mask, as a fork gives it, and SIGPIPE
-//! back to its default, as `Command` gives every child.
+//! it; its stdio settings are not readable and so not used: say them in
+//! [`Opts`]), descriptors 0-2 as `Opts` says and those in `Opts::fds`,
+//! and nothing else (`POSIX_SPAWN_CLOEXEC_DEFAULT`): a descriptor
+//! another thread holds between its creation and `FD_CLOEXEC` never
+//! reaches it.  The calling thread's signal mask, as a fork gives it,
+//! and SIGPIPE back to its default, as `Command` gives every child.
 
 use std::ffi::{CString, OsStr, OsString};
 use std::io;
 use std::os::fd::RawFd;
 use std::os::unix::ffi::OsStrExt;
-use std::os::unix::process::ExitStatusExt;
-use std::process::{Command, ExitStatus};
+use std::process::{Command, ExitStatus, Output};
 
 use marspot_sys as sys;
+
+#[path = "launch_child.rs"]
+mod child;
+#[path = "launch_posix.rs"]
+mod posix;
+
+pub use child::Child;
+use posix::{Actions, Attr};
+
+/// Where one of the child's descriptors 0-2 comes from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Io {
+    /// This process's own.
+    #[default]
+    Inherit,
+    /// `/dev/null`, opened in the child.
+    Null,
+    /// A new pipe; our end is on the [`Child`].
+    Piped,
+}
 
 /// How the child starts beyond what its `Command` says.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Opts<'a> {
+    pub stdin: Io,
+    pub stdout: Io,
+    pub stderr: Io,
     /// `(ours, theirs)`: our descriptor `ours` is the child's `theirs`.
-    /// An `ours` must not be another pair's `theirs`.
+    /// An `ours` must not be another pair's `theirs`; a `theirs` of 0-2
+    /// replaces that stream, whose [`Io`] must then be `Inherit`.
     pub fds: &'a [(RawFd, RawFd)],
     /// The child leads a new session (and so a new process group).
     pub setsid: bool,
@@ -37,106 +64,105 @@ pub struct Opts<'a> {
     /// The child's environment is only what the `Command` sets, as after
     /// `Command::env_clear` (which a `Command` does not let us read back).
     pub clear_env: bool,
+    /// The child starts with no signal blocked and SIGHUP, SIGINT,
+    /// SIGQUIT and SIGTERM at their defaults too: for a pane's shell,
+    /// which must be able to take its hangup whatever this process was
+    /// started with.
+    pub reset_signals: bool,
 }
 
-/// A child started by [`spawn`].  Dropping it neither kills nor reaps,
-/// as with `std::process::Child`.
-#[derive(Debug)]
-pub struct Child {
-    pid: sys::pid_t,
-    status: Option<ExitStatus>,
-}
-
-/// Start `cmd`'s program as described above.  The program must be a
-/// path: no `PATH` search is made.
-pub fn spawn(cmd: &Command, opts: &Opts) -> io::Result<Child> {
-    let path = cstr(cmd.get_program())?;
-    if !path.as_bytes().contains(&b'/') {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "launch needs a path, not a name"));
+impl Opts<'static> {
+    /// Only the three streams said, everything else as by default.
+    pub const fn stdio(stdin: Io, stdout: Io, stderr: Io) -> Self {
+        Self { stdin, stdout, stderr, fds: &[], setsid: false, pgroup: None, clear_env: false, reset_signals: false }
     }
-    let mut argv = vec![path.clone()];
+}
+
+/// Start `cmd`'s program as described above.  A program without a `/`
+/// is looked for on the child's `PATH` (the default path if it has
+/// none), as `Command` does.
+pub fn spawn(cmd: &Command, opts: &Opts) -> io::Result<Child> {
+    let mut argv = vec![cstr(cmd.get_program())?];
     for a in cmd.get_args() {
         argv.push(cstr(a)?);
     }
     let envp = environment(cmd, opts.clear_env)?;
-    let cwd = cmd.get_current_dir().map(|d| cstr(d.as_os_str())).transpose()?;
     let mut actions = Actions::new()?;
-    for fd in 0..3 {
-        if !opts.fds.iter().any(|&(_, theirs)| theirs == fd) {
-            actions.inherit(fd)?;
+    let pipes = child::Pipes::new([opts.stdin, opts.stdout, opts.stderr])?;
+    for (fd, io) in [opts.stdin, opts.stdout, opts.stderr].into_iter().enumerate() {
+        let fd = fd as RawFd;
+        let handed = opts.fds.iter().any(|&(_, theirs)| theirs == fd);
+        match io {
+            _ if handed && io != Io::Inherit => {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "a stream both handed over and redirected"));
+            }
+            Io::Inherit if handed => {}
+            Io::Inherit => actions.inherit(fd)?,
+            Io::Null => actions.open(fd, c"/dev/null", sys::O_RDWR)?,
+            Io::Piped => actions.dup2(pipes.theirs(fd), fd)?,
         }
     }
     for &(ours, theirs) in opts.fds {
         if ours == theirs { actions.inherit(theirs)? } else { actions.dup2(ours, theirs)? }
     }
-    if let Some(cwd) = &cwd {
-        actions.chdir(cwd)?;
+    if let Some(dir) = cmd.get_current_dir() {
+        actions.chdir(&cstr(dir.as_os_str())?)?;
     }
     let attr = Attr::new(opts)?;
-    let argv_p = pointers(&argv);
-    let envp_p = pointers(&envp);
-    let mut pid: sys::pid_t = 0;
-    // SAFETY: every pointer refers to a value alive until the call returns
-    let r = unsafe { sys::posix_spawn(&mut pid, path.as_ptr(), &actions.0, &attr.0, argv_p.as_ptr(), envp_p.as_ptr()) };
-    if r != 0 {
-        return Err(io::Error::from_raw_os_error(r));
-    }
-    Ok(Child { pid, status: None })
+    let pid = spawn_found(&argv, &envp, &actions, &attr)?;
+    Ok(Child::new(pid, pipes.into_ours()))
 }
 
-impl Child {
-    pub fn id(&self) -> u32 {
-        self.pid as u32
-    }
+/// `cmd`'s output: stdin from `/dev/null`, stdout and stderr captured.
+pub fn output(cmd: &Command) -> io::Result<Output> {
+    spawn(cmd, &Opts::stdio(Io::Null, Io::Piped, Io::Piped))?.wait_with_output()
+}
 
-    /// Its exit status if it has exited, reaping it then.
-    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        if self.status.is_none() {
-            self.status = self.waitpid(sys::WNOHANG)?;
-        }
-        Ok(self.status)
-    }
+/// [`output`] with stderr thrown away instead of captured.
+pub fn output_quiet(cmd: &Command) -> io::Result<Output> {
+    spawn(cmd, &Opts::stdio(Io::Null, Io::Piped, Io::Null))?.wait_with_output()
+}
 
-    /// Wait for its exit and reap it.
-    pub fn wait(&mut self) -> io::Result<ExitStatus> {
-        if let Some(s) = self.status {
-            return Ok(s);
-        }
-        // a blocking waitpid returns only with the child's status or an error
-        let s = self.waitpid(0)?.ok_or_else(|| io::Error::other("waitpid returned no child"))?;
-        self.status = Some(s);
-        Ok(s)
-    }
+/// `cmd`'s exit status; the child inherits this process's 0-2.
+pub fn status(cmd: &Command) -> io::Result<ExitStatus> {
+    spawn(cmd, &Opts::default())?.wait()
+}
 
-    /// SIGKILL, unless it has been reaped already.
-    pub fn kill(&mut self) -> io::Result<()> {
-        if self.status.is_some() {
-            return Ok(());
-        }
-        // SAFETY: the pid is our unreaped child, so it is not reused yet
-        if unsafe { sys::kill(self.pid, sys::SIGKILL) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(())
+/// posix_spawn `argv[0]`, or the first match of it on the `PATH` in
+/// `envp` when it has no `/`.  The child's `argv[0]` stays as given.
+fn spawn_found(argv: &[CString], envp: &[CString], actions: &Actions, attr: &Attr) -> io::Result<sys::pid_t> {
+    let argv_p = pointers(argv);
+    let envp_p = pointers(envp);
+    let try_path = |path: &CString| {
+        let mut pid: sys::pid_t = 0;
+        // SAFETY: every pointer refers to a value alive until the call returns
+        let r = unsafe { sys::posix_spawn(&mut pid, path.as_ptr(), &actions.0, &attr.0, argv_p.as_ptr(), envp_p.as_ptr()) };
+        if r == 0 { Ok(pid) } else { Err(io::Error::from_raw_os_error(r)) }
+    };
+    let name = argv[0].as_bytes();
+    if name.contains(&b'/') {
+        return try_path(&argv[0]);
     }
-
-    fn waitpid(&self, options: sys::c_int) -> io::Result<Option<ExitStatus>> {
-        let mut st = 0;
-        loop {
-            // SAFETY: the pid is our own child
-            let r = unsafe { sys::waitpid(self.pid, &mut st, options) };
-            if r == self.pid {
-                return Ok(Some(ExitStatus::from_raw(st)));
-            }
-            if r == 0 {
-                return Ok(None);
-            }
-            let e = io::Error::last_os_error();
-            if e.kind() != io::ErrorKind::Interrupted {
-                return Err(e);
-            }
+    if name.is_empty() {
+        return Err(io::ErrorKind::NotFound.into());
+    }
+    let search = envp.iter().find_map(|kv| kv.as_bytes().strip_prefix(b"PATH=")).unwrap_or(b"/usr/bin:/bin:/usr/sbin:/sbin");
+    let mut denied = None;
+    for dir in search.split(|&b| b == b':') {
+        let dir = if dir.is_empty() { &b"."[..] } else { dir };
+        let mut full = dir.to_vec();
+        full.push(b'/');
+        full.extend_from_slice(name);
+        let Ok(full) = CString::new(full) else { continue };
+        match try_path(&full) {
+            Ok(pid) => return Ok(pid),
+            // as execvp: a match that cannot be run is reported only if nothing later can be
+            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => denied = Some(e),
+            Err(e) if matches!(e.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory) => {}
+            Err(e) => return Err(e),
         }
     }
+    Err(denied.unwrap_or_else(|| io::ErrorKind::NotFound.into()))
 }
 
 fn cstr(s: &OsStr) -> io::Result<CString> {
@@ -165,81 +191,6 @@ fn environment(cmd: &Command, clear: bool) -> io::Result<Vec<CString>> {
 
 fn pointers(v: &[CString]) -> Vec<*mut sys::c_char> {
     v.iter().map(|s| s.as_ptr() as *mut sys::c_char).chain(std::iter::once(std::ptr::null_mut())).collect()
-}
-
-fn check(r: sys::c_int) -> io::Result<()> {
-    if r == 0 { Ok(()) } else { Err(io::Error::from_raw_os_error(r)) }
-}
-
-struct Actions(sys::posix_spawn_file_actions_t);
-
-impl Actions {
-    fn new() -> io::Result<Self> {
-        let mut a = std::ptr::null_mut();
-        // SAFETY: initialises the value it is given
-        check(unsafe { sys::posix_spawn_file_actions_init(&mut a) })?;
-        Ok(Self(a))
-    }
-    fn inherit(&mut self, fd: RawFd) -> io::Result<()> {
-        // SAFETY: an initialised action list
-        check(unsafe { sys::posix_spawn_file_actions_addinherit_np(&mut self.0, fd) })
-    }
-    fn dup2(&mut self, ours: RawFd, theirs: RawFd) -> io::Result<()> {
-        // SAFETY: an initialised action list
-        check(unsafe { sys::posix_spawn_file_actions_adddup2(&mut self.0, ours, theirs) })
-    }
-    fn chdir(&mut self, dir: &CString) -> io::Result<()> {
-        // SAFETY: an initialised action list; the path is copied
-        check(unsafe { sys::posix_spawn_file_actions_addchdir_np(&mut self.0, dir.as_ptr()) })
-    }
-}
-
-impl Drop for Actions {
-    fn drop(&mut self) {
-        // SAFETY: initialised in `new`
-        unsafe { sys::posix_spawn_file_actions_destroy(&mut self.0) };
-    }
-}
-
-struct Attr(sys::posix_spawnattr_t);
-
-impl Attr {
-    fn new(opts: &Opts) -> io::Result<Self> {
-        let mut a = std::ptr::null_mut();
-        // SAFETY: initialises the value it is given
-        check(unsafe { sys::posix_spawnattr_init(&mut a) })?;
-        let mut attr = Self(a);
-        let mut flags = sys::POSIX_SPAWN_CLOEXEC_DEFAULT | sys::POSIX_SPAWN_SETSIGMASK | sys::POSIX_SPAWN_SETSIGDEF;
-        let mut mask: sys::sigset_t = 0;
-        let mut pipe: sys::sigset_t = 0;
-        // SAFETY: plain values; an initialised attribute set.  The mask
-        // read is this thread's, the one a fork here would have passed on
-        unsafe {
-            sys::sigprocmask(sys::SIG_BLOCK, std::ptr::null(), &mut mask);
-            sys::sigemptyset(&mut pipe);
-            sys::sigaddset(&mut pipe, sys::SIGPIPE);
-            check(sys::posix_spawnattr_setsigmask(&mut attr.0, &mask))?;
-            check(sys::posix_spawnattr_setsigdefault(&mut attr.0, &pipe))?;
-        }
-        if opts.setsid {
-            flags |= sys::POSIX_SPAWN_SETSID;
-        }
-        if let Some(pgid) = opts.pgroup {
-            flags |= sys::POSIX_SPAWN_SETPGROUP;
-            // SAFETY: an initialised attribute set
-            check(unsafe { sys::posix_spawnattr_setpgroup(&mut attr.0, pgid) })?;
-        }
-        // SAFETY: an initialised attribute set
-        check(unsafe { sys::posix_spawnattr_setflags(&mut attr.0, flags as sys::c_short) })?;
-        Ok(attr)
-    }
-}
-
-impl Drop for Attr {
-    fn drop(&mut self) {
-        // SAFETY: initialised in `new`
-        unsafe { sys::posix_spawnattr_destroy(&mut self.0) };
-    }
 }
 
 #[cfg(test)]

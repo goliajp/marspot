@@ -17,7 +17,8 @@ use std::collections::HashMap;
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
+use marspot_term::launch::Child;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,7 +28,6 @@ use crate::json::{self, Value, obj};
 
 use super::budget::Budget;
 use super::forward::{Forward, Upstream};
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// Relays kept at once.
 pub const MAX_RELAYS: usize = 256;
@@ -132,13 +132,10 @@ impl Relays {
         let public = o.public_dir.join(format!("{}-{}.sock", o.agent.pid, crate::rand::hex(8)));
         let send = self.dir.join(format!("{id}-send.sock"));
         let fwd = Forward::start(inlet(&self.dir, &id), &public, send.clone(), Some(o.upstream()), self.budget.clone())?;
-        let mut child = Command::new(&self.bin)
+        let mut child = marspot_term::launch::spawn(Command::new(&self.bin)
             .arg("relay")
             .args([&public, &fwd.inlet, &send])
-            .arg(o.agent.pid.to_string())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .clean_spawn()
+            .arg(o.agent.pid.to_string()), &marspot_term::launch::Opts { stdin: marspot_term::launch::Io::Null, stdout: marspot_term::launch::Io::Null, ..Default::default() })
             .inspect_err(|_| fwd.close("the inbox could not be opened"))?;
         let deadline = Instant::now() + RELAY_START;
         while !(public.exists() && send.exists()) {

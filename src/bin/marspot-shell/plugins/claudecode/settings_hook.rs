@@ -29,7 +29,6 @@ use std::path::{Path, PathBuf};
 use marspot_term::agent::AgentKind;
 
 use super::write_through_symlink;
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// The shell binary version that first understood `--cc-statusline`.
 ///
@@ -96,10 +95,9 @@ pub(super) fn hook_binary() -> Option<PathBuf> {
 }
 
 pub(super) fn shell_at_least(bin: &std::path::Path, min: (u32, u32, u32)) -> bool {
-    let Ok(out) = std::process::Command::new(bin)
+    let Ok(out) = marspot_term::launch::output(std::process::Command::new(bin)
         .arg("--version")
-        .env("MARSPOT_NO_REDIRECT", "1")
-        .clean_output()
+        .env("MARSPOT_NO_REDIRECT", "1"))
     else {
         return false;
     };

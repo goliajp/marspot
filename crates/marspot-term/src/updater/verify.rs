@@ -4,7 +4,6 @@ use std::path::Path;
 use std::process::Command;
 
 use super::cache_dir;
-use crate::clean_spawn::CleanSpawn;
 
 /// The release-signing public key, checked in at
 /// `keys/marspot-update.pub` and baked into the binary so the trust
@@ -60,15 +59,14 @@ pub(super) fn verify_signature(file: &Path, sig: &Path) -> Result<(), String> {
 /// Inner verify, parameterised on the public-key path so tests can
 /// run against a throwaway keypair.
 pub(super) fn verify_signature_with(pubkey: &Path, file: &Path, sig: &Path) -> Result<(), String> {
-    let out = Command::new("/usr/bin/openssl")
+    let out = crate::launch::output(Command::new("/usr/bin/openssl")
         .arg("dgst")
         .arg("-sha256")
         .arg("-verify")
         .arg(pubkey)
         .arg("-signature")
         .arg(sig)
-        .arg(file)
-        .clean_output()
+        .arg(file))
         .map_err(|e| format!("spawn openssl: {}", e))?;
     if out.status.success() {
         Ok(())

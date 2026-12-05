@@ -42,9 +42,9 @@ pub(super) fn spawn(cfg: &Config) -> io::Result<i32> {
         .args(cfg.want.origins.iter().flat_map(|o| ["--origin", o.as_str()]));
     // never fork here: the shell has other threads; no descriptor of
     // the shell's beyond these reaches the child
-    let null = fs::File::open("/dev/null")?;
-    let fds = [(null.as_raw_fd(), 0), (log.as_raw_fd(), 1), (log.as_raw_fd(), 2)];
-    let pid = marspot_term::launch::spawn(&cmd, &marspot_term::launch::Opts { fds: &fds, ..Default::default() })?.id() as i32;
+    let fds = [(log.as_raw_fd(), 1), (log.as_raw_fd(), 2)];
+    let opts = marspot_term::launch::Opts { stdin: marspot_term::launch::Io::Null, fds: &fds, ..Default::default() };
+    let pid = marspot_term::launch::spawn(&cmd, &opts)?.id() as i32;
     lx_info!("remote.started", "the remote clients' process started", pid = pid, relay = cfg.want.relay.as_deref().unwrap_or(""), listen = cfg.want.listen.as_deref().unwrap_or(""));
     Ok(pid)
 }

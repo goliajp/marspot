@@ -3,11 +3,11 @@
 //! ones started here, never a pane's.
 
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, Stdio};
+use std::process::Command;
+
+use marspot_term::launch::{self, Child, Io, Opts};
 use marspot_chan::channel;
 use std::time::{Duration, Instant};
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// What is kept of each output stream: its end.
 const KEEP: usize = 64 * 1024;
@@ -38,11 +38,9 @@ fn drain(mut r: impl Read) -> String {
 pub fn run(cmd: &mut Command, input: Option<&'static [u8]>, within: Duration) -> Result<Out, String> {
     let what = cmd.get_program().to_string_lossy().into_owned();
     let until = Instant::now() + within;
-    cmd.process_group(0)
-        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = cmd.clean_spawn().map_err(|e| format!("{what}: {e}"))?;
+    let stdin = if input.is_some() { Io::Piped } else { Io::Null };
+    let opts = Opts { stdin, stdout: Io::Piped, stderr: Io::Piped, pgroup: Some(0), ..Default::default() };
+    let mut child = launch::spawn(cmd, &opts).map_err(|e| format!("{what}: {e}"))?;
     if let (Some(mut w), Some(bytes)) = (child.stdin.take(), input) {
         marspot_term::threads::spawn(move || { let _ = w.write_all(bytes); });
     }

@@ -10,7 +10,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use marspot::{lx_error, clean_spawn::CleanSpawn};
+use marspot::lx_error;
 
 use crate::{sup_log, supervisor};
 
@@ -359,10 +359,7 @@ pub(crate) fn print_version() {
 /// `--status` invocation never sees itself.
 pub(crate) fn find_running_shell_pid() -> Option<u32> {
     let mine = std::process::id();
-    let out = std::process::Command::new("/bin/ps")
-        .args(["-axo", "pid,comm"])
-        .clean_output()
-        .ok()?;
+    let out = marspot_term::launch::output(std::process::Command::new("/bin/ps").args(["-axo", "pid,comm"])).ok()?;
     let s = String::from_utf8_lossy(&out.stdout);
     for line in s.lines().skip(1) {
         let mut it = line.split_whitespace();
@@ -398,10 +395,7 @@ pub(crate) fn print_status() {
     // name can be a prefix of a sibling's (the way `marspot-shell`
     // matches `marspot-shelld`), so an unanchored `-f` match risks
     // catching the wrong process. Match at end-of-argv or before args.
-    let core_pids: Vec<String> = match std::process::Command::new("/usr/bin/pgrep")
-        .args(["-f", "marspot-core($| )"])
-        .clean_output()
-    {
+    let core_pids: Vec<String> = match marspot_term::launch::output(std::process::Command::new("/usr/bin/pgrep").args(["-f", "marspot-core($| )"])) {
         Ok(o) => String::from_utf8_lossy(&o.stdout)
             .lines()
             .map(String::from)
@@ -425,9 +419,7 @@ pub(crate) fn print_status() {
                 let tag = it.next().unwrap_or("?");
                 let detail = it.next().unwrap_or("");
                 // Format the unix-seconds-f64 as a local datetime via `date`.
-                let ts_s = std::process::Command::new("/bin/date")
-                    .args(["-r", &format!("{:.0}", ts), "+%Y-%m-%d %H:%M:%S"])
-                    .clean_output()
+                let ts_s = marspot_term::launch::output(std::process::Command::new("/bin/date").args(["-r", &format!("{:.0}", ts), "+%Y-%m-%d %H:%M:%S"]))
                     .ok()
                     .and_then(|o| String::from_utf8(o.stdout).ok())
                     .map(|s| s.trim().to_string())

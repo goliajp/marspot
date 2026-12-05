@@ -1,6 +1,6 @@
 //! macOS `<spawn.h>`: starting a process without forking this one.
 
-use crate::{c_char, c_int, c_short, c_void, pid_t, sigset_t};
+use crate::{c_char, c_int, c_short, c_void, mode_t, pid_t, sigset_t};
 
 pub type posix_spawnattr_t = *mut c_void;
 pub type posix_spawn_file_actions_t = *mut c_void;
@@ -33,6 +33,13 @@ unsafe extern "C" {
         actions: *mut posix_spawn_file_actions_t,
         fd: c_int,
         newfd: c_int,
+    ) -> c_int;
+    pub fn posix_spawn_file_actions_addopen(
+        actions: *mut posix_spawn_file_actions_t,
+        fd: c_int,
+        path: *const c_char,
+        oflag: c_int,
+        mode: mode_t,
     ) -> c_int;
     // not in the libc crate; <spawn.h>
     pub fn posix_spawn_file_actions_addinherit_np(

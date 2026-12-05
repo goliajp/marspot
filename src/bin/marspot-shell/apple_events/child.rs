@@ -2,12 +2,11 @@
 //! after an exec, and the looks a child of it takes at its registration.
 
 use std::ffi::c_void;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use marspot::app::EventProxy;
-use marspot_term::clean_spawn::CleanSpawn;
 
 use super::{
     ASK_ID, ASKED_AT, CHECK_ARG, CHECK_ID, CHECK_UNREGISTERED, CLASS, FIRST_LOOK, LAST_LOOK,
@@ -222,13 +221,9 @@ fn run_checker() -> Result<(u32, Option<i32>), String> {
 /// Start `cmd`, give it `most` to exit, and return its pid and exit
 /// code.  One still running then is killed, by its pid, and reaped; it
 /// has no code, which every caller takes as "registered".
-pub(super) fn run_bounded(mut cmd: Command, most: Duration) -> Result<(u32, Option<i32>), String> {
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .clean_spawn()
-        .map_err(|e| e.to_string())?;
+pub(super) fn run_bounded(cmd: Command, most: Duration) -> Result<(u32, Option<i32>), String> {
+    use marspot_term::launch::{self, Io, Opts};
+    let mut child = launch::spawn(&cmd, &Opts::stdio(Io::Null, Io::Null, Io::Null)).map_err(|e| e.to_string())?;
     let pid = child.id();
     let by = Instant::now() + most;
     loop {

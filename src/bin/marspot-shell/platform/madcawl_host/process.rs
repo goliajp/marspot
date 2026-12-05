@@ -72,11 +72,11 @@ pub(super) fn spawn(cfg: &Config, lfd: RawFd) -> io::Result<i32> {
     // never fork here: the shell has other threads.  The listener is
     // close-on-exec in the shell and becomes fd 3 in this child alone;
     // no other descriptor of the shell's reaches the host
-    let null = fs::File::open("/dev/null")?;
-    let fds = [(null.as_raw_fd(), 0), (log.as_raw_fd(), 1), (log.as_raw_fd(), 2), (lfd, 3)];
+    let fds = [(log.as_raw_fd(), 1), (log.as_raw_fd(), 2), (lfd, 3)];
     // the child is waited for by pid (`reap`); dropping the handle
     // neither waits nor kills
-    Ok(marspot_term::launch::spawn(&cmd, &marspot_term::launch::Opts { fds: &fds, ..Default::default() })?.id() as i32)
+    let opts = marspot_term::launch::Opts { stdin: marspot_term::launch::Io::Null, fds: &fds, ..Default::default() };
+    Ok(marspot_term::launch::spawn(&cmd, &opts)?.id() as i32)
 }
 
 /// Reap our child `pid` if it has exited already.

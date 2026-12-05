@@ -4,7 +4,7 @@
 
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use marspot_chan as mpsc;
 use std::time::{Duration, Instant};
 
@@ -15,7 +15,6 @@ use marspot_term::agent::AgentKind;
 
 use super::auth::{self, Clock};
 use super::feed::{own_window, Account, Credits, OwnWindow, ReadState, Reading, StoredResets, Window};
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// How long one app-server gets to answer before it is stopped.
 pub(super) const ANSWER_WITHIN: Duration = Duration::from_secs(30);
@@ -88,13 +87,9 @@ impl Replies {
 /// Run one app-server under `codex_home`, ask it, and stop it.
 fn ask(bin: &Path, codex_home: &Path) -> Replies {
     let mut replies = Replies::default();
-    let spawned = Command::new(bin)
+    let spawned = marspot_term::launch::spawn(Command::new(bin)
         .arg("app-server")
-        .env("CODEX_HOME", codex_home)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .clean_spawn();
+        .env("CODEX_HOME", codex_home), &marspot_term::launch::Opts::stdio(marspot_term::launch::Io::Piped, marspot_term::launch::Io::Piped, marspot_term::launch::Io::Null));
     let Ok(mut child) = spawned else { return replies };
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();

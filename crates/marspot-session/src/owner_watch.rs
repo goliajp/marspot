@@ -235,9 +235,8 @@ mod macos {
             // as 0-2 and nothing else of ours: the shell must not hold this
             // pane's terminal or frame region open.  A group of its own:
             // the pane's hangup is not for it
-            let Ok(null) = File::open("/dev/null") else { return };
-            let n = null.as_raw_fd();
-            let opts = marspot_term::launch::Opts { fds: &[(n, 0), (n, 1), (n, 2)], pgroup: Some(0), ..Default::default() };
+            use marspot_term::launch::{Io, Opts};
+            let opts = Opts { pgroup: Some(0), ..Opts::stdio(Io::Null, Io::Null, Io::Null) };
             match marspot_term::launch::spawn(&cmd, &opts) {
                 Ok(child) => {
                     let pid = child.id() as i32;

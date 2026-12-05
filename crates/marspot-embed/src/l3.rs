@@ -43,7 +43,7 @@ pub(crate) fn spawn(root: &Root, bin: &Path, id: u64, cwd: &Path) -> io::Result<
     let raw = region.as_raw_fd();
     // SAFETY: a flag change on a descriptor this function owns.
     unsafe { marspot_sys::fcntl(raw, marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC) };
-    let mut cmd = Command::new(on_path(bin));
+    let mut cmd = Command::new(bin);
     cmd.env("MARSPOT_STATE_DIR", root.path())
         .env(grid_shm::ENV_SHM_FD, SHM_TARGET_FD.to_string())
         .env("MARSPOT_SESSION_ID", id.to_string())
@@ -56,10 +56,9 @@ pub(crate) fn spawn(root: &Root, bin: &Path, id: u64, cwd: &Path) -> io::Result<
     // be a pipe its parent reads to the end, and a session that outlives
     // the host must not hold it open: /dev/null as 0-2, the frame region
     // as fd 4, nothing else of the host's
-    let null = std::fs::File::open("/dev/null")?;
-    let n = null.as_raw_fd();
-    let fds = [(n, 0), (n, 1), (n, 2), (raw, SHM_TARGET_FD)];
-    let mut child = marspot_term::launch::spawn(&cmd, &marspot_term::launch::Opts { fds: &fds, ..Default::default() })?;
+    use marspot_term::launch::{self, Io, Opts};
+    let fds = [(raw, SHM_TARGET_FD)];
+    let mut child = launch::spawn(&cmd, &Opts { fds: &fds, ..Opts::stdio(Io::Null, Io::Null, Io::Null) })?;
     note_spawned(child.id() as i32);
     drop(region);
     match wait_registered(root, id, child.id() as i32).and_then(|e| Ok((connect(&e.socket, Instant::now() + BOOT)?, e))) {
@@ -70,16 +69,6 @@ pub(crate) fn spawn(root: &Root, bin: &Path, id: u64, cwd: &Path) -> io::Result<
             Err(e)
         }
     }
-}
-
-/// `bin` as given, or found on `PATH` when it is a bare name (the
-/// launcher makes no search of its own).
-fn on_path(bin: &Path) -> std::path::PathBuf {
-    if bin.components().count() > 1 {
-        return bin.to_path_buf();
-    }
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path).map(|d| d.join(bin)).find(|p| p.is_file()).unwrap_or_else(|| bin.to_path_buf())
 }
 
 /// The entry session `id`'s new process `pid` writes, once it has.

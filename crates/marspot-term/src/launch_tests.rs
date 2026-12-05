@@ -1,6 +1,6 @@
 use super::*;
 use std::os::fd::AsRawFd;
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 
 // macOS's number; nothing in a test process uses it
 const SIGXFSZ: sys::c_int = 25;
@@ -71,7 +71,7 @@ fn report(s: &Setup) -> String {
 fn by_launch(name: &str, setsid: bool, pgroup: Option<sys::pid_t>) -> String {
     let s = setup(name);
     let fds = [(s.out.as_raw_fd(), 1), (s.region.as_raw_fd(), 4)];
-    let mut child = spawn(&s.cmd, &Opts { fds: &fds, setsid, pgroup, clear_env: false }).unwrap();
+    let mut child = spawn(&s.cmd, &Opts { fds: &fds, setsid, pgroup, ..Default::default() }).unwrap();
     assert!(child.wait().unwrap().success());
     report(&s)
 }
@@ -153,8 +153,60 @@ fn a_cleared_environment_holds_only_what_the_command_sets() {
 }
 
 #[test]
-fn a_program_that_cannot_start_is_an_error_and_a_bare_name_is_refused() {
+fn a_program_that_cannot_start_is_an_error_and_a_bare_name_is_found_on_path() {
     assert!(spawn(&Command::new("/nonexistent/marspot-session"), &Opts::default()).is_err());
-    let e = spawn(&Command::new("sh"), &Opts::default()).unwrap_err();
-    assert_eq!(e.kind(), io::ErrorKind::InvalidInput);
+    let e = spawn(&Command::new("marspot-no-such-program"), &Opts::default()).unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::NotFound);
+    // the child's PATH, not this process's, as Command searches it
+    let mut sh = Command::new("printf");
+    sh.arg("found").env("PATH", "/nonexistent:/usr/bin");
+    let out = output(&sh).unwrap();
+    assert_eq!(out.stdout, b"found");
+    sh.env("PATH", "/nonexistent");
+    assert_eq!(output(&sh).unwrap_err().kind(), io::ErrorKind::NotFound);
+}
+
+#[test]
+fn output_captures_both_streams_and_status_inherits() {
+    // more than a pipe holds on each stream, so reading one after the other would stall
+    let both = "head -c 200000 /dev/zero; head -c 200000 /dev/zero >&2; printf x";
+    let out = output(Command::new("/bin/sh").args(["-c", both])).unwrap();
+    assert_eq!((out.stdout.len(), out.stderr.len()), (200_001, 200_000));
+    assert!(out.status.success());
+    let quiet = output_quiet(Command::new("/bin/sh").args(["-c", "printf out; printf err >&2"])).unwrap();
+    assert_eq!((quiet.stdout.as_slice(), quiet.stderr.as_slice()), (&b"out"[..], &b""[..]));
+    assert!(status(&Command::new("/usr/bin/true")).unwrap().success());
+    assert!(!status(&Command::new("/usr/bin/false")).unwrap().success());
+}
+
+#[test]
+fn a_piped_stdin_is_written_and_closed_by_wait() {
+    let opts = Opts::stdio(Io::Piped, Io::Piped, Io::Null);
+    let mut child = spawn(&Command::new("/bin/cat"), &opts).unwrap();
+    io::Write::write_all(child.stdin.as_mut().unwrap(), b"through").unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert_eq!(out.stdout, b"through");
+    let both = Opts { stdin: Io::Null, fds: &[(1, 0)], ..Default::default() };
+    assert_eq!(spawn(&Command::new("/bin/cat"), &both).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+}
+
+/// A pipe made the two steps std's sockets and pipes take on macOS
+/// (`pipe`, then `FD_CLOEXEC`), with `between` in the middle.
+fn pipe_in_two_steps(between: &mut dyn FnMut(RawFd)) {
+    let mut fds = [0; 2];
+    assert_eq!(unsafe { sys::pipe(fds.as_mut_ptr()) }, 0);
+    between(fds[1]);
+    for fd in fds {
+        unsafe {
+            sys::fcntl(fd, sys::F_SETFD, sys::FD_CLOEXEC);
+            sys::close(fd);
+        }
+    }
+}
+
+#[test]
+fn a_child_started_inside_a_creation_window_takes_nothing() {
+    use crate::fd_window::{Seen, child_inside_window};
+    // plain: the window is real and std's own child lands in it
+    assert_eq!(child_inside_window(pipe_in_two_steps), Seen { plain: true, launched: false });
 }

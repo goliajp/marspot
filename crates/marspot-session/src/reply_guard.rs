@@ -309,7 +309,7 @@ mod tests {
         });
         unsafe { libc::close(master) };
         // O_CLOEXEC from the start: not even std's own child takes it
-        assert_eq!(seen, marspot_term::fd_window::Seen { plain: false, clean: false });
+        assert_eq!(seen, marspot_term::fd_window::Seen { plain: false, launched: false });
     }
 
     /// The screenshot's case: a program asks, never reads, and exits.

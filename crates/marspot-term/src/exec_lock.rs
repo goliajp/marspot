@@ -1,8 +1,8 @@
 //! A process that replaces its own image takes along every descriptor
 //! that lacks `FD_CLOEXEC` at the moment of the exec.
 //!
-//! A child started through `clean_spawn` drops what it was not handed,
-//! but an exec of this process's own image has no child to do that: the
+//! A child started through `launch` gets only what it is handed, but an
+//! exec of this process's own image has nothing to filter that: the
 //! session's self-execv and the shell's self-update sweep the descriptor
 //! table themselves and then exec. A descriptor another thread makes in
 //! two steps (macOS has no `SOCK_CLOEXEC`, `pipe2` or `accept4`) and
@@ -10,14 +10,9 @@
 //! So the sweep and the exec run under the lock below ([`replacing`]),
 //! and each two-step creation runs under it too ([`creating`], [`pair`],
 //! [`accept`]). A creation holds it for a couple of system calls, never
-//! for a wait: [`accept`] waits for a connection outside it. Spawning a
-//! child never takes it.
-//!
-//! Not covered: the pipes std makes inside `Command::spawn` (for piped
-//! stdio, and the one that reports a failed exec) cannot be made under
-//! this lock without holding it across the child's exec. One such pipe
-//! end can reach the new image when a spawn on another thread races a
-//! self-exec.
+//! for a wait: [`accept`] waits for a connection outside it. The pipes
+//! of a launched child's piped streams are made under it too; the spawn
+//! itself never takes it.
 
 use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};

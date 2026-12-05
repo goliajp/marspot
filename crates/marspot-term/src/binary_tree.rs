@@ -68,16 +68,9 @@ pub fn can_start(bin: &Path) -> bool {
 /// own (a script's `sleep`, a shell's pipeline), and killing only the
 /// process we spawned leaves them running for good.
 pub fn can_start_within(bin: &Path, timeout: std::time::Duration) -> bool {
-    use {crate::clean_spawn::CleanSpawn, std::os::unix::process::CommandExt};
-    match Command::new(bin)
-        .arg("--version")
-        .env("MARSPOT_NO_REDIRECT", "1")
-        .process_group(0)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .clean_spawn()
-    {
+    use crate::launch::{self, Io, Opts};
+    let quiet = Opts { stdin: Io::Null, stdout: Io::Null, stderr: Io::Null, pgroup: Some(0), ..Default::default() };
+    match launch::spawn(Command::new(bin).arg("--version").env("MARSPOT_NO_REDIRECT", "1"), &quiet) {
         Ok(mut child) => {
             let deadline = std::time::Instant::now() + timeout;
             loop {
@@ -139,7 +132,7 @@ pub fn can_start_within(bin: &Path, timeout: std::time::Duration) -> bool {
 /// ignores missing xattrs.
 fn strip_quarantine_xattrs(path: &Path) {
     for attr in &["com.apple.quarantine", "com.apple.provenance"] {
-        let _ = crate::clean_spawn::output(Command::new("/usr/bin/xattr").args(["-d", attr]).arg(path));
+        let _ = crate::launch::output(Command::new("/usr/bin/xattr").args(["-d", attr]).arg(path));
     }
 }
 

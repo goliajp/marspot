@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1402"  # curl for the usage reading is started with posix_spawn, never a fork
-core    = "0.12.956"  # the launcher can start a child with a cleared environment (the core uses it as before)
-session = "0.11.554"  # the launcher can start a child with a cleared environment (the session uses it as before)
+shell   = "0.7.1403"  # every child starts through the one launcher (posix_spawn, close-on-exec by default)
+core    = "0.12.957"  # every child starts through the one launcher (posix_spawn, close-on-exec by default)
+session = "0.11.555"  # every child starts through the one launcher (posix_spawn, close-on-exec by default)

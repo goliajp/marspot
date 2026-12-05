@@ -313,4 +313,5 @@ same_fns!(fns_darwin_spawn:
     posix_spawn_file_actions_init: fn(*mut posix_spawn_file_actions_t) -> c_int;
     posix_spawn_file_actions_destroy: fn(*mut posix_spawn_file_actions_t) -> c_int;
     posix_spawn_file_actions_adddup2: fn(*mut posix_spawn_file_actions_t, c_int, c_int) -> c_int;
+    posix_spawn_file_actions_addopen: fn(*mut posix_spawn_file_actions_t, c_int, *const c_char, c_int, mode_t) -> c_int;
 );

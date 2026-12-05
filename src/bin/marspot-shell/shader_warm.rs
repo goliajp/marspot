@@ -6,13 +6,11 @@
 //! staged binary is run once with `--warm-shaders` while the old core
 //! is still serving, so the swap finds them compiled.
 
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use marspot::{lx_event, lx_warn};
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// A compile is tens of milliseconds; past this the system is not
 /// answering, and the update goes on without the warm-up.
@@ -39,10 +37,9 @@ const FIRST_THAT_WARMS: [u32; 3] = [0, 12, 512];
 /// What `bin --version` prints, as numbers.  Asked of a binary that has
 /// just answered the same question for the start probe.
 fn version_of(bin: &Path) -> Option<[u32; 3]> {
-    let out = Command::new(bin)
+    let out = marspot_term::launch::output_quiet(Command::new(bin)
         .arg("--version")
-        .env("MARSPOT_NO_REDIRECT", "1")
-        .clean_output_quiet()
+        .env("MARSPOT_NO_REDIRECT", "1"))
         .ok()?;
     parse_version(&String::from_utf8_lossy(&out.stdout))
 }
@@ -57,13 +54,8 @@ fn parse_version(printed: &str) -> Option<[u32; 3]> {
 /// on the probe's thread; leaves no process behind either way.
 fn warm(bin: &Path, timeout: Duration) {
     let t0 = Instant::now();
-    let spawned = Command::new(bin)
-        .arg("--warm-shaders")
-        .process_group(0)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .clean_spawn();
+    let spawned = marspot_term::launch::spawn(Command::new(bin)
+        .arg("--warm-shaders"), &marspot_term::launch::Opts { stdin: marspot_term::launch::Io::Null, stdout: marspot_term::launch::Io::Piped, stderr: marspot_term::launch::Io::Null, pgroup: Some(0), ..Default::default() });
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {

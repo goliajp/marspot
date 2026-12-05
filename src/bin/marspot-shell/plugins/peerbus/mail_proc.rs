@@ -17,9 +17,10 @@
 //! clock.
 
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::time::{Duration, Instant};
 
 use marspot_peer::json;
@@ -27,7 +28,6 @@ use marspot_peer::mail::run::{PROTO, exe_id};
 use marspot_term::{lx_info, lx_warn};
 
 use super::mail_client::{self, ANSWER};
-use marspot_term::clean_spawn::CleanSpawn;
 const RETRY_FIRST: Duration = Duration::from_secs(30);
 const RETRY_CAP: Duration = Duration::from_secs(600);
 /// What `mail.err` keeps of earlier runs.
@@ -207,13 +207,11 @@ pub(super) fn start(dir: &Path, bin: Option<MailBin>) -> Option<MailProc> {
 fn spawn(dir: &Path, bin: &MailBin, me: i32) -> std::io::Result<i32> {
     std::fs::DirBuilder::new().mode(0o700).recursive(true).create(dir)?;
     let err = err_file(&dir.join("mail.err"))?;
-    let child = Command::new(&bin.path)
-        .arg(dir)
-        .arg(me.to_string())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(err)
-        .clean_spawn()?;
+    let mut cmd = Command::new(&bin.path);
+    cmd.arg(dir).arg(me.to_string());
+    let fds = [(err.as_raw_fd(), 2)];
+    let opts = marspot_term::launch::Opts { stdin: marspot_term::launch::Io::Null, stdout: marspot_term::launch::Io::Null, fds: &fds, ..Default::default() };
+    let child = marspot_term::launch::spawn(&cmd, &opts)?;
     Ok(child.id() as i32)
 }
 
