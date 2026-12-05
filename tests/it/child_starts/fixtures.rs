@@ -110,12 +110,30 @@ fn only_what_a_test_module_declaration_names_is_left_out() {
         (p("src/b.rs"), "#[cfg(all(test, target_os = \"macos\"))]\npub(in crate::x) mod fake;\nmod live_tests;\n".to_string()),
         (p("src/c.rs"), "//! only for tests\n#![cfg(test)]\n".to_string()),
         (p("src/bin/tool.rs"), "#[cfg(test)]\nmod probe;\n".to_string()),
+        // the attribute on the declaration's line; an inline test module
+        // whose modules are files; what a test's file declares, however
+        (p("src/d.rs"), "#[cfg(test)] mod d_tests;\nmod live;\n#[cfg(test)]\nmod inline {\n    mod deep;\n}\n".to_string()),
+        (p("src/d/d_tests.rs"), "#[path = \"sib.rs\"]\nmod sib;\nmod child;\n".to_string()),
     ];
     let t = TestOnly::of(&texts);
-    for gone in ["src/tests.rs", "src/tests/x.rs", "src/tests/mod.rs", "src/a_tests.rs", "src/b/fake.rs", "src/b/fake/y.rs", "src/c.rs", "src/bin/probe.rs"] {
-        assert!(t.covers(&p(gone)), "{gone} is a test's");
+    let gone = [
+        "src/tests.rs",
+        "src/tests/x.rs",
+        "src/tests/mod.rs",
+        "src/a_tests.rs",
+        "src/b/fake.rs",
+        "src/b/fake/y.rs",
+        "src/c.rs",
+        "src/bin/probe.rs",
+        "src/d/d_tests.rs",
+        "src/d/inline/deep.rs",
+        "src/d/sib.rs",
+        "src/d/d_tests/child.rs",
+    ];
+    for f in gone {
+        assert!(t.covers(&p(f)), "{f} is a test's");
     }
-    for kept in ["src/b.rs", "src/b/live_tests.rs", "src/lib.rs", "src/testsuite.rs", "src/b/fake_tests_not.rs"] {
+    for kept in ["src/b.rs", "src/b/live_tests.rs", "src/lib.rs", "src/testsuite.rs", "src/b/fake_tests_not.rs", "src/d.rs", "src/d/live.rs"] {
         assert!(!t.covers(&p(kept)), "{kept} is production");
     }
 }

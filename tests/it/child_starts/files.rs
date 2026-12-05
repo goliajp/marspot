@@ -79,38 +79,54 @@ pub struct TestOnly {
 }
 
 impl TestOnly {
+    /// A module a test module declares, in a file or inline, is a
+    /// test's too, however it is declared itself: marking repeats until
+    /// nothing new is marked.
     pub fn of(texts: &[(PathBuf, String)]) -> TestOnly {
         let mut t = TestOnly::default();
-        for (path, text) in texts {
-            let first = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//"));
-            if first.is_some_and(|l| l.replace(' ', "").starts_with("#![cfg(test)]")) {
-                t.mark(path.clone());
+        loop {
+            let before = t.files.len();
+            for (path, text) in texts {
+                t.read(path, text);
             }
-            let lines: Vec<&str> = text.lines().collect();
-            for (i, l) in lines.iter().enumerate() {
-                let Some(name) = declared(l) else { continue };
-                let attrs: Vec<&str> = lines[..i].iter().rev().map(|l| l.trim()).take_while(|l| l.starts_with("#[")).collect();
-                if !attrs.iter().any(|a| test_attr(a)) {
-                    continue;
-                }
-                let dir = path.parent().unwrap();
-                match attrs.iter().find_map(|a| path_attr(a)) {
-                    Some(rel) => t.mark(dir.join(rel)),
-                    None => {
-                        let base = if is_root(path) { dir.to_path_buf() } else { dir.join(path.file_stem().unwrap()) };
-                        t.mark(base.join(format!("{name}.rs")));
-                        t.mark(base.join(name).join("mod.rs"));
-                    }
+            if t.files.len() == before {
+                return t;
+            }
+        }
+    }
+
+    fn read(&mut self, path: &Path, text: &str) {
+        let first = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//"));
+        if first.is_some_and(|l| l.replace(' ', "").starts_with("#![cfg(test)]")) {
+            self.mark(path.to_path_buf());
+        }
+        let whole = self.covers(path);
+        let lines: Vec<&str> = text.lines().collect();
+        for (i, l) in lines.iter().enumerate() {
+            let Some((mut attrs, name, inline)) = declared(l) else { continue };
+            attrs.extend(lines[..i].iter().rev().map(|l| l.trim()).take_while(|l| l.starts_with("#[") && l.ends_with(']')));
+            if !whole && !attrs.iter().any(|a| test_attr(a)) {
+                continue;
+            }
+            let dir = path.parent().unwrap();
+            let base = if is_root(path) { dir.to_path_buf() } else { dir.join(path.file_stem().unwrap()) };
+            match attrs.iter().find_map(|a| path_attr(a)) {
+                Some(rel) if !inline => self.mark(dir.join(rel)),
+                // an inline module's own files are found in a directory of its name
+                _ if inline => self.mark(base.join(format!("{name}.rs"))),
+                _ => {
+                    self.mark(base.join(format!("{name}.rs")));
+                    self.mark(base.join(name).join("mod.rs"));
                 }
             }
         }
-        t
     }
 
     fn mark(&mut self, file: PathBuf) {
         let dir = if file.ends_with("mod.rs") { file.parent().unwrap().to_path_buf() } else { file.with_extension("") };
-        self.dirs.push(dir);
-        self.files.insert(file);
+        if self.files.insert(file) {
+            self.dirs.push(dir);
+        }
     }
 
     pub fn covers(&self, p: &Path) -> bool {
@@ -118,15 +134,30 @@ impl TestOnly {
     }
 }
 
-/// The name in a `mod name;` line, whatever its visibility.
-fn declared(line: &str) -> Option<&str> {
-    let t = line.trim();
+/// A module declaration on `line`, whatever its visibility: the
+/// attributes written before it on the line, its name, and whether its
+/// body follows inline.
+fn declared(line: &str) -> Option<(Vec<&str>, &str, bool)> {
+    let mut t = line.trim();
+    let mut attrs = Vec::new();
+    while t.starts_with("#[") {
+        let (a, rest) = t.split_at(t.find(']')? + 1);
+        attrs.push(a);
+        t = rest.trim_start();
+    }
     let t = match t.strip_prefix("pub(") {
         Some(rest) => rest.split_once(") ")?.1,
         None => t.strip_prefix("pub ").unwrap_or(t),
     };
-    let name = t.strip_prefix("mod ")?.strip_suffix(';')?.trim();
-    name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_').then_some(name)
+    let rest = t.strip_prefix("mod ")?;
+    let end = rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))?;
+    let (name, after) = rest.split_at(end);
+    let inline = match after.trim_start().chars().next()? {
+        ';' => false,
+        '{' => true,
+        _ => return None,
+    };
+    (!name.is_empty()).then_some((attrs, name, inline))
 }
 
 fn path_attr(attr: &str) -> Option<&str> {

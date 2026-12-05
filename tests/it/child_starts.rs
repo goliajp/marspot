@@ -64,6 +64,10 @@ fn repo() -> std::path::PathBuf {
 fn every_child_start_exec_accept_and_two_step_creation_follows_the_rules() {
     let sources = files::sources(&repo());
     assert!(sources.len() > 1000, "found {} sources: looking in the wrong place", sources.len());
+    let read = |f: &str, s: scan::Scope| sources.iter().any(|(p, _, scope)| p.starts_with(f) && *scope == s);
+    assert!(read("build.rs", scan::Scope::Tool) && read("crates/marspot-session/examples/", scan::Scope::Tool), "the tools are read");
+    let skipped = |f: &str| !sources.iter().any(|(p, _, _)| p == f);
+    assert!(skipped("crates/marspot-term/src/pty_spawn_tests.rs") && skipped("src/bin/marspot-shell/plugins/helpers/tests_smoke.rs"), "tests are not");
     for (f, _) in EXEMPT {
         assert!(sources.iter().any(|(p, _, _)| p == f), "{f} moved");
     }
