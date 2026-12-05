@@ -83,6 +83,13 @@ expected_secs() {
     test-codex-thread-locks.sh) echo 71 ;;
     # one passing run of 2026-12-02, the driver's seconds as above
     test-restart-stale-bundle.sh) echo 80 ;;
+    # nearest-rank 90th percentile of the passing runs of 2026-12-01..05,
+    # the driver's seconds as above (test-remote-idle.sh's include its wait
+    # for the bench host's lock)
+    test-kept-identity.sh) echo 137 ;;
+    test-remote-convo.sh) echo 334 ;;
+    test-pane-lock.sh) echo 315 ;;
+    test-remote-idle.sh) echo 2317 ;;
   esac
 }
 
