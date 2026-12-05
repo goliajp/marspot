@@ -1,0 +1,91 @@
+//! The bounds of the switch's trust answers: how soon a key that draws
+//! nothing ends it, how long a dialog must stay up after its Enter to
+//! count as asked again, and the temp files a carry clears.
+
+use marspot::shell_proto::BusyEnd;
+
+use super::*;
+use crate::plugins::claudecode::switch_trust::Carried;
+
+/// Ms from the run's last key to its end.
+fn after_last_key(ran: &DialogRan) -> u64 {
+    ran.ended_ms - ran.last_key_ms.expect("a key went in")
+}
+
+/// A key that draws nothing (claude took none, or it never arrived)
+/// ends the switch within the short bound, not at the first frame's
+/// 30 s deadline: not answered, the note on the card, the pane unlocked.
+#[test]
+fn switch_trust_a_key_that_draws_nothing_ends_the_switch_at_once() {
+    let f = Fixture::new("deaf", &[6]);
+    let dir = f.dir.clone();
+    let ran = run_dialogs(f.op(false), CLAUDE, move || vec![Question { deaf: true, ..trust_question(&dir) }]);
+    let Some(OpOutcome::Failed { label: "first_frame", err, .. }) = &ran.outcome else {
+        panic!("{:?} {:?}", ran.outcome, ran.logs);
+    };
+    assert!(err.contains("not answered") && err.contains("answer it in the pane"), "{err}");
+    assert_eq!(ran.keys, vec![b"\r".to_vec()], "{:?}", ran.logs);
+    assert!(after_last_key(&ran) <= 2_500, "ended {} ms after the key", after_last_key(&ran));
+    let freed = ran.freed.as_ref().expect("the lock came off");
+    assert_eq!((freed.end, &freed.detail), (BusyEnd::Failed, err));
+}
+
+/// The dialog drawn once more after its Enter and gone 700 ms later is
+/// the answer landing, not the question asked again.
+#[test]
+fn switch_trust_a_dialog_redrawn_once_after_its_enter_is_not_asked_again() {
+    let f = Fixture::new("linger", &[6]);
+    let dir = f.dir.clone();
+    let ran = run_dialogs(f.op(false), CLAUDE, move || vec![Question { linger: Some(700), ..trust_question(&dir) }]);
+    reached_the_conversation(&ran);
+    assert_eq!(ran.keys, vec![b"\r".to_vec()], "{:?}", ran.logs);
+}
+
+/// The dialog still up 3 s after its Enter is asked again: the switch
+/// ends with the note then, and presses nothing more.
+#[test]
+fn switch_trust_a_dialog_still_up_after_its_enter_is_left() {
+    let f = Fixture::new("again", &[6]);
+    let dir = f.dir.clone();
+    let ran = run_dialogs(f.op(false), CLAUDE, move || vec![Question { linger: Some(u64::MAX), ..trust_question(&dir) }]);
+    let Some(OpOutcome::Failed { label: "first_frame", err, .. }) = &ran.outcome else {
+        panic!("{:?} {:?}", ran.outcome, ran.logs);
+    };
+    assert!(err.contains("again"), "{err}");
+    assert_eq!(ran.keys, vec![b"\r".to_vec()], "{:?}", ran.logs);
+    let waited = after_last_key(&ran);
+    assert!((3_000..=4_000).contains(&waited), "ended {waited} ms after the Enter");
+    assert_eq!(ran.freed.as_ref().map(|f| f.end), Some(BusyEnd::Failed));
+}
+
+/// A temp file a write left behind (the writer died before its rename)
+/// is cleared at the next switch into that profile: one of a process
+/// that is gone, and one under this process's own pid, which no write
+/// of this process leaves.  A living process's file (the parent's here), and every name
+/// off the pattern, stay.
+#[test]
+fn switch_trust_temp_files_left_behind_are_cleared_at_the_next_switch() {
+    let f = Fixture::new("stale", &[6]);
+    let profile = f.home.join(".claude-profile-4");
+    let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+    child.wait().unwrap();
+    let name = |pid: &str| profile.join(format!(".claude.json.marspot-{pid}.tmp"));
+    let stale = [name(&child.id().to_string()), name(&std::process::id().to_string())];
+    let kept = [
+        name(&std::os::unix::process::parent_id().to_string()),
+        name("12x"),
+        name(""),
+        profile.join(".claude.json.other.tmp"),
+        profile.join(format!(".claude.json.marspot-{}.tmp.bak", child.id())),
+    ];
+    for p in stale.iter().chain(&kept) {
+        std::fs::write(p, "{}").unwrap();
+    }
+    assert_eq!(switch_trust::carry(&config_of(&f.home, 4), &f.dir), Ok(Carried::Written));
+    for p in &stale {
+        assert!(!p.exists(), "{} left", p.display());
+    }
+    for p in &kept {
+        assert!(p.exists(), "{} removed", p.display());
+    }
+}

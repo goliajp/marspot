@@ -61,6 +61,9 @@ pub(super) enum Carried {
 pub(super) fn carry(config: &Path, dir: &str) -> Result<Carried, String> {
     // a link is written through, not replaced
     let real = std::fs::canonicalize(config).map_err(|e| format!("{}: {e}", config.display()))?;
+    if let Some(dir) = real.parent() {
+        clear_left_behind(dir);
+    }
     let old = std::fs::read_to_string(&real).map_err(|e| e.to_string())?;
     let parsed = marspot_json::parse(&old)?;
     if accepted(&parsed, dir) {
@@ -68,7 +71,7 @@ pub(super) fn carry(config: &Path, dir: &str) -> Result<Carried, String> {
     }
     let new = with_accepted(&old, dir).ok_or("not shaped as claude writes it")?;
     let mode = std::fs::metadata(&real).map_err(|e| e.to_string())?.permissions().mode() & 0o7777;
-    let tmp = real.with_file_name(format!(".claude.json.marspot-{}.tmp", std::process::id()));
+    let tmp = real.with_file_name(format!("{TMP_PREFIX}{}.tmp", std::process::id()));
     let written = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -90,6 +93,31 @@ pub(super) fn carry(config: &Path, dir: &str) -> Result<Carried, String> {
         let _ = std::fs::remove_file(&tmp);
     }
     written.map(|()| Carried::Written)
+}
+
+const TMP_PREFIX: &str = ".claude.json.marspot-";
+
+/// The temp files of [`carry`] in `dir` that no write is using: their
+/// writer died before its rename.  One under a pid no process has, or
+/// under this process's own pid, as its writes rename or remove theirs
+/// before they return; only names of exactly that pattern.
+fn clear_left_behind(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let me = std::process::id() as i32;
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let pid = name.to_str().and_then(|n| n.strip_prefix(TMP_PREFIX)?.strip_suffix(".tmp"));
+        let Some(pid) = pid.filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) else { continue };
+        let Ok(pid) = pid.parse::<i32>() else { continue };
+        if pid != me && marspot_proc::pid_is_alive(pid) {
+            continue;
+        }
+        let said = match std::fs::remove_file(e.path()) {
+            Ok(()) => format!("removed {}, left by pid {pid}", e.path().display()),
+            Err(err) => format!("{} left by pid {pid} not removed: {err}", e.path().display()),
+        };
+        marspot::lx_info!("cc.switch_trust", &said);
+    }
 }
 
 /// What the switch knows about the pane it moves.
@@ -158,22 +186,32 @@ fn prepare(home: &Path, to: u8, dir: &str, trusted: &AtomicBool) {
     marspot::lx_info!("cc.switch_trust", &said);
 }
 
+/// How long a question must stay up after its Enter to count as asked
+/// again: claude may draw it once more as it takes the answer and take
+/// it down a moment later.
+const ASKED_AGAIN_AFTER: Duration = Duration::from_secs(3);
+
 /// The on-screen answers: one Enter per question, and only the two
 /// questions this switch may answer; any other one, or one still up
 /// after its Enter, is the person's, and the note says which.
 fn answers(dir: PathBuf, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answer::LookFn {
     // questions Enter went to, and the arrow keys pressed in each
     let state: Mutex<(Vec<Ask>, Vec<(Ask, usize)>)> = Mutex::new((Vec::new(), Vec::new()));
-    Arc::new(move |screen: &str, _since_key: Option<Duration>| {
+    Arc::new(move |screen: &str, since_key: Option<Duration>| {
         let Look::Ask(d) = look(AgentKind::Claude, screen, None) else { return Answer::Nothing };
         let mut state = state.lock().unwrap();
         let (entered, arrows) = &mut *state;
         let moved = arrows.iter().find(|(a, _)| *a == d.ask).map_or(0, |(_, n)| *n);
         let folder = dir.display();
         let left = match d.ask {
-            _ if entered.contains(&d.ask) => {
-                Some(format!("claude asks about {} again after it was answered; answer it in the pane", d.ask.word()))
+            _ if entered.contains(&d.ask) && since_key.is_some_and(|t| t < ASKED_AGAIN_AFTER) => {
+                return Answer::Again(ASKED_AGAIN_AFTER);
             }
+            _ if entered.contains(&d.ask) => Some(format!(
+                "claude asks about {} again: still up {} s after it was answered; answer it in the pane",
+                d.ask.word(),
+                ASKED_AGAIN_AFTER.as_secs()
+            )),
             _ if d.press() != Press::Enter && moved >= d.options.len() => {
                 Some(format!("the cursor of the {} dialog does not reach yes; answer it in the pane", d.ask.word()))
             }
