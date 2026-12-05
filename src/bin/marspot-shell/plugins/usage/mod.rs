@@ -36,6 +36,7 @@ mod samples;
 pub(in crate::plugins) mod wallets;
 pub(in crate::plugins) mod for_helpers;
 pub(crate) mod for_runs;
+pub(crate) mod signed_in_list;
 
 use std::path::{Path, PathBuf};
 use marspot_chan::{channel, Receiver, RecvTimeoutError, Sender};

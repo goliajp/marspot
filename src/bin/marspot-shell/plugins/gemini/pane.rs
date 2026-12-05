@@ -102,7 +102,7 @@ pub(crate) fn profile_dirs() -> Vec<(u8, PathBuf)> {
 /// or the default home as number 0 when there is none.  The default
 /// counts only once gemini has made its directory there, so a machine
 /// that never ran gemini is offered nothing.
-pub(super) fn handoff_homes_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
+pub(crate) fn handoff_homes_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
     let dirs = profile_dirs_in(user_home);
     if dirs.is_empty() && config_dir(user_home).is_dir() {
         return vec![(0, user_home.to_path_buf())];

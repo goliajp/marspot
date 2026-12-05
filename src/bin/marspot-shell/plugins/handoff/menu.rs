@@ -1,26 +1,27 @@
 //! The accounts of each agent, and the menu rows that offer them.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+use marspot_term::agent::AgentKind;
 
 use super::tags::{handoff_tag, profile_tag};
 use super::transcript::Agent;
-use crate::plugins::{claudecode, codex, gemini, kimi};
+use crate::plugins::{claudecode, gemini, kimi};
 use marspot::ui::strings::{self, Arg};
 
 /// An agent's account profiles: number and directory.  gemini or kimi
 /// with no numbered profile has its default home, as number 0.
 pub fn profiles(a: Agent) -> Vec<(u8, PathBuf)> {
+    std::env::var_os("HOME").map(|h| profiles_in(a, Path::new(&h))).unwrap_or_default()
+}
+
+/// [`profiles`] of the user whose home is `home`.
+pub fn profiles_in(a: Agent, home: &Path) -> Vec<(u8, PathBuf)> {
     match a {
-        Agent::Claude => {
-            let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Vec::new() };
-            claudecode::discover_profiles()
-                .into_iter()
-                .map(|n| (n, home.join(format!(".claude-profile-{n}"))))
-                .collect()
-        }
-        Agent::Codex => codex::profile_dirs(),
-        Agent::Gemini => gemini::handoff_homes(),
-        Agent::Kimi => kimi::handoff_homes(),
+        Agent::Claude => claudecode::discover_profiles_in(home).into_iter().map(|n| (n, claudecode::profile_dir(home, n))).collect(),
+        Agent::Codex => AgentKind::Codex.profile_dirs(home),
+        Agent::Gemini => gemini::handoff_homes_in(home),
+        Agent::Kimi => kimi::handoff_homes_in(home),
     }
 }
 

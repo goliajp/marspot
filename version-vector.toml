@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1397"  # the observer test drives its builds through a gate it holds
+shell   = "0.7.1398"  # the profile list takes a home; usage lists the signed-in accounts
 core    = "0.12.954"  # pane_read's tests moved to their own file (the core's code is the same)
 session = "0.11.552"  # an accepted connection that cannot be set up is dropped, the listener kept

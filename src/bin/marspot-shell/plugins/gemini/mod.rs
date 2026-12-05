@@ -54,7 +54,7 @@ use session::{Asker, SessionIndex};
 pub(in crate::plugins) use alloc_helper::helper_pick;
 pub(crate) use model::is_model;
 pub(crate) use others::look as look_at_processes;
-pub(crate) use pane::{config_dir, handoff_homes, launch, profile_dirs_in};
+pub(crate) use pane::{config_dir, handoff_homes_in, launch, profile_dirs_in};
 pub(crate) use peer::{peers, Peer, Peers};
 pub(crate) use session::{by_id as session_by_id, head_id as session_id_of};
 #[cfg(test)]
