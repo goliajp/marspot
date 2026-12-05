@@ -359,7 +359,8 @@ if ran("startup"):
         row(f"startup {kind}", e["ms"] if e else None, "ms", cfg.get(f"{kind}_ms_max"), True,
             gating=cfg.get(f"{kind}_gated", False), trials=(e or {}).get("ms_samples"), host=host)
 
-_bench_pane_control.add_rows(baseline, cur_dir, mode, row)
+if ran("panectl"):
+    _bench_pane_control.add_rows(baseline, cur_dir, row)
 
 # ---- print ----------------------------------------------------------------
 VERDICT = {

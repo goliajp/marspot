@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
+use marspot_proc::ProcTable;
+
 use super::{OBSERVER, Observation, Shared};
 
 /// Walks that found the panes changed (`shape`).
@@ -57,6 +59,8 @@ pub(super) fn shape(obs: &Observation) -> u64 {
 
 pub(super) fn run(shared: &Shared, mut build: impl FnMut(&AtomicU64) -> Observation, interval: Duration) {
     let mut seen = shape(&shared.state().latest);
+    // the first observation was built just before this thread started
+    let mut lead = lead_for(shared.state().latest.at.elapsed(), interval);
     loop {
         {
             let mut g = shared.state();
@@ -71,7 +75,14 @@ pub(super) fn run(shared: &Shared, mut build: impl FnMut(&AtomicU64) -> Observat
                     g = shared.changed.wait(g).unwrap_or_else(PoisonError::into_inner);
                     continue;
                 }
-                let due = g.latest.at + interval;
+                // start early by about a build, so a reader asking for one no
+                // older than the interval finds it published instead of waiting
+                let due = g.latest.at + interval.saturating_sub(lead);
+                #[cfg(test)]
+                if g.scheduled != Some((g.latest.at, due, lead)) {
+                    g.scheduled = Some((g.latest.at, due, lead));
+                    shared.changed.notify_all();
+                }
                 let now = Instant::now();
                 if now >= due {
                     break;
@@ -82,6 +93,7 @@ pub(super) fn run(shared: &Shared, mut build: impl FnMut(&AtomicU64) -> Observat
             g.read = false;
         }
         let obs = Arc::new(build(&shared.walks));
+        lead = lead_for(obs.at.elapsed(), interval);
         let shaped = shape(&obs);
         let mut g = shared.state();
         if g.stop {
@@ -96,6 +108,32 @@ pub(super) fn run(shared: &Shared, mut build: impl FnMut(&AtomicU64) -> Observat
             crate::pump::knock();
         }
     }
+}
+
+impl super::Observer {
+    /// Stop observing and drop the last observation and the caches
+    /// behind it.  A reader afterwards gets an empty observation.
+    pub(super) fn retire(&self) {
+        let empty = Observation::from_parts(Instant::now(), ProcTable::from_rows(Vec::new()), Vec::new(), |_| None);
+        let mut g = self.shared.state();
+        g.stop = true;
+        let old = std::mem::replace(&mut g.latest, Arc::new(empty));
+        drop(g);
+        self.shared.changed.notify_all();
+        drop(old);
+    }
+}
+
+/// How late the wait for the next build may end: the system coalesces
+/// timers, and lets one seconds away fire up to 5 ms late at the default
+/// quality of service and 20 ms at utility.
+const TIMER_SLACK: Duration = Duration::from_millis(25);
+
+/// How much earlier than its interval the next build starts: twice what
+/// the last one took, so a slower one still lands in time, plus how late
+/// the timer may wake, and never more than a quarter of the interval.
+pub(super) fn lead_for(took: Duration, interval: Duration) -> Duration {
+    (took * 2 + TIMER_SLACK).min(interval / 4)
 }
 
 /// Marks the observer dead when its thread ends, by return or by

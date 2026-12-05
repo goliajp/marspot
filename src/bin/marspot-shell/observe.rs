@@ -277,6 +277,10 @@ struct State {
     stop: bool,
     /// The observer thread has ended: no newer observation will come.
     dead: bool,
+    /// The last schedule the observer thread chose: the `at` of the
+    /// latest, when the next build starts, and the lead it used.
+    #[cfg(test)]
+    scheduled: Option<(Instant, Instant, Duration)>,
 }
 
 struct Shared {
@@ -331,7 +335,16 @@ impl Observer {
     ) -> Observer {
         let walks = AtomicU64::new(0);
         let first = build(&walks);
-        let state = State { latest: Arc::new(first), wanted: false, read: false, awake: false, stop: false, dead: false };
+        let state = State {
+            latest: Arc::new(first),
+            wanted: false,
+            read: false,
+            awake: false,
+            stop: false,
+            dead: false,
+            #[cfg(test)]
+            scheduled: None,
+        };
         let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), walks });
         let theirs = Arc::clone(&shared);
         marspot_term::threads::Builder::new()
@@ -376,6 +389,11 @@ impl Observer {
         let mut g = self.shared.state();
         loop {
             if asked.saturating_duration_since(g.latest.at) <= max_age {
+                // a reader served from the latest still reads: keep to the interval
+                if !g.read {
+                    g.read = true;
+                    self.shared.changed.notify_all();
+                }
                 return g.latest.clone();
             }
             if g.dead {
@@ -401,18 +419,6 @@ impl Observer {
             }
             g = self.shared.changed.wait_timeout(g, left).unwrap_or_else(std::sync::PoisonError::into_inner).0;
         }
-    }
-
-    /// Stop observing and drop the last observation and the caches
-    /// behind it.  A reader afterwards gets an empty observation.
-    fn retire(&self) {
-        let empty = Observation::from_parts(Instant::now(), ProcTable::from_rows(Vec::new()), Vec::new(), |_| None);
-        let mut g = self.shared.state();
-        g.stop = true;
-        let old = std::mem::replace(&mut g.latest, Arc::new(empty));
-        drop(g);
-        self.shared.changed.notify_all();
-        drop(old);
     }
 
     /// Process-table walks this observer has made.

@@ -11,9 +11,11 @@
 #   latency  key press to frame in a sandbox window, and the shell's
 #            part of it from the core's SurfaceReady entering its inbox
 #            to the present (needs the latency-trace build, made here)
+#   panectl  bin/measure-pane-control.sh in a sandbox window: the pane
+#            control socket's latencies
 # A lanes run builds what the fast tier builds, measures only those
 # lanes and judges only their rows; it never re-locks a floor.
-BENCH_LANES_KNOWN="startup bps latency"
+BENCH_LANES_KNOWN="startup bps latency panectl"
 
 # bench_lanes_check <list>: exits 2 with the reason when the list names
 # an unknown lane or is empty

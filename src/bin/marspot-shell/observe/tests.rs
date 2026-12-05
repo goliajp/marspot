@@ -292,3 +292,92 @@ fn a_stuck_build_holds_a_bounded_wait_only_as_long_as_its_limit() {
     assert!(waited >= Duration::from_millis(200) && waited < Duration::from_secs(5), "waited {waited:?}");
     drop(release);
 }
+
+/// When the observer thread has scheduled the build after the
+/// observation taken at `at`: the start it chose and the lead it used.
+fn schedule_after(obs: &Observer, at: Instant) -> Option<(Instant, Duration)> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut g = obs.shared.state();
+    loop {
+        if let Some((of, due, lead)) = g.scheduled
+            && of == at
+        {
+            return Some((due, lead));
+        }
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return None;
+        }
+        g = obs.shared.changed.wait_timeout(g, left).unwrap_or_else(std::sync::PoisonError::into_inner).0;
+    }
+}
+
+/// While somebody reads, the next build starts early enough to be
+/// published before the last one is an interval old: a reader the latest
+/// observation satisfies returns while a build is in progress, counts as
+/// reading, and the next build is scheduled at `at + interval - lead`
+/// with the lead taken from what the last build took.
+#[test]
+fn a_build_lands_before_the_last_one_ages_past_the_interval() {
+    // no build comes due by the clock while the test runs
+    let interval = Duration::from_secs(3600);
+    let held = Duration::from_millis(50);
+    let (started_tx, started) = marspot_chan::channel::<Instant>();
+    let (release, gate) = marspot_chan::channel::<()>();
+    let (ended_tx, ended) = marspot_chan::channel::<Instant>();
+    let mut builds = 0;
+    let obs = Observer::spawn_with(interval, move |_| {
+        builds += 1;
+        let at = Instant::now();
+        if builds > 1 {
+            let _ = started_tx.send(at);
+            let _ = gate.recv();
+            let _ = ended_tx.send(Instant::now());
+        }
+        Observation::from_parts(at, ProcTable::from_rows(Vec::new()), Vec::new(), |_| None)
+    });
+    let first = obs.shared.state().latest.clone();
+
+    let got = obs.fresh(interval);
+    assert!(Arc::ptr_eq(&got, &first));
+    let (due, lead) = schedule_after(&obs, first.at).expect("a reader served from the latest did not count as reading");
+    assert_eq!(due, first.at + interval - lead);
+    assert!(lead <= walk::lead_for(first.at.elapsed(), interval), "lead {lead:?}");
+
+    // ask for a newer one the way a reader does, without a reader left
+    // waiting that would ask again when woken during the build
+    {
+        let mut g = obs.shared.state();
+        g.wanted = true;
+        obs.shared.changed.notify_all();
+    }
+    let at = started.recv_timeout(Duration::from_secs(10)).expect("wanting a newer one started no build");
+    let obs = &obs;
+    let served = std::thread::scope(|s| {
+        let (tx, rx) = marspot_chan::channel();
+        s.spawn(move || tx.send(obs.fresh(interval)));
+        let served = rx.recv_timeout(Duration::from_secs(10));
+        std::thread::sleep(held);
+        release.send(()).unwrap();
+        served
+    });
+    let served = served.expect("a reader the latest satisfies waited for the build in progress");
+    assert!(Arc::ptr_eq(&served, &first), "served something other than the latest");
+
+    let end = ended.recv().unwrap();
+    let took = end - at;
+    let (due, lead) = schedule_after(obs, at).expect("no build was scheduled after the read during the build");
+    let since = at.elapsed();
+    assert_eq!(obs.shared.state().latest.at, at);
+    assert_eq!(due, at + interval - lead);
+    assert!(due + took <= at + interval, "a build taking {took:?} from {due:?} lands past the interval");
+    assert!(
+        walk::lead_for(took, interval) <= lead && lead <= walk::lead_for(since, interval),
+        "lead {lead:?} is not lead_for of a build that took {took:?}..{since:?}"
+    );
+
+    assert_eq!(walk::lead_for(Duration::from_millis(50), interval), Duration::from_millis(125));
+    let interval = Duration::from_millis(600);
+    assert_eq!(walk::lead_for(Duration::from_millis(50), interval), Duration::from_millis(125));
+    assert_eq!(walk::lead_for(Duration::from_secs(1), interval), interval / 4);
+}
