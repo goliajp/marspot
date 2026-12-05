@@ -41,7 +41,12 @@ pub fn await_shell(stream: &UnixStream, deadline: Instant) -> io::Result<()> {
     if kind? != MsgType::Error as u32 {
         return Ok(());
     }
-    stream.set_read_timeout(Some(deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1))))?;
+    // a session that said why exits: its whole frame is then there, and
+    // the timeout cannot be set (EINVAL, as for the mark)
+    match stream.set_read_timeout(Some(deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1)))) {
+        Err(e) if e.kind() != io::ErrorKind::InvalidInput => return Err(e),
+        _ => {}
+    }
     let mut s = stream;
     let said = Frame::read_from(&mut s)?.map(|f| String::from_utf8_lossy(&f.payload).into_owned());
     Err(io::Error::other(said.unwrap_or_else(|| "it closed its socket before its shell started".into())))
@@ -105,7 +110,13 @@ fn set_lowat(fd: c_int, bytes: usize) -> io::Result<()> {
             size_of::<c_int>() as marspot_sys::socklen_t,
         )
     };
-    if r == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    if r == 0 {
+        return Ok(());
+    }
+    let e = io::Error::last_os_error();
+    // macOS takes no option on a socket its peer has closed (EINVAL): the
+    // mark no longer matters, and the wait sees the close at once
+    if e.kind() == io::ErrorKind::InvalidInput { Ok(()) } else { Err(e) }
 }
 
 /// What a session whose shell did not start sends its client.
@@ -130,6 +141,13 @@ mod tests {
         shell_failed_frame("the pane's shell did not start: no").write_to(&mut b).unwrap();
         let e = await_shell(&a, Instant::now() + Duration::from_secs(5)).unwrap_err();
         assert_eq!(e.to_string(), "the pane's shell did not start: no");
+
+        // the session says why and exits before the wait begins
+        let (a, mut b) = UnixStream::pair().unwrap();
+        shell_failed_frame("the pane's shell did not start: gone").write_to(&mut b).unwrap();
+        drop(b);
+        let e = await_shell(&a, Instant::now() + Duration::from_secs(5)).unwrap_err();
+        assert_eq!(e.to_string(), "the pane's shell did not start: gone");
 
         let (a, b) = UnixStream::pair().unwrap();
         drop(b);
