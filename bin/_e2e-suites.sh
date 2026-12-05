@@ -115,6 +115,22 @@ may_be_unmeasured() {
   is_measurement "$1" || [[ $1 == soak-l3.sh ]]
 }
 
+# Exit 3 from these means a state the suite sets out to make was one the
+# system would not let it make, the system's own record naming why, and
+# no check failed.
+may_be_unmade() {
+  [[ $1 == test-one-app-record.sh ]]
+}
+
+# rc3_says SUITE: the verdict and reason of exit 3 from SUITE, neither a
+# pass nor a regression ("BUSY|why" or "UNMADE|why"); nothing when exit 3
+# is a failure of SUITE
+rc3_says() {
+  if may_be_unmeasured "$1"; then echo "BUSY|not measured: ${HOST:-the host} was busy"
+  elif may_be_unmade "$1"; then echo "UNMADE|a state could not be made: the system gave its coalition to another program, named in the suite's summary"
+  fi
+}
+
 # The suites whose app keeps its Dock tile.  Every other suite runs the
 # app with MARSPOT_TEST_NO_DOCK, as an accessory app: no tile, nothing
 # for the runner's Dock to keep.  These keep it because what they test

@@ -30,9 +30,14 @@
 #   S3  S2, with sessions in two coalitions, one of them listed under
 #       the dead record of a program a pane started
 #
-# A failed check is recorded and the walk goes on; the exit code is
-# non-zero when any failed.  Sandbox-only: the installed app is never
-# touched.
+# A failed check is recorded and the walk goes on; the exit code is 1
+# when any failed.  In S2 healed and S3, a shell's record that lists
+# none of its coalition while launchservicesd says a program not ours
+# was given that coalition (an AutoFill that checked in as the window
+# came up has been seen to) is a state the system would not let be made:
+# reported as UNMADE, naming the holder, and with no failed check the
+# exit code is 3, neither a pass nor a failure; without that evidence it
+# is a failure.  Sandbox-only: the installed app is never touched.
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -42,6 +47,7 @@ OWN_SCRATCH=msp-one OWN_BUNDLE_ID=com.goliajp.marspot.e2e-one-record OWN_BUNDLE_
 source "$ROOT/bin/_ownership-lib.sh"
 # this suite watches the drawer at work, so no recorded masks
 unset MARSPOT_TEST_ICON_MASKS
+HOLDER_STATES=("S2 healed")
 
 OUTSIDE="$MARSPOT_STATE_DIR/binaries/current/marspot-shell"
 # the core draws no system symbol itself, so LaunchServices has no
@@ -183,7 +189,7 @@ if misname; then
   one "S1 opened through LaunchServices"
 fi
 
-STATE="S2"; echo; echo "── $STATE: and a dead record of the app lists the sessions ──"
+state_begins; STATE="S2"; echo; echo "── $STATE: and a dead record of the app lists the sessions ──"
 if misname; then
   leave_dead_record
   if open_misnamed; then update_app; else echo "    (a session knew where the bundle is: the shell became the app by name when it was opened)"; fi
@@ -195,7 +201,7 @@ fi
 # unable to start a shell; the app is opened elsewhere and gets a third
 # pane there; a program started in pane 1 is given the first coalition
 # and exits, leaving its dead record with the two sessions on it.
-STATE="S3"; echo; echo "── $STATE: sessions in two coalitions, one under a dead stranger's record ──"
+state_begins; STATE="S3"; echo; echo "── $STATE: sessions in two coalitions, one under a dead stranger's record ──"
 had="$("$SHELL_BIN" --panes 2>/dev/null | awk 'NR>1 {print $1}' | sort -n | tr '\n' ' ')"
 rm -f "$MARSPOT_STATE_DIR/owner" "$MARSPOT_STATE_DIR"/sessions/*/guard
 sleep 0.5
@@ -237,17 +243,23 @@ else
     [[ $now == "$sids" ]] || bad "the app did not attach to the sessions it had (had: $sids now: $now)"
     check_one_record
     listed=" $(ls_coalition_pids "$L1" | tr '\n' ' ')"
+    # shellcheck disable=SC2046 # ours is a list of pids
     if [[ $listed == *" $S3 "* && $listed == *" $Z3 "* ]]; then ok "record: the shell's record lists the session and the pane's shell of its own coalition"
+    elif [[ -z ${listed// /} ]] && coalition_holder "$L1" $(ours) "$S3" "$Z3"; then unmade "$HOLDER"
     else bad "record: the shell's record (pid $L1) does not list session $S3 and shell $Z3 of its own coalition; it lists:${listed:- nothing}"; fi
   fi
 fi
 
 echo
 echo "════ summary ════"
-if (( ${#FAILED[@]} == 0 )); then
+if (( ${#FAILED[@]} + ${#UNMADE[@]} == 0 )); then
   echo "PASS: the app was one record, the running shell under the bundle, in every state"
   exit 0
 fi
-printf '  %s\n' "${FAILED[@]}"
-echo "FAIL: ${#FAILED[@]} check(s) failed"
+printf '  %s\n' ${FAILED[@]+"${FAILED[@]}"} ${UNMADE[@]+"${UNMADE[@]}"}
+if (( ${#FAILED[@]} == 0 )); then
+  echo "UNMADE: ${#UNMADE[@]} state(s) could not be made, the system gave their coalition to another program; no check failed"
+  exit 3
+fi
+echo "FAIL: ${#FAILED[@]} check(s) failed${UNMADE[0]+, ${#UNMADE[@]} state(s) could not be made}"
 exit 1

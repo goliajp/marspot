@@ -111,6 +111,8 @@ check "exclusive, a foreign app in its window" alone test-a.sh "$G" 0 0 "$FOREIG
 check "not: exclusive, alone in its window" not alone test-a.sh "$G" 0 0 $'window: alone\nclean=0'
 check "not: shared suite, a foreign app" not wants_rerun test-a.sh "$G" 0 0 "$FOREIGN"
 check "not: the suite itself failed, check unreadable" not wants_rerun test-a.sh "$G" 1 5 "$UNREAD"
+check "gui, a state not made (exit 3), check unreadable" wants_rerun test-one-app-record.sh "$G" 3 5 "$UNREAD"
+check "not: exit 3 of a suite that has no unmade states" not wants_rerun test-a.sh "$G" 3 5 "$UNREAD"
 check "not: exclusive, the suite failed, a foreign app" not alone test-a.sh "$G" 1 0 "$FOREIGN"
 
 echo "never-held: a 75 that is bench-lock giving up, not the suite's own"

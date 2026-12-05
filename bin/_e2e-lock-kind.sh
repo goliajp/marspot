@@ -125,13 +125,15 @@ rerun_lock() {
 }
 
 # wants_rerun SUITE LOCK SUITE_RC LEFT_RC LEFT_LS: the first run was
-# under gui, the suite itself passed (a failed suite stays failed), and
+# under gui, the suite itself passed or could not make a state
+# (may_be_unmade; a failed suite stays failed), and
 # its check inside the hold ran but could not be read (clean=2; not a
 # check that never ran), or SUITE is named in E2E_EXCLUSIVE and the check
 # saw another job's app come up in its window, which a shared window
 # reports only as info
 wants_rerun() {
-  [[ $2 == gui\ * && $3 -eq 0 ]] || return 1
+  [[ $2 == gui\ * ]] || return 1
+  [[ $3 -eq 0 ]] || { [[ $3 -eq 3 ]] && may_be_unmade "$1"; } || return 1
   [[ $4 -eq 5 && $5 =~ (^|$'\n')clean=2($'\n'|$) ]] && return 0
   [[ " ${E2E_EXCLUSIVE:-} " == *" $1 "* && $4 -eq 0 && $5 =~ (^|$'\n')info:\ foreign\ app ]]
 }
