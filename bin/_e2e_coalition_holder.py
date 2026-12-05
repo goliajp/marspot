@@ -162,7 +162,7 @@ def verdict(c, lines, opts):
         return 1, ["lsappinfo's record LSASN %s \"%s\" is in coalition %s now, not %s" % (asn, rec[0], rec[2] or "(none shown)", c)]
     if rec[3]:
         return 1, ["lsappinfo's record LSASN %s \"%s\" pid %s is of an exited app" % (asn, rec[0], rec[1] or "?")]
-    if rec[1] is None or not alive(rec[1]):
+    if rec[1] is None or int(rec[1]) <= 0 or not alive(rec[1]):
         return 1, ["lsappinfo's record LSASN %s \"%s\" has no live pid now (pid %s)" % (asn, rec[0], rec[1] or "none shown")]
     found = named_by_log(asn, lines)
     name = found[0] if found else rec[0]
