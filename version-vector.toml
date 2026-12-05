@@ -30,4 +30,4 @@
 
 shell   = "0.7.1401"  # the madcawl host and the remote clients' process start without a fork
 core    = "0.12.955"  # an L3 is started with posix_spawn, never a fork of this multithreaded process
-session = "0.11.552"  # an accepted connection that cannot be set up is dropped, the listener kept
+session = "0.11.553"  # an owner shell is started without a fork

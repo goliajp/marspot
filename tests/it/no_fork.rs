@@ -16,8 +16,6 @@ fn root() -> &'static Path {
 
 /// `(file, uses)`: the files that still fork, and how many times.
 const LEFT: &[(&str, usize)] = &[
-    // an L3 starting an owner shell
-    ("crates/marspot-session/src/owner_watch.rs", 1),
     // curl for the usage reading
     ("crates/marspot-usage-claude/src/http.rs", 1),
     // the embedded L3
