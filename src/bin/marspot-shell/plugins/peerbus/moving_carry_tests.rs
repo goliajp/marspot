@@ -97,5 +97,5 @@ fn an_idle_timed_move_keeps_the_wait_for_the_user() {
     let s = r.daemon.state.lock().unwrap();
     assert!(s.interrupted.is_empty());
     assert!(!s.inputs[0].contains("已中断"));
-    assert!(s.inputs[0].contains("正在等用户决定"));
+    assert_eq!(s.inputs[0], crate::plugins::handoff::after_quota_warning(None));
 }

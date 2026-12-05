@@ -168,9 +168,7 @@ const ENDED_WORK: &str = "换账号时还在运行的后台任务和后台子代
 /// may have finished its task or be waiting for the person's answer,
 /// and then it keeps waiting.
 pub(super) fn after_warned_move(work_ended: bool) -> String {
-    let word = "额度提醒里说的账号切换已经完成。如果你是因为额度提醒停下的，或者在等这次切换，现在就接着做切换前在做的任务；\
-                如果你在等用户回答，或者任务已经做完，就继续等用户";
-    if work_ended { format!("{word}。{ENDED_WORK}") } else { word.to_string() }
+    crate::plugins::handoff::after_quota_warning(work_ended.then_some(ENDED_WORK))
 }
 
 #[path = "heads_up_frame.rs"]
