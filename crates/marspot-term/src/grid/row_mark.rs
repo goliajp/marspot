@@ -270,7 +270,11 @@ mod tests {
             attrs: CellAttrs { bg: Color::indexed(1), ..CellAttrs::default() },
         };
         for (cols, rows) in [(7u16, 3u16), (40, 6), (2, 2)] {
-            let mut g = Grid::new(cols, rows);
+            // a width change reflows the whole history: at the default
+            // 10 000 lines the resizes were all of the test's time, while
+            // the marks live on the screen; 200 lines still give a reflow
+            // rows to pull back and push out
+            let mut g = Grid::with_scrollback(cols, rows, 200);
             // an interpreter runs this a thousand times slower
             let steps = if cfg!(miri) { 400 } else { 20_000 };
             for step in 0..steps {
