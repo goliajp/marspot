@@ -24,9 +24,11 @@
 //! is why it is not the first choice.
 
 pub mod input_box;
+mod screen;
 pub mod slash_model;
 
 use input_box::{box_of, composer_of};
+pub use screen::{Screen, screen, screen_shaped, screen_with};
 use marspot_term::terminal::Terminal;
 
 /// How much of the tail to replay.
@@ -82,46 +84,6 @@ pub fn replayed(sid: u64, cols: u16, rows: u16) -> std::io::Result<Terminal> {
     let mut term = Terminal::new(cols.max(1), rows.max(1));
     term.feed(&bytes);
     Ok(term)
-}
-
-/// What pane `sid` shows: `extra_lines` lines of history, then the
-/// screen, trailing blank lines dropped.
-pub fn screen(sid: u64, extra_lines: u16) -> std::io::Result<String> {
-    screen_with(sid, extra_lines, None)
-}
-
-/// [`screen`], taking the history from `replay` (the tail of the
-/// pane's record replayed, as [`replayed`] gives it) when the caller
-/// has one already, so the record is not replayed a second time.
-pub fn screen_with(sid: u64, extra_lines: u16, replay: Option<&Terminal>) -> std::io::Result<String> {
-    let entry = marspot_term::session_registry::read_session_entry(sid)?;
-    let Some(frame) = live_frame(&entry, true)? else {
-        return screen_text(&session_dir_of(sid), entry.cols, entry.rows, extra_lines);
-    };
-    let grid = grid_of(&frame);
-    let mut out: Vec<String> = Vec::new();
-    if extra_lines > 0 {
-        // history is only in the record
-        let owned;
-        let term = match replay {
-            Some(t) => t,
-            None => {
-                owned = replayed(sid, entry.cols, entry.rows)?;
-                &owned
-            }
-        };
-        let g = term.grid();
-        for i in (0..g.scrollback_len().min(extra_lines as usize)).rev() {
-            out.push(scrollback_line(g, i));
-        }
-    }
-    for row in 0..grid.rows() {
-        out.push(row_text_of(&grid, row, 0, |c| grid.cell(c, row)));
-    }
-    while out.last().is_some_and(|l| l.is_empty()) {
-        out.pop();
-    }
-    Ok(out.join("\n"))
 }
 
 /// What is typed and unsent in pane `sid`'s input box -- see

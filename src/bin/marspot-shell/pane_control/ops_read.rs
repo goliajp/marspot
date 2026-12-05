@@ -153,9 +153,14 @@ pub(super) fn screen_of(sid: u64, history_lines: u32, pos: Option<u64>, obs: &Ob
 
 /// [`screen_of`], with the history from `replay` when one is at hand.
 fn screen_from(sid: u64, history_lines: u32, pos: Option<u64>, obs: &Observation, replay: Option<&Terminal>) -> Value {
-    let raw = marspot::pane_read::screen_with(sid, history_lines.min(u16::MAX as u32) as u16, replay).unwrap_or_default();
+    let (raw, cols, rows, cursor) = match marspot::pane_read::screen_shaped(sid, history_lines.min(u16::MAX as u32) as u16, replay) {
+        Ok(s) => (s.text, s.cols, s.rows, s.cursor),
+        Err(_) => {
+            let (cols, rows, cursor) = shape(sid);
+            (String::new(), cols, rows, cursor)
+        }
+    };
     let (text, truncated) = cap_text(screen::filter(&run_trailer::drop_status_lines(&raw)));
-    let (cols, rows, cursor) = shape(sid);
     // cursor and rows are screen coordinates; text may have fewer lines once status lines are dropped
     let mut v = obj([
         ("pane", names::full_name(sid, obs).into()),
@@ -186,7 +191,8 @@ pub(super) fn cap_text(text: String) -> (String, bool) {
 }
 
 /// The pane's size and cursor from its published frame; the registry's
-/// size and no cursor when there is no live frame.
+/// size and no cursor when there is no live frame.  For a screen that
+/// could not be read: one that was read brings the shape of its frame.
 fn shape(sid: u64) -> (u16, u16, Option<(u16, u16)>) {
     let Ok(entry) = marspot_term::session_registry::read_session_entry(sid) else { return (0, 0, None) };
     let frame = marspot_term::grid_shm::SessionRegions::of_entry(&entry)
