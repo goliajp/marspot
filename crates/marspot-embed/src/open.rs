@@ -142,7 +142,7 @@ fn attach(inner: &Inner, meta: Meta) -> std::io::Result<()> {
     let mut live = Live::new(meta, entry.pid, None, control, entry.build);
     inner.arm(&mut live);
     let mut t = inner.table();
-    live.state = crate::claude::state(&live.meta, &mut t.prompts);
+    (live.state, live.agent_up) = crate::claude::state(&live.meta, &mut t.prompts);
     inner.emit(Event::SessionRestored { s: SessionId(id), how: Restore::Reattached });
     inner.state_event(SessionId(id), &live);
     t.sessions.insert(id, live);

@@ -120,26 +120,28 @@ fn young_child(agent_pid: i32, transcript: &Path) -> bool {
 
 /// What the session's agent is doing now, read off its transcript; a
 /// session with no transcript yet waits for input once its agent is
-/// registered.  `prompt` numbers a new approval.
-pub(crate) fn state(m: &Meta, prompt: &mut u64) -> State {
+/// registered.  `prompt` numbers a new approval.  The flag says whether
+/// the agent has come up at all: registered, or a transcript written.
+pub(crate) fn state(m: &Meta, prompt: &mut u64) -> (State, bool) {
     let path = transcript(m);
     let rec = record(m);
     let Some(text) = tail(&path) else {
-        return if rec.is_some() { State::AwaitingInput } else { State::Busy };
+        return if rec.is_some() { (State::AwaitingInput, true) } else { (State::Busy, false) };
     };
     let first = activity_of(Some(&text), false);
     let activity = match (first, &rec) {
         (Activity::ToolPending { .. }, Some(r)) => activity_of(Some(&text), young_child(r.pid, &path)),
         (a, _) => a,
     };
-    match activity {
+    let state = match activity {
         Activity::AwaitingUser => State::AwaitingInput,
         Activity::ToolPending { executing: false } => {
             *prompt += 1;
             State::AwaitingApproval(Prompt { id: PromptId(*prompt), kind: PromptKind::Other, detail: String::new(), options: Vec::new() })
         }
         _ => State::Busy,
-    }
+    };
+    (state, true)
 }
 
 #[cfg(test)]

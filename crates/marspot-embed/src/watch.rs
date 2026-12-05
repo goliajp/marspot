@@ -175,8 +175,12 @@ pub(crate) fn refresh(inner: &Inner) {
             live.build = e.build.clone();
             inner.emit(Event::SwappedImage { s: SessionId(id), build: e.build });
         }
-        let now = crate::claude::state(&live.meta, prompts);
-        if !same(&now, &live.state) {
+        let (now, up) = crate::claude::state(&live.meta, prompts);
+        // a helper's agent coming up moves it from `Starting` while its
+        // state may still read `Busy`
+        let came_up = up && !live.agent_up && live.meta.helper.is_some();
+        live.agent_up |= up;
+        if !same(&now, &live.state) || came_up {
             if now == State::AwaitingInput {
                 live.backlog = 0;
             }
