@@ -20,6 +20,7 @@ use marspot_peer::json::{self, Value, obj};
 
 use crate::agentsvc::accounts::reset::{Grant, Outcome, Res};
 use crate::plugins::usage::codex::Replies;
+use marspot_term::spawn_gate::Gated;
 
 /// A limit with this much of it left or more cannot be brought back.
 const USABLE_BELOW_LEFT: f64 = 0.8;
@@ -74,7 +75,7 @@ struct Server {
 
 impl Server {
     fn start(bin: &Path, home: &Path) -> Option<Server> {
-        let mut child = Command::new(bin).arg("app-server").env("CODEX_HOME", home).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+        let mut child = Command::new(bin).arg("app-server").env("CODEX_HOME", home).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).gated_spawn().ok()?;
         let (stdin, stdout) = (child.stdin.take()?, child.stdout.take()?);
         let (tx, lines) = channel();
         // ends when the server's stdout closes, which the kill on drop brings about

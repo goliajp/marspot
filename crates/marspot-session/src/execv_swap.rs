@@ -166,7 +166,7 @@ pub(crate) fn do_l3_execv_swap(
     // Held across the exec and released by the new image once its own
     // handler is armed — see `set_sigterm_blocked`.
     marspot_term::signals::set_sigterm_blocked(true);
-    unsafe { libc::execv(target_c.as_ptr(), argv.as_ptr()); }
+    marspot_term::spawn_gate::replacing(|| unsafe { libc::execv(target_c.as_ptr(), argv.as_ptr()) });
     // Only reached when execv failed; this process keeps running, so
     // it must be able to receive SIGTERM again.
     marspot_term::signals::set_sigterm_blocked(false);

@@ -15,6 +15,7 @@ use std::time::Duration;
 use marspot_term::{lx_info, lx_warn};
 
 use super::Config;
+use marspot_term::spawn_gate::Gated;
 
 /// How long a host is given to leave after SIGTERM.
 const GRACE: Duration = Duration::from_secs(2);
@@ -91,7 +92,7 @@ pub(super) fn spawn(cfg: &Config, lfd: RawFd) -> io::Result<i32> {
     }
     // the child is waited for by pid (`reap`); dropping the handle
     // neither waits nor kills
-    Ok(cmd.spawn()?.id() as i32)
+    Ok(cmd.gated_spawn()?.id() as i32)
 }
 
 /// Reap our child `pid` if it has exited already.

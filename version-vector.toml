@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1382"  # the core control socket pair is made under the spawn gate
-core    = "0.12.947"  # the workspace manifest moved the shell out (the core's code is the same)
-session = "0.11.548"  # the pty slave opened for one look is close-on-exec from the start
+shell   = "0.7.1383"  # every spawn, exec and two-step descriptor creation goes through the spawn gate
+core    = "0.12.948"  # the shared engine makes its pty, pipes and sockets under the spawn gate
+session = "0.11.549"  # every spawn, exec and two-step descriptor creation goes through the spawn gate

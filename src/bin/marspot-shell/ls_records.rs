@@ -6,6 +6,8 @@
 //! people; this reads its text.  It is run when a shell takes the place
 //! of another and at no other time.
 
+use marspot_term::spawn_gate::Gated;
+
 /// One application record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Record {
@@ -67,13 +69,13 @@ pub(crate) fn of_pid(pid: i32) -> Option<Record> {
     let out = std::process::Command::new("/usr/bin/lsappinfo")
         .args(["info", &pid.to_string()])
         .stdin(std::process::Stdio::null())
-        .output()
+        .gated_output()
         .ok()?;
     record_of(&String::from_utf8_lossy(&out.stdout)).filter(|r| r.pid == pid)
 }
 
 pub(crate) fn list() -> Vec<Record> {
-    match std::process::Command::new("/usr/bin/lsappinfo").arg("list").stdin(std::process::Stdio::null()).output() {
+    match std::process::Command::new("/usr/bin/lsappinfo").arg("list").stdin(std::process::Stdio::null()).gated_output() {
         Ok(out) => parse(&String::from_utf8_lossy(&out.stdout)),
         Err(_) => Vec::new(),
     }

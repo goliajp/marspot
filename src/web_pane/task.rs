@@ -9,7 +9,6 @@
 
 use std::collections::VecDeque;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
-use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -156,7 +155,7 @@ pub(super) struct Task {
 
 /// A host connection past the hello sent.
 pub(super) fn connect(socket: &std::path::Path) -> Result<Link, End> {
-    let s = UnixStream::connect(socket).map_err(|e| failed("the madcawl host is not reachable", e))?;
+    let s = crate::uds_path::connect(socket).map_err(|e| failed("the madcawl host is not reachable", e))?;
     let mut host = Link::new(s)?;
     let hello = Hello { range: HOST_RANGE, role: Some(host::role::DISPLAY), version: None };
     host.send(&hello.frame(host::kind::HELLO), &[])?;

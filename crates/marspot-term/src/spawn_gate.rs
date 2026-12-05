@@ -46,11 +46,38 @@ pub fn output(cmd: &mut Command) -> io::Result<Output> {
     spawn(cmd)?.wait_with_output()
 }
 
+/// The same three as methods, for a command built in one chain.
+pub trait Gated {
+    fn gated_spawn(&mut self) -> io::Result<Child>;
+    fn gated_status(&mut self) -> io::Result<ExitStatus>;
+    fn gated_output(&mut self) -> io::Result<Output>;
+}
+
+impl Gated for Command {
+    fn gated_spawn(&mut self) -> io::Result<Child> {
+        spawn(self)
+    }
+
+    fn gated_status(&mut self) -> io::Result<ExitStatus> {
+        status(self)
+    }
+
+    fn gated_output(&mut self) -> io::Result<Output> {
+        output(self)
+    }
+}
+
 /// `cmd.exec()`: the next image starts with no descriptor half made.
 /// Returns only when the exec failed.
 pub fn exec(cmd: &mut Command) -> io::Error {
+    replacing(|| cmd.exec())
+}
+
+/// Run `exec`, a replacement of this image by other means than a
+/// `Command`, with no descriptor half made.
+pub fn replacing<T>(exec: impl FnOnce() -> T) -> T {
     let _gate = hold();
-    cmd.exec()
+    exec()
 }
 
 /// Run `make`, which creates descriptors and marks them close-on-exec,
@@ -97,6 +124,10 @@ pub fn child_inside_window(create: impl FnOnce(&mut dyn FnMut(RawFd))) -> Window
     looker.join().expect("the looking thread");
     WindowRun { saw, waited }
 }
+
+#[cfg(test)]
+#[path = "spawn_gate_scan_tests.rs"]
+mod scan;
 
 #[cfg(test)]
 mod tests {

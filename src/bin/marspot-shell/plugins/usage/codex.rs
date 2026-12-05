@@ -15,6 +15,7 @@ use marspot_term::agent::AgentKind;
 
 use super::auth::{self, Clock};
 use super::feed::{own_window, Account, Credits, OwnWindow, ReadState, Reading, StoredResets, Window};
+use marspot_term::spawn_gate::Gated;
 
 /// How long one app-server gets to answer before it is stopped.
 pub(super) const ANSWER_WITHIN: Duration = Duration::from_secs(30);
@@ -93,7 +94,7 @@ fn ask(bin: &Path, codex_home: &Path) -> Replies {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn();
+        .gated_spawn();
     let Ok(mut child) = spawned else { return replies };
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();

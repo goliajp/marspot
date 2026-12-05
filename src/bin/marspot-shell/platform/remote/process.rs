@@ -12,6 +12,7 @@ use marspot_term::{lx_info, lx_warn};
 
 use super::Config;
 use super::super::madcawl_host::process::terminate;
+use marspot_term::spawn_gate::Gated;
 
 /// Its own log is cut back to nothing at a start past this.
 const LOG_CAP: u64 = 1 << 20;
@@ -53,7 +54,7 @@ pub(super) fn spawn(cfg: &Config) -> io::Result<i32> {
             Ok(())
         });
     }
-    let pid = cmd.spawn()?.id() as i32;
+    let pid = cmd.gated_spawn()?.id() as i32;
     lx_info!("remote.started", "the remote clients' process started", pid = pid, relay = cfg.want.relay.as_deref().unwrap_or(""), listen = cfg.want.listen.as_deref().unwrap_or(""));
     Ok(pid)
 }

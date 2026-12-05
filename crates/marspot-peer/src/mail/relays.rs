@@ -27,6 +27,7 @@ use crate::json::{self, Value, obj};
 
 use super::budget::Budget;
 use super::forward::{Forward, Upstream};
+use marspot_term::spawn_gate::Gated;
 
 /// Relays kept at once.
 pub const MAX_RELAYS: usize = 256;
@@ -137,7 +138,7 @@ impl Relays {
             .arg(o.agent.pid.to_string())
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .spawn()
+            .gated_spawn()
             .inspect_err(|_| fwd.close("the inbox could not be opened"))?;
         let deadline = Instant::now() + RELAY_START;
         while !(public.exists() && send.exists()) {

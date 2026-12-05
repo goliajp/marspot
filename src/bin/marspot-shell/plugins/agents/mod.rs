@@ -33,6 +33,7 @@ use std::time::{Duration, Instant};
 use marspot_term::{lx_info, lx_warn};
 
 use crate::plugins::codex;
+use marspot_term::spawn_gate::Gated;
 
 pub(crate) use consent::{fixtures as stand_in_installers, follow_answers, may_update, Running};
 
@@ -146,7 +147,7 @@ fn login_path() -> Option<OsString> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .gated_spawn()
         .ok()?;
     let deadline = Instant::now() + SHELL_WITHIN;
     loop {
@@ -286,7 +287,7 @@ fn fetch(url: &str, to: &Path) -> Result<(), String> {
 /// Run to the end with no terminal to ask anything on; its output when
 /// it succeeds.
 fn run(cmd: &mut Command, what: &str) -> Result<Vec<u8>, String> {
-    let out = cmd.stdin(Stdio::null()).output().map_err(|e| format!("{what}: {e}"))?;
+    let out = cmd.stdin(Stdio::null()).gated_output().map_err(|e| format!("{what}: {e}"))?;
     if !out.status.success() {
         return Err(format!("{what}: {} {}", out.status, codex::tail(&out.stderr)));
     }
@@ -302,7 +303,7 @@ fn version(bin: &Path) -> Result<String, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .gated_spawn()
         .map_err(|e| format!("{name}: {e}"))?;
     let deadline = Instant::now() + VERSION_WITHIN;
     let status = loop {

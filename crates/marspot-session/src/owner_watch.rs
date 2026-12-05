@@ -73,6 +73,7 @@ pub(crate) use macos::OwnerWatch;
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use marspot_term::spawn_gate::Gated;
     use std::fs::File;
     use std::io::{Read, Seek, SeekFrom, Write};
     use std::os::fd::AsRawFd;
@@ -243,7 +244,7 @@ mod macos {
                     Ok(())
                 });
             }
-            match cmd.spawn() {
+            match cmd.gated_spawn() {
                 Ok(child) => {
                     let pid = child.id() as i32;
                     // its exit is collected in `look`, whether it became the shell or not

@@ -12,6 +12,7 @@ use marspot_proc::ProcId;
 use marspot_term::{lx_info, lx_warn};
 
 use super::mail_client;
+use marspot_term::spawn_gate::Gated;
 
 /// How long a new relay gets to put its sockets up.
 const RELAY_START: Duration = Duration::from_secs(5);
@@ -69,7 +70,7 @@ fn own(dir: &Path, private: &Path, agent: i32, key: u64, upstream: &Path) -> std
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn()?;
+        .gated_spawn()?;
     let deadline = Instant::now() + RELAY_START;
     while !(path.exists() && send.exists()) {
         if Instant::now() > deadline || child.try_wait()?.is_some() {

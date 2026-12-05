@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use marspot::fs_watch::Watcher;
 use marspot_proc::ProcId;
 use marspot_term::{lx_info, lx_warn};
+use marspot_term::spawn_gate::Gated;
 
 /// A codex release, `major.minor.patch`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -192,7 +193,7 @@ pub(crate) fn install(home: &Path) -> Result<(), String> {
             // installer has no reason to edit a shell profile
             .env("PATH", path_with_local_bin())
             .stdin(Stdio::null())
-            .output()
+            .gated_output()
             .map_err(|e| format!("sh: {e}"))?;
         if !ran.status.success() {
             return Err(format!("installer: {} {}", ran.status, tail(&ran.stderr)));

@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use super::client;
 use super::{Op, Request, Response};
+use marspot_term::spawn_gate::Gated;
 
 /// The command's pid while it runs; 0 before.
 static CHILD: AtomicI32 = AtomicI32::new(0);
@@ -40,7 +41,7 @@ pub fn run(mut cmd: Command, id: u64, name: &str) -> u8 {
     handle(marspot_sys::SIGQUIT, leave);
     handle(marspot_sys::SIGHUP, pass_on);
     handle(marspot_sys::SIGTERM, pass_on);
-    let mut child = match cmd.spawn() {
+    let mut child = match cmd.gated_spawn() {
         Ok(c) => c,
         Err(err) => {
             eprintln!("marspot-peer run: {name}: {err}");

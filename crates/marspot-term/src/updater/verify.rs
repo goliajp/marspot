@@ -4,6 +4,7 @@ use std::path::Path;
 use std::process::Command;
 
 use super::cache_dir;
+use crate::spawn_gate::Gated;
 
 /// The release-signing public key, checked in at
 /// `keys/marspot-update.pub` and baked into the binary so the trust
@@ -67,7 +68,7 @@ pub(super) fn verify_signature_with(pubkey: &Path, file: &Path, sig: &Path) -> R
         .arg("-signature")
         .arg(sig)
         .arg(file)
-        .output()
+        .gated_output()
         .map_err(|e| format!("spawn openssl: {}", e))?;
     if out.status.success() {
         Ok(())

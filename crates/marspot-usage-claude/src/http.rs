@@ -9,6 +9,7 @@
 use std::io::Write as _;
 use std::os::unix::process::CommandExt as _;
 use std::process::{Command, Stdio};
+use marspot_term::spawn_gate::Gated;
 
 pub const TIMEOUT_SECS: &str = "20";
 
@@ -114,7 +115,7 @@ fn run(config: &str) -> Option<Response> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .spawn()
+        .gated_spawn()
         .ok()?;
     let wrote = child.stdin.take()?.write_all(config.as_bytes());
     let out = child.wait_with_output().ok()?;

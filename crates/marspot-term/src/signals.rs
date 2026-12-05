@@ -70,14 +70,15 @@ pub fn watch(
 ) -> std::io::Result<()> {
     let mut fds = [0i32; 2];
     // SAFETY: plain libc calls on descriptors this function just made.
-    unsafe {
+    crate::spawn_gate::creating(|| unsafe {
         if marspot_sys::pipe(fds.as_mut_ptr()) != 0 {
             return Err(std::io::Error::last_os_error());
         }
         for fd in fds {
             marspot_sys::fcntl(fd, marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC);
         }
-    }
+        Ok(())
+    })?;
     let (r_fd, w_fd) = (fds[0], fds[1]);
     WATCH_W.store(w_fd, std::sync::atomic::Ordering::Relaxed);
     crate::threads::Builder::new().name("signal-watcher".to_string()).spawn(move || {

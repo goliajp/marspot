@@ -16,6 +16,7 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use super::model::{ancestor_pids, short_effort, short_model, ModelBadge};
+use marspot_term::spawn_gate::Gated;
 
 /// Where the status-line hook drops per-session model records: one
 /// file per session, named by the session uuid — which is also the
@@ -163,7 +164,7 @@ pub(super) fn run_chained_statusline(payload: &str) {
         .arg("-c")
         .arg(&cmd)
         .stdin(std::process::Stdio::piped())
-        .spawn()
+        .gated_spawn()
     else {
         return;
     };

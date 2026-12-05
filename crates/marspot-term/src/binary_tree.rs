@@ -21,6 +21,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use crate::spawn_gate::Gated;
 
 /// Run `bin --version` to completion and report whether it exited 0.
 ///
@@ -76,7 +77,7 @@ pub fn can_start_within(bin: &Path, timeout: std::time::Duration) -> bool {
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .spawn()
+        .gated_spawn()
     {
         Ok(mut child) => {
             let deadline = std::time::Instant::now() + timeout;
@@ -142,7 +143,7 @@ fn strip_quarantine_xattrs(path: &Path) {
         let _ = Command::new("/usr/bin/xattr")
             .args(["-d", attr])
             .arg(path)
-            .output();
+            .gated_output();
     }
 }
 

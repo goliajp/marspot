@@ -166,7 +166,7 @@ impl PtyReader {
     where
         W: Fn() + Send + 'static,
     {
-        let (stop, stop_rx) = UnixStream::pair().expect("a socket pair to stop the pty reader with");
+        let (stop, stop_rx) = marspot_term::spawn_gate::creating(UnixStream::pair).expect("a socket pair to stop the pty reader with");
         let stopping = Arc::new(AtomicBool::new(false));
         let unparsed = Arc::new(AtomicUsize::new(0));
         // one more than the chunks, so `stop` can always add its own

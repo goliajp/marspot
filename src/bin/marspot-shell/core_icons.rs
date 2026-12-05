@@ -19,6 +19,7 @@ use marspot_chan::{channel, Receiver, Sender};
 
 use marspot::app::EventProxy;
 use marspot::{lx_event, lx_warn};
+use marspot_term::spawn_gate::Gated;
 
 /// `(symbol, point_px, side, mask)`.
 pub(crate) type Drawn = (u16, u16, u16, Vec<u8>);
@@ -122,7 +123,7 @@ fn draw_with(drawer: &std::path::Path, batch: &[(u16, u16)]) -> Vec<Drawn> {
         .arg(list.join(","))
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .output()
+        .gated_output()
     {
         Ok(out) if out.status.success() => out.stdout,
         Ok(out) => {

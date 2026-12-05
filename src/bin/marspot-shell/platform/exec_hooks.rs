@@ -53,7 +53,6 @@ fn snapshot() -> Vec<ExecHook> {
 /// `before`, carrying what an exec of `kind` carries and nothing else.
 /// Returns only when the exec failed, after every hook's `failed`.
 pub(crate) fn exec_prepared(kind: ExecKind, cmd: &mut std::process::Command) -> std::io::Error {
-    use std::os::unix::process::CommandExt;
     // copied out: a hook may register, and the lock is not held across the exec
     let hooks = snapshot();
     for c in hooks.iter().filter_map(|h| h.carry) {
@@ -63,7 +62,7 @@ pub(crate) fn exec_prepared(kind: ExecKind, cmd: &mut std::process::Command) -> 
         (h.before)();
     }
     exec_contract::prepare_command_exec(kind, cmd, &[]);
-    let err = cmd.exec();
+    let err = marspot_term::spawn_gate::exec(cmd);
     for f in hooks.iter().filter_map(|h| h.failed) {
         f();
     }
