@@ -23,7 +23,8 @@ pub(super) fn send_to(
 /// whole L3 tree would orphan instead of exiting. A pending core spawned
 /// during a dual-core update likewise does not inherit the active core's
 /// end. There is no SOCK_CLOEXEC: a child another thread starts between
-/// socketpair and fcntl drops both ends itself (`clean_spawn`), and the
+/// socketpair and fcntl gets neither end (`launch` hands a child only
+/// what it lists), and the
 /// pair is made under the exec lock so the shell's self-update cannot
 /// carry it off. `between` runs while the ends are not yet marked.
 pub(super) fn control_pair(between: impl FnOnce(&[RawFd; 2])) -> std::io::Result<[RawFd; 2]> {
@@ -158,8 +159,8 @@ impl ShellApp {
 
         // Create the bidirectional control socket BEFORE spawn so the
         // child can inherit one end as fd 3: parent_fd keeps the shell's
-        // side; child_fd gets dup2'd to 3 in pre_exec, then closed in the
-        // parent after spawn returns.
+        // side; child_fd is handed over as 3 by the launch, then closed in
+        // the parent after spawn returns.
         let [parent_fd, child_fd] = match control_pair(|_| {}) {
             Ok(pair) => pair,
             Err(e) => {
@@ -188,31 +189,10 @@ impl ShellApp {
             .env(ENV_CONTROL_FD, DEFAULT_CONTROL_FD.to_string())
             .env(marspot::ui::system::macos::icons::FROM_SHELL_ENV, "1");
         marspot_term::exec_contract::sweep_env(marspot_term::exec_contract::ExecKind::CoreSpawn, &mut cmd);
-        // SAFETY: pre_exec runs in the forked child between fork and
-        // exec.  Only async-signal-safe libc calls are allowed; we
-        // only use dup2/close/fcntl which are all on the AS-safe list.
-        unsafe {
-            cmd.pre_exec(move || {
-                if child_fd != DEFAULT_CONTROL_FD {
-                    if libc::dup2(child_fd, DEFAULT_CONTROL_FD) < 0 {
-                        return Err(std::io::Error::last_os_error());
-                    }
-                    libc::close(child_fd);
-                }
-                // Strip CLOEXEC so the core sees fd 3 after exec.
-                let flags = libc::fcntl(DEFAULT_CONTROL_FD, libc::F_GETFD);
-                if flags >= 0 {
-                    libc::fcntl(
-                        DEFAULT_CONTROL_FD,
-                        libc::F_SETFD,
-                        flags & !libc::FD_CLOEXEC,
-                    );
-                }
-                Ok(())
-            });
-        }
-        // the control socket is the one descriptor the core is meant to have
-        match marspot_term::clean_spawn::spawn_keeping(&mut cmd, &[DEFAULT_CONTROL_FD]) {
+        // never fork here: the shell has other threads; the control
+        // socket is the one descriptor beyond 0-2 the core gets
+        let fds = [(child_fd, DEFAULT_CONTROL_FD)];
+        match marspot_term::launch::spawn(&cmd, &marspot_term::launch::Opts { fds: &fds, ..Default::default() }) {
             Ok(child) => {
                 let pid = child.id();
                 lx_event!(
