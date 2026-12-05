@@ -42,9 +42,7 @@ fn version_of(bin: &Path) -> Option<[u32; 3]> {
     let out = Command::new(bin)
         .arg("--version")
         .env("MARSPOT_NO_REDIRECT", "1")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .clean_output()
+        .clean_output_quiet()
         .ok()?;
     parse_version(&String::from_utf8_lossy(&out.stdout))
 }

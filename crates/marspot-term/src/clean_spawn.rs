@@ -65,11 +65,18 @@ pub fn output(cmd: &mut Command) -> io::Result<Output> {
     spawn(cmd)?.wait_with_output()
 }
 
-/// The same three as methods, for a command built in one chain.
+/// [`output`] with stderr thrown away instead of captured.
+pub fn output_quiet(cmd: &mut Command) -> io::Result<Output> {
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    spawn(cmd)?.wait_with_output()
+}
+
+/// The same as methods, for a command built in one chain.
 pub trait CleanSpawn {
     fn clean_spawn(&mut self) -> io::Result<Child>;
     fn clean_status(&mut self) -> io::Result<ExitStatus>;
     fn clean_output(&mut self) -> io::Result<Output>;
+    fn clean_output_quiet(&mut self) -> io::Result<Output>;
 }
 
 impl CleanSpawn for Command {
@@ -83,6 +90,10 @@ impl CleanSpawn for Command {
 
     fn clean_output(&mut self) -> io::Result<Output> {
         output(self)
+    }
+
+    fn clean_output_quiet(&mut self) -> io::Result<Output> {
+        output_quiet(self)
     }
 }
 

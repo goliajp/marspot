@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1385"  # an accept tries first and polls only when nothing is pending
-core    = "0.12.949"  # the shared engine starts children that drop what they were not handed
-session = "0.11.551"  # an accept tries first and polls only when nothing is pending
+shell   = "0.7.1386"  # an accepted connection that cannot be set up is dropped, the listener kept; quiet output drops stderr
+core    = "0.12.950"  # an accepted connection that cannot be set up is dropped, the listener kept
+session = "0.11.552"  # an accepted connection that cannot be set up is dropped, the listener kept

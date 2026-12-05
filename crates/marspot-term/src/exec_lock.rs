@@ -83,12 +83,15 @@ fn accept_with(listener: &UnixListener, between: &mut dyn FnMut(RawFd)) -> io::R
         // accept first and wait only when nothing is pending: a socket
         // that is not listening fails here at once, where a poll sleeps
         match creating(|| accept_marked(lfd, between)) {
-            Ok(fd) => {
+            Ok(Some(fd)) => {
                 let stream = UnixStream::from(fd);
-                // an accepted socket inherits the listener's O_NONBLOCK on macOS
-                stream.set_nonblocking(false)?;
-                return Ok(stream);
+                // an accepted socket inherits the listener's O_NONBLOCK on macOS;
+                // a connection that cannot be set up is dropped, the listener kept
+                if stream.set_nonblocking(false).is_ok() {
+                    return Ok(stream);
+                }
             }
+            Ok(None) => {}
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => wait_readable(lfd)?,
             Err(e) => return Err(e),
@@ -98,7 +101,7 @@ fn accept_with(listener: &UnixListener, between: &mut dyn FnMut(RawFd)) -> io::R
 
 /// One non-blocking accept on `lfd`, the connection marked close-on-exec
 /// and the listener's flags put back as they were.
-fn accept_marked(lfd: RawFd, between: &mut dyn FnMut(RawFd)) -> io::Result<OwnedFd> {
+fn accept_marked(lfd: RawFd, between: &mut dyn FnMut(RawFd)) -> io::Result<Option<OwnedFd>> {
     // SAFETY: fcntl and accept on the listener's descriptor; no address asked for
     let fd = unsafe {
         let fl = marspot_sys::fcntl(lfd, marspot_sys::F_GETFL);
@@ -117,9 +120,10 @@ fn accept_marked(lfd: RawFd, between: &mut dyn FnMut(RawFd)) -> io::Result<Owned
     let fd = unsafe { OwnedFd::from_raw_fd(fd) };
     between(fd.as_raw_fd());
     // SAFETY: fcntl on the descriptor above
+    // a connection that cannot be marked is closed here, not handed out
     match unsafe { marspot_sys::fcntl(fd.as_raw_fd(), marspot_sys::F_SETFD, marspot_sys::FD_CLOEXEC) } {
-        0 => Ok(fd),
-        _ => Err(io::Error::last_os_error()),
+        0 => Ok(Some(fd)),
+        _ => Ok(None),
     }
 }
 
