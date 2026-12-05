@@ -76,7 +76,7 @@ fn helpers_two_in_one_directory_resume_by_name_each_their_own() {
         let choice = resume::choose(&t, AgentKind::Codex, "/w", &Asked::From(want.into())).unwrap();
         let (how, note) = resume::launch_of(Some(&choice), AgentKind::Codex, "/w", || panic!("not looked at"));
         assert_eq!((how, note), (Resume::Id(id), None));
-        let line = launch::run_script(AgentKind::Codex, &acct, Some("gpt-5"), &[], how, &task).unwrap();
+        let line = launch::run_script(AgentKind::Codex, &acct, Some("gpt-5"), &[], how, Some(&task)).unwrap();
         assert!(line.contains(&format!(" resume {id} ")), "{line}");
     }
     assert_eq!(records::replay(&s.log, &|_| None).unwrap().table.past, t.past, "the log says the same");

@@ -26,11 +26,13 @@ impl Worker {
             let Some(b) = self.bindings.get_mut(&sid) else { continue };
             b.turns.ends_read = true;
             let (home, thread) = (b.home.clone(), b.thread.clone());
-            let p = obj([("threadId", Value::from(thread)), ("limit", Value::from(TURNS_READ)), ("itemsView", Value::from("summary"))]);
+            let p = obj([("threadId", Value::from(thread.as_str())), ("limit", Value::from(TURNS_READ)), ("itemsView", Value::from("summary"))]);
             match self.call(&home, "thread/turns/list", p) {
                 Ok(page) => {
                     if let Some(b) = self.bindings.get_mut(&sid) {
-                        b.turns.listed(page.get("data").map_or(&[][..], Value::arr));
+                        let turns = page.get("data").map_or(&[][..], Value::arr);
+                        b.turns.listed(turns);
+                        crate::plugins::helpers::confirm_submission(sid, &thread, turns.iter().flat_map(super::codex_turns::client_ids));
                     }
                 }
                 Err(e) => lx_warn!("peerbus.turns_unread", &e.to_string(), sid = sid),

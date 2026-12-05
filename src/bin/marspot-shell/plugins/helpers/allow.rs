@@ -108,6 +108,31 @@ pub(super) fn check(agent: AgentKind, words: &[String], parent: Option<Mode>, co
     Ok(())
 }
 
+/// Remove the reasoning override from validated host Codex flags. The shared
+/// daemon applies it to the bound thread before its first task.
+pub(crate) fn take_effort(words: &mut Vec<String>) -> Option<String> {
+    let mut kept = Vec::with_capacity(words.len());
+    let mut effort = None;
+    let mut args = std::mem::take(words).into_iter();
+    while let Some(word) = args.next() {
+        let (name, inline) = split(&word);
+        let kind = flag(AgentKind::Codex, name);
+        let takes_value = matches!(kind, Some(Flag::Config | Flag::Choice { .. } | Flag::Carried { .. } | Flag::Neutral { takes: true }));
+        let next = (takes_value && inline.is_none()).then(|| args.next()).flatten();
+        if matches!(kind, Some(Flag::Config))
+            && let Some((key, value)) = inline.or(next.as_deref()).and_then(|v| v.split_once('='))
+            && key.trim() == "model_reasoning_effort"
+        {
+            effort = Some(value.trim_matches('"').to_string());
+            continue;
+        }
+        kept.push(word);
+        kept.extend(next);
+    }
+    *words = kept;
+    effort
+}
+
 /// The flags of `words` that are carried over when marspot starts an
 /// `agent` again in the same pane, as `flag value` pairs, one pair per
 /// value; every other word is passed over.  `words` is the agent's

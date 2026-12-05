@@ -78,6 +78,8 @@ mod live_tests;
 mod title;
 mod views;
 mod worker;
+mod helper_task;
+pub(in crate::plugins) use helper_task::{submit, submission_id};
 
 use marspot_chan::{sync_channel, SyncSender, TrySendError};
 use std::thread::JoinHandle;
@@ -115,6 +117,12 @@ impl PeerbusPlugin {
     pub fn new() -> Self {
         Self::default()
     }
+}
+
+static SENDER: std::sync::Mutex<Option<SyncSender<Event>>> = std::sync::Mutex::new(None);
+
+fn connect(sender: Option<SyncSender<Event>>) {
+    *SENDER.lock().unwrap() = sender;
 }
 
 /// Hand the worker an event if it has room.  `Some(false)` when it is busy with a
@@ -177,7 +185,7 @@ impl Plugin for PeerbusPlugin {
             .name("peerbus".into())
             .spawn(move || w.run())
             .map_err(|e| PluginError::Other(format!("peerbus worker: {e}")))?;
-        moving::connect(Some(tx.clone()));
+        connect(Some(tx.clone()));
         self.tx = Some(tx);
         self.worker = Some(handle);
         host.log(LogLevel::Info, "start", "worker running");
@@ -269,7 +277,7 @@ impl Plugin for PeerbusPlugin {
     /// Remove every inbox and record before marspot quits, so no
     /// session is left listing a peer that cannot answer.
     fn stop(&mut self, _host: &dyn PluginHost) {
-        moving::connect(None);
+        connect(None);
         self.agents = None;
         if let Some(tx) = self.tx.take() {
             let _ = tx.send(Event::Stop);

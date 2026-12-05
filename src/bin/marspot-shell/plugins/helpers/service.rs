@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use marspot_peer::control::{ErrorCode, HelperExtend, HelperStartArgs, HelperStop, Isolation, Reject, sha256};
+use marspot_peer::control::{AgentKind, ErrorCode, HelperExtend, HelperStartArgs, HelperStop, Isolation, Reject, sha256};
 use marspot_peer::envelope::Mode;
 use marspot_peer::json::{Value, obj};
 
@@ -15,6 +15,8 @@ use crate::pane_control::helpers_port::{HelperService, Port};
 
 #[path = "others.rs"]
 mod others;
+#[path = "codex_start.rs"]
+pub(super) mod codex_start;
 #[path = "begin.rs"]
 pub(super) mod begin;
 use others::others_in;
@@ -54,13 +56,13 @@ pub(super) fn first_line(task: &str) -> String {
 
 impl Service {
     /// Write the task and the script; the result file's path.
-    fn write_files(&self, sid: u64, a: &HelperStartArgs, (parent, by_result): (&str, bool), cwd: &str, account: &launch::Account, (mode, own): (&str, &[String]), resume: Resume) -> Result<(), Reject> {
+    fn write_files(&self, sid: u64, a: &HelperStartArgs, (parent, by_result): (&str, bool), cwd: &str, account: &launch::Account, (mode, own): (&str, &[String]), resume: Resume, deferred: bool) -> Result<(), Reject> {
         let dir = self.0.dir_of(sid);
         std::fs::create_dir_all(&dir).map_err(internal)?;
         let (task_file, result) = (dir.join("task.md"), dir.join("result.md"));
         let mut flags = launch::with_dir(a.agent, own.to_vec(), &dir);
         flags.extend(launch::tool_flags(a.agent, mode, &account.home));
-        let script = launch::run_script(a.agent, account, a.model.as_deref(), &flags, resume, &task_file)?;
+        let script = launch::run_script(a.agent, account, a.model.as_deref(), &flags, resume, (!deferred).then_some(task_file.as_path()))?;
         std::fs::write(&task_file, launch::task_text(parent, cwd, a.budget_minutes, &result, &a.task, by_result)).map_err(internal)?;
         std::fs::write(dir.join("run.sh"), &script).map_err(internal)?;
         if let Some(l) = script.lines().nth(1).and_then(|line| crate::plugins::launches::Launch::of_line("helper", sid, line)) {
@@ -119,7 +121,9 @@ impl HelperService for Service {
         let caller = caller_kind::of(port);
         let parent_class = port.front_of(parent).as_ref().and_then(|f| launch::parent_class::of_front(f, parent));
         // refused here, before a pane opens, when above the parent's class
-        let (mode, own, class) = launch::modes::resolve(a.agent, mode, parent_class, boxed.is_some())?;
+        let (mode, mut own, class) = launch::modes::resolve(a.agent, mode, parent_class, boxed.is_some())?;
+        let host_codex = a.agent == AgentKind::Codex && boxed.is_none();
+        let effort = host_codex.then(|| launch::modes::allow::take_effort(&mut own)).flatten();
         let (sid, name) = port.open_shadow(parent, &cwd)?;
         let started = Started {
             parent,
@@ -149,7 +153,7 @@ impl HelperService for Service {
         }
         let written = match &boxed {
             Some(b) => container::begin(&self.0, sid, a, &parent_name, &mode, b),
-            None => self.write_files(sid, a, (&parent_name, launch::by_result(caller, class, parent_class)), &cwd, &account, (&mode, &own), resume),
+            None => self.write_files(sid, a, (&parent_name, launch::by_result(caller, class, parent_class)), &cwd, &account, (&mode, &own), resume, effort.is_some()),
         };
         if let Err(r) = written {
             return Err(self.abandon(port, sid, r));
@@ -158,7 +162,7 @@ impl HelperService for Service {
         if preparing {
             self.0.record(sid, Event::Preparing);
             container::prepare(&self.0, sid, a.agent);
-        } else if let Err(r) = self.begin(port, sid, a, (&cwd, &parent_name)) {
+        } else if let Err(r) = self.begin(port, sid, a, (&cwd, &parent_name), effort.is_some()) {
             return Err(self.abandon(port, sid, r));
         }
         self.0.watch_result(sid);
@@ -177,6 +181,11 @@ impl HelperService for Service {
             ("result_path", self.0.result_path(sid).display().to_string().into()),
             ("others_in_cwd", Value::Arr(others_in(&cwd, &[parent_name, name]))),
         ]);
+        if host_codex {
+            let thread = codex_start::bind(&self.0, sid, &account.home, effort.as_deref())
+                .map_err(|why| internal(format!("helper {sid} ({}) was launched: {why}; inspect this helper before retrying", v.str_at("name").unwrap_or_default())))?;
+            v.set("thread_id", thread.into());
+        }
         if let Some(p) = stop_at {
             v.set("stop_at", ((p * 100.0).round() as i64).into());
         }
@@ -207,6 +216,7 @@ impl HelperService for Service {
                 obj([
                     ("name", crate::pane_control::names::full_name_or_entry(h.sid, &obs).into()),
                     ("id", (h.sid as i64).into()),
+                    ("thread_id", h.own_conv.as_deref().map_or(Value::Null, Value::from)),
                     ("parent", crate::pane_control::names::full_name_or_entry(h.started.parent, &obs).into()),
                     ("agent", h.started.agent.as_str().into()),
                     ("model", h.started.model.as_str().into()),

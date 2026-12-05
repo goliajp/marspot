@@ -214,7 +214,7 @@ pub(super) fn task_text(parent: &str, cwd: &str, budget_min: u32, result: &Path,
 
 /// The script a helper's pane runs: the agent under its account, with
 /// the task as its first prompt (none for kimi).
-pub(super) fn run_script(agent: AgentKind, account: &Account, model: Option<&str>, flags: &[String], resume: Resume, task_file: &Path) -> Result<String, Reject> {
+pub(super) fn run_script(agent: AgentKind, account: &Account, model: Option<&str>, flags: &[String], resume: Resume, task_file: Option<&Path>) -> Result<String, Reject> {
     let l = Launch { resume, model, flags };
     let mut cmd = launch_line::agent_command(agent_of(agent), &account.home, &l)
         .ok_or_else(|| Reject::new(ErrorCode::BadRequest, "the model or the account's home cannot go on a command line"))?;
@@ -225,6 +225,9 @@ pub(super) fn run_script(agent: AgentKind, account: &Account, model: Option<&str
     let mut line = String::from_utf8(cmd.to_bytes().ok_or_else(|| Reject::new(ErrorCode::BadRequest, "a part of the command line cannot be quoted"))?)
         .unwrap_or_default();
     line.pop();
+    let Some(task_file) = task_file else {
+        return Ok(format!("#!/bin/sh\nexec env {line}\n"));
+    };
     let file = task_file.to_str().filter(|f| quotable(f)).ok_or_else(|| Reject::new(ErrorCode::Internal, "the state directory's path cannot be quoted"))?;
     let prompt = format!("\"$(cat '{file}')\"");
     match agent {

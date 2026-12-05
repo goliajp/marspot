@@ -128,6 +128,7 @@ fn start_lines(v: &Value) -> Vec<String> {
         s(v, "state")
     )];
     out.extend(v.get("stop_at").and_then(Value::i64).map(|p| format!("stops at {p}% of its model on that account")));
+    out.extend(v.str_at("thread_id").map(|id| format!("thread {id}")));
     out.extend(v.str_at("resumed").map(|c| format!("goes on with conversation {c}")));
     out.extend(v.str_at("placement").map(str::to_string));
     out.extend(v.str_at("note").map(|n| format!("note: {n}")));

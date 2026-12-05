@@ -8,8 +8,9 @@
 //! that daemon and senders are told so.
 
 use marspot_term::id_hash::IdMap;
+#[cfg(test)]
+use super::connect;
 use std::path::PathBuf;
-use marspot_chan::SyncSender;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -79,20 +80,16 @@ const GO_ON_WITHIN: Duration = Duration::from_secs(120);
 /// happened: the op is submitted on the tick after the verdict.
 pub(super) const MARK_FOR: Duration = Duration::from_secs(120);
 
-static ASKS: Mutex<Option<SyncSender<Event>>> = Mutex::new(None);
+
 static VERDICTS: Mutex<Vec<(u64, ProcId, Verdict)>> = Mutex::new(Vec::new());
 /// Every ask but `Begin` waits here rather than in the worker's
 /// channel, which drops what does not fit: a lost end leaves the pane
 /// refusing mail, a lost start leaves a switch waiting for nothing.
 static LATER: Mutex<Vec<Ask>> = Mutex::new(Vec::new());
 
-pub(crate) fn connect(tx: Option<SyncSender<Event>>) {
-    *ASKS.lock().unwrap() = tx;
-}
-
 /// Hand the worker `a`; false when there is no worker to take it.
 pub(crate) fn ask(a: Ask) -> bool {
-    let tx = ASKS.lock().unwrap();
+    let tx = super::SENDER.lock().unwrap();
     let Some(tx) = tx.as_ref() else { return false };
     if let Ask::Begin { .. } | Ask::Probe { .. } = a {
         return tx.try_send(Event::Move(a)).is_ok();
