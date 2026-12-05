@@ -14,38 +14,46 @@
 
 UNMADE=()
 HOLDER_STATES=()
+# when the state being judged began to be made, as launchservicesd's
+# compact log stamps time: only what the system said since counts
+STATE_SINCE=""
 unmade() { echo "  UNMADE [$STATE] could not be made: $*"; UNMADE+=("[$STATE] could not be made: $*"); }
 holder_state() { local s; for s in ${HOLDER_STATES[@]+"${HOLDER_STATES[@]}"}; do [[ $s == "$STATE" ]] && return 0; done; return 1; }
+state_begins() { STATE_SINCE="$(python3 -c 'import datetime; print(datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:-3])')"; }
 
-# lsd_log STRING...: launchservicesd's lines since the run began whose
-# message contains one of the strings
+# lsd_log START STRING...: launchservicesd's lines since START
+# ("YYYY-MM-DD HH:MM:SS") whose message contains one of the strings
 lsd_log() {
-  local pred="" s
+  local start=$1 pred="" s
+  shift
   for s in "$@"; do pred+="${pred:+ OR }eventMessage CONTAINS \"$s\""; done
-  /usr/bin/log show --start "$(date -r "$RUN_START" '+%Y-%m-%d %H:%M:%S')" --info --debug --style compact \
+  /usr/bin/log show --start "$start" --info --debug --style compact \
     --predicate "process == \"launchservicesd\" AND ($pred)" 2>/dev/null
 }
 
 lsd_coalition_dump() {
   echo "  --- launchservicesd on coalitions since the run began:"
-  lsd_log coalition "previously exited" | grep -E 'Setting coalitionID|Another running|previously exited|ClearCoalitions' \
+  lsd_log "$(date -r "$RUN_START" '+%Y-%m-%d %H:%M:%S')" coalition "previously exited" | grep -E 'Setting coalitionID|Another running|previously exited|ClearCoalitions' \
     | sed -E 's/launchservicesd\[[^]]*\] \[com.apple.launchservices:cas\] //' | cut -c1-260 | tail -80 | sed 's/^/    ls| /'
 }
 
 # coalition_holder SHELL_PID OUR_PIDS...: succeeds, with HOLDER set to
 # "<name> (pid N) took the empty coalition C" and the lines that say so
-# printed, when launchservicesd gave the shell's coalition to a record
-# that is neither the shell's nor one of OUR_PIDS' nor of a marspot or
-# own* program; otherwise prints why not and fails
+# printed, when since the state began launchservicesd gave the shell's
+# coalition to a record that is neither the shell's nor one of OUR_PIDS'
+# nor of a marspot or own* program and refused it to another record
+# after that, and lsappinfo still shows that record in the coalition;
+# otherwise prints why not and fails
 coalition_holder() {
   local l1=$1 c out rc name pid asn
   shift
   HOLDER=""
   c="$(coalition "$l1")"
   [[ $c =~ ^[0-9]+$ ]] || { echo "    no holder looked for: the shell $l1 has no coalition ($c)"; return 1; }
+  [[ -n $STATE_SINCE ]] || { echo "    no holder looked for: when state $STATE began was not recorded"; return 1; }
   ls_record "$l1" >"$SB/holder-own.txt"
-  lsd_log coalition "applicationCheckIn: app=" UpdateInformationAtCheckIn >"$SB/holder-log.txt"
-  set -- "$c" "$SB/holder-log.txt" --own-record "$SB/holder-own.txt" --ours "$*"
+  lsd_log "${STATE_SINCE%.*}" coalition "applicationCheckIn: app=" UpdateInformationAtCheckIn >"$SB/holder-log.txt"
+  set -- "$c" "$SB/holder-log.txt" --since "$STATE_SINCE" --own-record "$SB/holder-own.txt" --ours "$*"
   out="$(python3 "$ROOT/bin/_e2e_coalition_holder.py" "$@")"; rc=$?
   if (( rc == 2 )); then
     lsappinfo info "ASN:$out:" >"$SB/holder-info.txt" 2>&1

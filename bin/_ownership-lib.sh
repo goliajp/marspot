@@ -253,7 +253,7 @@ state() { # name
   local p
   for p in "$S1" "$S2" "$Z1" "$Z2" "$BY" "$LAUNCHER"; do alive "$p" || bad "pid $p of a pane is gone"; done
   echo "    shell $(dev_shell_pid) coalition $(coalition "$(dev_shell_pid)"); sessions in $(coalition "$S1") $(coalition "$S2")"
-  check_owner; check_stranger; check_record
+  check_owner; check_stranger; check_record; STATE_SINCE=""
 }
 
 # The shell again after it was opened: the same panes on the same sessions.

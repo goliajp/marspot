@@ -16,12 +16,15 @@ failed=0
 
 L='2026-01-01 10:00:'
 p='I  '
+# the state being judged began at 10:00:05
+S=(--since "${L}05.000")
 set_c() { echo "$L$1 $p""Setting coalitionID to $2 for ${4:+leader pid $4 for }application LSASN:{0x0-0x$3}/<private>"; }
 checkin() { echo "$L$1 $p""applicationCheckIn: app=LSASN:{0x0-0x$2}/LSApplication:0x0-0x$2 pid=$3 \"$4\" adding previously exited application LSASN:{0x0-0x$5}/<private> as an associated application"; }
-clear_c() { echo "$L$1 $p""ClearCoalitions: app=LSASN:{0x0-0x$2}/<private>, clearing fCoalition=$3 and 1 related coalitions."; }
+clear_c() { echo "$L$1 $p""ClearCoalitions: app=LSASN:{0x0-0x$2}/<private>, clearing fCoalition=$3 and ${4:-0} related coalitions."; }
 refused() { echo "$L$1 $p""Another running application is in the same coalition $2 already, LSASN:{0x0-0x$3}/<private>"; }
 update() { echo "$L$1 $p""void LSApplication::UpdateInformationAtCheckIn(CFDictionaryRef)(), replacing process information for App:\"$2\" asn:0x0-0x$3 pid:$4 refs=2 @ 0x1 with { \"ApplicationType\"=\"UIElement\" }"; }
-record() { printf ' 7) "%s" ASN:0x0-0x%s: \n    bundleID="x"\n    pid = %s token=[sess=1 pid=%s] type="%s" flavor=3\n    coalition: 500\n' "$1" "$2" "$3" "$3" "${4:-Foreground}"; }
+# record NAME ASN PID [TYPE [COALITION]]: a record as `lsappinfo list` prints it
+record() { printf ' 7) "%s" ASN:0x0-0x%s: \n    bundleID="x"\n    pid = %s token=[sess=1 pid=%s] type="%s" flavor=3\n    coalition: %s\n' "$1" "$2" "$3" "$3" "${4:-Foreground}" "${5:-500}"; }
 # what `lsappinfo info ASN:x:` prints: the record without its number
 info() { record "$@" | sed -E "1s/^ [0-9]+\) //"; }
 
@@ -33,50 +36,86 @@ expect() {
   if [[ $rc == "$want" && ${out%%$'\n'*} == "$first" ]]; then echo "  ok    $name: $rc ${out%%$'\n'*}"
   else echo "  FAIL  $name: exit $rc (want $want), first line: ${out%%$'\n'*} (want: $first)"; failed=1; fi
 }
+holder() { python3 "$ROOT/bin/_e2e_coalition_holder.py" "$@"; }
 
-# the shell 200 (asn 10a) is refused coalition 500 after AutoFill took it
+# the true case, as on the runner: the shell 200 (asn 10a) is refused
+# coalition 500 after AutoFill (asn 10b, given it without a leader pid)
+# took it; AutoFill still runs in it
 {
   set_c 01.000 500 100 150; checkin 01.010 100 150 Marspot 0ff
-  clear_c 05.000 100 500
+  clear_c 05.500 100 500
   set_c 06.000 501 10a 200; checkin 06.010 10a 200 Marspot 100
   set_c 07.000 500 10b; checkin 07.001 10b 300 AutoFill 0fe; clear_c 07.001 0fe 0
   refused 09.000 500 10c
 } >"$T/autofill.log"
 record Marspot 10a 200 >"$T/own.txt"
+info AutoFill 10b 300 UIElement >"$T/autofill-info.txt"
+A=(500 "$T/autofill.log" "${S[@]}" --own-record "$T/own.txt" --ours "200 201 202")
 echo "evidence: a program not ours holds the coalition"
-expect "named by its check-in" 0 $'AutoFill\t300\t0x0-0x10b' 500 "$T/autofill.log" --own-record "$T/own.txt" --ours "200 201 202"
-out="$(python3 "$ROOT/bin/_e2e_coalition_holder.py" 500 "$T/autofill.log")"
-[[ $(sed -n 2p <<<"$out") == *"Setting coalitionID to 500 for application LSASN:{0x0-0x10b}"* && $(sed -n 3p <<<"$out") == *'pid=300 "AutoFill"'* ]] \
+expect "the true AutoFill case, first call: the asn for lsappinfo" 2 '0x0-0x10b' "${A[@]}"
+expect "the true AutoFill case: UNMADE" 0 $'AutoFill\t300\t0x0-0x10b' "${A[@]}" --info "$T/autofill-info.txt"
+out="$(holder "${A[@]}" --info "$T/autofill-info.txt")"
+[[ $(sed -n 2p <<<"$out") == *"Setting coalitionID to 500 for application LSASN:{0x0-0x10b}"* \
+  && $(sed -n 3p <<<"$out") == *"Another running application is in the same coalition 500 already"* \
+  && $(sed -n 4p <<<"$out") == *'pid=300 "AutoFill"'* \
+  && $(sed -n 5p <<<"$out") == *'"AutoFill" pid 300 coalition: 500'* ]] \
   && echo "  ok    the lines that say so follow" || { echo "  FAIL  the evidence lines: $out"; failed=1; }
 
-{ set_c 07.000 500 10b; update 07.001 "自动填充" 10b 301; } >"$T/update.log"
-expect "named by its update at check-in" 0 $'自动填充\t301\t0x0-0x10b' 500 "$T/update.log" --own-record "$T/own.txt"
+{ set_c 07.000 500 10b; update 07.001 "自动填充" 10b 301; refused 08.000 500 10c; } >"$T/update.log"
+info "自动填充" 10b 301 UIElement >"$T/update-info.txt"
+expect "named by its update at check-in" 0 $'自动填充\t301\t0x0-0x10b' 500 "$T/update.log" "${S[@]}" --own-record "$T/own.txt" --info "$T/update-info.txt"
 
-set_c 07.000 500 10b >"$T/unnamed.log"
-expect "named by nothing in the log: its asn, for lsappinfo" 2 '0x0-0x10b' 500 "$T/unnamed.log" --own-record "$T/own.txt"
+{ set_c 07.000 500 10b; refused 08.000 500 10c; } >"$T/unnamed.log"
 info AutoFill 10b 302 UIElement >"$T/info.txt"
-expect "then named by lsappinfo info" 0 $'AutoFill\t302\t0x0-0x10b' 500 "$T/unnamed.log" --own-record "$T/own.txt" --info "$T/info.txt"
+expect "named by lsappinfo only" 0 $'AutoFill\t302\t0x0-0x10b' 500 "$T/unnamed.log" "${S[@]}" --own-record "$T/own.txt" --info "$T/info.txt"
 
 echo "no evidence: the check stays failed"
+# AutoFill was given 500 and then let it go in a ClearCoalitions of
+# another record, as one of its "related coalitions"; it runs on outside 500
+{ cat "$T/autofill.log"; set_c 10.000 502 10e; clear_c 10.100 10e 502 1; } >"$T/related.log"
+info AutoFill 10b 300 UIElement 777 >"$T/moved-info.txt"
+expect "released in the related form: lsappinfo shows another coalition" 1 \
+  "lsappinfo's record LSASN 0x0-0x10b \"AutoFill\" is in coalition 777 now, not 500" 500 "$T/related.log" "${S[@]}" --own-record "$T/own.txt" --info "$T/moved-info.txt"
+info AutoFill 10b 300 UIElement | grep -v coalition >"$T/nocoal-info.txt"
+expect "released: lsappinfo shows no coalition" 1 \
+  "lsappinfo's record LSASN 0x0-0x10b \"AutoFill\" is in coalition (none shown) now, not 500" 500 "$T/related.log" "${S[@]}" --own-record "$T/own.txt" --info "$T/nocoal-info.txt"
 : >"$T/empty.txt"
-expect "named by neither the log nor lsappinfo" 1 \
-  'launchservicesd gave coalition 500 to LSASN 0x0-0x10b, which neither its log nor lsappinfo names' 500 "$T/unnamed.log" --info "$T/empty.txt"
+expect "the holder's process is gone: lsappinfo has no record" 1 \
+  'lsappinfo has no record LSASN 0x0-0x10b now, which launchservicesd gave coalition 500' "${A[@]}" --info "$T/empty.txt"
 info AutoFill 10c 302 >"$T/other.txt"
 expect "lsappinfo answers for another asn" 1 \
-  'launchservicesd gave coalition 500 to LSASN 0x0-0x10b, which neither its log nor lsappinfo names' 500 "$T/unnamed.log" --info "$T/other.txt"
-{ set_c 07.000 500 10b; checkin 07.001 10b 300 AutoFill 0fe; clear_c 08.000 10b 500; } >"$T/cleared.log"
-expect "the holder let it go" 1 'launchservicesd gave coalition 500 to no record that still has it' 500 "$T/cleared.log"
-expect "another coalition was given, not this one" 1 'launchservicesd gave coalition 777 to no record that still has it' 777 "$T/autofill.log"
-{ set_c 07.000 500 10a 200; checkin 07.001 10a 200 Marspot 0fe; } >"$T/own.log"
+  'lsappinfo has no record LSASN 0x0-0x10b now, which launchservicesd gave coalition 500' "${A[@]}" --info "$T/other.txt"
+{ set_c 07.000 500 10b; checkin 07.001 10b 300 AutoFill 0fe; } >"$T/unrefused.log"
+expect "no record was refused the coalition after it was given" 1 \
+  'launchservicesd gave coalition 500 to LSASN 0x0-0x10b and refused it to no other record after that' 500 "$T/unrefused.log" "${S[@]}" --info "$T/autofill-info.txt"
+{ refused 06.500 500 10c; set_c 07.000 500 10b; checkin 07.001 10b 300 AutoFill 0fe; } >"$T/refused-before.log"
+expect "refused only before it was given" 1 \
+  'launchservicesd gave coalition 500 to LSASN 0x0-0x10b and refused it to no other record after that' 500 "$T/refused-before.log" "${S[@]}" --info "$T/autofill-info.txt"
+# a stranger took 500 in an earlier state; in this one only the shell asks
+{ set_c 02.000 500 10b; checkin 02.001 10b 300 AutoFill 0fe; refused 03.000 500 10c; refused 05.000 500 10d; refused 06.000 500 10e; } >"$T/earlier.log"
+expect "lines from before the state began are ignored" 1 \
+  "launchservicesd gave coalition 500 to no record that still has it, since ${L}05.000" 500 "$T/earlier.log" "${S[@]}" --info "$T/autofill-info.txt"
+expect "the same lines, with the state begun earlier" 0 $'AutoFill\t300\t0x0-0x10b' 500 "$T/earlier.log" --since "${L}01.000" --info "$T/autofill-info.txt"
+{ printf '%s\n' "  Setting coalitionID to 500 for application LSASN:{0x0-0x10b}/<private>"; refused 08.000 500 10c; } >"$T/unstamped.log"
+expect "a line without a stamp is skipped" 1 \
+  "launchservicesd gave coalition 500 to no record that still has it, since ${L}05.000" 500 "$T/unstamped.log" "${S[@]}" --info "$T/autofill-info.txt"
+{ set_c 07.000 500 10b; checkin 07.001 10b 300 AutoFill 0fe; refused 07.500 500 10c; clear_c 08.000 10b 500; } >"$T/cleared.log"
+expect "the holder let it go" 1 "launchservicesd gave coalition 500 to no record that still has it, since ${L}05.000" 500 "$T/cleared.log" "${S[@]}"
+expect "another coalition was given, not this one" 1 "launchservicesd gave coalition 777 to no record that still has it, since ${L}05.000" 777 "$T/autofill.log" "${S[@]}"
+{ set_c 07.000 500 10a 200; checkin 07.001 10a 200 Marspot 0fe; refused 08.000 500 10c; } >"$T/own.log"
 expect "the shell's own record holds it" 1 'launchservicesd gave coalition 500 to the shell'"'"'s own record (LSASN 0x0-0x10a)' \
-  500 "$T/own.log" --own-record "$T/own.txt"
+  500 "$T/own.log" "${S[@]}" --own-record "$T/own.txt"
 for who in Marspot marspot-core marspot-shell ownprobe; do
-  { set_c 07.000 500 10d; checkin 07.001 10d 400 "$who" 0fe; } >"$T/ours.log"
-  expect "a record of ours: $who" 1 "launchservicesd gave coalition 500 to a record of ours: \"$who\" pid 400 (LSASN 0x0-0x10d)" 500 "$T/ours.log" --own-record "$T/own.txt"
+  { set_c 07.000 500 10d; checkin 07.001 10d 400 "$who" 0fe; refused 08.000 500 10c; } >"$T/ours.log"
+  info "$who" 10d 400 >"$T/ours-info.txt"
+  expect "a record of ours: $who" 1 "launchservicesd gave coalition 500 to a record of ours: \"$who\" pid 400 (LSASN 0x0-0x10d)" \
+    500 "$T/ours.log" "${S[@]}" --own-record "$T/own.txt" --info "$T/ours-info.txt"
 done
 expect "a pid of the app's panes" 1 'launchservicesd gave coalition 500 to a record of ours: "AutoFill" pid 300 (LSASN 0x0-0x10b)' \
-  500 "$T/autofill.log" --ours "200 300"
-expect "no coalition given" 1 'usage: _e2e_coalition_holder.py COALITION LOG [--own-record F] [--ours PIDS] [--info F]' x "$T/autofill.log"
+  500 "$T/autofill.log" "${S[@]}" --ours "200 300" --info "$T/autofill-info.txt"
+usage='usage: _e2e_coalition_holder.py COALITION LOG --since TS [--own-record F] [--ours PIDS] [--info F]'
+expect "no coalition given" 1 "$usage" x "$T/autofill.log" "${S[@]}"
+expect "no state start given" 1 "$usage" 500 "$T/autofill.log" --info "$T/autofill-info.txt"
 
 echo "exit 3 of a window suite"
 # shellcheck source=bin/_e2e-suites.sh

@@ -189,7 +189,7 @@ if misname; then
   one "S1 opened through LaunchServices"
 fi
 
-STATE="S2"; echo; echo "── $STATE: and a dead record of the app lists the sessions ──"
+state_begins; STATE="S2"; echo; echo "── $STATE: and a dead record of the app lists the sessions ──"
 if misname; then
   leave_dead_record
   if open_misnamed; then update_app; else echo "    (a session knew where the bundle is: the shell became the app by name when it was opened)"; fi
@@ -201,7 +201,7 @@ fi
 # unable to start a shell; the app is opened elsewhere and gets a third
 # pane there; a program started in pane 1 is given the first coalition
 # and exits, leaving its dead record with the two sessions on it.
-STATE="S3"; echo; echo "── $STATE: sessions in two coalitions, one under a dead stranger's record ──"
+state_begins; STATE="S3"; echo; echo "── $STATE: sessions in two coalitions, one under a dead stranger's record ──"
 had="$("$SHELL_BIN" --panes 2>/dev/null | awk 'NR>1 {print $1}' | sort -n | tr '\n' ' ')"
 rm -f "$MARSPOT_STATE_DIR/owner" "$MARSPOT_STATE_DIR"/sessions/*/guard
 sleep 0.5
