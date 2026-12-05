@@ -1,0 +1,121 @@
+//! The scan proven on samples: each kind it must flag, per call site,
+//! and what it must leave alone.
+
+use std::path::PathBuf;
+
+use super::files::TestOnly;
+use super::scan::{Scope, production, violations};
+
+fn one(rel: &str, src: &str, scope: Scope) -> usize {
+    violations(rel, &production(src), scope).len()
+}
+fn any(src: &str) -> usize {
+    one("crates/marspot-embed/src/a.rs", src, Scope::Product)
+}
+fn locked(src: &str) -> usize {
+    one("crates/marspot-session/src/a.rs", src, Scope::Product)
+}
+fn tool(src: &str) -> usize {
+    one("crates/marspot-session/examples/a.rs", src, Scope::Tool)
+}
+
+#[test]
+fn the_scan_catches_each_kind_per_call_site() {
+    // a by-value command from a grouped import
+    assert_eq!(any("use std::process::{Command, Stdio};\nfn f(mut cmd: Command) { cmd.stdin(Stdio::null()).spawn(); }\n"), 2);
+    assert_eq!(any("use std::process::{Command};\nfn f(cmd: Command) { let mut c = cmd; c.status(); }\n"), 1);
+    assert_eq!(any("fn f(c: &mut std::process::Command) { c.output(); }\n"), 1);
+    assert_eq!(any("fn f(r: &MTLCommandBuffer) -> u16 { r.status() }\n"), 0, "a status that is no std command's");
+    assert_eq!(any("fn f(c: &Command) { launch::spawn(c, &Opts::default()); launch::output(c); }\n"), 0);
+    assert_eq!(any("fn f(c: &mut Command) { unsafe { c.pre_exec(|| Ok(())) }; }\n"), 1);
+    assert_eq!(any("fn f() { unsafe { libc::fork() }; unsafe { marspot_sys::forkpty(a, b, c, d) }; }\n"), 2);
+    assert_eq!(any("fn f() { unsafe { libc::posix_spawn(p, a, b, c, d, e) }; }\n"), 1);
+    assert_eq!(any("fn f(c: &mut Command) { c.exec(); }\n"), 1);
+    assert_eq!(any("fn f(c: &mut Command) { exec_lock::replacing(|| c.exec()); }\n"), 0);
+    // creations count only where an image replaces itself
+    assert_eq!(any("fn f() { unsafe { libc::pipe(p) }; }\n"), 0);
+    assert_eq!(locked("fn f() { unsafe { libc::pipe(p) }; }\n"), 1);
+    assert_eq!(locked("fn f(l: &UnixListener) { l.accept(); for c in l.incoming() {} }\n"), 2);
+    assert_eq!(locked("fn f(l: &UnixListener) { exec_lock::accept(l); for c in exec_lock::incoming(l) {} }\n"), 0);
+    assert_eq!(locked("fn f() { exec_lock::creating(|| unsafe { libc::pipe(p) }); }\n"), 0);
+    // one site inside the lock does not cover another outside it
+    assert_eq!(locked("fn f() { exec_lock::creating(|| unsafe { libc::pipe(p) }); unsafe { libc::pipe(q) }; }\n"), 1);
+    assert_eq!(locked("fn f() { exec_lock::creating(|| g(\")\")); let s = UnixStream::pair(); }\n"), 1);
+    assert_eq!(locked("fn f() { libc::open(p, libc::O_RDWR) }\n"), 1);
+    // an inline test module is not production; a test module in a file of its own hides nothing here
+    for m in ["mod tests {", "pub(crate) mod tests {", "pub(super) mod testkey {"] {
+        assert_eq!(any(&format!("fn g() {{}}\n#[cfg(test)]\n{m}\n    fn h() {{ libc::fork(); }}\n}}\n")), 0, "{m}");
+    }
+    assert_eq!(any("fn g() {}\n#[cfg(all(test, target_os = \"macos\"))]\nmod tests {\n    fn h() { libc::fork(); }\n}\n"), 0);
+    assert_eq!(any("#[cfg(test)]\nmod tests;\nfn g() { unsafe { libc::fork() }; }\n"), 1);
+}
+
+#[test]
+fn a_status_is_a_commands_wherever_the_file_names_command() {
+    // no `process::` in sight: an alias, or a command passed in
+    assert_eq!(any("use std::process as p;\nfn f(c: &mut p::Command) { c.status(); }\n"), 1);
+    assert_eq!(any("fn f(c: &mut Command) -> bool { c.status().is_ok() }\n"), 1);
+    assert_eq!(any("fn f(c: &mut Command) { launch::status(c); }\n"), 0);
+}
+
+#[test]
+fn whitespace_does_not_hide_a_call() {
+    assert_eq!(any("fn f() { unsafe { libc::posix_spawn (p, a, b, c, d, e) }; }\n"), 1);
+    assert_eq!(any("fn f(c: &mut Command) { c.spawn( ); }\n"), 1);
+    assert_eq!(any("fn f(c: &mut Command) {\n    c.output(\n    );\n}\n"), 1);
+    assert_eq!(any("fn f() { unsafe { libc::fork ( ) }; }\n"), 1);
+    assert_eq!(any("fn f(c: &mut Command) { unsafe { c.pre_exec (|| Ok(())) }; }\n"), 1);
+}
+
+#[test]
+fn every_way_to_fork_spawn_or_exec_is_caught() {
+    for call in [
+        "libc::vfork()",
+        "marspot_sys::forkpty(a, b, c, d)",
+        "libc::daemon(0, 0)",
+        "marspot_sys::daemon(0, 0)",
+        "libc::system(cmd)",
+        "libc::popen(cmd, mode)",
+        "libc::posix_spawnp(p, a, b, c, d, e)",
+        "libc::execve(p, a, e)",
+        "libc::execv(p, a)",
+        "libc::execvp(p, a)",
+        "libc::execl(p, a)",
+        "libc::execlp(p, a)",
+        "libc::fexecve(fd, a, e)",
+        "fork()",
+    ] {
+        assert_eq!(any(&format!("fn f() {{ unsafe {{ {call} }}; }}\n")), 1, "{call}");
+    }
+    // a definition, a longer name and a method of that name are no such call
+    assert_eq!(any("extern \"C\" { fn fork() -> i32; }\nfn my_fork() {}\nfn g(x: &X) { my_fork(); x.fork(); }\n"), 0);
+    assert_eq!(any("fn f(s: &Sys) { s.system(); let daemon = d(1); }\n"), 0, "only libc's system and daemon");
+}
+
+#[test]
+fn a_tool_may_spawn_through_std_but_never_fork() {
+    assert_eq!(tool("use std::process::Command;\nfn main() { Command::new(\"git\").output(); Command::new(\"x\").status(); }\n"), 0);
+    assert_eq!(tool("fn main(c: &mut Command) { unsafe { c.pre_exec(|| Ok(())) }; c.spawn(); }\n"), 1);
+    assert_eq!(tool("fn main(c: &mut Command) { c.uid(0); c.gid(0); c.groups(&[]); c.chroot(\"/\"); }\n"), 4, "each makes std fork");
+    assert_eq!(tool("fn main(m: &Metadata) -> u32 { m.uid() }\n"), 0, "a file's owner is no command setting");
+    assert_eq!(tool("fn main() { unsafe { libc::fork() }; unsafe { libc::execv(p, a) }; }\n"), 2);
+    assert_eq!(tool("fn main() { let s = UnixStream::pair(); unsafe { libc::pipe(p) }; }\n"), 0, "no exec lock in a tool");
+}
+
+#[test]
+fn only_what_a_test_module_declaration_names_is_left_out() {
+    let p = |s: &str| PathBuf::from(format!("/r/{s}"));
+    let texts = vec![
+        (p("src/lib.rs"), "#[cfg(test)]\nmod tests;\n#[cfg(test)]\n#[path = \"a_tests.rs\"]\nmod a;\nmod b;\n".to_string()),
+        (p("src/b.rs"), "#[cfg(all(test, target_os = \"macos\"))]\npub(in crate::x) mod fake;\nmod live_tests;\n".to_string()),
+        (p("src/c.rs"), "//! only for tests\n#![cfg(test)]\n".to_string()),
+        (p("src/bin/tool.rs"), "#[cfg(test)]\nmod probe;\n".to_string()),
+    ];
+    let t = TestOnly::of(&texts);
+    for gone in ["src/tests.rs", "src/tests/x.rs", "src/tests/mod.rs", "src/a_tests.rs", "src/b/fake.rs", "src/b/fake/y.rs", "src/c.rs", "src/bin/probe.rs"] {
+        assert!(t.covers(&p(gone)), "{gone} is a test's");
+    }
+    for kept in ["src/b.rs", "src/b/live_tests.rs", "src/lib.rs", "src/testsuite.rs", "src/b/fake_tests_not.rs"] {
+        assert!(!t.covers(&p(kept)), "{kept} is production");
+    }
+}
