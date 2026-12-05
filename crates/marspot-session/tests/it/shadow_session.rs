@@ -250,5 +250,3 @@ fn shadow_session_moved_to_a_window_stays_normal_across_a_swap() {
     ra.delete();
     rb.delete();
 }
-
-
