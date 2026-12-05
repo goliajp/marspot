@@ -1,8 +1,8 @@
 //! Which files the rules read, and with what scope: every Rust source of
 //! the product (the root package, every crate but the system bindings,
 //! which declare these calls and make none, and the Rust under `apps/`),
-//! and the build scripts, examples and benches, less what only tests
-//! compile.  A file is a test's when a `#[cfg(test)]` module declaration
+//! and the build scripts, examples, benches and fuzz targets, less what
+//! only tests compile.  A file is a test's when a `#[cfg(test)]` module declaration
 //! names it (or a directory module it lies in), or it starts
 //! `#![cfg(test)]`; its name says nothing.
 
@@ -56,7 +56,7 @@ pub fn sources(root: &Path) -> Vec<(String, String, Scope)> {
     for pkg in packages(root) {
         collect(&pkg.join("src"), Scope::Product, &mut found);
         top_level(&pkg, &mut found);
-        for d in ["examples", "benches"] {
+        for d in ["examples", "benches", "fuzz"] {
             collect(&pkg.join(d), Scope::Tool, &mut found);
         }
     }

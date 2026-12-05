@@ -25,7 +25,6 @@ fn the_scan_catches_each_kind_per_call_site() {
     assert_eq!(any("use std::process::{Command, Stdio};\nfn f(mut cmd: Command) { cmd.stdin(Stdio::null()).spawn(); }\n"), 2);
     assert_eq!(any("use std::process::{Command};\nfn f(cmd: Command) { let mut c = cmd; c.status(); }\n"), 1);
     assert_eq!(any("fn f(c: &mut std::process::Command) { c.output(); }\n"), 1);
-    assert_eq!(any("fn f(r: &MTLCommandBuffer) -> u16 { r.status() }\n"), 0, "a status that is no std command's");
     assert_eq!(any("fn f(c: &Command) { launch::spawn(c, &Opts::default()); launch::output(c); }\n"), 0);
     assert_eq!(any("fn f(c: &mut Command) { unsafe { c.pre_exec(|| Ok(())) }; }\n"), 1);
     assert_eq!(any("fn f() { unsafe { libc::fork() }; unsafe { marspot_sys::forkpty(a, b, c, d) }; }\n"), 2);
@@ -51,11 +50,53 @@ fn the_scan_catches_each_kind_per_call_site() {
 }
 
 #[test]
-fn a_status_is_a_commands_wherever_the_file_names_command() {
+fn a_status_is_a_commands_unless_its_line_is_listed() {
     // no `process::` in sight: an alias, or a command passed in
     assert_eq!(any("use std::process as p;\nfn f(c: &mut p::Command) { c.status(); }\n"), 1);
     assert_eq!(any("fn f(c: &mut Command) -> bool { c.status().is_ok() }\n"), 1);
     assert_eq!(any("fn f(c: &mut Command) { launch::status(c); }\n"), 0);
+    // a file that never names Command: a command handed in by a type alias
+    assert_eq!(any("fn f(c: &mut Job) { c.status(); }\n"), 1);
+    // whose it is is known only for a listed line, in its file
+    let metal = "fn f(cmd: &Buf) { let st = cmd.status(); }\n";
+    assert_eq!(one("src/render_metal/window_render.rs", "let st = cmd.status();\n", Scope::Product), 0);
+    assert_eq!(one("src/render_metal/other.rs", "let st = cmd.status();\n", Scope::Product), 1);
+    assert_eq!(any(metal), 1);
+    assert_eq!(tool("fn main(c: &mut Command) { c.status(); }\n"), 0, "a tool's command posix_spawns");
+}
+
+#[test]
+fn libc_calls_of_common_names_are_caught_where_they_are_libc_s() {
+    assert_eq!(any("use libc::{system, daemon};\nfn f() { unsafe { system(c) }; unsafe { daemon(0, 0) }; }\n"), 2);
+    assert_eq!(any("use marspot_sys::*;\nfn f() { unsafe { system(c) }; }\n"), 1);
+    assert_eq!(any("pub(crate) use libc::system;\nfn f() { unsafe { system(c) }; }\n"), 1);
+    assert_eq!(any("fn f() { unsafe { libc::system(c) }; unsafe { marspot_sys::daemon(0, 0) }; }\n"), 2);
+    // a function of our own of that name
+    assert_eq!(any("fn system(a: u8) -> u8 { a }\nfn f() { system(1); menu::system(2); }\n"), 0);
+    assert_eq!(any("use std::fmt::*;\nfn f() { system(1); }\n"), 0, "a glob of another crate");
+}
+
+#[test]
+fn a_function_pointer_counts_as_a_call() {
+    assert_eq!(any("fn f() -> unsafe extern \"C\" fn() -> i32 { libc::fork }\n"), 1);
+    assert_eq!(any("fn f() { let p = marspot_sys::execvp; }\n"), 1);
+    assert_eq!(any("fn f() { g(libc::posix_spawn, libc::system); }\n"), 2);
+    // imported, the bare name is the pointer; the import itself is none
+    assert_eq!(any("use libc::fork;\nfn f() { let p = fork; }\n"), 1);
+    assert_eq!(any("use libc::{fork, vfork};\n"), 0);
+    assert_eq!(any("use libc::execv;\nfn f() { exec_lock::replacing(|| g(execv)); }\n"), 0, "inside the lock");
+    // not imported: a variable, a field, a longer name
+    assert_eq!(any("fn f(fork: bool, x: &X) -> bool { fork && x.fork && libc::forks }\n"), 0);
+    assert_eq!(tool("fn main() { let p = libc::fork; }\n"), 1, "a tool never forks");
+}
+
+#[test]
+fn braces_in_literals_and_comments_do_not_move_a_test_module_s_end() {
+    let closes_early = "fn g() {}\n#[cfg(test)]\nmod tests {\n    fn h() { let s = \"}\"; let c = '}'; let r = r#\"}}\"#; let b = b'}'; /* } */ }\n    // }\n    fn i() { libc::fork(); }\n}\nfn k() { libc::fork(); }\n";
+    assert_eq!(any(closes_early), 1, "only k's");
+    let swallows = "#[cfg(test)]\nmod tests {\n    fn h<'a>(x: &'a str) -> char { let s = \"{{\"; '{' }\n}\nfn k() { libc::fork(); }\n";
+    assert_eq!(any(swallows), 1, "k is production");
+    assert_eq!(any("#[cfg(test)] mod tests {\n    fn h() { libc::fork(); }\n}\nfn k() {}\n"), 0, "attribute on the declaration line");
 }
 
 #[test]
