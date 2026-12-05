@@ -17,6 +17,31 @@ pub(super) fn send_to(
     active.is_some_and(|conn| conn.send(msg_type, payload))
 }
 
+/// The control socket pair, both ends close-on-exec, so the core never
+/// inherits the shell's end of its own control socket: holding both ends,
+/// fd 3 would never see EOF when the shell dies and the core with its
+/// whole L3 tree would orphan instead of exiting. A pending core spawned
+/// during a dual-core update likewise does not inherit the active core's
+/// end. Made under the spawn gate: there is no SOCK_CLOEXEC, and a child
+/// another thread started between socketpair and fcntl would take both
+/// ends along. `between` runs while the ends are not yet marked.
+pub(super) fn control_pair(between: impl FnOnce(&[RawFd; 2])) -> std::io::Result<[RawFd; 2]> {
+    marspot_term::spawn_gate::creating(|| {
+        let mut sp = [0i32; 2];
+        if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sp.as_mut_ptr()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        between(&sp);
+        for fd in sp {
+            let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
+            if flags >= 0 {
+                unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) };
+            }
+        }
+        Ok(sp)
+    })
+}
+
 impl ShellApp {
     pub(super) fn shutdown_active(&mut self, reason: &'static str, why: Retire) {
         match self.active.take() { Some(conn) => {
@@ -131,39 +156,16 @@ impl ShellApp {
         let core_bin = self.binaries.resolve_runnable(&exe);
 
         // Create the bidirectional control socket BEFORE spawn so the
-        // child can inherit one end as fd 3.  socketpair(AF_UNIX,
-        // SOCK_STREAM) gives us two fds in the parent: parent_fd keeps
-        // the shell's side; child_fd gets dup2'd to 3 in pre_exec, then
-        // closed in the parent after spawn returns.
-        let mut sp = [0i32; 2];
-        let r = unsafe {
-            libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sp.as_mut_ptr())
-        };
-        if r != 0 {
-            lx_error!(
-                "shell.socketpair_failed",
-                &format!("{}", std::io::Error::last_os_error())
-            );
-            return None;
-        }
-        let parent_fd: RawFd = sp[0];
-        let child_fd: RawFd = sp[1];
-
-        // CLOEXEC both ends so the core child never inherits the shell
-        // (parent) end of its own control socket: without this the core
-        // holds both ends, so fd 3 never sees EOF when the shell dies and
-        // the core — plus its whole L3 tree — orphans instead of exiting
-        // (a 1 core + N session leak per shell crash/restart). The
-        // pre_exec dup2 re-clears CLOEXEC on the child's fd 3 below, so
-        // the core still gets its control socket. A pending core spawned
-        // during a dual-core update likewise won't inherit the active
-        // core's control end.
-        for fd in [parent_fd, child_fd] {
-            let flags = unsafe { libc::fcntl(fd, libc::F_GETFD) };
-            if flags >= 0 {
-                unsafe { libc::fcntl(fd, libc::F_SETFD, flags | libc::FD_CLOEXEC) };
+        // child can inherit one end as fd 3: parent_fd keeps the shell's
+        // side; child_fd gets dup2'd to 3 in pre_exec, then closed in the
+        // parent after spawn returns.
+        let [parent_fd, child_fd] = match control_pair(|_| {}) {
+            Ok(pair) => pair,
+            Err(e) => {
+                lx_error!("shell.socketpair_failed", &format!("{e}"));
+                return None;
             }
-        }
+        };
 
         lx_info!(
             "shell.core.spawning",
@@ -211,7 +213,7 @@ impl ShellApp {
                 Ok(())
             });
         }
-        match cmd.spawn() {
+        match marspot_term::spawn_gate::spawn(&mut cmd) {
             Ok(child) => {
                 let pid = child.id();
                 lx_event!(
@@ -295,3 +297,7 @@ impl ShellApp {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "core_spawn_tests.rs"]
+mod tests;
