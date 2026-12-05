@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1399"  # --signed-in lists the accounts someone is logged in to, offline
-core    = "0.12.954"  # pane_read's tests moved to their own file (the core's code is the same)
+core    = "0.12.955"  # an L3 is started with posix_spawn, never a fork of this multithreaded process
 session = "0.11.552"  # an accepted connection that cannot be set up is dropped, the listener kept

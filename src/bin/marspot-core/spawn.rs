@@ -67,9 +67,8 @@ fn spawn_l3_with_cwd(
     let region = regions.create(cols, rows)?;
     let region_raw = region.as_raw_fd();
 
-    // CLOEXEC the shm fd we hold here so it can't leak into a sibling
-    // L3 spawned later.  The pre_exec dup2 below re-clears CLOEXEC on
-    // fd 4 so the actual child still sees it.
+    // CLOEXEC the shm fd we hold here so it can't leak into a child
+    // started elsewhere.  The launch below hands it over as fd 4.
     {
         let flags = unsafe { libc::fcntl(region_raw, libc::F_GETFD) };
         if flags >= 0 {
@@ -121,25 +120,10 @@ fn spawn_l3_with_cwd(
     }
     // nothing of this core's own (its control fd, its surfaces) reaches the session
     marspot_term::exec_contract::sweep_env(marspot_term::exec_contract::ExecKind::SessionSpawn, &mut cmd);
-    // SAFETY: pre_exec runs between fork and exec; only async-signal-safe
-    // libc calls (dup2/close/fcntl) are used.
-    let close_limit = marspot_term::inherited_fds::close_limit();
-    unsafe {
-        cmd.pre_exec(move || {
-            if region_raw != SHM_TARGET_FD
-                && libc::dup2(region_raw, SHM_TARGET_FD) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-            let flags = libc::fcntl(SHM_TARGET_FD, libc::F_GETFD);
-            if flags >= 0 {
-                libc::fcntl(SHM_TARGET_FD, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
-            }
-            // the frame region is the one descriptor L3 is meant to have
-            marspot_term::inherited_fds::close_inherited(close_limit, &[SHM_TARGET_FD]);
-            Ok(())
-        });
-    }
-    let child = cmd.spawn()?;
+    // never fork here: this process has other threads (see launch); the
+    // frame region is the one descriptor beyond 0-2 the L3 gets
+    let fds = [(region_raw, SHM_TARGET_FD)];
+    let child = marspot_term::launch::spawn(&cmd, &marspot_term::launch::Opts { fds: &fds, ..Default::default() })?;
     lx_event!("L3_SPAWNED", "L3 child running", pid = child.id());
 
     // Map the region as a reader (mmap survives the fd closing, so the

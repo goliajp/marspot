@@ -16,7 +16,6 @@
 
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::process::Command;
 use marspot_term::{id_hash::{IdMap, IdSet}, mailbox::{Receiver, RecvTimeoutError, Sender}};
 use std::time::{Duration, Instant};

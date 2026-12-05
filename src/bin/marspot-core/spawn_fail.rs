@@ -6,7 +6,7 @@ use super::*;
 /// `e` with what the process had done by then: exited (and how), or
 /// still running.  The two point at different causes, a boot that died
 /// against one too slow for the budget, and a timeout alone says neither.
-pub(super) fn l3_never_answered(mut child: std::process::Child, e: std::io::Error, session_id: u64) -> std::io::Error {
+pub(super) fn l3_never_answered(mut child: marspot_term::launch::Child, e: std::io::Error, session_id: u64) -> std::io::Error {
     // the pid ties the error to what the system logged about the process
     let pid = child.id();
     let state = match child.try_wait() {
@@ -28,7 +28,8 @@ mod tests {
 
     #[test]
     fn an_l3_that_never_answered_says_whether_it_had_exited() {
-        let child = std::process::Command::new("/bin/sh").args(["-c", "exit 3"]).spawn().unwrap();
+        let launch = |cmd: &mut std::process::Command| marspot_term::launch::spawn(cmd, &Default::default()).unwrap();
+        let child = launch(std::process::Command::new("/bin/sh").args(["-c", "exit 3"]));
         // wait for its exit and leave it unreaped, for the function to see
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let r = unsafe { libc::waitid(libc::P_PID, child.id(), &mut info, libc::WEXITED | libc::WNOWAIT) };
@@ -39,7 +40,7 @@ mod tests {
         assert_eq!(got.kind(), std::io::ErrorKind::TimedOut);
         assert!(got.to_string().contains(&format!("(pid {pid}) had exited (exit status: 3)")), "{got}");
 
-        let child = std::process::Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let child = launch(std::process::Command::new("/bin/sleep").arg("30"));
         let e = std::io::Error::new(std::io::ErrorKind::TimedOut, "never registered");
         let got = l3_never_answered(child, e, 2);
         assert!(got.to_string().contains("still running"), "{got}");
