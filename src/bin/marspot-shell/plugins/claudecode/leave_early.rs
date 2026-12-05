@@ -57,12 +57,14 @@ pub(super) fn hold_picked(plan: &mut Plan, picked: impl Fn(u64) -> bool) {
 
 impl ClaudecodePlugin {
     /// This pass's plan: every pane that is judged, not out, and on a
-    /// numbered profile takes part.
+    /// numbered profile takes part; `ctx`, each pane's context.
+    #[allow(clippy::too_many_arguments)] // one call site, each argument a separate fact
     pub(super) fn plan_pass<'a>(
         &self,
         result: &'a ScanResult,
         rooms: &[(u8, quota::Room)],
         usage: &CcUsage,
+        ctx: &IdMap<u64, u64>,
         judged: impl Fn(u64, bool) -> Option<&'a str>,
         out_for: impl Fn(u64, &BindMeta, Option<&str>) -> bool,
     ) -> Plan<'a> {
@@ -78,7 +80,7 @@ impl ClaudecodePlugin {
             .collect();
         let now = rooms::unix_now();
         let feed: Vec<super::burn::Usage> = usage.accounts.iter().map(super::burn::usage_of).collect();
-        let mut plan = plan(&result.speeds, rooms, &feed, &result.profiles, &taking, &result.pane_tokens, now);
+        let mut plan = plan(&result.speeds, rooms, &feed, &result.profiles, &taking, &result.pane_tokens, ctx, now);
         hold_picked(&mut plan, |sid| self.picks.at(sid).is_some());
         plan
     }
@@ -150,6 +152,7 @@ impl ClaudecodePlugin {
         model: Option<&str>,
         choice: &CliChoice,
         move_in_flight: bool,
+        moved_one: bool,
         plan: &mut Plan,
         view: &mut super::allocation_view::View,
     ) -> bool {
@@ -172,8 +175,8 @@ impl ClaudecodePlugin {
         };
         let status = host.pane_status(sid).ok().flatten();
         let pane = self.resting(status.as_ref(), sid, meta, result, move_in_flight, None);
-        // the five hours shut within minutes: the refusal would move it anyway
-        let veto = if part.closing { marspot_agent::sched::drive::closing::not_now(&pane) } else { rebalance::not_now(&pane) };
+        // the five hours shut before the next reading: the refusal would move it anyway
+        let veto = if part.closing { marspot_agent::sched::drive::closing::not_now(&pane, marspot::host_load::BUSY, moved_one) } else { rebalance::not_now(&pane) };
         let resting = status.as_ref().is_some_and(|v| matches!(v.status, marspot_agent::state::PaneStatus::AwaitingUser));
         self.record_gate(host, sid, from, class, Some(super::alloc_gate::Answer { to, why: "leave_early", veto, pane: Some((&pane, resting)) }));
         let held = veto.map(rebalance::Veto::phrase);
@@ -186,7 +189,7 @@ impl ClaudecodePlugin {
         let super::countdown_glue::Gate::Go(permit) = self.counted_down(host, sid, marspot_agent::switch::rules::Row::A4, (from, to), true) else {
             return false;
         };
-        host.log(LogLevel::Info, "quota.leaving", &format!("sid={sid} P{from} → P{to}: {why}{}", if part.closing { ", its five hours shut within minutes" } else { "" }));
+        host.log(LogLevel::Info, "quota.leaving", &format!("sid={sid} P{from} → P{to}: {why}{}", if part.closing { ", its five hours shut before the next reading" } else { "" }));
         self.rebalance_said.insert(sid, format!("leave|{to}|moving"));
         let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));
         let cut_off = part.closing && !pane.awaiting_user;

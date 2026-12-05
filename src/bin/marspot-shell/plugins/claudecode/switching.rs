@@ -99,9 +99,9 @@ impl ClaudecodePlugin {
             let Some(m) = result.new_meta.get(sid) else { return result.sessions_seen.contains(sid) };
             result.sessions_seen.contains(sid) && (out_for(*sid, m, judged(*sid, marks.marked(*sid))) || refused_timed::released(host, t, *sid, m))
         });
-        let mut plan = self.plan_pass(result, &rooms, usage, judged, out_for);
-        self.say_short(host, &plan);
         let mut view = self.view_for(result);
+        let mut plan = self.plan_pass(result, &rooms, usage, &view.tokens, judged, out_for);
+        self.say_short(host, &plan);
         result.publish_resting();
         self.forget_unseen(host, result);
         let (mode, mut rebalanced_this_pass) = (marspot::settings::get().cc_rebalance, false);
@@ -142,7 +142,7 @@ impl ClaudecodePlugin {
                     continue;
                 }
                 if part.short {
-                    rebalanced_this_pass |= !part.stays && self.leave_short(host, sid, &meta, result, as_judged, &choice, in_flight, &mut plan, &mut view);
+                    rebalanced_this_pass |= !part.stays && self.leave_short(host, sid, &meta, result, as_judged, &choice, in_flight, rebalanced_this_pass, &mut plan, &mut view);
                     continue;
                 }
                 if mode != marspot::settings::Rebalance::Off {

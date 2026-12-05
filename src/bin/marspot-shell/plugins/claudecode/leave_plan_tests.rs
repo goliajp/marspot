@@ -38,14 +38,14 @@ fn quota_fable_speed_where_none_is_measured_counts_only_the_fable_panes() {
     let speeds = Speeds::default();
     let profiles = vec![(1u8, Some("p1".to_string()))];
     let opus: Vec<Taking> = (0..10).map(|sid| (sid, 1u8, Some("opus-5-5"))).collect();
-    let plan_opus = plan(&speeds, &rooms, &[usage_of(&a)], &profiles, &opus, &IdMap::default(), NOW);
+    let plan_opus = plan(&speeds, &rooms, &[usage_of(&a)], &profiles, &opus, &IdMap::default(), &IdMap::default(), NOW);
     let h = plan_opus.lasts(1, Some("fable-5"), RHO0);
     // the week: 0.8 / (10 + 1) panes' 0.006 is twelve hours; Fable on its
     // own would be 0.1 * KAPPA_FABLE / 0.006, over eight
     assert!(h > TARGET_H, "{h}");
 
     let fable: Vec<Taking> = (0..10).map(|sid| (sid, 1u8, Some("fable-5"))).collect();
-    let plan_fable = plan(&speeds, &rooms, &[usage_of(&a)], &profiles, &fable, &IdMap::default(), NOW);
+    let plan_fable = plan(&speeds, &rooms, &[usage_of(&a)], &profiles, &fable, &IdMap::default(), &IdMap::default(), NOW);
     let h = plan_fable.lasts(1, Some("fable-5"), RHO0);
     assert!(h < 1.0, "ten Fable panes fill ten points of Fable within the hour: {h}");
 }
@@ -57,7 +57,7 @@ fn quota_placed_panes_count_against_their_target() {
     let rooms = vec![(1u8, super::super::rooms::room_of(&a, NOW))];
     let speeds = Speeds::default();
     let profiles = vec![(1u8, Some("p1".to_string()))];
-    let mut p = plan(&speeds, &rooms, &[usage_of(&a)], &profiles, &[], &IdMap::default(), NOW);
+    let mut p = plan(&speeds, &rooms, &[usage_of(&a)], &profiles, &[], &IdMap::default(), &IdMap::default(), NOW);
     let before = p.lasts(1, Some("opus-5-5"), 0.1);
     assert!((before - 8.0).abs() < 1e-9, "{before}");
     p.place(1, Some("opus-5-5"), 0.1);
@@ -74,7 +74,7 @@ fn quota_a_pane_placed_by_hand_stays_on_a_short_account_in_place_of_the_slowest(
     let speeds = Speeds::default();
     let profiles = vec![(1u8, Some("p1".to_string()))];
     let panes: Vec<Taking> = (0..3).map(|sid| (sid, 1u8, Some("opus-5-5"))).collect();
-    let mut p = plan(&speeds, &rooms, &[usage_of(&a)], &profiles, &panes, &IdMap::default(), NOW);
+    let mut p = plan(&speeds, &rooms, &[usage_of(&a)], &profiles, &panes, &IdMap::default(), &IdMap::default(), NOW);
     assert!(p.parts.values().all(|x| x.short), "{:?}", p.parts);
     assert!(p.part(0).stays && !p.part(2).stays);
     super::super::leave_early::hold_picked(&mut p, |sid| sid == 2);

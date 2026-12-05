@@ -41,7 +41,7 @@ fn sched_leave_record_says_what_the_plan_read_and_reads_back() {
     let profiles = vec![(9u8, Some("P9".to_string()))];
     let taking = vec![(432u64, 9u8, Some("fable-5-2")), (441, 9, Some("opus-5-5"))];
     let tokens: IdMap<u64, f64> = [(432, 3.0), (441, 1.0)].into_iter().collect();
-    let plan = leave::plan(&speeds, &rooms, std::slice::from_ref(&last), &profiles, &taking, &tokens, T0 + 2280);
+    let plan = leave::plan(&speeds, &rooms, std::slice::from_ref(&last), &profiles, &taking, &tokens, &IdMap::default(), T0 + 2280);
     let got = plan.record();
     assert_eq!(got.len(), 1);
     let a = &got[0];
