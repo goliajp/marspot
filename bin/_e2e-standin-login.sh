@@ -8,11 +8,9 @@
 # as signed in: offers it in menus and picks it for helpers.  Every value
 # is fake and shaped like no real token.
 #
-# Each file is read back with the same keys marspot's readers use
-# (plugins/usage/signed_in.rs and login_read.rs, email_in_text of
-# marspot-usage-claude); a file they would not take fails the call.
-# This check is a copy of those rules in the script, not the readers
-# themselves: when a reader changes, change it here too.
+# Each login is then checked with `marspot-shell --signed-in`, the
+# product's own listing, from $DEV_TARGET (bin/_dev-sandbox.sh); a file
+# it would not take fails the call.
 
 STANDIN_TOKEN="e2e-standin-not-a-token"
 
@@ -42,60 +40,21 @@ standin_login() { # agent, account dir
   standin_login_check "$agent" "$dir"
 }
 
-# Whether <account dir> holds a login marspot's readers take, by their
-# rules; says which and why not on stderr when it does not.
+# Whether marspot counts <account dir> as signed in: the shell's own
+# listing, run on the home the directory sits in, names it.  The home is
+# the directory's parent, so an account kept in the home itself (gemini's
+# account 0) or a default ~/.codex with no numbered profile link to it is
+# not covered; no caller passes either.
 standin_login_check() { # agent, account dir
-  python3 - "$1" "$2" <<'PY'
-import json, os, re, sys
-
-agent, home = sys.argv[1:]
-
-def load(path):
-    # codex's, gemini's and kimi's readers open with O_NOFOLLOW: a link is no login
-    try:
-        with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW)) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
-
-def filled(v, key):
-    return isinstance(v, dict) and isinstance(v.get(key), str) and v[key] != ""
-
-def claude():
-    # email_in_text: the first quoted value after "emailAddress" past
-    # "oauthAccount"; email_in reads through a link
-    try:
-        with open(os.path.join(home, ".claude.json")) as f:
-            body = f.read()
-    except (OSError, ValueError):
-        return False
-    at = body.find('"oauthAccount"')
-    return at >= 0 and re.search(r'"emailAddress"[^"]*"[^"]*"', body[at:]) is not None
-
-def codex():
-    # login_read::codex: tokens.refresh_token or OPENAI_API_KEY, not empty
-    v = load(os.path.join(home, "auth.json"))
-    if not isinstance(v, dict):
-        return False
-    return filled(v.get("tokens"), "refresh_token") or filled(v, "OPENAI_API_KEY")
-
-def gemini():
-    # login_read::gemini: .gemini/oauth_creds.json with a refresh_token
-    return filled(load(os.path.join(home, ".gemini", "oauth_creds.json")), "refresh_token")
-
-def kimi():
-    # login_read::kimi on the default slot; an oauth key in config.toml
-    # names another slot, which a stand-in never writes
-    try:
-        if '[providers."managed:kimi-code".oauth]' in open(os.path.join(home, "config.toml")).read():
-            return False
-    except OSError:
-        pass
-    return filled(load(os.path.join(home, "credentials", "kimi-code.json")), "refresh_token")
-
-if not {"claude": claude, "codex": codex, "gemini": gemini, "kimi": kimi}[agent]():
-    print(f"FAIL: stand-in login for {agent} not recognised by who() in {home}; the reader changed, "
-          "update bin/_e2e-standin-login.sh to match it", file=sys.stderr)
-    sys.exit(1)
-PY
+  local agent=$1 dir=$2 want a d listing
+  want="$(cd "$dir" && pwd -P)" || return 1
+  listing="$(HOME="${dir%/*}" "${DEV_TARGET:?}/marspot-shell" --signed-in)" || {
+    echo "FAIL: marspot-shell --signed-in exited $? for the stand-in $agent login in $dir" >&2
+    return 1
+  }
+  while IFS=$'\t' read -r a _ _ d; do
+    [[ $a == "$agent" && "$(cd "$d" 2>/dev/null && pwd -P)" == "$want" ]] && return 0
+  done <<< "$listing"
+  echo "FAIL: marspot-shell --signed-in does not list the stand-in $agent login in $dir" >&2
+  return 1
 }

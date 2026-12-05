@@ -126,9 +126,12 @@ fn main() {
     // SAFETY: no thread yet; before this image opens anything or starts a child
     let arrival = unsafe { marspot_term::exec_contract::arrive() };
     unsafe { pane_control::attend::adopt() };
-    // the child that checks the registration: one event and out
-    if std::env::args().nth(1).as_deref() == Some(apple_events::CHECK_ARG) {
-        std::process::exit(apple_events::check_main(std::env::args().nth(2).as_deref()));
+    match std::env::args().nth(1).as_deref() {
+        // the child that checks the registration: one event and out
+        Some(apple_events::CHECK_ARG) => std::process::exit(apple_events::check_main(std::env::args().nth(2).as_deref())),
+        // read-only, for scripts: before the log, the state directory, a lock or the redirect
+        Some("--signed-in") => std::process::exit(plugins::usage::signed_in_list::main()),
+        _ => {}
     }
     // before this image starts a child; the per-render subcommands below skip it
     if inherited::after_exec() { inherited::adopt() }
@@ -272,31 +275,7 @@ fn main() {
             }
             return;
         }
-        Some("--send") => {
-            // `marspot-shell --send <pane> <text…>` — the rest of argv
-            // is the message, joined with spaces, so it can be written
-            // without quoting in the common case.
-            let target = args.get(2).cloned().unwrap_or_default();
-            let text = args[3.min(args.len())..].join(" ");
-            if target.is_empty() || text.is_empty() {
-                eprintln!("usage: marspot-shell --send <pane> <text…>");
-                std::process::exit(2);
-            }
-            match cli_socket::send_text(&target, &text) {
-                Ok((true, msg)) => {
-                    println!("{msg}");
-                }
-                Ok((false, msg)) => {
-                    eprintln!("{msg}");
-                    std::process::exit(1);
-                }
-                Err(e) => {
-                    eprintln!("cannot reach the running shell: {e}");
-                    std::process::exit(1);
-                }
-            }
-            return;
-        }
+        Some("--send") => std::process::exit(pane_cli::send_main(&args)),
         Some("--help") | Some("-h") => {
             println!(
 "marspot-shell — supervisor for the marspot terminal.\n\
@@ -321,6 +300,8 @@ Usage:\n\
                                (`spg`), its full name (`spg#3381`), its agent and\n\
                                name (`claude:spg`), or a session id.  A name that\n\
                                fits several panes is refused with their names.\n\
+  marspot-shell --signed-in    List the accounts someone is logged in to, one per line:\n\
+                               agent, profile number, who, directory, tab-separated.\n\
   marspot-shell --trigger      Apply a staged pending update on a running shell\n\
                                (sends SIGUSR1 to the supervisor process).\n\
   marspot-shell --rollback-shell   Quarantine current/marspot-shell, restore prev/.\n\

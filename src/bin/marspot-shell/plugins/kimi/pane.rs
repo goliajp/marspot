@@ -35,16 +35,12 @@ pub(crate) fn profile_dirs_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
 /// or the default home as number 0 when there is none.  The default
 /// counts only once it exists, so a machine that never had kimi is
 /// offered nothing.
-pub(super) fn handoff_homes_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
+pub(crate) fn handoff_homes_in(user_home: &Path) -> Vec<(u8, PathBuf)> {
     let dirs = profile_dirs_in(user_home);
     if dirs.is_empty() && default_home(user_home).is_dir() {
         return vec![(0, default_home(user_home))];
     }
     dirs
-}
-
-pub(crate) fn handoff_homes() -> Vec<(u8, PathBuf)> {
-    std::env::var_os("HOME").map(|h| handoff_homes_in(Path::new(&h))).unwrap_or_default()
 }
 
 thread_local! {
