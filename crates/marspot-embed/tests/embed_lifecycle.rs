@@ -6,17 +6,17 @@ mod support;
 
 use std::time::Duration;
 
-use support::{Sandbox, kill9};
+use support::{Sandbox, kill9, kill9_gone};
 
 /// The host and every session process and agent of the sandbox gone,
 /// as after a machine restart.
 fn lose_everything(sb: &Sandbox, h: &mut support::Host, ids: &[u64]) {
     h.kill9();
     for id in ids {
-        kill9(sb.l3_pid(*id));
+        kill9_gone(sb.l3_pid(*id));
     }
     for l in sb.logged("start") {
-        kill9(l.split('\t').nth(1).unwrap().parse().unwrap());
+        kill9_gone(l.split('\t').nth(1).unwrap().parse().unwrap());
     }
 }
 
@@ -74,7 +74,7 @@ fn embed_a_lost_session_that_is_not_resident_leaves_no_frame_region() {
     let b = start_passing(&mut h, &sb, "w2");
     h.wait_state(b, "AwaitingInput", 20);
     h.kill9();
-    kill9(sb.l3_pid(b));
+    kill9_gone(sb.l3_pid(b));
     let mut h = sb.host();
     h.wait_state(b, "Gone", 10);
     assert!(!region_there(&sb, b), "a session found gone on open leaves no region");
