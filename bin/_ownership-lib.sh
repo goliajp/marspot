@@ -18,6 +18,8 @@ SB="$(mktemp -d "$(dev_tmp "$OWN_SCRATCH").XXXXXX")"
 APP="$SB/Marspot.app"
 PROBE="$SB/ownprobe"
 source "$ROOT/bin/_lsregister.sh"
+# shellcheck source=bin/_ownership-holder.sh
+source "$ROOT/bin/_ownership-holder.sh"
 FAILED=()
 # how long the bystander sleeps: a number of this run's own, which _own-signal.sh knows it by
 BY_SECS=$((100000 + $$))
@@ -36,14 +38,8 @@ source "$ROOT/bin/_own-signal.sh"
 
 cleanup() {
   local p
-  # what LaunchServices did with coalitions during a run that failed
-  if (( ${#FAILED[@]} > 0 )); then
-    echo "  --- launchservicesd on coalitions since the run began:"
-    /usr/bin/log show --start "$(date -r "$RUN_START" '+%Y-%m-%d %H:%M:%S')" --info --debug --style compact \
-      --predicate 'process == "launchservicesd" AND (eventMessage CONTAINS "coalition" OR eventMessage CONTAINS "previously exited")' 2>/dev/null \
-      | grep -E 'Setting coalitionID|Another running|previously exited|ClearCoalitions' \
-      | sed -E 's/launchservicesd\[[^]]*\] \[com.apple.launchservices:cas\] //' | cut -c1-260 | tail -80 | sed 's/^/    ls| /'
-  fi
+  # what LaunchServices did with coalitions during a run that did not pass
+  (( ${#FAILED[@]} + ${#UNMADE[@]} == 0 )) || lsd_coalition_dump
   # the launcher first, so that it starts nothing more; then every program
   # it started, also one the walk gave up waiting for
   for p in $(cat "$SB/launcher.pid" "$SB/by.pid" 2>/dev/null); do sig -9 "$p"; done
@@ -224,7 +220,9 @@ check_record() {
   local l1 listed p missing=""; l1="$(dev_shell_pid)"
   listed=" $(ls_coalition_pids "$l1" | tr '\n' ' ')"
   for p in "$S1" "$S2" "$Z1" "$Z2"; do [[ $listed == *" $p "* ]] || missing+=" $p"; done
+  # shellcheck disable=SC2046 # ours is a list of pids
   if [[ -z $missing ]]; then ok "record: the shell's record ($(ls_type "$l1")) lists both sessions and both panes' shells"
+  elif [[ -z ${listed// /} ]] && holder_state && coalition_holder "$l1" $(ours); then unmade "$HOLDER"
   else bad "record: the shell's LaunchServices record (pid $l1, $(ls_type "$l1")) does not list$missing; it lists:${listed:- nothing}"; fi
 }
 
