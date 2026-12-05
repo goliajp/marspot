@@ -7,9 +7,11 @@
 //! answers it, and the lock lifts when the run ends, however it ends.
 //! What to answer is the plugin's to say; this only shows it the screen
 //! once the pane has gone still and presses what it is told, or ends
-//! the run with the note it gives.  A key after which the pane draws
-//! nothing at all within [`DRAWN_WITHIN`] did not answer anything: the
-//! run ends then, with a note, rather than at the step's deadline.
+//! the run with the note it gives.  Until the pane draws after a key,
+//! the screen is still the dialog the key went to, and the wait goes
+//! on; a key after which the pane draws nothing at all within
+//! [`DRAWN_WITHIN`] did not answer anything: the run ends then, with a
+//! note, rather than at the step's deadline.
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -73,16 +75,17 @@ impl OpRunner {
     /// in or a look is still due, and the wait goes on, or the run ended.
     pub(super) fn answer_dialog(&mut self, host: &dyn PaneSessionHost, len: u64, quiet: Duration) -> bool {
         let Some(a) = self.op.answer.clone() else { return false };
-        if quiet < STILL_FOR {
-            return a.seen.lock().unwrap().again_at.is_some();
-        }
         let now = self.env.instant();
         let since_key = {
             let mut seen = a.seen.lock().unwrap();
+            // the dialog the key went to is still what the pane shows,
+            // however long it has been still: not a first frame yet
             if let Some((at_len, at, text)) = &seen.pressed
                 && *at_len == len
-                && now.saturating_duration_since(*at) >= DRAWN_WITHIN
             {
+                if now.saturating_duration_since(*at) < DRAWN_WITHIN {
+                    return true;
+                }
                 let err = format!(
                     "{text}: not answered, the pane drew nothing in the {} s after the key; answer it in the pane",
                     DRAWN_WITHIN.as_secs()
@@ -90,9 +93,12 @@ impl OpRunner {
                 drop(seen);
                 return self.stop_on_dialog(host, err);
             }
+            // a second look holds the wait only until it is due: a pane
+            // that never goes still past then is left to the usual ends
+            let pending = seen.again_at.is_some_and(|t| now < t);
             let due = seen.again_at.is_some_and(|t| now >= t);
-            if seen.read_at == Some(len) && !due {
-                return seen.again_at.is_some();
+            if quiet < STILL_FOR || (seen.read_at == Some(len) && !due) {
+                return pending;
             }
             (seen.read_at, seen.again_at) = (Some(len), None);
             seen.pressed.as_ref().map(|(_, at, _)| now.saturating_duration_since(*at))

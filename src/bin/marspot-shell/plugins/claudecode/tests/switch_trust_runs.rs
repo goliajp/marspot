@@ -67,6 +67,8 @@ fn trust_question(dir: &str) -> Question {
         stuck: false,
         deaf: false,
         linger: None,
+        bytes: 1800,
+        takes: 0,
     }
 }
 
@@ -78,6 +80,8 @@ fn bypass_question() -> Question {
         stuck: false,
         deaf: false,
         linger: None,
+        bytes: 1800,
+        takes: 0,
     }
 }
 
@@ -264,7 +268,6 @@ fn switch_trust_bypass_reads_the_last_mode_in_a_long_record() {
     assert!(!switch_trust::bypass_in(&config, "u-1", Some(shown)), "the only bypass mark is before the tail");
     assert!(!switch_trust::bypass_in(&config, "no-such-session", Some(shown)), "no record");
 }
-
 
 #[path = "switch_trust_bounds.rs"]
 mod bounds;

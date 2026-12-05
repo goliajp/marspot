@@ -6,6 +6,7 @@ use marspot::shell_proto::BusyEnd;
 
 use super::*;
 use crate::plugins::claudecode::switch_trust::Carried;
+use crate::plugins::pty_op::tests::quiet_tests::dialog_drive::{Then, run_dialogs_then};
 
 /// Ms from the run's last key to its end.
 fn after_last_key(ran: &DialogRan) -> u64 {
@@ -56,6 +57,41 @@ fn switch_trust_a_dialog_still_up_after_its_enter_is_left() {
     let waited = after_last_key(&ran);
     assert!((3_000..=4_000).contains(&waited), "ended {waited} ms after the Enter");
     assert_eq!(ran.freed.as_ref().map(|f| f.end), Some(BusyEnd::Failed));
+}
+
+/// Dialogs as claude draws them, each over the first frame's 2 KB
+/// floor, and a claude that takes 1.4 s to draw what follows its trust
+/// Enter: the trust dialog stays up, still, past the first frame's
+/// 1.5 s of quiet, but a key less than 2 s old has not been drawn yet,
+/// so no first frame is taken from the dialog and the bypass question
+/// after it is answered too.
+#[test]
+fn switch_trust_a_slow_answer_to_a_large_dialog_is_not_a_first_frame() {
+    let f = Fixture::new("slow", &[6]);
+    let dir = f.dir.clone();
+    let ran = run_dialogs(f.op(true), CLAUDE, move || {
+        vec![Question { bytes: 2600, takes: 1_400, ..trust_question(&dir) }, Question { bytes: 2600, ..bypass_question() }]
+    });
+    reached_the_conversation(&ran);
+    assert_eq!(ran.keys, vec![b"\r".to_vec(), b"\x1b[B".to_vec(), b"\r".to_vec()], "{:?}", ran.logs);
+    assert_eq!(ran.freed.as_ref().map(|f| f.end), Some(BusyEnd::Done));
+}
+
+/// The dialog drawn once more after its Enter asks for a second look in
+/// 3 s; the conversation that follows never goes still (its spinner
+/// runs, its input box up).  The wait is held only until that look is
+/// due, then ends on the input box, not at the 30 s watchdog.
+#[test]
+fn switch_trust_a_look_again_holds_the_wait_only_until_it_is_due() {
+    let f = Fixture::new("spinner", &[6]);
+    let dir = f.dir.clone();
+    let ran = run_dialogs_then(f.op(false), CLAUDE, Then::Ticks, move || {
+        vec![Question { linger: Some(700), ..trust_question(&dir) }]
+    });
+    assert_eq!(ran.outcome, Some(OpOutcome::Done), "{:?}", ran.logs);
+    assert_eq!(ran.keys, vec![b"\r".to_vec()], "{:?}", ran.logs);
+    let waited = after_last_key(&ran);
+    assert!(waited <= 5_000, "ended {waited} ms after the Enter");
 }
 
 /// A temp file a write left behind (the writer died before its rename)
