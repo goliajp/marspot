@@ -79,6 +79,6 @@ fn a_shell_that_never_starts_is_a_failed_start_with_its_cause() {
     // the pane takes it as any failed start: a vacant slot no longer starting
     let mut app = app_in(sb.dir(), vec![win(1, vec![pane])]);
     app.adopt_spawn_outcome(sid, outcome);
-    let pane = app.pane_by_sid_mut(sid).expect("the pane");
+    let pane = app.panes_mut().find(|p| p.shelld_session_id() == Some(sid)).expect("the pane");
     assert!(pane.is_vacant() && pane.is_exited(), "a failed start");
 }

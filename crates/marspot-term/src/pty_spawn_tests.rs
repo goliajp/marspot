@@ -216,7 +216,7 @@ fn initialiser(args: &[&str], tty: bool, setsid: bool) -> (Option<i32>, String) 
 fn a_trampoline_that_cannot_do_its_part_exits_without_a_hello() {
     let run = ["--marspot-pty-exec", "1", "", "/bin/sh", "sh", "-c", "exit 7"];
     assert_eq!((super::FLAG, super::PROTOCOL), (run[0], run[1]));
-    for short in [&run[..1], &run[..2], &run[..5]] {
+    for short in [&run[..1], &run[..2], &run[..4]] {
         assert_eq!(initialiser(short, true, false), (Some(126), String::new()), "{short:?}");
     }
     // already a session leader: setsid fails
