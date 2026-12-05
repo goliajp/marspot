@@ -19,7 +19,7 @@ use marspot_term::layout::Rect;
 
 #[path = "context_menu_paint.rs"]
 mod paint;
-use paint::HINT_MARK;
+use paint::{HINT_MARK, label_width, hint_width};
 pub(crate) use paint::{paint_divider, paint_frame, paint_row, paint_tip};
 
 /// A row was pressed: the argument is its index among the items.
@@ -68,7 +68,9 @@ fn menu_float(ui: &mut Ui<'_>, frame: Rect, items: &[MenuItem], id: WidgetId, ac
     let w = Length::Px(frame.w);
     ui.float(frame.x, frame.y_top, |ui| {
         ui.group(id, GroupKind::List, true, |ui| {
-            for (i, it) in items.iter().enumerate() {
+            let visible = context_menu::visible_rows(frame, crate::ui::chrome_scale(), items);
+            for (shown, (i, _)) in visible.enumerate() {
+                let it = &items[i];
                 if it.divider {
                     ui.leaf(preset::MENU_DIVIDER, w, Length::Pt(chrome::MENU_DIVIDER_H));
                     continue;
@@ -76,8 +78,11 @@ fn menu_float(ui: &mut Ui<'_>, frame: Rect, items: &[MenuItem], id: WidgetId, ac
                 ui.leaf(preset::MENU_ROW, w, Length::Pt(chrome::MENU_ROW_H))
                     .leaf(preset::MENU_ROW, [u32::from(open == Some(i)), 0])
                     .label_with(|text| {
+                        if shown == 0 && i > 0 && it.is_preview() {
+                            text.push('…');
+                        }
                         text.push_str(&it.label);
-                        let hint = if it.submenu.is_empty() { it.shortcut_hint.as_str() } else { OPENS_MARK };
+                        let hint = row_hint(it);
                         if !hint.is_empty() {
                             text.push(HINT_MARK);
                             text.push_str(hint);
@@ -92,6 +97,30 @@ fn menu_float(ui: &mut Ui<'_>, frame: Rect, items: &[MenuItem], id: WidgetId, ac
     .height(Length::Px(frame.h))
     .padding(Edges { top: Length::Pt(chrome::MENU_PAD_Y), right: none, bottom: none, left: none })
     .leaf(preset::MENU_FRAME, [0, 0]);
+}
+
+fn row_hint(item: &MenuItem) -> &str {
+    if item.opens() { OPENS_MARK } else { &item.shortcut_hint }
+}
+
+fn menu_frame(font: &mut FontCache, window: (f64, f64), anchor: (f64, f64), top: f64, items: &[MenuItem]) -> Rect {
+    let scale = crate::ui::chrome_scale();
+    let pad = chrome::px(chrome::MENU_PAD_X);
+    let widest = items.iter().filter(|it| !it.divider).map(|it| {
+        let hint = row_hint(it);
+        let label_w = label_width(font, &it.label).max(context_menu::label_w(&it.label));
+        let shortcut_w = if hint.is_empty() {
+            0.0
+        } else {
+            pad + hint_width(hint, font.cell_w).max(context_menu::label_w(hint))
+        };
+        label_w + shortcut_w
+    }).fold(0.0, f64::max);
+    context_menu::frame_with_text(window.0, window.1, scale, anchor, top, items, widest)
+}
+
+fn visible_range(rows: &[Rect]) -> Option<std::ops::Range<usize>> {
+    rows.iter().position(|r| r.h > 0.0).map(|first| first..rows.len())
 }
 
 /// An open menu's render data: where it was opened, what is in it,
@@ -171,7 +200,7 @@ impl Default for MenuSurface {
 }
 
 impl MenuSurface {
-    fn place(&mut self, m: &MenuRender, window: (f64, f64)) -> Place {
+    fn place(&mut self, font: &mut FontCache, m: &MenuRender, window: (f64, f64)) -> Place {
         let scale = crate::ui::chrome_scale();
         let same = self.described.as_ref().is_some_and(|d| {
             Rc::ptr_eq(&d.items, &m.items)
@@ -183,11 +212,20 @@ impl MenuSurface {
                 && d.tip == self.tip
         });
         if !same {
-            self.frame = context_menu::frame_of(
-                window.0, window.1, scale, m.anchor_phys.0, m.anchor_phys.1, m.top_inset, &m.items,
-            );
+            self.frame = menu_frame(font, window, m.anchor_phys, m.top_inset, &m.items);
+            let previous = visible_range(&self.rows);
             context_menu::rows_into(self.frame, scale, &m.items, &mut self.rows);
-            self.place_beside(&m.items, window, m.top_inset);
+            if previous != visible_range(&self.rows) {
+                // group item ordinals change when the preview disappears
+                let input = &mut self.kept.surface.interaction;
+                input.focused = None;
+                input.focus_visible = false;
+                input.hovered = None;
+                input.pressed = None;
+                self.open = None;
+                self.tip = None;
+            }
+            self.place_beside(font, &m.items, window, m.top_inset);
             self.described = Some(Described {
                 items: m.items.clone(),
                 anchor: m.anchor_phys,
@@ -214,7 +252,7 @@ impl MenuSurface {
     /// that a press or the pointer is tested against the menu as the
     /// next frame will show it.
     pub fn lay_out(&mut self, font: &mut FontCache, m: &MenuRender, window: (f64, f64)) {
-        let at = self.place(m, window);
+        let at = self.place(font, m, window);
         let (frame, beside) = (self.frame, self.beside(&m.items));
         self.kept.lay_out(font, at, |ui, _| describe(ui, frame, &m.items, beside));
     }
@@ -223,7 +261,7 @@ impl MenuSurface {
     /// `p` is painting: the menu is drawn over the finished frame from
     /// [`Self::kept`].
     pub fn refresh(&mut self, p: &mut ViewPainter<'_>, m: &MenuRender) {
-        let at = self.place(m, (p.window_w, p.window_h));
+        let at = self.place(p.font, m, (p.window_w, p.window_h));
         let (frame, beside) = (self.frame, self.beside(&m.items));
         if self.kept.refresh(p, at, m.pointer, |ui, _| describe(ui, frame, &m.items, beside)) {
             self.painted_rev += 1;
@@ -232,7 +270,7 @@ impl MenuSurface {
 
     /// Add the menu to the frame `p` is painting.
     pub fn frame(&mut self, p: &mut ViewPainter<'_>, m: &MenuRender) {
-        let at = self.place(m, (p.window_w, p.window_h));
+        let at = self.place(p.font, m, (p.window_w, p.window_h));
         let (frame, beside) = (self.frame, self.beside(&m.items));
         self.kept.frame(p, at, m.pointer, |ui, _| describe(ui, frame, &m.items, beside));
     }

@@ -31,21 +31,28 @@ fn target_rows(uri: &str) -> Vec<String> {
             shown.push(c);
         }
     }
-    let max = TARGET_ROW_CELLS * TARGET_ROWS_MAX;
-    if cells(&shown) > max {
-        let chars: Vec<char> = shown.chars().collect();
-        let keep = (max - 1) / 2;
-        let head: String = chars[..keep].iter().collect();
-        let tail: String = chars[chars.len() - keep..].iter().collect();
-        shown = format!("{head}…{tail}");
-    }
     let mut rows = vec![String::new()];
+    let mut used = 0;
     for c in shown.chars() {
-        let row = rows.last_mut().expect("one row at least");
-        if !row.is_empty() && cells(row) + cells(c.encode_utf8(&mut [0u8; 4])) > TARGET_ROW_CELLS {
+        let width = cells(c.encode_utf8(&mut [0u8; 4]));
+        if used + width > TARGET_ROW_CELLS {
             rows.push(String::new());
+            used = 0;
         }
-        rows.last_mut().expect("just pushed").push(c);
+        rows.last_mut().expect("one row at least").push(c);
+        used += width;
+    }
+    if rows.len() > TARGET_ROWS_MAX {
+        let head_len = TARGET_ROWS_MAX / 2;
+        let tail = rows.split_off(rows.len() - (TARGET_ROWS_MAX - head_len));
+        rows.truncate(head_len);
+        let last = rows.last_mut().expect("the preview keeps its start");
+        let ellipsis = "…";
+        while cells(last) + cells(ellipsis) > TARGET_ROW_CELLS {
+            last.pop();
+        }
+        last.push_str(ellipsis);
+        rows.extend(tail);
     }
     rows
 }
@@ -138,7 +145,7 @@ pub(super) fn link_menu_items_for(
     if link.declared {
         // the whole target first: what is on screen may be anything
         for row in target_rows(&link.text) {
-            items.push(MenuItem::entry(&row, 0).disabled());
+            items.push(MenuItem::preview(&row));
         }
     }
     items.push(MenuItem::entry(t(copy_label), ContextMenuAction::CopyLink.tag()));
@@ -297,6 +304,19 @@ mod link_menu_tests {
         assert_eq!(items.len(), 1, "UUID must be copy-only");
         assert_eq!(items[0].label, "Copy UUID");
         assert_eq!(items[0].action_tag, ContextMenuAction::CopyLink.tag());
+    }
+
+    #[test]
+    fn a_wide_path_keeps_its_ends_within_the_target_row_limit() {
+        for directory in ["项目".to_owned(), "a".repeat(43)] {
+            let path = format!("/{directory}/{}/安装指南.txt", "文".repeat(70));
+            let rows = target_rows(&path);
+            assert_eq!(rows.len(), TARGET_ROWS_MAX);
+            assert!(rows.iter().all(|row| marspot::ui::core::text_fit::cells(row) <= TARGET_ROW_CELLS));
+            let preview = rows.concat();
+            assert!(preview.starts_with(&format!("/{directory}/")) && preview.ends_with("/安装指南.txt"));
+            assert!(preview.contains('…') && preview.chars().count() < path.chars().count());
+        }
     }
 
     #[test]

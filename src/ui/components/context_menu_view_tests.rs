@@ -251,3 +251,63 @@ fn the_menus_own_pass_draws_what_the_frames_overlay_layers_would() {
         });
     }
 }
+
+#[test]
+fn a_short_link_menu_keeps_its_actions_before_preview_rows() {
+    use crate::ui::theme::spec::chrome;
+
+    for scale in [1.0, 2.0] {
+        at_scale(scale, || {
+            let mut font = FontCache::build().expect("font");
+            let actions = [MenuItem::entry("Copy path", 1), MenuItem::entry("Open file", 2), MenuItem::entry("Reveal file", 3)];
+            let mut items = vec![MenuItem::preview("path preview row"); 6];
+            items.extend(actions);
+            let top = 60.0 * scale;
+            let m = MenuRender::new((20.0, top), top, items);
+            let mut surface = m.surface.borrow_mut();
+            for (visible_actions, lines) in [(3, 4), (1, 1)] {
+                let height = top + chrome::px(2.0 * chrome::MENU_PAD_Y + f64::from(lines) * chrome::MENU_ROW_H);
+                surface.lay_out(&mut font, &m, (600.0 * scale, height));
+                assert!(surface.row_centre(0).is_none(), "the preview must yield");
+                let card = surface.frame_rect();
+                assert!(card.y_top + card.h <= height);
+                for i in 6..6 + visible_actions {
+                    let (x, y) = surface.row_centre(i).expect("original action index is visible");
+                    assert!(card.contains(x, y));
+                    assert_eq!(surface.press(x, y), ContextMenuHit::Item(i));
+                }
+                for i in 6 + visible_actions..9 {
+                    assert!(surface.row_centre(i).is_none(), "no action can extend below the card");
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn shrinking_a_link_menu_clears_focus_on_the_old_row_order() {
+    use super::context_menu_view::MenuKey;
+    use golia_ui_core::Key;
+
+    at_scale(1.0, || {
+        let mut font = FontCache::build().expect("font");
+        let mut items = vec![MenuItem::preview("path preview row"); 6];
+        items.extend([MenuItem::entry("Copy path", 1), MenuItem::entry("Open file", 2)]);
+        let m = MenuRender::new((20.0, 20.0), 0.0, items);
+        let mut surface = m.surface.borrow_mut();
+        surface.lay_out(&mut font, &m, (600.0, 500.0));
+        let (x, y) = surface.row_centre(6).expect("copy action");
+        surface.pointer_move(x, y);
+        assert!(surface.kept.surface.interaction.hovered.is_some());
+        assert_eq!(surface.key(Key::Down), MenuKey::Moved);
+        assert_eq!(surface.key(Key::Enter), MenuKey::Item(6));
+
+        surface.lay_out(&mut font, &m, (600.0, 198.0));
+        assert!(surface.row_centre(0).is_none());
+        assert!(surface.row_centre(7).is_some(), "the resize keeps both actions");
+        assert!(surface.kept.surface.interaction.hovered.is_none(), "the old hover must not move to another row");
+        assert_eq!(surface.key(Key::Enter), MenuKey::Ignored);
+        assert_eq!(surface.key(Key::Down), MenuKey::Moved);
+        assert_eq!(surface.key(Key::Enter), MenuKey::Item(6));
+    });
+}

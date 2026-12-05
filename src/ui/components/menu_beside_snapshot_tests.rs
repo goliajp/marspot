@@ -83,3 +83,68 @@ fn chrome_snapshot_menu_sub_2x() {
 fn chrome_snapshot_menu_tip_2x() {
     density_kit::at_scale(2.0, chrome_snapshot_menu_tip);
 }
+
+#[test]
+fn wrapped_link_menu_draws_inside_the_card() {
+    for scale in [1.0, 2.0] {
+        density_kit::at_scale(scale, || {
+            let wide = render_link_menu(900);
+            let narrow = render_link_menu(230);
+            assert!(wide > narrow, "the narrow card must shorten its displayed target");
+        });
+    }
+}
+
+fn render_link_menu(window_w: u32) -> usize {
+    use super::{pane, scene_rgba};
+    use crate::render_metal::WindowRender;
+    use crate::session::SessionState;
+
+    let mut renderer = MetalRenderer::new_headless().expect("Metal renderer");
+    let mut window = WindowRender::new();
+    let mut menu = None;
+    let pane = pane("shell", "", SessionState::Active);
+    let (_, (width, height), _) = scene_rgba(
+        &mut renderer, &mut window, None, (window_w, 540), (1, 1), &[pane], 0,
+        |r, _, shape| {
+            let layout = shape.layout;
+            let state = MenuRender::new(
+                (layout.window_w - 5.0, layout.window_h - 5.0),
+                layout.top_inset,
+                vec![
+                    MenuItem::preview("/WWWWWWWWWWWWWWWWWWWWW"),
+                    MenuItem::preview("/项目/宽列文档路径/安装"),
+                    MenuItem::entry("拷贝路径", 1),
+                    MenuItem::entry("打开文件", 2),
+                    MenuItem::entry("打开所在文件夹", 3),
+                ],
+            );
+            r.set_context_menu(Some(state.clone()));
+            menu = Some(state);
+        },
+    ).expect("rendered menu scene");
+
+    let menu = menu.expect("opened menu");
+    let surface = menu.surface.borrow();
+    let frame = surface.frame_rect();
+    assert!(frame.x >= 0.0 && frame.x + frame.w <= f64::from(width));
+    assert!(frame.y_top >= menu.top_inset && frame.y_top + frame.h <= f64::from(height));
+    let instances = renderer.frame_instances(&window);
+    assert_eq!(instances.menu_ui_rects.len(), 1, "one card was drawn");
+    let glyphs = instances.menu_glyphs;
+    assert!(glyphs.len() >= 20, "the target and the actions must be visible");
+    for glyph in &glyphs {
+        let [x, y] = glyph.origin.map(f64::from);
+        let [w, h] = glyph.size.map(f64::from);
+        assert!(
+            x >= frame.x - 0.01 && y >= frame.y_top - 0.01
+                && x + w <= frame.x + frame.w + 0.01 && y + h <= frame.y_top + frame.h + 0.01,
+            "{glyph:?} outside {frame:?}",
+        );
+    }
+    for i in 2..5 {
+        let (x, y) = surface.row_centre(i).expect("action row");
+        assert!(frame.contains(x, y), "action {i} outside {frame:?}");
+    }
+    glyphs.len()
+}
