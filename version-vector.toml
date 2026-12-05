@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1373"  # a pty op answer no longer has a log-only kind
+shell   = "0.7.1374"  # the pane-busy table is one per thread in test builds
 core    = "0.12.947"  # the workspace manifest moved the shell out (the core's code is the same)
 session = "0.11.547"  # a shadow logs at most 32 looks that find its parent alive

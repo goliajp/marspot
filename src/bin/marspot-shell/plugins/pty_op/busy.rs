@@ -10,6 +10,7 @@
 //! panes and no bigger.
 
 use marspot_term::id_hash::IdMap;
+#[cfg(not(test))]
 use std::sync::Mutex;
 
 use marspot::shell_proto::{PaneBusy, PaneFree};
@@ -24,21 +25,69 @@ pub enum BusyDecl {
     Free(PaneFree),
 }
 
-static PENDING: Mutex<Option<IdMap<u64, BusyDecl>>> = Mutex::new(None);
+type Pending = Option<IdMap<u64, BusyDecl>>;
+
+#[cfg(not(test))]
+static PENDING: Mutex<Pending> = Mutex::new(None);
+
+#[cfg(not(test))]
+fn with_pending<R>(f: impl FnOnce(&mut Pending) -> R) -> R {
+    f(&mut PENDING.lock().unwrap())
+}
+
+// tests run side by side on one process's threads, each on its own fake
+// pane 1 and driving its runs on its own thread: one table per thread
+#[cfg(test)]
+thread_local! {
+    static PENDING: std::cell::RefCell<Pending> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn with_pending<R>(f: impl FnOnce(&mut Pending) -> R) -> R {
+    PENDING.with_borrow_mut(f)
+}
 
 /// Say what pane `sid` is; replaces what was said of it and not yet
 /// taken.
 pub fn declare(sid: u64, decl: BusyDecl) {
-    PENDING.lock().unwrap().get_or_insert_with(Default::default).insert(sid, decl);
+    with_pending(|p| p.get_or_insert_with(Default::default).insert(sid, decl));
 }
 
 /// Everything declared since the last call, emptied.
 pub fn take() -> Vec<(u64, BusyDecl)> {
-    let mut pending = PENDING.lock().unwrap();
-    pending.as_mut().map_or_else(Vec::new, |m| m.drain().collect())
+    with_pending(|p| p.as_mut().map_or_else(Vec::new, |m| m.drain().collect()))
 }
 
 /// Wall clock in milliseconds: the core reads the same clock.
 pub fn now_ms(at: std::time::SystemTime) -> u64 {
     at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use marspot::shell_proto::BusyEnd;
+
+    /// Tests run side by side on the threads of one process, every one
+    /// on its fake pane 1: what one declares, another does not take.
+    #[test]
+    fn a_declaration_is_not_taken_by_another_test_thread() {
+        use std::sync::{Arc, Barrier};
+        let both = Arc::new(Barrier::new(2));
+        let other = {
+            let both = Arc::clone(&both);
+            std::thread::spawn(move || {
+                both.wait();
+                let took = take();
+                both.wait();
+                took
+            })
+        };
+        declare(1, BusyDecl::Free(PaneFree { end: BusyEnd::Done, step: 0, detail: "mine".into() }));
+        both.wait();
+        both.wait();
+        let theirs = other.join().unwrap();
+        assert!(theirs.is_empty(), "another thread took {theirs:?}");
+        assert_eq!(take().len(), 1);
+    }
 }
