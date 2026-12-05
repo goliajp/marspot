@@ -10,7 +10,6 @@
 //! panes and no bigger.
 
 use marspot_term::id_hash::IdMap;
-#[cfg(not(test))]
 use std::sync::Mutex;
 
 use marspot::shell_proto::{PaneBusy, PaneFree};
@@ -27,12 +26,17 @@ pub enum BusyDecl {
 
 type Pending = Option<IdMap<u64, BusyDecl>>;
 
-#[cfg(not(test))]
-static PENDING: Mutex<Pending> = Mutex::new(None);
+/// The table of a running shell: declared from any thread, taken on the
+/// main loop's.
+static SHARED: Mutex<Pending> = Mutex::new(None);
+
+fn on_shared<R>(f: impl FnOnce(&mut Pending) -> R) -> R {
+    f(&mut SHARED.lock().unwrap())
+}
 
 #[cfg(not(test))]
 fn with_pending<R>(f: impl FnOnce(&mut Pending) -> R) -> R {
-    f(&mut PENDING.lock().unwrap())
+    on_shared(f)
 }
 
 // tests run side by side on one process's threads, each on its own fake
@@ -47,15 +51,23 @@ fn with_pending<R>(f: impl FnOnce(&mut Pending) -> R) -> R {
     PENDING.with_borrow_mut(f)
 }
 
+fn put(p: &mut Pending, sid: u64, decl: BusyDecl) {
+    p.get_or_insert_with(Default::default).insert(sid, decl);
+}
+
+fn drain(p: &mut Pending) -> Vec<(u64, BusyDecl)> {
+    p.as_mut().map_or_else(Vec::new, |m| m.drain().collect())
+}
+
 /// Say what pane `sid` is; replaces what was said of it and not yet
 /// taken.
 pub fn declare(sid: u64, decl: BusyDecl) {
-    with_pending(|p| p.get_or_insert_with(Default::default).insert(sid, decl));
+    with_pending(|p| put(p, sid, decl));
 }
 
 /// Everything declared since the last call, emptied.
 pub fn take() -> Vec<(u64, BusyDecl)> {
-    with_pending(|p| p.as_mut().map_or_else(Vec::new, |m| m.drain().collect()))
+    with_pending(drain)
 }
 
 /// Wall clock in milliseconds: the core reads the same clock.
@@ -89,5 +101,29 @@ mod tests {
         let theirs = other.join().unwrap();
         assert!(theirs.is_empty(), "another thread took {theirs:?}");
         assert_eq!(take().len(), 1);
+    }
+
+    /// Tests that touch the shell's own table, one at a time.
+    static ON_SHARED: Mutex<()> = Mutex::new(());
+
+    /// In the shell a helper's start declares from a thread of its own
+    /// and the main loop takes: the shell's table hands over between
+    /// threads, the latest of each pane, once.
+    #[test]
+    fn the_shells_table_hands_a_declaration_from_another_thread_to_the_taker() {
+        let _one = ON_SHARED.lock().unwrap();
+        let free = |detail: &str| BusyDecl::Free(PaneFree { end: BusyEnd::Done, step: 0, detail: detail.into() });
+        on_shared(drain);
+        std::thread::spawn(move || {
+            on_shared(|p| put(p, 7, free("first")));
+            on_shared(|p| put(p, 7, free("latest")));
+            on_shared(|p| put(p, 8, free("other")));
+        })
+        .join()
+        .unwrap();
+        let mut took = on_shared(drain);
+        took.sort_by_key(|(sid, _)| *sid);
+        assert_eq!(took, vec![(7, free("latest")), (8, free("other"))]);
+        assert!(on_shared(drain).is_empty(), "taken once");
     }
 }
