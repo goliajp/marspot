@@ -16,8 +16,6 @@ fn root() -> &'static Path {
 
 /// `(file, uses)`: the files that still fork, and how many times.
 const LEFT: &[(&str, usize)] = &[
-    // the embedded L3
-    ("crates/marspot-embed/src/l3.rs", 1),
     // the pane's shell, which needs a controlling terminal
     ("crates/marspot-term/src/pty.rs", 1),
     // a hook process, single-threaded, that goes on in the child without an exec
