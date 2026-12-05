@@ -2,8 +2,9 @@ use std::time::{Duration, Instant};
 
 use crate::pty::{Pty, PtyConfig};
 
-// macOS's number; nothing in a test process uses it
+// macOS's numbers; nothing in a test process uses the signal
 const SIGXFSZ: marspot_sys::c_int = 25;
+const ECHILD: i32 = 10;
 
 /// What the shell reports of how it was started: its pid, blocked and
 /// ignored signals, whether it leads its session and group, whether the
@@ -92,4 +93,75 @@ fn the_trampolined_shell_is_set_up_as_the_forked_one_was() {
         assert_eq!(field(k).trim(), v, "{k}: {report}");
     }
     assert_eq!(field("cwd"), dir.to_string_lossy(), "{report}");
+}
+
+/// An executable script in a directory of its own, as a stand-in for a
+/// build at our path that is not a trampoline of this one.
+fn stand_in(name: &str, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("pty-stand-in-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let p = dir.join("marspot-session");
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+/// No child of this test process is left, running or unreaped.
+fn no_child_left() -> bool {
+    let mut st = 0;
+    // SAFETY: a non-blocking wait for any child of this process
+    let r = unsafe { marspot_sys::waitpid(-1, &mut st, marspot_sys::WNOHANG) };
+    r == -1 && std::io::Error::last_os_error().raw_os_error() == Some(ECHILD)
+}
+
+/// What a spawn through `exe` with a 2 s deadline gives, and how long it took.
+fn through(exe: &std::path::Path) -> (std::io::Error, Duration) {
+    let t = Instant::now();
+    let config = PtyConfig { program: "/bin/sh".into(), ..Default::default() };
+    let e = super::spawn_through(exe, &config, Duration::from_secs(2)).map(drop).expect_err("not a trampoline of ours");
+    (e, t.elapsed())
+}
+
+/// A build without the initialiser at our path runs as itself and may
+/// hold the pipe as long as it lives: the spawn fails at its deadline,
+/// naming the cause, with that process stopped and reaped.  One that
+/// lets go of the pipe at once fails at once.
+#[test]
+fn an_old_build_at_our_path_fails_the_spawn_and_leaves_no_process() {
+    let (e, took) = through(&stand_in("holds", "exec /bin/sleep 300"));
+    assert_eq!(e.kind(), std::io::ErrorKind::TimedOut, "{e}");
+    assert!(e.to_string().contains("did not say it is a trampoline"), "{e}");
+    assert!(took >= Duration::from_secs(2) && took < Duration::from_secs(4), "{took:?}");
+    assert!(no_child_left(), "the stand-in is reaped");
+
+    let (e, took) = through(&stand_in("serves", "exec 3>&-\nexec /bin/sleep 300"));
+    assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{e}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    assert!(no_child_left(), "the stand-in is reaped");
+}
+
+/// A build that speaks another protocol is no trampoline of this one,
+/// whichever side is the older.
+#[test]
+fn another_protocol_fails_the_spawn_and_leaves_no_process() {
+    let (e, took) = through(&stand_in("other", "printf 'marspot-pty-exec 0\\n' >&3\nexec /bin/sleep 300"));
+    assert_eq!(e.kind(), std::io::ErrorKind::InvalidData, "{e}");
+    assert!(e.to_string().contains("not protocol 1"), "{e}");
+    assert!(took < Duration::from_secs(2), "{took:?}");
+    assert!(no_child_left(), "the stand-in is reaped");
+
+    // our own initialiser, asked by a spawner of another protocol, says
+    // nothing and exits without running the program
+    use std::os::fd::AsRawFd;
+    let (r, w) = std::io::pipe().unwrap();
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args([super::FLAG, "0", "", "/bin/sh", "sh", "-c", "echo ran >&3"]);
+    let fds = [(w.as_raw_fd(), 3)];
+    let mut child = crate::launch::spawn(&cmd, &crate::launch::Opts { fds: &fds, ..Default::default() }).unwrap();
+    drop(w);
+    let mut said = Vec::new();
+    std::io::Read::read_to_end(&mut { r }, &mut said).unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(126));
+    assert!(said.is_empty(), "{:?}", String::from_utf8_lossy(&said));
 }

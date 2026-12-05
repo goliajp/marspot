@@ -68,11 +68,25 @@ fn state_dir_of(pid: i32) -> Option<Option<String>> {
     // argv and the environment come from one sysctl, so a readable argv
     // tells "unset" apart from "not allowed to look"
     let argv = pidtree::proc_argv(pid)?;
-    // an L3's executable for a moment, on its way to becoming a pane's shell
-    if argv.get(1).is_some_and(|a| a == marspot_term::pty_spawn::FLAG) {
+    if in_trampoline(argv.get(1).map(String::as_str), age(pid)) {
         return None;
     }
     Some(pidtree::proc_env_value(pid, "MARSPOT_STATE_DIR"))
+}
+
+/// Whether a process with `arg1` and `age` may be an L3's executable for
+/// a moment, on its way to becoming a pane's shell.  Its spawner stops
+/// it at the exec deadline, so one older than that is something else
+/// started that way (another build running as itself) and is judged as
+/// any other process.
+fn in_trampoline(arg1: Option<&str>, age: Option<std::time::Duration>) -> bool {
+    arg1 == Some(marspot_term::pty_spawn::FLAG) && age.is_some_and(|a| a < marspot_term::pty_spawn::EXEC_DEADLINE)
+}
+
+fn age(pid: i32) -> Option<std::time::Duration> {
+    let start = marspot_term::platform::pid_start_us(pid)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_micros() as u64;
+    Some(std::time::Duration::from_micros(now.saturating_sub(start)))
 }
 
 /// Whether `pid` runs with this process's state directory.  False when
@@ -337,5 +351,17 @@ mod tests {
         }
         assert!(s, "a process run with our state dir shares it");
         assert!(!d, "a process run with another state dir does not");
+    }
+
+    /// A process started as a trampoline is left alone only while its
+    /// spawner may still be waiting for its exec.
+    #[test]
+    fn a_trampoline_is_spared_only_until_its_exec_deadline() {
+        let flag = Some(marspot_term::pty_spawn::FLAG);
+        assert!(in_trampoline(flag, Some(Duration::from_secs(1))));
+        assert!(!in_trampoline(flag, Some(marspot_term::pty_spawn::EXEC_DEADLINE)));
+        assert!(!in_trampoline(flag, None), "an unknown start is not young");
+        assert!(!in_trampoline(Some("--version"), Some(Duration::from_secs(1))));
+        assert!(age(std::process::id() as i32).is_some_and(|a| a < Duration::from_secs(3600)));
     }
 }

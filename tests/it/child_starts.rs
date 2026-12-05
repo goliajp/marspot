@@ -53,7 +53,7 @@ const LEFT: &[(&str, &str, &str)] = &[
     ),
     (
         "crates/marspot-term/src/pty_spawn.rs",
-        "marspot_sys::execvp(*argv.add(3), argv.add(4));",
+        "marspot_sys::execvp(*argv.add(4), argv.add(5));",
         "the pane's shell trampoline: a load-time initialiser, before main and any thread, execs the shell",
     ),
     (
