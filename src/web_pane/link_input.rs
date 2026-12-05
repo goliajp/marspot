@@ -110,7 +110,7 @@ pub(super) fn scroll(ch: &mut Link, live: &mut Live) -> Result<(), End> {
 /// A pipe whose ends do not block and are not inherited.
 pub(super) fn pipe() -> Option<(OwnedFd, OwnedFd)> {
     let mut fds = [0; 2];
-    crate::spawn_gate::creating(|| {
+    crate::exec_lock::creating(|| {
         // SAFETY: room for two descriptors
         if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
             return None;

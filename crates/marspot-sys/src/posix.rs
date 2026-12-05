@@ -109,6 +109,7 @@ unsafe extern "C" {
     pub fn bind(socket: c_int, address: *const crate::sockaddr, address_len: socklen_t) -> c_int;
     pub fn connect(socket: c_int, address: *const crate::sockaddr, len: socklen_t) -> c_int;
     pub fn listen(socket: c_int, backlog: c_int) -> c_int;
+    pub fn accept(socket: c_int, address: *mut crate::sockaddr, address_len: *mut socklen_t) -> c_int;
     pub fn setsockopt(
         socket: c_int,
         level: c_int,

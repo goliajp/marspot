@@ -167,7 +167,7 @@ impl Host {
             Ok(l) => l,
             Err(e) => return lx_warn!("madcawl.host.bind_failed", &e.to_string(), socket = cfg.socket.display()),
         };
-        let spawned = UnixStream::pair().and_then(|(wake, waker)| {
+        let spawned = marspot_term::exec_lock::pair().and_then(|(wake, waker)| {
             let thread = marspot_term::threads::Builder::new()
                 .name("madcawl-host".into())
                 .spawn(move || serve(&cfg, listener, waker))?;

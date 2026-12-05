@@ -213,7 +213,7 @@ pub fn serve(receipts: Arc<Receipts>) -> std::io::Result<()> {
     marspot_term::threads::Builder::new()
         .name("l1-receipts".into())
         .spawn(move || {
-            for conn in listener.incoming() {
+            for conn in marspot_term::exec_lock::incoming(&listener) {
                 match conn {
                     Ok(stream) => handle(stream, &receipts),
                     Err(e) => {

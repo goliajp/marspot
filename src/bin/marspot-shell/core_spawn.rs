@@ -22,11 +22,12 @@ pub(super) fn send_to(
 /// fd 3 would never see EOF when the shell dies and the core with its
 /// whole L3 tree would orphan instead of exiting. A pending core spawned
 /// during a dual-core update likewise does not inherit the active core's
-/// end. Made under the spawn gate: there is no SOCK_CLOEXEC, and a child
-/// another thread started between socketpair and fcntl would take both
-/// ends along. `between` runs while the ends are not yet marked.
+/// end. There is no SOCK_CLOEXEC: a child another thread starts between
+/// socketpair and fcntl drops both ends itself (`clean_spawn`), and the
+/// pair is made under the exec lock so the shell's self-update cannot
+/// carry it off. `between` runs while the ends are not yet marked.
 pub(super) fn control_pair(between: impl FnOnce(&[RawFd; 2])) -> std::io::Result<[RawFd; 2]> {
-    marspot_term::spawn_gate::creating(|| {
+    marspot_term::exec_lock::creating(|| {
         let mut sp = [0i32; 2];
         if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sp.as_mut_ptr()) } != 0 {
             return Err(std::io::Error::last_os_error());
@@ -187,7 +188,6 @@ impl ShellApp {
             .env(ENV_CONTROL_FD, DEFAULT_CONTROL_FD.to_string())
             .env(marspot::ui::system::macos::icons::FROM_SHELL_ENV, "1");
         marspot_term::exec_contract::sweep_env(marspot_term::exec_contract::ExecKind::CoreSpawn, &mut cmd);
-        let close_limit = marspot_term::inherited_fds::close_limit();
         // SAFETY: pre_exec runs in the forked child between fork and
         // exec.  Only async-signal-safe libc calls are allowed; we
         // only use dup2/close/fcntl which are all on the AS-safe list.
@@ -208,12 +208,11 @@ impl ShellApp {
                         flags & !libc::FD_CLOEXEC,
                     );
                 }
-                // the control socket is the one descriptor the core is meant to have
-                marspot_term::inherited_fds::close_inherited(close_limit, &[DEFAULT_CONTROL_FD]);
                 Ok(())
             });
         }
-        match marspot_term::spawn_gate::spawn(&mut cmd) {
+        // the control socket is the one descriptor the core is meant to have
+        match marspot_term::clean_spawn::spawn_keeping(&mut cmd, &[DEFAULT_CONTROL_FD]) {
             Ok(child) => {
                 let pid = child.id();
                 lx_event!(

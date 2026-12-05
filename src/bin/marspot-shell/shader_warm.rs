@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use marspot::{lx_event, lx_warn};
-use marspot_term::spawn_gate::Gated;
+use marspot_term::clean_spawn::CleanSpawn;
 
 /// A compile is tens of milliseconds; past this the system is not
 /// answering, and the update goes on without the warm-up.
@@ -44,7 +44,7 @@ fn version_of(bin: &Path) -> Option<[u32; 3]> {
         .env("MARSPOT_NO_REDIRECT", "1")
         .stdin(Stdio::null())
         .stderr(Stdio::null())
-        .gated_output()
+        .clean_output()
         .ok()?;
     parse_version(&String::from_utf8_lossy(&out.stdout))
 }
@@ -65,7 +65,7 @@ fn warm(bin: &Path, timeout: Duration) {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .gated_spawn();
+        .clean_spawn();
     let mut child = match spawned {
         Ok(c) => c,
         Err(e) => {

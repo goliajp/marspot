@@ -96,7 +96,7 @@ fn run(pick: AccountPickArgs, command: &[String], quiet: bool) -> u8 {
     if let Some(id) = v.get("run").and_then(Value::i64).and_then(|n| u64::try_from(n).ok()) {
         return super::cli_run_wait::run(command_for(&v, command), id, &command[0]);
     }
-    let err = marspot_term::spawn_gate::exec(&mut command_for(&v, command));
+    let err = marspot_term::exec_lock::exec(&mut command_for(&v, command));
     eprintln!("marspot-peer run: {}: {err}", command[0]);
     127
 }

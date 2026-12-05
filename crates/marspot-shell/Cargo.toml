@@ -66,8 +66,9 @@ core-foundation = "0.10"
 foreign-types = "0.5"
 
 [dev-dependencies]
-# the counting allocator the zero-allocation tests install, and settings a
-# test installs for its own thread; not in any shipped build
-marspot-term = { path = "../marspot-term", features = ["alloc-count", "thread-settings"] }
+# the counting allocator the zero-allocation tests install, settings a
+# test installs for its own thread, and the descriptor-window probe; not
+# in any shipped build
+marspot-term = { path = "../marspot-term", features = ["alloc-count", "thread-settings", "test-hooks"] }
 # the stand-ins for curl and the keychain the tests arm; not in any shipped build
 marspot-usage-claude = { path = "../marspot-usage-claude", features = ["seams"] }

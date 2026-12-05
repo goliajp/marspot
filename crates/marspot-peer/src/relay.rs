@@ -93,7 +93,7 @@ fn spawn(name: &str, f: impl FnOnce() + Send + 'static) -> io::Result<()> {
 /// dropped receipt from `address`.
 fn serve(listener: UnixListener, address: &str, handle: impl Fn(UnixStream) + Send + Sync + Clone + 'static) {
     let active = Arc::new(AtomicUsize::new(0));
-    for conn in listener.incoming() {
+    for conn in marspot_term::exec_lock::incoming(&listener) {
         let Ok(conn) = conn else { continue };
         if active.load(Ordering::SeqCst) >= MAX_CONNS {
             bounce::turn_away(conn, address, |to, r| drop(inbox::write(to, r)));

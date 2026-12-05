@@ -94,7 +94,10 @@ pub mod paths;
 pub mod host_load;
 pub mod exec_contract;
 pub mod inherited_fds;
-pub mod spawn_gate;
+pub mod clean_spawn;
+pub mod exec_lock;
+#[cfg(any(test, feature = "test-hooks"))]
+pub mod fd_window;
 pub mod platform;
 pub mod submit_receipt;
 pub mod system_language;

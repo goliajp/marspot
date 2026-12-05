@@ -206,7 +206,7 @@ fn to_mail(args: &[String]) -> Result<(), Fail> {
     let Some(mail) = beside.into_iter().chain([tree]).find(|p| p.is_file()) else {
         return Err(Fail(1, "no marspot-mail beside marspot-peer or in the binaries tree".into()));
     };
-    let err = marspot_term::spawn_gate::exec(std::process::Command::new(&mail).args(args));
+    let err = marspot_term::exec_lock::exec(std::process::Command::new(&mail).args(args));
     Err(Fail(1, format!("{}: {err}", mail.display())))
 }
 

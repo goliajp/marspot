@@ -70,7 +70,7 @@ pub fn watch(
 ) -> std::io::Result<()> {
     let mut fds = [0i32; 2];
     // SAFETY: plain libc calls on descriptors this function just made.
-    crate::spawn_gate::creating(|| unsafe {
+    crate::exec_lock::creating(|| unsafe {
         if marspot_sys::pipe(fds.as_mut_ptr()) != 0 {
             return Err(std::io::Error::last_os_error());
         }

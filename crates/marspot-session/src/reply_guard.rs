@@ -303,12 +303,13 @@ mod tests {
         let (mut master, mut slave) = (-1, -1);
         assert_eq!(unsafe { libc::openpty(&mut master, &mut slave, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) }, 0);
         unsafe { libc::close(slave) };
-        let run = marspot_term::spawn_gate::child_inside_window(|between| {
+        let seen = marspot_term::fd_window::child_inside_window(|between| {
             let s = super::Slave::open(master).expect("the slave opens");
             between(s.fd());
         });
         unsafe { libc::close(master) };
-        assert!(!run.saw, "{run:?}");
+        // O_CLOEXEC from the start: not even std's own child takes it
+        assert_eq!(seen, marspot_term::fd_window::Seen { plain: false, clean: false });
     }
 
     /// The screenshot's case: a program asks, never reads, and exits.

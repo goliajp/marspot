@@ -156,21 +156,27 @@ pub(crate) fn do_l3_execv_swap(
     // listener fd open for the new image).
     std::mem::drop(listener);
 
-    #[cfg(debug_assertions)]
-    crate::exec_arrival::leak_for_test(false);
-    // SAFETY: the loop has ended; the threads left do not read the environment
-    unsafe { exec_contract::prepare_own_exec(ExecKind::SessionUpdate, &[master_fd, listen_fd, control_stream_fd, lock_fd]) };
-    #[cfg(debug_assertions)]
-    crate::exec_arrival::leak_for_test(true);
-
-    // Held across the exec and released by the new image once its own
-    // handler is armed — see `set_sigterm_blocked`.
-    marspot_term::signals::set_sigterm_blocked(true);
-    marspot_term::spawn_gate::replacing(|| unsafe { libc::execv(target_c.as_ptr(), argv.as_ptr()) });
-    // Only reached when execv failed; this process keeps running, so
-    // it must be able to receive SIGTERM again.
-    marspot_term::signals::set_sigterm_blocked(false);
-    let err = std::io::Error::last_os_error();
+    // The sweep and the exec under the exec lock: no descriptor another
+    // thread makes in two steps can be caught between them.
+    let err = marspot_term::exec_lock::replacing(|| {
+        // Held across the exec and released by the new image once its
+        // own handler is armed — see `set_sigterm_blocked`.  Blocked
+        // only once the lock is held, so no SIGTERM waits on the lock.
+        marspot_term::signals::set_sigterm_blocked(true);
+        #[cfg(debug_assertions)]
+        crate::exec_arrival::leak_for_test(false);
+        // SAFETY: the loop has ended; the threads left do not read the environment
+        unsafe { exec_contract::prepare_own_exec(ExecKind::SessionUpdate, &[master_fd, listen_fd, control_stream_fd, lock_fd]) };
+        #[cfg(debug_assertions)]
+        crate::exec_arrival::leak_for_test(true);
+        // SAFETY: a NUL-terminated argv of live CStrings
+        unsafe { libc::execv(target_c.as_ptr(), argv.as_ptr()) };
+        // only reached when execv failed: its errno before anything else
+        let err = std::io::Error::last_os_error();
+        // this process keeps running, so it must receive SIGTERM again
+        marspot_term::signals::set_sigterm_blocked(false);
+        err
+    });
     lx_error!("l3.execv.failed", &format!("{err}"), target = target.display());
     unsafe { std::env::remove_var(ENV_HANDOFF_MANIFEST); }
     unsafe { std::env::remove_var(exec_contract::KIND_ENV); }

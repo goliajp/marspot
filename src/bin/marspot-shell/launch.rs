@@ -10,7 +10,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use marspot::{lx_error, spawn_gate::Gated};
+use marspot::{lx_error, clean_spawn::CleanSpawn};
 
 use crate::{sup_log, supervisor};
 
@@ -361,7 +361,7 @@ pub(crate) fn find_running_shell_pid() -> Option<u32> {
     let mine = std::process::id();
     let out = std::process::Command::new("/bin/ps")
         .args(["-axo", "pid,comm"])
-        .gated_output()
+        .clean_output()
         .ok()?;
     let s = String::from_utf8_lossy(&out.stdout);
     for line in s.lines().skip(1) {
@@ -400,7 +400,7 @@ pub(crate) fn print_status() {
     // catching the wrong process. Match at end-of-argv or before args.
     let core_pids: Vec<String> = match std::process::Command::new("/usr/bin/pgrep")
         .args(["-f", "marspot-core($| )"])
-        .gated_output()
+        .clean_output()
     {
         Ok(o) => String::from_utf8_lossy(&o.stdout)
             .lines()
@@ -427,7 +427,7 @@ pub(crate) fn print_status() {
                 // Format the unix-seconds-f64 as a local datetime via `date`.
                 let ts_s = std::process::Command::new("/bin/date")
                     .args(["-r", &format!("{:.0}", ts), "+%Y-%m-%d %H:%M:%S"])
-                    .gated_output()
+                    .clean_output()
                     .ok()
                     .and_then(|o| String::from_utf8(o.stdout).ok())
                     .map(|s| s.trim().to_string())

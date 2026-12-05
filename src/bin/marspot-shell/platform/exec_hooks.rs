@@ -61,8 +61,12 @@ pub(crate) fn exec_prepared(kind: ExecKind, cmd: &mut std::process::Command) -> 
     for h in &hooks {
         (h.before)();
     }
-    exec_contract::prepare_command_exec(kind, cmd, &[]);
-    let err = marspot_term::spawn_gate::exec(cmd);
+    // the sweep and the exec under the exec lock: no descriptor another
+    // thread makes in two steps is caught between them
+    let err = marspot_term::exec_lock::replacing(|| {
+        exec_contract::prepare_command_exec(kind, cmd, &[]);
+        std::os::unix::process::CommandExt::exec(cmd)
+    });
     for f in hooks.iter().filter_map(|h| h.failed) {
         f();
     }

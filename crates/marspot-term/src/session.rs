@@ -331,9 +331,9 @@ impl Session {
         // `pipe` + `fcntl(FD_CLOEXEC)`.  The read end is owned by
         // the reader thread (closed when it exits); the write end is
         // owned by `Session` and closed in `Drop` after `join`.
-        // FD_CLOEXEC, under the spawn gate, so a forked child doesn't
-        // inherit these and keep them alive past Drop's close().
-        let (shutdown_r, shutdown_w) = crate::spawn_gate::creating(|| {
+        // FD_CLOEXEC, under the exec lock, so an exec doesn't carry
+        // these and keep them alive past Drop's close().
+        let (shutdown_r, shutdown_w) = crate::exec_lock::creating(|| {
             let mut fds: [c_int; 2] = [-1, -1];
             if unsafe { marspot_sys::pipe(fds.as_mut_ptr()) } < 0 {
                 return Err(io::Error::last_os_error());

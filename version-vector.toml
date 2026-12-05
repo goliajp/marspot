@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1383"  # every spawn, exec and two-step descriptor creation goes through the spawn gate
-core    = "0.12.948"  # the shared engine makes its pty, pipes and sockets under the spawn gate
-session = "0.11.549"  # every spawn, exec and two-step descriptor creation goes through the spawn gate
+shell   = "0.7.1384"  # children drop every descriptor they were not handed; only a self-exec takes a lock
+core    = "0.12.949"  # the shared engine starts children that drop what they were not handed
+session = "0.11.550"  # children drop what they were not handed; the self-execv and accepts share one short lock

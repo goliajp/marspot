@@ -4,7 +4,6 @@
 use std::fs;
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
@@ -12,7 +11,7 @@ use marspot_term::{lx_info, lx_warn};
 
 use super::Config;
 use super::super::madcawl_host::process::terminate;
-use marspot_term::spawn_gate::Gated;
+use marspot_term::clean_spawn::CleanSpawn;
 
 /// Its own log is cut back to nothing at a start past this.
 const LOG_CAP: u64 = 1 << 20;
@@ -44,17 +43,7 @@ pub(super) fn spawn(cfg: &Config) -> io::Result<i32> {
         .stdin(Stdio::null())
         .stdout(log.try_clone()?)
         .stderr(log);
-    let limit = marspot_term::inherited_fds::close_limit();
-    // SAFETY: close_inherited makes close calls only, async-signal-safe;
-    // descriptors another thread holds without close-on-exec for a
-    // moment must not live on in the child
-    unsafe {
-        cmd.pre_exec(move || {
-            marspot_term::inherited_fds::close_inherited(limit, &[]);
-            Ok(())
-        });
-    }
-    let pid = cmd.gated_spawn()?.id() as i32;
+    let pid = cmd.clean_spawn()?.id() as i32;
     lx_info!("remote.started", "the remote clients' process started", pid = pid, relay = cfg.want.relay.as_deref().unwrap_or(""), listen = cfg.want.listen.as_deref().unwrap_or(""));
     Ok(pid)
 }

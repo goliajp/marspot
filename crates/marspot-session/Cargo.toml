@@ -35,6 +35,8 @@ libc = "0.2"
 # binary, which still links zero GUI frameworks.
 [dev-dependencies]
 libc = "0.2"
+# the descriptor-window probe; not in any shipped build
+marspot-term = { path = "../marspot-term", default-features = false, features = ["test-hooks"] }
 
 [lints]
 workspace = true

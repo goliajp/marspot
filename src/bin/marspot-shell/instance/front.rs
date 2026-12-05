@@ -166,7 +166,7 @@ pub(crate) fn serve_front(wake: impl Fn() + Send + 'static) {
 }
 
 fn serve_on(listener: &UnixListener, mut asked: impl FnMut(u32, Vec<(String, String)>)) {
-    for mut stream in listener.incoming().flatten() {
+    for mut stream in marspot_term::exec_lock::incoming(listener).flatten() {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
         let mut text = String::new();
         if (&mut stream).take(16 * 1024).read_to_string(&mut text).is_err() {

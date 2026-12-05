@@ -9,8 +9,10 @@
 //! length.  Past what the kernel takes, the error names the path.
 //!
 //! On macOS every socket is made here, short paths too: there is no
-//! `SOCK_CLOEXEC`, so the socket is created and marked close-on-exec
-//! under the spawn gate, which std's own bind and connect cannot be.
+//! `SOCK_CLOEXEC`, and a socket std's bind or connect makes sits without
+//! the flag for a moment outside `exec_lock`, where a self-exec on
+//! another thread could carry it into the next image. Here it is made
+//! and marked under the lock.
 
 use std::io;
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -109,7 +111,7 @@ mod long {
     }
 
     fn socket() -> io::Result<OwnedFd> {
-        let fd = crate::spawn_gate::creating(|| {
+        let fd = crate::exec_lock::creating(|| {
             // SAFETY: plain socket(2); the fd is owned from here on
             let fd = unsafe { marspot_sys::socket(marspot_sys::AF_UNIX, marspot_sys::SOCK_STREAM, 0) };
             if fd < 0 {

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use super::update::tail;
-use marspot_term::spawn_gate::Gated;
+use marspot_term::clean_spawn::CleanSpawn;
 
 /// The command codex itself prints when `codex update` cannot tell how
 /// it was installed, which is the case on a machine whose packages
@@ -30,7 +30,7 @@ pub(super) fn script(dir: &Path) -> Result<PathBuf, String> {
         .arg(&script)
         .arg(INSTALLER)
         .stdin(Stdio::null())
-        .gated_output()
+        .clean_output()
         .map_err(|e| format!("curl: {e}"))?;
     if !fetched.status.success() {
         return Err(format!("curl {INSTALLER}: {} {}", fetched.status, tail(&fetched.stderr)));

@@ -7,7 +7,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, Stdio};
 use marspot_chan::channel;
 use std::time::{Duration, Instant};
-use marspot_term::spawn_gate::Gated;
+use marspot_term::clean_spawn::CleanSpawn;
 
 /// What is kept of each output stream: its end.
 const KEEP: usize = 64 * 1024;
@@ -42,7 +42,7 @@ pub fn run(cmd: &mut Command, input: Option<&'static [u8]>, within: Duration) ->
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = cmd.gated_spawn().map_err(|e| format!("{what}: {e}"))?;
+    let mut child = cmd.clean_spawn().map_err(|e| format!("{what}: {e}"))?;
     if let (Some(mut w), Some(bytes)) = (child.stdin.take(), input) {
         marspot_term::threads::spawn(move || { let _ = w.write_all(bytes); });
     }

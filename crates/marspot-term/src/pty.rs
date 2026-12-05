@@ -210,18 +210,12 @@ impl Pty {
         // SAFETY: forkpty is the standard POSIX/BSD primitive for spawning a
         // controlling-terminal child.  We pass NULL for the slave name (we
         // don't need it back) and NULL termios (use defaults).
-        // forkpty opens the pty pair and forks at once: under the spawn
-        // gate no other thread's child is forked while the slave is open
-        // here. The child never leaves the closure: it execs or exits.
-        let pid = crate::spawn_gate::creating(|| {
-            let pid = unsafe {
-                marspot_sys::forkpty(
-                    &mut master_fd,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    &winsize as *const _ as *mut _,
-                )
-            };
+        // forkpty opens the pty pair without close-on-exec and forks: under
+        // the exec lock no self-exec of this process carries the pair off
+        // half made. The child never leaves the closure (the lock it copied
+        // is never released there): it execs or exits.
+        let pid = crate::exec_lock::creating(|| {
+            let pid = unsafe { marspot_sys::forkpty(&mut master_fd, ptr::null_mut(), ptr::null_mut(), &winsize as *const _ as *mut _) };
             if pid == 0 {
                 // Child.  Only async-signal-safe calls allowed here.
                 // `chdir` is on the AS-safe list (POSIX-2008); falling
@@ -248,9 +242,9 @@ impl Pty {
                     marspot_sys::sigemptyset(&mut none);
                     marspot_sys::sigprocmask(marspot_sys::SIG_SETMASK, &none, ptr::null_mut());
                     // Swap in the filtered env before exec.  The pointer
-                    // store is async-signal-safe
-                    // (no allocation, no locks) — this is why the array
-                    // was fully built pre-fork.  execvp reads `environ`
+                    // store is async-signal-safe (no allocation, no locks)
+                    // — this is why the array was fully built pre-fork.
+                    // execvp reads `environ`
                     // for the child env AND its PATH search, so the
                     // filtered PATH (kept — only configured prefixes are
                     // dropped) still resolves relative program names.

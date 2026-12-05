@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use marspot::app::EventProxy;
-use marspot_term::spawn_gate::Gated;
+use marspot_term::clean_spawn::CleanSpawn;
 
 use super::{
     ASK_ID, ASKED_AT, CHECK_ARG, CHECK_ID, CHECK_UNREGISTERED, CLASS, FIRST_LOOK, LAST_LOOK,
@@ -227,7 +227,7 @@ pub(super) fn run_bounded(mut cmd: Command, most: Duration) -> Result<(u32, Opti
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .gated_spawn()
+        .clean_spawn()
         .map_err(|e| e.to_string())?;
     let pid = child.id();
     let by = Instant::now() + most;

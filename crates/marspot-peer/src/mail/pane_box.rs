@@ -39,7 +39,7 @@ impl PaneBox {
     pub fn accept(self: Arc<Self>, listener: UnixListener) {
         let active = Arc::new(AtomicUsize::new(0));
         let address = format!("uds:{}", self.path);
-        for conn in listener.incoming() {
+        for conn in marspot_term::exec_lock::incoming(&listener) {
             if self.closing.load(Ordering::SeqCst) {
                 return;
             }
