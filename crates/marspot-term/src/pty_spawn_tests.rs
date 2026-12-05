@@ -182,3 +182,47 @@ fn another_protocol_fails_the_spawn_and_leaves_no_process() {
     assert_eq!(child.wait().unwrap().code(), Some(126));
     assert!(said.is_empty(), "{:?}", String::from_utf8_lossy(&said));
 }
+
+/// Our initialiser run with `args` after its own path, a terminal's
+/// slave or /dev/null as 0-2, and a new session from the spawn when
+/// `setsid`: its exit code and what it said on fd 3.
+fn initialiser(args: &[&str], tty: bool, setsid: bool) -> (Option<i32>, String) {
+    use std::os::fd::AsRawFd;
+    let (r, w) = std::io::pipe().unwrap();
+    let pair = super::open_pair(&PtyConfig::default()).unwrap();
+    let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+    cmd.args(args);
+    let s = pair.1.as_raw_fd();
+    let with_tty = [(s, 0), (s, 1), (s, 2), (w.as_raw_fd(), 3)];
+    let without = [(w.as_raw_fd(), 3)];
+    let io = crate::launch::Io::Null;
+    let opts = match tty {
+        true => crate::launch::Opts { fds: &with_tty, setsid, ..Default::default() },
+        false => crate::launch::Opts { fds: &without, setsid, ..crate::launch::Opts::stdio(io, io, io) },
+    };
+    let mut child = crate::launch::spawn(&cmd, &opts).unwrap();
+    drop((w, pair));
+    let mut said = Vec::new();
+    std::io::Read::read_to_end(&mut { r }, &mut said).unwrap();
+    (child.wait().unwrap().code(), String::from_utf8_lossy(&said).into_owned())
+}
+
+/// Asked to be a trampoline, the initialiser never goes on to this
+/// binary's own main: a short argv, or a session or terminal it cannot
+/// take, ends it with 126 before its hello, so the spawner reports it.
+/// The same argv with the terminal takeable says the hello and runs the
+/// program, which shows each refusal is the check under test.
+#[test]
+fn a_trampoline_that_cannot_do_its_part_exits_without_a_hello() {
+    let run = ["--marspot-pty-exec", "1", "", "/bin/sh", "sh", "-c", "exit 7"];
+    assert_eq!((super::FLAG, super::PROTOCOL), (run[0], run[1]));
+    for short in [&run[..1], &run[..2], &run[..5]] {
+        assert_eq!(initialiser(short, true, false), (Some(126), String::new()), "{short:?}");
+    }
+    // already a session leader: setsid fails
+    assert_eq!(initialiser(&run, true, true), (Some(126), String::new()));
+    // no terminal on 0 to take
+    assert_eq!(initialiser(&run, false, false), (Some(126), String::new()));
+    let hello = String::from_utf8_lossy(super::HELLO).into_owned();
+    assert_eq!(initialiser(&run, true, false), (Some(7), hello));
+}

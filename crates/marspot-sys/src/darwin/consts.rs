@@ -60,6 +60,8 @@ pub const POLLERR: c_short = 0x8;
 pub const POLLHUP: c_short = 0x10;
 pub const POLLNVAL: c_short = 0x20;
 
+pub const MSG_PEEK: c_int = 0x2;
+
 pub const TIOCGWINSZ: c_ulong = 0x4008_7468;
 pub const TIOCSWINSZ: c_ulong = 0x8008_7467;
 pub const TIOCSCTTY: c_uint = 0x2000_7461;

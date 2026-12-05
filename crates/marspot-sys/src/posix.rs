@@ -71,6 +71,7 @@ unsafe extern "C" {
     pub fn _exit(status: c_int) -> !;
     pub fn read(fd: c_int, buf: *mut c_void, count: size_t) -> ssize_t;
     pub fn write(fd: c_int, buf: *const c_void, count: size_t) -> ssize_t;
+    pub fn recv(fd: c_int, buf: *mut c_void, len: size_t, flags: c_int) -> ssize_t;
     pub fn pwritev(fd: c_int, iov: *const iovec, iovcnt: c_int, offset: off_t) -> ssize_t;
     pub fn close(fd: c_int) -> c_int;
     pub fn dup(fd: c_int) -> c_int;

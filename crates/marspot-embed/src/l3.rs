@@ -22,9 +22,9 @@ use crate::root::Root;
 const COLS: u16 = 120;
 const ROWS: u16 = 40;
 const SHM_TARGET_FD: RawFd = 4;
-/// What a booting session may take to register and answer: it may be
-/// applying a large saved screen first.
-const BOOT: Duration = Duration::from_secs(10);
+/// What a booting session may take to register and answer, then to
+/// start its shell (see `session_start`).
+use marspot_term::session_start::{BOOT, SHELL};
 
 pub(crate) struct Spawned {
     pub child: Child,
@@ -61,7 +61,12 @@ pub(crate) fn spawn(root: &Root, bin: &Path, id: u64, cwd: &Path) -> io::Result<
     let mut child = launch::spawn(&cmd, &Opts { fds: &fds, ..Opts::stdio(Io::Null, Io::Null, Io::Null) })?;
     note_spawned(child.id() as i32);
     drop(region);
-    match wait_registered(root, id, child.id() as i32).and_then(|e| Ok((connect(&e.socket, Instant::now() + BOOT)?, e))) {
+    let attached = wait_registered(root, id, child.id() as i32).and_then(|e| {
+        let control = connect(&e.socket, Instant::now() + BOOT)?;
+        marspot_term::session_start::await_shell(&control, Instant::now() + SHELL)?;
+        Ok((control, e))
+    });
+    match attached {
         Ok((control, entry)) => Ok(Spawned { child, control, entry }),
         Err(e) => {
             let _ = child.kill();

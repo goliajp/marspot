@@ -6,7 +6,18 @@ use super::*;
 /// `e` with what the process had done by then: exited (and how), or
 /// still running.  The two point at different causes, a boot that died
 /// against one too slow for the budget, and a timeout alone says neither.
-pub(super) fn l3_never_answered(mut child: marspot_term::launch::Child, e: std::io::Error, session_id: u64) -> std::io::Error {
+pub(super) fn l3_never_answered(child: marspot_term::launch::Child, e: std::io::Error, session_id: u64) -> std::io::Error {
+    end("core.l3.uds_connect_failed", child, e, session_id)
+}
+
+/// Ends `child`, an L3 that answered but whose shell did not start, and
+/// returns `e`, which carries the cause the L3 gave when it gave one,
+/// with what the process had done by then.
+pub(super) fn shell_never_started(child: marspot_term::launch::Child, e: std::io::Error, session_id: u64) -> std::io::Error {
+    end("core.l3.shell_never_started", child, e, session_id)
+}
+
+fn end(event: &str, mut child: marspot_term::launch::Child, e: std::io::Error, session_id: u64) -> std::io::Error {
     // the pid ties the error to what the system logged about the process
     let pid = child.id();
     let state = match child.try_wait() {
@@ -14,7 +25,7 @@ pub(super) fn l3_never_answered(mut child: marspot_term::launch::Child, e: std::
         Ok(None) => format!("the L3 (pid {pid}) was still running"),
         Err(w) => format!("the state of the L3 (pid {pid}) is unknown ({w})"),
     };
-    lx_error!("core.l3.uds_connect_failed", &format!("{e}; {state}"), session_id = session_id, pid = pid);
+    lx_error!(event, &format!("{e}; {state}"), session_id = session_id, pid = pid);
     // Child's drop neither kills nor reaps: without this the L3 lives
     // on as an orphan with its pty
     let _ = child.kill();

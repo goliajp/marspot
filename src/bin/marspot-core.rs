@@ -491,7 +491,7 @@ mod window_state_tests {
     fn the_app_exits_only_when_every_window_is_dead() {
         let sandbox = sandbox_state_dir();
         // Vacant = born exited; pending = a spawn in flight, i.e.
-        // alive — but only for `PENDING_MAX` (30 s), so the pane is
+        // alive — but only for `PENDING_MAX` (under a minute), so the pane is
         // built *after* the renderer (whose construction can take
         // minutes on a loaded machine) and pumped immediately.
         let dead = || Pane::new_vacant(1, 80, 24);

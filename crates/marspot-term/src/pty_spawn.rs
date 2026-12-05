@@ -55,13 +55,18 @@ pub const PROTOCOL: &str = protocol!();
 /// What the trampoline writes on [`READY_FD`] once the terminal is its.
 pub const HELLO: &[u8] = concat!("marspot-pty-exec ", protocol!(), "\n").as_bytes();
 
-/// How long the trampoline gets from its spawn to its hello: the exec of
-/// the file at our path, which the system may not have assessed yet when
-/// an update just put it there.  The first exec of a new adhoc-signed
-/// binary took 38.6 s here, and one behind a flooded syspolicyd 204 s:
-/// this covers the first with room and turns the second, a stall, into a
-/// failed start instead of a pane that never appears.
-pub const EXEC_DEADLINE: Duration = Duration::from_secs(90);
+/// How long the trampoline gets from its spawn to its hello: the load of
+/// the file at our path.  That file is the one this process was started
+/// from moments ago, or one an update put there after probing it
+/// (`binary_tree::can_start`), so the system's verdict on it is cached
+/// and the load takes milliseconds.  The first exec of a build nobody
+/// ran yet, which took 38.6 s for an adhoc-signed one, does not happen
+/// here: the probe paid it, within its own 20 s.  What is left is a
+/// stalled syspolicyd (114 s for twenty sessions, 204 s once), which no
+/// bound short of minutes covers, and which is better reported as a
+/// failed start than shown as a pane that sits starting; the bound is
+/// the probe's, the longest this code gives a verdict on our own binary.
+pub const EXEC_DEADLINE: Duration = Duration::from_secs(20);
 
 /// The trampoline's end of the pipe its spawner waits on.
 const READY_FD: c_int = 3;
@@ -75,16 +80,23 @@ const READY_FD: c_int = 3;
 extern "C" fn trampoline(argc: c_int, argv: *const *const c_char, _envp: *const *const c_char) {
     // SAFETY: the loader passes argv with argc entries and a null after them
     unsafe {
-        if argc < 6 || CStr::from_ptr(*argv.add(1)).to_bytes() != FLAG.as_bytes() {
+        if argc < 2 || CStr::from_ptr(*argv.add(1)).to_bytes() != FLAG.as_bytes() {
             return;
         }
-        // a spawner of another build: no hello, so it reports the mismatch
-        if CStr::from_ptr(*argv.add(2)).to_bytes() != PROTOCOL.as_bytes() {
+        // asked to be a trampoline, it never goes on as anything else: a
+        // short argv, or a spawner of another build, gets no hello, so
+        // the spawner reports it
+        if argc < 6 || CStr::from_ptr(*argv.add(2)).to_bytes() != PROTOCOL.as_bytes() {
             marspot_sys::_exit(126);
         }
-        // a new session, whose group the terminal puts in front
-        marspot_sys::setsid();
-        marspot_sys::ioctl(0, marspot_sys::TIOCSCTTY as marspot_sys::c_ulong, 0 as c_int);
+        // a new session, whose group the terminal puts in front; without
+        // either the shell cannot take its hangup or its keys
+        if marspot_sys::setsid() < 0 {
+            marspot_sys::_exit(126);
+        }
+        if marspot_sys::ioctl(0, marspot_sys::TIOCSCTTY as marspot_sys::c_ulong, 0 as c_int) < 0 {
+            marspot_sys::_exit(126);
+        }
         // shorter than PIPE_BUF, so written whole or not at all
         if marspot_sys::write(READY_FD, HELLO.as_ptr().cast(), HELLO.len()) != HELLO.len() as isize {
             marspot_sys::_exit(126);
@@ -113,13 +125,18 @@ static TRAMPOLINE: extern "C" fn(c_int, *const *const c_char, *const *const c_ch
 pub(crate) fn spawn(config: &PtyConfig) -> io::Result<(OwnedFd, i32)> {
     // the initialiser is linked in wherever this is
     std::hint::black_box(&TRAMPOLINE);
-    let exe = crate::platform::pid_exe_path(std::process::id() as i32)
-        .ok_or_else(|| io::Error::other("this process's executable could not be read"))?;
-    spawn_through(&exe, config, EXEC_DEADLINE)
+    // a test puts a slow or silent stand-in there, with a shorter deadline
+    let exe = match std::env::var_os("MARSPOT_TEST_PTY_TRAMPOLINE") {
+        Some(p) => p.into(),
+        None => crate::platform::pid_exe_path(std::process::id() as i32)
+            .ok_or_else(|| io::Error::other("this process's executable could not be read"))?,
+    };
+    let ms = std::env::var("MARSPOT_TEST_PTY_DEADLINE_MS").ok().and_then(|v| v.parse().ok());
+    spawn_through(&exe, config, ms.map_or(EXEC_DEADLINE, Duration::from_millis))
 }
 
 /// [`spawn`] with the trampoline at `exe` and the deadline spelled out,
-/// so a test can put another program there without waiting 90 s.
+/// so a test can put another program there without waiting it out.
 pub(crate) fn spawn_through(exe: &Path, config: &PtyConfig, deadline: Duration) -> io::Result<(OwnedFd, i32)> {
     let mut cmd = Command::new(exe);
     cmd.arg(FLAG).arg(PROTOCOL).arg(config.cwd.as_deref().unwrap_or("")).arg(&config.program);

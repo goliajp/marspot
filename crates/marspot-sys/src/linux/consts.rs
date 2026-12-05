@@ -37,6 +37,8 @@ pub const POLLERR: c_short = 0x8;
 pub const POLLHUP: c_short = 0x10;
 pub const POLLNVAL: c_short = 0x20;
 
+pub const MSG_PEEK: c_int = 0x2;
+
 pub const TIOCGWINSZ: c_ulong = 0x5413;
 pub const TIOCSWINSZ: c_ulong = 0x5414;
 pub const TIOCSCTTY: c_ulong = 0x540E;
