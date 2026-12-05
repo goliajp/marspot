@@ -30,6 +30,9 @@ pub(crate) struct Live {
     pub child: Option<Child>,
     pub control: Option<UnixStream>,
     pub state: State,
+    /// its agent has registered or written a transcript: until then the
+    /// terminal shows only the shell taking the launch line
+    pub agent_up: bool,
     pub tag: Option<String>,
     /// the build the L3's entry names
     pub build: String,
@@ -66,6 +69,7 @@ impl Live {
             child,
             control: Some(control),
             state: State::Busy,
+            agent_up: false,
             tag: None,
             build,
             watches: Vec::new(),
@@ -185,7 +189,7 @@ impl Inner {
             None => self.emit(Event::SessionState { s, state: live.state.clone(), tag: live.tag.clone() }),
             Some(h) => self.emit(Event::HelperState {
                 h: HelperId(s.0),
-                state: crate::helpers::helper_state(&live.state),
+                state: crate::helpers::helper_state(live),
                 tag: h.tag.clone(),
             }),
         }

@@ -89,7 +89,9 @@ fn embed_a_helper_past_its_budget_is_ended() {
     let mut h = sb.host();
     std::fs::write(sb.hold(), "").unwrap();
     let a = helper(&mut h, "helperb 1500", &sb, "ta");
-    h.wait_line(20, |l| l.contains(&working(a)));
+    // the budget counts from the start, whether or not its agent is up
+    // by then: on a loaded machine the shell alone may take longer
+    h.wait_line(20, |l| l.contains(&format!("HelperState {{ h: HelperId({a}), state: Starting")));
     let ended = h.wait_line(15, |l| l.contains(&format!("HelperEnded {{ h: HelperId({a}), why: Budget")));
     assert!(ended.contains("tag: Some(\"ta\")"), "{ended}");
     std::fs::remove_file(sb.hold()).unwrap();

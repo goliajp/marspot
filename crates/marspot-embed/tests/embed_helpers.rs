@@ -14,6 +14,21 @@ fn result_of(line: &str) -> String {
     rest[..end].replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\")
 }
 
+/// Text with its spaces gone: a line wraps at the terminal's width, and
+/// a space that falls on a row's end is trimmed with the row.
+fn flat(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// The rows helper `id`'s session process last published.
+fn screen(sb: &Sandbox, id: u64) -> String {
+    let regions = marspot_term::grid_shm::SessionRegions::in_root(&sb.state(), id);
+    let Ok(Some(f)) = marspot_term::grid_shm::peek_frame(&regions) else { return String::new() };
+    let cols = usize::from(f.cols.max(1));
+    let rows = f.cells.chunks(cols).map(|r| r.iter().map(|c| if c.ch == '\0' { ' ' } else { c.ch }).collect::<String>());
+    rows.map(|r| r.trim_end().to_string()).collect::<Vec<_>>().join("\n")
+}
+
 fn helper(h: &mut support::Host, parent: &str, sb: &Sandbox, tag: &str, task: &str) -> u64 {
     let a = h.cmd(&format!("helper {parent} {} {tag} {task}", sb.work().display()));
     a.strip_prefix("ok helper ").unwrap_or_else(|| panic!("{a}")).trim().parse().unwrap()
@@ -21,7 +36,9 @@ fn helper(h: &mut support::Host, parent: &str, sb: &Sandbox, tag: &str, task: &s
 
 #[test]
 fn embed_two_helpers_end_with_their_results_and_a_parent_ends_its_helper() {
-    let sb = Sandbox::new();
+    let mut sb = Sandbox::new();
+    let slow = sb.dir.join("slow-start");
+    sb.extra_env.push(("FAKE_EMBED_SLOW_START".into(), slow.to_string_lossy().into_owned()));
     let mut h = sb.host();
     let parent = h.start(&sb, "w1");
     h.wait_state(parent, "AwaitingInput", 20);
@@ -38,15 +55,27 @@ fn embed_two_helpers_end_with_their_results_and_a_parent_ends_its_helper() {
     assert_eq!(h.cmd("helpers").trim_end(), "ok helpers", "ended helpers are not listed");
 
     std::fs::write(sb.hold(), "").unwrap();
+    // its agent comes up late, as on a loaded machine: the shell has
+    // taken the launch line well before
+    std::fs::write(&slow, "").unwrap();
     let c = helper(&mut h, &parent.to_string(), &sb, "tc", "held task");
     h.wait_line(20, |l| l.contains(&format!("HelperState {{ h: HelperId({c}), state: Working")));
+    let task = format!("helpers/{c}/task.md");
+    assert!(sb.logged("turn").iter().any(|l| l.contains(&task)), "working means its agent's turn has begun: {:?}", sb.logged("start"));
+    // the screen is published by the session process on its own, after
+    // the agent printed: wait for it there, not for a while
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !flat(&screen(&sb, c)).contains("workingon:Readthetaskin") {
+        assert!(std::time::Instant::now() < deadline, "the agent's line never reached the screen: {}", screen(&sb, c));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     let pid = sb.l3_pid(c);
     assert!(h.cmd(&format!("end {parent}")).starts_with("ok end"));
     let ended = h.wait_line(20, |l| l.contains(&format!("HelperEnded {{ h: HelperId({c}), why: ParentEnded")));
-    // the launch line wraps at the terminal's width, and a space that
-    // falls on a row's end is trimmed with the row
-    let flat: String = ended.replace("\\n", "").chars().filter(|c| *c != ' ').collect();
-    assert!(ended.contains("last_screen: \"") && flat.contains("Readthetaskin"), "the last screen shows the helper's terminal: {ended}");
+    assert!(
+        ended.contains("last_screen: \"") && flat(&ended.replace("\\n", "")).contains("workingon:Readthetaskin"),
+        "the last screen shows the helper's agent: {ended}"
+    );
     assert!(!support::alive(pid), "the helper's process ended with its parent");
     std::fs::remove_file(sb.hold()).unwrap();
 }

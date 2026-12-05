@@ -37,6 +37,9 @@ Environment:
                      each turn (`turn<TAB>pid<TAB>text`) is appended to
   FAKE_EMBED_TURN_S  seconds a turn takes, default 1
   FAKE_EMBED_HOLD    while this file exists a turn does not end
+  FAKE_EMBED_SLOW_START  when this file exists at start, the stand-in
+                     waits half a second before anything else, as an
+                     agent does on a loaded machine
   FAKE_EMBED_PEER    marspot-peer: a turn holding FAKE-HELPER runs
                      `helper start --agent claude --model m1 -- sub task`
                      with it and logs what it said (`peer<TAB>pid<TAB>...`);
@@ -82,6 +85,9 @@ log = sandboxed(os.environ.get("FAKE_EMBED_LOG", "/tmp/fake-embed-claude.log"))
 turn_s = float(os.environ.get("FAKE_EMBED_TURN_S", "1"))
 hold = os.environ.get("FAKE_EMBED_HOLD")
 pid = os.getpid()
+slow = os.environ.get("FAKE_EMBED_SLOW_START")
+if slow and os.path.exists(slow):
+    time.sleep(0.5)
 
 
 def note(kind, text):

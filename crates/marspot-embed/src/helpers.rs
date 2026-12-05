@@ -12,7 +12,7 @@ use std::time::SystemTime;
 use crate::error::{CapSource, Error, LimitKind, Refusal};
 use crate::helper_queue::Queued;
 use crate::helper_types::{EndWhy, HelperFilter, HelperId, HelperInfo, HelperSpec, HelperState, Parent};
-use crate::inner::{Inner, Job, Table};
+use crate::inner::{Inner, Job, Live, Table};
 use crate::meta::{HelperMeta, Meta, Reach};
 use crate::types::{AccountChoice, Agent, Class, Event, SessionId, SessionName, State};
 use crate::Embed;
@@ -22,8 +22,12 @@ const RESULT_MAX: usize = 256 * 1024;
 /// The rows of the last screen an ended helper reports.
 const SCREEN_ROWS: usize = 20;
 
-pub(crate) fn helper_state(s: &State) -> HelperState {
-    match s {
+/// A helper is `Starting` until its agent comes up: `Working` before
+/// that would say an agent is at work while the shell is still taking
+/// the launch line.
+pub(crate) fn helper_state(live: &Live) -> HelperState {
+    match &live.state {
+        State::Busy if !live.agent_up => HelperState::Starting,
         State::AwaitingInput => HelperState::AwaitingInput,
         State::AwaitingApproval(p) => HelperState::AwaitingApproval(p.clone()),
         State::Gone => HelperState::Ended,
@@ -189,7 +193,7 @@ pub(crate) fn list(inner: &Inner, keep: impl Fn(Parent) -> bool) -> Vec<HelperIn
             result: crate::helper_runs::result_path(&inner.root.helper_dir(m.id.0)),
         })
     };
-    let running = t.sessions.values().filter_map(|l| info(&l.meta, helper_state(&l.state)));
+    let running = t.sessions.values().filter_map(|l| info(&l.meta, helper_state(l)));
     running.chain(t.queued.iter().filter_map(|q| info(&q.meta, HelperState::Queued))).collect()
 }
 
@@ -206,7 +210,7 @@ pub(crate) fn look(inner: &Inner, t: &mut Table) {
         let len = std::fs::metadata(inner.root.helper_dir(id).join("result.md")).map_or(0, |m| m.len());
         if len != live.result_len {
             live.result_len = len;
-            let state = helper_state(&live.state);
+            let state = helper_state(live);
             inner.emit(Event::HelperState { h: HelperId(id), state, tag: h.tag.clone() });
         }
         if len > 0 && live.state == State::AwaitingInput {
