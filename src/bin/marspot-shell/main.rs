@@ -13,8 +13,9 @@
 //! which is what makes "no window flicker on upgrade" reachable.
 
 use std::os::fd::{FromRawFd, RawFd};
-use std::os::unix::{net::UnixStream, process::CommandExt};
-use std::process::{Child, Command};
+use std::os::unix::net::UnixStream;
+use marspot_term::launch::Child;
+use std::process::Command;
 use std::sync::atomic::Ordering;
 use marspot_chan::{self as mpsc, Receiver, Sender};
 use std::sync::Mutex;

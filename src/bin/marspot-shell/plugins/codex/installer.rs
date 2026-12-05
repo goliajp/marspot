@@ -1,10 +1,9 @@
 //! Where the codex installer comes from: codex's own, fetched.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use super::update::tail;
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// The command codex itself prints when `codex update` cannot tell how
 /// it was installed, which is the case on a machine whose packages
@@ -25,12 +24,10 @@ pub(super) fn script(dir: &Path) -> Result<PathBuf, String> {
         return Ok(PathBuf::from(p));
     }
     let script = dir.join("install.sh");
-    let fetched = Command::new("/usr/bin/curl")
+    let fetched = marspot_term::launch::output(Command::new("/usr/bin/curl")
         .args(["-fsSL", "--max-time", "120", "-o"])
         .arg(&script)
-        .arg(INSTALLER)
-        .stdin(Stdio::null())
-        .clean_output()
+        .arg(INSTALLER))
         .map_err(|e| format!("curl: {e}"))?;
     if !fetched.status.success() {
         return Err(format!("curl {INSTALLER}: {} {}", fetched.status, tail(&fetched.stderr)));

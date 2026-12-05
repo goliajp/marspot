@@ -47,10 +47,13 @@ pub struct VacantPane {
 }
 
 /// How long a slot may claim "a spawn is in flight" before a keystroke
-/// is allowed to start another.  Generously past the 10 s
-/// `wait_and_connect` budget a spawn can legitimately take, so a slow
-/// boot is never cut short.
-pub(super) const PENDING_MAX: Duration = Duration::from_secs(30);
+/// is allowed to start another.  Past the longest a spawn can
+/// legitimately take, its two budgets, so a slow boot or a slow shell
+/// start is never cut short.
+pub(super) const PENDING_MAX: Duration = {
+    use marspot_term::session_start::{BOOT, SHELL};
+    Duration::from_secs(BOOT.as_secs() + SHELL.as_secs() + 10)
+};
 
 impl VacantPane {
     pub fn new(session_id: u64, cols: u16, rows: u16) -> Self {

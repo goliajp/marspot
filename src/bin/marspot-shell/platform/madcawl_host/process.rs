@@ -7,9 +7,9 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::os::unix::net::UnixListener;
-use std::os::unix::process::{CommandExt, ExitStatusExt};
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{Command, ExitStatus};
 use std::time::Duration;
 
 use marspot_term::{lx_info, lx_warn};
@@ -61,10 +61,7 @@ pub(super) fn spawn(cfg: &Config, lfd: RawFd) -> io::Result<i32> {
         .arg(&cfg.home)
         .arg("--audit")
         .arg(&cfg.audit)
-        .current_dir(&cfg.home)
-        .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log);
+        .current_dir(&cfg.home);
     if cfg.isolate {
         // a web pane's page opens only in a content process of its own
         cmd.arg("--isolate");
@@ -72,21 +69,14 @@ pub(super) fn spawn(cfg: &Config, lfd: RawFd) -> io::Result<i32> {
     if cfg.net {
         cmd.arg("--net");
     }
-    // SAFETY: dup2 and fcntl only, both async-signal-safe; the listener
-    // is close-on-exec in the shell and becomes fd 3 without the flag
-    // in this child alone. Everything else is dropped by clean_spawn.
-    unsafe {
-        cmd.pre_exec(move || {
-            let r = if lfd == 3 { libc::fcntl(3, libc::F_SETFD, 0) } else { libc::dup2(lfd, 3) };
-            if r < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(())
-        });
-    }
+    // never fork here: the shell has other threads.  The listener is
+    // close-on-exec in the shell and becomes fd 3 in this child alone;
+    // no other descriptor of the shell's reaches the host
+    let fds = [(log.as_raw_fd(), 1), (log.as_raw_fd(), 2), (lfd, 3)];
     // the child is waited for by pid (`reap`); dropping the handle
     // neither waits nor kills
-    Ok(marspot_term::clean_spawn::spawn_keeping(&mut cmd, &[3])?.id() as i32)
+    let opts = marspot_term::launch::Opts { stdin: marspot_term::launch::Io::Null, fds: &fds, ..Default::default() };
+    Ok(marspot_term::launch::spawn(&cmd, &opts)?.id() as i32)
 }
 
 /// Reap our child `pid` if it has exited already.

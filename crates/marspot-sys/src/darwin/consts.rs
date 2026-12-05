@@ -51,6 +51,7 @@ pub const AF_UNIX: c_int = 1;
 pub const SOCK_STREAM: c_int = 1;
 pub const SOL_SOCKET: c_int = 0xffff;
 pub const SO_NOSIGPIPE: c_int = 0x1022;
+pub const SO_RCVLOWAT: c_int = 0x1004;
 pub const SOMAXCONN: c_int = 128;
 pub const SOL_LOCAL: c_int = 0;
 pub const LOCAL_PEERPID: c_int = 2;
@@ -60,8 +61,11 @@ pub const POLLERR: c_short = 0x8;
 pub const POLLHUP: c_short = 0x10;
 pub const POLLNVAL: c_short = 0x20;
 
+pub const MSG_PEEK: c_int = 0x2;
+
 pub const TIOCGWINSZ: c_ulong = 0x4008_7468;
 pub const TIOCSWINSZ: c_ulong = 0x8008_7467;
+pub const TIOCSCTTY: c_uint = 0x2000_7461;
 
 pub const SIGHUP: c_int = 1;
 pub const SIGINT: c_int = 2;
@@ -84,6 +88,7 @@ pub const WNOWAIT: c_int = 0x20;
 pub const P_PID: idtype_t = 1;
 
 pub const RUSAGE_SELF: c_int = 0;
+pub const RLIMIT_FSIZE: c_int = 1;
 pub const RLIMIT_NOFILE: c_int = 8;
 pub const _SC_CLK_TCK: c_int = 3;
 pub const _SC_PAGESIZE: c_int = 29;

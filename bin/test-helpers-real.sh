@@ -49,6 +49,8 @@ while (($#)); do
 done
 ((MEMORY_ONLY)) && CONTAINER=0
 source "$(cd "$(dirname "$0")" && pwd)/_real-agent-guard.sh"
+# shellcheck source=bin/_entry-shell.sh
+source "$(cd "$(dirname "$0")" && pwd)/_entry-shell.sh"
 refuse_real_agent_on_runner "real agent CLIs with real accounts"
 
 if [[ -n "${MARSPOT_STATE_DIR:-}" ]]; then
@@ -99,7 +101,7 @@ for h in json.load(sys.stdin)["result"]["helpers"]:
 }
 
 # the shell pid of session `$1`
-shell_of() { sed -n 's/^shell_child_pid = //p' "$STATE/sessions/$1/entry.toml" 2>/dev/null; }
+shell_of() { wait_entry_shell_pid "$STATE/sessions/$1/entry.toml" 30; }
 
 # total RSS in KiB of the processes under pid `$1` (not itself), the
 # number of them and the largest one's command

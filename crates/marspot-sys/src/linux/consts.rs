@@ -32,13 +32,19 @@ pub const MAP_SHARED: c_int = 1;
 pub const MAP_FAILED: *mut c_void = !0 as *mut c_void;
 pub const MADV_DONTNEED: c_int = 4;
 
+pub const SOL_SOCKET: c_int = 1;
+pub const SO_RCVLOWAT: c_int = 18;
+
 pub const POLLIN: c_short = 0x1;
 pub const POLLERR: c_short = 0x8;
 pub const POLLHUP: c_short = 0x10;
 pub const POLLNVAL: c_short = 0x20;
 
+pub const MSG_PEEK: c_int = 0x2;
+
 pub const TIOCGWINSZ: c_ulong = 0x5413;
 pub const TIOCSWINSZ: c_ulong = 0x5414;
+pub const TIOCSCTTY: c_ulong = 0x540E;
 
 pub const SIGHUP: c_int = 1;
 pub const SIGINT: c_int = 2;
@@ -61,6 +67,7 @@ pub const WNOWAIT: c_int = 0x0100_0000;
 pub const P_PID: idtype_t = 1;
 
 pub const RUSAGE_SELF: c_int = 0;
+pub const RLIMIT_FSIZE: __rlimit_resource_t = 1;
 pub const RLIMIT_NOFILE: __rlimit_resource_t = 7;
 pub const _SC_CLK_TCK: c_int = 2;
 pub const _SC_PAGESIZE: c_int = 30;

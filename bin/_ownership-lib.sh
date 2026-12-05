@@ -142,7 +142,9 @@ alive() { kill -0 "$1" 2>/dev/null; }
 wait_gone() { local i; for (( i = 0; i < $2 * 10; i++ )); do alive "$1" || return 0; sleep 0.1; done; return 1; }
 coalition() { "$PROBE" coalition "$1"; }
 session_pid() { sed -n 's/^pid = \([0-9][0-9]*\)$/\1/p' "$MARSPOT_STATE_DIR/sessions/$1/entry.toml"; }
-shell_of() { sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$MARSPOT_STATE_DIR/sessions/$1/entry.toml"; }
+# a session registers before its shell starts: wait for the shell, up to
+# the session's start budget
+shell_of() { wait_entry_shell_pid "$MARSPOT_STATE_DIR/sessions/$1/entry.toml" 30; }
 shells_running() { pgrep -x marspot-shell | while read -r p; do _dev_is_ours "$p" && echo "$p"; done; }
 now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 
@@ -259,8 +261,10 @@ state() { # name
 # The shell again after it was opened: the same panes on the same sessions.
 reattached() {
   two_panes
-  [[ "$(session_pid "$P1")" == "$S1" && "$(shell_of "$P1")" == "$Z1" && "$(session_pid "$P2")" == "$S2" && "$(shell_of "$P2")" == "$Z2" ]] \
-    || bad "the app did not attach to the sessions it had (now $(session_pid "$P1")/$(shell_of "$P1") $(session_pid "$P2")/$(shell_of "$P2"))"
+  local s1 z1 s2 z2
+  s1="$(session_pid "$P1")"; z1="$(shell_of "$P1")"; s2="$(session_pid "$P2")"; z2="$(shell_of "$P2")"
+  [[ $s1 == "$S1" && $z1 == "$Z1" && $s2 == "$S2" && $z2 == "$Z2" ]] \
+    || bad "the app did not attach to the sessions it had (now $s1/$z1 $s2/$z2)"
 }
 
 # Opens the app with two panes; leaves a launcher in pane 1 that starts

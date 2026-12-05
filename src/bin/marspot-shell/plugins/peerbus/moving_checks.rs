@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,7 +13,6 @@ use marspot_term::lx_warn;
 
 use super::moving::Held;
 use super::worker::Worker;
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// Pages of `thread/loaded/list` read before giving up on an answer.
 const MAX_PAGES: usize = 64;
@@ -175,14 +174,10 @@ pub(super) fn sqlite3(db: &Path, query: &str, limit: Duration) -> Result<std::pr
 }
 
 pub(super) fn sqlite3_with(bin: &str, opts: &[&str], db: &Path, query: &str, limit: Duration) -> Result<std::process::Output, String> {
-    let child = Command::new(bin)
+    let child = marspot_term::launch::spawn(Command::new(bin)
         .args(opts)
         .arg(db)
-        .arg(query)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .clean_spawn()
+        .arg(query), &marspot_term::launch::Opts::stdio(marspot_term::launch::Io::Null, marspot_term::launch::Io::Piped, marspot_term::launch::Io::Piped))
         .map_err(|e| format!("sqlite3: {e}"))?;
     let pid = child.id() as i32;
     // set, under the lock, before the waiting thread reaps the child:

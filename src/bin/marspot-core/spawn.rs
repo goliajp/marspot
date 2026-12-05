@@ -5,6 +5,9 @@ use super::*;
 
 #[path = "spawn_fail.rs"]
 mod fail;
+#[cfg(test)]
+#[path = "shell_start_tests.rs"]
+mod shell_start_tests;
 
 /// Absolute ceiling on live `marspot-session` processes this state
 /// root may hold, counted against the registry at spawn time.
@@ -67,9 +70,8 @@ fn spawn_l3_with_cwd(
     let region = regions.create(cols, rows)?;
     let region_raw = region.as_raw_fd();
 
-    // CLOEXEC the shm fd we hold here so it can't leak into a sibling
-    // L3 spawned later.  The pre_exec dup2 below re-clears CLOEXEC on
-    // fd 4 so the actual child still sees it.
+    // CLOEXEC the shm fd we hold here so it can't leak into a child
+    // started elsewhere.  The launch below hands it over as fd 4.
     {
         let flags = unsafe { libc::fcntl(region_raw, libc::F_GETFD) };
         if flags >= 0 {
@@ -121,25 +123,10 @@ fn spawn_l3_with_cwd(
     }
     // nothing of this core's own (its control fd, its surfaces) reaches the session
     marspot_term::exec_contract::sweep_env(marspot_term::exec_contract::ExecKind::SessionSpawn, &mut cmd);
-    // SAFETY: pre_exec runs between fork and exec; only async-signal-safe
-    // libc calls (dup2/close/fcntl) are used.
-    let close_limit = marspot_term::inherited_fds::close_limit();
-    unsafe {
-        cmd.pre_exec(move || {
-            if region_raw != SHM_TARGET_FD
-                && libc::dup2(region_raw, SHM_TARGET_FD) < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-            let flags = libc::fcntl(SHM_TARGET_FD, libc::F_GETFD);
-            if flags >= 0 {
-                libc::fcntl(SHM_TARGET_FD, libc::F_SETFD, flags & !libc::FD_CLOEXEC);
-            }
-            // the frame region is the one descriptor L3 is meant to have
-            marspot_term::inherited_fds::close_inherited(close_limit, &[SHM_TARGET_FD]);
-            Ok(())
-        });
-    }
-    let child = cmd.spawn()?;
+    // never fork here: this process has other threads (see launch); the
+    // frame region is the one descriptor beyond 0-2 the L3 gets
+    let fds = [(region_raw, SHM_TARGET_FD)];
+    let child = marspot_term::launch::spawn(&cmd, &marspot_term::launch::Opts { fds: &fds, ..Default::default() })?;
     lx_event!("L3_SPAWNED", "L3 child running", pid = child.id());
 
     // Map the region as a reader (mmap survives the fd closing, so the
@@ -147,25 +134,20 @@ fn spawn_l3_with_cwd(
     let reader = GridShmReader::from_fd(region_raw)?;
     drop(region);
 
-    // RFC-003 step 3b: connect to the L3's UDS instead of inheriting a
-    // socketpair.  L3 boots, binds sessions/<id>/sock, writes entry.toml;
-    // we poll for the entry then handshake.  On failure
-    // `fail::l3_never_answered` kills and reaps the child: std's Child
-    // drop does neither.
-    // 10 s, explicitly.  This used to read 5 s and get 10 in practice,
-    // because `wait_and_connect` ran a fresh deadline for each of its
-    // two halves.  Now that the deadline is honestly single, the number
-    // here has to be the real budget — and a booting L3 needs it: it
-    // execs, then applies a state.bin that can run into the hundreds of
-    // KB before it binds its socket.  Halving it silently turned a slow
-    // boot into a lost pane (caught by the boot-assembly tests).
-    let control = match marspot::uds_session_client::wait_and_connect(
-        session_id,
-        std::time::Duration::from_secs(10),
-    ) {
+    // Two budgets, each for one part (see `session_start`): the L3 binds
+    // and answers within BOOT, which measures this process; then its
+    // shell starts and its loop sends the first frame within SHELL, or
+    // it says why its shell did not start.  The pane shows "starting"
+    // until both are done.  On failure `fail::l3_never_answered` kills
+    // and reaps the child: std's Child drop does neither.
+    use marspot_term::session_start::{self, BOOT, SHELL};
+    let control = match marspot::uds_session_client::wait_and_connect(session_id, BOOT) {
         Ok(s) => s,
         Err(e) => return Err(fail::l3_never_answered(child, e, session_id)),
     };
+    if let Err(e) = session_start::await_shell(&control, std::time::Instant::now() + SHELL) {
+        return Err(fail::shell_never_started(child, e, session_id));
+    }
     let reader_stream = control.try_clone()?;
     let tx = event_tx.clone();
     let (selection_tx, selection_rx) = std::sync::mpsc::channel::<(u32, String)>();

@@ -49,6 +49,7 @@ mod publish_gate;
 mod pty_reader;
 mod session_end;
 mod shell_end;
+mod shell_start;
 mod track;
 mod typing;
 mod signal_events;
@@ -597,38 +598,10 @@ fn main() {
             }
             local
         } else {
-            // Cold start: forkpty + shell + bind UDS.
+            // cold start: the socket, then the shell
             exec_arrival::check_spawn(arrival.as_ref());
-            lx_event!(
-                "L3_OWNS_PTY",
-                "spawning local PTY (no shelld)",
-                session_id = id,
-                cols = cols,
-                rows = rows
-            );
-            // F3+6 — if L2 supplied an initial cwd via env, propagate
-            // it to LocalSession::spawn so the shell forks inside the
-            // user's saved working directory (cold restart from
-            // shell-state.bin path).  Empty / unset = $HOME fallback.
-            let initial_cwd = std::env::var("MARSPOT_INITIAL_CWD").unwrap_or_default();
-            let mut local = LocalSession::spawn(id, cols, rows, &initial_cwd, wake)
-                .unwrap_or_else(|e| {
-                    lx_error!("session.local.spawn_failed", &format!("{e}"));
-                    std::process::exit(1);
-                });
-            resurrect::cold_snapshot(id, &mut local, (cols, rows));
-            let cwd = std::env::var("HOME").unwrap_or_default();
-            let shm_name = std::env::var("MARSPOT_SHM_NAME").unwrap_or_default();
-            let shell_child_pid = local.child_pid();
-            match uds_server::SessionListener::bind(
-                id, cols, rows, &cwd, &shm_name, shell_child_pid, shadow_cfg.parent, ev_tx.clone(),
-            ) {
-                Ok(l) => _listener = Some(l),
-                Err(e) => {
-                    lx_error!("session.local.uds_bind_failed", &format!("{e}"));
-                    std::process::exit(1);
-                }
-            }
+            let (local, l) = shell_start::cold(id, (cols, rows), shadow_cfg.parent, wake, (&ev_tx, &ev_rx));
+            _listener = Some(l);
             local
         };
         SessionImpl::Local(local)

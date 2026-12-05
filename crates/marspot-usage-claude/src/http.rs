@@ -7,8 +7,7 @@
 //! stderr, so nothing else of the process reaches it either.
 
 use std::io::Write as _;
-use std::process::{Command, Stdio};
-use marspot_term::clean_spawn::CleanSpawn;
+use std::process::Command;
 
 pub const TIMEOUT_SECS: &str = "20";
 
@@ -90,17 +89,17 @@ const PASSED_ENV: [&str; 8] =
 
 fn run(config: &str) -> Option<Response> {
     let mut cmd = Command::new(curl());
-    let mut child = cmd
-        // -q first: the user's ~/.curlrc is not part of this request;
-        // an absolute path and a config on stdin need no other variable
-        .args(["-q", "-sS", "-i", "--max-time", TIMEOUT_SECS, "-w", "\\n%{http_code}", "-K", "-"])
-        .env_clear()
-        .envs(PASSED_ENV.iter().filter_map(|k| std::env::var_os(k).map(|v| (*k, v))))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .clean_spawn()
-        .ok()?;
+    // -q first: the user's ~/.curlrc is not part of this request;
+    // an absolute path and a config on stdin need no other variable
+    cmd.args(["-q", "-sS", "-i", "--max-time", TIMEOUT_SECS, "-w", "\\n%{http_code}", "-K", "-"])
+        .envs(PASSED_ENV.iter().filter_map(|k| std::env::var_os(k).map(|v| (*k, v))));
+    // never a fork: the process asking has other threads.  The child
+    // gets the two pipes and /dev/null, no other descriptor of ours
+    // (one opened through libc or handed over by a parent may lack the
+    // close-on-exec mark), and only the variables above
+    use marspot_term::launch::{self, Io, Opts};
+    let opts = Opts { clear_env: true, ..Opts::stdio(Io::Piped, Io::Piped, Io::Null) };
+    let mut child = launch::spawn(&cmd, &opts).ok()?;
     let wrote = child.stdin.take()?.write_all(config.as_bytes());
     let out = child.wait_with_output().ok()?;
     wrote.ok()?;

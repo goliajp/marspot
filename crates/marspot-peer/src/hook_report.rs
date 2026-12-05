@@ -113,13 +113,20 @@ pub enum Handed {
 
 /// `req` to the message process in `dir`: its answer when it came by
 /// `deadline`, otherwise the rest left to a child.
-pub fn hand(dir: &Path, req: &str, deadline: Instant) -> Handed {
+pub(crate) fn hand(dir: &Path, req: &str, deadline: Instant) -> Handed {
     hand_then(dir, req, deadline, |_| {})
 }
 
 /// [`hand`]; `refused` gets the reason when the answer the child waited
 /// for refuses the request, since nobody else hears of it then.
-pub fn hand_then(dir: &Path, req: &str, deadline: Instant, refused: impl FnOnce(&str)) -> Handed {
+///
+/// The child is a fork that goes on without an exec, sound only in a
+/// process of one thread: a fork of more can die before it runs (see
+/// `marspot_term::launch`) and holds the locks the other threads held.
+/// A process with more carries the request on itself instead, holding
+/// its agent up to [`report::WAIT`], so it is still neither lost nor
+/// sent twice.
+pub(crate) fn hand_then(dir: &Path, req: &str, deadline: Instant, refused: impl FnOnce(&str)) -> Handed {
     let start = Instant::now();
     let leave = || report::leave(dir, req).map_or_else(Handed::Lost, |()| Handed::Later);
     let Ok(stream) = marspot_term::uds_path::connect(run::ctl_path(dir)) else {
@@ -133,23 +140,19 @@ pub fn hand_then(dir: &Path, req: &str, deadline: Instant, refused: impl FnOnce(
         Step::Broken => return leave(),
         Step::Late => {}
     }
-    // SAFETY: a hook runs on one thread, so the child holds no lock
-    // another thread took; it ends in `_exit`, past nothing of the parent's
+    if threads() != Some(1) {
+        return carry_on(&mut call, dir, req, start + report::WAIT);
+    }
+    // SAFETY: this process has one thread, checked just above, so the
+    // child holds no lock another thread took; it ends in `_exit`, past
+    // nothing of the parent's
     match unsafe { marspot_sys::fork() } {
         0 => {
             detach_stdio();
-            match call.run(start + report::WAIT) {
-                Step::Answer(v) => {
-                    if v.get("ok").and_then(Value::bool) == Some(false) {
-                        refused(v.str_at("error").unwrap_or("refused"));
-                    }
-                }
-                Step::Broken | Step::Late => {
-                    if report::leave(dir, req).is_ok() {
-                        // a process that is up but was slow reads it now
-                        let _ = report::ask(dir, r#"{"op":"outbox"}"#);
-                    }
-                }
+            if let Handed::Answer(v) = carry_on(&mut call, dir, req, start + report::WAIT)
+                && v.get("ok").and_then(Value::bool) == Some(false)
+            {
+                refused(v.str_at("error").unwrap_or("refused"));
             }
             // SAFETY: ends the child without running the parent's exit work
             unsafe { marspot_sys::_exit(0) }
@@ -157,6 +160,27 @@ pub fn hand_then(dir: &Path, req: &str, deadline: Instant, refused: impl FnOnce(
         pid if pid < 0 => leave(),
         _ => Handed::Later,
     }
+}
+
+/// The rest of a late call, until `until`: its answer, or the request
+/// left in the outbox.
+fn carry_on(call: &mut Call, dir: &Path, req: &str, until: Instant) -> Handed {
+    match call.run(until) {
+        Step::Answer(v) => Handed::Answer(v),
+        Step::Broken | Step::Late => match report::leave(dir, req) {
+            Ok(()) => {
+                // a process that is up but was slow reads it now
+                let _ = report::ask(dir, r#"{"op":"outbox"}"#);
+                Handed::Later
+            }
+            Err(e) => Handed::Lost(e),
+        },
+    }
+}
+
+/// How many threads this process has; None when it cannot be read.
+fn threads() -> Option<u32> {
+    marspot_proc::proc_stat(std::process::id() as i32).map(|s| s.threads)
 }
 
 /// A question to the message process in `dir` whose answer is worth
@@ -265,3 +289,7 @@ pub fn mail_dir_of(pid: i32) -> Option<std::path::PathBuf> {
 pub fn is_transcript(path: &str) -> bool {
     Path::new(path).is_absolute() && path.ends_with(".jsonl") && !path.contains('\n')
 }
+
+#[cfg(test)]
+#[path = "hook_report_tests.rs"]
+mod tests;

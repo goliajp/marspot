@@ -3,7 +3,9 @@
 
 mod support;
 
-use support::{Sandbox, kill9};
+use std::time::{Duration, Instant};
+
+use support::{Sandbox, kill9_gone};
 
 fn helper(h: &mut support::Host, cmd: &str, sb: &Sandbox, tag: &str) -> u64 {
     let a = h.cmd(&format!("{cmd} host {} {tag} task {tag}", sb.work().display()));
@@ -27,12 +29,21 @@ fn embed_helpers_that_ended_while_the_host_was_away_end_on_the_next_open() {
     for id in [a, b] {
         h.wait_from(mark, 20, |l| l.contains(&working(id)));
     }
+    // Working is reported once the agent's command is typed, before the
+    // agent runs: wait for both to have started, so both are killed here
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while sb.logged("start").len() < 2 {
+        assert!(Instant::now() < deadline, "the agents never started: {:?}", sb.logged("start"));
+        std::thread::sleep(Duration::from_millis(20));
+    }
     h.kill9();
+    // each process gone before the next open, as when the host was away:
+    // a session process still exiting would be attached to and then end
     for id in [a, b] {
-        kill9(sb.l3_pid(id));
+        kill9_gone(sb.l3_pid(id));
     }
     for l in sb.logged("start") {
-        kill9(l.split('\t').nth(1).unwrap().parse().unwrap());
+        kill9_gone(l.split('\t').nth(1).unwrap().parse().unwrap());
     }
     std::fs::write(sb.state().join(format!("helpers/{b}/result.md")), "left behind").unwrap();
     std::fs::remove_file(sb.hold()).unwrap();

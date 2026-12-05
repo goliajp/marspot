@@ -4,7 +4,8 @@
 //! tied to it by a pipe: that inbox ends with this image.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{ChildStdin, Command};
+use marspot_term::launch::Child;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -12,7 +13,6 @@ use marspot_proc::ProcId;
 use marspot_term::{lx_info, lx_warn};
 
 use super::mail_client;
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// How long a new relay gets to put its sockets up.
 const RELAY_START: Duration = Duration::from_secs(5);
@@ -64,13 +64,9 @@ fn own(dir: &Path, private: &Path, agent: i32, key: u64, upstream: &Path) -> std
     let _ = std::fs::remove_file(&send);
     let bin = super::mail_proc::bin().ok_or_else(|| std::io::Error::other("neither marspot-mail nor marspot-peer is installed"))?;
     // `relay` in marspot-mail and in an earlier marspot-peer alike
-    let mut child = Command::new(bin.path)
+    let mut child = marspot_term::launch::spawn(Command::new(bin.path)
         .arg("relay")
-        .args([&path, upstream, &send])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .clean_spawn()?;
+        .args([&path, upstream, &send]), &marspot_term::launch::Opts::stdio(marspot_term::launch::Io::Piped, marspot_term::launch::Io::Null, marspot_term::launch::Io::Null))?;
     let deadline = Instant::now() + RELAY_START;
     while !(path.exists() && send.exists()) {
         if Instant::now() > deadline || child.try_wait()?.is_some() {

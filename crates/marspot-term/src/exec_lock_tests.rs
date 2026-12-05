@@ -20,7 +20,7 @@ fn a_child_started_while_a_connection_is_accepted_takes_nothing() {
     drop(client.join().unwrap());
     drop(got);
     // plain: the window is real and std's own child lands in it
-    assert_eq!(seen, Seen { plain: true, clean: false });
+    assert_eq!(seen, Seen { plain: true, launched: false });
 }
 
 #[test]

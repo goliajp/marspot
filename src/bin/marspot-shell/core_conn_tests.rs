@@ -4,7 +4,6 @@
 
 use super::*;
 use std::io::Read;
-use std::process::Stdio;
 
 /// A conn to a real child that never touches the socket, the far end
 /// of that socket, which the test reads or leaves unread, and the
@@ -15,7 +14,7 @@ fn conn_to_silent_core() -> (CoreConn, UnixStream, Sender<ShellInbox>) {
     // macOS refuses socket options once the other end is closed
     theirs.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     let (inbox, control_rx) = mpsc::channel();
-    let child = Command::new("/bin/sleep").arg("30").stdin(Stdio::null()).spawn().unwrap();
+    let child = marspot_term::launch::spawn(Command::new("/bin/sleep").arg("30"), &Default::default()).unwrap();
     let now = Instant::now();
     let conn = CoreConn {
         child: Some(child),

@@ -178,6 +178,20 @@ pub fn kill9(pid: i32) {
     unsafe { marspot_sys::kill(pid, marspot_sys::SIGKILL) };
 }
 
+/// [`kill9`], then wait until the process is gone.  A SIGKILL only
+/// marks the process: one with a thread inside an uninterruptible wait
+/// exits when that wait ends, and until then its pid answers and its
+/// listening socket still takes connections.
+pub fn kill9_gone(pid: i32) {
+    kill9(pid);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    // gone, or a zombie its new parent has not reaped yet
+    while alive(pid) && marspot_term::platform::pid_start_us(pid).is_some() {
+        assert!(Instant::now() < deadline, "pid {pid} still runs 10 s after its SIGKILL");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 impl Drop for Sandbox {
     fn drop(&mut self) {
         if std::thread::panicking() {

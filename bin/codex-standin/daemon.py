@@ -51,7 +51,13 @@ class Daemon:
         wsrpc.at_short(path, s.bind)
         s.listen(16)
         if self.managed:
-            self._pid_file()
+            gate = os.environ.get("CODEX_STANDIN_PID_GATE")
+            if gate:
+                # a test holds the daemon here, listening without its pid
+                # file, until it closes its end of this fifo
+                with open(gate) as g:
+                    g.read()
+            self._pid_file("daemon.pid")
         s.settimeout(30)
         while True:
             try:
@@ -64,10 +70,10 @@ class Daemon:
                 continue
             threading.Thread(target=self._conn, args=(c,), daemon=True).start()
 
-    def _pid_file(self):
+    def _pid_file(self, name):
         d = os.path.join(self.home, "app-server-daemon")
         os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, "daemon.pid"), "w") as f:
+        with open(os.path.join(d, name), "w") as f:
             f.write('{"pid":%d,"version":"%s"}\n' % (os.getpid(), self.version))
 
     def _conn(self, sock):
@@ -248,4 +254,10 @@ class Daemon:
 
 def main(home, version, fixture_path, managed):
     fixture = json.load(open(fixture_path)) if fixture_path else {}
-    Daemon(home, version, fixture, managed).serve()
+    d = Daemon(home, version, fixture, managed)
+    if managed:
+        # the stand-in's own record, from its first moment: codex writes
+        # daemon.pid only once it listens, and a test's cleanup has to
+        # find a daemon still starting
+        d._pid_file("standin-daemon.pid")
+    d.serve()

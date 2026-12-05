@@ -13,7 +13,6 @@ use std::sync::atomic::{AtomicI32, Ordering};
 
 use super::client;
 use super::{Op, Request, Response};
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// The command's pid while it runs; 0 before.
 static CHILD: AtomicI32 = AtomicI32::new(0);
@@ -36,12 +35,12 @@ fn handle(sig: marspot_sys::c_int, f: extern "C" fn(marspot_sys::c_int)) {
 
 /// Run `cmd`, tell the app run `id` ended, and end as it did; the exit
 /// code when it could not be started.
-pub fn run(mut cmd: Command, id: u64, name: &str) -> u8 {
+pub fn run(cmd: Command, id: u64, name: &str) -> u8 {
     handle(marspot_sys::SIGINT, leave);
     handle(marspot_sys::SIGQUIT, leave);
     handle(marspot_sys::SIGHUP, pass_on);
     handle(marspot_sys::SIGTERM, pass_on);
-    let mut child = match cmd.clean_spawn() {
+    let mut child = match marspot_term::launch::spawn(&cmd, &Default::default()) {
         Ok(c) => c,
         Err(err) => {
             eprintln!("marspot-peer run: {name}: {err}");

@@ -73,12 +73,10 @@ pub(crate) use macos::OwnerWatch;
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use marspot_term::clean_spawn::CleanSpawn;
     use std::fs::File;
     use std::io::{Read, Seek, SeekFrom, Write};
     use std::os::fd::AsRawFd;
-    use std::os::unix::process::CommandExt;
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
     use marspot_term::owner::{self, Record};
     use marspot_term::{lx_event, lx_warn, platform, session_registry};
@@ -233,10 +231,13 @@ mod macos {
                 // what the shell that asks hands over: its own settings, nothing else
                 cmd.envs(r.heir_env.iter().filter(|(k, _)| k.starts_with("MARSPOT_")).map(|(k, v)| (k, v)));
             }
-            // a group of its own: the pane's hangup is not for it
-            cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).process_group(0);
-            // clean_spawn: the shell must not hold this pane's terminal or frame region open
-            match cmd.clean_spawn() {
+            // never fork here: this process has other threads.  /dev/null
+            // as 0-2 and nothing else of ours: the shell must not hold this
+            // pane's terminal or frame region open.  A group of its own:
+            // the pane's hangup is not for it
+            use marspot_term::launch::{Io, Opts};
+            let opts = Opts { pgroup: Some(0), ..Opts::stdio(Io::Null, Io::Null, Io::Null) };
+            match marspot_term::launch::spawn(&cmd, &opts) {
                 Ok(child) => {
                     let pid = child.id() as i32;
                     // its exit is collected in `look`, whether it became the shell or not

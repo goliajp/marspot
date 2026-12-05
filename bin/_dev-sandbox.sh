@@ -16,13 +16,12 @@
 #     started, and only while they still run with this state dir.
 #   - dev_wipe_state removes the SANDBOX tree only.
 
-# Sandbox state dir.  /tmp keeps the unix socket path short (macOS caps
-# sun_path at 104 bytes) and survives nothing — a fresh box is fine.
-# Callers set ROOT before sourcing this; define it when they have not, so
-# a function here cannot build a path out of an empty variable.  Unset, it
-# expanded to an absolute-looking `/crates/...` that reads as a missing
-# file rather than a missing variable.
+# Sandbox state dir: /tmp keeps the unix socket path short (sun_path <= 104).
+# Callers set ROOT before sourcing this; define it when they have not, so no
+# function here builds a path such as `/crates/...` out of an empty variable.
 ROOT="${ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || pwd)}"
+# shellcheck source=bin/_entry-shell.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_entry-shell.sh"
 
 export MARSPOT_STATE_DIR="${MARSPOT_STATE_DIR:-/tmp/marspot-dev}"
 # the accounts directory every marspot process shares (leases, usage
@@ -277,7 +276,7 @@ dev_pane_shell_pids() {
   for e in "$MARSPOT_STATE_DIR"/sessions/*/entry.toml; do
     [[ -f $e ]] || continue
     p=$(sed -n 's/^pid = \([0-9][0-9]*\)$/\1/p' "$e")
-    s=$(sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$e")
+    s=$(entry_shell_pid "$e")
     if [[ -n $p && -n $s ]] && _dev_is_ours "$p" && kill -0 "$s" 2>/dev/null; then echo "$s"; fi
   done
   return 0

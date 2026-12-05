@@ -18,7 +18,7 @@
 //! that wires panes into a window.
 
 use std::os::unix::net::UnixStream;
-use std::process::Child;
+use marspot_term::launch::Child;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 

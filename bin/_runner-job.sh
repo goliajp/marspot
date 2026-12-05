@@ -20,7 +20,7 @@
 #   rj_drop                  DIR and the PATHs gone, when no job started
 
 # shellcheck disable=SC2034 # copied by the scripts that source this
-RJ_TOOLS=(_runner-job-run.sh _run-end.sh _stop-pids.sh _lsregister.sh _run-leftovers.sh _run-leftovers.py
+RJ_TOOLS=(_runner-job-run.sh _run-end.sh _entry-shell.sh _stop-pids.sh _lsregister.sh _run-leftovers.sh _run-leftovers.py
   _ls-leftovers.sh _e2e_lsreg.py _e2e_tiles.py _e2e-own-jobs.py)
 RJ_SSH=(-o ConnectTimeout=10 -o ServerAliveInterval=5 -o ServerAliveCountMax=3)
 RJ_DIR=""

@@ -6,7 +6,6 @@
 //! people; this reads its text.  It is run when a shell takes the place
 //! of another and at no other time.
 
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// One application record.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,16 +65,12 @@ fn record_of(block: &str) -> Option<Record> {
 /// The record of one process, from `lsappinfo info`: the same text as
 /// one entry of the list, without its number.
 pub(crate) fn of_pid(pid: i32) -> Option<Record> {
-    let out = std::process::Command::new("/usr/bin/lsappinfo")
-        .args(["info", &pid.to_string()])
-        .stdin(std::process::Stdio::null())
-        .clean_output()
-        .ok()?;
+    let out = marspot_term::launch::output(std::process::Command::new("/usr/bin/lsappinfo").args(["info", &pid.to_string()])).ok()?;
     record_of(&String::from_utf8_lossy(&out.stdout)).filter(|r| r.pid == pid)
 }
 
 pub(crate) fn list() -> Vec<Record> {
-    match std::process::Command::new("/usr/bin/lsappinfo").arg("list").stdin(std::process::Stdio::null()).clean_output() {
+    match marspot_term::launch::output(std::process::Command::new("/usr/bin/lsappinfo").arg("list")) {
         Ok(out) => parse(&String::from_utf8_lossy(&out.stdout)),
         Err(_) => Vec::new(),
     }

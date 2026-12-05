@@ -36,7 +36,7 @@ ours() {
 
 # by the registry: a pane's shell may have been started by launchd, not
 # as its session's child, and `ps` shows no environment for it
-pane_shells() { sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$STATE"/sessions/*/entry.toml 2>/dev/null; }
+pane_shells() { local e; for e in "$STATE"/sessions/*/entry.toml; do [[ -f $e ]] && entry_shell_pid "$e"; done; return 0; }
 
 # the app and the sampler are recorded as they start
 # (run_note) and stopped by that record; a second signal does not cut

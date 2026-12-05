@@ -16,7 +16,6 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use super::model::{ancestor_pids, short_effort, short_model, ModelBadge};
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// Where the status-line hook drops per-session model records: one
 /// file per session, named by the session uuid — which is also the
@@ -160,11 +159,9 @@ pub(super) fn run_chained_statusline(payload: &str) {
         return;
     };
     use std::io::Write;
-    let Ok(mut child) = std::process::Command::new("sh")
+    let Ok(mut child) = marspot_term::launch::spawn(std::process::Command::new("sh")
         .arg("-c")
-        .arg(&cmd)
-        .stdin(std::process::Stdio::piped())
-        .clean_spawn()
+        .arg(&cmd), &marspot_term::launch::Opts { stdin: marspot_term::launch::Io::Piped, ..Default::default() })
     else {
         return;
     };

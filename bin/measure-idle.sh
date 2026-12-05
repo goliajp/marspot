@@ -71,6 +71,8 @@ set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 RESULTS_DIR="$ROOT/bench/results"
+# shellcheck source=bin/_entry-shell.sh
+source "$ROOT/bin/_entry-shell.sh"
 
 APP=""
 SESSIONS=""
@@ -167,7 +169,7 @@ count_shells() {
   # the session registry names it
   if [[ $APP == marspot* ]]; then
     for e in "${MARSPOT_STATE_DIR:-$HOME/Library/Application Support/marspot}"/sessions/*/entry.toml; do
-      s=$(sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$e" 2>/dev/null)
+      s=$(entry_shell_pid "$e")
       [[ ",$pids," == *",$(sed -n 's/^pid = \([0-9][0-9]*\)$/\1/p' "$e" 2>/dev/null),"* ]] || continue
       [[ -n $s ]] && kill -0 "$s" 2>/dev/null && n=$((n + 1))
     done

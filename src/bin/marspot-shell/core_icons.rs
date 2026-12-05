@@ -19,7 +19,6 @@ use marspot_chan::{channel, Receiver, Sender};
 
 use marspot::app::EventProxy;
 use marspot::{lx_event, lx_warn};
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// `(symbol, point_px, side, mask)`.
 pub(crate) type Drawn = (u16, u16, u16, Vec<u8>);
@@ -118,10 +117,9 @@ fn from_recorded(file: &[u8], batch: &[(u16, u16)]) -> (Vec<Drawn>, Vec<(u16, u1
 fn draw_with(drawer: &std::path::Path, batch: &[(u16, u16)]) -> Vec<Drawn> {
     let list: Vec<String> = batch.iter().map(|(s, p)| format!("{s}:{p}")).collect();
     let started = std::time::Instant::now();
-    let out = match std::process::Command::new(drawer)
+    let out = match marspot_term::launch::output_quiet(std::process::Command::new(drawer)
         .arg(DRAW_ARG)
-        .arg(list.join(","))
-        .clean_output_quiet()
+        .arg(list.join(",")))
     {
         Ok(out) if out.status.success() => out.stdout,
         Ok(out) => {

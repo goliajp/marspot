@@ -181,12 +181,9 @@ fn spawn_open_with(arg: &str, reveal: bool) {
     if reveal {
         cmd.arg("-R");
     }
-    if let Err(e) = cmd
-        .arg(arg)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .spawn()
-    {
+    cmd.arg(arg);
+    use marspot_term::launch::{self, Io, Opts};
+    if let Err(e) = launch::spawn(&cmd, &Opts::stdio(Io::Null, Io::Null, Io::Inherit)) {
         lx_warn!(
             "core.link_open_failed",
             &format!("{e}"),

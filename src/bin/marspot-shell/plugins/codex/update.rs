@@ -10,7 +10,7 @@
 
 use marspot_term::id_hash::{IdMap, IdSet};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -18,7 +18,6 @@ use std::time::{Duration, Instant};
 use marspot::fs_watch::Watcher;
 use marspot_proc::ProcId;
 use marspot_term::{lx_info, lx_warn};
-use marspot_term::clean_spawn::CleanSpawn;
 
 /// A codex release, `major.minor.patch`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -185,15 +184,13 @@ pub(crate) fn install(home: &Path) -> Result<(), String> {
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let r = (|| {
         let script = super::installer::script(&dir)?;
-        let ran = Command::new("/bin/sh")
+        let ran = marspot_term::launch::output(Command::new("/bin/sh")
             .arg(&script)
             .env("CODEX_NON_INTERACTIVE", "1")
             .env("CODEX_HOME", home)
             // where it installs the command; with it on PATH the
             // installer has no reason to edit a shell profile
-            .env("PATH", path_with_local_bin())
-            .stdin(Stdio::null())
-            .clean_output()
+            .env("PATH", path_with_local_bin()))
             .map_err(|e| format!("sh: {e}"))?;
         if !ran.status.success() {
             return Err(format!("installer: {} {}", ran.status, tail(&ran.stderr)));

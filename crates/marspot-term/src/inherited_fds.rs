@@ -56,12 +56,18 @@ mod tests {
     use std::process::Command;
     use std::os::unix::process::CommandExt;
 
+    /// A child that prints `open<n> ` for each of `fds` it has open.
+    fn looking_for(fds: &[RawFd]) -> Command {
+        let mut cmd = Command::new("/usr/bin/perl");
+        cmd.arg("-e").arg(format!("{}print \"open$_ \" for grep {{ is_open($_) }} @ARGV", crate::fd_window::IS_OPEN_PL));
+        cmd.args(fds.iter().map(|f| f.to_string()));
+        cmd
+    }
+
     /// Which of `fds` a child process finds open after exec.
     fn open_in_child(fds: &[RawFd], keep: &'static [RawFd]) -> String {
-        let list = fds.iter().map(|f| f.to_string()).collect::<Vec<_>>().join(" ");
         let limit = close_limit();
-        let mut cmd = Command::new("/bin/sh");
-        cmd.arg("-c").arg(format!("for f in {list}; do [ -e /dev/fd/$f ] && printf 'open%s ' $f; done; true"));
+        let mut cmd = looking_for(fds);
         unsafe {
             cmd.pre_exec(move || {
                 close_inherited(limit, keep);
@@ -89,9 +95,8 @@ mod tests {
         let b = leaky_fd();
         let fds = [a.as_raw_fd(), b.as_raw_fd()];
         // control: without the call both arrive
-        let mut cmd = Command::new("/bin/sh");
-        cmd.arg("-c").arg(format!("[ -e /dev/fd/{} ] && printf open", fds[0]));
-        assert_eq!(String::from_utf8(cmd.output().unwrap().stdout).unwrap(), "open");
+        let control = looking_for(&fds).output().unwrap().stdout;
+        assert_eq!(String::from_utf8(control).unwrap(), format!("open{} open{} ", fds[0], fds[1]));
         assert_eq!(open_in_child(&fds, &[]), "");
     }
 

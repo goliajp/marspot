@@ -61,6 +61,10 @@ def daemon_up(home, version):
     except OSError:
         pass
     logdir = os.path.join(home, "app-server-daemon")
+    # the log directory and the fork are one step no signal splits: once
+    # the directory is there a daemon comes, which a test's cleanup counts on
+    held = {signal.SIGTERM, signal.SIGHUP, signal.SIGINT, signal.SIGQUIT}
+    was = signal.pthread_sigmask(signal.SIG_BLOCK, held)
     os.makedirs(logdir, exist_ok=True)
     pid = os.fork()
     if pid == 0:
@@ -72,11 +76,13 @@ def daemon_up(home, version):
         os.dup2(null, 0)
         os.dup2(log, 1)
         os.dup2(log, 2)
+        signal.pthread_sigmask(signal.SIG_SETMASK, was)
         # through the compiled launcher, as codex runs its own binary: on
         # macOS the environment of python itself is not readable, and a
         # test run finds what it left behind by its environment
         exe = os.environ["CODEX_STANDIN_EXE"]
         os.execv(exe, [exe, "--daemon", home, version, "managed"])
+    signal.pthread_sigmask(signal.SIG_SETMASK, was)
     os.waitpid(pid, 0)
     for _ in range(200):
         try:

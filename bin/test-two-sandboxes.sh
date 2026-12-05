@@ -88,7 +88,7 @@ SID=$(first_pane "$A") || die "$A: no pane"
 run_in_pane "$A" "$SID" "$WORK/a.txt"
 wait_shows "$A" "$SID" MARK-A 10 || die "$A: the pane never showed what its program printed"
 A_PID=$(entry "$A" "$SID" pid)
-A_SHELL=$(entry "$A" "$SID" shell_child_pid)
+A_SHELL=$(wait_entry_shell_pid "$A/sessions/$SID/entry.toml" 30) || die "$A: the pane's session never named its shell"
 echo "  A: session $SID pid $A_PID shell $A_SHELL region $(entry "$A" "$SID" shm_name)"
 
 launch "$B" "$SHELL_BIN"
@@ -97,7 +97,7 @@ SID_B=$(first_pane "$B") || die "$B: no pane"
 run_in_pane "$B" "$SID" "$WORK/b.txt"
 wait_shows "$B" "$SID" MARK-B 10 || die "$B: the pane never showed what its program printed"
 B_PID=$(entry "$B" "$SID" pid)
-B_SHELL=$(entry "$B" "$SID" shell_child_pid)
+B_SHELL=$(wait_entry_shell_pid "$B/sessions/$SID/entry.toml" 30) || die "$B: the pane's session never named its shell"
 echo "  B: session $SID pid $B_PID shell $B_SHELL region $(entry "$B" "$SID" shm_name)"
 sleep 1
 

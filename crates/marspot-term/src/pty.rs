@@ -1,14 +1,12 @@
 //! Pseudo-terminal management.
 //!
-//! Wraps macOS's `forkpty` syscall to spawn a child process with a controlling
-//! terminal attached. Read/write happens on the master file descriptor; the
+//! A child process with a controlling terminal attached (started by
+//! `pty_spawn`). Read/write happens on the master file descriptor; the
 //! child's stdin/stdout/stderr are wired to the slave side.
 
-use std::ffi::CString;
 use std::io;
-use std::os::raw::{c_char, c_int};
+use std::os::raw::c_int;
 use std::os::unix::io::RawFd;
-use std::ptr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalSize {
@@ -112,163 +110,11 @@ pub struct Pty {
 }
 
 impl Pty {
+    /// The shell of `config` on a new terminal, started without a fork
+    /// (see `pty_spawn`).
     pub fn spawn(config: PtyConfig) -> io::Result<Self> {
-        // Pre-allocate everything we'll need post-fork. The window between
-        // fork and execv must only call async-signal-safe functions, so no
-        // allocations after forkpty() returns in the child.
-        let program = CString::new(config.program.as_bytes()).map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidInput, "program path contains NUL")
-        })?;
-        let argv0 = match config.argv0.as_ref() {
-            Some(s) => CString::new(s.as_bytes())
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "argv0 contains NUL"))?,
-            None => program.clone(),
-        };
-        let arg_cstrings: Vec<CString> = config
-            .args
-            .iter()
-            .map(|a| CString::new(a.as_bytes()))
-            .collect::<Result<_, _>>()
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "argument contains NUL"))?;
-        let cwd_cstring: Option<CString> = match config.cwd.as_ref() {
-            Some(p) => Some(
-                CString::new(p.as_bytes())
-                    .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "cwd contains NUL"))?,
-            ),
-            None => None,
-        };
-
-        // argv[0] = override-or-program, argv[1..] = args, argv[last] = NULL
-        let mut argv: Vec<*const c_char> = Vec::with_capacity(arg_cstrings.len() + 2);
-        argv.push(argv0.as_ptr());
-        for arg in &arg_cstrings {
-            argv.push(arg.as_ptr());
-        }
-        argv.push(ptr::null());
-
-        // Filtered child environment, built pre-fork (allocation is
-        // banned post-fork).  `None` when no prefixes are configured —
-        // the child then inherits the parent env untouched, exactly
-        // the pre-existing behaviour.  The child can't call
-        // `unsetenv` (not async-signal-safe), so instead we swap the
-        // global `environ` POINTER to this snapshot in the child —
-        // a plain store, AS-safe — and let execvp (which reads
-        // `environ` for both the child env and its PATH search) pick
-        // it up.  Parent-side env is never modified.
-        let filtered_env: Option<(Vec<CString>, Vec<*const c_char>)> =
-            if config.env_remove_prefixes.is_empty() && config.env_set.is_empty() {
-                None
-            } else {
-                use std::os::unix::ffi::OsStrExt;
-                let mut kept: Vec<CString> = Vec::new();
-                for (k, v) in std::env::vars_os() {
-                    let kb = k.as_bytes();
-                    if config
-                        .env_remove_prefixes
-                        .iter()
-                        .any(|p| kb.starts_with(p.as_bytes()))
-                    {
-                        continue;
-                    }
-                    let mut kv = Vec::with_capacity(kb.len() + 1 + v.as_bytes().len());
-                    kv.extend_from_slice(kb);
-                    kv.push(b'=');
-                    kv.extend_from_slice(v.as_bytes());
-                    match CString::new(kv) {
-                        Ok(c) => kept.push(c),
-                        // An interior NUL can't be expressed in envp;
-                        // such an entry is already unusable — drop it.
-                        Err(_) => continue,
-                    }
-                }
-                // After the removals, so a name the filter would have
-                // taken out can still be handed to this pane on
-                // purpose. Anything already present under the same
-                // name is dropped -- the inherited one is the
-                // launcher's, this one is ours.
-                for (k, v) in &config.env_set {
-                    let prefix = format!("{k}=");
-                    kept.retain(|c| !c.to_bytes().starts_with(prefix.as_bytes()));
-                    if let Ok(c) = CString::new(format!("{k}={v}")) {
-                        kept.push(c);
-                    }
-                }
-                let mut ptrs: Vec<*const c_char> = kept.iter().map(|c| c.as_ptr()).collect();
-                ptrs.push(ptr::null());
-                Some((kept, ptrs))
-            };
-
-        let winsize = marspot_sys::winsize {
-            ws_row: config.size.rows,
-            ws_col: config.size.cols,
-            ws_xpixel: config.size.pixel_width,
-            ws_ypixel: config.size.pixel_height,
-        };
-
-        let mut master_fd: c_int = -1;
-        let close_limit = crate::inherited_fds::close_limit();
-        // SAFETY: forkpty is the standard POSIX/BSD primitive for spawning a
-        // controlling-terminal child.  We pass NULL for the slave name (we
-        // don't need it back) and NULL termios (use defaults).
-        // forkpty opens the pty pair without close-on-exec and forks: under
-        // the exec lock no self-exec of this process carries the pair off
-        // half made. The child never leaves the closure (the lock it copied
-        // is never released there): it execs or exits.
-        let pid = crate::exec_lock::creating(|| {
-            let pid = unsafe { marspot_sys::forkpty(&mut master_fd, ptr::null_mut(), ptr::null_mut(), &winsize as *const _ as *mut _) };
-            if pid == 0 {
-                // Child.  Only async-signal-safe calls allowed here.
-                // `chdir` is on the AS-safe list (POSIX-2008); falling
-                // through to execvp on chdir failure rather than crashing
-                // means a stale cwd path just leaves the shell wherever
-                // forkpty put us.
-                unsafe {
-                    if let Some(ref c) = cwd_cstring {
-                        marspot_sys::chdir(c.as_ptr());
-                    }
-                    // the shell needs its terminal and nothing else of ours
-                    crate::inherited_fds::close_inherited(close_limit, &[]);
-                    // nor our signals: this process is Rust and ignores
-                    // SIGPIPE, and an ignored signal survives exec -- the
-                    // shell's `yes | head` would end in "Broken pipe".
-                    // A blocked mask would survive the same way, and so
-                    // does what this process was started with: one that
-                    // ignores SIGHUP (nohup, a background job) had a shell
-                    // that cannot trap it and outlives its pane.
-                    for sig in [marspot_sys::SIGPIPE, marspot_sys::SIGHUP, marspot_sys::SIGINT, marspot_sys::SIGQUIT, marspot_sys::SIGTERM] {
-                        marspot_sys::signal(sig, marspot_sys::SIG_DFL);
-                    }
-                    let mut none: marspot_sys::sigset_t = std::mem::zeroed();
-                    marspot_sys::sigemptyset(&mut none);
-                    marspot_sys::sigprocmask(marspot_sys::SIG_SETMASK, &none, ptr::null_mut());
-                    // Swap in the filtered env before exec.  The pointer
-                    // store is async-signal-safe (no allocation, no locks)
-                    // — this is why the array was fully built pre-fork.
-                    // execvp reads `environ`
-                    // for the child env AND its PATH search, so the
-                    // filtered PATH (kept — only configured prefixes are
-                    // dropped) still resolves relative program names.
-                    if let Some((_, ref ptrs)) = filtered_env {
-                        crate::platform::set_environ(ptrs.as_ptr() as *mut *mut c_char);
-                    }
-                    // execvp does PATH search for relative names (e.g. "tmux")
-                    // while still matching execv's behaviour for absolute
-                    // paths.  Strict execv would refuse "tmux" outright.
-                    marspot_sys::execvp(program.as_ptr(), argv.as_ptr());
-                    // execvp only returns on failure.
-                    marspot_sys::_exit(127);
-                }
-            }
-            if pid < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(pid)
-        })?;
-
-        Ok(Pty {
-            master: master_fd,
-            child: pid,
-        })
+        let (master, child) = crate::pty_spawn::spawn(&config)?;
+        Ok(Pty { master: std::os::fd::IntoRawFd::into_raw_fd(master), child })
     }
 
     pub fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
@@ -595,14 +441,14 @@ mod tests {
             marspot_sys::fcntl(fd, marspot_sys::F_SETFD, flags & !marspot_sys::FD_CLOEXEC);
         }
         let mut pty = Pty::spawn(PtyConfig {
-            program: "/bin/sh".into(),
-            args: vec!["-c".into(), format!("[ -e /dev/fd/{fd} ] && echo LEAKED{fd}; echo DONE")],
+            program: "/usr/bin/perl".into(),
+            args: vec!["-e".into(), format!("{}print \"LEAKED{fd}\\n\" if is_open({fd}); print \"DONE\\n\"", crate::fd_window::IS_OPEN_PL)],
             size: TerminalSize::default(),
             argv0: None,
             cwd: None,
             ..Default::default()
         })
-        .expect("spawn /bin/sh");
+        .expect("spawn perl");
         let out = String::from_utf8_lossy(&drain_until_eof_or_timeout(&mut pty, Duration::from_secs(2))).into_owned();
         assert!(out.contains("DONE"), "{out:?}");
         assert!(!out.contains("LEAKED"), "{out:?}");

@@ -6,9 +6,9 @@ use std::io;
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use marspot_term::launch::Child;
+use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -22,9 +22,9 @@ use crate::root::Root;
 const COLS: u16 = 120;
 const ROWS: u16 = 40;
 const SHM_TARGET_FD: RawFd = 4;
-/// What a booting session may take to register and answer: it may be
-/// applying a large saved screen first.
-const BOOT: Duration = Duration::from_secs(10);
+/// What a booting session may take to register and answer, then to
+/// start its shell (see `session_start`).
+use marspot_term::session_start::{BOOT, SHELL};
 
 pub(crate) struct Spawned {
     pub child: Child,
@@ -50,30 +50,23 @@ pub(crate) fn spawn(root: &Root, bin: &Path, id: u64, cwd: &Path) -> io::Result<
         .env("MARSPOT_SHM_NAME", regions.grid_name().to_string_lossy().as_ref())
         .env("MARSPOT_INITIAL_CWD", cwd)
         .env_remove("MARSPOT_SHADOW_OF")
-        .env_remove("MARSPOT_SHADOW_IDLE_S")
-        // the host's own stdio may be a pipe its parent reads to the end:
-        // a session that outlives the host must not hold it open
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .env_remove("MARSPOT_SHADOW_IDLE_S");
     sweep_env(ExecKind::SessionSpawn, &mut cmd);
-    let limit = marspot_term::inherited_fds::close_limit();
-    // SAFETY: between fork and exec only dup2, fcntl and close run.
-    unsafe {
-        cmd.pre_exec(move || {
-            if raw != SHM_TARGET_FD && marspot_sys::dup2(raw, SHM_TARGET_FD) < 0 {
-                return Err(io::Error::last_os_error());
-            }
-            let fl = marspot_sys::fcntl(SHM_TARGET_FD, marspot_sys::F_GETFD);
-            marspot_sys::fcntl(SHM_TARGET_FD, marspot_sys::F_SETFD, fl & !marspot_sys::FD_CLOEXEC);
-            marspot_term::inherited_fds::close_inherited(limit, &[SHM_TARGET_FD]);
-            Ok(())
-        });
-    }
-    let mut child = cmd.spawn()?;
+    // never a fork: a host has other threads.  The host's own stdio may
+    // be a pipe its parent reads to the end, and a session that outlives
+    // the host must not hold it open: /dev/null as 0-2, the frame region
+    // as fd 4, nothing else of the host's
+    use marspot_term::launch::{self, Io, Opts};
+    let fds = [(raw, SHM_TARGET_FD)];
+    let mut child = launch::spawn(&cmd, &Opts { fds: &fds, ..Opts::stdio(Io::Null, Io::Null, Io::Null) })?;
     note_spawned(child.id() as i32);
     drop(region);
-    match wait_registered(root, id, child.id() as i32).and_then(|e| Ok((connect(&e.socket, Instant::now() + BOOT)?, e))) {
+    let attached = wait_registered(root, id, child.id() as i32).and_then(|e| {
+        let control = connect(&e.socket, Instant::now() + BOOT)?;
+        marspot_term::session_start::await_shell(&control, Instant::now() + SHELL)?;
+        Ok((control, e))
+    });
+    match attached {
         Ok((control, entry)) => Ok(Spawned { child, control, entry }),
         Err(e) => {
             let _ = child.kill();

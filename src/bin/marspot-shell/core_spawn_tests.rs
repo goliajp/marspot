@@ -13,5 +13,5 @@ fn a_child_started_while_the_control_pair_is_made_inherits_neither_end() {
         unsafe { libc::close(fd) };
     }
     // plain: the window is real and std's own child lands in it
-    assert_eq!(seen, Seen { plain: true, clean: false });
+    assert_eq!(seen, Seen { plain: true, launched: false });
 }

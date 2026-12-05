@@ -256,7 +256,7 @@ same_consts!(consts_darwin:
     O_NOFOLLOW, O_EVTONLY, O_DIRECTORY, O_CLOEXEC,
     F_PREALLOCATE, F_ALLOCATECONTIG, F_ALLOCATEALL, F_PEOFPOSMODE,
     MADV_FREE_REUSABLE, MADV_FREE_REUSE,
-    AF_UNIX, SOCK_STREAM, SOL_SOCKET, SO_NOSIGPIPE, SOMAXCONN, SOL_LOCAL, LOCAL_PEERPID,
+    AF_UNIX, SOCK_STREAM, SO_NOSIGPIPE, SOMAXCONN, SOL_LOCAL, LOCAL_PEERPID,
     _CS_DARWIN_USER_TEMP_DIR,
     EVFILT_READ, EVFILT_VNODE, EVFILT_PROC, EVFILT_TIMER, EVFILT_USER, EV_ADD, EV_ONESHOT, EV_CLEAR, EV_DELETE,
     NOTE_DELETE, NOTE_WRITE, NOTE_EXTEND, NOTE_ATTRIB, NOTE_RENAME, NOTE_REVOKE, NOTE_TRIGGER,
@@ -270,9 +270,11 @@ same_consts!(consts_darwin:
 
 same_fns!(fns_darwin:
     getrlimit: fn(c_int, *mut rlimit) -> c_int;
+    setrlimit: fn(c_int, *const rlimit) -> c_int;
     shm_open: fn(*const c_char, c_int; ...) -> c_int;
     mincore: fn(*const c_void, size_t, *mut c_char) -> c_int;
     forkpty: fn(*mut c_int, *mut c_char, *mut termios, *mut winsize) -> pid_t;
+    openpty: fn(*mut c_int, *mut c_int, *mut c_char, *mut termios, *mut winsize) -> c_int;
     kqueue: fn() -> c_int;
     kevent: fn(c_int, *const kevent, c_int, *mut kevent, c_int, *const timespec) -> c_int;
     sysctl: fn(*mut c_int, c_uint, *mut c_void, *mut size_t, *mut c_void, size_t) -> c_int;
@@ -288,4 +290,30 @@ same_fns!(fns_darwin:
         thread_inspect_t, thread_flavor_t, thread_info_t, *mut mach_msg_type_number_t
     ) -> kern_return_t;
     _NSGetEnviron: fn() -> *mut *mut *mut c_char;
+);
+
+same_types!(types_darwin_spawn: posix_spawnattr_t, posix_spawn_file_actions_t);
+
+// POSIX_SPAWN_SETSID, posix_spawn_file_actions_addinherit_np and
+// posix_spawn_file_actions_addchdir_np are not in the libc crate this
+// workspace locks, so they are checked against <spawn.h> by hand only
+same_consts!(consts_darwin_spawn:
+    POSIX_SPAWN_SETPGROUP, POSIX_SPAWN_SETSIGDEF, POSIX_SPAWN_SETSIGMASK, POSIX_SPAWN_CLOEXEC_DEFAULT,
+);
+
+same_fns!(fns_darwin_spawn:
+    posix_spawn: fn(
+        *mut pid_t, *const c_char, *const posix_spawn_file_actions_t, *const posix_spawnattr_t,
+        *const *mut c_char, *const *mut c_char
+    ) -> c_int;
+    posix_spawnattr_init: fn(*mut posix_spawnattr_t) -> c_int;
+    posix_spawnattr_destroy: fn(*mut posix_spawnattr_t) -> c_int;
+    posix_spawnattr_setflags: fn(*mut posix_spawnattr_t, c_short) -> c_int;
+    posix_spawnattr_setpgroup: fn(*mut posix_spawnattr_t, pid_t) -> c_int;
+    posix_spawnattr_setsigmask: fn(*mut posix_spawnattr_t, *const sigset_t) -> c_int;
+    posix_spawnattr_setsigdefault: fn(*mut posix_spawnattr_t, *const sigset_t) -> c_int;
+    posix_spawn_file_actions_init: fn(*mut posix_spawn_file_actions_t) -> c_int;
+    posix_spawn_file_actions_destroy: fn(*mut posix_spawn_file_actions_t) -> c_int;
+    posix_spawn_file_actions_adddup2: fn(*mut posix_spawn_file_actions_t, c_int, c_int) -> c_int;
+    posix_spawn_file_actions_addopen: fn(*mut posix_spawn_file_actions_t, c_int, *const c_char, c_int, mode_t) -> c_int;
 );

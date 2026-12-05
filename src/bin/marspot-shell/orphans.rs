@@ -90,8 +90,14 @@ pub fn orphans<'a>(
 ) -> Vec<ProcId> {
     rows.into_iter()
         // comm is the executable's file name, so this only skips the
-        // processes the exe check below would reject anyway
-        .filter(|r| r.comm == L3 && !registered.contains(&r.pid))
+        // processes the exe check below would reject anyway.  A child of
+        // a registered L3 is that L3's: a pane's shell still in its
+        // trampoline (which runs the L3's executable without our state
+        // directory, for as long as entering its directory and its exec
+        // take, unbounded once its spawn has returned) or a probe of an
+        // update; its parent ends it, and a hangup here would end the
+        // pane's shell
+        .filter(|r| r.comm == L3 && !registered.contains(&r.pid) && !registered.contains(&r.ppid))
         .filter(|r| {
             exe(r.pid)
                 .zip(state_dir(r.pid))
@@ -236,6 +242,41 @@ mod tests {
 
     fn row(pid: i32, comm: &str) -> ProcRow {
         crate::observe::tests::row(pid, 1, comm)
+    }
+
+    /// An unregistered L3 executable whose parent is a registered L3 is
+    /// that L3's pane shell on its way, however long it takes; one whose
+    /// parent is not registered is judged as any other.
+    #[test]
+    fn a_child_of_a_registered_l3_is_never_an_orphan() {
+        let l3 = PathBuf::from("/opt/m/marspot-session");
+        let child = |pid, ppid| crate::observe::tests::row(pid, ppid, L3);
+        let rows = [row(12, L3), child(20, 12), child(21, 30), child(22, 1)];
+        let registered: IdSet<i32> = [12].into_iter().collect();
+        let default = Install::new(vec![l3.clone()], &paths::default_state_root());
+        // a trampoline's environment has no MARSPOT_STATE_DIR
+        let got: Vec<i32> = orphans(&rows, &registered, &default, |_| Some(l3.clone()), |_| Some(None))
+            .into_iter()
+            .map(|i| i.pid)
+            .collect();
+        assert_eq!(got, vec![21, 22], "20 belongs to the registered 12");
+
+        // and read off real processes: this test stands in for the L3
+        let tmp = TempDir::new("orphans-parent");
+        let l3 = tmp.path().join(L3);
+        std::fs::copy(std::env::current_exe().unwrap(), &l3).unwrap();
+        let install = Install::new(vec![l3.clone()], tmp.path());
+        let mut child = run_helper(&l3, Some(tmp.path()));
+        let pid = child.id() as i32;
+        let t = table_when(pid, L3);
+        let rows = t.rows().iter().filter(|r| r.pid == pid);
+        let us: IdSet<i32> = [std::process::id() as i32].into_iter().collect();
+        let under_us = orphans(rows.clone(), &us, &install, marspot_term::platform::pid_exe_path, state_dir_of);
+        let alone = orphans(rows, &IdSet::default(), &install, marspot_term::platform::pid_exe_path, state_dir_of);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(under_us.is_empty(), "{under_us:?}");
+        assert_eq!(alone.iter().map(|i| i.pid).collect::<Vec<_>>(), vec![pid]);
     }
 
     #[test]

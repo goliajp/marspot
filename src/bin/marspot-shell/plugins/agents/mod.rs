@@ -26,14 +26,14 @@ use std::ffi::{OsStr, OsString};
 use std::io::Read;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use marspot_chan::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
 use marspot_term::{lx_info, lx_warn};
 
 use crate::plugins::codex;
-use marspot_term::clean_spawn::CleanSpawn;
+use marspot_term::launch::{self, Io, Opts};
 
 pub(crate) use consent::{fixtures as stand_in_installers, follow_answers, may_update, Running};
 
@@ -75,6 +75,8 @@ const SHELL_WITHIN: Duration = Duration::from_secs(15);
 /// A newly signed binary's first run is checked by the system before
 /// it starts, which has taken most of a minute.
 const VERSION_WITHIN: Duration = Duration::from_secs(120);
+
+const PIPED_STDOUT: Opts = Opts::stdio(Io::Null, Io::Piped, Io::Null);
 
 /// Start the thread; it ends when what this returns is dropped.  Not in
 /// a sandbox: it shares the developer's HOME and the network.
@@ -142,13 +144,9 @@ impl Places {
 fn login_path() -> Option<OsString> {
     const MARK: &str = "__marspot_path__";
     let shell = std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into());
-    let mut child = Command::new(shell)
-        .args(["-ilc", &format!("printf '{MARK}%s{MARK}' \"$PATH\"")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .clean_spawn()
-        .ok()?;
+    let mut cmd = Command::new(shell);
+    cmd.args(["-ilc", &format!("printf '{MARK}%s{MARK}' \"$PATH\"")]);
+    let mut child = launch::spawn(&cmd, &PIPED_STDOUT).ok()?;
     let deadline = Instant::now() + SHELL_WITHIN;
     loop {
         match child.try_wait() {
@@ -287,7 +285,7 @@ fn fetch(url: &str, to: &Path) -> Result<(), String> {
 /// Run to the end with no terminal to ask anything on; its output when
 /// it succeeds.
 fn run(cmd: &mut Command, what: &str) -> Result<Vec<u8>, String> {
-    let out = cmd.stdin(Stdio::null()).clean_output().map_err(|e| format!("{what}: {e}"))?;
+    let out = launch::output(cmd).map_err(|e| format!("{what}: {e}"))?;
     if !out.status.success() {
         return Err(format!("{what}: {} {}", out.status, codex::tail(&out.stderr)));
     }
@@ -298,13 +296,7 @@ fn run(cmd: &mut Command, what: &str) -> Result<Vec<u8>, String> {
 /// binary runs at all.
 fn version(bin: &Path) -> Result<String, String> {
     let name = bin.display();
-    let mut child = Command::new(bin)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .clean_spawn()
-        .map_err(|e| format!("{name}: {e}"))?;
+    let mut child = launch::spawn(Command::new(bin).arg("--version"), &PIPED_STDOUT).map_err(|e| format!("{name}: {e}"))?;
     let deadline = Instant::now() + VERSION_WITHIN;
     let status = loop {
         match child.try_wait() {

@@ -89,12 +89,12 @@ same_consts!(consts_common:
     F_DUPFD, F_GETFD, F_SETFD, F_GETFL, F_SETFL, FD_CLOEXEC,
     LOCK_EX, LOCK_NB, LOCK_UN,
     PROT_READ, PROT_WRITE, MAP_SHARED, MADV_DONTNEED,
-    POLLIN, POLLERR, POLLHUP, POLLNVAL,
-    TIOCGWINSZ, TIOCSWINSZ,
+    POLLIN, POLLERR, POLLHUP, POLLNVAL, MSG_PEEK, SOL_SOCKET, SO_RCVLOWAT,
+    TIOCGWINSZ, TIOCSWINSZ, TIOCSCTTY,
     SIGHUP, SIGINT, SIGQUIT, SIGKILL, SIGUSR1, SIGPIPE, SIGTERM, SIGCONT,
     SIG_DFL, SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK, SA_SIGINFO, SA_RESTART,
     WNOHANG, WEXITED, WNOWAIT, P_PID,
-    RUSAGE_SELF, RLIMIT_NOFILE, _SC_CLK_TCK, _SC_PAGESIZE, NCCS,
+    RUSAGE_SELF, RLIMIT_FSIZE, RLIMIT_NOFILE, _SC_CLK_TCK, _SC_PAGESIZE, NCCS,
 );
 
 #[test]
@@ -124,6 +124,7 @@ fn si_pid_reads_the_same_bytes() {
 same_fns!(fns_common:
     read: fn(c_int, *mut c_void, size_t) -> ssize_t;
     write: fn(c_int, *const c_void, size_t) -> ssize_t;
+    recv: fn(c_int, *mut c_void, size_t, c_int) -> ssize_t;
     pwritev: fn(c_int, *const iovec, c_int, off_t) -> ssize_t;
     close: fn(c_int) -> c_int;
     dup: fn(c_int) -> c_int;
@@ -149,6 +150,10 @@ same_fns!(fns_common:
     poll: fn(*mut pollfd, nfds_t, c_int) -> c_int;
     getpid: fn() -> pid_t;
     getppid: fn() -> pid_t;
+    getpgrp: fn() -> pid_t;
+    getsid: fn(pid_t) -> pid_t;
+    setsid: fn() -> pid_t;
+    tcgetpgrp: fn(c_int) -> pid_t;
     fork: fn() -> pid_t;
     getuid: fn() -> uid_t;
     geteuid: fn() -> uid_t;
