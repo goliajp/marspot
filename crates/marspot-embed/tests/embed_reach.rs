@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use support::{Host, Sandbox, kill9};
+use support::{Host, Sandbox, kill9_gone};
 
 /// Start session `name` with class word `class` (`p`, `p,via`, …) and
 /// launch flags `args`; its id.
@@ -126,8 +126,8 @@ fn embed_a_session_without_the_user_s_settings_keeps_marspot_s_hooks_and_server(
 
     std::fs::write(&hs, format!(r#"{{"hooks": {{"PreToolUse": [{}]}}}}"#, hook("host-hook-2"))).unwrap();
     h.kill9();
-    kill9(sb.l3_pid(w1));
-    kill9(pid1.parse().unwrap());
+    kill9_gone(sb.l3_pid(w1));
+    kill9_gone(pid1.parse().unwrap());
     let mut h = sb.host();
     h.wait_line(30, |l| l.contains(&format!("SessionRestored {{ s: SessionId({w1}), how: Resumed }}")));
     let deadline = Instant::now() + Duration::from_secs(20);

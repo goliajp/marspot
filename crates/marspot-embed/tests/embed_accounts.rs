@@ -8,7 +8,7 @@ mod support;
 
 use marspot_accounts::usage::{self, AccountUsage, Readings, WindowReading};
 use marspot_accounts::{Dir, Holder, Lease, lease};
-use support::{HOST, Sandbox, alive, kill9};
+use support::{HOST, Sandbox, alive, kill9_gone};
 
 fn accounts(sb: &Sandbox) -> Dir {
     Dir::at(sb.dir.join("accounts"))
@@ -59,7 +59,7 @@ fn embed_a_lease_lives_with_the_session_process_and_goes_at_its_end() {
     // the session process dies with the host away: started again, the
     // session keeps its account under its new process
     h.kill9();
-    kill9(l3);
+    kill9_gone(l3);
     let mut h = sb.host();
     h.wait_line(30, |l| l.contains(&format!("SessionRestored {{ s: SessionId({id}), how: Resumed }}")));
     let l3b = sb.l3_pid(id);

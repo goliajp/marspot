@@ -41,7 +41,7 @@ pub(crate) fn open(cfg: Config) -> Result<Embed, Error> {
         diverts: Mutex::new(Vec::new()),
         inbox_wake: crate::accept::Wake::new()?,
     };
-    let lost = attach_all(&inner);
+    let lost = attach_all(&inner)?;
     {
         let mut t = inner.table();
         let image = crate::watch::image_of(&inner);
@@ -92,23 +92,25 @@ fn link_current(root: &Root, bin: &Path) -> std::io::Result<()> {
 /// resident ones to start again.  A helper whose process is gone ended
 /// while the host was away, or was queued and never started; any other
 /// session is forgotten.
-fn attach_all(inner: &Inner) -> Vec<u64> {
+fn attach_all(inner: &Inner) -> std::io::Result<Vec<u64>> {
     let mut lost = Vec::new();
     for meta in crate::meta::all(&inner.root) {
         let id = meta.id.0;
-        match attach(inner, meta.clone()) {
-            Ok(()) => continue,
-            Err(_) if meta.resident => lost.push(id),
-            Err(_) if meta.helper.is_some() => helper_gone(inner, meta),
-            Err(_) => {
-                let l3 = crate::l3::read_entry(&inner.root, id).map_or(0, |e| e.pid);
-                crate::l3::forget(&inner.root, id);
-                inner.release(meta.id, l3);
-                inner.emit(Event::SessionState { s: meta.id, state: State::Gone, tag: None });
-            }
+        if attach(inner, meta.clone())? {
+            continue;
+        }
+        if meta.resident {
+            lost.push(id);
+        } else if meta.helper.is_some() {
+            helper_gone(inner, meta);
+        } else {
+            let l3 = crate::l3::read_entry(&inner.root, id).map_or(0, |e| e.pid);
+            crate::l3::forget(&inner.root, id);
+            inner.release(meta.id, l3);
+            inner.emit(Event::SessionState { s: meta.id, state: State::Gone, tag: None });
         }
     }
-    lost
+    Ok(lost)
 }
 
 /// A helper whose process is not there: never started (no session
@@ -126,25 +128,32 @@ fn helper_gone(inner: &Inner, meta: Meta) {
     crate::helpers::ended(inner, &meta, why, screen);
 }
 
-fn attach(inner: &Inner, meta: Meta) -> std::io::Result<()> {
+/// False when the saved session could not be reattached.
+fn attach(inner: &Inner, meta: Meta) -> std::io::Result<bool> {
     let id = meta.id.0;
     if let Some(e) = crate::l3::read_entry(&inner.root, id) {
         crate::l3::reap(e.pid);
     }
-    let entry = crate::l3::live_entry(&inner.root, id)
-        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "the session's process is gone"))?;
-    let control = crate::l3::attach(&entry)?;
+    let Some(entry) = crate::l3::live_entry(&inner.root, id) else { return Ok(false) };
+    let Ok(control) = crate::l3::attach(&entry) else { return Ok(false) };
+    // a process can exit after the handshake, including while we wait
+    // for the account lock; the watcher starts after attach_all
+    match inner.kq.watch_exit(entry.pid) {
+        Ok(()) => (),
+        Err(e) if e.raw_os_error() == Some(marspot_sys::ESRCH) => return Ok(false),
+        Err(e) => return Err(e),
+    }
     // a running session keeps its account; a lease that cannot be
     // written does not cost the session
     if let Err(e) = inner.accounts.keep(&meta, entry.pid) {
         let _ = crate::root::log_fact(&inner.root, &format!("lease-not-kept\t{id}\t{e}"));
     }
     let mut live = Live::new(meta, entry.pid, None, control, entry.build);
-    inner.arm(&mut live);
+    inner.watch_session_io(&mut live);
     let mut t = inner.table();
     (live.state, live.agent_up) = crate::claude::state(&live.meta, &mut t.prompts);
     inner.emit(Event::SessionRestored { s: SessionId(id), how: Restore::Reattached });
     inner.state_event(SessionId(id), &live);
     t.sessions.insert(id, live);
-    Ok(())
+    Ok(true)
 }

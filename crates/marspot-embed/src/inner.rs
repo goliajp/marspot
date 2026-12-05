@@ -211,10 +211,14 @@ impl Inner {
         self.jobs.push(job);
     }
 
-    /// The watch socket of the hosted session `id`'s control link,
-    /// its exit and the directories its state is read from.
+    /// Watch a newly started session and the sources of its state.
     pub(crate) fn arm(&self, live: &mut Live) {
         let _ = self.kq.watch_exit(live.pid);
+        self.watch_session_io(live);
+    }
+
+    /// Watch a session's control link and the files its state is read from.
+    pub(crate) fn watch_session_io(&self, live: &mut Live) {
         if let Some(c) = &live.control {
             let _ = self.kq.watch_read(c.as_raw_fd());
         }

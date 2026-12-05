@@ -3,7 +3,7 @@
 
 mod support;
 
-use support::{Sandbox, alive, kill9};
+use support::{Sandbox, alive, kill9_gone};
 
 /// Acceptance 1: no app; a resident session, three messages, three
 /// turns that end, each state change carrying its message's tag; then
@@ -88,10 +88,10 @@ fn embed_lost_session_processes_come_back_resumed() {
     h.kill9();
     let agents: Vec<i32> = sb.logged("start").iter().map(|l| l.split('\t').nth(1).unwrap().parse().unwrap()).collect();
     for id in ids {
-        kill9(sb.l3_pid(id));
+        kill9_gone(sb.l3_pid(id));
     }
     for pid in agents {
-        kill9(pid);
+        kill9_gone(pid);
     }
 
     let mut h = sb.host();
