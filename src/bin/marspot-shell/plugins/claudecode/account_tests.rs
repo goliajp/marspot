@@ -184,7 +184,7 @@ fn grants_keep_what_each_brings_back_and_unread_resets_stay_none() {
     let all = vec![AccountResets { agent: AGENT.into(), profile: 2, name: "Claude 2".into(), resets: Resets { grants: vec![fable], ..Resets::none(NOW, "app_server") } }];
     let want = Grant {
         kind: CLAUDE_FABLE.into(),
-        brings: Brings { week: false, window: true, gives_back_week: false, week_cut: WeekCut::ShareOfUsed(0.5) },
+        brings: Brings { week: false, window: true, gives_back_week: true, week_cut: WeekCut::Nothing },
         moves_week: false,
         requires_limit: Some(false),
         starts_at: None,
@@ -195,6 +195,23 @@ fn grants_keep_what_each_brings_back_and_unread_resets_stay_none() {
     assert_eq!(grants(&all, 3), None);
     let none = vec![AccountResets { agent: AGENT.into(), profile: 1, name: "Claude 1".into(), resets: Resets::none(NOW, "app_server") }];
     assert_eq!(grants(&none, 1), Some(Vec::new()), "read with none is not unread");
+}
+
+/// A stored claude_fable reset as the planner counts it, from the grant
+/// the feed reads to the quota it adds: on a week at its limit with
+/// Fable at 60% of its cap (half the week), using it gives the week back
+/// what Fable used, 0.3, so the week reads 70% used after it; half of
+/// what the week used would read 50%.
+#[test]
+fn a_claude_fable_reset_counts_as_giving_the_week_back_what_fable_used() {
+    use marspot_agent::quota::{Load, Quant};
+    let fable = Read { kind: CLAUDE_FABLE.into(), left: Some(1), use_requires_limit: Some(false), ends_at: Some(NOW + 36), ..Read::default() };
+    let supply = supply_of(&resets(AGENT, vec![fable]), 1, None);
+    assert_eq!(supply.len(), 1, "{supply:?}");
+    let q = Quant { id: 1, r: 0.0, f: KAPPA_FABLE * (1.0 - 0.6), t: 100.0, tf: 100.0, open: false, stale: false };
+    let got = marspot_agent::sched::reset::with_supply(&q, &Load { restricted: 0.001, plain: 0.0 }, KAPPA_FABLE, &supply);
+    assert!((got.f - KAPPA_FABLE).abs() < 1e-4, "{got:?}");
+    assert!((1.0 - got.r - 0.7).abs() < 1e-4, "the week used after it: {got:?}");
 }
 
 /// What the planner made of `accounts` under each profile, as text: the

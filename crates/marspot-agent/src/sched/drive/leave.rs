@@ -12,7 +12,10 @@
 use marspot_term::id_hash::IdMap;
 
 use super::burn::{Load, Outlook, Speeds, Usage, nearly_out};
+use super::closing::{closing, worth};
+use crate::quota::Class;
 use crate::quota::room::{Room, needs_fable};
+use crate::quota::waste::switch_cost;
 
 /// The account a pane leaves for has to last this long with it.
 pub const TARGET_H: f64 = 6.0;
@@ -34,6 +37,10 @@ pub struct Part {
     pub speed: f64,
     /// How long its account lasts, where a speed is known.
     pub hours: Option<f64>,
+    /// Its account's five hours fill before the next reading, and staying
+    /// to meet the refusal costs it more than the move (`closing`): it
+    /// leaves working or not, and nobody stays.
+    pub closing: bool,
 }
 
 /// A pane taking part: session, profile, the model it is judged as.
@@ -59,7 +66,10 @@ fn load_of(model: Option<&str>, speed: f64) -> Load {
 
 /// Who leaves and who stays, for every pane taking part. A pane's speed
 /// is its account's, shared by the tokens each pane's responses
-/// weighed over the last ninety minutes.
+/// weighed over the last ninety minutes; `ctx`, each pane's context,
+/// prices its move off an account whose five hours shut (`closing`),
+/// the typical one where it is not known.
+#[allow(clippy::too_many_arguments)] // each argument a separate fact of the scan
 pub fn plan<'a>(
     speeds: &'a Speeds,
     rooms: &[(u8, Room)],
@@ -67,6 +77,7 @@ pub fn plan<'a>(
     profiles: &[(u8, Option<String>)],
     panes: &[Taking],
     tokens: &IdMap<u64, f64>,
+    ctx: &IdMap<u64, u64>,
     now: i64,
 ) -> Plan<'a> {
     let accounts: Vec<(u8, Usage)> = profiles
@@ -90,8 +101,11 @@ pub fn plan<'a>(
         if let Some(o) = plan.outlook(*p) {
             part.short = o.short(*model);
             part.hours = o.hours_left(*model, Load::default(), None);
+            let class = if needs_fable(*model) { Class::Restricted } else { Class::Plain };
+            let rewrite = switch_cost(class, ctx.get(sid).copied());
+            part.closing = part.short && closing(&o).is_some_and(|s| worth(s.shut_h, part.speed, rewrite));
         }
-        if part.short && slowest.get(p).is_none_or(|s| (mine, *sid) < *s) {
+        if part.short && !part.closing && slowest.get(p).is_none_or(|s| (mine, *sid) < *s) {
             slowest.insert(*p, (mine, *sid));
         }
         plan.parts.insert(*sid, part);

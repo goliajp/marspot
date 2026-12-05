@@ -41,7 +41,8 @@ pub(super) fn worker_main(
         allocation.set_live(setting_live, now);
         let mut snap = snapshot(&result, &ctx.seen, marks.read(now), now);
         seen_logged_out(&mut snap.accounts, logouts.read());
-        let mut lines = allocation.logins(&result.profiles);
+        let mut lines = allocation.logins(&result.profiles, now);
+        lines.extend(allocation.settled(&mut snap.accounts, now));
         lines.extend(allocation.observe(&snap));
         allocation.attended(now, &mut lines);
         let held = holds(&result, focus);

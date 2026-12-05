@@ -74,13 +74,13 @@ fn sched_level1_the_gap_of_the_claim_time_is_reported() {
 
 /// Two stored resets, usable any time before they end in 40 h: one
 /// brings back the week and the window, the other the window and half
-/// of what the week used.
+/// a week of what the week used.
 fn both_back() -> Supply {
     Supply { week: true, window: true, gives_back_week: false, week_cut: WeekCut::Nothing, moves_week: false, requires_limit: false, starts_h: 0.0, ends_h: Some(40.0), left: 1, usable_below_left: None }
 }
 
 fn window_back() -> Supply {
-    Supply { week: false, window: true, week_cut: WeekCut::ShareOfUsed(0.5), ..both_back() }
+    Supply { week: false, window: true, week_cut: WeekCut::Fixed(0.5), ..both_back() }
 }
 
 #[test]

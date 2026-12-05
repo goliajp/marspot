@@ -66,7 +66,7 @@ fn rank_among(s: &Scene, i: usize, from: u8, allowed: &[u8]) -> Option<u8> {
 pub fn carry_out(s: &Scene, decided: &[Option<(u8, Why)>], d: &Desk, mut left: DayLeft) -> Vec<(u64, u8, Why)> {
     let model = |i: usize| d.panes[i].model.as_deref();
     let taking: Vec<Taking> = (0..s.panes.len()).filter(|&i| !s.panes[i].out).map(|i| (s.panes[i].sid, s.panes[i].profile, model(i))).collect();
-    let mut plan = leave::plan(&d.speeds, &d.rooms, &d.feed, &d.profiles, &taking, &d.tokens, d.now);
+    let mut plan = leave::plan(&d.speeds, &d.rooms, &d.feed, &d.profiles, &taking, &d.tokens, &IdMap::default(), d.now);
     let mut order: Vec<(bool, u64, usize)> = s.panes.iter().enumerate().map(|(i, x)| (x.helper, x.sid, i)).collect();
     marspot_sort::all(&mut order);
     let (mut out, mut moved_one) = (Vec::new(), false);

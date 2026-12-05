@@ -51,7 +51,7 @@ pub(in crate::plugins) use feed::iso_utc;
 /// Long enough after launch that the first pass does not compete with
 /// the panes coming up.
 const FIRST_PASS_AFTER: Duration = Duration::from_secs(10);
-const PASS_EVERY: Duration = Duration::from_secs(300);
+pub(in crate::plugins) const PASS_EVERY: Duration = Duration::from_secs(300);
 
 #[derive(Default)]
 pub struct UsagePlugin {

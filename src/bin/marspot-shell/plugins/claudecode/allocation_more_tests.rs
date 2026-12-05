@@ -197,3 +197,26 @@ fn allocation_a_renewal_a_week_from_each_scan_is_a_reading_a_scan() {
     assert!(rows(&a, "expiry").is_empty());
     fs::remove_dir_all(&d).unwrap();
 }
+
+/// An account with a five-hour window says it in its row, the share and
+/// the renewal, and a change of it alone is a new row; one with no such
+/// window writes the row as before.
+#[test]
+fn allocation_reading_carries_the_five_hour_window() {
+    let d = root("five");
+    let mut a = Allocation::new(d.join("alloc_events"));
+    let none = IdMap::default();
+    let renews = NOW + 9000;
+    let five = |u: f64, at: i64| AccountIn { five: Some((u, Some(renews))), ..account(10, 0.9, at) };
+    a.record_more(&snap(NOW, Vec::new(), vec![five(0.79, NOW), account(3, 0.5, NOW)]), &none);
+    a.record_more(&snap(NOW + 300, Vec::new(), vec![five(0.82, NOW + 300), account(3, 0.5, NOW + 300)]), &none);
+    a.record_more(&snap(NOW + 600, Vec::new(), vec![AccountIn { five: Some((0.0, None)), ..account(10, 0.9, NOW + 600) }]), &none);
+    let got = rows(&a, "reading");
+    let week = NOW + 3600;
+    assert_eq!(got.len(), 4, "the plain account read the same is no row: {got:?}");
+    assert_eq!(got[0].1, format!("week=0.9 fable=- week_renews={week} fable_renews={week} open=1 five=0.79 five_renews={renews} measured_at={NOW}"));
+    assert_eq!(got[1].1, format!("week=0.5 fable=- week_renews={week} fable_renews={week} open=1 measured_at={NOW}"));
+    assert_eq!(got[2].1, format!("week=0.9 fable=- week_renews={week} fable_renews={week} open=1 five=0.82 five_renews={renews} measured_at={}", NOW + 300));
+    assert_eq!(got[3].1, format!("week=0.9 fable=- week_renews={week} fable_renews={week} open=1 five=0 five_renews=- measured_at={}", NOW + 600));
+    fs::remove_dir_all(&d).unwrap();
+}

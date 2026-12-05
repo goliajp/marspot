@@ -8,7 +8,7 @@
 //!   `BOUNDARY_GAP`; a turn end inside that gap is written when the gap
 //!   is over if the pane still rests, so every rest that long has one.
 //! - `compacted`: the context before and after, from the transcript.
-//! - `reading`: an account's week and Fable readings and renewals,
+//! - `reading`: an account's week, Fable and five-hour readings and renewals,
 //!   whenever one of them changes.
 //! - `expiry`: what an account's cycle left unused, when it is spent
 //!   and when it renews (`allocation_expiry`).
@@ -200,10 +200,12 @@ fn boundary_detail(turns: &Turns, transcript: &Path, h: Hold, tokens: Option<u64
     )
 }
 
-/// The reading as the feed gives it, and when it was taken.
+/// The reading as the feed gives it, and when it was taken; the
+/// five-hour window only where the account has one.
 fn reading_detail(a: &AccountIn) -> String {
     let fable = a.fable_used.map_or_else(|| "-".to_string(), |f| format!("{f}"));
-    format!("week={} fable={fable} week_renews={} fable_renews={} open={} measured_at={}", a.week_used, a.week_renews, a.fable_renews, u8::from(a.open), a.measured_at)
+    let five = a.five.map_or_else(String::new, |(u, r)| format!(" five={u} five_renews={}", r.map_or_else(|| "-".to_string(), |r| r.to_string())));
+    format!("week={} fable={fable} week_renews={} fable_renews={} open={}{five} measured_at={}", a.week_used, a.week_renews, a.fable_renews, u8::from(a.open), a.measured_at)
 }
 
 /// A reading without the time it was taken: a poll that reads the same

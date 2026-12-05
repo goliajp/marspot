@@ -98,7 +98,7 @@ impl Fold {
             "used" => return self.used(e),
             "reading" => {
                 let [w, f] = self.renewals(e, trace).map(|t| t.map_or_else(|| "-".to_string(), |t| t.to_string()));
-                base("read").keep(e.detail, &["week", "fable"]).kv("week_renews", w).kv("fable_renews", f).keep(e.detail, &["open", "measured_at"])
+                base("read").keep(e.detail, &["week", "fable"]).kv("week_renews", w).kv("fable_renews", f).keep(e.detail, &["open", "five", "five_renews", "measured_at"])
             }
             "boundary" => base("boundary").keep(e.detail, &["tasks", "oldest_s", "helpers", "child", "timer", "user", "focus", "tokens"]),
             "attend" => base("attend").keep(e.detail, &["hour", "keys", "focus_s"]),
@@ -199,5 +199,15 @@ mod tests {
         // the scan that meets a renewal reads the next one a week from itself
         assert_eq!(named(t, t + WEEK, Some(t + 1)), Some(t + WEEK));
         assert_eq!(named(t, t + WEEK, Some(t - 60)), None);
+    }
+
+    #[test]
+    fn events_a_reading_keeps_its_five_hour_window() {
+        let t = 1_795_000_000;
+        let (mut f, mut trace, mut projects) = (Fold::default(), Trace::default(), Projects::load(Path::new("")));
+        let detail = format!("week=0.9 fable=0.6 week_renews={0} fable_renews={0} open=1 five=0.94 five_renews={1} measured_at={t}", t + WEEK, t + 9000);
+        f.event(&Event { at: t, agent: "claude", sid: "0", kind: "reading", profile: "10", class: "plain", detail: &detail }, &mut projects, &mut trace);
+        let text: String = trace.sorted().into_values().flatten().map(|l| l.1).collect();
+        assert!(text.contains(&format!(" open=1 five=0.94 five_renews={} measured_at={t}\n", t + 9000)), "{text}");
     }
 }

@@ -204,7 +204,7 @@ fn heads_up_reaches_every_busy_pane_on_a_short_account_including_the_one_that_st
     for sid in [231, 232] {
         assert!(plugin.heads_up.get(&sid).is_some_and(|h| h.is_for(1, RENEWS)), "sid {sid} told");
     }
-    let part = super::leave_early::Part { profile: 1, short: true, stays: true, speed: 0.0, hours: Some(1.5) };
+    let part = super::leave_early::Part { profile: 1, short: true, stays: true, speed: 0.0, hours: Some(1.5), closing: false };
     let body = super::leave_early::heads_up_body(1, part);
     assert!(body.contains("撑不到 2 小时") && body.contains("1.5"), "{body}");
 
@@ -296,3 +296,6 @@ fn rebalance_leave_plan_is_written_once_per_change() {
     assert_eq!(a.panes.iter().map(|p| p.0).collect::<Vec<_>>(), [201, 202]);
     assert!((a.panes[0].1 - 0.054).abs() < 1e-4, "the speed shared by tokens: {}", p1[0]);
 }
+
+#[path = "closing_five.rs"]
+mod closing_five;
