@@ -32,6 +32,14 @@ pub fn hold() -> Duration {
     std::env::var("MARSPOT_TEST_HOOK_HOLD_MS").ok().and_then(|v| v.parse().ok()).map_or(HOLD, Duration::from_millis)
 }
 
+/// When a hook process stops waiting: [`hold`] after it was started,
+/// not after it got to run.  The agent waits from the spawn, and on a
+/// busy host the exec and the reading of the input can take longer
+/// than the hold itself.
+pub fn hold_deadline() -> Instant {
+    Instant::now() + hold().saturating_sub(crate::proc::own_age().unwrap_or_default())
+}
+
 /// One report from a hook.
 pub struct Turn<'a> {
     /// The pid the session's registry record is under.
@@ -51,7 +59,7 @@ pub struct Turn<'a> {
 /// Report `t`; the ids the message process took as started, None when
 /// nothing was reported or no answer came.
 pub fn turn(t: &Turn<'_>) -> Option<Vec<String>> {
-    turn_by(t, None, Instant::now() + hold())
+    turn_by(t, None, hold_deadline())
 }
 
 /// [`turn`], waiting for the answer until `deadline`; `sending`: the

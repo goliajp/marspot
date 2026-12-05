@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1386"  # an accepted connection that cannot be set up is dropped, the listener kept; quiet output drops stderr
+shell   = "0.7.1387"  # a hook's hold counts from when the hook process started
 core    = "0.12.950"  # an accepted connection that cannot be set up is dropped, the listener kept
 session = "0.11.552"  # an accepted connection that cannot be set up is dropped, the listener kept
