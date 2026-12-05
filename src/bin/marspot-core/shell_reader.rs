@@ -93,6 +93,7 @@ pub(super) fn decode_frame(t: MsgType, payload: &[u8]) -> Option<CoreEvent> {
         MsgType::PaneHoldGrid => marspot::shell_proto::decode_pane_hold_grid(payload)
             .ok()
             .map(|(sid, on)| CoreEvent::PaneHoldGrid(sid, on)),
+        MsgType::DocumentLinkResult => String::from_utf8(payload.to_vec()).ok().map(CoreEvent::DocumentLinkResult),
         MsgType::PaneAgentTui => marspot::shell_proto::decode_pane_agent_tui(payload)
             .ok()
             .map(|(sid, on)| CoreEvent::PaneAgentTui(sid, on)),

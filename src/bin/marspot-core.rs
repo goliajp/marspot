@@ -343,6 +343,7 @@ mod window_state_tests {
             renderer: MetalRenderer::new_headless().expect("headless renderer"),
             pane_badges: IdMap::default(),
             pane_wheel_keys: IdMap::default(),
+            document_click: None,
             pane_agent_tui: IdMap::default(),
             pane_wheel_enter_at: IdMap::default(),
             pane_wheel_open: IdMap::default(),
@@ -1469,6 +1470,7 @@ enum CoreEvent {
     PaneHoldGrid(u64, bool),
     /// A plugin says this pane's program prints unrendered markup.
     PaneRenderMarkup(u64, bool),
+    DocumentLinkResult(String),
     PaneAgentTui(u64, bool),
     /// L1 asks a pane to receive text as a paste.  Forwarded to the
     /// pane's L3, which is the only layer that knows whether the
@@ -1951,6 +1953,8 @@ mod theme_follow;
 mod bell;
 #[path = "marspot-core/l3_reader.rs"]
 mod l3_reader;
+#[path = "marspot-core/document_click.rs"]
+mod document_click;
 #[path = "marspot-core/shell_reader.rs"]
 mod shell_reader;
 #[path = "marspot-core/shell_said.rs"]
@@ -2060,6 +2064,7 @@ struct CoreApp {
     /// L1 that does not send it yet — the old inference is the
     /// fallback, so a mixed-version pair still behaves.
     pane_agent_tui: IdMap<u64, bool>,
+    document_click: Option<document_click::Click>,
     /// When this pane was last sent the plugin's `enter` key.  The
     /// marker that says the view opened takes a repaint to appear —
     /// 59 ms in the best case measured — and a trackpad delivers ticks
@@ -2447,7 +2452,8 @@ fn main() {
         mouse_report_last_cell: None,
         pane_badges: IdMap::default(),
         pane_wheel_keys: IdMap::default(),
-        pane_agent_tui: IdMap::default(),
+        document_click: None,
+            pane_agent_tui: IdMap::default(),
         pane_wheel_enter_at: IdMap::default(),
         pane_wheel_open: IdMap::default(),
         wheel_sel_path: None,
@@ -3013,6 +3019,7 @@ fn main() {
                 CoreEvent::InjectInput(sid, bytes) => app.inject_input(sid, &bytes),
                 CoreEvent::ProgramInput(input) => app.program_input(input),
                 CoreEvent::PaneHoldGrid(sid, on) => app.forward_pane_hold_grid(sid, on),
+                CoreEvent::DocumentLinkResult(result) => app.document_menu(&result),
                 CoreEvent::PaneAgentTui(sid, on) => {
                     // Re-issued every tick; only a change is worth a
                     // repaint.

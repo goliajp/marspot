@@ -57,6 +57,9 @@ impl ShellApp {
         for text in plugins::claudecode::model_guard::take_notices().into_iter().chain(plugins::usage::login_tone::take_notices()) {
             self.send(MsgType::Notice, marspot::shell_proto::encode_notice(&text));
         }
+        if let Some(reply) = plugins::codex::document_links::take_reply() {
+            self.send(MsgType::DocumentLinkResult, reply.as_bytes());
+        }
         self.send_install_asks(false);
         plugins::agents::follow_answers();
         self.follow_theme();

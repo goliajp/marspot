@@ -664,6 +664,8 @@ pub enum MsgType {
     /// L1 → L2: the version line of the core this one replaced; see `handshake`.
     VersionFrom = 164,
     // ── error (200..=255) ──
+    DocumentLinkRequest = 165,
+    DocumentLinkResult = 166,
     Error = 200,
 }
 
@@ -789,6 +791,8 @@ impl MsgType {
             162 => MsgType::WindowKey,
             163 => MsgType::CoreVersion,
             164 => MsgType::VersionFrom,
+            165 => MsgType::DocumentLinkRequest,
+            166 => MsgType::DocumentLinkResult,
             200 => MsgType::Error,
             _ => return None,
         })

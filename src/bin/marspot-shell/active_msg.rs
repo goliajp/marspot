@@ -121,6 +121,7 @@ impl ShellApp {
                     self.windows[wi].frame_pending = true;
                 }
             }
+            ShellInbox::DocumentLinkRequest(request) => plugins::codex::document_links::request(&request),
             ShellInbox::PaneBadgeClicked(shelld_sid) => {
                 self.plugin_registry
                     .dispatch_pane_badge_click_with(&self.plugin_host, shelld_sid);

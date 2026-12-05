@@ -28,6 +28,9 @@ test-update-key = ["marspot/test-update-key"]
 dev-seams = ["marspot/dev-seams"]
 
 [dependencies]
+# Use the same CommonMark parser as Codex: hand parsing nested labels, code
+# blocks and reference definitions can associate a click with the wrong file.
+pulldown-cmark = { version = "0.13", default-features = false }
 marspot = { path = "../.." }
 marspot-term = { path = "../marspot-term" }
 marspot-peer = { path = "../marspot-peer" }

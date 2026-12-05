@@ -59,6 +59,7 @@ impl CoreApp {
     }
 
     pub(super) fn mouse_down(&mut self, wi: usize, x_phys: f64, y_phys: f64, modifiers: Modifiers) {
+        self.document_click = None;
         self.strip_keys_interrupted();
         if self.menu_takes_press(wi, x_phys, y_phys) || self.close_ask_press(wi, x_phys, y_phys) || self.countdown_press(wi, x_phys, y_phys) {
             return;
@@ -107,6 +108,10 @@ impl CoreApp {
 
         if self.reported_press(wi, cell_pos_hit, modifiers) {
             return;
+        }
+
+        if modifiers == Modifiers::default() {
+            self.arm_document_click(wi, x_phys, y_phys);
         }
 
         // Click in cell body → start a fresh selection there AND
