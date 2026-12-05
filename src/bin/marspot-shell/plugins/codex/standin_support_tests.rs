@@ -70,11 +70,94 @@ impl Drop for Daemon {
     }
 }
 
-/// End the app-server by its pid file, when it is ours.
+/// End the app-server by its pid file, when it is ours, and wait until
+/// it and the launcher in front of it are gone.
+///
+/// The stand-in makes the daemon's log directory before it forks it, and
+/// the daemon writes its pid file only once it listens: a test that ends
+/// its codex soon after it appears is done before that, so a start under
+/// way is waited for, as long as the stand-in waits for its daemon to
+/// answer.  The forked process makes its log before it execs; with no
+/// log by then, the stand-in ended before it forked and no daemon comes.
 fn stop_daemon(home: &Path, root: &Path) {
-    let Ok(text) = fs::read_to_string(home.join("app-server-daemon/daemon.pid")) else { return };
-    let Some(pid) = text.split(['{', ':', ',']).nth(2).and_then(|p| p.trim().parse::<i32>().ok()) else { return };
-    if crate::plugins::pidtree::proc_cmdline(pid).is_some_and(|c| root.file_name().and_then(|n| n.to_str()).is_some_and(|n| c.contains(n))) {
+    use crate::plugins::pidtree;
+    use std::time::{Duration, Instant};
+    let dir = home.join("app-server-daemon");
+    if !dir.exists() {
+        return;
+    }
+    let calm = || !std::thread::panicking();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let pid = loop {
+        if let Some(pid) = pid_in(&dir.join("daemon.pid")) {
+            break pid;
+        }
+        if Instant::now() > deadline {
+            assert!(!dir.join("daemon.stderr.log").exists() || !calm(), "a daemon was forked under {} and never wrote its pid file", dir.display());
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let name = root.file_name().and_then(|n| n.to_str()).expect("a named root");
+    let ours = |p: i32| pidtree::proc_cmdline(p).is_some_and(|c| c.contains(name));
+    // gone already, or the number is someone else's now
+    let Some(id) = pidtree::proc_id(pid).filter(|_| ours(pid)) else { return };
+    let launcher = pidtree::proc_row(pid).map(|r| r.ppid).filter(|&p| ours(p)).and_then(pidtree::proc_id);
+    let _ = pidtree::signal(id, libc::SIGTERM);
+    let gone = |id: ProcId| pidtree::proc_id(id.pid) != Some(id);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !(gone(id) && launcher.is_none_or(gone)) && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!((gone(id) && launcher.is_none_or(gone)) || !calm(), "the daemon {pid} or its launcher {launcher:?} outlived SIGTERM");
+}
+
+/// The pid in a daemon pid file, once one is written.
+fn pid_in(file: &Path) -> Option<i32> {
+    let text = fs::read_to_string(file).ok()?;
+    text.split(['{', ':', ',']).nth(2).and_then(|p| p.trim().parse().ok())
+}
+
+/// A test that is done before the stand-in's app-server has written its
+/// pid file (one that ends its codex soon after it appears) drops the
+/// guard while that daemon is still starting; the daemon is ended all
+/// the same, not left to outlive the test.
+#[test]
+fn a_daemon_still_starting_when_the_guard_drops_is_ended() {
+    if std::env::var_os("MARSPOT_PTY_INTEGRATION").is_none() {
+        eprintln!("SKIPPED: builds and runs the codex stand-in — set MARSPOT_PTY_INTEGRATION=1 (bin/test.sh does)");
+        return;
+    }
+    use crate::plugins::l3_support_tests::{until, Root};
+    use std::process::{Command, Stdio};
+    let root = Root(PathBuf::from(format!("/tmp/msdg-{}", std::process::id())));
+    let _ = fs::remove_dir_all(&root.0);
+    let (bin, account) = (root.0.join("bin"), root.0.join("home/.codex-profile-1"));
+    fs::create_dir_all(&bin).unwrap();
+    fs::create_dir_all(&account).unwrap();
+    build_standin(&bin.join("codex"));
+    let guard = Daemon::of(&account, &root.0);
+    let mut tui = Command::new(bin.join("codex"))
+        .env("CODEX_HOME", &account)
+        .env("HOME", root.0.join("home"))
+        .current_dir(&root.0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let logs = account.join("app-server-daemon");
+    // the daemon's own process makes its log before it execs: from here on it comes up
+    until("the daemon to be forked", || logs.join("daemon.stderr.log").exists().then_some(()));
+    unsafe { libc::kill(tui.id() as i32, libc::SIGTERM) };
+    tui.wait().unwrap();
+    let pid_file = logs.join("daemon.pid");
+    assert!(pid_in(&pid_file).is_none(), "the guard is to drop before the daemon listens");
+    drop(guard);
+    let pid = until("the daemon's pid file", || pid_in(&pid_file));
+    let cmd = crate::plugins::pidtree::proc_cmdline(pid);
+    if crate::plugins::pidtree::pid_is_alive(pid) {
         unsafe { libc::kill(pid, libc::SIGTERM) };
+        panic!("the daemon {pid} outlived its guard (its command line as read: {cmd:?})");
     }
 }
