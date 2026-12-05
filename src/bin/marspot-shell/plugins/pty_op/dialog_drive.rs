@@ -2,7 +2,10 @@
 //! open on dialogs: each is a question over choices with the cursor on
 //! the first, moved by the arrow keys the run sends; Enter on its yes
 //! goes on to the next, Enter anywhere else ends the program.  Past the
-//! last one the program paints its conversation and goes still.
+//! last one the program paints its conversation and goes still, or
+//! keeps drawing a little with its input box up.
+
+use std::collections::VecDeque;
 
 use super::*;
 use crate::plugins::pty_op::busy;
@@ -15,6 +18,23 @@ pub(in crate::plugins) struct Question {
     pub yes: usize,
     /// The arrow keys do not move its cursor (it redraws all the same).
     pub stuck: bool,
+    /// No key draws anything: the program takes none of them.
+    pub deaf: bool,
+    /// Entered on its yes, it is drawn once more and stays up this many
+    /// ms before it goes (`u64::MAX`: it never goes).
+    pub linger: Option<u64>,
+    /// Bytes one drawing of it takes.
+    pub bytes: u64,
+    /// Ms between a key reaching the program and what it draws for it.
+    pub takes: u64,
+    /// After a key reaches it, it rewrites its status line in place:
+    /// at each of these ms after the key, this many bytes, the screen as
+    /// it was.
+    pub status: Vec<(u64, u64)>,
+    /// Ms from the program coming up to its first drawing of this, the
+    /// first question; until then it has written only a few bytes
+    /// setting up the screen.
+    pub appears: u64,
 }
 
 impl Question {
@@ -29,6 +49,18 @@ impl Question {
     }
 }
 
+/// What the program does once past its questions.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::plugins) enum Then {
+    /// Paints its conversation and goes still.
+    Settles,
+    /// Its input box up, it writes a few bytes every tick and never
+    /// goes still: a spinner.
+    Ticks,
+}
+
+const WITH_BOX: &str = "conversation\n────────────\n❯ \n────────────\n ✻ Working…\n";
+
 pub(in crate::plugins) struct DialogRan {
     pub outcome: Option<OpOutcome>,
     pub logs: Vec<String>,
@@ -42,98 +74,188 @@ pub(in crate::plugins) struct DialogRan {
     pub locked: bool,
     /// What the pane was last told when its lock came off.
     pub freed: Option<marspot::shell_proto::PaneFree>,
+    /// Ms from the start to the end of the run, or to the last tick,
+    /// and to the last key the run sent once the program was up.
+    pub ended_ms: u64,
+    pub last_key_ms: Option<u64>,
+}
+
+struct Program {
+    asks: Vec<Question>,
+    cursor: usize,
+    repaint: u64,
+    refused: bool,
+    gone_at: Option<u64>,
+    /// Keys on their way in, with the ms each is taken at.
+    inbox: VecDeque<(u64, Vec<u8>)>,
+    /// Status line rewrites due: the ms each is written at, its bytes.
+    status_at: VecDeque<(u64, u64)>,
+    /// The ms its first question is first drawn at, and the bytes it
+    /// writes setting up the screen before then.
+    shows_at: u64,
+    setup: u64,
+    then: Then,
+}
+
+impl Program {
+    fn arrive(&mut self, k: Vec<u8>, ms: u64) {
+        let takes = self.asks.first().map_or(0, |q| q.takes);
+        if let Some(q) = self.asks.first() {
+            self.status_at = q.status.iter().map(|&(after, bytes)| (ms + after, bytes)).collect();
+        }
+        self.inbox.push_back((ms + takes, k));
+        self.take_due(ms);
+    }
+
+    fn take_due(&mut self, ms: u64) {
+        while let Some((_, k)) = self.inbox.pop_front_if(|(t, _)| *t <= ms) {
+            self.take(&k, ms);
+        }
+    }
+
+    fn take(&mut self, k: &[u8], ms: u64) {
+        let Some(q) = self.asks.first().filter(|q| !q.deaf && !self.refused && self.gone_at.is_none()) else { return };
+        match k {
+            b"\x1b[B" | b"\x1b[A" if q.stuck => {}
+            b"\x1b[B" => self.cursor = (self.cursor + 1).min(q.options.len() - 1),
+            b"\x1b[A" => self.cursor = self.cursor.saturating_sub(1),
+            b"\r" if self.cursor == q.yes && q.linger.is_some() => {
+                self.gone_at = q.linger.map(|l| ms.saturating_add(l));
+            }
+            b"\r" if self.cursor == q.yes => {
+                self.asks.remove(0);
+                self.cursor = 0;
+            }
+            b"\r" => self.refused = true,
+            _ => return,
+        }
+        self.repaint = 1;
+    }
+
+    /// A question entered on its yes goes once it has lingered.
+    fn goes(&mut self, ms: u64) {
+        if self.gone_at.is_some_and(|t| ms >= t) {
+            self.asks.remove(0);
+            (self.cursor, self.gone_at, self.repaint) = (0, None, 1);
+        }
+    }
+
+    /// The bytes of the status line rewrites due by `ms`.
+    fn status(&mut self, ms: u64) -> u64 {
+        let mut n = 0;
+        while let Some((_, bytes)) = self.status_at.pop_front_if(|(t, _)| *t <= ms) {
+            n += bytes;
+        }
+        n
+    }
+
+    /// Draw what is due onto `screen`; the bytes it took.
+    fn draw(&mut self, screen: &Mutex<Option<String>>) -> u64 {
+        match self.asks.first() {
+            Some(q) if self.repaint > 0 => {
+                *screen.lock().unwrap() = Some(q.screen(self.cursor));
+                self.repaint = 0;
+                q.bytes
+            }
+            Some(_) => 0,
+            None if self.then == Then::Ticks => {
+                *screen.lock().unwrap() = Some(WITH_BOX.into());
+                40
+            }
+            None if self.repaint < 100 => {
+                *screen.lock().unwrap() = Some("conversation\n".into());
+                self.repaint += 1;
+                400
+            }
+            None => 0,
+        }
+    }
 }
 
 /// Run `op`; once the line named `resume` is sent, `program` comes up
 /// and asks what `starts` returns, called at that moment: the program
 /// reads its config when it starts.
 pub(in crate::plugins) fn run_dialogs(op: PtyOp, program: i32, starts: impl FnOnce() -> Vec<Question>) -> DialogRan {
+    run_dialogs_then(op, program, Then::Settles, starts)
+}
+
+/// [`run_dialogs`] with what the program does past its questions.
+pub(in crate::plugins) fn run_dialogs_then(
+    op: PtyOp,
+    program: i32,
+    then: Then,
+    starts: impl FnOnce() -> Vec<Question>,
+) -> DialogRan {
     let resume = op.index_of("resume").expect("the script types a resume line");
     let drawing_from = op.index_of("await_tui_ready").expect("the script waits for the program to take the terminal");
     let (state, env, host) = setup();
     let mut r = OpRunner::new(op, env);
     let mut starts = Some(starts);
-    let (mut asks, mut cursor, mut seen_keys) = (Vec::new(), 0usize, 0usize);
-    let (mut keys, mut drawn, mut refused) = (Vec::new(), 0u64, false);
-    let mut repaint: u64 = 0;
+    let mut p = Program { asks: Vec::new(), cursor: 0, repaint: 0, refused: false, gone_at: None, inbox: VecDeque::new(), status_at: VecDeque::new(), shows_at: 0, setup: 0, then };
+    let (mut seen_keys, mut keys, mut drawn) = (0usize, Vec::new(), 0u64);
     let (mut locked, mut freed) = (false, None);
+    let (mut ms, mut last_key_ms) = (0u64, None);
     for _ in 0..(120_000 / 16) {
         if *host.ended.lock().unwrap() {
             break;
         }
+        p.goes(ms);
         r.wake(&host, "focus");
         let mut grow = 0u64;
         if r.op.steps.get(r.at).is_some_and(|s| s.label == "fresh_prompt") && drawn == 0 {
             grow = 40;
         }
-        if r.at > resume && !refused && let Some(f) = starts.take() {
+        if r.at > resume && !p.refused && let Some(f) = starts.take() {
             state.present.lock().unwrap().push(program);
             state.alive.lock().unwrap().push(program);
-            asks = f();
+            p.asks = f();
+            let appears = p.asks.first().map_or(0, |q| q.appears);
+            (p.shows_at, p.setup) = (ms + appears, if appears > 0 { 30 } else { 0 });
             seen_keys = state.sent.lock().unwrap().len();
-            repaint = 1;
+            p.repaint = 1;
         }
         let sent: Vec<Vec<u8>> = {
             let all = state.sent.lock().unwrap();
             all[seen_keys.min(all.len())..].to_vec()
         };
         seen_keys += sent.len();
-        for k in sent {
-            if starts.is_some() || refused {
+        for k in sent.into_iter().take_while(|_| starts.is_none()) {
+            if p.refused {
                 break;
             }
             keys.push(k.clone());
-            let Some(q) = asks.first() else { continue };
-            match k.as_slice() {
-                b"\x1b[B" | b"\x1b[A" if q.stuck => {}
-                b"\x1b[B" => cursor = (cursor + 1).min(q.options.len() - 1),
-                b"\x1b[A" => cursor = cursor.saturating_sub(1),
-                b"\r" if cursor == q.yes => {
-                    asks.remove(0);
-                    cursor = 0;
-                }
-                b"\r" => refused = true,
-                _ => continue,
-            }
-            repaint = 1;
+            last_key_ms = Some(ms);
+            p.arrive(k, ms);
         }
+        p.take_due(ms);
         // it draws once the run is waiting for it to, as a real start
         // takes longer than the ticks before that
-        if starts.is_none() && !refused && r.at >= drawing_from {
-            match asks.first() {
-                Some(q) if repaint > 0 => {
-                    let screen = q.screen(cursor);
-                    *state.replayed.lock().unwrap() = Some(screen);
-                    // a whole dialog, under the first-frame floor
-                    grow += 1800;
-                    repaint = 0;
-                }
-                None if repaint < 100 => {
-                    *state.replayed.lock().unwrap() = Some("conversation\n".into());
-                    grow += 400;
-                    repaint += 1;
-                }
-                _ => {}
-            }
+        if starts.is_none() && !p.refused && r.at >= drawing_from {
+            grow += match ms >= p.shows_at {
+                true => p.draw(&state.replayed) + p.status(ms),
+                false => std::mem::take(&mut p.setup),
+            };
         }
         drawn += grow;
         *state.out_len.lock().unwrap() += grow;
         r.on_tick(&host);
-        for (_, d) in busy::take().into_iter().filter(|(sid, _)| *sid == 1) {
-            match d {
-                busy::BusyDecl::Busy(_) => locked = true,
-                busy::BusyDecl::Free(f) => freed = Some(f),
-            }
-        }
+        took_busy(&mut locked, &mut freed);
         advance(&state, 16);
+        ms += 16;
     }
     // the host's teardown, which takes the lock off
     PaneSession::on_end(&mut r, &host, crate::plugins::EndReason::PluginRequested);
+    took_busy(&mut locked, &mut freed);
+    let logs = host.logs.lock().unwrap().clone();
+    let (open, refused) = (p.asks.len(), p.refused);
+    DialogRan { outcome: r.finished.clone(), logs, keys, open, refused, locked, freed, ended_ms: ms, last_key_ms }
+}
+
+fn took_busy(locked: &mut bool, freed: &mut Option<marspot::shell_proto::PaneFree>) {
     for (_, d) in busy::take().into_iter().filter(|(sid, _)| *sid == 1) {
-        if let busy::BusyDecl::Free(f) = d {
-            freed = Some(f);
+        match d {
+            busy::BusyDecl::Busy(_) => *locked = true,
+            busy::BusyDecl::Free(f) => *freed = Some(f),
         }
     }
-    let logs = host.logs.lock().unwrap().clone();
-    DialogRan { outcome: r.finished.clone(), logs, keys, open: asks.len(), refused, locked, freed }
 }

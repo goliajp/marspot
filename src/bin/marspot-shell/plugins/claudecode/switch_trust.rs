@@ -22,8 +22,9 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 use marspot_peer::control::AgentKind;
 
@@ -60,6 +61,9 @@ pub(super) enum Carried {
 pub(super) fn carry(config: &Path, dir: &str) -> Result<Carried, String> {
     // a link is written through, not replaced
     let real = std::fs::canonicalize(config).map_err(|e| format!("{}: {e}", config.display()))?;
+    if let Some(dir) = real.parent() {
+        clear_left_behind(dir);
+    }
     let old = std::fs::read_to_string(&real).map_err(|e| e.to_string())?;
     let parsed = marspot_json::parse(&old)?;
     if accepted(&parsed, dir) {
@@ -67,7 +71,8 @@ pub(super) fn carry(config: &Path, dir: &str) -> Result<Carried, String> {
     }
     let new = with_accepted(&old, dir).ok_or("not shaped as claude writes it")?;
     let mode = std::fs::metadata(&real).map_err(|e| e.to_string())?.permissions().mode() & 0o7777;
-    let tmp = real.with_file_name(format!(".claude.json.marspot-{}.tmp", std::process::id()));
+    let name = TmpName::new();
+    let tmp = real.with_file_name(name.file());
     let written = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -89,6 +94,73 @@ pub(super) fn carry(config: &Path, dir: &str) -> Result<Carried, String> {
         let _ = std::fs::remove_file(&tmp);
     }
     written.map(|()| Carried::Written)
+}
+
+const TMP_PREFIX: &str = ".claude.json.marspot-";
+
+static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
+/// The numbers of this process's temp files being written now: one per
+/// carry running, so as many as there are threads carrying.
+static IN_FLIGHT: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+/// The name of one carry's temp file, `<prefix><pid>-<n>.tmp`, `n` new
+/// for each carry, so carries on two threads never share one; counted
+/// as being written until dropped.
+pub(super) struct TmpName(u64);
+
+impl TmpName {
+    pub(super) fn new() -> Self {
+        let n = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+        IN_FLIGHT.lock().unwrap().push(n);
+        Self(n)
+    }
+
+    pub(super) fn file(&self) -> String {
+        format!("{TMP_PREFIX}{}-{}.tmp", std::process::id(), self.0)
+    }
+}
+
+impl Drop for TmpName {
+    fn drop(&mut self) {
+        IN_FLIGHT.lock().unwrap().retain(|&n| n != self.0);
+    }
+}
+
+/// `(pid, n)` of a temp file name of [`carry`]: `<pid>-<n>`, or `<pid>`
+/// alone as builds before the number wrote it.
+fn tmp_owner(name: &str) -> Option<(i32, Option<u64>)> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let rest = name.strip_prefix(TMP_PREFIX)?.strip_suffix(".tmp")?;
+    let (pid, n) = rest.split_once('-').map_or((rest, None), |(p, n)| (p, Some(n)));
+    if !digits(pid) || n.is_some_and(|n| !digits(n)) {
+        return None;
+    }
+    Some((pid.parse().ok()?, n.map(str::parse).transpose().ok()?))
+}
+
+/// The temp files of [`carry`] in `dir` that no write is using: their
+/// writer died before its rename.  One under a pid no process has, or
+/// one under this process's own pid that no carry of it is writing now;
+/// only names of exactly that pattern.
+fn clear_left_behind(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let me = std::process::id() as i32;
+    for e in entries.flatten() {
+        let Some((pid, n)) = e.file_name().to_str().and_then(tmp_owner) else { continue };
+        let in_use = if pid == me {
+            n.is_some_and(|n| IN_FLIGHT.lock().unwrap().contains(&n))
+        } else {
+            marspot_proc::pid_is_alive(pid)
+        };
+        if in_use {
+            continue;
+        }
+        let said = match std::fs::remove_file(e.path()) {
+            Ok(()) => format!("removed {}, left by pid {pid}", e.path().display()),
+            Err(err) => format!("{} left by pid {pid} not removed: {err}", e.path().display()),
+        };
+        marspot::lx_info!("cc.switch_trust", &said);
+    }
 }
 
 /// What the switch knows about the pane it moves.
@@ -157,22 +229,32 @@ fn prepare(home: &Path, to: u8, dir: &str, trusted: &AtomicBool) {
     marspot::lx_info!("cc.switch_trust", &said);
 }
 
+/// How long a question must stay up after its Enter to count as asked
+/// again: claude may draw it once more as it takes the answer and take
+/// it down a moment later.
+const ASKED_AGAIN_AFTER: Duration = Duration::from_secs(3);
+
 /// The on-screen answers: one Enter per question, and only the two
 /// questions this switch may answer; any other one, or one still up
 /// after its Enter, is the person's, and the note says which.
 fn answers(dir: PathBuf, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answer::LookFn {
     // questions Enter went to, and the arrow keys pressed in each
     let state: Mutex<(Vec<Ask>, Vec<(Ask, usize)>)> = Mutex::new((Vec::new(), Vec::new()));
-    Arc::new(move |screen: &str| {
+    Arc::new(move |screen: &str, since_key: Option<Duration>| {
         let Look::Ask(d) = look(AgentKind::Claude, screen, None) else { return Answer::Nothing };
         let mut state = state.lock().unwrap();
         let (entered, arrows) = &mut *state;
         let moved = arrows.iter().find(|(a, _)| *a == d.ask).map_or(0, |(_, n)| *n);
         let folder = dir.display();
         let left = match d.ask {
-            _ if entered.contains(&d.ask) => {
-                Some(format!("claude asks about {} again after it was answered; answer it in the pane", d.ask.word()))
+            _ if entered.contains(&d.ask) && since_key.is_some_and(|t| t < ASKED_AGAIN_AFTER) => {
+                return Answer::Again(ASKED_AGAIN_AFTER);
             }
+            _ if entered.contains(&d.ask) => Some(format!(
+                "claude asks about {} again: still up {} s after it was answered; answer it in the pane",
+                d.ask.word(),
+                ASKED_AGAIN_AFTER.as_secs()
+            )),
             _ if d.press() != Press::Enter && moved >= d.options.len() => {
                 Some(format!("the cursor of the {} dialog does not reach yes; answer it in the pane", d.ask.word()))
             }

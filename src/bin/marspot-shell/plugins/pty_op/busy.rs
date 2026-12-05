@@ -24,21 +24,106 @@ pub enum BusyDecl {
     Free(PaneFree),
 }
 
-static PENDING: Mutex<Option<IdMap<u64, BusyDecl>>> = Mutex::new(None);
+type Pending = Option<IdMap<u64, BusyDecl>>;
+
+/// The table of a running shell: declared from any thread, taken on the
+/// main loop's.
+static SHARED: Mutex<Pending> = Mutex::new(None);
+
+fn on_shared<R>(f: impl FnOnce(&mut Pending) -> R) -> R {
+    f(&mut SHARED.lock().unwrap())
+}
+
+#[cfg(not(test))]
+fn with_pending<R>(f: impl FnOnce(&mut Pending) -> R) -> R {
+    on_shared(f)
+}
+
+// tests run side by side on one process's threads, each on its own fake
+// pane 1 and driving its runs on its own thread: one table per thread
+#[cfg(test)]
+thread_local! {
+    static PENDING: std::cell::RefCell<Pending> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn with_pending<R>(f: impl FnOnce(&mut Pending) -> R) -> R {
+    PENDING.with_borrow_mut(f)
+}
+
+fn put(p: &mut Pending, sid: u64, decl: BusyDecl) {
+    p.get_or_insert_with(Default::default).insert(sid, decl);
+}
+
+fn drain(p: &mut Pending) -> Vec<(u64, BusyDecl)> {
+    p.as_mut().map_or_else(Vec::new, |m| m.drain().collect())
+}
 
 /// Say what pane `sid` is; replaces what was said of it and not yet
 /// taken.
 pub fn declare(sid: u64, decl: BusyDecl) {
-    PENDING.lock().unwrap().get_or_insert_with(Default::default).insert(sid, decl);
+    with_pending(|p| put(p, sid, decl));
 }
 
 /// Everything declared since the last call, emptied.
 pub fn take() -> Vec<(u64, BusyDecl)> {
-    let mut pending = PENDING.lock().unwrap();
-    pending.as_mut().map_or_else(Vec::new, |m| m.drain().collect())
+    with_pending(drain)
 }
 
 /// Wall clock in milliseconds: the core reads the same clock.
 pub fn now_ms(at: std::time::SystemTime) -> u64 {
     at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use marspot::shell_proto::BusyEnd;
+
+    /// Tests run side by side on the threads of one process, every one
+    /// on its fake pane 1: what one declares, another does not take.
+    #[test]
+    fn a_declaration_is_not_taken_by_another_test_thread() {
+        use std::sync::{Arc, Barrier};
+        let both = Arc::new(Barrier::new(2));
+        let other = {
+            let both = Arc::clone(&both);
+            std::thread::spawn(move || {
+                both.wait();
+                let took = take();
+                both.wait();
+                took
+            })
+        };
+        declare(1, BusyDecl::Free(PaneFree { end: BusyEnd::Done, step: 0, detail: "mine".into() }));
+        both.wait();
+        both.wait();
+        let theirs = other.join().unwrap();
+        assert!(theirs.is_empty(), "another thread took {theirs:?}");
+        assert_eq!(take().len(), 1);
+    }
+
+    /// Tests that touch the shell's own table, one at a time.
+    static ON_SHARED: Mutex<()> = Mutex::new(());
+
+    /// In the shell a helper's start declares from a thread of its own
+    /// and the main loop takes: the shell's table hands over between
+    /// threads, the latest of each pane, once.
+    #[test]
+    fn the_shells_table_hands_a_declaration_from_another_thread_to_the_taker() {
+        let _one = ON_SHARED.lock().unwrap();
+        let free = |detail: &str| BusyDecl::Free(PaneFree { end: BusyEnd::Done, step: 0, detail: detail.into() });
+        on_shared(drain);
+        std::thread::spawn(move || {
+            on_shared(|p| put(p, 7, free("first")));
+            on_shared(|p| put(p, 7, free("latest")));
+            on_shared(|p| put(p, 8, free("other")));
+        })
+        .join()
+        .unwrap();
+        let mut took = on_shared(drain);
+        took.sort_by_key(|(sid, _)| *sid);
+        assert_eq!(took, vec![(7, free("latest")), (8, free("other"))]);
+        assert!(on_shared(drain).is_empty(), "taken once");
+    }
 }
