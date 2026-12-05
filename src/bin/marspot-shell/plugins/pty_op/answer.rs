@@ -36,6 +36,8 @@ pub enum Answer {
     Stop(String),
     /// Too soon to tell: look at the screen again once this long has
     /// passed since the last key, whether or not the pane drew since.
+    /// Until then the wait goes on: a screen still being judged is not
+    /// a first frame.
     Again(Duration),
 }
 
@@ -68,11 +70,11 @@ impl Answerer {
 
 impl OpRunner {
     /// Read a still screen and answer what it shows; `true` = a key went
-    /// in and the wait goes on, or the run ended.
+    /// in or a look is still due, and the wait goes on, or the run ended.
     pub(super) fn answer_dialog(&mut self, host: &dyn PaneSessionHost, len: u64, quiet: Duration) -> bool {
         let Some(a) = self.op.answer.clone() else { return false };
         if quiet < STILL_FOR {
-            return false;
+            return a.seen.lock().unwrap().again_at.is_some();
         }
         let now = self.env.instant();
         let since_key = {
@@ -90,7 +92,7 @@ impl OpRunner {
             }
             let due = seen.again_at.is_some_and(|t| now >= t);
             if seen.read_at == Some(len) && !due {
-                return false;
+                return seen.again_at.is_some();
             }
             (seen.read_at, seen.again_at) = (Some(len), None);
             seen.pressed.as_ref().map(|(_, at, _)| now.saturating_duration_since(*at))
@@ -103,7 +105,7 @@ impl OpRunner {
                 let mut seen = a.seen.lock().unwrap();
                 let from = seen.pressed.as_ref().map_or(now, |(_, at, _)| *at);
                 seen.again_at = Some(from + after);
-                false
+                true
             }
             Answer::Stop(err) => self.stop_on_dialog(host, err),
             Answer::Press(bytes, text) => {
