@@ -21,6 +21,17 @@ pub fn start_secs(pid: i32) -> Option<i64> {
     (n == size).then_some(info.pbi_start_tvsec as i64)
 }
 
+/// How long ago this process was forked, by the kernel's record of it;
+/// None when the clock went back since.
+pub fn own_age() -> Option<std::time::Duration> {
+    let mut info: marspot_sys::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<marspot_sys::proc_bsdinfo>() as marspot_sys::c_int;
+    let pid = std::process::id() as i32;
+    let n = unsafe { marspot_sys::proc_pidinfo(pid, marspot_sys::PROC_PIDTBSDINFO, 0, (&raw mut info).cast(), size) };
+    let start = std::time::UNIX_EPOCH + std::time::Duration::new(info.pbi_start_tvsec, info.pbi_start_tvusec as u32 * 1000);
+    (n == size).then(|| std::time::SystemTime::now().duration_since(start).ok()).flatten()
+}
+
 /// The parent of a live pid.
 pub fn ppid(pid: i32) -> Option<i32> {
     let mut info: marspot_sys::proc_bsdinfo = unsafe { std::mem::zeroed() };

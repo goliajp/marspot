@@ -175,6 +175,48 @@ fn a_slow_message_process_gets_the_report_once() {
     assert_eq!(outbox_lines(&slow), 0);
 }
 
+/// A hook kept off the processors between its fork and its exec, as a
+/// busy host keeps it: the time counts against its hold, so it waits on
+/// a hung message process only for what is left of it.
+#[test]
+fn a_hook_held_up_before_it_ran_waits_only_for_the_rest_of_its_hold() {
+    use std::os::unix::process::CommandExt;
+    let mut f = Fixture::new(10_000);
+    let (_, b, _rx, _) = two_panes(&mut f);
+    let hung = f.dir.join("hung");
+    std::fs::create_dir_all(&hung).unwrap();
+    let l = UnixListener::bind(hung.join("ctl.sock")).unwrap();
+    std::thread::spawn(move || {
+        let held: Vec<UnixStream> = l.incoming().flatten().collect();
+        drop(held);
+    });
+    let (held_up, hold) = (Duration::from_millis(1000), 1000);
+    let start = Instant::now();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_marspot-peer"));
+    cmd.arg("claude-hook")
+        .env("HOME", f.dir.join("home"))
+        .env("MARSPOT_TEST_MAIL_DIR", &hung)
+        .env("MARSPOT_TEST_HOOK_HOLD_MS", hold.to_string())
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    // SAFETY: the child only sleeps, which makes no allocation and takes no lock
+    unsafe {
+        cmd.pre_exec(move || {
+            std::thread::sleep(held_up);
+            Ok(())
+        })
+    };
+    let mut c = cmd.spawn().unwrap();
+    let _ = c.stdin.take().unwrap().write_all(stop(&format!("s{b}"), None, "short").as_bytes());
+    let out = c.wait_with_output().unwrap();
+    let r = Run { code: out.status.code(), stdout: String::from_utf8_lossy(&out.stdout).into_owned(), took: start.elapsed() };
+    // waiting a whole hold after the exec would take held_up + hold
+    assert_harmless(&r, "held up", held_up + Duration::from_millis(hold / 2));
+    assert!(eventually(|| outbox_lines(&hung) == 1), "the report waits in the outbox");
+}
+
 /// A session in a pane: with no open question the turn's end is
 /// reported and nothing else happens; with one, its answer goes back to
 /// the asking pane.  Either way the hook says nothing and exits 0.
