@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1395"  # pane.read takes the size and cursor from the frame its text came from
+shell   = "0.7.1396"  # the observer builds early enough that a reader never waits for its walk
 core    = "0.12.953"  # a pane's screen can be read with the size and cursor of its frame
 session = "0.11.552"  # an accepted connection that cannot be set up is dropped, the listener kept

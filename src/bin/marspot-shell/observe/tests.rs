@@ -292,3 +292,39 @@ fn a_stuck_build_holds_a_bounded_wait_only_as_long_as_its_limit() {
     assert!(waited >= Duration::from_millis(200) && waited < Duration::from_secs(5), "waited {waited:?}");
     drop(release);
 }
+
+/// While somebody reads, the next build starts early enough to be
+/// published before the last one is an interval old, so a reader asking
+/// for an observation that fresh does not wait for the walk; a reader
+/// the latest observation satisfies counts as reading.
+#[test]
+fn a_build_lands_before_the_last_one_ages_past_the_interval() {
+    let interval = Duration::from_millis(600);
+    let took = Duration::from_millis(50);
+    let starts = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&starts);
+    let obs = Observer::spawn_with(interval, move |_| {
+        let at = Instant::now();
+        seen.lock().unwrap().push(at);
+        std::thread::sleep(took);
+        Observation::from_parts(at, ProcTable::from_rows(Vec::new()), Vec::new(), |_| None)
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut waits = Vec::new();
+    while starts.lock().unwrap().len() < 5 && Instant::now() < deadline {
+        let asked = Instant::now();
+        obs.fresh(interval);
+        waits.push(asked.elapsed());
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let starts = starts.lock().unwrap().clone();
+    let longest = waits.iter().max().copied().unwrap_or_default();
+    assert!(longest < took / 2, "a reader waited {longest:?} for a {took:?} walk");
+    assert!(starts.len() >= 5, "builds {}", starts.len());
+    for w in starts.windows(2) {
+        let gap = w[1] - w[0];
+        assert!(gap + took <= interval, "a build started {gap:?} after the last, landing past the {interval:?} interval");
+    }
+    assert_eq!(walk::lead_for(took, interval), took * 2 + Duration::from_millis(25));
+    assert_eq!(walk::lead_for(Duration::from_secs(1), interval), interval / 4);
+}
