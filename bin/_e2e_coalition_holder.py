@@ -12,11 +12,14 @@
 # log cannot show every release (a ClearCoalitions of another record
 # with "N related coalitions" names none of them), so X counts as the
 # holder only when both
-#   - launchservicesd refused the coalition to another record after X
-#     was given it ("Another running application is in the same
-#     coalition COALITION already"), and
+#   - launchservicesd refused the coalition to the shell's own record
+#     (--own-record) after X was given it ("Another running application
+#     is in the same coalition COALITION already, LSASN:{shell}"); a
+#     refusal of any other record (a second instance, say) says nothing
+#     about the shell, and
 #   - `lsappinfo info ASN:X:`, saved in --info and read now, still has
-#     X's record and it shows "coalition: COALITION".
+#     X's record, it shows "coalition: COALITION", it is not marked
+#     exited, and its pid is alive at judgement.
 # It is named by its check-in line in the log or by that record.
 # --own-record is lsappinfo's record of the shell; --ours the pids of
 # the app and its panes.
@@ -27,6 +30,7 @@
 # `lsappinfo info` and a second call with --info.
 # Everything read here is the output of system tools: a line that does
 # not match is skipped, never guessed at.
+import os
 import re
 import sys
 
@@ -34,11 +38,14 @@ ASN = r"0x[0-9a-f]+-0x[0-9a-f]+"
 STAMP = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d{3}) ")
 SET = re.compile(r"Setting coalitionID to (\d+) for (?:leader pid (\d+) for )?application LSASN:\{(%s)\}" % ASN)
 CLEAR = re.compile(r"ClearCoalitions: app=LSASN:\{(%s)\}[^,]*, clearing fCoalition=(\d+)" % ASN)
-REFUSED = re.compile(r"Another running application is in the same coalition (\d+) already")
+REFUSED = re.compile(r"Another running application is in the same coalition (\d+) already, LSASN:\{(%s)\}" % ASN)
 CHECKIN = re.compile(r'applicationCheckIn: app=LSASN:\{(%s)\}/\S* pid=(\d+) "([^"]+)"' % ASN)
 UPDATE = re.compile(r'UpdateInformationAtCheckIn.*? App:"([^"]+)" asn:(%s) pid:(\d+)' % ASN)
 INFO_HEAD = re.compile(r'^\s*"([^"]+)" ASN:(%s):' % ASN)
 INFO_PID = re.compile(r"^\s*pid = (\d+) ")
+# lsappinfo keeps an exited app's record, coalition and all, and marks
+# its pid line "(exited...)", e.g. "(exited-with-subordinates)"
+INFO_EXITED = re.compile(r"\(exited[^)]*\)")
 INFO_COALITION = re.compile(r"^\s*coalition: (\d+)\b")
 USAGE = "usage: _e2e_coalition_holder.py COALITION LOG --since TS [--own-record F] [--ours PIDS] [--info F]"
 
@@ -67,13 +74,23 @@ def holder(c, lines):
     return held
 
 
-def refused_after(c, lines, i):
-    """the first line after index i where launchservicesd refused c to another record, or None"""
+def refused_after(c, own, lines, i):
+    """the first line after index i where launchservicesd refused c to the record own, or None"""
     for l in lines[i + 1:]:
         m = REFUSED.search(l)
-        if m and m.group(1) == c:
+        if m and m.group(1) == c and m.group(2) == own:
             return l
     return None
+
+
+def alive(pid):
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 def named_by_log(asn, lines):
@@ -89,8 +106,9 @@ def named_by_log(asn, lines):
 
 
 def info_record(asn, text):
-    """(name, pid or None, coalition or None) from `lsappinfo info ASN:asn:`, or None"""
+    """(name, pid or None, coalition or None, exited) from `lsappinfo info ASN:asn:`, or None"""
     name = pid = coalition = None
+    exited = False
     for l in text.splitlines():
         m = INFO_HEAD.match(l)
         if m:
@@ -103,10 +121,11 @@ def info_record(asn, text):
         m = INFO_PID.match(l)
         if m:
             pid = m.group(1)
+            exited = INFO_EXITED.search(l) is not None
         m = INFO_COALITION.match(l)
         if m:
             coalition = m.group(1)
-    return (name, pid, coalition) if name else None
+    return (name, pid, coalition, exited) if name else None
 
 
 def own_asn(text):
@@ -125,13 +144,15 @@ def verdict(c, lines, opts):
     held = holder(c, lines)
     if held is None:
         return 1, ["launchservicesd gave coalition %s to no record that still has it, since %s" % (c, opts["--since"])]
-    asn, leader, set_line, i = held
+    asn, _, set_line, i = held
     own = own_asn(open(opts["--own-record"], errors="replace").read()) if "--own-record" in opts else None
     if asn == own:
         return 1, ["launchservicesd gave coalition %s to the shell's own record (LSASN %s)" % (c, asn)]
-    refused = refused_after(c, lines, i)
+    if own is None:
+        return 1, ["no record of the shell to tell whose refusal of coalition %s counts" % c]
+    refused = refused_after(c, own, lines, i)
     if refused is None:
-        return 1, ["launchservicesd gave coalition %s to LSASN %s and refused it to no other record after that" % (c, asn)]
+        return 1, ["launchservicesd gave coalition %s to LSASN %s and refused it to the shell's record (LSASN %s) nowhere after that" % (c, asn, own)]
     if "--info" not in opts:
         return 2, [asn]
     rec = info_record(asn, open(opts["--info"], errors="replace").read())
@@ -139,9 +160,13 @@ def verdict(c, lines, opts):
         return 1, ["lsappinfo has no record LSASN %s now, which launchservicesd gave coalition %s" % (asn, c)]
     if rec[2] != c:
         return 1, ["lsappinfo's record LSASN %s \"%s\" is in coalition %s now, not %s" % (asn, rec[0], rec[2] or "(none shown)", c)]
+    if rec[3]:
+        return 1, ["lsappinfo's record LSASN %s \"%s\" pid %s is of an exited app" % (asn, rec[0], rec[1] or "?")]
+    if rec[1] is None or not alive(rec[1]):
+        return 1, ["lsappinfo's record LSASN %s \"%s\" has no live pid now (pid %s)" % (asn, rec[0], rec[1] or "none shown")]
     found = named_by_log(asn, lines)
     name = found[0] if found else rec[0]
-    pid = rec[1] or (found[1] if found else None) or leader
+    pid = rec[1]
     if ours(name, pid, set((opts.get("--ours") or "").split())) or ours(rec[0], pid, set()):
         return 1, ["launchservicesd gave coalition %s to a record of ours: \"%s\" pid %s (LSASN %s)" % (c, name, pid or "?", asn)]
     evidence = [set_line, refused] + ([found[2]] if found else [])

@@ -41,9 +41,10 @@ lsd_coalition_dump() {
 # "<name> (pid N) took the empty coalition C" and the lines that say so
 # printed, when since the state began launchservicesd gave the shell's
 # coalition to a record that is neither the shell's nor one of OUR_PIDS'
-# nor of a marspot or own* program and refused it to another record
-# after that, and lsappinfo still shows that record in the coalition;
-# otherwise prints why not and fails
+# nor of a marspot or own* program and refused it to the shell's own
+# record after that, and lsappinfo still shows that record in the
+# coalition, not exited, with its pid alive; otherwise prints why not
+# and fails
 coalition_holder() {
   local l1=$1 c out rc name pid asn
   shift
