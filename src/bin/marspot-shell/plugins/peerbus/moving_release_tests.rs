@@ -226,10 +226,10 @@ fn an_end_gets_through_a_full_channel() {
     let _ = released(&mut r);
     let (tx, _rx) = sync_channel(1);
     tx.send(Event::Names).unwrap();
-    moving::connect(Some(tx));
+    super::connect(Some(tx));
     assert!(moving::ask(Ask::End { sid: SID, codex: r.codex }));
     r.w.take_ends();
-    moving::connect(None);
+    super::connect(None);
     assert!(!r.w.moving(SID));
 }
 

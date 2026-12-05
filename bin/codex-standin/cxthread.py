@@ -159,7 +159,7 @@ class Thread:
             self.active = turn["id"]
         self.rollout.write("event_msg", {"type": "task_started", "turn_id": turn["id"]})
         self.rollout.write("turn_context", {"turn_id": turn["id"], "cwd": self.cwd, "approval_policy": self.approval,
-                                            "model": self.cfg.get("model"), "sandbox_policy": {"type": self.sandbox}})
+                                            "model": self.cfg.get("model"), "effort": self.cfg.get("model_reasoning_effort"), "sandbox_policy": {"type": self.sandbox}})
         self._set_status("active")
         self._note("turn/started", {"turn": {"id": turn["id"], "status": "inProgress", "items": []}})
         inputs = self._history()

@@ -216,3 +216,11 @@ fn helpers_notice_is_sent_in_the_helpers_class() {
         assert_eq!(back.class, class);
     }
 }
+
+#[test]
+fn helpers_codex_effort_is_bound_to_the_thread_only() {
+    let (mut flags, _) = own_flags(Codex, "-m gpt-6.2-astra --config=model_reasoning_effort=high -c model_reasoning_effort=medium", Some(Prompting)).unwrap();
+    assert_eq!(super::allow::take_effort(&mut flags).as_deref(), Some("medium"));
+    assert_eq!(flags.join(" "), "-m gpt-6.2-astra -a on-request -s workspace-write");
+    assert_eq!(super::allow::take_effort(&mut flags), None);
+}

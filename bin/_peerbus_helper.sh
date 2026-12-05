@@ -27,7 +27,7 @@ HPARENT="$(cut -f1 <<<"$(wait_name "$P2" '^proj#[1-9][0-9]{3}$' 25)")"
 [[ "$HPARENT" =~ ^proj#[1-9][0-9]{3}$ ]] || fail "pane $P2 does not show a full name: $HPARENT"
 helper() { MARSPOT_STATE_DIR="$MARSPOT_STATE_DIR" "$PEER_BIN" helper "$@"; }
 helper_field() { python3 -c 'import json,sys; v=json.load(sys.stdin); print(v.get("result",v).get(sys.argv[1], ""))' "$1" 2>/dev/null; }
-HJSON="$(helper start --json --agent codex --parent "$P2" --cwd "$SB/proj" --budget 10 --mode auto "Send $HPARENT the text PEERBUS-HELPER-ONE")"
+HJSON="$(helper start --json --agent codex --parent "$P2" --cwd "$SB/proj" --budget 10 --mode '-c model_reasoning_effort=medium' "Send $HPARENT the text PEERBUS-HELPER-ONE")"
 HSID="$(helper_field id <<<"$HJSON")"; HNAME="$(helper_field name <<<"$HJSON")"
 [[ -n "$HSID" && "$HNAME" =~ ^proj#[1-9][0-9]{3}$ ]] || fail "the helper did not start: $HJSON"
 for (( i = 0; i < 60; i++ )); do
@@ -40,6 +40,15 @@ if (( $(seen "$P2" PEERBUS-HELPER-ONE) == 0 )); then
   fail "the helper's message never reached pane $P2"
 fi
 [[ -n "$HREC" ]] || fail "no record is called $HNAME: $(records)"
+HTHREAD="$(helper_field thread_id <<<"$HJSON")"
+[[ -n "$HTHREAD" && "$HTHREAD" == "$(cut -f3 <<<"$HREC")" ]] || fail "the launch UUID differs from the inbox: $HJSON $HREC"
+python3 - "$HOME/.codex/sessions" "$HTHREAD" <<'PYTHON' || fail "wrong first-turn effort for $HTHREAD"
+import json, pathlib, sys
+path, = pathlib.Path(sys.argv[1]).rglob("*" + sys.argv[2] + ".jsonl")
+with path.open() as stream:
+    first = next(e["payload"] for e in map(json.loads, stream) if e["type"] == "turn_context")
+sys.exit(0 if first.get("effort") == "medium" else 1)
+PYTHON
 grep -qF "from-name=\\\"$HNAME\\\"" "$SB/model-requests.log" || fail "the message does not carry the helper's name $HNAME"
 ok "a Codex helper's SendMessage, made as it started, reached its parent from $HNAME"
 grep -q -- "-a never -s danger-full-access" "$MARSPOT_STATE_DIR/helpers/$HSID/run.sh" 2>/dev/null \
@@ -59,6 +68,39 @@ mcp_send "$(cut -f3 <<<"$R1B")" "$HNAME" PEERBUS-STRANGER >/dev/null || fail "pa
 for (( i = 0; i < 60; i++ )); do (( $(seen "$HSID" PEERBUS-STRANGER) > 0 )) && break; sleep 0.5; done
 (( $(seen "$HSID" PEERBUS-STRANGER) > 0 )) || fail "a message from another session of the helper's class never showed in its pane"
 ok "another session of the helper's class is heard by it"
+
+# Start a second helper through the MCP service while the first one still
+# shares its cwd. Read the returned UUID before choosing a challenge.
+MJSON="$(python3 - "$PEER_BIN" "$P2" "$SB/proj" <<'PYTHON'
+import json, subprocess, sys
+args = {"agent": "codex", "parent": sys.argv[2], "cwd": sys.argv[3],
+        "mode": "-c model_reasoning_effort=high", "task": "Say ready"}
+call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "HelperStart", "arguments": args}}
+with subprocess.Popen([sys.argv[1], "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as p:
+    output, _ = p.communicate(json.dumps(call) + "\n", timeout=65)
+result = json.loads(output.splitlines()[0])["result"]
+if result.get("isError"):
+    sys.exit(result["content"][0]["text"])
+print(result["content"][0]["text"])
+PYTHON
+)" || fail "MCP helper start failed"
+MSID="$(helper_field id <<<"$MJSON")"; MNAME="$(helper_field name <<<"$MJSON")"; MTHREAD="$(helper_field thread_id <<<"$MJSON")"
+[[ -n "$MTHREAD" && "$MTHREAD" != "$HTHREAD" ]] || fail "missing or repeated MCP launch UUID: $MJSON"
+MREC="$(record_of_pane "$MSID")"
+[[ "$(cut -f3 <<<"$MREC")" == "$MTHREAD" ]] || fail "MCP launch UUID differs from its inbox: $MREC"
+for pair in "$MNAME $MTHREAD" "$HNAME $HTHREAD"; do
+  read -r dest uuid <<<"$pair"
+  if [[ "$dest" == "$HNAME" ]]; then
+    "$PEER_BIN" send --from parity-check "$dest" "Send $HPARENT the text ACK-$uuid" >/dev/null || fail "CLI challenge to $dest failed"
+  else
+    mcp_send "$(cut -f3 <<<"$RP")" "$dest" "Send $HPARENT the text ACK-$uuid" >/dev/null || fail "MCP challenge to $dest failed"
+  fi
+  for (( i = 0; i < 60; i++ )); do (( $(seen "$P2" "ACK-$uuid") > 0 )) && break; sleep 0.5; done
+  (( $(seen "$P2" "ACK-$uuid") > 0 )) || fail "no reply for $dest thread $uuid"
+done
+helper stop "$MNAME" >/dev/null || fail "the MCP helper was not stopped"
+ok "CLI and MCP launches returned distinct bound inbox UUIDs and both answered"
 
 helper stop "$HNAME" >/dev/null || fail "the helper was not stopped"
 HSOCK="$(cut -f4 <<<"$HREC")"

@@ -95,6 +95,7 @@ pub(crate) enum Event {
     Move(super::moving::Ask),
     /// An end is waiting in `moving`'s list.
     MoveEnded,
+    HelperTask(Box<super::helper_task::Task>),
     Rpc { home: PathBuf, msg: Value },
     RpcClosed { home: PathBuf },
     Stop,
@@ -321,6 +322,7 @@ impl Worker {
                 Event::Notice { key, from, state, finished_at } => self.notice(key, &from, &state, finished_at),
                 Event::Move(a) => self.on_move(a),
                 Event::MoveEnded => {}
+                Event::HelperTask(task) => task.run(self),
                 Event::Rpc { home, msg } => self.on_note(&home, &msg),
                 Event::RpcClosed { home } => {
                     if self.conns.remove(&home).is_some() {

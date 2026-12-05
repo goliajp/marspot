@@ -50,13 +50,10 @@ marspot-peer helper start --agent codex [--cwd DIR] [--model M] [--profile N]
     [--title WORDS] [--container] <task... | ->  # - reads the task from stdin
 ```
 
-The answer gives the helper's `name`, account, model, `class` and `result_path`
-(printed only with `--json`). If it lists
-`others_in_cwd`, another session works in that directory: message it first,
-and start a helper there only if you still need one.
-
-Write the task so it stands alone: the helper sees the task text and its
-working directory, not your conversation.
+CLI `--json` and MCP return `name`, account, model, `class`, `result_path` and
+host Codex `thread_id`. For Codex effort use `--mode "-c model_reasoning_effort=medium"`
+or MCP `mode`. Message any `others_in_cwd` first and start another helper only
+if needed. Include all task context: the helper sees the task and cwd.
 
 ## A model your own account cannot use
 

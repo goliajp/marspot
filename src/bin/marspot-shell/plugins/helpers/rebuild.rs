@@ -66,7 +66,7 @@ pub(super) fn rebuild(s: &Arc<Shared>, live: impl FnOnce() -> IdSet<u64>) -> usi
             super::container::prepare(s, h.sid, h.started.agent);
             continue;
         }
-        if h.delivered_ms.is_none() {
+        if h.delivered_ms.is_none() && !super::service::codex_start::pending(s, h) {
             s.queue_closing(h.sid, Job::Close { sid: h.sid, tell: Some("was started, but its task had not gone in when marspot restarted; it was closed.") });
             continue;
         }

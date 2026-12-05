@@ -161,11 +161,16 @@ class Daemon:
                 return {"data": list(self.threads), "nextCursor": None}
         if method == "thread/unsubscribe":
             return self.unsubscribe(c, tid)
+        if method == "thread/settings/update":
+            self.loaded(tid).cfg["model_reasoning_effort"] = p["effort"]
+            return {}
         if method in ("turn/start", "thread/queue/add"):
             t = self.loaded(tid)
             texts = [i.get("text", "") for i in p.get("input") or [] if i.get("type") == "text"]
             t.enqueue(texts, p.get("clientUserMessageId"))
-            return {} if method == "thread/queue/add" else {"turn": {"id": None, "status": "inProgress"}}
+            if method == "thread/queue/add":
+                return {"queuedSubmission": {"clientUserMessageId": p["clientUserMessageId"]}}
+            return {"turn": {"id": None, "status": "inProgress"}}
         if method == "thread/queue/list":
             # what waits for the running turn to end; a turn's own input
             # leaves the queue when the turn starts

@@ -186,6 +186,8 @@ struct State {
     stop_at_why: IdMap<u64, String>,
 }
 
+pub(in crate::plugins) use service::codex_start::{confirm_submission, record_submission};
+
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 
 fn shared() -> &'static Arc<Shared> {

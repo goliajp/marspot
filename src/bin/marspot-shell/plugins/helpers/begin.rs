@@ -29,11 +29,11 @@ const AT_FIRST_SCREEN: u8 = 3;
 impl Service {
     /// Run the script in the pane of helper `sid`, started for `a` in
     /// `cwd` by pane `parent`.
-    pub(super) fn begin(&self, port: &mut Port, sid: u64, a: &HelperStartArgs, (cwd, parent): (&str, &str)) -> Result<(), Reject> {
+    pub(super) fn begin(&self, port: &mut Port, sid: u64, a: &HelperStartArgs, (cwd, parent): (&str, &str), deferred: bool) -> Result<(), Reject> {
         let card = lock(sid, (a.agent, a.model.as_deref()), cwd, parent);
         let pos = port.type_at_prompt(sid, &launch::start_line(&self.0.dir_of(sid)), PROMPT_WITHIN).inspect_err(|r| free(sid, Some(&r.message)))?;
         typed(sid, card);
-        if a.agent != AgentKind::Kimi {
+        if a.agent != AgentKind::Kimi && !deferred {
             self.0.record(sid, Event::TaskDelivered);
         }
         settle::settle(Arc::clone(&self.0), sid, a.agent, pos);
