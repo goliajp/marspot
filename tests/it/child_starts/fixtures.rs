@@ -178,3 +178,12 @@ fn only_what_a_test_module_declaration_names_is_left_out() {
         assert!(!t.covers(&p(kept)), "{kept} is production");
     }
 }
+
+#[test]
+fn an_escaped_char_ends_at_its_own_closing_quote() {
+    use super::lex::block_end;
+    // a quote taken for the end of '\'' starts a char literal that hides the next '{'
+    for src in [r"fn f() { let a = ['\'','{']; }", r"fn f() { let a = ['\\','{']; }", r"fn f() { let a = ['\u{7b}','{']; }"] {
+        assert_eq!(block_end(src, src.find('{').unwrap()), src.len() - 1, "{src}");
+    }
+}

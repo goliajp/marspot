@@ -85,7 +85,8 @@ fn raw_end(text: &str, k: usize) -> usize {
 /// lifetime or label (`'a`, `'outer:`).
 fn char_end(b: &[u8], k: usize) -> usize {
     if b.get(k + 1) == Some(&b'\\') {
-        let mut j = k + 2;
+        // past the escaped byte, which may itself be a quote (`'\''`)
+        let mut j = k + 3;
         while j < b.len() && b[j] != b'\'' {
             j += 1;
         }
