@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1390"  # a number whose login changed writes no reading until the feed reads it again
-core    = "0.12.950"  # an accepted connection that cannot be set up is dropped, the listener kept
+shell   = "0.7.1391"  # a claude_fable reset gives the week back what fable used
+core    = "0.12.951"  # lib: a claude_fable reset gives the week back what fable used
 session = "0.11.552"  # an accepted connection that cannot be set up is dropped, the listener kept

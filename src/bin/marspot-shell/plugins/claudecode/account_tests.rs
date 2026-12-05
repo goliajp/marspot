@@ -184,7 +184,7 @@ fn grants_keep_what_each_brings_back_and_unread_resets_stay_none() {
     let all = vec![AccountResets { agent: AGENT.into(), profile: 2, name: "Claude 2".into(), resets: Resets { grants: vec![fable], ..Resets::none(NOW, "app_server") } }];
     let want = Grant {
         kind: CLAUDE_FABLE.into(),
-        brings: Brings { week: false, window: true, gives_back_week: false, week_cut: WeekCut::ShareOfUsed(0.5) },
+        brings: Brings { week: false, window: true, gives_back_week: true, week_cut: WeekCut::Nothing },
         moves_week: false,
         requires_limit: Some(false),
         starts_at: None,

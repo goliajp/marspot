@@ -197,3 +197,19 @@ fn two_readings_agree_on_count_and_end_when_close_in_time() {
     assert_eq!(agree(a, Count { next_expiry: None, ..a }), Agreement::Same, "an end only one gives is not compared");
     assert_eq!(agree(a, Count { observed_at: 1_000 + AGREE_WITHIN_S + 1, left: 0, ..a }), Agreement::Apart);
 }
+
+/// A Fable reset used at once on a week at its limit with Fable at 60%
+/// of its cap: the week gets back what Fable used, 0.3 of a week, so it
+/// reads 70% used after it; half of what the week used would have said
+/// 50%.  With Fable at its cap both say half.
+#[test]
+fn a_fable_reset_gives_the_week_back_what_fable_used_not_half_of_what_the_week_used() {
+    let fable = Supply { week: false, window: true, gives_back_week: true, week_cut: WeekCut::Nothing, moves_week: false, requires_limit: false, starts_h: 0.0, ends_h: Some(0.0), left: 1, usable_below_left: None };
+    let trickle = Load { restricted: 0.001, plain: 0.0 };
+    let q = Quant { id: 8, r: 0.0, f: K * (1.0 - 0.6), t: 100.0, tf: 100.0, open: false, stale: false };
+    let got = with_supply(&q, &trickle, K, &[fable]);
+    assert!((got.f - K).abs() < 1e-9, "{got:?}");
+    assert!((1.0 - got.r - 0.7).abs() < 1e-9, "the week used after it: {got:?}");
+    let full = with_supply(&Quant { f: 0.0, ..q }, &trickle, K, &[fable]);
+    assert!((1.0 - full.r - 0.5).abs() < 1e-9, "{full:?}");
+}
