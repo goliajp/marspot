@@ -8,7 +8,7 @@ const SIGXFSZ: sys::c_int = 25;
 /// What a process inherited, as it reports it: open descriptors below
 /// 64, blocked and ignored signals, whether it leads its session or
 /// group, its directory, two variables and its soft limits on open
-/// files and file size (in the 1024-byte blocks sh counts).
+/// files and file size (in bytes, independent of shell block size).
 const PROBE: &str = r#"
 use POSIX;
 my @fds = grep { is_open($_) } 0..63;
@@ -16,10 +16,12 @@ my $old = POSIX::SigSet->new; sigprocmask(SIG_BLOCK, POSIX::SigSet->new, $old);
 my @blocked = grep { $old->ismember($_) } 1..31;
 my @ignored = sort grep { defined $SIG{$_} && $SIG{$_} eq 'IGNORE' } keys %SIG;
 my $stat = `ps -o stat= -p $$`;
+my $limits = qx{python3 -c 'import resource as r; print(r.getrlimit(r.RLIMIT_NOFILE)[0], r.getrlimit(r.RLIMIT_FSIZE)[0])'};
+chomp $limits;
 my $group = getpgrp() == $$ ? "own" : (getpgrp() == $ARGV[0] ? "parent's" : "other");
 print "fds=@fds\nblocked=@blocked\nignored=@ignored\nleader=", ($stat =~ /s/ ? 1 : 0),
   "\ngroup=$group\ncwd=", POSIX::getcwd(), "\nset=", ($ENV{LAUNCH_PROBE_SET} // "-"),
-  "\ngone=", ($ENV{LAUNCH_PROBE_GONE} // "-"), "\nlimits=", join(" ", split /\n/, `ulimit -S -n; ulimit -S -f`), "\n";
+  "\ngone=", ($ENV{LAUNCH_PROBE_GONE} // "-"), "\nlimits=", $limits, "\n";
 "#;
 
 struct Setup {
@@ -132,7 +134,7 @@ fn a_launched_child_inherits_what_a_forked_one_did_but_a_blocked_signal() {
     assert!(ignored.contains(&"XFSZ") && !ignored.contains(&"PIPE"), "{new}");
     let pid = std::process::id();
     let rest: String = new.lines().filter(|l| !l.starts_with("ignored=")).map(|l| format!("{l}\n")).collect();
-    let expected = format!("fds=0 1 2 4\nblocked=\nleader=0\ngroup=parent's\ncwd=launch-probe-{pid}-launch\nset=yes\ngone=-\nlimits=300 1048576\n");
+    let expected = format!("fds=0 1 2 4\nblocked=\nleader=0\ngroup=parent's\ncwd=launch-probe-{pid}-launch\nset=yes\ngone=-\nlimits=300 1073741824\n");
     assert_eq!(rest, expected);
 }
 
