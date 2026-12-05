@@ -96,23 +96,33 @@ fn switch_trust_a_look_again_holds_the_wait_only_until_it_is_due() {
 
 /// A temp file a write left behind (the writer died before its rename)
 /// is cleared at the next switch into that profile: one of a process
-/// that is gone, and one under this process's own pid, which no write
-/// of this process leaves.  A living process's file (the parent's here), and every name
-/// off the pattern, stay.
+/// that is gone, and one under this process's own pid that no carry of
+/// it is writing, in the numbered names and in the plain `<pid>` ones
+/// earlier builds wrote.  A living process's file (the parent's here),
+/// one a carry of this process is writing now, and every name off the
+/// pattern, stay.
 #[test]
 fn switch_trust_temp_files_left_behind_are_cleared_at_the_next_switch() {
     let f = Fixture::new("stale", &[6]);
     let profile = f.home.join(".claude-profile-4");
     let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
     child.wait().unwrap();
-    let name = |pid: &str| profile.join(format!(".claude.json.marspot-{pid}.tmp"));
-    let stale = [name(&child.id().to_string()), name(&std::process::id().to_string())];
+    let (gone, me, parent) = (child.id(), std::process::id(), std::os::unix::process::parent_id());
+    let name = |rest: String| profile.join(format!(".claude.json.marspot-{rest}.tmp"));
+    let writing = switch_trust::TmpName::new();
+    let stale = [name(format!("{gone}")), name(format!("{me}")), name(format!("{gone}-3")), name(format!("{me}-{}", u64::MAX))];
     let kept = [
-        name(&std::os::unix::process::parent_id().to_string()),
-        name("12x"),
-        name(""),
+        profile.join(writing.file()),
+        name(format!("{parent}")),
+        name(format!("{parent}-1")),
+        name("12x".into()),
+        name(String::new()),
+        name(format!("{gone}-")),
+        name("-3".into()),
+        name(format!("{gone}-3x")),
+        name(format!("{gone}-3-4")),
         profile.join(".claude.json.other.tmp"),
-        profile.join(format!(".claude.json.marspot-{}.tmp.bak", child.id())),
+        profile.join(format!(".claude.json.marspot-{gone}.tmp.bak")),
     ];
     for p in stale.iter().chain(&kept) {
         std::fs::write(p, "{}").unwrap();
@@ -124,4 +134,41 @@ fn switch_trust_temp_files_left_behind_are_cleared_at_the_next_switch() {
     for p in &kept {
         assert!(p.exists(), "{} removed", p.display());
     }
+    // its carry over, the file is one left behind like any other
+    drop(writing);
+    assert_eq!(switch_trust::carry(&config_of(&f.home, 4), &f.dir), Ok(Carried::Already));
+    assert!(!kept[0].exists(), "{} left", kept[0].display());
+}
+
+/// Carries on several threads at once, into configs side by side in one
+/// directory: none takes another's temp file for one left behind, and
+/// none collides with another's name.
+#[test]
+fn switch_trust_carries_at_once_in_one_directory_all_land() {
+    use std::sync::{Arc, Barrier};
+    let f = Fixture::new("together", &[6]);
+    let text = f.config(4);
+    let profile = f.home.join(".claude-profile-4");
+    let (threads, rounds) = (8, 25);
+    let start = Arc::new(Barrier::new(threads));
+    let workers: Vec<_> = (0..threads)
+        .map(|i| {
+            let (start, text, dir) = (Arc::clone(&start), text.clone(), f.dir.clone());
+            let config = profile.join(format!("config-{i}.json"));
+            std::thread::spawn(move || {
+                let mut failed = Vec::new();
+                for _ in 0..rounds {
+                    std::fs::write(&config, &text).unwrap();
+                    start.wait();
+                    match switch_trust::carry(&config, &dir) {
+                        Ok(Carried::Written) => {}
+                        other => failed.push(format!("{other:?}")),
+                    }
+                }
+                failed
+            })
+        })
+        .collect();
+    let failed: Vec<String> = workers.into_iter().flat_map(|w| w.join().unwrap()).collect();
+    assert!(failed.is_empty(), "{} of {} carries failed: {failed:?}", failed.len(), threads * rounds);
 }

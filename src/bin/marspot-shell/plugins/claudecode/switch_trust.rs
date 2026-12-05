@@ -22,7 +22,7 @@ use std::io::Write;
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -71,7 +71,8 @@ pub(super) fn carry(config: &Path, dir: &str) -> Result<Carried, String> {
     }
     let new = with_accepted(&old, dir).ok_or("not shaped as claude writes it")?;
     let mode = std::fs::metadata(&real).map_err(|e| e.to_string())?.permissions().mode() & 0o7777;
-    let tmp = real.with_file_name(format!("{TMP_PREFIX}{}.tmp", std::process::id()));
+    let name = TmpName::new();
+    let tmp = real.with_file_name(name.file());
     let written = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -97,19 +98,61 @@ pub(super) fn carry(config: &Path, dir: &str) -> Result<Carried, String> {
 
 const TMP_PREFIX: &str = ".claude.json.marspot-";
 
+static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
+/// The numbers of this process's temp files being written now: one per
+/// carry running, so as many as there are threads carrying.
+static IN_FLIGHT: Mutex<Vec<u64>> = Mutex::new(Vec::new());
+
+/// The name of one carry's temp file, `<prefix><pid>-<n>.tmp`, `n` new
+/// for each carry, so carries on two threads never share one; counted
+/// as being written until dropped.
+pub(super) struct TmpName(u64);
+
+impl TmpName {
+    pub(super) fn new() -> Self {
+        let n = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
+        IN_FLIGHT.lock().unwrap().push(n);
+        Self(n)
+    }
+
+    pub(super) fn file(&self) -> String {
+        format!("{TMP_PREFIX}{}-{}.tmp", std::process::id(), self.0)
+    }
+}
+
+impl Drop for TmpName {
+    fn drop(&mut self) {
+        IN_FLIGHT.lock().unwrap().retain(|&n| n != self.0);
+    }
+}
+
+/// `(pid, n)` of a temp file name of [`carry`]: `<pid>-<n>`, or `<pid>`
+/// alone as builds before the number wrote it.
+fn tmp_owner(name: &str) -> Option<(i32, Option<u64>)> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let rest = name.strip_prefix(TMP_PREFIX)?.strip_suffix(".tmp")?;
+    let (pid, n) = rest.split_once('-').map_or((rest, None), |(p, n)| (p, Some(n)));
+    if !digits(pid) || n.is_some_and(|n| !digits(n)) {
+        return None;
+    }
+    Some((pid.parse().ok()?, n.map(str::parse).transpose().ok()?))
+}
+
 /// The temp files of [`carry`] in `dir` that no write is using: their
 /// writer died before its rename.  One under a pid no process has, or
-/// under this process's own pid, as its writes rename or remove theirs
-/// before they return; only names of exactly that pattern.
+/// one under this process's own pid that no carry of it is writing now;
+/// only names of exactly that pattern.
 fn clear_left_behind(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let me = std::process::id() as i32;
     for e in entries.flatten() {
-        let name = e.file_name();
-        let pid = name.to_str().and_then(|n| n.strip_prefix(TMP_PREFIX)?.strip_suffix(".tmp"));
-        let Some(pid) = pid.filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) else { continue };
-        let Ok(pid) = pid.parse::<i32>() else { continue };
-        if pid != me && marspot_proc::pid_is_alive(pid) {
+        let Some((pid, n)) = e.file_name().to_str().and_then(tmp_owner) else { continue };
+        let in_use = if pid == me {
+            n.is_some_and(|n| IN_FLIGHT.lock().unwrap().contains(&n))
+        } else {
+            marspot_proc::pid_is_alive(pid)
+        };
+        if in_use {
             continue;
         }
         let said = match std::fs::remove_file(e.path()) {
