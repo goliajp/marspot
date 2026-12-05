@@ -1,7 +1,7 @@
 """Gate rows for the pane control socket's latencies.
 
 bin/measure-pane-control.sh writes `panectl.json` into the run's
-directory (run by bin/bench.sh --full); each latency's P95 is held to
+directory (run by bin/bench.sh --full and --lanes=panectl); each latency's P95 is held to
 `pane_control.<name>_p95_ms_max` in bench/baseline.json.  A latency the
 baseline has no ceiling for is shown, not gated; one the probe skipped
 (shadow panes before the core opens them) has no row.
@@ -14,9 +14,9 @@ import _bench_record
 NAMES = ("send", "send_enter", "fired", "run_true", "run_after_run", "read", "open_shadow")
 
 
-def add_rows(baseline, cur_dir, mode, row):
+def add_rows(baseline, cur_dir, row):
     cfg = baseline.get("pane_control")
-    if mode != "full" or not cfg:
+    if not cfg:
         return
     path = os.path.join(cur_dir, "panectl.json")
     doc = json.load(open(path)) if os.path.exists(path) else None

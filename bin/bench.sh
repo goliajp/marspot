@@ -13,7 +13,7 @@
 #                          app and through L3, the key-to-frame latency
 #                          of one pane (a few minutes), AND the Phase 9
 #                          SSIM gate.  Use before merging to develop.
-#   bin/bench.sh --lanes=startup,bps,latency   only those --full lanes,
+#   bin/bench.sh --lanes=startup,bps,latency,panectl   only those --full lanes,
 #                          judged alone (bin/_bench-lanes.sh); never re-locks.
 #   bin/bench.sh --ssim    add the Phase 9 SSIM gate (font rendering);
 #                          implied by --full.
@@ -343,6 +343,10 @@ if bench_lane startup && [[ $MODE == lanes ]]; then
 fi
 if bench_lane latency && [[ $MODE == lanes ]]; then
   bench_key_latency
+fi
+if bench_lane panectl && [[ $MODE == lanes ]]; then
+  bench_console_check
+  bench_window_gauge panectl measure-pane-control.sh PANECTL_OUT
 fi
 if [[ $MODE == "full" ]]; then
   bench_key_latency
