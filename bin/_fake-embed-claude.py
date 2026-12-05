@@ -40,6 +40,10 @@ Environment:
   FAKE_EMBED_SLOW_START  when this file exists at start, the stand-in
                      waits half a second before anything else, as an
                      agent does on a loaded machine
+  FAKE_EMBED_LATE_TRANSCRIPT  while this file exists, a stand-in started
+                     with a prompt waits, registered, before that turn: it has
+                     a record and no transcript; it logs `gated<TAB>pid`
+                     once it waits
   FAKE_EMBED_PEER    marspot-peer: a turn holding FAKE-HELPER runs
                      `helper start --agent claude --model m1 -- sub task`
                      with it and logs what it said (`peer<TAB>pid<TAB>...`);
@@ -252,6 +256,11 @@ def turn(text):
 
 
 print("fake agent %d ready on %s" % (pid, conv), flush=True)
+late = os.environ.get("FAKE_EMBED_LATE_TRANSCRIPT")
+if late and "--" in args and os.path.exists(late):
+    note("gated", conv)
+    while os.path.exists(late):
+        time.sleep(0.05)
 if "--" in args:
     turn(" ".join(args[args.index("--") + 1:]))
 while True:
