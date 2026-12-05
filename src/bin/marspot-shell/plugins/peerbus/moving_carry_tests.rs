@@ -4,7 +4,7 @@
 use marspot_peer::json::{obj, Value};
 
 use super::moving::Verdict;
-use super::moving_tests::{bind, rig, tui, Rig, SID, T};
+use super::moving_tests::{bind_as, rig, tui, Rig, SID, T};
 
 fn goal(objective: &str, status: &str) -> Value {
     obj([("threadId", Value::from(T)), ("objective", Value::from(objective)), ("status", Value::from(status))])
@@ -12,6 +12,10 @@ fn goal(objective: &str, status: &str) -> Value {
 
 /// The old TUI ends and a new one binds in the pane, as after a switch.
 fn moved(r: &mut Rig) {
+    rebound(r, T);
+}
+
+fn rebound(r: &mut Rig, thread: &str) {
     let _ = r.tui.kill();
     let _ = r.tui.wait();
     let old = r.w.bindings.remove(&SID).unwrap();
@@ -20,7 +24,7 @@ fn moved(r: &mut Rig) {
     let (t, codex) = tui(&home, &cwd);
     r.tui = t;
     r.codex = codex;
-    bind(&mut r.w, &home, &cwd, codex);
+    bind_as(&mut r.w, SID, thread, &home, &cwd, codex);
 }
 
 #[test]
@@ -60,4 +64,38 @@ fn no_goal_sets_none() {
     assert!(matches!(r.verdict(), Verdict::Go { .. }));
     moved(&mut r);
     assert!(r.daemon.state.lock().unwrap().goals_set.is_empty());
+}
+
+#[test]
+fn a_timed_switch_reports_an_interrupted_turn_to_the_same_thread_once() {
+    let mut r = rig();
+    r.daemon.state.lock().unwrap().turns.push((T.into(), "missed-start".into()));
+    assert!(matches!(r.verdict_of(true), Verdict::Go { .. }));
+    moved(&mut r);
+    r.w.moved_in(SID, r.codex);
+    let s = r.daemon.state.lock().unwrap();
+    assert_eq!(s.inputs.len(), 1);
+    assert!(s.inputs[0].contains("已中断"));
+}
+
+#[test]
+fn another_thread_in_the_same_pane_never_receives_the_old_task_or_goal() {
+    let mut r = rig();
+    r.daemon.state.lock().unwrap().goals.push((T.into(), goal("original task", "active")));
+    assert!(matches!(r.verdict(), Verdict::Go { .. }));
+    rebound(&mut r, "01a133f4-0000-7331-9630-9c40ff4b467f");
+    let s = r.daemon.state.lock().unwrap();
+    assert!(s.goals_set.is_empty());
+    assert!(s.inputs.is_empty());
+}
+
+#[test]
+fn an_idle_timed_move_keeps_the_wait_for_the_user() {
+    let mut r = rig();
+    assert!(matches!(r.verdict_of(true), Verdict::Go { .. }));
+    moved(&mut r);
+    let s = r.daemon.state.lock().unwrap();
+    assert!(s.interrupted.is_empty());
+    assert!(!s.inputs[0].contains("已中断"));
+    assert!(s.inputs[0].contains("正在等用户决定"));
 }

@@ -124,6 +124,14 @@ pub(super) struct Mark {
     pub resubscribe: bool,
 }
 
+struct Continuation {
+    old: ProcId,
+    thread: String,
+    at: Instant,
+    goal: Option<String>,
+    interrupted: bool,
+}
+
 /// The worker's side: which panes are moving, which are owed the go-on
 /// sentence once their new process binds, and whose old home is being
 /// watched for letting go of the session.
@@ -131,7 +139,7 @@ pub(super) struct Mark {
 pub(crate) struct Moves {
     pub(super) marked: IdMap<u64, Mark>,
     /// With the objective of the goal the old home had on the session.
-    go_on: IdMap<u64, (ProcId, Instant, Option<String>)>,
+    go_on: IdMap<u64, Continuation>,
     pub(super) releases: IdMap<u64, Release>,
 }
 
@@ -204,12 +212,15 @@ impl Worker {
         let (home, thread, turn, subscribed) = (b.home.clone(), b.thread.clone(), b.active_turn.clone(), b.subscribed);
         // marked before the checks: nothing is queued between them and the move
         self.moves.marked.insert(sid, Mark { codex, at: Instant::now(), resubscribe: subscribed });
-        if timed {
-            self.interrupt(sid, &home, &thread, turn.as_deref());
-        } else if let Some(h) = if turn.is_some() { Some(Held::Busy) } else { self.why_held(&home, &thread) } {
-            self.moves.marked.remove(&sid);
-            return Verdict::Held(h);
-        }
+        let interrupted = if timed {
+            self.interrupt(sid, &home, &thread, turn.as_deref())
+        } else {
+            if let Some(h) = if turn.is_some() { Some(Held::Busy) } else { self.why_held(&home, &thread) } {
+                self.moves.marked.remove(&sid);
+                return Verdict::Held(h);
+            }
+            false
+        };
         // read while still subscribed: after the unsubscribe the daemon
         // may unload the thread and its goal with it
         let goal = self.goal_of(sid, &home, &thread);
@@ -219,7 +230,7 @@ impl Worker {
         if let Some(b) = self.bindings.get_mut(&sid) {
             b.stop_hearing();
         }
-        self.moves.go_on.insert(sid, (codex, Instant::now(), goal));
+        self.moves.go_on.insert(sid, Continuation { old: codex, thread: thread.clone(), at: Instant::now(), goal, interrupted });
         let released = self.watch_release(sid, codex, &home, &thread);
         Verdict::Go { thread, home, released: Released(released) }
     }
@@ -274,18 +285,21 @@ impl Worker {
     /// A new process in a pane that moved has bound: tell the session
     /// it may go on, the sentence the move took the place of.
     pub(super) fn moved_in(&mut self, sid: u64, codex: ProcId) {
-        self.moves.go_on.retain(|_, (_, at, _)| at.elapsed() < GO_ON_WITHIN);
-        if !self.moves.go_on.get(&sid).is_some_and(|(old, _, _)| *old != codex) {
+        self.moves.go_on.retain(|_, pending| pending.at.elapsed() < GO_ON_WITHIN);
+        let Some(b) = self.bindings.get(&sid) else { return };
+        if !self.moves.go_on.get(&sid).is_some_and(|pending| pending.old != codex && pending.thread == b.thread) {
             return;
         }
-        let goal = self.moves.go_on.remove(&sid).and_then(|(_, _, g)| g);
-        let Some(b) = self.bindings.get(&sid) else { return };
+        let pending = self.moves.go_on.remove(&sid).expect("matched above");
         let (home, thread) = (b.home.clone(), b.thread.clone());
         // before the go-on: the goal does not follow the session to a new home
-        if let Some(objective) = goal {
+        if let Some(objective) = pending.goal {
             self.set_goal(sid, &home, &thread, &objective);
         }
-        let word = crate::plugins::handoff::resume_word();
+        let word = std::env::var("MARSPOT_CC_RESUME_WORD").unwrap_or_else(|_| {
+            let state = if pending.interrupted { "切换账号时已中断本线程或其子代理正在执行的回合。" } else { "账号切换完成。" };
+            format!("marspot 自动恢复通知：{state}请核对切换前用户最后交办的任务、已保存的下一步和原作业结果。若还有已授权的工作，请从断点直接继续并收取已有作业；若任务已完成、用户明确暂停或正在等用户决定，请保持等待。")
+        });
         let (r, via) = self.hand_over(&home, &thread, word, None, marspot_peer::rand::uuid_v4());
         match r {
             Ok(_) => lx_info!("peerbus.move.go_on", "the moved session was told to go on", sid = sid, via = via),

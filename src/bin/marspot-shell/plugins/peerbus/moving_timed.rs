@@ -22,7 +22,7 @@ use super::{Ask, Event, LATER, connect, verdicts};
 impl Worker {
     /// Interrupts `thread`'s running turn, `turn`, and the running turn
     /// of each of its sub-agents at work.
-    pub(in crate::plugins::peerbus) fn interrupt(&mut self, sid: u64, home: &Path, thread: &str, turn: Option<&str>) {
+    pub(in crate::plugins::peerbus) fn interrupt(&mut self, sid: u64, home: &Path, thread: &str, turn: Option<&str>) -> bool {
         let children: Vec<String> = match self.loaded_states(home) {
             Ok(l) => working_descendants(&l, thread).into_iter().map(str::to_string).collect(),
             Err(e) => {
@@ -31,27 +31,39 @@ impl Worker {
             }
         };
         lx_info!("peerbus.move.timed", &format!("turn={} sub_agents={}", u8::from(turn.is_some()), children.len()), sid = sid);
-        if let Some(turn) = turn {
-            self.interrupt_turn(sid, home, thread, turn);
-        }
+        // The worker can bind before the first turn and miss its start notification.
+        let observed = if turn.is_none() {
+            self.running_turn_in(home, thread)
+        } else {
+            None
+        };
+        let mut interrupted = turn.or(observed.as_deref()).is_some_and(|turn| self.interrupt_turn(sid, home, thread, turn));
         for child in &children {
-            let turns = obj([("threadId", Value::from(child.as_str())), ("limit", Value::from(1i64)), ("itemsView", Value::from("notLoaded"))]);
-            match self.call(home, "thread/turns/list", turns) {
-                Ok(r) => {
-                    if let Some(t) = running_turn(&r) {
-                        self.interrupt_turn(sid, home, child, &t);
-                    }
-                }
-                Err(e) => lx_warn!("peerbus.move.interrupt_failed", &e.to_string(), sid = sid, thread = child.clone()),
+            if let Some(turn) = self.running_turn_in(home, child) {
+                interrupted |= self.interrupt_turn(sid, home, child, &turn);
+            }
+        }
+        interrupted
+    }
+
+    fn running_turn_in(&mut self, home: &Path, thread: &str) -> Option<String> {
+        let params = obj([("threadId", Value::from(thread)), ("limit", Value::from(1i64)), ("itemsView", Value::from("notLoaded"))]);
+        match self.call(home, "thread/turns/list", params) {
+            Ok(r) => running_turn(&r),
+            Err(e) => {
+                lx_warn!("peerbus.move.interrupt_failed", &e.to_string(), thread = thread.to_string());
+                None
             }
         }
     }
 
-    fn interrupt_turn(&mut self, sid: u64, home: &Path, thread: &str, turn: &str) {
+    fn interrupt_turn(&mut self, sid: u64, home: &Path, thread: &str, turn: &str) -> bool {
         let p = obj([("threadId", Value::from(thread)), ("turnId", Value::from(turn))]);
         if let Err(e) = self.call(home, "turn/interrupt", p) {
             lx_warn!("peerbus.move.interrupt_failed", &e.to_string(), sid = sid, thread = thread.to_string());
+            return false;
         }
+        true
     }
 }
 
