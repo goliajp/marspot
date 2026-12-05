@@ -15,6 +15,25 @@ pub(crate) fn nsevent_modifiers(event: &NSEvent) -> Modifiers {
     }
 }
 
+/// Carbon key codes identify function keys even when the Fn modifier is set.
+pub(crate) fn function_key(code: u16) -> Option<NamedKey> {
+    Some(match code {
+        0x7A => NamedKey::F1,
+        0x78 => NamedKey::F2,
+        0x63 => NamedKey::F3,
+        0x76 => NamedKey::F4,
+        0x60 => NamedKey::F5,
+        0x61 => NamedKey::F6,
+        0x62 => NamedKey::F7,
+        0x64 => NamedKey::F8,
+        0x65 => NamedKey::F9,
+        0x6D => NamedKey::F10,
+        0x67 => NamedKey::F11,
+        0x6F => NamedKey::F12,
+        _ => return None,
+    })
+}
+
 pub(crate) fn nsevent_to_mars_key(event: &NSEvent, state: KeyState) -> Option<MarspotKeyEvent> {
     let key_code = { event.keyCode() };
     let logical = match key_code {
@@ -42,19 +61,6 @@ pub(crate) fn nsevent_to_mars_key(event: &NSEvent, state: KeyState) -> Option<Ma
         // The regular `Delete` key (top-right of letter cluster) is
         // Backspace above (kVK_Delete = 0x33).
         0x75 => LogicalKey::Named(NamedKey::Delete),
-        // F1-F12 — Apple's row is permuted, not sequential.
-        0x7A => LogicalKey::Named(NamedKey::F1),
-        0x78 => LogicalKey::Named(NamedKey::F2),
-        0x63 => LogicalKey::Named(NamedKey::F3),
-        0x76 => LogicalKey::Named(NamedKey::F4),
-        0x60 => LogicalKey::Named(NamedKey::F5),
-        0x61 => LogicalKey::Named(NamedKey::F6),
-        0x62 => LogicalKey::Named(NamedKey::F7),
-        0x64 => LogicalKey::Named(NamedKey::F8),
-        0x65 => LogicalKey::Named(NamedKey::F9),
-        0x6D => LogicalKey::Named(NamedKey::F10),
-        0x67 => LogicalKey::Named(NamedKey::F11),
-        0x6F => LogicalKey::Named(NamedKey::F12),
         _ => {
             // What this key types with NO modifiers.
             //
@@ -64,8 +70,9 @@ pub(crate) fn nsevent_to_mars_key(event: &NSEvent, state: KeyState) -> Option<Ma
             // back as `!`.  Ask the layout instead, and keep the
             // AppKit string only for the keys the layout has no
             // printable answer for.
-            crate::keyboard_layout::unshifted_char(key_code)
-                .map(LogicalKey::Char)
+            function_key(key_code)
+                .map(LogicalKey::Named)
+                .or_else(|| crate::keyboard_layout::unshifted_char(key_code).map(LogicalKey::Char))
                 .unwrap_or_else(|| {
                     let s_opt = { event.charactersIgnoringModifiers() };
                     match s_opt.and_then(|s| s.to_string().chars().next()) {

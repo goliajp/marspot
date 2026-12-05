@@ -22,6 +22,7 @@ fn key_code(c: char) -> Option<u16> {
         '.' => 47,
         '/' => 44,
         '\r' => 36,
+        '\u{f705}' => 0x78, // NSF2FunctionKey, kVK_F2
         _ => return None,
     })
 }
@@ -32,7 +33,7 @@ fn press(window: &NSWindow, c: char, code: u16) {
         let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
             kind,
             NSPoint::new(0.0, 0.0),
-            NSEventModifierFlags::empty(),
+            if code == 0x78 { NSEventModifierFlags::Function } else { NSEventModifierFlags::empty() },
             NSProcessInfo::processInfo().systemUptime(),
             window.windowNumber(),
             None,
@@ -59,7 +60,11 @@ pub(super) fn type_text(text: &str, nsapp: &NSApplication) -> bool {
     true
 }
 
-/// The text of a `key:` step: Return, or nothing for a key not known.
+/// The AppKit character of a named key for a scripted press.
 pub(super) fn named(key: &str) -> Option<&'static str> {
-    (key == "return").then_some("\r")
+    match key {
+        "return" => Some("\r"),
+        "f2" => Some("\u{f705}"),
+        _ => None,
+    }
 }
