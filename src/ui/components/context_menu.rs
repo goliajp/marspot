@@ -19,6 +19,7 @@ pub struct MenuItem {
     pub shortcut_hint: String,
     pub enabled: bool,
     pub divider: bool,
+    preview: bool,
     /// Opaque integer the caller assigns to identify this row.  The
     /// component itself doesn't interpret it — `hit_test` returns the
     /// row index, and the caller maps `items[idx].action_tag` to an
@@ -39,10 +40,18 @@ impl MenuItem {
             shortcut_hint: String::new(),
             enabled: true,
             divider: false,
+            preview: false,
             action_tag,
             submenu: Vec::new(),
             tooltip: String::new(),
         }
+    }
+    /// An informational header row that can yield space to the menu's actions.
+    pub fn preview(label: &str) -> Self {
+        Self { preview: true, ..Self::entry(label, 0).disabled() }
+    }
+    pub(super) fn is_preview(&self) -> bool {
+        self.preview
     }
     pub fn with_shortcut(mut self, hint: &str) -> Self {
         self.shortcut_hint = hint.to_string();
@@ -58,6 +67,7 @@ impl MenuItem {
             shortcut_hint: String::new(),
             enabled: false,
             divider: true,
+            preview: false,
             action_tag: 0,
             submenu: Vec::new(),
             tooltip: String::new(),
@@ -138,40 +148,12 @@ const ROW_H_LOGICAL: f64 = 2.0 * chrome::MENU_ROW_H;
 /// Margin from anchor point to menu edge — keeps the menu from
 /// covering the exact pixel under the cursor.
 const ANCHOR_OFFSET_LOGICAL: f64 = 2.0;
-/// Average advance per character **in physical pixels**, for sizing
-/// the menu before the painter knows the real metrics.
-///
-/// Physical pixels, and deliberately **not** multiplied by the
-/// window's scale like every other constant in this file — because
-/// the thing it is estimating is not.  Panel text is drawn at
-/// `pt × ViewPainter::px_per_pt()` physical pixels whatever the display
-/// reports; the boxes around it are laid out in `logical × scale`.
-/// On a display where those two agree (any retina Mac) the mistake is
-/// invisible.  On one where the scale is 1 the estimate came out half
-/// the real advance, so the menu was built at half the width its own
-/// labels needed and they ran out of it — reported 2026-08-09,
-/// reproduced offscreen with `MARSPOT_SHOT_SCALE=1`.
-///
-/// Derived from the label's own role rather than written down, so it
-/// tracks the type: the old 7.0 was sized for the mono chrome cell and
-/// left menus ~75 % wider than their text once labels became SF Pro.
-/// SF Pro's mean advance is close to half its point size for
-/// mixed-case text.
-///
-/// It stays an estimate on purpose: width is clamped between
-/// `MENU_MIN_W_LOGICAL` and `MENU_MAX_W_LOGICAL`, and row hit-testing
-/// is by row height, never by text width — so being a few percent out
-/// costs a few percent of padding and nothing else.
-fn label_ch_w_phys() -> f64 {
-    crate::ui::theme::PanelText::Item.pt()
+/// Nominal row-text width for geometry callers without a font cache.
+pub(super) fn label_w(s: &str) -> f64 {
+    crate::ui::core::text_fit::cells(s) as f64
+        * crate::ui::theme::PanelText::Item.pt()
         * 0.52
         * crate::ui::core::ViewPainter::px_per_pt()
-}
-
-/// How wide `s` is set as a menu row's label, estimated as the menu's
-/// own width is, physical pixels.
-pub(crate) fn label_w(s: &str) -> f64 {
-    crate::ui::core::text_fit::cells(s) as f64 * label_ch_w_phys()
 }
 
 impl ContextMenu {
@@ -205,13 +187,35 @@ impl ContextMenu {
 /// padding is inside it, and the rect is what a hover band is drawn to.
 pub(crate) fn rows_into(frame: Rect, scale: f64, items: &[MenuItem], out: &mut Vec<Rect>) {
     out.clear();
-    let top_pad = TOP_PAD_LOGICAL * scale;
-    let mut rows_h = 0.0;
-    for it in items {
-        let h = if it.divider { DIVIDER_H_LOGICAL * scale } else { ROW_H_LOGICAL * scale };
-        out.push(Rect { x: frame.x, y_top: frame.y_top + (top_pad + rows_h), w: frame.w, h });
-        rows_h += h;
+    for (i, rect) in visible_rows(frame, scale, items) {
+        // hidden preview rows cannot be pointed at, but action indices
+        // still name their items in the original menu
+        out.resize(i, Rect::ZERO);
+        out.push(rect);
     }
+}
+
+pub(super) fn visible_rows(frame: Rect, scale: f64, items: &[MenuItem]) -> impl Iterator<Item = (usize, Rect)> {
+    let mut room = frame.h - (TOP_PAD_LOGICAL + BOT_PAD_LOGICAL) * scale;
+    let rows_h: f64 = items.iter().map(|it| row_h(it, scale)).sum();
+    let preview = items.iter().take_while(|it| it.is_preview()).count();
+    // reserve room for actions before filling it with the tail of the preview
+    let missing = (rows_h - room - 1e-6).max(0.0);
+    let skip = ((missing / (ROW_H_LOGICAL * scale)).ceil() as usize).min(preview);
+    items.iter().enumerate().skip(skip).scan(frame.y_top + TOP_PAD_LOGICAL * scale, move |y_top, (i, it)| {
+        let h = row_h(it, scale);
+        if h > room + 1e-6 {
+            return None;
+        }
+        let row = Rect { y_top: *y_top, h, ..frame };
+        *y_top += h;
+        room -= h;
+        Some((i, row))
+    })
+}
+
+fn row_h(item: &MenuItem, scale: f64) -> f64 {
+    (if item.divider { DIVIDER_H_LOGICAL } else { ROW_H_LOGICAL }) * scale
 }
 
 /// Where a menu of `items` anchored at `(anchor_x, anchor_y)` stands
@@ -226,39 +230,32 @@ pub fn frame_of(
     top_obstruction: f64,
     items: &[MenuItem],
 ) -> Rect {
-    let row_h = ROW_H_LOGICAL * scale;
-    let divider_h = DIVIDER_H_LOGICAL * scale;
+    let widest = items.iter().filter(|it| !it.divider).map(|it| {
+        label_w(&it.label)
+            + if it.shortcut_hint.is_empty() { 0.0 } else { label_w(&it.shortcut_hint) + SIDE_PAD_LOGICAL * scale }
+    }).fold(0.0, f64::max);
+    frame_with_text(window_w, window_h, scale, (anchor_x, anchor_y), top_obstruction, items, widest)
+}
+
+/// Position a frame using the widest row's measured text and shortcut.
+pub(super) fn frame_with_text(
+    window_w: f64,
+    window_h: f64,
+    scale: f64,
+    (anchor_x, anchor_y): (f64, f64),
+    top_obstruction: f64,
+    items: &[MenuItem],
+    text_w: f64,
+) -> Rect {
     let side_pad = SIDE_PAD_LOGICAL * scale;
     let top_pad = TOP_PAD_LOGICAL * scale;
     let bot_pad = BOT_PAD_LOGICAL * scale;
     let anchor_offset = ANCHOR_OFFSET_LOGICAL * scale;
     let min_w = MENU_MIN_W_LOGICAL * scale;
     let max_w = window_w.max(0.0).min(MENU_MAX_W_LOGICAL * scale);
-
-    // a row is as wide as its label, its hint, and the padding
-    // between and around them; the menu, as its widest row
-    let ch_w = label_ch_w_phys();
-    let text_w = |s: &str| crate::ui::core::text_fit::cells(s) as f64 * ch_w;
-    let mut widest = 0.0f64;
-    let mut rows_h = 0.0;
-    for it in items {
-        let h = if it.divider {
-            divider_h
-        } else {
-            let mut text = text_w(&it.label);
-            if !it.shortcut_hint.is_empty() {
-                text = text + text_w(&it.shortcut_hint) + side_pad;
-            }
-            let text = text.min((max_w - (side_pad + side_pad)).max(0.0));
-            widest = widest.max((text + side_pad + side_pad).min(max_w));
-            row_h
-        };
-        rows_h += h;
-    }
-    let menu_w = widest.max(min_w).min(max_w);
-    let menu_h = (rows_h.min((window_h - (top_pad + bot_pad)).max(0.0)) + top_pad + bot_pad)
-        .min(window_h)
-        .max(0.0);
+    let menu_w = (text_w + 2.0 * side_pad).max(min_w).min(max_w);
+    let rows_h: f64 = items.iter().map(|it| row_h(it, scale)).sum();
+    let menu_h = (rows_h + top_pad + bot_pad).min((window_h - top_obstruction).max(0.0));
 
     // Anchor + axis flip + window clamp.
     let mut x = anchor_x + anchor_offset;
@@ -369,7 +366,7 @@ mod tests {
                         .map(|i| i.label.chars().count())
                         .max()
                         .unwrap_or(0) as f64
-                        * label_ch_w_phys();
+                        * label_w("x");
                     assert!(
                         widest <= f.w + 1e-6,
                         "scale {scale}: {widest:.0}px of label in a {:.0}px menu",

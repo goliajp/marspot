@@ -28,19 +28,13 @@ pub enum MenuKey {
     SubItem(usize, usize),
 }
 
-/// The size of a menu of `items`, as `frame_of` makes it.
-fn size_of(window: (f64, f64), items: &[MenuItem]) -> (f64, f64) {
-    let f = context_menu::frame_of(window.0, window.1, crate::ui::chrome_scale(), 0.0, 0.0, 0.0, items);
-    (f.w, f.h)
-}
-
 impl MenuSurface {
     /// Where the menu open beside it and the reason said stand, for the
     /// menu and rows placed last.
-    pub(super) fn place_beside(&mut self, items: &[MenuItem], window: (f64, f64), top: f64) {
+    pub(super) fn place_beside(&mut self, font: &mut FontCache, items: &[MenuItem], window: (f64, f64), top: f64) {
         let row = |i: Option<usize>| i.and_then(|i| self.rows.get(i).copied());
         self.sub_frame = row(self.open).zip(self.open.and_then(|i| items.get(i))).map(|(r, it)| {
-            let (w, h) = size_of(window, &it.submenu);
+            let Rect { w, h, .. } = menu_frame(font, window, (0.0, 0.0), top, &it.submenu);
             let right = self.frame.x + self.frame.w;
             let x = if right + w <= window.0 { right } else { (self.frame.x - w).max(0.0) };
             let y = (r.y_top - chrome::px(chrome::MENU_PAD_Y)).min(window.1 - h).max(top);
@@ -49,8 +43,9 @@ impl MenuSurface {
         self.tip_frame = row(self.tip).zip(self.tip.and_then(|i| items.get(i))).map(|(r, it)| {
             // as wide as the reason, which a menu's widest row is not held to
             let pad = chrome::px(chrome::MENU_PAD_X);
-            let w = (context_menu::label_w(&it.tooltip) + 2.0 * pad).min(window.0);
-            let h = chrome::px(chrome::MENU_ROW_H) + 2.0 * chrome::px(chrome::MENU_PAD_Y);
+            let text_w = label_width(font, &it.tooltip).max(context_menu::label_w(&it.tooltip));
+            let w = (text_w + 2.0 * pad).min(window.0);
+            let h = (chrome::px(chrome::MENU_ROW_H) + 2.0 * chrome::px(chrome::MENU_PAD_Y)).min((window.1 - top).max(0.0));
             let x = (r.x + chrome::px(chrome::MENU_PAD_X)).min(window.0 - w).max(0.0);
             let below = r.y_top + r.h;
             let y = if below + h <= window.1 { below } else { (r.y_top - h).max(top) };
