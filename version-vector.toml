@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1408"  # binary_tree tests moved to their own file (the code is the same)
-core    = "0.12.962"  # binary_tree tests moved to their own file (the code is the same)
-session = "0.11.560"  # binary_tree tests moved to their own file (the code is the same)
+shell   = "0.7.1409"  # a pane spawn returns once its shell holds the terminal
+core    = "0.12.963"  # a pane spawn returns once its shell holds the terminal
+session = "0.11.561"  # a pane spawn returns once its shell holds the terminal

@@ -13,16 +13,20 @@
 //! `main`.  The process keeps one pid from the spawn to the shell.
 //!
 //! The file at our executable's path may not be the image we run: an
-//! update renames another build there.  So the trampoline first writes
-//! [`HELLO`], which names the protocol, on the pipe its spawner waits
-//! on; its exec closes that pipe.  A build without the initialiser, or
-//! with another protocol, never says it, and the spawn fails with that
-//! cause instead of waiting on a process that is no trampoline.
+//! update renames another build there.  So the trampoline writes
+//! [`HELLO`], which names the protocol, on a pipe its spawner waits on,
+//! once it holds the terminal.  A build without the initialiser, or with
+//! another protocol, never says it, and the spawn fails with that cause
+//! instead of waiting on a process that is no trampoline.
 //!
-//! [`spawn`] returns once the trampoline has exec'd (or given up), as a
-//! fork returned with the terminal already the child's: a caller that
-//! asks at once who has the terminal's foreground gets the shell, not
-//! "nobody" for as long as this binary takes to load.
+//! [`spawn`] returns at the hello, with the terminal the child's and its
+//! group in front, as a fork returned: a caller that asks at once who
+//! has the terminal's foreground gets the shell's pid, not "nobody" for
+//! as long as this binary takes to load.  What follows (entering the
+//! directory, which a hung network mount holds for seconds, and the
+//! exec, which syspolicyd may hold longer) the spawn does not wait for,
+//! as it did not for a fork's child; a failed exec is the shell's exit
+//! with 127, as then.
 
 use std::ffi::CStr;
 use std::io;
@@ -48,24 +52,22 @@ macro_rules! protocol {
 /// speaks, bumped whenever either changes.
 pub const PROTOCOL: &str = protocol!();
 
-/// What the trampoline writes on [`READY_FD`] before anything else.
+/// What the trampoline writes on [`READY_FD`] once the terminal is its.
 pub const HELLO: &[u8] = concat!("marspot-pty-exec ", protocol!(), "\n").as_bytes();
 
-/// How long the trampoline gets from its spawn to its exec of the
-/// shell.  Both execs may be of files the system has not assessed yet:
-/// the trampoline's when an update just put a new file at our path, the
-/// shell's when it is new.  The first exec of a new adhoc-signed binary
-/// took 38.6 s here, and one behind a flooded syspolicyd 204 s: this
-/// covers the first with room and turns the second, a stall, into a
+/// How long the trampoline gets from its spawn to its hello: the exec of
+/// the file at our path, which the system may not have assessed yet when
+/// an update just put it there.  The first exec of a new adhoc-signed
+/// binary took 38.6 s here, and one behind a flooded syspolicyd 204 s:
+/// this covers the first with room and turns the second, a stall, into a
 /// failed start instead of a pane that never appears.
 pub const EXEC_DEADLINE: Duration = Duration::from_secs(90);
 
-/// The trampoline's end of the pipe its spawner waits on: closed by the
-/// exec, or by the exit when the exec fails.
+/// The trampoline's end of the pipe its spawner waits on.
 const READY_FD: c_int = 3;
 
 /// `argv`: [exe, FLAG, PROTOCOL, cwd or "", program, argv0, args...].
-/// Says [`HELLO`], takes the terminal on 0-2, enters the directory (a
+/// Takes the terminal on 0-2, says [`HELLO`], enters the directory (a
 /// stale one leaves the shell where it is, as before), marks every
 /// descriptor from 3 on to close at the exec, and execs; returns at once
 /// in any other process.  Only libc calls: the Rust runtime is not set
@@ -80,12 +82,13 @@ extern "C" fn trampoline(argc: c_int, argv: *const *const c_char, _envp: *const 
         if CStr::from_ptr(*argv.add(2)).to_bytes() != PROTOCOL.as_bytes() {
             marspot_sys::_exit(126);
         }
+        // a new session, whose group the terminal puts in front
+        marspot_sys::setsid();
+        marspot_sys::ioctl(0, marspot_sys::TIOCSCTTY as marspot_sys::c_ulong, 0 as c_int);
         // shorter than PIPE_BUF, so written whole or not at all
         if marspot_sys::write(READY_FD, HELLO.as_ptr().cast(), HELLO.len()) != HELLO.len() as isize {
             marspot_sys::_exit(126);
         }
-        marspot_sys::setsid();
-        marspot_sys::ioctl(0, marspot_sys::TIOCSCTTY as marspot_sys::c_ulong, 0 as c_int);
         let cwd = *argv.add(3);
         if *cwd != 0 {
             marspot_sys::chdir(cwd);
@@ -138,7 +141,7 @@ pub(crate) fn spawn_through(exe: &Path, config: &PtyConfig, deadline: Duration) 
     // our copy of the slave closes here: the pane's hangup needs the shell's alone
     drop(slave);
     drop(ready_w);
-    if let Err(e) = await_exec(&ready, Instant::now() + deadline) {
+    if let Err(e) = await_hello(&ready, Instant::now() + deadline) {
         // what did not say it is our trampoline is no shell of ours: it
         // goes, and the pane takes its failed start
         // one that has exited already is a zombie, which kill may not find
@@ -155,15 +158,13 @@ pub(crate) fn spawn_through(exe: &Path, config: &PtyConfig, deadline: Duration) 
     Ok((master, child.id() as i32))
 }
 
-/// Wait on `ready` until `end` for [`HELLO`] and then the pipe's end,
-/// which is the trampoline's exec.
-fn await_exec(ready: &OwnedFd, end: Instant) -> io::Result<()> {
-    let (mut got, mut buf) = (Vec::with_capacity(HELLO.len()), [0u8; 64]);
-    loop {
+/// Wait on `ready` until `end` for [`HELLO`].
+fn await_hello(ready: &OwnedFd, end: Instant) -> io::Result<()> {
+    let (mut got, mut buf) = (Vec::with_capacity(HELLO.len()), [0u8; HELLO.len()]);
+    while got != HELLO {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            let what = if got.len() < HELLO.len() { "it did not say it is a trampoline" } else { "it did not exec the shell" };
-            return Err(io::Error::new(io::ErrorKind::TimedOut, format!("{what} within the deadline")));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "it did not say it is a trampoline within the deadline"));
         }
         let mut pfd = marspot_sys::pollfd { fd: ready.as_raw_fd(), events: marspot_sys::POLLIN, revents: 0 };
         // SAFETY: one pollfd on the stack
@@ -171,8 +172,9 @@ fn await_exec(ready: &OwnedFd, end: Instant) -> io::Result<()> {
         if r == 0 {
             continue;
         }
+        let want = HELLO.len() - got.len();
         // SAFETY: a read into a buffer on the stack from a pipe we own
-        let n = if r < 0 { -1 } else { unsafe { marspot_sys::read(ready.as_raw_fd(), buf.as_mut_ptr().cast(), buf.len()) } };
+        let n = if r < 0 { -1 } else { unsafe { marspot_sys::read(ready.as_raw_fd(), buf.as_mut_ptr().cast(), want) } };
         if n < 0 {
             let e = io::Error::last_os_error();
             if e.kind() == io::ErrorKind::Interrupted {
@@ -181,22 +183,20 @@ fn await_exec(ready: &OwnedFd, end: Instant) -> io::Result<()> {
             return Err(e);
         }
         if n == 0 {
-            if got == HELLO {
-                return Ok(());
-            }
             let msg = format!("it closed the pipe after {:?}, not protocol {PROTOCOL}", String::from_utf8_lossy(&got));
             return Err(io::Error::new(io::ErrorKind::InvalidData, msg));
         }
         got.extend_from_slice(&buf[..n as usize]);
-        if got.len() > HELLO.len() || !HELLO.starts_with(&got) {
+        if !HELLO.starts_with(&got) {
             let msg = format!("it answered {:?}, not protocol {PROTOCOL}", String::from_utf8_lossy(&got));
             return Err(io::Error::new(io::ErrorKind::InvalidData, msg));
         }
     }
+    Ok(())
 }
 
 /// A pipe, both ends close-on-exec, made under the exec lock: ours to
-/// read, the trampoline's to hold until its exec.
+/// read, the trampoline's to say its hello on.
 fn ready_pipe() -> io::Result<(OwnedFd, OwnedFd)> {
     crate::exec_lock::creating(|| {
         let mut fds = [0; 2];

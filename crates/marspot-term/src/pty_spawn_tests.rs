@@ -95,6 +95,23 @@ fn the_trampolined_shell_is_set_up_as_the_forked_one_was() {
     assert_eq!(field("cwd"), dir.to_string_lossy(), "{report}");
 }
 
+/// Every spawn returns with the child's group in front of its terminal,
+/// not only one that happened to be slow: forty in a row, each asked at
+/// once (forkpty's parent lost this race 37 times in 40).
+#[test]
+fn every_spawn_returns_with_its_shell_in_front() {
+    let mut early = Vec::new();
+    for _ in 0..40 {
+        let pty = Pty::spawn(PtyConfig { program: "/bin/cat".into(), ..Default::default() }).expect("spawn /bin/cat");
+        // SAFETY: tcgetpgrp on the master this test owns
+        let fg = unsafe { marspot_sys::tcgetpgrp(pty.raw_master()) };
+        if fg != pty.child_pid() {
+            early.push(fg);
+        }
+    }
+    assert!(early.is_empty(), "{} of 40 spawns returned with another group in front: {early:?}", early.len());
+}
+
 /// An executable script in a directory of its own, as a stand-in for a
 /// build at our path that is not a trampoline of this one.
 fn stand_in(name: &str, body: &str) -> std::path::PathBuf {
