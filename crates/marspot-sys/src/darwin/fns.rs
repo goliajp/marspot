@@ -13,6 +13,7 @@ unsafe extern "C" {
     pub fn fstat(fildes: c_int, buf: *mut super::stat) -> c_int;
 
     pub fn getrlimit(resource: c_int, rlim: *mut rlimit) -> c_int;
+    pub fn setrlimit(resource: c_int, rlim: *const rlimit) -> c_int;
     pub fn shm_open(name: *const c_char, oflag: c_int, ...) -> c_int;
     pub fn shm_unlink(name: *const c_char) -> c_int;
     pub fn mincore(addr: *const c_void, len: size_t, vec: *mut c_char) -> c_int;

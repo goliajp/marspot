@@ -7,7 +7,8 @@ const SIGXFSZ: sys::c_int = 25;
 
 /// What a process inherited, as it reports it: open descriptors below
 /// 64, blocked and ignored signals, whether it leads its session or
-/// group, its directory and two variables.
+/// group, its directory, two variables and its soft limits on open
+/// files and file size (in the 1024-byte blocks sh counts).
 const PROBE: &str = r#"
 use POSIX;
 my @fds = grep { -e "/dev/fd/$_" } 0..63;
@@ -18,7 +19,7 @@ my $stat = `ps -o stat= -p $$`;
 my $group = getpgrp() == $$ ? "own" : (getpgrp() == $ARGV[0] ? "parent's" : "other");
 print "fds=@fds\nblocked=@blocked\nignored=@ignored\nleader=", ($stat =~ /s/ ? 1 : 0),
   "\ngroup=$group\ncwd=", POSIX::getcwd(), "\nset=", ($ENV{LAUNCH_PROBE_SET} // "-"),
-  "\ngone=", ($ENV{LAUNCH_PROBE_GONE} // "-"), "\n";
+  "\ngone=", ($ENV{LAUNCH_PROBE_GONE} // "-"), "\nlimits=", join(" ", split /\n/, `ulimit -S -n; ulimit -S -f`), "\n";
 "#;
 
 struct Setup {
@@ -30,7 +31,8 @@ struct Setup {
 }
 
 /// A parent holding a descriptor without close-on-exec, a "region" to
-/// hand over as fd 4, SIGXFSZ ignored and SIGUSR1 blocked on this thread.
+/// hand over as fd 4, SIGXFSZ ignored, SIGUSR1 blocked on this thread,
+/// and soft limits no runner sets: 300 open files, files up to 1 GiB.
 fn setup(name: &str) -> Setup {
     let dir = std::env::temp_dir().join(format!("launch-probe-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
@@ -46,6 +48,12 @@ fn setup(name: &str) -> Setup {
         sys::sigemptyset(&mut set);
         sys::sigaddset(&mut set, sys::SIGUSR1);
         sys::sigprocmask(sys::SIG_BLOCK, &set, std::ptr::null_mut());
+        for (res, soft) in [(sys::RLIMIT_NOFILE, 300), (sys::RLIMIT_FSIZE, 1 << 30)] {
+            let mut l = sys::rlimit { rlim_cur: 0, rlim_max: 0 };
+            assert_eq!(sys::getrlimit(res, &mut l), 0);
+            l.rlim_cur = soft.min(l.rlim_max);
+            assert_eq!(sys::setrlimit(res, &l), 0);
+        }
     }
     let out_path = dir.join("out");
     let out = std::fs::File::create(&out_path).unwrap();
@@ -113,7 +121,7 @@ fn a_launched_child_inherits_what_a_forked_one_did() {
     assert!(ignored.contains(&"XFSZ") && !ignored.contains(&"PIPE"), "{new}");
     let pid = std::process::id();
     let rest: String = new.lines().filter(|l| !l.starts_with("ignored=")).map(|l| format!("{l}\n")).collect();
-    let expected = format!("fds=0 1 2 4\nblocked=30\nleader=0\ngroup=parent's\ncwd=launch-probe-{pid}-launch\nset=yes\ngone=-\n");
+    let expected = format!("fds=0 1 2 4\nblocked=30\nleader=0\ngroup=parent's\ncwd=launch-probe-{pid}-launch\nset=yes\ngone=-\nlimits=300 1048576\n");
     assert_eq!(rest, expected);
 }
 
@@ -209,4 +217,39 @@ fn a_child_started_inside_a_creation_window_takes_nothing() {
     use crate::fd_window::{Seen, child_inside_window};
     // plain: the window is real and std's own child lands in it
     assert_eq!(child_inside_window(pipe_in_two_steps), Seen { plain: true, launched: false });
+}
+
+/// Spawn-and-reap time of `/usr/bin/true` from a process with 1 GiB
+/// resident: the launcher, std's `Command` with a `pre_exec` (a fork,
+/// the old path) and plain `Command`.  Prints medians and p95 in µs;
+/// asserts nothing.  `--run-ignored only` to run it.
+#[test]
+#[ignore]
+fn spawn_latency_from_a_large_process() {
+    let mut big = vec![0u8; 1 << 30];
+    for i in (0..big.len()).step_by(4096) {
+        big[i] = 1;
+    }
+    let time = |f: &mut dyn FnMut()| {
+        let mut us: Vec<u128> = (0..200)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                f();
+                t.elapsed().as_micros()
+            })
+            .collect();
+        us.sort_unstable();
+        (us[us.len() / 2], us[us.len() * 95 / 100])
+    };
+    let cmd = Command::new("/usr/bin/true");
+    let launch = time(&mut || assert!(spawn(&cmd, &Opts::default()).unwrap().wait().unwrap().success()));
+    let forked = time(&mut || {
+        let mut c = Command::new("/usr/bin/true");
+        // SAFETY: an empty hook; it only makes std fork
+        unsafe { c.pre_exec(|| Ok(())) };
+        assert!(c.status().unwrap().success());
+    });
+    let plain = time(&mut || assert!(Command::new("/usr/bin/true").status().unwrap().success()));
+    eprintln!("LATENCY rss_bytes={} launcher={launch:?} fork_pre_exec={forked:?} std_command={plain:?} (median, p95 us)", big.len());
+    std::hint::black_box(&big);
 }

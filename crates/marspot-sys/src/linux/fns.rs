@@ -7,6 +7,7 @@ use crate::{c_char, c_int, c_uchar, c_void, off_t, pid_t, rlimit, size_t, winsiz
 unsafe extern "C" {
     pub fn fstat(fildes: c_int, buf: *mut super::stat) -> c_int;
     pub fn getrlimit(resource: __rlimit_resource_t, rlim: *mut rlimit) -> c_int;
+    pub fn setrlimit(resource: __rlimit_resource_t, rlim: *const rlimit) -> c_int;
     pub fn mincore(addr: *mut c_void, len: size_t, vec: *mut c_uchar) -> c_int;
     pub fn posix_fallocate(fd: c_int, offset: off_t, len: off_t) -> c_int;
 }

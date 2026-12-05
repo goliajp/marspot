@@ -62,6 +62,7 @@ pub const WNOWAIT: c_int = 0x0100_0000;
 pub const P_PID: idtype_t = 1;
 
 pub const RUSAGE_SELF: c_int = 0;
+pub const RLIMIT_FSIZE: __rlimit_resource_t = 1;
 pub const RLIMIT_NOFILE: __rlimit_resource_t = 7;
 pub const _SC_CLK_TCK: c_int = 2;
 pub const _SC_PAGESIZE: c_int = 30;

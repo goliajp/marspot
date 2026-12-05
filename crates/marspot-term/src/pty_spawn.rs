@@ -121,3 +121,7 @@ fn open_pair(config: &PtyConfig) -> io::Result<(OwnedFd, OwnedFd)> {
         Ok(pair)
     })
 }
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "pty_spawn_tests.rs"]
+mod tests;

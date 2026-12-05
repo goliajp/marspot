@@ -270,6 +270,7 @@ same_consts!(consts_darwin:
 
 same_fns!(fns_darwin:
     getrlimit: fn(c_int, *mut rlimit) -> c_int;
+    setrlimit: fn(c_int, *const rlimit) -> c_int;
     shm_open: fn(*const c_char, c_int; ...) -> c_int;
     mincore: fn(*const c_void, size_t, *mut c_char) -> c_int;
     forkpty: fn(*mut c_int, *mut c_char, *mut termios, *mut winsize) -> pid_t;
