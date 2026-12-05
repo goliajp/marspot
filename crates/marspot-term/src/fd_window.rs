@@ -30,12 +30,15 @@ pub fn child_inside_window(create: impl FnOnce(&mut dyn FnMut(RawFd))) -> Seen {
 fn looks(fd: RawFd, launched: bool) -> bool {
     let mut sh = Command::new("/bin/sh");
     // the shell's own test, not `ls /dev/fd`: ls opens the directory on
-    // the lowest free number, which can be the very one looked for
-    sh.arg("-c").arg(format!("[ -e /dev/fd/{fd} ] && printf open; true"));
-    let out = if launched {
-        crate::launch::output(&sh)
+    // the lowest free number, which can be the very one looked for.  The
+    // answer is the exit status: a piped stream would make the launcher
+    // take the exec lock, which the creation being looked into holds
+    sh.arg("-c").arg(format!("[ -e /dev/fd/{fd} ]"));
+    let status = if launched {
+        let quiet = crate::launch::Opts::stdio(crate::launch::Io::Null, crate::launch::Io::Null, crate::launch::Io::Null);
+        crate::launch::spawn(&sh, &quiet).and_then(|mut c| c.wait())
     } else {
-        sh.stdin(Stdio::null()).output()
+        sh.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status()
     };
-    out.expect("/bin/sh runs").stdout == b"open"
+    status.expect("/bin/sh runs").success()
 }

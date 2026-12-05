@@ -273,6 +273,7 @@ same_fns!(fns_darwin:
     shm_open: fn(*const c_char, c_int; ...) -> c_int;
     mincore: fn(*const c_void, size_t, *mut c_char) -> c_int;
     forkpty: fn(*mut c_int, *mut c_char, *mut termios, *mut winsize) -> pid_t;
+    openpty: fn(*mut c_int, *mut c_int, *mut c_char, *mut termios, *mut winsize) -> c_int;
     kqueue: fn() -> c_int;
     kevent: fn(c_int, *const kevent, c_int, *mut kevent, c_int, *const timespec) -> c_int;
     sysctl: fn(*mut c_int, c_uint, *mut c_void, *mut size_t, *mut c_void, size_t) -> c_int;

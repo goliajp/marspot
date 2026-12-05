@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1403"  # every child starts through the one launcher (posix_spawn, close-on-exec by default)
-core    = "0.12.957"  # every child starts through the one launcher (posix_spawn, close-on-exec by default)
-session = "0.11.555"  # every child starts through the one launcher (posix_spawn, close-on-exec by default)
+shell   = "0.7.1404"  # a pane's shell starts through a trampoline, never a fork; the launcher builds off macOS too
+core    = "0.12.958"  # a pane's shell starts through a trampoline, never a fork; links open with the launcher
+session = "0.11.556"  # a pane's shell starts through a trampoline of this executable, never a fork

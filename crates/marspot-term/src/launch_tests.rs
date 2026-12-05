@@ -42,7 +42,7 @@ fn setup(name: &str) -> Setup {
         let fl = sys::fcntl(fd, sys::F_GETFD);
         sys::fcntl(fd, sys::F_SETFD, fl & !sys::FD_CLOEXEC);
         sys::signal(SIGXFSZ, 1);
-        let mut set: sys::sigset_t = 0;
+        let mut set: sys::sigset_t = std::mem::zeroed();
         sys::sigemptyset(&mut set);
         sys::sigaddset(&mut set, sys::SIGUSR1);
         sys::sigprocmask(sys::SIG_BLOCK, &set, std::ptr::null_mut());

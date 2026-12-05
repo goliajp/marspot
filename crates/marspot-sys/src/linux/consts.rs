@@ -39,6 +39,7 @@ pub const POLLNVAL: c_short = 0x20;
 
 pub const TIOCGWINSZ: c_ulong = 0x5413;
 pub const TIOCSWINSZ: c_ulong = 0x5414;
+pub const TIOCSCTTY: c_ulong = 0x540E;
 
 pub const SIGHUP: c_int = 1;
 pub const SIGINT: c_int = 2;

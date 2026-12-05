@@ -23,6 +23,13 @@ unsafe extern "C" {
         termp: *mut termios,
         winp: *mut winsize,
     ) -> pid_t;
+    pub fn openpty(
+        amaster: *mut c_int,
+        aslave: *mut c_int,
+        name: *mut c_char,
+        termp: *mut termios,
+        winp: *mut winsize,
+    ) -> c_int;
 
     pub fn kqueue() -> c_int;
     pub fn kevent(

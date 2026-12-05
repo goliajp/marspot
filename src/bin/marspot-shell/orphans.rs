@@ -67,7 +67,11 @@ fn canonical(p: &Path) -> PathBuf {
 fn state_dir_of(pid: i32) -> Option<Option<String>> {
     // argv and the environment come from one sysctl, so a readable argv
     // tells "unset" apart from "not allowed to look"
-    pidtree::proc_argv(pid)?;
+    let argv = pidtree::proc_argv(pid)?;
+    // an L3's executable for a moment, on its way to becoming a pane's shell
+    if argv.get(1).is_some_and(|a| a == marspot_term::pty_spawn::FLAG) {
+        return None;
+    }
     Some(pidtree::proc_env_value(pid, "MARSPOT_STATE_DIR"))
 }
 

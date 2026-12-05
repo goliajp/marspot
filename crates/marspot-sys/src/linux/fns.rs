@@ -21,6 +21,13 @@ unsafe extern "C" {
         termp: *const termios,
         winp: *const winsize,
     ) -> pid_t;
+    pub fn openpty(
+        amaster: *mut c_int,
+        aslave: *mut c_int,
+        name: *mut c_char,
+        termp: *const termios,
+        winp: *const winsize,
+    ) -> c_int;
 }
 
 #[link(name = "rt")]

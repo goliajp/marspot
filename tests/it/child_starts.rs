@@ -18,7 +18,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// Where the exec-lock rules apply too (a prefix of the path).
+/// Where the exec-lock rules apply too (a prefix of the path); the core,
+/// which never replaces its image, is left out.
 const LOCK_ROOTS: &[&str] = &[
     "src/",
     "crates/marspot-term/src",
@@ -34,6 +35,8 @@ const LOCK_ROOTS: &[&str] = &[
 /// Files the rules do not apply to, and why.
 const EXEMPT: &[(&str, &str)] = &[
     ("crates/marspot-term/src/launch.rs", "the launcher itself"),
+    ("crates/marspot-term/src/launch_posix.rs", "the launcher itself, on macOS"),
+    ("crates/marspot-term/src/launch_fork.rs", "the launcher off macOS, built only to keep the core libraries portable"),
     ("crates/marspot-term/src/fd_window.rs", "the test probe, built for tests only"),
     ("crates/marspot-term/src/test_env.rs", "spawns for tests only"),
     ("src/bin/marspot-shell/plugins/peerbus/fake_daemon.rs", "declared under cfg(test)"),
@@ -47,6 +50,11 @@ const LEFT: &[(&str, &str, &str)] = &[
         "crates/marspot-term/src/exec_lock.rs",
         "let fd = marspot_sys::accept(lfd, std::ptr::null_mut(), std::ptr::null_mut());",
         "accept_marked, called only inside creating",
+    ),
+    (
+        "crates/marspot-term/src/pty_spawn.rs",
+        "marspot_sys::execvp(*argv.add(3), argv.add(4));",
+        "the pane's shell trampoline: a load-time initialiser, before main and any thread, execs the shell",
     ),
     (
         "crates/marspot-peer/src/hook_report.rs",
@@ -184,7 +192,7 @@ fn violations(rel: &str, text: &str) -> Vec<String> {
             flag(at, "an exec of this image outside exec_lock");
         }
     }
-    if !LOCK_ROOTS.iter().any(|r| rel.starts_with(r)) {
+    if !LOCK_ROOTS.iter().any(|r| rel.starts_with(r)) || rel.starts_with("src/bin/marspot-core") {
         return out;
     }
     for t in ACCEPTS {
@@ -259,7 +267,7 @@ fn the_scan_catches_each_kind_per_call_site() {
     let any = |src: &str| one("crates/marspot-embed/src/a.rs", src);
     let locked = |src: &str| one("crates/marspot-session/src/a.rs", src);
     // a by-value command from a grouped import
-    assert_eq!(any("use std::process::{Command, Stdio};\nfn f(mut cmd: Command) { cmd.spawn(); }\n"), 2);
+    assert_eq!(any("use std::process::{Command, Stdio};\nfn f(mut cmd: Command) { cmd.stdin(Stdio::null()).spawn(); }\n"), 2);
     assert_eq!(any("use std::process::{Command};\nfn f(cmd: Command) { let mut c = cmd; c.status(); }\n"), 1);
     assert_eq!(any("fn f(c: &mut std::process::Command) { c.output(); }\n"), 1);
     assert_eq!(any("fn f(r: &MTLCommandBuffer) -> u16 { r.status() }\n"), 0, "a status that is no std command's");

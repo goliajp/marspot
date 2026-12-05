@@ -1,60 +1,11 @@
-//! A launched child and the pipes of its piped streams.
+//! A launched child.
 
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::ExitStatusExt;
 use std::process::{ChildStderr, ChildStdin, ChildStdout, ExitStatus, Output};
 
 use marspot_sys as sys;
-
-use super::Io;
-
-/// The pipes for the streams that are `Io::Piped`: `(ours, theirs)`.
-pub(super) struct Pipes([Option<(OwnedFd, OwnedFd)>; 3]);
-
-impl Pipes {
-    pub(super) fn new(ios: [Io; 3]) -> io::Result<Self> {
-        let mut out = [None, None, None];
-        for (fd, io) in ios.into_iter().enumerate() {
-            if io == Io::Piped {
-                let (r, w) = pipe()?;
-                // the child reads its stdin and writes the other two
-                out[fd] = Some(if fd == 0 { (w, r) } else { (r, w) });
-            }
-        }
-        Ok(Self(out))
-    }
-
-    pub(super) fn theirs(&self, fd: RawFd) -> RawFd {
-        self.0[fd as usize].as_ref().map_or(-1, |(_, t)| t.as_raw_fd())
-    }
-
-    /// Our ends; the child's ends close here, its copies being in the child.
-    pub(super) fn into_ours(self) -> [Option<OwnedFd>; 3] {
-        self.0.map(|p| p.map(|(ours, _)| ours))
-    }
-}
-
-/// A pipe, both ends close-on-exec, made under the exec lock so no exec
-/// of this image catches it half made.
-fn pipe() -> io::Result<(OwnedFd, OwnedFd)> {
-    crate::exec_lock::creating(|| {
-        let mut fds = [0; 2];
-        // SAFETY: two ints for pipe to fill
-        if unsafe { sys::pipe(fds.as_mut_ptr()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-        // SAFETY: just made, owned by nothing else
-        let (r, w) = unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) };
-        for fd in [&r, &w] {
-            // SAFETY: fcntl on a descriptor owned above
-            if unsafe { sys::fcntl(fd.as_raw_fd(), sys::F_SETFD, sys::FD_CLOEXEC) } != 0 {
-                return Err(io::Error::last_os_error());
-            }
-        }
-        Ok((r, w))
-    })
-}
 
 /// A child started by [`super::spawn`].  Dropping it neither kills nor
 /// reaps, as with `std::process::Child`.

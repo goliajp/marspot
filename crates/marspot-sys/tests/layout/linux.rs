@@ -67,5 +67,6 @@ same_fns!(fns_linux:
     shm_open: fn(*const c_char, c_int, mode_t) -> c_int;
     mincore: fn(*mut c_void, size_t, *mut c_uchar) -> c_int;
     forkpty: fn(*mut c_int, *mut c_char, *const termios, *const winsize) -> pid_t;
+    openpty: fn(*mut c_int, *mut c_int, *mut c_char, *const termios, *const winsize) -> c_int;
     posix_fallocate: fn(c_int, off_t, off_t) -> c_int;
 );

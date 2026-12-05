@@ -90,7 +90,7 @@ same_consts!(consts_common:
     LOCK_EX, LOCK_NB, LOCK_UN,
     PROT_READ, PROT_WRITE, MAP_SHARED, MADV_DONTNEED,
     POLLIN, POLLERR, POLLHUP, POLLNVAL,
-    TIOCGWINSZ, TIOCSWINSZ,
+    TIOCGWINSZ, TIOCSWINSZ, TIOCSCTTY,
     SIGHUP, SIGINT, SIGQUIT, SIGKILL, SIGUSR1, SIGPIPE, SIGTERM, SIGCONT,
     SIG_DFL, SIG_BLOCK, SIG_UNBLOCK, SIG_SETMASK, SA_SIGINFO, SA_RESTART,
     WNOHANG, WEXITED, WNOWAIT, P_PID,
@@ -151,6 +151,7 @@ same_fns!(fns_common:
     getppid: fn() -> pid_t;
     getpgrp: fn() -> pid_t;
     getsid: fn(pid_t) -> pid_t;
+    setsid: fn() -> pid_t;
     fork: fn() -> pid_t;
     getuid: fn() -> uid_t;
     geteuid: fn() -> uid_t;
