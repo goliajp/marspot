@@ -278,15 +278,15 @@ note_old_runs() {
 # to results, said at once (a run that is cut short prints no summary),
 # and rc / unmeasured set.  A passed or unmeasured suite's sandbox goes.
 record_result() {
-  local why
+  local why says
   if (( suite_rc == 0 && left_rc == 0 )); then
     drop_sandbox "$current_sd"
     results+=("PASS  ${secs}s  $suite")
     echo "==> PASS  ${secs}s  $suite"
-  elif (( suite_rc == 3 && left_rc == 0 )) && may_be_unmeasured "$suite"; then
+  elif (( suite_rc == 3 && left_rc == 0 )) && says="$(rc3_says "$suite")" && [[ -n $says ]]; then
     drop_sandbox "$current_sd"
-    results+=("BUSY  ${secs}s  $suite  (not measured: $HOST was busy)")
-    echo "==> BUSY  ${secs}s  $suite: not measured, $HOST was busy; neither a pass nor a regression"
+    results+=("${says%%|*}  ${secs}s  $suite  (${says#*|})")
+    echo "==> ${says%%|*}  ${secs}s  $suite: ${says#*|}; neither a pass nor a regression"
     unmeasured=1
   elif (( suite_rc == 75 && left_rc == 0 )) && is_measurement "$suite"; then
     # the exclusive hold waits for every other heavy job on the host;
