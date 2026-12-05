@@ -277,6 +277,10 @@ struct State {
     stop: bool,
     /// The observer thread has ended: no newer observation will come.
     dead: bool,
+    /// The last schedule the observer thread chose: the `at` of the
+    /// latest, when the next build starts, and the lead it used.
+    #[cfg(test)]
+    scheduled: Option<(Instant, Instant, Duration)>,
 }
 
 struct Shared {
@@ -331,7 +335,16 @@ impl Observer {
     ) -> Observer {
         let walks = AtomicU64::new(0);
         let first = build(&walks);
-        let state = State { latest: Arc::new(first), wanted: false, read: false, awake: false, stop: false, dead: false };
+        let state = State {
+            latest: Arc::new(first),
+            wanted: false,
+            read: false,
+            awake: false,
+            stop: false,
+            dead: false,
+            #[cfg(test)]
+            scheduled: None,
+        };
         let shared = Arc::new(Shared { state: Mutex::new(state), changed: Condvar::new(), walks });
         let theirs = Arc::clone(&shared);
         marspot_term::threads::Builder::new()

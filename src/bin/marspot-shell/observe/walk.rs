@@ -78,6 +78,11 @@ pub(super) fn run(shared: &Shared, mut build: impl FnMut(&AtomicU64) -> Observat
                 // start early by about a build, so a reader asking for one no
                 // older than the interval finds it published instead of waiting
                 let due = g.latest.at + interval.saturating_sub(lead);
+                #[cfg(test)]
+                if g.scheduled != Some((g.latest.at, due, lead)) {
+                    g.scheduled = Some((g.latest.at, due, lead));
+                    shared.changed.notify_all();
+                }
                 let now = Instant::now();
                 if now >= due {
                     break;
