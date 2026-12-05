@@ -172,7 +172,8 @@ impl ClaudecodePlugin {
         };
         let status = host.pane_status(sid).ok().flatten();
         let pane = self.resting(status.as_ref(), sid, meta, result, move_in_flight, None);
-        let veto = rebalance::not_now(&pane);
+        // the five hours shut within minutes: the refusal would move it anyway
+        let veto = if part.closing { marspot_agent::sched::drive::closing::not_now(&pane) } else { rebalance::not_now(&pane) };
         let resting = status.as_ref().is_some_and(|v| matches!(v.status, marspot_agent::state::PaneStatus::AwaitingUser));
         self.record_gate(host, sid, from, class, Some(super::alloc_gate::Answer { to, why: "leave_early", veto, pane: Some((&pane, resting)) }));
         let held = veto.map(rebalance::Veto::phrase);
@@ -185,10 +186,11 @@ impl ClaudecodePlugin {
         let super::countdown_glue::Gate::Go(permit) = self.counted_down(host, sid, marspot_agent::switch::rules::Row::A4, (from, to), true) else {
             return false;
         };
-        host.log(LogLevel::Info, "quota.leaving", &format!("sid={sid} P{from} → P{to}: {why}"));
+        host.log(LogLevel::Info, "quota.leaving", &format!("sid={sid} P{from} → P{to}: {why}{}", if part.closing { ", its five hours shut within minutes" } else { "" }));
         self.rebalance_said.insert(sid, format!("leave|{to}|moving"));
         let warned = self.heads_up.get(&sid).is_some_and(|h| h.landed_on(from));
-        let word = warned.then(|| heads_up::after_warned_move(false));
+        let cut_off = part.closing && !pane.awaiting_user;
+        let word = (warned || cut_off).then(|| heads_up::after_warned_move(cut_off));
         if self.start_profile_cycle_to(host, sid, meta.clone(), to, word, choice.clone(), marspot_agent::switch::rules::Leave::Unasked(permit)) {
             self.rebalanced.insert(sid, (Instant::now(), to));
             plan.place(to, model, part.speed);

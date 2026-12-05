@@ -34,6 +34,9 @@ pub struct Part {
     pub speed: f64,
     /// How long its account lasts, where a speed is known.
     pub hours: Option<f64>,
+    /// Its account's five hours fill within minutes (`closing`): it
+    /// leaves working or not, and nobody stays.
+    pub closing: bool,
 }
 
 /// A pane taking part: session, profile, the model it is judged as.
@@ -90,8 +93,9 @@ pub fn plan<'a>(
         if let Some(o) = plan.outlook(*p) {
             part.short = o.short(*model);
             part.hours = o.hours_left(*model, Load::default(), None);
+            part.closing = part.short && super::closing::closing(&o);
         }
-        if part.short && slowest.get(p).is_none_or(|s| (mine, *sid) < *s) {
+        if part.short && !part.closing && slowest.get(p).is_none_or(|s| (mine, *sid) < *s) {
             slowest.insert(*p, (mine, *sid));
         }
         plan.parts.insert(*sid, part);
