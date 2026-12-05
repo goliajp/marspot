@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1407"  # every launched child starts with no signal blocked
-core    = "0.12.961"  # every launched child starts with no signal blocked
-session = "0.11.559"  # every launched child starts with no signal blocked
+shell   = "0.7.1408"  # binary_tree tests moved to their own file (the code is the same)
+core    = "0.12.962"  # binary_tree tests moved to their own file (the code is the same)
+session = "0.11.560"  # binary_tree tests moved to their own file (the code is the same)
