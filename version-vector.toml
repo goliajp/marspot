@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1393"  # a number whose login changed is held out of the plan for three feed passes at most, logged at start and end
-core    = "0.12.951"  # lib: a claude_fable reset gives the week back what fable used
+shell   = "0.7.1394"  # a stored reset carries no share of the week; claude_fable gives back what fable used
+core    = "0.12.952"  # lib: a grant's week share is gone, no reset uses it
 session = "0.11.552"  # an accepted connection that cannot be set up is dropped, the listener kept

@@ -87,40 +87,41 @@ fn a_fable_reset_refills_the_window_and_gives_its_use_back_to_the_week() {
     assert!((got.r - (0.5 + K)).abs() < 1e-9);
 }
 
+/// A grant that refills the window alone and takes a fixed amount off
+/// the week's usage (no Claude reset does; a grant may say so).
+fn window_cut(cut: f64, ends_h: Option<f64>) -> Supply {
+    Supply { week: false, window: true, gives_back_week: false, week_cut: WeekCut::Fixed(cut), moves_week: false, requires_limit: true, starts_h: 0.0, ends_h, left: 1, usable_below_left: None }
+}
+
 #[test]
-fn a_window_reset_with_a_week_cut_refills_the_window_and_takes_its_cut_off_the_weeks_usage() {
+fn a_window_grant_with_a_fixed_week_cut_refills_the_window_and_takes_the_cut_off_the_weeks_usage() {
     // the window is spent at 5 h, when the week has used 0.65
     let q = Quant { id: 2, r: 0.4, f: 0.05, t: 100.0, tf: 100.0, open: true, stale: false };
-    let fable = Supply { week: false, window: true, gives_back_week: false, week_cut: WeekCut::ShareOfUsed(0.5), moves_week: false, requires_limit: true, starts_h: 0.0, ends_h: Some(40.0), left: 1, usable_below_left: None };
     let load = Load { restricted: 0.01, plain: 0.0 };
-    let got = with_supply(&q, &load, K, &[fable]);
+    let got = with_supply(&q, &load, K, &[window_cut(0.5, Some(40.0))]);
     assert!((got.f - (0.05 + K)).abs() < 1e-9, "{got:?}");
-    assert!((got.r - (0.4 + 0.5 * 0.65)).abs() < 1e-9, "{got:?}");
-    let fixed = with_supply(&q, &load, K, &[Supply { week_cut: WeekCut::Fixed(0.5), ..fable }]);
-    assert!((fixed.r - (0.4 + 0.5)).abs() < 1e-9, "{fixed:?}");
+    assert!((got.r - (0.4 + 0.5)).abs() < 1e-9, "{got:?}");
     assert_eq!(WeekCut::Fixed(0.5).of(0.2), 0.2, "never more than was used");
 }
 
 #[test]
-fn a_week_cut_counts_the_week_already_given_back_before_it() {
+fn a_fixed_week_cut_counts_the_week_already_given_back_before_it() {
     let load = Load { restricted: 0.01, plain: 0.005 };
-    let fable = Supply { week: false, window: true, gives_back_week: false, week_cut: WeekCut::ShareOfUsed(0.5), moves_week: false, requires_limit: true, starts_h: 0.0, ends_h: None, left: 1, usable_below_left: None };
     // the full reset refills both at 13.3 h, when the week runs out; the
     // window is spent again K / 0.01 = 50 h later, with 50 h at 0.015 =
-    // 0.75 of the week used
+    // 0.75 of the week used, so a cut of 0.8 takes 0.75
     let q = Quant { id: 5, r: 0.2, f: 0.4, t: 100.0, tf: 100.0, open: true, stale: false };
-    let got = with_supply(&q, &load, K, &[full(30.0), fable]);
+    let got = with_supply(&q, &load, K, &[full(30.0), window_cut(0.8, None)]);
     assert!((got.f - (0.4 + K - (0.4 - 0.2 / 0.015 * 0.01) + K)).abs() < 1e-9, "{got:?}");
-    assert!((got.r - (0.2 + 1.0 + 0.5 * (K / 0.01 * 0.015))).abs() < 1e-9, "{got:?}");
+    assert!((got.r - (0.2 + 1.0 + K / 0.01 * 0.015)).abs() < 1e-9, "{got:?}");
 
-    // two in a row: the first cuts 0.325 of 0.65 used at 5 h, so at
-    // 5 + K / 0.01 = 55 h the week has 0.675 - 0.5 left and has used
-    // 0.825, not all of it
+    // two in a row: the first takes all 0.65 used at 5 h, so at
+    // 5 + K / 0.01 = 55 h the week has used 0.5, not all of it
     let q = Quant { id: 6, r: 0.4, f: 0.05, t: 200.0, tf: 200.0, open: true, stale: false };
     let load = Load { restricted: 0.01, plain: 0.0 };
-    let got = with_supply(&q, &load, K, &[Supply { left: 2, ..fable }]);
+    let got = with_supply(&q, &load, K, &[Supply { left: 2, ..window_cut(0.8, None) }]);
     assert!((got.f - (0.05 + 2.0 * K)).abs() < 1e-9, "{got:?}");
-    assert!((got.r - (0.4 + 0.325 + 0.5 * (1.0 - (0.675 - K / 0.01 * 0.01)))).abs() < 1e-9, "{got:?}");
+    assert!((got.r - (0.4 + 0.65 + K / 0.01 * 0.01)).abs() < 1e-9, "{got:?}");
 }
 
 #[test]
@@ -196,20 +197,4 @@ fn two_readings_agree_on_count_and_end_when_close_in_time() {
     assert_eq!(agree(a, Count { next_expiry: Some(1), ..a }), Agreement::Differs);
     assert_eq!(agree(a, Count { next_expiry: None, ..a }), Agreement::Same, "an end only one gives is not compared");
     assert_eq!(agree(a, Count { observed_at: 1_000 + AGREE_WITHIN_S + 1, left: 0, ..a }), Agreement::Apart);
-}
-
-/// A Fable reset used at once on a week at its limit with Fable at 60%
-/// of its cap: the week gets back what Fable used, 0.3 of a week, so it
-/// reads 70% used after it; half of what the week used would have said
-/// 50%.  With Fable at its cap both say half.
-#[test]
-fn a_fable_reset_gives_the_week_back_what_fable_used_not_half_of_what_the_week_used() {
-    let fable = Supply { week: false, window: true, gives_back_week: true, week_cut: WeekCut::Nothing, moves_week: false, requires_limit: false, starts_h: 0.0, ends_h: Some(0.0), left: 1, usable_below_left: None };
-    let trickle = Load { restricted: 0.001, plain: 0.0 };
-    let q = Quant { id: 8, r: 0.0, f: K * (1.0 - 0.6), t: 100.0, tf: 100.0, open: false, stale: false };
-    let got = with_supply(&q, &trickle, K, &[fable]);
-    assert!((got.f - K).abs() < 1e-9, "{got:?}");
-    assert!((1.0 - got.r - 0.7).abs() < 1e-9, "the week used after it: {got:?}");
-    let full = with_supply(&Quant { f: 0.0, ..q }, &trickle, K, &[fable]);
-    assert!((1.0 - full.r - 0.5).abs() < 1e-9, "{full:?}");
 }

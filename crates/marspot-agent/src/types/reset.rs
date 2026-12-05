@@ -34,8 +34,6 @@ pub struct Supply {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WeekCut {
     Nothing,
-    /// This share of what the week has used.
-    ShareOfUsed(f64),
     /// This much, at most what the week has used.
     Fixed(f64),
 }
@@ -46,7 +44,6 @@ impl WeekCut {
         let used = used.clamp(0.0, 1.0);
         match self {
             WeekCut::Nothing => 0.0,
-            WeekCut::ShareOfUsed(s) => s.clamp(0.0, 1.0) * used,
             WeekCut::Fixed(w) => w.clamp(0.0, used),
         }
     }

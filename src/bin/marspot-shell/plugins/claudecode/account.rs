@@ -63,8 +63,8 @@ pub(super) fn account(profile: u8, a: &CcAccount, credits: Option<&Value>, grant
 /// Claude's stored resets of account `profile` in `all`, as grants;
 /// `None` when that account's resets were never read, which is not an
 /// account with none.  `claude_full` brings back the week and the Fable
-/// window, `claude_fable` the Fable window and a share of the week's
-/// usage; any other, the CLI's weekly five-hour `session` among them,
+/// window, `claude_fable` the Fable window and, used, what it had used
+/// to the week; any other, the CLI's weekly five-hour `session` among them,
 /// brings back what it says it restores.
 pub(super) fn grants(all: &[AccountResets], profile: u8) -> Option<Vec<Grant>> {
     let a = all.iter().find(|a| a.agent == AGENT && a.profile == profile)?;
@@ -72,7 +72,7 @@ pub(super) fn grants(all: &[AccountResets], profile: u8) -> Option<Vec<Grant>> {
         let b = brings_back(g);
         Grant {
             kind: g.kind.clone(),
-            brings: Brings { week: b.week, window: b.window, gives_back_week: b.gives_back_week, week_cut: b.week_share.map_or(WeekCut::Nothing, WeekCut::ShareOfUsed) },
+            brings: Brings { week: b.week, window: b.window, gives_back_week: b.gives_back_week, week_cut: WeekCut::Nothing },
             moves_week: g.moves_weekly_reset,
             requires_limit: g.use_requires_limit,
             starts_at: g.starts_at,
