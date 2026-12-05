@@ -47,8 +47,8 @@ pane_trees() {
   local f pid kid
   for f in "$MARSPOT_STATE_DIR"/sessions/*/entry.toml; do
     [[ -f $f ]] || continue
-    pid=$(sed -n 's/^shell_child_pid = //p' "$f")
-    echo "    ${f%/entry.toml}: shell $pid"
+    pid=$(entry_shell_pid "$f")
+    echo "    ${f%/entry.toml}: shell ${pid:-none yet}"
     [[ -n $pid ]] || continue
     ps -o pid=,ppid=,pgid=,tpgid=,stat=,command= -p "$pid" 2>/dev/null | sed 's/^/      /'
     for kid in $(pgrep -P "$pid" 2>/dev/null); do

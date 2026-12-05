@@ -142,7 +142,9 @@ alive() { kill -0 "$1" 2>/dev/null; }
 wait_gone() { local i; for (( i = 0; i < $2 * 10; i++ )); do alive "$1" || return 0; sleep 0.1; done; return 1; }
 coalition() { "$PROBE" coalition "$1"; }
 session_pid() { sed -n 's/^pid = \([0-9][0-9]*\)$/\1/p' "$MARSPOT_STATE_DIR/sessions/$1/entry.toml"; }
-shell_of() { sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$MARSPOT_STATE_DIR/sessions/$1/entry.toml"; }
+# a session registers before its shell starts: wait for the shell, up to
+# the session's start budget
+shell_of() { wait_entry_shell_pid "$MARSPOT_STATE_DIR/sessions/$1/entry.toml" 30; }
 shells_running() { pgrep -x marspot-shell | while read -r p; do _dev_is_ours "$p" && echo "$p"; done; }
 now_ms() { python3 -c 'import time; print(int(time.time() * 1000))'; }
 

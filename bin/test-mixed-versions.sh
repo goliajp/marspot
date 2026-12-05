@@ -147,7 +147,7 @@ start_app() { # directory of the build to start
   type_in_pane "$SD" "$SID" "cat $SD/work/m.txt"
   wait_shows "$SD" "$SID" MARK-M 10 || die "the pane never showed what was printed in it"
   PID=$(entry "$SD" "$SID" pid)
-  SHELL_PID=$(entry "$SD" "$SID" shell_child_pid)
+  SHELL_PID=$(wait_entry_shell_pid "$SD/sessions/$SID/entry.toml" 30) || die "the pane's session never named its shell"
   echo "  session $SID pid $PID shell $SHELL_PID region $(entry "$SD" "$SID" shm_name)"
 }
 

@@ -6,6 +6,9 @@
 # (`pid command` of each process the run started, by its environment or
 # path).
 
+# shellcheck source=bin/_entry-shell.sh
+source "$(dirname "${BASH_SOURCE[0]}")/_entry-shell.sh"
+
 # run_alone PATH...: another job of ours holding the lock beside this one
 # (bin/_e2e-own-jobs.py, this hold's bench-lock being the parent) stops
 # the run before anything starts, exit 76, the PATHs removed.  Otherwise
@@ -72,7 +75,7 @@ run_pairs() {
   local e s p
   for e in "$1"/*/entry.toml; do
     [[ -f $e ]] || continue
-    s=$(sed -n 's/^shell_child_pid = \([0-9][0-9]*\)$/\1/p' "$e")
+    s=$(entry_shell_pid "$e")
     p=$(sed -n 's/^pid = \([0-9][0-9]*\)$/\1/p' "$e")
     [[ -n $s && -n $p ]] && echo "$s:$p"
   done

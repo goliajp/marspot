@@ -245,7 +245,8 @@ wait_name() { # pane, regex, seconds → the pane's record once its name matches
 }
 record_of_pane() { # pane → its record line, through the Codex's parent shell
   local sid=$1 shell line pid
-  shell="$(sed -n 's/^shell_child_pid = //p' "$(find "$MARSPOT_STATE_DIR" -path "*/sessions/$sid/entry.toml" | head -1)")"
+  shell="$(entry_shell_pid "$(find "$MARSPOT_STATE_DIR" -path "*/sessions/$sid/entry.toml" | head -1)")"
+  [[ -n $shell ]] || return 1
   while IFS= read -r line; do
     pid="$(cut -f2 <<<"$line")"
     [[ "$(ps -o ppid= -p "$pid" 2>/dev/null | tr -d ' ')" == "$shell" ]] && { echo "$line"; return 0; }

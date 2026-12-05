@@ -171,7 +171,7 @@ seen() { "$SHELL_BIN" --read "$1" -n 200 2>/dev/null | grep -cF "$2"; }
 # the release of the codex running in a pane: its executable, among the
 # shell's descendants.  Not a direct child (the refresh starts it from a
 # subshell), and not by process name (codex renames its process).
-shell_of() { sed -n 's/^shell_child_pid = //p' "$(find "$MARSPOT_STATE_DIR" -path "*/sessions/$1/entry.toml" | head -1)"; }
+shell_of() { wait_entry_shell_pid "$(find "$MARSPOT_STATE_DIR" -path "*/sessions/$1/entry.toml" | head -1)" 30; }
 descendants() { local c; for c in $(pgrep -P "$1"); do echo "$c"; descendants "$c"; done; }
 release_of() {
   local p exe

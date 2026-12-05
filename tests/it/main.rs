@@ -4,6 +4,7 @@
 mod child_starts;
 mod chrome_geometry;
 mod display_scale_ratchet;
+mod entry_shell_readers;
 mod install_layers;
 mod known_gaps;
 mod layering;
