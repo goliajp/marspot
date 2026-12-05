@@ -193,6 +193,8 @@ mod tests {
         let row = CcAccount {
             tier: String::new(),
             login: Default::default(),
+            read_at_profile: None,
+            account_id: None,
             util_5h: Some(0.99),
             reset_5h: Some(now + 7200),
             name: "a".into(),

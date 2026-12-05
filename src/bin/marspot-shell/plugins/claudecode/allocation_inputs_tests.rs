@@ -126,7 +126,7 @@ fn allocation_accounts_follow_the_profiles_from_nine_to_twelve() {
         discover_profiles_in(tmp.path()).into_iter().map(|n| (n, email_in(&tmp.join(format!(".claude-profile-{n}/.claude.json"))))).collect()
     };
     let plan = || {
-        let accounts = accounts_of(&profiles_now(), &usage, now);
+        let accounts = accounts_of(&profiles_now(), &[], &usage, now);
         let left: f64 = accounts.iter().map(|a| 1.0 - a.week_used).sum();
         (accounts.iter().map(|a| a.profile).collect::<Vec<u8>>(), (left * 100.0).round() as i64)
     };

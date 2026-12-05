@@ -66,6 +66,12 @@ pub struct CcAccount {
     /// empty on an older feed.
     pub tier: String,
     pub login: super::login::LoginFacts,
+    /// The number whose login the row was read with; `None` on a feed
+    /// that does not say.
+    pub read_at_profile: Option<u8>,
+    /// The provider's id of the account read, as that number's config
+    /// named it when it was read.
+    pub account_id: Option<String>,
 }
 
 /// One metered window, reduced to what a card row and a timeline bar
@@ -122,6 +128,8 @@ impl CcAccount {
             as_of_7d: str_field(obj, "as_of_7d").and_then(parse_iso_utc),
             tier: str_field(obj, "tier").unwrap_or_default(),
             login: super::login::of_row(obj),
+            read_at_profile: num_field(obj, "profile").filter(|n| n.fract() == 0.0 && (0.0..=255.0).contains(n)).map(|n| n as u8),
+            account_id: str_field(obj, "account_id").filter(|id| !id.is_empty()),
         })
     }
 

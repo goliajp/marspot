@@ -26,6 +26,7 @@ pub(super) fn worker_main(
     let mut pane_plan = PanePlan::new(&state);
     let mut marks = MarksFile::new(state.join("plugins").join("claudecode"));
     let mut logouts = LogoutsFile::new(state.join("plugins").join("claudecode"));
+    let mut unattributed = super::allocation_attrib::Unattributed::default();
     while let Ok(focus) = req_rx.recv() {
         // Deliberately outside `scan_once`: this one reaches out of
         // marspot and edits Claude Code's settings, and `scan_once`
@@ -42,6 +43,9 @@ pub(super) fn worker_main(
         let mut snap = snapshot(&result, &ctx.seen, marks.read(now), now);
         seen_logged_out(&mut snap.accounts, logouts.read());
         let mut lines = allocation.logins(&result.profiles, now);
+        if let Some(usage) = result.usage.as_ref() {
+            lines.extend(unattributed.lines(super::allocation_attrib::unattributed(&result.profiles, &super::profiles::login_ids(), usage)));
+        }
         lines.extend(allocation.settled(&mut snap.accounts, now));
         lines.extend(allocation.observe(&snap));
         allocation.attended(now, &mut lines);

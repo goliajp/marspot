@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1412"  # carries the hook carrier that forks only with one thread (marspot-peer)
-core    = "0.12.966"  # a session that says why its shell failed and exits is still heard
+shell   = "0.7.1413"  # a feed row is a number's reading only when read with that number's login and its account id is the one the config names now
+core    = "0.12.967"  # lib: a feed row says which number it was read at and the account id
 session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core

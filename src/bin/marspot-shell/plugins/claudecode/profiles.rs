@@ -6,7 +6,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 pub(crate) use marspot_usage_claude::dirs::discover_profiles_in;
-use marspot_usage_claude::dirs::email_in_text;
+use marspot_usage_claude::dirs::{account_id_in, email_in_text};
 
 /// Scan `$HOME` for `.claude-profile-N` directories and return the
 /// profile numbers, sorted ascending.  This is the source of truth
@@ -66,6 +66,13 @@ pub(crate) fn logins() -> Vec<(u8, Option<String>)> {
     SHARED.lock().unwrap().get_or_insert_with(ProfileCache::default).read()
 }
 
+/// Every profile in `$HOME`, in order, with the provider's id of the
+/// account logged in there (`oauthAccount.accountUuid`), from the same
+/// cache as [`logins`].
+pub(crate) fn login_ids() -> Vec<(u8, Option<String>)> {
+    SHARED.lock().unwrap().get_or_insert_with(ProfileCache::default).ids()
+}
+
 /// The directory of claude's profile `profile` under `home`.
 pub(crate) fn profile_dir(home: &Path, profile: u8) -> PathBuf {
     home.join(format!(".claude-profile-{profile}"))
@@ -78,7 +85,8 @@ pub(crate) fn profile_dir(home: &Path, profile: u8) -> PathBuf {
 #[derive(Default)]
 pub(super) struct ProfileCache {
     home: Option<(PathBuf, Stamp, Vec<u8>)>,
-    emails: IdMap<u8, (Stamp, Option<String>)>,
+    /// Each profile's config as last read: its address and account id.
+    emails: IdMap<u8, (Stamp, Option<String>, Option<String>)>,
     pub(super) reads: u64,
 }
 
@@ -89,6 +97,19 @@ impl ProfileCache {
             Some(home) => self.read_in(Path::new(&home)),
             None => Vec::new(),
         }
+    }
+
+    /// Every profile in `$HOME`, in order, with its account's id.
+    pub(super) fn ids(&mut self) -> Vec<(u8, Option<String>)> {
+        match std::env::var_os("HOME") {
+            Some(home) => self.ids_in(Path::new(&home)),
+            None => Vec::new(),
+        }
+    }
+
+    pub(super) fn ids_in(&mut self, home: &Path) -> Vec<(u8, Option<String>)> {
+        let profiles = self.read_in(home);
+        profiles.into_iter().map(|(p, _)| (p, self.emails.get(&p).and_then(|(_, _, id)| id.clone()))).collect()
     }
 
     pub(super) fn read_in(&mut self, home: &Path) -> Vec<(u8, Option<String>)> {
@@ -118,14 +139,16 @@ impl ProfileCache {
             self.emails.remove(&profile);
             return None;
         };
-        if let Some((was, email)) = self.emails.get(&profile)
+        if let Some((was, email, _)) = self.emails.get(&profile)
             && *was == now
         {
             return email.clone();
         }
         self.reads += 1;
-        let email = profile_email(home, profile);
-        self.emails.insert(profile, (now, email.clone()));
+        let body = std::fs::read_to_string(config_of(home, profile)).ok();
+        let email = body.as_deref().and_then(email_in_text);
+        let id = body.as_deref().and_then(account_id_in);
+        self.emails.insert(profile, (now, email.clone(), id));
         email
     }
 }

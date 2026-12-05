@@ -67,7 +67,7 @@ impl ClaudecodePlugin {
                 // refusals say now, the panes as the last scan saw them
                 let class = allocation_view::class_of_judged(needs.as_deref());
                 let mails: Vec<(u8, Option<String>)> = profiles.iter().map(|p| (*p, quota::profile_email(home, *p))).collect();
-                let accounts = allocation_inputs::accounts_of(&mails, u, rooms::unix_now());
+                let accounts = allocation_inputs::accounts_of(&mails, &crate::plugins::claudecode::profiles::login_ids(), u, rooms::unix_now());
                 let view = allocation_view::View::for_click(rooms::unix_now(), accounts, self.alloc_view.as_ref());
                 view.by_hand(&rooms, shelld_sid, meta.profile_num, class, needs.as_deref())
             }

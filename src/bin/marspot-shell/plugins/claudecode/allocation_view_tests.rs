@@ -29,6 +29,8 @@ fn row(n: u8, status: &str, u7: f64, reset: i64, fable: f64) -> CcAccount {
         as_of_7d: None,
         tier: "default_claude_max_20x".into(),
         login: Default::default(),
+        read_at_profile: None,
+        account_id: None,
     }
 }
 
@@ -43,7 +45,7 @@ fn scene(feed: Vec<CcAccount>, panes: Vec<PaneIn>) -> (View, Vec<(u8, Room)>) {
     let usage = CcUsage { generated_at: NOW, accounts: feed };
     let rooms = rooms_for(&ids, &usage.accounts, |p| Some(format!("p{p}")), NOW);
     let live = panes.iter().map(|p| p.sid).collect();
-    let snap = Snapshot { now: NOW, feed_at: Some(NOW), accounts: accounts_of(&mails, &usage, NOW), panes, live };
+    let snap = Snapshot { now: NOW, feed_at: Some(NOW), accounts: accounts_of(&mails, &[], &usage, NOW), panes, live };
     (View::of_defaults(&snap), rooms)
 }
 
@@ -124,9 +126,9 @@ fn allocation_view_for_click_keeps_the_last_scans_panes() {
     let (last, _) = scene(feed.clone(), vec![pane(1, 1, Class::Plain), pane(2, 2, Class::Restricted)]);
     let mails: Vec<(u8, Option<String>)> = vec![(1, Some("p1".into())), (2, Some("p2".into()))];
     let usage = CcUsage { generated_at: NOW, accounts: feed };
-    let v = View::for_click(NOW, accounts_of(&mails, &usage, NOW), Some(&last));
+    let v = View::for_click(NOW, accounts_of(&mails, &[], &usage, NOW), Some(&last));
     assert_eq!(v.panes, last.panes);
     assert_eq!(v.accounts, last.accounts);
-    let none = View::for_click(NOW, accounts_of(&mails, &usage, NOW), None);
+    let none = View::for_click(NOW, accounts_of(&mails, &[], &usage, NOW), None);
     assert!(none.panes.is_empty());
 }

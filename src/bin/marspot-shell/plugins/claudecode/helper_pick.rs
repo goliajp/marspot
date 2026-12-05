@@ -86,7 +86,7 @@ pub(in crate::plugins) fn claude_class(model: Option<&str>) -> Class {
 pub(in crate::plugins) fn claude_scene(numbers: &[u8], rooms: &[(u8, Room)], usage: Option<&CcUsage>, now: i64) -> Scene {
     let (Some(home), Some(usage)) = (std::env::var_os("HOME").map(std::path::PathBuf::from), usage) else { return Scene::default() };
     let mails: Vec<(u8, Option<String>)> = numbers.iter().map(|p| (*p, super::profile_email(&home, *p))).collect();
-    let accounts = super::super::allocation_inputs::accounts_of(&mails, usage, now);
+    let accounts = super::super::allocation_inputs::accounts_of(&mails, &crate::plugins::claudecode::profiles::login_ids(), usage, now);
     View::helper_start_scene(now, accounts, rooms)
 }
 
