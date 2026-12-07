@@ -32,12 +32,24 @@ pub(crate) fn post(sid: u64, codex: ProcId, h: Option<Held>) {
     q.push((sid, codex, h));
 }
 
-/// The objective of a goal answer, `None` for no goal or one that is not
-/// active: a set goal is active in the new home, and a paused or done one
-/// would start turns there that it never started in the old.
-pub(in crate::plugins::peerbus) fn objective(r: &Value) -> Option<String> {
-    let g = r.get("goal").filter(|g| g.str_at("status") == Some("active"))?;
-    g.str_at("objective").filter(|o| !o.is_empty()).map(str::to_string)
+pub(super) struct Goal {
+    objective: String,
+    status: String,
+    remaining: Option<i64>,
+}
+
+fn goal_from(answer: &Value, manual: bool) -> Option<Goal> {
+    let goal = answer.get("goal")?;
+    let status = goal.str_at("status")?;
+    if status != "active" && !(manual && matches!(status, "complete" | "usageLimited" | "paused" | "blocked" | "budgetLimited")) {
+        return None;
+    }
+    let objective = goal.str_at("objective").filter(|s| !s.is_empty())?.to_owned();
+    let remaining = match goal.get("tokenBudget").and_then(Value::i64) {
+        Some(limit) => Some(limit.saturating_sub(goal.get("tokensUsed")?.i64()?).max(0)),
+        None => None,
+    };
+    Some(Goal { objective, status: status.into(), remaining })
 }
 
 impl Worker {
@@ -58,9 +70,9 @@ impl Worker {
 
     /// The objective of `thread`'s goal in `home`; unread is none, and
     /// says so.
-    pub(in crate::plugins::peerbus) fn goal_of(&mut self, sid: u64, home: &Path, thread: &str) -> Option<String> {
+    pub(super) fn goal_of(&mut self, sid: u64, home: &Path, thread: &str, manual: bool) -> Option<Goal> {
         match self.call(home, "thread/goal/get", obj([("threadId", Value::from(thread))])) {
-            Ok(r) => objective(&r),
+            Ok(r) => goal_from(&r, manual),
             Err(e) => {
                 lx_warn!("peerbus.move.goal_unread", &e.to_string(), sid = sid);
                 None
@@ -68,8 +80,23 @@ impl Worker {
         }
     }
 
-    pub(in crate::plugins::peerbus) fn set_goal(&mut self, sid: u64, home: &Path, thread: &str, objective: &str) {
-        let p = obj([("threadId", Value::from(thread)), ("objective", Value::from(objective))]);
+    pub(super) fn set_goal(&mut self, sid: u64, home: &Path, thread: &str, goal: &Goal) {
+        let mut p = obj([("threadId", Value::from(thread)), ("objective", Value::from(goal.objective.as_str())), ("status", Value::from(goal.status.as_str()))]);
+        let budget = if let Some(remaining) = goal.remaining {
+            let used = match self.call(home, "thread/goal/get", obj([("threadId", Value::from(thread))])) {
+                Ok(r) if r.get("goal") == Some(&Value::Null) => Some(0),
+                Ok(r) => r.at(&["goal", "tokensUsed"]).and_then(Value::i64),
+                Err(_) => None,
+            };
+            let Some(used) = used else {
+                lx_warn!("peerbus.move.goal_set_failed", "cannot read target goal token usage", sid = sid);
+                return;
+            };
+            Value::from(used.saturating_add(remaining))
+        } else {
+            Value::Null
+        };
+        p.set("tokenBudget", budget);
         match self.call(home, "thread/goal/set", p) {
             Ok(_) => lx_info!("peerbus.move.goal_set", "the goal the old home had is set in the new one", sid = sid),
             Err(e) => lx_warn!("peerbus.move.goal_set_failed", &e.to_string(), sid = sid),
@@ -79,8 +106,23 @@ impl Worker {
 
 #[cfg(test)]
 mod tests {
-    use super::objective;
-    use marspot_peer::json::parse;
+    use super::goal_from;
+    use marspot_peer::json::{parse, Value};
+
+    fn objective(r: &Value) -> Option<String> {
+        goal_from(r, false).map(|g| g.objective)
+    }
+
+    #[test]
+    fn manual_move_preserves_the_status_and_remaining_budget_of_a_limited_or_finished_goal() {
+        for status in ["usageLimited", "complete", "paused", "blocked", "budgetLimited"] {
+            let answer = parse(&format!(r#"{{"goal":{{"objective":"ship","status":"{status}","tokenBudget":100,"tokensUsed":70}}}}"#)).unwrap();
+            let goal = goal_from(&answer, true).unwrap();
+            assert_eq!(goal.status, status);
+            assert_eq!(goal.remaining, Some(30));
+            assert!(goal_from(&answer, false).is_none());
+        }
+    }
 
     #[test]
     fn a_goal_answer_gives_its_objective_and_no_goal_gives_none() {

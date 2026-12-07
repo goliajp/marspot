@@ -120,6 +120,14 @@ account sets `GEMINI_API_KEY` for that account instead.
   model into it), `mcp.json`, `device_id`, sessions, and the `bin/` its
   installer and updater use, which stays with account 1.
 
+## Resume a local Codex session
+
+After installing the aliases, run `codex1 resume` or `codex2 resume` in the
+session directory. Select the saved thread to open it under that profile.
+Use `--all` to include other directories and `--last` for the most recently
+updated thread. An explicit ID goes straight to Codex. The native in-session
+`/resume` picker uses the signed-in account's history filter.
+
 ## Verify
 
 `profiles.sh doctor` checks every profile of every agent: the shared directory

@@ -152,3 +152,16 @@ fn manual_switch_keeps_old_queued_input_without_interrupting_the_turn() {
     assert_eq!(r.verdict_for(MoveKind::Manual { target }), Verdict::Held(Held::Queued));
     assert_eq!(r.daemon.asked("turn/interrupt"), 0);
 }
+
+#[test]
+fn manual_switch_recovers_a_usage_refused_turn_without_interrupting_it_again() {
+    let mut r = rig();
+    let target = r.root.join("new");
+    std::fs::create_dir(&target).unwrap();
+    r.daemon.state.lock().unwrap().threads[0].1 = thread(&r.cwd, None, "systemError");
+    assert_eq!(r.verdict_for(MoveKind::Manual { target: target.clone() }), Verdict::Held(Held::Unknown));
+    let turn = marspot_peer::json::parse(r#"{"id":"last","status":"failed","error":{"codexErrorInfo":"usageLimitExceeded"}}"#).unwrap();
+    r.daemon.state.lock().unwrap().read_turns.push((T.into(), Value::Arr(vec![turn])));
+    assert!(matches!(r.verdict_for(MoveKind::Manual { target }), Verdict::Go { .. }));
+    assert_eq!(r.daemon.asked("turn/interrupt"), 0);
+}

@@ -268,6 +268,31 @@ out="$(HOME="$H" /bin/bash -c 'shopt -s expand_aliases; source "$HOME/.bashrc"; 
 echo "$out" | grep -q "CODEX_HOME=.*$H/.codex-profile-5" || fail "bash alias codex5 is wrong: $out"
 echo "$out" | grep -q "nullglob.*off" || fail "the bash block left nullglob on: $out"
 ok
+# Numbered Codex commands route only local picker arguments to the shared list.
+cat >"$SCRATCH/fakebin/codex" <<'SH'
+#!/bin/sh
+printf 'native <%s> <%s> <%s> <%s>\n' "$CODEX_HOME" "$1" "$2" "$3"
+SH
+cat >"$SCRATCH/fakebin/python3" <<'SH'
+#!/bin/sh
+printf 'picker <%s> <%s> <%s> <%s>\n' "$CODEX_HOME" "${1##*/}" "$2" "$3"
+SH
+chmod +x "$SCRATCH/fakebin/codex" "$SCRATCH/fakebin/python3"
+for shell in /bin/bash /bin/zsh; do
+  out="$(HOME="$H" PATH="$SCRATCH/fakebin:$PATH" "$shell" -c '
+    if [ -n "${BASH_VERSION:-}" ]; then
+      shopt -s expand_aliases
+      source "$HOME/.bashrc"
+    else
+      source "$HOME/.zshrc"
+    fi
+    eval "codex5 resume --all --last"
+    eval "codex5 resume explicit-id \"prompt with spaces\""
+  ')"
+  [[ "$out" == *"picker <$H/.codex-profile-5> <resume.py> <--all> <--last>"* ]] || fail "$shell picker routing: $out"
+  [[ "$out" == *"native <$H/.codex-profile-5> <resume> <explicit-id> <prompt with spaces>"* ]] || fail "$shell native routing: $out"
+  ok
+done
 # claude holds ~/.claude-profile-N.lock while it renews a login: no account, no alias.
 # nor is a number written with a leading zero or over 255 one, in either shell
 no_account=("$H/.claude-profile-2.lock" "$H/.kimi-code-profile-2x" "$H/.codex-profile-0" "$H/.codex-profile-07" "$H/.gemini-profile-256" "$H/.kimi-code-profile-99999999999999999999")
@@ -275,11 +300,11 @@ mkdir "${no_account[@]}" "$H/.codex-profile-255"
 out="$(HOME="$H" zsh -f -c 'source "$HOME/.zshrc" && alias')"
 echo "$out" | grep -q '^claude2=' || fail "zsh has no claude2 beside a lock directory: $out"
 echo "$out" | grep -q '^codex255=' || fail "zsh has no codex255: $out"
-if echo "$out" | grep -qE '2\.lock|2x|codex0|gemini256|kimi9'; then fail "zsh made an alias of what is no account: $out"; fi
+if echo "$out" | grep -qE '^(alias )?(claude2\.lock|kimi2x|codex0[0-9]*|gemini256|kimi9[0-9]*)='; then fail "zsh made an alias of what is no account: $out"; fi
 out="$(HOME="$H" /bin/bash -c 'shopt -s expand_aliases; source "$HOME/.bashrc"; alias')"
 echo "$out" | grep -q 'claude2=' || fail "bash has no claude2 beside a lock directory: $out"
 echo "$out" | grep -q 'codex255=' || fail "bash has no codex255: $out"
-if echo "$out" | grep -qE '2\.lock|2x|codex0|gemini256|kimi9'; then fail "bash made an alias of what is no account: $out"; fi
+if echo "$out" | grep -qE '^(alias )?(claude2\.lock|kimi2x|codex0[0-9]*|gemini256|kimi9[0-9]*)='; then fail "bash made an alias of what is no account: $out"; fi
 rmdir "${no_account[@]}" "$H/.codex-profile-255"
 ok
 # a home with no profiles: the block must not error

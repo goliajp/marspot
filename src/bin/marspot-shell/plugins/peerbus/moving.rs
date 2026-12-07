@@ -138,7 +138,7 @@ struct Continuation {
     old: ProcId,
     thread: String,
     at: Instant,
-    goal: Option<String>,
+    goal: Option<carry::Goal>,
     kind: MoveKind,
     interrupted: bool,
     ready: bool,
@@ -249,7 +249,7 @@ impl Worker {
         };
         // read while still subscribed: after the unsubscribe the daemon
         // may unload the thread and its goal with it
-        let goal = self.goal_of(sid, &home, &thread);
+        let goal = self.goal_of(sid, &home, &thread, matches!(kind, MoveKind::Manual { .. }));
         // the daemon unloads a session only once nobody is subscribed
         // to it, so this goes now, not when the binding does
         self.unsubscribe(&home, &thread);

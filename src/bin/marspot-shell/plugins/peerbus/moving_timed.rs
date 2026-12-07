@@ -58,8 +58,12 @@ impl Worker {
     }
 
     pub(in crate::plugins::peerbus) fn read_running_turn(&mut self, home: &Path, thread: &str) -> Result<Option<String>, RpcError> {
+        self.latest_turn_page(home, thread).map(|r| running_turn(&r))
+    }
+
+    pub(super) fn latest_turn_page(&mut self, home: &Path, thread: &str) -> Result<Value, RpcError> {
         let params = obj([("threadId", Value::from(thread)), ("limit", Value::from(1i64)), ("itemsView", Value::from("notLoaded"))]);
-        self.call(home, "thread/turns/list", params).map(|r| running_turn(&r))
+        self.call(home, "thread/turns/list", params)
     }
 
     pub(in crate::plugins::peerbus) fn interrupt_turn(&mut self, sid: u64, home: &Path, thread: &str, turn: &str) -> bool {
