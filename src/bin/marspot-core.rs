@@ -1331,7 +1331,7 @@ enum CoreEvent {
     /// `(window, drop_window)` — release ends the drag; the second id
     /// is the marspot window under the pointer at release (0 = none),
     /// resolved by L1.  RFC-005 step 5's pane drag lands there.
-    MouseUp(u32, u32, f64, f64),
+    MouseUp(u32, f64, f64, u32, f64, f64),
     /// Bare mouse-move (no button).  L2 hit-tests against chrome
     /// rects so icon-button hover affordances update under the
     /// cursor.  Modifier byte on the wire is currently unused.

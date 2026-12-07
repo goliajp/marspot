@@ -66,7 +66,7 @@ impl CoreApp {
         hover_y: f64,
     ) {
         if self.document_click.as_ref().is_some_and(|click| {
-            !click.contains(hover_window_id, hover_x, hover_y)
+            !click.contains(win!(self, wi).window_id, x_phys, y_phys)
         }) {
             self.document_click = None;
         }
@@ -177,8 +177,18 @@ impl CoreApp {
         win!(self, wi).needs_render = true;
     }
 
+    pub(super) fn pointer_mouse_up(
+        &mut self, window: u32, at: (f64, f64), drop_window: u32, drop_at: (f64, f64),
+    ) {
+        if let Some(wi) = self.drag_target(window) {
+            // the drop target is sampled from the live pointer, not the release event
+            self.release_document_click(wi, window, at.0, at.1);
+            self.mouse_up(wi, drop_window, drop_at.0, drop_at.1);
+        }
+        self.drag_window = None;
+    }
+
     pub(super) fn mouse_up(&mut self, wi: usize, drop_window_id: u32, drop_x: f64, drop_y: f64) {
-        self.release_document_click(wi, drop_window_id, drop_x, drop_y);
         if self.scrollbar_release() || self.web_release(wi, drop_x, drop_y) {
             return;
         }

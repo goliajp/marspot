@@ -81,14 +81,14 @@ impl CoreApp {
             Step::Click(x, y, with_cmd) => {
                 let (x, y) = at(x, y);
                 let m = if with_cmd { cmd } else { Modifiers::default() };
-                vec![CoreEvent::MouseMove(x, y, id), CoreEvent::MouseDown(x, y, m, id), CoreEvent::MouseUp(id, id, x, y)]
+                vec![CoreEvent::MouseMove(x, y, id), CoreEvent::MouseDown(x, y, m, id), CoreEvent::MouseUp(id, x, y, id, x, y)]
             }
             Step::Drag(xa, ya, xb, yb) => {
                 let ((xa, ya), (xb, yb)) = (at(xa, ya), at(xb, yb));
                 vec![
                     CoreEvent::MouseDown(xa, ya, Modifiers::default(), id),
                     CoreEvent::MouseDrag(xb, yb, id, id, xb, yb),
-                    CoreEvent::MouseUp(id, id, xb, yb),
+                    CoreEvent::MouseUp(id, xb, yb, id, xb, yb),
                 ]
             }
             Step::Minimize(on) => vec![CoreEvent::WindowMinimized(id, on)],
