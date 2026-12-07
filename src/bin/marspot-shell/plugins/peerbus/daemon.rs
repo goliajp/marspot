@@ -9,9 +9,9 @@ use std::time::Instant;
 use marspot_peer::json::Value;
 use marspot_peer::registry::Status;
 use marspot_peer::rpc::{self, Rpc, RpcError};
-use marspot_term::lx_info;
+use marspot_term::{lx_info, lx_warn};
 
-use super::worker::{Conn, Event, Worker, CALL_TIMEOUT, OPT_OUT, RETRY_MAX};
+use super::worker::{Binding, Conn, Event, Worker, CALL_TIMEOUT, OPT_OUT, RETRY_MAX};
 
 impl Worker {
     pub(super) fn conn(&mut self, home: &Path) -> Result<&Conn, RpcError> {
@@ -57,9 +57,9 @@ impl Worker {
                     Some(_) => {} // the answer to a call that already timed out
                     None => self.set_aside(Event::Rpc { home: h, msg }),
                 },
-                Ok(Event::RpcClosed { home: h }) if h == home => {
-                    self.set_aside(Event::RpcClosed { home: h });
-                    return Err(RpcError::Closed);
+                Ok(Event::RpcClosed { home: h }) => {
+                    self.connection_closed(&h);
+                    if h == home { return Err(RpcError::Closed); }
                 }
                 Ok(ev) => self.set_aside(ev),
                 Err(RecvTimeoutError::Timeout) => {
@@ -67,6 +67,14 @@ impl Worker {
                 }
                 Err(RecvTimeoutError::Disconnected) => return Err(RpcError::Closed),
             }
+        }
+    }
+
+    pub(super) fn connection_closed(&mut self, home: &Path) {
+        if self.conns.remove(home).is_some() {
+            lx_warn!("peerbus.daemon.closed", "app-server connection closed", home = home.display().to_string());
+            self.bindings.values_mut().filter(|b| b.home == home).for_each(Binding::stop_hearing);
+            self.schedule_retry();
         }
     }
 

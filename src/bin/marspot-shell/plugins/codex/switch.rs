@@ -281,6 +281,9 @@ impl CodexPlugin {
     /// The badge, with the reason a switch did not happen beside it.
     pub(super) fn hinted(&self, sid: u64, badge: String) -> String {
         let badge = self.guard.noted(sid, badge);
+        if self.switches.moves.get(&sid).is_some_and(|m| m.by == By::Menu && !m.started) {
+            return format!("{badge} {}", t(Msg::BadgeCodexSwitching));
+        }
         match self.switches.hints.get(&sid) {
             Some((why, until)) if *until > Instant::now() => format!("{badge} {}", t(*why)),
             _ => badge,

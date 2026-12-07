@@ -324,13 +324,7 @@ impl Worker {
                 Event::MoveEnded => {}
                 Event::HelperTask(task) => task.run(self),
                 Event::Rpc { home, msg } => self.on_note(&home, &msg),
-                Event::RpcClosed { home } => {
-                    if self.conns.remove(&home).is_some() {
-                        lx_warn!("peerbus.daemon.closed", "app-server connection closed", home = home.display().to_string());
-                        self.bindings.values_mut().filter(|b| b.home == home).for_each(Binding::stop_hearing);
-                        self.schedule_retry();
-                    }
-                }
+                Event::RpcClosed { home } => self.connection_closed(&home),
                 Event::Stop => break,
             }
             self.take_ends();

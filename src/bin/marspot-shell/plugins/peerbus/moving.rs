@@ -92,7 +92,7 @@ pub(super) const MARK_FOR: Duration = Duration::from_secs(120);
 
 
 static VERDICTS: Mutex<Vec<(u64, ProcId, Verdict)>> = Mutex::new(Vec::new());
-/// Every ask but `Begin` waits here rather than in the worker's
+/// Manual picks and their lifecycle events wait here outside the worker's
 /// channel, which drops what does not fit: a lost end leaves the pane
 /// refusing mail, a lost start leaves a switch waiting for nothing.
 static LATER: Mutex<Vec<Ask>> = Mutex::new(Vec::new());
@@ -101,12 +101,12 @@ static LATER: Mutex<Vec<Ask>> = Mutex::new(Vec::new());
 pub(crate) fn ask(a: Ask) -> bool {
     let tx = super::SENDER.lock().unwrap();
     let Some(tx) = tx.as_ref() else { return false };
-    if let Ask::Begin { .. } | Ask::Probe { .. } = a {
+    if matches!(a, Ask::Probe { .. } | Ask::Begin { kind: MoveKind::Quota | MoveKind::Allocation, .. }) {
         return tx.try_send(Event::Move(a)).is_ok();
     }
     let mut q = LATER.lock().unwrap();
-    if q.len() == MAX_LATER {
-        q.remove(0);
+    if q.len() >= MAX_LATER && matches!(a, Ask::Begin { .. }) {
+        return false;
     }
     q.push(a);
     // only a wake-up: the worker takes these after every event

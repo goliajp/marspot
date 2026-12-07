@@ -379,7 +379,7 @@ fn a_thread_that_cannot_be_read_back_hands_nothing_over_twice() {
     {
         let mut s = w0.daemon.state.lock().unwrap();
         s.read_turns.push((T.into(), turns));
-        s.refused.push("thread/read");
+        s.refused.push("thread/turns/list");
     }
     let mut w = w0.worker();
     w0.panes(&mut w, &asker);
