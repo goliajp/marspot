@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1420"  # reject conflicting document link matches across layouts
-core    = "0.12.972"  # retain both original and wrapped document link regions
+core    = "0.12.973"  # use the mouse event position for document clicks
 session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core

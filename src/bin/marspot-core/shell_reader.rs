@@ -30,7 +30,7 @@ pub(super) fn decode_frame(t: MsgType, payload: &[u8]) -> Option<CoreEvent> {
             .map(|(x, y, _, win, hw, hx, hy)| CoreEvent::MouseDrag(x, y, win, hw, hx, hy)),
         MsgType::MouseUp => marspot::shell_proto::decode_mouse_up(payload)
             .ok()
-            .map(|(_, _, _, win, drop, dx, dy)| CoreEvent::MouseUp(win, drop, dx, dy)),
+            .map(|(x, y, _, win, drop, dx, dy)| CoreEvent::MouseUp(win, x, y, drop, dx, dy)),
         MsgType::MouseMove => decode_mouse(payload)
             .ok()
             .map(|(x, y, _, win)| CoreEvent::MouseMove(x, y, win)),
