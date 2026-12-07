@@ -212,9 +212,9 @@ fn a_row_keeps_only_its_own_threads_model_and_a_resume_names_no_other() {
     let home = dir.join("codex-home");
     rollout(&home, &thread(1), "/w", "gpt-5.5");
     let mut index = super::super::rollout::RolloutIndex::default();
-    assert!(index.facts_for_cwd(&home, "/w").is_some());
-    assert_eq!(index.thread_model("/w", &thread(1)).as_deref(), Some("gpt-5.5"));
-    assert_eq!(index.thread_model("/w", &thread(2)), None, "the directory's facts are thread 1's");
+    assert!(index.facts_for_pane(&home, Some("/w"), None).is_some());
+    assert_eq!(index.facts_for_pane(&home, Some("/w"), Some(&thread(1))).and_then(|facts| facts.model).as_deref(), Some("gpt-5.5"));
+    assert_eq!(index.facts_for_pane(&home, Some("/w"), Some(&thread(2))), None, "the directory's facts are thread 1's");
 
     let host = host(&dir);
     let home_s = home.to_str().unwrap().to_string();

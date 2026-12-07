@@ -8,7 +8,7 @@
 
 use std::path::Path;
 
-use super::rollout::{json_str_field, last_fact_line, recent_rollouts, tail_of};
+use super::rollout::{json_str_field, last_fact_line, recent_rollouts, rollout_named, tail_of};
 
 /// How many of an account's newest rollouts are asked for a model.
 const NEWEST: usize = 8;
@@ -46,9 +46,7 @@ pub(crate) fn own_thread_model(home: &Path, thread: &str) -> Option<String> {
 }
 
 fn own_model(all: &[std::path::PathBuf], thread: &str) -> Option<String> {
-    let suffix = format!("-{thread}.jsonl");
-    let own = all.iter().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(&suffix)));
-    own.and_then(|p| rollout_model(p))
+    rollout_named(all, thread).and_then(|path| rollout_model(path))
 }
 
 fn plain(m: &str) -> bool {
