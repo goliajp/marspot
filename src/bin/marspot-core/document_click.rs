@@ -4,18 +4,28 @@ use super::*;
 use marspot_json::{Value, obj};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[path = "document_click/region.rs"]
+mod region;
+use region::DocumentRegion;
+
 #[derive(Debug)]
 pub(super) struct Click {
     id: u64,
     window: u32,
     sid: u64,
-    label: String,
+    region: DocumentRegion,
     x: f64,
     y: f64,
 }
 
+impl Click {
+    pub(super) fn contains(&self, window: u32, x: f64, y: f64) -> bool {
+        self.window == window && (x - self.x).abs() <= 3.0 && (y - self.y).abs() <= 3.0
+    }
+}
+
 impl CoreApp {
-    fn document_label(&self, wi: usize, x: f64, y: f64) -> Option<(u64, String)> {
+    fn document_region(&self, wi: usize, x: f64, y: f64) -> Option<(u64, DocumentRegion)> {
         let (idx, col, row) = self.cell_pos_at(wi, x, y)?;
         let pane = self.shown_pane(wi, idx)?;
         let sid = pane.shelld_session_id()?;
@@ -24,47 +34,18 @@ impl CoreApp {
         }
         let grid = pane.session().grid();
         let offset = pane.render_view_offset(win!(self, wi).focused_idx == idx);
-        let cell = |c| grid.cell_at_view(offset, c, row);
-        // The trailing half of a wide glyph need not carry its decoration.
-        let col = if cell(col).ch == '\0' {
-            col.saturating_sub(1)
-        } else {
-            col
-        };
-        let attrs = cell(col).attrs;
-        if !attrs.underline || attrs.invisible() || attrs.link_id() != 0 {
-            return None;
-        }
-        let within = |c| {
-            let v = cell(c);
-            v.ch == '\0' || (v.attrs.underline && !v.attrs.invisible() && v.attrs.fg == attrs.fg)
-        };
-        let mut start = col;
-        while start > 0 && within(start - 1) {
-            start -= 1;
-        }
-        let mut label = String::new();
-        for c in (start..grid.cols()).take_while(|&c| within(c)) {
-            let v = cell(c);
-            if let Some(cluster) = grid.cluster_text(&v) {
-                label.push_str(cluster);
-            } else if v.ch != '\0' {
-                label.push(v.ch);
-            }
-        }
-        let label = label.trim();
-        (!label.is_empty() && label.len() <= 2048).then(|| (sid, label.to_owned()))
+        Some((sid, region::at(grid, offset, col, row)?))
     }
 
     pub(super) fn arm_document_click(&mut self, wi: usize, x: f64, y: f64) {
         static NEXT: AtomicU64 = AtomicU64::new(1);
-        if let Some((sid, label)) = self.document_label(wi, x, y) {
+        if let Some((sid, region)) = self.document_region(wi, x, y) {
             self.document_click = Some(Click {
                 id: (u64::from(std::process::id()) << 24)
                     | (NEXT.fetch_add(1, Ordering::Relaxed) & 0xff_ffff),
                 window: win!(self, wi).window_id,
                 sid,
-                label,
+                region,
                 x,
                 y,
             });
@@ -75,10 +56,11 @@ impl CoreApp {
         let Some(c) = &self.document_click else {
             return;
         };
-        if c.window != window
+        if !c.contains(window, x, y)
             || win!(self, wi).window_id != window
-            || (x - c.x).abs() > 3.0
-            || (y - c.y).abs() > 3.0
+            || !self
+                .document_region(wi, x, y)
+                .is_some_and(|(sid, region)| sid == c.sid && region == c.region)
         {
             self.document_click = None;
             return;
@@ -86,7 +68,9 @@ impl CoreApp {
         let query = obj([
             ("id", Value::from(c.id as i64)),
             ("sid", Value::from(c.sid as i64)),
-            ("label", Value::from(c.label.as_str())),
+            ("label", Value::from(c.region.label.as_str())),
+            ("row_prefix", Value::from(c.region.row_prefix.as_str())),
+            ("row_suffix", Value::from(c.region.row_suffix.as_str())),
         ]);
         self.pending_to_shell
             .push((MsgType::DocumentLinkRequest, query.to_json().into_bytes()));
@@ -111,7 +95,7 @@ impl CoreApp {
         let Some(wi) = self.windows.iter().position(|w| w.window_id == c.window) else {
             return;
         };
-        if self.document_label(wi, c.x, c.y) != Some((c.sid, c.label)) {
+        if self.document_region(wi, c.x, c.y) != Some((c.sid, c.region)) {
             return;
         }
         let link = LinkContext {

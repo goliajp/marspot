@@ -65,7 +65,11 @@ impl CoreApp {
         hover_x: f64,
         hover_y: f64,
     ) {
-        self.document_click = None;
+        if self.document_click.as_ref().is_some_and(|click| {
+            !click.contains(hover_window_id, hover_x, hover_y)
+        }) {
+            self.document_click = None;
+        }
         if self.scrollbar_drag_to(y_phys) || self.web_drag(wi, x_phys, y_phys) {
             return;
         }
