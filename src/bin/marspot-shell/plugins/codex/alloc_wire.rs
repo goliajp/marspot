@@ -53,7 +53,7 @@ pub(super) struct Seen {
 
 impl Seen {
     pub(super) fn new(sid: u64, codex: &crate::observe::Proc, home: &Path, cwd: Option<String>, rollouts: &RolloutIndex, model: Option<String>, profile: Option<u8>) -> Seen {
-        let cwd_rollout = cwd.as_deref().and_then(|c| rollouts.path_for_cwd(c)).cloned();
+        let cwd_rollout = cwd.as_deref().and_then(|c| rollouts.path_for_cwd(home, c)).cloned();
         Seen { sid, codex: codex.row.id(), home: home.to_path_buf(), cwd, cwd_rollout, model, profile }
     }
 }
@@ -81,7 +81,7 @@ pub(super) struct AllocPass {
     feed: Option<(i64, Option<i64>, Vec<AccountIn>)>,
     /// The feed's credits balances, as `credits::feed_balances` reads them.
     balances: Option<(i64, Vec<(u8, f64)>)>,
-    threads: HashMap<String, (i64, Option<PathBuf>)>,
+    threads: HashMap<(PathBuf, String), (i64, Option<PathBuf>)>,
 }
 
 impl AllocPass {
@@ -97,7 +97,7 @@ impl AllocPass {
             let Some(profile) = s.profile else { continue };
             let view = views.get(&s.sid).filter(|v| v.codex == s.codex);
             let rollout = match view {
-                Some(v) => self.rollout_of(&s.home, &v.thread, s.cwd_rollout.as_deref(), now),
+                Some(v) => self.rollout_of(&v.home, &v.thread, s.cwd_rollout.as_deref().filter(|_| v.home == s.home), now),
                 None => cwd_rollout(seen, s),
             };
             panes.push(PaneIn {
@@ -193,7 +193,8 @@ impl AllocPass {
         if let Some(p) = by_cwd.filter(|p| p.to_string_lossy().ends_with(&suffix)) {
             return Some(p.to_path_buf());
         }
-        if let Some((at, found)) = self.threads.get(thread)
+        let key = (home.to_path_buf(), thread.to_string());
+        if let Some((at, found)) = self.threads.get(&key)
             && (found.is_some() || now - at < SEARCH_EVERY_S)
         {
             return found.clone();
@@ -202,7 +203,7 @@ impl AllocPass {
             self.threads.clear();
         }
         let found = rollout_of_thread(home, thread);
-        self.threads.insert(thread.to_string(), (now, found.clone()));
+        self.threads.insert(key, (now, found.clone()));
         found
     }
 

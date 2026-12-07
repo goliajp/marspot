@@ -6,7 +6,9 @@
 //! what a NEW session would start as — codex does not write the
 //! model picker's choice back to it.
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant, SystemTime};
 
 pub(super) fn codex_home() -> Option<PathBuf> {
     std::env::var_os("CODEX_HOME")
@@ -41,41 +43,15 @@ pub(super) fn read_model_and_effort(home: &Path) -> (Option<String>, Option<Stri
     (model, effort)
 }
 
-/// What a codex session is ACTUALLY running, read from its own record.
-///
-/// The badge used to read `~/.codex/config.toml`, which says what a
-/// FRESH codex would start with — not what the one in this pane is
-/// doing.  Two panes on different efforts both showed the global
-/// value, and a pane whose effort was changed mid-session showed the
-/// old one.
-///
-/// Two records carry it.  `turn_context` is written per turn with
-/// `cwd`, `model` and `effort` together; `thread_settings_applied` is
-/// written the moment the user picks a model or effort, before any
-/// turn runs, and carries the same three under `thread_settings`
-/// (where the effort is spelled `reasoning_effort`).  The later of the
-/// two is the truth: a pane whose model was just switched has no new
-/// turn to describe it, and reading turns alone left the badge naming
-/// the model the pane had before (2026-09-27 report — the screen said
-/// astra, the corner said luna).  Matched to a pane by the codex
-/// process's own working directory.
-#[derive(Debug, PartialEq)]
+/// The model and effort from the latest turn or settings change.
+/// Settings are recorded as soon as the picker applies them.
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct SessionFacts {
     pub model: Option<String>,
     pub effort: Option<String>,
 }
 
-/// The last line of `path` that names the model, found by walking the
-/// file backwards.
-///
-/// The cheap tail is the normal source; this is for a session that
-/// carries images or long tool output and can put megabytes between
-/// two of those records.  The reported pane's own rollout had nothing
-/// in its last 256 KiB, so it looked like a file belonging to no pane
-/// and the badge was answered by a different session that shared the
-/// working directory (2026-09-27).  Both record kinds are looked for
-/// in one pass — a kind that is absent from the file costs a walk to
-/// the floor, so asking separately pays that twice.
+/// Read past the cheap tail when long tool output follows the last setting.
 fn deep_fact_line(path: &std::path::Path) -> Option<String> {
     let len = std::fs::metadata(path).ok()?.len();
     let floor = len.saturating_sub(DEEP_SCAN_BYTES);
@@ -125,7 +101,7 @@ pub(super) fn last_fact_line(tail: &str) -> Option<&str> {
 pub(crate) fn facts_from_tail(tail: &str, want_cwd: &str) -> Option<SessionFacts> {
     tail.lines()
         .rev()
-        .find_map(|line| facts_from_line(line, want_cwd))
+        .find_map(|line| facts_from_line(line, Some(want_cwd)))
 }
 
 /// The model and effort one record names, when it is this pane's.
@@ -135,7 +111,7 @@ pub(crate) fn facts_from_tail(tail: &str, want_cwd: &str) -> Option<SessionFacts
 /// rather than to a wrong badge.  The two kinds spell the effort
 /// differently — `effort` in a turn, `reasoning_effort` in a settings
 /// record.
-fn facts_from_line(line: &str, want_cwd: &str) -> Option<SessionFacts> {
+fn facts_from_line(line: &str, want_cwd: Option<&str>) -> Option<SessionFacts> {
     let effort_key = if line.contains("\"turn_context\"") {
         "effort"
     } else if line.contains("\"thread_settings_applied\"") {
@@ -143,7 +119,9 @@ fn facts_from_line(line: &str, want_cwd: &str) -> Option<SessionFacts> {
     } else {
         return None;
     };
-    if json_str_field(line, "cwd")? != want_cwd {
+    if let Some(cwd) = want_cwd
+        && json_str_field(line, "cwd").as_deref() != Some(cwd)
+    {
         return None;
     }
     Some(SessionFacts {
@@ -222,178 +200,137 @@ pub(super) fn tail_of(path: &std::path::Path) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// Which rollout belongs to which working directory, and what it last
-/// said.
-///
-/// Finding a pane's rollout means opening files until one claims its
-/// cwd, and there are dozens.  Doing that per pane per tick is the
-/// wrong shape: the mapping barely changes, while the CONTENT of one
-/// file changes constantly.  So the mapping is rebuilt on a slow
-/// cadence and the content is re-read only when that file's mtime
-/// moves — steady state is one `stat` per codex pane.
+/// A thread is authoritative; a directory is a heuristic for unbound panes.
+#[derive(Eq, Hash, PartialEq)]
+enum Lookup {
+    Thread(String),
+    Cwd(String),
+}
+
+/// Cache file discovery by account and lookup, and facts by rollout path.
 #[derive(Default)]
 pub(crate) struct RolloutIndex {
-    by_cwd: std::collections::HashMap<String, PathBuf>,
-    facts: std::collections::HashMap<String, (std::time::SystemTime, SessionFacts)>,
-    /// The file each cwd's facts were last read from: they stand while
-    /// a newer file of the same cwd has not said any yet.
-    facts_from: std::collections::HashMap<String, PathBuf>,
-    /// When a cwd was last searched for, so a pane whose session
-    /// cannot be found does not pay for a search every tick.
-    searched_at: std::collections::HashMap<String, std::time::Instant>,
-    /// Files whose backward scan has been attempted.  Records are only
-    /// ever appended, so a file with none in reach has none to find:
-    /// anything written later lands in the tail, which is cheap.
-    deep_done: std::collections::HashSet<PathBuf>,
-    /// The scan that is running off this thread, and what it sends
-    /// back.  A backward scan costs ~100 ms — the whole hook budget,
-    /// and it was spent on the thread that draws the window, which
-    /// logged a 110 ms overshoot the first time a pane was discovered
-    /// after an image swap (2026-09-28).  It runs on a thread of its
-    /// own now; the tick asks, and reads the answer on a later tick.
+    bindings: HashMap<(PathBuf, Lookup), Discovery>,
+    facts: HashMap<FactSource, (SystemTime, SessionFacts)>,
+    deep_done: HashSet<FactSource>,
     deep: Option<(
         marspot_chan::Sender<DeepScan>,
         std::sync::Mutex<marspot_chan::Receiver<DeepScan>>,
     )>,
-    /// One scan at a time: a discovery storm must not spawn a thread
-    /// per session.
     deep_inflight: bool,
 }
 
-/// What a backward scan found, addressed to the cwd that asked.
-struct DeepScan {
-    cwd: String,
+struct Discovery {
+    searched: Instant,
+    path: Option<PathBuf>,
+}
+
+#[derive(Clone, Eq, Hash, PartialEq)]
+struct FactSource {
     path: PathBuf,
-    mtime: std::time::SystemTime,
+    cwd: Option<String>,
+}
+
+struct DeepScan {
+    source: FactSource,
+    mtime: SystemTime,
     facts: Option<SessionFacts>,
 }
 
 impl RolloutIndex {
-    /// How often a cwd with no session yet is looked for again.  The
-    /// search walks files; a pane that has one answers from the file
-    /// it already knows and never gets here.
-    const SEARCH_EVERY: std::time::Duration = std::time::Duration::from_secs(20);
+    const SEARCH_EVERY: Duration = Duration::from_secs(20);
+    const CACHE_CAP: usize = 256;
 
-    /// What the codex in `cwd` is running, or None when its record
-    /// cannot be found — in which case the caller keeps what it had.
-    ///
-    /// Steady state is one file per pane: the session it is writing,
-    /// re-read only when its mtime moves.  Searching for that file is
-    /// what costs — it walks rollouts newest-first until one says it
-    /// belongs to this working directory — so it happens once per
-    /// pane, and at most every `SEARCH_EVERY` while that fails.  The
-    /// shape this replaced re-read forty tails on a twenty-second
-    /// cadence and took 190-340 ms on the thread that draws the
-    /// window.
-    /// Called once per tick, before any pane is asked about.
-    ///
-    /// Collects whatever the off-thread scans finished since the last
-    /// one.  Cheap: a scan answers at most once, and most ticks have
-    /// nothing waiting.
     pub(super) fn begin_tick(&mut self) {
+        // historical panes must not grow the caches for the life of the shell
+        if self.bindings.len() >= Self::CACHE_CAP {
+            self.bindings.clear();
+            self.facts.clear();
+            self.deep_done.clear();
+        }
         let Some((_, rx)) = self.deep.as_ref() else { return };
-        let mut done: Vec<DeepScan> = Vec::new();
-        {
-            let rx = rx.lock().unwrap();
-            while let Ok(d) = rx.try_recv() {
-                done.push(d);
-            }
-        }
-        for d in done {
+        let rx = rx.lock().unwrap();
+        while let Ok(scan) = rx.try_recv() {
             self.deep_inflight = false;
-            if let Some(f) = d.facts {
-                self.facts_from.insert(d.cwd.clone(), d.path);
-                self.facts.insert(d.cwd, (d.mtime, f));
+            if let Some(facts) = scan.facts {
+                self.facts.entry(scan.source).or_insert((scan.mtime, facts));
             }
         }
     }
 
-    /// The model thread `thread` last named, when the facts known for
-    /// `cwd` were read from that thread's own rollout; None when they
-    /// came from another thread's in the same directory, or none yet.
-    pub(super) fn thread_model(&self, cwd: &str, thread: &str) -> Option<String> {
-        let name = self.facts_from.get(cwd)?.file_name()?.to_str()?;
-        let own = name.strip_suffix(".jsonl")?.strip_suffix(thread)?.ends_with('-');
-        own.then(|| self.facts.get(cwd)?.1.model.clone()).flatten()
-    }
-
-    /// The rollout matched to `cwd`, once one was found.
-    pub(super) fn path_for_cwd(&self, cwd: &str) -> Option<&PathBuf> {
-        self.by_cwd.get(cwd)
-    }
-
-    pub(super) fn facts_for_cwd(
+    pub(super) fn facts_for_pane(
         &mut self,
-        codex_home: &std::path::Path,
-        cwd: &str,
+        home: &Path,
+        cwd: Option<&str>,
+        thread: Option<&str>,
     ) -> Option<SessionFacts> {
-        if let Some(path) = self.by_cwd.get(cwd).cloned() {
-            if let Some(f) = self.facts_from_known(&path, cwd) {
-                return Some(f);
+        let (lookup, cwd) = match thread {
+            Some(thread) => (Lookup::Thread(thread.to_string()), None),
+            None => (Lookup::Cwd(cwd?.to_string()), cwd),
+        };
+        let (path, mtime) = self.path(home, lookup, || match thread {
+            Some(thread) => super::alloc_rollout::rollout_of_thread(home, thread)
+                .or_else(|| rollout_named(&recent_rollouts(home), thread).cloned()),
+            None => find_rollout_for_cwd(home, cwd?),
+        })?;
+        self.facts_from_known(FactSource { path, cwd: cwd.map(str::to_string) }, mtime)
+    }
+
+    pub(super) fn path_for_cwd(&self, home: &Path, cwd: &str) -> Option<&PathBuf> {
+        self.bindings.get(&(home.to_path_buf(), Lookup::Cwd(cwd.to_string())))?.path.as_ref()
+    }
+
+    fn path(
+        &mut self,
+        home: &Path,
+        lookup: Lookup,
+        find: impl FnOnce() -> Option<PathBuf>,
+    ) -> Option<(PathBuf, SystemTime)> {
+        let key = (home.to_path_buf(), lookup);
+        if let Some(binding) = self.bindings.get(&key) {
+            if let Some(path) = &binding.path
+                && let Ok(mtime) = std::fs::metadata(path).and_then(|meta| meta.modified())
+            {
+                return Some((path.clone(), mtime));
             }
-            // No facts does not mean the wrong file: the backward scan
-            // may just be waiting for its turn.  The binding is what
-            // the file's own head says, so ask that before looking
-            // elsewhere — a session that ended, or one whose directory
-            // changed, is the only reason to look again.
-            if session_cwd(&path).as_deref() == Some(cwd) {
+            if binding.searched.elapsed() < Self::SEARCH_EVERY {
                 return None;
             }
-            self.by_cwd.remove(cwd);
         }
-        let due = self
-            .searched_at
-            .get(cwd)
-            .is_none_or(|t| t.elapsed() >= Self::SEARCH_EVERY);
-        if !due {
-            return None;
-        }
-        self.searched_at.insert(cwd.to_string(), std::time::Instant::now());
-        let path = find_rollout_for_cwd(codex_home, cwd)?;
-        // Bind first: the head named this cwd, which is the whole
-        // reason this file is the pane's, and the facts may need a
-        // later tick to be read.
-        self.by_cwd.insert(cwd.to_string(), path.clone());
-        self.facts_from_known(&path, cwd)
+        let path = find();
+        self.bindings.insert(key, Discovery { searched: Instant::now(), path: path.clone() });
+        let path = path?;
+        let mtime = std::fs::metadata(&path).and_then(|meta| meta.modified()).ok()?;
+        Some((path, mtime))
     }
 
-    /// Facts from a file already known to be this cwd's.
-    ///
-    /// Cheap read first, and the deep walk at most once: new records
-    /// are appended, so once this has looked deep it only ever needs
-    /// the tail again.  What it knew stands until the tail says
-    /// otherwise.
-    fn facts_from_known(&mut self, path: &std::path::Path, cwd: &str) -> Option<SessionFacts> {
-        let mtime = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
-        let known = self.facts.get(cwd).map(|(seen, f)| {
-            (*seen, SessionFacts { model: f.model.clone(), effort: f.effort.clone() })
-        });
-        if let Some((seen, f)) = &known
-            && *seen == mtime {
-                return Some(SessionFacts { model: f.model.clone(), effort: f.effort.clone() });
-            }
-        if let Some(f) = tail_of(path)
+    /// Read the cheap tail when a file changes. A backward scan is done
+    /// off the tick and only once per source, since records are appended.
+    fn facts_from_known(&mut self, source: FactSource, mtime: SystemTime) -> Option<SessionFacts> {
+        if let Some((seen, facts)) = self.facts.get(&source)
+            && *seen == mtime
+        {
+            return Some(facts.clone());
+        }
+        if let Some(facts) = tail_of(&source.path)
             .as_deref()
             .and_then(last_fact_line)
-            .and_then(|l| facts_from_line(l, cwd))
+            .and_then(|line| facts_from_line(line, source.cwd.as_deref()))
         {
-            self.facts_from.insert(cwd.to_string(), path.to_path_buf());
-            self.facts.insert(
-                cwd.to_string(),
-                (mtime, SessionFacts { model: f.model.clone(), effort: f.effort.clone() }),
-            );
-            return Some(f);
+            self.facts.insert(source, (mtime, facts.clone()));
+            return Some(facts);
         }
-        if let Some((_, f)) = known {
-            self.facts.insert(
-                cwd.to_string(),
-                (mtime, SessionFacts { model: f.model.clone(), effort: f.effort.clone() }),
-            );
-            return Some(f);
+        if let Some((seen, facts)) = self.facts.get_mut(&source) {
+            *seen = mtime;
+            return Some(facts.clone());
         }
-        if self.deep_inflight || !self.deep_done.insert(path.to_path_buf()) {
-            return None;
+        if !self.deep_inflight && self.deep_done.insert(source.clone()) {
+            self.scan(source, mtime);
         }
+        None
+    }
+
+    fn scan(&mut self, source: FactSource, mtime: SystemTime) {
         let tx = self
             .deep
             .get_or_insert_with(|| {
@@ -402,19 +339,20 @@ impl RolloutIndex {
             })
             .0
             .clone();
-        let (path, cwd) = (path.to_path_buf(), cwd.to_string());
-        if marspot_term::threads::Builder::new()
+        self.deep_inflight = marspot_term::threads::Builder::new()
             .name("codex-rollout-scan".into())
             .spawn(move || {
-                let facts = deep_fact_line(&path).and_then(|l| facts_from_line(&l, &cwd));
-                let _ = tx.send(DeepScan { cwd, path, mtime, facts });
+                let facts = deep_fact_line(&source.path)
+                    .and_then(|line| facts_from_line(&line, source.cwd.as_deref()));
+                let _ = tx.send(DeepScan { source, mtime, facts });
             })
-            .is_ok()
-        {
-            self.deep_inflight = true;
-        }
-        None
+            .is_ok();
     }
+}
+
+pub(super) fn rollout_named<'a>(paths: &'a [PathBuf], thread: &str) -> Option<&'a PathBuf> {
+    let suffix = format!("-{thread}.jsonl");
+    paths.iter().find(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.ends_with(&suffix)))
 }
 
 /// The newest rollout opened in `cwd`.
@@ -540,7 +478,7 @@ mod session_facts_tests {
         );
         let line = super::deep_fact_line(&path).expect("the deep scan finds it");
         assert_eq!(
-            super::facts_from_line(&line, "/w/a"),
+            super::facts_from_line(&line, Some("/w/a")),
             Some(SessionFacts {
                 model: Some("gpt-6-astra".into()),
                 effort: Some("medium".into())
@@ -582,7 +520,7 @@ mod session_facts_tests {
         let mut idx = super::RolloutIndex::default();
         idx.begin_tick();
         assert_eq!(
-            idx.facts_for_cwd(&home, "/w/a"),
+            idx.facts_for_pane(&home, Some("/w/a"), None),
             None,
             "the tick that asks does not wait for the answer",
         );
@@ -591,7 +529,7 @@ mod session_facts_tests {
         for _ in 0..200 {
             std::thread::sleep(std::time::Duration::from_millis(10));
             idx.begin_tick();
-            facts = idx.facts_for_cwd(&home, "/w/a");
+            facts = idx.facts_for_pane(&home, Some("/w/a"), None);
             if facts.is_some() {
                 break;
             }
@@ -610,9 +548,9 @@ mod session_facts_tests {
             "{{\"type\":\"session_meta\",\"payload\":{{\"cwd\":\"/w/c\"}}}}\n{filler}"
         )).unwrap();
         idx.begin_tick();
-        assert_eq!(idx.facts_for_cwd(&home, "/w/c"), None, "no record to read");
+        assert_eq!(idx.facts_for_pane(&home, Some("/w/c"), None), None, "no record to read");
         assert!(
-            idx.deep_done.contains(&day.join("rollout-c.jsonl")),
+            idx.deep_done.iter().any(|source| source.path == day.join("rollout-c.jsonl")),
             "and it is not asked about twice",
         );
         let _ = std::fs::remove_dir_all(&home);
@@ -699,3 +637,7 @@ mod config_tests {
         assert_eq!(got, (Some("gpt-6-astra".into()), Some("high".into())));
     }
 }
+
+#[cfg(test)]
+#[path = "bound_rollout_tests.rs"]
+mod bound_rollout_tests;

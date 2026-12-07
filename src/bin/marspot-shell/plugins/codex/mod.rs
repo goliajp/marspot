@@ -263,19 +263,24 @@ impl Plugin for CodexPlugin {
             let has_codex = codex_pid.is_some();
             // one read per process: its environment does not change
             let codex_env = codex.map(|p| self.env.value(&p.row, "CODEX_HOME"));
-            // Ask THIS pane's session what it is running, and fall
-            // back to a config when its record cannot be found (a
-            // session that has not written a turn yet).  The config is
-            // this pane's own: panes run different accounts, and the
-            // supervisor's `CODEX_HOME` is one of them at best.
             let pane_home = codex_env.clone().and_then(home_from).unwrap_or_else(|| home.clone());
-            let (pane_model, pane_effort) = if pane_home == home {
+            let view = views.get(&sid).filter(|v| Some(v.codex) == codex_id);
+            let thread = view.map(|v| (v.thread.as_str(), v.home.as_path())).or_else(|| {
+                let p = codex?;
+                let env_read = codex_env.as_ref().is_some_and(Option::is_some)
+                    || self.env.value(&p.row, "HOME").is_some();
+                let thread = env_read.then(|| cold_record::argv_thread(p.argv.as_deref()?)).flatten()?;
+                Some((thread, pane_home.as_path()))
+            });
+            let facts_home = thread.map_or(pane_home.as_path(), |(_, home)| home);
+            let (pane_model, pane_effort) = if facts_home == home {
                 (cfg_model.clone(), cfg_effort.clone())
             } else {
-                read_model_and_effort(&pane_home)
+                read_model_and_effort(facts_home)
             };
             let cwd = codex_pid.and_then(pidtree::proc_cwd).map(|c| c.to_string_lossy().into_owned());
-            let facts = cwd.as_deref().and_then(|cwd| self.rollouts.facts_for_cwd(&pane_home, cwd));
+            let facts = self.rollouts.facts_for_pane(facts_home, cwd.as_deref(), thread.map(|(t, _)| t));
+            let thread_model = thread.and_then(|_| facts.as_ref()?.model.clone());
             let (model, effort) = match facts {
                 Some(f) => (
                     f.model.or_else(|| pane_model.clone()),
@@ -283,7 +288,6 @@ impl Plugin for CodexPlugin {
                 ),
                 None => (pane_model, pane_effort),
             };
-            let home_set = codex_env.as_ref().is_some_and(Option::is_some);
             let profile = codex_env.and_then(profile_from);
             let text = self.hinted(sid, badge_text(profile, model.as_deref(), effort.as_deref()));
             if codex.is_some() && let Some(m) = &model {
@@ -291,18 +295,12 @@ impl Plugin for CodexPlugin {
             }
             if let Some(p) = codex {
                 with_codex.insert(sid);
-                // the thread by peerbus's binding of this very process,
-                // else the one its command line resumes
-                // (an argv's thread only when the home is known: an
-                // unreadable environment says nothing of the profile)
-                let env_read = home_set || self.env.value(&p.row, "HOME").is_some();
-                let thread = views.get(&sid).filter(|v| v.codex == p.row.id()).map(|v| (v.thread.clone(), v.home.clone()));
-                let argv_thread = || p.argv.as_deref().and_then(cold_record::argv_thread).map(|t| (t.to_string(), pane_home.clone()));
-                let thread = thread.or_else(|| env_read.then(argv_thread).flatten());
-                if let Some((thread, home)) = thread.and_then(|(t, h)| Some((t, h.to_str()?.to_string()))) {
-                    // the thread's own model, never the badge's fallback
-                    let model = cwd.as_deref().and_then(|c| self.rollouts.thread_model(c, &thread));
-                    threads_bound.push(cold_restore::Bound { sid, thread, home, cwd: cwd.clone(), model });
+                if let Some((thread, home)) = thread
+                    && let Some(home) = home.to_str()
+                {
+                    threads_bound.push(cold_restore::Bound {
+                        sid, thread: thread.to_string(), home: home.to_string(), cwd: cwd.clone(), model: thread_model,
+                    });
                 }
                 codex_panes.push((sid, p.row.id(), p.argv.as_deref().map(<[String]>::to_vec)));
                 alloc_seen.push(alloc_wire::Seen::new(sid, p, &pane_home, cwd.clone(), &self.rollouts, model.clone(), profile));
