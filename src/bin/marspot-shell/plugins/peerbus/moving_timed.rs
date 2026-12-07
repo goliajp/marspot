@@ -11,6 +11,7 @@
 use std::path::Path;
 
 use marspot_peer::json::{Value, obj};
+use marspot_peer::rpc::RpcError;
 use marspot_term::{lx_info, lx_warn};
 
 use super::super::moving_checks::working_descendants;
@@ -47,9 +48,8 @@ impl Worker {
     }
 
     fn running_turn_in(&mut self, home: &Path, thread: &str) -> Option<String> {
-        let params = obj([("threadId", Value::from(thread)), ("limit", Value::from(1i64)), ("itemsView", Value::from("notLoaded"))]);
-        match self.call(home, "thread/turns/list", params) {
-            Ok(r) => running_turn(&r),
+        match self.read_running_turn(home, thread) {
+            Ok(turn) => turn,
             Err(e) => {
                 lx_warn!("peerbus.move.interrupt_failed", &e.to_string(), thread = thread.to_string());
                 None
@@ -57,7 +57,12 @@ impl Worker {
         }
     }
 
-    fn interrupt_turn(&mut self, sid: u64, home: &Path, thread: &str, turn: &str) -> bool {
+    pub(in crate::plugins::peerbus) fn read_running_turn(&mut self, home: &Path, thread: &str) -> Result<Option<String>, RpcError> {
+        let params = obj([("threadId", Value::from(thread)), ("limit", Value::from(1i64)), ("itemsView", Value::from("notLoaded"))]);
+        self.call(home, "thread/turns/list", params).map(|r| running_turn(&r))
+    }
+
+    pub(in crate::plugins::peerbus) fn interrupt_turn(&mut self, sid: u64, home: &Path, thread: &str, turn: &str) -> bool {
         let p = obj([("threadId", Value::from(thread)), ("turnId", Value::from(turn))]);
         if let Err(e) = self.call(home, "turn/interrupt", p) {
             lx_warn!("peerbus.move.interrupt_failed", &e.to_string(), sid = sid, thread = thread.to_string());

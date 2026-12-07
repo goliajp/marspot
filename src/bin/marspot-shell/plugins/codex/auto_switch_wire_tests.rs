@@ -189,14 +189,14 @@ fn codex_auto_switch_says_why_peerbus_held_and_asks_again_a_minute_later() {
 fn codex_auto_switch_live_uses_the_menus_switch() {
     let mut w = world(AgentAllocation::Live, &["codex", "resume", THREAD], true, true);
     w.pass(Some(vec![WANT]), NOW);
-    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }), "untimed: peerbus checks idle, sub-agents and queue");
+    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, kind: crate::plugins::peerbus::moving::MoveKind::Allocation }), "untimed: peerbus checks idle, sub-agents and queue");
     moving::post(SID, CODEX, Verdict::Held(Held::Queued));
     w.plugin.follow_switches(&w.host);
     let held = w.host.said();
     assert_eq!(held, ["to=P1 why=out mode=live thread=1 argv=1 switching=0 cool_down=0 told=0 locks=1 held=queued decision=held:queued"]);
     assert_eq!(w.plugin.hint_for(SID), None, "a move nobody picked leaves the badge alone");
     w.pass(None, NOW + RECHECK_S);
-    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }), "asked again a minute later");
+    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, kind: crate::plugins::peerbus::moving::MoveKind::Allocation }), "asked again a minute later");
     let old = w.home.path().join(".codex-profile-2");
     moving::post(SID, CODEX, Verdict::Go { thread: THREAD.into(), home: old, released: Released(pty_op::Job::new()) });
     w.plugin.follow_switches(&w.host);
@@ -247,7 +247,7 @@ fn codex_auto_switch_leaves_a_pane_the_credits_rule_has_told_it_moves() {
     // the credits rule's move is over: the allocation's goes on
     w.plugin.paying.waiting.clear();
     w.pass(None, NOW + RECHECK_S);
-    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
+    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, kind: crate::plugins::peerbus::moving::MoveKind::Allocation }));
 }
 
 #[path = "auto_switch_fail_tests.rs"]

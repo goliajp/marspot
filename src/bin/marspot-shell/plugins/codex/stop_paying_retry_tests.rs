@@ -110,7 +110,7 @@ fn a_switch_whose_submit_fails_is_logged_and_not_ordered_again_that_week() {
     deliver(&p);
     assert_eq!(asks.next(), None, "told first");
     p.stop_paying(&host, credit(NOW + NOTICE_S), bound);
-    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: true }));
+    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, kind: crate::plugins::peerbus::moving::MoveKind::Quota }));
     let old = home.path().join(".codex-profile-2");
     moving::post(SID, CODEX, Verdict::Go { thread: THREAD.into(), home: old, released: Released(pty_op::Job::new()) });
     p.follow_switches(&host);
@@ -185,7 +185,7 @@ fn a_held_switch_leaves_the_badge_alone_and_may_be_ordered_again_then_goes() {
     deliver(&p);
     assert_eq!(asks.next(), None, "told first");
     p.stop_paying(&host, credit(NOW + NOTICE_S), bound);
-    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: true }), "the menu switch's own check, timed");
+    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, kind: crate::plugins::peerbus::moving::MoveKind::Quota }), "the menu switch's own check, timed");
     moving::post(SID, CODEX, Verdict::Held(Held::NotBound));
     p.follow_switches(&host);
     assert_eq!(p.hint_for(SID), None, "no badge hint for a move nobody asked for");
@@ -195,7 +195,7 @@ fn a_held_switch_leaves_the_badge_alone_and_may_be_ordered_again_then_goes() {
     p.stop_paying(&host, credit(NOW + NOTICE_S + RETRY_S), bound);
     deliver(&p);
     p.stop_paying(&host, credit(NOW + 2 * NOTICE_S + RETRY_S), bound);
-    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: true }), "ordered again, told again");
+    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, kind: crate::plugins::peerbus::moving::MoveKind::Quota }), "ordered again, told again");
     let old = home.path().join(".codex-profile-2");
     moving::post(SID, CODEX, Verdict::Go { thread: THREAD.into(), home: old, released: Released(pty_op::Job::new()) });
     p.follow_switches(&host);
@@ -235,7 +235,7 @@ fn a_busy_codex_is_told_and_switched_a_minute_later() {
     p.stop_paying(&host, credit(NOW + NOTICE_S - 1), bound);
     assert_eq!(asks.next(), None, "inside the minute");
     p.stop_paying(&host, credit(NOW + NOTICE_S), bound);
-    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: true }));
+    assert_eq!(asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, kind: crate::plugins::peerbus::moving::MoveKind::Quota }));
     assert_eq!(host.logs.lock().unwrap().iter().filter(|(t, _)| t == "quota.stop_paying").count(), 1, "the caps count the order once");
 }
 

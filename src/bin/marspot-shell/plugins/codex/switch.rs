@@ -1,11 +1,9 @@
 //! The badge menu's account switch: the same thread, by id, under
 //! another profile, and only when peerbus says it may move.
 //!
-//! The thread lives in the old home's daemon, not in the TUI.  Ending
-//! the TUI mid-turn leaves that daemon running the turn while the new
-//! home's TUI loads the same thread, so a switch waits for a session
-//! that is idle, has no sub-agent at work and no mail queued, and
-//! peerbus keeps messages away from the old home while it happens.
+//! The old daemon keeps a turn running after its TUI exits. Peerbus
+//! coordinates interruption for a requested move and keeps messages
+//! away from the old home until the same thread can resume safely.
 
 use marspot_term::id_hash::IdMap;
 use std::path::{Path, PathBuf};
@@ -16,11 +14,12 @@ use marspot_proc::ProcId;
 use marspot::ui::strings::{t, Msg};
 
 use super::pane::{profile_switch_op, resume_op, Carry, PaneCodex, RELEASED};
+use super::rollout::{SessionFacts, read_model_and_effort};
 use super::switch_words::hint_of;
 pub(super) use super::switch_words::{held_word, movable_argv};
 use super::{last_model, CodexPlugin};
 use super::switch_rules::Order;
-use crate::plugins::peerbus::moving::{self, Ask, Verdict};
+use crate::plugins::peerbus::moving::{self, Ask, MoveKind, Verdict};
 use crate::plugins::{pidtree, pty_op, LogLevel, PluginHost};
 
 /// How long a reason not to switch stays beside the badge.
@@ -58,6 +57,7 @@ struct Back {
     thread: String,
     cwd: Option<String>,
     held: Arc<pty_op::Job>,
+    settings: SessionFacts,
 }
 
 /// What the switch keeps between ticks.
@@ -118,7 +118,12 @@ impl CodexPlugin {
     /// `order`; false when there is no worker to ask.
     pub(super) fn begin_switch(&mut self, sid: u64, codex: ProcId, profile: u8, dir: PathBuf, order: Order) -> bool {
         let (by, row) = (order.by(), order.row());
-        if !moving::ask(Ask::Begin { sid, codex, timed: by == By::Credits }) {
+        let kind = match by {
+            By::Menu => MoveKind::Manual { target: dir.clone() },
+            By::Credits => MoveKind::Quota,
+            By::Plan => MoveKind::Allocation,
+        };
+        if !moving::ask(Ask::Begin { sid, codex, kind }) {
             return false;
         }
         self.switches.moves.insert(sid, Move { codex, profile, dir, started: false, back: None, by, row });
@@ -202,10 +207,16 @@ impl CodexPlugin {
             moving::ask(Ask::Terminated { sid, codex });
             Ok(())
         });
-        let model = last_model::thread_model(home, thread);
-        log_model(host, sid, &model);
-        let card = switch_card(&pane, (by, m.profile), model.as_deref(), cwd.as_deref(), thread);
-        let carry = Carry { held: Arc::clone(&held), taken: false, release: Some((gone, released)), model };
+        let settings = match by {
+            By::Menu => manual_settings(&mut self.rollouts, &pane, home, thread),
+            By::Credits | By::Plan => SessionFacts { model: last_model::thread_model(home, thread), effort: None },
+        };
+        log_model(host, sid, &settings.model);
+        let card = switch_card(&pane, (by, m.profile), settings.model.as_deref(), cwd.as_deref(), thread);
+        let carry = Carry {
+            held: Arc::clone(&held), taken: false, release: Some((gone, released)),
+            model: settings.model.clone(), effort: settings.effort.clone(),
+        };
         let Some(op) = profile_switch_op(&pane, m.profile, &m.dir, thread, cwd.clone(), carry).map(|op| op.card(card)) else {
             host.log(LogLevel::Warn, "switch.no_command", &format!("pane {sid}: cannot build the resume line"));
             self.switches.moves.remove(&sid);
@@ -218,6 +229,8 @@ impl CodexPlugin {
         let op = op.on_end(Arc::new(move |o| {
             if !o.is_done() {
                 moving::ask(Ask::End { sid, codex });
+            } else if by == By::Menu {
+                moving::ask(Ask::Ready { sid, codex });
             }
             let kept = matches!(o, pty_op::OpOutcome::Failed { label, .. } | pty_op::OpOutcome::TimedOut { label, .. } if *label == RELEASED);
             ended.lock().unwrap().push((sid, kept));
@@ -236,7 +249,7 @@ impl CodexPlugin {
         self.switches.begun.insert(sid, Instant::now());
         if let Some(m) = self.switches.moves.get_mut(&sid) {
             m.started = true;
-            m.back = Some(Back { pane, home: home.to_path_buf(), thread: thread.to_string(), cwd, held });
+            m.back = Some(Back { pane, home: home.to_path_buf(), thread: thread.to_string(), cwd, held, settings });
         }
     }
 
@@ -245,10 +258,9 @@ impl CodexPlugin {
     fn switch_back(&mut self, host: &dyn PluginHost, sid: u64, m: Move) {
         self.hint(host, sid, Msg::BadgeCodexStillLoaded);
         self.switch_failed(host, sid, m.by, "still_loaded");
-        let Some(Back { pane, home, thread, cwd, held }) = m.back else { return };
-        let model = last_model::thread_model(&home, &thread);
-        log_model(host, sid, &model);
-        let carry = Carry { held, taken: true, release: None, model };
+        let Some(Back { pane, home, thread, cwd, held, settings }) = m.back else { return };
+        log_model(host, sid, &settings.model);
+        let carry = Carry { held, taken: true, release: None, model: settings.model, effort: settings.effort };
         let Some(op) = resume_op("codex.switch_back", "↩".into(), &pane, &home, &thread, cwd, carry) else { return };
         host.log(LogLevel::Warn, "switch.back", &format!("pane {sid}: {} kept thread {thread}; resuming there", home.display()));
         if let Err(e) = host.submit_pty_op(sid, op) {
@@ -297,4 +309,19 @@ pub(super) fn switch_card(pane: &PaneCodex, (by, to): (By, u8), model: Option<&s
     let at = pty_op::card::SwitchSteps { quit: "terminate", start: "resume", resume: "first_frame" };
     // only the credits rule tells the session a minute ahead
     pty_op::card::Card::switch("codex", model, cwd, (why, &from, &to), thread, at, by == By::Credits)
+}
+
+fn manual_settings(index: &mut super::RolloutIndex, pane: &PaneCodex, home: &Path, thread: &str) -> SessionFacts {
+    let observed = index.facts_for_pane(home, None, Some(thread));
+    let (config_model, config_effort) = read_model_and_effort(home);
+    let argv = pane.argv.as_deref().unwrap_or_default();
+    let model = observed.as_ref().and_then(|f| f.model.clone())
+        .or_else(|| argv.windows(2).find(|p| matches!(p[0].as_str(), "-m" | "--model")).map(|p| p[1].clone()))
+        .or(config_model)
+        .filter(|model| last_model::plain(model));
+    let effort = observed.and_then(|f| f.effort)
+        .or_else(|| argv.windows(2).find_map(|p| super::update::effort_override(&p[0], &p[1]).map(str::to_string)))
+        .or(config_effort)
+        .filter(|effort| super::update::known_effort(effort));
+    SessionFacts { model, effort }
 }

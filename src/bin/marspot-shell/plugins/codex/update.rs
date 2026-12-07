@@ -259,22 +259,30 @@ pub(crate) fn hold_reason(e: &Evidence) -> Option<&'static str> {
     }
 }
 
-/// `codex`, `codex resume <id>` or `codex resume --last`, by any path
-/// to a binary called `codex`, with or without a trailing `-m <model>`:
-/// the restart names the model the thread last recorded itself.
+/// A plain launch or resume, with the model and effort overrides we
+/// can reproduce. Other config overrides may change how a run works.
 pub(crate) fn plain_argv(argv: &[String]) -> bool {
     let named_codex = argv.first().is_some_and(|a| a.rsplit('/').next() == Some("codex"));
     let rest = argv.get(1..).unwrap_or_default();
     let rest = match rest {
-        [head @ .., m, _] if m == "-m" || m == "--model" => head,
+        [r, _, tail @ ..] if r == "resume" => tail,
         _ => rest,
     };
-    named_codex
-        && match rest {
-            [] => true,
-            [r, _] => r == "resume",
-            _ => false,
-        }
+    let mut pairs = rest.chunks_exact(2);
+    let is_plain = pairs.all(|p| matches!(p[0].as_str(), "-m" | "--model") || effort_override(&p[0], &p[1]).is_some());
+    named_codex && is_plain && pairs.remainder().is_empty()
+}
+
+pub(super) fn effort_override<'a>(flag: &str, value: &'a str) -> Option<&'a str> {
+    if !matches!(flag, "-c" | "--config") {
+        return None;
+    }
+    let effort = value.strip_prefix("model_reasoning_effort=")?.trim_matches('"');
+    known_effort(effort).then_some(effort)
+}
+
+pub(super) fn known_effort(effort: &str) -> bool {
+    matches!(effort, "none" | "minimal" | "low" | "medium" | "high" | "xhigh")
 }
 
 /// Per-pane state of the refresher.

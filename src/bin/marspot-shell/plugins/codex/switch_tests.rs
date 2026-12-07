@@ -99,10 +99,18 @@ impl World {
         self._home.path().join(".codex-profile-1")
     }
 
+    fn begin_ask(&self) -> Ask {
+        Ask::Begin {
+            sid: SID,
+            codex: CODEX,
+            kind: moving::MoveKind::Manual { target: self._home.path().join(".codex-profile-2") },
+        }
+    }
+
     /// Pick P2, be told to go, and return the switch op's end hook.
     fn switched(&mut self) -> pty_op::OnEnd {
         self.pick_p2();
-        assert_eq!(self.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
+        assert_eq!(self.asks.next(), Some(self.begin_ask()));
         moving::post(SID, CODEX, go(self.old_home()));
         self.plugin.follow_switches(&self.host);
         assert_eq!(self.asks.next(), Some(Ask::Submitted { sid: SID, codex: CODEX }), "the mark lasts while the op waits its turn");
@@ -143,7 +151,7 @@ fn a_session_peerbus_holds_is_not_switched_and_says_why() {
     ] {
         let mut w = world(&["codex"], true);
         w.pick_p2();
-        assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }), "peerbus was asked");
+        assert_eq!(w.asks.next(), Some(w.begin_ask()), "peerbus was asked");
         moving::post(SID, CODEX, Verdict::Held(held));
         w.plugin.follow_switches(&w.host);
         assert_eq!(w.host.names(), Vec::<&str>::new(), "{held:?}: no op");
@@ -203,7 +211,7 @@ fn a_thread_peerbus_does_not_know_is_refused_never_handed_off() {
 fn rollout(w: &World, model: &str) {
     let day = w.old_home().join("sessions/2026/11/27");
     std::fs::create_dir_all(&day).unwrap();
-    let turn = format!("{{\"type\":\"turn_context\",\"payload\":{{\"cwd\":\"/w\",\"model\":\"{model}\"}}}}\n");
+    let turn = format!("{{\"type\":\"turn_context\",\"payload\":{{\"cwd\":\"/w\",\"model\":\"{model}\",\"effort\":\"high\"}}}}\n");
     std::fs::write(day.join(format!("rollout-2026-11-27T01-00-00-{THREAD}.jsonl")), turn).unwrap();
 }
 
@@ -217,6 +225,7 @@ fn a_session_that_may_move_is_resumed_by_id_under_the_new_home() {
     assert!(line.contains(&format!("codex resume {THREAD}")) && !line.contains("--last"), "{line}");
     assert!(line.contains("-m gpt-5.5-codex"), "the thread's model, not the shared config's: {line}");
     assert!(line.contains(".codex-profile-2'"), "{line}");
+    assert!(line.contains("-c model_reasoning_effort=high"), "{line}");
     assert!(ops[0].1.steps.iter().any(|s| s.label == RELEASED), "waits for the old home");
     // the wait is counted from the TUI's end, which the op reports
     let clock = ops[0].1.steps.iter().find(|s| s.label == RELEASE_CLOCK).expect("a clock step");
@@ -277,7 +286,7 @@ fn a_switch_op_that_did_not_finish_unmarks_the_pane() {
     let mut w = world(&["codex"], true);
     let on_end = w.switched();
     on_end(&pty_op::OpOutcome::Done);
-    assert_eq!(w.asks.next(), None, "a switch that happened ends with the old binding");
+    assert_eq!(w.asks.next(), Some(Ask::Ready { sid: SID, codex: CODEX }), "only after the composer is restored");
 }
 
 #[test]
@@ -307,6 +316,7 @@ fn a_line_marspot_typed_with_a_model_can_be_switched() {
     let v = |s: &str| s.split(' ').map(str::to_string).collect::<Vec<_>>();
     assert!(super::switch::movable_argv(&v(&format!("codex resume {THREAD} -m gpt-5.5"))));
     assert!(super::switch::movable_argv(&v("codex -m gpt-5.5")));
+    assert!(super::switch::movable_argv(&v(&format!("codex resume {THREAD} -m gpt-5.5 -c model_reasoning_effort=high"))));
     assert!(super::switch::movable_argv(&v("codex")));
     assert!(!super::switch::movable_argv(&v("codex resume --last -m gpt-5.5")), "no thread id");
 }

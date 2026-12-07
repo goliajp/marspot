@@ -13,7 +13,7 @@ const COOL_S: i64 = COOL_DOWN.as_secs() as i64;
 fn begins(w: &World) -> usize {
     let mut n = 0;
     while let Some(a) = w.asks.next() {
-        n += usize::from(a == Ask::Begin { sid: SID, codex: CODEX, timed: false });
+        n += usize::from(a == Ask::Begin { sid: SID, codex: CODEX, kind: crate::plugins::peerbus::moving::MoveKind::Allocation });
     }
     n
 }
@@ -83,7 +83,7 @@ fn codex_auto_switch_holds_a_move_after_repeated_failures() {
 fn codex_auto_switch_hears_of_a_switch_whose_codex_went_before_it_began() {
     let mut w = world(AgentAllocation::Live, &["codex"], true, true);
     w.pass(Some(vec![WANT]), NOW);
-    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, timed: false }));
+    assert_eq!(w.asks.next(), Some(Ask::Begin { sid: SID, codex: CODEX, kind: crate::plugins::peerbus::moving::MoveKind::Allocation }));
     w.plugin.panes.remove(&SID);
     let_go(&mut w);
     assert_eq!(w.host.logged("switch.no_pane").len(), 1);

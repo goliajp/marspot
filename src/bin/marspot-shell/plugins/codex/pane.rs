@@ -124,11 +124,12 @@ pub(super) struct Carry {
     /// The model the thread goes on with (`-m`); None when nothing was
     /// ever observed, and the line then names none.
     pub model: Option<String>,
+    pub effort: Option<String>,
 }
 
 impl Carry {
     pub(super) fn fresh(model: Option<String>) -> Carry {
-        Carry { held: pty_op::Job::new(), taken: false, release: None, model }
+        Carry { held: pty_op::Job::new(), taken: false, release: None, model, effort: None }
     }
 }
 
@@ -151,6 +152,9 @@ pub(super) fn resume_op(name: &'static str, badge: String, pane: &PaneCodex, hom
     let mut cmd = pty_op::PtyCommand::new("codex").env("CODEX_HOME", home.to_str()?).arg("resume").arg(thread);
     if let Some(m) = &carry.model {
         cmd = cmd.arg("-m").arg(m.clone());
+    }
+    if let Some(effort) = &carry.effort {
+        cmd = cmd.arg("-c").arg(format!("model_reasoning_effort={effort}"));
     }
     let flags = crate::plugins::handoff::launch_flags::for_start(Some(pane.sid), crate::plugins::handoff::Agent::Codex, cwd.as_deref());
     let line = flags.append(cmd).in_dir(cwd).clear_screen_first(true).to_bytes()?;
