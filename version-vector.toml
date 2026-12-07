@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1419"  # resolve Codex table links by their visible row and cell
-core    = "0.12.971"  # hit entire Codex document labels and retain the clicked row context
+core    = "0.12.972"  # retain both original and wrapped document link regions
 session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core

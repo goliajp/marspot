@@ -69,6 +69,16 @@ impl CoreApp {
             ("id", Value::from(c.id as i64)),
             ("sid", Value::from(c.sid as i64)),
             ("label", Value::from(c.region.label.as_str())),
+            (
+                "wrapped",
+                Value::Arr(
+                    c.region
+                        .wrapped
+                        .iter()
+                        .map(|part| Value::from(part.as_str()))
+                        .collect(),
+                ),
+            ),
             ("row_prefix", Value::from(c.region.row_prefix.as_str())),
             ("row_suffix", Value::from(c.region.row_suffix.as_str())),
         ]);

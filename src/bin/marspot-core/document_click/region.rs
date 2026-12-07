@@ -7,6 +7,7 @@ const CODEX_INDENT: u16 = 2;
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct DocumentRegion {
     pub(super) label: String,
+    pub(super) wrapped: Vec<String>,
     pub(super) row_prefix: String,
     pub(super) row_suffix: String,
 }
@@ -89,35 +90,48 @@ pub(super) fn at(grid: &Grid, offset: u16, col: u16, row: u16) -> Option<Documen
     {
         return None;
     }
-    let (first_row, first) = start(&view, row, clicked, anchor);
-    let first_col = first.start;
-    let mut label = view.text(first_row, first.clone());
-    let mut last = first;
-    let mut last_row = first_row;
-    while last_row + 1 < grid.rows() && view.joins(last_row, last.end) {
-        let col = continuation(&view, last_row + 1);
-        if col >= grid.cols() || !styled(view.cell(col, last_row + 1), anchor) {
-            break;
-        }
-        last_row += 1;
-        last = span(&view, last_row, col, anchor);
-        label.push_str(&view.text(last_row, last.clone()));
-        if label.len() > MAX_BYTES {
-            return None;
-        }
-    }
-    let row_prefix = view.text(first_row, 0..first_col);
-    let row_suffix = view.text(last_row, last.end..grid.cols());
-    let label = label.trim();
+    let label = view.text(row, clicked.clone()).trim().to_owned();
+    let row_prefix = view.text(row, 0..clicked.start);
+    let row_suffix = view.text(row, clicked.end..grid.cols());
+    let wrapped = wrapped_parts(&view, row, clicked, anchor);
     (!label.is_empty()
-        && [label, &row_prefix, &row_suffix]
+        && [&label, &row_prefix, &row_suffix]
             .iter()
             .all(|s| s.len() <= MAX_BYTES))
-    .then(|| DocumentRegion {
-        label: label.to_owned(),
+    .then_some(DocumentRegion {
+        label,
+        wrapped,
         row_prefix,
         row_suffix,
     })
+}
+
+fn wrapped_parts(view: &View<'_>, row: u16, clicked: Range<u16>, anchor: Cell) -> Vec<String> {
+    let (mut row, mut part) = start(view, row, clicked, anchor);
+    let mut parts = Vec::new();
+    let mut bytes = 0;
+    loop {
+        let text = view.text(row, part.clone());
+        let text = text.trim();
+        bytes += text.len();
+        if text.is_empty() || bytes > MAX_BYTES {
+            return Vec::new();
+        }
+        parts.push(text.to_owned());
+        if row + 1 == view.grid.rows() || !view.joins(row, part.end) {
+            break;
+        }
+        let col = continuation(view, row + 1);
+        if col >= view.grid.cols() || !styled(view.cell(col, row + 1), anchor) {
+            break;
+        }
+        row += 1;
+        part = span(view, row, col, anchor);
+    }
+    if parts.len() == 1 {
+        parts.clear();
+    }
+    parts
 }
 
 fn continuation(view: &View<'_>, row: u16) -> u16 {
@@ -134,6 +148,7 @@ fn start(
     mut current: Range<u16>,
     anchor: Cell,
 ) -> (u16, Range<u16>) {
+    let mut bytes = 0;
     while row > 0 && current.start == continuation(view, row) {
         let col = (0..view.grid.cols())
             .rev()
@@ -145,6 +160,10 @@ fn start(
         }
         let prev = span(view, row - 1, col, anchor);
         if !view.joins(row - 1, prev.end) {
+            break;
+        }
+        bytes += usize::from(prev.end - prev.start);
+        if bytes > MAX_BYTES {
             break;
         }
         current = prev;
@@ -179,8 +198,8 @@ mod tests {
         for (row, cols) in [(1, 67..71), (2, 2..14)] {
             for col in cols {
                 assert_eq!(
-                    at(grid, 0, col, row).unwrap().label,
-                    "查看逐版公式审阅",
+                    at(grid, 0, col, row).unwrap().wrapped,
+                    ["查看", "逐版公式审阅"],
                     "{row}:{col}"
                 );
             }
@@ -218,7 +237,7 @@ mod tests {
         terminal.feed(format!("123456{LINK}查看报告{RESET}\r\n\r\n").as_bytes());
         let grid = terminal.grid();
         assert!(grid.wrapped_at_view(1, 1));
-        assert_eq!(at(grid, 1, 7, 0).unwrap().label, "查看报告");
-        assert_eq!(at(grid, 1, 3, 1).unwrap().label, "查看报告");
+        assert_eq!(at(grid, 1, 7, 0).unwrap().wrapped, ["查", "看报告"]);
+        assert_eq!(at(grid, 1, 3, 1).unwrap().wrapped, ["查", "看报告"]);
     }
 }
