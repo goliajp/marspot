@@ -2796,11 +2796,8 @@ fn main() {
                         app.mouse_drag(wi, x, y, hw, hx, hy)
                     }
                 }
-                CoreEvent::MouseUp(win, drop, dx, dy) => {
-                    if let Some(wi) = app.drag_target(win) {
-                        app.mouse_up(wi, drop, dx, dy)
-                    }
-                    app.drag_window = None;
+                CoreEvent::MouseUp(win, x, y, drop, dx, dy) => {
+                    app.pointer_mouse_up(win, (x, y), drop, (dx, dy));
                 }
                 CoreEvent::MouseMove(x, y, win) => {
                     if let Some(wi) = app.window_index(win) {
