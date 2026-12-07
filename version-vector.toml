@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1421"  # read the badge settings from the bound Codex thread
+shell   = "0.7.1422"  # resume interrupted Codex work after a manual account switch
 core    = "0.12.974"  # dispatch document clicks at the captured release position
 session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core

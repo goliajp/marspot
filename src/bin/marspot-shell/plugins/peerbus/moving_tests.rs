@@ -18,7 +18,7 @@ use marspot_term::test_env::EnvGuard;
 
 use super::bind::Pane;
 use super::fake_daemon::{thread, Daemon};
-use super::moving::{self, Ask, Held, Verdict};
+use super::moving::{self, Ask, Held, MoveKind, Verdict};
 use super::moving_checks::{queued, running_descendant, Loaded};
 use super::worker::{Worker, CHANNEL};
 
@@ -108,7 +108,11 @@ impl Rig {
     }
 
     pub(super) fn verdict_of(&mut self, timed: bool) -> Verdict {
-        self.w.on_move(Ask::Begin { sid: SID, codex: self.codex, timed });
+        self.verdict_for(if timed { MoveKind::Quota } else { MoveKind::Allocation })
+    }
+
+    pub(super) fn verdict_for(&mut self, kind: MoveKind) -> Verdict {
+        self.w.on_move(Ask::Begin { sid: SID, codex: self.codex, kind });
         let mut v = moving::verdicts();
         assert_eq!(v.len(), 1, "{v:?}");
         let (sid, codex, verdict) = v.remove(0);

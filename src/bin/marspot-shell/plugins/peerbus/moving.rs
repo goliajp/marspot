@@ -21,6 +21,8 @@ use marspot_term::{lx_info, lx_warn};
 pub(crate) use super::moving_release::test_turn;
 pub(crate) use super::moving_release::{Released, RELEASE_WAIT};
 use super::moving_release::Release;
+#[path = "moving_manual.rs"]
+mod manual;
 #[path = "moving_timed.rs"]
 mod timed;
 #[path = "moving_carry.rs"]
@@ -32,13 +34,21 @@ pub(crate) use carry::post as post_probe;
 pub(crate) use timed::Listener;
 use super::worker::{Binding, Event, Worker};
 
+/// What authorizes a move and whether it may interrupt a turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum MoveKind {
+    Allocation,
+    Quota,
+    Manual { target: PathBuf },
+}
+
 /// What the codex plugin asks of the worker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Ask {
-    /// May the pane's session move?  Marked moving when it may.  A timed
-    /// move (one its session was told of a minute before) goes whatever
-    /// the session is doing: its running turn is interrupted.
-    Begin { sid: u64, codex: ProcId, timed: bool },
+    /// May the pane's session move? Marked moving when it may.
+    Begin { sid: u64, codex: ProcId, kind: MoveKind },
+    /// The manual switch has restored the new TUI's composer.
+    Ready { sid: u64, codex: ProcId },
     /// The move did not happen; the old process may still be there.
     End { sid: u64, codex: ProcId },
     /// The switch op is submitted: it ends with an end or with the
@@ -129,8 +139,9 @@ struct Continuation {
     thread: String,
     at: Instant,
     goal: Option<String>,
-    timed: bool,
+    kind: MoveKind,
     interrupted: bool,
+    ready: bool,
 }
 
 /// The worker's side: which panes are moving, which are owed the go-on
@@ -165,11 +176,12 @@ fn alive(id: ProcId) -> bool {
 impl Worker {
     pub(super) fn on_move(&mut self, a: Ask) {
         match a {
-            Ask::Begin { sid, codex, timed } => {
-                let v = self.begin_move(sid, codex, timed);
+            Ask::Begin { sid, codex, kind } => {
+                let v = self.begin_move(sid, codex, kind);
                 lx_info!("peerbus.move", &format!("{v:?}"), sid = sid);
                 post(sid, codex, v);
             }
+            Ask::Ready { sid, codex } => self.manual_ready(sid, codex),
             Ask::End { sid, codex } => self.end_move(sid, codex),
             Ask::Submitted { sid, codex } => self.release_submitted(sid, codex),
             Ask::Terminated { sid, codex } => self.release_clock(sid, codex),
@@ -203,24 +215,37 @@ impl Worker {
         }
     }
 
-    fn begin_move(&mut self, sid: u64, codex: ProcId, timed: bool) -> Verdict {
+    fn begin_move(&mut self, sid: u64, codex: ProcId, kind: MoveKind) -> Verdict {
         let Some(b) = self.bindings.get(&sid).filter(|b| b.codex == codex) else {
             return Verdict::Held(Held::NotBound);
         };
         if self.moves.marked.contains_key(&sid) {
             return Verdict::Held(Held::Moving);
         }
+        let kind = match kind {
+            MoveKind::Manual { target } => match target.canonicalize() {
+                Ok(target) if target != b.home => MoveKind::Manual { target },
+                _ => return Verdict::Held(Held::Unknown),
+            },
+            kind => kind,
+        };
         let (home, thread, turn, subscribed) = (b.home.clone(), b.thread.clone(), b.active_turn.clone(), b.subscribed);
         // marked before the checks: nothing is queued between them and the move
         self.moves.marked.insert(sid, Mark { codex, at: Instant::now(), resubscribe: subscribed });
-        let interrupted = if timed {
-            self.interrupt(sid, &home, &thread, turn.as_deref())
-        } else {
-            if let Some(h) = if turn.is_some() { Some(Held::Busy) } else { self.why_held(&home, &thread) } {
-                self.moves.marked.remove(&sid);
-                return Verdict::Held(h);
+        let decision = match &kind {
+            MoveKind::Manual { .. } => self.interrupt_manual(sid, &home, &thread, turn.as_deref()),
+            MoveKind::Quota => Ok(self.interrupt(sid, &home, &thread, turn.as_deref())),
+            MoveKind::Allocation => {
+                let held = if turn.is_some() { Some(Held::Busy) } else { self.why_held(&home, &thread) };
+                held.map_or(Ok(false), Err)
             }
-            false
+        };
+        let interrupted = match decision {
+            Ok(interrupted) => interrupted,
+            Err(held) => {
+                self.moves.marked.remove(&sid);
+                return Verdict::Held(held);
+            }
         };
         // read while still subscribed: after the unsubscribe the daemon
         // may unload the thread and its goal with it
@@ -231,7 +256,7 @@ impl Worker {
         if let Some(b) = self.bindings.get_mut(&sid) {
             b.stop_hearing();
         }
-        self.moves.go_on.insert(sid, Continuation { old: codex, thread: thread.clone(), at: Instant::now(), goal, timed, interrupted });
+        self.moves.go_on.insert(sid, Continuation { old: codex, thread: thread.clone(), at: Instant::now(), goal, kind, interrupted, ready: false });
         let released = self.watch_release(sid, codex, &home, &thread);
         Verdict::Go { thread, home, released: Released(released) }
     }
@@ -283,12 +308,31 @@ impl Worker {
         }
     }
 
+    fn manual_ready(&mut self, sid: u64, old: ProcId) {
+        let Some(pending) = self.moves.go_on.get_mut(&sid).filter(|p| p.old == old) else { return };
+        pending.ready = true;
+        pending.at = Instant::now();
+        if let Some(codex) = self.bindings.get(&sid).map(|b| b.codex) {
+            self.moved_in(sid, codex);
+        }
+    }
+
     /// A new process in a pane that moved has bound: tell the session
     /// it may go on, the sentence the move took the place of.
     pub(super) fn moved_in(&mut self, sid: u64, codex: ProcId) {
-        self.moves.go_on.retain(|_, pending| pending.at.elapsed() < GO_ON_WITHIN);
+        self.moves.go_on.retain(|_, pending| {
+            let time = if matches!(pending.kind, MoveKind::Manual { .. }) && !pending.ready {
+                GO_ON_WITHIN + RELEASE_WAIT
+            } else {
+                GO_ON_WITHIN
+            };
+            pending.at.elapsed() < time
+        });
         let Some(b) = self.bindings.get(&sid) else { return };
-        if !self.moves.go_on.get(&sid).is_some_and(|pending| pending.old != codex && pending.thread == b.thread) {
+        if !self.moves.go_on.get(&sid).is_some_and(|pending| pending.old != codex && pending.thread == b.thread && match &pending.kind {
+            MoveKind::Manual { target } => pending.ready && *target == b.home,
+            MoveKind::Allocation | MoveKind::Quota => true,
+        }) {
             return;
         }
         let pending = self.moves.go_on.remove(&sid).expect("matched above");
@@ -297,10 +341,12 @@ impl Worker {
         if let Some(objective) = pending.goal {
             self.set_goal(sid, &home, &thread, &objective);
         }
-        let word = if pending.timed {
-            crate::plugins::handoff::after_quota_warning(pending.interrupted.then_some("切换账号时已中断本线程或其子代理正在执行的回合。"))
-        } else {
-            crate::plugins::handoff::resume_word()
+        let word = match pending.kind {
+            MoveKind::Quota => crate::plugins::handoff::after_quota_warning(
+                pending.interrupted.then_some("切换账号时已中断本线程或其子代理正在执行的回合。"),
+            ),
+            MoveKind::Manual { .. } if !pending.interrupted => return,
+            MoveKind::Manual { .. } | MoveKind::Allocation => crate::plugins::handoff::resume_word(),
         };
         let (r, via) = self.hand_over(&home, &thread, word, None, marspot_peer::rand::uuid_v4());
         match r {

@@ -49,7 +49,7 @@ fn own_model(all: &[std::path::PathBuf], thread: &str) -> Option<String> {
     rollout_named(all, thread).and_then(|path| rollout_model(path))
 }
 
-fn plain(m: &str) -> bool {
+pub(super) fn plain(m: &str) -> bool {
     m.chars().all(|c| c.is_ascii_alphanumeric() || "-._:/".contains(c))
 }
 
