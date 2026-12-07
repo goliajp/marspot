@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1418"  # resolve document links from the bound Codex conversation
+shell   = "0.7.1419"  # resolve Codex table links by their visible row and cell
 core    = "0.12.971"  # hit entire Codex document labels and retain the clicked row context
 session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core
