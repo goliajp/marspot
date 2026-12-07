@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1419"  # resolve Codex table links by their visible row and cell
+shell   = "0.7.1420"  # reject conflicting document link matches across layouts
 core    = "0.12.972"  # retain both original and wrapped document link regions
 session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core

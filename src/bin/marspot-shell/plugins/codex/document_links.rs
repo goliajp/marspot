@@ -52,6 +52,16 @@ pub(crate) fn request(wire: &str) {
     if row_prefix.len() > 2048 || row_suffix.len() > 2048 {
         return;
     }
+    let wrapped = q.get("wrapped").map_or(&[][..], Value::arr);
+    let wrapped: Vec<String> = wrapped
+        .iter()
+        .filter_map(Value::str)
+        .map(str::to_owned)
+        .collect();
+    if wrapped.iter().any(String::is_empty) || wrapped.iter().map(String::len).sum::<usize>() > 2048
+    {
+        return;
+    }
     let sid = sid as u64;
     let Some(view) = peerbus::threads().get(&sid).cloned() else {
         return;
@@ -63,6 +73,7 @@ pub(crate) fn request(wire: &str) {
         view,
         region: Region {
             label: label.to_owned(),
+            wrapped,
             row_prefix: row_prefix.to_owned(),
             row_suffix: row_suffix.to_owned(),
         },
@@ -113,11 +124,21 @@ fn local_file(dest: &str) -> Option<String> {
 
 struct Region {
     label: String,
+    wrapped: Vec<String>,
     row_prefix: String,
     row_suffix: String,
 }
 
 impl Region {
+    fn matches_wrap(&self, name: &str) -> bool {
+        self.wrapped.len() > 1
+            && self
+                .wrapped
+                .iter()
+                .try_fold(name, |rest, part| rest.trim_start().strip_prefix(part))
+                .is_some_and(str::is_empty)
+    }
+
     fn matches_row(&self, prefix: &str, suffix: &str) -> bool {
         self.row_prefix
             .split_whitespace()
@@ -154,6 +175,24 @@ impl Targets {
 struct Matches {
     label: Targets,
     row: Targets,
+    prose: Targets,
+    wrapped: Targets,
+}
+
+impl Matches {
+    fn unique(mut self) -> Option<String> {
+        let matched_row = self.row.first.is_some() || self.row.blocked;
+        let mut hit = if matched_row { self.row } else { self.label };
+        if matched_row && (self.prose.first.is_some() || self.prose.blocked) {
+            hit.blocked |= self.prose.blocked;
+            hit.record(self.prose.first.take());
+        }
+        hit.blocked |= self.wrapped.blocked;
+        if self.wrapped.first.is_some() {
+            hit.record(self.wrapped.first.take());
+        }
+        hit.unique()
+    }
 }
 
 #[derive(Default)]
@@ -192,14 +231,20 @@ fn scan_message(text: &str, region: &Region, matches: &mut Matches) {
                 append_text(" ", link.is_some(), &mut name, &mut row);
             }
             Event::End(TagEnd::Link) => {
-                if let Some((dest, start)) = link.take()
-                    && name.trim() == region.label
-                {
-                    let path = local_file(&dest);
-                    if let Some(row) = &mut row {
-                        row.links.push((start..row.text.len(), path.clone()));
+                if let Some((dest, start)) = link.take() {
+                    let name = name.trim();
+                    if name == region.label {
+                        let path = local_file(&dest);
+                        if let Some(row) = &mut row {
+                            row.links.push((start..row.text.len(), path.clone()));
+                        } else {
+                            matches.prose.record(path.clone());
+                        }
+                        matches.label.record(path);
                     }
-                    matches.label.record(path);
+                    if region.matches_wrap(name) {
+                        matches.wrapped.record(local_file(&dest));
+                    }
                 }
             }
             _ => {}
@@ -251,11 +296,7 @@ fn resolve(mut reader: impl BufRead, region: &Region) -> Option<String> {
             }
         }
     }
-    if matches.row.first.is_some() || matches.row.blocked {
-        matches.row.unique()
-    } else {
-        matches.label.unique()
-    }
+    matches.unique()
 }
 
 #[cfg(test)]
@@ -275,6 +316,7 @@ mod tests {
     fn region(label: &str, prefix: &str, suffix: &str) -> Region {
         Region {
             label: label.into(),
+            wrapped: Vec::new(),
             row_prefix: prefix.into(),
             row_suffix: suffix.into(),
         }
@@ -353,6 +395,38 @@ mod tests {
             )
             .as_deref(),
             Some("/tmp/second-login.png")
+        );
+    }
+
+    #[test]
+    fn independent_links_across_a_row_break_cannot_open_a_third_target() {
+        let history = message("assistant", "[Before](/tmp/one)\n\n[After](/tmp/two)");
+        let mut click = region("After", "", "");
+        click.wrapped = vec!["Before".into(), "After".into()];
+        assert_eq!(
+            resolve(history.as_bytes(), &click).as_deref(),
+            Some("/tmp/two")
+        );
+        let ambiguous = history + &message("assistant", "[BeforeAfter](/tmp/three)");
+        assert_eq!(resolve(ambiguous.as_bytes(), &click), None);
+
+        let actual_wrap = message("assistant", "[Before After](/tmp/wrapped)");
+        assert_eq!(
+            resolve(actual_wrap.as_bytes(), &click).as_deref(),
+            Some("/tmp/wrapped")
+        );
+    }
+
+    #[test]
+    fn a_prose_target_cannot_be_shadowed_by_a_visually_equal_table_row() {
+        let history = message(
+            "assistant",
+            "| A | B | C |\n| --- | --- | --- |\n| Left | [Label](/tmp/table) | Right |",
+        );
+        let history = history + &message("assistant", "Left    [Label](/tmp/prose)    Right");
+        assert_eq!(
+            resolve(history.as_bytes(), &region("Label", "Left", "Right")),
+            None
         );
     }
 }
