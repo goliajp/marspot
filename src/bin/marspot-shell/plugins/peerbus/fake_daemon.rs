@@ -162,7 +162,7 @@ fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<
             }
             Ok(obj([]))
         }
-        "thread/unsubscribe" => Ok(obj([])),
+        "thread/unsubscribe" | "thread/settings/update" => Ok(obj([])),
         "thread/goal/set" => {
             let objective = params.and_then(|p| p.str_at("objective")).unwrap_or_default().to_string();
             s.goals_set.push((id, objective));

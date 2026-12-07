@@ -48,7 +48,7 @@ pub(crate) enum Ask {
     /// May the pane's session move? Marked moving when it may.
     Begin { sid: u64, codex: ProcId, kind: MoveKind },
     /// The manual switch has restored the new TUI's composer.
-    Ready { sid: u64, codex: ProcId },
+    Ready { sid: u64, codex: ProcId, effort: Option<String> },
     /// The move did not happen; the old process may still be there.
     End { sid: u64, codex: ProcId },
     /// The switch op is submitted: it ends with an end or with the
@@ -142,6 +142,7 @@ struct Continuation {
     kind: MoveKind,
     interrupted: bool,
     ready: bool,
+    effort: Option<String>,
 }
 
 /// The worker's side: which panes are moving, which are owed the go-on
@@ -181,7 +182,7 @@ impl Worker {
                 lx_info!("peerbus.move", &format!("{v:?}"), sid = sid);
                 post(sid, codex, v);
             }
-            Ask::Ready { sid, codex } => self.manual_ready(sid, codex),
+            Ask::Ready { sid, codex, effort } => self.manual_ready(sid, codex, effort),
             Ask::End { sid, codex } => self.end_move(sid, codex),
             Ask::Submitted { sid, codex } => self.release_submitted(sid, codex),
             Ask::Terminated { sid, codex } => self.release_clock(sid, codex),
@@ -256,7 +257,7 @@ impl Worker {
         if let Some(b) = self.bindings.get_mut(&sid) {
             b.stop_hearing();
         }
-        self.moves.go_on.insert(sid, Continuation { old: codex, thread: thread.clone(), at: Instant::now(), goal, kind, interrupted, ready: false });
+        self.moves.go_on.insert(sid, Continuation { old: codex, thread: thread.clone(), at: Instant::now(), goal, kind, interrupted, ready: false, effort: None });
         let released = self.watch_release(sid, codex, &home, &thread);
         Verdict::Go { thread, home, released: Released(released) }
     }
@@ -308,8 +309,9 @@ impl Worker {
         }
     }
 
-    fn manual_ready(&mut self, sid: u64, old: ProcId) {
+    fn manual_ready(&mut self, sid: u64, old: ProcId, effort: Option<String>) {
         let Some(pending) = self.moves.go_on.get_mut(&sid).filter(|p| p.old == old) else { return };
+        pending.effort = effort;
         pending.ready = true;
         pending.at = Instant::now();
         if let Some(codex) = self.bindings.get(&sid).map(|b| b.codex) {
@@ -337,6 +339,11 @@ impl Worker {
         }
         let pending = self.moves.go_on.remove(&sid).expect("matched above");
         let (home, thread) = (b.home.clone(), b.thread.clone());
+        if let Some(effort) = pending.effort
+            && let Err(e) = self.set_effort(&home, &thread, &effort) {
+            lx_warn!("peerbus.move.effort_failed", &e, sid = sid);
+            return;
+        }
         // before the go-on: the goal does not follow the session to a new home
         if let Some(objective) = pending.goal {
             self.set_goal(sid, &home, &thread, &objective);

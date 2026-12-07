@@ -129,9 +129,10 @@ fn manual_switch_only_continues_interrupted_work_on_the_ready_target() {
         r.tui = target_tui;
         bind_as(&mut r.w, SID, T, &target, &r.cwd, target_codex);
         assert_eq!(daemon.asked("thread/queue/add"), 0, "restore the composer's draft first");
-        r.w.on_move(Ask::Ready { sid: SID, codex: old_codex });
-        r.w.on_move(Ask::Ready { sid: SID, codex: old_codex });
+        r.w.on_move(Ask::Ready { sid: SID, codex: old_codex, effort: Some("high".into()) });
+        r.w.on_move(Ask::Ready { sid: SID, codex: old_codex, effort: Some("high".into()) });
         r.w.moved_in(SID, target_codex);
+        assert_eq!(daemon.asked("thread/settings/update"), 1);
         assert_eq!(daemon.asked("thread/queue/add"), usize::from(is_active));
     }
 }

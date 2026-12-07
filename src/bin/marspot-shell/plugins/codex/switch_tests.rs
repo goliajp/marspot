@@ -225,7 +225,7 @@ fn a_session_that_may_move_is_resumed_by_id_under_the_new_home() {
     assert!(line.contains(&format!("codex resume {THREAD}")) && !line.contains("--last"), "{line}");
     assert!(line.contains("-m gpt-5.5-codex"), "the thread's model, not the shared config's: {line}");
     assert!(line.contains(".codex-profile-2'"), "{line}");
-    assert!(line.contains("-c model_reasoning_effort=high"), "{line}");
+    assert!(!line.contains("model_reasoning_effort"), "{line}");
     assert!(ops[0].1.steps.iter().any(|s| s.label == RELEASED), "waits for the old home");
     // the wait is counted from the TUI's end, which the op reports
     let clock = ops[0].1.steps.iter().find(|s| s.label == RELEASE_CLOCK).expect("a clock step");
@@ -286,7 +286,7 @@ fn a_switch_op_that_did_not_finish_unmarks_the_pane() {
     let mut w = world(&["codex"], true);
     let on_end = w.switched();
     on_end(&pty_op::OpOutcome::Done);
-    assert_eq!(w.asks.next(), Some(Ask::Ready { sid: SID, codex: CODEX }), "only after the composer is restored");
+    assert_eq!(w.asks.next(), Some(Ask::Ready { sid: SID, codex: CODEX, effort: None }), "only after the composer is restored");
 }
 
 #[test]
