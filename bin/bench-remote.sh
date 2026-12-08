@@ -202,7 +202,7 @@ echo "==> running bench on $HOST: bin/bench.sh $ARGS_Q"
 # spoil it, and that host has no other work to share a heavy hold with.
 case " $* " in
   *" --size-tables "*) BENCH_UNTIL_DEFAULT="+40m"; BENCH_KIND=size-tables; KEY=size-tables ;;
-  *" --full "*) BENCH_UNTIL_DEFAULT="+20m"; BENCH_KIND=full-bench; KEY=full ;;
+  *" --full "*) BENCH_UNTIL_DEFAULT="+25m"; BENCH_KIND=full-bench; KEY=full ;;
   *" --lanes="*) BENCH_UNTIL_DEFAULT="+15m"; BENCH_KIND=bench-lanes; KEY=lanes ;;
   *) BENCH_UNTIL_DEFAULT="+10m"; BENCH_KIND=bench; KEY=fast ;;
 esac
