@@ -27,7 +27,7 @@ impl ClaudecodePlugin {
         if result.profiles.is_empty() {
             return;
         }
-        for p in self.refused.logins(&result.profiles) {
+        for p in self.refused.logins(&result.profiles, rooms::unix_now()) {
             host.log(LogLevel::Info, "quota.login_changed", &format!("profile={p} refusals=forgotten"));
         }
     }

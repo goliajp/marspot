@@ -13,7 +13,9 @@ pub fn login_hash(who: &str) -> u64 {
 impl Seen {
     /// Everything learnt at `profile`.
     pub fn forget(&mut self, profile: u8) {
-        let had = self.logged_out.remove(&profile).is_some() | self.who.remove(&profile).is_some();
+        let had = self.logged_out.remove(&profile).is_some()
+            | self.who.remove(&profile).is_some()
+            | self.since.remove(&profile).is_some();
         let before = self.out.len();
         self.out.retain(|(p, _), _| *p != profile);
         self.dirty |= had || self.out.len() != before;
@@ -24,8 +26,9 @@ impl Seen {
     /// who is logged in there, `None` where nobody is: a number nobody is
     /// logged in to keeps what it had until someone logs in. Only a
     /// number seen logged in can go: what is known of one never listed
-    /// here, as the default home, stays.
-    pub fn logins(&mut self, profiles: &[(u8, Option<String>)]) -> Vec<u8> {
+    /// here, as the default home, stays. A login seen in place of
+    /// another at `now` takes no refusal from before `now` (`note`).
+    pub fn logins(&mut self, profiles: &[(u8, Option<String>)], now: i64) -> Vec<u8> {
         let mut changed: Vec<u8> = self.who.keys().copied().filter(|p| !profiles.iter().any(|(n, _)| n == p)).collect();
         for p in &changed {
             self.forget(*p);
@@ -37,6 +40,7 @@ impl Seen {
                 Some(was) if *was == h => continue,
                 Some(_) => {
                     self.forget(*p);
+                    self.since.insert(*p, now);
                     changed.push(*p);
                 }
                 None => {}
@@ -67,24 +71,47 @@ mod tests {
     fn seen_another_login_at_the_same_number_starts_with_nothing_learnt() {
         let mut seen = Seen::default();
         let first = [(9, Some("a".to_string())), (10, Some("b".to_string()))];
-        assert!(seen.logins(&first).is_empty(), "the first look only learns who is there");
+        assert!(seen.logins(&first, 50).is_empty(), "the first look only learns who is there");
         for p in [0, 9, 10, 255] {
             refused(&mut seen, p);
         }
-        assert!(seen.logins(&first).is_empty());
+        assert!(seen.logins(&first, 50).is_empty());
         assert!(at(&seen, 0) && at(&seen, 255), "numbers never listed keep what is known of them");
         // P10 logged out: what it had stays until someone logs in
-        assert!(seen.logins(&[(9, Some("a".into())), (10, None)]).is_empty());
+        assert!(seen.logins(&[(9, Some("a".into())), (10, None)], 50).is_empty());
         assert!(at(&seen, 10));
         // another account at P10
-        assert_eq!(seen.logins(&[(9, Some("a".into())), (10, Some("c".into()))]), [10]);
+        assert_eq!(seen.logins(&[(9, Some("a".into())), (10, Some("c".into()))], 50), [10]);
         assert!(!at(&seen, 10) && at(&seen, 9), "P9 keeps its refusals");
         // kept across a restart, the same login is the same
         let text = seen.changed().unwrap();
         let mut back = Seen::decode(&text);
-        assert!(back.logins(&[(9, Some("a".into())), (10, Some("c".into()))]).is_empty());
+        assert!(back.logins(&[(9, Some("a".into())), (10, Some("c".into()))], 60).is_empty());
         // P9 removed: forgotten
-        assert_eq!(back.logins(&[(10, Some("c".into()))]), [9]);
+        assert_eq!(back.logins(&[(10, Some("c".into()))], 60), [9]);
         assert!(!at(&back, 9));
     }
+
+    /// The pane that met the earlier login's refusal still has it in its
+    /// record after the number is logged in to another account, and it
+    /// is read again on the next scan: it stays the earlier login's.
+    #[test]
+    fn a_refusal_from_before_another_login_is_not_the_new_accounts() {
+        let mut seen = Seen::default();
+        assert!(seen.logins(&[(3, Some("a".into()))], 1_000).is_empty());
+        let old = Refusal { at: 1_100, model: String::new(), logged_out: false, window: Window::Week };
+        let lost = Refusal { at: 1_150, model: String::new(), logged_out: true, window: Window::Week };
+        assert!(seen.note(3, &old) && seen.note(3, &lost));
+        assert_eq!(seen.logins(&[(3, Some("b".into()))], 1_200), [3]);
+        assert!(!seen.note(3, &old) && !seen.note(3, &lost), "read again from the pane's record");
+        assert!(!at(&seen, 3));
+        // kept across a restart
+        let mut back = Seen::decode(&seen.changed().unwrap());
+        assert!(back.logins(&[(3, Some("b".into()))], 1_300).is_empty());
+        assert!(!back.note(3, &old));
+        let new = Refusal { at: 1_250, ..old };
+        assert!(back.note(3, &new), "met after the new login was seen");
+        assert!(at(&back, 3));
+    }
 }
+    

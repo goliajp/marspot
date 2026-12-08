@@ -39,6 +39,10 @@ pub struct Seen {
     pub out: HashMap<(u8, String), Out>,
     /// Per profile, who was logged in there when this was learnt.
     who: IdMap<u8, u64>,
+    /// Per profile, when the login there was first seen, for a number
+    /// seen logged in to another account before it: what a pane met
+    /// there until then was the earlier login's.
+    since: IdMap<u8, i64>,
     dirty: bool,
 }
 
@@ -89,7 +93,13 @@ impl Out {
 impl Seen {
     /// Take in what one pane on `profile` was told. True when it is
     /// newer than anything already known for that account and model.
+    /// A refusal from before the login now at `profile` was seen there
+    /// is the earlier login's, and is no news: a pane's record keeps it,
+    /// and it would be read again on every scan.
     pub fn note(&mut self, profile: u8, r: &Refusal) -> bool {
+        if self.since.get(&profile).is_some_and(|since| r.at <= *since) {
+            return false;
+        }
         let news = if r.logged_out {
             let at = self.logged_out.entry(profile).or_insert(i64::MIN);
             let news = r.at > *at;
@@ -191,8 +201,10 @@ impl Seen {
         }
         let logins = self.logged_out.iter().map(|(p, at)| format!("login\t{p}\t{at}\n"));
         let who = self.who.iter().map(|(p, h)| format!("who\t{p}\t{}\n", *h as i64));
+        let since = self.since.iter().map(|(p, at)| format!("since\t{p}\t{at}\n"));
         let mut lines: Vec<String> = logins
             .chain(who)
+            .chain(since)
             .chain(self.out.iter().map(|((p, model), out)| {
                 let w = if out.window == Window::FiveHour { "5h" } else { "week" };
                 let at = out.at;
@@ -221,6 +233,7 @@ impl Seen {
             match (f[0], f.get(3), f.get(4)) {
                 ("login", _, _) => _ = seen.logged_out.insert(p, at),
                 ("who", _, _) => _ = seen.who.insert(p, at as u64),
+                ("since", _, _) => _ = seen.since.insert(p, at),
                 ("out", Some(w), Some(model)) => {
                     let w = if *w == "5h" { Window::FiveHour } else { Window::Week };
                     let mut out = Out::new(at, w);
