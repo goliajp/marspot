@@ -140,13 +140,17 @@ fn a_restarted_session_gets_claude_back_and_a_claude_started_by_hand_is_observed
     typed.shelld = Some(client.clone());
     typed.cold.last_input = |_| Some(std::time::SystemTime::now());
     typed.load_last_bound(&typed_host);
-    for _ in 0..5 {
+    // the row goes on the first pass that sees the new shell, and a
+    // restore is decided after the row in the same pass
+    until("the typed pane's row to go", || {
         typed.cold_tick(&typed_host, &idle);
         drive(&typed_host, sid);
-        std::thread::sleep(Duration::from_millis(100));
-    }
+        assert!(typed_host.submitted.lock().unwrap().is_empty(), "no restore into a pane typed into");
+        (!fs::read_to_string(typed_state.join("last_bound.tsv")).unwrap().contains(uuid)).then_some(())
+    });
+    typed.cold_tick(&typed_host, &idle);
+    drive(&typed_host, sid);
     assert!(typed_host.submitted.lock().unwrap().is_empty(), "no restore into a pane typed into");
-    assert!(!fs::read_to_string(typed_state.join("last_bound.tsv")).unwrap().contains(uuid), "its row is dropped");
     assert!(claude_in(sid).is_none());
 
     let t0 = Instant::now();

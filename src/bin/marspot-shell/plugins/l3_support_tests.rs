@@ -140,9 +140,11 @@ impl pty_op::PtyIo for NoPane {
 /// `f`'s first Some within 15 s, asked every 100 ms.
 pub(crate) fn until<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
     eprintln!("waiting for {what}");
-    let deadline = Instant::now() + Duration::from_secs(15);
+    let t0 = Instant::now();
+    let deadline = t0 + Duration::from_secs(15);
     loop {
         if let Some(v) = f() {
+            eprintln!("waited {:?} for {what}", t0.elapsed());
             return v;
         }
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
