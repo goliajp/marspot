@@ -21,22 +21,29 @@ pub(crate) fn run(inner: Arc<Inner>) {
     let mut first = true;
     while let Some(job) = inner.jobs.next() {
         match job {
-            Job::Restore(id) => {
-                if !inner.table().restoring.contains(&id) {
-                    continue;
-                }
-                if !first {
-                    std::thread::sleep(SPACING);
-                }
-                first = false;
-                restore(&inner, id);
-            }
-            Job::EndHelper(id, why) => {
-                crate::helpers::finish(&inner, id, why);
-            }
-            Job::StartQueued => crate::helper_queue::start_queued(&inner),
-            Job::Poll => poll(&inner),
+            Job::Poll => poll(&inner, &mut first),
+            job => work(&inner, job, &mut first),
         }
+    }
+}
+
+/// Every job but `Poll`, also in the waits of a usage pass.  `first`:
+/// no restore was done yet.
+fn work(inner: &Inner, job: Job, first: &mut bool) {
+    match job {
+        Job::Restore(id) => {
+            if !inner.table().restoring.contains(&id) {
+                return;
+            }
+            if !*first {
+                std::thread::sleep(SPACING);
+            }
+            *first = false;
+            restore(inner, id);
+        }
+        Job::EndHelper(id, why) => _ = crate::helpers::finish(inner, id, why),
+        Job::StartQueued => crate::helper_queue::start_queued(inner),
+        Job::Poll => {}
     }
 }
 
@@ -46,10 +53,12 @@ const HELD_AGAIN: Duration = Duration::from_secs(60);
 
 /// Take up the shared usage readings if they are due, and set when to
 /// look next: when they will be due, or a minute on when they still
-/// are.  A failure is logged and looked at again a period later.
-fn poll(inner: &Inner) {
+/// are.  A failure is logged and looked at again a period later.  The
+/// other jobs are done while the pass waits for a second look at a
+/// login, up to 20 s.
+fn poll(inner: &Inner, first: &mut bool) {
     let now = marspot_accounts::unix_now();
-    let next = match inner.accounts.poll_usage(now, &mut |d| !inner.jobs.closed_within(d)) {
+    let next = match inner.accounts.poll_usage(now, &mut |d| inner.jobs.work_for(d, &mut |job| work(inner, job, first))) {
         Ok(due) => Duration::from_secs(due.saturating_sub(now).max(0) as u64).max(HELD_AGAIN),
         Err(e) => {
             let _ = crate::root::log_fact(&inner.root, &format!("usage-poll-failed\t{e}"));
