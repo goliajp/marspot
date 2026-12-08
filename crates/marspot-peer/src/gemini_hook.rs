@@ -70,7 +70,7 @@ pub fn answer(input: &str) -> Option<String> {
     output(event, &taken.into_iter().map(|(t, _)| t).collect::<Vec<_>>())
 }
 
-/// Whether the session's record at `path` shows no error since its last
+/// Whether the session's record at `path` shows no error of the turn since its last
 /// `user` line: a prompt, or the tool results the turn went on with.
 /// False when that line cannot be read.
 fn went_well(path: &Path) -> bool {
@@ -90,10 +90,29 @@ fn went_well(path: &Path) -> bool {
             return None;
         }
         let v = json::parse(l).ok()?;
-        v.str_at("type").filter(|t| matches!(*t, "error" | "user")).map(|t| t == "user")
+        match v.str_at("type")? {
+            "user" => Some(true),
+            "error" if !v.str_at("content").is_some_and(|c| NOTICES.iter().any(|n| c.starts_with(n))) => Some(false),
+            _ => None,
+        }
     });
     last == Some(true)
 }
+
+/// Errors gemini's interface writes into the record that say nothing of
+/// the turn they land in: a command typed meanwhile, an update or a
+/// memory reload in the background, a mode switched by hand.  A turn
+/// stops in more words than one form ("[API Error: …]", but also a
+/// blocked or empty response, worded freely), so any other error is
+/// the turn's.
+const NOTICES: &[&str] = &[
+    "Unknown command: ",
+    "Automatic update ",
+    "Error refreshing memory: ",
+    "Error reloading memory: ",
+    "Failed to acknowledge agents: ",
+    "Failed to update the model about exiting Plan Mode.",
+];
 
 /// The mail file of the Gemini session `session`, from the record
 /// marspot keeps for it.  The record is a file another process wrote,
@@ -141,6 +160,10 @@ mod tests {
         let reply = r#"{"id":"g","type":"gemini","content":"a","toolCalls":[{"args":{"type":"error"}}]}"#;
         let error = r#"{"id":"e","type":"error","content":"[API Error: it failed]"}"#;
         let info = r#"{"id":"i","type":"info","content":"a note"}"#;
+        let notice = r#"{"id":"n","type":"error","content":"Unknown command: /foo"}"#;
+        let update = r#"{"id":"n","type":"error","content":"Automatic update failed. Please try updating manually:\nnpm i -g x"}"#;
+        let blocked = r#"{"id":"b","type":"error","content":"The model response was blocked due to safety settings."}"#;
+        let untold = r#"{"id":"x","type":"error","content":[{"text":"?"}]}"#;
         let set = r#"{"$set":{"lastUpdated":"2026-01-10T09:00:00Z"}}"#;
         for (lines, well) in [
             (&[head, user, set, reply, set][..], true),
@@ -148,6 +171,13 @@ mod tests {
             (&[head, user, reply, error, set, user, reply, set], true),
             (&[head, user, reply, user, error], false),
             (&[head, set], false),
+            // an error of the interface, not of the turn
+            (&[head, user, reply, set, notice, set], true),
+            (&[head, user, reply, notice, error], false),
+            (&[head, user, reply, update, set], true),
+            // a turn stopped in words other than an API error's
+            (&[head, user, blocked, set], false),
+            (&[head, user, reply, untold], false),
         ] {
             std::fs::write(&f, lines.join("\n") + "\n").unwrap();
             assert_eq!(went_well(&f), well, "{lines:?}");

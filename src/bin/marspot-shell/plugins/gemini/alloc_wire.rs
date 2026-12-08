@@ -49,6 +49,10 @@ const TOOL_AFTER_US: u64 = 10_000_000;
 /// within one quiet stretch; after the last, it is not read again.
 const REREAD: [i64; 3] = [20, 60, 300];
 
+/// A gemini this many seconds old has drawn its own screen over what
+/// the one before it left, and no turn of its own has met a limit yet.
+const DRAWN_S: i64 = 10;
+
 /// A pane is moved at most this often.
 const MOVE_GAP: Duration = Duration::from_secs(600);
 
@@ -89,10 +93,12 @@ pub(super) fn tool_running(s: &Session, worker: ProcId) -> bool {
     s.descendants.iter().any(|p| p.row.ppid == worker.pid && !is_gemini(p) && p.row.start_us > worker.start_us + TOOL_AFTER_US)
 }
 
-/// One read of a pane's screen, good while its session file stays as
-/// it was then.
+/// One read of a pane's screen, good while its gemini and its session
+/// file stay as they were then.
 #[derive(Clone)]
 struct Look {
+    /// When the gemini read started, unix seconds.
+    started: i64,
     written: Option<SystemTime>,
     at: i64,
     dialog: Option<Refusal>,
@@ -107,8 +113,9 @@ pub(super) struct AllocPass {
     core: Option<GeminiAlloc>,
     pub(super) dir: Option<PathBuf>,
     looks: IdMap<u64, Look>,
-    /// When each pane's quota dialog was first seen, while it stays up.
-    dialog_since: IdMap<u64, (Scope, i64)>,
+    /// When each pane's quota dialog was first seen, while it stays up
+    /// on the same gemini: the gemini's start, the dialog's scope, when.
+    dialog_since: IdMap<u64, (i64, Scope, i64)>,
     moved_at: IdMap<u64, Instant>,
     pub(super) focused: Option<u64>,
     pub(super) screen: fn(u64) -> Option<String>,
@@ -122,16 +129,18 @@ impl Default for AllocPass {
 }
 
 impl AllocPass {
-    fn read(&mut self, sid: u64, written: Option<SystemTime>, now: i64) -> Look {
+    fn read(&mut self, sid: u64, started: i64, written: Option<SystemTime>, now: i64) -> Look {
         let got = (self.screen)(sid);
         let screen = got.as_deref().unwrap_or_default();
         // timed from when it was first seen, so a "reset after" in it
-        // does not move with every read
-        let dialog = match from_screen(screen, now) {
+        // does not move with every read; a gemini just started has not
+        // drawn yet, and a dialog then is the one that ended the last
+        let shown = (now - started >= DRAWN_S).then(|| from_screen(screen, now)).flatten();
+        let dialog = match shown {
             Some(d) => {
-                let kept = self.dialog_since.get(&sid).filter(|(scope, _)| *scope == d.scope).map(|(_, t)| *t);
+                let kept = self.dialog_since.get(&sid).filter(|(by, scope, _)| *by == started && *scope == d.scope).map(|(_, _, t)| *t);
                 if kept.is_none() {
-                    self.dialog_since.insert(sid, (d.scope, now));
+                    self.dialog_since.insert(sid, (started, d.scope, now));
                 }
                 from_screen(screen, kept.unwrap_or(now))
             }
@@ -148,27 +157,32 @@ impl AllocPass {
             None
         };
         let busy = got.is_some() && dialog.is_none() && held.is_none() && is_busy(screen);
-        let reads = self.looks.get(&sid).filter(|l| l.written == written).map_or(1, |l| l.reads.saturating_add(1));
-        let look = Look { written, at: now, dialog, held, busy, reads };
+        let reads = self.looks.get(&sid).filter(|l| l.written == written && l.started == started).map_or(1, |l| l.reads.saturating_add(1));
+        let look = Look { started, written, at: now, dialog, held, busy, reads };
         self.looks.insert(sid, look.clone());
         look
     }
 
     /// The pane's screen as last read in this quiet stretch, read now
     /// when the stretch is old enough and has not been read, or when the
-    /// last read showed gemini busy and its gap has passed.
+    /// last read showed gemini busy and its gap has passed.  A gemini
+    /// that has not drawn yet shows the last one's screen: none of it is
+    /// kept, or it would stand for the whole stretch.
     fn look(&mut self, s: &AllocSeen, now: i64) -> Option<Look> {
-        if self.looks.get(&s.sid).is_some_and(|l| l.written != s.written) {
+        if self.looks.get(&s.sid).is_some_and(|l| l.written != s.written || l.started != s.started_at || l.at - l.started < DRAWN_S) {
             self.looks.remove(&s.sid);
+        }
+        if now - s.started_at < DRAWN_S {
+            return None;
         }
         if let Some(l) = self.looks.get(&s.sid) {
             let gap = REREAD.get(usize::from(l.reads) - 1);
             if !(l.busy && gap.is_some_and(|g| now - l.at >= *g)) {
                 return Some(l.clone());
             }
-            return Some(self.read(s.sid, s.written, now));
+            return Some(self.read(s.sid, s.started_at, s.written, now));
         }
-        quiet_for(s).is_some_and(|q| q >= QUIET).then(|| self.read(s.sid, s.written, now))
+        quiet_for(s).is_some_and(|q| q >= QUIET).then(|| self.read(s.sid, s.started_at, s.written, now))
     }
 
     /// Why pane `s` is to stay though quiet, if it is.
@@ -213,14 +227,15 @@ impl GeminiPlugin {
             let Some(pane) = self.panes.get(&s.sid) else { continue };
             let look = self.alloc.look(&s, now);
             let held = self.alloc.held(&s, look.as_ref());
-            written.insert(s.sid, s.written);
+            written.insert(s.sid, (s.started_at, s.written));
             let (profile, model) = (pane.profile.unwrap_or(0), pane.model.clone());
             let quiet = quiet_for(&s).is_some_and(|q| q >= QUIET);
             let on_screen = look.and_then(|l| l.dialog);
             // "Stop" in the dialog leaves no refusal in the session file that
-            // would end a start by hand
+            // would end a start by hand; during a switch from the menu the
+            // dialog is still the old gemini's, and does not end the pick
             if let Some(d) = &on_screen {
-                self.guard.refused(host, s.sid, d.at);
+                self.guard.refused_on_screen(host, s.sid, d.at, s.started_at);
             }
             panes.push(PaneIn { sid: s.sid, profile, started_at: s.started_at, model, refused: s.refused, on_screen, quiet, held, helper: s.helper });
         }
@@ -244,7 +259,7 @@ impl GeminiPlugin {
         }
         if mode == AgentAllocation::Live {
             for m in moves {
-                if self.alloc.moved_at.contains_key(&m.sid) || !self.still_clear(m.sid, written.get(&m.sid).copied().flatten(), now) {
+                if self.alloc.moved_at.contains_key(&m.sid) || written.get(&m.sid).is_none_or(|(started, w)| !self.still_clear(m.sid, *started, *w, now)) {
                     continue;
                 }
                 let gate = match self.permit(host, m.sid, m.from) {
@@ -268,10 +283,10 @@ impl GeminiPlugin {
     /// The screen read in an earlier pass may be out of date: read it
     /// again, once, right before a move.  A read that holds the pane
     /// stands until its session file is written again.
-    fn still_clear(&mut self, sid: u64, written: Option<SystemTime>, now: i64) -> bool {
+    fn still_clear(&mut self, sid: u64, started: i64, written: Option<SystemTime>, now: i64) -> bool {
         match self.alloc.looks.get(&sid) {
             Some(l) if l.at == now => l.held.is_none(),
-            _ => self.alloc.read(sid, written, now).held.is_none(),
+            _ => self.alloc.read(sid, started, written, now).held.is_none(),
         }
     }
 

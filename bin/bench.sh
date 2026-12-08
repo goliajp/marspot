@@ -339,6 +339,7 @@ done
 if bench_lane bps; then bench_bps; fi
 if bench_lane startup && [[ $MODE == lanes ]]; then
   bench_console_check
+  bench_window_warmup startup measure-startup.sh STARTUP_OUT
   bench_window_gauge startup measure-startup.sh STARTUP_OUT
 fi
 if bench_lane latency && [[ $MODE == lanes ]]; then
@@ -346,6 +347,7 @@ if bench_lane latency && [[ $MODE == lanes ]]; then
 fi
 if bench_lane panectl && [[ $MODE == lanes ]]; then
   bench_console_check
+  bench_window_warmup panectl measure-pane-control.sh PANECTL_OUT
   bench_window_gauge panectl measure-pane-control.sh PANECTL_OUT
 fi
 if [[ $MODE == "full" ]]; then

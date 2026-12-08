@@ -2,7 +2,7 @@
 //! last text of a turn is what goes back to an asker whose question the
 //! turn took up and did not answer (the message process decides that).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use marspot_peer::json::Value;
 use marspot_peer::{envelope, notice};
@@ -17,9 +17,12 @@ pub(super) struct CodexTurns {
     texts: HashMap<String, (String, bool)>,
     /// How the thread's turns ended, for the thread view.
     pub(super) ends: super::refusal::TurnEnds,
-    /// The last turn a user message was seen in, and whether the person
-    /// typed one of them.
-    prompted: Option<(String, bool)>,
+    /// The last turns a user message was seen in, oldest first, and
+    /// whether the person typed one of them there.
+    prompted: VecDeque<(String, bool)>,
+    /// A turn already running when this started listening, whose
+    /// listing had no user message: what started it is not known here.
+    opened_unseen: Option<String>,
     /// The ids of the messages marspot handed the thread lately.
     pub(super) handed: super::seen::Seen,
     /// The turns that ended unheard, or whose start was, were read
@@ -53,22 +56,33 @@ impl CodexTurns {
         if item.str_at("type") != Some("userMessage") {
             return;
         }
-        let before = self.prompted.take().is_some_and(|(t, typed)| t == turn && typed);
-        self.prompted = Some((turn.to_string(), before || !self.ours(item)));
+        let ours = self.ours(item);
+        match self.prompted.iter_mut().find(|(t, _)| t == turn) {
+            Some((_, typed)) => *typed |= !ours,
+            None => {
+                if self.prompted.len() == TURNS_MAX {
+                    self.prompted.pop_front();
+                }
+                self.prompted.push_back((turn.to_string(), !ours));
+            }
+        }
     }
 
     /// Whether `turn` was the person's: they were seen to type into it.
     /// One no message started, such as codex going on with a goal, is
     /// nobody's.
     pub(super) fn own(&self, turn: &str) -> bool {
-        self.prompted.as_ref().is_some_and(|(t, typed)| t == turn && *typed)
+        self.prompted.iter().any(|(t, typed)| t == turn && *typed)
     }
 
     /// `turn` ended, heard live: whether it was the person's.  With no
     /// user message seen in it, it had none or took it up before this
-    /// was listening; the thread is read again, which knows.
+    /// was listening; the thread is read again, which knows.  So too
+    /// when only marspot's messages were seen in a turn whose start
+    /// came before this was listening.
     pub(super) fn heard_end(&mut self, turn: &str) -> bool {
-        if self.prompted.as_ref().is_none_or(|(t, _)| t != turn) {
+        let unseen = self.opened_unseen.take_if(|t| t == turn).is_some();
+        if !self.prompted.iter().any(|(t, _)| t == turn) || (unseen && !self.own(turn)) {
             self.ends_read = false;
         }
         self.own(turn)
@@ -87,6 +101,9 @@ impl CodexTurns {
                 // a running turn's end will be heard, what it took up
                 // before is only read here
                 items.iter().for_each(|i| self.prompt(id, i));
+                if !items.iter().any(|i| i.str_at("type") == Some("userMessage")) {
+                    self.opened_unseen = Some(id.to_string());
+                }
             }
         }
     }
@@ -182,6 +199,42 @@ mod tests {
         assert_eq!(text_of(&turn).as_deref(), Some("x"));
         assert_eq!(client_ids(&turn), vec!["q-1".to_string()]);
         assert_eq!(opened_ids(&turn), vec!["q-1".to_string()]);
+    }
+
+    /// Listening began in the middle of a turn whose listing showed no
+    /// user message; marspot then steered one in.  Who started the turn
+    /// is not known here, so its end is read back from the thread.
+    #[test]
+    fn a_turn_joined_midway_is_read_back_though_marspot_steered_into_it() {
+        let mut t = CodexTurns::default();
+        t.listed(&[parse(r#"{"id":"t1","status":"inProgress","items":[]}"#).unwrap()]);
+        t.handed.again(Some("m-1"));
+        t.prompt("t1", &parse(r#"{"type":"userMessage","id":"u","clientId":"m-1","content":[]}"#).unwrap());
+        t.ends_read = true;
+        assert!(!t.heard_end("t1"));
+        assert!(!t.ends_read, "read again");
+        // a turn seen from its start, into which only marspot wrote
+        t.prompt("t2", &parse(r#"{"type":"userMessage","id":"u","clientId":"m-1","content":[]}"#).unwrap());
+        t.ends_read = true;
+        assert!(!t.heard_end("t2"));
+        assert!(t.ends_read, "known to be marspot's");
+    }
+
+    /// The person's turn whose end was not heard before marspot's next
+    /// one began stays the person's.
+    #[test]
+    fn a_later_turn_does_not_forget_who_started_an_earlier_one() {
+        let mut t = CodexTurns::default();
+        let msg = |c: &str| parse(&format!(r#"{{"type":"userMessage","id":"u","clientId":"{c}","content":[]}}"#)).unwrap();
+        t.handed.again(Some("m-1"));
+        t.prompt("t1", &msg("typed"));
+        t.prompt("t2", &msg("m-1"));
+        assert!(t.own("t1") && !t.own("t2"));
+        assert!(t.heard_end("t1"));
+        for i in 0..20 {
+            t.prompt(&format!("x{i}"), &msg("m-1"));
+        }
+        assert_eq!(t.prompted.len(), TURNS_MAX);
     }
 
     /// A message steered into a turn that already said something did

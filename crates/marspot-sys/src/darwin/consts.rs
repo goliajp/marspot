@@ -120,6 +120,7 @@ pub const PROC_PIDTBSDINFO: c_int = 3;
 pub const PROC_PIDTASKINFO: c_int = 4;
 pub const PROC_PIDPATHINFO_MAXSIZE: c_int = 4096;
 pub const PROC_PIDVNODEPATHINFO: c_int = 9;
+pub const PROC_PIDUNIQIDENTIFIERINFO: c_int = 17;
 pub const RUSAGE_INFO_V2: c_int = 2;
 pub const RUSAGE_INFO_V4: c_int = 4;
 

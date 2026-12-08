@@ -38,6 +38,9 @@ struct Hold {
     profile: Option<u8>,
     /// When the account's week ends, as first read after the hold.
     renews: Option<i64>,
+    /// What an agent started before this shows on the screen says
+    /// nothing of the hold: it is the one a menu pick replaces.
+    shown_from: i64,
 }
 
 /// Why a hold ended.
@@ -68,8 +71,17 @@ pub(crate) struct Holds {
 
 impl Holds {
     pub(crate) fn note(&mut self, sid: u64, at: i64, by: By, profile: Option<u8>) {
-        let h = Hold { at, by, profile, renews: None };
+        let h = Hold { at, by, profile, renews: None, shown_from: at };
         self.dirty |= self.by_pane.insert(sid, h) != Some(h);
+    }
+
+    /// Pane `sid` was handed here from another agent: the agent now on
+    /// it replaced no agent of this kind, so every screen of it counts.
+    pub(crate) fn shown_from_any(&mut self, sid: u64) {
+        if let Some(h) = self.by_pane.get_mut(&sid).filter(|h| h.shown_from != 0) {
+            h.shown_from = 0;
+            self.dirty = true;
+        }
     }
 
     pub(crate) fn held(&self, sid: u64) -> Option<(By, i64)> {
@@ -96,6 +108,14 @@ impl Holds {
     /// A refusal at `at` reached pane `sid`: whether it ends the hold.
     pub(crate) fn refused(&self, sid: u64, at: i64) -> bool {
         self.by_pane.get(&sid).is_some_and(|h| at > h.at)
+    }
+
+    /// A refusal at `at` shown by an agent that started at `started`
+    /// reached pane `sid`: whether it ends the hold.  An agent older
+    /// than the hold is the one a pick is replacing, and what it shows
+    /// says nothing of the account picked.
+    pub(crate) fn refused_from(&self, sid: u64, at: i64, started: i64) -> bool {
+        self.by_pane.get(&sid).is_some_and(|h| at > h.at && started >= h.shown_from)
     }
 
     /// The week of account `profile`, which pane `sid` is on, ends at
@@ -127,7 +147,7 @@ impl Holds {
         (hand, self.by_pane.len() - hand)
     }
 
-    /// One line per pane: `sid at profile|- renews|- pick|hand:pid:start_us`.
+    /// One line per pane: `sid at profile|- renews|- pick|hand:pid:start_us shown_from`.
     pub(crate) fn encode(&self) -> String {
         let opt = |v: Option<i64>| v.map_or("-".to_string(), |v| v.to_string());
         let mut lines: Vec<String> = self
@@ -138,14 +158,15 @@ impl Holds {
                     By::Pick => "pick".to_string(),
                     By::Hand(id) => format!("hand:{}:{}", id.pid, id.start_us),
                 };
-                format!("{sid}\t{}\t{}\t{}\t{by}\n", h.at, opt(h.profile.map(i64::from)), opt(h.renews))
+                format!("{sid}\t{}\t{}\t{}\t{by}\t{}\n", h.at, opt(h.profile.map(i64::from)), opt(h.renews), h.shown_from)
             })
             .collect();
         marspot_sort::all(&mut lines);
         lines.concat()
     }
 
-    /// What [`Self::encode`] wrote; a line that does not read is dropped.
+    /// What [`Self::encode`] wrote; a line that does not read is dropped,
+    /// and one written before `shown_from` was kept counts from the hold.
     pub(crate) fn decode(text: &str) -> Self {
         let by_pane = text
             .lines()
@@ -161,7 +182,8 @@ impl Holds {
                         By::Hand(ProcId { pid: id.next()?.parse().ok()?, start_us: id.next()?.parse().ok()? })
                     }
                 };
-                Some((sid, Hold { at, by, profile, renews }))
+                let shown_from = f.get(5).and_then(|p| p.parse().ok()).unwrap_or(at);
+                Some((sid, Hold { at, by, profile, renews, shown_from }))
             })
             .collect();
         Holds { by_pane, dirty: false }

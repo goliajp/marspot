@@ -66,8 +66,30 @@ bench_window_gauge() {
   rm -rf "${sd:?}"
 }
 
+# bench_window_warmup <name> <script> <out-var>...: those gauges once,
+# unrecorded, before the recorded run.  The first launch after a sync
+# reads high: on the bench host pane control p95
+# was 1.005 and 1.058 ms on the first run after syncing and 0.782 ms on the
+# second run of the same commit, so the first run alone turned a pass into
+# inconclusive.  The limits stay as they are; the pass only pays that cost.
+bench_window_warmup() {
+  local keep=$CUR_DIR
+  # inside the run dir, so a run stopped mid-pass leaves nothing behind
+  CUR_DIR="$MARSPOT_BENCH_RUN_DIR/warm-up"
+  rm -rf "${CUR_DIR:?}" && mkdir -p "$CUR_DIR"
+  echo "==> window gauges, one unrecorded warm-up pass"
+  while (( $# >= 3 )); do
+    bench_window_gauge "$1" "$2" "$3" >/dev/null
+    shift 3
+  done
+  rm -rf "${CUR_DIR:?}"
+  CUR_DIR=$keep
+}
+
 bench_window_gauges() {
   bench_console_check
+  bench_window_warmup footprint measure-app-footprint.sh FP_OUT \
+    startup measure-startup.sh STARTUP_OUT panectl measure-pane-control.sh PANECTL_OUT
   # The shipped app in a window: its memory with 12 panes open, and how
   # long it takes to show a pane's output after launch.  A window needs
   # the console session, which an ssh login of the console user reaches.

@@ -21,7 +21,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use marspot_proc::ProcId;
 use marspot_peer::control::AgentKind;
@@ -76,9 +76,29 @@ pub(crate) struct Table {
 
 static TABLE: Mutex<Option<Table>> = Mutex::new(None);
 
-/// The agent process each pane's argv was last read from, so an argv
-/// is read once per process; only the observing tick touches it.
-static READ_FROM: Mutex<Option<HashMap<(u64, &'static str), ProcId>>> = Mutex::new(None);
+/// The agent process each pane's argv was last read from, and that
+/// argv, so an argv is read once per process image: a process that
+/// execs itself in place under new flags keeps its `ProcId`, and the
+/// observer reads its argv again for the new image.  Only the observing
+/// tick touches it.
+static READ_FROM: Mutex<Option<HashMap<(u64, &'static str), (ProcId, Arc<[String]>)>>> = Mutex::new(None);
+
+/// Whether `argv` of process `id` in the pane `key` names is new: another
+/// process than the one last read there, or the same one under another
+/// argv.  Remembers it when it is.
+fn fresh(read: &mut HashMap<(u64, &'static str), (ProcId, Arc<[String]>)>, key: (u64, &'static str), id: ProcId, argv: &Arc<[String]>) -> bool {
+    if let Some((was, a)) = read.get(&key)
+        && *was == id
+        && (Arc::ptr_eq(a, argv) || a == argv)
+    {
+        return false;
+    }
+    if read.len() >= ROWS_CAP {
+        read.clear();
+    }
+    read.insert(key, (id, argv.clone()));
+    true
+}
 
 pub(crate) fn kind(a: Agent) -> AgentKind {
     match a {
@@ -220,7 +240,8 @@ pub(crate) fn moved(from: u64, to: u64) {
 }
 
 /// Read the flags of every pane's `agent` (`front`: the pane's agent
-/// process, as its plugin binds it) off its argv, once per process.
+/// process, as its plugin binds it) off its argv, once per process
+/// image.
 /// Allocates nothing while no pane has a new one.
 pub(crate) fn note<'a>(obs: &'a Observation, agent: Agent, front: impl Fn(&'a Session) -> Option<&'a Proc>) {
     let mut new: Option<Vec<(u64, Vec<String>)>> = None;
@@ -229,15 +250,10 @@ pub(crate) fn note<'a>(obs: &'a Observation, agent: Agent, front: impl Fn(&'a Se
         let read = read.get_or_insert_with(HashMap::new);
         for s in obs.live() {
             let Some(p) = front(s) else { continue };
-            let Some(argv) = p.argv.as_deref() else { continue };
-            let id = p.row.id();
-            if read.get(&(s.entry.id, agent.key())) == Some(&id) {
+            let Some(argv) = p.argv.as_ref() else { continue };
+            if !fresh(read, (s.entry.id, agent.key()), p.row.id(), argv) {
                 continue;
             }
-            if read.len() >= ROWS_CAP {
-                read.clear();
-            }
-            read.insert((s.entry.id, agent.key()), id);
             new.get_or_insert_with(Vec::new).push((s.entry.id, own_dropped(agent, argv.get(1..).unwrap_or_default())));
         }
     }

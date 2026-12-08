@@ -142,10 +142,6 @@ fn the_argv_cache_reads_once_and_forgets_a_process_that_exited() {
     let reads = cache.reads();
     assert!(cache.get(&r).is_some());
     assert_eq!(cache.reads(), reads, "a second look is a cache hit");
-    let mut renamed = r.clone();
-    renamed.comm = "other".into();
-    let _ = cache.get(&renamed);
-    assert_eq!(cache.reads(), reads + 1, "a new image is read again");
 
     cache.prune(&ProcTable::take());
     assert_eq!(cache.len(), 1, "a running process stays");

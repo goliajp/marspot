@@ -205,14 +205,19 @@ impl Worker {
                 }
                 continue;
             };
+            let mut recheck = self.read_back_owed(sid, now);
             let all = open.get("open").map_or(&[][..], Value::arr);
             let mine: Vec<Value> = all.iter().filter(|m| m.str_at("to") == Some(pane.as_str())).cloned().collect();
             lx_info!("peerbus.mail.reconcile", "open messages looked at for a codex pane", sid = sid, pane = pane.as_str(), open = all.len(), mine = mine.len());
             if !mine.is_empty() {
-                let recheck = self.read_back(sid, &pane, &mine, now);
-                if let Some(b) = self.bindings.get_mut(&sid) {
-                    b.recheck_at = recheck;
-                }
+                let mail = self.read_back(sid, &pane, &mine, now);
+                recheck = match (recheck, mail) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+            }
+            if let Some(b) = self.bindings.get_mut(&sid) {
+                b.recheck_at = recheck;
             }
         }
     }
@@ -228,7 +233,7 @@ impl Worker {
         // read shows; read after, it would be in neither and handed over
         // a second time
         let queued = (!b.queue_unserved && open.iter().any(|m| cut_short(m, born, now))).then(|| self.queue_pass(sid, &home, &thread));
-        let read = self.turns_with_mail(sid, &home, &thread, open);
+        let read = self.turns_with_mail(sid, &home, &thread, open, usize::MAX);
         // a thread that could not be read says nothing of its turns: taken
         // for one without any, a message a turn took up would be handed
         // over again
