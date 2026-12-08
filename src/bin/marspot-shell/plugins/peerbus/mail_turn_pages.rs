@@ -9,12 +9,20 @@ use marspot_peer::rpc::RpcError;
 
 use super::{Worker, client_ids};
 
+/// Turns a page; each comes with all its items.
+pub(super) const PAGE_TURNS: i64 = 4;
+
 impl Worker {
-    pub(super) fn turns_with_mail(&mut self, sid: u64, home: &Path, thread: &str, open: &[Value]) -> Result<Vec<Value>, RpcError> {
+    /// The turns that took up any of `open`, newest first, looked for in
+    /// at most `pages` pages of `PAGE_TURNS`.
+    pub(super) fn turns_with_mail(&mut self, sid: u64, home: &Path, thread: &str, open: &[Value], pages: usize) -> Result<Vec<Value>, RpcError> {
         let mut wanted: HashSet<&str> = open.iter().filter_map(|m| m.str_at("id")).collect();
         let mut matched = Vec::new();
-        let mut params = obj([("threadId", thread.into()), ("limit", 4i64.into()), ("itemsView", "full".into())]);
-        while !wanted.is_empty() {
+        let mut params = obj([("threadId", thread.into()), ("limit", PAGE_TURNS.into()), ("itemsView", "full".into())]);
+        for _ in 0..pages {
+            if wanted.is_empty() {
+                break;
+            }
             self.take_ends();
             self.releases_due(Instant::now());
             if self.moving(sid) {

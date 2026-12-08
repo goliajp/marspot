@@ -16,6 +16,8 @@ use marspot_peer::panes::Pane;
 use marspot_peer::rand::uuid_v4;
 use marspot_term::{lx_info, lx_warn};
 
+use super::turn_pages::PAGE_TURNS;
+use super::{READ_AGAIN_MS, READ_TRIES};
 use crate::plugins::peerbus::codex_turns::{client_ids, text_of};
 use crate::plugins::peerbus::worker::Worker;
 
@@ -23,6 +25,8 @@ use crate::plugins::peerbus::worker::Worker;
 const OWED_MAX: usize = 16;
 /// Recipients a session's turns sent to, per session.
 const SENT_MAX: usize = 32;
+/// The newest turns an owed question is looked for in.
+const OWED_TURNS_READ: i64 = 16;
 
 /// One question the record does not have.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +46,8 @@ pub(in crate::plugins::peerbus) struct Fallback {
     /// `(turn, text)`: the last text a running turn had said when it
     /// was read back; said before it was followed, it is heard nowhere.
     said: Vec<(String, String)>,
+    /// Read-backs of the owed questions that failed in a row.
+    pub(in crate::plugins::peerbus) read_fails: u8,
 }
 
 impl Fallback {
@@ -165,25 +171,39 @@ impl Worker {
     /// followed, so its end is never heard; read back ended, it answers
     /// now.  One still running is heard to end, and what it sent and
     /// said before it was followed counts then.
-    pub(in crate::plugins::peerbus) fn read_back_owed(&mut self, sid: u64) {
-        let Some(b) = self.bindings.get(&sid) else { return };
+    /// Only the newest turns are looked in: a question none of them took
+    /// up is waiting in the queue, whose turn is heard, or was lost.  A
+    /// read that failed is made again from `now` on, `READ_TRIES` in a
+    /// row at most; the time is returned.
+    pub(in crate::plugins::peerbus) fn read_back_owed(&mut self, sid: u64, now: i64) -> Option<i64> {
+        let b = self.bindings.get(&sid)?;
         let ids = b.turns.fallback.unstarted();
         if ids.is_empty() {
-            return;
+            return None;
         }
         let (home, thread) = (b.home.clone(), b.thread.clone());
         let wanted: Vec<Value> = ids.iter().map(|i| obj([("id", i.as_str().into())])).collect();
-        let turns = match self.turns_with_mail(sid, &home, &thread, &wanted) {
-            Ok(t) => t,
+        let pages = (OWED_TURNS_READ as usize).div_ceil(PAGE_TURNS as usize);
+        let read = self.turns_with_mail(sid, &home, &thread, &wanted, pages);
+        let f = &mut self.bindings.get_mut(&sid)?.turns.fallback;
+        let turns = match read {
+            Ok(t) => {
+                f.read_fails = 0;
+                t
+            }
             Err(e) => {
-                // left owed: looked up again the next time it is followed
-                lx_warn!("peerbus.fallback.read_back_failed", &e.to_string(), sid = sid);
-                return;
+                f.read_fails = f.read_fails.saturating_add(1);
+                lx_warn!("peerbus.fallback.read_back_failed", &e.to_string(), sid = sid, tries = f.read_fails);
+                if f.read_fails < READ_TRIES {
+                    return Some(now + READ_AGAIN_MS);
+                }
+                lx_warn!("peerbus.fallback.read_back_given_up", "left owed until the thread is followed anew", sid = sid, tries = f.read_fails);
+                return None;
             }
         };
         for t in &turns {
             let Some(turn) = t.str_at("id") else { continue };
-            let Some(b) = self.bindings.get_mut(&sid) else { return };
+            let b = self.bindings.get_mut(&sid)?;
             let f = &mut b.turns.fallback;
             client_ids(t).iter().for_each(|c| f.started(c, turn));
             t.get("items").map_or(&[][..], Value::arr).iter().for_each(|i| f.item(turn, i));
@@ -196,6 +216,7 @@ impl Worker {
             lx_info!("peerbus.fallback.read_back", "a turn that ended unheard took up a question the record does not have", sid = sid);
             self.fallback_turn_ended(sid, turn, text_of(t).as_deref());
         }
+        None
     }
 
     /// Turn `turn` of pane `sid` ended with `text`, heard live: the

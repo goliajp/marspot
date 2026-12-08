@@ -55,6 +55,7 @@ impl super::worker::Binding {
         self.read_fails = 0;
         self.queue_fails = 0;
         self.turns.ends_fails = 0;
+        self.turns.fallback.read_fails = 0;
         self.turns.ends_again_at = None;
         // the app-server that comes back may be a newer build that serves the queue
         self.queue_unserved = false;

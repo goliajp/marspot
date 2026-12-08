@@ -5,6 +5,7 @@ use marspot_peer::envelope::{self, Header, Mode};
 use marspot_peer::frame::{self, Priority};
 use marspot_peer::json::parse;
 
+use super::codex_mail::READ_TRIES;
 use super::codex_mail_tests::{CODEX, Claude, SID, T, World, content, pump, send, world};
 use super::worker::Worker;
 
@@ -179,4 +180,51 @@ fn a_turn_that_said_nothing_tells_the_session() {
     note(&w0, &mut w, &ended("t1"));
     assert!(asker.next(1).is_none());
     assert!(told(&w0).iter().any(|t| t.contains("was not delivered")), "{:?}", told(&w0));
+}
+
+/// A question no listed turn took up is looked for in the newest turns
+/// only, not in the whole thread on every read-back.
+#[test]
+fn a_question_no_turn_took_up_reads_only_the_newest_turns() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-gone");
+    let turns: Vec<String> = (0..40).map(|i| format!(r#"{{"id":"o{i}","status":"completed","items":[{{"type":"agentMessage","text":"x","phase":null}}]}}"#)).collect();
+    w0.daemon.state.lock().unwrap().turns_paged = true;
+    follow(&w0, &mut w, &format!("[{}]", turns.join(",")));
+    let asked = |w0: &World| w0.daemon.state.lock().unwrap().asked.iter().filter(|m| *m == "thread/turns/list").count();
+    let before = asked(&w0);
+    w.reconcile_codex();
+    let pages = asked(&w0) - before;
+    assert!((1..=4).contains(&pages), "{pages} pages read");
+}
+
+/// The thread could not be read back for what is owed outside the
+/// record: it is read again later, a few times at most, and answers once
+/// it can be read after it is followed anew.
+#[test]
+fn an_owed_read_back_that_failed_is_made_again() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-again");
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"completed","items":[{"type":"userMessage","clientId":"q-again"},{"type":"agentMessage","text":"nine","phase":null}]}]"#);
+    w0.daemon.state.lock().unwrap().refused.push("thread/turns/list");
+    let tries = READ_TRIES as usize;
+    let mut again = Vec::new();
+    for _ in 0..tries {
+        w.reconcile_codex();
+        again.push(w.bindings[&SID].recheck_at.is_some());
+        w.bindings.get_mut(&SID).unwrap().recheck_at = Some(0);
+    }
+    assert_eq!(again, [vec![true; tries - 1], vec![false]].concat(), "again after each failure but the last");
+    assert!(asker.next(1).is_none());
+
+    w0.daemon.state.lock().unwrap().refused.clear();
+    let b = w.bindings.get_mut(&SID).unwrap();
+    b.stop_hearing();
+    b.subscribed = true;
+    b.recheck_at = None;
+    w.reconcile_codex();
+    let a = asker.next(10).expect("the answer went back");
+    assert!(content(&a).body.ends_with("nine"));
 }
