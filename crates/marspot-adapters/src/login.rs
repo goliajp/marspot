@@ -59,7 +59,7 @@ pub fn claude_records(tail: &str) -> Option<Flow> {
         if flow.ended.is_none() && is_login_run(line) {
             flow.ended = top_level_str(line, "timestamp").and_then(unix_of_iso);
             flow.cancelled = printed.is_some_and(|p| p.contains("Login interrupted"));
-        } else if flow.ended.is_none() && line.contains("<local-command-stdout>") {
+        } else if flow.ended.is_none() && is_command_output(line) {
             printed = Some(line);
         } else if flow.started.is_none() && is_login_queued(line) {
             flow.started = top_level_str(line, "timestamp").and_then(unix_of_iso);
@@ -79,6 +79,17 @@ fn is_login_run(line: &str) -> bool {
     }
     let Ok(v) = marspot_json::parse(line) else { return false };
     v.at(&["message", "content"]).and_then(|c| c.str()).is_some_and(|c| c.starts_with("<command-name>/login</command-name>"))
+}
+
+/// A user record whose own text is what a command printed:
+/// `<local-command-stdout>Login interrupted</local-command-stdout>`.
+fn is_command_output(line: &str) -> bool {
+    const OPEN: &str = "<local-command-stdout>";
+    if !line.contains(OPEN) || top_level_str(line, "type") != Some("user") {
+        return false;
+    }
+    let Ok(v) = marspot_json::parse(line) else { return false };
+    v.at(&["message", "content"]).and_then(|c| c.str()).is_some_and(|c| c.starts_with(OPEN))
 }
 
 fn is_login_queued(line: &str) -> bool {

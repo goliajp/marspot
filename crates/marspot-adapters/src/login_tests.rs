@@ -62,6 +62,14 @@ fn a_cancelled_login_is_over_at_once() {
     let flow = claude_records(&cancelled).unwrap();
     assert!(flow.cancelled && flow.over() == Some(ended));
     assert_eq!(flow.since(ended + 1), None);
+    // the same words in a tool's output or a reply after the command
+    // are not what it printed
+    let run_then = |after: &str| format!("{}\n{after}\n", SESSION.lines().take(6).collect::<Vec<_>>().join("\n"));
+    let tool = r#"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","content":"<local-command-stdout>Login interrupted</local-command-stdout>"}]},"timestamp":"2026-01-10T09:00:38Z"}"#;
+    let said = r#"{"type":"assistant","message":{"role":"assistant","content":"<local-command-stdout>Login interrupted</local-command-stdout>"},"timestamp":"2026-01-10T09:00:38Z"}"#;
+    for after in [tool, said] {
+        assert!(!claude_records(&run_then(after)).unwrap().cancelled, "{after}");
+    }
     let again = format!("{cancelled}{}\n", SESSION.lines().next().unwrap().replace("09:00:00.300Z", "09:01:00.000Z"));
     let queued = unix_of_iso("2026-01-10T09:01:00Z").unwrap();
     assert_eq!(claude_records(&again).unwrap().since(queued + 5), Some(queued), "logging in again");
