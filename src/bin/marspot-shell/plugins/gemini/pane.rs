@@ -396,4 +396,15 @@ mod tests {
         assert!(profile_switch_op(&pane(), 2, Path::new("/Users/x/it's"), ID, user).is_none());
         assert!(profile_switch_op(&pane(), 2, Path::new("/Users/x/.gemini-profile-2"), "x; rm -rf ~", user).is_none());
     }
+
+    /// A switch whose line the shell would refuse fails before the
+    /// worker is signalled.
+    #[test]
+    fn a_switch_the_shell_would_refuse_leaves_gemini_running() {
+        use crate::plugins::pty_op::shell_back_tests::{assert_checked_before_ending, assert_refused_before_ending};
+        let _state = marspot_term::test_env::sandbox_state_dir();
+        let op = profile_switch_op(&pane(), 2, Path::new("/Users/x/.gemini-profile-2"), ID, Path::new("/Users/x")).expect("op builds");
+        assert_checked_before_ending(&op, 4200, pane().worker);
+        assert_refused_before_ending(op, 4250);
+    }
 }

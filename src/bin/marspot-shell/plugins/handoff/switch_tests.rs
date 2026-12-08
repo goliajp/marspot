@@ -308,3 +308,26 @@ fn resume_needs_the_history_to_be_reachable() {
     claude_history(&d, "u-1", "");
     assert_eq!(resumable(&led, Agent::Claude, &d, None).as_deref(), Some("u-1"));
 }
+
+/// Whether the shell will take the new agent's line is asked right
+/// before the leaving agent is taken down, after the handoff is written.
+#[test]
+fn a_switch_asks_whether_the_shell_takes_the_line_before_the_agent_goes() {
+    let _state = marspot_term::test_env::sandbox_state_dir();
+    let proc = marspot_proc::ProcId { pid: 4242, start_us: 3 };
+    let leaving = Leaving {
+        agent: Agent::Codex,
+        proc,
+        shell_pid: 4200,
+        home: tmp("switch-shell-back"),
+        session_id: None,
+        cwd: None,
+        go_on: false,
+        asked: true,
+    };
+    let op = switch_op(9, leaving, Agent::Claude, 2, PathBuf::from("/Users/x/.claude-profile-2")).expect("op builds");
+    crate::plugins::pty_op::shell_back_tests::assert_checked_before_ending(&op, 4200, proc);
+    let labels: Vec<&str> = op.steps.iter().map(|s| s.label).collect();
+    let at = |l: &str| labels.iter().position(|k| *k == l).unwrap_or_else(|| panic!("{l} in {labels:?}"));
+    assert!(at("write_handoff") < at("shell_back"), "{labels:?}");
+}

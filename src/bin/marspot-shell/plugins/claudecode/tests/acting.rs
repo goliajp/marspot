@@ -272,3 +272,31 @@ fn a_cpu_baseline_from_another_process_is_no_evidence() {
     assert_eq!(plugin.dormant.len(), 1, "and with it the pane is reclaimed");
     drop(child);
 }
+
+/// A cycle or a wake whose resume line the shell would refuse fails
+/// before claude is taken down: claude keeps running and the pane is not
+/// left at its shell.
+#[test]
+fn a_cycle_and_a_wake_the_shell_would_refuse_leave_claude_running() {
+    use crate::plugins::pty_op::shell_back_tests::{assert_checked_before_ending, assert_refused_before_ending};
+    let _state = sandbox_state_dir();
+    let cycle = || profile_cycle_op(Some(&resume_word()), "u-1", true, 4, fid(4242), Some(fid(5151)), 4200, None, &known(), 0).expect("cycle");
+    assert_checked_before_ending(&cycle(), 4200, fid(4242));
+    assert_refused_before_ending(cycle(), 4242);
+    let wake = reclaim_op("u-1", None, Some(fid(4242)), 4200, None, &known(), 0).expect("wake");
+    assert_checked_before_ending(&wake, 4200, fid(4242));
+    assert_refused_before_ending(wake, 4242);
+}
+
+/// The shell taking the line, the cycle goes on as before: claude is
+/// taken down and the resume line typed at the shell.
+#[test]
+fn a_cycle_the_shell_accepts_ends_claude_and_types_the_resume() {
+    let _state = sandbox_state_dir();
+    let op = profile_cycle_op(Some(&resume_word()), "u-1", true, 4, fid(4242), None, 4200, None, &known(), 0).expect("cycle");
+    let ran = crate::plugins::pty_op::shell_back_tests::run_with(op, 4242, false, 30_000);
+    assert_eq!(ran.signals.first(), Some(&(4242, libc::SIGTERM)), "{:?}", ran.signals);
+    assert!(!ran.alive.contains(&4242));
+    assert_eq!(ran.sent.first().map(String::as_str), Some("\x03"), "{:?}", ran.logs);
+    assert!(ran.sent.iter().any(|l| l.contains("--resume u-1")), "{:?} {:?}", ran.sent, ran.logs);
+}

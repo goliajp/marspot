@@ -343,4 +343,20 @@ mod profile_menu_tests {
         let op = super::refresh_op(&pane(1), Path::new("/Users/x/.codex-profile-1"), "x; rm -rf ~", None, release);
         assert!(op.is_none());
     }
+
+    /// A switch or a refresh whose line the shell would refuse fails
+    /// before codex is asked to quit or signalled.
+    #[test]
+    fn a_switch_and_a_refresh_the_shell_would_refuse_leave_codex_running() {
+        use crate::plugins::pty_op::shell_back_tests::{assert_checked_before_ending, assert_refused_before_ending};
+        let _state = marspot_term::test_env::sandbox_state_dir();
+        let to = Path::new("/Users/x/.codex-profile-2");
+        let switch = profile_switch_op(&pane(1), 2, to, THREAD, None, switching()).expect("op builds");
+        assert_checked_before_ending(&switch, 4200, pane(1).codex);
+        assert_refused_before_ending(switch, 4242);
+        let release = super::super::update::Release::parse("0.164.0").unwrap();
+        let refresh = super::refresh_op(&pane(1), to, THREAD, None, release).expect("op builds");
+        assert_checked_before_ending(&refresh, 4200, pane(1).codex);
+        assert_refused_before_ending(refresh, 4242);
+    }
 }
