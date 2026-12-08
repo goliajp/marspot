@@ -251,7 +251,12 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     // the message process is marspot-mail, another binary; a new image
     // of the shell reconnects to it
     e("peerbus/mail/<date>.log", Fact, "marspot-mail (record)", "15 days and 64 MiB, whole days, never one with an open message", true),
-    e("peerbus/mail/bodies/<date>/*", Fact, "marspot-mail (record)", "256 MiB, removed with their day", true),
+    e("peerbus/mail/bodies/<date>/pack", Fact, "marspot-mail (record: the day's message texts, appended)", "256 MiB for all days' texts, removed with their day", true),
+    // earlier builds wrote each text whole to its own file, through a
+    // temporary, and never touched it again; this one reads them and
+    // removes them with their day
+    e("peerbus/mail/bodies/<date>/.*.tmp", Runtime, LEFT_BEHIND, "none written", false),
+    e("peerbus/mail/bodies/<date>/*", Fact, LEFT_BEHIND, "none written, removed with their day", true),
     e("peerbus/mail/open.snapshot", Derived, "marspot-mail (record)", "the open messages, 4096 at most", true),
     e("peerbus/mail/ctl.sock", Runtime, "marspot-mail", "socket", true),
     e("peerbus/mail/mail.pid", Runtime, "marspot-mail", "one line", true),
@@ -321,4 +326,4 @@ pub(crate) const OUTSIDE: &[Entry] = &[
 /// The fact rows the run audit does not hold to "only appended": files
 /// consumed (taken whole, removed, a new one started later), and
 /// `per_point.tsv`, cut to its newest lines when it outgrows its cap.
-pub(crate) const NOT_APPEND_ONLY: &[&str] = &["peerbus/gemini/*.jsonl", "peerbus/kimi/*.jsonl", "peerbus/mail/bodies/<date>/*", "plugins/codex/per_point.tsv"];
+pub(crate) const NOT_APPEND_ONLY: &[&str] = &["peerbus/gemini/*.jsonl", "peerbus/kimi/*.jsonl", "plugins/codex/per_point.tsv"];

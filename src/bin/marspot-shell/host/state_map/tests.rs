@@ -209,6 +209,8 @@ fn files_of_today_find_their_rows() {
         ("peerbus/3-in.sock", Kind::Runtime, true),
         ("peerbus/mail/20261202.log", Kind::Fact, true),
         ("peerbus/mail/bodies/20261202/0b6f7c1e-1b2a-4c3d-8e9f-a0b1c2d3e4f5", Kind::Fact, true),
+        ("peerbus/mail/bodies/20261202/pack", Kind::Fact, true),
+        ("peerbus/mail/bodies/20261202/.0b6f7c1e-1b2a-4c3d-8e9f-a0b1c2d3e4f5.tmp", Kind::Runtime, false),
         ("peerbus/mail/panes.state", Kind::Derived, true),
         ("peerbus/mail/relays/9f3a.json", Kind::Runtime, true),
         ("peerbus/mail/relays/9f3a-in.sock", Kind::Runtime, true),
