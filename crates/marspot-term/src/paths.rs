@@ -187,6 +187,21 @@ pub fn path_with_agent_bins(path: &str, home: &std::path::Path) -> String {
     path_with_local_bin(&with_kimi, home)
 }
 
+/// [`path_with_agent_bins`] with `<state root>/binaries/current` in
+/// front of all, taken out of wherever else it stood: the PATH a pane
+/// starts with.
+///
+/// That directory holds the marspot-peer of the running release, which
+/// an update and an install keep current; `~/.local/bin` can hold an
+/// older one an earlier install left, and the agents in the pane must
+/// find the current one first.
+pub fn path_for_pane(path: &str, home: &std::path::Path, binaries_current: &std::path::Path) -> String {
+    let with_agents = path_with_agent_bins(path, home);
+    let Some(c) = binaries_current.to_str() else { return with_agents };
+    let rest: Vec<&str> = with_agents.split(':').filter(|p| *p != c).collect();
+    format!("{c}:{}", rest.join(":"))
+}
+
 /// Any marspot process other than this one alive?  Asks the platform
 /// for the pid table and each pid's executable — no fork, no shell.
 /// Conservative: a question the platform cannot answer reads as
@@ -285,6 +300,20 @@ mod tests {
         assert_eq!(path_with_agent_bins(both, home), both);
         let near = "/Users/x/.local/bin2:/usr/bin";
         assert_eq!(path_with_local_bin(near, home), format!("/Users/x/.local/bin:{near}"));
+    }
+
+    #[test]
+    fn the_binaries_tree_goes_before_local_bin_in_a_panes_path() {
+        let home = std::path::Path::new("/Users/x");
+        let current = std::path::Path::new("/s/binaries/current");
+        assert_eq!(
+            path_for_pane(DEFAULT_PATH, home, current),
+            format!("/s/binaries/current:/Users/x/.local/bin:/Users/x/.kimi-code/bin:{DEFAULT_PATH}")
+        );
+        let has = "/s/binaries/current:/Users/x/.local/bin:/Users/x/.kimi-code/bin:/usr/bin";
+        assert_eq!(path_for_pane(has, home, current), has, "once");
+        let behind = "/Users/x/.local/bin:/Users/x/.kimi-code/bin:/s/binaries/current:/usr/bin";
+        assert_eq!(path_for_pane(behind, home, current), has, "moved to the front");
     }
 
     #[test]

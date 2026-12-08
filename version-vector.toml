@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1428"  # the updater stages and fetches marspot-peer like the other binaries
-core    = "0.12.975"  # links the updater that stages marspot-peer
-session = "0.11.562"  # the socket comes before the shell, and a failed shell start is told to the core
+core    = "0.12.976"  # links the pane PATH that starts with binaries/current
+session = "0.11.563"  # a pane's PATH starts with binaries/current
