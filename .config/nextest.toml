@@ -47,6 +47,14 @@ leak-timeout = { period = "5s", result = "fail" }
 filter = 'test(b1_perf_1mb_first_64_hits_under_20ms) + test(b3_perf_1mb_first_64_hits_under_50ms) + test(the_blank_test_is_cheap_on_a_screen_with_content) + test(watch_pending_text_keeps_the_parse_within_five_percent) + binary(perf_gate) + binary(level1_perf_gate) + (package(marspot-session) & test(/^local_session::direct::tests::/))'
 threads-required = "num-cpus"
 
+# The idle pump test counts the shell's passes, and the shell watches
+# every process on the machine: an agent another test starts (the switch
+# guard's tests run programs named kimi, codex and gemini) wakes plugins
+# whose quiet the test asserts.  It runs with the runner to itself.
+[[profile.default.overrides]]
+filter = 'test(an_idle_shell_with_kept_panes_and_cold_restores_rests_between_passes)'
+threads-required = "num-cpus"
+
 # The one test that runs cargo: it builds the session out of a copy
 # with no repository.  The copy is kept between runs, so a rebuild is
 # of what changed, but after a change to the engine that is the whole

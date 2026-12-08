@@ -74,6 +74,12 @@ impl PluginRegistry {
         }
         self.slots.iter().filter_map(Slot::due).min()
     }
+
+    /// The plugins a pass at `now` would tick.
+    #[cfg(test)]
+    pub(crate) fn due_at(&self, now: Instant) -> Vec<&'static str> {
+        self.slots.iter().filter(|s| s.due().is_some_and(|d| d <= now)).map(|s| s.metadata.name).collect()
+    }
 }
 
 #[cfg(test)]
