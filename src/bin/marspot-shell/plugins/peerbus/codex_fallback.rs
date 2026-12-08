@@ -19,7 +19,10 @@ use marspot_term::{lx_info, lx_warn};
 use super::turn_pages::PAGE_TURNS;
 use super::{READ_AGAIN_MS, READ_TRIES};
 use crate::plugins::peerbus::codex_turns::{client_ids, text_of};
-use crate::plugins::peerbus::worker::Worker;
+use crate::plugins::peerbus::worker::{Binding, Worker};
+
+const HELD_LET_GO: &str = "this pane had no address to send it from, and marspot stopped following this session before it had one";
+const OWED_LET_GO: &str = "marspot stopped following this session before the turn that took the message up ended";
 
 /// Questions waiting for their turn's end, per session.
 const OWED_MAX: usize = 16;
@@ -76,6 +79,13 @@ impl Fallback {
         let out = (self.held.len() == OWED_MAX).then(|| self.held.remove(0).0);
         self.held.push((o, text));
         out
+    }
+
+    /// The answers held and the questions still owed, taken away: the
+    /// shell carries neither past its binding to the session.
+    fn let_go(&mut self) -> Vec<(Owed, &'static str)> {
+        let held = std::mem::take(&mut self.held).into_iter().map(|(o, _)| (o, HELD_LET_GO));
+        held.chain(std::mem::take(&mut self.owed).into_iter().map(|o| (o, OWED_LET_GO))).collect()
     }
 
     fn said_by(&self, turn: &str) -> Option<String> {
@@ -298,6 +308,22 @@ impl Worker {
             }
         };
         self.tell(sid, told);
+    }
+
+    /// Pane `sid`'s binding `b` is gone, and what the shell carried for
+    /// its session with it: the session is told of each answer held and
+    /// each question still owed, to send them itself.
+    pub(in crate::plugins::peerbus) fn let_go_of_owed(&mut self, sid: u64, b: &mut Binding) {
+        for (o, why) in b.turns.fallback.let_go() {
+            if self.moving(sid) {
+                lx_warn!("peerbus.fallback.untold", "the session is moving to another account", sid = sid);
+                continue;
+            }
+            let told = undelivered_text(&o.name, &o.id, why);
+            if let (Err(e), via) = self.hand_over(&b.home, &b.thread, told, None, uuid_v4()) {
+                lx_warn!("peerbus.fallback.untold", &e.to_string(), sid = sid, via = via);
+            }
+        }
     }
 
     fn tell(&mut self, sid: u64, told: String) {

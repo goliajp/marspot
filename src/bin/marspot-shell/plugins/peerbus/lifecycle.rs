@@ -293,6 +293,8 @@ impl Worker {
     }
 
     pub(super) fn unbind(&mut self, sid: u64, mut b: Binding) {
+        // before `moved_out`, which may clear the move's mark
+        self.let_go_of_owed(sid, &mut b);
         self.moved_out(sid, &b);
         send_notices(sid, &mut b, IdleState::Exited);
         super::records::remove_record(&b.record);

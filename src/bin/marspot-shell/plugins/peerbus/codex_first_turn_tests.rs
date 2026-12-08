@@ -4,6 +4,9 @@
 use marspot_peer::envelope::{self, Header, Mode};
 use marspot_peer::frame::{self, Priority};
 use marspot_peer::json::parse;
+use marspot_peer::mail::event::short;
+
+use super::codex_mail::codex_fallback::Owed;
 
 use super::codex_mail::READ_TRIES;
 use super::codex_mail_tests::{CODEX, Claude, SID, T, World, content, pump, send, world};
@@ -277,6 +280,7 @@ fn an_answer_from_a_pane_with_no_address_goes_once_it_has_one() {
     assert!(asker.next(1).is_none(), "still no address");
 
     w.pane_table.iter_mut().find(|p| p.sid == Some(SID)).unwrap().address = address;
+    assert!(w.bindings[&SID].recheck_at.is_some(), "the held answer has the thread looked at again");
     w.bindings.get_mut(&SID).unwrap().recheck_at = Some(0);
     w.reconcile_codex();
     let a = asker.next(10).expect("the answer went back");
@@ -285,4 +289,61 @@ fn an_answer_from_a_pane_with_no_address_goes_once_it_has_one() {
     w.bindings.get_mut(&SID).unwrap().reconciled = false;
     w.reconcile_codex();
     assert!(asker.next(1).is_none(), "once");
+}
+
+/// marspot lets go of the session (an update's restart, a new thread or
+/// process in the pane) with an answer held for an address and a
+/// question still owed: the session is told of each, not left thinking
+/// its asker will get them.
+#[test]
+fn letting_go_of_a_session_tells_it_of_held_answers_and_owed_questions() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-held");
+    let inbox = w.bindings[&SID].inbox.path.display().to_string();
+    send(&inbox, &question(&asker, "q-owed"));
+    pump(&mut w, 1);
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"inProgress","items":[{"type":"userMessage","clientId":"q-held"},{"type":"agentMessage","text":"nine","phase":null}]}]"#);
+    w.reconcile_codex();
+    w.pane_table.iter_mut().find(|p| p.sid == Some(SID)).unwrap().address = None;
+    note(&w0, &mut w, &ended("t1"));
+    assert!(told(&w0).is_empty(), "{:?}", told(&w0));
+
+    w.teardown();
+    let t = told(&w0);
+    assert_eq!(t.len(), 2, "{t:?}");
+    assert!(t[0].contains(short("q-held")) && t[0].contains("before it had one"), "{t:?}");
+    assert!(t[1].contains(short("q-owed")) && t[1].contains("before the turn that took the message up ended"), "{t:?}");
+    assert!(t.iter().all(|t| t.contains("was not delivered")), "{t:?}");
+    assert!(asker.next(1).is_none());
+}
+
+/// More answers wait for an address than are kept: the oldest is pushed
+/// out, and the session is told it was not delivered.
+#[test]
+fn a_held_answer_pushed_out_by_newer_ones_is_told_to_the_session() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-0");
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"inProgress","items":[{"type":"userMessage","clientId":"q-0"},{"type":"agentMessage","text":"nine","phase":null}]}]"#);
+    w.reconcile_codex();
+    let address = asker.socket.display().to_string();
+    let owe = |w: &mut Worker, id: &str, turn: &str| {
+        let o = Owed { id: id.into(), address: address.clone(), name: "asker#4751".into(), turn: Some(turn.into()) };
+        w.bindings.get_mut(&SID).unwrap().turns.fallback.owe(o);
+    };
+    for i in 1..16 {
+        owe(&mut w, &format!("q-{i}"), "t1");
+    }
+    w.pane_table.iter_mut().find(|p| p.sid == Some(SID)).unwrap().address = None;
+    note(&w0, &mut w, &ended("t1"));
+    assert!(told(&w0).is_empty(), "sixteen are kept: {:?}", told(&w0));
+
+    owe(&mut w, "q-16", "t2");
+    note(&w0, &mut w, &said("t2", "ten"));
+    note(&w0, &mut w, &ended("t2"));
+    let t = told(&w0);
+    assert_eq!(t.len(), 1, "{t:?}");
+    assert!(t[0].contains(short("q-0")) && t[0].contains("was not delivered: this pane had no address to send it from for too long"), "{t:?}");
+    assert!(asker.next(1).is_none());
 }
