@@ -95,29 +95,39 @@ impl Inbox {
     }
 }
 
-/// The `marspot-peer` binary: `MARSPOT_PEER_BIN`, then the one the app
-/// bundle ships beside this shell, then `PATH`, then where
-/// `install-local` puts it.
+/// The `marspot-peer` binary: `MARSPOT_PEER_BIN`, then the binaries
+/// tree an update runs from, then the one the app bundle ships beside
+/// this shell, then `PATH`, then where `install-local` puts it.
 ///
-/// The bundle's first: on a machine that has only the app, nothing
-/// else has put the helper anywhere.  A shell that updated itself runs
-/// from outside the bundle and is told where the bundle is.
+/// The tree's first: a silent update and an install put the release's
+/// own there, while the bundle keeps the one of the disk image it came
+/// from.  Then the bundle's: on a machine that has only the app,
+/// nothing else has put the helper anywhere.  A shell that updated
+/// itself runs from outside the bundle and is told where the bundle is.
 pub(super) fn peer_bin() -> Option<PathBuf> {
+    peer_bins().into_iter().next()
+}
+
+/// Every `marspot-peer` that exists, in [`peer_bin`]'s order.  A hook or
+/// MCP command written before the binaries tree had one still names a
+/// later entry, and the session that read it runs that one until it
+/// restarts.
+pub(super) fn peer_bins() -> Vec<PathBuf> {
     if let Some(p) = std::env::var_os("MARSPOT_PEER_BIN") {
-        return Some(PathBuf::from(p));
+        return vec![PathBuf::from(p)];
     }
+    let tree = marspot_term::paths::binaries_root().join("current");
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let bundle_dir = std::env::var_os("MARSPOT_BUNDLE_DIR").map(PathBuf::from);
-    if let Some(p) = exe_dir.into_iter().chain(bundle_dir).map(|d| d.join("marspot-peer")).find(|p| p.is_file()) {
-        return Some(p);
+    let on_path = std::env::var_os("PATH").into_iter().flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>()).find(|d| d.join("marspot-peer").is_file());
+    let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin"));
+    let mut out: Vec<PathBuf> = Vec::new();
+    for p in std::iter::once(tree).chain(exe_dir).chain(bundle_dir).chain(on_path).chain(home).map(|d| d.join("marspot-peer")) {
+        if p.is_file() && !out.contains(&p) {
+            out.push(p);
+        }
     }
-    let on_path = std::env::var_os("PATH")
-        .into_iter()
-        .flat_map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
-        .map(|d| d.join("marspot-peer"))
-        .find(|p| p.is_file());
-    let home = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/bin/marspot-peer"));
-    on_path.or(home.filter(|p| p.is_file()))
+    out
 }
 
 fn accept_loop(listener: UnixListener, stop: Arc<AtomicBool>, key: u64, address: String, relay: PathBuf, tx: SyncSender<Event>) {
@@ -271,6 +281,21 @@ mod tests {
         marspot_term::test_env::built_binary("marspot-peer")
     }
 
+    /// What an update or an install put in the binaries tree comes before
+    /// the one the app bundle was shipped with.
+    #[test]
+    fn the_trees_marspot_peer_comes_before_the_bundles() {
+        let mut sb = marspot_term::test_env::sandbox_state_dir();
+        let bundle = marspot_term::test_env::TempDir::new("bundle");
+        std::fs::write(bundle.join("marspot-peer"), b"the disk image's").unwrap();
+        sb.env.set("MARSPOT_BUNDLE_DIR", bundle.path()).remove("MARSPOT_PEER_BIN");
+        assert_eq!(peer_bin(), Some(bundle.join("marspot-peer")));
+        let current = sb.path().join("binaries/current");
+        std::fs::create_dir_all(&current).unwrap();
+        std::fs::write(current.join("marspot-peer"), b"the release's").unwrap();
+        assert_eq!(peer_bin(), Some(current.join("marspot-peer")));
+    }
+
     /// The message process asks for answers: each frame gets `ok` or
     /// `full`, in order, and a full queue sends no receipt of its own.
     #[test]
@@ -299,8 +324,8 @@ mod tests {
 
     #[test]
     fn frames_reach_the_worker_through_the_relay_and_close_removes_its_sockets() {
-        // SAFETY: the only test in this binary that reads the variable
-        unsafe { std::env::set_var("MARSPOT_PEER_BIN", relay_bin()) };
+        let mut env = marspot_term::test_env::EnvGuard::new();
+        env.set("MARSPOT_PEER_BIN", relay_bin());
         let d = dir();
         // the private sockets live in the state dir, which a sandbox can
         // put past the 104 bytes a sockaddr_un declares

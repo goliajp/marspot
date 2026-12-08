@@ -12,19 +12,28 @@ use std::time::SystemTime;
 /// of their session's turns.
 const LAST_SILENT: [u64; 3] = [0, 7, 1187];
 
-/// Whether the hooks of the installed marspot-peer report no turns;
-/// true as well with none installed, when there are no hooks.
+/// Whether the hooks of some installed marspot-peer report no turns;
+/// true as well with none installed, when there are no hooks.  Every
+/// copy counts, not only the one new configs name: a session started
+/// before an update re-pointed its hooks keeps running the copy it was
+/// given (the app bundle's, say) until it restarts.
 pub(super) fn silent_hooks() -> bool {
-    type Seen = (PathBuf, Option<SystemTime>, bool);
-    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
-    let Some(bin) = super::inbox::peer_bin() else { return true };
-    let at = std::fs::metadata(&bin).and_then(|m| m.modified()).ok();
+    type Seen = Vec<(PathBuf, Option<SystemTime>)>;
+    static SEEN: Mutex<Option<(Seen, bool)>> = Mutex::new(None);
+    let bins = super::inbox::peer_bins();
+    if bins.is_empty() {
+        return true;
+    }
+    let now: Seen = bins.into_iter().map(|b| {
+        let at = std::fs::metadata(&b).and_then(|m| m.modified()).ok();
+        (b, at)
+    }).collect();
     let mut seen = SEEN.lock().unwrap_or_else(PoisonError::into_inner);
     match &*seen {
-        Some((b, t, silent)) if *b == bin && *t == at => *silent,
+        Some((s, silent)) if *s == now => *silent,
         _ => {
-            let silent = is_silent(&bin);
-            *seen = Some((bin, at, silent));
+            let silent = now.iter().any(|(b, _)| is_silent(b));
+            *seen = Some((now, silent));
             silent
         }
     }
@@ -52,5 +61,23 @@ mod tests {
         assert!(is_silent(&f), "no number in it");
         std::fs::remove_file(&f).unwrap();
         assert!(is_silent(&f), "no file");
+    }
+
+    /// After an update from 0.23.0 the tree holds the release's peer and
+    /// the bundle still the disk image's: sessions started before the
+    /// update run the bundle's hooks, so the hooks stay silent.
+    #[test]
+    fn an_old_copy_beside_a_new_one_keeps_the_hooks_silent() {
+        let mut sb = marspot_term::test_env::sandbox_state_dir();
+        let (bundle, home) = (marspot_term::test_env::TempDir::new("bundle"), marspot_term::test_env::TempDir::new("home"));
+        sb.env.set("MARSPOT_BUNDLE_DIR", bundle.path()).set("HOME", home.path()).set("PATH", "/usr/bin:/bin").remove("MARSPOT_PEER_BIN");
+        let vers = |shell: &str| format!("\0MARSPOT_LAYER_VERS=shell:{shell}|core:0.12.900|session:0.11.525|END\0");
+        let current = sb.path().join("binaries/current");
+        std::fs::create_dir_all(&current).unwrap();
+        std::fs::write(current.join("marspot-peer"), vers("0.7.1429")).unwrap();
+        std::fs::write(bundle.join("marspot-peer"), vers("0.7.1187")).unwrap();
+        assert!(silent_hooks(), "the bundle's old copy");
+        std::fs::remove_file(bundle.join("marspot-peer")).unwrap();
+        assert!(!silent_hooks(), "only the release's copy");
     }
 }

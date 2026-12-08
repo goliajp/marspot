@@ -177,6 +177,11 @@ impl Plugin for PeerbusPlugin {
         // app share the registry and must not clear each other's.
         let root = marspot_term::paths::state_root();
         let owner = root.canonicalize().unwrap_or(root).to_string_lossy().into_owned();
+        // what an update staged is for the image it started, and the
+        // hook and MCP settings written from here on name its path
+        if let Err(e) = marspot_term::updater::promote_pending_peer() {
+            marspot_term::lx_warn!("peerbus.peer.promote_failed", &e.to_string());
+        }
         // first: the worker takes back the inboxes it keeps
         self.mail = Some(mail_proc::Keeper::start(mail_proc::dir(), mail_proc::bin));
         let (tx, rx) = sync_channel(CHANNEL);

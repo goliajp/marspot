@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1428"  # the updater stages and fetches marspot-peer like the other binaries
+shell   = "0.7.1429"  # peerbus takes a staged marspot-peer and looks in binaries/current first
 core    = "0.12.976"  # links the pane PATH that starts with binaries/current
 session = "0.11.563"  # a pane's PATH starts with binaries/current
