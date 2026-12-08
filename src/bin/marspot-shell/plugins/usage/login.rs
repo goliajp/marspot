@@ -20,9 +20,9 @@ pub(super) struct Login {
     pub logged_in: Option<bool>,
     /// Unix seconds these were read.
     pub read_at: Option<i64>,
-    /// Unix seconds a login was last found stored for the account, for
-    /// one whose token gives no end and that was never read: finding
-    /// none later is then a login gone.
+    /// Unix seconds a login was last found stored for the account, set
+    /// on every pass that finds one: finding none later is then a login
+    /// gone, also for one whose token gives no end and was never read.
     pub stored_at: Option<i64>,
 }
 
