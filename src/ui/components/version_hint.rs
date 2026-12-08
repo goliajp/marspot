@@ -61,6 +61,12 @@ pub fn hand_over(old: &str, now: Instant) -> bool {
     true
 }
 
+/// Forget the handover, shown or not.  It is one per process, so a
+/// test that reads it starts from here.
+pub fn clear() {
+    *handover() = None;
+}
+
 /// Paint with the hint's text, while there is one.
 pub fn with_text<R>(f: impl FnOnce(&str) -> R) -> Option<R> {
     handover().as_ref().map(|h| f(&h.text))

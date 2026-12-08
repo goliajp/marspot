@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1490"  # a usage-limit panel refuses the pane's model only without a limit line, and enters only what the live frame shows
-core    = "0.12.980"  # read a pane's live frame alone, and the sequence it was published at
+shell   = "0.7.1491"  # the HelloAck and CoreVersion handling move into methods a test can drive
+core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

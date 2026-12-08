@@ -5,7 +5,7 @@ const OLD: &str = "0.23.0 (core 0.12.900)";
 
 /// The handover is one per process; each test starts from none.
 fn fresh() {
-    *handover() = None;
+    clear();
 }
 
 #[test]

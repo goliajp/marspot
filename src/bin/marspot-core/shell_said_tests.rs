@@ -14,6 +14,7 @@ fn hint() -> Option<String> {
 
 #[test]
 fn the_core_says_its_version_after_the_ack() {
+    version_hint::clear();
     let sb = Sandbox::new();
     let mut app = app_of(&sb, &[]);
     let mut acks = Vec::new();
@@ -25,6 +26,7 @@ fn the_core_says_its_version_after_the_ack() {
 
 #[test]
 fn a_version_handed_over_puts_the_hint_up_and_asks_for_the_frame() {
+    version_hint::clear();
     let sb = Sandbox::new();
     let mut app = app_of(&sb, &[]);
     win!(app, 0).needs_render = false;
@@ -35,6 +37,7 @@ fn a_version_handed_over_puts_the_hint_up_and_asks_for_the_frame() {
 
 #[test]
 fn a_restart_on_the_same_version_shows_nothing() {
+    version_hint::clear();
     let sb = Sandbox::new();
     let mut app = app_of(&sb, &[]);
     win!(app, 0).needs_render = false;

@@ -22,60 +22,7 @@ impl ShellApp {
                     c.paced = true;
                 }
             }
-            ShellInbox::HelloAck(v) => {
-                if v == PROTO_VERSION {
-                    if let Some(c) = self.active.as_mut() {
-                        c.hello_acked = true;
-                        // The PONG deadline starts **here**, not at
-                        // spawn.  `last_pong_at` is seeded at spawn as
-                        // a freebie, but booting is not free: attach
-                        // the surfaces, reattach thirteen L3s, build
-                        // the layout.  On a loaded machine that took
-                        // 20 s, so the moment this core became able to
-                        // answer, its deadline had already expired and
-                        // step 4 killed it in the same tick — 184 ms
-                        // after the handshake it had just completed.
-                        // The replacement hit the same wall, and the
-                        // one after that, until the crash budget
-                        // tripped and the window bricked behind
-                        // "please restart the app"
-                        // (2026-08-11T13:21–13:22Z, four restarts, one
-                        // signature).  A deadline that starts before
-                        // the peer can reply measures our boot, not
-                        // its health.
-                        let now = Instant::now();
-                        c.last_pong_at = now;
-                        c.next_ping_at = now + PING_INTERVAL;
-                    }
-                    lx_event!("HELLO_ACK", "core handshake OK", v = v);
-                    sup_log::log("HELLO_ACK", &format!("v={v}"));
-                    self.replay_pane_wheel_keys();
-                    marspot::app_strip_keys::clear_strip_keys();
-                    // Every core that becomes the active one comes
-                    // through here (boot, restart, update swap).
-                    self.pane_look.core_replaced();
-                    self.flush_pane_decls();
-                    self.show_early_frames();
-                    self.send_install_asks(true);
-                    self.send_version_from();
-                } else {
-                    lx_event!(
-                        "HELLO_MISMATCH",
-                        "HelloAck disagrees with shell version; killing core",
-                        core_v = v,
-                        shell_v = PROTO_VERSION
-                    );
-                    sup_log::log("HELLO_MISMATCH", &format!("core_v={v} shell_v={PROTO_VERSION}"));
-                    // Kill the child but keep the conn — `spawned_at` and
-                    // `hello_acked == false` stay, so the HELLO timeout in
-                    // poll_supervisor respawns it.
-                    if let Some(c) = self.active.as_mut()
-                        && let Some(mut child) = c.child.take() {
-                            let _ = child.kill();
-                            let _ = child.wait();
-                        }
-                }
-            }
+            ShellInbox::HelloAck(v) => self.on_active_hello_ack(v),
             ShellInbox::Pong(nonce) => {
                 if let Some(c) = self.active.as_mut()
                     && nonce == c.last_ping_nonce {
@@ -90,11 +37,7 @@ impl ShellApp {
                 }
             }
             ShellInbox::PointerShape(shape) => marspot::app_pointer::set_shape(shape),
-            ShellInbox::CoreVersion(line) => {
-                if let Some(c) = self.active.as_mut() {
-                    c.version = Some(line);
-                }
-            }
+            ShellInbox::CoreVersion(line) => self.on_core_version(line),
             ShellInbox::CaretRect(rect, window_id) => {
                 // NOT `ctx` — the control socket is drained in
                 // `user_event`, which is an event about the process and
@@ -253,6 +196,70 @@ impl ShellApp {
                     self.quit(ctx);
                 }
             }
+        }
+    }
+
+    /// The active core answered the hello: settle it when it speaks
+    /// this shell's protocol, kill it when it does not.
+    pub(super) fn on_active_hello_ack(&mut self, v: u32) {
+        if v == PROTO_VERSION {
+            if let Some(c) = self.active.as_mut() {
+                c.hello_acked = true;
+                // The PONG deadline starts **here**, not at
+                // spawn.  `last_pong_at` is seeded at spawn as
+                // a freebie, but booting is not free: attach
+                // the surfaces, reattach thirteen L3s, build
+                // the layout.  On a loaded machine that took
+                // 20 s, so the moment this core became able to
+                // answer, its deadline had already expired and
+                // step 4 killed it in the same tick — 184 ms
+                // after the handshake it had just completed.
+                // The replacement hit the same wall, and the
+                // one after that, until the crash budget
+                // tripped and the window bricked behind
+                // "please restart the app"
+                // (2026-08-11T13:21–13:22Z, four restarts, one
+                // signature).  A deadline that starts before
+                // the peer can reply measures our boot, not
+                // its health.
+                let now = Instant::now();
+                c.last_pong_at = now;
+                c.next_ping_at = now + PING_INTERVAL;
+            }
+            lx_event!("HELLO_ACK", "core handshake OK", v = v);
+            sup_log::log("HELLO_ACK", &format!("v={v}"));
+            self.replay_pane_wheel_keys();
+            marspot::app_strip_keys::clear_strip_keys();
+            // Every core that becomes the active one comes
+            // through here (boot, restart, update swap).
+            self.pane_look.core_replaced();
+            self.flush_pane_decls();
+            self.show_early_frames();
+            self.send_install_asks(true);
+            self.send_version_from();
+        } else {
+            lx_event!(
+                "HELLO_MISMATCH",
+                "HelloAck disagrees with shell version; killing core",
+                core_v = v,
+                shell_v = PROTO_VERSION
+            );
+            sup_log::log("HELLO_MISMATCH", &format!("core_v={v} shell_v={PROTO_VERSION}"));
+            // Kill the child but keep the conn — `spawned_at` and
+            // `hello_acked == false` stay, so the HELLO timeout in
+            // poll_supervisor respawns it.
+            if let Some(c) = self.active.as_mut()
+                && let Some(mut child) = c.child.take() {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                }
+        }
+    }
+
+    /// The active core said the version line it runs.
+    pub(super) fn on_core_version(&mut self, line: String) {
+        if let Some(c) = self.active.as_mut() {
+            c.version = Some(line);
         }
     }
 }

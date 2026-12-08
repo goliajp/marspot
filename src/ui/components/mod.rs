@@ -84,6 +84,8 @@ mod chrome_snapshot_tests;
 #[cfg(test)]
 mod version_hint_snapshot_tests;
 #[cfg(test)]
+mod version_hint_view_line_tests;
+#[cfg(test)]
 mod reset_snapshot_tests;
 #[cfg(test)]
 mod login_card_snapshot_tests;
