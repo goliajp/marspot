@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Signing refusal, and the binaries install-local writes to
-# binaries/current/ outside the layer swap (marspot-mail, marspot-remote).
+# binaries/current/ outside the layer swap (marspot-mail, marspot-remote,
+# marspot-peer).
 #
 # Sourced by install-local.sh, which sets TARGET, TREE and SIGN_ID.  Run
 # directly, it says whether two binaries are one build product:

@@ -29,6 +29,7 @@ fn identity_reads_the_layer_number_and_build_time() {
     assert_eq!(id.built.as_deref(), Some("2026-12-02T11:45:58Z"));
     assert_eq!(id.sha.as_deref(), Some("efb0b9c6"));
     assert_eq!(identity_of(&p, "marspot-mail").unwrap().layer, None);
+    assert_eq!(identity_of(&p, "marspot-peer").unwrap().layer, Some(vec![0, 7, 900]));
     let local = binary(&dir, "local", "efb0b9c6", "2026-12-02T20:45:58", "0.7.900", "0.12.926");
     assert_eq!(identity_of(&local, "marspot-core").unwrap().built.as_deref(), Some("2026-12-02T20:45:58"));
 }

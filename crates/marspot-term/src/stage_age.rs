@@ -32,7 +32,8 @@ pub struct Identity {
 /// The layer a binary belongs to, for its build number.
 fn layer_of(bin: &str) -> Option<&'static str> {
     match bin {
-        "marspot-shell" => Some("shell"),
+        // marspot-peer carries the shell's build number it was built with
+        "marspot-shell" | "marspot-peer" => Some("shell"),
         "marspot-core" => Some("core"),
         "marspot-session" => Some("session"),
         _ => None,

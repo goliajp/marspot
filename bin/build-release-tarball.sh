@@ -12,14 +12,18 @@
 #   │                      binary in lockstep with core)
 #   ├── marspot-mail      (the message process — staged, and promoted
 #   │                      by the shell before it starts one)
-#   └── marspot-remote    (the remote clients' process — staged, and
-#                          promoted by the shell as it starts)
+#   ├── marspot-remote    (the remote clients' process — staged, and
+#   │                      promoted by the shell as it starts)
+#   └── marspot-peer      (what the agents' hooks and MCP servers run —
+#                          staged, and promoted by the shell as it
+#                          starts; the app bundle's copy stays the one
+#                          of the disk image)
 #
 # Optional: `--marspot` also includes the legacy single-binary
 # `marspot` for backward compat with v1 single-binary tarballs.
 #
 # Usage:
-#   bin/build-release-tarball.sh                 # build all five
+#   bin/build-release-tarball.sh                 # build all six
 #   bin/build-release-tarball.sh --output /tmp/foo.tar.gz
 #   bin/build-release-tarball.sh --strip         # `strip` the
 #                                                 # binaries first
@@ -62,7 +66,7 @@ while (( $# )); do
       if (( $# )) && [[ "$1" != -* ]]; then SIGN_KEY="$1"; shift; fi
       ;;
     -h|--help)
-      sed -n '3,24p' "$0"
+      sed -n '3,27p' "$0"
       exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
@@ -74,7 +78,7 @@ done
 # silently disabled all three `--real` suites (real / negative /
 # adversarial update), each of which builds a tarball before it can test
 # anything, from 2026-06-17 until 2026-07-29.
-bins=(marspot-shell marspot-core marspot-session marspot-mail marspot-remote)
+bins=(marspot-shell marspot-core marspot-session marspot-mail marspot-remote marspot-peer)
 (( INCLUDE_MARSPOT )) && bins+=(marspot)
 
 echo "==> building release binaries"

@@ -16,7 +16,7 @@ fn serve_signed(r: &Release, body: Vec<u8>) {
 }
 
 /// The tree an updater that knew three binaries left: no marspot-mail,
-/// no marspot-remote.
+/// no marspot-remote, no marspot-peer.
 fn updated_by_three(r: &Release, version: &str) -> PathBuf {
     let current = r.sandbox.path().join("binaries/current");
     std::fs::create_dir_all(&current).unwrap();
@@ -45,7 +45,7 @@ fn what_the_update_left_out_comes_from_the_same_release() {
     r.offer("v0.24.0", r.tarball.clone(), true);
     assert_eq!(check_and_stage("0.24.0"), Ok(true));
     r.assert_nothing_staged("placed, not staged: nothing is to be swapped");
-    for b in ["marspot-mail", "marspot-remote"] {
+    for b in ["marspot-mail", "marspot-remote", "marspot-peer"] {
         use std::os::unix::fs::PermissionsExt;
         let p = current.join(b);
         assert_eq!(std::fs::read_to_string(&p).unwrap(), format!("#!/bin/sh\n# {b}\n"));
@@ -120,11 +120,55 @@ fn left_out_binaries_come_from_this_versions_release_only() {
     for b in ["marspot-mail", "marspot-remote"] {
         std::fs::write(bundle.join(b), b"the bundle's").unwrap();
     }
+    std::fs::write(current.join("marspot-peer"), b"an install's own").unwrap();
     r.sandbox.env.set("MARSPOT_BUNDLE_DIR", &bundle);
     let asked = r.server.times_asked(ASSET);
     r.offer("v0.24.1", r.tarball.clone(), true);
     assert_eq!(check_and_stage("0.24.1"), Ok(false), "the bundle has them");
     assert_eq!(r.server.times_asked(ASSET), asked);
+}
+
+/// The bundle's marspot-peer is the one of the disk image it came from,
+/// so it is no reason to leave the release's out: it comes into
+/// `current/`, and the bundle's other binaries still serve.
+#[test]
+fn the_bundles_marspot_peer_does_not_count() {
+    let mut r = Release::new("v0.25.0");
+    let current = updated_by_three(&r, "0.25.0");
+    let bundle = r.sandbox.path().join("bundle");
+    std::fs::create_dir_all(&bundle).unwrap();
+    for b in ["marspot-mail", "marspot-remote", "marspot-peer"] {
+        std::fs::write(bundle.join(b), b"the bundle's").unwrap();
+    }
+    r.sandbox.env.set("MARSPOT_BUNDLE_DIR", &bundle);
+    assert_eq!(left_out(r.sandbox.path()), vec!["marspot-peer"]);
+    assert_eq!(check_and_stage("0.25.0"), Ok(true));
+    r.assert_nothing_staged("placed, not staged");
+    assert_eq!(std::fs::read_to_string(current.join("marspot-peer")).unwrap(), "#!/bin/sh\n# marspot-peer\n");
+    assert!(!current.join("marspot-mail").exists() && !current.join("marspot-remote").exists());
+    assert_eq!(std::fs::read(bundle.join("marspot-peer")).unwrap(), b"the bundle's");
+    assert!(left_out(r.sandbox.path()).is_empty());
+
+    // one staged by an update counts as well
+    std::fs::remove_file(current.join("marspot-peer")).unwrap();
+    let pending = r.sandbox.path().join("binaries/pending");
+    std::fs::create_dir_all(&pending).unwrap();
+    std::fs::write(pending.join("marspot-peer"), b"staged").unwrap();
+    assert!(left_out(r.sandbox.path()).is_empty());
+}
+
+/// A staged marspot-peer goes into `current/` like the other binaries
+/// the shell takes as it starts.
+#[test]
+fn a_staged_marspot_peer_is_promoted_into_current() {
+    let r = Release::new("v0.25.0");
+    let tree = r.sandbox.path().join("binaries");
+    std::fs::create_dir_all(tree.join("pending")).unwrap();
+    std::fs::write(tree.join("pending/marspot-peer"), b"the release's").unwrap();
+    assert!(promote_pending_peer().unwrap());
+    assert_eq!(std::fs::read(tree.join("current/marspot-peer")).unwrap(), b"the release's");
+    assert!(!tree.join("pending/marspot-peer").exists());
+    assert!(!promote_pending_peer().unwrap());
 }
 
 /// Without the network the look fails and the next poll finds them.

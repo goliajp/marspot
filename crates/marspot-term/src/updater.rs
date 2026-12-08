@@ -52,7 +52,7 @@ use unpack::unpack;
 use feed::{is_newer_than, scrape_asset_url, scrape_string};
 use fetch::{download_to, http_get};
 use place::{left_out, place_new};
-pub use place::{promote_pending_mail, promote_pending_remote, promote_pending_session};
+pub use place::{promote_pending_mail, promote_pending_peer, promote_pending_remote, promote_pending_session};
 #[cfg(test)]
 use place::promote_pending_in;
 use verify::verify_signature;
@@ -134,12 +134,14 @@ fn pending_binary_path(bin_name: &str) -> PathBuf {
 /// this order: a shell may swap images the moment its own pending slot
 /// fills, so everything it takes from `pending/` at its next start
 /// (marspot-mail, the message process; marspot-remote, the remote
-/// clients') and every layer below it is staged first, the shell last.  marspot-session swaps per pane with
+/// clients'; marspot-peer, the command the agents' hooks and MCP
+/// servers run) and every layer below it is staged first, the shell last.  marspot-session swaps per pane with
 /// replay, core next (no session loss), shell last (window flash).  A
 /// tarball missing any of these still stages the rest:
 /// `extract_binary` is a named lookup that soft-skips absentees, so
 /// legacy single-binary releases keep working.
-const STAGED_BINARIES: &[&str] = &["marspot-session", "marspot-core", "marspot-mail", "marspot-remote", "marspot-shell"];
+const STAGED_BINARIES: &[&str] =
+    &["marspot-session", "marspot-core", "marspot-mail", "marspot-remote", "marspot-peer", "marspot-shell"];
 
 /// The version to judge a release against: the newer of the running
 /// image's and the installed shell's.  The running image can be far
@@ -318,6 +320,7 @@ mod tests {
     fn the_shell_is_staged_last() {
         assert_eq!(STAGED_BINARIES.last(), Some(&"marspot-shell"));
         assert!(STAGED_BINARIES.contains(&"marspot-mail"));
+        assert!(STAGED_BINARIES.contains(&"marspot-peer"));
     }
 
     #[test]

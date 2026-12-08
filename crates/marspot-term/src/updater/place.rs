@@ -11,9 +11,16 @@ use std::path::Path;
 use super::unpack::strip_quarantine_xattrs;
 use super::{STAGED_BINARIES, cache_dir};
 
+/// Binaries whose copy beside this program or in the app bundle does
+/// not count as present.  The bundle keeps the marspot-peer of the disk
+/// image it came from, however many updates later, and the agents run
+/// whichever copy the shell finds; only one in the tree is of the
+/// running release.
+const TREE_ONLY: &[&str] = &["marspot-peer"];
+
 /// The binaries an update into `root` left out: the tree runs its own
 /// shell, and the binary is neither there, staged, beside this program
-/// nor in the app bundle.
+/// nor in the app bundle (the last two not for `TREE_ONLY`).
 pub(super) fn left_out(root: &Path) -> Vec<&'static str> {
     let tree = root.join("binaries");
     if !tree.join("current/marspot-shell").exists() {
@@ -21,8 +28,13 @@ pub(super) fn left_out(root: &Path) -> Vec<&'static str> {
     }
     let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let bundle = std::env::var_os("MARSPOT_BUNDLE_DIR").map(Into::into);
-    let dirs: Vec<_> = [Some(tree.join("current")), Some(tree.join("pending")), beside, bundle].into_iter().flatten().collect();
-    STAGED_BINARIES.iter().copied().filter(|b| !dirs.iter().any(|d| d.join(b).exists())).collect()
+    let in_tree = [tree.join("current"), tree.join("pending")];
+    let outside: Vec<_> = [beside, bundle].into_iter().flatten().collect();
+    let present = |b: &str| {
+        in_tree.iter().any(|d| d.join(b).exists())
+            || (!TREE_ONLY.contains(&b) && outside.iter().any(|d| d.join(b).exists()))
+    };
+    STAGED_BINARIES.iter().copied().filter(|b| !present(b)).collect()
 }
 
 /// Move the unpacked `part` to `dst` where there is nothing: a link,
@@ -62,6 +74,12 @@ pub fn promote_pending_mail() -> std::io::Result<bool> {
 /// starts.
 pub fn promote_pending_remote() -> std::io::Result<bool> {
     promote_pending_in(&cache_dir(), "marspot-remote")
+}
+
+/// The same for `pending/marspot-peer`, which the shell takes as it
+/// starts, before it writes the agents' hook and MCP settings.
+pub fn promote_pending_peer() -> std::io::Result<bool> {
+    promote_pending_in(&cache_dir(), "marspot-peer")
 }
 
 pub(super) fn promote_pending_in(root: &Path, bin: &str) -> std::io::Result<bool> {

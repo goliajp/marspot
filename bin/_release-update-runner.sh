@@ -141,6 +141,15 @@ since_swap
 check "it listens" wait_for 20 test -s "$STATE/remote/listen"
 pairing() { [ -n "$(env -i HOME="$FRESH" PATH=/usr/bin:/bin "$TREE/current/marspot-remote" pair --dir "$STATE/remote" --relay 127.0.0.1:9)" ]; }
 check "a pairing can be started" pairing
+# the agents' hooks run the marspot-peer the shell finds first, which is
+# the one in the state directory; the bundle keeps the disk image's
+PEER_MEMBER="$(grep -E '(^|/)marspot-peer$' <<<"$BINS" || true)"
+peer_is_the_releases() {
+  [ -n "$PEER_MEMBER" ] && tar -xzOf "$REMOTE/serve/$TAR" "$PEER_MEMBER" | cmp -s - "$TREE/current/marspot-peer"
+}
+check "the release's marspot-peer is in the state directory" peer_is_the_releases
+peer_answers() { env -i HOME="$FRESH" PATH=/usr/bin:/bin "$TREE/current/marspot-peer" --help >/dev/null 2>&1; }
+check "it runs" peer_answers
 [ "$MESSAGES" -eq 0 ] || messages_end
 for b in $BINS; do
   check "$b in place carries the Developer ID" team "$TREE/current/$b"

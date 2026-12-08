@@ -28,7 +28,8 @@
 #
 # Afterwards every binary the release holds has to be in the state
 # directory, signed, the message process and the remote clients' running
-# from there, and a pairing can be started.
+# from there, and a pairing can be started; the marspot-peer there has to
+# be the release's own, not the disk image's the bundle keeps.
 #
 # It opens windows and a Dock tile, so it runs under the runner's gui
 # lock (one such job per host at a time), and only while no other job of

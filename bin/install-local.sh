@@ -216,14 +216,19 @@ else
   echo "==> marspot-peer not built (--no-build): ~/.local/bin/marspot-peer left as it was"
 fi
 
-# ── 1c'. marspot-mail, marspot-remote ─────────────────────────────
+# ── 1c'. marspot-mail, marspot-remote, marspot-peer ───────────────
 # Not layers of the swap: the shell starts them from binaries/current/
 # first (marspot-mail, the message process; marspot-remote, the remote
 # clients' process when remote access is on).  A running message
 # process is replaced by the next image of the shell, records and
 # inboxes carried over; a running marspot-remote by its next start.
+# The shell also names binaries/current/marspot-peer in the agents'
+# hook and MCP settings before the one above, and a silent update
+# keeps that copy current, so an install refreshes it too: otherwise
+# the copy an update once put there wins over this build.
 install_current marspot-mail
 install_current marspot-remote
+install_current marspot-peer
 
 # ── 2. Scaffold the bundle ────────────────────────────────────────
 # One builder, shared with the release workflow — see
