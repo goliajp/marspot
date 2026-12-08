@@ -5,7 +5,8 @@ use marspot_peer::envelope::{self, Header, Mode};
 use marspot_peer::frame::{self, Priority};
 use marspot_peer::json::parse;
 
-use super::codex_mail_tests::{CODEX, Claude, SID, T, content, pump, send, world};
+use super::codex_mail_tests::{CODEX, Claude, SID, T, World, content, pump, send, world};
+use super::worker::Worker;
 
 fn question(from: &Claude, id: &str) -> String {
     let f = format!("uds:{}", from.socket.display());
@@ -89,4 +90,93 @@ fn a_question_around_the_record_the_first_turn_took_up_unheard_is_answered() {
     w.bindings.get_mut(&SID).unwrap().reconciled = false;
     w.reconcile_codex();
     assert!(asker.next(1).is_none(), "once");
+}
+
+/// A worker whose codex session was handed `id` straight to its inbox,
+/// around the record, before its thread could be followed.
+fn handed_around_the_record(w0: &World, asker: &Claude, id: &str) -> Worker {
+    w0.daemon.state.lock().unwrap().refused.push("thread/resume");
+    let mut w = w0.worker();
+    assert!(!w.bindings[&SID].subscribed);
+    w.bindings.get_mut(&SID).unwrap().class = Mode::Bypass;
+    w0.daemon.state.lock().unwrap().refused.clear();
+    w0.panes(&mut w, asker);
+    let inbox = w.bindings[&SID].inbox.path.display().to_string();
+    send(&inbox, &question(asker, id));
+    pump(&mut w, 1);
+    assert_eq!(w0.phase(id), None, "not in the record");
+    w
+}
+
+/// The thread is followed, with `turns` (oldest first) what codex lists.
+fn follow(w0: &World, w: &mut Worker, turns: &str) {
+    w0.daemon.state.lock().unwrap().read_turns.push((T.into(), parse(turns).unwrap()));
+    let idle = parse(&format!(r#"{{"method":"thread/status/changed","params":{{"threadId":"{T}","status":{{"type":"idle"}}}}}}"#)).unwrap();
+    w.on_note(&w0.home, &idle);
+    assert!(w.bindings[&SID].subscribed);
+    w.read_unheard_ends();
+}
+
+fn note(w0: &World, w: &mut Worker, m: &str) {
+    w.on_note(&w0.home, &parse(m).unwrap());
+}
+
+fn said(turn: &str, text: &str) -> String {
+    format!(r#"{{"method":"item/completed","params":{{"threadId":"{T}","turnId":"{turn}","item":{{"type":"agentMessage","id":"m2","text":"{text}","phase":null}}}}}}"#)
+}
+
+fn ended(turn: &str) -> String {
+    format!(r#"{{"method":"turn/completed","params":{{"threadId":"{T}","turn":{{"id":"{turn}","status":"completed"}}}}}}"#)
+}
+
+fn told(w0: &World) -> Vec<String> {
+    w0.daemon.state.lock().unwrap().inputs.iter().filter(|i| i.contains("your turn's answer")).cloned().collect()
+}
+
+const TO_ASKER: &str = r#"{"type":"mcpToolCall","server":"marspot","tool":"SendMessage","status":"completed","arguments":{"to":"asker#4751"}}"#;
+
+/// A turn still running when it is read back already sent the asker its
+/// answer: what it says after that, heard live, is not sent a second time.
+#[test]
+fn a_running_turn_read_back_that_answered_the_asker_is_not_relayed() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-sent");
+    follow(&w0, &mut w, &format!(r#"[{{"id":"t1","status":"inProgress","items":[{{"type":"userMessage","clientId":"q-sent"}},{TO_ASKER}]}}]"#));
+    w.reconcile_codex();
+    note(&w0, &mut w, &said("t1", "sent it"));
+    note(&w0, &mut w, &ended("t1"));
+    assert!(asker.next(2).is_none(), "the turn answered itself");
+    assert!(told(&w0).is_empty(), "nothing to tell");
+}
+
+/// A turn still running when it is read back said its answer before:
+/// at its end, heard live with nothing said since, that answer goes to
+/// the asker.
+#[test]
+fn a_running_turn_read_back_relays_what_it_said_before() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-said");
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"inProgress","items":[{"type":"userMessage","clientId":"q-said"},{"type":"agentMessage","text":"nine","phase":null}]}]"#);
+    w.reconcile_codex();
+    assert!(asker.next(1).is_none(), "not before the turn ends");
+    note(&w0, &mut w, &ended("t1"));
+    let a = asker.next(10).expect("the answer went back");
+    assert!(content(&a).body.ends_with("nine"));
+    assert!(told(&w0).iter().any(|t| t.contains("was sent to asker#")), "{:?}", told(&w0));
+}
+
+/// A turn that took the question up and ended saying nothing: the
+/// session is told its asker got no answer.
+#[test]
+fn a_turn_that_said_nothing_tells_the_session() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-mute");
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"inProgress","items":[{"type":"userMessage","clientId":"q-mute"}]}]"#);
+    w.reconcile_codex();
+    note(&w0, &mut w, &ended("t1"));
+    assert!(asker.next(1).is_none());
+    assert!(told(&w0).iter().any(|t| t.contains("was not delivered")), "{:?}", told(&w0));
 }

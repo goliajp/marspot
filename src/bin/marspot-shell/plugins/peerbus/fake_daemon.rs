@@ -47,6 +47,8 @@ pub(in crate::plugins) struct State {
     pub read_turns: Vec<(String, Value)>,
     /// What `thread/queue/list` lists, per thread: client ids.
     pub queue: Vec<(String, String)>,
+    /// `thread/turns/list` gives `limit` turns a page, as codex does.
+    pub turns_paged: bool,
 }
 
 pub(in crate::plugins) struct Daemon {
@@ -172,7 +174,15 @@ fn answer(state: &Mutex<State>, method: &str, params: Option<&Value>) -> Result<
         "thread/turns/list" => {
             let running = s.turns.iter().filter(|(t, _)| *t == id).map(|(_, turn)| obj([("id", Value::from(turn.as_str())), ("status", Value::from("inProgress"))]));
             let finished = s.read_turns.iter().filter(|(t, _)| *t == id).flat_map(|(_, v)| v.arr().iter().rev().cloned());
-            Ok(obj([("data", Value::Arr(running.chain(finished).collect()))]))
+            let all: Vec<Value> = running.chain(finished).collect();
+            if !s.turns_paged {
+                return Ok(obj([("data", Value::Arr(all))]));
+            }
+            let limit = params.and_then(|p| p.get("limit")).and_then(Value::i64).map_or(all.len(), |n| n as usize);
+            let from: usize = params.and_then(|p| p.str_at("cursor")).and_then(|c| c.parse().ok()).unwrap_or(0);
+            let to = (from + limit).min(all.len());
+            let next = if to < all.len() { Value::from(to.to_string().as_str()) } else { Value::Null };
+            Ok(obj([("data", Value::Arr(all[from..to].to_vec())), ("nextCursor", next)]))
         }
         _ => Err(format!("{method}: not served here")),
     }
