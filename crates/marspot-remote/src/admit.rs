@@ -258,12 +258,14 @@ mod tests {
 
     #[test]
     fn a_linger_ends_at_its_cap_on_a_carrier_that_times_each_read() {
-        // four reads of 700 ms each would be 2.8 s with a time per read
-        let mut r = Trickle { every: Duration::from_millis(700), timeout: None };
+        // with a time per read of what was left when it was set, four
+        // reads of 1.5 s each take 6 s; the cap is 2 s.  The 1.5 s of
+        // slack covers a loaded runner and still misses 6 s by 2.5 s
+        let mut r = Trickle { every: Duration::from_millis(1500), timeout: None };
         let at = Instant::now();
         linger(&mut r);
         let took = at.elapsed();
-        assert!(took >= LINGER - Duration::from_millis(50) && took < LINGER + Duration::from_millis(400), "{took:?}");
+        assert!(took >= LINGER - Duration::from_millis(50) && took < LINGER + Duration::from_millis(1500), "{took:?}");
     }
 
     #[test]
