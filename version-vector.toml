@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1470"  # a failure to close a proven pairing offer says how far closing got
+shell   = "0.7.1471"  # texts and lines left unsynced on a day are synced when the next day begins
 core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

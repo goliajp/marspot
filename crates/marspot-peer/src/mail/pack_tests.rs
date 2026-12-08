@@ -90,3 +90,26 @@ fn a_text_an_earlier_build_wrote_to_its_own_file_still_reads() {
     assert_eq!(b.log.read_body(T0, "old").unwrap(), "from before");
     assert_eq!(b.log.read_body(T0, "new").unwrap(), "packed");
 }
+
+#[test]
+fn texts_and_lines_left_unsynced_on_a_day_are_synced_when_the_next_day_begins() {
+    let d = Dir::new();
+    let mut b = Book::open(&d.0, RETENTION).unwrap();
+    let mut n = 0;
+    let relay = exchange(&mut b, "q1", T0, &mut n);
+    let next = T0 + 2 * 60 * MIN;
+    let (old, new) = (day_of(T0), day_of(next));
+    assert_ne!(old, new);
+    let bodies = d.0.join("bodies");
+    let at = |day: &str| (bodies.join(day).join("pack"), d.0.join(format!("{day}.log")));
+    let ((old_pack, old_log), (new_pack, new_log)) = (at(&old), at(&new));
+
+    b.log.syncs.seen.clear();
+    take(&mut b, submit("q2", "a#1", "b#2", "next day"), next, &mut n);
+    assert_eq!(
+        b.log.syncs.seen,
+        [old_pack, bodies.clone(), bodies.join(&new), old_log, d.0.clone(), new_pack, new_log],
+        "the relay's text and line left on the old day reach the drive before the new day's"
+    );
+    assert!(b.log.read_body(T0, &relay).unwrap().contains("answer to q1"));
+}

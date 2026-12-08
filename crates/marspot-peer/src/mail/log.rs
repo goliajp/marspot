@@ -67,6 +67,8 @@ pub struct Log {
     /// The day of the file being appended to, and the file.
     day: String,
     file: Option<File>,
+    /// Lines written to `file` since its last fsync.
+    file_dirty: bool,
     pub(super) sizes: Sizes,
     pub(super) retention: Retention,
     since_snapshot: u32,
@@ -115,7 +117,7 @@ impl Log {
         // what an earlier build kept open and this one's rules call over
         mail.open.retain(|_, m| !m.closed());
         let sizes = Sizes::scan(dir, &days)?;
-        let log = Log { dir: dir.to_path_buf(), day: String::new(), file: None, sizes, retention, since_snapshot: 0, full: false, full_changes: 0, pack: None, recent: Vec::new(), syncs };
+        let log = Log { dir: dir.to_path_buf(), day: String::new(), file: None, file_dirty: false, sizes, retention, since_snapshot: 0, full: false, full_changes: 0, pack: None, recent: Vec::new(), syncs };
         Ok((log, mail))
     }
 
@@ -143,6 +145,11 @@ impl Log {
     }
 
     fn switch(&mut self, day: &str) -> io::Result<()> {
+        // the day being left gets no later sync from this run
+        if let Some(f) = self.file.as_ref().filter(|_| self.file_dirty) {
+            self.syncs.file(f, &self.dir.join(format!("{}.log", self.day)))?;
+            self.file_dirty = false;
+        }
         let path = self.dir.join(format!("{day}.log"));
         let new = !path.exists();
         let f = OpenOptions::new().create(true).append(true).open(&path)?;
@@ -163,6 +170,7 @@ impl Log {
         if let Some(f) = self.file.as_mut() {
             f.write_all(buf.as_bytes())?;
             self.sizes.add_log(&self.day, buf.len() as u64);
+            self.file_dirty = true;
         }
         buf.clear();
         Ok(())
@@ -180,10 +188,11 @@ impl Log {
             self.syncs.file(&p.file, &path)?;
             p.dirty = false;
         }
-        match self.file.as_ref() {
-            Some(f) => self.syncs.file(f, &self.dir.join(format!("{}.log", self.day))),
-            None => Ok(()),
+        if let Some(f) = self.file.as_ref() {
+            self.syncs.file(f, &self.dir.join(format!("{}.log", self.day)))?;
+            self.file_dirty = false;
         }
+        Ok(())
     }
 
     /// Append message `id`'s text to the pack of the day it is
@@ -209,6 +218,10 @@ impl Log {
     }
 
     fn open_pack(&mut self, day: &str) -> io::Result<()> {
+        // the day being left gets no later sync from this run
+        if let Some(p) = self.pack.as_ref().filter(|p| p.dirty) {
+            self.syncs.file(&p.file, &pack::path(&self.dir.join("bodies").join(&p.day)))?;
+        }
         let bodies = self.dir.join("bodies");
         let dir = bodies.join(day);
         if !dir.is_dir() {
