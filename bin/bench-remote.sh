@@ -75,6 +75,16 @@ LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
 TS="$(date -u +%Y%m%dT%H%M%SZ)"
 REMOTE_PIDF="/tmp/marspot-bench-remote-$TS-$$.pgid"
 TIMEOUT="${MARSPOT_BENCH_TIMEOUT:-5400}"
+# How long this is willing to wait for the machine.
+#
+# A waiting benchmark holds every new heavy job back, so one that
+# waits and then gives up has blocked them for nothing: on 2026-10-01
+# this one waited 91 minutes behind a long batch, timed out, and the
+# six jobs queued behind it all took the lock the second it vanished.
+# Saying the number out loud is the fix -- how long we can wait is
+# something only this side knows.  The sync waits as long: its
+# receiving rsync waits for a measurement on the host too.
+MAX_WAIT="${MARSPOT_BENCH_MAX_WAIT:-1200}"
 OUT_DIR="$ROOT/bench/remote-runs/$TS"
 
 # ---- local lock ------------------------------------------------------
@@ -140,7 +150,7 @@ fi
 # deleted on the remote even though they are absent locally — rsync's
 # default behaviour without --delete-excluded.
 GIT_SHA="$("$ROOT/bin/_git-sha.sh")"
-remote_sync "$HOST" --name "$REMOTE_NAME"
+remote_sync "$HOST" --name "$REMOTE_NAME" --max-wait "$MAX_WAIT"
 
 # The copy on the host is not a repository, so the tree it was made from
 # is named here and travels with the run into every record it writes;
@@ -184,15 +194,6 @@ echo "==> running bench on $HOST: bin/bench.sh $ARGS_Q"
 # The absolute path on purpose: a non-login ssh does not have
 # /usr/local/bin on its PATH, and the failure looks like "bench-lock:
 # not found" from a tool that is installed.
-# How long this is willing to wait for the machine.
-#
-# A waiting benchmark holds every new heavy job back, so one that
-# waits and then gives up has blocked them for nothing: on 2026-10-01
-# this one waited 91 minutes behind a long batch, timed out, and the
-# six jobs queued behind it all took the lock the second it vanished.
-# Saying the number out loud is the fix -- how long we can wait is
-# something only this side knows.
-MAX_WAIT="${MARSPOT_BENCH_MAX_WAIT:-1200}"
 # A round says when it expects to be done, for whoever queues behind
 # it.  The full tier has held the lock 8 to 15 minutes once it has it,
 # the fast one a few; MARSPOT_BENCH_UNTIL="+90m what" overrides.

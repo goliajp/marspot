@@ -146,9 +146,13 @@ done
 # shellcheck source=bin/_copy-lock.sh
 source "$ROOT/bin/_copy-lock.sh"
 lock_wait=0
+# the receiving rsync waits for a measurement on the host; on the bench
+# host that is as long as the measuring run waits for anything else
+sync_wait=()
 if ((measure_run)); then
   LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
   lock_wait=$MAX_WAIT
+  sync_wait=(--max-wait "$MAX_WAIT")
 fi
 copy_lock_take "$LOCK_LOCAL" test-e2e-remote "$lock_wait" || exit 1
 run_group_note "$LOCK_LOCAL"
@@ -184,7 +188,7 @@ trap 'copy_lock_drop "$LOCK_LOCAL"' EXIT
 # records readings name the commit by this, read before and after the sync
 commit="$("$ROOT/bin/_git-sha.sh")"
 check_console || exit 1
-remote_sync "$HOST" --name "$REMOTE_NAME"
+remote_sync "$HOST" --name "$REMOTE_NAME" ${sync_wait[@]+"${sync_wait[@]}"}
 commit="$("$ROOT/bin/_git-sha.sh" "$commit")"
 copy_lock_held "$LOCK_LOCAL" || {
   echo "FAIL: $LOCK_LOCAL is no longer this run's ($(cat "$LOCK_LOCAL/who" 2>/dev/null || echo gone)); the copy may have been synced over" >&2
