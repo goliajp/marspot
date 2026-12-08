@@ -244,7 +244,11 @@ fn a_pane_whose_model_is_not_known_is_not_reclaimed() {
 }
 
 #[test]
-fn idle_policy_reclaims_a_real_process_and_records_it_dormant() {
+/// The decision and the hold, on a real process.  The pane here has no
+/// shell on record, so ending claude could never be followed by the
+/// line that wakes it: the park is refused before claude is touched.
+/// The whole park and wake on a real shell is `idle_loop`.
+fn idle_policy_records_a_real_process_dormant_and_leaves_it_running_without_a_shell() {
     let sandbox = sandbox_state_dir();
     let dir = sandbox.path().to_path_buf();
     let mut child = spawn_fake_claude(&dir);
@@ -289,10 +293,10 @@ fn idle_policy_reclaims_a_real_process_and_records_it_dormant() {
         "the signal must wait for the hold to land"
     );
 
-    // Driving the session's ticks is what sends it — the real host
+    // Driving the session's ticks would send it — the real host
     // does this from its own loop.
     let session_host = FakePaneSessionHost { sid: 7 };
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
     let mut exited = false;
     while std::time::Instant::now() < deadline {
         for s in host.sessions.lock().unwrap().iter_mut() {
@@ -306,7 +310,7 @@ fn idle_policy_reclaims_a_real_process_and_records_it_dormant() {
     }
     let _ = child.kill();
     let _ = child.wait();
-    assert!(exited, "the fake claude should have been signalled");
+    assert!(!exited, "with no shell to take the wake line, claude must not be signalled");
 
     // …and it survives a restart: the record is on disk.
     let text = fs::read_to_string(dir.join("dormant.tsv")).unwrap();
