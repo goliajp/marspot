@@ -61,13 +61,17 @@ pub(super) struct Logins {
     /// Since when, what showed it, on which account, and when it ended:
     /// for a screen login, when its success screen was first seen.
     on: IdMap<u64, (i64, &'static str, u8, Option<i64>)>,
+    /// Panes whose login screen was left unattended past
+    /// [`login::LONGEST_LOGIN_S`]: that screen starts no login again
+    /// until it is gone.
+    unattended: IdMap<u64, ()>,
     /// What a pane shows; a test gives its own.
     pub(super) screen: fn(u64) -> Option<String>,
 }
 
 impl Default for Logins {
     fn default() -> Self {
-        Logins { on: IdMap::default(), screen: |sid| marspot::pane_read::screen(sid, 0).ok() }
+        Logins { on: IdMap::default(), unattended: IdMap::default(), screen: |sid| marspot::pane_read::screen(sid, 0).ok() }
     }
 }
 
@@ -80,10 +84,22 @@ impl std::fmt::Debug for Logins {
 impl Logins {
     pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
         self.on.retain(|sid, _| live(*sid));
+        self.unattended.retain(|sid, _| live(*sid));
     }
 
     fn on_screen(&self, sid: u64) -> Option<login::Screen> {
         (self.screen)(sid).and_then(|s| login::screen_state("claude", &s))
+    }
+
+    /// What pane `sid`'s screen shows of a login that starts one now:
+    /// not the unattended screen it was given up on.
+    fn starts_on_screen(&mut self, sid: u64) -> Option<login::Screen> {
+        let shown = self.on_screen(sid);
+        if shown == Some(login::Screen::Flow) && self.unattended.contains_key(&sid) {
+            return None;
+        }
+        self.unattended.remove(&sid);
+        shown
     }
 
     /// The screen login of pane `sid` read again at `now`, over only once
@@ -96,6 +112,11 @@ impl Logins {
         }
         let shown = if shows { self.on_screen(sid) } else { None };
         let flow = login::ScreenFlow::next(Some(login::ScreenFlow { since, done }), shown, now)?;
+        // nobody at it: given up as a login in the record is
+        if shown == Some(login::Screen::Flow) && now - flow.since >= login::LONGEST_LOGIN_S {
+            self.unattended.insert(sid, ());
+            return None;
+        }
         self.on.get_mut(&sid)?.3 = flow.done;
         Some((flow.since, "screen", flow.done.filter(|_| shown.is_none())))
     }
@@ -196,7 +217,7 @@ impl ClaudecodePlugin {
         if p.logging_in.is_some() || !moves {
             return;
         }
-        let Some(shown) = self.rules.logins.on_screen(sid) else { return };
+        let Some(shown) = self.rules.logins.starts_on_screen(sid) else { return };
         let now = rooms::unix_now();
         self.say_login(host, sid, profile, Some((now, "screen")), now);
         self.rules.logins.screen_from(sid, shown, now);
@@ -210,7 +231,7 @@ impl ClaudecodePlugin {
         if let Some(&(since, _, _, _)) = self.rules.logins.on.get(&sid) {
             return Some(since);
         }
-        let shown = self.rules.logins.on_screen(sid)?;
+        let shown = self.rules.logins.starts_on_screen(sid)?;
         let now = rooms::unix_now();
         self.say_login(host, sid, profile, Some((now, "screen")), now);
         self.rules.logins.screen_from(sid, shown, now);

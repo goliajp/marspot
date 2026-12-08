@@ -12,6 +12,9 @@ use crate::plugins::usage::iso_utc;
 #[path = "login_holds_unread.rs"]
 mod unread;
 
+#[path = "login_holds_kept.rs"]
+mod kept;
+
 fn now() -> i64 {
     SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() as i64
 }
