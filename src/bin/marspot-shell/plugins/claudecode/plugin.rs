@@ -31,6 +31,7 @@ impl Plugin for ClaudecodePlugin {
         self.load_last_bound(host);
         self.load_heads_up(host);
         self.load_refused(host);
+        self.load_logins(host);
         self.load_fable_need(host);
         self.load_picks(host);
         self.load_counts(host);

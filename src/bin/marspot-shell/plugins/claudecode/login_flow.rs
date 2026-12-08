@@ -34,6 +34,9 @@ use super::*;
 
 const KIND: &str = "login_flow";
 
+#[path = "login_flow_kept.rs"]
+mod kept;
+
 /// How long after a login ended its pane is held at most for an account
 /// not read since: two readings, five minutes apart.
 pub(super) const UNREAD_S: i64 = 600;
@@ -65,13 +68,20 @@ pub(super) struct Logins {
     /// [`login::LONGEST_LOGIN_S`]: that screen starts no login again
     /// until it is gone.
     unattended: IdMap<u64, ()>,
+    /// `on` as last written to the state directory.
+    written: String,
     /// What a pane shows; a test gives its own.
     pub(super) screen: fn(u64) -> Option<String>,
 }
 
 impl Default for Logins {
     fn default() -> Self {
-        Logins { on: IdMap::default(), unattended: IdMap::default(), screen: |sid| marspot::pane_read::screen(sid, 0).ok() }
+        Logins {
+            on: IdMap::default(),
+            unattended: IdMap::default(),
+            written: String::new(),
+            screen: |sid| marspot::pane_read::screen(sid, 0).ok(),
+        }
     }
 }
 
