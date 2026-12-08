@@ -68,13 +68,14 @@ fn reset_codex_each_consume_outcome_maps_to_its_result() {
 }
 
 /// A stand-in `codex app-server`: answers each request by its id from
-/// files beside it and writes the consume request it got down.
+/// files beside it and writes the consume request it got down.  With a
+/// file `end` beside it, it ends after answering the consume.
 fn stand_in(dir: &std::path::Path, before: &str, after: &str, consume: &str) -> std::path::PathBuf {
     std::fs::write(dir.join("rl.json"), before.trim()).unwrap();
     std::fs::write(dir.join("rl2.json"), after.trim().replace(r#""id":"rl""#, r#""id":"rl2""#)).unwrap();
     std::fs::write(dir.join("consume.json"), consume).unwrap();
     let script = format!(
-        "#!/bin/sh\nD='{}'\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *'\"id\":\"rl2\"'*) cat \"$D/rl2.json\"; echo;;\n    *'\"id\":\"rl\"'*) cat \"$D/rl.json\"; echo;;\n    *'\"id\":\"consume\"'*) printf '%s\\n' \"$line\" >> \"$D/asked\"; cat \"$D/consume.json\"; echo;;\n  esac\ndone\n",
+        "#!/bin/sh\nD='{}'\nwhile IFS= read -r line; do\n  case \"$line\" in\n    *'\"id\":\"rl2\"'*) cat \"$D/rl2.json\"; echo;;\n    *'\"id\":\"rl\"'*) cat \"$D/rl.json\"; echo;;\n    *'\"id\":\"consume\"'*) printf '%s\\n' \"$line\" >> \"$D/asked\"; cat \"$D/consume.json\"; echo; [ -e \"$D/end\" ] && exit 0;;\n  esac\ndone\n",
         dir.display()
     );
     let bin = dir.join("codex");
@@ -116,15 +117,20 @@ fn reset_codex_a_claim_consumes_the_confirmed_credit_once_with_the_request_id() 
 fn reset_codex_a_consume_with_no_answer_is_asked_again_with_the_same_key() {
     let dir = marspot_term::test_env::TempDir::new("reset-codex-again");
     let before = with_week_used(64);
-    // an answer to another id: the consume itself is never answered
+    // an answer to another id, then the app-server ends: the consume may
+    // have been done, and its answer will not come. The claim sees the
+    // end as it sees its deadline run out, and the end comes only once
+    // the consume was asked, so a slow runner cannot decide the outcome
     let bin = stand_in(dir.path(), &before, &before, r#"{"id":"other","result":{}}"#);
-    let o = claim(&bin, dir.path(), "codex:1", &second_credit(), "ff-1", Instant::now() + Duration::from_secs(2));
+    std::fs::write(dir.join("end"), "").unwrap();
+    let o = claim(&bin, dir.path(), "codex:1", &second_credit(), "ff-1", Instant::now() + Duration::from_secs(20));
     assert_eq!((o.result, o.again), (Res::Error, true), "{o:?}");
     assert!(!o.is_final(), "not an answer to keep");
 
     // it was done after all: the credit reads redeemed, the 80% rule is
     // not asked again, and the same key gets the consume's own answer
     let after = redeem_second(&before);
+    std::fs::remove_file(dir.join("end")).unwrap();
     let bin = stand_in(dir.path(), &after, &after, ANSWERS.lines().next().unwrap());
     let o = claim(&bin, dir.path(), "codex:1", &second_credit(), "ff-1", Instant::now() + Duration::from_secs(20));
     assert_eq!((o.result, o.again), (Res::Reset, false), "{o:?}");
