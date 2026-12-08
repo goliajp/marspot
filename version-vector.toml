@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1487"  # close claude's usage-limit panel before a switch and count it as a refusal
+shell   = "0.7.1488"  # a pty run's answerer can end it done when nothing is left to do
 core    = "0.12.980"  # read a pane's live frame alone, and the sequence it was published at
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

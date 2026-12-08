@@ -38,6 +38,9 @@ pub enum Answer {
     /// A dialog that is the person's to answer: the run ends failed with
     /// this text, which the card left over the unlocked pane shows.
     Stop(String),
+    /// Nothing is left for the run to do: it ends done, with this text
+    /// in the log, without waiting for a pane that has no reason to draw.
+    Done(String),
     /// Too soon to tell: look at the screen again once this long has
     /// passed since the last key, whether or not the pane drew since.
     /// Until then the wait goes on: a screen still being judged is not
@@ -123,6 +126,11 @@ impl OpRunner {
                 true
             }
             Answer::Stop(err) => self.stop_on_dialog(host, err),
+            Answer::Done(why) => {
+                host.log(LogLevel::Info, &format!("{}.dialog", self.op.name), &format!("sid={sid} {why}"));
+                self.finish(host, OpOutcome::Done);
+                true
+            }
             Answer::Press(bytes, text) => {
                 let tag = format!("{}.answered", self.op.name);
                 match self.env.io().send(sid, bytes) {
