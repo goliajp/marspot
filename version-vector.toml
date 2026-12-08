@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1444"  # the state map names both takers of the shadow-levels lock
+shell   = "0.7.1445"  # a new question sent before the asker read a relayed answer owes its answer
 core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

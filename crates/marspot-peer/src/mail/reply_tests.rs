@@ -183,13 +183,3 @@ fn a_second_answer_to_an_answered_question_is_a_followup() {
     assert_eq!(t.answer_of("q"), Some(("a".into(), How::Explicit)));
     assert!(delivers(&out)[0].2.as_deref().is_some_and(|n| n.contains("follow-up")));
 }
-
-#[test]
-fn an_answer_after_the_relay_is_a_followup() {
-    let mut t = T::started();
-    t.end(R, "t1", Some("relayed"));
-    t.turn(R, "t2", &[]);
-    let out = t.send("late", R, A, None);
-    assert_eq!(accepted(&out), [("late".to_string(), Kind::Followup)]);
-    assert_eq!(t.answer_of("q"), Some(("gen-1".into(), How::Relay)));
-}

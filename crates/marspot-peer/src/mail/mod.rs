@@ -66,4 +66,6 @@ mod reply_limits_tests;
 #[cfg(test)]
 mod reply_tests;
 #[cfg(test)]
+mod reply_unread_tests;
+#[cfg(test)]
 mod silent_tests;

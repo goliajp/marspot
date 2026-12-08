@@ -25,6 +25,11 @@
 //!   already what followed the question; nothing before it is relayed.
 //!   Where the record cannot say whether a question opened its turn (a
 //!   record from before reporters said so), the text goes unlabelled.
+//! - A message from R to A naming none of A's open questions is a new
+//!   question, also while a relayed turn text of R's still waits for A
+//!   to read it: that text is marspot's, so nothing R sends after it is
+//!   taken as more of it.  R marks a word that adds to its answer by
+//!   naming the question (`in_reply_to`); it is then a follow-up.
 
 use super::event::{Ev, How, Kind, Ms};
 use super::letter::{self, Who};
@@ -90,10 +95,6 @@ impl Mail {
         }
         if let Some(q) = &s.in_reply_to {
             return class(Kind::Followup, Vec::new(), Some(q.clone()));
-        }
-        let relayed = |m: &&Msg| m.from == s.to && m.to == s.from && matches!(m.answer, Some((_, How::Relay))) && m.phase < Phase::Read;
-        if let Some(m) = self.open.values().find(relayed) {
-            return class(Kind::Followup, Vec::new(), Some(m.id.clone()));
         }
         let mut c = class(Kind::Question, Vec::new(), None);
         let turn = self.panes.get(&s.from).and_then(|p| p.turn.as_deref());
