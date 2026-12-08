@@ -136,6 +136,7 @@ jobs:
           fi
 
       - name: The gate
+        id: gate
         # The same tests CI runs, the same way — which this did not do.
         #
         # It ran `cargo test --workspace`, which puts every test of a
@@ -151,7 +152,28 @@ jobs:
         run: |
           curl -LsSf https://get.nexte.st/latest/mac | tar zxf - -C "$CARGO_HOME/bin"
           cargo build --workspace --all-targets
+          # local time, as `log show --start` reads it
+          date '+%Y-%m-%d %H:%M:%S' > "$RUNNER_TEMP/test-started"
           cargo nextest run --workspace --no-fail-fast
+
+      - name: What the system saw while the gate ran
+        # as in CI: a killed session process leaves its trace only in
+        # the system log of a machine that is gone after the job
+        if: failure() && steps.gate.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 6
+        run: .github/scripts/system-evidence.sh
+
+      - name: Keep what the system saw
+        if: failure() && steps.gate.outcome == 'failure'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7
+        with:
+          name: system-evidence-release
+          path: ${{ runner.temp }}/system-evidence
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Build
         run: cargo build --release --bins
