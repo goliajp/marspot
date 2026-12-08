@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1464"  # a gemini error ends its turn as failed unless it is one of the interface notices
+shell   = "0.7.1465"  # say why the credits refusals that name no model hold for every model
 core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

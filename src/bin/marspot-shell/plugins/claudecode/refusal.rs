@@ -183,7 +183,11 @@ fn says_logged_out(line: &str) -> bool {
 ///
 /// The CLI's templates put it in fixed places: "You've reached your
 /// Fable limit.", "Opus 5.5 requires usage credits." and "Fable 5
-/// needs usage credits.".
+/// needs usage credits.".  "You're out of usage credits" and the
+/// monthly spend limit name none, and neither does the record around
+/// them (its model is `<synthetic>`), so they stand for every model of
+/// the account: a pane on a model the plan still covers may be moved
+/// for one.
 fn refused_model(line: &str) -> String {
     if let Some(name) = model_cap(line) {
         return short_model(name);
