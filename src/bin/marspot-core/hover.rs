@@ -211,9 +211,9 @@ mod tests {
         let state = |app: &CoreApp, kind: SurfaceKind| {
             let w = &app.windows[0];
             let i = match kind {
-                SurfaceKind::Settings => w.settings_surface.borrow().kept.surface.interaction.clone(),
-                SurfaceKind::Layout => w.layout_surface.borrow().kept.surface.interaction.clone(),
-                SurfaceKind::Shortcuts => w.shortcuts_surface.borrow().kept.surface.interaction.clone(),
+                SurfaceKind::Settings => w.settings_surface.borrow().kept.surface.interaction,
+                SurfaceKind::Layout => w.layout_surface.borrow().kept.surface.interaction,
+                SurfaceKind::Shortcuts => w.shortcuts_surface.borrow().kept.surface.interaction,
                 _ => unreachable!(),
             };
             (i.hovered, i.pressed, i.focused)
