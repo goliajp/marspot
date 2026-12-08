@@ -128,17 +128,34 @@ fn claude_status(bin: &Path, dir: &Path, home: &Path, within: Duration) -> Optio
     } else {
         cmd.env("CLAUDE_CONFIG_DIR", dir);
     }
+    // a key or token in the shell's own environment would log every
+    // directory in: only what the directory keeps is asked about
+    for var in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"] {
+        cmd.env_remove(var);
+    }
     // a logged-out account may exit non-zero and still answer
     let out = crate::bounded::run(&mut cmd, None, within).ok()?;
     parse_claude_status(&out.stdout)
 }
 
-/// Whether the CLI at `bin` says config directory `dir` is logged in,
-/// asked now: with no login stored, by an API key or a token from the
-/// environment.  None when it gave no answer.
-pub(super) fn claude_logged_in(bin: &Path, dir: &Path, home: &Path) -> Option<bool> {
-    claude_status(bin, dir, home, CLAUDE_WITHIN)?.1
+/// Whether the CLI at `bin` said within the hour that config directory
+/// `dir` is logged in, which with no login stored is by an API key the
+/// directory keeps.  Asked as [`claude`] asks, at most once an hour,
+/// and said in the log once per answer.
+pub(super) fn claude_logged_in(bin: Option<&Path>, dir: &Path, home: &Path, name: &str, login: &mut Login, now: i64) -> bool {
+    claude(bin, dir, home, name, login, now, Instant::now() + CLAUDE_WITHIN);
+    let yes = login.logged_in == Some(true) && login.read_at.is_some_and(|at| now - at < CLAUDE_EVERY_SECS);
+    if yes {
+        let mut told = TOLD.lock().unwrap_or_else(|p| p.into_inner());
+        if told.get_or_insert_with(HashMap::new).insert(dir.to_path_buf(), login.read_at) != Some(login.read_at) {
+            lx_info!("usage.auth.no_stored_login", "logged in without a stored login; not closed", account = name.to_string());
+        }
+    }
+    yes
 }
+
+/// The answer each config directory was last said in the log for.
+static TOLD: Mutex<Option<HashMap<PathBuf, Option<i64>>>> = Mutex::new(None);
 
 /// When each config directory was last asked, answered or not.
 static ASKED: Mutex<Option<HashMap<PathBuf, i64>>> = Mutex::new(None);

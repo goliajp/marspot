@@ -5,8 +5,6 @@
 
 use std::path::{Path, PathBuf};
 
-use marspot_term::lx_info;
-
 use super::auth::{self, Clock};
 use super::feed::{Account, ReadState, Renew};
 
@@ -54,7 +52,8 @@ pub(super) fn apply(account: &mut Account, waits: &mut Waits, outcome: Outcome, 
 /// Ask the endpoint about one account, with the login stored now, and
 /// keep what it says; or why it was not asked: there is no login, it
 /// could not be read or has run out, or the endpoint said to stay away.
-/// `cli` is asked before a login found missing closes the account.
+/// What `cli` said within the hour is read before a login found missing
+/// closes the account; it is asked at most once an hour.
 fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, now: i64, clock: &Clock, cli: Option<&Path>) {
     let asked = ask(dir, home, waits, now, KEYCHAIN_WITHIN);
     if let Some(login) = asked.login {
@@ -68,13 +67,12 @@ fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, 
         // a refusal is dated when it came: the second look counts from it
         Ok(refused @ Outcome::AuthError { .. }) => apply(account, waits, refused, clock.at()),
         Ok(outcome) => apply(account, waits, outcome, now),
-        // once stored, now an API key or a token from the environment:
-        // the CLI is logged in and the account works
+        // once stored, now an API key: the CLI is logged in and the
+        // account works
         Err(Skip::NoLogin)
             if auth::missing_closes(account, clock.at())
-                && cli.and_then(|bin| super::login_read::claude_logged_in(bin, &dir.path, home)) == Some(true) =>
+                && super::login_read::claude_logged_in(cli, &dir.path, home, &dir.name, &mut account.login, now) =>
         {
-            lx_info!("usage.auth.no_stored_login", "logged in without a stored login; not closed", account = account.name.clone());
             auth::silent(account, now);
             account.read = ReadState::NotCollected
         }

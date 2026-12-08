@@ -192,6 +192,25 @@ fn the_default_claude_directory_is_asked_without_an_inherited_variable() {
     assert_eq!(login.logged_in, Some(true));
 }
 
+/// A key or token in the shell's own environment logs no directory in.
+#[test]
+fn claude_is_asked_without_the_shells_keys() {
+    let dir = TempDir::new("login-claude-env");
+    let (bin, home) = (dir.join("bin"), dir.join("home"));
+    let profile = home.join(".claude-profile-7");
+    std::fs::create_dir_all(&profile).unwrap();
+    let script = "#!/bin/sh\nif [ -n \"$ANTHROPIC_API_KEY$ANTHROPIC_AUTH_TOKEN$CLAUDE_CODE_OAUTH_TOKEN\" ]; then in=true; else in=false; fi\nprintf '{\"loggedIn\":%s}' \"$in\"\n";
+    write(&bin.join("claude"), script);
+    std::fs::set_permissions(bin.join("claude"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let mut env = EnvGuard::new();
+    env.set("ANTHROPIC_API_KEY", "k");
+    env.set("ANTHROPIC_AUTH_TOKEN", "t");
+    env.set("CLAUDE_CODE_OAUTH_TOKEN", "o");
+    let mut login = Login::default();
+    login_read::claude(Some(&bin.join("claude")), &profile, &home, "Claude 7", &mut login, NOW, later());
+    assert_eq!(login.logged_in, Some(false));
+}
+
 /// A `claude` that does not answer holds the pass up no longer than its
 /// deadline, and nothing more is asked once it has come.
 #[test]

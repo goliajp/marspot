@@ -66,8 +66,14 @@ impl Passes {
     /// From now on `claude auth status --json` prints `status`.
     pub(super) fn cli_says(&mut self, status: &str) {
         let bin = self.dir.join("claude");
-        script(&bin, &format!("#!/bin/sh\ncat <<'EOF'\n{status}\nEOF\n"));
+        let asked = self.dir.join("cli-asked");
+        script(&bin, &format!("#!/bin/sh\necho x >> '{}'\ncat <<'EOF'\n{status}\nEOF\n", asked.display()));
         self.cli = Some(bin);
+    }
+
+    /// How many times the `claude` of [`Self::cli_says`] was run.
+    pub(super) fn cli_asked(&self) -> usize {
+        std::fs::read_to_string(self.dir.join("cli-asked")).map_or(0, |t| t.lines().count())
     }
 
     /// The app starts again: what it holds is what the feed has.

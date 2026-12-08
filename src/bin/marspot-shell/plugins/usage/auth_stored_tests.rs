@@ -228,3 +228,28 @@ fn a_login_replaced_by_an_api_key_closes_no_account() {
         }
     }
 }
+
+/// An account on an API key comes to the edge of closing every other
+/// pass: the CLI is asked about it once an hour all the same, and the
+/// log says it once per answer.
+#[test]
+fn an_api_key_account_asks_the_cli_once_an_hour() {
+    let _state = sandbox_state_dir();
+    crate::test_log::open();
+    let tmp = TempDir::new("auth-api-key-hourly");
+    let mut p = read_once(&tmp);
+    p.cli_says(r#"{"loggedIn":true,"authMethod":"api_key","loginExpiresAt":null}"#);
+    p.logout(1);
+    for later in (300..3_600).step_by(300) {
+        p.pass(NOW + later, |_| panic!("nothing is in doubt"));
+        assert_eq!(p.held[0].status(), "allowed", "at +{later}");
+    }
+    assert_eq!(p.cli_asked(), 1, "eleven passes in the hour");
+    for later in (3_600..7_200).step_by(300) {
+        p.pass(NOW + later, |_| panic!("nothing is in doubt"));
+        assert_eq!(p.held[0].status(), "allowed", "at +{later}");
+    }
+    assert_eq!(p.cli_asked(), 2, "and once in the next");
+    let told = said().into_iter().filter(|(t, _)| t == "usage.auth.no_stored_login").count();
+    assert_eq!(told, 2);
+}

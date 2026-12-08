@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1481"  # a kept login line with more columns is read by its first five
+shell   = "0.7.1482"  # claude auth status is asked once an hour for an api-key account, without the shell's keys
 core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
