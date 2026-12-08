@@ -78,12 +78,15 @@ impl Client {
         self.send(&format!(r#"{{"jsonrpc":"2.0","id":{id},"method":"tools/call","params":{{"name":"{tool}","arguments":{args}}}}}"#));
     }
 
-    /// Close stdin; every line written after, to the end.
-    fn finish(mut self) -> Vec<Value> {
-        self.to.shutdown(std::net::Shutdown::Write).unwrap();
-        self.serving.join().unwrap();
+    /// Close stdin; every line written after, to the end.  Closed, not
+    /// shut down: on macOS a shutdown of the write side now and then
+    /// leaves the read on the far end asleep.
+    fn finish(self) -> Vec<Value> {
+        let Client { to, mut from, serving } = self;
+        drop(to);
+        serving.join().unwrap();
         let mut rest = String::new();
-        self.from.read_to_string(&mut rest).unwrap();
+        from.read_to_string(&mut rest).unwrap();
         rest.lines().map(|l| json::parse(l).unwrap()).collect()
     }
 }
