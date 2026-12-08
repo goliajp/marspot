@@ -175,7 +175,8 @@ impl PtyReader {
             // zeroed pages are not resident until a read lands in them
             let _ = empties.try_send(Chunk { len: 0, ..Chunk::from(vec![0; READ_BUF_BYTES]) });
         }
-        let stop_seen = Arc::clone(&stopping);
+        // made here, not on the thread: every descriptor is open once spawn returns
+        let wakes = Wakes::new(pty.raw_master(), stop_rx.as_raw_fd(), Arc::clone(&stopping));
         let in_flight = Arc::clone(&unparsed);
         let lend = Arc::new(Lend::new());
         let lending = Arc::clone(&lend);
@@ -186,7 +187,6 @@ impl PtyReader {
             .spawn(move || {
                 let master = pty.raw_master();
                 set_nonblocking(master, true);
-                let wakes = Wakes::new(master, stop_rx.as_raw_fd(), stop_seen);
                 let mut turn = Turn::new(leases);
                 let mut carried = Carried::new();
                 loop {
@@ -197,10 +197,8 @@ impl PtyReader {
                             // the loop holds every chunk: no reading
                             // until one comes back, so no turn either
                             turn.pass();
-                            match empties_rx.recv() {
-                                Ok(chunk) => chunk,
-                                Err(_) => break,
-                            }
+                            let Ok(chunk) = empties_rx.recv() else { break };
+                            chunk
                         }
                     };
                     if wakes.stopping() {

@@ -39,6 +39,7 @@ impl Wakes {
         let kq = unsafe {
             let kq = libc::kqueue();
             assert!(kq >= 0, "a kqueue for the pty reader");
+            libc::fcntl(kq, libc::F_SETFD, libc::FD_CLOEXEC);
             libc::kevent(kq, changes.as_ptr(), 2, std::ptr::null_mut(), 0, std::ptr::null());
             OwnedFd::from_raw_fd(kq)
         };
