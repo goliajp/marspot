@@ -441,6 +441,8 @@ mod walk;
 pub use argv_cache::ArgvCache;
 pub use env_cache::EnvCache;
 pub use walk::{changes, keep_walking};
+#[cfg(test)]
+pub(crate) use walk::changed;
 use walk::{Obituary, run};
 
 #[cfg(test)]

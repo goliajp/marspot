@@ -18,19 +18,21 @@ mod io;
 mod line;
 mod reopen;
 mod seen;
+mod start;
 pub(crate) mod state;
 pub(crate) mod trust;
 
 use marspot_term::id_hash::{IdMap, IdSet};
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use marspot_term::kept_panes::Kept;
 
-use super::cold_restore::{self as cold, Held, Pace};
+use super::cold_restore::{self as cold, Pace};
 use super::{LogLevel, Plugin, PluginError, PluginHost, PluginMetadata, TickDue, PLUGIN_API_VERSION};
 use crate::observe::Observation;
-use decide::{decide, Act, Seen};
+use decide::{decide, Act};
 use io::{Io, Opener};
 use state::Touched;
 
@@ -147,38 +149,6 @@ impl KeptPlugin {
     pub fn new() -> Self {
         Self::default()
     }
-
-    /// Start `k`'s agent in pane `sid`; when to look again, None when
-    /// there is nothing more to do until the panes change.
-    fn start(&mut self, host: &dyn PluginHost, obs: &Observation, k: &Kept, sid: u64, seen: &Seen) -> Option<Instant> {
-        // one start at a time: the next waits for this one's knock
-        if self.started.contains(&sid) || self.building.is_some() {
-            return None;
-        }
-        match self.pace.may_start() {
-            Ok(()) => {}
-            Err(Held::Stagger) => return self.pace.stagger_ends(),
-            Err(Held::Capped { .. }) => {
-                if !std::mem::replace(&mut self.capped_said, true) {
-                    host.log(LogLevel::Warn, "capped", &format!("this shell started {} agents already; kept panes wait for the next shell", cold::CAP));
-                }
-                return None;
-            }
-        }
-        let shell = obs.session(sid).and_then(|s| s.shell)?;
-        if !self.pace.claim(sid) {
-            // a cold restore took this pane; past its window the pane is
-            // the keeper's again
-            if seen.shell_age < cold::WINDOW {
-                return Some(Instant::now() + cold::WINDOW.saturating_sub(seen.shell_age));
-            }
-        }
-        self.started.insert(sid);
-        // its line is made on the keeper's thread, which knocks when it is
-        self.io.as_ref()?.build(sid, k, shell);
-        self.building = Some(sid);
-        None
-    }
 }
 
 impl Plugin for KeptPlugin {
@@ -201,7 +171,7 @@ impl Plugin for KeptPlugin {
     }
 
     fn tick(&mut self, host: &dyn PluginHost) {
-        self.look(host, &crate::observe::shared().latest());
+        self.tick_with(host, || crate::observe::shared().latest());
     }
 
     fn init(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
@@ -228,10 +198,18 @@ impl KeptPlugin {
         }
     }
 
-    /// A tick: what the keeper's thread found, then one pass.
+    /// A tick on the observation `latest` gives.  The count of walks that
+    /// changed is read before it: a walk landing between the two is newer
+    /// than what this pass saw, and the next ask is due for it.
+    fn tick_with(&mut self, host: &dyn PluginHost, latest: impl FnOnce() -> Arc<Observation>) {
+        let walks = crate::observe::changes();
+        self.look(host, &latest());
+        self.walks = walks;
+    }
+
+    /// What the keeper's thread found, then one pass.
     fn look(&mut self, host: &dyn PluginHost, obs: &Observation) {
         let Some(io) = &self.io else { return };
-        self.walks = crate::observe::changes();
         io.take_news();
         io.reread(false);
         let changes = crate::pane_control::ops_keep::changes();
@@ -293,3 +271,6 @@ mod l3_tests;
 
 #[cfg(test)]
 mod stop_tests;
+
+#[cfg(test)]
+mod tick_tests;

@@ -28,6 +28,12 @@ pub fn changes() -> u64 {
     CHANGES.load(Ordering::Acquire)
 }
 
+/// A walk found the panes changed: count it and knock the supervisor.
+pub(crate) fn changed() {
+    CHANGES.fetch_add(1, Ordering::Release);
+    crate::pump::knock();
+}
+
 /// While on, the observer keeps to its interval whether or not anybody
 /// reads; off, it goes back to waiting for a reader.  Does nothing before
 /// the observer is started.
@@ -104,8 +110,7 @@ pub(super) fn run(shared: &Shared, mut build: impl FnMut(&AtomicU64) -> Observat
         shared.changed.notify_all();
         drop(old);
         if std::mem::replace(&mut seen, shaped) != shaped {
-            CHANGES.fetch_add(1, Ordering::Release);
-            crate::pump::knock();
+            changed();
         }
     }
 }
