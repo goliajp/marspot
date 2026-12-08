@@ -113,7 +113,7 @@ mod tests {
     /// child cannot be a shell.
     #[test]
     fn a_child_that_execs_itself_in_place() {
-        let Some(fifo) = std::env::var_os("MARSPOT_IN_PLACE_FIFO") else { return };
+        let Some(fifo) = std::env::var_os("ARGV_CACHE_IN_PLACE_FIFO") else { return };
         if std::env::var("MARK").as_deref() == Ok("1") {
             let _ = std::fs::read(&fifo);
             let mut again = std::process::Command::new(std::env::current_exe().unwrap());
@@ -132,7 +132,7 @@ mod tests {
         let _ = std::fs::remove_file(&fifo);
         assert!(std::process::Command::new("/usr/bin/mkfifo").arg(&fifo).status().unwrap().success());
         let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
-        cmd.arg0("first").args(["--exact", IN_PLACE, "--nocapture"]).env("MARSPOT_IN_PLACE_FIFO", &fifo).env("MARK", "1");
+        cmd.arg0("first").args(["--exact", IN_PLACE, "--nocapture"]).env("ARGV_CACHE_IN_PLACE_FIFO", &fifo).env("MARK", "1");
         cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         let child = marspot_term::test_env::ChildGuard::new(cmd.spawn().unwrap());
         let pid = child.id() as i32;
