@@ -29,7 +29,9 @@ fn a_quota_dialog_on_screen_ends_a_start_by_hand() {
     let mut w = World::new("gemini-rules-dialog", true);
     let host = Recorder::default();
     w.plugin.guard.screen = |_| None;
-    w.plugin.guard.saw(&host, SID, GEMINI, Some(1), Some("shell".into()), None);
+    // the gemini the tick sees, started when `seen` says
+    let hand = ProcId { pid: GEMINI.pid, start_us: (NOW - 3600) as u64 * 1_000_000 };
+    w.plugin.guard.saw(&host, SID, hand, Some(1), Some("shell".into()), None);
     let (now, quiet) = (crate::plugins::claudecode::rooms::unix_now() + 1, Duration::from_secs(120));
     assert!(w.pass_with(AgentAllocation::Live, seen(None, quiet), now).is_empty(), "no refusal seen");
     w.plugin.alloc.looks.clear();
@@ -43,6 +45,23 @@ fn a_menu_switch_is_a_pick_the_allocation_leaves() {
     w.plugin.guard.screen = |_| None;
     w.plugin.guard.picked(&Recorder::default(), SID, 1);
     assert!(w.pass(AgentAllocation::Live).is_empty());
+}
+
+/// While a switch from the menu runs, the old gemini's quota dialog is
+/// still on the screen; only a gemini started after the pick speaks
+/// for the account picked.
+#[test]
+fn the_dialog_of_the_gemini_a_pick_replaces_does_not_end_the_pick() {
+    let mut w = World::new("gemini-rules-pick-dialog", true);
+    w.plugin.guard.screen = |_| None;
+    w.plugin.guard.picked(&Recorder::default(), SID, 1);
+    let (now, quiet) = (crate::plugins::claudecode::rooms::unix_now() + 1, Duration::from_secs(120));
+    w.plugin.alloc.screen = |_| Some("│ Usage limit reached for gemini-3-pro-preview. Your quota will reset after 2h. │\n│ ● 1. Stop │".into());
+    // `seen` has its gemini started an hour before the pick
+    assert!(w.pass_with(AgentAllocation::Live, seen(None, quiet), now).is_empty(), "the pick holds");
+    w.plugin.alloc.looks.clear();
+    let new = AllocSeen { started_at: now, ..seen(None, quiet) };
+    assert_eq!(w.pass_with(AgentAllocation::Live, new, now + 1), [(SID, "gemini.profile_switch")], "the new gemini refused");
 }
 
 #[test]

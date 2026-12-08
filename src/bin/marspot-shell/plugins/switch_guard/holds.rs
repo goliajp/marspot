@@ -98,6 +98,14 @@ impl Holds {
         self.by_pane.get(&sid).is_some_and(|h| at > h.at)
     }
 
+    /// A refusal at `at` shown by an agent that started at `started`
+    /// reached pane `sid`: whether it ends the hold.  An agent older
+    /// than the hold is the one a pick is replacing, and what it shows
+    /// says nothing of the account picked.
+    pub(crate) fn refused_from(&self, sid: u64, at: i64, started: i64) -> bool {
+        self.by_pane.get(&sid).is_some_and(|h| at > h.at && started >= h.at)
+    }
+
     /// The week of account `profile`, which pane `sid` is on, ends at
     /// `renews`: whether it renewed since the hold.
     pub(crate) fn week(&mut self, sid: u64, profile: u8, renews: i64) -> bool {

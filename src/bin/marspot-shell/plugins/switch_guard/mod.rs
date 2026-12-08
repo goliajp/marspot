@@ -131,6 +131,14 @@ impl Guard {
         }
     }
 
+    /// A refusal at `at` that the agent started at `started` shows on
+    /// pane `sid`'s screen: a hold older than both ends.
+    pub(crate) fn refused_on_screen(&mut self, host: &dyn PluginHost, sid: u64, at: i64, started: i64) {
+        if self.holds.refused_from(sid, at, started) {
+            self.lift(host, sid, End::Refused);
+        }
+    }
+
     /// Pane `sid` is on `profile`, whose week ends at `renews`.
     pub(crate) fn week(&mut self, host: &dyn PluginHost, sid: u64, profile: u8, renews: i64) {
         if self.holds.week(sid, profile, renews) {
