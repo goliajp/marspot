@@ -125,9 +125,14 @@ pub(super) fn gone_due(t: &Table, closing: &IdSet<u64>, obs: &Observation, now_m
     }
 }
 
-/// At `at_ms`, with now `now_ms`.
+/// At `at_ms`, with now `now_ms`; one already past is due on the
+/// cadence, never at once: a moment that stays past (a tick that did
+/// not clear it) would otherwise be asked for again on every pass.
 pub(super) fn at(at_ms: u64, now_ms: u64) -> TickDue {
-    TickDue::At(Instant::now() + Duration::from_millis(at_ms.saturating_sub(now_ms)))
+    if at_ms <= now_ms {
+        return TickDue::Cadence;
+    }
+    TickDue::At(Instant::now() + Duration::from_millis(at_ms - now_ms))
 }
 
 /// The sooner of two.

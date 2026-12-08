@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1430"  # refuse a restart before the agent is taken down when the shell would not take its line
+shell   = "0.7.1431"  # a helpers deadline already past is due on the cadence, never at once
 core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
 session = "0.11.563"  # a pane's PATH starts with binaries/current

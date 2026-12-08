@@ -84,6 +84,14 @@ fn helpers_one_that_went_with_its_parent_is_still_ticked() {
 }
 
 #[test]
+fn helpers_a_moment_already_past_is_due_on_the_cadence_not_at_once() {
+    assert_eq!(tick::at(1_000, 1_000), TickDue::Cadence);
+    assert_eq!(tick::at(1_000, 5_000), TickDue::Cadence);
+    let soon = Instant::now() + Duration::from_millis(400);
+    assert!(matches!(tick::at(2_000, 1_500), TickDue::At(at) if at > soon), "half a second on");
+}
+
+#[test]
 fn helpers_a_notices_screen_has_no_status_line_of_a_run() {
     let typed = marspot::shell_proto::run_trailer(false);
     let end = notify::screen_end(&format!("$ make\nok\n{typed}\nlast\n\n"), 3);
