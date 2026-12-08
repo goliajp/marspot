@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1472"  # the state map lists the day's text pack apart from the texts earlier builds left
+shell   = "0.7.1473"  # an owed answer survives a dropped follow and a pane with no address
 core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

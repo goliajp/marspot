@@ -46,6 +46,9 @@ pub(in crate::plugins::peerbus) struct Fallback {
     /// `(turn, text)`: the last text a running turn had said when it
     /// was read back; said before it was followed, it is heard nowhere.
     said: Vec<(String, String)>,
+    /// Answers whose turn ended while the answering pane had no address
+    /// to send them from, with the text to send once it has one.
+    held: Vec<(Owed, String)>,
     /// Read-backs of the owed questions that failed in a row.
     pub(in crate::plugins::peerbus) read_fails: u8,
 }
@@ -67,13 +70,25 @@ impl Fallback {
         self.owed.push(o);
     }
 
+    /// Keep `o`'s answer `text` until the pane has an address; the
+    /// oldest one pushed out, if any.
+    fn hold(&mut self, o: Owed, text: String) -> Option<Owed> {
+        let out = (self.held.len() == OWED_MAX).then(|| self.held.remove(0).0);
+        self.held.push((o, text));
+        out
+    }
+
     fn said_by(&self, turn: &str) -> Option<String> {
         self.said.iter().find(|(t, _)| t == turn).map(|(_, s)| s.clone())
     }
 
-    /// The questions no turn was heard to take up.
-    fn unstarted(&self) -> Vec<String> {
-        self.owed.iter().filter(|o| o.turn.is_none()).map(|o| o.id.clone()).collect()
+    /// The questions still owed, and the turns heard to take some of
+    /// them up: those turns' ends were not heard.
+    fn unanswered(&self) -> (Vec<String>, Vec<String>) {
+        let mut turns: Vec<String> = self.owed.iter().filter_map(|o| o.turn.clone()).collect();
+        turns.sort();
+        turns.dedup();
+        (self.owed.iter().map(|o| o.id.clone()).collect(), turns)
     }
 
     /// A turn took message `id` up.
@@ -90,7 +105,9 @@ impl Fallback {
         if !ours || item.str_at("status") != Some("completed") || !self.owed.iter().any(|o| o.turn.as_deref() == Some(turn)) {
             return;
         }
-        if let Some(to) = item.get("arguments").and_then(|a| a.str_at("to")) {
+        let Some(to) = item.get("arguments").and_then(|a| a.str_at("to")) else { return };
+        // a turn read back again lists what was heard of it before
+        if !self.sent.iter().any(|(t, s)| t == turn && s == to) {
             if self.sent.len() == SENT_MAX {
                 self.sent.remove(0);
             }
@@ -165,26 +182,28 @@ impl Worker {
         b.turns.fallback.owe(Owed { id: id.to_string(), address, name: p.target().full_name(), turn });
     }
 
-    /// Pane `sid`'s thread is followed again: the questions owed outside
-    /// the record that no turn was heard to take up are looked up in its
-    /// turns.  The first turn of a session runs before its thread can be
-    /// followed, so its end is never heard; read back ended, it answers
-    /// now.  One still running is heard to end, and what it sent and
-    /// said before it was followed counts then.
+    /// Pane `sid`'s thread is followed again: the questions still owed
+    /// outside the record are looked up in its turns.  The first turn of
+    /// a session runs before its thread can be followed, so its end is
+    /// never heard; nor is the end of one heard to start before the
+    /// thread stopped being followed.  Read back ended, it answers now.
+    /// One still running is heard to end, and what it sent and said
+    /// before it was followed counts then.
     /// Only the newest turns are looked in: a question none of them took
     /// up is waiting in the queue, whose turn is heard, or was lost.  A
     /// read that failed is made again from `now` on, `READ_TRIES` in a
     /// row at most; the time is returned.
     pub(in crate::plugins::peerbus) fn read_back_owed(&mut self, sid: u64, now: i64) -> Option<i64> {
+        self.relay_held(sid);
         let b = self.bindings.get(&sid)?;
-        let ids = b.turns.fallback.unstarted();
+        let (ids, owed_turns) = b.turns.fallback.unanswered();
         if ids.is_empty() {
             return None;
         }
         let (home, thread) = (b.home.clone(), b.thread.clone());
         let wanted: Vec<Value> = ids.iter().map(|i| obj([("id", i.as_str().into())])).collect();
         let pages = (OWED_TURNS_READ as usize).div_ceil(PAGE_TURNS as usize);
-        let read = self.turns_with_mail(sid, &home, &thread, &wanted, pages);
+        let read = self.turns_with_mail(sid, &home, &thread, &wanted, &owed_turns, pages);
         let f = &mut self.bindings.get_mut(&sid)?.turns.fallback;
         let turns = match read {
             Ok(t) => {
@@ -227,38 +246,65 @@ impl Worker {
         let f = &mut b.turns.fallback;
         let read = f.said_by(turn);
         let owed = f.ended(turn, reaches);
-        if owed.is_empty() {
-            return;
-        }
         // said live is said after what was read back
         let text = text.map(str::to_string).or(read).filter(|t| !t.trim().is_empty());
-        let (home, thread, class) = (b.home.clone(), b.thread.clone(), b.class);
+        for o in owed {
+            match &text {
+                None => {
+                    lx_warn!("peerbus.fallback.no_text", "the turn ended with no text to relay", sid = sid);
+                    let told = undelivered_text(&o.name, &o.id, "the turn ended with no text to relay");
+                    self.tell(sid, told);
+                }
+                Some(text) => self.relay(sid, o, text.clone()),
+            }
+        }
+    }
+
+    /// The answers held while pane `sid` had no address, sent if it has
+    /// one now.
+    fn relay_held(&mut self, sid: u64) {
+        let Some(b) = self.bindings.get_mut(&sid) else { return };
+        for (o, text) in std::mem::take(&mut b.turns.fallback.held) {
+            self.relay(sid, o, text);
+        }
+    }
+
+    /// `o`'s answer `text` goes to the asker's pane from pane `sid`, and
+    /// the session is told whether it got there.  A pane with no address
+    /// yet keeps it until the thread is read back with one.
+    fn relay(&mut self, sid: u64, o: Owed, text: String) {
         let me = self.pane_table.iter().find(|p| p.sid == Some(sid));
         let from = me.and_then(|p| Some((format!("uds:{}", p.address.as_ref()?), p.target().full_name())));
-        for o in owed {
-            let told = match (&text, &from) {
-                (None, _) => {
-                    lx_warn!("peerbus.fallback.no_text", "the turn ended with no text to relay", sid = sid);
-                    undelivered_text(&o.name, &o.id, "the turn ended with no text to relay")
-                }
-                (_, None) => {
-                    lx_warn!("peerbus.fallback.no_address", "the answering pane has no address", sid = sid);
-                    undelivered_text(&o.name, &o.id, "this pane has no address to send it from")
-                }
-                (Some(text), Some((from, name))) => match marspot_peer::peers::put(&o.address, &answer_line(from, name, class, &o, text)) {
-                    Ok(queued) => {
-                        lx_info!("peerbus.fallback.relayed", "the turn's answer went to the asker's pane", sid = sid, queued = queued);
-                        delivered_text(&o.name, &o.id, queued)
-                    }
-                    Err(e) => {
-                        lx_warn!("peerbus.fallback.undelivered", &e, sid = sid);
-                        undelivered_text(&o.name, &o.id, &e)
-                    }
-                },
-            };
-            if let (Err(e), via) = self.hand_over(&home, &thread, told, None, uuid_v4()) {
-                lx_warn!("peerbus.fallback.untold", &e.to_string(), sid = sid, via = via);
+        let Some(b) = self.bindings.get_mut(&sid) else { return };
+        let class = b.class;
+        let Some((from, name)) = from else {
+            lx_info!("peerbus.fallback.held", "the answering pane has no address yet; the answer waits for one", sid = sid);
+            let now = marspot_peer::mail::daemon::now_ms();
+            b.recheck_at = Some(b.recheck_at.map_or(now + READ_AGAIN_MS, |t| t.min(now + READ_AGAIN_MS)));
+            if let Some(out) = b.turns.fallback.hold(o, text) {
+                lx_warn!("peerbus.fallback.held_dropped", "too many answers wait for an address", sid = sid);
+                self.tell(sid, undelivered_text(&out.name, &out.id, "this pane had no address to send it from for too long"));
             }
+            return;
+        };
+        let told = match marspot_peer::peers::put(&o.address, &answer_line(&from, &name, class, &o, &text)) {
+            Ok(queued) => {
+                lx_info!("peerbus.fallback.relayed", "the turn's answer went to the asker's pane", sid = sid, queued = queued);
+                delivered_text(&o.name, &o.id, queued)
+            }
+            Err(e) => {
+                lx_warn!("peerbus.fallback.undelivered", &e, sid = sid);
+                undelivered_text(&o.name, &o.id, &e)
+            }
+        };
+        self.tell(sid, told);
+    }
+
+    fn tell(&mut self, sid: u64, told: String) {
+        let Some(b) = self.bindings.get(&sid) else { return };
+        let (home, thread) = (b.home.clone(), b.thread.clone());
+        if let (Err(e), via) = self.hand_over(&home, &thread, told, None, uuid_v4()) {
+            lx_warn!("peerbus.fallback.untold", &e.to_string(), sid = sid, via = via);
         }
     }
 }
@@ -298,9 +344,20 @@ mod tests {
         assert_eq!(f.ended("t3", at).len(), 1);
         for i in 0..40 {
             f.owe(owed(&format!("x{i}"), Some("t")));
-            f.item("t", &call("x", "completed"));
+            f.item("t", &call(&format!("x{i}"), "completed"));
+            f.item("t", &call(&format!("x{i}"), "completed"));
         }
         assert_eq!((f.owed.len(), f.sent.len()), (OWED_MAX, SENT_MAX));
+        assert_eq!(f.sent.iter().filter(|(_, to)| to == "x39").count(), 1, "a call read back again counts once");
+    }
+
+    #[test]
+    fn answers_held_for_an_address_are_capped_oldest_out() {
+        let mut f = Fallback::default();
+        let out: Vec<Option<Owed>> = (0..=OWED_MAX).map(|i| f.hold(owed(&format!("h{i}"), None), "x".into())).collect();
+        assert!(out[..OWED_MAX].iter().all(Option::is_none));
+        assert_eq!(out[OWED_MAX].as_ref().map(|o| o.id.as_str()), Some("h0"));
+        assert_eq!(f.held.len(), OWED_MAX);
     }
 
     #[test]

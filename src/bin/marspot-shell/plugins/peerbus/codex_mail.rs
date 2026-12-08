@@ -233,7 +233,7 @@ impl Worker {
         // read shows; read after, it would be in neither and handed over
         // a second time
         let queued = (!b.queue_unserved && open.iter().any(|m| cut_short(m, born, now))).then(|| self.queue_pass(sid, &home, &thread));
-        let read = self.turns_with_mail(sid, &home, &thread, open, usize::MAX);
+        let read = self.turns_with_mail(sid, &home, &thread, open, &[], usize::MAX);
         // a thread that could not be read says nothing of its turns: taken
         // for one without any, a message a turn took up would be handed
         // over again

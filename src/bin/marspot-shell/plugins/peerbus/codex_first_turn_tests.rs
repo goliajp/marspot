@@ -228,3 +228,61 @@ fn an_owed_read_back_that_failed_is_made_again() {
     let a = asker.next(10).expect("the answer went back");
     assert!(content(&a).body.ends_with("nine"));
 }
+
+/// A question steered into a turn heard to start, whose end came while
+/// nobody followed the thread: followed again, the turn's answer goes to
+/// the asker once.  A steered message has no client id in the listing.
+#[test]
+fn a_turn_heard_to_start_and_ended_unheard_is_answered_when_followed_again() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = w0.worker();
+    w.bindings.get_mut(&SID).unwrap().class = Mode::Bypass;
+    w0.panes(&mut w, &asker);
+    follow(&w0, &mut w, "[]");
+    w.reconcile_codex();
+    note(&w0, &mut w, &format!(r#"{{"method":"turn/started","params":{{"threadId":"{T}","turn":{{"id":"t1"}}}}}}"#));
+    let f = format!("uds:{}", asker.socket.display());
+    let h = Header { from: f.clone(), from_name: Some("asker".into()), from_mode: Some(Mode::Bypass) };
+    let inbox = w.bindings[&SID].inbox.path.display().to_string();
+    send(&inbox, &frame::user_line(&envelope::encode(&h, "what is nine?"), &f, Priority::Now, "q-steer"));
+    pump(&mut w, 1);
+    assert_eq!(w0.phase("q-steer"), None, "not in the record");
+    w.bindings.get_mut(&SID).unwrap().stop_hearing();
+
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"completed","items":[{"type":"userMessage"},{"type":"agentMessage","text":"nine","phase":null}]}]"#);
+    w.reconcile_codex();
+    let a = asker.next(10).expect("the answer went back");
+    assert!(content(&a).body.ends_with("nine"), "{}", content(&a).body);
+    w.bindings.get_mut(&SID).unwrap().reconciled = false;
+    w.reconcile_codex();
+    note(&w0, &mut w, &ended("t1"));
+    assert!(asker.next(1).is_none(), "once");
+}
+
+/// The answering pane had no address when its turn ended: the answer is
+/// kept, not dropped, and goes to the asker once the pane has one.
+#[test]
+fn an_answer_from_a_pane_with_no_address_goes_once_it_has_one() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    let mut w = handed_around_the_record(&w0, &asker, "q-later");
+    follow(&w0, &mut w, r#"[{"id":"t1","status":"inProgress","items":[{"type":"userMessage","clientId":"q-later"},{"type":"agentMessage","text":"nine","phase":null}]}]"#);
+    w.reconcile_codex();
+    let address = w.pane_table.iter_mut().find(|p| p.sid == Some(SID)).unwrap().address.take();
+    note(&w0, &mut w, &ended("t1"));
+    assert!(asker.next(1).is_none());
+    assert!(told(&w0).is_empty(), "nothing to tell yet: {:?}", told(&w0));
+    w.reconcile_codex();
+    assert!(asker.next(1).is_none(), "still no address");
+
+    w.pane_table.iter_mut().find(|p| p.sid == Some(SID)).unwrap().address = address;
+    w.bindings.get_mut(&SID).unwrap().recheck_at = Some(0);
+    w.reconcile_codex();
+    let a = asker.next(10).expect("the answer went back");
+    assert!(content(&a).body.ends_with("nine"));
+    assert!(told(&w0).iter().any(|t| t.contains("was sent to asker#")), "{:?}", told(&w0));
+    w.bindings.get_mut(&SID).unwrap().reconciled = false;
+    w.reconcile_codex();
+    assert!(asker.next(1).is_none(), "once");
+}
