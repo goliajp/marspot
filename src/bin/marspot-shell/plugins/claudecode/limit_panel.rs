@@ -26,7 +26,7 @@ use marspot_proc::ProcId;
 use marspot_term::id_hash::IdMap;
 
 use super::CcActivity;
-use super::limit_reset::{HOUR_ONLY_AHEAD, Reset, local_zone, reset_at, reset_text, reset_zone};
+use super::limit_reset::{HOUR_ONLY_AHEAD, Reset, local_zone, reset_seen, reset_text, reset_zone};
 use super::model::short_model;
 use super::refusal::{Refusal, Window, screen_refusal};
 use crate::plugins::pty_op::{self, answer::{Answer, Answerer, LookFn}};
@@ -77,14 +77,24 @@ pub(in crate::plugins) enum Verdict {
 
 impl Panel {
     /// The refusal the panel stands for, first seen at `at` on a pane
-    /// running `model`.  See [`Panel::verdict`]; a panel that refuses
+    /// running `model`.  See [`Panel::verdict_seen`]; a panel that refuses
     /// the pane's model refuses nothing while that model is unknown.
+    #[cfg(test)]
     pub(in crate::plugins) fn refusal(&self, at: i64, model: Option<&str>) -> Option<Refusal> {
         self.refusal_in(at, model, local_zone().as_deref())
     }
 
+    #[cfg(test)]
     pub(in crate::plugins) fn refusal_in(&self, at: i64, model: Option<&str>, here: Option<&str>) -> Option<Refusal> {
-        match self.verdict(at, here) {
+        self.refusal_seen(at, at, model, here)
+    }
+
+    /// The refusal the panel stands for at `at`, first seen at `seen`, on
+    /// a pane running `model`: [`Panel::verdict_seen`], and a panel that
+    /// refuses the pane's model refuses nothing while that model is
+    /// unknown.
+    pub(in crate::plugins) fn refusal_seen(&self, seen: i64, at: i64, model: Option<&str>, here: Option<&str>) -> Option<Refusal> {
+        match self.verdict_seen(seen, at, here) {
             Verdict::None => None,
             Verdict::Refused(r) => Some(r),
             Verdict::PaneModel(window) => {
@@ -94,18 +104,25 @@ impl Panel {
         }
     }
 
-    /// What the panel stands for at `at`, on a machine in zone `here`.
-    /// No refusal when the reset it names has passed: a panel left up
-    /// since then, read after a restart, is no news; a reset named in a
-    /// zone not `here` is not judged.  A limit line read is the refusal
-    /// it words, or none.  Without one, the pane's model is refused: the
-    /// panel says this pane's requests are refused, not which of the
-    /// account's windows ran out, and the next pane on another model
-    /// that is refused writes its own refusal; the five-hour window when
-    /// the wait option's reset is that near, else the week.
+    #[cfg(test)]
     pub(in crate::plugins) fn verdict(&self, at: i64, here: Option<&str>) -> Verdict {
+        self.verdict_seen(at, at, here)
+    }
+
+    /// What the panel stands for at `at`, first seen at `seen`, on a
+    /// machine in zone `here`.  No refusal when the reset it names has
+    /// passed: a panel left up since then, read after a restart, is no
+    /// news; an hour-only reset is the one it named when it came up, not
+    /// the same hour a day later; a reset named in a zone not `here` is
+    /// not judged.  A limit line read is the refusal it words, or none.
+    /// Without one, the pane's model is refused: the panel says this
+    /// pane's requests are refused, not which of the account's windows
+    /// ran out, and the next pane on another model that is refused
+    /// writes its own refusal; the five-hour window when the wait
+    /// option's reset is that near, else the week.
+    pub(in crate::plugins) fn verdict_seen(&self, seen: i64, at: i64, here: Option<&str>) -> Verdict {
         let foreign = self.zone.as_deref().is_some_and(|z| here != Some(z));
-        let reset = self.reset.as_deref().and_then(|r| reset_at(r, at));
+        let reset = self.reset.as_deref().and_then(|r| reset_seen(r, seen, at));
         if !foreign && reset == Some(Reset::Past) {
             return Verdict::None;
         }
@@ -300,7 +317,13 @@ pub(super) struct Panels {
     /// Panes whose panel waits for their model to be known, and the
     /// claude it was logged for: the wait is logged once.
     model_wait: IdMap<u64, ProcId>,
+    /// Per pane, the panel up there (its claude and reset)
+    /// and when a look first found it, which its hour-only reset is read
+    /// against; forgotten when a look finds the panel gone.
+    first: IdMap<u64, (PanelKey, i64)>,
 }
+
+type PanelKey = (ProcId, Option<String>);
 
 impl Panels {
     /// The refusal of pane `sid`'s claude: `own` when its transcript has
@@ -330,10 +353,24 @@ impl Panels {
         }
         let (seq, screen) = read(self.read_at.get(&sid).copied())?;
         let Some(p) = screen.as_deref().and_then(panel) else {
+            // a frame not readable as the live screen says nothing of the panel
+            if screen.is_some() {
+                self.first.remove(&sid);
+            }
             self.read_at.insert(sid, seq);
             return None;
         };
-        let verdict = p.verdict(now, local_zone().as_deref());
+        // not the limit line: its wrapping follows the pane's width
+        let key = (claude, p.reset.clone());
+        let first = match self.first.get(&sid) {
+            Some((k, t)) if *k == key => *t,
+            _ => {
+                self.first.insert(sid, (key, now));
+                now
+            }
+        };
+        let here = local_zone();
+        let verdict = p.verdict_seen(first, now, here.as_deref());
         let model_unknown = model.map(short_model).is_none_or(|m| m.is_empty());
         if matches!(verdict, Verdict::PaneModel(_)) && model_unknown {
             // read again once the model is known, the frame unchanged or not
@@ -345,8 +382,8 @@ impl Panels {
         }
         self.read_at.insert(sid, seq);
         self.model_wait.remove(&sid);
-        let Some(r) = p.refusal(now, model) else {
-            let why = format!("sid={sid} pid={} claude's usage-limit panel is up but counts as no refusal: reset {:?} {:?}, limit line {:?}, model {model:?}", claude.pid, p.reset, p.zone, p.limit);
+        let Some(r) = p.refusal_seen(first, now, model, here.as_deref()) else {
+            let why = format!("sid={sid} pid={} claude's usage-limit panel is up but counts as no refusal: reset {:?} {:?}, limit line {:?}, first seen {first}, model {model:?}", claude.pid, p.reset, p.zone, p.limit);
             log.push((LogLevel::Info, "limit_panel.not_refused", why));
             return None;
         };
@@ -360,6 +397,7 @@ impl Panels {
         self.seen.retain(|sid, _| live(*sid));
         self.read_at.retain(|sid, _| live(*sid));
         self.model_wait.retain(|sid, _| live(*sid));
+        self.first.retain(|sid, _| live(*sid));
     }
 }
 
