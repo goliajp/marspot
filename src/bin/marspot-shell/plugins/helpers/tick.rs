@@ -126,8 +126,7 @@ pub(super) fn gone_due(t: &Table, closing: &IdSet<u64>, obs: &Observation, now_m
 }
 
 /// At `at_ms`, with now `now_ms`; one already past is due on the
-/// cadence, never at once: a moment that stays past (a tick that did
-/// not clear it) would otherwise be asked for again on every pass.
+/// cadence, the floor the registry puts under every plugin anyway.
 pub(super) fn at(at_ms: u64, now_ms: u64) -> TickDue {
     if at_ms <= now_ms {
         return TickDue::Cadence;
