@@ -91,7 +91,7 @@ cleanup() {
       rm -f $REMOTE_PIDF
     fi
   " </dev/null >/dev/null 2>&1 || true
-  rm -rf "$LOCK_LOCAL"
+  copy_lock_drop "$LOCK_LOCAL"
   exit $rc
 }
 trap cleanup EXIT INT TERM
@@ -272,6 +272,7 @@ rsync -a --quiet --exclude history/ "$HOST:$REMOTE_DIR/bench/results/" "$OUT_DIR
 # appended twice.
 if [[ -f "$OUT_DIR/gate-record.json" ]] \
    && [[ "$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['commit'])" "$OUT_DIR/gate-record.json")" == "$BENCH_COMMIT" ]] \
+   && copy_lock_held "$LOCK_LOCAL" \
    && [[ "$OUT_DIR/gate-record.json" -nt "$LOCK_LOCAL/pid" ]]; then
   python3 "$ROOT/bin/_bench_record.py" append "$OUT_DIR/gate-record.json"
 fi

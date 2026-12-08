@@ -77,7 +77,7 @@ copy_lock_take "$LOCK_LOCAL" remote-measure-others || exit 1
 
 cleanup() {
   local rc=$?
-  rm -rf "$LOCK_LOCAL"
+  copy_lock_drop "$LOCK_LOCAL"
   exit $rc
 }
 trap cleanup EXIT INT TERM

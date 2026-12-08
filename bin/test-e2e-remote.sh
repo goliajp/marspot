@@ -178,7 +178,7 @@ interrupted() {
   exit 130
 }
 trap interrupted INT TERM HUP
-trap 'rm -rf "$LOCK_LOCAL"' EXIT
+trap 'copy_lock_drop "$LOCK_LOCAL"' EXIT
 
 # the remote copy has no .git; the binaries built there and a suite that
 # records readings name the commit by this, read before and after the sync
@@ -186,6 +186,10 @@ commit="$("$ROOT/bin/_git-sha.sh")"
 check_console || exit 1
 remote_sync "$HOST" --name "$REMOTE_NAME"
 commit="$("$ROOT/bin/_git-sha.sh" "$commit")"
+copy_lock_held "$LOCK_LOCAL" || {
+  echo "FAIL: $LOCK_LOCAL is no longer this run's ($(cat "$LOCK_LOCAL/who" 2>/dev/null || echo gone)); the copy may have been synced over" >&2
+  exit 1
+}
 
 # With E2E_LOCK=bench every suite builds inside its own exclusive hold
 # (bin/_build_then.sh): built under a shared hold first, it would wait
@@ -232,6 +236,12 @@ results=()
 i=0
 for suite in "${SUITES[@]}"; do
   i=$((i + 1))
+  # whoever took the copy's lock from us may be running beside us now
+  if ! copy_lock_held "$LOCK_LOCAL"; then
+    echo "FAIL: $LOCK_LOCAL is no longer this run's ($(cat "$LOCK_LOCAL/who" 2>/dev/null || echo gone)); starting no other suite" >&2
+    rc=1
+    break
+  fi
   echo
   echo "════ $suite on $HOST ════"
   # gui, or bench for a measurement (bin/_e2e-lock-kind.sh)

@@ -203,20 +203,11 @@ install_hook
 # tests look for theirs (eight self_execv failures, twice).
 # one run per remote copy: two copies do not share a build tree
 LOCK_LOCAL="/tmp/marspot-ci-remote.$NAME.lock.d"
-said=0
-until mkdir "$LOCK_LOCAL" 2>/dev/null; do
-  if ! kill -0 "$(cat "$LOCK_LOCAL/pid" 2>/dev/null)" 2>/dev/null; then
-    # a run that just made the directory has not written its pid yet
-    sleep 2
-    kill -0 "$(cat "$LOCK_LOCAL/pid" 2>/dev/null)" 2>/dev/null || rm -rf "$LOCK_LOCAL"
-    continue
-  fi
-  (( said )) || echo "==> waiting for another ci-remote run (pid $(cat "$LOCK_LOCAL/pid"))"
-  said=1
-  sleep 5
-done
-echo "$$" > "$LOCK_LOCAL/pid"
-trap 'rm -rf "$LOCK_LOCAL"' EXIT
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+# as long as the other run takes: its jobs are bounded by CI_JOB_TIMEOUT
+copy_lock_take "$LOCK_LOCAL" ci-remote 86400 || exit 1
+trap 'copy_lock_drop "$LOCK_LOCAL"' EXIT
 clean=1
 [[ -z "$(git status --porcelain)" ]] || clean=0
 tree="$(git rev-parse 'HEAD^{tree}')"

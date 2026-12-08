@@ -62,14 +62,9 @@ REMOTE_PIDF="/tmp/marspot-test-remote-$(date +%H%M%S)$$.pgid"
 TIMEOUT="${TEST_REMOTE_TIMEOUT:-1800}"
 MAX_WAIT="${TEST_REMOTE_MAX_WAIT:-3600}"
 
-if ! mkdir "$LOCK_LOCAL" 2>/dev/null; then
-  if [[ -f "$LOCK_LOCAL/pid" ]] && kill -0 "$(cat "$LOCK_LOCAL/pid")" 2>/dev/null; then
-    echo "test-remote already running locally (pid $(cat "$LOCK_LOCAL/pid"))" >&2
-    exit 1
-  fi
-  rm -rf "$LOCK_LOCAL" && mkdir "$LOCK_LOCAL"
-fi
-echo "$$" > "$LOCK_LOCAL/pid"
+# shellcheck source=bin/_copy-lock.sh
+source "$ROOT/bin/_copy-lock.sh"
+copy_lock_take "$LOCK_LOCAL" test-remote || exit 1
 
 cleanup() {
   ssh -o ConnectTimeout=5 "$HOST" "
@@ -77,7 +72,7 @@ cleanup() {
       kill -TERM -- -\$(cat $REMOTE_PIDF) 2>/dev/null
       rm -f $REMOTE_PIDF
     fi" </dev/null >/dev/null 2>&1 || true
-  rm -rf "$LOCK_LOCAL"
+  copy_lock_drop "$LOCK_LOCAL"
 }
 trap cleanup EXIT INT TERM
 

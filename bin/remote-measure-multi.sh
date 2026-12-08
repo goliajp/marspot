@@ -50,7 +50,7 @@ console_check "the ssh login on $HOST" ssh -o ConnectTimeout=5 "$HOST" "$CONSOLE
 source "$ROOT/bin/_copy-lock.sh"
 LOCK_LOCAL="$(bench_copy_lock "$REMOTE_NAME")"
 copy_lock_take "$LOCK_LOCAL" remote-measure-multi || exit 1
-trap 'rm -rf "${LOCK_LOCAL:?}"' EXIT
+trap 'copy_lock_drop "$LOCK_LOCAL"' EXIT
 
 GIT_SHA="$("$ROOT/bin/_git-sha.sh")"
 remote_sync "$HOST" --name "$REMOTE_NAME"
