@@ -19,10 +19,11 @@ impl Logins {
         on.into_iter().map(line).collect()
     }
 
-    /// What `encode` wrote.  A line that does not read is dropped.
+    /// What `encode` wrote.  A line that does not read is dropped;
+    /// columns past the fifth, which a later version may add, are not read.
     fn decode(&mut self, text: &str) {
         for l in text.lines() {
-            let f: Vec<&str> = l.split('\t').collect();
+            let f: Vec<&str> = l.split('\t').take(5).collect();
             let [sid, since, by, profile, done] = f[..] else { continue };
             let by = match by {
                 "records" => "records",
@@ -57,5 +58,17 @@ impl ClaudecodePlugin {
             Ok(()) => self.rules.logins.written = text,
             Err(e) => host.log(LogLevel::Warn, "alloc.logins_persist_failed", &format!("{e}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_with_a_column_more_is_read_by_its_first_five() {
+        let mut logins = Logins::default();
+        logins.decode("7\t100\tprocess\t2\t-\tnext\n9\t200\tscreen\t3\t260\n");
+        assert_eq!(logins.encode(), "7\t100\tprocess\t2\t-\n9\t200\tscreen\t3\t260\n");
     }
 }
