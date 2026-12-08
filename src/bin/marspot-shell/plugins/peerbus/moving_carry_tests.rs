@@ -129,9 +129,10 @@ fn manual_switch_only_continues_interrupted_work_on_the_ready_target() {
         r.tui = target_tui;
         bind_as(&mut r.w, SID, T, &target, &r.cwd, target_codex);
         assert_eq!(daemon.asked("thread/queue/add"), 0, "restore the composer's draft first");
-        r.w.on_move(Ask::Ready { sid: SID, codex: old_codex });
-        r.w.on_move(Ask::Ready { sid: SID, codex: old_codex });
+        r.w.on_move(Ask::Ready { sid: SID, codex: old_codex, effort: Some("high".into()) });
+        r.w.on_move(Ask::Ready { sid: SID, codex: old_codex, effort: Some("high".into()) });
         r.w.moved_in(SID, target_codex);
+        assert_eq!(daemon.asked("thread/settings/update"), 1);
         assert_eq!(daemon.asked("thread/queue/add"), usize::from(is_active));
     }
 }
@@ -150,5 +151,18 @@ fn manual_switch_keeps_old_queued_input_without_interrupting_the_turn() {
     let db = r.home.join("queue_1.sqlite");
     assert!(std::process::Command::new("/usr/bin/sqlite3").arg(db).arg(sql).status().unwrap().success());
     assert_eq!(r.verdict_for(MoveKind::Manual { target }), Verdict::Held(Held::Queued));
+    assert_eq!(r.daemon.asked("turn/interrupt"), 0);
+}
+
+#[test]
+fn manual_switch_recovers_a_usage_refused_turn_without_interrupting_it_again() {
+    let mut r = rig();
+    let target = r.root.join("new");
+    std::fs::create_dir(&target).unwrap();
+    r.daemon.state.lock().unwrap().threads[0].1 = thread(&r.cwd, None, "systemError");
+    assert_eq!(r.verdict_for(MoveKind::Manual { target: target.clone() }), Verdict::Held(Held::Unknown));
+    let turn = marspot_peer::json::parse(r#"{"id":"last","status":"failed","error":{"codexErrorInfo":"usageLimitExceeded"}}"#).unwrap();
+    r.daemon.state.lock().unwrap().read_turns.push((T.into(), Value::Arr(vec![turn])));
+    assert!(matches!(r.verdict_for(MoveKind::Manual { target }), Verdict::Go { .. }));
     assert_eq!(r.daemon.asked("turn/interrupt"), 0);
 }

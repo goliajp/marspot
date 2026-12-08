@@ -189,7 +189,11 @@ pub(in crate::plugins) fn choose(
     let fits = |n: &u8| gate.as_ref().is_none_or(|g| g.fits(*n) && !g.past_stop);
     let open = |n: &u8| homes.iter().any(|(h, _)| h == n) && accounts.rooms.iter().any(|(h, r)| h == n && !r.refused_for(model)) && fits(n);
     let to = (agent == Agent::Claude && events.is_some()).then(|| crate::plugins::claudecode::allocation_route::shadow_helper(class, rate, to, now)).flatten().filter(open).inspect(|n| crate::plugins::claudecode::allocation_route::used(*n, now)).or(to);
-    match to {
+    let paid = if to.is_none() && agent == Agent::Codex && want.allow_credits && want.stop_at.is_none() {
+        std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok()
+            .and_then(|body| codex::credit_profile(&body, homes, model, placed, now))
+    } else { None };
+    match to.or(paid) {
         Some(n) => {
             match want.run {
                 Some(id) => placed.note_run(id, n, class, now, want.hours),
@@ -197,7 +201,8 @@ pub(in crate::plugins) fn choose(
             }
             let dir = homes.iter().find(|(h, _)| *h == n).map(|(_, d)| d.clone()).unwrap_or_default();
             let readings = readings::of(agent, accounts.rooms.iter().find(|(h, _)| *h == n).map(|(_, r)| r), model);
-            let past_stop = gate.as_ref().and_then(|g| g.past_stop_text(n, model));
+            let past_stop = paid.map(|_| format!("P{n} may use Codex credits because no plan account fits"))
+                .or_else(|| gate.as_ref().and_then(|g| g.past_stop_text(n, model)));
             Pick::Account(HelperAccount { stop_at: gate.as_ref().and_then(|g| g.stop_at(n)), readings, past_stop, ..account(agent, n, dir) })
         }
         None if gate.is_some() => Pick::NoAccount(gate.as_ref().map(|g| g.recoveries(accounts, model, want, now)).unwrap_or_default()),

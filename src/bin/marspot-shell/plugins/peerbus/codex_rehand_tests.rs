@@ -149,6 +149,6 @@ fn a_message_the_old_image_queued_is_found_and_not_queued_again() {
     assert!(w0.daemon.state.lock().unwrap().client_ids.is_empty(), "not queued again");
     let s = w0.daemon.state.lock().unwrap().asked.clone();
     let pos = |m: &str| s.iter().position(|x| x == m);
-    assert!(pos("thread/queue/list").is_some() && pos("thread/queue/list") < pos("thread/read"), "the queue is read before the thread: {s:?}");
+    assert!(pos("thread/queue/list").is_some() && pos("thread/queue/list") < pos("thread/turns/list"), "the queue is read before the thread: {s:?}");
     assert!(wait(|| (w0.phase("q-81").as_deref() == Some("handed")).then_some(())).is_some(), "the hand-over the old image made is taken as made");
 }

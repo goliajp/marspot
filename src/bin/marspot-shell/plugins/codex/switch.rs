@@ -215,7 +215,7 @@ impl CodexPlugin {
         let card = switch_card(&pane, (by, m.profile), settings.model.as_deref(), cwd.as_deref(), thread);
         let carry = Carry {
             held: Arc::clone(&held), taken: false, release: Some((gone, released)),
-            model: settings.model.clone(), effort: settings.effort.clone(),
+            model: settings.model.clone(),
         };
         let Some(op) = profile_switch_op(&pane, m.profile, &m.dir, thread, cwd.clone(), carry).map(|op| op.card(card)) else {
             host.log(LogLevel::Warn, "switch.no_command", &format!("pane {sid}: cannot build the resume line"));
@@ -226,11 +226,12 @@ impl CodexPlugin {
         };
         let to = m.dir.display().to_string();
         let ended = Arc::clone(&self.switches.ended);
+        let effort = settings.effort.clone();
         let op = op.on_end(Arc::new(move |o| {
             if !o.is_done() {
                 moving::ask(Ask::End { sid, codex });
             } else if by == By::Menu {
-                moving::ask(Ask::Ready { sid, codex });
+                moving::ask(Ask::Ready { sid, codex, effort: effort.clone() });
             }
             let kept = matches!(o, pty_op::OpOutcome::Failed { label, .. } | pty_op::OpOutcome::TimedOut { label, .. } if *label == RELEASED);
             ended.lock().unwrap().push((sid, kept));
@@ -260,7 +261,7 @@ impl CodexPlugin {
         self.switch_failed(host, sid, m.by, "still_loaded");
         let Some(Back { pane, home, thread, cwd, held, settings }) = m.back else { return };
         log_model(host, sid, &settings.model);
-        let carry = Carry { held, taken: true, release: None, model: settings.model, effort: settings.effort };
+        let carry = Carry { held, taken: true, release: None, model: settings.model };
         let Some(op) = resume_op("codex.switch_back", "↩".into(), &pane, &home, &thread, cwd, carry) else { return };
         host.log(LogLevel::Warn, "switch.back", &format!("pane {sid}: {} kept thread {thread}; resuming there", home.display()));
         if let Err(e) = host.submit_pty_op(sid, op) {
@@ -280,6 +281,9 @@ impl CodexPlugin {
     /// The badge, with the reason a switch did not happen beside it.
     pub(super) fn hinted(&self, sid: u64, badge: String) -> String {
         let badge = self.guard.noted(sid, badge);
+        if self.switches.moves.get(&sid).is_some_and(|m| m.by == By::Menu && !m.started) {
+            return format!("{badge} {}", t(Msg::BadgeCodexSwitching));
+        }
         match self.switches.hints.get(&sid) {
             Some((why, until)) if *until > Instant::now() => format!("{badge} {}", t(*why)),
             _ => badge,

@@ -91,7 +91,7 @@ fn login_command(agent: AgentKind, home: &std::path::Path) -> String {
 /// its stop where it names one (95% at most), and whether its caller
 /// named the model (`named`) or it was filled in for it.
 pub(super) fn want_of(a: &HelperStartArgs, named: bool) -> Want {
-    Want { stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), cwd: a.cwd.clone(), ..Want::new(f64::from(a.budget_minutes) / 60.0, named) }
+    Want { allow_credits: a.agent == AgentKind::Codex && marspot::settings::get().sched.credits != marspot::settings::SchedCredits::Hold, stop_at: a.stop_at.map(|p| f64::from(p.min(95)) / 100.0), cwd: a.cwd.clone(), ..Want::new(f64::from(a.budget_minutes) / 60.0, named) }
 }
 
 /// The call with a model filled in, when it asked for none and the

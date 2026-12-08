@@ -57,9 +57,9 @@ if needed. Include all task context: the helper sees the task and cwd.
 
 ## A model your own account cannot use
 
-Name it (`model` / `--model`) and leave the account to marspot: it picks one
-with that model left after the panes already on it, skips rejected, paying
-and stale ones, and never swaps the model. If none can take it you get `no_account` with
+Name the model. Marspot prefers plan room. Codex helpers can fall back to
+paid credits unless you set a stop or choose Hold in credits settings.
+If none can take it you get `no_account` with
 each account's reason and when it recovers: report that as it is, do not
 retry on another model. Never set `CLAUDE_CONFIG_DIR` / `CODEX_HOME` or
 pick an account yourself, and never claim a reset. `stop_at` (`--stop-at`,

@@ -48,7 +48,7 @@ pub(crate) enum Ask {
     /// May the pane's session move? Marked moving when it may.
     Begin { sid: u64, codex: ProcId, kind: MoveKind },
     /// The manual switch has restored the new TUI's composer.
-    Ready { sid: u64, codex: ProcId },
+    Ready { sid: u64, codex: ProcId, effort: Option<String> },
     /// The move did not happen; the old process may still be there.
     End { sid: u64, codex: ProcId },
     /// The switch op is submitted: it ends with an end or with the
@@ -92,7 +92,7 @@ pub(super) const MARK_FOR: Duration = Duration::from_secs(120);
 
 
 static VERDICTS: Mutex<Vec<(u64, ProcId, Verdict)>> = Mutex::new(Vec::new());
-/// Every ask but `Begin` waits here rather than in the worker's
+/// Manual picks and their lifecycle events wait here outside the worker's
 /// channel, which drops what does not fit: a lost end leaves the pane
 /// refusing mail, a lost start leaves a switch waiting for nothing.
 static LATER: Mutex<Vec<Ask>> = Mutex::new(Vec::new());
@@ -101,12 +101,12 @@ static LATER: Mutex<Vec<Ask>> = Mutex::new(Vec::new());
 pub(crate) fn ask(a: Ask) -> bool {
     let tx = super::SENDER.lock().unwrap();
     let Some(tx) = tx.as_ref() else { return false };
-    if let Ask::Begin { .. } | Ask::Probe { .. } = a {
+    if matches!(a, Ask::Probe { .. } | Ask::Begin { kind: MoveKind::Quota | MoveKind::Allocation, .. }) {
         return tx.try_send(Event::Move(a)).is_ok();
     }
     let mut q = LATER.lock().unwrap();
-    if q.len() == MAX_LATER {
-        q.remove(0);
+    if q.len() >= MAX_LATER && matches!(a, Ask::Begin { .. }) {
+        return false;
     }
     q.push(a);
     // only a wake-up: the worker takes these after every event
@@ -138,10 +138,11 @@ struct Continuation {
     old: ProcId,
     thread: String,
     at: Instant,
-    goal: Option<String>,
+    goal: Option<carry::Goal>,
     kind: MoveKind,
     interrupted: bool,
     ready: bool,
+    effort: Option<String>,
 }
 
 /// The worker's side: which panes are moving, which are owed the go-on
@@ -181,7 +182,7 @@ impl Worker {
                 lx_info!("peerbus.move", &format!("{v:?}"), sid = sid);
                 post(sid, codex, v);
             }
-            Ask::Ready { sid, codex } => self.manual_ready(sid, codex),
+            Ask::Ready { sid, codex, effort } => self.manual_ready(sid, codex, effort),
             Ask::End { sid, codex } => self.end_move(sid, codex),
             Ask::Submitted { sid, codex } => self.release_submitted(sid, codex),
             Ask::Terminated { sid, codex } => self.release_clock(sid, codex),
@@ -249,14 +250,14 @@ impl Worker {
         };
         // read while still subscribed: after the unsubscribe the daemon
         // may unload the thread and its goal with it
-        let goal = self.goal_of(sid, &home, &thread);
+        let goal = self.goal_of(sid, &home, &thread, matches!(kind, MoveKind::Manual { .. }));
         // the daemon unloads a session only once nobody is subscribed
         // to it, so this goes now, not when the binding does
         self.unsubscribe(&home, &thread);
         if let Some(b) = self.bindings.get_mut(&sid) {
             b.stop_hearing();
         }
-        self.moves.go_on.insert(sid, Continuation { old: codex, thread: thread.clone(), at: Instant::now(), goal, kind, interrupted, ready: false });
+        self.moves.go_on.insert(sid, Continuation { old: codex, thread: thread.clone(), at: Instant::now(), goal, kind, interrupted, ready: false, effort: None });
         let released = self.watch_release(sid, codex, &home, &thread);
         Verdict::Go { thread, home, released: Released(released) }
     }
@@ -308,8 +309,9 @@ impl Worker {
         }
     }
 
-    fn manual_ready(&mut self, sid: u64, old: ProcId) {
+    fn manual_ready(&mut self, sid: u64, old: ProcId, effort: Option<String>) {
         let Some(pending) = self.moves.go_on.get_mut(&sid).filter(|p| p.old == old) else { return };
+        pending.effort = effort;
         pending.ready = true;
         pending.at = Instant::now();
         if let Some(codex) = self.bindings.get(&sid).map(|b| b.codex) {
@@ -337,6 +339,11 @@ impl Worker {
         }
         let pending = self.moves.go_on.remove(&sid).expect("matched above");
         let (home, thread) = (b.home.clone(), b.thread.clone());
+        if let Some(effort) = pending.effort
+            && let Err(e) = self.set_effort(&home, &thread, &effort) {
+            lx_warn!("peerbus.move.effort_failed", &e, sid = sid);
+            return;
+        }
         // before the go-on: the goal does not follow the session to a new home
         if let Some(objective) = pending.goal {
             self.set_goal(sid, &home, &thread, &objective);

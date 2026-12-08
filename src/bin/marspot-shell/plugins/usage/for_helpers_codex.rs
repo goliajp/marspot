@@ -66,3 +66,31 @@ fn codex_resets(a: &CxAccount) -> Resets {
     let reset = |label: &str| window(label).and_then(|w| w.reset).unwrap_or(0);
     Resets { five_hour: 0, week: reset("astra"), models }
 }
+
+/// Pick among the helper's candidate homes using the current provider wallet.
+pub(super) fn credit_profile(body: &str, homes: &[(u8, std::path::PathBuf)], model: Option<&str>, placed: &super::Placed, now: i64) -> Option<u8> {
+    use marspot_agent::types::account::{Spend, Unit, Wallet};
+    use crate::plugins::allocation::{allowance::STALE_S, room::same_model};
+
+    let feed = marspot::cc_usage::parse_codex(body)?;
+    let data = marspot_peer::json::parse(body).ok()?;
+    let rows = data.get("accounts")?.arr();
+    homes.iter().filter_map(|(n, _)| {
+        let name = if *n == 0 { "Codex".to_string() } else { format!("Codex {n}") };
+        let row = feed.accounts.iter().find(|a| a.name == name)?;
+        let Room::Known { status, models, util_7d: Some(week), .. } = codex_room(row, feed.generated_at, now) else { return None };
+        if !matches!(status.as_str(), "allowed" | "allowed_warning" | "rejected" | "paying")
+            || week < crate::plugins::allocation::allowance::STOP_MOST || now.saturating_sub(feed.generated_at) > STALE_S
+            || models.iter().any(|(label, used)| model.is_some_and(|m| same_model(m, label)) && used.is_none_or(|u| u >= 1.0)) {
+            return None;
+        }
+        let raw = rows.iter().find(|r| r.str_at("name") == Some(&name))?;
+        let wallet = Wallet::of_feed(raw.get("credits"), feed.generated_at, Unit::Credits, Spend::Auto)?;
+        if wallet.enabled != Some(true) || wallet.spend != Spend::Auto || now.saturating_sub(wallet.observed_at) > STALE_S
+            || !(wallet.unlimited == Some(true) || wallet.balance.is_some_and(|b| b > 0.0))
+            || wallet.cap.is_some_and(|c| c.reached == Some(true) || c.remaining_percent.is_some_and(|p| p <= 0.0) || c.reached_type.is_some()) {
+            return None;
+        }
+        Some((placed.count(*n), *n))
+    }).min().map(|(_, n)| n)
+}

@@ -291,8 +291,26 @@ cmd_add() {
 # the block for one shell; $1 is zsh's mark for a pattern that may match nothing.
 # bash leaves such a pattern as it is, and that ends in no number either.
 alias_block() {
+  echo "$BEGIN"
+  printf '_mp_resume_picker=%q\n' "$(cd "$(dirname "$0")" && pwd)/resume.py"
+  cat <<'WRAPPER'
+_marspot_codex() {
+  if [ "${1:-}" = resume ]; then
+    local flag
+    for flag in "${@:2}"; do
+      case "$flag" in
+        --all|--last|--include-non-interactive) ;;
+        *) command codex "$@"; return $? ;;
+      esac
+    done
+    shift
+    command python3 "$_mp_resume_picker" "$@"
+  else
+    command codex "$@"
+  fi
+}
+WRAPPER
   cat <<HEAD
-$BEGIN
 # claudeN / codexN / geminiN / kimiN exist for every ~/.<agent>-profile-N that exists, N from 1 to 255.
 # Creating the directory creates the alias in the next shell; nothing to edit.
 for _mp_dir in "\$HOME"/.{claude,codex,gemini,kimi-code}-profile-*$1; do
@@ -303,7 +321,7 @@ HEAD
   [ "$_mp_n" -le 255 ] || continue
   case "${_mp_dir##*/}" in
     .claude-*) alias "claude$_mp_n=CLAUDE_CONFIG_DIR='$_mp_dir' claude" ;;
-    .codex-*) alias "codex$_mp_n=CODEX_HOME='$_mp_dir' codex" ;;
+    .codex-*) alias "codex$_mp_n=CODEX_HOME='$_mp_dir' _marspot_codex" ;;
     .gemini-*) alias "gemini$_mp_n=GEMINI_CLI_HOME='$_mp_dir' gemini" ;;
     .kimi-*) alias "kimi$_mp_n=KIMI_CODE_HOME='$_mp_dir' kimi" ;;
   esac

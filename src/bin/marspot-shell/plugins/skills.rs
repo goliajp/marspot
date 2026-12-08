@@ -32,6 +32,7 @@ const SKILLS: &[Skill] = &[
         "marspot-profiles",
         &[
             ("SKILL.md", include_str!("../../../../assets/skills/marspot-profiles/SKILL.md"), 0o644),
+            ("resume.py", include_str!("../../../../assets/skills/marspot-profiles/resume.py"), 0o644),
             ("profiles.sh", include_str!("../../../../assets/skills/marspot-profiles/profiles.sh"), 0o755),
         ],
     ),
@@ -173,14 +174,14 @@ mod tests {
         let h = home();
         fs::create_dir_all(h.join(".claude")).unwrap();
         let notes = install_into(&skills_dirs(&h, None));
-        assert_eq!(notes.len(), 5, "{notes:?}");
+        assert_eq!(notes.len(), 6, "{notes:?}");
         let (md, sh) = installed(&h.join(".claude/skills"));
         assert_eq!(fs::read_to_string(&md).unwrap(), text_of(PROFILES, "SKILL.md"));
         assert_eq!(fs::read_to_string(&sh).unwrap(), text_of(PROFILES, "profiles.sh"));
         assert_eq!(fs::metadata(&sh).unwrap().permissions().mode() & 0o777, 0o755);
         assert_eq!(fs::metadata(&md).unwrap().permissions().mode() & 0o777, 0o644);
         // nothing of the write is left beside them
-        assert_eq!(fs::read_dir(md.parent().unwrap()).unwrap().count(), 2);
+        assert_eq!(fs::read_dir(md.parent().unwrap()).unwrap().count(), 3);
         fs::remove_dir_all(&h).unwrap();
     }
 
@@ -257,7 +258,7 @@ mod tests {
         std::os::unix::fs::symlink(h.join(".codex-profile-1"), h.join(".codex")).unwrap();
         let dirs = skills_dirs(&h, None);
         assert_eq!(dirs, vec![h.join(".claude-shared/skills"), h.join(".codex-profile-1/skills")]);
-        assert_eq!(install_into(&dirs).len(), 10);
+        assert_eq!(install_into(&dirs).len(), 12);
         // reached through either profile, and still a symlink
         assert!(h.join(".claude-profile-2/skills").join(PROFILES).join("profiles.sh").is_file());
         assert!(h.join(".claude-profile-1/skills").symlink_metadata().unwrap().file_type().is_symlink());

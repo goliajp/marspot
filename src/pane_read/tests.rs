@@ -163,6 +163,13 @@ fn codex_reads_its_box_not_the_first_message_on_screen() {
     assert_eq!(composer_of("codex-typed", &typed).as_deref(), Some("还没发的"));
 }
 
+#[test]
+fn codex_reads_a_ruled_draft_with_its_leading_space() {
+    let rule = "─".repeat(38);
+    let bytes = format!("\x1b[4;1H{rule}\x1b[5;1H›  ip\x1b[6;1H{rule}\x1b[5;6H");
+    assert_eq!(composer_of("codex-ruled", bytes.as_bytes()).as_deref(), Some(" ip"));
+}
+
 /// Kimi Code as a 2.5.3 build draws it: a sent message above, the
 /// box with its sides, two footer lines, and the terminal cursor
 /// put back on the prompt row (kimi draws its own in reverse video).

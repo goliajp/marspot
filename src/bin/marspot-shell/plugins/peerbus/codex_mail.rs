@@ -27,6 +27,9 @@ pub(super) mod codex_fallback;
 use super::mail_proc;
 use super::worker::{Binding, Worker};
 
+#[path = "mail_turn_pages.rs"]
+mod turn_pages;
+
 /// How long a hand-over may be under way before the shell, reading
 /// back, takes a message neither queued nor in a turn as never handed.
 /// One the message process opened before this image began was never this
@@ -187,6 +190,9 @@ impl Worker {
             return;
         };
         for sid in due {
+            self.take_ends();
+            self.releases_due(std::time::Instant::now());
+            if self.moving(sid) { continue; }
             if let Some(b) = self.bindings.get_mut(&sid) {
                 b.reconciled = true;
                 b.recheck_at = None;
@@ -221,11 +227,11 @@ impl Worker {
         // read shows; read after, it would be in neither and handed over
         // a second time
         let queued = (!b.queue_unserved && open.iter().any(|m| cut_short(m, born, now))).then(|| self.queue_pass(sid, &home, &thread));
-        let read = self.call(&home, "thread/read", obj([("threadId", thread.as_str().into()), ("includeTurns", true.into())]));
+        let read = self.turns_with_mail(sid, &home, &thread, open);
         // a thread that could not be read says nothing of its turns: taken
         // for one without any, a message a turn took up would be handed
         // over again
-        let Some(turns) = read.ok().and_then(|r| r.at(&["thread", "turns"]).map(|t| t.arr().to_vec())) else {
+        let Ok(turns) = read else {
             let b = self.bindings.get_mut(&sid)?;
             b.read_fails = b.read_fails.saturating_add(1);
             lx_warn!("peerbus.mail.read_back_failed", "a followed thread could not be read back", sid = sid, tries = b.read_fails);

@@ -63,9 +63,9 @@ pub fn box_at(grid: &marspot_term::grid::Grid) -> Option<BoxAt> {
     let kimi = kimi_prompt_col(grid, row);
     let glyph_col = kimi.or_else(|| (0..grid.cols()).find(|&c| PROMPTS.contains(&grid.cell(c, row).ch)))?;
     let codex = kimi.is_none() && grid.cell(glyph_col, row).ch == '\u{203a}';
-    // Claude Code and Kimi rule the box off above; Codex shades it.  A
-    // prompt glyph without either is a message drawn in the transcript.
-    let boxed = if codex { bg(row) != Color::DEFAULT } else { row > 0 && is_rule(&bare(row - 1)) };
+    // Codex can draw a shaded composer or horizontal rules on the default background.
+    let ruled = row > 0 && is_rule(&bare(row - 1));
+    let boxed = ruled || (codex && bg(row) != Color::DEFAULT);
     if !boxed {
         return None;
     }
@@ -87,7 +87,7 @@ pub fn box_of(grid: &marspot_term::grid::Grid) -> Option<String> {
         }
         line.iter().for_each(|g| out.push_str(&g.2));
     }
-    Some(out.trim().to_string())
+    Some(if codex { out.trim_end() } else { out.trim() }.to_string())
 }
 
 /// A row of the box from `from` on, dim cells blanked, without the

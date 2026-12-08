@@ -30,6 +30,13 @@ pub(in crate::plugins) fn submit(sid: u64, binding: Conversation, home: &Path, e
     response.recv_timeout(wait).map_err(|_| "task delivery unconfirmed")?
 }
 
+impl Worker {
+    pub(super) fn set_effort(&mut self, home: &Path, thread: &str, effort: &str) -> Result<(), String> {
+        let params = obj([("threadId", Value::from(thread)), ("effort", effort.into())]);
+        self.call(home, "thread/settings/update", params).map(|_| ()).map_err(|e| e.to_string())
+    }
+}
+
 impl Task {
     pub(super) fn run(self, worker: &mut Worker) {
         let result = self.dispatch(worker);
@@ -47,8 +54,7 @@ impl Task {
             return Err("helper inbox expired or moved before effort was set".into());
         }
         let thread = self.binding.id.as_str();
-        let params = obj([("threadId", Value::from(thread)), ("effort", self.effort.as_str().into())]);
-        worker.call(&self.home, "thread/settings/update", params).map_err(|e| e.to_string())?;
+        worker.set_effort(&self.home, thread, &self.effort)?;
         if !self.current(worker) {
             return Err("helper inbox expired or moved before task delivery".into());
         }

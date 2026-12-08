@@ -18,6 +18,7 @@ impl Worker {
         let Some(parent) = loaded.iter().find(|t| t.id == thread) else { return Err(Held::Unknown) };
         let children = working_descendants(&loaded, thread);
         let mut running = Vec::new();
+        let mut refused = false;
         for id in std::iter::once(thread).chain(children.iter().copied()) {
             self.check_empty_queue(home, id)?;
             let status = loaded.iter().find(|t| t.id == id).and_then(|t| t.status.as_deref());
@@ -34,6 +35,15 @@ impl Worker {
                         return Err(Held::Unknown);
                     }
                 }
+                Some("systemError") if id == thread => {
+                    let page = self.latest_turn_page(home, id).map_err(|_| Held::Unknown)?;
+                    refused = page.get("data").and_then(|data| data.arr().first()).is_some_and(|turn| {
+                        turn.str_at("status") == Some("failed") && super::super::refusal::usage_refused(turn)
+                    });
+                    if !refused {
+                        return Err(Held::Unknown);
+                    }
+                }
                 _ => return Err(Held::Unknown),
             }
         }
@@ -43,7 +53,7 @@ impl Worker {
                 return Err(Held::Unknown);
             }
         }
-        Ok(!running.is_empty())
+        Ok(refused || !running.is_empty())
     }
 
     fn check_empty_queue(&self, home: &Path, thread: &str) -> Result<(), Held> {
