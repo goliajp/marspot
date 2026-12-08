@@ -238,6 +238,21 @@ fn gemini_allocation_a_dialog_before_a_new_gemini_draws_is_not_its_own() {
     assert_eq!(p.read(SID, NOW, written, NOW + 15).dialog.map(|d| d.at), Some(NOW + 15), "still up once it has drawn: its own");
 }
 
+/// After `gemini --resume` the session file is often long unwritten, so
+/// the stretch is quiet at once; what the screen shows before the new
+/// gemini draws is not kept for it.
+#[test]
+fn gemini_allocation_a_screen_before_a_new_gemini_draws_is_not_kept() {
+    let mut p = AllocPass { screen: |_| Some("│ Usage limit reached for gemini-3-pro-preview. Your quota will reset after 2h. │\n│ ● 1. Stop │".into()), ..AllocPass::default() };
+    let s = AllocSeen { started_at: NOW, ..seen(None, Duration::from_secs(120)) };
+    assert!(p.look(&s, NOW + 2).is_none(), "not drawn: not read");
+    assert!(p.looks.is_empty(), "nothing kept");
+    // a read just before a move, while it had not drawn
+    p.read(SID, NOW, s.written, NOW + 3);
+    let got = p.look(&s, NOW + 12).and_then(|l| l.dialog).map(|d| d.at);
+    assert_eq!(got, Some(NOW + 12), "read again once drawn: its own dialog");
+}
+
 #[test]
 fn gemini_allocation_an_old_limit_line_on_screen_is_no_refusal() {
     let mut w = World::new("gemini-wire-history", true);

@@ -165,10 +165,15 @@ impl AllocPass {
 
     /// The pane's screen as last read in this quiet stretch, read now
     /// when the stretch is old enough and has not been read, or when the
-    /// last read showed gemini busy and its gap has passed.
+    /// last read showed gemini busy and its gap has passed.  A gemini
+    /// that has not drawn yet shows the last one's screen: none of it is
+    /// kept, or it would stand for the whole stretch.
     fn look(&mut self, s: &AllocSeen, now: i64) -> Option<Look> {
-        if self.looks.get(&s.sid).is_some_and(|l| l.written != s.written || l.started != s.started_at) {
+        if self.looks.get(&s.sid).is_some_and(|l| l.written != s.written || l.started != s.started_at || l.at - l.started < DRAWN_S) {
             self.looks.remove(&s.sid);
+        }
+        if now - s.started_at < DRAWN_S {
+            return None;
         }
         if let Some(l) = self.looks.get(&s.sid) {
             let gap = REREAD.get(usize::from(l.reads) - 1);
