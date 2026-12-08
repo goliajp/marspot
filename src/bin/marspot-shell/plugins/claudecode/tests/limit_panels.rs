@@ -2,11 +2,16 @@
 //! read off the screen, counted as a refusal, and closed by the run
 //! that goes before a switch, never by choosing a paid option.
 
-use crate::plugins::claudecode::limit_panel::{NOT_UP, Panel, Panels, close_op, panel};
-use crate::plugins::claudecode::refusal::Window;
+use super::support::{FakeHost, TestHome};
+use crate::plugins::claudecode::limit_panel::{Looked, Panel, Panels, close_first, close_op, panel};
+use crate::plugins::claudecode::refusal::{Window, last_quota_refusal};
 use crate::plugins::pty_op::OpOutcome;
 use crate::plugins::pty_op::tests::quiet_tests::keys_drive::{KeysRan, run_keys};
+use marspot_agent::state::Activity;
 use marspot_proc::ProcId;
+
+/// 2026-12-12 05:00 UTC: the recorded panel's reset (Dec 14) is ahead.
+const NOW: i64 = 1_797_051_600;
 
 const ABOVE: &str = "\
 ✗ Agent \"luna round 2 executor\" failed: … You've hit your weekly limit · resets Dec 14 at 6am (Asia/Tokyo) …
@@ -25,16 +30,20 @@ const OPTIONS: [&str; 3] =
 /// The recorded screen (2026-12-09, a pane about 70 columns wide) with
 /// the cursor on option `cursor`.
 fn recorded(cursor: usize) -> String {
+    with_above(ABOVE, cursor)
+}
+
+fn with_above(above: &str, cursor: usize) -> String {
     let rows: Vec<String> = OPTIONS
         .iter()
         .enumerate()
         .map(|(i, o)| format!(" {} {}. {o}", if i + 1 == cursor { '❯' } else { ' ' }, i + 1))
         .collect();
-    format!("{ABOVE}  What do you want to do?\n\n{}\n\n  Enter to confirm · Esc to cancel\n\n", rows.join("\n"))
+    format!("{above}  What do you want to do?\n\n{}\n\n  Enter to confirm · Esc to cancel\n\n", rows.join("\n"))
 }
 
-/// The same panel on a 30-column pane: the long option and the hint
-/// wrap onto rows of their own.
+/// The same panel on a 30-column pane: the limit line, the long option
+/// and the hint wrap onto rows of their own.
 const NARROW: &str = "\
   ⎿ You've hit your weekly
   limit · resets Dec 14 at
@@ -63,12 +72,14 @@ fn the_recorded_panel_is_read_with_its_cursor_on_each_option() {
         let p = panel(&recorded(cursor as usize)).unwrap_or_else(|| panic!("cursor on {cursor}"));
         assert_eq!(p.cursor, Some(cursor));
         assert_eq!(p.stop, 1);
-        assert!(p.limit.as_deref().is_some_and(|l| l.contains("weekly limit")), "{p:?}");
+        assert_eq!(p.limit.as_deref(), Some("You've hit your weekly limit · resets Dec 14 at 6am (Asia/Tokyo)"));
+        assert_eq!(p.reset.as_deref(), Some("Dec 14 at 6am"));
     }
 }
 
 /// At 80 columns the message above wraps elsewhere and the panel's
-/// rows are as wide as their text; at 30 the options and hint wrap.
+/// rows are as wide as their text; at 30 the options, the hint and the
+/// limit line wrap, and are read joined.
 #[test]
 fn the_panel_is_read_at_80_columns_and_wrapped_on_a_narrow_pane() {
     let wide = recorded(2).replace(
@@ -78,6 +89,8 @@ fn the_panel_is_read_at_80_columns_and_wrapped_on_a_narrow_pane() {
     assert_eq!(panel(&wide).map(|p| (p.cursor, p.stop)), Some((Some(2), 1)));
     let p = panel(NARROW).expect("the wrapped panel");
     assert_eq!((p.cursor, p.stop), (Some(1), 1));
+    assert_eq!(p.limit.as_deref(), Some("You've hit your weekly limit · resets Dec 14 at 6am (Asia/Tokyo)"));
+    assert_eq!(p.reset.as_deref(), Some("Dec 14 at 6am"));
 }
 
 /// A transcript quoting the panel has claude's input box under the
@@ -101,17 +114,95 @@ fn the_panel_does_not_hold_a_switch_as_a_login() {
     assert_eq!(marspot_adapters::login::screen_state("claude", NARROW), None);
 }
 
+/// A cursor on two rows (a stale frame drawn over a new one) or options
+/// not numbered 1, 2, 3 in order: the cursor is unknown, so no Enter.
+#[test]
+fn a_cursor_is_read_only_from_one_row_of_options_in_order() {
+    let two = recorded(1).replace("   3. Switch", " ❯ 3. Switch");
+    assert_eq!(panel(&two).map(|p| p.cursor), Some(None));
+    let gap = recorded(1).replace("   2. Wait here", "   4. Wait here");
+    assert_eq!(panel(&gap).map(|p| p.cursor), Some(None));
+    let stays = |k: &[u8], screen: &str| (k == b"\x1b").then(|| screen.to_string());
+    assert!(!entered(&run_keys(close_op(8), &two, stays)), "two cursors: no Enter");
+}
+
 #[test]
 fn the_panel_is_a_refusal_of_the_account_it_names() {
-    let r = panel(&recorded(1)).unwrap().refusal(1_800_000_000);
-    assert_eq!((r.at, r.model.as_str(), r.logged_out, r.window), (1_800_000_000, "", false, Window::Week));
+    let r = panel(&recorded(1)).unwrap().refusal(NOW, Some("opus-5-5")).unwrap();
+    assert_eq!((r.at, r.model.as_str(), r.logged_out, r.window), (NOW, "", false, Window::Week));
     let five = recorded(1).replace("weekly limit", "session limit");
-    assert_eq!(panel(&five).unwrap().refusal(5).window, Window::FiveHour);
+    assert_eq!(panel(&five).unwrap().refusal(NOW, None).unwrap().window, Window::FiveHour);
     let fable = recorded(1).replace("weekly limit", "Fable limit");
-    assert_eq!(panel(&fable).unwrap().refusal(5).model, "fable");
-    // its limit line scrolled away: the account's week
-    let bare = Panel { cursor: Some(1), stop: 1, limit: None };
-    assert_eq!(bare.refusal(7).window, Window::Week);
+    assert_eq!(panel(&fable).unwrap().refusal(NOW, None).unwrap().model, "fable");
+}
+
+/// On a narrow pane the model or the window wraps onto the next row:
+/// read joined, a Fable cap is still Fable's and a session limit still
+/// the five-hour window, not the account's week.
+#[test]
+fn a_wrapped_limit_line_keeps_its_model_and_window() {
+    let fable = NARROW.replace("hit your weekly\n  limit", "hit your Fable\n  limit");
+    let r = panel(&fable).unwrap().refusal(NOW, Some("opus-5-5")).unwrap();
+    assert_eq!((r.model.as_str(), r.window), ("fable", Window::Week));
+    let five = NARROW.replace("hit your weekly\n  limit", "hit your session\n  limit");
+    let r = panel(&five).unwrap().refusal(NOW, None).unwrap();
+    assert_eq!((r.model.as_str(), r.window), ("", Window::FiveHour));
+}
+
+/// Only claude's own result line `⎿`, the nearest above the panel,
+/// counts: a background agent's failure and an older result do not.
+/// Unread, the panel refuses only the pane's own model, and with that
+/// unknown, nothing.
+#[test]
+fn a_limit_line_not_read_refuses_only_the_panes_model() {
+    let agent_only = "✗ Agent \"x\" failed: … You've hit your weekly limit · resets Dec 14 at 6am (Asia/Tokyo) …\n\n";
+    let older = "  ⎿ You've hit your weekly limit · resets Dec 14 at 6am (Asia/Tokyo)\n\n⏺ Bash(ls)\n  ⎿ done\n\n";
+    for above in [agent_only, older, ""] {
+        let p = panel(&with_above(above, 1)).unwrap();
+        assert_eq!(p.limit, None, "{above:?}");
+        let r = p.refusal(NOW, Some("opus-5-5")).unwrap();
+        assert_eq!((r.model.as_str(), r.window), ("opus-5-5", Window::Week), "{above:?}");
+        assert!(!r.applies_to(Some("fable-5-2")), "other models of the account stay open");
+        assert_eq!(p.refusal(NOW, None), None, "no model known: no refusal");
+    }
+    let bare = Panel { cursor: Some(1), stop: 1, limit: None, reset: None };
+    assert_eq!(bare.refusal(7, None), None);
+}
+
+/// An hour in local time, as claude words it: `6am`, `6:30pm`.
+fn worded(at: i64) -> String {
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let (mon, day, h, m) = marspot::cc_usage::local_mdhm(at);
+    let half = if h < 12 { "am" } else { "pm" };
+    let h12 = if h % 12 == 0 { 12 } else { h % 12 };
+    let clock = if m == 0 { format!("{h12}{half}") } else { format!("{h12}:{m:02}{half}") };
+    format!("{} {day} at {clock}", MONTHS[mon as usize - 1])
+}
+
+/// A panel still up after its reset, read again after a restart, is no
+/// refusal; one whose reset is ahead is.  The wait option names the
+/// reset when the limit line is gone.
+#[test]
+fn a_panel_past_its_reset_is_no_refusal() {
+    let at = NOW - NOW % 60;
+    for (reset, refused) in [(at - 3_600, false), (at + 3_600, true), (at + 6 * 86_400, true)] {
+        let screen = recorded(1).replace("Dec 14 at 6am", &worded(reset));
+        let p = panel(&screen).unwrap();
+        assert_eq!(p.refusal(at, None).is_some(), refused, "{:?}", p.reset);
+        let no_line = with_above("", 1).replace("Dec 14 at 6am", &worded(reset));
+        let p = panel(&no_line).unwrap();
+        assert_eq!(p.refusal(at, Some("opus-5-5")).is_some(), refused, "{:?}", p.reset);
+    }
+}
+
+fn claude(pid: i32) -> ProcId {
+    ProcId { pid, start_us: pid as u64 }
+}
+
+/// A look at a frame with sequence `seq` showing `screen`, which must
+/// not happen when the pane was last read at `seq` already.
+fn frame(seq: u64, screen: &str) -> impl FnOnce(Option<u64>) -> Looked + '_ {
+    move |seen| (seen != Some(seq)).then(|| (seq, Some(screen.to_string())))
 }
 
 /// Seen once, the refusal stands at the time it was first seen while
@@ -119,27 +210,82 @@ fn the_panel_is_a_refusal_of_the_account_it_names() {
 /// conversation text quoting the panel makes none.
 #[test]
 fn a_panel_seen_stays_a_refusal_of_that_claude_only() {
-    let (a, b) = (ProcId { pid: 10, start_us: 1 }, ProcId { pid: 11, start_us: 2 });
+    let (a, b) = (claude(10), claude(11));
     let mut seen = Panels::default();
-    let (r, new) = seen.saw(3, a, Some(&recorded(1)), 100);
-    assert_eq!((r.map(|r| r.at), new.is_some()), (Some(100), true));
-    let (r, new) = seen.saw(3, a, Some(COMPOSER), 200);
-    assert_eq!((r.map(|r| r.at), new), (Some(100), None), "closed, the account is no less out");
-    assert_eq!(seen.saw(3, b, Some(COMPOSER), 300).0, None, "the claude that replaced it was not refused");
+    let log = &mut Vec::new();
+    let r = seen.shown(3, a, true, None, NOW, frame(1, &recorded(1)), log);
+    assert_eq!(r.map(|r| r.at), Some(NOW));
+    assert_eq!(log.iter().filter(|l| l.1 == "limit_panel.seen").count(), 1);
+    let r = seen.shown(3, a, true, None, NOW + 100, |_| panic!("a seen panel is not read again"), log);
+    assert_eq!(r.map(|r| r.at), Some(NOW), "closed, the account is no less out");
+    assert_eq!(seen.shown(3, b, true, None, NOW, frame(2, COMPOSER), log), None, "the claude that replaced it was not refused");
     let quoted = format!("{}\n{COMPOSER}", recorded(3));
-    assert_eq!(seen.saw(4, a, Some(&quoted), 300).0, None);
+    assert_eq!(seen.shown(4, a, true, None, NOW, frame(1, &quoted), log), None);
     seen.retain(|sid| sid != 3);
-    assert_eq!(seen.saw(3, a, None, 400).0, None);
+    assert_eq!(seen.shown(3, a, true, None, NOW, |_| None, log), None);
+}
+
+/// A frame read once is not read again until it changes; the pane
+/// leaving forgets it.
+#[test]
+fn an_unchanged_frame_is_read_once() {
+    let mut seen = Panels::default();
+    let log = &mut Vec::new();
+    let reads = std::cell::Cell::new(0);
+    let mut look = |seq: u64, screen: &str| {
+        let screen = screen.to_string();
+        seen.shown(5, claude(1), true, None, NOW, |last| (last != Some(seq)).then(|| { reads.set(reads.get() + 1); (seq, Some(screen)) }), log)
+    };
+    for _ in 0..3 {
+        assert_eq!(look(7, COMPOSER), None);
+    }
+    assert_eq!(reads.get(), 1);
+    // a panel past its reset is no refusal, and not read again either
+    let stale = recorded(1).replace("Dec 14 at 6am", &worded(NOW - 600));
+    for _ in 0..3 {
+        assert_eq!(look(8, &stale), None);
+    }
+    assert_eq!(reads.get(), 2);
+    assert!(look(9, &recorded(1)).is_some());
+    assert_eq!(reads.get(), 3);
 }
 
 /// The transcript's own refusal is the better record and wins.
 #[test]
 fn a_transcript_refusal_is_kept_over_the_panel() {
-    let own = panel(&recorded(1)).unwrap().refusal(42);
+    let own = panel(&recorded(1)).unwrap().refusal(NOW, None).unwrap();
     let mut log = Vec::new();
-    let got = Panels::default().or_shown(Some(own.clone()), 9, ProcId { pid: 1, start_us: 1 }, false, &mut log);
+    let got = Panels::default().or_shown(Some(own.clone()), 9, claude(1), None, None, &mut log);
     assert_eq!(got, Some(own));
     assert!(log.is_empty());
+}
+
+/// What claude 2.1.339 wrote when the panel came up (2026-12-08, a
+/// pane of luna's, trimmed): the queued notice as a user record, then
+/// the refusal as an assistant record of its own.
+const TAIL_2_1_339: &str = concat!(
+    r#"{"isSidechain":false,"type":"user","message":{"role":"user","content":"<task-notification>…</task-notification>"},"timestamp":"2026-12-08T21:39:45.900Z"}"#,
+    "\n",
+    r#"{"isSidechain":false,"type":"assistant","timestamp":"2026-12-08T21:39:46.150Z","message":{"model":"<synthetic>","role":"assistant","content":[{"type":"text","text":"You've hit your weekly limit · resets Dec 14 at 6am (Asia/Tokyo)"}]},"apiError":"usage_limit_reached","error":"rate_limit","isApiErrorMessage":true,"apiErrorStatus":429,"version":"2.1.339"}"#,
+    "\n",
+    r#"{"type":"queue-operation","operation":"enqueue","timestamp":"2026-12-08T21:39:46.839Z","content":"<task-notification>…"}"#,
+    "\n",
+);
+
+/// With the panel up the transcript ends on claude's refusal: the pane
+/// is not working, so the panel is read whenever that record has left
+/// the window; and while it is in the window it is the refusal.  A pane
+/// still working is not read.
+#[test]
+fn a_panel_up_is_read_on_a_pane_not_working() {
+    let activity = marspot_adapters::claude::activity::activity_of(Some(TAIL_2_1_339), false);
+    assert_eq!(activity, Activity::AwaitingUser);
+    let own = last_quota_refusal(TAIL_2_1_339).expect("2.1.339 records the refusal");
+    assert_eq!((own.at, own.window), (1_796_765_986, Window::Week));
+    let mut seen = Panels::default();
+    let log = &mut Vec::new();
+    assert_eq!(seen.shown(6, claude(1), false, None, NOW, |_| panic!("a working pane is read"), log), None);
+    assert!(seen.shown(6, claude(1), true, None, NOW, frame(1, &recorded(1)), log).is_some());
 }
 
 /// A claude that takes Esc as the panel's cancel: back to its input box.
@@ -193,13 +339,24 @@ fn a_deaf_panel_is_left_with_nothing_entered() {
 }
 
 /// The panel gone before the run looks, or only quoted in the
-/// conversation: no key at all, and the run ends at its first look.
+/// conversation: no key at all, and the run ends done, with no failure
+/// card over the pane.
 #[test]
 fn no_panel_on_screen_gets_no_key() {
     for screen in [COMPOSER.to_string(), format!("{}\n{COMPOSER}", recorded(3))] {
         let r = run_keys(close_op(8), &screen, |_, _| panic!("a key went in"));
         assert!(r.keys.is_empty());
-        let ended = matches!(&r.outcome, Some(OpOutcome::Failed { err, .. }) if err == NOT_UP);
-        assert!(ended, "{:?} {:?}", r.outcome, r.logs);
+        assert_eq!(r.outcome, Some(OpOutcome::Done), "{:?}", r.logs);
     }
+}
+
+/// A pane with no session entry to read before a switch gets no
+/// closing run: that run reads the screen through the same entry.
+#[test]
+fn a_switch_on_a_pane_with_no_session_entry_queues_no_close() {
+    let home = TestHome::new("limit-panel-unread");
+    let host = FakeHost::new(home.join("state"));
+    close_first(&host, 987_654_321, 8);
+    assert!(host.submitted.lock().unwrap().is_empty());
+    assert!(host.logged.lock().unwrap().iter().any(|(e, _)| e == "limit_panel.unread"));
 }

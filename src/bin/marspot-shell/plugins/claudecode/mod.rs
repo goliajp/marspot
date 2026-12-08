@@ -18,6 +18,7 @@ mod pane_tokens;
 pub(in crate::plugins) mod heads_up;
 mod refusal;
 pub(in crate::plugins) mod limit_panel;
+mod limit_reset;
 mod fable_need;
 mod manual_pick;
 mod switch_rules;

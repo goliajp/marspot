@@ -654,7 +654,6 @@ impl WorkerCtx {
             // a read failure is an empty window: no evidence to every check below
             let tail = jsonl_path.as_ref().map(|_| tail.unwrap_or_default());
             let told = self.told(jsonl_path.as_ref(), tail.as_deref(), f.claude_start);
-            let working = matches!(new_activity.get(&f.shelld_sid), Some(CcActivity::Working));
             let launched = f.claude_start.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
             turns_done.extend(jsonl_path.as_ref().zip(tail.as_deref()).and_then(|(p, t)| self.caches.tails.person_done(p, t, launched)).map(|t| (f.shelld_sid, t)));
             logins.extend(super::login_flow::read(tail.as_deref(), obs.session(f.shelld_sid), super::rooms::unix_now()).map(|l| (f.shelld_sid, l)));
@@ -700,7 +699,7 @@ impl WorkerCtx {
                     project_basename,
                     project_dir,
                     // the tail's third question, or the limit panel on screen
-                    refused_at: self.caches.panels.or_shown(told.own, f.shelld_sid, f.claude, working, &mut log_lines),
+                    refused_at: self.caches.panels.or_shown(told.own, f.shelld_sid, f.claude, new_activity.get(&f.shelld_sid), self.last_model_by_pane.get(&f.shelld_sid).map(|m| m.model.as_str()), &mut log_lines),
                     transcript_at: jsonl_path
                         .as_ref()
                         .and_then(|p| p.metadata().ok())

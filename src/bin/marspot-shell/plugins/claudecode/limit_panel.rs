@@ -2,6 +2,8 @@
 //! its account hits a usage limit:
 //!
 //! ```text
+//!   ⎿ You've hit your weekly limit · resets Dec 14 at 6am (Asia/Tokyo)
+//!   …
 //!   What do you want to do?
 //!
 //!  ❯ 1. Stop and wait for limit to reset
@@ -23,6 +25,9 @@ use std::time::Duration;
 use marspot_proc::ProcId;
 use marspot_term::id_hash::IdMap;
 
+use super::CcActivity;
+use super::limit_reset::{reset_at, reset_text};
+use super::model::short_model;
 use super::refusal::{Refusal, Window, screen_refusal};
 use crate::plugins::pty_op::{self, answer::{Answer, Answerer, LookFn}};
 use crate::plugins::{LogLevel, PluginHost};
@@ -38,27 +43,41 @@ const MAX_ROWS: usize = 16;
 const STILL: Duration = Duration::from_millis(500);
 /// How long after Esc a panel still up is looked at again before Enter.
 const AFTER_ESC: Duration = Duration::from_millis(1500);
-/// What the run says when the panel is not up when it first looks.
-pub(in crate::plugins) const NOT_UP: &str = "the usage-limit panel is not up; nothing to close";
 /// The whole close: Esc, its redraw, a second look, Enter, its redraw.
 const CLOSE_WITHIN: Duration = Duration::from_secs(8);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::plugins) struct Panel {
-    /// The option the cursor `❯` is on, when a row shows it.
+    /// The option the cursor `❯` is on, when exactly one row shows it
+    /// and the options are numbered 1, 2, … in order.
     pub cursor: Option<u8>,
     /// The number of the option that stops and waits.
     pub stop: u8,
-    /// The last limit line above the panel, when the screen shows one.
+    /// The result line `⎿` nearest above the panel, its wrapped rows
+    /// joined, when it words a limit.
     pub limit: Option<String>,
+    /// When the limit resets, as the limit line or the wait option
+    /// words it: `Dec 14 at 6am`.
+    pub reset: Option<String>,
 }
 
 impl Panel {
-    /// The refusal the panel stands for, first seen at `at`.  A panel
-    /// whose limit line has scrolled away is taken as the account's week.
-    pub(in crate::plugins) fn refusal(&self, at: i64) -> Refusal {
-        let read = self.limit.as_deref().and_then(|l| screen_refusal(l, at));
-        read.unwrap_or(Refusal { at, model: String::new(), logged_out: false, window: Window::Week })
+    /// The refusal the panel stands for, first seen at `at` on a pane
+    /// running `model`.  None when the reset it names has passed: a
+    /// panel left up since then, read after a restart, is no news.  A
+    /// limit line that cannot be read refuses only the pane's model:
+    /// the panel says this pane's requests are refused, not which of the
+    /// account's windows ran out, and the next pane on another model
+    /// that is refused writes its own refusal.
+    pub(in crate::plugins) fn refusal(&self, at: i64, model: Option<&str>) -> Option<Refusal> {
+        if self.reset.as_deref().and_then(|r| reset_at(r, at)).is_some_and(|t| t <= at) {
+            return None;
+        }
+        if let Some(r) = self.limit.as_deref().and_then(|l| screen_refusal(l, at)) {
+            return Some(r);
+        }
+        let model = model.map(short_model).filter(|m| !m.is_empty())?;
+        Some(Refusal { at, model, logged_out: false, window: Window::Week })
     }
 }
 
@@ -66,22 +85,46 @@ impl Panel {
 /// option under it and its hint as the bottom rows.  Anything under the
 /// hint (an input box) makes the lines above it conversation text.
 pub(in crate::plugins) fn panel(screen: &str) -> Option<Panel> {
-    let rows: Vec<&str> = screen.lines().map(str::trim).filter(|r| !r.is_empty()).collect();
+    let lines: Vec<&str> = screen.lines().map(str::trim).collect();
+    let rows: Vec<usize> = (0..lines.len()).filter(|i| !lines[*i].is_empty()).collect();
     // the hint may wrap: its tail rows are pieces of it
-    let tail = rows.iter().rev().take_while(|r| !r.starts_with("Enter to") && HINT.contains(**r)).count();
+    let tail = rows.iter().rev().take_while(|r| !lines[**r].starts_with("Enter to") && HINT.contains(lines[**r])).count();
     let hint = rows.len().checked_sub(tail + 1)?;
-    if tail > 1 || !rows[hint].starts_with("Enter to confirm") {
+    if tail > 1 || !lines[rows[hint]].starts_with("Enter to confirm") {
         return None;
     }
-    let title = rows[..hint].iter().rposition(|r| *r == TITLE)?;
+    let title = rows[..hint].iter().rposition(|r| lines[*r] == TITLE)?;
     if hint - title > MAX_ROWS {
         return None;
     }
-    let options: Vec<(u8, bool, &str)> = rows[title + 1..hint].iter().filter_map(|r| option(r)).collect();
+    let options = options(rows[title + 1..hint].iter().map(|r| lines[*r]));
     let stop = options.iter().find(|o| o.2.starts_with(STOP))?.0;
-    let cursor = options.iter().find(|o| o.1).map(|o| o.0);
-    let limit = rows[..title].iter().rev().find(|r| r.contains("You've hit your") || r.contains("You've reached your"));
-    Some(Panel { cursor, stop, limit: limit.map(|r| r.to_string()) })
+    let in_order = options.iter().enumerate().all(|(i, o)| usize::from(o.0) == i + 1);
+    let mut on = options.iter().filter(|o| o.1);
+    let cursor = match (on.next(), on.next()) {
+        (Some(o), None) if in_order => Some(o.0),
+        _ => None,
+    };
+    let limit = limit_line(&lines[..rows[title]]);
+    let reset = limit.iter().chain(options.iter().map(|o| &o.2)).find_map(|t| reset_text(t)).map(str::to_string);
+    Some(Panel { cursor, stop, limit, reset })
+}
+
+/// The options under the title, each with the rows it wrapped onto
+/// joined to it: number, whether the cursor is on it, and its text.
+fn options<'a>(rows: impl Iterator<Item = &'a str>) -> Vec<(u8, bool, String)> {
+    let mut out: Vec<(u8, bool, String)> = Vec::new();
+    for row in rows {
+        match (option(row), out.last_mut()) {
+            (Some((n, here, t)), _) => out.push((n, here, t.to_string())),
+            (None, Some(o)) => {
+                o.2.push(' ');
+                o.2.push_str(row);
+            }
+            (None, None) => {}
+        }
+    }
+    out
 }
 
 /// `❯ 1. Stop and wait…` or `2. Wait here…`: the number, whether the
@@ -96,17 +139,35 @@ fn option(row: &str) -> Option<(u8, bool, &str)> {
     Some((n, here, t[digits..].strip_prefix(". ")?))
 }
 
+/// The result line `⎿` nearest above the panel, with the rows it
+/// wrapped onto, when it words a limit.  Only claude's own result
+/// line: a background agent's `✗ Agent … failed: … You've hit your …`
+/// quotes another request, and an older result is an older refusal.
+fn limit_line(above: &[&str]) -> Option<String> {
+    let at = above.iter().rposition(|l| l.starts_with('⎿'))?;
+    let mut line = above[at].trim_start_matches('⎿').trim().to_string();
+    // a wrapped row goes on with a word, a number or the `·` before the reset
+    let goes_on = |l: &&&str| l.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '·' || c == '(');
+    for row in above[at + 1..].iter().take_while(goes_on) {
+        line.push(' ');
+        line.push_str(row);
+    }
+    (line.contains("You've hit your") || line.contains("You've reached your")).then_some(line)
+}
+
 /// What the close presses on a still screen: Esc once; with the panel
 /// still up a while after it, Enter once if the cursor is on the stop
-/// option; anything else is left to the person.
+/// option; anything else is left to the person.  A panel not up when it
+/// looks, closed by now or never up, ends the run with nothing sent.
 pub(in crate::plugins) fn look() -> LookFn {
     // (esc sent, enter sent)
     let sent = Mutex::new((false, false));
     Arc::new(move |screen: &str, since_key: Option<Duration>| {
         let mut sent = sent.lock().unwrap();
         let Some(p) = panel(screen) else {
-            // closed by a key of this run, or never up when it looked
-            return if sent.0 { Answer::Nothing } else { Answer::Stop(NOT_UP.into()) };
+            // closed by a key of this run, which the pane drew; or not up
+            // when it first looks, on a pane that may draw nothing more
+            return if sent.0 { Answer::Nothing } else { Answer::Done("the usage-limit panel is not up; nothing to close".into()) };
         };
         let cursor = p.cursor.map_or("unknown".to_string(), |c| c.to_string());
         match *sent {
@@ -139,24 +200,43 @@ pub(in crate::plugins) fn close_op(next: u8) -> pty_op::PtyOp {
         .step(pty_op::Step::await_quiet(STILL).timeout(CLOSE_WITHIN).named("close_limit_panel"))
 }
 
-/// Before the switch of pane `sid` to `next` is queued: when the
-/// panel is up, the run that closes it is queued first.
+/// Before the switch of pane `sid` to `next` is queued: when the panel
+/// is up, or the live screen cannot be read without waiting (a publish
+/// under way, the pane scrolled back), the run that closes it is queued
+/// first; it reads the screen again itself.  A pane with no session
+/// entry or region to read gets none: the run would read nothing either.
+/// On the main thread: the read never waits on a publish or replays.
 pub(super) fn close_first(host: &dyn PluginHost, sid: u64, next: u8) {
-    let Some(p) = marspot::pane_read::screen(sid, 0).ok().as_deref().and_then(panel) else { return };
-    let cursor = p.cursor.map_or("unknown".to_string(), |c| c.to_string());
-    let line = format!("pane {sid}: claude's usage-limit panel is up, cursor on option {cursor}; closing it before the switch to P{next}");
-    host.log(LogLevel::Info, "limit_panel.closing", &line);
+    let line = match marspot::pane_read::live_screen(sid, false) {
+        Ok(Some(screen)) => match panel(&screen) {
+            Some(p) => format!("cursor on option {}; closing it", p.cursor.map_or("unknown".to_string(), |c| c.to_string())),
+            None => return,
+        },
+        Ok(None) => "live screen not readable now; the closing run looks for it".to_string(),
+        Err(e) => {
+            host.log(LogLevel::Debug, "limit_panel.unread", &format!("pane {sid}: screen not readable before the switch to P{next}: {e}"));
+            return;
+        }
+    };
+    host.log(LogLevel::Info, "limit_panel.closing", &format!("pane {sid}: usage-limit panel before the switch to P{next}: {line}"));
     if let Err(e) = host.submit_pty_op(sid, close_op(next)) {
         host.log(LogLevel::Warn, "limit_panel.submit_failed", &format!("pane {sid}: {e}"));
     }
 }
 
+/// What one look at a pane's live frame found: the frame's sequence,
+/// and its text when it was the live screen.
+pub(super) type Looked = Option<(u64, Option<String>)>;
+
 /// The panels the scan has seen, as refusals: per pane, the claude that
-/// showed one and what it stands for.  Kept while that claude runs, as
-/// a transcript's refusal is; bounded by the panes.
+/// showed one and what it stands for, kept while that claude runs, as a
+/// transcript's refusal is; and the frame sequence each pane was last
+/// read at, so a screen that has not changed is not read again.  Both
+/// bounded by the panes.
 #[derive(Debug, Default)]
 pub(super) struct Panels {
     seen: IdMap<u64, (ProcId, Refusal)>,
+    read_at: IdMap<u64, u64>,
 }
 
 impl Panels {
@@ -164,37 +244,52 @@ impl Panels {
     /// one, else a panel it showed.  The screen is read only when the
     /// claude is not working and no run holds the pane: a held pane's
     /// frame may still be the claude a switch replaced.
-    pub(super) fn or_shown(&mut self, own: Option<Refusal>, sid: u64, claude: ProcId, working: bool, log: &mut Vec<(LogLevel, &'static str, String)>) -> Option<Refusal> {
+    pub(super) fn or_shown(&mut self, own: Option<Refusal>, sid: u64, claude: ProcId, activity: Option<&CcActivity>, model: Option<&str>, log: &mut Vec<(LogLevel, &'static str, String)>) -> Option<Refusal> {
         if own.is_some() {
             return own;
         }
-        let look = !working && pty_op::locks::held_since(sid).is_none() && self.seen.get(&sid).is_none_or(|(id, _)| *id != claude);
-        let screen = look.then(|| marspot::pane_read::screen(sid, 0).ok()).flatten();
-        let (r, new) = self.saw(sid, claude, screen.as_deref(), super::rooms::unix_now());
-        if let Some(p) = new {
-            let line = format!("sid={sid} pid={} claude's usage-limit panel is up (cursor on {:?}): its account is out", claude.pid, p.cursor);
-            log.push((LogLevel::Info, "limit_panel.seen", line));
-        }
-        r
+        let look = !matches!(activity, Some(CcActivity::Working)) && pty_op::locks::held_since(sid).is_none();
+        self.shown(sid, claude, look, model, super::rooms::unix_now(), |seq| live_if_changed(sid, seq), log)
     }
 
-    /// What pane `sid`'s claude `claude` showed, `screen` when read, at
-    /// `now`: its refusal, and the panel when first seen now.
-    pub(super) fn saw(&mut self, sid: u64, claude: ProcId, screen: Option<&str>, now: i64) -> (Option<Refusal>, Option<Panel>) {
+    /// The refusal a panel pane `sid`'s claude showed stands for: one
+    /// already seen, else, with `look`, what `read` finds at `now` when
+    /// given the sequence the pane was last read at.
+    pub(super) fn shown(&mut self, sid: u64, claude: ProcId, look: bool, model: Option<&str>, now: i64, read: impl FnOnce(Option<u64>) -> Looked, log: &mut Vec<(LogLevel, &'static str, String)>) -> Option<Refusal> {
         if self.seen.get(&sid).is_some_and(|(id, _)| *id != claude) {
             self.seen.remove(&sid);
         }
-        let mut new = None;
-        if !self.seen.contains_key(&sid)
-            && let Some(p) = screen.and_then(panel)
-        {
-            self.seen.insert(sid, (claude, p.refusal(now)));
-            new = Some(p);
+        if let Some((_, r)) = self.seen.get(&sid) {
+            return Some(r.clone());
         }
-        (self.seen.get(&sid).map(|(_, r)| r.clone()), new)
+        if !look {
+            return None;
+        }
+        let (seq, screen) = read(self.read_at.get(&sid).copied())?;
+        self.read_at.insert(sid, seq);
+        let p = screen.as_deref().and_then(panel)?;
+        let Some(r) = p.refusal(now, model) else {
+            let why = format!("sid={sid} pid={} claude's usage-limit panel is up but counts as no refusal: reset {:?}, limit line {:?}, model {model:?}", claude.pid, p.reset, p.limit);
+            log.push((LogLevel::Info, "limit_panel.not_refused", why));
+            return None;
+        };
+        let line = format!("sid={sid} pid={} claude's usage-limit panel is up (cursor on {:?}): refused {:?} {:?}", claude.pid, p.cursor, r.model, r.window);
+        log.push((LogLevel::Info, "limit_panel.seen", line));
+        self.seen.insert(sid, (claude, r.clone()));
+        Some(r)
     }
 
     pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
         self.seen.retain(|sid, _| live(*sid));
+        self.read_at.retain(|sid, _| live(*sid));
     }
+}
+
+/// Pane `sid`'s live frame, unless its sequence is still `seen`.
+fn live_if_changed(sid: u64, seen: Option<u64>) -> Looked {
+    let seq = marspot::pane_read::frame_seq(sid).ok().flatten()?;
+    if seen == Some(seq) {
+        return None;
+    }
+    Some((seq, marspot::pane_read::live_screen(sid, true).ok().flatten()))
 }
