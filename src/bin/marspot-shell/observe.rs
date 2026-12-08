@@ -47,16 +47,14 @@ pub struct Proc {
 }
 
 impl Proc {
-    /// The basename of argv[0], up to its first space.  This is what
-    /// identifies an agent: released CLIs rename their process, so
-    /// `comm` is not dependable, while argv[0] keeps the name they were
-    /// started as.
+    /// The program argv[0] names (`pidtree::program_name`): its
+    /// basename up to the first space, and `claude` for a Claude Code
+    /// release that started itself again under its versioned path.
+    /// This is what identifies an agent: released CLIs rename their
+    /// process, so `comm` is not dependable, while argv[0] keeps the
+    /// name they were started as.
     pub fn name(&self) -> &str {
-        let Some(first) = self.argv.as_ref().and_then(|a| a.first()) else {
-            return "";
-        };
-        let argv0 = first.split(' ').next().unwrap_or("");
-        argv0.rsplit('/').next().unwrap_or(argv0)
+        self.argv.as_ref().and_then(|a| a.first()).map_or("", |a| pidtree::program_name(a))
     }
 
     /// argv joined by spaces, the shape `pidtree::proc_cmdline` returns.

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1447"  # launch flags are read again when the agent starts itself again under a new argv
-core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
+shell   = "0.7.1448"  # a claude release under claude/versions/ counts as claude
+core    = "0.12.978"  # a claude release under claude/versions/ counts as claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
