@@ -210,6 +210,23 @@ fn gemini_allocation_a_dialog_s_reset_counts_from_when_it_was_first_seen() {
     assert!(refused[0].contains(&format!("resets={}", NOW + 7200)), "{}", refused[0]);
 }
 
+/// A new gemini in the pane that meets the same limit was refused when
+/// it saw the dialog, not when the gemini before it did.
+#[test]
+fn gemini_allocation_a_dialog_is_timed_per_gemini() {
+    let mut p = AllocPass { screen: |_| Some("│ Usage limit reached for gemini-3-pro-preview. Your quota will reset after 2h. │\n│ ● 1. Stop │".into()), ..AllocPass::default() };
+    let at = |l: Look| l.dialog.map(|d| d.at);
+    let written = Some(SystemTime::now());
+    assert_eq!(at(p.read(SID, NOW - 600, written, NOW)), Some(NOW));
+    assert_eq!(at(p.read(SID, NOW - 600, written, NOW + 60)), Some(NOW), "the same gemini keeps its time");
+    assert_eq!(at(p.read(SID, NOW + 100, written, NOW + 120)), Some(NOW + 120), "a new gemini starts its own");
+    // a look of the gemini before is not taken for the new one's
+    p.looks.insert(SID, Look { started: NOW - 600, written, at: NOW + 130, dialog: None, held: None, busy: false, reads: 1 });
+    p.screen = |_| None;
+    let s = AllocSeen { started_at: NOW + 100, written, ..seen(None, Duration::ZERO) };
+    assert_eq!(p.look(&s, NOW + 140).map(|l| l.started), None, "not quiet: no read and nothing kept");
+}
+
 #[test]
 fn gemini_allocation_an_old_limit_line_on_screen_is_no_refusal() {
     let mut w = World::new("gemini-wire-history", true);
