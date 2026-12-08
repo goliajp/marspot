@@ -18,7 +18,9 @@
 //! of the pane would otherwise be made, and again on every scan while
 //! it showed one: a screen login left without its success screen
 //! (cancelled, or claude gone from the pane) is over at once, one that
-//! showed it counts two minutes past (`login::ScreenFlow`).  A login's
+//! showed it counts two minutes past (`login::ScreenFlow`); so does a
+//! `/login` in the record, which is over at once when it printed that
+//! it was interrupted.  A login's
 //! start and end are facts in the event log (`login_flow`) and lines of
 //! `svc.switch.person`.
 

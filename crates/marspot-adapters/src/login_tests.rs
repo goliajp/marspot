@@ -22,13 +22,13 @@ fn a_login_in_the_record_counts_from_its_queueing_to_two_minutes_after_it_ends()
     let ended = unix_of_iso("2026-01-10T09:00:37.000Z").unwrap();
     let first = SESSION.lines().next().unwrap();
     let only_queued = claude_records(first).unwrap();
-    assert_eq!(only_queued, Flow { started: Some(queued), ended: None });
+    assert_eq!(only_queued, Flow { started: Some(queued), ended: None, cancelled: false });
     assert_eq!(only_queued.over(), None);
     assert_eq!(only_queued.since(queued + 30), Some(queued), "the person is in the browser");
     assert_eq!(only_queued.since(queued + LONGEST_LOGIN_S), None, "an abandoned login stops counting");
 
     let flow = claude_records(SESSION).unwrap();
-    assert_eq!(flow, Flow { started: Some(queued), ended: Some(ended) });
+    assert_eq!(flow, Flow { started: Some(queued), ended: Some(ended), cancelled: false });
     assert_eq!(flow.over(), Some(ended));
     assert_eq!(flow.since(ended + 1), Some(queued));
     assert_eq!(flow.since(ended + AFTER_LOGIN_S - 1), Some(queued));
@@ -43,7 +43,7 @@ fn a_login_seen_only_by_its_end_counts_from_that_end() {
     let end_only: String = SESSION.lines().skip(4).collect::<Vec<_>>().join("\n");
     let ended = unix_of_iso("2026-01-10T09:00:37.000Z").unwrap();
     let flow = claude_records(&end_only).unwrap();
-    assert_eq!(flow, Flow { started: None, ended: Some(ended) });
+    assert_eq!(flow, Flow { started: None, ended: Some(ended), cancelled: false });
     assert_eq!(flow.since(ended + 5), Some(ended));
 
     let again = format!("{SESSION}{}\n", SESSION.lines().next().unwrap().replace("09:00:00.300Z", "09:10:00.000Z"));
@@ -51,6 +51,20 @@ fn a_login_seen_only_by_its_end_counts_from_that_end() {
     assert!(flow.started > flow.ended && flow.over().is_none());
     assert_eq!(flow.since(ended + 3_600), None, "the new one is older than the longest login by then");
     assert!(flow.since(unix_of_iso("2026-01-10T09:11:00Z").unwrap()).is_some());
+}
+
+/// A `/login` the person cancelled is over at once: no account was
+/// logged in to.  One queued after it is a new login.
+#[test]
+fn a_cancelled_login_is_over_at_once() {
+    let ended = unix_of_iso("2026-01-10T09:00:37.000Z").unwrap();
+    let cancelled = SESSION.replace("Login successful", "Login interrupted");
+    let flow = claude_records(&cancelled).unwrap();
+    assert!(flow.cancelled && flow.over() == Some(ended));
+    assert_eq!(flow.since(ended + 1), None);
+    let again = format!("{cancelled}{}\n", SESSION.lines().next().unwrap().replace("09:00:00.300Z", "09:01:00.000Z"));
+    let queued = unix_of_iso("2026-01-10T09:01:00Z").unwrap();
+    assert_eq!(claude_records(&again).unwrap().since(queued + 5), Some(queued), "logging in again");
 }
 
 /// Records that name no login, and the same words inside a message.

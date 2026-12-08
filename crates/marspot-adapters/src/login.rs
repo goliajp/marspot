@@ -23,6 +23,8 @@ pub const LONGEST_LOGIN_S: i64 = 900;
 pub struct Flow {
     pub started: Option<i64>,
     pub ended: Option<i64>,
+    /// The newest login ended without logging in: the person cancelled it.
+    pub cancelled: bool,
 }
 
 impl Flow {
@@ -35,6 +37,8 @@ impl Flow {
     pub fn since(self, now: i64) -> Option<i64> {
         match (self.started, self.ended) {
             (Some(s), e) if e.is_none_or(|e| s > e) => (now - s < LONGEST_LOGIN_S).then_some(s),
+            // a cancelled one leaves no account to use: over at once
+            (_, Some(_)) if self.cancelled => None,
             (s, Some(e)) => (now - e < AFTER_LOGIN_S).then(|| s.filter(|s| *s <= e).unwrap_or(e)),
             _ => None,
         }
@@ -44,13 +48,19 @@ impl Flow {
 /// claude's newest `/login` in the tail of its session record.  A
 /// `/login` typed while a turn runs is queued first (a `queue-operation`
 /// record whose content is `/login`); one that has run leaves a user
-/// record naming the command, followed by what it printed.  The same
-/// words inside a tool's output or a reply are not a login.
+/// record naming the command, followed by what it printed: "Login
+/// successful", or "Login interrupted" for one the person cancelled.
+/// The same words inside a tool's output or a reply are not a login.
 pub fn claude_records(tail: &str) -> Option<Flow> {
     let mut flow = Flow::default();
+    // what the nearest command after the line at hand printed
+    let mut printed: Option<&str> = None;
     for line in tail.lines().rev() {
         if flow.ended.is_none() && is_login_run(line) {
             flow.ended = top_level_str(line, "timestamp").and_then(unix_of_iso);
+            flow.cancelled = printed.is_some_and(|p| p.contains("Login interrupted"));
+        } else if flow.ended.is_none() && line.contains("<local-command-stdout>") {
+            printed = Some(line);
         } else if flow.started.is_none() && is_login_queued(line) {
             flow.started = top_level_str(line, "timestamp").and_then(unix_of_iso);
         }
