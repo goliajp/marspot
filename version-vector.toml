@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1489"  # the usage-limit panel refuses only what its limit line says, and only before its reset
+shell   = "0.7.1490"  # a usage-limit panel refuses the pane's model only without a limit line, and enters only what the live frame shows
 core    = "0.12.980"  # read a pane's live frame alone, and the sequence it was published at
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

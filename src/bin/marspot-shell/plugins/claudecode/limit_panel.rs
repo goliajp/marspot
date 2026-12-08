@@ -26,7 +26,7 @@ use marspot_proc::ProcId;
 use marspot_term::id_hash::IdMap;
 
 use super::CcActivity;
-use super::limit_reset::{reset_at, reset_text};
+use super::limit_reset::{HOUR_ONLY_AHEAD, Reset, local_zone, reset_at, reset_text, reset_zone};
 use super::model::short_model;
 use super::refusal::{Refusal, Window, screen_refusal};
 use crate::plugins::pty_op::{self, answer::{Answer, Answerer, LookFn}};
@@ -59,25 +59,63 @@ pub(in crate::plugins) struct Panel {
     /// When the limit resets, as the limit line or the wait option
     /// words it: `Dec 14 at 6am`.
     pub reset: Option<String>,
+    /// The zone the limit line names the reset in: `Asia/Tokyo`.
+    pub zone: Option<String>,
+}
+
+/// What a panel stands for, before the pane's model is asked.
+#[derive(Clone, Debug, PartialEq)]
+pub(in crate::plugins) enum Verdict {
+    /// No refusal: its reset has passed, or its limit line words a limit
+    /// that does not shut the account out.
+    None,
+    Refused(Refusal),
+    /// The limit line is not there: a refusal of the pane's model, in
+    /// this window.
+    PaneModel(Window),
 }
 
 impl Panel {
     /// The refusal the panel stands for, first seen at `at` on a pane
-    /// running `model`.  None when the reset it names has passed: a
-    /// panel left up since then, read after a restart, is no news.  A
-    /// limit line that cannot be read refuses only the pane's model:
-    /// the panel says this pane's requests are refused, not which of the
-    /// account's windows ran out, and the next pane on another model
-    /// that is refused writes its own refusal.
+    /// running `model`.  See [`Panel::verdict`]; a panel that refuses
+    /// the pane's model refuses nothing while that model is unknown.
     pub(in crate::plugins) fn refusal(&self, at: i64, model: Option<&str>) -> Option<Refusal> {
-        if self.reset.as_deref().and_then(|r| reset_at(r, at)).is_some_and(|t| t <= at) {
-            return None;
+        self.refusal_in(at, model, local_zone().as_deref())
+    }
+
+    pub(in crate::plugins) fn refusal_in(&self, at: i64, model: Option<&str>, here: Option<&str>) -> Option<Refusal> {
+        match self.verdict(at, here) {
+            Verdict::None => None,
+            Verdict::Refused(r) => Some(r),
+            Verdict::PaneModel(window) => {
+                let model = model.map(short_model).filter(|m| !m.is_empty())?;
+                Some(Refusal { at, model, logged_out: false, window })
+            }
         }
-        if let Some(r) = self.limit.as_deref().and_then(|l| screen_refusal(l, at)) {
-            return Some(r);
+    }
+
+    /// What the panel stands for at `at`, on a machine in zone `here`.
+    /// No refusal when the reset it names has passed: a panel left up
+    /// since then, read after a restart, is no news; a reset named in a
+    /// zone not `here` is not judged.  A limit line read is the refusal
+    /// it words, or none.  Without one, the pane's model is refused: the
+    /// panel says this pane's requests are refused, not which of the
+    /// account's windows ran out, and the next pane on another model
+    /// that is refused writes its own refusal; the five-hour window when
+    /// the wait option's reset is that near, else the week.
+    pub(in crate::plugins) fn verdict(&self, at: i64, here: Option<&str>) -> Verdict {
+        let foreign = self.zone.as_deref().is_some_and(|z| here != Some(z));
+        let reset = self.reset.as_deref().and_then(|r| reset_at(r, at));
+        if !foreign && reset == Some(Reset::Past) {
+            return Verdict::None;
         }
-        let model = model.map(short_model).filter(|m| !m.is_empty())?;
-        Some(Refusal { at, model, logged_out: false, window: Window::Week })
+        if let Some(line) = self.limit.as_deref() {
+            return screen_refusal(line, at).map_or(Verdict::None, Verdict::Refused);
+        }
+        match reset {
+            Some(Reset::At(t)) if t - at <= HOUR_ONLY_AHEAD => Verdict::PaneModel(Window::FiveHour),
+            _ => Verdict::PaneModel(Window::Week),
+        }
     }
 }
 
@@ -107,7 +145,8 @@ pub(in crate::plugins) fn panel(screen: &str) -> Option<Panel> {
     };
     let limit = limit_line(&lines[..rows[title]]);
     let reset = limit.iter().chain(options.iter().map(|o| &o.2)).find_map(|t| reset_text(t)).map(str::to_string);
-    Some(Panel { cursor, stop, limit, reset })
+    let zone = limit.as_deref().and_then(reset_zone).map(str::to_string);
+    Some(Panel { cursor, stop, limit, reset, zone })
 }
 
 /// The options under the title, each with the rows it wrapped onto
@@ -159,7 +198,12 @@ fn limit_line(above: &[&str]) -> Option<String> {
 /// still up a while after it, Enter once if the cursor is on the stop
 /// option; anything else is left to the person.  A panel not up when it
 /// looks, closed by now or never up, ends the run with nothing sent.
-pub(in crate::plugins) fn look() -> LookFn {
+///
+/// The screen a run is shown may be a replay of the pane's record,
+/// which drops claude's input box; Enter goes in only when `live`, the
+/// pane's published frame, shows the panel too with the cursor on the
+/// stop option, and never when that frame cannot be read.
+pub(in crate::plugins) fn look(live: impl Fn() -> std::io::Result<Option<String>> + Send + Sync + 'static) -> LookFn {
     // (esc sent, enter sent)
     let sent = Mutex::new((false, false));
     Arc::new(move |screen: &str, since_key: Option<Duration>| {
@@ -176,10 +220,21 @@ pub(in crate::plugins) fn look() -> LookFn {
                 Answer::Press(b"\x1b", format!("usage-limit panel, cursor on option {cursor}: Esc"))
             }
             _ if since_key.is_some_and(|t| t < AFTER_ESC) => Answer::Again(AFTER_ESC),
-            (true, false) if p.cursor == Some(p.stop) => {
-                sent.1 = true;
-                Answer::Press(b"\r", format!("usage-limit panel still up after Esc, cursor on option {cursor} (stop and wait): Enter"))
-            }
+            (true, false) if p.cursor == Some(p.stop) => match live() {
+                Ok(Some(frame)) => match panel(&frame) {
+                    Some(l) if l.cursor == Some(l.stop) => {
+                        sent.1 = true;
+                        Answer::Press(b"\r", format!("usage-limit panel still up after Esc, cursor on option {cursor} (stop and wait), the live frame agrees: Enter"))
+                    }
+                    Some(l) => Answer::Stop(format!(
+                        "the live frame shows the usage-limit panel with the cursor on option {}, not its stop option; not entering it",
+                        l.cursor.map_or("unknown".to_string(), |c| c.to_string())
+                    )),
+                    None => Answer::Done("the live frame shows no usage-limit panel after Esc; nothing entered".into()),
+                },
+                Ok(None) => Answer::Stop("the usage-limit panel looks up after Esc but the live frame cannot be read; not entering it".into()),
+                Err(e) => Answer::Stop(format!("the usage-limit panel looks up after Esc but the live frame cannot be read ({e}); not entering it")),
+            },
             (true, false) => Answer::Stop(format!(
                 "the usage-limit panel is still up after Esc with the cursor on option {cursor}, not its stop option {}; not entering it",
                 p.stop
@@ -193,10 +248,15 @@ pub(in crate::plugins) fn look() -> LookFn {
 /// the switch to `next` takes the pane.  A panel gone before it looks
 /// ends it at once, with nothing sent; the switch after it runs either
 /// way.
-pub(in crate::plugins) fn close_op(next: u8) -> pty_op::PtyOp {
+pub(in crate::plugins) fn close_op(sid: u64, next: u8) -> pty_op::PtyOp {
+    close_op_reading(next, move || marspot::pane_read::live_screen(sid, true))
+}
+
+/// [`close_op`], confirming Enter against what `live` reads.
+pub(in crate::plugins) fn close_op_reading(next: u8, live: impl Fn() -> std::io::Result<Option<String>> + Send + Sync + 'static) -> pty_op::PtyOp {
     pty_op::PtyOp::new("cc.limit_panel")
         .badge(format!("→ P{next}"))
-        .answering(Answerer::new(look()))
+        .answering(Answerer::new(look(live)))
         .step(pty_op::Step::await_quiet(STILL).timeout(CLOSE_WITHIN).named("close_limit_panel"))
 }
 
@@ -219,7 +279,7 @@ pub(super) fn close_first(host: &dyn PluginHost, sid: u64, next: u8) {
         }
     };
     host.log(LogLevel::Info, "limit_panel.closing", &format!("pane {sid}: usage-limit panel before the switch to P{next}: {line}"));
-    if let Err(e) = host.submit_pty_op(sid, close_op(next)) {
+    if let Err(e) = host.submit_pty_op(sid, close_op(sid, next)) {
         host.log(LogLevel::Warn, "limit_panel.submit_failed", &format!("pane {sid}: {e}"));
     }
 }
@@ -237,6 +297,9 @@ pub(super) type Looked = Option<(u64, Option<String>)>;
 pub(super) struct Panels {
     seen: IdMap<u64, (ProcId, Refusal)>,
     read_at: IdMap<u64, u64>,
+    /// Panes whose panel waits for their model to be known, and the
+    /// claude it was logged for: the wait is logged once.
+    model_wait: IdMap<u64, ProcId>,
 }
 
 impl Panels {
@@ -266,10 +329,24 @@ impl Panels {
             return None;
         }
         let (seq, screen) = read(self.read_at.get(&sid).copied())?;
+        let Some(p) = screen.as_deref().and_then(panel) else {
+            self.read_at.insert(sid, seq);
+            return None;
+        };
+        let verdict = p.verdict(now, local_zone().as_deref());
+        let model_unknown = model.map(short_model).is_none_or(|m| m.is_empty());
+        if matches!(verdict, Verdict::PaneModel(_)) && model_unknown {
+            // read again once the model is known, the frame unchanged or not
+            if self.model_wait.insert(sid, claude) != Some(claude) {
+                let why = format!("sid={sid} pid={} claude's usage-limit panel is up with no limit line and the pane's model is not known yet; read again on the next scan", claude.pid);
+                log.push((LogLevel::Info, "limit_panel.model_unknown", why));
+            }
+            return None;
+        }
         self.read_at.insert(sid, seq);
-        let p = screen.as_deref().and_then(panel)?;
+        self.model_wait.remove(&sid);
         let Some(r) = p.refusal(now, model) else {
-            let why = format!("sid={sid} pid={} claude's usage-limit panel is up but counts as no refusal: reset {:?}, limit line {:?}, model {model:?}", claude.pid, p.reset, p.limit);
+            let why = format!("sid={sid} pid={} claude's usage-limit panel is up but counts as no refusal: reset {:?} {:?}, limit line {:?}, model {model:?}", claude.pid, p.reset, p.zone, p.limit);
             log.push((LogLevel::Info, "limit_panel.not_refused", why));
             return None;
         };
@@ -282,6 +359,7 @@ impl Panels {
     pub(super) fn retain(&mut self, live: impl Fn(u64) -> bool) {
         self.seen.retain(|sid, _| live(*sid));
         self.read_at.retain(|sid, _| live(*sid));
+        self.model_wait.retain(|sid, _| live(*sid));
     }
 }
 

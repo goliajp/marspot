@@ -3,7 +3,9 @@
 //! that goes before a switch, never by choosing a paid option.
 
 use super::support::{FakeHost, TestHome};
-use crate::plugins::claudecode::limit_panel::{Looked, Panel, Panels, close_first, close_op, panel};
+use crate::plugins::claudecode::limit_panel::{Looked, Panel, Panels, Verdict, close_first, close_op_reading, panel};
+use crate::plugins::claudecode::limit_reset::local_zone;
+use std::sync::{Arc, Mutex};
 use crate::plugins::claudecode::refusal::{Window, last_quota_refusal};
 use crate::plugins::pty_op::OpOutcome;
 use crate::plugins::pty_op::tests::quiet_tests::keys_drive::{KeysRan, run_keys};
@@ -123,7 +125,7 @@ fn a_cursor_is_read_only_from_one_row_of_options_in_order() {
     let gap = recorded(1).replace("   2. Wait here", "   4. Wait here");
     assert_eq!(panel(&gap).map(|p| p.cursor), Some(None));
     let stays = |k: &[u8], screen: &str| (k == b"\x1b").then(|| screen.to_string());
-    assert!(!entered(&run_keys(close_op(8), &two, stays)), "two cursors: no Enter");
+    assert!(!entered(&run_close(&two, stays)), "two cursors: no Enter");
 }
 
 #[test]
@@ -165,7 +167,7 @@ fn a_limit_line_not_read_refuses_only_the_panes_model() {
         assert!(!r.applies_to(Some("fable-5-2")), "other models of the account stay open");
         assert_eq!(p.refusal(NOW, None), None, "no model known: no refusal");
     }
-    let bare = Panel { cursor: Some(1), stop: 1, limit: None, reset: None };
+    let bare = Panel { cursor: Some(1), stop: 1, limit: None, reset: None, zone: None };
     assert_eq!(bare.refusal(7, None), None);
 }
 
@@ -186,7 +188,7 @@ fn worded(at: i64) -> String {
 fn a_panel_past_its_reset_is_no_refusal() {
     let at = NOW - NOW % 60;
     for (reset, refused) in [(at - 3_600, false), (at + 3_600, true), (at + 6 * 86_400, true)] {
-        let screen = recorded(1).replace("Dec 14 at 6am", &worded(reset));
+        let screen = here(&recorded(1)).replace("Dec 14 at 6am", &worded(reset));
         let p = panel(&screen).unwrap();
         assert_eq!(p.refusal(at, None).is_some(), refused, "{:?}", p.reset);
         let no_line = with_above("", 1).replace("Dec 14 at 6am", &worded(reset));
@@ -241,7 +243,7 @@ fn an_unchanged_frame_is_read_once() {
     }
     assert_eq!(reads.get(), 1);
     // a panel past its reset is no refusal, and not read again either
-    let stale = recorded(1).replace("Dec 14 at 6am", &worded(NOW - 600));
+    let stale = here(&recorded(1)).replace("Dec 14 at 6am", &worded(NOW - 600));
     for _ in 0..3 {
         assert_eq!(look(8, &stale), None);
     }
@@ -300,7 +302,7 @@ fn entered(r: &KeysRan) -> bool {
 #[test]
 fn the_run_closes_the_panel_with_esc_wherever_its_cursor_is() {
     for cursor in 1..=3 {
-        let r = run_keys(close_op(8), &recorded(cursor), esc_closes);
+        let r = run_close(&recorded(cursor), esc_closes);
         assert_eq!(r.keys, vec![b"\x1b".to_vec()], "cursor on {cursor}");
         assert_eq!(r.outcome, Some(OpOutcome::Done), "cursor on {cursor}: {:?}", r.logs);
         assert_eq!(panel(&r.screen), None);
@@ -316,24 +318,24 @@ fn enter_goes_only_to_the_stop_option() {
         b"\r" => panic!("Enter on a panel whose cursor is not on its stop option"),
         _ => None,
     };
-    let r = run_keys(close_op(8), &recorded(1), stays);
+    let r = run_close(&recorded(1), stays);
     assert_eq!(r.keys, vec![b"\x1b".to_vec(), b"\r".to_vec()], "{:?}", r.logs);
     assert_eq!(r.outcome, Some(OpOutcome::Done), "{:?}", r.logs);
     for cursor in [2, 3] {
-        let r = run_keys(close_op(8), &recorded(cursor), stays);
+        let r = run_close(&recorded(cursor), stays);
         assert!(!entered(&r), "cursor on {cursor}: {:?}", r.keys);
         assert!(matches!(r.outcome, Some(OpOutcome::Failed { .. })), "cursor on {cursor}: {:?}", r.outcome);
         assert!(panel(&r.screen).is_some(), "left up for the person");
     }
     // a cursor the screen does not show is not on the stop option
     let hidden = recorded(1).replace('❯', " ");
-    assert!(!entered(&run_keys(close_op(8), &hidden, stays)));
+    assert!(!entered(&run_close(&hidden, stays)));
 }
 
 /// Esc that draws nothing at all: the run ends, nothing entered.
 #[test]
 fn a_deaf_panel_is_left_with_nothing_entered() {
-    let r = run_keys(close_op(8), &recorded(2), |_, _| None);
+    let r = run_close(&recorded(2), |_, _| None);
     assert_eq!(r.keys, vec![b"\x1b".to_vec()]);
     assert!(matches!(r.outcome, Some(OpOutcome::Failed { .. })), "{:?}", r.outcome);
 }
@@ -344,7 +346,7 @@ fn a_deaf_panel_is_left_with_nothing_entered() {
 #[test]
 fn no_panel_on_screen_gets_no_key() {
     for screen in [COMPOSER.to_string(), format!("{}\n{COMPOSER}", recorded(3))] {
-        let r = run_keys(close_op(8), &screen, |_, _| panic!("a key went in"));
+        let r = run_close(&screen, |_, _| panic!("a key went in"));
         assert!(r.keys.is_empty());
         assert_eq!(r.outcome, Some(OpOutcome::Done), "{:?}", r.logs);
     }
@@ -359,4 +361,136 @@ fn a_switch_on_a_pane_with_no_session_entry_queues_no_close() {
     close_first(&host, 987_654_321, 8);
     assert!(host.submitted.lock().unwrap().is_empty());
     assert!(host.logged.lock().unwrap().iter().any(|(e, _)| e == "limit_panel.unread"));
+}
+
+/// `screen` with its reset worded in this machine's zone, as claude on
+/// this machine words it.
+fn here(screen: &str) -> String {
+    match local_zone() {
+        Some(z) => screen.replace("(Asia/Tokyo)", &format!("({z})")),
+        None => screen.replace(" (Asia/Tokyo)", ""),
+    }
+}
+
+/// The close run on a pane showing `screen`, its live frame the same
+/// screen as the program redraws it.
+fn run_close(screen: &str, answer: impl FnMut(&[u8], &str) -> Option<String>) -> KeysRan {
+    let live = Arc::new(Mutex::new(screen.to_string()));
+    let read = live.clone();
+    run_live(screen, move || Ok(Some(read.lock().unwrap().clone())), mirrored(live, answer))
+}
+
+/// `answer`, its redraws also put in `live`.
+fn mirrored(live: Arc<Mutex<String>>, mut answer: impl FnMut(&[u8], &str) -> Option<String>) -> impl FnMut(&[u8], &str) -> Option<String> {
+    move |k, s| {
+        let next = answer(k, s);
+        if let Some(n) = &next {
+            *live.lock().unwrap() = n.clone();
+        }
+        next
+    }
+}
+
+fn run_live(
+    screen: &str,
+    live: impl Fn() -> std::io::Result<Option<String>> + Send + Sync + 'static,
+    answer: impl FnMut(&[u8], &str) -> Option<String>,
+) -> KeysRan {
+    run_keys(close_op_reading(8, live), screen, answer)
+}
+
+/// A limit line read that words no account limit ("fast limit", which
+/// the transcript scan does not count either) is no refusal: the pane's
+/// model is not refused for a week in its place.
+#[test]
+fn a_limit_line_that_is_no_account_limit_refuses_nothing() {
+    let fast = recorded(1).replace("weekly limit", "fast limit");
+    let p = panel(&fast).unwrap();
+    assert!(p.limit.as_deref().is_some_and(|l| l.contains("fast limit")));
+    assert_eq!(p.verdict(NOW, Some("Asia/Tokyo")), Verdict::None);
+    assert_eq!(p.refusal(NOW, Some("opus-5-5")), None);
+}
+
+/// The limit line `recorded` shows, as a session limit resetting at the
+/// hour `at` is in, worded without a day.
+fn hour_only(at: i64) -> String {
+    let worded = worded(at);
+    let clock = worded.rsplit(" at ").next().unwrap();
+    recorded(1).replace("weekly limit · resets Dec 14 at 6am (Asia/Tokyo)", &format!("session limit · resets {clock}"))
+}
+
+/// An hour-only reset 1 to 18 hours past: the next time of that hour is
+/// further ahead than a five-hour window reaches, so the panel is an
+/// old one, not a fresh refusal.
+#[test]
+fn an_hour_only_reset_long_past_is_no_refusal() {
+    let at = NOW - NOW % 3_600;
+    for past in [13 * 3_600, 17 * 3_600, 3_600] {
+        let p = panel(&hour_only(at - past)).unwrap();
+        assert!(p.reset.as_deref().is_some_and(|r| !r.contains(' ')), "{:?}", p.reset);
+        assert_eq!(p.refusal(at, None), None, "{past} s past");
+    }
+    let p = panel(&hour_only(at + 2 * 3_600)).unwrap();
+    assert_eq!(p.refusal(at, None).map(|r| r.window), Some(Window::FiveHour));
+}
+
+/// A reset worded in another zone than this machine's is not read as
+/// local time: the panel counts as a refusal however its time compares.
+#[test]
+fn a_reset_in_another_zone_is_not_judged_past() {
+    let at = NOW - NOW % 60;
+    let screen = recorded(1).replace("Dec 14 at 6am", &worded(at - 3_600));
+    let p = panel(&screen).unwrap();
+    assert_eq!(p.zone.as_deref(), Some("Asia/Tokyo"));
+    assert!(p.refusal_in(at, None, Some("Europe/Paris")).is_some());
+    assert!(p.refusal_in(at, None, None).is_some(), "a zone not known here");
+    assert_eq!(p.refusal_in(at, None, Some("Asia/Tokyo")), None);
+}
+
+/// Without a limit line, a reset the wait option puts within six hours
+/// is the five-hour window's; further, the week's.
+#[test]
+fn a_panel_without_a_limit_line_takes_its_window_from_the_wait_option() {
+    let at = NOW - NOW % 60;
+    for (ahead, window) in [(2 * 3_600, Window::FiveHour), (6 * 3_600, Window::FiveHour), (3 * 86_400, Window::Week)] {
+        let screen = with_above("", 1).replace("Dec 14 at 6am", &worded(at + ahead));
+        let r = panel(&screen).unwrap().refusal(at, Some("opus-5-5")).unwrap();
+        assert_eq!((r.model.as_str(), r.window), ("opus-5-5", window), "{ahead} s ahead");
+    }
+}
+
+/// A panel with no limit line on a pane whose model is not known yet is
+/// read again on the next scan, its frame unchanged, and refuses the
+/// model once it is known; the wait is logged once.
+#[test]
+fn a_panel_waiting_for_the_model_is_read_again() {
+    let mut seen = Panels::default();
+    let log = &mut Vec::new();
+    let screen = with_above("", 1);
+    for _ in 0..3 {
+        assert_eq!(seen.shown(5, claude(1), true, None, NOW, frame(4, &screen), log), None);
+    }
+    assert_eq!(log.iter().filter(|l| l.1 == "limit_panel.model_unknown").count(), 1);
+    let r = seen.shown(5, claude(1), true, Some("opus-5-5"), NOW, frame(4, &screen), log);
+    assert_eq!(r.map(|r| r.model), Some("opus-5-5".to_string()));
+}
+
+/// Enter goes in only when the live frame shows the panel too with the
+/// cursor on the stop option: a replayed screen that drops the input box
+/// can show a panel claude has already closed.
+#[test]
+fn enter_waits_for_the_live_frame_to_agree() {
+    let stays = |k: &[u8], screen: &str| (k == b"\x1b").then(|| screen.to_string());
+    let unreadable = run_live(&recorded(1), || Ok(None), stays);
+    assert!(!entered(&unreadable), "{:?}", unreadable.logs);
+    assert!(matches!(unreadable.outcome, Some(OpOutcome::Failed { .. })), "{:?}", unreadable.outcome);
+    let failed = run_live(&recorded(1), || Err(std::io::Error::other("no entry")), stays);
+    assert!(!entered(&failed));
+    assert!(matches!(failed.outcome, Some(OpOutcome::Failed { .. })), "{:?}", failed.outcome);
+    let elsewhere = run_live(&recorded(1), || Ok(Some(recorded(3))), stays);
+    assert!(!entered(&elsewhere));
+    assert!(matches!(elsewhere.outcome, Some(OpOutcome::Failed { .. })), "{:?}", elsewhere.outcome);
+    let closed = run_live(&recorded(1), || Ok(Some(COMPOSER.to_string())), stays);
+    assert!(!entered(&closed));
+    assert_eq!(closed.outcome, Some(OpOutcome::Done), "{:?}", closed.logs);
 }
