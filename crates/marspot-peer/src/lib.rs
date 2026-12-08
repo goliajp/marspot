@@ -57,4 +57,5 @@ pub mod rpc;
 #[doc(hidden)]
 pub mod sha1;
 pub mod spool;
+mod wake;
 pub mod ws;

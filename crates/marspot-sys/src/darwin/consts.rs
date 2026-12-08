@@ -57,6 +57,7 @@ pub const SOL_LOCAL: c_int = 0;
 pub const LOCAL_PEERPID: c_int = 2;
 
 pub const POLLIN: c_short = 0x1;
+pub const POLLOUT: c_short = 0x4;
 pub const POLLERR: c_short = 0x8;
 pub const POLLHUP: c_short = 0x10;
 pub const POLLNVAL: c_short = 0x20;

@@ -7,13 +7,15 @@
 //! asked again only for a read.  Sending `pane.open` twice could open
 //! two panes.
 
-use std::io::{BufReader, Write};
+use std::io::{BufReader, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::{ErrorCode, LineRead, Op, Request, Response, read_line, socket_path};
+use crate::wake::{self, Ready};
 
 pub const RETRY_FOR: Duration = Duration::from_secs(3);
 const RETRY_STEP: Duration = Duration::from_millis(200);
@@ -39,9 +41,12 @@ fn answer_within(op: &Op) -> Duration {
     Duration::from_secs(u64::from(wait) + 30)
 }
 
-/// Ends a call from another thread: the connection it has open is shut
-/// and closed, and it opens no other.  The app ends a wait whose caller
-/// closed its connection.
+/// Ends a call from another thread: the call stops waiting on the
+/// connection it has open, closes it, and opens no other.  The app ends
+/// a wait whose caller closed its connection.
+///
+/// Each wait polls the connection and one end of a socket pair whose
+/// other end is held here; `cancel` closes that end (see `crate::wake`).
 #[derive(Default)]
 pub struct Cancel(Mutex<(bool, Option<UnixStream>)>);
 
@@ -49,38 +54,82 @@ impl Cancel {
     pub fn cancel(&self) {
         let mut g = self.0.lock().unwrap();
         g.0 = true;
-        if let Some(s) = g.1.take() {
-            // wakes the calling thread's read; it then drops its own handle
-            let _ = s.shutdown(std::net::Shutdown::Both);
-        }
+        drop(g.1.take());
     }
 
-    /// Keep a handle on `s` for [`Cancel::cancel`]; false once cancelled.
-    fn hold(&self, s: &UnixStream) -> Result<bool, std::io::Error> {
+    /// A socket that reads as ended once cancelled; Ok(None) when it is
+    /// already.
+    fn arm(&self) -> std::io::Result<Option<UnixStream>> {
+        let (held, mine) = marspot_term::exec_lock::pair()?;
         let mut g = self.0.lock().unwrap();
         if g.0 {
-            return Ok(false);
+            return Ok(None);
         }
-        g.1 = Some(s.try_clone()?);
-        Ok(true)
+        g.1 = Some(held);
+        Ok(Some(mine))
     }
 
-    /// A socket that reads as ended once cancelled; None when it is
-    /// already, or none could be made.
+    /// [`Cancel::arm`]; None too when no socket could be made.
     pub(crate) fn watch(&self) -> Option<UnixStream> {
-        let (held, mine) = marspot_term::exec_lock::pair().ok()?;
-        self.hold(&held).ok()?.then_some(mine)
+        self.arm().ok().flatten()
+    }
+}
+
+/// The call's connection, every read and write of which waits on the
+/// connection and the cancel together, until one deadline.
+struct Endable<'a> {
+    s: &'a UnixStream,
+    wake: &'a UnixStream,
+    until: Instant,
+}
+
+impl Endable<'_> {
+    fn ready(&self, events: marspot_sys::c_short) -> std::io::Result<()> {
+        match wake::wait(self.s.as_raw_fd(), events, self.wake.as_raw_fd(), Some(self.until))? {
+            Ready::Fd => Ok(()),
+            Ready::Woken => Err(wake::woken()),
+            Ready::TimedOut => Err(std::io::ErrorKind::TimedOut.into()),
+        }
+    }
+
+    fn retried<T>(&self, events: marspot_sys::c_short, mut op: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+        loop {
+            self.ready(events)?;
+            match op() {
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+                r => return r,
+            }
+        }
+    }
+}
+
+impl Read for Endable<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let s = self.s;
+        self.retried(wake::READ, || (&*s).read(buf))
+    }
+}
+
+impl Write for Endable<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let s = self.s;
+        self.retried(wake::WRITE, || (&*s).write(buf))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
 fn once(path: &Path, req: &Request, line: &str, cancel: &Cancel) -> Result<Response, Attempt> {
-    let mut s = marspot_term::uds_path::connect(path).map_err(|e| Attempt::Connect(e.to_string()))?;
-    if !cancel.hold(&s).map_err(|e| Attempt::Connect(e.to_string()))? {
+    let s = marspot_term::uds_path::connect(path).map_err(|e| Attempt::Connect(e.to_string()))?;
+    let Some(wake) = cancel.arm().map_err(|e| Attempt::Connect(e.to_string()))? else {
         return Err(Attempt::Cancelled);
-    }
-    s.set_read_timeout(Some(answer_within(&req.op))).map_err(|e| Attempt::Connect(e.to_string()))?;
-    s.write_all(line.as_bytes()).map_err(|_| Attempt::Lost)?;
-    let mut r = BufReader::new(s);
+    };
+    s.set_nonblocking(true).map_err(|e| Attempt::Connect(e.to_string()))?;
+    let mut c = Endable { s: &s, wake: &wake, until: Instant::now() + answer_within(&req.op) };
+    c.write_all(line.as_bytes()).map_err(|_| Attempt::Lost)?;
+    let mut r = BufReader::new(c);
     match read_line(&mut r) {
         Ok(LineRead::Line(l)) => Response::parse(&l).map_err(|_| Attempt::Lost),
         _ => Err(Attempt::Lost),
@@ -175,6 +224,41 @@ mod pane_control_tests {
         let r = call_at(&p, &Request { op: Op::List, caller_thread: None }).unwrap();
         assert!(matches!(r, Response::Ok(_)));
         assert_eq!(h.join().unwrap(), 2);
+        let _ = std::fs::remove_file(&p);
+    }
+
+    /// The app cancels each call right after reading its request, a
+    /// varying spin later, so the cancel lands before, during or after
+    /// the call starts waiting for the answer; every call must end then,
+    /// not at its own deadline.  The app closes no connection itself.
+    #[test]
+    fn pane_control_a_cancel_ends_the_call_wherever_it_lands() {
+        const CALLS: usize = 300;
+        let p = sock("cancel");
+        let l = UnixListener::bind(&p).unwrap();
+        let (to_app, cancels) = std::sync::mpsc::channel::<std::sync::Arc<Cancel>>();
+        let h = std::thread::spawn(move || {
+            for (i, conn) in l.incoming().take(CALLS).enumerate() {
+                let c = conn.unwrap();
+                let mut line = String::new();
+                BufReader::new(&c).read_line(&mut line).unwrap();
+                for k in 0..(i * 37 % 3000) {
+                    std::hint::black_box(k);
+                }
+                cancels.recv().unwrap().cancel();
+                // until the call has let its connection go
+                let _ = (&c).read(&mut [0u8; 1]);
+            }
+        });
+        for _ in 0..CALLS {
+            let cancel = std::sync::Arc::new(Cancel::default());
+            to_app.send(cancel.clone()).unwrap();
+            let t = Instant::now();
+            let e = call_cancellable(&p, &Request { op: Op::Close { target: "x".into() }, caller_thread: None }, &cancel);
+            assert_eq!(e.unwrap_err(), CallError::Lost);
+            assert!(t.elapsed() < Duration::from_secs(5), "a call outlived its cancel by {:?}", t.elapsed());
+        }
+        h.join().unwrap();
         let _ = std::fs::remove_file(&p);
     }
 
