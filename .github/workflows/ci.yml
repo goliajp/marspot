@@ -133,6 +133,7 @@ jobs:
       - name: Keep what the system saw
         if: failure() && steps.test.outcome == 'failure' && runner.os == 'macOS'
         continue-on-error: true
+        timeout-minutes: 5
         uses: actions/upload-artifact@v7
         with:
           name: system-evidence-${{ matrix.os }}
@@ -145,6 +146,7 @@ jobs:
         # macOS release (see `versioned` in render_metal.rs); the render
         # from here is that baseline once someone has looked at it.
         if: failure()
+        timeout-minutes: 5
         uses: actions/upload-artifact@v7
         with:
           name: snapshots-${{ matrix.os }}
