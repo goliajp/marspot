@@ -51,6 +51,9 @@ impl super::worker::Binding {
         self.active_turn = None;
         self.reconciled = false;
         self.turns.ends_read = false;
+        // followed anew, the thread gets a fresh run of read-backs
+        self.read_fails = 0;
+        self.queue_fails = 0;
         // the app-server that comes back may be a newer build that serves the queue
         self.queue_unserved = false;
     }

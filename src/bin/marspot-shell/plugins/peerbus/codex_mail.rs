@@ -36,7 +36,8 @@ mod turn_pages;
 /// image's to finish: it is looked up at once.
 const HAND_SETTLE_MS: i64 = 150_000;
 /// After a thread could not be read: when to read it again, and how many
-/// reads in a row are tried before it is left to the next takeover.
+/// reads in a row are tried before it is left until it is followed anew
+/// or a new message process takes over.
 const READ_AGAIN_MS: i64 = 15_000;
 pub(super) const READ_TRIES: u8 = 5;
 /// Pages of a thread's queue read at most.
@@ -235,7 +236,14 @@ impl Worker {
             let b = self.bindings.get_mut(&sid)?;
             b.read_fails = b.read_fails.saturating_add(1);
             lx_warn!("peerbus.mail.read_back_failed", "a followed thread could not be read back", sid = sid, tries = b.read_fails);
-            return (b.read_fails < READ_TRIES).then_some(now + READ_AGAIN_MS);
+            if b.read_fails < READ_TRIES {
+                return Some(now + READ_AGAIN_MS);
+            }
+            // the open messages are left to the message process's limits,
+            // which fail them and tell both panes
+            let ids = open.iter().filter_map(|m| m.str_at("id")).collect::<Vec<_>>().join(",");
+            lx_warn!("peerbus.mail.read_back_given_up", "a followed thread is not read back again until it is followed anew", sid = sid, tries = b.read_fails, ids = ids.as_str());
+            return None;
         };
         if let Some(b) = self.bindings.get_mut(&sid) {
             b.read_fails = 0;

@@ -152,3 +152,37 @@ fn a_message_the_old_image_queued_is_found_and_not_queued_again() {
     assert!(pos("thread/queue/list").is_some() && pos("thread/queue/list") < pos("thread/turns/list"), "the queue is read before the thread: {s:?}");
     assert!(wait(|| (w0.phase("q-81").as_deref() == Some("handed")).then_some(())).is_some(), "the hand-over the old image made is taken as made");
 }
+
+/// A thread that cannot be read is read again a few times, then left:
+/// nothing is handed over, the message stays open for the message
+/// process's limits, and the thread is read no more until it is followed
+/// anew, which starts a fresh run of reads.
+#[test]
+fn a_thread_that_cannot_be_read_is_read_five_times_then_left_until_followed_anew() {
+    let w0 = world();
+    let asker = Claude::start(&w0, "asker-1");
+    w0.daemon.state.lock().unwrap().refused.push("thread/turns/list");
+    let mut w = cut_short(&w0, &asker, &["q-91"]);
+    let before = asked(&w0, "thread/turns/list");
+    let tries = READ_TRIES as usize;
+    let mut asked_again = Vec::new();
+    for _ in 0..tries {
+        w.reconcile_codex();
+        asked_again.push(w.bindings[&SID].recheck_at.is_some());
+        w.bindings.get_mut(&SID).unwrap().recheck_at = Some(0);
+    }
+    assert_eq!(asked_again, [vec![true; tries - 1], vec![false]].concat(), "again after each failure but the last");
+    assert_eq!(asked(&w0, "thread/turns/list") - before, tries, "one read per pass");
+    w.bindings.get_mut(&SID).unwrap().recheck_at = None;
+    w.reconcile_codex();
+    assert_eq!(asked(&w0, "thread/turns/list") - before, tries, "not read again once given up");
+    assert!(w0.daemon.state.lock().unwrap().client_ids.is_empty(), "nothing handed over on a thread it did not read");
+    assert_eq!(open_row(&w0, "q-91").and_then(|m| m.str_at("phase").map(str::to_string)).as_deref(), Some("accepted"), "left open");
+
+    w.bindings.get_mut(&SID).unwrap().stop_hearing();
+    w.bindings.get_mut(&SID).unwrap().subscribed = true;
+    w.reconcile_codex();
+    assert_eq!(asked(&w0, "thread/turns/list") - before, tries + 1, "read again once followed anew");
+    assert_eq!(w.bindings[&SID].read_fails, 1, "a fresh run of reads");
+    assert!(w.bindings[&SID].recheck_at.is_some(), "and read again after it");
+}
