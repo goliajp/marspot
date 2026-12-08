@@ -28,7 +28,7 @@ mod screen;
 pub mod slash_model;
 
 use input_box::{box_of, composer_of};
-pub use screen::{Screen, screen, screen_shaped, screen_with};
+pub use screen::{Screen, frame_seq, live_screen, screen, screen_shaped, screen_with};
 use marspot_term::terminal::Terminal;
 
 /// How much of the tail to replay.

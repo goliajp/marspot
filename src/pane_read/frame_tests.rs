@@ -62,3 +62,13 @@ fn a_frame_keeps_rows_cursor_and_wide_glyphs() {
     assert_eq!(row_text_of(&g, 1, 0, |c| g.cell(c, 1)), "next");
     assert_eq!(g.cursor(), (4, 1));
 }
+
+/// The live screen's text is the frame's rows, trailing blank rows
+/// dropped, as the replayed screen's is.
+#[test]
+fn a_frame_reads_as_its_rows_without_the_blank_tail() {
+    let f = frame_of("  What do you want to do?\r\n\r\n ❯ 1. Stop".as_bytes(), 30, 6);
+    let mut out = vec!["above".to_string()];
+    super::screen::push_rows(&mut out, &f);
+    assert_eq!(out.join("\n"), "above\n  What do you want to do?\n\n ❯ 1. Stop");
+}

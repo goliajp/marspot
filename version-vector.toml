@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1487"  # close claude's usage-limit panel before a switch and count it as a refusal
-core    = "0.12.979"  # a claude path with a space in it is still claude in front
+core    = "0.12.980"  # read a pane's live frame alone, and the sequence it was published at
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
