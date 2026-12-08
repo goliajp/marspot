@@ -176,3 +176,27 @@ fn a_relative_file_is_looked_for_where_the_agent_starts() {
     assert_eq!(present(1, &words, d), w("--append-system-prompt-file role.md --add-dir not-checked"));
     assert_eq!(present(1, &words, None), words, "no directory to look in: passed as they are");
 }
+
+/// A claude that starts itself again in place, same pid and start time,
+/// under other flags: the flags of the new argv are read.
+#[test]
+fn an_agent_started_again_in_place_has_its_new_flags_read() {
+    use crate::observe::tests::{entry, row};
+    let _state = sandbox_state_dir();
+    let sid = 31;
+    std::fs::create_dir_all(marspot_term::session_registry::session_dir(sid)).unwrap();
+    let look = |argv: &str| {
+        let table = marspot_proc::ProcTable::from_rows(vec![row(10, 1, "zsh"), row(30, 10, "2.1.335")]);
+        let words: std::sync::Arc<[String]> = w(argv).into();
+        Observation::from_parts(std::time::Instant::now(), table, vec![(entry(sid, 1, 10), true)], move |r| (r.pid == 30).then(|| words.clone()))
+    };
+    fn front(s: &Session) -> Option<&Proc> {
+        s.descendants.iter().find(|p| p.row.pid == 30)
+    }
+    let first = look("claude --add-dir /w/a");
+    note(&first, Agent::Claude, front);
+    assert_eq!(of(sid, Agent::Claude), w("--add-dir /w/a"));
+    let again = look("/u/.local/share/claude/versions/2.1.335 --add-dir /w/b");
+    note(&again, Agent::Claude, front);
+    assert_eq!(of(sid, Agent::Claude), w("--add-dir /w/b"), "the same process under a new argv");
+}
