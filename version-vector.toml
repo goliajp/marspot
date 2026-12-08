@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1452"  # an owed read-back looks in the newest turns only and is made again after a failed read
+shell   = "0.7.1453"  # the newer claude credits texts are refusals
 core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

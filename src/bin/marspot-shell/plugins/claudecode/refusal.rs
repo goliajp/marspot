@@ -26,11 +26,14 @@ use super::worker::WorkerCtx;
 /// only timely evidence there is, because the usage feed is collected
 /// behind what a session is actually spending.
 ///
-/// Four texts are matched, all read out of the CLI's own templates
-/// rather than guessed: the model-limit branch, the credits branch,
-/// the account-window branch ("You've hit your session limit",
-/// "… weekly limit"), which names no model, and a model's own cap in
-/// the account-window wording ("You've hit your Fable limit").
+/// The texts matched are all read out of the CLI's own templates
+/// rather than guessed: the model-limit branch, the credits branches
+/// ("Opus 5.5 requires usage credits", "Fable 5 needs usage credits",
+/// "You're out of usage credits"), the account-window branch ("You've
+/// hit your session limit", "… weekly limit"), which names no model, a
+/// model's own cap in the account-window wording ("You've hit your
+/// Fable limit"), and a monthly spend limit on usage credits, the
+/// account's own or its org's, which names no model either.
 /// Deliberately not `rate_limit` or `429`, which a loaded server
 /// produces too -- being overloaded is not being out of quota, and
 /// moving a pane for it costs a restart for nothing.
@@ -178,8 +181,9 @@ fn says_logged_out(line: &str) -> bool {
 
 /// The model a refusal names, or empty when it cannot be read.
 ///
-/// The CLI's two templates put it in fixed places: "You've reached
-/// your Fable limit." and "Opus 5.5 requires usage credits.".
+/// The CLI's templates put it in fixed places: "You've reached your
+/// Fable limit.", "Opus 5.5 requires usage credits." and "Fable 5
+/// needs usage credits.".
 fn refused_model(line: &str) -> String {
     if let Some(name) = model_cap(line) {
         return short_model(name);
@@ -189,7 +193,7 @@ fn refused_model(line: &str) -> String {
         let rest = &line[i + LIMIT.len()..];
         return rest.find(" limit").map(|j| short_model(&rest[..j])).unwrap_or_default();
     }
-    match line.find(" requires usage credits") {
+    match CREDIT_MODEL.iter().find_map(|t| line.find(t)) {
         // the text field opens with the model's display name
         Some(j) => short_model(&line[line[..j].rfind('"').map_or(0, |q| q + 1)..j]),
         None => String::new(),
@@ -205,7 +209,9 @@ pub(super) fn refused_since(refusal: Option<Refusal>, started: SystemTime) -> Op
 /// The ways the CLI says "this account cannot serve you".
 fn says_out_of_quota(line: &str) -> bool {
     (line.contains("You've reached your") && line.contains("limit"))
-        || line.contains("requires usage credits")
+        || CREDIT_MODEL.iter().any(|t| line.contains(t))
+        || line.contains("You're out of usage credits")
+        || line.contains("monthly spend limit")
         || ACCOUNT_WINDOWS.iter().any(|w| line.contains(w))
         || model_cap(line).is_some()
 }
@@ -226,14 +232,17 @@ fn model_cap(line: &str) -> Option<&str> {
     })
 }
 
+/// A model that runs only on usage credits the account does not have,
+/// after the model's display name.
+const CREDIT_MODEL: [&str; 2] = [" requires usage credits", " needs usage credits"];
+
 /// The model families a cap of its own can be named after.
 const MODEL_FAMILIES: [&str; 4] = ["fable", "opus", "sonnet", "haiku"];
 
 /// The account-wide windows, as the CLI words running out of them.
 ///
 /// Not "You've hit your" alone: the same opening is used for a fast
-/// mode limit and a monthly spend limit, neither of which shuts the
-/// account out.
+/// mode limit, which does not shut the account out.
 /// The first two are the five-hour window under its two names.
 const ACCOUNT_WINDOWS: [&str; 3] = [
     "You've hit your session limit",
@@ -269,9 +278,29 @@ mod tests {
         assert_eq!(r.window, Window::Week);
         assert_eq!(r.at, 1_794_617_401, "2026-11-14T00:50:01Z");
         assert!(r.applies_to(Some("fable-5-2")) && !r.applies_to(Some("opus-5-5")));
-        for other in ["fast", "monthly spend"] {
-            let line = FABLE_CAP.replace("Fable limit", &format!("{other} limit"));
-            assert_eq!(last_quota_refusal(&line), None, "{other}");
+        let fast = FABLE_CAP.replace("Fable limit", "fast limit");
+        assert_eq!(last_quota_refusal(&fast), None);
+    }
+
+    /// The credits texts of CLI 2.1.335 and later, as its templates
+    /// word them: each refuses the request.
+    #[test]
+    fn the_newer_credits_texts_are_refusals() {
+        let cases = [
+            ("You're out of usage credits. See Usage in Settings", ""),
+            ("You're out of usage credits · /usage-credits to buy more", ""),
+            ("Fable 5 needs usage credits. See Usage in Settings", "fable-5"),
+            ("Fable 5 needs usage credits, which your admin manages", "fable-5"),
+            ("You've hit your monthly spend limit · /usage-credits to raise it", ""),
+            ("You've hit your org's monthly spend limit · contact your admin to increase it", ""),
+        ];
+        for (text, model) in cases {
+            let line = FABLE_CAP.replace("You've hit your Fable limit · resets Nov 20 at 2pm (Asia/Tokyo)", text);
+            assert!(line.contains(text), "{text}");
+            let r = last_quota_refusal(&line).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(r.model, model, "{text}");
+            assert_eq!(r.window, Window::Week, "{text}");
+            assert!(!r.logged_out, "{text}");
         }
     }
 }
