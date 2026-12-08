@@ -168,7 +168,8 @@ impl WsReader {
     }
 
     fn fill(&mut self) -> io::Result<()> {
-        let until = self.timeout.get().map(|d| Instant::now() + d);
+        // a timeout too long to add to now is no deadline at all
+        let until = self.timeout.get().and_then(|d| Instant::now().checked_add(d));
         match wake::wait(self.s.as_raw_fd(), wake::READ, self.wake.as_raw_fd(), until)? {
             Ready::Fd => {}
             Ready::Woken => return Err(wake::woken()),
@@ -311,6 +312,19 @@ mod tests {
         assert!(got.is_err(), "{got:?}");
         assert!(t.elapsed() < Duration::from_secs(2), "the read ended {:?} after the shutdown", t.elapsed());
         release.send(()).unwrap();
+        h.join().unwrap();
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_timeout_too_long_to_add_reads_as_none() {
+        let path = sock("max");
+        let l = UnixListener::bind(&path).unwrap();
+        let h = serve(l, vec![vec![0x81, 2, b'h', b'i']]);
+        let mut ws = Ws::connect(&path, Duration::from_secs(5)).unwrap();
+        ws.set_read_timeout(Some(Duration::MAX)).unwrap();
+        assert_eq!(ws.recv().unwrap(), Msg::Text("hi".into()));
+        drop(ws);
         h.join().unwrap();
         let _ = std::fs::remove_file(&path);
     }
