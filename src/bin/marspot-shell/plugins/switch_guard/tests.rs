@@ -121,10 +121,15 @@ fn the_holds_read_back_what_they_wrote() {
     h.note(5, 100, By::Hand(ID), Some(2));
     h.note(6, 200, By::Pick, None);
     h.week(6, 3, 9_000);
+    h.note(8, 300, By::Pick, Some(1));
+    h.shown_from_any(8);
+    assert!(h.refused_from(8, 301, 250) && !h.refused_from(6, 301, 199), "a hand-off counts an agent up before it");
     let text = h.encode();
     let back = Holds::decode(&format!("{text}junk\n7\tx\n"));
     assert_eq!((back.held(5), back.held(6), back.held(7)), (Some((By::Hand(ID), 100)), Some((By::Pick, 200)), None));
     assert_eq!(back.encode(), text);
+    let old = Holds::decode("9\t50\t-\t-\tpick\n");
+    assert!(old.refused_from(9, 51, 50) && !old.refused_from(9, 51, 49), "a line from before counts from the hold");
 }
 
 #[test]

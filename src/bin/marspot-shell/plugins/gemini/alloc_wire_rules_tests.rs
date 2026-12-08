@@ -64,6 +64,25 @@ fn the_dialog_of_the_gemini_a_pick_replaces_does_not_end_the_pick() {
     assert_eq!(w.pass_with(AgentAllocation::Live, new, now + 30), [(SID, "gemini.profile_switch")], "the new gemini refused");
 }
 
+/// A pane another agent's menu handed to gemini is held as a pick noted
+/// once that gemini was already up; the gemini replaced no gemini, so
+/// its own quota dialog ends the hold.
+#[test]
+fn the_dialog_of_a_gemini_handed_the_pane_ends_the_hand_off() {
+    use crate::plugins::handoff::{Agent, handed};
+    let mut w = World::new("gemini-rules-handed-dialog", true);
+    w.plugin.guard.screen = |_| None;
+    let up = crate::plugins::claudecode::rooms::unix_now();
+    handed::handed(handed::Handed { sid: SID, to: Agent::Gemini, profile: 1, at: up });
+    w.plugin.guard.take_handed(&Recorder::default(), Agent::Gemini);
+    let (now, quiet) = (up + 30, Duration::from_secs(120));
+    let new = || AllocSeen { started_at: up - 1, ..seen(None, quiet) };
+    assert!(w.pass_with(AgentAllocation::Live, new(), now).is_empty(), "held where it was handed");
+    w.plugin.alloc.looks.clear();
+    w.plugin.alloc.screen = |_| Some("│ Usage limit reached for gemini-3-pro-preview. Your quota will reset after 2h. │\n│ ● 1. Stop │".into());
+    assert_eq!(w.pass_with(AgentAllocation::Live, new(), now + 1), [(SID, "gemini.profile_switch")], "its own dialog");
+}
+
 #[test]
 fn a_live_move_counts_down_before_it_is_made() {
     crate::plugins::claudecode::countdown::count_in_this_test();

@@ -11,12 +11,15 @@ use crate::plugins::{LogLevel, PluginHost};
 
 impl Guard {
     /// Panes a person handed to `me` from another agent's menu are held
-    /// where they put them, as a pick of the account handed to.
+    /// where they put them, as a pick of the account handed to.  The
+    /// agent they left was another kind, so what this one shows counts
+    /// though it was up before the pick was noted.
     pub(crate) fn take_handed(&mut self, host: &dyn PluginHost, me: handoff::Agent) {
         for h in handed::take(me) {
             let line = format!("sid={} agent={} account=P{} at={}: handed here by hand, held as a pick", h.sid, me.key(), h.profile, h.at);
             host.log(LogLevel::Info, "svc.switch.handed", &line);
             self.picked(host, h.sid, h.profile);
+            self.holds.shown_from_any(h.sid);
         }
     }
 

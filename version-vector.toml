@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1461"  # mail handed at a kimi turn's stop leaves it the person's
+shell   = "0.7.1462"  # a gemini handed a pane by another agent ends the hold with its own dialog
 core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
