@@ -9,13 +9,14 @@
 
 use marspot_peer::envelope::{self, Header};
 use marspot_peer::frame::{self, Priority, UserFrame};
-use marspot_peer::json::Value;
+use marspot_peer::json::{Value, obj};
 use marspot_peer::mail::event::short;
 use marspot_peer::mail::letter::{NO_REPLY, RELAY_PLUGIN};
 use marspot_peer::panes::Pane;
 use marspot_peer::rand::uuid_v4;
 use marspot_term::{lx_info, lx_warn};
 
+use crate::plugins::peerbus::codex_turns::{client_ids, text_of};
 use crate::plugins::peerbus::worker::Worker;
 
 /// Questions waiting for their turn's end, per session.
@@ -46,6 +47,11 @@ impl Fallback {
             self.owed.remove(0);
         }
         self.owed.push(o);
+    }
+
+    /// The questions no turn was heard to take up.
+    fn unstarted(&self) -> Vec<String> {
+        self.owed.iter().filter(|o| o.turn.is_none()).map(|o| o.id.clone()).collect()
     }
 
     /// A turn took message `id` up.
@@ -134,6 +140,41 @@ impl Worker {
         let (Some(address), Some(b)) = (p.address.clone(), self.bindings.get_mut(&sid)) else { return };
         lx_info!("peerbus.fallback.owed", "a question the record does not have; the shell carries its answer", sid = sid);
         b.turns.fallback.owe(Owed { id: id.to_string(), address, name: p.target().full_name(), turn });
+    }
+
+    /// Pane `sid`'s thread is followed again: the questions owed outside
+    /// the record that no turn was heard to take up are looked up in its
+    /// turns.  The first turn of a session runs before its thread can be
+    /// followed, so its end is never heard; read back ended, it answers
+    /// now.  One still running is heard to end.
+    pub(in crate::plugins::peerbus) fn read_back_owed(&mut self, sid: u64) {
+        let Some(b) = self.bindings.get(&sid) else { return };
+        let ids = b.turns.fallback.unstarted();
+        if ids.is_empty() {
+            return;
+        }
+        let (home, thread) = (b.home.clone(), b.thread.clone());
+        let wanted: Vec<Value> = ids.iter().map(|i| obj([("id", i.as_str().into())])).collect();
+        let turns = match self.turns_with_mail(sid, &home, &thread, &wanted) {
+            Ok(t) => t,
+            Err(e) => {
+                // left owed: looked up again the next time it is followed
+                lx_warn!("peerbus.fallback.read_back_failed", &e.to_string(), sid = sid);
+                return;
+            }
+        };
+        for t in &turns {
+            let Some(turn) = t.str_at("id") else { continue };
+            let Some(b) = self.bindings.get_mut(&sid) else { return };
+            let f = &mut b.turns.fallback;
+            client_ids(t).iter().for_each(|c| f.started(c, turn));
+            if matches!(t.str_at("status"), Some("inProgress") | None) {
+                continue;
+            }
+            t.get("items").map_or(&[][..], Value::arr).iter().for_each(|i| f.item(turn, i));
+            lx_info!("peerbus.fallback.read_back", "a turn that ended unheard took up a question the record does not have", sid = sid);
+            self.fallback_turn_ended(sid, turn, text_of(t).as_deref());
+        }
     }
 
     /// Turn `turn` of pane `sid` ended with `text`: the answers it owes

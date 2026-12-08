@@ -205,6 +205,7 @@ impl Worker {
                 }
                 continue;
             };
+            self.read_back_owed(sid);
             let all = open.get("open").map_or(&[][..], Value::arr);
             let mine: Vec<Value> = all.iter().filter(|m| m.str_at("to") == Some(pane.as_str())).cloned().collect();
             lx_info!("peerbus.mail.reconcile", "open messages looked at for a codex pane", sid = sid, pane = pane.as_str(), open = all.len(), mine = mine.len());
