@@ -191,6 +191,24 @@ pub struct proc_bsdinfo {
     pub pbi_start_tvusec: u64,
 }
 
+/// `proc_pidinfo(PROC_PIDUNIQIDENTIFIERINFO)`.  Not in the public SDK
+/// headers (xnu's `proc_info_private.h`).  `p_idversion` takes a new
+/// value at every fork and every exec; `p_uniqueid` keeps its value
+/// across exec.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct proc_uniqidentifierinfo {
+    pub p_uuid: [u8; 16],
+    pub p_uniqueid: u64,
+    pub p_puniqueid: u64,
+    pub p_idversion: i32,
+    pub p_orig_ppidversion: i32,
+    pub p_reserve2: u64,
+    pub p_reserve3: u64,
+}
+
+const _: () = assert!(core::mem::size_of::<proc_uniqidentifierinfo>() == 56);
+
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct proc_taskinfo {

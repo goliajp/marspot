@@ -82,6 +82,29 @@ pub fn proc_id(pid: i32) -> Option<ProcId> {
     })
 }
 
+/// The image `pid` runs now: the kernel's pid version, which takes a
+/// new value at every fork and every exec, also an exec in place into
+/// the same program.  Unique across the host while it runs, so a
+/// process whose value is unchanged has not exec'd since.  None when
+/// no process has `pid` or the kernel will not say.
+pub fn proc_image(pid: i32) -> Option<i32> {
+    if pid <= 0 {
+        return None;
+    }
+    let mut info: marspot_sys::proc_uniqidentifierinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<marspot_sys::proc_uniqidentifierinfo>() as i32;
+    let r = unsafe {
+        marspot_sys::proc_pidinfo(
+            pid,
+            marspot_sys::PROC_PIDUNIQIDENTIFIERINFO,
+            0,
+            &mut info as *mut _ as *mut marspot_sys::c_void,
+            size,
+        )
+    };
+    (r == size).then_some(info.p_idversion)
+}
+
 /// Send `sig` to the process `id` names, and to no other.
 ///
 /// Refuses pid 0, 1 and negative pids (group and broadcast forms).
