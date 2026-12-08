@@ -286,6 +286,7 @@ impl ClaudecodePlugin {
                 choice.effort.as_deref().unwrap_or("(profile default)"),
             ),
         );
+        super::limit_panel::close_first(host, shelld_sid, next_profile);
         if let Err(e) = host.submit_pty_op(shelld_sid, op) {
             host.log(LogLevel::Warn, "cycle.submit_failed", &format!("pane {shelld_sid}: {e}"));
             return false;

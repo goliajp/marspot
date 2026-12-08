@@ -651,10 +651,10 @@ impl WorkerCtx {
             self.note_context(f.shelld_sid, bound_by, jsonl_path.as_deref());
             pane_tokens.extend(jsonl_path.as_ref().map(|p| (f.shelld_sid, self.caches.tokens.recent(p, super::rooms::unix_now()))));
             turn_looks.extend(turns::look_in(bound_by, tail.as_deref()).map(|l| (f.shelld_sid, turns::unless_running(l, new_activity.get(&f.shelld_sid)))));
-            // a read failure is an empty window, which every check below
-            // takes as "no evidence"
+            // a read failure is an empty window: no evidence to every check below
             let tail = jsonl_path.as_ref().map(|_| tail.unwrap_or_default());
             let told = self.told(jsonl_path.as_ref(), tail.as_deref(), f.claude_start);
+            let working = matches!(new_activity.get(&f.shelld_sid), Some(CcActivity::Working));
             let launched = f.claude_start.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64);
             turns_done.extend(jsonl_path.as_ref().zip(tail.as_deref()).and_then(|(p, t)| self.caches.tails.person_done(p, t, launched)).map(|t| (f.shelld_sid, t)));
             logins.extend(super::login_flow::read(tail.as_deref(), obs.session(f.shelld_sid), super::rooms::unix_now()).map(|l| (f.shelld_sid, l)));
@@ -699,9 +699,8 @@ impl WorkerCtx {
                     claude: f.claude,
                     project_basename,
                     project_dir,
-                    // the same tail, third question: has the account
-                    // refused this session, and when
-                    refused_at: told.own,
+                    // the tail's third question, or the limit panel on screen
+                    refused_at: self.caches.panels.or_shown(told.own, f.shelld_sid, f.claude, working, &mut log_lines),
                     transcript_at: jsonl_path
                         .as_ref()
                         .and_then(|p| p.metadata().ok())
@@ -715,15 +714,15 @@ impl WorkerCtx {
                     }),
                 },
             );
-            // no log line here: the main side logs what differs from its
-            // last mapping
+            // no log line here: the main side logs what differs from its last mapping
         }
 
         turns::publish(turn_looks);
-        // Bounded growth: both per-pane maps follow the panes.
+        // bounded growth: the per-pane maps follow the panes
         self.last_model_by_pane.retain(|sid, _| sessions_seen.contains(sid));
         self.banner_tried.retain(|sid, _| sessions_seen.contains(sid));
         self.caches.work.retain(|sid, _| sessions_seen.contains(sid));
+        self.caches.panels.retain(|sid| sessions_seen.contains(&sid));
         // what the badge already knows, handed to the chooser as a fact
         let new_models = self
             .last_model_by_pane

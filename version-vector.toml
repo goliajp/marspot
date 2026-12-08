@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1486"  # a switch answers the account dialogs only when it can read all of them
+shell   = "0.7.1487"  # close claude's usage-limit panel before a switch and count it as a refusal
 core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

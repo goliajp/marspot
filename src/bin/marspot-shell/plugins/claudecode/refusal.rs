@@ -204,6 +204,17 @@ fn refused_model(line: &str) -> String {
     }
 }
 
+/// The refusal a limit line on the screen words, seen at `at`: the
+/// same wordings as the transcript's, without its record around them.
+pub(super) fn screen_refusal(line: &str, at: i64) -> Option<Refusal> {
+    says_out_of_quota(line).then(|| Refusal {
+        at,
+        model: refused_model(line),
+        logged_out: false,
+        window: if ACCOUNT_WINDOWS[..2].iter().any(|w| line.contains(w)) { Window::FiveHour } else { Window::Week },
+    })
+}
+
 /// A refusal, if it reached the claude that started at `started`.
 pub(super) fn refused_since(refusal: Option<Refusal>, started: SystemTime) -> Option<Refusal> {
     let start = started.duration_since(SystemTime::UNIX_EPOCH).ok()?.as_secs() as i64;

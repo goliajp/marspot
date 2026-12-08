@@ -342,3 +342,6 @@ pub(in crate::plugins) mod first_frame_drive;
 
 #[path = "dialog_drive.rs"]
 pub(in crate::plugins) mod dialog_drive;
+
+#[path = "keys_drive.rs"]
+pub(in crate::plugins) mod keys_drive;

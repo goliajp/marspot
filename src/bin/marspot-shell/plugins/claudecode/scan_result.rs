@@ -15,6 +15,7 @@ pub(super) struct ScanCaches {
     pub(super) work: IdMap<u64, Vec<String>>,
     pub(super) tokens: super::pane_tokens::TokenCache,
     pub(super) trends: super::burn::TrendCache,
+    pub(super) panels: super::limit_panel::Panels,
 }
 
 pub(super) struct ScanResult {

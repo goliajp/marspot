@@ -17,6 +17,7 @@ mod leave_plan;
 mod pane_tokens;
 pub(in crate::plugins) mod heads_up;
 mod refusal;
+pub(in crate::plugins) mod limit_panel;
 mod fable_need;
 mod manual_pick;
 mod switch_rules;
@@ -318,6 +319,7 @@ mod tests {
     mod heads_up_keep_working;
     mod api_errors;
     mod refusal_text;
+    mod limit_panels;
     mod activity;
     mod scan_pass;
     mod idle_rules;
