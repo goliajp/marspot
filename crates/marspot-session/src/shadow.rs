@@ -36,9 +36,6 @@ use crate::control_writer::ControlWriter;
 
 pub(crate) const ENV_SHADOW_OF: &str = "MARSPOT_SHADOW_OF";
 pub(crate) const ENV_SHADOW_IDLE_S: &str = "MARSPOT_SHADOW_IDLE_S";
-/// How many parents up a chain is followed: the registry is written by
-/// the sessions, so a broken one can loop.
-const WALK_MAX: usize = 16;
 
 /// Whose shadow this session is (`parent` 0: nobody's) and how long it
 /// may sit idle.
@@ -219,43 +216,7 @@ impl Shadow {
     }
 }
 
-/// Why making `sid` a child of `parent` would nest panes three levels
-/// deep, if it would.
-fn third_level(sid: u64, parent: u64) -> Option<&'static str> {
-    if session_registry::read_session_entry(parent).is_ok_and(|e| e.shadow_of != 0) {
-        return Some(THIRD_LEVEL_PARENT);
-    }
-    session_registry::list_session_entries()
-        .iter()
-        .any(|e| e.shadow_of == sid && e.id != sid && session_registry::entry_is_live(e))
-        .then_some(THIRD_LEVEL_CHILDREN)
-}
-
-pub(crate) const THIRD_LEVEL_PARENT: &str = "the parent is itself a child pane";
-pub(crate) const THIRD_LEVEL_CHILDREN: &str = "a pane with child panes cannot become a child pane";
-
-/// `cfg` with its parent moved up to the top of the parent's chain
-/// when the parent is itself a child, said in the log.  The registry
-/// entry is not written here: this runs before the session writes it.
-pub(crate) fn flattened(sid: u64, cfg: ShadowCfg) -> ShadowCfg {
-    let parent_of = |s: u64| session_registry::read_session_entry(s).map_or(0, |e| e.shadow_of);
-    let mut top = cfg.parent;
-    for _ in 0..WALK_MAX {
-        match parent_of(top) {
-            0 => break,
-            p if p == sid => break,
-            p => top = p,
-        }
-    }
-    if top == cfg.parent {
-        return cfg;
-    }
-    lx_event!("L3_SHADOW_FLATTENED", "the parent was itself a child pane; now under the pane at the top",
-        session_id = sid, was = cfg.parent, parent = top);
-    ShadowCfg { parent: top, ..cfg }
-}
-
-enum Adopt {
+pub(crate) enum Adopt {
     Refused(&'static str),
     Lock(std::io::Error),
     Entry(std::io::Error),
@@ -264,9 +225,9 @@ enum Adopt {
 /// Make `sid` the child of `parent` (0: of none) in its registry entry,
 /// checked and written under one lock every session takes for this;
 /// `checked` runs between the two.
-fn adopt(sid: u64, parent: u64, checked: impl FnOnce()) -> Result<(), Adopt> {
+pub(crate) fn adopt(sid: u64, parent: u64, checked: impl FnOnce()) -> Result<(), Adopt> {
     let _held = lock_levels().map_err(Adopt::Lock)?;
-    if let Some(why) = (parent != 0).then(|| third_level(sid, parent)).flatten() {
+    if let Some(why) = (parent != 0).then(|| crate::shadow_levels::third_level(sid, parent)).flatten() {
         return Err(Adopt::Refused(why));
     }
     checked();
@@ -282,7 +243,7 @@ const LEVELS_LOCK_TIMEOUT: Duration = Duration::from_millis(500);
 /// The registry-wide lock over who is whose child; released when the
 /// file is dropped.  A name with no digits, so no scan takes it for a
 /// session.
-fn lock_levels() -> std::io::Result<std::fs::File> {
+pub(crate) fn lock_levels() -> std::io::Result<std::fs::File> {
     use std::os::fd::AsRawFd;
     let f = std::fs::File::options()
         .read(true)
@@ -358,61 +319,6 @@ mod tests {
         assert_eq!(take_env(), ShadowCfg::default());
         env.set(ENV_SHADOW_OF, "nonsense");
         assert_eq!(take_env(), ShadowCfg::default());
-    }
-
-    fn top_pane(id: u64) -> session_registry::SessionEntry {
-        session_registry::SessionEntry {
-            id,
-            pid: 0,
-            socket: session_registry::session_socket_path(id),
-            cols: 80,
-            rows: 24,
-            title: String::new(),
-            cwd: String::new(),
-            proto_version: session_registry::PROTO_VERSION,
-            created_at_unix: 0,
-            shm_name: String::new(),
-            shell_child_pid: 0,
-            build: String::new(),
-            stamps_regions: false,
-            shadow_of: 0,
-        }
-    }
-
-    /// Three top panes; 1 and 2 are each asked to become the other's
-    /// child at once, both checks done before either writes if nothing
-    /// keeps them apart.  At most one becomes a child.
-    #[test]
-    fn shadow_session_crossed_parents_make_one_child() {
-        let _state = marspot_term::test_env::sandbox_state_dir();
-        for id in [1, 2, 3] {
-            session_registry::write_session_entry(&top_pane(id)).unwrap();
-        }
-        let met = (std::sync::Mutex::new(0u32), std::sync::Condvar::new());
-        // each waits a while for the other to have checked too
-        let rendezvous = || {
-            let mut n = met.0.lock().unwrap();
-            *n += 1;
-            met.1.notify_all();
-            drop(met.1.wait_timeout_while(n, Duration::from_millis(200), |n| *n < 2).unwrap());
-        };
-        let outs: Vec<Result<(), Adopt>> = std::thread::scope(|s| {
-            let runs = [(1u64, 2u64), (2, 1)].map(|(sid, parent)| s.spawn(move || adopt(sid, parent, rendezvous)));
-            runs.map(|r| r.join().unwrap()).into_iter().collect()
-        });
-        let refused: Vec<_> = outs
-            .iter()
-            .filter_map(|o| match o {
-                Ok(()) => None,
-                Err(Adopt::Refused(why)) => Some(*why),
-                Err(Adopt::Lock(e)) => panic!("lock: {e}"),
-                Err(Adopt::Entry(e)) => panic!("entry: {e}"),
-            })
-            .collect();
-        assert_eq!(refused, [THIRD_LEVEL_PARENT], "exactly one is refused");
-        let parent_of = |id| session_registry::read_session_entry(id).unwrap().shadow_of;
-        assert!(parent_of(1) == 0 || parent_of(2) == 0, "1 and 2 are each other's parent");
-        assert_eq!(parent_of(3), 0);
     }
 
     /// An idle timeout from an older core (0) is the default one, and a

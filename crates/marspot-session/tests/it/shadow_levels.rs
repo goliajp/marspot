@@ -2,7 +2,9 @@
 //! the user made: a session refuses a parent that is itself a child and
 //! refuses to become a child while it has children; a child with no
 //! idle timeout keeps no deadline; both hold across an image swap, and
-//! a three-level chain left from before the rule is flattened by it.
+//! a three-level chain left from before the rule is flattened by it.  A
+//! pane starting under a top pane that is made a child meanwhile does
+//! not end three levels deep.
 
 use std::os::unix::process::CommandExt;
 use std::time::Duration;
@@ -10,8 +12,9 @@ use std::time::Duration;
 use marspot_term::session_registry::{read_session_entry, rewrite_session_entry};
 use marspot_term::shell_proto::{DoneCode, SHADOW_IDLE_NEVER};
 
-use crate::pane_link::wait;
+use crate::pane_link::{bin, screen_shows, wait};
 use crate::self_execv::{Sandbox, count_in_log};
+use crate::support::{COLS, ROWS, Session};
 use crate::shadow_session::{exits_within, kill, pane, parent, set_shadow_idle, shadow_of, sid, swap};
 
 const SLEEP: &str = "stty -echo; printf READY; exec sleep 600";
@@ -110,6 +113,45 @@ fn shadow_levels_an_image_swap_flattens_a_third_level() {
     b.kill();
     std::thread::sleep(Duration::from_millis(50));
     for r in [ra, rb, rc] {
+        r.delete();
+    }
+}
+
+/// A pane starts as the child of top pane `a` while `a` is asked to
+/// become `q`'s child; the start is held between its look at `a` and
+/// its first entry, and the request lands in that gap.  The two are
+/// kept apart: the request waits, sees the new child and is refused.
+#[test]
+fn shadow_levels_a_first_entry_and_a_move_of_its_parent_stay_two_levels() {
+    let mut sandbox = Sandbox::new();
+    let (mut a, ra) = parent(&mut sandbox, 41);
+    let (mut q, rq) = parent(&mut sandbox, 42);
+    let paused = sandbox.path().join("first-shadow-paused");
+    sandbox.env.set("MARSPOT_TEST_FIRST_SHADOW_PAUSE", &paused);
+    sandbox.env.set("MARSPOT_SHADOW_OF", sid(41).to_string());
+    sandbox.env.set("MARSPOT_SHADOW_IDLE_S", SHADOW_IDLE_NEVER.to_string());
+    let (mut c, rc) = Session::spawn_named(bin(), COLS, ROWS, sid(43));
+    for k in ["MARSPOT_TEST_FIRST_SHADOW_PAUSE", "MARSPOT_SHADOW_OF", "MARSPOT_SHADOW_IDLE_S"] {
+        sandbox.env.remove(k);
+    }
+    wait(10.0, "the start held before its first entry", || paused.exists());
+    let moved = set_shadow_idle(&a, 71, sid(42), SHADOW_IDLE_NEVER);
+    let pid = c.pid() as i32;
+    wait(10.0, "the new pane's entry", || read_session_entry(sid(43)).is_ok_and(|e| e.pid == pid));
+    screen_shows(&c, "READY");
+    let (a_under, c_under) = (shadow_of(41), shadow_of(43));
+    assert!(
+        !(a_under != 0 && c_under == sid(41)),
+        "three levels: {} under {} under {a_under}; the move answered {moved:?}",
+        sid(43),
+        sid(41)
+    );
+    assert_eq!(moved, (DoneCode::Other, "a pane with child panes cannot become a child pane".into()));
+    assert_eq!((a_under, c_under), (0, sid(41)));
+    for s in [&mut a, &mut q, &mut c] {
+        s.kill();
+    }
+    for r in [ra, rq, rc] {
         r.delete();
     }
 }

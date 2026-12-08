@@ -40,6 +40,7 @@ mod line_discipline;
 mod owner_watch;
 mod resurrect;
 mod shadow;
+mod shadow_levels;
 mod local_session;
 mod pane_ctl;
 mod own_socket;
@@ -480,18 +481,13 @@ fn main() {
                 }),
         };
         regions::sign(frames.shm(), id);
-        shadow_cfg = shadow::flattened(id, shadow_cfg);
-        // RFC-003 §6 Amendment 16 — two boot modes:
-        //   * Resume: env `MARSPOT_L3_HANDOFF_MANIFEST=<path>` set →
-        //             we're the post-execv image of a self-update.
-        //             Read manifest, adopt master_fd + listen_fd (kept
-        //             open across execv), apply Terminal snapshot,
-        //             continue running; same PID, same shell child.
-        //   * Cold:   plain fresh forkpty + shell + bind UDS listener.
+        // two boot modes: resume (`MARSPOT_L3_HANDOFF_MANIFEST` set, the post-execv image of a self-update:
+        // adopt master_fd + listen_fd kept open across execv, apply the snapshot, same pid and shell child)
+        // and cold (fresh forkpty + shell + bind the listener)
         let local = if let Some(h) = try_resume_handoff() {
             resumed = true;
             resumed_marks = h.marks;
-            shadow_cfg = shadow::flattened(id, h.shadow);
+            shadow_cfg = shadow_levels::flattened(id, h.shadow);
             session_end::end_if_over(id, h.child_pid, || {});
             let mut terminal = marspot_term::terminal::Terminal::new(h.cols, h.rows);
             let state_path = session_state_bin_path(id);
@@ -600,7 +596,7 @@ fn main() {
         } else {
             // cold start: the socket, then the shell
             exec_arrival::check_spawn(arrival.as_ref());
-            let (local, l) = shell_start::cold(id, (cols, rows), shadow_cfg.parent, wake, (&ev_tx, &ev_rx));
+            let (local, l) = shell_start::cold(id, (cols, rows), &mut shadow_cfg, wake, (&ev_tx, &ev_rx));
             _listener = Some(l);
             local
         };

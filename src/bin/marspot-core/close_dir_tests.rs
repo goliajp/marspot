@@ -35,11 +35,12 @@ fn retire(app: &mut CoreApp, req_id: u32, sid: u64, mode: RetireMode) {
     assert_eq!(app.route_pane_control(f), Route::Answered(DoneCode::Ok));
 }
 
-/// What is left of the session directories; `retired` too, which a
-/// removal goes through.
+/// What is left in `dir`, but for the registry-wide lock over child
+/// panes, which a child takes at its start and is no session's.
 fn left(sb: &Sandbox, dir: &str) -> Vec<String> {
     let names = std::fs::read_dir(sb.dir().join(dir)).into_iter().flatten().flatten();
-    names.map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect()
+    let names = names.map(|e| e.file_name().to_string_lossy().into_owned());
+    names.filter(|n| !n.starts_with('.') && n != "shadow-levels.lock").collect()
 }
 
 #[test]

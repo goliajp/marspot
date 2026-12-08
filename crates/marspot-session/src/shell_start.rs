@@ -20,11 +20,12 @@ use crate::local_session::LocalSession;
 use crate::uds_server::SessionListener;
 
 /// Bind, register, start the shell and apply a saved screen; exits the
-/// process on a failure, after saying it.
+/// process on a failure, after saying it.  `shadow` is the parent the
+/// core named, which leaves as the one registered.
 pub(crate) fn cold<W>(
     id: u64,
     (cols, rows): (u16, u16),
-    shadow_of: u64,
+    shadow: &mut crate::shadow::ShadowCfg,
     wake: W,
     ev: (&Sender<SessionEvent>, &Receiver<SessionEvent>),
 ) -> (LocalSession, SessionListener)
@@ -33,11 +34,19 @@ where
 {
     let home = std::env::var("HOME").unwrap_or_default();
     let shm_name = std::env::var("MARSPOT_SHM_NAME").unwrap_or_default();
-    let listener = SessionListener::bind(id, cols, rows, &home, &shm_name, 0, shadow_of, ev.0.clone())
-        .unwrap_or_else(|e| {
-            lx_error!("session.local.uds_bind_failed", &format!("{e}"));
-            std::process::exit(1);
-        });
+    let bind = |parent| SessionListener::bind(id, cols, rows, &home, &shm_name, 0, parent, ev.0.clone());
+    // a pane whose parent cannot be checked does not start: started
+    // unchecked it could make a third level, started as a top pane it
+    // would be a pane with no window that nothing ends
+    let (bound, registered) = crate::shadow_levels::register_first(id, *shadow, bind).unwrap_or_else(|e| {
+        lx_error!("session.local.shadow_levels_lock_failed", &format!("{e}"), session_id = id, parent = shadow.parent);
+        std::process::exit(1);
+    });
+    *shadow = registered;
+    let listener = bound.unwrap_or_else(|e| {
+        lx_error!("session.local.uds_bind_failed", &format!("{e}"));
+        std::process::exit(1);
+    });
     let bound = Instant::now();
     lx_event!("L3_OWNS_PTY", "starting the pane's shell", session_id = id, cols = cols, rows = rows);
     // an initial cwd from the core is the user's saved directory; empty

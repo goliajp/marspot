@@ -30,4 +30,4 @@
 
 shell   = "0.7.1443"  # turns that ended unheard and could not be listed are listed again a few times
 core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
-session = "0.11.565"  # the pty reader's kqueue is open before its thread starts
+session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
