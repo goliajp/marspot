@@ -64,6 +64,7 @@ fn trust_question(dir: &str) -> Question {
         ),
         options: vec!["1. Yes, I trust this folder".into(), "2. No, exit".into()],
         yes: 0,
+        cursor: 0,
         stuck: false,
         deaf: false,
         linger: None,
@@ -79,6 +80,7 @@ fn bypass_question() -> Question {
         text: " WARNING: Claude Code running in Bypass Permissions mode\n\n By proceeding, you accept all responsibility for actions taken while running in Bypass Permissions mode.".into(),
         options: vec!["1. No, exit".into(), "2. Yes, I accept".into()],
         yes: 1,
+        cursor: 0,
         stuck: false,
         deaf: false,
         linger: None,
@@ -275,3 +277,5 @@ fn switch_trust_bypass_reads_the_last_mode_in_a_long_record() {
 
 #[path = "switch_trust_bounds.rs"]
 mod bounds;
+#[path = "switch_account_copy.rs"]
+mod account_copy;

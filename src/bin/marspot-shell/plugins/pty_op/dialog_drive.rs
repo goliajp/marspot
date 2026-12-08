@@ -1,6 +1,6 @@
 //! A resume script run on the fake pane against a program that may
 //! open on dialogs: each is a question over choices with the cursor on
-//! the first, moved by the arrow keys the run sends; Enter on its yes
+//! the one it starts on, moved by the arrow keys the run sends; Enter on its yes
 //! goes on to the next, Enter anywhere else ends the program.  Past the
 //! last one the program paints its conversation and goes still, or
 //! keeps drawing a little with its input box up.
@@ -16,6 +16,8 @@ pub(in crate::plugins) struct Question {
     pub text: String,
     pub options: Vec<String>,
     pub yes: usize,
+    /// The choice its cursor starts on.
+    pub cursor: usize,
     /// The arrow keys do not move its cursor (it redraws all the same).
     pub stuck: bool,
     /// No key draws anything: the program takes none of them.
@@ -124,7 +126,7 @@ impl Program {
             }
             b"\r" if self.cursor == q.yes => {
                 self.asks.remove(0);
-                self.cursor = 0;
+                self.cursor = self.asks.first().map_or(0, |q| q.cursor);
             }
             b"\r" => self.refused = true,
             _ => return,
@@ -136,7 +138,7 @@ impl Program {
     fn goes(&mut self, ms: u64) {
         if self.gone_at.is_some_and(|t| ms >= t) {
             self.asks.remove(0);
-            (self.cursor, self.gone_at, self.repaint) = (0, None, 1);
+            (self.cursor, self.gone_at, self.repaint) = (self.asks.first().map_or(0, |q| q.cursor), None, 1);
         }
     }
 
@@ -209,6 +211,7 @@ pub(in crate::plugins) fn run_dialogs_then(
             state.present.lock().unwrap().push(program);
             state.alive.lock().unwrap().push(program);
             p.asks = f();
+            p.cursor = p.asks.first().map_or(0, |q| q.cursor);
             let appears = p.asks.first().map_or(0, |q| q.appears);
             (p.shows_at, p.setup) = (ms + appears, if appears > 0 { 30 } else { 0 });
             seen_keys = state.sent.lock().unwrap().len();

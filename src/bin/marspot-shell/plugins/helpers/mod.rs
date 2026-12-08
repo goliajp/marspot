@@ -80,6 +80,7 @@ mod work;
 #[cfg(test)] mod tests_away;
 #[cfg(test)] mod tests_trust;
 #[cfg(test)] mod tests_passing;
+#[cfg(test)] mod tests_owner;
 #[cfg(test)] mod tests_smoke;
 #[cfg(test)] mod tests_repeat;
 #[cfg(test)] mod tests_keys;

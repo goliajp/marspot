@@ -14,7 +14,9 @@
 //! that file at any time and may lose the key again, so the dialog is
 //! also answered on screen, inside the switch, under the same rule.
 //! The bypass-permissions question is answered only when the session ran
-//! in bypass mode before the switch.  A dialog neither rule answers ends
+//! in bypass mode before the switch.  Claude asking whether to copy the
+//! session to the account it now runs under is answered yes, with its
+//! confirmation: the switch moved it there.  A dialog no rule answers ends
 //! the switch with a note on the pane naming what to answer by hand, and
 //! the pane unlocked.
 
@@ -208,10 +210,15 @@ pub(super) fn arm(op: PtyOp, b: Before) -> PtyOp {
         }))
         .named("carry_trust")
     };
-    let mut op = op.answering(Answerer::new(answers(PathBuf::from(&b.dir), trusted, b.bypass)));
+    let mut op = op.answering(Answerer::new(answers(Some(PathBuf::from(&b.dir)), trusted, b.bypass)));
     let at = op.index_of("resume").unwrap_or(op.steps.len());
     op.steps.insert(at, carry_step);
     op
+}
+
+/// `op` for a pane whose folder is not known: only the account dialogs.
+pub(super) fn arm_unplaced(op: PtyOp) -> PtyOp {
+    op.answering(Answerer::new(answers(None, Arc::new(AtomicBool::new(false)), false)))
 }
 
 /// The carry itself; a failure leaves the dialog to the screen.
@@ -234,18 +241,22 @@ fn prepare(home: &Path, to: u8, dir: &str, trusted: &AtomicBool) {
 /// it down a moment later.
 const ASKED_AGAIN_AFTER: Duration = Duration::from_secs(3);
 
-/// The on-screen answers: one Enter per question, and only the two
-/// questions this switch may answer; any other one, or one still up
-/// after its Enter, is the person's, and the note says which.
-fn answers(dir: PathBuf, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answer::LookFn {
+/// The on-screen answers: one Enter per question, and only the questions
+/// this switch may answer; any other one, or one still up after its
+/// Enter, is the person's, and the note says which.  A session of
+/// another account is copied: every profile is the owner's own.
+fn answers(dir: Option<PathBuf>, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answer::LookFn {
     // questions Enter went to, and the arrow keys pressed in each
     let state: Mutex<(Vec<Ask>, Vec<(Ask, usize)>)> = Mutex::new((Vec::new(), Vec::new()));
     Arc::new(move |screen: &str, since_key: Option<Duration>| {
         let Look::Ask(d) = look(AgentKind::Claude, screen, None) else { return Answer::Nothing };
+        if dir.is_none() && matches!(d.ask, Ask::Trust | Ask::Bypass) {
+            return Answer::Nothing;
+        }
         let mut state = state.lock().unwrap();
         let (entered, arrows) = &mut *state;
         let moved = arrows.iter().find(|(a, _)| *a == d.ask).map_or(0, |(_, n)| *n);
-        let folder = dir.display();
+        let folder = dir.as_deref().map_or(String::new(), |p| p.display().to_string());
         let left = match d.ask {
             _ if entered.contains(&d.ask) && since_key.is_some_and(|t| t < ASKED_AGAIN_AFTER) => {
                 return Answer::Again(ASKED_AGAIN_AFTER);
@@ -256,12 +267,13 @@ fn answers(dir: PathBuf, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answ
                 ASKED_AGAIN_AFTER.as_secs()
             )),
             _ if d.press() != Press::Enter && moved >= d.options.len() => {
-                Some(format!("the cursor of the {} dialog does not reach yes; answer it in the pane", d.ask.word()))
+                let (ask, yes) = (d.ask.word(), &d.options[d.yes]);
+                Some(format!("the cursor of the {ask} dialog does not reach yes (\"{yes}\"); answer it in the pane"))
             }
             Ask::Trust if !trusted.load(Ordering::Relaxed) => {
                 Some(format!("{folder} needs trusting by hand: no account has trusted it; answer the trust dialog in the pane"))
             }
-            Ask::Trust if !d.is_about(&dir) => {
+            Ask::Trust if !dir.as_deref().is_some_and(|p| d.is_about(p)) => {
                 Some(format!("claude asks to trust {}, not {folder}; answer it in the pane", d.dirs_text()))
             }
             Ask::Bypass if !bypass => Some(
@@ -279,6 +291,10 @@ fn answers(dir: PathBuf, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answ
             Some((_, n)) => *n += 1,
             None => arrows.push((d.ask, 1)),
         }
-        Answer::Press(press.bytes(), format!("{} dialog about {folder}: {press:?}", d.ask.word()))
+        let about = match d.ask {
+            Ask::Owner | Ask::OwnerCopy => format!("toward \"{}\"", d.options[d.yes]),
+            Ask::Trust | Ask::Bypass => format!("about {folder}"),
+        };
+        Answer::Press(press.bytes(), format!("{} dialog {about}: {press:?}", d.ask.word()))
     })
 }

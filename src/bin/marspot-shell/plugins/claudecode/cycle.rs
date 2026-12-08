@@ -298,9 +298,9 @@ impl ClaudecodePlugin {
 }
 
 /// The switch's script with folder trust carried to `next_profile` and
-/// its dialogs answered; unchanged when where claude ran is not known.
+/// its dialogs answered; only the account ones when where claude ran is not known.
 fn arm_trust(op: pty_op::PtyOp, meta: &BindMeta, next_profile: u8, sid: u64) -> pty_op::PtyOp {
-    let (Some(dir), Some(home)) = (meta.project_dir.clone(), std::env::var_os("HOME")) else { return op };
+    let (Some(dir), Some(home)) = (meta.project_dir.clone(), std::env::var_os("HOME")) else { return super::switch_trust::arm_unplaced(op) };
     let home = PathBuf::from(home);
     let config = meta.config_dir.clone().map_or_else(|| home.join(".claude"), PathBuf::from);
     let bypass = super::switch_trust::ran_in_bypass(&config, &meta.uuid, sid);

@@ -1,0 +1,101 @@
+//! claude 2.1.339's question on resuming a session another account
+//! started, and the confirmation of its copy, read as recorded; a
+//! helper leaves both to the person.
+
+use std::path::Path;
+
+use marspot_peer::control::AgentKind::Claude;
+
+use super::dialogs::{Ask, Dialog, Look, Press, look};
+use super::tests_passing::helper;
+
+/// The first screen as recorded, the cursor on choice `cursor`.
+fn owner(email: &str, cursor: usize) -> String {
+    let copy = format!("Copy to {email} and continue");
+    let options = ["Exit Claude Code", "Change login", copy.as_str()];
+    let rows: Vec<String> = options.iter().enumerate().map(|(i, o)| format!("{} {o}", if i == cursor { '❯' } else { ' ' })).collect();
+    format!(
+        "This session belongs to another account\n\nStarted as    another account\nLogged in as  {email}\n\n{}\n\nEnter to confirm · Esc to exit\n",
+        rows.join("\n")
+    )
+}
+
+/// The confirmation as recorded, the cursor on choice `cursor`.
+fn sure(email: &str, cursor: usize) -> String {
+    let rows: Vec<String> = ["Continue", "Go Back"].iter().enumerate().map(|(i, o)| format!("  {} {o}", if i == cursor { '❯' } else { ' ' })).collect();
+    format!(
+        "Copy this session to {email}?\n\nContinuing this conversation in a new account shares its history,\nincluding the files that Claude read, with that account.\n\n{}\n",
+        rows.join("\n")
+    )
+}
+
+fn asked(screen: &str) -> Dialog {
+    match look(Claude, screen, None) {
+        Look::Ask(d) => d,
+        other => panic!("{other:?} for\n{screen}"),
+    }
+}
+
+const EMAILS: [&str; 3] = ["doracawl@golia.jp", "a.b+c@example.co.jp", "x@y"];
+
+#[test]
+fn helpers_owner_screen_moves_down_to_the_copy_and_enters_there_only() {
+    for email in EMAILS {
+        for (cursor, press) in [(0, Press::Down), (1, Press::Down), (2, Press::Enter)] {
+            let d = asked(&owner(email, cursor));
+            assert_eq!((d.ask, d.cursor, d.yes, d.press()), (Ask::Owner, cursor, 2, press), "{email} {cursor}");
+            assert_eq!(d.options[d.yes], format!("Copy to {email} and continue"));
+            assert_eq!(d.options[0], "Exit Claude Code");
+        }
+    }
+}
+
+#[test]
+fn helpers_owner_screen_is_read_whatever_its_columns_and_box() {
+    let packed = owner("doracawl@golia.jp", 0).replace("Started as    another", "Started as another").replace("as  dora", "as dora");
+    assert_eq!(asked(&packed).ask, Ask::Owner);
+    let boxed: String = owner("doracawl@golia.jp", 1).lines().map(|l| format!("│ {l:<70} │\n")).collect();
+    let d = asked(&boxed);
+    assert_eq!((d.ask, d.cursor, d.press()), (Ask::Owner, 1, Press::Down));
+    let numbered = owner("doracawl@golia.jp", 2).replace("❯ Copy", "❯ 3. Copy").replace("  Exit", "  1. Exit");
+    assert_eq!(asked(&numbered).press(), Press::Enter);
+}
+
+#[test]
+fn helpers_owner_screen_without_the_copy_choice_is_no_dialog() {
+    let no_copy = owner("doracawl@golia.jp", 0).replace("Copy to doracawl@golia.jp and continue", "Something else");
+    assert_eq!(look(Claude, &no_copy, None), Look::Other);
+    let other_head = owner("doracawl@golia.jp", 0).replace("belongs to another account", "is yours");
+    assert_eq!(look(Claude, &other_head, None), Look::Other);
+}
+
+#[test]
+fn helpers_copy_confirmation_moves_up_to_continue() {
+    for email in EMAILS {
+        let d = asked(&sure(email, 1));
+        assert_eq!((d.ask, d.cursor, d.yes, d.press()), (Ask::OwnerCopy, 1, 0, Press::Up), "{email}");
+        assert_eq!(asked(&sure(email, 0)).press(), Press::Enter);
+    }
+    let wrapped = sure("doracawl@golia.jp", 1).replace("to doracawl", "to\ndoracawl");
+    assert_eq!(asked(&wrapped).ask, Ask::OwnerCopy);
+    assert_eq!(look(Claude, &sure("doracawl@golia.jp", 1).replace("Go Back", "Later"), None), Look::Other);
+}
+
+/// The text quoted in a conversation, above the input box, is not the
+/// dialog.
+#[test]
+fn helpers_owner_text_above_an_input_box_is_no_dialog() {
+    let quoted = format!("{}\n────────\n❯ \n────────\n", owner("doracawl@golia.jp", 0));
+    assert_eq!(look(Claude, &quoted, Some("")), Look::Input);
+}
+
+/// A helper's own start never copies a session between accounts.
+#[test]
+fn helpers_leave_the_account_dialogs_to_the_person() {
+    let (dir, _s, f) = helper("owner", Claude, "auto");
+    for d in [asked(&owner("doracawl@golia.jp", 2)), asked(&sure("doracawl@golia.jp", 0))] {
+        assert!(f.refusal(&d).is_some(), "{d:?}");
+        assert!(!d.is_about(Path::new("/")));
+    }
+    std::fs::remove_dir_all(&dir).unwrap();
+}

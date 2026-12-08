@@ -14,6 +14,13 @@ use marspot_peer::control::AgentKind;
 const CLAUDE_TRUST: &str = "Is this a project you created or one you trust";
 const CLAUDE_DIR: &str = "Accessing workspace:";
 const CLAUDE_BYPASS: &str = "Bypass Permissions mode";
+/// claude resuming a session another account started.
+const CLAUDE_OWNER: &str = "This session belongs to another account";
+/// Its choice that copies the session to the account logged in now:
+/// `Copy to <account> and continue`.
+const CLAUDE_OWNER_COPY: (&str, &str) = ("Copy to ", " and continue");
+/// The confirmation that choice asks for: `Copy this session to <account>?`.
+const CLAUDE_COPY_SURE: &str = "Copy this session to ";
 const CODEX_TRUST: &str = "Trust this folder?";
 const CODEX_DIR: &str = "Folder access";
 /// codex, below a repository's root, trusts the root.
@@ -35,6 +42,11 @@ pub(crate) enum Ask {
     Trust,
     /// claude's question about running with no questions.
     Bypass,
+    /// claude's question about a session another account started; yes
+    /// copies it to the account logged in now.
+    Owner,
+    /// claude's confirmation of that copy.
+    OwnerCopy,
 }
 
 impl Ask {
@@ -42,6 +54,8 @@ impl Ask {
         match self {
             Ask::Trust => "trust",
             Ask::Bypass => "bypass",
+            Ask::Owner => "account",
+            Ask::OwnerCopy => "account-copy",
         }
     }
 }
@@ -89,6 +103,7 @@ impl Dialog {
     pub fn is_about(&self, dir: &Path) -> bool {
         match self.ask {
             Ask::Bypass => true,
+            Ask::Owner | Ask::OwnerCopy => false,
             Ask::Trust => !self.dirs.is_empty() && self.dirs.iter().all(|rows| names(rows, dir)),
         }
     }
@@ -176,6 +191,12 @@ fn dialog(agent: AgentKind, screen: &str) -> Option<Dialog> {
             } else {
                 return None;
             }
+        }
+        AgentKind::Claude if text.contains(CLAUDE_OWNER) => {
+            (Ask::Owner, only(|o| o.starts_with(CLAUDE_OWNER_COPY.0) && o.ends_with(CLAUDE_OWNER_COPY.1))?, Vec::new())
+        }
+        AgentKind::Claude if text.contains(CLAUDE_COPY_SURE) && options.iter().any(|o| o == "Go Back") => {
+            (Ask::OwnerCopy, only(|o| o == "Continue")?, Vec::new())
         }
         AgentKind::Codex if text.contains(CODEX_TRUST) => {
             (Ask::Trust, only(|o| o == "Trust and continue")?, codex_dirs(above, &text))

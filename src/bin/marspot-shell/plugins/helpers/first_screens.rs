@@ -66,8 +66,13 @@ impl First {
 
     /// Why `d` is left alone: saying yes would trust more than the
     /// directory the caller asked for (for gemini, the helper's own that
-    /// it is given besides), or take a mode it did not ask for.
+    /// it is given besides), take a mode it did not ask for, or move a
+    /// session between accounts.
     pub(super) fn refusal(&self, d: &Dialog) -> Option<&'static str> {
+        // only an account switch, which starts no helper, copies a session
+        if matches!(d.ask, Ask::Owner | Ask::OwnerCopy) {
+            return Some("left, a session of another account is the person's to move");
+        }
         if d.ask == Ask::Bypass {
             let asked = self.s.table().map.get(&self.sid).is_some_and(|h| h.started.class == Some(marspot_peer::envelope::Mode::Bypass));
             return (!asked).then_some("left, bypass was not asked for");
@@ -114,7 +119,7 @@ impl First {
     /// pane; `since`: where in its output the agent started.
     pub fn pass(&self, mut since: u64) {
         let (mut quiet, mut before, mut left) = (DRAWN_MS, String::new(), None::<Dialog>);
-        let mut keys = [Keys::default(), Keys::default()];
+        let mut keys: [Keys; 4] = Default::default();
         while let Some(pos) = self.still(quiet, since) {
             let (screen, seen) = self.look();
             if seen == Look::Input || self.by_turns() && self.s.lock().turned.contains(&self.sid) {
