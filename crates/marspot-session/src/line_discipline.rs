@@ -782,10 +782,16 @@ mod tests {
         let pid = raw_program(&mut s);
         kill_and_wait(&mut s, pid, libc::SIGTERM, true);
         for _ in 0..60 {
-            // a person's pace: it took a shell asleep in its read, not
-            // one still busy with the last line, to lose its write
+            // a person's pace, and a clock rather than a state: zsh is
+            // slow enough between its two writes for the repair to see
+            // the first only once the machine has idled. Typing as soon
+            // as zsh is asleep in its read hides the lost write
+            // (measured)
             pump_for(&mut s, Duration::from_millis(30));
             run(&mut s, "");
+            // an empty line runs no job: zsh keeps its damaged copy, and
+            // a repair that ended would leave the next lines testing nothing
+            assert!(s.line_repairs().1, "zsh still holds the damaged settings");
         }
     }
 
