@@ -50,9 +50,11 @@ threads-required = "num-cpus"
 # The idle pump test counts the shell's passes, and the shell watches
 # every process on the machine: an agent another test starts (the switch
 # guard's tests run programs named kimi, codex and gemini) wakes plugins
-# whose quiet the test asserts.  It runs with the runner to itself.
+# whose quiet the test asserts.  The kimi cadence test starts and ends a
+# kimi of its own and asserts the kimi plugin rests while none is left.
+# Each runs with the runner to itself.
 [[profile.default.overrides]]
-filter = 'test(an_idle_shell_with_kept_panes_and_cold_restores_rests_between_passes)'
+filter = 'test(an_idle_shell_with_kept_panes_and_cold_restores_rests_between_passes) + test(kimi_ticks_on_its_cadence_while_a_kimi_exists_and_rests_while_none_does)'
 threads-required = "num-cpus"
 
 # The one test that runs cargo: it builds the session out of a copy

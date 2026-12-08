@@ -17,6 +17,8 @@ mod alloc;
 mod alloc_tests;
 mod alloc_wire;
 mod badge;
+#[cfg(test)]
+mod cadence_tests;
 mod balance;
 mod config;
 mod context;

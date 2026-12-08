@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1437"  # a wait past its deadline still takes what is ready
+shell   = "0.7.1438"  # a test keeps a kimi on the machine and sees kimi tick on its cadence
 core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
 session = "0.11.563"  # a pane's PATH starts with binaries/current
