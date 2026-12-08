@@ -197,10 +197,13 @@ const LINGER_READS: usize = 4;
 /// queued on it with it.  A peer that keeps sending gains nothing: the
 /// reads share one deadline.
 pub fn linger(r: &mut dyn Source) {
-    if r.give_up_by(Instant::now() + LINGER).is_err() {
-        return;
-    }
+    let until = Instant::now() + LINGER;
     for _ in 0..LINGER_READS {
+        // set before every read: a carrier with no deadline of its own
+        // turns it into a time per read, of what is left
+        if r.give_up_by(until).is_err() {
+            return;
+        }
         match r.recv() {
             Ok(Got::Closed) | Err(_) => return,
             Ok(_) => {}
@@ -229,6 +232,39 @@ impl From<Refused> for io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A carrier with no deadline of its own (the trait's `give_up_by`)
+    /// whose peer sends a message every `every`.
+    struct Trickle {
+        every: Duration,
+        timeout: Option<Duration>,
+    }
+
+    impl Source for Trickle {
+        fn recv(&mut self) -> io::Result<Got> {
+            let wait = self.timeout.unwrap_or(Duration::MAX);
+            std::thread::sleep(wait.min(self.every));
+            match wait < self.every {
+                true => Err(io::ErrorKind::TimedOut.into()),
+                false => Ok(Got::Message(vec![1])),
+            }
+        }
+
+        fn set_timeout(&mut self, t: Option<Duration>) -> io::Result<()> {
+            self.timeout = t;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_linger_ends_at_its_cap_on_a_carrier_that_times_each_read() {
+        // four reads of 700 ms each would be 2.8 s with a time per read
+        let mut r = Trickle { every: Duration::from_millis(700), timeout: None };
+        let at = Instant::now();
+        linger(&mut r);
+        let took = at.elapsed();
+        assert!(took >= LINGER - Duration::from_millis(50) && took < LINGER + Duration::from_millis(400), "{took:?}");
+    }
 
     #[test]
     fn a_turn_is_waited_for_until_the_deadline_and_given_back_when_dropped() {
