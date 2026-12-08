@@ -16,13 +16,17 @@ const BELOW_ROWS: usize = 4;
 /// looked for in.
 const BOTTOM_ROWS: usize = 24;
 
+/// The rows of gemini's list that asks whether a tool may run.
+const APPROVAL: [&str; 4] = ["Allow once", "Allow for this session", "No, suggest changes", "Waiting for user confirmation"];
+
 /// What gemini shows in an empty input box.
 const PLACEHOLDER: &str = "Type your message or @path/to/file";
 
 /// The screen from the quota dialog's limit line down, when the screen
 /// ends with that dialog: numbered option rows under the limit line,
 /// and no input box below them.  A limit line left in the history, with
-/// the prompt back under it, is not a dialog.
+/// the prompt back under it, is not a dialog, nor is one in what a tool
+/// waiting for approval would run or write, above the approval list.
 pub(super) fn bottom_dialog(screen: &str) -> Option<&str> {
     let at = screen.rfind(LIMIT)?;
     let tail = &screen[screen[..at].rfind('\n').map_or(0, |i| i + 1)..];
@@ -30,7 +34,11 @@ pub(super) fn bottom_dialog(screen: &str) -> Option<&str> {
     let last = rows.iter().rposition(|r| is_option(r))?;
     let below = &rows[last + 1..];
     let fits = last <= DIALOG_ROWS && below.len() <= BELOW_ROWS;
-    (fits && !below.iter().any(|r| prompt_text(r).is_some())).then_some(tail)
+    (fits && !below.iter().any(|r| prompt_text(r).is_some()) && !rows.iter().any(|r| is_approval(r))).then_some(tail)
+}
+
+fn is_approval(row: &str) -> bool {
+    APPROVAL.iter().any(|w| row.contains(w))
 }
 
 /// `● 1. Switch to …` or `  2. Stop`: a row of a list gemini asks the
@@ -49,8 +57,7 @@ fn bottom(screen: &str) -> impl Iterator<Item = &str> {
 
 /// gemini asks whether a tool may run: its approval list is up.
 pub(in crate::plugins) fn asks_approval(screen: &str) -> bool {
-    const ROWS: [&str; 4] = ["Allow once", "Allow for this session", "No, suggest changes", "Waiting for user confirmation"];
-    bottom(screen).any(|r| ROWS.iter().any(|w| r.contains(w)))
+    bottom(screen).any(is_approval)
 }
 
 fn boxed(row: &str) -> Option<&str> {

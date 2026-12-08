@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1455"  # a gemini quota dialog is timed per gemini, not per pane
+shell   = "0.7.1456"  # limit text in a gemini tool approval is not the quota dialog
 core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
