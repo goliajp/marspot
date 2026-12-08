@@ -133,11 +133,11 @@ impl Admission {
 }
 
 /// Close the proven offer.  The device's outcome is already decided, so
-/// a failure to close is only logged: the offer still runs out in its
-/// time.
+/// a failure is only logged, saying how far closing got: an offer left
+/// open still runs out in its time.
 fn close(dir: &std::path::Path, proved: &[u8; 32]) {
     if let Err(e) = pairing::close(dir, proved) {
-        eprintln!("marspot-remote: the proven pairing offer was not closed: {e}");
+        eprintln!("marspot-remote: closing the proven pairing offer: {e}");
     }
 }
 

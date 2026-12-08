@@ -64,17 +64,19 @@ pub fn close(dir: &Path, key: &[u8; 32]) -> io::Result<()> {
     // read below is what was removed, never an offer written meanwhile
     match fs::rename(&file, &aside) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
-        got => got?,
+        Err(e) => return Err(io::Error::new(e.kind(), format!("{} could not be taken aside, so the offer stays open until it runs out: {e}", file.display()))),
+        Ok(()) => {}
     }
-    let text = fs::read_to_string(&aside)?;
+    let not_put_back = |e: io::Error| io::Error::new(e.kind(), format!("the offer is closed; a newer offer may have been taken aside with it and is in {}: {e}", aside.display()));
+    let text = fs::read_to_string(&aside).map_err(not_put_back)?;
     if text.split_once(' ').map(|(k, _)| k) != Some(hex(key).as_str()) {
         // put back, unless a newer offer took its place
         match fs::hard_link(&aside, &file) {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(not_put_back(e)),
             _ => {}
         }
     }
-    fs::remove_file(&aside)
+    fs::remove_file(&aside).map_err(|e| io::Error::new(e.kind(), format!("the offer is closed; its copy {} was not removed: {e}", aside.display())))
 }
 
 #[cfg(test)]
@@ -110,6 +112,19 @@ mod tests {
         assert_eq!(open_offer(&d), None, "the offer proven is closed");
         close(&d, &newer).unwrap();
         assert_eq!(open_offer(&d), None, "no offer: nothing to close");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn an_offer_that_cannot_be_taken_aside_says_it_stays_open() {
+        let d = std::env::temp_dir().join(format!("marspot-remote-pairing-stuck-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let key = Pairing::decode(&offer(&d, "relay.example:4433").unwrap()).unwrap().key;
+        // a directory with something in it cannot be renamed over
+        fs::create_dir_all(d.join(format!("{FILE}.closing")).join("x")).unwrap();
+        let e = close(&d, &key).unwrap_err().to_string();
+        assert!(e.contains("stays open until it runs out"), "{e}");
+        assert_eq!(open_offer(&d), Some(key));
         let _ = fs::remove_dir_all(&d);
     }
 }
