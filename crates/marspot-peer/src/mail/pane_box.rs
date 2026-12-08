@@ -65,10 +65,12 @@ impl PaneBox {
     }
 
     fn arrive(&self, line: &str) {
-        let live = super::post::live_panes();
         match frame::parse_line(line) {
-            Ok(Inbound::User(f)) => {
-                let line = f.from.as_deref().and_then(|from| super::post::from_pane(line, from, &live)).unwrap_or_else(|| format!("{line}\n"));
+            Ok(Inbound::User(_)) => {
+                let line = match super::sender::from_pane(line, None) {
+                    Ok(l) => l.unwrap_or_else(|| format!("{line}\n")),
+                    Err(why) => return self.refuse(line, &why),
+                };
                 let Some(s) = submission(&line, &format!("uds:{}", self.path)) else { return };
                 if let Err(why) = (self.submit)(s) {
                     self.refuse(&line, &why);
@@ -76,7 +78,7 @@ impl PaneBox {
             }
             // a receipt or notice for the session there now, like a control frame
             Ok(Inbound::Control { .. } | Inbound::Other) => {
-                if let Err(e) = self.hand(line, &live) {
+                if let Err(e) = self.hand(line, &super::post::live_panes()) {
                     eprintln!("marspot-mail: a control frame for {} went nowhere: {e}", self.path);
                 }
             }

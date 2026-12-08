@@ -18,6 +18,8 @@
 //! - `asked`: what a sending pane is told of its messages.
 //! - `drop_off`: a message for a pane whose address nobody takes
 //!   connections on, put into the record all the same.
+//! - `sender`: which pane a message's sender is in, as it goes into the
+//!   record.
 
 pub mod asked;
 mod backoff;
@@ -41,6 +43,7 @@ pub use reply::Replying;
 pub mod report;
 pub mod rewrite;
 pub mod run;
+mod sender;
 pub mod side;
 mod snapshot;
 pub mod step;

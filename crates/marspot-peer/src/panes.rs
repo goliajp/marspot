@@ -256,9 +256,29 @@ pub fn remove(owner: &str) {
 }
 
 /// Every pane of every live marspot, each still naming a live session
-/// in `entries`.
+/// in `entries`.  A table that cannot be read is passed over.
 pub fn live(entries: &[Entry]) -> Vec<Pane> {
     let mut out: Vec<Pane> = Vec::new();
+    for t in scan(&mut |_| {}) {
+        for p in t.panes {
+            if row_live(&p, entries) && !out.contains(&p) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// The table of every live marspot, and every table file that cannot
+/// be read: whose panes those hold is not known.
+pub fn tables() -> (Vec<Table>, Vec<PathBuf>) {
+    let mut unread = Vec::new();
+    let out = scan(&mut |f| unread.push(f));
+    (out, unread)
+}
+
+fn scan(unread: &mut dyn FnMut(PathBuf)) -> Vec<Table> {
+    let mut out = Vec::new();
     for dir in registry::default_dirs() {
         let Ok(rd) = fs::read_dir(&dir) else { continue };
         for f in rd.flatten() {
@@ -267,27 +287,27 @@ pub fn live(entries: &[Entry]) -> Vec<Pane> {
             if !(name.starts_with(PREFIX) && name.ends_with(".json")) {
                 continue;
             }
-            let Some(t) = fs::read_to_string(f.path()).ok().and_then(|s| Table::parse(&s)) else { continue };
-            if !t.writer_alive() {
-                continue;
-            }
-            for p in t.panes {
-                // a pane without an inbox has no record to be found by:
-                // it is there while its agent's process is
-                let live = if p.routed {
-                    entries.iter().any(|e| e.pid == p.pid) && Path::new(&p.socket).exists()
-                } else if p.has_inbox() {
-                    entries.iter().any(|e| e.pid == p.pid && e.socket.as_deref() == Some(p.socket.as_str()))
-                } else {
-                    proc::lstart(p.pid).is_some()
-                };
-                if live && !out.contains(&p) {
-                    out.push(p);
-                }
+            match fs::read_to_string(f.path()).ok().and_then(|s| Table::parse(&s)) {
+                Some(t) if t.writer_alive() => out.push(t),
+                Some(_) => {}
+                None => unread(f.path()),
             }
         }
     }
     out
+}
+
+/// Whether row `p` of a live table still names a live session in `entries`.
+pub fn row_live(p: &Pane, entries: &[Entry]) -> bool {
+    // a pane without an inbox has no record to be found by:
+    // it is there while its agent's process is
+    if p.routed {
+        entries.iter().any(|e| e.pid == p.pid) && Path::new(&p.socket).exists()
+    } else if p.has_inbox() {
+        entries.iter().any(|e| e.pid == p.pid && e.socket.as_deref() == Some(p.socket.as_str()))
+    } else {
+        proc::lstart(p.pid).is_some()
+    }
 }
 
 /// The pane a session sits in, by its record's pid.

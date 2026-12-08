@@ -45,7 +45,7 @@ pub fn refusal(input: &Value, p: &Pane, sender: &Sender, deadline: Instant) -> S
     let bounce = |why: &str| {
         let _ = crate::inbox::write(&sender.socket, &drop_off::refused(&to_address, &id, why));
     };
-    let fate = match drop_off::request(address, &line) {
+    let fate = match drop_off::request(address, &line, Some(deadline)) {
         Err(why) => Fate::Lost(why),
         Ok((dir, req)) => match hook_report::hand_then(&dir, &req, deadline, bounce) {
             Handed::Answer(v) => drop_off::answered(Some(v)).map_or_else(Fate::Lost, |_| Fate::Taken),

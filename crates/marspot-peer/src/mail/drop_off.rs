@@ -8,7 +8,7 @@
 use crate::json::{Value, obj};
 use crate::panes;
 
-use super::{pane_box, post, report};
+use super::{pane_box, report};
 
 /// What became of a message dropped off for its pane's message process.
 #[derive(Debug, PartialEq, Eq)]
@@ -22,7 +22,7 @@ pub enum Dropped {
 /// Put message frame `line` for the pane at `address` into that pane's
 /// record.  `Err` says why it went nowhere.
 pub fn submit(address: &str, line: &str) -> Result<Dropped, String> {
-    let (dir, req) = request(address, line)?;
+    let (dir, req) = request(address, line, None)?;
     answered(report::send_or_leave(&dir, &req)?)
 }
 
@@ -50,15 +50,11 @@ pub fn refusal(answer: &str) -> Option<String> {
 }
 
 /// The message process's directory for the pane at `address`, and the
-/// submit request that puts message frame `line` into its record.
-pub fn request(address: &str, line: &str) -> Result<(std::path::PathBuf, String), String> {
+/// submit request that puts message frame `line` into its record; which
+/// pane its sender is in is waited for no later than `deadline`.
+pub fn request(address: &str, line: &str, deadline: Option<std::time::Instant>) -> Result<(std::path::PathBuf, String), String> {
     let (_, owner) = panes::at_address(address).ok_or("no live marspot lists that pane address")?;
-    let live = post::live_panes();
-    let from = crate::frame::parse_line(line.trim_end()).ok().and_then(|f| match f {
-        crate::frame::Inbound::User(u) => u.from,
-        _ => None,
-    });
-    let line = from.and_then(|f| post::from_pane(line, &f, &live)).unwrap_or_else(|| line.to_string());
+    let line = super::sender::from_pane(line, deadline)?.unwrap_or_else(|| line.to_string());
     let s = pane_box::submission(&line, &format!("uds:{address}")).ok_or("only a message can wait for a pane")?;
     let mut req = obj([
         ("op", "submit".into()),

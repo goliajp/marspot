@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1440"  # a thread read back in vain is given up on with a log line and read anew once followed again
+shell   = "0.7.1441"  # an unreadable pane table leaves the sender's pane unknown
 core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
 session = "0.11.563"  # a pane's PATH starts with binaries/current

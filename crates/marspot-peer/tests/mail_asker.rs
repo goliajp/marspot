@@ -159,6 +159,23 @@ fn a_hung_message_process_holds_no_send_hook_past_its_bound() {
     assert!(text.contains(r#""op":"submit""#) && text.contains("anyone?"), "{text}");
 }
 
+/// A send whose sender's pane cannot be told (no readable table has the
+/// asker, another one cannot be read) holds the hook no longer than its
+/// own bound, not for the whole time the table is read again.
+#[test]
+fn a_sender_pane_unknown_holds_no_send_hook_past_its_bound() {
+    let mut f = Fixture::new(10_000);
+    let (a, _a_rx) = session(&mut f, "a1");
+    let (b, b_rx) = session(&mut f, "b1");
+    table(&f, &[("answerer", 22, &b)]);
+    common::write_whole(&panes::path_for(&f.sessions, "/another-owner"), "");
+    let (out, took) = hook_at(&f, &f.dir.join("mail"), &a, "PreToolUse", "SendMessage", "c1", send_input("answerer", "anyone?"));
+    assert!(took < Duration::from_millis(400), "PreToolUse took {took:?}");
+    let why = out.unwrap().str_at("permissionDecisionReason").unwrap().to_string();
+    assert!(why.contains("cannot be told") && why.contains("nothing was sent"), "{why}");
+    assert!(b_rx.recv_timeout(Duration::from_millis(500)).is_err(), "nothing reaches the answerer");
+}
+
 /// A stand-in message process in `dir`: each request line arrives on
 /// the receiver; a submit is refused after `delay`, anything else is
 /// answered `ok` at once.

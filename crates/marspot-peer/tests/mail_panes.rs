@@ -101,17 +101,16 @@ fn an_answer_reaches_the_askers_pane_after_its_session_restarted() {
     assert!(addr_b.exists());
 }
 
-/// The sender's pane is decided when its message arrives, from the
-/// table as it reads then.  A table that cannot be read at that moment
-/// (here: empty, as a writer that truncates in place leaves it for an
-/// instant) finds the sender in no pane, so its own address is kept,
-/// whatever the table says by the time the message is handed over.
-/// The table helpers write in one step for this reason.  This records
-/// today's behaviour; treating an unreadable table as unknown would
-/// change what it expects.
+/// The sender's pane is decided when its message arrives.  A table that
+/// cannot be read at that moment (here: empty, as a writer that
+/// truncates in place leaves it for an instant) does not say the sender
+/// is in no pane: it is read again, and once it reads the message comes
+/// from the sender's pane, so its answer outlives the sender's session.
+/// It is read again here for up to 30 s, so the table is restored in
+/// time on a host however busy.
 #[test]
 fn the_senders_pane_is_read_when_its_message_arrives() {
-    let mut f = Fixture::new(10_000);
+    let mut f = Fixture::with_env(10_000, &[("MARSPOT_TEST_SENDER_UNKNOWN_MS", "30000")]);
     let (a, _a_rx) = session(&mut f, "a1");
     let (b, _b_rx) = session(&mut f, "b1");
     table(&f, &[("asker", 11, Some(&a)), ("answerer", 22, Some(&b))]);
@@ -122,13 +121,72 @@ fn the_senders_pane_is_read_when_its_message_arrives() {
 
     common::write_whole(&panes::path_for(&f.sessions, OWNER), "");
     send(&panes::address_for(&f.dir, OWNER, 11), &message(&b.socket, "answerer", "the answer", "r-2"));
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(!f.ask(r#"{"op":"open"}"#).to_json().contains("r-2"), "not taken while its sender's pane is unknown");
+    table(&f, &[("asker", 11, None), ("answerer", 22, Some(&b))]);
     assert!(eventually(|| f.ask(r#"{"op":"open"}"#).to_json().contains("r-2")), "the record holds it");
 
     let (a2, a2_rx) = session(&mut f, "a2");
     table(&f, &[("asker", 11, Some(&a2)), ("answerer", 22, Some(&b))]);
     open_panes(&f, &[11, 22]);
-    let raw = format!("uds:{}", b.socket.display());
-    assert_eq!(sender_of(&next(&a2_rx)), (raw.clone(), raw, "answerer".to_string()));
+    let pane_b = format!("uds:{}", panes::address_for(&f.dir, OWNER, 22).display());
+    assert_eq!(sender_of(&next(&a2_rx)), (pane_b.clone(), pane_b, "answerer#22".to_string()));
+}
+
+/// A table that stays unreadable leaves the sender's pane unknown: the
+/// message is turned down with a receipt that says why, not taken as
+/// coming from a sender in no pane.
+#[test]
+fn a_message_is_turned_down_while_the_pane_table_cannot_be_read() {
+    let mut f = Fixture::new(10_000);
+    let (a, _a_rx) = session(&mut f, "a1");
+    let (b, b_rx) = session(&mut f, "b1");
+    table(&f, &[("asker", 11, Some(&a)), ("answerer", 22, Some(&b))]);
+    open_panes(&f, &[11, 22]);
+
+    common::write_whole(&panes::path_for(&f.sessions, OWNER), "");
+    send(&panes::address_for(&f.dir, OWNER, 11), &message(&b.socket, "answerer", "the answer", "r-3"));
+    let r = next(&b_rx);
+    assert_eq!((r.str_at("status_detail"), r.str_at("orig_msg_id")), (Some("refused"), Some("r-3")), "{r:?}");
+    assert!(r.to_json().contains("cannot be read"), "{r:?}");
+    assert!(!f.ask(r#"{"op":"open"}"#).to_json().contains("r-3"), "the record does not hold it");
+}
+
+/// A table that cannot be read says nothing of a sender the readable
+/// tables have: the message comes from its pane at once, not after the
+/// unreadable one is read again and given up on.
+#[test]
+fn an_unreadable_table_of_another_marspot_does_not_hold_up_a_sender_in_a_readable_one() {
+    let mut f = Fixture::new(10_000);
+    let (a, a_rx) = session(&mut f, "a1");
+    let (b, _b_rx) = session(&mut f, "b1");
+    table(&f, &[("asker", 11, Some(&a)), ("answerer", 22, Some(&b))]);
+    open_panes(&f, &[11, 22]);
+    common::write_whole(&panes::path_for(&f.sessions, "/another-owner"), "");
+
+    send(&panes::address_for(&f.dir, OWNER, 11), &message(&b.socket, "answerer", "the answer", "r-4"));
+    let pane_b = format!("uds:{}", panes::address_for(&f.dir, OWNER, 22).display());
+    assert_eq!(sender_of(&next(&a_rx)), (pane_b.clone(), pane_b, "answerer#22".to_string()));
+}
+
+/// A table unreadable and unchanged for over 30 s is left behind, not
+/// being written: a sender no readable table has is taken to be in no
+/// pane and keeps its own address, rather than turned down for good.
+#[test]
+fn a_table_unreadable_for_long_is_passed_over() {
+    let mut f = Fixture::new(10_000);
+    let (b, b_rx) = session(&mut f, "b1");
+    table(&f, &[("answerer", 22, Some(&b))]);
+    open_panes(&f, &[22]);
+    let left = panes::path_for(&f.sessions, "/another-owner");
+    common::write_whole(&left, "{\"owner\":");
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+    std::fs::File::options().write(true).open(&left).unwrap().set_modified(long_ago).unwrap();
+
+    let outside = f.dir.join("outside.sock");
+    send(&panes::address_for(&f.dir, OWNER, 22), &message(&outside, "someone", "hi", "o-2"));
+    let o = format!("uds:{}", outside.display());
+    assert_eq!(sender_of(&next(&b_rx)), (o.clone(), o, "someone".to_string()));
 }
 
 /// A sender outside every pane keeps its own reply address.
