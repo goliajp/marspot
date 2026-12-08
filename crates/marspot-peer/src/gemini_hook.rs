@@ -70,7 +70,7 @@ pub fn answer(input: &str) -> Option<String> {
     output(event, &taken.into_iter().map(|(t, _)| t).collect::<Vec<_>>())
 }
 
-/// Whether the session's record at `path` shows no error since its last
+/// Whether the session's record at `path` shows no API error since its last
 /// `user` line: a prompt, or the tool results the turn went on with.
 /// False when that line cannot be read.
 fn went_well(path: &Path) -> bool {
@@ -90,10 +90,19 @@ fn went_well(path: &Path) -> bool {
             return None;
         }
         let v = json::parse(l).ok()?;
-        v.str_at("type").filter(|t| matches!(*t, "error" | "user")).map(|t| t == "user")
+        match v.str_at("type")? {
+            "user" => Some(true),
+            "error" if v.str_at("content").is_some_and(|c| c.starts_with(API_ERROR)) => Some(false),
+            _ => None,
+        }
     });
     last == Some(true)
 }
+
+/// How gemini words the error that stopped a turn.  Its interface puts
+/// other errors in the record too (a slash command, an extension), which
+/// say nothing of the turn.
+const API_ERROR: &str = "[API Error: ";
 
 /// The mail file of the Gemini session `session`, from the record
 /// marspot keeps for it.  The record is a file another process wrote,
@@ -141,6 +150,7 @@ mod tests {
         let reply = r#"{"id":"g","type":"gemini","content":"a","toolCalls":[{"args":{"type":"error"}}]}"#;
         let error = r#"{"id":"e","type":"error","content":"[API Error: it failed]"}"#;
         let info = r#"{"id":"i","type":"info","content":"a note"}"#;
+        let notice = r#"{"id":"n","type":"error","content":"Unknown command: /foo"}"#;
         let set = r#"{"$set":{"lastUpdated":"2026-01-10T09:00:00Z"}}"#;
         for (lines, well) in [
             (&[head, user, set, reply, set][..], true),
@@ -148,6 +158,9 @@ mod tests {
             (&[head, user, reply, error, set, user, reply, set], true),
             (&[head, user, reply, user, error], false),
             (&[head, set], false),
+            // an error of the interface, not of the turn
+            (&[head, user, reply, set, notice, set], true),
+            (&[head, user, reply, notice, error], false),
         ] {
             std::fs::write(&f, lines.join("\n") + "\n").unwrap();
             assert_eq!(went_well(&f), well, "{lines:?}");
