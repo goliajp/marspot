@@ -114,6 +114,31 @@ mod tests {
         assert_eq!(decode_version_line(&got[0].payload).unwrap(), OLD);
     }
 
+    /// The core-only update as the shell walks it: the active core says
+    /// its line, is retired for the update, and the core after it is
+    /// told that line once its handshake is done.
+    #[test]
+    fn a_core_only_update_tells_the_new_core_the_old_line_after_its_handshake() {
+        let mut app = ShellApp::new(marspot::app::EventProxy::new());
+        let (a, _old_end) = UnixStream::pair().unwrap();
+        app.active = Some(conn(a, None));
+        app.on_core_version(OLD.into());
+        app.retire_for_update("test: core-only update");
+        assert!(app.active.is_none(), "the old core was not retired");
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        theirs.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let mut next = conn(ours, None);
+        next.hello_acked = false;
+        app.active = Some(next);
+        assert_eq!(app.version_from.as_deref(), Some(OLD), "the line is still held before the handshake");
+        app.on_active_hello_ack(marspot::shell_proto::PROTO_VERSION);
+        drop(app.active.take());
+        let told: Vec<Frame> = frames(theirs).into_iter().filter(|f| f.msg_type == MsgType::VersionFrom).collect();
+        assert_eq!(told.len(), 1, "the new core was told {} times", told.len());
+        assert_eq!(decode_version_line(&told[0].payload).unwrap(), OLD);
+        assert_eq!(app.version_from, None, "the line is kept past the core it was for");
+    }
+
     /// A core that never said its line (one from before the message)
     /// leaves nothing, and the next core is told nothing; a line kept
     /// from an earlier retirement is not lost to it.
