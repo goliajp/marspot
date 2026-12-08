@@ -28,7 +28,8 @@
 #   lock-gone : the host answers no login once a hold ends (restarted
 #               the moment the lock is let go): the result read in the
 #               hold still counts, for the gui hold and the solo rerun
-#               under bench
+#               under bench; the run still exits 1, as nothing shows
+#               the suite's own paths were removed from the host
 #   lock-undecided: the solo rerun gets no bench hold: the suite is
 #               UNDECIDED, the next suite still runs, the run exits 3
 #   lock-failed: a suite that failed itself is not rerun
@@ -206,8 +207,15 @@ for when in 1 2; do
   fi
   echo "$when" >"$S/gone-after"
   run_driver "lock-gone$when" test-first.sh
-  check "exit 0 (got $rc)" test "$rc" -eq 0
+  # the suite's paths could be neither removed nor listed once the host
+  # went: an unread listing is never clean, so the passing suite still
+  # fails the run
+  check "exit 1 (got $rc)" test "$rc" -eq 1
   check "the host went away after hold $when" test -e "$S/host-gone"
+  check "the removal's failure is said" grep -q 'and its files failed (exit 255)' "$S/driver.log"
+  check "the summary has the listing as UNREAD" \
+    grep -qE '^  UNREAD  whether this run left paths of its own on stub\.invalid \(exit 255\)$' "$S/driver.log"
+  check "no suite failed" bash -c "! grep -qE '^  FAIL ' '$S/driver.log'"
   check "each hold ran its check before it was let go" check_in_holds "$S/events"
   if ((when == 1)); then
     check "the suite passed in its gui hold" grep -qE '==> PASS  [0-9]+s  test-first.sh$' "$S/driver.log"

@@ -60,7 +60,9 @@
 #                           the cleanup stops the processes recorded
 #                           there and nothing else on the host
 #   - one process group   : which a stop ends whole (bin/_e2e-run-group.sh)
-#   - honest              : exits 1 when any suite failed; 76 when none
+#   - honest              : exits 1 when any suite failed, or when the
+#                           run's own paths are still on the host or
+#                           cannot be listed (bin/_e2e-run-end.sh); 76 when none
 #                           failed but a suite never started, a job of ours
 #                           holding the lock for E2E_MAX_WAIT (no later
 #                           suite runs); 3 when none
