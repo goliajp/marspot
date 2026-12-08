@@ -199,6 +199,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("plugins/kimi/alloc_events/<date>.tsv", Fact, "kimi alloc (claudecode allocation_events)", "15 days, each kind its share of a day, 4 MiB a day", true),
     e("plugins/claudecode/refused.tsv", Derived, "claudecode switching (accounts)", "one row per account", true),
     e("plugins/claudecode/heads_up.tsv", Draft, "claudecode switching", "one row per pane", true),
+    e("plugins/claudecode/logins.tsv", Draft, "claudecode login_flow (panes in a login flow)", "one row per pane", true),
     e("plugins/claudecode/dormant.tsv", Draft, "claudecode dormant", "one row per pane", true),
     e("plugins/claudecode/last_bound.tsv", Draft, "claudecode cold_restore", "128 rows", true),
     e("plugins/codex/last_bound.tsv", Draft, "codex cold_restore", "128 rows", true),
