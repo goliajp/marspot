@@ -18,7 +18,7 @@ enum Seen {
 /// A stand-in app: a `pane.read` is held until its caller hangs up;
 /// `pane.list` is answered at once with `pad` bytes of filler.
 fn app(pad: usize) -> (PathBuf, Receiver<Seen>) {
-    let path = std::env::temp_dir().join(format!("mcp-serve-{}.sock", crate::rand::hex(4)));
+    let path = std::env::temp_dir().join(format!("mcp-serve-{}.sock", crate::rand::hex(16)));
     let l = UnixListener::bind(&path).unwrap();
     let (tx, rx) = channel();
     std::thread::spawn(move || {

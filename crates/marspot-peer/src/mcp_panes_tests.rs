@@ -123,7 +123,7 @@ fn mcp_pane_timeout_clamped_per_client() {
 
 /// One answer from a stand-in app; the request line it read.
 fn app_answering(answer: &'static str) -> (std::path::PathBuf, std::thread::JoinHandle<String>) {
-    let path = std::env::temp_dir().join(format!("mcp-{}.sock", crate::rand::hex(4)));
+    let path = std::env::temp_dir().join(format!("mcp-{}.sock", crate::rand::hex(16)));
     let l = UnixListener::bind(&path).unwrap();
     let h = std::thread::spawn(move || {
         let (mut c, _) = l.accept().unwrap();

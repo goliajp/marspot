@@ -131,7 +131,7 @@ mod pane_control_tests {
     use std::os::unix::net::UnixListener;
 
     fn sock(tag: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("mpc-{tag}-{}.sock", crate::rand::hex(4)))
+        std::env::temp_dir().join(format!("mpc-{tag}-{}.sock", crate::rand::hex(16)))
     }
 
     #[test]
