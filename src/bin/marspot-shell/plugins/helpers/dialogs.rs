@@ -21,6 +21,12 @@ const CLAUDE_OWNER: &str = "This session belongs to another account";
 const CLAUDE_OWNER_COPY: (&str, &str) = ("Copy to ", " and continue");
 /// The confirmation that choice asks for: `Copy this session to <account>?`.
 const CLAUDE_COPY_SURE: &str = "Copy this session to ";
+/// The same question when an API key is on: never answered here.
+const CLAUDE_OWNER_AS: &str = "Continue this session as ";
+/// The choice that stops asking: `Continue, and don't ask again for <account>`.
+const CLAUDE_NO_ASK: &str = "Continue, and don't ask again for ";
+/// Rows from the bottom of the screen an account question is looked for in.
+const OWNER_ROWS: usize = 16;
 const CODEX_TRUST: &str = "Trust this folder?";
 const CODEX_DIR: &str = "Folder access";
 /// codex, below a repository's root, trusts the root.
@@ -150,8 +156,9 @@ fn choice(text: &str) -> &str {
 }
 
 /// The choices at the bottom of the screen: the row they start on, the
-/// choices, and the one the cursor is on.
-fn choices(rows: &[&str]) -> Option<(usize, Vec<String>, usize)> {
+/// choices, the one the cursor is on, and whether "Enter to confirm"
+/// is under them.
+fn choices(rows: &[&str]) -> Option<(usize, Vec<String>, usize, bool)> {
     let at = rows.iter().rposition(|r| r.starts_with(MARKERS))?;
     let first = rows[..at].iter().rposition(|r| r.is_empty()).map_or(0, |i| i + 1);
     let end = rows[at..].iter().position(|r| r.is_empty()).map_or(rows.len(), |i| at + i);
@@ -160,13 +167,39 @@ fn choices(rows: &[&str]) -> Option<(usize, Vec<String>, usize)> {
         return None;
     }
     let options = block.iter().map(|r| choice(r.trim_start_matches(MARKERS)).to_string()).collect();
-    below_is_hint(&rows[end..]).then_some((first, options, at - first))
+    let confirm = below_is_hint(&rows[end..])?;
+    Some((first, options, at - first, confirm))
 }
 
-/// Nothing is under the choices but a line on the keys.
-fn below_is_hint(rows: &[&str]) -> bool {
+/// Nothing is under the choices but a line on the keys; whether that
+/// line is "Enter to confirm".
+fn below_is_hint(rows: &[&str]) -> Option<bool> {
     let mut text = rows.iter().filter(|r| !r.is_empty());
-    text.next().is_none_or(|r| r.to_ascii_lowercase().starts_with("enter ")) && text.next().is_none()
+    let hint = text.next().map(|r| r.to_ascii_lowercase());
+    let ok = hint.as_deref().is_none_or(|r| r.starts_with("enter ")) && text.next().is_none();
+    ok.then(|| hint.is_some_and(|r| r.starts_with("enter to confirm")))
+}
+
+/// Whether claude asks about the account of the session near the bottom
+/// of the screen, its choices read or not.
+pub(crate) fn account_question(screen: &str) -> bool {
+    let rows: Vec<&str> = screen.lines().map(bare).filter(|r| !r.is_empty()).collect();
+    let text = rows[rows.len().saturating_sub(OWNER_ROWS)..].join(" ");
+    [CLAUDE_OWNER, CLAUDE_COPY_SURE, CLAUDE_OWNER_AS].iter().any(|h| text.contains(h))
+}
+
+/// A choice of the account question, as claude words them.
+fn owner_choice(o: &str) -> bool {
+    o == "Exit Claude Code" || o == "Change login" || is_copy(o) || o.starts_with(CLAUDE_NO_ASK)
+}
+
+fn is_copy(o: &str) -> bool {
+    o.starts_with(CLAUDE_OWNER_COPY.0) && o.ends_with(CLAUDE_OWNER_COPY.1)
+}
+
+/// A choice of the copy's confirmation.
+fn copy_choice(o: &str) -> bool {
+    o == "Continue" || o == "Go Back" || o.starts_with(CLAUDE_NO_ASK)
 }
 
 fn dialog(agent: AgentKind, screen: &str) -> Option<Dialog> {
@@ -174,7 +207,7 @@ fn dialog(agent: AgentKind, screen: &str) -> Option<Dialog> {
     // gemini keeps its status rows under the dialog's box
     let box_end = all.iter().rposition(|r| r.starts_with('╰')).filter(|_| agent == AgentKind::Gemini);
     let rows = &all[..box_end.unwrap_or(all.len())];
-    let (first, options, cursor) = choices(rows)?;
+    let (first, options, cursor, confirm) = choices(rows)?;
     let above = &rows[..first];
     let text = above.join(" ");
     let only = |is: fn(&str) -> bool| {
@@ -192,10 +225,20 @@ fn dialog(agent: AgentKind, screen: &str) -> Option<Dialog> {
                 return None;
             }
         }
+        // the account questions count only with every choice known and the
+        // confirm line under them: text that quotes them, or a choice
+        // wrapped onto two rows, is not one
+        AgentKind::Claude if text.contains(CLAUDE_OWNER_AS) => return None,
         AgentKind::Claude if text.contains(CLAUDE_OWNER) => {
-            (Ask::Owner, only(|o| o.starts_with(CLAUDE_OWNER_COPY.0) && o.ends_with(CLAUDE_OWNER_COPY.1))?, Vec::new())
+            if !confirm || !options.iter().all(|o| owner_choice(o)) {
+                return None;
+            }
+            (Ask::Owner, only(is_copy)?, Vec::new())
         }
         AgentKind::Claude if text.contains(CLAUDE_COPY_SURE) && options.iter().any(|o| o == "Go Back") => {
+            if !confirm || !options.iter().all(|o| copy_choice(o)) {
+                return None;
+            }
             (Ask::OwnerCopy, only(|o| o == "Continue")?, Vec::new())
         }
         AgentKind::Codex if text.contains(CODEX_TRUST) => {

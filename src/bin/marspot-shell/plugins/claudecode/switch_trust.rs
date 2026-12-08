@@ -16,7 +16,8 @@
 //! The bypass-permissions question is answered only when the session ran
 //! in bypass mode before the switch.  Claude asking whether to copy the
 //! session to the account it now runs under is answered yes, with its
-//! confirmation: the switch moved it there.  A dialog no rule answers ends
+//! confirmation: the switch moved it there; one whose choices are not all
+//! read, or the one asked with an API key on, is not.  A dialog no rule answers ends
 //! the switch with a note on the pane naming what to answer by hand, and
 //! the pane unlocked.
 
@@ -31,7 +32,7 @@ use std::time::Duration;
 use marspot_peer::control::AgentKind;
 
 use super::trust_json::{accepted, with_accepted};
-use crate::plugins::helpers::dialogs::{Ask, Look, Press, look};
+use crate::plugins::helpers::dialogs::{Ask, Look, Press, account_question, look};
 use crate::plugins::pty_op::{self, PtyOp, answer::{Answer, Answerer}};
 
 pub(super) fn config_of(home: &Path, profile: u8) -> PathBuf {
@@ -216,7 +217,8 @@ pub(super) fn arm(op: PtyOp, b: Before) -> PtyOp {
     op
 }
 
-/// `op` for a pane whose folder is not known: only the account dialogs.
+/// `op` for a pane whose folder is not known: only the account dialogs
+/// are answered, a trust or bypass one is left to the person.
 pub(super) fn arm_unplaced(op: PtyOp) -> PtyOp {
     op.answering(Answerer::new(answers(None, Arc::new(AtomicBool::new(false)), false)))
 }
@@ -236,6 +238,10 @@ fn prepare(home: &Path, to: u8, dir: &str, trusted: &AtomicBool) {
     marspot::lx_info!("cc.switch_trust", &said);
 }
 
+/// The note for an account question whose choices are not all read, or
+/// the one asked with an API key on, which is never answered here.
+const ACCOUNT_UNREAD: &str = "claude asks which account this session continues as; answer it in the pane";
+
 /// How long a question must stay up after its Enter to count as asked
 /// again: claude may draw it once more as it takes the answer and take
 /// it down a moment later.
@@ -245,13 +251,21 @@ const ASKED_AGAIN_AFTER: Duration = Duration::from_secs(3);
 /// this switch may answer; any other one, or one still up after its
 /// Enter, is the person's, and the note says which.  A session of
 /// another account is copied: every profile is the owner's own.
-fn answers(dir: Option<PathBuf>, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answer::LookFn {
+pub(super) fn answers(dir: Option<PathBuf>, trusted: Arc<AtomicBool>, bypass: bool) -> pty_op::answer::LookFn {
     // questions Enter went to, and the arrow keys pressed in each
     let state: Mutex<(Vec<Ask>, Vec<(Ask, usize)>)> = Mutex::new((Vec::new(), Vec::new()));
     Arc::new(move |screen: &str, since_key: Option<Duration>| {
-        let Look::Ask(d) = look(AgentKind::Claude, screen, None) else { return Answer::Nothing };
-        if dir.is_none() && matches!(d.ask, Ask::Trust | Ask::Bypass) {
+        // the conversation is up: what reads like a dialog is quoted in it
+        if pty_op::composer_on_screen(screen) {
             return Answer::Nothing;
+        }
+        let d = match look(AgentKind::Claude, screen, None) {
+            Look::Ask(d) => d,
+            _ if account_question(screen) => return Answer::Stop(ACCOUNT_UNREAD.to_string()),
+            _ => return Answer::Nothing,
+        };
+        if dir.is_none() && matches!(d.ask, Ask::Trust | Ask::Bypass) {
+            return Answer::Stop(format!("the folder is not known; answer the {} dialog in the pane", d.ask.word()));
         }
         let mut state = state.lock().unwrap();
         let (entered, arrows) = &mut *state;

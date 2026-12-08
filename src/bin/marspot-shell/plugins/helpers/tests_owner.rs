@@ -6,7 +6,7 @@ use std::path::Path;
 
 use marspot_peer::control::AgentKind::Claude;
 
-use super::dialogs::{Ask, Dialog, Look, Press, look};
+use super::dialogs::{Ask, Dialog, Look, Press, account_question, look};
 use super::tests_passing::helper;
 
 /// The first screen as recorded, the cursor on choice `cursor`.
@@ -24,7 +24,7 @@ fn owner(email: &str, cursor: usize) -> String {
 fn sure(email: &str, cursor: usize) -> String {
     let rows: Vec<String> = ["Continue", "Go Back"].iter().enumerate().map(|(i, o)| format!("  {} {o}", if i == cursor { '❯' } else { ' ' })).collect();
     format!(
-        "Copy this session to {email}?\n\nContinuing this conversation in a new account shares its history,\nincluding the files that Claude read, with that account.\n\n{}\n",
+        "Copy this session to {email}?\n\nContinuing this conversation in a new account shares its history,\nincluding the files that Claude read, with that account.\n\n{}\n\nEnter to confirm · Esc to go back\n",
         rows.join("\n")
     )
 }
@@ -98,4 +98,35 @@ fn helpers_leave_the_account_dialogs_to_the_person() {
         assert!(!d.is_about(Path::new("/")));
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Without the confirm line under them, or with a choice claude does not
+/// word so, the choices are not the account question's; the screen still
+/// counts as one, for the switch to leave to the person.
+#[test]
+fn helpers_owner_needs_the_confirm_line_and_known_choices() {
+    let email = "doracawl@golia.jp";
+    for screen in [
+        owner(email, 0).replace("Enter to confirm · Esc to exit\n", ""),
+        sure(email, 1).replace("Enter to confirm · Esc to go back\n", ""),
+        owner(email, 0).replace("Change login", "Change login and more"),
+        sure(email, 1).replace("Go Back", "Go Back\n  Delete it"),
+    ] {
+        assert_eq!(look(Claude, &screen, None), Look::Other, "{screen}");
+        assert!(account_question(&screen), "{screen}");
+    }
+    let three = sure(email, 1).replace("Go Back", &format!("Continue, and don't ask again for {email}\n    Go Back"));
+    let d = asked(&three);
+    assert_eq!((d.ask, d.cursor, d.yes, d.press()), (Ask::OwnerCopy, 1, 0, Press::Up));
+    assert_eq!(d.options.len(), 3);
+}
+
+/// The question asked with an API key on is never read as one to answer.
+#[test]
+fn helpers_owner_api_key_variant_is_not_answered() {
+    let screen = "Continue this session as doracawl@golia.jp\n\nTo go back, exit, turn the API key on or off (shell, settings, or /config in a new session), then resume.\n\n❯ Continue\n  Exit Claude Code\n\nEnter to confirm · Esc to exit\n";
+    assert_eq!(look(Claude, screen, None), Look::Other);
+    assert!(account_question(screen));
+    let owner_as = owner("doracawl@golia.jp", 2).replace("Logged in as", "Continue this session as");
+    assert_eq!(look(Claude, &owner_as, None), Look::Other);
 }

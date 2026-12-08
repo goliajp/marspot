@@ -45,7 +45,7 @@ const SAMPLES_KEPT: usize = 8;
 /// Claude Code rules the box off above its prompt line, which is what
 /// tells it from the messages already sent: those carry the same glyph
 /// but no rule.  Kimi's prompt is a plain `>` under a box's top edge.
-pub(super) fn composer_on_screen(screen: &str) -> bool {
+pub(in crate::plugins) fn composer_on_screen(screen: &str) -> bool {
     let bare = |l: &str| l.trim().trim_matches(['│', '┃', '|']).trim().to_string();
     let lines: Vec<String> = screen.lines().map(bare).collect();
     lines.windows(2).any(|w| {

@@ -1523,8 +1523,7 @@ mod job;
 pub use job::{Job, OnTyped};
 mod send;
 mod quiet;
-#[cfg(test)]
-use quiet::composer_on_screen;
+pub(in crate::plugins) use quiet::composer_on_screen;
 mod exit_watch;
 mod real_env;
 mod terminate;
