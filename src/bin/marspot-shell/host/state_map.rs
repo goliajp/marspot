@@ -79,6 +79,8 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("web-panes", Draft, "L2 web_pane::registry (each web pane's page, claimed back by the next core)", "one row per web pane, the session cap", true),
     e("dismissed-rows", Draft, "L2 helper_dismissed (the strip rows the user cleared)", "64 rows", true),
     e("sessions/.next_id", Draft, "marspot_term::session_registry", "one number", true),
+    // L3s of different builds lock it against each other
+    e("sessions/shadow-levels.lock", Runtime, "L3 shadow::adopt", "empty", true),
     e("sessions/<id>/entry.toml", Draft, "L3, L2 (session_registry::entry)", "one per pane", true),
     // L2 of any build connects to the L3 that bound it
     e("sessions/<id>/sock", Runtime, "L3 uds_server", "one per pane", true),

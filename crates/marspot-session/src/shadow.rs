@@ -187,11 +187,12 @@ impl Shadow {
         let cfg = ShadowCfg::new(m.parent_sid, m.idle_s);
         let answer = if cfg.parent == self.sid || (cfg.parent != 0 && confirm(cfg.parent).is_none()) {
             (DoneCode::NoSuchSession, "no such session".to_string())
-        } else if let Some(why) = (cfg.parent != 0).then(|| third_level(self.sid, cfg.parent)).flatten() {
-            lx_warn!("l3.shadow.third_level_refused", why, session_id = self.sid, parent = cfg.parent);
-            (DoneCode::Other, why.to_string())
         } else {
-            match write_entry(self.sid, cfg.parent) {
+            match adopt(self.sid, cfg.parent, || {}) {
+                Err(Adopt::Refused(why)) => {
+                    lx_warn!("l3.shadow.third_level_refused", why, session_id = self.sid, parent = cfg.parent);
+                    (DoneCode::Other, why.to_string())
+                }
                 Ok(()) => {
                     let was = self.cfg.idle_s;
                     self.cfg = cfg;
@@ -201,7 +202,11 @@ impl Shadow {
                         parent = cfg.parent, idle_s = cfg.idle_s);
                     (DoneCode::Ok, shadow_was_text(was))
                 }
-                Err(e) => {
+                Err(Adopt::Lock(e)) => {
+                    lx_warn!("l3.shadow.levels_lock_failed", &format!("{e}"), session_id = self.sid);
+                    (DoneCode::Other, format!("lock: {e}"))
+                }
+                Err(Adopt::Entry(e)) => {
                     lx_warn!("l3.shadow.entry_write_failed", &format!("{e}"), session_id = self.sid);
                     (DoneCode::Other, format!("entry: {e}"))
                 }
@@ -250,10 +255,61 @@ pub(crate) fn flattened(sid: u64, cfg: ShadowCfg) -> ShadowCfg {
     ShadowCfg { parent: top, ..cfg }
 }
 
-fn write_entry(sid: u64, parent: u64) -> std::io::Result<()> {
-    let mut entry = session_registry::read_session_entry(sid)?;
+enum Adopt {
+    Refused(&'static str),
+    Lock(std::io::Error),
+    Entry(std::io::Error),
+}
+
+/// Make `sid` the child of `parent` (0: of none) in its registry entry,
+/// checked and written under one lock every session takes for this;
+/// `checked` runs between the two.
+fn adopt(sid: u64, parent: u64, checked: impl FnOnce()) -> Result<(), Adopt> {
+    let _held = lock_levels().map_err(Adopt::Lock)?;
+    if let Some(why) = (parent != 0).then(|| third_level(sid, parent)).flatten() {
+        return Err(Adopt::Refused(why));
+    }
+    checked();
+    let mut entry = session_registry::read_session_entry(sid).map_err(Adopt::Entry)?;
     entry.shadow_of = parent;
-    session_registry::rewrite_session_entry(&entry)
+    session_registry::rewrite_session_entry(&entry).map_err(Adopt::Entry)
+}
+
+/// How long a session waits for the levels lock.  Holders keep it for
+/// two entry reads and one write, milliseconds.
+const LEVELS_LOCK_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// The registry-wide lock over who is whose child; released when the
+/// file is dropped.  A name with no digits, so no scan takes it for a
+/// session.
+fn lock_levels() -> std::io::Result<std::fs::File> {
+    use std::os::fd::AsRawFd;
+    let f = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(marspot_term::paths::sessions_dir().join("shadow-levels.lock"))?;
+    // polled, not blocking: this runs on the session's main loop, and a
+    // stuck holder must not freeze this pane's pty and frames
+    let deadline = Instant::now() + LEVELS_LOCK_TIMEOUT;
+    loop {
+        // SAFETY: flock on a descriptor this function owns
+        if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return Ok(f);
+        }
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::WouldBlock {
+            return Err(e);
+        }
+        if Instant::now() >= deadline {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "another session held the shadow-levels lock too long",
+            ));
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
 }
 
 /// The live L3 of session `sid`: its pid and start time.
@@ -302,6 +358,61 @@ mod tests {
         assert_eq!(take_env(), ShadowCfg::default());
         env.set(ENV_SHADOW_OF, "nonsense");
         assert_eq!(take_env(), ShadowCfg::default());
+    }
+
+    fn top_pane(id: u64) -> session_registry::SessionEntry {
+        session_registry::SessionEntry {
+            id,
+            pid: 0,
+            socket: session_registry::session_socket_path(id),
+            cols: 80,
+            rows: 24,
+            title: String::new(),
+            cwd: String::new(),
+            proto_version: session_registry::PROTO_VERSION,
+            created_at_unix: 0,
+            shm_name: String::new(),
+            shell_child_pid: 0,
+            build: String::new(),
+            stamps_regions: false,
+            shadow_of: 0,
+        }
+    }
+
+    /// Three top panes; 1 and 2 are each asked to become the other's
+    /// child at once, both checks done before either writes if nothing
+    /// keeps them apart.  At most one becomes a child.
+    #[test]
+    fn shadow_session_crossed_parents_make_one_child() {
+        let _state = marspot_term::test_env::sandbox_state_dir();
+        for id in [1, 2, 3] {
+            session_registry::write_session_entry(&top_pane(id)).unwrap();
+        }
+        let met = (std::sync::Mutex::new(0u32), std::sync::Condvar::new());
+        // each waits a while for the other to have checked too
+        let rendezvous = || {
+            let mut n = met.0.lock().unwrap();
+            *n += 1;
+            met.1.notify_all();
+            drop(met.1.wait_timeout_while(n, Duration::from_millis(200), |n| *n < 2).unwrap());
+        };
+        let outs: Vec<Result<(), Adopt>> = std::thread::scope(|s| {
+            let runs = [(1u64, 2u64), (2, 1)].map(|(sid, parent)| s.spawn(move || adopt(sid, parent, rendezvous)));
+            runs.map(|r| r.join().unwrap()).into_iter().collect()
+        });
+        let refused: Vec<_> = outs
+            .iter()
+            .filter_map(|o| match o {
+                Ok(()) => None,
+                Err(Adopt::Refused(why)) => Some(*why),
+                Err(Adopt::Lock(e)) => panic!("lock: {e}"),
+                Err(Adopt::Entry(e)) => panic!("entry: {e}"),
+            })
+            .collect();
+        assert_eq!(refused, [THIRD_LEVEL_PARENT], "exactly one is refused");
+        let parent_of = |id| session_registry::read_session_entry(id).unwrap().shadow_of;
+        assert!(parent_of(1) == 0 || parent_of(2) == 0, "1 and 2 are each other's parent");
+        assert_eq!(parent_of(3), 0);
     }
 
     /// An idle timeout from an older core (0) is the default one, and a

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1441"  # an unreadable pane table leaves the sender's pane unknown
+shell   = "0.7.1442"  # the shadow-levels lock file is in the state map
 core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
-session = "0.11.563"  # a pane's PATH starts with binaries/current
+session = "0.11.564"  # two panes asked to be each other's child at once leave one child
