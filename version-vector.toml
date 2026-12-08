@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1443"  # turns that ended unheard and could not be listed are listed again a few times
+shell   = "0.7.1444"  # the state map names both takers of the shadow-levels lock
 core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
