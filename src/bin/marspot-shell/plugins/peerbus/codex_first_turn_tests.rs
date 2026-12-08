@@ -196,7 +196,7 @@ fn a_question_no_turn_took_up_reads_only_the_newest_turns() {
     let before = asked(&w0);
     w.reconcile_codex();
     let pages = asked(&w0) - before;
-    assert!((1..=4).contains(&pages), "{pages} pages read");
+    assert_eq!(pages, 4, "the newest 16 turns are 4 pages of 4");
 }
 
 /// The thread could not be read back for what is owed outside the
