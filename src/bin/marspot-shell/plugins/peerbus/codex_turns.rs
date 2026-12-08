@@ -25,6 +25,10 @@ pub(super) struct CodexTurns {
     /// The turns that ended unheard, or whose start was, were read
     /// (`codex_unheard`).
     pub(super) ends_read: bool,
+    /// After a read of them failed: when to read them again, and how
+    /// many reads failed in a row.
+    pub(super) ends_again_at: Option<i64>,
+    pub(super) ends_fails: u8,
     /// The last turn that had an item other than a user message: a
     /// queued message that comes after one was steered into a turn
     /// already working, and did not start it.

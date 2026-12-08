@@ -38,7 +38,7 @@ const HAND_SETTLE_MS: i64 = 150_000;
 /// After a thread could not be read: when to read it again, and how many
 /// reads in a row are tried before it is left until it is followed anew
 /// or a new message process takes over.
-const READ_AGAIN_MS: i64 = 15_000;
+pub(super) const READ_AGAIN_MS: i64 = 15_000;
 pub(super) const READ_TRIES: u8 = 5;
 /// Pages of a thread's queue read at most.
 const QUEUE_PAGES: usize = 64;

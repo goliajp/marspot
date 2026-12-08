@@ -313,3 +313,6 @@ fn a_codex_marspot_started_or_resumed_is_not_held() {
     serve(&mut r, typed);
     assert_eq!(tick(&r, &mut g, &host, None), (Col::P0, 0));
 }
+
+#[path = "codex_unheard_retry_tests.rs"]
+mod retry;
