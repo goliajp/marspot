@@ -72,7 +72,9 @@ fn a_login_object_has_every_field_null_until_known_and_reads_back() {
         last_refresh: Some(NOW - 86_400),
         logged_in: Some(false),
         read_at: Some(NOW),
+        stored_at: Some(NOW - 60),
     };
+    assert_eq!(l.get("stored_at"), None, "written only when known");
     let a = Account { name: "Kimi 1".into(), login: login.clone(), ..Account::default() };
     let row = row_of(&a);
     assert_eq!(row.at(&["login", "expires_at"]).and_then(Value::str), Some(iso_utc(NOW + 3 * 86_400).as_str()));

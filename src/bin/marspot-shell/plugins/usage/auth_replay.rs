@@ -46,6 +46,12 @@ impl Passes {
         std::fs::write(self.home.join(format!(".claude-profile-{n}/.credentials.json")), login).unwrap();
     }
 
+    /// Profile `n` is logged in with `token`, stored with no end.
+    pub(super) fn login_without_end(&self, n: u8, token: &str) {
+        let login = format!(r#"{{"claudeAiOauth":{{"accessToken":"{token}"}}}}"#);
+        std::fs::write(self.home.join(format!(".claude-profile-{n}/.credentials.json")), login).unwrap();
+    }
+
     /// No login is stored for profile `n` any more.
     pub(in crate::plugins) fn logout(&self, n: u8) {
         std::fs::remove_file(self.home.join(format!(".claude-profile-{n}/.credentials.json"))).unwrap();

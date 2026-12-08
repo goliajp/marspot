@@ -66,7 +66,8 @@ pub(super) fn refused(a: &mut Account, http: Option<u16>, current: bool, at: i64
 }
 
 /// No login of `a` was found stored.  One was before if it was ever
-/// read or the end of its token is known; the feed keeps both.
+/// read, the end of its token is known or one was found stored; the
+/// feed keeps all three.
 pub(super) fn missing(a: &mut Account, at: i64) {
     looked(a, Look::Missing { seen: was_stored(a) }, None, at);
     a.read = ReadState::AuthFailed;
@@ -78,7 +79,7 @@ pub(super) fn missing_closes(a: &Account, at: i64) -> bool {
 }
 
 fn was_stored(a: &Account) -> bool {
-    a.has_reading() || a.login.access_expires_at.is_some()
+    a.has_reading() || a.login.access_expires_at.is_some() || a.login.stored_at.is_some()
 }
 
 /// This look said nothing about the login of `a`.

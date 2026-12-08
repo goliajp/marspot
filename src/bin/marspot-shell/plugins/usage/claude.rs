@@ -62,6 +62,7 @@ fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, 
             account.tier = tier;
         }
         account.login.access_expires_at = login.expires_at;
+        account.login.stored_at = Some(now);
     }
     match asked.got {
         // a refusal is dated when it came: the second look counts from it

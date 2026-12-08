@@ -161,6 +161,29 @@ fn a_login_found_once_and_never_read_is_a_logout_when_it_is_gone() {
     }
 }
 
+/// The same for a login stored with no end for its token, which the
+/// endpoint never answered: only finding it stored says it was there.
+#[test]
+fn a_login_with_no_end_found_once_and_never_read_is_a_logout_when_it_is_gone() {
+    let _state = sandbox_state_dir();
+    for restart in [false, true] {
+        let tmp = TempDir::new(&format!("auth-found-no-end-{restart}"));
+        let mut p = unread(&tmp);
+        p.login_without_end(1, "tok-a");
+        p.pass(NOW, |_| panic!("nothing is in doubt"));
+        assert_eq!((p.held[0].status(), p.held[0].read.clone()), ("unknown", ReadState::Unreachable));
+        assert_eq!(p.held[0].login.access_expires_at, None);
+        p.logout(1);
+        if restart {
+            p.restart();
+        }
+        p.pass(NOW + 300, |_| panic!("nothing is in doubt"));
+        assert_eq!(p.held[0].status(), "unknown", "one miss closes nothing");
+        p.pass(NOW + 600, |_| panic!("nothing is in doubt"));
+        assert_eq!((p.held[0].status(), p.held[0].auth), ("auth_error", Auth::LoggedOut), "restart: {restart}");
+    }
+}
+
 /// The token in a file left over from before the keychain held the
 /// login, read while the keychain is locked, is refused every time.
 #[test]

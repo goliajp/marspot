@@ -20,6 +20,10 @@ pub(super) struct Login {
     pub logged_in: Option<bool>,
     /// Unix seconds these were read.
     pub read_at: Option<i64>,
+    /// Unix seconds a login was last found stored for the account, for
+    /// one whose token gives no end and that was never read: finding
+    /// none later is then a login gone.
+    pub stored_at: Option<i64>,
 }
 
 fn opt_iso(t: Option<i64>) -> Value {
@@ -32,13 +36,18 @@ fn iso_at(v: &Value, key: &str) -> Option<i64> {
 
 impl Login {
     pub(super) fn value(&self) -> Value {
-        obj([
+        let mut v = obj([
             ("expires_at", opt_iso(self.expires_at)),
             ("access_expires_at", opt_iso(self.access_expires_at)),
             ("last_refresh", opt_iso(self.last_refresh)),
             ("logged_in", self.logged_in.map_or(Value::Null, Value::from)),
             ("read_at", opt_iso(self.read_at)),
-        ])
+        ]);
+        // only Claude's reader sets it; the other agents' rows stay as they were
+        if let Some(t) = self.stored_at {
+            v.set("stored_at", iso_utc(t).into());
+        }
+        v
     }
 
     /// The `login` object of a row this module wrote; all unknown for
@@ -53,6 +62,7 @@ impl Login {
             last_refresh: iso_at(l, "last_refresh"),
             logged_in: l.get("logged_in").and_then(Value::bool),
             read_at: iso_at(l, "read_at"),
+            stored_at: iso_at(l, "stored_at"),
         }
     }
 }
