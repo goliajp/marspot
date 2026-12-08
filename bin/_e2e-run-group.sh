@@ -49,10 +49,10 @@ run_group_note() {
 }
 
 # run_group_end: every other process of this run's group told to stop,
-# this one not
+# this one not.  The run leads its group (run_as_group), so the group's id
+# is $$, read with no command substitution: it runs in a stop whose
+# writes may have failed (bin/test-e2e-remote.sh's interrupted)
 run_group_end() {
-  local pg
-  pg=$(ps -o pgid= -p $$ | tr -d ' ')
   trap '' INT TERM HUP
-  kill -TERM -- "-$pg" 2>/dev/null || true
+  kill -TERM -- "-$$" 2>/dev/null || true
 }

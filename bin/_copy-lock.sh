@@ -87,9 +87,14 @@ copy_lock_clear() {
   return 0
 }
 
-# copy_lock_held DIR: true while DIR is this shell's lock
+# copy_lock_held DIR: true while DIR is this shell's lock.  Read with no
+# command substitution: bash 3.2 keeps the text of a write that failed
+# buffered, and the next command substitution returns it with its own
+# output
 copy_lock_held() {
-  [[ "$(cat "$1/pid" 2>/dev/null || true)" == "$$" ]]
+  local pid=""
+  read -r pid 2>/dev/null <"$1/pid" || true
+  [[ $pid == "$$" ]]
 }
 
 # copy_lock_drop DIR: removes DIR when it is this shell's lock; a lock

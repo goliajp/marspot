@@ -10,6 +10,10 @@
 #           (the sync tool and what it started) is stopped.
 #   lockwait: while the suite waits for the host's lock.  No state dir is
 #           left on the far side.
+#   filtergone, outgone: the same wait, the TERM arriving once the filter
+#           of the hold's output (filtergone) or the reader of the run's
+#           own output (outgone) has ended.  The stop's writes find no
+#           reader; it still stops the far side and removes the lock.
 #   orphan: the script that started the run is killed alone, by its pid.
 #           The run, a group of its own (its id in the local lock), stops
 #           as if told to, and no process of that group is left.
@@ -50,17 +54,26 @@ source "$ROOT/bin/_e2e-driver-stubs.sh"
 trap cleanup EXIT
 
 # $1 scenario, $2 the file whose appearance says the driver is where it
-# should be stopped.  Sets rc to the driver's exit status.
+# should be stopped, $3 (optional) a command run just before the TERM.
+# In "outgone" the driver's output goes through a reader that says who it
+# is (out.who) on to driver.log.  Sets rc to the driver's exit status.
 run_until_term() {
   local S="$T/$1" i
-  PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" \
-    "$S/root/bin/test-e2e-remote.sh" test-first.sh test-second.sh >"$S/driver.log" 2>&1 &
+  if [[ $1 == outgone ]]; then
+    PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" \
+      "$S/root/bin/test-e2e-remote.sh" test-first.sh test-second.sh \
+      > >(sh -c 'echo $$ >"$1/out.who"; exec cat >"$1/driver.log"' _ "$S") 2>&1 &
+  else
+    PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" \
+      "$S/root/bin/test-e2e-remote.sh" test-first.sh test-second.sh >"$S/driver.log" 2>&1 &
+  fi
   drv=$!
   for ((i = 0; i < 100; i++)); do
     [[ -f $S/$2 ]] && break
     sleep 0.1
   done
   [[ -f $S/$2 ]] || { echo "FAIL: $1: the driver never got to $2"; cat "$S/driver.log"; exit 1; }
+  [[ -z ${3:-} ]] || "$3" "$S" || { echo "FAIL: $1: the step before TERM failed"; cat "$S/driver.log"; exit 1; }
   kill -TERM "$drv"
   for ((i = 0; i < 100; i++)); do
     kill -0 "$drv" 2>/dev/null || break
@@ -144,6 +157,54 @@ check "exit 130 (got $rc)" test "$rc" -eq 130
 check "the suite was never started" test ! -e "$S/suite.pid"
 check "no state dir was left" bash -c "! ls -d '$S'/tmp/msp-e2e-* 2>/dev/null"
 ((failed > before_lw)) && dump lockwait
+
+# The stop that ends the run's group ends the filter of the hold's output
+# (remote_held's tee and sed, and the subshell they run in) too; when that
+# is over before the driver acts on the TERM, the stop's first line has
+# no reader where the waiting command's output went
+filter_gone() {
+  local i tee parent
+  for ((i = 0; i < 100; i++)); do [[ -s $1/tee.who ]] && break; sleep 0.1; done
+  tee="$(cat "$1/tee.who")"
+  parent="$(ps -o ppid= -p "$tee" | tr -d ' ')"
+  kill -TERM "$tee"
+  gone "$tee" && gone "$parent"
+}
+
+echo "filtergone: TERM after the filter of the hold's output has ended"
+before_fg=$failed
+setup filtergone
+run_until_term filtergone lockwait.pid filter_gone
+S="$T/filtergone"
+check "exit 130 (got $rc)" test "$rc" -eq 130
+check "it said it was stopping" grep -q '==> interrupted; stopping the run' "$S/driver.log"
+check "the remote process group was told to stop" grep -q 'kill -TERM -- -.*marspot-e2e-.*\.pgid' "$S/ssh.log"
+check "the local lock was removed" test ! -e "$LOCK"
+check "and never taken for another's" bash -c "! grep -q \"not this run's lock\" '$S/driver.log'"
+check "the suite was never started" test ! -e "$S/suite.pid"
+((failed > before_fg)) && dump filtergone
+
+# the reader of the driver's own output ends first, as a `| tee` does on
+# Ctrl-C; the run's group is written down before
+out_gone() {
+  [[ -f $LOCK/pgid ]] || { echo "FAIL: outgone: the run wrote no pgid"; return 1; }
+  og_pg="$(cat "$LOCK/pgid")"
+  kill -TERM "$(cat "$1/out.who")"
+  gone "$(cat "$1/out.who")"
+}
+
+echo "outgone: TERM after the reader of the driver's own output has ended"
+before_og=$failed
+og_pg=""
+setup outgone
+run_until_term outgone lockwait.pid out_gone
+S="$T/outgone"
+for ((i = 0; i < 150; i++)); do pgrep -g "${og_pg:-0}" >/dev/null || break; sleep 0.1; done
+check "exit 130 (got $rc)" test "$rc" -eq 130
+check "the remote process group was told to stop" grep -q 'kill -TERM -- -.*marspot-e2e-.*\.pgid' "$S/ssh.log"
+check "the local lock was removed" test ! -e "$LOCK"
+check "no process of the run's group is left" bash -c "! pgrep -g '${og_pg:-0}' >/dev/null"
+((failed > before_og)) && dump outgone
 
 echo "old: the suite passes; earlier runs of ours left paths behind"
 before_old=$failed

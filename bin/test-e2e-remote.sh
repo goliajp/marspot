@@ -172,17 +172,32 @@ source "$ROOT/bin/_e2e-attempt.sh"
 
 # Told to stop (Ctrl-C, a TERM, the terminal or ssh going away): stop
 # the suite running now, clean its sandbox, and start no other.
+#
+# The trap runs inside whatever command it interrupted, with that
+# command's redirections: waiting in a hold, stdout is the filter of the
+# hold's output (remote_held), which the same stop ends.  So the stop
+# writes to the run's own output, saved here (7, 8).  That one may be
+# gone too (a `| tee` ended by the same Ctrl-C): a write with no reader
+# must not end the shell half way through the stop, by SIGPIPE or by
+# errexit on the failed write, so PIPE is ignored and errexit is off.
+# bash 3.2 keeps a failed write's text in its stdout buffer and the next
+# command substitution's child flushes it into its own output, so nothing
+# the stop and the EXIT trap decide on is read through one (run_group_end,
+# copy_lock_held).
+exec 7>&1 8>&2
 current_sd=""
 interrupted() {
   # a second signal does not start this again half way
   trap : INT TERM HUP
+  trap '' PIPE
+  set +e
   echo "==> interrupted; stopping the run on $HOST"
   stop_remote
   [[ -n $current_sd ]] && reap_sandbox "$current_sd"
   drop_run_files
   run_group_end
   exit 130
-}
+} >&7 2>&8
 trap interrupted INT TERM HUP
 trap 'copy_lock_drop "$LOCK_LOCAL"' EXIT
 

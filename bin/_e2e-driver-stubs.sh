@@ -153,9 +153,14 @@ case "\$cmd" in
 esac
 exit 0
 EOF
-  # in "lockwait" the lock is never got: another job holds it all along
+  # in "lockwait" (and "filtergone", "outgone") the lock is never got:
+  # another job holds it all along
   local held=""
-  [[ $1 == lockwait ]] && held="echo \$\$ >\"$S/lockwait.pid\"; sleep 30 & wait; exit 143"
+  [[ $1 == lockwait || $1 == filtergone || $1 == outgone ]] &&
+    held="echo \$\$ >\"$S/lockwait.pid\"; sleep 30 & wait; exit 143"
+  # the filter of a hold's output (remote_held) says who it is; not a
+  # .pid file, which cleanup would signal long after it ended
+  printf '#!/bin/bash\necho $$ >"%s/tee.who"\nexec /usr/bin/tee "$@"\n' "$S" >"$S/stubs/tee"
   cat >"$S/stubs/bench-lock" <<EOF
 #!/bin/bash
 if [[ \$1 == status ]]; then
