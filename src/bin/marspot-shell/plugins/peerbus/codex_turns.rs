@@ -20,6 +20,9 @@ pub(super) struct CodexTurns {
     /// The last turn a user message was seen in, and whether the person
     /// typed one of them.
     prompted: Option<(String, bool)>,
+    /// A turn already running when this started listening, whose
+    /// listing had no user message: what started it is not known here.
+    opened_unseen: Option<String>,
     /// The ids of the messages marspot handed the thread lately.
     pub(super) handed: super::seen::Seen,
     /// The turns that ended unheard, or whose start was, were read
@@ -66,9 +69,12 @@ impl CodexTurns {
 
     /// `turn` ended, heard live: whether it was the person's.  With no
     /// user message seen in it, it had none or took it up before this
-    /// was listening; the thread is read again, which knows.
+    /// was listening; the thread is read again, which knows.  So too
+    /// when only marspot's messages were seen in a turn whose start
+    /// came before this was listening.
     pub(super) fn heard_end(&mut self, turn: &str) -> bool {
-        if self.prompted.as_ref().is_none_or(|(t, _)| t != turn) {
+        let unseen = self.opened_unseen.take_if(|t| t == turn).is_some();
+        if self.prompted.as_ref().is_none_or(|(t, _)| t != turn) || (unseen && !self.own(turn)) {
             self.ends_read = false;
         }
         self.own(turn)
@@ -87,6 +93,9 @@ impl CodexTurns {
                 // a running turn's end will be heard, what it took up
                 // before is only read here
                 items.iter().for_each(|i| self.prompt(id, i));
+                if !items.iter().any(|i| i.str_at("type") == Some("userMessage")) {
+                    self.opened_unseen = Some(id.to_string());
+                }
             }
         }
     }
@@ -182,6 +191,25 @@ mod tests {
         assert_eq!(text_of(&turn).as_deref(), Some("x"));
         assert_eq!(client_ids(&turn), vec!["q-1".to_string()]);
         assert_eq!(opened_ids(&turn), vec!["q-1".to_string()]);
+    }
+
+    /// Listening began in the middle of a turn whose listing showed no
+    /// user message; marspot then steered one in.  Who started the turn
+    /// is not known here, so its end is read back from the thread.
+    #[test]
+    fn a_turn_joined_midway_is_read_back_though_marspot_steered_into_it() {
+        let mut t = CodexTurns::default();
+        t.listed(&[parse(r#"{"id":"t1","status":"inProgress","items":[]}"#).unwrap()]);
+        t.handed.again(Some("m-1"));
+        t.prompt("t1", &parse(r#"{"type":"userMessage","id":"u","clientId":"m-1","content":[]}"#).unwrap());
+        t.ends_read = true;
+        assert!(!t.heard_end("t1"));
+        assert!(!t.ends_read, "read again");
+        // a turn seen from its start, into which only marspot wrote
+        t.prompt("t2", &parse(r#"{"type":"userMessage","id":"u","clientId":"m-1","content":[]}"#).unwrap());
+        t.ends_read = true;
+        assert!(!t.heard_end("t2"));
+        assert!(t.ends_read, "known to be marspot's");
     }
 
     /// A message steered into a turn that already said something did
