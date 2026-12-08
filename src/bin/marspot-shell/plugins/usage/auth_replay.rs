@@ -16,6 +16,8 @@ pub(in crate::plugins) struct Passes {
     dir: PathBuf,
     feed: PathBuf,
     pub(super) held: Vec<Account>,
+    /// The `claude` asked about each login; none at first.
+    cli: Option<PathBuf>,
 }
 
 fn script(at: &Path, body: &str) {
@@ -35,7 +37,7 @@ impl Passes {
         );
         script(&dir.join("curl"), &curl);
         script(&dir.join("security"), "#!/bin/sh\nexit 44\n");
-        Passes { home: home.into(), dir: dir.into(), feed: feed.into(), held: Vec::new() }
+        Passes { home: home.into(), dir: dir.into(), feed: feed.into(), held: Vec::new(), cli: None }
     }
 
     /// Profile `n` is logged in with `token`, which ends at `ends`.
@@ -53,6 +55,13 @@ impl Passes {
     /// 44, as at the start, is that it has no such item.
     pub(in crate::plugins) fn keychain_exits(&self, code: i32) {
         script(&self.dir.join("security"), &format!("#!/bin/sh\nexit {code}\n"));
+    }
+
+    /// From now on `claude auth status --json` prints `status`.
+    pub(super) fn cli_says(&mut self, status: &str) {
+        let bin = self.dir.join("claude");
+        script(&bin, &format!("#!/bin/sh\ncat <<'EOF'\n{status}\nEOF\n"));
+        self.cli = Some(bin);
     }
 
     /// The app starts again: what it holds is what the feed has.
@@ -83,8 +92,8 @@ impl Passes {
         let accounts = http::with_curl(self.dir.join("curl"), || {
             with_keychain(self.dir.join("security"), || {
                 let mut clock = Clock::with_wait(now, |_| between(self));
-                // no CLI: the runner's own is never asked
-                claude::pass_by(&self.home, &waits, held, &mut clock, None)
+                // the runner's own CLI is never asked
+                claude::pass_by(&self.home, &waits, held, &mut clock, self.cli.as_deref())
             })
         });
         super::write("claude", &self.feed, &accounts, now);

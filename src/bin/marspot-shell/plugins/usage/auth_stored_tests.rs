@@ -180,3 +180,28 @@ fn a_leftover_file_refused_while_the_keychain_is_locked_closes_no_account() {
     p.pass(NOW + 1_600, |_| {});
     assert_eq!(p.held[0].status(), "auth_error");
 }
+
+/// Read with a stored login once, then switched to an API key: the
+/// CLI says it is logged in, and finding no login stored closes nothing.
+/// One the CLI says is logged out closes as before.
+#[test]
+fn a_login_replaced_by_an_api_key_closes_no_account() {
+    let _state = sandbox_state_dir();
+    for by_key in [true, false] {
+        let tmp = TempDir::new(&format!("auth-api-key-{by_key}"));
+        let mut p = read_once(&tmp);
+        let (logged_in, method) = if by_key { ("true", "api_key") } else { ("false", "none") };
+        p.cli_says(&format!(r#"{{"loggedIn":{logged_in},"authMethod":"{method}","loginExpiresAt":null}}"#));
+        p.logout(1);
+        for later in [300, 600, 900, 1_200] {
+            p.pass(NOW + later, |_| panic!("nothing is in doubt"));
+            if by_key {
+                assert_ne!(p.held[0].auth, Auth::LoggedOut, "at +{later}");
+                assert_eq!(p.held[0].status(), "allowed", "at +{later}");
+            }
+        }
+        if !by_key {
+            assert_eq!((p.held[0].status(), p.held[0].auth), ("auth_error", Auth::LoggedOut));
+        }
+    }
+}

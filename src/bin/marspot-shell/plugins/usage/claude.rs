@@ -5,6 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
+use marspot_term::lx_info;
+
 use super::auth::{self, Clock};
 use super::feed::{Account, ReadState, Renew};
 
@@ -52,7 +54,8 @@ pub(super) fn apply(account: &mut Account, waits: &mut Waits, outcome: Outcome, 
 /// Ask the endpoint about one account, with the login stored now, and
 /// keep what it says; or why it was not asked: there is no login, it
 /// could not be read or has run out, or the endpoint said to stay away.
-fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, now: i64, clock: &Clock) {
+/// `cli` is asked before a login found missing closes the account.
+fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, now: i64, clock: &Clock, cli: Option<&Path>) {
     let asked = ask(dir, home, waits, now, KEYCHAIN_WITHIN);
     if let Some(login) = asked.login {
         if let Some(tier) = login.tier {
@@ -64,6 +67,16 @@ fn poll(dir: &ConfigDir, home: &Path, account: &mut Account, waits: &mut Waits, 
         // a refusal is dated when it came: the second look counts from it
         Ok(refused @ Outcome::AuthError { .. }) => apply(account, waits, refused, clock.at()),
         Ok(outcome) => apply(account, waits, outcome, now),
+        // once stored, now an API key or a token from the environment:
+        // the CLI is logged in and the account works
+        Err(Skip::NoLogin)
+            if auth::missing_closes(account, clock.at())
+                && cli.and_then(|bin| super::login_read::claude_logged_in(bin, &dir.path, home)) == Some(true) =>
+        {
+            lx_info!("usage.auth.no_stored_login", "logged in without a stored login; not closed", account = account.name.clone());
+            auth::silent(account, now);
+            account.read = ReadState::NotCollected
+        }
         Err(Skip::NoLogin) => auth::missing(account, clock.at()),
         Err(Skip::Unreadable) => {
             auth::silent(account, now);
@@ -128,7 +141,7 @@ pub(super) fn pass(home: &Path, waits_file: &Path, held: Vec<Account>, now: i64)
 /// [`pass`] by `clock`, `cli` the one asked about each login.
 pub(super) fn pass_by(home: &Path, waits_file: &Path, held: Vec<Account>, clock: &mut Clock, cli: Option<&Path>) -> Vec<Account> {
     let now = clock.began;
-    let (dirs, mut out) = read_usage(home, waits_file, held, clock);
+    let (dirs, mut out) = read_usage(home, waits_file, held, clock, cli);
     // after every account's usage: a slow CLI holds up no reading, and
     // all of its calls together take at most one call's limit
     let until = std::time::Instant::now() + super::login_read::CLAUDE_WITHIN;
@@ -136,19 +149,19 @@ pub(super) fn pass_by(home: &Path, waits_file: &Path, held: Vec<Account>, clock:
         super::login_read::claude(cli, &dir.path, home, &dir.name, &mut account.login, now, until);
     }
     // the calls above take up the time before it
-    look_again(&dirs, home, waits_file, &mut out, clock);
+    look_again(&dirs, home, waits_file, &mut out, clock, cli);
     out
 }
 
 /// The second look at each login that came in doubt in this pass: the
 /// CLI may have renewed it since.
-fn look_again(dirs: &[ConfigDir], home: &Path, waits_file: &Path, accounts: &mut [Account], clock: &mut Clock) {
+fn look_again(dirs: &[ConfigDir], home: &Path, waits_file: &Path, accounts: &mut [Account], clock: &mut Clock, cli: Option<&Path>) {
     if !clock.second_look(accounts) {
         return;
     }
     let mut waits = Waits::load(waits_file);
     for (dir, account) in dirs.iter().zip(accounts).filter(|(_, a)| a.auth.look_again_at(clock.began).is_some()) {
-        poll(dir, home, account, &mut waits, clock.at(), clock);
+        poll(dir, home, account, &mut waits, clock.at(), clock, cli);
         account.expire(clock.at());
     }
     let _ = waits.store(waits_file, clock.at());
@@ -156,7 +169,7 @@ fn look_again(dirs: &[ConfigDir], home: &Path, waits_file: &Path, accounts: &mut
 
 /// The usage half of a pass: each config directory's account, in the
 /// directories' order, asked for its usage.
-pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, clock: &Clock) -> (Vec<ConfigDir>, Vec<Account>) {
+pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, clock: &Clock, cli: Option<&Path>) -> (Vec<ConfigDir>, Vec<Account>) {
     let now = clock.began;
     let mut waits = Waits::load(waits_file);
     waits.prune(now);
@@ -169,7 +182,7 @@ pub(super) fn read_usage(home: &Path, waits_file: &Path, held: Vec<Account>, clo
             None => Account::default(),
         };
         adopt(&mut account, dir);
-        poll(dir, home, &mut account, &mut waits, now, clock);
+        poll(dir, home, &mut account, &mut waits, now, clock, cli);
         account.expire(now);
         out.push(account);
     }

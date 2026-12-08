@@ -133,6 +133,13 @@ fn claude_status(bin: &Path, dir: &Path, home: &Path, within: Duration) -> Optio
     parse_claude_status(&out.stdout)
 }
 
+/// Whether the CLI at `bin` says config directory `dir` is logged in,
+/// asked now: with no login stored, by an API key or a token from the
+/// environment.  None when it gave no answer.
+pub(super) fn claude_logged_in(bin: &Path, dir: &Path, home: &Path) -> Option<bool> {
+    claude_status(bin, dir, home, CLAUDE_WITHIN)?.1
+}
+
 /// When each config directory was last asked, answered or not.
 static ASKED: Mutex<Option<HashMap<PathBuf, i64>>> = Mutex::new(None);
 
