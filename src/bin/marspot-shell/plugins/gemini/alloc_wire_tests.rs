@@ -227,6 +227,17 @@ fn gemini_allocation_a_dialog_is_timed_per_gemini() {
     assert_eq!(p.look(&s, NOW + 140).map(|l| l.started), None, "not quiet: no read and nothing kept");
 }
 
+/// `gemini --resume` right after the last gemini stopped at its dialog:
+/// until the new one draws, the screen is still the old dialog.
+#[test]
+fn gemini_allocation_a_dialog_before_a_new_gemini_draws_is_not_its_own() {
+    let mut p = AllocPass { screen: |_| Some("│ Usage limit reached for gemini-3-pro-preview. Your quota will reset after 2h. │\n│ ● 1. Stop │".into()), ..AllocPass::default() };
+    let written = Some(SystemTime::now());
+    assert!(p.read(SID, NOW, written, NOW + 2).dialog.is_none());
+    assert!(p.dialog_since.is_empty(), "no time kept for it");
+    assert_eq!(p.read(SID, NOW, written, NOW + 15).dialog.map(|d| d.at), Some(NOW + 15), "still up once it has drawn: its own");
+}
+
 #[test]
 fn gemini_allocation_an_old_limit_line_on_screen_is_no_refusal() {
     let mut w = World::new("gemini-wire-history", true);

@@ -61,7 +61,7 @@ fn the_dialog_of_the_gemini_a_pick_replaces_does_not_end_the_pick() {
     assert!(w.pass_with(AgentAllocation::Live, seen(None, quiet), now).is_empty(), "the pick holds");
     w.plugin.alloc.looks.clear();
     let new = AllocSeen { started_at: now, ..seen(None, quiet) };
-    assert_eq!(w.pass_with(AgentAllocation::Live, new, now + 1), [(SID, "gemini.profile_switch")], "the new gemini refused");
+    assert_eq!(w.pass_with(AgentAllocation::Live, new, now + 30), [(SID, "gemini.profile_switch")], "the new gemini refused");
 }
 
 #[test]

@@ -49,6 +49,10 @@ const TOOL_AFTER_US: u64 = 10_000_000;
 /// within one quiet stretch; after the last, it is not read again.
 const REREAD: [i64; 3] = [20, 60, 300];
 
+/// A gemini this many seconds old has drawn its own screen over what
+/// the one before it left, and no turn of its own has met a limit yet.
+const DRAWN_S: i64 = 10;
+
 /// A pane is moved at most this often.
 const MOVE_GAP: Duration = Duration::from_secs(600);
 
@@ -129,8 +133,10 @@ impl AllocPass {
         let got = (self.screen)(sid);
         let screen = got.as_deref().unwrap_or_default();
         // timed from when it was first seen, so a "reset after" in it
-        // does not move with every read
-        let dialog = match from_screen(screen, now) {
+        // does not move with every read; a gemini just started has not
+        // drawn yet, and a dialog then is the one that ended the last
+        let shown = (now - started >= DRAWN_S).then(|| from_screen(screen, now)).flatten();
+        let dialog = match shown {
             Some(d) => {
                 let kept = self.dialog_since.get(&sid).filter(|(by, scope, _)| *by == started && *scope == d.scope).map(|(_, _, t)| *t);
                 if kept.is_none() {
