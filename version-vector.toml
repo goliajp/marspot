@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1434"  # a cancelled control call wakes on a closed socket pair, not a shutdown it can miss
+shell   = "0.7.1435"  # the Codex app-server reader ends on a closed socket pair
 core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
 session = "0.11.563"  # a pane's PATH starts with binaries/current

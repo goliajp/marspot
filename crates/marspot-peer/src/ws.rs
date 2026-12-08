@@ -3,13 +3,16 @@
 //! app-server-control.sock`).  Client side only: text messages out,
 //! text messages in, pings answered, fragments reassembled.
 
+use std::cell::Cell;
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::sha1::{base64, sha1};
+use crate::wake::{self, Ready};
 
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 /// Largest message accepted.  The app-server's biggest answers are
@@ -27,6 +30,10 @@ pub struct Ws {
 /// writer, so a reader on its own thread keeps the connection alive.
 pub struct WsReader {
     s: UnixStream,
+    /// Reads as ended once [`WsWriter::shutdown`] runs (see `crate::wake`).
+    wake: UnixStream,
+    /// How long one read waits; None: until data or a shutdown.
+    timeout: Cell<Option<Duration>>,
     buf: Vec<u8>,
     partial: Option<Vec<u8>>,
     w: WsWriter,
@@ -37,6 +44,8 @@ pub struct WsReader {
 #[derive(Clone)]
 pub struct WsWriter {
     s: Arc<Mutex<UnixStream>>,
+    /// The other end of the reader's `wake`; closed by `shutdown`.
+    wake: Arc<Mutex<Option<UnixStream>>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -53,13 +62,14 @@ fn proto(what: &str) -> io::Error {
 impl Ws {
     pub fn connect(path: &Path, timeout: Duration) -> io::Result<Ws> {
         let s = marspot_term::uds_path::connect(path)?;
-        s.set_read_timeout(Some(timeout))?;
         s.set_write_timeout(Some(timeout))?;
         let mut nonce = [0u8; 16];
         crate::rand::fill(&mut nonce);
         let key = base64(&nonce);
-        let w = WsWriter { s: Arc::new(Mutex::new(s.try_clone()?)) };
-        let mut ws = Ws { r: WsReader { s, buf: Vec::new(), partial: None, w: w.clone() }, w };
+        let (held, wake) = marspot_term::exec_lock::pair()?;
+        let w = WsWriter { s: Arc::new(Mutex::new(s.try_clone()?)), wake: Arc::new(Mutex::new(Some(held))) };
+        let r = WsReader { s, wake, timeout: Cell::new(Some(timeout)), buf: Vec::new(), partial: None, w: w.clone() };
+        let mut ws = Ws { r, w };
         let req = format!(
             "GET / HTTP/1.1\r\nHost: localhost\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
@@ -81,7 +91,7 @@ impl Ws {
     }
 
     pub fn set_read_timeout(&self, d: Option<Duration>) -> io::Result<()> {
-        self.r.s.set_read_timeout(d)
+        self.r.set_read_timeout(d)
     }
 
     pub fn send_text(&mut self, text: &str) -> io::Result<()> {
@@ -130,6 +140,7 @@ impl WsWriter {
     /// Stop both halves: a reader blocked on this connection returns.
     pub fn shutdown(&self) {
         let _ = self.s.lock().unwrap_or_else(|p| p.into_inner()).shutdown(std::net::Shutdown::Both);
+        drop(self.wake.lock().unwrap_or_else(|p| p.into_inner()).take());
     }
 }
 
@@ -152,11 +163,19 @@ impl WsReader {
     /// `WouldBlock`, and a partial message stays buffered for the next
     /// call.
     pub fn set_read_timeout(&self, d: Option<Duration>) -> io::Result<()> {
-        self.s.set_read_timeout(d)
+        self.timeout.set(d);
+        Ok(())
     }
 
     fn fill(&mut self) -> io::Result<()> {
+        let until = self.timeout.get().map(|d| Instant::now() + d);
+        match wake::wait(self.s.as_raw_fd(), wake::READ, self.wake.as_raw_fd(), until)? {
+            Ready::Fd => {}
+            Ready::Woken => return Err(wake::woken()),
+            Ready::TimedOut => return Err(io::ErrorKind::WouldBlock.into()),
+        }
         let mut chunk = [0u8; 64 << 10];
+        // this is the socket's only reader, so a ready read does not block
         let n = self.s.read(&mut chunk)?;
         if n == 0 {
             return Err(io::ErrorKind::UnexpectedEof.into());
@@ -244,17 +263,7 @@ mod tests {
     /// checked against the spec rather than against itself.
     fn serve(listener: UnixListener, frames: Vec<Vec<u8>>) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {
-            let (mut c, _) = listener.accept().unwrap();
-            let mut req = Vec::new();
-            let mut byte = [0u8; 1];
-            while !req.ends_with(b"\r\n\r\n") {
-                c.read_exact(&mut byte).unwrap();
-                req.push(byte[0]);
-            }
-            let req = String::from_utf8(req).unwrap();
-            let key = req.lines().find_map(|l| l.strip_prefix("Sec-WebSocket-Key: ")).unwrap().trim().to_string();
-            let accept = base64(&sha1(format!("{key}{GUID}").as_bytes()));
-            write!(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").unwrap();
+            let mut c = upgraded(&listener);
             for f in frames {
                 c.write_all(&f).unwrap();
             }
@@ -263,6 +272,47 @@ mod tests {
             let _ = c.read_to_end(&mut rest);
             rest
         })
+    }
+
+    fn upgraded(listener: &UnixListener) -> UnixStream {
+        let (mut c, _) = listener.accept().unwrap();
+        let mut req = Vec::new();
+        let mut byte = [0u8; 1];
+        while !req.ends_with(b"\r\n\r\n") {
+            c.read_exact(&mut byte).unwrap();
+            req.push(byte[0]);
+        }
+        let req = String::from_utf8(req).unwrap();
+        let key = req.lines().find_map(|l| l.strip_prefix("Sec-WebSocket-Key: ")).unwrap().trim().to_string();
+        let accept = base64(&sha1(format!("{key}{GUID}").as_bytes()));
+        write!(c, "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n").unwrap();
+        c
+    }
+
+    /// The server keeps the connection open and silent, so only the
+    /// shutdown can end the read.
+    #[test]
+    fn shutdown_ends_a_read_that_waits_without_a_timeout() {
+        let path = sock("shut");
+        let l = UnixListener::bind(&path).unwrap();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let h = std::thread::spawn(move || {
+            let c = upgraded(&l);
+            released.recv().unwrap();
+            drop(c);
+        });
+        let (mut r, w) = Ws::connect(&path, Duration::from_secs(5)).unwrap().into_split();
+        r.set_read_timeout(None).unwrap();
+        let reader = std::thread::spawn(move || r.recv());
+        std::thread::sleep(Duration::from_millis(50));
+        let t = std::time::Instant::now();
+        w.shutdown();
+        let got = reader.join().unwrap();
+        assert!(got.is_err(), "{got:?}");
+        assert!(t.elapsed() < Duration::from_secs(2), "the read ended {:?} after the shutdown", t.elapsed());
+        release.send(()).unwrap();
+        h.join().unwrap();
+        let _ = std::fs::remove_file(&path);
     }
 
     fn sock(tag: &str) -> std::path::PathBuf {
