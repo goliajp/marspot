@@ -182,3 +182,38 @@ fn helpers_a_batch_of_five_is_not_all_on_one_account_while_two_have_a_gap() {
     let got: Vec<u8> = (0..5).map(|_| number(&pick(Agent::Codex, &homes, &a, None, &mut placed, now))).collect();
     assert!(got.iter().any(|n| *n != got[0]), "{got:?}");
 }
+
+#[test]
+fn codex_helper_credit_fallback_requires_a_live_spendable_wallet() {
+    let body = r#"{"generated_at":"1970-01-01T01:00:00Z","accounts":[
+        {"name":"Codex 1","status":"rejected","utilization_7d":1,"credits":{"enabled":true,"balance":12,"spend":"auto"}},
+        {"name":"Codex 2","status":"rejected","utilization_7d":1,"credits":{"enabled":false,"balance":0}}]}"#;
+    let pick = |text: &str, at| codex::credit_profile(text, &homes(2), Some("astra"), &Placed::default(), at);
+    assert_eq!(pick(body, 3600), Some(1));
+    assert_eq!(pick(body, 7200), None);
+    assert_eq!(pick(&body.replace("\"balance\":12", "\"balance\":0"), 3600), None);
+    assert_eq!(pick(&body.replace("\"balance\":12", "\"unlimited\":true"), 3600), Some(1));
+    assert_eq!(pick(&body.replace("\"balance\":12", "\"balance\":12,\"cap\":{\"reached\":true}"), 3600), None);
+    assert_eq!(pick(&body.replace("\"rejected\"", "\"auth_error\""), 3600), None);
+
+    let dir = marspot_term::test_env::TempDir::new("codex-helper-credits");
+    let mut env = marspot_term::test_env::EnvGuard::new();
+    env.set("MARSPOT_STATE_DIR", dir.path());
+    let path = marspot::cc_usage::own_codex_feed_path();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, body).unwrap();
+    let choose_for = |want: &Want, body: &str| {
+        let a = codex_accounts(&[1, 2], marspot::cc_usage::parse_codex(body), 3600);
+        let scene = rooms_scene(&a.rooms, &a.resets, Some("astra"), 3600);
+        choose(Agent::Codex, &homes(2), &a, &scene, Some("astra"), want, &mut Placed::default(), 3600, None)
+    };
+    let helper = Want { allow_credits: true, ..Want::new(0.5, true) };
+    let Pick::Account(paid) = choose_for(&helper, body) else { panic!("the helper could not use its credits") };
+    assert_eq!((paid.number, paid.stop_at), (1, None));
+    assert!(paid.past_stop.unwrap().contains("credits"));
+    assert!(matches!(choose_for(&Want::new(0.5, true), body), Pick::NoAccount(_)));
+    assert!(matches!(choose_for(&Want { stop_at: Some(0.8), ..helper.clone() }, body), Pick::NoAccount(_)));
+    let plan = body.replace(r#""Codex 2","status":"rejected","utilization_7d":1"#, r#""Codex 2","status":"allowed","utilization_7d":0.1"#);
+    assert_eq!(number(&choose_for(&helper, &plan)), 2);
+
+}
