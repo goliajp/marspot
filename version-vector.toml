@@ -29,5 +29,5 @@
 # `git diff` readability.
 
 shell   = "0.7.1429"  # peerbus takes a staged marspot-peer and looks in binaries/current first
-core    = "0.12.976"  # links the pane PATH that starts with binaries/current
+core    = "0.12.977"  # a closed panel forgets what the pointer lit on it
 session = "0.11.563"  # a pane's PATH starts with binaries/current

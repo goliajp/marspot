@@ -16,6 +16,9 @@
 #   2. A panel closes by its close button, Esc, a press outside it,
 #      Cmd-W and its own button, and the log names which.
 #   3. Opening a second panel closes the first; never two at once.
+#      A panel shut by its close button keeps nothing lit: a leave of
+#      the window right after finds nothing to clear, and reopened it
+#      shows no button lit.
 #   4. A header drag moves the panel by what was asked and leaves it
 #      open; reopened, it is back where it started.
 #   5. While a panel is open nothing reaches the panes: not a press
@@ -115,6 +118,7 @@ chmod +x "$RECORDER"
 STEPS=(
   wait:3000
   button:settings pointer-exit move:close pointer-exit pointer-exit move:outside pointer-exit click:close
+  pointer-exit button:settings pointer-exit click:close
   button:layout esc
   button:process shift-click:outside
   button:accounts key:cmd-w
@@ -138,6 +142,8 @@ STEPS=(
 SCRIPT="$(IFS=';'; echo "${STEPS[*]}")"
 
 EXPECTED="OPEN settings offset=0,0
+CLOSE settings by=close_button
+OPEN settings offset=0,0
 CLOSE settings by=close_button
 OPEN layout offset=0,0
 CLOSE layout by=escape
@@ -251,18 +257,18 @@ printf '%s\n' "$events" | grep -A2 '^MOVE layout' | tail -1 | grep -q '^OPEN lay
 
 # --- what the pointer lit goes dark when it leaves the window ----------
 # Left from the toolbar button it had pressed, then from the panel's
-# close button, then from a pane where nothing is lit, then from a row
-# of the context menu a right-click opened: chrome, panel, context
-# menu.  The second of two exits in a row is a move that stays outside
-# and logs nothing, so there are four lines, not five.  The menu is
-# opened only after the settings panel has been toggled shut with the
-# pointer on the toolbar: a panel shut by its close button keeps that
-# button as hovered, and the leave would count it.  The press on the
-# settings button that follows closes the menu as well as opening the
-# panel.
+# close button, then from a pane where nothing is lit: chrome, panel,
+# nothing.  The second of two exits in a row is a move that stays
+# outside and logs nothing.  Then the panel is shut by its close button
+# with the pointer on it: the leave that follows finds nothing lit, the
+# closed panel included, and the panel reopened by its toolbar button
+# has no button lit either, so that leave clears the toolbar alone.
+# Last, a leave from a row of the context menu a right-click opened.
+# The press on the settings button that follows closes the menu as
+# well as opening the panel.
 left="$(grep $'\tPOINTER_LEFT\t' "$APPLOG" | sed -E 's/.*chrome=([01]).*panel=([01]).*menu=([01]).*/\1 \2 \3/')"
-[[ "$left" == $'1 0 0\n0 1 0\n0 0 0\n0 0 1' ]] \
-  || fail "leaving the window cleared (chrome panel menu): $(printf '%s' "$left" | tr '\n' ';') -- want 1 0 0;0 1 0;0 0 0;0 0 1"
+[[ "$left" == $'1 0 0\n0 1 0\n0 0 0\n0 0 0\n1 0 0\n0 0 1' ]] \
+  || fail "leaving the window cleared (chrome panel menu): $(printf '%s' "$left" | tr '\n' ';') -- want 1 0 0;0 1 0;0 0 0;0 0 0;1 0 0;0 0 1"
 
 # --- 5. nothing got past an open panel --------------------------------
 python3 - "$REC_DIR" <<'PY' || fail "input reached a pane it should not have, or the recorder missed what it should have"

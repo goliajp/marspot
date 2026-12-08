@@ -198,6 +198,55 @@ mod tests {
         }
     }
 
+    /// A panel closed with the pointer on its close button used to keep
+    /// the button lit: the next leave of the window cleared the closed
+    /// panel again, and reopening it showed the button lit before the
+    /// pointer had moved.
+    #[test]
+    fn a_closed_panel_keeps_nothing_lit_however_it_closed() {
+        let sandbox = sandbox_state_dir();
+        let mut app = app(&sandbox);
+        let top = app.windows[0].layout.top_inset;
+        let shift = marspot::commands::SHIFT;
+        let state = |app: &CoreApp, kind: SurfaceKind| {
+            let w = &app.windows[0];
+            let i = match kind {
+                SurfaceKind::Settings => w.settings_surface.borrow().kept.surface.interaction.clone(),
+                SurfaceKind::Layout => w.layout_surface.borrow().kept.surface.interaction.clone(),
+                SurfaceKind::Shortcuts => w.shortcuts_surface.borrow().kept.surface.interaction.clone(),
+                _ => unreachable!(),
+            };
+            (i.hovered, i.pressed, i.focused)
+        };
+        let kinds = [(',', CMD, SurfaceKind::Settings), ('l', CMD | shift, SurfaceKind::Layout), ('/', CMD, SurfaceKind::Shortcuts)];
+        for (c, mods, kind) in kinds {
+            for how in ["close button", "escape", "toggle"] {
+                press(&mut app, c, mods);
+                assert_eq!(app.windows[0].panels.open(), Some(kind), "{kind:?} opens");
+                let (x, y) = centre(PanelChrome::new(app.panel_frame(0, kind), top).close);
+                app.mouse_moved(0, x, y);
+                assert!(state(&app, kind).0.is_some(), "{kind:?}: the close button lights under the pointer");
+                match how {
+                    "close button" => {
+                        app.mouse_down(0, x, y, Modifiers::default());
+                        app.mouse_up(0, 1, x, y);
+                    }
+                    "escape" => {
+                        let chord = Chord { key: Key::Esc, mods: 0 };
+                        app.key(0, chord.key_event(), chord.modifiers());
+                    }
+                    _ => press(&mut app, c, mods),
+                }
+                assert_eq!(app.windows[0].panels.open(), None, "{kind:?} closes by {how}");
+                assert_eq!(state(&app, kind), (None, None, None), "{kind:?} by {how}: nothing is kept lit");
+                assert_eq!(app.clear_hover(0), [false; 3], "{kind:?} by {how}: a leave finds nothing to clear");
+                press(&mut app, c, mods);
+                assert_eq!(state(&app, kind).0, None, "{kind:?} by {how}: reopened with nothing lit");
+                press(&mut app, c, mods);
+            }
+        }
+    }
+
     /// The key window hears every move outside it, and each one used to
     /// clear the window again and log `POINTER_LEFT`.
     #[test]

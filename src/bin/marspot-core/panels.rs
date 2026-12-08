@@ -36,17 +36,24 @@ impl CoreApp {
         let w = &mut win!(self, wi);
         w.needs_render = true;
         w.panels.log_change(w.window_id, change);
+        // The surfaces the window keeps across a close forget what the
+        // pointer and keyboard did on them here, so a closed panel has
+        // nothing lit for a later leave to clear or a reopen to show.
         match change.closed.map(|(kind, _)| kind) {
             Some(SurfaceKind::Processes) => w.process_panel = None,
             Some(SurfaceKind::Accounts) => w.cc_usage_modal = None,
-            Some(SurfaceKind::Layout) => w.layout_drag = None,
+            Some(SurfaceKind::Layout) => {
+                w.layout_drag = None;
+                w.layout_surface.borrow_mut().kept.surface.interaction.reset();
+            }
             Some(SurfaceKind::Helpers) => w.helpers_panel = None,
-            Some(SurfaceKind::Shortcuts) | Some(SurfaceKind::Settings) | None => {}
+            Some(SurfaceKind::Shortcuts) => w.shortcuts_surface.borrow_mut().kept.surface.interaction.reset(),
+            Some(SurfaceKind::Settings) => w.settings_surface.borrow_mut().kept.surface.interaction.reset(),
+            None => {}
         }
         match change.opened {
             Some(SurfaceKind::Settings) => {
                 w.settings_modal_scroll = Default::default();
-                w.settings_surface.borrow_mut().kept.surface.interaction.reset();
                 // Pick up anything edited by hand since the last look, so
                 // the panel never shows a value the file disagrees with.
                 marspot::settings::reload_if_changed();
@@ -57,7 +64,6 @@ impl CoreApp {
                 // Staged values start from the live grid on every open.
                 w.pending_grid_cols = w.grid_cols;
                 w.pending_grid_rows = w.grid_rows;
-                w.layout_surface.borrow_mut().kept.surface.interaction.reset();
                 self.reset_card_slots(wi);
                 // The card labels are directories: read them now, not
                 // up to CWD_SWEEP_INTERVAL ago.
@@ -87,8 +93,7 @@ impl CoreApp {
                 let panel = self.new_helper_panel();
                 win!(self, wi).helpers_panel = Some(panel);
             }
-            Some(SurfaceKind::Shortcuts) => w.shortcuts_surface.borrow_mut().kept.surface.interaction.reset(),
-            None => {}
+            Some(SurfaceKind::Shortcuts) | None => {}
         }
     }
 
