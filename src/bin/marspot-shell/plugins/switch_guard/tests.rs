@@ -245,7 +245,7 @@ fn a_hand_off_by_hand_holds_the_pane_as_a_pick_against_every_automatic_row() {
 
 /// The turn ends gemini's and kimi's hooks report, as the message
 /// process keeps them, end a start by hand: gemini on any turn's end,
-/// kimi only on a turn that took up no message; one that failed ends
+/// kimi only on a turn no message started; one that failed ends
 /// neither.
 #[test]
 fn a_hook_reported_turn_end_ends_a_start_by_hand() {
@@ -254,7 +254,9 @@ fn a_hook_reported_turn_end_ends_a_start_by_hand() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut turns = Turns::load(&dir);
     let report = |turns: &mut Turns, session: &str, (end, failed): (bool, bool), ids: &[&str], at_s: i64| {
-        let r = Report { pane: format!("uds:/{session}.sock"), session: session.into(), end, ids: ids.iter().map(|i| i.to_string()).collect(), opened: Vec::new(), transcript: None, text: None, who: None, failed };
+        // each message here started its turn, as marspot's wake line does
+        let ids: Vec<String> = ids.iter().map(|i| i.to_string()).collect();
+        let r = Report { pane: format!("uds:/{session}.sock"), session: session.into(), end, opened: ids.clone(), ids, transcript: None, text: None, who: None, failed };
         turns.report(r, at_s * 1000);
     };
     let started = unix_now() - 100;
@@ -276,7 +278,7 @@ fn a_hook_reported_turn_end_ends_a_start_by_hand() {
         let done = g.hook_done(sid, Some(&session), every);
         g.saw(&host, sid, id, Some(1), None, done);
         let lifted = host.said("svc.switch.person").iter().any(|l| l.contains("col=P1 on=0 why=turn_done"));
-        assert_eq!(lifted, every, "{agent}: a turn that took up a message");
+        assert_eq!(lifted, every, "{agent}: a turn a message started");
         report(&mut turns, &session, (true, false), &[], started + 30);
         let done = g.hook_done(sid, Some(&session), every);
         g.saw(&host, sid, id, Some(1), None, done);

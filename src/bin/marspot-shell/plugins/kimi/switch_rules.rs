@@ -6,9 +6,10 @@
 //! What the person is doing is read on the tick that sees the panes: a
 //! kimi started by hand (`launches::Seen`) holds its pane until a turn
 //! the person started ended (kimi's `Stop` hook with nothing left to
-//! hand over, as the message process keeps it, of a turn that took up
-//! no message: the line marspot types to wake a pane for its mail
-//! starts a turn that takes the mail), a quota refusal newer than the
+//! hand over, as the message process keeps it, of a turn no message
+//! started, though mail may have been handed at its stop: the line
+//! marspot types to wake a pane for its mail starts a turn that takes
+//! the mail), a quota refusal newer than the
 //! start reached it, its account's week renewed or another process
 //! took its place; a switch from the badge menu, or a hand-off to kimi
 //! from another agent's menu, holds the pane the same way, over the new

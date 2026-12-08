@@ -12,10 +12,11 @@
 //!
 //! What is kept here is a cache of what hooks said (`turns.state`): a
 //! lost file only means the next turn starts counting again.  It also
-//! says when each session's last turn ended, and its last turn that
-//! took up no message: the shell reads that (`ends`) as the end of a
-//! turn the person at the pane started.  A turn its hook says failed
-//! ends here as any other, and is in neither time.
+//! says when each session's last turn ended, and its last turn that no
+//! message started: the shell reads that (`ends`) as the end of a turn
+//! the person at the pane started, also one a message was taken into on
+//! the way.  A turn its hook says failed ends here as any other, and is
+//! in neither time.
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -40,10 +41,10 @@ struct Pane {
     transcript: Option<PathBuf>,
     /// How far the transcript was read.
     offset: u64,
-    /// The turn under way took up a message.
+    /// A message started the turn under way.
     took: bool,
     /// When the last turn that did not fail ended, and the last of
-    /// those that took up no message.
+    /// those that no message started.
     ended_at: Option<Ms>,
     own_ended_at: Option<Ms>,
 }
@@ -53,7 +54,7 @@ struct Pane {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Ends {
     pub ended_at: Option<Ms>,
-    /// The last end of a turn that took up no message.
+    /// The last end of a turn that no message started.
     pub own_ended_at: Option<Ms>,
 }
 
@@ -148,7 +149,7 @@ impl Turns {
             }
         }
         let turn = format!("{}:{}", p.session, p.n);
-        p.took |= !ids.is_empty();
+        p.took |= !opened.is_empty();
         let mut out = vec![Input::TurnStarted { pane: r.pane.clone(), turn: turn.clone(), ids, opened }];
         if r.end {
             p.n += 1;
@@ -317,24 +318,39 @@ mod tests {
         std::fs::remove_dir_all(&d).unwrap();
     }
 
-    /// A turn that took up a message is not the person's; one that took
-    /// none is, and both ends are read back by session.
+    /// A turn a message started is not the person's; one no message
+    /// started is, also when messages were taken into it on the way, and
+    /// both ends are read back by session.
     #[test]
-    fn a_turn_that_took_no_message_ends_as_the_persons_own() {
+    fn a_turn_no_message_started_ends_as_the_persons_own() {
         let d = dir();
         let mut turns = Turns::load(&d);
-        let r = |end: bool, ids: &[&str]| Report { pane: "p".into(), session: "g".into(), end, ids: ids.iter().map(|i| i.to_string()).collect(), opened: vec![], transcript: None, text: None, who: None, failed: false };
-        turns.report(r(false, &["m-1"]), 10);
-        turns.report(r(true, &[]), 20);
-        assert_eq!(ends(&d)["g"], Ends { ended_at: Some(20), own_ended_at: None }, "the turn took up m-1");
-        turns.report(r(true, &[]), 30);
+        let r = |end: bool, ids: &[&str], opened: &[&str]| Report {
+            pane: "p".into(),
+            session: "g".into(),
+            end,
+            ids: ids.iter().map(|i| i.to_string()).collect(),
+            opened: opened.iter().map(|i| i.to_string()).collect(),
+            transcript: None,
+            text: None,
+            who: None,
+            failed: false,
+        };
+        turns.report(r(false, &["m-1"], &["m-1"]), 10);
+        turns.report(r(true, &[], &[]), 20);
+        assert_eq!(ends(&d)["g"], Ends { ended_at: Some(20), own_ended_at: None }, "m-1 started the turn");
+        turns.report(r(true, &[], &[]), 30);
         assert_eq!(ends(&d)["g"], Ends { ended_at: Some(30), own_ended_at: Some(30) });
-        let failed = Report { failed: true, ..r(true, &["m-2"]) };
-        assert!(matches!(&turns.report(failed, 35)[1], Input::TurnEnded { turn, .. } if turn == "g:2"), "a failed turn ends for the mail");
-        assert_eq!(ends(&d)["g"], Ends { ended_at: Some(30), own_ended_at: Some(30) }, "and is no end of a person's");
-        turns.report(r(false, &["m-3"]), 40);
+        // the person's turn, a message handed at its stop
+        turns.report(r(false, &["m-4"], &[]), 31);
+        turns.report(r(true, &[], &[]), 32);
+        assert_eq!(ends(&d)["g"], Ends { ended_at: Some(32), own_ended_at: Some(32) }, "m-4 rode along");
+        let failed = Report { failed: true, ..r(true, &["m-2"], &[]) };
+        assert!(matches!(&turns.report(failed, 35)[1], Input::TurnEnded { turn, .. } if turn == "g:3"), "a failed turn ends for the mail");
+        assert_eq!(ends(&d)["g"], Ends { ended_at: Some(32), own_ended_at: Some(32) }, "and is no end of a person's");
+        turns.report(r(false, &["m-3"], &["m-3"]), 40);
         let again = Turns::load(&d);
-        assert!(again.panes["p"].took, "a turn under way keeps what it took across a restart");
+        assert!(again.panes["p"].took, "a turn under way keeps what started it across a restart");
         assert!(ends(&d.join("none")).is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }

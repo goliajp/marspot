@@ -22,7 +22,7 @@ impl Guard {
 
     /// When the last turn of `session` in pane `sid` ended that the
     /// person started, as the agent's hook told the message process:
-    /// any turn when `every`, else one that took up no message.  Read
+    /// any turn when `every`, else one no message started.  Read
     /// only while a start by hand holds the pane.
     pub(crate) fn hook_done(&mut self, sid: u64, session: Option<&str>, every: bool) -> Option<i64> {
         if !matches!(self.holds.held(sid), Some((By::Hand(_), _))) {
