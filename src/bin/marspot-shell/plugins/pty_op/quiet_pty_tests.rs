@@ -36,6 +36,9 @@ impl OpEnv for PtyEnv {
     fn front(&self, _: i32) -> front::Front {
         front::Front::Shell
     }
+    fn hands_back(&self, _: i32, _: ProcId) -> Result<(), String> {
+        Ok(())
+    }
     fn output_len(&self, _: u64) -> u64 {
         let mut total = self.read.lock().unwrap();
         let mut buf = [0u8; 8192];

@@ -64,6 +64,9 @@ impl OpEnv for RealEnv {
     fn front(&self, shell: i32) -> super::front::Front {
         super::front::of(shell)
     }
+    fn hands_back(&self, shell: i32, target: ProcId) -> Result<(), String> {
+        super::front::hands_back(shell, target)
+    }
     fn output_len(&self, sid: u64) -> u64 {
         // L3 logs every byte the PTY produces to the session's bytelog,
         // which states how many it has logged: the cheapest "has

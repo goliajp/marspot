@@ -38,6 +38,11 @@ impl PtyOp {
     /// claude's own redraw passed for the shell's new prompt).  The
     /// line is checked again at the moment it is written, since a
     /// program can take the terminal while the prompt is awaited.
+    ///
+    /// A run that takes a program down before the line first checks,
+    /// right before the first such step, that ending it gives the shell
+    /// its terminal: refused then, the program keeps running and the
+    /// pane is not left at a bare prompt.
     pub fn shell_line(self, shell: i32, line: Vec<u8>, label: &'static str) -> Self {
         self.typed_after_interrupt(shell, line, label, None)
     }
@@ -52,6 +57,7 @@ impl PtyOp {
 
     fn typed_after_interrupt(self, shell: i32, line: Vec<u8>, label: &'static str, guard: Option<Step>) -> Self {
         let op = self
+            .shell_back_first(shell)
             .step(Step::await_shell(shell))
             .step(Step::send(b"\x03".to_vec()).named("clear_line").at_shell(shell))
             .step(Step::await_quiet(PROMPT_QUIET).timeout(PROMPT_WAIT).named("fresh_prompt"));

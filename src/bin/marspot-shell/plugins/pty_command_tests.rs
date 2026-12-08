@@ -131,6 +131,9 @@ impl OpEnv for Env {
     fn front(&self, shell: i32) -> crate::plugins::pty_op::front::Front {
         crate::plugins::pty_op::front::of(shell)
     }
+    fn hands_back(&self, shell: i32, target: ProcId) -> Result<(), String> {
+        crate::plugins::pty_op::front::hands_back(shell, target)
+    }
     fn output_len(&self, _sid: u64) -> u64 {
         self.out.lock().unwrap().len() as u64
     }

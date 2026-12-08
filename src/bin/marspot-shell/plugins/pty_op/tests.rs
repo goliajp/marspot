@@ -201,7 +201,7 @@ pub(in crate::plugins) struct FakeState {
     wall_step_ms: Mutex<i64>,
     pub(super) alive: Mutex<Vec<i32>>,
     present: Mutex<Vec<i32>>,
-    out_len: Mutex<u64>,
+    pub(super) out_len: Mutex<u64>,
     pub(super) signals: Mutex<Vec<(i32, i32)>>,
     pub(in crate::plugins) sent: Mutex<Vec<Vec<u8>>>,
     holds: Mutex<Vec<bool>>,
@@ -232,30 +232,17 @@ pub(in crate::plugins) struct FakeState {
     pub(super) last_input: Mutex<Option<SystemTime>>,
     /// The shell is not at its prompt: every line for it is refused.
     pub(in crate::plugins) not_shell: Mutex<bool>,
+    /// Another program holds the terminal (so the shell is not in front either): why.
+    pub(in crate::plugins) held_by_another: Mutex<Option<String>>,
 }
 
 pub(super) struct FakeIo(pub(super) Arc<FakeState>);
 impl PtyIo for FakeIo {
-    fn send(&self, _sid: u64, bytes: &[u8]) -> std::io::Result<()> {
-        self.0.sent.lock().unwrap().push(bytes.to_vec());
-        Ok(())
-    }
-    fn hold(&self, _sid: u64, on: bool) -> std::io::Result<()> {
-        self.0.holds.lock().unwrap().push(on);
-        Ok(())
-    }
-    fn paste(&self, _sid: u64, text: &str) -> std::io::Result<()> {
-        self.0.pasted.lock().unwrap().push(text.to_string());
-        Ok(())
-    }
-    fn program_input(&self, _sid: u64, what: Typed<'_>) -> std::io::Result<()> {
-        self.0.programs.lock().unwrap().push(format!("{what:?}"));
-        Ok(())
-    }
-    fn reset_mouse_reporting(&self, sid: u64) -> std::io::Result<()> {
-        self.0.mouse_resets.lock().unwrap().push(sid);
-        Ok(())
-    }
+    fn send(&self, _sid: u64, bytes: &[u8]) -> std::io::Result<()> { self.0.sent.lock().unwrap().push(bytes.to_vec()); Ok(()) }
+    fn hold(&self, _sid: u64, on: bool) -> std::io::Result<()> { self.0.holds.lock().unwrap().push(on); Ok(()) }
+    fn paste(&self, _sid: u64, text: &str) -> std::io::Result<()> { self.0.pasted.lock().unwrap().push(text.to_string()); Ok(()) }
+    fn program_input(&self, _sid: u64, what: Typed<'_>) -> std::io::Result<()> { self.0.programs.lock().unwrap().push(format!("{what:?}")); Ok(()) }
+    fn reset_mouse_reporting(&self, sid: u64) -> std::io::Result<()> { self.0.mouse_resets.lock().unwrap().push(sid); Ok(()) }
 }
 
 impl OpEnv for FakeEnv {
@@ -312,7 +299,11 @@ impl OpEnv for FakeEnv {
     // the shell under these scripts is a fiction at its prompt unless
     // told otherwise; the real check is tested on real shells
     fn front(&self, _shell: i32) -> front::Front {
-        if *self.state.not_shell.lock().unwrap() { front::Front::Unknown("a job holds the terminal".into()) } else { front::Front::Shell }
+        let held = *self.state.not_shell.lock().unwrap() || self.state.held_by_another.lock().unwrap().is_some();
+        if held { front::Front::Unknown("a job holds the terminal".into()) } else { front::Front::Shell }
+    }
+    fn hands_back(&self, _shell: i32, _target: ProcId) -> Result<(), String> {
+        self.state.held_by_another.lock().unwrap().clone().map_or(Ok(()), Err)
     }
     fn output_len(&self, _sid: u64) -> u64 {
         *self.state.out_len.lock().unwrap()

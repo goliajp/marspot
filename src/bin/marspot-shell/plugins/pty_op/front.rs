@@ -79,6 +79,53 @@ pub fn program_in_front(shell: i32, pred: fn(&pidtree::ProcRow) -> bool) -> Opti
     None
 }
 
+/// `Ok` when `shell` will hold its terminal once `target` has ended: it
+/// holds it already, or `target` is one of the shell's processes in the
+/// group in front.  Otherwise why not.
+///
+/// Asked before a run takes a program down to type a line at the shell,
+/// so a line that would be refused costs the run and not the program.
+/// A target already gone is not held against the run: there is nothing
+/// to keep running, and the checks at the line decide.  Only who holds
+/// the terminal is judged here: a line the shell's own syntax refuses,
+/// or a program that takes the front between this check and the end of
+/// the target, still fails after the target is gone.
+pub fn hands_back(shell: i32, target: pidtree::ProcId) -> Result<(), String> {
+    let front = of(shell);
+    if front == Front::Shell {
+        return Ok(());
+    }
+    let Some(t) = pidtree::proc_row(target.pid).filter(|r| r.id() == target) else {
+        return Ok(());
+    };
+    let fg = pidtree::proc_row(shell).map_or(0, |sh| sh.tty_fg_pgid);
+    // the group in front must be the shell's own job: one a nested shell
+    // started hands the terminal back to that shell, not to this one.
+    // A job's processes may move to a group of their own, and still go
+    // down with the one in front
+    let shells_job = fg > 0 && pidtree::proc_row(fg).is_some_and(|leader| leader.ppid == shell);
+    if shells_job && (t.pgid == fg || descends(t.pid, fg)) {
+        return Ok(());
+    }
+    front.shell_or_why().map_err(|why| format!("{why}; ending pid {} would not give the shell its terminal", target.pid))
+}
+
+/// Whether `pid` is a descendant of `of`.
+fn descends(pid: i32, of: i32) -> bool {
+    let mut up = pid;
+    for _ in 0..64 {
+        let Some(row) = pidtree::proc_row(up) else { return false };
+        if row.ppid == of {
+            return true;
+        }
+        if row.ppid <= 1 {
+            return false;
+        }
+        up = row.ppid;
+    }
+    false
+}
+
 /// The local-mode flags (`c_lflag`) of `shell`'s terminal now; None when
 /// the shell is gone, has no terminal, or its settings cannot be read.
 ///
@@ -199,6 +246,67 @@ pub(crate) mod tests {
         assert!(named, "the sleep never took the terminal");
         assert!(found.is_some());
         assert!(other.is_none());
+    }
+
+    #[test]
+    fn only_ending_the_job_in_front_hands_the_terminal_back() {
+        let (mut sh, mut m) = shell_on_a_pty();
+        let pid = sh.id() as i32;
+        let mut other = Command::new("/bin/sleep").arg("30").spawn().unwrap();
+        let other_id = pidtree::proc_row(other.id() as i32).map(|r| r.id());
+        let at_prompt = wait_for(|| of(pid) == Front::Shell);
+        let idle = other_id.map(|o| hands_back(pid, o));
+        std::io::Write::write_all(&mut m, b"/bin/sleep 30\n").unwrap();
+        let is_sleep: fn(&pidtree::ProcRow) -> bool = |r| r.comm == "sleep";
+        let mut job = None;
+        wait_for(|| {
+            job = program_in_front(pid, is_sleep);
+            job.is_some()
+        });
+        let ending_job = job.map(|j| hands_back(pid, j));
+        let ending_other = other_id.map(|o| hands_back(pid, o));
+        if let Some(j) = job {
+            // SAFETY: a pid this test saw its own shell start, signalled once
+            unsafe { libc::kill(j.pid, libc::SIGKILL) };
+        }
+        let _ = other.kill();
+        let _ = other.wait();
+        let _ = sh.kill();
+        let _ = sh.wait();
+        assert!(at_prompt, "the shell never reached its prompt");
+        assert_eq!(idle, Some(Ok(())), "a shell at its prompt needs nothing ended");
+        assert_eq!(ending_job, Some(Ok(())), "the job in front is the shell's");
+        let err = ending_other.expect("the other sleep was seen").expect_err("not the shell's job");
+        assert!(err.contains("holds the terminal") && err.contains("would not give"), "{err}");
+    }
+
+    /// A job of a shell started inside the pane's shell: ending it gives
+    /// the terminal to that inner shell, so it is refused.
+    #[test]
+    fn a_job_of_a_nested_shell_does_not_hand_the_terminal_back() {
+        let (mut sh, mut m) = shell_on_a_pty();
+        let pid = sh.id() as i32;
+        let at_prompt = wait_for(|| of(pid) == Front::Shell);
+        std::io::Write::write_all(&mut m, b"/bin/sh -i\n").unwrap();
+        std::thread::sleep(Duration::from_millis(300));
+        std::io::Write::write_all(&mut m, b"/bin/sleep 30\n").unwrap();
+        let is_sleep: fn(&pidtree::ProcRow) -> bool = |r| r.comm == "sleep";
+        let mut job = None;
+        wait_for(|| {
+            job = program_in_front(pid, is_sleep);
+            job.is_some()
+        });
+        let ending = job.map(|j| hands_back(pid, j));
+        let inner = job.and_then(|j| pidtree::proc_row(j.pid)).map(|r| r.ppid).filter(|&p| p != pid && p > 1);
+        for p in job.map(|j| j.pid).into_iter().chain(inner) {
+            // SAFETY: pids this test saw its own shell start, signalled once
+            unsafe { libc::kill(p, libc::SIGKILL) };
+        }
+        let _ = sh.kill();
+        let _ = sh.wait();
+        assert!(at_prompt, "the shell never reached its prompt");
+        let err = ending.expect("the nested sleep was seen").expect_err("the inner shell would get the terminal");
+        assert!(err.contains("would not give"), "{err}");
     }
 
     #[test]

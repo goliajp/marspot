@@ -57,6 +57,8 @@ pub trait OpEnv: Send {
     fn find_in_front(&self, under: i32, pred: fn(&pidtree::ProcRow) -> bool) -> Option<ProcId>;
     /// Who holds shell `shell`'s terminal right now.
     fn front(&self, shell: i32) -> front::Front;
+    /// `Ok` when ending `target` leaves `shell` holding its terminal; see [`front::hands_back`].
+    fn hands_back(&self, shell: i32, target: ProcId) -> Result<(), String>;
     /// Bytes this pane's PTY has produced, ever.  Monotone; only the
     /// differences matter.
     fn output_len(&self, sid: u64) -> u64;
@@ -140,6 +142,9 @@ pub enum StepKind {
     /// naming who holds it, if it does not by the deadline -- see
     /// [`front`].
     AwaitShell { shell: i32 },
+    /// Fail the run unless ending `target` leaves `shell` holding its
+    /// terminal (`shell_back.rs`).
+    ShellBack { shell: i32, target: ProcId },
     /// Finish the run early, successfully, if the process is already
     /// there.
     ///
@@ -371,19 +376,6 @@ impl Step {
     pub fn at_shell(mut self, shell: i32) -> Self {
         self.at_shell = Some(shell);
         self
-    }
-    /// Wait for `shell` to hold its terminal; a program that still
-    /// holds it at the deadline ends the run.
-    pub fn await_shell(shell: i32) -> Self {
-        Self {
-            kind: StepKind::AwaitShell { shell },
-            // A shell takes its terminal back as soon as it has reaped
-            // the job that held it, which is milliseconds.
-            timeout: Some(Duration::from_secs(3)),
-            proceed_on_timeout: false,
-            at_shell: None,
-            label: "await_shell",
-        }
     }
     pub fn settle(d: Duration) -> Self {
         Self { kind: StepKind::Settle, timeout: Some(d), proceed_on_timeout: false, at_shell: None, label: "settle" }
@@ -915,19 +907,8 @@ impl OpRunner {
                 self.awaited = self.env.find_in_front(under, matching);
                 self.awaited.is_some()
             }
-            StepKind::AwaitShell { shell } => match self.env.front(shell).shell_or_why() {
-                Ok(()) => true,
-                // A program in front may be the one just taken down, on
-                // its way out (gemini's outer process outlives its
-                // worker by a moment), so it is waited out rather than
-                // failed at once; at the deadline, the run says who.
-                Err(err) if step.timeout.is_some_and(|t| elapsed >= t) => {
-                    host.log(LogLevel::Warn, &format!("{}.not_typed", self.op.name), &format!("pane {sid}: {err}"));
-                    self.finish(host, OpOutcome::Failed { step: self.at, label: step.label, err });
-                    true
-                }
-                Err(_) => false,
-            },
+            StepKind::AwaitShell { shell } => self.await_shell_step(host, &step, shell, elapsed),
+            StepKind::ShellBack { shell, target } => self.shell_back_step(host, step.label, shell, target),
             StepKind::WatchProcess { under, matching } => {
                 match self.env.find_in_front(under, matching) {
                     Some(pid) => self.watched = Some(pid),
@@ -1556,6 +1537,9 @@ mod after_typed;
 mod composer_line;
 use composer_line::{contains, delivered_not_typed, line_is_still_in_the_composer, submit_needle};
 mod untouched;
+mod shell_back;
+#[cfg(test)]
+pub(in crate::plugins) use shell_back::tests as shell_back_tests;
 pub use after_typed::AfterTyped;
 mod service;
 pub use service::{OpHost, PtyOps, locks};
