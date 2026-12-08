@@ -7,8 +7,9 @@
 //!   message, the pure decision of which events an observation writes,
 //!   and which message answers which.
 //! - `book`: the state and its record, stepped and written together.
-//! - `log`, `store`, `snapshot`: the record on disk, how much of it is
-//!   kept, and the snapshot a start replays from.
+//! - `log`, `pack`, `store`, `snapshot`: the record on disk, the file
+//!   a day's texts are appended to, how much of it is kept, and the
+//!   snapshot a start replays from.
 //! - `run`, `daemon`, `control`, `watch`: the message process that owns
 //!   the record, its control socket, and its watch on the shell.
 //! - `side`, `relays`, `forward`, `post`, `pane_box`, `rewrite`,
@@ -34,6 +35,7 @@ pub mod forward;
 pub mod letter;
 pub mod log;
 pub mod machine;
+mod pack;
 mod outbox;
 pub mod pane_box;
 pub mod post;
@@ -55,6 +57,8 @@ pub(crate) mod watch;
 
 #[cfg(test)]
 mod log_tests;
+#[cfg(test)]
+mod pack_tests;
 #[cfg(test)]
 mod log_reply_tests;
 #[cfg(test)]

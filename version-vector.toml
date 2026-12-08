@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1467"  # the owed read-back test reads exactly the newest four pages
+shell   = "0.7.1468"  # the message record appends a day's texts to one file, two fsyncs a message
 core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
