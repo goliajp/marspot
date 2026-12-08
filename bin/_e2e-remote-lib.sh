@@ -100,11 +100,17 @@ reap_sandbox() {
 # A suite's state dir and its scratch (dev_tmp, under the same prefix),
 # removed once it passed or was not measured; a failed one is kept.
 # sh expands the glob: the runner's login zsh would refuse the whole rm
-# when no scratch matches
+# when no scratch matches.  A removal that fails is said here, with its
+# status, and what it left is named at the end (note_own_left).
 drop_sandbox() {
+  local rc=0
   ssh "${SSH_CLEANUP[@]}" "$HOST" \
-    "sh -c 'rm -rf \"\${1:?}\" \"\${1:?}\"-* \"\${1:?}\".before \"\${1:?}\".clean \"\${1:?}\".alive' _ ${1:?}" </dev/null || true
+    "sh -c 'rm -rf \"\${1:?}\" \"\${1:?}\"-* \"\${1:?}\".before \"\${1:?}\".clean \"\${1:?}\".alive' _ ${1:?}" </dev/null || rc=$?
+  ((rc == 0)) || echo "==> removing $HOST:$1 and its files failed (exit $rc)" >&2
 }
+
+# The state dirs a failed suite keeps on purpose, for note_own_left
+kept_sds=()
 
 # The lines around what bin/_e2e-suite-clean.sh wrote (STATE_DIR.clean),
 # printed by the suite's hold before it lets go of the lock: read from the
@@ -260,20 +266,6 @@ drop_run_files() {
   ssh "${SSH_CLEANUP[@]}" "$HOST" "rm -rf /tmp/msp-e2e-${RUN_ID:?}-live /tmp/msp-e2e-${RUN_ID:?}-dockprobe" </dev/null || true
 }
 
-# After the last suite: what earlier runs of ours left in the runner's
-# /tmp (bin/_e2e-old-runs.sh), said as left: lines.  A kept state dir is
-# kept for someone to read, so it does not fail this run.  A path counts
-# only if untouched since before this run started, less the longest a
-# suite of a run beside it may wait and run; that is sent as an age, as
-# the runner's clock need not agree with this one.
-note_old_runs() {
-  local out age=$(($(date +%s) - RUN_START + MAX_WAIT + SUITE_TIMEOUT))
-  out="$(ssh "${SSH_CLEANUP[@]}" "$HOST" \
-    "cd ~/$REMOTE_DIR && bin/_bounded.sh 20 bin/_e2e-old-runs.sh /tmp/ $RUN_ID $age" </dev/null 2>&1)" && return 0
-  echo "==> $HOST still has what earlier window runs of ours left; delete it once read:"
-  printf '%s\n' "$out" | sed 's/^/    /'
-}
-
 # One suite's verdict from suite_rc and left_rc (with left_why): appended
 # to results, said at once (a run that is cut short prints no summary),
 # and rc / unmeasured set.  A passed or unmeasured suite's sandbox goes.
@@ -311,6 +303,7 @@ record_result() {
     fi
     [[ -n $left_why ]] && why+=", but $left_why"
     echo "FAIL: $suite: $why (state dir kept: $HOST:$current_sd)" >&2
+    kept_sds+=("$current_sd")
     results+=("FAIL  ${secs}s  $suite  ($why)")
     rc=1
   fi

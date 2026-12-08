@@ -111,6 +111,7 @@ rerun_if_wanted() {
   if (( reruns >= RERUN_CAP )); then
     echo "==> too many isolated reruns: $1 would be number $((reruns + 1)) in this run" \
       "(state dir kept: $HOST:$current_sd); starting no other suite" >&2
+    kept_sds+=("$current_sd")
     results+=("FAIL  $1  (too many isolated reruns: it would need solo rerun $((reruns + 1)) of this run)")
     rc=1
     return 1

@@ -18,7 +18,10 @@
 # left in the far side's /tmp is said as left: lines, other names not,
 # nor a run still going or a path changed within the cutoff, taken on the
 # far side's clock (old); a path removed while it looks is passed over
-# (vanished).
+# (vanished).  When the removal of a passing suite's sandbox does not
+# happen, the run says so, names each path it left as a left: line and
+# fails (norm); that listing passes over only the state dirs a run kept,
+# with their scratch and files (ownleft).
 #
 # and, not told to stop, that a suite whose check inside the lock finds
 # something left fails, prints what was found and starts no other suite
@@ -200,6 +203,47 @@ check "only the path still there is named, and no error" \
   bash -c "test \"\$(cat '$V/out')\" = \"\$(grep '^left: .*/msp-e2e-9-1 ' '$V/out')\" && test -n \"\$(cat '$V/out')\""
 check "the stand-in removed it" test ! -e "$V/tmp/msp-e2e-8-1"
 ((failed > before_van)) && cat "$V/out"
+
+echo "norm: the suite passes, but the removal of its sandbox is refused"
+before_norm=$failed
+setup norm
+S="$T/norm"
+: >"$S/norm"
+rc=0
+PATH="$S/stubs:$PATH" HOST=stub.invalid REMOTE_NAME="$NAME" timeout 60 \
+  "$S/root/bin/test-e2e-remote.sh" test-first.sh >"$S/driver.log" 2>&1 || rc=$?
+check "exit 1 (got $rc)" test "$rc" -eq 1
+check "the suite itself passed" grep -q '==> PASS .* test-first.sh' "$S/driver.log"
+check "the failed removal is said with its status" grep -qE 'removing stub.invalid:/tmp/msp-e2e-[0-9]+-1 and its files failed \(exit 255\)' "$S/driver.log"
+check "each path it left is a left: line" bash -c \
+  "for p in '-1' '-1.alive' '-1.clean'; do grep -qE \"left: this run's (dir|file): $S/tmp/msp-e2e-[0-9]+\$p\$\" '$S/driver.log' || exit 1; done"
+check "nothing else is named" test "$(grep -c "left: this run's" "$S/driver.log")" -eq 3
+check "the summary says it" grep -q "LEFT  this run's own paths on stub.invalid" "$S/driver.log"
+((failed > before_norm)) && dump norm
+
+echo "ownleft: a run's own paths beyond the state dirs it kept"
+before_own=$failed
+O="$T/ownleft"
+mkdir -p "$O/tmp/msp-e2e-5-1/logs" "$O/tmp/msp-e2e-5-1-123" "$O/tmp/msp-e2e-5-10" "$O/tmp/msp-e2e-5-2" \
+  "$O/tmp/msp-e2e-55-1" "$O/tmp/other-project-5-1"
+for f in msp-e2e-5-1.before msp-e2e-5-1.clean msp-e2e-5-1.alive msp-e2e-5-1r.clean msp-e2e-5-live msp-e2e-5-2.before; do
+  : >"$O/tmp/$f"
+done
+rc=0
+"$ROOT/bin/_e2e-run-left.sh" "$O/tmp" 5 /tmp/msp-e2e-5-1 >"$O/out" 2>&1 || rc=$?
+check "exit 1 (got $rc)" test "$rc" -eq 1
+check "the paths not kept are named" bash -c \
+  "for p in 'dir: $O/tmp/msp-e2e-5-10' 'dir: $O/tmp/msp-e2e-5-2' 'file: $O/tmp/msp-e2e-5-2.before' 'file: $O/tmp/msp-e2e-5-1r.clean' 'file: $O/tmp/msp-e2e-5-live'; do grep -qxF \"left: this run's \$p\" '$O/out' || exit 1; done"
+check "and nothing else: not the kept dir, its scratch and files, nor another run's or project's" \
+  test "$(wc -l <"$O/out" | tr -d ' ')" -eq 5
+rc=0
+"$ROOT/bin/_e2e-run-left.sh" "$O/tmp" 55 >"$O/out55" 2>&1 || rc=$?
+check "another run with nothing kept: its dir named (got $rc)" \
+  bash -c "test $rc -eq 1 && test \"\$(cat '$O/out55')\" = \"left: this run's dir: $O/tmp/msp-e2e-55-1\""
+rc=0
+"$ROOT/bin/_e2e-run-left.sh" "$O/tmp" 7 >"$O/out7" 2>&1 || rc=$?
+check "a run with nothing left: exit 0, silent (got $rc)" bash -c "test $rc -eq 0 && test ! -s '$O/out7'"
+((failed > before_own)) && cat "$O/out" "$O/out55" "$O/out7"
 
 echo "sync: TERM while the tree is copied to the host"
 before_sync=$failed

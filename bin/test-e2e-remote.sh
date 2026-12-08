@@ -161,6 +161,8 @@ HELD_OUT="$LOCK_LOCAL/held.out"
 
 # shellcheck source=bin/_e2e-remote-lib.sh
 source "$ROOT/bin/_e2e-remote-lib.sh"
+# shellcheck source=bin/_e2e-run-end.sh
+source "$ROOT/bin/_e2e-run-end.sh"
 # shellcheck source=bin/_e2e-host-share.sh
 source "$ROOT/bin/_e2e-host-share.sh"
 # shellcheck source=bin/_e2e-lock-kind.sh
@@ -275,6 +277,7 @@ for suite in "${SUITES[@]}"; do
   fi
 done
 drop_run_files
+note_own_left
 note_old_runs
 
 echo

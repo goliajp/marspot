@@ -63,7 +63,7 @@ setup() {
   cp "$ROOT/bin/test-e2e-remote.sh" "$ROOT/bin/_e2e-remote-lib.sh" "$ROOT/bin/_e2e-suites.sh" \
     "$ROOT/bin/_e2e-host-share.sh" "$ROOT/bin/_lock-mark.sh" "$ROOT/bin/_git-sha.sh" \
     "$ROOT/bin/_e2e-lock-kind.sh" "$ROOT/bin/_e2e-attempt.sh" "$ROOT/bin/_e2e-run-group.sh" \
-    "$ROOT/bin/_e2e-measure-host.sh" "$ROOT/bin/_copy-lock.sh" "$S/root/bin/"
+    "$ROOT/bin/_e2e-measure-host.sh" "$ROOT/bin/_copy-lock.sh" "$ROOT/bin/_e2e-run-end.sh" "$S/root/bin/"
   stub_hosts "$S/root/bin"
   : >"$S/root/bin/test-first.sh"
   [[ $1 != malformed ]] || echo '# e2e-dock-tiles-max: x' >"$S/root/bin/test-first.sh"
@@ -79,8 +79,8 @@ setup() {
   git -C "$S/root" add -A
   git -C "$S/root" -c user.name=t -c user.email=t@localhost commit -qm t
 
-  cp "$ROOT/bin/_bounded.sh" "$ROOT/bin/_e2e-own-jobs.py" "$ROOT/bin/_e2e-old-runs.sh" "$R/bin/"
-  if [[ $1 == left || $1 == old || $1 == own-* || $1 == lock-* ]]; then
+  cp "$ROOT/bin/_bounded.sh" "$ROOT/bin/_e2e-own-jobs.py" "$ROOT/bin/_e2e-old-runs.sh" "$ROOT/bin/_e2e-run-left.sh" "$R/bin/"
+  if [[ $1 == left || $1 == old || $1 == norm || $1 == own-* || $1 == lock-* ]]; then
     printf '#!/bin/bash\nexit 0\n' >"$R/bin/test-first.sh"
   else
     printf '#!/bin/bash\necho $$ >"%s/suite.pid"\nexec sleep 60\n' "$S" >"$R/bin/test-first.sh"
@@ -88,11 +88,11 @@ setup() {
   printf '#!/bin/bash\necho "kill-sandbox held=${STUB_LOCK_HELD:-0} $*" >>"%s/events"\n' "$S" \
     >"$R/bin/kill-sandbox-marspot.sh"
   printf '#!/bin/bash\necho "lsregister held=${STUB_LOCK_HELD:-0} $*" >>"%s/events"\n' "$S" >"$R/bin/_lsregister.sh"
-  # the check finds a record left behind (in "old", nothing); in "snap"
+  # the check finds a record left behind (in "old" and "norm", nothing); in "snap"
   # the snapshot takes long enough to be stopped in
   local slow="" found='left: record: Foreground pid=1 /tmp/msp-e2e-x/Marspot.app\nclean=1' found_rc=1
   [[ $1 == snap ]] && slow="[[ \$1 == snap ]] && { echo \$\$ >\"$S/snap.pid\"; exec sleep 30; }"
-  [[ $1 == old ]] && { found='clean=0'; found_rc=0; }
+  [[ $1 == old || $1 == norm ]] && { found='clean=0'; found_rc=0; }
   cat >"$R/bin/_e2e-suite-clean.sh" <<EOF
 #!/bin/bash
 echo "suite-clean \$1 held=\${STUB_LOCK_HELD:-0}" >>"$S/events"
@@ -143,8 +143,12 @@ case "\$cmd" in
     exec bash -c "\$cmd" ;;
   *_e2e-own-jobs.py)
     exec env HOME="$S/home" E2E_BENCH_LOCK="$S/stubs/bench-lock" E2E_LOCK_LOG="$S/lock.log" bash -c "\$cmd" ;;
-  # the removal of a suite's sandbox, and the listing of earlier runs'
-  *"sh -c 'rm -rf "*|*_e2e-old-runs.sh*)
+  # the removal of a suite's sandbox (refused in "norm": the host takes
+  # no such login), and the listings of this run's and earlier runs'
+  *"sh -c 'rm -rf "*)
+    [[ -e "$S/norm" ]] && { echo "ssh: connect to host: Connection refused" >&2; exit 255; }
+    exec env HOME="$S/home" bash -c "\$cmd" ;;
+  *_e2e-old-runs.sh*|*_e2e-run-left.sh*)
     exec env HOME="$S/home" bash -c "\$cmd" ;;
 esac
 exit 0
