@@ -32,7 +32,7 @@ pub use front_claude::claude_in_front;
 pub use ident::{ProcId, SignalError, proc_id, proc_image, signal};
 pub use pane_cwd::{pane_cwd, pane_cwd_under};
 pub use probes::{Zombie, cpu_with_children, exe_path, fd_path, proc_cpu_time_ns, zombies};
-pub use program::program_name;
+pub use program::{program_name, program_name_of_path};
 pub use stat::{ProcStat, proc_stat};
 pub use table::{ProcNode, ProcTable, descendants_of, flatten_pre_order, tree_rooted_at};
 

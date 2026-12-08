@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1448"  # a claude release under claude/versions/ counts as claude
-core    = "0.12.978"  # a claude release under claude/versions/ counts as claude in front
+shell   = "0.7.1449"  # a claude path with a space in it is still claude
+core    = "0.12.979"  # a claude path with a space in it is still claude in front
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
