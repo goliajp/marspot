@@ -62,8 +62,7 @@ pub(super) enum Reset {
 /// is taken in the year nearest `now`, and is past when not after `now`
 /// or more than a week ahead.
 pub(super) fn reset_at(text: &str, now: i64) -> Option<Reset> {
-    let words: Vec<&str> = text.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).collect();
-    let (day, time) = match words.as_slice() {
+    let (day, time) = match words(text).as_slice() {
         [t] => (None, *t),
         [m, d, at, t] if at.eq_ignore_ascii_case("at") => (Some((month(m)?, d.parse::<i32>().ok()?)), *t),
         [m, d, t] => (Some((month(m)?, d.parse::<i32>().ok()?)), *t),
@@ -77,6 +76,25 @@ pub(super) fn reset_at(text: &str, now: i64) -> Option<Reset> {
         None => ((0..=2).map(|dd| at(year, mon, mday + dd)).find(|t| *t > now)?, HOUR_ONLY_AHEAD),
     };
     Some(if t <= now || t - now > reach { Reset::Past } else { Reset::At(t) })
+}
+
+/// When `text` resets, read at `now` for a panel first seen at `seen`:
+/// an hour-only reset is the occurrence [`reset_at`] finds at `seen`,
+/// past once `now` reaches it, so a panel left up for a day is not taken
+/// for the next day's limit; a dated reset names its own day and is
+/// read at `now` alone.
+pub(super) fn reset_seen(text: &str, seen: i64, now: i64) -> Option<Reset> {
+    if words(text).len() != 1 {
+        return reset_at(text, now);
+    }
+    Some(match reset_at(text, seen.min(now))? {
+        Reset::At(t) if t > now => Reset::At(t),
+        _ => Reset::Past,
+    })
+}
+
+fn words(text: &str) -> Vec<&str> {
+    text.split(|c: char| c.is_whitespace() || c == ',').filter(|w| !w.is_empty()).collect()
 }
 
 /// The month a word names, from 0 for January.
@@ -114,7 +132,7 @@ fn local_date(t: i64) -> (i32, i32, i32) {
 
 /// A local wall-clock time as unix seconds; an overflowed day rolls into
 /// the next month.
-fn local(year: i32, mon: i32, mday: i32, hour: i32, minute: i32) -> i64 {
+pub(super) fn local(year: i32, mon: i32, mday: i32, hour: i32, minute: i32) -> i64 {
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     (tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min) = (year - 1900, mon, mday, hour, minute);
     // the zone decides daylight time for that instant

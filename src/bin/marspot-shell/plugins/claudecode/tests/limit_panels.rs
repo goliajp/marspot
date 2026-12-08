@@ -31,11 +31,11 @@ const OPTIONS: [&str; 3] =
 
 /// The recorded screen (2026-12-09, a pane about 70 columns wide) with
 /// the cursor on option `cursor`.
-fn recorded(cursor: usize) -> String {
+pub(super) fn recorded(cursor: usize) -> String {
     with_above(ABOVE, cursor)
 }
 
-fn with_above(above: &str, cursor: usize) -> String {
+pub(super) fn with_above(above: &str, cursor: usize) -> String {
     let rows: Vec<String> = OPTIONS
         .iter()
         .enumerate()
@@ -197,13 +197,13 @@ fn a_panel_past_its_reset_is_no_refusal() {
     }
 }
 
-fn claude(pid: i32) -> ProcId {
+pub(super) fn claude(pid: i32) -> ProcId {
     ProcId { pid, start_us: pid as u64 }
 }
 
 /// A look at a frame with sequence `seq` showing `screen`, which must
 /// not happen when the pane was last read at `seq` already.
-fn frame(seq: u64, screen: &str) -> impl FnOnce(Option<u64>) -> Looked + '_ {
+pub(super) fn frame(seq: u64, screen: &str) -> impl FnOnce(Option<u64>) -> Looked + '_ {
     move |seen| (seen != Some(seq)).then(|| (seq, Some(screen.to_string())))
 }
 

@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1491"  # the HelloAck and CoreVersion handling move into methods a test can drive
+shell   = "0.7.1492"  # an hour-only reset on the usage-limit panel is read against when the panel was first seen
 core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock

@@ -321,6 +321,7 @@ mod tests {
     mod api_errors;
     mod refusal_text;
     mod limit_panels;
+    mod limit_panel_hours;
     mod activity;
     mod scan_pass;
     mod idle_rules;
