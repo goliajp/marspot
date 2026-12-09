@@ -77,7 +77,8 @@ impl CodexAlloc {
     /// the last fifteen hours say it used.
     pub(super) fn rebuild(&mut self, now: i64) {
         self.rebuilt = true;
-        let events = self.events.read_since(now - KEEP_DAYS * DAY, now);
+        let from = now - KEEP_DAYS * DAY;
+        let events = self.events.read_since(from, now);
         for e in &events {
             if matches!(e.kind.as_str(), "spend" | "wallet_drop") {
                 self.wallets.restore(e, now);
@@ -125,6 +126,7 @@ impl CodexAlloc {
                 _ => {}
             }
         }
+        self.wallets.restored(from, now);
         self.band_moves.retain(|t| now - t < 3600);
         self.told.retain(|_, week| *week > now);
         self.refusals.retain(|_, r| r.at >= now - WEEK_S);

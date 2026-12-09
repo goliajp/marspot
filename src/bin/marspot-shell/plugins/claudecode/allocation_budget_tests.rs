@@ -123,6 +123,30 @@ fn allocation_budget_session_lines_have_their_own_share() {
     fs::remove_dir_all(&d).unwrap();
 }
 
+/// Codex's spend facts at the busiest day measured, 2026-12-07: about
+/// 24200 lines of about 123 bytes beside 0.2 MiB of other kinds, every
+/// one kept, far past what a kind not named may write.
+#[test]
+fn allocation_budget_keeps_every_spend_fact_of_the_busiest_day() {
+    let d = dir("spend");
+    let path = d.join(format!("{}.tsv", ymd(NOW)));
+    let mut log = EventLog::for_agent(d.clone(), "codex");
+    for _ in 0..50 {
+        assert!(log.append(&ev(NOW, "used", 4000)).unwrap());
+    }
+    // `amount=4.689940 balance=45740.408865 in=159496 cached=158976 out=648 model=gpt-6.2-astra`
+    let n = 88;
+    let lines = 24_200;
+    for i in 0..lines {
+        assert!(log.append(&ev(NOW, "spend", n)).unwrap(), "spend line {i} dropped");
+    }
+    assert!(log.append(&ev(NOW, "wallet_drop", 40)).unwrap());
+    assert!(lines * line_len("codex", "spend", n) > 2 << 20, "the day is the size measured");
+    assert!(dropped_in(&path).is_empty(), "{:?}", dropped_in(&path));
+    assert!(day_len(&d) <= HARD);
+    fs::remove_dir_all(&d).unwrap();
+}
+
 /// Another process's lines count to `HARD`: past it every kind is
 /// dropped, and the day stays within it.
 #[test]
@@ -157,5 +181,6 @@ fn allocation_budget_shares_fit_the_day_and_the_disk_bound_is_stated() {
     let named: u64 = SHARES.iter().map(|s| s.1).sum();
     assert_eq!(HARD - (named + OTHER * OTHER_KINDS), 4 << 10, "the shares leave 4 KiB of a day: {named}");
     assert!(SHARES.iter().all(|s| s.1 > OTHER), "a named kind has more than one not named");
+    assert!(SHARES.iter().all(|s| !FACTS.contains(&s.0)), "a fact has no share");
     assert_eq!(KEEP_DAYS as u64 * HARD, 60 << 20, "the directory's bound");
 }

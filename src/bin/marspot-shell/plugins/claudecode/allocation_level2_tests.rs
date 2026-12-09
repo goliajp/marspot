@@ -242,3 +242,18 @@ fn allocation_level2_a_pane_whose_switch_the_pass_ended_is_not_watched() {
     let w = marspot_agent::sched::drive::watches(&r.plan, &input(&a), &r.ended, at, 64, &mut Deadlines::default(), &mut log);
     assert!(w.iter().all(|w| w.sid != 10), "{w:?}");
 }
+
+/// Searches that find the standing structure again write no plan line;
+/// the first is said at once, the rest an hour later with their count
+/// and how many ran because the standing plan stopped holding.
+#[test]
+fn allocation_level2_searches_finding_the_standing_structure_again_are_said_once_an_hour() {
+    let mut again = Again::default();
+    assert_eq!(again.note("unheld", 0xab, NOW).as_deref(), Some(&*format!("plan=000000ab searches=1 unheld=1 since={NOW}")));
+    for k in 1..=1000 {
+        assert_eq!(again.note(if k % 100 == 0 { "reading" } else { "unheld" }, 0xab, NOW + 2 * k), None, "pass {k}");
+    }
+    let line = again.note("unheld", 0xab, NOW + 3600).expect("an hour on");
+    assert_eq!(line, format!("plan=000000ab searches=1001 unheld=991 since={}", NOW + 2));
+    assert_eq!(again.note("unheld", 0xab, NOW + 3602), None);
+}

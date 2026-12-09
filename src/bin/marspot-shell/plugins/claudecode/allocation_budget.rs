@@ -2,14 +2,19 @@
 //!
 //! Each kind has a share of a day (`SHARES`, `OTHER` for a kind not
 //! named), sized at about twice the most one busy day wrote of it, so a
-//! kind that suddenly writes far more than usual stops at its own share
-//! and cannot crowd the others out.  A day's file holds at most `HARD`
-//! bytes of events, past which no event is written; the shares fit in
-//! it with room for `OTHER_KINDS` kinds not named.  So the disk holds
-//! at most `KEEP_DAYS` whole days of `HARD` each, and on top of that the
-//! `dropped` lines below, one of about 90 bytes per kind dropped that
-//! day: old days go whole, never a part of one.  A kind dropped once is dropped for the rest of
-//! that day, and its first drop of a day appends one `dropped` line,
+//! kind that suddenly writes far more than usual stops at its own share.
+//! The kinds in `FACTS` have no share: a restart reads state back from
+//! them, so they go on up to `HARD`.  Only the codex directory writes
+//! them, and there they can crowd the others out: facts written early
+//! in a day can use up `HARD`, after which every kind of that directory,
+//! within its share or not, is dropped for the rest of the day.  A
+//! day's file holds at most `HARD` bytes of events, past which no event
+//! is written; the shares fit in it with room for `OTHER_KINDS` kinds
+//! not named.  So the disk holds at most `KEEP_DAYS` whole days of
+//! `HARD` each, and on top of that the `dropped` lines below, one of
+//! about 90 bytes per kind dropped that day: old days go whole, never a
+//! part of one.  A kind dropped once is dropped for the rest of that
+//! day, and its first drop of a day appends one `dropped` line,
 //! `kind=<k> lines=<n> bytes=<n>` with fixed-width digits; each later
 //! drop of it raises the counts in that line in place, so the counts
 //! are on disk at every drop and a reader of the day knows it is
@@ -29,15 +34,18 @@ use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use super::allocation_events::prune_days;
+use super::allocation_events::{DAY, prune_days, ymd};
 
 /// Bytes of a day past which nothing is written.
 pub(super) const HARD: u64 = 4 << 20;
 const KIB: u64 = 1 << 10;
 /// Each named kind's bytes a day.  The most one day wrote of each, in
-/// KiB: would_move 590, used 371, boundary 214, reading 185, gate 168
-/// (34 of it dropped past the old 1 MiB a day), plan 76, placed 57,
-/// busy and rest 54, bound 24, moved 15; leave_plan at most
+/// KiB, kept and dropped, by the files of 2026-11-25 to 12-09: would_move
+/// 577 (11-27), used 573 (12-04), boundary 344 (12-04), reading 197
+/// (12-03), gate 191 (12-03), busy 98 and rest 97 (12-04), placed 55
+/// (12-02), bound 23 (12-04), moved 14 (11-29); plan 74 (12-03) before
+/// a search loop on 12-08 wrote 486, nearly all of it the structure
+/// standing already (`Standing::adopt`); leave_plan at most
 /// `LEAVE_PLAN_DAY` by its own rate; session, a helper's session named
 /// once it is known, twice `OTHER` so a busy helper day keeps them;
 /// routed, one line of about 90 bytes per live placement of the
@@ -65,8 +73,15 @@ pub(super) const SHARES: [(&str, u64); 14] = [
 /// a busy day, about twice over.
 pub(super) const LEAVE_PLAN_DAY: u64 = 64 * KIB;
 /// The share of a kind `SHARES` does not name; the most one day wrote
-/// of any of them is 9 KiB.
+/// of any of them, `FACTS` aside, is 8.7 KiB (attend, 2026-12-02).
 pub(super) const OTHER: u64 = 16 * KIB;
+/// Kinds a restart reads state back from, codex's paid balance and
+/// what it spent: no share, only `HARD`.  The busiest day, 2026-12-07,
+/// two accounts spending all day at one fact a reply, is about 24200
+/// spend lines, 2.8 MiB; the codex directory's other kinds wrote 0.2
+/// MiB that day, so the day fits `HARD` with 1 MiB to spare.  A share
+/// twice that would not fit beside the others.
+pub(in crate::plugins) const FACTS: [&str; 2] = ["spend", "wallet_drop"];
 /// Kinds not named the shares leave room for under `HARD`.
 pub(super) const OTHER_KINDS: u64 = 16;
 
@@ -131,7 +146,8 @@ pub(super) fn append(dir: &Path, day: &str, at: i64, agent: &str, kind: &str, li
     let mut k = d.kind(kind);
     // a kind dropped once stays out for the rest of the day, though a
     // shorter line of it would still fit
-    if len + n <= HARD && k.as_ref().is_none_or(|k| k.count_at.is_none() && k.written + n <= share(kind)) {
+    let fact = FACTS.contains(&kind);
+    if len + n <= HARD && k.as_ref().is_none_or(|k| k.count_at.is_none() && (fact || k.written + n <= share(kind))) {
         f.write_all(line)?;
         if let Some(k) = k.as_mut() {
             k.written += n;
@@ -247,6 +263,22 @@ fn counter(line: &[u8]) -> Option<(Kind, usize)> {
     }
     let k = Kind { name: name.to_string(), written: 0, dropped_lines: lines_word.parse().ok()?, dropped_bytes: bytes_word.parse().ok()?, count_at: None };
     Some((k, at))
+}
+
+/// The first second of each day from `from` to `now` whose file in
+/// `dir` has a `dropped` line for a kind of `kinds`: a day some of them
+/// are missing from.
+pub(in crate::plugins) fn short_days(dir: &Path, kinds: &[&str], from: i64, now: i64) -> Vec<i64> {
+    let mut out = Vec::new();
+    let mut day = from - from.rem_euclid(DAY);
+    while day <= now {
+        let path = dir.join(format!("{}.tsv", ymd(day)));
+        if scan(&path).is_ok_and(|ks| ks.iter().any(|k| k.count_at.is_some() && kinds.contains(&k.name.as_str()))) {
+            out.push(day);
+        }
+        day += DAY;
+    }
+    out
 }
 
 /// What the counter lines of a day's file say, per kind: (kind, lines,
