@@ -47,6 +47,12 @@ fn replace(path: &Path, expect: Option<Option<&str>>, text: &str) -> std::io::Re
     let n = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
     let tmp = dir.join(format!(".marspot-settings-{}-{n}.tmp", std::process::id()));
     let written = write_synced(&tmp, path, text).and_then(|()| {
+        #[cfg(test)]
+        BEFORE_RENAME.with(|h| {
+            if let Some(change) = h.borrow_mut().as_mut() {
+                change(path);
+            }
+        });
         if let Some(read) = expect {
             let now = match fs::read_to_string(path) {
                 Ok(now) => Some(now),
@@ -64,6 +70,13 @@ fn replace(path: &Path, expect: Option<Option<&str>>, text: &str) -> std::io::Re
         let _ = fs::remove_file(&tmp);
     }
     written
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Run between writing the temp file and the check before the rename,
+    /// as another writer changing the file in that window would be.
+    pub(crate) static BEFORE_RENAME: std::cell::RefCell<Option<Box<dyn FnMut(&Path)>>> = const { std::cell::RefCell::new(None) };
 }
 
 fn write_synced(tmp: &Path, path: &Path, text: &str) -> std::io::Result<()> {
