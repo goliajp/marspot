@@ -201,6 +201,7 @@ pub(crate) const STATE_MAP: &[Entry] = &[
     e("plugins/claudecode/heads_up.tsv", Draft, "claudecode switching", "one row per pane", true),
     e("plugins/claudecode/logins.tsv", Draft, "claudecode login_flow (panes in a login flow)", "one row per pane", true),
     e("plugins/claudecode/dormant.tsv", Draft, "claudecode dormant", "one row per pane", true),
+    e("plugins/claudecode/limit_panels.tsv", Draft, "claudecode limit_panel (when a look first found each pane's usage-limit panel)", "one row per pane with a panel up, 512 read at most", true),
     e("plugins/claudecode/last_bound.tsv", Draft, "claudecode cold_restore", "128 rows", true),
     e("plugins/codex/last_bound.tsv", Draft, "codex cold_restore", "128 rows", true),
     e("plugins/gemini/last_bound.tsv", Draft, "gemini cold_resume", "128 rows", true),

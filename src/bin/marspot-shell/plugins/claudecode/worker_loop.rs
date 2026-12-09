@@ -19,6 +19,7 @@ pub(super) fn worker_main(
     res_tx: Sender<ScanResult>,
 ) {
     ctx.caches.trends.load();
+    ctx.caches.panels.first.load();
     let state = marspot::paths::state_root();
     let mut allocation = Allocation::new(events_dir(&state));
     let mut forecast = Forecasting::new(&state);

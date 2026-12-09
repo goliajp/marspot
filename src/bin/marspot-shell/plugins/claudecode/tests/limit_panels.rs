@@ -223,7 +223,7 @@ fn a_panel_seen_stays_a_refusal_of_that_claude_only() {
     assert_eq!(seen.shown(3, b, true, None, NOW, frame(2, COMPOSER), log), None, "the claude that replaced it was not refused");
     let quoted = format!("{}\n{COMPOSER}", recorded(3));
     assert_eq!(seen.shown(4, a, true, None, NOW, frame(1, &quoted), log), None);
-    seen.retain(|sid| sid != 3);
+    seen.retain(|sid| sid != 3, log);
     assert_eq!(seen.shown(3, a, true, None, NOW, |_| None, log), None);
 }
 
