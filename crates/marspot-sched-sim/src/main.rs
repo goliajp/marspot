@@ -23,6 +23,10 @@
 //! `sched-sim route <events> --log <shell log>... [--from <unix>] [--to <unix>]`:
 //! the routing table's live placements against its shadow lines (`route`).
 //!
+//! Every replay of a record (`run --trace`, `calibrate`, `demand`,
+//! `gen-check`, `pane`, `rules`, `route`) prints a `days` line for the
+//! span it replayed: rows dropped, days without a file (`days`).
+//!
 //! `sched-sim collect --out <dir> [--state <dir>] [--claude <dir>]…
 //! [--codex <dir>] [--cap-mb <n>] [--minutes <n>] [--threads <n>]`
 //!
@@ -42,6 +46,7 @@ mod calib_v5;
 mod calibrate;
 mod codex;
 mod collect;
+mod days;
 mod demand;
 mod events;
 mod gate;
@@ -177,7 +182,11 @@ fn main() {
             }
         },
         Some("strand-day") => return print!("{}", strand_day::text()),
-        Some("gen-check") => std::process::exit(i32::from(!genload::check_cmd(&args[1..]))),
+        Some("gen-check") => {
+            let (pass, s) = genload::check_cmd(&args[1..]);
+            print!("{s}");
+            std::process::exit(i32::from(!pass));
+        }
         Some("run") => match run::parse(&args[1..]).and_then(|a| run::run(&a)) {
             Ok(s) => return print!("{s}"),
             Err(e) => {
@@ -203,3 +212,5 @@ fn main() {
 mod tests;
 #[cfg(test)]
 mod strand_tests;
+#[cfg(test)]
+mod days_tests;

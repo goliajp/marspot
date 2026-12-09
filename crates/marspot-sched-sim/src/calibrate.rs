@@ -14,6 +14,8 @@
 use std::fmt::Write;
 use std::path::Path;
 
+use crate::days;
+
 use marspot_agent::sched::external::Rate;
 use marspot_agent::sched::sim::calibrate::compare::Row;
 use marspot_agent::sched::sim::calibrate::{self, C1, C2, Calibration, RENEWALS};
@@ -49,11 +51,12 @@ fn row(r: &Row) -> String {
     format!("P{} {}..{} week rec={:.1} sim={:.1} {} fable rec={:.1} sim={:.1} {}", r.acct, r.from, r.to, r.rec[0], r.sim[0], m(r.pass[0]), r.rec[1], r.sim[1], m(r.pass[1]))
 }
 
-pub fn report(c: &Calibration) -> String {
+/// The report of `c`; `days`: whether the days of its span are whole.
+pub fn report(c: &Calibration, days: &str) -> String {
     let mut s = String::new();
     let standing = c.standing();
     let _ = writeln!(s, "span {}..{} ({:.2} days) readings_repeated={}", c.span.0, c.span.1, (c.span.1 - c.span.0) as f64 / 86_400.0, c.dropped);
-    let _ = writeln!(s, "{}", marspot_agent::sched::sim::calibrate::gaps::note(&c.gaps));
+    let _ = writeln!(s, "{days}");
     let renew: Vec<String> = c.renewals.iter().map(|(id, n)| format!("P{id}:{n}")).collect();
     let _ = writeln!(s, "renewals {} (need {RENEWALS} each) -> {}", renew.join(" "), if standing { "STANDING" } else { "PROVISIONAL" });
     for (t, id, b) in &c.resets {
@@ -147,7 +150,9 @@ pub fn cmd(args: &[String]) -> Result<(bool, String), String> {
         let events = crate::genload::read_trace(Path::new(ev)).map_err(|e| format!("{ev}: {e}"))?;
         let all = marspot_agent::sched::sim::trace::rows(&text);
         let t1 = to.or_else(|| calibrate::executor_from(&all)).ok_or("no span: give --to")?;
-        return Ok((true, calibrate::beside::report(&text, &events, t1, args.iter().any(|a| a == "--lines"))?));
+        let b = calibrate::beside::beside(&text, &events, t1)?;
+        let days = days::line(&[Path::new(ev)], &events, days::Form::Events, Some("claude"), b.span);
+        return Ok((true, format!("{days}\n{}", calibrate::beside::report_of(&b, args.iter().any(|a| a == "--lines")))));
     }
     let read = |k: &str| -> Result<Option<String>, String> {
         match args.iter().position(|a| a == k) {
@@ -162,5 +167,6 @@ pub fn cmd(args: &[String]) -> Result<(bool, String), String> {
     let src = calibrate::Sources { events: events.as_deref(), log: log.as_deref() };
     let c = calibrate::calibrate_with(&text, to, src)?;
     let pass = c.c1_ext.pass && c.c2.as_ref().is_some_and(|x| x.1.pass);
-    Ok((pass, report(&c)))
+    let days = days::line(&[Path::new(path)], &text, days::Form::Trace, None, c.span);
+    Ok((pass, report(&c, &days)))
 }

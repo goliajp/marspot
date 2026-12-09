@@ -46,8 +46,6 @@ pub struct Cut {
     pub breaks: Vec<(i64, u8, Break, Reading)>,
     /// Reading rows that repeated one.
     pub dropped: usize,
-    /// Rows the shell's event log kept out of the span's days.
-    pub gaps: Vec<super::gaps::Gap>,
     pub agent: String,
     /// What the record says came before the start.
     pub before: Before,
@@ -148,8 +146,7 @@ pub fn cut(text: &str, from: Option<i64>, to: Option<i64>) -> Result<Cut, String
     marspot_sort::all(&mut feeds);
     feeds.dedup_by_key(|f| f.0);
     let before = super::before::before(&all, &agent, &open, &lines, t0, origin);
-    let gaps = super::gaps::gaps(&all, &agent, (t0, t1));
-    Ok(Cut { script, origin, from: t0, to: t1, moves, external, rebinds, sets, probes, feeds, readings: rs, breaks, dropped, gaps, agent, before })
+    Ok(Cut { script, origin, from: t0, to: t1, moves, external, rebinds, sets, probes, feeds, readings: rs, breaks, dropped, agent, before })
 }
 
 /// Each renewal where the readings saw it: the moment a reading named
