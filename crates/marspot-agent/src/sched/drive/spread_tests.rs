@@ -2,7 +2,7 @@ use super::*;
 use crate::quota::RHO0;
 
 fn acct(id: u8, week_used: f64, fable_used: f64, t: f64, tf: f64) -> Quant {
-    Quant { id, r: 1.0 - week_used, f: crate::quota::KAPPA_FABLE * (1.0 - fable_used), t, tf, open: true, stale: false }
+    Quant { id, r: 1.0 - week_used, f: crate::quota::KAPPA_FABLE * (1.0 - fable_used), t, tf, open: true, stale: false, five: None }
 }
 
 fn mover(class: Class) -> Mover {

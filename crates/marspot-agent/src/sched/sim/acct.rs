@@ -108,7 +108,7 @@ impl Windowed {
         let r = 1.0 - used(self.w, 1.0, err[0]);
         let f = KAPPA * (1.0 - used(self.v, KAPPA, err[1]));
         let t = (self.renew - now) as f64 / 3600.0;
-        Quant { id: self.id, r, f, t, tf: t, open: r > 0.0, stale: false }
+        Quant { id: self.id, r, f, t, tf: t, open: r > 0.0, stale: false, five: None }
     }
 
     /// The same reading as the planner is given it: not in whole points,
@@ -120,7 +120,7 @@ impl Windowed {
         let read = |x: f64, e: f64, top: f64| if x <= EPS { 0.0 } else { (x + e).clamp(0.0, top) };
         let r = read(self.w, err[0], 1.0);
         let t = (self.renew - now) as f64 / 3600.0;
-        Quant { id: self.id, r, f: read(self.v.min(self.w), err[1], r), t, tf: t, open: true, stale: false }
+        Quant { id: self.id, r, f: read(self.v.min(self.w), err[1], r), t, tf: t, open: true, stale: false, five: None }
     }
 }
 

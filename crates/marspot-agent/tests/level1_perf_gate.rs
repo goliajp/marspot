@@ -33,7 +33,7 @@ fn accounts(n: u8) -> Vec<Quant> {
             let t = if i % 4 == 0 { 3.0 + 5.0 * k / 4.0 } else { 24.0 + (k * 37.0) % 140.0 };
             let r = 0.05 + (k * 0.13) % 0.9;
             let f = 0.528 * ((k * 0.29) % 1.0);
-            Quant { id: i + 1, r, f, t, tf: t, open: i % 7 != 6, stale: false }
+            Quant { id: i + 1, r, f, t, tf: t, open: i % 7 != 6, stale: false, five: None }
         })
         .collect()
 }

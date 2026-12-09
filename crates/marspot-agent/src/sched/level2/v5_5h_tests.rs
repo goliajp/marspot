@@ -115,3 +115,20 @@ fn sched_v5_5h_every_account_s_window_is_held_whatever_its_number() {
     let twice: Vec<Five> = list.iter().chain(&list[..2]).copied().collect();
     assert_eq!(Fives::of(twice).dropped(), 2);
 }
+
+/// Two accounts alike, their weeks lapsing at the same hour, one of them
+/// rationed by a five-hour window (P11's shape): a pane leaving a spent
+/// account and a newcomer both go to the rationed one, which loses a
+/// window's fill every hour nobody uses it.
+#[test]
+fn sched_v5_5h_a_rationed_stock_goes_first_among_equals() {
+    let a = [acct(1, 0.0, 0.0, 10.0), acct(2, 0.8, 0.4, 100.0), acct(3, 0.8, 0.4, 100.0)];
+    let p = [pane(1, 1, false, 0.0, RHO0)];
+    let newcomer = pane(900, 0, false, 0.0, RHO0);
+    assert_eq!(moves(&input(&a, &p), &SP, &[], |_| true, |_, _| true)[0].to, 2, "no window: the lower id");
+    let sp = SP.with_fives(Fives::of(vec![five(3, FIVE_FULL, 5.0, false)]));
+    let m = moves(&input(&a, &p), &sp, &[], |_| true, |_, _| true);
+    assert_eq!(m[0].to, 3, "{m:?}");
+    let x = place(&input(&a, &p), &sp, &[], &newcomer, |_| true).unwrap();
+    assert_eq!(a[x.j].q.id, 3, "{x:?}");
+}

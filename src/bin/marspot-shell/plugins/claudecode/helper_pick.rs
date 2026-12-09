@@ -152,7 +152,7 @@ pub(in crate::plugins) fn rooms_scene(rooms: &[(u8, Room)], resets: &[(u8, Reset
                 .filter(|at| *at > now)
                 .map_or(t, hours);
             let f = if room.refused_for(model) && !room.refused_for(None) { 0.0 } else { r };
-            Some(Quant { id: *n, r, f, t, tf, open: !room.refused_for(None), stale: now - measured_at > STALE_ACCOUNT_S })
+            Some(Quant { id: *n, r, f, t, tf, open: !room.refused_for(None), stale: now - measured_at > STALE_ACCOUNT_S, five: None })
         })
         .collect();
     let loads = vec![Default::default(); accounts.len()];

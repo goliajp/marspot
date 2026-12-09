@@ -28,7 +28,7 @@ const ALLOC_BUDGET: Duration = Duration::from_nanos(73_125);
 const STATE_CAP: usize = 64 * 1024;
 
 fn accounts(n: u8) -> Vec<Quant> {
-    (0..n).map(|i| Quant { id: i, r: 0.1 + 0.05 * f64::from(i), f: 0.3, t: 10.0 + 9.0 * f64::from(i), tf: 20.0 + 5.0 * f64::from(i), open: true, stale: false }).collect()
+    (0..n).map(|i| Quant { id: i, r: 0.1 + 0.05 * f64::from(i), f: 0.3, t: 10.0 + 9.0 * f64::from(i), tf: 20.0 + 5.0 * f64::from(i), open: true, stale: false, five: None }).collect()
 }
 
 fn loads(n: usize) -> Vec<Load> {
@@ -137,7 +137,7 @@ fn plan_world(accounts: u8, panes: u64) -> (Vec<level2::Account>, Vec<level2::Pa
     let a = (0..accounts)
         .map(|i| {
             let r = if i % 4 == 0 { 0.03 } else { 0.1 + 0.05 * f64::from(i % 7) };
-            let q = Quant { id: i + 1, r, f: 0.3_f64.min(r) * f64::from(i % 2), t: 10.0 + 11.0 * f64::from(i), tf: 10.0 + 11.0 * f64::from(i), open: true, stale: false };
+            let q = Quant { id: i + 1, r, f: 0.3_f64.min(r) * f64::from(i % 2), t: 10.0 + 11.0 * f64::from(i), tf: 10.0 + 11.0 * f64::from(i), open: true, stale: false, five: None };
             level2::Account { spare: q.n(), q, price: [0.9, 0.8 + 0.01 * f64::from(i % 5)], renewed: false }
         })
         .collect();
@@ -328,7 +328,7 @@ fn exact_world() -> (Vec<level2::Account>, Vec<level2::Pane>) {
     let a = (0..4u8)
         .map(|i| {
             let t = 12.0 + 2.0 * f64::from(i);
-            let q = Quant { id: i + 1, r: 0.9, f: 0.3, t: 30.0 + t, tf: t, open: true, stale: false };
+            let q = Quant { id: i + 1, r: 0.9, f: 0.3, t: 30.0 + t, tf: t, open: true, stale: false, five: None };
             level2::Account { spare: q.n(), q, price: [0.9, 0.8 + 0.01 * f64::from(i)], renewed: false }
         })
         .collect();

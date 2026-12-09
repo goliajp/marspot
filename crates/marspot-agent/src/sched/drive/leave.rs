@@ -99,11 +99,12 @@ pub fn plan<'a>(
         let share = if used[p] > 0.0 { mine / used[p] } else { 1.0 / n };
         let mut part = Part { profile: *p, speed: plan.week_speed(*p).unwrap_or(RHO0 * n) * share, ..Part::default() };
         if let Some(o) = plan.outlook(*p) {
-            part.short = o.short(*model);
             part.hours = o.hours_left(*model, Load::default(), None);
             let class = if needs_fable(*model) { Class::Restricted } else { Class::Plain };
             let rewrite = switch_cost(class, ctx.get(sid).copied());
-            part.closing = part.short && closing(&o).is_some_and(|s| worth(s.shut_h, part.speed, rewrite));
+            let refused = *o.room == Room::Unknown || o.room.refused_for(*model);
+            part.closing = !refused && closing(&o).is_some_and(|s| worth(s.shut_h, part.speed, rewrite));
+            part.short = o.short(*model) || part.closing;
         }
         if part.short && !part.closing && slowest.get(p).is_none_or(|s| (mine, *sid) < *s) {
             slowest.insert(*p, (mine, *sid));

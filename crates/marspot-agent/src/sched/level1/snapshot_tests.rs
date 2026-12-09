@@ -11,7 +11,7 @@ pub(crate) const DEMAND: [f64; 2] = [0.0541, 0.0449];
 pub(crate) const BAND: Band = Band { lo: [0.3, 0.6], hi: [2.56, 1.5] };
 
 pub(crate) fn accounts() -> Vec<Quant> {
-    let q = |id: u8, r: f64, f: f64, t: f64, open: bool| Quant { id, r, f, t, tf: t, open, stale: false };
+    let q = |id: u8, r: f64, f: f64, t: f64, open: bool| Quant { id, r, f, t, tf: t, open, stale: false, five: None };
     vec![
         q(1, 1.0, 0.5, 120.0, true),
         q(2, 0.0, 0.0, 18.0, false),
@@ -67,7 +67,7 @@ fn sched_level1_snapshot_prices_tie_p1_and_p4_in_every_scenario() {
 /// demand in the middle and high scenarios.
 #[test]
 fn sched_level1_a_point_that_lapses_unused_costs_nothing_to_draw_now() {
-    let a = [Quant { id: 1, r: 0.3, f: 0.0, t: 5.0, tf: 5.0, open: true, stale: false }, Quant { id: 2, r: 0.2, f: 0.0, t: 160.0, tf: 160.0, open: true, stale: false }];
+    let a = [Quant { id: 1, r: 0.3, f: 0.0, t: 5.0, tf: 5.0, open: true, stale: false, five: None }, Quant { id: 2, r: 0.2, f: 0.0, t: 160.0, tf: 160.0, open: true, stale: false, five: None }];
     let w = World { accounts: &a, window_full: crate::quota::KAPPA_FABLE, demand: [0.0, 0.01], prudent: 0.0, buckets: &[], offers: &[], closures: &[], last_pi: None };
     let s = scenarios(&w, Band::DEFAULT);
     assert!(near(s.now_price[0].expect("open"), [0.0, 0.0]), "{:?}", s.now_price[0]);

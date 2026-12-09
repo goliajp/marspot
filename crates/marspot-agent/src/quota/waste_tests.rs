@@ -7,7 +7,7 @@ use super::waste::{self, PARAMS, Params, decide, forecast, pick, restricted_help
 use super::{Class, KAPPA_FABLE, Load, Quant};
 
 fn acct(id: u8, r: f64, fable_used: f64, t: f64) -> Quant {
-    Quant { id, r, f: KAPPA_FABLE * (1.0 - fable_used), t, tf: t, open: true, stale: false }
+    Quant { id, r, f: KAPPA_FABLE * (1.0 - fable_used), t, tf: t, open: true, stale: false, five: None }
 }
 
 fn load(restricted: f64, plain: f64) -> Load {
@@ -259,7 +259,7 @@ fn alloc_waste_a_refused_pane_does_not_go_to_an_account_at_its_last_percent() {
         .iter()
         .map(|&(id, w, f, at, open)| {
             let t = (at - now) as f64 / 3600.0;
-            Quant { id, r: 1.0 - w, f: KAPPA_FABLE * (1.0 - f), t, tf: t, open, stale: false }
+            Quant { id, r: 1.0 - w, f: KAPPA_FABLE * (1.0 - f), t, tf: t, open, stale: false, five: None }
         })
         .collect();
     let loads = vec![Load::default(); accounts.len()];

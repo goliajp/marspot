@@ -3,7 +3,7 @@ use super::*;
 pub(super) const KAPPA: f64 = crate::quota::KAPPA_FABLE;
 
 pub(super) fn q(id: u8, r: f64, f: f64, t: f64) -> Quant {
-    Quant { id, r, f, t, tf: t, open: true, stale: false }
+    Quant { id, r, f, t, tf: t, open: true, stale: false, five: None }
 }
 
 pub(super) fn world<'a>(accounts: &'a [Quant], demand: [f64; 2], prudent: f64) -> World<'a> {

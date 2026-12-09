@@ -220,7 +220,7 @@ fn allocation_level2_a_pane_whose_switch_the_pass_ended_is_not_watched() {
     use marspot_agent::quota::Quant;
     use marspot_agent::sched::level2::exec::Deadlines;
     use marspot_agent::sched::level2::{self as l2, Account, Pane};
-    let acct = |id: u8, r: f64, f: f64, t: f64, open: bool| Account { q: Quant { id, r, f, t, tf: t, open, stale: false }, spare: (r - f.min(r)).max(0.0), price: [1.0, 1.0], renewed: false };
+    let acct = |id: u8, r: f64, f: f64, t: f64, open: bool| Account { q: Quant { id, r, f, t, tf: t, open, stale: false, five: None }, spare: (r - f.min(r)).max(0.0), price: [1.0, 1.0], renewed: false };
     let pane = Pane { sid: 10, on: 1, restricted: false, speed: [0.0, 0.004], high: [0.0, 0.006], low: [0.0, 0.0024], mean: [0.0, 0.004], rewrite: 0.001, lost_work: 0.0, clean_per_h: 4.0, long_background: false, earliest_h: 0.0, left: None, barred: Default::default(), switches_left: 6, disturb_left: 4, attended: false };
     let input = |accounts| Input { accounts, panes: std::slice::from_ref(&pane), young: [0.0; 2], window_full: marspot_agent::quota::KAPPA_FABLE, pi: 0.5, fleet_left: l2::FLEET_PER_DAY, notices_left: l2::NOTICES_PER_HOUR, stale_feed: false, limits: Limits::STEADY };
     let mut a = [acct(1, 0.4, 0.4, 100.0, true), acct(2, 0.6, 0.0, 120.0, true), acct(3, 0.6, 0.0, 120.0, false)];

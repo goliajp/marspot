@@ -27,14 +27,7 @@ use super::super::flow::Flow;
 use super::{Epoch, H, Room, cuts};
 use crate::quota::EPS;
 
-/// A window's length, hours.
-pub const FIVE_H: f64 = 5.0;
-
-/// A full five-hour window, weeks.  Measured on the one account with a
-/// window, over its two whole windows in the samples: 31 points of the
-/// window took 9 points of the week (each reading a whole point, so
-/// within about a quarter).
-pub const FIVE_FULL: f64 = 0.29;
+pub use crate::quota::{FIVE_FULL, FIVE_H};
 
 /// One account's five-hour window as read.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

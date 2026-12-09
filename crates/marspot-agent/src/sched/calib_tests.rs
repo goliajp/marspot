@@ -1,7 +1,7 @@
 use super::*;
 
 fn q(id: u8, r: f64, t: f64) -> Quant {
-    Quant { id, r, f: r, t, tf: t, open: true, stale: false }
+    Quant { id, r, f: r, t, tf: t, open: true, stale: false, five: None }
 }
 
 /// Six hours of readings every five minutes from `from`: two accounts

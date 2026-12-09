@@ -35,7 +35,7 @@ pub(super) fn world_at(kappa: f64) -> Vec<Quant> {
     FEED.iter()
         .map(|&(id, w, f, reset, reset_f)| {
             let h = |at: i64| (at - NOW) as f64 / 3600.0;
-            Quant { id, r: 1.0 - w, f: kappa * (1.0 - f), t: h(reset), tf: h(reset_f), open: true, stale: false }
+            Quant { id, r: 1.0 - w, f: kappa * (1.0 - f), t: h(reset), tf: h(reset_f), open: true, stale: false, five: None }
         })
         .collect()
 }
