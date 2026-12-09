@@ -11,7 +11,7 @@
 use super::loop_world::{Policy, Week, run};
 
 /// The digest of `RUNS`, recorded.
-const RECORDED: u64 = 0x2c39_318d_8b27_3536;
+const RECORDED: u64 = 0x38aa_6370_4e64_096b;
 
 /// Seeds and policies: the planner with the forecast right and today's
 /// rule on four weeks; driven as the shell with the forecast three times
