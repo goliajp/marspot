@@ -220,27 +220,54 @@ fn embed_a_say_after_a_queued_done_declines_that_end() {
 
 /// A say its agent never takes, handed over after the helper's end as
 /// done was queued, declines that end and still ends the helper once
-/// the host's `unread_s` passed.  The slow thread is held as above.
+/// the host's `unread_s` passed.  The declined end leaves the helper's
+/// `unread_s` deadline unwatched until the watch thread looks again, and
+/// only the decline's wake makes it look, so nothing else may wake the
+/// watch thread then.
+/// The slow thread is held in the 4 s spacing before the restore of
+/// w2, a session ended meanwhile, so that restore does nothing: w1,
+/// restored just before, settles in that spacing, the deaf agent writes
+/// nothing and no session is busy.  Without the wake the next one is
+/// the usage timer, a minute or more away.
 #[test]
 fn embed_a_say_never_taken_after_a_queued_done_ends_the_helper_unread() {
     let mut sb = Sandbox::new();
     sb.extra_env.push(("FAKE_EMBED_DEAF".into(), "1".into()));
     sb.extra_env.push(("EMBED_HOST_UNREAD_S".into(), "3".into()));
     let mut h = sb.host();
+    let m = h.mark();
     let w1 = h.start(&sb, "w1");
+    let w2 = h.start(&sb, "w2");
+    for w in [w1, w2] {
+        h.wait_from(m, 20, |l| l.contains(&format!("SessionState {{ s: SessionId({w}), state: AwaitingInput")));
+    }
     let id = held_helper(&sb, &mut h);
+    // the first restore is not spaced, the ones after it are
     kill9_gone(sb.l3_pid(w1));
     h.wait_line(20, |l| l.contains(&format!("SessionRestored {{ s: SessionId({w1}), how: Resumed }}")));
     kill9_gone(sb.l3_pid(w1));
+    kill9_gone(sb.l3_pid(w2));
     std::thread::sleep(Duration::from_millis(300));
+    let m = h.mark();
     std::fs::remove_file(sb.hold()).unwrap();
-    h.wait_line(10, |l| l.contains(&format!("HelperState {{ h: HelperId({id}), state: AwaitingInput")));
+    h.wait_from(m, 10, |l| l.contains(&format!("HelperState {{ h: HelperId({id}), state: AwaitingInput")));
     let said = h.cmd(&format!("sayh {id} next - never-taken"));
     assert!(said.starts_with("ok sayh"), "{said}");
-    let ended = h.wait_line(40, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id})")));
+    h.wait_from(m, 20, |l| l.contains(&format!("SessionRestored {{ s: SessionId({w1}), how: Resumed }}")));
+    // the slow thread has taken up w2's restore and waits its spacing
+    std::thread::sleep(Duration::from_millis(300));
+    let ended_w2 = h.cmd(&format!("end {w2}"));
+    assert!(ended_w2.starts_with("ok end"), "{ended_w2}");
+    let declined = format!("helper-end-declined\t{id}\tDone");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !std::fs::read_to_string(sb.state().join("events.log")).unwrap().contains(&declined) {
+        assert!(Instant::now() < deadline, "no {declined:?} in the facts");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let at = Instant::now();
+    let ended = h.wait_line(10, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id})")));
     assert!(ended.contains("why: Unread"), "{ended}");
-    let facts = std::fs::read_to_string(sb.state().join("events.log")).unwrap();
-    assert!(facts.contains(&format!("helper-end-declined\t{id}\tDone")), "{facts}");
+    assert!(at.elapsed() < Duration::from_secs(5), "ended {:?} after the end was declined", at.elapsed());
 }
 
 /// A helper whose agent never takes a say handed to it, waiting for
