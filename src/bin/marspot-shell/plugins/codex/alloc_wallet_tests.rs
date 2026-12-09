@@ -233,3 +233,56 @@ fn a_stale_balance_from_a_concurrent_reply_counts_no_charge_twice() {
     assert_eq!(view.balance, 595.0);
     assert!((view.spent_24h - 5.0).abs() < 1e-9, "{view:?}");
 }
+
+/// A second pane, 488, on the same account; the snapshot of both.
+fn two_panes(w: &super::alloc_tests::World, n: u8, start: i64) -> (std::path::PathBuf, impl Fn(i64) -> Snapshot) {
+    let other = w.rollout.with_file_name(format!("rollout-2026-11-24T10-00-00-00000000-0000-7000-8000-00000000000{n}.jsonl"));
+    std::fs::write(&other, "{\"type\":\"session_meta\",\"payload\":{\"cwd\":\"/w/b\"}}\n").unwrap();
+    let (a, b) = (w.rollout.clone(), other.clone());
+    let two = move |now: i64| Snapshot { now, feed_at: Some(now), accounts: accounts(now), panes: vec![pane(&a, start), PaneIn { sid: 488, ..pane(&b, start) }] };
+    (other, two)
+}
+
+/// One credit added while the last hour spent two: the pane that read
+/// higher before it reads it as stale; the pane whose previous reading
+/// was the lowest reads above that, and the rise is taken at once.
+#[test]
+fn a_small_top_up_is_taken_from_the_pane_that_read_lower_before_it() {
+    let w = world("codex-wallet-topup");
+    let now = 1_795_900_000;
+    let (other, two) = two_panes(&w, 2, now - H);
+    let mut a = CodexAlloc::new(w.dir.clone());
+    a.observe(&two(now - 600));
+    append(&w.rollout, &[reading(now - 500, 100.0, r#""100.0""#)]);
+    append(&other, &[reading(now - 490, 100.0, r#""98.0""#)]);
+    a.observe(&two(now - 480));
+    append(&w.rollout, &[reading(now - 470, 100.0, r#""99.0""#)]);
+    append(&other, &[reading(now - 460, 100.0, r#""98.8""#)]);
+    append(&w.rollout, &[reading(now - 450, 100.0, r#""98.5""#)]);
+    a.observe(&two(now - 440));
+    assert_eq!(amounts(&w.dir, "spend"), ["amount=2.000000", "amount=0.300000"], "98.8 taken, 98.5 spent from it");
+}
+
+/// Credits added that are fewer than the last hour's spending, read
+/// first by a pane with no reading before: no fact while the spend is in
+/// the window, and what was spent from them meanwhile makes none; once
+/// the window is past the spend, the rise is taken.
+#[test]
+fn a_small_top_up_read_by_a_new_pane_is_swallowed_until_the_window_passes() {
+    let w = world("codex-wallet-topup-late");
+    let now = 1_795_900_000;
+    let (other, two) = two_panes(&w, 3, now - 2 * H);
+    let mut a = CodexAlloc::new(w.dir.clone());
+    a.observe(&two(now - 6000));
+    append(&w.rollout, &[reading(now - 5000, 100.0, r#""100.0""#), reading(now - 4900, 100.0, r#""95.0""#)]);
+    a.observe(&two(now - 4890));
+    // three credits added; the other pane's first reading and its next
+    append(&other, &[reading(now - 4800, 100.0, r#""97.9""#), reading(now - 4700, 100.0, r#""97.5""#)]);
+    a.observe(&two(now - 4690));
+    assert_eq!(amounts(&w.dir, "spend"), ["amount=5.000000"], "within the hour after the spend, the rise reads stale");
+    append(&other, &[reading(now - 1000, 100.0, r#""97.0""#), reading(now - 900, 100.0, r#""96.0""#)]);
+    a.observe(&two(now - 890));
+    assert_eq!(amounts(&w.dir, "spend"), ["amount=5.000000", "amount=1.000000"], "past the hour, 97 is taken");
+    let (_, view) = wallets::all("codex").into_iter().find(|(p, _)| *p == 2).expect("published");
+    assert_eq!(view.balance, 96.0);
+}

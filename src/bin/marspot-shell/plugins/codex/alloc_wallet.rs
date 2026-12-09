@@ -12,10 +12,21 @@
 //!
 //! Panes on one account reply concurrently, and a reply can carry the
 //! balance from before another pane's charge, so the readings in time
-//! order rise and fall.  A rise no larger than what the account spent
-//! and dropped in the last `STALE_S` is such a stale reading: no fact,
-//! the lower balance held.  Taking it would count the same charge again
-//! at the next reading.  A larger rise is credits added and is taken.
+//! order rise and fall.  A stale reading still comes after the same
+//! pane's previous one, so it is no higher than that one.  A rise is
+//! such a stale reading, no fact and the lower balance held, when it is
+//! no higher than the pane's previous reading and no larger than what
+//! the account spent in the last `STALE_S`; a pane with no reading yet
+//! (a new pane, or every pane after a restart) has only the second
+//! test.  Taking a stale reading would count the same charge again at
+//! the next reading.  Any other rise is credits added and is taken.
+//! The cost: credits added that are fewer than the last `STALE_S` of
+//! spending, and read first by panes that read no lower before them,
+//! are not seen until a pane whose previous reading was lower reads, or
+//! at most `STALE_S` after the last spend counted; what was spent from
+//! them meanwhile makes no fact.  Drops nothing explains are left out
+//! of the window: no stale rise of 2026-12-05 to 12-09 needed one, and
+//! a purchase soon after credits ended would otherwise look stale.
 //!
 //! The spend facts telescope: however many readings a pass skips, their
 //! sum over a span is the balance's drop over it.  A restart takes the
@@ -49,9 +60,11 @@ const DROPS_FOR_S: i64 = 7 * DAY;
 /// for a day is far fewer.
 const SPENDS_KEPT: usize = 32_768;
 
-/// How far back the charges a stale reading may predate reach; the
-/// rollouts of 2026-12-06 to 12-08 read at most 156 credits above the
-/// lowest balance, far less than an hour of spending.
+/// How far back the spends a stale reading may predate reach.  In the
+/// shared rollouts of 2026-12-05 to 12-09 (two accounts, 19125 stale
+/// readings) a stale reading was at most 156 credits above the lowest
+/// balance and the spends of the last 297 s covered every one; none was
+/// above its pane's previous reading.
 const STALE_S: i64 = 3600;
 
 /// A week used at least this much is used up.
@@ -82,6 +95,8 @@ struct Acct {
     spends: VecDeque<(i64, f64)>,
     drops: VecDeque<(i64, f64)>,
     spending_told: bool,
+    /// Per live pane, the balance its newest reading gave.
+    read: IdMap<u64, f64>,
 }
 
 pub(super) struct Wallets {
@@ -167,10 +182,12 @@ fn homes(state: &Path) -> PathBuf {
 }
 
 impl Acct {
-    /// What the account spent and dropped after `from`.
-    fn charged_since(&self, from: i64) -> f64 {
-        let after = |q: &VecDeque<(i64, f64)>| q.iter().rev().take_while(|(at, _)| *at > from).map(|(_, x)| x).sum::<f64>();
-        after(&self.spends) + after(&self.drops)
+    /// Whether pane `sid` reading `balance` at `at` is a stale reading
+    /// rather than credits added.
+    fn stale(&self, sid: u64, at: i64, balance: f64) -> bool {
+        let Some(was) = self.balance.filter(|was| balance > *was) else { return false };
+        let spent: f64 = self.spends.iter().rev().take_while(|(t, _)| *t > at - STALE_S).map(|(_, x)| x).sum();
+        balance - was <= spent && self.read.get(&sid).is_none_or(|own| balance <= *own)
     }
 }
 
@@ -198,7 +215,9 @@ impl CodexAlloc {
         let now = snap.now;
         let seen: Vec<u8> = self.wallets.accounts.iter().filter(|(_, a)| a.balance.is_some()).map(|(p, _)| *p).collect();
         self.wallets.lots.scan(seen, now, log);
+        let live: IdSet<u64> = snap.panes.iter().map(|p| p.sid).collect();
         for a in self.wallets.accounts.values_mut() {
+            a.read.retain(|sid, _| live.contains(sid));
             while a.spends.front().is_some_and(|(at, _)| *at <= now - DAY) {
                 a.spends.pop_front();
             }
@@ -206,7 +225,6 @@ impl CodexAlloc {
                 a.drops.pop_front();
             }
         }
-        let live: IdSet<u64> = snap.panes.iter().map(|p| p.sid).collect();
         self.wallets.models.retain(|sid, _| live.contains(sid));
         if let Err(e) = self.wallets.periods.save(now) {
             log.push(("codex.wallet.periods_failed", e.to_string()));
@@ -229,7 +247,9 @@ impl CodexAlloc {
             a.spending_told = false;
         }
         let Some(balance) = s.balance else { return Some(0.0) };
-        if a.balance.is_some_and(|was| balance > was && balance - was <= a.charged_since(s.at - STALE_S)) {
+        let stale = a.stale(s.sid, s.at, balance);
+        a.read.insert(s.sid, balance);
+        if stale {
             return Some(0.0);
         }
         let drop = a.balance.map_or(0.0, |was| was - balance);
