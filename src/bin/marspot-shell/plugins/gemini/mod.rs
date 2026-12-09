@@ -27,6 +27,7 @@ mod alloc;
 mod alloc_helper;
 mod alloc_wire;
 mod badge;
+mod dialog_clock;
 mod hand_off;
 mod model;
 mod others;
@@ -147,6 +148,7 @@ impl Plugin for GeminiPlugin {
     fn init(&mut self, host: &dyn PluginHost) -> Result<(), PluginError> {
         self.cold.load(host);
         self.guard.load(host, alloc::events_dir(&marspot::paths::state_root()));
+        self.alloc.dialogs.load(crate::plugins::claudecode::rooms::unix_now());
         self.initialised = true;
         Ok(())
     }
@@ -164,9 +166,7 @@ impl Plugin for GeminiPlugin {
         _host: &dyn PluginHost,
         shelld_session_id: u64,
     ) -> Vec<marspot::shell_proto::PaneBadgeMenuItem> {
-        let Some(pane) = self.panes.get(&shelld_session_id) else {
-            return Vec::new();
-        };
+        let Some(pane) = self.panes.get(&shelld_session_id) else { return Vec::new() };
         let mut rows = handoff::own_rows(handoff::Agent::Gemini, pane.profile);
         rows.extend(handoff::menu_rows(handoff::Agent::Gemini));
         rows
@@ -175,12 +175,8 @@ impl Plugin for GeminiPlugin {
     fn on_pane_badge_menu_action(&mut self, host: &dyn PluginHost, shelld_session_id: u64, tag: u32) {
         // every plugin hears every pick; only gemini's own rows are read,
         // and only on a pane that runs gemini
-        let Some(pick) = handoff::parse_tag(handoff::Agent::Gemini, tag) else {
-            return;
-        };
-        let Some(pane) = self.panes.get(&shelld_session_id).cloned() else {
-            return;
-        };
+        let Some(pick) = handoff::parse_tag(handoff::Agent::Gemini, tag) else { return };
+        let Some(pane) = self.panes.get(&shelld_session_id).cloned() else { return };
         let profile = match pick {
             handoff::Pick::HandOff(to, n) => {
                 self.hand_off(host, shelld_session_id, &pane, (to, n), true);

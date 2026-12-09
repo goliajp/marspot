@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1541"  # a model limit of unknown length stays unknown through a restart
+shell   = "0.7.1542"  # a gemini quota dialog still up after a restart keeps its first time
 core    = "0.12.988"  # the reset mark width moves to the accounts panel metrics
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
