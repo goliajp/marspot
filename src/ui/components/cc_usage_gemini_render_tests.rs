@@ -98,3 +98,40 @@ fn chrome_gemini_accounts_read_are_drawn_on_the_timeline() {
         }
     }
 }
+
+/// One Claude card, then the Gemini card the shell writes once gemini
+/// refused a model without saying when it resets, and all Pro models
+/// until a time it gave.
+fn refused_cards() -> Vec<CcUsageAccountRender> {
+    let reset = ACCOUNTS_NOW + 6 * 3_600;
+    let body = format!(
+        r#"{{"generated_at":"2026-11-10T05:55:14+00:00","accounts":[{{"name":"Gemini 1","status":"rejected","utilization_5h":null,"utilization_7d":null,"reset_5h":null,"reset_7d":null,"model_limits":[{{"label":"gemini-2.5-pro","utilization":1,"reset":null,"window_minutes":1440,"as_of":"2026-11-10T05:50:00+00:00"}},{{"label":"pro models","utilization":1,"reset":{reset},"window_minutes":1440,"as_of":"2026-11-10T05:55:00+00:00"}}],"collected_at":"2026-11-10T05:55:00+00:00"}}]}}"#
+    );
+    let gemini = gemini_usage::rows(cc_usage::parse(&body).expect("the feed parses")).expect("one account refused");
+    let mut out = vec![accounts_data().0.remove(0)];
+    out.extend(cc_usage_rows::account_cards(None, Some(&gemini), ACCOUNTS_NOW, |_, _, _| Vec::new()));
+    out
+}
+
+#[test]
+fn chrome_a_gemini_refusal_with_no_reset_given_is_drawn_inside_the_panel() {
+    let Ok(mut renderer) = MetalRenderer::new_headless() else {
+        eprintln!("SKIPPED: no Metal device");
+        return;
+    };
+    for scale in [1.0, 2.0] {
+        density_kit::at_scale(scale, || {
+            let base = refused_cards();
+            assert_eq!(base.len(), 2, "{scale}x: the Claude card and the refused Gemini account");
+            let labels: Vec<(&str, Option<i64>)> = base[1].windows.iter().map(|w| (w.label.as_str(), w.reset_unix)).collect();
+            assert_eq!(labels, [("gemini-2.5-pro", None), ("pro models", Some(ACCOUNTS_NOW + 6 * 3_600))], "{scale}x: no reset is made up");
+            let mut low = base.clone();
+            low[1].windows[0].util = Some(0.1);
+            let (a, w, rect) = draw(&mut renderer, base);
+            let (b, _, _) = draw(&mut renderer, low);
+            let all = changed(&a, &b, w, |_, _| true).unwrap_or_else(|| panic!("{scale}x: the window with no reset is not drawn"));
+            let frame_bottom = (rect.y_top + rect.h) as usize;
+            assert!(all.1.1 < frame_bottom && all.0.1 < (rect.x + rect.w) as usize, "{scale}x: drawn outside the frame: {all:?}");
+        });
+    }
+}
