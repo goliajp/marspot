@@ -154,7 +154,8 @@ pub(super) fn run(input: &Input, start: Option<&[Sched]>) -> Plan {
     e.mark(Stage::Prune);
     let idle_cost = e.cost(&idle);
     let c = e.cost(&best);
-    let gains = idle_cost.money - c.money >= MIN_GAIN || (c.money <= idle_cost.money + NOISE && idle_cost.eff - c.eff >= MIN_GAIN_EFF);
+    let soon = |p: usize| e.exempt(p, &best[p], 0);
+    let gains = idle_cost.money - c.money >= MIN_GAIN || (c.money <= idle_cost.money + NOISE && idle_cost.eff - c.eff >= MIN_GAIN_EFF) || super::averts::averts(input, &g, (&best, &c.totals), (&idle, &idle_cost.totals), soon, false);
     if !gains {
         best = idle;
     }

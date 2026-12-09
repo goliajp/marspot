@@ -19,6 +19,7 @@
 //!
 //! Units: weeks (`0.01` is a point), hours from now.
 
+mod averts;
 mod ctx;
 mod exact;
 pub mod evidence;
@@ -29,6 +30,7 @@ mod fit;
 mod flow;
 pub mod gone;
 mod grid;
+mod last_pct;
 pub mod guard;
 pub mod ladder;
 pub mod limits;
@@ -45,6 +47,7 @@ mod search;
 pub mod shadow;
 mod sim;
 mod tally;
+mod totals;
 pub mod standing;
 pub mod trigger;
 pub mod v5;
@@ -58,6 +61,7 @@ pub use limits::{FableGuard, Limits, Profile};
 pub use mode::Mode;
 pub use planned::planned_speed;
 pub use tally::{Stage, Tally};
+pub use totals::Totals;
 pub use window::Kind;
 
 use crate::quota::Quant;
@@ -91,28 +95,6 @@ pub const NOTICES_PER_HOUR: usize = Limits::STEADY.notices_per_hour;
 pub const EXEMPT_H: f64 = 2.0;
 /// A target must last a newcomer this long at the high band.
 pub const LASTS_H: f64 = Limits::STEADY.lasts_h;
-
-/// What a set of schedules costs, weeks and stall hours.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Totals {
-    pub lapsed: f64,
-    /// Week left at the end that the loads then do not use up before
-    /// the account's renewal after the horizon.
-    pub lapse_after: f64,
-    /// Plain use beyond each account's spare, before `pi`.
-    pub reserve_taken: f64,
-    pub rewrites: f64,
-    pub lost_work: f64,
-    /// Rewrites paid at refusals.
-    pub refused: f64,
-    /// What is left at the end, at level 1's prices.
-    pub left_value: f64,
-    pub unserved: f64,
-    pub money: f64,
-    pub eff: f64,
-    pub refusals: u16,
-    pub switches: u16,
-}
 
 /// One account as level 2 sees it.
 #[derive(Clone, Debug, PartialEq)]
@@ -278,6 +260,7 @@ impl Sched {
     }
 }
 
+#[cfg(test)] mod averts_tests;
 #[cfg(test)] mod cases_tests;
 #[cfg(test)] mod gap_tests;
 #[cfg(test)] mod last_pct_tests;

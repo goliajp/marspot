@@ -11,7 +11,7 @@ use std::hash::{Hash, Hasher};
 
 use super::standing::{Ended, Standing, Verdict};
 use super::grid::{Grid, OrderScratch};
-use super::{Input, Plan, evaluate, plan, search};
+use super::{Input, Plan, averts, evaluate, plan, search};
 
 pub struct Pass {
     pub plan: Plan,
@@ -61,7 +61,9 @@ pub fn full_on(g: &Grid, standing: &mut Standing, input: &Input, digest: u64, no
             (cand.mode, cand.active, cand.charge) = (mode, active, charge);
         }
     }
-    let verdict = standing.weigh(&cand, timed.as_ref(), digest, now);
+    let soon = |p: usize| cand.switches.iter().any(|s| s.sid == input.panes[p].sid && s.order == 0 && s.exempt);
+    let averts = timed.as_ref().is_some_and(|t| averts::averts(input, g, (&cand.scheds, &cand.totals), (&t.scheds, &t.totals), soon, true));
+    let verdict = standing.weigh(&cand, timed.as_ref(), averts, digest, now);
     standing.anchored = Some(still(input));
     let plan = match (&verdict, timed) {
         (Verdict::Kept { .. }, Some(t)) => t,

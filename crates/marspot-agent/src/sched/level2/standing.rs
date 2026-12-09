@@ -218,8 +218,10 @@ impl Standing {
 
     /// Weighs `candidate` (a full search) against the standing plan as
     /// worked out on the same inputs, `timed`; adopts it or keeps the
-    /// standing structure re-timed.
-    pub fn weigh(&mut self, candidate: &Plan, timed: Option<&Plan>, digest: u64, now: i64) -> Verdict {
+    /// standing structure re-timed.  `averts`: the candidate refuses
+    /// fewer panes than `timed` on the terms a search takes a plan for
+    /// that alone (`averts::averts`).
+    pub fn weigh(&mut self, candidate: &Plan, timed: Option<&Plan>, averts: bool, digest: u64, now: i64) -> Verdict {
         let new = structure_of(candidate);
         let Some(timed) = timed else {
             return self.adopt(candidate, &new, digest, now);
@@ -233,7 +235,7 @@ impl Standing {
         let gain_of = |x: &(u64, u8, u8)| candidate.switches.iter().chain(&timed.switches).find(|s| (s.sid, s.to, s.order) == *x).map_or(0.0, |s| s.gain);
         let bar: f64 = changed.iter().map(|x| MIN_GAIN.max(self.inertia.unwrap_or(INERTIA) * gain_of(x))).sum();
         let (c, t) = (&candidate.totals, &timed.totals);
-        if c.money < t.money - bar || (c.money <= t.money + 1e-9 && c.eff <= t.eff - MIN_GAIN_EFF) {
+        if c.money < t.money - bar || (c.money <= t.money + 1e-9 && c.eff <= t.eff - MIN_GAIN_EFF) || averts {
             return self.adopt(candidate, &new, digest, now);
         }
         self.retime(timed, now);
