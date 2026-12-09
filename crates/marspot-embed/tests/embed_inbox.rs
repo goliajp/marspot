@@ -220,8 +220,7 @@ fn embed_a_say_after_a_queued_done_declines_that_end() {
 
 /// A say its agent never takes, handed over after the helper's end as
 /// done was queued, declines that end and still ends the helper once
-/// the host's `unread_s` passed: nothing the agent writes wakes the
-/// host, so the declined end does.  The slow thread is held as above.
+/// the host's `unread_s` passed.  The slow thread is held as above.
 #[test]
 fn embed_a_say_never_taken_after_a_queued_done_ends_the_helper_unread() {
     let mut sb = Sandbox::new();
