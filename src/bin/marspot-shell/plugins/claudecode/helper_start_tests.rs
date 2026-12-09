@@ -113,7 +113,7 @@ fn helpers_a_new_helper_with_fable_short_is_placed_where_there_is_room() {
     // not the machine's
     let log = crate::test_log::text();
     let shadow: Vec<&str> = log.lines().filter(|l| l.contains("sched.route.shadow")).collect();
-    assert!(shadow.len() == 1 && shadow[0].contains("kind=helper") && shadow[0].contains(" others=-"), "{shadow:#?}");
+    assert!(shadow.len() == 1 && shadow[0].contains("kind=helper") && shadow[0].contains(" others=-") && shadow[0].contains(" seq="), "{shadow:#?}");
     no_devops_lines();
 }
 

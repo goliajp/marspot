@@ -155,7 +155,7 @@ fn allocation_budget_hard_cap_drops_facts_too() {
 #[test]
 fn allocation_budget_shares_fit_the_day_and_the_disk_bound_is_stated() {
     let named: u64 = SHARES.iter().map(|s| s.1).sum();
-    assert_eq!(HARD - (named + OTHER * OTHER_KINDS), 32 << 10, "the shares leave 32 KiB of a day: {named}");
+    assert_eq!(HARD - (named + OTHER * OTHER_KINDS), 4 << 10, "the shares leave 4 KiB of a day: {named}");
     assert!(SHARES.iter().all(|s| s.1 > OTHER), "a named kind has more than one not named");
     assert_eq!(KEEP_DAYS as u64 * HARD, 60 << 20, "the directory's bound");
 }

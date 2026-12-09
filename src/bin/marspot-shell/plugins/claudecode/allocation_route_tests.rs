@@ -14,7 +14,7 @@ fn input(a: &[Account]) -> Input<'_> {
 #[test]
 fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     let now = 1_800_000_000;
-    assert_eq!(shadow_pane("pane", 1, Class::Plain, 0.004, None, Some(2), now).0, "kind=pane sid=1 class=plain today=P2 table=-", "no table before a pass");
+    assert_eq!(shadow_pane("pane", 1, Class::Plain, 0.004, None, Some(2), now).0, "kind=pane sid=1 class=plain today=P2 table=- at=1800000000", "no table before a pass");
     // P2 renews in 10 h with 0.5 points for the plain class (it reads 98%:
     // at 99% it would be no entry while P4 has room): the first helpers go there
     let mut a = [acct(2, 0.02, 10.0), acct(4, 0.6, 120.0)];
@@ -44,15 +44,21 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     // live: a moving pane goes where the table says; only a placement the
     // caller acts on is kept for the ladder's check of refusals after it
     set_live(true);
-    let (_, live) = shadow_pane("refused", 8, Class::Plain, 0.004, Some(2), Some(2), later + 1);
-    assert_eq!(live, Pick::To { to: 4, last: false, short: false });
+    let (said, live) = shadow_pane("refused", 8, Class::Plain, 0.004, Some(2), Some(2), later + 1);
+    let Pick::To { to: 4, last: false, short: false, seq } = live else { panic!("{live:?}") };
+    assert!(said.ends_with(&format!(" at={} seq={seq}", later + 1)), "the pick carries its line's seq: {said}");
+    let (again, next) = shadow_pane("refused", 8, Class::Plain, 0.004, Some(2), Some(2), later + 1);
+    assert!(matches!(next, Pick::To { seq: n, .. } if n > seq) && !again.ends_with(&format!(" seq={seq}")), "a second pick in the same second has its own seq: {again}");
     assert!(live_placed(later + 1).is_empty(), "a pick the caller may still drop is not counted");
-    assert_eq!(live.used_if(|t| t != 4, later + 1), None, "a pick the caller filters out is not used");
+    let dir = std::env::temp_dir().join(format!("marspot-route-{}", std::process::id()));
+    let by = Caller { dir: &dir, kind: "refused", sid: 8, class: Class::Plain, today: Some(2), did: "move" };
+    assert_eq!(live.used_if(|t| t != 4, later + 1, &by), None, "a pick the caller filters out is not used");
     assert!(live_placed(later + 1).is_empty());
-    assert_eq!(live.used_if(|_| true, later + 1), Some(4));
+    assert_eq!(live.used_if(|_| true, later + 1, &by), Some(4));
     assert_eq!(live_placed(later + 1), vec![(later + 1, 4, false)]);
     assert!(take_placed_last().is_empty(), "not at the last percent");
     assert!(live_placed(later + 3700).is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
     set_live(false);
     take_decided();
     // a clicked pane is in the plan's input already: the next table does
@@ -113,12 +119,13 @@ fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     rebuild(&i, &plan(&i, None), None, None, None, later + 300);
     set_live(true);
     let (said, pick) = shadow_pane("refused", 9, Class::Plain, 0.01, Some(9), Some(8), later + 300);
-    assert!(said.ends_with(" today=P8 table=P8 room=5.00>-19.00 short=1 priced=P8"), "{said}");
+    assert!(said.contains(&format!(" today=P8 table=P8 room=5.00>-19.00 short=1 priced=P8 at={} seq=", later + 300)), "{said}");
     assert_eq!(pick, Pick::None, "today's own account");
     let (said, pick) = shadow_pane("refused", 9, Class::Plain, 0.01, Some(9), None, later + 300);
-    assert_eq!((said.as_str(), pick), ("kind=refused sid=9 class=plain today=- table=- priced=-", Pick::None));
+    assert!(said.starts_with(&format!("kind=refused sid=9 class=plain today=- table=- priced=- at={} seq=", later + 300)), "{said}");
+    assert_eq!(pick, Pick::None);
     let (_, pick) = shadow_pane("badge", 9, Class::Plain, 0.01, Some(8), None, later + 300);
-    assert_eq!(pick, Pick::To { to: 9, last: false, short: true });
+    assert!(matches!(pick, Pick::To { to: 9, last: false, short: true, .. }), "{pick:?}");
     set_live(false);
     let d = take_decided();
     assert!(d.iter().all(|d| d.kind != Source::Refused || d.table == 8), "a refused pane with no table pick is no decision: {d:?}");
