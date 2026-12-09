@@ -107,7 +107,7 @@ fn profile_value(f: &Path) -> Option<Result<String, String>> {
     if meta.len() > MAX_PROFILE_BYTES {
         return Some(Err(format!("{} bytes, more than {MAX_PROFILE_BYTES}", meta.len())));
     }
-    let out = match std::process::Command::new("/usr/bin/plutil").args(["-convert", "json", "-o", "-", "--"]).arg(f).stdin(std::process::Stdio::null()).output() {
+    let out = match marspot_term::launch::output(std::process::Command::new("/usr/bin/plutil").args(["-convert", "json", "-o", "-", "--"]).arg(f)) {
         Ok(out) => out,
         Err(e) => return Some(Err(format!("plutil: {e}"))),
     };
