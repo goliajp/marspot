@@ -126,10 +126,22 @@ fn keep_foreign(all: Vec<Lease>) {
     FOREIGN.publish(all.into_iter().filter(|l| l.pid != me).collect());
 }
 
+/// The other processes' leases of one pool, as the tally takes them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(in crate::plugins) struct Foreign {
+    /// Every lease, counted as one placed each.
+    pub all: Vec<(u8, Class, u32)>,
+    /// Those of work that runs until it is ended: weighed as panes.
+    pub sessions: Vec<(u8, Class, u32)>,
+    /// What those of work of a known length use in all, weeks.
+    pub held: Vec<(u8, Class, f64)>,
+}
+
 /// The other processes' leases of `pool`, as the tally counts helpers.
-pub(in crate::plugins) fn foreign_counts(pool: Pool) -> Vec<(u8, Class, u32)> {
-    let Some(all) = FOREIGN.get() else { return Vec::new() };
-    marspot_accounts::placed_of(agent_of(pool), &all)
+pub(in crate::plugins) fn foreign_counts(pool: Pool) -> Foreign {
+    let Some(all) = FOREIGN.get() else { return Foreign::default() };
+    let agent = agent_of(pool);
+    Foreign { all: marspot_accounts::placed_of(agent, &all), sessions: marspot_accounts::sessions_of(agent, &all), held: marspot_accounts::held_of(agent, &all) }
 }
 
 /// The other processes' Claude leases as load on each account: account,
@@ -152,8 +164,9 @@ pub(in crate::plugins) fn fixed_loads() -> Vec<(u8, f64, f64)> {
 }
 
 /// One of the app's leases: it lives with this process and stops
-/// counting after `SHOWN_WITHIN_S`, when the readings hold its use.
-pub(super) fn app_lease(agent: Agent, profile: u8, class: Class, session: u64, at: i64) -> Option<Lease> {
+/// counting after `SHOWN_WITHIN_S`, when the readings hold its use;
+/// `hours` where the work's length is known.
+pub(super) fn app_lease(agent: Agent, profile: u8, class: Class, session: u64, at: i64, hours: Option<f64>) -> Option<Lease> {
     Some(Lease {
         agent,
         profile,
@@ -166,6 +179,7 @@ pub(super) fn app_lease(agent: Agent, profile: u8, class: Class, session: u64, a
         session,
         at,
         until: Some(at + super::placed_tally::SHOWN_WITHIN_S),
+        hours,
         name: String::new(),
     })
 }

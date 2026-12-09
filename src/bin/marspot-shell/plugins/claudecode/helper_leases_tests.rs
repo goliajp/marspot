@@ -43,6 +43,7 @@ fn host_lease(pid: i32, profile: u8, class: Class) -> Lease {
         session: 9,
         at: marspot_accounts::unix_now(),
         until: None,
+        hours: None,
         name: String::new(),
     }
 }
@@ -133,8 +134,9 @@ fn another_processes_lease_is_counted_as_placed_and_as_fixed_load() {
     lease::write(d, host_lease(other.pid(), 3, Class::Plain)).unwrap();
     lease::write(d, host_lease(other.pid(), 3, Class::Restricted)).unwrap();
     refresh();
-    assert_eq!(foreign_counts(Pool::Claude), vec![(3, Class::Plain, 1), (3, Class::Restricted, 1)]);
-    assert!(foreign_counts(Pool::Codex).is_empty());
+    assert_eq!(foreign_counts(Pool::Claude).all, vec![(3, Class::Plain, 1), (3, Class::Restricted, 1)]);
+    assert_eq!(foreign_counts(Pool::Claude).sessions, foreign_counts(Pool::Claude).all);
+    assert_eq!(foreign_counts(Pool::Codex), Foreign::default());
     assert_eq!(fixed_loads(), vec![(3, RHO0, RHO0)]);
     let counts = placed(Pool::Claude, |p| {
         p.note(5, Class::Plain, marspot_accounts::unix_now());
@@ -152,7 +154,7 @@ fn with_no_other_process_the_tally_counts_what_it_did() {
     a.note(2, Class::Restricted, now);
     a.note(2, Class::Plain, now);
     let mut b = a.clone();
-    b.set_foreign(Vec::new());
+    b.set_foreign(Foreign::default());
     assert_eq!(a.counts(), vec![(2, Class::Plain, 2), (2, Class::Restricted, 1)]);
     assert_eq!((b.counts(), b.count(2)), (a.counts(), a.count(2)));
 }
@@ -200,8 +202,43 @@ fn a_dead_holders_lease_is_removed_by_the_next_pick() {
     let l = lease::write(d, host_lease(other.pid(), 1, Class::Plain)).unwrap();
     other.kill();
     refresh();
-    assert!(foreign_counts(Pool::Claude).is_empty());
+    assert_eq!(foreign_counts(Pool::Claude), Foreign::default());
     assert!(d.leases().join(&l.name).exists());
     drop(pick_lock().unwrap());
     assert!(!d.leases().join(&l.name).exists());
+}
+
+/// A batch command's lease says how long it runs, and goes when the run
+/// says it ended.
+#[test]
+fn a_runs_lease_carries_its_length_and_goes_when_it_ends() {
+    let d = dir().unwrap();
+    let at = marspot_accounts::unix_now();
+    let runs = || -> Vec<Lease> { lease::live(d, at).unwrap().into_iter().filter(|l| l.pid == me() && l.agent == Agent::Kimi).collect() };
+    let lock = pick_lock().unwrap().unwrap();
+    placed(Pool::Kimi, |p| p.note_run(31, 2, Class::Plain, at, 0.5));
+    flush(Pool::Kimi, &lock);
+    let written = runs();
+    assert_eq!(written.len(), 1);
+    assert_eq!((written[0].profile, written[0].hours), (2, Some(0.5)));
+    assert!(placed(Pool::Kimi, |p| p.run_done(31)));
+    flush(Pool::Kimi, &lock);
+    assert!(runs().is_empty(), "{:?}", runs());
+}
+
+/// Another process's lease of work of a known length is held for that
+/// length, not weighed as a pane.
+#[test]
+fn another_processes_run_is_held_not_weighed_as_a_pane() {
+    let d = dir().unwrap();
+    let other = Other::start();
+    lease::write(d, Lease { hours: Some(0.5), ..host_lease(other.pid(), 4, Class::Plain) }).unwrap();
+    refresh();
+    let f = foreign_counts(Pool::Claude);
+    assert_eq!(f.all, vec![(4, Class::Plain, 1)]);
+    assert!(f.sessions.is_empty(), "{f:?}");
+    assert_eq!(f.held, vec![(4, Class::Plain, RHO0 * 0.5)]);
+    let (helpers, held) = placed(Pool::Claude, |p| (p.helper_counts(), p.foreign_held().to_vec()));
+    assert!(helpers.is_empty(), "{helpers:?}");
+    assert_eq!(held, vec![(4, Class::Plain, RHO0 * 0.5)]);
 }

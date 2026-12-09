@@ -55,7 +55,7 @@ pub use hosts::{Class, cap_for};
 pub use lease::{Holder, Lease};
 pub use live::{alive, lstart};
 pub use lock::FileLock;
-pub use pick::{Choice, Spec, pick_account, pick_locked, placed_of, rehold, release, release_session, replace};
+pub use pick::{Choice, Spec, held_of, pick_account, pick_locked, placed_of, rehold, release, release_session, replace, sessions_of};
 pub use scene::{AccountReading, WindowReading};
 pub use warn::{Sink, set_warn};
 

@@ -1,6 +1,7 @@
 //! The tally of helpers placed on each account that what the choice
 //! reads does not hold yet.
 
+use super::leases::Foreign;
 use crate::plugins::allocation::Class;
 
 /// Helpers placed on each account that what the choice reads does not
@@ -20,7 +21,7 @@ pub(in crate::plugins) struct Placed {
     shown: Vec<(u64, u8, i64)>,
     /// What other processes hold on each account, by class: counted
     /// like the entries, never settled or expired here.
-    foreign: Vec<(u8, Class, u32)>,
+    foreign: Foreign,
     /// The batch commands placed and not known to have ended.  A run
     /// never becomes a pane, so no view settles it: it goes when it says
     /// it ended, else when its entry would expire.
@@ -92,9 +93,11 @@ impl Placed {
     }
 
     /// What the shared directory gets as the app's leases: each entry,
-    /// then each run, as account, class, when placed.
-    pub(in crate::plugins) fn leased(&self) -> Vec<(u8, Class, i64)> {
-        self.entries.iter().copied().chain(self.runs.iter().map(|r| (r.account, r.class, r.at))).collect()
+    /// then each run with its length, as account, class, when placed,
+    /// hours.
+    pub(in crate::plugins) fn leased(&self) -> Vec<(u8, Class, i64, Option<f64>)> {
+        let entries = self.entries.iter().map(|(n, c, at)| (*n, *c, *at, None));
+        entries.chain(self.runs.iter().map(|r| (r.account, r.class, r.at, Some(r.hours)))).collect()
     }
 
     /// A helper of `class` placed on `account` at `at`.
@@ -107,14 +110,20 @@ impl Placed {
 
     /// Helpers and runs placed on `account`, of either class.
     pub(in crate::plugins) fn count(&self, account: u8) -> u32 {
-        let foreign: u32 = self.foreign.iter().filter(|(n, _, _)| *n == account).map(|f| f.2).sum();
+        let foreign: u32 = self.foreign.all.iter().filter(|(n, _, _)| *n == account).map(|f| f.2).sum();
         let runs = self.runs.iter().filter(|r| r.account == account).count() as u32;
         self.entries.iter().filter(|(n, _, _)| *n == account).count() as u32 + runs + foreign
     }
 
-    /// Other processes now hold `foreign` (account, class, how many).
-    pub(in crate::plugins) fn set_foreign(&mut self, foreign: Vec<(u8, Class, u32)>) {
+    /// Other processes now hold `foreign`.
+    pub(in crate::plugins) fn set_foreign(&mut self, foreign: Foreign) {
         self.foreign = foreign;
+    }
+
+    /// What other processes' work of a known length uses in all, weeks,
+    /// per account and class.
+    pub(in crate::plugins) fn foreign_held(&self) -> &[(u8, Class, f64)] {
+        &self.foreign.held
     }
 
     /// A view of the panes at `now` holds the helper panes `shown`
@@ -177,12 +186,13 @@ impl Placed {
     /// processes' leases after the app's own.
     pub(in crate::plugins) fn counts(&self) -> Vec<(u8, Class, u32)> {
         let runs = self.runs.iter().map(|r| (&r.account, &r.class, 1));
-        Self::tally(self.entries.iter().map(|(n, c, _)| (n, c, 1)).chain(runs), &self.foreign)
+        Self::tally(self.entries.iter().map(|(n, c, _)| (n, c, 1)).chain(runs), &self.foreign.all)
     }
 
-    /// [`Placed::counts`] without the runs: what is weighed as panes.
+    /// [`Placed::counts`] without the runs, the app's or other
+    /// processes': what is weighed as panes.
     pub(in crate::plugins) fn helper_counts(&self) -> Vec<(u8, Class, u32)> {
-        Self::tally(self.entries.iter().map(|(n, c, _)| (n, c, 1)), &self.foreign)
+        Self::tally(self.entries.iter().map(|(n, c, _)| (n, c, 1)), &self.foreign.sessions)
     }
 
     fn tally<'a>(own: impl Iterator<Item = (&'a u8, &'a Class, u32)>, foreign: &'a [(u8, Class, u32)]) -> Vec<(u8, Class, u32)> {

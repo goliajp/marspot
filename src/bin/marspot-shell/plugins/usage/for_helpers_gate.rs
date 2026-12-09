@@ -102,7 +102,7 @@ fn around(n: u8, accounts: &Accounts, scene: &Scene, placed: &Placed, model: Opt
 
 /// What marspot itself placed on account `n` and the readings do not
 /// show yet: the helpers `placed` there, as panes, and its runs, each
-/// held for its own length.
+/// held for its own length; other processes' leases there likewise.
 fn ours(n: u8, placed: &Placed) -> Around {
     let mut a = Around::default();
     for (_, class, k) in placed.helper_counts().iter().filter(|(id, _, _)| *id == n) {
@@ -110,6 +110,9 @@ fn ours(n: u8, placed: &Placed) -> Around {
     }
     for r in placed.runs().iter().filter(|r| r.account == n) {
         a.held.add(r.class, RHO0 * r.hours);
+    }
+    for (_, class, used) in placed.foreign_held().iter().filter(|(id, _, _)| *id == n) {
+        a.held.add(*class, *used);
     }
     a
 }

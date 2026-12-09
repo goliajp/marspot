@@ -8,9 +8,12 @@
 //!  "holder":"embed:my-host","session":17,"at":1795000000,"until":1795000900}
 //! ```
 //!
-//! `model` and `until` may be absent.  `until`, where given, is when the
-//! lease stops counting even though its holder lives: the app writes it
-//! for a placement its own readings will hold by then.  Fields this
+//! `model`, `until` and `hours` may be absent.  `until`, where given, is
+//! when the lease stops counting even though its holder lives: the app
+//! writes it for a placement its own readings will hold by then.
+//! `hours`, where given, is how long the work is expected to run, for
+//! work of a known length (a batch command): it uses `rate` for that
+//! long, not for as long as its holder lives.  Fields this
 //! build does not know are skipped; a `v` above `V.1` is refused
 //! (`Error::Version`), never guessed at.  A file that does not read as
 //! a lease (not JSON, a field missing or of the wrong type, over
@@ -75,6 +78,9 @@ pub struct Lease {
     pub session: u64,
     pub at: i64,
     pub until: Option<i64>,
+    /// How long the work is expected to run, hours, where its length is
+    /// known; `None` for a session that runs until it is ended.
+    pub hours: Option<f64>,
     /// Its file name in `leases/`; empty until written or read.
     pub name: String,
 }
@@ -123,7 +129,16 @@ impl Lease {
         if let Some(u) = self.until {
             v.set("until", Value::from(u));
         }
+        if let Some(h) = self.hours {
+            v.set("hours", Value::Num(h));
+        }
         v.to_json()
+    }
+
+    /// What it is expected to use within the next `h` hours, weeks of
+    /// the account.
+    pub fn use_within(&self, h: f64) -> f64 {
+        self.rate * self.hours.map_or(h, |own| own.min(h))
     }
 
     /// Whether it still counts at `now`: its holder is the process that
@@ -162,6 +177,10 @@ fn fields(v: &Value) -> Option<Lease> {
         None | Some(Value::Null) => None,
         Some(_) => Some(int("until", 0.0, 9e15)? as i64),
     };
+    let hours = match v.get("hours") {
+        None | Some(Value::Null) => None,
+        Some(_) => Some(num(v, "hours").filter(|h| *h >= 0.0)?),
+    };
     Some(Lease {
         agent: Agent::from_word(v.str_at("agent")?)?,
         profile: int("profile", 0.0, 255.0)? as u8,
@@ -174,6 +193,7 @@ fn fields(v: &Value) -> Option<Lease> {
         session: int("session", 0.0, 9e15)? as u64,
         at: int("at", 0.0, 9e15)? as i64,
         until,
+        hours,
         name: String::new(),
     })
 }
