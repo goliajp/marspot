@@ -2,16 +2,19 @@
 //!
 //! Each kind has a share of a day (`SHARES`, `OTHER` for a kind not
 //! named), sized at about twice the most one busy day wrote of it, so a
-//! kind that suddenly writes far more than usual stops at its own share
-//! and cannot crowd the others out.  The kinds in `FACTS` have no share:
-//! a restart reads state back from them, so they go on up to `HARD`.
-//! A day's file holds at most `HARD` bytes of events, past which no
-//! event is written; the shares fit in it with room for `OTHER_KINDS`
-//! kinds not named.  So the disk holds
-//! at most `KEEP_DAYS` whole days of `HARD` each, and on top of that the
-//! `dropped` lines below, one of about 90 bytes per kind dropped that
-//! day: old days go whole, never a part of one.  A kind dropped once is dropped for the rest of
-//! that day, and its first drop of a day appends one `dropped` line,
+//! kind that suddenly writes far more than usual stops at its own share.
+//! The kinds in `FACTS` have no share: a restart reads state back from
+//! them, so they go on up to `HARD`.  Only the codex directory writes
+//! them, and there they can crowd the others out: facts written early
+//! in a day can use up `HARD`, after which every kind of that directory,
+//! within its share or not, is dropped for the rest of the day.  A
+//! day's file holds at most `HARD` bytes of events, past which no event
+//! is written; the shares fit in it with room for `OTHER_KINDS` kinds
+//! not named.  So the disk holds at most `KEEP_DAYS` whole days of
+//! `HARD` each, and on top of that the `dropped` lines below, one of
+//! about 90 bytes per kind dropped that day: old days go whole, never a
+//! part of one.  A kind dropped once is dropped for the rest of that
+//! day, and its first drop of a day appends one `dropped` line,
 //! `kind=<k> lines=<n> bytes=<n>` with fixed-width digits; each later
 //! drop of it raises the counts in that line in place, so the counts
 //! are on disk at every drop and a reader of the day knows it is

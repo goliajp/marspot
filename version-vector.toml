@@ -28,6 +28,6 @@
 # NOT keep appending to this line — it grew to ~25 KB once and ate
 # `git diff` readability.
 
-shell   = "0.7.1528"  # a codex rise is stale only when no higher than the pane's own previous reading
+shell   = "0.7.1529"  # the day budget's comment says facts can crowd the other kinds out
 core    = "0.12.981"  # version_hint gains clear() for tests that start from no handover
 session = "0.11.566"  # a pane started as a child registers under the shadow-levels lock
