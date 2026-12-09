@@ -19,6 +19,7 @@ use marspot_json::Value;
 
 use crate::helper_types::EndWhy;
 use crate::inner::{Inner, Live};
+use crate::types::State;
 
 /// The most of a transcript held in memory at once.
 const MAX_READ: u64 = 16 << 20;
@@ -85,11 +86,12 @@ pub(crate) fn unread_due(live: &Live, limit: Duration) -> Option<Instant> {
 
 /// Whether an end queued for `why` no longer holds when the slow thread
 /// comes to it: as done, a `say` handed over after it was queued is not
-/// taken yet; for messages not taken, they were taken meanwhile or a
-/// new one was handed over, which gets its own time.
+/// taken yet, or one taken meanwhile started a turn; for messages not
+/// taken, they were taken meanwhile or a new one was handed over, which
+/// gets its own time.
 pub(crate) fn declined(l: &Live, why: &EndWhy, unread: Duration) -> bool {
     match why {
-        EndWhy::Done => !l.said.pending.is_empty(),
+        EndWhy::Done => !l.said.pending.is_empty() || l.state != State::AwaitingInput,
         EndWhy::Unread { .. } => !l.said.held_out(unread),
         _ => false,
     }
