@@ -185,7 +185,7 @@ impl Exec {
             start.push(("sched.gate.capped", format!("max={}", LADDER_MAX.word())));
         }
         start.insert(0, ("sched.gate", ladder.words()));
-        let held = Held::with_counted(text.as_deref().unwrap_or_default());
+        let held = Held::from_gate(text.as_deref().unwrap_or_default());
         let saved = text.unwrap_or_default();
         let said = (ladder.words(), 0);
         Exec { ladder, path, saved, said, start, setting_live: false, top: LADDER_MAX, capped: LADDER_MAX, noticed: IdMap::default(), told_seeded: false, written: written::Written::default(), done: VecDeque::new(), notices: VecDeque::new(), pending: Vec::new(), landing: Vec::new(), cancelled: Vec::new(), handed: handed::Handed::default(), held, dropped: 0 }

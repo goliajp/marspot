@@ -40,10 +40,16 @@
 //! are also keyed on the refusal they answer: each refusal counts once,
 //! however long the pane stays refused.
 //!
-//! Held decisions are capped (`PENDING_CAP`, the newest dropped) and kept
-//! only in memory: a restart loses those not yet judged, which only
-//! delays the count.  The refusals counted are kept in the gate file
-//! (`counted_line`), so a restart does not count one again.
+//! Held decisions are capped (`PENDING_CAP`, the newest dropped).  The
+//! gate file keeps them with what the scans saw for each (`held_line`),
+//! and the refusals counted (`counted_line`): once a scan has taken a
+//! decision in, a restart neither loses it nor counts a refusal again.
+//! A decision is judged once, when it leaves `held`; the file written
+//! after that scan no longer has it.  Of the time the shell was down,
+//! the first scan after the restart sees only each account's last
+//! reading and each pane's last refusal, each in the window its own time
+//! falls in; a decision whose window passed meanwhile is judged on that
+//! scan.
 
 use super::ladder::{Change, Ladder, PLACED_WINDOW_S, Step};
 use crate::quota::Class;
@@ -198,10 +204,32 @@ impl Pending {
         format!("{COUNTED}={}\n", if words.is_empty() { "-".into() } else { words.join(",") })
     }
 
-    /// Nothing held, and the refusals counted as the gate file `text`
-    /// keeps them.  A file without the line, or one that cannot be read,
-    /// keeps none: at worst each refusal still refused counts once more.
-    pub fn with_counted(text: &str) -> Pending {
+    /// The decisions held, as the gate file's `held=` line, oldest first:
+    /// `<kind>:<at>:<sid>:<class>:<table>:<today>:<flags>` (`-` for no
+    /// sid or no pick of today's; class `plain` or `restricted`; flags
+    /// six `0`/`1`: wrong, table out, today out, refused there, table
+    /// seen, today seen), comma separated, or `-`.
+    pub fn held_line(&self) -> String {
+        let words: Vec<String> = self.held.iter().map(held_word).collect();
+        format!("{HELD}={}\n", if words.is_empty() { "-".into() } else { words.join(",") })
+    }
+
+    /// The decisions held and the refusals counted as the gate file
+    /// `text` keeps them.  A file without a line, or with one that cannot
+    /// be read, keeps none of that line: at worst a decision held before
+    /// the restart is not judged, or a refusal still refused counts once
+    /// more.
+    pub fn from_gate(text: &str) -> Pending {
+        let line = text.lines().find_map(|l| l.strip_prefix(HELD)?.strip_prefix('='));
+        let mut held = match line {
+            None | Some("-") => Vec::new(),
+            Some(v) => v.split(',').map(held_of).collect::<Option<Vec<_>>>().unwrap_or_default(),
+        };
+        held.truncate(PENDING_CAP);
+        Pending { held, ..Pending::with_counted(text) }
+    }
+
+    fn with_counted(text: &str) -> Pending {
         let line = text.lines().find_map(|l| l.strip_prefix(COUNTED)?.strip_prefix('='));
         let one = |w: &str| -> Option<(u64, Option<i64>)> {
             let (sid, at) = w.split_once('@')?;
@@ -253,6 +281,43 @@ impl Pending {
 }
 
 const COUNTED: &str = "refused_counted";
+const HELD: &str = "held";
+
+fn class_word(c: Class) -> &'static str {
+    match c {
+        Class::Plain => "plain",
+        Class::Restricted => "restricted",
+    }
+}
+
+fn held_word(h: &Held) -> String {
+    let d = &h.d;
+    let opt = |v: Option<String>| v.unwrap_or_else(|| "-".into());
+    let flags: String = [d.wrong, h.table_out, h.today_out, h.refused_there, h.table_seen, h.today_seen].iter().map(|f| if *f { '1' } else { '0' }).collect();
+    format!("{}:{}:{}:{}:{}:{}:{flags}", d.kind.word(), d.at, opt(d.sid.map(|s| s.to_string())), class_word(d.class), d.table, opt(d.today.map(|t| t.to_string())))
+}
+
+/// `-` as none; `None` when the word does not read.
+fn opt<T: std::str::FromStr>(v: &str) -> Option<Option<T>> {
+    if v == "-" { Some(None) } else { v.parse().ok().map(Some) }
+}
+
+fn held_of(w: &str) -> Option<Held> {
+    let f: Vec<&str> = w.split(':').collect();
+    let [kind, at, sid, class, table, today, flags] = f[..] else { return None };
+    let class = [Class::Plain, Class::Restricted].into_iter().find(|c| class_word(*c) == class)?;
+    let bits: Vec<bool> = flags
+        .chars()
+        .map(|c| match c {
+            '0' => Some(false),
+            '1' => Some(true),
+            _ => None,
+        })
+        .collect::<Option<_>>()?;
+    let [wrong, table_out, today_out, refused_there, table_seen, today_seen] = bits[..] else { return None };
+    let d = Decision { kind: Source::of(kind)?, at: at.parse().ok()?, sid: opt(sid)?, class, table: table.parse().ok()?, today: opt(today)?, wrong };
+    Some(Held { d, table_out, today_out, refused_there, table_seen, today_seen })
+}
 
 /// Why a decision was not counted.
 pub const UNREAD: &str = "unread";
