@@ -65,6 +65,10 @@ pub enum EndWhy {
     /// its `budget` ran out
     Budget,
     Lost,
+    /// its agent waited for input with its result written while `say()`s
+    /// handed to it, these message ids, stayed untaken for the host's
+    /// `unread_s`
+    Unread { ids: Vec<String> },
 }
 
 /// Which helpers `Embed::helpers` lists: running, queued and ended

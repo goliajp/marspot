@@ -7,7 +7,7 @@
 //! stops it, or its parent session ends.  Over the running cap a helper
 //! waits in the queue (`helper_queue`).
 
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use crate::error::{CapSource, Error, LimitKind, Refusal};
 use crate::helper_queue::Queued;
@@ -16,11 +16,6 @@ use crate::inner::{Inner, Job, Live, Table};
 use crate::meta::{HelperMeta, Meta, Reach};
 use crate::types::{AccountChoice, Agent, Class, Event, SessionId, SessionName, State};
 use crate::Embed;
-
-/// The most of `result.md` an event carries.
-const RESULT_MAX: usize = 256 * 1024;
-/// The rows of the last screen an ended helper reports.
-const SCREEN_ROWS: usize = 20;
 
 /// A helper is `Starting` until its agent comes up: `Working` before
 /// that would say an agent is at work while the shell is still taking
@@ -198,10 +193,18 @@ pub(crate) fn list(inner: &Inner, keep: impl Fn(Parent) -> bool) -> Vec<HelperIn
 }
 
 /// Report what changed in each helper's `result.md`, and queue the end
-/// of each whose agent waits for input with a result written, or whose
-/// budget ran out.
-pub(crate) fn look(inner: &Inner, t: &mut Table) {
+/// of each whose agent waits for input with a result written and no
+/// message pending, or with messages pending that it has not taken for
+/// the host's `unread_s`, or whose budget ran out.  `said`: what
+/// [`crate::said::read`] found of the messages pending.
+pub(crate) fn look(inner: &Inner, t: &mut Table, said: Vec<(u64, u64, crate::said::Scan)>) {
+    for (id, from, scan) in said {
+        if let Some(live) = t.sessions.get_mut(&id) {
+            live.said.apply(from, &scan);
+        }
+    }
     let now = SystemTime::now();
+    let unread = crate::said::unread_limit(inner);
     for (&id, live) in t.sessions.iter_mut() {
         let Some(h) = &live.meta.helper else { continue };
         if live.pid == 0 {
@@ -213,9 +216,20 @@ pub(crate) fn look(inner: &Inner, t: &mut Table) {
             let state = helper_state(live);
             inner.emit(Event::HelperState { h: HelperId(id), state, tag: h.tag.clone() });
         }
-        if len > 0 && live.state == State::AwaitingInput {
+        // a turn that ends with the result written is the end only when
+        // no message handed to the helper still waits in its inbox
+        let finished = len > 0 && live.state == State::AwaitingInput;
+        if !finished {
+            live.said.held = None;
+        } else if !live.said.pending.is_empty() {
+            live.said.held.get_or_insert_with(Instant::now);
+        }
+        if finished && live.said.pending.is_empty() {
             live.ending = true;
             inner.queue(Job::EndHelper(id, EndWhy::Done));
+        } else if finished && live.said.held_out(unread) {
+            live.ending = true;
+            inner.queue(Job::EndHelper(id, EndWhy::Unread { ids: Vec::new() }));
         } else if deadline(&live.meta).is_some_and(|d| d <= now) {
             live.ending = true;
             inner.queue(Job::EndHelper(id, EndWhy::Budget));
@@ -230,20 +244,40 @@ pub(crate) fn deadline(m: &Meta) -> Option<SystemTime> {
 
 /// End helper `id` for `why`, running or queued: its result and last
 /// screen are taken first, then its process is hung up and its records
-/// removed.  False when no such helper is known.
-pub(crate) fn finish(inner: &Inner, id: u64, why: EndWhy) -> bool {
+/// removed.  False when no such helper is known, or when the end
+/// queued no longer holds (see [`crate::said::declined`]).  Ended for
+/// messages not taken, the ids still pending are the ones reported.
+pub(crate) fn finish(inner: &Inner, id: u64, mut why: EndWhy) -> bool {
+    let unread = crate::said::unread_limit(inner);
+    let mut declined = false;
     let taken = {
         let mut t = inner.table();
-        match t.sessions.get(&id) {
-            Some(l) if l.meta.helper.is_some() => t.sessions.remove(&id).map(Ok),
+        match t.sessions.get_mut(&id) {
+            Some(l) if l.meta.helper.is_some() && crate::said::declined(l, &why, unread) => {
+                l.ending = false;
+                declined = true;
+                None
+            }
+            Some(l) if l.meta.helper.is_some() => {
+                if let EndWhy::Unread { ids } = &mut why {
+                    ids.clone_from(&l.said.pending);
+                }
+                t.sessions.remove(&id).map(Ok)
+            }
             Some(_) => None,
             None => crate::helper_queue::take(&mut t, id).map(Err),
         }
     };
+    if declined {
+        let _ = crate::root::log_fact(&inner.root, &format!("helper-end-declined\t{id}\t{why:?}"));
+        // the watch thread sets the helper's next deadline again: a say that declined the end
+        // cleared the one it had, and an agent that never takes it writes nothing to wake it
+        inner.kq.wake();
+    }
     let Some(taken) = taken else { return false };
     let (meta, last_screen) = match taken {
         Ok(live) => {
-            let screen = last_screen(inner, id);
+            let screen = crate::helper_dirs::last_screen(inner, id);
             crate::l3::hang_up(live.pid, live.child);
             (live.meta, screen)
         }
@@ -258,7 +292,7 @@ pub(crate) fn finish(inner: &Inner, id: u64, why: EndWhy) -> bool {
 /// gone, the end stamped on its directory, and one `HelperEnded`.
 pub(crate) fn ended(inner: &Inner, meta: &Meta, why: EndWhy, last_screen: String) {
     let id = meta.id.0;
-    let result = read_result(inner, id);
+    let result = crate::helper_dirs::read_result(inner, id);
     let _ = crate::root::log_fact(&inner.root, &format!("helper-end\t{id}\t{why:?}"));
     // the process's entry goes with the records: its pid is read first
     let l3 = crate::l3::read_entry(&inner.root, id).map_or(0, |e| e.pid);
@@ -276,28 +310,4 @@ pub(crate) fn end_children(inner: &Inner, s: SessionId) {
     for h in list(inner, |p| p == Parent::Session(s)) {
         finish(inner, h.id.0, EndWhy::ParentEnded);
     }
-}
-
-pub(crate) fn read_result(inner: &Inner, id: u64) -> Option<String> {
-    let bytes = std::fs::read(inner.root.helper_dir(id).join("result.md")).ok().filter(|b| !b.is_empty())?;
-    if bytes.len() <= RESULT_MAX {
-        return Some(String::from_utf8_lossy(&bytes).into_owned());
-    }
-    let mut s = String::from_utf8_lossy(&bytes[..RESULT_MAX]).into_owned();
-    s.push_str(&format!("\n[cut at {RESULT_MAX} bytes of {}]", bytes.len()));
-    Some(s)
-}
-
-/// The last rows of the helper's screen with something on them.
-pub(crate) fn last_screen(inner: &Inner, id: u64) -> String {
-    let regions = crate::l3::regions(&inner.root, id);
-    let Ok(Some(f)) = marspot_term::grid_shm::peek_frame(&regions) else { return String::new() };
-    let cols = usize::from(f.cols.max(1));
-    let rows: Vec<String> = f
-        .cells
-        .chunks(cols)
-        .map(|r| r.iter().map(|c| if c.ch == '\0' { ' ' } else { c.ch }).collect::<String>().trim_end().to_string())
-        .collect();
-    let end = rows.iter().rposition(|r| !r.is_empty()).map_or(0, |i| i + 1);
-    rows[end.saturating_sub(SCREEN_ROWS)..end].join("\n")
 }

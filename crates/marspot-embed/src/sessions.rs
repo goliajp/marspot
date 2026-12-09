@@ -94,6 +94,11 @@ impl Embed {
             Target::Helper(h) => (SessionId(h.0), true, "helper"),
         };
         let not_found = || Error::NotFound { what: "agent inbox of session", id: s.0.to_string() };
+        // a helper's transcript is looked at before the table is locked:
+        // its length is where a scan for this message may start, and a
+        // record written after the look cannot name the message either
+        let len = if helper { inner.table().sessions.get(&s.0).map(|l| crate::claude::transcript(&l.meta)) } else { None };
+        let len = len.map_or(0, |p| std::fs::metadata(p).map_or(0, |m| m.len()));
         // the backlog slot is taken under the lock and the inbox written
         // outside it: a slow inbox must not hold up the watch thread
         let meta = {
@@ -106,26 +111,43 @@ impl Embed {
             if when == When::IfIdle && live.state != State::AwaitingInput {
                 return Err(refused(Refusal::NotIdle { s }));
             }
-            if live.backlog >= inner.limits.say_backlog {
+            // a helper's messages not yet taken are a backlog too: its
+            // count of `say()`s is cleared when its agent waits for input
+            if live.backlog >= inner.limits.say_backlog || live.said.pending.len() >= inner.limits.say_backlog as usize {
                 return Err(refused(Refusal::Limit { which: LimitKind::SayBacklog, cap: inner.limits.say_backlog }));
             }
             live.backlog += 1;
             // set before the write: the state change the message causes
             // may be read before the write returns
             let before = std::mem::replace(&mut live.tag, tag.clone());
-            (live.meta.clone(), before)
+            let n = inner.tickets.fetch_add(1, Ordering::Relaxed) + 1;
+            // the id Claude writes back on the record that takes the
+            // message; the ticket number stays the host's own
+            let msg_id = marspot_peer::rand::uuid_v4();
+            if helper {
+                // pending before the write: the agent may take it at once
+                live.said.add(msg_id.clone(), len);
+            }
+            (live.meta.clone(), before, n, msg_id)
         };
-        let (meta, before) = meta;
-        let e = match deliver(inner, &meta, text, when) {
-            Ok(n) => return Ok(Ticket(n)),
+        let (meta, before, n, msg_id) = meta;
+        let e = match deliver(inner, &meta, text, when, n, &msg_id) {
+            Ok(()) => return Ok(Ticket(n)),
             Err(e) => e,
         };
+        let mut released = false;
         if let Some(live) = inner.table().sessions.get_mut(&s.0) {
             live.backlog = live.backlog.saturating_sub(1);
             // a say that came after this one and succeeded keeps its tag
             if live.tag == tag {
                 live.tag = before;
             }
+            released = helper && live.said.drop_id(&msg_id);
+        }
+        // the id may have been all that kept a finished helper from its
+        // end, and nothing else wakes the watch thread to see it
+        if released {
+            inner.kq.wake();
         }
         Err(e.unwrap_or_else(not_found))
     }
@@ -181,18 +203,18 @@ fn start_held(inner: &Inner, spec: SessionSpec, args: Vec<String>) -> Result<Ses
     Ok(id)
 }
 
-/// One line into the inbox of `meta`'s agent, the fact logged first;
-/// `Err(None)`: the agent has no inbox now.
-fn deliver(inner: &Inner, meta: &Meta, text: &str, when: When) -> Result<u64, Option<Error>> {
+/// One line into the inbox of `meta`'s agent, message `n` with id
+/// `msg_id`, the fact logged first; `Err(None)`: the agent has no inbox
+/// now.
+fn deliver(inner: &Inner, meta: &Meta, text: &str, when: When, n: u64, msg_id: &str) -> Result<(), Option<Error>> {
     let socket = crate::claude::record(meta).and_then(|r| r.socket).ok_or(None)?;
-    let n = inner.tickets.fetch_add(1, Ordering::Relaxed) + 1;
     let priority = if when == When::Now { Priority::Now } else { Priority::Next };
-    let from = inner.host.as_str().to_string();
-    let line = user_line(text, &from, priority, &format!("embed-{}-{n}", std::process::id()));
-    crate::root::log_fact(&inner.root, &format!("say\t{}\t{n}", meta.id.0)).map_err(|e| Some(e.into()))?;
+    let from = format!("uds:{}", inner.root.path().join("inbox.sock").display());
+    let line = user_line(text, &from, priority, msg_id);
+    crate::root::log_fact(&inner.root, &format!("say\t{}\t{n}\t{msg_id}", meta.id.0)).map_err(|e| Some(e.into()))?;
     marspot_peer::inbox::write_in(&[crate::claude::registry_dir(meta)], &socket, &line)
         .map_err(|e| Some(Error::Io(std::io::Error::other(e))))?;
-    Ok(n)
+    Ok(())
 }
 
 /// Place `meta`'s session on an account, record it, and launch it,

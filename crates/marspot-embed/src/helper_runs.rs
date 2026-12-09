@@ -27,6 +27,7 @@ fn why_str(w: &EndWhy) -> String {
         EndWhy::AgentExited { code: None } => "agent-exited".into(),
         EndWhy::Budget => "budget".into(),
         EndWhy::Lost => "lost".into(),
+        EndWhy::Unread { ids } => format!("unread:{}", ids.join(",")),
     }
 }
 
@@ -34,6 +35,7 @@ fn why_of(s: &str) -> Option<EndWhy> {
     Some(match s.split_once(':') {
         Some(("stop-at", n)) => EndWhy::StopAt { reading: n.parse().ok()? },
         Some(("agent-exited", c)) => EndWhy::AgentExited { code: Some(c.parse().ok()?) },
+        Some(("unread", ids)) => EndWhy::Unread { ids: ids.split(',').filter(|i| !i.is_empty()).map(str::to_string).collect() },
         Some(_) => return None,
         None => match s {
             "done" => EndWhy::Done,
@@ -127,6 +129,8 @@ mod tests {
             EndWhy::AgentExited { code: None },
             EndWhy::Budget,
             EndWhy::Lost,
+            EndWhy::Unread { ids: vec!["0a658b9d-9b3d-4895-9b72-bd05f83c427a".into(), "d3f7ede4-f1cc-4c46-a4ee-a6b9a86e7dca".into()] },
+            EndWhy::Unread { ids: Vec::new() },
         ] {
             assert_eq!(why_of(&why_str(&w)), Some(w));
         }
