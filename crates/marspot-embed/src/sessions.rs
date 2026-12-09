@@ -211,7 +211,7 @@ fn deliver(inner: &Inner, meta: &Meta, text: &str, when: When, n: u64, msg_id: &
     let priority = if when == When::Now { Priority::Now } else { Priority::Next };
     let from = format!("uds:{}", inner.root.path().join("inbox.sock").display());
     let line = user_line(text, &from, priority, msg_id);
-    crate::root::log_fact(&inner.root, &format!("say\t{}\t{n}", meta.id.0)).map_err(|e| Some(e.into()))?;
+    crate::root::log_fact(&inner.root, &format!("say\t{}\t{n}\t{msg_id}", meta.id.0)).map_err(|e| Some(e.into()))?;
     marspot_peer::inbox::write_in(&[crate::claude::registry_dir(meta)], &socket, &line)
         .map_err(|e| Some(Error::Io(std::io::Error::other(e))))?;
     Ok(())

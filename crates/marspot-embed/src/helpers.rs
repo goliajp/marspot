@@ -245,8 +245,8 @@ pub(crate) fn deadline(m: &Meta) -> Option<SystemTime> {
 /// End helper `id` for `why`, running or queued: its result and last
 /// screen are taken first, then its process is hung up and its records
 /// removed.  False when no such helper is known, or when the end
-/// queued no longer holds (see [`crate::said::declined`]).  Ended for messages not
-/// taken, the ids still pending are the ones reported.
+/// queued no longer holds (see [`crate::said::declined`]).  Ended for
+/// messages not taken, the ids still pending are the ones reported.
 pub(crate) fn finish(inner: &Inner, id: u64, mut why: EndWhy) -> bool {
     let unread = crate::said::unread_limit(inner);
     let mut declined = false;
@@ -270,6 +270,9 @@ pub(crate) fn finish(inner: &Inner, id: u64, mut why: EndWhy) -> bool {
     };
     if declined {
         let _ = crate::root::log_fact(&inner.root, &format!("helper-end-declined\t{id}\t{why:?}"));
+        // the watch thread sets the helper's next deadline again: a say that declined the end
+        // cleared the one it had, and an agent that never takes it writes nothing to wake it
+        inner.kq.wake();
     }
     let Some(taken) = taken else { return false };
     let (meta, last_screen) = match taken {

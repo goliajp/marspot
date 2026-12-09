@@ -218,6 +218,32 @@ fn embed_a_say_after_a_queued_done_declines_that_end() {
     assert!(turns.iter().any(|t| t.ends_with("\tafter-the-end")), "the say was its next turn: {turns:?}");
 }
 
+/// A say its agent never takes, handed over after the helper's end as
+/// done was queued, declines that end and still ends the helper once
+/// the host's `unread_s` passed: nothing the agent writes wakes the
+/// host, so the declined end does.  The slow thread is held as above.
+#[test]
+fn embed_a_say_never_taken_after_a_queued_done_ends_the_helper_unread() {
+    let mut sb = Sandbox::new();
+    sb.extra_env.push(("FAKE_EMBED_DEAF".into(), "1".into()));
+    sb.extra_env.push(("EMBED_HOST_UNREAD_S".into(), "3".into()));
+    let mut h = sb.host();
+    let w1 = h.start(&sb, "w1");
+    let id = held_helper(&sb, &mut h);
+    kill9_gone(sb.l3_pid(w1));
+    h.wait_line(20, |l| l.contains(&format!("SessionRestored {{ s: SessionId({w1}), how: Resumed }}")));
+    kill9_gone(sb.l3_pid(w1));
+    std::thread::sleep(Duration::from_millis(300));
+    std::fs::remove_file(sb.hold()).unwrap();
+    h.wait_line(10, |l| l.contains(&format!("HelperState {{ h: HelperId({id}), state: AwaitingInput")));
+    let said = h.cmd(&format!("sayh {id} next - never-taken"));
+    assert!(said.starts_with("ok sayh"), "{said}");
+    let ended = h.wait_line(40, |l| l.contains(&format!("HelperEnded {{ h: HelperId({id})")));
+    assert!(ended.contains("why: Unread"), "{ended}");
+    let facts = std::fs::read_to_string(sb.state().join("events.log")).unwrap();
+    assert!(facts.contains(&format!("helper-end-declined\t{id}\tDone")), "{facts}");
+}
+
 /// A helper whose agent never takes a say handed to it, waiting for
 /// input with its result written, is ended once the host's `unread_s`
 /// passed, the message's id named in its end; not before.
