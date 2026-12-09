@@ -84,6 +84,12 @@ pub const HORIZON_H: usize = 168;
 /// Below this an amount is nothing (float noise from the forward pass).
 pub const EPS: f64 = 1e-9;
 
+/// The usage feed's step: it reads each window's use in whole percent,
+/// rounded down, so a reading leaving `r` leaves more than
+/// `r - FEED_STEP` and at most `r`; 99% has under a percent left, 100%
+/// is spent.
+pub const FEED_STEP: f64 = 0.01;
+
 /// What a pane runs, as far as quota goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Class {

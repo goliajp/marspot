@@ -18,6 +18,13 @@
 //! long-lived newcomer only goes where the room lasts it the profile's `lasts_h` at
 //! its high band, or to the renewal when that comes first.
 //!
+//! An account whose latest reading leaves nothing at the bottom of the
+//! feed's step for a class (`FEED_STEP`: its week, or for the
+//! restricted class its window, read at 99% or 100%) may have nothing
+//! left at all, so it is no entry for that class while another account
+//! has room for it, and a newcomer no entry holds does not go short
+//! there while another account takes the class.
+//!
 //! Under protection a refused pane nobody is at does not move onto an
 //! account an attended pane is on: it waits, and the quota stays for the
 //! person (the plan's own simulation of refusals does the same).
@@ -34,7 +41,7 @@
 
 use super::objective::Params;
 use super::{H2, Input, Plan};
-use crate::quota::{Class, EPS};
+use crate::quota::{Class, EPS, FEED_STEP};
 
 /// A newcomer under this many hours is short-lived.
 pub const SHORT_H: f64 = 0.5;
@@ -65,6 +72,9 @@ struct Room {
     load: f64,
     /// What each class could use before the plan: restricted, plain.
     cap: [f64; 2],
+    /// The reading leaves nothing at the bottom of the feed's step, for
+    /// each class: restricted, plain.
+    last: [bool; 2],
     /// Level 1's prices `[Phi, N]` of a point now and at the horizon's end.
     now: [f64; 2],
     end: [f64; 2],
@@ -84,6 +94,11 @@ impl Room {
             Class::Restricted => self.tf.min(self.t),
             Class::Plain => self.t,
         }
+    }
+
+    /// The account may have nothing left for `class` (see the module).
+    fn at_last(&self, class: Class) -> bool {
+        self.last[usize::from(class == Class::Plain)]
     }
 
     /// Hours the room lasts at the plan's load.
@@ -201,6 +216,7 @@ impl Routing {
             .filter(|(_, a)| a.q.open && !a.q.stale && a.q.r > EPS)
             .map(|(j, a)| {
                 let all = use_[j][0] + use_[j][1];
+                let week_last = a.q.r <= FEED_STEP + EPS;
                 Room {
                     id: a.q.id,
                     j,
@@ -213,6 +229,7 @@ impl Routing {
                     tf: a.q.tf,
                     load: load[j],
                     cap: [a.q.phi(), a.spare.min(a.q.r).max(0.0)],
+                    last: [week_last || a.q.f <= input.window_full * FEED_STEP + EPS, week_last],
                     now: [0.0; 2],
                     end: [0.0; 2],
                 }
@@ -228,6 +245,9 @@ impl Routing {
     /// The accounts in the order a newcomer of `class` tries them.
     pub fn order(&self, class: Class) -> Vec<u8> {
         let mut v: Vec<&Room> = self.rooms.iter().filter(|r| r.left(class) > EPS && !self.kept_off(r, class)).collect();
+        if v.iter().any(|r| !r.at_last(class)) {
+            v.retain(|r| !r.at_last(class));
+        }
         let lapses = |r: &Room| r.renews(class) < H2;
         let tier = |r: &Room| match class {
             Class::Plain => u8::from(!r.plain_only),

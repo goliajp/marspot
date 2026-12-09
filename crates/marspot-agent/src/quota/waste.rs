@@ -25,11 +25,19 @@
 //! waste it saves beats `lambda` times its move by `margin`, at most
 //! `per_day` such moves a day.  Busy panes are never asked: they move
 //! only when refused.
+//!
+//! The feed reads each window in whole percent, rounded down, so an
+//! account whose week, or for a restricted pane whose window, reads
+//! 99% or 100% may have nothing left at all (`at_last`).  Such an
+//! account is no destination while another candidate is not at its
+//! last percent; the objective only ranks what is left.  The five-hour
+//! window needs no such rule here: Claude's callers read an account shut
+//! once that window reads 98% (`room::FIVE_HOUR_SPENT`).
 
 use super::choose::{MUST_LAST_H, Mover};
 use super::replay::{Kind, Why};
 use super::rest::{BAND_COOLDOWN_H, BAND_PER_HOUR, MOVES_PER_WEEK, NO_RETURN_H};
-use super::{Class, EPS, Load, Quant};
+use super::{Class, EPS, FEED_STEP, Load, Quant};
 
 /// The prompt cache a restricted pane rewrites when it restarts on
 /// another account, in weeks: the 0.365 points a move cost on the
@@ -272,15 +280,27 @@ fn best(accounts: &[Quant], loads: &[Load], m: Mover, costs: &[(usize, f64, bool
         .map(|(i, ..)| *i)
 }
 
+/// The latest reading of `q` leaves nothing at the bottom of the feed's
+/// step for `class`: its week, or for the restricted class its window
+/// (`kappa` full, the week where unknown), reads 99% or 100%.
+pub fn at_last(q: &Quant, class: Class, kappa: Option<f64>) -> bool {
+    q.r <= FEED_STEP + EPS || (class == Class::Restricted && q.f <= kappa.unwrap_or(1.0) * FEED_STEP + EPS)
+}
+
+/// `candidates` (indices into `accounts`) without those at their last
+/// percent for `class`, unless that leaves none.
+fn past_last(accounts: &[Quant], class: Class, kappa: Option<f64>, mut candidates: Vec<usize>) -> Vec<usize> {
+    if candidates.iter().any(|i| !at_last(&accounts[*i], class, kappa)) {
+        candidates.retain(|i| !at_last(&accounts[*i], class, kappa));
+    }
+    candidates
+}
+
 /// The account `pick` chooses and what `m` adds to it.
 #[allow(clippy::too_many_arguments)] // one choice's inputs, each a separate piece
 pub fn placed(accounts: &[Quant], loads: &[Load], m: Mover, from: Option<u8>, kappa: Option<f64>, horizon_h: f64, p: &Params, allow: impl Fn(&Quant) -> bool) -> Option<(u8, Added)> {
-    let adds: Vec<(usize, Added)> = accounts
-        .iter()
-        .enumerate()
-        .filter(|(_, q)| Some(q.id) != from && q.accepts(m.class) && allow(q))
-        .map(|(i, q)| (i, added(q, &loads[i], m, kappa, horizon_h, p)))
-        .collect();
+    let open = accounts.iter().enumerate().filter(|(_, q)| Some(q.id) != from && q.accepts(m.class) && allow(q)).map(|(i, _)| i).collect();
+    let adds: Vec<(usize, Added)> = past_last(accounts, m.class, kappa, open).into_iter().map(|i| (i, added(&accounts[i], &loads[i], m, kappa, horizon_h, p))).collect();
     let costs: Vec<(usize, f64, bool)> = adds.iter().map(|(i, a)| (*i, a.cost, a.refuses)).collect();
     let i = best(accounts, loads, m, &costs, |c| c)?;
     adds.iter().find(|(j, _)| *j == i).map(|(_, a)| (accounts[i].id, *a))
@@ -342,11 +362,10 @@ fn rest(accounts: &[Quant], loads: &[Load], m: Mover, hi: usize, kappa: Option<f
     others[hi].add_mover(m, -1.0);
     let stays = added(&accounts[hi], &others[hi], m, kappa, MUST_LAST_H, p).cost;
     let cost = p.lambda * switch_cost(m.class, m.tokens);
-    let gains: Vec<(usize, f64, bool)> = accounts
-        .iter()
-        .enumerate()
-        .filter(|(i, q)| *i != hi && q.accepts(m.class) && allow(q))
-        .map(|(i, q)| (i, added(q, &others[i], m, kappa, MUST_LAST_H, p)))
+    let open = accounts.iter().enumerate().filter(|(i, q)| *i != hi && q.accepts(m.class) && allow(q)).map(|(i, _)| i).collect();
+    let gains: Vec<(usize, f64, bool)> = past_last(accounts, m.class, kappa, open)
+        .into_iter()
+        .map(|i| (i, added(&accounts[i], &others[i], m, kappa, MUST_LAST_H, p)))
         .filter(|(_, a)| !a.refuses)
         .map(|(i, a)| (i, stays - a.cost - cost, false))
         .filter(|(_, g, _)| *g > p.margin)

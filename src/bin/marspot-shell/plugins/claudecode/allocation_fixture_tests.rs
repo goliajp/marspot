@@ -33,8 +33,8 @@ const START: i64 = 1_796_083_200;
 const STEP_S: i64 = 60;
 const OUTAGE: (i64, i64) = (10 * 3600, 10 * 3600 + 40 * 60);
 /// The digest and line count of each mode's output, recorded.
-const SHADOW: (u64, usize) = (0x5dd4_f8cc_ff74_3b5f, 8647);
-const LIVE: (u64, usize) = (0xe771_de93_d783_4f4a, 8611);
+const SHADOW: (u64, usize) = (0xfc92_041f_5bad_84e6, 8647);
+const LIVE: (u64, usize) = (0xd3ac_2765_ad28_f843, 8611);
 
 struct Pane {
     profile: u8,
