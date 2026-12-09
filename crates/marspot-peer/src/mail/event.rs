@@ -82,6 +82,10 @@ pub enum Ev {
     /// sender, not something that pane wrote; a record from before the
     /// field reads as false.
     Accepted { kind: Kind, from: String, to: String, in_reply_to: Option<String>, expect_reply: bool, len: u64, relay: bool },
+    /// It asks for no answer and waits for a turn of its pane, until
+    /// `until` at the latest.  A reader that skips this sees a message
+    /// accepted and never tried, and hands it over at once.
+    Held { until: Ms },
     /// A hand-over to the recipient's session is about to be made.
     Attempt,
     Handed { session: String },
@@ -127,6 +131,7 @@ impl Event {
     pub fn name(&self) -> &'static str {
         match &self.ev {
             Ev::Accepted { .. } => "accepted",
+            Ev::Held { .. } => "held",
             Ev::Attempt => "attempt",
             Ev::Handed { .. } => "handed",
             Ev::AttemptFailed { .. } => "attempt_failed",
@@ -159,6 +164,7 @@ impl Event {
                     v.set("relay", true.into());
                 }
             }
+            Ev::Held { until } => v.set("until", (*until).into()),
             Ev::Handed { session } => v.set("session", session.as_str().into()),
             Ev::AttemptFailed { reason } | Ev::Rehand { reason } | Ev::Failed { reason } => v.set("reason", reason.as_str().into()),
             Ev::Started { turn, opened } => {
@@ -207,6 +213,7 @@ impl Event {
                 len: v.get("len").and_then(Value::i64).unwrap_or(0).max(0) as u64,
                 relay: v.get("relay").and_then(Value::bool) == Some(true),
             },
+            "held" => Ev::Held { until: v.get("until")?.i64()? },
             "attempt" => Ev::Attempt,
             "handed" => Ev::Handed { session: s("session")? },
             "attempt_failed" => Ev::AttemptFailed { reason: s("reason")? },

@@ -403,8 +403,11 @@ fn a_recipient_that_asked_is_told_once_its_relayed_answer_arrived() {
         let told: Vec<_> = accepted(&out).into_iter().filter(|(_, k)| *k == Kind::Notice).collect();
         assert_eq!(told.len(), usize::from(tell), "tell={tell}");
         if tell {
-            assert_eq!(delivers(&out), [(told[0].0.clone(), R.to_string(), None)]);
             assert!(out.bodies.iter().any(|(_, b)| b.contains("was delivered to") && b.contains(A)), "{:?}", out.bodies);
+            // it only tells: it waits for R's next turn
+            assert!(delivers(&out).is_empty());
+            let out = t.turn_mid(R, "t2", &[]);
+            assert_eq!(delivers(&out).into_iter().map(|(id, p, _)| (id, p)).collect::<Vec<_>>(), [(told[0].0.clone(), R.to_string())]);
         }
     }
 }

@@ -79,6 +79,11 @@ impl Mail {
             _ => String::new(),
         };
         Some(match m.phase {
+            // not "queued" nor "handed": the recipient has not been given it
+            Phase::Held => format!(
+                "held for {to} until its session is next at work, {} UTC at the latest: no answer was asked for, so it starts no turn there",
+                clock_of(m.held_until.unwrap_or(m.accepted_at))
+            ),
             Phase::Accepted if m.failures > 0 => format!("queued: no session in {to} could take it yet ({} tries); it is handed over as soon as one can{owes}", m.failures),
             Phase::Accepted => format!("queued: waiting for a session in {to} to take it{owes}"),
             Phase::Handed => format!("queued, handed to {to} at {} UTC{}{owes}", clock_of(m.handed_at.unwrap_or(m.accepted_at)), busy.unwrap_or_default()),

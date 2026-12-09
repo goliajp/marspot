@@ -32,8 +32,9 @@ pub fn answer(input: &str) -> Option<String> {
     let v = json::parse(input).ok()?;
     let event = v.str_at("hook_event_name")?;
     let entries = peers::live_entries();
-    if event == "Stop" {
-        report_turn(&v, &entries, true, deadline);
+    if event == "Stop" || event == "UserPromptSubmit" {
+        // a start lets go the messages held for this pane into the turn
+        report_turn(&v, &entries, event == "Stop", deadline);
         return None;
     }
     let tool = v.str_at("tool_name")?;

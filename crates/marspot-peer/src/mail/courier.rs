@@ -33,7 +33,9 @@ pub enum Letter {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Job {
-    Deliver { id: String, to: String, letter: Letter },
+    /// `held`: it was held for a turn of its pane, which a Codex
+    /// session is given inside the turn under way (`steered`).
+    Deliver { id: String, to: String, letter: Letter, held: bool },
     /// Whether the session in `pane` has message `id`; `transcript`:
     /// the pane's Claude transcript, when one was reported; `fresh`: the
     /// pane's session has just changed, and the new one cannot have it
@@ -103,7 +105,7 @@ pub fn target(to: &str, live: &[Pane]) -> Result<(String, bool), String> {
 /// One job; what to tell the record of it.
 pub fn carry(job: Job, live: &[Pane]) -> Option<Input> {
     match job {
-        Job::Deliver { id, to, letter } => {
+        Job::Deliver { id, to, letter, held } => {
             if !to.starts_with("uds:") {
                 // no way to it: the message waits out its limit
                 eprintln!("marspot-mail: {id} is for {to}, which is no address");
@@ -117,6 +119,8 @@ pub fn carry(job: Job, live: &[Pane]) -> Option<Input> {
                 Letter::Frame(l) => l,
                 Letter::Notice(text) => letter::notice(&socket, &id, &text),
             };
+            let codex = live.iter().any(|p| p.socket == socket && p.agent.as_deref() == Some("codex"));
+            let line = if held && codex { steered(&line) } else { line };
             match crate::inbox::write(&socket, &line) {
                 Ok(()) if reported => None,
                 Ok(()) => Some(Input::HandOk { id, session: socket }),
@@ -151,4 +155,31 @@ pub fn carry(job: Job, live: &[Pane]) -> Option<Input> {
 fn busy(p: Option<&Pane>) -> bool {
     let Some(p) = p else { return false };
     crate::peers::live_entries().iter().any(|e| e.pid == p.pid && e.status.as_deref() == Some("busy"))
+}
+
+/// Frame `line` at priority now.  The shell puts such a message into a
+/// Codex thread's turn under way, where a queued one would start a turn
+/// of its own after it; with no turn under way it is queued all the
+/// same.  Claude Code takes "now" as stopping the turn, so only Codex
+/// is given it.
+fn steered(line: &str) -> String {
+    let Ok(mut v) = crate::json::parse(line.trim_end()) else { return line.to_string() };
+    v.set("priority", crate::frame::Priority::Now.as_str().into());
+    let mut s = v.to_json();
+    s.push('\n');
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::{self, Inbound, Priority};
+
+    #[test]
+    fn a_held_message_is_framed_to_go_into_the_turn_under_way() {
+        let line = frame::user_line("hi", "uds:/a.sock", Priority::Next, "m-1");
+        let Ok(Inbound::User(f)) = frame::parse_line(steered(&line).trim_end()) else { panic!() };
+        assert_eq!((f.priority, f.content.as_str(), f.msg_id.as_deref()), (Priority::Now, "hi", Some("m-1")));
+        assert!(steered(&line).ends_with('\n'));
+    }
 }

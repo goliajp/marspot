@@ -98,7 +98,7 @@ fn peer_tools() -> Vec<Value> {
                                 "expect_reply",
                                 obj([
                                     ("type", Value::from("boolean")),
-                                    ("description", Value::from("false when you need no answer: the recipient's turn then sends nothing back on its own. Default true")),
+                                    ("description", Value::from("false when you need no answer and the recipient need not act on it now: it then starts no turn of an idle recipient, but goes with its next turn (within 30 minutes), and that turn sends nothing back on its own. Default true")),
                                 ]),
                             ),
                             (

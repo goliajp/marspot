@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use super::backoff::backoff;
 use super::event::{Ev, Event, How, Kind, Ms};
 pub use super::asked::label;
+pub use super::phase::Phase;
 
 pub const SECOND: Ms = 1_000;
 pub const MINUTE: Ms = 60 * SECOND;
@@ -19,6 +20,9 @@ pub const HOUR: Ms = 60 * MINUTE;
 
 /// How long a message waits for a session in its pane to take it.
 pub const HAND_LIMIT: Ms = 30 * MINUTE;
+/// How long a message whose sender asked for no answer is held for a
+/// turn of its pane to go with, before it is handed over all the same.
+pub const HOLD_LIMIT: Ms = 30 * MINUTE;
 /// How long an answer waits for a session in the asker's pane.
 pub const HAND_BACK_LIMIT: Ms = 24 * HOUR;
 /// How long a handed message waits for a turn to take it up.
@@ -35,48 +39,6 @@ pub const MAX_OPEN_PER_PANE: usize = 256;
 
 /// Who sends marspot's own notices.
 pub const MARSPOT: &str = "marspot";
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Phase {
-    Accepted,
-    Handed,
-    Started,
-    Answered,
-    HandedBack,
-    Read,
-    Lapsed,
-    Failed,
-}
-
-impl Phase {
-    const ALL: [Phase; 8] = [
-        Phase::Accepted,
-        Phase::Handed,
-        Phase::Started,
-        Phase::Answered,
-        Phase::HandedBack,
-        Phase::Read,
-        Phase::Lapsed,
-        Phase::Failed,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Phase::Accepted => "accepted",
-            Phase::Handed => "handed",
-            Phase::Started => "started",
-            Phase::Answered => "answered",
-            Phase::HandedBack => "handed_back",
-            Phase::Read => "read",
-            Phase::Lapsed => "lapsed",
-            Phase::Failed => "failed",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Phase> {
-        Phase::ALL.into_iter().find(|p| p.name() == s)
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Msg {
@@ -116,6 +78,9 @@ pub struct Msg {
     pub attempt_at: Option<Ms>,
     /// Why it is being handed again, said to the next session.
     pub note: Option<String>,
+    /// It was held for a turn of its pane until then (`hold`); kept
+    /// once it is let go, so its hand-over says why it came late.
+    pub held_until: Option<Ms>,
 }
 
 impl Msg {
@@ -146,6 +111,7 @@ impl Msg {
             tell: false,
             attempt_at: None,
             note: None,
+            held_until: None,
         })
     }
 
@@ -165,6 +131,7 @@ impl Msg {
     /// When nothing reaching it by then means it fails.
     pub fn give_up_at(&self) -> Option<Ms> {
         match self.phase {
+            Phase::Held => None,
             Phase::Accepted if self.kind == Kind::Answer => Some(self.pending_since + HAND_BACK_LIMIT),
             Phase::Accepted => Some(self.pending_since + HAND_LIMIT),
             Phase::Handed => self.handed_at.map(|t| t + START_LIMIT),
@@ -178,6 +145,9 @@ impl Msg {
 
     /// The next time something is due for it.
     pub fn due(&self) -> Option<Ms> {
+        if self.phase == Phase::Held {
+            return self.held_until;
+        }
         let retry = if self.phase == Phase::Accepted && !self.attempt_open { self.retry_at } else { None };
         [retry, self.give_up_at()].into_iter().flatten().min()
     }
@@ -230,7 +200,16 @@ impl Mail {
         let Some(m) = self.open.get_mut(&e.id) else { return };
         match &e.ev {
             Ev::Accepted { .. } => {}
+            Ev::Held { until } => {
+                m.phase = Phase::Held;
+                m.held_until = Some(*until);
+            }
             Ev::Attempt => {
+                if m.phase == Phase::Held {
+                    // let go: the wait for a session starts now
+                    m.phase = Phase::Accepted;
+                    m.pending_since = e.at;
+                }
                 m.attempt_open = true;
                 m.attempt_at = Some(e.at);
                 m.retry_at = None;

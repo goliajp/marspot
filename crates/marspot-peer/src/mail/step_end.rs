@@ -23,7 +23,13 @@ impl Mail {
     pub(super) fn tick(&mut self, cx: &mut Cx<'_>) {
         let now = cx.now;
         for id in self.ids(|m| m.due().is_some_and(|t| t <= now)) {
-            let Some(m) = self.open.get(&id) else { continue };
+            // letting one pane's held messages go makes the others not due
+            let Some(m) = self.open.get(&id).filter(|m| m.due().is_some_and(|t| t <= now)) else { continue };
+            if m.phase == Phase::Held {
+                let to = m.to.clone();
+                self.let_go(cx, &to);
+                continue;
+            }
             let to_name = label(&self.names, &m.to);
             if m.give_up_at().is_some_and(|t| t <= now) {
                 match m.phase {
@@ -48,6 +54,22 @@ impl Mail {
             } else {
                 self.attempt(cx, &id);
             }
+        }
+    }
+
+    /// What a session was found to have of message `id`, asked after a
+    /// restart cut a hand-over short or a session went mid-turn.
+    pub(super) fn looked_up(&mut self, cx: &mut Cx<'_>, id: &str, found: bool, session: Option<String>) {
+        let Some(m) = self.open.get(id) else { return };
+        match (m.phase, found) {
+            (Phase::Accepted, true) => self.hand_ok(cx, id, session.unwrap_or_default()),
+            (Phase::Accepted, false) => self.attempt(cx, id),
+            (Phase::Started, false) if m.owes_reply() && m.answer.is_none() => {
+                let reason = "the session before this one in your pane stopped while working on this message".to_string();
+                self.emit(cx, id, Ev::Rehand { reason });
+                self.attempt(cx, id);
+            }
+            _ => {}
         }
     }
 

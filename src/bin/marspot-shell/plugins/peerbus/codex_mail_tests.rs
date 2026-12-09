@@ -280,7 +280,8 @@ fn the_answer_reaches_the_asking_pane_across_a_restart_and_a_shell_update() {
     assert!(p.body.contains("marspot-in-reply-to: q-1201") && p.body.ends_with("the migration is done"), "{}", p.body);
     assert!(second.next(1).is_none(), "once");
 
-    // the codex session hears its answer arrived
+    // the codex session hears its answer arrived, with its next turn
+    w0.ask(&format!(r#"{{"op":"report","input":"turn_started","pane":"uds:{}","turn":"t2","ids":[]}}"#, w0.addr(CODEX)));
     pump(&mut w, 1);
     let told = w0.daemon.state.lock().unwrap().inputs.last().cloned().unwrap();
     assert!(told.contains("was delivered to") && told.contains("asker"), "{told}");

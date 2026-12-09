@@ -3,6 +3,7 @@
 
 use super::event::{Ev, Event, How, Kind, Ms, clock_of, short};
 use super::letter::Who;
+use super::hold::HELD_NOTE;
 use super::machine::{MAX_OPEN, MAX_OPEN_PER_PANE, Mail, Phase, label};
 
 /// Something observed, or asked for.
@@ -115,6 +116,8 @@ impl Mail {
                 }
                 p.turn = Some(turn.clone());
                 self.started(&mut cx, &pane, &turn, &ids, &opened);
+                // what was held for the pane goes into the turn under way
+                self.let_go(&mut cx, &pane);
             }
             Input::TurnEnded { pane, turn, text, who } => self.turn_ended(&mut cx, &pane, &turn, text, who),
             Input::ThreadRead { pane, turn, ids, opened, ended, text, who } => {
@@ -158,12 +161,22 @@ impl Mail {
     }
 
     pub(super) fn attempt(&mut self, cx: &mut Cx<'_>, id: &str) {
+        if self.open[id].phase != Phase::Held {
+            // what was held for the pane goes before anything sent later
+            let to = self.open[id].to.clone();
+            self.let_go(cx, &to);
+        }
         self.emit(cx, id, Ev::Attempt);
         let m = &self.open[id];
         let note = match (&m.note, m.kind, &m.in_reply_to) {
             (Some(n), ..) => Some(n.clone()),
             (None, Kind::Followup, Some(q)) => Some(format!("a follow-up to {}, which already has its answer", short(q))),
             _ => None,
+        };
+        let note = match note {
+            Some(n) if m.held_until.is_some() => Some(format!("{n}; {HELD_NOTE}")),
+            None if m.held_until.is_some() => Some(HELD_NOTE.to_string()),
+            n => n,
         };
         let note = self.ask_for_a_message(m, note);
         cx.out.effects.push(Effect::Deliver { id: id.to_string(), pane: m.to.clone(), note });
@@ -199,6 +212,7 @@ impl Mail {
             self.names.insert(s.from.clone(), n);
         }
         let c = self.classify(&s);
+        let held = Mail::holds(&s, c.kind);
         let len = s.body.len() as u64;
         let ev = Ev::Accepted { kind: c.kind, from: s.from, to: s.to, in_reply_to: c.in_reply_to, expect_reply: c.expect_reply, len, relay: false };
         cx.out.bodies.push((s.id.clone(), s.body));
@@ -206,11 +220,15 @@ impl Mail {
         for q in c.answers {
             self.emit(cx, &q, Ev::Answered { answer: s.id.clone(), how: How::Explicit, tell: false });
         }
-        self.attempt(cx, &s.id);
+        if held {
+            self.hold(cx, &s.id);
+        } else {
+            self.attempt(cx, &s.id);
+        }
         cx.out.answer = Some(Ok(s.id));
     }
 
-    fn hand_ok(&mut self, cx: &mut Cx<'_>, id: &str, session: String) {
+    pub(super) fn hand_ok(&mut self, cx: &mut Cx<'_>, id: &str, session: String) {
         if !self.open.get(id).is_some_and(|m| m.phase == Phase::Accepted) {
             return;
         }
@@ -223,23 +241,9 @@ impl Mail {
         if let Some(q) = back.iter().find(|q| q.tell && matches!(q.answer, Some((_, How::Relay | How::Notice)))) {
             let ids = back.iter().map(|q| short(&q.id)).collect::<Vec<_>>().join(", ");
             let text = format!("marspot: your turn's answer to message {ids} was delivered to {}. No reply needed", label(&self.names, &q.from));
-            self.notice(cx, &q.to, text);
+            self.notice_held(cx, &q.to, text);
         }
         self.unheard(cx, id);
-    }
-
-    fn looked_up(&mut self, cx: &mut Cx<'_>, id: &str, found: bool, session: Option<String>) {
-        let Some(m) = self.open.get(id) else { return };
-        match (m.phase, found) {
-            (Phase::Accepted, true) => self.hand_ok(cx, id, session.unwrap_or_default()),
-            (Phase::Accepted, false) => self.attempt(cx, id),
-            (Phase::Started, false) if m.owes_reply() && m.answer.is_none() => {
-                let reason = "the session before this one in your pane stopped while working on this message".to_string();
-                self.emit(cx, id, Ev::Rehand { reason });
-                self.attempt(cx, id);
-            }
-            _ => {}
-        }
     }
 
     fn started(&mut self, cx: &mut Cx<'_>, pane: &str, turn: &str, ids: &[String], opened: &[String]) {

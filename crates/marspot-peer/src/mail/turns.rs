@@ -150,20 +150,22 @@ impl Turns {
         }
         let turn = format!("{}:{}", p.session, p.n);
         p.took |= !opened.is_empty();
-        let mut out = vec![Input::TurnStarted { pane: r.pane.clone(), turn: turn.clone(), ids, opened }];
-        if r.end {
-            p.n += 1;
-            let took = std::mem::take(&mut p.took);
-            if !r.failed {
-                p.ended_at = Some(now);
-                if !took {
-                    p.own_ended_at = Some(now);
-                }
+        if !r.end {
+            self.save();
+            return vec![Input::TurnStarted { pane: r.pane, turn, ids, opened }];
+        }
+        // an end is read back, not started: a start lets held messages go
+        // into a session that is about to be idle
+        p.n += 1;
+        let took = std::mem::take(&mut p.took);
+        if !r.failed {
+            p.ended_at = Some(now);
+            if !took {
+                p.own_ended_at = Some(now);
             }
-            out.push(Input::TurnEnded { pane: r.pane, turn, text: r.text, who: r.who });
         }
         self.save();
-        out
+        vec![Input::ThreadRead { pane: r.pane, turn, ids, opened, ended: true, text: r.text, who: r.who }]
     }
 
     /// The transcript last reported for `pane`.
@@ -280,8 +282,13 @@ mod tests {
         assert_eq!(turns.report(r(false, None), 1), vec![Input::TurnStarted { pane: "uds:/p.sock".into(), turn: "s:0".into(), ids: vec!["q-1".into()], opened: vec![] }]);
         std::fs::write(&t, format!("{}\n{{\"type\":\"assistant\"}}\n{}\n{{\"half", peer_line("q-1"), peer_line("q-2"))).unwrap();
         let out = turns.report(r(true, Some("done")), 2);
-        assert_eq!(out[0], Input::TurnStarted { pane: "uds:/p.sock".into(), turn: "s:0".into(), ids: vec!["q-2".into()], opened: vec![] }, "only what is new, only whole lines");
-        assert_eq!(out[1], Input::TurnEnded { pane: "uds:/p.sock".into(), turn: "s:0".into(), text: Some("done".into()), who: None });
+        // an end is read back, never a start: a start lets held messages go
+        // to a session that is about to be idle
+        assert_eq!(
+            out,
+            vec![Input::ThreadRead { pane: "uds:/p.sock".into(), turn: "s:0".into(), ids: vec!["q-2".into()], opened: vec![], ended: true, text: Some("done".into()), who: None }],
+            "only what is new, only whole lines"
+        );
         let again = Turns::load(&d);
         assert_eq!(again.panes["uds:/p.sock"].n, 1, "the count is kept across a restart");
         assert!(took_up(&t, "q-2") && !took_up(&t, "q-3"));
@@ -355,7 +362,7 @@ mod tests {
         turns.report(r(true, &[], &[]), 32);
         assert_eq!(ends(&d)["g"], Ends { ended_at: Some(32), own_ended_at: Some(32) }, "m-4 rode along");
         let failed = Report { failed: true, ..r(true, &["m-2"], &[]) };
-        assert!(matches!(&turns.report(failed, 35)[1], Input::TurnEnded { turn, .. } if turn == "g:3"), "a failed turn ends for the mail");
+        assert!(matches!(&turns.report(failed, 35)[..], [Input::ThreadRead { turn, ended: true, .. }] if turn == "g:3"), "a failed turn ends for the mail");
         assert_eq!(ends(&d)["g"], Ends { ended_at: Some(32), own_ended_at: Some(32) }, "and is no end of a person's");
         turns.report(r(false, &["m-3"], &["m-3"]), 40);
         let again = Turns::load(&d);
