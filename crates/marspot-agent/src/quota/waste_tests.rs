@@ -236,3 +236,69 @@ fn alloc_waste_logged_line_replays_by_its_rule() {
     assert_eq!(replay(&i.encode()), Some(i.decide(&i.plan())));
 }
 
+/// 2026-12-08 21:20Z: a plain pane refused on P2 was moved to P8, read
+/// 99% used and renewing in under 8 hours, while P7, P9 and P10 had most
+/// of their weeks.  The feed rounds down, so 99% may leave nothing; the
+/// readings are those logged just before the move.
+#[test]
+fn alloc_waste_a_refused_pane_does_not_go_to_an_account_at_its_last_percent() {
+    let now = 1_796_764_858_i64;
+    // (id, week used, Fable used, renews at, open)
+    let read = [
+        (1, 0.99, 0.31, 1_796_957_999_i64, true),
+        (2, 1.0, 0.64, 1_797_195_599, false),
+        (3, 0.74, 1.0, 1_797_137_999, true),
+        (4, 1.0, 0.37, 1_797_001_199, false),
+        (5, 0.99, 0.59, 1_796_868_000, true),
+        (7, 0.08, 0.14, 1_797_307_200, true),
+        (8, 0.99, 0.12, 1_796_792_400, true),
+        (9, 0.09, 0.13, 1_797_213_599, true),
+        (10, 0.03, 0.04, 1_797_332_400, true),
+    ];
+    let accounts: Vec<Quant> = read
+        .iter()
+        .map(|&(id, w, f, at, open)| {
+            let t = (at - now) as f64 / 3600.0;
+            Quant { id, r: 1.0 - w, f: KAPPA_FABLE * (1.0 - f), t, tf: t, open, stale: false }
+        })
+        .collect();
+    let loads = vec![Load::default(); accounts.len()];
+    for rate in [0.000_74, 0.0165] {
+        let m = Mover { class: Class::Plain, rate, tokens: None, fable: None };
+        let to = out(&accounts, &loads, m, 2);
+        assert!(to.is_some_and(|t| [3, 7, 9, 10].contains(&t)), "rate {rate}: {to:?}");
+        let new = pick(&accounts, &loads, m, None, Some(KAPPA_FABLE), MUST_LAST_H, &PARAMS, |_| true);
+        assert!(new.is_some_and(|t| [3, 7, 9, 10].contains(&t)), "rate {rate} as a new pane: {new:?}");
+    }
+}
+
+/// An account at its last percent is still where a pane goes when no
+/// other account has room, and a Fable window at 99% is passed over for
+/// a Fable pane only.
+#[test]
+fn alloc_waste_the_last_percent_is_a_destination_only_when_nothing_else_is_left() {
+    let loads = vec![Load::default(); 2];
+    assert_eq!(out(&[acct(8, 0.01, 0.0, 8.0), acct(4, 0.0, 0.0, 100.0)], &loads, PLAIN, 2), Some(8));
+    // P8's week has room but its Fable window reads 99%
+    let a = [acct(8, 0.5, 0.99, 8.0), acct(9, 0.5, 0.5, 100.0)];
+    assert!(waste::at_last(&a[0], Class::Restricted, Some(KAPPA_FABLE)) && !waste::at_last(&a[0], Class::Plain, Some(KAPPA_FABLE)));
+    assert_eq!(out(&a, &loads, FABLE, 2), Some(9));
+}
+
+
+/// 2026-12-09 02:14Z: P8's week read 99% while its Fable window read
+/// 12%; the week binds a Fable pane too, so a Fable pane refused on P2
+/// goes to an account whose week has room, not to P8.
+#[test]
+fn alloc_waste_a_fable_pane_does_not_go_where_the_week_reads_its_last_percent() {
+    // (id, week used, Fable used, hours to renewal)
+    let read = [(2, 1.0, 0.64, 120.0), (7, 0.23, 0.14, 150.0), (8, 0.99, 0.12, 7.0), (9, 0.27, 0.13, 125.0), (10, 0.18, 0.04, 157.0)];
+    let accounts: Vec<Quant> = read.iter().map(|&(id, w, f, t)| acct(id, 1.0 - w, f, t)).collect();
+    assert!(waste::at_last(&accounts[2], Class::Restricted, Some(KAPPA_FABLE)));
+    let loads = vec![Load::default(); accounts.len()];
+    for rate in [0.000_74, 0.006, 0.0165] {
+        let m = Mover { rate, ..FABLE };
+        let to = out(&accounts, &loads, m, 2);
+        assert!(to.is_some_and(|t| [7, 9, 10].contains(&t)), "rate {rate}: {to:?}");
+    }
+}
