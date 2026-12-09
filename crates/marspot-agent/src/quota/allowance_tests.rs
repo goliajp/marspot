@@ -113,3 +113,18 @@ fn allowance_held_work_reserves_its_own_length_not_the_window() {
     let fit = judge(&r, &held, &ask, NOW).unwrap();
     assert!(near(fit.spare, (0.95 - 0.91) - 0.0067 * 0.5 - 0.0067 * 0.5), "{fit:?}");
 }
+
+/// Under a default stop that held work moved without reaching a bound,
+/// the held work's use is already above the stop: it is taken off what
+/// the account has once, not again from the room under the stop.
+#[test]
+fn allowance_held_work_under_an_unclamped_stop_counts_once() {
+    let held = Around { held: Load { restricted: 0.0, plain: 0.1 }, week_h: 39.0, cap_h: 39.0, ..Around::default() };
+    assert!(near(default_stop(&held, false, 1.0), 0.9), "{}", default_stop(&held, false, 1.0));
+    let ask = Ask { model: None, kappa: 1.0, rate: 0.01, hours: 0.5, stop_at: None };
+    let fit = judge(&room(0.85, None, "allowed", 60), &held, &ask, NOW).unwrap();
+    assert!(near(fit.spare, 0.05 - 0.005), "{fit:?}");
+    // an asked stop keeps nothing above it: the held work's use comes off the room under it
+    let asked = Ask { stop_at: Some(0.9), ..ask };
+    assert!(matches!(judge(&room(0.85, None, "allowed", 60), &held, &asked, NOW), Err(Out::Short { .. })));
+}

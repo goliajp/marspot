@@ -150,8 +150,13 @@ pub fn fresh_reading(room: &Room, model: Option<&str>, kappa: f64, now: i64) -> 
 /// between [`STOP_LEAST`] and [`STOP_MOST`]; the highest where nothing
 /// uses the account.
 pub fn default_stop(around: &Around, capped: bool, full: f64) -> f64 {
+    unclamped_stop(around, capped, full).clamp(STOP_LEAST, STOP_MOST)
+}
+
+/// [`default_stop`] before it is held between the bounds.
+fn unclamped_stop(around: &Around, capped: bool, full: f64) -> f64 {
     let reserve = if capped { around.load.restricted * around.cap_h + around.held.restricted } else { around.load.total() * around.week_h + around.held.total() };
-    (1.0 - reserve / full).clamp(STOP_LEAST, STOP_MOST)
+    1.0 - reserve / full
 }
 
 /// Whether `room`, with `around`, can take `ask` at `now`.
@@ -169,6 +174,8 @@ pub fn judge(room: &Room, around: &Around, ask: &Ask, now: i64) -> Result<Fit, O
     }
     let reading = (1.0 - left / full).clamp(0.0, 1.0);
     let stop_at = ask.stop_at.unwrap_or_else(|| default_stop(around, capped, full)).min(STOP_MOST);
+    // a default stop between the bounds already keeps the held work's use above it
+    let held_above = ask.stop_at.is_none() && (STOP_LEAST..=STOP_MOST).contains(&unclamped_stop(around, capped, full));
     if reading >= stop_at {
         return Err(Out::AtStop { reading, stop_at });
     }
@@ -180,7 +187,7 @@ pub fn judge(room: &Room, around: &Around, ask: &Ask, now: i64) -> Result<Fit, O
     };
     // the work stops at its stop, which the panes and the held work there move it toward too
     let (theirs, held) = if capped { (around.load.restricted, around.held.restricted) } else { (around.load.total(), around.held.total()) };
-    let room_to_stop = full * (stop_at - reading) - theirs * h - held;
+    let room_to_stop = full * (stop_at - reading) - theirs * h - if held_above { 0.0 } else { held };
     let need = ask.rate * h;
     let spare = after.min(room_to_stop) - need;
     if spare < 0.0 {
