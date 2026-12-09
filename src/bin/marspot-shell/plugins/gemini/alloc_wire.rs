@@ -126,13 +126,11 @@ impl AllocPass {
         // a gemini just started has not drawn yet, and a dialog then is
         // the one that ended the last
         let shown = (now - started >= DRAWN_S).then(|| from_screen(screen, now)).flatten();
-        let dialog = match shown {
-            Some(d) => from_screen(screen, self.dialogs.at(sid, &On { profile, started, written }, &d.scope, now)),
-            None => {
-                self.dialogs.gone(sid);
-                None
-            }
-        };
+        // a screen that could not be read says nothing of the dialog
+        let dialog = shown.and_then(|d| from_screen(screen, self.dialogs.at(sid, &On { profile, started, written }, &d.scope, now)));
+        if dialog.is_none() && got.is_some() {
+            self.dialogs.gone(sid);
+        }
         let held = if asks_approval(screen) {
             Some("gemini asks to approve a tool")
         } else if has_typed(screen) {

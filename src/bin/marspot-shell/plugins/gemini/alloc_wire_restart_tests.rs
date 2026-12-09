@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, UNIX_EPOCH};
 
 use super::*;
@@ -71,4 +72,35 @@ fn gemini_dialog_with_no_earlier_refusal_of_its_own_is_timed_when_seen() {
         let d = p.read(SID, profile, started, at_unix(written), now).dialog.expect("the dialog");
         assert_eq!(d.at, now, "{why}");
     }
+}
+
+static FLAKY_READS: AtomicUsize = AtomicUsize::new(0);
+
+/// The dialog, then a read that fails, then the dialog again.
+fn dialog_failed_dialog(_: u64) -> Option<String> {
+    (FLAKY_READS.fetch_add(1, Ordering::SeqCst) != 1).then(|| NO_RESET.into())
+}
+
+static GONE_READS: AtomicUsize = AtomicUsize::new(0);
+
+/// The dialog, then a screen without it, then the dialog again.
+fn dialog_none_dialog(_: u64) -> Option<String> {
+    Some(if GONE_READS.fetch_add(1, Ordering::SeqCst) == 1 { "✦ done" } else { NO_RESET }.into())
+}
+
+/// A screen that could not be read is no screen without the dialog: the
+/// dialog read after it keeps the time it was first seen.  A screen
+/// read without it ends it, and a dialog after that is timed anew.
+#[test]
+fn gemini_dialog_keeps_its_time_across_a_failed_read_but_not_across_a_screen_without_it() {
+    let written = at_unix(SEEN - 60);
+    let mut p = AllocPass { screen: dialog_failed_dialog, ..AllocPass::default() };
+    assert_eq!(p.read(SID, 1, STARTED, written, SEEN).dialog.map(|d| d.at), Some(SEEN));
+    assert!(p.read(SID, 1, STARTED, written, SEEN + 60).dialog.is_none(), "the read failed");
+    assert_eq!(p.read(SID, 1, STARTED, written, SEEN + 120).dialog.map(|d| d.at), Some(SEEN));
+
+    let mut p = AllocPass { screen: dialog_none_dialog, ..AllocPass::default() };
+    assert_eq!(p.read(SID, 1, STARTED, written, SEEN).dialog.map(|d| d.at), Some(SEEN));
+    assert!(p.read(SID, 1, STARTED, written, SEEN + 60).dialog.is_none(), "no dialog on screen");
+    assert_eq!(p.read(SID, 1, STARTED, written, SEEN + 120).dialog.map(|d| d.at), Some(SEEN + 120));
 }
