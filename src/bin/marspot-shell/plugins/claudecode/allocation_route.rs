@@ -30,7 +30,10 @@
 //! account when protection allows it, else where the newcomer costs
 //! least, and the placement line says `short=1`.  A plain newcomer placed
 //! among accounts whose week is all Fable-usable because protection left
-//! nothing else says `fable_only=1`; it is never counted as wrong.
+//! nothing else says `fable_only=1`; it is never counted as wrong.  A
+//! placement on an account at its last percent for its class while
+//! another had room says `last=1`; the order never makes one, and a live
+//! one the caller acts on rolls the ladder back (`take_placed_last`).
 
 use marspot_agent::sched::forecast::Forecast;
 use marspot_agent::sched::level1::Scenarios;
@@ -70,10 +73,15 @@ struct Route {
     noted: Vec<bool>,
     /// Routing decisions not yet handed to the ladder.
     decided: Vec<Decision>,
-    /// Live placements of the last hour: when, and the account.
-    live_placed: Vec<(i64, u8)>,
+    /// Live placements of the last hour: when, the account, and whether
+    /// it was placed short.
+    live_placed: Vec<(i64, u8, bool)>,
     /// The table's account order when a probe was last noted.
     probed: [Vec<u8>; 2],
+    /// Live placements the caller acted on at an account's last percent
+    /// while another had room, not yet handed to the ladder: when each
+    /// was made.
+    lasts: Vec<i64>,
 }
 
 static ROUTE: Published<Route> = Published::new();
@@ -147,7 +155,7 @@ fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option
                 if r.decided.len() < NOTED_CAP {
                     r.decided.push(Decision { kind, at: now, sid, class, table: p.to, today, wrong: wrong(class, &p) });
                 }
-                let pick = if p.short && Some(p.to) == today { Pick::None } else { Pick::To(p.to) };
+                let pick = if p.short && Some(p.to) == today { Pick::None } else { Pick::To { to: p.to, last: p.last, short: p.short } };
                 (placed_words(&p) + &priced, pick)
             }
             None => (format!("table=-{priced}"), Pick::None),
@@ -156,35 +164,14 @@ fn place(kind: Source, sid: Option<u64>, class: Class, rate: f64, life_h: Option
 }
 
 fn placed_words(p: &Placed) -> String {
-    format!("table=P{} room={:.2}>{:.2}{}{}", p.to, 100.0 * p.before, 100.0 * p.after, if p.short { " short=1" } else { "" }, if p.fable_only { " fable_only=1" } else { "" })
+    let flag = |on: bool, word: &'static str| if on { word } else { "" };
+    format!("table=P{} room={:.2}>{:.2}{}{}{}", p.to, 100.0 * p.before, 100.0 * p.after, flag(p.short, " short=1"), flag(p.fable_only, " fable_only=1"), flag(p.last, " last=1"))
 }
 
 /// A plain newcomer on an account whose week is all Fable-usable while
 /// another had week beyond its Fable-usable quota.
 fn wrong(class: Class, p: &Placed) -> bool {
     class == Class::Plain && !p.plain_only && !p.fable_only
-}
-
-/// What the table says of a placement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::plugins) enum Pick {
-    None,
-    To(u8),
-}
-
-impl Pick {
-    fn to(self) -> Option<u8> {
-        if let Pick::To(t) = self { Some(t) } else { None }
-    }
-}
-
-/// The ladder's say on whether the table places live work.
-pub(super) fn set_live(on: bool) {
-    ROUTE.update(|r| r.live = on);
-}
-
-fn live() -> bool {
-    ROUTE.get().is_some_and(|r| r.live)
 }
 
 /// The probes noted since the last call, oldest first: whether each
@@ -196,32 +183,6 @@ pub(super) fn take_noted() -> Vec<bool> {
 /// The routing decisions made since the last call, oldest first.
 pub(super) fn take_decided() -> Vec<Decision> {
     ROUTE.update(|r| std::mem::take(&mut r.decided))
-}
-
-/// The live placements of the last hour: when, and the account.
-pub(super) fn live_placed(now: i64) -> Vec<(i64, u8)> {
-    ROUTE.update(|r| {
-        r.live_placed.retain(|(at, _)| now - at < 3600);
-        r.live_placed.clone()
-    })
-}
-
-/// The table's pick, when the table is live.  The caller still filters
-/// it, so it is not kept here; see `used`.
-fn live_pick(p: Pick) -> Pick {
-    if live() { p } else { Pick::None }
-}
-
-/// A live placement on `to` the caller acted on: kept for the ladder's
-/// check of refusals after it.  A pick the caller filtered out placed
-/// nothing and is not counted.
-pub(in crate::plugins) fn used(to: u8, now: i64) {
-    ROUTE.update(|r| {
-        if r.live_placed.len() >= NOTED_CAP {
-            r.live_placed.remove(0);
-        }
-        r.live_placed.push((now, to));
-    });
 }
 
 fn class_word(class: Class) -> &'static str {
@@ -236,7 +197,7 @@ fn acct_word(to: Option<u8>) -> String {
 /// A Claude helper today's rule would start on `to`, with the other
 /// agents' line; the table's account when the table is live.  Reads the
 /// other agents' feeds: off the shell's main loop.
-pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>, now: i64) -> Option<u8> {
+pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>, now: i64) -> Pick {
     let others = others_now(now);
     // which agent the table would send it to, were the agent left open
     let agent = ROUTE.update(|r| {
@@ -252,7 +213,7 @@ pub(in crate::plugins) fn shadow_helper(class: Class, rate: f64, to: Option<u8>,
     let others: Vec<String> = others.iter().map(|(a, l)| format!("{a}={:.1}", 100.0 * l)).collect();
     let line = format!("kind=helper class={} today={} {placed} agent={agent} others={}", class_word(class), acct_word(to), if others.is_empty() { "-".into() } else { others.join(",") });
     marspot::lx_info!("sched.route.shadow", &line);
-    live_pick(picked).to()
+    live_pick(picked)
 }
 
 /// A pane that appeared on `on`, or a pane a badge click or a refusal
@@ -266,11 +227,16 @@ pub(super) fn shadow_pane(kind: &str, sid: u64, class: Class, rate: f64, from: O
     (line, if from.is_some() { live_pick(picked) } else { Pick::None })
 }
 
+#[path = "allocation_route_live.rs"]
+mod live;
 #[path = "allocation_route_others.rs"]
 mod others;
 #[path = "allocation_route_probe.rs"]
 mod probe;
 pub(super) use probe::probe;
+pub(in crate::plugins) use live::Pick;
+pub(super) use live::{live_placed, set_live, take_placed_last};
+use live::live_pick;
 pub(super) use others::others_now;
 
 #[cfg(test)]

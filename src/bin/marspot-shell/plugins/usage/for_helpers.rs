@@ -188,7 +188,7 @@ pub(in crate::plugins) fn choose(
     // past the default stop the most room decides, not the table
     let fits = |n: &u8| gate.as_ref().is_none_or(|g| g.fits(*n) && !g.past_stop);
     let open = |n: &u8| homes.iter().any(|(h, _)| h == n) && accounts.rooms.iter().any(|(h, r)| h == n && !r.refused_for(model)) && fits(n);
-    let to = (agent == Agent::Claude && events.is_some()).then(|| crate::plugins::claudecode::allocation_route::shadow_helper(class, rate, to, now)).flatten().filter(open).inspect(|n| crate::plugins::claudecode::allocation_route::used(*n, now)).or(to);
+    let to = (agent == Agent::Claude && events.is_some()).then(|| crate::plugins::claudecode::allocation_route::shadow_helper(class, rate, to, now)).and_then(|p| p.used_if(|n| open(&n), now)).or(to);
     let paid = if to.is_none() && agent == Agent::Codex && want.allow_credits && want.stop_at.is_none() {
         std::fs::read_to_string(marspot::cc_usage::own_codex_feed_path()).ok()
             .and_then(|body| codex::credit_profile(&body, homes, model, placed, now))

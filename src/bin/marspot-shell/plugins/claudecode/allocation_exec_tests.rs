@@ -17,6 +17,8 @@ mod person_tests;
 mod rollback;
 #[path = "allocation_exec_restart_tests.rs"]
 mod restart;
+#[path = "allocation_exec_route_tests.rs"]
+mod route_tests;
 #[path = "allocation_exec_timed_tests.rs"]
 mod timed_tests;
 
@@ -31,7 +33,7 @@ fn root(name: &str) -> PathBuf {
 fn snap(now: i64, panes: &[(u64, u8, bool)]) -> Snapshot {
     let account = |profile| AccountIn { profile, week_used: 0.5, fable_used: Some(0.5), fable_known: true, week_renews: now + 60 * 3600, fable_renews: now + 60 * 3600, open: true, measured_at: now - 60, supply: Vec::new(), five: None };
     let panes: Vec<PaneIn> = panes.iter().map(|(sid, profile, resting)| PaneIn { sid: *sid, profile: *profile, number: *profile, class: Class::Plain, marked_at: None, refused_at: None, resting: *resting, helper: false, out: false, transcript: None, session: None, cwd: None }).collect();
-    Snapshot { now, feed_at: Some(now - 60), accounts: vec![account(3), account(7)], live: vec![441], panes }
+    Snapshot { now, feed_at: Some(now - 60), accounts: vec![account(3), account(7)], live: vec![441], panes, refused_five: Vec::new() }
 }
 
 fn watch_of(sid: u64) -> Watch {

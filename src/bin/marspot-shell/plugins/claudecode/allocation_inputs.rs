@@ -98,6 +98,8 @@ pub(super) struct Snapshot {
     pub panes: Vec<PaneIn>,
     /// Every live pane, bound or not.
     pub live: Vec<u64>,
+    /// Panes whose last refusal was of the five-hour window, by sid.
+    pub refused_five: Vec<u64>,
 }
 
 pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>, marks: &IdMap<u64, i64>, now: i64) -> Snapshot {
@@ -110,7 +112,10 @@ pub(super) fn snapshot(result: &ScanResult, seen: &HashMap<PathBuf, SessionInfo>
     let mut panes: Vec<PaneIn> = result.new_meta.iter().filter_map(|(sid, m)| pane_in(*sid, m, result, seen, marks, &rooms, now)).collect();
     panes.iter_mut().for_each(|p| p.profile = first_of(&result.profiles, p.number));
     marspot_sort::by_key(&mut panes, |p| p.sid);
-    Snapshot { now, feed_at: Some(usage.generated_at), accounts, panes, live: result.sessions_seen.clone() }
+    let five = |m: &BindMeta| m.refused_at.as_ref().is_some_and(|r| r.window == quota::Window::FiveHour);
+    let mut refused_five: Vec<u64> = result.new_meta.iter().filter(|(_, m)| five(m)).map(|(sid, _)| *sid).collect();
+    refused_five.sort_unstable();
+    Snapshot { now, feed_at: Some(usage.generated_at), accounts, panes, live: result.sessions_seen.clone(), refused_five }
 }
 
 /// Each numbered profile's account as the feed reads it, `profiles`

@@ -78,6 +78,9 @@ impl Ladder {
         let num = |k: &str| get(k)?.parse::<u32>().ok();
         let later = |k: &str| get(k).map_or(Some(0), |v| v.parse::<u32>().ok());
         let stamp = |k: &str| get(k).map_or(Some(0), |v| v.parse::<i64>().ok());
+        // a build that does not know a reason (`placed_last` before this
+        // one) reads no ladder and puts the unreadable one in its place:
+        // held at shadow until a later reset, which is safe
         let rolled = match get("rolled")? {
             "-" => None,
             w => {

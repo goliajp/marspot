@@ -9,8 +9,15 @@
 //!   their outcome window passed, rehearsed switches that followed a
 //!   rehearsed notice by `exec::NOTICE_S`, and the plan's probes; a bad
 //!   one starts the run again.
-//!   Within a day of going live, two panes it placed refused within an
-//!   hour of their placement send the ladder back to `Shadow`.
+//!   While the table places live below `C`, two panes it placed that
+//!   are refused within an hour of their placement, both refusals in any
+//!   24 hours, send the ladder back to `Shadow` (`PlacedRefused`).  The
+//!   caller leaves out panes placed while no account had room for them
+//!   (`route::Placed::short`), whose refusal is expected, and refusals of
+//!   the five-hour window, which the table does not model.  So
+//!   does a single live placement on an account at its last percent for
+//!   the pane's class while another account it could go to had room for
+//!   the class (`PlacedLast`), which the table's order never makes.
 //! - `B`: the executor's dry run, as at shadow and `A`.  Entered once
 //!   `A` is live.
 //! - `C`: the executor switches unattended panes, at most
@@ -48,10 +55,15 @@ pub use why::{Why, Word};
 pub const LADDER_MAX: Step = Step::E;
 /// Good pieces of routing evidence in a row that `A` needs.
 pub const ROUTE_RECORDS: u32 = 20;
-/// `A`'s rollback counts refusals in its first day, of panes placed
-/// within this long before, seconds.
+/// The routing rollback counts refusals of panes the table placed
+/// within this long before, seconds, `PLACED_REFUSED` of them in any
+/// `PLACED_SPAN_S`.
 pub const PLACED_WINDOW_S: i64 = 3600;
 pub const PLACED_REFUSED: usize = 2;
+pub const PLACED_SPAN_S: i64 = DAY_S;
+/// Refusals kept at most.  Builds before this one kept at most
+/// `PLACED_REFUSED`, so a file from them always fits.
+const PLACED_KEPT: usize = 8;
 const DAY_S: i64 = 86_400;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -116,7 +128,8 @@ pub struct Ladder {
     pub ev_placed: u32,
     pub ev_dry: u32,
     pub ev_probe: u32,
-    /// Refusals of panes `A` placed, in its first day.
+    /// Refusals of panes the table placed live, in the last
+    /// `PLACED_SPAN_S`.
     pub placed_refused: Vec<i64>,
     /// Rehearsed notice-then-switch pairs in a row whose switch replayed
     /// to its recorded decision, the pairs again (every switch follows a
@@ -162,19 +175,6 @@ impl Ladder {
         if self.step == Step::Shadow && max >= Step::A && self.rolled.is_none() && self.route_run >= ROUTE_RECORDS {
             self.a_at = Some(now);
             return self.go(Step::A, None, now);
-        }
-        None
-    }
-
-    /// A pane the table placed live at `placed_at` was refused at `at`.
-    pub fn placed_refused(&mut self, placed_at: i64, at: i64) -> Option<Change> {
-        let first_day = self.a_at.is_some_and(|a| at - a < DAY_S);
-        if !self.routes_live() || !first_day || at - placed_at > PLACED_WINDOW_S || self.placed_refused.len() >= 8 {
-            return None;
-        }
-        self.placed_refused.push(at);
-        if self.placed_refused.len() >= PLACED_REFUSED {
-            return self.go(Step::Shadow, Some(Why::PlacedRefused), at);
         }
         None
     }

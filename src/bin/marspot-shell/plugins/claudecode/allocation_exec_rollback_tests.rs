@@ -272,3 +272,20 @@ fn allocation_exec_an_order_counted_down_is_handed_over_again_until_the_count_st
     assert!(log.iter().any(|(t, l)| *t == "sched.switch.declined" && l.starts_with("sid=441")), "{log:?}");
     let _ = fs::remove_dir_all(&r);
 }
+
+#[test]
+fn allocation_exec_a_live_placement_at_the_last_percent_rolls_the_table_back() {
+    let r = root("placed-last");
+    let mut x = exec_at(&r, at(Step::B), Step::B);
+    let mut log = Vec::new();
+    x.placed_last(&[], &mut log);
+    assert!(log.is_empty() && x.ladder.step == Step::B);
+    x.placed_last(&[NOW], &mut log);
+    assert_eq!((x.ladder.step, x.ladder.rolled), (Step::Shadow, Some((Step::B, Why::PlacedLast))));
+    assert!(log.iter().any(|(t, l)| *t == "sched.exec.rollback" && l.starts_with("reason=placed_last from=b to=shadow")), "{log:?}");
+    // from C the executor's own rollbacks hold
+    let mut c = exec_at(&r, at(Step::C), Step::E);
+    c.placed_last(&[NOW], &mut log);
+    assert_eq!((c.ladder.step, c.ladder.rolled), (Step::C, None));
+    let _ = fs::remove_dir_all(&r);
+}

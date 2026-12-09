@@ -45,7 +45,7 @@ fn scene(feed: Vec<CcAccount>, panes: Vec<PaneIn>) -> (View, Vec<(u8, Room)>) {
     let usage = CcUsage { generated_at: NOW, accounts: feed };
     let rooms = rooms_for(&ids, &usage.accounts, |p| Some(format!("p{p}")), NOW);
     let live = panes.iter().map(|p| p.sid).collect();
-    let snap = Snapshot { now: NOW, feed_at: Some(NOW), accounts: accounts_of(&mails, &[], &usage, NOW), panes, live };
+    let snap = Snapshot { now: NOW, feed_at: Some(NOW), accounts: accounts_of(&mails, &[], &usage, NOW), panes, live, refused_five: Vec::new() };
     (View::of_defaults(&snap), rooms)
 }
 

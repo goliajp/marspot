@@ -1,7 +1,7 @@
 //! A person's rollback: applied once per stamp, held until a later
-//! reset, and kept across a restart.
+//! reset, and kept across a restart; the routing table's rollbacks.
 
-use super::super::{LADDER_MAX, Ladder, Step, Why, Word};
+use super::super::{LADDER_MAX, Ladder, PLACED_SPAN_S, Step, Why, Word};
 
 fn at(step: Step) -> Ladder {
     Ladder { step, since: 10, a_at: Some(5), done: 7, ..Ladder::default() }
@@ -52,6 +52,10 @@ fn sched_ladder_a_person_rollback_survives_a_restart_and_old_files_read() {
     let newer = format!("{text}some_later_key=1\n");
     assert_eq!(Ladder::decode(&newer), Some(l), "a key from a later build is skipped");
     assert_eq!(Why::of("manual:Bad Word"), None);
+    for w in [Why::PlacedRefused, Why::PlacedLast, Why::Unreadable] {
+        assert_eq!(Why::of(&w.word()), Some(w));
+    }
+    assert_eq!(Why::PlacedLast.word(), "placed_last");
     assert_eq!(Word::new(&"x".repeat(40)).as_str().len(), Word::MAX);
 }
 
@@ -71,4 +75,54 @@ fn sched_ladder_cap_reads_the_setting_and_holds_the_ladder() {
     l.dry_notices = 99;
     assert_eq!(l.tick(0, 100, Step::cap_of(Some("b"))), None);
     assert_eq!(l.tick(0, 100, Step::cap_of(None)).map(|c| c.to), Some(Step::C));
+}
+
+#[test]
+fn sched_ladder_placed_refusals_a_span_apart_do_not_pair() {
+    let mut l = at(Step::B);
+    let t = 100_000;
+    assert_eq!(l.placed_refused(t - 60, t), None);
+    assert_eq!(l.placed_refused(t + PLACED_SPAN_S - 60, t + PLACED_SPAN_S), None, "exactly a span apart: the older one is out");
+    assert_eq!(l.placed_refused, vec![t + PLACED_SPAN_S]);
+    let c = l.placed_refused(t + 2 * PLACED_SPAN_S - 61, t + 2 * PLACED_SPAN_S - 1).expect("a second short of a span apart pairs");
+    assert_eq!((c.from, c.to), (Step::B, Step::Shadow));
+}
+
+#[test]
+fn sched_ladder_placed_refusals_are_not_kept_from_c_on() {
+    for step in [Step::C, Step::D, Step::E] {
+        let mut l = at(step);
+        assert_eq!(l.placed_refused(1000, 1060), None);
+        assert!(l.placed_refused.is_empty(), "{step:?} writes nothing to the list");
+    }
+}
+
+#[test]
+fn sched_ladder_a_routing_rollback_keeps_the_reason_it_was_rolled_for() {
+    // a person held it at B: the table's later rollback moves it to
+    // shadow, the person's reason stays until a reset
+    let mut l = at(Step::B);
+    l.manual(1000, Word::new("look"), 1000);
+    let c = l.placed_last(1100).expect("still falls to shadow");
+    assert_eq!((c.from, c.to, c.why), (Step::B, Step::Shadow, Some(Why::PlacedLast)));
+    assert_eq!(l.rolled, Some((Step::B, manual("look"))));
+    // rolled back from C to B by the executor, then two refusals at B
+    let mut e = at(Step::C);
+    e.rolled = Some((Step::C, Why::Unreadable));
+    e.step = Step::B;
+    assert_eq!(e.placed_refused(2000, 2060), None);
+    let c = e.placed_refused(2100, 2160).expect("falls to shadow");
+    assert_eq!((c.to, c.why, e.rolled), (Step::Shadow, Some(Why::PlacedRefused), Some((Step::C, Why::Unreadable))));
+    // a ladder not rolled back takes the table's reason
+    let mut f = at(Step::A);
+    f.placed_last(50);
+    assert_eq!(f.rolled, Some((Step::A, Why::PlacedLast)));
+}
+
+#[test]
+fn sched_ladder_kept_refusals_trim_to_the_cap() {
+    let mut l = at(Step::B);
+    l.placed_refused = (0..12).map(|k| 1000 + k).collect();
+    l.placed_refused(1100, 1200);
+    assert_eq!((l.placed_refused.len(), l.placed_refused[0], l.placed_refused.last()), (8, 1005, Some(&1200)));
 }
