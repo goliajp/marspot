@@ -42,7 +42,9 @@ const KIB: u64 = 1 << 10;
 /// once it is known, twice `OTHER` so a busy helper day keeps them;
 /// routed, one line of about 80 bytes per live placement of the
 /// routing table, about twice the busiest day's helpers and moved
-/// panes (122 and 41, 13 KiB) had the table placed every one.
+/// panes (122 and 41, 13 KiB) had the table placed every one.  With
+/// `OTHER_KINDS` unnamed kinds the shares now leave 4 KiB under `HARD`,
+/// so a new named kind takes its bytes from another share.
 pub(super) const SHARES: [(&str, u64); 14] = [
     ("would_move", 1024 * KIB),
     ("used", 768 * KIB),

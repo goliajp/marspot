@@ -97,7 +97,9 @@ fn used(to: u8, last: bool, short: bool, now: i64) {
 
 /// `<at> claude <sid> routed <to> <class> for=<kind> today=P<n>|-
 /// last=0|1 short=0|1 did=<did>`: the one durable record of a live
-/// placement.
+/// placement.  `did` says the caller accepted the pick and is about to
+/// start or move there, not that the start or move completed: a badge
+/// click's `switch_by_hand` may still fail afterwards.
 fn record(by: &Caller, to: u8, last: bool, short: bool, now: i64) {
     let detail = format!("for={} today={} last={} short={} did={}", by.kind, acct_word(by.today), u8::from(last), u8::from(short), by.did);
     let ev = Event { at: now, sid: by.sid, kind: ROUTED.into(), profile: Some(to), class: class_word(by.class).into(), detail };
