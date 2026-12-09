@@ -140,9 +140,15 @@ impl CoreApp {
     fn panel_takes_wheel(&mut self, wi: usize, dy: f64, precise: bool) -> bool {
         // While a panel is open the wheel is its own, whether or not
         // it has anywhere to go: nothing scrolls under a panel.
-        let dy_phys = marspot::ui::components::scroll_view::wheel_px(dy, precise, self.renderer.cell_dims().1);
-        match win!(self, wi).panels.open() {
-            Some(SurfaceKind::Processes) => {
+        let Some(open) = win!(self, wi).panels.open() else { return false };
+        let dy_phys = marspot::ui::components::scroll_view::wheel_px(
+            dy,
+            precise,
+            self.renderer.cell_dims().1,
+            marspot::ui::scroll_config(),
+        );
+        match open {
+            SurfaceKind::Processes => {
                 if let Some(panel) = win!(self, wi).process_panel.as_mut() {
                     // Held to what the frame on screen can scroll.
                     let max = panel.layout.as_ref().map_or(0.0, |l| l.scroll().1);
@@ -151,11 +157,10 @@ impl CoreApp {
                 }
                 true
             }
-            Some(SurfaceKind::Settings) => { self.settings_scroll(wi, dy_phys); true }
-            Some(SurfaceKind::Helpers) => { self.helpers_scroll(wi, dy_phys); true }
-            Some(SurfaceKind::Accounts) => self.accounts_scroll(wi, dy_phys),
-            Some(SurfaceKind::Layout | SurfaceKind::Shortcuts) => true,
-            None => false,
+            SurfaceKind::Settings => { self.settings_scroll(wi, dy_phys); true }
+            SurfaceKind::Helpers => { self.helpers_scroll(wi, dy_phys); true }
+            SurfaceKind::Accounts => self.accounts_scroll(wi, dy_phys),
+            SurfaceKind::Layout | SurfaceKind::Shortcuts => true,
         }
     }
 
