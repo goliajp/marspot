@@ -54,6 +54,10 @@ jobs:
             full: false
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.name }}
+    env:
+      # incremental state is never reused on a fresh runner and only
+      # swells the cached target directory
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v7
 
@@ -205,6 +209,17 @@ jobs:
             echo "::error::bundle says $v, the product is $cargo_v" >&2
             exit 1
           }
+
+      - name: Keep the cached target small
+        # the cache is saved after this step; a restore of the whole target
+        # (release and cross builds included) once filled the macOS runner's
+        # disk before the build started
+        if: always()
+        run: |
+          rm -rf target/release target/*-apple-ios* target/*-linux-android*
+          find target -maxdepth 2 -type d -name incremental -prune -exec rm -rf {} +
+          du -sh target 2>/dev/null || true
+          df -h .
 
   web:
     # The web client and the remote clients' core: the page type-checks,
