@@ -1,5 +1,5 @@
 //! The accounts panel's cards, made from the feeds: every Claude
-//! account, then every Codex and Kimi one, each with the windows it is
+//! account, then every Codex, Kimi and Gemini one, each with the windows it is
 //! metered on.
 
 use crate::agent_resets::ResetLine;
@@ -9,7 +9,7 @@ use crate::ui::strings::{self, Arg, MonthDayTime};
 
 /// The agents whose stored resets a card of each feed lists.
 pub const CLAUDE_AGENTS: &[&str] = &["claude"];
-pub const CODEX_AGENTS: &[&str] = &["codex", "kimi"];
+pub const CODEX_AGENTS: &[&str] = &["codex", "kimi", "gemini"];
 
 /// `unix` as the panel writes a date and time, in the machine's zone.
 pub fn month_day_time(unix: i64) -> MonthDayTime {

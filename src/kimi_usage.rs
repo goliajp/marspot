@@ -1,5 +1,5 @@
 //! The Kimi usage feed marspot collects, and the accounts panel's rows
-//! for the agents that are not Claude.
+//! for the agents that are not Claude: Codex, Kimi and Gemini.
 //!
 //! The feed has the schema of the Claude one: Kimi meters an account
 //! by a five-hour and a seven-day window, as Claude does.
@@ -47,9 +47,10 @@ fn merged(codex: Option<CodexUsage>, kimi: Option<CodexUsage>) -> Option<CodexUs
     }
 }
 
-/// The Codex accounts, then the Kimi ones, for the accounts panel.
-pub fn read_codex_and_kimi() -> Option<CodexUsage> {
-    merged(cc_usage::read_codex(), read().map(rows))
+/// The Codex accounts, then the Kimi ones, then the Gemini ones, for
+/// the accounts panel.
+pub fn read_codex_kimi_gemini() -> Option<CodexUsage> {
+    merged(merged(cc_usage::read_codex(), read().map(rows)), crate::gemini_usage::read())
 }
 
 #[cfg(test)]

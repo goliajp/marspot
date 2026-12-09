@@ -6,6 +6,9 @@ use super::*;
 mod reset_panel;
 #[path = "accounts_scroll.rs"]
 mod accounts_scroll;
+#[cfg(test)]
+#[path = "accounts_gemini_tests.rs"]
+mod accounts_gemini_tests;
 
 /// State behind the toolbar's accounts (usage) panel.
 pub(super) struct CcUsageModalState {
@@ -81,7 +84,7 @@ impl CoreApp {
             Some(SurfaceKind::Accounts) => {
                 w.cc_usage_modal = Some(CcUsageModalState {
                     data: marspot::cc_usage::read(),
-                    codex: marspot::kimi_usage::read_codex_and_kimi(),
+                    codex: marspot::kimi_usage::read_codex_kimi_gemini(),
                     resets: marspot::agent_resets::read(unix_now()),
                     claims: marspot::agent_resets::last_claims(&marspot::agent_resets::claims_dir()),
                     buttons: Default::default(),
@@ -169,7 +172,7 @@ impl CoreApp {
         let modal = win!(self, wi).cc_usage_modal.as_mut()?;
         if modal.loaded_at.elapsed() > std::time::Duration::from_secs(5) {
             modal.data = marspot::cc_usage::read();
-            modal.codex = marspot::kimi_usage::read_codex_and_kimi();
+            modal.codex = marspot::kimi_usage::read_codex_kimi_gemini();
             modal.resets = marspot::agent_resets::read(unix_now());
             modal.claims = marspot::agent_resets::last_claims(&marspot::agent_resets::claims_dir());
             modal.loaded_at = Instant::now();
@@ -235,6 +238,6 @@ fn resets_of<'a>(all: &'a [marspot::agent_resets::AccountResets], agents: &[&str
 fn reset_rows(modal: &CcUsageModalState) -> usize {
     let count = |agents: &[&str], name: &str| resets_of(&modal.resets, agents, name).map_or(0, marspot::agent_resets::line_count);
     let claude = modal.data.iter().flat_map(|d| d.accounts.iter()).map(|a| count(&["claude"], &a.name));
-    let rest = modal.codex.iter().flat_map(|d| d.accounts.iter()).map(|a| count(&["codex", "kimi"], &a.name));
+    let rest = modal.codex.iter().flat_map(|d| d.accounts.iter()).map(|a| count(marspot::ui::components::cc_usage_rows::CODEX_AGENTS, &a.name));
     claude.chain(rest).max().unwrap_or(0)
 }

@@ -82,6 +82,8 @@ pub(crate) mod panel_snapshot_tests;
 #[cfg(test)]
 mod chrome_snapshot_tests;
 #[cfg(test)]
+mod cc_usage_gemini_render_tests;
+#[cfg(test)]
 mod version_hint_snapshot_tests;
 #[cfg(test)]
 mod version_hint_view_line_tests;
