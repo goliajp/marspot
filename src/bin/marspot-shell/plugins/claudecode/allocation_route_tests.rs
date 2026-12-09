@@ -15,8 +15,10 @@ fn input(a: &[Account]) -> Input<'_> {
 fn sched_route_shadow_places_a_batch_across_passes_and_logs_the_table() {
     let now = 1_800_000_000;
     assert_eq!(shadow_pane("pane", 1, Class::Plain, 0.004, None, Some(2), now).0, "kind=pane sid=1 class=plain today=P2 table=-", "no table before a pass");
-    // P2 renews in 10 h with 0.5 points: the first helpers go there
-    let a = [acct(2, 0.005, 10.0), acct(4, 0.6, 120.0)];
+    // P2 renews in 10 h with 0.5 points for the plain class (it reads 98%:
+    // at 99% it would be no entry while P4 has room): the first helpers go there
+    let mut a = [acct(2, 0.02, 10.0), acct(4, 0.6, 120.0)];
+    a[0].spare = 0.005;
     let i = input(&a);
     rebuild(&i, &plan(&i, None), None, None, None, now);
     assert_eq!(line().as_deref(), Some("fable=- plain=P2=0.5,P4=60.0 others=-"));

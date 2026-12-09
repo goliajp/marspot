@@ -1,6 +1,6 @@
 use super::*;
 use crate::sched::level2::tests::{acct, input, pane};
-use crate::sched::level2::{Sched, evaluate, plan};
+use crate::sched::level2::{Account, Sched, evaluate, plan};
 
 fn helper(class: Class) -> Newcomer {
     let rate = crate::quota::RHO0;
@@ -38,8 +38,11 @@ fn sched_route_a_fable_helper_goes_to_the_fable_capacity_that_renews_first() {
 #[test]
 fn sched_route_a_batch_of_ten_helpers_spreads_over_the_entries() {
     // each helper is expected to use 0.67 points an hour for 15 minutes;
-    // P2 holds about three of them, P4 the rest
-    let a = [acct(2, 0.005, 0.0, 10.0), acct(4, 0.6, 0.0, 120.0)];
+    // P2 holds about three of them, P4 the rest; P2 reads 98%, of which
+    // level 1 leaves the plain class half a point (a reading of 99% or
+    // 100% is no entry while P4 has room)
+    let mut a = [acct(2, 0.02, 0.0, 10.0), acct(4, 0.6, 0.0, 120.0)];
+    a[0].spare = 0.005;
     let i = input(&a, &[]);
     let mut r = Routing::of(&i, &plan(&i, None));
     let to: Vec<u8> = (0..10).map(|_| r.place(&helper(Class::Plain), None).expect("an entry").to).collect();
@@ -274,4 +277,73 @@ fn sched_route_a_refused_pane_goes_short_only_where_today_s_rule_would() {
     b.limits = crate::sched::level2::Limits::BALANCED;
     let r = Routing::of(&b, &evaluate(&b, &[Sched::STAY; 3]));
     assert_eq!(to(r.clone().place_refused(&m, 1, 10, Some(3))), Some((3, true)), "unattended, protected, no entry: today's pick, short");
+}
+
+/// 2026-12-08 21:20Z: a plain pane refused on P2 was sent to P8, which
+/// read 99% used and renewed first.  The feed rounds down, so 99% leaves
+/// under a percent: P1, P5, P6 and P8 may have nothing left, and a
+/// refused pane, a new pane or a helper goes to an account with room,
+/// even when today's rule picks P8.  The readings are those logged with
+/// the pane's next move; on them the order already put the accounts with
+/// week beyond their Fable window first, so the next test is the one an
+/// account at its last percent would win without the rule.
+#[test]
+fn sched_route_a_refused_pane_is_not_sent_to_an_account_at_its_last_percent() {
+    let read = [(1, 0.01, 0.345, 53.3), (2, 0.0, 0.0, 119.3), (3, 0.26, 0.0, 103.3), (4, 0.0, 0.0, 65.3), (5, 0.01, 0.205, 28.3), (6, 0.01, 0.315, 55.3), (7, 0.92, 0.43, 150.3), (8, 0.01, 0.44, 7.3), (9, 0.89, 0.42, 124.3), (10, 0.96, 0.475, 157.3)];
+    let a: Vec<Account> = read.iter().map(|&(id, r, f, t)| acct(id, r, f, t)).collect();
+    let p = [pane(1, 2, false, 0.0, 0.000_74)];
+    for lim in [crate::sched::level2::Limits::STEADY, crate::sched::level2::Limits::BALANCED] {
+        let i = Input { limits: lim, ..input(&a, &p) };
+        let r = Routing::of(&i, &plan(&i, None));
+        for m in [long(Class::Plain, 0.000_74), helper(Class::Plain)] {
+            let to = match r.clone().place_refused(&m, 2, 1, Some(8)) {
+                RefusedTo::To(x) => Some(x.to),
+                RefusedTo::Nowhere => None,
+            };
+            assert!(to.is_some_and(|t| ![1, 5, 6, 8].contains(&t)), "{} {m:?}: {to:?}", lim.profile.word());
+            let new = r.clone().place_or(&m, None, Some(8)).map(|x| x.to);
+            assert!(new.is_some_and(|t| ![1, 5, 6, 8].contains(&t)), "{} {m:?} as a newcomer: {new:?}", lim.profile.word());
+        }
+    }
+}
+
+/// An account at its last percent is still an entry when no other
+/// account has room: P2 reads 99%, P4 is spent.
+#[test]
+fn sched_route_the_last_percent_is_used_when_nothing_else_is_left() {
+    let a = [acct(2, 0.01, 0.0, 10.0), acct(4, 0.0, 0.0, 120.0)];
+    let i = input(&a, &[]);
+    let mut r = Routing::of(&i, &plan(&i, None));
+    assert_eq!(r.order(Class::Plain), vec![2]);
+    assert_eq!(r.place(&helper(Class::Plain), None).map(|x| x.to), Some(2));
+}
+
+/// An account read at 99% that renews inside the day would come first
+/// (its room lapses soonest), and today's rule's pick would take a
+/// newcomer no entry holds; at its last percent it is neither while
+/// another account has room.
+#[test]
+fn sched_route_an_account_at_its_last_percent_is_no_entry_and_no_short_pick() {
+    // plain: P8 reads 99% and renews in 7.3 h, P9 has half a week for 124 h
+    let a = [acct(8, 0.01, 0.0, 7.3), acct(9, 0.5, 0.0, 124.3)];
+    let i = input(&a, &[]);
+    let r = Routing::of(&i, &plan(&i, None));
+    assert_eq!(r.order(Class::Plain), vec![9]);
+    assert_eq!(r.clone().place_or(&helper(Class::Plain), None, Some(8)).map(|x| x.to), Some(9));
+    let to = match r.clone().place_refused(&helper(Class::Plain), 2, 1, Some(8)) {
+        RefusedTo::To(x) => Some(x.to),
+        RefusedTo::Nowhere => None,
+    };
+    assert_eq!(to, Some(9), "a refused pane");
+    // Fable: P5's window reads 99% and renews in 3 h, P7's has 43 points
+    let a = [acct(5, 0.3, 0.005, 3.0), acct(7, 0.9, 0.43, 150.0)];
+    let i = input(&a, &[]);
+    let r = Routing::of(&i, &plan(&i, None));
+    assert_eq!(r.order(Class::Restricted), vec![7]);
+    assert_eq!(r.clone().place(&helper(Class::Restricted), None).map(|x| x.to), Some(7));
+    // short: no entry holds a day at a point an hour; today's P8 is passed over
+    let a = [acct(8, 0.01, 0.0, 30.0), acct(9, 0.02, 0.0, 124.3)];
+    let i = input(&a, &[]);
+    let r = Routing::of(&i, &plan(&i, None));
+    assert_eq!(r.clone().place_or(&long(Class::Plain, 0.01), None, Some(8)).map(|x| (x.to, x.short)), Some((9, true)));
 }

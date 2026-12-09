@@ -68,8 +68,9 @@ impl Routing {
     }
 
     /// Where `m` goes when no entry holds it, among every account with
-    /// something for its class that `ok` allows: `today` when it is one
-    /// of them, else where it costs least.  Nowhere when `today` is an
+    /// something for its class that `ok` allows, those at their last
+    /// percent only when no other is left: `today` when it is one of
+    /// them, else where it costs least.  Nowhere when `today` is an
     /// account the table does not hold at all: the plan's input read it
     /// closed, stale or empty, and today's rule, which read it fresher,
     /// is left to place the newcomer there.
@@ -77,7 +78,11 @@ impl Routing {
         if today.is_some_and(|t| !self.rooms.iter().any(|r| r.id == t)) {
             return None;
         }
-        let v = self.by_cost(m.class, |r| r.room(m.class) - m.usage(r.renews(m.class)), |r| ok(r.id));
+        let mut v = self.by_cost(m.class, |r| r.room(m.class) - m.usage(r.renews(m.class)), |r| ok(r.id));
+        let last = |id: &u8| self.rooms.iter().any(|r| r.id == *id && r.at_last(m.class));
+        if v.iter().any(|id| !last(id)) {
+            v.retain(|id| !last(id));
+        }
         today.filter(|t| v.contains(t)).or_else(|| v.first().copied())
     }
 
